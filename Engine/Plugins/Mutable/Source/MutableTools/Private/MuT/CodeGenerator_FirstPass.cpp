@@ -15,6 +15,14 @@
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeComponent.h"
+#include "MuT/NodeMaterialConstant.h"
+#include "MuT/NodeMaterialExternal.h"
+#include "MuT/NodeMaterialParameter.h"
+#include "MuT/NodeMaterialSkeletalMeshBreak.h"
+#include "MuT/NodeMaterialSkeletalMeshObjectBreak.h"
+#include "MuT/NodeMaterialSwitch.h"
+#include "MuT/NodeMaterialTable.h"
+#include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
@@ -237,6 +245,42 @@ namespace UE::Mutable::Private
 		else if (Root->GetType() == NodeSkeletalMeshTransform::GetStaticType())
 		{
 			Generate_SkeletalMeshTransform(static_cast<const NodeSkeletalMeshTransform*>(Root));
+		}
+		else if (Root->GetType()->IsA(NodeMaterialModify::GetStaticType()))
+		{
+			Generate_MaterialModify(static_cast<const NodeMaterialModify*>(Root));
+		}
+		else if (Root->GetType()->IsA(NodeMaterialSwitch::GetStaticType()))
+		{
+			Generate_MaterialSwitch(static_cast<const NodeMaterialSwitch*>(Root));
+		}
+		else if (Root->GetType()->IsA(NodeMaterialVariation::GetStaticType()))
+		{
+			Generate_MaterialVariation(static_cast<const NodeMaterialVariation*>(Root));
+		}
+		else if (Root->GetType()->IsA(NodeMaterialConstant::GetStaticType()))
+		{
+			// Do nothing.
+		}
+		else if (Root->GetType()->IsA(NodeMaterialParameter::GetStaticType()))
+		{
+			// Do nothing.
+		}
+		else if (Root->GetType()->IsA(NodeMaterialTable::GetStaticType()))
+		{
+			// Do nothing.
+		}
+		else if (Root->GetType()->IsA(NodeMaterialExternal::GetStaticType()))
+		{
+			// Do nothing.
+		}
+		else if (Root->GetType()->IsA(NodeMaterialSkeletalMeshObjectBreak::GetStaticType()))
+		{
+			// Do nothing.
+		}
+		else if (Root->GetType()->IsA(NodeMaterialSkeletalMeshBreak::GetStaticType()))
+		{
+			Generate_MaterialSkeletalMeshBreak(static_cast<const NodeMaterialSkeletalMeshBreak*>(Root));
 		}
 		else if (Root->GetType()->IsA(NodeSurfaceModifier::GetStaticType())) // Cast to super type.
 		{
@@ -501,6 +545,18 @@ namespace UE::Mutable::Private
 
 		ConditionContext.Pop();
 		CurrentComponent = nullptr;
+		
+		Generate_Generic(InNode->OverlayMaterial.get());
+		
+		for (const TTuple<const FName, Ptr<NodeMaterial>>& Material : InNode->OverlayMaterials)
+		{
+			Generate_Generic(Material.Value.get());
+		}
+		
+		for (const TTuple<const FName, Ptr<NodeMaterial>>& Material : InNode->OverrideMaterials)
+		{
+			Generate_Generic(Material.Value.get());
+		}
 	}
 
 
@@ -1011,7 +1067,12 @@ namespace UE::Mutable::Private
 
 		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
 
-		ConditionContext.Pop();	
+		ConditionContext.Pop();
+		
+		for (const TTuple<FName, Ptr<NodeMaterial>>& Pair : InNode->SlotMaterials)
+		{
+			Generate_Generic(Pair.Value.get());
+		}
 	}
 
 
@@ -1074,7 +1135,46 @@ namespace UE::Mutable::Private
 		ConditionContext.Pop();
 	}
 
-	
+
+	void FirstPassGenerator::Generate_MaterialModify(const NodeMaterialModify* InNode)
+	{
+		Generate_Generic(InNode->MaterialSource.get());
+	}
+
+
+	void FirstPassGenerator::Generate_MaterialSwitch(const NodeMaterialSwitch* InNode)
+	{
+		for (const Ptr<NodeMaterial>& Option : InNode->Options)
+		{
+			Generate_Generic(Option.get());
+		}
+	}
+
+
+	void FirstPassGenerator::Generate_MaterialVariation(const NodeMaterialVariation* InNode)
+	{
+		Generate_Generic(InNode->DefaultMaterial.get());
+
+		for (const NodeMaterialVariation::FVariation& Variation : InNode->Variations)
+		{
+			Generate_Generic(Variation.Material.get());
+		}
+	}
+
+
+	void FirstPassGenerator::Generate_MaterialSkeletalMeshBreak(const NodeMaterialSkeletalMeshBreak* InNode)
+	{
+		// The mesh inside the break is only used to look up a material slot; it must not be                                                                                                                                                                                                         
+		// registered as a merge entry point for the enclosing skeletal mesh object.                                                                                                                                                                                                                 
+		const bool bOldIsSkeletalMeshEntryPoint = bIsSkeletalMeshEntryPoint;                                                                                                                                                                                                                         
+		bIsSkeletalMeshEntryPoint = false;                                                                                                                                                                                                                                                           
+		
+		Generate_Generic(InNode->SkeletalMesh.get());
+		
+		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;      
+	}
+
+
 	void FirstPassGenerator::FConditionContext::Push(Ptr<ASTOp> InNewCondition, bool bStartLocalPath)
 	{
 		auto CombineConditions = [](Ptr<ASTOp> ConditionA, Ptr<ASTOp> ConditionB) -> Ptr<ASTOp>
