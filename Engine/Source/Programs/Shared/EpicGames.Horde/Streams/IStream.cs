@@ -465,6 +465,16 @@ namespace EpicGames.Horde.Streams
 		/// Default change to use for this job
 		/// </summary>
 		IReadOnlyList<IChangeQuery>? DefaultChange { get; }
+
+		/// <summary>
+		/// Whether to show the "Latest Change" option in the change dropdown
+		/// </summary>
+		bool ShowLatestChange => true;
+
+		/// <summary>
+		/// Whether to allow freeform changelist number entry in the change dropdown
+		/// </summary>
+		bool AllowFreeformChange => true;
 	}
 
 	/// <summary>

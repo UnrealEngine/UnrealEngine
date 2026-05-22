@@ -2384,6 +2384,9 @@ export type ChangeQueryConfig = {
 
 	/// Finds the last commit with this tag
 	commitTag?: any;
+
+	/// Whether this query should be the default selection in the dashboard dropdown
+	default?: boolean;
 }
 
 /**Information about a template in this stream */
@@ -2403,6 +2406,12 @@ export type GetTemplateRefResponse = GetTemplateResponseBase & {
 
 	/** List of queries for the default changelist */
 	defaultChange?: ChangeQueryConfig[];
+
+	/** Whether to show the "Latest Change" option in the change dropdown */
+	showLatestChange?: boolean;
+
+	/** Whether to allow freeform changelist number entry in the change dropdown */
+	allowFreeformChange?: boolean;
 
 	/** Whether the current user can run the template or not */
 	canRun?: boolean;

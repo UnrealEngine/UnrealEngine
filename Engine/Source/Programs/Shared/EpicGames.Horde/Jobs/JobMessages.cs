@@ -210,6 +210,9 @@ namespace EpicGames.Horde.Jobs
 		/// <inheritdoc/>
 		public CommitTag? CommitTag { get; set; }
 
+		/// <inheritdoc/>
+		public bool Default { get; set; }
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -227,6 +230,7 @@ namespace EpicGames.Horde.Jobs
 			Target = other.Target;
 			Outcomes = other.Outcomes?.ToList();
 			CommitTag = other.CommitTag;
+			Default = other.Default;
 		}
 	}
 

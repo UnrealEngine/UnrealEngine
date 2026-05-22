@@ -131,6 +131,8 @@ namespace HordeServer.Streams
 			string? ITemplateRef.TriageChannel => _config.TriageChannel;
 			IReadOnlyList<IChainedJobTemplate>? ITemplateRef.ChainedJobs => _config.ChainedJobs;
 			IReadOnlyList<IChangeQuery>? ITemplateRef.DefaultChange => _config.DefaultChange;
+			bool ITemplateRef.ShowLatestChange => _config.ShowLatestChange;
+			bool ITemplateRef.AllowFreeformChange => _config.AllowFreeformChange;
 		}
 
 		class Schedule : ISchedule

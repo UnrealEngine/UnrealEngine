@@ -362,5 +362,10 @@ namespace EpicGames.Horde.Jobs.Templates
 		/// Finds the last commit with this tag
 		/// </summary>
 		CommitTag? CommitTag { get; }
+
+		/// <summary>
+		/// Whether this query should be the default selection in the dashboard dropdown
+		/// </summary>
+		bool Default => false;
 	}
 }

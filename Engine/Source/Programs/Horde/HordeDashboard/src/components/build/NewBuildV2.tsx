@@ -156,6 +156,8 @@ class BuildOptions {
          this.autoSubmit = true;
       }
 
+      this.queryChangeQuery = query.get("changeQuery") ?? undefined;
+
       this.streamId = streamId;
       this.onClose = onClose;
       this.readOnly = readOnly ?? false;
@@ -193,6 +195,7 @@ class BuildOptions {
    isPreflightSubmit?: boolean;
    isFromP4V?: boolean;
    queryTemplateId?: string;
+   queryChangeQuery?: string;
 
    submitting?: boolean;
 
@@ -867,6 +870,18 @@ class BuildOptions {
       }
 
       this.template = template;
+
+      // Reset change option when switching templates, then apply defaults
+      this.changeOption = undefined;
+      const queries = this.defaultPreflightQuery;
+      if (this.queryChangeQuery && queries?.find(q => q.name === this.queryChangeQuery)) {
+         this.changeOption = this.queryChangeQuery;
+      } else {
+         const defaultQuery = queries?.find(q => q.default);
+         if (defaultQuery?.name) {
+            this.changeOption = defaultQuery.name;
+         }
+      }
 
       this.setTemplateParameters();
 
@@ -1991,6 +2006,11 @@ async function buildParametersUrl(template: GetTemplateRefResponse): Promise<boo
       }
    }
    
+   const changeOption = BuildOptions.get().changeOption;
+   if (changeOption && changeOption !== "Latest Change") {
+      setParams.set("changeQuery", changeOption);
+   }
+
    const query = new URL(window.location.href);
    query.search = setParams.toString();
    return await copyToClipboardAsync(query.toString());
@@ -2011,7 +2031,11 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
 
    const { hordeClasses, modeColors } = getHordeStyling();
 
-   const changeOptions = ["Latest Change"];
+   const changeOptions: string[] = [];
+
+   if (template.showLatestChange !== false) {
+      changeOptions.push("Latest Change");
+   }
 
    const defaultPreflightQuery = options.defaultPreflightQuery;
 
@@ -2046,10 +2070,7 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
       if (typeof options.change !== 'number' && !options.changeCommitId) {
          const changeOption = options.changeOption ?? "Latest Change";
          if (changeOption !== "Latest Change" && defaultPreflightQuery) {
-            changeQueries = defaultPreflightQuery;
-         }
-         else {
-            const changeQuery = defaultPreflightQuery?.find(p => p.name === options.changeOption);
+            const changeQuery = defaultPreflightQuery.find(p => p.name === changeOption);
             if (changeQuery) {
                changeQueries = [{ ...changeQuery, condition: undefined }];
             }
@@ -2232,7 +2253,7 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                         <TemplateSelector />
                      </Stack>
                      <Stack>
-                        <ComboBox style={{ width: 204 }} key={`build_change_key_${options.currentRenderKey}`} label="Change" text={changeText} options={changeItems} disabled={options.readOnly} allowFreeform autoComplete="off" placeholder="Latest Change" defaultValue={"-1"} onChange={(ev, option, index, value) => {
+                        <ComboBox style={{ width: 204 }} key={`build_change_key_${options.currentRenderKey}`} label="Change" text={changeText} options={changeItems} disabled={options.readOnly} allowFreeform={template?.allowFreeformChange !== false} autoComplete="off" placeholder="Latest Change" defaultValue={"-1"} onChange={(ev, option, index, value) => {
                            ev.preventDefault();
                            if (option) {
                               options.change = undefined;

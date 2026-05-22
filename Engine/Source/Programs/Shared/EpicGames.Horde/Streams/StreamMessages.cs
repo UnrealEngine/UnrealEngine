@@ -515,6 +515,16 @@ namespace EpicGames.Horde.Streams
 		public List<ChangeQueryMessage>? DefaultChange { get; set; }
 
 		/// <summary>
+		/// Whether to show the "Latest Change" option in the change dropdown
+		/// </summary>
+		public bool ShowLatestChange { get; set; } = true;
+
+		/// <summary>
+		/// Whether to allow freeform changelist number entry in the change dropdown
+		/// </summary>
+		public bool AllowFreeformChange { get; set; } = true;
+
+		/// <summary>
 		/// Whether the user is allowed to create jobs from this template
 		/// </summary>
 		public bool CanRun { get; set; }
@@ -541,6 +551,8 @@ namespace EpicGames.Horde.Streams
 			ChainedJobs = (templateRef.ChainedJobs != null && templateRef.ChainedJobs.Count > 0) ? templateRef.ChainedJobs.ConvertAll(x => new GetChainedJobTemplateResponse(x)) : null;
 			StepStates = stepStates;
 			DefaultChange = templateRef.DefaultChange?.ConvertAll(x => new ChangeQueryMessage(x));
+			ShowLatestChange = templateRef.ShowLatestChange;
+			AllowFreeformChange = templateRef.AllowFreeformChange;
 			CanRun = canRun;
 		}
 	}
