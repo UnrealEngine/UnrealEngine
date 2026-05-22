@@ -115,9 +115,9 @@ void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	{
 		UE::SemanticSearch::FAssetProcessorManager::Get().InvalidateSupportedAssetCount();
 	}
-	else if (PropertyChangedEvent.MemberProperty->GetMetaData(TEXT("Category")) == TEXT("Provider")
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, CaptioningModel)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingModel))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, Provider)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingModel)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, EmbeddingDimension))
 	{
 		// Re-register provider and invalidate index
 		UE::SemanticSearch::ISemanticSearchModule::Get().RegisterEmbeddingProvider(CreateConfiguredEmbeddingProvider(), true);
