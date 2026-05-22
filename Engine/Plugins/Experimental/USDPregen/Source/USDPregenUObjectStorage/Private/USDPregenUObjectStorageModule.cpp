@@ -12,28 +12,55 @@
 
 void FUSDPregenUObjectStorageModule::StartupModule()
 {
-	UE::UsdPregen::FStoragePluginRegistry Registry =
-		UE::UsdPregen::FStoragePluginRegistry::GetInstance();
-
-	static const FString PluginName = "uobject_storage";
-
-	const bool bRegistered = Registry.RegisterFactory(
-		PluginName,
-		[](const FPregenStorageOptions& Options) -> TSharedRef<UE::UsdPregen::IStorageInterface, ESPMode::ThreadSafe>
+	auto RegisterStoragePlugin = []()
 		{
-			return MakeShared<UE::UsdPregen::FUsdPregenUObjectStoragePlugin, ESPMode::ThreadSafe>(Options);
-		}
-	);
+			const FString PluginName = TEXT("uobject_storage");
 
-	ensureMsgf(
-		bRegistered,
-		TEXT("Failed to register USD Pregen storage plugin '%s'"),
-		*PluginName
-	);
+			UE::UsdPregen::FStoragePluginRegistry Registry = UE::UsdPregen::FStoragePluginRegistry::GetInstance();
+
+			const bool bRegistered = Registry.RegisterFactory(
+				PluginName,
+				[](const FPregenStorageOptions& Options) -> TSharedRef<UE::UsdPregen::IStorageInterface, ESPMode::ThreadSafe>
+				{
+					return MakeShared<UE::UsdPregen::FUsdPregenUObjectStoragePlugin, ESPMode::ThreadSafe>(Options);
+				}
+			);
+
+			ensureMsgf(
+				bRegistered,
+				TEXT("Failed to register USD Pregen storage plugin '%s'"),
+				*PluginName
+			);
+		};
+
+	// Defer registry access until engine init is complete: USD's TfSingleton /
+	// TfStaticData / token machinery is not reliably in steady state across DLLs
+	// during plugin StartupModule(), and first-touching StoragePluginRegistry
+	// too early can crash inside its constructor.
+	if (GEngine)
+	{
+		RegisterStoragePlugin();
+	}
+	else
+	{
+		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(
+			[this, RegisterStoragePlugin]()
+			{
+				RegisterStoragePlugin();
+
+				FCoreDelegates::GetOnPostEngineInit().Remove(this->OnPostEngineInitHandle);
+				this->OnPostEngineInitHandle.Reset();
+			});
+	}
 }
 
 void FUSDPregenUObjectStorageModule::ShutdownModule()
 {
+	if (OnPostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
+		OnPostEngineInitHandle.Reset();
+	}
 }
 
 IMPLEMENT_MODULE(FUSDPregenUObjectStorageModule, USDPregenUObjectStorage)
