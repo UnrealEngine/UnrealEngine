@@ -71,7 +71,8 @@ void FPCGGraphExecutionInspection::NotifyNodeExecuted(const UPCGNode* InNode, co
 	}
 
 	PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
-	NodeToStacksInWhichNodeExecuted.FindOrAdd(InNode).Add(FPCGGraphExecutionInspection::FNodeExecutedNotificationData(*InStack, MoveTemp(Timer)));
+	NodeToStacksInWhichNodeExecuted.FindOrAdd(InNode).Add(FNodeExecutedNotificationData(*InStack, MoveTemp(Timer)));
+	++ExecutedStacksGeneration;
 }
 
 TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> FPCGGraphExecutionInspection::GetExecutedNodeStacks() const
@@ -80,10 +81,35 @@ TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecute
 	return NodeToStacksInWhichNodeExecuted;
 }
 
+void FPCGGraphExecutionInspection::ForEachExecutedNodeStack(TFunctionRef<bool(const UPCGNode*, const TSet<FNodeExecutedNotificationData>&)> Callback) const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	for (const auto& [NodeKey, NotificationDataSet] : NodeToStacksInWhichNodeExecuted)
+	{
+		if (const UPCGNode* Node = NodeKey.ResolveObjectPtr())
+		{
+			if (!Callback(Node, NotificationDataSet))
+			{
+				break;
+			}
+		}
+	}
+}
+
+uint64 FPCGGraphExecutionInspection::GetExecutedStacksGeneration() const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	return ExecutedStacksGeneration;
+}
+
 void FPCGGraphExecutionInspection::ClearExecutedNodeData()
 {
 	PCG::TUniqueScopeLock WriteLock(NodeToStacksInWhichNodeExecutedLock);
-	NodeToStacksInWhichNodeExecuted.Reset();
+	if (!NodeToStacksInWhichNodeExecuted.IsEmpty())
+	{
+		NodeToStacksInWhichNodeExecuted.Reset();
+		++ExecutedStacksGeneration;
+	}
 }
 
 #if WITH_EDITOR
@@ -160,7 +186,7 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 	}
 
 	// Retain inspection data for nodes that are actively being viewport-edited or persistently marked for it.
-	if (IsInspecting() || (InNode->GetSettingsInterface() && (InNode->GetSettingsInterface()->bTemporaryManualEditingEnabled || InNode->GetSettingsInterface()->bMarkedForManualEditing)))
+	if (IsInspecting() || (InNode->GetSettingsInterface() && (InNode->GetSettingsInterface()->IsTemporaryManualEditingEnabled() || InNode->GetSettingsInterface()->IsMarkedForManualEditing())))
 	{
 		InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
 		InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);

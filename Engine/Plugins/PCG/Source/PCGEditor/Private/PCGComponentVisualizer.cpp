@@ -24,6 +24,7 @@
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/StaticMesh.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
@@ -256,6 +257,13 @@ FPCGComponentVisualizer::FPCGComponentVisualizer()
 
 FPCGComponentVisualizer::~FPCGComponentVisualizer()
 {
+	for (auto& [Component, Cache] : ComponentCaches)
+	{
+		TeardownManualEditComponentCacheCallbacks(Cache, Component.Get());
+	}
+
+	ComponentCaches.Empty();
+
 	ResetGizmo();
 }
 
@@ -274,32 +282,127 @@ void FPCGComponentVisualizer::OnRegister()
 		FCanExecuteAction::CreateSP(this, &FPCGComponentVisualizer::HasSelection));
 }
 
+FPCGComponentVisualizer::FManualEditComponentCache* FPCGComponentVisualizer::FindOrCreateManualEditComponentCache(const UPCGComponent* InComponent)
+{
+	if (!InComponent)
+	{
+		return nullptr;
+	}
+
+	const TWeakObjectPtr<const UPCGComponent> Key(InComponent);
+	if (FManualEditComponentCache* FoundCache = ComponentCaches.Find(Key))
+	{
+		return FoundCache;
+	}
+
+	// Remove stale entries before adding a new cache.
+	for (auto It = ComponentCaches.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			TeardownManualEditComponentCacheCallbacks(It.Value(), It.Key().Get());
+			It.RemoveCurrent();
+		}
+	}
+
+	FManualEditComponentCache& NewCache = ComponentCaches.Add(Key);
+	SetupManualEditComponentCacheCallbacks(NewCache, InComponent);
+
+	return &NewCache;
+}
+
+void FPCGComponentVisualizer::SetupManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent)
+{
+	if (!InComponent)
+	{
+		return;
+	}
+
+	UPCGComponent* MutableComponent = const_cast<UPCGComponent*>(InComponent);
+	auto MarkDirty = [this](const UPCGComponent* Component)
+	{
+		if (FManualEditComponentCache* Found = ComponentCaches.Find(Component))
+		{
+			Found->bDirty = true;
+		}
+	};
+
+	Cache.GraphGeneratedHandle = MutableComponent->OnPCGGraphGeneratedDelegate.AddSPLambda(this, MarkDirty);
+	Cache.GraphCleanedHandle = MutableComponent->OnPCGGraphCleanedDelegate.AddSPLambda(this, MarkDirty);
+}
+
+void FPCGComponentVisualizer::TeardownManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent)
+{
+	if (UPCGComponent* MutableComp = const_cast<UPCGComponent*>(InComponent))
+	{
+		if (Cache.GraphGeneratedHandle.IsValid())
+		{
+			MutableComp->OnPCGGraphGeneratedDelegate.Remove(Cache.GraphGeneratedHandle);
+		}
+
+		if (Cache.GraphCleanedHandle.IsValid())
+		{
+			MutableComp->OnPCGGraphCleanedDelegate.Remove(Cache.GraphCleanedHandle);
+		}
+	}
+
+	Cache.GraphGeneratedHandle.Reset();
+	Cache.GraphCleanedHandle.Reset();
+}
+
+void FPCGComponentVisualizer::BuildExecutedNodeStacksCache(FManualEditComponentCache& Cache, const UPCGComponent* InComponent)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComponentVisualizer::BuildExecutedNodeStacksCache);
+
+	Cache.ExecutedNodeStacks.Reset();
+	Cache.bDirty = false;
+
+	if (!InComponent)
+	{
+		return;
+	}
+
+	const FPCGGraphExecutionInspection& Inspection = InComponent->GetExecutionState().GetInspection();
+
+	Inspection.ForEachExecutedNodeStack(
+		[&Cache](const UPCGNode* Node, const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>& NotificationDataSet)
+		{
+			FManualEditComponentCache::FNodeStacks& Entry = Cache.ExecutedNodeStacks.AddDefaulted_GetRef();
+			Entry.Node = Node;
+			Entry.Stacks.Reserve(NotificationDataSet.Num());
+
+			for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : NotificationDataSet)
+			{
+				Entry.Stacks.Add(StackData.Stack);
+			}
+
+			return true;
+		});
+}
+
 void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component, const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComponentVisualizer::DrawVisualization);
+
 	using namespace PCG::ComponentVisualizer;
 	using namespace PCG::ComponentVisualizer::Defaults;
 
-	if (const UPCGComponent* PCGComp = Cast<const UPCGComponent>(Component))
+	ON_SCOPE_EXIT { FComponentVisualizer::DrawVisualization(Component, View, PDI); };
+
 	{
+		const UPCGComponent* PCGComp = Cast<const UPCGComponent>(Component);
+		if (!PCGComp)
+		{
+			return;
+		}
+
 		const FPCGSourceDataContainer* DataContainer = PCGComp->GetExecutionState().GetSourceDataContainer();
 		if (!DataContainer)
 		{
 			return;
 		}
 
-		// Not ideal to const_cast here, but we need to modify the component.
-		LastPCGComponent = const_cast<UPCGComponent*>(PCGComp);
-
 		FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor");
-		const FPCGDeltaViewportExtensionRegistry& ExtensionRegistry = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry();
-
-		const FPCGGraphExecutionInspection& Inspection = PCGComp->GetExecutionState().GetInspection();
-		TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
-
-		// Every temporarily enabled node draws proxies. Only the panel's active node drives gizmo and delta context state.
-		ActiveEditingNode.Reset();
-		CachedDeltaContext.Reset();
-
 		const UPCGNode* PanelActiveNode = nullptr;
 		bool bPanelIsExternallyControlled = false;
 		if (EditorModule)
@@ -311,16 +414,56 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 			}
 		}
 
-		for (const TPair<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>>& NodeStackPair : NodeStacks)
+		FManualEditComponentCache* Cache = FindOrCreateManualEditComponentCache(PCGComp);
+
+		// These need to be reset each frame. They are members used outside of this scope.
+		ActiveEditingNode.Reset();
+		CachedDeltaContext.Reset();
+
+		if (!Cache)
 		{
-			const UPCGNode* Node = NodeStackPair.Key.ResolveObjectPtr();
-			if (!Node || !Node->GetSettingsInterface())
+			return;
+		}
+
+		const FPCGGraphExecutionInspection& Inspection = PCGComp->GetExecutionState().GetInspection();
+
+		if (!PCGComp->IsGenerating())
+		{
+			const uint64 CurrentStacksGeneration = Inspection.GetExecutedStacksGeneration();
+			if (CurrentStacksGeneration != Cache->PreviousStacksGeneration)
+			{
+				Cache->bDirty = true;
+				Cache->PreviousStacksGeneration = CurrentStacksGeneration;
+			}
+
+			if (Cache->bDirty)
+			{
+				BuildExecutedNodeStacksCache(*Cache, PCGComp);
+			}
+		}
+
+		if (Cache->ExecutedNodeStacks.IsEmpty())
+		{
+			return;
+		}
+
+		// Not ideal to const_cast here, but we need to modify the component.
+		LastPCGComponent = const_cast<UPCGComponent*>(PCGComp);
+
+		const FPCGDeltaViewportExtensionRegistry& ExtensionRegistry = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry();
+
+		for (const FManualEditComponentCache::FNodeStacks& Entry : Cache->ExecutedNodeStacks)
+		{
+			const UPCGNode* Node = Entry.Node.Get();
+			const UPCGSettingsInterface* NodeSettings = Node ? Node->GetSettingsInterface() : nullptr;
+			if (!NodeSettings)
 			{
 				continue;
 			}
 
-			const UPCGSettingsInterface* NodeSettings = Node->GetSettingsInterface();
-			if (!NodeSettings->bTemporaryManualEditingEnabled && Node != PanelActiveNode)
+			const bool bHasManualEditFlag = NodeSettings->IsTemporaryManualEditingEnabled() || NodeSettings->IsMarkedForManualEditing();
+			const bool bIsActiveNode = (Node == PanelActiveNode);
+			if (!bIsActiveNode && !(bPanelIsExternallyControlled && bHasManualEditFlag))
 			{
 				continue;
 			}
@@ -338,7 +481,6 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 				continue;
 			}
 
-			const bool bIsActiveNode = (Node == PanelActiveNode);
 			if (bIsActiveNode)
 			{
 				// Const cast needed because the inspection map stores const keys.
@@ -372,12 +514,12 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 			const TArray<TObjectPtr<UPCGPin>>& Pins = (Phase == EPCGDataOverridePhase::PrepareData) ? Node->GetInputPins() : Node->GetOutputPins();
 			if (Pins.Num() > 0)
 			{
-				for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& Stack : NodeStackPair.Value)
+				for (const FPCGStack& Stack : Entry.Stacks)
 				{
 					const UPCGPin* PinUsed = Pins[0];
 					const FName PinLabel = PinUsed->Properties.Label;
 
-					FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, PCG::DataOverride::Helpers::ComputePinOverrideKey(Stack.Stack, Node, PinLabel).Hash);
+					FPCGSourceDataStorageKey StorageKey(PCG::DataOverride::Constants::DefaultOverrideLabel, PCG::DataOverride::Helpers::ComputePinOverrideKey(Stack, Node, PinLabel).Hash);
 
 					// Push context and selection state to the panel only for the active node.
 					if (bIsActiveNode && EditorModule)
@@ -396,7 +538,7 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 						}
 					}
 
-					FPCGStack PinStack = Stack.Stack;
+					FPCGStack PinStack = Stack;
 					PinStack.PushFrame(Node);
 					PinStack.PushFrame(PinUsed);
 
@@ -507,7 +649,6 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 			Helpers::DrawMeshWireframe(PDI, EditTarget->Transform, *CachedWireframe, DragColor);
 		}
 	}
-	FComponentVisualizer::DrawVisualization(Component, View, PDI);
 }
 
 void FPCGComponentVisualizer::DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View,
@@ -928,9 +1069,9 @@ void FPCGComponentVisualizer::EndEditing()
 			for (UPCGNode* Node : PCGGraph->GetNodes())
 			{
 				UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr;
-				if (Settings && Settings->bTemporaryManualEditingEnabled)
+				if (Settings && Settings->IsTemporaryManualEditingEnabled())
 				{
-					Settings->bTemporaryManualEditingEnabled = false;
+					Settings->SetTemporaryManualEditingEnabled(false);
 					Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
 					bAnyFlagCleared = true;
 				}

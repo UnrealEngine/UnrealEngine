@@ -144,7 +144,7 @@ void FPCGManualEditPanelManager::UpdateManualEditPanelVisibility()
 	Graph->ForEachNodeRecursively([&bPanelShouldBeVisible](const UPCGNode* Node)
 	{
 		const UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr;
-		if (Settings && (Settings->bMarkedForManualEditing || Settings->bTemporaryManualEditingEnabled))
+		if (Settings && (Settings->IsMarkedForManualEditing() || Settings->IsTemporaryManualEditingEnabled()))
 		{
 			bPanelShouldBeVisible = true;
 			return false;
@@ -333,9 +333,9 @@ void FPCGManualEditPanelManager::DismissManualEditPanel()
 		{
 			if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
 			{
-				if (Settings->bTemporaryManualEditingEnabled)
+				if (Settings->IsTemporaryManualEditingEnabled())
 				{
-					Settings->bTemporaryManualEditingEnabled = false;
+					Settings->SetTemporaryManualEditingEnabled(false);
 					// Broadcast through the PCGNode to trigger a full node reconstruct. The editor graph node is not available here.
 					Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
 				}

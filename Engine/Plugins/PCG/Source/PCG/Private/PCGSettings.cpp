@@ -250,6 +250,18 @@ bool UPCGSettingsInterface::SetDebugged(bool bInDebugged)
 	return true;
 }
 
+#if WITH_EDITOR
+void UPCGSettingsInterface::SetTemporaryManualEditingEnabled(const bool bInEnabled)
+{
+	bTemporaryManualEditingEnabled = bInEnabled;
+}
+
+void UPCGSettingsInterface::SetMarkedForManualEditing(const bool bInMarked)
+{
+	bMarkedForManualEditing = bInMarked;
+}
+#endif // WITH_EDITOR
+
 uint32 UPCGSettings::GetTypeNameHash() const
 {
 	return GetTypeHash(GetClass()->GetName());

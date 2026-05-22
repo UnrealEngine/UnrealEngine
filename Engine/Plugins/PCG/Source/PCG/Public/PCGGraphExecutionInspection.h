@@ -51,6 +51,12 @@ public:
 
     PCG_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
 
+    /** Iterates executed node stacks Callback returns false to stop iteration. */
+    PCG_API void ForEachExecutedNodeStack(TFunctionRef<bool(const UPCGNode*, const TSet<FNodeExecutedNotificationData>&)> Callback) const;
+
+    /** Monotonic counter bumped whenever the execution stacks map mutates. */
+    PCG_API uint64 GetExecutedStacksGeneration() const;
+
     /** Clears per-node execution data. Called by the profiling log after reading in non-editor builds. */
     PCG_API void ClearExecutedNodeData();
 
@@ -108,6 +114,8 @@ public:
 private:
     /** Map from nodes to all stacks for which a task for the node was executed. */
     TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> NodeToStacksInWhichNodeExecuted;
+
+    uint64 ExecutedStacksGeneration = 0;
     mutable PCG::FSharedLock NodeToStacksInWhichNodeExecutedLock;
 
 #if WITH_EDITOR

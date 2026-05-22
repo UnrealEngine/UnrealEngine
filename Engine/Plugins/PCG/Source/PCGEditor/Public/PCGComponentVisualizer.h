@@ -43,6 +43,7 @@ struct HPCGComponentVisualizerHitProxy : public HComponentVisProxy
 	FPCGDeltaKey InsertedDeltaKey;
 };
 
+class UPCGComponent;
 class UPCGNode;
 
 class FPCGComponentVisualizer : public FComponentVisualizer
@@ -167,4 +168,39 @@ protected:
 
 	/** Resolved default point mesh, cached to avoid per-frame LoadSynchronous. */
 	TWeakObjectPtr<UStaticMesh> CachedDefaultPointMesh;
+
+	/** Component derived state cached across frames. Rebuilt when the executed stacks generation changes. */
+	struct FManualEditComponentCache
+	{
+		struct FNodeStacks
+		{
+			TWeakObjectPtr<const UPCGNode> Node;
+			TArray<FPCGStack> Stacks;
+		};
+
+		FDelegateHandle GraphGeneratedHandle;
+		FDelegateHandle GraphCleanedHandle;
+
+		uint64 PreviousStacksGeneration = 0;
+		bool bDirty = true;
+
+		TArray<FNodeStacks> ExecutedNodeStacks;
+	};
+
+	/**
+	 * Returns a pointer to the cache entry for InComponent, creating one if it does not exist.
+	 * NOTE: Pointer may become stale and should be used in scope only.
+	 */
+	FManualEditComponentCache* FindOrCreateManualEditComponentCache(const UPCGComponent* InComponent);
+
+	/** Binds component delegate bindings that mark the cache dirty. */
+	void SetupManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent);
+
+	/** Releases component delegate bindings. Safe to call even if the component is no longer valid. */
+	void TeardownManualEditComponentCacheCallbacks(FManualEditComponentCache& Cache, const UPCGComponent* InComponent);
+
+	/** Rebuilds the cache from the component's executed stacks map. */
+	void BuildExecutedNodeStacksCache(FManualEditComponentCache& Cache, const UPCGComponent* InComponent);
+
+	TMap<TWeakObjectPtr<const UPCGComponent>, FManualEditComponentCache> ComponentCaches;
 };
