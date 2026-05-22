@@ -168,8 +168,7 @@ private:
 
 		bool HasElement(const uint32 ElementIndex)
 		{
-			checkSlow(OccupationMask.IsValidIndex(ElementIndex));
-			return OccupationMask[ElementIndex];
+			return OccupationMask.IsValidIndex(ElementIndex) && OccupationMask[ElementIndex];
 		}
 
 		/** ElementIndex is verified by the caller */
