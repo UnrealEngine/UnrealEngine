@@ -27,6 +27,10 @@
 extern bool GIOSDelayRotationUntilPresent;
 #endif
 
+#ifndef WITH_IOS_UNIVERSAL_LINKS
+#define WITH_IOS_UNIVERSAL_LINKS 0
+#endif
+
 enum class EAudioFeature : uint8
 {
 	Playback, // Audio Not affected by the ringer switch
@@ -308,6 +312,18 @@ APPLICATIONCORE_API
 - (void)ToggleSuspend:(bool)bSuspend;
 
 - (void)ForceExit;
+
+// Shared lifecycle handlers. UIApplicationDelegate (legacy) and UIWindowSceneDelegate (TN3187)
+// both forward into these so the engine sees identical Suspend/Resume/Foreground/Background flow
+// regardless of which lifecycle is selected at compile time.
+- (void)handleWillResignActive;
+- (void)handleDidEnterBackground;
+- (void)handleWillEnterForeground;
+- (void)handleDidBecomeActive;
+- (BOOL)handleOpenURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation;
+#if WITH_IOS_UNIVERSAL_LINKS
+- (BOOL)handleContinueUserActivity:(NSUserActivity *)userActivity;
+#endif
 
 static void interruptionListener(void* ClientData, UInt32 Interruption);
 

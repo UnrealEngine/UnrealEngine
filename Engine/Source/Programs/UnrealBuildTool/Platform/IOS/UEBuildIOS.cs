@@ -309,6 +309,12 @@ namespace UnrealBuildTool
 		public readonly bool bFileSharingEnabled = false;
 
 		/// <summary>
+		/// true if the iOS app should adopt the UIScene-based lifecycle (TN3187). Compile-time only.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle")]
+		public readonly bool bUseSceneBasedLifecycle = false;
+
+		/// <summary>
 		/// The bundle identifier
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier")]
@@ -1237,6 +1243,8 @@ namespace UnrealBuildTool
 			{
 				CompileEnvironment.Definitions.Add("UE_WITH_STORE_KIT=0");
 			}
+
+			CompileEnvironment.Definitions.Add("UE_IOS_SCENE_LIFECYCLE=" + (ProjectSettings.bUseSceneBasedLifecycle ? "1" : "0"));
 
 			if (Target.IOSPlatform.bEnableRayTracing && Target.IOSPlatform.bSupportsMetalMobileSM6 && Target.Type != TargetType.Server)
 			{
