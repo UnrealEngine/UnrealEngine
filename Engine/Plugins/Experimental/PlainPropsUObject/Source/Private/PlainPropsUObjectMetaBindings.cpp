@@ -69,7 +69,7 @@ COREUOBJECT_API void UnhashObject(UObjectBase* Object);
 namespace PlainProps::UE
 {
 
-FDualStructId IndexPropertyMeta(const FField* Property);
+FDualStructId BindSinglePropertyMeta(const FField* Property);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings
@@ -81,7 +81,7 @@ static void SaveSingleProperty(FMemberBuilder& Dst, const FMemberId& TypeNameMem
 
 	if (InProperty)
 	{
-		FBindId Id = IndexPropertyMeta(InProperty);
+		FBindId Id = BindSinglePropertyMeta(InProperty);
 		Dst.AddStruct(PropertyMemberId, Id, SaveStruct(InProperty, Id, Ctx));
 	}
 }
@@ -94,7 +94,7 @@ static void LoadSingleProperty(FMemberLoader& Members, FProperty*& Dst, const FP
 	if (!PropertyTypeName.IsNone())
 	{
 		Dst = CastField<FProperty>(FField::Construct(PropertyTypeName, &Owner, FName()));
-		FBindId Id = IndexPropertyMeta(Dst);
+		FBindId Id = BindSinglePropertyMeta(Dst);
 		LoadStruct(Dst, Members.GrabStruct());
 	}
 }
@@ -750,56 +750,13 @@ static bool IsNativeOrTransientStruct(const UStruct* Struct)
 	return false;
 }
 
-// Meta version with similar structure as FPropertyBinder::BindSingleProperty
-FDualStructId IndexPropertyMeta(const FField* Property)
+FDualStructId BindSinglePropertyMeta(const FField* Property)
 {
-	FName MemberTypename = Property->GetFName();
-	uint64 Flags = Property->GetCastFlags();
-	if (HasAny<LeafMask>(Flags))
-	{
-		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
-		{
-			if (HasAny<CASTCLASS_FByteProperty>(Flags))
-			{
-				return GUE.Properties.ByteProperty;
-			}
-
-			return GUE.Properties.Property;
-		}
-		return HasAny<CASTCLASS_FEnumProperty>(Flags)
-			? GUE.Properties.EnumProperty
-			: GUE.Properties.BoolProperty;
-	}
-	else if (HasAny<CASTCLASS_FStructProperty>(Flags))
-	{
-		return GUE.Properties.StructProperty;
-	}
-	else if (HasAny<CASTCLASS_FClassProperty>(Flags))
-	{
-		return GUE.Properties.ClassProperty;
-	}
-	else if (HasAny<CASTCLASS_FObjectPropertyBase>(Flags))
-	{
-		return GUE.Properties.ObjectPropertyBase;
-	}
-	else if (HasAny<ContainerMask>(Flags))
-	{
-		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
-		{
-			return GUE.Properties.ArrayProperty;
-		}
-		if (HasAny<CASTCLASS_FMapProperty>(Flags))
-		{
-			return GUE.Properties.MapProperty;
-		}
-		return HasAny<CASTCLASS_FSetProperty>(Flags)
-			? GUE.Properties.SetProperty
-			: GUE.Properties.OptionalProperty;
-	}
-	// Todo: check for complete coverage after implementing all missing FProperty bindings.
-	// checkf(false, TEXT("Unrecognized class cast flags %llx in %s %s"),
-	// Flags, *MemberTypename.ToString(), *Field->GetName());
-	return GUE.Properties.Property;
+	uint64 Index = FMath::CountTrailingZeros64(Property->GetClass()->GetId());
+	checkf(FPlatformMath::CountBits64(Property->GetClass()->GetId()) == 1, TEXT("'%s' (Id=%llx) is invalid"),
+		*Property->GetFullName(), Property->GetClass()->GetId());
+	checkf(GUE.Properties.BindIds[Index].Idx != ~0u, TEXT("'%s' (Index=%llu) is unbound"), *Property->GetFullName(), Index);
+	return GUE.Properties.BindIds[Index];
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -839,7 +796,7 @@ struct FStructBindingMeta final : ICustomBinding
 			const FBindId* BindId = &BindIds[0];
 			for (const FField* Child = Src.ChildProperties; Child; Child = Child->Next)
 			{
-				Dst.AddStruct(*MemberId++, *BindId++, SaveStruct(Child, IndexPropertyMeta(Child), Ctx));
+				Dst.AddStruct(*MemberId++, *BindId++, SaveStruct(Child, BindSinglePropertyMeta(Child), Ctx));
 			}
 		}
 		if (const UClass* Class = Cast<UClass>(&Src))
@@ -987,7 +944,7 @@ public:
 
 	void BindMember(const FProperty* Property)
 	{
-		FDualStructId Id = IndexPropertyMeta(Property);
+		FDualStructId Id = BindSinglePropertyMeta(Property);
 		Members.Emplace(Id);
 		Specs.Emplace(Id);
 		Names.Emplace(GUE.Names.NameMember(Property->GetFName()));

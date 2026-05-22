@@ -33,6 +33,7 @@
 #include "UObject/ObjectResource.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/StrProperty.h"
+#include "UObject/TextProperty.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
@@ -314,18 +315,84 @@ FCommonEnumIds::FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensit
 {}
 
 FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
-: Property(					Names.IndexStruct({NoId, Names.MakeTypename("FProperty")}))
-, EnumProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FEnumProperty")}))
-, BoolProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FBoolProperty")}))
-, ByteProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FByteProperty") }))
-, StructProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FStructProperty")}))
-, ClassProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FClassProperty")}))
-, ObjectPropertyBase(		Names.IndexStruct({NoId, Names.MakeTypename("FObjectPropertyBase")}))
-, ArrayProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FArrayProperty")}))
-, SetProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FSetProperty")}))
-, MapProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FMapProperty")}))
-, OptionalProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FOptionalProperty")}))
-{}
+: Property(								Names.IndexStruct({NoId, Names.MakeTypename("FProperty")}))
+, Int8Property(							Names.IndexStruct({NoId, Names.MakeTypename("FInt8Property")}))
+, ByteProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FByteProperty")}))
+, IntProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FIntProperty")}))
+, FloatProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FFloatProperty")}))
+, UInt64Property(						Names.IndexStruct({NoId, Names.MakeTypename("FUInt64Property")}))
+, ClassProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FClassProperty")}))
+, UInt32Property(						Names.IndexStruct({NoId, Names.MakeTypename("FUInt32Property")}))
+, InterfaceProperty(					Names.IndexStruct({NoId, Names.MakeTypename("FInterfaceProperty")}))
+, NameProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FNameProperty")}))
+, StrProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FStrProperty")}))
+, ObjectProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FObjectProperty")}))
+, BoolProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FBoolProperty")}))
+, UInt16Property(						Names.IndexStruct({NoId, Names.MakeTypename("FUInt16Property")}))
+, StructProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FStructProperty")}))
+, ArrayProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FArrayProperty")}))
+, Int64Property(						Names.IndexStruct({NoId, Names.MakeTypename("FInt64Property")}))
+, DelegateProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FDelegateProperty")}))
+, NumericProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FNumericProperty")}))
+, MulticastDelegateProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FMulticastDelegateProperty")}))
+, ObjectPropertyBase(					Names.IndexStruct({NoId, Names.MakeTypename("FObjectPropertyBase")}))
+, WeakObjectProperty(					Names.IndexStruct({NoId, Names.MakeTypename("FWeakObjectProperty")}))
+, LazyObjectProperty(					Names.IndexStruct({NoId, Names.MakeTypename("FLazyObjectProperty")}))
+, SoftObjectProperty(					Names.IndexStruct({NoId, Names.MakeTypename("FSoftObjectProperty")}))
+, TextProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FTextProperty")}))
+, Int16Property(						Names.IndexStruct({NoId, Names.MakeTypename("FInt16Property")}))
+, DoubleProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FDoubleProperty")}))
+, SoftClassProperty(					Names.IndexStruct({NoId, Names.MakeTypename("FSoftClassProperty")}))
+, MapProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FMapProperty")}))
+, SetProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FSetProperty")}))
+, EnumProperty(							Names.IndexStruct({NoId, Names.MakeTypename("FEnumProperty")}))
+, MulticastInlineDelegateProperty(		Names.IndexStruct({NoId, Names.MakeTypename("FMulticastInlineDelegateProperty")}))
+, MulticastSparseDelegateProperty(		Names.IndexStruct({NoId, Names.MakeTypename("FMulticastSparseDelegateProperty")}))
+, FieldPathProperty(					Names.IndexStruct({NoId, Names.MakeTypename("FFieldPathProperty")}))
+, OptionalProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FOptionalProperty")}))
+, Utf8StrProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FUtf8StrProperty")}))
+, AnsiStrProperty(						Names.IndexStruct({NoId, Names.MakeTypename("FAnsiStrProperty")}))
+, BindIds(InPlace, FDualStructId(FStructId{}))
+{
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FProperty)]							= Property;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FInt8Property)]						= Int8Property;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FByteProperty)]						= ByteProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FIntProperty)]						= IntProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FFloatProperty)]						= FloatProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FUInt64Property)]						= UInt64Property;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FClassProperty)]						= ClassProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FUInt32Property)]						= UInt32Property;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FInterfaceProperty)]					= InterfaceProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FNameProperty)]						= NameProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FStrProperty)]						= StrProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FObjectProperty)]						= ObjectProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FBoolProperty)]						= BoolProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FUInt16Property)]						= UInt16Property;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FStructProperty)]						= StructProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FArrayProperty)]						= ArrayProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FInt64Property)]						= Int64Property;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FDelegateProperty)]					= DelegateProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FNumericProperty)]					= NumericProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FMulticastDelegateProperty)]			= MulticastDelegateProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FObjectPropertyBase)]					= ObjectPropertyBase;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FWeakObjectProperty)]					= WeakObjectProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FLazyObjectProperty)]					= LazyObjectProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FSoftObjectProperty)]					= SoftObjectProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FTextProperty)]						= TextProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FInt16Property)]						= Int16Property;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FDoubleProperty)]						= DoubleProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FSoftClassProperty)]					= SoftClassProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FMapProperty)]						= MapProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FSetProperty)]						= SetProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FEnumProperty)]						= EnumProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FMulticastInlineDelegateProperty)]	= MulticastInlineDelegateProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FMulticastSparseDelegateProperty)]	= MulticastSparseDelegateProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FFieldPathProperty)]					= FieldPathProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FLargeWorldCoordinatesRealProperty)]	= DoubleProperty; // FLargeWorldCoordinatesRealProperty is just an alias
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FOptionalProperty)]					= OptionalProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FUtf8StrProperty)]					= Utf8StrProperty;
+	BindIds[FMath::CountTrailingZeros64(CASTCLASS_FAnsiStrProperty)]					= AnsiStrProperty;
+}
 
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
 : Name(						Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("Name")}))
@@ -4968,6 +5035,8 @@ struct FPlainPropsBindingScope
 	: public FPlainPropsBindingCapture
 {
 	inline static const FTransform DefaultTransform;
+
+	// Default properties
 	const FIntProperty DefaultProperty{FFieldVariant{}, FName{}};			// FProperty is abstract in client config
 	const FEnumProperty DefaultEnumProperty{FFieldVariant{}, FName{}};
 	const FBoolProperty DefaultBoolProperty{FFieldVariant{}, FName{}};
@@ -4981,36 +5050,6 @@ struct FPlainPropsBindingScope
 	const FOptionalProperty DefaultOptionalProperty{FFieldVariant{}, FName{}};
 
 	FPlainPropsBindingScope()
-		: Transform()
-		, Guid()
-		, Color()
-		, LinearColor()
-		, FieldPath(GUE.Structs.FieldPath)
-		, Delegate(GUE.Structs.Delegate)
-		, InstancedStruct(GUE.Structs.InstancedStruct)
-		, InstancedStructContainer(GUE.Structs.InstancedStructContainer)
-		, InlineMulticast({ GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate })
-		, ClassFlags()
-		, FunctionFlags()
-		, StructFlags()
-		, PropertyFlags()
-		, Property(GUE.Properties.Property)
-		, EnumProperty(GUE.Properties.EnumProperty)
-		, BoolProperty(GUE.Properties.BoolProperty)
-		, ByteProperty(GUE.Properties.ByteProperty)
-		, StructProperty(GUE.Properties.StructProperty)
-		, ClassProperty(GUE.Properties.ClassProperty)
-		, ArrayProperty(GUE.Properties.ArrayProperty)
-		, SetProperty(GUE.Properties.SetProperty)
-		, MapProperty(GUE.Properties.MapProperty)
-		, OptionalProperty(GUE.Properties.OptionalProperty)
-		, ObjectPropertyBase(GUE.Properties.ObjectPropertyBase)
-		, Struct(GUE.Structs.Struct)
-		, Class(GUE.Structs.Class)
-		, Function(GUE.Structs.Function)
-		, ScriptStruct(GUE.Structs.ScriptStruct)
-		, ImplementedInterface()
-		, NameStringPair()
 	{
 		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
 		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
@@ -5018,8 +5057,9 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
 		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
 		GUE.Defaults.BindZeroes<FInstancedStructContainer>(InstancedStructContainer.BindId);
-		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId); 
+		GUE.Defaults.BindZeroes<FMulticastScriptDelegate>(InlineMulticast.BindId);
 
+		// Base properties
 		GUE.Defaults.BindStatic(GUE.Properties.Property, &DefaultProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.EnumProperty, &DefaultEnumProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.BoolProperty, &DefaultBoolProperty);
@@ -5031,6 +5071,38 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.BindStatic(GUE.Properties.SetProperty, &DefaultSetProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.MapProperty, &DefaultMapProperty);
 		GUE.Defaults.BindStatic(GUE.Properties.OptionalProperty, &DefaultOptionalProperty);
+
+		// Numeric properties
+		GUE.Defaults.BindStatic(GUE.Properties.Int8Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.IntProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.FloatProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.UInt64Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.UInt32Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.UInt16Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.Int64Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.Int16Property, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.DoubleProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.NumericProperty, &DefaultProperty);
+
+		// Misc properties
+		GUE.Defaults.BindStatic(GUE.Properties.InterfaceProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.NameProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.StrProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.TextProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.DelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.MulticastDelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.MulticastInlineDelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.MulticastSparseDelegateProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.FieldPathProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.Utf8StrProperty, &DefaultProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.AnsiStrProperty, &DefaultProperty);
+
+		// Object reference properties
+		GUE.Defaults.BindStatic(GUE.Properties.ObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.WeakObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.LazyObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.SoftObjectProperty, &DefaultObjectProperty);
+		GUE.Defaults.BindStatic(GUE.Properties.SoftClassProperty, &DefaultObjectProperty);
 	}
 
 	~FPlainPropsBindingScope()
@@ -5043,6 +5115,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.Drop(InstancedStructContainer.BindId);
 		GUE.Defaults.Drop(InlineMulticast.BindId);
 
+		// Base properties
 		GUE.Defaults.Drop(GUE.Properties.Property);
 		GUE.Defaults.Drop(GUE.Properties.EnumProperty);
 		GUE.Defaults.Drop(GUE.Properties.BoolProperty);
@@ -5054,40 +5127,107 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.Drop(GUE.Properties.SetProperty);
 		GUE.Defaults.Drop(GUE.Properties.MapProperty);
 		GUE.Defaults.Drop(GUE.Properties.OptionalProperty);
+
+		// Numeric properties
+		GUE.Defaults.Drop(GUE.Properties.Int8Property);
+		GUE.Defaults.Drop(GUE.Properties.IntProperty);
+		GUE.Defaults.Drop(GUE.Properties.FloatProperty);
+		GUE.Defaults.Drop(GUE.Properties.UInt64Property);
+		GUE.Defaults.Drop(GUE.Properties.UInt32Property);
+		GUE.Defaults.Drop(GUE.Properties.UInt16Property);
+		GUE.Defaults.Drop(GUE.Properties.Int64Property);
+		GUE.Defaults.Drop(GUE.Properties.Int16Property);
+		GUE.Defaults.Drop(GUE.Properties.DoubleProperty);
+		GUE.Defaults.Drop(GUE.Properties.NumericProperty);
+
+		// Misc properties
+		GUE.Defaults.Drop(GUE.Properties.InterfaceProperty);
+		GUE.Defaults.Drop(GUE.Properties.NameProperty);
+		GUE.Defaults.Drop(GUE.Properties.StrProperty);
+		GUE.Defaults.Drop(GUE.Properties.TextProperty);
+		GUE.Defaults.Drop(GUE.Properties.DelegateProperty);
+		GUE.Defaults.Drop(GUE.Properties.MulticastDelegateProperty);
+		GUE.Defaults.Drop(GUE.Properties.MulticastInlineDelegateProperty);
+		GUE.Defaults.Drop(GUE.Properties.MulticastSparseDelegateProperty);
+		GUE.Defaults.Drop(GUE.Properties.FieldPathProperty);
+		GUE.Defaults.Drop(GUE.Properties.Utf8StrProperty);
+		GUE.Defaults.Drop(GUE.Properties.AnsiStrProperty);
+
+		// Object reference properties
+		GUE.Defaults.Drop(GUE.Properties.ObjectProperty);
+		GUE.Defaults.Drop(GUE.Properties.WeakObjectProperty);
+		GUE.Defaults.Drop(GUE.Properties.LazyObjectProperty);
+		GUE.Defaults.Drop(GUE.Properties.SoftObjectProperty);
+		GUE.Defaults.Drop(GUE.Properties.SoftClassProperty);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;
 	TScopedStructBinding<FGuid, FDefaultRuntime> Guid;
 	TScopedStructBinding<FColor, FDefaultRuntime> Color;
 	TScopedStructBinding<FLinearColor, FDefaultRuntime> LinearColor;
-	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath;
-	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate;
-	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct;
-	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer;
+	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath{GUE.Structs.FieldPath};
+	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate{GUE.Structs.Delegate};
+	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct{GUE.Structs.InstancedStruct};
+	TScopedStructBinding<FInstancedStructContainer, FDefaultRuntime> InstancedStructContainer{GUE.Structs.InstancedStructContainer};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
-	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast;
+	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FBothStructId{GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate}};
 
 	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
 	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;
 	TScopedEnumDeclaration<EStructFlags, EEnumMode::Flag, FDefaultRuntime> StructFlags;
 	TScopedEnumDeclaration<EPropertyFlags, EEnumMode::Flag, FDefaultRuntime> PropertyFlags;
-	TScopedStructBinding<FProperty, FDefaultRuntime> Property;
-	TScopedStructBinding<FEnumProperty, FDefaultRuntime> EnumProperty;
-	TScopedStructBinding<FBoolProperty, FDefaultRuntime> BoolProperty;
-	TScopedStructBinding<FByteProperty, FDefaultRuntime> ByteProperty;
-	TScopedStructBinding<FStructProperty, FDefaultRuntime> StructProperty;
-	TScopedStructBinding<FClassProperty, FDefaultRuntime> ClassProperty;
-	TScopedStructBinding<FArrayProperty, FDefaultRuntime> ArrayProperty;
-	TScopedStructBinding<FSetProperty, FDefaultRuntime> SetProperty;
-	TScopedStructBinding<FMapProperty, FDefaultRuntime> MapProperty;
-	TScopedStructBinding<FOptionalProperty, FDefaultRuntime> OptionalProperty;
-	TScopedStructBinding<FObjectPropertyBase, FDefaultRuntime> ObjectPropertyBase;
-	TScopedStructBinding<UStruct, FDefaultRuntime> Struct;
-	TScopedStructBinding<UClass, FDefaultRuntime> Class;
-	TScopedStructBinding<UFunction, FDefaultRuntime> Function;
-	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct;
+
+	TScopedStructBinding<UStruct, FDefaultRuntime> Struct{GUE.Structs.Struct};
+	TScopedStructBinding<UClass, FDefaultRuntime> Class{GUE.Structs.Class};
+	TScopedStructBinding<UFunction, FDefaultRuntime> Function{GUE.Structs.Function};
+	TScopedStructBinding<UScriptStruct, FDefaultRuntime> ScriptStruct{GUE.Structs.ScriptStruct};
 	TScopedStructBinding<FImplementedInterface, FDefaultRuntime> ImplementedInterface;
 	TScopedStructBinding<TPair<FName, FString>, FDefaultRuntime> NameStringPair;
+
+	// Base properties; with unique schemas for saving/loading
+	TScopedStructBinding<FProperty, FDefaultRuntime> Property{GUE.Properties.Property};
+	TScopedStructBinding<FEnumProperty, FDefaultRuntime> EnumProperty{GUE.Properties.EnumProperty};
+	TScopedStructBinding<FBoolProperty, FDefaultRuntime> BoolProperty{GUE.Properties.BoolProperty};
+	TScopedStructBinding<FByteProperty, FDefaultRuntime> ByteProperty{GUE.Properties.ByteProperty};
+	TScopedStructBinding<FStructProperty, FDefaultRuntime> StructProperty{GUE.Properties.StructProperty};
+	TScopedStructBinding<FClassProperty, FDefaultRuntime> ClassProperty{GUE.Properties.ClassProperty};
+	TScopedStructBinding<FArrayProperty, FDefaultRuntime> ArrayProperty{GUE.Properties.ArrayProperty};
+	TScopedStructBinding<FSetProperty, FDefaultRuntime> SetProperty{GUE.Properties.SetProperty};
+	TScopedStructBinding<FMapProperty, FDefaultRuntime> MapProperty{GUE.Properties.MapProperty};
+	TScopedStructBinding<FOptionalProperty, FDefaultRuntime> OptionalProperty{GUE.Properties.OptionalProperty};
+	TScopedStructBinding<FObjectPropertyBase, FDefaultRuntime> ObjectPropertyBase{GUE.Properties.ObjectPropertyBase};
+
+	// Numeric properties; re-using FPropertyBinding with unique bind ids
+	TScopedStructBinding<FInt8Property, FDefaultRuntime, FPropertyBinding> Int8Property{GUE.Properties.Int8Property};
+	TScopedStructBinding<FIntProperty, FDefaultRuntime, FPropertyBinding> IntProperty{GUE.Properties.IntProperty};
+	TScopedStructBinding<FFloatProperty, FDefaultRuntime, FPropertyBinding> FloatProperty{GUE.Properties.FloatProperty};
+	TScopedStructBinding<FUInt64Property, FDefaultRuntime, FPropertyBinding> UInt64Property{GUE.Properties.UInt64Property};
+	TScopedStructBinding<FUInt32Property, FDefaultRuntime, FPropertyBinding> UInt32Property{GUE.Properties.UInt32Property};
+	TScopedStructBinding<FUInt16Property, FDefaultRuntime, FPropertyBinding> UInt16Property{GUE.Properties.UInt16Property};
+	TScopedStructBinding<FInt64Property, FDefaultRuntime, FPropertyBinding> Int64Property{GUE.Properties.Int64Property};
+	TScopedStructBinding<FInt16Property, FDefaultRuntime, FPropertyBinding> Int16Property{GUE.Properties.Int16Property};
+	TScopedStructBinding<FDoubleProperty, FDefaultRuntime, FPropertyBinding> DoubleProperty{GUE.Properties.DoubleProperty};
+	TScopedStructBinding<FNumericProperty, FDefaultRuntime, FPropertyBinding> NumericProperty{GUE.Properties.NumericProperty};
+
+	// Misc properties; re-using FPropertyBinding with unique bind ids
+	TScopedStructBinding<FInterfaceProperty, FDefaultRuntime, FPropertyBinding> InterfaceProperty{GUE.Properties.InterfaceProperty};
+	TScopedStructBinding<FNameProperty, FDefaultRuntime, FPropertyBinding> NameProperty{GUE.Properties.NameProperty};
+	TScopedStructBinding<FStrProperty, FDefaultRuntime, FPropertyBinding> StrProperty{GUE.Properties.StrProperty};
+	TScopedStructBinding<FTextProperty, FDefaultRuntime, FPropertyBinding> TextProperty{GUE.Properties.TextProperty};
+	TScopedStructBinding<FDelegateProperty, FDefaultRuntime, FPropertyBinding> DelegateProperty{GUE.Properties.DelegateProperty};
+	TScopedStructBinding<FMulticastDelegateProperty, FDefaultRuntime, FPropertyBinding> MulticastDelegateProperty{GUE.Properties.MulticastDelegateProperty};
+	TScopedStructBinding<FMulticastInlineDelegateProperty, FDefaultRuntime, FPropertyBinding> MulticastInlineDelegateProperty{GUE.Properties.MulticastInlineDelegateProperty};
+	TScopedStructBinding<FMulticastSparseDelegateProperty, FDefaultRuntime, FPropertyBinding> MulticastSparseDelegateProperty{GUE.Properties.MulticastSparseDelegateProperty};
+	TScopedStructBinding<FFieldPathProperty, FDefaultRuntime, FPropertyBinding> FieldPathProperty{GUE.Properties.FieldPathProperty};
+	TScopedStructBinding<FUtf8StrProperty, FDefaultRuntime, FPropertyBinding> Utf8StrProperty{GUE.Properties.Utf8StrProperty};
+	TScopedStructBinding<FAnsiStrProperty, FDefaultRuntime, FPropertyBinding> AnsiStrProperty{GUE.Properties.AnsiStrProperty};
+
+	// Object reference properties; re-using FObjectPropertyBaseBinding with unique bind ids
+	TScopedStructBinding<FObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> ObjectProperty{GUE.Properties.ObjectProperty};
+	TScopedStructBinding<FWeakObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> WeakObjectProperty{GUE.Properties.WeakObjectProperty};
+	TScopedStructBinding<FLazyObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> LazyObjectProperty{GUE.Properties.LazyObjectProperty};
+	TScopedStructBinding<FSoftObjectProperty, FDefaultRuntime, FObjectPropertyBaseBinding> SoftObjectProperty{GUE.Properties.SoftObjectProperty};
+	TScopedStructBinding<FSoftClassProperty, FDefaultRuntime, FObjectPropertyBaseBinding> SoftClassProperty{GUE.Properties.SoftClassProperty};
 };
 
 } // namespace PlainProps::UE

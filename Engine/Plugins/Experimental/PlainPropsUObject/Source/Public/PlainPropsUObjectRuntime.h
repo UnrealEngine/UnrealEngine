@@ -85,16 +85,44 @@ struct FCommonPropertyStructIds
 	explicit FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
 
 	FDualStructId				Property;
-	FDualStructId				EnumProperty;
-	FDualStructId				BoolProperty;
+	FDualStructId				Int8Property;
 	FDualStructId				ByteProperty;
-	FDualStructId				StructProperty;
+	FDualStructId				IntProperty;
+	FDualStructId				FloatProperty;
+	FDualStructId				UInt64Property;
 	FDualStructId				ClassProperty;
-	FDualStructId				ObjectPropertyBase;
+	FDualStructId				UInt32Property;
+	FDualStructId				InterfaceProperty;
+	FDualStructId				NameProperty;
+	FDualStructId				StrProperty;
+	FDualStructId				ObjectProperty;
+	FDualStructId				BoolProperty;
+	FDualStructId				UInt16Property;
+	FDualStructId				StructProperty;
 	FDualStructId				ArrayProperty;
-	FDualStructId				SetProperty;
+	FDualStructId				Int64Property;
+	FDualStructId				DelegateProperty;
+	FDualStructId				NumericProperty;
+	FDualStructId				MulticastDelegateProperty;
+	FDualStructId				ObjectPropertyBase;
+	FDualStructId				WeakObjectProperty;
+	FDualStructId				LazyObjectProperty;
+	FDualStructId				SoftObjectProperty;
+	FDualStructId				TextProperty;
+	FDualStructId				Int16Property;
+	FDualStructId				DoubleProperty;
+	FDualStructId				SoftClassProperty;
 	FDualStructId				MapProperty;
+	FDualStructId				SetProperty;
+	FDualStructId				EnumProperty;
+	FDualStructId				MulticastInlineDelegateProperty;
+	FDualStructId				MulticastSparseDelegateProperty;
+	FDualStructId				FieldPathProperty;
 	FDualStructId				OptionalProperty;
+	FDualStructId				Utf8StrProperty;
+	FDualStructId				AnsiStrProperty;
+
+	TStaticArray<FDualStructId, 64> BindIds;
 };
 
 struct FCommonStructIds
