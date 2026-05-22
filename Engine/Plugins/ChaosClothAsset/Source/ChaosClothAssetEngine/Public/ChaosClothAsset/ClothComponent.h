@@ -313,8 +313,10 @@ protected:
 	
 	//~ Begin UObject Interface
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditImport() override;
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
@@ -396,6 +398,9 @@ private:
 	UE_API void UpdateComponentSpaceTransforms();
 	UE_API void UpdateVisibility();
 	UE_API void UpdateClothTeleport();
+
+	/** Sync the editor-only Asset alias from the underlying SkinnedAsset. */
+	void RefreshAsset();
 
 	friend UE::Chaos::ClothAsset::FClothComponentCacheAdapter;
 	friend struct FChaosClothComponentInstanceData;
