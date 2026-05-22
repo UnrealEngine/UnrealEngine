@@ -98,7 +98,8 @@ namespace PCGActionsHelpers
 		}
 		else
 		{
-			return Algo::AnyOf(PinProps, [Pin, CompatibilityMask](const FPCGPinProperties& Props) { return IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible(Props.AllowedTypes, Pin->GetCurrentTypesID()), CompatibilityMask); });
+			// While it is tempting to test in the expected order, since we're looking to add a new node, we can accept anything that we can narrow from the current type - otherwise we might be throwing away all 'any' nodes.
+			return Algo::AnyOf(PinProps, [Pin, CompatibilityMask](const FPCGPinProperties& Props) { return IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible(Pin->GetCurrentTypesID(), Props.AllowedTypes), CompatibilityMask); });
 		}
 	}
 
@@ -856,9 +857,14 @@ void UPCGEditorGraphSchema::GetNamedRerouteUsageActions(FGraphActionMenuBuilder&
 	{
 		if (const UPCGNamedRerouteDeclarationSettings* RerouteDeclaration = Cast<UPCGNamedRerouteDeclarationSettings>(Node->GetSettings()))
 		{
-			// Skip incompatible (typewise) reroute nodes.
-			// Implementation note: we can use AllOutputPinProperties here since reroutes have always a single output pin.
-			if (!PCGActionsHelpers::HasCompatiblePins(PCGPin, RerouteDeclaration->AllOutputPinProperties(), CompatibilityMask))
+			// Skip incompatible (typewise) reroute nodes. This isn't direct in this case because we need to resolve the type first.
+			if (Node->GetOutputPins().IsEmpty())
+			{
+				continue;
+			}
+			
+			FPCGDataTypeIdentifier ResolvedType = RerouteDeclaration->GetCurrentPinTypesID(Node->GetOutputPins()[0]);
+			if (!PCGActionsHelpers::IsCompatibleType(PCGPin, ResolvedType, CompatibilityMask))
 			{
 				continue;
 			}

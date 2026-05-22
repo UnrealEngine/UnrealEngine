@@ -831,6 +831,12 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cl
 	NewPCGNode->PositionX = Location.X;
 	NewPCGNode->PositionY = Location.Y;
 
+	// Finally, is this was dragged in from a pin, connect it.
+	if (FromPin)
+	{
+		NewNode->AutowireNewNode(FromPin);
+	}
+
 	return NewNode;
 }
 
