@@ -11,6 +11,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameters.h"
+#include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 
@@ -143,53 +144,14 @@ namespace UE::MetaHuman::CrowdMaterialEditorUtils
 			UMaterialInstanceConstant* NewMIC = NewObject<UMaterialInstanceConstant>(InOuter, FName(*DesiredName), RF_Public);
 			NewMIC->SetParentEditorOnly(*FoundOverride);
 
-			// Copy scalars
-			{
-				TArray<FMaterialParameterInfo> ParamInfos;
-				TArray<FGuid> ParamIds;
-				SourceMaterial->GetAllScalarParameterInfo(ParamInfos, ParamIds);
+			using namespace UE::MetaHuman::PaletteUnpackHelpers;
+			CopyMaterialParametersIfNeeded(EMaterialParameterType::Scalar, SourceMaterial, NewMIC);
+			CopyMaterialParametersIfNeeded(EMaterialParameterType::Vector, SourceMaterial, NewMIC);
+			CopyMaterialParametersIfNeeded(EMaterialParameterType::Texture, SourceMaterial, NewMIC);
+			CopyMaterialParametersIfNeeded(EMaterialParameterType::StaticSwitch, SourceMaterial, NewMIC);
 
-				for (const FMaterialParameterInfo& Info : ParamInfos)
-				{
-					float Value = 0.0f;
-					if (SourceMaterial->GetScalarParameterValue(Info, Value))
-					{
-						NewMIC->SetScalarParameterValueEditorOnly(Info, Value);
-					}
-				}
-			}
-
-			// Copy vectors
-			{
-				TArray<FMaterialParameterInfo> ParamInfos;
-				TArray<FGuid> ParamIds;
-				SourceMaterial->GetAllVectorParameterInfo(ParamInfos, ParamIds);
-
-				for (const FMaterialParameterInfo& Info : ParamInfos)
-				{
-					FLinearColor Value = FLinearColor::Black;
-					if (SourceMaterial->GetVectorParameterValue(Info, Value))
-					{
-						NewMIC->SetVectorParameterValueEditorOnly(Info, Value);
-					}
-				}
-			}
-
-			// Copy textures
-			{
-				TArray<FMaterialParameterInfo> ParamInfos;
-				TArray<FGuid> ParamIds;
-				SourceMaterial->GetAllTextureParameterInfo(ParamInfos, ParamIds);
-
-				for (const FMaterialParameterInfo& Info : ParamInfos)
-				{
-					UTexture* Value = nullptr;
-					if (SourceMaterial->GetTextureParameterValue(Info, Value) && Value)
-					{
-						NewMIC->SetTextureParameterValueEditorOnly(Info, Value);
-					}
-				}
-			}
+			// This is needed to ensure that static switches are applied
+			NewMIC->PostEditChange();
 
 			SlotEntry.MaterialInterface = NewMIC;
 			bAnyChanged = true;
