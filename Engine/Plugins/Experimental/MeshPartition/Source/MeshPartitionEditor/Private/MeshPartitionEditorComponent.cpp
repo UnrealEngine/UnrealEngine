@@ -27,6 +27,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "MaterialDomain.h"
 #include "Misc/UObjectToken.h"
 #include "Logging/MessageLog.h"
@@ -175,8 +176,12 @@ UMeshPartitionEditorComponent::~UMeshPartitionEditorComponent()
 
 void UMeshPartitionEditorComponent::OnUnregister()
 {
+	// Skip the slow task dialog while the user is interacting with a Slate widget that captured the mouse
+	// (since otherwise it can steal focus and break the drag + potentially mess up active transactions)
+	const bool bSkipDialog = FSlateApplication::IsInitialized() && FSlateApplication::Get().HasAnyMouseCaptor();
+
 	// Here we are probably nested under the "Clearing existing world" SlowTask. Using anything besides MakeDialog could prevent any of the slowtask showing.
-	FScopedSlowTask SlowTask(PreviewSectionTransformerContexts.Num(), LOCTEXT("PreviewSectionTaskCompletion_SlowTask", "Waiting Mesh Partition Preview Section tasks to complete..."));
+	FScopedSlowTask SlowTask(PreviewSectionTransformerContexts.Num(), LOCTEXT("PreviewSectionTaskCompletion_SlowTask", "Waiting Mesh Partition Preview Section tasks to complete..."), !bSkipDialog);
 	SlowTask.MakeDialog();
 	
 	// First mark all tasks as cancelled in case some did not start yet and will benefit the early branchout.
