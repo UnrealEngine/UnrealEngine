@@ -652,7 +652,7 @@ protected:
 			}
 
 #if DO_CHECK
-			if (!ObjPtr.GetRemoteId().IsAsset() && Object->IsIn(RootObject) && !EnumHasAnyFlags(RemoteSerializationFlags, ERemoteObjectSerializationFlags::Resetting))
+			if (!ObjPtr.GetRemoteId().IsAsset() && Object->IsIn(RootObject))
 			{
 				checkf(ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
 			}
@@ -1209,7 +1209,7 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 
 	// Sort objects from the outermost to the innermost. 
 	// Skip sorting if there's just one object or we're resetting a borrowed object because CDO delta serialization substitutes serialized objects (archetypes) with their instances and the outers don't match
-	if (OutObjects.Num() > 1 && !EnumHasAnyFlags(SerializationFlags, ERemoteObjectSerializationFlags::Resetting))
+	if (OutObjects.Num() > 1)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataSortHeaders);
 		SortRemoteObjectHeadersByOuter(Ar, ObjectHeaders);
@@ -1307,12 +1307,6 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 	TArray<FRemoteObjectHeader> ObjectHeaders;
 	TArray<UObject*> ResolvedPathNameObjects;
 	int32 RequestedObjectIndex = -1;
-	const bool bResetting = EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::Resetting);
-
-	// If we are being assigned ownership, we *must* take ownership of the objects.  Note: We also may already have ownership of those objects. 
-
-	// If we're calling this function to reset an object to its archetype state then we don't want FArchiveRemoteObjectReader to be marked as migrating remote objects (Which it is by default)
-	Ar.SetMigratingRemoteObjects(!bResetting);
 
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("Header"));
@@ -1405,9 +1399,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			return RequestedObjectIndex;
 		}
 
-		// If we're already resetting a borrowed object we don't want to change the ownership (see below for an exception) until the object is deserialized using remote server data
-		// and we also don't want to recursively reset the object
-		if (!bResetting && RootObject)
+		// If we are being assigned ownership, we *must* take ownership of the objects.  Note: We also may already have ownership of those objects. 
 		{
 			TArray<UObject*> CreatedObjects;
 			CreatedObjects.Reserve(OutObjects.Num());
@@ -1448,7 +1440,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeIntoCreatedObjects);
 
-			Ar.SetRootObject(OutObjects.Num() ? OutObjects[0] : nullptr);
+			Ar.SetRootObject(RootObject);
 			for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
 			{
 				if (UObject* Object = OutObjects[ObjectIndex])
@@ -1477,6 +1469,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 	TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeRemoteObjectData);
 
 	FArchiveRemoteObjectReader Ar(ObjectData, MigrationContext, DeserializeFlags);
+	Ar.SetMigratingRemoteObjects(true);
 	return DeserializeObjectDataInternal(Ar, ObjectData, MigrationContext, OutObjectRemoteIds, OutObjects, DeserializeFlags);
 }
 
