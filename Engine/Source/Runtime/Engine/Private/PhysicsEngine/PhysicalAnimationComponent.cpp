@@ -186,6 +186,13 @@ FTransform UPhysicalAnimationComponent::GetBodyTargetTransform(FName BodyName) c
 	{
 		for (int32 DataIdx = 0; DataIdx < DriveData.Num(); ++DataIdx)
 		{
+			if (DataIdx >= RuntimeInstanceData.Num())
+			{
+				// RuntimeInstanceData is sized to match DriveData inside UpdatePhysicsEngineImp.
+				// Between an ApplyPhysicalAnimationSettings* call and the next successful tick
+				// (or if UpdatePhysicsEngineImp early-outs) DriveData can be longer.
+				break;
+			}
 			const FPhysicalAnimationData& PhysAnimData = DriveData[DataIdx];
 			const FPhysicalAnimationInstanceData& InstanceData = RuntimeInstanceData[DataIdx];
 			if (BodyName == PhysAnimData.BodyName)
@@ -306,6 +313,12 @@ void UPhysicalAnimationComponent::UpdateTargetActors(ETeleportType TeleportType)
 			const TArrayView<const FTransform> BoneSpaceTransforms = SkeletalMeshComponent->GetBoneSpaceTransformsView();
 			for (int32 DataIdx = 0; DataIdx < DriveData.Num(); ++DataIdx)
 			{
+				if (DataIdx >= RuntimeInstanceData.Num())
+				{
+					// See note in GetBodyTargetTransform - RuntimeInstanceData can lag DriveData
+					// if UpdatePhysicsEngineImp hasn't run / aligned the sizes yet this tick.
+					break;
+				}
 				const FPhysicalAnimationData& PhysAnimData = DriveData[DataIdx];
 				FPhysicalAnimationInstanceData& InstanceData = RuntimeInstanceData[DataIdx];
 
