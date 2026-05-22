@@ -29,8 +29,6 @@ template <> bool DiffProperty(const FLazyObjectPtr& A, const FLazyObjectPtr& B) 
 
 
 
-#if PP_WITH_ENGINE_HOOKS
-
 FLinkerPropertyBatch::FLinkerPropertyBatch(const FLinkerSave& InLinkerSave)
 : LinkerSave(&InLinkerSave)
 {
@@ -237,7 +235,5 @@ void FLinkerPropertyBatch::GiveTexts(TArray<FText>&& InTexts)
 {
 	Texts = MoveTemp(InTexts);
 }
-
-#endif // PP_WITH_ENGINE_HOOKS
 
 } // namespace PlainProps::UE

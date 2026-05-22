@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "PlainPropsConfig.h"
-
 #include "PlainPropsBind.h"
 #include "PlainPropsBuild.h"
 #include "PlainPropsUeCoreBindings.h"
@@ -65,8 +63,6 @@ private:
 
 
 
-#if PP_WITH_ENGINE_HOOKS
-
 ////////////////////////////////////////////////////////////////////////////////
 class FBatchLoader
 {
@@ -92,7 +88,5 @@ private:
 	TArray<FStructView>			Objects;
 	TConstArrayView<uint32>		ObjectMap;
 };
-
-#endif // PP_WITH_ENGINE_HOOKS
 
 } // namespace PlainProps::UE

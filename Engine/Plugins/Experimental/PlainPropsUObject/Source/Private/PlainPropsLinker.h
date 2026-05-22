@@ -3,7 +3,6 @@
 #pragma once
 
 #include "PlainPropsBind.h"
-#include "PlainPropsConfig.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "UObject/ObjectHandle.h"
 
@@ -115,8 +114,6 @@ struct TCustomPropertyBindings
 
 
 
-#if PP_WITH_ENGINE_HOOKS
-
 ////////////////////////////////////////////////////////////////////////////////
 struct FLinkerPropertyBatch
 {
@@ -174,7 +171,5 @@ struct FLinkerPropertyBindings
 	
 	TCustomPropertyBinding<FSoftObjectPath, FLinkerPropertyBatch> SoftObjectPath;
 };
-
-#endif // PP_WITH_ENGINE_HOOKS
 
 } // namespace PlainProps::UE

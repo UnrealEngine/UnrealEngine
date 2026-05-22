@@ -2,8 +2,6 @@
 
 #include "PlainPropsConfig.h"
 
-#if PP_WITH_ENGINE_HOOKS
-
 #include "Logging/StructuredLog.h"
 #include "Memory/MemoryView.h"
 #include "PlainPropsBind.h"
@@ -169,5 +167,3 @@ FStructView FBatchLoader::GetStructView(int32 ObjectIndex) const
 }
 
 } // namespace PlainProps::UE
-
-#endif // PP_WITH_ENGINE_HOOKS

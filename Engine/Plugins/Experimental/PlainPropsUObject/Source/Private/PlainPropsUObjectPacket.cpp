@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PlainPropsConfig.h"
-
-#if PP_WITH_ENGINE_HOOKS
-
 #include "PlainPropsLinker.h"
 #include "PlainPropsRestoreOverridableInternal.h"
 #include "PlainPropsUObjectLoadSave.h"
@@ -75,5 +71,3 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 }
 
 } // namespace PlainProps::UE
-
-#endif // PP_WITH_ENGINE_HOOKS
