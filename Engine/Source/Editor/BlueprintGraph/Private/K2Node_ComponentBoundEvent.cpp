@@ -145,7 +145,12 @@ void UK2Node_ComponentBoundEvent::HandleVariableRenamed(UBlueprint* InBlueprint,
 			MessageLog.NewPage(LOCTEXT("ComponentBoundEvent_Rename_Error_Label", "Rename Component Error"));
 			MessageLog.AddMessages(LogResults.Messages);
 			MessageLog.Notify(LOCTEXT("OnConvertEventToFunctionErrorMsg", "Renaming a component"));
-			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(this);
+
+			TSharedPtr<IBlueprintEditor> BlueprintEditor = FKismetEditorUtilities::GetIBlueprintEditorForObject(this, false);
+			if (BlueprintEditor.IsValid())
+			{
+				FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(this);
+			}
 		}
 		else if (InOldVarName == ComponentPropertyName)
 		{
