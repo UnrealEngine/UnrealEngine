@@ -132,6 +132,7 @@ private:
 	bool CanProcess() const;
 	bool CanCancel() const;
 	bool CanExportAnimation() const;
+	bool CanExportLevelSequence() const;
 	void HandleProcessButtonClicked();
 	void HandleCancelButtonClicked();
 	void HandleExportAnimationClicked();
