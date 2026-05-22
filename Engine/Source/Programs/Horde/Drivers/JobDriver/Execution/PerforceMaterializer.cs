@@ -517,7 +517,13 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 				.Concat(deleteFiles)
 				.Select(x => new WorkspaceFile(x.ClientFile, x.Path))
 				.ToList();
-			
+
+			if (dirtyFiles.Count == 0)
+			{
+				_logger.LogInformation("No actionable files in shelved CL {Change}, skipping unshelve", shelveChangeNum);
+				return;
+			}
+
 			await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
 
 			// Delete all the files
@@ -536,7 +542,14 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			PerforceResponseList<PrintRecord> printResponse = await perforce.TryPrintAsync($"{SyncDir.FullName}{Path.DirectorySeparatorChar}...", $"//{perforce.Settings.ClientName}/...@={shelveChangeNum}", cancellationToken);
 			if (!printResponse.Succeeded)
 			{
-				_logger.LogWarning("Unable to print shelved changelist: {Error}", printResponse.ToString());
+				_logger.LogWarning("Unable to print shelved changelist {Change}: {Error}. Force-syncing affected files back to CL {BaseCl}.", shelveChangeNum, printResponse, changeNum);
+				List<string> dirtyClientFiles = dirtyFiles
+					.Select(x => $"{x.ClientFile}@{changeNum}")
+					.ToList();
+				await perforce.SyncAsync(EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+					-1, -1, dirtyClientFiles, cancellationToken).ToListAsync(cancellationToken);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+				return;
 			}
 
 			foreach (PerforceResponse<PrintRecord> pr in printResponse.Take(MaxFilesLogged))
