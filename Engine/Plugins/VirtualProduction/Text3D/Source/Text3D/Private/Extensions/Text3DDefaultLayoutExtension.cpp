@@ -273,9 +273,15 @@ void UText3DDefaultLayoutExtension::PrepareBuild(EText3DRendererFlags InUpdateFl
 			const TSharedPtr<FFreeTypeFace> FontFace = GlyphEntry->Entry.FontFaceData->FontFace.Pin();
 			if (FText3DFontFaceCache* FontFaceCache = TextSubsystem->FindOrAddCachedFontFace(FontFace))
 			{
-				if (TOptional<FText3DBuildGlyphMeshDesc> GlyphOutline = FontFaceCache->PrepareCachedMesh(GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters))
+				bool bAlreadyCached = false;
+				TOptional<FText3DBuildGlyphMeshDesc> GlyphOutline = FontFaceCache->PrepareCachedMesh(GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters, /*Out*/bAlreadyCached);
+				if (GlyphOutline.IsSet() || bAlreadyCached)
 				{
+					// Keep handles of glyph meshes to prevent these from being cleaned up. Cache cleanup can run in between here and the next stage (for time-sliced builds).
 					GlyphHandles.Emplace(*FontFaceCache, GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters);
+				}
+				if (GlyphOutline.IsSet())
+				{
 					BuildGlyphMeshDescs.Emplace(MoveTemp(*GlyphOutline));
 				}
 			}
