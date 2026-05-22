@@ -4,6 +4,7 @@
 	<!-- init section is always evaluated once per architecture -->
   <init>
     <log text="WebAuth init"/>
+	<setBoolFromProperty result="bWebAuthSetLaunchAuthTab" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bWebAuthSetLaunchAuthTab" default="false"/>
   </init>
   
     <buildGradleAdditions>
@@ -77,7 +78,16 @@ import java.net.HttpCookie;
 		
 		Intent intent = new Intent(Intent.ACTION_VIEW);
 		// From androidx source code
-		intent.putExtra("androidx.browser.auth.extra.LAUNCH_AUTH_TAB", true);
+		]]>
+		</insert>
+		<if condition="bWebAuthSetLaunchAuthTab">
+			<true>
+				<insertValue value="		intent.putExtra(&quot;androidx.browser.auth.extra.LAUNCH_AUTH_TAB&quot;, true);"/>
+				<insertNewline>
+			</true>
+		</if>
+		<insert>
+			<![CDATA[
 		// A null EXTRA_SESSION is interpreted as a CustomTabs intent by browsers that don't support AuthTab
 		Bundle bundle = new Bundle();
 		bundle.putBinder(CustomTabsIntent.EXTRA_SESSION, null);
