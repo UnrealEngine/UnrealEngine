@@ -2427,7 +2427,9 @@ void FDataflowEditorToolkit::Tick(float DeltaTime)
 			DataflowEditor->UpdateTerminalContents(InitTimeStamp);
 
 			// Evaluate the nodes that are requested from NodesToEvaluateOnTick
-			for (const FGuid& NodeToEvaluateGuid : NodesToEvaluateOnTick)
+			const TSet<FGuid, DefaultKeyFuncs<FGuid>, TInlineSetAllocator<4>> NodesToEvaluateThisTick(NodesToEvaluateOnTick); // EvaluateNode can re-enter and Add to the set
+			NodesToEvaluateOnTick.Reset();
+			for (const FGuid& NodeToEvaluateGuid : NodesToEvaluateThisTick)
 			{
 				if (UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
 				{
@@ -2442,7 +2444,6 @@ void FDataflowEditorToolkit::Tick(float DeltaTime)
 					}
 				}
 			}
-			NodesToEvaluateOnTick.Reset();
 		}
 	}
 	RefreshViewsIfNeeded();
