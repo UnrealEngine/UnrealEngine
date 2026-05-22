@@ -88,6 +88,7 @@ namespace uba
 	{
 		StringBuffer<128> ip;
 		u16 port;
+		bool linger = false;
 		ListenConnectedFunc connectedFunc;
 		Event listening;
 		Atomic<Socket> socket = InvalidSocket;
@@ -118,10 +119,11 @@ namespace uba
 
 	struct NetworkBackendTcp::Connection
 	{
-		Connection(Logger& l, Socket s) : logger(l), socket(s), ready(EventResetType_Manual)
+		Connection(Logger& l, Socket s, bool linger) : logger(l), socket(s), ready(EventResetType_Manual)
 		{
 			CreateGuid(uid);
-			recvWakeupSocket = SocketCreateWakeupSocket();
+			if (!linger)
+				recvWakeupSocket = SocketCreateWakeupSocket();
 		}
 		~Connection()
 		{
@@ -441,7 +443,7 @@ namespace uba
 		SetSocketPriority(m_logger, conn.socket);
 	}
 
-	bool NetworkBackendTcp::StartListen(Logger& logger, u16 port, const tchar* ip, const ListenConnectedFunc& connectedFunc)
+	bool NetworkBackendTcp::StartListen(Logger& logger, u16 port, const tchar* ip, const ListenConnectedFunc& connectedFunc, bool linger)
 	{
 		if (!EnsureInitialized(logger))
 			return false;
@@ -457,6 +459,7 @@ namespace uba
 				entry.ip.Append(addr);
 				entry.port = port;
 				entry.connectedFunc = connectedFunc;
+				entry.linger = linger;
 			};
 
 		if (ip && *ip)
@@ -639,7 +642,8 @@ namespace uba
 				continue;
 			}
 
-			SetNoLinger(logger, clientSocket);
+			if (!entry.linger)
+				SetNoLinger(logger, clientSocket);
 
 			// For some reason performance gets destroyed on wine when changing these
 			if (IsWindows && !IsRunningWine())
@@ -651,7 +655,7 @@ namespace uba
 			}
 
 			SCOPED_FUTEX(m_connectionsLock, lock);
-			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket);
+			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket, entry.linger);
 			auto& conn = *it;
 			#if UBA_USE_IOCP
 			if (m_iocpHandle)
@@ -884,8 +888,9 @@ namespace uba
 		// Socket is good, cancel the socket close scope and break out of the loop.
 		socketClose.Cancel();
 
+		bool linger = false;
 		SCOPED_FUTEX(m_connectionsLock, lock);
-		auto it = m_connections.emplace(m_connections.end(), logger, socketFd);
+		auto it = m_connections.emplace(m_connections.end(), logger, socketFd, linger);
 		auto& conn = *it;
 		#if UBA_USE_IOCP
 		if (m_iocpHandle)
@@ -2020,7 +2025,9 @@ namespace uba
 		// from the kernel's POV (send returns -1, harmless). No FIN goes on the wire — the actual
 		// connection teardown happens later in CloseSocket() with SO_LINGER {1,0} → RST.
 		(void)logger; (void)s; (void)hint;
-		if (recvWakeupSocket != InvalidSocket)
+		if (recvWakeupSocket == InvalidSocket)
+			SocketShutdown(s);
+		else
 			SocketWakeup(recvWakeupSocket);
 		if (sendWakeupSocket != InvalidSocket)
 			SocketWakeup(sendWakeupSocket);
