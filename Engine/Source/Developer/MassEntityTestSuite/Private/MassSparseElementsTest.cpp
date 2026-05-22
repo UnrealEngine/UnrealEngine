@@ -634,6 +634,237 @@ namespace UE::Mass::Test::SparseElements
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_Storage_Iterator, "System.Mass.Sparse.Storage.Iterator");
 
+	//-----------------------------------------------------------------------------
+	// FMassEntityManager::BatchAddSparseElementInstancesToEntities
+	//-----------------------------------------------------------------------------
+
+	/** Builds a TArray<FTestFragment_SparseInt> matched 1:1 to Entities, with Value = StartValue + i. */
+	static TArray<FTestFragment_SparseInt> MakeSparseIntPayload(int32 Count, int32 StartValue = 0)
+	{
+		TArray<FTestFragment_SparseInt> Payload;
+		Payload.Reserve(Count);
+		for (int32 i = 0; i < Count; ++i)
+		{
+			Payload.Emplace(StartValue + i);
+		}
+		return Payload;
+	}
+
+	/** Verifies that entity[i] has FTestFragment_SparseInt with Value == ExpectedValues[i]. */
+	template<typename TVerifier>
+	static bool VerifySparseIntValues(TVerifier& Verifier, const TSharedPtr<FMassEntityManager>& EntityManager
+		, TConstArrayView<FMassEntityHandle> Entities, TConstArrayView<int32> ExpectedValues)
+	{
+		for (int32 i = 0; i < Entities.Num(); ++i)
+		{
+			FMassEntityView View(*EntityManager, Entities[i]);
+			const FTestFragment_SparseInt* Fragment = View.GetSparseFragmentDataPtr<FTestFragment_SparseInt>();
+			AITEST_NOT_NULL_EX(Verifier, *FString::Printf(TEXT("Entity %d has the sparse fragment"), i), Fragment);
+			AITEST_EQUAL_EX(Verifier, *FString::Printf(TEXT("Entity %d's sparse value matches"), i), Fragment->Value, ExpectedValues[i]);
+		}
+		return true;
+	}
+
+	/** Single archetype, single chunk: simplest path through the new API. */
+	struct FSparseElements_BatchAddInstances_Basic : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumEntities = 8;
+
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+			TArray<FTestFragment_SparseInt> Payload = MakeSparseIntPayload(NumEntities, /*StartValue=*/100);
+
+			EntityManager->BatchAddSparseElementInstancesToEntities(Entities, MoveTemp(Payload));
+
+			TArray<int32> ExpectedValues;
+			for (int32 i = 0; i < NumEntities; ++i) { ExpectedValues.Add(100 + i); }
+			return VerifySparseIntValues(GetTestRunner(), EntityManager, Entities, ExpectedValues);
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_Basic, "System.Mass.Sparse.BatchAddInstances.Basic");
+
+	/** Cross-archetype: API must group by archetype and keep payload entries paired with their original entity. */
+	struct FSparseElements_BatchAddInstances_CrossArchetype : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumPerArchetype = 4;
+
+			TArray<FMassEntityHandle> IntsEntities;
+			TArray<FMassEntityHandle> FloatsEntities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumPerArchetype, IntsEntities);
+			EntityManager->BatchCreateEntities(FloatsArchetype, NumPerArchetype, FloatsEntities);
+
+			// Interleave so neither archetype is contiguous in the input — CreateEntityRangesWithPayload
+			// will reorder per archetype; we want to confirm payloads are reordered in lockstep.
+			TArray<FMassEntityHandle> AllEntities;
+			TArray<FTestFragment_SparseInt> Payload;
+			TArray<int32> ExpectedValuePerEntity;
+			for (int32 i = 0; i < NumPerArchetype; ++i)
+			{
+				AllEntities.Add(IntsEntities[i]);
+				const int32 IntValue = 1000 + i;
+				Payload.Emplace(IntValue);
+				ExpectedValuePerEntity.Add(IntValue);
+
+				AllEntities.Add(FloatsEntities[i]);
+				const int32 FloatValue = 2000 + i;
+				Payload.Emplace(FloatValue);
+				ExpectedValuePerEntity.Add(FloatValue);
+			}
+
+			EntityManager->BatchAddSparseElementInstancesToEntities(AllEntities, MoveTemp(Payload));
+
+			return VerifySparseIntValues(GetTestRunner(), EntityManager, AllEntities, ExpectedValuePerEntity);
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_CrossArchetype, "System.Mass.Sparse.BatchAddInstances.CrossArchetype");
+
+	/** Multi-chunk within one archetype: exercises the per-chunk range iteration in the new archetype-data overload. */
+	struct FSparseElements_BatchAddInstances_MultiChunk : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(IntsArchetype);
+			AITEST_TRUE(TEXT("Archetype reports a positive chunk capacity"), EntitiesPerChunk > 0);
+
+			constexpr int32 NumChunks = 3;
+			const int32 NumEntities = NumChunks * EntitiesPerChunk;
+
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+			TArray<FTestFragment_SparseInt> Payload = MakeSparseIntPayload(NumEntities, /*StartValue=*/0);
+			EntityManager->BatchAddSparseElementInstancesToEntities(Entities, MoveTemp(Payload));
+
+			TArray<int32> ExpectedValues;
+			for (int32 i = 0; i < NumEntities; ++i) { ExpectedValues.Add(i); }
+			if (!VerifySparseIntValues(GetTestRunner(), EntityManager, Entities, ExpectedValues))
+			{
+				return false;
+			}
+
+			// Storage-side pool count must equal entity count — no double-add, no leaks.
+			UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+			AITEST_EQUAL(TEXT("Storage pool count matches entity count"),
+				static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), NumEntities);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_MultiChunk, "System.Mass.Sparse.BatchAddInstances.MultiChunk");
+
+	/** Empty input must be a no-op (no crash, no allocation). */
+	struct FSparseElements_BatchAddInstances_Empty : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			TArray<FMassEntityHandle> NoEntities;
+			TArray<FTestFragment_SparseInt> NoPayload;
+
+			EntityManager->BatchAddSparseElementInstancesToEntities(NoEntities, MoveTemp(NoPayload));
+
+			UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+			AITEST_EQUAL(TEXT("No pool entries created"),
+				static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), 0);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_Empty, "System.Mass.Sparse.BatchAddInstances.Empty");
+
+	/** Non-templated overload (raw FStructArrayView) — used internally by FMassDeferredAddCommand sites. */
+	struct FSparseElements_BatchAddInstances_RawView : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumEntities = 5;
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+			TArray<FTestFragment_SparseInt> Payload = MakeSparseIntPayload(NumEntities, /*StartValue=*/777);
+			FStructArrayView PayloadView(*FTestFragment_SparseInt::StaticStruct(), Payload.GetData(), Payload.Num());
+
+			EntityManager->BatchAddSparseElementInstancesToEntities(Entities, FTestFragment_SparseInt::StaticStruct(), MoveTemp(PayloadView));
+
+			TArray<int32> ExpectedValues;
+			for (int32 i = 0; i < NumEntities; ++i) { ExpectedValues.Add(777 + i); }
+			return VerifySparseIntValues(GetTestRunner(), EntityManager, Entities, ExpectedValues);
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_RawView, "System.Mass.Sparse.BatchAddInstances.RawView");
+
+	/** Re-add over existing element: per FTypePool::Add semantics, second call overwrites the slot
+	 *  rather than double-incrementing NumElements. */
+	struct FSparseElements_BatchAddInstances_OverwriteExisting : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumEntities = 4;
+			TArray<FMassEntityHandle> Entities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumEntities, Entities);
+
+			TArray<FTestFragment_SparseInt> FirstPayload = MakeSparseIntPayload(NumEntities, /*StartValue=*/10);
+			EntityManager->BatchAddSparseElementInstancesToEntities(Entities, MoveTemp(FirstPayload));
+
+			TArray<FTestFragment_SparseInt> SecondPayload = MakeSparseIntPayload(NumEntities, /*StartValue=*/500);
+			EntityManager->BatchAddSparseElementInstancesToEntities(Entities, MoveTemp(SecondPayload));
+
+			TArray<int32> ExpectedValues;
+			for (int32 i = 0; i < NumEntities; ++i) { ExpectedValues.Add(500 + i); }
+			if (!VerifySparseIntValues(GetTestRunner(), EntityManager, Entities, ExpectedValues))
+			{
+				return false;
+			}
+
+			UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+			AITEST_EQUAL(TEXT("Pool count unchanged after overwrite"),
+				static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), NumEntities);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_OverwriteExisting, "System.Mass.Sparse.BatchAddInstances.OverwriteExisting");
+
+	/** Invalid handles interleaved with valid ones must be silently skipped; valid handles still receive the payload
+	 *  entry that was paired with them in the input, proving payload reordering stays in lockstep with entity reordering. */
+	struct FSparseElements_BatchAddInstances_InvalidHandles : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			constexpr int32 NumValid = 3;
+			TArray<FMassEntityHandle> ValidEntities;
+			EntityManager->BatchCreateEntities(IntsArchetype, NumValid, ValidEntities);
+
+			// Interleave invalid handles with valid ones — the invalid ones must not displace the valid-side pairings.
+			TArray<FMassEntityHandle> AllHandles;
+			TArray<FTestFragment_SparseInt> Payload;
+			TArray<int32> ExpectedValid;
+			for (int32 i = 0; i < NumValid; ++i)
+			{
+				AllHandles.Add(FMassEntityHandle{});
+				Payload.Emplace(-1);
+
+				const int32 ValidValue = 200 + i;
+				AllHandles.Add(ValidEntities[i]);
+				Payload.Emplace(ValidValue);
+				ExpectedValid.Add(ValidValue);
+			}
+
+			EntityManager->BatchAddSparseElementInstancesToEntities(AllHandles, MoveTemp(Payload));
+
+			UE::Mass::FSparseElementsStorage& Storage = EntityManager->DebugGetSparseElementsStorage();
+			AITEST_EQUAL(TEXT("Storage pool count matches valid-entity count (invalids skipped)"),
+				static_cast<int32>(Storage.GetNumElementsOfType<FTestFragment_SparseInt>()), NumValid);
+
+			return VerifySparseIntValues(GetTestRunner(), EntityManager, ValidEntities, ExpectedValid);
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FSparseElements_BatchAddInstances_InvalidHandles, "System.Mass.Sparse.BatchAddInstances.InvalidHandles");
+
 #undef USING_SUPER
 #endif // WITH_MASSENTITY_DEBUG
 } // namespace

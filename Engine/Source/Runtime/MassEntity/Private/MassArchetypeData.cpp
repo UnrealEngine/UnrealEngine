@@ -2015,6 +2015,34 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 	}
 }
 
+void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload)
+{
+	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element type"), *ElementType->GetName());
+	checkf(!UE::Mass::IsA<FMassTag>(ElementType), TEXT("%hs: tags carry no payload; use the no-payload overload"), __FUNCTION__);
+	checkf(Payload.GetScriptStruct() == ElementType, TEXT("%hs: payload struct (%s) does not match ElementType (%s)"), __FUNCTION__
+		, *GetNameSafe(Payload.GetScriptStruct()), *ElementType->GetName());
+
+	int32 EntitiesHandled = 0;
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection.GetRanges())
+	{
+		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
+		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		checkf(EntitiesHandled + RangeLength <= Payload.Num(), TEXT("%hs: payload too small for entity ranges"), __FUNCTION__);
+
+		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElements(NumEntitiesPerChunk);
+		bSparseElementsBitSetDirty |= SparseElements.BatchAdd(ElementType, EntityRange.SubchunkStart, RangeLength);
+
+		const FMassEntityHandle* EntitiesArray = Chunk.GetEntityArray(EntityListOffsetWithinChunk);
+		TArrayView<const FMassEntityHandle> EntityHandlesView(&EntitiesArray[EntityRange.SubchunkStart], RangeLength);
+		FStructArrayView PayloadSlice(*ElementType, Payload.GetDataAt(EntitiesHandled), RangeLength);
+		// @todo we could add a move-semantics flavor of BatchAddElementInstancesToEntities - Payload is const so would be hackish - needs consideration
+		SparseElementsStorage->BatchAddElementInstancesToEntities(EntityHandlesView, MoveTemp(PayloadSlice));
+
+		EntitiesHandled += RangeLength;
+	}
+	checkf(EntitiesHandled == Payload.Num(), TEXT("%hs: consumed %d payload entries but %d were supplied"), __FUNCTION__, EntitiesHandled, Payload.Num());
+}
+
 void FMassArchetypeData::BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType)
 {
 	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element type"), *ElementType->GetName());

@@ -2196,6 +2196,45 @@ void FMassEntityManager::BatchAddSparseElementToEntities(TConstArrayView<FMassAr
 	}
 }
 
+void FMassEntityManager::BatchAddSparseElementInstancesToEntities(TConstArrayView<FMassEntityHandle> Entities
+	, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload)
+{
+	CHECK_SPARSE_ELEMENT(ElementType);
+	CHECK_SYNC_API();
+	checkf(!UE::Mass::IsA<FMassTag>(ElementType), TEXT("%hs: tag types carry no payload; use BatchAddSparseElementToEntities"), __FUNCTION__);
+	checkf(Payload.GetScriptStruct() == ElementType, TEXT("%hs: payload struct (%s) does not match ElementType (%s)"), __FUNCTION__
+		, *GetNameSafe(Payload.GetScriptStruct()), *ElementType->GetName());
+	checkf(Entities.Num() == Payload.Num(), TEXT("%hs: entity/payload count mismatch (%d vs %d)"), __FUNCTION__, Entities.Num(), Payload.Num());
+
+	if (Entities.IsEmpty())
+	{
+		return;
+	}
+
+	// Group entities by archetype while preserving the caller's original ordering so payload index i
+	// stays paired with Entities[i] inside each per-archetype range.
+	// @todo we should use something like TInlineAllocator<4> here, but
+	// FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload doesn't support it
+	// at the moment - to be addressed
+	TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
+	TArray<FStructArrayView, TInlineAllocator<1>> MultiArray;
+	MultiArray.Add(MoveTemp(Payload));
+	FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(*this, Entities
+		, FMassArchetypeEntityCollection::FoldDuplicates, FMassGenericPayloadView(MultiArray), EntityCollections);
+
+	for (FMassArchetypeEntityCollectionWithPayload& WithPayload : EntityCollections)
+	{
+		FMassArchetypeData* CurrentArchetype = WithPayload.GetEntityCollection().GetArchetype().DataPtr.Get();
+		if (CurrentArchetype == nullptr)
+		{
+			continue;
+		}
+		FMassGenericPayloadViewSlice& Slice = WithPayload.GetPayload();
+		checkf(Slice.Num() == 1, TEXT("%hs: payload slice expected to contain exactly one struct array view"), __FUNCTION__);
+		CurrentArchetype->BatchAddSparseElementToEntities(WithPayload.GetEntityCollection(), ElementType, Slice[0]);
+	}
+}
+
 void FMassEntityManager::BatchRemoveSparseElementFromEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TNotNull<const UScriptStruct*> ElementType)
 {
 	CHECK_SPARSE_ELEMENT(ElementType);

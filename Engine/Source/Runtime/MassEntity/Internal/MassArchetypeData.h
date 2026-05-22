@@ -845,6 +845,14 @@ public:
 
 	/** Works with all sparse element types (fragments and tags). */
 	void BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
+
+	/**
+	 * Adds a sparse fragment with a per-entity payload. Payload size must equal the number of entities in EntityCollection
+	 * and elements must be ordered consistently with the entity ranges produced by FMassArchetypeEntityCollectionWithPayload.
+	 * Tag types are not allowed (use the no-payload overload).
+	 */
+	void BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload);
+
 	/** Works with all sparse element types (fragments and tags). */
 	void BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
 

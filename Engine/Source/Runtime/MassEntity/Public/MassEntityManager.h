@@ -663,7 +663,29 @@ public:
 	UE_API void BatchAddSharedFragmentsForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassArchetypeSharedFragmentValues& AddedFragmentValues);
 
 	UE_API void BatchAddSparseElementToEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TNotNull<const UScriptStruct*> ElementType);
-	// @todo add a version with FMassArchetypeEntityCollectionWithPayload to add pre-configured fragment instances
+
+	/**
+	 * Adds a sparse fragment to the given entities and copies a per-entity payload into each slot in a single batched operation.
+	 * The payload array length must equal Entities.Num(), and entry i is written to Entities[i]'s slot.
+	 * Entities may belong to different archetypes; they are grouped internally.
+	 * Tag types are not accepted (use the no-payload overload). Invalid entity handles are skipped and logged.
+	 * Passing in the same entity handle multiple times is supported but the per-slot value among the duplicate
+	 * payload entries is unspecified - no guarantees regarding which fragment instance will get stored; callers
+	 * that need deterministic semantics must deduplicate before calling.
+	 * Synchronous API, ensured with checks - when calling from a processor route through a deferred command.
+	 */
+	UE_API void BatchAddSparseElementInstancesToEntities(TConstArrayView<FMassEntityHandle> Entities
+		, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload);
+
+	template<UE::Mass::CSparse T>
+	requires UE::Mass::CFragment<T>
+	void BatchAddSparseElementInstancesToEntities(TConstArrayView<FMassEntityHandle> Entities, TArray<T>&& Instances)
+	{
+		checkf(Entities.Num() == Instances.Num(), TEXT("%hs: entity/instance count mismatch (%d vs %d)"), __FUNCTION__, Entities.Num(), Instances.Num());
+		BatchAddSparseElementInstancesToEntities(Entities, T::StaticStruct()
+			, FStructArrayView(*T::StaticStruct(), Instances.GetData(), Instances.Num()));
+	}
+
 	UE_API void BatchRemoveSparseElementFromEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TNotNull<const UScriptStruct*> ElementType);
 
 	/**
