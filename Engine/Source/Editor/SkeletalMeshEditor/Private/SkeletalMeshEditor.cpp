@@ -107,6 +107,11 @@ FSkeletalMeshEditor::FSkeletalMeshEditor()
 
 FSkeletalMeshEditor::~FSkeletalMeshEditor()
 {
+	if (FReimportManager::Instance())
+	{
+		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
+	}
+
 	UEditorEngine* Editor = Cast<UEditorEngine>(GEngine);
 	if (Editor != nullptr)
 	{
@@ -254,6 +259,12 @@ void FSkeletalMeshEditor::UnregisterTabSpawners(const TSharedRef<class FTabManag
 void FSkeletalMeshEditor::InitSkeletalMeshEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USkeletalMesh* InSkeletalMesh)
 {
 	SkeletalMesh = InSkeletalMesh;
+
+	// Catch re-imports triggered outside this editor (Content Browser, scripted, etc.).
+	if (FReimportManager::Instance())
+	{
+		FReimportManager::Instance()->OnPostReimport().AddRaw(this, &FSkeletalMeshEditor::HandlePostReimport);
+	}
 
 	FPersonaToolkitArgs PersonaToolkitArgs;
 	PersonaToolkitArgs.OnPreviewSceneSettingsCustomized = FOnPreviewSceneSettingsCustomized::FDelegate::CreateSP(this, &FSkeletalMeshEditor::HandleOnPreviewSceneSettingsCustomized);
@@ -1374,6 +1385,22 @@ void FSkeletalMeshEditor::HandleReimportMesh(const FReimportParameters ReimportP
 	TSharedPtr<FScopedSuspendAlternateSkinWeightPreview> ScopedSuspendAlternateSkinnWeightPreview = MakeShared<FScopedSuspendAlternateSkinWeightPreview>(SkeletalMesh);
 	TSharedPtr<FScopedSkeletalMeshReregisterContexts> ScopedReregisterComponents = MakeShared<FScopedSkeletalMeshReregisterContexts>(SkeletalMesh);
 	HandleReimportMeshInternal(ReimportParameters).Then([ScopedSuspendAlternateSkinnWeightPreview, ScopedReregisterComponents](TFuture<bool> ReimportResult) {});
+}
+
+void FSkeletalMeshEditor::HandlePostReimport(UObject* InObject, bool bSuccess)
+{
+	// OnPostReimport is a global broadcast for every reimport in the editor session —
+	// only react if it's the asset this editor instance is currently editing.
+	if (!bSuccess || InObject != SkeletalMesh)
+	{
+		return;
+	}
+
+	if (SkeletonTree.IsValid())
+	{
+		SkeletonTree->DeselectAll();
+		SkeletonTree->Refresh();
+	}
 }
 
 TFuture<bool> ReimportLodInChain(USkeletalMesh* SkeletalMesh
