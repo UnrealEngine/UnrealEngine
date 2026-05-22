@@ -138,25 +138,31 @@ void UPVTrunkTextureSetupSettings::PostLoad()
 {
 	Super::PostLoad();
 
-	int GenerationIndex = 0;
-	for (auto Generation : TrunkTextureSetupParams.Generations)
+	if (TrunkTextureSetupParams.Mode == EPVTrunkTextureSetupMode::TextureCreate && !bTexturesBaked)
 	{
-		int ChannelIndex = 0;
-		for (auto Channel : Generation.Channels)
+		int GenerationIndex = 0;
+		for (auto Generation : TrunkTextureSetupParams.Generations)
 		{
-			TrunkTextureSetupParams.LoadGenerationChannelTexture(GenerationIndex, ChannelIndex);
-			ChannelIndex++;
+			int ChannelIndex = 0;
+			for (auto Channel : Generation.Channels)
+			{
+				TrunkTextureSetupParams.LoadGenerationChannelTexture(GenerationIndex, ChannelIndex);
+				ChannelIndex++;
+			}
+			GenerationIndex++;
 		}
-		GenerationIndex++;
+		
+		RebuildTrimSheetPreservingBakedTextures(TrunkTextureSetupParams, TrunkTextureSetupInfo, bTexturesBaked);
 	}
-
-	RebuildTrimSheetPreservingBakedTextures(TrunkTextureSetupParams, TrunkTextureSetupInfo, bTexturesBaked);
 }
 
 void UPVTrunkTextureSetupSettings::PostEditUndo()
 {
 	Super::PostEditUndo();
-	RebuildTrimSheetPreservingBakedTextures(TrunkTextureSetupParams, TrunkTextureSetupInfo, bTexturesBaked);
+	if (TrunkTextureSetupParams.Mode == EPVTrunkTextureSetupMode::TextureCreate && !bTexturesBaked)
+	{
+		RebuildTrimSheetPreservingBakedTextures(TrunkTextureSetupParams, TrunkTextureSetupInfo, bTexturesBaked);
+	}
 }
 
 #endif
