@@ -651,7 +651,7 @@ void FSetExternalCollisionsFromPrimitiveDataflowNode::Evaluate(UE::Dataflow::FCo
 	const GeometryCollection::Facades::FBoundsFacade BoundsFacade(InOutCollection);
 	if (!BoundsFacade.IsValid())
 	{
-		Context.Error(LOCTEXT("ExternalCollisionNode_MissingBoudningBoxAttribute", "Collection does not have a bounding box attribute, skipping generation of collision"));
+		Context.Error(LOCTEXT("ExternalCollisionNode_MissingBoundingBoxAttribute", "Collection does not have a bounding box attribute, skipping generation of collision"));
 		SafeForwardInput(Context, &Collection, &Collection);
 		return;
 	}
@@ -663,7 +663,7 @@ void FSetExternalCollisionsFromPrimitiveDataflowNode::Evaluate(UE::Dataflow::FCo
 
 	if (!VertexStarts || !VertexCounts || !Vertices)
 	{
-		Context.Error(LOCTEXT("ExternalCollisionNode_MissingBoudningBoxAttribute", "Collection is missing vertex attributes, skipping generation of collision"));
+		Context.Error(LOCTEXT("ExternalCollisionNode_MissingVertexAttributes", "Collection is missing vertex attributes, skipping generation of collision"));
 		SafeForwardInput(Context, &Collection, &Collection);
 		return;
 	}
