@@ -2113,7 +2113,7 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** Attribute for the selection */
-	UPROPERTY(EditAnywhere, Category = "Selection")
+	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
 	FString Attribute = FString("Internal");
 
 	/** Operation */
@@ -2121,7 +2121,7 @@ public:
 	ESelectionByAttrOperation Operation = ESelectionByAttrOperation::Equal;
 
 	/** Attribute value for the operation */
-	UPROPERTY(EditAnywhere, Category = "Selection")
+	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
 	FString Value = FString("true");
 
 	/** Selection output. To set the selection type rt mouse click on the Selection output */

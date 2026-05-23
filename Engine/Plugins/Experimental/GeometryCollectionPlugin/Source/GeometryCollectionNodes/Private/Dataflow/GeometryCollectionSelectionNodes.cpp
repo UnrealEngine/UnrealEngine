@@ -2655,6 +2655,8 @@ FCollectionSelectionByAttributeDataflowNode::FCollectionSelectionByAttributeData
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&Attribute);
+	RegisterInputConnection(&Value);
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Selection);
 }
@@ -2666,7 +2668,7 @@ void FCollectionSelectionByAttributeDataflowNode::Evaluate(UE::Dataflow::FContex
 		if (IsConnected(&Collection))
 		{
 			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
-			const FName AttributeName = FName(Attribute);
+			const FName AttributeName = FName(GetValue(Context, &Attribute));
 
 			const FDataflowOutput* SelectionOutput = FindOutput(&Selection);
 			if (SelectionOutput)
@@ -2684,7 +2686,7 @@ void FCollectionSelectionByAttributeDataflowNode::Evaluate(UE::Dataflow::FContex
 						CreateSelectionFromAttr(InCollection,
 							OutGroupName,
 							AttributeName,
-							Value,
+							GetValue(Context, &Value),
 							Operation,
 							OutSelection);
 
