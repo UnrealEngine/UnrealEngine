@@ -52,8 +52,20 @@ DECLARE_GPU_DRAWCALL_STAT_EXTERN(Translucency);
 FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureMSAA SceneColor, bool WithAlpha = false, bool bSkipIfUnderwater = true, bool bEncodeSceneColorCopy = true);
 
 
-/** Add pass to compose holdout to scene color alpha. */
+/** Add pass to compose the translucent-holdout texture's accumulated background visibility into
+ *  scene-color alpha. Scene-color alpha is replaced unconditionally. */
 void AddTranslucentHoldoutToSceneColorAlphaPass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture,
+	FTranslucencyPassResources& TranslucencyPassResources
+);
+
+/** Variant of AddTranslucentHoldoutToSceneColorAlphaPass that preserves scene-color alpha at
+ *  pixels where no translucent-holdout primitive contributed (path throughput == 1) and replaces
+ *  it with the accumulated background visibility everywhere else. */
+void AddTranslucentHoldoutWithCoverageToSceneColorAlphaPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FRDGTextureRef SceneColorTexture,
