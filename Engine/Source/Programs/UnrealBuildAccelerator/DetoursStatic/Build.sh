@@ -154,7 +154,7 @@ done
 
 echo "=== link (self-contained shared + custom script) ==="
 "$LD" \
-    -shared -Bsymbolic --no-dynamic-linker -nostdlib -z noexecstack \
+    -shared -Bsymbolic --no-dynamic-linker -nostdlib -z noexecstack -z defs \
     -e 0 \
     -T "$script_dir/UbaStaticStub.ld" \
     -o "$elf" "$obj_s" "$obj_cpp" "$obj_filemap" "$obj_hash" "$obj_glibc" \

@@ -15,6 +15,7 @@
 #include "UbaDirectoryTable.h"
 #include "UbaEvent.h"
 #include "UbaFileMapping.h"
+#include "UbaLinuxRawSyscall.h"
 #include "UbaMemory.h"
 #include "UbaProcessStats.h"
 #include "UbaProtocol.h"
@@ -652,6 +653,11 @@ u64 GetTime()
     return (u64)ts.sec * 1'000'000'000ull + (u64)ts.nsec;
 }
 
+u64 GetFrequency()
+{
+    return 1'000'000'000ull;
+}
+
 // WriteDebug / FlushDebugLog — normally in UbaDetoursFunctionsPosix.cpp, not
 // linked by the stub. These route the shared-code DEBUG_LOG_* macros (via
 // WriteDebugLogWithPrefix → WriteDebug) to the same fd g_logFd uses. Raw
@@ -996,6 +1002,23 @@ static u32 stub_dec_u64(char* out_, u64 v)
 // Session com-channel fd used by RPCs. Defined here and in UbaDetoursMainPosix.cpp; declared extern in UbaDetoursSharedPosix.h.
 namespace uba { int g_comFd = -1; }
 static void* g_shmMem = 0;
+
+namespace uba
+{
+	void SetLastError(u32) {}
+
+	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool /*allowTerminate*/, u32 terminateCode, void* /*context*/, u32 /*skipCallstackCount*/)
+	{
+		const char tag[] = "[UBA-STUB-ASSERT] ";
+		RawSyscallDirect(1 /*SYS_write*/, 2, (long)tag, sizeof(tag) - 1);
+		if (expr) { auto n = [](const char* s){ unsigned long k=0; while (s[k]) ++k; return (long)k; }(expr); RawSyscallDirect(1, 2, (long)expr, n); }
+		const char nl[] = "\n";
+		RawSyscallDirect(1, 2, (long)nl, 1);
+		(void)text; (void)file; (void)line;
+		RawSyscallDirect(231 /*SYS_exit_group*/, 9000 + (long)terminateCode, 0, 0);
+		__builtin_unreachable();
+	}
+}
 
 // Trampoline address is read by the bridge in UbaStaticStub.S via a
 // rip-relative indirect JMP. Declared non-static so the .S can reach it
@@ -3956,7 +3979,9 @@ void uba_detour_core(char** envp)
         if (u32 n = Shared_AdoptPassThroughRoots(stubGetenv))
             DEBUG_LOG(TC("Adopted %u pass-through root(s) from UBA_PASSTHROUGH_ROOTS"), n);
 
-        // Mirror LD_PRELOAD's LogHeader (ProcessId/CmdLine/WorkingDir/Remote) for diffable logs.
+        // Mirror LD_PRELOAD's LogHeader (UbaDetoursShared.cpp) line-for-line. Stub can't share that
+        // function because it depends on GetCurrentProcessId / GetComputerNameW, which the freestanding
+        // stub does not link. Keep these in sync — diffability across stub vs LD_PRELOAD logs matters.
         DEBUG_LOG(TC("ProcessId: %u"), g_processId);
         // /proc/self/cmdline: NUL-separated argv — replace with spaces.
         {

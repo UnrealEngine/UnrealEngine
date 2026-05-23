@@ -44,6 +44,19 @@ namespace uba
 		return { rax, rdx };
 #endif
 	}
+
+	// Stub-safe readlinkat. Both x86_64 and aarch64 have SYS_readlinkat; aarch64 dropped
+	// the legacy SYS_readlink, so always use the *at variant with AT_FDCWD.
+	inline long RawReadlinkat(const char* path, char* buf, unsigned long bufSize)
+	{
+#if PLATFORM_CPU_ARM_FAMILY
+		constexpr long NR_READLINKAT = 78;
+#else
+		constexpr long NR_READLINKAT = 267;
+#endif
+		auto r = RawSyscallDirect(NR_READLINKAT, /*AT_FDCWD*/ -100, (long)path, (long)buf, (long)bufSize);
+		return r.r1; // negative on error (-errno), nonnegative on success
+	}
 }
 
 #endif

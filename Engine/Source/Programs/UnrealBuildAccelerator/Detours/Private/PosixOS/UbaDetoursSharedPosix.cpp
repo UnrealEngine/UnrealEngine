@@ -7,6 +7,9 @@
 #include "UbaProtocol.h"
 #include "UbaStringBuffer.h"
 #include "UbaPathUtils.h"
+#if PLATFORM_LINUX
+#include "UbaLinuxRawSyscall.h"
+#endif
 
 #include <errno.h>
 #include <fcntl.h>
@@ -165,7 +168,11 @@ namespace uba
 		if (n <= 0 || (size_t)n >= sizeof(procPath))
 			return nullptr;
 		char linkBuf[1024];
+		#if PLATFORM_LINUX
+		long rl = RawReadlinkat(procPath, linkBuf, sizeof(linkBuf) - 1);
+		#else
 		ssize_t rl = ::readlink(procPath, linkBuf, sizeof(linkBuf) - 1);
+		#endif
 		if (rl <= 0)
 			return nullptr;
 		linkBuf[rl] = 0;
