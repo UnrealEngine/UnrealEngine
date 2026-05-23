@@ -8,6 +8,7 @@
 
 #define UE_API TMVMEDIA_API
 
+class FTmvMediaMessageContext;
 class UObject;
 class UTmvMediaFrameConverter;
 class UTmvMediaFrameEncoder;
@@ -82,8 +83,12 @@ public:
 	/** Register a hook invoked on the assembled job before Build returns. */
 	UE_API FTmvMediaTranscodeJobBuilder& OnPostBuild(FOnTranscodeJobBuilt InDelegate);
 
-	/** Instantiate the job and return it. Returns nullptr if the job cannot be created. Does not call Start. */
-	[[nodiscard]] UE_API UTmvMediaTranscodeJob* Build() const;
+	/**
+	 * Instantiate the job and return it. Does not call Start.
+	 * @param OutMessageContext Optional message context to accumulate build errors.
+	 * @return Instantiated job or null if there is a build error.
+	 */
+	[[nodiscard]] UE_API UTmvMediaTranscodeJob* Build(FTmvMediaMessageContext* OutMessageContext = nullptr) const;
 
 private:
 	const FTmvMediaTranscodeListItem& JobItem;

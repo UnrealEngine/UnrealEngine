@@ -4,6 +4,7 @@
 
 #include "CQTest.h"
 
+#include "Encoder/TmvMediaEncoderOptions.h"
 #include "TmvMediaTestTranscodeMuxer.h"
 #include "Transcoder/ITmvMediaTranscodeJobManager.h"
 #include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
@@ -18,6 +19,7 @@
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
+#include "Utils/TmvMediaMessageContext.h"
 
 namespace UE::TmvMedia::Tests
 {
@@ -33,7 +35,7 @@ namespace UE::TmvMedia::Tests
 		Item.Name = TEXT("TestJob");
 		Item.Settings.InputPath.FilePath = TEXT("/TestInput/sequence.exr");
 		Item.Settings.OutputPath.Path   = TEXT("/TestOutput/");
-		// bUseMediaPlayer defaults to true, OutputFormat defaults to FileSequence.
+		// bUseMediaPlayer defaults to true, OutputFormat defaults to Container.
 		return Item;
 	}
 
@@ -189,6 +191,37 @@ TEST_CLASS(FTmvMediaTranscodeJobBuilderTests, "System.Plugins.TmvMedia.Transcode
 		// And confirm the OutputFormat-driven default was suppressed.
 		ASSERT_THAT(IsFalse(MuxerStage->GetClass()->IsChildOf(UTmvMediaFileSequenceTranscodeMuxer::StaticClass())));
 		ASSERT_THAT(IsFalse(MuxerStage->GetClass()->IsChildOf(UTmvMediaContainerTranscodeMuxer::StaticClass())));
+	}
+
+	// -----------------------------------------------------------------------
+	// Encoder / OutputFormat compatibility validation.
+	// The builder must refuse to build when the user picked Container output but the configured
+	// encoder cannot be muxed (GetCodecFourCC() == 0). It must also populate OutErrors so callers
+	// can surface the failure (e.g. via a toaster notification).
+	// -----------------------------------------------------------------------
+
+	TEST_METHOD(BuildRefusesContainerWhenEncoderHasNoFourCCAndPopulatesOutErrors)
+	{
+		using namespace UE::TmvMedia::Tests;
+		FTmvMediaTranscodeListItem Item = MakeMinimalJobItem();
+		Item.Settings.OutputFormat = ETmvMediaTranscodeOutputFormat::Container;
+
+		// Instantiate the base FTmvMediaEncoderOptions to stand in for an encoder that doesn't
+		// override GetCodecFourCC() (so it returns 0). Mirrors the EXR encoder's behavior without
+		// pulling in a cross-module dep.
+		Item.EncoderOptions.InitializeAsScriptStruct(FTmvMediaEncoderOptions::StaticStruct());
+
+		// UE_TMV_MEDIA_MESSAGE_LOG emits an Error-level log, which CQTest otherwise reports as a
+		// test failure. Register the expected substring so the log is silenced for this case.
+		TestRunner->AddExpectedError(TEXT("cannot be muxed into a container"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		FTmvMediaMessageContext BuildErrors;
+		UTmvMediaTranscodeJob* Job = DetachJob(FTmvMediaTranscodeJobBuilder(Item).Build(&BuildErrors));
+
+		ASSERT_THAT(IsNull(Job));
+		ASSERT_THAT(AreEqual(1, BuildErrors.Messages.Num()));
+		// Sanity-check the error mentions the job name so a user reading the toast can correlate it.
+		ASSERT_THAT(IsTrue(BuildErrors.Messages[0].ToString().Contains(Item.Name)));
 	}
 
 	// -----------------------------------------------------------------------

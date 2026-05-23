@@ -2,6 +2,7 @@
 
 #include "STmvMediaTranscoderJobControls.h"
 
+#include "Framework/Notifications/NotificationManager.h"
 #include "SlateOptMacros.h"
 #include "TmvMediaEditorLog.h"
 #include "TmvMediaTranscodeListHandle.h"
@@ -12,18 +13,34 @@
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
+#include "Utils/TmvMediaMessageContext.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "STmvMediaTranscoderJobControls"
 
 namespace UE::TmvMediaEditor::Transcode
 {
-	UTmvMediaTranscodeJob* MakeJob(const FTmvMediaTranscodeListItem* InJobItem)
+	UTmvMediaTranscodeJob* MakeJob(const FTmvMediaTranscodeListItem* InJobItem, FTmvMediaMessageContext* OutMessageContext)
 	{
 		// Editor-only extension tasks get attached via the post-build hook.
 		return FTmvMediaTranscodeJobBuilder(*InJobItem)
 			.OnPostBuild(FOnTranscodeJobBuilt::CreateStatic(&UE::TmvMediaEditor::TranscodeTask::AddMakeOrUpdateMediaSourceTask))
-			.Build();
+			.Build(OutMessageContext);
+	}
+
+	/** Show a transient error toaster (fire-and-forget). Used to surface job-builder failures inline with the action. */
+	static void ShowBuildErrorNotification(const FText& InErrorText)
+	{
+		FNotificationInfo Info(InErrorText);
+		Info.bFireAndForget = true;
+		Info.FadeOutDuration = 0.5f;
+		// Match FTmvMediaTranscodeNotification's failure dwell time so users have time to read the message.
+		Info.ExpireDuration = 5.0f;
+		if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
 	}
 }
 
@@ -234,7 +251,15 @@ FReply STmvMediaTranscoderJobControls::OnStartJobs()
 			continue;
 		}
 
-		UTmvMediaTranscodeJob* NewJob = UE::TmvMediaEditor::Transcode::MakeJob(&JobItem);
+		FTmvMediaMessageContext BuildErrors;
+		UTmvMediaTranscodeJob* NewJob = UE::TmvMediaEditor::Transcode::MakeJob(&JobItem, &BuildErrors);
+
+		// Surface build errors as a toaster notification.
+		if (!BuildErrors.Messages.IsEmpty())
+		{
+			UE::TmvMediaEditor::Transcode::ShowBuildErrorNotification(BuildErrors.ToText());
+		}
+
 		if (!NewJob)
 		{
 			continue;

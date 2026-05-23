@@ -131,7 +131,7 @@ struct FTmvMediaTranscodeJobSettings
 
 	/** Select the output format. */
 	UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (SegmentedDisplay))
-	ETmvMediaTranscodeOutputFormat OutputFormat = ETmvMediaTranscodeOutputFormat::FileSequence;
+	ETmvMediaTranscodeOutputFormat OutputFormat = ETmvMediaTranscodeOutputFormat::Container;
 	
 	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta = (EditCondition = "OutputFormat == ETmvMediaTranscodeOutputFormat::Container", EditConditionHides))
 	FTmvMediaTranscodeMuxerSettings Muxer;
