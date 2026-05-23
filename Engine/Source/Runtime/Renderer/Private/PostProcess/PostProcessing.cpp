@@ -1003,7 +1003,7 @@ void AddPostProcessingPasses(
 				FTranslucencyPassResources HoldoutTranslucencyResources = Inputs.TranslucencyViewResourcesMap.Get(ETranslucencyPass::TPT_TranslucencyHoldout);
 				if (HoldoutTranslucencyResources.IsValid())
 				{
-					AddTranslucentHoldoutToSceneColorAlphaPass(GraphBuilder, View, SceneColor.Texture, SceneDepth.Texture, HoldoutTranslucencyResources);
+					AddTranslucentHoldoutWithCoverageToSceneColorAlphaPass(GraphBuilder, View, SceneColor.Texture, SceneDepth.Texture, HoldoutTranslucencyResources);
 				}
 			}
 		}

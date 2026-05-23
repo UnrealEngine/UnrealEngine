@@ -135,5 +135,36 @@ void CopyBackgroundVisibilityPS(
 	float4 BackgroundVisibilityWithAlpha = TranslucentHoldoutPointTexture.Load(uint3(PixelPos, 0));
 	OutColor.rgb = 0.0f;
 	OutColor.a =  saturate(BackgroundVisibilityWithAlpha.r);// We can copy any rgb channel.
-#endif 
+#endif
+}
+
+//------------------------------------------------------- HOLDOUT COMPOSE WITH COVERAGE
+//
+// Holdout texture layout (set up by the translucent-holdout accumulation pass):
+//   RGB = background visibility accumulated from translucent-holdout primitives
+//   A   = remaining path throughput (initialized to 1; multiplied by (1 - Opacity) per layer,
+//         so a value below 1 indicates a holdout primitive contributed at this pixel)
+
+Texture2D    HoldoutTexture;
+SamplerState HoldoutSampler;
+
+void ComposeHoldoutWithCoveragePS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	float2 HoldoutUV = ApplyScreenTransform(SvPosition.xy, ScreenPosToSeparateTranslucencyUV);
+	HoldoutUV        = clamp(HoldoutUV, SeparateTranslucencyUVMin, SeparateTranslucencyUVMax);
+
+	float4 HoldoutSample = HoldoutTexture.SampleLevel(HoldoutSampler, HoldoutUV, 0);
+	float PathThroughput = saturate(HoldoutSample.a);
+
+	// Leave scene-color alpha untouched at pixels where no holdout primitive contributed.
+	if (PathThroughput >= 1.0f)
+	{
+		discard;
+	}
+
+	// RGB output is discarded by the CW_ALPHA blend the dispatch pairs with this shader.
+	OutColor.rgb = 0.0f;
+	OutColor.a   = saturate(HoldoutSample.r);
 }

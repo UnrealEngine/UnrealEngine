@@ -461,7 +461,7 @@ FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const
 void AddTranslucentHoldoutToSceneColorAlphaPass(FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FRDGTextureRef SceneColorTexture,
-	FRDGTextureRef SceneDepthTexture, 
+	FRDGTextureRef SceneDepthTexture,
 	FTranslucencyPassResources& TranslucencyPassResources)
 {
 	const ETranslucencyPass::Type PassType = TranslucencyPassResources.Pass;
@@ -628,9 +628,85 @@ class FTranslucencyUpsampleResponsiveAAPS : public FGlobalShader
 	}
 };
 
+class FComposeHoldoutWithCoveragePS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FComposeHoldoutWithCoveragePS);
+	SHADER_USE_PARAMETER_STRUCT(FComposeHoldoutWithCoveragePS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FScreenTransform, ScreenPosToSeparateTranslucencyUV)
+		SHADER_PARAMETER(FVector2f, SeparateTranslucencyUVMin)
+		SHADER_PARAMETER(FVector2f, SeparateTranslucencyUVMax)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HoldoutTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState,  HoldoutSampler)
+
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
 IMPLEMENT_GLOBAL_SHADER(FCopyBackgroundVisibilityPS, "/Engine/Private/ComposeSeparateTranslucency.usf", "CopyBackgroundVisibilityPS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FComposeSeparateTranslucencyPS, "/Engine/Private/ComposeSeparateTranslucency.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FComposeHoldoutWithCoveragePS, "/Engine/Private/ComposeSeparateTranslucency.usf", "ComposeHoldoutWithCoveragePS", SF_Pixel);
 IMPLEMENT_GLOBAL_SHADER(FTranslucencyUpsampleResponsiveAAPS, "/Engine/Private/TranslucencyUpsampling.usf", "UpsampleResponsiveAAPS", SF_Pixel);
+
+void AddTranslucentHoldoutWithCoverageToSceneColorAlphaPass(FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	FRDGTextureRef SceneColorTexture,
+	FRDGTextureRef SceneDepthTexture,
+	FTranslucencyPassResources& TranslucencyPassResources)
+{
+	const ETranslucencyPass::Type PassType = TranslucencyPassResources.Pass;
+	check(PassType == ETranslucencyPass::TPT_TranslucencyHoldout);
+	check(TranslucencyPassResources.ColorTexture.IsValid());
+
+	ensure(SceneColorTexture->Desc.Flags & TexCreate_RenderTargetable);
+
+	const FScreenPassTextureViewport SceneColorViewport(SceneColorTexture, View.ViewRect);
+	const FScreenPassTextureViewport HoldoutViewport(TranslucencyPassResources.ColorTexture.Resolve, TranslucencyPassResources.ViewRect);
+	const FVector2f HoldoutExtentInv = FVector2f(1.0f, 1.0f) / FVector2f(HoldoutViewport.Extent);
+
+	FComposeHoldoutWithCoveragePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComposeHoldoutWithCoveragePS::FParameters>();
+	const FScreenTransform SvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(SceneColorViewport.Rect);
+	PassParameters->ScreenPosToSeparateTranslucencyUV = SvPositionToViewportUV * FScreenTransform::ChangeTextureBasisFromTo(
+		HoldoutViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+	PassParameters->SeparateTranslucencyUVMin = (FVector2f(HoldoutViewport.Rect.Min) + FVector2f(0.5f, 0.5f)) * HoldoutExtentInv;
+	PassParameters->SeparateTranslucencyUVMax = (FVector2f(HoldoutViewport.Rect.Max) - FVector2f(0.5f, 0.5f)) * HoldoutExtentInv;
+
+	PassParameters->HoldoutTexture = TranslucencyPassResources.ColorTexture.Resolve;
+	PassParameters->HoldoutSampler = TStaticSamplerState<SF_Point>::GetRHI();
+	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
+
+	// CW_ALPHA writes only the alpha channel; scene-color RGB is untouched.
+	FRHIBlendState* CoverageBlendState = TStaticBlendState<CW_ALPHA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero>::GetRHI();
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, Translucency, "ComposeHoldoutWithCoverage");
+	DynamicRenderScaling::FRDGScope DynamicTranslucencyResolutionScope(GraphBuilder, GDynamicTranslucencyResolution);
+
+	TShaderMapRef<FComposeHoldoutWithCoveragePS> PixelShader(View.ShaderMap);
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		View.ShaderMap,
+		RDG_EVENT_NAME(
+			"ComposeHoldoutWithCoverage(%s) %dx%d",
+			kTranslucencyPassName[FMath::Clamp(int32(PassType), 0, int32(ETranslucencyPass::TPT_MAX) - 1)],
+			HoldoutViewport.Rect.Width(), HoldoutViewport.Rect.Height()),
+		PixelShader,
+		PassParameters,
+		SceneColorViewport.Rect,
+		CoverageBlendState);
+
+	//Invalidate.
+	TranslucencyPassResources = FTranslucencyPassResources();
+	TranslucencyPassResources.Pass = PassType;
+}
 
 static void AddCopyBackgroundVisibilityPass(
 	FRDGBuilder& GraphBuilder,
