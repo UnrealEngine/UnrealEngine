@@ -793,7 +793,7 @@ TEST_CASE("Open.Collision")
             });
         });
 
-        REQUIRE(WarningContext.GetWarnings().IsEmpty());
+        REQUIRE(!WarningContext.HasWarnings());
     }
 
     SECTION("Transact(Assign, Open(Assign, OpenNoSanitize()))")
@@ -890,7 +890,7 @@ TEST_CASE("Open.Collision")
     }
     else
     {
-        REQUIRE(WarningContext.GetWarnings().IsEmpty());
+        REQUIRE(!WarningContext.HasWarnings());
     }
 }
 #endif // AUTORTFM_SANITIZER
