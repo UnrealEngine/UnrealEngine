@@ -721,9 +721,6 @@ namespace uba
 		}
 		else
 		{
-			// This should never happen
-			// But it does. LOL. I've seen it on the farm on big builds containing both lots of helpers and lots of cache misses and hits
-
 			SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
 			#if UBA_DEBUG
 			auto findIt = m_deferredCasCreationLookupByName.find(fileNameKey);
@@ -731,20 +728,13 @@ namespace uba
 				return m_logger.Error(TC("Found deferred entry for %s with different cas key while writing cas. A ReportFileWrite is missing somewhere"), fileName);
 			#endif
 
+			// Another thread registered a deferred creation for this casKey between our HasCasFile and now — drain it and fall through to the immediate write (casEntryLock keeps it safe).
 			auto findIt2 = m_deferredCasCreationLookup.find(casKey);
 			if (findIt2 != m_deferredCasCreationLookup.end())
 			{
 				DeferredCasCreation& dcc = findIt2->second;
 				++dcc.refCount;
 				deferredLock.Leave();
-
-				//#if UBA_DEBUG
-				//return m_logger.Error(TC("This should not happen. (%s)"), fileName);
-				//#endif
-
-				// Saw this on d:\devel\fn\engine\plugins\runtime\audiowidgets\intermediate\build\win64\unrealeditor\inc\audiowidgets\uht\audiospectrogramviewport.generated.h
-				// but build finished properly with no issues (2026-02-12)
-				m_logger.Info(TC("Investigate how we get here. (%s)"), fileName);
 
 				SCOPED_FUTEX(dcc.lock, dccLock);
 				deferredLock.Enter();
