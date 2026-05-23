@@ -837,19 +837,26 @@ void UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent(EMediaEvent Event)
 		? FTimespan::Zero()
 		: MediaPlaybackRange.GetLowerBoundValue();
 
+	// MediaFrameDuration may still be zero here: some players (notably Electra on certain mp4s)
+	// don't populate GetVideoTrackFrameRate until after the UFUNCTION OnMediaOpened, which runs
+	// after this lower-level multicast. An empty block-on range lets the player auto-advance
+	// past the first sample before we can lock onto it (frame 0 is silently dropped, shifting
+	// every subsequent index down by one). Fall back to 1 ms, which is shorter than one frame
+	// at any plausible rate (<1000 fps) so it still selects only frame 0.
+	const FTimespan BlockOnDuration = (MediaFrameDuration > FTimespan::Zero())
+		? MediaFrameDuration
+		: FTimespan::FromMilliseconds(1);
+
 	UE_LOGF(LogTmvMedia, Verbose,
 		"Transcode Frame Producer: HandleMediaPlayerEvent(MediaOpened) -> SetRate(0) + SetBlockOnTimeRange [%ls, %ls) + Seek(%ls).",
 		*UE::TmvMedia::ToString(StartTime),
-		*UE::TmvMedia::ToString(StartTime + MediaFrameDuration),
+		*UE::TmvMedia::ToString(StartTime + BlockOnDuration),
 		*UE::TmvMedia::ToString(StartTime));
 
 	// Seek-on-open + block-on-first-frame pattern.
 	// Specifying BlockOnTimeRange prior to seek ensures the correct first frame is presented.
 	MediaPlayer->SetRate(0.0f);
-	if (MediaFrameDuration > FTimespan::Zero())
-	{
-		MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(StartTime, StartTime + MediaFrameDuration));
-	}
+	MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(StartTime, StartTime + BlockOnDuration));
 	MediaPlayer->Seek(StartTime);
 }
 
