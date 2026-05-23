@@ -2,6 +2,8 @@
 
 #include "Transcoder/TmvMediaTranscodeJobBuilder.h"
 
+#include "Encoder/TmvMediaEncoderOptions.h"
+#include "Internationalization/Internationalization.h"
 #include "TmvMediaLog.h"
 #include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
 #include "Transcoder/TmvMediaFileSequenceFrameProducer.h"
@@ -15,6 +17,7 @@
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+#include "Utils/TmvMediaMessageContext.h"
 
 FTmvMediaTranscodeJobBuilder::FTmvMediaTranscodeJobBuilder(const FTmvMediaTranscodeListItem& InJobItem)
 	: JobItem(InJobItem)
@@ -57,8 +60,27 @@ FTmvMediaTranscodeJobBuilder& FTmvMediaTranscodeJobBuilder::OnPostBuild(FOnTrans
 	return *this;
 }
 
-UTmvMediaTranscodeJob* FTmvMediaTranscodeJobBuilder::Build() const
+UTmvMediaTranscodeJob* FTmvMediaTranscodeJobBuilder::Build(FTmvMediaMessageContext* OutMessageContext) const
 {
+	// Container output requires an encoder with a non-zero FourCC. Refuse to build when the user
+	// configured an encoder that can't be muxed into a container (e.g. EXR) so the mismatch is
+	// surfaced immediately rather than silently picking a different output format.
+	if (JobItem.Settings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+	{
+		const FTmvMediaEncoderOptions* EncoderOptionsPtr = JobItem.EncoderOptions.GetPtr<FTmvMediaEncoderOptions>();
+		if (EncoderOptionsPtr && EncoderOptionsPtr->GetCodecFourCC() == 0)
+		{
+			FText Message = FText::Format(
+				NSLOCTEXT("TmvMediaTranscodeJobBuilder", "ContainerNotSupportedByEncoder",
+					"Job \"{0}\": encoder \"{1}\" cannot be muxed into a container. Pick a container-capable encoder or change the Output Format to Image Sequence."),
+				FText::FromString(JobItem.Name),
+				FText::FromName(EncoderOptionsPtr->GetEncoderName()));
+
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogTmvMedia, Error, TEXT("TmvMediaTranscodeJobBuilder"), Message);
+			return nullptr;
+		}
+	}
+
 	UObject* EffectiveOuter = Outer ? Outer.Get() : GetTransientPackage();
 
 	UTmvMediaTranscodeJob* TranscodeJob = NewObject<UTmvMediaTranscodeJob>(EffectiveOuter, NAME_None);
