@@ -12,6 +12,7 @@
 #include "Logging/LogMacros.h"
 #include "Dataflow/DataflowCoreNodeAndPinTypeColors.h"
 #include "Dataflow/DataflowPrimitiveTypes.h"
+#include "Dataflow/DataflowGeneratorNodes.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDataflowFactory, Warning, All);
 
@@ -84,6 +85,7 @@ namespace UE::Dataflow
 		RegisterDataflowVectorNodes();
 		RegisterDataflowImageNodes();
 		RegisterDataflowConvertNodes();
+		RegisterGeneratorNodes();
 	}
 
 	TSharedPtr<FDataflowNode> FNodeFactory::NewNodeFromRegisteredType(FGraph& Graph, const FNewNodeParameters& Param)
