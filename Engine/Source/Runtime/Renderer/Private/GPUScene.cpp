@@ -2302,7 +2302,8 @@ void FBatchedPrimitiveShaderData::Emplace(FBatchedPrimitiveShaderData* Dest, con
 
 void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters)
 {
-	// Note: layout must match LoadPrimitiveDataUBO in SceneDataMobileLoader.ush
+	// Note: layout must match LoadPrimitiveDataUBO in SceneDataMobileLoader.ush (16 float4 / 256 B).
+	// Per-instance data (transforms, flags, scale, etc.) lives in FBatchedInstanceShaderData
 	int32 i = 0;
 
 	const bool bAllowStaticLighting = IsStaticLightingAllowed();
@@ -2319,15 +2320,74 @@ void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters&
 		i+=3;
 	}
 
-	// PositionHigh, Flags
+	// ActorWorldPosition LWC pair: Tile.xyz + Radius.w / Offset.xyz + ObjectBoundsX.w
+	const FVector3f ActorTile = PrimitiveUniformShaderParameters.ActorWorldPositionHigh;
+	Data[i+0] = FVector4f(ActorTile, PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius.W);
+	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionLow, PrimitiveUniformShaderParameters.ObjectBoundsX);
+	i+=2;
+
+	// ObjectWorldPosition offset re-anchored into ActorTile (loader reconstructs using ActorWorldPosition.High)
+	// + ObjectBoundsY.w
 	{
-		Data[i].X = PrimitiveUniformShaderParameters.PositionHigh.X;
-		Data[i].Y = PrimitiveUniformShaderParameters.PositionHigh.Y;
-		Data[i].Z = PrimitiveUniformShaderParameters.PositionHigh.Z;
-		Data[i].W = FMath::AsFloat(PrimitiveUniformShaderParameters.Flags);
+		const FVector3f ObjectTile = FVector3f(PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius);
+		const FVector3f ObjectLow = PrimitiveUniformShaderParameters.ObjectWorldPositionLow;
+		const FVector3f ObjectOffsetInActorTile = ObjectLow + (ObjectTile - ActorTile) * float(UE_LWC_RENDER_TILE_SIZE);
+		Data[i+0] = FVector4f(ObjectOffsetInActorTile, PrimitiveUniformShaderParameters.ObjectBoundsY);
 		i+=1;
 	}
-	
+
+	// LocalObjectBoundsMin.xyz + ObjectBoundsZ.w
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMin, PrimitiveUniformShaderParameters.ObjectBoundsZ);
+	i+=1;
+
+	// LocalObjectBoundsMax.xyz + ObjectOrientation.X.w
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMax, PrimitiveUniformShaderParameters.ObjectOrientation.X);
+	i+=1;
+
+	// PreSkinnedLocalBoundsMin.xyz + ObjectOrientation.Y.w
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMin, PrimitiveUniformShaderParameters.ObjectOrientation.Y);
+	// PreSkinnedLocalBoundsMax.xyz + ObjectOrientation.Z.w
+	Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.PreSkinnedLocalBoundsMax, PrimitiveUniformShaderParameters.ObjectOrientation.Z);
+	i+=2;
+
+	// CustomPrimitiveData (capped by remaining stride budget)
+	int32 NumCustomData = FMath::Min<int32>(FCustomPrimitiveData::NumCustomPrimitiveDataFloat4s, DataStrideInFloat4s - i);
+	for (int32 DataIndex = 0; DataIndex < NumCustomData; ++DataIndex)
+	{
+		Data[i + DataIndex] = PrimitiveUniformShaderParameters.CustomPrimitiveData[DataIndex];
+	}
+}
+
+FBatchedInstanceShaderData::FBatchedInstanceShaderData(const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex)
+	: Data(InPlace, NoInit)
+{
+	FPrimitiveUniformShaderParametersBuilder Builder = FPrimitiveUniformShaderParametersBuilder{};
+	Proxy->BuildUniformShaderParameters(Builder);
+	Setup(Builder.Build(), PrimitiveSlotIndex);
+}
+
+void FBatchedInstanceShaderData::Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveUniformShaderParameters& ShaderParams, uint32 PrimitiveSlotIndex)
+{
+	new (Dest) FBatchedInstanceShaderData(ShaderParams, PrimitiveSlotIndex);
+}
+
+void FBatchedInstanceShaderData::Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex)
+{
+	new (Dest) FBatchedInstanceShaderData(Proxy, PrimitiveSlotIndex);
+}
+
+void FBatchedInstanceShaderData::Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters, uint32 PrimitiveSlotIndex)
+{
+	// Note: layout must match LoadInstanceDataUBO in SceneDataMobileLoader.ush (16 float4 / 256 B).
+	int32 i = 0;
+
+	// PositionHigh.xyz + Flags.w (per-instance flags).
+	Data[i].X = PrimitiveUniformShaderParameters.PositionHigh.X;
+	Data[i].Y = PrimitiveUniformShaderParameters.PositionHigh.Y;
+	Data[i].Z = PrimitiveUniformShaderParameters.PositionHigh.Z;
+	Data[i].W = 0.0f;
+	i+=1;
+
 	// LocalToWorld
 	{
 		FMatrix44f LocalToRelativeWorldTranspose = PrimitiveUniformShaderParameters.LocalToRelativeWorld.GetTransposed();
@@ -2337,52 +2397,9 @@ void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters&
 		i+=3;
 	}
 
-	// InvNonUniformScale, TODO .w
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.InvNonUniformScale, 0.0f);
-		i+=1;
-	}
-
-	// ObjectWorldPosition, Radius
-	{
-		Data[i+0] = PrimitiveUniformShaderParameters.ObjectWorldPositionHighAndRadius;
-		Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ObjectWorldPositionLow, 0.0f);
-		i+=2;
-	}
-
-	// ActorWorldPosition, TODO .w
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionHigh, 0.0f);
-		Data[i+1] = FVector4f(PrimitiveUniformShaderParameters.ActorWorldPositionLow, 0.0f);
-		i+=2;
-	}
-
-	// ObjectOrientation, ObjectBoundsX
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.ObjectOrientation, PrimitiveUniformShaderParameters.ObjectBoundsX);
-		i+=1;
-	}
-
-	// LocalObjectBoundsMin, ObjectBoundsY
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMin, PrimitiveUniformShaderParameters.ObjectBoundsY);
-		i+=1;
-	}
-
-	// LocalObjectBoundsMax, ObjectBoundsZ
-	{
-		Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.LocalObjectBoundsMax, PrimitiveUniformShaderParameters.ObjectBoundsZ);
-		i+=1;
-	}
-
-	// WorldToLocal
-	{
-		FMatrix44f RelativeWorldToLocalTranspose = PrimitiveUniformShaderParameters.RelativeWorldToLocal.GetTransposed();
-		Data[i+0] = *(const FVector4f*)&RelativeWorldToLocalTranspose.M[0][0];
-		Data[i+1] = *(const FVector4f*)&RelativeWorldToLocalTranspose.M[1][0];
-		Data[i+2] = *(const FVector4f*)&RelativeWorldToLocalTranspose.M[2][0];
-		i+=3;
-	}
+	// InvNonUniformScale.xyz + RandomID.w
+	Data[i+0] = FVector4f(PrimitiveUniformShaderParameters.InvNonUniformScale, 0.0f);
+	i+=1;
 
 	// PreviousLocalToWorld
 	{
@@ -2393,20 +2410,23 @@ void FBatchedPrimitiveShaderData::Setup(const FPrimitiveUniformShaderParameters&
 		i+=3;
 	}
 
-	// PreviousWorldToLocal
+	// LightMapAndShadowMapUVBias
+	const bool bAllowStaticLighting = IsStaticLightingAllowed();
+	if (bAllowStaticLighting)
 	{
-		FMatrix44f PreviousRelativeWorldToLocalTranspose = PrimitiveUniformShaderParameters.PreviousRelativeWorldToLocal.GetTransposed();
-		Data[i+0] = *(const FVector4f*)&PreviousRelativeWorldToLocalTranspose.M[0][0];
-		Data[i+1] = *(const FVector4f*)&PreviousRelativeWorldToLocalTranspose.M[1][0];
-		Data[i+2] = *(const FVector4f*)&PreviousRelativeWorldToLocalTranspose.M[2][0];
-		i+=3;
+		// No per-instance lightmap UV bias for canonical single-instance draws; default to zero.
+		Data[i+0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		i+=1;
 	}
 
-	// Set all the custom primitive data float4. This matches the loop in SceneData.ush
-	int32 NumCustomData = FMath::Min<int32>(FCustomPrimitiveData::NumCustomPrimitiveDataFloat4s, DataStrideInFloat4s - i);
-	for (int32 DataIndex = 0; DataIndex < NumCustomData; ++DataIndex)
+	// CustomDataCount + PrimitiveIndex + Primitive.Flags, SkinningData
+	Data[i+0] = FVector4f(0.0f, FMath::AsFloat(PrimitiveSlotIndex), FMath::AsFloat(PrimitiveUniformShaderParameters.Flags), 0.0f);
+	i+=1;
+
+	// CustomInstanceData (capped by remaining stride budget)
+	for (int32 j = i; j < int32(DataStrideInFloat4s); ++j)
 	{
-		Data[i + DataIndex] = PrimitiveUniformShaderParameters.CustomPrimitiveData[DataIndex];
+		Data[j] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	}
 }
 

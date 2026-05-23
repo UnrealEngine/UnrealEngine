@@ -113,11 +113,17 @@ struct FInstanceCullingPayload
 	uint RunInstanceOffset;
 	/** When compaction is enabled, the index into the FDrawCommandCompactionData buffer (or -1 otherwise) */
 	uint CompactionDataIndex;
+	/** Mobile UBO path: draw-relative primitive slot (0..63). Stamped directly into instance record slot */
+	uint PrimitiveSlotInDraw;
 };
 
 struct FPackedInstanceCullingPayload
 {
-	uint bDynamicInstanceDataOffset_IndirectArgIndex;
+	// Packed:
+	//   bit 31      : bDynamicInstanceDataOffset
+	//   bits 25-30  : PrimitiveSlotInDraw (6 bits, max 63, bounded by PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_PRIMITIVE_DATA_STRIDE = 64)
+	//   bits 0-24   : IndirectArgsIndex (25 bits, max ~33M)
+	uint PackedFlagsAndIndices;
 	uint InstanceDataOffset;
 	uint RunInstanceOffset;
 	uint CompactionDataIndex;
@@ -136,8 +142,9 @@ bool IsDynamicInstanceDataOffset(uint WorkItemPayload)
 FInstanceCullingPayload UnpackInstanceCullingPayload(FPackedInstanceCullingPayload Payload)
 {
 	FInstanceCullingPayload Output;
-	Output.bDynamicInstanceDataOffset = (Payload.bDynamicInstanceDataOffset_IndirectArgIndex >> 31U) != 0U;
-	Output.IndirectArgIndex = Payload.bDynamicInstanceDataOffset_IndirectArgIndex & 0x7FFFFFFFU;
+	Output.bDynamicInstanceDataOffset = (Payload.PackedFlagsAndIndices >> 31U) != 0U;
+	Output.IndirectArgIndex = Payload.PackedFlagsAndIndices & 0x01FFFFFFU;
+	Output.PrimitiveSlotInDraw = (Payload.PackedFlagsAndIndices >> 25U) & 0x3FU;
 	Output.InstanceDataOffset = Payload.InstanceDataOffset;
 	Output.RunInstanceOffset = Payload.RunInstanceOffset;
 	Output.CompactionDataIndex = Payload.CompactionDataIndex;
@@ -175,10 +182,21 @@ FInstanceCullingPayload LoadInstanceCullingPayload(uint WorkItemPayload, FContex
 	checkSlow(!IsExtendedInstanceCullingPayload(WorkItemPayload));
 #endif
 
-	Output.IndirectArgIndex = BatchInfo.IndirectArgOffset + (WorkItemPayload >> INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS);
 	Output.InstanceDataOffset = 0xFFFFFFFFU;
 	Output.RunInstanceOffset = 0xFFFFFFFFU;
 	Output.CompactionDataIndex = 0xFFFFFFFFU;
+
+#if PLATFORM_USES_PRIMITIVE_UBO
+	// Mobile UBO compact layout (load-balancer payload = 26 bits):
+	//   bits 2-7  : PrimitiveSlotInDraw (6 bits)
+	//   bits 8-25 : IndirectArgsOffset (18 bits)
+	Output.PrimitiveSlotInDraw = (WorkItemPayload >> INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS) & 0x3Fu;
+	Output.IndirectArgIndex = BatchInfo.IndirectArgOffset + (WorkItemPayload >> (INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS + 6u));
+#else
+	// Desktop compact: bits 2-25 carry IndirectArgsOffset (24 bits). PrimitiveSlotInDraw unused.
+	Output.IndirectArgIndex = BatchInfo.IndirectArgOffset + (WorkItemPayload >> INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS);
+	Output.PrimitiveSlotInDraw = 0u;
+#endif
 
 	return Output;
 }

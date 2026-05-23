@@ -60,6 +60,7 @@ static_assert(alignof(FInstanceCullingGlobalUniformsContents) == alignof(FInstan
 static_assert(offsetof(FInstanceCullingGlobalUniformsContents, InstanceIdsBuffer) == offsetof(FInstanceCullingGlobalUniforms, InstanceIdsBuffer), "InstanceIdsBuffer offset mismatch.");
 static_assert(offsetof(FInstanceCullingGlobalUniformsContents, PageInfoBuffer) == offsetof(FInstanceCullingGlobalUniforms, PageInfoBuffer), "PageInfoBuffer offset mismatch.");
 static_assert(offsetof(FInstanceCullingGlobalUniformsContents, BatchedPrimitiveData) == offsetof(FInstanceCullingGlobalUniforms, BatchedPrimitiveData), "BatchedPrimitiveData offset mismatch.");
+static_assert(offsetof(FInstanceCullingGlobalUniformsContents, BatchedInstanceData) == offsetof(FInstanceCullingGlobalUniforms, BatchedInstanceData), "BatchedInstanceData offset mismatch.");
 static_assert(offsetof(FInstanceCullingGlobalUniformsContents, BufferCapacity) == offsetof(FInstanceCullingGlobalUniforms, BufferCapacity), "BufferCapacity offset mismatch.");
 
 // Layout that hash-matches FInstanceCullingGlobalUniforms but accepts plain FRHIShaderResourceView* pointers in its resource slots.
@@ -143,14 +144,18 @@ FMeshDrawCommandOverrideArgs GetMeshDrawCommandOverrideArgs(const FInstanceCulli
 	FMeshDrawCommandOverrideArgs Result;
 	Result.IndirectArgsBuffer = InstanceCullingDrawParams.DrawIndirectArgsBuffer.GetBuffer() != nullptr ? InstanceCullingDrawParams.DrawIndirectArgsBuffer.GetBuffer()->GetRHI() : nullptr;
 	Result.InstanceDataByteOffset = InstanceCullingDrawParams.InstanceDataByteOffset;
+	Result.PrimitiveDataByteOffset = InstanceCullingDrawParams.PrimitiveDataByteOffset;
 	Result.IndirectArgsByteOffset = InstanceCullingDrawParams.IndirectArgsByteOffset;
 
 	Result.InstanceBuffer = InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer() != nullptr ? InstanceCullingDrawParams.InstanceIdOffsetBuffer.GetBuffer()->GetRHI() : nullptr;
 	Result.InstanceCullingStaticUB = InstanceCullingDrawParams.InstanceCulling.GetUniformBuffer() != nullptr ? InstanceCullingDrawParams.InstanceCulling.GetUniformBuffer()->GetRHI() : nullptr;
 	if (Result.InstanceCullingStaticUB)
 	{
-		const uint8 BatchedPrimitiveDataIdx = 2u; //TODO: should be computed/extracted from FInstanceCullingGlobalUniforms layout
+		//TODO: should be computed/extracted from FInstanceCullingGlobalUniforms layout		
+		const int32 BatchedPrimitiveDataIdx = 2;
+		const int32 BatchedInstanceDataIdx = 3;
 		Result.BatchedPrimitiveDataSRV = static_cast<FRHIShaderResourceView*>(Result.InstanceCullingStaticUB->GetResourceTable()[BatchedPrimitiveDataIdx].GetReference());
+		Result.BatchedInstanceDataSRV = static_cast<FRHIShaderResourceView*>(Result.InstanceCullingStaticUB->GetResourceTable()[BatchedInstanceDataIdx].GetReference());
 	}
 
 	return Result;
@@ -162,25 +167,11 @@ FUniformBufferStaticSlot FInstanceCullingContext::GetStaticUniformBufferSlot(ESh
 	return FUniformBufferStaticSlotRegistry::Get().FindSlotByName(InstanceCullingSlotName);
 }
 
-static uint32 GetInstanceDataStrideElements(EShaderPlatform ShaderPlatform, EBatchProcessingMode Mode)
-{
-	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
-	{
-		// float4 elements, stride depends on whether we writing instances or primitives
-		return FInstanceCullingContext::UniformViewInstanceStride[static_cast<uint32>(Mode)] / 16u;
-	}
-	else
-	{ 
-		// one uint element per-instance
-		return 1u;
-	}
-}
-
 uint32 FInstanceCullingContext::GetInstanceIdBufferStride(EShaderPlatform ShaderPlatform)
 {
 	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
 	{
-		return UniformViewInstanceStride[1]; // UnCulled
+		return BATCHED_INSTANCE_DATA_STRIDE;
 	}
 	else
 	{
@@ -193,9 +184,7 @@ uint32 FInstanceCullingContext::StepInstanceDataOffsetBytes(uint32 NumStepDraws)
 	// UniformBufferView path uses one instance step rate, on default step is once per draw
 	if (bUsesUniformBufferView)
 	{
-		uint32 GenericStride = LoadBalancers[0]->GetTotalNumInstances() * UniformViewInstanceStride[0];
-		uint32 UnculledStride = LoadBalancers[1]->GetTotalNumInstances() * UniformViewInstanceStride[1];
-		return (GenericStride + UnculledStride) * ViewIds.Num();
+		return TotalInstances * BATCHED_INSTANCE_DATA_STRIDE * ViewIds.Num();
 	}
 	else
 	{
@@ -208,9 +197,7 @@ uint32 FInstanceCullingContext::GetInstanceIdNumElements() const
 	if (bUsesUniformBufferView)
 	{
 		// This data is used in CS to compute offset for writing instance data
-		uint32 GenericStride = LoadBalancers[0]->GetTotalNumInstances() * UniformViewInstanceStride[0] / 16u;
-		uint32 UnculledStride = LoadBalancers[1]->GetTotalNumInstances() * UniformViewInstanceStride[1] / 16u;
-		return (GenericStride + UnculledStride) * ViewIds.Num();
+		return TotalInstances * BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 * ViewIds.Num();
 	}
 	else
 	{
@@ -353,7 +340,7 @@ void FInstanceCullingContext::SetDynamicPrimitiveInstanceOffsets(int32 InDynamic
 // 2.1 Only allocate indirect draw cmd if needed, 
 // 3. 
 
-void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags)
+void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags, int32 PrimitiveSlotInDraw)
 {
 	checkSlow(InstanceDataOffset >= 0);
 
@@ -369,7 +356,15 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 		// We need to provide full payload data for these instances
 		// NOTE: The extended payload data flag is in the lowest bit instead of the highest because the payload is not a full dword, see FInstanceCullingLoadBalancerBase::PackItem
 		Payload |= (INSTANCE_CULLING_PRESERVE_INSTANCE_ORDER_BIT_MASK | (uint32(PayloadData.Num()) << INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS));
-		PayloadData.Emplace(bDynamicInstanceDataOffset, IndirectArgsOffset, InstanceDataOffset, RunOffset, DrawCommandCompactionData.Num());
+		PayloadData.Emplace(bDynamicInstanceDataOffset, IndirectArgsOffset, InstanceDataOffset, RunOffset, DrawCommandCompactionData.Num(), uint32(PrimitiveSlotInDraw));
+	}
+	else if (bUsesUniformBufferView)
+	{
+		// Mobile UBO compact layout
+		//   bits 2-7  : PrimitiveSlotInDraw (6 bits, max 63 bounded by MaxInstanceBatchSize)
+		//   bits 8-25 : IndirectArgsOffset (18 bits, max ~262K draws)
+		Payload |= ((uint32(PrimitiveSlotInDraw) & 0x3Fu) << INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS);
+		Payload |= (IndirectArgsOffset << (INSTANCE_CULLING_PAYLOAD_NUM_COMMON_BITS + 6u));
 	}
 	else
 	{
@@ -384,12 +379,12 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 	TotalInstances += NumInstances;
 }
 
-void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags, uint32 MaxBatchSize)
+void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags, uint32 MaxBatchSize, int32 PrimitiveSlotInDraw)
 {
 	// Batching is disabled or first run of instances fit into batch size
 	if (MaxBatchSize == MAX_uint32 || (NumInstances <= MaxBatchSize && RunOffset == 0))
 	{
-		AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset, RunOffset, NumInstances, InstanceFlags);
+		AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset, RunOffset, NumInstances, InstanceFlags, PrimitiveSlotInDraw);
 		return;
 	}
 			
@@ -403,7 +398,7 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 			NumInstancesInBatch = FMath::Min(MaxBatchSize - NumInstancesInBatch, NumInstances);
 			// appending to a last batch
 			IndirectArgsOffset = (IndirectArgs.Num() - 1);
-			AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset, RunOffset, NumInstancesInBatch, InstanceFlags);
+			AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset, RunOffset, NumInstancesInBatch, InstanceFlags, PrimitiveSlotInDraw);
 			InstanceDataOffset += NumInstancesInBatch;
 			NumInstances -= NumInstancesInBatch;
 		}
@@ -430,14 +425,14 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 				DrawCmd.NumBatches++;
 			}
 
-			AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset, RunOffset, NumInstancesInBatch, InstanceFlags);
+			AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset, RunOffset, NumInstancesInBatch, InstanceFlags, PrimitiveSlotInDraw);
 			InstanceDataOffset += NumInstancesInBatch;
 			NumInstances -= NumInstancesInBatch;
 		}
 	}
 }
 
-void FInstanceCullingContext::AddInstanceRunsToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, const uint32* Runs, uint32 NumRuns, EInstanceFlags InstanceFlags, uint32 MaxBatchSize)
+void FInstanceCullingContext::AddInstanceRunsToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, const uint32* Runs, uint32 NumRuns, EInstanceFlags InstanceFlags, uint32 MaxBatchSize, int32 PrimitiveSlotInDraw)
 {
 	// Add items to current generic batch as they are instanced for sure.
 	uint32 NumInstancesInRuns = 0;
@@ -446,7 +441,7 @@ void FInstanceCullingContext::AddInstanceRunsToDrawCommand(uint32 IndirectArgsOf
 		uint32 RunStart = Runs[Index * 2];
 		uint32 RunEndIncl = Runs[Index * 2 + 1];
 		uint32 NumInstances = (RunEndIncl + 1U) - RunStart;
-		AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset + RunStart, NumInstancesInRuns, NumInstances, InstanceFlags | EInstanceFlags::ForceInstanceCulling, MaxBatchSize);
+		AddInstancesToDrawCommand(IndirectArgsOffset, InstanceDataOffset + RunStart, NumInstancesInRuns, NumInstances, InstanceFlags | EInstanceFlags::ForceInstanceCulling, MaxBatchSize, PrimitiveSlotInDraw);
 		NumInstancesInRuns += NumInstances;
 	}
 }
@@ -531,7 +526,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, BlockDestInstanceOffsets)
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint32>, InstanceIdsBufferOut)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, InstanceIdsBufferOutMobile)		
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, BatchedInstanceDataOut)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCompactVisibleInstancesCs, "/Engine/Private/InstanceCulling/CompactVisibleInstances.usf", "CompactVisibleInstances", SF_Compute);
@@ -593,11 +588,6 @@ public:
 		OutEnvironment.SetDefine(TEXT("BATCH_PROCESSING_MODE_GENERIC"), uint32(EBatchProcessingMode::Generic));
 		OutEnvironment.SetDefine(TEXT("BATCH_PROCESSING_MODE_UNCULLED"), uint32(EBatchProcessingMode::UnCulled));
 		OutEnvironment.SetDefine(TEXT("BATCH_PROCESSING_MODE_NUM"), uint32(EBatchProcessingMode::Num));
-		
-		const FPermutationDomain PermutationVector(Parameters.PermutationId);
-		EBatchProcessingMode ProcessingMode = (PermutationVector.Get<FSingleInstanceModeDim>() ? EBatchProcessingMode::UnCulled : EBatchProcessingMode::Generic);
-		OutEnvironment.SetDefine(TEXT("INSTANCE_DATA_STRIDE_ELEMENTS"), GetInstanceDataStrideElements(Parameters.Platform, ProcessingMode));
-
 		OutEnvironment.SetDefine(TEXT("PRIMITIVE_HAS_TILEOFFSET_DATA"), GPrimitiveHasTileOffsetData);
 
 		DynamicMeshBoundsModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -622,7 +612,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InstanceOcclusionQueryBuffer)
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, InstanceIdsBufferOut)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, InstanceIdsBufferOutMobile)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, BatchedInstanceDataOut)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, DrawIndirectArgsBufferOut)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FInstanceCullingContext::FCompactionData>, DrawCommandCompactionData)
@@ -644,6 +634,44 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs, "/Engine/Private/InstanceCulling/BuildInstanceDrawCommands.usf", "InstanceCullBuildInstanceIdBufferCS", SF_Compute);
 
+// Mobile UBO path: writes the per-draw-command primitive record table
+class FBuildBatchedPrimitiveDataCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FBuildBatchedPrimitiveDataCS);
+	SHADER_USE_PARAMETER_STRUCT(FBuildBatchedPrimitiveDataCS, FGlobalShader)
+
+public:
+	static constexpr int32 NumThreadsPerGroup = 64;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return PlatformGPUSceneUsesUniformBufferView(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_SCENE_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("USE_GLOBAL_GPU_LIGHTMAP_DATA"), 1);
+		OutEnvironment.SetDefine(TEXT("PRIM_ID_DYNAMIC_FLAG"), GPrimIDDynamicFlag);
+		OutEnvironment.SetDefine(TEXT("PRIMITIVE_HAS_TILEOFFSET_DATA"), GPrimitiveHasTileOffsetData);
+		OutEnvironment.SetDefine(TEXT("NUM_THREADS_PER_GROUP"), NumThreadsPerGroup);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FInstanceCullingContext::FUniquePrimitiveInfo >, UniquePrimitives)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, BatchedPrimitiveDataOut)
+
+		SHADER_PARAMETER(uint32, NumUniquePrimitives)
+		SHADER_PARAMETER(uint32, DynamicInstanceIdOffset)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FBuildBatchedPrimitiveDataCS, "/Engine/Private/InstanceCulling/BuildBatchedPrimitiveData.usf", "BuildBatchedPrimitiveDataCS", SF_Compute);
+
 const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(FRDGBuilder& GraphBuilder)
 {
 	FInstanceCullingGlobalUniforms* InstanceCullingGlobalUniforms = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
@@ -654,8 +682,9 @@ const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FInstanceCullingConte
 	{
 		FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
 		UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
-		FRDGBufferRef DummyUBOBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("DummyPrimitiveUBO"));
-		InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(DummyUBOBuffer, PF_A32B32G32R32F);
+		FRDGBufferSRVRef DummyUBOView = GraphBuilder.CreateSRV(GraphBuilder.CreateBuffer(UBODesc, TEXT("DummyUBO")), PF_A32B32G32R32F);
+		InstanceCullingGlobalUniforms->BatchedPrimitiveData = DummyUBOView;
+		InstanceCullingGlobalUniforms->BatchedInstanceData = DummyUBOView;
 	}
 
 	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
@@ -684,36 +713,6 @@ public:
 	FRHIGPUBufferReadback* MeshDrawCommandStatsIndirectArgsReadbackBuffer = nullptr;
 #endif
 };
-
-static uint32 GetInstanceIdBufferSize(EShaderPlatform ShaderPlatform, uint32 NumInstanceElements)
-{
-	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
-	{
-		// Add an additional max range slack to a buffer size, so when binding last element we still have a full UBO range
-		NumInstanceElements += (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u);
-		return NumInstanceElements;
-	}
-	else
-	{
-		// Desktop uses StructuredBuffer<uint> NumElements==NumInstances
-		return NumInstanceElements;
-	}
-}
-
-static FRDGBufferDesc CreateInstanceIdBufferDesc(EShaderPlatform ShaderPlatform, uint32 NumInstanceElements)
-{
-	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
-	{
-		// 16-byte types only
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(16u, NumInstanceElements);
-		Desc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
-		return Desc;
-	}
-	else
-	{
-		return FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumInstanceElements);
-	}
-}
 
 void FInstanceCullingContext::BuildRenderingCommands(
 	FRDGBuilder& GraphBuilder,
@@ -838,9 +837,37 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 
 	FRDGBufferRef ViewIdsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCulling.ViewIds"), ViewIds);
 
-	const uint32 InstanceIdBufferSize = GetInstanceIdBufferSize(ShaderPlatform, GetInstanceIdNumElements());
-	FRDGBufferRef InstanceIdsBuffer = GraphBuilder.CreateBuffer(CreateInstanceIdBufferDesc(ShaderPlatform, InstanceIdBufferSize), TEXT("InstanceCulling.InstanceIdsBuffer"));
+	FRDGBufferRef InstanceIdsBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4, 0u);
 	FRDGBufferUAVRef InstanceIdsBufferUAV = GraphBuilder.CreateUAV(InstanceIdsBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	// Only for UBO path
+	FRDGBufferRef BatchedInstanceDataBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, 16, 0u);
+	FRDGBufferRef BatchedPrimitiveDataBuffer = BatchedInstanceDataBuffer;
+	FRDGBufferUAVRef BatchedInstanceDataBufferUAV = GraphBuilder.CreateUAV(BatchedInstanceDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGBufferUAVRef BatchedPrimitiveDataBufferUAV = BatchedInstanceDataBufferUAV;
+	
+	if (bUsesUniformBufferView)
+	{
+		// An additional max range slack to a buffer size, so when binding last element we still have a full UBO range
+		const int32 BufferSlack = (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u);
+		const int32 InstanceBufferNumElements = TotalInstances * ViewIds.Num() * BATCHED_INSTANCE_DATA_STRIDE_FLOAT4;
+		
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(16u /*float4*/, InstanceBufferNumElements + BufferSlack);
+		Desc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
+
+		BatchedInstanceDataBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("InstanceCulling.BatchedInstanceDataBuffer"));
+		BatchedInstanceDataBufferUAV = GraphBuilder.CreateUAV(BatchedInstanceDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		
+		const int32 PrimtiveBufferNumElements = FMath::Max<uint32>(1u, TotalUniquePrimitives) * ViewIds.Num() * BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4;
+		Desc.NumElements = PrimtiveBufferNumElements + BufferSlack;
+		BatchedPrimitiveDataBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("InstanceCulling.BatchedPrimitiveDataBuffer"));
+		BatchedPrimitiveDataBufferUAV = GraphBuilder.CreateUAV(BatchedPrimitiveDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	}
+	else
+	{
+		const int32 InstanceIdBufferNumElements = TotalInstances * ViewIds.Num();
+		InstanceIdsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), InstanceIdBufferNumElements), TEXT("InstanceCulling.InstanceIdsBuffer"));
+		InstanceIdsBufferUAV = GraphBuilder.CreateUAV(InstanceIdsBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	}
 
 	FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters PassParametersTmp;
 
@@ -892,7 +919,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	PassParametersTmp.NumViewIds = ViewIds.Num();
 	// only one of these will be used in the shader
 	PassParametersTmp.InstanceIdsBufferOut = InstanceIdsBufferUAV;
-	PassParametersTmp.InstanceIdsBufferOutMobile = InstanceIdsBufferUAV;
+	PassParametersTmp.BatchedInstanceDataOut = BatchedInstanceDataBufferUAV;
 
 	PassParametersTmp.DrawIndirectArgsBufferOut = GraphBuilder.CreateUAV(DrawIndirectArgsRDG, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	PassParametersTmp.InstanceIdOffsetBuffer = GraphBuilder.CreateSRV(InstanceIdOffsetBufferRDG, PF_R32_UINT);
@@ -915,6 +942,28 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	{
 		FRDGBufferRef DummyBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, 4, 0u);
 		PassParametersTmp.InstanceOcclusionQueryBuffer = GraphBuilder.CreateSRV(DummyBuffer, PF_R32_UINT);
+	}
+
+	// Mobile UBO path: write BatchedPrimitiveData in a dedicated dispatch (one thread per unique primitive)
+	if (bUsesUniformBufferView && UniquePrimitives.Num() > 0)
+	{
+		FRDGBufferRef UniquePrimitivesRDG = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCulling.UniquePrimitives"), UniquePrimitives);
+
+		FBuildBatchedPrimitiveDataCS::FParameters* PrimParams = GraphBuilder.AllocParameters<FBuildBatchedPrimitiveDataCS::FParameters>();
+		PrimParams->Scene = PassParametersTmp.Scene;
+		PrimParams->GPUSceneParameters = PassParametersTmp.GPUSceneParameters;
+		PrimParams->UniquePrimitives = GraphBuilder.CreateSRV(UniquePrimitivesRDG);
+		PrimParams->BatchedPrimitiveDataOut = BatchedPrimitiveDataBufferUAV;
+		PrimParams->NumUniquePrimitives = UniquePrimitives.Num();
+		PrimParams->DynamicInstanceIdOffset = DynamicInstanceIdOffset;
+
+		auto PrimShader = ShaderMap->GetShader<FBuildBatchedPrimitiveDataCS>();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("BuildBatchedPrimitiveData(%u)", UniquePrimitives.Num()),
+			PrimShader,
+			PrimParams,
+			FComputeShaderUtils::GetGroupCountWrapped(UniquePrimitives.Num(), FBuildBatchedPrimitiveDataCS::NumThreadsPerGroup));
 	}
 
 	for (uint32 Mode = 0U; Mode < uint32(EBatchProcessingMode::Num); ++Mode)
@@ -986,7 +1035,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 			PassParameters->InstanceIdsBufferIn = GraphBuilder.CreateSRV(CompactInstanceIdsBuffer);
 			PassParameters->BlockDestInstanceOffsets = GraphBuilder.CreateSRV(BlockDestInstanceOffsets);			
 			PassParameters->InstanceIdsBufferOut = InstanceIdsBufferUAV;
-			PassParameters->InstanceIdsBufferOutMobile = InstanceIdsBufferUAV;			
+			PassParameters->BatchedInstanceDataOut = BatchedInstanceDataBufferUAV;			
 
 			auto ComputeShader = ShaderMap->GetShader<FCompactVisibleInstancesCs>();
 
@@ -1012,8 +1061,9 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	FInstanceCullingGlobalUniforms* UniformParameters = GraphBuilder.AllocParameters<FInstanceCullingGlobalUniforms>();
 	UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
 	UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
-	UniformParameters->BufferCapacity = InstanceIdBufferSize;
-	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(InstanceIdsBuffer, PF_A32B32G32R32F);
+	UniformParameters->BufferCapacity = InstanceIdsBuffer->Desc.NumElements;
+	UniformParameters->BatchedInstanceData = GraphBuilder.CreateSRV(BatchedInstanceDataBuffer, PF_A32B32G32R32F);
+	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(BatchedPrimitiveDataBuffer, PF_A32B32G32R32F);
 
 	InstanceCullingDrawParams->InstanceCulling = GraphBuilder.CreateUniformBuffer(UniformParameters);
 
@@ -1167,6 +1217,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 
 	FRDGBufferRef DrawCommandDescsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(DrawCommandDescs));
 	FRDGBufferRef InstanceCullingPayloadsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(PayloadData));
+	FRDGBufferRef UniquePrimitivesRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(UniquePrimitives));
 	FRDGBufferRef ViewIdsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(ViewIds));
 	FRDGBufferRef BatchInfosRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(BatchInfos));
 
@@ -1182,12 +1233,35 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	FRDGBufferRef InstanceIdOffsetBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("InstanceCulling.InstanceIdOffsetBuffer"), INST_CULL_CALLBACK(DeferredContext->InstanceIdOffsets.Num()));
 	GraphBuilder.QueueBufferUpload(InstanceIdOffsetBuffer, INST_CULL_CALLBACK(DeferredContext->InstanceIdOffsets.GetData()), INST_CULL_CALLBACK(DeferredContext->InstanceIdOffsets.GetTypeSize() * DeferredContext->InstanceIdOffsets.Num()));
 
-	FRDGBufferRef InstanceIdsBuffer = GraphBuilder.CreateBuffer(
-			CreateInstanceIdBufferDesc(ShaderPlatform, 1), 
-			TEXT("InstanceCulling.InstanceIdsBuffer"), 
-			INST_CULL_CALLBACK(GetInstanceIdBufferSize(DeferredContext->ShaderPlatform, DeferredContext->InstanceIdBufferElements))
-	);
+	FRDGBufferRef InstanceIdsBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4, 0u);
 	FRDGBufferUAVRef InstanceIdsBufferUAV = GraphBuilder.CreateUAV(InstanceIdsBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	// Only for UBO path
+	FRDGBufferRef BatchedInstanceDataBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, 16, 0u);
+	FRDGBufferRef BatchedPrimitiveDataBuffer = BatchedInstanceDataBuffer;
+	FRDGBufferUAVRef BatchedInstanceDataBufferUAV = GraphBuilder.CreateUAV(BatchedInstanceDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGBufferUAVRef BatchedPrimitiveDataBufferUAV = BatchedInstanceDataBufferUAV;
+
+	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
+	{
+		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(16u /*float4*/, 1);
+		Desc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
+		
+		// Add an additional max range slack to a buffer size, so when binding last element we still have a full UBO range
+		BatchedInstanceDataBuffer = GraphBuilder.CreateBuffer(Desc , TEXT("InstanceCulling.BatchedInstanceDataBuffer"),
+			INST_CULL_CALLBACK(DeferredContext->BatchedInstanceDataBufferElements + (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u)));
+		BatchedInstanceDataBufferUAV = GraphBuilder.CreateUAV(BatchedInstanceDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+		BatchedPrimitiveDataBuffer = GraphBuilder.CreateBuffer(Desc, TEXT("InstanceCulling.BatchedPrimitiveDataBuffer"),
+			INST_CULL_CALLBACK(DeferredContext->BatchedPrimitiveDataBufferElements + (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u)));
+		BatchedPrimitiveDataBufferUAV = GraphBuilder.CreateUAV(BatchedPrimitiveDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	}
+	else
+	{
+		InstanceIdsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("InstanceCulling.InstanceIdsBuffer"), 
+			INST_CULL_CALLBACK(DeferredContext->InstanceIdBufferElements));
+		InstanceIdsBufferUAV = GraphBuilder.CreateUAV(InstanceIdsBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	}
+
 	DeferredContext->InstanceDataBuffer = InstanceIdOffsetBuffer;
 
 	// Because the view uniforms are not set up by the time this runs
@@ -1204,10 +1278,10 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	PassParametersTmp.ViewIds = GraphBuilder.CreateSRV(ViewIdsRDG);
 	// only one of these will be used in the shader
 	PassParametersTmp.InstanceIdsBufferOut = InstanceIdsBufferUAV;
-	PassParametersTmp.InstanceIdsBufferOutMobile = InstanceIdsBufferUAV;
+	PassParametersTmp.BatchedInstanceDataOut = BatchedInstanceDataBufferUAV;
 
 	PassParametersTmp.DrawIndirectArgsBufferOut = GraphBuilder.CreateUAV(DeferredContext->DrawIndirectArgsBuffer, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	PassParametersTmp.InstanceIdOffsetBuffer = GraphBuilder.CreateSRV(InstanceIdOffsetBuffer, PF_R32_UINT);	
+	PassParametersTmp.InstanceIdOffsetBuffer = GraphBuilder.CreateSRV(InstanceIdOffsetBuffer, PF_R32_UINT);
 	if (bCullInstances || bAllowWPODisable)
 	{
 		PassParametersTmp.ViewDataCullingParameters = InstanceCullingManager.ViewDataManager.GetCullingParameters(GraphBuilder);
@@ -1233,6 +1307,31 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 
 	// Record the number of culling views to be able to check that no views referencing out-of bounds views are queued up
 	DeferredContext->NumCullingViews = InstanceCullingManager.ViewDataManager.GetNumCullingViews();
+
+	// Mobile UBO path: dedicated dispatch that writes BatchedPrimitiveData.
+	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
+	{
+		FBuildBatchedPrimitiveDataCS::FParameters* PrimParams = GraphBuilder.AllocParameters<FBuildBatchedPrimitiveDataCS::FParameters>();
+		PrimParams->Scene = PassParametersTmp.Scene;
+		PrimParams->GPUSceneParameters = PassParametersTmp.GPUSceneParameters;
+		PrimParams->UniquePrimitives = GraphBuilder.CreateSRV(UniquePrimitivesRDG);
+		PrimParams->BatchedPrimitiveDataOut = BatchedPrimitiveDataBufferUAV;
+		PrimParams->NumUniquePrimitives = 0u; // Will be set in a callback
+		PrimParams->DynamicInstanceIdOffset = 0u; // Deferred contexts encode per-sub-context offset in payload entry.
+
+		auto PrimShader = ShaderMap->GetShader<FBuildBatchedPrimitiveDataCS>();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("BuildBatchedPrimitiveData"),
+			PrimShader,
+			PrimParams,
+			[PassParameters, PrimParams, DeferredContext]()
+			{
+				DeferredContext->ProcessBatched(PassParameters);
+				PrimParams->NumUniquePrimitives = DeferredContext->UniquePrimitives.Num();
+				return FComputeShaderUtils::GetGroupCountWrapped(DeferredContext->UniquePrimitives.Num(), FBuildBatchedPrimitiveDataCS::NumThreadsPerGroup);
+			});
+	}
 
 	for (uint32 BinIndex = 0U; BinIndex < NumBins; ++BinIndex)
 	{
@@ -1343,7 +1442,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 			PassParameters2->InstanceIdsBufferIn = GraphBuilder.CreateSRV(CompactInstanceIdsBuffer);
 			PassParameters2->BlockDestInstanceOffsets = GraphBuilder.CreateSRV(BlockDestInstanceOffsets);
 			PassParameters2->InstanceIdsBufferOut = InstanceIdsBufferUAV;
-			PassParameters2->InstanceIdsBufferOutMobile = InstanceIdsBufferUAV;			
+			PassParameters2->BatchedInstanceDataOut = BatchedInstanceDataBufferUAV;
 
 			auto ComputeShader = ShaderMap->GetShader<FCompactVisibleInstancesCs>();
 
@@ -1363,7 +1462,8 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	UniformParameters->InstanceIdsBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
 	UniformParameters->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsBuffer);
 	UniformParameters->BufferCapacity = 0U; // TODO: this is not used at the moment, but is intended for range checks so would have been good.
-	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(InstanceIdsBuffer, PF_A32B32G32R32F);
+	UniformParameters->BatchedInstanceData = GraphBuilder.CreateSRV(BatchedInstanceDataBuffer, PF_A32B32G32R32F);
+	UniformParameters->BatchedPrimitiveData = GraphBuilder.CreateSRV(BatchedPrimitiveDataBuffer, PF_A32B32G32R32F);
 
 	DeferredContext->UniformBuffer = GraphBuilder.CreateUniformBuffer(UniformParameters);
 
@@ -1538,13 +1638,15 @@ void FInstanceCullingContext::SetupDrawCommands(
 	const int32 NumViews = ViewIds.Num();
 	const bool bAlwaysUseIndirectDraws = (SingleInstanceProcessingMode != EBatchProcessingMode::UnCulled);
 	const bool bOrderPreservationEnabled = IsInstanceOrderPreservationEnabled();
-	const uint32 MaxGenericBatchSize = bUsesUniformBufferView ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE / UniformViewInstanceStride[0] : MAX_uint32;
-	const uint32 MaxPrimitiveBatchSize = bUsesUniformBufferView ? PLATFORM_MAX_UNIFORM_BUFFER_RANGE / UniformViewInstanceStride[1] : MAX_uint32;
+	const uint32 MaxInstanceBatchSize = bUsesUniformBufferView ? (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_INSTANCE_DATA_STRIDE) : MAX_uint32;
 	
 	// Used to detect when we change from direct to indirect and break auto instancing there. This is a workaround for the fact that we need an indirect draw to support GPU culling and when MDCs are identical they could batch together otherwise.
 	// In the future we should rework the below to instead decide the draw command at the end, but this is complicated by the mobile GPU scene batching.
 	// Note: initial value is arbitrary because we will never use the result during the first iteration as CurrentStateBucketId is initialized to -1
 	bool bPrevUseIndirectDraw = false;
+
+	// Mobile UBO path: relative primitive slot within the current draw. Resets to 0 each time we start a new draw
+	int32 CurrentDrawRelativeSlot = 0;
 
 	// Allocate conservatively for all commands, may not use all.
 	for (int32 DrawCommandIndex = 0; DrawCommandIndex < NumDrawCommandsIn; ++DrawCommandIndex)
@@ -1563,7 +1665,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 		const bool bUseIndirectDraw = bFetchInstanceCountFromScene || bAlwaysUseIndirectDraws || bForceInstanceCulling || (VisibleMeshDrawCommand.NumRuns > 0 || MeshDrawCommand->NumInstances > 1);
 		// UniformBufferView path and instance order preservation do not support merging ISM draws atm
 		const bool bCompactIdenticalCommands = bInCompactIdenticalCommands && !(bUseIndirectDraw && bPreserveInstanceOrder) 
-			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxPrimitiveBatchSize && !bUseIndirectDraw) : true);
+			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxInstanceBatchSize && !bUseIndirectDraw) : true);
 
 		const bool bChangedFromDirectToIndirect = !bPrevUseIndirectDraw && bUseIndirectDraw;
 		bPrevUseIndirectDraw = bUseIndirectDraw;
@@ -1592,6 +1694,8 @@ void FInstanceCullingContext::SetupDrawCommands(
 		{
 			// Reset auto-instance count (only needed for logging)
 			CurrentAutoInstanceCount = 1;
+			// New draw begins, relative primitive slot in this draw restarts at 0.
+			CurrentDrawRelativeSlot = 0;
 
 			// kept 1:1 with the retained (not compacted) mesh draw commands, implicitly clears num instances
 			FMeshDrawCommandInfo& RESTRICT DrawCmd = MeshDrawCommandInfos.AddZeroed_GetRef();
@@ -1629,6 +1733,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 				const uint32 CurrentNumDraws = InstanceIdOffsets.Num();
 				// drawcall specific offset into per-instance buffer
 				DrawCmd.InstanceDataByteOffset = StepInstanceDataOffsetBytes(CurrentNumDraws);
+				DrawCmd.PrimitiveDataByteOffset = TotalUniquePrimitives * BATCHED_PRIMITIVE_DATA_STRIDE;
 				InstanceIdOffsets.Emplace(GetInstanceIdNumElements());
 			}
 			
@@ -1663,11 +1768,21 @@ void FInstanceCullingContext::SetupDrawCommands(
 
 			const uint32 InstanceOffset = TotalInstances;
 
+			const int32 PrimitiveSlotInDraw = CurrentDrawRelativeSlot;
+			if (bUsesUniformBufferView)
+			{
+				FUniquePrimitiveInfo& UniqueInfo = UniquePrimitives.AddDefaulted_GetRef();
+				UniqueInfo.InstanceDataOffset = VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset;
+				UniqueInfo.MeshLODIndex_Flags = (VisibleMeshDrawCommand.CullingPayload.LodIndex & 0xF) | (VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive ? FUniquePrimitiveInfo::UniquePrimDynamicBit : 0u);
+				++TotalUniquePrimitives;
+				++CurrentDrawRelativeSlot;
+			}
+			
 			// append 'culling command' targeting the current slot
 			// This will cause all instances belonging to the Primitive to be added to the command, if they are visible etc (GPU-Scene knows all - sees all)
 			if (VisibleMeshDrawCommand.RunArray)
 			{
-				AddInstanceRunsToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, VisibleMeshDrawCommand.RunArray, VisibleMeshDrawCommand.NumRuns, InstanceFlags, MaxGenericBatchSize);
+				AddInstanceRunsToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, VisibleMeshDrawCommand.RunArray, VisibleMeshDrawCommand.NumRuns, InstanceFlags, MaxInstanceBatchSize, PrimitiveSlotInDraw);
 			}
 			else if (bFetchInstanceCountFromScene)
 			{
@@ -1695,7 +1810,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 							// TODO: track start/end and only add once if e.g., all are visible?
 							if (bIsVisible && CullingQuery->IsLODVisible(*PrimitiveCullingData, ItemIndex, MinMaxLODScreenSize))
 							{
-								AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset + FirstInstance, NumInstancesDrawn, Item.NumInstances, InstanceFlags, MaxGenericBatchSize);
+								AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset + FirstInstance, NumInstancesDrawn, Item.NumInstances, InstanceFlags, MaxInstanceBatchSize, PrimitiveSlotInDraw);
 								NumInstancesDrawn += Item.NumInstances;
 							}
 							FirstInstance += Item.NumInstances;
@@ -1703,7 +1818,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 					}
 					else
 					{
-						AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, NumInstances, InstanceFlags, MaxGenericBatchSize);
+						AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, NumInstances, InstanceFlags, MaxInstanceBatchSize, PrimitiveSlotInDraw);
 					}
 				}
 			}
@@ -1718,7 +1833,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 					// This condition is used to skip re-caching MDCs and thus should not be set on anything that doesn't take the above path
 					checkSlow(!Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId]->Proxy->DoesMeshBatchesUseSceneInstanceCount());
 				}
-				AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances, InstanceFlags, MaxGenericBatchSize);
+				AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances, InstanceFlags, MaxInstanceBatchSize, PrimitiveSlotInDraw);
 			}
 
 			const uint32 NumInstancesAdded = TotalInstances - InstanceOffset;
@@ -1779,6 +1894,7 @@ void FInstanceCullingContext::SubmitDrawCommands(
 	if (bUsesUniformBufferView)
 	{
 		SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
+		SceneArgs.BatchedInstanceDataSRV = OverrideArgs.BatchedInstanceDataSRV;
 	}
 							
 	FMeshDrawCommandStateCache StateCache;
@@ -1805,6 +1921,8 @@ void FInstanceCullingContext::SubmitDrawCommands(
 		}
 			
 		SceneArgs.PrimitiveIdOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
+		SceneArgs.BatchedPrimitiveDataOffset = OverrideArgs.PrimitiveDataByteOffset + DrawCommandInfo.PrimitiveDataByteOffset;
+		SceneArgs.BatchedInstanceDataOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
 
 #if WANTS_DRAW_MESH_EVENTS
 		RHI_BREADCRUMB_EVENT_CONDITIONAL_F(RHICmdList, GShowMaterialDrawEvents != 0, "MaterialDrawEvent", "%s %s (%u instances)"
@@ -1822,6 +1940,7 @@ void FInstanceCullingContext::SubmitDrawCommands(
 			for (uint32 BatchIdx = 1; BatchIdx < DrawCommandInfo.NumBatches; ++BatchIdx)
 			{
 				SceneArgs.PrimitiveIdOffset += DrawCommandInfo.BatchDataStride;
+				SceneArgs.BatchedInstanceDataOffset += DrawCommandInfo.BatchDataStride;
 				SceneArgs.IndirectArgsByteOffset += sizeof(FRHIDrawIndexedIndirectParameters);
 				FMeshDrawCommand::SubmitDrawEnd(*VisibleMeshDrawCommand.MeshDrawCommand, SceneArgs, InstanceFactor, RHICmdList);
 			}

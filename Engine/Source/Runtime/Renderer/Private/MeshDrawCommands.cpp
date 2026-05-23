@@ -1241,9 +1241,11 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 	FMeshCommandOneFrameArray& VisibleMeshDrawCommands,
 	FDynamicMeshDrawCommandStorage& MeshDrawCommandStorage,
 	FRHIBuffer*& OutPrimitiveIdVertexBuffer,
+	FRHIBuffer*& OutInstanceIdVertexBuffer,
 	uint32 InstanceFactor,
 	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector)
 {
+	OutInstanceIdVertexBuffer = nullptr;
 	const ERHIFeatureLevel::Type FeatureLevel = SceneView.GetFeatureLevel();
 
 	const int32 NumDrawCommands = VisibleMeshDrawCommands.Num();
@@ -1288,12 +1290,23 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 			if (bUsesUniformView)
 			{
 				check(PrimitiveIdBufferStride == sizeof(FBatchedPrimitiveShaderData));
+				static_assert(sizeof(FBatchedPrimitiveShaderData) == sizeof(FBatchedInstanceShaderData),
+					"Primitive and Instance shader records must share the same stride for the parallel CPU writer.");
+
+				// Parallel instance buffer holds one canonical instance record per draw command, 1:1 with the primitive array.
+				const int32 InstanceIdBufferDataSize = PrimitiveIdBufferDataSize;
+				FPrimitiveIdVertexBufferPoolEntry InstanceEntry = GPrimitiveIdVertexBufferPool.Allocate(RHICmdList, InstanceIdBufferDataSize);
+				OutInstanceIdVertexBuffer = InstanceEntry.BufferRHI;
+				void* InstanceIdBufferData = RHICmdList.LockBuffer(OutInstanceIdVertexBuffer, 0, InstanceIdBufferDataSize, RLM_WriteOnly);
+
 				const FPrimitiveUniformShaderParameters* IdentityShaderParams = (const FPrimitiveUniformShaderParameters*)GIdentityPrimitiveUniformBuffer.GetContents();
 			
 				auto WritePrimitiveDataFn = [&](int32 PrimitiveIndex, int32 DrawPrimitiveId, int32 ScenePrimitiveId)
 				{
 					checkSlow(PrimitiveIndex < MaxNumPrimitives);
 					FBatchedPrimitiveShaderData* PrimitiveData = reinterpret_cast<FBatchedPrimitiveShaderData*>(PrimitiveIdBufferData) + PrimitiveIndex;
+					FBatchedInstanceShaderData* InstanceData = reinterpret_cast<FBatchedInstanceShaderData*>(InstanceIdBufferData) + PrimitiveIndex;
+					const uint32 PrimitiveSlotIndex = static_cast<uint32>(PrimitiveIndex);
 
 					if ((DrawPrimitiveId & GPrimIDDynamicFlag) != 0)
 					{
@@ -1303,6 +1316,7 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 							ShaderParams = IdentityShaderParams;
 						}
 						FBatchedPrimitiveShaderData::Emplace(PrimitiveData, *ShaderParams);
+						FBatchedInstanceShaderData::Emplace(InstanceData, *ShaderParams, PrimitiveSlotIndex);
 					}
 					else
 					{
@@ -1311,10 +1325,12 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 						{
 							FPrimitiveSceneProxy* PrimitiveProxy = Scene->PrimitiveSceneProxies[ScenePrimitiveId];
 							FBatchedPrimitiveShaderData::Emplace(PrimitiveData, PrimitiveProxy);
+							FBatchedInstanceShaderData::Emplace(InstanceData, PrimitiveProxy, PrimitiveSlotIndex);
 						}
 						else
 						{
 							FBatchedPrimitiveShaderData::Emplace(PrimitiveData, *IdentityShaderParams);
+							FBatchedInstanceShaderData::Emplace(InstanceData, *IdentityShaderParams, PrimitiveSlotIndex);
 						}
 					}
 				};
@@ -1330,6 +1346,8 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 					GShaderPlatformForFeatureLevel[FeatureLevel],
 					InstanceFactor,
 					WritePrimitiveDataFn);
+
+				RHICmdList.UnlockBuffer(OutInstanceIdVertexBuffer);
 			}
 			else
 			{
