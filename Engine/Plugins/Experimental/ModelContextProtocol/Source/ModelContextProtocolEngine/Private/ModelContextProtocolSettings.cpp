@@ -2,6 +2,7 @@
 
 #include "ModelContextProtocolSettings.h"
 
+#include "HttpPath.h"
 #include "Misc/CommandLine.h"
 #include "ModelContextProtocol.h"
 
@@ -47,3 +48,30 @@ bool UE::ModelContextProtocol::ShouldAutoStartServer()
 
 	return GetDefault<UModelContextProtocolSettings>()->bAutoStartServer;
 }
+
+void UModelContextProtocolSettings::EnforceValidServerUrlPath(FString& InOutPath)
+{
+	if (!FHttpPath(InOutPath).IsValidPath())
+	{
+		UE_LOGF(LogModelContextProtocol, Warning, "ServerUrlPath '%ls' is not a valid HTTP path; falling back to '%ls'.", *InOutPath, UE::ModelContextProtocol::DefaultServerUrlPath);
+		InOutPath = UE::ModelContextProtocol::DefaultServerUrlPath;
+	}
+}
+
+#if WITH_EDITOR
+void UModelContextProtocolSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Don't fight the user while they are still typing - only act on the final value.
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+	{
+		return;
+	}
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UModelContextProtocolSettings, ServerUrlPath))
+	{
+		EnforceValidServerUrlPath(ServerUrlPath);
+	}
+}
+#endif

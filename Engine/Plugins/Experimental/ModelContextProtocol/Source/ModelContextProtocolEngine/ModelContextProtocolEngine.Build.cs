@@ -12,6 +12,7 @@ public class ModelContextProtocolEngine : ModuleRules
 			new string[]
 			{
 				"Core",
+				"DeveloperSettings",
 				"ModelContextProtocol"
 			});
 
@@ -22,9 +23,9 @@ public class ModelContextProtocolEngine : ModuleRules
 				"Analytics",
 				"AnalyticsET",
 				"Engine",
+				"HTTPServer",
 				"Json",
-				"JsonUtilities",
-				"DeveloperSettings"
+				"JsonUtilities"
 			});
 
 		if (Target.bBuildEditor)
