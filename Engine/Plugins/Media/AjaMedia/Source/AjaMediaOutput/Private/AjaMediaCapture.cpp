@@ -12,6 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IAjaMediaOutputModule.h"
 #include "IAjaMediaModule.h"
+#include "IMediaIOCoreModule.h"
 #include "MediaIOCoreDefinitions.h"
 #include "MediaIOCoreFileWriter.h"
 #include "MediaIOCoreSubsystem.h"
@@ -164,30 +165,6 @@ namespace AjaMediaCaptureUtils
 	}
 }
 
-#if WITH_EDITOR
-namespace AjaMediaCaptureAnalytics
-{
-	/**
-	 * @EventName MediaFramework.AjaCaptureStarted
-	 * @Trigger Triggered when a Aja capture of the viewport or render target is started.
-	 * @Type Client
-	 * @Owner MediaIO Team
-	 */
-	void SendCaptureEvent(const FIntPoint& Resolution, const FFrameRate FrameRate, const FString& CaptureType)
-	{
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> EventAttributes;
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureType"), CaptureType));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), FrameRate.ToPrettyText().ToString()));
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.AjaCaptureStarted"), EventAttributes);
-		}
-	}
-}
-#endif
-
 bool bAjaWriteInputRawDataCmdEnable = false;
 static FAutoConsoleCommand AjaWriteInputRawDataCmd(
 	TEXT("Aja.WriteInputRawData"),
@@ -294,12 +271,6 @@ bool UAjaMediaCapture::InitializeCapture()
 		GEngine->GetEngineSubsystem<UMediaIOCoreSubsystem>()->OnBufferReceived_AudioThread().AddUObject(this, &UAjaMediaCapture::OnAudioBufferReceived_AudioThread);
 	}
 	
-	if (bResult)
-	{
-#if WITH_EDITOR
-		AjaMediaCaptureAnalytics::SendCaptureEvent(AjaMediaSource->GetRequestedSize(), FrameRate, GetCaptureSourceType());
-#endif
-	}
 	return bResult;
 }
 
@@ -480,6 +451,37 @@ void UAjaMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 		TextureTransfer->WaitForGPU(InRHITexture);
 	}
 }
+
+
+#if WITH_EDITOR
+FString UAjaMediaCapture::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Aja"); 
+}
+
+void UAjaMediaCapture::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	Super::GetAnalyticsEventAttributes(EventName, InOutAttributes);
+
+	UAjaMediaOutput* AjaMediaOutput = CastChecked<UAjaMediaOutput>(MediaOutput);
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Framerate"), AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.FrameRate.ToPrettyText().ToString()));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Device"), AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName));
+
+	if (IMediaIOCoreDeviceProvider* DeviceProvider = IMediaIOCoreModule::Get().GetDeviceProvider(FAjaDeviceProvider::GetProviderName()))
+	{
+		const FString DestStr = FString::Format(TEXT("{0} {1}"), {
+			DeviceProvider->GetTransportName(
+				AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.TransportType,
+				AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.QuadTransportType).ToString(),
+			AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.PortIdentifier });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Destination"), DestStr));
+	}
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Standard"), UEnum::GetValueAsString(AjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Reference"), UEnum::GetValueAsString(AjaMediaOutput->OutputConfiguration.OutputReference)));
+}
+#endif
 
 bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 {

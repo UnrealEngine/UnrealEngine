@@ -46,6 +46,11 @@ protected:
 	virtual uint32 GetNumVideoFrameBuffers() const override;
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override;
 	virtual TSharedPtr<FMediaIOCoreTextureSampleConverter> CreateTextureSampleConverter() const override;
+	
+#if WITH_EDITOR
+	virtual FString GetAnalyticsEventPrefix() const override { return TEXT("MediaFramework.NDI"); }
+	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
 	//~ End FMediaIOCorePlayerBase
 
 public:

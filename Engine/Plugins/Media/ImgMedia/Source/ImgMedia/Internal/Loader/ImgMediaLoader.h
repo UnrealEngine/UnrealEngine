@@ -290,6 +290,9 @@ public:
 	 */
 	const FString& GetImagePath(int32 FrameNumber, int32 MipLevel) const;
 
+	/** Gets the layer name being read in the sequence, if the images are EXR images */
+	const FString& GetLayerName() const { return LayerName; }
+
 	/**
 	 * Get the number of mipmap levels we have.
 	 */

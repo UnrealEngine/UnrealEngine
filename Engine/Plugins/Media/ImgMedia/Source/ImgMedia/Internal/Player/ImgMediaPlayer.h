@@ -72,6 +72,10 @@ public:
 	virtual bool FlushOnSeekStarted() const override;
 	virtual bool FlushOnSeekCompleted() const override;
 	virtual bool GetPlayerFeatureFlag(EFeatureFlag flag) const override;
+	
+#if WITH_EDITOR
+	virtual void RecordSourceOpenedEvent() const override;
+#endif
 	//~ End IMediaPlayer
 
 	/** Facade-supplied identifier; same value lives on FMediaPlayerFacade::PlayerGuid for cross-layer log correlation. */

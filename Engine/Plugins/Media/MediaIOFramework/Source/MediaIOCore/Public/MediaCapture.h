@@ -38,6 +38,10 @@ class UMediaCapture;
 class SWindow;
 class ISlateViewportProvider;
 
+#if WITH_EDITOR
+struct FAnalyticsEventAttribute;
+#endif
+
 namespace UE::MediaCaptureData
 {
 	class FFrameManager;
@@ -703,6 +707,23 @@ protected:
 	 * Experimental scheduling means that readback is started on the render thread but we don't block on the game thread if it hasn't been completed by the next frame.
 	 */
 	UE_API bool UseExperimentalScheduling() const;
+
+#if WITH_EDITOR
+	/** Gets the prefix to attach to engine analytics events for this media capture */
+	UE_API virtual FString GetAnalyticsEventPrefix() const { return TEXT("MediaFramework.MediaCapture"); }
+	
+	/** Allows media captures to add additional analytics event attributes to an analytics event being recorded */
+	UE_API virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const;
+	
+	/** Records a new event to engine analytics to indicate the capture has been started */
+	UE_API void RecordCaptureStartedEvent() const;
+	
+	/**
+	 * Gets whether the media capture should automatically record a capture started event after InitializeCapture is called.
+	 * Media captures that operate asynchronously should set this to false and call RecordCaptureStartedEvent manually when appropriate.
+	 */
+	UE_API virtual bool ShouldAutoRecordCaptureStartedEvent() const { return true; }
+#endif
 
 private:
 	void InitializeOutputResources(int32 InNumberOfBuffers);

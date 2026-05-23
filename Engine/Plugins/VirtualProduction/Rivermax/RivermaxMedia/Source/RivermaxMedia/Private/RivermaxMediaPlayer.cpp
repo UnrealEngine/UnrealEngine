@@ -247,19 +247,6 @@ namespace UE::RivermaxMedia
 		// Setup our different supported channels based on source settings
 		SetupSampleChannels();
 
-#if WITH_EDITOR
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> EventAttributes;
-
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.X)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.Y)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
-
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.RivermaxSourceOpened"), EventAttributes);
-		}
-#endif
-
 		return true;
 	}
 
@@ -513,6 +500,20 @@ namespace UE::RivermaxMedia
 			return nullptr;
 		}
 	}
+
+#if WITH_EDITOR
+	FString FRivermaxMediaPlayer::GetAnalyticsEventPrefix() const
+	{
+		return TEXT("MediaFramework.Rivermax");
+	}
+
+	void FRivermaxMediaPlayer::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+	{
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), StreamResolution.X)));
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), StreamResolution.Y)));
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
+	}
+#endif
 
 	void FRivermaxMediaPlayer::OnInitializationCompleted(const FRivermaxInputInitializationResult& Result)
 	{

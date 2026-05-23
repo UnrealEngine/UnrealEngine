@@ -137,6 +137,11 @@ protected:
 	{
 		return TextureSamplePool->AcquireShared();
 	}
+	
+#if WITH_EDITOR
+	virtual FString GetAnalyticsEventPrefix() const override;
+	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
 	//~ End FMediaIOCorePlayerBase interface
 
 private:

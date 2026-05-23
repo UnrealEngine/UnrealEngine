@@ -2,6 +2,7 @@
 
 #include "BlackmagicMediaCapture.h"
 
+#include "BlackmagicDeviceProvider.h"
 #include "BlackmagicLib.h"
 #include "BlackmagicMediaOutput.h"
 #include "BlackmagicMediaOutputModule.h"
@@ -12,6 +13,7 @@
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
 #include "IBlackmagicMediaModule.h"
+#include "IMediaIOCoreModule.h"
 #include "MediaIOCoreSubsystem.h"
 #include "MediaIOCoreFileWriter.h"
 #include "Misc/ScopeLock.h"
@@ -328,30 +330,6 @@ namespace BlackmagicMediaCaptureDevice
 	}
 }
 
-#if WITH_EDITOR
-namespace BlackmagicMediaCaptureAnalytics
-{
-	/**
-	 * @EventName MediaFramework.BlackmagicCaptureStarted
-	 * @Trigger Triggered when a Blackmagic capture of the viewport or render target is started.
-	 * @Type Client
-	 * @Owner MediaIO Team
-	 */
-	void SendCaptureEvent(const FIntPoint& Resolution, const FFrameRate FrameRate, const FString& CaptureType)
-	{
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> EventAttributes;
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureType"), CaptureType));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), FrameRate.ToPrettyText().ToString()));
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.BlackmagicCaptureStarted"), EventAttributes);
-		}
-	}
-}
-#endif
-
 ///* UBlackmagicMediaCapture implementation
 //*****************************************************************************/
 UBlackmagicMediaCapture::UBlackmagicMediaCapture()
@@ -397,13 +375,6 @@ bool UBlackmagicMediaCapture::InitializeCapture()
 	}
 
 	bool bInitialized = InitBlackmagic(BlackmagicMediaOutput);
-	if(bInitialized)
-	{
-#if WITH_EDITOR
-		BlackmagicMediaCaptureAnalytics::SendCaptureEvent(BlackmagicMediaOutput->GetRequestedSize(), FrameRate, GetCaptureSourceType());
-#endif
-	}
-
 	return bInitialized;
 }
 
@@ -623,6 +594,36 @@ bool UBlackmagicMediaCapture::ShouldCaptureThisFrame(const FCaptureBaseData& InB
 
 	return false;
 }
+
+#if WITH_EDITOR
+FString UBlackmagicMediaCapture::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Blackmagic");
+}
+
+void UBlackmagicMediaCapture::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	Super::GetAnalyticsEventAttributes(EventName, InOutAttributes);
+
+	UBlackmagicMediaOutput* BlackmagicMediaOutput = CastChecked<UBlackmagicMediaOutput>(MediaOutput);
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Framerate"), BlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.FrameRate.ToPrettyText().ToString()));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Device"), BlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.Device.DeviceName));
+
+	if (IMediaIOCoreDeviceProvider* DeviceProvider = IMediaIOCoreModule::Get().GetDeviceProvider(FBlackmagicDeviceProvider::GetProviderName()))
+	{
+		const FString DestStr = FString::Format(TEXT("{0} {1}"), {
+			DeviceProvider->GetTransportName(
+				BlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.TransportType,
+				BlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.QuadTransportType).ToString(),
+			BlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.PortIdentifier });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Destination"), DestStr));
+	}
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Standard"), UEnum::GetValueAsString(BlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Reference"), UEnum::GetValueAsString(BlackmagicMediaOutput->OutputConfiguration.OutputReference)));
+}
+#endif
 
 bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagicMediaOutput)
 {

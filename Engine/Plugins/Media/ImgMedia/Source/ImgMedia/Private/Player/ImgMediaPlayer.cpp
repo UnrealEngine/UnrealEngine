@@ -26,6 +26,10 @@
 #include "Scheduler/ImgMediaScheduler.h"
 #include "UObject/WeakObjectPtr.h"
 
+#if WITH_EDITOR
+#include "EngineAnalytics.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "FImgMediaPlayer"
 
 
@@ -364,7 +368,18 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 
 			PinnedLoader->Initialize(ProxyPath, FrameRateOverride, Loop, bIsSequencerEnvironment);
 		}
-	});
+	}
+#if WITH_EDITOR
+	, [this]()
+	{
+		// Loader will have successfully loaded images if its Info is not empty
+		if (!Loader->GetInfo().IsEmpty())
+		{
+			RecordSourceOpenedEvent();
+		}
+	}
+#endif
+	);
 
 	return true;
 }
@@ -442,6 +457,47 @@ bool FImgMediaPlayer::GetPlayerFeatureFlag(EFeatureFlag flag) const
 	return IMediaPlayer::GetPlayerFeatureFlag(flag);
 }
 
+#if WITH_EDITOR
+void FImgMediaPlayer::RecordSourceOpenedEvent() const
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+
+		const FIntPoint& Resolution = Loader->GetSequenceDim();
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), Loader->GetSequenceFrameRate().ToPrettyText().ToString()));
+
+		FString FileExtension = FPaths::GetExtension(Loader->GetImagePath(0, 0));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Format"), FileExtension));
+
+		const FString& LayerName = Loader->GetLayerName();
+		if (!LayerName.IsEmpty())
+		{
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("EXRLayerName"), LayerName));
+		}
+
+		TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> ColorSettings = Loader->GetSourceColorSettings();
+		if (ColorSettings.IsValid() && ColorSettings->HasColorSpaceOverride())
+		{
+			const UE::Color::FColorSpace& ColorSpace = ColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetWorking());
+			FVector2d Red, Green, Blue, White;
+			ColorSpace.GetChromaticities(Red, Green, Blue, White);
+			const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
+		}
+
+		if (ColorSettings.IsValid() && ColorSettings->HasEncodingOverride())
+		{
+			UE::Color::EEncoding Encoding = ColorSettings->GetEncodingOverride();
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
+		}
+
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.ImgMediaSourceOpened"), EventAttributes);
+	}
+}
+#endif
 
 /* FImgMediaPlayer implementation
  *****************************************************************************/

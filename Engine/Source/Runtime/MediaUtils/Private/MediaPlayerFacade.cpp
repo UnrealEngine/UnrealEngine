@@ -1172,6 +1172,14 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 		return false;
 	}
 
+#if WITH_EDITOR
+	// Record the successful open to analytics
+	if (Player->ShouldAutoRecordSourceOpenedEvent())
+	{
+		Player->RecordSourceOpenedEvent();
+	}
+#endif
+
 	{
 		FScopeLock Lock(&TimeValueLock);
 

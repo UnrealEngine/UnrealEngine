@@ -904,16 +904,7 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 	EventSink.ReceiveMediaEvent(EMediaEvent::MediaConnecting);
 
 #if WITH_EDITOR
-	if (FEngineAnalytics::IsAvailable())
-	{
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.X)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.Y)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
-
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.AjaSourceOpened"), EventAttributes);
-	}
+	RecordSourceOpenedEvent();
 #endif
 
 	return true;
@@ -1018,9 +1009,61 @@ bool FAjaMediaPlayer::SetRate(float Rate)
 	return false;
 }
 
+#if WITH_EDITOR
+bool FAjaMediaPlayer::ShouldAutoRecordSourceOpenedEvent() const
+{
+	// AJA can open asynchronously, so it will call RecordSourceOpenedEvent manually
+	return false;
+}
+#endif
+
 TSharedPtr<FMediaIOCoreTextureSampleBase> FAjaMediaPlayer::AcquireTextureSample_AnyThread() const
 {
 	return TextureSamplePool->AcquireShared();
 }
 
+#if WITH_EDITOR
+FString FAjaMediaPlayer::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Aja");
+}
+
+void FAjaMediaPlayer::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	FMediaIOCorePlayerBase::GetAnalyticsEventAttributes(EventName, InOutAttributes);
+	
+	if (InputChannel)
+	{
+		const int64 DeviceIndex = InputChannel->GetDeviceOptions().DeviceIndex;
+		if (FMediaIOConfiguration* Configuration = DeviceProvider->GetConfigurations().FindByPredicate([DeviceIndex](const FMediaIOConfiguration& InConfiguration)
+		{
+			return InConfiguration.MediaConnection.Device.DeviceIdentifier == DeviceIndex;
+		}))
+		{
+			InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Device"), Configuration->MediaConnection.Device.DeviceName));
+			
+			const FString SourceStr = FString::Format(TEXT("{0} {1}"), {
+				DeviceProvider->GetTransportName(Configuration->MediaConnection.TransportType, Configuration->MediaConnection.QuadTransportType).ToString(),
+				Configuration->MediaConnection.PortIdentifier });
+			InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), SourceStr));
+			InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Standard"), UEnum::GetValueAsString(Configuration->MediaMode.Standard)));
+		}
+	}
+
+	if (AjaColorSettings->HasColorSpaceOverride())
+	{
+		const UE::Color::FColorSpace& ColorSpace = AjaColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+		FVector2d Red, Green, Blue, White;
+		ColorSpace.GetChromaticities(Red, Green, Blue, White);
+		const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
+	}
+	
+	if (AjaColorSettings->HasEncodingOverride())
+	{
+		UE::Color::EEncoding Encoding = AjaColorSettings->GetEncodingOverride();
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
+	}
+}
+#endif
 #undef LOCTEXT_NAMESPACE

@@ -24,6 +24,7 @@ public class NDIMedia : ModuleRules
 				"MediaUtils",
 				"NDIMediaRendering",
 				"NDISDK",
+				"OpenColorIO",
 				"Projects",
 				"RenderCore",
 				"RHI",
