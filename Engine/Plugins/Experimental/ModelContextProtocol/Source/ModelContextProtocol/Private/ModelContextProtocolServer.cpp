@@ -414,6 +414,13 @@ TSharedPtr<FModelContextProtocolSession> FModelContextProtocolServer::FindSessio
 
 void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPath)
 {
+	const FHttpPath McpServerPath = UrlPath;
+	if (!McpServerPath.IsValidPath())
+	{
+		UE_LOGF(LogModelContextProtocol, Error, "Invalid MCP server URL path '%ls' configured; server will not start. Set a valid path (e.g. '/mcp') in Project Settings -> Plugins -> Model Context Protocol.", *UrlPath);
+		return;
+	}
+
 	if (HttpRouter.IsValid())
 	{
 		UE_LOGF(LogModelContextProtocol, Warning, "MCP server is already running on port %u, stopping first.", ActiveServerPort);
@@ -424,15 +431,13 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 	HttpRouter = FHttpServerModule::Get().GetHttpRouter(ActiveServerPort);
 	if (ensure(HttpRouter.IsValid()))
 	{
-		const FHttpPath MCPServerPath = UrlPath;
-
-		MainMcpRoute = HttpRouter->BindRoute(MCPServerPath, EHttpServerRequestVerbs::VERB_POST,
+		MainMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_POST,
 			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessPostRequest));
 
-		SseMcpRoute = HttpRouter->BindRoute(MCPServerPath, EHttpServerRequestVerbs::VERB_GET,
+		SseMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_GET,
 			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessGetRequest));
 
-		DeleteMcpRoute = HttpRouter->BindRoute(MCPServerPath, EHttpServerRequestVerbs::VERB_DELETE,
+		DeleteMcpRoute = HttpRouter->BindRoute(McpServerPath, EHttpServerRequestVerbs::VERB_DELETE,
 			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessDeleteRequest));
 	}
 
