@@ -362,6 +362,13 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	if (bInitialized)
 	{
 		bInitialized = InSource->PostInitialize();
+		
+#if WITH_EDITOR
+		if (ShouldAutoRecordCaptureStartedEvent())
+		{
+			RecordCaptureStartedEvent();
+		}
+#endif
 	}
 
 	// This could have been updated by the initialization done by the implementation
@@ -597,6 +604,31 @@ bool UMediaCapture::UseExperimentalScheduling() const
 {
 	return GRHISupportsMultithreading && CVarMediaIOEnableExperimentalScheduling.GetValueOnAnyThread() == 1;
 }
+
+#if WITH_EDITOR
+void UMediaCapture::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	const FIntPoint Resolution = GetDesiredSize();
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureType"), GetCaptureSourceType()));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), DesiredCaptureOptions.ColorConversionSettings.IsValid() ? TEXT("Yes") : TEXT("No")));
+}
+
+void UMediaCapture::RecordCaptureStartedEvent() const
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		const FString EventName = TEXT("CaptureStarted");
+
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		GetAnalyticsEventAttributes(EventName, EventAttributes);
+
+		FEngineAnalytics::GetProvider().RecordEvent(GetAnalyticsEventPrefix() + EventName, EventAttributes);
+	}
+}
+#endif
 
 bool UMediaCapture::UseAnyThreadCapture() const
 {

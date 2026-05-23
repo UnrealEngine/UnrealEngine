@@ -64,6 +64,12 @@ protected:
 	virtual bool SupportsAnyThreadCapture() const override;
 	virtual const FMatrix& GetRGBToYUVConversionMatrix() const override;
 	virtual void WaitForGPU(FRHITexture* InRHITexture) override;
+
+#if WITH_EDITOR
+	virtual FString GetAnalyticsEventPrefix() const override;
+	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
+
 private:
 	struct FAjaOutputCallback;
 	friend FAjaOutputCallback;

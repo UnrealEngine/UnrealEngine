@@ -29,6 +29,11 @@
 #include "TimedDataInputCollection.h"
 #include "TimeSynchronizableMediaSource.h"
 
+#if WITH_EDITOR
+#include "EngineAnalytics.h"
+#endif
+
+
 #define LOCTEXT_NAMESPACE "MediaIOCorePlayerBase"
 
 /* MediaIOCorePlayerDetail
@@ -1399,6 +1404,34 @@ void FMediaIOCorePlayerBase::TransferTexture_RenderThread(FRHICommandListImmedia
 		JITRProxySample->SetBuffer(Sample->GetMutableBuffer());
 	}
 }
+
+#if WITH_EDITOR
+FString FMediaIOCorePlayerBase::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.MediaIOCorePlayerBase");
+}
+
+void FMediaIOCorePlayerBase::RecordSourceOpenedEvent() const
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		const FString EventName = TEXT("SourceOpened");
+
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+		GetAnalyticsEventAttributes(EventName, EventAttributes);
+
+		FEngineAnalytics::GetProvider().RecordEvent(GetAnalyticsEventPrefix() + EventName, EventAttributes);
+	}
+}
+
+void FMediaIOCorePlayerBase::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.X)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), VideoTrackFormat.Dim.Y)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), OCIOSettings.IsValid() && OCIOSettings->IsValid() ? TEXT("Yes") : TEXT("No")));
+}
+#endif
 
 void FMediaIOCorePlayerBase::LogBookmark(const FString& Text, const TSharedRef<IMediaTextureSample>& Sample)
 {

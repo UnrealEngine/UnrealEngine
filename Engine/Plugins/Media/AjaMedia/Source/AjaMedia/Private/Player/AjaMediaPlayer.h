@@ -74,6 +74,10 @@ public:
 
 	bool SetRate(float Rate) override;
 
+#if WITH_EDITOR
+	virtual bool ShouldAutoRecordSourceOpenedEvent() const override;
+#endif
+
 	//~ ITimedDataInput interface
 #if WITH_EDITOR
 	virtual const FSlateBrush* GetDisplayIcon() const override;
@@ -117,6 +121,11 @@ protected:
 	}
 
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override;
+	
+#if WITH_EDITOR
+	virtual FString GetAnalyticsEventPrefix() const override;
+	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
 	//~ End FMediaIOCorePlayerBase interface
 
 private:

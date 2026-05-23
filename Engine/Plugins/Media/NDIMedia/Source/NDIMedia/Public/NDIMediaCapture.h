@@ -30,6 +30,11 @@ protected:
 	virtual bool UpdateAudioDeviceImpl(const FAudioDeviceHandle& InAudioDeviceHandle) override;
 	virtual void StopCaptureImpl(bool bAllowPendingFrameToBeProcess) override;
 	virtual bool SupportsAnyThreadCapture() const override;
+	
+#if WITH_EDITOR
+	virtual bool ShouldAutoRecordCaptureStartedEvent() const override;
+	virtual FString GetAnalyticsEventPrefix() const override;
+#endif
 	//~ End UMediaCapture
 
 private:

@@ -25,6 +25,10 @@
 
 #include "NDIMediaHdrValidation.h"
 
+#if WITH_EDITOR
+#include "EngineAnalytics.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "NDIMediaPlayer"
 
 class FNDIMediaTextureSamplePool : public TMediaObjectPool<FNDIMediaTextureSample>
@@ -900,6 +904,37 @@ TSharedPtr<FMediaIOCoreTextureSampleConverter> FNDIMediaStreamPlayer::CreateText
 {
 	return MakeShared<FNDIMediaTextureSampleConverterWrapper>();
 }
+
+#if WITH_EDITOR
+void FNDIMediaStreamPlayer::GetAnalyticsEventAttributes(const FString& EventName,TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	if (!Receiver.IsValid())
+	{
+		return;
+	}
+
+	const FIntPoint& Resolution = Receiver->GetCurrentResolution();
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), Receiver->GetCurrentFrameRate().ToPrettyText().ToString()));
+
+	if (StreamColorSpaceOverride.IsSet())
+	{
+		const UE::Color::FColorSpace& ColorSpace = StreamColorSpaceOverride.GetValue();
+		FVector2d Red, Green, Blue, White;
+		ColorSpace.GetChromaticities(Red, Green, Blue, White);
+		const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
+	}
+
+	if (StreamEncodingOverride != UE::Color::EEncoding::None)
+	{
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)StreamEncodingOverride)));
+	}
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), OCIOSettings.IsValid() && OCIOSettings->IsValid() ? TEXT("Yes") : TEXT("No")));
+}
+#endif
 
 //~ ITimedDataInput interface
 #if WITH_EDITOR

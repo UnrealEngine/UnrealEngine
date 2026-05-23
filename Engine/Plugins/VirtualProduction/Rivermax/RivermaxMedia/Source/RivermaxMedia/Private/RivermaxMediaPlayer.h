@@ -92,6 +92,10 @@ namespace  UE::RivermaxMedia
 
 		virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override;
 		
+#if WITH_EDITOR
+		virtual FString GetAnalyticsEventPrefix() const override;
+		virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+#endif
 		//~ End FMediaIOCorePlayerBase interface
 
 	private:

@@ -29,30 +29,6 @@ DECLARE_GPU_STAT(Rmax_FrameReservation);
 /* namespace RivermaxMediaCaptureDevice
 *****************************************************************************/
 
-#if WITH_EDITOR
-namespace RivermaxMediaCaptureAnalytics
-{
-	/**
-	 * @EventName MediaFramework.RivermaxCaptureStarted
-	 * @Trigger Triggered when a Rivermax capture of the viewport or render target is started.
-	 * @Type Client
-	 * @Owner MediaIO Team
-	 */
-	void SendCaptureEvent(const FIntPoint& Resolution, const FFrameRate FrameRate, const FString& CaptureType)
-	{
-		if (FEngineAnalytics::IsAvailable())
-		{
-			TArray<FAnalyticsEventAttribute> EventAttributes;
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureType"), CaptureType));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), FrameRate.ToPrettyText().ToString()));
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.RivermaxCaptureStarted"), EventAttributes);
-		}
-	}
-}
-#endif
-
 namespace UE::RivermaxMediaCaptureUtil
 {
 	void GetOutputEncodingInfo(ERivermaxPixelFormat InPixelFormat, const FIntPoint& InSize, uint32& OutBytesPerElement, uint32& OutElementsPerFrame)
@@ -157,12 +133,6 @@ bool URivermaxMediaCapture::InitializeCapture()
 	URivermaxMediaOutput* RivermaxOutput = CastChecked<URivermaxMediaOutput>(MediaOutput);
 	UE::RivermaxCore::FRivermaxOutputOptions MediaOutputOptions = RivermaxOutput->GenerateStreamOptions();
 	bool bResult = Initialize(MediaOutputOptions);
-#if WITH_EDITOR
-	if (bResult)
-	{
-		RivermaxMediaCaptureAnalytics::SendCaptureEvent(GetDesiredSize(), RivermaxOutput->VideoStream.FrameRate, GetCaptureSourceType());
-	}
-#endif
 	return bResult;
 }
 
@@ -623,6 +593,23 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 
 	AddFrameReservationPass(GraphBuilder);
 }
+
+#if WITH_EDITOR
+FString URivermaxMediaCapture::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Rivermax");
+}
+
+void URivermaxMediaCapture::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	Super::GetAnalyticsEventAttributes(EventName, InOutAttributes);
+	
+	if (URivermaxMediaOutput* RivermaxOutput = Cast<URivermaxMediaOutput>(MediaOutput))
+	{
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), RivermaxOutput->VideoStream.FrameRate.ToPrettyText().ToString()));
+	}
+}
+#endif
 
 bool URivermaxMediaCapture::IsReadyForFinishDestroy()
 {

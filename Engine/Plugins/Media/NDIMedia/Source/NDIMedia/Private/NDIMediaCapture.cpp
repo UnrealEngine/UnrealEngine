@@ -474,6 +474,20 @@ bool UNDIMediaCapture::SupportsAnyThreadCapture() const
 #endif // PLATFORM_MAC
 }
 
+
+#if WITH_EDITOR
+bool UNDIMediaCapture::ShouldAutoRecordCaptureStartedEvent() const
+{
+	// NDI starts its captures asynchronously, so RecordCaptureStartedEvent will be called manually
+	return false;
+}
+
+FString UNDIMediaCapture::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.NDI");
+}
+#endif
+
 bool UNDIMediaCapture::StartNewCapture()
 {
 	TRACE_BOOKMARK(TEXT("NDIMediaCapture::StartNewCapture"));
@@ -492,6 +506,11 @@ bool UNDIMediaCapture::StartNewCapture()
 			{
 				CaptureInstance->UpdateAudioOutput(AudioDeviceHandle, *NDIMediaOutput);
 				SetState(EMediaCaptureState::Capturing);
+
+#if WITH_EDITOR
+				RecordCaptureStartedEvent();
+#endif
+
 				return true;
 			}
 		}

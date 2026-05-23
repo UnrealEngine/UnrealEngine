@@ -9,6 +9,7 @@
 #include "HAL/PlatformProcess.h"
 #include "IBlackmagicMediaModule.h"
 #include "IMediaEventSink.h"
+#include "IMediaIOCoreModule.h"
 #include "IMediaOptions.h"
 #include "MediaIOCoreDeinterlacer.h"
 #include "MediaIOCoreEncodeTime.h"
@@ -636,21 +637,6 @@ bool FBlackmagicMediaPlayer::Open(const FString& Url, const IMediaOptions* Optio
 		EventCallback->Uninitialize();
 		EventCallback = nullptr;
 	}
-#if WITH_EDITOR
-	else if (FEngineAnalytics::IsAvailable())
-	{
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-		
-		const int64 ResolutionWidth = Options->GetMediaOption( FMediaIOCoreMediaOption::ResolutionWidth, (int64)1920);
-		const int64 ResolutionHeight = Options->GetMediaOption( FMediaIOCoreMediaOption::ResolutionHeight, (int64)1080);
-	
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%lld"), ResolutionWidth)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%lld"), ResolutionHeight)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
-		
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.BlackmagicMediaSourceOpened"), EventAttributes);
-	}
-#endif
 
 	return bSuccess;
 }
@@ -742,6 +728,65 @@ void FBlackmagicMediaPlayer::AddVideoSampleAfterGPUTransfer_RenderThread(const T
 }
 
 #if WITH_EDITOR
+FString FBlackmagicMediaPlayer::GetAnalyticsEventPrefix() const
+{
+	return TEXT("MediaFramework.Blackmagic");
+}
+
+void FBlackmagicMediaPlayer::GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const
+{
+	IMediaIOCoreDeviceProvider* DeviceProvider = IMediaIOCoreModule::Get().GetDeviceProvider(FBlackmagicDeviceProvider::GetProviderName());
+	if (!DeviceProvider)
+	{
+		return;
+	}
+	
+	UMediaSource* MediaSource = Cast<UMediaSource>(MediaSourceObject);
+	if (!MediaSource)
+	{
+		return;
+	}
+
+	const int64 ResolutionWidth = MediaSource->GetMediaOption(FMediaIOCoreMediaOption::ResolutionWidth, (int64)1920);
+	const int64 ResolutionHeight = MediaSource->GetMediaOption(FMediaIOCoreMediaOption::ResolutionHeight, (int64)1080);
+	
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%lld"), ResolutionWidth)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%lld"), ResolutionHeight)));
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), *VideoFrameRate.ToPrettyText().ToString()));
+	
+	const int64 DeviceIndex = MediaSource->GetMediaOption(BlackmagicMediaOption::DeviceIndex, (int64)0);
+	if (FMediaIOConfiguration* Configuration = DeviceProvider->GetConfigurations().FindByPredicate([DeviceIndex](const FMediaIOConfiguration& InConfiguration)
+	{
+		return InConfiguration.MediaConnection.Device.DeviceIdentifier == DeviceIndex;
+	}))
+	{
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Device"), Configuration->MediaConnection.Device.DeviceName));
+			
+		const FString SourceStr = FString::Format(TEXT("{0} {1}"), {
+			DeviceProvider->GetTransportName(Configuration->MediaConnection.TransportType, Configuration->MediaConnection.QuadTransportType).ToString(),
+			Configuration->MediaConnection.PortIdentifier });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Source"), SourceStr));
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Standard"), UEnum::GetValueAsString(Configuration->MediaMode.Standard)));
+	}
+	
+	if (BlackmagicColorSettings->HasColorSpaceOverride())
+	{
+		const UE::Color::FColorSpace& ColorSpace = BlackmagicColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetSRGB());
+		FVector2d Red, Green, Blue, White;
+		ColorSpace.GetChromaticities(Red, Green, Blue, White);
+		const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
+	}
+	
+	if (BlackmagicColorSettings->HasEncodingOverride())
+	{
+		UE::Color::EEncoding Encoding = BlackmagicColorSettings->GetEncodingOverride();
+		InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
+	}
+
+	InOutAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesOCIO"), OCIOSettings.IsValid() && OCIOSettings->IsValid() ? TEXT("Yes") : TEXT("No")));
+}
+
 void FBlackmagicMediaPlayer::PublishAutoDetectedFormatToSource(const BlackmagicDesign::FFormatInfo& NewFormat)
 {
 	TWeakObjectPtr<UObject> WeakSourceObj = MediaSourceObject;

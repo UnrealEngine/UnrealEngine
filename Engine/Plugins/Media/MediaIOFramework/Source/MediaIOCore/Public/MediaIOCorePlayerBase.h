@@ -33,6 +33,10 @@ class FMediaIOCoreTextureSampleBase;
 class FMediaIOCoreTextureSampleConverter;
 class IMediaEventSink;
 
+#if WITH_EDITOR
+struct FAnalyticsEventAttribute;
+#endif
+
 enum class EMediaTextureSampleFormat;
 
 enum class EMediaIOCoreColorFormat : uint8
@@ -112,6 +116,11 @@ public:
 	UE_API virtual IMediaView& GetView() override;
 	UE_API virtual void TickTimeManagement();
 	UE_API virtual void TickFetch(FTimespan DeltaTime, FTimespan Timecode) override;
+
+#if WITH_EDITOR
+	UE_API virtual void RecordSourceOpenedEvent() const override;
+	virtual bool ShouldAutoRecordSourceOpenedEvent() const override { return true; }
+#endif
 
 public:
 	//~ IMediaCache interface
@@ -278,6 +287,14 @@ protected:
 	 * on the current settings and hardware capabilities.
 	 */
 	UE_API void TransferTexture_RenderThread(FRHICommandListImmediate& RHICmdList, const TSharedPtr<FMediaIOCoreTextureSampleBase>& Sample, const TSharedPtr<FMediaIOCoreTextureSampleBase>& JITRProxySample);
+
+#if WITH_EDITOR
+	/** Gets the prefix to append to named analytics events recorded by the media player */
+	UE_API virtual FString GetAnalyticsEventPrefix() const;
+	
+	/** Allows media players to add additional analytics event attributes to an analytics event being recorded */
+	UE_API virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const;
+#endif
 
 protected:
 	/** Url used to open the media player. */
