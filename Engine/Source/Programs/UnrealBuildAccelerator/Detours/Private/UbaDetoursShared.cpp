@@ -122,17 +122,27 @@ namespace uba
 
 	void GetPrefixExtra(StringBufferBase& out)
 	{
+		(void)out;
+
 		#if 0
 		static u64 startTime = GetTime();
 		u64 timeMs = TimeToMs(GetTime() - startTime);
 		u64 ms = timeMs % 1000;
 		u64 s = timeMs / 1000;
-
 		out.Appendf(TC("[%5llu.%03llu]"), s, ms);
 		#endif
 
-		//out.Appendf(TC("[%i]"), getpid());
-		//out.Appendf(TC("[%7u]"), GetCurrentThreadId());
+		#if 0
+		u64 timeMs = TimeToMs(GetTime()); // Absolute monotonic timestamp (no per-process baseline). All processes on the same machine see the same GetTime() values, so this aligns events across detour logs
+		u64 ms = timeMs % 1000;
+		u64 s = timeMs / 1000;
+		out.Appendf(TC("[%6llu.%03llu]"), s, ms);
+		#endif
+
+		#if 0
+		out.Appendf(TC("[%i]"), getpid());
+		out.Appendf(TC("[%7u]"), GetCurrentThreadId());
+		#endif
 	}
 
 	// Two-stage format (tchar→char with %S on Windows). Returns -1 on overflow rather than
@@ -208,6 +218,10 @@ namespace uba
 		int errnoSaved = errno;
 
 		SuppressDetourScope sds;
+
+		StringBuffer<128> extra;
+		GetPrefixExtra(extra);
+
 		SCOPED_FUTEX(g_debugLogMutex, l);
 		g_largeLogBufT[0] = 0;
 		if (*format)
@@ -220,9 +234,9 @@ namespace uba
 
 		int large;
 		#if PLATFORM_WINDOWS
-		large = sprintf_s(g_largeLogBufC, LogBufSizeLarge, "%S\n", g_largeLogBufT);
+		large = sprintf_s(g_largeLogBufC, LogBufSizeLarge, "%S %S\n", extra.data, g_largeLogBufT);
 		#else
-		large = snprintf(g_largeLogBufC, LogBufSizeLarge, "%s\n", g_largeLogBufT);
+		large = snprintf(g_largeLogBufC, LogBufSizeLarge, "%s %s\n", extra.data, g_largeLogBufT);
 		#endif
 		if (large < 0)
 			large = 0;
