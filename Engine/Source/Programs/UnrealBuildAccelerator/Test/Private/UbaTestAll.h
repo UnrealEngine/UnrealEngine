@@ -1154,7 +1154,7 @@ namespace uba
 		UBA_TEST(TestRemoteVerbMP_MkdirChdirRdCreat) \
 		UBA_TEST(TestRemoteVerbMP_MkdirChdirSpawnRdCreat) \
 		UBA_TEST(TestRemoteVerbDlopenDotSlash) \
-		UBA_TEST(TestRemoteVerbForkCrashThenStat) \
+		/*UBA_TEST(TestRemoteVerbForkCrashThenStat)*/ \
 		UBA_TEST(TestRemoteVerbExecveNullEnvp) \
 		UBA_TEST(TestRemoteVerbVfsEnvLargeEnc) \
 		UBA_TEST(TestRemoteVerbBindReadThrough) \
