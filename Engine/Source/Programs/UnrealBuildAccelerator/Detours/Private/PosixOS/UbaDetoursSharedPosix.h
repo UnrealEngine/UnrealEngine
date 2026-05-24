@@ -252,7 +252,7 @@ namespace uba
 
 	#if UBA_STUB_BUILD
 	class DirectoryTable;
-	class MemoryBlock;
+	struct MemoryBlock;
 	// Stub-side placement-new into VariableMem (we have no operator new). Defined in UbaStaticStubCore.cpp.
 	DirectoryTable* StubAllocDirectoryTable(MemoryBlock& mb);
 	#endif

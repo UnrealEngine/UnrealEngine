@@ -171,6 +171,9 @@ namespace uba
 		Futex m_binKeysLock;
 		CasKey m_detoursBinaryKey[2][2]; // [platform][isarm]
 		CasKey m_agentBinaryKey[2]; // [isarm]
+		#if PLATFORM_LINUX
+		CasKey m_stubBinaryKey[2]; // [isarm]
+		#endif
 
 		struct ClientSession
 		{

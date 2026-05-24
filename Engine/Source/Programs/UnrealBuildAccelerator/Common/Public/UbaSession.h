@@ -331,6 +331,10 @@ namespace uba
 		FixedSizeFileMappingAllocator m_processCommunicationAllocator;
 		std::string m_detoursLibrary[2][2]; // [nonlinux/linux][x64/arm64]
 
+		#if PLATFORM_LINUX
+		TString m_stubBinary[2]; // [x64/arm64]
+		#endif
+
 		Futex m_processStatsLock;
 		ProcessStats m_processStats;
 

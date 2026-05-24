@@ -290,6 +290,10 @@ namespace uba
 		m_detoursLibrary[IsLinux][IsArmBinary] = detoursFile.data;
 		#endif
 
+		#if PLATFORM_LINUX
+		m_stubBinary[IsArmBinary] = detoursFile.Resize(dirLength).Append(PathSeparator).Append(TCV("UbaStaticStub.bin")).ToString();
+		#endif
+
 		m_trace.SetThreadUpdateCallback([this]() { TraceSessionUpdate(); }, info.traceIntervalMs);
 
 		if (!Create(info))
@@ -989,6 +993,10 @@ namespace uba
 		CasKey detoursBinaryKey[2];
 		CasKey& agentBinaryKey = m_agentBinaryKey[isClientArm];
 
+		#if PLATFORM_LINUX
+		CasKey stubBinaryKey[2];
+		#endif
+
 		bool binAsVersion = clientAgentKey != CasKeyZero;
 		{
 			SCOPED_FUTEX(m_binKeysLock, lock);
@@ -996,7 +1004,7 @@ namespace uba
 			detoursBinaryKey[0] = m_detoursBinaryKey[isClientLinux][0];
 			detoursBinaryKey[1] = m_detoursBinaryKey[isClientLinux][1];
 
-			StringBuffer<> detoursLib;
+			StringBuffer<> temp;
 			bool deferCreation = true;
 
 			// Handle x64 for both architectures and arm64 only for arm64 clients
@@ -1004,11 +1012,25 @@ namespace uba
 			{
 				if (detoursBinaryKey[i] != CasKeyZero)
 					continue;
-				detoursLib.Clear().Append(m_detoursLibrary[isClientLinux][i].c_str());
-				if (!m_storage.StoreCasFile(detoursBinaryKey[i], detoursLib.data, CasKeyZero, deferCreation) || detoursBinaryKey[i] == CasKeyZero)
-					return m_logger.Error(TC("Failed to create cas for %s"), detoursLib.data);
+				temp.Clear().Append(m_detoursLibrary[isClientLinux][i].c_str());
+				if (!m_storage.StoreCasFile(detoursBinaryKey[i], temp.data, CasKeyZero, deferCreation) || detoursBinaryKey[i] == CasKeyZero)
+					return m_logger.Error(TC("Failed to create cas for %s"), temp.data);
 				m_detoursBinaryKey[isClientLinux][i] = detoursBinaryKey[i];
 			}
+
+			#if PLATFORM_LINUX
+			stubBinaryKey[0] = m_stubBinaryKey[0];
+			stubBinaryKey[1] = m_stubBinaryKey[1];
+			for (u32 i=0; i!=(isClientArm ? 2u : 1u); ++i)
+			{
+				if (stubBinaryKey[i] != CasKeyZero)
+					continue;
+				temp.Clear().Append(m_stubBinary[i].c_str());
+				if (!m_storage.StoreCasFile(stubBinaryKey[i], temp.data, CasKeyZero, deferCreation) || stubBinaryKey[i] == CasKeyZero)
+					return m_logger.Error(TC("Failed to create cas for %s"), temp.data);
+				m_stubBinaryKey[i] = stubBinaryKey[i];
+			}
+			#endif
 
 			if (binAsVersion && agentBinaryKey == CasKeyZero)
 			{
@@ -1059,6 +1081,7 @@ namespace uba
 				writer.WriteCasKey(detoursBinaryKey[1]);
 			return true;
 		}
+		writer.WriteBool(IsLinux);
 
 		TString machineId = reader.ReadString();
 
@@ -1097,6 +1120,13 @@ namespace uba
 		writer.WriteCasKey(m_detoursBinaryKey[isClientLinux][0]);
 		if (isClientArm)
 			writer.WriteCasKey(m_detoursBinaryKey[isClientLinux][1]);
+
+		#if PLATFORM_LINUX
+		writer.WriteCasKey(m_stubBinaryKey[0]);
+		if (isClientArm)
+			writer.WriteCasKey(m_stubBinaryKey[1]);
+		#endif
+
 		writer.WriteBool(m_resetCas);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(m_uiLanguage);

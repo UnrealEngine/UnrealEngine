@@ -1619,7 +1619,25 @@ namespace uba
 			return;
 		}
 
+		bool isServerLinux = reader.ReadBool();(void)isServerLinux;
+
 		u32 isArm = IsRunningArm();
+
+		auto downloadBinary = [&](StringBufferBase& outFile, CasKey binaryKey, StringView fileName, u32 i)
+			{
+				TimerScope s(m_stats.storageRetrieve);
+				Storage::RetrieveResult result;
+				if (!m_storage.RetrieveCasFile(result, AsCompressed(binaryKey, false), {}, fileName.data))
+					return false;
+				s.Leave();
+
+				StringKey key;
+				key.a = i;
+				KeyToString dir(key);
+				if (!WriteBinFile(outFile, fileName, binaryKey, dir, DefaultAttributes()))
+					return false;
+				return true;
+			};
 
 		CasKey detoursBinaryKey[2];
 		detoursBinaryKey[0] = reader.ReadCasKey();
@@ -1631,20 +1649,8 @@ namespace uba
 		if (m_downloadDetoursLib)
 		{
 			for (u32 i=0; i!=isArm+1; ++i)
-			{
-				{
-					TimerScope s(m_stats.storageRetrieve);
-					Storage::RetrieveResult result;
-					if (!m_storage.RetrieveCasFile(result, AsCompressed(detoursBinaryKey[i], false), {}, UBA_DETOURS_LIBRARY))
-						return;
-				}
-				StringKey key;
-				key.a = i;
-				KeyToString dir(key);
-
-				if (!WriteBinFile(detoursFile[i], AsView(UBA_DETOURS_LIBRARY), detoursBinaryKey[i], dir, DefaultAttributes()))
+				if (!downloadBinary(detoursFile[i], detoursBinaryKey[i], AsView(UBA_DETOURS_LIBRARY), i))
 					return;
-			}
 		}
 		else
 		{
@@ -1662,6 +1668,21 @@ namespace uba
 			m_detoursLibrary[IsLinux][i] = detoursFile[i].data;
 			#endif
 		}
+
+
+		#if PLATFORM_LINUX
+		if (isServerLinux)
+		{
+			CasKey stubBinaryKey[2];
+			stubBinaryKey[0] = reader.ReadCasKey();
+			if (isArm)
+				stubBinaryKey[1] = reader.ReadCasKey();
+			// Allow these to fail for now. Stub also only exists for x64
+			for (u32 i=0; i!=isArm+1; ++i)
+				if (downloadBinary(detoursFile[i].Clear(), stubBinaryKey[i], AsView("UbaStaticStub.bin"), i))
+					m_stubBinary[i] = detoursFile[i].data;
+		}
+		#endif
 
 		bool resetCas = reader.ReadBool();
 		if (resetCas)

@@ -4275,7 +4275,7 @@ namespace uba
 		SCOPED_FUTEX(casLock, lock3);
 
 		if (!FileExists(m_logger, temp.data))
-			if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, stubPath))
+			if (!PatchStaticBinary(m_logger, in, sourceFile.GetData(), sourceFile.GetSize(), temp, m_stubBinary[IsArmBinary]))
 				return m_logger.Error(TC("Failed to produce static-detoured copy of %.*s"), in.count, in.data);
 
 		binary.key = key;
