@@ -2475,6 +2475,17 @@ namespace uba
 						continue;
 					}
 				}
+				else if (error == ERROR_WAIT_1 && IsRunningWine()) // Wine quirk: child died exit=1 during init; NtCreateUserProcess returns reply->exit_code as NTSTATUS -> STATUS_WAIT_1 -> 731
+				{
+					bool retry = retryCount++ < 5;
+					logger.Logf(retry ? LogEntryType_Info : LogEntryType_Error, TC("DetourCreateProcessWithDllEx failed with wine error 731 (child died exit=1 during init), retrying %s (Working dir: %s)"), commandLine.c_str(), workingDir);
+					if (retry)
+					{
+						Sleep(100 + (rand() % 200));
+						ZeroMemory(&processInfo, sizeof(processInfo));
+						continue;
+					}
+				}
 
 				LastErrorToText lett(error);
 				const tchar* errorText = lett.data;
