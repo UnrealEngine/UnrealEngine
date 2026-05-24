@@ -868,7 +868,7 @@ namespace uba
 	}
 
 	// PatchStaticBinary refuses to re-patch — the inner stub's e_entry would re-trigger init and re-open UBA_LOGFILE with O_TRUNC, wiping the outer's writes.
-	static bool LooksAlreadyPatched(const u8* data, u32 size)
+	bool LooksAlreadyPatched(const u8* data, u32 size)
 	{
 		constexpr u64 kMagic = 0x5448424C47414255ULL;
 		if (size < sizeof(kMagic)) return false;
