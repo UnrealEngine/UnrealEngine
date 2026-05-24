@@ -47,7 +47,6 @@ void FInstanceCullingMergedContext::MergeBatches()
 	IndirectArgs.Empty(TotalIndirectArgs);
 	DrawCommandDescs.Empty(TotalIndirectArgs);
 	InstanceIdOffsets.Empty(TotalIndirectArgs);
-	UniquePrimitives.Empty(TotalUniquePrimitives);
 	PayloadData.Empty(TotalPayloads);
 	ViewIds.Empty(TotalViewIds);
 	DrawCommandCompactionData.Empty(TotalCompactionDrawCommands);
@@ -56,8 +55,6 @@ void FInstanceCullingMergedContext::MergeBatches()
 	BatchInfos.Reserve(Batches.Num());
 	uint32 InstanceIdBufferOffset = 0U; // in buffer elements
 	uint32 InstanceDataByteOffset = 0U;
-	// Mobile UBO path: byte offset into BatchedPrimitiveData (= absolute primitive slot * stride).
-	uint32 PrimitiveDataByteOffset = 0U;
 	uint32 TempCompactionInstanceOffset = 0U;
 	
 	// Index that maps from each command to the corresponding batch - maybe not the utmost efficiency
@@ -89,8 +86,6 @@ void FInstanceCullingMergedContext::MergeBatches()
 		{
 			InstanceIdOffsets[BatchInfo.IndirectArgsOffset + Index] = InstanceCullingContext.InstanceIdOffsets[Index] + InstanceIdBufferOffset;
 		}
-
-		UniquePrimitives.Append(InstanceCullingContext.UniquePrimitives);
 
 		BatchInfo.ViewIdsOffset = ViewIds.Num();
 		BatchInfo.NumViewIds_Flags = uint32(InstanceCullingContext.ViewIds.Num()) << INSTANCE_CULLING_FLAGS_BITS;
@@ -137,7 +132,6 @@ void FInstanceCullingMergedContext::MergeBatches()
 
 		FInstanceCullingDrawParams& Result = *BatchItem.Result;
 		Result.InstanceDataByteOffset = InstanceDataByteOffset;
-		Result.PrimitiveDataByteOffset = PrimitiveDataByteOffset;
 		Result.IndirectArgsByteOffset = BatchInfo.IndirectArgsOffset * FInstanceCullingContext::IndirectArgsNumWords * sizeof(uint32);
 
 		BatchInfo.InstanceDataWriteOffset = InstanceIdBufferOffset;
@@ -162,10 +156,7 @@ void FInstanceCullingMergedContext::MergeBatches()
 		// Advance offset into instance ID and per-instance buffer
 		InstanceIdBufferOffset += InstanceCullingContext.GetInstanceIdNumElements();
 		InstanceDataByteOffset += InstanceCullingContext.StepInstanceDataOffsetBytes(BatchTotalDraws);
-		// Mobile UBO path: byte offset advances by the sub-context's unique primitive count * stride.
-		PrimitiveDataByteOffset = UniquePrimitives.Num() * BATCHED_PRIMITIVE_DATA_STRIDE;
 	}
-	TotalUniquePrimitives = UniquePrimitives.Num();
 }
 
 void FInstanceCullingMergedContext::AddBatch(FRDGBuilder& GraphBuilder, FInstanceCullingContext* Context, FInstanceCullingDrawParams* InstanceCullingDrawParams)
@@ -224,11 +215,8 @@ void FInstanceCullingMergedContext::AddBatchItem(const FBatchItem& BatchItem)
 		TotalIndirectArgs += Context->IndirectArgs.Num();
 		TotalPayloads += Context->PayloadData.Num();
 		TotalViewIds += Context->ViewIds.Num();
+		InstanceIdBufferElements += Context->GetInstanceIdNumElements();
 		TotalInstances += Context->TotalInstances;
-		InstanceIdBufferElements += (Context->TotalInstances * Context->ViewIds.Num());
-		BatchedInstanceDataBufferElements += (Context->TotalInstances * Context->ViewIds.Num() * BATCHED_INSTANCE_DATA_STRIDE_FLOAT4);
-		// Mobile UBO path: one primitive record per unique primitive (per AddInstancesToDrawCommand call).
-		BatchedPrimitiveDataBufferElements += (Context->TotalUniquePrimitives * Context->ViewIds.Num() * BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4);
 		TotalCompactionDrawCommands += Context->DrawCommandCompactionData.Num();
 		TotalCompactionBlocks += Context->CompactionBlockDataIndices.Num();
 		TotalCompactionInstances += Context->NumCompactionInstances;

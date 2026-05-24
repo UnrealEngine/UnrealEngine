@@ -18,15 +18,14 @@ void WriteDataElementUBO(RWStructuredBuffer<float4> Output, uint Offset, uint Da
 }
 
 //
-// Note: WritePrimitiveDataUBO layout must match FBatchedPrimitiveShaderData::Setup() in GPUScene.cpp
-// Note: WriteInstanceDataUBO layout must match FBatchedInstanceShaderData::Setup() in GPUScene.cpp
+// Note: layout must match FBatchedPrimitiveShaderData in PrimitiveUniformShaderParameters.cpp
 //
 void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrimitiveSceneData PrimitiveData, uint MeshLODIndex)
 {
 	uint DataIdx = 0;
 
 #if ALLOW_STATIC_LIGHTING
-	// Pre-resolved lighting data (3 float4): LightMapUVScaleBias, ShadowMapUVScaleBias, LightmapDataIndex.
+	// Pre-computed lighting data 
 	{
 		float4 LightMapUVScaleBias = float4(1, 1, 0, 0);
 		float4 ShadowMapUVScaleBias = float4(1, 1, 0, 0);
@@ -35,6 +34,7 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 		if (LightmapDataIndex < GetSceneData().NumLightmapDataItems)
 		{
 			FLightmapSceneData LightmapData = GetLightmapData(LightmapDataIndex);
+			
 			LightMapUVScaleBias = LightmapData.LightMapCoordinateScaleBias;
 			ShadowMapUVScaleBias = LightmapData.ShadowMapCoordinateScaleBias;
 		}
@@ -45,53 +45,111 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 	}
 #endif
 
-	// ActorWorldPosition LWC pair (Tile, Offset) + ObjectRadius/ObjectBoundsX
-	float3 ActorTile;
+	// PositionHigh, Flags
 	{
-		#if PRIMITIVE_HAS_TILEOFFSET_DATA
-		ActorTile = PrimitiveData.ActorWorldPositionTO.Tile;
-		float3 ActorLo = PrimitiveData.ActorWorldPositionTO.Offset;
-		#else
-		ActorTile = PrimitiveData.ActorWorldPosition.High;
-		float3 ActorLo = PrimitiveData.ActorWorldPosition.Low;
-		#endif
-		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(ActorTile, PrimitiveData.ObjectRadius));
-		WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(ActorLo,  PrimitiveData.ObjectBoundsX));
-		DataIdx += 2u;
-	}
-
-	// ObjectWorldPosition offset (assumed to share the actor's tile) + ObjectBoundsY
-	{
-		#if PRIMITIVE_HAS_TILEOFFSET_DATA
-		float3 ObjectTile = PrimitiveData.ObjectWorldPositionTO.Tile;
-		float3 ObjectLo = PrimitiveData.ObjectWorldPositionTO.Offset;
-		#else
-		float3 ObjectTile = PrimitiveData.ObjectWorldPosition.High;
-		float3 ObjectLo = PrimitiveData.ObjectWorldPosition.Low;
-		#endif
-		// Re-anchor to ActorTile so the loader can reconstruct without storing a second tile.
-		float3 ObjectOffsetInActorTile = ObjectLo + (ObjectTile - ActorTile) * UE_LWC_RENDER_TILE_SIZE;
-		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(ObjectOffsetInActorTile, PrimitiveData.ObjectBoundsY));
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalToWorld.PostTranslation, asfloat(PrimitiveData.Flags)));
 		DataIdx += 1u;
 	}
 
-	// LocalObjectBoundsMin.xyz + ObjectBoundsZ
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMin, PrimitiveData.ObjectBoundsZ));
-	DataIdx += 1u;
-
-	// LocalObjectBoundsMax.xyz + ObjectOrientationX
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMax, PrimitiveData.ObjectOrientation.x));
-	DataIdx += 1u;
-
-	// PreSkinnedLocalBoundsMin.xyz + ObjectOrientationY
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.PreSkinnedLocalBoundsMin, PrimitiveData.ObjectOrientation.y));
-	// PreSkinnedLocalBoundsMax.xyz + ObjectOrientationZ
-	WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(PrimitiveData.PreSkinnedLocalBoundsMax, PrimitiveData.ObjectOrientation.z));
-	DataIdx += 2u;
-
-	// CustomPrimitiveData (capped by remaining stride budget)
+	// LocalToWorld
 	{
-		uint NumCustomData = min(NUM_CUSTOM_PRIMITIVE_DATA, BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 - DataIdx);
+		float4x4 LocalToWorld = transpose(PrimitiveData.LocalToWorld.M);
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, LocalToWorld[0]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, LocalToWorld[1]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 2, LocalToWorld[2]);
+		DataIdx += 3u;
+	}
+
+	// InvNonUniformScale, TODO .w
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.InvNonUniformScale, 0.0));
+		DataIdx += 1u;
+	}
+
+	// ObjectWorldPosition, Radius
+	{
+		#if PRIMITIVE_HAS_TILEOFFSET_DATA
+		float3 Data = PrimitiveData.ObjectWorldPositionTO.Tile;
+		float3 Data2 = PrimitiveData.ObjectWorldPositionTO.Offset;
+		#else
+		float3 Data = PrimitiveData.ObjectWorldPosition.High;
+		float3 Data2 = PrimitiveData.ObjectWorldPosition.Low;
+		#endif
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(Data, PrimitiveData.ObjectRadius));
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(Data2, 0));
+		DataIdx += 2u;
+	}
+
+	// ActorWorldPosition, TODO .w
+	{
+		#if PRIMITIVE_HAS_TILEOFFSET_DATA
+		float3 Data = PrimitiveData.ActorWorldPositionTO.Tile;
+		float3 Data2 = PrimitiveData.ActorWorldPositionTO.Offset;
+		#else
+		float3 Data = PrimitiveData.ActorWorldPosition.High;
+		float3 Data2 = PrimitiveData.ActorWorldPosition.Low;
+		#endif
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(Data, 0.0));
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(Data2, 0.0));
+		DataIdx += 2u;
+	}
+
+	// ObjectOrientation, ObjectBoundsX
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.ObjectOrientation, PrimitiveData.ObjectBoundsX));
+		DataIdx += 1u;
+	}
+
+	// LocalObjectBoundsMin, ObjectBoundsY
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMin, PrimitiveData.ObjectBoundsY));
+		DataIdx += 1u;
+	}
+
+	// LocalObjectBoundsMax, ObjectBoundsZ
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.LocalObjectBoundsMax, PrimitiveData.ObjectBoundsZ));
+		DataIdx += 1u;
+	}
+
+	// WorldToLocal, TODO compute from LocalToWorld?
+	{
+		float4x4 RelativeWorldToLocal = transpose(PrimitiveData.WorldToLocal.M);
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, RelativeWorldToLocal[0]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, RelativeWorldToLocal[1]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 2, RelativeWorldToLocal[2]);
+		DataIdx += 3u;
+	}
+
+	// PreviousLocalToWorld, TODO make optional
+	{
+		float4x4 PreviousLocalToWorld = transpose(PrimitiveData.PreviousLocalToWorld.M);
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, PreviousLocalToWorld[0]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, PreviousLocalToWorld[1]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 2, PreviousLocalToWorld[2]);
+		DataIdx += 3u;
+	}
+
+	// PreviousWorldToLocal, TODO make optional
+	{
+		float4x4 PreviousRelativeWorldToLocal = transpose(PrimitiveData.PreviousWorldToLocal.M);
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, PreviousRelativeWorldToLocal[0]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, PreviousRelativeWorldToLocal[1]);
+		WriteDataElementUBO(Output, Offset, DataIdx + 2, PreviousRelativeWorldToLocal[2]);
+		DataIdx += 3u;
+	}
+	
+	// PreSkinnedLocalBounds, TODO.w
+	// TODO: this is needed only for skinned meshes
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(PrimitiveData.PreSkinnedLocalBoundsMin, 0.f));
+		WriteDataElementUBO(Output, Offset, DataIdx + 1, float4(PrimitiveData.PreSkinnedLocalBoundsMax, 0.f));
+		DataIdx += 2u;
+	}
+
+	// CustomData, TODO make optional
+	{
+		uint NumCustomData = min(NUM_CUSTOM_PRIMITIVE_DATA, BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 - DataIdx); //23u
 		UNROLL
 		for (uint i = 0; i < NumCustomData; ++i)
 		{
@@ -104,11 +162,11 @@ void WritePrimitiveDataUBO(RWStructuredBuffer<float4> Output, uint Offset, FPrim
 void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint InstanceId, FInstanceSceneData InstanceData)
 {
 	uint DataIdx = 0;
-
-	// PositionHigh.xyz + Flags
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(InstanceData.LocalToWorld.PostTranslation, asfloat(InstanceData.Flags)));
-	DataIdx += 1u;
-
+	// PositionHigh, Flags
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(InstanceData.LocalToWorld.PostTranslation, asfloat(InstanceData.Flags)));
+		DataIdx += 1u;
+	}
 	// LocalToWorld
 	{
 		float4x4 LocalToWorld = transpose(InstanceData.LocalToWorld.M);
@@ -117,11 +175,11 @@ void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint I
 		WriteDataElementUBO(Output, Offset, DataIdx + 2, LocalToWorld[2]);
 		DataIdx += 3u;
 	}
-
-	// InvNonUniformScale.xyz + RandomID
-	WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(InstanceData.InvNonUniformScale, InstanceData.RandomID));
-	DataIdx += 1u;
-
+	// InvNonUniformScale, RandomID
+	{
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(InstanceData.InvNonUniformScale, InstanceData.RandomID));
+		DataIdx += 1u;
+	}
 	// PreviousLocalToWorld
 	{
 		float4x4 PrevLocalToWorld = transpose(InstanceData.PrevLocalToWorld.M);
@@ -137,34 +195,36 @@ void WriteInstanceDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint I
 	FInstancePayloadDataOffsets Offsets = GetInstancePayloadDataOffsets(InstanceData.PrimitiveId, InstanceData.Flags, InstanceRelativeId);
 
 #if ALLOW_STATIC_LIGHTING
-	// LightMapAndShadowMapUVBias
 	{
-		float4 LightMapAndShadowMapUVBias = float4(0.f, 0.f, 0.f, 0.f);
 		if (Offsets.LightShadowUVBias != INVALID_INSTANCE_PAYLOAD_OFFSET)
 		{
-			LightMapAndShadowMapUVBias = LoadInstancePayloadDataElement(Offsets.LightShadowUVBias);
+			float4 LightMapAndShadowMapUVBias = LoadInstancePayloadDataElement(Offsets.LightShadowUVBias);
+			WriteDataElementUBO(Output, Offset, DataIdx + 0, LightMapAndShadowMapUVBias);
 		}
-		WriteDataElementUBO(Output, Offset, DataIdx + 0, LightMapAndShadowMapUVBias);
 		DataIdx += 1u;
 	}
 #endif
 
 	// SkinningData
-	float SkinningDataValue = 0.0;
-	if (Offsets.SkinningData != INVALID_INSTANCE_PAYLOAD_OFFSET)
 	{
-		SkinningDataValue = LoadInstancePayloadDataElement(Offsets.SkinningData).y;
-	}
-
-	// CustomDataCount + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
-	{
-		CustomDataCount = min(CustomDataCount, (BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 - DataIdx - 1u) * 4u);
-		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(asfloat(CustomDataCount), asfloat(InstanceData.BatchedPrimitiveSlotIndex), asfloat(InstanceData.PrimitiveFlags), SkinningDataValue));
+		if (Offsets.SkinningData != INVALID_INSTANCE_PAYLOAD_OFFSET)
+		{
+			uint SkinningDataValue = asuint(LoadInstancePayloadDataElement(Offsets.SkinningData)).y;
+			WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(asfloat(SkinningDataValue), 0.f, 0.f, 0.f));
+		}
 		DataIdx += 1u;
 	}
 
-	// Per-instance custom data fills the rest of the stride.
+	// CustomDataCount, TODO: yzw
 	{
+		CustomDataCount = min(CustomDataCount, (BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 - DataIdx - 1u) * 4u);
+		WriteDataElementUBO(Output, Offset, DataIdx + 0, float4(asfloat(CustomDataCount), 0.f, 0.f, 0.f));
+		DataIdx += 1u;
+	}
+
+	// TODO: make it optional, doubles instance data size
+	{
+		// limited space for instance custom data
 		InstanceData.CustomDataCount = CustomDataCount;
 		InstanceData.CustomDataOffset = Offsets.CustomData;
 		uint CustomDataElements = (CustomDataCount + 3u) >> 2u;

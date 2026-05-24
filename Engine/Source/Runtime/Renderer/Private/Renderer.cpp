@@ -416,12 +416,8 @@ TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FRendererModule::CreateSing
 
 	FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
 	UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
-	FRDGBufferRef SinglePrimitiveBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SinglePrimitiveData"));
-	FRDGBufferRef SingleInstanceBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SingleInstanceData"));
-
-	// Identity parameters
-	FBatchedPrimitiveShaderData PrimitiveShaderData{};
-	FBatchedInstanceShaderData InstanceShaderData{};
+	FRDGBufferRef SinglePrimitiveUBOBuffer = GraphBuilder.CreateBuffer(UBODesc, TEXT("SinglePrimitiveUBO"));;
+	
 	if (MeshElement.PrimitiveUniformBufferResource)
 	{
 		checkf(MeshElement.NumInstances == 1, TEXT("CreateSinglePrimitiveInstanceCullingUniformBuffer does not currently support instancing"));
@@ -429,14 +425,17 @@ TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> FRendererModule::CreateSing
 		MeshElement.PrimitiveIdMode = PrimID_ForceZero;
 		FPrimitiveUniformShaderParameters PrimitiveParams = *(const FPrimitiveUniformShaderParameters*)MeshElement.PrimitiveUniformBufferResource->GetContents();
 		// Now we just need to fill out the first entry of a batched primitive data in a buffer
-		PrimitiveShaderData = FBatchedPrimitiveShaderData(PrimitiveParams);
-		InstanceShaderData = FBatchedInstanceShaderData(PrimitiveParams, 0);
+		FBatchedPrimitiveShaderData ShaderData(PrimitiveParams);
+		GraphBuilder.QueueBufferUpload(SinglePrimitiveUBOBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
 	}
-	GraphBuilder.QueueBufferUpload(SinglePrimitiveBuffer, PrimitiveShaderData.Data.GetData(), PrimitiveShaderData.Data.Num() * sizeof(FVector4f));
-	GraphBuilder.QueueBufferUpload(SingleInstanceBuffer, InstanceShaderData.Data.GetData(), InstanceShaderData.Data.Num() * sizeof(FVector4f));
+	else
+	{
+		// Upload Identity parameters
+		FBatchedPrimitiveShaderData ShaderData{};
+		GraphBuilder.QueueBufferUpload(SinglePrimitiveUBOBuffer, ShaderData.Data.GetData(), ShaderData.Data.Num() * sizeof(FVector4f));
+	}
 	
-	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(SinglePrimitiveBuffer, PF_A32B32G32R32F);
-	InstanceCullingGlobalUniforms->BatchedInstanceData = GraphBuilder.CreateSRV(SingleInstanceBuffer, PF_A32B32G32R32F);
+	InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(SinglePrimitiveUBOBuffer, PF_A32B32G32R32F);
 	return GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 }
 

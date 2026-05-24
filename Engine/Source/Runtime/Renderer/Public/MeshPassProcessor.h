@@ -1233,9 +1233,7 @@ struct FMeshDrawCommandOverrideArgs
 	FRHIBuffer* IndirectArgsBuffer;
 	FRHIUniformBuffer* InstanceCullingStaticUB;
 	FRHIShaderResourceView* BatchedPrimitiveDataSRV;
-	FRHIShaderResourceView* BatchedInstanceDataSRV;
 	uint32 InstanceDataByteOffset;
-	uint32 PrimitiveDataByteOffset;
 	uint32 IndirectArgsByteOffset;
 	TOptional<FUintVector4> RootConstants;
 	
@@ -1245,9 +1243,7 @@ struct FMeshDrawCommandOverrideArgs
 		IndirectArgsBuffer = nullptr;
 		InstanceCullingStaticUB = nullptr;
 		BatchedPrimitiveDataSRV = nullptr;
-		BatchedInstanceDataSRV = nullptr;
 		InstanceDataByteOffset = 0u;
-		PrimitiveDataByteOffset = 0u;
 		IndirectArgsByteOffset = 0u;
 	}
 };
@@ -1257,11 +1253,8 @@ struct FMeshDrawCommandSceneArgs
 	FRHIBuffer* PrimitiveIdsBuffer;
 	FRHIBuffer* IndirectArgsBuffer;
 	FRHIShaderResourceView* BatchedPrimitiveDataSRV;
-	FRHIShaderResourceView* BatchedInstanceDataSRV;
 	uint32 PrimitiveIdOffset;
 	uint32 IndirectArgsByteOffset;
-	uint32 BatchedPrimitiveDataOffset;
-	uint32 BatchedInstanceDataOffset;
 	TOptional<FUintVector4> RootConstants;
 
 	FMeshDrawCommandSceneArgs()
@@ -1269,10 +1262,7 @@ struct FMeshDrawCommandSceneArgs
 		PrimitiveIdsBuffer = nullptr;
 		IndirectArgsBuffer = nullptr;
 		BatchedPrimitiveDataSRV = nullptr;
-		BatchedInstanceDataSRV = nullptr;
 		PrimitiveIdOffset = 0u;
-		BatchedPrimitiveDataOffset = 0u;
-		BatchedInstanceDataOffset = 0u;
 		IndirectArgsByteOffset = 0u;
 	}
 };

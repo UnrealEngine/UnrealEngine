@@ -211,6 +211,5 @@ RENDERER_API extern void SortAndMergeDynamicPassMeshDrawCommands(
 	FMeshCommandOneFrameArray& VisibleMeshDrawCommands,
 	FDynamicMeshDrawCommandStorage& MeshDrawCommandStorage,
 	FRHIBuffer*& OutPrimitiveIdVertexBuffer,
-	FRHIBuffer*& OutInstanceIdVertexBuffer,
 	uint32 InstanceFactor,
 	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector);

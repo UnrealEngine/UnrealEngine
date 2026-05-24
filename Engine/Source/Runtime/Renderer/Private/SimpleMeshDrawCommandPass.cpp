@@ -80,10 +80,10 @@ void FSimpleMeshDrawCommandPass::SubmitDraw(FRHICommandList& RHICmdList, const F
 			FMeshDrawCommandSceneArgs SceneArgs;
 			const FMeshDrawCommandOverrideArgs OverrideArgs = GetMeshDrawCommandOverrideArgs(InstanceCullingDrawParams);
 			SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
+			SceneArgs.PrimitiveIdOffset = 0u;
 			if (InstanceCullingContext.bUsesUniformBufferView)
 			{
 				SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
-				SceneArgs.BatchedInstanceDataSRV = OverrideArgs.BatchedInstanceDataSRV;
 			}
 			
 			const uint32 PrimitiveIdBufferStride = FInstanceCullingContext::GetInstanceIdBufferStride(InstanceCullingContext.ShaderPlatform);

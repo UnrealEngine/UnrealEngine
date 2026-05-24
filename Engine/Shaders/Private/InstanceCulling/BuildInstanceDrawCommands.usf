@@ -1,14 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Just used to trigger shader recompiles, guid should be regenerated on merge conflicts
-#pragma message("UESHADERMETADATA_VERSION 5F8E12C0-46A3-4D29-B17F-92D85AE43091")
+#pragma message("UESHADERMETADATA_VERSION 5F4355AE-A326-40DB-99A4-0666E9076245")
 
-#undef ENABLE_PER_INSTANCE_CUSTOM_DATA
-#define ENABLE_PER_INSTANCE_CUSTOM_DATA 1
+#ifndef ENABLE_PER_INSTANCE_CUSTOM_DATA
+	#define ENABLE_PER_INSTANCE_CUSTOM_DATA 1
+#endif
 
 #if ENABLE_INSTANCE_COMPACTION
 	// Currently, instance compaction is the only reason to need extended payload data, so tie it to the permutation for now.
 	#define ENABLE_EXTENDED_INSTANCE_CULLING_PAYLOADS 1
+#endif
+
+#ifndef INSTANCE_DATA_STRIDE_ELEMENTS
+	#define INSTANCE_DATA_STRIDE_ELEMENTS 1u
 #endif
 
 #ifndef VF_SUPPORTS_PRIMITIVE_SCENE_DATA
@@ -41,11 +46,6 @@
 	#define LOAD_BALANCER_SINGLE_INSTANCE_MODE 1
 #endif
 
-#if PLATFORM_USES_PRIMITIVE_UBO
-	#define INSTANCE_DATA_STRIDE_ELEMENTS BATCHED_INSTANCE_DATA_STRIDE_FLOAT4
-#else
-	#define INSTANCE_DATA_STRIDE_ELEMENTS 1u
-#endif
 
 #include "InstanceCullingLoadBalancer.ush"
 #include "InstanceCullingSetup.ush"
@@ -62,7 +62,7 @@ uint CurrentBatchProcessingMode;
 uint bDrawOnlySelected;
 
 RWStructuredBuffer<uint> InstanceIdsBufferOut;
-RWStructuredBuffer<float4> BatchedInstanceDataOut;
+RWStructuredBuffer<float4> InstanceIdsBufferOutMobile;
 RWBuffer<uint> DrawIndirectArgsBufferOut;
 
 // Used for draw commands that need to use compaction to preserve instance order
@@ -75,19 +75,28 @@ Buffer<uint> InstanceOcclusionQueryBuffer;
 
 // this is just to avoid compiling packing code for unrelated shaders
 #if PLATFORM_USES_PRIMITIVE_UBO
-#include "../SceneDataMobileWriter.ush"
+#include "../SceneDataMobileWriter.ush" 
+
+void WriteDataUBO(RWStructuredBuffer<float4> Output, uint Offset, uint InstanceId, FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, uint MeshLODIndex)
+{
+#if SINGLE_INSTANCE_MODE
+	WritePrimitiveDataUBO(Output, Offset, PrimitiveData, MeshLODIndex);
+#else
+	WriteInstanceDataUBO(Output, Offset, InstanceId, InstanceData);
+#endif
+}
 #endif //PLATFORM_USES_PRIMITIVE_UBO
 
-void WriteInstance(uint InstanceOffset, uint InstanceId, FInstanceSceneData InstanceData, uint ViewIdIndex, uint CullingFlags)
+void WriteInstance(uint Offset, uint InstanceId, FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, uint ViewIdIndex, uint CullingFlags, uint MeshLODIndex)
 {
 	checkSlow(InstanceId < GetSceneData().MaxAllocatedInstanceId);
 
 #if PLATFORM_USES_PRIMITIVE_UBO
-	WriteInstanceDataUBO(BatchedInstanceDataOut, InstanceOffset, InstanceId, InstanceData);
+	WriteDataUBO(InstanceIdsBufferOutMobile, Offset, InstanceId, PrimitiveData, InstanceData, MeshLODIndex);
 #else
 	uint PackedId = PackInstanceCullingOutput(InstanceId, ViewIdIndex, CullingFlags);
-	checkStructuredBufferAccessSlow(InstanceIdsBufferOut, InstanceOffset);
-	InstanceIdsBufferOut[InstanceOffset] = PackedId;
+	checkStructuredBufferAccessSlow(InstanceIdsBufferOut, Offset);
+	InstanceIdsBufferOut[Offset] = PackedId;
 #endif
 }
 
@@ -292,13 +301,8 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 	//       Then we don't need to add the batch offset (BatchInfo.InstanceDataWriteOffset)
 	const uint InstanceDataOutputOffset = InstanceIdOffsetBuffer[Payload.IndirectArgIndex];
 
-	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
-
-#if PLATFORM_USES_PRIMITIVE_UBO
-	InstanceData.BatchedPrimitiveSlotIndex = Payload.PrimitiveSlotInDraw;
-	InstanceData.PrimitiveFlags = PrimitiveData.Flags;
-#endif
 
 	uint NumVisibleInstances = 0;
 #if STEREO_CULLING_MODE
@@ -320,10 +324,8 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 	{
 		uint OutputOffset;
 		InterlockedAdd(DrawIndirectArgsBufferOut[Payload.IndirectArgIndex * INDIRECT_ARGS_NUM_WORDS + 1], 2U, OutputOffset);
-		const uint InstanceOffset0 = InstanceDataOutputOffset + (OutputOffset + 0U) * INSTANCE_DATA_STRIDE_ELEMENTS;
-		const uint InstanceOffset1 = InstanceDataOutputOffset + (OutputOffset + 1U) * INSTANCE_DATA_STRIDE_ELEMENTS;
-		WriteInstance(InstanceOffset0, InstanceId, InstanceData, 0U, CullingFlags);
-		WriteInstance(InstanceOffset1, InstanceId, InstanceData, 1U, CullingFlags);
+		WriteInstance(InstanceDataOutputOffset + (OutputOffset + 0U) * INSTANCE_DATA_STRIDE_ELEMENTS, InstanceId, PrimitiveData, InstanceData, 0U, CullingFlags, DrawCommandDesc.MeshLODIndex);
+		WriteInstance(InstanceDataOutputOffset + (OutputOffset + 1U) * INSTANCE_DATA_STRIDE_ELEMENTS, InstanceId, PrimitiveData, InstanceData, 1U, CullingFlags, DrawCommandDesc.MeshLODIndex);
 	}
 #else // !STEREO_CULLING_MODE
 
@@ -348,8 +350,7 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 			// TODO: if the arg only has a single item, and culling is not enabled, then we can skip the atomics. Again do dynamically or separate permutation.
 			uint OutputOffset;
 			InterlockedAdd(DrawIndirectArgsBufferOut[Payload.IndirectArgIndex * INDIRECT_ARGS_NUM_WORDS + 1], 1U, OutputOffset);
-			const uint InstanceOffset = InstanceDataOutputOffset + OutputOffset * INSTANCE_DATA_STRIDE_ELEMENTS;
-			WriteInstance(InstanceOffset, InstanceId, InstanceData, ViewIdIndex, CullingFlags);
+			WriteInstance(InstanceDataOutputOffset + OutputOffset * INSTANCE_DATA_STRIDE_ELEMENTS, InstanceId, PrimitiveData, InstanceData, ViewIdIndex, CullingFlags, DrawCommandDesc.MeshLODIndex);
 		}
 	}
 #endif // STEREO_CULLING_MODE

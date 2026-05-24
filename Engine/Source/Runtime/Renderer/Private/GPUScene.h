@@ -533,7 +533,7 @@ private:
 
 struct FBatchedPrimitiveShaderData
 {
-	static constexpr uint32 DataStrideInFloat4s = BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4;
+	static const uint32 DataStrideInFloat4s = BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4;
 
 	TStaticArray<FVector4f, DataStrideInFloat4s> Data;
 
@@ -557,37 +557,6 @@ struct FBatchedPrimitiveShaderData
 private:
 	void Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters);
 };
-
-// Per-instance record for the mobile UBO path, paired with FBatchedPrimitiveShaderData.
-// PrimitiveSlotIndex links each instance record back to its primitive record in the parallel FBatchedPrimitiveShaderData array
-struct FBatchedInstanceShaderData
-{
-	static constexpr uint32 DataStrideInFloat4s = BATCHED_INSTANCE_DATA_STRIDE_FLOAT4;
-
-	TStaticArray<FVector4f, DataStrideInFloat4s> Data;
-
-	FBatchedInstanceShaderData()
-		: Data(InPlace, NoInit)
-	{
-		Setup(GetIdentityPrimitiveParameters(), 0u);
-	}
-
-	FBatchedInstanceShaderData(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters, uint32 PrimitiveSlotIndex)
-		: Data(InPlace, NoInit)
-	{
-		Setup(PrimitiveUniformShaderParameters, PrimitiveSlotIndex);
-	}
-
-	FBatchedInstanceShaderData(const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex);
-
-	static void Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveUniformShaderParameters& ShaderParams, uint32 PrimitiveSlotIndex);
-	static void Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveSceneProxy* Proxy, uint32 PrimitiveSlotIndex);
-
-private:
-	void Setup(const FPrimitiveUniformShaderParameters& PrimitiveUniformShaderParameters, uint32 PrimitiveSlotIndex);
-};
-static_assert(sizeof(FBatchedInstanceShaderData) == BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 * sizeof(FVector4f),
-	"FBatchedInstanceShaderData must be exactly BATCHED_INSTANCE_DATA_STRIDE_FLOAT4 float4");
 
 
 /**

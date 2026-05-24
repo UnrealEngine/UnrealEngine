@@ -24,7 +24,6 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FInstanceCullingGlobalUniforms, RENDERER_AP
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InstanceIdsBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PageInfoBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, BatchedPrimitiveData)
-	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, BatchedInstanceData)
 	SHADER_PARAMETER(uint32, BufferCapacity)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -35,7 +34,6 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FInstanceCullingGlobalUniforms
 	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* InstanceIdsBuffer = nullptr;
 	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* PageInfoBuffer = nullptr;
 	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* BatchedPrimitiveData = nullptr;
-	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* BatchedInstanceData = nullptr;
 	uint32 BufferCapacity = 0;
 };
 
@@ -43,7 +41,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInstanceCullingDrawParams, )
 	RDG_BUFFER_ACCESS(DrawIndirectArgsBuffer, ERHIAccess::IndirectArgs)
 	RDG_BUFFER_ACCESS(InstanceIdOffsetBuffer, ERHIAccess::VertexOrIndexBuffer)
 	SHADER_PARAMETER(uint32, InstanceDataByteOffset) // offset into per-instance buffer
-	SHADER_PARAMETER(uint32, PrimitiveDataByteOffset) // offset into per-primitive buffer (UBO path only)
 	SHADER_PARAMETER(uint32, IndirectArgsByteOffset) // offset into indirect args buffer
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FInstanceCullingGlobalUniforms, InstanceCulling)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -94,6 +91,12 @@ public:
 		PreserveInstanceOrder		= 1 << 2
 	};
 
+	static constexpr uint32 UniformViewInstanceStride[2] = 
+	{	// One for each BatchProcessingMode
+		BATCHED_INSTANCE_DATA_STRIDE, 
+		BATCHED_PRIMITIVE_DATA_STRIDE 
+	};
+
 	static constexpr uint32 IndirectArgsNumWords = 5;
 	static constexpr uint32 CompactionBlockNumInstances = 64;
 	RENDERER_API static uint32 GetInstanceIdBufferStride(EShaderPlatform ShaderPlatform);
@@ -135,14 +138,14 @@ public:
 	 * Add command to cull a range of instances for the given mesh draw command index.
 	 * Multiple commands may add to the same slot, ordering is not preserved.
 	 */
-	void AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags, int32 PrimitiveSlotInDraw);
-	void AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags, uint32 MaxBatchSize, int32 PrimitiveSlotInDraw);
-
+	void AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags);
+	void AddInstancesToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, uint32 RunOffset, uint32 NumInstances, EInstanceFlags InstanceFlags, uint32 MaxBatchSize);
+	
 	/**
 	 * Command that is executed in the per-view, post-cull pass to gather up the instances belonging to this primitive.
 	 * Multiple commands may add to the same slot, ordering is not preserved.
 	 */
-	void AddInstanceRunsToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, const uint32* Runs, uint32 NumRuns, EInstanceFlags InstanceFlags, uint32 MaxBatchSize, int32 PrimitiveSlotInDraw);
+	void AddInstanceRunsToDrawCommand(uint32 IndirectArgsOffset, int32 InstanceDataOffset, const uint32* Runs, uint32 NumRuns, EInstanceFlags InstanceFlags, uint32 MaxBatchSize);
 
 	/*
 	 * Allocate space for indirect draw call argumens for a given MeshDrawCommand and initialize with draw command data.
@@ -243,8 +246,6 @@ public:
 	EInstanceCullingFlags Flags = EInstanceCullingFlags::None;
 
 	uint32 TotalInstances = 0U;
-	// Mobile UBO path: total unique primitives
-	uint32 TotalUniquePrimitives = 0U;
 
 	int32 DynamicInstanceIdOffset = -1;
 	int32 DynamicInstanceIdNum = -1;
@@ -270,10 +271,8 @@ public:
 		uint32 bUseIndirect : 1U;
 		// stores either the offset (in bytes) to the indirect args or the number of instances
 		uint32 IndirectArgsOffsetOrNumInstances : 31U;
-		// drawcall-specific offset into per-instance buffer
+		// offset into per-instance buffer
 		uint32 InstanceDataByteOffset;
-		// drawcall-specific offset into per-primitive buffer (UBO path only)
-		uint32 PrimitiveDataByteOffset;
 		//
 		uint32 NumBatches : 15u;
 		uint32 BatchDataStride : 17u;
@@ -281,11 +280,7 @@ public:
 
 	struct FPayloadData
 	{
-		// Packed:
-		//   bit 31      : bDynamicInstanceDataOffset
-		//   bits 25-30  : PrimitiveSlotInDraw (6 bits, max 63, bounded by PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_PRIMITIVE_DATA_STRIDE = 64)
-		//   bits 0-24   : IndirectArgsIndex (25 bits, max ~33M)
-		uint32 PackedFlagsAndIndices;
+		uint32 bDynamicInstanceDataOffset_IndirectArgsIndex;
 		uint32 InstanceDataOffset;
 		uint32 RunInstanceOffset;
 		uint32 CompactionDataIndex;
@@ -296,27 +291,16 @@ public:
 			uint32 InIndirectArgsIndex,
 			uint32 InInstanceDataOffset,
 			uint32 InRunInstanceOffset,
-			uint32 InCompactionDataIndex,
-			uint32 InPrimitiveSlotInDraw)
-			: PackedFlagsAndIndices((InIndirectArgsIndex & 0x01FFFFFFu) | ((InPrimitiveSlotInDraw & 0x3Fu) << 25u) | (bInDynamicInstanceDataOffset ? (1u << 31u) : 0u))
+			uint32 InCompactionDataIndex)
+			: bDynamicInstanceDataOffset_IndirectArgsIndex(InIndirectArgsIndex | (bInDynamicInstanceDataOffset ? (1u << 31u) : 0u))
 			, InstanceDataOffset(InInstanceDataOffset)
 			, RunInstanceOffset(InRunInstanceOffset)
 			, CompactionDataIndex(InCompactionDataIndex)
 		{
-			checkSlow(InIndirectArgsIndex < (1u << 25u));
-			checkSlow(InPrimitiveSlotInDraw < 64u);
+			checkSlow(InIndirectArgsIndex < (1u << 31u));
 		}
 	};
 
-	// Mobile UBO path: one entry per unique primitive in the pass
-	struct FUniquePrimitiveInfo
-	{
-		static constexpr uint32 UniquePrimDynamicBit = 1u << 31u;
-		
-		uint32 InstanceDataOffset;          // first instance scene data offset for this primitive
-		uint32 MeshLODIndex_Flags;          // bits 0-3: LOD, bit 31: bDynamicInstanceDataOffset
-	};
-		
 	struct FCompactionData
 	{
 		static const uint32 NumViewBits = 8;
@@ -350,7 +334,6 @@ public:
 	TArray<FRHIDrawIndexedIndirectParameters, SceneRenderingAllocator> IndirectArgs;
 	TArray<FUintVector2, SceneRenderingAllocator> DrawCommandDescs;
 	TArray<FPayloadData, SceneRenderingAllocator> PayloadData;
-	TArray<FUniquePrimitiveInfo, SceneRenderingAllocator> UniquePrimitives;
 	TArray<uint32, SceneRenderingAllocator> InstanceIdOffsets;
 
 	TArray<FCompactionData, SceneRenderingAllocator> DrawCommandCompactionData;

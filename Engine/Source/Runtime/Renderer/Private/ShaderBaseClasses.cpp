@@ -500,8 +500,17 @@ void FMeshMaterialShader::GetElementShaderBindings(
 			VertexFactoryType->GetShaderParameterElementShaderBindings(GetFrequency(), VFParameters, Scene, ViewIfDynamicMeshCommand, this, InputStreamType, FeatureLevel, VertexFactory, BatchElement, ShaderBindings, VertexStreams);
 		}
 	}
+
+	EShaderPlatform ShaderPlatform = Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+	bool PlatformUsesPrimitiveUB = false;
+	if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
+	{
+		// On platforms that use "UniformView" GPUScene, some VF might bind primitive UB
+		// this includes ISM VFs and mesh particles
+		PlatformUsesPrimitiveUB = (BatchElement.bForceInstanceCulling || (PrimitiveSceneProxy && PrimitiveSceneProxy->DoesVFRequirePrimitiveUniformBuffer()));
+	}
 		
-	if (VertexFactory->SupportsGPUScene(FeatureLevel))
+	if (VertexFactory->SupportsGPUScene(FeatureLevel) && !PlatformUsesPrimitiveUB)
 	{
 		const FShaderType* ShaderType = GetType(PointerTable);
 		ensureMsgf(!GetUniformBufferParameter<FPrimitiveUniformShaderParameters>().IsBound(), TEXT("Shader %s attempted to bind the Primitive uniform buffer even though Vertex Factory computes a PrimitiveId per-instance.  This will break auto-instancing.  Shaders should use GetPrimitiveData(PrimitiveId).Member instead of Primitive.Member."), ShaderType->GetName());

@@ -1588,7 +1588,6 @@ void FLightmapRenderer::RenderMeshBatchesIntoGBuffer(
 
 		const uint32 InstanceFactor = 1;
 		FRHIBuffer* PrimitiveIdVertexBuffer = nullptr;
-		FRHIBuffer* BatchedInstanceDataBuffer = nullptr;
 		const bool bDynamicInstancing = false;
 		const uint32 PrimitiveIdBufferStride = FInstanceCullingContext::GetInstanceIdBufferStride(View->GetShaderPlatform());
 
@@ -1597,7 +1596,7 @@ void FLightmapRenderer::RenderMeshBatchesIntoGBuffer(
 			Cmd.PrimitiveIdInfo.DrawPrimitiveId = Scene->CachedRayTracingScene->InstanceDataOriginalOffsets[MeshBatch.Elements[0].DynamicPrimitiveIndex] + MeshBatch.Elements[0].UserIndex;
 		}
 
-		SortAndMergeDynamicPassMeshDrawCommands(*View, RHICmdList, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, PrimitiveIdVertexBuffer, BatchedInstanceDataBuffer, InstanceFactor, nullptr);
+		SortAndMergeDynamicPassMeshDrawCommands(*View, RHICmdList, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, PrimitiveIdVertexBuffer, InstanceFactor, nullptr);
 
 		FMeshDrawCommandSceneArgs SceneArgs;
 		SceneArgs.PrimitiveIdsBuffer = PrimitiveIdVertexBuffer;

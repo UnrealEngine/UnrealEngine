@@ -255,12 +255,6 @@ struct FInstanceSceneData
 	bool     ValidInstance;
 	uint     Flags;
 
-#if PLATFORM_USES_PRIMITIVE_UBO
-	uint BatchedPrimitiveSlotIndex;
-	// Stored in instance record in UBO case, to avoid loading primitive data just for its flags
-	uint PrimitiveFlags; 
-#endif
-
 #if USE_EDITOR_SHADERS
 	FInstanceSceneEditorData EditorData;
 #endif
@@ -357,7 +351,11 @@ float4 LoadPrimitivePrimitiveSceneDataElement(uint PrimitiveIndex, uint ItemInde
 FPrimitiveSceneData GetPrimitiveData(uint PrimitiveId)
 {
 #if SHADER_USES_PRIMITIVE_UBO
-	return LoadPrimitiveDataUBO(PrimitiveId);
+	#if USE_INSTANCE_CULLING
+		return GetPrimitiveDataFromUniformBuffer();
+	#else
+		return LoadPrimitiveDataUBO(PrimitiveId);
+	#endif
 #elif (VERTEXSHADER && !PLATFORM_SUPPORTS_VERTEX_SHADER_SRVS)
 	// Vertex shaders may not have access to GPUScene on mobile. Use GetPrimitiveData(FVertexFactoryIntermediates Intermediates)
 	// TODO: need a way to report invalid usage, after all dead code elimination
@@ -1295,10 +1293,20 @@ void UnpackInstanceCullingOutput(uint PackedId, inout uint InstanceId, inout uin
 FSceneDataIntermediates GetSceneDataIntermediatesUBO(uint DrawInstanceId)
 {
 	FSceneDataIntermediates Intermediates = (FSceneDataIntermediates)0;
+#if USE_INSTANCE_CULLING
+	Intermediates.Primitive = GetPrimitiveDataFromUniformBuffer();
 	Intermediates.InstanceData = LoadInstanceDataUBO(DrawInstanceId);
-	Intermediates.Primitive = LoadPrimitiveDataUBO(DrawInstanceId);
-	
 	ComputeInstanceDerivedData(Intermediates.InstanceData, Intermediates.InstanceData.LocalToWorld.PostTranslation, Intermediates.InstanceData.LocalToWorld.M);
+#else
+	Intermediates.Primitive = LoadPrimitiveDataUBO(DrawInstanceId);
+	// Populate instance data from primitive data
+	Intermediates.InstanceData.LocalToWorld = Intermediates.Primitive.LocalToWorld;
+	Intermediates.InstanceData.PrevLocalToWorld = Intermediates.Primitive.PreviousLocalToWorld;
+	Intermediates.InstanceData.WorldToLocal = Intermediates.Primitive.WorldToLocal;
+	Intermediates.InstanceData.NonUniformScale = Intermediates.Primitive.NonUniformScale;
+	Intermediates.InstanceData.InvNonUniformScale = Intermediates.Primitive.InvNonUniformScale;
+	Intermediates.InstanceData.DeterminantSign = GetPrimitive_DeterminantSign_FromFlags(Intermediates.Primitive.Flags);
+#endif
 	Intermediates.InstanceData.LocalBoundsCenter = Intermediates.Primitive.InstanceLocalBoundsCenter;
 	Intermediates.InstanceData.LocalBoundsExtent = Intermediates.Primitive.InstanceLocalBoundsExtent;
 	Intermediates.InstanceData.ValidInstance = true;
