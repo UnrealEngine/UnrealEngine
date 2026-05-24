@@ -37,6 +37,45 @@ int UnixGetTcpInfo(int fd, void* buf, int* len)
 	return 0;
 }
 
+int UnixErrnoToWSA(int e)
+{
+	switch (e)
+	{
+		case 0:               return 0;
+		case EINTR:           return 10004;
+		case EBADF:           return 10009;
+		case EACCES:          return 10013;
+		case EFAULT:          return 10014;
+		case EINVAL:          return 10022;
+		case EMFILE:          return 10024;
+		case EAGAIN:          return 10035;
+		case EINPROGRESS:     return 10036;
+		case ENOTSOCK:        return 10038;
+		case EMSGSIZE:        return 10040;
+		case ENOPROTOOPT:     return 10042;
+		case EPROTONOSUPPORT: return 10043;
+		case EOPNOTSUPP:      return 10045;
+		case EAFNOSUPPORT:    return 10047;
+		case EADDRINUSE:      return 10048;
+		case EADDRNOTAVAIL:   return 10049;
+		case ENETDOWN:        return 10050;
+		case ENETUNREACH:     return 10051;
+		case ENETRESET:       return 10052;
+		case ECONNABORTED:    return 10053;
+		case ECONNRESET:      return 10054;
+		case ENOBUFS:         return 10055;
+		case EISCONN:         return 10056;
+		case ENOTCONN:        return 10057;
+		case ESHUTDOWN:       return 10058;
+		case ETIMEDOUT:       return 10060;
+		case ECONNREFUSED:    return 10061;
+		case EHOSTDOWN:       return 10064;
+		case EHOSTUNREACH:    return 10065;
+		case EPIPE:           return 10054;
+		default:              return e;
+	}
+}
+
 int UnixKillTcpHogs(unsigned short port)
 {
 	char lsofCommand[1024];

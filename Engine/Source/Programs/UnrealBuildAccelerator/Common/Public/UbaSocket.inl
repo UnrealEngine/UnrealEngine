@@ -99,6 +99,29 @@ int SocketSetKeepAlive(Socket s, int keepAliveTime, int keepAliveTimeInterval)
 	return 0;
 }
 
+int SocketSetUserTimeout(Socket s, int timeoutMs)
+{
+#if PLATFORM_WINDOWS
+	DWORD maxrtSec = (DWORD)((timeoutMs + 999) / 1000);
+	return setsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_MAXRT, (const char*)&maxrtSec, sizeof(maxrtSec));
+#elif PLATFORM_LINUX
+	unsigned int ms = (unsigned int)timeoutMs;
+	return setsockopt(ToPlatformSocket(s), IPPROTO_TCP, TCP_USER_TIMEOUT, &ms, sizeof(ms));
+#else
+	(void)s; (void)timeoutMs;
+	return 0;
+#endif
+}
+
+int SocketGetLastError()
+{
+#if PLATFORM_WINDOWS
+	return WSAGetLastError();
+#else
+	return errno;
+#endif
+}
+
 int SocketSetNoDelay(Socket s)
 {
 #if !PLATFORM_MAC

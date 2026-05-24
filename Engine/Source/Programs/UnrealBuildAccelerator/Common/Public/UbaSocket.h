@@ -52,6 +52,8 @@ namespace uba
 	int SocketBind(Socket s, const sockaddr* addr, u32 addrSize);
 	int SocketListen(Socket s);
 	int SocketSetKeepAlive(Socket s, int keepAliveTime, int keepAliveTimeInterval);
+	int SocketSetUserTimeout(Socket s, int timeoutMs);
+	int SocketGetLastError();
 	int SocketSetNoDelay(Socket s);
 	int SocketSetLinger(Socket s, int lingerSeconds);
 	int SocketSetTimeout(Socket s, int timeoutMs);

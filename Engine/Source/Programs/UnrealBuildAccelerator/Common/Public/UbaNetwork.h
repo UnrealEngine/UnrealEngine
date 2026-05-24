@@ -142,6 +142,7 @@ namespace uba
 	static constexpr u32 KeepAliveIdleSeconds = 60;
 	static constexpr u32 KeepAliveIntervalSeconds = 1;
 	static constexpr u32 KeepAliveProbeCount = 10;
+	static constexpr u32 UserTimeoutSeconds = 60;
 
 	// Response types for SessionMessageType_ProcessAvailable
 	enum SessionProcessAvailableResponse : u32

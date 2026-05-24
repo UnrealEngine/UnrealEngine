@@ -22,6 +22,8 @@ namespace uba
 		SOCKET_FUNCTION(Bind) \
 		SOCKET_FUNCTION(Listen) \
 		SOCKET_FUNCTION(SetKeepAlive) \
+		SOCKET_FUNCTION(SetUserTimeout) \
+		SOCKET_FUNCTION(GetLastError) \
 		SOCKET_FUNCTION(Poll) \
 		SOCKET_FUNCTION(Accept) \
 		SOCKET_FUNCTION(SetNoDelay) \
@@ -57,6 +59,8 @@ namespace uba
 	int SocketBind(Socket s, const sockaddr* addr, u32 addrSize) { return g_socketBindFunc(s, addr, addrSize); }
 	int SocketListen(Socket s) { return g_socketListenFunc(s); }
 	int SocketSetKeepAlive(Socket s, int keepAliveTime, int keepAliveTimeInterval) { return g_socketSetKeepAliveFunc(s, keepAliveTime, keepAliveTimeInterval); }
+	int SocketSetUserTimeout(Socket s, int timeoutMs) { return g_socketSetUserTimeoutFunc(s, timeoutMs); }
+	int SocketGetLastError() { return g_socketGetLastErrorFunc(); }
 	int SocketSetNoDelay(Socket s) { return g_socketSetNoDelayFunc(s); }
 	int SocketSetLinger(Socket s, int lingerSeconds) { return g_socketSetLingerFunc(s, lingerSeconds); }
 	int SocketSetTimeout(Socket s, int timeoutMs) { return g_socketSetTimeoutFunc(s, timeoutMs); }

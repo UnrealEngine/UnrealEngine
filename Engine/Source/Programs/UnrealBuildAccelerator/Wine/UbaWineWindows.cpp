@@ -24,6 +24,7 @@ extern int UnixSetsockopt(int fd, int level, int optname, char* optval, int optl
 extern int UnixGetTcpInfo(int fd, void* buf, int* len);
 //extern bool UnixGetTcpAutoTuning(int* outReadMin, int* outReadDefault, int* outReadMax, int* outWriteMin, int* outWriteDefault, int* outWriteMax);
 extern int UnixKillTcpHogs(unsigned short port);
+extern int UnixErrnoToWSA(int e);
 
 extern "C" INT WINAPI GetLinuxTcpInfo(SOCKET s, void* buf, INT* len)
 {
@@ -100,6 +101,14 @@ extern "C" int WINAPI SocketListen(uba::Socket s)
 extern "C" int WINAPI SocketSetKeepAlive(uba::Socket s, int keepAliveTime, int keepAliveTimeInterval)
 {
 	return uba::SocketSetKeepAlive(s, keepAliveTime, keepAliveTimeInterval);
+}
+extern "C" int WINAPI SocketSetUserTimeout(uba::Socket s, int timeoutMs)
+{
+	return uba::SocketSetUserTimeout(s, timeoutMs);
+}
+extern "C" int WINAPI SocketGetLastError()
+{
+	return UnixErrnoToWSA(uba::SocketGetLastError());
 }
 extern "C" int WINAPI SocketSetNoDelay(uba::Socket s)
 {
