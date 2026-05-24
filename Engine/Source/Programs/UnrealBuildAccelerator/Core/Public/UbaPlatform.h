@@ -213,7 +213,9 @@ namespace uba
 	inline tchar* TStrdup(const tchar* s) { return strdup(s); }
 	#if PLATFORM_LINUX
 	inline constexpr bool CaseInsensitiveFs = false;
+	#define st_atimespec st_atim
 	#define st_mtimespec st_mtim
+	#define st_ctimespec st_ctim
 	#else
 	inline constexpr bool CaseInsensitiveFs = false; // This can be true since mac can allow insensitive file system.
 	#endif

@@ -110,8 +110,13 @@ inline int Real_dup3(int& outError, int oldfd, int newfd, int flags)
 	if (r.r1 < 0) { outError = (int)-r.r1; return -1; }
 	return (int)r.r1;
 #else
-	int r = TRUE_WRAPPER(dup3)(oldfd, newfd, flags);
-	if (r < 0) outError = errno;
+	// macOS has no dup3; emulate via dup2 + optional FD_CLOEXEC.
+	int r = TRUE_WRAPPER(dup2)(oldfd, newfd);
+	if (r < 0) { outError = errno; return r; }
+	if (flags & O_CLOEXEC)
+	{
+		if (TRUE_WRAPPER(fcntl)(newfd, F_SETFD, FD_CLOEXEC) < 0) { outError = errno; return -1; }
+	}
 	return r;
 #endif
 }
@@ -279,7 +284,7 @@ inline int Real_mkdirat(int& outError, int dirfd, const char* path, unsigned int
 	if (r.r1 < 0) { outError = (int)-r.r1; return -1; }
 	return 0;
 #else
-	int r = TRUE_WRAPPER(mkdirat)(dirfd, path, mode);
+	int r = TRUE_WRAPPER(mkdirat)(dirfd, path, (mode_t)mode);
 	if (r < 0) outError = errno;
 	return r;
 #endif
@@ -290,7 +295,7 @@ inline int Real_mkdir(int& outError, const char* path, unsigned int mode)
 #if PLATFORM_LINUX
 	return Real_mkdirat(outError, AT_FDCWD, path, mode);
 #else
-	int r = TRUE_WRAPPER(mkdir)(path, mode);
+	int r = TRUE_WRAPPER(mkdir)(path, (mode_t)mode);
 	if (r < 0) outError = errno;
 	return r;
 #endif
@@ -419,7 +424,7 @@ inline int Real_fchmodat(int& outError, int dirfd, const char* path, unsigned in
 	if (r.r1 < 0) { outError = (int)-r.r1; return -1; }
 	return 0;
 #else
-	int r = TRUE_WRAPPER(fchmodat)(dirfd, path, mode, flags);
+	int r = TRUE_WRAPPER(fchmodat)(dirfd, path, (mode_t)mode, flags);
 	if (r < 0) outError = errno;
 	return r;
 #endif
@@ -430,7 +435,7 @@ inline int Real_chmod(int& outError, const char* path, unsigned int mode)
 #if PLATFORM_LINUX
 	return Real_fchmodat(outError, AT_FDCWD, path, mode, 0);
 #else
-	int r = TRUE_WRAPPER(chmod)(path, mode);
+	int r = TRUE_WRAPPER(chmod)(path, (mode_t)mode);
 	if (r < 0) outError = errno;
 	return r;
 #endif
@@ -443,7 +448,7 @@ inline int Real_fchmod(int& outError, int fd, unsigned int mode)
 	if (r.r1 < 0) { outError = (int)-r.r1; return -1; }
 	return 0;
 #else
-	int r = TRUE_WRAPPER(fchmod)(fd, mode);
+	int r = TRUE_WRAPPER(fchmod)(fd, (mode_t)mode);
 	if (r < 0) outError = errno;
 	return r;
 #endif

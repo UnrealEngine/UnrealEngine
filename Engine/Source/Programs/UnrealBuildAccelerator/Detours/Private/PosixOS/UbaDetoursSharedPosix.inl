@@ -1864,15 +1864,15 @@ namespace uba
 		sbOut->st_dev     = info.volumeSerial;
 		sbOut->st_ino     = info.fileIndex;
 		sbOut->st_nlink   = 1;
-		sbOut->st_mode    = info.attributes;
+		sbOut->st_mode    = (mode_t)info.attributes;
 		sbOut->st_size    = reportedSize;
 		sbOut->st_blksize = 4096;
 		sbOut->st_blocks  = (reportedSize + 511) / 512;
 		u64 sec  = info.lastWrite / 10000000ull;
 		u64 nsec = (info.lastWrite % 10000000ull) * 100;
-		sbOut->st_atim.tv_sec = sec; sbOut->st_atim.tv_nsec = nsec;
-		sbOut->st_mtim.tv_sec = sec; sbOut->st_mtim.tv_nsec = nsec;
-		sbOut->st_ctim.tv_sec = sec; sbOut->st_ctim.tv_nsec = nsec;
+		sbOut->st_atimespec.tv_sec = sec; sbOut->st_atimespec.tv_nsec = nsec;
+		sbOut->st_mtimespec.tv_sec = sec; sbOut->st_mtimespec.tv_nsec = nsec;
+		sbOut->st_ctimespec.tv_sec = sec; sbOut->st_ctimespec.tv_nsec = nsec;
 	}
 
 	// Shared_unlinkat / Shared_renameat / Shared_mkdirat — high-level entry wrappers that
@@ -1911,7 +1911,7 @@ namespace uba
 		return rc;
 	}
 
-	inline int Shared_mkdirat(const char* funcName, int dirfd, const char* path, unsigned int mode)
+	inline int Shared_mkdirat(const char* funcName, int dirfd, const char* path, mode_t mode)
 	{
 		if (!path)
 			return Real_mkdirat(errno, dirfd, path, mode);
