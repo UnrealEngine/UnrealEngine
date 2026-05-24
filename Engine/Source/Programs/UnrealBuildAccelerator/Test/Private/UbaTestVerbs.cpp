@@ -599,7 +599,7 @@ namespace uba
 	// Synthesis check must not short-circuit before the real overlay.
 	VN(VerbVfsParentLeafStillResolves, TC("mkdir=vfp_src write=vfp_src/marker,LEAF bindmount=vfp_src,/sb/trusty/vendor/google/aosp isdir=/sb/trusty read=/sb/trusty/vendor/google/aosp/marker,LEAF"))
 
-	// posix_spawn (AOSP trusty's GNU make sub-makes) pre-fix didn't append UBA_VFS_OVERLAYS / UBA_INHERIT_HANDLES to envvars — children inherited an empty bind-mount tree and every bind-target open ENOENT'd. Fix mirrors Shared_Internal_exec env-build in shared_posix_spawn.
+	// posix_spawn (AOSP trusty's GNU make sub-makes) pre-fix didn't append UBA_VFS_OVERLAYS / UBA_INHERIT_HANDLES to envvars — children inherited an empty bind-mount tree and every bind-target open ENOENT'd. Fix mirrors Shared_Internal_exec env-build in Shared_posix_spawn.
 	VN(VerbBindVfsThenSpawn,            TC("mkdir=bvs_src bindmount=bvs_src,/sb/bvs/leaf spawn=vfsenvprobe=1"))
 
 	// Spawned child actually USES the VFS overlay: child must STAT a namespace path, succeeding only if its DevirtualizePath finds the bind entry. Static-stub regression: uba_detour_core was missing the Shared_AdoptVfsEntries call so stub-patched children silently ran with g_vfsEntryCount==0 — Android clang's os.Getwd → newfstatat(., AT_FDCWD) failed to translate /nsjail_build_sandbox and exited "failed to read working directory" before invoking clang.real.

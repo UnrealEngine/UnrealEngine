@@ -106,7 +106,7 @@ CFLAGS_COMMON=(
 )
 
 # Disable auto-vectorization: clang otherwise emits SSE movdqu over .rodata which faults inside stub-patched Go binaries early in
-# uba_detour_core (vectorized prologue + Go's stack/register state).
+# DetourCore (vectorized prologue + Go's stack/register state).
 CXXFLAGS_STUB=(
     -std=c++20 -nostdlib++ -fno-exceptions -fno-rtti
     -fno-threadsafe-statics
@@ -160,14 +160,14 @@ echo "=== link (self-contained shared + custom script) ==="
     -o "$elf" "$obj_s" "$obj_cpp" "$obj_filemap" "$obj_hash" "$obj_glibc" \
     "${shared_core_objs[@]}" "${blake3_objs[@]}"
 
-echo "=== verify uba_detour_init at offset 0 within .text ==="
+echo "=== verify DetourInit at offset 0 within .text ==="
 # Dump symtab once: `awk { exit }` in a pipeline + `set -euo pipefail` is fragile (SIGPIPE kills the script on some host awk/binutils combos).
 nm_dump="$tmp/stub_nm.txt"
 "$LLVMNM" "$elf" > "$nm_dump"
 
 if [[ -x "$LLVMNM" ]]; then
-    init_off=$(awk '$3 == "uba_detour_init" { print $1 }' "$nm_dump" | head -1)
-    echo "  uba_detour_init virtual address: 0x${init_off}"
+    init_off=$(awk '$3 == "DetourInit" { print $1 }' "$nm_dump" | head -1)
+    echo "  DetourInit virtual address: 0x${init_off}"
     echo "=== unresolved externs in final ELF ==="
     "$LLVMNM" -u "$elf" || true
 fi
@@ -196,7 +196,7 @@ fi
 echo "=== sentinel at byte offset $sentinel_off ==="
 
 # Post-link GlibcHandlerTable offset stamping. entries[i].offset is 0 at compile time. We stamp:
-#   HandlerHook (kind=0): uba_glibc_<name> VA → offset within blob.
+#   HandlerHook (kind=0): Glibc<CamelName> VA → offset within blob.
 #   ImportSlot  (kind=1): writable slot for patcher to stamp target's symbol VA (e.g. __errno_location -> g_glibc_errno_hook_fn).
 # Steps: scan blob for kGlibcHandlerTableMagic; read each symbol's VA via llvm-nm; subtract .text base VA (objcopy maps text_vaddr to byte 0); patch u32 offsets.
 
@@ -221,26 +221,26 @@ echo "  .text vaddr in ELF: 0x$text_vaddr_hex"
 
 sym_names_to_lookup=(
     # Real handlers (mapped to libc wrappers via kGlibcAliasTable).
-    uba_glibc_open uba_glibc_openat uba_glibc_read uba_glibc_write
-    uba_glibc_close uba_glibc_lseek uba_glibc_fxstat uba_glibc_mmap
-    uba_glibc_access uba_glibc_exit
+    GlibcOpen GlibcOpenat GlibcRead GlibcWrite
+    GlibcClose GlibcLseek GlibcFxstat GlibcMmap
+    GlibcAccess GlibcExit
     # Abort-on-reach handlers (order mirrors entries[] in UbaGlibc.cpp).
-    uba_glibc_stat uba_glibc_lstat uba_glibc_fstatat uba_glibc_statx
-    uba_glibc_unlink uba_glibc_unlinkat
-    uba_glibc_rename uba_glibc_renameat uba_glibc_renameat2
-    uba_glibc_link uba_glibc_linkat
-    uba_glibc_symlink uba_glibc_symlinkat
-    uba_glibc_readlink uba_glibc_readlinkat
-    uba_glibc_truncate uba_glibc_ftruncate
-    uba_glibc_mkdir uba_glibc_mkdirat uba_glibc_rmdir
-    uba_glibc_fork uba_glibc_vfork
-    uba_glibc_clone uba_glibc_clone3
-    uba_glibc_execve uba_glibc_execveat
-    uba_glibc_dup uba_glibc_dup2 uba_glibc_dup3
-    uba_glibc_pipe uba_glibc_pipe2
-    uba_glibc_opendir uba_glibc_fdopendir
-    uba_glibc_readdir uba_glibc_closedir uba_glibc_getdents64
-    uba_glibc_chdir uba_glibc_fchdir
+    GlibcStat GlibcLstat GlibcFstatat GlibcStatx
+    GlibcUnlink GlibcUnlinkat
+    GlibcRename GlibcRenameat GlibcRenameat2
+    GlibcLink GlibcLinkat
+    GlibcSymlink GlibcSymlinkat
+    GlibcReadlink GlibcReadlinkat
+    GlibcTruncate GlibcFtruncate
+    GlibcMkdir GlibcMkdirat GlibcRmdir
+    GlibcFork GlibcVfork
+    GlibcClone GlibcClone3
+    GlibcExecve GlibcExecveat
+    GlibcDup GlibcDup2 GlibcDup3
+    GlibcPipe GlibcPipe2
+    GlibcOpendir GlibcFdopendir
+    GlibcReaddir GlibcClosedir GlibcGetdents64
+    GlibcChdir GlibcFchdir
     # Import slot (patcher stamps target's VA here).
     g_glibc_errno_hook_fn
 )
@@ -301,7 +301,7 @@ KIND_OFF    = 28
 KIND_HANDLER_HOOK = 0
 KIND_IMPORT_SLOT  = 1
 
-# ImportSlot resolution is bespoke per-name; only __errno_location is wired today. HandlerHook uses uba_glibc_<name>.
+# ImportSlot resolution is bespoke per-name; only __errno_location is wired today. HandlerHook uses Glibc<CamelName>.
 IMPORT_SYM_FOR_NAME = {
     "__errno_location": "g_glibc_errno_hook_fn",
 }
@@ -315,7 +315,7 @@ for i in range(count):
     e_kind = struct.unpack_from("<I", blob, e_off + KIND_OFF)[0]
 
     if e_kind == KIND_HANDLER_HOOK:
-        sym = "uba_glibc_" + e_name
+        sym = "Glibc" + e_name[:1].upper() + e_name[1:]
         kind_label = "hook"
     elif e_kind == KIND_IMPORT_SLOT:
         sym = IMPORT_SYM_FOR_NAME.get(e_name)

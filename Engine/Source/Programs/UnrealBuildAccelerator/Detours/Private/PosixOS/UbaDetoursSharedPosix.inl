@@ -13,14 +13,16 @@
 #include "UbaDetoursFileMappingTable.h" // Rpc_CreateFileW / Rpc_GetEntryOffset / Rpc_UpdateDirectory
 #include "UbaSharedMemoryView.h"        // IsMemoryHandle
 #include "UbaPathUtils.h"               // CaseInsensitiveFs / PathSeparator
+#include "UbaDetoursRealPosix.h"        // Real_fstatat for SharedStatPath
 #include <fcntl.h>                      // O_* flags
+#include <sys/stat.h>                   // struct stat for SharedStatPath
 #if PLATFORM_LINUX
 #include "UbaLinuxRawSyscall.h"         // RawSyscallDirect for /proc/self/{uid_map,gid_map,setgroups} userns fakery
 #include <sys/syscall.h>                // SYS_getuid / SYS_getgid / SYS_write / SYS_close
 #endif
+#include <errno.h>                      // errno (stub has __errno_location via patcher import-slot)
 #if !UBA_STUB_BUILD
 #include <unistd.h>                     // read / close (preload path only)
-#include <errno.h>                      // errno
 #endif
 
 // Shared_open lives at GLOBAL scope (forward-declared in
@@ -635,12 +637,9 @@ namespace uba
 		return -1;
 	}
 
-#if !UBA_STUB_BUILD
-	// LD_PRELOAD convenience overload: defaults to CreateFileTableEntry
-	// (g_fileHandles + FileObject layout) and passes glibc's `errno` as the
-	// error out-param so existing call sites don't have to thread a local
-	// int. Only the stub's freestanding code passes an explicit error and
-	// registerFd lambda.
+	// Convenience overload: defaults to CreateFileTableEntry (g_fileHandles + FileObject layout) and
+	// uses glibc-style `errno` as the error out-param. Same on LD_PRELOAD and stub — both have
+	// __errno_location (stub provides it via UbaStaticStubCore.cpp's import-slot wrapper).
 	template<typename TrueOpen>
 	inline int Shared_open(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen)
 	{
@@ -650,7 +649,157 @@ namespace uba
 				CreateFileTableEntry(fd, prep, prep.isDirectoryEntry, funcName, prep.tempFileName);
 			});
 	}
+
+	template<typename True_stat>
+	int Shared_stat(const char* funcName, const char* file, struct stat* attr, const True_stat& trueStat, bool followSymlink = true)
+	{
+		file = ResolveProcSelfFd(file);
+		StringBuffer<> fixedFile;
+		bool fixPathOk = FixPath(fixedFile, file);
+		if (!fixPathOk || fixedFile.Equals("/") || !CanDetour2(fixedFile))
+		{
+			TimerScope ts(g_kernelStats.getFileInfo);
+			const char* kernelPath = fixPathOk ? fixedFile.data : file;
+			int res = trueStat(kernelPath, attr);
+			if (res < 0 && errno == EAGAIN) // tmpfs EAGAIN backoff: Java NIO turns this into a fatal exception
+			{
+				struct timespec ts2;
+				ts2.tv_sec = 0;
+				long usec = 100;
+				for (int retries = 0; retries < 25 && res < 0 && errno == EAGAIN; ++retries)
+				{
+					ts2.tv_nsec = usec * 1000;
+					nanosleep(&ts2, nullptr);
+					res = trueStat(kernelPath, attr);
+					usec *= 2;
+					if (usec > 50000) usec = 50000;
+				}
+			}
+			return res;
+		}
+
+		UBA_ASSERTF(fixedFile.count, "FixPath failed with %s", file);
+
+		if (g_runningRemote && fixedFile.StartsWith(g_exeDir.data))
+		{
+			StringBuffer<> temp;
+			temp.Append(g_virtualApplicationDir).Append(fixedFile.data + g_exeDir.count);
+			fixedFile.Clear().Append(temp);
+		}
+
+		StringBuffer<> preDevirt(fixedFile); // IsVfsParentDir wants the namespace-virtual path; snapshot before DevirtualizePath rewrites
+		DevirtualizePath(fixedFile);
+
+		FileAttributes fileAttr;
+		const char* realName = Shared_GetFileAttributes(fileAttr, fixedFile, followSymlink);
+
+		int res = fileAttr.lastError == 0 ? 0 : -1;
+
+		// Synth attrs for unbound bind-mount parent dirs so `readlink -f` can walk through.
+		if (res != 0 && (g_runningRemote || IsVfsEnabled()) && IsVfsParentDir(preDevirt))
+		{
+			memset(&fileAttr.data, 0, sizeof(fileAttr.data));
+			fileAttr.data.st_mode = S_IFDIR | S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH;
+			fileAttr.data.st_nlink = 2;
+			// Distinct st_ino: clang FileManager dedupes by (dev,ino); collisions on 0 drop InitHeaderSearch entries.
+			StringKey pathKey = ToFilenameKey(preDevirt);
+			fileAttr.data.st_ino = (ino_t)pathKey.a;
+			fileAttr.data.st_dev = 1;
+			fileAttr.exists = true;
+			fileAttr.lastError = 0;
+			realName = "(vfs-parent)";
+			res = 0;
+		}
+
+		DEBUG_LOG_DETOURED(funcName, "%s (%s size: %llu id: %llu dev: %u mode: %u)-> %i (%s)", file, realName, fileAttr.data.st_size, fileAttr.data.st_ino, fileAttr.data.st_dev, fileAttr.data.st_mode, res, StrError(res, fileAttr.lastError));
+
+		if (res == 0) // If success and original path had ".." in path, we need to verify that the path that leads to the ".." actually exists.
+		{
+#if UBA_SUPPORT_SYMLINKS
+			UBA_ASSERT(!followSymlink || !IsSymlink(fileAttr.data.st_mode)); // lstat may return S_IFLNK; stat may not
 #endif
+
+			// TODO: handle multiple ".." spread out in the path
+			const tchar* dotdot;
+			if (Contains(file, "..", false, &dotdot))
+			{
+				StringBuffer<> tempPath;
+				tempPath.Append(file, dotdot - file);
+				struct stat tempAttr;
+				int tempRes = Shared_stat("stat(dotdot)", tempPath.data, &tempAttr, trueStat);
+				if (tempRes != 0)
+					return tempRes;
+			}
+		}
+
+		errno = fileAttr.lastError;
+
+		if (res == 0) // This check is important.. dont write to attr unless success. (some programs rely on that)
+			memcpy(attr, &fileAttr.data, sizeof(fileAttr.data));
+
+		// InvalidValue ⇒ a writer fd is open; Sqlite fileHasMoved compares stat(path).st_ino to fstat(fd).st_ino — copy the full kernel attr so they agree.
+		if (res == 0 && attr->st_size == (off_t)InvalidValue)
+		{
+			bool fellBackToFd = false;
+			{
+				SCOPED_READ_LOCK(g_fileHandlesLock, fhLock);
+				for (auto& kv : g_fileHandles)
+				{
+					DetouredHandle& h = kv.second;
+					if (!h.fileObject || !h.fileObject->fileInfo)
+						continue;
+					if (!fixedFile.Equals(h.fileObject->fileInfo->originalName))
+						continue;
+					struct stat fdAttr;
+					if (Real_fstat(errno, kv.first, &fdAttr) == 0)
+					{
+						memcpy(attr, &fdAttr, sizeof(*attr));
+						DEBUG_LOG_DETOURED(funcName, "%s overlay-size=InvalidValue, writer-fd %i size=%lld ino=%llu", file, kv.first, (long long)attr->st_size, (unsigned long long)attr->st_ino);
+						fellBackToFd = true;
+					}
+					break;
+				}
+			}
+			if (!fellBackToFd)
+			{
+				// Cross-process writer: kernel path-stat is best-effort (remote mode loses st_size).
+				struct stat realAttr;
+				if (trueStat(file, &realAttr) == 0)
+				{
+					memcpy(attr, &realAttr, sizeof(*attr));
+					DEBUG_LOG_DETOURED(funcName, "%s overlay-size=InvalidValue (no writer-fd), kernel size=%lld ino=%llu", file, (long long)attr->st_size, (unsigned long long)attr->st_ino);
+				}
+				else
+				{
+					attr->st_size = 0;
+					DEBUG_LOG_DETOURED(funcName, "%s overlay-size=InvalidValue, no writer-fd, kernel stat failed -> 0", file);
+				}
+			}
+		}
+
+#if UBA_DEBUG_VALIDATE
+		if (!g_runningRemote && !IsVfsEnabled() && *file)
+		{
+			struct stat attr2;
+			int res2 = trueStat(file, &attr2);
+			UBA_ASSERTF(res == res2, "%s: return value differs for %s (cached %i vs actual %i) [fixed: %s]", funcName, file, res, res2, fixedFile.data, StrError(res2, errno));
+			if (res == 0)
+			{
+				bool isDir = S_ISDIR(attr->st_mode);
+				UBA_ASSERT(isDir == S_ISDIR(attr2.st_mode));
+				UBA_ASSERTF(attr->st_ino == attr2.st_ino, "stat: st_ino mismatch for %s (%llu vs %llu)", file, attr->st_ino, attr2.st_ino);
+				UBA_ASSERT(isDir || attr->st_size == attr2.st_size);
+				UBA_ASSERTF(isDir || FromTimeSpec(attr->st_mtimespec) == FromTimeSpec(attr2.st_mtimespec), "stat: st_mtim mismatch for %s (%llu vs %llu)", file, FromTimeSpec(attr->st_mtimespec), FromTimeSpec(attr2.st_mtimespec));
+			}
+			else
+			{
+				UBA_ASSERTF(fileAttr.lastError == errno || ((fileAttr.lastError == ENOTDIR || fileAttr.lastError == ENOENT) && (errno == ENOTDIR || errno == ENOENT))
+					, "Detoured stat returned a different error. Returned %i (%s) but should return %i (%s)", fileAttr.lastError, strerror(fileAttr.lastError), errno, strerror(errno));
+			}
+		}
+#endif
+		return res;
+	}
 
 	// Shared_rmdir — see header for the contract.
 	// Out-param `error` is set to the kernel-style errno value on -1 returns.
@@ -1702,5 +1851,202 @@ namespace uba
 		if (res < 0)
 			errno = closeErrno; // preserve close()'s errno across Rpc_UpdateCloseHandle
 		return res;
+	}
+
+	// SynthStatFromEntry / SharedStatPath — fill caller's `struct stat` from the dirtable.
+	// Shared by GlibcStat/Lstat/Fstatat (UbaGlibc.cpp) and the SYS_newfstatat/statx dispatcher arms
+	// (UbaStaticStubCore.cpp). Real_fstatat is used for kernel passthrough on the pre-init / NODETOUR
+	// branches; the dirtable hit synthesizes locally without a syscall.
+	inline void SynthStatFromEntry(struct stat* sbOut, const DirectoryTable::EntryInformation& info)
+	{
+		u64 reportedSize = (info.size == InvalidValue) ? 0 : info.size;
+		__builtin_memset(sbOut, 0, sizeof(*sbOut));
+		sbOut->st_dev     = info.volumeSerial;
+		sbOut->st_ino     = info.fileIndex;
+		sbOut->st_nlink   = 1;
+		sbOut->st_mode    = info.attributes;
+		sbOut->st_size    = reportedSize;
+		sbOut->st_blksize = 4096;
+		sbOut->st_blocks  = (reportedSize + 511) / 512;
+		u64 sec  = info.lastWrite / 10000000ull;
+		u64 nsec = (info.lastWrite % 10000000ull) * 100;
+		sbOut->st_atim.tv_sec = sec; sbOut->st_atim.tv_nsec = nsec;
+		sbOut->st_mtim.tv_sec = sec; sbOut->st_mtim.tv_nsec = nsec;
+		sbOut->st_ctim.tv_sec = sec; sbOut->st_ctim.tv_nsec = nsec;
+	}
+
+	// Shared_unlinkat / Shared_renameat / Shared_mkdirat — high-level entry wrappers that
+	// ResolvePath dirfd-relative paths and delegate to the resolved-path Shared_* templates.
+	// Shared between UBA_WRAPPER(unlinkat) (LD_PRELOAD), Glibc<Unlinkat|Rename|Mkdir>at
+	// (stub libc patch), and the SYS_nr_unlinkat/renameat/mkdirat dispatcher arms (stub Go bridge).
+	// Returns libc-style (-1 + errno on failure); callers convert to kernel-style as needed.
+
+	inline int Shared_unlinkat(const char* funcName, int dirfd, const char* path, int flags)
+	{
+		if (!path)
+			return Real_unlinkat(errno, dirfd, path, flags);
+		StringBuffer<> resolvedTemp;
+		const char* resolved = ResolvePath(dirfd, path, resolvedTemp);
+		if (!resolved)
+			return Real_unlinkat(errno, dirfd, path, flags);
+		int err = 0;
+		int rc = (flags & AT_REMOVEDIR)
+			? Shared_rmdir     (funcName, resolved, err, [](const char* p) { return Real_rmdir (errno, p); })
+			: Shared_deleteFile(funcName, resolved, err, [](const char* p) { return Real_unlink(errno, p); });
+		if (rc != 0 && err) errno = err;
+		return rc;
+	}
+
+	inline int Shared_renameat(const char* funcName, int olddirfd, const char* oldpath, int newdirfd, const char* newpath)
+	{
+		StringBuffer<> oldTemp, newTemp;
+		const char* resolvedOld = ResolvePath(olddirfd, oldpath, oldTemp);
+		const char* resolvedNew = ResolvePath(newdirfd, newpath, newTemp);
+		if (!resolvedOld || !resolvedNew)
+			return Real_renameat(errno, olddirfd, oldpath, newdirfd, newpath);
+		int err = 0;
+		int rc = Shared_rename(funcName, resolvedOld, resolvedNew, err,
+			[](const char* o, const char* n) { return Real_rename(errno, o, n); });
+		if (rc != 0 && err) errno = err;
+		return rc;
+	}
+
+	inline int Shared_mkdirat(const char* funcName, int dirfd, const char* path, unsigned int mode)
+	{
+		if (!path)
+			return Real_mkdirat(errno, dirfd, path, mode);
+		StringBuffer<> resolvedTemp;
+		const char* resolved = ResolvePath(dirfd, path, resolvedTemp);
+		if (!resolved)
+			return Real_mkdirat(errno, dirfd, path, mode);
+		int err = 0;
+		int rc = Shared_mkdir(funcName, resolved, mode, err,
+			[](const char* p, unsigned int m) { return Real_mkdir(errno, p, m); });
+		if (rc != 0 && err) errno = err;
+		return rc;
+	}
+
+	// Shared_faccessat — DIRTABLE-driven existence check. Returns 0 if dirtable says exists,
+	// -1+ENOENT if dirtable says no, or kernel passthrough for unresolvable/non-detourable paths.
+	inline int Shared_faccessat(const char* funcName, int dirfd, const char* path, int mode, int flags)
+	{
+		if (!path)
+			return Real_faccessat(errno, dirfd, path, mode, flags);
+		StringBuffer<> resolvedTemp;
+		const char* resolved = ResolvePath(dirfd, path, resolvedTemp);
+		if (!resolved)
+			return Real_faccessat(errno, dirfd, path, mode, flags);
+		resolved = ResolveProcSelfFd(resolved);
+		StringBuffer<> fixedFile;
+		if (!FixPath(fixedFile, resolved) || !CanDetour2(fixedFile))
+			return Real_faccessat(errno, dirfd, path, mode, flags);
+		DevirtualizePath(fixedFile);
+		StringKey key = ToFilenameKey(fixedFile);
+		DirectoryTableEntryInformation info;
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		{
+			DEBUG_LOG_DETOURED(funcName, "%s (-> %s) -> 0 (DIRTABLE exists)", path, fixedFile.data);
+			return 0;
+		}
+		DEBUG_LOG_DETOURED(funcName, "%s (-> %s) DIRTABLE -> -1 (ENOENT)", path, fixedFile.data);
+		errno = ENOENT;
+		return -1;
+	}
+
+#if PLATFORM_LINUX
+	// Mirror of SynthStatFromEntry for struct statx. Used by SYS_nr_statx dispatcher arm.
+	// Same DIRTABLE→struct conversion path keeps stat() and statx() consistent for the same entry.
+	inline void SharedStatxFromEntry(struct ::statx* sxOut, const DirectoryTable::EntryInformation& info)
+	{
+		u64 reportedSize = (info.size == InvalidValue) ? 0 : info.size;
+		__builtin_memset(sxOut, 0, sizeof(*sxOut));
+		sxOut->stx_mask    = STATX_BASIC_STATS;
+		sxOut->stx_blksize = 4096;
+		sxOut->stx_nlink   = 1;
+		sxOut->stx_mode    = (u16)info.attributes;
+		sxOut->stx_ino     = info.fileIndex;
+		sxOut->stx_size    = reportedSize;
+		sxOut->stx_blocks  = (reportedSize + 511) / 512;
+		s64 sec  = (s64)(info.lastWrite / 10000000ull);
+		u32 nsec = (u32)((info.lastWrite % 10000000ull) * 100);
+		sxOut->stx_atime.tv_sec = sec; sxOut->stx_atime.tv_nsec = nsec;
+		sxOut->stx_ctime.tv_sec = sec; sxOut->stx_ctime.tv_nsec = nsec;
+		sxOut->stx_mtime.tv_sec = sec; sxOut->stx_mtime.tv_nsec = nsec;
+		sxOut->stx_dev_major = (u32)info.volumeSerial;
+	}
+
+	inline int Shared_statx(const char* funcName, int dirfd, const char* path, int flags, unsigned int mask, struct ::statx* sxOut)
+	{
+		if (!path || !sxOut)
+			return Real_statx(errno, dirfd, path, flags, mask, sxOut);
+		StringBuffer<> resolvedTemp;
+		const char* resolved = ResolvePath(dirfd, path, resolvedTemp);
+		if (!resolved)
+			return Real_statx(errno, dirfd, path, flags, mask, sxOut);
+		resolved = ResolveProcSelfFd(resolved);
+		StringBuffer<> fixedFile;
+		if (!FixPath(fixedFile, resolved) || !CanDetour2(fixedFile))
+			return Real_statx(errno, dirfd, path, flags, mask, sxOut);
+		DevirtualizePath(fixedFile);
+		StringKey key = ToFilenameKey(fixedFile);
+		DirectoryTableEntryInformation info;
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		{
+			SharedStatxFromEntry(sxOut, info);
+			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",
+				path, fixedFile.data,
+				(u64)((info.size == InvalidValue) ? 0 : info.size), (u32)info.attributes);
+			return 0;
+		}
+		DEBUG_LOG_DETOURED(funcName, "%s (-> %s) DIRTABLE -> -1 (ENOENT)", path, fixedFile.data);
+		errno = ENOENT;
+		return -1;
+	}
+#endif
+
+	// followSymlink unused — Rpc_GetEntryInformation resolves chains. Kept for symmetry with libc API.
+	inline int SharedStatPath(const char* funcName, const char* path, struct stat* sbOut, bool followSymlink)
+	{
+		int flags = followSymlink ? 0 : AT_SYMLINK_NOFOLLOW;
+		if (!path || !sbOut)
+			return Real_fstatat(errno, AT_FDCWD, path, sbOut, flags);
+
+		path = ResolveProcSelfFd(path);
+
+		StringBuffer<> fixedFile;
+		if (!FixPath(fixedFile, path) || !CanDetour2(fixedFile))
+		{
+			int r = Real_fstatat(errno, AT_FDCWD, path, sbOut, flags);
+			DEBUG_LOG_TRUE(funcName, "%s NODETOUR -> %d", path, r);
+			return r;
+		}
+		StringBuffer<> preDevirt(fixedFile); // pre-Devirt form for IsVfsParentDir
+
+		DevirtualizePath(fixedFile);
+
+		StringKey key = ToFilenameKey(fixedFile);
+		DirectoryTableEntryInformation info;
+		if (Rpc_GetEntryInformation(info, key, fixedFile, false))
+		{
+			SynthStatFromEntry(sbOut, info);
+			DEBUG_LOG_DETOURED(funcName, "%s (-> %s size=%llu attr=0x%x) -> 0 (synthesized)",
+				path, fixedFile.data,
+				(u64)((info.size == InvalidValue) ? 0 : info.size), (u32)info.attributes);
+			return 0;
+		}
+
+		// Unbound bind-mount parent: synth dir attrs so Go's os.Getwd→stat(".") doesn't ENOENT.
+		if (IsVfsParentDir(preDevirt))
+		{
+			__builtin_memset(sbOut, 0, sizeof(*sbOut));
+			sbOut->st_nlink = 2;
+			sbOut->st_mode  = S_IFDIR | 0755;
+			DEBUG_LOG_DETOURED(funcName, "%s (-> %s) DIRTABLE -> 0 (vfs-parent synth)", path, fixedFile.data);
+			return 0;
+		}
+
+		DEBUG_LOG_DETOURED(funcName, "%s (-> %s) DIRTABLE -> -1 (ENOENT)", path, fixedFile.data);
+		errno = ENOENT;
+		return -1;
 	}
 }

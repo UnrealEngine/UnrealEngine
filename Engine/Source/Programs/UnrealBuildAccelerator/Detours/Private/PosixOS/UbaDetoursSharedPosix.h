@@ -228,20 +228,10 @@ namespace uba
 		const TrueExecve& trueExecve, const TrueNanosleepUs& trueNanosleepUs,
 		const TrueSnapshot& trueSnapshot);
 
-	// LD_PRELOAD: TRUE_WRAPPER + glibc; stub: raw syscalls. Stub returns negative-errno; libc returns -1+errno.
-	pid_t uba_real_fork();
-	pid_t uba_real_getpid();
-	int   uba_real_open(const char* path, int flags, mode_t mode);
-	int   uba_real_shm_open(const char* name, int flags, mode_t mode);
-	int   uba_real_fcntl_setfd(int fd, int flags);
-	void* uba_real_mmap_shared(int fd, size_t len, off_t off);
-	int   uba_real_prctl_pdeathsig();
-
 	// PID-NS-aware fork helpers. Inside a non-init NS, getpid() returns NS-local pid the host can't waitpid() — gated by g_parentInNonInitNs.
-	long  uba_real_clone3_pidfd(int* outPidfd);          // >0 parent / 0 child / <0 fail; *outPidfd = pidfd on parent
-	u32   uba_get_host_pid_from_pidfd(int pidfd);        // parse /proc/self/fdinfo/<pidfd> NSpid: line; 0 on fail
-	int   uba_real_close(int fd);
-	bool  uba_check_parent_in_non_init_pid_ns();         // true iff /proc/self/status NSpid: line has >1 value
+	// Real_fork / Real_getpid / Real_clone3_pidfd / Real_prctl_pdeathsig live inline in UbaDetoursRealPosix.h.
+	u32   GetHostPidFromPidfd(int pidfd);  // parse /proc/self/fdinfo/<pidfd> NSpid: line; 0 on fail
+	bool  CheckParentInNonInitPidNs();     // true iff /proc/self/status NSpid: line has >1 value
 	extern bool g_parentInNonInitNs;
 
 	extern int          g_comFd;
@@ -250,8 +240,22 @@ namespace uba
 	extern SharedEvent* g_cancelEvent;
 	extern SharedEvent* g_readEvent;
 	extern SharedEvent* g_writeEvent;
+	extern int          g_sessionPid;
+	extern bool         g_isCancelled;
 
 	void SendStartProcess(u32 processId, u32 pid, bool success, u32 res);
+	void Shared_SendExit(u32 exitCode);
+
+	// MessageType_Init send + parse + post-init (table mappings, DirectoryTable adopt, env adoption). Driver for both LD_PRELOAD and the static stub.
+	// envp is used only on stub (no libc getenv); LD_PRELOAD passes ::environ but the implementation prefers libc getenv directly.
+	void Shared_Init(char** envp);
+
+	#if UBA_STUB_BUILD
+	class DirectoryTable;
+	class MemoryBlock;
+	// Stub-side placement-new into VariableMem (we have no operator new). Defined in UbaStaticStubCore.cpp.
+	DirectoryTable* StubAllocDirectoryTable(MemoryBlock& mb);
+	#endif
 
 	pid_t Shared_fork();
 }

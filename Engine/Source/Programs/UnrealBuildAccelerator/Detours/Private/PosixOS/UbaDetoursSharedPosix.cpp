@@ -3,12 +3,19 @@
 #include "UbaDetoursSharedPosix.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursFileMappingTable.h"
+#include "UbaBinaryReaderWriter.h"
+#include "UbaEvent.h"
 #include "UbaFileMapping.h"
+#include "UbaProcessStats.h"
 #include "UbaProtocol.h"
 #include "UbaStringBuffer.h"
 #include "UbaPathUtils.h"
+#include "UbaDetoursRealPosix.h"
 #if PLATFORM_LINUX
 #include "UbaLinuxRawSyscall.h"
+#endif
+#if PLATFORM_MAC
+#include <signal.h>
 #endif
 
 #include <errno.h>
@@ -168,11 +175,8 @@ namespace uba
 		if (n <= 0 || (size_t)n >= sizeof(procPath))
 			return nullptr;
 		char linkBuf[1024];
-		#if PLATFORM_LINUX
-		long rl = RawReadlinkat(procPath, linkBuf, sizeof(linkBuf) - 1);
-		#else
-		ssize_t rl = ::readlink(procPath, linkBuf, sizeof(linkBuf) - 1);
-		#endif
+		int err = 0;
+		long rl = Real_readlink(err, procPath, linkBuf, sizeof(linkBuf) - 1);
 		if (rl <= 0)
 			return nullptr;
 		linkBuf[rl] = 0;
@@ -815,24 +819,24 @@ namespace uba
 		if (g_parentInNonInitNs)
 		{
 			int childPidfd = -1;
-			long forkRet = uba_real_clone3_pidfd(&childPidfd);
+			long forkRet = Real_clone3_pidfd(&childPidfd);
 			if (forkRet < 0)
 			{
-				pid = uba_real_fork(); // clone3 unavailable — host waitpid will likely ECHILD
+				pid = (pid_t)Real_fork(); // clone3 unavailable — host waitpid will likely ECHILD
 			}
 			else
 			{
 				pid = (pid_t)forkRet;
 				if (pid > 0)
 				{
-					hostPid = uba_get_host_pid_from_pidfd(childPidfd);
-					uba_real_close(childPidfd);
+					hostPid = GetHostPidFromPidfd(childPidfd);
+					int err = 0; Real_close(err, childPidfd);
 				}
 			}
 		}
 		else
 		{
-			pid = uba_real_fork();
+			pid = (pid_t)Real_fork();
 		}
 
 		// Without this barrier bash sometimes fails to start downstream after fork.
@@ -840,14 +844,15 @@ namespace uba
 
 		if (pid == 0)
 		{
-			uba_real_prctl_pdeathsig();
+			Real_prctl_pdeathsig();
 
 			#if UBA_DEBUG_LOG_ENABLED
 			g_debugLogPath.Clear().Append(logFile);
-			g_debugFile = (FileHandle)uba_real_open(logFile.data, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
+			int err = 0;
+			g_debugFile = (FileHandle)Real_open(err, logFile.data, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
 			#endif
 
-			DEBUG_LOG(TC("FORKED pid: %i"), (int)uba_real_getpid());
+			DEBUG_LOG(TC("FORKED pid: %i"), Real_getpid());
 
 			// Inline parse of "<u64-uid>+<u32-offset>" — stub has no libc strtoul.
 			const char* plusIndex = comId.First('+');
@@ -891,8 +896,6 @@ namespace uba
 				return -1;
 			}
 
-			//uba_real_fcntl_setfd(g_comFd, FD_CLOEXEC); // Keep grandchildren from inheriting this fd.
-
 			g_messageMappingMem = rptr;
 			g_cancelEvent = ((SharedEvent*)rptr);
 			g_readEvent   = ((SharedEvent*)rptr) + 1;
@@ -931,5 +934,383 @@ namespace uba
 		}
 
 		return pid;
+	}
+
+	// PID-NS support. Both helpers parse /proc text via Real_open/Real_read/Real_close so they work identically in LD_PRELOAD and stub builds.
+
+	bool g_parentInNonInitNs = false;
+
+	u32 GetHostPidFromPidfd(int pidfd)
+	{
+		#if !PLATFORM_LINUX
+		(void)pidfd; return 0;
+		#else
+		if (pidfd < 0) return 0;
+
+		// Build "/proc/self/fdinfo/<pidfd>"
+		char path[32];
+		const char prefix[] = "/proc/self/fdinfo/";
+		u32 idx = 0;
+		for (u32 k = 0; k < sizeof(prefix) - 1; ++k) path[idx++] = prefix[k];
+		char tmp[12]; u32 t = 0;
+		int n = pidfd;
+		if (n == 0) { tmp[t++] = '0'; }
+		else { while (n > 0) { tmp[t++] = char('0' + (n % 10)); n /= 10; } }
+		while (t > 0) path[idx++] = tmp[--t];
+		path[idx] = 0;
+
+		int err = 0;
+		int fd = Real_open(err, path, O_RDONLY | O_CLOEXEC, 0);
+		if (fd < 0) return 0;
+		char buf[1024];
+		long r = Real_read(err, fd, buf, sizeof(buf) - 1);
+		Real_close(err, fd);
+		if (r <= 0) return 0;
+		buf[r] = 0;
+
+		const char* p = buf;
+		const char* end = buf + r;
+		while (p < end)
+		{
+			if (p[0] == 'N' && p + 6 <= end && p[1] == 'S' && p[2] == 'p' && p[3] == 'i' && p[4] == 'd' && p[5] == ':')
+			{
+				p += 6;
+				while (p < end && (*p == ' ' || *p == '\t')) ++p;
+				u32 hostPid = 0;
+				while (p < end && *p >= '0' && *p <= '9') { hostPid = hostPid * 10u + u32(*p - '0'); ++p; }
+				return hostPid;
+			}
+			while (p < end && *p != '\n') ++p;
+			if (p < end) ++p;
+		}
+		return 0;
+		#endif
+	}
+
+	bool CheckParentInNonInitPidNs()
+	{
+		#if !PLATFORM_LINUX
+		return false;
+		#else
+		int err = 0;
+		int fd = Real_open(err, "/proc/self/status", O_RDONLY | O_CLOEXEC, 0);
+		if (fd < 0) return false;
+		char buf[4096];
+		long r = Real_read(err, fd, buf, sizeof(buf) - 1);
+		Real_close(err, fd);
+		if (r <= 0) return false;
+		buf[r] = 0;
+
+		// Count tab-separated values after "NSpid:" — >1 means non-init NS.
+		const char* p = buf;
+		const char* end = buf + r;
+		while (p < end)
+		{
+			if (p + 6 <= end && p[0] == 'N' && p[1] == 'S' && p[2] == 'p' && p[3] == 'i' && p[4] == 'd' && p[5] == ':')
+			{
+				p += 6;
+				u32 valueCount = 0;
+				while (p < end && *p != '\n')
+				{
+					if (*p == ' ' || *p == '\t') { ++p; continue; }
+					if (*p >= '0' && *p <= '9') { ++valueCount; while (p < end && *p >= '0' && *p <= '9') ++p; continue; }
+					++p;
+				}
+				return valueCount > 1;
+			}
+			while (p < end && *p != '\n') ++p;
+			if (p < end) ++p;
+		}
+		return false;
+		#endif
+	}
+
+	// BinaryWriter(ProcessCommunication) + Flush — single implementation shared by LD_PRELOAD and the static stub via Real_kill / Real_exit_group.
+	constexpr u32 WritableMemSize = CommunicationMemSize - sizeof(SharedEvent) * 3;
+
+	BinaryWriter::BinaryWriter(ProcessCommunication)
+	{
+		m_begin = g_messageMappingMem;
+		m_pos   = m_begin;
+		m_end   = m_begin + WritableMemSize;
+
+		#if UBA_PROTOCOL_GUARD
+		WriteU32(0xdeadbeef);
+		#endif
+	}
+
+	BinaryReader BinaryWriter::Flush(bool waitOnResponse)
+	{
+		#if UBA_PROTOCOL_GUARD
+		if (BinaryReader(g_messageMappingMem, 0, WritableMemSize).ReadU32() != 0xdeadbeef)
+			Real_exit_group(2345);
+		#endif
+
+		g_writeEvent->Set();
+
+		if (!waitOnResponse)
+			return BinaryReader(nullptr, 0, 0);
+
+		TimerScope ts(g_stats.waitOnResponse);
+		while (true)
+		{
+			if (g_readEvent->IsSet(1000))
+				break;
+
+			// Non-init PID NS: host pid invisible, kill(_,0) always ESRCHes — skip the probe.
+			if (g_sessionPid > 0 && !g_parentInNonInitNs)
+			{
+				int err = 0;
+				if (Real_kill(err, g_sessionPid, 0) == -1 && err == ESRCH)
+				{
+					g_isCancelled = true;
+					Real_exit_group(1337);
+				}
+			}
+
+			if (g_cancelEvent && g_cancelEvent->IsSet(0))
+			{
+				g_isCancelled = true;
+				Real_exit_group(1339);
+			}
+		}
+
+		BinaryReader reader(g_messageMappingMem, 0, WritableMemSize);
+
+		#if UBA_PROTOCOL_GUARD
+		if (reader.ReadU32() != 0xbaadf00d)
+			Real_exit_group(2345);
+		BinaryWriter(g_messageMappingMem, 0, CommunicationMemSize).WriteU32(0xcafebabe);
+		#endif
+
+		m_begin = nullptr;
+		m_pos   = 0;
+		m_end   = nullptr;
+		return reader;
+	}
+
+	// Init driver — wire-format parse + table mapping + DirectoryTable adopt + env adoption. Shared between LD_PRELOAD's Init() and the stub's DetourCore.
+	// Mirror of HandleInit() in UbaProcess.cpp — field mismatch desynchronises the stream and every later RPC reads corrupt data.
+	void Shared_Init(char** envp)
+	{
+		#if !UBA_STUB_BUILD
+		extern bool g_isInitialized;
+		UBA_ASSERTF(!g_isInitialized, "Already initialized");
+		g_isInitialized = true;
+		#endif
+
+		bool trackInputs;
+		FileMappingHandle directoryTableHandle, mappedFileTableHandle, overlayTableHandle, directoryTableSnapshotHandle;
+		DirTableSize directoryTableSize;
+		u32 directoryTableCount, mappedFileTableSize, mappedFileTableCount, directoryTableSnapshotSize;
+		u64 directoryTableSnapshotAddress;
+		u16 vfsSize = 0;
+		const u8* vfsBytes = nullptr;
+		#if UBA_STUB_BUILD
+		char virtualApp[512];     u64 virtualAppLen     = 0; (void)virtualApp; (void)virtualAppLen; // g_virtualApplication intentionally NOT populated — see comment in else-branch below
+		char virtualWorkDir[512]; u64 virtualWorkDirLen = 0;
+		#endif
+
+		{
+			RPC_MESSAGE(Init, init);
+			BinaryReader reader = writer.Flush();
+
+			g_processId = reader.ReadU32();
+			g_isChild   = reader.ReadByte() != 0;
+			trackInputs = reader.ReadByte() != 0;
+			#if !UBA_STUB_BUILD
+			reader.ReadString(g_virtualApplication);
+			reader.ReadString(g_virtualWorkingDir);
+			#else
+			virtualAppLen     = reader.ReadString(virtualApp,     sizeof(virtualApp));
+			virtualWorkDirLen = reader.ReadString(virtualWorkDir, sizeof(virtualWorkDir));
+			#endif
+			u64 sharedMemoryAllocatorHandle = reader.ReadU64();
+			#if !UBA_STUB_BUILD
+			extern SharedMemoryAllocatorHandle g_sharedMemoryAllocator;
+			g_sharedMemoryAllocator = SharedMemoryAllocatorHandle::FromU64(sharedMemoryAllocatorHandle);
+			#else
+			(void)sharedMemoryAllocatorHandle; // stub doesn't allocate via the host
+			#endif
+			reader.ReadU64(); // permanent files memory handle (discarded)
+			directoryTableHandle          = FileMappingHandle::FromU64(reader.ReadU64());
+			directoryTableSize            = FromU64(reader.ReadU64());
+			directoryTableCount           = reader.ReadU32();
+			mappedFileTableHandle         = FileMappingHandle::FromU64(reader.ReadU64());
+			mappedFileTableSize           = reader.ReadU32();
+			mappedFileTableCount          = reader.ReadU32();
+			directoryTableSnapshotHandle  = FileMappingHandle::FromU64(reader.ReadU64());
+			directoryTableSnapshotAddress = reader.ReadU64();
+			directoryTableSnapshotSize    = reader.ReadU32();
+			overlayTableHandle            = FileMappingHandle::FromU64(reader.ReadU64());
+			vfsSize                       = reader.ReadU16();
+			if (vfsSize) vfsBytes = reader.GetPositionData();
+
+			DEBUG_LOG_PIPE(L"Init", L"");
+		}
+
+		// Unified getenv. Stub scans envp (no libc getenv); LD_PRELOAD uses libc but Shared_AdoptInheritedHandles also checks ::environ directly because libc's
+		// getenv cache can be empty at detour-init time on glibc — see the .inl for the fallback logic.
+		auto getenvImpl = [envp](const char* k) -> const char* {
+			#if UBA_STUB_BUILD
+			if (!envp || !k) return nullptr;
+			u32 keyLen = 0; while (k[keyLen]) ++keyLen;
+			for (u32 i = 0; envp[i]; ++i)
+			{
+				const char* e = envp[i];
+				u32 j = 0;
+				while (j < keyLen && e[j] && e[j] == k[j]) ++j;
+				if (j == keyLen && e[j] == '=') return e + j + 1;
+			}
+			return nullptr;
+			#else
+			(void)envp; return getenv(k);
+			#endif
+		};
+
+		// VFS overlays + pass-through roots BEFORE VirtualizePath — /proc/self/exe + dladdr + libclang resource-dir would otherwise resolve against the host tree.
+		if (u32 n = Shared_AdoptVfsEntries(getenvImpl))
+			DEBUG_LOG(TC("Adopted %u VFS overlay entr%s from UBA_VFS_OVERLAYS"), n, n == 1 ? TC("y") : TC("ies"));
+		if (u32 n = Shared_AdoptPassThroughRoots(getenvImpl))
+			DEBUG_LOG(TC("Adopted %u pass-through root(s) from UBA_PASSTHROUGH_ROOTS"), n);
+
+		#if !UBA_STUB_BUILD
+		// VFS bytes from the Init response (LD_PRELOAD-only — the stub adopts VFS entirely via UBA_VFS_OVERLAYS env).
+		if (vfsSize)
+		{
+			BinaryReader vfsReader((u8*)vfsBytes, 0, vfsSize);
+			PopulateVfs(vfsReader);
+		}
+
+		VirtualizePath(g_virtualApplication);
+		VirtualizePath(g_virtualWorkingDir);
+		VirtualizePath(g_exeDir);
+
+		UBA_ASSERTF(g_virtualApplicationDir.capacity > 0, "g_virtualApplicationDir.capacity > 0");
+		const char* lastSlash = strrchr(g_virtualApplication.data, '/');
+		UBA_ASSERTF(lastSlash, "Need fullpath for application (%s)", g_virtualApplication.data);
+		g_virtualApplicationDir.Append(g_virtualApplication.data, lastSlash - g_virtualApplication.data + 1);
+		if (g_virtualWorkingDir[g_virtualWorkingDir.count - 1] == PathSeparator)
+			g_virtualWorkingDir.Resize(g_virtualWorkingDir.count - 1);
+		setenv("PWD", g_virtualWorkingDir.data, 1);
+		g_virtualWorkingDir.EnsureEndsWithSlash();
+		if (g_runningRemote && g_virtualApplicationDir.StartsWith(g_exeDir)) // local-binary mode keeps dlopen on the host tree
+			g_isUsingLocalBinary = true;
+
+		// LogHeader: inlined here. /proc/self/cmdline is NUL-separated argv → replace NULs with spaces for the CmdLine line.
+		#if UBA_DEBUG_LOG_ENABLED
+		{
+			static StringBuffer<128 * 1024> cmdBuf;
+			cmdBuf.Clear();
+			int err = 0;
+			int fd = Real_open(err, "/proc/self/cmdline", O_RDONLY, 0);
+			if (fd != -1)
+			{
+				long n = Real_read(err, fd, cmdBuf.data, cmdBuf.capacity);
+				if (n > 0)
+				{
+					char* it = cmdBuf.data;
+					while (*it) { it += strlen(it); *it = ' '; ++it; }
+					cmdBuf.Resize(u32(it - cmdBuf.data - 1));
+				}
+				Real_close(err, fd);
+			}
+			LogHeader(cmdBuf);
+		}
+		#endif
+		#else
+		// Stub: manual workdir populate. g_virtualApplication is intentionally NOT populated — populating it crashes early-init Go compile edges
+		// (SIGSEGV in testfs.a / starlark_fmt.a / allowlists.a) even though the populate code is structurally identical to g_virtualWorkingDir's.
+		(void)vfsBytes;
+		{
+			auto& wd = g_virtualWorkingDir;
+			u32 n = (u32)virtualWorkDirLen;
+			if (n >= wd.capacity - 1) n = wd.capacity - 2;
+			for (u32 i = 0; i < n; ++i) wd.data[i] = virtualWorkDir[i];
+			wd.data[n] = 0;
+			wd.count = n;
+			if (n > 0 && wd.data[n - 1] != '/') { wd.data[n] = '/'; wd.data[n + 1] = 0; wd.count = n + 1; }
+		}
+		g_isUsingLocalBinary = true; // stub is the only detour layer in its process; no nesting
+		DEBUG_LOG(TC("ProcessId: %u"),       g_processId);
+		DEBUG_LOG(TC("WorkingDir: %s"),      g_virtualWorkingDir.data);
+		DEBUG_LOG(TC("ExeDir: %s"),          g_virtualApplicationDir.data);
+		DEBUG_LOG(TC("ExeDir (actual): %s"), g_exeDir.data);
+		DEBUG_LOG(TC("SystemTemp: %s"),      g_systemTemp.data);
+		if (g_rules) DEBUG_LOG(TC("Rules: %u"), g_rules->index); // stub can't link GetApplicationRules
+		DEBUG_LOG(TC("HostType: %s"),        g_runningRemote ? TC("Remote") : TC("Local"));
+		#endif
+
+		TimerScope ts2(g_stats.dirTable);
+		u8* directoryTableMem = FileMapping_MapFromHost(directoryTableHandle, DirTableMaxSize, 0, false, "DirTable");
+		u8* overlayTableMem   = FileMapping_MapFromHost(overlayTableHandle,   OverlayTableMaxSize, 0, false, "OverlayTable");
+
+		if (directoryTableSnapshotHandle.IsValid())
+		{
+			u8* snapshotMem = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(directoryTableSnapshotHandle, "FileTable"),
+													   directoryTableSnapshotSize, 0, MemoryMapType_CopyOnWrite,
+													   (void*)directoryTableSnapshotAddress, "FileTable");
+
+			RPC_MESSAGE(SnapshotDuplicated, init);
+			writer.Flush();
+			RPC_MESSAGE_END;
+
+			if (u64(snapshotMem) == directoryTableSnapshotAddress)
+			{
+				g_directoryTable = (DirectoryTable*)snapshotMem;
+				g_directoryTable->m_memory = directoryTableMem;
+				g_directoryTable->ParseDirectoryTable({directoryTableSize.main, 0});
+				DEBUG_LOG(TC("Using dir table snapshot with size %u"), g_directoryTable->m_memorySize);
+			}
+			else
+			{
+				DEBUG_LOG(TC("Failed to map snapshot (Needed address 0x%llx but got 0x%llx)"), directoryTableSnapshotAddress, u64(snapshotMem));
+			}
+		}
+
+		if (!g_directoryTable)
+		{
+			#if !UBA_STUB_BUILD
+			g_directoryTable = new DirectoryTable(g_memoryBlock);
+			#else
+			g_directoryTable = StubAllocDirectoryTable(g_memoryBlock);
+			#endif
+			g_directoryTable->Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
+		}
+		g_directoryTable->InitOverlay(overlayTableMem, directoryTableSize.overlay);
+		ts2.Leave();
+
+		TimerScope ts1(g_stats.fileTable);
+		u8* mappedFileTableMem = FileMapping_MapFromHost(mappedFileTableHandle, FileMappingTableMaxSize, 0, false, "FileTable");
+		g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
+		ts1.Leave();
+
+		#if !UBA_STUB_BUILD
+		if (trackInputs)
+			InitTrackInput();
+		TrackInput(g_virtualApplication);
+		LogVfsInfo();
+		#else
+		(void)trackInputs;
+		#endif
+
+		g_isDetouring = true;
+		DEBUG_LOG(TC("Detouring enabled"));
+
+		// UBA_INHERIT_HANDLES carries open-for-write fds the parent execve'd into us (bash-redirect fd-1-survives-execve).
+		if (u32 n = Shared_AdoptInheritedHandles(getenvImpl))
+			DEBUG_LOG(TC("Adopted %u inherited write handle(s) from UBA_INHERIT_HANDLES"), n);
+	}
+
+	// MessageType_Exit wire send. Fire-and-forget — host's HandleExit cleans up. Caller does the FD flush / stats fixup before invoking.
+	void Shared_SendExit(u32 exitCode)
+	{
+		g_stats.detoursMemory = g_memoryBlock.writtenSize;
+		RPC_MESSAGE(Exit, log)
+		writer.WriteU32(exitCode);
+		writer.WriteString(TC(""));
+		g_stats.Write(writer);
+		g_kernelStats.Write(writer);
+		writer.Flush(false);
 	}
 }

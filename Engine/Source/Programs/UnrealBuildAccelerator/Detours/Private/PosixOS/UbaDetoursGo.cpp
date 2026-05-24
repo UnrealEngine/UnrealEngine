@@ -77,9 +77,11 @@
 #if UBA_SUPPORTS_GO
 
 #include "UbaDetoursShared.h"
+#include "UbaDetoursSharedPosix.h"
 #include "UbaLinuxRawSyscall.h"
 #include <atomic>
 #include <elf.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
@@ -735,6 +737,104 @@ static void InstallGoSignalHandlers()
 // closest to rsp and rax furthest, plus a saved[0] alignment pad).
 //
 // Go's syscall.Syscall6 internal ABI: AX=trap, BX=a1, CX=a2, DI=a3, SI=a4,
+} // namespace uba
+
+// File-local externs into UbaDetoursFunctionsPosix.cpp (defined at global scope after `using namespace uba`). Used only by the GoHandle* bodies below.
+int  LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int flags, unsigned int mask, struct statx* statxbuf);
+int  Shared_DeleteFile(const char* funcName, const char* pathname);
+bool LdpreloadSnapshot(int fd, uba::u64& outSize, uba::u64& outLastWritten, uba::u32& outAttributes);
+
+namespace uba {
+
+// Real dirfds (not AT_FDCWD) fall through to raw syscall — no virtual path recoverable from a fd-backed dir.
+static inline bool GoHandlesPath(int dirfd, const char* path)
+{
+	if (!path || !*path) return false;
+	if (path[0] == '/')  return true;
+	return dirfd == AT_FDCWD;
+}
+
+static bool GoHandleOpenat(int dirfd, const char* path, int flags, int mode, long* result, int* errOut)
+{
+	if (!GoHandlesPath(dirfd, path))
+		return false;
+	int capturedErr = 0;
+	*result = Shared_open("openat(go)", path, flags, mode,
+		[&capturedErr](const char* realFile, int flg, int mod) -> int {
+			RawSyscallResult r = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)realFile, flg, mod);
+			if (r.r1 < 0 && r.r1 >= -4095) { capturedErr = (int)(-r.r1); return -1; }
+			return (int)r.r1;
+		});
+	*errOut = (*result < 0) ? capturedErr : 0;
+	return true;
+}
+
+static bool GoHandleNewfstatat(int dirfd, const char* path, struct stat* buf, int flags, long* result, int* errOut)
+{
+	if (!GoHandlesPath(dirfd, path))
+		return false;
+	// Raw syscall in the lambda — on goroutine threads FS points at Go's M, __errno_location() corrupts Go runtime.
+	int capturedErr = 0;
+	*result = Shared_stat("newfstatat(go)", path, buf,
+		[&capturedErr](const char* realPath, struct stat* outBuf) -> int {
+			RawSyscallResult r = RawSyscallDirect(SYS_newfstatat, AT_FDCWD, (long)realPath, (long)outBuf, 0);
+			if (r.r1 < 0 && r.r1 >= -4095) { capturedErr = (int)(-r.r1); return -1; }
+			return (int)r.r1;
+		});
+	*errOut = (*result < 0) ? capturedErr : 0;
+	return true;
+}
+
+static bool GoHandleStatx(int dirfd, const char* path, int flags, unsigned int mask, struct statx* statxbuf, long* result, int* errOut)
+{
+	if (!GoHandlesPath(dirfd, path))
+		return false;
+	// Force AT_FDCWD so LdpreloadStatx's FixPath resolves relatives against g_virtualWorkingDir.
+	*result = LdpreloadStatx("statx(go)", AT_FDCWD, path, flags, mask, statxbuf);
+	*errOut = (*result < 0) ? errno : 0;
+	return true;
+}
+
+static bool GoHandleUnlinkat(int dirfd, const char* path, int flags, long* result, int* errOut)
+{
+	if (flags & AT_REMOVEDIR)
+		return false; // directory removal — not a tracked file operation
+	if (!GoHandlesPath(dirfd, path))
+		return false;
+	*result = Shared_DeleteFile("unlinkat(go)", path);
+	*errOut = (*result < 0) ? errno : 0;
+	return true;
+}
+
+static bool GoHandleClose(int fd, long* result, int* errOut)
+{
+	// Only intercept tracked fds — Go opens its own sockets/pipes/stdio that we never registered.
+	{
+		SCOPED_READ_LOCK(g_fileHandlesLock, lock);
+		if (g_fileHandles.find(fd) == g_fileHandles.end())
+			return false;
+	}
+	*result = Shared_close("close(go)", fd, [fd]() {
+		RawSyscallResult r = RawSyscallDirect(SYS_close, fd, 0, 0);
+		if (r.r1 < 0 && r.r1 >= -4095) { errno = (int)(-r.r1); return -1; }
+		return (int)r.r1;
+	}, LdpreloadSnapshot);
+	*errOut = (*result < 0) ? errno : 0;
+	return true;
+}
+
+static bool GoHandleGetdents64(int fd, void* buf, unsigned int count, long* result, int* errOut)
+{
+	// Only intercept UBA-tracked dir fds (Shared_open's $d placeholder branch); others pass through to kernel getdents64.
+	int capturedErr = 0;
+	long r = Shared_getdents64("getdents64(go)", fd, buf, count, &capturedErr);
+	if (r < 0 && capturedErr == 0)
+		return false; // fd not a UBA-tracked dir; caller falls through
+	if (r < 0) { *result = -1; *errOut = capturedErr; }
+	else       { *result = r;  *errOut = 0;           }
+	return true;
+}
+
 // R8=a5, R9=a6.  Return: AX=r1, BX=r2, CX=err.  We write synthesized returns
 // back into saved[15]/saved[14]/saved[13] when handled and return 1; the asm
 // bridge restores them via the pop sequence and rets to Go's caller.  Returning

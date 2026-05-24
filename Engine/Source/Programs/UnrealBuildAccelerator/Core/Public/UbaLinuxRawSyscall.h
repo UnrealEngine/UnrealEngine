@@ -57,6 +57,13 @@ namespace uba
 		auto r = RawSyscallDirect(NR_READLINKAT, /*AT_FDCWD*/ -100, (long)path, (long)buf, (long)bufSize);
 		return r.r1; // negative on error (-errno), nonnegative on success
 	}
+
+	// Arity-keyed wrappers around RawSyscallDirect — discard the rdx component (only mattering for pipe/fork/etc. which write through pointers anyway).
+	// Compilers inline RawSyscallDirect into these so the generated code matches a hand-rolled syscall instruction.
+	inline long RawSyscall0(long num)                                                       { return RawSyscallDirect(num, 0, 0, 0).r1; }
+	inline long RawSyscall1(long num, long a)                                               { return RawSyscallDirect(num, a, 0, 0).r1; }
+	inline long RawSyscall3(long num, long a, long b, long c)                               { return RawSyscallDirect(num, a, b, c).r1; }
+	inline long RawSyscall6(long num, long a, long b, long c, long d, long e, long f)       { return RawSyscallDirect(num, a, b, c, d, e, f).r1; }
 }
 
 #endif
