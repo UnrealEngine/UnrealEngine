@@ -1803,13 +1803,7 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 		VisibilityLayer->SetLayerUsageDebugColor(FLinearColor(0, 0, 0, 0), /*bInModify =*/ false, /*InChangeType = */EPropertyChangeType::ValueSet);
 		VisibilityLayer->AddToRoot();
 	}
-
-	if (!HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject) && GetWorld() != nullptr)
-	{
-		FOnFeatureLevelChanged::FDelegate FeatureLevelChangedDelegate = FOnFeatureLevelChanged::FDelegate::CreateUObject(this, &ALandscapeProxy::OnFeatureLevelChanged);
-		FeatureLevelChangedDelegateHandle = GetWorld()->AddOnFeatureLevelChangedHandler(FeatureLevelChangedDelegate);
-	}
-#endif
+#endif // #if WITH_EDITOR
 
 	static uint32 FrameOffsetForTickIntervalInc = 0;
 	FrameOffsetForTickInterval = FrameOffsetForTickIntervalInc++;
@@ -1817,6 +1811,23 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 #if WITH_EDITORONLY_DATA
 	LandscapeProxies.Add(this);
 #endif
+}
+
+void ALandscapeProxy::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (UWorld* World = GetWorld())
+	{
+		if (!IsInAsyncLoadingThread() && !HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
+		{
+			FOnFeatureLevelChanged::FDelegate FeatureLevelChangedDelegate = FOnFeatureLevelChanged::FDelegate::CreateUObject(this, &ALandscapeProxy::OnFeatureLevelChanged);
+			// This needs to be called on the game thread. In the case of async loading, it will get called in PostLoad()
+			FeatureLevelChangedDelegateHandle = World->AddOnFeatureLevelChangedHandler(FeatureLevelChangedDelegate);
+		}
+	}
+#endif // #if WITH_EDITOR
 }
 
 #if WITH_EDITORONLY_DATA
@@ -4975,7 +4986,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UWorld* World = GetWorld();
 
-	// track feature level change to flush grass cache
 	if (World)
 	{
 		FOnFeatureLevelChanged::FDelegate FeatureLevelChangedDelegate = FOnFeatureLevelChanged::FDelegate::CreateUObject(this, &ALandscapeProxy::OnFeatureLevelChanged);

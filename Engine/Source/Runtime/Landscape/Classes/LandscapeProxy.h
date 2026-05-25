@@ -1058,6 +1058,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	virtual bool IsLevelBoundsRelevant() const override { return true; }
 
+	virtual void PostInitProperties() override;
 	virtual void FinishDestroy() override;
 
 #if WITH_EDITOR
