@@ -915,10 +915,7 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 	DynamicMeshComponent->EditMesh(DeformPreviewMeshFunc, EDynamicMeshComponentRenderUpdateMode::NoUpdate,
 		EDynamicMeshChangeType::DeformationEdit,
 		EDynamicMeshAttributeChangeFlags::VertexPositions | EDynamicMeshAttributeChangeFlags::NormalsTangents);
-	constexpr bool bNormals = true;
-	constexpr bool bColors = false;
-	constexpr bool bUVs = false;
-	DynamicMeshComponent->FastNotifyPositionsUpdated(bNormals, bColors, bUVs);
+
 	Delegates.OnPreviewMeshDeformedEvent.Broadcast();
 }
 
