@@ -313,14 +313,14 @@ void FDatasmithMaxMentalMaterialToUEPbr::Convert( TSharedRef< IDatasmithScene > 
 				// Ported FDatasmithMaterialExpressions::AddGlassNode to compute base color and opacity
 				float Ior = MaterialProperties.Ior;
 
-				IDatasmithMaterialExpression& Multiply09 = Multiply(Scalar(0.9), TransparencyExpressionRef);
+				IDatasmithMaterialExpression& Multiply09 = Multiply(Scalar(0.9f), TransparencyExpressionRef);
 
-				BaseOpacityExpression = &OneMinus(Desaturate(CalcIORComplex(Ior, 0, Multiply(Scalar(0.5), TransparencyExpressionRef), Multiply09)));
+				BaseOpacityExpression = &OneMinus(Desaturate(CalcIORComplex(Ior, 0, Multiply(Scalar(0.5f), TransparencyExpressionRef), Multiply09)));
 
 				Connect(PbrMaterialElement->GetRefraction(), Lerp(Scalar(1.0f), Scalar(MaterialProperties.Ior), Fresnel()));
 
 				// todo: may add Diffuse color into the mix to accomodate non-clear opacity
-				BaseColorExpression = &Multiply(Scalar(0.6), Power(Multiply09, Scalar(5.0))); 
+				BaseColorExpression = &Multiply(Scalar(0.6f), Power(Multiply09, Scalar(5.0f))); 
 			}
 			else
 			{
