@@ -20,55 +20,47 @@ namespace UE::Mutable::Private
 	template<typename T>
 	class TPassthroughObjectPtr
 	{
+		using ObjectType = T;
+		using VariantType = TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>;
+
 		friend FPassthroughObjectLoader;
 		template<class U> friend class TPassthroughObjectPtr;
 
 	public:
-		TPassthroughObjectPtr() : Resource(MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>())
+		TPassthroughObjectPtr()
+			: StableSnapshot(VariantType(TInPlaceType<PASSTHROUGH_ID>{}, PASSTHROUGH_ID_INVALID))
+			, Resource(MakeShared<VariantType>(StableSnapshot))
 		{
-			Resource->Set<PASSTHROUGH_ID>(PASSTHROUGH_ID_INVALID);
 		}
 		
-		TPassthroughObjectPtr(PASSTHROUGH_ID Id) : Resource(MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>())
-		{
-			Resource->Set<PASSTHROUGH_ID>(Id);
-		}
-
-		TPassthroughObjectPtr(T* Object) : Resource(MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>())
-		{
-			Resource->Set<TStrongObjectPtr<UObject>>(TStrongObjectPtr<UObject>(Object));
-		}
-
-		TPassthroughObjectPtr(const TPassthroughObjectPtr& Other) : Resource(Other.Resource)
+		TPassthroughObjectPtr(PASSTHROUGH_ID Id)
+			: StableSnapshot(VariantType(TInPlaceType<PASSTHROUGH_ID>{}, Id))
+			, Resource(MakeShared<VariantType>(StableSnapshot))
 		{
 		}
 
-		template<typename U>
-		TPassthroughObjectPtr(const TPassthroughObjectPtr<U>& Other) : Resource(Other.Resource)
+		TPassthroughObjectPtr(T* Object) 
+			: StableSnapshot(VariantType(TInPlaceType<TStrongObjectPtr<UObject>>{}, Object))
+			, Resource(MakeShared<VariantType>(StableSnapshot))
 		{
 		}
 
-		TPassthroughObjectPtr(TPassthroughObjectPtr&& Other) : Resource(Other.Resource)
+		TPassthroughObjectPtr(const TPassthroughObjectPtr& Other) = default;
+
+		template<typename OtherObjectType>
+		TPassthroughObjectPtr(const TPassthroughObjectPtr<OtherObjectType>& Other)
+			: StableSnapshot(Other.StableSnapshot)
+			, Resource(Other.Resource)
 		{
-			Other.Resource = MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>();
 		}
-		
-		TPassthroughObjectPtr& operator=(const TPassthroughObjectPtr& Other)
-		{
-			Resource = Other.Resource;
-			return *this;
-		}
-		
-		TPassthroughObjectPtr& operator=(TPassthroughObjectPtr&& Other)
-		{
-			Resource = Other.Resource;
-			Other.Resource = MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>();
-			return *this;
-		}
+
+		TPassthroughObjectPtr(TPassthroughObjectPtr&& Other) = default;
+		TPassthroughObjectPtr& operator=(const TPassthroughObjectPtr& Other) = default;
+		TPassthroughObjectPtr& operator=(TPassthroughObjectPtr&& Other) = default;
 
 		bool operator==(const TPassthroughObjectPtr& Other) const
 		{
-			return Resource.Get() == Other.Resource.Get();
+			return StableSnapshot == Other.StableSnapshot;
 		}
 
 		friend uint32 GetTypeHash(const TPassthroughObjectPtr& Object)
@@ -100,25 +92,32 @@ namespace UE::Mutable::Private
 
 		PASSTHROUGH_ID GetId() const
 		{
-			return Resource->Get<PASSTHROUGH_ID>(); 
+			if (StableSnapshot.IsType<PASSTHROUGH_ID>())
+			{
+				return StableSnapshot.Get<PASSTHROUGH_ID>();
+			}
+			
+			return PASSTHROUGH_ID_INVALID;
 		}
 
 		PASSTHROUGH_ID Reset()
 		{
 			PASSTHROUGH_ID Id = PASSTHROUGH_ID_INVALID; 
 			
-			if (Resource->IsType<PASSTHROUGH_ID>())
+			if (StableSnapshot.IsType<PASSTHROUGH_ID>())
 			{
-				Id = Resource->Get<PASSTHROUGH_ID>();
-				}
-			
-			Resource = MakeShared<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>>();
+				Id = StableSnapshot.Get<PASSTHROUGH_ID>();
+			}
+
+			StableSnapshot = VariantType(TInPlaceType<PASSTHROUGH_ID>{}, PASSTHROUGH_ID_INVALID);
+			Resource = MakeShared<VariantType>(StableSnapshot);
+
 			return Id; 
 		}
 		
 		bool IsValid() const
 		{
-			return Resource->IsType<TStrongObjectPtr<UObject>>() || Resource->Get<PASSTHROUGH_ID>() != PASSTHROUGH_ID_INVALID;
+			return StableSnapshot.IsType<TStrongObjectPtr<UObject>>() || StableSnapshot.Get<PASSTHROUGH_ID>() != PASSTHROUGH_ID_INVALID;
 		}
 		
 		explicit operator bool() const
@@ -127,9 +126,12 @@ namespace UE::Mutable::Private
 		}
 	
 	private:
-		TSharedRef<TVariant<TStrongObjectPtr<UObject>, PASSTHROUGH_ID>> Resource;
+		VariantType StableSnapshot;
+		TSharedRef<VariantType> Resource;
 	};	
-	
+
+
+
 	
 	class FPassthroughObjectLoader
 	{
