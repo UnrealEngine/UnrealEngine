@@ -19,6 +19,11 @@ namespace UE::UAF
 		// always have two chilren (sometimes one or the other may be null if it is inactive)
 		AddChild(nullptr);
 		AddChild(nullptr);
+		
+		AlphaValue = Desc.Alpha.GetValue(Context.GetVariablesOwner());
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", AlphaValue);
+
+		CreateChildren(Context);
 	}
 
 	FUAFAnimNodePtr FUAFTwoWayBlendNode::CreateChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* ChildData) const
@@ -27,16 +32,8 @@ namespace UE::UAF
 		{
 			FUAFAnimNodePtr NewChild = ChildData->CreateInstance(Context);
 			
-			if (bInitParamsSet)
-			{
-				if (IUAFAnimNodeTimeline* Timeline = NewChild->FindInterface<IUAFAnimNodeTimeline>())
+			if (Desc.bSyncPhase)
 				{
-					// if init params were set, then when constructing children initially, pass them through
-					Timeline->SetTimelineInitParams(InitParams);
-				}	
-			}
-			else if (Desc.bSyncPhase)
-			{
 				if (IUAFAnimNodeTimeline* Timeline = NewChild->FindInterface<IUAFAnimNodeTimeline>())
 				{
 					// when syncing phase, initialize child timelines to match the current phase.
@@ -49,23 +46,16 @@ namespace UE::UAF
 		return MakeAnimNode<FUAFNullPoseNode>(Context);
 	}
 
-	void FUAFTwoWayBlendNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+	void FUAFTwoWayBlendNode::CreateChildren(FUAFAnimGraphUpdateContext& Context)
 	{
-#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
-		const float PreviousAlphaValue = AlphaValue;
-#endif
-
-		AlphaValue = Desc.Alpha.GetValue(Context.GetVariablesOwner());
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", AlphaValue);
-
-		bool FirstChildActive = AlphaValue < 1;
-		bool SecondChildActive = AlphaValue > 0;
+		bool bFirstChildActive = AlphaValue < 1;
+		bool bSecondChildActive = AlphaValue > 0;
 
 		// create/destroy children based on AlphaValue (we could also have a mode where we pre-allocate children and never destroy them)
 		// Alpha <= 0 : only first child is non-null
 		// Alpha >= 1 : only second child is non-null
 		
-		if (FirstChildActive)
+		if (bFirstChildActive)
 		{
 			if (!GetChildAt(ChildAIndex))
 			{
@@ -80,7 +70,7 @@ namespace UE::UAF
 			}		
 		}
 		
-		if (SecondChildActive)
+		if (bSecondChildActive)
 		{
 			if (!GetChildAt(ChildBIndex))
 			{
@@ -94,11 +84,26 @@ namespace UE::UAF
 				SetChildAt(ChildBIndex, nullptr);
 			}		
 		}
-		
-		// clear init params flag after initial child creation (future created children  will sync to current state)
-		bInitParamsSet = false;
+	}
 
-		if (FirstChildActive && SecondChildActive)
+	void FUAFTwoWayBlendNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+#if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
+		const float PreviousAlphaValue = AlphaValue;
+#endif
+
+		if (!IsBlendingOut() || Desc.bUpdateAlphaOnBlendOut)
+		{
+			AlphaValue = Desc.Alpha.GetValue(Context.GetVariablesOwner());
+		}
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", AlphaValue);
+		
+		CreateChildren(Context);
+		
+		bool bFirstChildActive = GetChildAt(0).IsValid();
+		bool bSecondChildActive = GetChildAt(1).IsValid();
+
+		if (bFirstChildActive && bSecondChildActive)
 		{
 			// Both children active, setup post anim op
 			BlendAnimOp.SetInterpolationAlpha(AlphaValue);
@@ -121,10 +126,14 @@ namespace UE::UAF
 			if (!Context.GetTargetPhase(TargetPhase)) //  if TargetPhase is already set, a parent node is driving sync, and we don't have to
 			{
 				// we don't have to do any syncing when only one child is active
-				if (FirstChildActive && SecondChildActive)
+				if (bFirstChildActive && bSecondChildActive)
 				{
 					ComputePhaseVelocity(Context.GetDeltaTime());						
 					TimelineState.CurrentPhase += TimelineState.PhaseVelocity * Context.GetDeltaTime();
+					if (TimelineState.CurrentPhase < 0)
+					{
+						TimelineState.CurrentPhase += 1;
+					}
 					Context.SetTargetPhase(TimelineState.CurrentPhase);
 					bPushedTargetPhase = true;
 				}
@@ -291,8 +300,25 @@ namespace UE::UAF
 
 	void FUAFTwoWayBlendNode::SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InInitParams)
 	{
-		bInitParamsSet = true;
-		InitParams = InInitParams;
+		IUAFAnimNodeTimeline* TimelineA = nullptr;
+		IUAFAnimNodeTimeline* TimelineB = nullptr;
+		
+		GetChildTimelines(TimelineA, TimelineB);
+		if (TimelineA)
+		{
+			TimelineA->SetTimelineInitParams(InInitParams);
+		}
+		
+		if (TimelineB)
+		{
+			TimelineB->SetTimelineInitParams(InInitParams);
+		}
+		
+		if (InInitParams.Type == EUAFAnimNodeTimelineInitType::Phase)
+		{
+			TimelineState.CurrentPhase = InInitParams.Offset;
+		}
+			
 	}
 
 	FUAFAnimNodePtr FUAFTwoWayBlendDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const

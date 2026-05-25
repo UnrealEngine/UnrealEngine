@@ -23,7 +23,45 @@ float FUAFPhaseTrack::FindPhaseForTime(float Time, FUAFPhaseTrackCache& Cache) c
 	
 	return 0.0f;
 }
-
+	
+// modify next Time to be within the range of the animation's Sync Data
+// Loop, for looping sequences, clamp for non-looping
+float FUAFPhaseTrack::FitInTimeline(float Time) const
+{	
+	float FirstPointTime = Points[0].Time;
+	float LastPointTime = Points.Last().Time;
+		
+	if (bLooping)
+	{
+		// looping animations should have a key auto-added at time 0, and animation end
+		ensure(FMath::IsNearlyZero(FirstPointTime));
+			
+		if (Time > LastPointTime)
+		{
+			return Time - LastPointTime; 
+		}
+		else if (Time < 0)
+		{
+			return Time + LastPointTime;
+		}
+	}
+	else
+	{
+		// for non-looping animations, just clamp to the end of valid times
+		if (Time > LastPointTime)
+		{
+			return LastPointTime;
+		}
+		else if (Time < FirstPointTime)
+		{
+			return FirstPointTime;
+		}
+	}	
+	return Time;
+}
+	
+// This function gets the Phase value at the Current time, and the Phase value at the Current Time + DeltaTime
+// And from that, computes a Phase Velocity in Phase/Second	
 float FUAFPhaseTrack::GetPhaseVelocity(float CurrentTime, float DeltaTime, FUAFPhaseTrackCache& Cache) const
 {
 	int32 Index = FindIndexForTime(CurrentTime, Cache.LastMarkerIndex);
@@ -37,26 +75,34 @@ float FUAFPhaseTrack::GetPhaseVelocity(float CurrentTime, float DeltaTime, FUAFP
 		
 		float CurrentPhase = FMath::Lerp(Point1.Phase, Point2.Phase, (CurrentTime - Point1.Time) / (Point2.Time - Point1.Time));
 		
-		float NextTime = CurrentTime + DeltaTime;
-		float Duration = Points.Last().Time;
-		uint32 NextStartIndex = Cache.LastMarkerIndex;
+		float NextTime = FitInTimeline(CurrentTime + DeltaTime);
 		
-		if (NextTime > Duration)
-		{
-			// We have stepped past the end of the animation, loop time and phase, and set the search start index to 0
-			// todo: this is assuming the animation is looping... for non looping animations we should just base phase velocity on the last two sample points
-			NextTime = NextTime - Duration; 
-			CurrentPhase = CurrentPhase - (Points.Last().Phase - Points[0].Phase);
-			NextStartIndex = 0;
-		}
-		
-		int32 NextIndex = FindIndexForTime(NextTime, NextStartIndex);
+		// Now that we've clamped or wrapped time, look up the second sample
+		int32 NextIndex = FindIndexForTime(NextTime, Index);
 		
 		if (NextIndex != INDEX_NONE)
 		{
 			const FUAFPhaseTrackPoint& Point3 = Points[NextIndex];
 			const FUAFPhaseTrackPoint& Point4 = Points[NextIndex + 1];
 			float NextPhase = FMath::Lerp(Point3.Phase, Point4.Phase, (NextTime - Point3.Time) / (Point4.Time - Point3.Time));
+			
+			// unwrap phase
+			if (DeltaTime > 0)
+			{
+				while (CurrentPhase > NextPhase)
+				{
+					// need better math for this 
+					CurrentPhase --;
+				}
+			}
+			else
+			{
+				while (CurrentPhase < NextPhase)
+				{
+					// need better math for this 
+					CurrentPhase ++;
+				}
+			}
 		
 			return (NextPhase - CurrentPhase) / DeltaTime;
 		}
@@ -65,10 +111,19 @@ float FUAFPhaseTrack::GetPhaseVelocity(float CurrentTime, float DeltaTime, FUAFP
 	return 1.0f;
 }
 
-float FUAFPhaseTrack::FindNextTimeForPhase(float Phase, FUAFPhaseTrackCache& Cache) const
+float FUAFPhaseTrack::FindNextTimeForPhase(float &InOutPhase, bool bReverse, FUAFPhaseTrackCache& Cache) const
 {
-	float TargetPhase = Phase;
-	int32 Index = FindNextIndexForPhase(Phase, Cache.LastMarkerIndex, TargetPhase); // probably get rid of this wrapper
+	float TargetPhase = InOutPhase;
+	int32 Index = INDEX_NONE;
+	
+	if (bReverse)
+	{
+		Index = FindPrevIndexForPhase(InOutPhase, Cache.LastMarkerIndex, TargetPhase);
+	}
+	else
+	{
+		Index = FindNextIndexForPhase(InOutPhase, Cache.LastMarkerIndex, TargetPhase);
+	}
 	
 	if (Index != INDEX_NONE)
 	{
@@ -76,7 +131,9 @@ float FUAFPhaseTrack::FindNextTimeForPhase(float Phase, FUAFPhaseTrackCache& Cac
 		const FUAFPhaseTrackPoint& Point2 = Points[Index + 1];
 		
 		Cache.LastMarkerIndex = Index;
-		return FMath::Lerp(Point1.Time, Point2.Time, (TargetPhase - Point1.Phase) / (Point2.Phase - Point1.Phase));
+		float Weight = (TargetPhase - Point1.Phase) / (Point2.Phase - Point1.Phase);
+		InOutPhase = FMath::Lerp(Point1.Phase, Point2.Phase, Weight);
+		return FMath::Lerp(Point1.Time, Point2.Time, Weight);
 	}
 	
 	return 0.0f;
@@ -95,85 +152,58 @@ int32 FUAFPhaseTrack::FindIndexForTime(float Time, uint32 StartIndex) const
 			StartIndex = 0;
 		}
 		
-		uint32 Index = StartIndex;
-		if (Points[Index].Time < Time )
+		// todo: will want a reverse search here for negative playback rates for performance reasons (but this one should still work)
+		for (uint32 i=0;i<NumPoints;i++)
 		{
-			// search forwards from Start Index
-			for (; Index < NumPoints-1; Index++)
+			uint32 Index = (StartIndex +i) % NumPoints;
+			
+			if (Index != NumPoints-1) // the time comparison should never pass for the last index, but explicitly exclude it anyway
 			{
-				uint32 NextIndex = Index + 1;
-				// This check already includes implicitly a check like "if (Points[Index.Time] < Time)"
-				// because we would have returned last time through the loop if that were false
-				if (Points[NextIndex].Time >= Time)
+				uint32 NextIndex = (StartIndex+i+1) % NumPoints;
+				if (Points[Index].Time <= Time  && Points[NextIndex].Time >= Time)
 				{
 					return Index;
 				}
-			}		
-		}
-		else
-		{
-			// search backwards from Start Index
-			for (; Index > 1; Index--)
-			{
-				uint32 NextIndex = Index - 1;
-				// This check already includes implicitly a check like "if (Points[Index.Time] >= Time)"
-				// because we would have returned last time through the loop if that were false
-				if (Points[NextIndex].Time < Time)
-				{
-					return Index;
-				}
-			}		
-		}
+			}
+		}	
+
 	}
 	
 	return INDEX_NONE;
 }
 
-int32 FUAFPhaseTrack::FindIndexForAbsolutePhase(float Phase, uint32 StartIndex) const
+// Returns the Index where Phase is found between Points[Index] and Points[Index+1]
+// SearchDirection: +1 to search forwards, -1 to search backwards
+int32 FUAFPhaseTrack::FindIndexForAbsolutePhase(float Phase, uint32 StartIndex, int SearchDirection) const
 {
-	uint32 NumPoints = Points.Num();
+	int32 SignedStartIndex = StartIndex;
+	int32 NumPoints = Points.Num();
+	if (SignedStartIndex >= NumPoints)
+	{
+		SignedStartIndex = 0;
+	}
+	
 	if (ensure(NumPoints > 1))
 	{
-		if (StartIndex >= NumPoints)
+		for (int32 i=0;i<NumPoints;i++)
 		{
-			StartIndex = 0;
-		}
-		
-		uint32 Index = StartIndex;
-		if (Points[Index].Phase < Phase )
-		{
-			// search forwards from Start Index
-			for (; Index < NumPoints-1; Index++)
+			uint32 Index = FMath::WrapExclusive(SignedStartIndex + i*SearchDirection, 0, NumPoints);
+			
+			if (Index != NumPoints-1) // the phase comparison should never pass for the last index, but explicitly exclude it anyway
 			{
-				uint32 NextIndex = Index + 1;
-				// This check already includes implicitly a check like "if (Points[Index.Time] < Time)"
-				// because we would have returned last time through the loop if that were false
-				if (Points[NextIndex].Phase >= Phase)
+				uint32 NextIndex = FMath::WrapExclusive(SignedStartIndex + i*SearchDirection + 1, 0, NumPoints);
+				if (Points[Index].Phase <= Phase  && Points[NextIndex].Phase >= Phase)
 				{
 					return Index;
 				}
-			}		
-		}
-		else
-		{
-			// search backwards from Start Index
-			for (; Index > 1; Index--)
-			{
-				uint32 NextIndex = Index - 1;
-				// This check already includes implicitly a check like "if (Points[Index.Time] >= Time)"
-				// because we would have returned last time through the loop if that were false
-				if (Points[NextIndex].Phase < Phase)
-				{
-					return Index;
-				}
-			}		
-		}
+			}
+		}		
 	}
 	
 	return INDEX_NONE;
 }
 	
-// Forwards playback direction search (todo: backwards playback version)
+// Forwards playback direction search
 int32 FUAFPhaseTrack::FindNextIndexForPhase(float Phase, uint32 StartIndex, float& TargetPhase) const
 {
 	uint32 NumPoints = Points.Num();
@@ -194,24 +224,76 @@ int32 FUAFPhaseTrack::FindNextIndexForPhase(float Phase, uint32 StartIndex, floa
 		
 		// take the fractional part of the target phase, and add it to the integer part of the starting sample's phase.
 		TargetPhase = CurrentIntegerPhase + TargetFractionalPhase;
-		if (TargetPhase < CurrentPhase)
-		{
+		if (TargetPhase < CurrentPhase)		{
 			// Add one if it comes out below the current phase (if the fractional part of Phase was smaller than the fractional part of Phase)
-			TargetPhase +=1; // todo: positive playback direction assumption
+			TargetPhase += 1.0f; // todo: positive playback direction assumption
 		}
 		
-		// if the target phase we computed is larger than the maximum phase in our data, then strip the integer part out, we will loop around to the start
+		// if the target phase we computed is larger than the maximum phase in our data, loop around to the start
+		// todo: remove looping assumption (non-looping animations should return invalid phase when out of range)
 		if (TargetPhase > Points.Last().Phase)
 		{
 			TargetPhase = TargetFractionalPhase;
-			Index = 0; // wrap around starting search index, so we start from the beginning (otherwise FindIndexForAbsolutePhase will search backwards from the end)
+			if (TargetPhase < Points[0].Phase)
+			{
+				TargetPhase += 1.0f;
+			}
+			// also wrap search start index
+			Index = 0;
 		}
 			
-		return FindIndexForAbsolutePhase(TargetPhase, Index);
+		return FindIndexForAbsolutePhase(TargetPhase, Index, 1);
 	}
 	
 	return INDEX_NONE;
 }
+	
+// Reverse playback direction search
+int32 FUAFPhaseTrack::FindPrevIndexForPhase(float Phase, uint32 StartIndex, float& TargetPhase) const
+{
+	uint32 NumPoints = Points.Num();
+	if (ensure(NumPoints > 1))
+	{
+		if (StartIndex >= NumPoints-1)
+		{
+			StartIndex = 0;
+		}
+		
+		uint32 Index = StartIndex;
+		
+		float TargetFractionalPhase = FMath::Fractional(Phase);
+		
+		float CurrentPhase = Points[Index+1].Phase;
+		float CurrentFractionalPhase = FMath::Fractional(CurrentPhase);
+		float CurrentIntegerPhase = CurrentPhase - CurrentFractionalPhase;
+		
+		// take the fractional part of the target phase, and add it to the integer part of the starting sample's phase.
+		TargetPhase = CurrentIntegerPhase + TargetFractionalPhase;
+		if (TargetPhase > CurrentPhase)
+		{
+			// Remove one if it comes out above the current phase (if the fractional part of Phase was larger than the fractional part of Phase)
+			TargetPhase -= 1.0f;
+		}
+		
+		// if the target phase we computed is smaller than the minimum phase in our data, then wrap it around to the absolute phase value on the other side
+		// todo: remove looping assumption (non-looping animations should return invalid phase when out of range)
+		if (TargetPhase < Points[0].Phase)
+		{
+			TargetPhase = FMath::Floor(Points.Last().Phase) + TargetFractionalPhase;
+			if (TargetPhase > Points.Last().Phase)
+			{
+				TargetPhase -= 1.0f;
+			}
+			// also wrap search start index
+			Index = Points.Num() - 2;
+		}
+			
+		return FindIndexForAbsolutePhase(TargetPhase, Index, -1);
+	}
+	
+	return INDEX_NONE;
+}
+
 
 
 #if WITH_EDITORONLY_DATA
@@ -295,7 +377,7 @@ void UUAFSynchronizationData::BuildSyncData(UUAFSynchronizationSettings* Setting
 	
 		if (Sequence->bLoop && PhaseTrack.Points.Num() >= 2)
 		{
-			// for looping sequences interpolate a start/end phase marker based on the last/first markers.
+			PhaseTrack.bLooping = true;
 		
 			if (PhaseTrack.Points[0].Time > 0)
 			{
@@ -309,6 +391,14 @@ void UUAFSynchronizationData::BuildSyncData(UUAFSynchronizationSettings* Setting
 			
 				PhaseTrack.Points.Add({Duration, EndPhase, FName("End")});
 				PhaseTrack.Points.Insert({0, FMath::Fractional(EndPhase), FName("Start")}, 0);
+				
+				if (PhaseTrack.Points[0].Phase > PhaseTrack.Points[1].Phase)
+				{
+					for (int i=1;i<PhaseTrack.Points.Num(); i++)
+					{
+						PhaseTrack.Points[i].Phase += 1.0f;						
+					}
+				}
 			}
 		}
 	

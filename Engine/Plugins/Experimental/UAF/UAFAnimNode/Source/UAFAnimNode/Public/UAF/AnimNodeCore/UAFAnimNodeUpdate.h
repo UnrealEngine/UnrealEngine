@@ -79,13 +79,13 @@ namespace UE::UAF
 		UE_API void PopPlayRate();
 
 		// Sets a Target Phase todo: probably this needs some sort of Phase Id for multi phase support
-		void SetTargetPhase(float TargetPhase);
+		UE_API void SetTargetPhase(float TargetPhase);
 
 		// Clears Target Phase
-		void ClearTargetPhase();
+		UE_API void ClearTargetPhase();
 
 		// Gets the Target Phase returning true if one has been set, and false otherwise
-		bool GetTargetPhase(float& OutTargetPhase) const;
+		UE_API bool GetTargetPhase(float& OutTargetPhase) const;
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 		// Invalidates any interface cache that traversed through the specified node

@@ -98,7 +98,7 @@ namespace UE::UAF
 
 		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Asset", DecompressAnimOp.GetAnimSequence());
 
-		float DeltaTime;
+		float DeltaTime = GraphContext.GetDeltaTime();
 		float TargetPhase;
 		if (GraphContext.GetTargetPhase(TargetPhase))
 		{
@@ -106,12 +106,23 @@ namespace UE::UAF
 			{
 				const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
 				
-				float Time = SyncTrack.FindNextTimeForPhase(TargetPhase, SyncCache);
+				float Time = SyncTrack.FindNextTimeForPhase(TargetPhase, DeltaTime < 0,SyncCache);
 				
-				if (Time < DecompressAnimOp.GetCurrentTime())
+				if (DeltaTime > 0)
 				{
-					// assume we looped (todo: output loop state from FindNextTimeForPhase, and handle negative playback rate)
-					Time = Time + DecompressAnimOp.GetDuration();
+					if (Time < DecompressAnimOp.GetCurrentTime())
+					{
+						// assume we looped (todo: output loop state from FindNextTimeForPhase, and handle negative playback rate)
+						Time = Time + DecompressAnimOp.GetDuration();
+					}
+				}
+				else
+				{
+					if (Time > DecompressAnimOp.GetCurrentTime())
+					{
+						// assume we looped (todo: output loop state from FindNextTimeForPhase, and handle negative playback rate)
+						Time = Time - DecompressAnimOp.GetDuration();
+					}
 				}
 				
 				DeltaTime = Time - DecompressAnimOp.GetCurrentTime();
@@ -141,7 +152,6 @@ namespace UE::UAF
 		}
 		else
 		{
-			DeltaTime = GraphContext.GetDeltaTime();
 			DecompressAnimOp.AdvanceTime(DeltaTime);
 			
 			if (SyncData)
@@ -249,8 +259,8 @@ namespace UE::UAF
 			if (SyncData)
 			{
 				const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
-				float StartTime = SyncTrack.FindNextTimeForPhase(InitParams.Offset, SyncCache);
 				CurrentPhase = InitParams.Offset;
+				float StartTime = SyncTrack.FindNextTimeForPhase(CurrentPhase, false, SyncCache);
 				DecompressAnimOp.SetCurrentTime(StartTime);
 			}
 			else

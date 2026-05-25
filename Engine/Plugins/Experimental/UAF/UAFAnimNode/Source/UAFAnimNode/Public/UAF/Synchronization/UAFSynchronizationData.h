@@ -106,7 +106,7 @@ struct FUAFPhaseTrack
 		
 	float FindPhaseForTime(float Time, FUAFPhaseTrackCache& Cache) const;
 	float GetPhaseVelocity(float CurrentTime, float DeltaTime, FUAFPhaseTrackCache& Cache) const;
-	float FindNextTimeForPhase(float Phase, FUAFPhaseTrackCache& Cache) const;
+	float FindNextTimeForPhase(float &InOutPhase, bool bReverse, FUAFPhaseTrackCache& Cache) const;
 
 	// Phase Identifier (from FPhaseTypeDescription::PhaseId)
 	UPROPERTY(Category=Properties, VisibleAnywhere)
@@ -116,10 +116,14 @@ struct FUAFPhaseTrack
 	UPROPERTY(Category=Properties, VisibleAnywhere)
 	TArray<FUAFPhaseTrackPoint> Points;
 	
+	UPROPERTY(Category=Properties, VisibleAnywhere)
+	bool bLooping = false;
 private:
+	float FitInTimeline(float Time) const;
 	int32 FindIndexForTime(float Time, uint32 StartIndex) const;
-	int32 FindIndexForAbsolutePhase(float Phase, uint32 StartIndex) const;
+	int32 FindIndexForAbsolutePhase(float Phase, uint32 StartIndex, int SearchDirection = 1) const;
 	int32 FindNextIndexForPhase(float Phase, uint32 StartIndex, float& OutTargetPhase) const;
+	int32 FindPrevIndexForPhase(float Phase, uint32 StartIndex, float& TargetPhase) const;
 };
 
 // All Sync data for a particular AnimSequence.  One Phase track per Phase Type included in the Anim Sequence (based on which Markers it contains)

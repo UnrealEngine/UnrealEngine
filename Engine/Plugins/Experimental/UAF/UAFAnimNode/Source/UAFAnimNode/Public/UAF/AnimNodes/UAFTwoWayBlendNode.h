@@ -34,6 +34,9 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = "Node")
 		FBindableFloat Alpha;
 		
+		UPROPERTY(EditAnywhere, Category = "Node")
+		bool bUpdateAlphaOnBlendOut = false;
+		
 		// Should keep children in sync with Phase Synchronization
 		UPROPERTY(EditAnywhere, Category = "Node")
 		bool bSyncPhase = true;
@@ -48,7 +51,7 @@ namespace UE::UAF
 	{
 	public:
 		UE_API FUAFTwoWayBlendNode(FUAFAnimGraphUpdateContext& Context, const FUAFTwoWayBlendDesc& InData);
-		
+
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		
 #if UAF_TRACE_ENABLED
@@ -76,16 +79,15 @@ namespace UE::UAF
 		static constexpr int32 ChildAIndex = 0;
 		static constexpr int32 ChildBIndex = 1;
 		
+		void CreateChildren(FUAFAnimGraphUpdateContext& Context);
 		FUAFAnimNodePtr CreateChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* ChildData) const;
 		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 
 		FUAFBlendTwoAnimOp BlendAnimOp;
-		FUAFAnimNodeTimelineInitParams InitParams;
 		FUAFAnimNodeTimelineState TimelineState;
 		const FUAFTwoWayBlendDesc& Desc;
 		
 		float AlphaValue = 0.0f;
-		bool bInitParamsSet = false;
 		bool bPushedTargetPhase = false;
 	};
 }
