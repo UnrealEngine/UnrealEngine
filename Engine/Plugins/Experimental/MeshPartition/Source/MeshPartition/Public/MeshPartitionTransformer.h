@@ -24,17 +24,17 @@ struct FTransformer;
 
 struct FTransformerUnit
 {
-	AActor* Section = nullptr;
+	TWeakObjectPtr<AActor> Section;
 	TSharedPtr<const MeshPartition::FMeshData> MeshData;
 	bool bShouldRecomputeNormals = false;
 	bool bShouldRecomputeTangents = false;
 };
 
 /** Construct a transformer unit from a section actor and its mesh data. */
-inline FTransformerUnit MakeTransformerUnit(AActor* InSection, TSharedPtr<const FMeshData> InMesh, bool bInRecomputeNormals = true, bool bInRecomputeTangents = true)
-{
-	return FTransformerUnit{InSection, MoveTemp(InMesh), bInRecomputeNormals, bInRecomputeTangents};
-}
+UE_API FTransformerUnit MakeTransformerUnit(AActor* InSection, TSharedPtr<const FMeshData> InMesh, bool bInRecomputeNormals = true, bool bInRecomputeTangents = true);
+
+/** Resolve the section actor from a transformer unit. */
+UE_API AActor* GetSectionChecked(const FTransformerUnit& InTransformerUnit);
 
 struct FTransformerContext
 {
