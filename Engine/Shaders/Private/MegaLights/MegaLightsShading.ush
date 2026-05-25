@@ -51,6 +51,7 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 			}
 
 			LightData.Color *= GetVolumetricCloudShadowFactor(TranslatedWorldPosition, ForwardLightIndex, LightData);
+			LightData.Color *= GetDirectionalLightPerPixelTransmittance(TranslatedWorldPosition, ForwardLightIndex, LightData);
 
 			if (LightMask > 0)
 			{
@@ -122,6 +123,7 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 #else // INPUT_TYPE == INPUT_TYPE_GBUFFER || INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
 	LightData.Color *= GetVolumetricCloudShadowFactor(TranslatedWorldPosition, ForwardLightIndex, LightData);
+	LightData.Color *= GetDirectionalLightPerPixelTransmittance(TranslatedWorldPosition, ForwardLightIndex, LightData);
 
 	return GetDynamicLightingSplit(
 		TranslatedWorldPosition, CameraVector, Material.GBuffer, AmbientOcclusion,

@@ -232,7 +232,9 @@ float3 GetMegaLightsVolumeLighting(
 			LightingScale *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 		}
 
-		Lighting += LightData.Color * LightFunctionColor * CombinedAttenuation * LightingScale;
+		const float3 LightTransmittanceColor = GetDirectionalLightPerPixelTransmittance(TranslatedWorldPosition, ForwardLightIndex, LightData);
+
+		Lighting += LightData.Color * LightFunctionColor * CombinedAttenuation * LightingScale * LightTransmittanceColor;
 	}
 
 	return Lighting;

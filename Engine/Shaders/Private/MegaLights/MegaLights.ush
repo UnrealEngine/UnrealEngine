@@ -88,6 +88,7 @@ bool IsTexturedLightTileType(uint TileType)
 
 #define USE_CLOUD_TRANSMITTANCE 1
 #include "../VolumetricCloudCommon.ush"
+#include "../SkyAtmosphereCommon.ush"
 
 #if !PLATFORM_SUPPORTS_REAL_TYPES
 	#define half3x2 float3x2
@@ -419,6 +420,7 @@ float SmoothFalloffMask(float X, float Treshold)
 	return Mask;
 }
 
+int bDirectionalLightPerPixelTransmittanceEnabled;
 int bCloudShadowEnabled;
 int SelectedForwardDirectionalLightIndex;
 
@@ -431,5 +433,18 @@ float GetVolumetricCloudShadowFactor(float3 TranslatedWorldPosition, int Forward
 		return lerp(1.0f, GetCloudVolumetricShadow(TranslatedWorldPosition, CloudShadowmapTranslatedWorldToLightClipMatrix, CloudShadowmapFarDepthKm, CloudShadowmapTexture, CloudShadowmapSampler, UnusedOpticalDepth), CloudShadowmapStrength);
 	}
 #endif
+	return 1.0f;
+}
+
+float3 GetDirectionalLightPerPixelTransmittance(float3 TranslatedWorldPosition, int ForwardLightIndex, FDeferredLightData LightData)
+{
+	if (bDirectionalLightPerPixelTransmittanceEnabled && SelectedForwardDirectionalLightIndex == ForwardLightIndex && !LightData.bRadialLight)
+	{
+		const float3 PlanetCenterToWorldPos = (TranslatedWorldPosition - View.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
+
+		return GetAtmosphereTransmittance(
+			PlanetCenterToWorldPos, LightData.Direction, View.SkyAtmosphereBottomRadiusKm, View.SkyAtmosphereTopRadiusKm,
+			View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
+	}
 	return 1.0f;
 }

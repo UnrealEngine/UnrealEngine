@@ -1687,11 +1687,13 @@ void FMegaLightsViewContext::SetupStageOne(
 			const FLightSceneInfo* LightSceneInfo = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy->GetLightSceneInfo();
 			MegaLightsParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, Scene, View, LightSceneInfo, MegaLightsParameters.CloudShadow);
 			MegaLightsParameters.SelectedForwardDirectionalLightIndex = View.ForwardLightingResources.SelectedForwardDirectionalLightIndex;
+			MegaLightsParameters.bDirectionalLightPerPixelTransmittanceEnabled = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy->GetPerPixelTransmittanceEnabled() ? 1 : 0;
 		}
 		else
 		{
 			MegaLightsParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, nullptr, View, nullptr, MegaLightsParameters.CloudShadow);
 			MegaLightsParameters.SelectedForwardDirectionalLightIndex = INDEX_NONE;
+			MegaLightsParameters.bDirectionalLightPerPixelTransmittanceEnabled = 0;
 		}
 
 		// If editor is disabled then we don't have a valid cursor position and have to force it to the center of the screen
