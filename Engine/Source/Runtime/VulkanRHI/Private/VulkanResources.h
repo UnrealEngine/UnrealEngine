@@ -267,6 +267,7 @@ protected:
 	friend class FVulkanComputePipeline;
 	friend class FVulkanShaderFactory;
 	friend class FVulkanShaderObjectManager;
+	friend class FVulkanGenericPlatform;
 };
 
 /** This represents a vertex shader that hasn't been combined with a specific declaration to create a bound shader. */

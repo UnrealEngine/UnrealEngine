@@ -15,6 +15,7 @@ class FVulkanRenderTargetLayout;
 struct FGfxPipelineDesc;
 class FVulkanPhysicalDeviceFeatures;
 class FVulkanCommandBuffer;
+class FVulkanShader;
 
 enum EShaderPlatform : uint16;
 enum class EGpuVendorId : uint32;
@@ -167,5 +168,7 @@ public:
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_DEVICE_KHR; }
 
-	static void OnCreateGfxPipelineCrash(struct FCrashContextExtendedWriter& Writer, bool bIsPrecache) {}
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
+#endif
 };
