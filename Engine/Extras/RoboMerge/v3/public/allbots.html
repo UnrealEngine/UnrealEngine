@@ -56,7 +56,8 @@
 				})));
 			},
 			error: function(xhr, error, status) {
-				window.location = window.origin + "/login?redirect=/allbots";
+				const dest = encodeURIComponent(location.pathname + location.search);
+				window.location = window.origin + "/login?redirect=" + dest;
 			}
 		})
 	</script>

@@ -5,6 +5,7 @@ import {marked} from 'marked';
 import * as querystring from 'querystring';
 import { Arg, readProcessArgs } from '../common/args';
 import { ContextualLogger } from '../common/logger';
+import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
 import { OperationReturnType } from './ipc';
 import { postToRobomergeAlerts } from './notifications';
@@ -153,8 +154,6 @@ export class RoboServer {
 			this.server.addFileMapping('/login', 'login.html', {secureOnly: true})
 		}
 
-		this.server.addFileMapping('/allbots', 'allbots.html')
-
 		// Visual-only mock pages under /mocks/. These serve canned data so the
 		// dashboard, skip, stomp, and trackchange flows can be evaluated for
 		// correctness without putting a live server into a specific state.
@@ -214,12 +213,17 @@ class RoboWebApp implements AppInterface {
 		this.webAppLogger = parentLogger.createChild('WebApp')
 	}
 
-	@SecureHandler('GET', '/', {filetype: 'text/html'}) 
+	@SecureHandler('GET', '/', {filetype: 'text/html'})
 	indexPage() {
 		return readUtf8File('public/index.html')
 	}
 
-	@SecureHandler('GET', '/trackchange/*', {filetype: 'text/html'}) 
+	@SecureHandler('GET', '/allbots', {filetype: 'text/html'})
+	allBotsPage() {
+		return readUtf8File('public/allbots.html')
+	}
+
+	@SecureHandler('GET', '/trackchange/*', {filetype: 'text/html'})
 	async trackChange(clStr: string) {
 		if (!this.authData) {
 			throw new Error('Secure call but no auth data?')
@@ -238,11 +242,12 @@ class RoboWebApp implements AppInterface {
 		}
 		const query = `/trackchange?${params.toString()}`
 
+		const swarmURL = PerforceContext.getServerConfig()?.swarmURL
 		const template = await readUtf8File('public/trackchange.html')
-		return Mustache.render(template, {cl, query})
+		return Mustache.render(template, {cl, query, swarmURL})
 	}
 
-	@SecureHandler('GET', '/trackchange/*/*', {filetype: 'text/html'}) 
+	@SecureHandler('GET', '/trackchange/*/*', {filetype: 'text/html'})
 	async trackChangeOnServer(serverId: string, clStr: string) {
 		if (!this.authData) {
 			throw new Error('Secure call but no auth data?')
@@ -266,11 +271,12 @@ class RoboWebApp implements AppInterface {
 		}
 		const query = `/trackchange?${params.toString()}`
 
+		const swarmURL = PerforceContext.getServerConfig(serverId)?.swarmURL
 		const template = await readUtf8File('public/trackchange.html')
-		return Mustache.render(template, {cl, query})
+		return Mustache.render(template, {cl, query, swarmURL})
 	}
 
-	@SecureHandler('GET', '/trackchange') 
+	@SecureHandler('GET', '/trackchange')
 	getTrackedChanges() {
 		if (!this.authData) {
 			throw new Error('Secure call but no auth data?')
@@ -849,14 +855,7 @@ class RoboWebApp implements AppInterface {
 			}
 
 			if (!this.authData) {
-				let redirectString = this.request.url.pathname
-				if (this.request.url.search) {
-					redirectString = `${redirectString}${this.request.url.search}`
-				}
-
-				return {statusCode: 302, message: 'Must log in', headers: [
-					['Location', `/login?redirect=${encodeURIComponent(redirectString)}`]
-				]}
+				return this.loginRedirect()
 			}
 		}
 		else if (ENVIRONMENT.devMode) {
@@ -867,14 +866,7 @@ class RoboWebApp implements AppInterface {
 				}
 
 				if (!this.authData) {
-					let redirectString = this.request.url.pathname
-					if (this.request.url.search) {
-						redirectString = `${redirectString}${this.request.url.search}`
-					}
-
-					return {statusCode: 302, message: 'Must log in', headers: [
-						['Location', `/login?redirect=${encodeURIComponent(redirectString)}`]
-					]}
+					return this.loginRedirect()
 				}
 			}
 			else {
@@ -900,6 +892,18 @@ class RoboWebApp implements AppInterface {
 
 		// fine, carry on
 		return null
+	}
+
+	private loginRedirect() {
+		let redirectString = this.request.url.pathname
+		if (this.request.url.search) {
+			redirectString = `${redirectString}${this.request.url.search}`
+		}
+		return {statusCode: 302, message: 'Must log in', headers: [
+			['Location', `/login?redirect=${encodeURIComponent(redirectString)}`],
+			['Cache-Control', 'no-store'],
+			['Pragma', 'no-cache']
+		] as [string, string][]}
 	}
 
 	private sendMessage(msg: string, args?: any[]): OperationReturnType | Promise<OperationReturnType> {

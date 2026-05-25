@@ -26,8 +26,11 @@ $(async () => {
 	const $oktaForm = $('.login-form .okta-form');
 	const $oktaError = $('#okta-login-error');
 
-	// Preserve any hash from URL on login page load
-	if (window.location.hash) {
+	// Preserve any hash from URL on login page load.
+	// Skip Okta's own implicit-flow response hash (#access_token=..., #id_token=...)
+	if (window.location.hash
+		&& typeof isOktaAuthHash === 'function'
+		&& !isOktaAuthHash(window.location.hash)) {
 		try {
 			sessionStorage.setItem('robomerge_auth_hash', window.location.hash);
 		} catch (e) {

@@ -7,9 +7,20 @@
  * COMMON FUNCTIONS *
  ********************/
 
-// Hash preservation for authentication flow
+// Hash preservation for authentication flow.
+function isOktaAuthHash(hash) {
+	if (!hash) return false;
+	const body = hash[0] === '#' ? hash.slice(1) : hash;
+	// Strip the leading '?' if Okta returned response_mode=fragment with a
+	// query-style payload (rare, but valid per the spec).
+	const params = new URLSearchParams(body[0] === '?' ? body.slice(1) : body);
+	return params.has('access_token') || params.has('id_token')
+		|| params.has('code') || params.has('state')
+		|| params.has('error') || params.has('error_description');
+}
+
 function preserveHashForAuth() {
-	if (window.location.hash) {
+	if (window.location.hash && !isOktaAuthHash(window.location.hash)) {
 		try {
 			sessionStorage.setItem('robomerge_auth_hash', window.location.hash);
 		} catch (e) {
@@ -490,8 +501,13 @@ function generateRobomergeHeader(createSignedInUserDiv = true) {
 		
 		let logOutButton = $('<button id="log-out" class="btn btn-xs btn-warning">Sign out</button>')
 		logOutButton.click(function() {
-			document.cookie = 'auth=; path=; redirect_to=;';
-			document.cookie = 'signedOut=true;';
+			// Each document.cookie assignment sets one cookie; everything after
+			// the first ';' is parsed as attributes. Clearing a cookie requires
+			// an expired date AND must match the path it was set with.
+			document.cookie = 'auth=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/;';
+			document.cookie = 'redirect_to=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/;';
+			// signedOut must be path=/ so login.js can read it after redirect.
+			document.cookie = 'signedOut=true; path=/;';
 			window.location.href = '/login';
 		})
 		loggedInUser.append(logOutButton)

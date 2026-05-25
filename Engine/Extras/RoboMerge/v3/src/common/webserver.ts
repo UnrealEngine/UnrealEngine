@@ -40,9 +40,11 @@ export function ensureRegExp(route: RegExp | string) {
 
 const COOKIE_REGEX = /\s*(.*?)=(.*)/
 export function getCookie(cookies: string[], name: string) {
+	// Skip empty values: browsers can carry multiple cookies of the same name
+	// at different paths 
 	for (const cookieKV of cookies) {
 		const match = cookieKV.match(COOKIE_REGEX)
-		if (match && match[1].toLowerCase() === name.toLowerCase()) {
+		if (match && match[1].toLowerCase() === name.toLowerCase() && match[2] !== '') {
 			return match[2]
 		}
 	}
