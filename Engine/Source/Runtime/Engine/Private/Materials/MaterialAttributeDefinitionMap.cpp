@@ -533,7 +533,7 @@ FText FMaterialAttributeDefinitionMap::GetAttributeOverrideForMaterialInLock(con
 	case MP_Anisotropy:
 		return LOCTEXT("Anisotropy", "Anisotropy");
 	case MP_Normal:
-		CustomPinNames.Add({ MSM_Hair, LOCTEXT("Tangent", "Tangent").ToString() });
+		CustomPinNames.Add({ MSM_Hair, LOCTEXT("HairTangent", "Hair Tangent").ToString() });
 		return FText::FromString(GetPinNameFromShadingModelFieldInLock(Material->GetShadingModels(), CustomPinNames,
 			LOCTEXT("Normal", "Normal").ToString()));
 	case MP_Tangent:
