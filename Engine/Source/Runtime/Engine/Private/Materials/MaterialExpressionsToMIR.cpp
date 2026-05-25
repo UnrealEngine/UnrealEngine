@@ -4557,7 +4557,18 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 			continue;
 		}
 
-		Em.Output(i + 1, Em.Subscript(Prototype, AttributeIndex));
+		FValueRef SlotValue = Em.Subscript(Prototype, AttributeIndex);
+
+		// Custom output slots are intentionally left null by FEmitter::Aggregate so CustomAttributesBitmask
+		// tracks which slots were explicitly assigned. That null leaks through Subscript here as an invalid
+		// FValueRef, which would cause Em.Output to skip binding, and any downstream reader to error.
+		// Mirror the legacy behavior and fall back to the attribute default.
+		if (!SlotValue.IsValid() && Prototype.IsValid())
+		{
+			SlotValue = Em.ConstantAttributeDefault(Aggregate->Attributes[AttributeIndex]);
+		}
+
+		Em.Output(i + 1, SlotValue);
 	}
 }
 
