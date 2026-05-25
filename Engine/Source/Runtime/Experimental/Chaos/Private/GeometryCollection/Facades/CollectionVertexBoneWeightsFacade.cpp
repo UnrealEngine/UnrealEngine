@@ -62,7 +62,17 @@ namespace GeometryCollection::Facades
 		BoneIndicesAttribute.Add();
 		BoneWeightsAttribute.Add();
 		KinematicWeightAttribute.AddAndFill(0.0f);
-		SkeletalMeshAttribute.Add();
+
+		// SkeletalMesh is Dataflow editor-time scratch and must not persist: it holds
+		// TObjectPtr<UObject>, which a base FArchive (e.g. the DDC cooker's FMemoryWriter)
+		// cannot serialize. Drop any legacy persistent entry first so the re-Add lands
+		// with bSaved=false.
+		if (SkeletalMeshAttribute.IsPersistent())
+		{
+			SkeletalMeshAttribute.Remove();
+		}
+		SkeletalMeshAttribute.Add(ManageArrayAccessor::EPersistencePolicy::KeepExistingPersistence);
+
 		GeometryLODAttribute.Add();
 		
 		if (!BoneIndicesAttribute.IsValid())

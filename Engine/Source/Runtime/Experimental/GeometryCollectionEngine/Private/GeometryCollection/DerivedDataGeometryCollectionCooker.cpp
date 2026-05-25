@@ -65,7 +65,7 @@ bool FDerivedDataGeometryCollectionCooker::Build(TArray<uint8>& OutData)
 
 const TCHAR* FDerivedDataGeometryCollectionCooker::GetVersionString() const
 {
-	const TCHAR* VersionString = TEXT("3162920A8AD047C1B4E498CB16681696");
+	const TCHAR* VersionString = TEXT("315169AFDF0046FBB2A69B70E42378E9");
 	return VersionString;
 }
 
