@@ -117,6 +117,7 @@ Name | Description
 `target` | `string`<br>The target to query
 `outcomes` | [JobStepOutcome](#jobstepoutcome-enum)`[]`<br>Whether to match a job that produced warnings
 `commitTag` | `string`<br>Finds the last commit with this tag
+`default` | `boolean`<br>Whether this query should be the default selection in the dashboard dropdown
 
 ## JobStepOutcome (Enum)
 
@@ -255,6 +256,8 @@ Name | Description
 `initialAgentType` | `string`<br>Initial agent type to parse the buildgraph script on
 `submitNewChange` | `string`<br>Path to a file within the stream to submit to generate a new changelist for jobs
 `submitDescription` | `string`<br>Description for new changelists
+`showLatestChange` | `boolean`<br>Whether to show the "Latest Change" option in the change dropdown on the dashboard. Defaults to true.
+`allowFreeformChange` | `boolean`<br>Whether to allow freeform changelist number entry in the change dropdown on the dashboard. Defaults to true.
 `defaultChange` | [ChangeQueryConfig](#changequeryconfig)`[]`<br>Default change to build at. Each object has a condition parameter which can evaluated by the server to determine which change to use.
 `arguments` | `string[]`<br>Fixed arguments for the new job
 `parameters` | [TemplateTextParameterConfig](#templatetextparameterconfig)/[TemplateListParameterConfig](#templatelistparameterconfig)/[TemplateBoolParameterConfig](#templateboolparameterconfig)`[]`<br>Parameters for this template
