@@ -3281,11 +3281,35 @@ FoldingRule MergeBinaryOpSelect(spv::Op opcode) {
             context->get_def_use_mgr()->GetDef(rhs->GetSingleWordInOperand(0));
       }
     }
+
+	// UE Change Begin: Fix the creation of OpSelect with scalar condition
+	// but vector lhs/rhs, which is not permitted in SPIRV before 1.4
+    uint32_t cond_id = non_const->GetSingleWordInOperand(0);
+    analysis::TypeManager* type_mgr = context->get_type_mgr();
+    if (analysis::Vector* result_vec_ty =
+            type_mgr->GetType(inst->type_id())->AsVector()) {
+      Instruction* cond_inst = context->get_def_use_mgr()->GetDef(cond_id);
+      if (analysis::Type* cond_ty = type_mgr->GetType(cond_inst->type_id())) {
+        if (!cond_ty->AsVector()) {
+          analysis::Bool bool_ty;
+          analysis::Vector bool_vec_ty(&bool_ty,
+                                       result_vec_ty->element_count());
+          uint32_t bool_vec_type_id =
+              type_mgr->GetTypeInstruction(&bool_vec_ty);
+          std::vector<uint32_t> ids(result_vec_ty->element_count(), cond_id);
+          cond_id = ir_builder.AddCompositeConstruct(bool_vec_type_id, ids)
+                        ->result_id();
+        }
+      }
+    }
+
     inst->SetOpcode(spv::Op::OpSelect);
-    inst->SetInOperands(
-        {{SPV_OPERAND_TYPE_ID, {non_const->GetSingleWordInOperand(0)}},
+    inst->SetInOperands({{SPV_OPERAND_TYPE_ID, {cond_id}},
          {SPV_OPERAND_TYPE_ID, {lhs->result_id()}},
          {SPV_OPERAND_TYPE_ID, {rhs->result_id()}}});
+    // UE Change End: Fix the creation of OpSelect with scalar condition
+    // but vector lhs/rhs, which is not permitted in SPIRV before 1.4
+
     return true;
   };
 }
