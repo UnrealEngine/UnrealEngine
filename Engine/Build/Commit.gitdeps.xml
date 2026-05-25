@@ -90231,6 +90231,7 @@
     <File Name="Engine/Plugins/Experimental/LiveLinkOpenVR/Source/ThirdParty/OpenVR/OpenVRv1_5_17/lib/osx32/libopenvr_api.dylib" Hash="b3ad63462013d8de74a61983f70d05cbcc8cad6f" />
     <File Name="Engine/Plugins/Experimental/LiveLinkOpenVR/Source/ThirdParty/OpenVR/OpenVRv1_5_17/lib/win64/openvr_api.lib" Hash="7aef007373e50c5534eb2b1dd28020d8f2b7c1f1" />
     <File Name="Engine/Plugins/Experimental/MLflow/Content/Python/Lib/MLflow_v2.20.2.tps" Hash="2d7dad39cf8f693577657f44e37460d32bb73f67" />
+    <File Name="Engine/Plugins/Experimental/MassCharacters/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/MediaStream/Content/MediaStreamComponentMaterial.uasset" Hash="9b92ae4ba1b047edd5e4da88ac103d2896d69eb1" />
     <File Name="Engine/Plugins/Experimental/MediaStream/Resources/Icons/MediaStream.svg" Hash="1ce7745c6cdfb985d36b6303df8c9a20214b41ff" />
     <File Name="Engine/Plugins/Experimental/MeshModelingToolsetExp/Content/Curves/ContrastAdjustmentCurve.uasset" Hash="50f12ad1a066c6761995b5b29dcc3b659c452144" />
