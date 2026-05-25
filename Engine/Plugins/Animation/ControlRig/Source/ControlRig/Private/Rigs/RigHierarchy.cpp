@@ -9234,53 +9234,57 @@ void URigHierarchy::CleanupInvalidCaches()
 		}
 	};
 
-	FRigHierarchyStorage& HierarchyStorage = GetRigHierarchyStorage();
-	const FHierarchyElementsArray& HierarchyForCacheValidationElements = HierarchyForCacheValidation->GetElements();
+	FRigHierarchyStorage& ValidationStorage = HierarchyForCacheValidation->GetRigHierarchyStorage();
 
-	// mark all elements' initial as dirty where needed
-	for(int32 ElementIndex = 0; ElementIndex < HierarchyForCacheValidationElements.Num(); ElementIndex++)
+	// Phase 1: operate entirely on the validation copy -- iterate its elements, check and
+	// mark dirty in its storage. ValidationStorage starts as an exact copy of HierarchyStorage
+	// so NeedsCheck gives the same result; all writes stay in the validation copy, leaving
+	// HierarchyStorage unmodified so Phase 3 can read the real hierarchy's dirty state.
+	const FHierarchyElementsArray& ValidationElements = HierarchyForCacheValidation->GetElements();
+	for(int32 ElementIndex = 0; ElementIndex < ValidationElements.Num(); ElementIndex++)
 	{
-		FRigBaseElement* BaseElement = HierarchyForCacheValidationElements[ElementIndex];
+		FRigBaseElement* BaseElement = ValidationElements[ElementIndex];
 		if(FRigControlElement* ControlElement = Cast<FRigControlElement>(BaseElement))
 		{
-			if(Local::NeedsCheck(HierarchyStorage, ControlElement->GetOffsetDirtyState().Initial))
+			if(Local::NeedsCheck(ValidationStorage, ControlElement->GetOffsetDirtyState().Initial))
 			{
-				MarkElementTransformDirty(HierarchyStorage, ControlElement, ERigTransformStorageType::Offset, ERigTransformType::InitialGlobal);
+				MarkElementTransformDirty(ValidationStorage, ControlElement, ERigTransformStorageType::Offset, ERigTransformType::InitialGlobal);
 			}
 
-			if(Local::NeedsCheck(HierarchyStorage, ControlElement->GetDirtyState().Initial))
+			if(Local::NeedsCheck(ValidationStorage, ControlElement->GetDirtyState().Initial))
 			{
-				MarkElementTransformDirty(HierarchyStorage, ControlElement, ERigTransformStorageType::Pose, ERigTransformType::InitialGlobal);
+				MarkElementTransformDirty(ValidationStorage, ControlElement, ERigTransformStorageType::Pose, ERigTransformType::InitialGlobal);
 			}
 
-			if(Local::NeedsCheck(HierarchyStorage, ControlElement->GetShapeDirtyState().Initial))
+			if(Local::NeedsCheck(ValidationStorage, ControlElement->GetShapeDirtyState().Initial))
 			{
-				MarkElementTransformDirty(HierarchyStorage, ControlElement, ERigTransformStorageType::Shape, ERigTransformType::InitialGlobal);
+				MarkElementTransformDirty(ValidationStorage, ControlElement, ERigTransformStorageType::Shape, ERigTransformType::InitialGlobal);
 			}
 			continue;
 		}
 
 		if(FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(BaseElement))
 		{
-			if(Local::NeedsCheck(HierarchyStorage, MultiParentElement->GetDirtyState().Initial))
+			if(Local::NeedsCheck(ValidationStorage, MultiParentElement->GetDirtyState().Initial))
 			{
-				MarkElementTransformDirty(HierarchyStorage, MultiParentElement, ERigTransformStorageType::Pose, ERigTransformType::InitialLocal);
+				MarkElementTransformDirty(ValidationStorage, MultiParentElement, ERigTransformStorageType::Pose, ERigTransformType::InitialLocal);
 			}
 			continue;
 		}
 
 		if(FRigTransformElement* TransformElement = Cast<FRigTransformElement>(BaseElement))
 		{
-			if(Local::NeedsCheck(HierarchyStorage, TransformElement->GetDirtyState().Initial))
+			if(Local::NeedsCheck(ValidationStorage, TransformElement->GetDirtyState().Initial))
 			{
-				MarkElementTransformDirty(HierarchyStorage, TransformElement, ERigTransformStorageType::Pose, ERigTransformType::InitialGlobal);
+				MarkElementTransformDirty(ValidationStorage, TransformElement, ERigTransformStorageType::Pose, ERigTransformType::InitialGlobal);
 			}
 		}
 	}
 
-	// recompute 
+	// recompute
 	HierarchyForCacheValidation->ComputeAllTransforms();
 
+	FRigHierarchyStorage& HierarchyStorage = GetRigHierarchyStorage();
 	const FHierarchyElementsArray& Elements = GetElements();
 
 	// we need to check the elements for integrity (global vs local) to be correct.
@@ -9294,7 +9298,7 @@ void URigHierarchy::CleanupInvalidCaches()
 			
 			if(Local::NeedsCheck(HierarchyStorage, ControlElement->GetOffsetDirtyState().Initial))
 			{
-				const FTransform CachedGlobalTransform = OtherControlElement->GetOffsetTransform().Get(HierarchyStorage, ERigTransformType::InitialGlobal);
+				const FTransform CachedGlobalTransform = ControlElement->GetOffsetTransform().Get(HierarchyStorage, ERigTransformType::InitialGlobal);
 				const FTransform ComputedGlobalTransform = HierarchyForCacheValidation->GetControlOffsetTransform(OtherControlElement, ERigTransformType::InitialGlobal);
 
 				if(!FRigComputedTransform::Equals(ComputedGlobalTransform, CachedGlobalTransform, 0.01f))
