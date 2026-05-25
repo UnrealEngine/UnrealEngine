@@ -2235,7 +2235,9 @@ static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextur
 		FValueRef MipValue;
 		if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
 		{
-			MipValue = Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue));
+			MipValue = Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue);
+			// Legacy translator coerces the MipValue input to MCT_Float1 so do the same in compatibility profile.
+			MipValue = Em.IsCompatibilityProfile() ? Em.CastToScalar(MipValue) : Em.CheckIsScalar(MipValue);
 		}
 
 		switch (Expr->MipValueMode)
@@ -3360,7 +3362,9 @@ static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMateria
 	FValueRef MipValueRef;
 	if (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
 	{
-		MipValueRef = Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue));
+		MipValueRef = Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue);
+		// Legacy translator coerces the MipValue input to MCT_Float1 so do the same in compatibility profile.
+		MipValueRef = Em.IsCompatibilityProfile() ? Em.CastToScalar(MipValueRef) : Em.CheckIsScalar(MipValueRef);
 	}
 
 	// For Derivative mode the explicit DDX/DDY inputs are evaluated once and shared across both attribute channels.
