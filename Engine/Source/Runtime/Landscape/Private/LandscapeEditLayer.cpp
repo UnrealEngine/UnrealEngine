@@ -37,7 +37,7 @@ void ULandscapeEditLayerBase::SetAlphaForTargetType(ELandscapeToolTargetType InT
 
 	FProperty* AlphaProperty = GetAlphaPropertyForTargetType(InType);
 	check(AlphaProperty != nullptr);
-	BroadcastOnLayerDataChanged(FName(AlphaProperty->GetName()), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, InChangeType);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(AlphaProperty, InChangeType), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
 float ULandscapeEditLayerBase::GetAlphaForTargetType(ELandscapeToolTargetType InType) const
@@ -116,7 +116,9 @@ void ULandscapeEditLayerBase::SetGuid(const FGuid& InGuid, bool bInModify)
 		Guid = InGuid;
 	}
 
-	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, Guid), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
+	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, Guid));
+	check(Property != nullptr);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
 const FGuid& ULandscapeEditLayerBase::GetGuid() const
@@ -143,7 +145,9 @@ void ULandscapeEditLayerBase::SetName(FName InName, bool bInModify)
 		LayerName = InName;
 	}
 
-	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, LayerName), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
+	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, LayerName));
+	check(Property != nullptr);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
 FName ULandscapeEditLayerBase::GetName() const
@@ -164,7 +168,9 @@ void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify)
 		bVisible = bInVisible;
 	}
 
-	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, bVisible), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
+	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, bVisible));
+	check(Property != nullptr);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
 bool ULandscapeEditLayerBase::IsVisible() const
@@ -185,7 +191,9 @@ void ULandscapeEditLayerBase::SetLocked(bool bInLocked, bool bInModify)
 		bLocked = bInLocked;
 	}
 	
-	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, bLocked), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
+	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, bLocked));
+	check(Property != nullptr);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
 bool ULandscapeEditLayerBase::IsLocked() const
@@ -209,7 +217,9 @@ bool ULandscapeEditLayerBase::RemoveAndCopyWeightmapAllocationLayerBlend(TObject
 		bHasValueChanged = true;
 	}
 
-	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, WeightmapLayerAllocationBlend), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
+	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, WeightmapLayerAllocationBlend));
+	check(Property != nullptr);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 
 	// return true if and only if RemoveAndCopy returns true
 	return bHasValueChanged;
@@ -233,7 +243,9 @@ void ULandscapeEditLayerBase::AddOrUpdateWeightmapAllocationLayerBlend(TObjectPt
 		}
 	}
 
-	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, WeightmapLayerAllocationBlend), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
+	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, WeightmapLayerAllocationBlend));
+	check(Property != nullptr);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
 const TMap<TObjectPtr<ULandscapeLayerInfoObject>, bool>& ULandscapeEditLayerBase::GetWeightmapLayerAllocationBlend() const
@@ -260,24 +272,24 @@ void ULandscapeEditLayerBase::SetWeightmapLayerAllocationBlend(const TMap<TObjec
 		}
 	}
 
-	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, WeightmapLayerAllocationBlend), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
+	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, WeightmapLayerAllocationBlend));
+	check(Property != nullptr);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged);
 }
 
 void ULandscapeEditLayerBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
-
 	// Currently, every property requires a landscape update but this could be specialized per property to avoid unnecessary updates when new properties are added
-	BroadcastOnLayerDataChanged(MemberPropertyName, /*bInUserTriggered = */true, /* bRequiresLandscapeUpdate =*/ true, /*bHasValueChanged =*/true, PropertyChangedEvent.ChangeType);
+	BroadcastOnLayerDataChanged(PropertyChangedEvent, /*bInUserTriggered = */true, /* bRequiresLandscapeUpdate =*/ true, /*bHasValueChanged =*/true);
 }
 
 void ULandscapeEditLayerBase::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	BroadcastOnLayerDataChanged(/*InPropertyName = */NAME_None, /*bInUserTriggered = */false, /*bInRequiresLandscapeUpdate =*/ true, /*bInHasValueChanged = */true, /*InChangeType = */EPropertyChangeType::ValueSet);
+	BroadcastOnLayerDataChanged(FPropertyChangedEvent(/*InProperty = */nullptr), /*bInUserTriggered = */false, /*bInRequiresLandscapeUpdate =*/ true, /*bInHasValueChanged = */true);
 }
 
 bool ULandscapeEditLayerBase::CanEditChange(const FProperty* InProperty) const
@@ -318,16 +330,9 @@ void ULandscapeEditLayerBase::PostLoad()
 	SetFlags(RF_Transactional);
 }
 
-void ULandscapeEditLayerBase::BroadcastOnLayerDataChanged(FName InPropertyName, bool bInUserTriggered, bool bInRequiresLandscapeUpdate, bool bInHasValueChanged, EPropertyChangeType::Type InChangeType)
+void ULandscapeEditLayerBase::BroadcastOnLayerDataChanged(const FPropertyChangedEvent& InPropertyChangeEvent, bool bInUserTriggered, bool bInRequiresLandscapeUpdate, bool bInHasValueChanged)
 {
-	FProperty* Property = nullptr;
-	if (InPropertyName != NAME_None)
-	{
-		Property = FindFProperty<FProperty>(GetClass(), InPropertyName);
-		check(Property != nullptr);
-	}
-
-	FOnLandscapeEditLayerDataChangedParams OnLayerDataChangedParams(FPropertyChangedEvent(Property, InChangeType));
+	FOnLandscapeEditLayerDataChangedParams OnLayerDataChangedParams(InPropertyChangeEvent);
 	OnLayerDataChangedParams.bUserTriggered = bInUserTriggered;
 	OnLayerDataChangedParams.bRequiresLandscapeUpdate = bInRequiresLandscapeUpdate;
 	OnLayerDataChangedParams.bHasValueChanged = bInHasValueChanged;
