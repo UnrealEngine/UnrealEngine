@@ -81,14 +81,16 @@ TArray<UStaticMesh*> FFarFieldTransformer::CreateStaticMeshes(MeshPartition::FTr
 		   	
 	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
 	{
-		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || !ensure(TransformerUnit.Section != nullptr))
+		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+
+		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || !ensure(Section != nullptr))
 		{
 			// Still add nullptr to preserve 1-1 num between TransformerUnits and StaticMeshes
 			Results.Add(nullptr);
 			continue;
 		}
-		   	
-		if (UStaticMesh* StaticMesh = MeshPartition::EditorUtils::CreateStaticMesh(TransformerUnit.Section, TEXT("FarFieldStaticMesh")))
+
+		if (UStaticMesh* StaticMesh = MeshPartition::EditorUtils::CreateStaticMesh(Section, TEXT("FarFieldStaticMesh")))
 		{
 			StaticMesh->SetInternalFlags(EInternalObjectFlags::Async);
 			Results.Add(StaticMesh);
@@ -157,8 +159,9 @@ void FFarFieldTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerConte
 	for (int32 Index = 0; Index < InTransformerContext.TransformerUnits.Num(); ++Index)
 	{
 		const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[Index];
+		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
 
-		if (!ensure(TransformerUnit.Section != nullptr) || !ensure(Index < FarFieldMeshes.Num()))
+		if ((Section == nullptr) || !ensure(Index < FarFieldMeshes.Num()))
 		{
 			continue;
 		}
@@ -173,9 +176,9 @@ void FFarFieldTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerConte
 									   Object->ClearInternalFlags(EInternalObjectFlags::Async);
 								   });
 		}
-				
+
 		FMeshDescription* MeshDescription = (FarFieldMesh != nullptr) ? FarFieldMesh->GetMeshDescription(0) : nullptr;
-				
+
 		if (!InTransformerContext.bWasCancelled && (MeshDescription != nullptr) && (MeshDescription->Vertices().Num() != 0))
 		{
 			MeshPartition::EditorUtils::FFinalizeStaticMeshParams Params;
@@ -187,14 +190,14 @@ void FFarFieldTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerConte
 			Params.bUseNanite = false;
 			Params.bSetupSections = false;
 
-			if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(TransformerUnit.Section))
+			if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(Section))
 			{
 				Params.Material = PreviewSection->GetMaterialInstance();
 				MeshPartition::EditorUtils::FinalizeStaticMesh(Params);
-				
+
 				PreviewSection->SetFarFieldMesh(FarFieldMesh);
 			}
-			else if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(TransformerUnit.Section))
+			else if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(Section))
 			{
 				Params.Material = CompiledSection->GetMaterialInstance();
 				MeshPartition::EditorUtils::FinalizeStaticMesh(Params);

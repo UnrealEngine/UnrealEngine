@@ -60,12 +60,14 @@ void FRVTTransformer::SetRuntimeVirtualTextures(const MeshPartition::FTransforme
 	
 	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
 	{
-		if (TransformerUnit.Section == nullptr)
+		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+
+		if (Section == nullptr)
 		{
 			continue;
 		}
-	
-		Sections.Emplace(TransformerUnit.Section);
+
+		Sections.Emplace(Section);
 	}
 	
 	for (AActor* Section : Sections)

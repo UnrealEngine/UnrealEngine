@@ -1399,10 +1399,10 @@ void UMeshPartitionEditorComponent::DestroyPreviewSections(TArray<TObjectPtr<Mes
 		{
 			for (MeshPartition::FTransformerUnit& TransformerUnit : TransformerContext->TransformerUnits)
 			{
-				if (TransformerUnit.Section == PreviewSection)
+				if ((PreviewSection != nullptr) && (TransformerUnit.Section.Get() == PreviewSection))
 				{
 					// The preview section should be destroyed but we cannot at the moment. Just hiding it to avoid confusion later.
-					TransformerUnit.Section->SetIsTemporarilyHiddenInEditor(true);
+					PreviewSection->SetIsTemporarilyHiddenInEditor(true);
 					PreviewSectionsToDestroy.Emplace(PreviewSection);
 
 					TransformerContext->bWasCancelled = true;
@@ -1648,7 +1648,7 @@ void UMeshPartitionEditorComponent::FinalizeAsyncTasks(const bool bInCompleteAll
 
 		for (const MeshPartition::FTransformerUnit& TransformerUnit : PreviewSectionTransformerContext->TransformerUnits)
 		{
-			MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(TransformerUnit.Section);
+			MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(TransformerUnit.Section.Get());
 
 			if (PreviewSection == nullptr)
 			{

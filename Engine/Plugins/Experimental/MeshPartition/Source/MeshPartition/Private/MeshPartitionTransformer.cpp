@@ -2,6 +2,7 @@
 
 #include "MeshPartitionTransformer.h"
 
+#include "GameFramework/Actor.h"
 #include "MeshPartitionMeshData.h"
 
 namespace UE::MeshPartition
@@ -9,8 +10,22 @@ namespace UE::MeshPartition
 
 namespace MeshPartitionTransformerLocals
 {
-	
+
 } // namespace MeshPartitionTransformerLocals
+
+FTransformerUnit MakeTransformerUnit(AActor* InSection, TSharedPtr<const FMeshData> InMesh, bool bInRecomputeNormals, bool bInRecomputeTangents)
+{
+	return FTransformerUnit{InSection, MoveTemp(InMesh), bInRecomputeNormals, bInRecomputeTangents};
+}
+
+AActor* GetSectionChecked(const FTransformerUnit& InTransformerUnit)
+{
+	AActor* Section = InTransformerUnit.Section.Get();
+
+	ensureMsgf(Section != nullptr, TEXT("MeshPartition: transformer section actor was destroyed mid-build (undo/level-stream/world-browser); skipping unit."));
+
+	return Section;
+}
 
 FTransformerContext::~FTransformerContext()
 {

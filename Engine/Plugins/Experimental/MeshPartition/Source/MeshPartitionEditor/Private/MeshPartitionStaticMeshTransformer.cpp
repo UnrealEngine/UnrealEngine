@@ -430,14 +430,16 @@ TArray<UStaticMesh*> FStaticMeshTransformer::CreateStaticMeshes(MeshPartition::F
 		   	
 	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
 	{
-		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || !ensure(TransformerUnit.Section != nullptr))
+		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+
+		if (!ensure(TransformerUnit.MeshData.IsValid()) || !ensure(TransformerUnit.MeshData->VertexCount() != 0) || (Section == nullptr))
 		{
 			// Still add nullptr to preserve 1-1 num between TransformerUnits and StaticMeshes
 			Results.Add(nullptr);
 			continue;
 		}
 
-		UStaticMesh* StaticMesh = MeshPartition::EditorUtils::CreateStaticMesh(TransformerUnit.Section, TEXT("MeshPartitionStaticMesh"));
+		UStaticMesh* StaticMesh = MeshPartition::EditorUtils::CreateStaticMesh(Section, TEXT("MeshPartitionStaticMesh"));
 		StaticMesh->SetInternalFlags(EInternalObjectFlags::Async);
 		   	
 		if (!bCanEverAffectNavigation)
@@ -716,8 +718,9 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 	for (int32 Index = 0; Index < InTransformerContext.TransformerUnits.Num(); ++Index)
 	{
 		const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[Index];
+		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
 
-		if (!ensure(TransformerUnit.Section != nullptr) || !ensure(Index < StaticMeshes.Num()))
+		if ((Section == nullptr) || !ensure(Index < StaticMeshes.Num()))
 		{
 			continue;
 		}
@@ -732,9 +735,9 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 			   Object->ClearInternalFlags(EInternalObjectFlags::Async);
 			});
 		}
-				
+
 		FMeshDescription* MeshDescription = (StaticMesh != nullptr) ? StaticMesh->GetMeshDescription(0) : nullptr;
-				
+
 		if (!InTransformerContext.bWasCancelled && (MeshDescription != nullptr) && (MeshDescription->Vertices().Num() != 0))
 		{
 			MeshPartition::EditorUtils::FFinalizeStaticMeshParams Params;
@@ -749,20 +752,20 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 			Params.NaniteFallbackTarget = NaniteFallbackTarget;
 			Params.NaniteFallbackPercentTriangles = NaniteFallbackPercentTriangles;
 			Params.NaniteFallbackRelativeError = NaniteFallbackRelativeError;
-			
+
 			FStaticMeshDescriptor Descriptor;
 			Descriptor.CollisionProfileName = CollisionProfile.Name;
 			Descriptor.bCanEverAffectNavigation = bCanEverAffectNavigation;
 			Descriptor.UVRegion = TransformerUnit.MeshData->GetUVRegion();
 
-			if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(TransformerUnit.Section))
+			if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(Section))
 			{
 				Params.Material = PreviewSection->GetMaterialInstance();
 				MeshPartition::EditorUtils::FinalizeStaticMesh(Params);
 
 				PreviewSection->AddMesh(StaticMesh, Descriptor);
 			}
-			else if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(TransformerUnit.Section))
+			else if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(Section))
 			{
 				Params.Material = CompiledSection->GetMaterialInstance();
 				MeshPartition::EditorUtils::FinalizeStaticMesh(Params);

@@ -60,30 +60,39 @@ void FWPActorPropertiesTransformer::GatherDependencies(MeshPartition::IDependenc
 
 void FWPActorPropertiesTransformer::SetActorProperties(const MeshPartition::FTransformerContext& InTransformerContext) const
 {
-	TSet<AActor*> Sections;
+	TSet<TWeakObjectPtr<AActor>> Sections;
 
 	if (InTransformerContext.bWasCancelled)
 	{
 		return;
 	}
-	
+
 	for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
 	{
-		if (TransformerUnit.Section == nullptr)
+		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+
+		if (Section == nullptr)
 		{
 			continue;
 		}
-	
+
 		Sections.Emplace(TransformerUnit.Section);
 	}
-	
-	for (AActor* Section : Sections)
+
+	for (const TWeakObjectPtr<AActor>& SectionPtr : Sections)
 	{
+		AActor* Section = SectionPtr.Get();
+
+		if (Section == nullptr)
+		{
+			continue;
+		}
+
 		Section->SetIsSpatiallyLoaded(bIsSpatiallyLoaded);
 		Section->SetRuntimeGrid(RuntimeGrid);
 
 		UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(Section);
-		
+
 		if (DataLayerManager != nullptr)
 		{
 			for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : DataLayerAssets)
@@ -92,16 +101,25 @@ void FWPActorPropertiesTransformer::SetActorProperties(const MeshPartition::FTra
 				{
 					continue;
 				}
-		
+
 				DataLayerAsset.LoadSynchronous();
+
+				// LoadSynchronous can tick the GC; re-resolve the section in case undo/level-stream destroyed it.
+				Section = SectionPtr.Get();
+
+				if (Section == nullptr)
+				{
+					break;
+				}
+
 				const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromAsset(DataLayerAsset.Get());
-		
+
 				if (DataLayerInstance == nullptr)
 				{
 					UE_LOGF(LogMegaMeshEditor, Warning, "Cannot retrieve UDataLayerInstance from data layer asset %ls.", *DataLayerAsset.ToString());
 					continue;
 				}
-		
+
 				if (const UExternalDataLayerInstance* ExternalDataLayer = Cast<UExternalDataLayerInstance>(DataLayerInstance))
 				{
 					FText FailureReason;
@@ -117,12 +135,28 @@ void FWPActorPropertiesTransformer::SetActorProperties(const MeshPartition::FTra
 				}
 			}
 		}
-		
+
+		// The inner loop may have invalidated the section; re-resolve before HLOD work.
+		Section = SectionPtr.Get();
+
+		if (Section == nullptr)
+		{
+			continue;
+		}
+
 		if (!HLODLayer.IsNull())
 		{
 			HLODLayer.LoadSynchronous();
+
+			// LoadSynchronous can tick the GC; re-resolve before further mutation.
+			Section = SectionPtr.Get();
+
+			if (Section == nullptr)
+			{
+				continue;
+			}
 		}
-			
+
 		Section->SetHLODLayer(HLODLayer.Get());
 
 		Section->bEnableAutoLODGeneration = bIncludeActorInHLOD;

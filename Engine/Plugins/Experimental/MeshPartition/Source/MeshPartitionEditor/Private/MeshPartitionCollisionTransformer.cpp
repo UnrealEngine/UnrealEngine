@@ -121,27 +121,29 @@ void FCollisionTransformer::FinalizeCollisionData(const MeshPartition::FTransfor
 	{
 		const MeshPartition::FTransformerUnit& TransformerUnit = InTransformerContext.TransformerUnits[Index];
 		  	    
-		if (!ensure(TransformerUnit.Section != nullptr))
+		AActor* Section = MeshPartition::GetSectionChecked(TransformerUnit);
+
+		if (Section == nullptr)
 		{
 			continue;
 		}
-		  	    
-		TransformerUnit.Section->Modify(true);
-				
-		MeshPartition::UMeshPartitionCollisionComponent* CollisionComponent = NewObject<MeshPartition::UMeshPartitionCollisionComponent>(TransformerUnit.Section, MakeUniqueObjectName(TransformerUnit.Section, MeshPartition::UMeshPartitionCollisionComponent::StaticClass(), TEXT("CollisionComponent")));
+
+		Section->Modify(true);
+
+		MeshPartition::UMeshPartitionCollisionComponent* CollisionComponent = NewObject<MeshPartition::UMeshPartitionCollisionComponent>(Section, MakeUniqueObjectName(Section, MeshPartition::UMeshPartitionCollisionComponent::StaticClass(), TEXT("CollisionComponent")));
 		CollisionComponent->OnComponentCreated();
 
 		CollisionComponent->SetCollisionData(InCollisionData[Index], CollisionProfile.Name);
-		CollisionComponent->SetupAttachment(TransformerUnit.Section->GetRootComponent());
+		CollisionComponent->SetupAttachment(Section->GetRootComponent());
 		CollisionComponent->SetMobility(EComponentMobility::Static);
 		CollisionComponent->SetCollisionProfileName(CollisionProfile.Name);
 		CollisionComponent->SetCanEverAffectNavigation(bCanEverAffectNavigation);
 
-		if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(TransformerUnit.Section))
+		if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(Section))
 		{
 			PreviewSection->AddCollisionComponent(CollisionComponent);
 		}
-		else if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(TransformerUnit.Section))
+		else if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(Section))
 		{
 			constexpr bool bAllowAsyncBuild = false;
 			CollisionComponent->RebuildIfNeeded(bAllowAsyncBuild);
