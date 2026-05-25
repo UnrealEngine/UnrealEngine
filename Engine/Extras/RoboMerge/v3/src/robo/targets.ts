@@ -873,7 +873,7 @@ export function computeTargets(
 			allDownstream.add(branch)
 		}
 
-		mergeActions.push({branch: direct, mergeMode, furtherMerges, flags})
+		mergeActions.push({branch: direct, mergeMode, furtherMerges, flags: new Set(flags)})
 	}
 
 	// If forceStompChanges, add the target as a stomp if it isn't a flagged target
