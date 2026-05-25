@@ -342,6 +342,7 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 			const FString PhysicsAssetDisplayLabel = DisplayLabel + TEXT("_PhysicsAsset");
 			PhysicsAssetFactoryNode->InitializePhysicsAssetNode(PhysicsAssetUid, PhysicsAssetDisplayLabel, UPhysicsAsset::StaticClass()->GetName(), BaseNodeContainer);
 			PhysicsAssetFactoryNode->SetCustomSkeletalMeshUid(SkeletalMeshUid);
+			PhysicsAssetFactoryNode->AddFactoryDependencyUid(SkeletalMeshFactoryNode->GetUniqueID());
 		}
 	}
 	SkeletalMeshFactoryNode->SetCustomCreatePhysicsAsset(bCreatePhysicsAsset);

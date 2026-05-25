@@ -854,6 +854,8 @@ namespace UE::Interchange::USD
 			return false;
 		}
 
+		UE::Interchange::USD::SetPrimPath(*SceneNode, Prim.GetPrimPath().GetString());
+
 		// Skeleton joints are separate scene nodes in Interchange, so we need to emit that node hierarchy now
 		ConvertSkeletonPrim(Prim, *SceneNode, TraversalInfo, AccumulatedInfo, UsdContext);
 		return true;

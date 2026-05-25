@@ -10,10 +10,14 @@
 #include "UsdPregenWrappers/ManifestTypes.h"
 #include "UsdPregenWrappers/Target.h"
 
+#include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 
 #include "InterchangeActorFactoryNode.h"
+#include "InterchangePhysicsAssetFactoryNode.h"
+#include "InterchangeSkeletonFactoryNode.h"
 #include "InterchangeSourceData.h"
+#include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
 #include "Nodes/InterchangeSourceNode.h"
@@ -23,28 +27,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogUSDPregenPipeline, Log, All);
 
 namespace UE::USDPregenPipeline::Private
 {
-	// Finds the ideal OutSubPath for a factory node according to pregen, also returning whether
-	// we should disable this node or use a custom reference object path instead (for e.g. when
-	// reusing existing assets)
-	void ResolveTargetSubPath(
-		const UInterchangeFactoryBaseNode* FactoryNode,
-		const FString& FactoryNodeUid,
-		const UUSDPregenContext& PregenCtx,
-		const UE::UsdPregen::FAssetDefinitionRegistry& Registry,
-		FString& OutSubPath,
-		bool& bOutShouldDisableNode,
-		FSoftObjectPath& OutCustomReferenceObject
-	)
+	FString ReadPrimPathFromNodeAttributes(const UInterchangeBaseNode* Node)
 	{
-		OutSubPath.Reset();
-		bOutShouldDisableNode = false;
-		OutCustomReferenceObject.Reset();
+		if (!Node)
+		{
+			return FString{};
+		}
 
-		// Find any prim path from the factory node's user-defined attributes.
-		// DuplicateAllUserDefinedAttribute copies these from translated nodes, prefixed with the
-		// source node's display label (e.g. "MeshName._USDPrimPath_").
-		TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(FactoryNode);
-		FString PrimPath;
+		TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos = UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(Node);
 		for (const FInterchangeUserDefinedAttributeInfo& Info : AttributeInfos)
 		{
 			if (!Info.Name.Contains(UE::Interchange::USD::PrimPathAttributeKeyString))
@@ -52,16 +42,97 @@ namespace UE::USDPregenPipeline::Private
 				continue;
 			}
 
+			FString PrimPath;
 			TOptional<FString> PayloadKey;
-			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(FactoryNode, Info.Name, PrimPath, PayloadKey) && !PrimPath.IsEmpty())
+			if (UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttribute(Node, Info.Name, PrimPath, PayloadKey) && !PrimPath.IsEmpty())
 			{
-				break;
+				return PrimPath;
 			}
 		}
+		return FString{};
+	}
+
+	FString FindPrimPathForFactoryNode(
+		const UInterchangeFactoryBaseNode* FactoryNode,
+		const UInterchangeBaseNodeContainer& NodeContainer
+	)
+	{
+		FString PrimPath = ReadPrimPathFromNodeAttributes(FactoryNode);
+		if (!PrimPath.IsEmpty())
+		{
+			return PrimPath;
+		}
+
+		if (const UInterchangeSkeletonFactoryNode* SkeletonFactory = Cast<const UInterchangeSkeletonFactoryNode>(FactoryNode))
+		{
+			FString RootJointUid;
+			if (SkeletonFactory->GetCustomRootJointUid(RootJointUid))
+			{
+				for (FString CurrentUid = RootJointUid; !CurrentUid.IsEmpty();)
+				{
+					const UInterchangeBaseNode* CurrentNode = NodeContainer.GetNode(CurrentUid);
+					if (!CurrentNode)
+					{
+						break;
+					}
+
+					PrimPath = ReadPrimPathFromNodeAttributes(CurrentNode);
+					if (!PrimPath.IsEmpty())
+					{
+						return PrimPath;
+					}
+
+					CurrentUid = CurrentNode->GetParentUid();
+				}
+			}
+		}
+		else if (const UInterchangePhysicsAssetFactoryNode* PhysicsAssetFactory = Cast<const UInterchangePhysicsAssetFactoryNode>(FactoryNode))
+		{
+			FString SkeletalMeshUid;
+			if (PhysicsAssetFactory->GetCustomSkeletalMeshUid(SkeletalMeshUid))
+			{
+				if (const UInterchangeFactoryBaseNode* SkeletalMeshFactory = NodeContainer.GetFactoryNode(SkeletalMeshUid))
+				{
+					PrimPath = ReadPrimPathFromNodeAttributes(SkeletalMeshFactory);
+					if (!PrimPath.IsEmpty())
+					{
+						return PrimPath;
+					}
+				}
+			}
+		}
+
+		return FString{};
+	}
+
+	// Finds the ideal OutSubPath for a factory node according to pregen, also returning whether
+	// we should disable this node or use a custom reference object path instead (for e.g. when
+	// reusing existing assets). The resolved USD prim path is returned via OutPrimPath so the
+	// caller can stamp it back onto the factory node (needed for Skeleton/PhysicsAsset, which
+	// don't otherwise carry the attribute -- see the SetPrimPath call in ExecutePipeline).
+	void ResolveTargetSubPath(
+		const UInterchangeFactoryBaseNode* FactoryNode,
+		const FString& FactoryNodeUid,
+		const UInterchangeBaseNodeContainer& NodeContainer,
+		const UUSDPregenContext& PregenCtx,
+		const UE::UsdPregen::FAssetDefinitionRegistry& Registry,
+		FString& OutSubPath,
+		bool& bOutShouldDisableNode,
+		FSoftObjectPath& OutCustomReferenceObject,
+		FString& OutPrimPath
+	)
+	{
+		OutSubPath.Reset();
+		bOutShouldDisableNode = false;
+		OutCustomReferenceObject.Reset();
+		OutPrimPath.Reset();
+
+		const FString PrimPath = FindPrimPathForFactoryNode(FactoryNode, NodeContainer);
 		if (PrimPath.IsEmpty())
 		{
 			return;
 		}
+		OutPrimPath = PrimPath;
 
 		// Walk up the prim path hierarchy to find the owning pregen target.
 		// The prim path on the factory node is typically a leaf geometry prim (e.g.
@@ -161,6 +232,7 @@ void UUSDPregenPipeline::ExecutePipeline(
 	const FString& ContentBasePath
 )
 {
+#if USE_USD_SDK
 	if (!BaseNodeContainer || SourceDatas.IsEmpty())
 	{
 		return;
@@ -183,7 +255,7 @@ void UUSDPregenPipeline::ExecutePipeline(
 	FString SceneSubPath;
 
 	BaseNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>(
-		[&SceneSubPath, PregenCtx, &Registry, &SourceDatas](const FString& FactoryNodeUid, UInterchangeFactoryBaseNode* FactoryNode)
+		[BaseNodeContainer, &SceneSubPath, PregenCtx, &Registry, &SourceDatas](const FString& FactoryNodeUid, UInterchangeFactoryBaseNode* FactoryNode)
 		{
 			// We only care about produced assets for now
 			if (FactoryNode->IsA<UInterchangeActorFactoryNode>())
@@ -194,15 +266,28 @@ void UUSDPregenPipeline::ExecutePipeline(
 			FString SubPath;
 			bool bShouldDisableNode = false;
 			FSoftObjectPath CustomReferenceObject;
+			FString ResolvedPrimPath;
 			UE::USDPregenPipeline::Private::ResolveTargetSubPath(
 				FactoryNode,
 				FactoryNodeUid,
+				*BaseNodeContainer,
 				*PregenCtx,
 				Registry,
 				SubPath,
 				bShouldDisableNode,
-				CustomReferenceObject
+				CustomReferenceObject,
+				ResolvedPrimPath
 			);
+
+			// Make sure our factory node has whatever prim path we used.
+			// This is important because we may have jumped to other nodes to find the right prim path,
+			// but we need to make sure it's in this exact factory node so that it can be retrieved from
+			// the asset later
+			
+			if (!ResolvedPrimPath.IsEmpty())
+			{
+				UE::Interchange::USD::SetPrimPath(*FactoryNode, ResolvedPrimPath);
+			}			
 
 			// We should always have a subpath, or else the asset will fall off completely back to the ImportContentPath folder,
 			// and we never want that to happen
@@ -231,4 +316,5 @@ void UUSDPregenPipeline::ExecutePipeline(
 			}
 		}
 	);
+#endif // USE_USD_SDK
 }
