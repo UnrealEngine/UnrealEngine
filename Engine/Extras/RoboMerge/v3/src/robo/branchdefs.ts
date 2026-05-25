@@ -518,7 +518,7 @@ export class BranchDefs {
 
 			if (edge.changelistFilter) {
 				try {
-					await import(`./changelistfilters/${edge.changelistFilter.name}`)
+					await import(`./changelistfilters/${edge.changelistFilter.name}.js`)
 					const changelistFilter = changelistFilters.get(edge.changelistFilter.name)
 					if (changelistFilter) {
 						const [cfErrors, cfWarnings] = await changelistFilter.validate(branchGraph.branches, edge, isPreviewing, logger)
@@ -535,8 +535,8 @@ export class BranchDefs {
 						validationErrors.push(`Edge ${edge.from}->${edge.to} specifies invalid filter mode '${edge.changelistFilter.mode}'`)
 					}
 				}
-				catch {
-					validationErrors.push(`Edge ${edge.from}->${edge.to} specifies custom filter '${edge.changelistFilter.name}' but unable to import it`)
+				catch (err) {
+					validationErrors.push(`Edge ${edge.from}->${edge.to} specifies custom filter '${edge.changelistFilter.name}' but unable to import it: ${(err as Error).message || err}`)
 				}
 			}
 
@@ -618,7 +618,7 @@ export class BranchDefs {
 
 			if (def.changelistParser) {
 				try {
-					await import(`./changelistparsers/${def.changelistParser}`)
+					await import(`./changelistparsers/${def.changelistParser}.js`)
 				}
 				catch {
 					validationErrors.push(`'${def.name}' specifies custom parser '${def.changelistParser}' but unable to import it`)
