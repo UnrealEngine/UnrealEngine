@@ -96,8 +96,8 @@ void UPCGManualEditTool::Setup()
 	AddToolPropertySource(ToolSettings);
 
 	// Transactions happen internally for manual edits. Mark where we are currently in the transaction history to track.
-	// Activating the tool will increase the buffer by one, but this happen after the setup. So shift the marker by one.
-	const UTransactor* Transactor = GEditor ? GEditor->Trans : nullptr;
+	// Activating the tool will increase the buffer by one, but this happens after the setup. So shift the marker by one.
+	const UTransactor* Transactor = GEditor ? GEditor->Trans.Get() : nullptr;
 	TransactionHistoryMarker = Transactor ? (Transactor->GetQueueLength() - Transactor->GetUndoCount() + 1) : INDEX_NONE;
 
 	RefreshFromSelectedActor();
@@ -142,7 +142,7 @@ void UPCGManualEditTool::Shutdown(const EToolShutdownType ShutdownType)
 	{
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Mark = TransactionHistoryMarker](float)
 		{
-			if (UTransactor* Transactor = GEditor ? GEditor->Trans : nullptr; Transactor && Mark != INDEX_NONE)
+			if (UTransactor* Transactor = GEditor ? GEditor->Trans.Get() : nullptr; Transactor && Mark != INDEX_NONE)
 			{
 				while ((Transactor->GetQueueLength() - Transactor->GetUndoCount()) > Mark)
 				{
