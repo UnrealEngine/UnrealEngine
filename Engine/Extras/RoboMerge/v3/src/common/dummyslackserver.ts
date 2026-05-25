@@ -5,7 +5,7 @@ import { setDefault } from './helper'
 
 // This must be kept in sync with tests.ts
 class DummyThread {
-	CL!: number
+	CL?: number
 	target!: string
 	timestamp!: number
 	messages!: string[] // the first message is the original post, the rest are replies
@@ -60,12 +60,10 @@ export class DummySlackApp implements AppInterface {
 				return { ok: true }
 			}
 			else {
-				let cl = dataObj.cl
-				let target = dataObj.target
-				if (cl && target) {
-
+				const target = dataObj.target
+				if (target) {
 					const dummyThread = new DummyThread
-					dummyThread.CL = cl
+					dummyThread.CL = dataObj.cl
 					dummyThread.target = target
 					dummyThread.timestamp = Date.now()
 					dummyThread.messages = [dataObj.attachments[0].text]
@@ -80,10 +78,9 @@ export class DummySlackApp implements AppInterface {
 
 					return { ok: true, ts: dummyThread.timestamp }
 				}
-				else {
-					console.log('dummy-slack POST: cl or edge not found', command, data)
-					return { error: "cl or edge not found"}
-				}
+				// No target implies the message is not persistent, so we don't return a thread_ts so any
+				// attempt to reply will fail at the call site rather than in the dummy's thread handler.
+				return { ok: true }
 			}
 		}		
 		else if (command === "chat.update") {
