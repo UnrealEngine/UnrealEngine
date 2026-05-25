@@ -39,7 +39,7 @@
 		
 		<div id="error-panel" style="display:none;"> <!-- show or hide in script -->
 			<div class="alert alert-warning" role="alert">
-Errors attempting to track change <span class="swarmURL">CL# {{ cl }}</span>
+Errors attempting to track change <span class="swarmURL">{{#swarmURL}}<a href="{{ swarmURL }}/changes/{{ cl }}" target="_blank">CL# {{ cl }}</a>{{/swarmURL}}{{^swarmURL}}CL# {{ cl }}{{/swarmURL}}</span>
 			</div>
 			<pre></pre>
 		</div>
