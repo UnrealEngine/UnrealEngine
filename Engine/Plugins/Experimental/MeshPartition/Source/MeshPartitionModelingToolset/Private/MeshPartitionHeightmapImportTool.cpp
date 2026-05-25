@@ -92,6 +92,12 @@ void UHeightmapImportTool::Setup()
 	AddToolPropertySource(Properties);
 }
 
+void UHeightmapImportTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
+{
+	Super::OnPropertyModified(PropertySet, Property);
+	UpdateDisplayMessage();
+}
+
 void UHeightmapImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
 	if (InShutdownType != EToolShutdownType::Accept)
