@@ -1747,7 +1747,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					return authorMatch[1]
 				}
 			}
-			this.nodeBotLogger.warn(`Processing change ${change.change} by user robomerge. Now: ${Date.now()} Change time: ${change.time}`)
+			this.nodeBotLogger.warn(`Processing change ${change.change} by user robomerge. Now: ${Math.floor(Date.now() / 1000)} Change time: ${change.time}`)
 		}
 
 		return change.user
@@ -1771,7 +1771,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			if (change.client.startsWith("swarm-")) {
 				// TODO: Use the Swarm API to lookup the actual author
 				if ((Date.now() - ((change.time || 0) * 1000)) < 120000) {
-					this.nodeBotLogger.info(`Delaying processing of ${change.change} to give swarm time to change owner.  Now: ${Date.now()} Change time: ${change.time}`)
+					this.nodeBotLogger.info(`Delaying processing of ${change.change} to give swarm time to change owner.  Now: ${Math.floor(Date.now() / 1000)} Change time: ${change.time}`)
 					return
 				}
 			}
