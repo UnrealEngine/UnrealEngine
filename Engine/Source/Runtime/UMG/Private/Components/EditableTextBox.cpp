@@ -394,7 +394,7 @@ void UEditableTextBox::SetWidgetStyle(const FEditableTextBoxStyle& InStyle)
 	WidgetStyle = InStyle;
 	if (MyEditableTextBlock.IsValid())
 	{
-		MyEditableTextBlock->SetStyle(&InStyle);
+		MyEditableTextBlock->SetStyle(&WidgetStyle);
 	}
 }
 

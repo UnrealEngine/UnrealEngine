@@ -112,7 +112,7 @@ void UScrollBar::SetWidgetStyle(const FScrollBarStyle& InWidgetStyle)
 	WidgetStyle = InWidgetStyle;
 	if (MyScrollBar.IsValid())
 	{
-		MyScrollBar->SetStyle(&InWidgetStyle);
+		MyScrollBar->SetStyle(&WidgetStyle);
 	}
 }
 
