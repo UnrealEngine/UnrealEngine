@@ -58,6 +58,8 @@ static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("Scale of the IAX debug hud as a percentage. 100 = normal size, 50 = half size."),
 	ECVF_Default);
 
+static constexpr int32 NumHorizontalGridLines = 3;
+
 enum class EGraphChartType : uint8
 {
 	Line,
@@ -299,6 +301,80 @@ static void DrawRateLimitLine(
 	}
 }
 
+/** Rounds Value up to a power-of-two-derived "nice" maximum suitable for a Y-axis scale. Each octave is sub-divided into 1.0, 1.25, 1.5, 2.0 of the next-lower power of two, e.g. 4142 -> 5120 (1.25 * 4096). */
+static uint32 RoundUpToNiceScale(uint32 Value)
+{
+	if (Value <= 1)
+	{
+		return Value;
+	}
+
+	const uint32 Magnitude = uint32(1) << FMath::FloorLog2(Value);
+	const uint32 Candidates[] = {
+		Magnitude,
+		Magnitude + (Magnitude >> 2),
+		Magnitude + (Magnitude >> 1),
+		Magnitude << 1,
+	};
+
+	for (uint32 Candidate : Candidates)
+	{
+		if (Candidate >= Value)
+		{
+			return Candidate;
+		}
+	}
+
+	return Magnitude << 1;
+}
+
+/** Renders Y-axis scale labels next to the graph's horizontal lines (top edge, the grid lines, bottom edge). Labels are right-aligned to LabelRightX so digit counts line up. PeakValue labels the top line; 0 labels the bottom. */
+static void DrawGraphScaleLabels(
+	UCanvas* Canvas,
+	const UFont* Font,
+	float ScaleFactor,
+	double GraphTopY,
+	double GraphBottomY,
+	double LabelRightX,
+	uint32 PeakValue)
+{
+	const int32 NumLabels = NumHorizontalGridLines + 2;
+	const float LineHeight = Font->GetMaxCharHeight() * ScaleFactor;
+	const double GraphSpanY = GraphBottomY - GraphTopY;
+	const FLinearColor LabelColor(0.65f, 0.65f, 0.65f, 1.0f);
+
+	for (int32 ScaleIndex = 0; ScaleIndex < NumLabels; ScaleIndex++)
+	{
+		const bool bIsBottomLabel = (ScaleIndex == NumLabels - 1);
+
+		// No data yet: every line would print "0", so only the bottom label is drawn for context.
+		if (PeakValue == 0 && !bIsBottomLabel)
+		{
+			continue;
+		}
+
+		const uint32 ScaleValue = uint32(uint64(PeakValue) * uint64(NumLabels - 1 - ScaleIndex) / uint64(NumLabels - 1));
+		const double LineY = GraphTopY + GraphSpanY * double(ScaleIndex) / double(NumLabels - 1);
+
+		// Bottom label is nudged up to match the graph's left-edge padding so its glyphs don't crowd the bottom border.
+		const double BottomEdgePadding = bIsBottomLabel ? 5.0 * ScaleFactor : 0.0;
+		const double TextY = LineY - LineHeight * 0.5 - BottomEdgePadding;
+
+		const FString ScaleText = FString::Printf(TEXT("%u"), ScaleValue);
+		float TextWidth = 0.0f, TextHeight = 0.0f;
+		Canvas->TextSize(Font, ScaleText, TextWidth, TextHeight);
+
+		FCanvasTextItem ScaleLabel(
+			FVector2D(LabelRightX - TextWidth * ScaleFactor, TextY),
+			FText::FromString(ScaleText),
+			Font,
+			LabelColor);
+		ScaleLabel.EnableShadow(FLinearColor::Black);
+		ScaleLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
+		Canvas->DrawItem(ScaleLabel);
+	}
+}
+
 /** Renders the shared graph chrome (background, border, horizontal grid) then dispatches to the per-type renderer specified by GraphData.ChartType. */
 static void DrawGraph(
 	UCanvas* Canvas,
@@ -325,7 +401,6 @@ static void DrawGraph(
 	}
 
 	// Horizontal grid: evenly-spaced lines dividing the graph into equal vertical bands.
-	const int32 NumHorizontalGridLines = 3;
 	for (int32 GridIndex = 1; GridIndex <= NumHorizontalGridLines; GridIndex++)
 	{
 		const double GridY = Origin.Y + Size.Y * (GridIndex / double(NumHorizontalGridLines + 1));
@@ -549,7 +624,8 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		}
 		HttpStats.GetRecvKiBps(ThroughputSamples);
 
-		// Update high-water mark from latest samples
+		// Peak across the current visible sample window. Recomputed every frame so the scale shrinks once an older high rolls off the buffer.
+		PeakThroughputKiBps = 0;
 		for (uint32 Sample : ThroughputSamples)
 		{
 			PeakThroughputKiBps = FMath::Max(PeakThroughputKiBps, Sample);
@@ -574,9 +650,28 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		// scrolls smoothly rather than jumping once per second when new samples arrive.
 		const float Phase = float(Now - LastThroughputPollTime);
 
+		// Round the peak up to a nicer scale so the Y-axis labels read as round numbers.
+		const uint32 NicePeak = RoundUpToNiceScale(PeakThroughputKiBps);
+
+		// Reserve room next to the plot for the Y-axis scale labels at each horizontal line.
+		// Width is sized from NicePeak since it produces the widest label text.
+		float ScaleLabelReserveWidth = 0.0f;
+		{
+			float TextWidth = 0.0f, TextHeight = 0.0f;
+			Canvas->TextSize(Font, FString::Printf(TEXT("%u"), NicePeak), TextWidth, TextHeight);
+			ScaleLabelReserveWidth = TextWidth * ScaleFactor;
+		}
+		const float ScaleLabelGap = 4.0f * ScaleFactor;
+
+		// Labels sit on the side of the graph closest to the screen edge that the HUD is anchored to (left positions 1 and 3); otherwise they sit on the right.
+		const bool bLabelsOnLeft = (GIaxHudPos == 1 || GIaxHudPos == 3);
+		const float GraphOriginX = bLabelsOnLeft
+			? BoxX + Padding + ScaleLabelReserveWidth + ScaleLabelGap
+			: BoxX + Padding;
+
 		const float LabelY = BoxY + Padding + TotalTextHeight + GraphGap;
-		const FVector2D GraphOrigin(BoxX + Padding, LabelY + LabelHeight + LabelGap);
-		const FVector2D GraphSize(BoxWidth - Padding * 2.0f, GraphHeight);
+		const FVector2D GraphOrigin(GraphOriginX, LabelY + LabelHeight + LabelGap);
+		const FVector2D GraphSize(BoxWidth - Padding * 2.0f - ScaleLabelGap - ScaleLabelReserveWidth, GraphHeight);
 
 		const int32 CurrentCap = RateLimitSamples[0];
 		const FString CapText = CurrentCap > 0
@@ -596,11 +691,16 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		FGraphData GraphData;
 		FMemory::Memcpy(GraphData.Samples, ThroughputSamples, sizeof(GraphData.Samples));
 		FMemory::Memcpy(GraphData.RateLimitSamples, RateLimitSamples, sizeof(GraphData.RateLimitSamples));
-		GraphData.PeakValue = PeakThroughputKiBps;
+		GraphData.PeakValue = NicePeak;
 		GraphData.Phase = Phase;
 		GraphData.BackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f);
 		GraphData.ChartType = EGraphChartType::Bars;
 		DrawGraph(Canvas, GraphOrigin, GraphSize, GraphData);
+
+		const double ScaleLabelRightX = bLabelsOnLeft
+			? double(BoxX + Padding + ScaleLabelReserveWidth)
+			: GraphOrigin.X + GraphSize.X + ScaleLabelGap + ScaleLabelReserveWidth;
+		DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, NicePeak);
 	}
 }
 
