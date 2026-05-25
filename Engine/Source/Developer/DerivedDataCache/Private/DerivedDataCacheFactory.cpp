@@ -10,35 +10,22 @@
 #include "DerivedDataCacheReplay.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheStoreVerify.h"
-#include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataConfig.h"
 #include "DerivedDataPrivate.h"
 #include "DerivedDataRequestOwner.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/PlatformFileManager.h"
-#include "HAL/ThreadSafeCounter.h"
-#include "Internationalization/FastDecimalFormat.h"
 #include "Logging/StructuredLog.h"
-#include "Math/BasicMathExpressionEvaluator.h"
-#include "Math/UnitConversion.h"
 #include "MemoryCacheStore.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/EngineBuildSettings.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
-#include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
-#include "Modules/ModuleManager.h"
-#include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Serialization/CompactBinaryPackage.h"
 #include "String/Find.h"
-#include <atomic>
 
 DEFINE_LOG_CATEGORY(LogDerivedDataCache);
 
@@ -211,7 +198,7 @@ private:
 			{
 				if (NodeType == TEXT("FileSystem"))
 				{
-					if (ICacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner, ParsedNodes))
+					if (ICacheStore* CacheStore = CreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						ParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -296,87 +283,6 @@ private:
 		}
 
 		return true;
-	}
-
-	ICacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& NodeOwner, FParsedNodeMap& ParsedNodes)
-	{
-		FString RedirectionFileName;
-		FString RedirectionKeyName;
-		FParse::Value(Config, TEXT("RedirectionFileName="), RedirectionFileName);
-		FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
-
-		if (!RedirectionFileName.IsEmpty())
-		{
-			FString CachePath;
-			FParse::Value(Config, TEXT("Path="), CachePath);
-
-			FString Key;
-			if (FParse::Value(Config, TEXT("EnvPathOverride="), Key))
-			{
-				if (FString Value = FPlatformMisc::GetEnvironmentVariable(*Key); !Value.IsEmpty())
-				{
-					CachePath = MoveTemp(Value);
-				}
-				if (FString Value; FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), *Key, Value) && !Value.IsEmpty())
-				{
-					CachePath = MoveTemp(Value);
-				}
-			}
-
-			if (FParse::Value(Config, TEXT("CommandLineOverride="), Key))
-			{
-				FParse::Value(FCommandLine::Get(), *(Key + TEXT("=")), CachePath);
-			}
-
-			if (!CachePath.IsEmpty() && CachePath != TEXTVIEW("None"))
-			{
-				FString RedirectionFilePath = FPaths::Combine(CachePath, RedirectionFileName);
-				FConfigFile RedirectionFile;
-				if (FConfigCacheIni::LoadLocalIniFile(RedirectionFile, *RedirectionFilePath, false))
-				{
-					FString KeyName = RedirectionKeyName.IsEmpty() ? TEXT("Default") : RedirectionKeyName;
-					FString RedirectionData;
-					if (RedirectionFile.GetString(TEXT("Redirect"), *KeyName, RedirectionData))
-					{
-						RedirectionData.TrimStartInline();
-						RedirectionData.RemoveFromStart(TEXT("("));
-						RedirectionData.RemoveFromEnd(TEXT(")"));
-
-						FString EnvName;
-						FString EnvValue;
-						if (FParse::Value(*RedirectionData, TEXT("SetEnvName="), EnvName) && FParse::Value(*RedirectionData, TEXT("SetEnvValue="), EnvValue))
-						{
-							FPlatformMisc::SetEnvironmentVar(*EnvName, *EnvValue);
-						}
-
-						FString TargetName;
-						if (FParse::Value(*RedirectionData, TEXT("Target="), TargetName))
-						{
-							UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Found redirection to '{Target}'", NodeName, TargetName);
-
-							if (const FParsedNode* ExistingNode = ParsedNodes.Find(TargetName))
-							{
-								UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Successfully redirected to '{Target}'", NodeName, TargetName);
-								return *ExistingNode;
-							}
-
-							if (ParseNode(TargetName, ActiveGraphNameOrConfig, ParsedNodes))
-							{
-								if (const FParsedNode* ParsedNode = ParsedNodes.Find(TargetName))
-								{
-									UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Successfully redirected to '{Target}'", NodeName, TargetName);
-									return *ParsedNode;
-								}
-							}
-
-							UE_LOGFMT(LogDerivedDataCache, Warning, "{Node}: Failed to redirect to '{Target}'", NodeName, TargetName);
-						}
-					}
-				}
-			}
-		}
-
-		return CreateFileSystemCacheStore(NodeName, Config, NodeOwner);
 	}
 
 	void GetMemoryCache(IMemoryCacheStore*& OutCache)
