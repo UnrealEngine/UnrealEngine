@@ -1560,6 +1560,22 @@ struct MIR::Internal::FModuleBuilderImpl
 		// NumUsedUVScalars
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;
 
+		// Combined TexCoord array budget. CustomizedUVs/native interpolated TexCoords plus user vertex
+		// interpolators (packed two scalars per float2 entry) must fit in 16 float2 TexCoord entries.
+		// Mirrors the MaxNumScalars check in FHLSLMaterialTranslator::TranslateMaterial.
+		{
+			const int32 NumUserInterpEntries = FMath::DivideAndRoundUp(Module->Statistics.NumUsedVertexInterpolatorFloatRegisters, 2);
+			const int32 TotalEntries = Module->Statistics.NumInterpolatedTexCoords + NumUserInterpEntries;
+			const int32 MaxEntries = 8 * 2;
+			if (TotalEntries > MaxEntries)
+			{
+				Module->AddError(nullptr, FString::Printf(TEXT("Maximum number of vertex interpolators exceeded. (%d / %d float2 entries) (TexCoord: %d scalars, Custom: %d scalars)"),
+					TotalEntries, MaxEntries,
+					Module->Statistics.NumInterpolatedTexCoords * 2,
+					Module->Statistics.NumUsedVertexInterpolatorFloatRegisters));
+			}
+		}
+
 		// NumVirtualTextureFeedbackRequests / EstimatedNumVirtualTextureLookups
 		int32 NumVirtualTextureFeedbackRequests = 0;
 		for (const FValueAnalyzer::FVTStackEntry& VTStack : ValueAnalyzer.VTStacks)

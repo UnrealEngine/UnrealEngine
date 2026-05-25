@@ -586,11 +586,13 @@ static void SetVertexInterpolator_Analyze(FValueAnalyzer& Analyzer, MIR::FSetVer
 	NumInterpRegisters += SetVertexInterpolator->Arg->Type.GetPrimitive().NumComponents();
 
 	// Validate that not too many interpolators are being used.
+	// NumInterpRegisters tracks float scalars and the codegen packs two scalars per float2
+	// TexCoord entry, so the budget is 16 entries * 2 = 32 scalars.
 	// @massimo.tristano todo: expose a way to control the maximum number of interpolators.
-	const int32 MaxNumVertexInterpolatorSlots = 8 * 2;
-	if (NumInterpRegisters > MaxNumVertexInterpolatorSlots)
+	const int32 MaxNumVertexInterpolatorScalars = 8 * 2 * 2;
+	if (NumInterpRegisters > MaxNumVertexInterpolatorScalars)
 	{
-		ReportError(Analyzer, SetVertexInterpolator, FString::Printf(TEXT("Maximum number of vertex interpolator exceeded (%d)."), MaxNumVertexInterpolatorSlots));
+		ReportError(Analyzer, SetVertexInterpolator, FString::Printf(TEXT("Maximum number of vertex interpolator scalars exceeded (%d / %d)."), NumInterpRegisters, MaxNumVertexInterpolatorScalars));
 		return;
 	}
 }
