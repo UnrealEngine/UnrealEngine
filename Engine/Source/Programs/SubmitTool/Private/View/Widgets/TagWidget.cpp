@@ -96,11 +96,9 @@ void STagWidget::Construct(const FArguments& InArgs)
 					{
 						return FLinearColor::White;
 					}
-					break;
 
 				case ETagState::Failed:
 					return FAppStyle::GetColor("ValidatorStateFail");
-					break;
 
 				case ETagState::Success:
 					if(Tag->IsEnabled())
@@ -111,7 +109,6 @@ void STagWidget::Construct(const FArguments& InArgs)
 					{
 						return FLinearColor::White;
 					}
-					break;
 
 				default:
 					return FLinearColor::White;

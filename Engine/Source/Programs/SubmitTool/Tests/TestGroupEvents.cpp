@@ -4,11 +4,19 @@
 
 #include "TestCommon/Initialization.h"
 
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "Logging/SubmitToolLog.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
 	InitAll(true, true);
+
+	// silence most logging in test mode except fatal errors
+	LogSubmitToolP4Debug.SetVerbosity(ELogVerbosity::Fatal);
+	LogSubmitToolDebug.SetVerbosity(ELogVerbosity::Fatal);
+	LogSubmitTool.SetVerbosity(ELogVerbosity::Fatal);
 }
 
 GROUP_AFTER_GLOBAL(Catch::DefaultGroup)

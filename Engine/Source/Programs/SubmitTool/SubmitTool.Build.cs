@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using System.IO;
 using UnrealBuildTool;
 public class SubmitTool : ModuleRules
@@ -123,5 +124,17 @@ public class SubmitTool : ModuleRules
 		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/RC_MarkedForAdd.svg", StagedFileType.UFS);
 		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_MarkedForDelete.svg", StagedFileType.UFS);
 		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_Branched.svg", StagedFileType.UFS);
+	}
+
+	public override void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+	{
+		DirectoryReference Directory = DirectoryReference.FromString(ModuleDirectory);
+		// Compiling and linking all of these files, otherwise running into linker errors from virtual methods, static functions etc.
+		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Models"));
+		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Logic"));
+		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Version"));
+		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Logging"));
+		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "View"));
+		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Utils"));
 	}
 }

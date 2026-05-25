@@ -2,7 +2,7 @@
 
 #include "CredentialsService.h"
 
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 #include "SubmitToolCoreUtils.h"
 #include "Logging/LogMacros.h"
 #include "Logging/SubmitToolLog.h"

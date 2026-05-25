@@ -13,7 +13,7 @@
 #include "Models/SubmitToolUserPrefs.h"
 #include "HAL/FileManagerGeneric.h"
 #include "CommandLine/CmdLineParameters.h"
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 #include "SubmitToolCoreUtils.h"
 
 FChangelistService::FChangelistService(

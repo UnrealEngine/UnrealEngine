@@ -10,7 +10,7 @@ namespace SubmitToolParseConstants
 	const FString JsonValidator = TEXT("JsonValidator");
 }
 
-class FJsonValidator final : public FValidatorBaseAsync
+class FJsonValidator : public FValidatorBaseAsync
 {
 public:
 	FJsonValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);

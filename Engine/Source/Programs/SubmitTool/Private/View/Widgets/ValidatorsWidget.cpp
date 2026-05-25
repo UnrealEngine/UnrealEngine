@@ -397,22 +397,17 @@ public:
 						case EValidationStates::Failed:
 						case EValidationStates::Timeout:
 							return Node.Pin()->Definition->IsRequired ? FAppStyle::GetColor("ValidatorStateFail") : FAppStyle::GetColor("ValidatorStateWarning");
-							break;
 						case EValidationStates::Valid:
 						case EValidationStates::Skipped:
 						case EValidationStates::Not_Applicable:
 							return FAppStyle::GetColor("ValidatorStateSuccess");
-							break;
 						case EValidationStates::Running:
 							return FAppStyle::GetColor("ValidatorStateWarning");
-							break;
 						case EValidationStates::Disabled:
 							return FAppStyle::GetColor("ValidatorStateDisabled");
-							break;
 						case EValidationStates::Not_Run:
 						default:
 							return FAppStyle::GetColor("ValidatorStateNormal");
-							break;
 						}})
 				]
 			);

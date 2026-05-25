@@ -43,6 +43,11 @@ namespace UnrealBuildTool
 		protected static Metadata TestMetadata = new Metadata();
 
 		/// <summary>
+		/// Additional directories to be included for compilation for implicit tests.
+		/// </summary>
+		public List<DirectoryReference> ImplicitAdditionalDirectories = new List<DirectoryReference>();
+
+		/// <summary>
 		/// Constructs a TestModuleRules object as its own test module.
 		/// </summary>
 		/// <param name="Target"></param>
@@ -84,6 +89,12 @@ namespace UnrealBuildTool
 			PrivateDependencyModuleNames.AddRange(TestedModule.PrivateDependencyModuleNames);
 			PublicDependencyModuleNames.AddRange(TestedModule.PublicDependencyModuleNames);
 
+			PrivateIncludePathModuleNames.AddRange(TestedModule.PrivateIncludePathModuleNames);
+			PublicIncludePathModuleNames.AddRange(TestedModule.PublicIncludePathModuleNames);
+
+			PublicIncludePaths.AddRange(TestedModule.PublicIncludePaths);
+			PrivateIncludePaths.AddRange(TestedModule.PrivateIncludePaths);
+
 			DirectoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
 			{
 				{ typeof(TestModuleRules), Directory }
@@ -100,6 +111,18 @@ namespace UnrealBuildTool
 			if (System.IO.Directory.Exists(ModulePrivateDir))
 			{
 				PrivateIncludePaths.Add(ModulePrivateDir);
+			}
+
+			string ModuleTestsDir = Path.Combine(TestedModule.ModuleDirectory, "Tests");
+			if (System.IO.Directory.Exists(ModuleTestsDir))
+			{
+				PrivateIncludePaths.Add(ModuleTestsDir);
+			}
+
+			TestedModule.PrepareModuleForImplicitTests(this);
+			foreach (DirectoryReference AdditionalDir in ImplicitAdditionalDirectories)
+			{
+				ConditionalAddModuleDirectory(AdditionalDir);
 			}
 
 			SetupCommonProperties(Target);

@@ -25,7 +25,7 @@
 #include "Models/SubmitToolUserPrefs.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Parameters/SubmitToolParameters.h"
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 
 FPreflightService::FPreflightService(
 	const FHordeParameters& InSettings,

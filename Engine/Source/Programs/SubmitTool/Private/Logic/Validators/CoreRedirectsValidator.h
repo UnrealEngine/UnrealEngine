@@ -27,6 +27,7 @@ private:
 
 	bool DoWork(const UE::Tasks::FCancellationToken& InCancellationToken);
 
+protected:
 	void PopulateSetFromStringViewOfFile(FAnsiStringView InFile, TSet<FAnsiStringView>& OutSet);
 
 	virtual bool ContainsModifiedRedirects(const TSet<FAnsiStringView>& DepotContents, const TArray<FString>& WorkspaceContents);

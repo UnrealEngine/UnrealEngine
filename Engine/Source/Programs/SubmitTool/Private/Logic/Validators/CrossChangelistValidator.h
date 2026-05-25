@@ -17,10 +17,12 @@ public:
 	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
 	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::CrossChangelistValidator; }
 
+protected:
+	TMap<FString, TArray<FString>> LoadUncontrolledCLs(const FString& InFile) const;
+
 private:
 	bool CheckHeaderAndCppInDifferentChangelist();
 	bool CheckForFilesInUncontrolledCLFile(const TSet<FString>& InUProjects, const TSet<FString>& InUEFNProjects);
-	TMap<FString, TArray<FString>> LoadUncontrolledCLs(const FString& InFile) const;
 
 	TSet<FString> ExtractUProjectFiles(const TArray<FString>& InFiles);
 	TSet<FString> ExtractSubProjectFiles(const TArray<FString>& InFiles);

@@ -2009,6 +2009,14 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// Additional setup for implicit test modules.
+		/// </summary>
+		public virtual void PrepareModuleForImplicitTests(TestModuleRules TestModule)
+		{
+			// Implement in sublcasses as needed
+		}
+
 		internal bool IsTestModule => bIsTestModuleOverride ?? false;
 
 		/// <summary>

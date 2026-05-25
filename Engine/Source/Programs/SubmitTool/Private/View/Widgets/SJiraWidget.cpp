@@ -18,7 +18,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SToolTip.h"
 
-#include "SubmitToolUtils.h"
+#include "Utils/SubmitToolUtils.h"
 
 namespace JiraIssuesColumns
 {
