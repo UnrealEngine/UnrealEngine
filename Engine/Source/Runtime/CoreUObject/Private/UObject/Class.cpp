@@ -5800,10 +5800,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UClass::PostLoadDefaultObject(UObject* Object)
 {
 	Object->PostLoad();
-#if UE_WITH_IMMUTABLE_CDO
-	// Construct the immutable version of the CDO immediately after the CDO has been loaded
-	GetImmutableDefaultObject();
-#endif
 }
 /**
 * Helper function for determining if the given class is compatible with structured archive serialization
