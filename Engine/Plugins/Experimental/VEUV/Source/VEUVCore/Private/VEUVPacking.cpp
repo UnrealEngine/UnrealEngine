@@ -4,6 +4,12 @@
 #include "TextureLayout.h"
 #include "Async/ParallelFor.h"
 
+struct FAABBAreaCandidate
+{
+	float Angle = 0.0f;
+	float Area  = FLT_MAX;
+};
+
 static VEUV::FEVBounds ComputeEVBounds(const Eigen::MatrixXf& SampleData)
 {
 	// Create centered samples
@@ -34,6 +40,50 @@ static VEUV::FEVBounds ComputeEVBounds(const Eigen::MatrixXf& SampleData)
 	Out.EV1 *= D1;
 	
 	return Out;
+}
+
+static float AABBAngleSweep(const TArray<Eigen::Vector2f>& UVs, int32 NumAngles = 64)
+{
+	TArray<FAABBAreaCandidate> Results;
+	Results.SetNumUninitialized(NumAngles);
+
+	// Parallel sweep
+	ParallelFor(NumAngles, [&](int32 i)
+	{
+		const float Theta = static_cast<float>(i) * PI * 0.5f / static_cast<float>(NumAngles);
+		const float CosT = std::cos(Theta);
+		const float SinT = std::sin(Theta);
+
+		float MinD = FLT_MAX, MaxD = -FLT_MAX;
+		float MinP = FLT_MAX, MaxP = -FLT_MAX;
+
+		for (const Eigen::Vector2f& UV : UVs)
+		{
+			const float D = UV.x() * CosT  + UV.y() * SinT;
+			const float P = UV.x() * -SinT + UV.y() * CosT;
+
+			MinD = std::min(MinD, D);
+			MaxD = std::max(MaxD, D);
+			MinP = std::min(MinP, P);
+			MaxP = std::max(MaxP, P);
+		}
+
+		Results[i].Angle = Theta;
+		Results[i].Area = (MaxD - MinD) * (MaxP - MinP);
+	});
+
+	FAABBAreaCandidate Candidate;
+	
+	// Just pick the best candidate
+	for (const FAABBAreaCandidate& Result : Results)
+	{
+		if (Result.Area < Candidate.Area)
+		{
+			Candidate = Result;
+		}
+	}
+
+	return Candidate.Angle;
 }
 
 static void SampleChartUVs(
@@ -156,19 +206,26 @@ void VEUV::FPacking::ReorientCharts(
 			}
 		}
 
-		// Create sample set
+		// Find the best angle to minimize area
+		Eigen::Rotation2Df Rot(-AABBAngleSweep(UVs));
+
+		// Centroid for rotation
+		Eigen::Vector2f MeanVec = Eigen::Vector2f::Zero();
+		for (const Eigen::Vector2f& UV : UVs)
+		{
+			MeanVec += UV;
+		}
+			
+		MeanVec /= static_cast<float>(UVs.Num());
+
+		// Populate EVBounds for debug visualization
 		Eigen::MatrixXf Samples(UVs.Num(), 2);
 		for (int32 I = 0; I < UVs.Num(); I++)
 		{
 			Samples.row(I) = UVs[I];
 		}
-
-		// Extract the EV bounds
+		
 		Chart.EVBounds = ComputeEVBounds(Samples);
-
-		// Rotate the bounds so they're axis aligned
-		Eigen::Rotation2Df Rot(-std::atan2(Chart.EVBounds.EV0.y(), Chart.EVBounds.EV0.x()));
-		Eigen::Vector2f MeanVec(Chart.EVBounds.Mean.x(), Chart.EVBounds.Mean.y());
 
 		// Apply the transformation on all UVs
 		for (int32 i = 0; i < Chart.SolvedUV.size() / 2; i++)
