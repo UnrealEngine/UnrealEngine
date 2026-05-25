@@ -104,6 +104,8 @@ if (botname === '__TEST__') {
 				for (const target of branch.flowsTo) {
 					const targetBranch = this.getBranch(target)
 					if (!targetBranch) {
+						if (this.disabled.has(target.toUpperCase()))
+							continue
 						// should have checked this already
 						throw new Error('unknown target branch!')
 					}
