@@ -168,6 +168,7 @@ type RobomergeBranchOptions = {
 	workspace: (string | null)
 
 	additionalSlackChannelForBlockages: string
+	postMessagesToAdditionalChannelOnly: boolean
 	ignoreBranchspecs: boolean
 	lastGoodCLPath: string
 
@@ -196,6 +197,7 @@ type IntegrationWindowPane = {
 type EdgeOptionFields = {
 	lastGoodCLPath: string
 	additionalSlackChannel: string
+	postOnlyToAdditionalChannel: boolean
 	initialCL: number
 	p4MaxRowsOverride: number // use with care and check with p4 admins
 	integrationMethod: string
@@ -203,6 +205,7 @@ type EdgeOptionFields = {
 	disallowSkip: boolean
 	incognitoMode: boolean
 	terminal: boolean // changes go along terminal edges but no further
+	forcePause: boolean
 
 	excludeAuthors: string[]
 	excludeDescriptions: string[]
@@ -218,14 +221,28 @@ type EdgeOptionFields = {
 	// if set, still generate workspace but use this name
 	workspaceNameOverride: string
 
+	branchspec: string
+
 	approval: {
 		description: string
 		channelId: string
 		block: boolean
 	}
+
+	changelistFilter: {
+		name: string
+		mode: string
+		parameters: string[]
+	}
 }
 
 export type EdgeProperties = Partial<EdgeOptionFields> & {
+	from: string
+	to: string
+}
+
+export type BranchSpecDefinition = {
+	name: string
 	from: string
 	to: string
 }
@@ -274,6 +291,7 @@ export abstract class FunctionalTest {
 	abstract run(): Promise<any>;
 	abstract getBranches(): RobomergeBranchSpec[];
 	getEdges(): EdgeProperties[] { return [] }
+	getBranchspecs(): BranchSpecDefinition[] { return [] }
 	getMacros(): {[name:string]: string[]} { return {} }
 	abstract verify(): Promise<any>;
 

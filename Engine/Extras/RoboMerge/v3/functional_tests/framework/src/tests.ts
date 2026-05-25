@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-import { DEFAULT_BOT_SETTINGS, EdgeProperties, FunctionalTest, getRootDataClient, P4Client,
+import { BranchSpecDefinition, DEFAULT_BOT_SETTINGS, EdgeProperties, FunctionalTest, getRootDataClient, P4Client,
 				P4Util, RobomergeBranchSpec, ROBOMERGE_DOMAIN, retryWithBackoff } from './framework'
 import * as bent from 'bent'
 import { Perforce } from './test-perforce'
@@ -56,6 +56,13 @@ import { TestGate } from './tests/test-gate'
 import { TestReconsider } from './tests/test-reconsider'
 import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
+import { TestDisabled } from './tests/test-disabled'
+import { TestForcePause } from './tests/test-force-pause'
+import { TestRootPath } from './tests/test-root-path'
+import { IgnoreBranchspecs } from './tests/ignore-branchspecs'
+import { PostToAdditionalChannelNode } from './tests/post-to-additional-channel-node'
+import { ChangelistFilterAllowlist } from './tests/changelist-filter-allowlist'
+import { ChangelistFilterPerforceGroup } from './tests/changelist-filter-perforcegroup'
 
 import { CrossBotTest, CrossBotTest2, ComplexCrossBot, ComplexCrossBot2, ComplexCrossBot3 } from './tests/cross-bot'
 import { CrossServerTransfer } from './tests/cross-server-transfer'
@@ -72,12 +79,14 @@ const P4_USERS: [string, string][] = [
 type BranchMapSettings = {
 	branches: RobomergeBranchSpec[]
 	edges: EdgeProperties[]
+	branchspecs: BranchSpecDefinition[]
 	macros: {[name:string]: string[]}
 }
 
 function addTest(settings: BranchMapSettings, test: FunctionalTest) {
 	settings.branches = [...settings.branches, ...test.getBranches()]
 	settings.edges = [...settings.edges, ...test.getEdges()]
+	settings.branchspecs = [...settings.branchspecs, ...test.getBranchspecs()]
 	settings.macros = {...settings.macros, ...test.getMacros()}
 }
 
@@ -85,7 +94,7 @@ async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTest
 	const rootClient = await getRootDataClient(p4, 'RoboMergeData_BranchMaps')
 
 	const botNames = ['ft1', 'ft2', 'ft3', 'ft4']
-	const settings: [string, BranchMapSettings][] = botNames.map(n => [n, {branches: [], edges: [], macros: {}}])
+	const settings: [string, BranchMapSettings][] = botNames.map(n => [n, {branches: [], edges: [], branchspecs: [], macros: {}}])
 	let groupIndex = 0
 	for (const test of tests) {
 		test.botName = botNames[groupIndex].toUpperCase()
@@ -104,7 +113,7 @@ async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTest
 
 	const TARGET_TEST_BOT_NAME = 'targets'
 
-	const targetTestsBranchMapSettings = {branches: [], edges: [], macros: {}}
+	const targetTestsBranchMapSettings: BranchMapSettings = {branches: [], edges: [], branchspecs: [], macros: {}}
 	settings.push([TARGET_TEST_BOT_NAME, targetTestsBranchMapSettings])
 
 	for (const test of targetTests) {
@@ -259,6 +268,14 @@ async function go() {
 		new SyntaxErrDeferDefaultBot(p4),
 		new SyntaxErrDeferNonDefaultBot(p4),
 		new ManualEdgeMerges(p4),
+		new ChangelistFilterAllowlist(p4),
+		new ChangelistFilterPerforceGroup(p4), // 60
+
+		new TestDisabled(p4),
+		new TestForcePause(p4),
+		new TestRootPath(p4),
+		new IgnoreBranchspecs(p4),
+		new PostToAdditionalChannelNode(p4), // 65
 
 		new CrossServerTransfer(p4, p4b),
 		new CrossServerTransferMove(p4, p4b),

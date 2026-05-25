@@ -59,6 +59,7 @@ export class Perforce {
 	}
 	client(user: string, spec: string)      { return this.exec(['-u', user, 'client'],      {stdin:spec}) }
 	branch(spec: string)                    { return this.exec(['branch', '-i'],            {stdin:spec}) }
+	group(spec: string)                     { return this.exec(['group', '-i', '-A'],       {stdin:spec}) }
 
 	add(user: string, workspace: string, path: string, binary?: boolean)
 	{
