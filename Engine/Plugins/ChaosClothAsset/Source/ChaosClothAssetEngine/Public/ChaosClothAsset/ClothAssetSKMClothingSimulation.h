@@ -116,6 +116,7 @@ namespace UE::Chaos::ClothAsset
 			return *CollisionSources;
 		}
 		virtual TArray<const UChaosClothAssetBase*> GetAssets() const override;
+		virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
 		virtual int32 GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const override;
 		virtual const FReferenceSkeleton* GetReferenceSkeleton() const override;
