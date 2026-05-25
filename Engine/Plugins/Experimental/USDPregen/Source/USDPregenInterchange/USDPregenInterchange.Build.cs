@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 					"InterchangeEngine",
 					"InterchangeFactoryNodes",
 					"InterchangeOpenUSDImport",
+					"LevelSequence",
 					"UnrealEd",
 					"UnrealUSDWrapper",
 					"USDUtilities",

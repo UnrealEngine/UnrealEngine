@@ -25,15 +25,19 @@
 #include "InterchangeUsdTranslator.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
+#include "Animation/Skeleton.h"
 #include "AssetCompilingManager.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
 #include "HAL/IConsoleManager.h"
+#include "LevelSequence.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUSDPregenInterchange, Log, All);
@@ -61,12 +65,52 @@ static FAutoConsoleVariableRef CVarPregenAutoGenerateVersions(
 
 namespace UE::USDPregenInterchange::Private
 {
+	// Returns the AssetImportData for the given Object, falling back to its PreviewSkeletalMesh's
+	// AssetImportData when the Object is a Skeleton or PhysicsAsset (which the SkeletalMesh
+	// factory creates as side effects without ever stamping AssetImportData on them). The
+	// SkeletalMesh's factory node walks up to the same pregen target via the ancestor walk in
+	// OnAssetDoneNative, so its prim path is a valid substitute for routing the Skeleton /
+	// PhysicsAsset products into the correct manifest.
+	UInterchangeAssetImportData* GetImportDataFromObject(UObject* Object)
+	{
+		if (!Object)
+		{
+			return nullptr;
+		}
+
+		if (UInterchangeAssetImportData* ImportData = UInterchangeAssetImportData::GetFromObject(Object))
+		{
+			return ImportData;
+		}
+
+		// These assets don't have AssetImportData, so we need to climb through the PreviewMesh
+		//
+		// TODO: Maybe just add AssetImportData to these? We'll end up using the prim paths from other assets
+		// by doing this...
+		USkeletalMesh* PreviewMesh = nullptr;
+		if (const USkeleton* Skeleton = Cast<USkeleton>(Object))
+		{
+			PreviewMesh = Skeleton->GetPreviewMesh();
+		}
+		else if (const UPhysicsAsset* PhysicsAsset = Cast<UPhysicsAsset>(Object))
+		{
+			PreviewMesh = PhysicsAsset->GetPreviewMesh();
+		}
+
+		if (PreviewMesh)
+		{
+			return UInterchangeAssetImportData::GetFromObject(PreviewMesh);
+		}
+
+		return nullptr;
+	}
+
 	// Extracts the USD prim path from an imported asset by reading the prim path
 	// attribute from its factory node (Interchange automatically moves user attributes
 	// from translated nodes to factory nodes).
 	FString GetPrimPathFromAsset(UObject* Asset)
 	{
-		UInterchangeAssetImportData* ImportData = UInterchangeAssetImportData::GetFromObject(Asset);
+		UInterchangeAssetImportData* ImportData = GetImportDataFromObject(Asset);
 		if (!ImportData)
 		{
 			return FString();
@@ -372,8 +416,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 			// 1. Clean up all the packages as best we can.
 			// 2. Skip the manifest save. 
 			
-			// Skip the scene asset for now as we definitely won't have a prim path / manifest for it
-			if (!Asset || Asset->IsA<UInterchangeSceneImportAsset>())
+			// Skip some assets for which we expect to not have a prim path anyway
+			if (!Asset || Asset->IsA<UInterchangeSceneImportAsset>() || Asset->IsA<ULevelSequence>())
 			{
 				return;
 			}
