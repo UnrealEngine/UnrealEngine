@@ -1027,6 +1027,10 @@ export abstract class FunctionalTest {
 		for (const [node, bs] of unblockedBranchStates) {
 			const branchState = await bs
 
+			if (branchState.isPaused()) {
+				continue
+			}
+
 			const status = branchState.getStatusMessage()
 			if (status) {
 				if (dump) {
@@ -1046,7 +1050,6 @@ export abstract class FunctionalTest {
 				return false
 			}
 
-			// not checking if node is paused, because we don't pause nodes in the tests
 			if (rmCL < p4CL) {
 				if (dump) {
 					this.verbose(`RoboMerge is not idle: ${node} last CL ${rmCL} < ${p4CL}`)
@@ -1062,7 +1065,7 @@ export abstract class FunctionalTest {
 			}
 
 			const edgeState = branchState.getEdgeState(target)
-			if (!edgeState.isBlocked()) {
+			if (!edgeState.isBlocked() && !edgeState.isPaused()) {
 				const p4CL = await (filteredP4CLs.get(source) ?? latestP4CLs.get(source)!)
 				const rmCL = edgeState.getLastCL()
 				if (rmCL < p4CL) {

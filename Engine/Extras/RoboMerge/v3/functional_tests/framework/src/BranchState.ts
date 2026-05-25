@@ -18,6 +18,10 @@ export class EdgeState {
 		return !!this.rawEdgeData.blockage
 	}
 
+	isPaused() {
+		return !!this.rawEdgeData.is_paused
+	}
+
 	get conflict() {
 		return this.rawEdgeData.blockage ? {
 			owner: this.rawEdgeData.blockage.owner || '<no owner>',
@@ -69,6 +73,10 @@ export class BranchState {
 
 	isBlocked() {
 		return this.rawBranchData.is_blocked
+	}
+
+	isPaused() {
+		return !!this.rawBranchData.is_paused
 	}
 
 	getRootPath(): string | undefined {
