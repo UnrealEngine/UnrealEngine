@@ -142,6 +142,7 @@ async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTest
 async function checkForSyntaxErrors(test: FunctionalTest) {
 	if (!test.allowSyntaxErrors()) {
 		for (const branch of test.getBranches()) {
+			if (branch.disabled) continue
 			const branchState = await FunctionalTest.getBranchState(test.botName, branch.name)
 			if (branchState.is_blocked) {
 				test.error(branchState.blockage.message)

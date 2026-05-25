@@ -952,10 +952,18 @@ export abstract class FunctionalTest {
 	}
 
 	storeNodesAndEdges() {
+		const disabledBranches = new Set<string>()
 		for (const spec of this.getBranches()) {
+			if (spec.disabled) {
+				disabledBranches.add(spec.name)
+			}
+		}
+		for (const spec of this.getBranches()) {
+			if (spec.disabled) continue
 			this.nodes.push(spec.name)
 			if (spec.flowsTo) {
 				for (const target of spec.flowsTo) {
+					if (disabledBranches.has(target)) continue
 					this.edges.push([spec.name, target])
 				}
 			}
