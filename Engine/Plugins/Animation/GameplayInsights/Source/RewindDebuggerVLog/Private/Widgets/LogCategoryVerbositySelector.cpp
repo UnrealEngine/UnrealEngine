@@ -436,7 +436,7 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildContent()
 	HeaderRowStyle = FAppStyle::Get().GetWidgetStyle<FHeaderRowStyle>("TableView.Header");
 	HeaderRowStyle.BackgroundBrush = HeaderRowStyle.ColumnStyle.NormalBrush;
 	HeaderRowStyle.SplitterHandleSize = 0.f;
-	HeaderRowStyle.HorizontalSeparatorBrush = FSlateNoResource();
+	HeaderRowStyle.HorizontalSeparatorBrush = static_cast<FSlateBrush>(FSlateNoResource());
 	HeaderRowStyle.HorizontalSeparatorThickness = 0.f;
 
 	RowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ComboBox.Row");
@@ -490,41 +490,48 @@ void SLogCategoryFilter::BuildHeaderRow()
 	// The default (true) calls FSlateApplication::DismissAllMenus() after an entry fires,
 	// which walks the entire menu stack and would dismiss the parent ToolMenu (the Categories popup that owns this widget).
 	// We instead close just the SComboButton's own popup via SetIsOpen(false) on a captured TWeakPtr, leaving the parent menu open so the user can keep adjusting filters.
-	auto MakeBulkVerbosityMenuButton = [this, BoldFont](const FText& InTooltipText, TFunction<void(ELogVerbosity::Type)> OnPick) -> TSharedRef<SWidget>
-	{
-		// Use the same SComboBox<TSharedPtr<ELogVerbosity::Type>> widget as the per-row verbosity picker (see MakeVerbosityCell) so the header dropdown and the row dropdowns render with identical padding, height, and SBorder envelope.
-		// The chosen-item content stays "Apply..." regardless of which verbosity the user picked because this is an action-menu (we never display the previous selection here).
-		// ButtonContent wrapped in SHorizontalBox+FillWidth so the combo expands to fill its column slot rather than auto-shrinking to the static "Apply..." text width - keeps the header combo and the row combos visually the same size even though their inner text differs.
-		return SNew(SComboBox<TSharedPtr<ELogVerbosity::Type>>)
-		.ToolTipText(InTooltipText)
-		.OptionsSource(&VerbosityOptions)
-		.OnGenerateWidget_Lambda([](TSharedPtr<ELogVerbosity::Type> InOption)
+	auto MakeBulkVerbosityMenuButton = [this, BoldFont](
+		const FText& InTooltipText
+		, TFunction<void(ELogVerbosity::Type)> OnPick
+		, TAttribute<bool> bIsEnabled = TAttribute<bool>(true)) -> TSharedRef<SWidget>
 		{
-			return SNew(STextBlock)
-				.Text(GetVerbosityAsText(*InOption))
-				.ColorAndOpacity(GetVerbosityColor(*InOption))
-				.Font(GetVerbosityFont(*InOption));
-		})
-		.OnSelectionChanged_Lambda([OnPick = MoveTemp(OnPick)](TSharedPtr<ELogVerbosity::Type> InNewValue, ESelectInfo::Type)
-		{
-			if (InNewValue)
-			{
-				OnPick(*InNewValue);
-			}
-		})
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.f)
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("BulkApplyVerbosityLabel", "Apply..."))
-				.Font(BoldFont)
-			]
-		];
-	};
+			// Use the same SComboBox<TSharedPtr<ELogVerbosity::Type>> widget as the per-row verbosity picker (see MakeVerbosityCell)
+			// so the header dropdown and the row dropdowns render with identical padding, height, and SBorder envelope.
+			// The chosen-item content stays "Apply..." regardless of which verbosity the user picked because this is an action-menu (we never display the previous selection here).
+			// ButtonContent wrapped in SHorizontalBox+FillWidth so the combo expands to fill its column slot rather than auto-shrinking to the static "Apply..." text width
+			// - keeps the header combo and the row combos visually the same size even though their inner text differs.
+			// bIsEnabled: recording-side callers pass the session-ready predicate; display-side keeps the permissive default.
+			return SNew(SComboBox<TSharedPtr<ELogVerbosity::Type>>)
+				.IsEnabled(bIsEnabled)
+				.ToolTipText(InTooltipText)
+				.OptionsSource(&VerbosityOptions)
+				.OnGenerateWidget_Lambda([](TSharedPtr<ELogVerbosity::Type> InOption)
+					{
+						return SNew(STextBlock)
+							.Text(GetVerbosityAsText(*InOption))
+							.ColorAndOpacity(GetVerbosityColor(*InOption))
+							.Font(GetVerbosityFont(*InOption));
+					})
+				.OnSelectionChanged_Lambda([OnPick = MoveTemp(OnPick)](TSharedPtr<ELogVerbosity::Type> InNewValue, ESelectInfo::Type)
+					{
+						if (InNewValue)
+						{
+							OnPick(*InNewValue);
+						}
+					})
+				[
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.f)
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+								.Text(LOCTEXT("BulkApplyVerbosityLabel", "Apply..."))
+								.Font(BoldFont)
+						]
+				];
+		};
 
 	// Header toggle: stacked [icon] + [colored underline bar] inside an SCheckBox.
 	// The icon's opacity and the underline's color follow the tri-state for redundant visual encoding
@@ -533,9 +540,12 @@ void SLogCategoryFilter::BuildHeaderRow()
 		const FSlateBrush* IconBrush,
 		const FText& InTooltipText,
 		TFunction<ECategoryGroupState()> StateGetter,
-		TFunction<void(bool)> Setter) -> TSharedRef<SWidget>
+		TFunction<void(bool)> Setter,
+		TAttribute<bool> bIsEnabled = TAttribute<bool>(true)) -> TSharedRef<SWidget>
 		{
+			// bIsEnabled: recording-side header toggles pass the session-ready predicate so the icon tracks the per-row IsCheckboxEnabled gate. Permissive default for display-side.
 			return SNew(SCheckBox)
+				.IsEnabled(bIsEnabled)
 				.Style(FAppStyle::Get(), "TransparentCheckBox")
 				.Padding(FMargin(2.f, 1.f))
 				.ToolTipText(InTooltipText)
@@ -589,12 +599,15 @@ void SLogCategoryFilter::BuildHeaderRow()
 	.Style(&HeaderRowStyle)
 
 	+ SHeaderRow::Column(ColumnIds::Category)
-	// ManualWidth + SizeMode::Manual is the only column-width path SHeaderRow exposes that accepts a TAttribute<float> rather than a raw TOptional<float>; the attribute is re-read on every ArrangeChildren pass.
-	// MeasureCategoryColumnWidth bumps CategoryColumnWidth as new categories are discovered; an Invalidate(EInvalidateWidgetReason::Layout) on the header row triggers the relayout that picks up the new value.
+	// ManualWidth + SizeMode::Manual is the only column-width path SHeaderRow exposes that accepts a TAttribute<float> rather than a raw TOptional<float>;
+	// the attribute is re-read on every ArrangeChildren pass.
+	// MeasureCategoryColumnWidth bumps CategoryColumnWidth as new categories are discovered;
+	// an Invalidate(EInvalidateWidgetReason::Layout) on the header row triggers the relayout that picks up the new value.
 	// Manual size mode normally lets the user drag a splitter handle to resize the column - we set HeaderRowStyle.SplitterHandleSize = 0.f earlier
 	// so the handle has no hit area; the column is effectively non-resizable from the user's perspective.
 	.ManualWidth(TAttribute<float>::CreateLambda([this]() { return CategoryColumnWidth; }))
-	// Padding aligned with the row outer Padding(5, 2) declared on SMultiColumnTableRow below; matches the +5 px x-offset of row text so the header "Category" word lines up with each row's category name.
+	// Padding aligned with the row outer Padding(5, 2) declared on SMultiColumnTableRow below; matches the +5 px x-offset of row text
+	// so the header "Category" word lines up with each row's category name.
 	.HeaderContentPadding(FMargin(5.f, 5.f))
 	[
 		SNew(STextBlock)
@@ -611,7 +624,8 @@ void SLogCategoryFilter::BuildHeaderRow()
 	.HeaderContentPadding(FMargin(6.f, 3.f, 6.f, 3.f))
 	[
 		SNew(SHorizontalBox)
-		.ToolTipText(LOCTEXT("RecordingColumnTooltip", "Recording: per-category record gate and verbosity cap. Click the icon to toggle the recording state of every filtered category."))
+		.ToolTipText(LOCTEXT("RecordingColumnTooltip"
+			, "Recording: per-category record gate and verbosity cap. Click the icon to toggle the recording state of every filtered category."))
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
@@ -634,7 +648,12 @@ void SLogCategoryFilter::BuildHeaderRow()
 					[this](const bool bEnable)
 						{
 							SetAllFilteredShouldRecord(bEnable);
-						})
+						},
+					// Session-ready gate; without it a click with no session would persist settings without propagating to the remote or the optimistic mirror.
+					TAttribute<bool>::CreateLambda([this]()
+						{
+							return CanChangeCategoryVerbosity(NAME_None);
+						}))
 			]
 		]
 		+ SHorizontalBox::Slot()
@@ -646,7 +665,11 @@ void SLogCategoryFilter::BuildHeaderRow()
 				[this](const ELogVerbosity::Type InVerbosity)
 					{
 						ApplyBulkRecordingVerbosity(InVerbosity);
-					})
+					},
+				TAttribute<bool>::CreateLambda([this]()
+					{
+						return CanChangeCategoryVerbosity(NAME_None);
+					}))
 		]
 	]
 
@@ -667,7 +690,11 @@ void SLogCategoryFilter::BuildHeaderRow()
 			[this](const bool bEnable)
 				{
 					SetAllFilteredShouldRecordLabel(bEnable);
-				})
+				},
+			TAttribute<bool>::CreateLambda([this]()
+				{
+					return CanChangeCategoryVerbosity(NAME_None);
+				}))
 	]
 
 	// Display column - same layout symmetry as Recording above; see comment there.
@@ -676,7 +703,8 @@ void SLogCategoryFilter::BuildHeaderRow()
 	.HeaderContentPadding(FMargin(6.f, 3.f, 6.f, 3.f))
 	[
 		SNew(SHorizontalBox)
-		.ToolTipText(LOCTEXT("DisplayColumnTooltip", "Display: per-category render gate and verbosity cap. Click the icon to toggle the display state of every filtered category."))
+		.ToolTipText(LOCTEXT("DisplayColumnTooltip"
+			, "Display: per-category render gate and verbosity cap. Click the icon to toggle the display state of every filtered category."))
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
@@ -780,14 +808,21 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 		MakeLabeledCheckboxItem(
 			LOCTEXT("FilteringEnabled", "Use recording filters"),
 			LOCTEXT("VerbosityFilteringTooltip", "Whether logging functions based on LogCategories should record an entry based on the category active verbosity level."),
-			[this]() { return bUsingVerbosityFilterWhenRecording; },
-			[this](const bool bChecked) { SetUseVerbosityLevelFiltering(bChecked); },
+			[this]()
+				{
+					return bUsingVerbosityFilterWhenRecording;
+				},
+			[this](const bool bChecked)
+				{
+					SetUseVerbosityLevelFiltering(bChecked);
+				},
 			FMargin(2.f, 0.f))
 	];
 
 #if UE_DEBUG_RENDERING_ENABLED
 	// "Use display filters" - local mirror of the recording checkbox above.
-	// Toggles whether the LOCAL FVisualLogger immediate-render path honors the per-category RenderingMaxVerbosity cap (the value the user picks in the Display column for each row).
+	// Toggles whether the LOCAL FVisualLogger immediate-render path honors the per-category RenderingMaxVerbosity cap
+	// (the value the user picks in the Display column for each row).
 	// When off, every VLog shape is dispatched to sinks regardless of category state, matching the legacy "draw everything" behavior.
 	// Independent of the recording-side toggle: recording is remote, display is local.
 	Toolbar->AddSlot()
@@ -798,14 +833,22 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 			LOCTEXT("UseDisplayFiltersTooltip", "Whether the immediate-render path in this editor process honors the per-category Display verbosity cap.\n"
 				"When off, every VLog shape is drawn regardless of the Display column.\n"
 				"Local toggle - does not affect the remote recording session."),
-			[]() { return FVisualLogger::IsUsingVerbosityFilterWhenRendering(); },
+			[]()
+				{
+					return FVisualLogger::IsUsingVerbosityFilterWhenRendering();
+				},
 			// Route through UVisualLoggerUserSettings so the toggle persists to the user's EditorPerProjectUserSettings.ini and survives editor restarts.
-			// The setter also mirrors into the FVisualLogger runtime state (read by MatchCategoryFilters / ResolveAndCheckFilter via FVisualLogger::IsUsingVerbosityFilterWhenRendering()).
-			[](const bool bChecked) { GetMutableDefault<UVisualLoggerUserSettings>()->SetUseVerbosityFilterWhenRendering(bChecked); },
+			// The setter also mirrors into the FVisualLogger runtime state (read by MatchCategoryFilters / ResolveAndCheckFilter
+			// via FVisualLogger::IsUsingVerbosityFilterWhenRendering()).
+			[](const bool bChecked)
+				{
+					GetMutableDefault<UVisualLoggerUserSettings>()->SetUseVerbosityFilterWhenRendering(bChecked);
+				},
 			FMargin(12.f, 0.f, 2.f, 0.f))
 	];
 
-	// bSelectedObjectsOnly drives FRewindDebuggerVLog::AddLogEntries (the trace-replay/immediate-render path), so the toggle gates on UE_DEBUG_RENDERING_ENABLED, not UE_DEBUG_RECORDING_ENABLED.
+	// bSelectedObjectsOnly drives FRewindDebuggerVLog::AddLogEntries (the trace-replay/immediate-render path),
+	// so the toggle gates on UE_DEBUG_RENDERING_ENABLED, not UE_DEBUG_RECORDING_ENABLED.
 	// In a render-only build the recording UI above (verbosity filter rows) is hidden but this checkbox stays available.
 	Toolbar->AddSlot()
 	.AutoWidth()
@@ -815,8 +858,14 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 			LOCTEXT("SelectedObjectsOnlyTooltip", "When on (default), only VLog entries whose owner is selected in the RewindDebugger track tree are rendered.\n"
 				"Disable to render every VLog entry regardless of selection.\n"
 				"Persists across editor sessions."),
-			[]() { return URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly; },
-			[](const bool bChecked) { LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bSelectedObjectsOnly, bChecked); },
+			[]()
+				{
+					return URewindDebuggerVLogSettings::Get()->bSelectedObjectsOnly;
+				},
+			[](const bool bChecked)
+				{
+					LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bSelectedObjectsOnly, bChecked);
+				},
 			FMargin(12.f, 0.f, 2.f, 0.f))
 	];
 
@@ -830,8 +879,14 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 			LOCTEXT("ShowHUDLogLinesTooltip", "Draw VLog log line entries (UE_VLOG / UE_VLOG_UELOG) as a top-left HUD text block.\n"
 				"World-space shape primitives and per-shape descriptions are not affected.\n"
 				"Persists across editor sessions."),
-			[]() { return URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD; },
-			[](const bool bChecked) { LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD, bChecked); },
+			[]()
+				{
+					return URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD;
+				},
+			[](const bool bChecked)
+				{
+					LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD, bChecked);
+				},
 			FMargin(12.f, 0.f, 2.f, 0.f))
 	];
 #endif // UE_DEBUG_RENDERING_ENABLED
@@ -905,7 +960,8 @@ void SLogCategoryFilter::BuildSwitcher()
 			[
 				SNew(STextBlock)
 				.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.55f, 0.15f, 1.0f)))
-				.Text(LOCTEXT("RemoteFilterTimedOut", "Remote did not respond to the VLog filter request. The remote process may have been built without UE_DEBUG_RECORDING_ENABLED. Display-side filters still work."))
+				.Text(LOCTEXT("RemoteFilterTimedOut"
+					, "Remote did not respond to the VLog filter request. The remote process may have been built without UE_DEBUG_RECORDING_ENABLED. Display-side filters still work."))
 				.AutoWrapText(true)
 			]
 			+ SHorizontalBox::Slot()
@@ -972,7 +1028,8 @@ static TSharedRef<SWidget> MakeVerbosityCell(
 	const TFunction<bool()>& IsCheckboxEnabled)
 {
 	using namespace LogCategoryFilterLayout;
-	// Outer SBox.Padding aligns the per-row checkbox + combo with the column header content (HeaderContentPadding(6, 3) on the Recording/Display columns; the header's leftmost element starts 6 px from the column edge).
+	// Outer SBox.Padding aligns the per-row checkbox + combo with the column header content (HeaderContentPadding(6, 3) on the Recording/Display columns;
+	// the header's leftmost element starts 6 px from the column edge).
 	// Baking the padding into the helper avoids repeating the wrapper at every row call site.
 	return SNew(SBox)
 	.Padding(FMargin(6.f, 0.f, 6.f, 0.f))
@@ -980,98 +1037,100 @@ static TSharedRef<SWidget> MakeVerbosityCell(
 		SNew(SHorizontalBox)
 		.Clipping(EWidgetClipping::ClipToBounds)
 
-	// Enable/Disable checkbox.
-	// Wrapped in a fixed-width centered SBox so the checkbox shares the same on-screen envelope (HeaderButtonSize) as the column header's icon-button MakeToggle.
-	// Without this, the checkbox renders at its natural ~16px width while the header icon button is 22px, leaving the column-leading visual element about 3 px out of alignment between header and rows.
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.VAlign(VAlign_Center)
-	[
-		SNew(SBox)
-		.WidthOverride(HeaderButtonSize)
-		.HAlign(HAlign_Center)
+		// Enable/Disable checkbox.
+		// Wrapped in a fixed-width centered SBox so the checkbox shares the same on-screen envelope (HeaderButtonSize) as the column header's icon-button MakeToggle.
+		// Without this, the checkbox renders at its natural ~16px width while the header icon button is 22px,
+		// leaving the column-leading visual element about 3 px out of alignment between header and rows.
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(SCheckBox)
-			.IsEnabled(IsCheckboxEnabled)
-			.IsChecked_Lambda([GetIsEnabled]()
-			{
-				return GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([GetVerbosity, SetVerbosity, SetIsEnabled](const ECheckBoxState InState)
-			{
-				// Toggle flips the enable bit only; preserves the stored verbosity across off/on cycles.
-				// Fallback to All when stored verbosity is unusable (never picked, or NoLogging carried over from the pre-fix code).
-				if (InState == ECheckBoxState::Checked)
-				{
-					const ELogVerbosity::Type Current = GetVerbosity();
-					if (Current == ELogVerbosity::NoLogging || Current == UnknownVerbosity)
-					{
-						SetVerbosity(ELogVerbosity::All);
-					}
-					SetIsEnabled(true);
-				}
-				else
-				{
-					SetIsEnabled(false);
-				}
-			})
-		]
-	]
-
-	// Category log picker
-	+ SHorizontalBox::Slot()
-	.FillWidth(1.f)
-	[
-		SNew(SComboBox<TSharedPtr<ELogVerbosity::Type>>)
-		.IsEnabled(IsComboEnabled)
-		.OptionsSource(&VerbosityOptions)
-		.OnGenerateWidget_Lambda([](TSharedPtr<ELogVerbosity::Type> InOption)
-			{
-				return SNew(STextBlock)
-				.Text(GetVerbosityAsText(*InOption))
-				.ColorAndOpacity(GetVerbosityColor(*InOption))
-				.Font(GetVerbosityFont(*InOption));
-			}
-		)
-		.OnSelectionChanged_Lambda([SetVerbosity, GetVerbosity](TSharedPtr<ELogVerbosity::Type> InNewValue, ESelectInfo::Type)
-			{
-				if (InNewValue && GetVerbosity() != ELogVerbosity::NoLogging)
-				{
-					SetVerbosity(*InNewValue);
-				}
-			}
-		)
-		[
-			// FillWidth wrapper so the combo button takes the full slot width regardless of the current text length; keeps row combos sized identically to the header bulk-apply combo even when categories sit at short verbosities like "Log".
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.f)
-			.HAlign(HAlign_Fill)
+			SNew(SBox)
+			.WidthOverride(HeaderButtonSize)
+			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			[
-				SNew(STextBlock)
-				.Text_Lambda([GetVerbosity]()
+				SNew(SCheckBox)
+				.IsEnabled(IsCheckboxEnabled)
+				.IsChecked_Lambda([GetIsEnabled]()
+				{
+					return GetIsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([GetVerbosity, SetVerbosity, SetIsEnabled](const ECheckBoxState InState)
+				{
+					// Toggle flips the enable bit only; preserves the stored verbosity across off/on cycles.
+					// Fallback to All when stored verbosity is unusable (never picked, or NoLogging carried over from the pre-fix code).
+					if (InState == ECheckBoxState::Checked)
 					{
-						const ELogVerbosity::Type Verbosity = GetVerbosity();
-						return Verbosity == ELogVerbosity::NoLogging ? LOCTEXT("NoneVerbositySelected", "None") : GetVerbosityAsText(Verbosity);
+						const ELogVerbosity::Type Current = GetVerbosity();
+						if (Current == ELogVerbosity::NoLogging || Current == UnknownVerbosity)
+						{
+							SetVerbosity(ELogVerbosity::All);
+						}
+						SetIsEnabled(true);
 					}
-				)
-				.ColorAndOpacity_Lambda([GetVerbosity]()
+					else
 					{
-						const ELogVerbosity::Type Verbosity = GetVerbosity();
-						return Verbosity == ELogVerbosity::NoLogging ? FSlateColor(FLinearColor(0.3f, 0.3f, 0.3f, 1.f)) : GetVerbosityColor(Verbosity);
+						SetIsEnabled(false);
 					}
-				)
-				.Font_Lambda([GetVerbosity]()
-					{
-						const ELogVerbosity::Type Verbosity = GetVerbosity();
-						return Verbosity == ELogVerbosity::NoLogging ? FAppStyle::GetFontStyle("NormalFont") : GetVerbosityFont(Verbosity);
-					}
-				)
+				})
 			]
 		]
-	]
+
+		// Category log picker
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		[
+			SNew(SComboBox<TSharedPtr<ELogVerbosity::Type>>)
+			.IsEnabled(IsComboEnabled)
+			.OptionsSource(&VerbosityOptions)
+			.OnGenerateWidget_Lambda([](TSharedPtr<ELogVerbosity::Type> InOption)
+				{
+					return SNew(STextBlock)
+					.Text(GetVerbosityAsText(*InOption))
+					.ColorAndOpacity(GetVerbosityColor(*InOption))
+					.Font(GetVerbosityFont(*InOption));
+				}
+			)
+			.OnSelectionChanged_Lambda([SetVerbosity, GetVerbosity](TSharedPtr<ELogVerbosity::Type> InNewValue, ESelectInfo::Type)
+				{
+					if (InNewValue && GetVerbosity() != ELogVerbosity::NoLogging)
+					{
+						SetVerbosity(*InNewValue);
+					}
+				}
+			)
+			[
+				// FillWidth wrapper so the combo button takes the full slot width regardless of the current text length;
+				// keeps row combos sized identically to the header bulk-apply combo even when categories sit at short verbosities like "Log".
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text_Lambda([GetVerbosity]()
+						{
+							const ELogVerbosity::Type Verbosity = GetVerbosity();
+							return Verbosity == ELogVerbosity::NoLogging ? LOCTEXT("NoneVerbositySelected", "None") : GetVerbosityAsText(Verbosity);
+						}
+					)
+					.ColorAndOpacity_Lambda([GetVerbosity]()
+						{
+							const ELogVerbosity::Type Verbosity = GetVerbosity();
+							return Verbosity == ELogVerbosity::NoLogging ? FSlateColor(FLinearColor(0.3f, 0.3f, 0.3f, 1.f)) : GetVerbosityColor(Verbosity);
+						}
+					)
+					.Font_Lambda([GetVerbosity]()
+						{
+							const ELogVerbosity::Type Verbosity = GetVerbosity();
+							return Verbosity == ELogVerbosity::NoLogging ? FAppStyle::GetFontStyle("NormalFont") : GetVerbosityFont(Verbosity);
+						}
+					)
+				]
+			]
+		]
 	];
 }
 
@@ -1142,8 +1201,8 @@ public:
 
 		SMultiColumnTableRow::Construct(
 			SMultiColumnTableRow::FArguments()
-				.Padding(FMargin(5, 2))
-				.Style(InArgs._RowStyle),
+			.Padding(FMargin(5, 2))
+			.Style(InArgs._RowStyle),
 			InOwnerTable);
 	}
 
@@ -1203,7 +1262,13 @@ public:
 				return Item->bSnapshotApplied && (!CanChange || CanChange());
 			};
 
-			return MakeVerbosityCell(VerbosityOptions, GetRecordingVerbosity, SetRecordingVerbosity, GetRecordingEnabled, SetRecordingEnabled, CategoryRecordingEnabled, IsCheckboxEnabled);
+			return MakeVerbosityCell(VerbosityOptions
+				, GetRecordingVerbosity
+				, SetRecordingVerbosity
+				, GetRecordingEnabled
+				, SetRecordingEnabled
+				, CategoryRecordingEnabled
+				, IsCheckboxEnabled);
 		}
 
 		if (InColumnId == ColumnIds::RecordingLabel)
@@ -1256,12 +1321,19 @@ public:
 				return true;
 			};
 
-			return MakeVerbosityCell(VerbosityOptions, GetDisplayVerbosity, SetDisplayVerbosity, GetDisplayEnabled, SetDisplayEnabled, CategoryDisplayEnabled, IsDisplayCheckboxEnabled);
+			return MakeVerbosityCell(VerbosityOptions
+				, GetDisplayVerbosity
+				, SetDisplayVerbosity
+				, GetDisplayEnabled
+				, SetDisplayEnabled
+				, CategoryDisplayEnabled
+				, IsDisplayCheckboxEnabled);
 		}
 
 		if (InColumnId == ColumnIds::DisplayLabel)
 		{
-			// Local-authoritative path (no remote round-trip), so the enable predicate is permissive (empty TFunction means always enabled) - distinct from the recording-label cell which gates on session readiness.
+			// Local-authoritative path (no remote round-trip), so the enable predicate is permissive (empty TFunction means always enabled)
+			// - distinct from the recording-label cell which gates on session readiness.
 			return MakeLabelCheckboxCell(CategoryName, /*IsEnabled=*/{}, GetDisplayLabel, OnSetDisplayLabel);
 		}
 
@@ -1473,7 +1545,8 @@ void SLogCategoryFilter::SyncVerbosityLevels()
 	{
 		UnRegisterActiveTimer(SnapshotTimeoutHandle.ToSharedRef());
 	}
-	SnapshotTimeoutHandle = RegisterActiveTimer(SnapshotTimeoutTickInterval, FWidgetActiveTimerDelegate::CreateSP(this, &SLogCategoryFilter::TickSnapshotTimeout));
+	SnapshotTimeoutHandle = RegisterActiveTimer(SnapshotTimeoutTickInterval
+		, FWidgetActiveTimerDelegate::CreateSP(this, &SLogCategoryFilter::TickSnapshotTimeout));
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
@@ -1658,7 +1731,7 @@ void SLogCategoryFilter::SetCategoryRecordingVerbosity(const FName InCategoryNam
 	// authoritative for whatever the server echoes back.
 	// MirrorData=nullptr keeps the local mirror server-authoritative; FieldMask is verbosity-only so the
 	// ShouldRecord bit (owned by SetCategoryShouldRecord) is not touched.
-	const uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordingMaxVerbosity);
+	constexpr uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordingMaxVerbosity);
 	Private::SendPerCategoryCommand(*RemoteSessionsManager, SessionInfo->Address, /*MirrorData=*/nullptr, InCategoryName, FieldMask,
 		[InVerbosity](VisualLogger::FCategoryFilterPackedState& State)
 		{
@@ -1686,10 +1759,12 @@ ELogVerbosity::Type SLogCategoryFilter::GetCategoryRecordingVerbosity(const FNam
 
 bool SLogCategoryFilter::CanChangeCategoryVerbosity(const FName InCategoryName) const
 {
-	// Prevent users from changing again the verbosity while we wait for the confirmation from the remote process.
+	// Shared gate for per-row and header-bulk recording controls.
+	// Requires: active session, initial snapshot received (matches the per-row Item->bSnapshotApplied gate), no command in flight.
+	// On snapshot timeout bSnapshotReceived flips to true but the recording column is hidden via SetRecordingColumnVisibility, so the predicate's "true" answer is unreachable from the UI.
 	if (const FVLogExtensionSessionData* DebuggerData = GetVLogExtensionData())
 	{
-		if (DebuggerData->bPendingRefresh)
+		if (!DebuggerData->bSnapshotReceived || DebuggerData->bPendingRefresh)
 		{
 			return false;
 		}
@@ -1743,6 +1818,10 @@ void SLogCategoryFilter::ApplyBulkPerCategoryRecordingCommand(
 
 void SLogCategoryFilter::SetCategoryShouldRecord(const FName InCategoryName, const bool bShouldRecord) const
 {
+#if WITH_TRACE_BASED_DEBUGGERS
+	// Persist before the remote command so the toggle survives editor restart; mirrors SetCategoryRecordingVerbosity above.
+	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecord(InCategoryName, bShouldRecord);
+
 	SendPerCategoryRecordingCommand(
 		InCategoryName,
 		static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord),
@@ -1750,10 +1829,14 @@ void SLogCategoryFilter::SetCategoryShouldRecord(const FName InCategoryName, con
 		{
 			State.SetShouldRecord(bShouldRecord);
 		});
+#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 void SLogCategoryFilter::SetCategoryShouldRecordLabel(const FName InCategoryName, const bool bRecordLabel) const
 {
+#if WITH_TRACE_BASED_DEBUGGERS
+	GetMutableDefault<UVisualLoggerUserSettings>()->SetCategoryShouldRecordLabel(InCategoryName, bRecordLabel);
+
 	SendPerCategoryRecordingCommand(
 		InCategoryName,
 		static_cast<uint16>(VisualLogger::EFilterField::RecordLabel),
@@ -1761,6 +1844,7 @@ void SLogCategoryFilter::SetCategoryShouldRecordLabel(const FName InCategoryName
 		{
 			State.SetShouldRecordLabel(bRecordLabel);
 		});
+#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 bool SLogCategoryFilter::GetCategoryShouldRecordLabel(const FName InCategoryName) const
@@ -1784,18 +1868,32 @@ void SLogCategoryFilter::ApplyBulkRecordingVerbosity(const ELogVerbosity::Type I
 	// One per-category command is sent per filtered row rather than a single FVisualLoggerBulkFilterCommandMessage:
 	// the bulk message hits EVERY registered category on the remote, but this menu is scoped to the search-filtered subset visible in the widget.
 	// Sending N targeted commands preserves the "only what the user sees" semantic.
-	const uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordingMaxVerbosity)
+	//
+	// Persist before fan-out so the bulk toggle survives editor restart.
+	const bool bShouldRecord = (InVerbosity != ELogVerbosity::NoLogging);
+	ApplyBulkRecordingSetting([InVerbosity, bShouldRecord](UVisualLoggerUserSettings& Settings, const FName CategoryName)
+		{
+			Settings.SetCategoryRecordingVerbosity(CategoryName, InVerbosity, /*bSaveConfig=*/false);
+			Settings.SetCategoryShouldRecord(CategoryName, bShouldRecord, /*bSaveConfig=*/false);
+		});
+
+	constexpr uint16 FieldMask = static_cast<uint16>(VisualLogger::EFilterField::RecordingMaxVerbosity)
 		| static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord);
 	ApplyBulkPerCategoryRecordingCommand(FieldMask,
-		[InVerbosity](VisualLogger::FCategoryFilterPackedState& State)
+		[InVerbosity, bShouldRecord](VisualLogger::FCategoryFilterPackedState& State)
 		{
 			State.SetRecordingMaxVerbosity(InVerbosity);
-			State.SetShouldRecord(InVerbosity != ELogVerbosity::NoLogging);
+			State.SetShouldRecord(bShouldRecord);
 		});
 }
 
 void SLogCategoryFilter::SetAllFilteredShouldRecord(const bool bShouldRecord)
 {
+	ApplyBulkRecordingSetting([bShouldRecord](UVisualLoggerUserSettings& Settings, const FName CategoryName)
+		{
+			Settings.SetCategoryShouldRecord(CategoryName, bShouldRecord, /*bSaveConfig=*/false);
+		});
+
 	ApplyBulkPerCategoryRecordingCommand(
 		static_cast<uint16>(VisualLogger::EFilterField::ShouldRecord),
 		[bShouldRecord](VisualLogger::FCategoryFilterPackedState& State)
@@ -1804,14 +1902,34 @@ void SLogCategoryFilter::SetAllFilteredShouldRecord(const bool bShouldRecord)
 		});
 }
 
-void SLogCategoryFilter::SetAllFilteredShouldRecordLabel(const bool bRecordLabel)
+void SLogCategoryFilter::SetAllFilteredShouldRecordLabel(const bool bShouldRecordLabel)
 {
+	ApplyBulkRecordingSetting([bShouldRecordLabel](UVisualLoggerUserSettings& Settings, const FName CategoryName)
+		{
+			Settings.SetCategoryShouldRecordLabel(CategoryName, bShouldRecordLabel, /*bSaveConfig=*/false);
+		});
+
 	ApplyBulkPerCategoryRecordingCommand(
 		static_cast<uint16>(VisualLogger::EFilterField::RecordLabel),
-		[bRecordLabel](VisualLogger::FCategoryFilterPackedState& State)
+		[bShouldRecordLabel](VisualLogger::FCategoryFilterPackedState& State)
 		{
-			State.SetShouldRecordLabel(bRecordLabel);
+			State.SetShouldRecordLabel(bShouldRecordLabel);
 		});
+}
+
+void SLogCategoryFilter::ApplyBulkRecordingSetting(TFunctionRef<void(UVisualLoggerUserSettings&, FName)> ApplyOne) const
+{
+	// Recording-side parallel to ApplyBulkDisplaySetting. Pairs with ApplyBulkPerCategoryRecordingCommand: this writes the user-settings tier, that fans the change out to the remote.
+	UVisualLoggerUserSettings* VisLogSettings = GetMutableDefault<UVisualLoggerUserSettings>();
+	for (const TSharedPtr<FLogCategoryFilterRow>& Item : FilteredCategories)
+	{
+		if (!Item)
+		{
+			continue;
+		}
+		ApplyOne(*VisLogSettings, Item->CategoryName);
+	}
+	VisLogSettings->SaveConfig();
 }
 
 void SLogCategoryFilter::ApplyBulkDisplaySetting(TFunctionRef<void(UVisualLoggerUserSettings&, FName)> ApplyOne)
@@ -1836,14 +1954,14 @@ void SLogCategoryFilter::ApplyBulkDisplaySetting(TFunctionRef<void(UVisualLogger
 	}
 }
 
-void SLogCategoryFilter::ApplyBulkRenderingVerbosity(const ELogVerbosity::Type InVerbosity)
+void SLogCategoryFilter::ApplyBulkRenderingVerbosity(const ELogVerbosity::Type Verbosity)
 {
 	// The bulk menu omits NoLogging so InVerbosity is always a real verbosity here; the verbosity setter implies "enable for that verbosity", matching the per-row picker semantics.
 	// Label rendering is controlled independently via SetAllFilteredShouldRenderLabel.
-	ApplyBulkDisplaySetting([InVerbosity](UVisualLoggerUserSettings& Settings, const FName CategoryName)
+	ApplyBulkDisplaySetting([Verbosity](UVisualLoggerUserSettings& Settings, const FName CategoryName)
 	{
 		Settings.SetCategoryShouldRender(CategoryName, true, /*bSaveConfig=*/false);
-		Settings.SetCategoryRenderingVerbosity(CategoryName, InVerbosity, /*bSaveConfig=*/false);
+		Settings.SetCategoryRenderingVerbosity(CategoryName, Verbosity, /*bSaveConfig=*/false);
 	});
 }
 
@@ -1926,7 +2044,7 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildScalabilityMenu()
 {
 	// Build a checkbox row that reads / writes a UE.DebugDraw.* int CVar (0/1) directly.
 	// CVars are the runtime contract for the DebugDraw module; the menu is a thin live editor over them - no UDeveloperSettings layer in this CL.
-	auto BuildCVarToggleRow = [](const TCHAR* CVarName, FText Label, FText Tooltip)
+	auto BuildCVarToggleRow = [](const TCHAR* CVarName, const FText& Label, const FText& Tooltip)
 	{
 		return SNew(SBox)
 		.Padding(FMargin(8.f, 4.f))

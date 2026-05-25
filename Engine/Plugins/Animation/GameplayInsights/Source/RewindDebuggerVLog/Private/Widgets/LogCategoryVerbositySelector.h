@@ -198,6 +198,13 @@ private:
 	/** Bulk counterpart to SendPerCategoryRecordingCommand: walks FilteredCategories and issues one command per category. */
 	void ApplyBulkPerCategoryRecordingCommand(uint16 FieldMask, TFunctionRef<void(UE::VisualLogger::FCategoryFilterPackedState&)> Mutate) const;
 
+	/**
+	 * Recording-side bulk settings persistence.
+	 * Parallel to ApplyBulkDisplaySetting: walks FilteredCategories, invokes ApplyOne with bSaveConfig=false per row, then SaveConfig() once.
+	 * Callers pair this with ApplyBulkPerCategoryRecordingCommand so the bulk toggle survives editor restart (persisted) and propagates to the remote process (commanded).
+	 */
+	void ApplyBulkRecordingSetting(TFunctionRef<void(UVisualLoggerUserSettings&, FName)> ApplyOne) const;
+
 	/** Display-side bulk apply. 'ApplyOne' writes the per-category bit on the settings object with bSaveConfig=false. */
 	void ApplyBulkDisplaySetting(TFunctionRef<void(UVisualLoggerUserSettings&, FName)> ApplyOne);
 
