@@ -131,13 +131,15 @@ FRigVMStructUpgradeInfo FRigUnit_SpawnDynamicsSolver::GetUpgradeInfo() const
 	// SpaceMotion / TeleportDetection split (drag-related sub-pins on SimulationSpaceSettings did
 	// not exist - drag fields lived on the separate DragSettings pin, remapped further down).
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.SpaceMovementAmount"),                    TEXT("SpaceMotion.InertialForces.Amount"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.VerticalMotionScale"));
+	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.VelocityScaleZ"),                         TEXT("SpaceMotion.LinearMotionScale.Z"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearVelocity"),                   TEXT("SpaceMotion.bClampLinearVelocity"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearVelocity"),                      TEXT("SpaceMotion.MaxLinearVelocity"));
+	// SimulationSpaceSettings.MaxLinearVelocity (float) cannot map cleanly to SpaceMotion.MaxLinearVelocity
+	// (FVector) - the leaf type changed. Old overrides are dropped; users see the new default.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularVelocity"),                  TEXT("SpaceMotion.bClampAngularVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularVelocity"),                     TEXT("SpaceMotion.MaxAngularVelocity"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampLinearAcceleration"),               TEXT("SpaceMotion.bClampLinearAcceleration"));
-	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxLinearAcceleration"),                  TEXT("SpaceMotion.MaxLinearAcceleration"));
+	// SimulationSpaceSettings.MaxLinearAcceleration (float) -> SpaceMotion.MaxLinearAcceleration
+	// (FVector): same type-mismatch problem as MaxLinearVelocity. Old overrides are dropped.
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bClampAngularAcceleration"),              TEXT("SpaceMotion.bClampAngularAcceleration"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.MaxAngularAcceleration"),                 TEXT("SpaceMotion.MaxAngularAcceleration"));
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.bTeleportFromLinearAcceleration"),        TEXT("TeleportDetection.bFromLinearAcceleration"));
@@ -150,8 +152,8 @@ FRigVMStructUpgradeInfo FRigUnit_SpawnDynamicsSolver::GetUpgradeInfo() const
 	Info.AddRemappedPin(TEXT("SimulationSpaceSettings.OrientationChangeThresholdForTeleport"),  TEXT("TeleportDetection.OrientationChangeThreshold"));
 
 	// DragSettings sub-pins move into the new SpaceMotion.Drag nested sub-pin.
-	Info.AddRemappedPin(TEXT("DragSettings.LinearDragMultiplier"),       TEXT("SpaceMotion.Drag.LinearDragMultiplier"));
-	Info.AddRemappedPin(TEXT("DragSettings.AngularDragMultiplier"),      TEXT("SpaceMotion.Drag.AngularDragMultiplier"));
+	Info.AddRemappedPin(TEXT("DragSettings.LinearDragMultiplier"),       TEXT("SpaceMotion.Drag.LinearDampingMultiplier"));
+	Info.AddRemappedPin(TEXT("DragSettings.AngularDragMultiplier"),      TEXT("SpaceMotion.Drag.AngularDampingMultiplier"));
 	Info.AddRemappedPin(TEXT("DragSettings.ExternalLinearVelocity"),     TEXT("SpaceMotion.Drag.ExternalLinearVelocity"));
 	Info.AddRemappedPin(TEXT("DragSettings.ExternalAngularVelocity"),    TEXT("SpaceMotion.Drag.ExternalAngularVelocity"));
 	Info.AddRemappedPin(TEXT("DragSettings.ExternalTurbulenceVelocity"), TEXT("SpaceMotion.Drag.ExternalTurbulenceVelocity"));
