@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"MassCore",
 					"MassEntity",
 					"MassCommon",
+					"MassNetwork",
 					"MassSimulation",
 					"MassSpawner",
 					"MassLOD",

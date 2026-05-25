@@ -7,48 +7,7 @@
 #include "MassClientBubbleInfoBase.h"
 #include "Engine/World.h"
 
-//----------------------------------------------------------------------//
-// UMassNetworkIDFragmentInitializer 
-//----------------------------------------------------------------------//
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationFragments)
-UMassNetworkIDFragmentInitializer::UMassNetworkIDFragmentInitializer()
-	: EntityQuery(*this)
-{
-	ExecutionFlags = (int32)(EProcessorExecutionFlags::Standalone | EProcessorExecutionFlags::Server);
-	ObservedTypes.Add(FMassNetworkIDFragment::StaticStruct());
-	ObservedOperations = EMassObservedOperationFlags::Add;
-}
-
-void UMassNetworkIDFragmentInitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
-{
-	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadWrite);
-	EntityQuery.AddSubsystemRequirement<UMassReplicationSubsystem>(EMassFragmentAccess::ReadWrite);
-}
-
-void UMassNetworkIDFragmentInitializer::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(MassProcessor_InitNetworkID_Run);
-
-	const UWorld* World = EntityManager.GetWorld();
-	const ENetMode NetMode = World->GetNetMode();
-
-	if (NetMode != NM_Client)
-	{
-#if UE_REPLICATION_COMPILE_SERVER_CODE
-		EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
-			{
-				UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
-
-				const TArrayView<FMassNetworkIDFragment> NetworkIDList = Context.GetMutableFragmentView<FMassNetworkIDFragment>();
-				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
-				{
-					NetworkIDList[EntityIt].NetID = ReplicationSubsystem.GetNextAvailableMassNetID();
-				}
-			});
-#endif //UE_REPLICATION_COMPILE_SERVER_CODE
-	}
-}
 
 //----------------------------------------------------------------------//
 //  FMassReplicationParameters

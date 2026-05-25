@@ -21,7 +21,6 @@ namespace UnrealBuildTool.Rules
 					"MassCommon",
 					"MassActors",
 					"MassSpawner",
-					"MassReplication",
 					"MassLOD",
 					"MassSimulation",
 					"RenderCore",

@@ -10,6 +10,7 @@
 #include "MassClientBubbleInfoBase.h"
 #include "MassReplicationSettings.h"
 #include "MassEntityUtils.h"
+#include "MassNetworkSubsystem.h"
 #include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationSubsystem)
@@ -30,10 +31,23 @@ void UMassReplicationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	EntityManager = UE::Mass::Utils::GetEntityManagerChecked(*World).AsShared();
 
 	OverrideSubsystemTraits<UMassReplicationSubsystem>(Collection);
+
+	// register as a NetID -> Entity provider so UMassAgentSubsystem can
+	// route lookups through UMassNetworkSubsystem instead of depending on this class directly.
+	if (UMassNetworkSubsystem* NetworkSub = Collection.InitializeDependency<UMassNetworkSubsystem>())
+	{
+		NetworkSub->RegisterProvider(this);
+	}
 }
 
 void UMassReplicationSubsystem::Deinitialize()
 {
+	// unregister from the coordinator before tearing down state.
+	if (UMassNetworkSubsystem* NetworkSub = UWorld::GetSubsystem<UMassNetworkSubsystem>(World))
+	{
+		NetworkSub->UnregisterProvider(this);
+	}
+
 	// remove all Clients
 	for (const FMassClientHandle& Handle : ClientHandleManager.GetHandles())
 	{
@@ -55,6 +69,20 @@ void UMassReplicationSubsystem::Deinitialize()
 	EntityManager.Reset();
 
 	Super::Deinitialize();
+}
+
+FMassEntityHandle UMassReplicationSubsystem::FindEntityByNetID(FMassNetworkID NetID) const
+{
+#if UE_REPLICATION_COMPILE_CLIENT_CODE
+	if (NetID.IsValid())
+	{
+		if (const FMassReplicationEntityInfo* Info = EntityInfoMap.Find(NetID))
+		{
+			return Info->Entity;
+		}
+	}
+#endif
+	return FMassEntityHandle();
 }
 
 UMassReplicationSubsystem::UMassReplicationSubsystem()
@@ -447,6 +475,14 @@ void UMassReplicationSubsystem::SetEntity(const FMassNetworkID NetworkID, const 
 	EntityInfo->Entity = Entity;
 
 	OnMassAgentAdded.Broadcast(NetworkID, Entity);
+
+	// also fire through the neutral coordinator so UMassAgentSubsystem can
+	// subscribe there instead of here. Legacy OnMassAgentAdded above is kept for back-compat
+	// with any external subscriber that pre-dated the refactor.
+	if (UMassNetworkSubsystem* NetworkSub = UWorld::GetSubsystem<UMassNetworkSubsystem>(World))
+	{
+		NetworkSub->NotifyEntityBound(NetworkID, Entity);
+	}
 }
 #endif // UE_REPLICATION_COMPILE_CLIENT_CODE
 
@@ -468,6 +504,16 @@ FMassEntityHandle UMassReplicationSubsystem::ResetEntityIfValid(const FMassNetwo
 			EntityReset = EntityInfo->Entity;
 			OnRemovingMassAgent.Broadcast(NetworkID, EntityReset);
 
+			// Fires at most once per SetEntity/Reset transition: the IsSet() + ReplicationID gate
+			// above plus the Entity clear below make a redundant Reset on the same Entity a no-op.
+			// Note: the EntityInfoMap slot itself persists across Reset, so a subsequent SetEntity
+			// can re-bind the same NetID to a new Entity and the next Reset will fire again.
+			// Subscribers must tolerate repeated bind/unbind cycles for the same NetID.
+			if (UMassNetworkSubsystem* NetworkSub = UWorld::GetSubsystem<UMassNetworkSubsystem>(World))
+			{
+				NetworkSub->NotifyEntityUnbound(NetworkID, EntityReset);
+			}
+
 			//Unset the Entity handle, this indicates that its currently removed from the bubble
 			EntityInfo->Entity = FMassEntityHandle();
 		}
@@ -482,7 +528,19 @@ void UMassReplicationSubsystem::RemoveFromEntityInfoMap(const FMassNetworkID Net
 {
 	check(NetworkID.IsValid());
 	FMassReplicationEntityInfo Info;
-	ensureMsgf(EntityInfoMap.RemoveAndCopyValue(NetworkID, Info), TEXT("Removing a non-existant NetworkID(%s)!"), *NetworkID.Describe());
+	if (ensureMsgf(EntityInfoMap.RemoveAndCopyValue(NetworkID, Info), TEXT("Removing a non-existant NetworkID(%s)!"), *NetworkID.Describe()))
+	{
+		// Fires only when the slot is removed with a still-bound Entity (i.e. the caller bypassed
+		// ResetEntityIfValid, which would have cleared the Entity and fired its own Unbound).
+		// At-most-once here because the slot is gone after RemoveAndCopyValue.
+		if (Info.Entity.IsSet())
+		{
+			if (UMassNetworkSubsystem* NetworkSub = UWorld::GetSubsystem<UMassNetworkSubsystem>(World))
+			{
+				NetworkSub->NotifyEntityUnbound(NetworkID, Info.Entity);
+			}
+		}
+	}
 }
 #endif // UE_REPLICATION_COMPILE_CLIENT_CODE
 

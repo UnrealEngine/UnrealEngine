@@ -7,23 +7,14 @@
 #include "MassLODCollector.h"
 #include "MassLODCalculator.h"
 #include "MassObserverProcessor.h"
+#include "MassNetworkFragments.h"
+#include "MassNetworkIDFragmentInitializer.h"
 #include "MassReplicationFragments.generated.h"
 
 #define UE_API MASSREPLICATION_API
 
 class AMassClientBubbleInfoBase;
 class UMassReplicatorBase;
-
-/**
- *  Fragment type for the mass network id of a mass entity
- */
-USTRUCT()
-struct FMassNetworkIDFragment : public FMassFragment
-{
-	GENERATED_BODY()
-
-	FMassNetworkID NetID;
-};
 
 /**
  * Agent handle per client, these will be at TArray indices of the Client handles indicies (used as a free list array)
@@ -70,20 +61,6 @@ struct FMassReplicationLODFragment : public FMassFragment
 
 	/** Previous LOD information*/
 	TEnumAsByte<EMassLOD::Type> PrevLOD = EMassLOD::Max;
-};
-
-UCLASS(MinimalAPI)
-class UMassNetworkIDFragmentInitializer : public UMassObserverProcessor
-{
-	GENERATED_BODY()
-public:
-	UE_API UMassNetworkIDFragmentInitializer();
-
-protected:
-	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-
-	FMassEntityQuery EntityQuery;
 };
 
 USTRUCT()

@@ -11,7 +11,8 @@
 #include "MassActorSubsystem.h"
 #include "MassSpawner.h"
 #include "Net/UnrealNetwork.h"
-#include "MassReplicationFragments.h"
+#include "MassNetworkFragments.h"
+#include "MassNetTypes.h"
 #include "MassMovementFragments.h"
 #include "GameFramework/CharacterMovementComponent.h"
 

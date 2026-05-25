@@ -18,6 +18,7 @@ class UMassAgentComponent;
 class UMassSimulationSubsystem;
 class UMassAgentSubsystem;
 class UMassAgentComponent;
+class UMassNetworkSubsystem;
 class UMassReplicationSubsystem;
 
 namespace UE::MassActor
@@ -119,10 +120,11 @@ protected:
 	/** Bound to UMassSimulationSubsystem.OnProcessingPhaseStartedDelegate and called before every processing phase start */
 	UE_API void OnProcessingPhaseStarted(const float DeltaSeconds, const EMassProcessingPhase Phase);
 
-	/** Callback registered to the replication manager when a mass agent is added to the replication (client only) */
+	/** subscribed to UMassNetworkSubsystem::OnEntityBound. Fired by whichever
+	 *  IMassNetEntityProvider currently owns the NetID -> Entity binding. */
 	UE_API void OnMassAgentAddedToReplication(FMassNetworkID NetID, FMassEntityHandle Entity);
 
-	/** Callback registered to the replication manager when a mass agent is removed from the replication (client only) */
+	/** Mirror of OnMassAgentAddedToReplication. Subscribed to UMassNetworkSubsystem::OnEntityUnbound. */
 	UE_API void OnMassAgentRemovedFromReplication(FMassNetworkID NetID, FMassEntityHandle Entity);
 
 protected:
@@ -140,6 +142,12 @@ protected:
 	UPROPERTY()
 	TMap<FMassEntityTemplateID, FMassAgentInitializationQueue> PendingPuppets;
 
+	/** Neutral NetID -> Entity coordinator. Replaces a direct UMassReplicationSubsystem dep so
+	 *  this module is agnostic to which network-replication backend is providing the bindings. */
+	UPROPERTY()
+	TObjectPtr<UMassNetworkSubsystem> NetworkSubsystem;
+
+	UE_DEPRECATED_FORGAME(5.9, "UMassReplicationSubsystem use in MassActor module is deprecated. Consider using UMassNetworkSubsystem.")
 	UPROPERTY()
 	TObjectPtr<UMassReplicationSubsystem> ReplicationSubsystem;
 

@@ -19,14 +19,18 @@ namespace UnrealBuildTool.Rules
 					"MassEntity",
 					"AIModule",
 					"MassCommon",
+					"MassNetwork",
 					"MassMovement",
 					"MassSpawner",
 					"MassSimulation",
-					"MassReplication",
 					"MassSignals",
 					"NetCore",
 				}
 			);
+
+			// @todo here only to support deprecated UMassAgentSubsystem.ReplicationSubsystem
+			// property. To be removed past UE 5.9.
+			PrivateDependencyModuleNames.Add("MassReplication");
 
 			if (Target.bBuildEditor == true)
 			{

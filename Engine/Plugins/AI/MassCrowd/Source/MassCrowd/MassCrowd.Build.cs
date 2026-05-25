@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 					"MassMovement",
 					"MassNavigation",
 					"MassZoneGraphNavigation",
+					"MassNetwork",
 					"MassReplication",
 					"MassAIReplication",
 					"MassSignals",
