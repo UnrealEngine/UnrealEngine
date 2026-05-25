@@ -973,8 +973,11 @@ export abstract class FunctionalTest {
 	async isRobomergeIdle(dump?: boolean): Promise<Map<string, number> | boolean | null>{
 
 		const latestP4CLs = new Map<string, Promise<number>>()
+		const clientByNode = new Map<string, P4Client>()
 		for (const client of this.clients.get('testuser1')!.values()) {
-			latestP4CLs.set(this.fullBranchName(client.name), client.changes(1).then(changes => {
+			const node = this.fullBranchName(client.name)
+			clientByNode.set(node, client)
+			latestP4CLs.set(node, client.changes(1).then(changes => {
 				if (!changes[0]) {
 					throw new Error('No changes! ' + client.stream)
 				}
@@ -1009,6 +1012,18 @@ export abstract class FunctionalTest {
 			throw new Error('Branch state errors:\n' + branchStateErrors.join('\n'))
 		}
 
+		const filteredP4CLs = new Map<string, Promise<number>>()
+		for (const [node, branchState] of unblockedBranchStates) {
+			const rootPath = branchState.getRootPath()
+			const client = clientByNode.get(node)
+			if (rootPath && client && rootPath !== client.stream + '/...') {
+				const pathStem = rootPath.endsWith('/...') ? rootPath.slice(0, -4) : rootPath
+				filteredP4CLs.set(node, this.p4.changes(client.workspace, pathStem, 1).then(changes => {
+					return changes[0] ? changes[0].change : 0
+				}))
+			}
+		}
+
 		for (const [node, bs] of unblockedBranchStates) {
 			const branchState = await bs
 
@@ -1020,7 +1035,7 @@ export abstract class FunctionalTest {
 				return false
 			}
 
-			const p4CL = await latestP4CLs.get(node)!
+			const p4CL = await (filteredP4CLs.get(node) ?? latestP4CLs.get(node)!)
 			const rmCL = branchState.getLastCL()
 
 			const queue = branchState.getQueue()
@@ -1048,7 +1063,7 @@ export abstract class FunctionalTest {
 
 			const edgeState = branchState.getEdgeState(target)
 			if (!edgeState.isBlocked()) {
-				const p4CL = await latestP4CLs.get(source)!
+				const p4CL = await (filteredP4CLs.get(source) ?? latestP4CLs.get(source)!)
 				const rmCL = edgeState.getLastCL()
 				if (rmCL < p4CL) {
 					const gateClosed = edgeState.getGateClosedMessage()

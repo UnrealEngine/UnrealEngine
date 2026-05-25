@@ -71,6 +71,10 @@ export class BranchState {
 		return this.rawBranchData.is_blocked
 	}
 
+	getRootPath(): string | undefined {
+		return this.rawBranchData.def && this.rawBranchData.def.rootPath
+	}
+
 	isDeferred(): boolean {
 		return !!this.rawBranchData.deferred_cl
 	}
