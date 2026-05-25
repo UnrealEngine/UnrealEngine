@@ -1,0 +1,872 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UAF/AnimNodes/UAFControlRigNode.h"
+
+#include "AnimNextControlRigModule.h"
+#include "AnimNextControlRigVariableProvider.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "ControlRigObjectBinding.h"
+#include "Graph/UAFSystemOutputComponent.h"
+#include "RigVMRuntimeAsset.h"
+#include "UAFAssetInstance.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
+
+#if WITH_EDITOR
+#include "ControlRigBlueprintLegacy.h" // to get the preview skeleton
+#endif
+
+namespace UE::UAF
+{
+	FUAFControlRig::FUAFControlRig(FUAFAnimGraphUpdateContext& Context, const FUAFControlRigDesc& InNodeDesc)
+		: FUAFAnimNode(Context)
+		, NodeDesc(InNodeDesc)
+	{
+		InitializeAs<FUAFControlRig>(Context);
+
+		if (const FUAFAnimNodeDesc* InputDesc = InNodeDesc.Input.Get().GetPtr())
+		{
+			AddChild(InputDesc->CreateInstance(Context));
+		}
+		else
+		{
+			AddChild(MakeAnimNode<FUAFNullPoseNode>(Context));
+		}
+
+#if WITH_EDITOR
+		OnObjectsReinstancedHandle = ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.AddRaw(this, &FUAFControlRig::OnObjectsReinstanced);
+#endif
+
+		if (InNodeDesc.ControlRigReference.IsValid())
+		{
+			// Initialize our cache to the default values
+			// Each node update, we'll only update values that are bound
+			CachedInputs = InNodeDesc.InputDefaults;
+
+			if (UObject* AnimContext = Context.GetHostObject())
+			{
+				USkeletalMeshComponent* OutputSkeletalMeshComponent = GetBindableObject(Context);
+
+				if (UControlRig* ControlRig = CreateControlRig(AnimContext, OutputSkeletalMeshComponent, InNodeDesc.ControlRigReference))
+				{
+					InitializeExposedVariables();
+					InitializeExposedControls();
+					MapUAFVariablesToControlRig(Context);
+
+					AnimOp.Initialize(InNodeDesc.ControlRigReference, ControlRig, InNodeDesc.Settings, &PropertyMappings);
+					SetPostAnimOp(&AnimOp);
+
+					InitializeControlRig(ControlRig);
+				}
+			}
+		}
+	}
+
+	FUAFControlRig::~FUAFControlRig()
+	{
+#if WITH_EDITOR
+		ControlRig::FAnimNextControlRigModule::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
+#endif
+
+		DestroyControlRig();
+	}
+
+	void FUAFControlRig::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		if (IsNewlyRelevant())
+		{
+			AnimOp.RequestInit();
+		}
+
+#if WITH_EDITOR
+		if (bRefreshBindableObject) // AnimNext full recompile Thaw function does not set a binding object
+		{
+			UObject* AnimContext = Context.GetHostObject();
+			USkeletalMeshComponent* BindableObject = GetBindableObject(Context);
+			bRefreshBindableObject = !SetBindableObject(AnimContext, BindableObject);
+		}
+
+		if (bReinitializeControlRig)
+		{
+			PropertyMappings.Reset();
+			InitializeExposedVariables();
+			InitializeExposedControls();
+			MapUAFVariablesToControlRig(Context);
+
+			AnimOp.Initialize(NodeDesc.ControlRigReference, AnimOp.GetControlRig(), NodeDesc.Settings, &PropertyMappings);
+			InitializeControlRig(AnimOp.GetControlRig());
+			bReinitializeControlRig = false;
+		}
+#endif
+
+		if (UControlRig* ControlRig = AnimOp.GetControlRig())
+		{
+#if WITH_EDITOR
+			if (bRegenerateVariableMappings)
+			{
+				AnimOp.GetControlRigVariableMappings().InitializeCustomProperties(ControlRig, PropertyMappings);
+				bRegenerateVariableMappings = false;
+			}
+#endif
+
+			EvaluateInputBindings(Context);
+
+			const float DeltaTime = Context.GetDeltaTime();
+			ControlRig->SetDeltaTime(DeltaTime);
+
+			AnimOp.GetControlRigVariableMappings().PropagateCustomInputProperties(ControlRig);
+
+			// The transform is used by the task to "transform" the debug drawings inside Control Rig
+#if UE_ENABLE_DEBUG_DRAWING
+			if (const USkeletalMeshComponent* BindableObject = GetBindableObject(Context))
+			{
+				AnimOp.SetComponentTransform(BindableObject->GetComponentTransform());
+			}
+#endif
+		}
+	}
+
+	void FUAFControlRig::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	{
+		FUAFControlRig* That = static_cast<FUAFControlRig*>(This);
+		Collector.AddPropertyReferencesWithStructARO(FUAFControlRigAnimOp::StaticStruct(), &That->AnimOp);
+	}
+
+	UControlRig* FUAFControlRig::CreateControlRig(UObject* AnimContext, USkeletalMeshComponent* BindableObject, const FControlRigAssetStrongReference& ControlRigAssetReference)
+	{
+		UControlRig* ControlRig = nullptr;
+		if (ControlRigAssetReference.IsValid())
+		{
+			bool bSuccess = false;
+			// Let's make sure the GC isn't running when we try to create a new Control Rig 
+			// or when setting the bindable object as GetDataSourceRegistry might create a new object
+			{
+				FGCScopeGuard GCGuard;
+				ControlRig = ControlRigAssetReference.CreateInstance(AnimContext);
+				ControlRig->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
+
+				bSuccess = SetBindableObject(AnimContext, BindableObject);
+			}
+
+#if WITH_EDITOR
+			bRefreshBindableObject = !bSuccess;
+#endif
+		}
+
+		return ControlRig;
+	}
+
+	void FUAFControlRig::InitializeControlRig(UControlRig* ControlRig)
+	{
+		ControlRig->OnInitialized_AnyThread().RemoveAll(this);
+		OnInitializedHandle = ControlRig->OnInitialized_AnyThread().AddRaw(this, &FUAFControlRig::HandleOnInitialized_AnyThread);
+	}
+
+	void FUAFControlRig::DestroyControlRig()
+	{
+		if (UControlRig* ControlRig = AnimOp.GetControlRig())
+		{
+			if (OnInitializedHandle.IsValid())
+			{
+				ControlRig->OnInitialized_AnyThread().Remove(OnInitializedHandle);
+				OnInitializedHandle.Reset();
+			}
+			ControlRig->MarkAsGarbage();
+
+			AnimOp.Reset();
+		}
+	}
+
+	USkeletalMeshComponent* FUAFControlRig::GetBindableObject(const FUAFAnimGraphUpdateContext& Context)
+	{
+		if (FUAFAssetInstance* RootAsset = Context.GetVariablesOwner())
+		{
+			return RootAsset->GetOrAddComponent<FUAFSystemOutputComponent>().GetSkeletalMeshComponent();
+		}
+
+		return nullptr;
+	}
+
+	bool FUAFControlRig::SetBindableObject(UObject* AnimContext, USkeletalMeshComponent* BindableObject)
+	{
+		if (UControlRig* ControlRig = AnimOp.GetControlRig())
+		{
+			if (ensure(AnimContext) && BindableObject)
+			{
+				ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+
+				UObject* ObjectToBind = BindableObject != nullptr ? BindableObject : FControlRigObjectBinding::GetBindableObject(AnimContext);
+				check(ObjectToBind != nullptr);
+
+				ControlRig->GetObjectBinding()->BindToObject(ObjectToBind);
+
+				// register bindable object as data source (used for To World / From World transformations)
+				ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ObjectToBind);
+
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	void FUAFControlRig::HandleOnInitialized_AnyThread(URigVMHost*, const FName&)
+	{
+		AnimOp.OnControlRigInitialized();
+
+#if WITH_EDITOR
+		bRegenerateVariableMappings = true;	// required as FRigVMEditorModule::PreChange (UUSerStructs) recreates VM memory and requests a re-init, which recreates controls
+#endif
+	}
+
+	void FUAFControlRig::InitializeExposedVariables()
+	{
+		if (NodeDesc.ControlRigReference.IsValid() && !NodeDesc.ExposedPropertyVariableNames.IsEmpty())
+		{
+			const TArray<FRigVMExternalVariable> PublicVariables = NodeDesc.ControlRigReference.GetExternalVariables();
+			FStructView CachedInputsView = CachedInputs.GetMutableValue();
+
+			for (const FName& VariableName : NodeDesc.ExposedPropertyVariableNames)
+			{
+				const FRigVMExternalVariable* Variable = PublicVariables.FindByPredicate([&VariableName](const FRigVMExternalVariable& In)
+					{
+						return In.GetName() == VariableName;
+					});
+
+				if (Variable != nullptr)
+				{
+					const FName VariablePropertyName = FInstancedPropertyBag::SanitizePropertyName(VariableName);
+					if (const FPropertyBagPropertyDesc* PropertyDesc = CachedInputs.FindPropertyDescByName(VariablePropertyName))
+					{
+						uint8* CachedValue = CachedInputsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+						PropertyMappings.AddVariable(Variable->GetName(), const_cast<uint8*>(Variable->GetMemory()), Variable->GetProperty(), CachedValue);
+					}
+				}
+			}
+		}
+	}
+
+	void FUAFControlRig::InitializeExposedControls()
+	{
+		if (NodeDesc.ControlRigReference.IsValid())
+		{
+			FStructView CachedInputsView = CachedInputs.GetMutableValue();
+
+			const int32 NumExposedControls = NodeDesc.ExposedPropertyControlNames.Num();
+			for (int32 ExposedControlIndex = 0; ExposedControlIndex < NumExposedControls; ++ExposedControlIndex)
+			{
+				const FName& ControlName = NodeDesc.ExposedPropertyControlNames[ExposedControlIndex];
+				const FName ControlPropertyName = FInstancedPropertyBag::SanitizePropertyName(ControlName);
+
+				if (const FPropertyBagPropertyDesc* PropertyDesc = CachedInputs.FindPropertyDescByName(ControlPropertyName))
+				{
+					const ERigControlType ControlType = NodeDesc.ExposedPropertyControlTypes[ExposedControlIndex];
+
+					uint8* CachedValue = CachedInputsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+					PropertyMappings.AddControl(ControlType, ControlName, nullptr, nullptr, CachedValue);
+				}
+			}
+		}
+	}
+
+	void FUAFControlRig::MapUAFVariablesToControlRig(const FUAFAnimGraphUpdateContext& Context)
+	{
+		if (!NodeDesc.ControlRigReference.IsValid())
+		{
+			return;
+		}
+
+		FUAFAssetInstance* Variables = Context.GetVariablesOwner();
+
+		if (const IRigVMRuntimeAssetInterface* ControlRigAsset = Cast<const IRigVMRuntimeAssetInterface>(NodeDesc.ControlRigReference.Get()))
+		{
+			// Todo: this is a copy so its slow
+			// Ideally we can get the details of the control rig without a copy
+			TArray<FRigVMExternalVariable> ControlRigVariables = const_cast<IRigVMRuntimeAssetInterface*>(ControlRigAsset)->GetExternalVariables();
+
+			for (FRigVMExternalVariable& ControlRigVar : ControlRigVariables)
+			{
+				// Check that this property isn't already in the map
+				if (PropertyMappings.GetMappings().ContainsByPredicate([&ControlRigVar](const FControlRigVariableMappings::FCustomPropertyData& Candidate)
+					{
+						return Candidate.TargetName == ControlRigVar.GetName();
+					}))
+				{
+					// Mapping already exists, skip
+					continue;
+				}
+
+				// Can happen if the rig has changed and hasn't been compiled
+				if (ControlRigVar.GetMemory() == nullptr)
+				{
+					continue;
+				}
+
+				// Look up the variable in the uaf variable list
+				FAnimNextVariableReference AnimNextReference = ControlRig::GetAnimNextVariableReferenceFromRigVMExternalVariable(ControlRigVar, ControlRigAsset);
+
+				Variables->AccessVariableProperty(AnimNextReference, [this, &ControlRigVar](const FProperty* Property, TArrayView<uint8> Data)
+					{
+						// Verify types match
+						if (ControlRigVar.GetProperty()->SameType(Property))
+						{
+							PropertyMappings.AddVariable(ControlRigVar.GetName(), ControlRigVar.GetMemory(), Property, Data.GetData());
+						}
+						else
+						{
+							UE_LOGF(LogAnimation, Error, "Control rig property type %ls does not match UAF property type %ls for variable %ls", *ControlRigVar.GetProperty()->GetClass()->GetName(), *Property->GetClass()->GetName(), *ControlRigVar.GetName().ToString());
+						}
+					});
+			}
+		}
+	}
+
+	using FResolveBindingFun = void (*)(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue);
+
+	static void ResolveBindableBool(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<bool*>(CachedValue) = static_cast<const FBindableBool&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableFloat(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<float*>(CachedValue) = static_cast<const FBindableFloat&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableDouble(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<double*>(CachedValue) = static_cast<const FBindableDouble&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableInt32(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<int32*>(CachedValue) = static_cast<const FBindableInt32&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableInt64(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<int64*>(CachedValue) = static_cast<const FBindableInt64&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableByte(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<uint8*>(CachedValue) = static_cast<const FBindableByte&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableName(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<FName*>(CachedValue) = static_cast<const FBindableName&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableVector(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<FVector*>(CachedValue) = static_cast<const FBindableVector&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableQuat(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<FQuat*>(CachedValue) = static_cast<const FBindableQuat&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static void ResolveBindableTransform(const FUAFAnimGraphUpdateContext& Context, const FBindableValueBase& Binding, uint8* CachedValue)
+	{
+		*reinterpret_cast<FTransform*>(CachedValue) = static_cast<const FBindableTransform&>(Binding).GetValue(Context.GetVariablesOwner());
+	}
+
+	static TMap<UScriptStruct*, FResolveBindingFun> BuildResolverMap()
+	{
+		TMap<UScriptStruct*, FResolveBindingFun> BindingResolverMap;
+		BindingResolverMap.Add(FBindableBool::StaticStruct(), &ResolveBindableBool);
+		BindingResolverMap.Add(FBindableFloat::StaticStruct(), &ResolveBindableFloat);
+		BindingResolverMap.Add(FBindableDouble::StaticStruct(), &ResolveBindableDouble);
+		BindingResolverMap.Add(FBindableInt32::StaticStruct(), &ResolveBindableInt32);
+		BindingResolverMap.Add(FBindableInt64::StaticStruct(), &ResolveBindableInt64);
+		BindingResolverMap.Add(FBindableByte::StaticStruct(), &ResolveBindableByte);
+		BindingResolverMap.Add(FBindableName::StaticStruct(), &ResolveBindableName);
+		BindingResolverMap.Add(FBindableVector::StaticStruct(), &ResolveBindableVector);
+		BindingResolverMap.Add(FBindableQuat::StaticStruct(), &ResolveBindableQuat);
+		BindingResolverMap.Add(FBindableTransform::StaticStruct(), &ResolveBindableTransform);
+		return BindingResolverMap;
+	}
+
+	void FUAFControlRig::EvaluateInputBindings(const FUAFAnimGraphUpdateContext& Context)
+	{
+		// Build once and cache
+		static TMap<UScriptStruct*, FResolveBindingFun> BindingResolverMap = BuildResolverMap();
+
+		const UPropertyBag* InputBag = NodeDesc.InputBindings.GetPropertyBagStruct();
+		TConstArrayView<FPropertyBagPropertyDesc> InputProperties = InputBag->GetPropertyDescs();
+
+		const bool bIsFirstUpdate = IsNewlyRelevant();
+
+		for (const FPropertyBagPropertyDesc& InputPropertyDesc : InputProperties)
+		{
+			TValueOrError<FBindableValueBase*, EPropertyBagResult> BindingStruct = NodeDesc.InputBindings.GetValueStruct<FBindableValueBase>(InputPropertyDesc);
+			checkf(BindingStruct.HasValue(), TEXT("Failed to fetch bindable struct. [EPropertyBagResult: %d]"), (int32)BindingStruct.GetError());
+
+			// Evaluate the binding only if a variable or function is bound
+			// On the first frame we evaluate everything once to cache any constant value our binding might have if it isn't bound
+			const FBindableValueBase* Binding = BindingStruct.GetValue();
+			if (bIsFirstUpdate || Binding->HasBinding())
+			{
+				FStructView CachedInputsView = CachedInputs.GetMutableValue();
+				const FPropertyBagPropertyDesc* CachedPropertyDesc = CachedInputs.FindPropertyDescByName(InputPropertyDesc.Name);
+				checkf(CachedPropertyDesc != nullptr, TEXT("Failed to find matching cached input property: %s"), *InputPropertyDesc.Name.ToString());
+
+				uint8* CachedValue = CachedInputsView.GetMemory() + CachedPropertyDesc->CachedProperty->GetOffset_ForInternal();
+
+				const FResolveBindingFun Resolver = BindingResolverMap[CastChecked<UScriptStruct>(InputPropertyDesc.ValueTypeObject)];
+				checkf(Resolver, TEXT("Unsupported binding type. Did you forget to add an entry in the resolver map?"));
+				(*Resolver)(Context, *Binding, CachedValue);
+			}
+		}
+	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFControlRig::GetDebugName() const
+	{
+		return "ControlRig";
+	}
+
+	UStruct* FUAFControlRig::GetDebugStruct() const
+	{
+		return FUAFControlRigDesc::StaticStruct();
+	}
+#endif
+
+#if WITH_EDITOR
+	void FUAFControlRig::OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
+	{
+		if (UControlRig* ControlRig = AnimOp.GetControlRig())
+		{
+			for (const TPair<UObject*, UObject*>& Pair : OldToNewInstanceMap)
+			{
+				const UObject* NewObject = Pair.Value;
+				if ((NewObject == nullptr) || (NewObject->GetOuter() != ControlRig->GetOuter()) || (!NewObject->IsA<UControlRig>()))
+				{
+					continue;
+				}
+
+				if (NewObject->GetClass() == ControlRig->GetClass())
+				{
+					bRefreshBindableObject = true;
+					bReinitializeControlRig = true;
+					break;
+				}
+			}
+		}
+	}
+#endif
+
+	FUAFAnimNodePtr FUAFControlRigDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	{
+		return MakeAnimNode<FUAFControlRig>(Context, *this);
+	}
+
+	void* FUAFControlRigDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
+	{
+		if (Id == IUAFAnimNodeDescHasAsset::InterfaceId)
+		{
+			return static_cast<IUAFAnimNodeDescHasAsset*>(this);
+		}
+
+		if (Input.IsValid())
+		{
+			return Input.GetInterface(Id);
+		}
+
+		return nullptr;
+	}
+
+	UObject* FUAFControlRigDesc::GetAsset() const
+	{
+		return ControlRigReference.GetBlueprintClass();
+	}
+
+#if WITH_EDITOR
+	USkeleton* FUAFControlRigDesc::GetPreviewSkeleton() const
+	{
+		USkeleton* PreviewSkeleton = Skeleton;
+
+		if (PreviewSkeleton == nullptr && ControlRigReference.IsValid())
+		{
+			// If the user has not provided an explicit skeleton to use, 
+			// as AnimNext does not have a preview skeleton, I get the one that was used to generate the rig
+			// (note that this might to be valid for some constructions and the user might have to provide the skeleton)
+			if (TScriptInterface<const IControlRigEditorAssetInterface> RigVMBlueprint = ControlRigReference.GetEditorAsset())
+			{
+				if (USkeletalMesh* SkeletalMesh = RigVMBlueprint->GetPreviewMesh())
+				{
+					PreviewSkeleton = SkeletalMesh->GetSkeleton();
+				}
+			}
+		}
+
+		return PreviewSkeleton;
+	}
+#endif
+
+#if WITH_EDITORONLY_DATA
+	namespace Private
+	{
+		static UScriptStruct* FindBindingPropertyType(const FProperty* SourceProperty)
+		{
+			TMap<FString, UScriptStruct*> BindingTypeMap;
+			BindingTypeMap.Add(TEXT("bool"), FBindableBool::StaticStruct());
+			BindingTypeMap.Add(TEXT("float"), FBindableFloat::StaticStruct());
+			BindingTypeMap.Add(TEXT("double"), FBindableDouble::StaticStruct());
+			BindingTypeMap.Add(TEXT("int32"), FBindableInt32::StaticStruct());
+			BindingTypeMap.Add(TEXT("int64"), FBindableInt64::StaticStruct());
+			BindingTypeMap.Add(TEXT("byte"), FBindableByte::StaticStruct());
+			BindingTypeMap.Add(TEXT("FName"), FBindableName::StaticStruct());
+			BindingTypeMap.Add(TEXT("FVector"), FBindableVector::StaticStruct());
+			BindingTypeMap.Add(TEXT("FQuat"), FBindableQuat::StaticStruct());
+			BindingTypeMap.Add(TEXT("FTransform"), FBindableTransform::StaticStruct());
+			// TODO: enum
+			// TODO: struct
+			// TODO: object
+
+			const FString CPPType = SourceProperty->GetCPPType();
+			if (UScriptStruct** BindingType = BindingTypeMap.Find(CPPType))
+			{
+				// Binding type supported
+				return *BindingType;
+			}
+
+			// Binding type not supported
+			return nullptr;
+		}
+
+		static UScriptStruct* FindBindingPropertyType(ERigControlType ControlType)
+		{
+			switch (ControlType)
+			{
+			case ERigControlType::Bool:					return FBindableBool::StaticStruct();
+			case ERigControlType::Float:				return FBindableFloat::StaticStruct();
+			case ERigControlType::Integer:				return FBindableInt32::StaticStruct();
+			case ERigControlType::Vector2D:				return FBindableVector::StaticStruct();
+			case ERigControlType::Position:				return FBindableVector::StaticStruct();
+			case ERigControlType::Scale:				return FBindableVector::StaticStruct();
+			//case ERigControlType::Rotator:			return FBindableBool::StaticStruct();
+			case ERigControlType::Transform:			return FBindableTransform::StaticStruct();
+			case ERigControlType::TransformNoScale:		return FBindableTransform::StaticStruct();
+			case ERigControlType::EulerTransform:		return FBindableTransform::StaticStruct();
+			case ERigControlType::ScaleFloat:			return FBindableFloat::StaticStruct();
+			default:
+				// Binding type not supported
+				return nullptr;
+			}
+		}
+
+		static TPair<EPropertyBagPropertyType, const UObject*> FindPropertyMapping(const UScriptStruct* BindingType)
+		{
+			TMap<const UScriptStruct*, TPair<EPropertyBagPropertyType, const UObject*>> BindingTypeMap;
+			BindingTypeMap.Add(FBindableBool::StaticStruct(), { EPropertyBagPropertyType::Bool, nullptr });
+			BindingTypeMap.Add(FBindableFloat::StaticStruct(), { EPropertyBagPropertyType::Float, nullptr });
+			BindingTypeMap.Add(FBindableDouble::StaticStruct(), { EPropertyBagPropertyType::Double, nullptr });
+			BindingTypeMap.Add(FBindableInt32::StaticStruct(), { EPropertyBagPropertyType::Int32, nullptr });
+			BindingTypeMap.Add(FBindableInt64::StaticStruct(), { EPropertyBagPropertyType::Int64, nullptr });
+			BindingTypeMap.Add(FBindableByte::StaticStruct(), { EPropertyBagPropertyType::Byte, nullptr });
+			BindingTypeMap.Add(FBindableName::StaticStruct(), { EPropertyBagPropertyType::Name, nullptr });
+			BindingTypeMap.Add(FBindableVector::StaticStruct(), { EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get() });
+			BindingTypeMap.Add(FBindableQuat::StaticStruct(), { EPropertyBagPropertyType::Struct, TBaseStructure<FQuat>::Get() });
+			BindingTypeMap.Add(FBindableTransform::StaticStruct(), { EPropertyBagPropertyType::Struct, TBaseStructure<FTransform>::Get() });
+			// TODO: enum
+			// TODO: struct
+			// TODO: object
+
+			if (TPair<EPropertyBagPropertyType, const UObject*>* PropertyMapping = BindingTypeMap.Find(BindingType))
+			{
+				// Binding type supported
+				return *PropertyMapping;
+			}
+
+			// Binding type not supported
+			return { EPropertyBagPropertyType::None, nullptr };
+		}
+	}
+
+	void FUAFControlRigDesc::Refresh()
+	{
+		ExposedPropertyVariableNames.Empty();
+		ExposedPropertyControlNames.Empty();
+		ExposedPropertyControlTypes.Empty();
+
+		if (!ControlRigReference.IsValid())
+		{
+			InputBindings.Reset();
+			InputDefaults.Reset();
+			return;
+		}
+
+		TArray<FPropertyBagPropertyDesc> BindingProperties;
+		TArray<FPropertyBagPropertyDesc> ValueProperties;
+
+		const TArray<FRigVMExternalVariable> ExternalVariables = ControlRigReference.GetExternalVariables();
+		TSet<FName> NewBindings;
+
+		// Add input variables
+		for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+		{
+			if (!ExternalVariable.IsPublic())
+			{
+				continue;
+			}
+
+			if (ExternalVariable.IsReadOnly())
+			{
+				continue;
+			}
+
+			// A mutable public variable
+			if (ExternalVariable.GetMemory() == nullptr)
+			{
+				// Ignore variables with no memory
+				continue;
+			}
+
+			if (UScriptStruct* BindingType = Private::FindBindingPropertyType(ExternalVariable.GetProperty()))
+			{
+				// This binding type is supported
+				const FName ExternalVariableName = FInstancedPropertyBag::SanitizePropertyName(ExternalVariable.GetName());
+
+				bool bIsNew = true;
+				if (const FPropertyBagPropertyDesc* OldPropertyDesc = InputBindings.FindPropertyDescByName(ExternalVariableName))
+				{
+					if (OldPropertyDesc->ValueTypeObject == BindingType)
+					{
+						// This is an old property, retain it
+						BindingProperties.Add(*OldPropertyDesc);
+						bIsNew = false;
+
+						TValueOrError<FBindableValueBase*, EPropertyBagResult> BindingStruct = InputBindings.GetValueStruct<FBindableValueBase>(*OldPropertyDesc);
+						checkf(BindingStruct.HasValue(), TEXT("Failed to fetch bindable struct. [EPropertyBagResult: %d]"), (int32)BindingStruct.GetError());
+
+						const FBindableValueBase* Binding = BindingStruct.GetValue();
+						if (Binding->HasBinding())
+						{
+							// This binding is set, it'll override UAF variable mappings within the ControlRig
+							ExposedPropertyVariableNames.Add(ExternalVariable.GetName());
+						}
+						else if (const FPropertyBagPropertyDesc* InputDefaultPropertyDesc = InputDefaults.FindPropertyDescByName(ExternalVariableName))
+						{
+							FConstStructView InputBindingsView = InputBindings.GetValue();
+							FConstStructView InputDefaultsView = InputDefaults.GetValue();
+
+							const uint8* DefaultValue = InputDefaultsView.GetMemory() + InputDefaultPropertyDesc->CachedProperty->GetOffset_ForInternal();
+
+							if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+							{
+								const uint8* BindingValue = InputBindingsView.GetMemory() + OldPropertyDesc->CachedProperty->GetOffset_ForInternal();
+								const uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
+
+								if (!ConstantProperty->Identical(DefaultValue, ConstantValue))
+								{
+									// This binding constant value is set, it'll override UAF variable mappings within the ControlRig
+									ExposedPropertyVariableNames.Add(ExternalVariable.GetName());
+								}
+							}
+						}
+					}
+				}
+
+				const TPair<EPropertyBagPropertyType, const UObject*> PropertyMapping = Private::FindPropertyMapping(BindingType);
+				if (PropertyMapping.Get<0>() != EPropertyBagPropertyType::None)
+				{
+					if (bIsNew)
+					{
+						BindingProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, EPropertyBagPropertyType::Struct, BindingType));
+						NewBindings.Add(ExternalVariableName);
+					}
+
+					ValueProperties.Add(FPropertyBagPropertyDesc(ExternalVariableName, PropertyMapping.Get<0>(), PropertyMapping.Get<1>()));
+				}
+			}
+		}
+
+		// Add controls
+		const bool bForEdGraph = false;	// We need to use ExportText because we'll import it back
+
+		FControlRigIOMapping::FRigControlsData RigControlsData;
+		const TArray<FControlRigIOMapping::FControlsInfo>& Controls = RigControlsData.GetControls(ControlRigReference, GetPreviewSkeleton(), bForEdGraph);
+		for (const FControlRigIOMapping::FControlsInfo& Control : Controls)
+		{
+			if (UScriptStruct* BindingType = Private::FindBindingPropertyType(Control.ControlType))
+			{
+				// This binding type is supported
+				const FName ControlName = FInstancedPropertyBag::SanitizePropertyName(Control.Name);
+
+				bool bIsNew = true;
+				if (const FPropertyBagPropertyDesc* OldPropertyDesc = InputBindings.FindPropertyDescByName(ControlName))
+				{
+					if (OldPropertyDesc->ValueTypeObject == BindingType)
+					{
+						// This is an old property, retain it
+						BindingProperties.Add(*OldPropertyDesc);
+						bIsNew = false;
+
+						TValueOrError<FBindableValueBase*, EPropertyBagResult> BindingStruct = InputBindings.GetValueStruct<FBindableValueBase>(*OldPropertyDesc);
+						checkf(BindingStruct.HasValue(), TEXT("Failed to fetch bindable struct. [EPropertyBagResult: %d]"), (int32)BindingStruct.GetError());
+
+						const FBindableValueBase* Binding = BindingStruct.GetValue();
+						if (Binding->HasBinding())
+						{
+							// This binding is set
+							ExposedPropertyControlNames.Add(Control.Name);
+							ExposedPropertyControlTypes.Add(Control.ControlType);
+						}
+						else if (const FPropertyBagPropertyDesc* InputDefaultPropertyDesc = InputDefaults.FindPropertyDescByName(ControlName))
+						{
+							FConstStructView InputBindingsView = InputBindings.GetValue();
+							FConstStructView InputDefaultsView = InputDefaults.GetValue();
+
+							const uint8* DefaultValue = InputDefaultsView.GetMemory() + InputDefaultPropertyDesc->CachedProperty->GetOffset_ForInternal();
+
+							if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+							{
+								const uint8* BindingValue = InputBindingsView.GetMemory() + OldPropertyDesc->CachedProperty->GetOffset_ForInternal();
+								const uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
+
+								if (!ConstantProperty->Identical(DefaultValue, ConstantValue))
+								{
+									// This binding constant value is set
+									ExposedPropertyControlNames.Add(Control.Name);
+									ExposedPropertyControlTypes.Add(Control.ControlType);
+								}
+							}
+						}
+					}
+				}
+
+				const TPair<EPropertyBagPropertyType, const UObject*> PropertyMapping = Private::FindPropertyMapping(BindingType);
+				if (PropertyMapping.Get<0>() != EPropertyBagPropertyType::None)
+				{
+					if (bIsNew)
+					{
+						BindingProperties.Add(FPropertyBagPropertyDesc(ControlName, EPropertyBagPropertyType::Struct, BindingType));
+						NewBindings.Add(ControlName);
+					}
+
+					ValueProperties.Add(FPropertyBagPropertyDesc(ControlName, PropertyMapping.Get<0>(), PropertyMapping.Get<1>()));
+				}
+			}
+		}
+
+		// Create a new property bag and copy over our old values
+		FInstancedPropertyBag NewInputs;
+		NewInputs.AddProperties(BindingProperties);
+
+		InputBindings.MigrateToNewBagInstance(NewInputs);
+
+		InputDefaults.Reset();
+		InputDefaults.AddProperties(ValueProperties);
+
+		// Initialize our default values
+		// For external variables, we cannot retrieve their default value from ControlRig, for them, use the default value of their property type
+		// For controls, we have their default value
+		// The default value is used to detect when a binding is edited (above) and if the binding evaluation fails
+		{
+			FStructView InputBindingsView = InputBindings.GetMutableValue();
+			FStructView InputValuesView = InputDefaults.GetMutableValue();
+
+			for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+			{
+				if (!ExternalVariable.IsPublic())
+				{
+					continue;
+				}
+
+				if (ExternalVariable.IsReadOnly())
+				{
+					continue;
+				}
+
+				// A mutable public variable
+				if (ExternalVariable.GetMemory() == nullptr)
+				{
+					// Ignore variables with no memory
+					continue;
+				}
+
+				const FProperty* ExternalVariableProperty = ExternalVariable.GetProperty();
+				if (UScriptStruct* BindingType = Private::FindBindingPropertyType(ExternalVariableProperty))
+				{
+					const FName ExternalVariableName = FInstancedPropertyBag::SanitizePropertyName(ExternalVariable.GetName());
+
+					// Set the default value in our binding if its new
+					if (NewBindings.Contains(ExternalVariableName))
+					{
+						if (const FPropertyBagPropertyDesc* PropertyDesc = InputBindings.FindPropertyDescByName(ExternalVariableName))
+						{
+							uint8* BindingValue = InputBindingsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+							if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+							{
+								uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
+								ExternalVariableProperty->InitializeValue(ConstantValue);
+							}
+						}
+					}
+
+					// Set the default value for cached properties
+					if (const FPropertyBagPropertyDesc* PropertyDesc = InputDefaults.FindPropertyDescByName(ExternalVariableName))
+					{
+						uint8* InputValue = InputValuesView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+						ExternalVariableProperty->InitializeValue(InputValue);
+					}
+				}
+			}
+
+			for (const FControlRigIOMapping::FControlsInfo& Control : Controls)
+			{
+				if (UScriptStruct* BindingType = Private::FindBindingPropertyType(Control.ControlType))
+				{
+					const FName ControlName = FInstancedPropertyBag::SanitizePropertyName(Control.Name);
+
+					// Set the default value in our binding if its new
+					if (NewBindings.Contains(ControlName))
+					{
+						if (const FPropertyBagPropertyDesc* PropertyDesc = InputBindings.FindPropertyDescByName(ControlName))
+						{
+							uint8* BindingValue = InputBindingsView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+							if (const FProperty* ConstantProperty = BindingType->FindPropertyByName(FName("ConstantValue")))
+							{
+								uint8* ConstantValue = BindingValue + ConstantProperty->GetOffset_ForInternal();
+								ConstantProperty->ImportText_Direct(*Control.DefaultValue, ConstantValue, nullptr, PPF_None);
+							}
+						}
+					}
+
+					// Set the default value for cached properties
+					if (const FPropertyBagPropertyDesc* PropertyDesc = InputDefaults.FindPropertyDescByName(ControlName))
+					{
+						uint8* InputValue = InputValuesView.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+						PropertyDesc->CachedProperty->ImportText_Direct(*Control.DefaultValue, InputValue, nullptr, PPF_None);
+					}
+				}
+			}
+		}
+	}
+#endif
+
+#if WITH_EDITORONLY_DATA
+	void FUAFControlRigDesc::PostSerialize(const FArchive& Ar)
+	{
+		if (Ar.IsLoading())
+		{
+			Refresh();
+		}
+	}
+
+	bool FUAFControlRigDesc::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
+	{
+		// We provide a custom import text in order to be able to refresh our cached data.
+		// We disable custom native overrides and call into the default impl.
+		const bool bAllowNativeOverride = false;
+		const TCHAR* Result = StaticStruct()->ImportText(Buffer, this, Parent, PortFlags, ErrorText, StaticStruct()->GetName(), bAllowNativeOverride);
+
+		Refresh();
+
+		return Result != nullptr;
+	}
+#endif
+}

@@ -293,7 +293,7 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::GetCont
 	return RigControlsData.GetControls(ControlRigAssetReference, TargetSkeleton);
 }
 
-const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigControlsData::GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton) const
+const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigControlsData::GetControls(const FControlRigAssetStrongReference& ControlRigAssetReference, USkeleton* TargetSkeleton, bool bForEdGraph) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -331,7 +331,7 @@ const TArray<FControlRigIOMapping::FControlsInfo>& FControlRigIOMapping::FRigCon
 								Info.DisplayName = ControlElement->GetName();
 								Info.PinType = TemplateRig->GetHierarchy()->GetControlPinType(ControlElement);
 								Info.ControlType = ControlElementSettings.ControlType;
-								Info.DefaultValue = TemplateRig->GetHierarchy()->GetControlPinDefaultValue(ControlElement, true);
+								Info.DefaultValue = TemplateRig->GetHierarchy()->GetControlPinDefaultValue(ControlElement, bForEdGraph);
 								ControlsInfo.Add(Info);
 							}
 							return true;
