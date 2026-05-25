@@ -981,7 +981,7 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 	const uint64 AttributesBitmask = FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(InputExpressions);
 
 	// Get a list of all custom output attribute definitions.
-	static TArray<FMaterialCustomOutputAttributeDefintion> CustomAttributes;
+	static TArray<FMaterialCustomOutputAttributeDefinition> CustomAttributes;
 	if (CustomAttributes.IsEmpty())
 	{
 		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttributes);
@@ -990,7 +990,7 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 	uint64 ProcessedCustomOutputsMask = 0;
 
 	// Iterate over all supported custom outputs and compile them if they're set in the bitmask. Based on the logic in CompileCustomOutputs().
-	for (const FMaterialCustomOutputAttributeDefintion& CustomAttribute : CustomAttributes)
+	for (const FMaterialCustomOutputAttributeDefinition& CustomAttribute : CustomAttributes)
 	{
 		const uint64 CustomAttributeBit = FMaterialAttributeDefinitionMap::GetBitmask(CustomAttribute.AttributeID);
 		if ((CustomAttributeBit & AttributesBitmask) == 0)

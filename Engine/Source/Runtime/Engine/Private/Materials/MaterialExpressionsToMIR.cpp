@@ -4572,7 +4572,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 	// Som custom output attributes are grouped as siblings under the same custom output expression class.
 	// For example TransmittanceColor and ThinTranslucentSurfaceCoverage are both managed by UMaterialExpressionThinTranslucentMaterialOutput.
 	// If we only partially set the group attributes, then we want to at default all the unset siblings here.
-	TArray<FMaterialCustomOutputAttributeDefintion> AllCustomAttribs;
+	TArray<FMaterialCustomOutputAttributeDefinition> AllCustomAttribs;
 	FMaterialAttributeDefinitionMap::GetCustomAttributeList(AllCustomAttribs);
 
 	MIR::TTemporaryArray<MIR::FAttributeAssignment> Assignments{ AttributeSetTypes.Num() + AllCustomAttribs.Num() };
@@ -4596,7 +4596,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 			Assignments[NumAssignments++] = { *AttributeName, Value };
 			UserSetGuids.Add(AttributeID);
 
-			if (FMaterialCustomOutputAttributeDefintion const* Custom = FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID))
+			if (FMaterialCustomOutputAttributeDefinition const* Custom = FMaterialAttributeDefinitionMap::GetCustomAttribute(AttributeID))
 			{
 				if (Custom->CustomOutputExpressionStaticClass)
 				{
@@ -4613,7 +4613,7 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 
 		for (int32 i = 0; i < AllCustomAttribs.Num(); ++i)
 		{
-			FMaterialCustomOutputAttributeDefintion const& Sibling = AllCustomAttribs[i];
+			FMaterialCustomOutputAttributeDefinition const& Sibling = AllCustomAttribs[i];
 			if (!TouchedClasses.Contains(Sibling.CustomOutputExpressionStaticClass))
 			{
 				continue;

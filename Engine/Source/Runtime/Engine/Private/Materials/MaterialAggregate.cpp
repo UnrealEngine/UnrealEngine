@@ -316,9 +316,9 @@ const UMaterialAggregate* Get()
 		}
 
 		// Custom-output attributes occupy stable slots after the standard MP_* range.
-		TArray<FMaterialCustomOutputAttributeDefintion> CustomAttribs;
+		TArray<FMaterialCustomOutputAttributeDefinition> CustomAttribs;
 		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
-		for (FMaterialCustomOutputAttributeDefintion const& Custom : CustomAttribs)
+		for (FMaterialCustomOutputAttributeDefinition const& Custom : CustomAttribs)
 		{
 			FMaterialAggregateAttribute Attribute;
 			Attribute.Name = FName(*Custom.AttributeName);

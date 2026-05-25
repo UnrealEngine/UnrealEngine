@@ -28,16 +28,16 @@ typedef int32(*MaterialAttributeBlendFunction)(FMaterialCompiler* Compiler, int3
 /**
  * Attribute data describing a material property
  */
-class FMaterialAttributeDefintion
+class FMaterialAttributeDefinition
 {
 public:
-	FMaterialAttributeDefintion(const FGuid& InGUID, const FString& AttributeName, EMaterialProperty InProperty,
+	FMaterialAttributeDefinition(const FGuid& InGUID, const FString& AttributeName, EMaterialProperty InProperty,
 		EMaterialValueType InValueType, const FVector4& InDefaultValue, EShaderFrequency InShaderFrequency,
 		int32 InTexCoordIndex = INDEX_NONE, bool bInIsHidden = false, MaterialAttributeBlendFunction InBlendFunction = nullptr);
 
 	ENGINE_API int32 CompileDefaultValue(FMaterialCompiler* Compiler) const;
 
-	bool operator==(const FMaterialAttributeDefintion& Other) const
+	bool operator==(const FMaterialAttributeDefinition& Other) const
 	{
 		return (AttributeID == Other.AttributeID);
 	}
@@ -60,13 +60,13 @@ public:
 /**
  * Attribute data describing a material property used for a custom output
  */
-class FMaterialCustomOutputAttributeDefintion : public FMaterialAttributeDefintion
+class FMaterialCustomOutputAttributeDefinition : public FMaterialAttributeDefinition
 {
 public:
-	FMaterialCustomOutputAttributeDefintion(const FGuid& InGUID, UClass* InExpressionClass, const FString& InAttributeName, const FString& InFunctionName, int32 InOutputIndex, bool bInNeedsPreviousFrameEvaluation, EMaterialProperty InProperty,
+	FMaterialCustomOutputAttributeDefinition(const FGuid& InGUID, UClass* InExpressionClass, const FString& InAttributeName, const FString& InFunctionName, int32 InOutputIndex, bool bInNeedsPreviousFrameEvaluation, EMaterialProperty InProperty,
 		EMaterialValueType InValueType, const FVector4& InDefaultValue, EShaderFrequency InShaderFrequency, MaterialAttributeBlendFunction InBlendFunction = nullptr);
 
-	bool operator==(const FMaterialCustomOutputAttributeDefintion& Other) const
+	bool operator==(const FMaterialCustomOutputAttributeDefinition& Other) const
 	{
 		return (AttributeID == Other.AttributeID);
 	}
@@ -169,21 +169,21 @@ public:
 	 * This function is not threadsafe, do not use. Use GetCustomAttributeCopy instead.
 	 * TODO: Deprecate this function.
 	 */
-	static ENGINE_API const FMaterialCustomOutputAttributeDefintion* GetCustomAttribute(const FString& AttributeName);
+	static ENGINE_API const FMaterialCustomOutputAttributeDefinition* GetCustomAttribute(const FString& AttributeName);
 	/** Returns the first custom attribute definition that has the specificed attribute name. */
-	static ENGINE_API TOptional<FMaterialCustomOutputAttributeDefintion> GetCustomAttributeCopy(const FString& AttributeName);
+	static ENGINE_API TOptional<FMaterialCustomOutputAttributeDefinition> GetCustomAttributeCopy(const FString& AttributeName);
 
 	/**
 	 * Returns the first custom attribute definition that has the specificed attribute AttributeID.
 	 * This function is not threadsafe, do not use. Use GetCustomAttributeCopy instead.
 	 * TODO: Deprecate this function.
 	 */
-	static ENGINE_API const FMaterialCustomOutputAttributeDefintion* GetCustomAttribute(const FGuid& AttributeID);
+	static ENGINE_API const FMaterialCustomOutputAttributeDefinition* GetCustomAttribute(const FGuid& AttributeID);
 	/** Returns the first custom attribute definition that has the specificed attribute AttributeID. */
-	static ENGINE_API TOptional<FMaterialCustomOutputAttributeDefintion> GetCustomAttributeCopy(const FGuid& AttributeID);
+	static ENGINE_API TOptional<FMaterialCustomOutputAttributeDefinition> GetCustomAttributeCopy(const FGuid& AttributeID);
 
 	/** Returns a list of registered custom attributes */
-	static ENGINE_API void GetCustomAttributeList(TArray<FMaterialCustomOutputAttributeDefintion>& CustomAttributeList);
+	static ENGINE_API void GetCustomAttributeList(TArray<FMaterialCustomOutputAttributeDefinition>& CustomAttributeList);
 
 	/**
 	 * This function is not threadsafe, do not use. Use GetReadLockedOrderedVisibleAttributeList instead.
@@ -230,8 +230,8 @@ private:
 		MaterialAttributeBlendFunction BlendFunction = nullptr);
 
 
-	FMaterialAttributeDefintion* Find(const FGuid& AttributeID);
-	FMaterialAttributeDefintion* Find(EMaterialProperty Property);
+	FMaterialAttributeDefinition* Find(const FGuid& AttributeID);
+	FMaterialAttributeDefinition* Find(EMaterialProperty Property);
 
 	// Helper functions to determine display name based on shader model, material domain, etc.
 	static FText GetAttributeOverrideForMaterialInLock(const FGuid& AttributeID, UMaterial* Material);
@@ -253,10 +253,13 @@ private:
 
 	static FMaterialAttributeDefinitionMap GMaterialPropertyAttributesMap;
 
-	TMap<EMaterialProperty, FMaterialAttributeDefintion>	AttributeMap; // Fixed map of compile-time definitions
-	TArray<FMaterialCustomOutputAttributeDefintion>			CustomAttributes; // Array of custom output definitions
+	TMap<EMaterialProperty, FMaterialAttributeDefinition>	AttributeMap; // Fixed map of compile-time definitions
+	TArray<FMaterialCustomOutputAttributeDefinition>		CustomAttributes; // Array of custom output definitions
 	TArray<FGuid>											OrderedVisibleAttributeList; // List used for consistency with e.g. combobox filling
 
 	FString													AttributeDDCString;
 	bool bIsInitialized;
 };
+
+using FMaterialAttributeDefintion UE_DEPRECATED(5.9, "FMaterialAttributeDefintion was renamed to FMaterialAttributeDefinition")  = FMaterialAttributeDefinition;
+using FMaterialCustomOutputAttributeDefintion UE_DEPRECATED(5.9, "FMaterialCustomOutputAttributeDefintion was renamed to FMaterialCustomOutputAttributeDefinition") = FMaterialCustomOutputAttributeDefinition;

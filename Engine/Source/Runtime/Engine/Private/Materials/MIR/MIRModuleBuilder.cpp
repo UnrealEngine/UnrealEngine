@@ -928,7 +928,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			return;
 		}
 
-		TArray<FMaterialCustomOutputAttributeDefintion> CustomAttribs;
+		TArray<FMaterialCustomOutputAttributeDefinition> CustomAttribs;
 		FMaterialAttributeDefinitionMap::GetCustomAttributeList(CustomAttribs);
 
 		// Custom-output slots are the tail of the aggregate, in CustomAttribs order.
@@ -1001,7 +1001,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			EShaderFrequency Frequency = SF_Pixel;
 			for (int32 i : GroupIndices)
 			{
-				FMaterialCustomOutputAttributeDefintion const& Attr = CustomAttribs[i];
+				FMaterialCustomOutputAttributeDefinition const& Attr = CustomAttribs[i];
 				Args[Attr.OutputIndex] = Emitter.Cast(
 					Emitter.Subscript(MaterialAttributesValue, FirstCustomSlot + i),
 					MIR::FType::FromMaterialValueType(Attr.ValueType));
