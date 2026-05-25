@@ -2102,7 +2102,7 @@ export class PerforceContext {
 			}
 
 			let [err, output] = reason
-			if (output.includes('no such file')) {
+			if (output.includes('no such file') || output.includes('must refer to client')) {
 				return []
 			}
 			throw err
