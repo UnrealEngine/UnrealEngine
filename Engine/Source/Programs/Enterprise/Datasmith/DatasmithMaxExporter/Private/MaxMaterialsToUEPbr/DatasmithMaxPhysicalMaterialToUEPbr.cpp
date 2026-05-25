@@ -203,7 +203,7 @@ IDatasmithMaterialExpression* FDatasmithMaxMaterialsToUEPbrExpressions::ApplyWei
 
 IDatasmithMaterialExpression& FDatasmithMaxMaterialsToUEPbrExpressions::CalcIORComplex(IDatasmithMaterialExpression& IORn, IDatasmithMaterialExpression& IORk, IDatasmithMaterialExpression& ToBeConnected90, IDatasmithMaterialExpression& ToBeConnected0)
 {
-	IDatasmithMaterialExpression& FresnelOrig = Fresnel(&Scalar(1.0), &Scalar(0.0));
+	IDatasmithMaterialExpression& FresnelOrig = Fresnel(&Scalar(1.0f), &Scalar(0.0f));
 	IDatasmithMaterialExpression& Fresnel = OneMinus(FresnelOrig);
 	IDatasmithMaterialExpression& Fresnel2 = Multiply(Fresnel, Fresnel);
 
@@ -212,7 +212,7 @@ IDatasmithMaterialExpression& FDatasmithMaxMaterialsToUEPbrExpressions::CalcIORC
 
 	IDatasmithMaterialExpression& AddN2K2 = Add(ConstantIORn2, Multiply(IORk, IORk));
 
-	IDatasmithMaterialExpression& Mul2NCPre = Multiply(IORn, Scalar(2.0));
+	IDatasmithMaterialExpression& Mul2NCPre = Multiply(IORn, Scalar(2.0f));
 	IDatasmithMaterialExpression& Mul2NC = Multiply(Mul2NCPre, Fresnel);
 
 	IDatasmithMaterialExpression& RsNumPre = Subtract(AddN2K2, Mul2NC);
@@ -224,14 +224,14 @@ IDatasmithMaterialExpression& FDatasmithMaxMaterialsToUEPbrExpressions::CalcIORC
 	IDatasmithMaterialExpression& AddN2K2MulC2 = Multiply(AddN2K2, Fresnel2);
 
 	IDatasmithMaterialExpression& RpNumPre = Subtract(AddN2K2MulC2, Mul2NC);
-	IDatasmithMaterialExpression& RpNum = Add(RpNumPre, Scalar(1.0));
+	IDatasmithMaterialExpression& RpNum = Add(RpNumPre, Scalar(1.0f));
 	IDatasmithMaterialExpression& RpDenPre = Add(AddN2K2MulC2, Mul2NC);
-	IDatasmithMaterialExpression& RpDen = Add(RpDenPre, Scalar(1.0));
+	IDatasmithMaterialExpression& RpDen = Add(RpDenPre, Scalar(1.0f));
 	IDatasmithMaterialExpression& Rp = Divide(RpNum, RpDen);
 
-	IDatasmithMaterialExpression& Res = Multiply(Add(Rp, Rs), Scalar(0.5));
+	IDatasmithMaterialExpression& Res = Multiply(Add(Rp, Rs), Scalar(0.5f));
 
-	return Lerp(ToBeConnected0, ToBeConnected90, Power(Res, Scalar(0.5)));
+	return Lerp(ToBeConnected0, ToBeConnected90, Power(Res, Scalar(0.5f)));
 }
 
 IDatasmithMaterialExpression& FDatasmithMaxMaterialsToUEPbrExpressions::CalcIORComplex(double IORn, double IORk,
@@ -785,16 +785,16 @@ void FDatasmithMaxPhysicalMaterialToUEPbr::Convert( TSharedRef< IDatasmithScene 
 				// Ported FDatasmithMaterialExpressions::AddGlassNode to compute base color and opacity
 				float Ior = PhysicalMaterialProperties.Ior;
 
-				IDatasmithMaterialExpression& Multiply09 = Multiply(Scalar(0.9), *TransparencyExpression);
+				IDatasmithMaterialExpression& Multiply09 = Multiply(Scalar(0.9f), *TransparencyExpression);
 
 				// Modulate opacity by fresnel 
-				IDatasmithMaterialExpression& OpacityWithFresnelExpression = OneMinus(Desaturate(CalcIORComplex(Ior, 0, Multiply(Scalar(0.5), *TransparencyExpression), Multiply09)));
+				IDatasmithMaterialExpression& OpacityWithFresnelExpression = OneMinus(Desaturate(CalcIORComplex(Ior, 0, Multiply(Scalar(0.5f), *TransparencyExpression), Multiply09)));
 
 				Connect(PbrMaterialElement->GetOpacity(), COMPOSE_OR_DEFAULT2(&OpacityWithFresnelExpression, Multiply, &OpacityWithFresnelExpression, CutOutExpression));
 				Connect(PbrMaterialElement->GetRefraction(), Lerp(Scalar(1.0f), Scalar(PhysicalMaterialProperties.Ior), Fresnel()));
 
 				// todo: may add Diffuse color into the mix to accomodate non-clear opacity
-				BaseColorExpression = &Multiply(Scalar(0.6), Power(Multiply09, Scalar(5.0))); 
+				BaseColorExpression = &Multiply(Scalar(0.6f), Power(Multiply09, Scalar(5.0f))); 
 			}
 			else
 			{
@@ -822,7 +822,7 @@ void FDatasmithMaxPhysicalMaterialToUEPbr::Convert( TSharedRef< IDatasmithScene 
 		if (ClearCoatExpression)
 		{
 			// at 0 degrees we use the minumum and the actual input at 90 degrees
-			IDatasmithMaterialExpression& ToBeConnected0 = Multiply(*ClearCoatExpression, Scalar(0.1));
+			IDatasmithMaterialExpression& ToBeConnected0 = Multiply(*ClearCoatExpression, Scalar(0.1f));
 
 			Connect(PbrMaterialElement->GetClearCoat(), CalcIORComplex(ClearCoatProperties.CoatIOR, 0, *ClearCoatExpression, ToBeConnected0));
 		}
