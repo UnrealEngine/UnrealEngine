@@ -1819,7 +1819,7 @@ struct FScreenTextureExtern
 
 				if (MaterialDomain != MD_DeferredDecal && MaterialDomain != MD_PostProcess)
 				{
-					if (!bHasSingleLayerWaterSM && IsOpaqueOrMaskedBlendMode(Material->BlendMode))
+					if (!bHasSingleLayerWaterSM && IsOpaqueOrMaskedBlendMode(Context.Module->GetBlendMode()))
 					{
 						Context.Module->AddError(nullptr, TEXT("SceneTexture expressions cannot be used in opaque materials except with Single Layer Water."));
 					}
@@ -1829,7 +1829,7 @@ struct FScreenTextureExtern
 					}
 				}
 
-				if (SceneTextureId == PPI_SceneDepth && bTextureLookup && MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Material->BlendMode))
+				if (SceneTextureId == PPI_SceneDepth && bTextureLookup && MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Context.Module->GetBlendMode()))
 				{
 					Context.Module->AddError(nullptr, TEXT("Only transparent or post process materials can read from SceneDepth."));
 				}
@@ -1858,7 +1858,7 @@ struct FScreenTextureExtern
 					Context.Module->AddError(nullptr, TEXT("Translucent materials writing velocity cannot read from SceneDepth."));
 				}
 
-				if (MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Material->BlendMode))
+				if (MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Context.Module->GetBlendMode()))
 				{
 					Context.Module->AddError(nullptr, TEXT("Only transparent or post process materials can read from SceneDepth."));
 				}
