@@ -10,6 +10,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "VisualLogger/VisualLogger.h"
+#include "VLogLabelEnqueue.h"
 
 namespace UE::RewindDebugger::VLog
 {
@@ -64,6 +65,10 @@ void FLabelPool::Init(const int32 MaxLabels)
 	const int32 Clamped = FMath::Max(MaxLabels, Private::MinPoolSize);
 	// Zero-init so an AutoRTFM rollback on a never-yet-written slot restores deterministic zeros (DescriptionLen=0 -> Drain reads an empty FStringView) instead of uninitialized memory.
 	Storage.SetNumZeroed(Clamped);
+
+	// Parallel flag array. Zero-init means "not pre-culled" by default; sized in lockstep with Storage.
+	PreCulledFlags.SetNumZeroed(Clamped);
+
 	WriteCursor.store(0, std::memory_order_relaxed);
 	bOverflowed.store(0, std::memory_order_relaxed);
 	Staging.Reset();
@@ -76,10 +81,20 @@ void FLabelPool::Reset()
 	bOverflowed.store(0, std::memory_order_relaxed);
 	Staging.Reset();
 	LastFrameDemand = 0;
+	LastFrameKept = 0;
+
+	// Clear flags so a future Add at any slot starts with a clean pre-cull state.
+	if (PreCulledFlags.Num() > 0)
+	{
+		FMemory::Memzero(PreCulledFlags.GetData(), PreCulledFlags.Num() * sizeof(uint8));
+	}
 }
 
 int32 FLabelPool::AutoGrowIfNeeded(const int32 ObservedDemand)
 {
+	// Single-writer contract: must run on the game thread after DrainViaShaderText so no Add() worker is in flight when Storage / PreCulledFlags realloc.
+	check(IsInGameThread());
+
 	const int32 CurrentCap = Storage.Num();
 	if (ObservedDemand <= CurrentCap)
 	{
@@ -93,11 +108,15 @@ int32 FLabelPool::AutoGrowIfNeeded(const int32 ObservedDemand)
 	}
 	// Zero the new tail for the same AutoRTFM-rollback reason Init() does.
 	Storage.SetNumZeroed(NewCap);
+
+	// Keep PreCulledFlags sized in lockstep with Storage; new tail defaults to "not pre-culled".
+	PreCulledFlags.SetNumZeroed(NewCap);
+
 	Private::GMaxLabelSlots = NewCap;
 	return NewCap;
 }
 
-void FLabelPool::Add(const FVector& WorldLocation, const FColor& Color, const FStringView Description)
+void FLabelPool::Add(const FVector& WorldLocation, const FColor& Color, const FStringView Description, const UE::DebugDraw::EFrustumCullPolicy FrustumCullPolicy)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_LabelPoolAdd);
 
@@ -122,6 +141,9 @@ void FLabelPool::Add(const FVector& WorldLocation, const FColor& Color, const FS
 	{
 		return;
 	}
+
+	// Defensive: DrainViaShaderText already clears recycled slots, but explicitly writing here keeps the flag deterministic on AutoRTFM rollback.
+	PreCulledFlags[Slot] = (FrustumCullPolicy == UE::DebugDraw::EFrustumCullPolicy::Skip) ? 1 : 0;
 
 	FLabelEntry& Entry = Storage[Slot];
 	Entry.WorldLocation = WorldLocation;
@@ -153,6 +175,7 @@ void FLabelPool::EndFrameSnapshot(const UE::DebugDraw::FFrameContext& FrameConte
 	Staging.Reset();
 	if (Count <= 0)
 	{
+		LastFrameKept = 0;
 		WriteCursor.store(0, std::memory_order_relaxed);
 		return;
 	}
@@ -163,9 +186,7 @@ void FLabelPool::EndFrameSnapshot(const UE::DebugDraw::FFrameContext& FrameConte
 		: 0.0;
 
 	// Stage (DistSq, StorageIndex) pairs so the sort moves 16-byte records, not full FLabelEntry copies.
-	// Cull pipeline (cheapest first):
-	//   1. Optional distance sanity guard (MaxDistanceSq > 0).
-	//   2. Frustum cull. Without this, labels behind the camera could fill the top-N cap and starve visible far labels.
+	// Cull pipeline (cheapest first): optional distance guard, then frustum (skipped per-entry when the producer pre-culled against a known-correct view).
 	Staging.Reserve(Count);
 	for (int32 Idx = 0; Idx < Count; ++Idx)
 	{
@@ -175,7 +196,7 @@ void FLabelPool::EndFrameSnapshot(const UE::DebugDraw::FFrameContext& FrameConte
 		{
 			continue;
 		}
-		if (!FrameContext.IsInFrustum(Src.WorldLocation))
+		if (PreCulledFlags[Idx] == 0 && !FrameContext.IsInFrustum(Src.WorldLocation))
 		{
 			continue;
 		}
@@ -183,8 +204,8 @@ void FLabelPool::EndFrameSnapshot(const UE::DebugDraw::FFrameContext& FrameConte
 	}
 
 	// Keep-nearest top-N. When the cap binds, heapify (O(N)) + K pops (O(K log N)) beats a full sort over the uncullable set.
-	// Staging is left sorted nearest-first; Drain iterates in reverse so the nearest label is emitted last and wins overlapping pixels
-	// under the AOT pass's alpha blend (BO_Add, BF_SrcAlpha, BF_InvSrcAlpha).
+	// Pre-culled entries compete for the cap alongside live ones so replay's visible-label count matches runtime.
+	// Staging is left sorted nearest-first; Drain iterates in reverse so the nearest label emits last and wins overlapping pixels under the AOT pass's alpha blend.
 	auto LessByDistSq = [](const TPair<double, int32>& A, const TPair<double, int32>& B)
 	{
 		return A.Key < B.Key;
@@ -194,9 +215,7 @@ void FLabelPool::EndFrameSnapshot(const UE::DebugDraw::FFrameContext& FrameConte
 	{
 		Staging.Heapify(LessByDistSq);
 
-		// TInlineAllocator<256> matches the vislog.MaxLabelsPerFrame default.
-		// Tuning the CVar above 256 spills the Kept buffer to heap once per EndFrameSnapshot - frame-end bookkeeping, not the per-label hot path,
-		// so impact is bounded; still worth raising the inline cap or switching allocators if profiling shows it.
+		// TInlineAllocator<256> matches the vislog.MaxLabelsPerFrame default; cap settings above 256 spill once per EndFrameSnapshot (frame-end bookkeeping, not per-label hot path).
 		TArray<TPair<double, int32>, TInlineAllocator<256>> Kept;
 		Kept.Reserve(MaxLabelsKept);
 		for (int32 Idx = 0; Idx < MaxLabelsKept; ++Idx)
@@ -215,14 +234,35 @@ void FLabelPool::EndFrameSnapshot(const UE::DebugDraw::FFrameContext& FrameConte
 		Staging.Sort(LessByDistSq);
 	}
 
+	// GetLastFrameKept reads this after DrainViaShaderText resets Staging.
+	LastFrameKept = Staging.Num();
+
 	// Cursor reset deferred to Drain: Staging holds indices into Storage which must stay stable.
+}
+
+void EnqueueLabel(const FVector& WorldLocation, const FColor& Color, const FStringView Description, const UE::DebugDraw::EFrustumCullPolicy FrustumCullPolicy)
+{
+	GetLabelPool().Add(WorldLocation, Color, Description, FrustumCullPolicy);
 }
 
 void FLabelPool::DrainViaShaderText(const float ScreenSizePx)
 {
+	// Clear flags up to the prior-frame cursor so recycled slots start clean next frame.
+	// Done in both the empty-Staging early-out and the normal path because writes may have happened even if all were culled.
+	auto ResetCursorAndFlags = [this]()
+	{
+		const int32 Claimed = WriteCursor.load(std::memory_order_relaxed);
+		const int32 CountToClear = FMath::Min(Claimed, PreCulledFlags.Num());
+		if (CountToClear > 0)
+		{
+			FMemory::Memzero(PreCulledFlags.GetData(), CountToClear * sizeof(uint8));
+		}
+		WriteCursor.store(0, std::memory_order_relaxed);
+	};
+
 	if (Staging.IsEmpty())
 	{
-		WriteCursor.store(0, std::memory_order_relaxed);
+		ResetCursorAndFlags();
 		return;
 	}
 
@@ -231,18 +271,23 @@ void FLabelPool::DrainViaShaderText(const float ScreenSizePx)
 	// AlwaysOnTop so labels render as a 2D overlay above any WorldDepth-tier debug shape.
 	// FColor::Black shadow runs in the text shader; eliminates the historical second Text() call per label.
 	// Reverse iteration emits farthest-first; the AOT pass has no depth test so the nearest label (drawn last) wins overlapping pixels.
+	// Per-entry bSkipFrustumCull tells Text() to honor the producer's pre-cull decision and avoid the CaptureFrameContext race.
+	using namespace UE::DebugDraw;
 	for (int32 Idx = Staging.Num() - 1; Idx >= 0; --Idx)
 	{
 		const TPair<double, int32>& Pair = Staging[Idx];
 		const FLabelEntry& Entry = Storage[Pair.Value];
 		const FStringView DescView(Entry.Description, Entry.DescriptionLen);
-		UE::DebugDraw::Text(Entry.WorldLocation, DescView, Entry.Color, ScreenSizePx, UE::DebugDraw::EDepthTest::AlwaysOnTop, FVector2f::ZeroVector, FColor::Black);
+		const EFrustumCullPolicy EntryCullPolicy = (PreCulledFlags[Pair.Value] != 0)
+			? EFrustumCullPolicy::Skip
+			: EFrustumCullPolicy::Apply;
+		// Fully qualified to disambiguate from any 'Text' symbol the unity build may pull into scope alongside the using-namespace above (e.g. via parallel .cpp files in the same translation unit).
+		UE::DebugDraw::Text(Entry.WorldLocation, DescView, Entry.Color, ScreenSizePx, EDepthTest::AlwaysOnTop, FVector2f::ZeroVector, FColor::Black, EntryCullPolicy);
 	}
 
-	// Clear Staging before resetting the cursor; the next EndFrameSnapshot asserts Staging.IsEmpty() at entry
-	// and would trip if we left the previous frame's survivors behind.
+	// Next EndFrameSnapshot asserts Staging.IsEmpty() at entry.
 	Staging.Reset();
-	WriteCursor.store(0, std::memory_order_relaxed);
+	ResetCursorAndFlags();
 }
 
 } // UE::RewindDebugger::VLog

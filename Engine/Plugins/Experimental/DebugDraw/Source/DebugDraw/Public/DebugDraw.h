@@ -33,6 +33,17 @@ namespace UE::DebugDraw
 		WorldDepth = 1,
 	};
 
+	/**
+	 * Whether a submission honors the engine's GT-side frustum cull or bypasses it.
+	 * Bypass is intended for callers that have already culled against a known-correct view (e.g. an editor canvas's FSceneView)
+	 * and want to avoid the multi-view-family publish race in CaptureFrameContext (whichever PostRenderViewFamily fired last wins the racing slot).
+	 */
+	enum class EFrustumCullPolicy : uint8
+	{
+		Apply = 0,
+		Skip = 1,
+	};
+
 #if UE_DEBUG_RENDERING_ENABLED
 
 	/**
@@ -172,7 +183,11 @@ namespace UE::DebugDraw
 	 * UE.DebugDraw.Text.FontSize pixels and resampled to ScreenSizePx at draw time; rendering far from the bake size
 	 * aliases / blurs (use ReBakeGlyphTable to rebake when the target on-screen size changes).
 	 * Each glyph becomes one instance of a screen-space quad in the post-PP view extension pass.
-	 * Submission is lock-free: one fetch_add(NumGlyphs) per string + N slot writes; AutoRTFM::Open wraps the atomic op so closed transactions can submit.
+	 * Submission is lock-free: one fetch_add(NumGlyphs) per string + N slot writes.
+	 *
+	 * ShadowColor defaults to fully transparent (alpha=0) so callers opt in to the drop shadow explicitly.
+	 * Pass FColor::Black (or any opaque color) to enable the shadow pass; transparent skips it.
+	 * FrustumCullPolicy controls the GT-side frustum check. See EFrustumCullPolicy.
 	 *
 	 * Limitations:
 	 *   - ASCII Latin-1 only; non-ASCII codepoints render as `?`.
@@ -187,7 +202,8 @@ namespace UE::DebugDraw
 		float ScreenSizePx = 9.0f,
 		EDepthTest Depth = EDepthTest::AlwaysOnTop,
 		FVector2f ScreenSpaceOffsetPx = FVector2f::ZeroVector,
-		FColor ShadowColor = FColor(0, 0, 0, 0));
+		FColor ShadowColor = FColor(0, 0, 0, 0),
+		EFrustumCullPolicy FrustumCullPolicy = EFrustumCullPolicy::Apply);
 
 	/**
 	 * Snapshot of the GT-side per-frame state shared by label producers (distance / frustum culls, text sizing).
@@ -260,7 +276,7 @@ namespace UE::DebugDraw
 	FORCEINLINE void SolidCapsule(const FVector&, float, float, const FQuat&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void SolidCircle(const FVector&, const FVector&, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void SolidCone(const FVector&, const FVector&, float, float, float, int32, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
-	FORCEINLINE void Text(const FVector&, FStringView, const FColor&, float = 9.0f, EDepthTest = EDepthTest::AlwaysOnTop, FVector2f = FVector2f::ZeroVector, FColor = FColor(0, 0, 0, 0)) {}
+	FORCEINLINE void Text(const FVector&, FStringView, const FColor&, float = 9.0f, EDepthTest = EDepthTest::AlwaysOnTop, FVector2f = FVector2f::ZeroVector, FColor = FColor(0, 0, 0, 0), EFrustumCullPolicy = EFrustumCullPolicy::Apply) {}
 
 	struct FFrameContext
 	{

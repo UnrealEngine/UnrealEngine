@@ -22,7 +22,7 @@ namespace UE::RewindDebugger::VLog
 /**
  * One pending label entry in the FLabelPool.
  *
- * Description is captured inline (no FString, no heap) so the sink hot path is allocation-free and AutoRTFM-safe.
+ * Description is captured inline (no FString, no heap) so the sink hot path is allocation-free.
  * Strings longer than InlineDescriptionMax-1 are truncated.
  */
 struct FLabelEntry
@@ -44,7 +44,6 @@ struct FLabelEntry
  *
  * Add() (sink hot path, any thread):
  *   - Reserves a slot via atomic fetch_add and memcpys the description inline.
- *   - AutoRTFM::Open wraps the atomic op; mirrors DebugDraw::ReserveLineSlots.
  *
  * EndFrameSnapshot() (game thread):
  *   - Cull pipeline: distance sanity guard, frustum cull, top-N keep-nearest. The frustum cull prevents behind-camera labels
@@ -64,13 +63,19 @@ public:
 	void Init(int32 MaxLabels);
 	void Reset();
 
-	/** Sink hot path. Thread-safe; AutoRTFM-safe. Description is copied inline. */
-	void Add(const FVector& WorldLocation, const FColor& Color, FStringView Description);
+	/**
+	 * Sink hot path. Thread-safe. Description is copied inline.
+	 * FrustumCullPolicy=Skip tells EndFrameSnapshot and UE::DebugDraw::Text to bypass their own IsInFrustum check for this entry,
+	 * sidestepping CaptureFrameContext's racing publish from multiple view families.
+	 * Use when the caller has already filtered against a known-correct view (e.g. an editor canvas's FSceneView).
+	 */
+	void Add(const FVector& WorldLocation, const FColor& Color, FStringView Description, DebugDraw::EFrustumCullPolicy FrustumCullPolicy = DebugDraw::EFrustumCullPolicy::Apply);
 
 	/**
 	 * MaxLabelsKept <= 0 disables the top-N cap.
 	 * FrameContext.TextMaxDistance <= 0 disables the distance guard.
-	 * FrameContext snapshots the view origin / frustum / text knobs from a single acquire-load so distance + frustum culls operate on the same RT publish.
+	 * FrameContext is a single acquire-load snapshot of the view origin / frustum / text knobs so distance + frustum culls operate on the same RT publish.
+	 * Entries added with EFrustumCullPolicy::Skip bypass the IsInFrustum check but still compete for the top-N cap.
 	 * bOutOverflowed reports and consumes the over-cap flag from the previous frame.
 	 */
 	void EndFrameSnapshot(const DebugDraw::FFrameContext& FrameContext,
@@ -98,7 +103,8 @@ public:
 
 	int32 GetLastFrameKept() const
 	{
-		return Staging.Num();
+		// Captured in EndFrameSnapshot; Staging.Num() here would always read 0 (DrainViaShaderText resets it before the OnEndFrame caller reads stats).
+		return LastFrameKept;
 	}
 
 	int32 GetCapacity() const
@@ -108,13 +114,26 @@ public:
 
 private:
 	TArray<FLabelEntry> Storage;
+
+	/**
+	 * Parallel to Storage.
+	 * Non-zero means the producer pre-culled this entry; EndFrameSnapshot and UE::DebugDraw::Text skip their IsInFrustum check for it.
+	 * Cleared alongside WriteCursor in DrainViaShaderText so recycled slots don't carry a stale flag into the next frame.
+	 * Stored out-of-band rather than as a field on FLabelEntry; rationale documented in VLogLabelPool.cpp.
+	 */
+	TArray<uint8> PreCulledFlags;
+
 	/** WriteCursor anchors a cache line; bOverflowed sits on the same line (rarely written, no real false sharing). */
 	alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<int32> WriteCursor{ 0 };
 	std::atomic<int32> bOverflowed{ 0 };
 
 	/** (DistSq, StorageIndex) pairs so the sort moves 16 B records instead of full FLabelEntry copies. */
 	TArray<TPair<double, int32>> Staging;
+
 	int32 LastFrameDemand = 0;
+
+	/** Survivor count captured at the end of EndFrameSnapshot. Reported to GetLastFrameKept after DrainViaShaderText resets Staging. */
+	int32 LastFrameKept = 0;
 };
 
 /** Shared by the CVar registration and the runtime-module fallback so the two cannot drift. */

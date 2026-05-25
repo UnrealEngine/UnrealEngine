@@ -11,18 +11,14 @@
 #include "SceneView.h"
 #include "UObject/Package.h"
 #include "VisualLogger/VisualLogger.h"
+#include "VLogLabelEnqueue.h"
 #include "VLogShapeHelpers.h"
 
 namespace
 {
 	constexpr int CircleSegments = 24;
 
-	// Utility wrapper for drawing shape descriptions
-	// bShouldRender is the per-category "render label" gate computed once per FVisualLogShapeElement in the outer loop (see RenderLogEntry).
-	// False means the user has unchecked the label column for this category in the RewindDebugger filter; the shape still renders but its label text is suppressed.
-	void RenderDescription(UWorld* World,
-		UCanvas* Canvas,
-		const UFont* Font,
+	void EmitLabel(UCanvas* Canvas,
 		const FVisualLogShapeElement* ElementToDraw,
 		const FVector& Position,
 		const FColor& Color,
@@ -30,40 +26,42 @@ namespace
 		const int Count,
 		const bool bShouldRender)
 	{
-		if (!bShouldRender || Canvas == nullptr || ElementToDraw->Description.IsEmpty())
+		// bShouldRender is the per-category render-label gate; false suppresses the label, the shape still draws.
+		if (!bShouldRender || ElementToDraw->Description.IsEmpty())
 		{
 			return;
 		}
 
-		// Honor the primary VisualLogger label switch owned by the LogVisualizer module.
+		// Primary VisualLogger label switch (owned by the LogVisualizer module).
 		static IConsoleVariable* CVarVLogDrawLabels = IConsoleManager::Get().FindConsoleVariable(UE::Debug::CVars::LabelsEnabledName);
 		if (CVarVLogDrawLabels != nullptr && CVarVLogDrawLabels->GetInt() == 0)
 		{
 			return;
 		}
 
-		const FSceneView* View = Canvas->SceneView;
-		if (!View->GetCullingFrustum().IntersectPoint(Position))
+		// Pre-cull against Canvas->SceneView->GetCullingFrustum() (the actual user-visible viewport) so off-screen labels don't reach the pool and don't compete for the top-N cap.
+		// The UDebugDrawService delegate path always supplies a Canvas with a valid SceneView during interactive editor scrub, so the Apply fallback below is a defensive guard for
+		// non-standard invocations (headless replay, future direct callers); the pool's own IsInFrustum still runs in that path (race-prone but better than nothing).
+		UE::DebugDraw::EFrustumCullPolicy Policy = UE::DebugDraw::EFrustumCullPolicy::Apply;
+		if (Canvas != nullptr && Canvas->SceneView != nullptr)
 		{
-			return;
+			if (!Canvas->SceneView->GetCullingFrustum().IntersectPoint(Position))
+			{
+				return;
+			}
+			Policy = UE::DebugDraw::EFrustumCullPolicy::Skip;
 		}
 
-		const FVector3f ScreenLocation = UE::DebugDrawHelper::GetScaleAdjustedScreenLocation(Canvas, Position);
-		Canvas->SetDrawColor(Color);
-
-		// Build "Desc" or "Desc_N" into an inline stack buffer to avoid FString::Printf's format
-		// parsing plus its intermediate heap allocation. DrawShadowedString takes an FString, so the
-		// final value is materialized via FString(const TCHAR*) implicit conversion: one heap alloc.
 		if (Count == 1)
 		{
-			Canvas->Canvas->DrawShadowedString(ScreenLocation.X, ScreenLocation.Y, ElementToDraw->Description, Font, Color);
+			UE::RewindDebugger::VLog::EnqueueLabel(Position, Color, ElementToDraw->Description, Policy);
 		}
 		else
 		{
 			TStringBuilder<128> LabelBuilder;
 			LabelBuilder.Append(ElementToDraw->Description);
 			LabelBuilder.Appendf(TEXT("_%d"), Index);
-			Canvas->Canvas->DrawShadowedString(ScreenLocation.X, ScreenLocation.Y, LabelBuilder.ToString(), Font, Color);
+			UE::RewindDebugger::VLog::EnqueueLabel(Position, Color, LabelBuilder.ToView(), Policy);
 		}
 	}
 
@@ -145,6 +143,23 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_RewindDebugger_RenderLogEntry);
 
+	if (Canvas == nullptr)
+	{
+		return;
+	}
+
+	// Skip the hit-proxy second cycle.
+	// Editor viewports invoke UDebugDrawService::Draw twice when the cursor is over them (visible render + hit-proxy refresh);
+	// submitting labels on the off-screen hit-proxy pass would produce subtle shimmer when Slate throttles the refresh.
+	// Canvas->Canvas->IsHitTesting() does NOT work since FEditorViewportClient::Draw passes a separate DebugCanvas.
+	// The reliable signal is the ViewFamily show flag that FEditorViewportClient::Draw sets for the hit-proxy pass.
+	if (Canvas->SceneView != nullptr
+		&& Canvas->SceneView->Family != nullptr
+		&& Canvas->SceneView->Family->EngineShowFlags.HitProxies)
+	{
+		return;
+	}
+
 	const float InverseDPI = 1.f / Canvas->GetDPIScale();
 
 	// The HUD log-line block is opt-in (URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD).
@@ -171,7 +186,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 		}
 
 		// Per-category label gate, computed once per element.
-		// Threaded into every RenderDescription call below so each shape branch passes the same authority for this entry.
+		// Threaded into every EmitLabel call below so each shape branch passes the same authority for this entry.
 		const bool bShouldRenderLabel = ShouldRenderLabel(ElementToDraw->Category);
 
 		// VLog shapes should respect world depth
@@ -212,7 +227,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					UE::DebugDraw::SolidSphere(Point, Radius, CircleSegments, Color, Depth);
 				}
 
-				RenderDescription(World, Canvas, Font, ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -277,7 +292,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 			{
 				UE::DebugDraw::Line(Location[0], Location[1], Color, Thickness, Depth);
-				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -316,7 +331,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				{
 					UE::DebugDraw::SolidBox(WorldCenter, Extent, Rotation, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -339,7 +354,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				{
 					UE::DebugDraw::SolidCone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -362,7 +377,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				{
 					UE::DebugDraw::SolidCylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -389,7 +404,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				{
 					UE::DebugDraw::SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -423,7 +438,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 			{
 				UE::DebugDraw::Arrow(Location[0], Location[1], ArrowSize, Color, ShaftThickness, Depth);
-				RenderDescription(World, Canvas, Font, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -449,7 +464,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				{
 					RenderCircle(Center, UpAxis, Radius, Thickness, Color, Depth);
 				}
-				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -463,7 +478,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
 				const float Scale = static_cast<float>(ElementToDraw->Points[Index + 2].X);
 				UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, Depth);
-				RenderDescription(World, Canvas, Font, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 			}
 		}
 		break;
@@ -474,7 +489,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					, TEXT("FVisualLogEntry::AddWorldText always pushes exactly one anchor; any other count means a corrupted log entry. Got %d.")
 					, ElementToDraw->Points.Num()))
 			{
-				RenderDescription(World, Canvas, Font, ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
+				EmitLabel(Canvas, ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
 			}
 		}
 		break;

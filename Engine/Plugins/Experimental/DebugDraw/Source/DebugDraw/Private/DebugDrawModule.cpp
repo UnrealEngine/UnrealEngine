@@ -2154,7 +2154,8 @@ namespace UE::DebugDraw
 		const float ScreenSizePx,
 		const EDepthTest InDepth,
 		const FVector2f ScreenSpaceOffsetPx,
-		const FColor ShadowColor)
+		const FColor ShadowColor,
+		const EFrustumCullPolicy FrustumCullPolicy)
 	{
 		using namespace UE::DebugDraw::Private;
 
@@ -2203,9 +2204,9 @@ namespace UE::DebugDraw
 			}
 		}
 
-		// Frustum cull. ActiveViewCount == 0 (no view yet) or > 1 (multi-view) skips: identity-matrix garbage
-		// and per-view false negatives respectively.
-		if (GCachedActiveViewCounts[ViewCacheIdx] == 1)
+		// Frustum cull. ActiveViewCount == 0 (no view yet) or > 1 (multi-view) skips: identity-matrix garbage and per-view false negatives respectively.
+		// EFrustumCullPolicy::Skip lets pre-culling callers opt out (avoids the CaptureFrameContext multi-view-family publish race).
+		if (FrustumCullPolicy == EFrustumCullPolicy::Apply && GCachedActiveViewCounts[ViewCacheIdx] == 1)
 		{
 			const FMatrix44f& ViewProj = GCachedViewProjMatrices[ViewCacheIdx];
 			const FVector4f Clip = ViewProj.TransformFVector4(FVector4f(
