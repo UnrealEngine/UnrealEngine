@@ -26,6 +26,10 @@ struct IModelContextProtocolTool : TSharedFromThis<IModelContextProtocolTool>
 	 * Tool result object or error.
 	 * Result json object must be complete MCP result object with either content array or structuredContent
 	 * @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#tool-result
+	 *
+	 * Threading: tool implementations may invoke this callback from any thread. The MCP server hops to the game thread before consuming the result, so per-tool work that completes off the game thread does not need to marshal back itself.
+	 *
+	 * The callback must be invoked exactly once per tool call. Subsequent invocations after the request has been served (or cancelled) are silently dropped.
 	 */
 	typedef TFunction<void(const FModelContextProtocolToolResult& Result)> FResultCallback;
 
