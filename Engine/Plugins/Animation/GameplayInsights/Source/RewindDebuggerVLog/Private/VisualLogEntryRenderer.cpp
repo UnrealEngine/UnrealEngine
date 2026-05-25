@@ -467,6 +467,17 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 			}
 		}
 		break;
+		case EVisualLoggerShapeElement::WorldText:
+		{
+			// Label-only element: no carrier geometry to render, just the world-anchored description.
+			if (ensureMsgf(ElementToDraw->Points.Num() == 1
+					, TEXT("FVisualLogEntry::AddWorldText always pushes exactly one anchor; any other count means a corrupted log entry. Got %d.")
+					, ElementToDraw->Points.Num()))
+			{
+				RenderDescription(World, Canvas, Font, ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
+			}
+		}
+		break;
 		case EVisualLoggerShapeElement::Invalid:
 			UE_LOGF(LogVisual, Warning, "Invalid element type");
 			break;

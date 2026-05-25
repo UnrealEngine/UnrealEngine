@@ -11,7 +11,7 @@
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
 
 #define UE_LEARNING_AGENTS_VLOG_STRING(Owner, Category, Verbosity, Location, Color, Format, ...) \
-	UE_VLOG_LOCATION(Owner, Category, Verbosity, Location, 0.0f, Color, Format, ##__VA_ARGS__)
+	UE_VLOG_WORLDTEXT(Owner, Category, Verbosity, Location, Color, Format, ##__VA_ARGS__)
 
 #define UE_LEARNING_AGENTS_VLOG_LOCATION(Owner, Category, Verbosity, Location, Radius, Color, Format, ...) \
 	UE_VLOG_LOCATION(Owner, Category, Verbosity, Location, Radius, Color, Format, ##__VA_ARGS__)

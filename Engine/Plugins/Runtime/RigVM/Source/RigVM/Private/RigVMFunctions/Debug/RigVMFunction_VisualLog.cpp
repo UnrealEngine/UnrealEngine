@@ -12,77 +12,84 @@ namespace UE::RigVM::Private
 
 FRigVMFunction_VisualLogText_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 	FVisualLogger::CategorizedLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogLocation_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::LocationLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Location, static_cast<uint16>(Radius), ObjectColor.ToFColor(true), TEXT("%s"), *Text);
+#endif
+}
+
+FRigVMFunction_VisualLogWorldText_Execute()
+{
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
+	FVisualLogger::WorldTextLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, WorldLocation, ObjectColor.ToFColor(true), TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogSphere_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::SphereLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Center, Radius, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogCone_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::ConeLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Origin, Direction, Length, Angle, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogCylinder_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::CylinderLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Start, End, Radius, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogCapsule_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::CapsuleLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Base, HalfHeight, Radius, Rotation, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogBox_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::BoxLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Box, FMatrix::Identity, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogOrientedBox_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::BoxLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Box, Transform.ToMatrixWithScale(), ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogArrow_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::ArrowLineLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, SegmentStart, SegmentEnd, ObjectColor.ToFColor(true), static_cast<uint16>(ArrowHeadSize), TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogCircle_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::DiscLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Center, UpAxis, Radius, ObjectColor.ToFColor(true), static_cast<uint16>(Thickness), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 
 FRigVMFunction_VisualLogSegment_Execute()
 {
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
 	FVisualLogger::SegmentLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, SegmentStart, SegmentEnd, ObjectColor.ToFColor(true), static_cast<uint16>(Thickness), TEXT("%s"), *Text);
 #endif
 }

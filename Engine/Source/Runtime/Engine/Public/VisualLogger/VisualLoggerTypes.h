@@ -81,6 +81,7 @@ enum class EVisualLoggerShapeElement : uint8
 	Circle,
 	WireCircle,
 	CoordinateSystem,
+	WorldText, // world-anchored text label; serialized as a single Point + Description.
 	// note that in order to remain backward compatibility in terms of log
 	// serialization new enum values need to be added at the end
 };
@@ -249,6 +250,8 @@ struct FVisualLogEntry final
 	ENGINE_API void AddPath(const TArray<FVector>& Points, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);
 	// location
 	ENGINE_API void AddLocation(const FVector& Point, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);	// location
+	// world-anchored text
+	ENGINE_API void AddWorldText(const FVector& WorldLocation, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description);
 	// sphere
 	ENGINE_API void AddSphere(const FVector& Center, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), bool bInUseWires = false);
 	// segment

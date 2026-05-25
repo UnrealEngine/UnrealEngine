@@ -103,6 +103,12 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 // Localization as sphere shape
 #define UE_VLOG_LOCATION(LogOwner, CategoryName, Verbosity, Location, Thickness, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::LocationLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Location, Thickness, Color, Format, ##__VA_ARGS__)
 #define UE_CVLOG_LOCATION(Condition, LogOwner, CategoryName, Verbosity, Location, Thickness, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_LOCATION(LogOwner, CategoryName, Verbosity, Location, Thickness, Color, Format, ##__VA_ARGS__);}
+// World-anchored text label (no carrier shape). Use when only text at a world location is needed; avoids piggy-backing on a hidden UE_VLOG_LOCATION / UE_VLOG_SPHERE.
+// Note: unlike shape macros, the label IS the entire payload, so suppressing labels suppresses the macro entirely on both sides:
+// - SetCategoryRecordLabel(false): the recorded entry is skipped (vs shape macros which still record the geometry with an empty description).
+// - SetCategoryRenderLabel(false): the immediate-render path emits nothing (vs shape macros which still draw the carrier geometry).
+#define UE_VLOG_WORLDTEXT(LogOwner, CategoryName, Verbosity, Location, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::WorldTextLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Location, Color, Format, ##__VA_ARGS__)
+#define UE_CVLOG_WORLDTEXT(Condition, LogOwner, CategoryName, Verbosity, Location, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_WORLDTEXT(LogOwner, CategoryName, Verbosity, Location, Color, Format, ##__VA_ARGS__);}
 // Sphere shape
 #define UE_VLOG_SPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH) FVisualLogger::SphereLogf(LogOwner, UE_PRIVATE_VLOG_CATEGORY_REF(CategoryName), ELogVerbosity::Verbosity, Location, Radius, Color, /*bWireframe = */false, Format, ##__VA_ARGS__)
 #define UE_CVLOG_SPHERE(Condition, LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ...) if (UE_PRIVATE_VLOG_DISPATCH && Condition) {UE_VLOG_SPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, Format, ##__VA_ARGS__);}
@@ -196,6 +202,8 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogVisual, Display, All);
 #define UE_CVLOG_SEGMENT_THICK(Condition, LogOwner, CategoryName, Verbosity, SegmentStart, SegmentEnd, Color, Thickness, DescriptionFormat, ...)
 #define UE_VLOG_LOCATION(LogOwner, CategoryName, Verbosity, Location, Thickness, Color, DescriptionFormat, ...)
 #define UE_CVLOG_LOCATION(Condition, LogOwner, CategoryName, Verbosity, Location, Thickness, Color, DescriptionFormat, ...)
+#define UE_VLOG_WORLDTEXT(LogOwner, CategoryName, Verbosity, Location, Color, DescriptionFormat, ...)
+#define UE_CVLOG_WORLDTEXT(Condition, LogOwner, CategoryName, Verbosity, Location, Color, DescriptionFormat, ...)
 #define UE_VLOG_SPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, DescriptionFormat, ...)
 #define UE_CVLOG_SPHERE(Condition, LogOwner, CategoryName, Verbosity, Location, Radius, Color, DescriptionFormat, ...)
 #define UE_VLOG_WIRESPHERE(LogOwner, CategoryName, Verbosity, Location, Radius, Color, DescriptionFormat, ...)
@@ -302,6 +310,8 @@ class FVisualLogger
 	//~ Existing macro callers passing integer literals get implicit promotion - no behavior change for them.
 	static UE_API void SegmentLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness, const TCHAR* Fmt, ...);
 	static UE_API void LocationLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, float Thickness, const FColor& Color, const TCHAR* Fmt, ...);
+	//~ World-anchored text label. No immediate-render DrawX call; only the label path fires on the rendering side.
+	static UE_API void WorldTextLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Location, const FColor& Color, const TCHAR* Fmt, ...);
 	static UE_API void SphereLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
 	static UE_API void BoxLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FBox& Box, const FMatrix& Matrix, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
 	static UE_API void ConeLogfImpl(const UObject* LogOwner, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...);
@@ -526,6 +536,32 @@ public:
 			return;
 		}
 		LocationLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Location, Thickness, Color, (const TCHAR*)Fmt, Args...);
+	}
+
+	//~ World-anchored text label log. No carrier shape, no Thickness; only the label path fires on the rendering side.
+	template <typename FmtType, typename... Types>
+	static void WorldTextLogf(const UObject* LogOwner, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const FVector& Location, const FColor& Color, const FmtType& Fmt, Types... Args)
+	{
+		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::WorldTextLogf");
+		UE::VisualLogger::FEmitFlags Flags;
+		if (!ResolveAndCheckFilter(Category, Verbosity, Flags))
+		{
+			return;
+		}
+		WorldTextLogfImpl(LogOwner, Category.GetCategoryName(), Verbosity, Flags, Location, Color, (const TCHAR*)Fmt, Args...);
+	}
+	template <typename FmtType, typename... Types>
+	static void WorldTextLogf(const UObject* LogOwner, const FName& CategoryName, const ELogVerbosity::Type Verbosity, const FVector& Location, const FColor& Color, const FmtType& Fmt, Types... Args)
+	{
+		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
+		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FVisualLogger::WorldTextLogf");
+		UE::VisualLogger::FEmitFlags Flags;
+		if (!ResolveAndCheckFilter(CategoryName, Verbosity, Flags))
+		{
+			return;
+		}
+		WorldTextLogfImpl(LogOwner, CategoryName, Verbosity, Flags, Location, Color, (const TCHAR*)Fmt, Args...);
 	}
 
 	//~ Sphere log

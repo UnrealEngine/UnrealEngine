@@ -295,8 +295,8 @@ void FVisualLogger::CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFu
 		va_end(Args); \
 	}
 
-// Recording-arm counterpart that consumes a caller-built TStringBuilder<512> instead of re-walking the varargs.
-// Paired with UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED so a shape *LogfImpl with both recording and rendering arms walks the format args once.
+// Recording-side counterpart that consumes a caller-built TStringBuilder<512> instead of re-walking the varargs.
+// Paired with UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED so a shape *LogfImpl with both recording and immediate-render outputs walks the format args once.
 // SharedBuffer must be a TStringBuilder<512> (or compatible) in the caller's scope; .ToString() returns a stable null-terminated pointer that lives until the builder goes out of scope.
 #define COLLAPSED_LOGF_SHARED(SharedBuffer, SerializeSnippet) \
 	if (Flags.bRecord) \
@@ -360,8 +360,8 @@ void FVisualLogger::CollapsedLogfWithBuffer(const SerializeFuncType& SerializeFu
 #define UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, AnchorExpr, ColorExpr)
 #endif // UE_DEBUG_RENDERING_ENABLED
 
-// Builds SharedBuffer (TStringBuilder<512>) by walking the *LogfImpl's varargs exactly once, if either the recording or rendering arm will consume it.
-// Both arms gate on Flags.bRecordLabel / Flags.bRenderLabel AND non-empty Fmt; the va_start/AppendV/va_end block is skipped when neither arm needs the format.
+// Builds SharedBuffer (TStringBuilder<512>) by walking the *LogfImpl's varargs exactly once, if either the recording or immediate-render path will consume it.
+// Both paths gate on Flags.bRecordLabel / Flags.bRenderLabel AND non-empty Fmt; the va_start/AppendV/va_end block is skipped when neither path needs the format.
 // Note: the TStringBuilder<512> itself is constructed unconditionally (its constructor is ~5 pointer stores on the *LogfImpl stack frame),
 // which is a small cycle delta vs the prior path that deferred construction to inside CollapsedSerializeWithFormattedBuffer.
 // Buffer storage is stack-local; pointer / view returned by ToString() / GetData() is valid through the rest of the *LogfImpl scope.
@@ -435,6 +435,26 @@ void FVisualLogger::LocationLogfImpl(const UObject* Object, const FName& Categor
 	COLLAPSED_LOGF_SHARED(SharedBuffer,
 		CurrentEntry->AddLocation(Location, CategoryName, Verbosity, Color, Buffer, ThicknessToRecorded(Thickness));
 	);
+}
+
+void FVisualLogger::WorldTextLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Location, const FColor& Color, const TCHAR* Fmt, ...)
+{
+	UE_PRIVATE_VLOG_BUILD_SHARED_BUFFER(SharedBuffer);
+	UE_PRIVATE_IMMEDIATE_RENDER_LABEL_SHARED(SharedBuffer, Location, Color);
+#if UE_DEBUG_RECORDING_ENABLED
+	// Unlike shape *LogfImpl bodies, the recording here is gated on bRecord && bRecordLabel: an empty-Description WorldText element carries no payload (the label IS the payload),
+	// so suppressing the label suppresses the entry as well rather than spending an FVisualLogShapeElement on a no-op.
+	if (Flags.bRecord && Flags.bRecordLabel && Fmt != nullptr && Fmt[0] != TEXT('\0'))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(VLogPerf_Record);
+		const TCHAR* EffectiveBuffer = SharedBuffer.ToString();
+		auto SerializeFunc = [&](FVisualLogEntry* CurrentEntry, const TCHAR* Buffer)
+		{
+			CurrentEntry->AddWorldText(Location, CategoryName, Verbosity, Color, Buffer);
+		};
+		FVisualLogger::CollapsedLogfWithBuffer(SerializeFunc, Object, CategoryName, Verbosity, EffectiveBuffer);
+	}
+#endif // UE_DEBUG_RECORDING_ENABLED
 }
 
 void FVisualLogger::SphereLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const UE::VisualLogger::FEmitFlags& Flags, const FVector& Center, float Radius, const FColor& Color, bool bWireframe, const TCHAR* Fmt, ...)

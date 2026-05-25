@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -57,6 +57,20 @@ struct FRigVMFunction_VisualLogLocation : public FRigVMFunction_VisualLogObject
 	/** The radius of the sphere to log the location with */
 	UPROPERTY(meta=(Input))
 	float Radius = 10.0f;
+};
+
+/** Logs world-anchored text label with no carrier shape - recording for Visual Logs has to be enabled to record this data */
+USTRUCT(meta=(DisplayName = "Visual Log World Text", Keywords = "Draw,String,Label"))
+struct FRigVMFunction_VisualLogWorldText : public FRigVMFunction_VisualLogObject
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	virtual void Execute() override;
+
+	/** The world-space location to anchor the text at */
+	UPROPERTY(meta=(Input))
+	FVector WorldLocation = FVector::ZeroVector;
 };
 
 /** Base RigVMFunction for visual logging of objects that can be wirefame */ 

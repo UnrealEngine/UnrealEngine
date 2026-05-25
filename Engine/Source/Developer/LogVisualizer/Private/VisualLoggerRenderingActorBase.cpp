@@ -651,6 +651,22 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			}
 		}
 			break;
+		case EVisualLoggerShapeElement::WorldText:
+		{
+			// Label-only element from UE_VLOG_WORLDTEXT. No carrier geometry; only push the label text at Points[0].
+			// Empty description is a no-op.
+			if (bEmitLabels
+				&& ElementToDraw->Description.IsEmpty() == false
+				&& ensureMsgf(ElementToDraw->Points.Num() == 1
+						, TEXT("FVisualLogEntry::AddWorldText always pushes exactly one anchor; any other count means a corrupted log entry. Got %d.")
+						, ElementToDraw->Points.Num()))
+			{
+				DebugShapes.Texts.Add(VisualLoggerPrivate::MakeIndexedLabelText(
+					ElementToDraw->Description, /*Index*/ 0, /*NumPoints*/ 1, /*SingleElementThreshold=*/1,
+					ElementToDraw->Points[0], Color.WithAlpha(255)));
+			}
+		}
+			break;
 		case EVisualLoggerShapeElement::Invalid:
 			UE_LOGF(LogVisual, Warning, "Invalid element type");
 			break;
