@@ -343,12 +343,18 @@ async function go() {
 	// automatically. Writing to db.user on the edge would error.
 
 	// hack - depotSpec is effectively static if you provide a name
-	await p4.depot('stream', availableTests[0].depotSpec('RoboMergeData'))
-	await p4.stream(availableTests[0].streamSpec({
-		name: 'Main',
-		streamType: 'mainline',
-		depotName: 'RoboMergeData'
-	}))
+	await Promise.all(
+		['RoboMergeData', 'RoboMergeDataGates'].map(depotName => 
+			p4.depot('stream', availableTests[0].depotSpec(depotName))
+			.then(_ => { 
+				return p4.stream(availableTests[0].streamSpec({
+					name: 'Main',
+					streamType: 'mainline',
+					depotName
+				}))
+			})
+		)
+	)
 	const rootClient = new P4Client(p4, 'root', 'root_RoboMergeData_Main',
 		'/p4testworkspaces/root_RoboMergeData_Main', '//RoboMergeData/Main', 'Main')
 	await rootClient.create(P4Util.specForClient(rootClient))

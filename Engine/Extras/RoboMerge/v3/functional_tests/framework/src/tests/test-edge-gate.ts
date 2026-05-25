@@ -20,7 +20,8 @@ export class TestEdgeGate extends FunctionalTest {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)
 	
-		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeData_' + this.constructor.name)
+		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeDataGates_' + this.constructor.name,
+			'//RoboMergeDataGates/Main', 'Main')
 
 		const mainClient = this.getClient('Main', 'testuser1')
 		await P4Util.addFileAndSubmit(mainClient, 'test.txt', 'Initial content')

@@ -18,7 +18,8 @@ export class TestGate extends FunctionalTest {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)
 	
-		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeData_' + this.constructor.name)
+		this.gateClient = await getRootDataClient(this.p4, 'RoboMergeDataGates_' + this.constructor.name,
+			'//RoboMergeDataGates/Main', 'Main')
 		this.mainSpec = this.makeForceAllBranchDef('Main', ['Dev-Perkin', 'Dev-Pootle'])
 		this.mainSpec.lastGoodCLPath = this.gateClient.stream + '/' + GATE_FILENAME
 		this.mainSpec.initialCL = 1

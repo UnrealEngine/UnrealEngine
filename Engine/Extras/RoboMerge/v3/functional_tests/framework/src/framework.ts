@@ -38,8 +38,9 @@ export const DEFAULT_BOT_SETTINGS = {
 	excludeAuthors: ['buildmachine']
 }
 
-export async function getRootDataClient(p4: Perforce, ws: string) {
-	const client = new P4Client(p4, 'root', ws, WORKSPACES_ROOT + ws, '//RoboMergeData/Main', 'Main')
+export async function getRootDataClient(p4: Perforce, ws: string,
+		streamPath: string = '//RoboMergeData/Main', streamName: string = 'Main') {
+	const client = new P4Client(p4, 'root', ws, WORKSPACES_ROOT + ws, streamPath, streamName)
 
 	await Promise.all([
 		client.create(P4Util.specForClient(client)),
