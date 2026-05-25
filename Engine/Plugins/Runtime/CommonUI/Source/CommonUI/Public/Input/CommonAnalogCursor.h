@@ -159,7 +159,9 @@ private:
 
 	bool bShowVirtualPointer = false;
 	bool bLastBroadcastVirtualPointerEnabled = false;
-	bool bDidEnableSoftwareCursorWidgets = false;
+
+	/** Skips per-tick UUserWidget::TakeWidget() rebuilds in RefreshCursorVisibility when unchanged. */
+	TWeakObjectPtr<UUserWidget> LastAppliedSoftwareCursorWidget;
 	ECursorVisualState CurrentVirtualPointerVisualState = ECursorVisualState::Default;
 	bool bVirtualAcceptDown = false;
 	float HoldElapsedTime = 0.f;

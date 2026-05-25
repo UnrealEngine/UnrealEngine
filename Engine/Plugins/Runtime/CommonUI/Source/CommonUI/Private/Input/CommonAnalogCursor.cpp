@@ -167,6 +167,8 @@ void FCommonAnalogCursor::Deinitialize()
 		DefaultVirtualPointerWidget = nullptr;
 	}
 
+	LastAppliedSoftwareCursorWidget.Reset();
+
 	CVarCommonUIVirtualPointer.AsVariable()->OnChangedDelegate().RemoveAll(this);
 
 	UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
@@ -742,35 +744,35 @@ void FCommonAnalogCursor::RefreshCursorVisibility()
 		if (ULocalPlayer* LocalPlayer = Cast<ULocalPlayer>(ActionRouter.GetLocalPlayer()))
 		{
 			APlayerController* PC = LocalPlayer->GetPlayerController(ActionRouter.GetWorld());
-			// Also show virtual pointer when on gamepad with cursor visible (e.g. UI menu), not only when IsUsingVirtualPointer()
-			const bool bShouldShowVirtualPointerWidget = bIsUsingVirtualPointer || (IsUsingGamepad() && PC && PC->ShouldShowMouseCursor());
-
 			if (PC)
 			{
-				PC->CurrentMouseCursor = bShouldShowVirtualPointerWidget ? EMouseCursor::Custom : PC->DefaultMouseCursor.GetValue();
+				PC->CurrentMouseCursor = bIsUsingVirtualPointer ? EMouseCursor::Custom : PC->DefaultMouseCursor.GetValue();
 			}
 
 			if (TObjectPtr<class UGameViewportClient> ViewportClient = LocalPlayer->ViewportClient)
 			{
 				if (UCommonGameViewportClient* CommonVC = Cast<UCommonGameViewportClient>(ViewportClient))
 				{
-					CommonVC->SetUseVirtualPointerCursor(bShouldShowVirtualPointerWidget);
+					CommonVC->SetUseVirtualPointerCursor(bIsUsingVirtualPointer);
 				}
 
-				if (bShouldShowVirtualPointerWidget || (FSlateApplication::Get().IsFakingTouchEvents() && ActiveInputMethod == ECommonInputType::Touch))
+				if (bIsUsingVirtualPointer)
 				{
-					if (GetOrLoadDefaultVirtualPointer())
+					// Skip when the desired widget is already what we last applied; TakeWidget() is the per-tick cost.
+					UUserWidget* DesiredCursorWidget = GetOrLoadDefaultVirtualPointer();
+					if (DesiredCursorWidget && LastAppliedSoftwareCursorWidget.Get() != DesiredCursorWidget)
 					{
-						ViewportClient->SetSoftwareCursorWidget(EMouseCursor::Custom, GetOrLoadDefaultVirtualPointer());
+						ViewportClient->SetSoftwareCursorWidget(EMouseCursor::Custom, DesiredCursorWidget);
+						
+						ViewportClient->SetUseSoftwareCursorWidgets(true);
+						LastAppliedSoftwareCursorWidget = DesiredCursorWidget;
+						FSlateApplication::Get().QueryCursor();
 					}
-					ViewportClient->SetUseSoftwareCursorWidgets(bShouldShowVirtualPointerWidget);
-					bDidEnableSoftwareCursorWidgets = bShouldShowVirtualPointerWidget;
-					FSlateApplication::Get().QueryCursor();
 				}
-				else if (bDidEnableSoftwareCursorWidgets)
+				else if (LastAppliedSoftwareCursorWidget.IsValid())
 				{
 					ViewportClient->SetUseSoftwareCursorWidgets(false);
-					bDidEnableSoftwareCursorWidgets = false;
+					LastAppliedSoftwareCursorWidget.Reset();
 					FSlateApplication::Get().QueryCursor();
 				}
 			}
