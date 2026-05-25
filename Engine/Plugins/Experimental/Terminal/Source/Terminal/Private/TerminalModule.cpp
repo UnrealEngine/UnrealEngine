@@ -5,6 +5,7 @@
 #include "ITerminalSession.h"
 #include "STerminal.h"
 #include "TerminalSettings.h"
+#include "TerminalStyle.h"
 #include "TerminalSubsystem.h"
 #include "Editor.h"
 
@@ -13,6 +14,7 @@
 #include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
+#include "Textures/SlateIcon.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SBox.h"
@@ -30,9 +32,12 @@ static const FName TerminalTabName("Terminal");
 
 void FTerminalModule::StartupModule()
 {
+	FTerminalStyle::Initialize();
+
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TerminalTabName, FOnSpawnTab::CreateRaw(this, &FTerminalModule::SpawnTerminalTab))
 		.SetDisplayName(LOCTEXT("Terminal", "Terminal"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+		.SetIcon(FSlateIcon(FTerminalStyle::GetStyleSetName(), "Terminal.TabIcon"))
 		.SetReuseTabMethod(FOnFindTabToReuse::CreateLambda([](const FTabId&)
 		{
 			return TSharedPtr<SDockTab>();
@@ -58,6 +63,8 @@ void FTerminalModule::ShutdownModule()
 	CanCloseEditorHandle.Reset();
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TerminalTabName);
+
+	FTerminalStyle::Shutdown();
 }
 
 TSharedRef<SDockTab> FTerminalModule::SpawnTerminalTab(const FSpawnTabArgs& SpawnTabArgs)
