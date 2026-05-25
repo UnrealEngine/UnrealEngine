@@ -213,7 +213,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "Exporters/ModelExporterT3D.h"
 #include "Exporters/ObjectExporterT3D.h"
-#include "Commandlets/ParticleSystemAuditCommandlet.h"
 #include "Preferences/PersonaOptions.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
 #include "Commandlets/PkgInfoCommandlet.h"

@@ -17,6 +17,9 @@ public class CascadeEditor : ModuleRules
 			new string[] {
 				"AssetDefinition",
                 "AppFramework",
+				"AssetRegistry",
+				"CascadeRuntime",
+				"CollectionManager",
 				"ContentBrowser",
 				"Core",
 				"CoreUObject",
@@ -29,6 +32,7 @@ public class CascadeEditor : ModuleRules
 				"ApplicationCore",
 				"UnrealEd",
 				"ToolMenus",
+				"PropertyEditor",
 				"RHI",
 				"RenderCore",
 				"PhysicsCore"
@@ -37,8 +41,7 @@ public class CascadeEditor : ModuleRules
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
-				"MainFrame",
-				"PropertyEditor"
+				"MainFrame"
 			}
 		);
 	}
