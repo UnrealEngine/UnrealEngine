@@ -1042,21 +1042,40 @@ void UGameViewportClient::MouseLeave(FViewport* InViewport)
 {
 	Super::MouseLeave(InViewport);
 
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+
 	if (InViewport && GetUseMouseForTouch())
 	{
 		// Only send the touch end event if we're not drag/dropping, as that will end the drag/drop operation.
-		if ( !FSlateApplication::Get().IsDragDropping() )
+		if ( !SlateApp.IsDragDropping() )
 		{
-			FIntPoint LastViewportCursorPos;
-			InViewport->GetMousePos(LastViewportCursorPos, false);
-
 			if (FPlatformMisc::DesktopTouchScreen())
 			{
 				TSharedPtr<class SViewport> ViewportWidget = GetGameViewportWidget();
-				if (ViewportWidget.IsValid() && !ViewportWidget->HasFocusedDescendants())
+				bool bGameViewportFocused = ViewportWidget.IsValid() && ViewportWidget->HasFocusedDescendants();
+
+#if WITH_EDITOR
+				// In PIE, a different viewport might have received focus, in which case we don't want to turn faking touch events off
+				// as that would interrupt that new viewport touch inputs
+				if (const TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(FSlateApplicationBase::SlateAppPrimaryPlatformUser))
 				{
+					for (const TWeakPtr<SViewport>& GameViewport : SlateApp.GetAllGameViewports())
+					{
+						if (SlateUser->IsWidgetInFocusPath(GameViewport.Pin()))
+						{
+							bGameViewportFocused = true;
+							break;
+						}
+					}
+				}
+#endif // WITH_EDITOR
+
+				if (!bGameViewportFocused)
+				{
+					FIntPoint LastViewportCursorPos;
+					InViewport->GetMousePos(LastViewportCursorPos, false);
 					FVector2D CursorPos(LastViewportCursorPos.X, LastViewportCursorPos.Y);
-					FSlateApplication::Get().SetGameIsFakingTouchEvents(false, &CursorPos);
+					SlateApp.SetGameIsFakingTouchEvents(false, &CursorPos);
 				}
 			}
 		}
@@ -1067,7 +1086,7 @@ void UGameViewportClient::MouseLeave(FViewport* InViewport)
 	// NOTE: Only do this in editor builds where the editor is running.
 	// We don't care about bothering to clear them otherwise, and it may negatively impact
 	// things like drag/drop, since those would 'leave' the viewport.
-	if ( !FSlateApplication::Get().IsDragDropping() )
+	if ( !SlateApp.IsDragDropping() )
 	{
 		bIsMouseOverClient = false;
 		ResetHardwareCursorStates();

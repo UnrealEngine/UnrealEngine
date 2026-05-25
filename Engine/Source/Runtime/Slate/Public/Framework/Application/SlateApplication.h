@@ -616,6 +616,15 @@ public:
 	 */
 	SLATE_API TSharedPtr<SViewport> GetGameViewport() const;
 
+#if WITH_EDITOR
+	/**
+	 * Returns all game viewport registered with the slate application
+	 *
+	 * @return registered game viewports
+	 */
+	const TSet<TWeakPtr<SViewport>>& GetAllGameViewports() const { return AllGameViewports; }
+#endif // WITH_EDITOR
+
 	/** 
 	 * Unregisters the current game viewport from Slate.  This method sends a final deactivation message to the viewport
 	 * to allow it to do a final cleanup before being closed.
