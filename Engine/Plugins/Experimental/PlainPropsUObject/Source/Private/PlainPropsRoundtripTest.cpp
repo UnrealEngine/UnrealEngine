@@ -2247,10 +2247,23 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 
 #if PP_WITH_ENGINE_HOOKS
 	{
+		static EResave SaveOptions;
+		SaveOptions = Options;
 		static auto SaveThunk = [] (const FLinkerSave& Linker)
 		{
 			FUObjectPacket Packet = CreateUObjectPacket(Linker);
 			WriteUObjectPacket(*(Linker.Saver), Packet);
+
+			if (EnumHasAnyFlags(SaveOptions, EResave::Yaml))
+			{
+				FBatchTextRoundtripper StableBatch(MakeMemoryView(Packet), ESchemaFormat::StableNames, EMarkupFormat::Yaml);
+				StableBatch.PrintPackageToFile(Linker.LinkerRoot->GetFName(), Linker.LinkerRoot->GetLoadedPath(), true);
+			}
+			if (EnumHasAnyFlags(SaveOptions, EResave::Json))
+			{
+				FBatchTextRoundtripper StableBatch(MakeMemoryView(Packet), ESchemaFormat::StableNames, EMarkupFormat::Json);
+				StableBatch.PrintPackageToFile(Linker.LinkerRoot->GetFName(), Linker.LinkerRoot->GetLoadedPath(), true);
+			}
 		};
 
 		FSavePackageSettings& SavePackageSettings = FSavePackageSettings::GetDefaultSettings();
@@ -2280,14 +2293,6 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 		if (EnumHasAnyFlags(Options, EResave::Stringify))
 		{
 			StringifyUObjectToJsonFile(Package, /*bUseLoadedPath*/ true);
-		}
-		if (EnumHasAnyFlags(Options, EResave::Yaml))
-		{
-			FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Yaml, true);
-		}
-		if (EnumHasAnyFlags(Options, EResave::Json))
-		{
-			FPlainPropsLinkerSandbox::PrintPackageToFile(Package->GetFName(), EMarkupFormat::Json, true);
 		}
 #endif // PP_WITH_ENGINE_HOOKS
 	}
