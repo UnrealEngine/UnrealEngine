@@ -44,8 +44,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UPhysicalMaterial> DefaultPhysicalMaterial;
 
-	// Collision simplification settings, only applied to the separate collision components.
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Simplification", meta=(EditCondition = "bEnableSeparateCollisionComponents"))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Simplification")
 	MeshPartition::Collision::FCollisionSimplificationSettings CollisionSimplificationSettings;
 
 	UPROPERTY(EditAnywhere, Category = "Collision")
