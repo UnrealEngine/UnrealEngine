@@ -3,6 +3,7 @@
 #if WITH_EDITOR
 
 #include "Materials/MIR/MIRExtern.h"
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MIR/MIRMetadataBuilder.h"
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
@@ -46,7 +47,8 @@ bool FExternAnalysisContext::CheckStage(EStage Stage, EStageMask AllowedStages, 
 
 void FExternAnalysisContext::Error(FString Message)
 {
-	Module->AddError(MetadataBuilder->FindValueSourceExpression(Extern_Internal), MoveTemp(Message));
+	const FMetadataBuilder::FValueSource Source = MetadataBuilder->FindValueSource(Extern_Internal);
+	Internal::ReportError(Module, Source.Expression, Source.Subgraph, MoveTemp(Message));
 }
 
 //------------------------------------------------------------------------

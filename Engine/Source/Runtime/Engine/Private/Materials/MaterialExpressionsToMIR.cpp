@@ -353,10 +353,11 @@ void UMaterialExpressionMaterialFunctionCall::Build(MIR::FEmitter& Em)
 		OutputMappings[i].Expression  = FunctionOutputs[i].ExpressionOutput.Get();
 		OutputMappings[i].OutputIndex = 0; // Note: UMaterialExpressionFunctionOutput have a single bypass expression output
 	}
-	// Use the deprecated API to pass FunctionParameterInfo 
+	const FName ScopeName = MaterialFunction ? MaterialFunction->GetFName() : NAME_None;
+	// Use the deprecated API to pass FunctionParameterInfo
 	// Then material parameters inside layer/blend functions are correctly scoped with {Name, LayerParameter/BlendParameter, Index}.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Em.Subgraph(FunctionInputs.Num(), OutputMappings, FunctionParameterInfo);
+	Em.Subgraph(ScopeName, FunctionInputs.Num(), OutputMappings, FunctionParameterInfo);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -518,7 +519,7 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 	MIR::FSubgraphOutputMapping OutputMapping = {
 		.Expression = TerminalCaller,
 	};
-	Em.Subgraph(0, { &OutputMapping, 1 });
+	Em.Subgraph(NAME_None, 0, { &OutputMapping, 1 });
 }
 
 void UMaterialExpressionMaterialAttributeLayers::Build(MIR::FEmitter& Em)
@@ -2093,6 +2094,11 @@ void UMaterialExpressionShadingModel::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Em)
 {
+	if (!Texture)
+	{
+		Em.Error(TEXT("No texture specified for this expression."));
+		return;
+	}
 	Em.Output(0, EmitTextureUniformPossiblyVT(Em, Texture->GetFName(), Texture, SamplerType));
 }
 

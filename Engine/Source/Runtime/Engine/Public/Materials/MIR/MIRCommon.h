@@ -56,7 +56,7 @@ namespace MIR
 	struct FMetadataBuilder;
 	struct FPrimitive;
 	struct FSetMaterialOutput;
-	struct FSubgraphOutputMapping;
+	struct FSubgraphContext;
 	struct FType;
 	struct FValue;
 	struct FModuleBuilder;
@@ -139,6 +139,13 @@ enum class EGraphProperties : uint8
 };
 
 ENUM_CLASS_FLAGS(EGraphProperties);
+
+// Identifies the inner expression and output index that produces an output of a subgraph scope.
+struct FSubgraphOutputMapping
+{
+	UMaterialExpression* Expression;
+	int32 OutputIndex;
+};
 
 // Specifies the axis for computing screen-space derivatives.
 //

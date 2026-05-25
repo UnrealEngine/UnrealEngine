@@ -205,16 +205,6 @@ struct FTextureSampleAttributes
 
 };
 
-//
-struct FSubgraphOutputMapping
-{
-	//
-	UMaterialExpression* Expression;
-	
-	//
-	int32 OutputIndex;
-};
-
 // @massimo.tristano all Substrate should be moved out to a separate module
 struct FSubstrateShadingModelsDesc
 {
@@ -471,16 +461,18 @@ public:
 	/*------------------------------- Subgraph management ------------------------------*/
 	
 	// Registers the current expression as a subgraph.
+	// - Name is the user-friendly label for the scope (e.g. the called function asset's name). It
+	//   shows up in error callstacks. Pass NAME_None to fall back to the expression's own name.
 	// - NumInputs is the number of input pins on this expression, used for connection insight deduplication.
 	// - Outputs[i] is the inner expression that produces output i. When something later connects to
 	//   this expression's output, resolution redirects to the mapped inner expression in the subgraph scope.
-	UE_API void Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs);
+	UE_API void Subgraph(FName Name, int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs);
 
 	// Subgraph overload that also sets the layer/blend parameter owner scope for disambiguating
 	// material parameters inside the subgraph (e.g. from a layer or blend function call).
 	// We aim to remove this when we decouple the emitter from FMaterialParameterInfo.
 	UE_DEPRECATED(5.9, "Only use this for initial Material Layer implementation.")
-	void Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner);
+	void Subgraph(FName Name, int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner);
 
 	// Returns the parameter info based on the nearest enclosing subgraph that has 
 	// a non-global association, or a default GlobalParameter info if none is active.

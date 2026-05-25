@@ -433,24 +433,9 @@ void FEmitter::Error(FValueRef Source, FStringView Message)
 
 void FEmitter::Error(FStringView Message)
 {
-	MIR::FModule::FError Error;
-	Error.Expression = Expression;
-
-	// Add the node type to the error message
-	if (Expression)
-	{
-		const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
-		const FString& ErrorClassName = Expression->GetClass()->GetName();
-
-		Error.Message.Appendf(TEXT("(Node %s) %s"), *ErrorClassName + ChopCount, Message.GetData());
-	}
-	else
-	{
-		// Error without any associated expression being built.
-		Error.Message.Appendf(TEXT("%s"), Message.GetData());
-	}
-	
-	Module->Errors.Push(Error);
+	// Route through the shared reporter so the "(Node ...)" prefix and the subgraph callstack
+	// are formatted identically for emitter, analyzer, and extern-time errors.
+	Internal::ReportError(Module, Expression, Internal::GetCurrentSubgraph(BuilderImpl), FString(Message));
 
 	State = EState::Error;
 }
@@ -626,7 +611,15 @@ FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 		State = EState::Pending;
 		return { FPoison::Get(), InInput };
 	}
-	return FValueRef{ Result.GetValue(), InInput };
+	FValueRef Ref { Result.GetValue(), InInput };
+	if (Ref.IsPoison())
+	{
+		// We read a poison value, meaning some upstream dependency errored. Turning on the error state
+		// will give the option to the caller to early out, as well as signal the builder to propagate the
+		// error state to current expression's outputs.
+		State = EState::Error;
+	}
+	return Ref;
 }
 
 FValueRef FEmitter::Input(const FExpressionInput* InInput)
@@ -983,14 +976,14 @@ FEmitter& FEmitter::OutputsWithComponentMask(FValueRef Value)
 
 /*------------------------------- Subgraph management ------------------------------*/
 
-void FEmitter::Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs)
+void FEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs)
 {
-	Internal::DeclareSubgraph(BuilderImpl, NumInputs, Outputs);
+	Internal::DeclareSubgraph(BuilderImpl, Name, NumInputs, Outputs);
 }
 
-void FEmitter::Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
+void FEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
 {
-	Internal::DeclareSubgraph(BuilderImpl, NumInputs, Outputs, ParameterOwner);
+	Internal::DeclareSubgraph(BuilderImpl, Name, NumInputs, Outputs, ParameterOwner);
 }
 
 FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
@@ -1308,6 +1301,7 @@ FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
 {
 	FAnalysisError* Error = EmitNew<FAnalysisError>(*this, Type);
 	Error->Expression = Expression;
+	Error->Subgraph = Internal::GetCurrentSubgraph(BuilderImpl);
 	Error->Message = Module->InternString(Message);
 	return Error;
 }

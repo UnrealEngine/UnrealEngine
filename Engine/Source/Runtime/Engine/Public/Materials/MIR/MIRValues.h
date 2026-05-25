@@ -380,6 +380,9 @@ struct FAnalysisError : TValue<VK_AnalysisError>
 	// The expression originating the invalid operation.
 	UMaterialExpression* Expression;
 
+	// The expression subgraph originating the invalid operation.
+	const FSubgraphContext* Subgraph;
+
 	// The error message.
 	FSimpleStringView Message;
 };

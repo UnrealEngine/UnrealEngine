@@ -31,24 +31,34 @@ struct FMetadataBuilder
 	// Access to the connected insights, or nullptr when recording is disabled.
 	FMaterialInsights* GetInsights() const { return Insights; }
 
-	// A new subgraph scope has been created. ContextKey identifies the scope for later
+	// A new subgraph scope has been created. Context identifies the scope for later
 	// OnEnteredExpression calls. A null SubgraphExpression creates a transparent scope.
-	void OnSubgraphContextCreated(const void* ContextKey, const void* ParentContextKey, const UMaterialExpression* SubgraphExpression);
+	void OnSubgraphContextCreated(const FSubgraphContext* Context, const FSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression);
 
 	// Translation has entered a new scope. Subsequent OnValueEmitted calls attribute to
 	// this (OriginExpression, Context) pair until the next OnEnteredExpression. A null
 	// OriginExpression denotes values synthesized by the translator itself.
-	void OnEnteredExpression(UMaterialExpression* OriginExpression, const void* ContextKey);
+	void OnEnteredExpression(UMaterialExpression* OriginExpression, const FSubgraphContext* Context);
 
 	// A new MIR value was emitted in the current scope. SourceExpression is the expression that
-	// emitted the value, captured into the value-to-source map on first emission.
+	// emitted the value, captured into the value-to-source map on first emission alongside the
+	// subgraph scope last seen by OnEnteredExpression.
 	void OnValueEmitted(const MIR::FValue* NewValue, UMaterialExpression* SourceExpression);
 
 	// An expression-input edge should be recorded in the connection insights.
 	void OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type);
 
-	// Returns the first expression that emitted the given value, or nullptr if unknown.
-	UMaterialExpression* FindValueSourceExpression(const MIR::FValue* Value) const;
+	// Records the expression that first emitted a value alongside the subgraph scope active at the
+	// time. Both are surfaced during analysis to attribute errors and to print a subgraph callstack.
+	struct FValueSource
+	{
+		UMaterialExpression* Expression{};
+		const FSubgraphContext* Subgraph{};
+	};
+
+	// Returns the source recorded on first emission of Value: the expression that emitted it and the
+	// subgraph scope active at the time. Either field may be null if unknown.
+	FValueSource FindValueSource(const MIR::FValue* Value) const;
 
 	/* Internal */
 
@@ -66,8 +76,8 @@ struct FMetadataBuilder
 
 	FMaterialInsights* Insights{};
 
-	// Resolves caller-supplied context keys to their interned insight node.
-	TMap<const void*, const FMaterialInsights::FValueContextInsight*> ContextKeyToInsight;
+	// Resolves subgraph contexts to their interned insight node.
+	TMap<const FSubgraphContext*, const FMaterialInsights::FValueContextInsight*> ContextKeyToInsight;
 
 	// Content-keyed dedup for nodes allocated in the insights allocator.
 	TSet<const FMaterialInsights::FValueOriginInsight*, FValueOriginInsightKeyFuncs> ValueOriginInsightSet;
@@ -76,9 +86,12 @@ struct FMetadataBuilder
 	// Origin attributed to emissions since the last OnEnteredExpression.
 	const FMaterialInsights::FValueOriginInsight* CurrentOrigin{};
 
-	// Maps each value to the material expression that first emitted it. Populated by the emitter on
-	// first emission of a value, then queried during analysis to attribute errors to a source expression.
-	TMap<const MIR::FValue*, UMaterialExpression*> ValueToSourceExpression;
+	// Subgraph scope last announced by OnEnteredExpression, copied into FValueSource for new emissions.
+	const FSubgraphContext* CurrentSubgraph{};
+
+	// Maps each value to its first-emission source. Populated by the emitter on first emission, then
+	// queried during analysis to attribute errors and trace the subgraph chain back to root.
+	TMap<const MIR::FValue*, FValueSource> ValueToSource;
 };
 
 } // namespace MIR

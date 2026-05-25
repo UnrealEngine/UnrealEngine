@@ -69,51 +69,6 @@ static inline bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
 constexpr FStringView SubstrateFrontMaterialName = TEXTVIEW("SubstrateFrontMaterial");
 constexpr FStringView SubstrateFrontMaterialFullySimplifiedName = TEXTVIEW("SubstrateFrontMaterialFullySimplified");
 
-// Identifies a subgraph scope. The (SubgraphExpression, Parent) pair uniquely identifies
-// every instantiation, including nested and duplicate subgraphs.
-struct FSubgraphContext
-{
-	// The expression that declared this subgraph scope (null for root).
-	UMaterialExpression* SubgraphExpression{};
-
-	// Parent scope from which this subgraph was instantiated (null for root).
-	FSubgraphContext* Parent{};
-
-	// Number of inputs.
-	int32 NumInputs;
-
-	// One bit per input, tracks which parent-side connection insights have already been pushed.
-	uint64* InputInsightsBitField;
-
-	// Length of 'Outputs[]'.
-	int32 NumOutputs;
-
-	// Parameter owner scope for this subgraph. When a material parameter expression builds inside
-	// this subgraph, it looks up the context chain for the nearest non-global owner to form the
-	// full {Name, Association, LayerIndex} parameter identity (matching old translator's ParameterOwnerStack).
-	FMaterialParameterInfo ParameterOwner;
-
-	// The expressions and their output indices generating this subgraph outputs.
-	MIR::FSubgraphOutputMapping Outputs[];
-
-	// Allocates a context into the given allocator.
-	static FSubgraphContext* Create(FMemStackBase& Allocator, UMaterialExpression* InSubgraphExpression, FSubgraphContext* InParent, int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& InParameterOwner = FMaterialParameterInfo{})
-	{
-		const int32 NumInputBitFieldPages = (NumInputs + 63) / 64;
-
-		FSubgraphContext* Ctx = (FSubgraphContext*) Allocator.Alloc(sizeof(FSubgraphContext) + Outputs.NumBytes(), alignof(FSubgraphContext));
-		Ctx->SubgraphExpression = InSubgraphExpression;
-		Ctx->Parent = InParent;
-		Ctx->NumInputs = NumInputs;
-		Ctx->InputInsightsBitField = NumInputs ? (uint64*) Allocator.Alloc(sizeof(uint64) * NumInputBitFieldPages, alignof(uint64)) : nullptr;
-		FMemory::Memzero(Ctx->InputInsightsBitField, sizeof(uint64) * NumInputBitFieldPages);
-		Ctx->NumOutputs = Outputs.Num();
-		Ctx->ParameterOwner = InParameterOwner;
-		FMemory::Memcpy(Ctx->Outputs, Outputs.GetData(), Outputs.NumBytes());
-		return Ctx;
-	}
-};
-
 // Main implementation struct for the MIR module builder.
 struct MIR::Internal::FModuleBuilderImpl
 {
@@ -217,7 +172,7 @@ struct MIR::Internal::FModuleBuilderImpl
 		MetadataBuilder.Setup(Params.TargetInsights);
 
 		// Root scope for values emitted at the material level.
-		RootContext = FSubgraphContext::Create(ContextAllocator, nullptr, nullptr, 0, {});
+		RootContext = FSubgraphContext::Create(ContextAllocator, nullptr, NAME_None, nullptr, 0, {});
 		CurrentContext = RootContext;
 		MetadataBuilder.OnSubgraphContextCreated(RootContext, nullptr, nullptr);
 		MetadataBuilder.OnEnteredExpression(nullptr, RootContext);
@@ -483,10 +438,21 @@ struct MIR::Internal::FModuleBuilderImpl
 		{
 			return;
 		}
-
-		// Populate the insight information about this expression pins.
-		PushExpressionConnectionInsights(Emitter.Expression);
-
+		else if (Emitter.State == MIR::FEmitter::EState::Error)
+		{
+			// Backfill any output the Build() call didn't bind with poison, so downstream expressions
+			// see a poisoned input rather than a null one. This propagates the error through the graph.
+			for (FExpressionOutput& Output : Emitter.Expression->GetOutputs())
+			{
+				OutputValues.FindOrAdd({ &Output, CurrentContext }, MIR::FPoison::Get());
+			}
+		}
+		else
+		{
+			// Populate the insight information about this expression pins.
+			PushExpressionConnectionInsights(Emitter.Expression);
+		}
+		
 		// Take the top expression out of the stack as ready for analysis. Also mark it as built.
 		ExpressionStack.Pop();
 		BuiltExpressions.Add( { Emitter.Expression, CurrentContext });
@@ -693,9 +659,9 @@ struct MIR::Internal::FModuleBuilderImpl
 	}
 	
 	// Registers the current expression as a subgraph with its own scope.
-	void DeclareSubgraph(int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{})
+	void DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{})
 	{
-		FSubgraphContext* Ctx = FSubgraphContext::Create(ContextAllocator, Emitter.Expression, CurrentContext, NumInputs, Outputs, ParameterOwner);
+		FSubgraphContext* Ctx = FSubgraphContext::Create(ContextAllocator, Emitter.Expression, Name, CurrentContext, NumInputs, Outputs, ParameterOwner);
 		SubgraphContexts.Add({Emitter.Expression, CurrentContext}, Ctx);
 		MetadataBuilder.OnSubgraphContextCreated(Ctx, CurrentContext, Emitter.Expression);
 	}
@@ -1828,14 +1794,14 @@ namespace Internal {
 		Builder->OutputValues.Add({Output, Builder->CurrentContext}, Value);
 	}
 
-	void DeclareSubgraph(FModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
+	void DeclareSubgraph(FModuleBuilderImpl* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
 	{
-		Builder->DeclareSubgraph(NumInputs, Outputs);
+		Builder->DeclareSubgraph(Name, NumInputs, Outputs);
 	}
 
-	void DeclareSubgraph(FModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
+	void DeclareSubgraph(FModuleBuilderImpl* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
 	{
-		Builder->DeclareSubgraph(NumInputs, Outputs, ParameterOwner);
+		Builder->DeclareSubgraph(Name, NumInputs, Outputs, ParameterOwner);
 	}
 
 	FMaterialParameterInfo GetCurrentParameterOwner(FModuleBuilderImpl* Builder)
@@ -1851,6 +1817,11 @@ namespace Internal {
 	UMaterialExpression* GetSubgraphExpression(FModuleBuilderImpl* Builder)
 	{
 		return Builder->CurrentContext->SubgraphExpression;
+	}
+
+	const FSubgraphContext* GetCurrentSubgraph(const FModuleBuilderImpl* Builder)
+	{
+		return Builder->CurrentContext;
 	}
 
 	void ApplySubgraphParameterOverride(FModuleBuilderImpl* Builder, FName ParameterName, FMaterialParameterMetadata& InOutMeta)

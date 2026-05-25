@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "Materials/MIR/MIRInternal.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRUtils.h"
 #include "Materials/MaterialExpression.h"
@@ -59,43 +60,47 @@ void FMetadataBuilder::Setup(FMaterialInsights* InInsights)
 	ContextKeyToInsight.Empty();
 	ValueOriginInsightSet.Empty();
 	ValueContextInsightSet.Empty();
-	ValueToSourceExpression.Empty();
+	ValueToSource.Empty();
 	CurrentOrigin = nullptr;
+	CurrentSubgraph = nullptr;
 }
 
-void FMetadataBuilder::OnSubgraphContextCreated(const void* ContextKey, const void* ParentContextKey, const UMaterialExpression* SubgraphExpression)
+void FMetadataBuilder::OnSubgraphContextCreated(const FSubgraphContext* Context, const FSubgraphContext* ParentContext, const UMaterialExpression* SubgraphExpression)
 {
 	if (!Insights)
 	{
 		return;
 	}
 
-	const FValueContextInsight* ParentInsight = ContextKeyToInsight.FindRef(ParentContextKey);
+	const FValueContextInsight* ParentInsight = ContextKeyToInsight.FindRef(ParentContext);
 
 	// A null SubgraphExpression means "not a real scope", so we skip creating a node and just reuse the parent's.
 	// That way chains stay clean and equivalent origins dedupe to the same entry.
 	const FValueContextInsight* ContextInsight = SubgraphExpression ? InternContext(*this, ParentInsight, SubgraphExpression) : ParentInsight;
 
-	ContextKeyToInsight.Add(ContextKey, ContextInsight);
+	ContextKeyToInsight.Add(Context, ContextInsight);
 }
 
-void FMetadataBuilder::OnEnteredExpression(UMaterialExpression* OriginExpression, const void* ContextKey)
+void FMetadataBuilder::OnEnteredExpression(UMaterialExpression* OriginExpression, const FSubgraphContext* Context)
 {
+	// Track the subgraph regardless of whether insights are enabled. Error reporting relies on it.
+	CurrentSubgraph = Context;
+
 	if (!Insights)
 	{
 		return;
 	}
 
-	const FValueContextInsight* Context = ContextKeyToInsight.FindRef(ContextKey);
-	CurrentOrigin = InternOrigin(*this, OriginExpression, Context);
+	const FValueContextInsight* ContextInsight = ContextKeyToInsight.FindRef(Context);
+	CurrentOrigin = InternOrigin(*this, OriginExpression, ContextInsight);
 }
 
 void FMetadataBuilder::OnValueEmitted(const MIR::FValue* NewValue, UMaterialExpression* SourceExpression)
 {
-	// FindOrAdd preserves the first recorded expression: deduped re-emissions don't overwrite the original source.
+	// FindOrAdd preserves the first recorded source: deduped re-emissions don't overwrite the original.
 	if (NewValue && SourceExpression)
 	{
-		ValueToSourceExpression.FindOrAdd(NewValue, SourceExpression);
+		ValueToSource.FindOrAdd(NewValue, FValueSource{ SourceExpression, CurrentSubgraph });
 	}
 
 	if (!Insights || !CurrentOrigin)
@@ -105,15 +110,15 @@ void FMetadataBuilder::OnValueEmitted(const MIR::FValue* NewValue, UMaterialExpr
 	Insights->ValueOriginInsights.AddUnique(NewValue, CurrentOrigin);
 }
 
-UMaterialExpression* FMetadataBuilder::FindValueSourceExpression(const MIR::FValue* Value) const
+FMetadataBuilder::FValueSource FMetadataBuilder::FindValueSource(const MIR::FValue* Value) const
 {
 	if (!Value)
 	{
-		return nullptr;
+		return {};
 	}
 
-	UMaterialExpression* const* Found = ValueToSourceExpression.Find(Value);
-	return Found ? *Found : nullptr;
+	const FValueSource* Found = ValueToSource.Find(Value);
+	return Found ? *Found : FValueSource{};
 }
 
 void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type)
