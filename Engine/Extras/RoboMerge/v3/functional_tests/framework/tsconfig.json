@@ -1,10 +1,10 @@
 {
   "compilerOptions": {
-    "moduleResolution": "node",
+    "moduleResolution": "node16",
     "types": ["node"],
     "lib": ["esnext"],
     "target": "esnext",
-    "module": "commonjs",
+    "module": "node16",
     "ignoreDeprecations": "5.0",
 
     "rootDir": "./src",
@@ -12,26 +12,28 @@
 
     "inlineSources": true,
     "inlineSourceMap": true,
+    "pretty": true,
 
     "experimentalDecorators": true,
     "preserveConstEnums": true,
     "removeComments": false,
-    
+
     "noImplicitAny": true,
     "strictNullChecks": true,
     "strictPropertyInitialization": true,
     "alwaysStrict": true,
+    "useUnknownInCatchVariables": true,
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
     "noImplicitThis": true,
-
     "noUnusedLocals": true,
-    "noUnusedParameters": true,
-
-    "pretty": true
+    "noUnusedParameters": true
   },
   "include": [
     "src/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
   ]
 }

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import * as Path from 'path';
 import { BranchState, EdgeState } from './BranchState';
-import * as bent from 'bent'
+import bent = require('bent')
 import * as System from './system';
 import { Change, Perforce, VERBOSE } from './test-perforce';
 
@@ -442,7 +442,7 @@ export abstract class FunctionalTest {
 		try {
 			json = await getJson(url)
 		}
-		catch (err) {
+		catch (err: any) {
 			throw new Error(err.toString() + ': ' + (await err.responseBody))
 		}
 
@@ -619,7 +619,8 @@ export abstract class FunctionalTest {
 			try {
 				statResult = await this.p4.fstat(depotFileStr)
 			}
-			catch([err, _stdout]) {
+			catch (e: any) {
+				const [err] = e as [Error, string]
 				statResult = err.toString()
 			}
 
@@ -685,7 +686,7 @@ export abstract class FunctionalTest {
 				throw new Error(`Verify returned 500 (${verifyResult})`)
 			}
 		}
-		catch (err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Verifying Stomp with Url "${url}" returned an error.`)
 		}
@@ -710,7 +711,7 @@ export abstract class FunctionalTest {
 		try {
 			response = await post(url) as bent.BentResponse
 		}
-		catch(err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Performing Stomp with Url "${url}" returned an error.`)
 		}
@@ -741,7 +742,7 @@ export abstract class FunctionalTest {
 			const post = bent('POST', 'json', 200, 400)
 			verifyResult = await post(url)
 		}
-		catch (err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Verifying Unlock with Url "${url}" returned an error.`)
 		}
@@ -765,7 +766,7 @@ export abstract class FunctionalTest {
 		try {
 			response = await post(url) as bent.BentResponse
 		}
-		catch(err) {
+		catch (err: any) {
 			this.error(err)
 			throw new Error(`Performing Unlock with Url "${url}" returned an error.`)
 		}
@@ -794,7 +795,7 @@ export abstract class FunctionalTest {
 		try {
 			await bent('POST', 'string', 200)(url)
 		}
-		catch (err) {
+		catch (err: any) {
 			throw 'Reconsider error: ' + (await err.responseBody)
 		}
 	}
@@ -1011,7 +1012,7 @@ export abstract class FunctionalTest {
 			try {
 				json = await FunctionalTest.getBranchState(this.botName, node)
 			}
-			catch (err) {
+			catch (err: any) {
 				branchStateErrors.push(err.toString())
 				return
 			}

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { BranchSpecDefinition, DEFAULT_BOT_SETTINGS, EdgeProperties, FunctionalTest, getRootDataClient, P4Client,
 				P4Util, RobomergeBranchSpec, ROBOMERGE_DOMAIN, retryWithBackoff } from './framework'
-import * as bent from 'bent'
+import bent = require('bent')
 import { Perforce } from './test-perforce'
 import { GenericTargetTest } from './GenericTargetTest'
 import { Approval, ApprovalNonBlocking } from './tests/approval'
@@ -161,15 +161,16 @@ async function checkForSyntaxErrors(test: FunctionalTest) {
 	}
 }
 
-async function verifyWrapper(test: FunctionalTest) {
+async function verifyWrapper(test: FunctionalTest): Promise<Error | null> {
 	try {
 		// console.log(test.testName, await test.isRobomergeIdle())
 		await test.verify()
 		// console.log(test.testName, await test.isRobomergeIdle())
 	}
 	catch (e) {
-		test.error('Failed to verify: ' + e.toString().split('\n')[0])
-		return e
+		const err = e instanceof Error ? e : new Error(String(e))
+		test.error('Failed to verify: ' + err.toString().split('\n')[0])
+		return err
 	}
 	return null
 }

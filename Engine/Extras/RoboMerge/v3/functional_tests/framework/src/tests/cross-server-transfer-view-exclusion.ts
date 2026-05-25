@@ -104,7 +104,8 @@ export class CrossServerTransferViewExclusion extends FunctionalTest {
 			try {
 				await this.p4b.fstat(excludedPath)
 			}
-			catch ([_err, output]) {
+			catch (e) {
+				const [, output] = e as [Error, string]
 				if (typeof output === 'string' && output.indexOf('no such file(s).') >= 0) {
 					exists = false
 				}

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import * as Path from 'path'
-import * as bent from 'bent'
+import bent = require('bent')
 import { FunctionalTest, OPERATION_URL_TEMPLATE, P4Client, P4Util } from '../framework'
 import * as System from '../system'
 import { Perforce } from '../test-perforce'
