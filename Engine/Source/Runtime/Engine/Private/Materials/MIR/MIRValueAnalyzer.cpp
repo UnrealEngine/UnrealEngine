@@ -760,6 +760,16 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 			continue;
 		}
 
+		// GetUses() returns every dependency of Value, but dead slots of an aggregate Composite
+		// (e.g. unused MaterialAttributes components) were pruned upstream and never analyzed.
+		// EmitValue assigns a non-zero Analysis_PreshaderOffset to every value it analyzes.
+		// Composites are the one exception, as their emission is deferred. So a non-Composite
+		// still sitting at offset zero is a pruned dead slot and must be skipped.
+		if (Use->Analysis_PreshaderOffset == 0 && !Use->IsA(MIR::VK_Composite))
+		{
+			continue;
+		}
+
 		// Updated used component mask of uniform values.  Can't be done in UniformParameter_Analyze, because it needs
 		// access to the parent Value to fetch its subscript index.
 		if (MIR::FPrimitiveUniform* UseAsPrimitiveUniform = Use->As<MIR::FPrimitiveUniform>())
