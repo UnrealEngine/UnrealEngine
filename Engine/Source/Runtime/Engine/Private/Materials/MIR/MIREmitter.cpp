@@ -494,6 +494,11 @@ FType FEmitter::TryGetCommonType(FType A, FType B)
 
 FType FEmitter::GetCommonType(FType A, FType B)
 {
+	if (A.IsPoison() || B.IsPoison())
+	{
+		return FType::MakePoison();
+	}
+
 	if (FType CommonType = TryGetCommonType(A, B); !CommonType.IsPoison())
 	{
 		return CommonType;
@@ -1385,11 +1390,17 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, EMaterialSampl
 	check(Texture);
 
 	// @massimo.tristano move this to ExpressionsIR.cpp
-	FString SamplerTypeError;
-	if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	// The legacy translator skips VerifySamplerType for some texture expressions (e.g. UMaterialExpressionTextureObject,
+	// UMaterialExpressionTextureObjectParameter -- see UE-68862) because enforcing it breaks existing materials whose
+	// authored SamplerType doesn't match the texture. Match that tolerance in the Compatibility profile.
+	if (!IsCompatibilityProfile())
 	{
-		Errorf(TEXT("%s"), *SamplerTypeError);
-		return Poison();
+		FString SamplerTypeError;
+		if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+		{
+			Errorf(TEXT("%s"), *SamplerTypeError);
+			return Poison();
+		}
 	}
 
 	const FType TextureType = FType::FromMaterialValueType(Texture->GetMaterialType());
@@ -1571,11 +1582,15 @@ FValueRef FEmitter::VirtualTextureUniform(FName Name, UTexture* Texture, EMateri
 {
 	check(Texture);
 
-	FString SamplerTypeError;
-	if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+	// See FEmitter::TextureUniform: legacy translator tolerates SamplerType mismatches for some expressions (UE-68862).
+	if (!IsCompatibilityProfile())
 	{
-		Errorf(TEXT("%s"), *SamplerTypeError);
-		return Poison();
+		FString SamplerTypeError;
+		if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
+		{
+			Errorf(TEXT("%s"), *SamplerTypeError);
+			return Poison();
+		}
 	}
 
 	// When virtual texturing isn't supported on the current shader platform, produce a plain Texture2D uniform. 
