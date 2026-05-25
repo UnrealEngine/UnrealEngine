@@ -2,18 +2,23 @@
 
 #pragma once
 
-#include "PlainPropsBind.h"
+#include "CoreMinimal.h"
+#include "Containers/Array.h"
 #include "PlainPropsBuild.h"
-#include "PlainPropsUeCoreBindings.h"
+#include "PlainPropsLoad.h"
 #include "PlainPropsSave.h"
-#include "PlainPropsLoadMember.h"
-#include "UObject/NameTypes.h"
 
+class FArchive;
 class FLinkerSave;
+class FText;
+class UClass;
+class UStruct;
 struct FOverriddenPropertySet;
 
 namespace PlainProps::UE
 {
+
+class FSensitiveName;
 
 ////////////////////////////////////////////////////////////////////////////////
 inline constexpr uint32 Magics[] = {
@@ -38,6 +43,7 @@ FUObjectPacket	ReadUObjectPacket(FArchive&);
 class FBatchSaver
 {
 public:
+	~FBatchSaver();
 	FBatchSaver(FCustomBindings& Customs, int32 NumReserve);
 	void Save(FBindId Id, const UObject* Object, const UObject* Arch);
 	void SaveMeta(FBindId Id, const UStruct* Struct);
@@ -46,11 +52,7 @@ public:
 	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
 
 private:
-	struct FSavedObject
-	{
-		FBindId				Id;
-		FBuiltStruct*		Built;
-	};
+	struct FSavedObject;
 
 	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;

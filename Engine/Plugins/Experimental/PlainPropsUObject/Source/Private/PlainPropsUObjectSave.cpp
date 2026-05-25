@@ -27,6 +27,14 @@ static void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
 	WriteArray(Out, Items);
 }
 
+struct FBatchSaver::FSavedObject
+{
+	FBindId			Id;
+	FBuiltStruct*	Built;
+};
+
+FBatchSaver::~FBatchSaver() = default;
+
 FBatchSaver::FBatchSaver(FCustomBindings& Customs, int32 NumReserve)
 : FlatCtx{{GUE.Schemas, Customs}, Scratch, nullptr}
 , DeltaCtx{{GUE.Schemas, Customs}, Scratch, &GUE.Defaults}
