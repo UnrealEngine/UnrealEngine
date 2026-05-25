@@ -578,4 +578,27 @@ void UWorldPartitionChangelistValidator::OnUnsupportedHLODLayer(const IWorldPart
 	}
 }
 
+void UWorldPartitionChangelistValidator::OnRejectedActorDescViewMutator(const IWorldPartitionActorDescInstanceView& ActorDescView, const FActorDescViewMutator& RejectedOverrides, EActorDescViewMutatorRejectedReason Reason)
+{
+	if (Filter(ActorDescView))
+	{
+		FText CurrentWarning;
+		switch (Reason)
+		{
+		case EActorDescViewMutatorRejectedReason::DivergesClusterRuntimeGrid:
+			CurrentWarning = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.MutatorRejectedRuntimeGrid", "Mutator override rejected: cannot set {0} RuntimeGrid to {1} because it would split a reference-connected cluster"),
+				FText::FromString(GetFullActorName(ActorDescView)),
+				FText::FromName(RejectedOverrides.RuntimeGrid.GetValue()));
+			break;
+		case EActorDescViewMutatorRejectedReason::DivergesClusterIsSpatiallyLoaded:
+			CurrentWarning = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.MutatorRejectedIsSpatiallyLoaded", "Mutator override rejected: cannot set {0} IsSpatiallyLoaded to {1} because it would split a reference-connected cluster"),
+				FText::FromString(GetFullActorName(ActorDescView)),
+				FText::FromString(RejectedOverrides.bIsSpatiallyLoaded.GetValue() ? TEXT("true") : TEXT("false")));
+			break;
+		}
+
+		AssetWarning(CurrentAsset, CurrentWarning);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
