@@ -96,13 +96,16 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private static readonly MAX_SCAN_WINDOW = 1000000
 	private static readonly MIN_SCAN_WINDOW = 10000
 
-	// Network-failure alert state. queryFailureFirstAt is the start of the
-	// current can't-reach-P4 streak; null when last query worked. The first
-	// failure posts a quiet Slack message; subsequent failures only log; if the
-	// streak still hasn't recovered after QUERY_FAILURE_ESCALATION_MS we send a
-	// single @here follow-up.
-	private queryFailureFirstAt: Date | null = null
-	private queryFailureEscalated = false
+	// Global (process-wide) network-failure alert state. A P4 TCP timeout
+	// typically trips every NodeBot at once; tracking the streak per-bot
+	// produced N near-identical Slack posts. With static state, the first bot
+	// to fail posts one quiet message; subsequent bots' failures only log.
+	// If still failing QUERY_FAILURE_ESCALATION_MS after that first hit, one
+	// @here follow-up goes out. If no failure has been observed for a full
+	// escalation interval, the next failure starts a new outage.
+	private static globalQueryFailureFirstAt: Date | null = null
+	private static globalQueryFailureEscalated = false
+	private static globalLastQueryFailureAt: Date | null = null
 	private static readonly QUERY_FAILURE_ESCALATION_MS = 5 * 60 * 1000
 
 	// required by Bot interface
@@ -231,7 +234,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const path = this.branch.rootPath
 		this._log_action(`checking for changes in ${path}`, 'silly')
 
-		let caughtNetworkError = false
 		try {
 			if (startingCl <= 0) {
 				// new bot with no initial CL set: start with latest change
@@ -323,27 +325,24 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 			}
 			else {
-				caughtNetworkError = true
 				this.nodeBotLogger.printException(err, `${this.fullName} Error while querying P4 for changes`)
 				const now = Date.now()
-				if (this.queryFailureFirstAt === null) {
-					this.queryFailureFirstAt = new Date(now)
+				const lastFailure = NodeBot.globalLastQueryFailureAt
+				const startNewOutage = lastFailure === null ||
+					now - lastFailure.getTime() > NodeBot.QUERY_FAILURE_ESCALATION_MS
+				if (startNewOutage) {
+					NodeBot.globalQueryFailureFirstAt = new Date(now)
+					NodeBot.globalQueryFailureEscalated = false
 					postToRobomergeAlerts(`${this.fullName} failed to query P4 for changes: \`${msg}\``)
 				}
-				else if (!this.queryFailureEscalated &&
-					now - this.queryFailureFirstAt.getTime() >= NodeBot.QUERY_FAILURE_ESCALATION_MS) {
-					this.queryFailureEscalated = true
+				else if (!NodeBot.globalQueryFailureEscalated &&
+					NodeBot.globalQueryFailureFirstAt !== null &&
+					now - NodeBot.globalQueryFailureFirstAt.getTime() >= NodeBot.QUERY_FAILURE_ESCALATION_MS) {
+					NodeBot.globalQueryFailureEscalated = true
 					const minutes = Math.round(NodeBot.QUERY_FAILURE_ESCALATION_MS / 60_000)
-					postToRobomergeAlerts(`@here ${this.fullName} still failing to query P4 for changes (no recovery after ${minutes} minutes): \`${msg}\``)
+					postToRobomergeAlerts(`@here Robomerge still failing to query P4 for changes (no recovery after ${minutes} minutes) — most recent: ${this.fullName}: \`${msg}\``)
 				}
-			}
-		}
-		finally {
-			// Either the try block finished cleanly or catch took a path that
-			// proves the connection works — clear any in-progress failure streak.
-			if (!caughtNetworkError) {
-				this.queryFailureFirstAt = null
-				this.queryFailureEscalated = false
+				NodeBot.globalLastQueryFailureAt = new Date(now)
 			}
 		}
 
