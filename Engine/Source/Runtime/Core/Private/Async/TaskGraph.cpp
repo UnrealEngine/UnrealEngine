@@ -153,7 +153,7 @@ static FAutoConsoleVariableRef CVarTaskThreadStackSize(
 );
 
 #if UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT
-CORE_API int32 GWorkStealingQueueRetryLimit = -1;
+CORE_API int32 GWorkStealingQueueRetryLimit = 3;
 static FAutoConsoleVariableRef WorkStealingQueueRetryLimitCVar(
 	TEXT("TaskGraph.WorkStealingQueue.RetryLimit"),
 	GWorkStealingQueueRetryLimit,
