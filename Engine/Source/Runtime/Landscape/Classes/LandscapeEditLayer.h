@@ -337,7 +337,7 @@ protected:
 	/** Internal function that returns the alpha FProperty corresponding to a given target type (HeightmapAlpha, WeightmapAlpha, ...)  */
 	FProperty* GetAlphaPropertyForTargetType(ELandscapeToolTargetType InType) const;
 	/** Internal function meant to be called whenever the edit layer data changes, broadcast the OnLayerDataChanged event */
-	void BroadcastOnLayerDataChanged(FName InPropertyName, bool bInUserTriggered, bool bRequiresLandscapeUpdate, bool bInHasValueChanged, EPropertyChangeType::Type InChangeType);
+	void BroadcastOnLayerDataChanged(const FPropertyChangedEvent& InPropertyChangeEvent, bool bInUserTriggered, bool bRequiresLandscapeUpdate, bool bInHasValueChanged);
 #endif // WITH_EDITOR
 protected:
 #if WITH_EDITORONLY_DATA
