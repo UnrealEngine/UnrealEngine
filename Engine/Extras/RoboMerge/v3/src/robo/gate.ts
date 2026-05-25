@@ -731,10 +731,9 @@ Integration window flow
 
 class DummyEventTriggers {
 
-	// pretend GateEventContext 
+	// pretend GateEventContext
 	from: any = ''
 	to: any = ''
-	pauseCIS = false
 
 	constructor(public edgeLastCl: number) {
 	}

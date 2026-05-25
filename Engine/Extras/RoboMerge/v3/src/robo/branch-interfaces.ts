@@ -357,7 +357,6 @@ export type GateEventContext = {
 	from: Branch
 	to: Branch
 	edgeLastCl: number
-	pauseCIS: boolean
 }
 
 export type BeginIntegratingToGateEvent = {

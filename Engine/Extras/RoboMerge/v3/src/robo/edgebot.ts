@@ -125,7 +125,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.gate = new Gate(
 			{ from: this.sourceBranch
 			, to: this.branch
-			, pauseCIS: !!this.options.pauseCISUnlessAtGate
 			, edgeLastCl: this.lastCl
 			, eventTriggers: this.eventTriggers
 			},
