@@ -4898,7 +4898,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 
 		// d/dx frac(f(x)) = f'(x), since frac(x) = x - floor(x)
 		case UO_Frac:
-			return dF;
+			return E.Cast(dF, Op->Type);
 
 		// d/dx |f(x)| (length in vector case) = f(x) f'(x) / |f(x)|
 		case UO_Length:
