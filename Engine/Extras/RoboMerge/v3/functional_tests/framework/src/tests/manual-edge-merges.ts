@@ -12,6 +12,11 @@ const streams: Stream[] = [
 ]
 
 export class ManualEdgeMerges extends FunctionalTest {
+	// The ~<branch> syntax lands a shelved CL on testuser1's workspace for each
+	// named target. Pin those workspaces to the edge so the shelf placement goes
+	// through robomerge's edge-aware path (_mergeClViaEdges + _EdgeServerId suffix).
+	getEdgePinnedStreams() { return ['Dev2', 'Dev3', 'Dev1_Plus'] }
+
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)

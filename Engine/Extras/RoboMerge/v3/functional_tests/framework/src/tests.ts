@@ -50,6 +50,7 @@ import { TestChain } from './tests/test-chain'
 import { TestEdgeBlockAssetsReconsider } from './tests/test-edge-block-assets-reconsider'
 import { TestEdgeGate } from './tests/test-edge-gate'
 import { TestEdgeReconsider } from './tests/test-edge-reconsider'
+import { ReconsiderConflictMixedPinning } from './tests/reconsider-conflict-mixed-pinning'
 import { TestFlags } from './tests/test-flags'
 import { TestGate } from './tests/test-gate'
 import { TestReconsider } from './tests/test-reconsider'
@@ -172,6 +173,14 @@ async function go() {
 	const p4b = new Perforce('p4docker_b:1666')
 	await p4b.init()
 
+	// Edge server federated to p4docker. Used by tests that want to pin a user
+	// workspace to the edge (via getEdgePinnedStreams() on the test) to exercise
+	// robomerge's commit/edge code paths: _EdgeServerId workspace suffix,
+	// _mergeClViaEdges pre-lookup, shelve placement against an edge-pinned workspace.
+	const p4edge = new Perforce('p4docker_edge:1666')
+	await p4edge.init()
+	FunctionalTest.p4edge = p4edge
+
 	const availableTests: FunctionalTest[] = [
 		new BlockAssets(p4),
 
@@ -210,6 +219,7 @@ async function go() {
 		new ExcludeAuthorsPerEdge(p4),
 		new TestReconsider(p4),
 		new TestEdgeReconsider(p4), // 30
+		new ReconsiderConflictMixedPinning(p4),
 
 		new TestGate(p4),
 
@@ -309,6 +319,10 @@ async function go() {
 	await Promise.all(P4_USERS.map(([id, name]) =>
 		p4b.user(P4Util.specFormat(['User', id], ['FullName', name], ['Email', id + '@robomerge']))
 	))
+
+	// No explicit user creation against the edge: it's a true Helix edge of p4docker,
+	// so db.replication=readonly is set there and users replicate from the commit
+	// automatically. Writing to db.user on the edge would error.
 
 	// hack - depotSpec is effectively static if you provide a name
 	await p4.depot('stream', availableTests[0].depotSpec('RoboMergeData'))

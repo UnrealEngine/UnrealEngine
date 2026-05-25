@@ -17,6 +17,7 @@ cleanup() {
     docker stop robomerge_unittests &
     docker stop p4docker &
     docker stop p4docker_b &
+    docker stop p4docker_edge &
     docker stop robomerge_functtest &
     docker stop robomerge_functionaltests &
     wait
@@ -24,17 +25,25 @@ cleanup() {
     docker rm robomerge_unittests &
     docker rm p4docker &
     docker rm p4docker_b &
+    docker rm p4docker_edge &
     docker rm robomerge_functtest &
     docker rm robomerge_functionaltests &
     wait
 
     # Cleanup any old networking
     docker network rm robomerge_functtest_network
+
+    # Remove the seed volume so the edge always starts from a fresh commit checkpoint
+    docker volume rm robomerge_p4_seed 2>/dev/null || true
 }
 
 cleanup
 
 docker network create --driver bridge robomerge_functtest_network &
+
+# Shared volume used to hand the seed checkpoint from the commit (p4docker) to the
+# edge (p4docker_edge). Both containers mount this at /seed.
+docker volume create robomerge_p4_seed
 
 docker build -t helix -f helix.Dockerfile .
 docker build -t helix-and-node -f helix-and-node.Dockerfile .
@@ -80,11 +89,25 @@ echo "------------------------" | green
 echo "Running functional tests" | green
 echo "------------------------" | green
 
-docker run -d -p 1666:1666 -h p4docker --name p4docker --network robomerge_functtest_network p4docker
+docker run -d -p 1666:1666 -h p4docker --name p4docker --network robomerge_functtest_network \
+    -v robomerge_p4_seed:/seed \
+    p4docker
 docker run -d -p 1667:1666 -h p4docker_b --name p4docker_b --network robomerge_functtest_network \
     -e SERVER_ID=FunctionalTestServerB \
+    -e SERVER_ROLE=standalone \
     p4docker
-sleep 7
+# p4docker_edge starts in parallel; its startup script waits for the commit's seed
+# checkpoint on /seed before restoring and starting p4d. The edge then runs an
+# automatic pull thread against COMMIT_HOST.
+docker run -d -p 1668:1666 -h p4docker_edge --name p4docker_edge --network robomerge_functtest_network \
+    -e SERVER_ID=FunctionalTestServer_Edge1 \
+    -e SERVER_ROLE=edge \
+    -e COMMIT_HOST=p4docker:1666 \
+    -v robomerge_p4_seed:/seed \
+    p4docker
+# Federation bring-up is slower than a plain p4d start: commit creates user + server
+# spec + configurables + checkpoint, then edge restores and starts its pull thread.
+sleep 15
 # vault.json must be inside the robomerge container so multi-server perforce config is
 # picked up. Bind-mounting from the host doesn't work when the Docker daemon is remote
 # (e.g. running against a Linux EC2 host from a Windows dev box). Instead, create the

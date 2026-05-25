@@ -58,8 +58,11 @@ process.on('unhandledRejection', async (err) => {
 })
 
 export class P4Client {
+	// serverId pins the workspace to a specific p4d (commit or edge) via the ServerID
+	// field on the client spec. Leave undefined for workspaces on the commit/default.
 	constructor(private p4: Perforce, public user: string, public workspace: string,
-		public root: string, public stream: string, public name: string) {
+		public root: string, public stream: string, public name: string,
+		public serverId?: string) {
 	}
 
 	async create(spec: string) {
@@ -243,12 +246,21 @@ export async function retryWithBackoff<T extends {}>(desc: string, f: (last: boo
 }
 
 export abstract class FunctionalTest {
+	// Edge server federated to the commit (p4docker). Set once in tests.ts after
+	// p4edge.init(); accessed by p4Client() when a workspace is pinned to the edge.
+	static p4edge?: Perforce
+	static readonly EDGE_SERVER_ID = 'FunctionalTestServer_Edge1'
+
 	readonly testName: string
 	botName!: string
 
 	constructor(protected p4: Perforce, overrideTestName?: string) {
 		this.testName = overrideTestName || this.constructor.name
 	}
+
+	// Override in tests that want specific streams' user workspaces created on the
+	// edge instead of the commit. Used by createStreamsAndWorkspaces.
+	getEdgePinnedStreams(): string[] { return [] }
 
 	static readonly dfltStreamOpts = {
 		owner: 'root',
@@ -355,9 +367,14 @@ export abstract class FunctionalTest {
 		return this.makeBranchDef(stream, to, true)
 	}
 
-	p4Client(user: string, stream: string, depotName?: string) {
+	p4Client(user: string, stream: string, depotName?: string, serverId?: string) {
 		const ws = [user, this.testName, ...(depotName ? [depotName] : []), stream].join('_')
-		return this.addClient(new P4Client(this.p4, user, ws, WORKSPACES_ROOT + ws, this.getStreamPath(stream, depotName), stream))
+		// Edge-pinned clients must be created against the edge p4d (commit will
+		// reject ServerID-tagged client specs that don't match its own serverID).
+		const p4 = serverId === FunctionalTest.EDGE_SERVER_ID && FunctionalTest.p4edge
+			? FunctionalTest.p4edge
+			: this.p4
+		return this.addClient(new P4Client(p4, user, ws, WORKSPACES_ROOT + ws, this.getStreamPath(stream, depotName), stream, serverId))
 	}
 
 	error(...err: string[]) {
@@ -513,10 +530,21 @@ export abstract class FunctionalTest {
 			await this.p4.stream(this.streamSpec(stream))
 		}
 
+		const edgeStreams = new Set(this.getEdgePinnedStreams())
+
+		// Edge-pinned clients must reference streams that have already replicated to the edge.
+		// The edge runs `pull -i 1` so it lands quickly, but tests move faster - wait explicitly.
+		if (edgeStreams.size > 0 && FunctionalTest.p4edge) {
+			await Promise.all(streams
+				.filter(s => edgeStreams.has(s.name))
+				.map(s => FunctionalTest.p4edge!.waitForStream(this.getStreamPath(s.name, depotName))))
+		}
+
 		const workspaceCreationPromises: Promise<void>[] = []
 		users.forEach((username) => {
 			for (const stream of streams) {
-				const client = this.p4Client(username, stream.name, depotName)
+				const serverId = edgeStreams.has(stream.name) ? FunctionalTest.EDGE_SERVER_ID : undefined
+				const client = this.p4Client(username, stream.name, depotName, serverId)
 				workspaceCreationPromises.push(client.create(P4Util.specForClient(client)))
 			}
 		})
@@ -1082,19 +1110,23 @@ export class P4Util {
 		return items.map(([k, v]) => `${k}: ${v}\n`).join('\n')
 	}
 
-	static clientSpec(workspace: string, user: string, path: string, stream: string) {
-		return this.specFormat(
+	static clientSpec(workspace: string, user: string, path: string, stream: string, serverId?: string) {
+		const fields: [string, string][] = [
 			...this.clientDefaults(),
 			['Client', workspace],
 			['Owner', user],
 			['Root', path],
 			['Stream', stream],
 			['View', `\n\t${stream}/... //${workspace}/...`]
-		)
+		]
+		if (serverId) {
+			fields.push(['ServerID', serverId])
+		}
+		return this.specFormat(...fields)
 	}
 
 	static specForClient(client: P4Client) {
-		return this.clientSpec(client.workspace, client.user, client.root, client.stream)
+		return this.clientSpec(client.workspace, client.user, client.root, client.stream, client.serverId)
 	}
 
 	static async submit(client: P4Client, description: string) {

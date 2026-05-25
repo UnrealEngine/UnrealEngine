@@ -42,6 +42,21 @@ export class Perforce {
 	depot(depotType: string, spec: string)  { return this.exec(['depot', '-t', depotType],  {stdin:spec}) }
 	user(spec: string)                      { return this.exec(['user', '-fi'],             {stdin:spec}) }
 	stream(spec: string)                    { return this.exec(['stream'],                  {stdin:spec}) }
+
+	// Poll an edge/replica until a stream has replicated from the commit. Throws if not visible
+	// within timeoutSec. Used to gate edge-pinned client creation on metadata replication.
+	async waitForStream(streamPath: string, timeoutSec = 30) {
+		const deadline = Date.now() + timeoutSec * 1000
+		while (Date.now() < deadline) {
+			try {
+				const out = await this.exec(['streams', '-F', `Stream=${streamPath}`])
+				if (out.includes(streamPath)) return
+			}
+			catch { /* swallow and retry */ }
+			await new Promise(r => setTimeout(r, 250))
+		}
+		throw new Error(`Timed out waiting for stream ${streamPath} on ${this.serverPort || 'default p4'}`)
+	}
 	client(user: string, spec: string)      { return this.exec(['-u', user, 'client'],      {stdin:spec}) }
 	branch(spec: string)                    { return this.exec(['branch', '-i'],            {stdin:spec}) }
 

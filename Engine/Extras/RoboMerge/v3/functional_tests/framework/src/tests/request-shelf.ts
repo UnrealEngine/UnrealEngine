@@ -3,6 +3,11 @@ import { P4Client, P4Util } from '../framework'
 import { SimpleMainAndReleaseTestBase, streams } from '../SimpleMainAndReleaseTestBase'
 
 export class RequestShelf extends SimpleMainAndReleaseTestBase {
+	// Place testuser1's Main workspace on the edge. createShelf('Release', 'Main')
+	// asks robomerge to land the shelf on the Main-side user workspace; pinning
+	// that workspace to the edge exercises _mergeClViaEdges + edge shelf placement.
+	getEdgePinnedStreams() { return ['Main'] }
+
 	async setup() {
 		await this.p4.depot('stream', this.depotSpec())
 		await this.createStreamsAndWorkspaces(streams)

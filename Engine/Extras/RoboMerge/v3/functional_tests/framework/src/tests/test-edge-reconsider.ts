@@ -38,13 +38,34 @@ export class TestEdgeReconsider extends FunctionalTest {
 		])
 	}
 
-	verify() {
-		return Promise.all([
+	async verify() {
+		await Promise.all([
 			this.checkHeadRevision('Main', 'test.txt', 3),
 			this.checkHeadRevision('Dev-Pootle', 'test.txt', 1), // edge not reconsidered
 			this.checkHeadRevision('Dev-Perkin', 'test.txt', 2),
 			this.checkHeadRevision('Dev-Posie', 'test.txt', 1) // conflicting reconsider
 		])
+
+		// The conflicting reconsider should have produced an auto-shelf on the
+		// requesting user's Dev-Posie workspace (handlePostIntegrationFailure
+		// branches on pending.change.userRequest). All workspaces here are on
+		// the commit, so check the commit-side path lands the shelf correctly.
+		const posieClient = this.getClient('Dev-Posie')
+		const pending = await posieClient.changes(1, true)
+		if (pending.length === 0) {
+			throw new Error('Expected an auto-shelved CL on Dev-Posie workspace from the conflicting reconsider but found none')
+		}
+
+		// Decoys: streams not targeted by a conflicting reconsider must not
+		// receive a shelf. Dev-Perkin's reconsider succeeded cleanly; Main and
+		// Dev-Pootle weren't reconsidered at all.
+		for (const stream of ['Main', 'Dev-Perkin', 'Dev-Pootle']) {
+			const client = this.getClient(stream)
+			const decoyPending = await client.changes(1, true)
+			if (decoyPending.length !== 0) {
+				throw new Error(`Unexpected pending CL on ${stream} workspace: ${decoyPending[0].change}`)
+			}
+		}
 	}
 
 	getBranches() {
