@@ -49,6 +49,7 @@
 #include "Dataflow/DataflowObject.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/Facades/CollectionInstancedMeshFacade.h"
+#include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionObject)
 
@@ -1106,6 +1107,19 @@ void UGeometryCollection::Serialize(FArchive& Ar)
 		if (Ar.IsLoading() || (Ar.IsCountingMemory() && !Ar.IsFilterEditorOnly()))
 		{
 			GeometryCollection->Serialize(ChaosAr);
+
+			// Legacy clean-up: previous versions persisted FVertexBoneWeightsFacade's
+			// SkeletalMesh attribute (TManagedArray<TObjectPtr<UObject>>). It is Dataflow
+			// editor-time scratch and the DDC simulation cooker's FMemoryWriter cannot
+			// serialize FObjectPtr. Drop it before EnsureSimulationDataIsCooked runs below.
+			if (Ar.IsLoading() && GeometryCollection)
+			{
+				const FName SkelMeshAttr = GeometryCollection::Facades::FVertexBoneWeightsFacade::SkeletalMeshAttributeName;
+				if (GeometryCollection->HasAttribute(SkelMeshAttr, FGeometryCollection::GeometryGroup))
+				{
+					GeometryCollection->RemoveAttribute(SkelMeshAttr, FGeometryCollection::GeometryGroup);
+				}
+			}
 		}
 		else
 		{
