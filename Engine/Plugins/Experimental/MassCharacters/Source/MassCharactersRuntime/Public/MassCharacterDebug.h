@@ -9,6 +9,10 @@
 
 #include "MassCharacterDebug.generated.h"
 
+class APlayerController;
+class UCanvas;
+class ULineBatchComponent;
+
 #if WITH_MASSGAMEPLAY_DEBUG
 
 namespace UE::Mass::Characters::Debug
@@ -33,6 +37,7 @@ namespace UE::Mass::Characters::Debug
 	{
 		TArray<FString, TInlineAllocator<8>> DebugLines;
 		FColor BoxColor = FColor::White;
+		FVector TextWorldLocation = FVector::ZeroVector;
 	};
 
 	// Console variables - declared here, defined in MassCharacterDebug.cpp
@@ -93,11 +98,26 @@ public:
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	virtual void BeginDestroy() override;
 
 	FMassEntityQuery EntityQuery;
 
 #if WITH_MASSGAMEPLAY_DEBUG
+	/** Render-thread-friendly text overlay via UDebugDrawService, fires every viewport draw (including PIE pause). */
+	void DrawDebugTextCallback(UCanvas* Canvas, APlayerController* PC);
+
+	FDelegateHandle DebugTextDrawHandle;
+#endif // WITH_MASSGAMEPLAY_DEBUG
+
 private:
+	// Dedicated line batcher we Flush() each frame, so moving entities don't ghost.
+	// The world viewport flush only touches the World/Foreground batchers (not custom ones),
+	// so this survives PIE pause naturally — pause stops Execute, so we don't Flush either.
+	// Declared unconditionally so UHT can parse the UPROPERTY; only populated in WITH_MASSGAMEPLAY_DEBUG builds.
+	UPROPERTY(Transient)
+	TObjectPtr<ULineBatchComponent> DebugLineBatcher;
+
+#if WITH_MASSGAMEPLAY_DEBUG
 	// Per-world accumulator (one processor instance per phase manager).
 	TMap<FMassEntityHandle, UE::Mass::Characters::Debug::FMassCharacterDebugData> DebugDataMap;
 #endif // WITH_MASSGAMEPLAY_DEBUG
