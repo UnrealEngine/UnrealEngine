@@ -8,6 +8,7 @@
 #define UE_API CHAOSCLOTHASSETENGINE_API
 
 struct FManagedArrayCollection;
+struct FChaosClothSimulationModel;
 class UChaosClothAssetBase;
 
 /**
@@ -47,6 +48,8 @@ public:
 		return ClothSimulationModelIndex;
 	}
 
+	const TSharedPtr<const FChaosClothSimulationModel>& GetTransientSimulationModel() const;
+
 	bool HasAnySimulationMeshData(const int32 LODIndex) const;
 
 private:
@@ -63,7 +66,7 @@ private:
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
 	virtual USkinnedAsset* GetSkinnedAssetDependency() const override;
 #endif  // #if WITH_EDITOR
-	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override {}
+	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override;
 	virtual bool IsValid() const override
 	{
 		return GetClothSimulationModelIndex() != INDEX_NONE;
@@ -96,6 +99,9 @@ private:
 
 	UPROPERTY()
 	int32 ClothSimulationModelIndex = INDEX_NONE;
+
+	TSharedPtr<const FChaosClothSimulationModel> TransientSimulationModel;
+
 };
 
 #undef UE_API

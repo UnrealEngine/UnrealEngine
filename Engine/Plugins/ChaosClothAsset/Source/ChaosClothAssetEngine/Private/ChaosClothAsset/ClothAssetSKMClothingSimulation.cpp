@@ -301,6 +301,37 @@ namespace UE::Chaos::ClothAsset
 		return Assets;
 	}
 
+	TSharedPtr<const FChaosClothSimulationModel> FSKMClothingSimulation::GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+	{
+
+		for (const FAssetClothSimulationProperties& SimProps : AssetClothSimulationProperties)
+		{
+			const UChaosClothAssetSKMClothingAsset* SKMClothingAsset = SimProps.Key;
+
+			if (!SKMClothingAsset)
+			{
+				continue;
+			}
+
+			if (!(SKMClothingAsset->GetAsset() == Asset && SKMClothingAsset->GetClothSimulationModelIndex() == ModelIndex))
+			{
+				continue;
+			}
+
+			TSharedPtr<const FChaosClothSimulationModel> TransientModel = SKMClothingAsset->GetTransientSimulationModel();
+
+			if (TransientModel)
+			{
+				return TransientModel;
+			}
+			
+			break;
+		}
+
+		// If no transient model found, fallback to the default behaviour. 
+		return IClothComponentAdapter::GetActiveClothSimulationModel(Asset, ModelIndex);
+	}
+
 	int32 FSKMClothingSimulation::GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
 	{
 		for (int32 Index = 0; Index < AssetClothSimulationProperties.Num(); ++Index)

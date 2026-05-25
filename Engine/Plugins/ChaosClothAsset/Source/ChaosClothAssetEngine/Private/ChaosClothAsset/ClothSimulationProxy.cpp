@@ -208,7 +208,7 @@ namespace UE::Chaos::ClothAsset
 							return Cloth && Cloth->GetGroupId() == SimulationGroupId;
 						}), TEXT("The ClothComponentAdapter cannot return the same SimulationGroupId for two different Asset/ModelIndex pairs (unless INDEX_NONE)."));
 
-					const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ModelIndex);
+					const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = ClothComponentAdapter.GetActiveClothSimulationModel(Asset, ModelIndex);
 					if (Algo::NoneOf(ClothSimulationModels, [&ClothSimulationModel](const TSharedPtr<const FChaosClothSimulationModel>& InClothSimulationModel)
 						{
 							return InClothSimulationModel.Get() == ClothSimulationModel.Get();

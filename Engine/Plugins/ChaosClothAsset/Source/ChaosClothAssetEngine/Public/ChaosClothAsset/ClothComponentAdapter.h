@@ -5,10 +5,12 @@
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 
-class UChaosClothAssetBase;
+#include "ChaosClothAsset/ClothAssetBase.h"
+
 class USkinnedMeshComponent;
 struct FManagedArrayCollection;
 struct FReferenceSkeleton;
+struct FChaosClothSimulationModel;
 enum class EClothingTeleportMode : uint8;
 
 namespace UE::Chaos::ClothAsset
@@ -30,6 +32,12 @@ namespace UE::Chaos::ClothAsset
 		/** Return the list of cloth/outfit assets in use by this adapter. */
 		virtual TArray<const UChaosClothAssetBase*> GetAssets() const = 0;
 
+		/** Return the cloth simulation model at ModelIndex for Asset. */
+		virtual TSharedPtr<const FChaosClothSimulationModel> GetActiveClothSimulationModel(const UChaosClothAssetBase* Asset, int32 ModelIndex) const
+		{
+			return Asset ? Asset->GetClothSimulationModel(ModelIndex) : nullptr;
+		}
+		
 		/** Return the index of the model assigned to the render section, or INDEX_NONE when the model shouldn't be simulated. */
 		virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelId) const = 0;
 

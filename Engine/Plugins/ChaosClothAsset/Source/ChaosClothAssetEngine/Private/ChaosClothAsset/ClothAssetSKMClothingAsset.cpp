@@ -5,12 +5,13 @@
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 
+#include "Engine/SkeletalMesh.h"
+
 #if WITH_EDITOR
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/SkeletalMesh.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -596,6 +597,9 @@ void UChaosClothAssetSKMClothingAsset::OnModelChanged()
 		RestoreClothingFromBackup(*SkeletalMesh, *this, ClothingBindings);
 		SkeletalMesh->InvalidateDeriveDataCacheGUID();  // The DDC key only changes with the ClothingAsset GUID, but a model change still requires a mesh rebuild
 	}
+
+	// Invalidate the transient simulation model.
+	TransientSimulationModel.Reset();
 }
 
 FGuid UChaosClothAssetSKMClothingAsset::GetClothSimulationModelGuid() const
@@ -648,6 +652,124 @@ bool UChaosClothAssetSKMClothingAsset::HasAnySimulationMeshData(const int32 LODI
 		}
 	}
 	return false;
+}
+
+const TSharedPtr<const FChaosClothSimulationModel>& UChaosClothAssetSKMClothingAsset::GetTransientSimulationModel() const
+{
+	return TransientSimulationModel;
+}
+
+void UChaosClothAssetSKMClothingAsset::RefreshBoneMapping(USkeletalMesh* SkeletalMesh)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothAssetSKMClothingAsset::RefreshBoneMapping);
+
+	// Remove the transient simulation model. It is always recreated if a bone remap is needed.
+	TransientSimulationModel.Reset();
+
+	if (!SkeletalMesh)
+	{
+		return;
+	}
+
+	if (!(GetAsset() && IsValid()))
+	{
+		return;
+	}
+
+	TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = GetAsset()->GetClothSimulationModel(ClothSimulationModelIndex);
+
+	if (!ClothSimulationModel)
+	{
+		return;
+	}
+
+	const int32 NumUsedBones = ClothSimulationModel->UsedBoneNames.Num();
+
+	TArray<int32> RemappedUsedBoneIndices;
+	RemappedUsedBoneIndices.SetNumUninitialized(NumUsedBones);
+
+	bool bNeedsBoneRemap = false;
+
+	// Construct the bone remap using the provided SkeletalMesh and check if we actually need the remap.
+	for (int32 UsedBoneNameIndex = 0; UsedBoneNameIndex < NumUsedBones; ++UsedBoneNameIndex)
+	{
+		const FName& BoneName = ClothSimulationModel->UsedBoneNames[UsedBoneNameIndex];
+		int32 RefSkeletonBoneIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(BoneName);
+
+		bNeedsBoneRemap |= ClothSimulationModel->UsedBoneIndices[UsedBoneNameIndex] != RefSkeletonBoneIndex;
+
+		RemappedUsedBoneIndices[UsedBoneNameIndex] = FMath::Max(0, RefSkeletonBoneIndex); // If not found, map to the root. 
+	}
+
+	const int32 NumLODModels = ClothSimulationModel->ClothSimulationLodModels.Num();
+
+	TArray< TArray<uint16>, TInlineAllocator<16> > PerLODAdditionalRequiredBoneRemappedIndices;
+	PerLODAdditionalRequiredBoneRemappedIndices.SetNum(NumLODModels);
+
+	// Recreate RequiredExtraBoneIndices for each LOD model.
+	// TODO: optimize if needed.
+	for (int32 LODIndex = 0; LODIndex < NumLODModels; ++LODIndex)
+	{
+		const FChaosClothSimulationLodModel& LODModel = ClothSimulationModel->ClothSimulationLodModels[LODIndex];
+		PerLODAdditionalRequiredBoneRemappedIndices[LODIndex].Reserve(LODModel.RequiredExtraBoneIndices.Num());
+
+		for (uint16 BoneIndex : LODModel.RequiredExtraBoneIndices)
+		{
+			int32 BoneNameIndex = ClothSimulationModel->UsedBoneIndices.Find((int32)BoneIndex);
+			if (BoneNameIndex != INDEX_NONE)
+			{
+				const FName& BoneName = ClothSimulationModel->UsedBoneNames[BoneNameIndex];
+				int32 RefSkeletonBoneNameIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(BoneName);
+
+				// NOTE: This removes the bone from the required if not found. 
+				if (RefSkeletonBoneNameIndex != INDEX_NONE)
+				{
+					PerLODAdditionalRequiredBoneRemappedIndices[LODIndex].Add((uint16)RefSkeletonBoneNameIndex);
+				}
+			}
+		}
+
+		bNeedsBoneRemap |= PerLODAdditionalRequiredBoneRemappedIndices[LODIndex] != LODModel.RequiredExtraBoneIndices;
+	}
+
+
+	// If no remap is needed, we can skip the creation of the transient simulation model.
+	if (bNeedsBoneRemap)
+	{	
+		// Always create a new transient simulation model to prevent races with other references.
+		TSharedPtr<FChaosClothSimulationModel> LocalMutTransientSimulationModel = MakeShared<FChaosClothSimulationModel>(*ClothSimulationModel);
+
+		const int32 ReferenceBoneNameIndex = ClothSimulationModel->UsedBoneIndices.Find(ClothSimulationModel->ReferenceBoneIndex);
+
+		LocalMutTransientSimulationModel->ReferenceBoneIndex = INDEX_NONE;
+		if (ReferenceBoneNameIndex != INDEX_NONE)
+		{
+			const FName& ReferenceBoneName = ClothSimulationModel->UsedBoneNames[ReferenceBoneNameIndex];
+			LocalMutTransientSimulationModel->ReferenceBoneIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(ReferenceBoneName);
+		}
+
+		// Fallback to the root if the reference bone name could not be found to prevent issues downstream.
+		if (LocalMutTransientSimulationModel->ReferenceBoneIndex == INDEX_NONE)
+		{
+			LocalMutTransientSimulationModel->ReferenceBoneIndex = 0;
+		}
+		
+		check(RemappedUsedBoneIndices.Num() == LocalMutTransientSimulationModel->UsedBoneNames.Num());
+		LocalMutTransientSimulationModel->UsedBoneIndices = MoveTemp(RemappedUsedBoneIndices);
+
+		check(LocalMutTransientSimulationModel->ClothSimulationLodModels.Num() == NumLODModels);
+		for (int32 LODIndex = 0; LODIndex < NumLODModels; ++LODIndex)
+		{
+			FChaosClothSimulationLodModel& LODModel = LocalMutTransientSimulationModel->ClothSimulationLodModels[LODIndex];
+			LODModel.RequiredExtraBoneIndices = MoveTemp(PerLODAdditionalRequiredBoneRemappedIndices[LODIndex]);
+		}
+
+		// Publish the local mutable simulation model.
+		// NOTE: This is not thread safe. There could be a race if a thread reads with GetTransientSimulationModel at this point.
+		// the same applies when we reset the TransientSimulationModel pointer.
+		TransientSimulationModel = LocalMutTransientSimulationModel;
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE
