@@ -243,7 +243,7 @@ export class IPC {
 		catch (reason) {
 			result = {
 				success: false,
-				message: String(reason)
+				message: reason instanceof Error ? reason.message : String(reason)
 			}
 		}
 
