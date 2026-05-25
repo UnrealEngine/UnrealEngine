@@ -26,6 +26,8 @@ FAssetSourceFilenameCache::FAssetSourceFilenameCache()
 		// This can get created for the first time on shutdown, if so don't do anything
 		return;
 	}
+	
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetSourceFilenameCache::FAssetSourceFilenameCache);
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 
@@ -35,10 +37,59 @@ FAssetSourceFilenameCache::FAssetSourceFilenameCache()
 
 	UAssetImportData::OnImportDataChanged.AddRaw(this, &FAssetSourceFilenameCache::HandleOnAssetUpdated);
 
-	TArray<FAssetData> Assets;
-	if (AssetRegistry.GetAllAssets(Assets))
+	// Do the memory only part sequentially since it is not thread-safe at the moment.
+	TSet<FName> PackagesToSkip;
+	AssetRegistry.EnumerateAllAssets(
+		[this, &PackagesToSkip](const FAssetData& AssetData)
+		{
+			HandleOnAssetAddedInternal(AssetData);
+			PackagesToSkip.Add(AssetData.PackageName);
+			return true;
+		},
+		UE::AssetRegistry::EEnumerateAssetsFlags::OnlyInMemoryAssets
+	);
+
+	// Move the disk enumeration to the pipe since it is thread-safe and sequential with other operations via the pipe.
+	CachePipe.Launch(UE_SOURCE_LOCATION, [this, PackagesToSkip = MoveTemp(PackagesToSkip)]() {
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAssetSourceFilenameCache::InitSourceFilenameCache);
+
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+		AssetRegistry.EnumerateAllAssets(
+			[this, &PackagesToSkip](const FAssetData& AssetData)
+			{
+				if (!PackagesToSkip.Contains(AssetData.PackageName))
+				{
+					HandleOnAssetAddedInternal(AssetData);
+				}
+				return true;
+			},
+			// Improves performance of the scan by using the NonReentrant flag. The contract is that we're not going to access the asset registry while we're in
+			// our callback. Hence, HandleOnAssetAddedInternal should not recurse into the asset registry otherwise it could lead to a deadlock.
+			UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets | UE::AssetRegistry::EEnumerateAssetsFlags::Parallel | UE::AssetRegistry::EEnumerateAssetsFlags::NonReentrant
+		);
+
+	}, LowLevelTasks::ETaskPriority::BackgroundNormal);
+}
+
+void FAssetSourceFilenameCache::HandleOnAssetAddedInternal(const FAssetData& AssetData)
+{
+	if (TOptional<FAssetImportInfo> ImportData = ExtractAssetImportInfo(AssetData))
 	{
-		HandleOnAssetsAdded(Assets);
+		for (const auto& SourceFile : ImportData->SourceFiles)
+		{
+			SourceFileToObjectPathCache.FindOrProduceAndApplyForWrite(
+				FPaths::GetCleanFilename(SourceFile.RelativeFilename),
+				[]()
+				{
+					return TSet<FSoftObjectPath>();
+				},
+				[&AssetData](TSet<FSoftObjectPath>& Value)
+				{
+					Value.Add(AssetData.GetSoftObjectPath());
+				}
+			);
+		}
 	}
 }
 
@@ -96,26 +147,12 @@ void FAssetSourceFilenameCache::HandleOnAssetsAdded(TConstArrayView<FAssetData> 
 {
 	CachePipe.Launch(UE_SOURCE_LOCATION, [this, Assets=TArray<FAssetData>(Assets)](){
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAssetSourceFilenameCache::HandleOnAssetsAdded);
-		const uint32 AssetCount = Assets.Num();
-		TArray<TOptional<FAssetImportInfo>> ImportDataList;
-		ImportDataList.SetNum(AssetCount);
-		ParallelFor(Assets.Num(), [&Assets, &ImportDataList](int32 Index)
-			{
-				ImportDataList[Index] = ExtractAssetImportInfo(Assets[Index]);
-			});
-
-		SourceFileToObjectPathCache.Reserve(SourceFileToObjectPathCache.Num() + Assets.Num());
-		for (uint32 Index = 0; Index < AssetCount; Index++)
+		
+		ParallelFor(Assets.Num(), [this, &Assets](int32 Index)
 		{
-			const TOptional<FAssetImportInfo>& ImportData = ImportDataList[Index];
-			if (ImportData.IsSet())
-			{
-				for (const auto& SourceFile : ImportData->SourceFiles)
-				{
-					SourceFileToObjectPathCache.FindOrAdd(FPaths::GetCleanFilename(SourceFile.RelativeFilename)).Add(Assets[Index].GetSoftObjectPath());
-				}
-			}
-		}
+			HandleOnAssetAddedInternal(Assets[Index]);
+		});
+
 	}, LowLevelTasks::ETaskPriority::BackgroundNormal);
 }
 
@@ -123,25 +160,28 @@ void FAssetSourceFilenameCache::HandleOnAssetsRemoved(TConstArrayView<FAssetData
 {
 	CachePipe.Launch(UE_SOURCE_LOCATION, [this, Assets=TArray<FAssetData>(Assets)](){
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAssetSourceFilenameCache::HandleOnAssetsRemoved);
-		for (const FAssetData& AssetData : Assets)
+
+		ParallelFor(Assets.Num(), [this, &Assets](int32 Index)
 		{
-			TOptional<FAssetImportInfo> ImportData = ExtractAssetImportInfo(AssetData);
-			if (ImportData.IsSet())
+			const FAssetData& AssetData = Assets[Index];
+			if (TOptional<FAssetImportInfo> ImportData = ExtractAssetImportInfo(AssetData))
 			{
 				for (auto& SourceFile : ImportData->SourceFiles)
 				{
-					FString CleanFilename = FPaths::GetCleanFilename(SourceFile.RelativeFilename);
-					if (auto* Objects = SourceFileToObjectPathCache.Find(CleanFilename))
-					{
-						Objects->Remove(AssetData.GetSoftObjectPath());
-						if (Objects->Num() == 0)
+					SourceFileToObjectPathCache.RemoveIf(
+						FPaths::GetCleanFilename(SourceFile.RelativeFilename),
+						[&AssetData](TSet<FSoftObjectPath>& Value)
 						{
-							SourceFileToObjectPathCache.Remove(CleanFilename);
+							Value.Remove(AssetData.GetSoftObjectPath());
+
+							// Remove the mapping if the set is empty
+							return Value.Num() == 0;
 						}
-					}
+					);
 				}
 			}
-		}
+		});
+
 	}, LowLevelTasks::ETaskPriority::BackgroundNormal);
 }
 
@@ -156,16 +196,28 @@ void FAssetSourceFilenameCache::HandleOnAssetRenamed(const FAssetData& AssetData
 			{
 				FString CleanFilename = FPaths::GetCleanFilename(SourceFile.RelativeFilename);
 
-				if (auto* Objects = SourceFileToObjectPathCache.Find(CleanFilename))
-				{
-					Objects->Remove(FSoftObjectPath(OldPath));
-					if (Objects->Num() == 0)
+				SourceFileToObjectPathCache.RemoveIf(
+					CleanFilename,
+					[&OldPath](TSet<FSoftObjectPath>& Value)
 					{
-						SourceFileToObjectPathCache.Remove(CleanFilename);
-					}
-				}
+						Value.Remove(FSoftObjectPath(OldPath));
 
-				SourceFileToObjectPathCache.FindOrAdd(CleanFilename).Add(AssetData.GetSoftObjectPath());
+						// Remove the mapping if the set is empty
+						return Value.Num() == 0;
+					}
+				);
+
+				SourceFileToObjectPathCache.FindOrProduceAndApplyForWrite(
+					CleanFilename,
+					[]()
+					{
+						return TSet<FSoftObjectPath>();
+					},
+					[&AssetData](TSet<FSoftObjectPath>& Value)
+					{
+						Value.Add(AssetData.GetSoftObjectPath());
+					}
+				);
 			}
 		}
 	}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::Inline).Wait();
@@ -182,19 +234,32 @@ void FAssetSourceFilenameCache::HandleOnAssetUpdated(const FAssetImportInfo& Old
 		for (const auto& SourceFile : OldData.SourceFiles)
 		{
 			FString CleanFilename = FPaths::GetCleanFilename(SourceFile.RelativeFilename);
-			if (auto* Objects = SourceFileToObjectPathCache.Find(CleanFilename))
-			{
-				Objects->Remove(ObjectPath);
-				if (Objects->Num() == 0)
+
+			SourceFileToObjectPathCache.RemoveIf(
+				CleanFilename,
+				[&ObjectPath](TSet<FSoftObjectPath>& Value)
 				{
-					SourceFileToObjectPathCache.Remove(CleanFilename);
+					Value.Remove(ObjectPath);
+
+					// Remove the mapping if the set is empty
+					return Value.Num() == 0;
 				}
-			}
+			);
 		}
 
 		for (const auto& SourceFile : ImportData->SourceData.SourceFiles)
 		{
-			SourceFileToObjectPathCache.FindOrAdd(FPaths::GetCleanFilename(SourceFile.RelativeFilename)).Add(ObjectPath);
+			SourceFileToObjectPathCache.FindOrProduceAndApplyForWrite(
+				FPaths::GetCleanFilename(SourceFile.RelativeFilename),
+				[]()
+				{
+					return TSet<FSoftObjectPath>();
+				},
+				[&ObjectPath](TSet<FSoftObjectPath>& Value)
+				{
+					Value.Add(ObjectPath);
+				}
+			);
 		}
 	}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::Inline).Wait();
 }
@@ -203,34 +268,39 @@ TArray<FAssetData> FAssetSourceFilenameCache::GetAssetsPertainingToFile(const IA
 {
 	return CachePipe.Launch(UE_SOURCE_LOCATION, [this, &Registry, &AbsoluteFilename]()
 	{
-		TArray<FAssetData> Assets;
-		if (const auto* ObjectPaths = SourceFileToObjectPathCache.Find(FPaths::GetCleanFilename(AbsoluteFilename)))
-		{
-			for (const FSoftObjectPath& Path : *ObjectPaths)
+		TSet<FSoftObjectPath> ObjectPaths;
+		SourceFileToObjectPathCache.FindAndApply(FPaths::GetCleanFilename(AbsoluteFilename),
+			[&ObjectPaths](const TSet<FSoftObjectPath>& Value)
 			{
-				FAssetData Asset = Registry.GetAssetByObjectPath(Path);
-				TOptional<FAssetImportInfo> ImportInfo = ExtractAssetImportInfo(Asset);
-				if (ImportInfo.IsSet())
-				{
-					auto AssetPackagePath = FPackageName::LongPackageNameToFilename(Asset.PackagePath.ToString() / TEXT(""));
+				ObjectPaths = Value;
+			}
+		);
 
-					// Attempt to find the matching source filename in the list of imported sorce files (generally there are only one of these)
-					const bool bWasImportedFromFile = ImportInfo->SourceFiles.ContainsByPredicate([&](const FAssetImportInfo::FSourceFile& File){
+		TArray<FAssetData> Assets;
+		for (const FSoftObjectPath& Path : ObjectPaths)
+		{
+			FAssetData Asset = Registry.GetAssetByObjectPath(Path);
+			TOptional<FAssetImportInfo> ImportInfo = ExtractAssetImportInfo(Asset);
+			if (ImportInfo.IsSet())
+			{
+				auto AssetPackagePath = FPackageName::LongPackageNameToFilename(Asset.PackagePath.ToString() / TEXT(""));
 
-						if (AbsoluteFilename == FPaths::ConvertRelativePathToFull(AssetPackagePath / File.RelativeFilename) ||
-							AbsoluteFilename == FPaths::ConvertRelativePathToFull(File.RelativeFilename))
-						{
-							return true;
-						}
+				// Attempt to find the matching source filename in the list of imported sorce files (generally there are only one of these)
+				const bool bWasImportedFromFile = ImportInfo->SourceFiles.ContainsByPredicate([&](const FAssetImportInfo::FSourceFile& File){
 
-						return false;
-					});
-
-					if (bWasImportedFromFile)
+					if (AbsoluteFilename == FPaths::ConvertRelativePathToFull(AssetPackagePath / File.RelativeFilename) ||
+						AbsoluteFilename == FPaths::ConvertRelativePathToFull(File.RelativeFilename))
 					{
-						Assets.Emplace();
-						Swap(Asset, Assets[Assets.Num() - 1]);
+						return true;
 					}
+
+					return false;
+				});
+
+				if (bWasImportedFromFile)
+				{
+					Assets.Emplace();
+					Swap(Asset, Assets[Assets.Num() - 1]);
 				}
 			}
 		}

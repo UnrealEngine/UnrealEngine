@@ -2942,7 +2942,24 @@ bool UAssetRegistryImpl::EnumerateAllAssets(TFunctionRef<bool(const FAssetData&)
 		}
 	}
 
-	if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel))
+	if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::OnlyInMemoryAssets))
+	{
+		checkf(!EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::OnlyOnDiskAssets), TEXT("EEnumerateAssetsFlags::OnlyInMemoryAssets and EEnumerateAssetsFlags::OnlyOnDiskAssets can't be used at the same time"));
+		return true;
+	}
+
+	if (EnumHasAllFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel | EEnumerateAssetsFlags::NonReentrant))
+	{
+		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+		GuardedData.EnumerateAllDiskAssets(PackageNamesToSkip,
+			[&Callback](const FAssetData& AssetData)
+			{
+				return Callback(AssetData);
+			}, 
+			InEnumerateFlags
+		);
+	}
+	else if (EnumHasAnyFlags(InEnumerateFlags, EEnumerateAssetsFlags::Parallel))
 	{
 		// We have to call the callback on a copy rather than a reference since the callback may reenter the lock
 		TMpscQueue<FAssetData> OnDiskAssetDatasQueue;

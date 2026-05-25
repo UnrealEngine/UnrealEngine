@@ -203,6 +203,14 @@ namespace UE::AssetRegistry
 		 * if callbacks are called singlethreadedly.
 		 */
 		Parallel = (1 << 3),
+		/**
+		 * Indicates the callback doesn't need reentrancy protection against calling the asset registry from its callback.
+		 */
+		NonReentrant = (1 << 4),
+		/** 
+		 * If set, only memory assets are returned. 
+		 */
+		OnlyInMemoryAssets = (1 << 5),
 	};
 	ENUM_CLASS_FLAGS(EEnumerateAssetsFlags);
 	
