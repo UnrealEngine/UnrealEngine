@@ -32,6 +32,8 @@
 #include "Lightmass/LightmappedSurfaceCollection.h"
 #include "HAL/PlatformSplash.h"
 #include "Internationalization/Culture.h"
+#include "Containers/StripedSet.h"
+#include "Containers/StripedMap.h"
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
@@ -894,6 +896,53 @@ void FUnrealEdMisc::EditorAnalyticsHeartbeat()
 	LastHeartbeatTime = Now;
 }
 
+struct FAssetEnumerationData
+{
+	std::atomic<int32> NumMapFiles = 0;
+	TStripedSet<32, FName> PackageNames;
+	TStripedMap<32, FTopLevelAssetPath, int32> ClassInstanceCounts;
+
+	void AddAsset_AnyThread(const FAssetData& AssetData)
+	{
+		bool bAlreadyExists = true;
+		PackageNames.FindOrProduce(
+			AssetData.PackageName,
+			[&AssetData, &bAlreadyExists]()
+			{
+				// Produce function is only called when the element doesn't already exists.
+				bAlreadyExists = false;
+				return AssetData.PackageName;
+			}
+		);
+
+		// Dedup if we end up with the same package both in memory and from disk
+		if (bAlreadyExists)
+		{
+			return;
+		}
+
+		if (AssetData.AssetClassPath == UWorld::StaticClass()->GetClassPathName())
+		{
+			NumMapFiles.fetch_add(1, std::memory_order_relaxed);
+		}
+
+		if (!AssetData.AssetClassPath.IsNull())
+		{
+			ClassInstanceCounts.FindOrProduceAndApplyForWrite(
+				AssetData.AssetClassPath,
+				[]()
+				{
+						return 1;
+				},
+				[](int32& Value)
+				{
+						Value++;
+				}
+			);
+		}
+	}
+};
+
 void FUnrealEdMisc::TickAssetAnalytics()
 {
 	if( bIsAssetAnalyticsPending && FEngineAnalytics::IsAvailable())
@@ -906,53 +955,69 @@ void FUnrealEdMisc::TickAssetAnalytics()
 		{
 			// kill the pending flag
 			bIsAssetAnalyticsPending = false;
-			// Gather Asset stats
-			TArray<FAssetData> AssetData;
-			AssetRegistryModule.Get().GetAllAssets(AssetData);
 
-			TArray< FAnalyticsEventAttribute > AssetAttributes;
-			int32 NumMapFiles = 0;
-			TSet< FName > PackageNames;
-			TMap< FTopLevelAssetPath, int32 > ClassInstanceCounts;
+			TSharedPtr<FAssetEnumerationData> AssetEnumerationData = MakeShared<FAssetEnumerationData>();
 
-			for( auto AssetIter = AssetData.CreateConstIterator(); AssetIter; ++AssetIter )
-			{
-				PackageNames.Add( AssetIter->PackageName );
-				if( AssetIter->AssetClassPath == UWorld::StaticClass()->GetClassPathName()  )
+			// This part isn't thread-safe yet, run it inside the tick
+			AssetRegistryModule.Get().EnumerateAllAssets(
+				[AssetEnumerationData](const FAssetData& AssetData)
 				{
-					NumMapFiles++;
-				}
+					AssetEnumerationData->AddAsset_AnyThread(AssetData);
+					return true;
+				},
+				UE::AssetRegistry::EEnumerateAssetsFlags::OnlyInMemoryAssets
+			);
 
-				if (!AssetIter->AssetClassPath.IsNull())
+			UE::Tasks::FTask GatherTask =
+				UE::Tasks::Launch(
+					TEXT("AssetAnalyticsGather"),
+					[AssetEnumerationData]()
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(AssetAnalyticsGather);
+
+						FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryName);
+						AssetRegistryModule.Get().EnumerateAllAssets(
+							[AssetEnumerationData](const FAssetData& AssetData)
+							{
+								AssetEnumerationData->AddAsset_AnyThread(AssetData);
+								return true;
+							},
+							UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets | UE::AssetRegistry::EEnumerateAssetsFlags::Parallel | UE::AssetRegistry::EEnumerateAssetsFlags::NonReentrant
+						);
+					}
+				);
+
+			UE::Tasks::Launch(
+				TEXT("AssetAnalyticsSubmit"),
+				[AssetEnumerationData]()
 				{
-					int32* ExistingClassCount = ClassInstanceCounts.Find( AssetIter->AssetClassPath);
-					if( ExistingClassCount )
-					{
-						++(*ExistingClassCount);
-					}
-					else
-					{
-						ClassInstanceCounts.Add( AssetIter->AssetClassPath, 1 );
-					}
-				}
-			}
-			const UGeneralProjectSettings& ProjectSettings = *GetDefault<UGeneralProjectSettings>();
-			AssetAttributes.Add( FAnalyticsEventAttribute( FString( "ProjectId" ), *ProjectSettings.ProjectID.ToString() ));
-			AssetAttributes.Add( FAnalyticsEventAttribute( FString( "AssetPackageCount" ), PackageNames.Num() ));
-			AssetAttributes.Add( FAnalyticsEventAttribute( FString( "Maps" ), NumMapFiles ));
-			AssetAttributes.Emplace( TEXT("Enterprise"), IProjectManager::Get().IsEnterpriseProject() );
+					TRACE_CPUPROFILER_EVENT_SCOPE(AssetAnalyticsSubmit);
 
-			// Send project analytics
-			FEngineAnalytics::GetProvider().RecordEvent( FString( "Editor.Usage.AssetCounts" ), AssetAttributes );
+					TArray< FAnalyticsEventAttribute > AssetAttributes;
+					const UGeneralProjectSettings& ProjectSettings = *GetDefault<UGeneralProjectSettings>();
+					AssetAttributes.Add(FAnalyticsEventAttribute(FString("ProjectId"), *ProjectSettings.ProjectID.ToString()));
+					AssetAttributes.Add(FAnalyticsEventAttribute(FString("AssetPackageCount"), AssetEnumerationData->PackageNames.Num()));
+					AssetAttributes.Add(FAnalyticsEventAttribute(FString("Maps"), AssetEnumerationData->NumMapFiles.load(std::memory_order_relaxed)));
+					AssetAttributes.Emplace(TEXT("Enterprise"), IProjectManager::Get().IsEnterpriseProject());
 
-			TArray< FAnalyticsEventAttribute > AssetInstances;
-			AssetInstances.Add( FAnalyticsEventAttribute( FString( "ProjectId" ), *ProjectSettings.ProjectID.ToString() ));
-			for( auto ClassIter = ClassInstanceCounts.CreateIterator(); ClassIter; ++ClassIter )
-			{
-				AssetInstances.Add( FAnalyticsEventAttribute( ClassIter.Key().ToString(), ClassIter.Value() ) );
-			}
-			// Send class instance analytics
-			FEngineAnalytics::GetProvider().RecordEvent( FString( "Editor.Usage.AssetClasses" ), AssetInstances );
+					// Send project analytics
+					FEngineAnalytics::GetProvider().RecordEvent(FString("Editor.Usage.AssetCounts"), AssetAttributes);
+
+					TArray< FAnalyticsEventAttribute > AssetInstances;
+					AssetInstances.Add(FAnalyticsEventAttribute(FString("ProjectId"), *ProjectSettings.ProjectID.ToString()));
+					AssetEnumerationData->ClassInstanceCounts.ForEach(
+						[&AssetInstances](const auto& Pair)
+						{
+									AssetInstances.Add(FAnalyticsEventAttribute(Pair.Key.ToString(), Pair.Value));
+						}
+					);
+					// Send class instance analytics
+					FEngineAnalytics::GetProvider().RecordEvent(FString("Editor.Usage.AssetClasses"), AssetInstances);
+				},
+				GatherTask, // Need to wait until the gather pass is done
+				LowLevelTasks::ETaskPriority::Normal, // Unused for game thread tasks
+				UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri
+			);
 		}
 	}
 }
