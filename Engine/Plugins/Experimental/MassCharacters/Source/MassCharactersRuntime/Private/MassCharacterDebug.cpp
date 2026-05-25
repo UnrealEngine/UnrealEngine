@@ -13,13 +13,9 @@
 #include "MassRepresentationTypes.h"
 
 #if WITH_MASSGAMEPLAY_DEBUG
-#include "CanvasItem.h"
-#include "Components/LineBatchComponent.h"
-#include "Debug/DebugDrawService.h"
-#include "Engine/Canvas.h"
-#include "Engine/Engine.h"
-#include "Engine/Font.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "MassCharacterSignificanceHandlers.h"
 #include "MassEntityManager.h"
@@ -402,28 +398,7 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 
 	if (!IsDebugEnabled())
 	{
-		// Clear leftover boxes and text entries so the callback stops rendering anything.
-		if (DebugLineBatcher)
-		{
-			DebugLineBatcher->Flush();
-		}
-		DebugDataMap.Reset();
 		return;
-	}
-
-	// Lazy-create our dedicated batcher (outered to the World, cleans up on world teardown).
-	if (!DebugLineBatcher)
-	{
-		DebugLineBatcher = NewObject<ULineBatchComponent>(World);
-		DebugLineBatcher->bCalculateAccurateBounds = false;
-		DebugLineBatcher->RegisterComponentWithWorld(World);
-	}
-
-	// Lazy-register text draw delegate. UObject binding auto-nulls on processor GC.
-	if (!DebugTextDrawHandle.IsValid())
-	{
-		DebugTextDrawHandle = UDebugDrawService::Register(TEXT("Game"),
-			FDebugDrawDelegate::CreateUObject(this, &UMassCharacterDebugVisualizationProcessor::DrawDebugTextCallback));
 	}
 
 	// Collect local viewers from the LOD subsystem (same source used by the server).
@@ -464,12 +439,11 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 		});
 	}
 
-	// Clear last frame's accumulated text and box draws. Pause stops Execute, so prior draws persist.
+	// Clear last frame's accumulated text. The actual debug draws self-expire via their
+	// LifeTime/Duration (see comment near DrawDebugBox below).
 	DebugDataMap.Reset();
-	DebugLineBatcher->Flush();
 
-	ULineBatchComponent* LineBatcher = DebugLineBatcher.Get();
-	EntityQuery.ForEachEntityChunk(Context, [this, World, LineBatcher, bHasViewer, &LocalViewers, SignificanceHandler, MaxDistSq, CategoryMask](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [this, World, bHasViewer, &LocalViewers, SignificanceHandler, MaxDistSq, CategoryMask](FMassExecutionContext& Context)
 	{
 		const UMassCharacterSubsystem* CharacterSubsystem = Context.GetSubsystem<UMassCharacterSubsystem>();
 		if (!CharacterSubsystem)
@@ -518,67 +492,32 @@ void UMassCharacterDebugVisualizationProcessor::Execute(FMassEntityManager& Enti
 				RepresentationList[EntityIt], NetIDList[EntityIt], VelocityList[EntityIt], AnimList[EntityIt],
 				CharacterSubsystem, SignificanceHandler, LocalViewers, CategoryMask);
 
-			// Box draws into our dedicated batcher (cleared at start of next Execute, persists during pause since we don't run).
+			// LifeTime > 0 routes to the WorldPersistent batcher (per DrawDebugHelpers), which is the only
+			// way to survive PIE pause: the World/Foreground non-persistent batchers are flushed every
+			// viewport draw by UGameViewportClient::Draw, even while the game tick is suspended.
+			// Cost: at 60fps with 0.5s lifetime each box accumulates ~30 overlapping copies in steady state
+			// (TickComponent expires them as RemainingLifeTime decrements). Acceptable for debug-only.
+			// Text uses HUD render-delta which is game-time, so positive Duration also freezes on pause.
+			constexpr float DebugDrawLifetime = 0.5f;
 			constexpr float TextPaddingAboveBox = 24.0f;
 			const FVector BoxLocation = EntityLocation + FVector(0.0f, 0.0f, BoxHalfExtents.Z);
-			LineBatcher->DrawBox(BoxLocation, BoxHalfExtents, FLinearColor(DebugData.BoxColor), /*LifeTime=*/0.0f, /*DepthPriority=*/0, /*Thickness=*/0.0f);
+			DrawDebugBox(World, BoxLocation, BoxHalfExtents, DebugData.BoxColor, /*bPersistentLines=*/false, DebugDrawLifetime);
 
-			// Text is rendered by DrawDebugTextCallback from this location — no DrawDebugString accumulation.
-			DebugData.TextWorldLocation = EntityLocation + FVector(0.0f, 0.0f, BoxSize.Z + TextPaddingAboveBox);
+			const FVector TextLocation = EntityLocation + FVector(0.0f, 0.0f, BoxSize.Z + TextPaddingAboveBox);
+			FString CombinedText;
+			for (const FString& Line : DebugData.DebugLines)
+			{
+				if (!CombinedText.IsEmpty())
+				{
+					CombinedText += TEXT("\n");
+				}
+				CombinedText += Line;
+			}
+			if (!CombinedText.IsEmpty())
+			{
+				DrawDebugString(World, TextLocation, CombinedText, nullptr, FColor::White, DebugDrawLifetime, /*bShadow=*/true, 0.75f);
+			}
 		}
 	});
 #endif // WITH_MASSGAMEPLAY_DEBUG && UE_ENABLE_DEBUG_DRAWING
 }
-
-void UMassCharacterDebugVisualizationProcessor::BeginDestroy()
-{
-#if WITH_MASSGAMEPLAY_DEBUG
-	if (DebugTextDrawHandle.IsValid())
-	{
-		UDebugDrawService::Unregister(DebugTextDrawHandle);
-		DebugTextDrawHandle.Reset();
-	}
-#endif // WITH_MASSGAMEPLAY_DEBUG
-	Super::BeginDestroy();
-}
-
-#if WITH_MASSGAMEPLAY_DEBUG
-void UMassCharacterDebugVisualizationProcessor::DrawDebugTextCallback(UCanvas* Canvas, APlayerController* PC)
-{
-	using namespace UE::Mass::Characters::Debug;
-
-	// Filter to this processor's world (the service fires for every viewport on every registered delegate).
-	if (!Canvas || !PC || PC->GetWorld() != GetWorld())
-	{
-		return;
-	}
-
-	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
-	const float LineHeight = Font ? Font->GetMaxCharHeight() * 0.75f : 10.0f;
-
-	for (const TPair<FMassEntityHandle, FMassCharacterDebugData>& Pair : DebugDataMap)
-	{
-		const FMassCharacterDebugData& Data = Pair.Value;
-		if (Data.DebugLines.IsEmpty())
-		{
-			continue;
-		}
-
-		const FVector Screen = Canvas->Project(Data.TextWorldLocation);
-		if (Screen.Z <= 0.0f)
-		{
-			continue; // behind camera
-		}
-
-		float Y = static_cast<float>(Screen.Y);
-		for (const FString& Line : Data.DebugLines)
-		{
-			FCanvasTextItem TextItem(FVector2D(Screen.X, Y), FText::FromString(Line), Font, FLinearColor::White);
-			TextItem.EnableShadow(FLinearColor::Black);
-			TextItem.Scale = FVector2D(0.75f, 0.75f);
-			Canvas->DrawItem(TextItem);
-			Y += LineHeight;
-		}
-	}
-}
-#endif // WITH_MASSGAMEPLAY_DEBUG
