@@ -3173,8 +3173,8 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 				check(bRequiresArgumentsCommonType);
 
 				// Casting a non-scalar OPF_AdaptsToCommonType argument up to a wider type would fill trailing components with zero.
-				// Treat this as an error. Legacy translator also does, and HLSL compiler would generate a warning.
-				if (Filter & OPF_AdaptsToCommonType)
+				// Treat this as an error when not in compatibility profile.
+				if ((Filter & OPF_AdaptsToCommonType) && !Emitter.IsCompatibilityProfile())
 				{
 					int32 const ArgCols = Arguments[i]->Type.GetPrimitive().NumColumns;
 					int32 const TargetCols = ArgumentsCommonType.GetPrimitive().NumColumns;
