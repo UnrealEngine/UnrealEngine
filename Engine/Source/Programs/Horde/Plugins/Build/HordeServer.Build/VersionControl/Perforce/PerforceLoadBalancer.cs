@@ -397,8 +397,16 @@ namespace HordeServer.VersionControl.Perforce
 				nextCandidate = candidates[index];
 			}
 
-			// Update redis with the chosen candidate. Only allow selecting a new server every day.
-			await _redisService.GetDatabase().StringSetAsync(redisKey, nextCandidate.ServerAndPort, expiry: TimeSpan.FromDays(1.0), keepTtl: true, flags: CommandFlags.FireAndForget);
+			// Update redis with the chosen candidate. Only allow selecting a new server every day -
+			// preserve the existing 1-day countdown when the key still exists, and seed a fresh TTL
+			// if it has expired in the window between the get above and this set. Specifying both
+			// expiry and keepTtl in a single call is rejected by newer StackExchange.Redis versions.
+			IDatabase redis = _redisService.GetDatabase();
+			bool updated = await redis.StringSetAsync(redisKey, nextCandidate.ServerAndPort, keepTtl: true, when: When.Exists);
+			if (!updated)
+			{
+				await redis.StringSetAsync(redisKey, nextCandidate.ServerAndPort, expiry: TimeSpan.FromDays(1.0), flags: CommandFlags.FireAndForget);
+			}
 
 			if (prevCandidate == null)
 			{
