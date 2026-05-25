@@ -4739,29 +4739,6 @@ private:
         return Move(DefinitionAst);
     }
 
-    // Inheriting from an abstract base type that resides in different module is not allowed because changing the base-type can break
-    // the derived type out in the wild. However, we allow it in the case where both base and derived types are in epic_internal modules
-    // because we're taking responsibility for revision locking the two modules together; avoiding the problem.
-    void ValidateConcreteClassAbstractProperAncestors(const CClass& Class, const CAstNode& AstNode)
-    {
-        const CModule* ClassModule = Class.Definition()->_EnclosingScope.GetModule();
-        for (const CClass* I = Class._Superclass; I && !I->IsExplicitlyConcrete(); I = I->_Superclass)
-        {
-            if (I->IsAbstract() 
-                && I->Definition()->_EnclosingScope.GetModule() != ClassModule
-                && (!I->Definition()->_EnclosingScope.GetModule()->IsAuthoredByEpic() || !ClassModule->IsAuthoredByEpic()))
-            {
-                AppendGlitch(
-                    AstNode,
-                    EDiagnostic::ErrSemantic_AbstractConcreteClass,
-                    CUTF8String(
-                        "`concrete` classes must not inherit from `abstract` classes of other modules.  `concrete` class `%s` inherits from `abstract` class `%s`.",
-                        Class.Definition()->AsNameCString(),
-                        I->Definition()->AsNameCString()));
-            }
-        }
-    }
-
     struct SBaseDataMember
     {
         const CDataDefinition* BaseDataMember;
@@ -5535,7 +5512,6 @@ private:
 
                 if (bClassIsConcrete)
                 {
-                    ValidateConcreteClassAbstractProperAncestors(*Class, *DefinitionAst);
                     ValidateConcreteClassDataMemberValues(*Class, *DefinitionAst);
                 }
 
