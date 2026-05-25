@@ -3521,9 +3521,10 @@ static FValueRef EmitMultiplyTranslatedMatrix(MIR::FEmitter& Em, FValueRef Vecto
 {
 	if (bHasWComponent)
 	{
-		// mul(Float4(V, 1.0), DFFastToTranslatedWorld(M, ResolvedView.PreViewTranslation))
+		// mul(Float4(V, 1.0), DFFastToTranslatedWorld(M, ResolvedView.PreViewTranslation)).xyz
 		MatrixPreTranslation = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4x4, TEXT("DFFastToTranslatedWorld($0, ResolvedView.<PREV>PreViewTranslation)") }, MatrixPreTranslation);
-		return Em.MatrixMultiply(Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float)), MatrixPreTranslation);
+		FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(Vector4Value, MatrixPreTranslation), MIR::FSwizzleMask::XYZ());
 	}
 	else
 	{
@@ -4551,6 +4552,12 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 	CheckMaterialAttributesExpression(Em, AttributeGetTypes);
 
 	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&MaterialAttributes), MaterialAttributesAggregate::Get());
+
+	// When the MaterialAttributes input is disconnected, fall back to a default aggregate.
+	if (!Prototype)
+	{
+		Prototype = Em.Aggregate(MaterialAttributesAggregate::Get());
+	}
 
 	UE_MIR_CHECKPOINT(Em);
 
