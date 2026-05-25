@@ -120,8 +120,9 @@ public:
 	TMassLODCalculator<FReplicationLODLogic> LODCalculator;
 	bool bHasAdjustedDistancesFromCount = false;
 
-	bool bEntityQueryInitialized = false;
-	FMassEntityQuery EntityQuery;
+	/** Slot index into UMassReplicationProcessor::PerReplicatorQueries assigned to this shared
+	 *  fragment's replicator class. INDEX_NONE until PrepareExecution maps it. */
+	int32 ReplicatorQueryIndex = INDEX_NONE;
 
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UMassReplicatorBase> CachedReplicator = nullptr;

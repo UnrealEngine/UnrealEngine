@@ -16,6 +16,7 @@
 
 
 class UMassReplicationSubsystem;
+class UMassReplicatorBase;
 class AMassClientBubbleInfoBase;
 class UWorld;
 
@@ -48,6 +49,22 @@ protected:
 	FMassEntityQuery CalculateLODQuery;
 	FMassEntityQuery AdjustLODDistancesQuery;
 	FMassEntityQuery EntityQuery;
+
+	/** Per-replicator-class entity queries. Slots are assigned lazily in PrepareExecution as new
+	 *  replicator classes are encountered. Each replicator's AddRequirements is invoked once on its
+	 *  assigned slot, then the slot's query is used for per-shared-fragment iteration in Execute.
+	 *
+	 *  Direct C-style array (rather than TArray) so each query lives at a fixed offset inside the
+	 *  processor object; Mass requires queries it tracks to be processor-owned members at known
+	 *  offsets. MAX_REPLICATOR_QUERIES is sized to accommodate a reasonable number of replicator
+	 *  subclasses per game; bump if you hit the limit. */
+	static constexpr int32 MAX_REPLICATOR_QUERIES = 8;
+	FMassEntityQuery PerReplicatorQueries[MAX_REPLICATOR_QUERIES];
+
+	/** Replicator class to PerReplicatorQueries slot index, populated lazily. Slots persist for the
+	 *  processor's lifetime. */
+	TMap<TSubclassOf<UMassReplicatorBase>, int32> ReplicatorClassToQueryIndex;
+	int32 NextReplicatorQueryIndex = 0;
 };
 
 UCLASS(MinimalAPI)

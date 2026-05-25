@@ -35,6 +35,11 @@ UMassReplicationProcessor::UMassReplicationProcessor()
 	// Processor might need to create UObjects when synchronizing clients and viewers
 	// (e.g. SpawnActor from UMassReplicationSubsystem::SynchronizeClientsAndViewers())
 	bRequiresGameThreadExecution = true;
+
+	for (FMassEntityQuery& Query : PerReplicatorQueries)
+	{
+		Query.RegisterWithProcessor(*this);
+	}
 }
 
 void UMassReplicationProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -100,16 +105,39 @@ void UMassReplicationProcessor::PrepareExecution(FMassEntityManager& EntityManag
 			return;
 		}
 
-		if (!RepSharedFragment.bEntityQueryInitialized)
+		if (RepSharedFragment.ReplicatorQueryIndex == INDEX_NONE)
 		{
-			RepSharedFragment.EntityQuery = EntityQuery;
-			RepSharedFragment.EntityQuery.SetChunkFilter([&RepSharedFragment](const FMassExecutionContext& Context)
+			UClass* ReplicatorClass = RepSharedFragment.CachedReplicator ? RepSharedFragment.CachedReplicator->GetClass() : nullptr;
+			if (!ensureMsgf(ReplicatorClass != nullptr, TEXT("FMassReplicationSharedFragment has no CachedReplicator class")))
 			{
-				const FMassReplicationSharedFragment& CurRepSharedFragment = Context.GetSharedFragment<FMassReplicationSharedFragment>();
-				return &CurRepSharedFragment == &RepSharedFragment;
-			});
-			RepSharedFragment.CachedReplicator->AddRequirements(RepSharedFragment.EntityQuery);
-			RepSharedFragment.bEntityQueryInitialized = true;
+				return;
+			}
+
+			if (int32* ExistingSlot = ReplicatorClassToQueryIndex.Find(ReplicatorClass))
+			{
+				// Another shared fragment already mapped this replicator class to a slot; reuse it.
+				// The slot's query already carries the right requirements.
+				RepSharedFragment.ReplicatorQueryIndex = *ExistingSlot;
+			}
+			else
+			{
+				if (!ensureMsgf(NextReplicatorQueryIndex < MAX_REPLICATOR_QUERIES
+					, TEXT("UMassReplicationProcessor: exceeded MAX_REPLICATOR_QUERIES (%d); bump the constant if you need more replicator classes.")
+					, MAX_REPLICATOR_QUERIES))
+				{
+					return;
+				}
+
+				const int32 NewIndex = NextReplicatorQueryIndex++;
+				ReplicatorClassToQueryIndex.Add(ReplicatorClass, NewIndex);
+				RepSharedFragment.ReplicatorQueryIndex = NewIndex;
+
+				FMassEntityQuery& SlotQuery = PerReplicatorQueries[NewIndex];
+				// Copy the base EntityQuery requirements into the slot, then let the replicator add
+				// its own. Slot keeps its processor registration since its address doesn't change.
+				SlotQuery = EntityQuery;
+				RepSharedFragment.CachedReplicator->AddRequirements(SlotQuery);
+			}
 		}
 
 		const TArray<FMassClientHandle>& CurrentClientHandles = ReplicationSubsystem->GetClientReplicationHandles();
@@ -316,13 +344,22 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(UMassReplicationProcessor_ProcessClientReplication);
 				FMassReplicationContext ReplicationContext(*World, LODSubsystem, *ReplicationSubsystem);
-				EntityManager.ForEachSharedFragment<FMassReplicationSharedFragment>([&EntityManager, &Context, &ReplicationContext, &ClientHandle](FMassReplicationSharedFragment& RepSharedFragment)
+				EntityManager.ForEachSharedFragment<FMassReplicationSharedFragment>([this, &EntityManager, &Context, &ReplicationContext, &ClientHandle](FMassReplicationSharedFragment& RepSharedFragment)
 				{
 					RepSharedFragment.CurrentClientHandle = ClientHandle;
 
-					RepSharedFragment.EntityQuery.ForEachEntityChunk(Context, [&ReplicationContext, &RepSharedFragment](FMassExecutionContext& Context)
+					if (RepSharedFragment.ReplicatorQueryIndex == INDEX_NONE)
 					{
-						RepSharedFragment.CachedReplicator->ProcessClientReplication(Context, ReplicationContext);
+						return;
+					}
+
+					PerReplicatorQueries[RepSharedFragment.ReplicatorQueryIndex].ForEachEntityChunk(Context, [&ReplicationContext, SharedFragmentPtr = &RepSharedFragment](FMassExecutionContext& Context)
+					{
+						if (&Context.GetSharedFragment<FMassReplicationSharedFragment>() != SharedFragmentPtr)
+						{
+							return;
+						}
+						SharedFragmentPtr->CachedReplicator->ProcessClientReplication(Context, ReplicationContext);
 					});
 				});
 			}
@@ -346,13 +383,22 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 			// Optional debug display
 			if (UE::Mass::Replication::DebugClientReplicationLOD == ClientHandle.GetIndex())
 			{
-				EntityManager.ForEachSharedFragment<FMassReplicationSharedFragment>([World, &EntityManager, &Context](FMassReplicationSharedFragment& RepSharedFragment)
+				EntityManager.ForEachSharedFragment<FMassReplicationSharedFragment>([this, World, &EntityManager, &Context](FMassReplicationSharedFragment& RepSharedFragment)
 				{
-					RepSharedFragment.EntityQuery.ForEachEntityChunk(Context, [World, &RepSharedFragment](FMassExecutionContext& Context)
+					if (RepSharedFragment.ReplicatorQueryIndex == INDEX_NONE)
 					{
+						return;
+					}
+
+					PerReplicatorQueries[RepSharedFragment.ReplicatorQueryIndex].ForEachEntityChunk(Context, [World, SharedFragmentPtr = &RepSharedFragment](FMassExecutionContext& Context)
+					{
+						if (&Context.GetSharedFragment<FMassReplicationSharedFragment>() != SharedFragmentPtr)
+						{
+							return;
+						}
 						const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 						const TConstArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetFragmentView<FMassReplicationLODFragment>();
-						RepSharedFragment.LODCalculator.DebugDisplayLOD(Context, ViewerLODList, TransformList, World);
+						SharedFragmentPtr->LODCalculator.DebugDisplayLOD(Context, ViewerLODList, TransformList, World);
 					});
 				});
 			}
