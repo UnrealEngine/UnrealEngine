@@ -464,6 +464,22 @@ void FDataflowCollectionEditSkinWeightsNode::Evaluate(UE::Dataflow::FContext& Co
 
 				SetAttributeWeights(InCollection, BoneIndicesKeyValue, BoneWeightsKeyValue, FinalIndices, FinalWeights);
 			}
+			else
+			{
+				Context.Error(LOCTEXT("EmptyAttributes", "Invalid attributes names, enter valid attribute name or connect valid attribute keys to inputs"), this, Out);
+			}
+		}
+		else
+		{
+			if (BoneIndicesKeyValue.Attribute.IsEmpty())
+			{
+				Context.Error(LOCTEXT("EmptyBoneIndicesAttributes", "Bone indices attribute name is empty, enter a valid attribute name or connect valid attribute key to inputs"), this, Out);
+			}
+
+			if (BoneWeightsKeyValue.Attribute.IsEmpty())
+			{
+				Context.Error(LOCTEXT("EmptyBoneWeightsAttributes", "Bone weights attribute name is empty, enter a valid attribute name or connect valid attribute key to inputs"), this, Out);
+			}
 		}
 
 		SetValue(Context, MoveTemp(InCollection), &Collection);
