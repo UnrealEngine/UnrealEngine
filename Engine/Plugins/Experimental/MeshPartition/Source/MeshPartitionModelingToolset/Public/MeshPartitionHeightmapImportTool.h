@@ -128,6 +128,7 @@ public:
 	virtual bool HasAccept() const override { return true; }
 	virtual bool HasCancel() const override { return true; }
 	UE_API virtual bool CanAccept() const override;
+	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
 	// IInteractiveToolShutdownQueryAPI implementation
 	virtual EToolShutdownType GetPreferredShutdownType(EToolShutdownReason, EToolShutdownType) const override { return EToolShutdownType::Cancel; }
