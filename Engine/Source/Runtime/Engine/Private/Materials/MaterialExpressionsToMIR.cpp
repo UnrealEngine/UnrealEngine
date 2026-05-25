@@ -6879,6 +6879,7 @@ static FValueRef CompileWithDefaultFloat1(MIR::FEmitter& Em, FExpressionInput& I
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
+	ResultArg = Em.CastToFloat(ResultArg, 1);	// Enforce the advertised width so callers always see a float
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
 
@@ -6891,6 +6892,7 @@ static FValueRef CompileWithDefaultFloat2(MIR::FEmitter& Em, FExpressionInput& I
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
+	ResultArg = Em.CastToFloat(ResultArg, 2);	// Enforce the advertised width so callers always see a float2
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
 
@@ -6903,6 +6905,7 @@ static FValueRef CompileWithDefaultFloat3(MIR::FEmitter& Em, FExpressionInput& I
 	}
 	FValueRef ResultArg = Input.GetTracedInput().Expression ? Em.TryInput(&Input) : DefaultResultArg;
 	ResultArg = Em.CastToFloatKind(ResultArg);	// Move to non LWC
+	ResultArg = Em.CastToFloat(ResultArg, 3);	// Enforce the advertised width so callers always see a float3
 	return !ResultArg.IsValid() ? DefaultResultArg : ResultArg;
 }
 
