@@ -720,17 +720,18 @@ bool FDefaultValueHelper::ParseLinearColor(const FString& Source, FLinearColor& 
 
 	const TCHAR* ThirdComma = FCString::Strstr( SecondComma + 1,  TEXT(",") );
 	const TCHAR* End = EndOf(ProperSource);
-	if( ( NULL != ThirdComma ) && !IsStringValidFloat( ThirdComma + 1, End ) )
-	{
-		return false;
-	}
-	
+
 	if(	!IsStringValidFloat( Start, FirstComma ) ||
 		!IsStringValidFloat( FirstComma + 1, SecondComma ) ||
 		!IsStringValidFloat( SecondComma + 1, ( NULL != ThirdComma ) ? ThirdComma : End ) )
 	{
 		// Fallback to x= format
 		return OutVal.InitFromString(Source);
+	}
+
+	if ((ThirdComma != nullptr) && !IsStringValidFloat(ThirdComma + 1, End))
+	{
+		return false;
 	}
 
 	const float Alpha = ( NULL != ThirdComma ) ? FCString::Atof( ThirdComma + 1 ) : 1.0f;
@@ -768,17 +769,18 @@ bool FDefaultValueHelper::ParseColor(const FString& Source, FColor& OutVal)
 
 	const TCHAR* ThirdComma = FCString::Strstr( SecondComma + 1,  TEXT(",") );
 	const TCHAR* End = EndOf(ProperSource);
-	if( ( NULL != ThirdComma ) && !IsStringValidInteger( ThirdComma + 1, End ) )
-	{
-		return false;
-	}
-	
+
 	if(	!IsStringValidInteger( Start, FirstComma ) ||
 		!IsStringValidInteger( FirstComma + 1, SecondComma ) ||
 		!IsStringValidInteger( SecondComma + 1, ( NULL != ThirdComma ) ? ThirdComma : End ) )
 	{
 		// Fallback to x= format
 		return OutVal.InitFromString(Source);
+	}
+
+	if ((ThirdComma != nullptr) && !IsStringValidInteger(ThirdComma + 1, End))
+	{
+		return false;
 	}
 
 	const uint8 Alpha = ( NULL != ThirdComma ) ? (uint8)FCString::Atoi( ThirdComma + 1 ) : 255;
@@ -790,3 +792,4 @@ bool FDefaultValueHelper::ParseColor(const FString& Source, FColor& OutVal)
 	
 	return true;
 }
+
