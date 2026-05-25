@@ -1774,17 +1774,30 @@ namespace UE::BulkDataExperimental
 
 struct FCachedConfigBool
 {
-	FCachedConfigBool(const TCHAR* Value)
+	FCachedConfigBool(const TCHAR* Value, bool bDefault)
+		: bValue(bDefault)
 	{
 		GConfig->GetBool(TEXT("Core.System.Experimental"), Value, bValue, GEngineIni);
 	}
 
-	bool bValue = false;
+	bool bValue;
 };
 
 bool ShouldWriteInfoToOpLog()
 {
-	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataPayloadToOpLog"));
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataPayloadToOpLog"), false);
+	return OutputToOpLog.bValue;
+}
+
+bool ShouldWriteAdditionalMetaData()
+{
+	static FCachedConfigBool OutputToOpLog(TEXT("WriteBulkDataMetadataToOpLog"), false);
+	return OutputToOpLog.bValue;
+}
+
+bool ShouldUseClassPath()
+{
+	static FCachedConfigBool OutputToOpLog(TEXT("BulkDataOwnerUseClassPath"), true);
 	return OutputToOpLog.bValue;
 }
 

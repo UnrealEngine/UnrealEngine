@@ -86,6 +86,17 @@ private:
 class FPackageStorePackage
 {
 public:
+	struct FBulkDataMetaData
+	{
+		FName OwningClass;
+	};
+
+	struct FBulkDataEntry
+	{
+		FBulkDataMapEntry Runtime;
+		FBulkDataMetaData MetaData;
+	};
+
 	FPackageId GetId() const
 	{
 		return Id;
@@ -106,7 +117,7 @@ public:
 		return (PackageFlags & PKG_FilterEditorOnly) == 0;
 	}
 
-	const TArray<FBulkDataMapEntry>& GetBulkDataEntries() const
+	const TArray<FBulkDataEntry>& GetBulkDataEntries() const
 	{
 		return BulkDataEntries;
 	}
@@ -209,7 +220,7 @@ private:
 
 	TArray<FImportedPackageRef> ImportedPackages;
 	TArray<uint64> ImportedPublicExportHashes;
-	TArray<FBulkDataMapEntry> BulkDataEntries;
+	TArray<FBulkDataEntry> BulkDataEntries;
 	TArray<FName> SoftPackageReferences;
 
 	FIoBuffer HeaderBuffer;
@@ -269,6 +280,11 @@ private:
 		TArray<FPackageIndex> PreloadDependencies;
 		TArray<FObjectDataResource> DataResources;
 		TArray<FName> SoftPackageReferences;
+
+		FString ResolveImportClassPath(FPackageIndex Index) const;
+		FString ResolveExportObjectPath(FPackageIndex Index, FName PackageName) const;
+		FName ResolveExportClassPath(FPackageIndex Index, FName PackageName) const;
+		FName ResolveExportClassName(FPackageIndex Index) const;
 	};
 
 	using FExportGraphEdges = TMultiMap<FPackageStorePackage::FExportGraphNode*, FPackageStorePackage::FExportGraphNode*>;

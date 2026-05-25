@@ -1429,5 +1429,7 @@ namespace UE::BulkDataExperimental
 {
 
 COREUOBJECT_API bool ShouldWriteInfoToOpLog();
+COREUOBJECT_API bool ShouldWriteAdditionalMetaData();
+COREUOBJECT_API bool ShouldUseClassPath();
 
 }

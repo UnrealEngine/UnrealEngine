@@ -932,16 +932,16 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 				if (UE::BulkDataExperimental::ShouldWriteInfoToOpLog() && PkgData.OptimizedPackage.IsValid())
 				{
-					const TArray<FBulkDataMapEntry>& BulkDataMap = PkgData.OptimizedPackage->GetBulkDataEntries();
+					const TArray<FPackageStorePackage::FBulkDataEntry>& BulkDataEntries = PkgData.OptimizedPackage->GetBulkDataEntries();
 
-					if (BulkDataMap.IsEmpty() == false)
+					if (BulkDataEntries.IsEmpty() == false)
 					{
 						// TODO: What if all payloads are inline?
 						OplogEntryDesc.BeginArray("bulkdatapayloads");
 
-						for (const FBulkDataMapEntry& MapEntry : BulkDataMap)
+						for (const FPackageStorePackage::FBulkDataEntry& Entry : BulkDataEntries)
 						{
-							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(MapEntry.Flags);
+							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(Entry.Runtime.Flags);
 							if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile) == false)
 							{
 								continue; // Skip inline
@@ -951,14 +951,20 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 																												// but for now we know that the FPackageId is at the start of the FIoChunkId so this is
 																												// ugly but safe.
 							const EIoChunkType IoChunkType = GetIoChunkTypeFromFlags(BulkDataFlags);
-							const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId->Value(), PkgData.Info.MultiOutputIndex, MapEntry.CookedIndex.GetValue(), IoChunkType);
+							const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId->Value(), PkgData.Info.MultiOutputIndex, Entry.Runtime.CookedIndex.GetValue(), IoChunkType);
 
 							OplogEntryDesc.BeginObject();
 							OplogEntryDesc << "chunkid" << ToObjectId(ChunkId);
-							OplogEntryDesc << "offset" << MapEntry.SerialOffset;
-							OplogEntryDesc << "duplicateoffset" << MapEntry.DuplicateSerialOffset;
-							OplogEntryDesc << "size" << MapEntry.SerialSize;
-							OplogEntryDesc << "flags" << MapEntry.Flags;
+							OplogEntryDesc << "offset" << Entry.Runtime.SerialOffset;
+							OplogEntryDesc << "duplicateoffset" << Entry.Runtime.DuplicateSerialOffset;
+							OplogEntryDesc << "size" << Entry.Runtime.SerialSize;
+							OplogEntryDesc << "flags" << Entry.Runtime.Flags;
+
+							if (UE::BulkDataExperimental::ShouldWriteAdditionalMetaData())
+							{
+								OplogEntryDesc << "owner" << Entry.MetaData.OwningClass;
+							}
+
 							OplogEntryDesc.EndObject();
 						}
 
