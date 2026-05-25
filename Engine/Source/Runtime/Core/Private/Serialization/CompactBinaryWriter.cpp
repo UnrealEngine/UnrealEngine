@@ -59,7 +59,7 @@ static constexpr bool IsUniformType(const ECbFieldType Type)
 }
 
 /** Append the value from the compact binary value to the array and return its type. */
-static inline ECbFieldType AppendCompactBinary(const FCbFieldView& Value, TArray64<uint8>& OutData)
+static inline ECbFieldType AppendCompactBinary(const FCbFieldView& Value, FCbWriter::FDataArray& OutData)
 {
 	struct FCopy : public FCbFieldView
 	{

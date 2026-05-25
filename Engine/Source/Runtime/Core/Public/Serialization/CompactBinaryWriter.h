@@ -277,6 +277,12 @@ private:
 		uint64 Count{};
 	};
 
+public:
+	static constexpr uint32 InlineDataBufferSize = 512;
+	using FDataArray = TArray<uint8, TInlineAllocator64<InlineDataBufferSize>>;
+	static constexpr uint32 InlineStatesBufferSize = 2;
+	using FStatesArray = TArray<FState, TInlineAllocator<InlineStatesBufferSize>>;
+
 private:
 	// This is a prototype-quality format for the writer. Using an array of bytes is inefficient,
 	// and will lead to many unnecessary copies and moves of the data to resize the array, insert
@@ -285,8 +291,8 @@ private:
 	// provided externally, such as on the stack. That format will store the offsets that require
 	// object or array sizes to be inserted and field types to be removed, and will perform those
 	// operations only when saving to a buffer.
-	TArray64<uint8> Data;
-	TArray<FState> States;
+	FDataArray Data;
+	FStatesArray States;
 
 public:
 	/** Write the field name if valid in this state, otherwise write the string value. */
@@ -481,9 +487,11 @@ public:
 	TCbWriter& operator=(const TCbWriter&) = delete;
 
 private:
-	// Reserve the inline buffer now even though we are unable to use it. This will avoid causing
+	// Reserve the remaining inline buffer now even though we are unable to use it. This will avoid causing
 	// new stack overflows when this functionality is properly implemented in the future.
-	uint8 Buffer[InlineBufferSize];
+	static constexpr uint32 RemainingReservedInlineBufferSize = InlineBufferSize - FMath::Min<uint32>(InlineBufferSize, FCbWriter::InlineDataBufferSize);
+	static constexpr uint32 ReservedInlineBufferSize = FMath::Max<uint32>(1, RemainingReservedInlineBufferSize);
+	uint8 Buffer[ReservedInlineBufferSize];
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
