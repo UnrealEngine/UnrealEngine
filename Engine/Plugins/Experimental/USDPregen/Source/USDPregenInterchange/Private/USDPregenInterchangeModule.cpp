@@ -34,7 +34,6 @@
 #include "HAL/IConsoleManager.h"
 #include "LevelSequence.h"
 #include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -147,27 +146,6 @@ namespace UE::USDPregenInterchange::Private
 			}
 		}
 		return ShortestPrimPath;
-	}
-
-	// Returns the SceneImport_XXXX.uasset used in a previous scene import for the given SourceFilePath.
-	// This mirrors InterchangeManager's SceneImport_XXXX asset auto-detection in UInterchangeManager::ImportInternal.
-	// DestinationName can't be used for the subfolder since Interchange sanitizes it and cannot contain a path.
-	UObject* FindExistingSceneImportAsset(const FString& SourceFilePath, const FString& ContentPath)
-	{
-		FString BaseName = FPaths::GetBaseFilename(SourceFilePath);
-		FString SceneAssetName = FString::Printf(TEXT("SceneImport_%s"), *BaseName);
-		FString FullPackagePath = FPaths::Combine(ContentPath, FUSDPregenInterchangeModule::GetSceneFolderSubPath(SourceFilePath), SceneAssetName);
-
-		UPackage* ExistingPkg = FindPackage(nullptr, *FullPackagePath);
-		if (!ExistingPkg)
-		{
-			ExistingPkg = LoadPackage(nullptr, *FullPackagePath, LOAD_NoWarn | LOAD_Quiet);
-		}
-		if (ExistingPkg)
-		{
-			return StaticFindObject(nullptr, ExistingPkg, *SceneAssetName);
-		}
-		return nullptr;
 	}
 
 	FPregenDiscoveryOptions MakeDiscoveryOptions(const FPregenImportOptions& ImportOptions)
@@ -396,7 +374,6 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 	FImportAssetParameters ImportAssetParameters;
 	ImportAssetParameters.bIsAutomated = ImportOptions.bAutomated;
-	ImportAssetParameters.bReplaceExisting = false;
 	ImportAssetParameters.OverridePipelines = GetDefault<UUSDPregenSettings>()->Pipelines;
 
 	// Final on-disk package files. Note this is only populated when ImportOptions.bAutoSavePackages is true.
@@ -737,21 +714,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 	const FString& ContentPath = GetDefault<UUSDPregenSettings>()->ImportContentPath.Path;
 
-	// Check if this file was previously imported. If so, trigger reimport
-	if (UObject* ExistingAsset = FindExistingSceneImportAsset(FilePath, ContentPath))
-	{
-		ImportAssetParameters.ReimportAsset = ExistingAsset;
-	}
-
 	InterchangeManager.ImportSceneAsync(ContentPath, SourceData, ImportAssetParameters);
-}
-
-FString FUSDPregenInterchangeModule::GetSceneFolderSubPath(const FString& SourceFilePath)
-{
-	FString BaseName = FPaths::GetBaseFilename(SourceFilePath);
-	uint32 PathHash = GetTypeHash(SourceFilePath);
-	FString FilePathHash = FString::Printf(TEXT("%08x"), PathHash);
-	return FString::Printf(TEXT("scenes/%s_%s"), *BaseName, *FilePathHash);
 }
 
 IMPLEMENT_MODULE(FUSDPregenInterchangeModule, USDPregenInterchange)
