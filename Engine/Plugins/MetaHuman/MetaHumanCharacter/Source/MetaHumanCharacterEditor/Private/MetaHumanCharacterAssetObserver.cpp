@@ -5,6 +5,7 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/AssetRegistryState.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 #include "MetaHumanWardrobeItem.h"
@@ -38,9 +39,14 @@ namespace UE::MetaHuman::Private
 
 	TArray<FAssetData> GetAssetsInDirectory(const FName& InDirectory, const TSet<TSubclassOf<UObject>>& InClassesToFilter)
 	{
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 		TArray<FAssetData> Assets;
-		AssetRegistry.GetAssets(GetAssetFilter(InDirectory, InClassesToFilter), Assets);
+		const FARCompiledFilter FilterToUse = GetAssetFilter(InDirectory, InClassesToFilter);
+
+		if (!FilterToUse.IsEmpty() && FAssetRegistryState::IsFilterValid(FilterToUse))
+		{
+			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+			AssetRegistry.GetAssets(FilterToUse, Assets);
+		}
 
 		return Assets;
 	}
@@ -51,8 +57,7 @@ namespace UE::MetaHuman::Private
 		Algo::Transform(InClassesToFilter, ClassAssetPathsToFilter, [](TSubclassOf<UObject> Class) { return FTopLevelAssetPath(Class); });
 
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-		TArray<FAssetData> Assets;
-		AssetRegistry.GetAssets(GetAssetFilter(InDirectory, { UMetaHumanWardrobeItem::StaticClass() }), Assets);
+		TArray<FAssetData> Assets = GetAssetsInDirectory(InDirectory, { UMetaHumanWardrobeItem::StaticClass() });
 
 		for (int32 AssetIndex = Assets.Num() - 1; AssetIndex >= 0; AssetIndex--)
 		{
