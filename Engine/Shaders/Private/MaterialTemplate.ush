@@ -1527,7 +1527,7 @@ float GetPerInstanceCustomData(FMaterialVertexParameters Parameters, int Index, 
 	const uint FloatIndex = uint(Index);
 	#if SHADER_USES_PRIMITIVE_UBO
 		// Note: Not actually primitive ID here (DrawInstanceId)
-		return LoadInstanceCustomDataElementUBO(Parameters.PrimitiveId, FloatIndex, DefaultValue);
+		return LoadInstanceCustomDataElementUBO(Parameters.SceneData.PrimitiveId, FloatIndex, DefaultValue);
 	#else
 		BRANCH
 		if (FloatIndex < Parameters.CustomDataCount)

@@ -1334,9 +1334,10 @@ void FMeshDrawCommand::SubmitDrawEnd(const FMeshDrawCommand& MeshDrawCommand, co
 {
 	const bool bDoOverrideArgs = SceneArgs.IndirectArgsBuffer != nullptr && MeshDrawCommand.PrimitiveIdStreamIndex >= 0;
 
-	if (SceneArgs.BatchedPrimitiveDataSRV)
+	if (SceneArgs.BatchedInstanceDataSRV)
 	{
-		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedPrimitiveDataSRV, SceneArgs.PrimitiveIdOffset);
+		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedPrimitiveDataSRV, SceneArgs.BatchedPrimitiveDataOffset);
+		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedInstanceDataSRV, SceneArgs.BatchedInstanceDataOffset);
 	}
 
 	if (SceneArgs.RootConstants.IsSet())
@@ -1427,9 +1428,10 @@ void FMeshDrawCommand::SubmitDrawIndirectEnd(
 		IndirectArgsOffset = SceneArgs.IndirectArgsByteOffset;
 	}
 
-	if (SceneArgs.BatchedPrimitiveDataSRV)
+	if (SceneArgs.BatchedInstanceDataSRV)
 	{
-		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedPrimitiveDataSRV, SceneArgs.PrimitiveIdOffset);
+		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedPrimitiveDataSRV, SceneArgs.BatchedPrimitiveDataOffset);
+		RHICmdList.SetUniformBlockOffset(SceneArgs.BatchedInstanceDataSRV, SceneArgs.BatchedInstanceDataOffset);
 	}
 
 	if (IndirectArgsBuffer != nullptr)
@@ -1667,7 +1669,10 @@ void SubmitMeshDrawCommandsRange(
 		SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, MeshEvent, GEmitMeshDrawEvent != 0, TEXT("Mesh Draw"));
 
 		const FVisibleMeshDrawCommand& VisibleMeshDrawCommand = VisibleMeshDrawCommands[DrawCommandIndex];
-		LocalSceneArgs.PrimitiveIdOffset = InSceneArgs.PrimitiveIdOffset + (bDynamicInstancing ? VisibleMeshDrawCommand.PrimitiveIdBufferOffset : DrawCommandIndex) * PrimitiveIdBufferStride;
+		const uint32 PerDrawDelta = (bDynamicInstancing ? VisibleMeshDrawCommand.PrimitiveIdBufferOffset : DrawCommandIndex) * PrimitiveIdBufferStride;
+		LocalSceneArgs.PrimitiveIdOffset = InSceneArgs.PrimitiveIdOffset + PerDrawDelta;
+		LocalSceneArgs.BatchedPrimitiveDataOffset = InSceneArgs.BatchedPrimitiveDataOffset + PerDrawDelta;
+		LocalSceneArgs.BatchedInstanceDataOffset = InSceneArgs.BatchedInstanceDataOffset + PerDrawDelta;
 		checkSlow(!bDynamicInstancing || VisibleMeshDrawCommand.PrimitiveIdBufferOffset >= 0);
 		FMeshDrawCommand::SubmitDraw(*VisibleMeshDrawCommand.MeshDrawCommand, GraphicsMinimalPipelineStateSet, LocalSceneArgs, InstanceFactor, RHICmdList, StateCache);
 	}
@@ -1745,7 +1750,8 @@ void DrawDynamicMeshPassPrivate(
 		const FViewInfo* ViewInfo = static_cast<const FViewInfo*>(&View);
 
 		FMeshDrawCommandSceneArgs SceneArgs;
-		SortAndMergeDynamicPassMeshDrawCommands(View, RHICmdList, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, SceneArgs.PrimitiveIdsBuffer, InstanceFactor, &ViewInfo->DynamicPrimitiveCollector);
+		FRHIBuffer* BatchedInstanceDataBufferForOverride = nullptr;
+		SortAndMergeDynamicPassMeshDrawCommands(View, RHICmdList, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, SceneArgs.PrimitiveIdsBuffer, BatchedInstanceDataBufferForOverride, InstanceFactor, &ViewInfo->DynamicPrimitiveCollector);
 
 		if (PlatformGPUSceneUsesUniformBufferView(ShaderPlatform))
 		{
@@ -1754,11 +1760,17 @@ void DrawDynamicMeshPassPrivate(
 				FRHIViewDesc::CreateBufferSRV()
 					.SetType(FRHIViewDesc::EBufferType::Typed)
 					.SetFormat(PF_A32B32G32R32F));
+			FShaderResourceViewRHIRef BatchedInstanceSRV = RHICmdList.CreateShaderResourceView(
+				BatchedInstanceDataBufferForOverride,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_A32B32G32R32F));
 
-			// Build a per-pass instance-culling UB pointing BatchedPrimitiveData at the real SRV.
+			// Build a per-pass instance-culling UB pointing BatchedPrimitiveData and BatchedInstanceData at the real SRVs.
 			// RDG bound the dummy UB at the static slot during pass-execute setup, we override it here.
 			FInstanceCullingGlobalUniformsContents UBContents{};
 			UBContents.BatchedPrimitiveData = BatchedPrimitiveSRV.GetReference();
+			UBContents.BatchedInstanceData = BatchedInstanceSRV.GetReference();
 
 			FUniformBufferRHIRef PerPassUB = RHICreateUniformBuffer(&UBContents, GetDynamicInstanceCullingLayout(),	UniformBuffer_SingleFrame, EUniformBufferValidation::None);
 			RHICmdList.SetStaticUniformBuffer(FInstanceCullingContext::GetStaticUniformBufferSlot(ShaderPlatform), PerPassUB);
@@ -1766,6 +1778,7 @@ void DrawDynamicMeshPassPrivate(
 			// Suppress vertex-stream binding
 			SceneArgs.PrimitiveIdsBuffer = nullptr;
 			SceneArgs.BatchedPrimitiveDataSRV = BatchedPrimitiveSRV.GetReference();
+			SceneArgs.BatchedInstanceDataSRV = BatchedInstanceSRV.GetReference();
 		}
 		
 		const uint32 PrimitiveIdBufferStride = FInstanceCullingContext::GetInstanceIdBufferStride(ShaderPlatform);

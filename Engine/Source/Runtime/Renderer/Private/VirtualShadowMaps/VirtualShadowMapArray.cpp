@@ -4717,6 +4717,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 		InstanceCullingGlobalUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(CullingResult.PageInfoBuffer);
 		InstanceCullingGlobalUniforms->BufferCapacity = CullingResult.MaxNumInstancesPerPass;
 		InstanceCullingGlobalUniforms->BatchedPrimitiveData = GraphBuilder.CreateSRV(CullingResult.InstanceIdsBuffer, PF_A32B32G32R32F);
+		InstanceCullingGlobalUniforms->BatchedInstanceData = GraphBuilder.CreateSRV(CullingResult.InstanceIdsBuffer, PF_A32B32G32R32F);
 		TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> InstanceCullingUniformBuffer = GraphBuilder.CreateUniformBuffer(InstanceCullingGlobalUniforms);
 
 		if(!BatchedVirtualSmMeshCommandPasses.IsEmpty())
@@ -4738,6 +4739,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 				PassParameters->InstanceCullingDrawParams.Scene = SceneUB;
 				PassParameters->InstanceCullingDrawParams.IndirectArgsByteOffset = 0U;
 				PassParameters->InstanceCullingDrawParams.InstanceDataByteOffset = 0U;
+				PassParameters->InstanceCullingDrawParams.PrimitiveDataByteOffset = 0U;
 
 
 				GraphBuilder.AddPass(
@@ -4765,6 +4767,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 							FInstanceCullingDrawParams InstanceCullingDrawParams = PassParameters->InstanceCullingDrawParams;
 							InstanceCullingDrawParams.IndirectArgsByteOffset = BatchedPassParameters[Index]->InstanceCullingDrawParams.IndirectArgsByteOffset;
 							InstanceCullingDrawParams.InstanceDataByteOffset = BatchedPassParameters[Index]->InstanceCullingDrawParams.InstanceDataByteOffset;
+							InstanceCullingDrawParams.PrimitiveDataByteOffset = BatchedPassParameters[Index]->InstanceCullingDrawParams.PrimitiveDataByteOffset;
 #if WITH_PROFILEGPU
 							FString LightNameWithLevel;
 							if (GVSMShowLightDrawEvents != 0)
@@ -4855,6 +4858,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			FVirtualShadowDepthPassParameters* DepthPassParams = GraphBuilder.AllocParameters<FVirtualShadowDepthPassParameters>();
 			DepthPassParams->InstanceCullingDrawParams.IndirectArgsByteOffset = 0;
 			DepthPassParams->InstanceCullingDrawParams.InstanceDataByteOffset = 0;
+			DepthPassParams->InstanceCullingDrawParams.PrimitiveDataByteOffset = 0;
 			AddRasterPass(GraphBuilder, RDG_EVENT_NAME("Rasterize"), ShadowDepthView, ShadowDepthPassUniformBuffer, *this, VirtualShadowViewsRDG, CullingResult, MeshCommandPass, DepthPassParams, InstanceCullingUniformBuffer, SceneUB);
 		}
 

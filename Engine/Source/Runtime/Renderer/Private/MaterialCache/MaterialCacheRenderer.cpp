@@ -1146,6 +1146,7 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 			if (InstanceCullingContext->bUsesUniformBufferView)
 			{
 				SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
+				SceneArgs.BatchedInstanceDataSRV = OverrideArgs.BatchedInstanceDataSRV;
 				RHICmdList.SetStaticUniformBuffer(InstanceCullingContext->InstanceCullingUBOSlot, OverrideArgs.InstanceCullingStaticUB);
 			}
 			
@@ -1180,6 +1181,8 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 				);
 
 				SceneArgs.PrimitiveIdOffset = CommandIndex * FInstanceCullingContext::GetInstanceIdBufferStride(Renderer->Scene->GetShaderPlatform());
+				SceneArgs.BatchedPrimitiveDataOffset = SceneArgs.PrimitiveIdOffset;
+				SceneArgs.BatchedInstanceDataOffset = SceneArgs.PrimitiveIdOffset;
 				{
 					const FInstanceCullingContext::FMeshDrawCommandInfo& DrawCommandInfo = InstanceCullingContext->MeshDrawCommandInfos[CommandIndex];
 
@@ -1193,6 +1196,8 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 					}
 
 					SceneArgs.PrimitiveIdOffset = OverrideArgs.InstanceDataByteOffset + DrawCommandInfo.InstanceDataByteOffset;
+					SceneArgs.BatchedPrimitiveDataOffset = SceneArgs.PrimitiveIdOffset;
+					SceneArgs.BatchedInstanceDataOffset = SceneArgs.PrimitiveIdOffset;
 					SceneArgs.PrimitiveIdsBuffer = OverrideArgs.InstanceBuffer;
 
 					FMeshDrawCommand::SubmitDraw(

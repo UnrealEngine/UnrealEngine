@@ -1248,8 +1248,6 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 
 	if (PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform()))
 	{
-		// Only instance data comes from GPUScene on platforms that use uniform buffer views
-		bVFRequiresPrimitiveUniformBuffer = true;
 		for (int32 LODIdx = 0; LODIdx < LODs.Num(); ++LODIdx)
 		{
 			LODs[LODIdx].bCanUsePrecomputedLightingParametersFromGPUScene = false;
