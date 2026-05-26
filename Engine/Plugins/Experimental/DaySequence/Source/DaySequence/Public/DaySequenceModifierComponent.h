@@ -399,6 +399,10 @@ private:
 	 * Used to compute effective blend weight along with BlendPolicy and UserBlendWeight.
 	 */
 	float InternalBlendWeight;
+	
+#if WITH_EDITOR
+	float LastEditorBlendWeight;
+#endif
 
 	/** Used by UpdateInternalBlendWeight to compute time delta between InternalBlendWeight updates. */
 	float TimedBlendingLastUpdated;

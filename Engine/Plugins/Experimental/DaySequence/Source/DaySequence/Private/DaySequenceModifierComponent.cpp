@@ -160,6 +160,9 @@ UDaySequenceModifierComponent::UDaySequenceModifierComponent(const FObjectInitia
 	BlendAmount = 100.f;
 	UserBlendWeight = 1.f;
 	InternalBlendWeight = 0.f;
+#if WITH_EDITOR
+	LastEditorBlendWeight = 0.f;
+#endif
 	BlendTime = 0.f;
 	TimedBlendingLastUpdated = 0.f;
 	TimedBlendingStartWeight = 0.f;
@@ -192,16 +195,17 @@ void UDaySequenceModifierComponent::UpdateEditorPreview(float DeltaTime)
 
 	if (bIsComponentEnabled && bPreview && IsRegistered() && !GetWorld()->IsGameWorld())
 	{
-		const float OldEffectiveBlendWeight = GetBlendWeight();
 		UpdateInternalBlendWeight();
 		
-		if (GetBlendWeight() > UE_SMALL_NUMBER)
+		const float NewEditorBlendWeight = GetBlendWeight();
+		if (NewEditorBlendWeight > UE_SMALL_NUMBER)
 		{
 			EnableModifier();
 			
-			// this compares effective blend weights, which is necessary in case user blend weight is changing while the internal blend weight remains constant.
-			if (!FMath::IsNearlyEqual(OldEffectiveBlendWeight, GetBlendWeight()))
+			if (!FMath::IsNearlyEqual(LastEditorBlendWeight, NewEditorBlendWeight))
 			{
+				LastEditorBlendWeight = NewEditorBlendWeight;
+				
 				// If we're using a blend we have to mark active sections as changed
 				// in order to force an update in-editor:
 				
@@ -219,7 +223,12 @@ void UDaySequenceModifierComponent::UpdateEditorPreview(float DeltaTime)
 		else
 		{
 			DisableModifier();
+			LastEditorBlendWeight = 0.f;
 		}
+	}
+	else
+	{
+		LastEditorBlendWeight = 0.f;
 	}
 }
 
