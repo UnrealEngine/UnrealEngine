@@ -109,7 +109,7 @@ TAutoConsoleVariable<bool> CVarClickSelectThroughGizmo(TEXT("ControlRig.Sequence
 
 TAutoConsoleVariable<bool> CVarMarqueePivotSelect(
 	TEXT("ControlRig.Sequencer.MarqueePivotSelect"),
-	true,
+	false,
 	TEXT("If true, marquee selection (BoxSelect/FrustumSelect) in Control Rig edit mode ")
 	TEXT("additionally picks any control whose pivot lies inside the marquee region, ")
 	TEXT("in addition to the existing bounds/hit-proxy tests. Catches controls whose ")
