@@ -32,7 +32,6 @@
 #include "Modules/ModuleManager.h"
 #include "Chaos/PullPhysicsDataImp.h"
 #include "Chaos/PBDRigidsEvolution.h"
-#include "Chaos/PBDRigidClustering.h"
 #include "Chaos/PhysicsObjectInternal.h"
 #include "Chaos/PhysicsObjectInterface.h"
 #include "GeometryCollection/Facades/CollectionAnchoringFacade.h"
@@ -3425,6 +3424,27 @@ void FGeometryCollectionPhysicsProxy::BufferGameState()
 	//
 }
 
+
+void FGeometryCollectionPhysicsProxy::UpdateWorldTransformCaches_External(const FTransform& WorldTransform)
+{
+	if (WorldTransform.Equals(WorldTransform_External))
+	{
+		return;
+	}
+
+	bIsGameThreadWorldTransformDirty = true;
+	PreviousWorldTransform_External = WorldTransform_External;
+	WorldTransform_External = WorldTransform;
+
+	// Mirror to the PT-side cache only; do not run the kinematic / cluster-union / rescale
+	// side effects that SetWorldTransform_Internal performs. PrevWorldTransform stays under
+	// end-of-tick snapshot ownership (see BufferPhysicsResults_Internal).
+	ExecuteOnPhysicsThread(*this,
+		[this, WorldTransform]()
+		{
+			Parameters.WorldTransform = WorldTransform;
+		});
+}
 
 void FGeometryCollectionPhysicsProxy::SetWorldTransform_External(const FTransform& WorldTransform)
 {

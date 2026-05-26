@@ -1501,11 +1501,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|General")
 	bool bShowBoneColors;
 
-	/** 
-	* Relocate the component so that the original offset to the root bone is maintained
-	* This only works when the root bone is moving whole being dynamically simulated 
-	* Note: Once the root element is broken, the component will no longer update its position
-	*/
+	/**
+	 * Move the component each tick to follow the dynamically-simulated root bone; stops once the root breaks.
+	 * Not supported for kinematic roots or cluster union members.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChaosPhysics|General")
 	bool bUpdateComponentTransformToRootBone;
 
