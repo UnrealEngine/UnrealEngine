@@ -5276,11 +5276,13 @@ namespace AutomationScripts
 				}
 				CommandletParams += String.Format(" -CookPlatformSuffix={0}", CookPlatformSuffix);
 			}
-
-			CommandletParams += String.Format(" -CookedDirectory={0} -Commands={1}",
-				MakePathSafeToUseWithCommandLine(SC.PlatformCookDir.ToString()),
-				MakePathSafeToUseWithCommandLine(CommandsFileName));
-
+			else
+			{
+				// The chunk assignment should be used instead of commands file.
+				CommandletParams += $" -Commands={MakePathSafeToUseWithCommandLine(CommandsFileName)}";
+			}
+			CommandletParams += $" -CookedDirectory={MakePathSafeToUseWithCommandLine(SC.PlatformCookDir.ToString())}";
+			
 			if (SC.PackageStoreData.ZenCookedFiles == null)
 			{
 				FileReference ScriptObjectsFile = FileReference.Combine(SC.MetadataDir, "scriptobjects.bin");

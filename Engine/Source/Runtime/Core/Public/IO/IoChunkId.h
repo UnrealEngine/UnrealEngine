@@ -14,6 +14,22 @@ class FCbWriter;
 class FPackageId;
 class FIoContainerId;
 
+namespace UE::IoChunkId::Private
+{
+	// Byte layout of a 12-byte FIoChunkId, shared by CreateIoChunkId / CreateBulkDataIoChunkId
+	// and the matching accessors (GetChunkType / GetBulkDataChunkGroup / GetIoChunkIndex).
+	//
+	//   [ 0 .. 7 ] uint64  ChunkId        (FPackageId, network byte order on disk; written raw here)
+	//   [ 8 .. 9 ] uint16  ChunkIndex     (multi-output / optional-segment marker; network byte order)
+	//   [ 10    ] uint8   ChunkGroup     (FBulkDataCookedIndex value for bulk-data types; 0 otherwise)
+	//   [ 11    ] uint8   IoChunkType    (EIoChunkType)
+	static constexpr int32 IdSize            = 12;
+	static constexpr int32 ChunkIdOffset     = 0;
+	static constexpr int32 ChunkIndexOffset  = 8;
+	static constexpr int32 ChunkGroupOffset  = 10;
+	static constexpr int32 ChunkTypeOffset   = 11;
+}
+
 /**
  * Addressable chunk types.
  * 
@@ -131,7 +147,7 @@ public:
 
 	EIoChunkType GetChunkType() const
 	{
-		return static_cast<EIoChunkType>(Id[11]);
+		return static_cast<EIoChunkType>(Id[UE::IoChunkId::Private::ChunkTypeOffset]);
 	}
 
 	friend class FIoStoreReaderImpl;
@@ -146,13 +162,13 @@ private:
 	static inline FIoChunkId CreateEmptyId()
 	{
 		FIoChunkId ChunkId;
-		uint8 Data[12] = { 0 };
+		uint8 Data[UE::IoChunkId::Private::IdSize] = { 0 };
 		ChunkId.Set(Data, sizeof Data);
 
 		return ChunkId;
 	}
 
-	uint8	Id[12];
+	uint8	Id[UE::IoChunkId::Private::IdSize];
 };
 
 
@@ -162,14 +178,16 @@ inline FIoChunkId CreateIoChunkId(uint64 ChunkId, uint16 ChunkIndex, EIoChunkTyp
 	checkSlow(IoChunkType != EIoChunkType::ExternalFile);	// Use CreateExternalFileChunkId() instead
 	checkfSlow(IsBulkDataType(IoChunkType) == false, TEXT("Bulkdata types should call CreateBulkDataIoChunkId instead"));
 
-	uint8 Data[12] = {0};
+	using namespace UE::IoChunkId::Private;
 
-	*reinterpret_cast<uint64*>(&Data[0]) = ChunkId;
-	*reinterpret_cast<uint16*>(&Data[8]) = NETWORK_ORDER16(ChunkIndex);
-	*reinterpret_cast<uint8*>(&Data[11]) = static_cast<uint8>(IoChunkType);
+	uint8 Data[IdSize] = {0};
+
+	*reinterpret_cast<uint64*>(&Data[ChunkIdOffset])    = ChunkId;
+	*reinterpret_cast<uint16*>(&Data[ChunkIndexOffset]) = NETWORK_ORDER16(ChunkIndex);
+	*reinterpret_cast<uint8*>(&Data[ChunkTypeOffset])   = static_cast<uint8>(IoChunkType);
 
 	FIoChunkId IoChunkId;
-	IoChunkId.Set(Data, 12);
+	IoChunkId.Set(Data, IdSize);
 
 	return IoChunkId;
 }
@@ -190,18 +208,43 @@ inline FIoChunkId CreateBulkDataIoChunkId(uint64 ChunkId, uint16 ChunkIndex, uin
 {
 	checkSlow(IoChunkType != EIoChunkType::ExternalFile);	// Use CreateExternalFileChunkId() instead
 	checkfSlow(IsBulkDataType(IoChunkType), TEXT("CreateBulkDataIoChunkId is only intended for bulkdata types"));
-	
-	uint8 Data[12] = { 0 };
 
-	*reinterpret_cast<uint64*>(&Data[0]) = ChunkId;
-	*reinterpret_cast<uint16*>(&Data[8]) = NETWORK_ORDER16(ChunkIndex);
-	*reinterpret_cast<uint8*>(&Data[10]) = ChunkGroup;
-	*reinterpret_cast<uint8*>(&Data[11]) = static_cast<uint8>(IoChunkType);
+	using namespace UE::IoChunkId::Private;
+
+	uint8 Data[IdSize] = { 0 };
+
+	*reinterpret_cast<uint64*>(&Data[ChunkIdOffset])    = ChunkId;
+	*reinterpret_cast<uint16*>(&Data[ChunkIndexOffset]) = NETWORK_ORDER16(ChunkIndex);
+	*reinterpret_cast<uint8*>(&Data[ChunkGroupOffset])  = ChunkGroup;
+	*reinterpret_cast<uint8*>(&Data[ChunkTypeOffset])   = static_cast<uint8>(IoChunkType);
 
 	FIoChunkId IoChunkId;
-	IoChunkId.Set(Data, 12);
+	IoChunkId.Set(Data, IdSize);
 
 	return IoChunkId;
+}
+
+/**
+ * Extracts the ChunkGroup byte ( = FBulkDataCookedIndex value) from a bulk-data chunk id.
+ *
+ * For non-bulk chunk types (created via CreateIoChunkId, where the ChunkGroup byte is
+ * zero-initialized) this returns 0
+ */
+inline uint8 GetBulkDataChunkGroup(const FIoChunkId& ChunkId)
+{
+	return ChunkId.GetData()[UE::IoChunkId::Private::ChunkGroupOffset];
+}
+
+/**
+ * Extracts the ChunkIndex (multi-output / optional-segment marker) from a chunk id.
+ *
+ * Inverse of the ChunkIndex parameter of CreateIoChunkId / CreateBulkDataIoChunkId. Value is
+ * typically 0 (normal segment) or 1 (optional segment).
+ */
+inline uint16 GetIoChunkIndex(const FIoChunkId& ChunkId)
+{
+	const uint8* Data = ChunkId.GetData();
+	return NETWORK_ORDER16(*reinterpret_cast<const uint16*>(&Data[UE::IoChunkId::Private::ChunkIndexOffset]));
 }
 
 /** Returns a package data I/O chunk ID for the specified package ID. */
