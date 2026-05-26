@@ -5681,7 +5681,7 @@ const TArray<FString>& URigVMEditorAsset::GetRequiredPlugins(bool bRefresh) cons
 {
 	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
 	{
-		return RuntimeAsset->GetRequiredPlugins();
+		return RuntimeAsset->GetRequiredPlugins(bRefresh);
 	}
 	static TArray<FString> EmptyArray = TArray<FString>();
 	return EmptyArray;
