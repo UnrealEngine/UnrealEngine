@@ -2880,18 +2880,17 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 	FSkeletalMeshAttributes::FBonePoseAttributesConstRef BonePoses = MeshAttributes.GetBonePoses();
 	if (BoneNames.IsValid() && BoneParentIndices.IsValid() && BonePoses.IsValid())
 	{
-		auto GetNumChildren = [&](const int32 ParentIndex)
+		TArray<int32> NumChildren;
+		NumChildren.Init(0, Bones.Num());
+		
+		for (const FBoneID& BoneId : Bones.GetElementIDs())
 		{
-			int32 NumChildren = 0;
-			for (const FBoneID& BoneId : Bones.GetElementIDs())
+			const int32 ParentIndex = BoneParentIndices.Get(BoneId);
+			if (ParentIndex != INDEX_NONE)
 			{
-				if (BoneParentIndices.Get(BoneId) == ParentIndex)
-				{
-					NumChildren++;
-				}
+				++NumChildren[ParentIndex];
 			}
-			return NumChildren;
-		};
+		}
 
 		int32 Index = 0;
 		for (const FBoneID& BoneId : Bones.GetElementIDs())
@@ -2900,7 +2899,7 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 			NewBone.Name = BoneNames.Get(BoneId).ToString();
 			NewBone.ParentIndex = BoneParentIndices.Get(BoneId);
 			NewBone.BonePos.Transform = FTransform3f(BonePoses.Get(BoneId));
-			NewBone.NumChildren = GetNumChildren(Index);
+			NewBone.NumChildren = NumChildren[Index];
 			SkelMeshImportData.RefBonesBinary.Emplace(MoveTemp(NewBone));
 			Index++;
 		}
