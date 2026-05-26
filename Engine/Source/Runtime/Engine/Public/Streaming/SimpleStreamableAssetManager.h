@@ -364,6 +364,8 @@ private:
 	static FSimpleStreamableAssetManager* Instance;
 	FCriticalSection CriticalSection;
 
+	static FDelegateHandle PostGCDelegateHandle;
+
 	// Static (process-lifetime): UStreamableRenderAsset CDOs allocate handles during
 	// ProcessNewlyLoadedUObjects, which runs before Init() / before Instance exists.
 	static ENGINE_API FSSAMAssetHandleTable AssetHandleTable;
