@@ -587,6 +587,34 @@ namespace EpicGames.ProjectStore
 			throw new NotImplementedException();
 		}
 
+		/// <inheritdoc />
+		public async Task CloneBuildAsync(StringId bucketId, CbObjectId buildId, CloudBuildCloneBuildOptions cloneOptions, CloudBuildOptionsOverride optionsOverride, CancellationToken cancellationToken = default)
+		{
+			string? ns = GetCurrentNamespace(optionsOverride);
+			string? namespaceId = cloneOptions?.NamespaceId ?? ns;
+			if (namespaceId == null)
+			{
+				throw new ArgumentException("No namespace specified when copying a build, make sure to set default namespace or override it for this download");
+			}
+			string http2Options = cloneOptions?.AssumeHttp2 ?? false ? "--assume-http2" : "";
+			string newNamespaceOption = cloneOptions?.NewBuildNamespace != null ? "--new-namespace=" + cloneOptions.NewBuildNamespace : "";
+			string newBucketOption = cloneOptions?.NewBuildBucket != null ? "--new-bucket=" + cloneOptions.NewBuildBucket : "";
+			string newBranchOption = cloneOptions?.NewBranch != null ? "--new-branch=" + cloneOptions.NewBranch : "";
+			string newPlatformOption = cloneOptions?.NewPlatform != null ? "--new-platform=" + cloneOptions.NewPlatform : "";
+			string newProjectOption = cloneOptions?.NewProject != null ? "--new-project=" + cloneOptions.NewProject : "";
+			string newTypeOption = cloneOptions?.NewType != null ? "--new-type=" + cloneOptions.NewType : "";
+
+			string newBuildArgs = $"{newNamespaceOption} {newBucketOption} {newBranchOption} {newPlatformOption} {newProjectOption} {newTypeOption}";
+
+			string buildParts = String.Join(",", cloneOptions?.IncludedBuildParts ?? []);
+			string buildPartsOption = cloneOptions?.IncludedBuildParts != null ? "--build-part-name=" + buildParts : "";
+
+			string cmdline = $"builds clone {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} {newBuildArgs} {http2Options} {buildPartsOption}";
+
+			int exitCode = await RunZenCliAsync(cmdline, optionsOverride: optionsOverride, cancellationToken: cancellationToken);
+			EnsureZenExitCodeSuccess(exitCode);
+		}
+
 		private async Task<int> RunZenCliAsync(string cmdline, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			FileReference zenExe = _options.Value.ZenExePath!;

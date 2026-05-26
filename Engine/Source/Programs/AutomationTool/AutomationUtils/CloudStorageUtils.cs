@@ -79,9 +79,9 @@ namespace AutomationUtils
 				return defaultValue;
 			}
 
-			options.Host = SetFromEnv("UE-CloudPublishHost", options.Host);
-			options.NamespaceId = SetFromEnv("UE-CloudPublishNamespace", options.NamespaceId);
-			options.BaselineBranch = SetFromEnv("UE-CloudPublishBaselineBranch", options.BaselineBranch);
+			options.Host = SetFromEnv(ZenEnvKeys.CloudPublishHost, options.Host);
+			options.NamespaceId = SetFromEnv(ZenEnvKeys.CloudPublishNamespace, options.NamespaceId);
+			options.BaselineBranch = SetFromEnv(ZenEnvKeys.CloudPublishBaselineBranch, options.BaselineBranch);
 		}
 
 		struct IniCloudConfiguration

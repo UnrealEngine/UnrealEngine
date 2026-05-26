@@ -14,6 +14,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Utilities;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
@@ -174,7 +175,7 @@ namespace AutomationTool.Tasks
 		public bool Verify { get; set; } = false;
 
 		/// <summary>
-		/// Verbose logging output, can be useful to find out more information when an issue has occured.
+		/// Verbose logging output, can be useful to find out more information when an issue has occurred.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool Verbose { get; set; } = false;
@@ -294,19 +295,19 @@ namespace AutomationTool.Tasks
 
 			// Add keys for the job that's executing
 			string? stepId = null;
-			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");
+			string? jobId = HordeEnvVars.JobId;
 			if (!String.IsNullOrEmpty(jobId))
 			{
 				metadata.Add("job", jobId);
 
-				stepId = Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+				stepId = HordeEnvVars.StepId;
 				if (!String.IsNullOrEmpty(stepId))
 				{
 					metadata.Add("step", stepId);
 				}
 			}
 
-			string? hordeUrl = Environment.GetEnvironmentVariable("UE_HORDE_URL");
+			string? hordeUrl = HordeEnvVars.HordeUrl?.ToString();
 			// if we are running in horde and have the required environment variables we append a link back to the horde job into metadata
 			if (!String.IsNullOrEmpty(hordeUrl) && !String.IsNullOrEmpty(jobId) && !String.IsNullOrEmpty(stepId))
 			{
@@ -321,7 +322,7 @@ namespace AutomationTool.Tasks
 			string httpVersion = _parameters.HttpVersion;
 			if (String.IsNullOrEmpty(httpVersion) || httpVersion == "None")
 			{
-				string? httpVersionEnvironmentVariable = Environment.GetEnvironmentVariable("UE-CloudPublishHttpVersion");
+				string? httpVersionEnvironmentVariable = ZenEnvVars.CloudPublishHttpVersion;
 				if (!String.IsNullOrEmpty(httpVersionEnvironmentVariable))
 				{
 					httpVersion = httpVersionEnvironmentVariable;
@@ -336,14 +337,14 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				string? streamIdEnvVar = Environment.GetEnvironmentVariable("UE_HORDE_STREAMID");
+				string? streamIdEnvVar = HordeEnvVars.StreamId;
 				if (!String.IsNullOrEmpty(streamIdEnvVar))
 				{
 					streamIdTyped = new StreamId(streamIdEnvVar);
 				}
 				else
 				{
-					throw new AutomationException("Missing UE_HORDE_STREAMID environment variable; unable to determine current stream.");
+					throw new AutomationException($"Missing {HordeEnvKeys.StreamId} environment variable; unable to determine current stream.");
 				}
 			}
 			string streamId = ICloudStorage.SanitizeBucketValue(streamIdTyped.ToString());
@@ -389,19 +390,11 @@ namespace AutomationTool.Tasks
 				// no commit specified, not required so ignoring
 			}
 
-			string publishHostEnvVar = "UE-CloudPublishHost";
-			string descriptorHostEnvVar = "UE-CloudPublishDescriptorHost";
-			if (!OperatingSystem.IsWindows())
-			{
-				publishHostEnvVar = publishHostEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-				descriptorHostEnvVar = descriptorHostEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-			}
-
 			// the host to specify in files published to users, as the host we connect to in the farm maybe different from what users should connect to
 			string? descriptorHost = null;
-			if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(descriptorHostEnvVar)))
+			if (!String.IsNullOrEmpty(ZenEnvVars.CloudPublishDescriptorHost))
 			{
-				descriptorHost = Environment.GetEnvironmentVariable(descriptorHostEnvVar);
+				descriptorHost = ZenEnvVars.CloudPublishDescriptorHost;
 			}
 
 			string? cloudConfigHost = null;
@@ -426,9 +419,9 @@ namespace AutomationTool.Tasks
 			{
 				host = _parameters.Host;
 			}
-			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(publishHostEnvVar)))
+			else if (!String.IsNullOrEmpty(ZenEnvVars.CloudPublishHost))
 			{
-				host = Environment.GetEnvironmentVariable(publishHostEnvVar)!;
+				host = ZenEnvVars.CloudPublishHost!;
 			}
 			else if (!String.IsNullOrEmpty(cloudConfigHost))
 			{
@@ -436,7 +429,7 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				throw new AutomationException("Missing UE-CloudPublishHost environment variable; unable to determine cloud host. Please specify this environment variable or define it in your StorageServer section in your engine ini");
+				throw new AutomationException($"Missing {ZenEnvKeys.CloudPublishHost} environment variable; unable to determine cloud host. Please specify this environment variable or define it in your StorageServer section in your engine ini");
 			}
 
 			// if we have not yet had the user facing host set then we just assume that is the same as the host we are publishing to
@@ -445,19 +438,14 @@ namespace AutomationTool.Tasks
 				descriptorHost = host;
 			}
 
-			string publishNamespaceEnvVar = "UE-CloudPublishNamespace";
-			if (!OperatingSystem.IsWindows())
-			{
-				publishNamespaceEnvVar = publishNamespaceEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-			}
 			string ns;
 			if (!String.IsNullOrEmpty(_parameters.Namespace))
 			{
 				ns = _parameters.Namespace;
 			}
-			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(publishNamespaceEnvVar)))
+			else if (!String.IsNullOrEmpty(ZenEnvVars.CloudPublishNamespace))
 			{
-				ns = Environment.GetEnvironmentVariable(publishNamespaceEnvVar)!;
+				ns = ZenEnvVars.CloudPublishNamespace!;
 			}
 			else if (foundConfig && cloudConfig != null && !String.IsNullOrEmpty(cloudConfig.Value.BuildsNamespace))
 			{
@@ -465,26 +453,21 @@ namespace AutomationTool.Tasks
 			}
 			else
 			{
-				throw new AutomationException("Missing UE-CloudPublishNamespace environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini");
+				throw new AutomationException($"Missing {ZenEnvKeys.CloudPublishNamespace} environment variable; unable to default namespace please specify it in the task or define it in your StorageServer section in your engine ini");
 			}
 
-			string accessTokenEnvVar = "UE-CloudDataCacheAccessToken";
-			if (!OperatingSystem.IsWindows())
-			{
-				accessTokenEnvVar = accessTokenEnvVar.Replace("-", "_", StringComparison.OrdinalIgnoreCase);
-			}
 			string accessToken;
 			if (!String.IsNullOrEmpty(_parameters.AccessToken))
 			{
 				accessToken = _parameters.AccessToken;
 			}
-			else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(accessTokenEnvVar)))
+			else if (!String.IsNullOrEmpty(ZenEnvVars.CloudDataCacheAccessToken))
 			{
-				accessToken = Environment.GetEnvironmentVariable(accessTokenEnvVar)!;
+				accessToken = ZenEnvVars.CloudDataCacheAccessToken!;
 			}
 			else
 			{
-				throw new AutomationException("Missing UE-CloudDataCacheAccessToken environment variable; unable to find access token to use.");
+				throw new AutomationException($"Missing {ZenEnvKeys.CloudDataCacheAccessToken} environment variable; unable to find access token to use.");
 			}
 			
 			DirectoryReference baseDir = ResolveDirectory(_parameters.BaseDir);

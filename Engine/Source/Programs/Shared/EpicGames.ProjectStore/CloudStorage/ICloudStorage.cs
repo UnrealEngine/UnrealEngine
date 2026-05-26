@@ -154,6 +154,57 @@ namespace EpicGames.ProjectStore
 	}
 
 	/// <summary>
+	/// Options for how to copy a build
+	/// </summary>
+	public record CloudBuildCloneBuildOptions
+	{
+		/// <summary>
+		/// Override the namespace used for the clone operation
+		/// </summary>
+		public string? NamespaceId { get; set; }
+
+		/// <summary>
+		/// The namespace that the new build should be, optional - will use the same namespace as the build is in if omitted
+		/// </summary>
+		public string? NewBuildNamespace { get; set; }
+
+		/// <summary>
+		/// The bucket used by the new build, optional - will use the same bucket as the build is in if omitted
+		/// </summary>
+		public string? NewBuildBucket { get; set; }
+
+		/// <summary>
+		/// The project name used by the build, retains the value of the old build if not specified. Note that you need to also update the bucket explicitly to match your conventions.
+		/// </summary>
+		public string? NewProject { get; set; }
+
+		/// <summary>
+		/// The platform used by the build, retains the value of the old build if not specified. Note that you need to also update the bucket explicitly to match your conventions.
+		/// </summary>
+		public string? NewPlatform { get; set; }
+
+		/// <summary>
+		/// The branch name used by the build, retains the value of the old build if not specified. Note that you need to also update the bucket explicitly to match your conventions.
+		/// </summary>
+		public string? NewBranch { get; set; }
+
+		/// <summary>
+		/// The type used by the build, retains the value of the old build if not specified. Note that you need to also update the bucket explicitly to match your conventions.
+		/// </summary>
+		public string? NewType { get; set; }
+
+		/// <summary>
+		/// Set to opt out of http upgrade - needed if using http2 without TLS
+		/// </summary>
+		public bool AssumeHttp2 { get; set; }
+
+		/// <summary>
+		/// List of build parts are that copied, use * to copy all of them. If omitted then all parts are copied.
+		/// </summary>
+		public IReadOnlyCollection<string>? IncludedBuildParts { get; set; }
+	}
+
+	/// <summary>
 	/// Per command overrides of common options
 	/// </summary>
 	public record CloudBuildOptionsOverride
@@ -456,6 +507,17 @@ namespace EpicGames.ProjectStore
 		/// <param name="cancellationToken"></param>
 		/// <returns></returns>
 		Task ImportSnapshotAsync(string localFileName, string localRootPath, string engineDir, string cookedPlatformDir, bool forceImport = false, bool asyncImport = false, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Clone a build to another name
+		/// </summary>
+		/// <param name="bucketId">Bucket the build is in</param>
+		/// <param name="buildId">The build you wish to clone</param>
+		/// <param name="cloneOptions">Clone specific options</param>
+		/// <param name="optionsOverride">Cloud build general options</param>
+		/// <param name="cancellationToken">Cancellation token</param>
+		/// <returns></returns>
+		Task CloneBuildAsync(StringId bucketId, CbObjectId buildId, CloudBuildCloneBuildOptions cloneOptions, CloudBuildOptionsOverride optionsOverride, CancellationToken cancellationToken = default);
 	}
 
 	/// <summary>
