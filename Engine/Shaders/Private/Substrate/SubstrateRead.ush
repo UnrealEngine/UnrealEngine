@@ -59,6 +59,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 		float		SSSMFPScale = 1.0f;
 		float		SSSPhaseAnisotropy = 0.0f;
 
+		float		Roughness = GBuffer.Roughness;
 		float		SecondRoughness = 0.0f;
 		float		SecondRoughnessWeight = 0.0f;
 		float		SecondRoughnessAsSimpleClearCoat = 0.0f;
@@ -91,7 +92,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 			const float Scatter = GBuffer.Metallic;
 			const float BackLit = GBuffer.CustomData.b;
 			const bool bComplexTransmittance = ShouldUseHairComplexTransmittance(GBuffer);
-			BSDF = GetSubstrateHairBSDF(GBuffer.BaseColor, Scatter, GBuffer.Specular, GBuffer.Roughness, BackLit, Emissive, bComplexTransmittance, SharedLocalBasisIndex).InlinedBSDF;
+			BSDF = GetSubstrateHairBSDF(GBuffer.BaseColor, Scatter, GBuffer.Specular, Roughness, BackLit, Emissive, bComplexTransmittance, SharedLocalBasisIndex).InlinedBSDF;
 
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_EYE)
@@ -112,7 +113,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 			IrisPlaneNormal = IrisNormal;
 			IrisDistance = GBuffer.StoredMetallic;
 		#endif
-			BSDF = GetSubstrateEyeBSDF(DiffuseAlbedo, F0, GBuffer.Roughness, IrisMask, IrisDistance, IrisNormal, IrisPlaneNormal, SSSProfileID, Emissive, SharedLocalBasisIndex).InlinedBSDF;
+			BSDF = GetSubstrateEyeBSDF(DiffuseAlbedo, F0, Roughness, IrisMask, IrisDistance, IrisNormal, IrisPlaneNormal, SSSProfileID, Emissive, SharedLocalBasisIndex).InlinedBSDF;
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
 		{
@@ -123,7 +124,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 
 			BSDF = GetSubstrateToonBSDF(
 				ToonProfileId,
-				GBuffer.BaseColor, GBuffer.Metallic, GBuffer.Specular, GBuffer.Roughness,
+				GBuffer.BaseColor, GBuffer.Metallic, GBuffer.Specular, Roughness,
 				Emissive,
 				PatternUVs,
 				GBuffer.Anisotropy,
@@ -146,6 +147,15 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				SSSProfileID = ExtractSubsurfaceProfileInt(GBuffer);
 				SSSMFPScale = GBuffer.CustomData.a;
 				SSSPhaseAnisotropy = 0.93f;
+
+				if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
+				{
+				#if SUBSTRATE_GBUFFER_FORMAT == 0 && !FORWARD_SHADING // To match legacy GetProfileDualSpecular
+					// Evaluate dual specular roughnesses into secondary SecondRoughness Slab parameters.
+					GetSubsurfaceProfileDualSpecular(SSSProfileID, Roughness, SSSMFPScale, Roughness, SecondRoughness, SecondRoughnessWeight);
+					SecondRoughnessAsSimpleClearCoat = 0.0f; 
+				#endif
+				}
 			}
 			else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE)
 			{
@@ -187,7 +197,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				Footprint,
 				GBuffer.WorldNormal,
 				DiffuseAlbedo, F0, F90,
-				GBuffer.Roughness, GBuffer.Anisotropy,
+				Roughness, GBuffer.Anisotropy,
 				SSSProfileID, true /*bSupportDefaultSSSProfile*/, SSSMFP, SSSMFPScale, SSSPhaseAnisotropy, SSSType,
 				Emissive,
 				SecondRoughness, SecondRoughnessWeight, SecondRoughnessAsSimpleClearCoat,

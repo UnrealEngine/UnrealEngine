@@ -1611,8 +1611,17 @@ FSubstrateData InternalGetSubstrateSlabBSDF(
 	// Derive roughness and haziness from profile data
 	if (!SUBSTRATE_FASTPATH && SSSType == SSS_TYPE_DIFFUSION_PROFILE)
 	{
-		// Average roughness for dual specular.
+	#if SUBSTRATE_GBUFFER_FORMAT == 1
+		// Adaptive GBuffer: Evaluate dual specular roughnesses and store as roughness & haziness parameters.
 		GetSubsurfaceProfileDualSpecular(SSSProfileID, Roughness, SSSMFPScale, Roughness, Haziness.Roughness, Haziness.Weight);
+	#else
+		// For the legacy gbuffer path, we load the GBuffer and convert it to a BSDF by calling InternalGetSubstrateSlabBSDF from SubstrateReadGBufferBSDF.
+		// But we cannot load any haziness from that limited GBuffer. We still need to recover the haziness parameters for dual specular used with Subsurface Profile shading model.
+		// We do this by using the SecondRoughness input parameters.
+		Haziness.Roughness = SecondRoughness;
+		Haziness.Weight = SecondRoughnessWeight;
+		Haziness.bSimpleClearCoat = SecondRoughnessAsSimpleClearCoat > 0.0f;
+	#endif
 
 		SSSMFP = GetSubsurfaceProfileMFPInCm(SSSProfileID).xyz * SSSMFPScale;
 	}
@@ -3964,19 +3973,7 @@ float SubstrateGetBSDFRoughness(in FSubstrateBSDF BSDF)
 {
 	switch (BSDF_GETTYPE(BSDF))
 	{
-	case SUBSTRATE_BSDF_TYPE_SLAB:
-		{
-			float Out = SLAB_ROUGHNESS(BSDF);
-			// In order to match legacy behavior in DebugViewMode and other places, this function should return the original roughness value for SSS Profile material.
-			// For simplicity, and clarity, we prefer to display the true primary roughness. Secondary specular roughness could be displayed with addition view mode if needed
-			#if 0
-			if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE)
-			{
-				Out = GetSubsurfaceProfileOriginalRoughness(SLAB_SSSPROFILEID(BSDF), Out, SLAB_SSSPROFILERADIUSSCALE(BSDF));
-			}
-			#endif
-			return Out;
-		}
+	case SUBSTRATE_BSDF_TYPE_SLAB:				return SLAB_ROUGHNESS(BSDF);
 	case SUBSTRATE_BSDF_TYPE_HAIR:				return HAIR_ROUGHNESS(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE:				return EYE_ROUGHNESS(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_ROUGHNESS(BSDF);

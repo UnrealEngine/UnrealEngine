@@ -1121,7 +1121,7 @@ FExportResult SubstrateMaterialExportOut(
 			Out.WorldNormal				= N;
 			Out.EmissiveLuminance		= BSDF_GETEMISSIVE(CurrentBSDF)				* CurrentBSDF.LuminanceWeightV;
 			Out.Specular				= SubstrateGetBSDFSpecular(CurrentBSDF);
-			Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);
+			Out.Roughness				= SubstrateGetBSDFRoughness(CurrentBSDF);	// When using the adaptive GBuffer, this exported roughness can be roughness modified by the dual specular from a SubsurfaceProfile shading model.
 			Out.Anisotropy				= SubstrateGetBSDFAnisotropy(CurrentBSDF);
 			Out.Metallic				= SubstrateGetBSDFMetallic(CurrentBSDF);
 			Out.Opacity 				= SubstrateGetBSDFOpacity(CurrentBSDF);
@@ -1212,10 +1212,6 @@ FExportResult SubstrateMaterialExportOut(
 #if MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
 				if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)  // Thin and not thin, Subsurface and TwoSided Foliage
 			{
-				// Roughness has been modify when calling GetSubstrateSlabBSDF(), but expending SSS Profile roughness
-				// Revert roughness to its original average value to get correct result
-				Out.Roughness = GetSubsurfaceProfileOriginalRoughness(SLAB_SSSPROFILEID(CurrentBSDF), Out.Roughness, SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF));
-
 				Out.SubsurfaceProfileRadiusScale = SLAB_SSSPROFILERADIUSSCALE(CurrentBSDF);
 				Out.CustomData.rgb = EncodeSubsurfaceProfile(Out.SubsurfaceProfileIDFloat);
 				Out.CustomData.a   = Out.SubsurfaceProfileRadiusScale;
