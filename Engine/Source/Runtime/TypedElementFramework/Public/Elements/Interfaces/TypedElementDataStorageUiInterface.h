@@ -404,6 +404,16 @@ namespace UE::Editor::DataStorage
 		using WidgetCreatedCallback = TFunctionRef<void(const TSharedRef<SWidget>& NewWidget, UE::Editor::DataStorage::RowHandle Row)>;
 		using WidgetConstructionCallback = TFunctionRef<bool(FWidgetConstructorPtr, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)>;
 		using WidgetPurposeCallback = TFunctionRef<void(FName, EPurposeType, const FText&)>;
+
+		/**
+		 * Fired after the widget row is created but before the widget itself is constructed. 
+		 * Use this hook to add extra columns needed to configure the resulting widget. 
+		 * The constructor is exposed so callers can inspect its declared additional columns before deciding what to add.
+		 */
+		using WidgetRowConfigureCallback = TFunctionRef<void(
+			const FTypedElementWidgetConstructor& Constructor,
+			RowHandle WidgetRow,
+			TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)>;
 		using PropertySorterConstructorCallback = 
 			TFunction<TSharedPtr<const FColumnSorterInterface>(TWeakObjectPtr<const UScriptStruct> ColumnType, const FProperty& Property)>;
 		using PropertySearcherConstructorCallback = 
@@ -539,7 +549,19 @@ namespace UE::Editor::DataStorage
 		 */
 		virtual void CreateWidgetConstructors(RowHandle PurposeRow, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
 			const FMetaDataView& Arguments, const WidgetConstructionCallback& Callback) = 0;
-	
+
+		/**
+		 * Convenience overload that finds widget constructors matching the columns already present on TargetRow, using the provided MatchApproach.
+		 * The purpose's parent chain is traversed for any unmatched columns.
+		 * The provided arguments will be used to configure the constructor.
+		 */
+		virtual void CreateWidgetConstructors(
+			RowHandle PurposeRow,
+			EMatchApproach MatchApproach,
+			RowHandle TargetRow,
+			const FMetaDataView& Arguments,
+			const WidgetConstructionCallback& Callback) = 0;
+
 		/**
 		 * Creates all the widgets registered under the provided purpose. This may be a large number of widgets for a wide name
 		 * or exactly one when the exact name of the widget is registered. Arguments can be provided, but widgets are free
@@ -549,9 +571,59 @@ namespace UE::Editor::DataStorage
 		 */
 		virtual void ConstructWidgets(RowHandle PurposeRow, const FMetaDataView& Arguments,
 			const WidgetCreatedCallback& ConstructionCallback) = 0;
-	
-		/** 
-		 * Creates a single widget using the provided constructor. 
+
+		/**
+		 * Convenience overload that constructs a single widget for the columns already present on TargetRow.
+		 *
+		 * Implementations gather TargetRow's columns, find a matching factory registered under PurposeRow using the provided
+		 * MatchApproach, create a widget row populated with FTypedElementRowReferenceColumn referencing TargetRow, and construct
+		 * the widget. Returns the constructed widget, or an invalid pointer when no factory matched.
+		 */
+		virtual TSharedPtr<SWidget> ConstructWidget(
+			RowHandle PurposeRow,
+			EMatchApproach MatchApproach,
+			RowHandle TargetRow,
+			const FMetaDataView& Arguments) = 0;
+
+		/**
+		 * Configure-hook variant of the convenience ConstructWidget overload. ConfigureWidgetRow fires after the widget row
+		 * is created (with FTypedElementRowReferenceColumn already set) and before the widget is constructed, allowing callers
+		 * to add extra columns required to configure the widget. Callers can also capture the widget row handle and matched
+		 * columns from the configure hook if needed downstream.
+		 */
+		virtual TSharedPtr<SWidget> ConstructWidget(
+			RowHandle PurposeRow,
+			EMatchApproach MatchApproach,
+			RowHandle TargetRow,
+			const FMetaDataView& Arguments,
+			const WidgetRowConfigureCallback& ConfigureWidgetRow) = 0;
+
+		/**
+		 * Multi-widget variant of the TargetRow ConstructWidget overload. Constructs every widget whose factory matches the
+		 * columns present on TargetRow, using the provided MatchApproach. For each constructed widget, ConstructionCallback
+		 * is invoked with the widget and its widget row.
+		 */
+		virtual void ConstructWidgets(
+			RowHandle PurposeRow,
+			EMatchApproach MatchApproach,
+			RowHandle TargetRow,
+			const FMetaDataView& Arguments,
+			const WidgetCreatedCallback& ConstructionCallback) = 0;
+
+		/**
+		 * Configure-hook variant of the multi-widget TargetRow ConstructWidgets overload. ConfigureWidgetRow fires after each
+		 * widget row is created (with FTypedElementRowReferenceColumn already set) and before the widget is constructed.
+		 */
+		virtual void ConstructWidgets(
+			RowHandle PurposeRow,
+			EMatchApproach MatchApproach,
+			RowHandle TargetRow,
+			const FMetaDataView& Arguments,
+			const WidgetRowConfigureCallback& ConfigureWidgetRow,
+			const WidgetCreatedCallback& ConstructionCallback) = 0;
+
+		/**
+		 * Creates a single widget using the provided constructor.
 		 * The provided row will be used to store the widget information on. If columns have already been added to the row, the 
 		 * constructor is free to use that to configure the widget. Arguments are used by the constructor to configure the widget.
 		 */

@@ -506,6 +506,23 @@ void UEditorDataStorageUi::CreateWidgetConstructors(UE::Editor::DataStorage::Row
 	}
 }
 
+void UEditorDataStorageUi::CreateWidgetConstructors(
+	UE::Editor::DataStorage::RowHandle PurposeRow,
+	EMatchApproach MatchApproach,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetConstructionCallback& Callback)
+{
+	TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+	Storage->ListColumns(TargetRow,
+		[&Columns](const UScriptStruct& ColumnType)
+		{
+			Columns.Add(&ColumnType);
+		});
+
+	CreateWidgetConstructors(PurposeRow, MatchApproach, Columns, Arguments, Callback);
+}
+
 void UEditorDataStorageUi::ConstructWidgets(UE::Editor::DataStorage::RowHandle PurposeRow, const UE::Editor::DataStorage::FMetaDataView& Arguments,
 	const WidgetCreatedCallback& ConstructionCallback)
 {
@@ -604,6 +621,131 @@ void UEditorDataStorageUi::CreateWidgetInstance(const UScriptStruct* Constructor
 	{
 		checkf(false, TEXT("Remaining memory is too small to create a widget constructor from a description."));
 	}
+}
+
+TSharedPtr<SWidget> UEditorDataStorageUi::ConstructWidget(
+	UE::Editor::DataStorage::RowHandle PurposeRow,
+	EMatchApproach MatchApproach,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	auto NoConfigure = [](
+		const FTypedElementWidgetConstructor& /*Constructor*/,
+		UE::Editor::DataStorage::RowHandle /*WidgetRow*/,
+		TConstArrayView<TWeakObjectPtr<const UScriptStruct>> /*MatchedColumns*/) {};
+	return ConstructWidget(PurposeRow, MatchApproach, TargetRow, Arguments, NoConfigure);
+}
+
+TSharedPtr<SWidget> UEditorDataStorageUi::ConstructWidget(
+	UE::Editor::DataStorage::RowHandle PurposeRow,
+	EMatchApproach MatchApproach,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetRowConfigureCallback& ConfigureWidgetRow)
+{
+	TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+	Storage->ListColumns(TargetRow,
+		[&Columns](const UScriptStruct& ColumnType)
+		{
+			Columns.Add(&ColumnType);
+		});
+
+	const UE::Editor::DataStorage::TableHandle LocalWidgetTable = WidgetTable;
+	TSharedPtr<SWidget> ConstructedWidget;
+
+	CreateWidgetConstructors(PurposeRow, MatchApproach, Columns, Arguments,
+		[this, TargetRow, LocalWidgetTable, &Arguments, &ConfigureWidgetRow, &ConstructedWidget](
+			FWidgetConstructorPtr Constructor,
+			TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns) -> bool
+		{
+			if (!Constructor.IsValid())
+			{
+				return true;
+			}
+
+			const UE::Editor::DataStorage::RowHandle WidgetRow = Storage->AddRow(LocalWidgetTable);
+			if (!Storage->IsRowAvailable(WidgetRow))
+			{
+				return true;
+			}
+
+			Storage->AddColumn(WidgetRow, FTypedElementRowReferenceColumn{ .Row = TargetRow });
+			ConfigureWidgetRow(*Constructor, WidgetRow, MatchedColumns);
+
+			if (TSharedPtr<SWidget> Widget = ConstructWidget(WidgetRow, *Constructor, Arguments))
+			{
+				ConstructedWidget = MoveTemp(Widget);
+				// Stop after first match
+				return false;
+			}
+
+			Storage->RemoveRow(WidgetRow);
+			return true;
+		});
+
+	return ConstructedWidget;
+}
+
+void UEditorDataStorageUi::ConstructWidgets(
+	UE::Editor::DataStorage::RowHandle PurposeRow,
+	EMatchApproach MatchApproach,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetCreatedCallback& ConstructionCallback)
+{
+	auto NoConfigure = [](
+		const FTypedElementWidgetConstructor& /*Constructor*/,
+		UE::Editor::DataStorage::RowHandle /*WidgetRow*/,
+		TConstArrayView<TWeakObjectPtr<const UScriptStruct>> /*MatchedColumns*/) {};
+	ConstructWidgets(PurposeRow, MatchApproach, TargetRow, Arguments, NoConfigure, ConstructionCallback);
+}
+
+void UEditorDataStorageUi::ConstructWidgets(
+	UE::Editor::DataStorage::RowHandle PurposeRow,
+	EMatchApproach MatchApproach,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments,
+	const WidgetRowConfigureCallback& ConfigureWidgetRow,
+	const WidgetCreatedCallback& ConstructionCallback)
+{
+	TArray<TWeakObjectPtr<const UScriptStruct>> Columns;
+	Storage->ListColumns(TargetRow,
+		[&Columns](const UScriptStruct& ColumnType)
+		{
+			Columns.Add(&ColumnType);
+		});
+
+	const UE::Editor::DataStorage::TableHandle LocalWidgetTable = WidgetTable;
+
+	CreateWidgetConstructors(PurposeRow, MatchApproach, Columns, Arguments,
+		[this, TargetRow, LocalWidgetTable, &Arguments, &ConfigureWidgetRow, &ConstructionCallback](
+			FWidgetConstructorPtr Constructor,
+			TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns) -> bool
+		{
+			if (!Constructor.IsValid())
+			{
+				return true;
+			}
+
+			const UE::Editor::DataStorage::RowHandle WidgetRow = Storage->AddRow(LocalWidgetTable);
+			if (!Storage->IsRowAvailable(WidgetRow))
+			{
+				return true;
+			}
+
+			Storage->AddColumn(WidgetRow, FTypedElementRowReferenceColumn{ .Row = TargetRow });
+			ConfigureWidgetRow(*Constructor, WidgetRow, MatchedColumns);
+
+			if (TSharedPtr<SWidget> Widget = ConstructWidget(WidgetRow, *Constructor, Arguments))
+			{
+				ConstructionCallback(Widget.ToSharedRef(), WidgetRow);
+			}
+			else
+			{
+				Storage->RemoveRow(WidgetRow);
+			}
+			return true;
+		});
 }
 
 TSharedPtr<SWidget> UEditorDataStorageUi::ConstructWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
