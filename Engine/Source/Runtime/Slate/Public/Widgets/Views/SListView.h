@@ -2288,12 +2288,7 @@ protected:
 				PendingScrollContextWidget.Reset();
 
 				const FGeometry& WidgetGeo = ClippedWidget->GetCachedGeometry();
-				FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-				FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
-				FTableViewDimensions ListStart(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-				FTableViewDimensions ListEnd(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
-
-				const float ScrollDelta = ComputeScrollDeltaForAlignment(WidgetStart, WidgetEnd, ListStart, ListEnd);
+				const float ScrollDelta = ComputeScrollDeltaForAlignment(ListViewGeometry, WidgetGeo);
 				if (ScrollDelta != 0.f)
 				{
 					this->ScrollBy(ListViewGeometry, ScrollDelta, EAllowOverscroll::No);
@@ -2337,31 +2332,7 @@ protected:
 					if (TSharedPtr<ITableRow> TableRow = WidgetFromItem(Items[IndexOfItem]))
 					{
 						const FGeometry& WidgetGeo = TableRow->AsWidget()->GetCachedGeometry();
-						FTableViewDimensions WidgetStart(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-						FTableViewDimensions WidgetEnd(this->Orientation, WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
-						FTableViewDimensions ListStart(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D::ZeroVector));
-						FTableViewDimensions ListEnd(this->Orientation, ListViewGeometry.GetAbsolutePositionAtCoordinates(FVector2D(1.f, 1.f)));
-
-						float ScrollDelta = 0.f;
-						switch (ScrollIntoViewAlignment)
-						{
-						case EScrollIntoViewAlignment::IntoView:
-							if (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis)
-								ScrollDelta = WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
-							else if (WidgetStart.ScrollAxis < ListStart.ScrollAxis)
-								ScrollDelta = WidgetStart.ScrollAxis - ListStart.ScrollAxis;
-							break;
-						case EScrollIntoViewAlignment::CenterAligned:
-							ScrollDelta = ((WidgetStart.ScrollAxis + WidgetEnd.ScrollAxis) * 0.5f)
-								- ((ListStart.ScrollAxis + ListEnd.ScrollAxis) * 0.5f);
-							break;
-						case EScrollIntoViewAlignment::TopOrLeft:
-							ScrollDelta = WidgetStart.ScrollAxis - ListStart.ScrollAxis;
-							break;
-						case EScrollIntoViewAlignment::BottomOrRight:
-							ScrollDelta = WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
-							break;
-						}
+						const float ScrollDelta = ComputeScrollDeltaForAlignment(ListViewGeometry, WidgetGeo);
 
 						if (ScrollDelta != 0.f)
 						{
@@ -2394,8 +2365,14 @@ protected:
 						switch (ScrollIntoViewAlignment)
 						{
 						case EScrollIntoViewAlignment::CenterAligned:
-							// Center the list view on the item in question.
-							NewScrollOffset -= (NumLiveWidgets / 2.0);
+							if (bTargetNotGeneratedForNav && IndexOfItem > MaxDisplayedIndex)
+							{
+								NewScrollOffset -= (NumLiveWidgets - 1.0);
+							}
+							else
+							{
+								NewScrollOffset -= (NumLiveWidgets / 2.0);
+							}
 							break;
 
 						case EScrollIntoViewAlignment::IntoView:
@@ -3073,34 +3050,66 @@ void SyncSelectorItemFromFocusPath(const FWidgetPath& InWidgetPath, uint32 UserI
 	}
 }
 
-/** Pixel scroll delta required to honor ScrollIntoViewAlignment for a widget within the viewport. */
+/** Pixel scroll delta in list-local space required to honor ScrollIntoViewAlignment. */
 float ComputeScrollDeltaForAlignment(
-	const FTableViewDimensions& WidgetStart,
-	const FTableViewDimensions& WidgetEnd,
-	const FTableViewDimensions& ListStart,
-	const FTableViewDimensions& ListEnd) const
+	const FGeometry& ListGeo,
+	const FGeometry& WidgetGeo) const
 {
+	const FVector2f WidgetStartLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(0.f, 0.f)));
+	const FVector2f WidgetEndLocal = ListGeo.AbsoluteToLocal(WidgetGeo.GetAbsolutePositionAtCoordinates(FVector2f(1.f, 1.f)));
+	const float ListSizeOnScrollAxis = (Orientation == Orient_Vertical) ? ListGeo.GetLocalSize().Y : ListGeo.GetLocalSize().X;
+	const float WidgetStart = (Orientation == Orient_Vertical) ? WidgetStartLocal.Y : WidgetStartLocal.X;
+	const float WidgetEnd = (Orientation == Orient_Vertical) ? WidgetEndLocal.Y : WidgetEndLocal.X;
+	const float ListStart = 0.f;
+	const float ListEnd = ListSizeOnScrollAxis;
+	const float TopAlignDelta = WidgetStart - ListStart;
+
+	float ScrollDelta = 0.f;
 	switch (ScrollIntoViewAlignment)
 	{
 	case EScrollIntoViewAlignment::IntoView:
-		if (WidgetEnd.ScrollAxis > ListEnd.ScrollAxis)
+		if (WidgetEnd > ListEnd)
 		{
-			return WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
+			ScrollDelta = WidgetEnd - ListEnd;
 		}
-		if (WidgetStart.ScrollAxis < ListStart.ScrollAxis)
+		else if (WidgetStart < ListStart)
 		{
-			return WidgetStart.ScrollAxis - ListStart.ScrollAxis;
+			ScrollDelta = WidgetStart - ListStart;
 		}
-		return 0.f;
+		if (ScrollDelta > 0.f)
+		{
+			ScrollDelta = FMath::Min(ScrollDelta, FMath::Max(0.f, WidgetStart - ListStart));
+		}
+		else if (ScrollDelta < 0.f)
+		{
+			ScrollDelta = FMath::Max(ScrollDelta, FMath::Min(0.f, WidgetEnd - ListEnd));
+		}
+		break;
 	case EScrollIntoViewAlignment::CenterAligned:
-		return ((WidgetStart.ScrollAxis + WidgetEnd.ScrollAxis) * 0.5f)
-			- ((ListStart.ScrollAxis + ListEnd.ScrollAxis) * 0.5f);
+		if ((WidgetEnd - WidgetStart) > ListSizeOnScrollAxis)
+		{
+			ScrollDelta = TopAlignDelta;
+		}
+		else
+		{
+			ScrollDelta = ((WidgetStart + WidgetEnd) * 0.5f) - (ListSizeOnScrollAxis * 0.5f);
+		}
+		break;
 	case EScrollIntoViewAlignment::TopOrLeft:
-		return WidgetStart.ScrollAxis - ListStart.ScrollAxis;
+		ScrollDelta = TopAlignDelta;
+		break;
 	case EScrollIntoViewAlignment::BottomOrRight:
-		return WidgetEnd.ScrollAxis - ListEnd.ScrollAxis;
+		ScrollDelta = WidgetEnd - ListEnd;
+		break;
+	default:
+		break;
 	}
-	return 0.f;
+
+	if ((WidgetStart - ScrollDelta) < ListStart)
+	{
+		ScrollDelta = TopAlignDelta;
+	}
+	return ScrollDelta;
 }
 
 /**

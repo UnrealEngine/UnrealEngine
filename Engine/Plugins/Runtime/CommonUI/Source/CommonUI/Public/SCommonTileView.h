@@ -229,13 +229,20 @@ public:
 							BoundaryArranged,
 							InNavigationEvent.GetUserIndex()))
 						{
-							// Route to the intra-entry target without advancing selection.
-							IntraEntrySourceWidget.Reset();
-							FSlateApplication::Get().SetUserFocus(
-								InNavigationEvent.GetUserIndex(),
-								IntraEntryTarget.ToSharedRef(),
-								EFocusCause::Navigation);
-							return FNavigationReply::Explicit(nullptr);
+							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
+							const FSlateRect ChildRect = IntraEntryTarget->GetCachedGeometry().GetRenderBoundingRect();
+							const bool bFullyVisible = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom && ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
+
+							if (bFullyVisible)
+							{
+								// Route to the intra-entry target without advancing selection.
+								IntraEntrySourceWidget.Reset();
+								FSlateApplication::Get().SetUserFocus(
+									InNavigationEvent.GetUserIndex(),
+									IntraEntryTarget.ToSharedRef(),
+									EFocusCause::Navigation);
+								return FNavigationReply::Explicit(nullptr);
+							}
 						}
 					}
 				}
@@ -329,10 +336,9 @@ public:
 							BoundaryArranged,
 							InNavigationEvent.GetUserIndex()))
 						{
-							const FSlateRect ListRect  = this->GetCachedGeometry().GetRenderBoundingRect();
+							const FSlateRect ListRect = this->GetCachedGeometry().GetRenderBoundingRect();
 							const FSlateRect ChildRect = ProximateChild->GetCachedGeometry().GetRenderBoundingRect();
-							const bool bFullyVisible   = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom &&
-							                             ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
+							const bool bFullyVisible = ChildRect.Top >= ListRect.Top && ChildRect.Bottom <= ListRect.Bottom && ChildRect.Left >= ListRect.Left && ChildRect.Right <= ListRect.Right;
 
 							if (bFullyVisible)
 							{
@@ -347,36 +353,13 @@ public:
 							}
 							else
 							{
-								// Apply the configured alignment to the focused tile's rect, not the row's.
-								const FTableViewDimensions ChildStartDims(this->Orientation, FVector2D(ChildRect.Left, ChildRect.Top));
-								const FTableViewDimensions ChildEndDims(this->Orientation, FVector2D(ChildRect.Right, ChildRect.Bottom));
-								const FTableViewDimensions ListStartDims(this->Orientation, FVector2D(ListRect.Left, ListRect.Top));
-								const FTableViewDimensions ListEndDims(this->Orientation, FVector2D(ListRect.Right, ListRect.Bottom));
-
-								float ScrollDelta = 0.f;
-								switch (this->ScrollIntoViewAlignment)
-								{
-								case EScrollIntoViewAlignment::IntoView:
-									if (ChildEndDims.ScrollAxis > ListEndDims.ScrollAxis)
-										ScrollDelta = ChildEndDims.ScrollAxis - ListEndDims.ScrollAxis;
-									else if (ChildStartDims.ScrollAxis < ListStartDims.ScrollAxis)
-										ScrollDelta = ChildStartDims.ScrollAxis - ListStartDims.ScrollAxis;
-									break;
-								case EScrollIntoViewAlignment::CenterAligned:
-									ScrollDelta = ((ChildStartDims.ScrollAxis + ChildEndDims.ScrollAxis) * 0.5f)
-										- ((ListStartDims.ScrollAxis + ListEndDims.ScrollAxis) * 0.5f);
-									break;
-								case EScrollIntoViewAlignment::TopOrLeft:
-									ScrollDelta = ChildStartDims.ScrollAxis - ListStartDims.ScrollAxis;
-									break;
-								case EScrollIntoViewAlignment::BottomOrRight:
-									ScrollDelta = ChildEndDims.ScrollAxis - ListEndDims.ScrollAxis;
-									break;
-								}
+								const FGeometry& ListGeo = this->GetCachedGeometry();
+								const FGeometry& ChildGeo = ProximateChild->GetCachedGeometry();
+								const float ScrollDelta = this->ComputeScrollDeltaForAlignment(ListGeo, ChildGeo);
 
 								if (ScrollDelta != 0.f)
 								{
-									this->ScrollBy(this->GetCachedGeometry(), ScrollDelta, EAllowOverscroll::No);
+									this->ScrollBy(ListGeo, ScrollDelta, EAllowOverscroll::No);
 								}
 
 								// Focus before clearing the navigate flag so the OnFocusChanging clip-scroll early-returns.
