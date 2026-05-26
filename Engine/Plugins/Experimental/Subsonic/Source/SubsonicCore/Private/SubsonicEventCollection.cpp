@@ -257,15 +257,20 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEvent::Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle, const FSubsonicParameterStore& InParameters) const
 	{
-		checkf(InExecutor.GetCollection() && InExecutor.GetCollection()->GetCollectionId() == InHandle.Collection.CollectionId,
+		const Core::FSubsonicEventCollectionDefinition* CollectionDef = InExecutor.GetCollection();
+		checkf(CollectionDef && CollectionDef->GetCollectionId() == InHandle.Collection.CollectionId,
 			TEXT("Invalid execution context: executor Collection must be valid and Id must match that of the given event handle"));
 
-		// Layer parameter scopes most-specific-wins: event-asset defaults < executor-scope
-		// overrides < trigger-time overrides. MergeFrom is an early-exit no-op on empty
-		// stores, so the common case where no overrides are supplied stays cheap.
-		FSubsonicParameterStore EffectiveParameters = Parameters;
-		EffectiveParameters.MergeFrom(InExecutor.GetParameters());
-		EffectiveParameters.MergeFrom(InParameters);
+		FExecutorContext ExecContext
+		{
+			.ParameterStores =
+			{
+				&InParameters,
+				&Parameters,
+				&InExecutor.GetParameters(),
+				&CollectionDef->GetParameters()
+			}
+		};
 
 		FActionHandle ActionHandle { .Event = InHandle };
 		for (int32 Index = 0; Index < ActionCollection.Num(); ++Index)
@@ -275,7 +280,8 @@ namespace UE::Subsonic::Core
 			TConstStructView<FSubsonicEventActionBase> Action = ActionCollection[Index].Action;
 			if (const FSubsonicEventActionBase* ActionPtr = Action.GetPtr())
 			{
-				ActionPtr->Execute(InExecutor, ActionHandle, EffectiveParameters);
+				ExecContext.ActionScriptStruct = Action.GetScriptStruct();
+				ActionPtr->Execute(InExecutor, ActionHandle, ExecContext);
 			}
 			else
 			{

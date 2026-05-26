@@ -32,7 +32,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_DelayEvent() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
@@ -40,7 +40,7 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 		// Identifier used to cancel or replace delay in progress.
-		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action")
+		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action", meta = (NoBinding))
 		FName DelayName;
 
 		// Event to execute after the given delay.
@@ -60,7 +60,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_DelayEvent_Cancel() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
@@ -68,7 +68,7 @@ namespace UE::Subsonic
 #endif // WITH_EDITOR
 
 		// Identifier of the delay to cancel. Must match the DelayName on the corresponding Delay Event action.
-		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action")
+		UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Action", meta = (NoBinding))
 		FName DelayName = "Delay01";
 	};
 } // namespace UE::Subsonic

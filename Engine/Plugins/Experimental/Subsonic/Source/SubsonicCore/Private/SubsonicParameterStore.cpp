@@ -5,14 +5,14 @@
 
 namespace UE::Subsonic
 {
-	bool FSubsonicParameterStore::HasParameter(FName Name) const
+	bool FSubsonicParameterStore::HasParameter(FName SanitizedBagName) const
 	{
-		return FindPropertyDescByName(Name) != nullptr;
+		return FindPropertyDescByName(SanitizedBagName) != nullptr;
 	}
 
-	void FSubsonicParameterStore::RemoveParameter(FName Name)
+	void FSubsonicParameterStore::RemoveParameter(FName SanitizedBagName)
 	{
-		Parameters.RemovePropertyByName(Name);
+		Parameters.RemovePropertyByName(SanitizedBagName);
 	}
 
 	void FSubsonicParameterStore::Reset()
@@ -40,16 +40,16 @@ namespace UE::Subsonic
 			return;
 		}
 
-		// Ensure all properties from Other exist in this bag, then override their values.
+		// Ensure all properties from Other exist in this bag, then overwrite the values.
 		Parameters.AddProperties(OtherDescs);
 		Parameters.CopyMatchingValuesByName(Other.Parameters);
 	}
 
-	const FPropertyBagPropertyDesc* FSubsonicParameterStore::FindPropertyDescByName(FName Name) const
+	const FPropertyBagPropertyDesc* FSubsonicParameterStore::FindPropertyDescByName(FName SanitizedBagName) const
 	{
 		if (const UPropertyBag* BagStruct = Parameters.GetPropertyBagStruct())
 		{
-			if (const FPropertyBagPropertyDesc* Desc = BagStruct->FindPropertyDescByName(Name))
+			if (const FPropertyBagPropertyDesc* Desc = BagStruct->FindPropertyDescByName(SanitizedBagName))
 			{
 				return Desc;
 			}
@@ -79,25 +79,15 @@ namespace UE::Subsonic
 		return GET_MEMBER_NAME_CHECKED(FSubsonicParameterStore, Parameters);
 	}
 
-	ESubsonicParameterAccess FSubsonicParameterStore::GetParameterAccess(FName Name) const
+	ESubsonicParameterAccess FSubsonicParameterStore::GetParameterAccess(FName SanitizedBagName) const
 	{
-		// FInstancedPropertyBag stores descs (and their FProperty mirrors) under
-		// sanitized names - dots become underscores, so an authored "My.Param"
-		// lives in the bag as "My_Param". Canonicalize on input so callers can
-		// pass either the user-authored name or the FProperty's FName and reach
-		// the same access entry; the map below is always keyed by sanitized form.
-		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(Name);
-		const ESubsonicParameterAccess* FoundAccess = ParameterAccess.Find(SanitizedName);
+		const ESubsonicParameterAccess* FoundAccess = ParameterAccess.Find(SanitizedBagName);
 		return FoundAccess != nullptr ? *FoundAccess : ESubsonicParameterAccess::Private;
 	}
 
-	void FSubsonicParameterStore::SetParameterAccess(FName Name, ESubsonicParameterAccess Access)
+	void FSubsonicParameterStore::SetParameterAccess(FName SanitizedBagName, ESubsonicParameterAccess Access)
 	{
-		// Mirror GetParameterAccess: canonicalize to the bag's sanitized name so
-		// the FindPropertyDescByName lookup hits the desc the bag actually stores
-		// and the map below is keyed identically to what every read path uses.
-		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(Name);
-		if (Parameters.FindPropertyDescByName(SanitizedName) == nullptr)
+		if (Parameters.FindPropertyDescByName(SanitizedBagName) == nullptr)
 		{
 			return;
 		}
@@ -106,11 +96,11 @@ namespace UE::Subsonic
 		// so record only non-default access levels.
 		if (Access == ESubsonicParameterAccess::Private)
 		{
-			ParameterAccess.Remove(SanitizedName);
+			ParameterAccess.Remove(SanitizedBagName);
 		}
 		else
 		{
-			ParameterAccess.Add(SanitizedName, Access);
+			ParameterAccess.Add(SanitizedBagName, Access);
 		}
 	}
 
@@ -138,7 +128,56 @@ namespace UE::Subsonic
 		// incoming property's type. This lets callers treat the store as a "sparse
 		// overlay" without having to pre-seed every slot.
 		Parameters.AddProperty(Name, SourceProperty);
-		return Parameters.SetValue(Name, SourceProperty, SourceContainerAddress);
+
+		// Dispatch by FProperty subclass and forward to the bag's strongly-typed SetValueX setters.
+		if (const FBoolProperty* BoolProp = CastField<FBoolProperty>(SourceProperty))
+		{
+			// FBoolProperty handles native-bool / bitfield variants internally;
+			// always go through GetPropertyValue rather than reinterpreting the
+			// raw byte.
+			return Parameters.SetValueBool(Name, BoolProp->GetPropertyValue(SourceContainerAddress));
+		}
+		if (CastField<FByteProperty>(SourceProperty))
+		{
+			return Parameters.SetValueByte(Name, *static_cast<const uint8*>(SourceContainerAddress));
+		}
+		if (CastField<FIntProperty>(SourceProperty))
+		{
+			return Parameters.SetValueInt32(Name, *static_cast<const int32*>(SourceContainerAddress));
+		}
+		if (CastField<FInt64Property>(SourceProperty))
+		{
+			return Parameters.SetValueInt64(Name, *static_cast<const int64*>(SourceContainerAddress));
+		}
+		if (CastField<FFloatProperty>(SourceProperty))
+		{
+			return Parameters.SetValueFloat(Name, *static_cast<const float*>(SourceContainerAddress));
+		}
+		if (CastField<FDoubleProperty>(SourceProperty))
+		{
+			return Parameters.SetValueDouble(Name, *static_cast<const double*>(SourceContainerAddress));
+		}
+		if (CastField<FNameProperty>(SourceProperty))
+		{
+			return Parameters.SetValueName(Name, *static_cast<const FName*>(SourceContainerAddress));
+		}
+		if (CastField<FStrProperty>(SourceProperty))
+		{
+			return Parameters.SetValueString(Name, *static_cast<const FString*>(SourceContainerAddress));
+		}
+		if (const FObjectProperty* ObjectProp = CastField<FObjectProperty>(SourceProperty))
+		{
+			// Covers FObjectProperty and FClassProperty (the latter derives from
+			// FObjectProperty). The bag's SetValueObject accepts UClass* through
+			// UObject* implicit conversion when the slot type is Class.
+			return Parameters.SetValueObject(Name, ObjectProp->GetObjectPropertyValue(SourceContainerAddress));
+		}
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(SourceProperty))
+		{
+			return Parameters.SetValueStruct(Name, FConstStructView(StructProp->Struct, static_cast<const uint8*>(SourceContainerAddress)));
+		}
+
+		return EPropertyBagResult::TypeMismatch;
 	}
 
 	bool FSubsonicParameterStore::Serialize(FArchive& Ar)

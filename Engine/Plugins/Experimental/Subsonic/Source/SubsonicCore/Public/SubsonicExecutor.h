@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
@@ -93,9 +94,23 @@ namespace UE::Subsonic::Core
 		FSubsonicParameterStore Parameters;
 	};
 
+	struct FExecutorContext
+	{
+		// Ordered parameter store pointers, most-specific-first. Action code
+		// resolves named parameters via FSubsonicEventActionBase::GetParameter,
+		// which iterates this array -- callers should not depend on which scope
+		// a given value came from.
+		TArray<const FSubsonicParameterStore*> ParameterStores;
+
+		// UScriptStruct of the action currently being dispatched. Updated by
+		// FSubsonicEvent::Execute per loop iteration; consumed by GetParameter
+		// for the parent-action UPROPERTY fallback via BindingUtils::ResolvePropertyByPath.
+		const UScriptStruct* ActionScriptStruct = nullptr;
+	};
+
 	// Key consisting of executor ID and Audio DeviceId (holds CollectionHandle in builds with logging
 	// enabled for debugging). Provides easily readable, hashable key while not providing direct executor 
-	// ccess, enabling subscribers to organize data based in hashed executor scope related to execution context.
+	// access, enabling subscribers to organize data based in hashed executor scope related to execution context.
 	struct FExecutorScopeKey
 	{
 		uint32 ExecutorId = FSubsonicExecutor::GetInvalidId();

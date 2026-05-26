@@ -37,29 +37,32 @@ namespace UE::Subsonic
 	{
 		GENERATED_BODY()
 
-		UE_API bool HasParameter(FName Name) const;
-		UE_API void RemoveParameter(FName Name);
+		// Returns true if the bag contains a property under SanitizedBagName.
+		UE_API bool HasParameter(FName SanitizedBagName) const;
+
+		// Removes the property stored under SanitizedBagName from the bag.
+		UE_API void RemoveParameter(FName SanitizedBagName);
+
 		UE_API void Reset();
 		UE_API bool IsEmpty() const;
 
 		UE_API const FInstancedPropertyBag& GetConstParameters() const;
 
-#if WITH_EDITORONLY_DATA
 		UE_API FInstancedPropertyBag& GetParameters();
 
 		UE_API static FName GetParameterAccessPropertyName();
 		UE_API static FName GetParametersPropertyName();
 
-		// Returns the access level for the parameter with the given name. Accepts
-		// either the user-authored parameter name or FInstancedPropertyBag's
-		// sanitized form (so "My.Param" and "My_Param" resolve to the same entry).
-		// Parameters not explicitly tracked default to `Private`.
-		UE_API ESubsonicParameterAccess GetParameterAccess(FName Name) const;
+#if WITH_EDITORONLY_DATA
+		// Returns the access level for the entry stored under the bag's sanitized
+		// property name (FPropertyBagPropertyDesc::Name). Parameters not explicitly
+		// tracked default to `Private`. Callers holding a user-authored parameter
+		// name should pass it through FInstancedPropertyBag::SanitizePropertyName first.
+		UE_API ESubsonicParameterAccess GetParameterAccess(FName SanitizedBagName) const;
 
-		// Sets the access level for the parameter with the given name. See
-		// GetParameterAccess for the name convention. No-ops when the bag does
-		// not contain a property matching the (sanitized) name.
-		UE_API void SetParameterAccess(FName Name, ESubsonicParameterAccess Access);
+		// Sets the access level for the entry stored under SanitizedBagName. No-ops
+		// when the bag does not contain a property matching SanitizedBagName.
+		UE_API void SetParameterAccess(FName SanitizedBagName, ESubsonicParameterAccess Access);
 
 		// Iterates every parameter in the runtime bag, pairing each FPropertyBagPropertyDesc
 		// with its ESubsonicParameterAccess looked up from the editor-only ParameterAccess
@@ -67,12 +70,12 @@ namespace UE::Subsonic
 		UE_API void ForEachParameter(TFunctionRef<void(const FPropertyBagPropertyDesc&, ESubsonicParameterAccess Access)> Func) const;
 #endif // WITH_EDITORONLY_DATA
 
-		// Overlay: properties in Other are added to this store and their values override any
-		// existing values with the same name.
+		// Overlay: each property in Other is added to this store, overriding any
+		// existing value with the same name.
 		UE_API void MergeFrom(const FSubsonicParameterStore& Other);
 
-		// Returns property desc from inner bag.
-		UE_API const FPropertyBagPropertyDesc* FindPropertyDescByName(FName Name) const;
+		// Returns the bag's property descriptor for SanitizedBagName, or nullptr if absent.
+		UE_API const FPropertyBagPropertyDesc* FindPropertyDescByName(FName SanitizedBagName) const;
 
 		// Sets a parameter by name from an arbitrary FProperty + value address.
 		// Adds the property to the bag if it is not already present, using the

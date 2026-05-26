@@ -13,23 +13,35 @@
 
 namespace UE::Subsonic
 {
-	void FSubsonicEventAction_DelayEvent::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
+	void FSubsonicEventAction_DelayEvent::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		if (!EventName.IsValid())
+		using namespace UE::Subsonic::Core;
+
+		static const FName EventNamePropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_DelayEvent, EventName);
+		static const FName DelayPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_DelayEvent, Delay);
+
+		const FGameplayTag* ResolvedEventName = GetParameter<FGameplayTag>(InContext, EventNamePropName);
+		if (!ResolvedEventName || !ResolvedEventName->IsValid())
 		{
 			return;
 		}
 
-		const Core::FExecutorScopeKey ScopeKey(InExecutor);
+		const float* ResolvedDelay = GetParameter<float>(InContext, DelayPropName);
+		if (!ResolvedDelay)
+		{
+			return;
+		}
+
+		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicEventDispatchSubscriber* DispatchSubscriber = FindDeviceSubsystem<USubsonicEventDispatchSubscriber>(ScopeKey))
 		{
-			if (Delay > 0.0f)
+			if (*ResolvedDelay > 0.0f)
 			{
-				DispatchSubscriber->ScheduleDelayedEventByName(ScopeKey, DelayName, EventName.GetTagName(), Delay, InExecutor.AsWeak());
+				DispatchSubscriber->ScheduleDelayedEventByName(ScopeKey, DelayName, ResolvedEventName->GetTagName(), *ResolvedDelay, InExecutor.AsWeak());
 			}
-			else if (!DispatchSubscriber->ExecuteWithCycleGuard(InExecutor, EventName.GetTagName()))
+			else if (!DispatchSubscriber->ExecuteWithCycleGuard(InExecutor, ResolvedEventName->GetTagName()))
 			{
-				UE_LOG(LogSubsonic, Warning, TEXT("Cycle detected: delayed execution of event '%s' caused re-entrant dispatch. Skipping execution."), *EventName.GetTagName().ToString());
+				UE_LOG(LogSubsonic, Warning, TEXT("Cycle detected: delayed execution of event '%s' caused re-entrant dispatch. Skipping execution."), *ResolvedEventName->GetTagName().ToString());
 			}
 		}
 	}
@@ -59,7 +71,7 @@ namespace UE::Subsonic
 	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_DelayEvent_Cancel::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
+	void FSubsonicEventAction_DelayEvent_Cancel::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicEventDispatchSubscriber* DispatchSubscriber = FindDeviceSubsystem<USubsonicEventDispatchSubscriber>(ScopeKey))

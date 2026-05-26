@@ -6,23 +6,19 @@
 #include "NativeGameplayTags.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "StructUtils/StructView.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
 #include "UObject/NameTypes.h"
 
 #include "SubsonicEventCollection.generated.h"
 
-// Forward Declarations
-class FProperty;
-
 #define UE_API SUBSONICCORE_API
 
 namespace UE::Subsonic::Core
 {
-	// Forward Declarations
-	struct FSubsonicExecutor;
-
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Play)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Stop)
@@ -96,7 +92,130 @@ namespace UE::Subsonic::Core
 #endif // WITH_EDITOR
 
 	protected:
-		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle, const FSubsonicParameterStore& InParameters) const { }
+		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle, const FExecutorContext& InContext) const { }
+
+		// Gets pointer to a named parameter of the requested DataType for the action currently executing.
+		// Returns nullptr and ensures if no compatible parameter is found anywhere. Type compatibility
+		// matches BindingUtils::ArePropertiesBindingCompatible.
+		template <typename DataType>
+		const DataType* GetParameter(const FExecutorContext& InContext, FName PropertyName) const
+		{
+			const DataType* ParameterValue = nullptr;
+
+			// Map the action's PropertyName to its bound Subsonic parameter name (if any). Without
+			// a binding, store entries are not consulted at all -- the action's UPROPERTY value
+			// is authoritative.
+			const FName BoundParamName = GetBoundParameterForProperty(PropertyName);
+			if (!BoundParamName.IsNone())
+			{
+				for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
+				{
+					if (Store)
+					{
+						const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(BoundParamName);
+						if (Desc && Desc->CachedProperty
+							&& BindingUtils::IsPropertyCompatibleWithType<DataType>(Desc->CachedProperty))
+						{
+							const FConstStructView BagView = Store->GetConstParameters().GetValue();
+							ParameterValue = Desc->CachedProperty->ContainerPtrToValuePtr<const DataType>(BagView.GetMemory());
+							break;
+						}
+					}
+				}
+			}
+
+			if (!ParameterValue && InContext.ActionScriptStruct)
+			{
+				const BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(this, InContext.ActionScriptStruct, PropertyName);
+
+				if (Resolved.Property && BindingUtils::IsPropertyCompatibleWithType<DataType>(Resolved.Property))
+				{
+					ParameterValue = static_cast<const DataType*>(Resolved.ValueAddress);
+				}
+			}
+
+			ensureAlwaysMsgf(ParameterValue, TEXT("No parameter '%s' of compatible type found on action"), *PropertyName.ToString());
+			return ParameterValue;
+		}
+
+		// Returns a value copy of the parameter at PropertyName, with all applicable sub-bound data applied.
+		template <typename DataType>
+		DataType ResolveParameter(const FExecutorContext& InContext, FName PropertyName) const
+		{
+			DataType Result { };
+
+			if (const DataType* Source = GetParameter<DataType>(InContext, PropertyName))
+			{
+				Result = *Source;
+			}
+
+			if constexpr (requires { DataType::StaticStruct(); })
+			{
+				// Overlay any inner bindings whose target path is nested under PropertyName
+				// (e.g. "Context.SourceParameters.Volume" while resolving "Context.SourceParameters").
+				// The stored binding paths are action-relative, but resolution here happens against
+				// &Result (a DataType copy whose root corresponds to PropertyName on the action);
+				// strip the "PropertyName." prefix from each binding path so the remainder is the
+				// path relative to DataType, then resolve unambiguously via ResolvePropertyByPath.
+				// Bindings outside the prefix target sibling fields and don't apply to this copy.
+				TStringBuilder<256> PrefixBuilder;
+				PropertyName.ToString(PrefixBuilder);
+				PrefixBuilder.AppendChar(TEXT('.'));
+				const FStringView Prefix(PrefixBuilder);
+
+				const FName TopLevelBoundParam = GetBoundParameterForProperty(PropertyName);
+				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : Bindings)
+				{
+					const FName ParamName = BindingPair.Key;
+					if (ParamName == TopLevelBoundParam)
+					{
+						continue; // already applied by the GetParameter step above
+					}
+
+					for (const FName& BoundPropPath : BindingPair.Value.Properties)
+					{
+						TStringBuilder<256> PathBuilder;
+						BoundPropPath.ToString(PathBuilder);
+						const FStringView PathView(PathBuilder);
+						if (!PathView.StartsWith(Prefix))
+						{
+							continue; // binding targets a sibling field; not relevant to this DataType
+						}
+
+						const FName SubPath(PathView.RightChop(Prefix.Len()));
+						const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), SubPath);
+						if (!SubResolved.Property || !SubResolved.ValueAddress)
+						{
+							continue;
+						}
+
+						for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
+						{
+							if (Store)
+							{
+								if (const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(ParamName); Desc && Desc->CachedProperty)
+								{
+									if (BindingUtils::ArePropertiesBindingCompatible(Desc->CachedProperty, SubResolved.Property))
+									{
+										const FConstStructView BagView = Store->GetConstParameters().GetValue();
+										const void* SrcAddr = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
+										// CopyCompatibleValue handles float<->double conversion in addition
+										// to exact-type copy. CopyCompleteValue is a strict memcpy and would
+										// corrupt cross-width pairs (e.g. a double-typed bag entry overlaid
+										// onto a float action field, common when Blueprint's MakeLiteralDouble
+										// authored the bag entry).
+										BindingUtils::CopyCompatibleValue(Desc->CachedProperty, SrcAddr, SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
+										break;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
+			return Result;
+		}
 
 		// Map of Subsonic parameter name -> action property path(s) bound to it. Each path is
 		// an action-relative, dot-qualified FName produced by BindingUtils::MakePathName (e.g.,

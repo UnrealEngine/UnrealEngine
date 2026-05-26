@@ -12,14 +12,32 @@
 
 namespace UE::Subsonic
 {
-	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
+	void FSubsonicEventAction_GeneratorSourcePlay::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		using namespace UE::Subsonic::Core;
 
-		if (Context.Sound == nullptr)
+		static const FName SoundPropName = BindingUtils::MakePathName(
+		{
+			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
+			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, Sound)
+		});
+
+		const TObjectPtr<USoundWave>* Sound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
+		if (!Sound || !*Sound)
 		{
 			return;
 		}
+
+		static const FName SourceParamsName = BindingUtils::MakePathName(
+		{
+			GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context),
+			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters)
+		});
+
+		// ResolveParameter (vs GetParameter) overlays any per-bag-entry bindings inside
+		// SourceParameters with their store values, so individually-bound parameters
+		// inside the bag reach PlaySound correctly.
+		const FGeneratorSourceParameterStore SourceParameters = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
 
 		const FExecutorScopeKey ScopeKey(InExecutor);
 		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
@@ -27,11 +45,11 @@ namespace UE::Subsonic
 			switch (Scope)
 			{
 			case ESubsonicExecutionScope::Global:
-				GeneratorSourceSubscriber->PlaySound(Name, *Context.Sound, Context.SourceParameters);
+				GeneratorSourceSubscriber->PlaySound(Name, **Sound, SourceParameters);
 				break;
 
 			case ESubsonicExecutionScope::Executor:
-				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, *Context.Sound, Context.SourceParameters);
+				GeneratorSourceSubscriber->PlaySound(ScopeKey, Name, **Sound, SourceParameters);
 				break;
 
 			default:
@@ -59,16 +77,12 @@ namespace UE::Subsonic
 			Context.Sound->InitResources();
 		}
 
-		// Recover the transient ParameterInfo / CachedInterfaceNames on SourceParameters
-		// before Rebuild - Rebuild walks ParameterInfo to decide which entries survive, so
-		// without this step Rebuild would no-op on freshly deserialized stores and surviving
-		// metadata would never be refreshed.
 		Context.RepopulateInterfaceParameterMetadata();
 		Context.RemoveStaleParameters();
 	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const
+	void FSubsonicEventAction_GeneratorSourceStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
 		using namespace UE::Subsonic::Core;
 

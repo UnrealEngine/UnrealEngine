@@ -19,7 +19,7 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEventAction_GeneratorSourcePlay() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
@@ -29,14 +29,14 @@ namespace UE::Subsonic
 
 	public:
 		// Addressable name of Generator source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
 		// Scope of source accessor.  If set to executor, named source is
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named source
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 
 		// Sound + opt-in parameter store. Defaults are seeded via the parameter
@@ -53,7 +53,7 @@ namespace UE::Subsonic
 
 		virtual ~FSubsonicEventAction_GeneratorSourceStop() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const FSubsonicParameterStore& Parameters) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
 
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
@@ -61,14 +61,14 @@ namespace UE::Subsonic
 
 	public:
 		// Addressable name of source instance.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		FName Name;
 
 		// Scope of source accessor.  If set to executor, named source is
 		// accessible only by pool of sibling event actions for a given
 		// executor instance. If set to global, accesses any named source
 		// in the global pool.
-		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
 		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
 	};
 } // namespace UE::Subsonic
