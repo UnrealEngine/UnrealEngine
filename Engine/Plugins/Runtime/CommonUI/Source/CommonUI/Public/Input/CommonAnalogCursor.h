@@ -156,6 +156,8 @@ private:
 
 	/** UE-380247: was the last cursor input a gamepad stick? */
 	bool bLastCursorInputWasGamepad = false;
+	/** Swallow the synthetic mouse-move that follows our SetCursorPosition. */
+	bool bIgnoreNextMouseMove = false;
 
 	bool bShowVirtualPointer = false;
 	bool bLastBroadcastVirtualPointerEnabled = false;
