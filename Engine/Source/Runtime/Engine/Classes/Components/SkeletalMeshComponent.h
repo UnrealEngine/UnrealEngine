@@ -279,6 +279,29 @@ struct TStructOpsTypeTraits<FSkeletalMeshComponentClothTickFunction> : public TS
 	};
 };
 
+/**
+* Tick function that waits on the parallel cloth simulation task in TG_LastDemotable
+**/
+USTRUCT()
+struct FSkeletalMeshComponentClothEndTickFunction : public FTickFunction
+{
+	GENERATED_USTRUCT_BODY()
+
+	USkeletalMeshComponent* Target = nullptr;
+
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FSkeletalMeshComponentClothEndTickFunction> : public TStructOpsTypeTraitsBase2<FSkeletalMeshComponentClothEndTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
 
 struct FClosestPointOnPhysicsAsset
 {
@@ -1562,6 +1585,7 @@ public:
 	TArray<struct FConstraintInstance*> Constraints;
 
 	FSkeletalMeshComponentClothTickFunction ClothTickFunction;
+	FSkeletalMeshComponentClothEndTickFunction ClothEndTickFunction;
 
 	/**
 	* Gets the teleportation rotation threshold.
@@ -1678,6 +1702,7 @@ private:
 
 	/** Let the cloth tick and completion tasks have access to private clothing data */
 	friend FSkeletalMeshComponentClothTickFunction;
+	friend FSkeletalMeshComponentClothEndTickFunction;
 	friend class FParallelClothCompletionTask;
 
 	/** Debug mesh component should be able to access for visualisation */
@@ -1707,6 +1732,9 @@ private:
 	 * except for rendering, we can set this to false to eliminate a potential game thread stall while we wait for the cloth sim 
 	 */
 	ENGINE_API bool ShouldWaitForClothInTickFunction() const;
+
+	/** Whether the parallel cloth task wait is owned by the TG_LastDemotable end tick. Returns false to fall back to the legacy OnPreEndOfFrameSync wait. */
+	bool ShouldUseClothEndTickWait() const;
 
 	/** Stalls on any currently running clothing simulations, needed when changing core sim state, or to access the clothing data */
 	ENGINE_API void HandleExistingParallelClothSimulation();
@@ -1950,6 +1978,9 @@ public:
 
 	//Handle registering our pre cloth tick function
 	ENGINE_API void RegisterClothTick(bool bRegister);
+
+	//Handle registering our post cloth wait tick function (TG_LastDemotable)
+	void RegisterClothEndTick(bool bRegister);
 
 	//~ End UActorComponent Interface.
 
