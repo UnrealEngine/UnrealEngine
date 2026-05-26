@@ -375,6 +375,10 @@ void FNDIMediaStreamPlayer::Close()
 {
 	NDIPlayerState = EMediaState::Closed;
 
+#if WITH_EDITOR
+	bHasRecordedSourceOpenedEvent = false;
+#endif
+
 	if (Receiver != nullptr)
 	{
 		// Disconnect from receiver events
@@ -513,6 +517,15 @@ void FNDIMediaStreamPlayer::TickFetch(FTimespan InDeltaTime, FTimespan InTime)
 			{
 				VideoTrackFormat.Dim = Receiver->GetCurrentResolution();
 				NotifyVideoFormatDetected();
+
+#if WITH_EDITOR
+				// Defer the source-opened analytics until we have a real resolution from the receiver.
+				if (!bHasRecordedSourceOpenedEvent && VideoTrackFormat.Dim != FIntPoint::ZeroValue)
+				{
+					RecordSourceOpenedEvent();
+					bHasRecordedSourceOpenedEvent = true;
+				}
+#endif
 			}
 
 			// Detect changes in frame rate settings for timed data channels.

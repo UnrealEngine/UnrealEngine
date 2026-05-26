@@ -50,6 +50,7 @@ protected:
 #if WITH_EDITOR
 	virtual FString GetAnalyticsEventPrefix() const override { return TEXT("MediaFramework.NDI"); }
 	virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const override;
+	virtual bool ShouldAutoRecordSourceOpenedEvent() const override { return false; }
 #endif
 	//~ End FMediaIOCorePlayerBase
 
@@ -91,7 +92,12 @@ private:
 
 	/** Indicate if currently in a reopening sequence. */
 	bool bIsReopening = false;
-	
+
+#if WITH_EDITOR
+	/** One-shot guard so the source-opened analytics event fires at most once per open. */
+	bool bHasRecordedSourceOpenedEvent = false;
+#endif
+
 	/** Maximum Audio Sample Pool size */
 	int32 MaxNumAudioFrameBuffer = 0;
 	

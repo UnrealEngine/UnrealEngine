@@ -42,6 +42,55 @@ DECLARE_CYCLE_STAT(TEXT("ImgMedia Player TickInput"), STAT_ImgMedia_PlayerTickIn
 
 const FTimespan HackDeltaTimeOffset(1);
 
+#if WITH_EDITOR
+namespace
+{
+	// File-static so the deferred-completion lambda can record analytics from a worker thread
+	// without needing to capture FImgMediaPlayer* (which may have been destroyed by then).
+	void RecordImgMediaSourceOpenedEvent(const FImgMediaLoader& Loader)
+	{
+		if (!FEngineAnalytics::IsAvailable())
+		{
+			return;
+		}
+
+		TArray<FAnalyticsEventAttribute> EventAttributes;
+
+		const FIntPoint& Resolution = Loader.GetSequenceDim();
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), Loader.GetSequenceFrameRate().ToPrettyText().ToString()));
+
+		FString FileExtension = FPaths::GetExtension(Loader.GetImagePath(0, 0));
+		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Format"), FileExtension));
+
+		const FString& LayerName = Loader.GetLayerName();
+		if (!LayerName.IsEmpty())
+		{
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("EXRLayerName"), LayerName));
+		}
+
+		TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> ColorSettings = Loader.GetSourceColorSettings();
+		if (ColorSettings.IsValid() && ColorSettings->HasColorSpaceOverride())
+		{
+			const UE::Color::FColorSpace& ColorSpace = ColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetWorking());
+			FVector2d Red, Green, Blue, White;
+			ColorSpace.GetChromaticities(Red, Green, Blue, White);
+			const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
+		}
+
+		if (ColorSettings.IsValid() && ColorSettings->HasEncodingOverride())
+		{
+			UE::Color::EEncoding Encoding = ColorSettings->GetEncodingOverride();
+			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
+		}
+
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.ImgMediaSourceOpened"), EventAttributes);
+	}
+}
+#endif
+
 
 /* FImgMediaPlayer structors
  *****************************************************************************/
@@ -370,12 +419,13 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 		}
 	}
 #if WITH_EDITOR
-	, [this]()
+	, [LoaderPtr = TWeakPtr<FImgMediaLoader, ESPMode::ThreadSafe>(Loader)]()
 	{
-		// Loader will have successfully loaded images if its Info is not empty
-		if (!Loader->GetInfo().IsEmpty())
+		// Weak-capture only the Loader so this can't dangle FImgMediaPlayer* if the player is destroyed during loader init.
+		TSharedPtr<FImgMediaLoader, ESPMode::ThreadSafe> PinnedLoader = LoaderPtr.Pin();
+		if (PinnedLoader.IsValid() && PinnedLoader->IsInitialized() && PinnedLoader->GetNumImages() > 0)
 		{
-			RecordSourceOpenedEvent();
+			RecordImgMediaSourceOpenedEvent(*PinnedLoader);
 		}
 	}
 #endif
@@ -460,41 +510,9 @@ bool FImgMediaPlayer::GetPlayerFeatureFlag(EFeatureFlag flag) const
 #if WITH_EDITOR
 void FImgMediaPlayer::RecordSourceOpenedEvent() const
 {
-	if (FEngineAnalytics::IsAvailable())
+	if (Loader.IsValid())
 	{
-		TArray<FAnalyticsEventAttribute> EventAttributes;
-
-		const FIntPoint& Resolution = Loader->GetSequenceDim();
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionWidth"), FString::Printf(TEXT("%d"), Resolution.X)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), Loader->GetSequenceFrameRate().ToPrettyText().ToString()));
-
-		FString FileExtension = FPaths::GetExtension(Loader->GetImagePath(0, 0));
-		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Format"), FileExtension));
-
-		const FString& LayerName = Loader->GetLayerName();
-		if (!LayerName.IsEmpty())
-		{
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("EXRLayerName"), LayerName));
-		}
-
-		TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> ColorSettings = Loader->GetSourceColorSettings();
-		if (ColorSettings.IsValid() && ColorSettings->HasColorSpaceOverride())
-		{
-			const UE::Color::FColorSpace& ColorSpace = ColorSettings->GetColorSpaceOverride(UE::Color::FColorSpace::GetWorking());
-			FVector2d Red, Green, Blue, White;
-			ColorSpace.GetChromaticities(Red, Green, Blue, White);
-			const FString ColorSpaceStr = FString::Format(TEXT("R:{0} G:{1} B:{2} W:{3}"), { Red.ToString(), Green.ToString(), Blue.ToString(), White.ToString() });
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ColorSpaceOverride"), ColorSpaceStr));
-		}
-
-		if (ColorSettings.IsValid() && ColorSettings->HasEncodingOverride())
-		{
-			UE::Color::EEncoding Encoding = ColorSettings->GetEncodingOverride();
-			EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Encoding"), UEnum::GetValueAsString((ETextureSourceEncoding)Encoding)));
-		}
-
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("MediaFramework.ImgMediaSourceOpened"), EventAttributes);
+		RecordImgMediaSourceOpenedEvent(*Loader);
 	}
 }
 #endif
