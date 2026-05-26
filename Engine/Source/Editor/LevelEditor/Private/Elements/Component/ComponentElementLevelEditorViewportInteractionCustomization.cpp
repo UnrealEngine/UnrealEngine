@@ -13,6 +13,7 @@
 #include "LevelEditorViewport.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "Settings/LevelEditorViewportSettings.h"
+#include "Misc/ScopeExit.h"
 
 void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode)
 {
@@ -100,24 +101,28 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 		return;
 	}
 
-	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
+	USceneComponent* SceneComponent = Cast<USceneComponent>(Component);
+	if (!SceneComponent)
 	{
-		// Don't trigger an update if nothing actually moved, to preserve the old gizmo behavior
 		return;
 	}
 
-	if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
-	{
-		// Broadcast Post Edit change notification, we can't call PostEditChangeProperty directly on Actor or ActorComponent from here since it wasn't pair with a proper PreEditChange
-		if (FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(InWidgetMode))
-		{
-			FPropertyChangedEvent PropertyChangedEvent(TransformProperty, EPropertyChangeType::ValueSet);
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SceneComponent, PropertyChangedEvent);
-		}
+	// Balance the unconditional Begin from GizmoManipulationStarted, even for click-only interactions.
+	ON_SCOPE_EXIT { GEditor->BroadcastEndObjectMovement(*SceneComponent); };
 
-		SceneComponent->PostEditComponentMove(true);
-		GEditor->BroadcastEndObjectMovement(*SceneComponent);
+	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
+	{
+		return;
 	}
+
+	// Broadcast Post Edit change notification, we can't call PostEditChangeProperty directly on Actor or ActorComponent from here since it wasn't pair with a proper PreEditChange
+	if (FProperty* TransformProperty = FComponentElementLevelEditorViewportInteractionCustomization::GetEditTransformProperty(InWidgetMode))
+	{
+		FPropertyChangedEvent PropertyChangedEvent(TransformProperty, EPropertyChangeType::ValueSet);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SceneComponent, PropertyChangedEvent);
+	}
+
+	SceneComponent->PostEditComponentMove(true);
 }
 
 void FComponentElementLevelEditorViewportInteractionCustomization::ModifyScale(USceneComponent* InComponent, const EAxisList::Type InDragAxis, FVector& ScaleDelta)
