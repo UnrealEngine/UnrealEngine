@@ -145,12 +145,15 @@ public:
  */
 struct FClassDefinition
 {
-	FClassDefinition(UStruct* InClass)
+	FClassDefinition(UStruct* InClass, bool bInIsNative)
 		: UeClass(InClass)
+		, bIsNative(bInIsNative)
 	{
 	}
 
 	UStruct* UeClass;
+
+	uint8 bIsNative : 1;
 };
 
 /**

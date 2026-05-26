@@ -140,7 +140,7 @@ void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, T
 
 void FClassAttribute::ApplyClassAttribute(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors)
 {
-	InvokeAttributeHandler(Context, AttributeValue, OutErrors, FClassDefinition(Struct));
+	InvokeAttributeHandler(Context, AttributeValue, OutErrors, FClassDefinition(Struct, Class.IsNativeBound()));
 }
 
 FClassEntryAttributeElement::FClassEntryAttributeElement(FProperty* InUeDefinition)
