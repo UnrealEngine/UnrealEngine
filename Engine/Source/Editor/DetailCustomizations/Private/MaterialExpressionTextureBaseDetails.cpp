@@ -2,17 +2,22 @@
 
 #include "MaterialExpressionTextureBaseDetails.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
+#include "DetailWidgetRow.h"
 #include "Delegates/Delegate.h"
 #include "DetailLayoutBuilder.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/Texture.h"
+#include "IDetailPropertyRow.h"
 #include "Internationalization/Internationalization.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Misc/AssertionMacros.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "PropertyRestriction.h"
 #include "Templates/Casts.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
@@ -55,6 +60,46 @@ void FMaterialExpressionTextureBaseDetails::CustomizeDetails( IDetailLayoutBuild
 	// FCoreUObjectDelegates::OnObjectPropertyChanged will catch property changes initiated by C++
 	// This is required to ensure UI is properly updated when the VT conversion tool runs and updates textures/materials
 	DelegateHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FMaterialExpressionTextureBaseDetails::OnPropertyChanged);
+
+	if (TextureHandle.IsValid() && TextureHandle->IsValidHandle())
+	{
+		IDetailPropertyRow* TextureRow = DetailLayout.EditDefaultProperty(TextureHandle);
+		if (TextureRow)
+		{
+			TWeakObjectPtr<UMaterialExpressionTextureBase> WeakExpression = Expression;
+			FOnShouldFilterAsset AssetFilter = FOnShouldFilterAsset::CreateLambda(
+				[WeakExpression](const FAssetData& AssetData) -> bool
+				{
+					if (UMaterialExpressionTextureBase* ExpressionPtr = WeakExpression.Get())
+					{
+						return !ExpressionPtr->IsAllowedTextureAsset(AssetData);
+					}
+					return false;
+				}
+			);
+
+			FDetailWidgetRow DefaultRow;
+			TSharedPtr<SWidget> DefaultNameWidget;
+			TSharedPtr<SWidget> DefaultValueWidget;
+			TextureRow->GetDefaultWidgets(DefaultNameWidget, DefaultValueWidget, DefaultRow);
+
+			TextureRow->CustomWidget()
+				.NameContent()
+				[
+					DefaultNameWidget.ToSharedRef()
+				]
+				.ValueContent()
+				.MinDesiredWidth(DefaultRow.ValueWidget.MinWidth)
+				.MaxDesiredWidth(DefaultRow.ValueWidget.MaxWidth)
+				[
+					SNew(SObjectPropertyEntryBox)
+					.PropertyHandle(TextureHandle)
+					.AllowedClass(UTexture::StaticClass())
+					.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
+					.OnShouldFilterAsset(AssetFilter)
+				];
+		}
+	}
 
 	OnTextureChanged();
 }

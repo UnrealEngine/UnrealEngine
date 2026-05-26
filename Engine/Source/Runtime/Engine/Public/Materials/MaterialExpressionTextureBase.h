@@ -13,6 +13,7 @@
 #include "MaterialExpressionTextureBase.generated.h"
 
 class UTexture;
+struct FAssetData;
 struct FPropertyChangedEvent;
 enum EMaterialSamplerType : int;
 enum EShaderPlatform : uint16;
@@ -57,6 +58,12 @@ public:
 	virtual bool CanReferenceTexture() const override { return true; }
 
 #if WITH_EDITOR
+	/**
+	 * Return true for any texture that should appear in the asset picker.
+	 * Default will accept any UTexture derived asset.
+	 */
+	ENGINE_API virtual bool IsAllowedTextureAsset(const FAssetData& AssetData) const;
+
 	/**
 	 * Automatically determines and set the sampler type for the current texture.
 	 */

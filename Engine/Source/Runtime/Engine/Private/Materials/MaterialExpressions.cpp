@@ -41,7 +41,11 @@
 #include "Engine/Texture2DArray.h"
 #include "Engine/TextureCubeArray.h"
 #include "Engine/VolumeTexture.h"
+#include "Engine/TextureRenderTarget2DArray.h"
+#include "Engine/TextureRenderTargetCube.h"
+#include "Engine/TextureRenderTargetVolume.h"
 #include "Engine/SubsurfaceProfile.h"
+#include "AssetRegistry/AssetData.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -2569,6 +2573,11 @@ FText UMaterialExpressionTextureBase::GetPreviewOverlayText() const
 	}
 }
 
+bool UMaterialExpressionTextureBase::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return true;
+}
+
 void UMaterialExpressionTextureBase::AutoSetSampleType()
 {
 	if (Texture)
@@ -4425,6 +4434,20 @@ void UMaterialExpressionTextureSampleParameter2D::SetDefaultTexture()
 	Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture"), nullptr, LOAD_None, nullptr);
 }
 
+bool UMaterialExpressionTextureSampleParameter2D::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	// There are potentially other UTexture derived class that we don't have knowledge of that we need to keep in the filter (i.e. UMediaTexture)
+	// So we can't simply filter all non-UTexture2D classes here, instead we are going to remove those that we know should never pass the test
+	return
+		!AssetData.IsInstanceOf(UTexture2DArray::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureCube::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureCubeArray::StaticClass()) &&
+		!AssetData.IsInstanceOf(UVolumeTexture::StaticClass())  &&
+		!AssetData.IsInstanceOf(UTextureRenderTarget2DArray::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureRenderTargetCube::StaticClass()) &&
+		!AssetData.IsInstanceOf(UTextureRenderTargetVolume::StaticClass());
+}
+
 bool UMaterialExpressionTextureSampleParameter::MatchesSearchQuery( const TCHAR* SearchQuery )
 {
 	if( ParameterName.ToString().Contains(SearchQuery) )
@@ -4506,6 +4529,11 @@ void UMaterialExpressionTextureSampleParameterCube::SetDefaultTexture()
 {
 	Texture = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/EngineResources/DefaultTextureCube.DefaultTextureCube"), nullptr, LOAD_None, nullptr);
 }
+
+bool UMaterialExpressionTextureSampleParameterCube::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UTextureCube::StaticClass()) || AssetData.IsInstanceOf(UTextureRenderTargetCube::StaticClass());
+}
 #endif // WITH_EDITOR
 
 //
@@ -4546,6 +4574,11 @@ bool UMaterialExpressionTextureSampleParameter2DArray::TextureIsValid(UTexture* 
 	}
 
 	return true;
+}
+
+bool UMaterialExpressionTextureSampleParameter2DArray::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UTexture2DArray::StaticClass()) || AssetData.IsInstanceOf(UTextureRenderTarget2DArray::StaticClass());
 }
 #endif // WITH_EDITOR
 
@@ -4599,6 +4632,11 @@ bool UMaterialExpressionTextureSampleParameterCubeArray::TextureIsValid(UTexture
 	}
 
 	return true;
+}
+
+bool UMaterialExpressionTextureSampleParameterCubeArray::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UTextureCubeArray::StaticClass());
 }
 #endif // WITH_EDITOR
 
@@ -4665,6 +4703,11 @@ bool UMaterialExpressionTextureSampleParameterVolume::TextureIsValid(UTexture* I
 void UMaterialExpressionTextureSampleParameterVolume::SetDefaultTexture()
 {
 	Texture = LoadObject<UVolumeTexture>(nullptr, TEXT("/Engine/EngineResources/DefaultVolumeTexture.DefaultVolumeTexture"), nullptr, LOAD_None, nullptr);
+}
+
+bool UMaterialExpressionTextureSampleParameterVolume::IsAllowedTextureAsset(const FAssetData& AssetData) const
+{
+	return AssetData.IsInstanceOf(UVolumeTexture::StaticClass()) || AssetData.IsInstanceOf(UTextureRenderTargetVolume::StaticClass());
 }
 #endif // WITH_EDITOR
 

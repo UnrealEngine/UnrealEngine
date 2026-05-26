@@ -26,5 +26,9 @@ class UMaterialExpressionTextureSampleParameterCube : public UMaterialExpression
 	virtual bool TextureIsValid(UTexture* InTexture, FString& OutMessage) override;
 	virtual void SetDefaultTexture() override;
 	//~ End UMaterialExpressionTextureSampleParameter Interface
+
+	//~ Begin UMaterialExpressionTextureBase Interface
+	virtual bool IsAllowedTextureAsset(const FAssetData& AssetData) const override;
+	//~ End UMaterialExpressionTextureBase Interface
 #endif // WITH_EDITOR
 };

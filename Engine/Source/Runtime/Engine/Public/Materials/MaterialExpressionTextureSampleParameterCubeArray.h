@@ -30,4 +30,10 @@ public:
 #endif // WITH_EDITOR
 	virtual const TCHAR* GetRequirements();
 	//~ End UMaterialExpressionTextureSampleParameter Interface
+
+#if WITH_EDITOR
+	//~ Begin UMaterialExpressionTextureBase Interface
+	virtual bool IsAllowedTextureAsset(const FAssetData& AssetData) const override;
+	//~ End UMaterialExpressionTextureBase Interface
+#endif // WITH_EDITOR
 };
