@@ -114,77 +114,111 @@ public:
 
 		if (ColumnName == UserAnnotationColumns::VisibleColumnID)
 		{
-			TSharedPtr<FUserAnnotation> StrongAnnotationSnapshot = AnnotationPtr;
+			const FGuid AnnotationId = Annotation.Id;
 			TWeakPtr<FUserAnnotationStore> StoreWeak = WeakStore;
 			return SNew(SCheckBox)
 				.IsChecked(Annotation.bVisible ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged_Lambda([StrongAnnotationSnapshot, StoreWeak](ECheckBoxState NewState)
+				.OnCheckStateChanged_Lambda([AnnotationId, StoreWeak](ECheckBoxState NewState)
 				{
 					TSharedPtr<FUserAnnotationStore> Store = StoreWeak.Pin();
-					if (Store.IsValid() && StrongAnnotationSnapshot.IsValid())
+					if (!Store.IsValid())
 					{
-						FUserAnnotation Updated = *StrongAnnotationSnapshot;
-						Updated.bVisible = (NewState == ECheckBoxState::Checked);
-						Updated.ModifiedAt = FDateTime::UtcNow();
-						if (!Store->UpdateAnnotation(Updated))
-						{
-							NotifyAnnotationSaveFailed();
-						}
+						return;
+					}
+					const FUserAnnotation* Live = Store->FindAnnotation(AnnotationId);
+					if (!Live)
+					{
+						return;
+					}
+					FUserAnnotation Updated = *Live;
+					Updated.bVisible = (NewState == ECheckBoxState::Checked);
+					Updated.ModifiedAt = FDateTime::UtcNow();
+					if (!Store->UpdateAnnotation(Updated))
+					{
+						NotifyAnnotationSaveFailed();
 					}
 				});
 		}
 
 		if (ColumnName == UserAnnotationColumns::ColorColumnID)
 		{
-			TSharedPtr<FUserAnnotation> AnnotationCopy = AnnotationPtr;
+			const FGuid AnnotationId = Annotation.Id;
 			TWeakPtr<FUserAnnotationStore> StoreWeak = WeakStore;
+			// Outer SBox must use default Fill alignment — Center collapses SBorder to its DesiredSize.
 			return SNew(SBox)
-				.WidthOverride(24.0f)
-				.HeightOverride(24.0f)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
+				.Padding(FMargin(0.0f, 2.0f))
 				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor_Lambda([AnnotationCopy]() { return AnnotationCopy.IsValid() ? FSlateColor(AnnotationCopy->Color) : FSlateColor(FLinearColor::White); })
-					.OnMouseButtonDown_Lambda([AnnotationCopy, StoreWeak](const FGeometry&, const FPointerEvent&) -> FReply
+					SNew(SBox)
+					.WidthOverride(15.0f)
+					.HeightOverride(15.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+					.BorderBackgroundColor_Lambda([AnnotationId, StoreWeak]()
 					{
-						if (!AnnotationCopy.IsValid())
+						TSharedPtr<FUserAnnotationStore> Store = StoreWeak.Pin();
+						if (Store.IsValid())
+						{
+							if (const FUserAnnotation* Live = Store->FindAnnotation(AnnotationId))
+							{
+								return FSlateColor(Live->Color);
+							}
+						}
+						return FSlateColor(FLinearColor::White);
+					})
+					.OnMouseButtonDown_Lambda([AnnotationId, StoreWeak](const FGeometry&, const FPointerEvent&) -> FReply
+					{
+						TSharedPtr<FUserAnnotationStore> Store = StoreWeak.Pin();
+						if (!Store.IsValid())
+						{
+							return FReply::Unhandled();
+						}
+						const FUserAnnotation* Live = Store->FindAnnotation(AnnotationId);
+						if (!Live)
 						{
 							return FReply::Unhandled();
 						}
 						FColorPickerArgs Args;
-						Args.InitialColor = AnnotationCopy->Color;
+						Args.InitialColor = Live->Color;
 						Args.bUseAlpha = false;
 						Args.bIsModal = true;
 						Args.OnColorCommitted = FOnLinearColorValueChanged::CreateLambda(
-							[AnnotationCopy, StoreWeak](FLinearColor NewColor)
+							[AnnotationId, StoreWeak](FLinearColor NewColor)
 							{
 								TSharedPtr<FUserAnnotationStore> Store = StoreWeak.Pin();
-								if (Store.IsValid() && AnnotationCopy.IsValid())
+								if (!Store.IsValid())
 								{
-									FUserAnnotation Updated = *AnnotationCopy;
-									Updated.Color = NewColor;
-									Updated.ModifiedAt = FDateTime::UtcNow();
-									if (!Store->UpdateAnnotation(Updated))
-									{
-										NotifyAnnotationSaveFailed();
-									}
+									return;
+								}
+								const FUserAnnotation* CommitLive = Store->FindAnnotation(AnnotationId);
+								if (!CommitLive)
+								{
+									return;
+								}
+								FUserAnnotation Updated = *CommitLive;
+								Updated.Color = NewColor;
+								Updated.ModifiedAt = FDateTime::UtcNow();
+								if (!Store->UpdateAnnotation(Updated))
+								{
+									NotifyAnnotationSaveFailed();
 								}
 							});
 						OpenColorPicker(Args);
 						return FReply::Handled();
 					})
-				];
+				]
+			];
 		}
 
 		if (ColumnName == UserAnnotationColumns::TypeColumnID)
 		{
 			const FText TypeText = Annotation.HasEventAnchor()
-				? LOCTEXT("TypeEvent", "Event Annotation")
+				? LOCTEXT("TypeEvent", "Event")
 				: Annotation.IsRange()
-					? LOCTEXT("TypeRange", "Range Annotation")
-					: LOCTEXT("TypePoint", "Time Annotation");
+					? LOCTEXT("TypeRange", "Range")
+					: LOCTEXT("TypePoint", "Time");
 			return SNew(SBox).VAlign(VAlign_Center).Padding(FMargin(4.0f, 0.0f))
 				[
 					SNew(STextBlock).Text(TypeText)
@@ -291,13 +325,14 @@ public:
 			// via the All Tracks / CPU-GPU / Other dropdowns updates the panel row
 			// without needing to rebuild it.
 			const FString ThreadName = Annotation.ThreadName;
-			const bool bHasAnchor = Annotation.HasEventAnchor() && !ThreadName.IsEmpty();
+			// Show the "(hidden)" indicator for any annotation tied to a track (point, range, or event-anchored).
+			const bool bHasTargetTrack = !ThreadName.IsEmpty();
 
 			// Resolve the extender ONCE at row construction. The TraceInsights module is a
 			// process-lifetime singleton, so raw-pointer capture is safe and avoids a
 			// per-paint LoadModuleChecked (which would run 3x per visible row per frame).
 			FUserAnnotationsTimingViewExtender* ExtenderPtr = nullptr;
-			if (bHasAnchor)
+			if (bHasTargetTrack)
 			{
 				FTraceInsightsModule& Module = static_cast<FTraceInsightsModule&>(
 					FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights"));
@@ -388,6 +423,23 @@ void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 {
 	WeakHostTimingView = InArgs._HostTimingView;
 
+	// STextBlock.Text_Lambda on a listview row does not re-evaluate when a track is toggled
+	// elsewhere — the row's invalidation chain is independent of the timing view. Rebuild rows
+	// on visibility change so the "(hidden) TrackName" indicator flips immediately.
+	if (TSharedPtr<STimingView> Host = WeakHostTimingView.Pin())
+	{
+		TrackVisibilityChangedHandle = Host->OnTrackVisibilityChanged().AddLambda([WeakThis = TWeakPtr<SUserAnnotationsPanel>(SharedThis(this))]()
+		{
+			if (TSharedPtr<SUserAnnotationsPanel> Pinned = WeakThis.Pin())
+			{
+				if (Pinned->ListView.IsValid())
+				{
+					Pinned->ListView->RebuildList();
+				}
+			}
+		});
+	}
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -441,11 +493,14 @@ void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 			.SelectionMode(ESelectionMode::Multi)
 			.HeaderRow
 			(
-				SNew(SHeaderRow)
+				SAssignNew(HeaderRowPtr, SHeaderRow)
 
 				+ SHeaderRow::Column(UserAnnotationColumns::VisibleColumnID)
 				.DefaultLabel(FText::GetEmpty())
 				.ManualWidth(40.0f)
+				.HAlignHeader(HAlign_Center)
+				.HAlignCell(HAlign_Center)
+				.VAlignCell(VAlign_Center)
 				.HeaderContent()
 				[
 					SNew(SCheckBox)
@@ -498,7 +553,7 @@ void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 
 				+ SHeaderRow::Column(UserAnnotationColumns::ColorColumnID)
 				.DefaultLabel(FText::GetEmpty())
-				.ManualWidth(32.0f)
+				.ManualWidth(21.0f)
 				.HAlignHeader(HAlign_Center)
 				.HAlignCell(HAlign_Center)
 
@@ -511,10 +566,14 @@ void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 				+ SHeaderRow::Column(UserAnnotationColumns::TextColumnID)
 				.DefaultLabel(LOCTEXT("TextColumn", "Text"))
 				.FillWidth(0.22f)
+				.SortMode(this, &SUserAnnotationsPanel::GetSortModeForColumn, UserAnnotationColumns::TextColumnID)
+				.OnSort(this, &SUserAnnotationsPanel::OnSortColumnHeader)
 
 				+ SHeaderRow::Column(UserAnnotationColumns::DescriptionColumnID)
 				.DefaultLabel(LOCTEXT("DescriptionColumn", "Description"))
 				.FillWidth(0.15f)
+				.SortMode(this, &SUserAnnotationsPanel::GetSortModeForColumn, UserAnnotationColumns::DescriptionColumnID)
+				.OnSort(this, &SUserAnnotationsPanel::OnSortColumnHeader)
 
 				+ SHeaderRow::Column(UserAnnotationColumns::TimeColumnID)
 				.DefaultLabel(LOCTEXT("TimeColumn", "Time"))
@@ -561,8 +620,32 @@ void SUserAnnotationsPanel::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+
+	// Frames / Author / Source hidden by default; toggle via the row right-click "Columns" submenu.
+	// Track stays visible-by-default because it carries the "(hidden) TrackName" indicator
+	// for annotations whose target track has been hidden in the timing view.
+	if (HeaderRowPtr.IsValid())
+	{
+		HeaderRowPtr->SetShowGeneratedColumn(UserAnnotationColumns::FramesColumnID, false);
+		HeaderRowPtr->SetShowGeneratedColumn(UserAnnotationColumns::AuthorColumnID, false);
+		HeaderRowPtr->SetShowGeneratedColumn(UserAnnotationColumns::SourceColumnID, false);
+	}
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+SUserAnnotationsPanel::~SUserAnnotationsPanel()
+{
+	if (TrackVisibilityChangedHandle.IsValid())
+	{
+		if (TSharedPtr<STimingView> Host = WeakHostTimingView.Pin())
+		{
+			Host->OnTrackVisibilityChanged().Remove(TrackVisibilityChangedHandle);
+		}
+		TrackVisibilityChangedHandle.Reset();
+	}
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -588,14 +671,16 @@ void SUserAnnotationsPanel::Tick(const FGeometry& AllottedGeometry, const double
 	// Loading on early frames and the panel would otherwise stay empty until Timing is clicked.
 	CachedExtender->EnsureAllSessionsLoaded();
 
-	// Lazily acquire the store if we don't have it yet.
-	if (!WeakAnnotationStore.IsValid())
+	// Re-resolve the current store every tick — EnsureSessionLoaded may swap a session's
+	// store to a sibling's when the same sidecar is opened in multiple windows, leaving
+	// a previously pinned store orphaned. Compare by pointer identity, rebind on mismatch.
 	{
-		TSharedPtr<FUserAnnotationStore> Store = CachedExtender->GetAnnotationStoreForCurrentSession();
-		if (Store.IsValid())
+		TSharedPtr<FUserAnnotationStore> CurrentStore = CachedExtender->GetAnnotationStoreForCurrentSession();
+		TSharedPtr<FUserAnnotationStore> PinnedStore = WeakAnnotationStore.Pin();
+		if (CurrentStore.Get() != PinnedStore.Get())
 		{
-			WeakAnnotationStore = Store;
-			LastChangeNumber = 0; // Force refresh
+			WeakAnnotationStore = CurrentStore;
+			LastChangeNumber = 0;
 		}
 	}
 
@@ -640,6 +725,21 @@ void SUserAnnotationsPanel::Tick(const FGeometry& AllottedGeometry, const double
 
 void SUserAnnotationsPanel::RefreshAnnotationList()
 {
+	// Capture the currently-selected annotation IDs before rebuilding the source array.
+	// RefreshAnnotationList creates fresh TSharedPtr<FUserAnnotation> instances; without an
+	// Id-based restore, SListView loses selection because it tracks by shared-ptr identity.
+	TSet<FGuid> PreviouslySelectedIds;
+	if (ListView.IsValid())
+	{
+		for (const TSharedPtr<FUserAnnotation>& Selected : ListView->GetSelectedItems())
+		{
+			if (Selected.IsValid())
+			{
+				PreviouslySelectedIds.Add(Selected->Id);
+			}
+		}
+	}
+
 	AllAnnotations.Empty();
 
 	TSharedPtr<FUserAnnotationStore> Store = WeakAnnotationStore.Pin();
@@ -652,6 +752,19 @@ void SUserAnnotationsPanel::RefreshAnnotationList()
 	}
 
 	ApplyFilter();
+
+	// Re-apply selection on the new TSharedPtr instances by matching Ids.
+	if (ListView.IsValid() && PreviouslySelectedIds.Num() > 0)
+	{
+		ListView->ClearSelection();
+		for (const TSharedPtr<FUserAnnotation>& Item : FilteredAnnotations)
+		{
+			if (Item.IsValid() && PreviouslySelectedIds.Contains(Item->Id))
+			{
+				ListView->SetItemSelection(Item, true, ESelectInfo::Direct);
+			}
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -697,6 +810,22 @@ void SUserAnnotationsPanel::ApplyFilter()
 				const int32 OrderA = GetTypeOrder(*A);
 				const int32 OrderB = GetTypeOrder(*B);
 				return bAscending ? (OrderA < OrderB) : (OrderA > OrderB);
+			});
+		}
+		else if (SortByColumn == UserAnnotationColumns::TextColumnID)
+		{
+			FilteredAnnotations.Sort([bAscending](const TSharedPtr<FUserAnnotation>& A, const TSharedPtr<FUserAnnotation>& B)
+			{
+				const int32 Cmp = A->Text.Compare(B->Text, ESearchCase::IgnoreCase);
+				return bAscending ? (Cmp < 0) : (Cmp > 0);
+			});
+		}
+		else if (SortByColumn == UserAnnotationColumns::DescriptionColumnID)
+		{
+			FilteredAnnotations.Sort([bAscending](const TSharedPtr<FUserAnnotation>& A, const TSharedPtr<FUserAnnotation>& B)
+			{
+				const int32 Cmp = A->Description.Compare(B->Description, ESearchCase::IgnoreCase);
+				return bAscending ? (Cmp < 0) : (Cmp > 0);
 			});
 		}
 		else if (SortByColumn == UserAnnotationColumns::TimeColumnID)
@@ -794,7 +923,6 @@ void SUserAnnotationsPanel::NavigateToAnnotation(const FUserAnnotation& Annotati
 		TimingView->SetAndCenterOnTimeMarker(Annotation.Time);
 	}
 
-	// Scroll to the target track if the annotation has a thread name
 	if (!Annotation.ThreadName.IsEmpty())
 	{
 		TSharedPtr<FBaseTimingTrack> TargetTrack;
@@ -808,17 +936,14 @@ void SUserAnnotationsPanel::NavigateToAnnotation(const FUserAnnotation& Annotati
 
 		if (TargetTrack.IsValid())
 		{
-			// If the user hid this track, reveal it so the navigated-to annotation is visible.
-			// The user explicitly asked to go here; showing it is better than teleporting to a blank area.
+			// Reveal the track if hidden so the navigated-to annotation is visible.
 			if (!TargetTrack->IsVisible())
 			{
 				TargetTrack->SetVisibilityFlag(true);
 			}
 
-			// Scroll track into view synchronously so positions are up to date
 			TimingView->BringScrollableTrackIntoView(*TargetTrack);
 
-			// Try to select the exact timing event on the target track
 			if (Annotation.HasEventAnchor())
 			{
 				const FTimingTrackViewport& Viewport = TimingView->GetViewport();
@@ -826,6 +951,7 @@ void SUserAnnotationsPanel::NavigateToAnnotation(const FUserAnnotation& Annotati
 					(Annotation.EventStartTime + Annotation.EventEndTime) * 0.5);
 				const FTimingViewLayout& Layout = Viewport.GetLayout();
 				const float EventY = TargetTrack->GetPosY()
+					+ TargetTrack->GetChildTracksTopHeight(Layout)
 					+ Layout.GetLaneY(static_cast<int32>(Annotation.EventDepth))
 					+ Layout.EventH * 0.5f;
 
@@ -974,7 +1100,7 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("NavigateToAnnotation", "Navigate To"),
 				LOCTEXT("NavigateToAnnotation_Desc", "Navigate the timing view to this annotation"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Search"),
 				FUIAction(FExecuteAction::CreateLambda([this, SelectedAnnotation]()
 				{
 					if (SelectedAnnotation.IsValid())
@@ -987,21 +1113,14 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("EditAnnotation", "Edit..."),
 				LOCTEXT("EditAnnotation_Desc", "Edit this annotation (same as F2)"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Edit"),
 				FUIAction(FExecuteAction::CreateSP(this, &SUserAnnotationsPanel::EditSelectedAnnotation))
-			);
-
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("DeleteAnnotation", "Delete"),
-				LOCTEXT("DeleteAnnotation_Desc", "Remove this annotation"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SUserAnnotationsPanel::DeleteSelectedAnnotations))
 			);
 
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("CopyText", "Copy Text"),
 				LOCTEXT("CopyText_Desc", "Copy the annotation text to the clipboard"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(FExecuteAction::CreateLambda([AnnotationText]()
 				{
 					FPlatformApplicationMisc::ClipboardCopy(*AnnotationText);
@@ -1012,7 +1131,7 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("PanelCopyDescription", "Copy Description"),
 				LOCTEXT("PanelCopyDescription_Desc", "Copy the annotation description to the clipboard"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(
 					FExecuteAction::CreateLambda([AnnotationDesc]()
 					{
@@ -1028,7 +1147,7 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("PanelCopyAll", "Copy Text + Description"),
 				LOCTEXT("PanelCopyAll_Desc", "Copy both text and description to the clipboard"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(FExecuteAction::CreateLambda([AnnotationText, AnnotationDesc]()
 				{
 					FString Combined = AnnotationText;
@@ -1039,6 +1158,15 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 					FPlatformApplicationMisc::ClipboardCopy(*Combined);
 				}))
 			);
+
+			MenuBuilder.AddMenuSeparator();
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("DeleteAnnotation", "Delete"),
+				LOCTEXT("DeleteAnnotation_Desc", "Remove this annotation"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Delete"),
+				FUIAction(FExecuteAction::CreateSP(this, &SUserAnnotationsPanel::DeleteSelectedAnnotations))
+			);
 		}
 
 		// Multi-selection actions
@@ -1046,20 +1174,13 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 		{
 			const int32 SelectedCount = SelectedItems.Num();
 
-			MenuBuilder.AddMenuEntry(
-				FText::Format(LOCTEXT("DeleteSelectedFmt", "Delete {0} Annotations"), FText::AsNumber(SelectedCount)),
-				LOCTEXT("DeleteSelected_Desc", "Remove all selected annotations"),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SUserAnnotationsPanel::DeleteSelectedAnnotations))
-			);
-
 			// Collect text for batch copy
 			TArray<TSharedPtr<FUserAnnotation>> ItemsCopy = SelectedItems;
 
 			MenuBuilder.AddMenuEntry(
 				FText::Format(LOCTEXT("CopySelectedTextFmt", "Copy {0} Annotation Texts"), FText::AsNumber(SelectedCount)),
 				LOCTEXT("CopySelectedText_Desc", "Copy all selected annotation texts to the clipboard"),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(FExecuteAction::CreateLambda([ItemsCopy]()
 				{
 					FString Combined;
@@ -1077,6 +1198,15 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 					FPlatformApplicationMisc::ClipboardCopy(*Combined);
 				}))
 			);
+
+			MenuBuilder.AddMenuSeparator();
+
+			MenuBuilder.AddMenuEntry(
+				FText::Format(LOCTEXT("DeleteSelectedFmt", "Delete {0} Annotations"), FText::AsNumber(SelectedCount)),
+				LOCTEXT("DeleteSelected_Desc", "Remove all selected annotations"),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Delete"),
+				FUIAction(FExecuteAction::CreateSP(this, &SUserAnnotationsPanel::DeleteSelectedAnnotations))
+			);
 		}
 	}
 	MenuBuilder.EndSection();
@@ -1086,7 +1216,7 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("HideAllAnnotations", "Hide All Annotations"),
 			LOCTEXT("HideAllAnnotations_Desc", "Hide all annotations from the timing view"),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visible"),
 			FUIAction(FExecuteAction::CreateLambda([WeakStore]()
 			{
 				TSharedPtr<FUserAnnotationStore> PinnedStore = WeakStore.Pin();
@@ -1117,7 +1247,7 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("ShowAllAnnotations", "Show All Annotations"),
 			LOCTEXT("ShowAllAnnotations_Desc", "Show all annotations in the timing view"),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visible"),
 			FUIAction(FExecuteAction::CreateLambda([WeakStore]()
 			{
 				TSharedPtr<FUserAnnotationStore> PinnedStore = WeakStore.Pin();
@@ -1172,6 +1302,49 @@ TSharedPtr<SWidget> SUserAnnotationsPanel::OnContextMenuOpening()
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
 		);
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection(TEXT("AnnotationColumns"), LOCTEXT("AnnotationColumns", "Columns"));
+	{
+		TWeakPtr<SHeaderRow> WeakHeader = HeaderRowPtr;
+		auto AddColumnToggle = [&MenuBuilder, WeakHeader](const FName& ColumnId, const FText& Label, const FText& Desc)
+		{
+			MenuBuilder.AddMenuEntry(
+				Label, Desc, FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([WeakHeader, ColumnId]()
+					{
+						TSharedPtr<SHeaderRow> Header = WeakHeader.Pin();
+						if (Header.IsValid())
+						{
+							Header->SetShowGeneratedColumn(ColumnId, !Header->IsColumnVisible(ColumnId));
+						}
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([WeakHeader, ColumnId]()
+					{
+						TSharedPtr<SHeaderRow> Header = WeakHeader.Pin();
+						return Header.IsValid() && Header->IsColumnVisible(ColumnId);
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		};
+
+		AddColumnToggle(UserAnnotationColumns::FramesColumnID,
+			LOCTEXT("ShowFramesColumn", "Show Frames Column"),
+			LOCTEXT("ShowFramesColumn_Desc", "Show the Frames column (hidden by default)."));
+		AddColumnToggle(UserAnnotationColumns::TrackColumnID,
+			LOCTEXT("ShowTrackColumn", "Show Track Column"),
+			LOCTEXT("ShowTrackColumn_Desc", "Show the Track column. Shown by default because it surfaces \"(hidden) TrackName\" when an annotation's target track has been hidden in the timing view."));
+		AddColumnToggle(UserAnnotationColumns::AuthorColumnID,
+			LOCTEXT("ShowAuthorColumn", "Show Author Column"),
+			LOCTEXT("ShowAuthorColumn_Desc", "Show the Author column (hidden by default)."));
+		AddColumnToggle(UserAnnotationColumns::SourceColumnID,
+			LOCTEXT("ShowSourceColumn", "Show Source Column"),
+			LOCTEXT("ShowSourceColumn_Desc", "Show the Source column (hidden by default)."));
 	}
 	MenuBuilder.EndSection();
 

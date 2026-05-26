@@ -113,6 +113,9 @@ public:
 	/** Toggle visibility of all annotations in the current session store. */
 	void ToggleAllAnnotationVisibility();
 
+	/** Toggle visibility of all annotations in the given store (multi-window safe). */
+	void ToggleAllAnnotationVisibility(TSharedPtr<FUserAnnotationStore> InStore);
+
 	/** Navigate to the next or previous annotation relative to the viewport center time. */
 	void NavigateToNextAnnotation(STimingView& TimingView, bool bForward);
 
@@ -121,6 +124,12 @@ public:
 
 	/** Returns true if floating annotation callouts are currently shown. */
 	bool GetShowFloatingAnnotations() const;
+
+	/** Toggle full-viewport vertical indicator lines and selected-area event highlights (persists). */
+	void ToggleAnnotationMarkers();
+
+	/** Returns true if annotation markers (vertical lines and event highlights) are currently shown. */
+	bool GetShowAnnotationMarkers() const;
 
 	/** Returns true if the Annotations track is currently visible for the given session. */
 	bool IsAnnotationsTrackVisible(const UE::Insights::Timing::ITimingViewSession& InSession) const;
@@ -164,6 +173,14 @@ private:
 
 	/** Run the sidecar-derivation + load path for a single session. Idempotent. */
 	void EnsureSessionLoaded(FPerSessionData& InData);
+
+	/** Adds the three annotation visibility toggles (Track / Floating Callouts / Markers) to the
+	 *  given menu builder. Single source of truth for both the global context menu and the Other
+	 *  Tracks filter menu so the two entry points stay in sync. */
+	void AddAnnotationVisibilityToggles(
+		FMenuBuilder& InMenuBuilder,
+		UE::Insights::Timing::ITimingViewSession& InSession,
+		FPerSessionData& InData);
 
 	struct FPerSessionData
 	{
