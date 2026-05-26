@@ -5,7 +5,7 @@
 #include "HAL/Platform.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Timespan.h"
-#include "SampleConverter/TmvMediaFrameMipBuffer.h"
+#include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API TMVMEDIA_API

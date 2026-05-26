@@ -4,8 +4,11 @@
 
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
+#include "SampleConverter/TmvMediaFrameMipBufferFwd.h"
 #include "Templates/SharedPointer.h"
-#include "TmvMediaFrameMipBuffer.h"
+#include "TmvMediaFrameInfo.h"
+
+class FTmvMediaFrameMipBuffer;
 
 #define UE_API TMVMEDIA_API
 

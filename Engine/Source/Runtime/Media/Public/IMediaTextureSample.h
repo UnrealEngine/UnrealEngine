@@ -21,6 +21,7 @@
 #include "MediaShaders.h"
 
 #if WITH_ENGINE
+	#include "RHIFwd.h"
 	class FRHITexture;
 	class IMediaTextureSampleConverter;
 	class IMediaTextureSampleColorConverter;
@@ -318,6 +319,16 @@ public:
 	virtual IMediaTextureSampleColorConverter* GetMediaTextureSampleColorConverter()
 	{
 		return nullptr;
+	}
+
+	/**
+	 * Extra ETextureCreateFlags to OR into the intermediate render target for this
+	 * sample. Lets samples opt into create-time policies (e.g. ReservedResource for
+	 * sparse residency) without an RHI-wide engine change. Default: no extra flags.
+	 */
+	virtual ETextureCreateFlags GetIntermediateTargetCreateFlagsHint() const
+	{
+		return static_cast<ETextureCreateFlags>(0);
 	}
 
 #endif //WITH_ENGINE
