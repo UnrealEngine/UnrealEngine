@@ -8,11 +8,11 @@
 
 #include "UsdPregen/permutationOps.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/path.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cstddef>
 #include <memory>
@@ -26,7 +26,7 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 
 class ExtAssetDefinition;
 
-namespace internal 
+namespace internal
 {
 
 	class LayerWriter;

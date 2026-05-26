@@ -7,22 +7,22 @@
 #include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/target.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/pyFunction.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
 #include "pxr/external/boost/python/make_constructor.hpp"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <memory>
 #include <string>
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 namespace
 {
+
+namespace py = PXR_BOOST_PYTHON_NAMESPACE;
 
 std::shared_ptr<TrackedPrim>
 _TrackedPrim_enter(std::shared_ptr<TrackedPrim> trackedPrim)
@@ -32,7 +32,7 @@ _TrackedPrim_enter(std::shared_ptr<TrackedPrim> trackedPrim)
 
 bool
 _TrackedPrim_exit(std::shared_ptr<TrackedPrim> trackedPrim,
-	object exc_type, object exc, object tb)
+	py::object exc_type, py::object exc, py::object tb)
 {
 	// Returning false means do not suppress exceptions
 	return false;
@@ -42,10 +42,12 @@ _TrackedPrim_exit(std::shared_ptr<TrackedPrim> trackedPrim,
 
 void wrapTrackedPrim()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	typedef TrackedPrim This;
 
-	class_<This, std::shared_ptr<TrackedPrim>, noncopyable>
-		("TrackedPrim", no_init)
+	py::class_<This, std::shared_ptr<TrackedPrim>, py::noncopyable>
+		("TrackedPrim", py::no_init)
 		.def("HasUnprocessedPermutations", &This::HasUnprocessedPermutations)
 		.def("PrepareNextPermutation", &This::PrepareNextPermutation)
 
@@ -58,10 +60,12 @@ void wrapTrackedPrim()
 namespace
 {
 
-object
+namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
+py::object
 _StartTrackingPrim(SceneTracker& tracker, const pxr::UsdPrim& prim)
 {
-	object py_self{
+	py::object py_self{
 		std::make_shared<TrackedPrim>(tracker.StartTrackingPrim(prim))
 	};
 	return py_self;
@@ -71,37 +75,39 @@ _StartTrackingPrim(SceneTracker& tracker, const pxr::UsdPrim& prim)
 
 void wrapSceneTracker()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	typedef SceneTracker This;
 
 	pxr::TfPyFunctionFromPython<void(const pxr::SdfPath&, const TargetUid&)>();
 
-	scope s = class_<This, SceneTrackerRefPtr, noncopyable>
-		("SceneTracker", no_init)
-		.def("__init__", make_constructor(
+	py::scope s = py::class_<This, SceneTrackerRefPtr, py::noncopyable>
+		("SceneTracker", py::no_init)
+		.def("__init__", py::make_constructor(
 			+[](const pxr::UsdStageRefPtr& stage) {
 				SceneTrackerRefPtr tracker = SceneTracker::Create(stage);
 				if (!tracker)
 				{
 					PyErr_SetString(PyExc_RuntimeError, "Failed to create SceneTracker");
-					throw_error_already_set();
+					py::throw_error_already_set();
 				}
 				return tracker;
 			},
-			default_call_policies(),
-			(arg("stage"))))
-		.def("__init__", make_constructor(
+			py::default_call_policies(),
+			(py::arg("stage"))))
+		.def("__init__", py::make_constructor(
 			+[](const pxr::UsdStageRefPtr& stage, const DiscoveryOptions& options) {
 				SceneTrackerRefPtr tracker = SceneTracker::Create(stage, options);
 				if (!tracker)
 				{
 					PyErr_SetString(PyExc_RuntimeError, "Failed to create SceneTracker");
-					throw_error_already_set();
+					py::throw_error_already_set();
 				}
 				return tracker;
 			},
-			default_call_policies(),
-			(arg("stage"),
-			 arg("options"))))
+			py::default_call_policies(),
+			(py::arg("stage"),
+			 py::arg("options"))))
 		.def("GetTargetData", &This::GetTargetData)
 		.def("HasErrors", &This::HasErrors)
 		.def("SaveDataLayer", &This::SaveDataLayer)

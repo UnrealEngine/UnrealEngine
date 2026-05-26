@@ -12,9 +12,9 @@
 #include <string>
 #include <vector>
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #define PREGEN_API USDPREGENCORE_API
 

@@ -7,9 +7,9 @@
 #include "UsdPregen/pregen.h"
 #include "UsdPregen/storageOptions.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/weakBase.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <functional>
 #include <memory>

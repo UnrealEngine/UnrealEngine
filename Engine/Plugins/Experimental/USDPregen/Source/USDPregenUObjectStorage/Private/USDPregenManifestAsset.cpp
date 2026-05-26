@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UsdPregenManifestAsset.h"
+#include "USDPregenManifestAsset.h"
 
 #include "UsdPregenWrappers/ExtAssetDefinition.h"
 #include "UsdPregenWrappers/Manifest.h"

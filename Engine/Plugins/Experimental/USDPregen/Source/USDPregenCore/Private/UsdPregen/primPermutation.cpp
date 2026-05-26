@@ -4,10 +4,10 @@
 
 #include "UsdPregen/primPermutation.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/usd/sdf/path.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <string>
 #include <memory>
@@ -28,8 +28,9 @@ TF_DEFINE_PRIVATE_TOKENS(
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
-PrimPermutation::PrimPermutation(
-	const pxr::SdfPath& path)
+PrimPermutation::PrimPermutation() = default;
+
+PrimPermutation::PrimPermutation(const pxr::SdfPath& path)
 	: _path(path)
 {
 }

@@ -6,22 +6,22 @@
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
 #include "pxr/base/tf/stringUtils.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 void wrapJsonManifestSerializer()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	using This = JsonManifestSerializer;
 
-	class_<This, bases<ManifestSerializer>>
-		("JsonManifestSerializer", init<>())
+	py::class_<This, py::bases<ManifestSerializer>>
+		("JsonManifestSerializer", py::init<>())
 
 		.def("Serialize", +[](const This& serializer,
 							 const Manifest& manifest,

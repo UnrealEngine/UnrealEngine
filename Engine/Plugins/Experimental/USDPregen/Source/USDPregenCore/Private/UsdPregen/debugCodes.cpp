@@ -4,10 +4,10 @@
 
 #include "debugCodes.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/debug.h"
 #include "pxr/base/tf/registryManager.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PXR_NAMESPACE_USING_DIRECTIVE
 

@@ -10,7 +10,7 @@
 
 #include "util.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/arch/env.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/span.h"
@@ -20,7 +20,7 @@
 #include "pxr/usd/sdf/spec.h"
 #include "pxr/usd/sdf/variantSpec.h"
 #include "pxr/usd/usd/prim.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <algorithm>
 #include <memory>

@@ -6,9 +6,11 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdIncludesStart.h"
+#include "UsdPregen/storageOptions.h"
+
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <string>
 #include <memory>
@@ -53,7 +55,31 @@ class StoragePlugin
 {
 public:
 
+	PREGEN_API StoragePlugin(const StorageOptions& options = {});
+
 	PREGEN_API virtual ~StoragePlugin();
+
+	/// Performs any one-time setup required to get the plugin into an
+	/// operational state.
+	///
+	/// The base implementation performs no work and returns true.
+	///
+	/// \return Returns true on success, or false if initialization failed.
+	PREGEN_API virtual bool Initialize();
+
+	/// Performs cleanup prior to shutting down the plugin.
+	///
+	/// Plugins may override this method to release resources acquired during
+	/// Initialize()
+	///
+	/// Shutdown() is intended to be paired with Initialize() as part of the
+	/// plugin lifecycle and should typically be called explicitly by the
+	/// owning system before destroying the plugin instance.
+	///
+	/// The base implementation performs no work and returns true.
+	///
+	/// \return Returns true on success, or false if clean shutdown failed.
+	PREGEN_API virtual bool Shutdown();
 
 	/// Load the serialized manifest payload associated with a target.
 	///
@@ -131,7 +157,7 @@ public:
 	/// The format of the returned path is plugin-specific (filesystem path,
 	/// Unreal Engine package name, etc.) and is opaque to the framework.
 	/// This method is the seam plugins override to control where manifests
-	/// are stored
+	/// are stored.
 	PREGEN_API virtual std::string
 	GetPathForManifest(const TargetUid& targetUid) = 0;
 
@@ -188,6 +214,12 @@ public:
 		const std::string& assetType,
 		const std::unordered_map<std::string, std::string>& extraSubstitutions = {}
 	);
+
+	PREGEN_API const StorageOptions& GetOptions() const;
+
+private:
+
+	StorageOptions _options;
 };
 
 PREGEN_NAMESPACE_CLOSE_SCOPE

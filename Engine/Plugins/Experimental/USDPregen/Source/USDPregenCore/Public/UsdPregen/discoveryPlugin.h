@@ -8,11 +8,11 @@
 
 #include "UsdPregen/discoveryOptions.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/assetPath.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <memory>
 #include <optional>
@@ -36,7 +36,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 	class VtDictionary;
 	class VtValue;
 
-	using UsdStageConstRefPtr = TfRefPtr<const UsdStage>;
+	using UsdStageRefPtr = TfRefPtr<UsdStage>;
 	using SdfPrimSpecHandle = SdfHandle<SdfPrimSpec>;
 
 PXR_NAMESPACE_CLOSE_SCOPE
@@ -120,7 +120,7 @@ public:
 	PREGEN_API virtual ~DiscoveryPlugin();
 
 	/// Initialize any internal data, prior to traversal.
-	PREGEN_API virtual void Initialize(const pxr::UsdStageConstRefPtr& stage);
+	PREGEN_API virtual bool Initialize(const pxr::UsdStageRefPtr& stage);
 
 	/// Get the initial path from which to start traversals.
 	PREGEN_API virtual pxr::SdfPath GetInitialPath() const;

@@ -6,12 +6,12 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/usd/primFlags.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cstdint>
 #include <string>

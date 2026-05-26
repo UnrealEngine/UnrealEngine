@@ -5,18 +5,16 @@
 #include "UsdPregen/assetDefinitionRegistry.h"
 #include "UsdPregen/extAssetDefinition.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
 #include "pxr/external/boost/python/operators.hpp"
 #include "pxr/base/tf/pyResultConversions.h"
 #include "pxr/base/tf/pySingleton.h"
 #include "pxr/usd/usd/pyConversions.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
-
-using namespace pxr::pxr_boost::python;
 
 PREGEN_NAMESPACE_OPEN_SCOPE
 
@@ -31,22 +29,24 @@ PREGEN_NAMESPACE_CLOSE_SCOPE
 
 void wrapAssetDefinitionRegistry()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	using This = AssetDefinitionRegistry;
 	using ThisPtr = pxr::TfWeakPtr<AssetDefinitionRegistry>;
 
-	using RefPolicy = return_value_policy<reference_existing_object>;
+	using RefPolicy = py::return_value_policy<py::reference_existing_object>;
 
-	class_<This, ThisPtr, noncopyable>("AssetDefinitionRegistry", no_init)
+	py::class_<This, ThisPtr, py::noncopyable>("AssetDefinitionRegistry", py::no_init)
 		.def(pxr::TfPySingleton())
 		.def("AddDefinition", &This::AddDefinition,
 			RefPolicy(), "Returns a valid ExtAssetDefinition or None")
 		.def("GetDefinition", &This::GetDefinition,
 			RefPolicy(), "Returns a valid ExtAssetDefinition or None")
 		.def("GetAllDefinitions", &This::GetAllDefinitions,
-			return_value_policy<pxr::TfPySequenceToList>())
+			py::return_value_policy<pxr::TfPySequenceToList>())
 	;
 
-	def("_reset_definition_registry", &_DefinitionRegistryTestHelper::reset);
+	py::def("_reset_definition_registry", &_DefinitionRegistryTestHelper::reset);
 }
 
 #endif // USE_USD_SDK

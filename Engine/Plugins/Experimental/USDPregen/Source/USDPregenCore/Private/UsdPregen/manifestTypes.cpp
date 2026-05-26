@@ -4,12 +4,12 @@
 
 #include "UsdPregen/manifestTypes.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/tf/enum.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/registryManager.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 

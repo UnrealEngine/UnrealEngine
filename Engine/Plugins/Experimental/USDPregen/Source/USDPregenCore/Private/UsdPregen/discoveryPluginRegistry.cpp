@@ -7,12 +7,12 @@
 #include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/discoveryPlugin.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/instantiateSingleton.h"
 #include "pxr/base/tf/singleton.h"
 #include "pxr/base/tf/registryManager.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <string>
 #include <memory>

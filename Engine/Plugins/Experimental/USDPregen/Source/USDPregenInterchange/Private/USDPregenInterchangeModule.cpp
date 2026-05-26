@@ -104,6 +104,41 @@ namespace UE::USDPregenInterchange::Private
 		return nullptr;
 	}
 
+	// RAII guard pairing StoragePlugin::Initialize with Shutdown.
+	//
+	// Held via TSharedRef so the async OnSceneImportDoneNative lambda capture is
+	// the natural owner: Shutdown runs once, after the lambda is destroyed and
+	// all manifest ops have completed. Early-return failure paths in ImportFile
+	// also drop the ref and trigger Shutdown - unless Initialize itself failed,
+	// in which case the bInitialized flag suppresses it.
+	struct FScopedStorageInit
+	{
+		UE::UsdPregen::FStoragePlugin Storage;
+		bool bInitialized = false;
+
+		explicit FScopedStorageInit(UE::UsdPregen::FStoragePlugin InStorage)
+			: Storage(MoveTemp(InStorage))
+		{
+		}
+
+		bool Initialize()
+		{
+			bInitialized = Storage.Initialize();
+			return bInitialized;
+		}
+
+		~FScopedStorageInit()
+		{
+			if (bInitialized)
+			{
+				Storage.Shutdown();
+			}
+		}
+
+		FScopedStorageInit(const FScopedStorageInit&) = delete;
+		FScopedStorageInit& operator=(const FScopedStorageInit&) = delete;
+	};
+
 	// Extracts the USD prim path from an imported asset by reading the prim path
 	// attribute from its factory node (Interchange automatically moves user attributes
 	// from translated nodes to factory nodes).
@@ -311,12 +346,22 @@ void FUSDPregenInterchangeModule::ImportFile(
 		return;
 	}
 
+	TSharedRef<FScopedStorageInit> ScopedStorage = MakeShared<FScopedStorageInit>(MoveTemp(Storage));
+	if (!ScopedStorage->Initialize())
+	{
+		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Failed to initialize storage plugin: %s"), *StorageOptions.StoragePluginName);
+
+		NotifyFailedImport();
+
+		return;
+	}
+
 	// Import via Interchange
 	UUSDPregenContext* PregenContext = NewObject<UUSDPregenContext>();
 	PregenContext->SetUsdStage(EntryStage);
 	PregenContext->SceneDiscovery = MakeShared<UE::UsdPregen::FSceneDiscovery>(SceneDiscovery);
 	PregenContext->SceneDiscoveryResults = SceneDiscoveryResults;
-	PregenContext->Storage = Storage;
+	PregenContext->Storage = ScopedStorage->Storage;
 	PregenContext->AllowedTargetUid = ImportOptions.TargetUid;
 
 	UInterchangeSourceData* SourceData = NewObject<UInterchangeSourceData>();
@@ -362,7 +407,6 @@ void FUSDPregenInterchangeModule::ImportFile(
 	// the JsonStoragePlugin is write-once and won't overwrite existing manifests,
 	// so we can't do incremental saves when a target produces multiple assets.
 	TSharedRef<UE::UsdPregen::FSceneDiscovery::ResultMap> SharedSceneDiscoveryResults = MakeShared<UE::UsdPregen::FSceneDiscovery::ResultMap>(MoveTemp(SceneDiscoveryResults));
-	TSharedRef<UE::UsdPregen::FStoragePlugin> SharedStorage = MakeShared<UE::UsdPregen::FStoragePlugin>(Storage);
 	// Shared traversal for TargetData lookups in the per-asset callback. The
 	// PregenContext also holds a copy, but capturing here keeps the lambda
 	// independent of the context's UObject lifetime.
@@ -598,7 +642,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 		[
 			bPreviousInstancingValue,
 			AccumulatedManifests,
-			SharedStorage,
+			ScopedStorage,
 			SavedPackageFilePaths,
 			bSuccess,
 			bAutoSavePackages,
@@ -628,8 +672,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 				UE::UsdPregen::FTargetUid TargetUid = Manifest.GetTargetUid();
 
-				UE::UsdPregen::FManifestPayload Payload = SharedStorage->SerializeManifest(Manifest);
-				UE::UsdPregen::FManifestSaveResult StoreResult = SharedStorage->StoreManifestPayload(TargetUid, Payload);
+				UE::UsdPregen::FManifestPayload Payload = ScopedStorage->Storage.SerializeManifest(Manifest);
+				UE::UsdPregen::FManifestSaveResult StoreResult = ScopedStorage->Storage.StoreManifestPayload(TargetUid, Payload);
 
 				if (StoreResult.Status == UE::UsdPregen::EManifestSaveStatus::Saved)
 				{
@@ -672,7 +716,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 			{
 				for (const UE::UsdPregen::FTargetUid& TargetUid : StoredTargets)
 				{
-					UE::UsdPregen::FManifestSaveResult PersistResult = SharedStorage->PersistManifestPayload(TargetUid);
+					UE::UsdPregen::FManifestSaveResult PersistResult = ScopedStorage->Storage.PersistManifestPayload(TargetUid);
 					if (PersistResult.Status == UE::UsdPregen::EManifestSaveStatus::Error)
 					{
 						UE_LOG(

@@ -13,7 +13,7 @@
 #include "persistentHasher.h"
 #include "util.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/enum.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/staticTokens.h"
@@ -34,8 +34,9 @@
 #include "pxr/usd/usd/stagePopulationMask.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usd/inherits.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
+#include <cinttypes>
 #include <cstddef>
 #include <string>
 #include <optional>
@@ -916,7 +917,7 @@ LayerWriter::GenerateOrReuseTarget(const pxr::TfSpan<Item*>& itemStack)
 		// Write the permutation as 12 digit hex
 		targetUid._permutationUid = TfToken {
 			TfStringPrintf("%012" PRIx64,
-				permHasher.GetHash64() & 0xFFFFFFFFFFFFULL)
+				static_cast<std::uint64_t>(permHasher.GetHash64() & 0xFFFFFFFFFFFFULL))
 		};
 
 		// Write the permutation uid attribute

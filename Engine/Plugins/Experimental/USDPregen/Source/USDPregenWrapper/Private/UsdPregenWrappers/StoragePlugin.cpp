@@ -247,6 +247,32 @@ namespace UE::UsdPregen
 	}
 
 	template<typename PtrType>
+	bool FStoragePluginBase<PtrType>::Initialize() const
+	{
+#if USE_USD_SDK
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		{
+			return Ptr->Initialize();
+		}
+#endif	  // #if USE_USD_SDK
+
+		return false;
+	}
+
+	template<typename PtrType>
+	bool FStoragePluginBase<PtrType>::Shutdown() const
+	{
+#if USE_USD_SDK
+		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
+		{
+			return Ptr->Shutdown();
+		}
+#endif	  // #if USE_USD_SDK
+
+		return false;
+	}
+
+	template<typename PtrType>
 	FManifestLoadResult FStoragePluginBase<PtrType>::LoadManifestPayload(const FTargetUid& TargetUid) const
 	{
 #if USE_USD_SDK

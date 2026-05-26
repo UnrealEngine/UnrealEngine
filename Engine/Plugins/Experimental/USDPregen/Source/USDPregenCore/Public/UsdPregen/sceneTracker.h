@@ -8,13 +8,13 @@
 #include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/types.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/tf/hash.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/usd/prim.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cstddef>
 #include <functional>

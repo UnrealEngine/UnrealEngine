@@ -4,7 +4,7 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdPregenWrapper.h"
+#include "USDPregenWrapper.h"
 #include "UsdPregenWrappers/Target.h"
 #include "UsdPregenWrappers/SceneTracker.h"
 

@@ -4,61 +4,62 @@
 
 #include "UsdPregen/extAssetDefinition.h"
 
-#include "UsdIncludesStart.h"
-#include "pxr/base/tf/stringUtils.h"
+#include "USDIncludesStart.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
 #include "pxr/external/boost/python/operators.hpp"
-#include "UsdIncludesEnd.h"
+#include "pxr/base/tf/pyContainerConversions.h"
+#include "pxr/base/tf/stringUtils.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 void wrapExtAssetDefinition()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	typedef ExtAssetDefinition This;
 
-	class_<This>
-		("ExtAssetDefinition", no_init)
+	py::class_<This>
+		("ExtAssetDefinition")
 
-		.def(init<>())
+		.def(py::init<>())
 
-		.def(init<const std::string&,
+		.def(py::init<const std::string&,
 				  const std::string&,
 				  const pxr::SdfAssetPath&>(
-			(arg("name"),
-			 arg("version"),
-			 arg("identifier"))))
+			(py::arg("name"),
+			 py::arg("version"),
+			 py::arg("identifier"))))
 
-		.def(init<const std::string&,
+		.def(py::init<const std::string&,
 				  const std::string&,
 				  const pxr::SdfAssetPath&,
 				  const std::string&>(
-			(arg("name"),
-			 arg("version"),
-			 arg("identifier"),
-			 arg("customUniqueId"))))
+			(py::arg("name"),
+			 py::arg("version"),
+			 py::arg("identifier"),
+			 py::arg("customUniqueId"))))
 
-		.def(init<const std::string&,
+		.def(py::init<const std::string&,
 				  const std::string&,
 				  const pxr::SdfAssetPath&,
 				  const pxr::VtDictionary&>(
-			(arg("name"),
-			 arg("version"),
-			 arg("identifier"),
-			 arg("metadata"))))
+			(py::arg("name"),
+			 py::arg("version"),
+			 py::arg("identifier"),
+			 py::arg("metadata"))))
 
-		.def(init<const std::string&,
+		.def(py::init<const std::string&,
 				  const std::string&,
 				  const pxr::SdfAssetPath&,
 				  const std::string&,
 				  const pxr::VtDictionary&>(
-			(arg("name"),
-			 arg("version"),
-			 arg("identifier"),
-			 arg("customUniqueId"),
-			 arg("metadata"))))
+			(py::arg("name"),
+			 py::arg("version"),
+			 py::arg("identifier"),
+			 py::arg("customUniqueId"),
+			 py::arg("metadata"))))
 
 		.def("GetName", +[](const This& defn) -> std::string {
 			return defn.GetName();
@@ -76,9 +77,9 @@ void wrapExtAssetDefinition()
 			return defn.GetUniqueId();
 		})
 
-		.def("GetMetadata", +[](const This& defn) -> object {
+		.def("GetMetadata", +[](const This& defn) -> py::object {
 			const auto& metadata = defn.GetMetadata();
-			return metadata ? object(*metadata) : object();
+			return metadata ? py::object(*metadata) : py::object();
 		})
 
 		.def("HasCustomUniqueId", &This::HasCustomUniqueId)
@@ -113,9 +114,17 @@ void wrapExtAssetDefinition()
 			return std::hash<std::string>{}(defn.GetUniqueId());
 		})
 
-		.def(self == self)
-		.def(self != self)
+		.def(py::self == py::self)
+		.def(py::self != py::self)
 	;
+
+	// Register conversion for python list <-> vector<const ExtAssetDefinition*>
+	using Vec = std::vector<const ExtAssetDefinition*>;
+	py::to_python_converter<Vec, pxr::TfPySequenceToPython<Vec>>();
+	pxr::TfPyContainerConversions::from_python_sequence<
+		std::vector<const ExtAssetDefinition*>,
+		pxr::TfPyContainerConversions::
+		variable_capacity_all_items_convertible_policy >();
 }
 
 #endif // USE_USD_SDK
