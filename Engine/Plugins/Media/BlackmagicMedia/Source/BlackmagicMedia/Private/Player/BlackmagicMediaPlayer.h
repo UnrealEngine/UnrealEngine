@@ -149,6 +149,15 @@ private:
 	friend BlackmagicMediaPlayerHelpers::FBlackmagicMediaPlayerEventCallback;
 	BlackmagicMediaPlayerHelpers::FBlackmagicMediaPlayerEventCallback* EventCallback = nullptr;
 
+#if WITH_EDITOR
+	/**
+	 * Surface the SDK-detected format on the source asset so the Media Profile editor can display
+	 * the actual signal format instead of the stored default. Safe to call from any thread; the
+	 * UObject mutation is dispatched onto the game thread.
+	 */
+	void PublishAutoDetectedFormatToSource(const BlackmagicDesign::FFormatInfo& NewFormat);
+#endif
+
 	/** Audio, MetaData, Texture  sample object pool. */
 	TUniquePtr<FBlackmagicMediaAudioSamplePool> AudioSamplePool;
 	TUniquePtr<FBlackmagicMediaTextureSamplePool> TextureSamplePool;

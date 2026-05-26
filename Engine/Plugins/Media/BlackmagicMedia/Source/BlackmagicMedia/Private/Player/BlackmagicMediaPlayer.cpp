@@ -26,6 +26,9 @@
 #include "Styling/SlateStyle.h"
 #include "Templates/Atomic.h"
 
+#include "Async/Async.h"
+#include "CaptureCardMediaSource.h"
+
 #if WITH_EDITOR
 #include "EngineAnalytics.h"
 #endif
@@ -451,6 +454,10 @@ namespace BlackmagicMediaPlayerHelpers
 				MediaPlayer->SetupSampleChannels();
 
 				MediaPlayer->NotifyVideoFormatDetected();
+
+#if WITH_EDITOR
+				MediaPlayer->PublishAutoDetectedFormatToSource(NewFormat);
+#endif
 			}
 			else
 			{
@@ -533,6 +540,13 @@ void FBlackmagicMediaPlayer::Close()
 
 	//Disable all our channels from the monitor
 	Samples->EnableTimedDataChannels(this, EMediaIOSampleType::None);
+
+#if WITH_EDITOR
+	if (UCaptureCardMediaSource* Source = Cast<UCaptureCardMediaSource>(MediaSourceObject.Get()))
+	{
+		Source->ClearLastDetectedConfiguration();
+	}
+#endif
 
 	Super::Close();
 }
@@ -713,6 +727,46 @@ void FBlackmagicMediaPlayer::AddVideoSampleAfterGPUTransfer_RenderThread(const T
 	// Let the base class do the rest
 	Super::AddVideoSampleAfterGPUTransfer_RenderThread(InSample);
 }
+
+#if WITH_EDITOR
+void FBlackmagicMediaPlayer::PublishAutoDetectedFormatToSource(const BlackmagicDesign::FFormatInfo& NewFormat)
+{
+	TWeakObjectPtr<UObject> WeakSourceObj = MediaSourceObject;
+	BlackmagicDesign::FFormatInfo Snapshot = NewFormat;
+	AsyncTask(ENamedThreads::GameThread, [WeakSourceObj, Snapshot]()
+	{
+		UBlackmagicMediaSource* Source = Cast<UBlackmagicMediaSource>(WeakSourceObj.Get());
+		if (!Source)
+		{
+			return;
+		}
+
+		// Start from the configured connection (Device, Port, TransportType) and only overwrite the
+		// mode fields the SDK actually detects (Resolution, FrameRate, Standard). Other FMediaIOMode
+		// fields, notably DeviceModeIdentifier, are inherited from the asset and may be stale.
+		FMediaIOConfiguration Detected = Source->MediaConfiguration;
+		Detected.MediaMode.Resolution = FIntPoint(Snapshot.Width, Snapshot.Height);
+		Detected.MediaMode.FrameRate = FFrameRate(Snapshot.FrameRateNumerator, Snapshot.FrameRateDenominator);
+		switch (Snapshot.FieldDominance)
+		{
+		case BlackmagicDesign::EFieldDominance::Progressive:
+			Detected.MediaMode.Standard = EMediaIOStandardType::Progressive;
+			break;
+		case BlackmagicDesign::EFieldDominance::Interlaced:
+			Detected.MediaMode.Standard = EMediaIOStandardType::Interlaced;
+			break;
+		case BlackmagicDesign::EFieldDominance::ProgressiveSegmentedFrame:
+			Detected.MediaMode.Standard = EMediaIOStandardType::ProgressiveSegmentedFrame;
+			break;
+		default:
+			checkNoEntry();
+			break;
+		}
+
+		Source->SetLastDetectedConfiguration(Detected);
+	});
+}
+#endif //WITH_EDITOR
 
 #if WITH_EDITOR
 FString FBlackmagicMediaPlayer::GetAnalyticsEventPrefix() const

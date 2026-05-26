@@ -2,6 +2,7 @@
 
 #include "SMediaProfileDetailsInfoPanel.h"
 
+#include "CaptureCardMediaSource.h"
 #include "DetailLayoutBuilder.h"
 #include "DummyMediaObject.h"
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
@@ -175,11 +176,20 @@ void SMediaObjectInfoPanel::Construct(const FArguments& InArgs, TWeakPtr<FMediaP
 	];
 }
 
+SMediaObjectInfoPanel::~SMediaObjectInfoPanel()
+{
+	UnsubscribeFromDetectedConfigurationChanges();
+}
+
 void SMediaObjectInfoPanel::SetMediaObject(UObject* InMediaObject)
 {
+	UnsubscribeFromDetectedConfigurationChanges();
+
 	MediaObject = InMediaObject;
 	ClearInfo();
 	FillInfo();
+
+	SubscribeToDetectedConfigurationChanges(InMediaObject);
 
 	if (!MediaObject.IsValid())
 	{
@@ -189,6 +199,42 @@ void SMediaObjectInfoPanel::SetMediaObject(UObject* InMediaObject)
 	{
 		SetVisibility(EVisibility::Visible);
 	}
+}
+
+void SMediaObjectInfoPanel::SubscribeToDetectedConfigurationChanges(UObject* InMediaObject)
+{
+	// Resolve through proxy sources so we listen on the leaf, matching FillInfo's behavior.
+	UObject* LeafObject = InMediaObject;
+	if (UProxyMediaSource* ProxySource = Cast<UProxyMediaSource>(LeafObject))
+	{
+		LeafObject = ProxySource->GetLeafMediaSource();
+	}
+
+	if (UCaptureCardMediaSource* CaptureSource = Cast<UCaptureCardMediaSource>(LeafObject))
+	{
+		SubscribedCaptureSource = CaptureSource;
+		DetectedConfigurationChangedHandle = CaptureSource->OnLastDetectedConfigurationChanged().AddSP(
+			this, &SMediaObjectInfoPanel::OnDetectedConfigurationChanged);
+	}
+}
+
+void SMediaObjectInfoPanel::UnsubscribeFromDetectedConfigurationChanges()
+{
+	if (DetectedConfigurationChangedHandle.IsValid())
+	{
+		if (UCaptureCardMediaSource* CaptureSource = SubscribedCaptureSource.Get())
+		{
+			CaptureSource->OnLastDetectedConfigurationChanged().Remove(DetectedConfigurationChangedHandle);
+		}
+		DetectedConfigurationChangedHandle.Reset();
+	}
+	SubscribedCaptureSource.Reset();
+}
+
+void SMediaObjectInfoPanel::OnDetectedConfigurationChanged()
+{
+	ClearInfo();
+	FillInfo();
 }
 
 UMediaSource* SMediaObjectInfoPanel::ObjectAsMediaSource() const

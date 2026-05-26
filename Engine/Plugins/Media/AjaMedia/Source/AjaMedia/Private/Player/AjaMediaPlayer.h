@@ -133,6 +133,15 @@ private:
 	void OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, AJA::AJAInputOutputChannelOptions AjaOptions);
 	void OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigurationWithTimecodeFormat> Configurations, FString Url, const IMediaOptions* Options, bool bAutoDetectVideoFormat, bool bAutoDetectTimecodeFormat);
 
+#if WITH_EDITOR
+	/**
+	 * Surface the auto-detected configuration on the source asset so the Media Profile editor can
+	 * display the actual signal format instead of the stored default. Safe to call from any thread;
+	 * the UObject mutation is dispatched onto the game thread.
+	 */
+	void PublishAutoDetectedFormatToSource(const FMediaIOConfiguration& InDetectedConfiguration);
+#endif
+
 private:
 
 	/** Audio, MetaData, Texture  sample object pool. */

@@ -184,4 +184,24 @@ void UCaptureCardMediaSource::PostEditChangeChainProperty(struct FPropertyChange
 		NativeSourceColorSettings->Update(SourceColorSettings);
 	}
 }
+
+void UCaptureCardMediaSource::SetLastDetectedConfiguration(const FMediaIOConfiguration& InConfiguration)
+{
+	check(IsInGameThread());
+	LastDetectedConfiguration = InConfiguration;
+	bHasLastDetectedConfiguration = true;
+	LastDetectedConfigurationChanged.Broadcast();
+}
+
+void UCaptureCardMediaSource::ClearLastDetectedConfiguration()
+{
+	check(IsInGameThread());
+	if (!bHasLastDetectedConfiguration)
+	{
+		return;
+	}
+	bHasLastDetectedConfiguration = false;
+	LastDetectedConfiguration = FMediaIOConfiguration();
+	LastDetectedConfigurationChanged.Broadcast();
+}
 #endif //WITH_EDITOR

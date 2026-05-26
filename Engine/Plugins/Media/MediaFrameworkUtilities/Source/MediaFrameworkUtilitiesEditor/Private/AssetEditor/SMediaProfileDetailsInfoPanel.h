@@ -41,13 +41,26 @@ private:
 public:
 	SLATE_BEGIN_ARGS(SMediaObjectInfoPanel) {}
 	SLATE_END_ARGS()
-	
+
 	void Construct(const FArguments& InArgs, TWeakPtr<FMediaProfileEditor>& InMediaProfileEditor, UMediaProfile* InMediaProfile);
+
+	virtual ~SMediaObjectInfoPanel() override;
 
 	/** Sets the media source or output whose information is being displayed in the panel */
 	void SetMediaObject(UObject* InMediaObject);
 
 private:
+	/** Subscribe to the leaf source's auto-detected-format change delegate so we can refresh live. */
+	void SubscribeToDetectedConfigurationChanges(UObject* InMediaObject);
+	/** Unsubscribe from whatever source we last subscribed to (if any). */
+	void UnsubscribeFromDetectedConfigurationChanges();
+	/** Handler for the broadcast that rebuilds the info panel contents. */
+	void OnDetectedConfigurationChanged();
+
+	/** Source we are currently subscribed to and the handle of that subscription. */
+	TWeakObjectPtr<class UCaptureCardMediaSource> SubscribedCaptureSource;
+	FDelegateHandle DetectedConfigurationChangedHandle;
+
 	UMediaSource* ObjectAsMediaSource() const;
 	UMediaOutput* ObjectAsMediaOutput() const;
 	

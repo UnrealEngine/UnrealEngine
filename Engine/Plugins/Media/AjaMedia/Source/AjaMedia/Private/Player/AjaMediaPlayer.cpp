@@ -11,6 +11,7 @@
 #include "AjaMediaSettings.h"
 #include "AjaMediaTextureSample.h"
 #include "Async/Async.h"
+#include "CaptureCardMediaSource.h"
 
 #include "Engine/Engine.h"
 #include "GenlockedCustomTimeStep.h"
@@ -143,6 +144,13 @@ void FAjaMediaPlayer::Close()
 	AjaThreadCurrentAncF2Sample.Reset();
 	AjaThreadCurrentAudioSample.Reset();
 	AjaThreadCurrentTextureSample.Reset();
+
+#if WITH_EDITOR
+	if (UCaptureCardMediaSource* Source = Cast<UCaptureCardMediaSource>(MediaSourceObject.Get()))
+	{
+		Source->ClearLastDetectedConfiguration();
+	}
+#endif
 
 	Super::Close();
 }
@@ -967,6 +975,10 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 			
 				AjaOptions.VideoFormatIndex = Configuration.Configuration.MediaMode.DeviceModeIdentifier;
 				UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
+
+#if WITH_EDITOR
+				PublishAutoDetectedFormatToSource(Configuration.Configuration);
+#endif
 			}
 
 			if (bAutoDetectTimecodeFormat)
@@ -991,6 +1003,21 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 
 	NotifyVideoFormatDetected();
 }
+
+#if WITH_EDITOR
+void FAjaMediaPlayer::PublishAutoDetectedFormatToSource(const FMediaIOConfiguration& InDetectedConfiguration)
+{
+	TWeakObjectPtr<UObject> WeakSourceObj = MediaSourceObject;
+	FMediaIOConfiguration Detected = InDetectedConfiguration;
+	AsyncTask(ENamedThreads::GameThread, [WeakSourceObj, Detected]()
+	{
+		if (UCaptureCardMediaSource* Source = Cast<UCaptureCardMediaSource>(WeakSourceObj.Get()))
+		{
+			Source->SetLastDetectedConfiguration(Detected);
+		}
+	});
+}
+#endif //WITH_EDITOR
 
 bool FAjaMediaPlayer::SetRate(float Rate)
 {
