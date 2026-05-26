@@ -38,9 +38,11 @@ if [ "$SERVER_ROLE" = "edge" ]; then
 else
     # commit or standalone
     # Set server.id BEFORE p4d starts so the running server picks up its own
-    # serverID. Role (standard vs commit-server) comes from the server spec,
-    # which we create below — that part needs a restart to take effect.
-    if [ "$SERVER_ROLE" = "commit" ] && [ -d /seed ]; then
+    # serverID. Without this, p4d emits a "topologyRegistration ... ServerID
+    # for the server should be set" warning on every connection. Role
+    # (standard vs commit-server) comes from the server spec, which we create
+    # below — that part needs a restart to take effect.
+    if [ -n "$SERVER_ID" ]; then
         echo "$SERVER_ID" > /p4root/server.id
     fi
 
