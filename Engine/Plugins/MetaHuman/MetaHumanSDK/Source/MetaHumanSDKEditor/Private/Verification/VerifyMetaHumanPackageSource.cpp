@@ -13,7 +13,6 @@
 #include "Misc/Paths.h"
 #include "Misc/RuntimeErrors.h"
 #include "UObject/Package.h"
-#include "Verification/MetaHumanCharacterVerification.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VerifyMetaHumanPackageSource)
 
@@ -26,9 +25,12 @@ enum class EDependencyState: int8
 	Forbidden
 };
 
-static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
+static EDependencyState IsDependencyAllowed(const FString& Dependency)
 {
 	static TArray<FString> AllowedPaths = {
+		//Content
+		"/Game",
+
 		// Core Engine Assets
 		"/Engine",
 		"/Script/Engine",
@@ -111,14 +113,6 @@ static EDependencyState IsDependencyAllowed(FString Dependency, TArray<FString> 
 		"/Script/ChaosOutfitAssetEngine"
 	};
 
-	for (const FString& RootPath : ContentPaths)
-	{
-		if (FPaths::IsUnderDirectory(Dependency, RootPath))
-		{
-			return EDependencyState::Allowed;
-		}
-	}
-
 	for (const FString& RootPath : AllowedPaths)
 	{
 		if (FPaths::IsUnderDirectory(Dependency, RootPath))
@@ -142,16 +136,6 @@ static UObject* GetMainObjectFromPackageName(const FName& PackageName)
 	return nullptr;
 }
 
-static FString StripPrefix(const FString& BaseName)
-{
-	int32 Index;
-	if (BaseName.FindChar('_', Index) && Index < 4)
-	{
-		return BaseName.RightChop(Index + 1);
-	}
-	return BaseName;
-}
-
 void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const
 {
 	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
@@ -164,32 +148,6 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 
 	const UPackage* RootPackage = ToVerify->GetPackage();
 	FName ThisPackage(RootPackage->GetFName());
-	FString RootPath = FPaths::GetPath(RootPackage->GetName()); // The path containing all assets in the asset group
-	FString AssetGroupName = FPaths::GetBaseFilename(RootPackage->GetName()); // The name of the asset group given the name of the main asset
-	FString ExpectedName = FPaths::GetBaseFilename(RootPath); // The expected name of the main asset given the folder name
-	TArray<FString> AllowedDependenciesPaths = {RootPath / AssetGroupName};
-
-	const bool bIsCharacterAssembly = UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::CharacterAssembly);
-	if (bIsCharacterAssembly)
-	{
-		FString NewRootPath = FPaths::GetPath(RootPath);
-		AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName()));
-		RootPath = NewRootPath; // Go up one in the hierarchy for MetaHumans
-		ExpectedName = "BP_" + FPaths::GetBaseFilename(RootPath);
-
-		// Check Basic Structure: CharacterAssembly must follow the BP_<Name> + Common/ convention.
-		if (FPaths::GetBaseFilename(RootPath) != AssetGroupName)
-		{
-			Args.Add(TEXT("ExpectedPath"), FText::FromString(FPaths::GetPath(RootPath) / AssetGroupName));
-			Args.Add(TEXT("ExpectedName"), FText::FromString(ExpectedName));
-			Args.Add(TEXT("RootPath"), FText::FromString(RootPath));
-			Report->AddError({FText::Format(LOCTEXT("AssetPathNotCorrect", "The Asset {AssetName} is at the location {RootPath} when it should either be at {ExpectedPath} or called {ExpectedName}"), Args), ToVerify});
-		}
-	}
-
-	// Project content can live anywhere under /Game/; per-folder packaging is no longer
-	// enforced. Engine/plugin classification still happens per-dep in IsDependencyAllowed.
-	AllowedDependenciesPaths = {TEXT("/Game")};
 
 	TArray<FName> Seeds;
 	Seeds.Add(ThisPackage);
@@ -206,12 +164,10 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
-	// Read below by the CharacterAssembly orphan-files scan.
-	TSet<FName> SeenPackages;
-
 	UE::MetaHuman::DependencyWalker::WalkDependencies(Seeds,
-		[ToVerify, Report, &Args, &AllowedDependenciesPaths, &AssetRegistry]
+		[ToVerify, Report, &Args, &AssetRegistry]
 		(const FName& SourcePackage, const FName& Dependency) -> UE::MetaHuman::DependencyWalker::EVisitResult
+
 	{
 		using EVisitResult = UE::MetaHuman::DependencyWalker::EVisitResult;
 
@@ -219,7 +175,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 		Args.Add(TEXT("DependencyName"), FText::FromName(Dependency));
 		Args.Add(TEXT("ShortDependencyName"), FText::FromString(FPaths::GetCleanFilename(Dependency.ToString())));
 
-		const EDependencyState AllowState = IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths);
+		const EDependencyState AllowState = IsDependencyAllowed(Dependency.ToString());
 		if (AllowState == EDependencyState::Forbidden)
 		{
 			UObject* SourceObject = GetMainObjectFromPackageName(SourcePackage);
@@ -283,47 +239,7 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 		}
 
 		return EVisitResult::Follow;
-	},
-		&SeenPackages);
-
-	// Orphan-files-in-folder scan only makes sense where a packaging folder convention
-	// is still mandated — i.e. CharacterAssembly's BP_<Name>/ + Common/ layout.
-	if (bIsCharacterAssembly)
-	{
-		const FString RootFilepath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(RootPath));
-		TArray<FString> PackageFiles;
-		IFileManager::Get().FindFilesRecursive(PackageFiles, *RootFilepath, TEXT("*.*"), true, false);
-		bool bFirstAdditionalFile = true;
-		for (const FString& File : PackageFiles)
-		{
-			Args.Add(TEXT("AdditionalFileName"), FText::FromString(File));
-			// Extra bundled files
-			if (FPaths::GetBaseFilename(FPaths::GetPath(File)) == TEXT("SourceAssets") && FPaths::GetExtension(File) == TEXT("dna"))
-			{
-				// Embedded DNA files
-				continue;
-			}
-			if (FPaths::GetPath(FPaths::GetPath(File)) == RootFilepath && FPaths::GetCleanFilename(File) == TEXT("VersionInfo.txt"))
-			{
-				// Embedded Version data
-				continue;
-			}
-			FName PackageName(FPackageName::FilenameToLongPackageName(File));
-			if (!SeenPackages.Contains(PackageName))
-			{
-				if (FPaths::GetPath(File) == RootFilepath && FPaths::GetBaseFilename(File).StartsWith(TEXT("WI_")))
-				{
-					Report->AddError({FText::Format(LOCTEXT("MultipleWardrobeItems", "Found additional Wardrobe Item {AdditionalFileName}. There should only be one Wardrobe Item for the main asset"), Args), ToVerify});
-				}
-				if (bFirstAdditionalFile)
-				{
-					Report->AddWarning({FText::Format(LOCTEXT("ExtraFilesInPackageFolder", "The packaging folder contains files not referenced by the main asset {AssetName}. These files will not be included in the package. See the info section for further details."), Args), ToVerify});
-					bFirstAdditionalFile = false;
-				}
-				Report->AddInfo({FText::Format(LOCTEXT("FileNotIncludedInPackage", "The unreferenced file {AdditionalFileName} is in the packaging folder."), Args), ToVerify});
-			}
-		}
-	}
+	});
 }
 
 #undef LOCTEXT_NAMESPACE
