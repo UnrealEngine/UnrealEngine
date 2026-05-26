@@ -60,7 +60,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	FString CustomAuthToken;
 
-	/** Experience mode: Standard uses OSR rendering, Performance uses native rendering (Windows only; Mac always uses native rendering with WebKit) */
+	/** Experience mode: Standard uses OSR rendering, Performance uses native rendering (Windows only; Mac uses a single OSR tab) */
 	UPROPERTY(config, EditAnywhere, Category=General)
 	EFabExperienceMode ExperienceMode = EFabExperienceMode::Standard;
 
