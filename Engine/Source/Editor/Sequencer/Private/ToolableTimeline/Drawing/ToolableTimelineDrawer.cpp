@@ -528,7 +528,7 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	, const FKeyRenderer& InKeyRenderer
 	, TOptional<FToolableTimelineKeyViewCacheState>& InViewCache
-	, bool& bInvalidateKeyCache)
+	, EViewDependentCacheFlags& InOutInvalidationFlags)
 {
 	const TSharedPtr<SToolableTimeline> TimelineWidget = MouseDrawInput.Timeline->GetWidget();
 	if (!TimelineWidget.IsValid())
@@ -577,24 +577,16 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	NewCachedState.NonLinearTransform = RelativeTimeToPixel->NonLinearTransform;
 
 	FKeyBatchParameters Params(*RelativeTimeToPixel);
-	Params.CacheState = InViewCache.IsSet()
-		? NewCachedState.CompareTo(InViewCache.GetValue())
-		: EViewDependentCacheFlags::All;
 	Params.VisibleRange = VisibleRange;
 	Params.ValidPlayRangeMin = NewCachedState.ValidPlayRangeMin;
 	Params.ValidPlayRangeMax = NewCachedState.ValidPlayRangeMax;
 	Params.bShowKeyBars = false;
 	Params.bShowCurve = false;
 	Params.bCollapseChildren = true;
+	Params.bUpdateViewIndependentData = false;
 
 	FToolableTimelineKeyRenderer DefaultKeyRendererInterface(MouseDrawInput.Timeline->GetKeySelection());
 	Params.ClientInterface = &DefaultKeyRendererInterface;
-
-	if (bInvalidateKeyCache)
-	{
-		Params.CacheState |= EViewDependentCacheFlags::DataChanged;
-		bInvalidateKeyCache = false;
-	}
 
 	const double TickSize = TimeSliderController->GetMajorTickDrawSize();
 	const double KeyHeight = LocalSize.Y - TickSize;
@@ -680,6 +672,16 @@ int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 			PaintArgs.KeyOffset = FVector2D(0.0, TickSize * -0.5);
 			break;
 		}
+	}
+
+	Params.CacheState = InViewCache.IsSet()
+		? NewCachedState.CompareTo(InViewCache.GetValue())
+		: EViewDependentCacheFlags::All;
+
+	if (InOutInvalidationFlags != EViewDependentCacheFlags::None)
+	{
+		Params.CacheState |= InOutInvalidationFlags;
+		InOutInvalidationFlags = EViewDependentCacheFlags::None;
 	}
 
 	InKeyRenderer.Update(Params, MouseDrawInput.Geometry);

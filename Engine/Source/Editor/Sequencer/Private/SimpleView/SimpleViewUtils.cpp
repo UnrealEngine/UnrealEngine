@@ -18,6 +18,7 @@ TSharedRef<SWidget> CreateToggleButton(const TWeakPtr<FSimpleViewTimeline>& InWe
 {
 	return SNew(SButton)
 		.ButtonStyle(FAppStyle::Get(), TEXT("HoverHintOnly"))
+		.IsFocusable(false)
 		.VAlign(VAlign_Center)
 		.ContentPadding(FMargin(6.f, 4.f))
 		.ToolTipText_Lambda([InWeakTimeline]()

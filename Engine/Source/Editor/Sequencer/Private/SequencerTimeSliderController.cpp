@@ -930,6 +930,18 @@ int32 FSequencerTimeSliderController::DrawPlaybackRange(const FGeometry& InGeome
 	const FScrubRangeToScreen& InRangeToScreen,
 	const FPaintPlaybackRangeArgs& InRangeArgs) const
 {
+	const int32 NewLayerId = DrawPlaybackRangeMarkers(InGeometry, InCullingRect, OutDrawElements, LayerId, InRangeToScreen, InRangeArgs);
+	DrawPlaybackRangeExcludedRegions(InGeometry, InCullingRect, OutDrawElements, LayerId, InRangeToScreen, InRangeArgs);
+	return NewLayerId;
+}
+
+int32 FSequencerTimeSliderController::DrawPlaybackRangeMarkers(const FGeometry& InGeometry,
+	const FSlateRect& InCullingRect,
+	FSlateWindowElementList& OutDrawElements,
+	int32 LayerId,
+	const FScrubRangeToScreen& InRangeToScreen,
+	const FPaintPlaybackRangeArgs& InRangeArgs) const
+{
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	if (!Sequencer.IsValid())
 	{
@@ -992,6 +1004,40 @@ int32 FSequencerTimeSliderController::DrawPlaybackRange(const FGeometry& InGeome
 		);
 	}
 
+	return LayerId + 1;
+}
+
+int32 FSequencerTimeSliderController::DrawPlaybackRangeExcludedRegions(const FGeometry& InGeometry,
+	const FSlateRect& InCullingRect,
+	FSlateWindowElementList& OutDrawElements,
+	int32 LayerId,
+	const FScrubRangeToScreen& InRangeToScreen,
+	const FPaintPlaybackRangeArgs& InRangeArgs) const
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return LayerId;
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return LayerId;
+	}
+
+	if (!TimeSliderArgs.PlaybackRange.IsSet())
+	{
+		return LayerId;
+	}
+
+	const TRange<FFrameNumber> PlaybackRange = TimeSliderArgs.PlaybackRange.Get();
+	const FFrameRate TickResolution = GetTickResolution();
+
+	const float PlaybackRangeL = InRangeToScreen.InputToLocalX(PlaybackRange.GetLowerBoundValue() / TickResolution);
+	const float PlaybackRangeR = InRangeToScreen.InputToLocalX(PlaybackRange.GetUpperBoundValue() / TickResolution) - 1.f;
+	const uint8 OpacityBlend = TimeSliderArgs.SubSequenceRange.Get().IsSet() ? 128 : 255;
+
 	// Black tint for excluded regions
 	const float LeftExcludedRange = FMath::Max(0.f, PlaybackRangeL);
 	const float RightExcludedRange = FMath::Max(0.f, InGeometry.Size.X - PlaybackRangeR);
@@ -1024,6 +1070,14 @@ int32 FSequencerTimeSliderController::DrawPlaybackRange(const FGeometry& InGeome
 }
 
 int32 FSequencerTimeSliderController::DrawSubSequenceRange(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const
+{
+	const int32 NewLayerId = DrawSubSequenceRangeMarkers(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, RangeToScreen, Args);
+	DrawSubSequenceRangeExcludedRegions(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, RangeToScreen, Args);
+	DrawSubSequenceRangeHashMarks(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, RangeToScreen, Args);
+	return NewLayerId;
+}
+
+int32 FSequencerTimeSliderController::DrawSubSequenceRangeMarkers(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const
 {
 	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 	if (!Sequencer.IsValid())
@@ -1072,6 +1126,32 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRange(const FGeometry& Allo
 		PlaybackRangeEndColor
 	);
 
+	return LayerId + 1;
+}
+
+int32 FSequencerTimeSliderController::DrawSubSequenceRangeExcludedRegions(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const
+{
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return LayerId;
+	}
+
+	TOptional<TRange<FFrameNumber>> RangeValue;
+	RangeValue = TimeSliderArgs.SubSequenceRange.Get(RangeValue);
+
+	if (!RangeValue.IsSet() || RangeValue->IsEmpty())
+	{
+		return LayerId;
+	}
+
+	const FFrameRate   Resolution = GetTickResolution();
+	const FFrameNumber LowerFrame = RangeValue.GetValue().GetLowerBoundValue();
+	const FFrameNumber UpperFrame = RangeValue.GetValue().GetUpperBoundValue();
+
+	const float SubSequenceRangeL = RangeToScreen.InputToLocalX(LowerFrame / Resolution) - 1;
+	const float SubSequenceRangeR = RangeToScreen.InputToLocalX(UpperFrame / Resolution) + 1;
+
 	// Black tint for excluded regions
 	FSlateDrawElement::MakeBox(
 		OutDrawElements,
@@ -1090,6 +1170,35 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRange(const FGeometry& Allo
 		ESlateDrawEffect::None,
 		FLinearColor::Black.CopyWithNewOpacity(0.3f)
 	);
+
+	return LayerId + 1;
+}
+
+int32 FSequencerTimeSliderController::DrawSubSequenceRangeHashMarks(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const
+{
+	TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return LayerId;
+	}
+
+	TOptional<TRange<FFrameNumber>> RangeValue;
+	RangeValue = TimeSliderArgs.SubSequenceRange.Get(RangeValue);
+
+	if (!RangeValue.IsSet() || RangeValue->IsEmpty())
+	{
+		return LayerId;
+	}
+
+	const FFrameRate   Resolution = GetTickResolution();
+	const FFrameNumber LowerFrame = RangeValue.GetValue().GetLowerBoundValue();
+	const FFrameNumber UpperFrame = RangeValue.GetValue().GetUpperBoundValue();
+
+	const float SubSequenceRangeL = RangeToScreen.InputToLocalX(LowerFrame / Resolution) - 1;
+	const float SubSequenceRangeR = RangeToScreen.InputToLocalX(UpperFrame / Resolution) + 1;
+
+	const FLinearColor PlaybackRangeStartColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeStartColor();
+	const FLinearColor PlaybackRangeEndColor = Sequencer->GetSequencerSettings()->GetPlaybackRangeEndColor();
 
 	// Hash applied to the left and right of the sequence bounds
 	FSlateDrawElement::MakeBox(
@@ -1254,7 +1363,13 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp_MouseDragType(SWidget& Wi
 			}
 		}
 	}
-	else if (bMouseDownInRegion)
+	else if (bMouseDownInRegion
+		&& MouseDragType != DRAG_PLAYBACK_START
+		&& MouseDragType != DRAG_PLAYBACK_END
+		&& MouseDragType != DRAG_SELECTION_START
+		&& MouseDragType != DRAG_SELECTION_END
+		&& MouseDragType != DRAG_MARK
+		&& MouseDragType != DRAG_SETTING_RANGE)
 	{
 		const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
 		const bool bHandleMiddleMouseButton = InPointerEvent.GetEffectingButton() == EKeys::MiddleMouseButton && WidgetOwner.HasMouseCapture();
@@ -1446,8 +1561,6 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 	const bool bHandleRightMouseButton = InPointerEvent.IsMouseButtonDown(EKeys::RightMouseButton) && TimeSliderArgs.AllowZoom;
 	const bool bHandleMiddleMouseButton = InPointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
 
-	const EDragType LastMouseDragType = MouseDragType;
-
 	DistanceDragged += FMath::Abs(InPointerEvent.GetCursorDelta().X);
 
 	// 1) Determine the drag mode once the drag threshold has been crossed
@@ -1536,17 +1649,19 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 		}
 	}
 
-	const bool bMouseDragTypeChanged = MouseDragType != LastMouseDragType;
-
 	// 2) Do the drag update in the same mouse-move event after MouseDragType is chosen
 	if (MouseDragType != DRAG_NONE)
 	{
-		const FVector2D CurrentMousePosition = bMouseDragTypeChanged
-			? InPointerEvent.GetScreenSpacePosition()
-			: LastMousePosition.Get(InPointerEvent.GetScreenSpacePosition()) + InPointerEvent.GetCursorDelta();
-		const FVector2D PreviousMousePosition = bMouseDragTypeChanged
-			? (CurrentMousePosition - InPointerEvent.GetCursorDelta())
-			: LastMousePosition.Get(CurrentMousePosition);
+		const FVector2D ReportedMousePosition = InPointerEvent.GetScreenSpacePosition();
+		const FVector2D PreviousMousePosition = LastMousePosition.Get(ReportedMousePosition);
+		const FVector2D CursorDelta = InPointerEvent.GetCursorDelta();
+
+		FVector2D CurrentMousePosition = ReportedMousePosition;
+		if (!CursorDelta.IsNearlyZero()
+			&& (ReportedMousePosition - PreviousMousePosition).IsNearlyZero())
+		{
+			CurrentMousePosition = PreviousMousePosition + CursorDelta;
+		}
 
 		const FFrameTime MouseEndTime = ComputeFrameTimeFromMouse(InGeometry, CurrentMousePosition, InRangeToScreen);
 		const FFrameTime MouseStartTime = ComputeFrameTimeFromMouse(InGeometry, MouseDownPosition.GetValue(), InRangeToScreen);

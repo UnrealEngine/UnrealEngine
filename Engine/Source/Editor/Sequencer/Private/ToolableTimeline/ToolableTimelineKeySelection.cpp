@@ -228,7 +228,7 @@ bool FToolableTimelineKeySelection::ApplySelectedKeysFromCurveEditor(const TSet<
 	HoveredKeys.Reset();
 	SelectionPreview.Reset();
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	return true;
 }
@@ -340,7 +340,7 @@ bool FToolableTimelineKeySelection::ClearSelectedKeys(const bool bInSync)
 
 	SelectedKeys.Reset();
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	if (bInSync)
 	{
@@ -359,7 +359,7 @@ bool FToolableTimelineKeySelection::SetSelectedKeys(const TSet<FSequencerSelecte
 
 	SelectedKeys = InKeys;
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	if (bInSync)
 	{
@@ -383,7 +383,7 @@ bool FToolableTimelineKeySelection::AddSelectedKeys(const TSet<FSequencerSelecte
 		return false;
 	}
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	if (bInSync)
 	{
@@ -412,7 +412,7 @@ bool FToolableTimelineKeySelection::ClearHoveredKeys(const bool bInSync)
 
 	HoveredKeys.Reset();
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	if (bInSync)
 	{
@@ -431,7 +431,7 @@ bool FToolableTimelineKeySelection::SetHoveredKeys(const TSet<FSequencerSelected
 
 	HoveredKeys = InKeys;
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	return true;
 }
@@ -451,7 +451,7 @@ bool FToolableTimelineKeySelection::ClearSelectedAndHoveredKeys(const bool bInSy
 	HoveredKeys.Reset();
 	SelectionPreview.Reset();
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	if (bInSync)
 	{
@@ -476,7 +476,7 @@ bool FToolableTimelineKeySelection::SetSelectedAndHoveredKeys(const TSet<FSequen
 	HoveredKeys = InSelectedKeys;
 	SelectionPreview.Reset();
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	if (bInSync)
 	{
@@ -505,7 +505,7 @@ bool FToolableTimelineKeySelection::ClearSelectionPreview()
 
 	SelectionPreview.Reset();
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	return true;
 }
@@ -519,7 +519,7 @@ bool FToolableTimelineKeySelection::SetSelectionPreview(const TMap<FSequencerSel
 
 	SelectionPreview = InPreview;
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	return true;
 }
@@ -537,7 +537,7 @@ bool FToolableTimelineKeySelection::ResetHoveredKeysAndSelectionPreview()
 	HoveredKeys.Reset();
 	SelectionPreview.Reset();
 
-	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererKeyState();
 
 	return true;
 }
