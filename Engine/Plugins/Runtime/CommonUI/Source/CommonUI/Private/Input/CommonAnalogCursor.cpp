@@ -208,6 +208,8 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 			const FVector2D NewPosition = CalculateTickedCursorPosition(DeltaTime, SlateApp, SlateUser);
 
 			UCommonInputSubsystem& InputSubsystem = ActionRouter.GetInputSubsystem();
+			// shield our gamepad flag from the synthetic mouse-move SetCursorPosition emits.
+			bIgnoreNextMouseMove = true;
 			InputSubsystem.SetCursorPosition(NewPosition, false);
 		}
 		else if (UCommonUIInputSettings::Get().ShouldLinkCursorToGamepadFocus())
@@ -527,7 +529,12 @@ bool FCommonAnalogCursor::HandleMouseMoveEvent(FSlateApplication& SlateApp, cons
 #endif // WITH_EDITOR
 
 	// UE-380247: real mouse motion hands cursor control back to the mouse, releasing the gamepad clamp.
-	if (!MouseEvent.GetCursorDelta().IsNearlyZero())
+	// Swallow the synthetic event our own SetCursorPosition emits so it doesn't masquerade as mouse input.
+	if (bIgnoreNextMouseMove)
+	{
+		bIgnoreNextMouseMove = false;
+	}
+	else if (!MouseEvent.GetCursorDelta().IsNearlyZero())
 	{
 		bLastCursorInputWasGamepad = false;
 	}
