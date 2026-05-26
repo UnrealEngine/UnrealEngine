@@ -281,7 +281,7 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Opt
 		// Exclusive Estimated (System/Video) Memory Size
 		FResourceSizeEx ResourceSize(EResourceSizeMode::Exclusive);
 		Obj->GetResourceSizeEx(ResourceSize);
-		SIZE_T SystemMemoryBytes = ResourceSize.GetDedicatedSystemMemoryBytes();
+		SIZE_T SystemMemoryBytes = ResourceSize.GetDedicatedSystemMemoryBytes() + ResourceSize.GetUnknownMemoryBytes();
 		SIZE_T VideoMemoryBytes = ResourceSize.GetDedicatedVideoMemoryBytes();
 
 		if (SystemMemoryBytes != 0 || VideoMemoryBytes != 0)
@@ -308,7 +308,7 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Opt
 		// Total Estimated (System/Video) Memory Size
 		FResourceSizeEx TotalResourceSize(EResourceSizeMode::EstimatedTotal);
 		Obj->GetResourceSizeEx(TotalResourceSize);
-		SIZE_T SystemMemoryBytes = TotalResourceSize.GetDedicatedSystemMemoryBytes();
+		SIZE_T SystemMemoryBytes = TotalResourceSize.GetDedicatedSystemMemoryBytes() + TotalResourceSize.GetUnknownMemoryBytes();
 		SIZE_T VideoMemoryBytes = TotalResourceSize.GetDedicatedVideoMemoryBytes();
 
 		if (SystemMemoryBytes != 0 || VideoMemoryBytes != 0)
