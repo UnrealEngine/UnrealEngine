@@ -1489,7 +1489,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::CreateLoader(
 		SetLoader(Loader, bLoaderNeedsEngineVersionChecks);
 
 		check(Loader);
-		check(!Loader->IsError());
+		checkf(!Loader->IsError(), TEXT("Loader Failed: %s"), *FAssetMsg::FormatPathForAssetLog(PackagePath));
 
 		//if( FLinkerLoad::FindExistingLinkerForPackage(LinkerRoot) )
 		//{
