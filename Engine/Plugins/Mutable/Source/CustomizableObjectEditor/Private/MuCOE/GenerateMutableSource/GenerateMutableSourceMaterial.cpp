@@ -1063,7 +1063,7 @@ FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode*
 		Props.CompressionSettings = ReferenceTexture->CompressionSettings;
 		Props.Filter = ReferenceTexture->Filter;
 		Props.SRGB = ReferenceTexture->SRGB;
-		Props.LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
+		Props.LODBias = 0;
 		Props.MipGenSettings = ReferenceTexture->MipGenSettings;
 		Props.LODGroup = ReferenceTexture->LODGroup;
 		Props.AddressX = ReferenceTexture->AddressX;
@@ -1077,6 +1077,10 @@ FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode*
 		// ReferenceTexture source size. Textures contributing to this Image should be equal to or smaller than TextureSize. 
 		// The LOD Bias applied to the root node will be applied on top of it.
 		Props.TextureSize = (int32)FMath::Max3(ReferenceTexture->Source.GetSizeX(), ReferenceTexture->Source.GetSizeY(), 1LL);
+
+		// TODO: Remove once the base LODBias added to root gets removed.
+		// Keep the Base LODBias that will be applied to the root. Used when generatin texture parameters to compensate the base LODBias. 
+		Props.BaseLODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
 
 		// TODO: MTBL-1081
 		// TextureGroup::TEXTUREGROUP_UI does not support streaming. If we generate a texture that requires streaming and set this group, it will crash when initializing the resource. 
