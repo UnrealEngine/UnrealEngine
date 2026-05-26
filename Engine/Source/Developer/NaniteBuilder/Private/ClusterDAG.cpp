@@ -669,23 +669,20 @@ uint32 FClusterDAG::FindAdjacentClusters(
 
 						FCluster& OtherCluster = LevelClusters[ ExternalEdge.ClusterRefIndex ].GetCluster( *this );
 
-						if( OtherCluster.ExternalEdges[ ExternalEdge.EdgeIndex ] )
-						{
-							uint32 OtherVertIndex0 = OtherCluster.Indexes[ ExternalEdge.EdgeIndex ];
-							uint32 OtherVertIndex1 = OtherCluster.Indexes[ Cycle3( ExternalEdge.EdgeIndex ) ];
+						uint32 OtherVertIndex0 = OtherCluster.Indexes[ ExternalEdge.EdgeIndex ];
+						uint32 OtherVertIndex1 = OtherCluster.Indexes[ Cycle3( ExternalEdge.EdgeIndex ) ];
 			
-							if( Position0 == OtherCluster.Verts.GetPosition( OtherVertIndex1 ) &&
-								Position1 == OtherCluster.Verts.GetPosition( OtherVertIndex0 ) )
+						if( Position0 == OtherCluster.Verts.GetPosition( OtherVertIndex1 ) &&
+							Position1 == OtherCluster.Verts.GetPosition( OtherVertIndex0 ) )
+						{
+							if( ClusterRefIndex != ExternalEdge.ClusterRefIndex )
 							{
-								if( ClusterRefIndex != ExternalEdge.ClusterRefIndex )
-								{
-									// Increase its count
-									AdjacentClusters.FindOrAdd( ExternalEdge.ClusterRefIndex, 0 )++;
-									AdjCount++;
+								// Increase its count
+								AdjacentClusters.FindOrAdd( ExternalEdge.ClusterRefIndex, 0 )++;
+								AdjCount++;
 
-									// Can't break or a triple edge might be non-deterministically connected.
-									// Need to find all matching, not just first.
-								}
+								// Can't break or a triple edge might be non-deterministically connected.
+								// Need to find all matching, not just first.
 							}
 						}
 					}
