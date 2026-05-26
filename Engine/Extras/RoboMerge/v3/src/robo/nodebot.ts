@@ -1955,6 +1955,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			info.targetWorkspaceForShelf = typeof optWorkspaceOverride === "string" ? optWorkspaceOverride : optWorkspaceOverride.name
 		}
 
+		const blockedActionsToRemoveFromTargets = new Set<MergeAction>()
+
 		if (info.targets && availableEdges.size > 0) {
 			// check if we need to block a change containing assets
 			const blockAssetEdges: [EdgeBot, MergeAction][] = []
@@ -1998,8 +2000,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						// ... then let node do facilitate notification handling
 						await this.handleMergeFailure(failure, pending)
 
-						// remove action from targets
-						info.targets.splice(info.targets.indexOf(action), 1)
+						// remove action from targets after onChangeParsed
+						blockedActionsToRemoveFromTargets.add(action)
 					}
 				}
 			}
@@ -2016,7 +2018,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (info.cl > this.lastCl) {
 			this.conflicts.onChangeParsed(info, optTargetBranch)
 		}
-		
+
+		if (blockedActionsToRemoveFromTargets.size > 0) {
+			info.targets = info.targets!.filter(a => !blockedActionsToRemoveFromTargets.has(a))
+		}
+
 		// If there are any targets, start a merge to them
 		if (!info.targets) {
 			const nothingToDoMesasage = `Nothing to do for ${info.cl}`
