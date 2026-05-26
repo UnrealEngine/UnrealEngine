@@ -536,25 +536,34 @@ void FMetaHumanCharacterBuildSpec::Define()
 			UMaterial* Parent = NewObject<UMaterial>(Pkg, TEXT("Parent"), RF_Public | RF_Standalone);
 			TestNotNull(TEXT("Parent material"), Parent);
 
-			UMaterialInstanceConstant* Unprotected = NewObject<UMaterialInstanceConstant>(Pkg, TEXT("Unprotected"), RF_Public | RF_Standalone);
-			UMaterialInstanceConstant* Shielded    = NewObject<UMaterialInstanceConstant>(Pkg, TEXT("Shielded"),    RF_Public | RF_Standalone);
-			TestNotNull(TEXT("Unprotected child"), Unprotected);
-			TestNotNull(TEXT("Shielded child"),    Shielded);
+			// Standalone child, not protected — should be preserved (standalone path).
+			UMaterialInstanceConstant* StandaloneChild = NewObject<UMaterialInstanceConstant>(Pkg, TEXT("StandaloneChild"), RF_Public | RF_Standalone);
+			// Standalone child, in protected set — should be skipped entirely.
+			UMaterialInstanceConstant* Shielded        = NewObject<UMaterialInstanceConstant>(Pkg, TEXT("Shielded"),        RF_Public | RF_Standalone);
+			// Transient (non-standalone) runtime MIC — should be marked garbage.
+			UMaterialInstanceConstant* TransientChild  = NewObject<UMaterialInstanceConstant>(GetTransientPackage(), NAME_None, RF_Transient);
+			TestNotNull(TEXT("Standalone child"), StandaloneChild);
+			TestNotNull(TEXT("Shielded child"),   Shielded);
+			TestNotNull(TEXT("Transient child"),  TransientChild);
 
-			Unprotected->Parent = Parent;
-			Shielded->Parent    = Parent;
-			Unprotected->PostLoad();
+			StandaloneChild->Parent = Parent;
+			Shielded->Parent = Parent;
+			TransientChild->Parent = Parent;
+			StandaloneChild->PostLoad();
 			Shielded->PostLoad();
+			TransientChild->PostLoad();
 
 			TSet<UObject*> Protected;
 			Protected.Add(Shielded);
 
 			FMetaHumanCharacterEditorBuild::DeleteMaterialInstanceChildren(Parent, &Protected);
 
-			TestTrue (TEXT("Unprotected child IS marked garbage"),
-				Unprotected->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
-			TestFalse(TEXT("Shielded child is NOT marked garbage"),
+			TestFalse(TEXT("Standalone child is NOT marked garbage (persistent asset path)"),
+				StandaloneChild->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+			TestFalse(TEXT("Shielded child is NOT marked garbage (skipped by protected set)"),
 				Shielded->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
+			TestTrue (TEXT("Transient child IS marked garbage (transient runtime MI path)"),
+				TransientChild->HasAnyInternalFlags(EInternalObjectFlags::Garbage));
 
 			UE::MetaHuman::SetObjectsForGC(Pkg);
 		});
