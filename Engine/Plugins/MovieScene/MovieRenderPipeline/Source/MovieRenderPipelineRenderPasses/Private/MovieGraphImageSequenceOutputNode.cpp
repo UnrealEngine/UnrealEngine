@@ -803,7 +803,8 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 					Tokens.Add(RenderID.SubResourceName);
 				}
 
-				if (NumCameras > 1)
+				const bool bTreatAsMultiCamera = Payload && !Payload->CameraNameTokenOverrides.IsEmpty();
+				if (NumCameras > 1 || bTreatAsMultiCamera)
 				{
 					Tokens.Add(RenderID.CameraName);
 				}

@@ -557,6 +557,8 @@ namespace UE::MovieGraph
 		 *
 		 * If set, and {camera_name} is not already in the filename format string, these tokens are always injected instead of {camera_name},
 		 * even when only one camera is active. Tokens already present in the format string are skipped.
+		 * 
+		 * If set, forces multi-camera code paths even when only one camera is active. Does not cause additional cameras to render.
 		 *
 		 * Example with CameraNameTokenOverrides = {t_1}, {t_2}:
 		 *   {layer_name}.{frame_number}

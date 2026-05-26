@@ -64,8 +64,12 @@ namespace UE::DisplayClusterMovieGraph
 	/**
 	 * Selects the tokens that replace {camera_name} in the File Name Format.
 	 *
+	 * nDisplay viewports are always treated as multi-camera, so the result is guaranteed to be non-empty:
+	 * if topology and stereo state don't contribute any tokens, {camera_name} is appended as a fallback to
+	 * force the multi-camera code paths downstream.
+	 *
 	 * @param InCameraInfo         Camera and cluster context for this view.
-	 * @param OutCameraNameTokens  Receives the token sequence; left empty when no disambiguation is needed.
+	 * @param OutCameraNameTokens  Receives the token sequence. Never empty on return - falls back to {camera_name}.
 	 */
 	static void GetCameraNameTokenOverridesFromCameraInfo(
 		const UE::DisplayClusterMoviePipeline::FViewportCameraInfo& InCameraInfo,
@@ -75,7 +79,7 @@ namespace UE::DisplayClusterMovieGraph
 
 		switch (InCameraInfo.ClusterInfo.ClusterTopology)
 		{
-		// Multiple nodes, multiple viewports — use {ndisplay_node} and {ndisplay_viewport} to disambiguate across the cluster.
+		// Multiple nodes, multiple viewports - use {ndisplay_node} and {ndisplay_viewport} to disambiguate across the cluster.
 		case EClusterTopology::PerNode:
 			OutCameraNameTokens = {
 				TEXT("{ndisplay_node}"),
@@ -83,14 +87,15 @@ namespace UE::DisplayClusterMovieGraph
 			};
 			break;
 
-		// One node, multiple viewports — use {ndisplay_viewport} to disambiguate within the node.
+		// One node, multiple viewports - use {ndisplay_viewport} to disambiguate within the node.
 		case EClusterTopology::PerViewport:
 			OutCameraNameTokens = {
 				TEXT("{ndisplay_viewport}")
 			};
 			break;
 
-		// One node, one viewport — no disambiguation needed; leave the user's File Name Format untouched.
+		// One node, one viewport - no topology-based disambiguation needed. Cleared here, but the
+		// fallback at the bottom of this function will still seed {camera_name} so the result is non-empty.
 		case EClusterTopology::None:
 		default:
 			OutCameraNameTokens.Empty();
@@ -102,13 +107,46 @@ namespace UE::DisplayClusterMovieGraph
 		{
 			if(OutCameraNameTokens.IsEmpty())
 			{
-				// None topology skipped tokens, but the eye suffix needs a viewport base to attach to —
+				// None topology skipped tokens, but the eye suffix needs a viewport base to attach to -
 				// inject {ndisplay_viewport} so left/right eyes don't collide on the same output name.
 				OutCameraNameTokens.Add(TEXT("{ndisplay_viewport}"));
 			}
 			
 			OutCameraNameTokens.Add(TEXT("{ndisplay_viewport_eye}"));
 		}
+
+		// Fallback: nDisplay viewports are always treated as multi-camera, so the token list must not be empty.
+		// Reached only by EClusterTopology::None with no stereo rendering - earlier branches already populated tokens otherwise.
+		if (OutCameraNameTokens.IsEmpty())
+		{
+			// {camera_name} keeps the user's filename format unchanged while still forcing the downstream
+			// multi-camera code paths to engage. This does not cause additional cameras to render.
+			OutCameraNameTokens.Add(TEXT("{camera_name}"));
+		}
+	}
+
+	/**
+	 * Builds the layer name override.
+	 *
+	 * @param InRenderDataIdentifier  Identifies the render pass.
+	 * @return                        The composed layer name override string.
+	 */
+	static FString GetLayerNameOverride(
+		const FMovieGraphRenderDataIdentifier& InRenderDataIdentifier)
+	{
+		TArray<FString> Tokens;
+		Tokens.Add(InRenderDataIdentifier.LayerName);
+		Tokens.Add(InRenderDataIdentifier.RendererName);
+		Tokens.Add(InRenderDataIdentifier.SubResourceName);
+		Tokens.Add(InRenderDataIdentifier.CameraName);
+
+		FString OutLayerName = Tokens[0];
+		for (int32 Index = 1; Index < Tokens.Num(); ++Index)
+		{
+			OutLayerName = FString::Printf(TEXT("%s_%s"), *OutLayerName, *Tokens[Index]);
+		}
+
+		return OutLayerName;
 	}
 
 	/**
@@ -188,6 +226,9 @@ void FDisplayClusterMovieGraphRenderCameraSource::ApplyCameraOverridesToSampleSt
 
 	UE::DisplayClusterMovieGraph::GetFormatResolveArgsFromCameraInfo(CameraViewports[InCameraIndex], InRenderDataIdentifier, InOutSampleState.AdditionalFileMetadata, InOutSampleState.AdditionalFormatArgs);
 	UE::DisplayClusterMovieGraph::GetCameraNameTokenOverridesFromCameraInfo(CameraViewports[InCameraIndex], InOutSampleState.CameraNameTokenOverrides);
+
+	// Override layer name
+	InOutSampleState.LayerNameOverride = UE::DisplayClusterMovieGraph::GetLayerNameOverride(InRenderDataIdentifier);
 
 	// Get viewport metadata.
 	int32 ContextNum = 0;
