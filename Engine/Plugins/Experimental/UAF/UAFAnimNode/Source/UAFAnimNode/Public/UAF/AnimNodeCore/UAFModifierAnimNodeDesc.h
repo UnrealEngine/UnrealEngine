@@ -20,8 +20,8 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		UPROPERTY(EditAnywhere, Category = "Data", meta = (ExcludeBaseStruct, EditCondition = "bShowChildren", EditConditionHides, HideEditConditionToggle))
-		TInstancedStruct<FUAFAnimNodeDesc> Child;
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ExcludeBaseStruct, EditCondition = "bShowChildren", EditConditionHides, HideEditConditionToggle))
+		TInstancedStruct<FUAFAnimNodeDesc> Input;
 
 		// FUAFAnimNodeDesc impl
 		[[nodiscard]] virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
@@ -41,9 +41,9 @@ namespace UE::UAF
 
 	inline void* FUAFModifierAnimNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)
 	{
-		if (Child.IsValid())
+		if (Input.IsValid())
 		{
-			return Child->GetInterface(Id);
+			return Input->GetInterface(Id);
 		}
 
 		return nullptr;

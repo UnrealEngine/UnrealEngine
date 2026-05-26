@@ -32,23 +32,23 @@ namespace UE::UAF
 		 * Bool value used to select between TrueNode and FalseNode.
 		 * Bind to a UAF bool variable at runtime by setting the Binding field.
 		 */
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableBool BoolValue;
 
 		// Evaluation Frequency: should we select the appropriate child once at creation time, or every frame.
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		EBlendByBoolEvaluationFrequency EvaluationFrequency = EBlendByBoolEvaluationFrequency::OnUpdate;
 
 		// Child Node to instantiate if input bool is true
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFAnimNodeDescEx TrueNode;
 
 		// Child Node to instantiate if input bool is false
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFAnimNodeDescEx FalseNode;
 
 		// Transition and blend description for transitioning between child nodes
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TInstancedStruct<FUAFTransitionDesc> Transition;
 
 		// FUAFAnimNodeDesc impl

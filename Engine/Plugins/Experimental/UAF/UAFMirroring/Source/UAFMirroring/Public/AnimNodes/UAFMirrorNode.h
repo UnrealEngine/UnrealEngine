@@ -29,25 +29,25 @@ namespace UE::UAF
 		// SETUP PARAMETERS
 		
 		// Whether to perform mirror pass
-		UPROPERTY(EditAnywhere, Category = Settings, meta=(DisplayName = "Mirror"))
+		UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName = "Mirror"))
 		FBindableBool bShouldMirror = true;
 
 		// Data table to map bones/curves/notifies/markers/etc to their mirrored counterpart
-		UPROPERTY(EditAnywhere, Category = Settings)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UMirrorDataTable> MirrorDataTable = nullptr;
 		
 		// FILTER PARAMETERS
 
 		// Whether to mirror bone transforms
-		UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Bones"))
+		UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName = "Bones"))
 		bool bShouldMirrorBones = true;
 
 		// Whether to mirror animation curves
-		UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Curves"))
+		UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName = "Curves"))
 		bool bShouldMirrorCurves = true;
 
 		// Whether to mirror attributes
-		UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Attributes"))
+		UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName = "Attributes"))
 		bool bShouldMirrorAttributes = true;
 		
 		// FUAFAnimNodeData impl

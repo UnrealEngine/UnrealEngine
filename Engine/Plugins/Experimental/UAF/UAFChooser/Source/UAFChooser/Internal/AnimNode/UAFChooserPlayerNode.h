@@ -83,15 +83,15 @@ struct FUAFChooserPlayerNodeDesc : public FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category="Chooser")
+	UPROPERTY(EditAnywhere, Category = Properties)
 	TObjectPtr<UUAFAnimChooserTable> Chooser;
 
 	// How often the chooser should be evaluated
-	UPROPERTY(EditAnywhere, Category = "Chooser")
+	UPROPERTY(EditAnywhere, Category = Properties)
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 
 	// How to transition between animations
-	UPROPERTY(EditAnywhere, Category = "Chooser")
+	UPROPERTY(EditAnywhere, Category = Properties)
 	TInstancedStruct<FUAFTransitionDesc> Transition;
 
 	virtual UObject* GetAsset() const override { return Chooser; }

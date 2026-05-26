@@ -35,7 +35,7 @@ namespace UE::UAF
 #endif
 
 			// Assign our current sub-tree to our new base
-			const FProperty* ChildProperty = Modifier.GetScriptStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Child));
+			const FProperty* ChildProperty = Modifier.GetScriptStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input));
 			check(ChildProperty != nullptr);
 
 			FInstancedStruct* NestedStruct = ChildProperty->ContainerPtrToValuePtr<FInstancedStruct>(NewBase.GetMutableMemory(), 0);

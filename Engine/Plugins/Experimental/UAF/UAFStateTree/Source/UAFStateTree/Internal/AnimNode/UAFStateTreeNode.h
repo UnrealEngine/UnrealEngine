@@ -73,7 +73,7 @@ struct FUAFStateTreeNodeDesc : public FUAFAnimNodeDesc
 
 private:
 
-	UPROPERTY(EditAnywhere, Category = "Default")
+	UPROPERTY(EditAnywhere, Category = Properties)
 	TObjectPtr<UAnimNextStateTree> StateTree;
 };
 	

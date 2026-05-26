@@ -22,19 +22,19 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		// The global weight of the layer input.
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableFloat LayerNodeWeight = 1.0f;
 
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFAnimNodeDescEx BaseNode;
 
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFAnimNodeDescEx LayerNode;
 		
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
 		
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 
 		// FUAFAnimNodeDesc impl

@@ -19,7 +19,7 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		UPROPERTY(EditAnywhere, Category = Blending)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFBlendProfile> BlendProfile;
 
 		// FUAFTransitionNodeData impl

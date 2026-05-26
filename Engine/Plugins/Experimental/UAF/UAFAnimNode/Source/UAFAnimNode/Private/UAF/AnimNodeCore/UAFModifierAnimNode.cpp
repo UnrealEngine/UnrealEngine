@@ -18,7 +18,7 @@ namespace UE::UAF
 
 	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const FUAFModifierAnimNodeDesc& ModifierData)
 	{
-		InitializeModifier(Context, ModifierData.Child);
+		InitializeModifier(Context, ModifierData.Input);
 	}
 
 	void FUAFModifierAnimNode::InitializeModifier(FUAFAnimGraphUpdateContext& Context, const TInstancedStruct<FUAFAnimNodeDesc>& Child)

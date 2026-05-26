@@ -27,13 +27,13 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		UPROPERTY(EditAnywhere, Category = Blending)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		float Duration = 0.1f;
 
-		UPROPERTY(EditAnywhere, Category = Blending)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 		
-		UPROPERTY(EditAnywhere, Category = Blending)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None;
 
 		// FUAFTransitionDesc impl

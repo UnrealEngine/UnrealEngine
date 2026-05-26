@@ -34,10 +34,10 @@ struct FUAFWarpToTargetNodeDesc : public FUAFModifierAnimNodeDesc
 
 	// @TODO Temp / try to remove this. Shouldn't have to feed as argument
 	// Last root bone transform sampled
-	UPROPERTY(EditAnywhere, Category = Evaluation)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableTransform RootBoneTransform;
 
-	UPROPERTY(EditAnywhere, Category = Evaluation)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableTransform TargetRootBoneTransform;
 
 	// FUAFAnimNodeData impl

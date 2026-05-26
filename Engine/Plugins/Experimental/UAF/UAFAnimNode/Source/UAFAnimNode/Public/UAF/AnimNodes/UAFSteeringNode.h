@@ -19,40 +19,40 @@ struct FUAFSteeringNodeDesc : public FUAFModifierAnimNodeDesc
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat Alpha = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableQuat TargetOrientation;
 
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableTransform RootBoneTransform;
 
 	// The number of seconds in the future before we should reach the TargetOrientation when play animations with no root motion rotation
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat ProceduralTargetTime = 0.2f;
 
 	// The number of seconds in the future before we should reach the TargetOrientation when playing animations with root motion rotation
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat AnimatedTargetTime = 0.2f;
 
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat RootMotionAngleThresholdDegrees = 1.0f;
 
 	// Will clamp the scaling ratio applied to above this threashold. Any error remaining will be compensated for linearly (using ProceduralTargetTime)
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat MinScaleRatio = 0.5f;
 
 	// Will clamp the scaling ratio applied to below this threashold. Any error remaining will be compensated for linearly (using ProceduralTargetTime)
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat MaxScaleRatio = 1.5f;
 
 	// below this movement speed (based on the root motion in the animation) disable steering coming from the additive spring based correction
-	UPROPERTY(EditAnywhere, Category = Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat DisableAdditiveBelowSpeed = -1.0f;
 
 	// below this movement speed (based on the root motion in the animation) disable steering completely (both scaling and additive)
-	UPROPERTY(EditAnywhere, Category=Settings)
+	UPROPERTY(EditAnywhere, Category = Properties)
 	FBindableFloat DisableSteeringBelowSpeed = 1.0f;
 
 	// FUAFTransitionNodeData impl

@@ -22,15 +22,15 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		// Node providing the base (reference) animation
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TInstancedStruct<FUAFAnimNodeDesc> BaseNode;
 
 		// Node providing the Source animation to turn into an additive
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TInstancedStruct<FUAFAnimNodeDesc> SourceNode;
 
 		// Whether to compute the additive delta in mesh space (rotation only).
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		bool bMeshSpaceAdditive = false;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

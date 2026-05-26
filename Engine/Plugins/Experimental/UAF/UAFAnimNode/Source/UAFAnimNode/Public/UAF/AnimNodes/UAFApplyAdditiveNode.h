@@ -22,19 +22,19 @@ namespace UE::UAF
 		GENERATED_BODY()
 		
 		// Node providing the base animation
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TInstancedStruct<FUAFAnimNodeDesc> BaseNode;
 
 		// Node providing the additive animation
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TInstancedStruct<FUAFAnimNodeDesc> AdditiveNode;
 		
 		// How much of the additive to apply to the base
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableFloat AdditiveWeight = 1.0f;
 		
 		// Optional blend mask to mask the additive with 
-		UPROPERTY(EditAnywhere, Category = "NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
 		
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

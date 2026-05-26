@@ -28,15 +28,15 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		UPROPERTY(EditAnywhere, Category="Data")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UAnimSequence> Sequence;
 
 		/** Whether to use the asset's default looping behavior or force an override. */
-		UPROPERTY(EditAnywhere, Category = "Data")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		EAnimAssetLoopMode LoopMode = EAnimAssetLoopMode::Auto;
 		
 		// Start offset in Seconds (this property could perhaps be replaced by a modifier that sets init data, or a "Trim" modifier that also allows modifying the end time)
-		UPROPERTY(EditAnywhere, Category = "Data")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		float StartTime = 0.0f;
 
 		// FUAFAnimNodeDesc impl

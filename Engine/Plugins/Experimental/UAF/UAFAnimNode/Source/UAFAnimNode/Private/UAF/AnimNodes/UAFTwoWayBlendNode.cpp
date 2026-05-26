@@ -59,7 +59,7 @@ namespace UE::UAF
 		{
 			if (!GetChildAt(ChildAIndex))
 			{
-				SetChildAt(ChildAIndex,CreateChild(Context, Desc.A.Get().GetPtr()));
+				SetChildAt(ChildAIndex,CreateChild(Context, Desc.InputA.Get().GetPtr()));
 			}
 		}
 		else
@@ -74,7 +74,7 @@ namespace UE::UAF
 		{
 			if (!GetChildAt(ChildBIndex))
 			{
-				SetChildAt(ChildBIndex,CreateChild(Context, Desc.B.Get().GetPtr()));
+				SetChildAt(ChildBIndex,CreateChild(Context, Desc.InputB.Get().GetPtr()));
 			}
 		}
 		else

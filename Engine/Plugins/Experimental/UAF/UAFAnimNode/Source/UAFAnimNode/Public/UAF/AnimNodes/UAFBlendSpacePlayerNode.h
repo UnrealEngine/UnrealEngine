@@ -30,23 +30,23 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		/** The blend space to play. */
-		UPROPERTY(EditAnywhere, Category = "Data")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableObject BlendSpace = FBindableObject(UBlendSpace::StaticClass());
 
 		/** The location on the x-axis to sample. */
-		UPROPERTY(EditAnywhere, Category = "Data", DisplayName = "X")
+		UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "X")
 		FBindableFloat XAxisSamplePoint = 0.0f;
 
 		/** The location on the y-axis to sample. */
-		UPROPERTY(EditAnywhere, Category = "Data", DisplayName = "Y")
+		UPROPERTY(EditAnywhere, Category = Properties, DisplayName = "Y")
 		FBindableFloat YAxisSamplePoint = 0.0f;
 
 		/** The time at which we should start playing this blend space. This is normalized in the [0,1] range. */
-		UPROPERTY(EditAnywhere, Category = "Data")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableFloat StartPosition = 0.0f;
 
 		/** Whether to use the asset's default looping behavior or force an override. */
-		UPROPERTY(EditAnywhere, Category = "Data")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableEnum LoopMode = FBindableEnum(EAnimAssetLoopMode::Auto);
 
 		// FUAFAnimNodeDesc impl

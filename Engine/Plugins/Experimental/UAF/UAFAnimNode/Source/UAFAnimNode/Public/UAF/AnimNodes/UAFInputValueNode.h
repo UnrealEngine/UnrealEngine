@@ -61,7 +61,7 @@ struct FUAFInputValueNodeDesc : public FUAFAnimNodeDesc
 	GENERATED_BODY()
 
 	/** The graph variable to read the input value bundle from. */
-	UPROPERTY(EditAnywhere, Category = "Input Value", meta = (AllowedType = FUAFValueBundle))
+	UPROPERTY(EditAnywhere, Category = Properties, meta = (AllowedType = FUAFValueBundle))
 	FAnimNextVariableReference Input;
 
 	UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

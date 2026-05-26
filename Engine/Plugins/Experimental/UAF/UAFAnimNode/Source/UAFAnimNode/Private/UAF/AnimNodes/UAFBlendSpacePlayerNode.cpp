@@ -59,7 +59,7 @@ namespace UE::UAF
 					// Our sample sub-graphs are cached and re-used
 					FUAFScalePlayRateNodeDesc& ScalePlayRateNode = SampleStates[SampleIndex].RootNodeData.InitializeAs<FUAFScalePlayRateNodeDesc>();
 
-					FUAFSequencePlayerNodeDesc& SequencePlayerNode = ScalePlayRateNode.Child.InitializeAs<FUAFSequencePlayerNodeDesc>();
+					FUAFSequencePlayerNodeDesc& SequencePlayerNode = ScalePlayRateNode.Input.InitializeAs<FUAFSequencePlayerNodeDesc>();
 					SequencePlayerNode.Sequence = Sequence;
 					SequencePlayerNode.LoopMode = LoopMode;
 					SequencePlayerNode.StartTime = StartPosition;

@@ -69,7 +69,7 @@ namespace UE::UAF
 
 	private:
 		// Baked anim node generated from the base and modifiers
-		UPROPERTY(VisibleAnywhere, Category = "Data", meta = (ExcludeBaseStruct, EditCondition = "bShowBakedNode", EditConditionHides, HideEditConditionToggle))
+		UPROPERTY(VisibleAnywhere, Category = Properties, meta = (ExcludeBaseStruct, EditCondition = "bShowBakedNode", EditConditionHides, HideEditConditionToggle))
 		TInstancedStruct<FUAFAnimNodeDesc> BakedNode;
 
 #if WITH_EDITORONLY_DATA
@@ -77,12 +77,12 @@ namespace UE::UAF
 		UE_API void Refresh();
 
 		// Base anim node that we'll wrap
-		UPROPERTY(EditAnywhere, Category = "Data", meta = (ExcludeBaseStruct))
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ExcludeBaseStruct))
 		TInstancedStruct<FUAFAnimNodeDesc> BaseNode;
 
 		// List of modifier anim nodes to apply
 		// Modifiers are applied in the order they are added (first wraps the base)
-		UPROPERTY(EditAnywhere, Category = "Data", meta = (ExcludeBaseStruct))
+		UPROPERTY(EditAnywhere, Category = Properties, meta = (ExcludeBaseStruct))
 		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>> ModifierNodes;
 
 		// This flag is used to hide the baked node, can be enabled with a cvar

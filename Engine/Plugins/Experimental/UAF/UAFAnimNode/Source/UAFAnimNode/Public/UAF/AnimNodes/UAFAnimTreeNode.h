@@ -26,7 +26,7 @@ namespace UE::UAF
 
 		UE_API FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 
-		UPROPERTY(EditAnywhere, Category="NodeData")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFAnimTree> AnimTree;
 		
 		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;

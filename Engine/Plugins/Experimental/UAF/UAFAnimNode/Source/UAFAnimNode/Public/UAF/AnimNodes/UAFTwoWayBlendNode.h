@@ -23,22 +23,22 @@ namespace UE::UAF
 		GENERATED_BODY()
 
 		// Child Node to play when Alpha is 0.0
-		UPROPERTY(EditAnywhere, Category = "Node")
-		FUAFAnimNodeDescEx A;
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FUAFAnimNodeDescEx InputA;
 		
 		// Child Node to play when Alpha is 1.0
-		UPROPERTY(EditAnywhere, Category = "Node")
-		FUAFAnimNodeDescEx B;
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FUAFAnimNodeDescEx InputB;
 
 		// Weight to use to blend between A and B (0: A 1: B)
-		UPROPERTY(EditAnywhere, Category = "Node")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableFloat Alpha;
 		
 		UPROPERTY(EditAnywhere, Category = "Node")
 		bool bUpdateAlphaOnBlendOut = false;
 		
 		// Should keep children in sync with Phase Synchronization
-		UPROPERTY(EditAnywhere, Category = "Node")
+		UPROPERTY(EditAnywhere, Category = Properties)
 		bool bSyncPhase = true;
 
 		// FUAFAnimNodeDesc impl
