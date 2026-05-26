@@ -1442,7 +1442,7 @@ namespace UM
 		/// [PropertyMetadata] Deprecated.
 		FixedIncrement,
 
-		/// [PropertyMetaData] Force the specified sibling Editor PropertyNode to refresh itself when this property changes.  Useful to trigger an Editor refresh of an unrelated Property when this one is modified in PostEditChangeProperty or similar.
+		/// [PropertyMetaData] Force the specified sibling Editor PropertyNode to refresh itself when this property changes. Useful to trigger an Editor refresh of an unrelated Property when this one is modified in PostEditChangeProperty or similar. If no sibling is specified, all of them will refresh.
 		ForceRebuildProperty,
 
 		/// [PropertyMetadata] Used by asset properties. Indicates that the asset pickers should always show engine content
