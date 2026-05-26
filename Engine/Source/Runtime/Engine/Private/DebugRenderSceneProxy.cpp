@@ -273,7 +273,8 @@ void FDebugRenderSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVie
 
 void FDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneView* View, const int32 ViewIndex, const FSceneViewFamily& ViewFamily, const uint32 VisibilityMap, FMeshElementCollector& Collector, FMaterialCache& DefaultMaterialCache, FMaterialCache& SolidMeshMaterialCache) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDebugRenderSceneProxy::GetDynamicMeshElementsForView);
+	// All scopes / counters in this file use the DbgDraw_ keyword for cross-pipeline A/B.
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_GetDynamicMeshElementsForView);
 
 	FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 
@@ -281,161 +282,197 @@ void FDebugRenderSceneProxy::GetDynamicMeshElementsForView(const FSceneView* Vie
 	const FConvexVolume AdjustedFrustum = AdjustViewFrustumForFarClipping(View, FarClippingDistance);;
 
 	// Draw Lines
-	const int32 LinesNum = Lines.Num();
-	PDI->AddReserveLines(SDPG_World, LinesNum, false, false);
-	for (const FDebugLine& Line : Lines)
 	{
-		if (!bAllowFrustumCulling || SegmentInFrustum(Line.Start, Line.End, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Lines);
+		const int32 LinesNum = Lines.Num();
+		PDI->AddReserveLines(SDPG_World, LinesNum, false, false);
+		for (const FDebugLine& Line : Lines)
 		{
-			Line.Draw(PDI);
+			if (!bAllowFrustumCulling || SegmentInFrustum(Line.Start, Line.End, AdjustedFrustum))
+			{
+				Line.Draw(PDI);
+			}
 		}
 	}
 
 	// Draw Dashed Lines
-	for (const FDashedLine& Dash : DashedLines)
 	{
-		if (!bAllowFrustumCulling || SegmentInFrustum(Dash.Start, Dash.End, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_DashedLines);
+		for (const FDashedLine& Dash : DashedLines)
 		{
-			Dash.Draw(PDI);
+			if (!bAllowFrustumCulling || SegmentInFrustum(Dash.Start, Dash.End, AdjustedFrustum))
+			{
+				Dash.Draw(PDI);
+			}
 		}
 	}
 
 	// Draw Circles
-	for (const FCircle& Circle : Circles)
 	{
-		// The idea is to have cheap test, not a precise one : a bounding sphere will do : 
-		if (!bAllowFrustumCulling || SphereInFrustum(Circle.Center, Circle.Radius, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Circles);
+		for (const FCircle& Circle : Circles)
 		{
-			Circle.Draw(PDI, (Circle.DrawTypeOverride != EDrawType::Invalid) ? Circle.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			// The idea is to have cheap test, not a precise one : a bounding sphere will do :
+			if (!bAllowFrustumCulling || SphereInFrustum(Circle.Center, Circle.Radius, AdjustedFrustum))
+			{
+				Circle.Draw(PDI, (Circle.DrawTypeOverride != EDrawType::Invalid) ? Circle.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			}
 		}
 	}
 
 	// Draw Arrows
-	const uint32 ArrowsNum = ArrowLines.Num();
-	PDI->AddReserveLines(SDPG_World, 5 * ArrowsNum, false, false);
-	for (const FArrowLine& ArrowLine : ArrowLines)
 	{
-		if (!bAllowFrustumCulling || SegmentInFrustum(ArrowLine.Start, ArrowLine.End, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Arrows);
+		const uint32 ArrowsNum = ArrowLines.Num();
+		PDI->AddReserveLines(SDPG_World, 5 * ArrowsNum, false, false);
+		for (const FArrowLine& ArrowLine : ArrowLines)
 		{
-			ArrowLine.Draw(PDI);
+			if (!bAllowFrustumCulling || SegmentInFrustum(ArrowLine.Start, ArrowLine.End, AdjustedFrustum))
+			{
+				ArrowLine.Draw(PDI);
+			}
 		}
 	}
 
 	// Draw Stars
-	for (const FWireStar& Star : Stars)
 	{
-		if (!bAllowFrustumCulling || SphereInFrustum(Star.Position, Star.Size, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Stars);
+		for (const FWireStar& Star : Stars)
 		{
-			Star.Draw(PDI);
+			if (!bAllowFrustumCulling || SphereInFrustum(Star.Position, Star.Size, AdjustedFrustum))
+			{
+				Star.Draw(PDI);
+			}
 		}
 	}
 
 	// Draw Cylinders
-	for (const FWireCylinder& Cylinder : Cylinders)
 	{
-		// The idea is to have cheap test, not a precise one : a bounding sphere will do : 
-		double BoundingSphereRadius = FMath::Sqrt(FMath::Square(Cylinder.HalfHeight) + 2.0 * FMath::Square(Cylinder.Radius));
-		if (!bAllowFrustumCulling || SphereInFrustum(Cylinder.Base, BoundingSphereRadius, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Cylinders);
+		for (const FWireCylinder& Cylinder : Cylinders)
 		{
-			Cylinder.Draw(PDI, (Cylinder.DrawTypeOverride != EDrawType::Invalid) ? Cylinder.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			// The idea is to have cheap test, not a precise one : a bounding sphere will do :
+			double BoundingSphereRadius = FMath::Sqrt(FMath::Square(Cylinder.HalfHeight) + 2.0 * FMath::Square(Cylinder.Radius));
+			if (!bAllowFrustumCulling || SphereInFrustum(Cylinder.Base, BoundingSphereRadius, AdjustedFrustum))
+			{
+				Cylinder.Draw(PDI, (Cylinder.DrawTypeOverride != EDrawType::Invalid) ? Cylinder.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			}
 		}
 	}
 
 	// Draw Boxes
-	for (const FDebugBox& Box : Boxes)
 	{
-		FVector Center, Extents;
-		FBox WorldBox = Box.Box.TransformBy(Box.Transform);
-		WorldBox.GetCenterAndExtents(Center, Extents);
-		if (!bAllowFrustumCulling || BoxInFrustum(Center, Extents, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Boxes);
+		for (const FDebugBox& Box : Boxes)
 		{
-			Box.Draw(PDI, (Box.DrawTypeOverride != EDrawType::Invalid) ? Box.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			FVector Center, Extents;
+			FBox WorldBox = Box.Box.TransformBy(Box.Transform);
+			WorldBox.GetCenterAndExtents(Center, Extents);
+			if (!bAllowFrustumCulling || BoxInFrustum(Center, Extents, AdjustedFrustum))
+			{
+				Box.Draw(PDI, (Box.DrawTypeOverride != EDrawType::Invalid) ? Box.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			}
 		}
 	}
 
 	// Draw Cones
-	for (const FCone& Cone : Cones)
 	{
-		// The idea is to have a cheap test, not a precise one : a bounding sphere will do : 
-		double Angle = FMath::Max(Cone.Angle1, Cone.Angle2) * UE_PI / 180.0;
-		double CosAngle = FMath::Cos(Angle);
-		FVector SegmentStart = Cone.ConeToWorld.TransformPosition(FVector::ZeroVector);
-		FVector SegmentEnd = Cone.ConeToWorld.TransformPosition(FVector::XAxisVector);
-		FVector Forward = (SegmentEnd - SegmentStart);
-		double ConeLength = Forward.Size();
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Cones);
+		for (const FCone& Cone : Cones)
+		{
+			// The idea is to have a cheap test, not a precise one : a bounding sphere will do :
+			double Angle = FMath::Max(Cone.Angle1, Cone.Angle2) * UE_PI / 180.0;
+			double CosAngle = FMath::Cos(Angle);
+			FVector SegmentStart = Cone.ConeToWorld.TransformPosition(FVector::ZeroVector);
+			FVector SegmentEnd = Cone.ConeToWorld.TransformPosition(FVector::XAxisVector);
+			FVector Forward = (SegmentEnd - SegmentStart);
+			double ConeLength = Forward.Size();
 
-		FVector SphereCenter;
-		double Radius;
-		if (Angle > UE_PI / 4.0)
-		{
-			SphereCenter = SegmentStart + CosAngle * Forward;
-			Radius = FMath::Sin(Angle) * ConeLength;
-		}
-		else
-		{
-			SphereCenter = SegmentStart + Forward / (2.0 * CosAngle);
-			Radius = ConeLength / (2.0 * CosAngle);
-		}
+			FVector SphereCenter;
+			double Radius;
+			if (Angle > UE_PI / 4.0)
+			{
+				SphereCenter = SegmentStart + CosAngle * Forward;
+				Radius = FMath::Sin(Angle) * ConeLength;
+			}
+			else
+			{
+				SphereCenter = SegmentStart + Forward / (2.0 * CosAngle);
+				Radius = ConeLength / (2.0 * CosAngle);
+			}
 
-		if (!bAllowFrustumCulling || SphereInFrustum(SphereCenter, Radius, AdjustedFrustum))
-		{
-			TArray<FVector> Verts;
-			Cone.Draw(PDI, (Cone.DrawTypeOverride != EDrawType::Invalid) ? Cone.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector, &Verts);
+			if (!bAllowFrustumCulling || SphereInFrustum(SphereCenter, Radius, AdjustedFrustum))
+			{
+				TArray<FVector> Verts;
+				Cone.Draw(PDI, (Cone.DrawTypeOverride != EDrawType::Invalid) ? Cone.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector, &Verts);
+			}
 		}
 	}
 
 	// Draw spheres
-	for (const FSphere& Sphere : Spheres)
 	{
-		if (!bAllowFrustumCulling || SphereInFrustum(Sphere.Location, Sphere.Radius, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Spheres);
+		for (const FSphere& Sphere : Spheres)
 		{
-			Sphere.Draw(PDI, (Sphere.DrawTypeOverride != EDrawType::Invalid) ? Sphere.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			if (!bAllowFrustumCulling || SphereInFrustum(Sphere.Location, Sphere.Radius, AdjustedFrustum))
+			{
+				Sphere.Draw(PDI, (Sphere.DrawTypeOverride != EDrawType::Invalid) ? Sphere.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			}
 		}
 	}
 
 	// Draw Capsules
-	for (const FCapsule& Capsule : Capsules)
 	{
-		// The idea is to have cheap test, not a precise one : a bounding sphere will do : 
-		const FVector Origin = Capsule.Base;
-		const double HalfAxis = FMath::Max<double>(Capsule.HalfHeight - Capsule.Radius, 1.0);
-		const FVector BottomEnd = Capsule.Base;
-		const double TotalHalfLength = (HalfAxis + Capsule.Radius);
-		const FVector TopEnd = Capsule.Base + 2.0 * TotalHalfLength * Capsule.Z;
-		const FVector SphereCenter = (TopEnd + BottomEnd) / 2.0;
-
-		if (!bAllowFrustumCulling || SphereInFrustum(SphereCenter, TotalHalfLength, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Capsules);
+		for (const FCapsule& Capsule : Capsules)
 		{
-			Capsule.Draw(PDI, (Capsule.DrawTypeOverride != EDrawType::Invalid) ? Capsule.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			// The idea is to have cheap test, not a precise one : a bounding sphere will do :
+			const FVector Origin = Capsule.Base;
+			const double HalfAxis = FMath::Max<double>(Capsule.HalfHeight - Capsule.Radius, 1.0);
+			const FVector BottomEnd = Capsule.Base;
+			const double TotalHalfLength = (HalfAxis + Capsule.Radius);
+			const FVector TopEnd = Capsule.Base + 2.0 * TotalHalfLength * Capsule.Z;
+			const FVector SphereCenter = (TopEnd + BottomEnd) / 2.0;
+
+			if (!bAllowFrustumCulling || SphereInFrustum(SphereCenter, TotalHalfLength, AdjustedFrustum))
+			{
+				Capsule.Draw(PDI, (Capsule.DrawTypeOverride != EDrawType::Invalid) ? Capsule.DrawTypeOverride : DrawType, DrawAlpha, DefaultMaterialCache, ViewIndex, Collector);
+			}
 		}
 	}
 
 	// Draw Meshes
-	for (const FMesh& Mesh : Meshes)
 	{
-		if (!bAllowFrustumCulling || Mesh.Box.IsValid)
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_Meshes);
+		for (const FMesh& Mesh : Meshes)
 		{
-			FVector Center, Extents;
-			Mesh.Box.GetCenterAndExtents(Center, Extents);
-			if (!BoxInFrustum(Center, Extents, AdjustedFrustum))
+			if (!bAllowFrustumCulling || Mesh.Box.IsValid)
 			{
-				continue;
+				FVector Center, Extents;
+				Mesh.Box.GetCenterAndExtents(Center, Extents);
+				if (!BoxInFrustum(Center, Extents, AdjustedFrustum))
+				{
+					continue;
+				}
 			}
-		}
-		FDynamicMeshBuilder MeshBuilder(View->GetFeatureLevel());
-		MeshBuilder.AddVertices(Mesh.Vertices);
-		MeshBuilder.AddTriangles(Mesh.Indices);
+			FDynamicMeshBuilder MeshBuilder(View->GetFeatureLevel());
+			MeshBuilder.AddVertices(Mesh.Vertices);
+			MeshBuilder.AddTriangles(Mesh.Indices);
 
-		FMaterialCache& MeshMaterialCache = Mesh.Color.A == 255 ? SolidMeshMaterialCache : DefaultMaterialCache;
-		MeshBuilder.GetMesh(FMatrix::Identity, MeshMaterialCache[Mesh.Color], SDPG_World, false, false, ViewIndex, Collector);
+			FMaterialCache& MeshMaterialCache = Mesh.Color.A == 255 ? SolidMeshMaterialCache : DefaultMaterialCache;
+			MeshBuilder.GetMesh(FMatrix::Identity, MeshMaterialCache[Mesh.Color], SDPG_World, false, false, ViewIndex, Collector);
+		}
 	}
 
 	// Draw Coordinate Systems
-	for (const FCoordinateSystem CoordinateSystem : CoordinateSystems)
 	{
-		if (!bAllowFrustumCulling || SphereInFrustum(CoordinateSystem.AxisLoc, CoordinateSystem.Scale, AdjustedFrustum))
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_PDI_CoordinateSystems);
+		for (const FCoordinateSystem CoordinateSystem : CoordinateSystems)
 		{
-			CoordinateSystem.Draw(PDI);
+			if (!bAllowFrustumCulling || SphereInFrustum(CoordinateSystem.AxisLoc, CoordinateSystem.Scale, AdjustedFrustum))
+			{
+				CoordinateSystem.Draw(PDI);
+			}
 		}
 	}
 }
