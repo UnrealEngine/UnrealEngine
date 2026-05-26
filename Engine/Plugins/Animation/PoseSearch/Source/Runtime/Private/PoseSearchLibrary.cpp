@@ -177,7 +177,7 @@ namespace UE::PoseSearch
 					{
 						if (AssetIndexesToSearchForDatabase.Find(DatabaseAnimationAssetIndex))
 						{
-							check(DatabaseAnimationAssetIndex < Database->GetNumAnimationAssets());
+							check(DatabaseAnimationAssetIndex < Database->GetCachedNumAnimationAssets());
 							IntersectedAssetIndexesToSearchForDatabase.Add(DatabaseAnimationAssetIndex);
 						}
 					}
@@ -263,7 +263,7 @@ namespace UE::PoseSearch
 #endif // WITH_EDITOR
 			{
 				FStackAssetIndexes& AssetIndexesToSearch = AssetIndexesToSearchPerDatabase.FindOrAdd(Database);
-				const int32 NumAnimationAssets = Database->GetNumAnimationAssets();
+				const int32 NumAnimationAssets = Database->GetCachedNumAnimationAssets();
 				AssetIndexesToSearch.Reserve(NumAnimationAssets);
 				for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < NumAnimationAssets; ++AnimationAssetIndex)
 				{

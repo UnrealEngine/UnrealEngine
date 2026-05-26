@@ -65,7 +65,6 @@ static bool GVarMotionMatchRequestAsyncBuildIndexOnPostLoad = true;
 static FAutoConsoleVariableRef CVarMotionMatchRequestAsyncBuildIndexOnPostLoad(TEXT("a.MotionMatch.RequestAsyncBuildIndexOnPostLoad"), GVarMotionMatchRequestAsyncBuildIndexOnPostLoad, TEXT("Request AsyncBuildIndex On Database PostLoad. If false "));
 #endif // WITH_EDITOR
 
-// Experimental, this feature might be removed without warning, not for production use
 static int32 GVarMotionMatchDebugWeightGroupID = 0;
 static FAutoConsoleVariableRef CVarMotionMatchDebugWeightGroupID(TEXT("a.MotionMatch.DebugWeightGroupID"), GVarMotionMatchDebugWeightGroupID, TEXT("Only the channels with this or negative DebugWeightGroupID will have non zero weights"));
 
@@ -883,19 +882,45 @@ void UPoseSearchDatabase::UpdateCachedProperties()
 	using namespace UE::PoseSearch;
 
 	CachedAssetMap.Reset();
-	for (int32 AssetIdx = 0; AssetIdx != SearchIndexPrivate.Assets.Num(); ++AssetIdx)
-	{
-		const FSearchIndexAsset& SearchIndexAsset = SearchIndexPrivate.Assets[AssetIdx];
+	CachedAssetIndexes.Reset();
 
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset.GetSourceAssetIdx()))
+	if (DatabaseAnimationAssets.IsEmpty())
+	{
+		if (UChooserTable* Chooser = Cast<UChooserTable>(GetOuter()))
 		{
-			CachedAssetMap.FindOrAdd(DatabaseAnimationAssetBase->GetAnimationAsset()).Add(AssetIdx);
+			// @todo: fix the post load order between PSDs and PoseSearchColumns withing the same UChooserTable
+			FMapping::ApplyMappingToAllColumns(Chooser);
 		}
 	}
 
-	for (FCachedAssetMapPair& CachedAssetMapPair : CachedAssetMap)
+	CachedAssetIndexes.SetNum(GetNumAnimationAssets());
+	for (int32 AssetIdx = 0; AssetIdx != SearchIndexPrivate.Assets.Num(); ++AssetIdx)
+	{
+		const FSearchIndexAsset& SearchIndexAsset = SearchIndexPrivate.Assets[AssetIdx];
+		const int32 SourceAssetIdx = SearchIndexAsset.GetSourceAssetIdx();
+
+		if (CachedAssetIndexes.IsValidIndex(SourceAssetIdx))
+		{
+			CachedAssetIndexes[SourceAssetIdx].Add(AssetIdx);
+		}
+
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SourceAssetIdx))
+		{
+			if (UObject* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset())
+			{
+				CachedAssetMap.FindOrAdd(AnimationAsset).Add(AssetIdx);
+			}
+		}
+	}
+
+	for (TPair<const UObject*, TArray<int32>>& CachedAssetMapPair : CachedAssetMap)
 	{
 		CachedAssetMapPair.Value.Sort();
+	}
+
+	for (TArray<int32>& AssetIndexes : CachedAssetIndexes)
+	{
+		AssetIndexes.Sort();
 	}
 }
 
@@ -1203,7 +1228,14 @@ void UPoseSearchDatabase::PostLoad()
 
 bool UPoseSearchDatabase::Contains(const UObject* Object) const
 {
-	return !GetAssetIndexesForSourceAsset(Object).IsEmpty();
+	if (const TArray<int32>* IndexesForSourceAsset = CachedAssetMap.Find(Object))
+	{
+		if (!IndexesForSourceAsset->IsEmpty())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 #if WITH_EDITOR
@@ -1561,10 +1593,11 @@ void UPoseSearchDatabase::PopulateNonSelectableIdx(FNonSelectableIdx& NonSelecta
 			if (CurrentIndexAsset->IsDisableReselection())
 			{
 				// excluding all the poses with CurrentIndexAsset->GetSourceAssetIdx()
-				const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(CurrentIndexAsset->GetSourceAssetIdx());
-				if (ensure(DatabaseAnimationAssetBase))
+				const int32 SourceAssetIdx = CurrentIndexAsset->GetSourceAssetIdx();
+				if (CachedAssetIndexes.IsValidIndex(SourceAssetIdx))
 				{
-					for (int32 AssetIndex : GetAssetIndexesForSourceAsset(DatabaseAnimationAssetBase->GetAnimationAsset()))
+					const TArray<int32>& IndexesForSourceAssetIndex = CachedAssetIndexes[SourceAssetIdx];
+					for (int32 AssetIndex : IndexesForSourceAssetIndex)
 					{
 						const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndex];
 						const int32 FirstPoseIdx = SearchIndexAsset.GetFirstPoseIdx();
@@ -1709,7 +1742,7 @@ void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& Select
 	{
 		if (const FStackAssetIndexes* AssetIndexesToConsider = AssetIndexesToConsiderPerDatabase->Find(this))
 		{
-			const int32 NumAnimationAssets = GetNumAnimationAssets();
+			const int32 NumAnimationAssets = CachedAssetIndexes.Num();
 			ensure(AssetIndexesToConsider->Num() <= NumAnimationAssets);
 
 			// if AssetIndexesToConsider->Num() == NumAnimationAssets we want to search the full database and and empty SelectableAssetIdx does that
@@ -1717,10 +1750,10 @@ void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& Select
 			{
 				for (int32 AssetIndexToConsider : *AssetIndexesToConsider)
 				{
-					if (const TArray<int32>* IndexesForSourceAsset = CachedAssetMap.Find(GetAnimationAsset(AssetIndexToConsider)))
+					if (CachedAssetIndexes.IsValidIndex(AssetIndexToConsider))
 					{
-						// @todo: add a mapping like CachedAssetMap for asset indexes to SearchIndexPrivate.Assets indexes to avoid this cumbersome filtering
-						for (int32 IndexForSourceAsset : *IndexesForSourceAsset)
+						const TArray<int32>& IndexesForSourceAsset = CachedAssetIndexes[AssetIndexToConsider];
+						for (int32 IndexForSourceAsset : IndexesForSourceAsset)
 						{
 							if (SearchIndexPrivate.Assets[IndexForSourceAsset].GetSourceAssetIdx() == AssetIndexToConsider)
 							{

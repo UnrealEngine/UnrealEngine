@@ -2,7 +2,6 @@
 #include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimSequence.h"
-#include "Chooser.h"
 #include "ChooserIndexArray.h"
 #include "ChooserPropertyAccess.h"
 #include "ChooserTrace.h"
@@ -23,10 +22,8 @@
 
 #define LOCTEXT_NAMESPACE "FPoseSearchColumn"
 
-//#define ENSURE_MAPPING_VALIDATION(InExpression) ensure(InExpression)
-#define ENSURE_MAPPING_VALIDATION(InExpression) 
-//#define DO_ENSURE_CONSISTENCY(InExpression) ensure(InExpression)
-#define DO_ENSURE_CONSISTENCY(InExpression) 
+#define ENSURE_MAPPING_VALIDATION(InExpression) ensure(InExpression)
+#define DO_ENSURE_CONSISTENCY(InExpression) ensure(InExpression)
 
 namespace UE::PoseSearch
 {
@@ -42,40 +39,6 @@ namespace UE::PoseSearch
 		}
 		return nullptr;
 	}
-
-	static const FInstancedStruct& GetResult(const UChooserTable* Chooser, int32 RowIndex)
-	{
-		check(Chooser);
-
-#if WITH_EDITORONLY_DATA
-		if (!Chooser->IsCookedData())
-		{
-			if (Chooser->ResultsStructs.IsValidIndex(RowIndex))
-			{
-				return Chooser->ResultsStructs[RowIndex];
-			}
-			return Chooser->FallbackResult;
-		}
-#endif // WITH_EDITORONLY_DATA
-		
-		if (Chooser->CookedResults.IsValidIndex(RowIndex))
-		{
-			return Chooser->CookedResults[RowIndex];
-		}
-		return Chooser->FallbackResult;
-	}
-
-#if WITH_EDITOR
-	static UObject* GetReferencedObject(const UChooserTable* Chooser, int32 RowIndex)
-	{
-		const FInstancedStruct& Result = GetResult(Chooser, RowIndex);
-		if (Result.IsValid())
-		{
-			return Result.Get<FObjectChooserBase>().GetReferencedObject();
-		}
-		return nullptr;
-	}
-#endif // WITH_EDITOR
 
 	struct FPoseSearchColumnScratchArea
 	{
@@ -94,345 +57,30 @@ namespace UE::PoseSearch
 		Ar << ActiveColumnCost.RowIndex;
 		Ar << ActiveColumnCost.RowCost;
 		return Ar;
-	}
+	}	
 
-	typedef TArray<FPoseSearchColumn*, TInlineAllocator<16>> FPoseSearchColumnPtrs;
-	typedef TSet<const UChooserTable*, DefaultKeyFuncs<const UChooserTable*>, TInlineSetAllocator<32>> FVisitedChoosers;
-	typedef TFunction<void(const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, const FPoseSearchColumnPtrs& PoseSearchColumnPtrs)> FProcessRow;
-
-	static void IterateChooserRows(UChooserTable* Chooser, FVisitedChoosers& VisitedChoosers, const FProcessRow& ProcessRow);
-
-	static void ProcessResultsStruct(const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, FVisitedChoosers& VisitedChoosers, const FPoseSearchColumnPtrs& PoseSearchColumnPtrs, const FProcessRow& ProcessRow)
-	{
-		if (ResultsStruct.IsValid())
-		{
-			if (const FNestedChooser* NestedChooser = ResultsStruct.GetPtr<FNestedChooser>())
-			{
-				if (NestedChooser->Chooser)
-				{
-					IterateChooserRows(NestedChooser->Chooser, VisitedChoosers, ProcessRow);
-				}
-			}
-			else
-			{
-				ProcessRow(ResultsStruct, Chooser, RowIndex, PoseSearchColumnPtrs);
-			}
-		}
-	}
-
-	static void IterateChooserRows(UChooserTable* Chooser, FVisitedChoosers& VisitedChoosers, const FProcessRow& ProcessRow)
-	{
-		if (!ensure(Chooser))
-		{
-			return;
-		}
-
-		bool bAlreadyVisited = false;
-		VisitedChoosers.Add(Chooser, &bAlreadyVisited);
-		if (bAlreadyVisited)
-		{
-			return;
-		}
-
-		int32 NumRows = 0;
-#if WITH_EDITORONLY_DATA
-		if (!Chooser->IsCookedData())
-		{
-			NumRows = Chooser->ResultsStructs.Num();
-		}
-		else
-#endif
-		{
-			NumRows = Chooser->CookedResults.Num();
-		}
-
-		FPoseSearchColumnPtrs PoseSearchColumnPtrs;
-		for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-		{
-			if (FPoseSearchColumn* PoseSearchColumn = ColumnData.GetMutablePtr<FPoseSearchColumn>())
-			{
-				// adding only columns that has already been upgraded / correcly set up
-				if (NumRows == PoseSearchColumn->GetNumRows())
-				{
-#if WITH_EDITOR
-					// making sure Initialize has been called on PoseSearchColumn
-					ensure(PoseSearchColumn->GetChooser());
-#endif // WITH_EDITOR
-					PoseSearchColumnPtrs.Add(PoseSearchColumn);
-				}
-			}
-		}
-
-#if WITH_EDITORONLY_DATA
-		if (!Chooser->IsCookedData())
-		{
-			for (int32 ResultIndex = 0; ResultIndex < Chooser->ResultsStructs.Num(); ++ResultIndex)
-			{
-				if (!Chooser->IsRowDisabled(ResultIndex))
-				{
-					ProcessResultsStruct(Chooser->ResultsStructs[ResultIndex], Chooser, ResultIndex, VisitedChoosers, PoseSearchColumnPtrs, ProcessRow);
-				}
-			}
-		}
-		else
-#endif
-		{
-			for (int32 ResultIndex = 0; ResultIndex < Chooser->CookedResults.Num(); ++ResultIndex)
-			{
-				ProcessResultsStruct(Chooser->CookedResults[ResultIndex], Chooser, ResultIndex, VisitedChoosers, PoseSearchColumnPtrs, ProcessRow);
-			}
-		}
-
-		if (Chooser->FallbackResult.IsValid())
-		{
-			ProcessResultsStruct(Chooser->FallbackResult, Chooser, ChooserColumn_SpecialIndex_Fallback, VisitedChoosers, PoseSearchColumnPtrs, ProcessRow);
-		}
-	}
-
-	static bool CheckConsistency(const UChooserTable* Chooser)
-	{
-		bool bSuccess = true;
-#if WITH_EDITOR
-		if (!Chooser)
-		{
-			bSuccess = false;
-		}
-		else if (!Chooser->GetRootChooser())
-		{
-			bSuccess = false;
-		}
-		else
-		{
-			FVisitedChoosers VisitedChoosers;
-			IterateChooserRows(const_cast<UChooserTable*>(Chooser->GetRootChooser()), VisitedChoosers,
-				[&bSuccess](const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, const FPoseSearchColumnPtrs& PoseSearchColumnPtrs)
-				{
-					for (FPoseSearchColumn* PoseSearchColumnPtr : PoseSearchColumnPtrs)
-					{
-						if (UPoseSearchDatabase* Database = PoseSearchColumnPtr->GetRowValue(RowIndex).Database)
-						{
-							if (Database->GetOuter() != Chooser->GetRootChooser())
-							{
-								bSuccess = false;
-							}
-						}
-					}
-				});
-		}
-#endif // WITH_EDITOR
-		return bSuccess;
-	}
-
-	FMapping::FMapping(UChooserTable* Chooser)
-	{
-		Init(Chooser);
-	}
-
-	void FMapping::Init(UChooserTable* Chooser)
-	{
-		Map.Reset();
-
-		if (Chooser)
-		{
-			check(Chooser == Chooser->GetRootChooser());
-			FVisitedChoosers VisitedChoosers;
-			IterateChooserRows(Chooser, VisitedChoosers,
-				[this](const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, const FPoseSearchColumnPtrs& PoseSearchColumnPtrs)
-				{
-					for (FPoseSearchColumn* PoseSearchColumnPtr : PoseSearchColumnPtrs)
-					{
-						UPoseSearchDatabase* Database = PoseSearchColumnPtr->GetRowValue(RowIndex).Database;
-						ensure(!Database || Database->GetOuter() == Chooser->GetRootChooser());
-
-						FTableCells& TableCells = Map.FindOrAdd(Database);
-						FTableCell TableCell = { PoseSearchColumnPtr, RowIndex };
-						if (ensure(!TableCells.Contains(TableCell)))
-						{
-							TableCells.Add(TableCell);
-						}
-					}
-				});
-		}
-	}
-
-	bool FMapping::Equals(const FMapping& Other) const
-	{
-		return Map.OrderIndependentCompareEqual(Other.Map);
-	}
-
-	int32 FMapping::GetNumIndexesInDatabase(const UPoseSearchDatabase* Database) const
-	{
-		if (const FTableCells* TableCells = Map.Find(Database))
-		{
-			return TableCells->Num();
-		}
-		return 0;
-	}
-
-	int32 FMapping::FindIndexInDatabase(int32 RowIndex, const FPoseSearchColumn* Column, const UPoseSearchDatabase* Database) const
-	{
-		if (const FTableCells* TableCells = Map.Find(Database))
-		{
-			for (int32 IndexInDatabase = 0; IndexInDatabase < TableCells->Num(); ++IndexInDatabase)
-			{
-				const FTableCell& TableCell = (*TableCells)[IndexInDatabase];
-				if (TableCell.Column == Column && TableCell.RowIndex == RowIndex)
-				{
-					return IndexInDatabase;
-				}
-			}
-		}
-		return INDEX_NONE;
-	}
-
-	const FPoseSearchDatabaseAnimationAsset* FMapping::FindDatabaseAnimationAsset(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const
-	{
-		const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = nullptr;
-		if (ensure(IndexInDatabase >= 0 && Database))
-		{
-			if (const FTableCells* TableCells = Map.Find(Database))
-			{
-				if (TableCells->IsValidIndex(IndexInDatabase))
-				{
-					const FTableCell& TableCell = (*TableCells)[IndexInDatabase];
-					DatabaseAnimationAsset = &TableCell.Column->GetRowValue(TableCell.RowIndex).Data;
-#if WITH_EDITOR
-					if (DatabaseAnimationAsset)
-					{
-						if (const UChooserTable* Chooser = TableCell.Column->GetChooser())
-						{
-							if (!ensure(GetReferencedObject(Chooser, TableCell.RowIndex) == DatabaseAnimationAsset->AnimAsset))
-							{
-								UE_LOGF(LogPoseSearch, Error, "FMapping::FindDatabaseAnimationAsset - Mismatch between chooser table '%ls' with root '%ls' and Database '%ls' for row %d", *Chooser->GetName(), *Chooser->GetRootChooser()->GetName(), *Database->GetName(), TableCell.RowIndex);
-							}
-						}
-					}
-#endif // WITH_EDITOR
-				}
-			}
-		}
-		return DatabaseAnimationAsset;
-	}
-
-#if WITH_EDITORONLY_DATA
-	void FMapping::SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 IndexInDatabase, const UPoseSearchDatabase* Database)
-	{
-		if (ensure(IndexInDatabase >= 0 && Database))
-		{
-			if (FTableCells* TableCells = Map.Find(Database))
-			{
-				if (TableCells->IsValidIndex(IndexInDatabase))
-				{
-					FTableCell& TableCell = (*TableCells)[IndexInDatabase];
-
-					DO_ENSURE_CONSISTENCY(CheckConsistency(TableCell.Column->GetChooser()));
-
-					FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset = TableCell.Column->EditRowValue(TableCell.RowIndex).Data;
-					DatabaseAnimationAsset = AnimationAsset;
-					// enforcing RowValue.Data.AnimAsset to be equal to ReferencedObject
-					DatabaseAnimationAsset.AnimAsset = GetReferencedObject(TableCell.Column->GetChooser(), TableCell.RowIndex);
-
-					DO_ENSURE_CONSISTENCY(CheckConsistency(TableCell.Column->GetChooser()));
-				}
-			}
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
-
-	int32 FMapping::GetRowIndex(int32 IndexInDatabase, const UPoseSearchDatabase* Database) const
-	{
-		if (ensure(IndexInDatabase >= 0 && Database))
-		{
-			if (const FTableCells* TableCells = Map.Find(Database))
-			{
-				if (IndexInDatabase < TableCells->Num())
-				{
-					return (*TableCells)[IndexInDatabase].RowIndex;
-				}
-			}
-		}
-		ensure(false);
-		return INDEX_NONE;
-	}
-
-	void FMapping::ApplyMappingToAllColumns()
-	{
-		for (TPair<UPoseSearchDatabase*, FTableCells>& Pair : Map)
-		{
-			for (FTableCell& TableCell : Pair.Value)
-			{
-				TableCell.Column->UpdateMapping(*this);
-			}
-		}
-	}
-
-	FMapping* FMapping::FindMapping(UChooserTable* Chooser)
-	{
-		if (Chooser)
-		{
-			for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
-			{
-				if (FPoseSearchColumn* PoseSearchColumn = ColumnData.GetMutablePtr<FPoseSearchColumn>())
-				{
-					return &PoseSearchColumn->GetMapping();
-				}
-			}
-
-#if WITH_EDITORONLY_DATA
-			if (!Chooser->IsCookedData())
-			{
-				for (int32 ResultIndex = 0; ResultIndex < Chooser->ResultsStructs.Num(); ++ResultIndex)
-				{
-					if (!Chooser->IsRowDisabled(ResultIndex))
-					{
-						if (const FNestedChooser* NestedChooser = Chooser->ResultsStructs[ResultIndex].GetPtr<FNestedChooser>())
-						{
-							if (FMapping* Mapping = FindMapping(NestedChooser->Chooser))
-							{
-								return Mapping;
-							}
-						}
-					}
-				}
-			}
-			else
-#endif
-			{
-				for (int32 ResultIndex = 0; ResultIndex < Chooser->CookedResults.Num(); ++ResultIndex)
-				{
-					if (const FNestedChooser* NestedChooser = Chooser->CookedResults[ResultIndex].GetPtr<FNestedChooser>())
-					{
-						if (FMapping* Mapping = FindMapping(NestedChooser->Chooser))
-						{
-							return Mapping;
-						}
-					}
-				}
-			}
-
-			if (Chooser->FallbackResult.IsValid())
-			{
-				if (const FNestedChooser* NestedChooser = Chooser->FallbackResult.GetPtr<FNestedChooser>())
-				{
-					if (FMapping* Mapping = FindMapping(NestedChooser->Chooser))
-					{
-						return Mapping;
-					}
-				}
-			}
-		}
-
-		return nullptr;
-	}
 } // namespace UE::PoseSearch
+
+FPoseSearchColumn::FPoseSearchColumn()
+{
+#if WITH_EDITOR
+	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FPoseSearchColumn::OnObjectPropertyChanged);
+#endif // WITH_EDITOR
+}
+
+FPoseSearchColumn::~FPoseSearchColumn()
+{
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
+	OnObjectPropertyChangedHandle.Reset();
+#endif // WITH_EDITOR
+}
 
 FPoseSearchColumn::FPoseSearchColumn(const FPoseSearchColumn& Other)
 	: FChooserColumnBase(Other)
 	, RowValues(Other.RowValues)
 	, FallbackValue(Other.FallbackValue)
 	, Chooser(Other.Chooser)
-	// no need to copy Mapping since it has to be recomputed, because it holds references to Other.Chooser!
-	, Mapping()
 	, PoseReselectHistory(Other.PoseReselectHistory)
 	, MaxNumberOfResults(Other.MaxNumberOfResults)
 	, InterruptMode(Other.InterruptMode)
@@ -452,6 +100,10 @@ FPoseSearchColumn::FPoseSearchColumn(const FPoseSearchColumn& Other)
 		RowValue.Database = nullptr;
 	}
 	FallbackValue.Database = nullptr;
+
+#if WITH_EDITOR
+	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FPoseSearchColumn::OnObjectPropertyChanged);
+#endif // WITH_EDITOR
 }
 
 FPoseSearchColumn& FPoseSearchColumn::operator=(const FPoseSearchColumn& Other)
@@ -560,10 +212,7 @@ void FPoseSearchColumn::PostLoad()
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	if (Chooser)
-	{
-		FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
-	}
+	FMapping::ApplyMappingToAllColumns(Chooser);
 
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
@@ -598,7 +247,6 @@ void FPoseSearchColumn::SwitchDatabase(UPoseSearchDatabase* NewDatabase, int32 R
 		}
 
 		Database = NewDatabase;
-		FMapping(RootChooser).ApplyMappingToAllColumns();
 
 		if (Database)
 		{
@@ -618,7 +266,6 @@ void FPoseSearchColumn::InsertAnimationAssetAt(const FPoseSearchDatabaseAnimatio
 	// @todo: implement me! Without this method, we're not able to add a chooser row by adding a row in the related UPoseSearchDatabase.
 
 	using namespace UE::PoseSearch;
-	//FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
 
@@ -627,7 +274,6 @@ void FPoseSearchColumn::RemoveAnimationAssetAt(int32 AnimationAssetIndex, UChoos
 	// @todo: implement me! Without this method, we're not able to delete a chooser row by deleting a row in the related UPoseSearchDatabase.
 
 	using namespace UE::PoseSearch;
-	//FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
 
@@ -635,9 +281,10 @@ void FPoseSearchColumn::SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAs
 {
 	using namespace UE::PoseSearch;
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-	if (FMapping* Mapping = FMapping::FindMapping(Chooser))
+	
+	if (FMapping* Mapping = FindMapping(Chooser))
 	{
-		ENSURE_MAPPING_VALIDATION(Mapping->Equals(FMapping(Chooser->GetRootChooser())));
+		ENSURE_MAPPING_VALIDATION(Validate(*Mapping, Chooser));
 		Mapping->SetAnimationAssetAt(AnimationAsset, AnimationAssetIndex, Database);
 	}
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
@@ -647,10 +294,8 @@ void FPoseSearchColumn::SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAs
 const FPoseSearchDatabaseAnimationAsset* FPoseSearchColumn::GetDatabaseAnimationAsset(int32 AnimationAssetIndex, UChooserTable* Chooser, const UPoseSearchDatabase* Database)
 {
 	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-	if (FMapping* Mapping = FMapping::FindMapping(Chooser))
+	if (FMapping* Mapping = FindMapping(Chooser))
 	{
-		ENSURE_MAPPING_VALIDATION(Mapping->Equals(FMapping(Chooser->GetRootChooser())));
 		return Mapping->FindDatabaseAnimationAsset(AnimationAssetIndex, Database);
 	}
 	return nullptr;
@@ -659,21 +304,11 @@ const FPoseSearchDatabaseAnimationAsset* FPoseSearchColumn::GetDatabaseAnimation
 int32 FPoseSearchColumn::GetNumAnimationAssets(UChooserTable* Chooser, const UPoseSearchDatabase* Database)
 {
 	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-	if (FMapping* Mapping = FMapping::FindMapping(Chooser))
+	if (FMapping* Mapping = FindMapping(Chooser))
 	{
-		ENSURE_MAPPING_VALIDATION(Mapping->Equals(FMapping(Chooser->GetRootChooser())));
 		return Mapping->GetNumIndexesInDatabase(Database);
 	}
 	return 0;
-}
-
-void FPoseSearchColumn::UpdateMapping(UE::PoseSearch::FMapping& NewMapping)
-{
-	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-	Mapping = NewMapping;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
 
 void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndexArray& IndexListIn, FChooserIndexArray& IndexListOut, TArrayView<uint8> ScratchArea) const
@@ -681,8 +316,6 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	using namespace UE::PoseSearch;
 
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-
-	ENSURE_MAPPING_VALIDATION(Mapping.Equals(FMapping(Chooser->GetRootChooser())));
 
 	ensure(ScratchArea.Num() == GetScratchAreaSize());
 
@@ -731,7 +364,9 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	else
 	{
 		ensure(Chooser);
-		
+	
+		ENSURE_MAPPING_VALIDATION(Validate(Mapping, Chooser));
+
 		FStackDatabaseToAssetIndexes AssetIndexesToConsiderPerDatabase;
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
@@ -892,8 +527,6 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 {
 	using namespace UE::PoseSearch;
 
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-
 	FMemMark Mark(FMemStack::Get());
 
 	// set an arbitrary "high" cost value so that cost threshold implementations can still wait for the pose search to find a good match
@@ -907,6 +540,8 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 #if DO_CHECK
 	ensure(PoseSearchColumnScratchArea->DebugOwner == this);
 #endif // DO_CHECK
+
+	ENSURE_MAPPING_VALIDATION(Validate(Mapping, Chooser));
 
 	FSearchResult BestSearchResult;
 	if (RowIndex == ChooserColumn_SpecialIndex_Fallback)
@@ -1079,7 +714,6 @@ void FPoseSearchColumn::Initialize(UChooserTable* OuterChooser)
 	}
 
 	Chooser = OuterChooser;
-	FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 }
 
 bool FPoseSearchColumn::EditorTestFilter(int32 RowIndex) const
@@ -1120,8 +754,6 @@ void FPoseSearchColumn::AddToDetails(FInstancedPropertyBag& PropertyBag, int32 C
 {
 	using namespace UE::PoseSearch;
 
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-
 	ensure(Chooser);
 	FText DisplayName = NSLOCTEXT("PoseSearchColumn","Pose Search", "Pose Search");
 	FName PropertyName("RowData", ColumnIndex);
@@ -1142,15 +774,11 @@ void FPoseSearchColumn::AddToDetails(FInstancedPropertyBag& PropertyBag, int32 C
 	ensure(!RowReflection.Database || RowReflection.Database->GetOuter() == Chooser->GetRootChooser());
 
 	PropertyBag.SetValueStruct(PropertyName, RowReflection);
-
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
 
 void FPoseSearchColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex)
 {
 	using namespace UE::PoseSearch;
-
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 
 	ensure(Chooser);
 	FName PropertyName("RowData", ColumnIndex);
@@ -1169,12 +797,10 @@ void FPoseSearchColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32
 		{
 			Chooser->Modify();
 			RowValue = RowReflectionBase;
-			FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 			Chooser->PostEditChange();
+			DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 		}
 	}
-
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
 
 void FPoseSearchColumn::ReplaceReferences(UObject* ReferenceToReplace, UObject* ReplaceWith)
@@ -1247,13 +873,15 @@ void FPoseSearchColumn::ReplaceReferences(UObject* ReferenceToReplace, UObject* 
 		}
 	}
 
-	for (UChooserTable* ModifiedChooser : ModifiedChoosers)
+	if (!ModifiedChoosers.IsEmpty())
 	{
-		FMapping(ModifiedChooser->GetRootChooser()).ApplyMappingToAllColumns();
-		ModifiedChooser->PostEditChange();
-	}
+		for (UChooserTable* ModifiedChooser : ModifiedChoosers)
+		{
+			ModifiedChooser->PostEditChange();
+		}
 
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
+		DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
+	}
 }
 
 FName FPoseSearchColumn::RowValuesPropertyName()
@@ -1264,7 +892,6 @@ FName FPoseSearchColumn::RowValuesPropertyName()
 void FPoseSearchColumn::SetNumRows(int32 NumRows)
 {
 	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 
 	if (NumRows <= RowValues.Num())
 	{
@@ -1277,21 +904,16 @@ void FPoseSearchColumn::SetNumRows(int32 NumRows)
 			RowValues.Add(FPoseSearchColumnRow());
 		}
 	}
-	FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
-
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
 
 void FPoseSearchColumn::InsertRows(int Index, int Count)
 {
 	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 
 	for (int i=0;i<Count;i++)
 	{
 		RowValues.Insert(FPoseSearchColumnRow(), Index);
 	}
-	FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
@@ -1299,7 +921,6 @@ void FPoseSearchColumn::InsertRows(int Index, int Count)
 void FPoseSearchColumn::DeleteRows(TArrayView<int> RowIndices)
 {
 	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 
 	for(int32 Index : RowIndices)
 	{
@@ -1308,24 +929,21 @@ void FPoseSearchColumn::DeleteRows(TArrayView<int> RowIndices)
 			RowValues.RemoveAt(Index);
 		}
 	}
-	FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
-
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
 
 void FPoseSearchColumn::MoveRow(int SourceRowIndex, int TargetRowIndex)
 {
 	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
+
 
 	FPoseSearchColumnRow RowData = RowValues[SourceRowIndex];
     RowValues.RemoveAt(SourceRowIndex);
+
     if (SourceRowIndex < TargetRowIndex)
 	{
 		TargetRowIndex--;
 	}
     RowValues.Insert(RowData, TargetRowIndex);
-	FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 
 	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 }
@@ -1345,9 +963,6 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 		return;
 	}
 	
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
-	DO_ENSURE_CONSISTENCY(CheckConsistency(SourcePoseSearchColumn.GetChooser()));
-
 	const bool bSameRootChooser = RootChooser == SourcePoseSearchColumn.Chooser->GetRootChooser();
 	const FPoseSearchColumnRow& SourceRow = SourcePoseSearchColumn.GetRowValue(SourceRowIndex);
 	if (SourceRow.Database)
@@ -1363,6 +978,7 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 
 	bool bPerformDatabasePostLoad = false;
 	bool bPerformPostEditChange = false;
+	bool bPerformRootChooserPostEditChange = false;
 	UPoseSearchDatabase* NewTargetDatabase = nullptr;
 	if (!bSameRootChooser && SourceRow.Database)
 	{
@@ -1391,14 +1007,14 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 			const FName NewTargetDatabaseUniqueName = MakeUniqueObjectName(RootChooser, UPoseSearchDatabase::StaticClass(), SourceRow.Database->GetFName());
 			FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(SourceRow.Database, RootChooser, NewTargetDatabaseUniqueName);
 			
-			// delaying UPoseSearchDatabase PostLoad (starting database indexing) until we set all the Chooser properties and ApplyMappingToAllColumns
+			// delaying UPoseSearchDatabase PostLoad (starting database indexing) until we set all the Chooser properties
 			Parameters.bSkipPostLoad = true;
 			bPerformDatabasePostLoad = true;
 			NewTargetDatabase = static_cast<UPoseSearchDatabase*>(StaticDuplicateObjectEx(Parameters));
 
 			RootChooser->Modify();
 			RootChooser->AddNestedObject(NewTargetDatabase);
-			RootChooser->PostEditChange();
+			bPerformRootChooserPostEditChange = true;
 		}
 
 		RowValues[TargetRowIndex].Database = NewTargetDatabase;
@@ -1406,7 +1022,11 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 
 	ensure(!GetRowValue(TargetRowIndex).Database || GetRowValue(TargetRowIndex).Database->GetOuter() == Chooser->GetRootChooser());
 
-	FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
+	if (bPerformRootChooserPostEditChange)
+	{
+		FMapping::ApplyMappingToAllColumns(RootChooser);
+		RootChooser->PostEditChange();
+	}
 
 	if (bPerformDatabasePostLoad)
 	{
@@ -1437,7 +1057,6 @@ void FPoseSearchColumn::CopyFallback(FChooserColumnBase& SourceColumn)
 void FPoseSearchColumn::AutoPopulate(int32 RowIndex, UObject* OutputObject)
 {
 	using namespace UE::PoseSearch;
-	DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
 	FPoseSearchColumnRow& RowValue = EditRowValue(RowIndex);
 	if (OutputObject != RowValue.Data.AnimAsset)
 	{
@@ -1472,5 +1091,17 @@ FChooserParameterBase* FPoseSearchColumn::GetInputValue()
 {
 	return InputValue.GetMutablePtr<FChooserParameterBase>();
 }
+
+#if WITH_EDITOR
+void FPoseSearchColumn::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	using namespace UE::PoseSearch;
+	if (InObject && Chooser && (InObject == Chooser || InObject == Chooser->GetRootChooser()))
+	{
+		DO_ENSURE_CONSISTENCY(CheckConsistency(Chooser));
+		FMapping::ApplyMappingToAllColumns(Chooser);
+	}
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
