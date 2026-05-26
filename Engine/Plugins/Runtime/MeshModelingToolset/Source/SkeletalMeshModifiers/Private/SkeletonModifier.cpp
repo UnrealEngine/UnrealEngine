@@ -584,9 +584,25 @@ bool USkeletonModifier::CommitSkeletonToDynamicMesh()
 							UE_LOGF(LogAnimation, Warning, "Skeleton Modifier - Commit: Invalid bone index provided (%d); falling back to 0 as bone index.", BoneIndex);
 						}
 
-						if (NewBoneIndex != INDEX_NONE)
+						if (NewBoneIndex == INDEX_NONE)
 						{
-							NewWeights.Add(FBoneWeight(NewBoneIndex, OldBoneWeight.GetRawWeight()));
+							// Bone was deleted: fall back to root so the vertex stays visible instead of collapsing to the origin.
+							// Note: ideally we should dump the weights of the deleted bone to its parent at the same time the bone
+							// is deleted
+							NewBoneIndex = 0;
+						}
+
+						const uint16 AddedRawWeight = OldBoneWeight.GetRawWeight();
+						if (FBoneWeight* Existing = NewWeights.FindByPredicate(
+							[NewBoneIndex](const FBoneWeight& W){ return W.GetBoneIndex() == NewBoneIndex; }))
+						{
+							// Multiple source weights collapsed to the same target bone (e.g. deleted bone + existing root weight on the same vert): sum, don't duplicate.
+							Existing->SetRawWeight(static_cast<uint16>(
+								FMath::Min<uint32>(uint32(Existing->GetRawWeight()) + uint32(AddedRawWeight), FBoneWeight::GetMaxRawWeight())));
+						}
+						else
+						{
+							NewWeights.Add(FBoneWeight(NewBoneIndex, AddedRawWeight));
 						}
 					}
 					SkinWeights->SetValue(VertexID, FBoneWeights::Create(NewWeights, BoneSettings));
@@ -1040,16 +1056,32 @@ void USkeletonModifier::CommitChangesToMeshDescription(const ESkeletalMeshModifi
 							int32 NewBoneIndex = 0;
 							if (ensure(BoneIndexTracker.IsValidIndex(BoneIndex)))
 							{
-								NewBoneIndex = BoneIndexTracker[BoneIndex];							
+								NewBoneIndex = BoneIndexTracker[BoneIndex];
 							}
 							else
 							{
 								UE_LOGF(LogAnimation, Warning, "Skeleton Modifier - Commit: Invalid bone index provided (%d); falling back to 0 as bone index.", BoneIndex);
 							}
 
-							if (NewBoneIndex != INDEX_NONE)
+							if (NewBoneIndex == INDEX_NONE)
 							{
-								NewWeights.Add(FBoneWeight(NewBoneIndex, OldBoneWeight.GetRawWeight()));
+								// Bone was deleted: fall back to root so the vertex stays visible instead of collapsing to the origin.
+								// Note: ideally we should dump the weights of the deleted bone to its parent at the same time the bone
+								// is deleted
+								NewBoneIndex = 0;
+							}
+
+							const uint16 AddedRawWeight = OldBoneWeight.GetRawWeight();
+							if (FBoneWeight* Existing = NewWeights.FindByPredicate(
+								[NewBoneIndex](const FBoneWeight& W){ return W.GetBoneIndex() == NewBoneIndex; }))
+							{
+								// Multiple source weights collapsed to the same target bone (e.g. deleted bone + existing root weight on the same vert): sum, don't duplicate.
+								Existing->SetRawWeight(static_cast<uint16>(
+									FMath::Min<uint32>(uint32(Existing->GetRawWeight()) + uint32(AddedRawWeight), FBoneWeight::GetMaxRawWeight())));
+							}
+							else
+							{
+								NewWeights.Add(FBoneWeight(NewBoneIndex, AddedRawWeight));
 							}
 						}
 						SkinWeights.Set(VertexID, FBoneWeights::Create(NewWeights, BoneSettings));
