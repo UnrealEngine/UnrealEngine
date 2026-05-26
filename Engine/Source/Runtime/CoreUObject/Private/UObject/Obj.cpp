@@ -24,6 +24,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectBaseUtility.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/Object.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/GarbageCollectionHistory.h"
@@ -5951,7 +5952,6 @@ void StaticUObjectInit()
 // Internal cleanup functions
 AUTORTFM_DISABLE void ShutdownGarbageCollection();
 void CleanupLinkerAnnotations();
-void CleanupCachedArchetypes();
 AUTORTFM_DISABLE void PurgeAllUObjectsOnExit();
 
 //
@@ -5987,7 +5987,7 @@ void StaticExit()
 	// Empty arrays to prevent falsely-reported memory leaks.
 	FDeferredMessageLog::Cleanup();	
 	CleanupLinkerAnnotations();
-	CleanupCachedArchetypes();
+	FObjectArchetypeHelper::CleanupCachedArchetypes();
 	UE::RemoteObject::Private::ShutdownRemoteObjects();
 
 	UE_LOGF(LogExit, Log, "Object subsystem successfully closed." );

@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "AutoRTFM.h"
-#include "UObject/UObjectArchetypeInternal.h"
 #include "CoreMinimal.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/Object.h"
@@ -190,7 +189,7 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 	return Result;
 }
 
-void CacheArchetypeForObject(UObject* Object, UObject* Archetype)
+void FObjectArchetypeHelper::CacheArchetypeForObject(UObject* Object, UObject* Archetype)
 {
 #if UE_CACHE_ARCHETYPE
 #if UE_VERIFY_CACHED_ARCHETYPE
@@ -285,11 +284,17 @@ UObject* FObjectArchetypeHelper::GetArchetype(const UObject* InObject, const FOb
 	return GetArchetypeImpl(InObject, Policy);
 }
 
-/** Removes all cached archetypes to avoid doing it in static exit where it may cause crashes */
-void CleanupCachedArchetypes()
+void FObjectArchetypeHelper::CleanupCachedArchetypes()
 {
 #if UE_CACHE_ARCHETYPE
 	ArchetypeAnnotation.RemoveAllAnnotations();
+#endif
+}
+
+void FObjectArchetypeHelper::InvalidateArchetypeCache(const UObject* Object)
+{
+#if UE_CACHE_ARCHETYPE
+	ArchetypeAnnotation.RemoveAnnotation(Object);
 #endif
 }
 
