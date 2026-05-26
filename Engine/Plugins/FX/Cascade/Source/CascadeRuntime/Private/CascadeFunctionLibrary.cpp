@@ -24,7 +24,10 @@ namespace CascadeFunctionLibraryPrivate
 			if (PoolingMethod != EPSCPoolMethod::None)
 			{
 				//If system is set to auto destroy the we should be safe to automatically allocate from a the world pool.
-				PSC = World->GetPSCPool().CreateWorldParticleSystem(EmitterTemplate, World, PoolingMethod);
+				if (FParticleSystemWorldManager* Manager = FParticleSystemWorldManager::Get(World))
+				{
+					PSC = Manager->GetPSCPool().CreateWorldParticleSystem(EmitterTemplate, World, PoolingMethod);
+				}
 			}
 			else
 			{

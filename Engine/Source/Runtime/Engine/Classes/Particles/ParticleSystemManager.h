@@ -7,6 +7,7 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
+#include "Particles/WorldPSCPool.h"
 
 #include "ParticleSystemManager.generated.h"
 
@@ -115,20 +116,14 @@ public:
 	static void OnStartup();
 	static void OnShutdown();
 
-	inline static FParticleSystemWorldManager* Get(UWorld* World)
-	{
-		FParticleSystemWorldManager** Ret =  WorldManagers.Find(World);
-		if (Ret)
-		{
-			checkSlow(*Ret);
-			return *Ret;
-		}
-		return nullptr;
-	}
+	static ENGINE_API FParticleSystemWorldManager* Get(UWorld* World);
 
 	FParticleSystemWorldManager(UWorld* InWorld);
 	virtual ~FParticleSystemWorldManager();
 	void Cleanup();
+
+	// Per-world particle system component pool.
+	inline FWorldPSCPool& GetPSCPool() { return PSCPool; }
 
 	bool RegisterComponent(UParticleSystemComponent* PSC);
 	void UnregisterComponent(UParticleSystemComponent* PSC);
@@ -194,6 +189,8 @@ private:
 	FDelegateHandle PostGarbageCollectHandle;
 
 	FPSCManagerAsyncTickBatch AsyncTickBatch;
+
+	FWorldPSCPool PSCPool;
 
 #if !UE_BUILD_SHIPPING
 	static const UEnum* TickGroupEnum;

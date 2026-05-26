@@ -23,7 +23,6 @@
 #include "Engine/LatentActionManager.h"
 #include "Physics/PhysicsQueryHandler.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
-#include "Particles/WorldPSCPool.h"
 #include "Containers/SortedMap.h"
 #include "AudioDeviceHandle.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -4464,14 +4463,8 @@ public:
 	/** If the specified package contains a redirector to a UWorld, that UWorld is returned. Otherwise, nullptr is returned. */
 	static UE_API UWorld* FollowWorldRedirectorInPackage(UPackage* Package, UObjectRedirector** OptionalOutRedirector = nullptr);
 
-	inline FWorldPSCPool& GetPSCPool() { return PSCPool; }
-
 	private:
 
-	UPROPERTY()
-	FWorldPSCPool PSCPool;
-
-	//PSC Pooling END
 	FWorldSubsystemCollection SubsystemCollection;
 
 	TOptional<UE::FTimeout> AddToWorldTimeout;

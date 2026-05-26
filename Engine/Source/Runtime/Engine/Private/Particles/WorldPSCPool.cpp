@@ -5,6 +5,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "Particles/Emitter.h"
 #include "Particles/ParticleSystemComponent.h"
+#include "Particles/ParticleSystemManager.h"
 #include "ParticleHelper.h"
 #include "Particles/ParticleSystem.h"
 
@@ -391,7 +392,10 @@ void FWorldPSCPool::Dump()
 void DumpPooledWorldParticleSystemInfo(UWorld* World)
 {
 	check(World);
-	World->GetPSCPool().Dump();
+	if (FParticleSystemWorldManager* Manager = FParticleSystemWorldManager::Get(World))
+	{
+		Manager->GetPSCPool().Dump();
+	}
 }
 
 FAutoConsoleCommandWithWorld DumpPSCPoolInfoCommand(

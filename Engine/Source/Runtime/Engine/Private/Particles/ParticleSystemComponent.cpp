@@ -3321,12 +3321,18 @@ void UParticleSystemComponent::Complete()
 
 	if (PoolingMethod == EPSCPoolMethod::AutoRelease)
 	{
-		World->GetPSCPool().ReclaimWorldParticleSystem(this);
+		if (FParticleSystemWorldManager* Manager = FParticleSystemWorldManager::Get(World))
+		{
+			Manager->GetPSCPool().ReclaimWorldParticleSystem(this);
+		}
 	}
 	else if (PoolingMethod == EPSCPoolMethod::ManualRelease_OnComplete)
 	{
 		PoolingMethod = EPSCPoolMethod::ManualRelease;
-		World->GetPSCPool().ReclaimWorldParticleSystem(this);
+		if (FParticleSystemWorldManager* Manager = FParticleSystemWorldManager::Get(World))
+		{
+			Manager->GetPSCPool().ReclaimWorldParticleSystem(this);
+		}
 	}
 	else if (bAutoDestroy)
 	{
@@ -3698,7 +3704,10 @@ void UParticleSystemComponent::ReleaseToPool()
 		//If we're already complete then release to the pool straight away.
 		UWorld* World = GetWorld();
 		check(World);
-		World->GetPSCPool().ReclaimWorldParticleSystem(this);
+		if (FParticleSystemWorldManager* Manager = FParticleSystemWorldManager::Get(World))
+		{
+			Manager->GetPSCPool().ReclaimWorldParticleSystem(this);
+		}
 	}
 	else
 	{

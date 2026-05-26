@@ -173,6 +173,17 @@ const UEnum* FParticleSystemWorldManager::TickGroupEnum = nullptr;
 
 TMap<UWorld*, FParticleSystemWorldManager*> FParticleSystemWorldManager::WorldManagers;
 
+FParticleSystemWorldManager* FParticleSystemWorldManager::Get(UWorld* World)
+{
+	FParticleSystemWorldManager** Ret = WorldManagers.Find(World);
+	if (Ret)
+	{
+		checkSlow(*Ret);
+		return *Ret;
+	}
+	return nullptr;
+}
+
 void FParticleSystemWorldManager::OnStartup()
 {
 	FWorldDelegates::OnPreWorldInitialization.AddStatic(&OnWorldInit);
@@ -281,6 +292,9 @@ FParticleSystemWorldManager::~FParticleSystemWorldManager()
 
 void FParticleSystemWorldManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	// Add the PSC Pool to the collector
+	Collector.AddPropertyReferencesWithStructARO(FWorldPSCPool::StaticStruct(), &PSCPool, nullptr);
+
 	if (World)
 	{
 		//UE_LOGF(LogParticles, Warning, "| AddReferencedObjects - %d - 0x%p - %ls |", ManagedPSCs.Num(), World, *World->GetFullName());
@@ -367,6 +381,9 @@ void FParticleSystemWorldManager::Cleanup()
 	{
 		RemovePSC(PSCIndex);
 	}
+
+	// Clean up the per-world PSC pool
+	PSCPool.Cleanup(World);
 
 	World = nullptr;
 }
