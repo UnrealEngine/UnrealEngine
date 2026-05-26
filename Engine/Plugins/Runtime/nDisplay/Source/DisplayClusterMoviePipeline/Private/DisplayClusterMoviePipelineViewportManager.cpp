@@ -300,20 +300,13 @@ bool FDisplayClusterMoviePipelineViewportManager::BeginNewFrame(
 
 			FDisplayClusterViewport_RenderSettings InOutSettings = ViewportIt->GetRenderSettings();
 
-			switch (InRenderSettings.WarpBlendMode)
+			// Preserve Alpha channel in WarpBlend; BeginUpdateSettings() resets this flag each frame.
+			InOutSettings.bWarpBlendRenderAlphaChannel = true;
+
+			if (InRenderSettings.WarpBlendMode == EDisplayClusterMoviePipelineWarpBlendMode::None)
 			{
-			case EDisplayClusterMoviePipelineWarpBlendMode::None:
 				// Skip rendering when warp-blend is disabled; BeginUpdateSettings() resets this flag each frame.
 				InOutSettings.bSkipRendering = true;
-				break;
-
-			case EDisplayClusterMoviePipelineWarpBlendMode::WarpBlendAlpha:
-				// Preserve Alpha channel in WarpBlend; BeginUpdateSettings() resets this flag each frame.
-				InOutSettings.bWarpBlendRenderAlphaChannel = true;
-				break;
-
-			default:
-				break;
 			}
 
 			// Save changes

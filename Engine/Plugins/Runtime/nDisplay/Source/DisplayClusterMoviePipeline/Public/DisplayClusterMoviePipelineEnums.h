@@ -61,11 +61,8 @@ enum class EDisplayClusterMoviePipelineWarpBlendMode : uint8
 	/** Warp-blend is disabled; the raw render target is passed through unchanged. */
 	None = 0 UMETA(DisplayName = "None"),
 
-	/** Apply warp-blend; output is fully opaque. */
-	WarpBlend UMETA(DisplayName = "Warp Blend"),
-
-	/** Apply warp-blend and preserve the alpha channel for downstream compositing. */
-	WarpBlendAlpha UMETA(DisplayName = "Warp Blend with Alpha"),
+	/** Apply warp-blend. */
+	WarpBlend UMETA(DisplayName = "Warp Blend")
 };
 
 /**
