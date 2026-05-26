@@ -296,48 +296,62 @@ namespace FEQSHelpers
 			return nullptr;
 		}
 
-		if (NavDataOverrideContext)
+		if (const ANavigationData* NavDataOverride = FindNavigationDataOverride(*NavSys, QueryInstance, NavDataOverrideContext))
 		{
-			TArray<AActor*> NavDataCandidateActors;
-			if (QueryInstance.PrepareContext(NavDataOverrideContext, NavDataCandidateActors))
+			return NavDataOverride;
+		}
+
+		return FindNavigationDataForObject(*NavSys, QueryInstance.Owner.IsValid() ? QueryInstance.Owner.Get() : nullptr);
+	}
+
+	const ANavigationData* FindNavigationDataOverride(const UNavigationSystemV1& NavSys, FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext)
+	{
+		if (!NavDataOverrideContext)
+		{
+			return nullptr;
+		}
+
+		TArray<AActor*> NavDataCandidateActors;
+		if (QueryInstance.PrepareContext(NavDataOverrideContext, NavDataCandidateActors))
+		{
+			for (const AActor* NavDataCandidateActor : NavDataCandidateActors)
 			{
-				for (const AActor* NavDataCandidateActor : NavDataCandidateActors)
+				if (const ANavigationData* NavDataCandidate = Cast<ANavigationData>(NavDataCandidateActor))
 				{
-					if (const ANavigationData* NavDataCandidate = Cast<ANavigationData>(NavDataCandidateActor))
+					// NavigationData found, we can stop here
+					return NavDataCandidate;
+				}
+
+				// Check if this actor use a NavData that could be used
+				if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(QueryInstance.Owner.Get()))
+				{
+					const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
+					if (NavAgentProps.IsValid() || NavAgentProps.PreferredNavData.IsValid())	// test that to avoid GetNavDataForProps warning
 					{
-						// NavigationData found, we can stop here
-						return NavDataCandidate;
-					}
-					if (NavSys)
-					{
-						// Check if this actor use a NavData that could be used
-						if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(QueryInstance.Owner.Get()))
+						if (const ANavigationData* AgentNavData = NavSys.GetNavDataForProps(NavAgent->GetNavAgentPropertiesRef()))
 						{
-							const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
-							if (NavAgentProps.IsValid() || NavAgentProps.PreferredNavData.IsValid())	// test that to avoid GetNavDataForProps warning
-							{
-								if (const ANavigationData* AgentNavData = NavSys->GetNavDataForProps(NavAgent->GetNavAgentPropertiesRef()))
-								{
-									return AgentNavData;
-								}
-							}
+							return AgentNavData;
 						}
 					}
 				}
 			}
 		}
 
-		// try to match navigation agent for querier
-		if (const INavAgentInterface* NavAgent = QueryInstance.Owner.IsValid() ? Cast<INavAgentInterface>(QueryInstance.Owner.Get()) : nullptr)
+		return nullptr;
+	}
+
+	const ANavigationData* FindNavigationDataForObject(const UNavigationSystemV1& NavSys, const UObject* Object)
+	{
+		if (const INavAgentInterface* NavAgent = Cast<INavAgentInterface>(Object))
 		{
 			const FNavAgentProperties& NavAgentProps = NavAgent->GetNavAgentPropertiesRef();
 			if (NavAgentProps.IsValid() || NavAgentProps.PreferredNavData.IsValid())
 			{
-				return NavSys->GetNavDataForProps(NavAgentProps, NavAgent->GetNavAgentLocation());
+				return NavSys.GetNavDataForProps(NavAgentProps, NavAgent->GetNavAgentLocation());
 			}
 		}
 
-		return NavSys->GetDefaultNavDataInstance();
+		return NavSys.GetDefaultNavDataInstance();
 	}
 }
 

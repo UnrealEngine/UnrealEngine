@@ -24,6 +24,7 @@ class UEnvQueryItemType_ActorBase;
 class UEnvQueryItemType_VectorBase;
 class UEnvQueryTest;
 class UNavigationQueryFilter;
+class UNavigationSystemV1;
 struct FEnvQueryInstance;
 
 AIMODULE_API DECLARE_LOG_CATEGORY_EXTERN(LogEQS, Display, All);
@@ -1327,6 +1328,8 @@ public:
 namespace FEQSHelpers
 {
 	AIMODULE_API const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext = nullptr);
+	AIMODULE_API const ANavigationData* FindNavigationDataOverride(const UNavigationSystemV1& NavSys, FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext);
+	AIMODULE_API const ANavigationData* FindNavigationDataForObject(const UNavigationSystemV1& NavSys, const UObject* Object);
 }
 
 USTRUCT(BlueprintType)
