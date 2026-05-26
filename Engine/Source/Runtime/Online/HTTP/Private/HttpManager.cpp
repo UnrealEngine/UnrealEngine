@@ -563,6 +563,7 @@ void FHttpManager::AddRequest(const FHttpRequestRef& Request)
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpManager_RequestAddedDelegate);
 	RequestAddedDelegate.ExecuteIfBound(Request);
+	RequestAddedMulticastDelegate.Broadcast(Request);
 }
 
 void FHttpManager::RemoveRequest(const FHttpRequestRef& Request)
@@ -664,8 +665,9 @@ void FHttpManager::BroadcastHttpRequestCompleted(const FHttpRequestRef& Request)
 			HttpStats.HttpDurationMsAvg = 0;
 		}
 	}
-		
+
 	RequestCompletedDelegate.ExecuteIfBound(Request);
+	RequestCompletedMulticastDelegate.Broadcast(Request);
 }
 
 FHttpThreadBase* FHttpManager::GetThread()

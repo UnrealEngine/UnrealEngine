@@ -350,8 +350,8 @@ class FWaitUntilCompleteHttpFixture : public FHttpModuleTestFixture
 public:
 	FWaitUntilCompleteHttpFixture()
 	{
-		HttpModule->GetHttpManager().SetRequestAddedDelegate(FHttpManagerRequestAddedDelegate::CreateRaw(this, &FWaitUntilCompleteHttpFixture::OnRequestAdded));
-		HttpModule->GetHttpManager().SetRequestCompletedDelegate(FHttpManagerRequestCompletedDelegate::CreateRaw(this, &FWaitUntilCompleteHttpFixture::OnRequestCompleted));
+		AddedHandle = HttpModule->GetHttpManager().OnRequestAdded().AddRaw(this, &FWaitUntilCompleteHttpFixture::OnRequestAdded);
+		CompletedHandle = HttpModule->GetHttpManager().OnRequestCompleted().AddRaw(this, &FWaitUntilCompleteHttpFixture::OnRequestCompleted);
 	}
 
 	~FWaitUntilCompleteHttpFixture()
@@ -360,8 +360,8 @@ public:
 
 		CHECK(ExpectingExtraCallbacks == 0);
 
-		HttpModule->GetHttpManager().SetRequestAddedDelegate(FHttpManagerRequestAddedDelegate());
-		HttpModule->GetHttpManager().SetRequestCompletedDelegate(FHttpManagerRequestCompletedDelegate());
+		HttpModule->GetHttpManager().OnRequestAdded().Remove(AddedHandle);
+		HttpModule->GetHttpManager().OnRequestCompleted().Remove(CompletedHandle);
 	}
 
 	void OnRequestAdded(const FHttpRequestRef& Request)
@@ -406,6 +406,8 @@ public:
 
 	uint32 RetryLimitCount = 0;
 	uint32 ExpectingExtraCallbacks = 0;
+	FDelegateHandle AddedHandle;
+	FDelegateHandle CompletedHandle;
 };
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http method use Get by default", HTTP_TAG)

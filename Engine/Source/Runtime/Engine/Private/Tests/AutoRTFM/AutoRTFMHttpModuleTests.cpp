@@ -25,20 +25,22 @@ public:
 	{
 		StartupModule();
 
-		GetHttpManager().SetRequestAddedDelegate(FHttpManagerRequestAddedDelegate::CreateLambda([this](const FHttpRequestRef&) -> void
+		AddedHandle = GetHttpManager().OnRequestAdded().AddLambda([this](const FHttpRequestRef&) -> void
 		{
 			++ActiveRequests;
-		}));
+		});
 
-		GetHttpManager().SetRequestCompletedDelegate(FHttpManagerRequestCompletedDelegate::CreateLambda([this](const FHttpRequestRef&) -> void
+		CompletedHandle = GetHttpManager().OnRequestCompleted().AddLambda([this](const FHttpRequestRef&) -> void
 		{
 			check(ActiveRequests > 0);
 			--ActiveRequests;
-		}));
+		});
 	}
 
 	~FHttpTestModule()
 	{
+		GetHttpManager().OnRequestAdded().Remove(AddedHandle);
+		GetHttpManager().OnRequestCompleted().Remove(CompletedHandle);
 		ShutdownModule();
 	}
 
@@ -69,6 +71,8 @@ public:
 
 private:
 	int ActiveRequests = 0;
+	FDelegateHandle AddedHandle;
+	FDelegateHandle CompletedHandle;
 };
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoRTFMHttpModuleNetworking, "AutoRTFM + HttpModuleNetworking", \
