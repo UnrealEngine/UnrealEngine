@@ -135,9 +135,25 @@ bool FChooserTableViewModel::HandleTicker(float DeltaTime)
 {
 	if (!QueuedRowTransactions.IsEmpty())
 	{
+		const FScopedTransaction Transaction(LOCTEXT("Handle Details Transaction", "Handle Details"));
+
+		TSet<UChooserTable*> TouchedChoosers;
 		for (TWeakObjectPtr<UChooserRowDetails> RowDetails : QueuedRowTransactions)
 		{
-			if (RowDetails.IsValid())
+			if (RowDetails.IsValid() && RowDetails->Chooser)
+			{
+				bool bAlreadyInSet = false;
+				TouchedChoosers.Add(RowDetails->Chooser, &bAlreadyInSet);
+				if (!bAlreadyInSet)
+				{
+					RowDetails->Chooser->Modify();
+				}
+			}
+		}
+
+		for (TWeakObjectPtr<UChooserRowDetails> RowDetails : QueuedRowTransactions)
+		{
+			if (RowDetails.IsValid() && RowDetails->Chooser)
 			{
 				if (RowDetails->Chooser->ResultsStructs.IsValidIndex(RowDetails->Row))
 				{
@@ -181,9 +197,13 @@ bool FChooserTableViewModel::HandleTicker(float DeltaTime)
 			}
 		}
 		
-		GetChooser()->MarkPackageDirty();
+		for (UChooserTable* Chooser : TouchedChoosers)
+		{
+			Chooser->PostEditChange();
+		}
+
 		RefreshAll();
-		
+
 		QueuedRowTransactions.Empty();
 	}
 	return true;
