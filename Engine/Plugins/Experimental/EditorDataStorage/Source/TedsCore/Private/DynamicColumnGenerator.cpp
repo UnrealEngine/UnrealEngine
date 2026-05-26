@@ -9,6 +9,7 @@
 #include "Kismet2/ReloadUtilities.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "UObject/MetaData.h"
+#include "UObject/Package.h"
 #include "MassEntityManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DynamicColumnGenerator)
@@ -96,10 +97,20 @@ namespace UE::Editor::DataStorage
 			ObjectNameBuilder.Append(Identifier.ToString());
 
 			const FName ObjectName = FName(ObjectNameBuilder);
-			
-			UScriptStruct* NewScriptStruct = NewObject<UScriptStruct>(GetTransientPackage(), ObjectName);
+
+			// Per-column transient package. Isolates this struct's metadata map from any
+			// shared package whose metadata other systems may write to concurrently.
+			TStringBuilder<256> PackagePathBuilder;
+			PackagePathBuilder.Append(TEXT("/Engine/TedsDynamicColumns/"));
+			PackagePathBuilder.Append(Template.GetName());
+			PackagePathBuilder.Append(TEXT("_"));
+			Identifier.AppendString(PackagePathBuilder);
+			UPackage* ColumnPackage = NewObject<UPackage>(nullptr, *FString(PackagePathBuilder), RF_Transient);
+
+			UScriptStruct* NewScriptStruct = NewObject<UScriptStruct>(ColumnPackage, ObjectName);
 			// Ensure it is not garbage collected
-			// FDynamicColumnGenerator is not a UObject and thus does not participate in GC
+			// FDynamicColumnGenerator is not a UObject and thus does not participate in GC.
+			// The column's package is kept alive via the struct's Outer reference.
 			NewScriptStruct->AddToRoot();
 	
 			// New struct subclasses the template to allow for casting back to template and usage of CppStructOps
@@ -113,7 +124,7 @@ namespace UE::Editor::DataStorage
 			// The value will contain the identifier
 			TStringBuilder<256> IdentifierStringBuilder;
 			Identifier.AppendString(IdentifierStringBuilder);
-			NewScriptStruct->GetPackage()->GetMetaData().SetValue(NewScriptStruct, TEXT("EditorDataStorage_DerivedFromDynamicTemplate"), IdentifierStringBuilder.ToString());
+			ColumnPackage->GetMetaData().SetValue(NewScriptStruct, TEXT("EditorDataStorage_DerivedFromDynamicTemplate"), IdentifierStringBuilder.ToString());
 			const int32 Index = GeneratedColumnData.Emplace(FGeneratedColumnRecord
 			{
 				.Identifier = Identifier,
