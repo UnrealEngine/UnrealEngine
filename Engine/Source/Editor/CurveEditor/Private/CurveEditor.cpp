@@ -1878,17 +1878,7 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 	const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(SharedThis(this), TargetCurves, ECurveChangeFlags::KeyData));
 	Selection.Clear();
 
-	// Two simple cases, 1 to 1 and 1 to many.
 	TArray<TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>> CopyPairs;
-
-	if (SourceBuffer->Curves.Num() == 1)
-	{
-		for (FCurveModelID TargetCurveID : TargetCurves)
-		{
-			CopyPairs.Add(TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>(SourceBuffer->Curves[0], TargetCurveID));
-		}
-	}
-	else
 	{
 		// The more complicated is the Multiple:Multiple / Multiple:1 (which is really just the same). We want to
 		// prioritize matching up longer names if possible - this allows us to copy multiple controls to multiple
@@ -2021,6 +2011,18 @@ void FCurveEditor::PasteKeys(UE::CurveEditor::FKeyPasteArgs InArgs)
 		}
 	}
 
+	// Intention: Allow users to copy a single curve to multiple unrelated curves. But only if no name match is found (above algorithm).
+	// Example: Copy Foo.Transform.Rotation.Yaw. 
+	//	- Select Bar.Transform.Rotation.Yaw, Bar.Transform.Rotation.Pitch -> paste only Yaw.
+	//	- Select Bar.Transform.Rotation.Roll, Bar.Transform.Rotation.Pitch -> paste both onto Roll and Pitch.
+	if (SourceBuffer->Curves.Num() == 1 && CopyPairs.IsEmpty())
+	{
+		for (FCurveModelID TargetCurveID : TargetCurves)
+		{
+			CopyPairs.Add(TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>(SourceBuffer->Curves[0], TargetCurveID));
+		}
+	}
+	
 	// Now that we've calculated the source curve for each destination curve, copy them over.
 	for (const TPair<UCurveEditorCopyableCurveKeys*, FCurveModelID>& Pair : CopyPairs)
 	{
