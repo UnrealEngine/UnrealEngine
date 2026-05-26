@@ -832,11 +832,15 @@ void MetaHumanCreatorBodyAPI::UpdateApplyFloorOffset(State& State, bool bApplyFl
 	}
 }
 
-void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
+bool MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
 {
 	auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
-    m->ptr.SetNeutralMesh(*newBodyShapeState, inMesh);
-	State.m->ptr = newBodyShapeState;
+    const bool success = m->ptr.SetNeutralMesh(*newBodyShapeState, inMesh);
+    if (success)
+    {
+        State.m->ptr = newBodyShapeState;
+    }
+    return success;
 }
 
 Eigen::Matrix3Xf MetaHumanCreatorBodyAPI::RigidAttachmentToBind(

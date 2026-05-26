@@ -258,7 +258,7 @@ public:
     void VolumetricallyFitHandAndFeetJoints(State& state);
 
     void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> InJoints);
-    void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
+    bool SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
     
     void ResetPoseGuiControls(State& State);
 

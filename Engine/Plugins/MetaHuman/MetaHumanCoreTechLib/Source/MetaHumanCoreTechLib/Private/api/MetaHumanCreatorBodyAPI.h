@@ -148,7 +148,7 @@ public:
     TITAN_API void UpdateEvaluatePose(State& State, bool bEvaluatePose) const;
 	TITAN_API void UpdateApplyFloorOffset(State& State, bool bApplyFloorOffset) const;
 
-    TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
+    TITAN_API bool SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
 
     //! Move `posedVertices` from the state's current pose frame back to the
     //! state's shape-adjusted bind frame, treating them as a rigid attachment
