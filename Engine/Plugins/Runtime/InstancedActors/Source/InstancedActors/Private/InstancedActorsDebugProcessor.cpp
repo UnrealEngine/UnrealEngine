@@ -4,23 +4,20 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedActorsDebugProcessor)
 
-#if WITH_INSTANCEDACTORS_DEBUG
+#if WITH_INSTANCEDACTORS_DEBUG || UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING
 
-#include "MassEntitySubsystem.h"
-#include "MassEntityView.h"
-#include "Math/ColorList.h"
-#include "VisualLogger/VisualLogger.h"
+#include "Components/LineBatchComponent.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
-#include "MassDebugger.h"
-
-#include "MassDebuggerSubsystem.h"
-#include "MassCommonFragments.h"
-#include "MassActorSubsystem.h"
-#include "MassRepresentationFragments.h"
-#include "MassDistanceLODProcessor.h"
-#include "MassRepresentationSubsystem.h"
 #include "InstancedActorsTypes.h"
-
+#include "MassActorSubsystem.h"
+#include "MassCommonFragments.h"
+#include "MassDistanceLODProcessor.h"
+#include "MassEntitySubsystem.h"
+#include "MassRepresentationFragments.h"
+#include "MassRepresentationSubsystem.h"
+#include "Math/ColorList.h"
+#include "SceneTypes.h"
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
@@ -131,7 +128,7 @@ namespace UE::InstancedActors::Debug
 					DetailedLODEntityQuery.AddSharedRequirement<FMassRepresentationSubsystemSharedFragment>(EMassFragmentAccess::ReadOnly);
 				
 					FMassExecutionContext Context = EntityManager.CreateExecutionContext(0);
-					DetailedLODEntityQuery.ForEachEntityChunk(Context, [World = InWorld](FMassExecutionContext& Context)
+					DetailedLODEntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 						{
 							const TConstArrayView<FMassActorFragment> ActorFragmentsList = Context.GetFragmentView<FMassActorFragment>();
 							const TArrayView<FMassRepresentationFragment> RepresentationsList = Context.GetMutableFragmentView<FMassRepresentationFragment>();
@@ -189,9 +186,6 @@ void UInstancedActorsDebugProcessor::ConfigureQueries(const TSharedRef<FMassEnti
 	DetailedLODEntityQuery = DebugAllEntityQuery;
 	DetailedLODEntityQuery.AddTagRequirement<FMassDistanceLODProcessorTag>(EMassFragmentPresence::All);
 	DetailedLODEntityQuery.AddSubsystemRequirement<UMassRepresentationSubsystem>(EMassFragmentAccess::ReadOnly);
-
-	ProcessorRequirements.AddSubsystemRequirement<UMassDebuggerSubsystem>(EMassFragmentAccess::ReadOnly);
-	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadOnly);
 }
 
 void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
@@ -209,28 +203,13 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 		return;
 	}
 
-	const UMassDebuggerSubsystem* Debugger = Context.GetSubsystem<UMassDebuggerSubsystem>();
-	if (Debugger == nullptr)
+	ULineBatchComponent* LineBatcher = World->GetLineBatcher(UWorld::ELineBatcherType::World);
+	if (LineBatcher == nullptr)
 	{
 		return;
 	}
 
-	const UMassLODSubsystem& LODSubsystem = Context.GetSubsystemChecked<UMassLODSubsystem>();
-	// note we're copying the array on purpose since we intend to use parallel-for here (eventually)
-	TArray<FViewerInfo> Viewers = LODSubsystem.GetViewers();
-
-	// we don't care about streaming-sources
-	for (int32 ViewerIndex = Viewers.Num() - 1; ViewerIndex >= 0; --ViewerIndex)
-	{
-		if (Viewers[ViewerIndex].StreamingSourceName.IsNone() == false)
-		{
-			Viewers.RemoveAtSwap(ViewerIndex, EAllowShrinking::No);
-		}
-	}
-
-	const FVector ReferenceLocation = Viewers.Num() ? Viewers[0].Location : FVector(0);
-	
-	auto ExecFunction = [this, Debugger, World = World, ReferenceLocation](FMassExecutionContext& Context)
+	auto ExecFunction = [LineBatcher](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformsList = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassActorFragment> ActorFragmentsList = Context.GetFragmentView<FMassActorFragment>();
@@ -241,18 +220,19 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 				const FTransformFragment& Transform = TransformsList[EntityIt];
-				const FMassRepresentationFragment& Representation = RepresentationsList[EntityIt];
 
 				FVector Offset(0, 0, 150);
 				if (bFullyRepresented)
 				{
+					const FMassRepresentationFragment& Representation = RepresentationsList[EntityIt];
+
 					if (UE::InstancedActors::Debug::bDebugDrawMissingActors)
 					{
 						if (const AActor* RepresentationActor = ActorFragmentsList[EntityIt].Get())
 						{
-							DrawDebugSolidBox(World, RepresentationActor->GetActorLocation() + Offset, FVector(BoxSize), IsValid(RepresentationActor) ? FColor::Green : FColor::Red);
+							LineBatcher->DrawSolidBox(FBox(-FVector(BoxSize), FVector(BoxSize)), FTransform(RepresentationActor->GetActorLocation() + Offset),
+								IsValid(RepresentationActor) ? FColor::Green : FColor::Red, SDPG_World, /*LifeTime*/0.f);
 						}
 						else
 						{
@@ -270,32 +250,37 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 								DrawColor = FColor::Blue;
 							}
 
-							DrawDebugSolidBox(World, Transform.GetTransform().GetLocation() + Offset, FVector(BoxSize), DrawColor);
+							LineBatcher->DrawSolidBox(FBox(-FVector(BoxSize), FVector(BoxSize)), FTransform(Transform.GetTransform().GetLocation() + Offset),
+								DrawColor, SDPG_World, /*LifeTime*/0.f);
 						}
 					}
 					if (UE::InstancedActors::Debug::bDebugDrawDetailedCurrentRepresentation || UE::InstancedActors::Debug::bDebugDrawAllEntities)
 					{
-						DrawDebugBox(World, Transform.GetTransform().GetLocation() + Offset, FVector(BoxSize * 1.5)
-							, bDetailedLOD 
-								? UE::InstancedActors::Debug::GetDetailedColor(Representation.CurrentRepresentation) 
-								: UE::InstancedActors::Debug::GetBatchColor(Representation.CurrentRepresentation));
+						LineBatcher->DrawBox(Transform.GetTransform().GetLocation() + Offset, FVector(BoxSize * 1.5),
+							FLinearColor(bDetailedLOD
+								? UE::InstancedActors::Debug::GetDetailedColor(Representation.CurrentRepresentation)
+								: UE::InstancedActors::Debug::GetBatchColor(Representation.CurrentRepresentation)),
+							/*LifeTime*/0.f, SDPG_World, /*Thickness*/0.f);
 					}
 					if (UE::InstancedActors::Debug::bDebugDrawPrevRepresentation && (Representation.PrevRepresentation != Representation.CurrentRepresentation))
 					{
-						DrawDebugBox(World, Transform.GetTransform().GetLocation() + Offset, FVector(BoxSize * 2.)
-							, bDetailedLOD 
+						LineBatcher->DrawBox(Transform.GetTransform().GetLocation() + Offset, FVector(BoxSize * 2.),
+							FLinearColor(bDetailedLOD
 								? UE::InstancedActors::Debug::GetDetailedColor(Representation.PrevRepresentation)
-								: UE::InstancedActors::Debug::GetBatchColor(Representation.PrevRepresentation));
+								: UE::InstancedActors::Debug::GetBatchColor(Representation.PrevRepresentation)),
+							/*LifeTime*/0.f, SDPG_World, /*Thickness*/0.f);
 					}
 				}
 				else
 				{
 					// only a Transform is available
-					DrawDebugBox(World, Transform.GetTransform().GetLocation() + Offset, FVector(BoxSize * 1.5), UE::InstancedActors::Debug::NotRepresentedColor);
+					LineBatcher->DrawBox(Transform.GetTransform().GetLocation() + Offset, FVector(BoxSize * 1.5),
+						FLinearColor(UE::InstancedActors::Debug::NotRepresentedColor),
+						/*LifeTime*/0.f, SDPG_World, /*Thickness*/0.f);
 				}
 			}
 		};
-	
+
 	if (UE::InstancedActors::Debug::bDebugDrawAllEntities)
 	{
 		DebugAllEntityQuery.ForEachEntityChunk(Context, ExecFunction);
@@ -307,7 +292,7 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
-#else // WITH_INSTANCEDACTORS_DEBUG
+#else // WITH_INSTANCEDACTORS_DEBUG || UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING
 
 UInstancedActorsDebugProcessor::UInstancedActorsDebugProcessor()
 {
@@ -322,4 +307,4 @@ void UInstancedActorsDebugProcessor::Execute(FMassEntityManager& EntityManager, 
 {
 }
 
-#endif // WITH_INSTANCEDACTORS_DEBUG
+#endif // WITH_INSTANCEDACTORS_DEBUG || UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING

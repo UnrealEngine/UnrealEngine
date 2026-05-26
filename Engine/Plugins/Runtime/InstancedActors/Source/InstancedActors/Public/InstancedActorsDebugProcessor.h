@@ -3,9 +3,9 @@
 #pragma once
 
 #include "InstancedActorsDebug.h"
-#if WITH_INSTANCEDACTORS_DEBUG
+#if WITH_INSTANCEDACTORS_DEBUG || UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING
 #include "MassEntityQuery.h"
-#endif // WITH_INSTANCEDACTORS_DEBUG
+#endif
 #include "MassProcessor.h"
 #include "InstancedActorsDebugProcessor.generated.h"
 
@@ -22,14 +22,14 @@ protected:
 
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
-#if WITH_INSTANCEDACTORS_DEBUG
+#if WITH_INSTANCEDACTORS_DEBUG || UE_INSTANCEDACTORS_FORCE_DEBUG_DRAWING
 	/**
-	 *  The query used when drawing instanced actors at Detailed batch LOD 
+	 *  The query used when drawing instanced actors at Detailed batch LOD
 	 *  (see UE::InstancedActors::Debug::bDebugDrawDetailedCurrentRepresentation)
 	 */
 	FMassEntityQuery DetailedLODEntityQuery;
-	
+
 	/** The query used when "debug all entities" is enabled (see UE::InstancedActors::Debug::bDebugDrawAllEntities)*/
 	FMassEntityQuery DebugAllEntityQuery;
-#endif // WITH_INSTANCEDACTORS_DEBUG
+#endif
 };
