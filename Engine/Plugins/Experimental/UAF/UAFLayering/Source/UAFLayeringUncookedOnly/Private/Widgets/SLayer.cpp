@@ -171,11 +171,9 @@ void SLayer::Construct(const FArguments& InArgs)
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						.HAlign(HAlign_Right)
-						.Padding(20.0f, 0.0f, 0.0f, 0.0f)
 						[
 							// Advanced Settings button 
 							SNew(SButton)
-							.ContentPadding(FMargin(5.0f, 5.0f, 20.0f, 5.0f))
 							.ButtonStyle(FAppStyle::Get(), "NoBorder")
 							.ForegroundColor(FSlateColor::UseForeground())
 							.HAlign(HAlign_Center)

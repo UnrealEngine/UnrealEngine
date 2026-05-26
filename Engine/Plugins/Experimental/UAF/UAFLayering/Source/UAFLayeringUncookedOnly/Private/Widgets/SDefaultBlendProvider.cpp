@@ -49,18 +49,20 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 		LayerMaskPropertyView->SetToolTipText(LOCTEXT("BlendMaskToolTip", "An optional blend mask to apply when blending this layers pose result with the previous layers pose"));
 	}
 	
+	// Display the name for the following property views
+	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Left;
 	TSharedPtr<ISinglePropertyView> BlendCurvePropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendCurve), DefaultPropertyArgs);
 	if (BlendCurvePropertyView)
 	{
 		BlendCurvePropertyView->SetToolTipText(LOCTEXT("BlendCurveToolTip", "The custom blend curve to use when blending this layer in or out"));
 	}
-	
-	// Display the name for the following property views
-	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Left;
+	DefaultPropertyArgs.NameOverride = LOCTEXT("LayerEnabledLabel", "Enabled");
 	TSharedPtr<ISinglePropertyView> LayerEnabledPropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, bLayerEnabled), DefaultPropertyArgs);
+	DefaultPropertyArgs.NameOverride = LOCTEXT("LayerBlendInTimeLabel", "Blend In Time");
 	TSharedPtr<ISinglePropertyView> LayerBlendInTimePropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendInTime), DefaultPropertyArgs);
+	DefaultPropertyArgs.NameOverride = LOCTEXT("LayerBlendOutTimeLabel", "Blend Out Time");
 	TSharedPtr<ISinglePropertyView> LayerBlendOutTimePropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendOutTime), DefaultPropertyArgs);
-
+	
 	ChildSlot
 	[
 		SNew(SSplitter)
@@ -69,6 +71,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 		.HitDetectionSplitterHandleSize(6.0f)
 		+ SSplitter::Slot()
 		.Value(0.3f)
+		.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 		[
 			SNew(SBox)
 			.Padding(10.0f)
@@ -89,13 +92,18 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot()
 				.Padding(0.0f, 2.0f)
 				[
-					LayerMaskPropertyView ? LayerMaskPropertyView.ToSharedRef() : SNullWidget::NullWidget
+					SNew(SBox)
+					.Clipping(EWidgetClipping::ClipToBounds)
+					[
+						LayerMaskPropertyView ? LayerMaskPropertyView.ToSharedRef() : SNullWidget::NullWidget
+					]
 				]
 			]
 
 		]
 		+ SSplitter::Slot()
-		.Value(0.3f)
+		.Value(0.2f)
+		.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 		[
 			SNew(SBox)
 			.Padding(10.0f)
@@ -111,7 +119,11 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot()
 				.Padding(0.0f, 2.0f)
 				[
-					LayerWeightPropertyView ? LayerWeightPropertyView.ToSharedRef() : SNullWidget::NullWidget
+					SNew(SBox)
+					.Clipping(EWidgetClipping::ClipToBounds)
+					[
+						LayerWeightPropertyView ? LayerWeightPropertyView.ToSharedRef() : SNullWidget::NullWidget
+					]
 				]
 				+ SVerticalBox::Slot()
 				.Padding(5.0f, 2.0f)
@@ -124,7 +136,8 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 
 		]
 		+ SSplitter::Slot()
-		.Value(0.4f)
+		.Value(0.5f)
+		.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 		[
 			SNew(SBox)
 			.Padding(10.0f)
@@ -134,7 +147,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				.Padding(5.0f, 2.0f)
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("BlendSettingLabel", "Blend Settings"))
+					.Text(LOCTEXT("BlendSettingLabel", "Layer Blend Settings"))
 					.ToolTipText(LOCTEXT("BlendSettingLabelTooltip", "These settings drive the discrete blend when a layer gets dynamically enabled or disabled during runtime"))
 				]
 				+ SVerticalBox::Slot()
@@ -142,12 +155,22 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
+					.FillWidth(0.5f)
 					[
-						LayerEnabledPropertyView ? LayerEnabledPropertyView.ToSharedRef() : SNullWidget::NullWidget
+						SNew(SBox)
+						.Clipping(EWidgetClipping::ClipToBounds)
+						[
+							LayerEnabledPropertyView ? LayerEnabledPropertyView.ToSharedRef() : SNullWidget::NullWidget
+						]
 					]
 					+ SHorizontalBox::Slot()
+					.FillWidth(0.5f)
 					[
-						BlendCurvePropertyView ? BlendCurvePropertyView.ToSharedRef() : SNullWidget::NullWidget
+						SNew(SBox)
+						.Clipping(EWidgetClipping::ClipToBounds)
+						[
+							BlendCurvePropertyView ? BlendCurvePropertyView.ToSharedRef() : SNullWidget::NullWidget
+						]
 					]
 
 				]
@@ -156,12 +179,22 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
+					.FillWidth(0.5f)
 					[
-						LayerBlendInTimePropertyView ? LayerBlendInTimePropertyView.ToSharedRef() : SNullWidget::NullWidget
+						SNew(SBox)
+						.Clipping(EWidgetClipping::ClipToBounds)
+						[
+							LayerBlendInTimePropertyView ? LayerBlendInTimePropertyView.ToSharedRef() : SNullWidget::NullWidget
+						]
 					]
 					+ SHorizontalBox::Slot()
+					.FillWidth(0.5f)
 					[
-						LayerBlendOutTimePropertyView ? LayerBlendOutTimePropertyView.ToSharedRef() : SNullWidget::NullWidget
+						SNew(SBox)
+						.Clipping(EWidgetClipping::ClipToBounds)
+						[
+							LayerBlendOutTimePropertyView ? LayerBlendOutTimePropertyView.ToSharedRef() : SNullWidget::NullWidget
+						]
 					]
 
 				]
