@@ -150,67 +150,76 @@ namespace Jupiter.Implementation
 
 					List<BaseBlobReference> oldReferences = new List<BaseBlobReference>();
 
-					await foreach (BaseBlobReference baseBlobReference in references.WithCancellation(cancellationToken))
+					try
 					{
-						if (found)
+						await foreach (BaseBlobReference baseBlobReference in references.WithCancellation(cancellationToken))
 						{
-							break;
-						}
-
-						if (baseBlobReference is RefBlobReference refBlobReference)
-						{
-							BucketId bucket = refBlobReference.Bucket;
-							RefId key = refBlobReference.Key;
-
-							noReferences = false;
-							try
+							if (found)
 							{
-								bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
+								break;
+							}
 
-								if (refFound)
+							if (baseBlobReference is RefBlobReference refBlobReference)
+							{
+								BucketId bucket = refBlobReference.Bucket;
+								RefId key = refBlobReference.Key;
+
+								noReferences = false;
+								try
+								{
+									bool refFound = await _refService.ExistsAsync(blobNamespace, bucket, key, cancellationToken);
+
+									if (refFound)
+									{
+										found = true;
+										break;
+									}
+									else
+									{
+										// this is not a valid reference so we should delete
+										oldReferences.Add(refBlobReference);
+									}
+								}
+								catch (RefNotFoundException)
+								{
+									// this is not a valid reference so we should delete
+									oldReferences.Add(refBlobReference);
+								}
+							}
+							else if (baseBlobReference is BlobToBlobReference blobReference)
+							{
+								noReferences = false;
+								removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
+
+								BlobId referringBlob = blobReference.Blob;
+								bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
+								if (blobFound)
 								{
 									found = true;
 									break;
 								}
 								else
 								{
-									// this is not a valid reference so we should delete
-									oldReferences.Add(refBlobReference);
+									oldReferences.Add(blobReference);
 								}
-							}
-							catch (RefNotFoundException)
-							{
-								// this is not a valid reference so we should delete
-								oldReferences.Add(refBlobReference);
-							}
-						}
-						else if (baseBlobReference is BlobToBlobReference blobReference)
-						{
-							noReferences = false;
-							removeBlobScope.SetAttribute("hadBlobReference", bool.TrueString);
-
-							BlobId referringBlob = blobReference.Blob;
-							bool blobFound = await _blobService.ExistsAsync(blobNamespace, referringBlob, cancellationToken: cancellationToken);
-							if (blobFound)
-							{
-								found = true;
-								break;
 							}
 							else
 							{
-								oldReferences.Add(blobReference);
+								throw new NotImplementedException($"Unknown blob reference type {baseBlobReference.GetType().Name}");
 							}
 						}
-						else
+
+						if (found)
 						{
-							throw new NotImplementedException($"Unknown blob reference type {baseBlobReference.GetType().Name}");
+							// if the object is still alive but had old references we remove the old references to keep the size of the references array more reasonable
+							await _blobIndex.RemoveReferencesAsync(blobNamespace, blob, oldReferences, cancellationToken);
 						}
 					}
-
-					if (found)
+					catch (RemoteServiceException e)
 					{
-						// if the object is still alive but had old references we remove the old references to keep the size of the references array more reasonable
-						await _blobIndex.RemoveReferencesAsync(blobNamespace, blob, oldReferences, cancellationToken);
+						// if we have an issue reaching dependent services we just ignore GCing this blob at this time
+						_logger.LogWarning(e, "Remote service issue when GCing blob {Blob}. Ignoring this blob", blob);
+						return false;
 					}
 				}
 				else

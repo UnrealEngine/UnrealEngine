@@ -377,6 +377,11 @@ public class ScyllaBlobIndex : IBlobIndex
 		int delaySeconds = 2;
 		for (int i = 0; i < MaxRetryAttempts; i++)
 		{
+			if (cancellationToken.IsCancellationRequested)
+			{
+				yield break;
+			}
+
 			try
 			{
 				timeoutException = null;
@@ -397,9 +402,14 @@ public class ScyllaBlobIndex : IBlobIndex
 			}
 		}
 
+		if (cancellationToken.IsCancellationRequested)
+		{
+			yield break;
+		}
+
 		if (timeoutException != null)
 		{
-			throw new RemoteServiceException("Error communicating with Scylla", timeoutException);
+			throw new RemoteServiceException($"Error communicating with Scylla after {MaxRetryAttempts} attempts", timeoutException);
 		}
 
 		if (references == null)
