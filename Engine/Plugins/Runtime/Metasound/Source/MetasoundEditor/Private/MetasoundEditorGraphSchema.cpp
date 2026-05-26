@@ -368,7 +368,7 @@ namespace Metasound::Editor
 
 			UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(ConnectedNode->GetGraph());
 			FMetaSoundFrontendDocumentBuilder& DocBuilder = MetaSoundGraph->GetBuilderChecked().GetBuilder();
-			const FName NodeName = DocBuilder.GenerateUniqueVariableName(BaseName.ToString());
+			const FName NodeName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable, &BaseName);
 
 			const FScopedTransaction Transaction(FText::Format(
 				LOCTEXT("PromoteNodeVertexToGraphVariableFormat", "Promote MetaSound Node {0} to {1}"),
@@ -1405,7 +1405,7 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewGraphVariable::PerformAction(UEdGra
 
 	const FMetasoundFrontendNode* NewNode = nullptr;
 
-	const FName NodeName = Builder.GenerateUniqueVariableName(TEXT("Variable"));
+	const FName NodeName = Builder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable);
 	FMetasoundFrontendClass VariableClass;
 	if (ensure(IDataTypeRegistry::Get().GetFrontendVariableAccessorClass(DataType, VariableClass)))
 	{

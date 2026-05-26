@@ -6,6 +6,7 @@
 #include "Algo/ForEach.h"
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
+#include "Analysis/MetasoundFrontendAnalyzerAddress.h"
 #include "CoreGlobals.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Logging/LogMacros.h"
@@ -133,6 +134,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				default:
 					return EVertexAccessType::Reference;
 			}
+		}
+
+		const FString& GetInvalidMemberNameCharacters()
+		{
+			auto MakeString = []()
+			{
+				FString Str = TEXT("\"',\n\r\t");
+				Str += METASOUND_ANALYZER_PATH_SEPARATOR;
+				return Str;
+			};
+
+			// Parameter names do not support analyzer path separator, but do support
+			// spaces (to be as consistent as possible with other systems such as Blueprint)
+			static FString InvalidChars = MakeString();
+			return InvalidChars;
 		}
 	} // namespace Frontend
 

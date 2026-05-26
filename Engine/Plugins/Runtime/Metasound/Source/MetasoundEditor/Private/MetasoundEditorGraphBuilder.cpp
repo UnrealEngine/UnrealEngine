@@ -1217,7 +1217,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
 			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
 			const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
-			ClassInput.Name = DocBuilder.GenerateUniqueInputName(InNameBase ? InNameBase->ToString() : TEXT("Input"));
+			ClassInput.Name = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Input, InNameBase);
 			ClassInput.TypeName = InParams.DataType;
 			ClassInput.VertexID = FDocumentIDGenerator::Get().CreateVertexID(Document);
 			ClassInput.NodeID = FDocumentIDGenerator::Get().CreateNodeID(Document);
@@ -1258,7 +1258,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FMetasoundFrontendClassOutput ClassOutput;
 			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
-			ClassOutput.Name = Builder.GetConstBuilder().GenerateUniqueOutputName(InNameBase ? InNameBase->ToString() : TEXT("Output"));
+			ClassOutput.Name = Builder.GetConstBuilder().GenerateUniqueMemberName(EMetasoundFrontendClassType::Output, InNameBase);
 			ClassOutput.TypeName = InParams.DataType;
 			ClassOutput.VertexID = FGuid::NewGuid();
 			ClassOutput.NodeID = FGuid::NewGuid();

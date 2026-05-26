@@ -4345,10 +4345,13 @@ namespace Metasound
 					FMetaSoundFrontendDocumentBuilder& DocBuilder = Graph.GetBuilderChecked().GetBuilder();
 
 					// Duplicate the Sources Frontend Node and add a new member from it
+					const FName SourceMemberName = SourceGraphMember->GetMemberName();
+					const EMetasoundFrontendClassType ClassType = SourceGraphMember->GetClassType();
+					const FName NewMemberName = DocBuilder.GenerateUniqueMemberName(ClassType, &SourceMemberName);
+
 					if (const UMetasoundEditorGraphVariable* SourceGraphVariable = Cast<UMetasoundEditorGraphVariable>(SourceGraphMember))
 					{
-						const FName NewName = DocBuilder.GenerateUniqueVariableName(SourceGraphVariable->GetMemberName().ToString());
-						const FMetasoundFrontendVariable* NewFrontendVariable = DocBuilder.DuplicateGraphVariable(SourceGraphVariable->GetMemberName(), NewName);
+						const FMetasoundFrontendVariable* NewFrontendVariable = DocBuilder.DuplicateGraphVariable(SourceGraphVariable->GetMemberName(), NewMemberName);
 						if (ensure(NewFrontendVariable))
 						{
 							NewGraphMember = Graph.FindOrAddVariable(NewFrontendVariable->Name);
@@ -4356,13 +4359,9 @@ namespace Metasound
 					}
 					else if (const UMetasoundEditorGraphVertex* SourceGraphVertex = Cast<UMetasoundEditorGraphVertex>(SourceGraphMember))
 					{
-						const FName SourceMemberName = SourceGraphVertex->GetMemberName();
-						const EMetasoundFrontendClassType ClassType = SourceGraphVertex->GetClassType();
-						
 						if (ClassType == EMetasoundFrontendClassType::Input)
 						{
-							const FName Name = DocBuilder.GenerateUniqueInputName(SourceMemberName.ToString());
-							if (const FMetasoundFrontendClassInput* NewInput = DocBuilder.DuplicateGraphInput(SourceMemberName, Name))
+							if (const FMetasoundFrontendClassInput* NewInput = DocBuilder.DuplicateGraphInput(SourceMemberName, NewMemberName))
 							{
 								FGraphBuilder::SynchronizeGraphMembers(DocBuilder, Graph);
 								NewGraphMember = Graph.FindInput(NewInput->Name);
@@ -4370,8 +4369,7 @@ namespace Metasound
 						}
 						else if (ClassType == EMetasoundFrontendClassType::Output)
 						{
-							const FName Name = DocBuilder.GenerateUniqueOutputName(SourceMemberName.ToString());
-							if (const FMetasoundFrontendClassOutput* NewOutput = DocBuilder.DuplicateGraphOutput(SourceMemberName, Name))
+							if (const FMetasoundFrontendClassOutput* NewOutput = DocBuilder.DuplicateGraphOutput(SourceMemberName, NewMemberName))
 							{
 								FGraphBuilder::SynchronizeGraphMembers(DocBuilder, Graph);
 								NewGraphMember = Graph.FindOutput(NewOutput->Name);
@@ -4583,7 +4581,7 @@ namespace Metasound
 				else if (const UMetasoundEditorGraphVariable* SourceGraphVariable = Cast<UMetasoundEditorGraphVariable>(Member))
 				{
 					const FMetasoundEditorGraphVariableBreadcrumb Breadcrumb = SourceGraphVariable->GetBreadcrumb();
-					const FName VariableName = DocumentBuilder.GenerateUniqueVariableName(Breadcrumb.MemberName.ToString());
+					const FName VariableName = DocumentBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable, &Breadcrumb.MemberName);
 					const FMetasoundFrontendVariable* FrontendVariable = DocumentBuilder.AddGraphVariable(
 						VariableName,
 						SourceGraphVariable->GetDataType(),
@@ -5613,7 +5611,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MetaSound->Modify();
 					Graph.Modify();
 
-					const FName VariableName = DocBuilder.GenerateUniqueVariableName(TEXT("Variable"));
+					const FName VariableName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable);
 					const FMetasoundFrontendVariable* FrontendVariable = DocBuilder.AddGraphVariable(VariableName, DataTypeName);
 					if (ensure(FrontendVariable))
 					{
@@ -6282,7 +6280,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const FMetasoundFrontendVertex* InputVertex = DocBuilder.FindNodeInput(InputVertexHandle.NodeID, InputVertexHandle.VertexID);
 					check(InputVertex);
 
-					FName Name = DocBuilder.GenerateUniqueInputName(Pin->GetName());
+					const FName PinName = Pin->GetFName();
+					FName Name = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Input, &PinName);
 
 					EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 					FMetasoundFrontendLiteral Literal;
@@ -6389,7 +6388,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FName TypeName = Pair.Key.Value;
 				UEdGraphPin* SourcePin = Pair.Value[0];
 				FMetasoundFrontendVertexHandle InputVertexHandle = FGraphBuilder::GetPinVertexHandle(DocBuilder, SourcePin);
-				FName InputName = DocBuilder.GenerateUniqueInputName(PinName.ToString());
+				FName InputName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Input, &PinName);
 				
 				EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 				FMetasoundFrontendLiteral Literal;

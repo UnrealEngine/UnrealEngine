@@ -175,6 +175,9 @@ public:
 	/** Set the display name */
 	virtual void SetDisplayName(const FText& InNewName, bool bPostTransaction) PURE_VIRTUAL(UMetasoundEditorGraphMember::SetDisplayName, );
 
+	/** Returns the Metasound class type of the associated node */
+	virtual EMetasoundFrontendClassType GetClassType() const PURE_VIRTUAL(UMetasoundEditorGraphMember::GetClassType, return EMetasoundFrontendClassType::Invalid; )
+
 	/** Get the member display name */
 	virtual FText GetDisplayName() const PURE_VIRTUAL(UMetasoundEditorGraphMember::GetDisplayName, return FText::GetEmpty(); );
 
@@ -307,9 +310,6 @@ public:
 	/** Returns true if member is part of an interface. If supplied interface pointer, sets pointer's data to the interface vertex is member of. */
 	UE_API virtual bool IsInterfaceMember(FMetasoundFrontendInterface* OutInterface = nullptr) const;
 
-	/** Returns the Metasound class type of the associated node */
-	virtual EMetasoundFrontendClassType GetClassType() const PURE_VIRTUAL(UMetasoundEditorGraphVertex::GetClassType, return EMetasoundFrontendClassType::Invalid; )
-
 	virtual const FMetasoundFrontendClassVertex* GetFrontendClassVertex() const PURE_VIRTUAL(UMetasoundEditorGraphVertex::GetFrontendClassVertex, return nullptr; );
 
 	/** Returns the SortOrderIndex assigned to this member. */
@@ -354,6 +354,7 @@ class UMetasoundEditorGraphInput : public UMetasoundEditorGraphVertex
 	GENERATED_BODY()
 
 public:
+	UE_API virtual EMetasoundFrontendClassType GetClassType() const override;
 	UE_API virtual FText GetDescription() const override;
 	UE_API virtual const FMetasoundFrontendClassVertex* GetFrontendClassVertex() const override;
 	UE_API virtual int32 GetSortOrderIndex() const override;
@@ -376,8 +377,6 @@ public:
 
 protected:
 	UE_API virtual bool RenameFrontendMemberInternal(FMetaSoundFrontendDocumentBuilder& Builder, FName OldName, FName InNewName) const override;
-
-	virtual EMetasoundFrontendClassType GetClassType() const override { return EMetasoundFrontendClassType::Input; }
 	UE_API virtual Metasound::Editor::ENodeSection GetSectionID() const override;
 };
 
@@ -388,6 +387,7 @@ class UMetasoundEditorGraphOutput : public UMetasoundEditorGraphVertex
 	GENERATED_BODY()
 
 public:
+	UE_API virtual EMetasoundFrontendClassType GetClassType() const override;
 	UE_API virtual FText GetDescription() const override;
 	UE_API virtual const FMetasoundFrontendClassVertex* GetFrontendClassVertex() const override;
 	UE_API virtual int32 GetSortOrderIndex() const override;
@@ -405,8 +405,6 @@ public:
 
 protected:
 	UE_API virtual bool RenameFrontendMemberInternal(FMetaSoundFrontendDocumentBuilder& Builder, FName OldName, FName InNewName) const override;
-
-	virtual EMetasoundFrontendClassType GetClassType() const override { return EMetasoundFrontendClassType::Output; }
 	UE_API virtual Metasound::Editor::ENodeSection GetSectionID() const override;
 };
 
@@ -424,6 +422,8 @@ public:
 	/* ~Begin UMetasoundEditorGraphMember interface */
 	UE_API virtual Metasound::Editor::ENodeSection GetSectionID() const override;
 	UE_API virtual void SetDataType(FName InNewType, bool bPostTransaction = true) override;
+
+	UE_API virtual EMetasoundFrontendClassType GetClassType() const override;
 
 	UE_API virtual FText GetDescription() const override;
 	UE_API virtual void SetDescription(const FText& InDescription, bool bPostTransaction) override;

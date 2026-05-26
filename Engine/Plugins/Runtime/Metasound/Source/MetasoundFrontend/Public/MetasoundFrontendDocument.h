@@ -2123,6 +2123,9 @@ namespace Metasound::Frontend
 	// Convert access type between enums
 	METASOUNDFRONTEND_API EVertexAccessType FrontendVertexAccessTypeToCoreVertexAccessType(EMetasoundFrontendVertexAccessType InAccessType);
 
+	// Returns invalid characters that cannot be included in member names.
+	METASOUNDFRONTEND_API const FString& GetInvalidMemberNameCharacters();
+
 	METASOUNDFRONTEND_API bool StringToClassType(const FString& InString, EMetasoundFrontendClassType& OutClassType);
 
 	/** Signature of function called for each found literal. */

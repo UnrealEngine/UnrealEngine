@@ -293,7 +293,7 @@ namespace Metasound::Editor
 				else
 				{
 					const FMetasoundFrontendLiteral* Literal = PastedBreadcrumb.DefaultLiterals.Find(Frontend::DefaultPageID);
-					const FName VariableName = DocBuilder.GenerateUniqueVariableName(BaseName.ToString());
+					const FName VariableName = DocBuilder.GenerateUniqueMemberName(EMetasoundFrontendClassType::Variable, &BaseName);
 					FrontendVariable = DocBuilder.AddGraphVariable(
 						VariableName,
 						PastedBreadcrumb.DataType,
