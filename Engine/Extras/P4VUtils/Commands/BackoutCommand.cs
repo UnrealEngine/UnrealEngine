@@ -251,7 +251,7 @@ namespace P4VUtils.Commands
 				if (result == UserInterface.Button.No)
 				{
 					Logger.LogInformation("\r\nOperation canceled.");
-					return 0;
+					return 2;
 				}
 				else
 				{
@@ -292,7 +292,7 @@ namespace P4VUtils.Commands
 				if (result == UserInterface.Button.No)
 				{
 					Logger.LogInformation("\r\nOperation canceled.");
-					return 0;
+					return 2;
 				}
 				else
 				{
