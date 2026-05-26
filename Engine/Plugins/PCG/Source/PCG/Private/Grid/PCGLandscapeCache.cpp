@@ -718,7 +718,10 @@ void UPCGLandscapeCache::PrimeCache()
 		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 		const TTuple<ULandscapeInfo*, ULandscapeComponent*, CacheMapKey>& CacheEntryInfo = CacheEntriesToBuild[EntryIndex];
 		NewEntries[EntryIndex] = FPCGLandscapeCacheEntry::CreateCacheEntry(CacheEntryInfo.Get<0>(), CacheEntryInfo.Get<1>());
-		NewEntries[EntryIndex]->OwningCache = this;
+		if (NewEntries[EntryIndex])
+		{
+			NewEntries[EntryIndex]->OwningCache = this;
+		}
 	});
 
 	if (SerializationMode != EPCGLandscapeCacheSerializationMode::NeverSerialize)
