@@ -15,6 +15,7 @@
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "GameFramework/Actor.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceInterface.h"
@@ -219,7 +220,22 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 
 						// Sync Hide state
 						{
-							if(ActorDescInstance->IsListedInSceneOutliner() && !ActorDescInstance->IsLoaded() && (ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
+							// When unloaded, the IsLoaded state on the ActorDesc is updated at a later time,
+							// so we have to check directly instead of using that function
+							bool bActorIsLoaded = false;
+							bool bWasDeleted = false;
+							if (const AActor* Actor = ActorDescInstance->GetActor(/*bEvenIfPendingKill*/ true))
+							{
+								// Check if it was deleted instead of unloaded
+								bWasDeleted = !IsValid(Actor) || Actor->HasAnyInternalFlags(EInternalObjectFlags::Garbage);
+								if (!bWasDeleted)
+								{
+									const RowHandle ActorRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Actor));
+									bActorIsLoaded = Context.IsRowAvailable(ActorRow) && Context.HasColumn<FTypedElementUObjectColumn>(ActorRow);
+								}
+							}
+							
+							if (ActorDescInstance->IsListedInSceneOutliner() && !bWasDeleted && !bActorIsLoaded && (ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
 							{
 								Context.RemoveColumns<FHideRowFromUITag>(ActorDescRow);
 							}
@@ -275,12 +291,7 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 						if (FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(ActorGuid))
 						{
 							RowHandle ActorDescRow = Context.LookupMappedRow(GetActorDescMappingDomain(), GetActorDescMappingKey(ActorDescInstance));
-
-							if(ActorDescInstance->IsListedInSceneOutliner() && (ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
-							{
-								Context.RemoveColumns<FHideRowFromUITag>(ActorDescRow);
-							}
-
+							
 							// Also sync data before showing the actor desc in case it's needed
 							Context.AddColumns<FTypedElementSyncFromWorldTag>(ActorDescRow);
 						}
