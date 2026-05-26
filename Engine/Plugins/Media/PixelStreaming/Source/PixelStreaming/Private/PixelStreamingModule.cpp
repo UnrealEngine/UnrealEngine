@@ -406,9 +406,14 @@ namespace UE::PixelStreaming
 		if (!GIsEditor)
 		{
 			// default to the scene viewport if we have a game engine
-			if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
+			if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine); GameEngine != nullptr)
 			{
-				TSharedPtr<SWindow> TargetWindow = GameEngine->GameViewport->GetWindow();
+				TSharedPtr<SWindow> TargetWindow = GameEngine->GameViewport ? GameEngine->GameViewport->GetWindow() : nullptr;
+				if (!TargetWindow.IsValid())
+				{
+					TargetWindow = GameEngine->GameViewportWindow.Pin();
+				}
+			
 				if (TargetWindow.IsValid())
 				{
 					DefaultStreamer->SetTargetWindow(TargetWindow);
@@ -417,6 +422,11 @@ namespace UE::PixelStreaming
 				{
 					UE_LOGF(LogPixelStreaming, Error, "Cannot set target window - target window is not valid.");
 				}
+
+			}
+			else
+			{
+				UE_LOGF(LogPixelStreaming, Error, "Cannot set target window - GEngine is not valid.");
 			}
 		}
 
