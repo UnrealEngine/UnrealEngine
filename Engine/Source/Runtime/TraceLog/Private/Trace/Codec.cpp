@@ -31,7 +31,8 @@ namespace Private {
 ////////////////////////////////////////////////////////////////////////////////
 TRACELOG_API uint32 GetEncodeMaxSize(uint32 InputSize)
 {
-	return LZ4_COMPRESSBOUND(InputSize);
+	// Guard against 7 byte overshoot from LZ4_wildCopy8
+	return LZ4_COMPRESSBOUND(InputSize) + WILDCOPYLENGTH;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

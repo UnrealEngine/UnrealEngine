@@ -243,6 +243,9 @@ static FPacketRing GPacketRing; // = {};
 void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 {
 	FProfilerScope _(__func__);
+
+	// We expect supplied thread id to not contain any flags
+	ThreadId &= FTidPacketBase::ThreadIdMask;
 	
 	// Perhaps tail tracing is disabled?
 	if (!GPacketRing.IsActive())
@@ -250,22 +253,17 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 		return Writer_SendData(ThreadId, Data, Size);
 	}
 
-	// If the packet is going to be too big (discounting compression ratio as
-	// that's unknown) then we'll drop the history and this packet.
-	if (uint32(Size + sizeof(FTidPacketEncoded)) > GPacketRing.GetSize())
-	{
-		GPacketRing.Reset();
-		return Writer_SendData(ThreadId, Data, Size);
-	}
-
-	ThreadId &= FTidPacketBase::ThreadIdMask;
-
 	// Smaller buffers usually aren't redundant enough to benefit from being
 	// compressed. They often end up being larger.
 	if (Size > 384)
 	{
 		uint32 EncodeMaxSize = GetEncodeMaxSize(Size);
-		auto* Packet = GPacketRing.Append<FTidPacketEncoded>(EncodeMaxSize);
+		FTidPacketEncoded* Packet = GPacketRing.Append<FTidPacketEncoded>(EncodeMaxSize);
+		if (Packet == nullptr)
+		{
+			// FPacketRing::AppendImpl resets if the packet is too large,
+			return Writer_SendData(ThreadId, Data, Size);
+		}
 		Packet->ThreadId = uint16(ThreadId);
 		Packet->ThreadId |= FTidPacketBase::EncodedMarker;
 #if UE_TRACE_PACKET_VERIFICATION
@@ -296,14 +294,16 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 	}
 
 	FTidPacket* Packet = GPacketRing.Append<FTidPacket>(Size);
+	if (Packet == nullptr)
+	{
+		// FPacketRing::AppendImpl resets if the packet is too large,
+		return Writer_SendData(ThreadId, Data, Size);
+	}
 	Packet->ThreadId = uint16(ThreadId);
 #if UE_TRACE_PACKET_VERIFICATION
 	Packet->ThreadId |= FTidPacketBase::Verification;
 #endif
-	if (Packet->Data != nullptr)
-	{
-		::memcpy(Packet->Data, Data, Size);
-	}
+	::memcpy(Packet->Data, Data, Size);
 
 	Writer_SendDataRaw(Packet, Packet->PacketSize);
 #if UE_TRACE_PACKET_VERIFICATION
