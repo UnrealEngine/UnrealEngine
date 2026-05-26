@@ -780,13 +780,6 @@ public:
 		FMemoryView SavedSchemasView = It.GrabSlice(SchemasSize);
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(SavedSchemasView);
 
-		// Skip meta entries (StableNames format only)
-		if (Format == ESchemaFormat::StableNames)
-		{
-			uint32 NumMetaEntries = It.Grab<uint32>();
-			(void)It.GrabBytes(NumMetaEntries * sizeof(uint32));
-		}
-
 		verify(It.Grab<uint32>() == Magics[2]);
 		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 		
@@ -1972,7 +1965,7 @@ int32 RoundtripViaLinkerBatch(
 		}
 
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(MountPlainPropsPackages);
+			TRACE_CPUPROFILER_EVENT_SCOPE(MountBaselinePackages);
 			UE_LOGFMT(LogPlainPropsUObject, Display, "Mounting {Num} baseline packages...", NumPackages);
 			for (int32 I = 0; I < NumPackages; ++I)
 			{

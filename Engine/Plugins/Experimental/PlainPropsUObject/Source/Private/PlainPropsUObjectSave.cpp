@@ -94,12 +94,6 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
 	SavedObjects.Emplace(Id, Built);
 }
 
-void FBatchSaver::SaveMeta(FBindId Id, const UStruct* Struct)
-{
-	Save(Id, Struct, Struct->GetClass()->GetDefaultObject());
-	MetaSchemas.Add(Id);
-}
-
 void FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
 {
 	FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
@@ -172,19 +166,6 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	Writer.WriteSchemas(/* Out */ Tmp);
 	WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
 	Tmp.Reset();
-
-	// Write ids for meta schemas (StableNames format only)
-	if (!OutRuntimeIds)
-	{
-		TArray<uint32> MetaSchemaIds;
-		for (FBindId MetaId : MetaSchemas)
-		{
-			FOptionalStructSchemaId WriteId = Writer.GetWriteId(MetaId);
-			check(WriteId);
-			MetaSchemaIds.Add(WriteId.Get().Idx);
-		}
-		WriteNumAndArray(Out, MetaSchemaIds);
-	}
 
 	// Write objects
 	WriteInt(Out, Magics[2]);

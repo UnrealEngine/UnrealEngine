@@ -13,6 +13,7 @@
 #include "PlainPropsUObjectBindingsInternal.h"
 #include "PlainPropsUObjectLoadSave.h"
 #include "PlainPropsUObjectRuntime.h"
+#include "PlainPropsVisitSchema.h"
 #include "Serialization/MemoryReader.h"
 #include "Templates/TupleFwd.h"
 #include "UObject/LinkerLoad.h"
@@ -29,6 +30,32 @@ static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
 {
 	uint32 Num = It.Grab<uint32>();
 	return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
+}
+
+static bool IsStructMeta(FStructSchemaHandle SchemaHandle, TConstArrayView<FStructId> LoadStructIds, /* in-out */ TMap<FBindId, bool>& IsStructMetaCache)
+{
+	check(LoadStructIds.IsValidIndex(SchemaHandle.Id.Idx));
+	const FBindId BindId(LoadStructIds[SchemaHandle.Id.Idx]);
+	if (bool* bCachedIsStructMeta = IsStructMetaCache.Find(BindId))
+	{
+		return *bCachedIsStructMeta;
+	}
+
+	if (BindId == GUE.Structs.Struct)
+	{
+		return IsStructMetaCache.Emplace(BindId, true);
+	}
+
+	const FOptionalStructSchemaHandle OptionalSuper = FSchemaVisitor(SchemaHandle).GetDeclSuper();
+	if (!OptionalSuper)
+	{
+		return IsStructMetaCache.Emplace(BindId, false);
+	}
+
+	const FStructSchemaId SuperSchemaId = OptionalSuper.Id.Get();
+	check(LoadStructIds.IsValidIndex(SuperSchemaId.Idx));
+	const bool bIsStructMeta = IsStructMeta({ SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, IsStructMetaCache);
+	return IsStructMetaCache.Emplace(BindId, bIsStructMeta);
 }
 
 FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms)
@@ -67,32 +94,23 @@ FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, T
 	FSchemaBatchId Batch = MountReadSchemas(TranslatedSchemas);
 	LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
 
-	// Declare and bind meta schemas before creating load plans
-	{
-		TConstArrayView<uint32> MetaSchemaIds = GrabNumAndArray<uint32>(It);
-		for (uint32 SchemaIdx : MetaSchemaIds)
-		{
-			FStructSchemaId SchemaId = { SchemaIdx };
-			FBindId BindId(LoadStructIds[SchemaIdx]);
-			BindStructMeta(BindId, {SchemaId, Batch}, LoadStructIds);
-			++NumMetaBound;
-		}
-	}
-
 	// Read objects
 	verify(It.Grab<uint32>() == Magics[2]);
 	while (uint64 NumBytes = It.GrabVarIntU())
 	{	
 		FByteReader ObjIt(It.GrabSlice(NumBytes));
 		verify(ObjIt.Grab<uint32>() == Magics[3]);
-		FStructSchemaId Id = { ObjIt.Grab<uint32>() };
-		Objects.Add({ { Id, Batch }, ObjIt });
+		const FStructSchemaId Id = { ObjIt.Grab<uint32>() };
+		Objects.Add({ { Id, Batch }, ObjIt});
 	}
-	
+
 	verify(It.Grab<uint32>() == Magics[4]);
 	ObjectMap = GrabNumAndArray<uint32>(It);
 	check(ObjectMap.Num() >= Objects.Num());
 	check(!Objects.IsEmpty());
+
+	// Declare and bind meta schemas before creating load plans
+	BindStructMetas();
 
 	// Finally create load plans
 	Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
@@ -106,6 +124,27 @@ FBatchLoader::~FBatchLoader()
 		UnmountReadSchemas(Objects[0].Schema.Batch);
 	}
 	DestroyTranslatedSchemas(TranslatedSchemas);
+}
+
+void FBatchLoader::BindStructMetas()
+{
+	TSet<FStructSchemaId> VisitedSchemas;
+	TMap<FBindId, bool> IsStructMetaCache;
+	for (const FStructView& StructView : Objects)
+	{
+		if (VisitedSchemas.Contains(StructView.Schema.Id))
+		{
+			continue;
+		}
+
+		VisitedSchemas.Add(StructView.Schema.Id);
+		if (IsStructMeta(StructView.Schema, LoadStructIds, IsStructMetaCache))
+		{
+			const FBindId BindId(LoadStructIds[StructView.Schema.Id.Idx]);
+			BindStructMeta(BindId, StructView.Schema, LoadStructIds);
+			++NumMetaBound;
+		}
+	}
 }
 
 void FBatchLoader::ReadStableNames(FByteReader& It)

@@ -40,12 +40,12 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 
 		if ((Struct = Cast<UStruct>(Export.Object)))
 		{
-			// Save data defined UStructs as meta structs (_C_META) with no archetype
+			// Save data defined UStructs as meta structs (_C_META)
 			check(!FOverridableManager::Get().GetOverriddenProperties(Export.Object));
 			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
 			if (GUE.Customs.FindStruct(Id))
 			{
-				BatchSaver.SaveMeta(Id, Struct);
+				BatchSaver.Save(Id, Struct, Struct->GetClass()->GetDefaultObject());
 				continue;
 			}
 		}

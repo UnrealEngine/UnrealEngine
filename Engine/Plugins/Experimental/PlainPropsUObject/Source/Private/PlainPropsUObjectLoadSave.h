@@ -46,7 +46,6 @@ public:
 	~FBatchSaver();
 	FBatchSaver(FCustomBindings& Customs, int32 NumReserve);
 	void Save(FBindId Id, const UObject* Object, const UObject* Arch);
-	void SaveMeta(FBindId Id, const UStruct* Struct);
 	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch);
 	void Skip(FBindId Id, const UObject* Object);
 	TArray64<uint8>	Write(TArray<FStructId>* OutRuntimeIds = nullptr) const;
@@ -59,7 +58,6 @@ private:
 
 	TArray<FSavedObject>		SavedObjects;
 	TArray<uint32>				ObjectMap;
-	TArray<FBindId>				MetaSchemas;
 	mutable FScratchAllocator	Scratch;
 	FSaveContext				FlatCtx;
 	FSaveContext				DeltaCtx;
@@ -77,6 +75,7 @@ public:
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
 
 protected:
+	void BindStructMetas();
 	void LoadObject(UObject* Dst, FStructView StructView);
 	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);
 	FStructView GetStructView(int32 ObjectIndex) const;
