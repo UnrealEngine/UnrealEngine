@@ -389,7 +389,7 @@ TOptional<UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestDevic
 		if (Parts.Num() > 2)
 		{
 			TakeName = Parts[0];
-			TakePath = StoragePath + "/" + TakeName;
+			TakePath = StoragePath / TakeName;
 		}
 		else
 		{
@@ -409,10 +409,12 @@ TOptional<UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestDevic
 	}
 
 	FString SlateName = TakeName;
-	int32 TakeNumber = -1;
-	FString Name;
+	int32 TakeNumber = 1;
 
-	return FTakeWithComponents{ TakePath, SlateName, TakeNumber, { { Name, ComponentType, ComponentPath } } };
+	FString ComponentName = FPaths::GetCleanFilename(ComponentPath);
+	UE::CaptureManager::SanitizePackagePath(ComponentName, '_');
+
+	return FTakeWithComponents { TakePath, SlateName, TakeNumber, { { ComponentName, ComponentType, ComponentPath } } };
 };
 
 void UStereoVideoIngestDevice::GroupFoundComponents(TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents>& TakesWithComponentsCandidates, FTakeWithComponents TakeWithComponents)
@@ -569,8 +571,20 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 		if (Name.IsEmpty())
 		{
 			Name = VideoComponents[VideoIndex].Path.Mid(InTakeWithComponents.TakePath.Len() + 1);
+			Name = FPaths::GetCleanFilename(Name);
 			SanitizePackagePath(Name, '_');
 		}
+
+		if (VideoComponents.FindByPredicate([Name, Path = VideoComponents[VideoIndex].Path](const FTakeWithComponents::Component& InOther)
+											{
+												// Find component with the same name but different path
+												return InOther.Name == Name && InOther.Path != Path;
+											}))
+		{
+			// If it exist it is a duplicate, append index to the name (do not change the component)
+			Name += TEXT("_") + FString::FromInt(VideoIndex);
+		}
+
 		TakeMetadata.Video[VideoIndex].Name = MoveTemp(Name);
 
 		if (VideoComponents[VideoIndex].Type == ETakeComponentType::VIDEO)
