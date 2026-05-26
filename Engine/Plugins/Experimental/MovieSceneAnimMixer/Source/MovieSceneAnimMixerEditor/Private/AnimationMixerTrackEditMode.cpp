@@ -616,8 +616,9 @@ bool UAnimationMixerTrackEditMode::InputDelta(FEditorViewportClient* InViewportC
 	{
 		const bool bDoRotation = !InRot.IsZero() && (WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
 		const bool bDoTranslation = !InDrag.IsZero() && (WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ);
-		const EAutoChangeMode AutoChangeMode = Sequencer ? Sequencer->GetAutoChangeMode() : EAutoChangeMode::None;
-		const bool bShouldAutoKey = (AutoChangeMode == EAutoChangeMode::AutoKey || AutoChangeMode == EAutoChangeMode::All);
+		// Manipulator drag always keys regardless of AutoKey; without a key the channel
+		// has no way to reflect the drag and the gizmo would visually freeze.
+		const bool bShouldAutoKey = true;
 
 		if (bDoRotation || bDoTranslation)
 		{
