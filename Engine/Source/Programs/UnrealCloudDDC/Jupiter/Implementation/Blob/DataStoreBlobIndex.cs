@@ -8,23 +8,27 @@ using EpicGames.Core;
 using Jupiter.Common;
 using Jupiter.DataStore;
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Trace;
 
 namespace Jupiter.Implementation.Blob
 {
 	public class DataStoreBlobIndex : IBlobIndex
 	{
 		private readonly INamespacePolicyResolver _policyResolver;
+		private readonly Tracer _tracer;
 		private readonly IOptionsMonitor<JupiterSettings> _jupiterSettings;
 		private readonly DataStoreTable<DataStoreBlobRecord> _blobTable;
 
-		public DataStoreBlobIndex(IDataStoreTableService tableService, INamespacePolicyResolver policyResolver, IOptionsMonitor<JupiterSettings> jupiterSettings)
+		public DataStoreBlobIndex(IDataStoreTableService tableService, INamespacePolicyResolver policyResolver, Tracer tracer, IOptionsMonitor<JupiterSettings> jupiterSettings)
 		{
 			_policyResolver = policyResolver;
+			_tracer = tracer;
 			_jupiterSettings = jupiterSettings;
 			_blobTable = tableService.GetTableByType<DataStoreBlobRecord>();
 		}
 		public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, ulong rawSize, string? region = null, CancellationToken cancellationToken = default)
 		{
+			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.blob_add");
 			await _blobTable.InsertAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), new DataStoreBlobRecord(ContentId.FromBlobIdentifier(id), rawSize, rawSize), true, cancellationToken);
 		}
 
@@ -50,11 +54,13 @@ namespace Jupiter.Implementation.Blob
 
 		public async Task RemoveBlobFromAllRegionsAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken = default)
 		{
+			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.blob_delete");
 			await _blobTable.DeleteAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), cancellationToken);
 		}
 
 		public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
 		{
+			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.blob_exists");
 			DataStorePartitionValue? value = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), consistentRead: true, cancellationToken: cancellationToken);
 			return value != null;
 		}

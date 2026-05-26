@@ -86,7 +86,7 @@ namespace Jupiter.Implementation
 	{
 		private static readonly Tracer ScyllaTracer = TracerProvider.Default.GetTracer(ScyllaServiceName);
 
-		private const string ScyllaServiceName = "ScyllaDB";
+		public const string ScyllaServiceName = "ScyllaDB";
 
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Useful to create from the tracer in case we want to use that context")]
 		public static TelemetrySpan BuildScyllaSpan(this Tracer tracer, string spanName)

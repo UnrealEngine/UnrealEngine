@@ -576,7 +576,6 @@ namespace Jupiter
 				throw invalidTypeException;
 			}
 
-
 			bool isScylla = !settings.UseAzureCosmosDB && !settings.UseAWSKeyspace;
 			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla, settings.UseAWSKeyspace);
 		}

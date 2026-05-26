@@ -298,6 +298,9 @@ namespace Jupiter
 			string? traceScyllaRequestsString = Configuration["OTEL_TRACE_SCYLLA_REQUESTS"];
 			_ = bool.TryParse(traceScyllaRequestsString, out bool traceScyllaRequests);
 
+			string? traceDataStoreRequestsString = Configuration["OTEL_TRACE_DATASTORE_REQUESTS"];
+			_ = bool.TryParse(traceDataStoreRequestsString, out bool traceDataStoreRequests);
+
 			services.AddOpenTelemetry().ConfigureResource(builder =>
 			{
 				builder.AddService("UnrealCloudDDC", serviceNamespace: "Jupiter", serviceVersion: otelServiceVersion)
@@ -370,6 +373,10 @@ namespace Jupiter
 				}
 				builder.AddSource("UnrealCloudDDC");
 
+				if (traceDataStoreRequests)
+				{
+					builder.AddSource("DataStore");
+				}
 				if (traceScyllaRequests)
 				{
 					builder.AddSource("ScyllaDB");
@@ -383,6 +390,10 @@ namespace Jupiter
 					.AddHttpClientInstrumentation()
 					.AddRuntimeInstrumentation();
 
+				if (traceDataStoreRequests)
+				{
+					builder.AddMeter("DataStore");
+				}
 				if (traceScyllaRequests)
 				{
 					builder.AddMeter("ScyllaDB");

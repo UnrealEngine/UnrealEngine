@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
 
@@ -152,6 +153,7 @@ public interface IDataStoreTableObject<TObjectType>
 internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectType : struct, IDataStoreTableObject<TObjectType>
 {
 	private readonly ILogger<DataStoreTablePartition<TObjectType>> _logger;
+	private readonly Tracer _tracer;
 	private readonly KeyspaceId _keyspaceId;
 	private readonly TableType _type;
 	private readonly string _prefix;
@@ -165,6 +167,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
 	{
 		_logger = provider.GetRequiredService<ILogger<DataStoreTablePartition<TObjectType>>>();
+		_tracer = provider.GetRequiredService<Tracer>();
 		_keyspaceId = keyspaceId;
 		_type = type;
 		_prefix = prefix;
@@ -199,6 +202,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		{
 			try
 			{
+				using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.hydrate");
 				await HydratePartitionAsync(cancellationToken: token);
 				return true;
 			}
@@ -251,6 +255,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task InsertAsync(DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
+		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.insert_record");
 		await EnsureHydrationAsync(cancellationToken);
 
 		bool hasSortKey = TObjectType.HasSortKey();
@@ -296,6 +301,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			if (writeToLog)
 			{
+				using TelemetrySpan _ = _tracer.BuildDataStoreSpan("datastore.update_log");
 				await _tableLog.InsertAsync(key, payload, cancellationToken: cancellationToken);
 
 				if (_onObjectWritten != null)
@@ -331,6 +337,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		if (writeToLog)
 		{
+			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.update_log");
 			Task? onObjectWrittenTask = null;
 			if (_onObjectWritten != null)
 			{
@@ -426,6 +433,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	public async Task DeleteAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
+		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.delete_record");
 		await EnsureHydrationAsync(cancellationToken);
 		// insert the delete record into the log
 		await _tableLog.InsertAsync(key, Array.Empty<byte>(), cancellationToken: cancellationToken);
@@ -469,7 +477,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		_hydrationInProgress.Dispose();
 	}
 
-	public async Task IncrementallyHydrateAsync(DataStoreSegmentId segmentId, CancellationToken cancellationToken)
+	public async Task IncrementallyHydrateAsync(DataStoreSegmentId _, CancellationToken cancellationToken)
 	{
 		bool hydrationHappened = await EnsureHydrationAsync(cancellationToken);
 		if (hydrationHappened)
