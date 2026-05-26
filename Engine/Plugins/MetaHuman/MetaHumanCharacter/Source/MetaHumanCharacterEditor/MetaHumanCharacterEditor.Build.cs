@@ -36,6 +36,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"AppFramework",
 			"AssetDefinition",
 			"AssetTools",
+			"AssetRegistry",
 			"AnimGraph",
 			"AnimGraphRuntime",
 			"DataflowEngine",
