@@ -230,7 +230,12 @@ public:
 	* This is supported only in the editor
 	*/
 	UFUNCTION(BlueprintCallable, Category = "ClothComponent", meta = (DevelopmentOnly, UnsafeDuringActorConstruction = "true"))
-	UE_API void SetSimulateInEditor(const bool bNewSimulateState);
+	UE_API void SetSimulateInEditor(const bool bInSimulateInEditor);
+
+#if WITH_EDITORONLY_DATA
+	/** Return whether the cloth is set to simulate in the editor. */
+	bool GetSimulateInEditor() const { return bSimulateInEditor; }
+#endif
 
 	/**
 	 * Return the property collections holding the runtime properties for this cloth component model (one per LOD).
@@ -346,6 +351,9 @@ protected:
 	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	UE_API virtual bool RequiresPreEndOfFrameSync() const override;
 	UE_API virtual void OnPreEndOfFrameSync() override;
+#if WITH_EDITOR
+	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+#endif
 	//~ End UActorComponent Interface
 
 	//~ Begin USceneComponent Interface.
@@ -422,6 +430,7 @@ private:
 
 	friend struct FChaosClothComponentEndTickFunction;
 	friend UE::Chaos::ClothAsset::FClothComponentCacheAdapter;
+	friend struct FChaosClothComponentInstanceData;
 
 	/* Solver dataflow asset used to advance in time */
 	UPROPERTY(EditAnywhere, Category = ClothComponent, meta=(EditConditionHides), AdvancedDisplay)
@@ -477,7 +486,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Whether to run the simulation in editor. */
-	UPROPERTY(EditInstanceOnly, Transient, Category = ClothComponent)
+	UPROPERTY(EditInstanceOnly, Transient, Setter = SetSimulateInEditor, Getter = GetSimulateInEditor, Category = ClothComponent)
 	uint8 bSimulateInEditor : 1;
 
 	/** Asset used by this component. Can be either a cloth asset or an outfit asset. */

@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothAssetInteractor.h"
 #include "ChaosClothAsset/ClothAssetPrivate.h"
+#include "ChaosClothAsset/ClothComponentInstanceData.h"
 #include "ChaosClothAsset/CollisionSources.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
 #include "ChaosClothAsset/ClothSimulationProxy.h"
@@ -217,19 +218,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 void UChaosClothComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	// Set the skinned asset pointer with the alias pointer (must happen before the call to Super::PostEditChangeProperty)
 	if (const FProperty* const Property = PropertyChangedEvent.Property)
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, Asset))
 		{
-			SetAsset(Asset);
+			SetAsset(Asset);  // Do not remove, ImportText_Direct skips the UPROPERTY Setter
 		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bSimulateInEditor))
-		{
-			bTickInEditor = bSimulateInEditor;
-		}
 		if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(UChaosClothComponent, bCollideWithEnvironment))
 		{
 			CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
@@ -271,6 +267,11 @@ bool UChaosClothComponent::CanEditChange(const FProperty* InProperty) const
 	}
 
 	return true;
+}
+
+TStructOnScope<FActorComponentInstanceData> UChaosClothComponent::GetComponentInstanceData() const
+{
+	return MakeStructOnScope<FActorComponentInstanceData, FChaosClothComponentInstanceData>(this);
 }
 #endif // WITH_EDITOR
 
@@ -794,10 +795,12 @@ void UChaosClothComponent::SetCollideWithEnvironment(bool bCollide)
 	CollisionSources->SetCollideWithEnvironment(bCollideWithEnvironment);
 }
 
-void UChaosClothComponent::SetSimulateInEditor(const bool bNewSimulateState)
+void UChaosClothComponent::SetSimulateInEditor(const bool bInSimulateInEditor)
 {
 #if WITH_EDITOR
-	bSimulateInEditor = bNewSimulateState;
+	bSimulateInEditor = bInSimulateInEditor;
+	// Editor-only tick gate must follow bSimulateInEditor so the simulation actually runs when toggled on.
+	bTickInEditor = bInSimulateInEditor;
 #endif
 }
 
