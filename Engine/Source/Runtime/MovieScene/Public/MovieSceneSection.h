@@ -603,9 +603,8 @@ public:
 	bool IsLocked() const { return bIsLocked; }
 
 #if WITH_EDITOR
-	/** Whether evaluation of this section is disabled due to local muting/soloing (not serialized).
-	 *  Virtual so subclasses (e.g. transitions) can add additional disable conditions. */
-	virtual bool IsLocalEvalDisabled() const { return bIsLocalEvalDisabled; }
+	/** Whether evaluation of this section is disabled due to local muting/soloing (not serialized). Virtual so subclasses (e.g. transitions) can add additional disable conditions. */
+	MOVIESCENE_API virtual bool IsLocalEvalDisabled() const;
 	void SetLocalEvalDisabled(bool bInEvalDisabled) { bIsLocalEvalDisabled = bInEvalDisabled; }
 #endif
 

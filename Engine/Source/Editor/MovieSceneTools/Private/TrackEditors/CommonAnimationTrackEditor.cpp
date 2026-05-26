@@ -2462,7 +2462,6 @@ bool FCommonAnimationTrackEditor::IsolateLinkedAnimTracks(const TWeakPtr<ISequen
 	if (bAnyChanged)
 	{
 		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-		SequencerPtr->RefreshTree();
 	}
 
 	return bAnyChanged;
