@@ -3496,6 +3496,8 @@ public:
 
     bool _bAllowExperimental; // Whether to allow the use of experimental definitions in this package.
 
+    bool _bEnableVNI; // If true, non-import native types required VNI generated code.  Otherwise UHT generated code is expected.
+
     CAstCompilationUnit* _CompilationUnit = nullptr; // Reverse pointer to our owner
 
     CAstPackage(const CUTF8String& Name,
@@ -3506,7 +3508,8 @@ public:
                 const uint32_t UploadedAtFNVersion,
                 const bool bAllowNative,
                 const bool bTreatDefinitionsAsImplicit,
-                const bool bAllowExperimental)
+                const bool bAllowExperimental,
+                const bool bEnableVNI)
         : _Name(Name)
         , _VersePath(VersePath)
         , _VerseScope(VerseScope)
@@ -3516,6 +3519,7 @@ public:
         , _bAllowNative(bAllowNative)
         , _bTreatModulesAsImplicit(bTreatDefinitionsAsImplicit)
         , _bAllowExperimental(bAllowExperimental)
+        , _bEnableVNI(bEnableVNI)
     {}
 
     // CAstNode interface.

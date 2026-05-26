@@ -232,6 +232,7 @@ void CToolchain::FillInVst(Verse::Vst::Project* VstProject, SBuildResults& Build
         VstPackage->_bAllowExperimental = PackageSettings._bAllowExperimental;
         VstPackage->_bEnableSceneGraph = PackageSettings._bEnableSceneGraph;
         VstPackage->_bEnableSceneGraphAnimation = PackageSettings._bEnableSceneGraphAnimation;
+        VstPackage->_bEnableVNI = PackageSettings._bEnableVNI;
         if (VstPackage->_FilePath.IsFilled())
         {
             VstPackage->SetWhence(Verse::SLocus(0, 0, 0, 0)); // Set locus to beginning of package file
