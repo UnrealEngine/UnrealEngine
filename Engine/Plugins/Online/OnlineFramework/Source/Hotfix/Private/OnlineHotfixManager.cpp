@@ -73,6 +73,14 @@ static FAutoConsoleVariableRef CVarAlwaysReapplyHotfixes(
 	TEXT("Whether hotfixes should be downloaded and reapplied on every check, for debugging"));
 #endif // !UE_BUILD_SHIPPING
 
+TAutoConsoleVariable<bool> UOnlineHotfixManager::CVarHotfixManagerSupportEmptyValues(
+	TEXT("hotfix.SupportEmptyValues"),
+	1,
+	TEXT("Parse and apply empty hotfix values\n")
+	TEXT("  0 = Ignore empty values\n")
+	TEXT("  1 = Support empty values."),
+	ECVF_Default);
+
 class FPakFileVisitor : public IPlatformFile::FDirectoryVisitor
 {
 public:
@@ -1698,7 +1706,14 @@ void UOnlineHotfixManager::PatchAssetsFromIniFiles()
 				if (!DataLine.IsEmpty())
 				{
 					TArray<FString> Tokens;
-					DataLine.ParseIntoArray(Tokens, TEXT(";"));
+					if (UOnlineHotfixManager::CVarHotfixManagerSupportEmptyValues.GetValueOnAnyThread())
+					{
+						DataLine.ParseIntoArray(Tokens, TEXT(";"), false /* Don't cull empty tokens, to support clearing a cell */);
+					}
+					else
+					{
+						DataLine.ParseIntoArray(Tokens, TEXT(";"));
+					}
 					if (Tokens.Num() == 3 || Tokens.Num() == 5)
 					{
 						const FString& AssetPath(Tokens[0]);
@@ -2085,10 +2100,17 @@ void UOnlineHotfixManager::HotfixRowUpdate(
 		ProblemStrings.Add(TEXT("The column name is empty. We cannot continue the hotfix."));
 		return;
 	}
-	if (NewValue.IsEmpty())
+	if (UOnlineHotfixManager::CVarHotfixManagerSupportEmptyValues.GetValueOnAnyThread())
 	{
-		ProblemStrings.Add(TEXT("The new value is empty. We cannot continue the hotfix."));
-		return;
+		// NewValue can be empty - to support clearing a cell
+	}
+	else
+	{
+		if (NewValue.IsEmpty())
+		{
+			ProblemStrings.Add(TEXT("The new value is empty. We cannot continue the hotfix."));
+			return;
+		}
 	}
 
 	UDataTable* DataTable = Cast<UDataTable>(Asset);

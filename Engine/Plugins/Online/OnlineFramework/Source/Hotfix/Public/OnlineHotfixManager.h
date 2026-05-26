@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetHotfixRegistry.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Interfaces/OnlineTitleFileInterface.h"
 
@@ -102,6 +103,8 @@ public:
 #else
 	static bool bAlwaysReapplyHotfixes;
 #endif
+
+	static UE_API TAutoConsoleVariable<bool> CVarHotfixManagerSupportEmptyValues;
 
 protected:
 	/** The online interface to use for downloading the hotfix files */
