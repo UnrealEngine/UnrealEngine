@@ -6,7 +6,7 @@
 
 #include "persistentHasher.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/hash.h"
 #include "pxr/base/tf/pathUtils.h"
@@ -28,7 +28,7 @@
 #include "pxr/usd/usd/primCompositionQuery.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/variantSets.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <ctime>
 #include <chrono>
@@ -369,7 +369,7 @@ FileTimeToSystemTimeSeconds(const std::filesystem::file_time_type& fileTime)
 
 #if defined(__cpp_lib_chrono) && (__cpp_lib_chrono >= 201907L)
 	// C++20 drift-free conversion
-	auto sysTime = floor<seconds>(clock_cast<system_clock>(fileTime));
+	const auto sysTime = floor<seconds>(clock_cast<system_clock>(fileTime));
 #else
 	// In C++17, there is no std::chrono::file_clock
 	// We use the clock type defined by the filesystem instead.
@@ -380,9 +380,13 @@ FileTimeToSystemTimeSeconds(const std::filesystem::file_time_type& fileTime)
 	const auto nowFile = FileClock::now();
 	const auto nowSys  = system_clock::now();
 
-	auto sysTime = time_point_cast<system_clock::duration>(fileTime - nowFile + nowSys);
-	// truncate to seconds
-	sysTime = floor<seconds>(sysTime);
+	// Floor directly to seconds. Capturing the floored result with `auto`
+	// keeps sysTime typed as time_point<system_clock, seconds>, so .count()
+	// below returns a count in seconds. Assigning the floored value back into
+	// a wider-duration variable would convert it back (e.g. multiplying by
+	// 1e6 if system_clock::duration is microseconds), and the returned value
+	// would no longer be in seconds.
+	const auto sysTime = floor<seconds>(fileTime - nowFile + nowSys);
 #endif
 
 	return static_cast<std::uint64_t>(sysTime.time_since_epoch().count());

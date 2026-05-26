@@ -7,10 +7,10 @@
 #include "UsdPregen/pregen.h"
 #include "UsdPregen/permutationOps.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/usd/sdf/path.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <memory>
 #include <vector>
@@ -42,6 +42,8 @@ using PrimPermutationConstRefPtr = std::shared_ptr<const class PrimPermutation>;
 class PrimPermutation
 {
 public:
+	/// Constructs an empty permutation
+	PREGEN_API PrimPermutation();
 
 	/// Constructs an empty permutation for the given prim path.
 	PREGEN_API PrimPermutation(const pxr::SdfPath& path);

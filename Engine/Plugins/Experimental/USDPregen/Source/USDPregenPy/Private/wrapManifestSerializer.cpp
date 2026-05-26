@@ -6,22 +6,22 @@
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 void wrapManifestSerializer()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	using This = ManifestSerializer;
 
-	class_<This, noncopyable>
-		("ManifestSerializer", no_init)
+	py::class_<This, py::noncopyable>
+		("ManifestSerializer", py::no_init)
 		.def("GetEncoding",
 			+[](const This& s) -> std::string {
 				return s.GetEncoding();

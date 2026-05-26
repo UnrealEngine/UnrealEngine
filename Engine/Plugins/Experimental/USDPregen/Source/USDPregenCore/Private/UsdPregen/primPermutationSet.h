@@ -6,10 +6,10 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/usd/sdf/path.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cstddef> // for size_t
 #include <memory>

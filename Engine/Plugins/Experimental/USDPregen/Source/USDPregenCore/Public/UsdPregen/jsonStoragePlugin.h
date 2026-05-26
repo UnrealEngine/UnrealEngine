@@ -6,13 +6,13 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdPregen/storagePlugin.h"
 #include "UsdPregen/storageOptions.h"
+#include "UsdPregen/storagePlugin.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/tf/token.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <filesystem>
 #include <memory>

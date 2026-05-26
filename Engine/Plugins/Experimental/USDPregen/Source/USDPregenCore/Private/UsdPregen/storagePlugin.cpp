@@ -8,12 +8,12 @@
 #include "UsdPregen/manifestTypes.h"
 #include "UsdPregen/target.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/base/vt/dictionary.h"
 #include "pxr/base/vt/value.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cctype>
 #include <optional>
@@ -247,8 +247,27 @@ namespace
 	}
 }	 // namespace
 
+StoragePlugin::StoragePlugin(const StorageOptions& options)
+	: _options(options)
+{
+}
+
 // virtual
 StoragePlugin::~StoragePlugin() = default;
+
+// virtual
+bool
+StoragePlugin::Initialize()
+{
+	return true;
+}
+
+// virtual
+bool
+StoragePlugin::Shutdown()
+{
+	return true;
+}
 
 // virtual
 ManifestSaveResult
@@ -257,8 +276,15 @@ StoragePlugin::PersistManifestPayload(const TargetUid& targetUid)
 	return {};
 }
 
+const StorageOptions&
+StoragePlugin::GetOptions() const
+{
+	return _options;
+}
+
 // static
-const std::string& StoragePlugin::DefaultPackageSubPathTemplate()
+const std::string&
+StoragePlugin::DefaultPackageSubPathTemplate()
 {
 	static const std::string sTemplate =
 		"assets/${DEFINITION_NAME}/versions/${DEFINITION_VERSION}/permutations/${PERMUTATION_ID}";
@@ -266,7 +292,8 @@ const std::string& StoragePlugin::DefaultPackageSubPathTemplate()
 }
 
 // static
-const std::string& StoragePlugin::EmptyValueSentinel()
+const std::string&
+StoragePlugin::EmptyValueSentinel()
 {
 	static const std::string sSentinel = "_";
 	return sSentinel;

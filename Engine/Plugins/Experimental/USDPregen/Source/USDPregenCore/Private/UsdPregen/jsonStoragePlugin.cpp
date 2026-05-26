@@ -9,9 +9,10 @@
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/manifestTypes.h"
 #include "UsdPregen/storageOptions.h"
+#include "UsdPregen/storagePlugin.h"
 #include "UsdPregen/target.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/arch/defines.h"
 #include "pxr/base/arch/env.h"
 #include "pxr/base/arch/errno.h"
@@ -22,7 +23,7 @@
 #include "pxr/base/tf/safeOutputFile.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -40,8 +41,10 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 const pxr::TfToken JsonStoragePluginTokens::manifestDirEnvvar{"USDPREGEN_DEFAULT_STORAGE_DIR"};
 
 JsonStoragePlugin::JsonStoragePlugin(const StorageOptions& options)
-	: _packageSubPathTemplate(options.packageSubPathTemplate)
+	: StoragePlugin(options)
+	, _packageSubPathTemplate(options.packageSubPathTemplate)
 {
+	// TODO: move this to Initialize()
 	_CheckOrCreateManifestDir(options.manifestDir);
 }
 

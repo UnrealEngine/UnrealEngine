@@ -84,6 +84,10 @@ namespace UE::UsdPregen
 	public:
 		UE_API bool IsValid() const;
 
+		UE_API bool Initialize() const;
+
+		UE_API bool Shutdown() const;
+
 		UE_API FManifestLoadResult LoadManifestPayload(const FTargetUid& TargetUid) const;
 
 		UE_API FManifestSaveResult StoreManifestPayload(

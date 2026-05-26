@@ -8,9 +8,9 @@
 
 #include "UsdPregen/manifestSerializer.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cstdint>
 

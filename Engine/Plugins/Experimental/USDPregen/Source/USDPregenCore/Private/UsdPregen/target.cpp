@@ -7,12 +7,12 @@
 #include "UsdPregen/assetDefinitionRegistry.h"
 #include "UsdPregen/extAssetDefinition.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/path.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #define PREGEN_ENABLE_DEBUG_MACROS
 #include "debugMacros.h"
@@ -116,15 +116,18 @@ TargetUid::ConvertToUsdPrimName(const TargetUid& targetUid)
 	return pxr::TfToken(pxr::TfMakeValidIdentifier(pxr::TfStringify(targetUid)));
 }
 
-TargetDefinitionEntry::TargetDefinitionEntry(const std::string& defnUid, const pxr::SdfPath& scenePath)
+TargetDefinitionEntry::TargetDefinitionEntry(
+	const std::string& defnUid,
+	const pxr::SdfPath& scenePath)
 	: _defnUid(defnUid)
 	, _scenePath(scenePath)
 {
 }
 
-TargetDefinitionEntry::TargetDefinitionEntry(const std::string& defnUid,
-                       const pxr::SdfPath& scenePath,
-                       PermutationOpVector permutationOps)
+TargetDefinitionEntry::TargetDefinitionEntry(
+	const std::string& defnUid,
+	const pxr::SdfPath& scenePath,
+	PermutationOpVector permutationOps)
 	: _defnUid(defnUid)
 	, _scenePath(scenePath)
 	, _permutationOps(std::move(permutationOps))

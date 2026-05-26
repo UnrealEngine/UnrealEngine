@@ -4,24 +4,24 @@
 
 #include "UsdPregen/manifestTypes.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
 #include "pxr/base/tf/pyEnum.h"
 #include "pxr/base/tf/stringUtils.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 namespace {
+
+namespace py = PXR_BOOST_PYTHON_NAMESPACE;
 
 void _wrapManifestPayload()
 {
 	using This = ManifestPayload;
 
-	class_<This>("ManifestPayload")
+	py::class_<This>("ManifestPayload")
 		.def_readwrite("encoding", &This::encoding)
 
 		.add_property("data",
@@ -32,7 +32,7 @@ void _wrapManifestPayload()
 				if (size > static_cast<size_t>(PY_SSIZE_T_MAX))
 				{
 					PyErr_SetString(PyExc_OverflowError, "payload too large for Python bytes");
-					throw_error_already_set();
+					py::throw_error_already_set();
 				}
 
 				const char* buf = size > 0
@@ -44,19 +44,19 @@ void _wrapManifestPayload()
 
 				if (!pyBytes)
 				{
-					throw_error_already_set();
+					py::throw_error_already_set();
 				}
 
-				return object(handle<>(pyBytes));
+				return py::object(py::handle<>(pyBytes));
 			},
 
 			// setter
-			+[](This& payload, object obj)
+			+[](This& payload, py::object obj)
 			{
 				Py_buffer view;
 
 				if (PyObject_GetBuffer(obj.ptr(), &view, PyBUF_SIMPLE) != 0)
-					throw_error_already_set();
+					py::throw_error_already_set();
 
 				struct FPyBufferRelease
 				{
@@ -75,7 +75,7 @@ void _wrapManifestPayload()
 				if (view.len < 0)
 				{
 					PyErr_SetString(PyExc_ValueError, "buffer length is negative");
-					throw_error_already_set();
+					py::throw_error_already_set();
 				}
 
 				if (view.len > MaxPayloadSize)
@@ -85,7 +85,7 @@ void _wrapManifestPayload()
 						"buffer too large (%zd bytes, max %zd)",
 						view.len,
 						MaxPayloadSize);
-					throw_error_already_set();
+					py::throw_error_already_set();
 				}
 
 				const size_t size = static_cast<size_t>(view.len);
@@ -113,7 +113,7 @@ void _wrapManifestLoad()
 
 	using This = ManifestLoadResult;
 
-	class_<This>("ManifestLoadResult")
+	py::class_<This>("ManifestLoadResult")
 		.def_readwrite("status", &This::status)
 		.def_readwrite("payload", &This::payload)
 		.def_readwrite("message", &This::message)
@@ -139,7 +139,7 @@ void _wrapManifestSave()
 
 	using This = ManifestSaveResult;
 
-	class_<This>("ManifestSaveResult")
+	py::class_<This>("ManifestSaveResult")
 		.def_readwrite("status", &This::status)
 		.def_readwrite("message", &This::message)
 

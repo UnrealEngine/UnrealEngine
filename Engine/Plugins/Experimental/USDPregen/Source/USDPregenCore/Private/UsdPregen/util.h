@@ -7,10 +7,10 @@
 #include "UsdPregen/pregen.h"
 #include "UsdPregen/permutationOps.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/vt/dictionary.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cstdint>
 #include <filesystem>

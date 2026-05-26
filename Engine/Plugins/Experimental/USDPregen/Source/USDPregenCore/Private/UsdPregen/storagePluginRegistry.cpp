@@ -8,7 +8,7 @@
 #include "UsdPregen/storagePlugin.h"
 #include "UsdPregen/storageOptions.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/arch/defines.h"
 #include "pxr/base/arch/env.h"
 #include "pxr/base/tf/diagnostic.h"
@@ -18,7 +18,7 @@
 #include "pxr/base/tf/singleton.h"
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/tf/stringUtils.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <string>
 

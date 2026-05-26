@@ -11,7 +11,7 @@
 #include "persistentHasher.h"
 #include "util.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/base/tf/stringUtils.h"
@@ -34,7 +34,7 @@
 #include "pxr/usd/usdSkel/root.h"
 #include "pxr/usd/usdSkel/skeleton.h"
 #include "pxr/usd/usdSkel/animation.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <cinttypes>
 #include <memory>
@@ -183,9 +183,9 @@ _GetIdentifierFallback(
 		// out path must not contain ":" (either a Windows drive letter or URI)
 		!pxr::TfStringContains(inAuthoredPath, ":") &&
 		// ignore absolute paths
-	    !pxr::TfStringStartsWith(inAuthoredPath, "/") && 
+	    !pxr::TfStringStartsWith(inAuthoredPath, "/") &&
 		!pxr::TfStringStartsWith(inAuthoredPath, "\\") &&
-		// the resolved and authored path must end the same. 
+		// the resolved and authored path must end the same.
 		pxr::TfStringEndsWith(normResolved, normAuthored) &&
 		// boundary check to ensure it's the start of the string or preceded by a slash
 		(normResolved.length() == normAuthored.length() ||
@@ -207,9 +207,12 @@ _GetIdentifierFallback(
 // Attempts to generate a fallback asset version string using information
 // derived from the stage's local layer stack.
 //
-// Depending on the configured fallback mode, the generated version may
-// incorporate layer timestamps alone or a hash of resolved layer paths in
-// addition to timestamps.
+// The generated version always combines the latest layer modification
+// timestamp with a 64-bit hash. The hash incorporates the modification
+// time of each layer plus either layer identifiers
+// (LayerStackFilesAndTimestamps) or resolved real paths
+// (ResolvedLayerStackFilesAndTimestamps), depending on the configured
+// fallback mode.
 //
 // Returns an empty string if version fallback generation is disabled.
 std::string
@@ -230,7 +233,7 @@ _GetVersionFallback(const pxr::UsdStageConstRefPtr& stage,
 	const std::pair<std::string, std::uint64_t> timestampAndHash
 		= GetLocalLayerStackTimestampAndHash(stage, hashRealPaths);
 
-	return TfStringPrintf("%s_%" PRIu64,
+	return TfStringPrintf("v%s_%016" PRIx64,
 		timestampAndHash.first.c_str(),
 		timestampAndHash.second);
 }
@@ -357,8 +360,8 @@ DiscoveryPlugin::DiscoveryPlugin(const DiscoveryOptions& options)
 DiscoveryPlugin::~DiscoveryPlugin() = default;
 
 // virtual
-void
-DiscoveryPlugin::Initialize(const pxr::UsdStageConstRefPtr& stage)
+bool
+DiscoveryPlugin::Initialize(const pxr::UsdStageRefPtr& stage)
 {
 	_initialPath = [&stage]()
 	{
@@ -378,6 +381,8 @@ DiscoveryPlugin::Initialize(const pxr::UsdStageConstRefPtr& stage)
 	);
 
 	_versionCache = std::make_unique<internal::_VersionCache>();
+
+	return true;
 }
 
 // virtual

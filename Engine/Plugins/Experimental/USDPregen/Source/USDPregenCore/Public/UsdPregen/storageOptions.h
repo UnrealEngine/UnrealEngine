@@ -6,8 +6,8 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdIncludesStart.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesStart.h"
+#include "USDIncludesEnd.h"
 
 #include <string>
 

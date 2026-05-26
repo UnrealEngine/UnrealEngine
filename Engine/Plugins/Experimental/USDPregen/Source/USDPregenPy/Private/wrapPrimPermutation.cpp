@@ -4,37 +4,50 @@
 
 #include "UsdPregen/primPermutation.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
+#include "pxr/base/tf/pyContainerConversions.h"
 #include "pxr/base/tf/pyResultConversions.h"
 #include "pxr/base/tf/stringUtils.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 void wrapPrimPermutation()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	using This = PrimPermutation;
 
-	class_<This>
-		("PrimPermutation", init<const pxr::SdfPath&>())
+	py::class_<This>
+		("PrimPermutation")
+
+		.def(py::init<>())
+
+		.def(py::init<const pxr::SdfPath&>((py::arg("path"))))
+
 		.def("GetPath",
 			 +[](const This& perm) -> pxr::SdfPath {
 				return perm.GetPath();
 			 })
+
 		.def("GetUniqueId", &This::GetUniqueId)
+
 		.def("AppendOp", &This::AppendOp)
+
 		.def("GetOps",
 			 +[](const This& perm) -> PermutationOpVector {
 				 return perm.GetOps();
 			 },
-			 return_value_policy<pxr::TfPySequenceToList>())
+			 py::return_value_policy<pxr::TfPySequenceToList>())
+
 		.def("GetConsumesDescendants", &This::GetConsumesDescendants)
+
 		.def("SetConsumesDescendants", &This::SetConsumesDescendants)
+
 		.def("IsEmpty", &This::IsEmpty)
+
 		.def("__repr__",
 			 +[](const This& perm) -> std::string {
 				 return
@@ -44,6 +57,13 @@ void wrapPrimPermutation()
 					 );
 			 })
 	;
+
+	// Register conversion for python list <-> vector<PrimPermutation>
+	using Vec = std::vector<PrimPermutation>;
+	py::to_python_converter<Vec, pxr::TfPySequenceToPython<Vec>>();
+	pxr::TfPyContainerConversions::from_python_sequence<
+		Vec, pxr::TfPyContainerConversions::
+		variable_capacity_all_items_convertible_policy>();
 }
 
 #endif // USE_USD_SDK

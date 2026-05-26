@@ -5,22 +5,22 @@
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/target.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
 #include "pxr/base/tf/pyResultConversions.h"
 #include "pxr/base/tf/stringUtils.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 void wrapManifest()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	using This = Manifest;
 
-	class_<Product>("Product")
+	py::class_<Product>("Product")
 		.def_readwrite("upackagePath", &Product::upackagePath)
 		.def_readwrite("uclass", &Product::uclass)
 		.def_readwrite("unodeId", &Product::unodeId)
@@ -36,7 +36,7 @@ void wrapManifest()
 			})
 	;
 
-	class_<This>("Manifest", init<>())
+	py::class_<This>("Manifest", py::init<>())
 		.def("GetTargetUid", +[](const This& manifest) -> TargetUid {
 				return manifest.GetTargetUid();
 			})
@@ -44,7 +44,7 @@ void wrapManifest()
 		.def("GetProducts", +[](const This& manifest) -> std::vector<Product> {
 				return manifest.GetProducts();
 			},
-			return_value_policy<pxr::TfPySequenceToList>())
+			py::return_value_policy<pxr::TfPySequenceToList>())
 		.def("SetTargetData", &This::SetTargetData)
 		.def("GetTargetData", +[](const This& manifest) -> TargetDataRefPtr {
 				return manifest.GetTargetData();
@@ -62,5 +62,5 @@ void wrapManifest()
 			})
 	;
 }
-
+	
 #endif // USE_USD_SDK

@@ -7,11 +7,11 @@
 
 #if USE_USD_SDK
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/stage.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #define PREGEN_ENABLE_DEBUG_MACROS
 #include "debugMacros.h"

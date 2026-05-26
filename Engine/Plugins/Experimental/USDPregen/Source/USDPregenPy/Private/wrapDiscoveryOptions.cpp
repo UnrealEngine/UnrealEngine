@@ -4,11 +4,11 @@
 
 #include "UsdPregen/discoveryOptions.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/pyEnum.h"
 #include "pxr/external/boost/python.hpp"
 #include "pxr/external/boost/python/class.hpp"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <memory>
 #include <set>
@@ -16,12 +16,12 @@
 
 PREGEN_NAMESPACE_USING_DIRECTIVE
 
-using namespace pxr::pxr_boost::python;
-
 namespace {
 
+namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 void
-_Options_setattr(object obj, str name, object value)
+_Options_setattr(py::object obj, py::str name, py::object value)
 {
 	// Helper to prevent invalid field names from going
 	// undetected when set via python.
@@ -38,20 +38,20 @@ _Options_setattr(object obj, str name, object value)
 		"traversalPredicate"
 	};
 
-	const std::string nameStr = extract<std::string>(name);
+	const std::string nameStr = py::extract<std::string>(name);
 
 	if (fieldNames.count(nameStr))
 	{
 		// Delegate to default behavior
-		object object_type(handle<>(borrowed((PyObject*)&PyBaseObject_Type)));
-		object base_setattr = object_type.attr("__setattr__");
+		py::object object_type(py::handle<>(py::borrowed((PyObject*)&PyBaseObject_Type)));
+		py::object base_setattr = object_type.attr("__setattr__");
 		base_setattr(obj, name, value);
 	}
 	else
 	{
 		PyErr_SetString(PyExc_AttributeError,
 			("Unknown attribute: " + nameStr).c_str());
-		throw_error_already_set();
+		py::throw_error_already_set();
 	}
 }
 
@@ -59,14 +59,16 @@ _Options_setattr(object obj, str name, object value)
 
 void wrapDiscoveryOptions()
 {
+	namespace py = PXR_BOOST_PYTHON_NAMESPACE;
+
 	pxr::TfPyWrapEnum<DiscoveryMode>();
 	pxr::TfPyWrapEnum<IdentifierFallbackMode>();
 	pxr::TfPyWrapEnum<VersionFallbackMode>();
 
 	typedef DiscoveryOptions This;
 
-	class_<This>("DiscoveryOptions")
-		.def(init<>())
+	py::class_<This>("DiscoveryOptions")
+		.def(py::init<>())
 
 		.def_readwrite("discoveryMode",
 			&This::discoveryMode)
@@ -95,9 +97,11 @@ void wrapDiscoveryOptions()
 		.def_readwrite("traversalPredicate",
 			&This::traversalPredicate)
 
+		.def("__repr__", &This::DumpToString)
+
 		.def("__setattr__", &_Options_setattr)
-		.def(self == self)
-		.def(self != self)
+		.def(py::self == py::self)
+		.def(py::self != py::self)
 	;
 }
 

@@ -12,9 +12,9 @@
 #include <string>
 #include <unordered_map>
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/weakBase.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #define PREGEN_API USDPREGENCORE_API
 

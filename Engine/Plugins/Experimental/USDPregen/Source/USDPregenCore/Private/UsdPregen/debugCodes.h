@@ -6,10 +6,10 @@
 
 #include "UsdPregen/pregen.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/pxr.h"
 #include "pxr/base/tf/debug.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PXR_NAMESPACE_OPEN_SCOPE
 

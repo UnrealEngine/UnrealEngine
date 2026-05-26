@@ -15,12 +15,12 @@
 
 #include "UsdPregen/types.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/hash.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/sdf/spec.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 PXR_NAMESPACE_OPEN_SCOPE
 

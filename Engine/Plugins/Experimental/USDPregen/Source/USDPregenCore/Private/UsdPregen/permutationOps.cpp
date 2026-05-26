@@ -4,7 +4,7 @@
 
 #include "UsdPregen/permutationOps.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/enum.h"
 #include "pxr/base/tf/staticTokens.h"
@@ -15,7 +15,7 @@
 #include "pxr/usd/usd/inherits.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/variantSets.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <set>
 #include <string>

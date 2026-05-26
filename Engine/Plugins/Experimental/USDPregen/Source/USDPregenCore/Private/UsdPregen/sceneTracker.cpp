@@ -18,7 +18,7 @@
 #include "primPermutationSet.h"
 #include "util.h"
 
-#include "UsdIncludesStart.h"
+#include "USDIncludesStart.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/base/tf/span.h"
 #include "pxr/usd/pcp/layerStack.h"
@@ -29,7 +29,7 @@
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/variantSets.h"
 #include "pxr/usd/usdGeom/xform.h"
-#include "UsdIncludesEnd.h"
+#include "USDIncludesEnd.h"
 
 #include <memory>
 #include <optional>
@@ -228,7 +228,7 @@ SceneTracker::Create(const pxr::UsdStageRefPtr& stage)
 // static
 SceneTrackerRefPtr
 SceneTracker::Create(const pxr::UsdStageRefPtr& stage,
-	            const DiscoveryOptions& options)
+	                 const DiscoveryOptions& options)
 {
 	if (!stage)
 	{
@@ -272,19 +272,29 @@ SceneTracker::Create(const pxr::UsdStageRefPtr& stage,
 			return nullptr;
 		}
 	}
-
+	
+	if (!discoveryPlugin->Initialize(stage))
+	{
+		TF_RUNTIME_ERROR(
+			"Failed to create SceneTracker - discovery plugin (%s) "
+			"failed to initialize."
+			, discoveryPluginName.empty() ? "default" : discoveryPluginName.c_str()
+		);
+		return nullptr;
+	}
+	
 	return SceneTrackerRefPtr(new SceneTracker(stage, options, discoveryPlugin));
 }
 
-SceneTracker::SceneTracker(const pxr::UsdStageRefPtr& stage,
-	             const DiscoveryOptions& options,
-	             const DiscoveryPluginRefPtr& discoveryPlugin)
+SceneTracker::SceneTracker(
+	const pxr::UsdStageRefPtr& stage,
+	const DiscoveryOptions& options,
+	const DiscoveryPluginRefPtr& discoveryPlugin)
 	: _stage(stage)
 	, _options(options)
 	, _discoveryPlugin(discoveryPlugin)
 	, _writer(std::make_unique<LayerWriter>(stage))
 {
-	_discoveryPlugin->Initialize(stage);
 	_SetInitialPath();
 
 	if (_options.purposes.empty())
@@ -492,7 +502,9 @@ SceneTracker::_SetInitialPath()
 }
 
 bool
-SceneTracker::_PushAsset(const pxr::UsdPrim& prim, const ExtAssetDefinition* assetDefn)
+SceneTracker::_PushAsset(
+	const pxr::UsdPrim& prim,
+	const ExtAssetDefinition* assetDefn)
 {
 	const pxr::SdfPath& primPath = prim.GetPrimPath();
 
