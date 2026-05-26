@@ -76,7 +76,7 @@ namespace Metasound
 	}
 
 	// Factory helper.	
-	TOptional<TDataWriteReference<FChannelAgnosticType>> FChannelAgnosticType::CreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
+	TOptional<TDataWriteReference<FChannelAgnosticType>> FChannelAgnosticType::TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
 	{
 		using namespace Frontend;
 		const FLiteral Literal(InDerivedType.ToString());
@@ -100,7 +100,7 @@ namespace Metasound
 		: FChannelAgnosticType(InSettings.GetNumFramesPerBlock(), InChannelTypeName)
 	{}
 
-	TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> FDiscreteChannelAgnosticType::CreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
+	TOptional<TDataWriteReference<FDiscreteChannelAgnosticType>> FDiscreteChannelAgnosticType::TryCreateWriteReference(const FName InDerivedType, const FOperatorSettings& InOpSettings)
 	{
 		using namespace Frontend;
 		const FLiteral Literal(InDerivedType.ToString());

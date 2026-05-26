@@ -61,10 +61,10 @@ namespace Metasound
 	class FCatTestingOperator final : public TExecutableOperator<FCatTestingOperator>
 	{
 	public:
-		FCatTestingOperator(const FBuildOperatorParams& InParams, const FName InConcreteFormat)
+		FCatTestingOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeWriteRef&& InOutputs)
 			: SampleRate(InParams.OperatorSettings.GetSampleRate())
 			, NumFramesPerBlock(InParams.OperatorSettings.GetNumFramesPerBlock())
-			, Outputs(FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, InConcreteFormat))	
+			, Outputs(MoveTemp(InOutputs))
 			, Settings(InParams.OperatorSettings)
 		{}
 		virtual ~FCatTestingOperator() override = default;
@@ -93,17 +93,23 @@ namespace Metasound
 			const FCatTestingOperatorData* TestingOperatorData = CastOperatorData<const FCatTestingOperatorData>(InParams.Node.GetOperatorData().Get());
 			if (!TestingOperatorData)
 			{
-				return TUniquePtr<FNoOpOperator>();
+				return MakeUnique<FNoOpOperator>();
 			}
 			const Audio::FChannelTypeFamily* Concrete = Audio::GetChannelRegistry().FindConcreteChannel(TestingOperatorData->GetToType());
 			if (!Concrete)
 			{
-				return TUniquePtr<FNoOpOperator>();
+				return MakeUnique<FNoOpOperator>();
 			}
-			
+
+			TOptional<TDataWriteReference<FChannelAgnosticType>> Outputs = FChannelAgnosticType::TryCreateWriteReference(Concrete->GetName(), InParams.OperatorSettings);
+			if (!Outputs.IsSet())
+			{
+				return MakeUnique<FNoOpOperator>();
+			}
+
 			return MakeUnique<FCatTestingOperator>(
 				InParams,
-				Concrete->GetName()
+				MoveTemp(*Outputs)
 			);
 		}
 

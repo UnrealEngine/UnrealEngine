@@ -404,12 +404,15 @@ namespace Metasound::CatWavePlayer
 		case ECatWavePlayerFormatChooser::SourceAuto:
 		{
 			// Inherit from the enclosing UMetaSoundSource. The Source-side resolved
-			// format is published via SourceInterface::Environment::SourceFormatName;
+			// format is published via SourceInterface::Environment::SourceFormatName.
+			// When there's no enclosing source (e.g. registry-driven automation tests,
+			// preview contexts), fall through to the mono default — this is a graceful
+			// degradation, not an error.
 			if (InSourceFormatName != NAME_None)
 			{
 				return InSourceFormatName;
 			}
-			UE_LOGF(LogMetaSound, Error, "No source format set in MetaSound Environment for CAT Waveplayer node");
+			UE_LOGF(LogMetaSound, Verbose, "No source format set in MetaSound Environment for CAT Waveplayer node; falling back to Cat:Mono1Dot0");
 			// Fallthrough to default case.
 		}
 		default:

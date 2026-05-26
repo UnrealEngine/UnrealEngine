@@ -147,6 +147,13 @@ namespace Metasound::Experimental
 			return MakeUnique<FTimerNodeOperator>(InParams);
 		}
 
+		void Reset(const IOperator::FResetParams& InParams)
+		{
+			FramesSinceStart = 0;
+			bIsTimerRunning = false;
+			*OutputTime = 0.0f;
+		}
+
 	private:
 		TDataReadReference<FTrigger> InStartTrigger;
 		TDataReadReference<FTrigger> InStopTrigger;

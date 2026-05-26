@@ -28,14 +28,14 @@ namespace Metasound
 		{
 		public:
 			static const FLazyName OperatorDataTypeName;
-			FCatMixerOperatorData(const FName InToMixType, const int32 InNumInputs, const EMetasoundMixerFormatChoosingMethod InFormatChosingMethod, const EMetasoundChannelMapMonoUpmixMethod InUpMixMethod, const EMetasoundCatCastingMethod InCastingMethod )
-				: ToMixType(InToMixType), NumInputs(InNumInputs), FormatChoosingMethod(InFormatChosingMethod), ChannelMapMonoUpmixMethod(InUpMixMethod), CatCastingMethod(InCastingMethod)
+			FCatMixerOperatorData(const FName InToMixType, const int32 InNumInputs, const EMetasoundChannelAgnosticNodeFormatChooser InFormatChosingMethod)
+				: ToMixType(InToMixType)
+				, NumInputs(InNumInputs)
+				, FormatChoosingMethod(InFormatChosingMethod)
 			{}
 			FName ToMixType;
 			int32 NumInputs = 1;
-			EMetasoundMixerFormatChoosingMethod FormatChoosingMethod;
-			EMetasoundChannelMapMonoUpmixMethod ChannelMapMonoUpmixMethod;
-			EMetasoundCatCastingMethod CatCastingMethod;
+			EMetasoundChannelAgnosticNodeFormatChooser FormatChoosingMethod = EMetasoundChannelAgnosticNodeFormatChooser::Auto;
 		};
 
 		// Linkage.
@@ -82,14 +82,13 @@ namespace Metasound
 			}
 
 			FOutputVertexInterface OutputInterface;
+			using namespace CatMixerPrivate;
+
+			// Add base form as we can mix anything baby.
 			OutputInterface.Add(
-				FOutputDataVertex(
-					METASOUND_GET_PARAM_NAME(OutputCat),
-					InOutputFormat,
-					METASOUND_GET_PARAM_METADATA(OutputCat),
-					EVertexAccessType::Reference)
-				);
-			
+				TOutputDataVertex<FChannelAgnosticType>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputCat))
+			);
+
 			return FVertexInterface
 				{
 					MoveTemp(InputInterface),
@@ -113,34 +112,21 @@ namespace Metasound
 			}
 			return nullptr;
 		}
+		
 		static const Audio::FChannelTypeFamily* ChooseOutputFormat(
 			const TArray<FChannelAgnosticTypeReadRef>& InOutputs, const Audio::IChannelTypeRegistry& InRegistry, const FCatMixerOperatorData& InOperatorData, const FMetasoundEnvironment& InEnvironment)
 		{
-			using enum EMetasoundMixerFormatChoosingMethod;
+			using enum EMetasoundChannelAgnosticNodeFormatChooser;
 			switch (InOperatorData.FormatChoosingMethod)
 			{
-			case MetasoundOutput:
+			case Source:
 			{
-#if 0 // This is in another followup CL 
-				// Ask for number of channels AudioMixer is configured to use.
-				const int32 NumChannels = FMath::Clamp(InEnvironment.GetValue<int32>(Frontend::SourceInterface::Environment::AudioMixerNumChannels)
-					, 1, AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
-
-				// Convert that using standard mapping to ChannelMask.
-				TOptional<uint32> Mask = Audio::FChannelAgnosticUtils::FindChannelMaskFromAudioMixerNumChannels(NumChannels); 
-				if (!ensure(Mask.IsSet()))
-				{
-					return nullptr;
-				}
-					
-				// Lookup mask in discrete registry. 
-				return InRegistry.FindDiscreteChannelFromBitMask(*Mask).Get();
-#endif
+				ensure(InEnvironment.Contains<FName>(Frontend::SourceInterface::Environment::SourceFormatName));
+				return InRegistry.FindChannel(InEnvironment.GetValue<FName>(Frontend::SourceInterface::Environment::SourceFormatName));
 			}
-			case HighestInput:		return FindHighestInputType(InOutputs);
-			case LowestInput:		return FindLowestInputType(InOutputs);
-			case Custom:			return InRegistry.FindChannel(InOperatorData.ToMixType);
-			default:				checkNoEntry();
+			case Auto:		return FindHighestInputType(InOutputs);
+			case Custom:	return InRegistry.FindChannel(InOperatorData.ToMixType);
+			default:		checkNoEntry();
 			}
 			return nullptr;
 		}
@@ -158,13 +144,14 @@ namespace Metasound
 	class FCatMixerOperator final : public TExecutableOperator<FCatMixerOperator>
 	{
 	public:
-		FCatMixerOperator(TArray<FFloatReadRef>&& InGains, TArray<FChannelAgnosticTypeReadRef>&& InInputCat, FChannelAgnosticTypeWriteRef&& InOutputCat,
+		FCatMixerOperator(TArray<FFloatReadRef>&& InGains, TArray<FChannelAgnosticTypeReadRef>&& InInputCat,
+			FChannelAgnosticTypeWriteRef&& InOutputCat, FChannelAgnosticTypeWriteRef&& InTranscodeScratch,
 			const FOperatorSettings& InSettings, const CatMixerPrivate::FCatMixerOperatorData& InOpData)
 			: Gains(MoveTemp(InGains))
 			, Inputs(MoveTemp(InInputCat))
 			, Outputs(MoveTemp(InOutputCat))
 			, Settings(InSettings)
-			, TranscodeScratch(InSettings, Outputs->GetType().GetName())
+			, TranscodeScratch(MoveTemp(InTranscodeScratch))
 		{
 			PrevGains.Reset(Gains.Num());
 			for (FFloatReadRef& Gain : Gains)
@@ -178,8 +165,8 @@ namespace Metasound
 						Input->GetType(),
 				{
 							.ToType = Outputs->GetType(),
-							.TranscodeMethod = static_cast<Audio::EChannelTranscodeMethod>(InOpData.CatCastingMethod),
-							.MixMethod = static_cast<Audio::EChannelMapMonoUpmixMethod>(InOpData.ChannelMapMonoUpmixMethod)
+							.TranscodeMethod = Audio::EChannelTranscodeMethod::MixUpOrDown,
+							.MixMethod = Audio::EChannelMapMonoUpmixMethod::EqualPower
 						}));
 			}
 		}
@@ -223,12 +210,25 @@ namespace Metasound
 			{
 				return MakeUnique<FNoOpOperator>();
 			}
-			
+
+			TOptional<TDataWriteReference<FChannelAgnosticType>> CatOut = FChannelAgnosticType::TryCreateWriteReference(Resolved->GetName(), InParams.OperatorSettings);
+			if (!CatOut.IsSet())
+			{
+				return MakeUnique<FNoOpOperator>();
+			}
+
+			TOptional<TDataWriteReference<FChannelAgnosticType>> TranscodeScratch = FChannelAgnosticType::TryCreateWriteReference(Resolved->GetName(), InParams.OperatorSettings);
+			if (!TranscodeScratch.IsSet())
+			{
+				return MakeUnique<FNoOpOperator>();
+			}
+
 			// Make the node.
 			return MakeUnique<FCatMixerOperator>(
 				MoveTemp(Gains),
 				MoveTemp(Inputs),
-				FChannelAgnosticTypeWriteRef::CreateNew(InParams.OperatorSettings, Resolved->GetName()),
+				MoveTemp(*CatOut),
+				MoveTemp(*TranscodeScratch),
 				InParams.OperatorSettings,
 				*OperatorData
 			);
@@ -290,12 +290,12 @@ namespace Metasound
 				{
 					// Transcode channel into scratch buffer.
 					TStackArrayOfPointers<const float> Src = MakeMultiMonoPointersFromView(Input->GetRawMultiMono(), NumFrames, Input->NumChannels());
-					TStackArrayOfPointers<float> Dst = MakeMultiMonoPointersFromView(TranscodeScratch.GetRawMultiMono(), NumFrames, Outputs->NumChannels());
+					TStackArrayOfPointers<float> Dst = MakeMultiMonoPointersFromView(TranscodeScratch->GetRawMultiMono(), NumFrames, Outputs->NumChannels());
 					Transcoders[i](Src, Dst, NumFrames);
 				}
 
 				// Mix scratch buffer into results. (lerp previous gain and current to avoid zippering).
-				MixInDiscreteCat(TranscodeScratch, *Outputs , PrevGainValue, GainValue);
+				MixInDiscreteCat(*TranscodeScratch, *Outputs , PrevGainValue, GainValue);
 
 				PrevGains[i] = GainValue;
 			}
@@ -309,7 +309,7 @@ namespace Metasound
 		FChannelAgnosticTypeWriteRef Outputs;
 		FOperatorSettings Settings;
 		TArray<Audio::ChannelAgnosticTranscoder::FTranscoder> Transcoders;
-		FChannelAgnosticType TranscodeScratch;
+		FChannelAgnosticTypeWriteRef TranscodeScratch;
 
 		static FNodeClassMetadata CreateNodeClassMetadata(const FName& InOperatorName, const FText& InDisplayName, const FText& InDescription, const FVertexInterface& InDefaultInterface)
 		{
@@ -352,7 +352,7 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatMixingNodeConfig
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatMixingNodeConfiguration::GetOperatorData() const
 {
 	using namespace Metasound::CatMixerPrivate;
-	return MakeShared<FCatMixerOperatorData>(CustomMixFormat, NumInputs, FormatChoosingMethod, ChannelMapMonoUpmixMethod, CatCastingMethod);
+	return MakeShared<FCatMixerOperatorData>(CustomMixFormat, NumInputs, FormatChoosingMethod);
 }
 
 

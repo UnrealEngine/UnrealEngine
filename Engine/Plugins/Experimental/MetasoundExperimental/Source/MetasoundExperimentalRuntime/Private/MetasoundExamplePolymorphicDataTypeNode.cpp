@@ -9,6 +9,7 @@
 
 #include "MetasoundDataReference.h"
 #include "MetasoundDataFactory.h"
+#include "MetasoundDataTypeRegistrationMacro.h"
 #include "MetasoundFacade.h"
 #include "MetasoundOperatorData.h"
 #include "MetasoundNodeRegistrationMacro.h"
@@ -33,23 +34,25 @@ namespace Metasound
 		const FName& GetDataTypeName() const { return TypeName; }
 		const void* GetDataTypeId() const { return TypeId; }
 	
-		FMyExampleBaseType(const FName InTypeName, const void* InTypeId) 
+		FMyExampleBaseType(const FName InTypeName = NAME_None, const void* InTypeId = nullptr)
 			: TypeName(InTypeName)
 			, TypeId(InTypeId)
 		{}
 		virtual ~FMyExampleBaseType() = default;
-		virtual void DoSomething() const { checkNoEntry(); }	// NOTE: This can't be pure virtual in order to register it with the type system.
+		virtual void DoSomething() const = 0;
 		static TSharedRef<FMyExampleBaseType, ESPMode::NotThreadSafe> CreateNew(const FOperatorSettings&);
 	};
 
 	// 1a. A simple concrete type deriving from the base.
 	struct FConcreteTypeA final : FMyExampleBaseType
 	{
-		static constexpr uint8 Token = 0;
+		// Note: static const (not constexpr) so each type gets a distinct address —
+		// constexpr allows Identical COMDAT Folding on some platforms (e.g. PS4).
+		static const uint8 Token;
 		explicit FConcreteTypeA(const FOperatorSettings&)
 			: FMyExampleBaseType(TEXT("ConcreteTypeA"), &Token)
 		{}
-		
+
 		virtual void DoSomething() const override
 		{
 			UE_LOGF(LogTemp, Display, "DoSomething 'A' Version: %ls", *GetDataTypeName().ToString());			
@@ -58,17 +61,20 @@ namespace Metasound
 	// 1b. A simple concrete type deriving from the base.
 	struct FConcreteTypeB final : FMyExampleBaseType
 	{
-		static constexpr uint8 Token = 0;
+		static const uint8 Token;
 		explicit FConcreteTypeB(const FOperatorSettings&)
 			: FMyExampleBaseType(TEXT("ConcreteTypeB"), &Token)
 		{
 		}
-		
+
 		virtual void DoSomething() const override
 		{
 			UE_LOGF(LogTemp, Display, "DoSomething 'B' Version: %ls", *GetDataTypeName().ToString());
 		}
 	};
+
+	const uint8 FConcreteTypeA::Token = 0;
+	const uint8 FConcreteTypeB::Token = 1;
 	
 	TSharedRef<FMyExampleBaseType, ESPMode::NotThreadSafe> FMyExampleBaseType::CreateNew(const FOperatorSettings& InSettings)
 	{
@@ -80,21 +86,28 @@ namespace Metasound
 	// This is normally in a header file so you can use it more than once place, but for this example we do it here.
 	// This is the same as a normal datatype definition, expect for a new macro DECLARE_METASOUND_POLY_TYPE
 	
+	// Disable array auto-registration for these example types before the REGISTER
+	// macros below — the specializations must be visible when the array-registration
+	// machinery is template-instantiated by the REGISTER_METASOUND_DATATYPE expansion.
+	template<> struct TEnableAutoArrayTypeRegistration<FMyExampleBaseType> { static constexpr bool Value = false; };
+	template<> struct TEnableAutoArrayTypeRegistration<FConcreteTypeA> { static constexpr bool Value = false; };
+	template<> struct TEnableAutoArrayTypeRegistration<FConcreteTypeB> { static constexpr bool Value = false; };
+
 	// 2. Declare the base class as Polymorphic type. (Declaring the base class as void if this is the base class itself, marking as Abstract).
 	DECLARE_METASOUND_POLY_TYPE(FMyExampleBaseType, /* BaseClass*/ void, /*bIsAbstract */ true);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FMyExampleBaseType, METASOUNDEXPERIMENTALRUNTIME_API);
-	DEFINE_METASOUND_DATA_TYPE(FMyExampleBaseType, "MyBaseType");
+	REGISTER_METASOUND_DATATYPE(FMyExampleBaseType, "MyBaseType");
 
 	// 2a. Declare the concrete class a poly type (Declaring the base class as the abstract type above, and marking this as not-abstract).;
 	DECLARE_METASOUND_POLY_TYPE(FConcreteTypeA, /* BaseClass*/ FMyExampleBaseType, /*bIsAbstract */ false);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FConcreteTypeA, METASOUNDEXPERIMENTALRUNTIME_API);
-	DEFINE_METASOUND_DATA_TYPE(FConcreteTypeA, "ConcreteTypeA");
-	
+	REGISTER_METASOUND_DATATYPE(FConcreteTypeA, "ConcreteTypeA");
+
 	// 2b. Declare the other concrete class a poly type (Declaring the base class as the abstract type above, and marking this as not-abstract).;
 	DECLARE_METASOUND_POLY_TYPE(FConcreteTypeB, /* BaseClass*/ FMyExampleBaseType, /*bIsAbstract */ false);
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES_NO_ALIASES(FConcreteTypeB, METASOUNDEXPERIMENTALRUNTIME_API);
-	DEFINE_METASOUND_DATA_TYPE(FConcreteTypeB, "ConcreteTypeB");
-	
+	REGISTER_METASOUND_DATATYPE(FConcreteTypeB, "ConcreteTypeB");
+
 	namespace ExamplePolymorphicDataTypeNodePrivate
 	{
 		// 3. Register the types somewhere in your module startup. This is a single .cpp so we do here.
