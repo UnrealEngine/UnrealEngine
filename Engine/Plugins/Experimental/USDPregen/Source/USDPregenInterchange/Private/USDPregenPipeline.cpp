@@ -3,7 +3,6 @@
 #include "USDPregenPipeline.h"
 
 #include "USDPregenContext.h"
-#include "USDPregenInterchangeModule.h"
 #include "UsdPregenWrappers/AssetDefinitionRegistry.h"
 #include "UsdPregenWrappers/ExtAssetDefinition.h"
 #include "UsdPregenWrappers/Manifest.h"
@@ -295,7 +294,9 @@ void UUSDPregenPipeline::ExecutePipeline(
 			{
 				if (SceneSubPath.IsEmpty())
 				{
-					SceneSubPath = FUSDPregenInterchangeModule::GetSceneFolderSubPath(SourceDatas[0]->GetFilename());
+					FString BaseName = FPaths::GetBaseFilename(SourceDatas[0]->GetFilename());
+					FString Timestamp = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"));
+					SceneSubPath = FString::Printf(TEXT("scenes/%s_%s"), *BaseName, *Timestamp);
 				}
 				SubPath = SceneSubPath;
 				UE_LOGF(LogUSDPregenPipeline, Verbose, "Falling back to scenes folder for factory node '%ls': SubPath '%ls'", *FactoryNodeUid, *SubPath);

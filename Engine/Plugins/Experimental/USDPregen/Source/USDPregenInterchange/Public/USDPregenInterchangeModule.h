@@ -78,11 +78,4 @@ public:
 	// Runs a full pregen import described by ImportOptions via Interchange.
 	// Optionally fires OnImportDone when the async import completes.
 	static void ImportFile(const FPregenImportOptions& ImportOptions, FOnImportDone OnImportDone = nullptr);
-
-	// Returns the Scene's related assets sub folder for a specific source file path,
-	// e.g. "scenes/Foo_1a2b3c4d" for SourceFilePath "C:/Some/Path/Foo.usd".
-	//
-	// Note that if the provided path is relative, the function will internally try making it absolute
-	// by using FPlatformProcess::BaseDir() as the anchor
-	static FString GetSceneFolderSubPath(const FString& SourceFilePath);
 };
