@@ -348,8 +348,26 @@ void FFabBrowser::CreateNewFabTab(const FString& Url)
 	}
 
 #if PLATFORM_MAC
-	// On Mac, WebKit is always natively rendered, so always use native mode
-	CreateNativeFabTab(Url);
+	// Mac: single OSR instance. If a tab is already open, focus it
+	// (and navigate to Url if non-empty) instead of creating another.
+	for (const auto& Pair : TabsById)
+	{
+		if (!Pair.Value.bIsClosing)
+		{
+			if (TSharedPtr<SDockTab> Tab = Pair.Value.DockTab.Pin())
+			{
+				if (!Url.IsEmpty() && Pair.Value.WebBrowserWindow.IsValid())
+				{
+					Pair.Value.WebBrowserWindow->LoadURL(Url);
+				}
+				Tab->FlashTab();
+				Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+				ActiveFabTabId = Pair.Key;
+				return;
+			}
+		}
+	}
+	CreateOsrFabTab(Url);
 #else
 	// On Windows, respect the user's rendering mode preference
 	if (FabPluginSettings->ExperienceMode == EFabExperienceMode::Performance)
