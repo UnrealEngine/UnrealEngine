@@ -101,6 +101,16 @@ namespace UnrealBuildTool
 			InitializePortableToolchain(Target);
 		}
 
+		public override void GetVersionInfo(List<string> Lines)
+		{
+			base.GetVersionInfo(Lines);
+
+			if (PortableToolchain != null)
+			{
+				Lines.Add($"Using Portable toolchain {PortableToolchain.SDKVersion} ({PortableToolchain.ClangPath})");
+			}
+		}
+
 		private void InitializePortableToolchain(ReadOnlyTargetRules? Target)
 		{
 			if (PortableToolchain != null)
@@ -117,7 +127,6 @@ namespace UnrealBuildTool
 			if (ToolChainInfo.IsValid)
 			{
 				PortableToolchain = ToolChainInfo;
-				Log.TraceInformationOnce("Portable toolchain initialized: {0}", ToolChainInfo.SDKVersion);
 				RegisterUBAPathsForDistribution();
 			}
 		}

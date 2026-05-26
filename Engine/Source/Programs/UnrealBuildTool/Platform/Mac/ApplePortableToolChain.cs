@@ -99,8 +99,6 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			Log.TraceInformationOnce("Found Apple portable toolchain: {0}", SDKVersion);
-
 			ClangPath = Clang;
 			OSSHeadersPath = OssHeaders;
 			ClangBasePath = ClangBase;
