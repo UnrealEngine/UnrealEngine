@@ -1762,7 +1762,7 @@ void UInstancedActorsData::RemoveVisualization(uint8 VisualizationIndex)
 
 		for (UInstancedStaticMeshComponent* ISMComponent : RemovedVisualization.ISMComponents)
 		{
-			if (ensure(IsValid(ISMComponent)))
+			if (IsValid(ISMComponent))
 			{
 				Manager.UnregisterInstanceDatasComponent(*ISMComponent);
 				ISMComponent->DestroyComponent();
