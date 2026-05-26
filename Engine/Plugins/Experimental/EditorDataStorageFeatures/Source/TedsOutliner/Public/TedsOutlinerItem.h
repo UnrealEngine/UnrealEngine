@@ -39,6 +39,7 @@ public:
 	TEDSOUTLINER_API virtual FSceneOutlinerTreeItemID GetID() const override;
 	TEDSOUTLINER_API virtual FFolder::FRootObject GetRootObject() const override;
 	TEDSOUTLINER_API virtual FString GetDisplayString() const override;
+	TEDSOUTLINER_API virtual FString GetPackageName() const override;
 	TEDSOUTLINER_API virtual bool CanInteract() const override;
 	TEDSOUTLINER_API virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	/** Generate a context menu for this item. Only called if *only* this item is selected. */

@@ -2,6 +2,7 @@
 
 #include "TedsOutlinerContextMenuHelpers.h"
 
+#include "ToolMenus.h"
 #include "EditorActorFolders.h"
 #include "SceneOutlinerFwd.h"
 #include "SSceneOutliner.h"
@@ -866,6 +867,39 @@ namespace UE::Editor::Outliner::Helpers
 		Private::Folder::AddActorEditorContextSection(InMenu, Selection, Storage, WeakOutliner, World);
 	}
 
+	static void FillSourceControlContextMenuSection(
+		UToolMenu* InMenu,
+		const Private::FTedsSelection& Selection,
+		TWeakPtr<SSceneOutliner> WeakOutliner)
+	{
+		if (Selection.Num() == 0)
+		{
+			return;
+		}
+
+		const TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin();
+		if (!OutlinerPinned)
+		{
+			return;
+		}
+
+		OutlinerPinned->AddSourceControlMenuOptions(InMenu);
+
+		// Fold the Revision Control entry into the Outliner section so it sits alongside Force Load instead of in its own unlabeled section (For parity with the actor outliner).
+		if (FToolMenuSection* SccSection = InMenu->FindSection("AssetContextSourceControl"))
+		{
+			FToolMenuSection& MainSection = InMenu->FindOrAddSection(
+				"MainSection",
+				LOCTEXT("OutlinerSectionName", "Outliner"),
+				FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
+			for (const FToolMenuEntry& Block : SccSection->Blocks)
+			{
+				MainSection.AddEntry(Block);
+			}
+			InMenu->RemoveSection("AssetContextSourceControl");
+		}
+	}
+
 	static void FillActorDescContextMenuSection(
 		UToolMenu* InMenu,
 		const Private::FTedsSelection& Selection,
@@ -1094,6 +1128,7 @@ namespace UE::Editor::Outliner::Helpers
 
 		FillFolderContextMenuSection(InMenu, Selection, *Storage, WeakOutliner, World);
 		FillActorDescContextMenuSection(InMenu, Selection, *Storage, WeakOutliner, World);
+		FillSourceControlContextMenuSection(InMenu, Selection, WeakOutliner);
 	}
 
 } // namespace UE::Editor::Outliner::Helpers

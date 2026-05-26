@@ -5,14 +5,17 @@
 #include "TedsActorTableNames.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "TedsOutlinerImpl.h"
 #include "TedsTableViewerUtils.h"
 
 #include "UObject/PropertyBagRepository.h"
 
+#include "ActorDesc/TedsActorDescColumns.h"
 #include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
@@ -91,6 +94,30 @@ FString FTedsOutlinerTreeItem::GetDisplayString() const
 	
 
 	return TEXT("TEDS Item");
+}
+
+FString FTedsOutlinerTreeItem::GetPackageName() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (const TSharedPtr<const FTedsOutlinerImpl> TedsOutlinerImplPin = TedsOutlinerImpl.Pin())
+	{
+		if (ICoreProvider* Storage = TedsOutlinerImplPin->GetStorage())
+		{
+			if (Storage->HasColumns<FTedsPrimaryPackageObjectTag>(RowHandle))
+			{
+				if (const FTypedElementPackageReference* PackageRef = Storage->GetColumn<FTypedElementPackageReference>(RowHandle))
+				{
+					if (const FTypedElementPackagePathColumn* PathColumn = Storage->GetColumn<FTypedElementPackagePathColumn>(PackageRef->Row))
+					{
+						return PathColumn->Path;
+					}
+				}
+			}
+		}
+	}
+
+	return ISceneOutlinerTreeItem::GetPackageName();
 }
 
 bool FTedsOutlinerTreeItem::CanInteract() const
