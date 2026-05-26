@@ -838,14 +838,8 @@ void FMovieGraphDeferredPass::PostRendererSubmission(
 	{
 		const FMinimalViewInfo CameraCache = InCameraInfo.ViewInfo;
 		
-		// Size the letterbox in the post-crop display space, then offset it back into the accumulator.
-		const FIntRect CropRect = InSampleState.CropRectangle;
-		const bool bUseCropSpace = !CropRect.IsEmpty()
-			&& CropRect.Min.X >= 0 && CropRect.Min.Y >= 0
-			&& CropRect.Max.X <= InSampleState.AccumulatorResolution.X
-			&& CropRect.Max.Y <= InSampleState.AccumulatorResolution.Y;
-		const FIntPoint FullOutputSize = bUseCropSpace ? CropRect.Size() : InSampleState.AccumulatorResolution;
-		const FIntPoint FullOutputOffset = bUseCropSpace ? CropRect.Min : FIntPoint::ZeroValue;
+		// Taking overscan into account.
+        const FIntPoint FullOutputSize = InSampleState.AccumulatorResolution;
 	
 		const float OutputSizeAspectRatio = FullOutputSize.X / (float)FullOutputSize.Y;
 		const float CameraAspectRatio = InCameraInfo.bAllowCameraAspectRatio ? CameraCache.AspectRatio : OutputSizeAspectRatio;
@@ -858,12 +852,8 @@ void FMovieGraphDeferredPass::PostRendererSubmission(
 		const FIntPoint TileViewMin = InSampleState.OverlappedOffset;
 		const FIntPoint TileViewMax = TileViewMin + InSampleState.BackbufferResolution;
 	
-		// Camera ratio constrained rect, clipped by the tile rect.
-		// Match FViewport::CalculateViewExtents() rounding so odd-pixel bars land on the same edge.
-		const FIntPoint ConstrainedViewOffset(
-			FMath::RoundToInt(0.5f * static_cast<float>(FullOutputSize.X - ConstrainedFullSize.X)),
-			FMath::RoundToInt(0.5f * static_cast<float>(FullOutputSize.Y - ConstrainedFullSize.Y)));
-		FIntPoint ConstrainedViewMin = FullOutputOffset + ConstrainedViewOffset;
+		// Camera ratio constrained rect, clipped by the tile rect
+        FIntPoint ConstrainedViewMin = (FullOutputSize - ConstrainedFullSize) / 2;
 		FIntPoint ConstrainedViewMax = ConstrainedViewMin + ConstrainedFullSize;
 		ConstrainedViewMin = FIntPoint(FMath::Clamp(ConstrainedViewMin.X, TileViewMin.X, TileViewMax.X),
 			FMath::Clamp(ConstrainedViewMin.Y, TileViewMin.Y, TileViewMax.Y));
