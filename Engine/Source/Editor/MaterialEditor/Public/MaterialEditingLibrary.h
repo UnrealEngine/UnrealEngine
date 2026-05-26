@@ -104,6 +104,32 @@ public:
 	*/
 	static UE_API void RebuildMaterialInstanceEditors(UMaterialFunction* BaseFunction);
 
+	/**
+	 *	Refresh an open Material Editor's preview from its source asset. Call after script-driven edits
+	 *	so the editor reflects the change. No-op if no editor is open for the asset. Discards any
+	 *	in-editor edits not yet applied back to the asset.
+	 *	@param	Material	Material whose open editor should be refreshed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void RefreshMaterialEditor(UMaterial* Material);
+
+	/**
+	 *	Refresh an open Material Function Editor's preview from its source asset. Same semantics as
+	 *	RefreshMaterialEditor.
+	 *	@param	MaterialFunction	MaterialFunction whose open editor should be refreshed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void RefreshMaterialFunctionEditor(UMaterialFunction* MaterialFunction);
+
+	/**
+	 *	Refresh an open Material Instance Editor's parameter and inheritance views. Call after
+	 *	script-driven edits so the editor reflects the change. No-op if no editor is open for
+	 *	the instance.
+	 *	@param	Instance	Material Instance whose open editor should be refreshed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void RefreshMaterialInstanceEditor(UMaterialInstanceConstant* Instance);
+
 	///////////// MATERIAL EDITING
 
 	/** returns the Expressions contained in this Material Function. Does not include nested Expressions. */

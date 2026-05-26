@@ -125,6 +125,9 @@ public:
 
 	void RefreshPreviewViewport();
 
+	/**	Refresh the viewport and property window */
+	void Refresh();
+
 	bool IsDestructing() const { return bDestructing; }
 
 protected:
@@ -195,9 +198,6 @@ private:
 	
 	/**	Caches the specified tab for later retrieval */
 	void AddToSpawnedToolPanels( const FName& TabIdentifier, const TSharedRef<SDockTab>& SpawnedTab );
-
-	/**	Refresh the viewport and property window */
-	void Refresh();
 
 	/** Refreshes the preview asset */
 	void RefreshPreviewAsset();

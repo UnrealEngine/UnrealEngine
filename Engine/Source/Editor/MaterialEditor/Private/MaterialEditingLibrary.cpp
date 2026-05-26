@@ -310,7 +310,101 @@ namespace MaterialEditingLibraryImpl
 
 		return nullptr;
 	}
-	
+
+	static bool DoesEditedAssetDependOn(UObject* EditedAsset, UObject* ChangedAsset)
+	{
+		if (!EditedAsset || !ChangedAsset)
+		{
+			return false;
+		}
+
+		if (UMaterialInterface* EditedMaterial = Cast<UMaterialInterface>(EditedAsset))
+		{
+			if (UMaterialFunctionInterface* ChangedFunction = Cast<UMaterialFunctionInterface>(ChangedAsset))
+			{
+				TArray<UMaterialFunctionInterface*> DependentFunctions;
+				EditedMaterial->GetDependentFunctions(DependentFunctions);
+				return DependentFunctions.Contains(ChangedFunction);
+			}
+
+			if (UMaterialInterface* ChangedMaterial = Cast<UMaterialInterface>(ChangedAsset))
+			{
+				for (UMaterialInterface* Current = EditedMaterial; Current; )
+				{
+					UMaterialInstance* AsInstance = Cast<UMaterialInstance>(Current);
+					if (!AsInstance)
+					{
+						break;
+					}
+					if (AsInstance->Parent == ChangedMaterial)
+					{
+						return true;
+					}
+					Current = AsInstance->Parent;
+				}
+			}
+			return false;
+		}
+
+		if (UMaterialFunctionInterface* EditedFunction = Cast<UMaterialFunctionInterface>(EditedAsset))
+		{
+			if (UMaterialFunctionInterface* ChangedFunction = Cast<UMaterialFunctionInterface>(ChangedAsset))
+			{
+				TArray<UMaterialFunctionInterface*> DependentFunctions;
+				EditedFunction->GetDependentFunctions(DependentFunctions);
+				return DependentFunctions.Contains(ChangedFunction);
+			}
+		}
+
+		return false;
+	}
+
+	// Refreshes the editor for ChangedAsset itself (if open) plus any open editors whose edited asset depends on it.
+	static void RefreshAssetEditorAndDependents(UObject* ChangedAsset)
+	{
+		if (!ChangedAsset || !GEditor)
+		{
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+		if (!Subsystem)
+		{
+			return;
+		}
+
+		TArray<UObject*> AssetsToRefresh;
+		AssetsToRefresh.Add(ChangedAsset);
+
+		for (UObject* EditedAsset : Subsystem->GetAllEditedAssets())
+		{
+			if (!EditedAsset || EditedAsset == ChangedAsset)
+			{
+				continue;
+			}
+			if (DoesEditedAssetDependOn(EditedAsset, ChangedAsset))
+			{
+				AssetsToRefresh.Add(EditedAsset);
+			}
+		}
+
+		for (UObject* Asset : AssetsToRefresh)
+		{
+			if (Asset->IsA(UMaterialInstanceConstant::StaticClass()))
+			{
+				if (FMaterialInstanceEditor* InstanceEditor = FindMaterialInstanceEditorForAsset(Asset))
+				{
+					InstanceEditor->RebuildMaterialInstanceEditor();
+					InstanceEditor->Refresh();
+				}
+			}
+			else if (IMaterialEditor* MaterialEditor = FindMaterialEditorForAsset(Asset))
+			{
+				MaterialEditor->RefreshGraphFromOriginal();
+			}
+		}
+	}
+
 }
 
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMaterial)
@@ -355,6 +449,21 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMate
 	{
 		MaterialInstanceEditor->RebuildMaterialInstanceEditor();
 	}
+}
+
+void UMaterialEditingLibrary::RefreshMaterialEditor(UMaterial* Material)
+{
+	MaterialEditingLibraryImpl::RefreshAssetEditorAndDependents(Material);
+}
+
+void UMaterialEditingLibrary::RefreshMaterialFunctionEditor(UMaterialFunction* MaterialFunction)
+{
+	MaterialEditingLibraryImpl::RefreshAssetEditorAndDependents(MaterialFunction);
+}
+
+void UMaterialEditingLibrary::RefreshMaterialInstanceEditor(UMaterialInstanceConstant* Instance)
+{
+	MaterialEditingLibraryImpl::RefreshAssetEditorAndDependents(Instance);
 }
 
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* BaseFunction)
