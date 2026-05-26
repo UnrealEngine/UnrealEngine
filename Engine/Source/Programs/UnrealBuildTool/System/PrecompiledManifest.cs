@@ -97,7 +97,7 @@ namespace UnrealBuildTool
 				string[] OutputFileStrings = new string[OutputFiles.Count];
 				for (int Idx = 0; Idx < OutputFiles.Count; Idx++)
 				{
-					OutputFileStrings[Idx] = OutputFiles[Idx].MakeRelativeTo(BaseDir);
+					OutputFileStrings[Idx] = OutputFiles[Idx].MakeRelativeTo(BaseDir).Replace('\\', '/');
 				}
 				Writer.WriteStringArrayField("OutputFiles", OutputFileStrings);
 
