@@ -397,4 +397,14 @@ void DrainLabelPool_OnEndFrame()
 
 } // namespace UE::DebugDraw
 
+#else // UE_DEBUG_RENDERING_ENABLED
+
+// Stub fallbacks for builds that disable debug rendering (e.g. Shipping server).
+namespace UE::DebugDraw
+{
+	void InitLabelPool() {}
+	void ShutdownLabelPool() {}
+	void DrainLabelPool_OnEndFrame() {}
+}
+
 #endif // UE_DEBUG_RENDERING_ENABLED
