@@ -167,7 +167,7 @@ namespace UE::DebugDraw::Private
 	FFrameData_RT& GetFrameData_RT();
 
 	/**
-	 * Cached primary-view state snapshot for the game-thread frustum cull (Text() / VLog FLabelPool).
+	 * Cached primary-view state snapshot for the game-thread frustum cull (Text() / FLabelPool).
 	 * Double-buffered: two slots + a release/acquire std::atomic<int32> index (std::atomic<FMatrix44f> isn't lock-free at 64 B).
 	 * Tear-free; one-frame lag absorbed by the 10% NDC margin.
 	 */

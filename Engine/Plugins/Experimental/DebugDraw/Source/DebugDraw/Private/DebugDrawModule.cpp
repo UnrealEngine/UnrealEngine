@@ -39,6 +39,15 @@
 
 DEFINE_LOG_CATEGORY(LogDebugDraw);
 
+// Forward declarations from DebugDrawLabelPool.cpp.
+// Wired from the module's StartupModule / ShutdownModule + OnEndFrame so labels submitted via UE::DebugDraw::EnqueueLabel drain to UE::DebugDraw::Text BEFORE the text-pool snapshot below.
+namespace UE::DebugDraw
+{
+	void InitLabelPool();
+	void ShutdownLabelPool();
+	void DrainLabelPool_OnEndFrame();
+}
+
 IMPLEMENT_MODULE(FDebugDrawModule, DebugDraw);
 
 // =============================================================================
@@ -2432,8 +2441,8 @@ namespace UE::DebugDraw
 
 //------------------------------------------------------------------------------------------
 // Module lifecycle.
-// Inlined into RewindDebuggerVLog: FRewindDebuggerVLogModule::StartupModule calls UE::DebugDraw::Private::Startup(), and ShutdownModule calls Shutdown().
-// The module itself holds no DebugDraw state.
+// FDebugDrawModule::StartupModule calls UE::DebugDraw::Private::Startup(); ShutdownModule calls Shutdown().
+// The module class itself holds no DebugDraw state - all state lives in this private namespace.
 
 namespace UE::DebugDraw::Private
 {
@@ -2512,6 +2521,10 @@ namespace UE::DebugDraw::Private
 		// The engine task-graph drains in-frame parallel work before this delegate fires, so no writers are in flight here.
 		// The submission threading contract (DebugDraw.h) names this barrier.
 		check(IsInGameThread());
+
+		// Drain label pool BEFORE the text-pool snapshot below so labels submitted via UE::DebugDraw::EnqueueLabel land in this frame's UE::DebugDraw::Text output.
+		// DrainViaShaderText calls UE::DebugDraw::Text which feeds the text glyph pool that the snapshot at the bottom of this function consumes.
+		::UE::DebugDraw::DrainLabelPool_OnEndFrame();
 
 		// Drain UE::DebugDraw::Text submission stats. Reading and resetting at OnEndFrame gives a per-frame summary.
 		if (GTextLogStats != 0)
@@ -2753,6 +2766,8 @@ void FDebugDrawModule::StartupModule()
 		GetTextGlyphPool(static_cast<EPoolTier>(TierIdx)).Init(GMaxTextGlyphs);
 	}
 
+	UE::DebugDraw::InitLabelPool();
+
 	GPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&OnPostEngineInit);
 	GEndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
 }
@@ -2763,6 +2778,8 @@ void FDebugDrawModule::ShutdownModule()
 
 	FCoreDelegates::OnEndFrame.Remove(GEndFrameHandle);
 	FCoreDelegates::GetOnPostEngineInit().Remove(GPostEngineInitHandle);
+
+	UE::DebugDraw::ShutdownLabelPool();
 
 	GDebugDrawViewExtension.Reset();
 
