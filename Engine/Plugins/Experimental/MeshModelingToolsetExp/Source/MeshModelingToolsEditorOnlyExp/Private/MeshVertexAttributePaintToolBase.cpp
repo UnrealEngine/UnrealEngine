@@ -32,6 +32,7 @@
 #include "Selection/PolygonSelectionMechanic.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Selections/MeshVertexSelection.h"
+#include "Solvers/PrecomputedMeshWeightData.h"
 #include "Spatial/PointHashGrid3.h"
 #include "Spatial/SparseDynamicOctree3.h"
 #include "ToolSetupUtil.h"
@@ -123,65 +124,96 @@ namespace UE::MeshVertexAttributePaintToolBase::Private
 	};
 
 	/**
-	* Per-vertex stroke bookkeeping. Captured once at stroke start and used to gate
-	* per-stamp results so each vertex receives at most one stamp's effect per stroke.
-	*
-	* Storage is two flat arrays sized to MaxVertexID:
-	*   - PreStrokeWeights: the value of every vertex at the moment the stroke began.
-	*   - MaxFalloffPerVertex: the strongest falloff observed at each vertex so far.
-	*
-	* Pattern follows existing engine tools (FSkinToolWeights, UMeshVertexSculptTool's
-	* BaseMesh): take a full snapshot up front, run every stamp against it, gate the
-	* result by max falloff. Reset() between strokes preserves capacity (TArray::Reset
-	* clears length without freeing the allocation) so steady-state painting allocates
-	* once.
-	*/
+	 * Per-stamp bookkeeping for a brush stroke or selection-mode operation (one transaction).
+	 * Lifecycle is Begin(mode, VertexData) -> per-stamp (PrepareStampInput / op writes ROIBuffer /
+	 * FinalizeStampOutput) -> End(), wrapped by BeginChange / EndChange.
+	 *
+	 * The accumulator does not own its read source. The transaction-level snapshot lives on
+	 * FMeshVertexAttributePaintToolData::PreChangeWeights (session-lifetime; refreshed eagerly
+	 * by the tool's transaction methods so it always matches the current mesh state at every
+	 * BeginChange). The accumulator borrows a pointer to VertexData and (in accumulate mode) to
+	 * the active weight layer; both pointers are valid only between Begin and End.
+	 *
+	 * Two modes, picked at Begin:
+	 *
+	 *   - GatedByMaxFalloff: each vertex receives at most one stamp's effect per transaction.
+	 *     Used by paint ops (Add/Replace/Multiply) and the relax brush when bAccumulate=false.
+	 *     Reader pulls VertexData->GetPreChangeValue(V) (immutable across the transaction).
+	 *     MaxFalloff + PreStampScratch gate stamp output.
+	 *
+	 *   - Accumulate: stamps compound across the transaction. Used by the relax brush when
+	 *     bAccumulate=true and by selection-mode Relax. Reader pulls VertexData->GetValue(V)
+	 *     which reads the current mesh attribute value, so the next stamp's read sees the
+	 *     previous stamp's writes after SyncMeshWithWeightBuffer.
+	 *
+	 * Storage:
+	 *   - MaxFalloff: MaxVertexID floats (gated only). Tracks the strongest per-vertex falloff seen.
+	 *   - PreStampScratch: ROI-sized doubles (gated only). Stashed pre-stamp values for revert.
+	 */
 	class FStrokeAccumulator
 	{
 	public:
-		// Take a full snapshot of pre-stroke values from VertexData and zero the per-vertex
-		// max-falloff array. Reuses array capacity if it is large enough.
-		void BeginStroke(const FMeshVertexAttributePaintToolData& VertexData)
+		using EMode = EStampAccumulatorMode;
+
+		void Begin(EMode InMode, FMeshVertexAttributePaintToolData& InVertexData)
 		{
-			VertexData.SnapshotAllValues(PreStrokeWeights);
-			MaxFalloffPerVertex.SetNumZeroed(PreStrokeWeights.Num());
+			ensure(!bActive);
+			bActive = true;
+			Mode = InMode;
+			VertexData = &InVertexData;
+			if (Mode == EMode::GatedByMaxFalloff)
+			{
+				MaxFalloffPerVertex.SetNumZeroed(VertexData->GetNumVerts());
+			}
 		}
 
-		// Clear contents without releasing capacity, so the next BeginStroke can reuse
-		// the existing allocation.
-		void Reset()
+		void End()
 		{
-			PreStrokeWeights.Reset();
+			bActive = false;
+			VertexData = nullptr;
 			MaxFalloffPerVertex.Reset();
 			PreStampScratch.Reset();
 		}
 
-		// Before the brush op runs: stash the values currently in ROIBuffer (the live
-		// mesh values for these vertices = previous best per vertex) and overwrite each
-		// entry with the corresponding pre-stroke snapshot. The brush op then operates
-		// on the snapshot, so the same stamp at the same position always produces the
-		// same result and the brush cannot accumulate when it dwells or revisits an area.
-		void PrepareStampInput(const TArray<int32>& VertexROI, TArray<double>& ROIBuffer)
+		TFunction<double(int32)> MakeVertexWeightFunc() const
 		{
-			PreStampScratch = ROIBuffer;
-			const int32 NumVerts = VertexROI.Num();
-			for (int32 i = 0; i < NumVerts; ++i)
+			if (Mode == EMode::GatedByMaxFalloff)
 			{
-				const int32 V = VertexROI[i];
-				ROIBuffer[i] = PreStrokeWeights.IsValidIndex(V) ? PreStrokeWeights[V] : 0.0f;
+				return [this](int32 V) -> double
+				{
+					return VertexData->GetPreChangeValue(V);
+				};
+			}
+			// Accumulate: read the live mesh attribute value. SyncMeshWithWeightBuffer applies
+			// each stamp's ROIBuffer to the mesh before the next stamp's reader runs.
+			return [this](int32 V) -> double
+			{
+				return VertexData->GetValue(V);
+			};
+		}
+
+		void PrepareStampInput(const TArray<int32>& VertexROI, const TArray<double>& ROIBuffer)
+		{
+			if (Mode == EMode::GatedByMaxFalloff)
+			{
+				PreStampScratch = ROIBuffer;
 			}
 		}
 
-		// After the brush op has written new values into ROIBuffer: for each vertex,
-		// accept the new value only if its falloff (queried via ComputeFalloff) is
-		// strictly greater than the previously observed max for that vertex this stroke.
-		// Otherwise restore from the stash captured by PrepareStampInput. Caps a stroke
-		// at one stamp's worth of effect per vertex regardless of edit operation.
-		void GateStampOutput(
+
+		void FinalizeStampOutput(
 			const TArray<int32>& VertexROI,
 			TArray<double>& ROIBuffer,
 			TFunctionRef<float(int32 VertexIndex)> ComputeFalloff)
 		{
+			if (Mode != EMode::GatedByMaxFalloff)
+			{
+				// Accumulate mode: SyncMeshWithWeightBuffer (called by the tool after this) writes
+				// ROIBuffer into the mesh attribute, so the next stamp's reader picks it up. No
+				// bookkeeping needed here.
+				return;
+			}
+
 			const int32 NumVerts = VertexROI.Num();
 			for (int32 i = 0; i < NumVerts; ++i)
 			{
@@ -206,11 +238,20 @@ namespace UE::MeshVertexAttributePaintToolBase::Private
 		}
 
 	private:
-		TArray<float> PreStrokeWeights;
+		EMode Mode = EMode::GatedByMaxFalloff;
+
+		// True between Begin() and End(). Drives the double-begin guard.
+		bool bActive = false;
+
+		// Borrowed; valid only between Begin/End.
+		FMeshVertexAttributePaintToolData* VertexData = nullptr;
+
+		// (Gated only) Per-vertex strongest falloff seen this transaction
 		TArray<float> MaxFalloffPerVertex;
-		// Scratch for one stamp's "previous best" per ROI vertex; populated by
-		// PrepareStampInput and consumed by GateStampOutput. Persists across stamps
-		// and strokes so the allocation is reused.
+
+		// (Gated only) Scratch for one stamp's "previous best" per ROI vertex; populated by PrepareStampInput
+		// and consumed by FinalizeStampOutput. Persists across stamps and transactions
+		// so the allocation is reused.
 		TArray<double> PreStampScratch;
 	};
 }
@@ -360,9 +401,15 @@ bool FMeshVertexAttributePaintToolData::SetAttributeToEdit(int32 InNewAttributeI
 	if (bSuccess)
 	{
 		AttributeIndex = InNewAttributeIndex;
+		SyncPreChangeWeightsToCurrentWeights();
 	}
 
 	return bSuccess;
+}
+
+void FMeshVertexAttributePaintToolData::SyncPreChangeWeightsToCurrentWeights()
+{
+	SnapshotAllValues(PreChangeWeights);
 }
 
 void FMeshVertexAttributePaintToolData::BeginChange()
@@ -694,11 +741,29 @@ void UMeshVertexAttributePaintToolBase::Setup()
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FMeshVertexAttributePaintToolPaintBrushOp>(); }),
 		PaintBrushOpProperties);
 
-	// secondary brushes
+	// Smooth op properties shared by both primary & secondary smooth brush
 	SmoothBrushOpProperties = NewObject<UMeshVertexAttributePaintToolSmoothBrushOpProps>(this);
-	RegisterSecondaryBrushType(SmoothBrushId, LOCTEXT("SmoothBrushType", "Smooth"),
-		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FMeshVertexAttributePaintToolSmoothBrushOp>(); }),
-		SmoothBrushOpProperties);
+
+	auto MakeSmoothBrushOpFactory = [this]()
+		{
+			return MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]()
+				{
+					TUniquePtr<FMeshVertexAttributePaintToolSmoothBrushOp> SmoothOp = MakeUnique<FMeshVertexAttributePaintToolSmoothBrushOp>();
+					SmoothOp->GetSmoothEdgeWeights = [WeakTool = TWeakObjectPtr<UMeshVertexAttributePaintToolBase>(this)]() -> const TArray<double>&
+					{
+						static const TArray<double> Empty;
+						if (UMeshVertexAttributePaintToolBase* Tool = WeakTool.Get())
+						{
+							return Tool->CotangentEdgeWeights;
+						}
+						return Empty;
+					};
+					return SmoothOp;
+				});
+		};
+
+	RegisterBrushType(SmoothBrushId, LOCTEXT("RelaxBrushType", "Relax"), MakeSmoothBrushOpFactory(), SmoothBrushOpProperties);
+	RegisterSecondaryBrushType(SmoothBrushId, LOCTEXT("SecondaryRelaxBrushType", "Relax"), MakeSmoothBrushOpFactory(), SmoothBrushOpProperties);
 
 	AddToolPropertySource(UMeshSculptToolBase::ViewProperties);
 	SetToolPropertySourceEnabled(UMeshSculptToolBase::ViewProperties, false);
@@ -750,12 +815,20 @@ void UMeshVertexAttributePaintToolBase::Setup()
 
 	PrecomputeFuture.Wait();
 	OctreeFuture.Wait();
-	
+
+	if (FDynamicMesh3* SculptMesh = GetSculptMesh())
+	{
+		UE::MeshDeformation::ConstructEdgeCotanWeightsDataArray(*SculptMesh, CotangentEdgeWeights);
+	}
+
 	// update colors
 	UpdatePreview();
 
 	LoadBrushConfig(ToolProperties->BrushProperties.BrushMode);
 	SetBrushMode(ToolProperties->BrushProperties.BrushMode);
+
+	// brush size is now shared across modes
+	ToolProperties->SetSharedBrushSize(GetBrushAdaptiveSize());
 
 	SetPrimaryFalloffType(EMeshSculptFalloffType::Smooth);
 
@@ -1409,6 +1482,12 @@ void UMeshVertexAttributePaintToolBase::SetBrushRadius(float NewRadius)
 		{
 			BrushProperties->BrushSize.WorldRadius = FMath::Clamp(NewRadius, BrushProperties->BrushSize.WorldSizeRange.Min, BrushProperties->BrushSize.WorldSizeRange.Max);
 		}
+
+		if (ToolProperties)
+		{
+			ToolProperties->SetSharedBrushSize(GetBrushAdaptiveSize());
+		}
+
 		NotifyOfPropertyChangeByTool(BrushProperties);
 		CalculateBrushRadius();
 		SetFocusInViewport();
@@ -1440,6 +1519,8 @@ void UMeshVertexAttributePaintToolBase::SaveBrushConfig(EMeshVertexAttributePain
 		BrushConfigToSave.Value = ToolProperties->BrushProperties.AttributeValue;
 		BrushConfigToSave.Falloff = GetBrushFalloff();
 		ToolProperties->SetBrushConfig(BrushMode, BrushConfigToSave);
+
+		ToolProperties->SetSharedBrushSize(BrushConfigToSave.BrushSize);
 	}
 }
 
@@ -1447,7 +1528,15 @@ void UMeshVertexAttributePaintToolBase::LoadBrushConfig(EMeshVertexAttributePain
 {
 	const FMeshVertexAttributePaintToolBrushConfig& NewBrushConfig = ToolProperties->GetBrushConfig(BrushMode);
 	SetBrushAdaptiveSize(NewBrushConfig.BrushSize);
-	ToolProperties->BrushProperties.AttributeValue = NewBrushConfig.Value;
+
+	float UseValue = NewBrushConfig.Value;
+	if (BrushMode == EMeshVertexAttributePaintToolEditOperation::Multiply ||
+		BrushMode == EMeshVertexAttributePaintToolEditOperation::Add)
+	{
+		UseValue = FMath::Clamp(UseValue, 0.0f, 1.0f);
+	}
+	ToolProperties->BrushProperties.AttributeValue = UseValue;
+
 	SetBrushFalloff(NewBrushConfig.Falloff);
 
 	FPropertyChangedEvent ValuePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, AttributeValue)));
@@ -1489,6 +1578,8 @@ void UMeshVertexAttributePaintToolBase::SetBrushMode(EMeshVertexAttributePaintTo
 		ToolProperties->SaveConfig();
 		BrushProperties->SaveConfig();
 
+		UpdateBrushType(NewBrushMode);
+
 		SetFocusInViewport();
 	}
 }
@@ -1523,16 +1614,42 @@ void UMeshVertexAttributePaintToolBase::OnBeginStroke(const FRay& WorldRay)
 
 	UpdateBrushPosition(WorldRay);
 
-	if (PaintBrushOpProperties)
+	const bool bPaintOpActive =
+		(ToolProperties->BrushProperties.BrushMode != EMeshVertexAttributePaintToolEditOperation::Relax);
+		
+	if (PaintBrushOpProperties && bPaintOpActive)
 	{
-		PaintBrushOpProperties->AttributeValue = ToolProperties->BrushProperties.AttributeValue;
+		float UseValue = ToolProperties->BrushProperties.AttributeValue;
 		if (GetInInvertStroke())
 		{
-			PaintBrushOpProperties->AttributeValue = FMath::Clamp(1.0f - PaintBrushOpProperties->AttributeValue, 0.f, 1.f);
+			switch (ToolProperties->BrushProperties.BrushMode)
+			{
+			case EMeshVertexAttributePaintToolEditOperation::Add:
+				UseValue *= -1.0f;
+				break;
+			case EMeshVertexAttributePaintToolEditOperation::Replace:
+				UseValue = 1.0f - UseValue;
+				break;
+			case EMeshVertexAttributePaintToolEditOperation::Multiply:
+				UseValue = 1.0f + UseValue;
+				break;
+			case EMeshVertexAttributePaintToolEditOperation::Invert:
+			case EMeshVertexAttributePaintToolEditOperation::Relax:
+			default:
+				break;
+			}
 		}
+		PaintBrushOpProperties->AttributeValue = UseValue;
 		PaintBrushOpProperties->EditOperation = ToolProperties->BrushProperties.BrushMode;
 		PaintBrushOpProperties->Strength = 1.0f; // Attribute painting only need the attribute value 
 		PaintBrushOpProperties->SetFalloff(UMeshSculptToolBase::BrushProperties->BrushFalloffAmount);
+	}
+
+	// Setup for Primary & Secondary Relax
+	if (SmoothBrushOpProperties)
+	{
+		SmoothBrushOpProperties->Strength = ToolProperties->BrushProperties.AttributeValue;
+		SmoothBrushOpProperties->Falloff = UMeshSculptToolBase::BrushProperties->BrushFalloffAmount;
 	}
 
 	// initialize first "Last Stamp", so that we can assume all stamps in stroke have a valid previous stamp
@@ -1553,9 +1670,20 @@ void UMeshVertexAttributePaintToolBase::OnBeginStroke(const FRay& WorldRay)
 	UseBrushOp->BeginStroke(GetSculptMesh(), LastStamp, VertexROI);
 
 	bFirstStampPending = true;
-	StrokeAccumulator->BeginStroke(VertexData);
+	
 	// begin change here? or wait for first stamp?
 	BeginChange();
+	
+	// Pick the stamp accumulation mode for this stroke. Only the smooth/relax brush ever accumulates;
+	// every other brush goes through max-falloff gating.
+	const bool bRelaxActive =
+		(ToolProperties->BrushProperties.BrushMode == EMeshVertexAttributePaintToolEditOperation::Relax)
+		|| GetInSmoothingStroke();
+		
+	const bool bAccumulating = bRelaxActive && ToolProperties->RelaxBrushAdvancedConfig.bAccumulate;
+	
+	using namespace UE::MeshVertexAttributePaintToolBase::Private;
+	StrokeAccumulator->Begin(bAccumulating ? EStampAccumulatorMode::Accumulate : EStampAccumulatorMode::GatedByMaxFalloff, VertexData);
 }
 
 void UMeshVertexAttributePaintToolBase::OnEndStroke()
@@ -1571,19 +1699,20 @@ void UMeshVertexAttributePaintToolBase::OnEndStroke()
 
 	UpdatePreview(&TriangleROI, &VertexROI);
 
-	StrokeAccumulator->Reset();
+	StrokeAccumulator->End();
 
 	// close change record
 	EndChange();
 
 	if (bPendingPickWeight)
 	{
-		if (GetSculptMesh()->IsTriangle(GetBrushTriangleID()))
+		if (GetSculptMesh()->IsTriangle(GetBrushTriangleID())
+			&& ToolProperties->BrushProperties.BrushMode != EMeshVertexAttributePaintToolEditOperation::Relax)
 		{
 			ToolProperties->BrushProperties.AttributeValue = GetCurrentWeightValueUnderBrush();
 			NotifyOfPropertyChangeByTool(ToolProperties);
-			EnableValuePicker(false);
 		}
+		EnableValuePicker(false);
 	}
 }
 
@@ -1593,7 +1722,7 @@ void UMeshVertexAttributePaintToolBase::OnCancelStroke()
 	{
 		UseBrushOp->CancelStroke();
 	}
-	StrokeAccumulator->Reset();
+	StrokeAccumulator->End();
 	CancelChange();
 }
 
@@ -1698,27 +1827,6 @@ void UMeshVertexAttributePaintToolBase::UpdateROI(const FSculptBrushStamp& Brush
 	SyncWeightBufferWithMesh();
 }
 
-void UMeshVertexAttributePaintToolBase::ExpandROIToBorderVertices()
-{
-	if (const FDynamicMesh3* Mesh = GetSculptMesh())
-	{
-		const int32 OriginalROICount = VertexROI.Num();
-		TSet<int32> ROISet(VertexROI);
-		for (int32 i = 0; i < OriginalROICount; ++i)
-		{
-			for (const int32 NeighborIdx : Mesh->VtxVerticesItr(VertexROI[i]))
-			{
-				if (!ROISet.Contains(NeighborIdx))
-				{
-					ROISet.Add(NeighborIdx);
-					VertexROI.Add(NeighborIdx);
-					ROIWeightValueBuffer.Add((double)VertexData.GetValue(NeighborIdx));
-				}
-			}
-		}
-	}
-}
-
 bool UMeshVertexAttributePaintToolBase::UpdateStampPosition(const FRay& WorldRay)
 {
 	CalculateBrushRadius();
@@ -1783,24 +1891,15 @@ bool UMeshVertexAttributePaintToolBase::ApplyStamp(const FSculptBrushStamp& InSt
 	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 
 	// yuck
-	FMeshVertexAttributePaintToolBrushOpBase* WeightBrushOp = (FMeshVertexAttributePaintToolBrushOpBase*)UseBrushOp.Get();
+	FMeshVertexAttributePaintToolBrushOpBase* WeightBrushOp = static_cast<FMeshVertexAttributePaintToolBrushOpBase*>(UseBrushOp.Get());
 	WeightBrushOp->bApplyRadiusLimit = IsInBrushMode();
 
 	FDynamicMesh3* Mesh = GetSculptMesh();
 
-	// Disable expansion since it is still buggy and interfere with the Stroke Accumulator
-	// TODO : revisit this logic at later time
-	// expand ROI to include one-ring border vertices for smooth ops
-	//if (WeightBrushOp->WantsBorderVerticesExpanded())
-	//{
-	//	ExpandROIToBorderVertices();
-	//}
 
 	StrokeAccumulator->PrepareStampInput(VertexROI, ROIWeightValueBuffer);
-
-	WeightBrushOp->ApplyStampByVertices(Mesh, InStamp, VertexROI, ROIWeightValueBuffer);
-
-	StrokeAccumulator->GateStampOutput(VertexROI, ROIWeightValueBuffer,
+	WeightBrushOp->ApplyStampByVertices(Mesh, InStamp, VertexROI, StrokeAccumulator->MakeVertexWeightFunc(), ROIWeightValueBuffer);
+	StrokeAccumulator->FinalizeStampOutput(VertexROI, ROIWeightValueBuffer,
 		[this, &InStamp, Mesh](int32 V)
 		{
 			return ComputeStampFalloffAtVertex(InStamp, Mesh->GetVertex(V));
@@ -2094,6 +2193,8 @@ void UMeshVertexAttributePaintToolBase::ApplyValueToSelection(EMeshVertexAttribu
 	{
 		BeginChange();
 	}
+	using namespace UE::MeshVertexAttributePaintToolBase::Private;
+
 	if (FDynamicMesh3* Mesh = GetSculptMesh())
 	{
 		ROIWeightValueBuffer.SetNum(VertexROI.Num(), EAllowShrinking::No);
@@ -2101,16 +2202,41 @@ void UMeshVertexAttributePaintToolBase::ApplyValueToSelection(EMeshVertexAttribu
 
 		if (Operation == EMeshVertexAttributePaintToolEditOperation::Relax)
 		{
-			ExpandROIToBorderVertices();
+			// Relax compounds across N iterations — each iteration's smoothing reads the
+			// previous iteration's writes
+			constexpr int32 NumRelaxIterations = 5;
+
+			auto GetVertexWeightFunc = [this](int32 V) -> double
+				{
+					return VertexData.GetValue(V);
+				};
+			
+			for (int32 Itr = 0; Itr < NumRelaxIterations; ++Itr)
+			{
+				FMeshVertexAttributePaintToolSmoothBrushOp::ApplyToVerticesStatic(
+					Mesh, VertexROI,
+					GetVertexWeightFunc, CotangentEdgeWeights, ROIWeightValueBuffer,
+					/*SmoothingFactor*/InValue,
+					/*bApplyRadiusLimit*/false, CurrentStamp.LocalFrame.Origin, CurrentStamp.Radius);
+
+				SyncMeshWithWeightBuffer();
+			}
 		}
+		else
+		{
+			auto GetVertexWeightFunc = [this](int32 V) -> double
+				{
+					return VertexData.GetPreChangeValue(V);
+				};
 
-		FMeshVertexAttributePaintToolPaintBrushOp::ApplyToVerticesStatic(
-			Mesh, VertexROI, ROIWeightValueBuffer, 
-			Operation, InValue, 
-			/*bApplyRadiusLimit*/false, CurrentStamp.LocalFrame.Origin, CurrentStamp.Radius
-		);
+			FMeshVertexAttributePaintToolPaintBrushOp::ApplyToVerticesStatic(
+				Mesh, VertexROI,
+				GetVertexWeightFunc, ROIWeightValueBuffer,
+				Operation, InValue,
+				/*bApplyRadiusLimit*/false, CurrentStamp.LocalFrame.Origin, CurrentStamp.Radius);
 
-		SyncMeshWithWeightBuffer();
+			SyncMeshWithWeightBuffer();
+		}
 	}
 
 	// update colors
@@ -2702,19 +2828,26 @@ void UMeshVertexAttributePaintToolBase::EndChange()
 
 	TUniquePtr<TWrappedToolCommandChange<Private::FMeshChange>> NewChange = MakeUnique<TWrappedToolCommandChange<Private::FMeshChange>>();
 	NewChange->WrappedChange = MoveTemp(MeshChange);
-	NewChange->AfterModify = [this](bool bRevert)
+	NewChange->AfterModify = [WeakTool = TWeakObjectPtr<UMeshVertexAttributePaintToolBase>(this)](bool bRevert)
 		{
-			this->UpdatePreview();
+			if (UMeshVertexAttributePaintToolBase* Tool = WeakTool.Get())
+			{
+				Tool->VertexData.SyncPreChangeWeightsToCurrentWeights();
+				Tool->UpdatePreview();
+			}
 		};
 
 	GetToolManager()->EmitObjectChange(ToolDynamicMesh, MoveTemp(NewChange), LOCTEXT("WeightPaintChange", "Weight Stroke"));
-	
+
+	VertexData.SyncPreChangeWeightsToCurrentWeights();
+
 	LongTransactions.Close(GetToolManager());
 }
 
 void UMeshVertexAttributePaintToolBase::CancelChange()
 {
 	VertexData.CancelChange();
+	VertexData.SyncPreChangeWeightsToCurrentWeights();
 	LongTransactions.Close(GetToolManager());
 }
 
@@ -2886,7 +3019,11 @@ void UMeshVertexAttributePaintToolBase::UpdateBrushType(EMeshVertexAttributePain
 	{
 		ToolProperties->BrushProperties.BrushMode = BrushMode;
 	}
-	SetActivePrimaryBrushType(PaintBrushId);
+	// When the user picks Relax as their primary brush mode, route directly to the smooth op as
+	// primary
+	const int32 PrimaryBrushIdToUse =
+		(BrushMode == EMeshVertexAttributePaintToolEditOperation::Relax) ? SmoothBrushId : PaintBrushId;
+	SetActivePrimaryBrushType(PrimaryBrushIdToUse);
 	SetActiveSecondaryBrushType(SmoothBrushId);
 
 	SetToolPropertySourceEnabled(PaintBrushOpProperties, false);

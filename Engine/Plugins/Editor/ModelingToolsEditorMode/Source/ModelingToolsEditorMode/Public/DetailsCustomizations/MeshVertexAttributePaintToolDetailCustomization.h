@@ -44,6 +44,7 @@ namespace UE::MeshVertexAttributePaintToolBase
 		void AddBrushRadiusRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushFalloffRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushAccumulateRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushValueAtBrushRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushValueQueryMethodRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const;

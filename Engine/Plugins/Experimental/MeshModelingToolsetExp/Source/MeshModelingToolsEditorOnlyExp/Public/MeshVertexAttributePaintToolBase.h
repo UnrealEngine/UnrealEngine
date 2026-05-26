@@ -45,6 +45,16 @@ namespace UE::MeshVertexAttributePaintToolBase::Private
 {
 	class FMeshChange;
 	class FStrokeAccumulator;
+
+	// Selects how a transaction's stamps commit:
+	//   GatedByMaxFalloff — each vertex gets at most one stamp's effect (max-falloff wins).
+	//                       Reads from the pre-transaction snapshot.
+	//   Accumulate        — stamps compound
+	enum class EStampAccumulatorMode : uint8
+	{
+		GatedByMaxFalloff,
+		Accumulate
+	};
 }
 
 namespace UE::MeshVertexAttributePaintToolBase
@@ -172,6 +182,17 @@ public:
 
 	UPROPERTY(Config)
 	float Falloff = 0.0;
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+USTRUCT()
+struct FMeshVertexAttributePaintToolRelaxBrushAdvancedConfig
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Config)
+	bool bAccumulate = true;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -361,6 +382,15 @@ public:
 	const FMeshVertexAttributePaintToolBrushConfig& GetBrushConfig(EMeshVertexAttributePaintToolEditOperation BrushMode) const;
 	void SetBrushConfig(EMeshVertexAttributePaintToolEditOperation BrushMode, const FMeshVertexAttributePaintToolBrushConfig& BrushConfig);
 
+	// Brush size should be same across modes
+	void SetSharedBrushSize(float NewBrushSize)
+	{
+		BrushConfigAdd.BrushSize      = NewBrushSize;
+		BrushConfigReplace.BrushSize  = NewBrushSize;
+		BrushConfigMultiply.BrushSize = NewBrushSize;
+		BrushConfigRelax.BrushSize    = NewBrushSize;
+	}
+
 	UPROPERTY(config)
 	FMeshVertexAttributePaintToolBrushConfig BrushConfigAdd;
 
@@ -372,6 +402,21 @@ public:
 
 	UPROPERTY(config)
 	FMeshVertexAttributePaintToolBrushConfig BrushConfigRelax;
+
+	UPROPERTY(config)
+	FMeshVertexAttributePaintToolRelaxBrushAdvancedConfig RelaxBrushAdvancedConfig;
+
+	UPROPERTY(config)
+	float SelectionAddStrength = 1.0f;
+
+	UPROPERTY(config)
+	float SelectionReplaceValue = 1.0f;
+
+	UPROPERTY(config)
+	float SelectionRelaxStrength = 0.5f;
+
+	UPROPERTY(config)
+	float SelectionPruneThreshold = 0.01f;
 
 	UE_API void ResetColorRamp();
 
@@ -405,6 +450,19 @@ public:
 	// call so the cost is one mesh lock plus one linear pass over the weight layer.
 	UE_API void SnapshotAllValues(TArray<float>& OutSnapshot) const;
 
+	// Sync PreChangeWeights to the current mesh attribute values (the "current weights").
+	// Called at every transaction boundary (EndChange/CancelChange/AfterModify) and at
+	// attribute swap so the next transaction's stamps read against a baseline matching
+	// the current mesh state.
+	UE_API void SyncPreChangeWeightsToCurrentWeights();
+
+	// Stable baseline for gated-mode stamp reads. Frozen across an entire transaction
+	// so multi-call sequences (e.g. slider drag) read the same pre-transaction value
+	// for a given vertex.
+	float GetPreChangeValue(int32 VertexIdx) const { return PreChangeWeights[VertexIdx]; }
+
+	int32 GetNumVerts() const { return PreChangeWeights.Num(); }
+
 private:
 
 	TUniquePtr<UE::Geometry::FDynamicMeshChangeTracker> ActiveWeightEditChangeTracker;
@@ -412,6 +470,8 @@ private:
 	TWeakObjectPtr<UDynamicMesh> ToolDynamicMesh;
 
 	int32 AttributeIndex = INDEX_NONE;
+
+	TArray<float> PreChangeWeights;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -645,15 +705,15 @@ protected:
 	TSet<int> VertexSetBuffer;
 	TSet<int> TriangleROI;
 	UE_API void UpdateROI(const FSculptBrushStamp& CurrentStamp, int32 BrushTriangleID);
-	UE_API void ExpandROIToBorderVertices();
 
 	UE_API bool UpdateStampPosition(const FRay& WorldRay);
 	UE_API bool ApplyStamp(const FSculptBrushStamp& InStamp);
 
-	// Per-vertex stroke bookkeeping (pimpl). Holds pre-stroke values, per-vertex max
-	// falloff, and best-result-so-far so each vertex receives at most one stamp's
-	// effect per stroke regardless of brush mode.
+	// Per-Transaction/Stroke bookkeeping (pimpl). 
 	TSharedRef<UE::MeshVertexAttributePaintToolBase::Private::FStrokeAccumulator> StrokeAccumulator;
+
+	// Per-edge cotangent weights for the relax operation. 
+	TArray<double> CotangentEdgeWeights;
 
 	UE_API float ComputeStampFalloffAtVertex(const FSculptBrushStamp& Stamp, const FVector3d& VertexPos);
 
