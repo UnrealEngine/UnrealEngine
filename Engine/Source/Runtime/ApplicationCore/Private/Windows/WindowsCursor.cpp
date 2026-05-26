@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
+#include "Tasks/Pipe.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Ole2.h>
@@ -282,35 +283,40 @@ void FWindowsCursor::Show( bool bShow )
 	}
 }
 
-static TOptional<RECT> ClipBounds;
-
 static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
 {
-	bool bAllowClip = InClipBounds.IsSet();
-	if (bAllowClip)
+	if (InClipBounds.IsSet())
 	{
 		static const DWORD ProcessId = GetCurrentProcessId();
 		const HWND hWnd = GetForegroundWindow();
 		DWORD idProcess = 0;
-		bAllowClip = GetWindowThreadProcessId(hWnd, &idProcess) && (idProcess == ProcessId);
-		if (bAllowClip)
+		if (GetWindowThreadProcessId(hWnd, &idProcess) && (idProcess == ProcessId))
 		{
 			RECT WindowRect;
 			if (GetWindowRect(hWnd, &WindowRect))
 			{
 				const RECT& ClipRect = InClipBounds.GetValue();
-				bAllowClip =
+				const bool bAllowClip =
 					(FMath::Max(WindowRect.left, ClipRect.left) < FMath::Min(WindowRect.right, ClipRect.right)) &&
 					(FMath::Max(WindowRect.top, ClipRect.top) < FMath::Min(WindowRect.bottom, ClipRect.bottom));
+				if (bAllowClip)
+				{
+					::ClipCursor(&InClipBounds.GetValue());
+				}
 			}
 		}
 	}
-	::ClipCursor(bAllowClip ? &InClipBounds.GetValue() : nullptr);
+	else
+	{
+		::ClipCursor(nullptr);
+	}
 }
 
+static TOptional<RECT> ClipBounds;
+static UE::Tasks::FPipe ClipPipe{ UE_SOURCE_LOCATION };
 static void HandleDynamicClip()
 {
-	UE::Tasks::Launch(
+	ClipPipe.Launch(
 		UE_SOURCE_LOCATION,
 		[InClipBounds = ClipBounds] { HandleDynamicClipTask(InClipBounds); },
 		UE::Tasks::ETaskPriority::BackgroundLow);
@@ -318,7 +324,7 @@ static void HandleDynamicClip()
 
 void FWindowsCursor::Tick()
 {
-	if (CVarDynamicLockToggle.GetValueOnGameThread())
+	if (CVarDynamicLockToggle.GetValueOnGameThread() && ClipBounds.IsSet())
 	{
 		HandleDynamicClip();
 	}
