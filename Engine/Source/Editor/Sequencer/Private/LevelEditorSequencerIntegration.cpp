@@ -727,12 +727,17 @@ void FLevelEditorSequencerIntegration::ActivateSequencerEditorMode()
 	GLevelEditorModeTools().ActivateMode( FSequencerEdMode::EM_SequencerMode );
 	FSequencerEdMode* SequencerEdMode = (FSequencerEdMode*)GLevelEditorModeTools().GetActiveMode(FSequencerEdMode::EM_SequencerMode);
 
-	for (const FSequencerAndOptions& SequencerAndOptions : BoundSequencers)
+	// SequencerEdMode is unregistered in headless / -NullRHI contexts (see SequencerModule::StartupModule
+	// guarded by FApp::CanEverRender()), so ActivateMode silently no-ops and GetActiveMode returns null.
+	if (SequencerEdMode)
 	{
-		TSharedPtr<FSequencer> Pinned = SequencerAndOptions.Sequencer.Pin();
-		if (Pinned.IsValid())
+		for (const FSequencerAndOptions& SequencerAndOptions : BoundSequencers)
 		{
-			SequencerEdMode->AddSequencer(Pinned);
+			TSharedPtr<FSequencer> Pinned = SequencerAndOptions.Sequencer.Pin();
+			if (Pinned.IsValid())
+			{
+				SequencerEdMode->AddSequencer(Pinned);
+			}
 		}
 	}
 }
