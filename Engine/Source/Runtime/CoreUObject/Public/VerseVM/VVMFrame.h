@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMProcedure.h"
@@ -30,6 +31,8 @@ struct VFrame : VCell
 	VRestValue Registers[];
 
 	COREUOBJECT_API static TGlobalHeapPtr<VFrame> GlobalEmptyFrame;
+
+	AUTORTFM_DISABLE COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder, const FOp* PC) const;
 
 	template <typename ReturnSlotType>
 	AUTORTFM_DISABLE static VFrame& New(FAllocationContext Context, FOp* CallerPC, VFrame* CallerFrame, ReturnSlotType ReturnSlot, VProcedure& Procedure)

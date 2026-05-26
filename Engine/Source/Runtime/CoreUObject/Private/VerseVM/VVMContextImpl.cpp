@@ -4,6 +4,7 @@
 #include "VerseVM/VVMContextImpl.h"
 #include "AutoRTFM.h"
 #include "Experimental/Async/MultiUniqueLock.h"
+#include "Misc/StringBuilder.h"
 #include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMConservativeStackEntryFrame.h"
@@ -14,6 +15,7 @@
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMHardHandshakeContext.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNeverDestroyed.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMSamplingProfiler.h"
@@ -22,6 +24,7 @@
 #include "VerseVM/VVMThreadLocalContextHolder.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMTrue.h"
+#include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerseHangDetection.h"
 #include "VerseVM/VVMWeakCellMap.h"
 #include "verse_heap_ue.h"
@@ -839,6 +842,17 @@ VFailureContext* FNativeFrame::RootFailureContext() const
 		Context = Context->Parent.Get();
 	}
 	return Context;
+}
+
+void FNativeFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
+{
+	if (Callee)
+	{
+		if (const VUniqueString* Name = Callee->Name.Get(); Name && !Name->AsStringView().IsEmpty())
+		{
+			StringBuilder << TEXT("\t[native] ") << Name->AsStringView() << TEXT("\n");
+		}
+	}
 }
 
 void FContextImpl::StartComputationWatchdog()

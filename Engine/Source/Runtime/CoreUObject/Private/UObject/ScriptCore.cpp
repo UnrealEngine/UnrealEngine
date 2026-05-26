@@ -42,6 +42,12 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "AutoRTFM.h"
 
+#if WITH_VERSE_VM
+#include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMFrame.h"
+#include "VerseVM/Inline/VVMContextImplInline.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogScriptFrame);
 DEFINE_LOG_CATEGORY_STATIC(LogScriptCore, Log, All);
 
@@ -386,11 +392,44 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 void PrintScriptCallStackImpl()
 {
-	const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet();
-	if (BlueprintExceptionTracker)
+	TStringBuilder<4096> ScriptStack;
+
+#if WITH_VERSE_VM
+	FString VerseVMStack = AutoRTFM::Open([]
+	{
+		TStringBuilder<4096> VerseVMBuilder;
+
+		if (const Verse::FNativeFrame* NativeFrame = Verse::FContext::NativeFrame())
+		{
+			VerseVMBuilder << TEXT("\n\nVerse VM Call Stack:\n");
+
+			// We walk from the innermost native-frame boundary, not the interpreter's live PC/Frame/Task.
+			// Those live on the interpreter's stack frame (FInterpreter::State) and aren't stored anywhere
+			// the crash path can read. If a crash originates mid-bytecode in the interpreter loop, one or more
+			// leaf VFrames will be missing from the printed stack.
+			NativeFrame->WalkCallstackFrames(
+				/*PC*/ nullptr,
+				/*Frame*/ nullptr,
+				/*Task*/ nullptr,
+				[&VerseVMBuilder](const Verse::FOp* PC, const Verse::VFrame* Frame)
+				{
+					Frame->GetStackDescription(VerseVMBuilder, PC);
+				},
+				[&VerseVMBuilder](const Verse::FNativeFrame* Frame)
+				{
+					Frame->GetStackDescription(VerseVMBuilder);
+				});
+		}
+
+		return FString(VerseVMBuilder);
+	});
+
+	ScriptStack << MoveTemp(VerseVMStack);
+#endif
+
+	if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())
 	{
 		TArrayView<const FFrame* const> RawStack = BlueprintExceptionTracker->GetCurrentScriptStack();
-		TStringBuilder<4096> ScriptStack;
 		ScriptStack << TEXT("\n\nScript Stack (") << RawStack.Num() << TEXT(" frames) :\n");
 
 		for (int32 FrameIdx = RawStack.Num() - 1; FrameIdx >= 0; --FrameIdx)
@@ -398,6 +437,10 @@ void PrintScriptCallStackImpl()
 			RawStack[FrameIdx]->GetStackDescription(ScriptStack);
 			ScriptStack << TEXT("\n");
 		}
+	}
+
+	if (ScriptStack.Len() > 0)
+	{
 		UE_LOGF(LogOutputDevice, Warning, "%ls", *ScriptStack);
 	}
 }
