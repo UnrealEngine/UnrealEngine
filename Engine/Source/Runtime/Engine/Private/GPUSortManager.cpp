@@ -405,7 +405,9 @@ void FGPUSortManager::FDynamicValueBuffer::Allocate(FRHICommandListBase& RHICmdL
 		}
 		else
 		{
-			const int32 NewBufferSize = (int32)(RequiredCount * InSettings.BufferSlack);
+			// Bitonic sort addresses [0, RoundUpPow2(UsedCount)) of this buffer. AllocatedCount must be at least that. 
+			const int32 RawNewBufferSize = (int32)(RequiredCount * InSettings.BufferSlack);
+			const int32 NewBufferSize = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max(RawNewBufferSize, RequiredCount));
 			FValueBuffer* NewValueBuffer = new FValueBuffer(RHICmdList, NewBufferSize, LastValueBuffer.UsedCount, InSettings);
 			NewValueBuffer->Allocate(OutInfo, ValueCount, Flags);
 			ValueBuffers.Add(NewValueBuffer);
@@ -413,7 +415,8 @@ void FGPUSortManager::FDynamicValueBuffer::Allocate(FRHICommandListBase& RHICmdL
 	}
 	else
 	{
-		const int32 NewBufferSize = FMath::Max(InSettings.MinBufferSize, (int32)(ValueCount * InSettings.BufferSlack));
+		const int32 RawNewBufferSize = FMath::Max(InSettings.MinBufferSize, (int32)(ValueCount * InSettings.BufferSlack));
+		const int32 NewBufferSize = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max(RawNewBufferSize, ValueCount));
 		FValueBuffer* NewValueBuffer = new FValueBuffer(RHICmdList, NewBufferSize, 0, InSettings);
 		NewValueBuffer->Allocate(OutInfo, ValueCount, Flags);
 		ValueBuffers.Add(NewValueBuffer);
@@ -435,7 +438,9 @@ void FGPUSortManager::FDynamicValueBuffer::SkrinkAndReset(FRHICommandListBase& R
 			if (++NumFramesRequiringShrinking > InSettings.FrameCountBeforeShrinking)
 			{
 				ValueBuffers.Empty();
-				ValueBuffers.Add(new FValueBuffer(RHICmdList, (int32)RecommendedSize, 0, InSettings));
+				// Power-of-two so bitonic's addressing fits
+				const int32 ShrunkSize = (int32)FMath::RoundUpToPowerOfTwo((uint32)FMath::Max((int32)RecommendedSize, UsedCount));
+				ValueBuffers.Add(new FValueBuffer(RHICmdList, ShrunkSize, 0, InSettings));
 			}
 		}
 		else
