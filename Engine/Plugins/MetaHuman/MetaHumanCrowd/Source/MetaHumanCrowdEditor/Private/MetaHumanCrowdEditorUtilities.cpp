@@ -13,6 +13,7 @@
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
+#include "Animation/AnimBoneCompressionSettings.h"
 #include "AnimationBlueprintLibrary.h"
 #include "Animation/Skeleton.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -39,6 +40,17 @@
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
+
+static void ConfigureBakedAnimSequence(
+	TNotNull<UAnimSequence*> InAnim,
+	TNotNull<USkeleton*> InSkeleton,
+	TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettingsOverride)
+{
+	InAnim->SetSkeleton(InSkeleton);
+	InAnim->SetPreviewMesh(InSkeleton->GetAssetPreviewMesh(InAnim));
+	InAnim->AssetImportData = nullptr;
+	InAnim->BoneCompressionSettings = BoneCompressionSettingsOverride;
+}
 
 void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 {
@@ -422,6 +434,7 @@ bool TryRebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> New
 UAnimSequence* BakeAnimation(
 	TNotNull<UAnimSequence*> SourceAnim,
 	TNotNull<USkeletalMesh*> TargetMesh,
+	TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettingsOverride,
 	const FString& AnimAssetName,
 	UObject* Outer,
 	FName FaceRootBoneName)
@@ -652,8 +665,7 @@ UAnimSequence* BakeAnimation(
 	}
 
 	UAnimSequence* OutAnim = NewObject<UAnimSequence>(Outer, *AnimAssetName, RF_Public);
-	OutAnim->SetSkeleton(TargetSkeleton);
-	OutAnim->SetPreviewMesh(TargetSkeleton->GetAssetPreviewMesh(OutAnim));
+	ConfigureBakedAnimSequence(OutAnim, TargetSkeleton, BoneCompressionSettingsOverride);
 
 	IAnimationDataController& Controller = OutAnim->GetController();
 	Controller.OpenBracket(NSLOCTEXT("MetaHumanCrowdEditorUtilities", "BakeAnim", "Bake Animation"));
@@ -685,6 +697,7 @@ UAnimSequence* MergeAnimations(
 	UAnimSequence* FaceAnim,
 	UAnimSequence* BodyAnim,
 	TNotNull<USkeleton*> TargetSkeleton,
+	TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettingsOverride,
 	const FString& AnimAssetName,
 	UObject* Outer,
 	FName FaceRootBoneName)
@@ -895,10 +908,7 @@ UAnimSequence* MergeAnimations(
 	}
 
 	UAnimSequence* OutAnim = NewObject<UAnimSequence>(Outer, *AnimAssetName, RF_Public);
-	OutAnim->SetSkeleton(TargetSkeleton);
-	OutAnim->SetPreviewMesh(TargetSkeleton->GetAssetPreviewMesh(OutAnim));
-	OutAnim->bEnableRootMotion = true;
-	OutAnim->bForceRootLock = true;
+	ConfigureBakedAnimSequence(OutAnim, TargetSkeleton, BoneCompressionSettingsOverride);
 
 	IAnimationDataController& Controller = OutAnim->GetController();
 	Controller.OpenBracket(NSLOCTEXT("MetaHumanCrowdEditorPipeline", "MergeAnim", "Merge Animations"));
@@ -1804,6 +1814,7 @@ UAnimSequence* CopyAnimationCurves(
 	TNotNull<UAnimSequence*> FaceAnim,
 	TNotNull<UAnimSequence*> BodyAnim,
 	TNotNull<USkeleton*> TargetSkeleton,
+	TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettingsOverride,
 	const FString& AnimAssetName,
 	UObject* Outer)
 {
@@ -1865,8 +1876,7 @@ UAnimSequence* CopyAnimationCurves(
 	}
 
 	UAnimSequence* OutAnim = NewObject<UAnimSequence>(Outer, *AnimAssetName, RF_Public);
-	OutAnim->SetSkeleton(TargetSkeleton);
-	OutAnim->SetPreviewMesh(TargetSkeleton->GetAssetPreviewMesh(OutAnim));
+	ConfigureBakedAnimSequence(OutAnim, TargetSkeleton, BoneCompressionSettingsOverride);
 	
 	// Propagate the body animation's retarget source to the output.
 	OutAnim->RetargetSource = NAME_None;

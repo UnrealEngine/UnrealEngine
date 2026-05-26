@@ -247,6 +247,13 @@ public:
 	TObjectPtr<UMetaHumanCrowdAnimationConfig> AnimationConfig;
 
 	/**
+	 * Bone compression settings for the procedurally-baked animations produced during
+	 * BuildCollection. If null, the engine's animation-recorder preset is used.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Crowd", meta = (ForceShowEngineContent))
+	TObjectPtr<class UAnimBoneCompressionSettings> BoneCompressionSettingsOverride;
+
+	/**
 	 * Bones that should remain in the reference skeleton of body, outfit, and groom meshes
 	 * even when no geometry is weighted to them. Keeps the bone hierarchy consistent across
 	 * every variant the pipeline produces (instanced and actor) so ISKM playback (which
