@@ -7449,6 +7449,31 @@ bool UClass::IsClassGroupName(const TCHAR* InGroupName) const
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
+void UClass::CallAppendToClassSchema(FAppendToClassSchemaContext& Context) const
+{
+	// Call the C++ Append function for the class and its superclasses
+	check(CppClassStaticFunctions.GetAppendToClassSchema());
+	CppClassStaticFunctions.GetAppendToClassSchema()(Context);
+
+	// Add on the ini append values for the class and its superclasses.
+	FString AppendText;
+	const UClass* SuperClassIterator = this;
+	check(GConfig);
+	while (SuperClassIterator != nullptr)
+	{
+		if (GConfig->GetString(TEXT("AppendToClassSchema"), *SuperClassIterator->GetPathName(),
+			AppendText, GEditorIni))
+		{
+			AppendText.TrimStartAndEndInline();
+			if (!AppendText.IsEmpty())
+			{
+				Context.Update(*AppendText, sizeof(**AppendText) * AppendText.Len());
+			}
+		}
+		SuperClassIterator = SuperClassIterator->GetSuperClass();
+	}
+}
+
 bool UClass::CanCreateInstanceDataObject() const
 {
 	return false;

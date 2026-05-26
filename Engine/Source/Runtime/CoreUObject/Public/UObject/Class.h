@@ -4024,11 +4024,7 @@ public:
 	}
 
 	/** Calls the c++ class's AppendToClassSchema static function */
-	void CallAppendToClassSchema(FAppendToClassSchemaContext& Context) const
-	{
-		check(CppClassStaticFunctions.GetAppendToClassSchema());
-		CppClassStaticFunctions.GetAppendToClassSchema()(Context);
-	}
+	COREUOBJECT_API void CallAppendToClassSchema(FAppendToClassSchemaContext& Context) const;
 
 	/** Calls the c++ class's DeclareConstructClasses static function (from the nearest native parent if this is not native) */
 	void CallDeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses) const
