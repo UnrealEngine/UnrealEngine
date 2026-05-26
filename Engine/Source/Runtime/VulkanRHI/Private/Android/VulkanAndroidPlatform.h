@@ -265,7 +265,9 @@ public:
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
 
-	static void OnCreateGfxPipelineCrash(struct FCrashContextExtendedWriter& Writer, bool bIsPrecache);
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	static void OnCreatePipelineCrash(struct FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache);
+#endif
 
 #if USE_ANDROID_VULKAN_SWAPPY
 	static bool bSwappyEnabledAtRHIInit;

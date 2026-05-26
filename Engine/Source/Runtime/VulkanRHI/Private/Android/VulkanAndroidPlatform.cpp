@@ -1877,9 +1877,9 @@ namespace AndroidVulkan
 	}
 }                                                                                                                                                                                                                                                                                                                                              
 
-void FVulkanAndroidPlatform::OnCreateGfxPipelineCrash(FCrashContextExtendedWriter& Writer, bool bIsPrecache)
-{
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
+void FVulkanAndroidPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
+{
 	if(bIsPrecache)
 	{
 		// we've crashed during PSO compile of a precache PSO, dump all the retained history.
@@ -1890,8 +1890,11 @@ void FVulkanAndroidPlatform::OnCreateGfxPipelineCrash(FCrashContextExtendedWrite
 			AndroidVulkan::PSOCapture::OnCrashDumpPSOHistoryInfo(Writer);
 		}
 	}
-#endif //WITH_ADDITIONAL_CRASH_CONTEXTS
+
+	// Call generic version to write out shader hashes
+	FVulkanGenericPlatform::OnCreatePipelineCrash(Writer, Shaders, ExtraInfo, bIsPrecache);
 }
+#endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 bool FVulkanAndroidPlatform::StartRemoteCompileServices(int NumServices)
 {

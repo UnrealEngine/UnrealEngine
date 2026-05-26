@@ -198,3 +198,86 @@ FString FVulkanGenericPlatform::GetVulkanProfileNameForFeatureLevel(ERHIFeatureL
 	}
 	return ProfileName;
 }
+
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+void FVulkanGenericPlatform::OnCreatePipelineCrash(FCrashContextExtendedWriter& Writer, TConstArrayView<FVulkanShader*> Shaders, TStringView<TCHAR> ExtraInfo, bool bIsPrecache)
+{
+	auto GetHash = [](const FVulkanShader* Shader)
+	{
+			switch (Shader->Frequency)
+			{
+			case SF_Vertex: return static_cast<const FVulkanVertexShader*>(Shader)->GetHash();
+			case SF_Pixel: return static_cast<const FVulkanPixelShader*>(Shader)->GetHash();
+			case SF_Mesh: return static_cast<const FVulkanMeshShader*>(Shader)->GetHash();
+			case SF_Amplification: return static_cast<const FVulkanTaskShader*>(Shader)->GetHash();
+			case SF_Geometry: return static_cast<const FVulkanGeometryShader*>(Shader)->GetHash();
+
+			case SF_Compute: return static_cast<const FVulkanComputeShader*>(Shader)->GetHash();
+
+			case SF_RayGen:
+			case SF_RayMiss:
+			case SF_RayHitGroup:
+			case SF_RayCallable:
+				return static_cast<const FVulkanRayTracingShader*>(Shader)->GetHash();
+
+			default: return FShaderHash();
+			}
+	};
+
+	constexpr int32 SizeOfHashString = (sizeof(uint64) * 2) + 1;
+
+	// write hash strings out, trying to avoid allocating
+	auto HashToString = [SizeOfHashString](const FShaderHash& ShaderHash, TCHAR(&Output)[SizeOfHashString])
+	{
+		uint8 Bytes[sizeof(uint64)];
+		ShaderHash.ToByteArray(Bytes);
+		static_assert(sizeof(Bytes) * 2 < SizeOfHashString);
+		UE::String::BytesToHex(MakeArrayView(Bytes), Output);
+		Output[sizeof(Bytes) * 2] = '\0';
+	};
+
+	bool bFirstShader = true;
+	int32 StrLength = 0;
+	TCHAR CrashString[4096] = { 0 };
+	for (const FVulkanShader* Shader : Shaders)
+	{
+		if (Shader)
+		{
+			const FShaderHash Hash = GetHash(Shader);
+			TCHAR HashString[SizeOfHashString] = { 0 };
+			HashToString(Hash, HashString);
+			const int32 Ret = FCString::Snprintf(
+				&CrashString[StrLength], UE_ARRAY_COUNT(CrashString) - StrLength, 
+				TEXT("%s%s=%s"),
+				bFirstShader ? TEXT("") : TEXT(", "),
+				GetShaderFrequencyString(Shader->Frequency, false),
+				HashString
+			);
+
+			// Only move forward if call succeeded
+			if (Ret > 0)
+			{
+				StrLength += Ret;
+			}
+
+			bFirstShader = false;
+		}
+	}
+
+	if (!ExtraInfo.IsEmpty())
+	{
+		const int32 Ret = FCString::Snprintf(
+			&CrashString[StrLength], UE_ARRAY_COUNT(CrashString) - StrLength,
+			TEXT(" %.*s"),
+			ExtraInfo.Len(), ExtraInfo.GetData());
+
+		if (Ret > 0)
+		{
+			StrLength += Ret;
+		}
+	}
+
+	Writer.AddString(TEXT("VKhashes"), CrashString);
+	UE_LOGF(LogVulkanRHI, Log, "CreatePipeline: %ls", CrashString);
+}
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS

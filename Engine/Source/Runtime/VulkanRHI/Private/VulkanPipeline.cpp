@@ -115,14 +115,21 @@ static FAutoConsoleVariableRef GEnablePipelineCacheCompressionCvar(
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
-static bool GbEnableGfxPipelineCrashContext = false;
+static bool GEnableGfxPipelineCrashContext = !PLATFORM_ANDROID;
 static FAutoConsoleVariableRef GEnableGfxPipelineCrashContextCvar(
 	TEXT("r.Vulkan.EnableGfxPipelineCrashContext"),
-	GbEnableGfxPipelineCrashContext,
-	TEXT("Whether to include additional crash context information on crashes coming from GFX pipeline creation. (disabled by default)"),
+	GEnableGfxPipelineCrashContext,
+	TEXT("Whether to include additional crash context information on crashes coming from GFX pipeline creation. (default: mobile=disabled desktop=enabled)"),
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
+static bool GEnableComputePipelineCrashContext = !PLATFORM_ANDROID;
+static FAutoConsoleVariableRef GEnableComputePipelineCrashContextCvar(
+	TEXT("r.Vulkan.EnableComputePipelineCrashContext"),
+	GEnableComputePipelineCrashContext,
+	TEXT("Whether to include additional crash context information on crashes coming from GFX pipeline creation. (default: mobile=disabled desktop=enabled)"),
+	ECVF_Default | ECVF_RenderThreadSafe
+);
 
 enum class ESingleThreadedPSOCreateMode
 {
@@ -2093,35 +2100,19 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 {
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 	// during a crash write out the shader hashes and give the platform's pipeline crash handler an opportunity.
-	uint32 tid = FPlatformTLS::GetCurrentThreadId();
-	auto AddToCrash = [Shaders, tid, PSOCompileType](FCrashContextExtendedWriter& Writer)
+	const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+	auto AddToCrash = [Shaders, ThreadId, PSOCompileType](FCrashContextExtendedWriter& Writer)
 		{
-			bool bIsPrecompileJob = PSOCompileType != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
-			FVulkanPlatform::OnCreateGfxPipelineCrash(Writer, bIsPrecompileJob);
+			const bool bIsPrecompileJob = PSOCompileType != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
+			TArrayView<FVulkanShader*> ShaderView(Shaders, ShaderStage::NumGraphicsStages);
 
-			// write hash strings out, trying to avoid allocating
-			auto HashToString = [](const FShaderHash& ShaderHash, TCHAR(&Output)[MAX_SPRINTF])
-				{
-					uint8 Bytes[sizeof(uint64)];
-					ShaderHash.ToByteArray(Bytes);
-					static_assert(sizeof(Bytes) * 2 < MAX_SPRINTF);
-					UE::String::BytesToHex(MakeArrayView(Bytes), Output);
-					Output[sizeof(Bytes) * 2] = '\0';
-					return true;
-				};
+			TCHAR ExtraString[64] = { 0 };
+			FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u, pt %d)"), ThreadId, (int32)PSOCompileType);
 
-			TCHAR CrashString[MAX_SPRINTF] = { 0 };
-			FShaderHash VSHash = (Shaders[ShaderStage::Vertex]) ? static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash() : FShaderHash();
-			FShaderHash PSHash = (Shaders[ShaderStage::Pixel]) ? static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash() : FShaderHash();
-			TCHAR VSHashString[MAX_SPRINTF] = { 0 };
-			TCHAR PSHashString[MAX_SPRINTF] = { 0 };
-			HashToString(VSHash, VSHashString);
-			HashToString(PSHash, PSHashString);
-			FCString::Snprintf(CrashString, UE_ARRAY_COUNT(CrashString), TEXT("VS: %s, PS: %s (tid:%d, pt %d)"), VSHashString, PSHashString, tid, (int)PSOCompileType);
-			Writer.AddString(TEXT("VKhashes"), CrashString);
+			FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ExtraString, bIsPrecompileJob);
 		};
 
-	UE_ADD_CRASH_CONTEXT_SCOPE((GbEnableGfxPipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
+	UE_ADD_CRASH_CONTEXT_SCOPE((GEnableGfxPipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
 #endif
 
 	bool bIsPrecompileJob = PSOCompileType != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
@@ -3101,6 +3092,23 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(
 
 	VkResult Result;
 	{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+		// during a crash write out the shader hashes and give the platform's pipeline crash handler an opportunity.
+		const uint32 ThreadId = FPlatformTLS::GetCurrentThreadId();
+		auto AddToCrash = [VulkanShader=(FVulkanShader*)Shader, ThreadId](FCrashContextExtendedWriter& Writer)
+		{
+			constexpr bool bIsPrecompileJob = false;
+			TConstArrayView<FVulkanShader*> ShaderView(&VulkanShader, (int32)1);
+
+			TCHAR ExtraString[64] = { 0 };
+			FCString::Snprintf(ExtraString, UE_ARRAY_COUNT(ExtraString), TEXT("(tid:%u)"), ThreadId);
+
+			FVulkanPlatform::OnCreatePipelineCrash(Writer, ShaderView, ExtraString, bIsPrecompileJob);
+		};
+
+		UE_ADD_CRASH_CONTEXT_SCOPE((GEnableComputePipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
+#endif
+
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanComputePSOCreate);
 		FScopedPipelineCache PipelineCacheShared = GlobalPSOCache.Get(EPipelineCacheAccess::Shared);
 		Result = VulkanRHI::vkCreateComputePipelines(Device->GetHandle(), PipelineCacheShared.Get(), 1, &PipelineInfo, VULKAN_CPU_ALLOCATOR, &Pipeline->Pipeline);
