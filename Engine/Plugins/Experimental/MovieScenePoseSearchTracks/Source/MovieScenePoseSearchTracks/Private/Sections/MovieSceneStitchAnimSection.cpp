@@ -308,6 +308,8 @@ UMovieSceneStitchAnimSection::UMovieSceneStitchAnimSection(const FObjectInitiali
 {
 	BlendType = EMovieSceneBlendType::Absolute;
 
+	Weight.SetDefault(1.f);
+
 	UMovieSceneSequence* OuterSequence = GetTypedOuter<UMovieSceneSequence>();
 
 	if (OuterSequence)
