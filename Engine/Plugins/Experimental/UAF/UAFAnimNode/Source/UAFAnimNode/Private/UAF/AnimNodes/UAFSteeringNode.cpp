@@ -47,33 +47,33 @@ UStruct* FUAFSteeringNode::GetDebugStruct() const
 }
 #endif // UAF_TRACE_ENABLED
 
-void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+void FUAFSteeringNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	// Update Op with bindable values
-	SteeringAnimOp.Alpha = Data->Alpha.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.AnimatedTargetTime = Data->AnimatedTargetTime.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.DisableAdditiveBelowSpeed = Data->DisableAdditiveBelowSpeed.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.DisableSteeringBelowSpeed = Data->DisableSteeringBelowSpeed.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.TargetOrientation = Data->TargetOrientation.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.RootBoneTransform = Data->RootBoneTransform.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.ProceduralTargetTime = Data->ProceduralTargetTime.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.RootMotionAngleThresholdDegrees = Data->RootMotionAngleThresholdDegrees.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.MinScaleRatio = Data->MinScaleRatio.GetValue(GraphContext.GetVariablesOwner());
-	SteeringAnimOp.MaxScaleRatio = Data->MaxScaleRatio.GetValue(GraphContext.GetVariablesOwner());
+	SteeringAnimOp.Alpha = Data->Alpha.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.AnimatedTargetTime = Data->AnimatedTargetTime.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.DisableAdditiveBelowSpeed = Data->DisableAdditiveBelowSpeed.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.DisableSteeringBelowSpeed = Data->DisableSteeringBelowSpeed.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.TargetOrientation = Data->TargetOrientation.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.RootBoneTransform = Data->RootBoneTransform.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.ProceduralTargetTime = Data->ProceduralTargetTime.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.RootMotionAngleThresholdDegrees = Data->RootMotionAngleThresholdDegrees.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.MinScaleRatio = Data->MinScaleRatio.GetValue(Context.GetVariablesOwner());
+	SteeringAnimOp.MaxScaleRatio = Data->MaxScaleRatio.GetValue(Context.GetVariablesOwner());
 	
-	UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Alpha", SteeringAnimOp.Alpha);
-	UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "TargetOrientation", FStructView::Make(SteeringAnimOp.TargetOrientation));
+	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Alpha", SteeringAnimOp.Alpha);
+	UAF_TRACE_ANIMNODE_VALUE(Context, this, "TargetOrientation", FStructView::Make(SteeringAnimOp.TargetOrientation));
 	
-	FUAFAnimNode::PreUpdate(GraphContext);
+	FUAFAnimNode::PreUpdate(Context);
 }
 
-void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+void FUAFSteeringNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(AnimNode_Steering_PostUpdate, FColor::Red);
 
-	FUAFAnimNode::PostUpdate(GraphContext);
+	FUAFAnimNode::PostUpdate(Context);
 
-	SteeringAnimOp.DeltaTime = GraphContext.GetDeltaTime();
+	SteeringAnimOp.DeltaTime = Context.GetDeltaTime();
 
 	if (FUAFAnimNodePtr Child = GetChild())
 	{

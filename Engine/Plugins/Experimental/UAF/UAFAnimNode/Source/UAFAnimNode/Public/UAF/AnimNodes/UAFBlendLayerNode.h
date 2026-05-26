@@ -47,7 +47,7 @@ namespace UE::UAF
 		UE_API explicit FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const TNonNullPtr<const FUAFBlendLayerNodeDesc> InData);
 
 		// FUAFAnimNode impl
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		
 	#if UAF_TRACE_ENABLED

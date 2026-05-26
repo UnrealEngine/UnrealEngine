@@ -77,7 +77,7 @@ struct FUAFInputValueNode : public FUAFAnimNode
 
 	// FUAFAnimNode interface
 	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override { return nullptr; }
-	UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+	UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
 #if UAF_TRACE_ENABLED
 	UE_API virtual FString GetDebugName() const override;

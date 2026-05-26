@@ -33,11 +33,11 @@ namespace UE::UAF
 		}
 	}
 
-	void FUAFSimpleTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFSimpleTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_UAFBasocTransitionNode, FColor::Blue);
 
-		FUAFTimedTransitionNode::PreUpdate(GraphContext);
+		FUAFTimedTransitionNode::PreUpdate(Context);
 		
 		if (!IsComplete())
 		{

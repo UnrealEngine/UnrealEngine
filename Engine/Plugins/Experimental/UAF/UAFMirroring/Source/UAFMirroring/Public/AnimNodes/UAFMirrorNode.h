@@ -63,10 +63,10 @@ namespace UE::UAF
 	{
 	public:
 
-		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& GraphContext, const FUAFMirrorNodeDesc& InData);
+		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData);
 
 		// FUAFAnimNode impl
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 #if UAF_TRACE_ENABLED

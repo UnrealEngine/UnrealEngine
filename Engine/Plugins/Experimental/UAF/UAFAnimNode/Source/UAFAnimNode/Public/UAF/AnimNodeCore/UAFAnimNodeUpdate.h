@@ -175,16 +175,16 @@ namespace UE::UAF
 		uint64 OuterDebugInstanceId = 0;
 #endif
 
-		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 		friend FUAFAnimNode;
 	};
 
 	// Updates the specified animation graph and advances time forward
 	// This populates a list of AnimOps
-	UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+	UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-	UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+	UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 	UE_API void DestroyClusters(FUAFAnimNode& RootNode);
 #endif
 

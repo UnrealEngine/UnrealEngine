@@ -37,7 +37,7 @@ public:
 	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimChooserTable* Chooser, EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant, const TInstancedStruct<FUAFTransitionDesc>* TransitionData = nullptr);
 	UAFCHOOSER_API FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFChooserPlayerNodeDesc* InData);
 
-	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+	UAFCHOOSER_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 	UAFCHOOSER_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 	// helper function for creating an instance from a Chooser.

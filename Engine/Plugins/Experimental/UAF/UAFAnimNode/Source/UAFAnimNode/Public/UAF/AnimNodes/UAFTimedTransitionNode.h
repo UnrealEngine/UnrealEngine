@@ -55,8 +55,8 @@ namespace UE::UAF
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
 		
 		// FUAFAnimNode impl
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		void GetChildTimelines(IUAFAnimNodeTimeline*& TimelineA, IUAFAnimNodeTimeline*& TimelineB);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 

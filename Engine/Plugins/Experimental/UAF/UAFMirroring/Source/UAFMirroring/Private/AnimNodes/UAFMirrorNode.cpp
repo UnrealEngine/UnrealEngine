@@ -34,17 +34,17 @@ namespace UE::UAF
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// FUAFMirrorNode
 
-	FUAFMirrorNode::FUAFMirrorNode(FUAFAnimGraphUpdateContext& GraphContext, const FUAFMirrorNodeDesc& InData)
-		: FUAFModifierAnimNode(GraphContext)
+	FUAFMirrorNode::FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData)
+		: FUAFModifierAnimNode(Context)
 		, Data(&InData)
 	{
-		InitializeAs<FUAFMirrorNode>(GraphContext);
-		InitializeModifier(GraphContext, InData);
+		InitializeAs<FUAFMirrorNode>(Context);
+		InitializeModifier(Context, InData);
 
 		if (Data->MirrorDataTable)
 		{
 			// Setup
-			MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(GraphContext.GetVariablesOwner()));
+			MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(Context.GetVariablesOwner()));
 			MirrorAnimOp.SetMirrorDataTable(Data->MirrorDataTable);
 
 			// Filtering / Channels
@@ -62,17 +62,17 @@ namespace UE::UAF
 		}
 	}
 
-	void FUAFMirrorNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFMirrorNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Mirror_Update, FColor::Cyan);
 
-		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Asset", Data->MirrorDataTable);
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", Data->MirrorDataTable);
 
 		// Channel filters are non-bindable.
-		MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(GraphContext.GetVariablesOwner()));
+		MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(Context.GetVariablesOwner()));
 		MirrorAnimOp.SetMirrorDataTable(Data->MirrorDataTable);
 
-		FUAFModifierAnimNode::PreUpdate(GraphContext);
+		FUAFModifierAnimNode::PreUpdate(Context);
 	}
 
 	void FUAFMirrorNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)

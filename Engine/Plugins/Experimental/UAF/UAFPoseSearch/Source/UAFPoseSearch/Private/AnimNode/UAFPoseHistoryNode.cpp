@@ -252,7 +252,7 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, co
 	}
 }
 
-void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(AnimNode_Update_PoseHistory, FColor::Blue);
 
@@ -266,7 +266,7 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		FTransformTrajectory TransformTrajectory;
 		// probably need a way to get a pointer to trajectory to avoid array copies
-		GraphContext.GetVariablesOwner()->GetVariable(Data->Trajectory, TransformTrajectory);
+		Context.GetVariablesOwner()->GetVariable(Data->Trajectory, TransformTrajectory);
 		PoseHistory->SetTrajectory(TransformTrajectory);
 	}
 
@@ -274,10 +274,10 @@ void FUAFPoseHistoryNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		FPoseHistoryReference Reference;
 		Reference.PoseHistory = PoseHistory;
-		GraphContext.GetVariablesOwner()->SetVariable(Data->PoseHistory, Reference);
+		Context.GetVariablesOwner()->SetVariable(Data->PoseHistory, Reference);
 	}
 
-	PostAnimOp.DeltaTime = GraphContext.GetDeltaTime();
+	PostAnimOp.DeltaTime = Context.GetDeltaTime();
 }
 
 FUAFAnimNodePtr FUAFPoseHistoryNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const

@@ -143,17 +143,17 @@ void FUAFChooserPlayerNode::ChooseNewAnimation(FUAFAnimGraphUpdateContext& Conte
 	}
 }
 
-void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	SCOPED_NAMED_EVENT(AnimNode_ChooserPlayer_Update, FColor::Red);
 
-	UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Asset", Chooser);
+	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", Chooser);
 
 	if (Chooser)
 	{
 		if (!BlendStack->HasValidChild() || EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
 		{
-			ChooseNewAnimation(GraphContext);
+			ChooseNewAnimation(Context);
 		}
 		else if (EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
 		{
@@ -167,7 +167,7 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 				Timeline->GetTimelineState(TimelineState);
 				if (TimelineState.bHasLooped || TimelineState.bHasFinished)
 				{
-					ChooseNewAnimation(GraphContext);
+					ChooseNewAnimation(Context);
 				}
 			}
 		}

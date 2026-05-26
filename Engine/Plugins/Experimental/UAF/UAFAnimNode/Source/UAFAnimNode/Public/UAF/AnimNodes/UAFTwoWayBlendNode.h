@@ -72,8 +72,8 @@ namespace UE::UAF
 	
 	protected:
 		// FUAFAnimNode implementation
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 	
 	private:
 		static constexpr int32 ChildAIndex = 0;

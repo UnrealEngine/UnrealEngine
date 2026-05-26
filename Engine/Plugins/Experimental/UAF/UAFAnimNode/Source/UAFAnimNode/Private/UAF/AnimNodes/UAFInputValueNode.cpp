@@ -109,14 +109,14 @@ FUAFInputValueNode::FUAFInputValueNode(FUAFAnimGraphUpdateContext& Context, cons
 	SetPostAnimOp(&InputValueOp);
 }
 
-void FUAFInputValueNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+void FUAFInputValueNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	// Clear cached pointers each frame, only valid for one evaluation cycle
 	InputValueOp.CachedBundle = nullptr;
 	InputValueOp.CachedLODPose = nullptr;
 	InputValueOp.TargetRefPose = nullptr;
 
-	FUAFAssetInstance* VariablesOwner = GraphContext.GetVariablesOwner();
+	FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 	if (!VariablesOwner || VariableReference.IsNone())
 	{
 		return;

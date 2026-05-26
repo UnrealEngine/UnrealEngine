@@ -52,7 +52,7 @@ namespace UE::UAF
 			EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None);
 
 		// FUAFAnimNode impl
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;

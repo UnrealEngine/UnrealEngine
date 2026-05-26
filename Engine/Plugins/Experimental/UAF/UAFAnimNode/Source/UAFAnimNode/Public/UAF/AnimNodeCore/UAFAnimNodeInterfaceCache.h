@@ -86,7 +86,7 @@ namespace UE::UAF
 		friend FUAFAnimGraphUpdateContext;
 #endif
 
-		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 		friend FUAFAnimNode;
 #endif
 	};

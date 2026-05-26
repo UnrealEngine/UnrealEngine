@@ -150,21 +150,21 @@ namespace UE::UAF
 
 	protected:
 		// Only derived types can construct an anim node
-		explicit FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext);
+		explicit FUAFAnimNode(FUAFAnimGraphUpdateContext& Context);
 
 		// Only a friend or derived type can call the destructor to ensure FUAFAnimNodePtr is used for lifetime management
 		UE_API virtual ~FUAFAnimNode();
 
 		// Initialization function should be called within the constructor of derived types
 		template<class AnimNodeType>
-		void InitializeAs(FUAFAnimGraphUpdateContext& UpdateContext);
+		void InitializeAs(FUAFAnimGraphUpdateContext& Context);
 
 		// Main update entry point for node instances
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
 		// Called during the update pass before children have been queued and traversed
 		// When choosing whether to use PreUpdate or PostUpdate, favor the former when possible
 		// This is 'protected' to ensure that no one attempts to manually update untyped nodes.
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext);
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context);
 
 		// Main update entry point for node instances
 		// This function is responsible for updating topology (e.g. managing children) and advancing time/phase
@@ -172,7 +172,7 @@ namespace UE::UAF
 		// Note that it is not possible to change the PreAnimOp while in PostUpdate as it has already been queued
 		// When choosing whether to use PreUpdate or PostUpdate, favor the former when possible
 		// This is 'protected' to ensure that no one attempts to manually update untyped nodes.
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext);
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context);
 
 		// Adds a new child to this node and returns its index
 		UE_API int32 AddChild(FUAFAnimNodePtr&& Child);
@@ -316,7 +316,7 @@ namespace UE::UAF
 		uint64 DebugInstanceId = 0;
 #endif
 
-		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 		friend FUAFAnimGraphUpdateContext;
 		friend FUAFAnimNodePtr;
 		
@@ -324,7 +324,7 @@ namespace UE::UAF
 		friend class TUAFInlineAnimNode;
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
-		friend UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
+		friend UE_API TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode);
 		friend UE_API void DestroyClusters(FUAFAnimNode& RootNode);
 		friend struct FUAFAnimNodeCluster;
 		friend struct FUAFAnimNodeUpdater;
@@ -348,12 +348,12 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline FUAFAnimNode::FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext)
+	inline FUAFAnimNode::FUAFAnimNode(FUAFAnimGraphUpdateContext& Context)
 	{
 	}
 
 	template<class AnimNodeType>
-	inline void FUAFAnimNode::InitializeAs(FUAFAnimGraphUpdateContext& UpdateContext)
+	inline void FUAFAnimNode::InitializeAs(FUAFAnimGraphUpdateContext& Context)
 	{
 #if DO_CHECK
 		checkf(PreUpdateCounter == 0, TEXT("InitializeAs(..) can only be called during node construction."));
@@ -373,7 +373,7 @@ namespace UE::UAF
 
 		if (bHasAddReferencedObjects)
 		{
-			UpdateContext.GetGCReferences().RegisterWithGC(this, &AnimNodeType::AddReferencedObjects);
+			Context.GetGCReferences().RegisterWithGC(this, &AnimNodeType::AddReferencedObjects);
 		}
 	}
 
@@ -604,11 +604,11 @@ namespace UE::UAF
 	}
 
 	template<class AnimNodeType, typename... ArgTypes>
-	inline FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& UpdateContext, ArgTypes&&... Args)
+	inline FUAFAnimNodePtr MakeAnimNode(FUAFAnimGraphUpdateContext& Context, ArgTypes&&... Args)
 	{
 		// No need to increment the reference, it initializes to 1 already for us
 		constexpr bool bAddRef = false;
-		return FUAFAnimNodePtr(new AnimNodeType(UpdateContext, Forward<ArgTypes>(Args)...), bAddRef);
+		return FUAFAnimNodePtr(new AnimNodeType(Context, Forward<ArgTypes>(Args)...), bAddRef);
 	}
 
 	template<class InterfaceType>

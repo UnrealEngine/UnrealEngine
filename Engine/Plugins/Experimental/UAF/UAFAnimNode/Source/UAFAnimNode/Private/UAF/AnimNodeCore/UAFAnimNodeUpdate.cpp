@@ -201,7 +201,7 @@ namespace UE::UAF
 	}
 #endif
 
-	TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
+	TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode)
 	{
 		using namespace Private;
 
@@ -233,18 +233,18 @@ namespace UE::UAF
 				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
 #endif
 
-				UAF_TRACE_ANIMNODE(UpdateContext, CurrentNode);
+				UAF_TRACE_ANIMNODE(Context, CurrentNode);
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 				// Append our interface caches before we update, that way if we trigger a topology change
 				// before we use our cached queries, they'll be invalidated
-				UpdateContext.NumInterfaceCacheStack.Add(UpdateContext.InterfaceCaches.Num());
+				Context.NumInterfaceCacheStack.Add(Context.InterfaceCaches.Num());
 
 				if (FUAFAnimNodeInterfaceCache* Cache = CurrentNode->FirstInterfaceCache)
 				{
 					do
 					{
-						UpdateContext.InterfaceCaches.Add(Cache);
+						Context.InterfaceCaches.Add(Cache);
 
 						Cache = Cache->NextCachedInterface;
 					} while (Cache != nullptr);
@@ -256,19 +256,19 @@ namespace UE::UAF
 #endif
 				
 				// Call PreUpdate before our children have the chance to update
-				CurrentNode->PreUpdate(UpdateContext);
+				CurrentNode->PreUpdate(Context);
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
 				CurrentNode->ValidateInterfaceCaches();
 
-				for (FUAFAnimNodeInterfaceCache* Cache : UpdateContext.InterfaceCaches)
+				for (FUAFAnimNodeInterfaceCache* Cache : Context.InterfaceCaches)
 				{
 					checkf(Cache->InterfacePtr == Cache->TargetNode->FindInterfaceImpl(Cache->InterfaceId, Cache->SearchMode), TEXT("Interface query no longer points to the correct value; it should have been invalidated."));
 				}
 #endif
 
 #if DO_CHECK
-				CurrentNode->PreUpdateCounter = UpdateContext.GetUpdateCounter();
+				CurrentNode->PreUpdateCounter = Context.GetUpdateCounter();
 #endif
 
 				// Append the AnimOps that need to execute before those of our children
@@ -331,14 +331,14 @@ namespace UE::UAF
 #endif
 
 				// We've already visited this node once, time to post-update
-				CurrentNode->PostUpdate(UpdateContext);
+				CurrentNode->PostUpdate(Context);
 				
 				// Trace timeline data as node values if this node implements IUAFAnimNodeTimeline
-				UAF_TRACE_TIMELINE_STATE(UpdateContext, CurrentNode);
+				UAF_TRACE_TIMELINE_STATE(Context, CurrentNode);
 
 #if DO_CHECK
 				checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
-				CurrentNode->PostUpdateCounter = UpdateContext.GetUpdateCounter();
+				CurrentNode->PostUpdateCounter = Context.GetUpdateCounter();
 				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
 #endif
 
@@ -357,13 +357,13 @@ namespace UE::UAF
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 				// Trim our interface caches
-				const uint32 NumInterfaceCaches = UpdateContext.NumInterfaceCacheStack.Pop(EAllowShrinking::No);
-				UpdateContext.InterfaceCaches.SetNum(NumInterfaceCaches, EAllowShrinking::No);
+				const uint32 NumInterfaceCaches = Context.NumInterfaceCacheStack.Pop(EAllowShrinking::No);
+				Context.InterfaceCaches.SetNum(NumInterfaceCaches, EAllowShrinking::No);
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING_DEBUG
 				CurrentNode->ValidateInterfaceCaches();
 
-				for (FUAFAnimNodeInterfaceCache* Cache : UpdateContext.InterfaceCaches)
+				for (FUAFAnimNodeInterfaceCache* Cache : Context.InterfaceCaches)
 				{
 					checkf(Cache->InterfacePtr == Cache->TargetNode->FindInterfaceImpl(Cache->InterfaceId, Cache->SearchMode), TEXT("Interface query no longer points to the correct value; it should have been invalidated."));
 				}
@@ -873,7 +873,7 @@ namespace UE::UAF
 		}
 	};
 
-	TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode)
+	TArray<FUAFAnimOp*> UpdateGraphWithClusters(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode& RootNode)
 	{
 		using namespace Private;
 
@@ -903,7 +903,7 @@ namespace UE::UAF
 			RootEntry = FUAFUpdateTraversalEntry(&RootNode, EUAFUpdateStep::PreUpdate);
 		}
 
-		FUAFUpdateTraversalContext TraversalContext(MemStack, UpdateContext, AnimOps);
+		FUAFUpdateTraversalContext TraversalContext(MemStack, Context, AnimOps);
 		TraversalContext.NodesPendingUpdateStackTop = &RootEntry;
 
 		// Process every node twice: pre-update and post-update

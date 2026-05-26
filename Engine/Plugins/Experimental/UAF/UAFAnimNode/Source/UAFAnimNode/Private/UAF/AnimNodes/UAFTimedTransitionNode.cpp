@@ -97,13 +97,13 @@ namespace UE::UAF
 		return Target;
 	}
 
-	void FUAFTimedTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFTimedTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_UAFBasocTransitionNode, FColor::Blue);
 
 		if (!IsComplete())
 		{
-			TimeRemaining -= GraphContext.GetDeltaTime();
+			TimeRemaining -= Context.GetDeltaTime();
 
 			if (TimeRemaining <= 0.0f)
 			{
@@ -149,16 +149,16 @@ namespace UE::UAF
 				if (PhaseSync == EUAFTimedTransitionPhaseSync::Continuous && TargetWeight < 1.0f)
 				{
 					float TargetPhase;
-					if (!GraphContext.GetTargetPhase(TargetPhase)) //  if TargetPhase is already set, a parent node is driving sync, and we don't have to
+					if (!Context.GetTargetPhase(TargetPhase)) //  if TargetPhase is already set, a parent node is driving sync, and we don't have to
 					{
-						ComputePhaseVelocity(GraphContext.GetDeltaTime());						
-						TimelineState.CurrentPhase += TimelineState.PhaseVelocity * GraphContext.GetDeltaTime();
-						GraphContext.SetTargetPhase(TimelineState.CurrentPhase);
+						ComputePhaseVelocity(Context.GetDeltaTime());						
+						TimelineState.CurrentPhase += TimelineState.PhaseVelocity * Context.GetDeltaTime();
+						Context.SetTargetPhase(TimelineState.CurrentPhase);
 						bPushedTargetPhase = true;
 					}
 				}
 
-				UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "TransitionTargetWeight", TargetWeight);
+				UAF_TRACE_ANIMNODE_VALUE(Context, this, "TransitionTargetWeight", TargetWeight);
 			}
 		}
 		else

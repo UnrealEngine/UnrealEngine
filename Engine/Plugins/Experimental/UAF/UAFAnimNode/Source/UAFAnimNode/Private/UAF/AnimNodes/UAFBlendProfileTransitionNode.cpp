@@ -41,11 +41,11 @@ namespace UE::UAF
 		SetPostAnimOp(&BlendAnimOp);
 	}
 
-	void FUAFBlendProfileTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFBlendProfileTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_UAFProfileTransitionNode, FColor::Blue);
 
-		FUAFTimedTransitionNode::PreUpdate(GraphContext);
+		FUAFTimedTransitionNode::PreUpdate(Context);
 		
 		if (!IsComplete())
 		{

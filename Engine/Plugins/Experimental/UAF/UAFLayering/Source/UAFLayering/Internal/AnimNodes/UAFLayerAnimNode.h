@@ -50,8 +50,8 @@ namespace UE::UAF::Layering
 	{
 	public:
 		UE_API FUAFLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		
 		UE_API virtual void ResetBlendState() override;
@@ -76,7 +76,7 @@ namespace UE::UAF::Layering
 	{
 	public:
 		UE_API FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
 	private:
@@ -88,7 +88,7 @@ namespace UE::UAF::Layering
 	{
 	public:
 		UE_API FUAFBlendPerValueLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
 	private:
@@ -100,7 +100,7 @@ namespace UE::UAF::Layering
 	{
 	public:
 		UE_API FUAFAdditiveLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
 	private:

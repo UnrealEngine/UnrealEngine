@@ -38,9 +38,9 @@ namespace UE::UAF::Layering
 		InitializeModifier(Context, InLayerData.ContentNodeDesc);
 	}
 
-	void FUAFLayerAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFLayerAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFModifierAnimNode::PreUpdate(GraphContext);
+		FUAFModifierAnimNode::PreUpdate(Context);
 		
 		// Update child node based on blend state
 		if (HasChild())
@@ -56,15 +56,15 @@ namespace UE::UAF::Layering
 		}
 	}
 
-	void FUAFLayerAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFLayerAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFModifierAnimNode::PostUpdate(GraphContext);
+		FUAFModifierAnimNode::PostUpdate(Context);
 		
 		// Evaluate bindings and update instance data 
-		FUAFLayeringUtils::UpdateLayerBlendData(LayerBlendInstanceData, LayerDesc.LayerProperties, GraphContext.GetVariablesOwner());
+		FUAFLayeringUtils::UpdateLayerBlendData(LayerBlendInstanceData, LayerDesc.LayerProperties, Context.GetVariablesOwner());
 		
 		// Update the layer blend after instance data has been updated based on bindings 
-		LayerBlendInstanceData.AlphaBlend.Update(GraphContext.GetDeltaTime());
+		LayerBlendInstanceData.AlphaBlend.Update(Context.GetDeltaTime());
 		
 		// Update the cached effective layer weight post blend update 
 		LayerBlendInstanceData.EffectiveLayerWeight = LayerBlendInstanceData.AlphaBlend.GetBlendedValue();
@@ -116,9 +116,9 @@ namespace UE::UAF::Layering
 		}
 	}
 	
-	void FUAFBlendLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFBlendLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFLayerAnimNode::PostUpdate(GraphContext);
+		FUAFLayerAnimNode::PostUpdate(Context);
 		
 		// BlendOp properties are updated in PostUpdate instead of PreUpdate because there is an expectation that a layers content child
 		// can modify the layers blend data and have it affect the outcome within the same frame (e.g. set layer weight)
@@ -143,13 +143,13 @@ namespace UE::UAF::Layering
 		}
 	}
 
-	void FUAFBlendPerValueLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFBlendPerValueLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFLayerAnimNode::PostUpdate(GraphContext);
+		FUAFLayerAnimNode::PostUpdate(Context);
 		
 		// BlendOp properties are updated in PostUpdate instead of PreUpdate because there is an expectation that a layers content child
 		// can modify the layers blend data and have it affect the outcome within the same frame (e.g. updating the used blend mask)
-		UUAFBlendMask* BlendMask = LayerDesc.LayerProperties.BlendMask.GetValue<UUAFBlendMask>(GraphContext.GetVariablesOwner());
+		UUAFBlendMask* BlendMask = LayerDesc.LayerProperties.BlendMask.GetValue<UUAFBlendMask>(Context.GetVariablesOwner());
 		BlendOp.SetLinearWeightB(LayerBlendInstanceData.EffectiveLayerWeight);
 		BlendOp.SetBlendMask(BlendMask);
 	}
@@ -172,13 +172,13 @@ namespace UE::UAF::Layering
 		}
 	}
 	
-	void FUAFAdditiveLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFAdditiveLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFLayerAnimNode::PostUpdate(GraphContext);
+		FUAFLayerAnimNode::PostUpdate(Context);
 		
 		// BlendOp properties are updated in PostUpdate instead of PreUpdate because there is an expectation that a layers content child
 		// can modify the layers blend data and have it affect the outcome within the same frame (e.g. updating the used blend mask)
-		UUAFBlendMask* BlendMask = LayerDesc.LayerProperties.BlendMask.GetValue<UUAFBlendMask>(GraphContext.GetVariablesOwner());
+		UUAFBlendMask* BlendMask = LayerDesc.LayerProperties.BlendMask.GetValue<UUAFBlendMask>(Context.GetVariablesOwner());
 		AdditiveOp.SetAdditiveWeight(LayerBlendInstanceData.EffectiveLayerWeight);
 		AdditiveOp.SetBlendMask(BlendMask);
 	}

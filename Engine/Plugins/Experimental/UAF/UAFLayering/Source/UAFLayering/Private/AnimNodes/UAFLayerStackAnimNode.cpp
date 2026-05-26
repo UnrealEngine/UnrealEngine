@@ -75,11 +75,11 @@ namespace UE::UAF::Layering
 		}
 	}
 	
-	void FUAFLayerStackNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFLayerStackNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFAnimNode::PreUpdate(GraphContext);
+		FUAFAnimNode::PreUpdate(Context);
 		
-		FUAFAssetInstance* VariablesOwner = GraphContext.GetVariablesOwner();
+		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
 		for (int32 SlotIndex = 0; SlotIndex < LayerStateTracker.Num(); ++SlotIndex)
 		{
 			FUAFLayerSlot& Slot = LayerStateTracker[SlotIndex];
@@ -108,7 +108,7 @@ namespace UE::UAF::Layering
 				{
 					if (const bool bShouldBeActive = LayerConfig.LayerNodeDescs[SlotIndex]->LayerProperties.LayerEnabled.GetValue(VariablesOwner))
 					{
-						FUAFAnimNodePtr LayerChild = LayerConfig.LayerNodeDescs[SlotIndex]->CreateInstance(GraphContext);
+						FUAFAnimNodePtr LayerChild = LayerConfig.LayerNodeDescs[SlotIndex]->CreateInstance(Context);
 						SetChildAt(Slot.ChildIndex, LayerChild);
 						Slot.bActive = true;
 						

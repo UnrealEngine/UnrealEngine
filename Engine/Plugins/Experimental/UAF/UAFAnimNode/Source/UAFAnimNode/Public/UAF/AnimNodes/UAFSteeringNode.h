@@ -64,8 +64,8 @@ class FUAFSteeringNode : public FUAFModifierAnimNode
 public:
 	UE_API FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FUAFSteeringNodeDesc& InData);
 
-	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-	virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+	virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+	virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
 #if UAF_TRACE_ENABLED
 	virtual FString GetDebugName() const override;

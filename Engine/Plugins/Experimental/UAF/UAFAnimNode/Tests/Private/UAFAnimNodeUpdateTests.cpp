@@ -124,14 +124,14 @@ namespace UE::UAF::UpdateGraphTests
 	class FTestNode : public FUAFAnimNode
 	{
 	public:
-		FTestNode(FUAFAnimGraphUpdateContext& UpdateContext, int32 InNodeId, FNodeTrace& InTrace)
-			: FUAFAnimNode(UpdateContext)
+		FTestNode(FUAFAnimGraphUpdateContext& Context, int32 InNodeId, FNodeTrace& InTrace)
+			: FUAFAnimNode(Context)
 			, PreOp(ForceInit)
 			, PostOp(ForceInit)
 			, NodeId(InNodeId)
 			, Trace(&InTrace)
 		{
-			InitializeAs<FTestNode>(UpdateContext);
+			InitializeAs<FTestNode>(Context);
 
 			// All test nodes default to producing both a Pre and a Post AnimOp.
 			// This also satisfies the "leaf nodes must have a PostAnimOp" invariant.
@@ -159,12 +159,12 @@ namespace UE::UAF::UpdateGraphTests
 		FNodeTrace* Trace = nullptr;
 
 	protected:
-		virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
 		{
 			Trace->Visits.Add({ NodeId, TEXT("Pre"), IsBlendingOut(), IsNewlyRelevant() });
 		}
 
-		virtual void PostUpdate(FUAFAnimGraphUpdateContext& GraphContext) override
+		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override
 		{
 			Trace->Visits.Add({ NodeId, TEXT("Post"), IsBlendingOut(), IsNewlyRelevant() });
 		}
@@ -175,12 +175,12 @@ namespace UE::UAF::UpdateGraphTests
 	class FTestInterfaceNode : public FUAFAnimNode, public FTestInterface
 	{
 	public:
-		FTestInterfaceNode(FUAFAnimGraphUpdateContext& UpdateContext, int32 InTag)
-			: FUAFAnimNode(UpdateContext)
+		FTestInterfaceNode(FUAFAnimGraphUpdateContext& Context, int32 InTag)
+			: FUAFAnimNode(Context)
 			, PostOp(ForceInit)
 			, Tag(InTag)
 		{
-			InitializeAs<FTestInterfaceNode>(UpdateContext);
+			InitializeAs<FTestInterfaceNode>(Context);
 			// Leaf nodes must have a PostAnimOp
 			SetPostAnimOp(&PostOp);
 		}

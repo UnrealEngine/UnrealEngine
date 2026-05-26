@@ -297,12 +297,12 @@ namespace UE::UAF
 		return nullptr;
 	}
 
-	void FUAFAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
 	}
 
-	void FUAFAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
 	}

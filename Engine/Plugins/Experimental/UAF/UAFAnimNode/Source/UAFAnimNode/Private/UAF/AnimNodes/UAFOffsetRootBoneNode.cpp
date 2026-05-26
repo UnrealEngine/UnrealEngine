@@ -41,12 +41,12 @@ UStruct* FUAFOffsetRootBoneNode::GetDebugStruct() const
 }
 #endif // UAF_TRACE_ENABLED
 
-void FUAFOffsetRootBoneNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+void FUAFOffsetRootBoneNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
-	OffsetRootBoneAnimOp.DeltaTime = GraphContext.GetDeltaTime();
+	OffsetRootBoneAnimOp.DeltaTime = Context.GetDeltaTime();
 
 	// Resolve bindable values
-	FUAFAssetInstance* VarOwner = GraphContext.GetVariablesOwner();
+	FUAFAssetInstance* VarOwner = Context.GetVariablesOwner();
 	OffsetRootBoneAnimOp.Alpha = Data->Alpha.GetValue(VarOwner);
 	OffsetRootBoneAnimOp.MeshComponentTransformWorld = Data->MeshComponentTransformWorld.GetValue(VarOwner);
 	OffsetRootBoneAnimOp.TranslationMode = Data->TranslationMode.GetValue<EUAFOffsetRootBoneNodeMode>(VarOwner);
@@ -58,7 +58,7 @@ void FUAFOffsetRootBoneNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	OffsetRootBoneAnimOp.bOnGround = Data->bOnGround.GetValue(VarOwner);
 	OffsetRootBoneAnimOp.AnimatedGroundNormal = Data->AnimatedGroundNormal.GetValue(VarOwner);
 	
-	FUAFAnimNode::PreUpdate(GraphContext);
+	FUAFAnimNode::PreUpdate(Context);
 }
 
 } // namespace UE::UAF

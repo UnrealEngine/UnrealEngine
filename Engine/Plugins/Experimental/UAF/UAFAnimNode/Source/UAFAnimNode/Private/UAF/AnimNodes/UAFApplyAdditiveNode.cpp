@@ -55,15 +55,15 @@ namespace UE::UAF
 	
 	}
 	
-	void FUAFApplyAdditiveNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFApplyAdditiveNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFAnimNode::PreUpdate(GraphContext);
+		FUAFAnimNode::PreUpdate(Context);
 
 		if (const FUAFAnimNodePtr Base = GetChildAt(BaseChildIndex))
 		{
 			if (const FUAFAnimNodePtr Additive = GetChildAt(AdditiveChildIndex))
 			{
-				const float ActiveAdditiveWeight = Data.AdditiveWeight.GetValue(GraphContext.GetVariablesOwner());
+				const float ActiveAdditiveWeight = Data.AdditiveWeight.GetValue(Context.GetVariablesOwner());
 				
 				// Update relevant values for our AnimOp
 				AdditiveAnimOp.SetAdditiveWeight(ActiveAdditiveWeight);

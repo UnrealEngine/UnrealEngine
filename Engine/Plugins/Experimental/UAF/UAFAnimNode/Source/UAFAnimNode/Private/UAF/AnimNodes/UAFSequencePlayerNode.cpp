@@ -92,15 +92,15 @@ namespace UE::UAF
 		}
 	}
 
-	void FUAFSequencePlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
+	void FUAFSequencePlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_SequenceController, FColor::Green);
 
-		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Asset", DecompressAnimOp.GetAnimSequence());
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Asset", DecompressAnimOp.GetAnimSequence());
 
-		float DeltaTime = GraphContext.GetDeltaTime();
+		float DeltaTime = Context.GetDeltaTime();
 		float TargetPhase;
-		if (GraphContext.GetTargetPhase(TargetPhase))
+		if (Context.GetTargetPhase(TargetPhase))
 		{
 			if (SyncData)
 			{
@@ -166,7 +166,7 @@ namespace UE::UAF
 			}
 		}
 		
-		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "DeltaTime", DeltaTime);
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "DeltaTime", DeltaTime);
 	}
 
 	void* FUAFSequencePlayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
