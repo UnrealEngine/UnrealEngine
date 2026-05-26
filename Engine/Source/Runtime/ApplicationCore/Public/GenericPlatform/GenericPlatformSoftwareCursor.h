@@ -46,6 +46,8 @@ private:
 	EMouseCursor::Type CurrentType;
 	FVector2D CurrentPosition;
 	FIntRect CursorClipRect;
+	
+protected:
 	bool bShow;
 };
 
