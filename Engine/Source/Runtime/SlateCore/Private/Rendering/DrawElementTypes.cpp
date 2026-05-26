@@ -41,9 +41,18 @@ static FAutoConsoleVariableRef CVarApplyDisabledEffectOnWidgets(
 
 static bool IsResourceObjectValid(UObject*& InObject)
 {
-	if (InObject != nullptr && (!IsValidChecked(InObject) || InObject->IsUnreachable() || InObject->HasAnyFlags(RF_BeginDestroyed)))
+	if (InObject == nullptr)
 	{
-		UE_LOGF(LogSlate, Warning, "Attempted to access resource for %ls which is pending kill, unreachable or pending destroy", *InObject->GetName());
+		return true;
+	}
+
+	// Catch GC'd-but-not-yet-collected UObjects via the engine's standard flag/state checks.
+	// NOTE: these still dereference InObject (to read flags / internal index), so they do NOT survive
+	// a fully freed/unmapped backing page. Such case must be fixed upstream by ensuring the FSlateBrush isn't dangling.
+	if (!IsValidChecked(InObject) || InObject->IsUnreachable() || InObject->HasAnyFlags(RF_BeginDestroyed))
+	{
+		UE_LOGF(LogSlate, Warning, "[%ls] Attempted to access resource for %ls which is pending kill, unreachable or pending destroy - Platform=%ls",
+			ANSI_TO_TCHAR(__FUNCTION__), *InObject->GetName(), ANSI_TO_TCHAR(FPlatformProperties::PlatformName()));
 		return false;
 	}
 
