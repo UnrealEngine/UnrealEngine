@@ -51,14 +51,14 @@ namespace PCGPropertyAccessor
 			{
 				for (int32 i = 0; i < InContainerKeys.Num(); ++i)
 				{
-					InContainerKeys[i] = ObjectProperty->GetObjectPropertyValue_InContainer(InContainerKeys[i]);
+					InContainerKeys[i] = InContainerKeys[i] ? ObjectProperty->GetObjectPropertyValue_InContainer(InContainerKeys[i]) : nullptr;
 				}
 			}
 			else
 			{
 				for (int32 i = 0; i < InContainerKeys.Num(); ++i)
 				{
-					InContainerKeys[i] = Property->ContainerPtrToValuePtr<void>(InContainerKeys[i]);
+					InContainerKeys[i] = InContainerKeys[i] ? Property->ContainerPtrToValuePtr<void>(InContainerKeys[i]) : nullptr;
 				}
 			}
 		}
@@ -79,7 +79,7 @@ namespace PCGPropertyAccessor
 
 		for (int32 i = 0; i < OutValues.Num(); ++i)
 		{
-			OutValues[i] = Getter(ContainerKeys[i]);
+			OutValues[i] = ContainerKeys[i] ? Getter(ContainerKeys[i]) : PCG::Private::MetadataTraits<T>::ZeroValue();
 		}
 
 		return true;
@@ -100,7 +100,10 @@ namespace PCGPropertyAccessor
 
 		for (int32 i = 0; i < InValues.Num(); ++i)
 		{
-			Setter(ContainerKeys[i], InValues[i]);
+			if (ContainerKeys[i])
+			{
+				Setter(ContainerKeys[i], InValues[i]);
+			}
 		}
 
 		return true;

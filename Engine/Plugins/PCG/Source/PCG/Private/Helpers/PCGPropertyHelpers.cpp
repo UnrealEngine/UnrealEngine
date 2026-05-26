@@ -556,6 +556,13 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 		{
 			ElementAddresses = MakeArrayView(Containers);
 		}
+		
+		// Validation that we have no null pointers
+		if (Algo::AnyOf(ElementAddresses, [](const void* Addr) { return Addr == nullptr; }))
+		{
+			PCGLog::LogErrorOnGraph(LOCTEXT("NullPtrContainer", "Some resolved objects were not assigned (null pointers), some results are discarded"), OptionalContext);
+			return nullptr;
+		}
 
 		if (!ParamData)
 		{

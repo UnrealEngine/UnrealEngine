@@ -19,6 +19,9 @@
 //  - ObjectBroadcast::Array:              Same broadcast pairs but on array-container slots, exercising element-wise conversion
 //  - ObjectBadRelation:                   IsCompatible gate rejects Set/Get when the read class is not a subclass of the write class
 //                                         (UObject into AActor, Base into Derived, Class metaclass mismatch)
+//  - NullObjectInChain:                   FPCGPropertyGenericAccessor rejects Get/SetRange when the property chain traverses
+//                                         a null TObjectPtr hop (all-null and one-null-in-the-middle), and round-trips correctly
+//                                         when every hop resolves
 //
 // Types covered by Basic:
 //  Double, FVector, FString, FPCGPoint, TArray<double>, TArray<FPCGPoint>,
@@ -645,5 +648,135 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accesso
 
 		TObjectPtr<UClass> Value = UObject::StaticClass();
 		REQUIRE_FALSE(Fixture->Accessor->Set<TObjectPtr<UClass>>(Value, *Fixture->Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+	}
+}
+
+// Tests the null-pointer guards added for property chains that traverse a null TObjectPtr.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accessors::Properties::NullObjectInChain", "[PCG][Properties]")
+{
+	constexpr int32 NumInstances = 8;
+
+	const FProperty* InnerObjectProperty = UPCGPropertyAccessorTestsOuterObject::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(UPCGPropertyAccessorTestsOuterObject, InnerObject));
+	REQUIRE(InnerObjectProperty);
+	REQUIRE(CastField<FObjectProperty>(InnerObjectProperty) != nullptr);
+
+	const FProperty* ValueProperty = UPCGPropertyAccessorTestsInnerObject::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(UPCGPropertyAccessorTestsInnerObject, Value));
+	REQUIRE(ValueProperty);
+
+	TArray<UPCGPropertyAccessorTestsOuterObject*> Instances;
+	TArray<void*> InstancesMemory;
+	Instances.Reserve(NumInstances);
+	InstancesMemory.Reserve(NumInstances);
+
+	for (int32 i = 0; i < NumInstances; ++i)
+	{
+		UPCGPropertyAccessorTestsOuterObject* Outer = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsOuterObject>(GetContext());
+		REQUIRE(Outer);
+		// Sanity: the outer starts with a null inner so resolving the chain produces a null container address.
+		REQUIRE(Outer->InnerObject == nullptr);
+		Instances.Add(Outer);
+		InstancesMemory.Add(Outer);
+	}
+
+	// Property chain order is [outer-hop, ..., leaf]: first hop is OuterObject::InnerObject (FObjectProperty),
+	// leaf is InnerObject::Value. Constructing through FPCGPropertyGenericAccessor exercises the GetRangeVirtual/
+	// SetRangeVirtual code path that contains the new null-pointer guard.
+	FPCGPropertyGenericAccessor Accessor(ValueProperty, {InnerObjectProperty});
+	FPCGAttributeAccessorKeysGenericPtrs Keys(InstancesMemory);
+
+	SECTION("GetRange with all-null inner objects fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+		TArray<double> ReadValues;
+		ReadValues.SetNum(NumInstances);
+		REQUIRE_FALSE(Accessor.GetRange<double>(ReadValues, /*Index=*/0, Keys));
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+		REQUIRE(LogCapture.NbMessageReceived[ELogVerbosity::Error] >= 1);
+	}
+
+	SECTION("SetRange with all-null inner objects fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+		TArray<double> ValuesToWrite;
+		ValuesToWrite.Init(1.0, NumInstances);
+		REQUIRE_FALSE(Accessor.SetRange<double>(ValuesToWrite, /*Index=*/0, Keys));
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+		REQUIRE(LogCapture.NbMessageReceived[ELogVerbosity::Error] >= 1);
+	}
+
+	SECTION("GetRange with a single null inner object in the middle fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+
+		// Populate every instance except one so the range is otherwise fully resolvable.
+		constexpr int32 NullIndex = NumInstances / 2;
+		for (int32 i = 0; i < NumInstances; ++i)
+		{
+			if (i != NullIndex)
+			{
+				Instances[i]->InnerObject = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsInnerObject>(GetContext());
+				REQUIRE(Instances[i]->InnerObject);
+			}
+		}
+
+		TArray<double> ReadValues;
+		ReadValues.SetNum(NumInstances);
+		REQUIRE_FALSE(Accessor.GetRange<double>(ReadValues, /*Index=*/0, Keys));
+		
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+		REQUIRE(LogCapture.NbMessageReceived[ELogVerbosity::Error] >= 1);
+	}
+
+	SECTION("SetRange with a single null inner object in the middle fails")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+		
+		constexpr int32 NullIndex = NumInstances / 2;
+		for (int32 i = 0; i < NumInstances; ++i)
+		{
+			if (i != NullIndex)
+			{
+				Instances[i]->InnerObject = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsInnerObject>(GetContext());
+				REQUIRE(Instances[i]->InnerObject);
+			}
+		}
+
+		TArray<double> ValuesToWrite;
+		ValuesToWrite.Init(1.0, NumInstances);
+		REQUIRE_FALSE(Accessor.SetRange<double>(ValuesToWrite, /*Index=*/0, Keys));
+		
+		REQUIRE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+		REQUIRE(LogCapture.NbMessageReceived[ELogVerbosity::Error] >= 1);
+	}
+
+	SECTION("Round-trip on a fully resolved chain still works (baseline)")
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bInSuppressErrors=*/true);
+		
+		// Confirms the new guard does not interfere when every chain hop resolves successfully.
+		for (int32 i = 0; i < NumInstances; ++i)
+		{
+			Instances[i]->InnerObject = FPCGContext::NewObject_AnyThread<UPCGPropertyAccessorTestsInnerObject>(GetContext());
+			REQUIRE(Instances[i]->InnerObject);
+		}
+
+		TArray<double> ValuesToWrite;
+		ValuesToWrite.Reserve(NumInstances);
+		for (int32 i = 0; i < NumInstances; ++i)
+		{
+			ValuesToWrite.Add(static_cast<double>(i) + 0.5);
+		}
+
+		REQUIRE(Accessor.SetRange<double>(ValuesToWrite, /*Index=*/0, Keys));
+
+		TArray<double> ReadValues;
+		ReadValues.SetNum(NumInstances);
+		REQUIRE(Accessor.GetRange<double>(ReadValues, /*Index=*/0, Keys));
+
+		CHECK_THAT(ValuesToWrite, Catch::Matchers::RangeEquals(ReadValues, [](const double a, const double b) { return FMath::IsNearlyEqual(a, b); }));
+		
+		REQUIRE_FALSE(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
 	}
 }

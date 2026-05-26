@@ -42,3 +42,25 @@ class UPCGPropertyAccessorTestsDerivedObject : public UPCGPropertyAccessorTestsB
 {
 	GENERATED_BODY()
 };
+
+/** Leaf object used by null-object-in-chain tests: the chain reads/writes this Value through the outer's TObjectPtr hop. */
+UCLASS(BlueprintInternalUseOnly)
+class UPCGPropertyAccessorTestsInnerObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	double Value = 0.0;
+};
+
+/** Outer object whose InnerObject is intentionally left null in the null-object-in-chain tests, so resolving the chain to Value yields a null container address. */
+UCLASS(BlueprintInternalUseOnly)
+class UPCGPropertyAccessorTestsOuterObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<UPCGPropertyAccessorTestsInnerObject> InnerObject = nullptr;
+};
