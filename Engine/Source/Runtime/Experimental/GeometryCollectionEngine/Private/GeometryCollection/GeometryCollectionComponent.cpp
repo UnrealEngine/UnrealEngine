@@ -152,6 +152,12 @@ FAutoConsoleVariableRef CVarChaosGCDestroyProxyOnSetSimulatePhysicsFalse(TEXT("p
 bool bGeometryCollectionRemoveOnBreakDecayFix = true;
 FAutoConsoleVariableRef CVarGeometryCollectionRemoveOnBreakDecayFix(TEXT("p.Chaos.GC.RemoveOnBreakDecayFix"), bGeometryCollectionRemoveOnBreakDecayFix, TEXT("When true, fix the issue causing a remove on break cluster crumbling with simulating children from disappearing for several frames"));
 
+bool bUpdateProxyWorldTransformWhenSkippingPhysicsUpdate = true;
+FAutoConsoleVariableRef CVarUpdateProxyWorldTransformWhenSkippingPhysicsUpdate(
+	TEXT("p.Chaos.GC.UpdateProxyWorldTransformWhenSkippingPhysicsUpdate"), 
+	bUpdateProxyWorldTransformWhenSkippingPhysicsUpdate, 
+	TEXT("When true, bSkipPhysicsUpdate is true in OnUpdateTransform, the physics proxy will be requested to update it's world transform data internally - this fix issues when bUpdateComponentTransformToRootBone is enabled"));
+
 DEFINE_LOG_CATEGORY_STATIC(UGCC_LOG, Error, All);
 DEFINE_LOG_CATEGORY_STATIC(LogGeometryCollectionComponent, Warning, All);
 
@@ -3376,9 +3382,22 @@ void UGeometryCollectionComponent::OnUpdateTransform(EUpdateTransformFlags Updat
 	Super::OnUpdateTransform(UpdateTransformFlags | EUpdateTransformFlags::SkipPhysicsUpdate, Teleport);
 
 	const bool bSkipPhysicsUpdate = ((UpdateTransformFlags & EUpdateTransformFlags::SkipPhysicsUpdate) == EUpdateTransformFlags::SkipPhysicsUpdate);
-	if (!bSkipPhysicsUpdate && PhysicsProxy)
+	if (PhysicsProxy)
 	{
-		PhysicsProxy->SetWorldTransform_External(GetComponentTransform());
+		// Even when skipping the physics push, keep the proxy's cached world transforms in sync
+		// with the actual component transform - the rebase that turns particle world XR into
+		// component-local transforms depends on them being accurate.
+		if (bSkipPhysicsUpdate)
+		{
+			if (bUpdateProxyWorldTransformWhenSkippingPhysicsUpdate)
+			{
+				PhysicsProxy->UpdateWorldTransformCaches_External(GetComponentTransform());
+			}
+		}
+		else
+		{
+			PhysicsProxy->SetWorldTransform_External(GetComponentTransform());
+		}
 	}
 
 	if (SceneProxy && SceneProxy->IsNaniteMesh())
@@ -4490,6 +4509,14 @@ void UGeometryCollectionComponent::MoveComponentToRootTransform()
 			FGeometryCollectionDynamicStateFacade DynamicStateFacade(*DynamicCollection);
 
 			const int32 RootIndex = GetRootIndex();
+
+			// bUpdateComponentTransformToRootBone only supports a dynamically simulated root that is
+			// not a cluster union member. Other configurations are out of scope for this feature.
+			if (!DynamicStateFacade.IsDynamicOrSleeping(RootIndex) || DynamicStateFacade.HasClusterUnionParent(RootIndex))
+			{
+				return;
+			}
+
 			const bool bIsRootActive = DynamicStateFacade.IsDynamicOrSleeping(RootIndex);
 			const bool bHasDynamicOPrClusterUnionParent = DynamicStateFacade.HasDynamicInternalClusterParent(RootIndex) || !DynamicStateFacade.HasClusterUnionParent(RootIndex);
 			if (bIsRootActive || bHasDynamicOPrClusterUnionParent)

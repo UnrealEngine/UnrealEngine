@@ -304,8 +304,14 @@ public:
 
 	bool IsGTCollectionDirty() const { return GameThreadCollection.IsDirty(); }
 
-	// set the world transform ( this needs to be called on the game thread ) 
+	// set the world transform ( this needs to be called on the game thread )
 	CHAOS_API void SetWorldTransform_External(const FTransform& WorldTransform);
+
+	// Update cached world transforms (GT side, and mirror Parameters.WorldTransform on PT)
+	// without dispatching kinematic targets or cluster-union updates.
+	// Use when the component moves on the game thread but the simulation must not be perturbed.
+	CHAOS_API void UpdateWorldTransformCaches_External(const FTransform& WorldTransform);
+
 	const FTransform& GetPreviousWorldTransform_External() const { return PreviousWorldTransform_External; }
 	const FTransform& GetWorldTransform_External() { return WorldTransform_External; }
 
