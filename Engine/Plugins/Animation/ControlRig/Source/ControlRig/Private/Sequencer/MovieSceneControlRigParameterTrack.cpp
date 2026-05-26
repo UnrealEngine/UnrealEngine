@@ -1001,8 +1001,15 @@ void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackag
 	{
 		return;
 	}
+
+	// make sure the asset reference exists
+	UObject* AssetReference = ControlRig->GetAssetReference().Get();
+	if (!AssetReference)
+	{
+		return;
+	}
 	
-	if (const UPackage* ControlRigPackage = Cast<UPackage>(ControlRig->GetAssetReference().Get()->GetOutermost()))
+	if (const UPackage* ControlRigPackage = Cast<UPackage>(AssetReference->GetOutermost()))
 	{
 		if (!ControlRigPackage->GetHasBeenEndLoaded())
 		{
