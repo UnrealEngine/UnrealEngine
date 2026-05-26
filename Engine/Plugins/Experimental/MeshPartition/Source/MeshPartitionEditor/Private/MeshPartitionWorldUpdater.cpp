@@ -110,9 +110,10 @@ namespace UE::MeshPartition
 						else
 						{
 							// During compile or cook, missing descriptors is unexpected and should not be silently ignored.
-							checkf(false, TEXT("MeshPartition '%s' (%s) has no cached descriptors during %s. Ensure the asset is saved before compiling or cooking."),
+							UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition '%ls' (%ls) has no cached descriptors during %ls. Ensure the asset is saved before compiling or cooking.",
 								*MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString(),
 								UpdateMode == EUpdateMode::ForCook ? TEXT("cook") : TEXT("compile"));
+							continue;
 						}
 					}
 				}
