@@ -19426,8 +19426,6 @@ private:
             // This class is not available in all packages as it is <epic_internal>, so make sure not to block the normal @editable checks on it
             const CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
 
-            const CClass* ReplicatedAttrClass = _Program->_replicated.Get();
-
             // If we are processing editable and the data member has the editable attribute, check that it's an approved type
             // Must defer until after all attributes have been processed
             if (EditableAttrClass)
@@ -19492,7 +19490,7 @@ private:
                 }
             }
 
-            if (ReplicatedAttrClass)
+            if (const CClass* ReplicatedAttrClass = _Program->_replicated.Get())
             {
                 const bool bHasReplicatedAttrClass = DataDefAst->_DataMember->HasAttributeClass(ReplicatedAttrClass, *_Program);
 
@@ -19512,6 +19510,17 @@ private:
                                 ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
                             });
                     }
+                }
+            }
+
+            if (const CClassDefinition* ParameterizedPropertyInterfaceClass = _Program->_parameterized_property_interface.Get())
+            {
+                if (_Context._Scope == ParameterizedPropertyInterfaceClass->DefinitionAsLogicalScopeNullable())
+                {
+                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
+                        {
+                            ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
+                        });
                 }
             }
 

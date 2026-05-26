@@ -177,6 +177,7 @@ struct VClass : VNamedType
 		CustomAttribute = 1 << 10,
 		Unique = 1 << 11,
 		EmulateCaseInsensitiveOverrides = 1 << 12,
+		RequiresNativeProperties = 1 << 13,
 	};
 
 	EKind GetKind() const { return Kind; }
@@ -184,6 +185,7 @@ struct VClass : VNamedType
 	bool IsInterface() const { return GetKind() == EKind::Interface; }
 
 	bool IsNativeRepresentation() const { return EnumHasAllFlags(Flags, EFlags::NativeRepresentation); }
+	bool RequiresNativeProperties() const { return EnumHasAllFlags(Flags, EFlags::RequiresNativeProperties); }
 	bool IsNativeStruct() const { return IsNativeRepresentation() && IsStruct(); }
 	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
 	bool IsPredicts() const { return EnumHasAllFlags(Flags, EFlags::Predicts); }

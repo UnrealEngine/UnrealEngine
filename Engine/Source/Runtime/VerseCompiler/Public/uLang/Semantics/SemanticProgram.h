@@ -467,6 +467,8 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _preload{ *this, "/Verse.org/Native/preload" };
 
+    TCachedIntrinsicDefinition<CClassDefinition> _parameterized_property_interface{*this, "/Verse.org/Assets/parameterized_property_interface"};
+
     TCachedIntrinsicDefinition<CFunction> _MakeMessageInternalFunction{ *this, "/Verse.org/Verse/MakeMessageInternal" };
     TCachedIntrinsicDefinition<CFunction> _MakeAssetFunction{ *this, "/Verse.org/Assets/MakeAsset" };
     TCachedIntrinsicDefinition<CFunction> _MakeCollisionProfileFunction{ *this, "/Verse.org/SceneGraph/MakeCollisionProfile" };

@@ -749,7 +749,7 @@ VShape* VClass::CreateShapeForUStruct(
 				{
 					FieldProperty = CreateProperty(Entry, Index);
 					V_DIE_UNLESS(FieldProperty != nullptr);
-					if (Entry.IsNativeRepresentation())
+					if (RequiresNativeProperties() || Entry.IsNativeRepresentation())
 					{
 						VValue FieldType = Entry.Type.Follow();
 						V_DIE_IF(FieldType.IsUninitialized() || FieldType.IsPlaceholder());
@@ -1104,7 +1104,7 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 					PropName,
 					CrcPropName,
 					Entry.Type.Follow(),
-					Entry.IsNativeRepresentation(),
+					RequiresNativeProperties() || Entry.IsNativeRepresentation(),
 					Entry.IsInstanced());
 
 				if (!Entry.HasDefaultValueExpression())
@@ -1130,7 +1130,8 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 				if (FieldProperty != nullptr)
 				{
 					VType* PropertyType = Entry.Type.Follow().DynamicCast<VType>();
-					if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(*PropNameString), PropertyType, FieldProperty, Entry.IsNativeRepresentation(), Entry.IsInstanced()))
+					bool bIsNative = RequiresNativeProperties() || Entry.IsNativeRepresentation();
+					if (!VerseVM::GetEngineEnvironment()->ValidateProperty(Context, FName(*PropNameString), PropertyType, FieldProperty, bIsNative, Entry.IsInstanced()))
 					{
 						V_DIE("The imported type: `%s` does not have the required property type for the property `%s`", *GetBaseName().AsString(), *PropNameString);
 					}

@@ -2972,6 +2972,7 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue ImportStruct = GetOperand(Op.ImportStruct);
 
 		bool bNativeRepresentation = Op.bNativeBound;
+		bool bRequiresNativeProperties = false;
 		bool bPredicts = false;
 
 		auto Inherited = GetOperands(Op.Inherited);
@@ -2984,6 +2985,7 @@ class AUTORTFM_DISABLE FInterpreter
 			REQUIRE_CONCRETE(CurrentArg);
 			VClass& Class = CurrentArg.StaticCast<VClass>();
 			bNativeRepresentation |= Class.IsNativeRepresentation();
+			bRequiresNativeProperties |= Class.RequiresNativeProperties();
 			bPredicts |= Class.IsPredicts();
 			InheritedClasses.Add(&Class);
 		}
@@ -2999,6 +3001,10 @@ class AUTORTFM_DISABLE FInterpreter
 		if (bNativeRepresentation || bPredicts)
 		{
 			EnumAddFlags(Flags, VClass::EFlags::NativeRepresentation);
+		}
+		if (bRequiresNativeProperties)
+		{
+			EnumAddFlags(Flags, VClass::EFlags::RequiresNativeProperties);
 		}
 		if (bPredicts)
 		{
@@ -3115,7 +3121,8 @@ class AUTORTFM_DISABLE FInterpreter
 			VArchetype::VEntry& Entry = Class.GetArchetype().Entries[Index];
 			if (VValue FieldType = Entry.Type.Follow(); !FieldType.IsUninitialized())
 			{
-				FOpResult Result = RequireConcreteFieldLayout(Entry.IsNativeRepresentation(), Entry.Type.Follow());
+				bool bNativeRepresentation = Class.RequiresNativeProperties() || Entry.IsNativeRepresentation();
+				FOpResult Result = RequireConcreteFieldLayout(bNativeRepresentation, Entry.Type.Follow());
 				if (!Result.IsReturn())
 				{
 					return Result;
