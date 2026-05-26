@@ -330,6 +330,11 @@ static FAutoConsoleVariableRef CVarDynamicWindMaxActiveInstances(
 	GDynamicWindPhysicsCVarChanged,
 	ECVF_RenderThreadSafe | ECVF_Default);
 
+static bool DynamicWindShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5;
+}
+
 static void DynamicWindModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment, uint32 BonesPerGroup)
 {
 	OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
@@ -349,7 +354,7 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return true;
+		return DynamicWindShouldCompilePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -394,7 +399,7 @@ private:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return true;
+		return DynamicWindShouldCompilePermutation(Parameters);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1216,6 +1221,8 @@ class FDynamicWindFreeListInitCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindFreeListInitCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindFreeListInitCS, FGlobalShader);
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+
 	static constexpr uint32 ThreadGroupSize = 64;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1232,6 +1239,8 @@ class FDynamicWindSlotClearInitCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindSlotClearInitCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindSlotClearInitCS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -1251,6 +1260,8 @@ class FDynamicWindHashClearCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindHashClearCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindHashClearCS, FGlobalShader);
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+
 	static constexpr uint32 ThreadGroupSize = 64;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1268,6 +1279,8 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindChunkCullCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindChunkCullCS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -1298,6 +1311,8 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindInstanceCullCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindInstanceCullCS, FGlobalShader);
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
@@ -1326,6 +1341,8 @@ class FDynamicWindReconcileCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindReconcileCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindReconcileCS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
 
 	static constexpr uint32 ThreadGroupSize = 64;
 
@@ -1366,6 +1383,8 @@ class FDynamicWindSweepCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindSweepCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindSweepCS, FGlobalShader);
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
+
 	static constexpr uint32 ThreadGroupSize = 64;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1393,6 +1412,8 @@ class FDynamicWindEmitTrackHeadersCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FDynamicWindEmitTrackHeadersCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindEmitTrackHeadersCS, FGlobalShader);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
 
 	static constexpr uint32 ThreadGroupSize = 64;
 

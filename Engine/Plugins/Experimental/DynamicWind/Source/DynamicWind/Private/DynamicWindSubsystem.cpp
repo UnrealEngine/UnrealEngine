@@ -44,7 +44,20 @@ bool UDynamicWindSubsystem::IsForceSimulationEnabled()
 
 bool UDynamicWindSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
-	return IsEnabled();
+	if (!IsEnabled())
+	{
+		return false;
+	}
+
+	if (const UWorld* World = Cast<UWorld>(Outer))
+	{
+		if (World->GetFeatureLevel() < ERHIFeatureLevel::SM5)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void UDynamicWindSubsystem::PostInitialize()
@@ -169,7 +182,11 @@ void UDynamicWindSubsystem::UpdateWindParameters(const FDynamicWindParameters& P
 static uint32 GetComponentAssetUniqueId(const UInstancedSkinnedMeshComponent* Component)
 {
 	const USkinnedAsset* SkinnedAsset = Component ? Component->GetSkinnedAsset() : nullptr;
-	return IsValid(SkinnedAsset) ? SkinnedAsset->GetUniqueID() : 0u;
+	if (!IsValid(SkinnedAsset))
+	{
+		return 0u;
+	}
+	return SkinnedAsset->GetUniqueID();
 }
 
 void UDynamicWindSubsystem::SendAddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId)
