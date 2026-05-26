@@ -2424,6 +2424,26 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 	}
 
+	if (ViewOcclusionQueries != nullptr)
+	{
+		FMobileRenderPassParameters* OcclusionPassParams = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+		OcclusionPassParams->View = PassParameters->View;
+		OcclusionPassParams->MobileBasePass = PassParameters->MobileBasePass;
+		OcclusionPassParams->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Resolve, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilNop);
+		OcclusionPassParams->RenderTargets.MultiViewCount = PassParameters->RenderTargets.MultiViewCount;
+		OcclusionPassParams->RenderTargets.NumOcclusionQueries = ComputeNumOcclusionQueriesToBatch();
+
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("RenderOcclusion"),
+			OcclusionPassParams,
+			ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge | ERDGPassFlags::NeverCull,
+			[this, ViewContext, ViewQueries = MoveTemp(*ViewOcclusionQueries)](FRHICommandListImmediate& RHICmdList)
+			{
+				FViewInfo& View = *ViewContext.ViewInfo;
+				RenderOcclusion(RHICmdList, View, ViewQueries);
+			});
+	}
+
 	FExclusiveDepthStencil::Type ExclusiveDepthStencil = FExclusiveDepthStencil::DepthRead_StencilRead;
 	if (bModulatedShadowsInUse)
 	{
@@ -2449,9 +2469,6 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	SecondPassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
 	SecondPassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
 	SecondPassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(ExclusiveDepthStencil);
-	
-	const bool bDoOcclusionQueries = (ViewOcclusionQueries != nullptr);
-	SecondPassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;
 
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColor, View, Scene->GPUScene, InstanceCullingManager, SecondParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
 	BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, SecondPassParameters->InstanceCullingDrawParams);
@@ -2460,7 +2477,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RDG_EVENT_NAME("DecalsAndTranslucency"),
 		SecondPassParameters,
 		ERDGPassFlags::Raster,
-		[this, SecondParameterCollection, ViewContext, bDoOcclusionQueries, &SceneTextures, ViewQueries = (bDoOcclusionQueries) ? MoveTemp(*ViewOcclusionQueries) : FViewOcclusionQueries(), DecalViewInfo](FRHICommandList& RHICmdList)
+		[this, SecondParameterCollection, ViewContext, &SceneTextures, DecalViewInfo](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 		auto SecondPassParameters = &SecondParameterCollection->PassParameters;
@@ -2471,13 +2488,6 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RenderFog(RHICmdList, View);
 		// Draw translucency.
 		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &SecondPassParameters->InstanceCullingDrawParams);
-
-		if (bDoOcclusionQueries)
-		{
-			// Issue occlusion queries
-			RenderOcclusion(RHICmdList, View, ViewQueries);
-		}
-
 		// Pre-tonemap before MSAA resolve (iOS only)
 		PreTonemapMSAA(RHICmdList, SceneTextures);
 	});
