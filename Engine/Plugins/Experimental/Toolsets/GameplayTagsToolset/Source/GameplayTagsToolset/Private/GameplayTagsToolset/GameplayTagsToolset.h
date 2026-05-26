@@ -27,6 +27,21 @@ struct FGameplayTagInfo
 	TArray<FString> Children;
 };
 
+/// Result of a MoveTags call describing which tags were moved and which failed.
+USTRUCT(BlueprintType)
+struct FGameplayTagsMoveResult
+{
+	GENERATED_BODY()
+
+	/// The fully-qualified names of tags that were successfully moved to the target source.
+	UPROPERTY(BlueprintReadWrite, Category = "GameplayTag")
+	TArray<FString> TagsMoved;
+
+	/// The fully-qualified names of tags the module declined to move.
+	UPROPERTY(BlueprintReadWrite, Category = "GameplayTag")
+	TArray<FString> FailedToMoveTags;
+};
+
 /// Provides tools for reading and managing gameplay tags in the project's GameplayTagsManager.
 UCLASS(BlueprintType, Hidden)
 class UGameplayTagsToolset : public UToolsetDefinition
@@ -48,7 +63,6 @@ public:
 	 * Returns detailed information about a specific gameplay tag.
 	 * @param TagName The fully-qualified name of the tag, e.g. "Character.State.Dead".
 	 * @return The tag's developer comment, source INI file, and immediate children.
-	 *   Raises a script error if the tag does not exist.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
 	static FGameplayTagInfo GetTagInfo(const FString& TagName);
@@ -58,7 +72,9 @@ public:
 	 * This should ONLY be called after getting explicit direction or permission from the user.
 	 * @param TagName The fully-qualified name of the tag to add, e.g. "Character.State.Dead".
 	 * @param Comment An optional developer comment describing the tag's purpose.
-	 * @param TagSource The INI source to add the tag to. Uses the default source if empty.
+	 * @param TagSource The INI source to add the tag to. When empty, behavior is controlled
+	 *   by the Gameplay Tags Toolset project setting "EmptySourcePolicy": either falls back
+	 *   to the GameplayTagsManager's default source, or rejects the call.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
 	static void AddTag(const FString& TagName, const FString& Comment, const FString& TagSource);
@@ -79,6 +95,17 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
 	static void RenameTag(const FString& OldTagName, const FString& NewTagName);
+
+	/**
+	 * Moves a set of gameplay tags from their current INI source to a different one.
+	 * This should ONLY be called after getting explicit direction or permission from the user.
+	 * @param TagsToMove The fully-qualified names of the tags to move.
+	 * @param TargetTagSource The INI source to move the tags into, e.g. "MyCoolPluginTags.ini".
+	 * @return The tags the module reported as moved, and any it declined to move.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	static FGameplayTagsMoveResult MoveTags(
+		const TArray<FString>& TagsToMove, const FString& TargetTagSource);
 
 	/**
 	 * Returns assets that reference a gameplay tag.

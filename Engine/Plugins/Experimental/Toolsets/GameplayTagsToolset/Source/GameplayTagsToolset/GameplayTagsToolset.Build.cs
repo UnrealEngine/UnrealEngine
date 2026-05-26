@@ -16,6 +16,7 @@ public class GameplayTagsToolset : ModuleRules
 		{
 			"AssetRegistry",
 			"CoreUObject",
+			"DeveloperSettings",
 			"EditorScriptingUtilities",
 			"Engine",
 			"GameplayTags",

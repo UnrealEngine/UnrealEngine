@@ -2,6 +2,8 @@
 
 #include "GameplayTagsToolset/GameplayTagsToolset.h"
 
+#include "GameplayTagsToolset/GameplayTagsToolsetSettings.h"
+
 #include "GameplayTagsEditorModule.h"
 #include "GameplayTagsManager.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -32,6 +34,18 @@ namespace
 	{
 		return FModuleManager::LoadModuleChecked<IGameplayTagsEditorModule>(
 			TEXT("GameplayTagsEditor"));
+	}
+
+	void RaiseScriptErrorFromModule(const TArray<FText>& Errors, const FString& Summary)
+	{
+		TArray<FString> Parts;
+		Parts.Reserve(Errors.Num() + 1);
+		Parts.Add(Summary);
+		for (const FText& Error : Errors)
+		{
+			Parts.Add(Error.ToString());
+		}
+		UKismetSystemLibrary::RaiseScriptError(FString::Join(Parts, TEXT("\n")));
 	}
 }
 
@@ -99,10 +113,28 @@ void UGameplayTagsToolset::AddTag(
 		return;
 	}
 
-	const FName SourceName = TagSource.IsEmpty() ? NAME_None : FName(*TagSource);
-	if (!GetModule().AddNewGameplayTagToINI(TagName, Comment, SourceName))
+	FName SourceName = NAME_None;
+	if (TagSource.IsEmpty())
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		const UGameplayTagsToolsetSettings* Settings = GetDefault<UGameplayTagsToolsetSettings>();
+		if (Settings && Settings->EmptySourcePolicy ==
+			EGameplayTagsToolsetEmptySourcePolicy::RequireNonEmptySource)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT(
+				"TagSource is required by the Gameplay Tags Toolset project settings "
+				"(EmptySourcePolicy = RequireNonEmptySource)."));
+			return;
+		}
+	}
+	else
+	{
+		SourceName = FName(*TagSource);
+	}
+
+	TArray<FText> Errors;
+	if (!GetModule().AddNewGameplayTagToINI(TagName, Comment, SourceName, false, true, &Errors))
+	{
+		RaiseScriptErrorFromModule(Errors,
 			FString::Printf(TEXT("Failed to add gameplay tag '%s'."), *TagName));
 	}
 }
@@ -117,9 +149,10 @@ void UGameplayTagsToolset::RemoveTag(const FString& TagName)
 			FString::Printf(TEXT("Gameplay tag '%s' does not exist."), *TagName));
 		return;
 	}
-	if (!GetModule().DeleteTagFromINI(TagNode))
+	TArray<FText> Errors;
+	if (!GetModule().DeleteTagFromINI(TagNode, &Errors))
 	{
-		UKismetSystemLibrary::RaiseScriptError(
+		RaiseScriptErrorFromModule(Errors,
 			FString::Printf(TEXT("Failed to remove gameplay tag '%s'."), *TagName));
 	}
 }
@@ -139,11 +172,41 @@ void UGameplayTagsToolset::RenameTag(const FString& OldTagName, const FString& N
 		return;
 	}
 
-	if (!GetModule().RenameTagInINI(OldTagName, NewTagName))
+	TArray<FText> Errors;
+	if (!GetModule().RenameTagInINI(OldTagName, NewTagName, true, &Errors))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+		RaiseScriptErrorFromModule(Errors, FString::Printf(
 			TEXT("Failed to rename gameplay tag '%s' to '%s'."), *OldTagName, *NewTagName));
 	}
+}
+
+FGameplayTagsMoveResult UGameplayTagsToolset::MoveTags(
+	const TArray<FString>& TagsToMove, const FString& TargetTagSource)
+{
+	FGameplayTagsMoveResult Result;
+
+	if (TagsToMove.Num() == 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("TagsToMove cannot be empty."));
+		return Result;
+	}
+
+	if (TargetTagSource.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("TargetTagSource cannot be empty."));
+		return Result;
+	}
+
+	TArray<FText> Errors;
+	GetModule().MoveTagsBetweenINI(
+		TagsToMove, FName(*TargetTagSource), Result.TagsMoved, Result.FailedToMoveTags, &Errors);
+
+	if (Errors.Num() > 0)
+	{
+		RaiseScriptErrorFromModule(Errors, FString::Printf(
+			TEXT("Failed to move one or more gameplay tags to '%s'."), *TargetTagSource));
+	}
+	return Result;
 }
 
 TArray<FString> UGameplayTagsToolset::FindReferencersByTag(const FString& TagName)

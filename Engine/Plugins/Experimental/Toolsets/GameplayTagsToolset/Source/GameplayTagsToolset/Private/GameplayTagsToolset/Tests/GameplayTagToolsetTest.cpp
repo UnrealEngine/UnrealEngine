@@ -20,6 +20,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "GameplayTagsToolset/GameplayTagsToolset.h"
+#include "GameplayTagsToolset/GameplayTagsToolsetSettings.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -92,11 +93,14 @@ private:
 	// where the project config directory is read-only. AddTagIniSearchPath registers it with
 	// the full writable path so AddNewGameplayTagToINI can find and use it.
 	static const FName TestTagSourceName;
+	// A second writable tag source used as a destination for MoveTags tests.
+	static const FName TestTagSourceName2;
 END_DEFINE_SPEC(FGameplayTagsToolsetSpec)
 
 const FString FGameplayTagsToolsetSpec::NonExistentTag = TEXT("ZZZ.NonExistent.XYZABC123456");
 const FString FGameplayTagsToolsetSpec::DefaultTagComment = TEXT("Automated test tag");
 const FName FGameplayTagsToolsetSpec::TestTagSourceName = FName(TEXT("GameplayTagsToolsetTest.ini"));
+const FName FGameplayTagsToolsetSpec::TestTagSourceName2 = FName(TEXT("GameplayTagsToolsetTest2.ini"));
 
 void FGameplayTagsToolsetSpec::Define()
 {
@@ -115,11 +119,16 @@ void FGameplayTagsToolsetSpec::Define()
 		const FString TestTagIniDir =
 			FPaths::ProjectSavedDir() / TEXT("AutomationTests") / TEXT("GameplayTags");
 		const FString TestTagIniPath = TestTagIniDir / TestTagSourceName.ToString();
+		const FString TestTagIniPath2 = TestTagIniDir / TestTagSourceName2.ToString();
 
 		IFileManager::Get().MakeDirectory(*TestTagIniDir, /*Tree=*/true);
 		if (!FPaths::FileExists(TestTagIniPath))
 		{
 			FFileHelper::SaveStringToFile(TEXT(""), *TestTagIniPath);
+		}
+		if (!FPaths::FileExists(TestTagIniPath2))
+		{
+			FFileHelper::SaveStringToFile(TEXT(""), *TestTagIniPath2);
 		}
 
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
@@ -315,6 +324,136 @@ void FGameplayTagsToolsetSpec::Define()
 					UGameplayTagsToolset::RenameTag(TestTagName, FString());
 				});
 			ExpectException();
+		});
+	});
+
+	Describe(TEXT("AddTag empty TagSource policy"), [this]()
+	{
+		It(TEXT("RequireNonEmptySource rejects an empty TagSource"), [this]()
+		{
+			UGameplayTagsToolsetSettings* Settings =
+				GetMutableDefault<UGameplayTagsToolsetSettings>();
+			const EGameplayTagsToolsetEmptySourcePolicy Previous = Settings->EmptySourcePolicy;
+			Settings->EmptySourcePolicy =
+				EGameplayTagsToolsetEmptySourcePolicy::RequireNonEmptySource;
+
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					UGameplayTagsToolset::AddTag(TestTagName, DefaultTagComment, FString());
+				});
+			ExpectExceptionContains(TEXT("TagSource"));
+			TestFalse(TEXT("Tag was not added to manager"),
+				UGameplayTagsManager::Get().FindTagNode(FName(*TestTagName)).IsValid());
+
+			Settings->EmptySourcePolicy = Previous;
+		});
+
+		It(TEXT("UseDefaultSource allows an empty TagSource through the policy gate"), [this]()
+		{
+			UGameplayTagsToolsetSettings* Settings =
+				GetMutableDefault<UGameplayTagsToolsetSettings>();
+			const EGameplayTagsToolsetEmptySourcePolicy Previous = Settings->EmptySourcePolicy;
+			Settings->EmptySourcePolicy =
+				EGameplayTagsToolsetEmptySourcePolicy::UseDefaultSource;
+
+			// Track for cleanup regardless of whether the underlying write succeeds, since the
+			// default INI source may or may not be writable in this test environment.
+			AddedTagNames.Add(TestTagName);
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					UGameplayTagsToolset::AddTag(TestTagName, DefaultTagComment, FString());
+				});
+			// The policy gate must not fire — any error here would come from the underlying
+			// module, not from the toolset's empty-source check.
+			TestFalse(TEXT("Policy gate did not reject"),
+				ExceptionHandler->GetException().Contains(TEXT("RequireNonEmptySource")));
+			ExceptionHandler.Reset();
+
+			Settings->EmptySourcePolicy = Previous;
+		});
+	});
+
+	Describe(TEXT("MoveTags"), [this]()
+	{
+		It(TEXT("Moves a tag from one INI source to another"), [this]()
+		{
+			FString TagName = AddTestTag(TEXT(".movable"));
+
+			FGameplayTagsMoveResult Result;
+			ExceptionHandler->CaptureErrorsIn([this, &TagName, &Result]()
+				{
+					Result = UGameplayTagsToolset::MoveTags(
+						{ TagName }, TestTagSourceName2.ToString());
+				});
+			ExpectNoException();
+
+			TestEqual(TEXT("TagsMoved count"), Result.TagsMoved.Num(), 1);
+			TestEqual(TEXT("FailedToMoveTags count"), Result.FailedToMoveTags.Num(), 0);
+			if (Result.TagsMoved.Num() == 1)
+			{
+				TestEqual(TEXT("Moved tag name"), Result.TagsMoved[0], TagName);
+			}
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, &TagName]()
+				{
+					FGameplayTagInfo Info = UGameplayTagsToolset::GetTagInfo(TagName);
+#if WITH_EDITORONLY_DATA
+					TestEqual(TEXT("Tag source updated"),
+						Info.Source, TestTagSourceName2.ToString());
+#endif  // WITH_EDITORONLY_DATA
+				});
+			ExpectNoException();
+		});
+
+		It(TEXT("Raises an error and reports failure for non-existent tags"), [this]()
+		{
+			FGameplayTagsMoveResult Result;
+			ExceptionHandler->CaptureErrorsIn([this, &Result]()
+				{
+					Result = UGameplayTagsToolset::MoveTags(
+						{ NonExistentTag }, TestTagSourceName2.ToString());
+				});
+			// The module surfaces the per-tag failure as an error message, which the toolset
+			// forwards via RaiseScriptError. The result struct still records the failed tag.
+			ExpectExceptionContains(NonExistentTag);
+
+			TestEqual(TEXT("TagsMoved count"), Result.TagsMoved.Num(), 0);
+			TestEqual(TEXT("FailedToMoveTags count"), Result.FailedToMoveTags.Num(), 1);
+			if (Result.FailedToMoveTags.Num() == 1)
+			{
+				TestEqual(TEXT("Failed tag name"),
+					Result.FailedToMoveTags[0], NonExistentTag);
+			}
+		});
+
+		It(TEXT("Fails with an empty TagsToMove list"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					UGameplayTagsToolset::MoveTags(
+						TArray<FString>(), TestTagSourceName2.ToString());
+				});
+			ExpectExceptionContains(TEXT("TagsToMove"));
+		});
+
+		It(TEXT("Fails with an empty TargetTagSource"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					UGameplayTagsToolset::MoveTags({ TestTagName }, FString());
+				});
+			ExpectExceptionContains(TEXT("TargetTagSource"));
+		});
+
+		It(TEXT("Fails when TargetTagSource is not a registered source"), [this]()
+		{
+			const FString UnknownSource = TEXT("ZZZ.NotRegistered.NoSuchSource.ini");
+			ExceptionHandler->CaptureErrorsIn([this, &UnknownSource]()
+				{
+					UGameplayTagsToolset::MoveTags({ TestTagName }, UnknownSource);
+				});
+			ExpectExceptionContains(UnknownSource);
 		});
 	});
 
