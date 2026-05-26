@@ -3311,10 +3311,23 @@ void FSequencer::SetPlaybackRange(TRange<FFrameNumber> Range)
 			if (FocusedMovieScene)
 			{
 				TRange<FFrameNumber> CurrentRange = FocusedMovieScene->GetPlaybackRange();
+				if (CurrentRange == Range)
+				{
+					return;
+				}
 
-				const FScopedTransaction Transaction(LOCTEXT("SetPlaybackRange_Transaction", "Set Playback Range"));
+				TOptional<FScopedTransaction> Transaction;
 
-				FocusedMovieScene->SetPlaybackRange(Range);
+				if (!bIsDraggingPlaybackRange)
+				{
+					Transaction.Emplace(LOCTEXT("SetPlaybackRange_Transaction", "Set Playback Range"));
+				}
+				else if (!bPlaybackRangeChangedDuringDrag)
+				{
+					FocusedMovieScene->Modify();
+				}
+
+				FocusedMovieScene->SetPlaybackRange(Range, !bIsDraggingPlaybackRange);
 
 				// If we're in a subsequence, compensate the start offset, so that it appears decoupled from the 
 				// playback range (ie. the cut in frame remains the same)
@@ -3325,13 +3338,23 @@ void FSequencer::SetPlaybackRange(TRange<FFrameNumber> Range)
 						FFrameNumber LowerBoundDiff = Range.GetLowerBoundValue() - CurrentRange.GetLowerBoundValue();
 						FFrameNumber StartFrameOffset = SubSection->Parameters.StartFrameOffset - LowerBoundDiff;
 
-						SubSection->Modify();
+						if (!bIsDraggingPlaybackRange || !bPlaybackRangeChangedDuringDrag)
+						{
+							SubSection->Modify();
+						}
 						SubSection->Parameters.StartFrameOffset = StartFrameOffset;
 					}
 				}
 
 				bNeedsEvaluate = true;
-				NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+				if (bIsDraggingPlaybackRange)
+				{
+					bPlaybackRangeChangedDuringDrag = true;
+				}
+				else
+				{
+					NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+				}
 			}
 		}
 	}
@@ -6139,6 +6162,9 @@ void FSequencer::OnEndScrubbing()
 
 void FSequencer::OnPlaybackRangeBeginDrag()
 {
+	bIsDraggingPlaybackRange = true;
+	bPlaybackRangeChangedDuringDrag = false;
+
 	GEditor->BeginTransaction(LOCTEXT("SetPlaybackRange_Transaction", "Set Playback Range"));
 }
 
@@ -6146,6 +6172,15 @@ void FSequencer::OnPlaybackRangeBeginDrag()
 void FSequencer::OnPlaybackRangeEndDrag()
 {
 	GEditor->EndTransaction();
+
+	bIsDraggingPlaybackRange = false;
+
+	if (bPlaybackRangeChangedDuringDrag)
+	{
+		bPlaybackRangeChangedDuringDrag = false;
+
+		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+	}
 }
 
 

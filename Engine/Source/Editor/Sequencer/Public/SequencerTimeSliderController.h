@@ -324,12 +324,37 @@ protected:
 		const FScrubRangeToScreen& InRangeToScreen,
 		const FPaintPlaybackRangeArgs& InRangeArgs) const;
 
+	/** Draw playback range start/end markers only. */
+	int32 DrawPlaybackRangeMarkers(const FGeometry& InGeometry,
+		const FSlateRect& InCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FScrubRangeToScreen& InRangeToScreen,
+		const FPaintPlaybackRangeArgs& InRangeArgs) const;
+
+	/** Draw dimmed regions outside the playback range only. */
+	int32 DrawPlaybackRangeExcludedRegions(const FGeometry& InGeometry,
+		const FSlateRect& InCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FScrubRangeToScreen& InRangeToScreen,
+		const FPaintPlaybackRangeArgs& InRangeArgs) const;
+
 	/**
 	 * Draw the playback range.
 	 *
 	 * @return the new layer ID
 	 */
 	int32 DrawSubSequenceRange(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const;
+
+	/** Draw subsequence range start/end markers only. */
+	int32 DrawSubSequenceRangeMarkers(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const;
+
+	/** Draw dimmed regions outside the subsequence range only. */
+	int32 DrawSubSequenceRangeExcludedRegions(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const;
+
+	/** Draw subsequence boundary hash marks only. */
+	int32 DrawSubSequenceRangeHashMarks(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const;
 
 	/**
 	 * Draw the vertical frames.

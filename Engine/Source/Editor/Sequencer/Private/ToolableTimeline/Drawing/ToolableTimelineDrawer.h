@@ -6,6 +6,7 @@
 
 namespace UE::Sequencer
 {
+	enum class EViewDependentCacheFlags : uint8;
 	struct FKeyRenderer;
 }
 
@@ -48,7 +49,7 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	, const FKeyRenderer& InKeyRenderer
 	, TOptional<FToolableTimelineKeyViewCacheState>& InViewCache
-	, bool& bInvalidateKeyCache);
+	, EViewDependentCacheFlags& InOutInvalidationFlags);
 
 int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput);
 

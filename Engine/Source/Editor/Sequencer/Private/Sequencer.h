@@ -1664,6 +1664,9 @@ private:
 	/** When true, sequence will be forcefully evaluated on the next tick */
 	bool bNeedsEvaluate;
 
+	bool bIsDraggingPlaybackRange = false;
+	bool bPlaybackRangeChangedDuringDrag = false;
+
 	/** When true, cached data will be invalidated on the next tick */
 	bool bNeedsInvalidateCachedData;
 

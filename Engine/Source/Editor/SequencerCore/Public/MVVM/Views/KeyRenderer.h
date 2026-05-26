@@ -137,6 +137,7 @@ struct FKeyBatchParameters
 		, bShowCurve(false)
 		, bShowKeyBars(true)
 		, bCollapseChildren(false)
+		, bUpdateViewIndependentData(true)
 	{}
 
 	/** Interface ptr for defining selection states for keys. Can be null if selection is not supported. */
@@ -166,6 +167,9 @@ struct FKeyBatchParameters
 
 	/** Whether to collapse all children of the model into this key renderer as well, drawing all nested keys as groups within this renderer */
 	uint8 bCollapseChildren : 1;
+
+	/** Whether to poll key extensions for view-independent key data changes during this update. */
+	uint8 bUpdateViewIndependentData : 1;
 };
 
 /**

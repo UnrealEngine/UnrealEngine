@@ -128,6 +128,7 @@ public:
 	bool HasActiveToolKeySelection() const;
 
 	void InvalidateKeyRendererCache();
+	void InvalidateKeyRendererKeyState();
 
 protected:
 	static constexpr float FrameAreaPadding = 2.f;
@@ -156,6 +157,7 @@ protected:
 	FFrameTime SnapFrameTimeToDisplayFrame(const FFrameTime& InTickTime) const;
 
 	void ResetInput();
+	void EndAnyInProgressTransactionalDrag();
 
 	/** @return True if the active tool was deactivated */
 	bool TryCloseActiveToolRequest();
@@ -269,7 +271,7 @@ private:
 
 	FKeyRenderer KeyRenderer;
 	mutable TOptional<FToolableTimelineKeyViewCacheState> KeyRendererCache;
-	mutable bool bInvalidateKeyCache = false;
+	mutable EViewDependentCacheFlags KeyRendererInvalidationFlags = EViewDependentCacheFlags::None;
 };
 
 } // namespace UE::Sequencer::ToolableTimeline

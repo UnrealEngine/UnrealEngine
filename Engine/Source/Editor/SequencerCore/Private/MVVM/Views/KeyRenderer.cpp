@@ -282,7 +282,10 @@ void FKeyRenderer::Update(const FKeyBatchParameters& Params, const FGeometry& Al
 	}
 
 	FKeyBatchParameters NewParams = Params;
-	NewParams.CacheState |= UpdateViewIndependentData();
+	if (Params.bUpdateViewIndependentData)
+	{
+		NewParams.CacheState |= UpdateViewIndependentData();
+	}
 
 	// We can reuse this key layout - update all the cached key positions
 	UpdateViewDependentData(NewParams, AllottedGeometry);
