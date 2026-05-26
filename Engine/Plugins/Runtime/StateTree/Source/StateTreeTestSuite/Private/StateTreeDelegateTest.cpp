@@ -889,14 +889,26 @@ struct FStateTreeTest_Delegate_StressTest_ManyListeners : FStateTreeTestBase
 		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
 		UStateTreeState& Root = EditorData.AddSubTree(FName("Root"));
 
-		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& Dispatcher = Root.AddTask<FTestTask_BroadcastDelegate>(FName("Dispatcher"));
+		FGuid DispatcherID;
+		{
+			// Note AddTask increase the array size making the ref invalid in the following loop.
+			TStateTreeEditorNode<FTestTask_BroadcastDelegate>& Dispatcher = Root.AddTask<FTestTask_BroadcastDelegate>(FName("Dispatcher"));
+			DispatcherID = Dispatcher.ID;
+		}
 
 		constexpr int32 NumListeners = 31;
 		for (int32 Index = 0; Index < NumListeners; ++Index)
 		{
 			const FName TaskName = *FString::Printf(TEXT("Listener%d"), Index);
 			TStateTreeEditorNode<FTestTask_ListenDelegate>& Listener = Root.AddTask<FTestTask_ListenDelegate>(TaskName);
-			EditorData.AddPropertyBinding(Dispatcher, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate), Listener, GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+
+			FPropertyBindingPath SourcePath;
+			FPropertyBindingPath TargetPath;
+			SourcePath.SetStructID(DispatcherID);
+			SourcePath.FromString(GET_MEMBER_NAME_STRING_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate));
+			TargetPath.SetStructID(Listener.ID);
+			TargetPath.FromString(GET_MEMBER_NAME_STRING_CHECKED(FTestTask_ListenDelegate_InstanceData, Listener));
+			EditorData.AddPropertyBinding(SourcePath, TargetPath);
 		}
 
 		FStateTreeCompilerLog Log;
