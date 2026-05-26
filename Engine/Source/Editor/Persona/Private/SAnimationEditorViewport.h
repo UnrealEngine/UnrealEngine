@@ -12,6 +12,7 @@
 #include "BlueprintEditor.h"
 #include "IPersonaPreviewScene.h"
 #include "EditorViewportClient.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "AnimationEditorViewportClient.h"
 #include "AnimationEditorPreviewScene.h"
 #include "SEditorViewport.h"
@@ -481,6 +482,15 @@ private:
 	/** Populates choices for UV Channel combo box */
 	void PopulateUVChoices();
 
+	/** Called when the UV tile range spinbox value changes */
+	void OnUVTileRangeValueChanged(int32 NewValue);
+
+	/** Called when the material slot combo box selection changes */
+	void MaterialSlotComboSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo);
+
+	/** Populates choices for the material slot filter combo box */
+	void PopulateMaterialSlotChoices();
+
 	void AnimChanged(UAnimationAsset* AnimAsset);
 
 	/** Open the preview scene settings */
@@ -643,13 +653,22 @@ private:
 public:
 	/** UV Channel Selector */
 	TSharedPtr< class STextComboBox > UVChannelCombo;
-	
+
+	/** UV Tile Range Selector */
+	TSharedPtr< SSpinBox<int32> > UVTileRangeSpinBox;
+
+	/** Material Slot Filter Selector */
+	TSharedPtr< class STextComboBox > MaterialSlotCombo;
+
 private:
 	/** Choices for UVChannelCombo */
 	TArray< TSharedPtr< FString > > UVChannels;
 
 	/** Num UV Channels at each LOD of Preview Mesh */
 	TArray<int32> NumUVChannels;
+
+	/** Choices for MaterialSlotCombo */
+	TArray< TSharedPtr< FString > > MaterialSlotChoices;
 
 public:
 	/** Box that contains scrub panel */

@@ -45,6 +45,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Widgets/Input/STextComboBox.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "PhysicsEngine/ConvexElem.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "PhysicsEngine/SphereElem.h"
@@ -1796,12 +1797,16 @@ void FStaticMeshEditor::GenerateUVChannelComboList(UToolMenu* InMenu)
 {
 	FUIAction DrawUVsAction;
 
-	FStaticMeshEditorViewportClient& ViewportClient = GetStaticMeshViewport()->GetViewportClient();
-
-	DrawUVsAction.ExecuteAction = FExecuteAction::CreateRaw(&ViewportClient, &FStaticMeshEditorViewportClient::SetDrawUVOverlay, false);
+	DrawUVsAction.ExecuteAction = FExecuteAction::CreateLambda([this]()
+	{
+		GetStaticMeshViewport()->GetViewportClient().SetDrawUVOverlay(false);
+	});
 
 	// Note, the logic is inversed here.  We show the radio button as checked if no uv channels are being shown
-	DrawUVsAction.GetActionCheckState = FGetActionCheckState::CreateLambda([&ViewportClient]() {return ViewportClient.IsDrawUVOverlayChecked() ? ECheckBoxState::Unchecked : ECheckBoxState::Checked; });
+	DrawUVsAction.GetActionCheckState = FGetActionCheckState::CreateLambda([this]()
+	{
+		return GetStaticMeshViewport()->GetViewportClient().IsDrawUVOverlayChecked() ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+	});
 	
 	// Add UV display functions
 	{
@@ -1853,7 +1858,89 @@ void FStaticMeshEditor::GenerateUVChannelComboList(UToolMenu* InMenu)
 			MenuAction,
 			EUserInterfaceActionType::Button
 		);
-		
+	}
+
+	// UV Visualization Options (Tile Range + Material Slot Filter)
+	{
+		FToolMenuSection& VisualizationSection = InMenu->AddSection("UVVisualizationOptions", LOCTEXT("UVVisualizationOptions_Label", "UV Visualization"));
+
+		// Tile Range spinbox
+		TSharedRef<SSpinBox<int32>> TileRangeSpinBox = SNew(SSpinBox<int32>)
+			.MinValue(1)
+			.MaxValue(5)
+			.Value_Lambda([this]() -> int32
+			{
+				return GetStaticMeshViewport()->GetViewportClient().GetUVTileRange();
+			})
+			.OnValueChanged_Lambda([this](int32 NewValue)
+			{
+				FStaticMeshEditorViewportClient& Client = GetStaticMeshViewport()->GetViewportClient();
+				Client.SetUVTileRange(NewValue);
+				Client.Invalidate();
+			});
+
+		VisualizationSection.AddEntry(FToolMenuEntry::InitWidget("UVTileRange", TileRangeSpinBox, LOCTEXT("UVTileRange_Label", "Tile Range")));
+
+		// Material Slot Filter radio buttons
+		FUIAction AllSlotsAction;
+		AllSlotsAction.ExecuteAction = FExecuteAction::CreateLambda([this]()
+		{
+			FStaticMeshEditorViewportClient& Client = GetStaticMeshViewport()->GetViewportClient();
+			Client.SetUVMaterialSlotFilter(INDEX_NONE);
+			Client.Invalidate();
+		});
+		AllSlotsAction.GetActionCheckState = FGetActionCheckState::CreateLambda([this]()
+		{
+			return GetStaticMeshViewport()->GetViewportClient().GetUVMaterialSlotFilter() == INDEX_NONE ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		});
+
+		VisualizationSection.AddMenuEntry(
+			"MaterialSlot_All",
+			LOCTEXT("MaterialSlot_All", "All Material Slots"),
+			LOCTEXT("MaterialSlot_All_ToolTip", "Show UVs for all material slots"),
+			FSlateIcon(),
+			AllSlotsAction,
+			EUserInterfaceActionType::RadioButton
+		);
+
+		if (StaticMesh)
+		{
+			const TArray<FStaticMaterial>& Materials = StaticMesh->GetStaticMaterials();
+			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
+			{
+				FString SlotName = Materials[MaterialIndex].MaterialSlotName.ToString();
+				if (SlotName.IsEmpty())
+				{
+					SlotName = FString::Printf(TEXT("Slot %d"), MaterialIndex);
+				}
+				else
+				{
+					SlotName = FString::Printf(TEXT("[%d] %s"), MaterialIndex, *SlotName);
+				}
+
+				FUIAction SlotAction;
+				SlotAction.ExecuteAction = FExecuteAction::CreateLambda([this, MaterialIndex]()
+				{
+					FStaticMeshEditorViewportClient& Client = GetStaticMeshViewport()->GetViewportClient();
+					Client.SetUVMaterialSlotFilter(MaterialIndex);
+					Client.Invalidate();
+				});
+				SlotAction.GetActionCheckState = FGetActionCheckState::CreateLambda([this, MaterialIndex]()
+				{
+					return GetStaticMeshViewport()->GetViewportClient().GetUVMaterialSlotFilter() == MaterialIndex ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				});
+
+				FName EntryName(*FString::Printf(TEXT("MaterialSlot_%d"), MaterialIndex));
+				VisualizationSection.AddMenuEntry(
+					EntryName,
+					FText::FromString(SlotName),
+					FText::Format(LOCTEXT("MaterialSlot_ToolTip", "Show UVs only for material slot: {0}"), FText::FromString(SlotName)),
+					FSlateIcon(),
+					SlotAction,
+					EUserInterfaceActionType::RadioButton
+				);
+			}
+		}
 	}
 }
 

@@ -858,7 +858,17 @@ void FillCharacterAdvancedMenu(UToolMenu* InMenu)
 
 		if (TSharedPtr<STextComboBox> UVChannelComboBox = AnimEditorViewportTab->UVChannelCombo)
 		{
-			UVSection.AddEntry(FToolMenuEntry::InitWidget("", UVChannelComboBox.ToSharedRef(), FText()));
+			UVSection.AddEntry(FToolMenuEntry::InitWidget("UVChannel", UVChannelComboBox.ToSharedRef(), LOCTEXT("UVChannel_Label", "UV Channel")));
+		}
+
+		if (TSharedPtr<SSpinBox<int32>> TileRangeSpinBox = AnimEditorViewportTab->UVTileRangeSpinBox)
+		{
+			UVSection.AddEntry(FToolMenuEntry::InitWidget("UVTileRange", TileRangeSpinBox.ToSharedRef(), LOCTEXT("UVTileRange_Label", "Tile Range")));
+		}
+
+		if (TSharedPtr<STextComboBox> MaterialSlotComboBox = AnimEditorViewportTab->MaterialSlotCombo)
+		{
+			UVSection.AddEntry(FToolMenuEntry::InitWidget("MaterialSlotFilter", MaterialSlotComboBox.ToSharedRef(), LOCTEXT("MaterialSlotFilter_Label", "Material Slot")));
 		}
 	}
 

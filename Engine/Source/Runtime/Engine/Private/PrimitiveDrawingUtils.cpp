@@ -1848,75 +1848,154 @@ bool IsUVOutOfBounds(FVector2D UV)
 }
 
 template<class VertexBufferType, class IndexBufferType>
-void DrawUVsInternal(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, const int32 LODLevel, int32 UVChannel, TArray<FVector2D> SelectedEdgeTexCoords, VertexBufferType& VertexBuffer, IndexBufferType& Indices )
+void DrawUVsInternal(
+	FViewport* InViewport,
+	FCanvas* InCanvas,
+	int32 InTextYPos,
+	const int32 LODLevel,
+	int32 UVChannel,
+	TArray<FVector2D> SelectedEdgeTexCoords,
+	VertexBufferType& VertexBuffer,
+	IndexBufferType& Indices,
+	int32 UVTileRange = 1,
+	int32 MaterialSectionIndex = INDEX_NONE,
+	const TArray<TPair<uint32, uint32>>* FilteredIndexRanges = nullptr)
 {
-	//draw a string showing what UV channel and LOD is being displayed
-	InCanvas->DrawShadowedString( 
-		6,
-		InTextYPos,
-		*FText::Format( NSLOCTEXT("UnrealEd", "UVOverlay_F", "Showing UV channel {0} for LOD {1}"), FText::AsNumber(UVChannel), FText::AsNumber(LODLevel) ).ToString(),
-		GEngine->GetSmallFont(),
-		FLinearColor::White
-		);
+	// Draw a string showing what UV channel and LOD is being displayed
+	FString OverlayText = FText::Format(
+		NSLOCTEXT("UnrealEd", "UVOverlay_F", "Showing UV channel {0} for LOD {1}"),
+		FText::AsNumber(UVChannel), FText::AsNumber(LODLevel)).ToString();
+
+	if (MaterialSectionIndex != INDEX_NONE)
+	{
+		OverlayText += FString::Printf(TEXT("  [Material Slot %d]"), MaterialSectionIndex);
+	}
+
+	if (UVTileRange > 1)
+	{
+		OverlayText += FString::Printf(TEXT("  [Tile Range %d]"), UVTileRange);
+	}
+
+	InCanvas->DrawShadowedString(6, InTextYPos, *OverlayText, GEngine->GetSmallFont(), FLinearColor::White);
 	InTextYPos += 18;
 
-	if( ( ( uint32 )UVChannel < VertexBuffer.GetNumTexCoords() ) )
+	if (((uint32)UVChannel < VertexBuffer.GetNumTexCoords()))
 	{
-		//calculate scaling
+		// Calculate UV range based on tile range
+		UVTileRange = FMath::Max(UVTileRange, 1);
+		const float HalfExtra = FMath::FloorToFloat((float)(UVTileRange - 1) / 2.0f);
+		const float UVRangeMin = -HalfExtra;
+		const float UVRangeMax = UVRangeMin + (float)UVTileRange;
+		const float UVRangeSize = UVRangeMax - UVRangeMin;
+
+		// Calculate scaling
 		const uint32 BorderWidth = 5;
 		const uint32 MinY = InTextYPos + BorderWidth;
 		const uint32 MinX = BorderWidth;
 		const FVector2D UVBoxOrigin(MinX, MinY);
-		const FVector2D BoxOrigin( MinX - 1, MinY - 1 );
-		const uint32 UVBoxScale = FMath::Min(InViewport->GetSizeXY().X / InCanvas->GetDPIScale() - MinX, InViewport->GetSizeXY().Y / InCanvas->GetDPIScale() - MinY) - BorderWidth;
+		const FVector2D BoxOrigin(MinX - 1, MinY - 1);
+		const uint32 UVBoxScale = FMath::Max(0.0f,
+			FMath::Min(
+				InViewport->GetSizeXY().X / InCanvas->GetDPIScale() - MinX,
+				InViewport->GetSizeXY().Y / InCanvas->GetDPIScale() - MinY) - BorderWidth);
 		const uint32 BoxSize = UVBoxScale + 2;
+
+		// Draw background
 		FCanvasTileItem BoxBackgroundTileItem(BoxOrigin, GWhiteTexture, FVector2D(BoxSize, BoxSize), FLinearColor(0, 0, 0, 0.4f));
 		BoxBackgroundTileItem.BlendMode = SE_BLEND_AlphaComposite;
 		InCanvas->DrawItem(BoxBackgroundTileItem);
-		FCanvasBoxItem BoxItem( BoxOrigin, FVector2D( BoxSize, BoxSize ) );
-		BoxItem.SetColor( FLinearColor::Black );
-		InCanvas->DrawItem( BoxItem );
+		FCanvasBoxItem BoxItem(BoxOrigin, FVector2D(BoxSize, BoxSize));
+		BoxItem.SetColor(FLinearColor::Black);
+		InCanvas->DrawItem(BoxItem);
 
+		// Draw grid lines at integer UV boundaries
+		if (UVTileRange > 1)
 		{
-			//draw triangles
-			uint32 NumIndices = Indices.Num();
-			FCanvasLineItem LineItem;
-			for (uint32 i = 0; i < NumIndices - 2; i += 3)
+			FCanvasLineItem GridLineItem;
+			GridLineItem.LineThickness = 1.0f;
+
+			for (int32 GridLine = FMath::CeilToInt(UVRangeMin); GridLine <= FMath::FloorToInt(UVRangeMax); ++GridLine)
 			{
-				FVector2D UVs[3];
-				bool bOutOfBounds[3];
+				const float NormalizedPosition = ((float)GridLine - UVRangeMin) / UVRangeSize;
+				const float ScreenPosition = NormalizedPosition * UVBoxScale;
 
-				for (int32 Corner = 0; Corner < 3; Corner++)
-				{
-					UVs[Corner] = FVector2D(VertexBuffer.GetVertexUV(Indices[i + Corner], UVChannel));
-					bOutOfBounds[Corner] = IsUVOutOfBounds(UVs[Corner]);
-				}
+				// Highlight the 0-1 boundaries more brightly
+				const bool bIsUnitBoundary = (GridLine == 0 || GridLine == 1);
+				const FLinearColor GridColor = bIsUnitBoundary
+					? FLinearColor(0.4f, 0.4f, 0.0f, 0.8f)
+					: FLinearColor(0.3f, 0.3f, 0.3f, 0.5f);
+				GridLineItem.SetColor(GridColor);
 
-				for (int32 Edge = 0; Edge < 3; Edge++)
+				// Vertical line
+				GridLineItem.Draw(
+					InCanvas,
+					FVector2D(UVBoxOrigin.X + ScreenPosition, UVBoxOrigin.Y),
+					FVector2D(UVBoxOrigin.X + ScreenPosition, UVBoxOrigin.Y + UVBoxScale));
+
+				// Horizontal line
+				GridLineItem.Draw(
+					InCanvas,
+					FVector2D(UVBoxOrigin.X, UVBoxOrigin.Y + ScreenPosition),
+					FVector2D(UVBoxOrigin.X + UVBoxScale, UVBoxOrigin.Y + ScreenPosition));
+			}
+		}
+
+		// Build default index range (all indices) or use pre-built filtered ranges
+		TArray<TPair<uint32, uint32>> DefaultRanges;
+		const TArray<TPair<uint32, uint32>>& IndexRanges = FilteredIndexRanges
+			? *FilteredIndexRanges
+			: (DefaultRanges.Add(TPair<uint32, uint32>(0, (uint32)Indices.Num())), DefaultRanges);
+
+		// Draw triangles
+		{
+			FCanvasLineItem LineItem;
+			for (const TPair<uint32, uint32>& Range : IndexRanges)
+			{
+				for (uint32 i = Range.Key; i + 2 < Range.Value; i += 3)
 				{
-					int32 Corner1 = Edge;
-					int32 Corner2 = (Edge + 1) % 3;
-					FLinearColor Color = (bOutOfBounds[Corner1] || bOutOfBounds[Corner2]) ? FLinearColor(0.6f, 0.0f, 0.0f) : (SelectedEdgeTexCoords.Num() > 0 ? FLinearColor(0.4f, 0.4f, 0.4f) : FLinearColor::White);
-					LineItem.SetColor(Color);
-					LineItem.Draw(InCanvas, UVs[Corner1] * UVBoxScale + UVBoxOrigin, UVs[Corner2] * UVBoxScale + UVBoxOrigin);
+					FVector2D UVs[3];
+					bool bOutOfBounds[3];
+
+					for (int32 Corner = 0; Corner < 3; Corner++)
+					{
+						UVs[Corner] = FVector2D(VertexBuffer.GetVertexUV(Indices[i + Corner], UVChannel));
+						bOutOfBounds[Corner] = IsUVOutOfBounds(UVs[Corner]);
+					}
+
+					for (int32 Edge = 0; Edge < 3; Edge++)
+					{
+						int32 Corner1 = Edge;
+						int32 Corner2 = (Edge + 1) % 3;
+						FLinearColor Color = (bOutOfBounds[Corner1] || bOutOfBounds[Corner2])
+							? FLinearColor(0.6f, 0.0f, 0.0f)
+							: (SelectedEdgeTexCoords.Num() > 0 ? FLinearColor(0.4f, 0.4f, 0.4f) : FLinearColor::White);
+						LineItem.SetColor(Color);
+
+						// Map UV to screen: normalize into [0,1] within the tile range, then scale
+						const FVector2D ScreenUV1 = (UVs[Corner1] - FVector2D(UVRangeMin, UVRangeMin)) / UVRangeSize * UVBoxScale + UVBoxOrigin;
+						const FVector2D ScreenUV2 = (UVs[Corner2] - FVector2D(UVRangeMin, UVRangeMin)) / UVRangeSize * UVBoxScale + UVBoxOrigin;
+						LineItem.Draw(InCanvas, ScreenUV1, ScreenUV2);
+					}
 				}
 			}
 		}
 
+		// Draw any edges that are currently selected by the user
 		{
-			// Draw any edges that are currently selected by the user
 			FCanvasLineItem LineItem;
 			if (SelectedEdgeTexCoords.Num() > 0)
 			{
 				LineItem.SetColor(FLinearColor::Yellow);
 				LineItem.LineThickness = 2.0f;
-				for (int32 UVIndex = 0; UVIndex < SelectedEdgeTexCoords.Num(); UVIndex += 2)
+				for (int32 UVIndex = 0; UVIndex + 1 < SelectedEdgeTexCoords.Num(); UVIndex += 2)
 				{
 					FVector2D UVs[2];
-					UVs[0] = (SelectedEdgeTexCoords[UVIndex]);
-					UVs[1] = (SelectedEdgeTexCoords[UVIndex + 1]);
+					UVs[0] = SelectedEdgeTexCoords[UVIndex];
+					UVs[1] = SelectedEdgeTexCoords[UVIndex + 1];
 
-					LineItem.Draw(InCanvas, UVs[0] * UVBoxScale + UVBoxOrigin, UVs[1] * UVBoxScale + UVBoxOrigin);
+					const FVector2D ScreenUV0 = (UVs[0] - FVector2D(UVRangeMin, UVRangeMin)) / UVRangeSize * UVBoxScale + UVBoxOrigin;
+					const FVector2D ScreenUV1 = (UVs[1] - FVector2D(UVRangeMin, UVRangeMin)) / UVRangeSize * UVBoxScale + UVBoxOrigin;
+					LineItem.Draw(InCanvas, ScreenUV0, ScreenUV1);
 				}
 			}
 		}
@@ -1925,16 +2004,52 @@ void DrawUVsInternal(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos,
 
 void DrawUVs(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, const int32 LODLevel, int32 UVChannel, TArray<FVector2D> SelectedEdgeTexCoords, FStaticMeshRenderData* StaticMeshRenderData, FSkeletalMeshLODRenderData* SkeletalMeshRenderData )
 {
-	if(StaticMeshRenderData)
+	DrawUVs(InViewport, InCanvas, InTextYPos, LODLevel, UVChannel, SelectedEdgeTexCoords, StaticMeshRenderData, SkeletalMeshRenderData, 1, INDEX_NONE);
+}
+
+void DrawUVs(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, const int32 LODLevel, int32 UVChannel, TArray<FVector2D> SelectedEdgeTexCoords, FStaticMeshRenderData* StaticMeshRenderData, FSkeletalMeshLODRenderData* SkeletalMeshRenderData, int32 UVTileRange, int32 MaterialSectionIndex)
+{
+	// Build filtered index ranges from sections if material filtering is active
+	TArray<TPair<uint32, uint32>> FilteredRanges;
+	TArray<TPair<uint32, uint32>>* FilteredRangesPtr = nullptr;
+
+	if (MaterialSectionIndex != INDEX_NONE)
+	{
+		if (StaticMeshRenderData)
+		{
+			const FStaticMeshLODResources& LODResources = StaticMeshRenderData->LODResources[LODLevel];
+			for (const FStaticMeshSection& Section : LODResources.Sections)
+			{
+				if (Section.MaterialIndex == MaterialSectionIndex)
+				{
+					FilteredRanges.Add(TPair<uint32, uint32>(Section.FirstIndex, Section.FirstIndex + Section.NumTriangles * 3));
+				}
+			}
+			FilteredRangesPtr = &FilteredRanges;
+		}
+		else if (SkeletalMeshRenderData)
+		{
+			for (const FSkelMeshRenderSection& Section : SkeletalMeshRenderData->RenderSections)
+			{
+				if (Section.MaterialIndex == (uint16)MaterialSectionIndex)
+				{
+					FilteredRanges.Add(TPair<uint32, uint32>(Section.BaseIndex, Section.BaseIndex + Section.NumTriangles * 3));
+				}
+			}
+			FilteredRangesPtr = &FilteredRanges;
+		}
+	}
+
+	if (StaticMeshRenderData)
 	{
 		FIndexArrayView IndexBuffer = StaticMeshRenderData->LODResources[LODLevel].IndexBuffer.GetArrayView();
-		DrawUVsInternal(InViewport, InCanvas, InTextYPos, LODLevel, UVChannel, SelectedEdgeTexCoords, StaticMeshRenderData->LODResources[LODLevel].VertexBuffers.StaticMeshVertexBuffer, IndexBuffer);
+		DrawUVsInternal(InViewport, InCanvas, InTextYPos, LODLevel, UVChannel, SelectedEdgeTexCoords, StaticMeshRenderData->LODResources[LODLevel].VertexBuffers.StaticMeshVertexBuffer, IndexBuffer, UVTileRange, MaterialSectionIndex, FilteredRangesPtr);
 	}
-	else if(SkeletalMeshRenderData)
+	else if (SkeletalMeshRenderData)
 	{
 		TArray<uint32> IndexBuffer;
 		SkeletalMeshRenderData->MultiSizeIndexContainer.GetIndexBuffer(IndexBuffer);
-		DrawUVsInternal(InViewport, InCanvas, InTextYPos, LODLevel, UVChannel, SelectedEdgeTexCoords, SkeletalMeshRenderData->StaticVertexBuffers.StaticMeshVertexBuffer, IndexBuffer);
+		DrawUVsInternal(InViewport, InCanvas, InTextYPos, LODLevel, UVChannel, SelectedEdgeTexCoords, SkeletalMeshRenderData->StaticVertexBuffers.StaticMeshVertexBuffer, IndexBuffer, UVTileRange, MaterialSectionIndex, FilteredRangesPtr);
 	}
 	else
 	{

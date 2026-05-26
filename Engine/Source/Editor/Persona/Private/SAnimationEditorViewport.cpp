@@ -14,6 +14,7 @@
 #include "Animation/AnimMontage.h"
 #include "Preferences/PersonaOptions.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "Engine/SkeletalMesh.h"
 #include "SceneInterface.h"
 
 #include "SAnimationScrubPanel.h"
@@ -24,6 +25,7 @@
 #include "AnimViewportPlaybackCommands.h"
 #include "AnimPreviewInstance.h"
 #include "Widgets/Input/STextComboBox.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "IEditableSkeleton.h"
 #include "EditorAxisDisplayInfo.h"
 #include "EditorViewportCommands.h"
@@ -735,6 +737,22 @@ void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const 
 		.OptionsSource(&UVChannels)
 		.Font(SmallLayoutFont)
 		.OnSelectionChanged(this, &SAnimationEditorViewportTabBody::ComboBoxSelectionChanged);
+
+	UVTileRangeSpinBox = SNew(SSpinBox<int32>)
+		.MinValue(1)
+		.MaxValue(5)
+		.Value_Lambda([this]() -> int32
+		{
+			const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient();
+			return AnimViewportClient.IsValid() ? AnimViewportClient->GetUVTileRange() : 1;
+		})
+		.Font(SmallLayoutFont)
+		.OnValueChanged(this, &SAnimationEditorViewportTabBody::OnUVTileRangeValueChanged);
+
+	MaterialSlotCombo = SNew(STextComboBox)
+		.OptionsSource(&MaterialSlotChoices)
+		.Font(SmallLayoutFont)
+		.OnSelectionChanged(this, &SAnimationEditorViewportTabBody::MaterialSlotComboSelectionChanged);
 
 	FAnimationEditorViewportRequiredArgs ViewportArgs(InPreviewScene, SharedThis(this), InAssetEditorToolkit, InViewportIndex);
 
@@ -2020,6 +2038,7 @@ void SAnimationEditorViewportTabBody::PopulateNumUVChannels()
 	}
 
 	PopulateUVChoices();
+	PopulateMaterialSlotChoices();
 }
 
 void SAnimationEditorViewportTabBody::PopulateUVChoices()
@@ -2059,6 +2078,82 @@ void SAnimationEditorViewportTabBody::PopulateUVChoices()
 				UVChannelCombo->SetSelectedItem(UVChannels[CurrentUVChannel]);
 			}
 		}
+	}
+}
+
+void SAnimationEditorViewportTabBody::OnUVTileRangeValueChanged(int32 NewValue)
+{
+	const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient();
+	if (AnimViewportClient)
+	{
+		AnimViewportClient->SetUVTileRange(NewValue);
+		RefreshViewport();
+	}
+}
+
+void SAnimationEditorViewportTabBody::MaterialSlotComboSelectionChanged(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)
+{
+	const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient();
+	if (!AnimViewportClient)
+	{
+		return;
+	}
+
+	int32 SelectedIndex = MaterialSlotChoices.Find(NewSelection);
+
+	// Index 0 is "All", so material index = SelectedIndex - 1. If 0 or not found, use INDEX_NONE.
+	if (SelectedIndex <= 0)
+	{
+		AnimViewportClient->SetUVMaterialSlotFilter(INDEX_NONE);
+	}
+	else
+	{
+		AnimViewportClient->SetUVMaterialSlotFilter(SelectedIndex - 1);
+	}
+
+	RefreshViewport();
+}
+
+void SAnimationEditorViewportTabBody::PopulateMaterialSlotChoices()
+{
+	MaterialSlotChoices.Empty();
+	MaterialSlotChoices.Add(MakeShareable(new FString(TEXT("All"))));
+
+	if (UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent())
+	{
+		if (USkeletalMesh* SkeletalMesh = PreviewComponent->GetSkeletalMeshAsset())
+		{
+			const TArray<FSkeletalMaterial>& Materials = SkeletalMesh->GetMaterials();
+			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
+			{
+				FString SlotName = Materials[MaterialIndex].MaterialSlotName.ToString();
+				if (SlotName.IsEmpty())
+				{
+					SlotName = FString::Printf(TEXT("Slot %d"), MaterialIndex);
+				}
+				else
+				{
+					SlotName = FString::Printf(TEXT("[%d] %s"), MaterialIndex, *SlotName);
+				}
+				MaterialSlotChoices.Add(MakeShareable(new FString(SlotName)));
+			}
+		}
+	}
+
+	if (MaterialSlotCombo.IsValid())
+	{
+		MaterialSlotCombo->RefreshOptions();
+		if (MaterialSlotChoices.Num() > 0)
+		{
+			MaterialSlotCombo->SetSelectedItem(MaterialSlotChoices[0]);
+		}
+	}
+
+	// Reset filter when material list changes
+	const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient();
+	if (AnimViewportClient)
+	{
+		AnimViewportClient->SetUVMaterialSlotFilter(INDEX_NONE);
 	}
 }
 

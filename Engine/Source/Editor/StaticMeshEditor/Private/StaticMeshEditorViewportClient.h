@@ -85,6 +85,17 @@ public:
 	/** Callback for checking the UV overlay show flag. */
 	bool IsDrawUVOverlayChecked() const;
 
+	/** Returns the UV tile range (number of tiles to display) */
+	int32 GetUVTileRange() const { return UVTileRange; }
+
+	/** Sets the UV tile range (1 = standard 0-1 range, higher values show more tiles) */
+	void SetUVTileRange(int32 InUVTileRange) { UVTileRange = FMath::Clamp(InUVTileRange, 1, 5); }
+
+	/** Returns the material slot index used to filter UV display (INDEX_NONE = all) */
+	int32 GetUVMaterialSlotFilter() const { return UVMaterialSlotFilter; }
+
+	/** Sets the material slot index used to filter UV display (INDEX_NONE = show all) */
+	void SetUVMaterialSlotFilter(int32 InMaterialSlotIndex) { UVMaterialSlotFilter = InMaterialSlotIndex; }
 
 	/** Set the normals show flag. */
 	void SetShowNormals(bool bShowOn);
@@ -201,6 +212,12 @@ private:
 
 	/** Flags for various options in the editor. */
 	bool bDrawUVs;
+
+	/** How many UV tiles to display (1 = standard 0-1 range) */
+	int32 UVTileRange = 1;
+
+	/** Material slot index to filter UV display (INDEX_NONE = show all) */
+	int32 UVMaterialSlotFilter = INDEX_NONE;
 	bool bShowSimpleCollision;
 	bool bShowComplexCollision;
 	bool bShowSockets;

@@ -1770,6 +1770,9 @@ extern ENGINE_API void ApplyViewModeOverrides(
 /** Draws the UV layout of the supplied asset (either StaticMeshRenderData OR SkeletalMeshRenderData, not both!) */
 extern ENGINE_API void DrawUVs(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, const int32 LODLevel, int32 UVChannel, TArray<FVector2D> SelectedEdgeTexCoords, class FStaticMeshRenderData* StaticMeshRenderData, class FSkeletalMeshLODRenderData* SkeletalMeshRenderData);
 
+/** Draws the UV layout with extended tile range and optional material section filtering */
+extern ENGINE_API void DrawUVs(FViewport* InViewport, FCanvas* InCanvas, int32 InTextYPos, const int32 LODLevel, int32 UVChannel, TArray<FVector2D> SelectedEdgeTexCoords, class FStaticMeshRenderData* StaticMeshRenderData, class FSkeletalMeshLODRenderData* SkeletalMeshRenderData, int32 UVTileRange, int32 MaterialSectionIndex);
+
 /** Will return the view to use taking into account VR which has 2 views */
 ENGINE_API const FSceneView& GetLODView(const FSceneView& InView);
 
