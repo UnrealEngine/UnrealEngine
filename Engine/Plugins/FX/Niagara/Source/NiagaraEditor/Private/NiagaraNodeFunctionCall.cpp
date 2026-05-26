@@ -1298,17 +1298,18 @@ TSharedRef<SWidget> UNiagaraNodeFunctionCall::CreateTitleRightWidget()
 	return SNullWidget::NullWidget;
 }
 
-void UNiagaraNodeFunctionCall::CollectAddPinActions(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)const
+bool UNiagaraNodeFunctionCall::CollectAddPinActions(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)const
 {
-	Super::CollectAddPinActions(Collector, AddPin);
+	bool bAddDefaultActions = Super::CollectAddPinActions(Collector, AddPin);
 	if (FunctionScript == nullptr && Signature.Inputs.Num() > 0)
 	{
 		UClass* DIClass = Cast<UClass>(Signature.Inputs[0].GetType().GetClass());
 		if (DIClass)
 		{
-			INiagaraDataInterfaceNodeActionProvider::CollectAddPinActions(DIClass, Collector, AddPin);
+			bAddDefaultActions = INiagaraDataInterfaceNodeActionProvider::CollectAddPinActions(DIClass, Collector, AddPin);
 		}
 	}
+	return bAddDefaultActions;
 }
 
 bool UNiagaraNodeFunctionCall::HasValidScriptAndGraph() const

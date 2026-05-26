@@ -62,6 +62,7 @@
 #include "DataInterface/NiagaraDataInterfaceDataChannelRead.h"
 #include "DataInterface/NiagaraDataInterfaceDataChannelWrite.h"
 #include "DataInterface/NiagaraDataInterfaceDataTable.h"
+#include "DataInterface/NiagaraDataInterfaceRibbon.h"
 #include "DataInterface/NiagaraDataInterfaceDynamicMesh.h"
 #include "DataInterface/NiagaraDataInterfaceMemoryBuffer.h"
 #include "DataInterface/NiagaraDataInterfaceSimpleCounter.h"
@@ -1731,6 +1732,7 @@ void FNiagaraEditorModule::StartupModule()
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataChannelWrite, FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite>();
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataChannelRead, FNiagaraDataInterfaceNodeActionProvider_DataChannelRead>();
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataTable, FNiagaraDataInterfaceNodeActionProvider_DataTable>();
+	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceRibbon, FNiagaraDataInterfaceNodeActionProvider_Ribbon>();
 
 	FAssetCompilingManager::Get().RegisterManager(&FNiagaraSystemCompilingManager::Get());
 	ILevelSequenceModule& LevelSequenceModule = FModuleManager::LoadModuleChecked<ILevelSequenceModule>("LevelSequence");

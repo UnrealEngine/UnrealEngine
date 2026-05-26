@@ -863,31 +863,34 @@ void SNiagaraAddParameterFromPinMenu::CollectAllActions(FGraphActionListBuilderB
 	FNiagaraMenuActionCollector Collector;
 	
 	//First allow the node to add it's own actions.
-	NiagaraNode->CollectAddPinActions(Collector, AddPin);	
+	const bool bAddDefaultActions =  NiagaraNode->CollectAddPinActions(Collector, AddPin);	
 	
-	TArray<FNiagaraTypeDefinition> Types;
-	FNiagaraEditorUtilities::GetAllowedParameterTypes(Types);
-	Types.Sort([](const FNiagaraTypeDefinition& A, const FNiagaraTypeDefinition& B) { return (A.GetNameText().ToLower().ToString() < B.GetNameText().ToLower().ToString()); });
-
-	for (const FNiagaraTypeDefinition& RegisteredType : Types)
+	if (bAddDefaultActions)
 	{
-		bool bAllowType = false;
-		bAllowType = NiagaraNode->AllowNiagaraTypeForAddPin(RegisteredType, bIsParameterReadNode ? EEdGraphPinDirection::EGPD_Output : EEdGraphPinDirection::EGPD_Input) ;
+		TArray<FNiagaraTypeDefinition> Types;
+		FNiagaraEditorUtilities::GetAllowedParameterTypes(Types);
+		Types.Sort([](const FNiagaraTypeDefinition& A, const FNiagaraTypeDefinition& B) { return (A.GetNameText().ToLower().ToString() < B.GetNameText().ToLower().ToString()); });
 
-		if (bAllowType)
+		for (const FNiagaraTypeDefinition& RegisteredType : Types)
 		{
-			FNiagaraVariable Var(RegisteredType, FName(*RegisteredType.GetName()));
-			FNiagaraEditorUtilities::ResetVariableToDefaultValue(Var);
+			bool bAllowType = false;
+			bAllowType = NiagaraNode->AllowNiagaraTypeForAddPin(RegisteredType, bIsParameterReadNode ? EEdGraphPinDirection::EGPD_Output : EEdGraphPinDirection::EGPD_Input) ;
 
-			FText Category = FNiagaraEditorUtilities::GetVariableTypeCategory(Var);
-			const FText DisplayName = RegisteredType.GetNameText();
-			const FText Tooltip = FText::Format(LOCTEXT("AddButtonTypeEntryToolTipFormat", "Add a new {0} pin"), RegisteredType.GetNameText());
-			const UEdGraphPin* ConstAddPin = AddPin;
-			TSharedPtr<FNiagaraMenuAction> Action(new FNiagaraMenuAction(
-				Category, DisplayName, Tooltip, 0, FText::GetEmpty(),
-				FNiagaraMenuAction::FOnExecuteStackAction::CreateUObject(NiagaraNode, &UNiagaraNodeWithDynamicPins::AddParameter, Var, ConstAddPin->Direction)));
+			if (bAllowType)
+			{
+				FNiagaraVariable Var(RegisteredType, FName(*RegisteredType.GetName()));
+				FNiagaraEditorUtilities::ResetVariableToDefaultValue(Var);
 
-			Collector.AddAction(Action, 0);
+				FText Category = FNiagaraEditorUtilities::GetVariableTypeCategory(Var);
+				const FText DisplayName = RegisteredType.GetNameText();
+				const FText Tooltip = FText::Format(LOCTEXT("AddButtonTypeEntryToolTipFormat", "Add a new {0} pin"), RegisteredType.GetNameText());
+				const UEdGraphPin* ConstAddPin = AddPin;
+				TSharedPtr<FNiagaraMenuAction> Action(new FNiagaraMenuAction(
+					Category, DisplayName, Tooltip, 0, FText::GetEmpty(),
+					FNiagaraMenuAction::FOnExecuteStackAction::CreateUObject(NiagaraNode, &UNiagaraNodeWithDynamicPins::AddParameter, Var, ConstAddPin->Direction)));
+
+				Collector.AddAction(Action, 0);
+			}
 		}
 	}
 

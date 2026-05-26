@@ -7,13 +7,54 @@
 #include "NiagaraRendererProperties.h"
 #include "NiagaraCommon.h"
 #include "NiagaraDataSetAccessor.h"
+#include "NiagaraParameterBinding.h"
 #include "NiagaraRibbonRendererProperties.generated.h"
 
 class UMaterialInstanceConstant;
+class UNiagaraDataInterfaceRibbon;
 class FNiagaraEmitterInstance;
+class FNiagaraSystemInstance;
 class FAssetThumbnailPool;
 class FVertexFactoryType;
 class SWidget;
+
+USTRUCT()
+struct FNiagaraRibbonShapePoint
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector2f Position = FVector2f::ZeroVector;
+
+	UPROPERTY()
+	FVector2f Normal = FVector2f::ZeroVector;
+
+	UPROPERTY()
+	float TextureV = 0.0f;
+};
+
+USTRUCT()
+struct FNiagaraRibbonShape
+{
+	GENERATED_BODY()
+
+	bool IsValid() const
+	{
+		return Points.Num() > 1;
+	}
+
+	UPROPERTY()
+	uint8 bClosedShape : 1 = true;
+
+	UPROPERTY()
+	uint8 bUseMaterialBackfaceCulling : 1 = false;
+
+	UPROPERTY()
+	uint8 bEnableAccurateGeometry : 1 = false;
+
+	UPROPERTY()
+	TArray<FNiagaraRibbonShapePoint> Points;
+};
 
 UENUM()
 enum class ENiagaraRibbonFacingMode : uint8
@@ -238,6 +279,9 @@ public:
 	NIAGARA_API virtual void CacheFromCompiledData(const FNiagaraDataSetCompiledData* CompiledData) override;
 	//UNiagaraRendererProperties Interface END
 
+	/** Resolve the bound ribbon data interface, will be nullptr when unbound. */
+	UNiagaraDataInterfaceRibbon* ResolveRibbonDataInterface(const FNiagaraEmitterInstance* EmitterInstance) const;
+
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
 	TObjectPtr<UMaterialInterface> Material;
 
@@ -251,6 +295,13 @@ public:
 	/** Use the UMaterialInterface bound to this user variable if it is set to a valid value. If this is bound to a valid value and Material is also set, UserParamBinding wins.*/
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
 	FNiagaraUserParameterBinding MaterialUserParamBinding;
+
+	/**
+	 * Optional binding to a Ribbon Data Interface.
+	 * When bound allows the ribbon interface to control parameters on the renderer, allowing for dynamic changes from the VM.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering")
+	FNiagaraParameterBinding RibbonInterfaceBinding;
 
 	UPROPERTY(EditAnywhere, Category = "Ribbon Rendering", meta=(DisplayName="UV0 Settings"))
 	FNiagaraRibbonUVSettings UV0Settings;
@@ -366,6 +417,10 @@ public:
 	/** Vertices for a cross section of the ribbon in custom shape mode. */
 	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
 	TArray<FNiagaraRibbonShapeCustomVertex> CustomVertices;
+
+	/** When true the custom cross-section is treated as a closed loop (last vertex connects back to the first). Disable for an open strip. */
+	UPROPERTY(EditAnywhere, Category = "Ribbon Shape", meta = (EditCondition = "Shape == ENiagaraRibbonShapeMode::Custom", EditConditionHides))
+	uint8 bCustomShapeClosed : 1 = 1;
 
 	/** Defines the tessellation mode allowing custom tessellation parameters or disabling tessellation entirely. */
 	UPROPERTY(EditAnywhere, Category = "Ribbon Tessellation", meta = (DisplayName = "Mode"))

@@ -2,6 +2,8 @@
 
 #include "NiagaraActions.h"
 #include "DataInterface/NiagaraDataInterfaceDataTable.h"
+#include "DataInterface/NiagaraDataInterfaceRibbon.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraNodeParameterMapBase.h"
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeParameterMapSet.h"
@@ -722,19 +724,21 @@ INiagaraDataInterfaceNodeActionProvider::FInlineMenuDisplayOptions INiagaraDataI
 	return {};
 }
 
-void INiagaraDataInterfaceNodeActionProvider::CollectAddPinActions(UClass* DIClass, FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)
+bool INiagaraDataInterfaceNodeActionProvider::CollectAddPinActions(UClass* DIClass, FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)
 {
+	bool bAddDefaultActions = true;
 	if (ensure(DIClass))
 	{
 		while (DIClass && DIClass != UObject::StaticClass())
 		{
 			if (TUniquePtr<INiagaraDataInterfaceNodeActionProvider>* Provider = RegisteredActionProviders.Find(DIClass->GetFName()))
 			{
-				(*Provider)->CollectAddPinActionsImpl(Collector, AddPin);
+				bAddDefaultActions &= (*Provider)->CollectAddPinActionsImpl(Collector, AddPin);
 			}
 			DIClass = DIClass->GetSuperClass();
 		}
 	}
+	return bAddDefaultActions;
 }
 
 TSharedPtr<SWidget> INiagaraDataInterfaceNodeActionProvider::GetCustomFunctionSpecifierWidget(UClass* DIClass, UNiagaraNodeFunctionCall* FunctionCallNode)
@@ -821,7 +825,7 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::GetNodeContextMen
 	Section.AddSubMenu("InitForDataChannelMenu", InitForDataChannelMenuText, InitForDataChannelMenuTooltipText,	FNewToolMenuDelegate::CreateLambda(CreateNodeContextMenu));
 }
 
-void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::CollectAddPinActionsImpl(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)const
+bool FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::CollectAddPinActionsImpl(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)const
 {
 	auto GatherAddPinsForChannel = [&](UNiagaraDataChannel* Channel)
 	{
@@ -859,6 +863,7 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::CollectAddPinActi
 		}
 	};
 	UNiagaraDataChannel::ForEachDataChannel(GatherAddPinsForChannel);
+	return true;
 }
 
 void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::GetInlineNodeContextMenuActionsImpl(UToolMenu* ToolMenu) const
@@ -984,7 +989,7 @@ INiagaraDataInterfaceNodeActionProvider::FInlineMenuDisplayOptions FNiagaraDataI
 	return DisplayOptions;
 }
 
-void FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::CollectAddPinActionsImpl(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin)const
+bool FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::CollectAddPinActionsImpl(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin) const
 {
 	FNiagaraFunctionSignature* Sig = nullptr;
 	FString FuncName;
@@ -1037,6 +1042,7 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::CollectAddPinActio
 		}
 	};
 	UNiagaraDataChannel::ForEachDataChannel(GatherAddPinsForChannel);
+	return true;
 }
 
 void FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::AddDataChannelInitActions(UToolMenu* ToolMenu)
@@ -1184,6 +1190,50 @@ void FNiagaraDataInterfaceNodeActionProvider_DataTable::AllocateNodePins(FSoftOb
 	{
 		FunctionNode->AddParameter(Variable, EEdGraphPinDirection::EGPD_Output);
 	}
+}
+
+bool FNiagaraDataInterfaceNodeActionProvider_Ribbon::CollectAddPinActionsImpl(FNiagaraMenuActionCollector& Collector, UEdGraphPin* AddPin) const
+{
+	UNiagaraNodeFunctionCall* FuncNode = Cast<UNiagaraNodeFunctionCall>(AddPin->GetOwningNode());
+	if (FuncNode == nullptr)
+	{
+		return true;
+	}
+
+	const UEdGraphPin* ConstAddPin = AddPin;
+	const FName SignatureName = FuncNode->Signature.Name;
+	const int32 ExistingVariadicCount = FMath::Max(0, FuncNode->Signature.Inputs.Num() - int32(FuncNode->Signature.RequiredInputs));
+
+	auto AddTypedPinAction = [&](FNiagaraTypeDefinition Type)
+	{
+		FNiagaraVariable PinVar(Type, FName(*FString::Printf(TEXT("Point%d"), ExistingVariadicCount)));
+		FNiagaraEditorUtilities::ResetVariableToDefaultValue(PinVar);
+
+		TSharedPtr<FNiagaraMenuAction> Action(
+			new FNiagaraMenuAction(
+				LOCTEXT("RibbonShape", "Ribbon Shape"),
+				Type.GetNameText(),
+				LOCTEXT("RibbonShapeTooltip", "Add a new point to the ribbon shape"),
+				0,
+				FText::GetEmpty(),
+				FNiagaraMenuAction::FOnExecuteStackAction::CreateUObject(CastChecked<UNiagaraNodeWithDynamicPins>(AddPin->GetOwningNode()), &UNiagaraNodeWithDynamicPins::AddParameter, PinVar, ConstAddPin->Direction)
+			)
+		);
+		Action->SetParameterVariable(PinVar);
+		Collector.AddAction(Action, 3);
+	};
+
+	if (SignatureName == UNiagaraDataInterfaceRibbon::SetRibbonShapeName)
+	{
+		AddTypedPinAction(FNiagaraTypeDefinition::GetVec2Def());
+		return false;
+	}
+	else if (SignatureName == UNiagaraDataInterfaceRibbon::SetRibbonShapeFullName)
+	{
+		AddTypedPinAction(FNiagaraTypeDefinition(FNiagaraRibbonShapePoint::StaticStruct()));
+		return false;
+	}
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

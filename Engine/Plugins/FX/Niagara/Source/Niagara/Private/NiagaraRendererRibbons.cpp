@@ -2,6 +2,7 @@
 
 #include "NiagaraRendererRibbons.h"
 
+#include "DataInterface/NiagaraDataInterfaceRibbon.h"
 #include "GlobalRenderResources.h"
 #include "GPUSortManager.h"
 #include "NiagaraRibbonVertexFactory.h"
@@ -337,9 +338,9 @@ struct FNiagaraDynamicDataRibbon : public FNiagaraDynamicDataBase
 
 	bool bUseGPUInit = false;
 	bool bIsGPUSystem = false;
-	
+
 	TSharedPtr<FNiagaraRibbonCPUGeneratedVertexData> GenerationOutput;
-	
+
 	int32 GetAllocatedSize()const
 	{
 		return GenerationOutput.IsValid()? GenerationOutput->GetAllocatedSize() : 0;
@@ -771,7 +772,7 @@ FNiagaraRendererRibbons::FNiagaraRendererRibbons(ERHIFeatureLevel::Type FeatureL
 	GpuRibbonLinkOrderOffset = Properties->GpuRibbonLinkOrderOffset;
 
 	InitializeShape(Properties);
-	InitializeTessellation(Properties);	
+	InitializeTessellation(Properties);
 }
 
 FNiagaraRendererRibbons::~FNiagaraRendererRibbons()
@@ -828,7 +829,7 @@ void FNiagaraRendererRibbons::ReleaseRenderThreadResources()
 
 	ShapeState.SliceTriangleToVertexIdsBuffer.Release();
 	ShapeState.SliceVertexDataBuffer.Release();
-	
+
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed())
 	{
@@ -1074,6 +1075,35 @@ FNiagaraDynamicDataBase* FNiagaraRendererRibbons::GenerateDynamicData(const FNia
 					// We don't have valid data so remove the dynamic data
 					delete DynamicData;
 					DynamicData = nullptr;
+				}
+			}
+		}
+
+		// Pull any relevant data from the bound data interface (if any)
+		if (DynamicData)
+		{
+			if (const UNiagaraDataInterfaceRibbon* RibbonDI = Properties->ResolveRibbonDataInterface(Emitter))
+			{
+				if ( WeakResolvedRibbonDI.Get() != RibbonDI )
+				{
+					WeakResolvedRibbonDI = RibbonDI;
+					RibbonShapeVersion_GameThread = 0;
+				}
+
+				FNiagaraSystemInstance* SystemInstance = Emitter->GetParentSystemInstance();
+				TOptional<FNiagaraRibbonShape> RibbonShape = RibbonDI->GetRibbonShape(SystemInstance, RibbonShapeVersion_GameThread);
+
+				if (RibbonShape.IsSet() && RibbonShape->IsValid())
+				{
+					ENQUEUE_RENDER_COMMAND(FNiagaraRibbonShapeUpdate)
+					(
+						[MutableThis=const_cast<FNiagaraRendererRibbons*>(this), RibbonShape=MoveTemp(RibbonShape.GetValue())](FRHICommandListImmediate& RHICmdList)
+						{
+							MutableThis->ReleaseRenderThreadResources();
+							MutableThis->GenerateShapeStateCustom(MutableThis->ShapeState, RibbonShape.Points, RibbonShape.bUseMaterialBackfaceCulling, RibbonShape.bClosedShape);
+							MutableThis->CreateRenderThreadResources(RHICmdList);
+						}
+					);
 				}
 			}
 		}
@@ -1359,20 +1389,26 @@ void FNiagaraRendererRibbons::GenerateShapeStateTube(FNiagaraRibbonShapeGeometry
 	}
 }
 
-void FNiagaraRendererRibbons::GenerateShapeStateCustom(FNiagaraRibbonShapeGeometryData& State, const TArray<FNiagaraRibbonShapeCustomVertex>& CustomVertices, bool bUseMaterialBackfaceCulling)
+void FNiagaraRendererRibbons::GenerateShapeStateCustom(FNiagaraRibbonShapeGeometryData& State, TConstArrayView<FNiagaraRibbonShapePoint> CustomVertices, bool bUseMaterialBackfaceCulling, bool bClosed)
 {
 	using namespace NiagaraRendererRibbonsPrivate;
+
+	const int32 NumVerts = CustomVertices.Num();
+	const int32 NumSliceVerts = bClosed ? (NumVerts + 1) : NumVerts;
+	const int32 NumSliceEdges = bClosed ? NumVerts : (NumVerts - 1);
 
 	State.Shape = ENiagaraRibbonShapeMode::Custom;
 	State.bDisableBackfaceCulling = !bUseMaterialBackfaceCulling;
 	State.bShouldFlipNormalToView = false;
-	State.TrianglesPerSegment = 2 * CustomVertices.Num();
-	State.NumVerticesInSlice = CustomVertices.Num() + 1;
+	State.TrianglesPerSegment = 2 * NumSliceEdges;
+	State.NumVerticesInSlice = NumSliceVerts;
 	State.BitsNeededForShape = CalculateBitsForRange(State.NumVerticesInSlice);
 	State.BitMaskForShape = CalculateBitMask(State.BitsNeededForShape);
-	
+	State.SliceVertexData.Reset();
+	State.SliceTriangleToVertexIds.Reset();
+
 	bool bHasCustomUVs = false;
-	for (int32 VertexId = 0; VertexId < CustomVertices.Num(); VertexId++)
+	for (int32 VertexId = 0; VertexId < NumVerts; VertexId++)
 	{
 		if (!FMath::IsNearlyZero(CustomVertices[VertexId].TextureV))
 		{
@@ -1381,22 +1417,23 @@ void FNiagaraRendererRibbons::GenerateShapeStateCustom(FNiagaraRibbonShapeGeomet
 		}
 	}
 
-	for (int32 VertexId = 0; VertexId <= CustomVertices.Num(); VertexId++)
+	const float UVDenom = bClosed ? float(NumVerts) : float(FMath::Max(NumVerts - 1, 1));
+	for (int32 VertexId = 0; VertexId < NumSliceVerts; VertexId++)
 	{
-		const auto& CustomVert = CustomVertices[VertexId % CustomVertices.Num()];
+		const FNiagaraRibbonShapePoint& CustomVert = CustomVertices[VertexId % NumVerts];
 
 		const FVector2f Position = CustomVert.Position;
 		const FVector2f Normal = CustomVert.Normal.IsNearlyZero() ? Position.GetSafeNormal() : CustomVert.Normal;
-		const float TextureV = bHasCustomUVs ? CustomVert.TextureV : static_cast<float>(VertexId) / CustomVertices.Num();
+		const float TextureV = bHasCustomUVs ? CustomVert.TextureV : (static_cast<float>(VertexId) / UVDenom);
 
 		State.SliceVertexData.Emplace(Position, Normal, TextureV);
 	}
 
-	State.SliceTriangleToVertexIds.Reserve(CustomVertices.Num() * 2);
-	for (int32 VertexIdx = 0; VertexIdx < CustomVertices.Num(); VertexIdx++)
+	State.SliceTriangleToVertexIds.Reserve(NumSliceEdges * 2);
+	for (int32 EdgeIdx = 0; EdgeIdx < NumSliceEdges; EdgeIdx++)
 	{
-		State.SliceTriangleToVertexIds.Add(VertexIdx);
-		State.SliceTriangleToVertexIds.Add(VertexIdx + 1);
+		State.SliceTriangleToVertexIds.Add(EdgeIdx);
+		State.SliceTriangleToVertexIds.Add(EdgeIdx + 1);
 	}
 }
 
@@ -1436,7 +1473,16 @@ void FNiagaraRendererRibbons::InitializeShape(const UNiagaraRibbonRendererProper
 {
 	if (Properties->Shape == ENiagaraRibbonShapeMode::Custom && Properties->CustomVertices.Num() > 2)
 	{
-		GenerateShapeStateCustom(ShapeState, Properties->CustomVertices, Properties->bUseMaterialBackfaceCulling);
+		TArray<FNiagaraRibbonShapePoint, TInlineAllocator<16>> ConvertedVertices;
+		ConvertedVertices.Reserve(Properties->CustomVertices.Num());
+		for (const FNiagaraRibbonShapeCustomVertex& Source : Properties->CustomVertices)
+		{
+			FNiagaraRibbonShapePoint& Dst = ConvertedVertices.AddDefaulted_GetRef();
+			Dst.Position = Source.Position;
+			Dst.Normal = Source.Normal;
+			Dst.TextureV = Source.TextureV;
+		}
+		GenerateShapeStateCustom(ShapeState, ConvertedVertices, Properties->bUseMaterialBackfaceCulling, Properties->bCustomShapeClosed != 0);
 	}
 	else if (Properties->Shape == ENiagaraRibbonShapeMode::Tube && Properties->TubeSubdivisions > 2 && Properties->TubeSubdivisions <= 16)
 	{

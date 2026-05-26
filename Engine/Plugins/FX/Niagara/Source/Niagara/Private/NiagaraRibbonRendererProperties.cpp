@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraRibbonRendererProperties.h"
+#include "DataInterface/NiagaraDataInterfaceRibbon.h"
 #include "NiagaraModule.h"
 #include "NiagaraRendererRibbons.h"
 #include "NiagaraConstants.h"
@@ -79,6 +80,11 @@ UNiagaraRibbonRendererProperties::UNiagaraRibbonRendererProperties()
 	, TessellationFactor(16)
 	, TessellationAngle(15)
 {
+#if WITH_EDITORONLY_DATA
+	RibbonInterfaceBinding.SetUsage(ENiagaraParameterBindingUsage::NotParticle);
+	RibbonInterfaceBinding.SetAllowedDataInterfaces({ UNiagaraDataInterfaceRibbon::StaticClass() });
+#endif
+
 	AttributeBindings =
 	{
 		&PositionBinding,
@@ -264,6 +270,11 @@ TArray<FNiagaraVariable> UNiagaraRibbonRendererProperties::GetBoundAttributes() 
 		BoundAttributes.AddUnique(MaterialUserParamBinding.Parameter);
 	}
 
+	if (RibbonInterfaceBinding.IsSetToDefault() == false)
+	{
+		BoundAttributes.AddUnique(RibbonInterfaceBinding.AliasedParameter);
+	}
+
 	return BoundAttributes;
 }
 #endif
@@ -271,6 +282,12 @@ TArray<FNiagaraVariable> UNiagaraRibbonRendererProperties::GetBoundAttributes() 
 bool UNiagaraRibbonRendererProperties::PopulateRequiredBindings(FNiagaraParameterStore& InParameterStore)
 {
 	bool bAnyAdded = Super::PopulateRequiredBindings(InParameterStore);
+
+	if (RibbonInterfaceBinding.ResolvedParameter.IsValid())
+	{
+		InParameterStore.AddParameter(RibbonInterfaceBinding.ResolvedParameter, false);
+		bAnyAdded = true;
+	}
 
 	for (const FNiagaraVariableAttributeBinding* Binding : AttributeBindings)
 	{
@@ -292,16 +309,20 @@ bool UNiagaraRibbonRendererProperties::PopulateRequiredBindings(FNiagaraParamete
 
 void UNiagaraRibbonRendererProperties::UpdateSourceModeDerivates(ENiagaraRendererSourceDataMode InSourceMode, bool bFromPropertyEdit)
 {
-	UNiagaraEmitterBase* SrcEmitter = GetTypedOuter<UNiagaraEmitterBase>();
-	if (SrcEmitter)
+	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
+
+	FVersionedNiagaraEmitterBase SrcEmitter = GetOuterEmitterBase();
+	if (SrcEmitter.Emitter)
 	{
+	#if WITH_EDITORONLY_DATA
+		RibbonInterfaceBinding.OnRenameEmitter(SrcEmitter.Emitter->GetUniqueEmitterName());
+	#endif
+
 		for (FNiagaraMaterialAttributeBinding& MaterialParamBinding : MaterialParameters.AttributeBindings)
 		{
-			MaterialParamBinding.CacheValues(SrcEmitter);
+			MaterialParamBinding.CacheValues(SrcEmitter.Emitter);
 		}
 	}
-
-	Super::UpdateSourceModeDerivates(InSourceMode, bFromPropertyEdit);
 }
 
 void UNiagaraRibbonRendererProperties::PostInitProperties()
@@ -728,6 +749,10 @@ void UNiagaraRibbonRendererProperties::RenameVariable(const FNiagaraVariableBase
 {
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
+	if (InEmitter.Emitter)
+	{
+		RibbonInterfaceBinding.OnRenameVariable(OldVariable, NewVariable, InEmitter.Emitter->GetUniqueEmitterName());
+	}
 	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
 #endif
 }
@@ -736,10 +761,24 @@ void UNiagaraRibbonRendererProperties::RemoveVariable(const FNiagaraVariableBase
 {
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
+	if (InEmitter.Emitter)
+	{
+		RibbonInterfaceBinding.OnRemoveVariable(OldVariable, InEmitter.Emitter->GetUniqueEmitterName());
+	}
 	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
 #endif
 }
 
 #endif // WITH_EDITORONLY_DATA
+
+UNiagaraDataInterfaceRibbon* UNiagaraRibbonRendererProperties::ResolveRibbonDataInterface(const FNiagaraEmitterInstance* EmitterInstance) const
+{
+	if (EmitterInstance == nullptr || !RibbonInterfaceBinding.ResolvedParameter.IsValid())
+	{
+		return nullptr;
+	}
+	return Cast<UNiagaraDataInterfaceRibbon>(EmitterInstance->GetRendererBoundVariables().GetDataInterface(RibbonInterfaceBinding.ResolvedParameter));
+}
+
 #undef LOCTEXT_NAMESPACE
 
