@@ -14,6 +14,7 @@ class UAnimSequence;
 class UObject;
 class USkeletalMesh;
 class USkeleton;
+class UAnimBoneCompressionSettings;
 struct FMetaHumanCrowdMeshGeometryBundle;
 struct FReferenceSkeleton;
 
@@ -64,6 +65,9 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 	 *
 	 * @param SourceAnim		Source animation; may carry bone tracks, float curves, or both.
 	 * @param TargetMesh		Mesh whose post-process ABP drives the bake (typically the head mesh).
+	 * @param BoneCompressionSettingsOverride
+	 *							Optional override for the output anim's BoneCompressionSettings.
+	 *							If null, the engine's default animation-recorder preset is used.
 	 * @param AnimAssetName		Name of the output UAnimSequence asset.
 	 * @param Outer				Outer object for the new UAnimSequence.
 	 * @param FaceRootBoneName	Strict descendants of this bone come from the baked head pose;
@@ -75,6 +79,7 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 	UAnimSequence* BakeAnimation(
 		TNotNull<UAnimSequence*> SourceAnim,
 		TNotNull<USkeletalMesh*> TargetMesh,
+		TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettingsOverride,
 		const FString& AnimAssetName,
 		UObject* Outer,
 		FName FaceRootBoneName = NAME_None);
@@ -92,6 +97,9 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 	 * @param FaceAnim			Optional pre-baked face animation (from BakeAnimation).
 	 * @param BodyAnim			Optional raw body animation.
 	 * @param TargetSkeleton	The merged skeleton covering all bones.
+	 * @param BoneCompressionSettingsOverride
+	 *							Optional override for the output anim's BoneCompressionSettings.
+	 *							If null, the engine's default animation-recorder preset is used.
 	 * @param AnimAssetName		Name of the output UAnimSequence asset.
 	 * @param Outer				Outer object for the new UAnimSequence.
 	 * @param FaceRootBoneName	If set, only face tracks from this bone and its children are used.
@@ -101,6 +109,7 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 		UAnimSequence* FaceAnim,
 		UAnimSequence* BodyAnim,
 		TNotNull<USkeleton*> TargetSkeleton,
+		TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettingsOverride,
 		const FString& AnimAssetName,
 		UObject* Outer,
 		FName FaceRootBoneName = NAME_None);
@@ -274,6 +283,9 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 	 * @param FaceAnim			Animation whose float curves should be copied.
 	 * @param BodyAnim			Animation whose bone tracks should be copied (and used as length/rate).
 	 * @param TargetSkeleton	The merged skeleton covering all bones.
+	 * @param BoneCompressionSettingsOverride
+	 *							Optional override for the output anim's BoneCompressionSettings.
+	 *							If null, the engine's default animation-recorder preset is used.
 	 * @param AnimAssetName		Name of the output UAnimSequence asset.
 	 * @param Outer				Outer object for the new UAnimSequence.
 	 * @return					The combined UAnimSequence, or nullptr on failure.
@@ -282,6 +294,7 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 		TNotNull<UAnimSequence*> FaceAnim,
 		TNotNull<UAnimSequence*> BodyAnim,
 		TNotNull<USkeleton*> TargetSkeleton,
+		TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettingsOverride,
 		const FString& AnimAssetName,
 		UObject* Outer);
 

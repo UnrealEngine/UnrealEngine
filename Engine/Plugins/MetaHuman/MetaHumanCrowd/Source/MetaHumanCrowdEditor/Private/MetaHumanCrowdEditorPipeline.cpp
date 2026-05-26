@@ -49,6 +49,7 @@
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameters.h"
+#include "AnimationUtils.h"
 
 namespace UE::MetaHuman::CrowdEditorPipelinePrivate
 {
@@ -1722,6 +1723,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 	if (AnimationConfig)
 	{
+		TObjectPtr<UAnimBoneCompressionSettings> BoneCompressionSettings = BoneCompressionSettingsOverride;
+
+		if (!BoneCompressionSettings)
+		{
+			BoneCompressionSettings = FAnimationUtils::GetDefaultAnimationRecorderBoneCompressionSettings();
+		}
+
 		auto ApplyEntrySettings = [](const FMetaHumanCrowdBakeAnimationData& Entry, UAnimSequence* Anim)
 		{
 			Anim->bLoop = Entry.bLoop;
@@ -1764,6 +1772,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					AnimEntry.MergedAnimSequence,
 					AnimEntry.MergedAnimSequence,
 					TargetSkeleton,
+					BoneCompressionSettings,
 					MergedAnimationAssetName,
 					Params.OuterForGeneratedAssets);
 			}
@@ -1774,6 +1783,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					AnimEntry.FaceAnimSequence,
 					AnimEntry.BodyAnimSequence,
 					TargetSkeleton,
+					BoneCompressionSettings,
 					MergedAnimationAssetName,
 					Params.OuterForGeneratedAssets);
 			}
@@ -1918,6 +1928,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				UAnimSequence* BakedAnimation = UE::MetaHuman::CrowdEditorUtilities::BakeAnimation(
 					MergedAnimSequence,
 					TransientBakeMesh,
+					BoneCompressionSettings,
 					BakedAnimationName,
 					Params.OuterForGeneratedAssets,
 					AnimationConfig->FaceRootBoneName);
