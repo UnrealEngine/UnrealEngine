@@ -51,6 +51,13 @@ static FAutoConsoleVariableRef CVar_IaxHudShowDataRateCap(
 	TEXT("Show the data rate cap overlay on the data rate graph."),
 	ECVF_Default);
 
+static bool GIaxHudShowDataRateValues = true;
+static FAutoConsoleVariableRef CVar_IaxHudShowDataRateValues(
+	TEXT("iax.HudShowDataRateValues"),
+	GIaxHudShowDataRateValues,
+	TEXT("Show numeric value labels on the data rate graph (Y-axis scale and per-bar samples)."),
+	ECVF_Default);
+
 static int32 GIaxHudScale = 80;
 static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("iax.HudScale"),
@@ -328,6 +335,42 @@ static uint32 RoundUpToNiceScale(uint32 Value)
 	return Magnitude << 1;
 }
 
+/** Renders the numeric sample value of each bar centered below its slot, matching the bar order (newest on the right). */
+static void DrawBarValueLabels(
+	UCanvas* Canvas,
+	const UFont* Font,
+	float ScaleFactor,
+	FVector2D Origin,
+	FVector2D Size,
+	const uint32* Samples)
+{
+	const int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
+	const double BarSlotWidth = Size.X / NumSamples;
+	const double Bottom = Origin.Y + Size.Y;
+	const float LabelPadding = 2.0f * ScaleFactor;
+
+	const FLinearColor LabelColor(0.65f, 0.65f, 0.65f, 1.0f);
+
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
+	{
+		const int32 SlotFromLeft = NumSamples - 1 - SampleIndex;
+		const double SlotCenter = Origin.X + (double(SlotFromLeft) + 0.5) * BarSlotWidth;
+
+		const FString ValueText = FString::Printf(TEXT("%u"), Samples[SampleIndex]);
+		float TextWidth = 0.0f, TextHeight = 0.0f;
+		Canvas->TextSize(Font, ValueText, TextWidth, TextHeight);
+
+		FCanvasTextItem ValueLabel(
+			FVector2D(SlotCenter - TextWidth * ScaleFactor * 0.5f, Bottom + LabelPadding),
+			FText::FromString(ValueText),
+			Font,
+			LabelColor);
+		ValueLabel.EnableShadow(FLinearColor::Black);
+		ValueLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
+		Canvas->DrawItem(ValueLabel);
+	}
+}
+
 /** Renders Y-axis scale labels next to the graph's horizontal lines (top edge, the grid lines, bottom edge). Labels are right-aligned to LabelRightX so digit counts line up. PeakValue labels the top line; 0 labels the bottom. */
 static void DrawGraphScaleLabels(
 	UCanvas* Canvas,
@@ -549,8 +592,9 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 	const float TotalTextHeight = float(Lines.Num()) * LineHeight + float(FMath::Max(Lines.Num() - 1, 0)) * LineSpacing;
 	const float BoxWidth = MaxTextWidth + Padding * 2.0f;
+	const float BarValueRowHeight = GIaxHudShowDataRateValues ? LineHeight + 2.0f * ScaleFactor : 0.0f;
 	const float BoxHeight = GIaxHudShowDataRate
-		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + Padding
+		? Padding + TotalTextHeight + GraphGap + LabelHeight + LabelGap + GraphHeight + BarValueRowHeight + Padding
 		: Padding + TotalTextHeight + Padding;
 
 	const float ViewW = float(Canvas->SizeX);
@@ -656,12 +700,14 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		// Reserve room next to the plot for the Y-axis scale labels at each horizontal line.
 		// Width is sized from NicePeak since it produces the widest label text.
 		float ScaleLabelReserveWidth = 0.0f;
+		float ScaleLabelGap = 0.0f;
+		if (GIaxHudShowDataRateValues)
 		{
 			float TextWidth = 0.0f, TextHeight = 0.0f;
 			Canvas->TextSize(Font, FString::Printf(TEXT("%u"), NicePeak), TextWidth, TextHeight);
 			ScaleLabelReserveWidth = TextWidth * ScaleFactor;
+			ScaleLabelGap = 4.0f * ScaleFactor;
 		}
-		const float ScaleLabelGap = 4.0f * ScaleFactor;
 
 		// Labels sit on the side of the graph closest to the screen edge that the HUD is anchored to (left positions 1 and 3); otherwise they sit on the right.
 		const bool bLabelsOnLeft = (GIaxHudPos == 1 || GIaxHudPos == 3);
@@ -697,10 +743,15 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		GraphData.ChartType = EGraphChartType::Bars;
 		DrawGraph(Canvas, GraphOrigin, GraphSize, GraphData);
 
-		const double ScaleLabelRightX = bLabelsOnLeft
-			? double(BoxX + Padding + ScaleLabelReserveWidth)
-			: GraphOrigin.X + GraphSize.X + ScaleLabelGap + ScaleLabelReserveWidth;
-		DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, NicePeak);
+		if (GIaxHudShowDataRateValues)
+		{
+			DrawBarValueLabels(Canvas, Font, ScaleFactor, GraphOrigin, GraphSize, ThroughputSamples);
+
+			const double ScaleLabelRightX = bLabelsOnLeft
+				? double(BoxX + Padding + ScaleLabelReserveWidth)
+				: GraphOrigin.X + GraphSize.X + ScaleLabelGap + ScaleLabelReserveWidth;
+			DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, NicePeak);
+		}
 	}
 }
 
