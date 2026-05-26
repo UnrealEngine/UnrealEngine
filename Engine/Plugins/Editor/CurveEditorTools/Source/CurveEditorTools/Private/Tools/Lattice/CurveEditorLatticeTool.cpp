@@ -178,7 +178,6 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDown(
 	return bHandled ? FReply::Handled().CaptureMouse(InOwningWidget).PreventThrottling() : FReply::Unhandled();
 }
 
-	
 FReply FCurveEditorLatticeTool::OnMouseButtonUp(
 	TSharedRef<SWidget> InOwningWidget, const FGeometry& InViewContainerGeometry, const FPointerEvent& MouseEvent
 	)
@@ -197,6 +196,11 @@ FReply FCurveEditorLatticeTool::OnMouseButtonUp(
 		// It's important to do this after EndDrag is (potentially) called, as that sets LatticeDeformerState->bIsModifyingCurves to false.
 		const TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 		DelayedDragData.Reset();
+		
+		// Edge case: The keys could now all be in a horizontal line, for which lattice operations are undefined. 
+		// Hide the lattice UI, so the user cannot make invalid follow-up operations.
+		HideLatticeIfTooSmall();
+		
 		return Reply;
 	}
 	
@@ -388,6 +392,21 @@ void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor
 	// which made this difficult to get right in every case. Hence, we decided just to recompute the grid on move.
 	LatticeDeformerState.Reset();
 	UpdateDeformerBounds(InCurveEditor);
+}
+
+void FCurveEditorLatticeTool::HideLatticeIfTooSmall()
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (!ensure(CurveEditor))
+	{
+		return;
+	}
+	
+	const FLatticeBounds Bounds = ComputeBounds(*CurveEditor);
+	if (IsLatticeTooSmall(Bounds.MinValues, Bounds.MaxValues))
+	{
+		LatticeDeformerState.Reset();
+	}
 }
 	
 void FCurveEditorLatticeTool::RecomputeDrawData(const FGeometry& InViewContainerGeometry, const TSharedPtr<FCurveEditor>& InCurveEditor)
@@ -919,6 +938,10 @@ bool FCurveEditorLatticeTool::ApplyUndoState(FCurveEditor& InCurveEditor)
 	{
 		LatticeDeformerState.Reset();
 	}
+	
+	// Edge case: The user may have dragged all keys into a single horizontal line, and then that grid was saved onto the undo stack. 
+	// The user did undo and redo. We don't want to show the bad lattice.
+	HideLatticeIfTooSmall();
 
 	return bWereViewModesCompatible;
 }
