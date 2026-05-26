@@ -9,7 +9,6 @@
 #include "SCurveEditorView.h"
 #include "SCurveEditorPanel.h"
 #include "Algo/MaxElement.h"
-#include "Misc/Mirror/TangentSelectionFlattener.h"
 #include "Modification/Keys/CurvesSnapshotBuilder.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 
@@ -295,7 +294,8 @@ FReply FCurveEditorMultiScaleTool::OnMouseMove(TSharedRef<SWidget> OwningWidget,
 		}
 		else if (DelayedDrag->AttemptDragStart(MouseEvent))
 		{
-			OnDragStart();
+			const EAxis::Type ActiveAxis = bXSliderHovered ? EAxis::X : (bYSliderHovered ? EAxis::Y : EAxis::None);
+			OnDragStart(ActiveAxis);
 			MultiScaleWidget.ParentSpaceDragBegin.X = bXSliderHovered ? LocalMousePosition.X : MultiScaleWidget.ParentSpaceDragBegin.X;
 			MultiScaleWidget.ParentSpaceDragBegin.Y = bYSliderHovered ? LocalMousePosition.Y : MultiScaleWidget.ParentSpaceDragBegin.Y;
 			// Steal the capture, as we're now the authoritative widget in charge of a mouse-drag operation
@@ -335,7 +335,14 @@ void FCurveEditorMultiScaleTool::OnToolOptionsUpdated(const FPropertyChangedEven
 		return;
 	}
 
-	OnDragStart();
+	// The mirror op assumes a single active axis per drag - figure out which scale field actually changed so we set up the
+	// op (and the subsequent ScaleUnique call) for just that axis. Changes to non-scale properties (e.g. PivotType) leave the axis as None.
+	const FName PropertyName = InPropertyChangedEvent.Property ? InPropertyChangedEvent.Property->GetFName() : NAME_None;
+	const bool bXChanged = PropertyName == GET_MEMBER_NAME_CHECKED(FMultiScaleToolOptions, XScale);
+	const bool bYChanged = PropertyName == GET_MEMBER_NAME_CHECKED(FMultiScaleToolOptions, YScale);
+	const EAxis::Type ActiveAxis = bXChanged ? EAxis::X : (bYChanged ? EAxis::Y : EAxis::None);
+
+	OnDragStart(ActiveAxis);
 
 	TArray<FCurveModelID> CurveKeys;
 	CurveEditor->GetSelection().GetAll().GetKeys(CurveKeys);
@@ -353,14 +360,16 @@ void FCurveEditorMultiScaleTool::OnToolOptionsUpdated(const FPropertyChangedEven
 
 	FCurveEditorScreenSpace CurveSpace = View->GetCurveSpace(CurveKeys[0]);
 
-	const FVector2D ScaleAmount = FVector2D(ToolOptions.XScale - 1.f, ToolOptions.YScale - 1.f);
-	
-	ScaleUnique(ScaleAmount, true, true);
+	if (ActiveAxis != EAxis::None)
+	{
+		const FVector2D ScaleAmount = FVector2D(ToolOptions.XScale - 1.f, ToolOptions.YScale - 1.f);
+		ScaleUnique(ScaleAmount, bXChanged, bYChanged);
+	}
 
 	ToolOptions.XScale = 1.f;
 	ToolOptions.YScale = 1.f;
 	ActiveTransaction.Reset();
-	TangentFlattener.Reset();
+	TangentMirrorOp.Reset();
 }
 
 FText FCurveEditorMultiScaleTool::GetLabel() const
@@ -378,7 +387,7 @@ FSlateIcon FCurveEditorMultiScaleTool::GetIcon() const
 	return FCurveEditorToolCommands::Get().ActivateMultiScaleTool->GetIcon();
 }
 
-void FCurveEditorMultiScaleTool::OnDragStart()
+void FCurveEditorMultiScaleTool::OnDragStart(EAxis::Type InActiveAxis)
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
 	if (!CurveEditor.IsValid())
@@ -393,7 +402,6 @@ void FCurveEditorMultiScaleTool::OnDragStart()
 			).TrackSelectedCurves(),
 		LOCTEXT("CurveEditorMultiScaleToolTransaction", "Multi Scale Key(s)")
 		);
-	TangentFlattener.Emplace(*CurveEditor);
 
 	// We need to cache our key data because all of our calculations have to be relative to the starting data and not the current per-frame data.
 	KeysByCurve.Reset();
@@ -444,6 +452,19 @@ void FCurveEditorMultiScaleTool::OnDragStart()
 	MultiScaleWidget.StartSize = MultiScaleWidget.Size;
 	MultiScaleWidget.StartPosition = MultiScaleWidget.Position;
 	DragDelta = FVector2D::ZeroVector;
+
+	if (InActiveAxis != EAxis::None)
+	{
+		TangentMirrorOp.Emplace(InActiveAxis);
+		for (const FKeyData& KeyData : KeysByCurve)
+		{
+			TangentMirrorOp->AddCurve(*CurveEditor, KeyData.CurveID, KeyData.Handles, KeyData.StartKeyPositions, KeyData.Pivot);
+		}
+		if (TangentMirrorOp->IsEmpty())
+		{
+			TangentMirrorOp.Reset();
+		}
+	}
 }
 	
 void FCurveEditorMultiScaleTool::OnDrag(const FPointerEvent& InMouseEvent, const FVector2D& InMousePosition)
@@ -475,8 +496,9 @@ void FCurveEditorMultiScaleTool::OnDragEnd()
 	ApplyLastKeyPositions();
 	// ... then finalize the transaction
 	ActiveTransaction.Reset();
-	
+
 	KeysByCurve.Reset(); // User might not use our tool anymore - clean-up any cached memory.
+	TangentMirrorOp.Reset();
 	DragDelta = TOptional<FVector2D>();
 	ToolOptions.XScale = 1.0f;
 	ToolOptions.YScale = 1.0f;
@@ -654,11 +676,12 @@ void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, co
 		CurveModel->SetKeyPositions(KeyData.Handles, LastDraggedKeyPositions, EPropertyChangeType::Interactive);
 	}
 	
-	// This recalculates the user specified tangents based on the distance moved. We'll flatten the curves depending on the resulting selection's height.
-	if (bInAffectsY)
+	// Recompute user-specified tangents along whichever axis is being scaled. The mirror op flattens tangents as the scale
+	// approaches zero and flips them past zero, so curves visually mirror rather than just collapse.
+	if (TangentMirrorOp.IsSet() && (bInAffectsX || bInAffectsY))
 	{
-		const bool bIsMirroring = PercentChanged.Y < 0.0;
-		TangentFlattener->ComputeMirroringParallel(*CurveEditor, bIsMirroring);
+		const double Percent = bInAffectsX ? PercentChanged.X : PercentChanged.Y;
+		TangentMirrorOp->OnScale(Percent, *CurveEditor);
 	}
 }
 

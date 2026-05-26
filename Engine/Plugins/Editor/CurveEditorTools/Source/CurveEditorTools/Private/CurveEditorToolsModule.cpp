@@ -8,8 +8,8 @@
 #include "Extensions/Tweening/TweenEditorExtension.h"
 #include "CurveEditorToolCommands.h"
 #include "Tools/CurveEditorTransformTool.h"
+#include "Tools/MultiScale/CurveEditorMultiScaleTool.h"
 #include "Tools/Retime/CurveEditorRetimeTool.h"
-#include "Tools/CurveEditorMultiScaleTool.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Tools/Lattice/CurveEditorLatticeTool.h"
 

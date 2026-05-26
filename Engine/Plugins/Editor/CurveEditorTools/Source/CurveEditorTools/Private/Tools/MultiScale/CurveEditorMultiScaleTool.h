@@ -6,8 +6,8 @@
 #include "CurveEditorTypes.h"
 #include "Framework/DelayedDrag.h"
 #include "ICurveEditorToolExtension.h"
-#include "Misc/Mirror/TangentSelectionFlattener.h"
 #include "Modification/Utils/ScopedCurveChange.h"
+#include "Tools/MultiScale/MultiScaleTangentMirrorOp.h"
 #include "UObject/StructOnScope.h"
 #include "CurveEditorMultiScaleTool.generated.h"
 
@@ -120,7 +120,7 @@ public:
 	// ~ICurveEditorToolExtension
 
 private:
-	void OnDragStart();
+	void OnDragStart(EAxis::Type InActiveAxis);
 	void OnDrag(const FPointerEvent& InMouseEvent, const FVector2D& InMousePosition);
 	void OnDragEnd();
 	void StopDragIfPossible();
@@ -148,8 +148,8 @@ private:
 	/** Set when attempting to move a drag handle. */
 	TOptional<FDelayedDrag> DelayedDrag;
 	TOptional<FVector2D> DragDelta;
-	/** Squishes the tangents vertically depending on how much we move the keys vertically. */
-	TOptional<UE::CurveEditor::FTangentSelectionFlattener> TangentFlattener;
+	/** Mirrors the user-specified tangents in response to how much we scale the keys along the active axis. */
+	TOptional<UE::CurveEditorTools::FMultiScaleTangentsMirrorOp> TangentMirrorOp;
 
 	/** Used to cache selected key data when doing transform operations */
 	struct FKeyData
