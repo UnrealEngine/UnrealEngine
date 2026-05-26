@@ -24,14 +24,17 @@ FMaterialInstanceStaticSwitchPermutationMap FMaterialInstanceStaticSwitchPermuta
 	{
 		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>();
 #if WITH_EDITOR
-		InMaterial->GetStaticParameterValues(MISSPMap.DefaultStaticParameterSet);
-		MISSPMap.DefaultKey = MISSPMap.KeyFromStaticSwitchParameters(MISSPMap.DefaultStaticParameterSet.StaticSwitchParameters);
+		if (GIsEditor || IsRunningCommandlet())
+		{
+			InMaterial->GetStaticParameterValues(MISSPMap.DefaultStaticParameterSet);
+			MISSPMap.DefaultKey = MISSPMap.KeyFromStaticSwitchParameters(MISSPMap.DefaultStaticParameterSet.StaticSwitchParameters);
 
-		MIC->SetParentEditorOnly(InMaterial);
-		MIC->ClearParameterValuesEditorOnly();
-		MIC->SetFlags(RF_Transient);
-		MIC->PreEditChange(NULL);
-		MIC->PostEditChange();
+			MIC->SetParentEditorOnly(InMaterial);
+			MIC->ClearParameterValuesEditorOnly();
+			MIC->SetFlags(RF_Transient);
+			MIC->PreEditChange(NULL);
+			MIC->PostEditChange();
+		}
 #endif
 		MISSPMap.PermutationsMap.Add(MISSPMap.DefaultKey, MIC);
 	}
@@ -73,15 +76,18 @@ UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMater
 	{
 		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>();
 #if WITH_EDITOR
-		MIC->SetParentEditorOnly(GetRootMaterial());
-		MIC->ClearParameterValuesEditorOnly();
-		MIC->SetFlags(RF_Transient);
+		if (GIsEditor || IsRunningCommandlet())
+		{
+			MIC->SetParentEditorOnly(GetRootMaterial());
+			MIC->ClearParameterValuesEditorOnly();
+			MIC->SetFlags(RF_Transient);
 
-		FStaticParameterSet InstanceStaticParameterSet = DefaultStaticParameterSet;
-		InstanceStaticParameterSet.StaticSwitchParameters = Parameters;
-		MIC->UpdateStaticPermutation(InstanceStaticParameterSet);
-		MIC->PreEditChange(NULL);
-		MIC->PostEditChange();
+			FStaticParameterSet InstanceStaticParameterSet = DefaultStaticParameterSet;
+			InstanceStaticParameterSet.StaticSwitchParameters = Parameters;
+			MIC->UpdateStaticPermutation(InstanceStaticParameterSet);
+			MIC->PreEditChange(NULL);
+			MIC->PostEditChange();
+		}
 #endif
 		PermutationsMap.Add(Key, MIC);
 
