@@ -139,14 +139,17 @@ namespace BlackmagicDesign
 				}
 			}
 			
+			// Always derive the field dominance from the new display mode, regardless of which notification flags
+			// were set. The Blackmagic driver can report a display mode change without also flagging a field
+			// dominance change (e.g. switching from 1080p30 to 1080i60).
 			EFieldDominance NewFieldDominance = EFieldDominance::Progressive;
+			if (!Helpers::BMDFieldDominanceToEFieldDominance(InNewDisplayMode->GetFieldDominance(), NewFieldDominance))
+			{
+				return RS_VideoInputFormatChanged_BMDFieldDominanceToEFieldDominance;
+			}
+
 			if ((InNotificationEvents & bmdVideoInputFieldDominanceChanged) != 0)
 			{
-				if (!Helpers::BMDFieldDominanceToEFieldDominance(InNewDisplayMode->GetFieldDominance(), NewFieldDominance))
-				{
-					return RS_VideoInputFormatChanged_BMDFieldDominanceToEFieldDominance;
-				}
-
 				//For PSF inputs, the user will select progressive so if the detected signal is PSF, ensure the selection was progressive
 				if (NewFieldDominance != InputChannel->ChannelOptions.FormatInfo.FieldDominance
 					&& (NewFieldDominance == EFieldDominance::ProgressiveSegmentedFrame && InputChannel->ChannelOptions.FormatInfo.FieldDominance != EFieldDominance::Progressive))

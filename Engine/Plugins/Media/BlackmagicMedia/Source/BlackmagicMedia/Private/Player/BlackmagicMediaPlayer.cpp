@@ -445,11 +445,21 @@ namespace BlackmagicMediaPlayerHelpers
 		{
 			if (MediaPlayer->bAutoDetect)
 			{
-				MediaPlayer->VideoFrameRate = FFrameRate(NewFormat.FrameRateNumerator, NewFormat.FrameRateDenominator);
+				// NewFormat carries the frame rate (30/1 for 1080i60). FMediaIOMode stores the field
+				// rate for interlaced standards (see FBlackmagicDeviceProvider::ToMediaMode), so double
+				// the numerator to keep the auto-detected path consistent with manual mode selection.
+				uint32 EffectiveNumerator = NewFormat.FrameRateNumerator;
+				if (NewFormat.FieldDominance == BlackmagicDesign::EFieldDominance::Interlaced)
+				{
+					EffectiveNumerator *= 2;
+				}
+
+				MediaPlayer->VideoFrameRate = FFrameRate(EffectiveNumerator, NewFormat.FrameRateDenominator);
 				MediaPlayer->BaseSettings.FrameRate = MediaPlayer->VideoFrameRate;
 
 				MediaPlayer->VideoTrackFormat.Dim = FIntPoint(NewFormat.Width, NewFormat.Height);
-				MediaPlayer->VideoTrackFormat.FrameRate = NewFormat.FrameRateNumerator / NewFormat.FrameRateDenominator;
+				MediaPlayer->VideoTrackFormat.FrameRate = MediaPlayer->VideoFrameRate.AsDecimal();
+				MediaPlayer->VideoTrackFormat.FrameRates = TRange<float>(MediaPlayer->VideoTrackFormat.FrameRate);
 
 				MediaPlayer->SetupSampleChannels();
 
@@ -754,6 +764,10 @@ void FBlackmagicMediaPlayer::PublishAutoDetectedFormatToSource(const BlackmagicD
 			break;
 		case BlackmagicDesign::EFieldDominance::Interlaced:
 			Detected.MediaMode.Standard = EMediaIOStandardType::Interlaced;
+			// Snapshot carries the frame rate (30/1 for 1080i60). FMediaIOMode stores the field rate
+			// for interlaced standards (see FBlackmagicDeviceProvider::ToMediaMode), so double the
+			// numerator to keep the auto-detected path consistent with manual mode selection.
+			Detected.MediaMode.FrameRate.Numerator *= 2;
 			break;
 		case BlackmagicDesign::EFieldDominance::ProgressiveSegmentedFrame:
 			Detected.MediaMode.Standard = EMediaIOStandardType::ProgressiveSegmentedFrame;
