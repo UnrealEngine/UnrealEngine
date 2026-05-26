@@ -278,6 +278,12 @@ public:
 	/** Get the GUI controls from the underlying body state */
 	UE_API TArray<float> GetBodyModelCoefficients() const;
 
+	/** Transform a set of template vertices (in UE coordinate space) that are rigidly attached to
+	 *  the body's head joint into the body identity's shape-adjusted bind frame, also in UE space.
+	 *  Intended for positioning template eyes / teeth so they can be fed into the face state's
+	 *  FitToTarget as an accurate bind-pose target.*/
+	UE_API TArray<FVector3f> TransformTargetVerticesToBindPose(const TArray<FVector3f>& InVertices) const;
+
 	friend class FMetaHumanCharacterBodyIdentity;
 	friend class FMetaHumanCharacterIdentity;
 

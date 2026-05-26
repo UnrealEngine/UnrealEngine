@@ -2786,6 +2786,27 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const Eigen::Matrix<float, 3, -1>& 
     }
 }
 
+bool MetaHumanCreatorAPI::State::GetHeadPartVerticesFromBody(const Eigen::Matrix<float, 3, -1>& InBodyVertices, Eigen::Matrix<float, 3, -1>& OutHeadVertices) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        constexpr int faceMeshIndex = 0;
+        const std::pair<int, int> faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(faceMeshIndex);
+        const int numFaceVertices = faceRange.second - faceRange.first;
+        if (numFaceVertices > InBodyVertices.cols())
+        {
+            return false;
+        }
+        OutHeadVertices =InBodyVertices.leftCols(numFaceVertices);
+    	return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to get head part vertices from body: {}", e.what());
+    }
+}
+
 bool MetaHumanCreatorAPI::State::AdaptNeck()
 {
     try

@@ -452,6 +452,29 @@ bool FMetaHumanCharacterIdentity::FState::FitFromBodyVertices(const TArray<FVect
 	return false;
 }
 
+TArray<FVector3f> FMetaHumanCharacterIdentity::FState::GetHeadPartVerticesFromBody(const TArray<FVector3f>& InBodyStateVertices) const
+{
+	check(Impl->MHCState);
+
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen(
+		(const float*)InBodyStateVertices.GetData(), 3, InBodyStateVertices.Num());
+
+	Eigen::Matrix<float, 3, -1> HeadVerticesEigen;
+	if (!Impl->MHCState->GetHeadPartVerticesFromBody(VerticesEigen, HeadVerticesEigen) || HeadVerticesEigen.cols() == 0)
+	{
+		return {};
+	}
+
+	TArray<FVector3f> OutVertices;
+	OutVertices.SetNumUninitialized(static_cast<int32>(HeadVerticesEigen.cols()));
+	for (int32 I = 0; I < OutVertices.Num(); ++I)
+	{
+		// DNA space is Y-up: {dna.X, dna.Y, dna.Z} → UE space: {dna.X, dna.Z, dna.Y}
+		OutVertices[I] = FVector3f{ HeadVerticesEigen(0, I), HeadVerticesEigen(2, I), HeadVerticesEigen(1, I) };
+	}
+	return OutVertices;
+}
+
 bool FMetaHumanCharacterIdentity::FState::FitWithVertexDeltasFromBody(
 	const TArray<FMatrix44f>& InBodyJoints,
 	const TArray<FVector3f>& InBodyStateVerticesNoDelta,

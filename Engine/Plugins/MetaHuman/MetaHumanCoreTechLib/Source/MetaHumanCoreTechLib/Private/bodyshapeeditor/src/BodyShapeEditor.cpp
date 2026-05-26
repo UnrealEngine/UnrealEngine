@@ -1882,10 +1882,9 @@ void BodyShapeEditor::EvaluateState(State& State, CalcStrategy strategy, bool is
         // evaluate using riglogic when poses are activated
         BodyGeometry<float>::State geometryState;
         const DiffData<float> joints = m->poseLogic->EvaluateJoints(0, State.m->RawControls);
-        const auto& twistedJoints = joints;
-      //  const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
-        //const DiffData<float> rbfJoints = m->poseLogic->EvaluateRbfJoints(0, rbfPsd);
-        // const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
+        const DiffData<float> rbfPsd = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
+        const DiffData<float> rbfJoints = m->poseLogic->EvaluateRbfJoints(0, rbfPsd);
+        const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
 
         // Build combined offset from vertex deltas and face offset
         const int totalVertices = m->rigGeometry->GetMesh(0).NumVertices();
@@ -2059,7 +2058,7 @@ void BodyShapeEditor::SetEvaluatePose(State& state, bool evaluatePose) const
 {
     if (state.m->EvaluatePose == evaluatePose) return;
 
-    // No deltas to preserve — just flip the flag. Nothing to bake.
+    // No deltas to preserve — just flip the flag.
     if (state.m->VertexDeltas.squaredNorm() == 0.0f)
     {
         state.m->EvaluatePose = evaluatePose;
@@ -2067,35 +2066,38 @@ void BodyShapeEditor::SetEvaluatePose(State& state, bool evaluatePose) const
         return;
     }
 
-    // Work on a copy with all blend sliders forced to 1 so the recomputed
-    // deltas represent the FULL deformation (slider-invariant). Without
-    // this, deltas end up amplified by 1/vds (and similar for face/seam),
-    // and the mesh would deform incorrectly when the user later moves
-    // those sliders. Original sliders are preserved on the caller's state.
-    State copy(state);
-    copy.m->VertexDeltaScale = 1.0f;
-    copy.m->faceBlend        = 1.0f;
-    copy.m->seamBlend        = 1.0f;
+    // Two pose-suppressed, floor-off, vds=1 evaluations on copies of state
+    // — one under the OLD shape evaluator, one under the NEW. Both meshes
+    // live in the same unfloor'd world frame, so their difference is the
+    // pure shape-evaluator gap × ScaleFactor. Divide by ScaleFactor·vds and
+    // add to VertexDeltas: the /vds compensates for the multiplication that
+    // happens at eval time, so the correction lands invariant to state's
+    // slider position.
+    State captureCopy(state);
+    captureCopy.m->VertexDeltaScale   = 1.0f;
+    captureCopy.m->faceBlend          = 1.0f;
+    captureCopy.m->seamBlend          = 1.0f;
+    captureCopy.m->FloorOffsetApplied = false;
 
-    // VertexDeltas live in the bind frame (added before pose is applied).
-    // Both capture and baseline must therefore be evaluated with the pose
-    // suppressed (applyPose=false). Explicit strategies — paired with the
-    // OLD / NEW EvaluatePose flag — keep the shape evaluator branch
-    // consistent with each side of the toggle.
+    State baselineCopy(state);
+    baselineCopy.m->VertexDeltaScale   = 1.0f;
+    baselineCopy.m->faceBlend          = 1.0f;
+    baselineCopy.m->seamBlend          = 1.0f;
+    baselineCopy.m->FloorOffsetApplied = false;
+    baselineCopy.m->EvaluatePose       = evaluatePose;
+
     const CalcStrategy oldStrategy = state.m->EvaluatePose ? CalcStrategy::Nonlinear : CalcStrategy::Linear;
     const CalcStrategy newStrategy = evaluatePose          ? CalcStrategy::Nonlinear : CalcStrategy::Linear;
 
-    EvaluateState(copy, oldStrategy, /*isEvaluatingPose=*/false);
-    const Eigen::Matrix<float, 3, -1> capturedMesh = copy.m->RigMeshes[0].Vertices();
+    EvaluateState(captureCopy,  oldStrategy, /*isEvaluatingPose=*/false);
+    EvaluateState(baselineCopy, newStrategy, /*isEvaluatingPose=*/false);
 
-    copy.m->EvaluatePose  = evaluatePose;
-    copy.m->VertexDeltas  = Eigen::Matrix<float, 3, -1>::Zero(3, capturedMesh.cols());
-    EvaluateState(copy, newStrategy, /*isEvaluatingPose=*/false);
-    SetNeutralMesh(copy, capturedMesh);
+    const Eigen::Matrix<float, 3, -1>& capturedMesh = captureCopy.m->RigMeshes[0].Vertices();
+    const Eigen::Matrix<float, 3, -1>& baselineMesh = baselineCopy.m->RigMeshes[0].Vertices();
 
-    // Apply just the recomputed deltas + the new flag to the caller's
-    // state. Original sliders, ScaleFactor, etc. are untouched.
-    state.m->VertexDeltas = std::move(copy.m->VertexDeltas);
+    const float scaleFactor = (state.m->ScaleFactor      != 0.0f) ? state.m->ScaleFactor      : 1.0f;
+    const float vds         = (state.m->VertexDeltaScale != 0.0f) ? state.m->VertexDeltaScale : 1.0f;
+    state.m->VertexDeltas += (capturedMesh - baselineMesh) / (scaleFactor * vds);
     state.m->EvaluatePose = evaluatePose;
     EvaluateState(state);
 }
@@ -2322,14 +2324,9 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
 
     // Reset deltas so SetNeutralMesh computes them fresh against the post-
-    // solve baseline (otherwise it would accumulate on top of any leftover
-    // VertexDeltas from a prior fit). Pass the original TargetMesh — not
-    // the combined-expanded version — so SetNeutralMesh routes through its
-    // body-only branch for body-only inputs and leaves face VertexDeltas
-    // untouched (= zero). For combined inputs it falls through to the
-    // combined branch and writes both halves. Either way, the deltas land
-    // in the frame the caller's current EvaluatePose flag will read from
-    // (SetNeutralMesh re-evaluates internally via CalcStrategy::Auto).
+    // solve baseline. Pass the original TargetMesh — not the combined-
+    // expanded version — so SetNeutralMesh routes through its body-only
+    // branch for body-only inputs and leaves face VertexDeltas untouched.
     State.m->VertexDeltas = Eigen::Matrix<float, 3, -1>::Zero(3, combinedVertexCount);
     SetNeutralMesh(State, TargetMesh);
 
@@ -2347,6 +2344,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     }
 
     EvaluateState(State);
+
     return result;
 }
 
@@ -4516,32 +4514,72 @@ void BodyShapeEditor::VolumetricallyFitHandAndFeetJoints(State& State)
 
 void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
 {
-    // Eval produces scaled_mesh = ScaleFactor * (known + VertexDeltaScale * VertexDeltas).
-    // To land inMesh exactly, solve:
-    //   VertexDeltas_new = (inMesh - currentMesh) / (ScaleFactor * VertexDeltaScale) + VertexDeltas_old
-    const float scaleFactor = (state.m->ScaleFactor != 0.0f) ? state.m->ScaleFactor : 1.0f;
-    const float vds = (state.m->VertexDeltaScale != 0.0f) ? state.m->VertexDeltaScale : 1.0f;
-    const float invScale = 1.0f / (scaleFactor * vds);
+    // Contract: AFTER this call, evaluating `state` under canonical mode
+    // (EvaluatePose=true, FloorOffsetApplied=false) yields `inMesh`.
+    // `inMesh` is assumed to live in that same canonical frame.
+    //
+    // The baseline we subtract from `inMesh` is the canonical-mode mesh of
+    // `state`, derived from a COPY forced into canonical flags. Using
+    // state.GetMesh() directly would break invariance to the caller's flag
+    // state — Floor=true gives a floor-shifted cache, EvaluatePose=false
+    // gives a pose-suppressed one.
+    const float scaleFactor = (state.m->ScaleFactor      != 0.0f) ? state.m->ScaleFactor      : 1.0f;
+    const float vds         = (state.m->VertexDeltaScale != 0.0f) ? state.m->VertexDeltaScale : 1.0f;
+    const auto& mapping     = m->bodyToCombinedMapping[0];
 
-    const Eigen::Matrix<float, 3, -1>& currentMesh = state.GetMesh(0).Vertices();
-    const auto& mapping = m->bodyToCombinedMapping[0];
+    State canonicalCopy(state);
+    canonicalCopy.m->FloorOffsetApplied = false;
+    canonicalCopy.m->EvaluatePose       = true;
+    EvaluateState(canonicalCopy, CalcStrategy::Auto, /*isEvaluatingPose=*/true);
+
+    const Eigen::Matrix<float, 3, -1>& currentMesh = canonicalCopy.m->RigMeshes[0].Vertices();
 
     if (state.m->VertexDeltas.cols() != currentMesh.cols())
     {
         state.m->VertexDeltas = Eigen::Matrix<float, 3, -1>::Zero(3, currentMesh.cols());
     }
 
+    // VertexDeltas live in the bind frame (added pre-skinning). Both
+    // currentMesh and inMesh are in posed/skinned world frame, so we
+    // inverse-skin both before computing the residual. geometryState must
+    // be built from the canonical copy's controls so its skinning matrices
+    // match the frame `currentMesh` was evaluated in.
+    BodyGeometry<float>::State geometryState;
+    const DiffData<float> rawControls   = m->poseLogic->EvaluateRawControls(canonicalCopy.m->GuiControls);
+    const DiffData<float> joints        = m->poseLogic->EvaluateJoints(0, rawControls);
+    const DiffData<float> rbfPsd        = m->rbfLogic->EvaluatePoseControlsFromJoints(joints, true);
+    const DiffData<float> rbfJoints     = m->poseLogic->EvaluateRbfJoints(0, rbfPsd);
+    const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
+    m->rigGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, geometryState);
+
+    const Eigen::Matrix<float, 3, -1> currentBind =
+        m->rigGeometry->EvaluateInverseSkinning(0, geometryState, currentMesh / scaleFactor);
+
     if (inMesh.cols() == static_cast<int>(mapping.size()))
     {
+        // Body-only target. Seed the combined buffer with currentMesh so
+        // non-mapped (face) entries contribute zero delta after subtraction.
+        Eigen::Matrix<float, 3, -1> inMeshCombined = currentMesh;
         for (size_t i = 0; i < mapping.size(); ++i)
         {
-            int targetCol = mapping[i];
-            state.m->VertexDeltas.col(targetCol) += invScale * (inMesh.col(i) - currentMesh.col(targetCol));
+            const int ci = mapping[i];
+            if (ci >= 0 && ci < (int)inMeshCombined.cols())
+                inMeshCombined.col(ci) = inMesh.col(i);
+        }
+        const Eigen::Matrix<float, 3, -1> targetBind =
+            m->rigGeometry->EvaluateInverseSkinning(0, geometryState, inMeshCombined / scaleFactor);
+        for (size_t i = 0; i < mapping.size(); ++i)
+        {
+            const int ci = mapping[i];
+            if (ci >= 0 && ci < (int)state.m->VertexDeltas.cols())
+                state.m->VertexDeltas.col(ci) += (targetBind.col(ci) - currentBind.col(ci)) / vds;
         }
     }
     else if (inMesh.cols() == currentMesh.cols())
     {
-        state.m->VertexDeltas += invScale * (inMesh - currentMesh);
+        const Eigen::Matrix<float, 3, -1> targetBind =
+            m->rigGeometry->EvaluateInverseSkinning(0, geometryState, Eigen::Matrix<float, 3, -1>(inMesh) / scaleFactor);
+        state.m->VertexDeltas += (targetBind - currentBind) / vds;
     }
     else
     {
@@ -6560,6 +6598,96 @@ void BodyShapeEditor::GetVertexInfluenceWeights(const State& state, std::vector<
 int BodyShapeEditor::GetJointIndex(const std::string& JointName) const
 {
     return m->combinedBodyArchetypeRigGeometry->GetJointIndex(JointName);
+}
+
+namespace
+{
+    // Apply an Affine3f to every column of a 3xN matrix.
+    Eigen::Matrix3Xf TransformColumns(const Eigen::Transform<float, 3, Eigen::Affine>& M,
+                                      const Eigen::Ref<const Eigen::Matrix3Xf>& v)
+    {
+        Eigen::Matrix3Xf out(3, v.cols());
+        const Eigen::Matrix3f L = M.linear();
+        const Eigen::Vector3f t = M.translation();
+        for (Eigen::Index i = 0; i < v.cols(); ++i)
+            out.col(i) = L * v.col(i) + t;
+        return out;
+    }
+}
+
+BodyShapeEditor::PoseFrame
+BodyShapeEditor::ComposePoseFrame(const State& state) const
+{
+    // EvaluatePose=true: matrices are already cached on the state.
+    // EvaluatePose=false: state.WorldMatrices == JointBindMatrices, so any
+    // bind*world^-1 transform collapses to identity. Re-run the nonlinear
+    // path on a throwaway clone to recover both bind and world from the
+    // same evaluation
+    if (state.m->EvaluatePose)
+    {
+        return { state.m->JointBindMatrices, state.m->WorldMatrices };
+    }
+    State copy(state);
+    copy.m->EvaluatePose = true;
+    EvaluateState(copy, CalcStrategy::Nonlinear, /*isEvaluatingPose=*/true);
+    return { copy.m->JointBindMatrices, copy.m->WorldMatrices };
+}
+
+Eigen::Matrix3Xf BodyShapeEditor::RigidAttachmentToBind(
+    const State& state,
+    const std::string& jointName,
+    const Eigen::Ref<const Eigen::Matrix3Xf>& posedVertices) const
+{
+    const int j = GetJointIndex(jointName);
+    if (j < 0) return {};
+    const auto frame = ComposePoseFrame(state);
+    if (j >= (int)frame.bind.size() || j >= (int)frame.world.size()) return {};
+
+    // pose -> bind = M_bind * M_world^-1
+    const Eigen::Transform<float, 3, Eigen::Affine> M =
+        frame.bind[(size_t)j] * frame.world[(size_t)j].inverse();
+    Eigen::Matrix3Xf result = TransformColumns(M, posedVertices);
+
+    // ComposePoseFrame strips floor offset from the matrices it returns
+    // (its internal clone forces FloorOffsetApplied=false). When the
+    // caller's state had floor offset applied, the result lands in
+    // unfloor'd bind space — we need to subtract Δ_state to put it in
+    // state's actual floored bind frame.
+    //
+    // No stored Δ: compute it on the fly from a scratch eval. Cloning
+    // state with FloorOffsetApplied=false and re-evaluating gives the
+    // unfloor'd mesh; the Y of the floor-index vertex is exactly the Δ
+    // that state.GetMesh(0) had subtracted in its last EvaluateState.
+    // The scratch eval uses Auto strategy so it follows state's current
+    // EvaluatePose mode — matching the Δ state itself produces. No cache,
+    // no staleness, always reflects state's current configuration.
+    if (state.m->FloorOffsetApplied)
+    {
+        State scratch(state);
+        scratch.m->FloorOffsetApplied = false;
+        EvaluateState(scratch);
+        const float deltaY = (m->floorIndex >= 0)
+            ? scratch.GetMesh(0).Vertices().row(1)[m->floorIndex]
+            : scratch.GetMesh(0).Vertices().row(1).minCoeff();
+        result.row(1).array() -= deltaY;
+    }
+    return result;
+}
+
+Eigen::Matrix3Xf BodyShapeEditor::BindToRigidAttachment(
+    const State& state,
+    const std::string& jointName,
+    const Eigen::Ref<const Eigen::Matrix3Xf>& bindVertices) const
+{
+    const int j = GetJointIndex(jointName);
+    if (j < 0) return {};
+    const auto frame = ComposePoseFrame(state);
+    if (j >= (int)frame.bind.size() || j >= (int)frame.world.size()) return {};
+
+    // bind -> pose = M_world * M_bind^-1
+    const Eigen::Transform<float, 3, Eigen::Affine> M =
+        frame.world[(size_t)j] * frame.bind[(size_t)j].inverse();
+    return TransformColumns(M, bindVertices);
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

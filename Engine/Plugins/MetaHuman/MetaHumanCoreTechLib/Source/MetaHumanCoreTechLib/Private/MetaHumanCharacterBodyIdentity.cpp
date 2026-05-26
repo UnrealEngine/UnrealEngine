@@ -1783,6 +1783,43 @@ TArray<float> FMetaHumanCharacterBodyIdentity::FState::GetBodyModelCoefficients(
 	return TArray<float>(GuiControls.data(), GuiControls.size());
 }
 
+TArray<FVector3f> FMetaHumanCharacterBodyIdentity::FState::TransformTargetVerticesToBindPose(const TArray<FVector3f>& InVertices) const
+{
+	check(Impl);
+	check(Impl->MHCBodyAPI);
+	check(Impl->MHCBodyState);
+
+	if (InVertices.IsEmpty())
+	{
+		return {};
+	}
+
+	// Convert vertices from UE space (Z-up, left-handed) to DNA/Eigen space (Y-up).
+	// The convention throughout this file: DNA = {ue.X, ue.Z, ue.Y}.
+	const TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InVertices);
+	const Eigen::Map<const Eigen::Matrix3Xf> PosedEigen = UE::MetaHuman::GetEigenVertices(VerticesDNASpace);
+		//reinterpret_cast<const float*>(VerticesDNASpace.GetData()), 3, VerticesDNASpace.Num());
+
+	// Ask the body API to rigidly snap the posed vertices back to the bind frame of the
+	// head joint, taking the body's current shape into account.
+	const Eigen::Matrix3Xf BindEigen = Impl->MHCBodyAPI->RigidAttachmentToBind(*Impl->MHCBodyState, "head", PosedEigen);
+
+	if (BindEigen.cols() == 0)
+	{
+		// Joint could not be resolved or joint matrices are not populated.
+		return {};
+	}
+
+	// Convert the result back from DNA space to UE space: {dna.X, dna.Z, dna.Y}.
+	TArray<FVector3f> OutVertices;
+	OutVertices.SetNumUninitialized(static_cast<int32>(BindEigen.cols()));
+	for (int32 I = 0; I < OutVertices.Num(); ++I)
+	{
+		OutVertices[I] = FVector3f{ BindEigen(0, I), BindEigen(2, I), BindEigen(1, I) };
+	}
+	return OutVertices;
+}
+
 int32 FMetaHumanCharacterBodyIdentity::GetNumLOD0MeshVertices(bool bInCombined) const
 {
 	check(Impl);

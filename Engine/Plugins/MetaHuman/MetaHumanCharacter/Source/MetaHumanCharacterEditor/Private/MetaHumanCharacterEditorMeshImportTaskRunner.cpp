@@ -43,7 +43,13 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 	// Take copy of body and face states
 	BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
-	
+
+	if (InConformTargetParams.bAutoSolve)
+	{
+		BodyState->Reset();
+		FaceState->Reset();
+	}
+
 	// Set body state to evaluate pose
 	BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 	BodyState->SetEvaluatePose(true);

@@ -290,6 +290,60 @@ public:
 
     int GetJointIndex(const std::string& JointName) const;
 
+    //! Move `posedVertices` (in the state's current pose frame) back to the
+    //! state's shape-adjusted bind frame, treating them as a rigid attachment
+    //! to the joint named `jointName`. Useful for taking eyes / teeth meshes
+    //! that the user provided on a fitted, posed character and converting
+    //! them into the bind-frame inputs the PBM eyes/teeth fitter expects —
+    //! cheaper and more accurate than a Procrustes guess because the rig
+    //! state already tells us the transform.
+    //!
+    //! Works regardless of the state's `EvaluatePose` flag: both bind and
+    //! world matrices are composed via `ComposePoseFrame` from the same
+    //! evaluation, so callers can A-pose the body (`UpdateEvaluatePose(false)`)
+    //! before invoking this — the head-joint un-skin still uses the
+    //! fitted-pose transform implied by the state's GuiControls.
+    //!
+    //! The matrices used are NOT the static rig bind / world matrices —
+    //! they're the per-state, shape-adjusted versions (JointDeltas + scale
+    //! + root offset baked in). `FloorOffsetApplied` is forced off internally
+    //! so the bind/world pair is self-consistent regardless of the caller's
+    //! flag (floor offset is computed from the body's lowest Y vertex, which
+    //! differs between linear and skeletal modes — mismatched Δ would inject
+    //! a residual translation into the rigid transform).
+    //!
+    //! Returns an empty matrix when `jointName` is unknown or the state's
+    //! joint matrices aren't populated.
+    Eigen::Matrix3Xf RigidAttachmentToBind(
+        const State& state,
+        const std::string& jointName,
+        const Eigen::Ref<const Eigen::Matrix3Xf>& posedVertices) const;
+
+    //! Reverse direction: bind-frame vertices → current pose frame, treating
+    //! them as a rigid attachment to `jointName`. Like `RigidAttachmentToBind`,
+    //! this is independent of the state's `EvaluatePose` and
+    //! `FloorOffsetApplied` flags.
+    Eigen::Matrix3Xf BindToRigidAttachment(
+        const State& state,
+        const std::string& jointName,
+        const Eigen::Ref<const Eigen::Matrix3Xf>& bindVertices) const;
+
+    //! Bind+world matrix pair for one evaluation, used to drive the
+    //! rigid-attachment helpers above.
+    struct PoseFrame
+    {
+        std::vector<Eigen::Transform<float, 3, Eigen::Affine>> bind;
+        std::vector<Eigen::Transform<float, 3, Eigen::Affine>> world;
+    };
+
+    //! Return the posed bind+world matrices implied by `state`'s GuiControls,
+    //! regardless of `EvaluatePose`. With the flag on, returns the cached
+    //! matrices off the state; with it off, re-runs the nonlinear evaluator
+    //! on a throwaway clone (the cached `WorldMatrices` equal
+    //! `JointBindMatrices` in that mode and would otherwise collapse
+    //! `bind * world^-1` to identity).
+    PoseFrame ComposePoseFrame(const State& state) const;
+
     //! @returns the region names
     const std::vector<std::string>& GetRegionNames() const;
 

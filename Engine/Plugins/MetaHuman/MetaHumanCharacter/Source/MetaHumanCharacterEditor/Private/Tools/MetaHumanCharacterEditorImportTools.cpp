@@ -367,17 +367,17 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	bool bConformCompleted = false;
 	bool bIsAligningHead = bAlignScale || bAlignRotation || bAlignTranslation;
 	
-	auto ConformBodyToTarget = [this, &Character, &BodyErrorCode, &bConformCompleted](const TSharedPtr<IDNAReader>& BodyDNAReader, const TSharedPtr<IDNAReader>& HeadDNAReader, bool bUpdateFaceStateFromBody)
+	auto ConformBodyToTarget = [this, &Character, &BodyErrorCode, &bConformCompleted](const TSharedPtr<IDNAReader>& BodyDNAReader, const TSharedPtr<IDNAReader>& HeadDNAReader)
 	{
 		if (!BodyDNAReader.IsValid())
 		{
 			BodyErrorCode = EImportErrorCode::InvalidInputData;
 			return;
 		}
-			
+
 		TArray<FVector3f> TemplateVertices;
 		TArray<FVector3f> JointRotations;
-		
+
 		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, TemplateVertices);
 		if (BodyErrorCode == EImportErrorCode::Success)
@@ -385,7 +385,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 			TArray<FVector3f> JointTranslations;
 			BodyErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);
 		}
-		
+
 		if (BodyErrorCode != EImportErrorCode::Success)
 		{
 			FText ErrorMessageText;
@@ -397,7 +397,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 		}
 		else
 		{
-			Subsystem->ConformBody(Character, TemplateVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh, bUpdateFaceStateFromBody);
+			Subsystem->ConformBody(Character, TemplateVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh);
 			bConformCompleted = true;
 		}
 	};
@@ -412,17 +412,16 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 	{
 		if (BodyDNAReader.IsValid() && HeadDNAReader.IsValid() && !bIsAligningHead)
 		{
-			constexpr bool bUpdateFaceStateFromBody = true;
-			ConformBodyToTarget(BodyDNAReader, HeadDNAReader, bUpdateFaceStateFromBody);
+			ConformBodyToTarget(BodyDNAReader, HeadDNAReader);
 			if (bConformCompleted)
 			{
+				Subsystem->FitFaceStateFromBodyWithEyesTeethDNA(Character, HeadDNAReader.ToSharedRef());
 				bConformedFaceStateFromBody = true;
 			}
 		}
 		else if (BodyDNAReader.IsValid())
 		{
-			constexpr bool bUpdateFaceStateFromBody = false;
-			ConformBodyToTarget(BodyDNAReader, nullptr, bUpdateFaceStateFromBody);
+			ConformBodyToTarget(BodyDNAReader, nullptr);
 		}
 	}
 
@@ -951,11 +950,11 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 	EImportErrorCode BodyErrorCode = EImportErrorCode::Success;
 	EImportErrorCode HeadErrorCode = EImportErrorCode::Success;
 	
-	auto ConformBodyToTarget = [this, &Character, &BodyErrorCode, &bConformCompleted](UObject* BodyTemplate, UObject* HeadTemplate, bool bUpdateFaceStateFromBody)
+	auto ConformBodyToTarget = [this, &Character, &BodyErrorCode, &bConformCompleted](UObject* BodyTemplate, UObject* HeadTemplate)
 	{
 		TArray<FVector3f> TemplateVertices;
 		TArray<FVector3f> JointRotations;
-			
+
 		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 		BodyErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyTemplate, HeadTemplate, bMatchVerticesByUVs, TemplateVertices);
 		if (BodyErrorCode == EImportErrorCode::Success)
@@ -967,7 +966,7 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 				BodyErrorCode = Subsystem->GetJointsForBodyConforming(SkeletalMesh, JointTranslations, JointRotations);
 			}
 		}
-			
+
 		if (BodyErrorCode != EImportErrorCode::Success)
 		{
 			FText ErrorMessageText;
@@ -979,7 +978,7 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 		}
 		else
 		{
-			Subsystem->ConformBody(Character, TemplateVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh, bUpdateFaceStateFromBody);
+			Subsystem->ConformBody(Character, TemplateVertices, JointRotations, BodyParams.bTargetIsInMetaHumanAPose, BodyParams.bEstimateJointsFromMesh);
 			bConformCompleted = true;
 		}
 	};
@@ -989,22 +988,20 @@ void UMetaHumanCharacterImportFromTemplateProperties::Conform()
 	{
 		if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead && !BodyParams.bTargetIsInMetaHumanAPose)
 		{
-			constexpr bool bUpdateFaceStateFromBody = true;
-			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bUpdateFaceStateFromBody);
+			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate);
 			if (bConformCompleted)
 			{
+				Subsystem->FitFaceStateFromBodyWithEyesTeethTemplate(Character, ImportedTeethMesh, ImportedLeftEyeMesh, ImportedRightEyeMesh, bMatchVerticesByUVs);
 				bConformedFaceStateFromBody = true;
 			}
 		}
 		else if (ImportedMetaHumanBodyTemplate && ImportedMetaHumanHeadTemplate && !bIsAligningHead)
 		{
-			constexpr bool bUpdateFaceStateFromBody = false;
-			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate, bUpdateFaceStateFromBody);
+			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, ImportedMetaHumanHeadTemplate);
 		}
 		else if (ImportedMetaHumanBodyTemplate)
 		{
-			constexpr bool bUpdateFaceStateFromBody = false;
-			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, nullptr, bUpdateFaceStateFromBody);
+			ConformBodyToTarget(ImportedMetaHumanBodyTemplate, nullptr);
 		}
 	}
 	
