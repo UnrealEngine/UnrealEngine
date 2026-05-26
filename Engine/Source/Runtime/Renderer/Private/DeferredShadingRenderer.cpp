@@ -1943,31 +1943,30 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 	{
+		// 1. Update global distance field view origin
+		// This needs to be done prior to start Lumen scene lighting to ensure GlobalDistanceFieldData->CameraVelocityOffset is updated
+		if (SceneUpdateInputs)
+		{
+			UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
+		}
+
 		if (RendererOutput == ERendererOutput::FinalSceneColor)
 		{
-			// 1. Update global distance field view origin
-			// This needs to be done prior to start Lumen scene lighting to ensure GlobalDistanceFieldData->CameraVelocityOffset is updated
-			if (SceneUpdateInputs)
-			{
-				UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
-			}
-
 			// 2. Update lumen scene
+
+			InitViewTaskDatas.LumenFrameTemporaries = &LumenFrameTemporaries;
+	
+			// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
+			// NOTE: Must be done after  system texture initialization
+			const bool bEnableVirtualShadowMaps = UseVirtualShadowMaps(ShaderPlatform, FeatureLevel) && ViewFamily.EngineShowFlags.DynamicShadows && !bHasRayTracedOverlay;
+			VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags);
+	
+			if (InitViewTaskDatas.LumenFrameTemporaries)
 			{
-				InitViewTaskDatas.LumenFrameTemporaries = &LumenFrameTemporaries;
-	
-				// Important that this uses consistent logic throughout the frame, so evaluate once and pass in the flag from here
-				// NOTE: Must be done after  system texture initialization
-				const bool bEnableVirtualShadowMaps = UseVirtualShadowMaps(ShaderPlatform, FeatureLevel) && ViewFamily.EngineShowFlags.DynamicShadows && !bHasRayTracedOverlay;
-				VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), bEnableVirtualShadowMaps, ViewFamily.EngineShowFlags);
-	
-				if (InitViewTaskDatas.LumenFrameTemporaries)
-				{
-					BeginUpdateLumenSceneTasks(GraphBuilder, *InitViewTaskDatas.LumenFrameTemporaries);
-				}
-	
-				BeginGatherLumenLights(*InitViewTaskDatas.LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting, InitViewTaskDatas.VisibilityTaskData, UpdateLightFunctionAtlasTask);
+				BeginUpdateLumenSceneTasks(GraphBuilder, *InitViewTaskDatas.LumenFrameTemporaries);
 			}
+	
+			BeginGatherLumenLights(*InitViewTaskDatas.LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting, InitViewTaskDatas.VisibilityTaskData, UpdateLightFunctionAtlasTask);
 		}
 
 		if (bNaniteEnabled)
@@ -2007,13 +2006,13 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	GetSceneExtensionsRenderers().PreInitViews(GraphBuilder);
 
+	if (SceneUpdateInputs)
+	{
+		PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
+	}
+
 	if (RendererOutput == ERendererOutput::FinalSceneColor)
 	{
-		if (SceneUpdateInputs)
-		{
-			PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
-		}
-
 		ShadingEnergyConservation::Init(GraphBuilder, Views);
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
