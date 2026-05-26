@@ -613,7 +613,7 @@ private:
 	FConfigCommandStream* ChangeTracker = nullptr;
 	
 	// thread safety for reading while something is modifying this file
-	FConfigSystemMutex SharedMutex;
+	mutable FConfigSystemMutex SharedMutex;
 	
 #if UE_WITH_CONFIG_TRACKING
 	mutable TRefCountPtr<UE::ConfigAccessTracking::FFile> FileAccess;
@@ -630,6 +630,10 @@ public:
 
 	// looks for a section by name, and creates an empty one if it can't be found
 	CORE_API const FConfigSection* FindOrAddConfigSection(const FString& Name);
+
+	// Accessor for SharedMutex so external readers that bypass FConfigCacheIni::Get* (like UObject::LoadConfig, 
+	// uses FConfigSection directly) can take a shared lock for the duration of the use
+	FConfigSystemMutex& GetSharedMutex() const { return SharedMutex; }
 
 	inline const FConfigSection* FindSection(const FString& SectionName) const
 	{
