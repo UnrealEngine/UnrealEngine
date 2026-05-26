@@ -2,6 +2,7 @@
 
 #include "RigPhysicsBodyComponent.h"
 #include "PhysicsControlObjectVersion.h"
+#include "RigPhysicsObjectVersion.h"
 #include "RigPhysicsSolverComponent.h"
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
@@ -18,6 +19,7 @@
 void FRigPhysicsBodyComponent::Save(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPhysicsControlObjectVersion::GUID);
+	Ar.UsingCustomVersion(FRigPhysicsObjectVersion::GUID);
 
 	FRigBaseComponent::Save(Ar);
 	Ar << BodySolverSettings;
