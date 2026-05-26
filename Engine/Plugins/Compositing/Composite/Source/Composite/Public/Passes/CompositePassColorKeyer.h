@@ -136,6 +136,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	ECompositeDenoiseMethod DenoiseMethod;
 
+	/**
+	 * Provided so users can compensate for upstream media whose chroma may be offset relative to luma
+	 * with chroma-subsampled sources (such as 4:2:2 YUV captures).
+	 * 
+	 * Applies a horizontal chroma shift, in input texels, to the foreground sampled by the color keyer pass.
+	 * Center-pixel luma is preserved. Zero disables the shift.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay, meta = (UIMin = -1.0f, UIMax = 1.0f, ClampMin = -1.0f, ClampMax = 1.0f))
+	float ChromaShift;
+
 	/** Vizualize the alpha key or fill. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	ECompositeColorKeyerVisualization Visualization;
@@ -222,7 +232,7 @@ namespace UE
 				FLinearColor                      KeyColor;
 				/** Shader parameter vector: (RedWeight, GreenWeight, BlueWeight, DespillStrength). */
 				FVector4f                         Params0                = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-				/** Shader parameter vector: chroma=(AlphaMin, AlphaMax, DevignetteStrength, unused), luma=(LumaMin, LumaMax, 0, 0). */
+				/** Shader parameter vector: chroma=(AlphaMin, AlphaMax, DevignetteStrength, ChromaShift), luma=(LumaMin, LumaMax, 0, 0). */
 				FVector4f                         Params1                = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 				/** Which output channel to display: final composite key, fill layer, or raw alpha matte. */
 				ECompositeColorKeyerVisualization Visualization          = ECompositeColorKeyerVisualization::Key;
