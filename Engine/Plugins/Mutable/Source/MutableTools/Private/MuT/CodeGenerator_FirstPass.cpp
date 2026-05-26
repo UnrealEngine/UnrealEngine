@@ -1012,11 +1012,7 @@ namespace UE::Mutable::Private
 
 	void FirstPassGenerator::Generate_SkeletalMeshObjectConvert(const NodeSkeletalMeshObjectConvert* Node)
 	{
-		CurrentSkeletalMeshName = Node->Name;
-		
 		Generate_Generic(Node->SkeletalMesh.get());
-		
-		CurrentSkeletalMeshName = {};
 	}
 
 
