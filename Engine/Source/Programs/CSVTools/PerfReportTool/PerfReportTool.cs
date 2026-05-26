@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.279.0";
+		private static string VersionString = "4.280.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -106,6 +106,8 @@ namespace PerfReportTool
 			"     Not available in bulk mode.\n" +
 			"  -noWatermarks : don't embed the commandline or version in reports\n" +
 			"  -cleanCsvOut <filename> : write a standard format CSV after event stripping with metadata stripped out.\n" +
+			"     Not available in bulk mode.\n" +
+			"  -frameJsonExport <filename> : write per-frame data, stripped frames, metadata and summary metrics as a single column-major JSON file.\n" +
 			"     Not available in bulk mode.\n" +
 			"  -noSmooth : disable smoothing on all graphs\n" +
 			"  -listSummaryTables: lists available summary tables from the current report XML\n" +
@@ -598,6 +600,12 @@ namespace PerfReportTool
 				throw new Exception("-cleanCsvOut is not compatible with bulk mode. Pass one csv with -csv <filename>");
 			}
 
+			string frameJsonExportFilename = GetArg("frameJsonExport", null);
+			if (frameJsonExportFilename != null && bBulkMode)
+			{
+				throw new Exception("-frameJsonExport is not compatible with bulk mode. Pass one csv with -csv <filename>");
+			}
+
 			bool bShowHiddenStats = GetBoolArg("showHiddenStats");
 			string customSummaryTableFilter = GetArg("customTable", null);
 			if (customSummaryTableFilter != null)
@@ -695,6 +703,24 @@ namespace PerfReportTool
 							{
 								WriteCleanCsv(cachedCsvFile, cleanCsvOutputFilename, cachedCsvFile.reportTypeInfo);
 								perfLog.LogTiming("  WriteCleanCsv");
+							}
+							else if (frameJsonExportFilename != null)
+							{
+								// Compute per-CSV summary metrics via the standard report pipeline.
+								// writeDetailedReport=false skips graph + HTML generation; WriteReport
+								// then runs the summary pipeline against rowData without producing HTML.
+								// We pass rowData into WriteFrameJsonExport to emit a summaryMetrics block.
+								SummaryTableRowData frameJsonRowData = null;
+								if (cachedCsvFile.reportTypeInfo != null)
+								{
+									frameJsonRowData = new SummaryTableRowData();
+									GenerateReport(cachedCsvFile, outputDir, bBulkMode: false, frameJsonRowData,
+										bBatchedGraphs: false, writeDetailedReport: false,
+										bReadStatMinValues: false, bReadStatMaxValues: false,
+										cachedCsvFile.reportTypeInfo, csvDir);
+								}
+								WriteFrameJsonExport(cachedCsvFile, frameJsonExportFilename, frameJsonRowData);
+								perfLog.LogTiming("  WriteFrameJsonExport");
 							}
 							else
 							{
@@ -1121,6 +1147,176 @@ namespace PerfReportTool
 			CsvStats csvStatsUnstripped;
 			CsvStats csvStats = ProcessCsv(csvFile, out numFramesStripped, out csvStatsUnstripped, minX, maxX, null, bStripStatsByEvents);
 			csvStats.WriteToCSV(outCsvFilename, false);
+		}
+
+		// Compute the per-frame strip mask from the report's event-strip config without applying it.
+		// Returns null if no strip ranges are configured. Mask values: true = keep, false = strip
+		// (matches CsvStats.ApplySampleMask semantics).
+		BitArray ComputeStripMaskForExport(CsvStats csvStats)
+		{
+			List<CsvEventStripInfo> eventsToStrip = reportXML.GetCsvEventsToStrip();
+			if (eventsToStrip == null)
+			{
+				return null;
+			}
+			BitArray sampleMask = null;
+			foreach (CsvEventStripInfo eventStripInfo in eventsToStrip)
+			{
+				csvStats.ComputeEventStripSampleMask(eventStripInfo.beginName, eventStripInfo.endName, ref sampleMask);
+			}
+			return sampleMask;
+		}
+
+		void WriteFrameJsonExport(CachedCsvFile csvFile, string outJsonFilename, SummaryTableRowData summaryRowData)
+		{
+			if (File.Exists(outJsonFilename))
+			{
+				throw new Exception("Frame json export file " + outJsonFilename + " already exists!");
+			}
+			Console.WriteLine("Writing frame JSON export to " + outJsonFilename);
+
+			int minX = GetIntArg("minX", 0);
+			int maxX = GetIntArg("maxX", Int32.MaxValue);
+
+			// Get the unstripped CsvStats. When summaryRowData is non-null, GenerateReport has
+			// already run ReadCsvStats (via ProcessCsv) - re-reading would re-Add "csvfilename"
+			// to metaData and throw. So we pull straight from the cached finalCsv in that case.
+			// When GenerateReport was skipped (no reportType), call ReadCsvStats ourselves.
+			// ApplySampleMask returns a new CsvStats, so the unstripped instance is preserved
+			// across the prior GenerateReport call regardless.
+			CsvStats csvStats = summaryRowData != null
+				? csvFile.GetFinalCsv()
+				: ReadCsvStats(csvFile, minX, maxX);
+			int frameCount = 0;
+			foreach (StatSamples srcStat in csvStats.Stats.Values)
+			{
+				if (srcStat.samples.Count > frameCount)
+				{
+					frameCount = srcStat.samples.Count;
+				}
+			}
+
+			using FileStream stream = File.Create(outJsonFilename);
+			JsonWriterOptions writerOptions = new JsonWriterOptions { Indented = false };
+			using Utf8JsonWriter writer = new Utf8JsonWriter(stream, writerOptions);
+
+			string csvId = csvStats.GetMetadataValue("csvid") ?? "";
+
+			// Frame-JSON schema version (MAJOR.MINOR - not the PRT tool version).
+			// Bump MAJOR on breaking changes (renamed/removed/restructured fields).
+			// Bump MINOR on additive changes (new optional fields).
+			const string formatVersion = "1.0";
+
+			writer.WriteStartObject();
+
+			writer.WriteString("formatVersion", formatVersion);
+			writer.WriteString("prtVersion", Version.Get());
+			writer.WriteString("csvid", csvId);
+			writer.WriteNumber("frameCount", frameCount);
+
+			writer.WriteStartObject("metadata");
+			if (csvStats.metaData != null)
+			{
+				foreach (KeyValuePair<string, string> pair in csvStats.metaData.Values)
+				{
+					writer.WriteString(pair.Key, pair.Value ?? "");
+				}
+			}
+			writer.WriteEndObject();
+
+			// Include summary table metrics if we had a valid ReportType.
+			if (summaryRowData != null)
+			{
+				writer.WriteStartObject("summaryMetrics");
+				foreach (KeyValuePair<string, SummaryTableElement> pair in summaryRowData.dict)
+				{
+					SummaryTableElement element = pair.Value;
+					if (element.type != SummaryTableElement.Type.SummaryTableMetric || !element.isNumeric)
+					{
+						continue;
+					}
+					// Match SummaryTableElement.ToJsonDict: serialize as Decimal to avoid float-printing
+					// artifacts (0.1 → "0.1000000000000001"). Fall back to the raw double for NaN/Inf.
+					try
+					{
+						writer.WriteNumber(pair.Key, new Decimal(element.numericValue));
+					}
+					catch (OverflowException)
+					{
+						writer.WriteNumber(pair.Key, element.numericValue);
+					}
+				}
+				writer.WriteEndObject();
+			}
+
+			// events: sparse list of { frame, name, timestamp } for every event in the CSV.
+			writer.WriteStartArray("events");
+			foreach (CsvEvent ev in csvStats.Events)
+			{
+				writer.WriteStartObject();
+				writer.WriteString("name", ev.Name ?? "");
+				writer.WriteNumber("frame", ev.Frame);
+				if (ev.HasTimestamp())
+				{
+					writer.WriteNumber("timestamp", ev.Timestamp);
+				}
+				else
+				{
+					writer.WriteNull("timestamp");
+				}
+				writer.WriteEndObject();
+			}
+			writer.WriteEndArray();
+
+			// stats: column-major arrays, one per stat. Also includes a synthetic 'stripped' stat
+			// derived from the report's event-strip config (1 = would be stripped, 0 = kept).
+			writer.WriteStartObject("stats");
+			foreach (StatSamples stat in csvStats.Stats.Values)
+			{
+				// Skip the in-band 'events' stat if it appears — events are emitted separately above.
+				if (string.Equals(stat.Name, "events", StringComparison.OrdinalIgnoreCase))
+				{
+					continue;
+				}
+				writer.WriteStartArray(stat.Name);
+				int samplesToWrite = Math.Min(stat.samples.Count, frameCount);
+				for (int i = 0; i < samplesToWrite; i++)
+				{
+					writer.WriteNumberValue(stat.samples[i]);
+				}
+				// Pad with zeros if this stat is shorter than the longest stat — matches WriteToCSV behavior.
+				for (int i = samplesToWrite; i < frameCount; i++)
+				{
+					writer.WriteNumberValue(0);
+				}
+				writer.WriteEndArray();
+			}
+
+			// Synthetic 'stripped' array. stripMask==null means no strip ranges configured → all zeros.
+			BitArray stripMask = ComputeStripMaskForExport(csvStats);
+			writer.WriteStartArray("stripped");
+			if (stripMask == null)
+			{
+				for (int i = 0; i < frameCount; i++)
+				{
+					writer.WriteNumberValue(0);
+				}
+			}
+			else
+			{
+				int maskLen = stripMask.Length;
+				for (int i = 0; i < frameCount; i++)
+				{
+					// stripMask[i]==true means keep, false means strip. Invert so 1 = stripped.
+					bool keep = i < maskLen ? stripMask[i] : true;
+					writer.WriteNumberValue(keep ? 0 : 1);
+				}
+			}
+			writer.WriteEndArray();
+
+			writer.WriteEndObject(); // stats
+			writer.WriteEndObject(); // root
+			writer.Flush();
 		}
 
 		CsvStats ProcessCsv(CachedCsvFile csvFile, out int numFramesStripped, out CsvStats csvStatsUnstripped, int minX = 0, int maxX = Int32.MaxValue, PerfLog perfLog = null, bool bStripStatsByEvents = true)
