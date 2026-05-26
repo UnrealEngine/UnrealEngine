@@ -921,7 +921,10 @@ bool LoadTranslucencyPassPipeline(
 		}
 
 		bool bRequiresExplicit128bitRT = false; // TODO: bRequiresExplicit128bitRT((Flags & EFlags::bRequires128bitRT) == EFlags::bRequires128bitRT)
-		bool bOITBasePass = OIT::IsSortedPixelsEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
+		// Use project-level check so the OIT permutation is always cached when OIT is project-supported.
+		// Runtime enable/disable is handled by bOITEnable in FTranslucentBasePassUniformParameters::OIT,
+		// avoiding stale non-OIT shaders in the pipeline cache when r.OIT.SortedPixels.Enable is toggled.
+		bool bOITBasePass = OIT::IsSortedPixelsEnabledForProject(GetFeatureLevelShaderPlatform(FeatureLevel));
 
 		bool bShadersValid = GetBasePassShaders<FUniformLightMapPolicy>(
 			ShadingMaterial,

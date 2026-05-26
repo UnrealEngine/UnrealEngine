@@ -207,10 +207,10 @@ static void AddInternalOITComposePass(
 	FRDGTextureRef OutLightingTexture,
 	FRDGTextureRef OutTransmittanceTexture)
 {
-	if (!OutColorTexture || !OutLightingTexture) return;
+	if (!OutColorTexture && !OutLightingTexture) return;
 
-	const bool bValidSceneColor = OutColorTexture->Desc.NumSamples == 1;
-	const bool bModulate = OutLightingTexture->Desc.NumSamples == 1 && OutTransmittanceTexture && OutTransmittanceTexture->Desc.NumSamples == 1;
+	const bool bValidSceneColor = OutColorTexture && OutColorTexture->Desc.NumSamples == 1;
+	const bool bModulate = OutLightingTexture && OutLightingTexture->Desc.NumSamples == 1 && OutTransmittanceTexture && OutTransmittanceTexture->Desc.NumSamples == 1;
 
 	if (!(bValidSceneColor || bModulate) ||
 		!OITData.SampleDataTexture ||
