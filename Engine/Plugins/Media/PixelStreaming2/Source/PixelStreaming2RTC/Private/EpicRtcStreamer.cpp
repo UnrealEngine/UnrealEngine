@@ -2184,28 +2184,7 @@ namespace UE::PixelStreaming2
 	{
 		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = MakeShared<FEpicRtcStreamer>(StreamerId, EpicRtcConference);
 		NewStreamer->SetInputHandler(FRTCInputHandler::Create());
-
-		// default to the scene viewport if we have a game engine
-		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
-		{
-			TSharedPtr<SWindow>						 TargetWindow = GameEngine->GameViewport->GetWindow();
-			TSharedPtr<IPixelStreaming2InputHandler> InputHandler = NewStreamer->GetInputHandler().Pin();
-			if (TargetWindow.IsValid() && InputHandler.IsValid())
-			{
-				InputHandler->SetTargetWindow(TargetWindow);
-			}
-			else
-			{
-				UE_LOGF(LogPixelStreaming2RTC, Error, "Cannot set target window - target window is not valid.");
-			}
-		}
-
-		// If the user hasn't specified a connection url on the command line or in the ini, don't set
-		// the video producer in order to not tax their GPU unnecessarily
-		if (!UPixelStreaming2PluginSettings::CVarConnectionURL.GetValueOnAnyThread().IsEmpty())
-		{
-			NewStreamer->SetVideoProducer(FVideoProducerBackBuffer::Create());
-		}
+		NewStreamer->SetVideoProducer(FVideoProducerBackBuffer::Create());
 
 		return NewStreamer;
 	}

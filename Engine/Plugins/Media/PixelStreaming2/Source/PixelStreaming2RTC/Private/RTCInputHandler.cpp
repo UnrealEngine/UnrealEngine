@@ -3,6 +3,8 @@
 #include "RTCInputHandler.h"
 
 #include "Engine/Engine.h"
+#include "Engine/GameEngine.h"
+#include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "PixelStreaming2InputStructures.h"
@@ -162,6 +164,25 @@ namespace UE::PixelStreaming2
 		GamepadInputToFKey.Add(MakeTuple(15, EPixelStreaming2InputAction::Click), EKeys::Gamepad_DPad_Right);
 
 		PopulateDefaultCommandHandlers();
+
+		// default to the scene viewport if we have a game engine
+		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine); GameEngine != nullptr)
+		{
+			TargetWindow = GameEngine->GameViewport ? GameEngine->GameViewport->GetWindow() : nullptr;
+			if (!TargetWindow.IsValid())
+			{
+				TargetWindow = GameEngine->GameViewportWindow;
+			}
+			
+			if (!TargetWindow.IsValid())
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - target window is not valid.");
+			}
+		}
+		else
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - GEngine is not valid.");
+		}
 	}
 
 	FRTCInputHandler::~FRTCInputHandler()
