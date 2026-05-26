@@ -11,6 +11,7 @@
 #include "SceneView.h"
 #include "Internationalization/Internationalization.h"
 #include "SceneManagement.h"
+#include "SystemTextures.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceOcclusion)
 
@@ -235,7 +236,8 @@ void UNiagaraDataInterfaceOcclusion::SetShaderParameters(const FNiagaraDataInter
 		FRDGTextureRef CloudTexture = View && View->State ? View->State->GetVolumetricCloudTexture(Context.GetGraphBuilder()) : nullptr;
 		if (CloudTexture == nullptr)
 		{
-			CloudTexture = Context.GetComputeDispatchInterface().GetBlackTexture(Context.GetGraphBuilder(), ETextureDimension::Texture2D);
+			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(Context.GetGraphBuilder());
+			CloudTexture = SystemTextures.BlackAlphaOne;
 		}
 		ShaderParameters->CloudVolumetricTexture = CloudTexture;
 		ShaderParameters->CloudVolumetricTextureUVScale = View && View->State ? View->State->GetVolumetricCloudTextureUVScale() : FVector2f(1.0f, 1.0f);
