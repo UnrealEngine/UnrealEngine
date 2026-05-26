@@ -1945,10 +1945,11 @@ namespace UnrealConversionUtils
 
 				const bool bHasClothData = SectionClothIndexMappings.IsValidIndex(SectionIndex);
 				
-				UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
+				UClothingAssetBase* ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
 				if (bHasClothData && ClothingAsset)
 				{
 					OutResult->ClothSections[0].ClothingAsset = TPassthroughObjectPtr(ClothingAsset);
+					OutResult->ClothSections[0].AssetLODIndex = Section.ClothingData.AssetLodIndex;
 
 					const FClothBufferIndexMapping& SectionClothIndexMapping = ClothVertexBuffer.GetClothIndexMapping()[SectionIndex];
 					

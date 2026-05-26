@@ -1388,10 +1388,11 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	{
 		const bool bHasClothData = MeshSection.ClothMappingDataLODs.IsValidIndex(0) && MeshSection.ClothMappingDataLODs[0].Num();
 					
-		UClothingAssetCommon* ClothingAsset = Cast<UClothingAssetCommon>(SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid));
+		UClothingAssetBase* ClothingAsset = SkeletalMesh->GetClothingAsset(Section.ClothingData.AssetGuid);
 		if (bHasClothData && ClothingAsset)
 		{
 			MutableMesh->ClothSections[0].ClothingAsset = Context.PassthroughObjectFactory.Add(*ClothingAsset, true);
+			MutableMesh->ClothSections[0].AssetLODIndex = Section.ClothingData.AssetLodIndex;
 
 			if (MeshSection.ClothMappingDataLODs.Num() > 1)
 			{

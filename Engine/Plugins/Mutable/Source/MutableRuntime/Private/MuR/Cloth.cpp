@@ -10,8 +10,10 @@ namespace UE::Mutable::Private
 {
 	bool FCloth::operator==(const FCloth& Other) const
 	{
-		return ClothingAsset == Other.ClothingAsset &&
-			Data == Other.Data;
+		return 
+			ClothingAsset == Other.ClothingAsset &&
+			Data == Other.Data && 
+			AssetLODIndex == Other.AssetLODIndex;
 	}
 
 
@@ -23,6 +25,7 @@ namespace UE::Mutable::Private
 
 	void FCloth::Serialise(FOutputArchive& Ar) const
 	{
+		Ar << AssetLODIndex;
 		Ar << Data;
 		// Ar << PassthroughObject; // Serialized in the OP Args.
 	}
@@ -30,13 +33,14 @@ namespace UE::Mutable::Private
 
 	void FCloth::Unserialise(FInputArchive& Ar)
 	{
+		Ar >> AssetLODIndex;
 		Ar >> Data;
 	}
 
 
 	bool FCloth::IsValid() const
 	{
-		return ClothingAsset.IsValid();
+		return ClothingAsset.IsValid() && AssetLODIndex >= 0;
 	}
 }
 

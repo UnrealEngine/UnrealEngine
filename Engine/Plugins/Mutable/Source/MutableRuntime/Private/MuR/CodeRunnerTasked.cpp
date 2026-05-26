@@ -1932,7 +1932,7 @@ namespace UE::Mutable::Private
 		
 		FOperation::MeshConstantArgs Args = Runner->Program.GetOpArgs<FOperation::MeshConstantArgs>(Op.At);
 		
-		const TPassthroughObjectPtr<UClothingAssetCommon> ClothAsset = Runner->FindPassthrough<UClothingAssetCommon>(Args.ClothID);
+		const TPassthroughObjectPtr<UClothingAssetBase> ClothAsset = Runner->FindPassthrough<UClothingAssetBase>(Args.ClothID);
 
 		const EMeshContentFlags MeshContentFlags = static_cast<EMeshContentFlags>(Op.ExecutionOptions);
 		TManagedPtr<const FMesh> Source;

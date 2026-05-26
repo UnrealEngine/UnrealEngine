@@ -31,10 +31,11 @@ namespace UE::Mutable::Private
 		UE_API void Unserialise(FInputArchive& Ar);
 		
 		UE_API bool IsValid() const;
-		
+	
+		int32 AssetLODIndex = -1;
 		TArray<FMeshToMeshVertData, FDefaultMemoryTrackingAllocator<MemoryCounters::FMeshMemoryCounter>> Data;
 		
-		TPassthroughObjectPtr<UClothingAssetCommon> ClothingAsset;
+		TPassthroughObjectPtr<UClothingAssetBase> ClothingAsset;
 	};
 }
 
