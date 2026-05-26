@@ -457,7 +457,7 @@ public:
 	
 	virtual void OnPostRender(FRDGBuilder& GraphBuilder) override
 	{
-		const FRDGTextureDesc ResultTextureDesc = FRDGTextureDesc::Create2D(RenderTargetSize, WaterInfoRenderTarget->GetRenderTargetTexture()->GetDesc().Format, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+		const FRDGTextureDesc ResultTextureDesc = FRDGTextureDesc::Create2D(RenderTargetSize, WaterInfoRenderTargetRHI->GetDesc().Format, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 		
 		FRDGTextureRef MergeTargetTexture = GraphBuilder.CreateTexture(ResultTextureDesc, TEXT("WaterInfoMerged"));
 		MergeWaterInfoAndDepth(GraphBuilder, *Views[0]->Family, *Views[0], MergeTargetTexture, DepthPass->GetRenderTargetTexture(), ColorPass->GetRenderTargetTexture(), RenderTargetTexture, Params);
@@ -465,7 +465,7 @@ public:
 		FRDGTextureRef FinalizedTexture = GraphBuilder.CreateTexture(ResultTextureDesc, TEXT("WaterInfoFinalized"));
 		FinalizeWaterInfo(GraphBuilder, *Views[0]->Family, *Views[0], MergeTargetTexture, FinalizedTexture, Params);
 
-		FRDGTextureRef WaterInfoTexture = RegisterExternalTexture(GraphBuilder, WaterInfoRenderTarget->GetRenderTargetTexture(), TEXT("WaterInfoTexture"));
+		FRDGTextureRef WaterInfoTexture = RegisterExternalTexture(GraphBuilder, WaterInfoRenderTargetRHI, TEXT("WaterInfoTexture"));
 		GraphBuilder.UseInternalAccessMode(WaterInfoTexture);
 		FRHICopyTextureInfo CopyInfo;
 		CopyInfo.DestSliceIndex = RenderTargetArraySlice;
@@ -473,7 +473,7 @@ public:
 		GraphBuilder.UseExternalAccessMode(WaterInfoTexture, ERHIAccess::SRVMask);
 	}
 
-	FRenderTarget* WaterInfoRenderTarget = nullptr;
+	FTextureRHIRef WaterInfoRenderTargetRHI;
 	FWaterInfoRenderingDepthPass* DepthPass = nullptr;
 	FWaterInfoRenderingColorPass* ColorPass = nullptr;
 	FUpdateWaterInfoParams Params;
@@ -634,8 +634,13 @@ void UpdateWaterInfoRendering_CustomRenderPass(
 	FWaterInfoRenderingDilationPass* DilationPass = new FWaterInfoRenderingDilationPass(RenderTargetSize);
 	DilationPass->DepthPass = DepthPass;
 	DilationPass->ColorPass = ColorPass;
-	DilationPass->WaterInfoRenderTarget = Context.TextureRenderTarget->GameThread_GetRenderTargetResource();
 	DilationPass->Params = Params;
+	ENQUEUE_RENDER_COMMAND(CaptureWaterInfoRenderTargetRHI)(
+	[DilationPass, RTResource = Context.TextureRenderTarget->GameThread_GetRenderTargetResource()](FRHICommandListImmediate&)
+	{
+		DilationPass->WaterInfoRenderTargetRHI = RTResource->GetRenderTargetTexture();
+	});
+
 	DilationPass->RenderTargetArraySlice = TextureArraySlice;
 	if (bPerformRenderCapture)
 	{
