@@ -89,8 +89,38 @@ void FCameraEvaluationContext::Initialize(const FCameraEvaluationContextInitiali
 	{
 		const FCameraAssetAllocationInfo& AllocationInfo = CameraAsset->GetAllocationInfo();
 
-		InitialResult.VariableTable.Initialize(AllocationInfo.VariableTableInfo);
-		InitialResult.ContextDataTable.Initialize(AllocationInfo.ContextDataTableInfo);
+#if WITH_EDITOR
+		// In editor/PIE builds the camera asset's AllocationInfo is only populated when cooking,
+		// so it will be empty at runtime. Gather the allocation info transiently from the camera
+		// rigs instead, mirroring what CameraAssetBuilder does at cook time.
+		if (AllocationInfo.VariableTableInfo.VariableDefinitions.IsEmpty() &&
+				AllocationInfo.ContextDataTableInfo.DataDefinitions.IsEmpty())
+		{
+			FCameraDirectorRigUsageInfo UsageInfo;
+			if (UCameraDirector* Director = CameraAsset->GetCameraDirector())
+			{
+				Director->GatherRigUsageInfo(UsageInfo);
+			}
+
+			FCameraAssetAllocationInfo RuntimeAllocationInfo;
+			for (const UCameraRigAsset* Rig : UsageInfo.CameraRigs)
+			{
+				if (Rig)
+				{
+					RuntimeAllocationInfo.VariableTableInfo.Combine(Rig->AllocationInfo.VariableTableInfo);
+					RuntimeAllocationInfo.ContextDataTableInfo.Combine(Rig->AllocationInfo.ContextDataTableInfo);
+				}
+			}
+
+			InitialResult.VariableTable.Initialize(RuntimeAllocationInfo.VariableTableInfo);
+			InitialResult.ContextDataTable.Initialize(RuntimeAllocationInfo.ContextDataTableInfo);
+		}
+		else
+#endif  // WITH_EDITOR
+		{
+			InitialResult.VariableTable.Initialize(AllocationInfo.VariableTableInfo);
+			InitialResult.ContextDataTable.Initialize(AllocationInfo.ContextDataTableInfo);
+		}
 	}
 
 	bInitialized = true;
