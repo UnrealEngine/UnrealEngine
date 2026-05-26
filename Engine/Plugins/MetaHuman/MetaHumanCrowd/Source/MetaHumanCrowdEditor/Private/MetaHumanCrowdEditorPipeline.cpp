@@ -2066,46 +2066,49 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			}
 		}
 
-		// 5.5d. Groom meshes — same pattern as outfits.
-		if (AnyRootProvider)
+		// 5.5d. Groom meshes — find the matching head and use its root provider
+		for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
 		{
-			for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+			if (!Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCollectionGroomBuildOutput>())
 			{
-				if (!Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCollectionGroomBuildOutput>())
+				continue;
+			}
+
+			FMetaHumanPipelineBuiltData* MutableBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(Pair.Key);
+			if (!MutableBuiltData)
+			{
+				continue;
+			}
+			FMetaHumanCrowdCollectionGroomBuildOutput* GroomOutput = MutableBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdCollectionGroomBuildOutput>();
+			if (!GroomOutput)
+			{
+				continue;
+			}
+
+			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>>& MeshPair : GroomOutput->ItemToInstancedGroomMeshMap)
+			{
+				if (!MeshPair.Value)
 				{
 					continue;
 				}
 
-				FMetaHumanPipelineBuiltData* MutableBuiltData = BuiltData->PaletteBuiltData.ItemBuiltData.MutableView().Find(Pair.Key);
-				if (!MutableBuiltData)
-				{
-					continue;
-				}
-				FMetaHumanCrowdCollectionGroomBuildOutput* GroomOutput = MutableBuiltData->BuildOutput.GetMutablePtr<FMetaHumanCrowdCollectionGroomBuildOutput>();
-				if (!GroomOutput)
+				const FMetaHumanCrowdCollectionHeadBuildOutput* HeadOutput = HeadCollectionBuildOutputs.Find(MeshPair.Key);
+				if (!HeadOutput || !HeadOutput->BakedAnimRootProvider)
 				{
 					continue;
 				}
 
-				for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>>& MeshPair : GroomOutput->ItemToInstancedGroomMeshMap)
+				const FString GroomAssetName = FString::Printf(TEXT("%s_ASTPD_Groom"), *MeshPair.Value->GetName());
+				UAnimSequenceTransformProviderData* GroomProvider = CreatePerMeshTransformProvider(
+					HeadOutput->BakedAnimRootProvider,
+					MeshPair.Value,
+					GroomAssetName,
+					Params.OuterForGeneratedAssets);
+
+				if (GroomProvider)
 				{
-					if (!MeshPair.Value)
-					{
-						continue;
-					}
-
-					const FString GroomAssetName = FString::Printf(TEXT("%s_ASTPD_Groom"), *MeshPair.Value->GetName());
-					UAnimSequenceTransformProviderData* GroomProvider = CreatePerMeshTransformProvider(
-						AnyRootProvider,
-						MeshPair.Value,
-						GroomAssetName,
-						Params.OuterForGeneratedAssets);
-
-					if (GroomProvider)
-					{
-						GroomOutput->ItemToInstancedGroomTransformProviderMap.Add(MeshPair.Key, GroomProvider);
-						MutableBuiltData->Metadata.Emplace(GroomProvider, TEXT("Animations"), GroomAssetName);
-					}
+					GroomOutput->ItemToInstancedGroomTransformProviderMap.Add(MeshPair.Key, GroomProvider);
+					MutableBuiltData->Metadata.Emplace(GroomProvider, TEXT("Animations"), GroomAssetName);
 				}
 			}
 		}
