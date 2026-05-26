@@ -9,3 +9,9 @@ int32 IPCGRuntimePrimitiveFactory::GetNumInstances(int32 InPrimitiveIndex, int32
 	return GetNumInstances(InPrimitiveIndex);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
+bool IPCGRuntimePrimitiveFactory::IsAnyRenderStateDirty() const
+{
+	ensureMsgf(false, TEXT("IsAnyRenderStateDirty() should be overridden by classes implementing the IPCGRuntimePrimitiveFactory interface."));
+	return false;
+}

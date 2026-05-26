@@ -69,6 +69,20 @@ bool FPCGPrimitiveFactoryPISMC::IsRenderStateCreated() const
 	return true;
 }
 
+bool FPCGPrimitiveFactoryPISMC::IsAnyRenderStateDirty() const
+{
+	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComp : Components)
+	{
+		const UPrimitiveComponent* Comp = WeakComp.Get();
+		if (Comp && Comp->IsRenderStateDirty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FPCGPrimitiveFactoryPISMC::Initialize(FParameters&& InParameters)
 {
 	PrimitiveInfos = MoveTemp(InParameters.PrimitiveInfos);
