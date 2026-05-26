@@ -277,6 +277,7 @@ FReply SChannelView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoint
 	if (!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
 		GEditor->BeginTransaction(LOCTEXT("CreateKey_Transaction", "Create Key"));
+		bCreateKeyTransactionActive = true;
 
 		// Generate a key and set it as the PressedKey
 		TArray<FSequencerSelectedKey> NewKeys;
@@ -411,8 +412,11 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 
 FReply SChannelView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+	// Drive the end of the transaction off the flag set on mouse down rather than re-checking the button/modifier state, which can diverge by the time the release arrives (e.g. user grabs a modifier mid-drag, or a different button's up event reaches us first) and would otherwise strand the transaction. See UE-381007.
+	if (bCreateKeyTransactionActive)
 	{
+		bCreateKeyTransactionActive = false;
+
 		TSharedPtr<FSequencer> Sequencer = LegacyGetSequencer();
 
 		// Snap keys on mouse up since we want to create keys at the exact mouse position (ie. to keep the newly created keys under the mouse 

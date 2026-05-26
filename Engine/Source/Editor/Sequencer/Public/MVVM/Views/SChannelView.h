@@ -115,6 +115,9 @@ protected:
 	mutable TOptional<FChannelViewKeyCachedState> KeyRendererCache;
 
 	TAttribute<FLinearColor> KeyBarColor;
+
+	/** True while a Create Key transaction started in OnMouseButtonDown is still open, so OnMouseButtonUp can close it regardless of which button or modifier state arrives on release. */
+	bool bCreateKeyTransactionActive = false;
 };
 
 } // namespace UE::Sequencer
