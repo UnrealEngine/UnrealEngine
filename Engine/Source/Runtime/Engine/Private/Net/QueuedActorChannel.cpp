@@ -106,7 +106,8 @@ void UQueuedActorChannel::Tick()
 
 bool UQueuedActorChannel::CanStopTicking() const
 {
-	return ReliableBunchQueue.IsEmpty() && Super::CanStopTicking();
+	// Continue ticking until the queue is empty and bPausedUntilReliableACK is cleared.
+	return ReliableBunchQueue.IsEmpty() && !bPausedUntilReliableACK && Super::CanStopTicking();
 }
 
 bool UQueuedActorChannel::HasAcknowledgedAllReliableData() const
