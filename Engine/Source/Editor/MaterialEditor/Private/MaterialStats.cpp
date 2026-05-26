@@ -23,6 +23,9 @@
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"
 #include "Interfaces/IShaderFormat.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Interfaces/IProjectManager.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
 
 #define LOCTEXT_NAMESPACE "MaterialStats"
 
@@ -659,54 +662,57 @@ void FMaterialStats::BuildShaderPlatformDB(const bool bAllowIgnoringCompilationE
 		bArrStatsQualitySelector[EMaterialQualityLevel::High] = true;
 	}
 
-#if PLATFORM_WINDOWS
-	// DirectX
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_PCD3D_SM5, TEXT("DirectX SM5"), true, TEXT("Desktop, DirectX, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_PCD3D_SM6, TEXT("DirectX SM6"), true, TEXT("Desktop, DirectX, Shader Model 6"), !bAllowIgnoringCompilationErrors);
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_PCD3D_ES3_1, TEXT("DirectX  Mobile"), true, TEXT("Desktop, DirectX, Mobile"), !bAllowIgnoringCompilationErrors);
-#endif
+	FProjectStatus ProjectStatus;
+	const bool bHasProjectStatus = IProjectManager::Get().QueryStatusForCurrentProject(ProjectStatus);
 
-	// Vulkan
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_VULKAN_SM5, TEXT("Vulkan SM5"), true, TEXT("Desktop, Vulkan, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_VULKAN_SM6, TEXT("Vulkan SM6"), true, TEXT("Desktop, Vulkan, Shader Model 6"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_VULKAN_PCES3_1, TEXT("Vulkan Mobile"), true, TEXT("Desktop, Vulkan, Mobile"));
-
-	// Android
-	AddShaderPlatform(EPlatformCategoryType::Android, SP_OPENGL_ES3_1_ANDROID, TEXT("Android GLES Mobile"), true, TEXT("Android, OpenGLES Mobile"));
-	AddShaderPlatform(EPlatformCategoryType::Android, SP_VULKAN_ES3_1_ANDROID, TEXT("Android Vulkan Mobile"), true, TEXT("Android, Vulkan Mobile"));
-	AddShaderPlatform(EPlatformCategoryType::Android, SP_VULKAN_SM5_ANDROID, TEXT("Android Vulkan SM5"), true, TEXT("Android, Vulkan SM5"));
-
-#if PLATFORM_MAC
-	// macOS
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_METAL_SM5, TEXT("Metal SM5"), true, TEXT("macOS, Metal, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::Desktop, SP_METAL_SM6, TEXT("Metal SM6"), true, TEXT("macOS, Metal, Shader Model 6"), !bAllowIgnoringCompilationErrors);
-#endif
-
-	// iOS
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_ES3_1_IOS, TEXT("IOS Metal ES3_1"), true, TEXT("iOS, Metal, Mobile"));
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SM5_IOS, TEXT("IOS Metal SM5"), true, TEXT("iOS, Metal, Shader Model 5"));
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SM6_IOS, TEXT("IOS Metal SM6"), true, TEXT("iOS, Metal, Shader Model 6"));
-	AddShaderPlatform(EPlatformCategoryType::IOS, SP_METAL_SIM, TEXT("Metal Simulator"), true, TEXT("iOS, Metal, Mobile"));
-
-	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
-
-	// Add platform extensions
-	for (int32 StaticPlatform = SP_StaticPlatform_First; StaticPlatform <= SP_StaticPlatform_Last; ++StaticPlatform)
+	// Map DDPI PlatformGroupName ("Desktop"/"Mobile"/"Console") to enum
+	auto CategoryFromPlatformGroup = [](const FName InPlatformGroupName) -> EPlatformCategoryType
 	{
-		EShaderPlatform ShaderPlatform = (EShaderPlatform)StaticPlatform;
-		if (FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
+		if (InPlatformGroupName == TEXT("Desktop"))
 		{
-			bool bIsConsole = FDataDrivenShaderPlatformInfo::GetIsConsole(ShaderPlatform);
-
-			const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
-			if (TPM.FindShaderFormat(ShaderFormat) != nullptr)
-			{
-				const FName PlatformName = ShaderPlatformToPlatformName(ShaderPlatform);
-				AddShaderPlatform(bIsConsole ? EPlatformCategoryType::Console : EPlatformCategoryType::Desktop, ShaderPlatform, PlatformName, true, PlatformName.ToString());
-			}
+			return EPlatformCategoryType::Desktop;
 		}
-	}
+		if (InPlatformGroupName == TEXT("Mobile"))
+		{
+			return EPlatformCategoryType::Mobile;
+		}
+		return EPlatformCategoryType::Console;
+	};
 
+	for (int32 PlatformIndex = 0; PlatformIndex < SP_CUSTOM_PLATFORM_FIRST; ++PlatformIndex)
+	{
+		const EShaderPlatform ShaderPlatform = (EShaderPlatform)PlatformIndex;
+		if (!FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
+		{
+			continue;
+		}
+
+		const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
+		const IShaderFormat* ShaderFormatModule = GetTargetPlatformManagerRef().FindShaderFormat(ShaderFormat);
+		if (ShaderFormatModule == nullptr || !ShaderFormatModule->CanCompileBinaryShaders())
+		{
+			continue;
+		}
+
+		const FName IniPlatformName = FDataDrivenShaderPlatformInfo::GetPlatformName(ShaderPlatform);
+		if (IniPlatformName.IsNone())
+		{
+			continue;
+		}
+
+		if (bHasProjectStatus && !ProjectStatus.IsTargetPlatformSupported(IniPlatformName))
+		{
+			continue;
+		}
+
+		const FText FriendlyName = FDataDrivenShaderPlatformInfo::GetFriendlyName(ShaderPlatform);
+		const FName DisplayName = FriendlyName.IsEmpty() ? FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform) : FName(*FriendlyName.ToString());
+		const FName PlatformGroupName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(IniPlatformName).PlatformGroupName;	
+		// When bAllowIgnoringCompilationErrors=false, the GMaxRHIShaderPlatform is always on.
+		const bool bAlwaysOn = (ShaderPlatform == GMaxRHIShaderPlatform) && !bAllowIgnoringCompilationErrors;
+		
+		AddShaderPlatform(CategoryFromPlatformGroup(PlatformGroupName), ShaderPlatform, DisplayName, true, DisplayName.ToString(), bAlwaysOn);
+	}
 }
 
 TSharedPtr<FShaderPlatformSettings> FMaterialStats::AddShaderPlatform(const EPlatformCategoryType PlatformType, const EShaderPlatform PlatformID, const FName PlatformName, const bool bAllowCodeView, const FString& Description, const bool bAlwaysOn)

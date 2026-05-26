@@ -39,8 +39,7 @@ public:
 enum class EPlatformCategoryType : int32
 {
 	Desktop,
-	Android,
-	IOS,
+	Mobile,
 	Console,
 
 	Num
