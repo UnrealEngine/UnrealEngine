@@ -3,6 +3,7 @@
 #include "DNAIndexMapping.h"
 
 #include "HAL/LowLevelMemTracker.h"
+#include "DNA.h"
 #include "DNAReader.h"
 #include "Animation/Skeleton.h"
 #include "Animation/SmartName.h"
@@ -22,6 +23,10 @@ static FString CreateCurveName(const FString& NameToSplit, const FString& Format
 	FString ObjectName, AttributeName;
 	if (!NameToSplit.Split(".", &ObjectName, &AttributeName))
 	{
+		UE_LOG(LogDNA, Warning,
+			TEXT("CreateCurveName: DNA name '%s' is not in '<obj>.<attr>' form; control will be skipped. ")
+			TEXT("This typically indicates a malformed raw-control or animated-map name in the DNA."),
+			*NameToSplit);
 		return TEXT("");
 	}
 	FString CurveName = FormatString;
@@ -30,11 +35,77 @@ static FString CreateCurveName(const FString& NameToSplit, const FString& Format
 	return CurveName;
 }
 
+namespace
+{
+	enum class EDriverJointAttribute : uint8
+	{
+		None = 0,
+		RotationX,
+		RotationY,
+		RotationZ,
+		RotationW,
+	};
+
+	struct FDriverJointAttributeMatch
+	{
+		EDriverJointAttribute Attr = EDriverJointAttribute::None;
+		int32 BoneIndex = INDEX_NONE;
+	};
+
+	// Classifies a raw control name as a driver-joint quaternion attribute.
+	// A driver-joint attribute has the form "<boneName>.<component>" where
+	// <component> is one of x/y/z/w or qx/qy/qz/qw, and <boneName> resolves
+	// to a bone in the reference skeleton. These slots are populated by
+	// FAnimNode_RigLogic's Sparse/Dense driver-joint passes, NOT by the
+	// curve-driven ControlAttributeCurves path.
+	static FDriverJointAttributeMatch ClassifyDriverJointAttribute(const FString& RawControlName, const FReferenceSkeleton& RefSkeleton)
+	{
+		FDriverJointAttributeMatch Result;
+
+		if (RawControlName.EndsWith(TEXT(".x")) || RawControlName.EndsWith(TEXT(".qx")))
+		{
+			Result.Attr = EDriverJointAttribute::RotationX;
+		}
+		else if (RawControlName.EndsWith(TEXT(".y")) || RawControlName.EndsWith(TEXT(".qy")))
+		{
+			Result.Attr = EDriverJointAttribute::RotationY;
+		}
+		else if (RawControlName.EndsWith(TEXT(".z")) || RawControlName.EndsWith(TEXT(".qz")))
+		{
+			Result.Attr = EDriverJointAttribute::RotationZ;
+		}
+		else if (RawControlName.EndsWith(TEXT(".w")) || RawControlName.EndsWith(TEXT(".qw")))
+		{
+			Result.Attr = EDriverJointAttribute::RotationW;
+		}
+		else
+		{
+			return Result;
+		}
+
+		int32 IndexOfLastDot = INDEX_NONE;
+		RawControlName.FindLastChar('.', IndexOfLastDot);
+		if (IndexOfLastDot == INDEX_NONE)
+		{
+			Result.Attr = EDriverJointAttribute::None;
+			return Result;
+		}
+		const FString PrefixName = RawControlName.Mid(0, IndexOfLastDot);
+		Result.BoneIndex = RefSkeleton.FindBoneIndex(FName(*PrefixName));
+		if (Result.BoneIndex == INDEX_NONE)
+		{
+			Result.Attr = EDriverJointAttribute::None;
+		}
+		return Result;
+	}
+}
+
 void FDNAIndexMapping::MapControlCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
 	const uint32 ControlCount = DNAReader->GetRawControlCount();
+	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 
 	ControlAttributeCurves.Empty();
 	ControlAttributeCurves.Reserve(ControlCount);
@@ -42,10 +113,27 @@ void FDNAIndexMapping::MapControlCurves(const IDNAReader* DNAReader, const USkel
 	for (uint32_t ControlIndex = 0; ControlIndex < ControlCount; ++ControlIndex)
 	{
 		const FString DNAControlName = DNAReader->GetRawControlName(ControlIndex);
+
+		// Skip driver-joint quaternion attributes ("<bone>.qw" / "<bone>.w" etc).
+		// These raw-control slots are populated by the Sparse/Dense driver-joint passes in
+		// FAnimNode_RigLogic, NOT by external curves. Registering them here causes
+		// UpdateRawControls' Union() to write a default-constructed 0.0 over the
+		// initializer's 1.0 (for the W slot) whenever the pose supplies no matching curve,
+		// producing zero-length quaternions and NaN in TwistSwing/RBF on the first
+		// evaluate after SetSkeletalMeshAsset.
+		if (ClassifyDriverJointAttribute(DNAControlName, RefSkeleton).Attr != EDriverJointAttribute::None)
+		{
+			continue;
+		}
+
 		const FString AnimatedControlName = CreateCurveName(DNAControlName, TEXT("<obj>_<attr>"));
 		if (AnimatedControlName == TEXT(""))
 		{
-			return;
+			// Skip this entry, but keep mapping the rest. The original code returned here, which
+			// silently dropped every subsequent raw control AND skipped the final sort below
+			// (whose comment warns about concurrent-mutation hazards if it doesn't run).
+			// CreateCurveName already logs a warning identifying the offending name.
+			continue;
 		}
 		ControlAttributeCurves.Add(*AnimatedControlName, ControlIndex);
 	}
@@ -109,22 +197,16 @@ void FDNAIndexMapping::MapDriverJoints(const IDNAReader* DNAReader, const USkele
 	for (uint32_t ControlIndex = 0; ControlIndex < ControlCount; ++ControlIndex)
 	{
 		const FString DriverJointAttrName = DNAReader->GetRawControlName(ControlIndex);
-		if (DriverJointAttrName.Len() < 2)
+		const FDriverJointAttributeMatch Match = ClassifyDriverJointAttribute(DriverJointAttrName, RefSkeleton);
+		if (Match.Attr == EDriverJointAttribute::None)
 		{
-			continue;
-		}
-		int32 IndexOfLastDot;
-		DriverJointAttrName.FindLastChar('.', IndexOfLastDot);
-		const FString DriverJointName = DriverJointAttrName.Mid(0, IndexOfLastDot);
-		const FName BoneName = FName(*DriverJointName);
-		const int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneName);
-		if (BoneIndex == INDEX_NONE)
-		{
-			// Mixed DNAs will contain both driver joints and normal raw controls in this list, and those will
-			// not be found in the joint hierarchy
+			// Mixed DNAs contain both driver-joint quaternion attributes and ordinary
+			// raw controls (e.g. expression sliders like "CTRL_expressions_browLateralR")
+			// in the same list. Non-quaternion or non-bone-prefixed names are skipped here.
 			continue;
 		}
 
+		const int32 BoneIndex = Match.BoneIndex;
 		int32 MappingIndex = DriverJointsToControlAttributesMap.FindLastByPredicate([BoneIndex](const FMeshPoseBoneControlAttributeMapping& Element)
 		{
 			return Element.MeshPoseBoneIndex.GetInt() == BoneIndex;
@@ -132,28 +214,19 @@ void FDNAIndexMapping::MapDriverJoints(const IDNAReader* DNAReader, const USkele
 		if (MappingIndex == INDEX_NONE)
 		{
 			FMeshPoseBoneControlAttributeMapping NewMapping{FMeshPoseBoneIndex{BoneIndex}, INDEX_NONE, INDEX_NONE , INDEX_NONE , INDEX_NONE, INDEX_NONE};
-			// BoneIndex may be INDEX_NONE, but it's handled properly by the Evaluate method
 			MappingIndex = DriverJointsToControlAttributesMap.Add(NewMapping);
 		}
 
 		FMeshPoseBoneControlAttributeMapping& Mapping = DriverJointsToControlAttributesMap[MappingIndex];
 		Mapping.DNAJointIndex = JointsMapDNAIndicesToMeshPoseBoneIndices.Find(Mapping.MeshPoseBoneIndex);
 
-		if (DriverJointAttrName.EndsWith(TEXT(".x")) || DriverJointAttrName.EndsWith(TEXT(".qx")))
+		switch (Match.Attr)
 		{
-			Mapping.RotationX = ControlIndex;
-		}
-		else if (DriverJointAttrName.EndsWith(TEXT(".y")) || DriverJointAttrName.EndsWith(TEXT(".qy")))
-		{
-			Mapping.RotationY = ControlIndex;
-		}
-		else if (DriverJointAttrName.EndsWith(TEXT(".z")) || DriverJointAttrName.EndsWith(TEXT(".qz")))
-		{
-			Mapping.RotationZ = ControlIndex;
-		}
-		else if (DriverJointAttrName.EndsWith(TEXT(".w")) || DriverJointAttrName.EndsWith(TEXT(".qw")))
-		{
-			Mapping.RotationW = ControlIndex;
+			case EDriverJointAttribute::RotationX: Mapping.RotationX = ControlIndex; break;
+			case EDriverJointAttribute::RotationY: Mapping.RotationY = ControlIndex; break;
+			case EDriverJointAttribute::RotationZ: Mapping.RotationZ = ControlIndex; break;
+			case EDriverJointAttribute::RotationW: Mapping.RotationW = ControlIndex; break;
+			default: break; // unreachable - guarded by the None early-out above
 		}
 	}
 
@@ -242,7 +315,11 @@ void FDNAIndexMapping::MapMaskMultipliers(const IDNAReader* DNAReader, const USk
 			const FString MaskMultiplierNameStr = CreateCurveName(AnimatedMapName, TEXT("<obj>_<attr>"));
 			if (MaskMultiplierNameStr == "")
 			{
-				return;
+				// Skip this entry, but keep mapping the rest of this LOD and all subsequent LODs.
+				// The original code returned here, which aborted the outer LOD loop as well, leaving
+				// MaskMultiplierCurvesPerLOD[L] empty for every L > current and skipping the
+				// per-LOD sort (concurrent-mutation hazard documented below).
+				continue;
 			}
 
 			MaskMultiplierCurvesPerLOD[LODIndex].Add(*MaskMultiplierNameStr, AnimMapIndex);
