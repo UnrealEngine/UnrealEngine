@@ -1,12 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DirectMeshControlStyle.h"
+
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
 #include "SlateOptMacros.h"
 
 TSharedPtr< FSlateStyleSet > FDirectMeshControlStyle::StyleSet = nullptr;
+
+#define RootToContentDir StyleSet->RootToContentDir
 
 TSharedPtr< class ISlateStyle > FDirectMeshControlStyle::Get()
 {
@@ -33,6 +37,18 @@ void FDirectMeshControlStyle::Initialize()
 	StyleSet->SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
+	static const FVector2D IconSize20x20(20.0f, 20.0f);
+	
+	{
+		StyleSet->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/Animation/DirectMeshControl/Resources"));
+		StyleSet->Set("DirectMeshControlCommands.BeginDirectMeshControlTools", new IMAGE_BRUSH_SVG("DirectMeshControl_20", IconSize20x20));
+	}
+	
+	{
+		StyleSet->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Editor/ModelingToolsEditorMode/Content"));
+		StyleSet->Set("DirectMeshControlCommands.BeginDirectMeshPolygroupTool", new IMAGE_BRUSH("Icons/PolyGroups_40x", IconSize20x20));
+	}
+	
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
 
