@@ -8,7 +8,7 @@
 
 #include "AddSolverDeformerNode.generated.h"
 
-class UOptimusDeformer;
+class UMeshDeformer;
 
 /** Add a graph deformer to the groom simulation */
 USTRUCT(meta = (DataflowSimulation))
@@ -35,9 +35,11 @@ public:
     UPROPERTY(Transient, SkipSerialization, Meta = (DataflowInput))
     FDataflowSimulationTime SimulationTime = FDataflowSimulationTime(0.0f,0.0f);
 	
-	/** Graph deformer solver the component is using */
+	/** Graph deformer solver the component is using. Declared as base UMeshDeformer to be
+	 *  compatible with the MeshDeformer property type customization (which asserts the picker's
+	 *  AllowedClass is assignable to the property class). Cast to UOptimusDeformer at use sites. */
     UPROPERTY(EditAnywhere, Category = "Groom")
-    TObjectPtr<UOptimusDeformer> MeshDeformer = nullptr;
+    TObjectPtr<UMeshDeformer> MeshDeformer = nullptr;
 
 	/** List of deformer numeric inputs that will appear in the option pins */
 	UPROPERTY()
