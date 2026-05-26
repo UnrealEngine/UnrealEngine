@@ -182,11 +182,7 @@ void UDynamicWindSubsystem::UpdateWindParameters(const FDynamicWindParameters& P
 static uint32 GetComponentAssetUniqueId(const UInstancedSkinnedMeshComponent* Component)
 {
 	const USkinnedAsset* SkinnedAsset = Component ? Component->GetSkinnedAsset() : nullptr;
-	if (!IsValid(SkinnedAsset))
-	{
-		return 0u;
-	}
-	return SkinnedAsset->GetUniqueID();
+	return SkinnedAsset ? SkinnedAsset->GetUniqueID() : 0;
 }
 
 void UDynamicWindSubsystem::SendAddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId)
