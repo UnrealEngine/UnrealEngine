@@ -10,6 +10,7 @@
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "Containers/StringFwd.h"
 #include "Experimental/Async/ConditionVariable.h"
 #include "HAL/Platform.h"
 #include "HAL/Thread.h"
@@ -105,6 +106,8 @@ struct AUTORTFM_DISABLE FNativeFrame
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API bool IsCurrent(FAccessContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
+
+	COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder) const;
 
 	// Chases VFailureContext::Parent pointers from FailureContext until
 	// reaching and returning the root VFailureContext.
@@ -528,6 +531,7 @@ struct FContextImpl
 	}
 
 private:
+	friend struct FContext;
 	friend struct FAccessContext;
 	friend struct FAllocationContext;
 	friend struct FIOContext;
