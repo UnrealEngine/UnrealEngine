@@ -109,6 +109,8 @@ protected:
 
 	UE_API TSharedPtr<FSequencer> LegacyGetSequencer() const;
 
+	UE_API void EndCreateKeyTransactionIfActive();
+
 protected:
 
 	FKeyRenderer KeyRenderer;
