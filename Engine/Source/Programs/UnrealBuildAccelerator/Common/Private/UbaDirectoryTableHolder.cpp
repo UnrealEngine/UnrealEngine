@@ -273,6 +273,19 @@ namespace uba
 			return m_logger.Error(TC("EnsurePath: '%.*s' is not a directory"), parentPath.count, parentPath.data);
 
 		StringView grandParentPath = parentPath.GetPath();
+
+		if (!grandParentPath.count)
+		{
+			WriteDirectoryEntries(parentKey, parentPath);
+			SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
+			DirectoryTable::Directory& parentDir = dirTable.m_lookup.find(parentKey)->second;
+			lookupLock.Leave();
+			SCOPED_READ_LOCK(parentDir.lock, parentLock);
+			if (parentDir.populatedOffset != 1)
+				return m_logger.Error(TC("EnsurePath: root-level parent '%.*s' did not populate (populatedOffset=%u)"), parentPath.count, parentPath.data, parentDir.populatedOffset);
+			return true;
+		}
+
 		StringBuffer<> grandParentForHash;
 		grandParentForHash.Append(grandParentPath);
 		if (CaseInsensitiveFs)
