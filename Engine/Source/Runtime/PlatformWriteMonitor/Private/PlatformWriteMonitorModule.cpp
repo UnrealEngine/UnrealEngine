@@ -11,9 +11,6 @@
 #include "HAL/ThreadSafeBool.h"
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
-#include "Debug/DebugDrawService.h"
-#include "Engine/Canvas.h"
-#include "Engine/Engine.h"
 #include "Stats/Stats.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -42,20 +39,18 @@ public:
 	virtual void StartupModule() override
 	{
 		EndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FPlatformWriteMonitorModule::OnEndFrame);
+#if !UE_BUILD_SHIPPING
+		OnScreenMessagesHandle = FCoreDelegates::OnGetOnScreenMessages.AddRaw(this, &FPlatformWriteMonitorModule::OnGetOnScreenMessages);
+#endif // !UE_BUILD_SHIPPING
 	}
 
 	virtual void ShutdownModule() override
 	{
 		FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
 
-
 #if !UE_BUILD_SHIPPING
-		if (DebugDrawHandle.IsValid())
-		{
-			UDebugDrawService::Unregister(DebugDrawHandle);
-			DebugDrawHandle.Reset();
-		}
-#endif // UE_BUILD_SHIPPING
+		FCoreDelegates::OnGetOnScreenMessages.Remove(OnScreenMessagesHandle);
+#endif // !UE_BUILD_SHIPPING
 	}
 
 	virtual IPlatformWriteMonitorProvider* GetProvider() const override
@@ -113,15 +108,16 @@ private:
 
 #if !UE_BUILD_SHIPPING
 public:
-	void SetDebugShow();
+	void ToggleInfoDisplay();
 	void StartDebugTest(int32 NumWrites, float MiBPerWrite, float SecondsPerWrite);
 
 private:
-	void OnDebugDraw(UCanvas* Canvas, APlayerController*);
+	void OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages);
 
-	FDelegateHandle DebugDrawHandle;
+	FDelegateHandle OnScreenMessagesHandle;
 	FThreadSafeBool bTestRunning{false};
-#endif // UE_BUILD_SHIPPING
+	bool            bShowInfoLines{false};
+#endif // !UE_BUILD_SHIPPING
 };
 
 
@@ -143,7 +139,7 @@ static FAutoConsoleCommand CmdDebugShow(
 		FPlatformWriteMonitorModule* Module = FModuleManager::LoadModulePtr<FPlatformWriteMonitorModule>("PlatformWriteMonitor");
 		if (Module)
 		{
-			Module->SetDebugShow();
+			Module->ToggleInfoDisplay();
 		}
 	})
 );
@@ -238,17 +234,9 @@ static FAutoConsoleCommand CmdDebugAdvisedTest(
 	})
 );
 
-void FPlatformWriteMonitorModule::SetDebugShow()
+void FPlatformWriteMonitorModule::ToggleInfoDisplay()
 {
-	if (DebugDrawHandle.IsValid())
-	{
-		UDebugDrawService::Unregister(DebugDrawHandle);
-		DebugDrawHandle.Reset();
-	}
-	else
-	{
-		DebugDrawHandle = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateRaw(this, &FPlatformWriteMonitorModule::OnDebugDraw));
-	}
+	bShowInfoLines = !bShowInfoLines;
 }
 
 
@@ -326,74 +314,67 @@ void FPlatformWriteMonitorModule::StartDebugTest(int32 NumWrites, float MiBPerWr
 	FTSTicker::GetCoreTicker().AddTicker(TEXT("WriteMonitorTest"), 0.0f, WriteMonitorTest);
 }
 
-void FPlatformWriteMonitorModule::OnDebugDraw(UCanvas* Canvas, APlayerController*)
+void FPlatformWriteMonitorModule::OnGetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages)
 {
-	UFont* Font = GEngine->GetSmallFont();
-	const float X = Canvas->ClipX * 0.6f;
-	float Y = 50.0f;
+	using ESeverity = FCoreDelegates::EOnScreenMessageSeverity;
 
-	auto DrawText = [&](const FString& Text, const FColor& Color)
+	auto GetPercentSeverity = [](float Percent)
 	{
-		float TextWidth, TextHeight;
-		Canvas->TextSize(Font, Text, TextWidth, TextHeight);
-		FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(Text), Font, FLinearColor(Color));
-		Item.EnableShadow(FLinearColor::Black);
-		Canvas->DrawItem(Item);
-		Y += TextHeight + 2.0f;
+		if (Percent > 75.0f) return ESeverity::Error;
+		if (Percent > 50.0f) return ESeverity::Warning;
+		return ESeverity::Info;
 	};
-
-	auto GetPercentColor = [](float Percent)
-	{
-		if (Percent > 75.0f)
-		{
-			return FColor::Red;
-		}
-		else if (Percent > 50.0f)
-		{
-			return FColor::Yellow;
-		}
-		else
-		{
-			return FColor::Green;
-		}
-	};
-
-	DrawText(TEXT("[PlatformWriteMonitor]"), FColor::White);
 
 	IPlatformWriteMonitorProvider* Provider = GetProvider();
-	if (Provider == nullptr)
-	{
-		DrawText(TEXT("no registered platform provider"), FColor::White);
-		return;
-	}
 
-	if (CachedStats.ByteLimit > 0)
+	if (Provider && CachedStats.ByteLimit > 0)
 	{
 		const float ByteLimitMiB    = CachedStats.ByteLimit / (1024.0f * 1024.0f);
 		const float BytesWrittenMiB = ByteLimitMiB - CachedStats.BytesRemaining / (1024.0f * 1024.0f);
 		const float BytePercent     = BytesWrittenMiB / ByteLimitMiB * 100.0f;
-		const FString AdvisedStr    = CachedStats.AdvisedWriteRate == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), CachedStats.AdvisedWriteRate / (1024.0f * 1024.0f));
-		const FString MaxStr        = CachedStats.MaxWriteRate     == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), CachedStats.MaxWriteRate     / (1024.0f * 1024.0f));
-		DrawText(FString::Printf(TEXT("%.1f / %.1f MiB (%.1f%%)  Window: %llumin  Advised: %s  Max: %s"), BytesWrittenMiB, ByteLimitMiB, BytePercent, CachedStats.WindowMS / 60000, *AdvisedStr, *MaxStr), GetPercentColor(BytePercent));
+		const ESeverity Severity    = GetPercentSeverity(BytePercent);
+		if (bShowInfoLines || Severity != ESeverity::Info)
+		{
+			const FString AdvisedStr = CachedStats.AdvisedWriteRate == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), CachedStats.AdvisedWriteRate / (1024.0f * 1024.0f));
+			const FString MaxStr     = CachedStats.MaxWriteRate     == MAX_uint64 ? TEXT("unlimited") : FString::Printf(TEXT("%.3f MiB/s"), CachedStats.MaxWriteRate     / (1024.0f * 1024.0f));
+			OutMessages.Add(Severity, FText::FromString(
+				FString::Printf(TEXT("Platform write: %.1f / %.1f MiB (%.1f%%)  Window: %llumin  Advised: %s  Max: %s"),
+					BytesWrittenMiB, ByteLimitMiB, BytePercent, CachedStats.WindowMS / 60000, *AdvisedStr, *MaxStr)));
+		}
 	}
 
-	if (CachedStats.OpsLimit > 0)
+	if (Provider && CachedStats.OpsLimit > 0)
 	{
-		const uint32 OpsCount  = CachedStats.OpsLimit - FMath::Min(CachedStats.OpsRemaining, CachedStats.OpsLimit);
-		const float OpsPercent = (float)OpsCount / CachedStats.OpsLimit * 100.0f;
-		DrawText(FString::Printf(TEXT("%u / %u ops (%.1f%%)  Advised: %u ops/min"), OpsCount, CachedStats.OpsLimit, OpsPercent, CachedStats.AdvisedOpsRate), GetPercentColor(OpsPercent));
+		const uint32 OpsCount    = CachedStats.OpsLimit - FMath::Min(CachedStats.OpsRemaining, CachedStats.OpsLimit);
+		const float OpsPercent   = (float)OpsCount / CachedStats.OpsLimit * 100.0f;
+		const ESeverity Severity = GetPercentSeverity(OpsPercent);
+		if (bShowInfoLines || Severity != ESeverity::Info)
+		{
+			OutMessages.Add(Severity, FText::FromString(
+				FString::Printf(TEXT("Platform write: %u / %u ops (%.1f%%)  Advised: %u ops/min"),
+					OpsCount, CachedStats.OpsLimit, OpsPercent, CachedStats.AdvisedOpsRate)));
+		}
 	}
 
-	TArray<FString> ExtraLines;
-	Provider->GetDebugLines(ExtraLines);
-	for (const FString& Line : ExtraLines)
+	if (bShowInfoLines)
 	{
-		DrawText(Line, FColor::White);
-	}
+		if (Provider == nullptr)
+		{
+			OutMessages.Add(ESeverity::Info, FText::FromString(TEXT("Platform write: no registered platform provider")));
+			return;
+		}
 
-	if (bTestRunning)
-	{
-		DrawText(TEXT("[test running]"), FColor::Yellow);
+		TArray<FString> ExtraLines;
+		Provider->GetDebugLines(ExtraLines);
+		for (const FString& Line : ExtraLines)
+		{
+			OutMessages.Add(ESeverity::Info, FText::FromString(Line));
+		}
+
+		if (bTestRunning)
+		{
+			OutMessages.Add(ESeverity::Warning, FText::FromString(TEXT("Platform write: debug test running...")));
+		}
 	}
 }
 

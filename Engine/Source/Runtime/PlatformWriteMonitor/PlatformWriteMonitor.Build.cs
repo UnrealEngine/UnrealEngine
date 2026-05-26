@@ -12,10 +12,5 @@ public class PlatformWriteMonitor : ModuleRules
 		{
 			"Core",
 		});
-
-		PrivateDependencyModuleNames.AddRange(new string[]
-		{
-			"Engine",
-		});
 	}
 }
