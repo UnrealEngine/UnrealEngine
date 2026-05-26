@@ -539,6 +539,7 @@ namespace OpMeshMergeClothInternal
 	void CopyClothFirst(FMesh& Result, const FMesh& MeshA, const FMesh& MeshB)
 	{
 		Result.ClothSections[0].ClothingAsset = MeshA.ClothSections[0].ClothingAsset;
+		Result.ClothSections[0].AssetLODIndex = MeshA.ClothSections[0].AssetLODIndex;
 			
 		const uint32 NumClothVerticesA = MeshA.ClothSections[0].Data.Num();
 		if (!NumClothVerticesA)
@@ -566,6 +567,7 @@ namespace OpMeshMergeClothInternal
 	void CopyClothSecond(FMesh& Result, const FMesh& MeshA, const FMesh& MeshB)
 	{
 		Result.ClothSections[0].ClothingAsset = MeshB.ClothSections[0].ClothingAsset;
+		Result.ClothSections[0].AssetLODIndex = MeshB.ClothSections[0].AssetLODIndex;
 
 		const uint32 NumClothVerticesB = MeshB.ClothSections[0].Data.Num();
 		if (!NumClothVerticesB)

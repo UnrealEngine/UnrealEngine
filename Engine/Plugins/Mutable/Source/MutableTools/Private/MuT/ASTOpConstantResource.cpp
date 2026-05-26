@@ -274,6 +274,13 @@ namespace UE::Mutable::Private
 					EnumAddFlags(MeshMetadataData->IndexBuffers.Flags, EMeshBufferSetFlags::IsDescriptor);
 				}
 
+				// Add the clothing metadata.
+				MeshMetadataData->ClothSections.SetNum(MeshData->ClothSections.Num());
+				for (int32 ClothSectionIndex = 0; ClothSectionIndex < MeshMetadataData->ClothSections.Num(); ++ClothSectionIndex)
+				{
+					MeshMetadataData->ClothSections[ClothSectionIndex].AssetLODIndex = MeshData->ClothSections[ClothSectionIndex].AssetLODIndex;
+				}
+
 				MeshMetadataData->MeshIDPrefix = 0;
 				AddMeshToProgram(MeshMetadataData);	
 				EnumAddFlags(MeshContentFlags, EMeshContentFlags::MetaData);

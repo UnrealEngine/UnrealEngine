@@ -3466,55 +3466,85 @@ void BuildOrCopyClothingData(
 			
 			FSkelMeshRenderSection& RenderSection = RenderLOD.RenderSections[SectionIndex];
 			
-			UClothingAssetCommon* Asset = Cloth.ClothingAsset.Get();
+			UClothingAssetBase* Asset = Cloth.ClothingAsset.Get();
 			RenderSection.CorrespondClothAssetIndex = ClothingAssets.AddUnique(Asset);
 			
 			FClothingSectionData& ClothingData = RenderSection.ClothingData;
 			ClothingData.AssetGuid = Asset->GetAssetGuid();
-			ClothingData.AssetLodIndex = Asset->LodMap[LODIndex];
+			ClothingData.AssetLodIndex = Cloth.AssetLODIndex;
 		}
 	}
 
 	TArray<TNotNull<UClothSharedConfigCommon*>, TInlineAllocator<8>> SkeletalMeshSharedConfigs;
-	
-	for (int32 Index = 0; Index < ClothingAssets.Num(); ++Index)
 	{
-		UClothingAssetCommon* Asset = CastChecked<UClothingAssetCommon>(ClothingAssets[Index]);
-
-		Asset = DuplicateObject<UClothingAssetCommon>(Asset, SkeletalMesh);
-		Asset->RefreshBoneMapping(SkeletalMesh);
-		Asset->CalculateReferenceBoneIndex();
-	
-		// Only one cloth shared config of the same type is allowed for the same SkeletalMesh. Keep the
-		// first found and replace the others of the same type with the first found.
-		for (TPair<FName, TObjectPtr<UClothConfigBase>>& Entry : Asset->ClothConfigs)
+		MUTABLE_CPUPROFILER_SCOPE(ClothingAssetsDuplicate)
+		for (int32 Index = 0; Index < ClothingAssets.Num(); ++Index)
 		{
-			UClothSharedConfigCommon* SharedConfig = Cast<UClothSharedConfigCommon>(Entry.Value);
-			if (!SharedConfig)
-			{
-				continue;
-			}
+			UClothingAssetBase* Asset = CastChecked<UClothingAssetBase>(ClothingAssets[Index]);
 
-			TNotNull<UClothSharedConfigCommon*>* Found = SkeletalMeshSharedConfigs.FindByPredicate(
-			[Class = SharedConfig->GetClass()](TNotNull<UClothSharedConfigCommon*> Elem) 
-			{ 
-				return Elem->GetClass() == Class;
-			});
+			Asset = DuplicateObject<UClothingAssetBase>(Asset, SkeletalMesh);
 
-			if (!Found)
+			if (UClothingAssetCommon* AssetCommon = Cast<UClothingAssetCommon>(Asset))
 			{
-				SkeletalMeshSharedConfigs.Add(SharedConfig);
+				int32 ReferenceBoneNameIndex = AssetCommon->UsedBoneIndices.Find(AssetCommon->ReferenceBoneIndex);
+				
+				FName ReferenceBoneName;
+				if (AssetCommon->UsedBoneNames.IsValidIndex(ReferenceBoneNameIndex))
+				{
+					ReferenceBoneName = AssetCommon->UsedBoneNames[ReferenceBoneNameIndex];
+				}
+
+				AssetCommon->RefreshBoneMapping(SkeletalMesh);
+				
+				AssetCommon->ReferenceBoneIndex = INDEX_NONE;
+				if (ReferenceBoneName != NAME_None)
+				{
+					AssetCommon->ReferenceBoneIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(ReferenceBoneName);
+				}
+	
+				if (AssetCommon->ReferenceBoneIndex == INDEX_NONE)
+				{
+					AssetCommon->CalculateReferenceBoneIndex();
+				}
+		
+				// Only one cloth shared config of the same type is allowed for the same SkeletalMesh. Keep the
+				// first found and replace the others of the same type with the first found.
+				
+				for (TPair<FName, TObjectPtr<UClothConfigBase>>& Entry : AssetCommon->ClothConfigs)
+				{
+					UClothSharedConfigCommon* SharedConfig = Cast<UClothSharedConfigCommon>(Entry.Value);
+					if (!SharedConfig)
+					{
+						continue;
+					}
+
+					TNotNull<UClothSharedConfigCommon*>* Found = SkeletalMeshSharedConfigs.FindByPredicate(
+					[Class = SharedConfig->GetClass()](TNotNull<UClothSharedConfigCommon*> Elem) 
+					{ 
+						return Elem->GetClass() == Class;
+					});
+
+					if (!Found)
+					{
+						SkeletalMeshSharedConfigs.Add(SharedConfig);
+					}
+					else
+					{
+						// Should we LOG we are not using the original shared config?
+						Entry.Value = *Found;
+					}
+				}
+				
 			}
 			else
 			{
-				// Should we LOG we are not using the original shared config?
-				Entry.Value = *Found;
+				Asset->RefreshBoneMapping(SkeletalMesh);
 			}
-		}
 
-		ClothingAssets[Index] = Asset;
+			ClothingAssets[Index] = Asset;
+		}
 	}
-	
+
 	SkeletalMesh->SetMeshClothingAssets(ClothingAssets);
 	SkeletalMesh->SetHasActiveClothingAssets(!ClothingAssets.IsEmpty());
 }

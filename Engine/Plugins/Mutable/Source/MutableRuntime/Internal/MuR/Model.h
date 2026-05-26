@@ -693,7 +693,7 @@ namespace UE::Mutable::Private
         void GetConstant(
 				uint32 MeshConstantIndex, 
 				int32 SkeletonConstantIndex,
-				const TPassthroughObjectPtr<UClothingAssetCommon>& ClothAsset,
+				const TPassthroughObjectPtr<UClothingAssetBase>& ClothAsset,
 				TManagedPtr<const FMesh>& OutMesh, 
 				EMeshContentFlags FilterContentFlags, 
 				const TFunction<TManagedPtr<const FMesh>(int32)>&& RomsStreamed,
@@ -870,7 +870,7 @@ namespace UE::Mutable::Private
 						Result->VertexBuffers = MetaDataMesh->VertexBuffers;
 						Result->IndexBuffers = MetaDataMesh->IndexBuffers;
 						Result->Surfaces = MetaDataMesh->Surfaces;
-						Result->ClothSections.SetNum(MetaDataMesh->Surfaces.Num());
+						Result->ClothSections = MetaDataMesh->ClothSections;
 					}
 
 					Result->GameplayTags = MetaDataMesh->GameplayTags; 
