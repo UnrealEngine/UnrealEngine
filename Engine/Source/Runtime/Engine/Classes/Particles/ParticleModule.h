@@ -236,10 +236,10 @@ class UParticleModule : public UObject
 	struct FContext
 	{
 		FParticleEmitterInstance& Owner;
-		const FTransform& GetTransform() const;
-		UObject* GetDistributionData() const;
-		FString GetTemplateName() const;
-		FString GetInstanceName() const;
+		ENGINE_API const FTransform& GetTransform() const;
+		ENGINE_API UObject* GetDistributionData() const;
+		ENGINE_API FString GetTemplateName() const;
+		ENGINE_API FString GetInstanceName() const;
 		FContext(FParticleEmitterInstance& Ow) : Owner(Ow) {}
 	};
 

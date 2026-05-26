@@ -629,7 +629,7 @@ public:
 	/**
 	 * Initializes this distribution from that specified.
 	 */
-	void Initialize( const class UDistributionFloat* FloatDistribution );
+	ENGINE_API void Initialize( const class UDistributionFloat* FloatDistribution );
 
 	/**
 	 * Initializes this distribution with a constant value.
