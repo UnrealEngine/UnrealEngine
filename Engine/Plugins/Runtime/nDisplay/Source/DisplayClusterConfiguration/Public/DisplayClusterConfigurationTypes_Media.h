@@ -18,6 +18,31 @@
 #include "DisplayClusterConfigurationTypes_Media.generated.h"
 
 
+namespace UE::nDisplay::Configuration::Media
+{
+	/** Returns maximum tile layout */
+	DISPLAYCLUSTERCONFIGURATION_API FIntPoint GetMaxTileLayout();
+
+	/**
+	 * Checks whether a tile layout is valid
+	 * 
+	 * @param TileLayout - Layout to validate
+	 * @param MaxLayout  - The largest possible layout
+	 * @return True if layout is valid; otherwise false
+	 */
+	DISPLAYCLUSTERCONFIGURATION_API bool IsValidLayout(const FIntPoint& TileLayout, const FIntPoint& MaxLayout);
+
+	/**
+	 * Checks the correctness of the coordinates of the tile in the given layout
+	 * 
+	 * @param TilePosition - Tile position to validate
+	 * @param TileLayout   - Layout used for this tile position
+	 * @return True if tile position is valid; otherwise false
+	 */
+	DISPLAYCLUSTERCONFIGURATION_API bool IsValidTileCoordinate(const FIntPoint& TilePosition, const FIntPoint& TileLayout);
+}
+
+
 /*
  * Media frame split types
  */

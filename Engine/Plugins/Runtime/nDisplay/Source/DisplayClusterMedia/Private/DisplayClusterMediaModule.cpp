@@ -229,8 +229,8 @@ void FDisplayClusterMediaModule::InitializeBackbufferUniformTilesOutput(const UD
 
 		if (MediaSettings.bEnable)
 		{
-			const FIntPoint MaxLayout = FDisplayClusterMediaCaptureNodeTile::GetMaxTileLayout();
-			const bool bLayoutIsValid = DisplayClusterMediaHelpers::IsValidLayout(MediaSettings.TiledSplitLayout, MaxLayout);
+			const FIntPoint MaxLayout = UE::nDisplay::Configuration::Media::GetMaxTileLayout();
+			const bool bLayoutIsValid = UE::nDisplay::Configuration::Media::IsValidLayout(MediaSettings.TiledSplitLayout, MaxLayout);
 
 			// Validate tile layout
 			if (!bLayoutIsValid)

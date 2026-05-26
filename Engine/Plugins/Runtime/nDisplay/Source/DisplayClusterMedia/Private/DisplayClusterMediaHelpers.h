@@ -42,10 +42,4 @@ namespace DisplayClusterMediaHelpers
 
 	/** Copy and resize an RHI texture */
 	void ResampleTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FRHITexture* DstTexture, const FIntRect& SrcRect, const FIntRect& DstRect);
-
-	/** Checks whether a tile layout is valid */
-	bool IsValidLayout(const FIntPoint& TileLayout, const FIntPoint& MaxLayout);
-
-	/** Checks the correctness of the coordinates of the tile in the given layout */
-	bool IsValidTileCoordinate(const FIntPoint& TilePosition, const FIntPoint& TileLayout);
 }

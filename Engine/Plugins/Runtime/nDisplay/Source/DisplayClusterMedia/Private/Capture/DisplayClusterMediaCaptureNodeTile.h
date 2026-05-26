@@ -18,14 +18,6 @@ class FDisplayClusterMediaCaptureNodeTile
 {
 public:
 
-	/** Returns maximum layout allowed for backbuffer capture */
-	static const FIntPoint GetMaxTileLayout()
-	{
-		return FIntPoint{ 4, 4 };
-	}
-
-public:
-
 	/** Constructor */
 	FDisplayClusterMediaCaptureNodeTile(
 		const FString& MediaId,

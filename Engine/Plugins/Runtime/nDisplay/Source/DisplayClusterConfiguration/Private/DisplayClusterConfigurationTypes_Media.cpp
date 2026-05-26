@@ -1,6 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DisplayClusterConfigurationTypes_Media.h"
+#include "DisplayClusterConfigurationUtils.h"
+
+
+namespace UE::nDisplay::Configuration::Media
+{
+	FIntPoint GetMaxTileLayout()
+	{
+		return FIntPoint{ 4, 4 };
+	}
+
+	bool IsValidLayout(const FIntPoint& TileLayout, const FIntPoint& MaxLayout)
+	{
+		const bool bValidX = TileLayout.X > 0 && TileLayout.X <= MaxLayout.X;
+		const bool bValidY = TileLayout.Y > 0 && TileLayout.Y <= MaxLayout.Y;
+		const bool bNot1by1 = TileLayout.X > 1 || TileLayout.Y > 1;
+
+		const bool bIsValid = bValidX && bValidY && bNot1by1;
+
+		return bIsValid;
+	}
+
+	bool IsValidTileCoordinate(const FIntPoint& TilePosition, const FIntPoint& TileLayout)
+	{
+		const bool bValidX = TilePosition.X >= 0 && TilePosition.X < TileLayout.X;
+		const bool bValidY = TilePosition.Y >= 0 && TilePosition.Y < TileLayout.Y;
+
+		const bool bIsValid = bValidX && bValidY;
+
+		return bIsValid;
+	}
+}
 
 
 ///////////////////////////////////////////////////

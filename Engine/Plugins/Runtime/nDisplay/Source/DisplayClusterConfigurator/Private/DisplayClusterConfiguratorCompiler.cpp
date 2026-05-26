@@ -3,20 +3,20 @@
 #include "DisplayClusterConfiguratorCompiler.h"
 #include "DisplayClusterConfiguratorUtils.h"
 
-#include "DisplayClusterConfigurationTypes.h"
-
-#include "DisplayClusterRootActor.h"
 #include "Blueprints/DisplayClusterBlueprint.h"
 #include "Blueprints/DisplayClusterBlueprintGeneratedClass.h"
+#include "Camera/CameraComponent.h"
 #include "Components/DisplayClusterCameraComponent.h"
 #include "Components/DisplayClusterICVFXCameraComponent.h"
-#include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
-#include "Camera/CameraComponent.h"
-
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Kismet2/KismetReinstanceUtilities.h"
+#include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
+#include "Validation/DisplayClusterConfigurationValidator.h"
+
+#include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterRootActor.h"
 #include "ObjectTools.h"
 
 #define LOCTEXT_NAMESPACE "DisplayClusterConfiguratorCompiler"
@@ -244,11 +244,17 @@ void FDisplayClusterConfiguratorKismetCompilerContext::CopyTermDefaultsToDefault
 void FDisplayClusterConfiguratorKismetCompilerContext::ValidateConfiguration()
 {
 	UDisplayClusterBlueprint* DCBlueprint = CastChecked<UDisplayClusterBlueprint>(Blueprint);
+
+	if (!IsValid(DCBlueprint))
+	{
+		return;
+	}
+
 	if (Blueprint->bIsNewlyCreated)
 	{
 		return;
 	}
-	
+
 	UDisplayClusterConfigurationData* BlueprintData = DCBlueprint->GetOrLoadConfig();
 	if (!BlueprintData)
 	{
@@ -256,162 +262,8 @@ void FDisplayClusterConfiguratorKismetCompilerContext::ValidateConfiguration()
 		return;
 	}
 
-	if (!BlueprintData->Cluster)
-	{
-		MessageLog.Error(*LOCTEXT("NoClusterError", "No cluster information found!").ToString());
-		return;
-	}
-
-	if (BlueprintData->Cluster->Nodes.Num() == 0)
-	{
-		MessageLog.Warning(*LOCTEXT("NoClusterNodesWarning", "No cluster nodes found. Please add a cluster node.").ToString());
-		return;
-	}
-	
-	if (!FDisplayClusterConfiguratorUtils::IsPrimaryNodeInConfig(BlueprintData))
-	{
-		MessageLog.Error(*LOCTEXT("NoPrimaryNodeError", "Primary cluster node not set. Please set a primary node.").ToString());
-	}
-
-	TMap<FString, UDisplayClusterConfigurationViewport*> ViewportsByName;
-	
-	for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& ClusterNode : BlueprintData->Cluster->Nodes)
-	{
-		// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies. It looks like
-		// we don't have a solution to propagate data changes to the assets that have not been instantiated.
-		if (ClusterNode.Key.IsEmpty() || !ClusterNode.Value)
-		{
-			continue;
-		}
-
-		// Validate viewports
-		if (ClusterNode.Value->Viewports.Num() > 0)
-		{
-			for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : ClusterNode.Value->Viewports)
-			{
-				// This is a temporary workaround to prevent crashes while dealing with DCRA BP hierarchies. It looks like
-				// we don't have a solution to propagate data changes to the assets that have not been instantiated.
-				if (Viewport.Key.IsEmpty() || !Viewport.Value)
-				{
-					continue;
-				}
-
-				const FString ViewportName = Viewport.Value->GetName();
-
-				// Check that no two viewports have the same name
-				if (UDisplayClusterConfigurationViewport** ExistingViewport = ViewportsByName.Find(ViewportName))
-				{
-					MessageLog.Error(
-						*LOCTEXT("DuplicateViewportNameError", "Viewport @@ uses the same name as viewport @@.").ToString(),
-						Viewport.Value,
-						*ExistingViewport
-					);
-				}
-				else
-				{
-					ViewportsByName.Add(ViewportName, Viewport.Value);
-
-					// Check display device
-					if (!Viewport.Value->DisplayDeviceName.IsEmpty())
-					{
-						// Only check if bp class has been generated and component owner instantiated. Otherwise native
-						// components can't be easily found since the CDO has already been cleared at this point.
-						if (UBlueprintGeneratedClass* GenClass = DCBlueprint->GetGeneratedClass())
-						{
-							if (AActor* ActorOwner = GenClass->SimpleConstructionScript->GetComponentEditorActorInstance())
-							{
-								bool bDisplayDeviceFound = false;
-								// blueprint component
-								if (const USCS_Node* SCSNode = GenClass->SimpleConstructionScript->FindSCSNode(*Viewport.Value->DisplayDeviceName))
-								{
-									if (Cast<UDisplayClusterDisplayDeviceBaseComponent>(SCSNode->GetActualComponentTemplate(GenClass)))
-									{
-										bDisplayDeviceFound = true;
-									}
-								}
-
-								// native component
-								if (!bDisplayDeviceFound
-									&& FindObjectFast<UDisplayClusterDisplayDeviceBaseComponent>(ActorOwner, *Viewport.Value->DisplayDeviceName))
-								{
-									bDisplayDeviceFound = true;
-								}
-
-								if (!bDisplayDeviceFound)
-								{
-									MessageLog.Error(
-										*LOCTEXT("DisplayDeviceNotFound", "Could not find display device component @@ for viewport @@.").ToString(),
-										*Viewport.Value->DisplayDeviceName,
-										Viewport.Value
-									);
-								}
-							}
-						}
-					}
-				}
-				
-				if (Viewport.Value->ProjectionPolicy.Type.IsEmpty())
-				{
-					MessageLog.Warning(*LOCTEXT("NoPolicyError", "No projection policy assigned to viewport @@.").ToString(), Viewport.Value);
-				}
-			}
-		}
-		else
-		{
-			// It's allowed not to have any viewports when rendering offscreen. For example, we're going to render
-			// ICVFX inner views only which don't require any viewports. In other cases continue throwing a warning.
-			if (!ClusterNode.Value->bRenderHeadless)
-			{
-				MessageLog.Warning(*LOCTEXT("NoViewportsError", "Node @@ has no viewports. Please add a viewport.").ToString(), *ClusterNode.Key);
-			}
-		}
-
-		// Warn user about fullscreen + headless
-		if (ClusterNode.Value->bRenderHeadless && ClusterNode.Value->bIsFullscreen)
-		{
-			MessageLog.Warning(*LOCTEXT("HeadlessFullscreen", "Node @@ has both 'headless' and 'fullscreen' flags set. It's not forbidden but make sure it's intentional as the backbuffer will have the desktop's size.").ToString(), *ClusterNode.Key);
-		}
-	}
-
-	if (DCBlueprint && DCBlueprint->SimpleConstructionScript)
-	{
-		const TArray<USCS_Node*>& SCSNodes = Blueprint->SimpleConstructionScript->GetAllNodes();
-
-		// Iterate over all SCS nodes
-		for (const USCS_Node* const SCSNode : SCSNodes)
-		{
-			if (SCSNode && SCSNode->ComponentTemplate)
-			{
-				// Filter ICVFX camera components
-				const UActorComponent* const ComponentTemplate = SCSNode->ComponentTemplate;
-				if (const UDisplayClusterICVFXCameraComponent* const ICVFXCameraComponent = Cast<UDisplayClusterICVFXCameraComponent>(ComponentTemplate))
-				{
-					// Validate media settings
-					const FDisplayClusterConfigurationMediaICVFX& MediaSettings = ICVFXCameraComponent->CameraSettings.RenderSettings.Media;
-					if (MediaSettings.bEnable && MediaSettings.SplitType == EDisplayClusterConfigurationMediaSplitType::UniformTiles)
-					{
-						const int32 TilesCount = MediaSettings.TiledSplitLayout.X * MediaSettings.TiledSplitLayout.Y;
-						if (TilesCount < 2)
-						{
-							MessageLog.Error(*LOCTEXT("MediaInvalidTilesLayout", "Camera @@ has invalid split layout.").ToString(), ICVFXCameraComponent);
-						}
-						else
-						{
-							for (int32 GroupIdx = 0; GroupIdx < MediaSettings.TiledMediaInputGroups.Num(); ++GroupIdx)
-							{
-								const FDisplayClusterConfigurationMediaTiledInputGroup& TiledInputGroup = MediaSettings.TiledMediaInputGroups[GroupIdx];
-								if (TiledInputGroup.Tiles.Num() > TilesCount)
-								{
-									MessageLog.Error(*FText::Format(LOCTEXT("MediaInvalidTilesNum", "Camera @@ has invalid amount of tiles in the input group {0}."), FText::AsNumber(GroupIdx)).ToString(), ICVFXCameraComponent);
-								}
-							}
-						}
-					}
-				}
-
-			}
-		}
-	}
+	// Perform configuration validation
+	UDisplayClusterConfigurationValidator::ValidateConfiguration(DCBlueprint, BlueprintData, MessageLog);
 }
 
 #undef LOCTEXT_NAMESPACE

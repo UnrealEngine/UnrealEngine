@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Validation/DisplayClusterConfigurationValidator.h"
+
+#include "DisplayClusterConfigurationValidator_Cluster.generated.h"
+
+
+/**
+ * nDisplay configuration validator
+ *
+ * Validates the cluster topology and viewport configuration
+ */
+UCLASS()
+class DISPLAYCLUSTERCONFIGURATOR_API UDisplayClusterConfigurationValidator_Cluster
+	: public UDisplayClusterConfigurationValidator
+{
+	GENERATED_BODY()
+
+public:
+
+	//~ Begin UDisplayClusterConfigurationValidator
+	virtual EValidationPhase GetValidationPhase() const override;
+	virtual FText GetValidatorName() const override;
+	virtual void Validate(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData) override;
+	//~ End UDisplayClusterConfigurationValidator
+
+private:
+
+	/** Makes sure the cluster has any nodes */
+	bool Validate_NodeExists(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
+
+	/** Makes sure the primary node is set */
+	bool Validate_PrimaryNodeExists(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
+
+	/** Performs validation related to the offscreen nodes */
+	bool Validate_OffscreenNodes(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
+
+	/** Performs viewport validation */
+	bool Validate_Viewports(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
+};
