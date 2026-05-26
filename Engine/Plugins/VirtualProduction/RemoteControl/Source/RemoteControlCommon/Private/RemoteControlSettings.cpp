@@ -30,6 +30,8 @@ URemoteControlSettings::URemoteControlSettings()
 			// Disallow child classes for blueprint function libraries
 			AllowFunction(TEXT("/Script/DisplayCluster.DisplayClusterBlueprintLib"), TEXT("FindLightCardsForRootActor"), /*bAllowChildClasses*/false),
 			AllowFunction(TEXT("/Script/Engine.KismetSystemLibrary"), TEXT("GetDisplayName"), /*bAllowChildClasses*/false),
+			AllowFunction(TEXT("/Script/RemoteControl.RemoteControlFunctionLibrary"), TEXT("ApplyColorWheelDelta"), /*bAllowChildClasses*/false),
+			AllowFunction(TEXT("/Script/RemoteControl.RemoteControlFunctionLibrary"), TEXT("ApplyColorGradingWheelDelta"), /*bAllowChildClasses*/false),
 
 			// Allow child classes for Actors/Components
 			AllowFunction(TEXT("/Script/Engine.Actor"), TEXT("SetActorLabel"), /*bAllowChildClasses*/true),
