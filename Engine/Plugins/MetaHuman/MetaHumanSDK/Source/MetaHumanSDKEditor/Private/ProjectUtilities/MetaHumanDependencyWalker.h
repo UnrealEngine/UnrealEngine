@@ -24,10 +24,6 @@ namespace UE::MetaHuman::DependencyWalker
 	 * BFS over package dependencies via IAssetRegistry::GetDependencies starting from
 	 * Seeds. Each newly-discovered dep is passed once to Visitor; already-seen deps
 	 * are not revisited and the visitor cannot "undo" a previous Follow.
-	 *
-	 * If OutSeen is non-null, it receives every package the walker touched (seeds +
-	 * every visited dep regardless of result) — so callers can answer "was this
-	 * package reached?" without maintaining a shadow set.
 	 */
-	void WalkDependencies(TArrayView<const FName> Seeds, FVisitorFn Visitor, TSet<FName>* OutSeen = nullptr);
+	void WalkDependencies(TArrayView<const FName> Seeds, FVisitorFn Visitor);
 }

@@ -7,11 +7,10 @@
 
 namespace UE::MetaHuman::DependencyWalker
 {
-	void WalkDependencies(TArrayView<const FName> Seeds, FVisitorFn Visitor, TSet<FName>* OutSeen)
+	void WalkDependencies(TArrayView<const FName> Seeds, FVisitorFn Visitor)
 	{
-		TSet<FName> LocalSeen;
-		TSet<FName>& Seen = OutSeen ? *OutSeen : LocalSeen;
-		Seen.Reserve(Seen.Num() + Seeds.Num());
+		TSet<FName> Seen;
+		Seen.Reserve(Seeds.Num());
 
 		TQueue<FName> ToProcess;
 		for (const FName& Seed : Seeds)

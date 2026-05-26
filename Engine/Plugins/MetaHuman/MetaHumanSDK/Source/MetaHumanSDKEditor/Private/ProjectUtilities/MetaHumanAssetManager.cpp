@@ -651,7 +651,7 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 	if (AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
 		// Find CharacterAssembly assets: query for UBlueprint assets under /Game/ that follow
-		// the MetaHuman naming convention (BP_<Name>) and have a VersionInfo.txt in their directory.
+		// the MetaHuman naming convention (BP_<Name>).
 		FARFilter Filter;
 		Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 		Filter.PackagePaths.Add(FName(TEXT("/Game")));
@@ -667,21 +667,15 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 				continue;
 			}
 
-			// Verify this is a MetaHuman by checking for the presence of a VersionInfo.txt
-			// file in the same directory as the Blueprint asset.
-			FString AssetPackagePath;
-			if (!FPackageName::TryConvertLongPackageNameToFilename(AssetData.PackagePath.ToString(), AssetPackagePath))
-			{
-				continue;
-			}
-
-			const FString VersionFilePath = AssetPackagePath / TEXT("VersionInfo.txt");
-			if (!IFileManager::Get().FileExists(*VersionFilePath))
-			{
-				continue;
-			}
-
+			// Verify this is a MetaHuman by checking for the correct folder structure.
 			const FString CharacterName = AssetName.Mid(3); // Strip "BP_" prefix
+			const FString FolderName = FPaths::GetBaseFilename(AssetData.PackagePath.ToString());
+			const FString RootPath = FPaths::GetPath(AssetData.PackagePath.ToString());
+			if (FolderName != CharacterName || !AssetRegistry.PathExists(RootPath / TEXT("Common")))
+			{
+				continue;
+			}
+
 			FoundAssets.Emplace(AssetData, EMetaHumanAssetType::CharacterAssembly, FName(CharacterName));
 		}
 	}
