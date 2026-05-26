@@ -21,6 +21,10 @@ class UStaticMesh;
 namespace PCG::ComponentVisualizer
 {
 	struct FCachedMeshWireframe;
+
+	extern bool GEnableCulling;
+	extern float GCullingDistance2D;
+	extern bool GFrustumCulling;
 }
 
 struct HPCGComponentVisualizerHitProxy : public HComponentVisProxy
