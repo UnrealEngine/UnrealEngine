@@ -775,7 +775,8 @@ void UEditorEngine::TeardownPlaySession(FWorldContext& PieWorldContext)
 				// so it can have a chance to release mouse capture, mouse lock, etc.		
 				FSlateApplication::Get().UnregisterGameViewport();
 
-				// Viewport client is cleaned up.  Make sure its not being accessed
+				// Viewport client is cleaned up.  Make sure it's not being accessed.
+				SlatePlayInEditorSession->SlatePlayInEditorWindowViewport->SetViewportClient(nullptr);
 				SlatePlayInEditorSession->SlatePlayInEditorWindowViewport.Reset();
 
 				// The window may have already been destroyed in the case that the PIE window close box was pressed 

@@ -282,6 +282,7 @@ void UGameViewportClient::UpdateCsvCameraStats(const TMap<ULocalPlayer*, FSceneV
 UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, EngineShowFlags(ESFIM_Game)
+	, Viewport(nullptr)
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
 	, CurrentLumenVisualizationMode(NAME_None)
@@ -390,6 +391,7 @@ UGameViewportClient::UGameViewportClient(FVTableHelper& Helper)
 	: Super(Helper)
 	, bEnablePlayersSplitRT(false)
 	, EngineShowFlags(ESFIM_Game)
+	, Viewport(nullptr)
 	, CurrentBufferVisualizationMode(NAME_None)
 	, CurrentNaniteVisualizationMode(NAME_None)
 	, CurrentLumenVisualizationMode(NAME_None)
@@ -1369,6 +1371,12 @@ void UGameViewportClient::RemoveAssociation(FViewport& InViewport)
 		}
 
 		GameLayerManager->SetSceneViewport(nullptr);
+	}
+
+	// Without viewport cannot receive MouseLeave to undo the set-to-true from MouseEnter 
+	if (FGenericPlatformMisc::DesktopTouchScreen())
+	{
+		FSlateApplication::Get().SetGameIsFakingTouchEvents(false);
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2708,14 +2716,10 @@ void UGameViewportClient::CloseRequested(FViewport* InViewport)
 {
 	check(InViewport == Viewport);
 
-	if (FGenericPlatformMisc::DesktopTouchScreen())
-	{
-		FSlateApplication::Get().SetGameIsFakingTouchEvents(false);
-	}
-
 	// broadcast close request to anyone that registered an interest
 	CloseRequestedDelegate.Broadcast(InViewport);
 
+	// Historically, "CloseRequested" means "reset the Viewport reference to null as a signal for the game to shut down"
 	if (InViewport)
 	{
 		RemoveAssociation(*InViewport);
