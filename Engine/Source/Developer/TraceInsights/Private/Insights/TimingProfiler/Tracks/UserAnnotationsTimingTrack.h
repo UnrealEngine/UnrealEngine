@@ -58,6 +58,9 @@ struct FUserAnnotationBoxInfo
 	float W = 0.0f;
 	FLinearColor Color = FLinearColor::White;
 	FString ThreadName; // Target track name for scoped rendering
+	// REVERTIBLE-PERF: resolved track pointer (populated per Draw); lets hot loops skip string lookups.
+	// mutable so const-accessed info structs in the const Draw() method can still refresh the cache.
+	mutable TWeakPtr<FBaseTimingTrack> ResolvedTrack;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -82,6 +85,9 @@ struct FUserAnnotationRangeInfo
 	FGuid Id;      // For hit testing
 	FString ThreadName; // Target track name for scoped rendering
 	bool bHasEventAnchor = false; // True if this range is anchored to a specific event (skip full-track overlay)
+	// REVERTIBLE-PERF: resolved track pointer (populated per Draw); lets hot loops skip string lookups.
+	// mutable so const-accessed info structs in the const Draw() method can still refresh the cache.
+	mutable TWeakPtr<FBaseTimingTrack> ResolvedTrack;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -97,6 +103,9 @@ struct FUserAnnotationEventAnchorInfo
 	FString Text;
 	FString ThreadName; // Track to render on
 	FGuid Id;          // For hit testing
+	// REVERTIBLE-PERF: resolved track pointer (populated per Draw); lets hot loops skip string lookups.
+	// mutable so const-accessed info structs in the const Draw() method can still refresh the cache.
+	mutable TWeakPtr<FBaseTimingTrack> ResolvedTrack;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -128,6 +137,10 @@ public:
 	void SetShowFloatingAnnotations(bool bShow) { bShowFloatingAnnotations = bShow; }
 	void ToggleShowFloatingAnnotations() { bShowFloatingAnnotations = !bShowFloatingAnnotations; }
 
+	/** Controls visibility of annotation markers (vertical indicator lines and event highlights). */
+	bool GetShowAnnotationMarkers() const { return bShowAnnotationMarkers; }
+	void SetShowAnnotationMarkers(bool bShow) { bShowAnnotationMarkers = bShow; }
+
 	/** When false, the track renders a "disabled — read-only sidecar" banner instead of normal content. */
 	void SetCanPersist(bool bInCanPersist) { bCanPersist = bInCanPersist; }
 
@@ -154,6 +167,7 @@ private:
 		AnnotationTexts.Reset();
 		AnnotationRanges.Reset();
 		EventAnchors.Reset();
+		CachedVisibleInView = -1;
 	}
 
 	void UpdateDrawState(const ITimingTrackUpdateContext& Context);
@@ -169,11 +183,18 @@ private:
 
 	uint64 ChangeNumber = 0;
 
+	/** Cached visible-in-viewport count for PreUpdate height animation; -1 = invalid. */
+	int32 CachedVisibleInView = -1;
+	double CachedViewStartTime = 0.0;
+	double CachedViewEndTime = 0.0;
+	uint64 CachedVisibleChangeNumber = 0;
+
 	/** Session pointer for resolving target tracks during PostDraw. Managed by extender. */
 	UE::Insights::Timing::ITimingViewSession* Session = nullptr;
 
 	/** When false, floating event callout boxes in PostDraw are hidden, but event highlights remain. */
 	bool bShowFloatingAnnotations = true;
+	bool bShowAnnotationMarkers = true;
 
 	/** Mirrors FPerSessionData::bCanPersist — false when the sidecar folder or file is read-only. */
 	bool bCanPersist = true;

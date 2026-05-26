@@ -62,7 +62,8 @@ FUserAnnotationsTimingTrack::FUserAnnotationsTimingTrack(TSharedPtr<FUserAnnotat
 	SetValidLocations(ETimingTrackLocation::TopDocked | ETimingTrackLocation::BottomDocked);
 	SetOrder(FTimingTrackOrder::Markers + 1); // Just below system bookmarks
 
-	Header.SetCanBeCollapsed(true);
+	// Track height is driven by content (auto-hidden when empty).
+	Header.SetCanBeCollapsed(false);
 	Header.SetIsCollapsed(false);
 
 	SetHeight(20.0f);
@@ -126,16 +127,73 @@ void FUserAnnotationsTimingTrack::PreUpdate(const ITimingTrackUpdateContext& Con
 {
 	Header.UpdateSize();
 
-	// Auto-collapse when empty so the track doesn't steal vertical space. Exception:
-	// !bCanPersist keeps it expanded so the read-only banner (drawn in Draw) shows.
-	const int32 Count = AnnotationStore.IsValid() ? AnnotationStore->GetAllAnnotations().Num() : 0;
-	const bool bHasAnnotations = (Count > 0);
-	const bool bExpanded = bHasAnnotations || !bCanPersist;
-	const float DesiredHeight = bExpanded ? 22.0f : 4.0f;
-	if (GetHeight() != DesiredHeight)
+	// Height collapses to 0 (hidden via Auto Hide Empty Tracks) when no annotation is in the visible view.
+	const int32 TotalCount = AnnotationStore.IsValid() ? AnnotationStore->GetAllAnnotations().Num() : 0;
+	const bool bHasAnnotations = (TotalCount > 0);
+
+	int32 VisibleInView = 0;
+	if (AnnotationStore.IsValid() && bHasAnnotations)
 	{
-		SetHeight(DesiredHeight);
+		const FTimingTrackViewport& Viewport = Context.GetViewport();
+		const double NewViewStart = Viewport.GetStartTime();
+		const double NewViewEnd = Viewport.GetEndTime();
+		const uint64 NewChangeNum = AnnotationStore->GetChangeNumber();
+		// Reuse cached count when viewport bounds and store contents are unchanged.
+		if (CachedVisibleInView >= 0
+			&& CachedViewStartTime == NewViewStart
+			&& CachedViewEndTime == NewViewEnd
+			&& CachedVisibleChangeNumber == NewChangeNum)
+		{
+			VisibleInView = CachedVisibleInView;
+		}
+		else
+		{
+			AnnotationStore->EnumerateAnnotations(NewViewStart, NewViewEnd,
+				[&VisibleInView](const FUserAnnotation& Annotation)
+				{
+					if (Annotation.bVisible)
+					{
+						++VisibleInView;
+					}
+				});
+			CachedVisibleInView = VisibleInView;
+			CachedViewStartTime = NewViewStart;
+			CachedViewEndTime = NewViewEnd;
+			CachedVisibleChangeNumber = NewChangeNum;
+		}
 	}
+
+	float DesiredHeight = 0.0f;
+	if (!bCanPersist)
+	{
+		DesiredHeight = 22.0f;
+	}
+	else if (VisibleInView > 0)
+	{
+		DesiredHeight = 22.0f;
+	}
+	const bool bExpanded = (DesiredHeight > 0.0f);
+
+	// Snap to target once delta is sub-pixel so the lerp doesn't oscillate forever.
+	const float CurrentHeight = GetHeight();
+	if (FMath::Abs(CurrentHeight - DesiredHeight) < 0.5f)
+	{
+		if (CurrentHeight != DesiredHeight)
+		{
+			SetHeight(DesiredHeight);
+		}
+	}
+	else if (CurrentHeight < DesiredHeight)
+	{
+		const float NewHeight = FMath::CeilToFloat(CurrentHeight * 0.9f + DesiredHeight * 0.1f);
+		SetHeight(NewHeight);
+	}
+	else if (CurrentHeight > DesiredHeight)
+	{
+		const float NewHeight = FMath::FloorToFloat(CurrentHeight * 0.9f + DesiredHeight * 0.1f);
+		SetHeight(NewHeight);
+	}
+
 	if (Header.IsCollapsed() == bExpanded)
 	{
 		Header.SetIsCollapsed(!bExpanded);
@@ -321,7 +379,9 @@ void FUserAnnotationsTimingTrack::UpdateDrawState(const ITimingTrackUpdateContex
 				if (bCenterInRange && BoxW <= (X2 - X1))
 				{
 					const float RangeCenter = (X1 + X2) * 0.5f;
-					TextInfo.X = FMath::Clamp(RangeCenter - BoxW * 0.5f, X1, X2 - BoxW);
+					// Cap right edge by the next annotation's X so a centered label doesn't paint over its marker.
+					const float MaxRight = FMath::Min(X2, NextAnnotationXPrecise - LabelGap);
+					TextInfo.X = FMath::Clamp(RangeCenter - BoxW * 0.5f, X1, MaxRight - BoxW);
 				}
 				else
 				{
@@ -362,6 +422,27 @@ void FUserAnnotationsTimingTrack::UpdateDrawState(const ITimingTrackUpdateContex
 			}
 		}
 	}
+
+	// Drop labels that would overlap a previously-kept one; range labels are X-centered so re-sort by X before the sweep.
+	if (AnnotationTexts.Num() > 1)
+	{
+		Algo::SortBy(AnnotationTexts, [](const FUserAnnotationTextInfo& T) { return T.X; });
+		constexpr float CollisionGap = 2.0f;
+		float KeptRightEdge = -FLT_MAX;
+		AnnotationTexts.RemoveAll([&KeptRightEdge](const FUserAnnotationTextInfo& T)
+		{
+			if (T.X < KeptRightEdge + CollisionGap)
+			{
+				return true;
+			}
+			KeptRightEdge = T.X + T.Width;
+			return false;
+		});
+	}
+
+	// Drop labels that would render under the fixed "Annotations" header strip on the left edge.
+	const float HeaderEffectiveW = static_cast<float>(FontMeasureService->Measure(GetName(), Font).X) + 6.0f;
+	AnnotationTexts.RemoveAll([HeaderEffectiveW](const FUserAnnotationTextInfo& T) { return T.X < HeaderEffectiveW; });
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -372,6 +453,12 @@ void FUserAnnotationsTimingTrack::Draw(const ITimingTrackDrawContext& Context) c
 	// falls through so the read-only banner renders even with no annotations.
 	const bool bEmpty = !AnnotationStore.IsValid() || AnnotationStore->GetAllAnnotations().Num() == 0;
 	if (bEmpty && bCanPersist)
+	{
+		return;
+	}
+
+	// Mirror FTimingViewDrawHelper::DrawTrackHeader: hide header (fixed 14px) when track height drops below 4px.
+	if (bCanPersist && GetHeight() < 4.0f)
 	{
 		return;
 	}
@@ -505,56 +592,116 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 	const TSharedRef<FSlateFontMeasure> FontMeasureService =
 		FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-	const FLinearColor CalloutBorder(0.5f, 0.5f, 0.5f, 0.6f);
+	const FLinearColor CalloutBorder(0.15f, 0.15f, 0.15f, 0.85f);
 
-	// Build a local cache of track name -> (PosY, Height) for target track resolution.
-	TMap<FString, TPair<float, float>> TrackBoundsCache;
+	// REVERTIBLE-PERF: cache keyed by FBaseTimingTrack* so hot draw loops skip per-entry string hashing.
+	// Per-frame string lookups are now confined to the single resolve pass below; the inner loops only
+	// follow the cached TWeakPtr in each info struct.
+	TMap<FBaseTimingTrack*, TPair<float, float>> TrackBoundsCache;
 	if (Session)
 	{
-		Session->EnumerateTracks([&TrackBoundsCache](TSharedPtr<FBaseTimingTrack> Track)
+		TSet<FString> NeededTrackNames;
+		for (const FUserAnnotationRangeInfo& Range : AnnotationRanges)
 		{
-			if (Track.IsValid() && Track->IsVisible())
+			if (!Range.bHasEventAnchor && !Range.ThreadName.IsEmpty()) { NeededTrackNames.Add(Range.ThreadName); }
+		}
+		for (const FUserAnnotationBoxInfo& Box : AnnotationBoxes)
+		{
+			if (!Box.ThreadName.IsEmpty()) { NeededTrackNames.Add(Box.ThreadName); }
+		}
+		for (const FUserAnnotationEventAnchorInfo& Anchor : EventAnchors)
+		{
+			if (!Anchor.ThreadName.IsEmpty()) { NeededTrackNames.Add(Anchor.ThreadName); }
+		}
+		if (NeededTrackNames.Num() > 0)
+		{
+			TrackBoundsCache.Reserve(NeededTrackNames.Num());
+			// Temporary name -> TSharedPtr resolver for this frame (used to populate each info struct's ResolvedTrack).
+			TMap<FString, TSharedPtr<FBaseTimingTrack>> NameToTrack;
+			NameToTrack.Reserve(NeededTrackNames.Num());
+			Session->EnumerateTracks([&TrackBoundsCache, &NeededTrackNames, &NameToTrack](TSharedPtr<FBaseTimingTrack> Track)
 			{
-				TrackBoundsCache.Add(Track->GetName(), TPair<float, float>(Track->GetPosY(), Track->GetHeight()));
+				if (Track.IsValid() && Track->IsVisible() && NeededTrackNames.Contains(Track->GetName()))
+				{
+					TrackBoundsCache.Add(Track.Get(), TPair<float, float>(Track->GetPosY(), Track->GetHeight()));
+					NameToTrack.Add(Track->GetName(), Track);
+				}
+			});
+
+			// Single name->ptr resolve pass per Draw. After this, hot loops never touch ThreadName.
+			// ResolvedTrack is mutable on the info structs so we can refresh it through const iteration.
+			auto ResolveFromName = [&NameToTrack](const FString& InTrackName) -> TWeakPtr<FBaseTimingTrack>
+			{
+				if (InTrackName.IsEmpty()) { return TWeakPtr<FBaseTimingTrack>(); }
+				if (const TSharedPtr<FBaseTimingTrack>* Found = NameToTrack.Find(InTrackName)) { return *Found; }
+				return TWeakPtr<FBaseTimingTrack>();
+			};
+			for (const FUserAnnotationRangeInfo& Range : AnnotationRanges)
+			{
+				Range.ResolvedTrack = ResolveFromName(Range.ThreadName);
 			}
-		});
+			for (const FUserAnnotationBoxInfo& Box : AnnotationBoxes)
+			{
+				Box.ResolvedTrack = ResolveFromName(Box.ThreadName);
+			}
+			for (const FUserAnnotationEventAnchorInfo& Anchor : EventAnchors)
+			{
+				Anchor.ResolvedTrack = ResolveFromName(Anchor.ThreadName);
+			}
+		}
 	}
 
-	// Draw range bands scoped to the target track (skip event-anchored; they have their own highlight)
-	for (const FUserAnnotationRangeInfo& Range : AnnotationRanges)
+	// Range bands and per-track point lines are markers gated by bShowAnnotationMarkers.
+	if (bShowAnnotationMarkers)
 	{
-		if (Range.bHasEventAnchor)
+		for (const FUserAnnotationRangeInfo& Range : AnnotationRanges)
 		{
-			continue;
-		}
-		const float RangeW = Range.X2 - Range.X1;
-		if (!Range.ThreadName.IsEmpty())
-		{
-			if (const TPair<float, float>* Bounds = TrackBoundsCache.Find(Range.ThreadName))
+			if (Range.bHasEventAnchor)
 			{
-				DrawContext.DrawBox(Range.X1, Bounds->Key, RangeW, Bounds->Value, WhiteBrush,
-					FLinearColor(Range.Color.R, Range.Color.G, Range.Color.B, 0.15f));
+				continue;
+			}
+			const float RangeW = Range.X2 - Range.X1;
+			// REVERTIBLE-PERF: pointer-keyed lookup; ResolvedTrack populated above.
+			if (TSharedPtr<FBaseTimingTrack> Track = Range.ResolvedTrack.Pin())
+			{
+				if (const TPair<float, float>* Bounds = TrackBoundsCache.Find(Track.Get()))
+				{
+					DrawContext.DrawBox(Range.X1, Bounds->Key, RangeW, Bounds->Value, WhiteBrush,
+						FLinearColor(Range.Color.R, Range.Color.G, Range.Color.B, 0.15f));
+				}
+			}
+		}
+
+		for (const FUserAnnotationBoxInfo& Box : AnnotationBoxes)
+		{
+			// REVERTIBLE-PERF: pointer-keyed lookup; ResolvedTrack populated above.
+			if (TSharedPtr<FBaseTimingTrack> Track = Box.ResolvedTrack.Pin())
+			{
+				if (const TPair<float, float>* Bounds = TrackBoundsCache.Find(Track.Get()))
+				{
+					DrawContext.DrawBox(Box.X, Bounds->Key, Box.W, Bounds->Value, WhiteBrush,
+						FLinearColor(Box.Color.R, Box.Color.G, Box.Color.B, 0.25f));
+				}
 			}
 		}
 	}
 
-	// Draw vertical lines scoped to the target track for point annotations
-	for (const FUserAnnotationBoxInfo& Box : AnnotationBoxes)
-	{
-		if (!Box.ThreadName.IsEmpty())
-		{
-			if (const TPair<float, float>* Bounds = TrackBoundsCache.Find(Box.ThreadName))
-			{
-				DrawContext.DrawBox(Box.X, Bounds->Key, Box.W, Bounds->Value, WhiteBrush,
-					FLinearColor(Box.Color.R, Box.Color.G, Box.Color.B, 0.25f));
-			}
-		}
-	}
-
-	// Draw extended vertical indicator lines for point annotations through the full viewport height.
+	// Full-viewport range bands + point indicator lines (parity between range and point markers).
+	if (bShowAnnotationMarkers)
 	{
 		const float ViewY = Context.GetViewport().GetPosY();
 		const float ViewH = Context.GetViewport().GetHeight();
+		// REVERTIBLE: viewport-wide range band — mirrors point lines for ranges without a target track.
+		for (const FUserAnnotationRangeInfo& Range : AnnotationRanges)
+		{
+			if (Range.bHasEventAnchor)
+			{
+				continue;
+			}
+			const float RangeW = Range.X2 - Range.X1;
+			const FLinearColor ExtColor(Range.Color.R, Range.Color.G, Range.Color.B, 0.08f);
+			DrawContext.DrawBox(Range.X1, ViewY, RangeW, ViewH, WhiteBrush, ExtColor);
+		}
 		for (const FUserAnnotationBoxInfo& Box : AnnotationBoxes)
 		{
 			const FLinearColor ExtColor(Box.Color.R, Box.Color.G, Box.Color.B, 0.15f);
@@ -563,7 +710,7 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 		DrawContext.LayerId++;
 	}
 
-	// Draw event anchor highlights: highlight the annotated event and the call stack beneath it.
+	// Event anchor highlights: tint the annotated event and the call stack beneath it.
 	if (EventAnchors.Num() > 0)
 	{
 		const FTimingTrackViewport& Viewport = Context.GetViewport();
@@ -573,14 +720,67 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 		const float ScrollableTopY = Viewport.GetPosY() + Viewport.GetTopOffset();
 		const float ScrollableBottomY = ScrollableTopY + Viewport.GetScrollableAreaHeight();
 
-		for (const FUserAnnotationEventAnchorInfo& Anchor : EventAnchors)
+		// Callout placement records: collected in pass 1, coalesced in pass 2, drawn in pass 3.
+		struct FCalloutPlacement
 		{
-			if (Anchor.ThreadName.IsEmpty())
+			int32 AnchorIdx = INDEX_NONE;
+			float BoxX = 0.0f;
+			float BoxY = 0.0f;
+			float BoxW = 0.0f;
+			float BoxH = 0.0f;
+			float EventY = 0.0f;
+			float EventH = 0.0f;
+			bool bCalloutAbove = true;
+			int32 MergedCount = 0;
+			FString DisplayText;
+		};
+		TArray<FCalloutPlacement> Placements;
+		Placements.Reserve(EventAnchors.Num());
+
+		const FSlateFontInfo& CalloutFont = Font;
+
+		const float EventCalloutPadH = 6.0f;
+		const float EventCalloutPadV = 4.0f;
+		const float EventIconSize = 12.0f;
+		const float EventIconGap = 4.0f;
+		const float CalloutGap = 14.0f;
+		const float ViewWidth = Viewport.GetWidth();
+		// Cap callout text so long annotation messages don't overflow the box.
+		const float MaxCalloutTextW = 240.0f;
+
+		auto FitTextToWidth = [&](const FString& InText, float MaxWidth) -> FString
+		{
+			const FVector2D Size = FontMeasureService->Measure(InText, CalloutFont);
+			if (static_cast<float>(Size.X) <= MaxWidth)
+			{
+				return InText;
+			}
+			const FVector2D EllipsisSize = FontMeasureService->Measure(TEXT("..."), CalloutFont);
+			const float AvailableW = FMath::Max(MaxWidth - static_cast<float>(EllipsisSize.X), 0.0f);
+			const int32 LastWholeIdx = FontMeasureService->FindLastWholeCharacterIndexBeforeOffset(
+				FStringView(InText), CalloutFont, FMath::RoundToInt(AvailableW));
+			if (LastWholeIdx < 0)
+			{
+				return FString(TEXT("..."));
+			}
+			return InText.Left(LastWholeIdx + 1) + TEXT("...");
+		};
+
+		// Reserve width for the worst-case "(+N)" merge suffix when checking overlap in pass 2.
+		const FVector2D SuffixSize = FontMeasureService->Measure(TEXT(" (+99)"), CalloutFont);
+		const float CoalesceSuffixSlack = FMath::CeilToFloat(static_cast<float>(SuffixSize.X));
+
+		for (int32 AnchorIdx = 0; AnchorIdx < EventAnchors.Num(); ++AnchorIdx)
+		{
+			const FUserAnnotationEventAnchorInfo& Anchor = EventAnchors[AnchorIdx];
+			// REVERTIBLE-PERF: pointer-keyed lookup; ResolvedTrack populated above.
+			TSharedPtr<FBaseTimingTrack> AnchorTrack = Anchor.ResolvedTrack.Pin();
+			if (!AnchorTrack.IsValid())
 			{
 				continue;
 			}
 
-			const TPair<float, float>* Bounds = TrackBoundsCache.Find(Anchor.ThreadName);
+			const TPair<float, float>* Bounds = TrackBoundsCache.Find(AnchorTrack.Get());
 			if (!Bounds)
 			{
 				continue;
@@ -610,126 +810,165 @@ void FUserAnnotationsTimingTrack::PostDraw(const ITimingTrackDrawContext& Contex
 				continue;
 			}
 
-			// Highlight from the event's depth down to the visible bottom of the track.
+			const float HighlightTopY = FMath::Max(EventY, ScrollableTopY);
 			const float HighlightBottomY = FMath::Min(TrackY + TrackH, ScrollableBottomY);
-			const float StackH = HighlightBottomY - EventY;
+			const float StackH = HighlightBottomY - HighlightTopY;
 			const FLinearColor FillColor(Anchor.Color.R, Anchor.Color.G, Anchor.Color.B, 0.15f);
-			if (StackH > 0.0f)
+			if (bShowAnnotationMarkers && StackH > 0.0f)
 			{
-				DrawContext.DrawBox(Anchor.X1, EventY, EventW, StackH, WhiteBrush, FillColor);
+				DrawContext.DrawBox(Anchor.X1, HighlightTopY, EventW, StackH, WhiteBrush, FillColor);
 			}
 
-			// Draw a larger, bold white text callout box with annotation icon above the event bar.
-			// Suppress in compact mode: in that layout events are ~4 px tall, so a ~24 px callout
-			// box inevitably overlaps adjacent tracks (including when the window is short enough
-			// that NumLanes pushes the target track close to its neighbours). The call-stack tint
-			// above and the bracket on the Annotations track still mark the annotation.
-			// Cull the callout when the anchored event is sub-pixel: the box + connector are
-			// dozens of pixels wide but point at a 1-2 px stub, which reads as disproportionate
-			// clutter at extreme zoom-out. Threshold uses PreciseWidth (unrounded) so it doesn't
-			// flicker across adjacent zoom steps the way a rounded EventW check did.
-			const float CalloutMinPreciseW = 3.0f;
-			if (bShowFloatingAnnotations && !Anchor.Text.IsEmpty() && !Layout.bIsCompactMode
-				&& Anchor.PreciseWidth >= CalloutMinPreciseW)
+			// Compact mode events are ~4 px tall and a callout box would overlap adjacent tracks.
+			if (!bShowFloatingAnnotations || Anchor.Text.IsEmpty() || Layout.bIsCompactMode)
 			{
-				FSlateFontInfo BoldFont = Font;
-				BoldFont.Size = Font.Size + 2;
-				BoldFont.TypefaceFontName = FName("Bold");
+				continue;
+			}
 
-				const float EventCalloutPadH = 6.0f;
-				const float EventCalloutPadV = 4.0f;
-				const float EventIconSize = 12.0f;
-				const float EventIconGap = 4.0f;
-				const float CalloutGap = 14.0f;
+			// Use the visible portion of the event so connectors don't point outside the scrollable region.
+			const float ClampedEventY = HighlightTopY;
+			const float ClampedEventBottomY = HighlightBottomY;
+			const float ClampedEventH = FMath::Max(ClampedEventBottomY - ClampedEventY, 0.0f);
 
-				const FVector2D TextSize = FontMeasureService->Measure(Anchor.Text, BoldFont);
-				// Pixel-align text dimensions to keep the box size stable across zoom ticks.
-				const float TextW = FMath::CeilToFloat(static_cast<float>(TextSize.X));
-				const float TextH = FMath::CeilToFloat(static_cast<float>(TextSize.Y));
-				const float BoxW = TextW + EventIconSize + EventIconGap + EventCalloutPadH * 2.0f;
-				const float BoxH = TextH + EventCalloutPadV * 2.0f;
-				const float ViewWidth = Viewport.GetWidth();
+			// Pass 1: compute placement; defer draw until after coalescing.
+			const FString FittedText = FitTextToWidth(Anchor.Text, MaxCalloutTextW);
+			const FVector2D TextSize = FontMeasureService->Measure(FittedText, CalloutFont);
+			const float TextW = FMath::CeilToFloat(static_cast<float>(TextSize.X));
+			const float TextH = FMath::CeilToFloat(static_cast<float>(TextSize.Y));
+			const float BoxW = TextW + EventIconSize + EventIconGap + EventCalloutPadH * 2.0f;
+			const float BoxH = TextH + EventCalloutPadV * 2.0f;
 
-				// Clamp callout X to stay within the visible viewport, and round to pixel grid
-				// so sub-pixel shifts during zoom don't cause flicker.
-				float BoxX = FMath::Clamp(Anchor.X1, 0.0f, FMath::Max(ViewWidth - BoxW, 0.0f));
-				BoxX = FMath::RoundToFloat(BoxX);
+			float BoxX = FMath::Clamp(Anchor.X1, 0.0f, FMath::Max(ViewWidth - BoxW, 0.0f));
+			BoxX = FMath::RoundToFloat(BoxX);
 
-				// Prefer above-event placement; if that overlaps top-docked tracks, flip below.
-				const float AboveBoxY = EventY - BoxH - CalloutGap;
-				const float BelowBoxY = EventY + EventH + CalloutGap;
-				float BoxY = (AboveBoxY >= ScrollableTopY) ? AboveBoxY : BelowBoxY;
-				// Clamp below-placement so it doesn't spill into bottom-docked tracks.
-				BoxY = FMath::Min(BoxY, ScrollableBottomY - BoxH);
-				BoxY = FMath::Max(BoxY, ScrollableTopY);
-				BoxY = FMath::RoundToFloat(BoxY);
-				const bool bCalloutAbove = (BoxY + BoxH <= EventY);
+			const float AboveBoxY = ClampedEventY - BoxH - CalloutGap;
+			const float BelowBoxY = ClampedEventBottomY + CalloutGap;
+			float BoxY = (AboveBoxY >= ScrollableTopY) ? AboveBoxY : BelowBoxY;
+			BoxY = FMath::Min(BoxY, ScrollableBottomY - BoxH);
+			BoxY = FMath::Max(BoxY, ScrollableTopY);
+			BoxY = FMath::RoundToFloat(BoxY);
 
-				const FSlateBrush* PostDrawAnnotationBrush = FInsightsStyle::GetBrush("Icons.Annotation");
-				const FLinearColor TintedCalloutBg(Anchor.Color.R, Anchor.Color.G, Anchor.Color.B, 0.85f);
-				DrawContext.DrawBox(BoxX, BoxY, BoxW, BoxH, WhiteBrush, TintedCalloutBg);
-				DrawContext.DrawBox(BoxX, BoxY, BoxW, 1.0f, WhiteBrush, CalloutBorder);
-				DrawContext.DrawBox(BoxX, BoxY + BoxH - 1.0f, BoxW, 1.0f, WhiteBrush, CalloutBorder);
-				DrawContext.DrawBox(BoxX, BoxY, 1.0f, BoxH, WhiteBrush, CalloutBorder);
-				DrawContext.DrawBox(BoxX + BoxW - 1.0f, BoxY, 1.0f, BoxH, WhiteBrush, CalloutBorder);
-				// Annotation icon — contrast color against the tinted callout background so
-				// the bubble reads correctly on both dark and light colors.
-				const float IconX = FMath::RoundToFloat(BoxX + EventCalloutPadH);
-				const float IconY = FMath::RoundToFloat(BoxY + (BoxH - EventIconSize) * 0.5f);
-				DrawContext.DrawBox(IconX, IconY, EventIconSize, EventIconSize,
-					PostDrawAnnotationBrush, GetContrastTextColor(TintedCalloutBg));
-				// Text
-				const float TextX = FMath::RoundToFloat(IconX + EventIconSize + EventIconGap);
-				DrawContext.DrawText(TextX, FMath::RoundToFloat(BoxY + EventCalloutPadV),
-					Anchor.Text, BoldFont, GetContrastTextColor(TintedCalloutBg));
+			FCalloutPlacement P;
+			P.AnchorIdx = AnchorIdx;
+			P.BoxX = BoxX;
+			P.BoxY = BoxY;
+			P.BoxW = BoxW;
+			P.BoxH = BoxH;
+			P.EventY = ClampedEventY;
+			P.EventH = ClampedEventH;
+			P.bCalloutAbove = (BoxY + BoxH <= ClampedEventY);
+			P.DisplayText = FittedText;
+			Placements.Add(P);
+		}
 
-				// Connector line: stem from the callout edge adjacent to the event back to the event bar.
-				const float VisibleEventX1 = FMath::Max(Anchor.X1, 0.0f);
-				const float VisibleEventX2 = FMath::Min(Anchor.X2, ViewWidth);
-				const float ConnX = FMath::RoundToFloat(FMath::Clamp(BoxX + 8.0f, VisibleEventX1, VisibleEventX2));
-				const float ConnW = 3.0f;
-				const FLinearColor ConnColor(Anchor.Color.R, Anchor.Color.G, Anchor.Color.B, 0.9f);
-
-				if (bCalloutAbove)
+		// Pass 2: coalesce overlapping callouts on the same track into a "(+N)" suffix on the kept one.
+		TArray<int32> KeptIdx;
+		KeptIdx.Reserve(Placements.Num());
+		for (int32 i = 0; i < Placements.Num(); ++i)
+		{
+			const FCalloutPlacement& Cur = Placements[i];
+			bool bMerged = false;
+			for (int32 k : KeptIdx)
+			{
+				const FCalloutPlacement& Kept = Placements[k];
+				if (EventAnchors[Kept.AnchorIdx].ThreadName != EventAnchors[Cur.AnchorIdx].ThreadName)
 				{
-					const float ConnTopY = FMath::RoundToFloat(BoxY + BoxH);
-					const float ConnBotY = FMath::RoundToFloat(EventY);
-					if (ConnBotY > ConnTopY)
+					continue;
+				}
+				// Inflate the kept box symmetrically by the worst-case "(+N)" suffix width.
+				const float KeptLeft = Kept.BoxX - CoalesceSuffixSlack;
+				const float KeptRight = Kept.BoxX + Kept.BoxW + CoalesceSuffixSlack;
+				const bool bOverlapsX = (Cur.BoxX < KeptRight) && (Cur.BoxX + Cur.BoxW > KeptLeft);
+				const bool bOverlapsY = (Cur.BoxY < Kept.BoxY + Kept.BoxH) && (Cur.BoxY + Cur.BoxH > Kept.BoxY);
+				if (bOverlapsX && bOverlapsY)
+				{
+					Placements[k].MergedCount++;
+					bMerged = true;
+					break;
+				}
+			}
+			if (!bMerged)
+			{
+				KeptIdx.Add(i);
+			}
+		}
+
+		// Pass 3: draw kept callouts + connectors.
+		const FSlateBrush* PostDrawAnnotationBrush = FInsightsStyle::GetBrush("Icons.Annotation");
+		for (int32 k : KeptIdx)
+		{
+			FCalloutPlacement& P = Placements[k];
+			const FUserAnnotationEventAnchorInfo& Anchor = EventAnchors[P.AnchorIdx];
+
+			FString DisplayText = P.DisplayText;
+			if (P.MergedCount > 0)
+			{
+				// Cap at 99 so the suffix never exceeds CoalesceSuffixSlack.
+				const int32 DisplayCount = FMath::Min(P.MergedCount, 99);
+				DisplayText = FString::Printf(TEXT("%s (+%d)"), *P.DisplayText, DisplayCount);
+				const FVector2D TextSize2 = FontMeasureService->Measure(DisplayText, CalloutFont);
+				const float TextW2 = FMath::CeilToFloat(static_cast<float>(TextSize2.X));
+				const float TextH2 = FMath::CeilToFloat(static_cast<float>(TextSize2.Y));
+				P.BoxW = TextW2 + EventIconSize + EventIconGap + EventCalloutPadH * 2.0f;
+				P.BoxH = TextH2 + EventCalloutPadV * 2.0f;
+				P.BoxX = FMath::RoundToFloat(FMath::Clamp(P.BoxX, 0.0f, FMath::Max(ViewWidth - P.BoxW, 0.0f)));
+			}
+
+			const FLinearColor TintedCalloutBg(Anchor.Color.R, Anchor.Color.G, Anchor.Color.B, 0.85f);
+			DrawContext.DrawBox(P.BoxX, P.BoxY, P.BoxW, P.BoxH, WhiteBrush, TintedCalloutBg);
+			DrawContext.DrawBox(P.BoxX, P.BoxY, P.BoxW, 1.0f, WhiteBrush, CalloutBorder);
+			DrawContext.DrawBox(P.BoxX, P.BoxY + P.BoxH - 1.0f, P.BoxW, 1.0f, WhiteBrush, CalloutBorder);
+			DrawContext.DrawBox(P.BoxX, P.BoxY, 1.0f, P.BoxH, WhiteBrush, CalloutBorder);
+			DrawContext.DrawBox(P.BoxX + P.BoxW - 1.0f, P.BoxY, 1.0f, P.BoxH, WhiteBrush, CalloutBorder);
+			const float IconX = FMath::RoundToFloat(P.BoxX + EventCalloutPadH);
+			const float IconY = FMath::RoundToFloat(P.BoxY + (P.BoxH - EventIconSize) * 0.5f);
+			DrawContext.DrawBox(IconX, IconY, EventIconSize, EventIconSize,
+				PostDrawAnnotationBrush, GetContrastTextColor(TintedCalloutBg));
+			const float TextX = FMath::RoundToFloat(IconX + EventIconSize + EventIconGap);
+			DrawContext.DrawText(TextX, FMath::RoundToFloat(P.BoxY + EventCalloutPadV),
+				DisplayText, CalloutFont, GetContrastTextColor(TintedCalloutBg));
+
+			// Connector stem from the callout edge back to the event bar.
+			const float VisibleEventX1 = FMath::Max(Anchor.X1, 0.0f);
+			const float VisibleEventX2 = FMath::Min(Anchor.X2, ViewWidth);
+			const float ConnX = FMath::RoundToFloat(FMath::Clamp(P.BoxX + 8.0f, VisibleEventX1, VisibleEventX2));
+			const float ConnW = 3.0f;
+			const FLinearColor ConnColor(Anchor.Color.R, Anchor.Color.G, Anchor.Color.B, 0.9f);
+
+			const float ArrowHeadH = 5.0f;
+			if (P.bCalloutAbove)
+			{
+				const float ConnTopY = FMath::RoundToFloat(P.BoxY + P.BoxH);
+				const float ConnBotY = FMath::RoundToFloat(P.EventY);
+				if (ConnBotY > ConnTopY)
+				{
+					DrawContext.DrawBox(ConnX - ConnW * 0.5f, ConnTopY,
+						ConnW, ConnBotY - ConnTopY - ArrowHeadH, WhiteBrush, ConnColor);
+					const float ArrowTopY = ConnBotY - ArrowHeadH;
+					for (int32 Row = 0; Row < 5; ++Row)
 					{
-						// Thick vertical stem
-						DrawContext.DrawBox(ConnX - ConnW * 0.5f, ConnTopY,
-							ConnW, ConnBotY - ConnTopY - 6.0f, WhiteBrush, ConnColor);
-						// Large downward-pointing arrow head
-						const float ArrowTopY = ConnBotY - 8.0f;
-						DrawContext.DrawBox(ConnX - 5.0f, ArrowTopY,
-							10.0f, 2.0f, WhiteBrush, ConnColor);
-						DrawContext.DrawBox(ConnX - 4.0f, ArrowTopY + 2.0f,
-							8.0f, 2.0f, WhiteBrush, ConnColor);
-						DrawContext.DrawBox(ConnX - 3.0f, ArrowTopY + 4.0f,
-							6.0f, 2.0f, WhiteBrush, ConnColor);
-						DrawContext.DrawBox(ConnX - 1.5f, ArrowTopY + 6.0f,
-							3.0f, 2.0f, WhiteBrush, ConnColor);
+						const float RowF = static_cast<float>(Row);
+						const float RowW = 5.0f - RowF;
+						DrawContext.DrawBox(ConnX - RowW * 0.5f, ArrowTopY + RowF,
+							RowW, 1.0f, WhiteBrush, ConnColor);
 					}
 				}
-				else
+			}
+			else
+			{
+				const float ConnTopY = FMath::RoundToFloat(P.EventY + P.EventH);
+				const float ConnBotY = FMath::RoundToFloat(P.BoxY);
+				if (ConnBotY > ConnTopY)
 				{
-					// Callout below the event: connector goes up from event bar bottom to box top.
-					const float ConnTopY = FMath::RoundToFloat(EventY + EventH);
-					const float ConnBotY = FMath::RoundToFloat(BoxY);
-					if (ConnBotY > ConnTopY)
+					DrawContext.DrawBox(ConnX - ConnW * 0.5f, ConnTopY + ArrowHeadH,
+						ConnW, ConnBotY - ConnTopY - ArrowHeadH, WhiteBrush, ConnColor);
+					const float ArrowBotY = ConnTopY;
+					for (int32 Row = 0; Row < 5; ++Row)
 					{
-						DrawContext.DrawBox(ConnX - ConnW * 0.5f, ConnTopY + 6.0f,
-							ConnW, ConnBotY - ConnTopY - 6.0f, WhiteBrush, ConnColor);
-						// Upward-pointing arrow head at the event bar.
-						const float ArrowBotY = ConnTopY;
-						DrawContext.DrawBox(ConnX - 1.5f, ArrowBotY,
-							3.0f, 2.0f, WhiteBrush, ConnColor);
-						DrawContext.DrawBox(ConnX - 3.0f, ArrowBotY + 2.0f,
-							6.0f, 2.0f, WhiteBrush, ConnColor);
-						DrawContext.DrawBox(ConnX - 4.0f, ArrowBotY + 4.0f,
-							8.0f, 2.0f, WhiteBrush, ConnColor);
-						DrawContext.DrawBox(ConnX - 5.0f, ArrowBotY + 6.0f,
-							10.0f, 2.0f, WhiteBrush, ConnColor);
+						const float RowF = static_cast<float>(Row);
+						const float RowW = 1.0f + RowF;
+						DrawContext.DrawBox(ConnX - RowW * 0.5f, ArrowBotY + RowF,
+							RowW, 1.0f, WhiteBrush, ConnColor);
 					}
 				}
 			}
@@ -892,6 +1131,11 @@ const TSharedPtr<const ITimingEvent> FUserAnnotationsTimingTrack::GetEvent(
 
 void FUserAnnotationsTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITimingEvent& InTooltipEvent) const
 {
+	if (!InTooltipEvent.CheckTrack(this) || !InTooltipEvent.Is<FUserAnnotationTimingEvent>())
+	{
+		return;
+	}
+
 	const FUserAnnotationTimingEvent& AnnotationEvent =
 		InTooltipEvent.As<FUserAnnotationTimingEvent>();
 
@@ -948,7 +1192,7 @@ void FUserAnnotationsTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, c
 			*FString::Printf(TEXT("%u"), Annotation->RenderFrameNumber));
 		if (!Annotation->ThreadName.IsEmpty())
 		{
-			InOutTooltip.AddNameValueTextLine(TEXT("Thread:"), *Annotation->ThreadName);
+			InOutTooltip.AddNameValueTextLine(TEXT("Track:"), *Annotation->ThreadName);
 		}
 		if (!Annotation->Author.IsEmpty())
 		{
@@ -965,6 +1209,11 @@ void FUserAnnotationsTimingTrack::InitTooltip(FTooltipDrawState& InOutTooltip, c
 
 void FUserAnnotationsTimingTrack::OnClipboardCopyEvent(const ITimingEvent& InSelectedEvent) const
 {
+	if (!InSelectedEvent.CheckTrack(this) || !InSelectedEvent.Is<FUserAnnotationTimingEvent>())
+	{
+		return;
+	}
+
 	const FUserAnnotationTimingEvent& AnnotationEvent =
 		InSelectedEvent.As<FUserAnnotationTimingEvent>();
 

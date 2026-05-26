@@ -37,6 +37,8 @@ public:
 	/** Constructs this widget. */
 	void Construct(const FArguments& InArgs);
 
+	virtual ~SUserAnnotationsPanel();
+
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
@@ -95,6 +97,9 @@ private:
 	/** The list view widget. */
 	TSharedPtr<SListView<TSharedPtr<FUserAnnotation>>> ListView;
 
+	/** The list view's header row; used to toggle optional columns at runtime. */
+	TSharedPtr<SHeaderRow> HeaderRowPtr;
+
 	/** Current search text. */
 	FString SearchText;
 
@@ -103,6 +108,10 @@ private:
 
 	/** Timing view in the same window as this panel. NavigateToAnnotation targets this. */
 	TWeakPtr<STimingView> WeakHostTimingView;
+
+	/** Subscription to host timing view's track visibility change; rebuilds rows so the
+	 *  "(hidden) TrackName" indicator updates immediately when a track is toggled. */
+	FDelegateHandle TrackVisibilityChangedHandle;
 
 	/** Cached extender pointer — avoids LoadModuleChecked + GetUserAnnotationsExtender per Tick.
 	 *  Safe under the same module-lifetime assumption as STimingView::CachedAnnotationExtender:

@@ -11,6 +11,7 @@
 #include "Misc/ConfigContext.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
+#include "Misc/StringBuilder.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -172,6 +173,10 @@ namespace
 		{
 			return false;
 		}
+		if (Total < 0.0)
+		{
+			return false;
+		}
 		OutSeconds = Total;
 		return true;
 	}
@@ -220,11 +225,12 @@ void FUserAnnotationsTimingViewExtender::OnBeginSession(UE::Insights::Timing::IT
 	Data.Track = MakeShared<FUserAnnotationsTimingTrack>(Data.Store);
 	Data.Track->SetSession(&InSession);
 
-	// Restore persistent UI preferences (defaults: track visible, callouts on).
 	const bool bTrackVisible = LoadAnnotationsBool(TEXT("bTrackVisible"), true);
 	const bool bShowCallouts = LoadAnnotationsBool(TEXT("bShowFloatingCallouts"), true);
+	const bool bShowMarkers = LoadAnnotationsBool(TEXT("bShowAnnotationMarkers"), true);
 	Data.Track->SetVisibilityFlag(bTrackVisible);
 	Data.Track->SetShowFloatingAnnotations(bShowCallouts);
+	Data.Track->SetShowAnnotationMarkers(bShowMarkers);
 	// Mirror onto the store so observers can check it via the store's weak ptr.
 	Data.Store->SetAnnotationsVisible(bTrackVisible);
 
@@ -404,6 +410,98 @@ void FUserAnnotationsTimingViewExtender::EnsureSessionLoaded(FPerSessionData& In
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FUserAnnotationsTimingViewExtender::AddAnnotationVisibilityToggles(
+	FMenuBuilder& InMenuBuilder,
+	UE::Insights::Timing::ITimingViewSession& InSession,
+	FPerSessionData& InData)
+{
+	TWeakPtr<FUserAnnotationsTimingTrack> WeakTrack = InData.Track;
+	TSharedPtr<FUserAnnotationStore> SharedStore = InData.Store;
+	FUserAnnotationsTimingViewExtender* Self = this;
+	UE::Insights::Timing::ITimingViewSession* SessionPtr = &InSession;
+
+	InMenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowAnnotationsTrack", "Show Annotations Track"),
+		LOCTEXT("ShowAnnotationsTrack_Desc", "Show or hide the annotations track (persistent)"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([Self, SessionPtr]()
+			{
+				Self->ToggleAnnotationsTrackVisible(*SessionPtr);
+			}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([WeakTrack]()
+			{
+				TSharedPtr<FUserAnnotationsTimingTrack> Track = WeakTrack.Pin();
+				return Track.IsValid() && Track->IsVisible();
+			})
+		),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton
+	);
+
+	InMenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowFloatingCallouts", "Show Floating Callouts"),
+		LOCTEXT("ShowFloatingCallouts_Desc",
+			"Show or hide floating annotation callouts on events (persistent). "
+			"Disabled when the annotations track is hidden or there are no annotations."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([Self]()
+			{
+				Self->ToggleFloatingAnnotations();
+			}),
+			FCanExecuteAction::CreateLambda([WeakTrack, SharedStore]()
+			{
+				TSharedPtr<FUserAnnotationsTimingTrack> Track = WeakTrack.Pin();
+				if (!Track.IsValid() || !Track->IsVisible())
+				{
+					return false;
+				}
+				return SharedStore.IsValid() && SharedStore->GetAllAnnotations().Num() > 0;
+			}),
+			FIsActionChecked::CreateLambda([Self]()
+			{
+				return Self->GetShowFloatingAnnotations();
+			})
+		),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton
+	);
+
+	InMenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowAnnotationMarkers", "Show Annotation Markers"),
+		LOCTEXT("ShowAnnotationMarkers_Desc",
+			"Show or hide annotation markers on the timing tracks: range bands, point "
+			"indicator lines, and event highlights (persistent). "
+			"Disabled when the annotations track is hidden or there are no annotations."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([Self]()
+			{
+				Self->ToggleAnnotationMarkers();
+			}),
+			FCanExecuteAction::CreateLambda([WeakTrack, SharedStore]()
+			{
+				TSharedPtr<FUserAnnotationsTimingTrack> Track = WeakTrack.Pin();
+				if (!Track.IsValid() || !Track->IsVisible())
+				{
+					return false;
+				}
+				return SharedStore.IsValid() && SharedStore->GetAllAnnotations().Num() > 0;
+			}),
+			FIsActionChecked::CreateLambda([Self]()
+			{
+				return Self->GetShowAnnotationMarkers();
+			})
+		),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton
+	);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 	UE::Insights::Timing::ITimingViewSession& InSession,
 	FMenuBuilder& InMenuBuilder)
@@ -554,35 +652,30 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 			// reference would dangle.
 			UE::Insights::Timing::ITimingViewSession* SessionPtr = &InSession;
 
-			// Snapshot span before delete so we only clear the ruler highlight if it
-			// matches THIS annotation (leave unrelated selections alone).
-			double RemovedSelStart = 0.0;
-			double RemovedSelEnd = 0.0;
-			if (const FUserAnnotation* ToRemove = SharedStore->FindAnnotation(AnnotationId))
-			{
-				if (ToRemove->HasEventAnchor())
-				{
-					RemovedSelStart = ToRemove->EventStartTime;
-					RemovedSelEnd = ToRemove->EventEndTime;
-				}
-				else if (ToRemove->IsRange())
-				{
-					RemovedSelStart = ToRemove->Time;
-					RemovedSelEnd = ToRemove->EndTime;
-				}
-			}
-
 			InMenuBuilder.AddMenuEntry(
 				LOCTEXT("DeleteAnnotation", "Delete Annotation"),
 				LOCTEXT("DeleteAnnotation_Desc", "Remove this annotation"),
 				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda([this, SharedStore, AnnotationId, SessionPtr, RemovedSelStart, RemovedSelEnd]()
+				FUIAction(FExecuteAction::CreateLambda([this, SharedStore, AnnotationId, SessionPtr]()
 				{
+					// Snapshot at execute time so a span edit between menu-open and click can't stale-coord the highlight.
+					double RemovedSelStart = 0.0;
+					double RemovedSelEnd = 0.0;
+					if (const FUserAnnotation* ToRemove = SharedStore->FindAnnotation(AnnotationId))
+					{
+						if (ToRemove->HasEventAnchor())
+						{
+							RemovedSelStart = ToRemove->EventStartTime;
+							RemovedSelEnd = ToRemove->EventEndTime;
+						}
+						else if (ToRemove->IsRange())
+						{
+							RemovedSelStart = ToRemove->Time;
+							RemovedSelEnd = ToRemove->EndTime;
+						}
+					}
 					if (!SharedStore->RemoveAnnotation(AnnotationId))
 					{
-						// Save-back failed (read-only sidecar or unwritable folder). Let the
-						// user know explicitly — silent failure would look like the command
-						// did nothing.
 						FNotificationInfo Info(LOCTEXT("AnnotationDeleteFailed",
 							"Failed to delete annotation. The sidecar .ini file may be read-only."));
 						Info.ExpireDuration = 5.0f;
@@ -661,21 +754,36 @@ bool FUserAnnotationsTimingViewExtender::ExtendGlobalContextMenu(
 				}))
 			);
 		}
-		// Floating callouts toggle (checkmark, synced with Other menu)
+		// Visibility toggles (Annotations Track / Floating Callouts / Annotation Markers),
+		// shared with the Other Tracks filter menu via AddAnnotationVisibilityToggles.
+		AddAnnotationVisibilityToggles(InMenuBuilder, InSession, *Data);
+
+		// Top-level toggle: show/hide all annotations in this session.
 		InMenuBuilder.AddMenuEntry(
-			LOCTEXT("CtxFloatingCallouts", "Floating Callouts"),
-			LOCTEXT("CtxFloatingCallouts_Desc",
-				"Show or hide floating annotation callouts on events"),
+			LOCTEXT("CtxShowAllAnnotations", "Show All Annotations"),
+			LOCTEXT("CtxShowAllAnnotations_Desc",
+				"Show or hide every annotation in this trace"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this]()
+				FExecuteAction::CreateLambda([this, SharedStore]()
 				{
-					ToggleFloatingAnnotations();
+					ToggleAllAnnotationVisibility(SharedStore);
 				}),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([this]()
+				FCanExecuteAction::CreateLambda([SharedStore]()
 				{
-					return GetShowFloatingAnnotations();
+					return SharedStore.IsValid() && SharedStore->GetAllAnnotations().Num() > 0;
+				}),
+				FIsActionChecked::CreateLambda([SharedStore]()
+				{
+					if (!SharedStore.IsValid())
+					{
+						return false;
+					}
+					for (const FUserAnnotation& A : SharedStore->GetAllAnnotations())
+					{
+						if (A.bVisible) return true;
+					}
+					return false;
 				})
 			),
 			NAME_None,
@@ -728,59 +836,11 @@ void FUserAnnotationsTimingViewExtender::ExtendOtherTracksFilterMenu(
 		return;
 	}
 
-	TWeakPtr<FUserAnnotationsTimingTrack> WeakTrack = Data->Track;
-	FUserAnnotationsTimingViewExtender* Self = this;
-	UE::Insights::Timing::ITimingViewSession* SessionPtr = &InSession;
-
-	InMenuBuilder.AddMenuEntry(
-		LOCTEXT("ToggleAnnotations", "Annotations"),
-		LOCTEXT("ToggleAnnotations_Desc", "Show or hide annotations (persistent)"),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([Self, SessionPtr]()
-			{
-				Self->ToggleAnnotationsTrackVisible(*SessionPtr);
-			}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda([WeakTrack]()
-			{
-				TSharedPtr<FUserAnnotationsTimingTrack> Track = WeakTrack.Pin();
-				return Track.IsValid() && Track->IsVisible();
-			})
-		),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton
-	);
-
-	// Floating callouts toggle — indented with a leading arrow glyph to make the
-	// parent/child relationship visually obvious (Floating Callouts is a sub-setting
-	// of Annotations and is grayed out when Annotations is off).
-	InMenuBuilder.AddMenuEntry(
-		LOCTEXT("OtherFloatingCallouts", "    \u21B3 Floating Callouts"),
-		LOCTEXT("OtherFloatingCallouts_Desc",
-			"Show or hide floating annotation callouts on events (persistent). "
-			"Only applicable when Annotations are enabled."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([Self]()
-			{
-				Self->ToggleFloatingAnnotations();
-			}),
-			FCanExecuteAction::CreateLambda([WeakTrack]()
-			{
-				// Grey out when the parent Annotations track is hidden — the
-				// setting isn't meaningful while the whole feature is suppressed.
-				TSharedPtr<FUserAnnotationsTimingTrack> Track = WeakTrack.Pin();
-				return Track.IsValid() && Track->IsVisible();
-			}),
-			FIsActionChecked::CreateLambda([Self]()
-			{
-				return Self->GetShowFloatingAnnotations();
-			})
-		),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton
-	);
+	InMenuBuilder.BeginSection("Annotations", LOCTEXT("ContextMenu_Section_Annotations", "Annotations"));
+	{
+		AddAnnotationVisibilityToggles(InMenuBuilder, InSession, *Data);
+	}
+	InMenuBuilder.EndSection();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -824,36 +884,6 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	const bool bIsRange = (Context.EndTime > Context.Time);
 	const bool bHasEventAnchor = !Context.TimerName.IsEmpty() && Context.EventEndTime > Context.EventStartTime;
 
-	// Build the info line
-	FString InfoLine;
-	if (bHasEventAnchor)
-	{
-		const double Duration = Context.EventEndTime - Context.EventStartTime;
-		InfoLine = FString::Printf(TEXT("Event: %s  (%.6f s \u2014 %.6f s, duration: %.6f s, depth: %u)"),
-			*Context.TimerName, Context.EventStartTime, Context.EventEndTime, Duration, Context.EventDepth);
-		InfoLine += FString::Printf(TEXT("\nGame Frames: %u \u2014 %u  |  Render Frames: %u \u2014 %u"),
-			Context.GameFrameNumber, Context.GameFrameNumberEnd,
-			Context.RenderFrameNumber, Context.RenderFrameNumberEnd);
-	}
-	else if (bIsRange)
-	{
-		const double Duration = Context.EndTime - Context.Time;
-		InfoLine = FString::Printf(TEXT("Range: %.6f s \u2014 %.6f s  (duration: %.6f s)"),
-			Context.Time, Context.EndTime, Duration);
-		InfoLine += FString::Printf(TEXT("\nGame Frames: %u \u2014 %u  |  Render Frames: %u \u2014 %u"),
-			Context.GameFrameNumber, Context.GameFrameNumberEnd,
-			Context.RenderFrameNumber, Context.RenderFrameNumberEnd);
-	}
-	else
-	{
-		InfoLine = FString::Printf(TEXT("Time: %.6f s  |  Game Frame: %u  |  Render Frame: %u"),
-			Context.Time, Context.GameFrameNumber, Context.RenderFrameNumber);
-	}
-	if (!Context.ThreadName.IsEmpty())
-	{
-		InfoLine += FString::Printf(TEXT("  |  Thread: %s"), *Context.ThreadName);
-	}
-
 	const FText DialogTitle = bIsEditing
 		? (bHasEventAnchor ? LOCTEXT("EditEventAnnotationTitle", "Edit Event Annotation")
 			: bIsRange ? LOCTEXT("EditRangeAnnotationTitle", "Edit Range Annotation") : LOCTEXT("EditAnnotationTitle", "Edit Time Annotation"))
@@ -878,17 +908,30 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 		}
 	}
 
-	// Height reserves ~25 extra px for the read-only error banner so the OK/Cancel row stays
-	// visible when the banner becomes visible. Banner sits Collapsed by default, so the extra
-	// space is harmless when no error is shown.
-	// Non-event point = one editable Time row; non-event range = two editable rows (Start+End).
-	// Event annotations keep the existing read-only info row (editing event-anchor span would
-	// desync the annotation from its source event).
+	// Per-axis range checks drive both display and dialog height; a frame line is "range" iff start != end.
+	const bool bGameFrameIsRange = Context.GameFrameNumber != Context.GameFrameNumberEnd;
+	const bool bRenderFrameIsRange = Context.RenderFrameNumber != Context.RenderFrameNumberEnd;
+	const bool bHasTrackLine = !Context.ThreadName.IsEmpty();
+
+	// Sized tight for the normal case; the dialog grows by ErrorBannerExtraHeight when the error banner appears.
+	// FrameInfoLine is now newline-separated (game frame line, render frame line, optional track line) so
+	// reserve ~16px per line beyond the first.
 	int32 DialogHeight = 225;
-	if (!bHasEventAnchor)
+	if (bHasEventAnchor)
 	{
-		DialogHeight += bIsRange ? 70 : 35;
+		DialogHeight += 20;
 	}
+	else
+	{
+		DialogHeight += bIsRange ? 40 : 10;
+	}
+	const int32 FrameInfoLineHeight = 16;
+	DialogHeight += FrameInfoLineHeight; // second frame line (render) is always shown
+	if (bHasTrackLine)
+	{
+		DialogHeight += FrameInfoLineHeight;
+	}
+	const int32 ErrorBannerExtraHeight = 28;
 	TSharedRef<SWindow> DialogWindow = SNew(SWindow)
 		.Title(DialogTitle)
 		.ClientSize(FVector2D(600, DialogHeight))
@@ -928,30 +971,60 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	// Frame-numbers + thread line stays read-only; only the time/range values are editable
 	// (and only for non-event annotations — event-anchored timestamps are tied to the source
 	// event so editing them would desync the annotation).
-	FString FrameInfoLine;
-	if (bHasEventAnchor || bIsRange)
+	TStringBuilder<1024> FrameInfoBuilder;
+	if (bGameFrameIsRange)
 	{
-		FrameInfoLine = FString::Printf(TEXT("Game Frames: %u \u2014 %u  |  Render Frames: %u \u2014 %u"),
-			Context.GameFrameNumber, Context.GameFrameNumberEnd,
-			Context.RenderFrameNumber, Context.RenderFrameNumberEnd);
+		FrameInfoBuilder.Appendf(TEXT("Game Frames: %u \u2014 %u"), Context.GameFrameNumber, Context.GameFrameNumberEnd);
 	}
 	else
 	{
-		FrameInfoLine = FString::Printf(TEXT("Game Frame: %u  |  Render Frame: %u"),
-			Context.GameFrameNumber, Context.RenderFrameNumber);
+		FrameInfoBuilder.Appendf(TEXT("Game Frame: %u"), Context.GameFrameNumber);
 	}
-	if (!Context.ThreadName.IsEmpty())
+	FrameInfoBuilder.Append(TEXT("\n"));
+	if (bRenderFrameIsRange)
 	{
-		FrameInfoLine += FString::Printf(TEXT("  |  Thread: %s"), *Context.ThreadName);
+		FrameInfoBuilder.Appendf(TEXT("Render Frames: %u \u2014 %u"), Context.RenderFrameNumber, Context.RenderFrameNumberEnd);
 	}
+	else
+	{
+		FrameInfoBuilder.Appendf(TEXT("Render Frame: %u"), Context.RenderFrameNumber);
+	}
+	if (bHasTrackLine)
+	{
+		FrameInfoBuilder.Append(TEXT("\nTrack: "));
+		FrameInfoBuilder.Append(Context.ThreadName);
+	}
+	const FString FrameInfoLine(FrameInfoBuilder);
 
 	TSharedRef<SVerticalBox> TimeRow = SNew(SVerticalBox);
 	if (bHasEventAnchor)
 	{
-		// Event annotations: keep the existing read-only summary (Event name + span + depth).
+		// Tint the timer-name row with the per-event color so the dialog visually echoes the track.
+		const double EventDuration = Context.EventEndTime - Context.EventStartTime;
+		const FString EventHeaderSuffix = FString::Printf(TEXT("  (depth: %u)"), Context.EventDepth);
+		const FString EventTimeLine = FString::Printf(TEXT("%.6f s — %.6f s  (duration: %.6f s)"),
+			Context.EventStartTime, Context.EventEndTime, EventDuration);
 		TimeRow->AddSlot().AutoHeight()
 		[
-			SNew(STextBlock).Text(FText::FromString(InfoLine))
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Text(LOCTEXT("EventNamePrefix", "Event: "))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(Context.TimerName))
+				.ColorAndOpacity_Lambda([SelectedColor]() { return FSlateColor(*SelectedColor); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Text(FText::FromString(EventHeaderSuffix))
+			]
+		];
+		TimeRow->AddSlot().AutoHeight().Padding(0.0f, 2.0f, 0.0f, 0.0f)
+		[
+			SNew(STextBlock).Text(FText::FromString(EventTimeLine))
 		];
 	}
 	else if (bIsRange)
@@ -1146,7 +1219,7 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 		// Error label (hidden by default)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+		.Padding(8.0f, 8.0f, 8.0f, 0.0f)
 		[
 			SAssignNew(ErrorLabel, STextBlock)
 			.Text(LOCTEXT("AnnotationSaveError", "Failed to save annotation. The file may be read-only."))
@@ -1158,7 +1231,7 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.HAlign(HAlign_Right)
-		.Padding(8.0f, 12.0f, 8.0f, 8.0f)
+		.Padding(8.0f, 12.0f, 8.0f, 16.0f)
 		[
 			SNew(SHorizontalBox)
 
@@ -1190,7 +1263,7 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 	);
 
 	// SAssignNew has now populated TextInput/DescriptionInput/ErrorLabel — capture by-value.
-	*AcceptCallback = [WeakWindow, TextInput, DescriptionInput, ErrorLabel, WeakStore, Context, bIsEditing, EditAnnotationId, SelectedColor, EditedTime, EditedEndTime, bIsRange, bHasEventAnchor]() -> FReply
+	*AcceptCallback = [WeakWindow, TextInput, DescriptionInput, ErrorLabel, WeakStore, Context, bIsEditing, EditAnnotationId, SelectedColor, EditedTime, EditedEndTime, bIsRange, bHasEventAnchor, DialogHeight, ErrorBannerExtraHeight]() -> FReply
 	{
 		TSharedPtr<FUserAnnotationStore> Store = WeakStore.Pin();
 		if (Store.IsValid() && TextInput.IsValid())
@@ -1199,8 +1272,7 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 			const FString Description = DescriptionInput.IsValid() ? DescriptionInput->GetText().ToString() : FString();
 			if (!Text.IsEmpty())
 			{
-				// For non-event annotations the user can edit the time values. Event
-				// annotations stay locked to their source-event span.
+				// Event annotations stay locked to their source-event span; others use edited values.
 				double EffectiveTime = bHasEventAnchor ? Context.Time : *EditedTime;
 				double EffectiveEndTime = bHasEventAnchor ? Context.EndTime : *EditedEndTime;
 				if (bIsRange && !bHasEventAnchor && EffectiveEndTime <= EffectiveTime)
@@ -1209,7 +1281,15 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 					{
 						ErrorLabel->SetText(LOCTEXT("RangeInvalidEndBeforeStart",
 							"Range end time must be greater than start time."));
-						ErrorLabel->SetVisibility(EVisibility::Visible);
+						if (ErrorLabel->GetVisibility() == EVisibility::Collapsed)
+						{
+							ErrorLabel->SetVisibility(EVisibility::Visible);
+							TSharedPtr<SWindow> ErrorWindow = WeakWindow.Pin();
+							if (ErrorWindow.IsValid())
+							{
+								ErrorWindow->Resize(FVector2D(600, DialogHeight + ErrorBannerExtraHeight));
+							}
+						}
 					}
 					return FReply::Handled();
 				}
@@ -1284,7 +1364,15 @@ void FUserAnnotationsTimingViewExtender::ShowAnnotationDialog(
 						// Reset text in case the previous failure was a validation error.
 						ErrorLabel->SetText(LOCTEXT("AnnotationSaveErrorReset",
 							"Failed to save annotation. The file may be read-only."));
-						ErrorLabel->SetVisibility(EVisibility::Visible);
+						if (ErrorLabel->GetVisibility() == EVisibility::Collapsed)
+						{
+							ErrorLabel->SetVisibility(EVisibility::Visible);
+							TSharedPtr<SWindow> ErrorWindow = WeakWindow.Pin();
+							if (ErrorWindow.IsValid())
+							{
+								ErrorWindow->Resize(FVector2D(600, DialogHeight + ErrorBannerExtraHeight));
+							}
+						}
 					}
 					return FReply::Handled();
 				}
@@ -1351,6 +1439,16 @@ FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingVie
 	Ctx.EventStartTime = InAnnotation.EventStartTime;
 	Ctx.EventEndTime = InAnnotation.EventEndTime;
 	Ctx.EventDepth = InAnnotation.EventDepth;
+	// Match BuildEventContext so the Edit dialog tints the event-name row.
+	if (!Ctx.TimerName.IsEmpty())
+	{
+		const uint32 Packed = FTimingEvent::ComputeEventColor(*Ctx.TimerName);
+		Ctx.SuggestedColor = FLinearColor(
+			static_cast<float>((Packed >> 16) & 0xFF) / 255.0f,
+			static_cast<float>((Packed >> 8) & 0xFF) / 255.0f,
+			static_cast<float>(Packed & 0xFF) / 255.0f,
+			1.0f);
+	}
 	return Ctx;
 }
 
@@ -1482,17 +1580,20 @@ FUserAnnotationsTimingViewExtender::FAnnotationContext FUserAnnotationsTimingVie
 
 void FUserAnnotationsTimingViewExtender::ToggleAllAnnotationVisibility()
 {
-	TSharedPtr<FUserAnnotationStore> Store = GetAnnotationStoreForCurrentSession();
-	if (!Store.IsValid())
+	ToggleAllAnnotationVisibility(GetAnnotationStoreForCurrentSession());
+}
+
+void FUserAnnotationsTimingViewExtender::ToggleAllAnnotationVisibility(TSharedPtr<FUserAnnotationStore> InStore)
+{
+	if (!InStore.IsValid())
 	{
 		return;
 	}
 
-	// If any are visible, hide all; otherwise show all.
 	// Collect IDs first to avoid iterator invalidation during UpdateAnnotation.
 	bool bAnyVisible = false;
 	TArray<FGuid> AnnotationIds;
-	for (const FUserAnnotation& Annotation : Store->GetAllAnnotations())
+	for (const FUserAnnotation& Annotation : InStore->GetAllAnnotations())
 	{
 		AnnotationIds.Add(Annotation.Id);
 		bAnyVisible |= Annotation.bVisible;
@@ -1502,13 +1603,13 @@ void FUserAnnotationsTimingViewExtender::ToggleAllAnnotationVisibility()
 	bool bAnyFailed = false;
 	for (const FGuid& Id : AnnotationIds)
 	{
-		const FUserAnnotation* Annotation = Store->FindAnnotation(Id);
+		const FUserAnnotation* Annotation = InStore->FindAnnotation(Id);
 		if (Annotation && Annotation->bVisible != bNewVisible)
 		{
 			FUserAnnotation Updated = *Annotation;
 			Updated.bVisible = bNewVisible;
 			Updated.ModifiedAt = FDateTime::UtcNow();
-			if (!Store->UpdateAnnotation(Updated))
+			if (!InStore->UpdateAnnotation(Updated))
 			{
 				bAnyFailed = true;
 			}
@@ -1681,6 +1782,35 @@ void FUserAnnotationsTimingViewExtender::ToggleFloatingAnnotations()
 		}
 	}
 	SaveAnnotationsBool(TEXT("bShowFloatingCallouts"), bNewState);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FUserAnnotationsTimingViewExtender::ToggleAnnotationMarkers()
+{
+	const bool bNewState = !GetShowAnnotationMarkers();
+	for (auto& Pair : PerSessionDataMap)
+	{
+		if (Pair.Value.Track.IsValid())
+		{
+			Pair.Value.Track->SetShowAnnotationMarkers(bNewState);
+		}
+	}
+	SaveAnnotationsBool(TEXT("bShowAnnotationMarkers"), bNewState);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FUserAnnotationsTimingViewExtender::GetShowAnnotationMarkers() const
+{
+	for (const auto& Pair : PerSessionDataMap)
+	{
+		if (Pair.Value.Track.IsValid())
+		{
+			return Pair.Value.Track->GetShowAnnotationMarkers();
+		}
+	}
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
