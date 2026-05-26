@@ -2,6 +2,7 @@
 
 #include "Metadata/Accessors/PCGPropertyAccessor.h"
 
+#include "Algo/AnyOf.h"
 #include "Metadata/PCGMetadataAttribute.h"
 #include "UObject/EnumProperty.h"
 
@@ -183,6 +184,13 @@ bool FPCGPropertyGenericAccessor::GetRangeVirtual(PCG::Private::FOutValues OutVa
 	const bool bShouldOperateOnContainer = OutValues.IsType<PCG::Private::FOutValuesByValue>() && !bDataCanBeMemcpy;
 	PCGPropertyAccessor::AddressOffset<const void*>(GetPropertyChain(), ContainerKeys, /*bIgnoreLastProperty=*/bShouldOperateOnContainer);
 	
+	// Validate that we have no null pointers
+	if (Algo::AnyOf(ContainerKeys, [](const void* Addr) { return Addr == nullptr;}))
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("NullPtrContainerGet", "Some resolved objects were not assigned (null pointers), some results are discarded"));
+		return false;
+	}
+
 	return Visit([this, Count, &ContainerKeys, bDataCanBeMemcpy](auto&& OutValues) -> bool
 	{
 		using T = std::decay_t<decltype(OutValues)>;
@@ -286,6 +294,13 @@ bool FPCGPropertyGenericAccessor::SetRangeVirtual(PCG::Private::FInValues InValu
 	const bool bShouldOperateOnContainer = InValues.IsType<PCG::Private::FInValuesByValue>() && !bDataCanBeMemcpy;
 	PCGPropertyAccessor::AddressOffset<void*>(GetPropertyChain(), ContainerKeys, /*bIgnoreLastProperty=*/bShouldOperateOnContainer);
 	
+	// Validate that we have no null pointers
+	if (Algo::AnyOf(ContainerKeys, [](const void* Addr) { return Addr == nullptr;}))
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("NullPtrContainerSet", "Some resolved objects were not assigned (null pointers), some results are discarded"));
+		return false;
+	}
+
 	return Visit([this, Count, &ContainerKeys, bDataCanBeMemcpy](auto&& InValues) -> bool
 	{
 		using T = std::decay_t<decltype(InValues)>;
