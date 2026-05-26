@@ -11,6 +11,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/UObjectGlobals.h"
 #include "SimpleStreamableAssetManagerLog.h"
 #include "Streaming/TextureInstanceView.h"
 #include "Streaming/TextureInstanceView.inl"
@@ -33,6 +34,7 @@ TRACE_DECLARE_INT_COUNTER(SelfHealedRegistrations, TEXT("StreamableAssets/Simple
 
 FSimpleStreamableAssetManager* FSimpleStreamableAssetManager::Instance = nullptr;
 FSSAMAssetHandleTable          FSimpleStreamableAssetManager::AssetHandleTable;
+FDelegateHandle                FSimpleStreamableAssetManager::PostGCDelegateHandle;
 int32 FSimpleStreamableAssetManager::GUseSimpleStreamableAssetManager = 0;
 int32 FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerSparseArrayGrowSize = 64;
 int32 FSimpleStreamableAssetManager::GSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration = 1;
@@ -78,11 +80,25 @@ void FSimpleStreamableAssetManager::Init()
 {
 	check(Instance == nullptr);
 	Instance = new FSimpleStreamableAssetManager();
+
+	// Drain producer queues after every GC pass. Commandlets and cookers don't tick the
+	// streaming manager, so without this the RemovedAssetsRecords queue grows unbounded
+	// and the handle table's monotonic NextIndex hits MaxSlots. The streaming tick remains
+	// the primary drain when it runs; this is additive.
+	check(!PostGCDelegateHandle.IsValid());
+	PostGCDelegateHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&FSimpleStreamableAssetManager::Process);
 }
 
 void FSimpleStreamableAssetManager::Shutdown()
 {
 	check(Instance != nullptr);
+
+	if (PostGCDelegateHandle.IsValid())
+	{
+		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGCDelegateHandle);
+		PostGCDelegateHandle.Reset();
+	}
+
 	delete Instance;
 	Instance = nullptr;
 }
