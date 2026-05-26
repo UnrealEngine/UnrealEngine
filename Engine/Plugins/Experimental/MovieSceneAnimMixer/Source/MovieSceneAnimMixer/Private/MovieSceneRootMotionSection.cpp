@@ -447,10 +447,11 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 		PendingEntries.Add(Entry);
 	}
 
-	// Anchor pairs of consecutive AccumulatedOffset sections that overlap on
-	// the same row without an explicit transition between them.
+	// Anchor pairs of consecutive sections that overlap on the same row without
+	// an explicit transition. From must be AccumulatedOffset or KeepState; To
+	// must be AccumulatedOffset.
 	{
-		TArray<UMovieSceneSection*> SortedAccumulatedOffset;
+		TArray<UMovieSceneSection*> SortedSections;
 		for (UMovieSceneSection* Section : OwningTrack->GetAllSections())
 		{
 			if (!Section || Cast<UMovieSceneAnimTransitionSectionBase>(Section)
@@ -460,25 +461,32 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 			}
 			auto* Settings = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
 			if (Settings
-				&& Settings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::AccumulatedOffset)
+				&& (Settings->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::AccumulatedOffset
+					|| Settings->GetKeepStateAfterSectionEnds()))
 			{
-				SortedAccumulatedOffset.Add(Section);
+				SortedSections.Add(Section);
 			}
 		}
-		SortedAccumulatedOffset.Sort([](const UMovieSceneSection& X, const UMovieSceneSection& Y)
+		SortedSections.Sort([](const UMovieSceneSection& X, const UMovieSceneSection& Y)
 		{
 			return X.GetInclusiveStartFrame() < Y.GetInclusiveStartFrame();
 		});
 
-		for (int32 SectionIndex = 0; SectionIndex + 1 < SortedAccumulatedOffset.Num(); ++SectionIndex)
+		for (int32 SectionIndex = 0; SectionIndex + 1 < SortedSections.Num(); ++SectionIndex)
 		{
-			UMovieSceneSection* From = SortedAccumulatedOffset[SectionIndex];
-			UMovieSceneSection* To = SortedAccumulatedOffset[SectionIndex + 1];
+			UMovieSceneSection* From = SortedSections[SectionIndex];
+			UMovieSceneSection* To = SortedSections[SectionIndex + 1];
 			if (ExplicitTransitions.Contains({From, To}))
 			{
 				continue;
 			}
 			if (From->GetRowIndex() != To->GetRowIndex())
+			{
+				continue;
+			}
+			auto* ToSettings = To->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
+			if (!ToSettings
+				|| ToSettings->GetRootTransformMode() != EMovieSceneRootMotionTransformMode::AccumulatedOffset)
 			{
 				continue;
 			}
