@@ -12,6 +12,7 @@
 #include "Misc/Paths.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Stats/Stats.h"
+#include "Async/TransactionallySafeSharedRecursiveMutex.h"
 #include "Misc/ConfigAccessData.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
@@ -2997,7 +2998,15 @@ public:
 				// look up in the owning class' branch, which in rare cases is different than this class's branch
 				// however, to see if it's different is a slowish function call and a string compare, so just always look up
 				ModifiedConfigFilename = OwnerClass->GetConfigName();
-				ConfigFile = ConfigSystem->Find(ModifiedConfigFilename);				
+				ConfigFile = ConfigSystem->Find(ModifiedConfigFilename);
+
+				// Cross-file case — ConfigFile is no longer ClassConfigFile, so the shared lock taken in PrepareConfig doesn't
+				// cover it. Re-acquire on the alternate file
+				if (ConfigFile != nullptr && ConfigFile != ClassConfigFile)
+				{
+					AlternateConfigFileSharedLock.Reset();
+					AlternateConfigFileSharedLock.Emplace(ConfigFile->GetSharedMutex());
+				}
 			}
 			else
 			{
@@ -3288,6 +3297,11 @@ private:
 		{
 			checkf(LoadParams.Filename.IsEmpty(), TEXT("Cannot have FLoadConfigParams::OverrideFile and FLoadConfigParams::Filename both set, it indicates a logic issue."));
 			ClassConfigFile = LoadParams.OverrideFile;
+			// also lock the OverrideFile path. See comment on the main acquisition below.
+			if (!bTrackingAccessOnly)
+			{
+				ClassConfigFileSharedLock.Emplace(ClassConfigFile->GetSharedMutex());
+			}
 			return true;
 		}
 		
@@ -3334,7 +3348,13 @@ private:
 		{
 			ClassConfigFile = ConfigSystem->Find(Filename);
 		}
-		
+
+		// use the config system's shared lock during the lifetime of this context
+		if (ClassConfigFile != nullptr && !bTrackingAccessOnly)
+		{
+			ClassConfigFileSharedLock.Emplace(ClassConfigFile->GetSharedMutex());
+		}
+
 		// if we can't find the branch, nothing to do here (unless tracking, then let it continue tracking what would have been read)
 		return ClassConfigFile != nullptr || bTrackingAccessOnly;
 	}
@@ -3617,53 +3637,64 @@ private:
 #if WITH_EDITOR
 	FName ConfigPlatform;
 #endif
+
+	// Because LoadConfig uses FConfigSection, it bypasses the normal thread safety in the ConfigSsytem
+	// This will use the shared mutex to protect reads in LoadConfig thread may be mutating the section (like during a plugin load).
+	TOptional<UE::TSharedLock<FConfigSystemMutex>> ClassConfigFileSharedLock;
+
+	// Second slot for when LoadConfig reads a proeprty from a potentially difference config file (in the case of parent classes in a different file)
+	TOptional<UE::TSharedLock<FConfigSystemMutex>> AlternateConfigFileSharedLock;
 };
 
 void UObject::LoadConfig(const FLoadConfigParams& Params)
 {
 	SCOPE_CYCLE_COUNTER(STAT_LoadConfig);
 
-	// make the local context that manages the complexity
-	FPropertyLoadConfigContext PropertyContext(Params, this);
-	
-	// there are various reasons why we won't need to continue, so early out
-	if (PropertyContext.InitContext() == false)
+	// Scope the property-load context so its FConfigFile shared lock is released before PostReloadConfig fires, 
+	// which can potentially call GConfig->Get/Set functions, which would deadlock if the SharedLock was locked
 	{
-		return;
-	}
-		
-	for (FProperty* Property = PropertyContext.ConfigClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
-	{
+		// make the local context that manages the complexity
+		FPropertyLoadConfigContext PropertyContext(Params, this);
+
+		// there are various reasons why we won't need to continue, so early out
+		if (PropertyContext.InitContext() == false)
+		{
+			return;
+		}
+
+		for (FProperty* Property = PropertyContext.ConfigClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
+		{
 #if WITH_EDITOR
-		FSoftObjectPathSerializationScope SerializationScope(NAME_None, Property->GetFName(),
-			Property->GetOwnerProperty()->HasMetaData(FSoftObjectPath::NAME_Untracked) ? ESoftObjectPathCollectType::NeverCollect :
-			Property->IsEditorOnlyProperty() ? ESoftObjectPathCollectType::EditorOnlyCollect : ESoftObjectPathCollectType::AlwaysCollect,
-			ESoftObjectPathSerializeType::AlwaysSerialize);
+			FSoftObjectPathSerializationScope SerializationScope(NAME_None, Property->GetFName(),
+				Property->GetOwnerProperty()->HasMetaData(FSoftObjectPath::NAME_Untracked) ? ESoftObjectPathCollectType::NeverCollect :
+				Property->IsEditorOnlyProperty() ? ESoftObjectPathCollectType::EditorOnlyCollect : ESoftObjectPathCollectType::AlwaysCollect,
+				ESoftObjectPathSerializeType::AlwaysSerialize);
 #endif
 
-		if (!PropertyContext.InitForProperty(Property))
-		{
-			continue;
-		}
-		
-		// Track if we loaded this config value using special handling (e.g. array or set)
-		bool bProcessedProperty = false;
+			if (!PropertyContext.InitForProperty(Property))
+			{
+				continue;
+			}
 
-		FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
-		FSetProperty* SetProperty = CastField<FSetProperty>(Property);
+			// Track if we loaded this config value using special handling (e.g. array or set)
+			bool bProcessedProperty = false;
 
-		if (ArrayProperty)
-		{
-			bProcessedProperty = PropertyContext.ProcessArrayProperty(ArrayProperty);
-		}
-		else if (SetProperty)
-		{
-			bProcessedProperty = PropertyContext.ProcessSetProperty(SetProperty);
-		}
-		
-		if (!bProcessedProperty)
-		{
-			PropertyContext.ProcessStandardProperty(Property);			
+			FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property);
+			FSetProperty* SetProperty = CastField<FSetProperty>(Property);
+
+			if (ArrayProperty)
+			{
+				bProcessedProperty = PropertyContext.ProcessArrayProperty(ArrayProperty);
+			}
+			else if (SetProperty)
+			{
+				bProcessedProperty = PropertyContext.ProcessSetProperty(SetProperty);
+			}
+
+			if (!bProcessedProperty)
+			{
+				PropertyContext.ProcessStandardProperty(Property);
+			}
 		}
 	}
 
