@@ -303,6 +303,12 @@ public:
 	 */
 	UE_API bool FitFromBodyVertices(const TArray<FVector3f>& InBodyStateVertices, const FFitToTargetOptions& InFitToTargetOptions);
 
+	/** Extract the head-mesh vertices from a combined body vertex array.
+	 *  Returns the leading face-vertex-count entries of InBodyStateVertices, matching
+	 *  the slice that FitFromBodyVertices feeds to the underlying MHC state.
+	 *  Returns an empty array if InBodyStateVertices has too few vertices. */
+	UE_API TArray<FVector3f> GetHeadPartVerticesFromBody(const TArray<FVector3f>& InBodyStateVertices) const;
+
 
 	/** Sets the runtime scale applied to the M2MH vertex delta during Evaluate */
 	UE_API void SetFromBodyVertexDeltaScale(float InFromBodyVertexDeltaScale);

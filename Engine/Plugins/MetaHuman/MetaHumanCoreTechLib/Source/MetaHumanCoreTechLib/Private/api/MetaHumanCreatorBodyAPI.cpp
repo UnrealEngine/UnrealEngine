@@ -839,6 +839,15 @@ void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<cons
 	State.m->ptr = newBodyShapeState;
 }
 
+Eigen::Matrix3Xf MetaHumanCreatorBodyAPI::RigidAttachmentToBind(
+    const State& state,
+    const std::string& jointName,
+    const Eigen::Ref<const Eigen::Matrix3Xf>& posedVertices) const
+{
+    if (!state.m || !state.m->ptr) return {};
+    return m->ptr.RigidAttachmentToBind(*state.m->ptr, jointName, posedVertices);
+}
+
 av::ConstArrayView<int> MetaHumanCreatorBodyAPI::CoreJoints() const
 {
     return m->ptr.JointEstimator().CoreJoints();
@@ -1137,6 +1146,27 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
     {
         TITAN_RESET_ERROR;
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+
+        // Solve in the skeletal/pose-evaluated frame even when the caller
+        // had pose evaluation off — the template solver expects posed world
+        // matrices to drive joint placement, and downstream rigid-attachment
+        // workflows depend on the head joint actually being posed. The
+        // original flag is restored on the clone before write-back so the
+        // caller sees no change in `state.GetEvaluatePose()`.
+        const bool prevEvaluatePose = newState->GetEvaluatePose();
+        if (!prevEvaluatePose) m->ptr.SetEvaluatePose(*newState, true);
+
+        // Same snapshot/restore for FloorOffsetApplied. With the flag on,
+        // the final EvaluateState inside SolveForTemplateMesh shifts the
+        // mesh by Δ before SetNeutralMesh, so the (target − currentMesh)
+        // delta absorbs Δ and the subsequent re-eval re-applies it —
+        // leaves a (Δ_old − Δ_new) uniform offset in the fitted result.
+        // Force off for the duration of the solve so the math runs in
+        // unfloor'd space; restore + re-eval at the end so the caller
+        // sees the floor shift back on their cached mesh if they had it.
+        const bool prevFloorOffsetApplied = newState->GetApplyFloorOffset();
+        if (prevFloorOffsetApplied) newState->SetApplyFloorOffset(false);
+
         BodyShapeEditor::FitToTargetOptions bseOptions;
         bseOptions.iterations = options.iterations;
 
@@ -1181,6 +1211,15 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
             newState->RemoveConstraintTarget(constraintIndex);
         }
         newState->ClearLockedControls();
+        // Restore the caller's original EvaluatePose flag on the clone before
+        // writing it back. SetEvaluatePose preserves the fitted mesh by
+        // re-deriving VertexDeltas, so the visual result is identical.
+        if (!prevEvaluatePose) m->ptr.SetEvaluatePose(*newState, false);
+        if (prevFloorOffsetApplied)
+        {
+            newState->SetApplyFloorOffset(true);
+            m->ptr.EvaluateState(*newState);
+        }
         state.m->ptr = newState;
         return true;
     }

@@ -150,6 +150,19 @@ public:
 
     TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const;
 
+    //! Move `posedVertices` from the state's current pose frame back to the
+    //! state's shape-adjusted bind frame, treating them as a rigid attachment
+    //! to the joint named `jointName` (typically "head" for face attachments
+    //! like eyes / teeth). Thin wrapper around
+    //! `BodyShapeEditor::RigidAttachmentToBind` that pulls the BSE + BSE
+    //! state from the PImpl, so callers don't need direct access to the
+    //! underlying editor. Returns an empty matrix when `jointName` can't be
+    //! resolved or the state's joint matrices aren't populated.
+    TITAN_API Eigen::Matrix3Xf RigidAttachmentToBind(
+        const State& state,
+        const std::string& jointName,
+        const Eigen::Ref<const Eigen::Matrix3Xf>& posedVertices) const;
+
     TITAN_API av::ConstArrayView<int> CoreJoints() const;
     TITAN_API av::ConstArrayView<int> HelperJoints() const;
     

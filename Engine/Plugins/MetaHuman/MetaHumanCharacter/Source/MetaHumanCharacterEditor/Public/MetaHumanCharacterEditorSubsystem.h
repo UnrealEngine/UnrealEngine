@@ -1517,11 +1517,18 @@ private:
 	 */
 	static void UpdateFaceMeshInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption);
 
+	/** Core implementation shared by both FitFaceStateFromBody overloads.
+	 *  Drives the head from the body vertices, then fits any supplied teeth/eye
+	 *  vertex arrays into the bind frame and calls FitToTarget. */
+	void FitFaceStateFromBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
+		const TArray<FVector3f>& InTeethVertices,
+		const TArray<FVector3f>& InLeftEyeVertices,
+		const TArray<FVector3f>& InRightEyeVertices);
+	
 	/**
 	 * Get the data for performing import from template mesh
 	 */
 	EImportErrorCode GetDataForConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices);
-
 
 public:
 	//
@@ -1734,7 +1741,47 @@ public:
 	EImportErrorCode GetJointsForBodyConformingFromDNA(const FString& InBodyDnaFilePath, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 	
 	/* Conforms the body mesh to target parameters */
-	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh, bool bUpdateFaceStateFromBody);
+	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh);
+
+	/**
+	 * Updates the face state to fit the current body state, and optionally re-fits teeth and/or eyes
+	 * using vertices extracted from the supplied template mesh objects. Call this after ConformBody.
+	 * @param InMetaHumanCharacter  The character whose face state will be updated.
+	 * @param InTeethMesh           Optional static or skeletal mesh in MetaHuman teeth topology. Pass null to skip.
+	 * @param InLeftEyeMesh         Optional static or skeletal mesh in MetaHuman left eye topology. Pass null to skip.
+	 * @param InRightEyeMesh        Optional static or skeletal mesh in MetaHuman right eye topology. Pass null to skip.
+	 * @param bInMatchVerticesByUVs When true, use UV correspondence to map template vertices to the DNA archetype order.
+	 * @return true if the face state was successfully updated.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	bool FitFaceStateFromBodyWithEyesTeethTemplate(UMetaHumanCharacter* InMetaHumanCharacter,
+		UObject* InTeethMesh,
+		UObject* InLeftEyeMesh,
+		UObject* InRightEyeMesh,
+		bool bInMatchVerticesByUVs);
+
+	/**
+	 * Updates the face state to fit the current body state, then re-fits teeth and eyes using
+	 * vertex positions read directly from a face DNA reader. The head shape is driven by the body,
+	 * not the DNA — only teeth (mesh index 1), left eye (3), and right eye (4) are taken from the DNA.
+	 * Call this after ConformBody.
+	 * @param InMetaHumanCharacter  The character whose face state will be updated.
+	 * @param InFaceDna             DNA reader to extract teeth and eye vertices from.
+	 * @return true if the face state was successfully updated.
+	 */
+	bool FitFaceStateFromBodyWithEyesTeethDNA(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna);
+
+	/**
+	 * Updates the face state to fit the current body state, then re-fits teeth and eyes using
+	 * vertex positions read from a face DNA file. The head shape is driven by the body,
+	 * not the DNA — only teeth (mesh index 1), left eye (3), and right eye (4) are taken from the DNA.
+	 * Call this after ConformBody.
+	 * @param InMetaHumanCharacter  The character whose face state will be updated.
+	 * @param InFaceDnaFilePath     Path to the face DNA file to extract teeth and eye vertices from.
+	 * @return true if the face state was successfully updated.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	bool FitFaceStateFromBodyWithEyesTeethDNA(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InFaceDnaFilePath);
 	
 	/* Conforms the body and head meshes to target meshes */
 	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams, bool bBlocking = false);
@@ -1843,7 +1890,7 @@ public:
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
-	bool ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh, bool bUpdateFaceFromBody);
+	bool ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh);
 
 	/* Set custom body joints */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
