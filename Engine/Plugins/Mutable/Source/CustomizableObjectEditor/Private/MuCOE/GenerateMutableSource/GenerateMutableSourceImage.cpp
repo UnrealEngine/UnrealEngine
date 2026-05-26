@@ -214,16 +214,26 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 			if (const UTexture2D* ReferenceTexture = TypedNodeParam->ReferenceValue)
 			{
-				int32 LODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
-
-				if (GenerationContext.CurrentImageProperties)
-				{
-					// Remove the Base LOD Bias
-					LODBias = FMath::Max(LODBias - GenerationContext.CurrentImageProperties->LODBias, 0);
-				}
+				const FIntPoint SourceSize = ReferenceTexture->Source.GetLogicalSize();
+				
+				int32 LODBias = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings().CalculateLODBias(
+					SourceSize.X, SourceSize.Y, 
+					ReferenceTexture->GetMinTextureSize(), ReferenceTexture->GetMaxTextureSize(),
+					ReferenceTexture->LODGroup, ReferenceTexture->LODBias,
+					ReferenceTexture->NumCinematicMipLevels, ReferenceTexture->MipGenSettings,
+					false, ReferenceTexture->IsStreamable());
 
 				TextureSize.X = FMath::Max(ReferenceTexture->Source.GetSizeX() >> LODBias, 1);
 				TextureSize.Y = FMath::Max(ReferenceTexture->Source.GetSizeY() >> LODBias, 1);
+
+				// TODO: Remove Hack
+				// Hack - Due to legacy reasons, Mutable adds a LODBias at the top of the root and propagates it to all leaves. 
+				// This is wrong and has to be removed. Until then we must compensate the LODBias added at the root to avoid size mismatches.
+				if (GenerationContext.CurrentImageProperties)
+				{
+					TextureSize.X = TextureSize.X << GenerationContext.CurrentImageProperties->BaseLODBias;
+					TextureSize.Y = TextureSize.Y << GenerationContext.CurrentImageProperties->BaseLODBias;
+				}
 			}
 			else
 			{

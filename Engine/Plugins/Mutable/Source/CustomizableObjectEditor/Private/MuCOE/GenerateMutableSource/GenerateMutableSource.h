@@ -104,6 +104,10 @@ struct FGeneratedImageProperties
 
 	// ReferenceTexture source size.
 	int32 TextureSize = 0;
+
+	// TODO: Remove base LODBias added to root.
+	int32 BaseLODBias = 0;
+
 };
 
 struct FLayoutGenerationFlags
