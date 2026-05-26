@@ -51,11 +51,6 @@ static TAutoConsoleVariable<bool> CVarValidateElementToCacheEntryKeys(
 	false,
 	TEXT("Validate ElementToCacheEntryKeys acceleration table (debug)."));
 
-static TAutoConsoleVariable<bool> CVarEnableTLSGatherCacheSize(
-	TEXT("pcg.Cache.EnableTLSGatherCacheSize"),
-	false,
-	TEXT("Whether we give a hint to UPCGData subclass that we are calling GetResourceSizeEx for cache purposes."));
-
 static FAutoConsoleCommandWithWorld CResetCacheStatsCommand(
 	TEXT("pcg.Cache.ResetStats"),
 	TEXT("Resets the current cache stats"),
@@ -114,11 +109,27 @@ static const int32 GPCGGraphCacheInitialCapacity = 65536;
 namespace PCGGraphCacheHelpers
 {
 	thread_local bool bIsGatheringCacheSize = false;
+
+	TAutoConsoleVariable<bool> CVarEnableTLSGatherCacheSize(
+		TEXT("pcg.Cache.EnableTLSGatherCacheSize"),
+		true,
+		TEXT("Whether we give a hint to UPCGData subclass that we are calling GetResourceSizeEx for cache purposes."));
+
+	TAutoConsoleVariable<int> CVarCacheSizeDetailLevel(
+		TEXT("pcg.Cache.CacheSizeDetailLevel"),
+		1,
+		TEXT("Controls effort put into gather memory size stats for the cache & profiling. 0 = full, 1 = approximate, 2 = light-weight."));
 }
 
 bool FPCGGraphCache::IsGatheringCacheSize()
 {
 	return PCGGraphCacheHelpers::bIsGatheringCacheSize;
+}
+
+int FPCGGraphCache::CacheSizeDetailLevel()
+{
+	// Cache size detail level only applies when in the proper scope, otherwise if it's driven by the system, we'll do a full gathering
+	return IsGatheringCacheSize() ? PCGGraphCacheHelpers::CVarCacheSizeDetailLevel.GetValueOnAnyThread() : 0;
 }
 
 FPCGGraphCache::FPCGGraphCache(bool bGameWorld)
@@ -475,7 +486,7 @@ void FPCGGraphCache::AddDataToAccountedMemory(const FPCGDataCollection& InCollec
 					}
 					else
 					{
-						PCGGraphCacheHelpers::bIsGatheringCacheSize = CVarEnableTLSGatherCacheSize.GetValueOnAnyThread();
+						PCGGraphCacheHelpers::bIsGatheringCacheSize = PCGGraphCacheHelpers::CVarEnableTLSGatherCacheSize.GetValueOnAnyThread();
 						ON_SCOPE_EXIT
 						{
 							PCGGraphCacheHelpers::bIsGatheringCacheSize = false;

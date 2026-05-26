@@ -10,6 +10,7 @@
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGCreateSurfaceFromSpline.h"
 #include "Elements/PCGSplineSampler.h"
+#include "Graph/PCGGraphCache.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGSplineAccessor.h"
 
@@ -50,6 +51,12 @@ UPCGSplineData::UPCGSplineData()
 void UPCGSplineData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
+
+	// Lightweight - skip
+	if (FPCGGraphCache::CacheSizeDetailLevel() == 2)
+	{
+		return;
+	}
 
 	FArchiveCountMem Archive(this);
 	FPCGSplineStruct::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), &SplineStruct, /*Defaults*/nullptr);

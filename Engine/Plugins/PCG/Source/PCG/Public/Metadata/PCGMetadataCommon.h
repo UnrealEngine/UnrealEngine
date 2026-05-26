@@ -357,6 +357,7 @@ public:
 	const FArrayProperty* GetProperty() const { return Property.Get(); }
 	bool CompressData() const { return bCompressData; }
 	bool IsPlainOldData() const { return bIsPlainOldData; }
+	size_t GetInnerElementSize() const { return InnerElementCachedSize; }
 
 	/** Unsafe method that will apply pointer arithmetic to get to the element in the array at the specified index. */
 	PCG_API const void* GetPtrInArray(const void* InArrayStart, int32 Index) const;
