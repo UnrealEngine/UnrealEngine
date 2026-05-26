@@ -753,6 +753,11 @@ namespace UE::MeshVertexAttributePaintToolBase
 				})
 			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
 				{
+					// Save radius so the next brush mode picks it up
+					if (ToolProperties.IsValid())
+					{
+						ToolProperties->SaveConfig();
+					}
 					if (Tool.IsValid())
 					{
 						Tool->SetFocusInViewport();
@@ -765,35 +770,14 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 	void FVertexAttributePaintToolDetailCustomization::AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const
 	{
+		// All brushes has the same default range, use Ctrl to invert the brush for full range
 		auto GetMinValue = [this]() -> float
 			{
-				if (ToolProperties.IsValid())
-				{
-					switch (ToolProperties->BrushProperties.BrushMode)
-					{
-					case EMeshVertexAttributePaintToolEditOperation::Add: return -1.0f;
-					case EMeshVertexAttributePaintToolEditOperation::Multiply: return 0.0f;
-					case EMeshVertexAttributePaintToolEditOperation::Replace: return 0.0f;
-					case EMeshVertexAttributePaintToolEditOperation::Invert: return 0.0f;
-					case EMeshVertexAttributePaintToolEditOperation::Relax: return 0.0f;
-					}
-				}
 				return 0.0f;
 			};
 
 		auto GetMaxValue = [this]() -> float
 			{
-				if (ToolProperties.IsValid())
-				{
-					switch (ToolProperties->BrushProperties.BrushMode)
-					{
-					case EMeshVertexAttributePaintToolEditOperation::Add: return 1.0f;
-					case EMeshVertexAttributePaintToolEditOperation::Multiply: return 10.f;
-					case EMeshVertexAttributePaintToolEditOperation::Replace: return 1.0f;
-					case EMeshVertexAttributePaintToolEditOperation::Invert: return 1.0f;
-					case EMeshVertexAttributePaintToolEditOperation::Relax: return 1.0f;
-					}
-				}
 				return 1.0f;
 			};
 
@@ -845,6 +829,12 @@ namespace UE::MeshVertexAttributePaintToolBase
 			[
 				SNew(SCheckBox)
 				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+				.Visibility(TAttribute<EVisibility>::CreateLambda([ToolProperties = ToolProperties]()
+					{
+						const bool bIsRelax = ToolProperties.IsValid()
+							&& ToolProperties->BrushProperties.BrushMode == EMeshVertexAttributePaintToolEditOperation::Relax;
+						return bIsRelax ? EVisibility::Collapsed : EVisibility::Visible;
+					}))
 				.IsChecked_Lambda([Tool = Tool]()-> ECheckBoxState
 					{
 						const bool bPickerEnabled = (Tool.IsValid() && Tool->IsValuePickerEnabled());
@@ -904,6 +894,46 @@ namespace UE::MeshVertexAttributePaintToolBase
 								Tool->SetFocusInViewport();
 							}
 						})
+			];
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushAccumulateRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		// Visible only when brush mode = Relax — checkbox is bound to RelaxBrushAdvancedConfig.bAccumulate.
+		BrushCategory.AddCustomRow(LOCTEXT("BrushAccumulateCategory", "Brush Accumulate"), false)
+			.Visibility(TAttribute<EVisibility>::CreateLambda([ToolProperties = ToolProperties]()
+			{
+				const bool bIsRelax = ToolProperties.IsValid()
+					&& ToolProperties->BrushProperties.BrushMode == EMeshVertexAttributePaintToolEditOperation::Relax;
+				return bIsRelax ? EVisibility::Visible : EVisibility::Collapsed;
+			}))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("BrushAccumulateLabel", "Accumulate"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("BrushAccumulateTooltip",
+						"When enabled, dragging or dwelling the relax brush keeps smoothing further. "
+						"When disabled, each stroke produces a single bounded smoothing step."))
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([ToolProperties = ToolProperties]()
+					{
+						const bool bChecked = ToolProperties.IsValid() && ToolProperties->RelaxBrushAdvancedConfig.bAccumulate;
+						return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([ToolProperties = ToolProperties](ECheckBoxState NewState)
+					{
+						if (ToolProperties.IsValid())
+						{
+							ToolProperties->RelaxBrushAdvancedConfig.bAccumulate = (NewState == ECheckBoxState::Checked);
+							ToolProperties->SaveConfig();
+						}
+					})
 			];
 	}
 
@@ -1090,6 +1120,9 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 			// Brush value field
 			AddBrushFalloffRow(BrushCategory);
+
+			// Relax-only: Accumulate toggle
+			AddBrushAccumulateRow(BrushCategory);
 
 			// Brush backface hit option
 			AddBrushHitBackFacesRow(BrushCategory);
@@ -1708,7 +1741,22 @@ namespace UE::MeshVertexAttributePaintToolBase
 			SNew(SSpinBox<float>)
 			.MinValue(-1)
 			.MaxValue(1)
-			.Value(1)
+			.Value_Lambda([ToolProperties = ToolProperties]()
+				{
+					return ToolProperties.IsValid() ? ToolProperties->SelectionAddStrength : 1.f;
+				})
+			.OnValueChanged_Lambda([ToolProperties = ToolProperties](float NewValue)
+				{
+					if (ToolProperties.IsValid())
+					{
+						ToolProperties->SelectionAddStrength = NewValue;
+					}
+				})
+			.OnValueCommitted_Lambda([Tool = Tool, ToolProperties = ToolProperties](float, ETextCommit::Type)
+				{
+					if (ToolProperties.IsValid()) { ToolProperties->SaveConfig(); }
+					if (Tool.IsValid()) { Tool->SetFocusInViewport(); }
+				})
 			.ToolTipText(LOCTEXT("AddValueSliderToolTip", "Adjust the value to Add to the selected vertices."));
 
 		TSharedRef<SWidget> AddButtonWidget =
@@ -1718,11 +1766,11 @@ namespace UE::MeshVertexAttributePaintToolBase
 			.ToolTipText(LOCTEXT("AddValueButtonTooltip",
 				"Add: applies the current value plus the flood value to the new weight.\n"
 				"This operation applies to the currently selected vertices."))
-			.OnClicked_Lambda([this, AddValueWidget]()
+			.OnClicked_Lambda([Tool = Tool, ToolProperties = ToolProperties]()
 				{
-					if (Tool.IsValid())
+					if (Tool.IsValid() && ToolProperties.IsValid())
 					{
-						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Add, AddValueWidget->GetValue());
+						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Add, ToolProperties->SelectionAddStrength);
 					}
 					return FReply::Handled();
 				});
@@ -1736,7 +1784,22 @@ namespace UE::MeshVertexAttributePaintToolBase
 			SNew(SSpinBox<float>)
 			.MinValue(0)
 			.MaxValue(1)
-			.Value(1)
+			.Value_Lambda([ToolProperties = ToolProperties]()
+				{
+					return ToolProperties.IsValid() ? ToolProperties->SelectionReplaceValue : 1.f;
+				})
+			.OnValueChanged_Lambda([ToolProperties = ToolProperties](float NewValue)
+				{
+					if (ToolProperties.IsValid())
+					{
+						ToolProperties->SelectionReplaceValue = NewValue;
+					}
+				})
+			.OnValueCommitted_Lambda([Tool = Tool, ToolProperties = ToolProperties](float, ETextCommit::Type)
+				{
+					if (ToolProperties.IsValid()) { ToolProperties->SaveConfig(); }
+					if (Tool.IsValid()) { Tool->SetFocusInViewport(); }
+				})
 			.ToolTipText(LOCTEXT("ReplaceValueSliderToolTip", "Adjust the value to be replace on the selected vertices."));
 
 		TSharedRef<SWidget> ReplaceButtonWidget =
@@ -1746,11 +1809,11 @@ namespace UE::MeshVertexAttributePaintToolBase
 			.ToolTipText(LOCTEXT("ReplaceValueButtonTooltip",
 				"Replace: the value of selected vertices is replaced by the specified value.\n"
 				"This operation applies to the currently selected vertices."))
-			.OnClicked_Lambda([this, ReplaceValueWidget]()
+			.OnClicked_Lambda([Tool = Tool, ToolProperties = ToolProperties]()
 				{
-					if (Tool.IsValid())
+					if (Tool.IsValid() && ToolProperties.IsValid())
 					{
-						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Replace, ReplaceValueWidget->GetValue());
+						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Replace, ToolProperties->SelectionReplaceValue);
 					}
 					return FReply::Handled();
 				});
@@ -1787,7 +1850,22 @@ namespace UE::MeshVertexAttributePaintToolBase
 			SNew(SSpinBox<float>)
 			.MinValue(0)
 			.MaxValue(1)
-			.Value(0.5)
+			.Value_Lambda([ToolProperties = ToolProperties]()
+				{
+					return ToolProperties.IsValid() ? ToolProperties->SelectionRelaxStrength : 0.5f;
+				})
+			.OnValueChanged_Lambda([ToolProperties = ToolProperties](float NewValue)
+				{
+					if (ToolProperties.IsValid())
+					{
+						ToolProperties->SelectionRelaxStrength = NewValue;
+					}
+				})
+			.OnValueCommitted_Lambda([Tool = Tool, ToolProperties = ToolProperties](float, ETextCommit::Type)
+				{
+					if (ToolProperties.IsValid()) { ToolProperties->SaveConfig(); }
+					if (Tool.IsValid()) { Tool->SetFocusInViewport(); }
+				})
 			.ToolTipText(LOCTEXT("RelaxValueSliderToolTip", "Amount to blend when relaxing  the values"));
 
 		TSharedRef<SWidget> RelaxButtonWidget =
@@ -1797,11 +1875,11 @@ namespace UE::MeshVertexAttributePaintToolBase
 			.ToolTipText(LOCTEXT("RelaxValueButtonTooltip",
 				"Relax: the value of each selected vertex is replaced by the average of it's neighbors. \n"
 				"This smooths values across the mesh."))
-			.OnClicked_Lambda([this, RelaxValueWidget]()
+			.OnClicked_Lambda([Tool = Tool, ToolProperties = ToolProperties]()
 				{
-					if (Tool.IsValid())
+					if (Tool.IsValid() && ToolProperties.IsValid())
 					{
-						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Relax, RelaxValueWidget->GetValue());
+						Tool->ApplyValueToSelection(EMeshVertexAttributePaintToolEditOperation::Relax, ToolProperties->SelectionRelaxStrength);
 					}
 					return FReply::Handled();
 				});
@@ -1815,15 +1893,23 @@ namespace UE::MeshVertexAttributePaintToolBase
 			SNew(SSpinBox<float>)
 			.MinValue(0.f)
 			.MaxValue(1.f)
-			.Value(0.01)
-			.ToolTipText(LOCTEXT("PruneValueSliderToolTip", "Prune Threshold - Values below this threshold will be set to zero"))
-			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
+			.Value_Lambda([ToolProperties = ToolProperties]()
 				{
-					if (Tool.IsValid())
+					return ToolProperties.IsValid() ? ToolProperties->SelectionPruneThreshold : 0.01f;
+				})
+			.OnValueChanged_Lambda([ToolProperties = ToolProperties](float NewValue)
+				{
+					if (ToolProperties.IsValid())
 					{
-						Tool->SetFocusInViewport();
+						ToolProperties->SelectionPruneThreshold = NewValue;
 					}
-				});
+				})
+			.OnValueCommitted_Lambda([Tool = Tool, ToolProperties = ToolProperties](float, ETextCommit::Type)
+				{
+					if (ToolProperties.IsValid()) { ToolProperties->SaveConfig(); }
+					if (Tool.IsValid()) { Tool->SetFocusInViewport(); }
+				})
+			.ToolTipText(LOCTEXT("PruneValueSliderToolTip", "Prune Threshold - Values below this threshold will be set to zero"));
 
 		TSharedRef<SWidget> PruneButtonWidget =
 			SNew(SButton)
@@ -1832,11 +1918,11 @@ namespace UE::MeshVertexAttributePaintToolBase
 			.ToolTipText(LOCTEXT("PruneButtonTooltip",
 				"Zero values below the given threshold value.\n"
 				"This command operates on the selected vertices."))
-			.OnClicked_Lambda([this, PruneValueWidget]()
+			.OnClicked_Lambda([Tool = Tool, ToolProperties = ToolProperties]()
 				{
-					if (Tool.IsValid())
+					if (Tool.IsValid() && ToolProperties.IsValid())
 					{
-						Tool->PruneSelection(PruneValueWidget->GetValue());
+						Tool->PruneSelection(ToolProperties->SelectionPruneThreshold);
 					}
 					return FReply::Handled();
 				});

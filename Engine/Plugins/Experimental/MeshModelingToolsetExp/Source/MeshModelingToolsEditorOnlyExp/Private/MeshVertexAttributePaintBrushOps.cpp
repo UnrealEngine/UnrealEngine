@@ -20,7 +20,8 @@ void FMeshVertexAttributePaintToolEraseBrushOp::ApplyStampByVertices(
 	const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp,
 	const TArray<int32>& Vertices,
-	TArray<double>& NewAttributesOut)
+	TFunctionRef<double(int32)> GetVertexWeightFunc,
+	TArray<double>& InOutROIBuffer)
 {
 	UMeshVertexAttributePaintToolEraseBrushOpProps* Props = GetPropertySetAs<UMeshVertexAttributePaintToolEraseBrushOpProps>();
 	const double EraseAttribute = (double)Props->GetAttribute();
@@ -28,7 +29,7 @@ void FMeshVertexAttributePaintToolEraseBrushOp::ApplyStampByVertices(
 	// TODO: Add something here to get the old value so we can subtract (clamped) the AttributeValue from it.
 	// TODO: Handle the stamp's properties for fall off, etc..
 
-	check(NewAttributesOut.Num() == Vertices.Num());
+	check(InOutROIBuffer.Num() == Vertices.Num());
 
 	for (int32 k = 0; k < Vertices.Num(); ++k)
 	{
@@ -43,7 +44,7 @@ void FMeshVertexAttributePaintToolEraseBrushOp::ApplyStampByVertices(
 				continue;
 			}
 		}
-		NewAttributesOut[k] = EraseAttribute;
+		InOutROIBuffer[k] = EraseAttribute;
 	}
 }
 
@@ -56,9 +57,14 @@ void FMeshVertexAttributePaintToolSmoothBrushOp::ApplyStampByVertices(
 	const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp,
 	const TArray<int32>& Vertices,
-	TArray<double>& VertexWeightValues)
+	TFunctionRef<double(int32)> GetVertexWeightFunc,
+	TArray<double>& InOutROIBuffer)
 {
-	ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, VertexWeightValues, bApplyRadiusLimit, Falloff);
+	// If the tool didn't bind a cotan provider, fall back to uniform-weight smoothing: the static
+	// kernel treats an empty SmoothEdgeWeights array as "give every neighbor weight 1.0".
+	static const TArray<double> EmptySmoothEdgeWeights;
+	const TArray<double>& SmoothEdgeWeights = GetSmoothEdgeWeights ? GetSmoothEdgeWeights() : EmptySmoothEdgeWeights;
+	ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, GetVertexWeightFunc, SmoothEdgeWeights, InOutROIBuffer, bApplyRadiusLimit, Falloff);
 }
 
 
@@ -66,7 +72,9 @@ void FMeshVertexAttributePaintToolSmoothBrushOp::ApplyStampByVertices(
 	const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp,
 	const TArray<int32>& Vertices,
-	TArray<double>& VertexWeightValues,
+	TFunctionRef<double(int32)> GetVertexWeightFunc,
+	const TArray<double>& SmoothEdgeWeights,
+	TArray<double>& InOutROIBuffer,
 	bool bApplyRadiusLimit,
 	TSharedPtr<FMeshSculptFallofFunc> FalloffFunc)
 {
@@ -78,13 +86,17 @@ void FMeshVertexAttributePaintToolSmoothBrushOp::ApplyStampByVertices(
 			}
 			return 1.0f;
 		};
-	FMeshVertexAttributePaintToolSmoothBrushOp::ApplyToVerticesStatic(Mesh, Vertices, VertexWeightValues, Stamp.Power, bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius, FalloffFunction);
+	FMeshVertexAttributePaintToolSmoothBrushOp::ApplyToVerticesStatic(
+		Mesh, Vertices, GetVertexWeightFunc, SmoothEdgeWeights, InOutROIBuffer, Stamp.Power,
+		bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius, FalloffFunction);
 }
 
 /*static*/ void FMeshVertexAttributePaintToolSmoothBrushOp::ApplyToVerticesStatic(
 	const FDynamicMesh3* Mesh,
 	const TArray<int32>& Vertices,
-	TArray<double>& VertexWeightValues,
+	TFunctionRef<double(int32)> GetVertexWeightFunc,
+	const TArray<double>& SmoothEdgeWeights,
+	TArray<double>& InOutROIBuffer,
 	const double SmoothingFactor,
 	bool bApplyRadiusLimit,
 	const FVector Center,
@@ -92,70 +104,62 @@ void FMeshVertexAttributePaintToolSmoothBrushOp::ApplyStampByVertices(
 	FalloffFunction FalloffFunc
 )
 {
-	// Converted from FClothPaintTool_Smooth::SmoothVertices
 	const int32 NumVertices = Vertices.Num();
+	check(InOutROIBuffer.Num() == NumVertices);
 
-	TMap<int32, int32> VertexToBufferIndexMap;
-	for (int32 BufferIndex = 0; BufferIndex < NumVertices; ++BufferIndex)
-	{
-		const int32 VertexIndex = Vertices[BufferIndex];
-		VertexToBufferIndexMap.Add(VertexIndex, BufferIndex);
-	}
 
-	// Compute average values of one-rings for all vertices
-	TArray<double> OneRingAverages;
-	OneRingAverages.SetNumUninitialized(NumVertices);
+	const bool bUseSmoothEdgeWeights = (SmoothEdgeWeights.Num() > 0);
 
-	const TMap<int32, int32>& VertexToBufferIndexMapConst = VertexToBufferIndexMap;
-	const TArray<double>& VertexWeightValuesConst = VertexWeightValues;
-	ParallelFor(NumVertices, 
-		[&Vertices, &Mesh, &VertexToBufferIndexMapConst, &VertexWeightValuesConst, &OneRingAverages]
-		(int32 BufferIndex)
+	ParallelFor(NumVertices,
+		[&Vertices, &Mesh, &InOutROIBuffer, &GetVertexWeightFunc, &SmoothEdgeWeights, bUseSmoothEdgeWeights,
+		 bApplyRadiusLimit, &Center, &Radius, &SmoothingFactor, &FalloffFunc](int32 BufferIndex)
 		{
 			const int32 VertexIndex = Vertices[BufferIndex];
 
-			// average include the vertex we are processing to avoid loosing information
-			double Accumulator = VertexWeightValuesConst[BufferIndex];
-			int32 NumNeighbors = 1;
-
-			for (const int32 NeighborIndex : Mesh->VtxVerticesItr(VertexIndex))
-			{
-				if (VertexToBufferIndexMapConst.Contains(NeighborIndex))
-				{
-					const int32 NeighborBufferIndex = VertexToBufferIndexMapConst[NeighborIndex];
-					Accumulator += VertexWeightValuesConst[NeighborBufferIndex];
-					++NumNeighbors;
-				}
-			}
-
-			OneRingAverages[BufferIndex] = Accumulator / NumNeighbors;
-		}, 
-		EParallelForFlags::None
-	);
-
-	// Blend vertex value with its average one-ring value
-	ParallelFor(NumVertices,
-		[&OneRingAverages, &VertexWeightValues, bApplyRadiusLimit, &Center, &Radius, &SmoothingFactor, &Vertices, &Mesh, &FalloffFunc](int32 BufferIndex)
-		{
 			float FalloffScalar = 1.0;
 			if (bApplyRadiusLimit)
 			{
-				const FVector3d& StampPos = Center;
-				const int32 VertexIndex = Vertices[BufferIndex];
 				const FVector3d VertexPos = Mesh->GetVertex(VertexIndex);
-				const double DistanceSquared = (VertexPos - StampPos).SquaredLength();
+				const double DistanceSquared = (VertexPos - Center).SquaredLength();
 				if (DistanceSquared >= Radius * Radius)
 				{
 					return;
 				}
-				if (FalloffFunc.IsSet())
+				if (FalloffFunc)
 				{
 					FalloffScalar = FalloffFunc(VertexPos);
 				}
 			}
-			const float NewValue = FMath::Lerp(VertexWeightValues[BufferIndex], OneRingAverages[BufferIndex], SmoothingFactor * FalloffScalar);
-			VertexWeightValues[BufferIndex] = FMath::Clamp(NewValue, 0.f, 1.f);
-		}, 
+
+			// Cotan-weighted one-ring average. Cotan weights can be negative; clamp to keep the
+			// operator on the simplex (mirrors SmoothBoneWeights.cpp / SmoothDynamicMeshAttributes.cpp).
+			double WeightedSum = 0.0;
+			double TotalWeight = 0.0;
+			for (const int32 NeighborIndex : Mesh->VtxVerticesItr(VertexIndex))
+			{
+				double EdgeWeight = 1.0;
+				if (bUseSmoothEdgeWeights)
+				{
+					const int32 EdgeId = Mesh->FindEdge(VertexIndex, NeighborIndex);
+					if (EdgeId == FDynamicMesh3::InvalidID || !SmoothEdgeWeights.IsValidIndex(EdgeId))
+					{
+						continue;
+					}
+					EdgeWeight = FMath::Max(0.0, SmoothEdgeWeights[EdgeId]);
+					if (EdgeWeight <= 0.0)
+					{
+						continue;
+					}
+				}
+				WeightedSum += GetVertexWeightFunc(NeighborIndex) * EdgeWeight;
+				TotalWeight += EdgeWeight;
+			}
+
+			const double CurrentValue = GetVertexWeightFunc(VertexIndex);
+			const double OneRingAverage = (TotalWeight > 0.0) ? (WeightedSum / TotalWeight) : CurrentValue;
+			const double NewValue = FMath::Lerp(CurrentValue, OneRingAverage, SmoothingFactor * FalloffScalar);
+			InOutROIBuffer[BufferIndex] = FMath::Clamp(NewValue, 0.0, 1.0);
+		},
 		EParallelForFlags::None
 	);
 }
@@ -166,13 +170,14 @@ void FMeshVertexAttributePaintToolPaintBrushOp::ApplyStampByVertices(
 	const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp,
 	const TArray<int32>& Vertices,
-	TArray<double>& OutValues)
+	TFunctionRef<double(int32)> GetVertexWeightFunc,
+	TArray<double>& InOutROIBuffer)
 {
-	check(OutValues.Num() == Vertices.Num());
+	check(InOutROIBuffer.Num() == Vertices.Num());
 
 	if (UMeshVertexAttributePaintToolPaintBrushOpProps* Props = GetPropertySetAs<UMeshVertexAttributePaintToolPaintBrushOpProps>())
 	{
-		ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, OutValues, Props->EditOperation, Props->GetAttribute(), bApplyRadiusLimit, Falloff);
+		ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, GetVertexWeightFunc, InOutROIBuffer, Props->EditOperation, Props->GetAttribute(), bApplyRadiusLimit, Falloff);
 	}
 }
 
@@ -180,7 +185,8 @@ void FMeshVertexAttributePaintToolPaintBrushOp::ApplyStampByVertices(
 	const FDynamicMesh3* Mesh,
 	const FSculptBrushStamp& Stamp,
 	const TArray<int32>& Vertices,
-	TArray<double>& OutValues,
+	TFunctionRef<double(int32)> GetVertexWeightFunc,
+	TArray<double>& InOutROIBuffer,
 	EMeshVertexAttributePaintToolEditOperation EditOperation,
 	const double ToolValue,
 	bool bApplyRadiusLimit,
@@ -194,13 +200,16 @@ void FMeshVertexAttributePaintToolPaintBrushOp::ApplyStampByVertices(
 			}
 			return 1.0f;
 		};
-	FMeshVertexAttributePaintToolPaintBrushOp::ApplyToVerticesStatic(Mesh, Vertices, OutValues, EditOperation, ToolValue, bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius, FalloffFunction);
+	FMeshVertexAttributePaintToolPaintBrushOp::ApplyToVerticesStatic(
+		Mesh, Vertices, GetVertexWeightFunc, InOutROIBuffer, EditOperation, ToolValue,
+		bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius, FalloffFunction);
 }
 
 /*static*/ void FMeshVertexAttributePaintToolPaintBrushOp::ApplyToVerticesStatic(
 	const FDynamicMesh3* Mesh,
 	const TArray<int32>& Vertices,
-	TArray<double>& OutValues,
+	TFunctionRef<double(int32)> GetVertexWeightFunc,
+	TArray<double>& InOutROIBuffer,
 	EMeshVertexAttributePaintToolEditOperation EditOperation,
 	const double ToolValue,
 	bool bApplyRadiusLimit,
@@ -209,25 +218,24 @@ void FMeshVertexAttributePaintToolPaintBrushOp::ApplyStampByVertices(
 	FalloffFunction FalloffFunc
 )
 {
-	// special case for Relax option 
-	if (EditOperation == EMeshVertexAttributePaintToolEditOperation::Relax)
-	{
-		FMeshVertexAttributePaintToolSmoothBrushOp::ApplyToVerticesStatic(Mesh, Vertices, OutValues, ToolValue, bApplyRadiusLimit, Center, Radius);
-		return;
-	}
+
+	ensure(EditOperation != EMeshVertexAttributePaintToolEditOperation::Relax);
 
 	const int32 NumVertices = Vertices.Num();
+	check(InOutROIBuffer.Num() == NumVertices);
+
 	ParallelFor(NumVertices,
-		[bApplyRadiusLimit, ToolValue, EditOperation, &Center, &Radius, &Mesh, &Vertices, &OutValues, &FalloffFunc]
+		[bApplyRadiusLimit, ToolValue, EditOperation, &Center, &Radius, &Mesh, &Vertices, &InOutROIBuffer, &GetVertexWeightFunc, &FalloffFunc]
 		(int32 BufferIndex)
 		{
+			const int32 VertexIndex = Vertices[BufferIndex];
+			const double CurrentValue = GetVertexWeightFunc(VertexIndex);
+
 			float FalloffScalar = 1.0;
 			if (bApplyRadiusLimit)
 			{
-				const FVector3d& StampPos = Center;
-				const int32 MeshVertIdx = Vertices[BufferIndex];
-				const FVector3d VertexPos = Mesh->GetVertex(MeshVertIdx);
-				const double DistanceSquared = (VertexPos - StampPos).SquaredLength();
+				const FVector3d VertexPos = Mesh->GetVertex(VertexIndex);
+				const double DistanceSquared = (VertexPos - Center).SquaredLength();
 				if (DistanceSquared >= Radius * Radius)
 				{
 					return;
@@ -238,7 +246,6 @@ void FMeshVertexAttributePaintToolPaintBrushOp::ApplyStampByVertices(
 				}
 			}
 
-			const double CurrentValue = OutValues[BufferIndex];
 			double NewValue = CurrentValue;
 
 			switch (EditOperation)
@@ -256,11 +263,11 @@ void FMeshVertexAttributePaintToolPaintBrushOp::ApplyStampByVertices(
 				NewValue = 1.0 - CurrentValue; // no falloff
 				break;
 			case EMeshVertexAttributePaintToolEditOperation::Relax:
-				ensure(false); // already handled by SmoothBrush.ApplyStampByVertices
+				ensure(false); // dispatch should happen upstream
 			}
 
-			NewValue = FMath::Lerp(OutValues[BufferIndex], NewValue, FalloffScalar);
-			OutValues[BufferIndex] = FMath::Clamp(NewValue, 0.0, 1.0);
+			NewValue = FMath::Lerp(CurrentValue, NewValue, (double)FalloffScalar);
+			InOutROIBuffer[BufferIndex] = FMath::Clamp(NewValue, 0.0, 1.0);
 		},
 		EParallelForFlags::None
 	);

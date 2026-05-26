@@ -3453,7 +3453,9 @@ float USkinWeightsPaintTool::CalculateBrushStrengthToUse(EWeightEditOperation Ed
 		}
 	case EWeightEditOperation::Multiply:
 		{
-			UseStrength = bInvertStroke ? (2.0f - UseStrength) : UseStrength;
+			// Ctrl shifts the multiplier from 'x' (raw attenuate, slider in [0,1])
+			// to '1 + x' (amplify, effective range [1,2]).
+			UseStrength = bInvertStroke ? (1.0f + UseStrength) : UseStrength;
 			break;
 		}
 	case EWeightEditOperation::Relax:
