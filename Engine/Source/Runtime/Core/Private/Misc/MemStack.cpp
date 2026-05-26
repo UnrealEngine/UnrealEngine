@@ -15,32 +15,10 @@ DECLARE_MEMORY_STAT(TEXT("MemStack Large Block"), STAT_MemStackLargeBLock,STATGR
 DECLARE_MEMORY_STAT(TEXT("PageAllocator Free"), STAT_PageAllocatorFree, STATGROUP_Memory);
 DECLARE_MEMORY_STAT(TEXT("PageAllocator Used"), STAT_PageAllocatorUsed, STATGROUP_Memory);
 
-FPageAllocator* FPageAllocator::Instance = nullptr;
-
-FPageAllocator::FPageAllocator()
-{
-	Instance = this;
-}
-
-FPageAllocator::~FPageAllocator()
-{
-	Instance = nullptr;
-}
-
 FPageAllocator& FPageAllocator::Get()
 {
-	if (LIKELY(Instance != nullptr))
-	{
-		return *Instance;
-	}
-
-	return Construct();
-}
-
-FORCENOINLINE FPageAllocator& FPageAllocator::Construct()
-{
-	static FPageAllocator PageAllocator;
-	return *Instance;
+	static FPageAllocator Allocator;
+	return Allocator;
 }
 
 #define USE_MEMSTACK_PURGATORY (0)
