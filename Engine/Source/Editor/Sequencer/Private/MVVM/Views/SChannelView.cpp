@@ -413,35 +413,9 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 FReply SChannelView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	// Drive the end of the transaction off the flag set on mouse down rather than re-checking the button/modifier state, which can diverge by the time the release arrives (e.g. user grabs a modifier mid-drag, or a different button's up event reaches us first) and would otherwise strand the transaction. See UE-381007.
-	if (bCreateKeyTransactionActive)
-	{
-		bCreateKeyTransactionActive = false;
+	EndCreateKeyTransactionIfActive();
 
-		TSharedPtr<FSequencer> Sequencer = LegacyGetSequencer();
-
-		// Snap keys on mouse up since we want to create keys at the exact mouse position (ie. to keep the newly created keys under the mouse 
-		// while dragging) but obey snapping rules if necessary
-		if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
-		{
-			Sequencer->SnapToFrame();
-
-			FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
-			for (FKeyHandle Key : Selection.KeySelection)
-			{
-				TSharedPtr<FChannelModel> Channel = Selection.KeySelection.GetModelForKey(Key);
-				if (Channel)
-				{
-					const FFrameNumber CurrentTime = Channel->GetKeyArea()->GetKeyTime(Key);
-					Sequencer->SetLocalTime(CurrentTime, ESnapTimeMode::STM_Interval);
-					break;
-				}
-			}
-		}
-		GEditor->EndTransaction();
-
-		// Return unhandled so that the EditTool can handle the mouse up based on the newly created keyframe and finish moving it
-		return FReply::Unhandled();
-	}
+	// Return unhandled so that the EditTool can handle the mouse up based on the newly created keyframe and finish moving it
 	return FReply::Unhandled();
 }
 
@@ -449,12 +423,46 @@ void SChannelView::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	SCompoundWidget::OnMouseLeave(MouseEvent);
 
+	EndCreateKeyTransactionIfActive();
+
 	TSharedPtr<STrackAreaView>      TrackAreaView = WeakTrackAreaView.Pin();
 	TSharedPtr<FTrackAreaViewModel> TrackArea     = TrackAreaView ? TrackAreaView->GetViewModel() : nullptr;
 	if (TrackArea)
 	{
 		TrackArea->SetHotspot(nullptr);
 	}
+}
+
+void SChannelView::EndCreateKeyTransactionIfActive()
+{
+	if (!bCreateKeyTransactionActive)
+	{
+		return;
+	}
+
+	bCreateKeyTransactionActive = false;
+
+	TSharedPtr<FSequencer> Sequencer = LegacyGetSequencer();
+
+	// Snap keys on mouse up since we want to create keys at the exact mouse position (ie. to keep the newly created keys under the mouse
+	// while dragging) but obey snapping rules if necessary
+	if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+	{
+		Sequencer->SnapToFrame();
+
+		FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
+		for (FKeyHandle Key : Selection.KeySelection)
+		{
+			TSharedPtr<FChannelModel> Channel = Selection.KeySelection.GetModelForKey(Key);
+			if (Channel)
+			{
+				const FFrameNumber CurrentTime = Channel->GetKeyArea()->GetKeyTime(Key);
+				Sequencer->SetLocalTime(CurrentTime, ESnapTimeMode::STM_Interval);
+				break;
+			}
+		}
+	}
+	GEditor->EndTransaction();
 }
 
 FReply SChannelView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
