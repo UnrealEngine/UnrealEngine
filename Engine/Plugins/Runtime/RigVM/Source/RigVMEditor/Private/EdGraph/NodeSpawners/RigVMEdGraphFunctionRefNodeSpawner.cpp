@@ -103,7 +103,19 @@ URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const F
 		MenuTooltip = FText::FromString(FString::Printf(Format, *MenuTooltip.ToString(), *PackagePathString));
 	}
 
-	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
+	// Bake the source asset's nicified display name into the search keywords so the
+	// function is findable by typing the library asset's user-facing name (e.g.
+	// "Standard Function Library" -> the StandardFunctionLibrary asset). 
+	const FString AssetDisplayName = FName::NameToDisplayString(InAssetData.AssetName.ToString(), false);
+	if (!AssetDisplayName.IsEmpty())
+	{
+		const FString ExistingKeywords = MenuKeywords.ToString();
+		MenuKeywords = ExistingKeywords.IsEmpty()
+			? FText::FromString(AssetDisplayName)
+			: FText::FromString(ExistingKeywords + TEXT(" ") + AssetDisplayName);
+	}
+
+	// add at least one character, so that PrimeDefaultUiSpec() doesn't
 	// attempt to query the template node
 	if (MenuKeywords.IsEmpty())
 	{
@@ -174,7 +186,18 @@ URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const F
 		MenuTooltip = FText::FromString(FString::Printf(Format, *MenuTooltip.ToString(), *ObjectPathString));
 	}
 
-	// add at least one character, so that PrimeDefaultUiSpec() doesn't 
+	// See sibling ctor for rationale: bake the source asset's nicified name into keywords
+	// so the runtime-asset menu path can find this entry via the library's display name.
+	const FString AssetDisplayName = FName::NameToDisplayString(InAssetData.AssetName.ToString(), false);
+	if (!AssetDisplayName.IsEmpty())
+	{
+		const FString ExistingKeywords = MenuKeywords.ToString();
+		MenuKeywords = ExistingKeywords.IsEmpty()
+			? FText::FromString(AssetDisplayName)
+			: FText::FromString(ExistingKeywords + TEXT(" ") + AssetDisplayName);
+	}
+
+	// add at least one character, so that PrimeDefaultUiSpec() doesn't
 	// attempt to query the template node
 	if (MenuKeywords.IsEmpty())
 	{

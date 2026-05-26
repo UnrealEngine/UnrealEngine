@@ -2623,7 +2623,10 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 	// Avoid slate crashing after pins get repopulated
 	for (UEdGraph* Graph : EdGraphsToRefresh)
 	{
-		Graph->NotifyGraphChanged();
+		if (IsValid(Graph))
+		{
+			Graph->NotifyGraphChanged();
+		}
 	}
 
 	for (FRigVMEditorAssetInterfacePtr RigVMBlueprint : BlueprintsToRefresh)

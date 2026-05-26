@@ -316,11 +316,16 @@ TSharedRef<FGraphActionListBuilderBase> SRigVMActionMenu::OnGetActionList()
 		
 		for (TSharedRef<URigVMEdGraphNodeSpawner>& NodeSpawner : NodeSpawners)
 		{
+			// Forward MenuKeywords as the 5th arg so it lands in FEdGraphSchemaAction::Keywords
+			// and gets parsed into FullSearchText. Without this, the runtime-asset menu path
+			// drops every spawner's keywords on the floor (the Blueprint-database path used
+			// for URigVMBlueprint preserves them via FRigVMActionMenuItem -> FBlueprintActionUiSpec).
 			TSharedPtr<FRigVMGraphSchemaAction_NewNode> NewNodeAction(new FRigVMGraphSchemaAction_NewNode(
 					NodeSpawner->GetMenuCategory(),
 					NodeSpawner->GetMenuName(),
 					NodeSpawner->GetMenuTooltip(),
-					0
+					0,
+					NodeSpawner->GetMenuKeywords()
 				));
 			NewNodeAction->NodeSpawner = NodeSpawner;
 
