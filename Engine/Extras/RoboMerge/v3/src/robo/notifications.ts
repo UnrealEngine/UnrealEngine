@@ -1029,7 +1029,7 @@ export class BotNotifications implements BotEventHandler {
 			this.updateMessagesAfterUnblock(info.cl, targetKey, '', messageStyle, messageText, newClDesc)
 			.then(success => {
 				if (!success) {
-					this.botNotificationsLogger.warn(`Conflict message not found to update (${info.blockedBranchName} -> ${targetKey} CL#${info.sourceCl})`)
+					this.botNotificationsLogger.error(`Conflict message not found to update (${info.blockedBranchName} -> ${targetKey} CL#${info.sourceCl})`)
 					const message = this.makeSlackChannelMessage('', messageText, messageStyle, makeClLink(info.cl), info.blockedBranchName, info.targetBranchName, info.author)
 					this.slackMessages!.postOrUpdate(info.cl, targetKey, message)
 				}
