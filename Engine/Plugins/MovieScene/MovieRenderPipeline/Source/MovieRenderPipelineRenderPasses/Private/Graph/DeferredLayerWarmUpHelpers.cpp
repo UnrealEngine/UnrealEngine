@@ -2,6 +2,7 @@
 
 #include "Graph/DeferredLayerWarmUpHelpers.h"
 
+#include "Animation/MeshDeformerInstance.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -33,6 +34,75 @@ namespace UE::MovieGraph::Private
 			{
 				InCVar->SetWithCurrentPriority(InPreviousValue, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
 			}
+		}
+
+		// This cvar is likely not needed in practice. However, the functionality that skips skeletal meshes with deformers was added late-release,
+		// and thus this is here as an escape hatch if needed. Doesn't need to persist to subsequent releases unless it proves useful.
+		static TAutoConsoleVariable<bool> CVarMoviePipelineLayerWarmUpSkipMeshDeformerMotionVectorClear(
+			TEXT("MoviePipeline.LayerWarmUp.SkipMeshDeformerMotionVectorClear"),
+			true,
+			TEXT("Skips USkinnedMeshComponent::ClearMotionVector() during layer warm-ups for mesh deformers that write deformed geometry buffers.\n")
+			TEXT(" 0 - Clear motion vectors on all skinned mesh components.\n")
+			TEXT(" 1 - Skip mesh-deformer components that write positions or tangents."),
+			ECVF_Default);
+
+		/** Resolves the LOD that will be used for render data queries on the component. */
+		int32 ResolveSkinnedMeshLOD(const USkinnedMeshComponent* InSkinnedMeshComponent)
+		{
+			if (!InSkinnedMeshComponent || InSkinnedMeshComponent->GetNumLODs() <= 0)
+			{
+				return INDEX_NONE;
+			}
+
+			const int32 MinLODIndex = InSkinnedMeshComponent->ComputeMinLOD();
+			const int32 MaxLODIndex = InSkinnedMeshComponent->GetNumLODs() - 1;
+			return FMath::Clamp(InSkinnedMeshComponent->GetPredictedLODLevel(), MinLODIndex, MaxLODIndex);
+		}
+
+		/**
+		 * Returns true when the component's resolved LOD uses a mesh deformer that writes deformed geometry.
+		 * Deformers that only provide auxiliary data are still safe to process through the standard skeletal path.
+		 */
+		bool HasGeometryOutputMeshDeformerForResolvedLOD(const USkinnedMeshComponent* InSkinnedMeshComponent, const int32 InLODIndex)
+		{
+			if (!InSkinnedMeshComponent || InLODIndex == INDEX_NONE)
+			{
+				return false;
+			}
+
+			const UMeshDeformerInstance* MeshDeformerInstance = InSkinnedMeshComponent->GetMeshDeformerInstanceForLOD(InLODIndex);
+			if (!MeshDeformerInstance)
+			{
+				return false;
+			}
+
+			const EMeshDeformerOutputBuffer OutputBuffers = MeshDeformerInstance->GetOutputBuffers();
+			return EnumHasAnyFlags(OutputBuffers, EMeshDeformerOutputBuffer::SkinnedMeshPosition | EMeshDeformerOutputBuffer::SkinnedMeshTangents);
+		}
+
+		/**
+		 * Returns whether layer warm-up should call ClearMotionVector() on this component.
+		 * Standard skinned meshes need the clear to prevent stale previous-bone data from leaking across render layers.
+		 * Mesh deformers that write positions/tangents are skipped because their final geometry comes from separately
+		 * managed deformer output buffers; forcing skeletal bone-buffer revision aliasing during same-engine-frame
+		 * warm-ups can leave those deformed outputs invalid for the render.
+		 */
+		bool ShouldClearSkinnedMotionVector(const USkinnedMeshComponent* InSkinnedMeshComponent)
+		{
+			if (!InSkinnedMeshComponent)
+			{
+				return false;
+			}
+
+			const int32 LODIndex = ResolveSkinnedMeshLOD(InSkinnedMeshComponent);
+			const bool bHasGeometryOutputMeshDeformerForLOD = HasGeometryOutputMeshDeformerForResolvedLOD(InSkinnedMeshComponent, LODIndex);
+
+			if (bHasGeometryOutputMeshDeformerForLOD && CVarMoviePipelineLayerWarmUpSkipMeshDeformerMotionVectorClear.GetValueOnGameThread())
+			{
+				return false;
+			}
+
+			return true;
 		}
 	}
 
@@ -134,6 +204,12 @@ namespace UE::MovieGraph::Private
 		// TSR/TAA history during the warm-up convergence window and can bleed into the actual output frame.
 		// ClearMotionVector() resets the bone revision counter so the GPU binds the current bone buffer to both
 		// the current and previous slots, yielding zero velocity for the next render and breaking the stale-delta chain.
+		// Mesh deformers that write positions/tangents are skipped because their final geometry comes from separately
+		// managed deformer output buffers; forcing skeletal bone-buffer motion-vector clears during same-engine-frame
+		// layer warm-ups can invalidate that path.
+		//
+		// Note that clearing motion vectors here can result in no motion blur for the skeletal mesh. Temporal sampling
+		// may be required to restore motion blur if layer warm-ups are used.
 		TInlineComponentArray<USkinnedMeshComponent*> SkinnedMeshes;
 		for (TActorIterator<AActor> ActorIt(InWorld); ActorIt; ++ActorIt)
 		{
@@ -141,7 +217,10 @@ namespace UE::MovieGraph::Private
 
 			for (USkinnedMeshComponent* SkinnedMeshComponent : SkinnedMeshes)
 			{
-				SkinnedMeshComponent->ClearMotionVector();
+				if (ShouldClearSkinnedMotionVector(SkinnedMeshComponent))
+				{
+					SkinnedMeshComponent->ClearMotionVector();
+				}
 			}
 		}
 
