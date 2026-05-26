@@ -69,7 +69,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0xF40E813D, 0x4EFA12A3, 0x7939D59B, 0xBEAC2EC8);
+static FGuid const GMaterialIRTranslationDDCVersion(0x67B25F2B, 0x674A414C, 0x83D5656B, 0x7B72A287);
 
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");

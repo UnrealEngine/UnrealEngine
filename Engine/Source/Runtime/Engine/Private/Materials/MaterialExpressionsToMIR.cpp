@@ -6166,13 +6166,17 @@ void UMaterialExpressionMainDirectionalLight::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)
 {
-	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 3);
+	// Compatibility profile: legacy silently drops unconnected nodes instead of erroring.
+	FValueRef SourceValue = Em.IsCompatibilityProfile() ? Em.TryInput(&Input) : Em.Input(&Input);
+	FValueRef InputValue = Em.CastToFloat(SourceValue, 3);
 	Em.SetCustomOutputs(TEXTVIEW("MotionVectorWorldOffsetOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
 void UMaterialExpressionTemporalResponsivenessOutput::Build(MIR::FEmitter& Em)
 {
-	FValueRef InputValue = Em.CastToFloat(Em.Input(&Input), 1);
+	// Compatibility profile: legacy silently drops unconnected nodes instead of erroring.
+	FValueRef SourceValue = Em.IsCompatibilityProfile() ? Em.TryInput(&Input) : Em.Input(&Input);
+	FValueRef InputValue = Em.CastToFloat(SourceValue, 1);
 	Em.SetCustomOutputs(TEXTVIEW("TemporalResponsivenessOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
