@@ -966,9 +966,13 @@ UEdGraphNode* URigVMEdGraph::FindNodeForModelNodeName(const FName& InModelNodeNa
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if(UEdGraphNode** MappedNode = ModelNodePathToEdNode.Find(InModelNodeName))
+	if(TWeakObjectPtr<UEdGraphNode>* MappedNode = ModelNodePathToEdNode.Find(InModelNodeName))
 	{
-		return *MappedNode;
+		if(UEdGraphNode* CachedNode = MappedNode->Get())
+		{
+			return CachedNode;
+		}
+		ModelNodePathToEdNode.Remove(InModelNodeName);
 	}
 	
 	const FString InModelNodePath = InModelNodeName.ToString();
