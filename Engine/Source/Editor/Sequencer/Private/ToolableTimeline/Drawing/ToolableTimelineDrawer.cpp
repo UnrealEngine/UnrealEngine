@@ -762,14 +762,14 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	}
 
 	// Determine scrub text color
-	const bool bValidScrubPosition = (TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid);
+	const TArray<FMovieSceneSequenceID> ParentChain = TimeSliderArgs.ScrubPositionParentChain.Get();
+	const bool bValidScrubPosition = TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid
+		&& ParentChain.Contains(TimeSliderArgs.ScrubPositionParent.Get())
+		&& TimeSliderArgs.ScrubPositionParent.Get() != Sequencer->GetFocusedTemplateID()
+		&& TimeSliderArgs.ScrubPositionText.IsSet();
 
 	FLinearColor ScrubTextColorToDraw = TimelineSettings.Settings.ScrubTextColor;
-	if (bValidScrubPosition)
-	{
-		ScrubTextColorToDraw = FLinearColor::Yellow;
-	}
-	else if (!bIsEvaluating)
+	if (!bIsEvaluating)
 	{
 		ScrubTextColorToDraw = TimelineSettings.Settings.NonEvaluatingScrubTextColor;
 	}
@@ -853,23 +853,67 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 		return FontMeasureService->Measure(InText, TickFrameFont);
 	};
 
-	auto GetFrameString = [&Sequencer, &TimeSliderArgs, &ScrubFrame]() -> FString
+	auto GetLocalFrameString = [&Sequencer, &ScrubFrame]() -> FString
 	{
-		FString FrameString;
-
-		if (TimeSliderArgs.ScrubPositionText.IsSet())
-		{
-			FrameString = Utils::CleanTickFrameString(*Sequencer
-				, TimeSliderArgs.ScrubPositionText.Get(), /*bInRemoveLeadingZeros=*/true, false);
-		}
-		else
-		{
-			FrameString = Utils::TickFrameToString(*Sequencer
-				, ScrubFrame.Value, /*bInRemoveLeadingZeros=*/true, false);
-		}
-
-		return FrameString;
+		return Utils::TickFrameToString(*Sequencer, ScrubFrame.Value, /*bInRemoveLeadingZeros=*/true, false);
 	};
+
+	auto GetParentFrameString = [&Sequencer, &TimeSliderArgs, bValidScrubPosition]() -> FString
+	{
+		if (!bValidScrubPosition)
+		{
+			return FString();
+		}
+		const FString TickFrameString = Utils::CleanTickFrameString(*Sequencer
+			, TimeSliderArgs.ScrubPositionText.Get(), /*bInRemoveLeadingZeros=*/true, false);
+		return FString::Printf(TEXT("%s :"), *TickFrameString);
+	};
+
+	auto DrawFrameText = [&MouseDrawInput, &TickFrameFont, &ScrubTextColorToDraw](
+		const FVector2D& InTextOffset,
+		int32 InLayerId,
+		const FString& InParentFrameString,
+		const FVector2D& InParentTextSize,
+		const FVector2D& InSpaceTextSize,
+		const FString& InLocalFrameString,
+		const FVector2D& InLocalTextSize)
+	{
+		FVector2D TextOffset = InTextOffset;
+
+		if (!InParentFrameString.IsEmpty())
+		{
+			FSlateDrawElement::MakeText(
+				MouseDrawInput.DrawElements,
+				InLayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(InParentTextSize, FSlateLayoutTransform(TextOffset)),
+				InParentFrameString,
+				TickFrameFont,
+				MouseDrawInput.DrawEffects,
+				FLinearColor::Yellow
+			);
+
+			TextOffset.X += InParentTextSize.X + InSpaceTextSize.X;
+		}
+
+		FSlateDrawElement::MakeText(
+			MouseDrawInput.DrawElements,
+			InLayerId,
+			MouseDrawInput.Geometry.ToPaintGeometry(InLocalTextSize, FSlateLayoutTransform(TextOffset)),
+			InLocalFrameString,
+			TickFrameFont,
+			MouseDrawInput.DrawEffects,
+			ScrubTextColorToDraw
+		);
+	};
+
+	const FString LocalFrameString = GetLocalFrameString();
+	const FString ParentFrameString = GetParentFrameString();
+	const FVector2D LocalTextSize = MeasureText(LocalFrameString);
+	const FVector2D ParentTextSize = ParentFrameString.IsEmpty() ? FVector2D::ZeroVector : MeasureText(ParentFrameString);
+	const FVector2D SpaceTextSize = ParentFrameString.IsEmpty() ? FVector2D::ZeroVector : MeasureText(TEXT(" "));
+	const FVector2D TextSize = ParentFrameString.IsEmpty()
+		? LocalTextSize
+		: FVector2D(ParentTextSize.X + SpaceTextSize.X + LocalTextSize.X, FMath::Max(ParentTextSize.Y, LocalTextSize.Y));
 
 	// Draw current scrub time and handle
 	switch (TimelineSettings.Settings.ScrubHeadStyle)
@@ -877,9 +921,6 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 	default:
 	case EToolableTimelineScrubHeadStyle::NewCenteredBlock:
 		{
-			const FString FrameString = GetFrameString();
-			const FVector2D TextSize = MeasureText(FrameString);
-
 			// Center the text on the scrub handle
 			const float HandleCenter = (HandleStart + HandleEnd) * 0.5f;
 			const float TickSize = CalculateTickSize(MouseDrawInput);
@@ -916,15 +957,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 				ScrubColorToDraw
 			);
 
-			FSlateDrawElement::MakeText(
-				MouseDrawInput.DrawElements,
-				MouseDrawInput.IncrementDrawLayer().LayerId,
-				MouseDrawInput.Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(NormalTextOffset)), 
-				FrameString, 
-				TickFrameFont,
-				MouseDrawInput.DrawEffects,
-				ScrubTextColorToDraw
-			);
+			DrawFrameText(NormalTextOffset, MouseDrawInput.IncrementDrawLayer().LayerId, ParentFrameString, ParentTextSize, SpaceTextSize, LocalFrameString, LocalTextSize);
 		}
 		break;
 
@@ -949,9 +982,6 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 
 	case EToolableTimelineScrubHeadStyle::OldTextOnly:
 		{
-			const FString FrameString = GetFrameString();
-			const FVector2D TextSize = MeasureText(FrameString);
-
 			// Flip the text position if getting near the end of the view range
 			const double DistanceFromRight = MouseDrawInput.Geometry.GetLocalSize().X - HandleEnd;
 			const double TextSizePlusPad = (TextSize.X + 14.0) - Constants::ScrubTextPad.X;
@@ -976,15 +1006,7 @@ int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
 				break;
 			}
 
-			FSlateDrawElement::MakeText(
-				MouseDrawInput.DrawElements,
-				MouseDrawInput.IncrementDrawLayer().LayerId,
-				MouseDrawInput.Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(NormalTextOffset)), 
-				FrameString, 
-				TickFrameFont,
-				MouseDrawInput.DrawEffects,
-				ScrubTextColorToDraw
-			);
+			DrawFrameText(NormalTextOffset, MouseDrawInput.IncrementDrawLayer().LayerId, ParentFrameString, ParentTextSize, SpaceTextSize, LocalFrameString, LocalTextSize);
 		}
 		break;
 	}
