@@ -81,6 +81,18 @@ TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecute
 	return NodeToStacksInWhichNodeExecuted;
 }
 
+TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData> FPCGGraphExecutionInspection::GetExecutedNodeStacks(const UPCGNode* InNode) const
+{
+	TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData> ExecutedStacks;
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	if (const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* FoundStacks = NodeToStacksInWhichNodeExecuted.Find(InNode))
+	{
+		ExecutedStacks = *FoundStacks;
+	}
+
+	return ExecutedStacks;
+}
+
 void FPCGGraphExecutionInspection::ForEachExecutedNodeStack(TFunctionRef<bool(const UPCGNode*, const TSet<FNodeExecutedNotificationData>&)> Callback) const
 {
 	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
@@ -93,6 +105,15 @@ void FPCGGraphExecutionInspection::ForEachExecutedNodeStack(TFunctionRef<bool(co
 				break;
 			}
 		}
+	}
+}
+
+void FPCGGraphExecutionInspection::ForEachExecutedNodeStack(const UPCGNode* InNode, TFunctionRef<void(const TSet<FNodeExecutedNotificationData>&)> Callback) const
+{
+	PCG::TSharedScopeLock ReadLock(NodeToStacksInWhichNodeExecutedLock);
+	if (const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* FoundStacks = NodeToStacksInWhichNodeExecuted.Find(InNode))
+	{
+		Callback(*FoundStacks);
 	}
 }
 

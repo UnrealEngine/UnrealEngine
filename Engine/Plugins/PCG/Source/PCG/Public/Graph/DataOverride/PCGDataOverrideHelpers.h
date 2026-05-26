@@ -30,7 +30,7 @@ namespace PCG::DataOverride
 		PCG_API FXxHash64 ComputePinOverrideKey(FXxHash64 NodeKey, FName PinLabel);
 
 		/** Returns the pins that carry override data for the given node (input or output, depending on the element's override phase). */
-		PCG_API TArray<TObjectPtr<UPCGPin>> GetOverridePins(const UPCGNode* InNode);
+		PCG_API const TArray<TObjectPtr<UPCGPin>>* GetOverridePins(const UPCGNode* InNode);
 
 #if WITH_EDITOR
 		/** Returns every storage key (pin-level and node-level) that could host overrides for the node across executed stacks. */

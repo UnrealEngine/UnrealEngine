@@ -73,14 +73,18 @@ void FPCGEditorInspectionDataManager::SetStackBeingInspected(const FPCGStack& Fu
 	PCGSourceBeingInspected = NewSource;
 
 	StackBeingInspected = FullStack;
-	OnInspectedStackChangedDelegate.Broadcast(StackBeingInspected);
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditor::SetStackBeingInspected::BroadcastStackBeingInspected);
+		OnInspectedStackChangedDelegate.Broadcast(StackBeingInspected);
+	}	
 }
 
 void FPCGEditorInspectionDataManager::OnSourceGenerated(IPCGGraphExecutionSource* InSource) const
 {
 	if (InSource == GetPCGSourceBeingInspected())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditor::SetStackBeingInspected::BroadcastStackBeingInspected);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGEditor::OnSourceGenerated::BroadcastStackBeingInspected);
 		OnInspectedStackChangedDelegate.Broadcast(StackBeingInspected);
 	}
 }
