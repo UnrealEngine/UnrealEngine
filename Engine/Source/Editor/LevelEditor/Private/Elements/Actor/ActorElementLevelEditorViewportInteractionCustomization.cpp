@@ -14,6 +14,7 @@
 #include "ActorGroupingUtils.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "LevelEditorViewport.h"
+#include "Misc/ScopeExit.h"
 
 void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulationStarted(const TTypedElement<ITypedElementWorldInterface>& InElementWorldHandle, const UE::Widget::EWidgetMode InWidgetMode)
 {
@@ -94,9 +95,11 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 		return;
 	}
 
+	// Balance the unconditional Begin from GizmoManipulationStarted, even for click-only interactions.
+	ON_SCOPE_EXIT { GEditor->BroadcastEndObjectMovement(*Actor); };
+
 	if (InManipulationType != ETypedElementViewportInteractionGizmoManipulationType::Drag)
 	{
-		// Don't trigger an update if nothing actually moved, to preserve the old gizmo behavior
 		return;
 	}
 
@@ -116,7 +119,6 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 	}
 
 	Actor->PostEditMove(true);
-	GEditor->BroadcastEndObjectMovement(*Actor);
 }
 
 void FActorElementLevelEditorViewportInteractionCustomization::PostGizmoManipulationStopped(TArrayView<const FTypedElementHandle> InElementHandles, const UE::Widget::EWidgetMode InWidgetMode)
