@@ -130,6 +130,12 @@ void AddSkinUpdatePass(
 		Parameters->PrevDeformedPositions = GraphBuilder.CreateUAV(OutPrevDeformedPositionBuffer, PF_R32_FLOAT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
+	// Set dummy tangent if not available and not used by the shaders
+	if (!Parameters->bWriteTangent && Parameters->RestTangents == nullptr)
+	{
+		Parameters->RestTangents = Parameters->RestPositions;
+	}
+
 	FSkinUpdateCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FSkinUpdateCS::FUnlimitedBoneInfluence>(SkinWeight->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::UnlimitedBoneInfluence);
 	PermutationVector.Set<FSkinUpdateCS::FUseExtraInfluence>(SkinWeight->GetMaxBoneInfluences() > MAX_INFLUENCES_PER_STREAM);
