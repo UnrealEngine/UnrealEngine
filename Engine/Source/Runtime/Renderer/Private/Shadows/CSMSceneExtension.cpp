@@ -116,6 +116,48 @@ void FCSMSceneExtension::SetPreviousDynamicCascadeMask(FLightSceneId LightId, in
 	PreviousDynamicCascadeMaskPerLight.FindOrAdd(LightId) = Mask;
 }
 
+const FShadowDepthCaptureView* FCSMSceneExtension::GetCapturedView(FLightSceneId LightId) const
+{
+	if (const FShadowDepthCaptureState* State = CapturedViewStatePerLight.Find(LightId))
+	{
+		return State->CapturedView.IsSet() ? &State->CapturedView.GetValue() : nullptr;
+	}
+	return nullptr;
+}
+
+bool FCSMSceneExtension::IsShadowDepthFrozen(FLightSceneId LightId) const
+{
+	if (const FShadowDepthCaptureState* State = CapturedViewStatePerLight.Find(LightId))
+	{
+		return State->bShadowDepthFrozen;
+	}
+	return false;
+}
+
+void FCSMSceneExtension::SetCapturedView(FLightSceneId LightId, const FShadowDepthCaptureView& View) const
+{
+	FShadowDepthCaptureState& State = CapturedViewStatePerLight.FindOrAdd(LightId);
+	State.CapturedView = View;
+	State.bShadowDepthFrozen = false;
+}
+
+void FCSMSceneExtension::ClearCapturedView(FLightSceneId LightId) const
+{
+	CapturedViewStatePerLight.Remove(LightId);
+}
+
+void FCSMSceneExtension::NotifyCSMDepthRendered(FLightSceneId LightId) const
+{
+	if (FShadowDepthCaptureState* State = CapturedViewStatePerLight.Find(LightId))
+	{
+		if (State->CapturedView.IsSet())
+		{
+			State->CapturedView.Reset();
+			State->bShadowDepthFrozen = true;
+		}
+	}
+}
+
 void FCSMSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
 {
 	// Invalidate cached shadows whenever a shadow-casting primitive is removed
@@ -165,5 +207,6 @@ void FCSMSceneExtension::FUpdater::PreLightsUpdate(FRDGBuilder& GraphBuilder, co
 		CSMScene.CachedShadowMaps.Remove(LightId);
 		CSMScene.CSMDepthReuseData.Remove(LightId);
 		CSMScene.PreviousDynamicCascadeMaskPerLight.Remove(LightId);
+		CSMScene.CapturedViewStatePerLight.Remove(LightId);
 	}
 }

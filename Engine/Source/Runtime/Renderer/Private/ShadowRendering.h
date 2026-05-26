@@ -1846,3 +1846,16 @@ struct FCompareFProjectedShadowInfoBySplitIndex
 };
 
 bool IsSceneCaptureCubeShareCascadesEnabled(EShaderPlatform Platform);
+
+
+uint32 GetNumViewDependentWholeSceneShadows(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, bool bPrecomputedLightingIsValid);
+
+bool GetViewDependentWholeSceneProjectedShadowInitializer(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FWholeSceneProjectedShadowInitializer& OutInitializer);
+
+FSphere GetShadowSplitBounds(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, int32 InCascadeIndex, bool bPrecomputedLightingIsValid, FShadowCascadeSettings* OutCascadeSettings);
+
+FSphere GetShadowSplitBoundsDepthRange(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, FVector ViewOrigin, float SplitNear, float SplitFar, FShadowCascadeSettings* OutCascadeSettings);
+
+FVector2D GetDirectionalLightDistanceFadeParameters(const FLightSceneInfo& LightSceneInfo, ERHIFeatureLevel::Type InFeatureLevel, bool bPrecomputedLightingIsValid, int32 MaxNearCascades);
+
+float GetMaxShadowReceiverDistance(const FLightSceneInfo& LightSceneInfo, const FSceneView& View, bool bPrecomputedLightingIsValid);

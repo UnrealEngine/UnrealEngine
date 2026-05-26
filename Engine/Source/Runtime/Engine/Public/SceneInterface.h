@@ -76,6 +76,7 @@ struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
 struct FLightSceneDesc;
 struct FPrimitiveUniformShaderParametersBuilder;
+struct FShadowDepthCaptureView;
 
 enum EBasePassDrawListType
 {
@@ -365,6 +366,10 @@ public:
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) = 0;
 
 	virtual void UpdateLightProxy(ULightComponent* Light, TFunction<void(FLightSceneProxy*)>&& Func) = 0;
+
+	/** Game-thread entry that enqueues a render command writing the CSM shadow-depth freeze override. Default no-op for non-FScene implementations. */
+	virtual void SetShadowDepthCaptureView(ULightComponent* Light, const FShadowDepthCaptureView& View) {}
+	virtual void ClearShadowDepthCaptureView(ULightComponent* Light) {}
 
 	/** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVisibility(const class FPrecomputedVisibilityHandler* PrecomputedVisibilityHandler) {}
