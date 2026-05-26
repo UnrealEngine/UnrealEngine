@@ -7,64 +7,6 @@ namespace Chaos
 {
 	class FPBDConstraintContainer;
 
-#if CSV_PROFILER_STATS
-	#define CSV_CUSTOM_STAT_ISLANDGROUP_HELPER(Stat) CSV_CUSTOM_STAT(PhysicsVerbose, Stat, Stats[Stat] * 1000.0, ECsvCustomStatOp::Set);
-	#define CSV_SCOPED_ISLANDGROUP_TIMING_STAT(Stat, ThreadIndex) FScopedDurationTimer Timer_##Stat(GetThreadStatAccumulator(ThreadIndex, FIslandGroupStats::Stat))
-
-	/**
-	* Accumulate various stats per thread for later aggregation into a global cost.
-	* Using aligned to avoid false sharing during perf capture
-	*/
-	struct alignas(64) FIslandGroupStats
-	{
-		enum EPerIslandStat
-		{
-			/** Any stat added to this enum must be added to ReportStats. Can use inl if it's a problem, but seems fine to just copy paste here*/
-			PerIslandSolve_GatherTotalSerialized,
-			PerIslandSolve_ApplyTotalSerialized,
-			PerIslandSolve_ApplyPushOutTotalSerialized,
-			PerIslandSolve_ApplyProjectionTotalSerialized,
-			PerIslandSolve_ScatterTotalSerialized,
-			NumStats
-		};
-
-		void ReportStats() const
-		{
-			CSV_CUSTOM_STAT_ISLANDGROUP_HELPER(PerIslandSolve_GatherTotalSerialized);
-			CSV_CUSTOM_STAT_ISLANDGROUP_HELPER(PerIslandSolve_ApplyTotalSerialized);
-			CSV_CUSTOM_STAT_ISLANDGROUP_HELPER(PerIslandSolve_ApplyPushOutTotalSerialized);
-			CSV_CUSTOM_STAT_ISLANDGROUP_HELPER(PerIslandSolve_ApplyProjectionTotalSerialized);
-			CSV_CUSTOM_STAT_ISLANDGROUP_HELPER(PerIslandSolve_ScatterTotalSerialized);
-		}
-
-		FIslandGroupStats()
-		{
-			for (double& Stat : Stats) { Stat = 0.0; }
-		}
-
-		static FIslandGroupStats Flatten(const TArray<FIslandGroupStats>& PerGroupStats)
-		{
-			FIslandGroupStats Flat;
-			for (const FIslandGroupStats& GroupStats : PerGroupStats)
-			{
-				for (int32 Stat = 0; Stat < NumStats; ++Stat)
-				{
-					Flat.Stats[Stat] += GroupStats.Stats[Stat];
-				}
-			}
-
-			return Flat;
-		}
-
-		double Stats[EPerIslandStat::NumStats];
-	};
-
-#else // !CSV_PROFILER_STATS
-	
-	#define CSV_SCOPED_ISLANDGROUP_TIMING_STAT(Stat, ThreadIndex)
-
-#endif
-
 	namespace Private
 	{
 
@@ -193,18 +135,6 @@ namespace Chaos
 			int32 TargetNumBodiesPerTask;
 			int32 TargetNumConstraintsPerTask;
 			FIterationSettings Iterations;
-
-	#if CSV_PROFILER_STATS
-			double& GetThreadStatAccumulator(const int32 ThreadIndex, const FIslandGroupStats::EPerIslandStat StatId)
-			{
-				if (!GroupStats.IsValidIndex(ThreadIndex))
-				{
-					GroupStats.SetNum(ThreadIndex + 1);
-				}
-				return GroupStats[ThreadIndex].Stats[StatId];
-			}
-			TArray<FIslandGroupStats> GroupStats;
-	#endif
 		};
 
 	}	// namespace Private

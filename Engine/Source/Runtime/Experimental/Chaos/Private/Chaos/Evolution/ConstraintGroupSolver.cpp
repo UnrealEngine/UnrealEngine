@@ -93,6 +93,7 @@ namespace Chaos
 		{
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddConstraints);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_AddConstraints);
 				AddConstraintsImpl();
 			}
 
@@ -103,11 +104,13 @@ namespace Chaos
 					if (CVars::Chaos_SolverPartitionManager_Partitioning)
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_PrepareSolverPartitions);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_PrepareSolverPartitions);
 						MaxSerialBatches = FMath::Max(MaxSerialBatches, ConstraintContainerSolvers[ContainerIndex]->PrepareSolverPartitions());
 					}
 
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddBodies);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_AddBodies);
 						ConstraintContainerSolvers[ContainerIndex]->AddBodies(SolverBodyContainer);
 					}
 
@@ -264,6 +267,7 @@ namespace Chaos
 						[UpdateSolverBodies, Dt, BatchStartIndex, BatchEndIndex]()
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_UpdateSolverBodies);
+							CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_UpdateSolverBodiesSum);
 							UpdateSolverBodies(Dt, BatchStartIndex, BatchEndIndex);
 						},
 						ConstraintSolvePrerequisites.Last(),
@@ -307,6 +311,7 @@ namespace Chaos
 								[ApplyConstraints, ContainerIndex, Dt, It, NumIts, NumConstraints]()
 								{
 									QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraints);
+									CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsSum);
 									ApplyConstraints(ContainerIndex, Dt, It, NumIts, 0, NumConstraints);
 								},
 								ConstraintSolvePrerequisites.Last(),
@@ -358,6 +363,7 @@ namespace Chaos
 											[ApplyConstraints, ContainerIndex, Dt, It, NumIts, ParallelStartIndex, ParallelEndIndex]()
 											{
 												QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraints);
+												CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsSum);
 												ApplyConstraints(ContainerIndex, Dt, It, NumIts, ParallelStartIndex, ParallelEndIndex);
 											},
 											ConstraintSolvePrerequisites.Last(),

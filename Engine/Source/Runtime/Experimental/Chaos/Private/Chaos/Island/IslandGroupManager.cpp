@@ -11,6 +11,7 @@ DECLARE_CYCLE_STAT(TEXT("Chaos::SolveConstraints"), STAT_SolveConstraints, STATG
 
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Gather"), STAT_Evolution_Gather, STATGROUP_ChaosConstraintSolver);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Scatter"), STAT_Evolution_Scatter, STATGROUP_ChaosConstraintSolver);
+DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraints"), STAT_Evolution_ApplyConstraints, STATGROUP_ChaosConstraintSolver);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraintsPhase1"), STAT_Evolution_ApplyConstraintsPhase1, STATGROUP_ChaosConstraintSolver);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraintsPhase2"), STAT_Evolution_ApplyConstraintsPhase2, STATGROUP_ChaosConstraintSolver);
 DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::ApplyConstraintsPhase3"), STAT_Evolution_ApplyConstraintsPhase3, STATGROUP_ChaosConstraintSolver);
@@ -258,25 +259,27 @@ namespace Chaos
 
 		void FPBDIslandGroupManager::SolveGroupConstraintsSerial(int32 GroupIndex, const FReal Dt)
 		{
+			CSV_SCOPED_TIMING_STAT(Chaos, ApplyConstraints);
+
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
+
 			{
-				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase1);
-				CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyTotalSerialized, GroupIndex);
+				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase1); 
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsPhase1);
 
 				IslandGroup->PreApplyPositionConstraints(Dt);
 				IslandGroup->ApplyPositionConstraints(Dt);
 			}
 			{
 				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase2);
-				CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyPushOutTotalSerialized, GroupIndex);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsPhase2);
 
 				IslandGroup->PreApplyVelocityConstraints(Dt);
 				IslandGroup->ApplyVelocityConstraints(Dt);
 			}
 			{
 				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsPhase3);
-				CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ApplyProjectionTotalSerialized, GroupIndex);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, ApplyConstraints_ApplyConstraintsPhase3);
 
 				IslandGroup->PreApplyProjectionConstraints(Dt);
 				IslandGroup->ApplyProjectionConstraints(Dt);
@@ -285,8 +288,6 @@ namespace Chaos
 
 		void FPBDIslandGroupManager::SolveGroupConstraintsParallelCalledFromTask(int32 GroupIndex, const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
-
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 			const TArray<UE::Tasks::FTask>& FinalTasks = IslandGroup->ApplyConstraintsParallelTasks(Dt);
 			
@@ -299,8 +300,6 @@ namespace Chaos
 
 		void FPBDIslandGroupManager::SolveGroupConstraintsParallelNotCalledFromTask(int32 GroupIndex, const FReal Dt)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraintsAllPhases);
-
 			FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 			const TArray<UE::Tasks::FTask>& FinalTasks = IslandGroup->ApplyConstraintsParallelTasks(Dt);
 
@@ -350,20 +349,46 @@ namespace Chaos
 
 				{
 					SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather);
-					CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_GatherTotalSerialized, GroupIndex);
+					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_Gather);
+					{
+						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Prepare);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherPrepare);
+						IslandGroup->AddConstraintsAndBodies();
+					}
 
-					IslandGroup->AddConstraintsAndBodies();
-					IslandGroup->GatherBodies(Dt, 0, IslandGroup->GetNumSolverBodies());
-					IslandGroup->GatherConstraints(Dt, 0, IslandGroup->GetNumSolverConstraints());
+					{
+						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherBodies);
+						IslandGroup->GatherBodies(Dt, 0, IslandGroup->GetNumSolverBodies());
+					}
+
+					{
+						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherConstraints);
+						IslandGroup->GatherConstraints(Dt, 0, IslandGroup->GetNumSolverConstraints());
+					}
 				}
 
-				SolveGroupConstraintsNotCalledFromTask(GroupIndex, Dt);
+				{
+					SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraints);
+					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ApplyConstraints);
+					SolveGroupConstraintsNotCalledFromTask(GroupIndex, Dt);
+				}
 
 				{
 					SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter);
-					CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ScatterTotalSerialized, GroupIndex);
-					IslandGroup->ScatterConstraints(Dt);
-					IslandGroup->ScatterBodies(Dt);
+					CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_Scatter);
+					{
+						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterConstraints);
+						IslandGroup->ScatterConstraints(Dt);
+					}
+
+					{
+						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterBodies);
+						IslandGroup->ScatterBodies(Dt);
+					}
 				}
 			}
 		}
@@ -376,14 +401,15 @@ namespace Chaos
 			TArray<FIslandGroupRange> ConstraintRanges;
 
 			{
-				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Gather);
+				SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_Gather);
 
 				// Add all the bodies and constraints to the groups in the required order
 				PhysicsParallelFor(NumActiveGroups,
 					[this](const int32 GroupIndex)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Prepare);
-						CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_GatherTotalSerialized, GroupIndex);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherPrepare);
 
 						FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
 						IslandGroup->AddConstraintsAndBodies();
@@ -398,7 +424,7 @@ namespace Chaos
 					[this, &BodyRanges, Dt](const int32 RangeIndex)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
-						CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_GatherTotalSerialized, RangeIndex);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherBodies);
 
 						FIslandGroupRange& Range = BodyRanges[RangeIndex];
 						Range.IslandGroup->GatherBodies(Dt, Range.BeginIndex, Range.EndIndex);
@@ -409,31 +435,36 @@ namespace Chaos
 					[this, &ConstraintRanges, Dt](const int32 RangeIndex)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
-						CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_GatherTotalSerialized, RangeIndex);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherConstraints);
 
 						FIslandGroupRange& Range = ConstraintRanges[RangeIndex];
 						Range.IslandGroup->GatherConstraints(Dt, Range.BeginIndex, Range.EndIndex);
 					});
 			}
 		
-			// Solve all the constraints, each group in parallel
-			PhysicsParallelFor(NumActiveGroups,
-				[this, Dt](const int32 GroupIndex)
-				{
-					FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
+			{
+				SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraints);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ApplyConstraints);
 
-					SolveGroupConstraintsNotCalledFromTask(GroupIndex, Dt);
-				});
+				// Solve all the constraints, each group in parallel
+				PhysicsParallelFor(NumActiveGroups,
+					[this, Dt](const int32 GroupIndex)
+					{
+						FPBDIslandConstraintGroupSolver* IslandGroup = GetGroup(GroupIndex);
+						SolveGroupConstraintsNotCalledFromTask(GroupIndex, Dt);
+					});
+			}
 
 			{
 				SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter);
+				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_Scatter);
 
 				// Scatter constraints using all worker threads
 				PhysicsParallelFor(ConstraintRanges.Num(),
 					[this, &ConstraintRanges, Dt](const int32 RangeIndex)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
-						CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ScatterTotalSerialized, RangeIndex);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterConstraints);
 
 						FIslandGroupRange& Range = ConstraintRanges[RangeIndex];
 						Range.IslandGroup->ScatterConstraints(Dt, Range.BeginIndex, Range.EndIndex);
@@ -444,7 +475,7 @@ namespace Chaos
 					[this, &BodyRanges, Dt](const int32 RangeIndex)
 					{
 						SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
-						CSV_SCOPED_ISLANDGROUP_TIMING_STAT(PerIslandSolve_ScatterTotalSerialized, RangeIndex);
+						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterBodies);
 
 						FIslandGroupRange& Range = BodyRanges[RangeIndex];
 						Range.IslandGroup->ScatterBodies(Dt, Range.BeginIndex, Range.EndIndex);
@@ -505,6 +536,7 @@ namespace Chaos
 						// Add bodies and constraints to the solvers but do no real work. Cannot be further parallelized.
 						{
 							SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Prepare);
+							CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherPrepare);
 							IslandGroup->AddConstraintsAndBodies();
 						}
 
@@ -523,7 +555,7 @@ namespace Chaos
 							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex) 
 							{
 								SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Bodies);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Gather);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherBodies);
 								IslandGroup->GatherBodies(Dt, BeginIndex, EndIndex);
 							}, 
 							NumBodyGatherTasks, 
@@ -541,7 +573,7 @@ namespace Chaos
 							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 							{
 								SCOPE_CYCLE_COUNTER(STAT_Evolution_Gather_Constraints);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Gather);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_GatherConstraints);
 								IslandGroup->GatherConstraints(Dt, BeginIndex, EndIndex);
 							},
 							NumConstraintGatherTasks,
@@ -556,6 +588,8 @@ namespace Chaos
 						UE::Tasks::FTask SolveTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 							[this, GroupIndex, Dt]()
 							{
+								SCOPE_CYCLE_COUNTER(STAT_Evolution_ApplyConstraints);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ApplyConstraints);
 								SolveGroupConstraintsCalledFromTask(GroupIndex, Dt);
 							},
 							GatherConstraintTasks, LowLevelTasks::ETaskPriority::High);
@@ -565,7 +599,7 @@ namespace Chaos
 							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 							{
 								SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Constraints);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Scatter);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterConstraints);
 								IslandGroup->ScatterConstraints(Dt, BeginIndex, EndIndex);
 							},
 							NumConstraintGatherTasks,
@@ -585,7 +619,7 @@ namespace Chaos
 							[IslandGroup](const FReal Dt, const int32 BeginIndex, const int32 EndIndex)
 							{
 								SCOPE_CYCLE_COUNTER(STAT_Evolution_Scatter_Bodies);
-								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_Scatter);
+								CSV_SCOPED_TIMING_STAT(PhysicsVerbose, PerIslandSolve_ScatterBodies);
 								IslandGroup->ScatterBodies(Dt, BeginIndex, EndIndex);
 							},
 							NumBodyGatherTasks,
@@ -628,11 +662,6 @@ namespace Chaos
 
 		void FPBDIslandGroupManager::Solve(const FReal Dt)
 		{
-	#if CSV_PROFILER_STATS
-			GroupStats.Reset();
-			GroupStats.AddDefaulted(IslandGroups.Num());
-	#endif
-
 			// @todo(chaos): Remove SolveParallelFor when SolveParallelTasks has been thoroughly tested
 			const bool bSingleThreaded = bSingleWorkerPhysics || (IslandGroups.Num() == 1);
 			const int32 ParallelMode = bSingleThreaded ? 0 : CVars::GIslandGroupsParallelMode;
@@ -648,11 +677,6 @@ namespace Chaos
 				SolveParallelTasks(Dt);
 				break;
 			}
-
-	#if CSV_PROFILER_STATS
-			FIslandGroupStats FlattenedStats = FIslandGroupStats::Flatten(GroupStats);
-			FlattenedStats.ReportStats();
-	#endif
 		}
 	}	// namespace Private
 }	// namespace Chaos
