@@ -174,7 +174,7 @@ DECLARE_GPU_STAT(DynamicWind);
 DEFINE_STAT(STAT_DynamicWind_ActiveForces);
 DEFINE_STAT(STAT_DynamicWind_ActivePushCapsules);
 DEFINE_STAT(STAT_DynamicWind_RegisteredAssets);
-DEFINE_STAT(STAT_DynamicWind_UniqueBatches);
+DEFINE_STAT(STAT_DynamicWind_ActiveBatches);
 DEFINE_STAT(STAT_DynamicWind_VisibleInstances);
 DEFINE_STAT(STAT_DynamicWind_AliveSlots);
 DEFINE_STAT(STAT_DynamicWind_PerSlotForceMatches);
@@ -716,7 +716,6 @@ void FDynamicWindTransformProvider::BuildLeafBonePathData(
 void FDynamicWindTransformProvider::RegisterProxy(
 	FInstancedSkinningSceneExtensionProxy* ExtensionProxy,
 	const UDynamicWindSkeletalData* InSkeletalData,
-	FDynamicWindRenderData* DataInstanceRenderData,
 	uint32 MaxActiveInstances)
 {
 	// Pre-conditions enforced by UDynamicWindData::CreateRenderProxy:
@@ -796,7 +795,6 @@ void FDynamicWindTransformProvider::RegisterProxy(
 	}
 
 	FProxyUserData* UserData = new FProxyUserData();
-	UserData->RenderData = DataInstanceRenderData;
 	ExtensionProxy->SetUserData(UserData);
 
 	State.Primitives.Add(ExtensionProxy);
@@ -842,13 +840,6 @@ void FDynamicWindTransformProvider::RegisterProxy(
 		}
 		TArrayView<FDynamicWindAssetInfo> Dst = State.AssetInfoUploader->AddMultiple_GetRef(UserData->AssetEntryIndex, 1);
 		Dst[0] = Entry.Info;
-	}
-
-	if (DataInstanceRenderData)
-	{
-		State.UniqueRenderData.Add(DataInstanceRenderData);
-		DataInstanceRenderData->AssetEntryIndex = UserData->AssetEntryIndex;
-		++DataInstanceRenderData->RefCount;
 	}
 }
 
@@ -1097,15 +1088,6 @@ void FDynamicWindTransformProvider::UnregisterProxy(FInstancedSkinningSceneExten
 
 	const int32 Index = UserData->AssetEntryIndex;
 
-	if (FDynamicWindRenderData* RenderData = UserData->RenderData)
-	{
-		check(RenderData->RefCount > 0);
-		if (--RenderData->RefCount == 0)
-		{
-			State.UniqueRenderData.Remove(RenderData);
-			RenderData->AssetEntryIndex = INDEX_NONE;
-		}
-	}
 	ExtensionProxy->SetUserData(nullptr);
 	delete UserData;
 
@@ -1134,9 +1116,30 @@ void FDynamicWindTransformProvider::UnregisterProxy(FInstancedSkinningSceneExten
 	State.FreeListSpaceAllocator.Free(int32(Entry.Info.FreeListBaseOffset), int32(MaxActiveInstances) + 1);
 	State.HashSpaceAllocator.Free(int32(Entry.Info.HashBaseOffset), int32(HashCapacity));
 	BoneStateAllocator.Free(int32(Entry.Info.BoneStateBaseOffset), int32(MaxActiveInstances * BonesPerSlot));
+
 	State.AssetKeyToIndex.Remove(Entry.AssetKey);
 	State.PendingSeeds.RemoveSingleSwap(Index);
 	State.AssetStateEntries.RemoveAt(Index);
+}
+
+void FDynamicWindTransformProvider::AddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId)
+{
+	check(IsInRenderingThread());
+	State.ComponentIdsByAsset.FindOrAdd(FAssetKey{ AssetUniqueId }).Add(ComponentId);
+}
+
+void FDynamicWindTransformProvider::RemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId)
+{
+	check(IsInRenderingThread());
+	const FAssetKey Key{ AssetUniqueId };
+	if (TSet<FPrimitiveComponentId>* Ids = State.ComponentIdsByAsset.Find(Key))
+	{
+		Ids->Remove(ComponentId);
+		if (Ids->IsEmpty())
+		{
+			State.ComponentIdsByAsset.Remove(Key);
+		}
+	}
 }
 
 int32 FDynamicWindTransformProvider::UpdateParameters(const FDynamicWindParameters& Parameters)
@@ -1600,24 +1603,30 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	}
 
 	uint32 NumPrimitivesMax = 0;
-	for (FDynamicWindRenderData* RenderData : State.UniqueRenderData)
+	for (const auto& Pair : State.ComponentIdsByAsset)
 	{
-		NumPrimitivesMax += uint32(RenderData->ComponentIds.Num());
+		NumPrimitivesMax += uint32(Pair.Value.Num());
 	}
 
-	// Gather (PrimitiveId, AssetId) pairs across all DataInstances' registered components.
+	// Gather (PrimitiveId, AssetId) pairs across all assets' registered components.
 	struct FPrimitiveAssetEntry { uint32 PrimitiveId; uint32 AssetId; };
 	TArray<FPrimitiveAssetEntry, SceneRenderingAllocator> PrimitiveAssetEntries;
 	PrimitiveAssetEntries.Reserve(NumPrimitivesMax);
 
 	uint32 TotalInstances = 0;
 	uint32 MaxPrimitiveId = 0;
-	for (FDynamicWindRenderData* RenderData : State.UniqueRenderData)
+	for (const TPair<FAssetKey, TSet<FPrimitiveComponentId>>& Pair : State.ComponentIdsByAsset)
 	{
-		const uint32 AssetId = uint32(RenderData->AssetEntryIndex);
+		const int32* EntryIndex = State.AssetKeyToIndex.Find(Pair.Key);
+		if (!EntryIndex)
+		{
+			continue;
+		}
+
+		const uint32 AssetId = uint32(*EntryIndex);
 		checkf(AssetId < 0xFFFFu, TEXT("DynamicWind: AssetId %u exceeds uint16 lookup cap (65535)."), AssetId);
 
-		for (FPrimitiveComponentId ComponentId : RenderData->ComponentIds)
+		for (FPrimitiveComponentId ComponentId : Pair.Value)
 		{
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(ComponentId);
 			if (!PrimitiveSceneInfo)
@@ -2194,7 +2203,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	SET_DWORD_STAT(STAT_DynamicWind_ActiveForces,        uint32(Forces.Num()));
 	SET_DWORD_STAT(STAT_DynamicWind_ActivePushCapsules,  uint32(PushCapsules.Num()));
 	SET_DWORD_STAT(STAT_DynamicWind_RegisteredAssets,    uint32(State.AssetStateEntries.Num()));
-	SET_DWORD_STAT(STAT_DynamicWind_UniqueBatches,       uint32(State.UniqueRenderData.Num()));
+	SET_DWORD_STAT(STAT_DynamicWind_ActiveBatches,       uint32(Context.Indirections.Num()));
 
 	SET_MEMORY_STAT(STAT_DynamicWind_BoneStateBufferMem, uint64(BoneStateAllocator.GetMaxSize()) * (sizeof(UE::HLSL::FDynamicWindBendState) + sizeof(UE::HLSL::FDynamicWindWorldState)));
 	SET_MEMORY_STAT(STAT_DynamicWind_BoneDataBufferMem,  uint64(BoneDataAllocator.GetMaxSize()) * sizeof(UE::HLSL::FDynamicWindBoneData));

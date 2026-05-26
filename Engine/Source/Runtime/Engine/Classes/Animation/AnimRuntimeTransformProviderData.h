@@ -168,7 +168,7 @@ class UAnimRuntimeTransformProviderData : public UTransformProviderData
 public:
 	virtual bool IsEnabled() const override;
 	virtual const FGuid& GetTransformProviderID() const override;
-	virtual uint32 GetUniqueAnimationCount() const override;
+	virtual uint32 GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const override;
 	virtual bool UsesSkeletonBatching() const override;
 	virtual bool HasAnimationBounds() const override;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;

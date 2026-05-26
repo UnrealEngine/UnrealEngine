@@ -226,7 +226,7 @@ FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
 		{
 			TransformProviderId    = TransformProvider->GetTransformProviderID();
 			bUseSkeletonBatching   = TransformProvider->UsesSkeletonBatching();
-			SetUniqueAnimationCount(TransformProvider->GetUniqueAnimationCount());
+			SetUniqueAnimationCount(TransformProvider->GetUniqueAnimationCount(GetSkinnedAsset()));
 			bSucceeded             = true;
 		}
 	}

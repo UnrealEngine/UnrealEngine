@@ -15,7 +15,7 @@ DECLARE_STATS_GROUP(TEXT("Dynamic Wind"), STATGROUP_DynamicWind, STATCAT_Advance
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Active Forces"),         STAT_DynamicWind_ActiveForces,          STATGROUP_DynamicWind, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Active Push Capsules"),  STAT_DynamicWind_ActivePushCapsules,    STATGROUP_DynamicWind, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Registered Assets"),     STAT_DynamicWind_RegisteredAssets,      STATGROUP_DynamicWind, );
-DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Unique Batches"),        STAT_DynamicWind_UniqueBatches,         STATGROUP_DynamicWind, );
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Active Batches"),        STAT_DynamicWind_ActiveBatches,         STATGROUP_DynamicWind, );
 
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Visible Instances"),     STAT_DynamicWind_VisibleInstances,      STATGROUP_DynamicWind, );
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Alive Slots"),           STAT_DynamicWind_AliveSlots,            STATGROUP_DynamicWind, );

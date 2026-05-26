@@ -282,11 +282,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	float GustAttenuation = 0.0f;
 
-	/** Maximum simultaneously-active wind tracks for GPU-only ISKMs of this skeletal mesh.
-	 *  Sized at DataInstance creation time; live changes do not resize existing GPU pools.
-	 *  0 = use r.DynamicWind.MaxActiveInstances global default. */
-	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(ClampMin="0", ClampMax="1024"))
-	int32 MaxActiveInstances = 0;
+	/** Per-mesh override: when true, MaxActiveInstances below is used instead of the
+	 *  r.DynamicWind.MaxActiveInstances global default. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
+	bool bOverrideMaxActiveInstances = false;
+
+	/** Maximum simultaneously-active wind tracks for ISKMs of this skeletal mesh. Only
+	 *  consulted when bOverrideMaxActiveInstances is true. Sized at first registration;
+	 *  live changes do not resize existing GPU pools. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(ClampMin="1", ClampMax="1024", EditCondition="bOverrideMaxActiveInstances"))
+	int32 MaxActiveInstances = 256;
 
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	TArray<FDynamicWindSimulationGroupData> SimulationGroups;

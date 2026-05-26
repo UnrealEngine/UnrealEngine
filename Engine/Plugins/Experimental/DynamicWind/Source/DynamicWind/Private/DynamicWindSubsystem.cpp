@@ -37,6 +37,11 @@ bool UDynamicWindSubsystem::IsEnabled()
 	return CVarDynamicWindEnable.GetValueOnAnyThread();
 }
 
+bool UDynamicWindSubsystem::IsForceSimulationEnabled()
+{
+	return CVarDynamicWindEnableForceSimulation.GetValueOnAnyThread();
+}
+
 bool UDynamicWindSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	return IsEnabled();
@@ -51,16 +56,10 @@ void UDynamicWindSubsystem::PostInitialize()
 		CreateTransformProvider(*World);
 	}
 
-	// Component-side provider promotion (and the catch-up walk that promotes already-
-	// registered components). Only runs in worlds where transient swaps cannot leak into
-	// saved data: Game (cooked / standalone) and PIE. The base wind path keeps working
-	// in editor preview / inactive worlds via the static UDynamicWindData asset.
 	const UWorld* World = GetWorld();
-	const bool bShouldPromoteComponents = World
-		&& (World->WorldType == EWorldType::Game || World->WorldType == EWorldType::PIE)
-		&& CVarDynamicWindEnableForceSimulation.GetValueOnGameThread();
+	const bool bShouldRegisterDelegates = World != nullptr && CVarDynamicWindEnableForceSimulation.GetValueOnGameThread();
 
-	if (bShouldPromoteComponents)
+	if (bShouldRegisterDelegates)
 	{
 		OnRegisteredHandle               = UInstancedSkinnedMeshComponent::OnRegistered.AddUObject(this, &UDynamicWindSubsystem::OnComponentRegistered);
 		OnUnregisteredHandle             = UInstancedSkinnedMeshComponent::OnUnregistered.AddUObject(this, &UDynamicWindSubsystem::OnComponentUnregistered);
@@ -119,8 +118,7 @@ void UDynamicWindSubsystem::PreDeinitialize()
 
 	Forces.Reset();
 	PushCapsules.Reset();
-	DataInstanceToComponents.Reset();
-	AssetToDataInstance.Reset();
+	ComponentToAssetId.Reset();
 
 	ReleaseTransformProvider();
 
@@ -165,61 +163,40 @@ void UDynamicWindSubsystem::UpdateWindParameters(const FDynamicWindParameters& P
 }
 
 //
-// DataInstance lifetime
-//
-
-UDynamicWindDataInstance* UDynamicWindSubsystem::GetOrCreateDataInstance(UDynamicWindData* ParentData, USkinnedAsset* SkinnedAsset)
-{
-	if (!IsValid(ParentData) || !IsValid(SkinnedAsset))
-	{
-		return nullptr;
-	}
-
-	const TWeakObjectPtr<USkinnedAsset> WeakAsset(SkinnedAsset);
-	if (TObjectPtr<UDynamicWindDataInstance>* Existing = AssetToDataInstance.Find(WeakAsset))
-	{
-		if (IsValid(*Existing))
-		{
-			return *Existing;
-		}
-		AssetToDataInstance.Remove(WeakAsset);
-	}
-
-	UDynamicWindDataInstance* DataInstance = UDynamicWindDataInstance::Create(this, ParentData, SkinnedAsset);
-	if (DataInstance)
-	{
-		AssetToDataInstance.Add(WeakAsset, DataInstance);
-	}
-	return DataInstance;
-}
-
-void UDynamicWindSubsystem::ReleaseDataInstanceIfEmpty(UDynamicWindDataInstance* DataInstance)
-{
-	if (!DataInstance)
-	{
-		return;
-	}
-
-	TSet<TWeakObjectPtr<UInstancedSkinnedMeshComponent>>* ComponentSet = DataInstanceToComponents.Find(DataInstance);
-	if (ComponentSet && !ComponentSet->IsEmpty())
-	{
-		return;
-	}
-
-	if (ComponentSet)
-	{
-		DataInstanceToComponents.Remove(DataInstance);
-	}
-
-	if (USkinnedAsset* Asset = DataInstance->GetSkinnedAsset())
-	{
-		AssetToDataInstance.Remove(TWeakObjectPtr<USkinnedAsset>(Asset));
-	}
-}
-
-//
 // Component lifecycle
 //
+
+static uint32 GetComponentAssetUniqueId(const UInstancedSkinnedMeshComponent* Component)
+{
+	const USkinnedAsset* SkinnedAsset = Component ? Component->GetSkinnedAsset() : nullptr;
+	return IsValid(SkinnedAsset) ? SkinnedAsset->GetUniqueID() : 0u;
+}
+
+void UDynamicWindSubsystem::SendAddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId)
+{
+	if (!TransformProvider.IsValid() || AssetUniqueId == 0u)
+	{
+		return;
+	}
+	ENQUEUE_RENDER_COMMAND(DynamicWindAddComponentId)(
+		[Provider = TransformProvider, AssetUniqueId, ComponentId](FRHICommandListImmediate&)
+		{
+			Provider->AddComponentId(AssetUniqueId, ComponentId);
+		});
+}
+
+void UDynamicWindSubsystem::SendRemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId)
+{
+	if (!TransformProvider.IsValid() || AssetUniqueId == 0u)
+	{
+		return;
+	}
+	ENQUEUE_RENDER_COMMAND(DynamicWindRemoveComponentId)(
+		[Provider = TransformProvider, AssetUniqueId, ComponentId](FRHICommandListImmediate&)
+		{
+			Provider->RemoveComponentId(AssetUniqueId, ComponentId);
+		});
+}
 
 void UDynamicWindSubsystem::OnComponentRegistered(UInstancedSkinnedMeshComponent* Component)
 {
@@ -228,58 +205,33 @@ void UDynamicWindSubsystem::OnComponentRegistered(UInstancedSkinnedMeshComponent
 		return;
 	}
 
-	UTransformProviderData* CurrentProvider = Component->GetTransformProvider();
-
-	// UDynamicWindDataInstance inherits from UDynamicWindData; reject already-promoted
-	// components so we don't loop back and double-register.
-	if (Cast<UDynamicWindDataInstance>(CurrentProvider))
+	if (!Cast<UDynamicWindData>(Component->GetTransformProvider()))
 	{
 		return;
 	}
 
-	UDynamicWindData* WindData = Cast<UDynamicWindData>(CurrentProvider);
-	if (!WindData)
+	const uint32 AssetUniqueId = GetComponentAssetUniqueId(Component);
+	if (AssetUniqueId == 0u)
 	{
 		return;
 	}
 
-	USkinnedAsset* SkinnedAsset = Component->GetSkinnedAsset();
-	if (!IsValid(SkinnedAsset))
-	{
-		return;
-	}
-
-	UDynamicWindDataInstance* DataInstance = GetOrCreateDataInstance(WindData, SkinnedAsset);
-	if (!DataInstance)
-	{
-		return;
-	}
-
-	DataInstanceToComponents.FindOrAdd(DataInstance).Add(Component);
-	Component->SetTransformProvider(DataInstance);
-	DataInstance->AddComponentId(Component->GetPrimitiveSceneId());
+	ComponentToAssetId.Add(Component, AssetUniqueId);
+	SendAddComponentId(AssetUniqueId, Component->GetPrimitiveSceneId());
 }
 
 void UDynamicWindSubsystem::OnComponentUnregistered(UInstancedSkinnedMeshComponent* Component)
 {
-	if (!Component || Component->GetWorld() != GetWorld())
+	if (!Component)
 	{
 		return;
 	}
 
-	UDynamicWindDataInstance* DataInstance = Cast<UDynamicWindDataInstance>(Component->GetTransformProvider());
-	if (!DataInstance)
+	uint32 RegisteredAssetId = 0u;
+	if (ComponentToAssetId.RemoveAndCopyValue(Component, RegisteredAssetId))
 	{
-		return;
+		SendRemoveComponentId(RegisteredAssetId, Component->GetPrimitiveSceneId());
 	}
-
-	DataInstance->RemoveComponentId(Component->GetPrimitiveSceneId());
-
-	if (TSet<TWeakObjectPtr<UInstancedSkinnedMeshComponent>>* ComponentSet = DataInstanceToComponents.Find(DataInstance))
-	{
-		ComponentSet->Remove(Component);
-	}
-	ReleaseDataInstanceIfEmpty(DataInstance);
 }
 
 void UDynamicWindSubsystem::OnComponentSetTransformProvider(UInstancedSkinnedMeshComponent* Component, UTransformProviderData* NewProvider)
@@ -289,28 +241,8 @@ void UDynamicWindSubsystem::OnComponentSetTransformProvider(UInstancedSkinnedMes
 		return;
 	}
 
-	// Subsystem-initiated swaps assign a DataInstance — recursion guard.
-	if (Cast<UDynamicWindDataInstance>(NewProvider))
-	{
-		return;
-	}
-
-	// The provider swap has already happened on the component side, so reading the old
-	// DataInstance off the component would return the *new* provider. Find the previous
-	// DataInstance via our own tracking and release the reference before tearing down
-	// component state.
-	for (auto It = DataInstanceToComponents.CreateIterator(); It; ++It)
-	{
-		if (UDynamicWindDataInstance* PreviousDataInstance = It->Key.Get())
-		{
-			if (It->Value.Remove(Component) > 0)
-			{
-				PreviousDataInstance->RemoveComponentId(Component->GetPrimitiveSceneId());
-				ReleaseDataInstanceIfEmpty(PreviousDataInstance);
-				break;
-			}
-		}
-	}
+	// Drop any prior registration regardless of what changed.
+	OnComponentUnregistered(Component);
 
 	if (Cast<UDynamicWindData>(NewProvider))
 	{

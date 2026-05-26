@@ -196,7 +196,7 @@ FBoxSphereBounds FInstancedSkinnedMeshComponentHelper::CalcBounds(const T& InCom
 		const UTransformProviderData* TransformProvider = InComponent.GetTransformProvider();
 		if (TransformProvider != nullptr && TransformProvider->IsEnabled() && TransformProvider->HasAnimationBounds() && !TransformProvider->IsCompiling())
 		{
-			const uint32 AnimationCount = TransformProvider->GetUniqueAnimationCount();
+			const uint32 AnimationCount = TransformProvider->GetUniqueAnimationCount(InComponent.GetSkinnedAsset());
 
 			// Trade per sequence bounds (tighter fitting) for faster builds with high instance counts.
 			const bool bFastBuild = false;

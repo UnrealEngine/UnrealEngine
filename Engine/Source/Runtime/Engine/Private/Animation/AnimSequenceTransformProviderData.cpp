@@ -389,7 +389,7 @@ const FGuid& UAnimSequenceTransformProviderData::GetTransformProviderID() const
 	return AnimSequenceProviderId;
 }
 
-uint32 UAnimSequenceTransformProviderData::GetUniqueAnimationCount() const
+uint32 UAnimSequenceTransformProviderData::GetUniqueAnimationCount(const USkinnedAsset* /*SkinnedAsset*/) const
 {
 	return Sequences.Num();
 }
@@ -1338,7 +1338,7 @@ bool UAnimSequenceTransformProviderDataInstance::IsEnabled() const
 	return !TrackPools.IsEmpty() && TrackPools[0].GetNumTracks() != 0 && Super::IsEnabled();
 }
 
-uint32 UAnimSequenceTransformProviderDataInstance::GetUniqueAnimationCount() const
+uint32 UAnimSequenceTransformProviderDataInstance::GetUniqueAnimationCount(const USkinnedAsset* /*SkinnedAsset*/) const
 {
 	return !TrackPools.IsEmpty() ? TrackPools[0].GetNumTracks() : 0;
 }

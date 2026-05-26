@@ -19,7 +19,6 @@
 class USkeleton;
 class FSceneInterface;
 class UDynamicWindSkeletalData;
-struct FDynamicWindRenderData;
 
 #define DYNAMIC_WIND_DEBUG_SKELETON_NAMES (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
 
@@ -38,10 +37,14 @@ public:
 	void RegisterProxy(
 		FInstancedSkinningSceneExtensionProxy* ExtensionProxy,
 		const UDynamicWindSkeletalData* InSkeletalData,
-		FDynamicWindRenderData* RenderData = nullptr,
 		uint32 MaxActiveInstances = 0);
 
 	void UnregisterProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy);
+
+	/** Register a component primitive id against an asset's per-instance state. Render-thread only.
+	 *  No-op if no asset state exists yet for AssetUniqueId. */
+	void AddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
+	void RemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
 
 	int32 UpdateParameters(const FDynamicWindParameters& Parameters);
 	void SetForces(TArray<FDynamicWindForce>&& InForces);
@@ -74,7 +77,6 @@ private:
 	{
 	public:
 		int32 AssetEntryIndex = INDEX_NONE;
-		FDynamicWindRenderData* RenderData = nullptr;
 	};
 
 	struct FAssetEntry
@@ -164,6 +166,11 @@ private:
 		TSparseArray<FAssetStateEntry> AssetStateEntries;
 		TMap<FAssetKey, int32> AssetKeyToIndex;
 
+		/** Component ids registered per asset. Lifetime is independent of FAssetStateEntry:
+		 *  components can register before the render proxy creates the asset state, and the
+		 *  set may outlive the asset state when the last proxy unregisters mid-frame. */
+		TMap<FAssetKey, TSet<FPrimitiveComponentId>> ComponentIdsByAsset;
+
 		using FAssetInfoBuffer = TPersistentStructuredBuffer<FDynamicWindAssetInfo>;
 		using FAssetInfoUploader = TStructuredBufferScatterUploader<FDynamicWindAssetInfo>;
 		FAssetInfoBuffer AssetInfosBuffer{1, TEXT("DynamicWind.AssetInfos")};
@@ -179,9 +186,6 @@ private:
 		TArray<TPair<uint32, uint32>> PendingSlotClears;
 
 		TSet<const FInstancedSkinningSceneExtensionProxy*> Primitives;
-
-		TSet<FDynamicWindRenderData*> UniqueRenderData;
-
 	};
 	FState State;
 

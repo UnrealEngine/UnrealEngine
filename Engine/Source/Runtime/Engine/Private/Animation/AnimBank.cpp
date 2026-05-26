@@ -1440,7 +1440,7 @@ const FGuid& UAnimBankData::GetTransformProviderID() const
 	}
 }
 
-uint32 UAnimBankData::GetUniqueAnimationCount() const
+uint32 UAnimBankData::GetUniqueAnimationCount(const USkinnedAsset* /*SkinnedAsset*/) const
 {
 	return AnimBankItems.Num();
 }

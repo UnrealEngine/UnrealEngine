@@ -18,6 +18,27 @@
 
 extern int32 GDynamicWindMaxActiveInstances;
 
+namespace
+{
+	const UDynamicWindSkeletalData* GetDynamicWindSkeletalData(const USkinnedAsset* SkinnedAsset)
+	{
+		const USkeletalMesh* SkeletalMesh = Cast<const USkeletalMesh>(SkinnedAsset);
+		return SkeletalMesh ? const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>() : nullptr;
+	}
+
+	int32 ResolveMaxActiveInstances(const UDynamicWindSkeletalData* SkeletalData)
+	{
+		int32 MaxActive = 0;
+		if (UDynamicWindSubsystem::IsForceSimulationEnabled())
+		{
+			MaxActive = (SkeletalData && SkeletalData->bOverrideMaxActiveInstances)
+				? SkeletalData->MaxActiveInstances
+				: GDynamicWindMaxActiveInstances;
+		}
+		return FMath::Clamp(MaxActive, 0, DYNAMIC_WIND_MAX_ACTIVE_INSTANCES_LIMIT);
+	}
+}
+
 bool UDynamicWindData::IsEnabled() const
 {
 	return true;
@@ -34,9 +55,9 @@ bool UDynamicWindData::UsesSkeletonBatching() const
 	return true;
 }
 
-uint32 UDynamicWindData::GetUniqueAnimationCount() const
+uint32 UDynamicWindData::GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const
 {
-	return DYNAMIC_WIND_DIRECTIONALITY_SLICES;
+	return DYNAMIC_WIND_DIRECTIONALITY_SLICES + uint32(ResolveMaxActiveInstances(GetDynamicWindSkeletalData(SkinnedAsset)));
 }
 
 bool UDynamicWindData::HasAnimationBounds() const
@@ -75,7 +96,7 @@ FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSki
 		return nullptr;
 	}
 
-	const UDynamicWindSkeletalData* SkeletalData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UDynamicWindSkeletalData>();
+	const UDynamicWindSkeletalData* SkeletalData = GetDynamicWindSkeletalData(SkeletalMesh);
 	if (!SkeletalData)
 	{
 		return nullptr;
@@ -106,8 +127,6 @@ FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSki
 		return nullptr;
 	}
 
-	// Single entry point: the proxy constructor discriminates on the concrete UDynamicWindData
-	// variant (bare asset / DataInstance) via Cast<>.
 	return new FDynamicWindDataProxy(this, SceneExtensionProxy, SkeletalData);
 }
 
@@ -115,17 +134,7 @@ FDynamicWindDataProxy::FDynamicWindDataProxy(const UDynamicWindData* InData, FIn
 	: SceneExtensionProxy(InSceneExtensionProxy)
 	, SkeletalData(InSkeletalData)
 {
-	// Bare UDynamicWindData (the shared asset) carries no DataInstance state and falls
-	// through cardinal-only; a DataInstance carries the per-asset slot pool.
-	if (const UDynamicWindDataInstance* DataInstance = Cast<const UDynamicWindDataInstance>(InData))
-	{
-		DataInstanceRenderData = DataInstance->GetRenderDataForProxy();
-		MaxActiveInstances     = DataInstance->GetMaxActiveInstances();
-	}
-}
-
-FDynamicWindDataProxy::~FDynamicWindDataProxy()
-{
+	MaxActiveInstances = uint32(ResolveMaxActiveInstances(InSkeletalData));
 }
 
 void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene, FRHICommandListBase& RHICmdList)
@@ -133,7 +142,7 @@ void FDynamicWindDataProxy::CreateRenderThreadResources(FSceneInterface& InScene
 	TransformProvider = FDynamicWindTransformProvider::FindForScene(&InScene);
 	if (TransformProvider)
 	{
-		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData, DataInstanceRenderData, MaxActiveInstances);
+		TransformProvider->RegisterProxy(SceneExtensionProxy, SkeletalData, MaxActiveInstances);
 	}
 }
 
@@ -144,129 +153,4 @@ void FDynamicWindDataProxy::DestroyRenderThreadResources()
 		TransformProvider->UnregisterProxy(SceneExtensionProxy);
 		TransformProvider = nullptr;
 	}
-}
-
-//
-// UDynamicWindDataInstance
-//
-
-void UDynamicWindDataInstance::BeginDestroy()
-{
-	ENQUEUE_RENDER_COMMAND(DynamicWindDataInstanceRelease)(
-		[ReleasedRenderData = MoveTemp(RenderData)](FRHICommandList&) mutable
-		{
-			// Move destruction onto the render thread.
-		});
-
-	DestroyFence.BeginFence();
-
-	Super::BeginDestroy();
-}
-
-bool UDynamicWindDataInstance::IsReadyForFinishDestroy()
-{
-	if (!Super::IsReadyForFinishDestroy())
-	{
-		return false;
-	}
-
-	return DestroyFence.IsFenceComplete();
-}
-
-UTransformProviderData* UDynamicWindDataInstance::GetRootTransformProvider()
-{
-	return ParentProvider;
-}
-
-void UDynamicWindDataInstance::InitFromAsset(UDynamicWindData* InParent, USkinnedAsset* InAsset, USkeleton* InSkeleton)
-{
-	ParentProvider = InParent;
-	SkinnedAsset   = InAsset;
-	Skeleton       = InSkeleton;
-	RenderData     = MakeUnique<FDynamicWindRenderData>();
-	RenderData->AssetUniqueId = InAsset->GetUniqueID();
-	RenderData->NumBones      = uint32(InSkeleton->GetReferenceSkeleton().GetNum());
-}
-
-UDynamicWindDataInstance* UDynamicWindDataInstance::Create(
-	UDynamicWindSubsystem* Outer,
-	UDynamicWindData*      ParentData,
-	USkinnedAsset*         InSkinnedAsset)
-{
-	if (!IsValid(Outer) || !IsValid(ParentData) || !IsValid(InSkinnedAsset))
-	{
-		return nullptr;
-	}
-
-	USkeleton* InSkeleton = InSkinnedAsset->GetSkeleton();
-	if (!IsValid(InSkeleton))
-	{
-		return nullptr;
-	}
-
-	int32 MaxActiveInstances = 0;
-	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InSkinnedAsset))
-	{
-		if (const UDynamicWindSkeletalData* SkeletalData = SkeletalMesh->GetAssetUserData<UDynamicWindSkeletalData>())
-		{
-			MaxActiveInstances = SkeletalData->MaxActiveInstances;
-		}
-	}
-
-	if (MaxActiveInstances <= 0)
-	{
-		MaxActiveInstances = GDynamicWindMaxActiveInstances;
-		UE_LOGF(LogDynamicWind, Verbose,
-			"DynamicWind: DataInstance for '%ls' using global default MaxActiveInstances=%d "
-			"(per-mesh UDynamicWindSkeletalData::MaxActiveInstances unset).",
-			*GetNameSafe(InSkinnedAsset), MaxActiveInstances);
-	}
-
-	MaxActiveInstances = FMath::Clamp(MaxActiveInstances, 1, DYNAMIC_WIND_MAX_ACTIVE_INSTANCES_LIMIT);
-
-	UDynamicWindDataInstance* DataInstance = NewObject<UDynamicWindDataInstance>(Outer);
-	DataInstance->InitFromAsset(ParentData, InSkinnedAsset, InSkeleton);
-	DataInstance->MaxActiveInstances = uint32(MaxActiveInstances);
-	return DataInstance;
-}
-
-const FGuid& UDynamicWindDataInstance::GetTransformProviderID() const
-{
-	static FGuid DynamicWindProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID);
-	return DynamicWindProviderId;
-}
-
-uint32 UDynamicWindDataInstance::GetUniqueAnimationCount() const
-{
-	return DYNAMIC_WIND_DIRECTIONALITY_SLICES + MaxActiveInstances;
-}
-
-uint32 UDynamicWindDataInstance::GetSkinningDataOffset(int32 InstanceIndex,
-	const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
-{
-	if ((int32)InstanceData.AnimationIndex >= (int32)DYNAMIC_WIND_DIRECTIONALITY_SLICES)
-	{
-		return uint32(InstanceData.AnimationIndex) * 2u;
-	}
-	return Super::GetSkinningDataOffset(InstanceIndex, ComponentTransform, InstanceData);
-}
-
-void UDynamicWindDataInstance::AddComponentId(FPrimitiveComponentId ComponentId)
-{
-	check(RenderData);
-	ENQUEUE_RENDER_COMMAND(DynamicWindAddComponentId)(
-		[RenderData = RenderData.Get(), ComponentId](FRHICommandListImmediate&)
-		{
-			RenderData->ComponentIds.Add(ComponentId);
-		});
-}
-
-void UDynamicWindDataInstance::RemoveComponentId(FPrimitiveComponentId ComponentId)
-{
-	check(RenderData);
-	ENQUEUE_RENDER_COMMAND(DynamicWindRemoveComponentId)(
-		[RenderData = RenderData.Get(), ComponentId](FRHICommandListImmediate&)
-		{
-			RenderData->ComponentIds.Remove(ComponentId);
-		});
 }

@@ -121,7 +121,7 @@ const FGuid& UAnimRuntimeTransformProviderData::GetTransformProviderID() const
 	return GUID;
 }
 
-uint32 UAnimRuntimeTransformProviderData::GetUniqueAnimationCount() const
+uint32 UAnimRuntimeTransformProviderData::GetUniqueAnimationCount(const USkinnedAsset* /*SkinnedAsset*/) const
 {
 	return Tracks.GetNumTracks();
 }

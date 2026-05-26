@@ -7,6 +7,7 @@
 #include "Containers/SparseArray.h"
 #include "DynamicWindLog.h"
 #include "DynamicWindParameters.h"
+#include "PrimitiveComponentId.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -14,7 +15,6 @@
 
 class FDynamicWindTransformProvider;
 class UDynamicWindData;
-class UDynamicWindDataInstance;
 class UInstancedSkinnedMeshComponent;
 class USkeleton;
 class USkinnedAsset;
@@ -31,6 +31,9 @@ public:
 	DYNAMICWIND_API virtual void PreDeinitialize() override;
 
 	static DYNAMICWIND_API bool IsEnabled();
+
+	/** Returns the current value of r.DynamicWind.Force.Enable. */
+	static DYNAMICWIND_API bool IsForceSimulationEnabled();
 
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind")
 	DYNAMICWIND_API float GetBlendedWindAmplitude() const;
@@ -70,22 +73,20 @@ private:
 	void OnComponentUnregistered(UInstancedSkinnedMeshComponent* Component);
 	void OnComponentSetTransformProvider(UInstancedSkinnedMeshComponent* Component, UTransformProviderData* NewProvider);
 
-	UDynamicWindDataInstance* GetOrCreateDataInstance(UDynamicWindData* ParentData, USkinnedAsset* SkinnedAsset);
-	void ReleaseDataInstanceIfEmpty(UDynamicWindDataInstance* DataInstance);
-
 	void PushForcesToProvider();
 	void PushCapsulesToProvider();
+
+	void SendAddComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
+	void SendRemoveComponentId(uint32 AssetUniqueId, FPrimitiveComponentId ComponentId);
 
 	using FTransformProviderPtr = TSharedPtr<FDynamicWindTransformProvider, ESPMode::ThreadSafe>;
 
 	FTransformProviderPtr TransformProvider;
 
-	/** Per-skinned-asset DataInstance shared across all ISKMs of that asset. */
-	UPROPERTY()
-	TMap<TWeakObjectPtr<USkinnedAsset>, TObjectPtr<UDynamicWindDataInstance>> AssetToDataInstance;
-
-	/** Reverse lookup: components currently driven by each DataInstance. Drives lifetime. */
-	TMap<TObjectPtr<UDynamicWindDataInstance>, TSet<TWeakObjectPtr<UInstancedSkinnedMeshComponent>>> DataInstanceToComponents;
+	/** Per-component memory of which asset id it was registered against, so we can
+	 *  unregister cleanly after the component's transform provider or skinned asset has
+	 *  already changed. Game-thread only. */
+	TMap<TWeakObjectPtr<UInstancedSkinnedMeshComponent>, uint32> ComponentToAssetId;
 
 	template <typename TParameters>
 	struct TCoverageSlot

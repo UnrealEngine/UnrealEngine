@@ -14,6 +14,7 @@ class FInstancedSkinningSceneExtensionProxy;
 class FSceneInterface;
 class FRHICommandListBase;
 class ITargetPlatform;
+class USkinnedAsset;
 
 class FTransformProviderRenderProxy
 {
@@ -53,7 +54,7 @@ public:
 		return InvalidID;
 	}
 
-	virtual uint32 GetUniqueAnimationCount() const
+	virtual uint32 GetUniqueAnimationCount(const USkinnedAsset* SkinnedAsset) const
 	{
 		return 1u;
 	}
