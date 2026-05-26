@@ -1647,6 +1647,18 @@ bool FConstraintInstance::WidenLimitsForDriveTarget(
 	FQuat RotSwing, RotTwist;
 	DecomposeSwingTwist(Rot_ChildRelParent, RotSwing, RotTwist);
 
+	if (RotSwing.W < 0.0f)
+	{
+		RotSwing = FQuat(-RotSwing.X, -RotSwing.Y, -RotSwing.Z, -RotSwing.W);
+
+		// Without this, joints whose drive target is near rest pose can have their limits blown open to
+		// ~360 degrees instead of being widened by a small margin, causing the joint to become unconstrained.
+		// Root cause: the Chaos angle formula 4*atan2(Z, 1+W) (see FPBDJointCachedSolver::InitRotationConstraintsSimd
+		// in PBDJointCachedSolverGaussSeidel.cpp) assumes W >= 0. Both q and -q represent the same
+		// rotation (quaternion double-cover), so normalizing to the positive hemisphere is safe and
+		// prevents 1+W from approaching 0 (which would produce spurious ~360 degree angles).
+	}
+
 	bool bWidened = false;
 
 	if (bTwistLimited)
