@@ -54,6 +54,15 @@ FRHIShader* FShaderMapResource_SharedCode::CreateRHIShaderOrCrash(int32 ShaderIn
 {
 	SCOPED_LOADTIMER(FShaderMapResource_SharedCode_InitRHI);
 
+	if (UNLIKELY(LibraryInstance == nullptr))
+	{
+		if(bRequired)
+		{
+			UE_LOGF(LogShaders, Fatal, "FShaderMapResource_SharedCode::CreateRHIShaderOrCrash: LibraryInstance is null");
+		}
+		return nullptr;
+	}
+
 	const int32 LibraryShaderIndex = LibraryInstance->Library->GetShaderIndex(ShaderMapIndex, ShaderIndex);
 	TRefCountPtr<FRHIShader> CreatedShader = LibraryInstance->GetOrCreateShader(LibraryShaderIndex, bRequired);
 	if (UNLIKELY(CreatedShader == nullptr))

@@ -1390,10 +1390,19 @@ void DrawSlateRenderBatch(
 		SLATE_DRAW_EVENTF(RHICmdList, MaterialBatch, TEXT("Slate Material: %s"), *RenderBatchOp.MaterialName);
 
 		State.GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = RenderBatchOp.InstanceBuffer ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
-		State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RenderBatchOp.VertexBindings->Shader.GetVertexShader();
-		State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI  = RenderBatchOp.PixelBindings->Shader.GetPixelShader();
+		const bool bIsRequired = false; //TODO FORT-1096704: Setting bIsRequired to false is necessary to avoid triggering a fatal log in FShaderMapResource_SharedCode::CreateRHIShaderOrCrash, until the bug is fixed properly.
+		State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RenderBatchOp.VertexBindings->Shader.GetVertexShader(bIsRequired);
+		State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI  = RenderBatchOp.PixelBindings->Shader.GetPixelShader(bIsRequired);
 		State.GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(RenderBatch.DrawPrimitiveType);
 		
+		if (!State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI || !State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI)
+		{
+			static bool bLoggedOnce = false;
+			UE_CLOGF(!bLoggedOnce, LogSlate, Error, "Unable to create shaders to render a Slate material");
+			bLoggedOnce = true;
+			return;
+		}
+
 		if (UPSOPrecacheSettingsManager::GetSettings().bSkipSlateMaterialDrawOnPSOTooLate && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 		{
 			// Early out draw when slate material PSO is still compiling for Precache
