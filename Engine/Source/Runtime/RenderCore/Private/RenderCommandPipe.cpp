@@ -199,6 +199,8 @@ public:
 
 	void StartRecording()
 	{
+		SerializeCommandList();
+
 		if (GRenderCommandPipeMode != ERenderCommandPipeMode::All || !GIsThreadedRendering)
 		{
 			return;
@@ -211,6 +213,8 @@ public:
 
 	void StartRecording(const FRenderCommandPipeBitArray& PipeBits)
 	{
+		SerializeCommandList();
+
 		if (GRenderCommandPipeMode != ERenderCommandPipeMode::All || !GIsThreadedRendering || PipeBits.IsEmpty())
 		{
 			return;
@@ -280,6 +284,8 @@ public:
 
 	FRenderCommandPipeBitArray StopRecording()
 	{
+		SerializeCommandList();
+
 		UE::TScopeLock Lock(Mutex);
 		if (!NumPipesRecording)
 		{
@@ -303,6 +309,8 @@ public:
 
 	FRenderCommandPipeBitArray StopRecording(TConstArrayView<FRenderCommandPipe*> Pipes)
 	{
+		SerializeCommandList();
+
 		if (Pipes.IsEmpty())
 		{
 			return {};
@@ -356,6 +364,15 @@ public:
 	}
 
 private:
+	void SerializeCommandList()
+	{
+		// Serialize all pipes in the active command list as we can't split the work.
+		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
+		{
+			CommandList->bSerialized = 1;
+		}
+	}
+
 	void StopRecording(const FRenderCommandPipeBitArray& PipeBits)
 	{
 		SCOPED_NAMED_EVENT(FRenderCommandPipe_StopRecording, FColor::Magenta);

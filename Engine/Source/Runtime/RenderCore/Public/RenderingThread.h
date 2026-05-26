@@ -956,7 +956,7 @@ private:
 	inline UE::RenderCommandPipe::FCommandList& Get(FRenderCommandPipe* Pipe)
 	{
 		LazyInit();
-		return Pipe && Pipe->IsValid() ? CommandLists[Pipe->GetIndex()] : GetRenderThread();
+		return Pipe && Pipe->IsValid() && !bSerialized ? CommandLists[Pipe->GetIndex()] : GetRenderThread();
 	}
 
 	FMemStackBase Allocator;
@@ -969,6 +969,7 @@ private:
 	uint8 bInitialized : 1 = false;
 	uint8 bRecording   : 1 = true;
 	uint8 bSubmitted   : 1 = false;
+	uint8 bSerialized  : 1 = false;
 
 #if DO_CHECK
 	uint8 NumRecordScopeRefs = 0;
@@ -986,6 +987,7 @@ private:
 
 	FRenderCommandPipeBitArray PipeEnqueueFailedBits;
 
+	friend class FRenderCommandPipeRegistry;
 	friend class FRenderCommandDispatcher;
 };
 

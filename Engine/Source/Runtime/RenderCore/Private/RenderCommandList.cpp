@@ -312,7 +312,7 @@ void FRenderCommandList::Submit(FRenderCommandList* InParent)
 
 			if (!bSkipEmptyList)
 			{
-				if (Pipes[Index]->Enqueue(this))
+					if (!bSerialized && Pipes[Index]->Enqueue(this))
 				{
 					NumEnqueues++;
 				}
