@@ -3781,15 +3781,18 @@ void FProjectedShadowInfo::ComputeScissorRectOptim()
 
 bool FProjectedShadowInfo::ShouldCSMRenderDepthThisFrame(
 	const FScene* Scene,
-	const FCSMDepthReuse* CSMDepthReuse) const
+	const FCSMDepthReuse* CSMDepthReuse
+) const
 {
+	check(Scene != nullptr);
+
 	if (CVarCSMShadowDepthReuse.GetValueOnRenderThread() == 0 || CSMDepthReuse == nullptr)
 	{
 		return true;
 	}
 
 	// Explicit-view freeze takes priority over the reuse-interval heuristic: while frozen with a captured atlas, return false so the caller's restore-and-return path keeps reusing it.
-	if (CSMDepthReuse->bHasEverRendered && Scene && Scene->GetExtension<FCSMSceneExtension>().IsShadowDepthFrozen(GetLightSceneInfo().Id))
+	if (CSMDepthReuse->bHasEverRendered && Scene->GetExtension<FCSMSceneExtension>().IsShadowDepthFrozen(GetLightSceneInfo().Id))
 	{
 		return false;
 	}
