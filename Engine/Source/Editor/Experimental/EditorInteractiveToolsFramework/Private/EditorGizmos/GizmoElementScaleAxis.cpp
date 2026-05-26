@@ -525,7 +525,12 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 		// Start at 1.0 for Percentage (multiplier), and 0.0 for Default (offset)
 		const double ScaleBase = InParameters.ScaleType == EGizmoTransformScaleType::PercentageBased ? 1.0 : 0.0;
 
-		double ScaleFraction = ScaleBase + ((CurrentState.DeltaRadius * CurrentState.DeltaSign) / GetTotalAxisLength());
+		// GetTotalAxisLength() returns the *visual* axis length where SizeCoefficient also scales the offset. 
+		// Using it here would break the round-trip when SizeCoefficient != 1.0.
+		const double LabelDivisor = Style.AxisOffsetFromCenter
+			+ Style.AxisLength * Style.AxisLengthMultiplier * Style.SizeCoefficient.Get(1.0f);
+
+		double ScaleFraction = ScaleBase + ((CurrentState.DeltaRadius * CurrentState.DeltaSign) / LabelDivisor);
 		ScaleFraction = FMath::IsNearlyZero(ScaleFraction) ? UE_DOUBLE_SMALL_NUMBER : ScaleFraction; // Clamp minimum near 0 to ensure the prepended sign string is +
 
 		const FText Prefix = Style.GetDeltaTextPrefixForScaleType(InParameters.ScaleType);
