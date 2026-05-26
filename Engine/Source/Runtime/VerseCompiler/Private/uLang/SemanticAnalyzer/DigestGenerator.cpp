@@ -1635,7 +1635,7 @@ private:
                 AttribMacro = GenerateForType(AttributeClass);
             }
 
-            bool bIsEditableAttribute = AttributeClass == _Program._editable.Get();
+            bool bIsEditableAttribute = AttributeClass->IsClass(*_Program._editable.Get());
 
             TNodeRef<Clause> ValueClause = TNodeRef<Clause>::New(NullWhence(), Clause::EForm::Synthetic, Clause::EPunctuation::Braces);
 
