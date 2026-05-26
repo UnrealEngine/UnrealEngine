@@ -2313,22 +2313,15 @@ static bool IsObjectEnabled(UMovieSceneSignedObject* Object)
 
 namespace
 {
-	// Minimal concrete subclass to allow instantiating FCommonAnimationTrackEditor
-	// solely for use as the TrackEditor reference required by GetOrCreateLinkedAnimTrack.
-	class FLinkedAnimTrackEditorShim : public FCommonAnimationTrackEditor
+	// Look up the real FCommonAnimationTrackEditor instance owned by the Sequencer. The provider's
+	// create-track flow calls AsShared() via CreateSP, so the TrackEditor reference passed in must
+	// be held by a TSharedPtr (which the editors in FSequencer::TrackEditors are).
+	TSharedPtr<FCommonAnimationTrackEditor> FindSharedCommonAnimationTrackEditor(const TSharedRef<ISequencer>& InSequencer)
 	{
-	public:
-		FLinkedAnimTrackEditorShim(TSharedRef<ISequencer> InSequencer)
-			: FCommonAnimationTrackEditor(InSequencer) {}
-		virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> TrackClass) const override
-		{ 
-			return true; 
-		}
-		virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const
-		{
-			return UMovieSceneSkeletalAnimationTrack::StaticClass();
-		}
-	};
+		UMovieSceneSkeletalAnimationTrack* LookupTrack = NewObject<UMovieSceneSkeletalAnimationTrack>(GetTransientPackage());
+		TSharedPtr<ISequencerTrackEditor> AbstractEditor = InSequencer->GetTrackEditor(LookupTrack);
+		return StaticCastSharedPtr<FCommonAnimationTrackEditor>(AbstractEditor);
+	}
 }
 
 UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
@@ -2339,12 +2332,17 @@ UMovieSceneTrack* FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(
 	{
 		return nullptr;
 	}
-	if (IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID))
+	IMovieSceneLinkedAnimTrackProvider* Provider = FindProviderForBinding(InSequencer, BindingID);
+	if (!Provider)
 	{
-		FLinkedAnimTrackEditorShim Shim(SequencerPtr.ToSharedRef());
-		return Provider->GetOrCreateLinkedAnimTrack(InSequencer, BindingID, Shim);
+		return nullptr;
 	}
-	return nullptr;
+	TSharedPtr<FCommonAnimationTrackEditor> RealTrackEditor = FindSharedCommonAnimationTrackEditor(SequencerPtr.ToSharedRef());
+	if (!RealTrackEditor.IsValid())
+	{
+		return nullptr;
+	}
+	return Provider->GetOrCreateLinkedAnimTrack(InSequencer, BindingID, *RealTrackEditor);
 }
 
 bool FCommonAnimationTrackEditor::IsolateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bIsolate)
@@ -2381,9 +2379,9 @@ UMovieSceneTrack* FCommonAnimationTrackEditor::GetLinkedAnimTrack(FGuid Binding,
 	return nullptr;
 }
 
-void FCommonAnimationTrackEditor::ConfigureAutoBake(TArray<FGuid> Bindings)
+void FCommonAnimationTrackEditor::ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings)
 {
-	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 	if (!SequencerPtr.IsValid())
 	{
 		return;
@@ -2391,7 +2389,7 @@ void FCommonAnimationTrackEditor::ConfigureAutoBake(TArray<FGuid> Bindings)
 	FScopedTransaction MatchSection(LOCTEXT("StartAutoBake_Transaction", "Set Up LinkedAutoBakes"));
 	for (FGuid& Binding : Bindings)
 	{
-		GetLinkedAnimTrack(Binding, true);
+		FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(SequencerPtr, Binding);
 		ULevelSequence* LevelSequence = Cast<ULevelSequence>(SequencerPtr->GetFocusedMovieSceneSequence());
 		if (LevelSequence && LevelSequence->GetMovieScene() && LevelSequence->GetClass()->ImplementsInterface(UInterface_AssetUserData::StaticClass()))
 		{
@@ -2790,7 +2788,10 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 			LOCTEXT("StartAutoBakeTooltip", "Setup linked and automatic baked Anim Sequences"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::ConfigureAutoBake, InObjectBindings),
+				FExecuteAction::CreateLambda([WeakSequencer = TWeakPtr<ISequencer>(GetSequencer()), InObjectBindings]()
+				{
+					FCommonAnimationTrackEditor::ConfigureAutoBake(WeakSequencer, InObjectBindings);
+				}),
 				FCanExecuteAction::CreateRaw(this, &FCommonAnimationTrackEditor::HasNoLinkedTracks, InObjectBindings)
 			),
 			NAME_None,

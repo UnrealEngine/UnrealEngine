@@ -142,9 +142,6 @@ protected:
 	/** Whether a linked AnimSequence exists for the given binding*/
 	UE_API bool CanDeleteLinkedAnimSequence(FGuid Binding);
 
-	/** Set Up The AutoBake for the specified bindings*/
-	UE_API void ConfigureAutoBake(TArray<FGuid> Bindings);
-
 	/** If we can open a linked anim sequence on any binding*/
 	UE_API bool CanOpenLinkedAnimSequences(TArray<FGuid> Bindings);
 
@@ -189,6 +186,9 @@ public:
 
 	/** If bIsolate is true it will activate any linked and autobaked anim tracks, and deactivate control rig or non linked anim tracks, if false does opposite */
 	UE_API static  bool IsolateLinkedAnimTracks(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings, bool bIsolate);
+
+	/** Set up auto-bake recorders for any linked anim sequences on the given bindings. */
+	UE_API static void ConfigureAutoBake(const TWeakPtr<ISequencer>& InSequencer, TArray<FGuid> Bindings);
 
 	/** Find an empty skeletal animation track on the binding. Used by linked anim track providers. */
 	UE_API UMovieSceneSkeletalAnimationTrack* FindEmptyAnimationTrack(FGuid BindingID);
