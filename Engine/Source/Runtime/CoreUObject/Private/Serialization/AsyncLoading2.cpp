@@ -55,7 +55,7 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "UObject/UObjectArchetypeInternal.h"
+#include "UObject/UObjectArchetypeHelper.h"
 #include "Misc/MTAccessDetector.h"
 #include "UObject/GarbageCollectionInternal.h"
 #include "ProfilingDebugging/MiscTrace.h"
@@ -9659,7 +9659,7 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 	// cache archetype
 	// prevents GetArchetype from hitting the expensive GetArchetypeFromRequiredInfoImpl
 	check(ExportObject.TemplateObject);
-	CacheArchetypeForObject(Object, ExportObject.TemplateObject);
+	FObjectArchetypeHelper::CacheArchetypeForObject(Object, ExportObject.TemplateObject);
 
 	Object->ClearFlags(RF_NeedLoad);
 
