@@ -22,6 +22,7 @@
 #include "MuT/NodeColorTable.h"
 #include "MuT/NodeModifierSkeletalMeshMerge.h"
 #include "MuT/NodeComponentSwitch.h"
+#include "MuT/NodeImageConvert.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
@@ -1062,6 +1063,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		const UE::Mutable::Private::NodeScalarArithmeticOperation* NodeScalarArithmeticOperation = StaticCast<UE::Mutable::Private::NodeScalarArithmeticOperation*>(ParentNode);
 		AddChildFunc(NodeScalarArithmeticOperation->A.get(), TEXT("A"));
 		AddChildFunc(NodeScalarArithmeticOperation->B.get(), TEXT("B"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeImageConvert::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeImageConvert* NodeImageConvert = StaticCast<UE::Mutable::Private::NodeImageConvert*>(ParentNode);
+		AddChildFunc(NodeImageConvert->ImageParameter.get(), TEXT("IMAGE PARAM"));
 	}
 	
 	else

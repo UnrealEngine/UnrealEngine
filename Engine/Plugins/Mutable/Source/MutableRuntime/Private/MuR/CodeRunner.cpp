@@ -1323,7 +1323,7 @@ namespace UE::Mutable::Private
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.Source, Item),
 						FScheduledOp(Args.UVSource, Item),
-						FScheduledOp(Args.MaskImage, Item),
+						FScheduledOp::FromOpAndOptions(Args.MaskImage, Item, 0),
 						FScheduledOp::FromOpAndOptions(Args.MaskLayout, Item, 0));
 				}
 				break;
@@ -1341,7 +1341,7 @@ namespace UE::Mutable::Private
 				{
 					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					TManagedPtr<const FMesh> UVSource = LoadMesh(FCacheAddress(Args.UVSource, Item));
-					TManagedPtr<const FImage> MaskImage = LoadImage(FCacheAddress(Args.MaskImage, Item));
+					TManagedPtr<const FImage> MaskImage = LoadImage(FCacheAddress(FScheduledOp::FromOpAndOptions( Args.MaskImage, Item, 0)));
 					TManagedPtr<const FLayout> MaskLayout = LoadLayout(
 							FCacheAddress(FScheduledOp::FromOpAndOptions(Args.MaskLayout, Item, 0)));
 
