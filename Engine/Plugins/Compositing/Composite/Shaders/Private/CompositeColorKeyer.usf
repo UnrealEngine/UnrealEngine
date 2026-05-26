@@ -56,7 +56,16 @@ float4 MainPS(float4 SvPosition : SV_POSITION) : SV_Target0
 {
 	float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
 
+#if USE_CHROMA_SHIFT
+	float ChromaShift = Params1.w;
+	float4 ForegroundCenter = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
+	float2 ShiftedUV = InputUV + float2(ChromaShift * rcp(Input_Extent.x), 0.0f);
+	float4 Foreground = Input_Texture.SampleLevel(Input_Sampler, ShiftedUV, 0);
+	Foreground.rgb += Luminance(ForegroundCenter.rgb) - Luminance(Foreground.rgb);
+	Foreground.a = ForegroundCenter.a;
+#else
 	float4 Foreground = Input_Texture.SampleLevel(Input_Sampler, InputUV, 0);
+#endif
 #if USE_CLEAN_PLATE
 	float3 Background = CleanPlate_Texture.SampleLevel(CleanPlate_Sampler, InputUV, 0).rgb;
 #else

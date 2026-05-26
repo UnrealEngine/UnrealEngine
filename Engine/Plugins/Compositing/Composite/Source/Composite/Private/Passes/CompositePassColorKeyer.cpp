@@ -46,7 +46,8 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 
 	class FUseCleanPlate : SHADER_PERMUTATION_BOOL("USE_CLEAN_PLATE");
 	class FDespillOnly : SHADER_PERMUTATION_BOOL("USE_DESPILL_ONLY");
-	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate, FDespillOnly>;
+	class FUseChromaShift : SHADER_PERMUTATION_BOOL("USE_CHROMA_SHIFT");
+	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate, FDespillOnly, FUseChromaShift>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -169,6 +170,7 @@ namespace UE::Composite::Private
 		FCompositePassColorKeyerShader::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
 		PermutationVector.Set<FCompositePassColorKeyerShader::FDespillOnly>(bDespillOnly);
+		PermutationVector.Set<FCompositePassColorKeyerShader::FUseChromaShift>(!FMath::IsNearlyZero(Params1.W));
 
 		TShaderMapRef<FCompositePassColorKeyerShader> PixelShader(GlobalShaderMap, PermutationVector);
 		FPixelShaderUtils::AddFullscreenPass(
@@ -202,6 +204,7 @@ UCompositePassColorKeyer::UCompositePassColorKeyer(const FObjectInitializer& Obj
 	, DevignetteStrength(0.0f)
 	, bPreserveVignetteAfterKey(true)
 	, DenoiseMethod(ECompositeDenoiseMethod::None)
+	, ChromaShift(0.0f)
 	, Visualization(ECompositeColorKeyerVisualization::Key)
 	, bDespillOnly(false)
 	, bInvertAlpha(false)
@@ -217,7 +220,7 @@ FCompositeCorePassProxy* UCompositePassColorKeyer::GetProxy(const UE::CompositeC
 	FCompositePassColorKeyerProxy* Proxy = InFrameAllocator.Create<FCompositePassColorKeyerProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->KeyColor = KeyColor;
 	Proxy->Params0 = FVector4f(RedWeight, GreenWeight, BlueWeight, DespillStrength);
-	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, DevignetteStrength, 0.0f);
+	Proxy->Params1 = FVector4f(AlphaThreshold.X, AlphaThreshold.Y, DevignetteStrength, ChromaShift);
 	Proxy->ScreenType = ScreenType;
 	Proxy->bPreserveVignetteAfterKey = bPreserveVignetteAfterKey;
 	Proxy->DenoiseMethod = DenoiseMethod;
