@@ -201,7 +201,7 @@ public:
 	/**
 	 * Flush all pending persistent allocation to clear to cached persistent SBTs
 	 */	
-	void FlushAllocationsToClear(FRHICommandList& RHICmdList);
+	RENDERER_API void FlushAllocationsToClear(FRHICommandList& RHICmdList);
 
 	/**
 	 * Check if given record index is dirty - used for validation

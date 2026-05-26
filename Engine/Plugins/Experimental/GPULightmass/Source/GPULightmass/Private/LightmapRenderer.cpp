@@ -853,6 +853,8 @@ FCachedRayTracingSceneData::~FCachedRayTracingSceneData()
 		RaytracingSBT.FreeStaticRange(SBTAllocation);
 	}
 
+	RaytracingSBT.FlushAllocationsToClear(FRHICommandListImmediate::Get());
+
 	// Move OwnedRayTracingInstanceTransforms to RHIThread and it will get destroyed when the lambda is released
 	FRHICommandListImmediate::Get().EnqueueLambda([OwnedRayTracingInstanceTransforms = MoveTemp(OwnedRayTracingInstanceTransforms)](FRHICommandList&){});
 }
