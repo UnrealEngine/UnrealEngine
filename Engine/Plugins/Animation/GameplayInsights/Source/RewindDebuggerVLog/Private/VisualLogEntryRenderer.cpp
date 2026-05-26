@@ -2,6 +2,7 @@
 
 #include "VisualLogEntryRenderer.h"
 #include "DebugDraw.h"
+#include "DebugDrawLabelPool.h"
 #include "DebugRenderSceneProxy.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
@@ -11,7 +12,6 @@
 #include "SceneView.h"
 #include "UObject/Package.h"
 #include "VisualLogger/VisualLogger.h"
-#include "VLogLabelEnqueue.h"
 #include "VLogShapeHelpers.h"
 
 namespace
@@ -54,14 +54,14 @@ namespace
 
 		if (Count == 1)
 		{
-			UE::RewindDebugger::VLog::EnqueueLabel(Position, Color, ElementToDraw->Description, Policy);
+			UE::DebugDraw::EnqueueLabel(Position, Color, ElementToDraw->Description, Policy);
 		}
 		else
 		{
 			TStringBuilder<128> LabelBuilder;
 			LabelBuilder.Append(ElementToDraw->Description);
 			LabelBuilder.Appendf(TEXT("_%d"), Index);
-			UE::RewindDebugger::VLog::EnqueueLabel(Position, Color, LabelBuilder.ToView(), Policy);
+			UE::DebugDraw::EnqueueLabel(Position, Color, LabelBuilder.ToView(), Policy);
 		}
 	}
 

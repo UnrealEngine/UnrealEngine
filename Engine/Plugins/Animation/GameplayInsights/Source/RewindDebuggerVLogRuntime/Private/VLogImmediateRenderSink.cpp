@@ -5,9 +5,9 @@
 #if UE_DEBUG_RENDERING_ENABLED
 
 #include "DebugDraw.h"
+#include "DebugDrawLabelPool.h"
 #include "Math/Box.h"
 #include "Math/Transform.h"
-#include "VLogLabelPool.h"
 #include "VLogShapeHelpers.h"
 
 namespace UE::RewindDebugger::VLog
@@ -198,9 +198,9 @@ void FVLogImmediateRenderSink::DrawCoordinateSystem(const UObject* /*Owner*/, co
 
 void FVLogImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& WorldLocation, const FStringView Description, const FColor& Color)
 {
-	// Push to the singleton pool
-	// Cull/cap/render run on the game thread via FRewindDebuggerVLogRuntimeModule's OnEndFrame + UDebugDrawService::Draw hooks.
-	GetLabelPool().Add(WorldLocation, Color, Description);
+	// Push to the DebugDraw plugin's label pool.
+	// Cull/cap/drain run on the game thread inside FDebugDrawModule::OnEndFrame before the text-pool snapshot.
+	UE::DebugDraw::EnqueueLabel(WorldLocation, Color, Description);
 }
 
 } // UE::RewindDebugger::VLog
