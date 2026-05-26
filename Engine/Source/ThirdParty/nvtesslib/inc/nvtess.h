@@ -147,12 +147,8 @@ namespace nv {
 #define NO_STL 1
 
 #if USE_HASHMAP
-#if PLATFORM_MAC || PLATFORM_LINUX
 #include <unordered_map>
 #include <vector>
-#else
-#include <hash_map>
-#endif
 #else
 #include <map>
 #endif
