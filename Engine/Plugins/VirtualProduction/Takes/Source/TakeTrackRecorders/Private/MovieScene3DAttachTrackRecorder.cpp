@@ -28,45 +28,19 @@ bool FMovieScene3DAttachTrackRecorderFactory::CanCreateTrackRecorderForHost(cons
 		return IMovieSceneTrackRecorderFactory::CanCreateTrackRecorderForHost(Host, ObjectToRecord);
 	}
 
-	switch (Host->GetTrackRecorderSettings().AttachRecordBehaviour)
+	if (!IsValid(ObjectToRecord))
 	{
-		case ETakeRecorderAttachRecordBehaviour::Attachments:
-		{
-			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
-			{
-				AActor* ParentActor = TargetActor->GetAttachParentActor();
-
-				if (ParentActor == nullptr)
-				{
-					return false;
-				}
-
-				// Is the parent controlled by a sequence? If it is, return true now
-				if (UE::TakesCore::FActorSequenceInformation ParentSeqInfo(Host->GetRootLevelSequence(), ParentActor);
-					ParentSeqInfo.IsControlledBySequence())
-				{
-					return true;
-				}
-				// Attachment behaviour will not add any parents automatically, so they should already be in the record source if they are being recorded.
-				return Host->IsOtherActorBeingRecorded(ParentActor);
-			}
-			return false;
-		}
-		case ETakeRecorderAttachRecordBehaviour::Hierarchy:
-		{
-			if (AActor* TargetActor = Cast<AActor>(ObjectToRecord))
-			{
-				// If we have a valid parent, then we will also be recording it in this mode.
-				return TargetActor->GetAttachParentActor() != nullptr;
-			}
-			return false;
-		}
-		case ETakeRecorderAttachRecordBehaviour::ProjectDefault:
-		case ETakeRecorderAttachRecordBehaviour::None:
-			return false;
-		default: checkNoEntry();
+		return false;
 	}
-	return false;
+
+	ETakeRecorderAttachRecordBehaviour AttachBehaviour = Host->GetTrackRecorderSettings().AttachRecordBehaviour;
+	// The AttachBehaviour should have been resolved prior to calling this function. However, if it has not, we can safe out with false.
+	if (!ensure(AttachBehaviour != ETakeRecorderAttachRecordBehaviour::ProjectDefault))
+	{
+		return false;
+	}
+
+	return AttachBehaviour != ETakeRecorderAttachRecordBehaviour::None;
 }
 
 void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
@@ -115,42 +89,17 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 
 		if (Guid.IsValid())
 		{
-			// create the Section if we haven't already
+			// create the Section if we haven't already without reusing any existing tracks.
 			if (!AttachTrack.IsValid())
 			{
-				if (UMovieScene3DAttachTrack* ExistingTrack = MovieScene->FindTrack<UMovieScene3DAttachTrack>(ObjectGuid))
-				{
-					// Reuse an existing track to prevent double attach tracks on the same binding.
-					AttachTrack = ExistingTrack;
-				}
-				else
-				{
-					AttachTrack = MovieScene->AddTrack<UMovieScene3DAttachTrack>(ObjectGuid);
-				}
+				AttachTrack = MovieScene->AddTrack<UMovieScene3DAttachTrack>(ObjectGuid);
 			}
 
 			// check if we need a section or if the actor we are attached to has changed
 			if (!MovieSceneSection.IsValid() || bTargetActorChanged)
 			{
-				// Explicitly clear out the existing movie scene section in case it was bTargetActorChanged that caused this to trigger.
-				MovieSceneSection.Reset();
-
-				if (const TArray<UMovieSceneSection*>& AllExistingSections = AttachTrack->GetAllSections();
-					!AllExistingSections.IsEmpty())
-				{
-					if (UMovieScene3DAttachSection* ExistingSection = Cast<UMovieScene3DAttachSection>(AllExistingSections.Top()))
-					{
-						// reuse an existing section
-						MovieSceneSection = ExistingSection;
-					}
-				}
-				
-				// If we failed to find an existing section, create a new one.
-				if (!MovieSceneSection.IsValid())
-				{
-					MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
-					AttachTrack->AddSection(*MovieSceneSection);
-				}
+				MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
+				AttachTrack->AddSection(*MovieSceneSection);
 
 				MovieSceneSection->AttachSocketName = SocketName;
 				MovieSceneSection->AttachComponentName = ComponentName;
@@ -173,6 +122,8 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 		{
 			// no attachment, so end the section recording if we have any
 			MovieSceneSection = nullptr;
+			// also ensure the cached actor to attach to is null'd out.
+			ActorAttachedTo = nullptr;
 		}
 	}
 }
