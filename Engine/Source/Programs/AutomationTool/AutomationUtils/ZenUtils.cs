@@ -670,6 +670,16 @@ namespace AutomationUtils
 		{
 			FileReference ZenLaunchExe = GetZenExeLocation("ZenLaunch");
 
+			if (!FileReference.Exists(ZenLaunchExe))
+			{
+				CommandUtils.RunUBT(CommandUtils.CmdEnv, Unreal.UnrealBuildToolDllPath, CommandUtils.UBTCommandline(null, "ZenLaunch", HostPlatform.Current.HostEditorPlatform, UnrealTargetConfiguration.Development));
+			}
+
+			if (!FileReference.Exists(ZenLaunchExe))
+			{
+				throw new AutomationException("Failed to find ZenLaunch executable");
+			}
+
 			string LaunchArguments = String.Format("{0} -SponsorProcessID={1}", CommandUtils.MakePathSafeToUseWithCommandLine(SponsorFile.FullName), Environment.ProcessId);
 
 			CommandUtils.RunAndLog(CommandUtils.CmdEnv, ZenLaunchExe.FullName, LaunchArguments, Options: CommandUtils.ERunOptions.Default);
