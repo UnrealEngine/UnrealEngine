@@ -7,13 +7,16 @@
 #include "DynamicMeshToMeshDescription.h"
 #include "DynamicSubmesh3.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Materials/Material.h"
 #include "MeshConversionOptions.h"
 #include "MeshDescription.h"
+#include "Misc/ScopedSlowTask.h"
 #include "OptimusDeformer.h"
 #include "Polygroups/GroupSetAdapter.h"
 #include "Polygroups/PolygroupUtil.h"
 #include "SkeletalMeshAttributes.h"
+#include "SkinnedAssetCompiler.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "StaticToSkeletalMeshConverter.h"
 #include "UObject/Package.h"
@@ -156,6 +159,9 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 	Parameters.bCacheOptimize = true;
 	Parameters.VertexAttributesForRender = AttributesToEnableForRender;
 	
+	// no need for useless logs
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSkeletalMesh, ELogVerbosity::Warning);
+	
 	for (const auto& [GroudID, Triangles]: PolyGroupToTri)
 	{
 		FMeshDescription MeshDescription;
@@ -164,6 +170,7 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 			if (FDynamicMeshAttributeSet* SubAttributes = SubMesh.GetSubmesh().Attributes())
 			{
 				SubAttributes->DisableMaterialID();
+				SubAttributes->DisableBones();
 			}
 					
 			// Full binding to the root bone.
@@ -176,6 +183,12 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 			Converter.Convert(&SubMesh.GetSubmesh(), MeshDescription);
 
 			// Full binding to the root bone.
+			Attributes.Bones().Reset();
+			const FBoneID BoneID = Attributes.CreateBone();
+			Attributes.GetBoneNames().Set(BoneID, TEXT("Root"));
+			Attributes.GetBoneParentIndices().Set(BoneID, INDEX_NONE);
+			Attributes.GetBonePoses().Set(BoneID, FTransform::Identity);
+			
 			constexpr int32 RootBoneIndex = 0;
 			FSkinWeightsVertexAttributesRef SkinWeights = Attributes.GetVertexSkinWeights();
 			UE::AnimationCore::FBoneWeight RootInfluence(RootBoneIndex, 1.0f);
@@ -209,10 +222,15 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 		}
 
 		const FString Name = FString::Printf(TEXT("%s_%s_%d"), *InSkeletalMesh->GetName(), *LayerName.ToString(), GroudID);
-		const FName UniqueName = MakeUniqueObjectName(Subsystem->GenerationManager, USkeletalMesh::StaticClass(), *Name);
+		const bool bFound = StaticFindObjectFastInternal(USkeletalMesh::StaticClass(), Subsystem->GenerationManager, *Name) != nullptr;
+		const FName UniqueName = bFound ? MakeUniqueObjectName(Subsystem->GenerationManager, USkeletalMesh::StaticClass(), *Name) : *Name;
 		
 		USkeletalMesh* SubSkeletalMesh = NewObject<USkeletalMesh>(Subsystem->GenerationManager, UniqueName, RF_NoFlags);
-		{
+		{			
+			// increment the PostEditChangeStackCounter to batch-build the render data ourselves
+			constexpr bool bNoPostEditChange = false, bNoReregister = false;
+			FScopedSkeletalMeshPostEditChange Dummy(SubSkeletalMesh, bNoPostEditChange, bNoReregister);
+			
 			TArray<const FMeshDescription*> MeshDescriptions({&MeshDescription});
 			FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 				SubSkeletalMesh,
@@ -224,6 +242,29 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 		
 		const int32 Index = SubSkeletalMeshes.Add(SubSkeletalMesh);
 		GroupIdToSubMesh.Emplace(GroudID, Index);
+	}
+	
+	// batch-build the render data
+	if (!SubSkeletalMeshes.IsEmpty())
+	{
+		TArray<USkinnedAsset*> MeshesToFinalize;
+		MeshesToFinalize.Reserve(SubSkeletalMeshes.Num());
+		for (const TObjectPtr<USkeletalMesh>& SkeletalMeshPtr: SubSkeletalMeshes)
+		{
+			USkeletalMesh* SkeletalMesh = SkeletalMeshPtr.Get();
+			if (ensure(SkeletalMesh))
+			{
+				SkeletalMesh->Build();
+				MeshesToFinalize.Add(SkeletalMesh);
+			}
+		}
+		
+		if (!MeshesToFinalize.IsEmpty())
+		{
+			FScopedSlowTask SlowTask(0.f, NSLOCTEXT("DirectMeshControl", "DirectMeshControl_Rebuild", "Finalizing Direct Mesh Controls..."));
+			SlowTask.MakeDialog();
+			FSkinnedAssetCompilingManager::Get().FinishCompilation(MeshesToFinalize);
+		}
 	}
 }
 
