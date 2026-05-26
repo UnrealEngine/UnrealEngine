@@ -1113,8 +1113,43 @@ int32 FSequencerTimeSliderController::DrawSubSequenceRange(const FGeometry& Allo
 	return LayerId + 1;
 }
 
+void FSequencerTimeSliderController::EndAnyInProgressTransactionalDrag()
+{
+	// Only the drag types whose Begin delegate opens a GEditor transaction
+	// (OnPlaybackRangeBeginDrag / OnSelectionRangeBeginDrag / OnMarkBeginDrag).
+	// DRAG_SCRUBBING_TIME is deliberately excluded: scrubbing isn't transactional
+	// and its end path in OnMouseButtonUp_MouseDragType calls CommitScrubPosition
+	// with mouse coordinates we don't have here.
+	switch (MouseDragType)
+	{
+	case DRAG_PLAYBACK_START:
+	case DRAG_PLAYBACK_END:
+		TimeSliderArgs.OnPlaybackRangeEndDrag.ExecuteIfBound();
+		break;
+	case DRAG_SELECTION_START:
+	case DRAG_SELECTION_END:
+		TimeSliderArgs.OnSelectionRangeEndDrag.ExecuteIfBound();
+		break;
+	case DRAG_MARK:
+		TimeSliderArgs.OnMarkEndDrag.ExecuteIfBound();
+		break;
+	default:
+		return;
+	}
+
+	// Reset so the scrub-on-click branch in OnMouseButtonUp_MouseDragType doesn't
+	// fall through and treat the interrupted drag as a click.
+	MouseDragType = DRAG_NONE;
+	bMouseDownInRegion = false;
+}
+
 void FSequencerTimeSliderController::ResetMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
+	// If a transactional drag is already in progress (e.g. user clicked RMB while
+	// LMB-dragging a playback range marker), fire its End delegate now so the
+	// transaction the BeginDrag opened doesn't get orphaned by the clobber below.
+	EndAnyInProgressTransactionalDrag();
+
 	const FVector2D PointerPosition = InPointerEvent.GetScreenSpacePosition();
 
 	MouseDragType = DRAG_NONE;
@@ -1184,27 +1219,10 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp_MouseDragType(SWidget& Wi
 	, const FScrubRangeToScreen& InRangeToScreen
 	, const FFrameTime& InMouseTime)
 {
-	if (MouseDragType == DRAG_PLAYBACK_START)
-	{
-		TimeSliderArgs.OnPlaybackRangeEndDrag.ExecuteIfBound();
-	}
-	else if (MouseDragType == DRAG_PLAYBACK_END)
-	{
-		TimeSliderArgs.OnPlaybackRangeEndDrag.ExecuteIfBound();
-	}
-	else if (MouseDragType == DRAG_SELECTION_START)
-	{
-		TimeSliderArgs.OnSelectionRangeEndDrag.ExecuteIfBound();
-	}
-	else if (MouseDragType == DRAG_SELECTION_END)
-	{
-		TimeSliderArgs.OnSelectionRangeEndDrag.ExecuteIfBound();
-	}
-	else if (MouseDragType == DRAG_MARK)
-	{
-		TimeSliderArgs.OnMarkEndDrag.ExecuteIfBound();
-	}
-	else if (MouseDragType == DRAG_SETTING_RANGE && MouseDownPosition.IsSet())
+	// Transactional drag End delegates (Playback / Selection / Mark) are fired by
+	// EndAnyInProgressTransactionalDrag at the top of OnMouseButtonUp so they
+	// reliably balance their BeginDrag regardless of how the mouse-up arrives.
+	if (MouseDragType == DRAG_SETTING_RANGE && MouseDownPosition.IsSet())
 	{
 		// Zooming
 		const FFrameTime MouseDownStart = ComputeFrameTimeFromMouse(InGeometry, MouseDownPosition.GetValue(), InRangeToScreen);
@@ -1299,6 +1317,14 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget, con
 
 	const FScrubRangeToScreen RangeToScreen = FScrubRangeToScreen(GetViewRange(), InGeometry.Size);
 	const FFrameTime MouseTime = ComputeFrameTimeFromMouse(InGeometry, InPointerEvent.GetScreenSpacePosition(), RangeToScreen);
+
+	// End any in-progress transactional drag up front. Catches two leak paths:
+	//   - RMB up where OnMouseButtonUp_ContextMenu releases mouse capture before the
+	//     LMB up reaches OnMouseButtonUp_MouseDragType
+	//   - LMB up of a normal transactional drag, replacing the duplicate End-delegate
+	//     cascade that used to live at the top of OnMouseButtonUp_MouseDragType
+	// Idempotent: no-op when no transactional drag is in progress. See UE-381007.
+	EndAnyInProgressTransactionalDrag();
 
 	FReply OutReply = OnMouseButtonUp_ContextMenu(OwnerWidget, InGeometry, InPointerEvent);
 	if (OutReply.IsEventHandled())
