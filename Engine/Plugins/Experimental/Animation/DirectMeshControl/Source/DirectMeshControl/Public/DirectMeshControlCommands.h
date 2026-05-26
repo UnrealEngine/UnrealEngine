@@ -13,6 +13,9 @@ class DIRECTMESHCONTROL_API FDirectMeshControlCommands : public TCommands<FDirec
 public:
 	FDirectMeshControlCommands();
 
+	/** Global palette command. */
+	TSharedPtr<FUICommandInfo> BeginDirectMeshControlTools;
+	
 	/** Command that activates the "DMC Polygroups" tool for generating bone-based polygroups. */
 	TSharedPtr<FUICommandInfo> BeginDirectMeshPolygroupTool;
 

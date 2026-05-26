@@ -39,6 +39,13 @@ FText FDirectMeshControlModule::GetToolSectionName()
 	return LOCTEXT("SectionName", "DMC");
 }
 
+bool FDirectMeshControlModule::GetExtensionExtendedInfo(FModelingModeExtensionExtendedInfo& InfoOut)
+{
+	InfoOut.ExtensionCommand = FDirectMeshControlCommands::Get().BeginDirectMeshControlTools;
+	
+	return true;
+}
+
 void FDirectMeshControlModule::GetExtensionTools(const FExtensionToolQueryInfo& InQueryInfo, TArray<FExtensionToolDescription>& OutTools)
 {
 	{
