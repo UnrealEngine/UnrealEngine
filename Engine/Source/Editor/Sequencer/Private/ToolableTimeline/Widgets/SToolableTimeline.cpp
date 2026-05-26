@@ -96,6 +96,13 @@ FReply SToolableTimeline::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent
 		return FReply::Handled();
 	}
 
+	// If CanDeleteSelectedKeys() returns false for the local GenericCommands.Delete binding,
+	// do not fall through to Sequencer's global GenericCommands.Delete binding.
+	if (InKeyEvent.GetKey() == EKeys::Delete)
+	{
+		return FReply::Handled();
+	}
+
 	if (const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer())
 	{
 		if (const TSharedPtr<FUICommandList> CommandBindings = Sequencer->GetCommandBindings())

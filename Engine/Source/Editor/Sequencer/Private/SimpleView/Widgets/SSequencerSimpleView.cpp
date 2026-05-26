@@ -245,6 +245,13 @@ FReply SSequencerSimpleView::OnKeyDown(const FGeometry& InGeometry, const FKeyEv
 		return FReply::Handled();
 	}
 
+	// If CanDeleteSelectedKeys() returns false for the local GenericCommands.Delete binding,
+	// do not fall through to Sequencer's global GenericCommands.Delete binding.
+	if (InKeyEvent.GetKey() == EKeys::Delete)
+	{
+		return FReply::Handled();
+	}
+
 	const TSharedPtr<ISequencer> Sequencer = Timeline->GetSequencer();
 	if (!Sequencer.IsValid())
 	{

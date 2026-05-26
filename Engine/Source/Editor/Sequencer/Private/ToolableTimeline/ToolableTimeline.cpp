@@ -868,6 +868,12 @@ void FToolableTimeline::DeleteSelectedKeys()
 
 bool FToolableTimeline::CanDeleteSelectedKeys() const
 {
+	const TSharedPtr<FSequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid() || Sequencer->IsReadOnly())
+	{
+		return false;
+	}
+
 	return ToolableTimelineClipboard::HasAnyKeysForClipboardOperation(*this);
 }
 
@@ -1286,6 +1292,11 @@ bool FToolableTimeline::Internal_DeleteSelectedKeys()
 			bAnythingRemoved = true;
 		}
 
+		if (bAnythingRemoved)
+		{
+			TimeSliderController->InvalidateKeyRendererCache();
+		}
+
 		return bAnythingRemoved;
 	}
 
@@ -1318,6 +1329,24 @@ bool FToolableTimeline::Internal_DeleteSelectedKeys()
 			continue;
 		}
 
+		TArray<FFrameNumber> KeyTimes;
+		KeyTimes.SetNumUninitialized(KeyHandles.Num());
+		KeyArea->GetKeyTimes(KeyHandles, KeyTimes);
+
+		TArray<FKeyHandle> MatchingKeyHandles;
+		for (int32 KeyIndex = 0; KeyIndex < KeyHandles.Num(); ++KeyIndex)
+		{
+			if (KeyTimes[KeyIndex] == CurrentTime)
+			{
+				MatchingKeyHandles.Add(KeyHandles[KeyIndex]);
+			}
+		}
+
+		if (MatchingKeyHandles.IsEmpty())
+		{
+			continue;
+		}
+
 		UObject* Owner = ChannelModel->GetOwningObject();
 		if (!Owner)
 		{
@@ -1330,8 +1359,13 @@ bool FToolableTimeline::Internal_DeleteSelectedKeys()
 			ModifiedObjects.Add(Owner);
 		}
 
-		KeyArea->DeleteKeys(KeyHandles, CurrentTime);
+		KeyArea->DeleteKeys(MatchingKeyHandles, CurrentTime);
 		bAnythingRemoved = true;
+	}
+
+	if (bAnythingRemoved)
+	{
+		TimeSliderController->InvalidateKeyRendererCache();
 	}
 
 	return bAnythingRemoved;
