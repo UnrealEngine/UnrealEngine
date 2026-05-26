@@ -370,6 +370,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Components|SkinnedMesh")
 	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstance() const;
 
+	/** Returns the MeshDeformerInstanceSettings pointer. (can be nullptr) */
+	ENGINE_API UMeshDeformerInstanceSettings* GetMeshDeformerInstanceSettings() const;
+	
 	/** 
 	 * Gets the MeshDeformer for the given LOD.
 	 * 

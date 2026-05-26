@@ -2991,6 +2991,11 @@ UMeshDeformerInstance* USkinnedMeshComponent::GetMeshDeformerInstance() const
 	return MeshDeformerInstances.DeformerInstances.Num() > 0 ? MeshDeformerInstances.DeformerInstances[0]->GetInstanceForSourceDeformer() : nullptr;
 }
 
+UMeshDeformerInstanceSettings* USkinnedMeshComponent::GetMeshDeformerInstanceSettings() const
+{
+	return MeshDeformerInstanceSettings;
+}
+
 UMeshDeformerInstance* USkinnedMeshComponent::GetMeshDeformerInstanceForLOD(int32 LODIndex) const
 {
 	if (!MeshDeformerInstances.InstanceIndexForLOD.IsValidIndex(LODIndex))

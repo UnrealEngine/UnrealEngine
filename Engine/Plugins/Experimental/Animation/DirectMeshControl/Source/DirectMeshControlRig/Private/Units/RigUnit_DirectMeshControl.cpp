@@ -190,6 +190,50 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 								
 								// add deformer
 								DMCComponent->SetMeshDeformer(UE::DMC::GetDeformer());
+								
+								// set binding explicitly
+								if (BoundSkeletalMeshComponent)
+								{
+									if (UOptimusDeformerInstanceSettings* Settings =
+										Cast<UOptimusDeformerInstanceSettings>(DMCComponent->GetMeshDeformerInstanceSettings()))
+									{
+										TWeakObjectPtr<USkeletalMeshComponent> WeakDMCComponent(DMCComponent);
+										TWeakObjectPtr<USkeletalMeshComponent> WeakBindingComponent(BoundSkeletalMeshComponent);
+										
+										Settings->ComponentResolver.BindWeakLambda(BoundSkeletalMeshComponent, [WeakDMCComponent, WeakBindingComponent](FName) -> UActorComponent*
+										{
+											// return the bound skeletal mesh component if valid 
+											if (USkeletalMeshComponent* BindingComponent = WeakBindingComponent.Get())
+											{
+												return BindingComponent;
+											}
+												
+											// look for the current one otherwise
+											if (USkeletalMeshComponent* DMCComponent = WeakDMCComponent.Get())
+											{
+												AActor* ParentActor = DMCComponent->GetAttachParentActor();
+												while (ParentActor)
+												{
+													TArray<USkeletalMeshComponent*> Components;
+													ParentActor->GetComponents(USkeletalMeshComponent::StaticClass(), Components);
+													if (!Components.IsEmpty())
+													{
+														return Components[0];
+													}
+													ParentActor = ParentActor->GetAttachParentActor();
+												}
+											}
+											
+											return nullptr;
+										});
+
+										if (UOptimusDeformerInstance* Instance = Cast<UOptimusDeformerInstance>(DMCComponent->GetMeshDeformerInstance()))
+										{
+											Instance->SetupFromDeformer(UE::DMC::GetDeformer());
+										}
+									}
+								}
+								
 								DMCComponent->SetUpdateAnimationInEditor(true);
 							}
 						};
