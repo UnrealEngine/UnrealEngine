@@ -2348,6 +2348,12 @@ void UTakeRecorderActorSource::HandleActorAttached(AActor* InChild, const AActor
 		return;
 	}
 
+	if (const UTakeRecorderSubsystem* TRSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
+		TRSubsystem && TRSubsystem->IsRecording())
+	{
+		return;
+	}
+
 	if (InChild != Target.Get())
 	{
 		return;
