@@ -265,7 +265,9 @@ void FImgMediaLoader::TickFrame()
 	TileVisibilityResolver->InvalidateSnapshot();
 
 	// Paused-Refresh: drive Update here to detect tile visibility changes and trigger refresh.
-	if (bIsPaused && LastRequestedFrame != INDEX_NONE && CVarImgMediaPausedRefreshEnabled.GetValueOnGameThread())
+	// Note: a 1-frame sequence is functionally paused, so it will go through the paused refresh path.
+	const bool bShouldRefresh = bIsPaused || GetNumImages() == 1;
+	if (bShouldRefresh && LastRequestedFrame != INDEX_NONE && CVarImgMediaPausedRefreshEnabled.GetValueOnGameThread())
 	{
 		Update(LastRequestedFrame, 0.0f, LastRequestedLoop);
 	}
@@ -1610,7 +1612,9 @@ void FImgMediaLoader::NotifyWorkComplete(FImgMediaLoaderWork& CompletedWork, int
 
 	// Tiles for the displayed frame just changed; signal the facade to drop its sample cache.
 	// Outside CriticalSection because ReceiveMediaEvent takes its own locks on the facade side.
-	if (bIsPaused.load(std::memory_order_relaxed) && bFrameWasAdded && bFrameMatchesLastRequested
+	// Note: a 1-frame sequence is functionally paused, so it will go through the paused refresh path.
+	const bool bShouldRefresh = bIsPaused.load(std::memory_order_relaxed) || GetNumImages() == 1;
+	if (bShouldRefresh && bFrameWasAdded && bFrameMatchesLastRequested
 		&& EventSink != nullptr
 		&& CVarImgMediaPausedRefreshEnabled.GetValueOnAnyThread())
 	{
