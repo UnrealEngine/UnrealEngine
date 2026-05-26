@@ -712,8 +712,7 @@ void CSemanticProgram::PopulateCoreAPI()
         VerseFN::UploadedAtFNVersion::Latest,
         false, // bAllowNative
         false, // bTreatDefinitionsAsImplicit
-        true,  // bAllowExperimental
-        false  // bEnableVNI
+        true   // bAllowExperimental
         );
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -1162,9 +1162,6 @@ namespace Vst
         // Whether Scene Graph Animation is enabled or not. Impacts the asset digest generated.
         bool _bEnableSceneGraphAnimation = false;
 
-        // Whether non-imported native types need VNI or UHT generated code.
-        bool _bEnableVNI = true;
-
         VERSECOMPILER_API TNodeRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
         VERSECOMPILER_API static uLang::TOptional<TNodeRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
 

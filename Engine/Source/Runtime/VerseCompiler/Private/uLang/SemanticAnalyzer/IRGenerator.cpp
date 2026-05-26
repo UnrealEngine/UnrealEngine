@@ -270,8 +270,7 @@ private:
             AstNode._UploadedAtFNVersion,
             AstNode._bAllowNative,
             AstNode._bTreatModulesAsImplicit,
-            AstNode._bAllowExperimental,
-            AstNode._bEnableVNI);
+            AstNode._bAllowExperimental);
         _PackageCache.Add(AstNode, IrNode);
 
         IrNode->_RootModule = AstNode._RootModule;

@@ -67,23 +67,6 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// Indicates if VNI will generate code for the module.
-	/// </summary>
-	public enum VerseVNI
-	{
-
-		/// <summary>
-		/// VNI will generate code for verse types
-		/// </summary>
-		Enabled,
-
-		/// <summary>
-		/// UHT will be used exclusively to generate verse types
-		/// </summary>
-		Disabled,
-	}
-
-	/// <summary>
 	/// To what extent a module supports include-what-you-use
 	/// </summary>
 	public enum IWYUSupport
@@ -1491,11 +1474,6 @@ namespace UnrealBuildTool
 		public string? VerseModulePublicName { get; private set; }
 
 		/// <summary>
-		/// If true, non-imported native types will require VNI generated code.  Otherwise UHT generated code will be needed.
-		/// </summary>
-		public bool VerseEnableVNI { get; private set; } = true;
-
-		/// <summary>
 		/// Whether this module qualifies included headers from other modules relative to the root of their 'Public' folder. This reduces the number
 		/// of search paths that have to be passed to the compiler, improving performance and reducing the length of the compiler command line.
 		/// </summary>
@@ -1672,23 +1650,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Setup this module for Verse
 		/// </summary>
-		public void SetupVerse(string versePath, VerseScope verseScope, string? publicName = null, VerseVNI verseVNI = VerseVNI.Enabled)
+		public void SetupVerse(string versePath, VerseScope verseScope, string? publicName = null)
 		{
 			VersePath = versePath;
 			VerseScope = verseScope;
 			VerseModulePublicName = publicName;
-			VerseEnableVNI = verseVNI == VerseVNI.Enabled;
-			SetupVerse();
-		}
-
-		/// <summary>
-		/// Setup this module for Verse
-		/// </summary>
-		public void SetupVerse(string versePath, VerseScope verseScope, VerseVNI verseVNI)
-		{
-			VersePath = versePath;
-			VerseScope = verseScope;
-			VerseEnableVNI = verseVNI == VerseVNI.Enabled;
 
 			SetupVerse();
 		}

@@ -228,7 +228,6 @@ namespace EpicGames.Core
 			public string VersePackageName { get; set; } = "";
 			public string VerseDirectoryPath { get; set; } = "";
 			public List<string> VerseDependencies { get; set; } = [];
-			public bool VerseEnableVNI { get; set; } = true;
 			public bool AlwaysExportStructs { get; set; } = true;
 			public bool AlwaysExportEnums { get; set; } = true;
 			public bool AllowUETypesInNamespaces { get; set; } = false;

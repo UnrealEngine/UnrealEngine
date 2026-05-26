@@ -2603,7 +2603,6 @@ namespace Verse
             DestNode->_bAllowExperimental = _bAllowExperimental;
             DestNode->_bEnableSceneGraph = _bEnableSceneGraph;
             DestNode->_bEnableSceneGraphAnimation = _bEnableSceneGraphAnimation;
-            DestNode->_bEnableVNI = _bEnableVNI;
         }
 
         TNodeRef<Node> Project::CloneNode() const

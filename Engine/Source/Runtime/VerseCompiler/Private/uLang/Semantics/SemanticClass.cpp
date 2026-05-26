@@ -32,22 +32,12 @@ enum class EImportAsMode : uint8_t
  */
 EImportAsMode GetImportAsMode(const CDefinition& Definition, const CSemanticProgram& Program)
 {
-
-    // Check for @import_as
     TOptional<CUTF8String> ImportAsPath = Definition.GetAttributes().GetAttributeTextValue(Program._import_as_attribute.Get(), Program);
-    if (ImportAsPath.IsSet())
-    {
-        return ImportAsPath->ToStringView().StartsWith("/*") ? EImportAsMode::Transparent : EImportAsMode::Opaque;
-    }
-    
-    // For VNI enabled packages, @import_as is the only way to identify UHT native types
-    if (Definition._EnclosingScope.GetPackage()->_bEnableVNI)
+    if (!ImportAsPath.IsSet())
     {
         return EImportAsMode::NA;
     }
-
-    // Assume all native types are backed by UHT.
-    return Definition.IsNative() ? EImportAsMode::Transparent : EImportAsMode::NA;
+    return ImportAsPath->ToStringView().StartsWith("/*") ? EImportAsMode::Transparent : EImportAsMode::Opaque;
 }
 
 CClass::CClass(

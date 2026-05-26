@@ -160,8 +160,7 @@ private:
             VstPackage._UploadedAtFNVersion,
             VstPackage._VniDestDir.IsSet(),
             VstPackage._bTreatModulesAsImplicit,
-            VstPackage._bAllowExperimental,
-            VstPackage._bEnableVNI);
+            VstPackage._bAllowExperimental);
 
         uLang::TGuardValue<uLang::CAstPackage*> CurrentPackageGuard(_Package, AstPackage.Get());
 

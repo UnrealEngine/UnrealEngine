@@ -25,7 +25,6 @@ struct FVniPackageDesc
 	// I.e. private UBT module dependencies plus transitive closure of public UBT module dependencies
 	const FVniPackageName* const Dependencies;
 	const int32 NumDependencies;
-	const bool bEnableVNI; // If true, non-imported native types will require VNI generated code.  Otherwise UHT will be used.
 };
 
 /** Describes the definition of a type */

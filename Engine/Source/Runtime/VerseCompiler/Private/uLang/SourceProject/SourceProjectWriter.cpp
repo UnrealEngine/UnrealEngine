@@ -113,8 +113,7 @@ bool ToJSON(const CSourcePackage::SSettings& Value, JSONValue* JSON, JSONMemoryP
         && (!Value._bTreatModulesAsImplicit || ToJSON(Value._bTreatModulesAsImplicit, "treatModulesAsImplicit", JSON, Allocator))
         && ToJSON(Value._DependencyPackages, "dependencyPackages", JSON, Allocator)
         && ToJSON(Value._VniDestDir, "vniDestDir", JSON, Allocator)
-        && ToJSON(Value._bAllowExperimental, "allowExperimental", JSON, Allocator)
-        && ToJSON(Value._bEnableVNI, "enableVNI", JSON, Allocator);
+        && ToJSON(Value._bAllowExperimental, "allowExperimental", JSON, Allocator);
 }
 
 bool ToJSON(const CSourcePackage& Value, JSONDocument* JSON)

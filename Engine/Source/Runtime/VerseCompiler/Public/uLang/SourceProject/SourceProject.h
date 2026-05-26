@@ -118,7 +118,6 @@ public:
         bool                   _bEnableSceneGraph = false; // If true, Scene Graph is enabled. This impacts the asset digest that is generated.
         bool                   _bEnableSceneGraphAnimation = false; // If true, Scene Graph Animation is enabled. This impacts the asset digest that is generated.
         bool                   _bDefsInClassesInAssetManifests = true; // See FVersePackageSettings::_bDefsInClassesInAssetManifests
-        bool                   _bEnableVNI = true;    // If true, then non-imported native types will need VNI code generation.  Otherwise, those types will use UHT code genration
 
         uint32_t GetUploadedAtFNVersion(uint32_t Default) const
         {
@@ -171,7 +170,6 @@ public:
             Generator->Update(&_bEnableSceneGraph, sizeof(_bEnableSceneGraph), "SSettings::_bEnableSceneGraph");
             Generator->Update(&_bEnableSceneGraphAnimation, sizeof(_bEnableSceneGraphAnimation), "SSettings::_bEnableSceneGraphAnimation");
             Generator->Update(&_bDefsInClassesInAssetManifests, sizeof(_bDefsInClassesInAssetManifests), "SSettings::_bDefsInClassesInAssetManifests");
-            Generator->Update(&_bEnableVNI, sizeof(_bEnableVNI), "SSettings::_bEnableVNI");
         }
     };
 

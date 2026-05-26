@@ -178,8 +178,7 @@ bool FromJSON(const JSONValue& JSON, CSourcePackage::SSettings* Value)
         && FromJSON(JSON, "verseVersion", &Value->_VerseVersion, false)
         && FromJSON(JSON, "treatModulesAsImplicit", &Value->_bTreatModulesAsImplicit, false)
         && FromJSON(JSON, "vniDestDir", &Value->_VniDestDir, false)
-        && FromJSON(JSON, "allowExperimental", &Value->_bAllowExperimental, false)
-        && FromJSON(JSON, "enableVNI", &Value->_bEnableVNI, false);
+        && FromJSON(JSON, "allowExperimental", &Value->_bAllowExperimental, false);
 }
 
 CSourceFilePackage::CSourceFilePackage(const CUTF8String& PackageFilePath, const TSRef<IFileSystem>& FileSystem, const TSRef<CDiagnostics>& Diagnostics)

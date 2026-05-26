@@ -1451,7 +1451,6 @@ void CAstPackage::VisitImmediates(SAstVisitor& Visitor) const
     Visitor.VisitImmediate("bAllowNative", _bAllowNative);
     Visitor.VisitImmediate("bTreatModulesAsImplicit", _bTreatModulesAsImplicit);
     Visitor.VisitImmediate("AllowExperimental", _bAllowExperimental);
-    Visitor.VisitImmediate("EnableVNI", _bEnableVNI);
 }
 
 bool CAstPackage::CanSeePackage(const CAstPackage& DependencyPackage) const
