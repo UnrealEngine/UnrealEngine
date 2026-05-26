@@ -198,6 +198,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string AdditionalBuildParts { get; set; } = null!;
+
+		/// <summary>
+		/// Override the path for the file that contains the cloud build url in Engine/Saved, default cloud-build-url.txt
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string CloudBuildUrlFile { get; set; } = "cloud-build-url.txt";
 	}
 
 	/// <summary>
@@ -694,7 +700,7 @@ namespace AutomationTool.Tasks
 			{
 				{
 					// output the cloud url to file so that subsequent steps can read it back and reference it
-					FileReference cloudBuildUrlFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Saved/cloud-build-url.txt");
+					FileReference cloudBuildUrlFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Saved/{_parameters.CloudBuildUrlFile}");
 					Directory.CreateDirectory(cloudBuildUrlFile.Directory.FullName);
 
 					await FileReference.WriteAllTextAsync(cloudBuildUrlFile, buildUri.ToString());
