@@ -2455,6 +2455,14 @@ void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rin
     // Face side acts as a zero-offset Dirichlet boundary for the body
     // Laplacian — no face PCA evaluation needed.
     Eigen::Matrix<float, 3, -1> faceOffset = Eigen::Matrix<float, 3, -1>::Zero(3, numFace);
+	if (m->facePatchBlendModel && state.m->faceState)
+	{
+		const Eigen::Matrix<float, 3, -1> faceVertices = 
+			m->facePatchBlendModel->DeformedVertices(*state.m->faceState);
+		const Eigen::Matrix<float, 3, -1>& baseVertices = 
+			m->facePatchBlendModel->BaseVertices();
+		faceOffset = faceVertices - baseVertices;
+	}
 
     // Build pin values + determine which verts participate in Jacobi (free set).
     // Rules per lock mode:
@@ -4512,7 +4520,7 @@ void BodyShapeEditor::VolumetricallyFitHandAndFeetJoints(State& State)
     
 }
 
-void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
+bool BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>> inMesh) const
 {
     // Contract: AFTER this call, evaluating `state` under canonical mode
     // (EvaluatePose=true, FloorOffsetApplied=false) yields `inMesh`.
@@ -4523,6 +4531,21 @@ void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen:
     // state.GetMesh() directly would break invariance to the caller's flag
     // state — Floor=true gives a floor-shifted cache, EvaluatePose=false
     // gives a pose-suppressed one.
+
+    // Check if input mesh is empty
+    if (inMesh.cols() == 0)
+    {
+        LOG_WARNING("SetNeutralMesh: Input mesh is empty (no vertices)");
+        return false;
+    }
+
+    // Check if bodyToCombinedMapping is set up
+    if (m->bodyToCombinedMapping.empty())
+    {
+        LOG_WARNING("SetNeutralMesh: bodyToCombinedMapping is not set up");
+        return false;
+    }
+
     const float scaleFactor = (state.m->ScaleFactor      != 0.0f) ? state.m->ScaleFactor      : 1.0f;
     const float vds         = (state.m->VertexDeltaScale != 0.0f) ? state.m->VertexDeltaScale : 1.0f;
     const auto& mapping     = m->bodyToCombinedMapping[0];
@@ -4531,6 +4554,13 @@ void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen:
     canonicalCopy.m->FloorOffsetApplied = false;
     canonicalCopy.m->EvaluatePose       = true;
     EvaluateState(canonicalCopy, CalcStrategy::Auto, /*isEvaluatingPose=*/true);
+
+    // Check if RigMeshes is properly initialized
+    if (canonicalCopy.m->RigMeshes.empty())
+    {
+        LOG_WARNING("SetNeutralMesh: RigMeshes is empty after EvaluateState (model not loaded?)");
+        return false;
+    }
 
     const Eigen::Matrix<float, 3, -1>& currentMesh = canonicalCopy.m->RigMeshes[0].Vertices();
 
@@ -4583,10 +4613,12 @@ void BodyShapeEditor::SetNeutralMesh(State& state, const Eigen::Ref<const Eigen:
     }
     else
     {
-        CARBON_CRITICAL("SetNeutralMesh: Input mesh has {} vertices but expected {} (mapping size) or {} (base mesh size)",
-                        inMesh.cols(), mapping.size(), currentMesh.cols());
+        LOG_WARNING("SetNeutralMesh: Input mesh has {} vertices but expected {} (mapping size) or {} (base mesh size)",
+                    inMesh.cols(), mapping.size(), currentMesh.cols());
+        return false;
     }
     EvaluateState(state);
+    return true;
 }
 
 void BodyShapeEditor::ResetPoseGuiControls(State& State)

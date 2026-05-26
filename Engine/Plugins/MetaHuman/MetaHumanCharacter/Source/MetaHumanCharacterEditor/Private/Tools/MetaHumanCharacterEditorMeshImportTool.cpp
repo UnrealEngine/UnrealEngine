@@ -650,7 +650,11 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	FFitToTargetOptions Options;
 	Options.AlignmentOptions = EAlignmentOptions::None;
 	FaceState->ClearFromBodyVertexDeltas();
-	FaceState->FitFromBodyVertices(BodyState->GetVerticesAndVertexNormals().Vertices, Options);
+	
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyStateForFaceFit = Subsystem->CopyBodyState(MetaHumanCharacter);
+	BodyStateForFaceFit->ResetFaceModel();
+	BodyStateForFaceFit->ClearVertexDeltas();	
+	FaceState->FitFromBodyVertices(BodyStateForFaceFit->GetVerticesAndVertexNormals().Vertices, Options);
 	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState);
 
 	TUniquePtr<FMetaHumanCharacterEditorStateCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorStateCommandChange>(
