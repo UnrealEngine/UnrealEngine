@@ -457,6 +457,13 @@ public:
 
 	// Flows given `Value` out of all outputs in the current expression.
 	UE_API FEmitter& OutputsWithComponentMask(FValueRef Value);
+
+	// Registers the source for the current expression's outputs before any component masking.
+ 	// Callers should call this before binding per-output masked views.
+	// Only intended for use by core expressions to honor the legacy connection-mask form under the Compatibility
+	// profile. New expressions should not rely on this mechanism.
+	UE_DEPRECATED(5.9, "Only for use by core expressions in initial implementation.")
+	UE_API FEmitter& SetPreMaskOutputValue(FValueRef Value);
 	
 	/*------------------------------- Subgraph management ------------------------------*/
 	

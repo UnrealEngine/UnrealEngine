@@ -960,6 +960,10 @@ FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef 
 
 FEmitter& FEmitter::OutputsWithComponentMask(FValueRef Value)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SetPreMaskOutputValue(Value);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	for (const FExpressionOutput& ExpressionOutput : Expression->GetOutputs())
 	{
 		// Get the swizzle mask from this expression output component mask
@@ -970,6 +974,18 @@ FEmitter& FEmitter::OutputsWithComponentMask(FValueRef Value)
 
 		// Bind the resulting value to the output
 		Output(&ExpressionOutput, OutputValue);
+	}
+	return *this;
+}
+
+FEmitter& FEmitter::SetPreMaskOutputValue(FValueRef Value)
+{
+	if (Value.IsValid() && Expression != nullptr)
+	{
+		for (FExpressionOutput const& ExpressionOutput : Expression->GetOutputs())
+		{
+			Internal::BindPreMaskValueToExpressionOutput(BuilderImpl, &ExpressionOutput, Value);
+		}
 	}
 	return *this;
 }

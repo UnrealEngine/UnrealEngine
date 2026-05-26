@@ -2298,6 +2298,11 @@ static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionT
 
 	FValueRef TextureRead = BuildTextureSample(Em, Expr, Texture, TextureType, TexCoords, bAutomaticViewMipBias);
 
+	// Outputs 0-4 are masked views of TextureRead. Register the unmasked source so the Compatibility profile can honor legacy connection-mask form.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Em.SetPreMaskOutputValue(TextureRead);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	Em.Output(0, Em.Swizzle(TextureRead, MIR::FSwizzleMask::XYZ()));
 	Em.Output(1, Em.Subscript(TextureRead, 0));
 	Em.Output(2, Em.Subscript(TextureRead, 1));

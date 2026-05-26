@@ -56,6 +56,9 @@ TOptional<FValue*> RequestInputValue(FModuleBuilderImpl* Builder, const FExpress
 // Flows a value into a given expression output.
 void BindValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
 
+// Registers the source value that a given expression output was pre-masked from.
+void BindPreMaskValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
+
 // Registers the current expression as a subgraph with its own scope.
 // Name is the user-friendly label for the scope (e.g. the called function name) printed in error callstacks.
 // NumInputs is the number of input expressions in this subgraph.

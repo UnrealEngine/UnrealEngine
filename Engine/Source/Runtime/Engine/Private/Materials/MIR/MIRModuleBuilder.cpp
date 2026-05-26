@@ -117,6 +117,10 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Maps expression outputs to their produced IR values, keyed by context.
 	TMap<TPair<const FExpressionOutput*, FSubgraphContext*>, MIR::FValue*> OutputValues;
 
+	// Maps an expression output to the source value it was pre-masked from, keyed by context.
+	// Used in compatibility profile to honor legacy connection-mask form on source/consumer mask mismatches.
+	TMap<TPair<const FExpressionOutput*, FSubgraphContext*>, MIR::FValue*> PreMaskOutputValues;
+
 	// Maps (SubgraphExpression, ParentContext) to the subgraph context for that instantiation.
 	TMap<TPair<UMaterialExpression*, FSubgraphContext*>, FSubgraphContext*> SubgraphContexts;
 
@@ -452,7 +456,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			// Populate the insight information about this expression pins.
 			PushExpressionConnectionInsights(Emitter.Expression);
 		}
-		
+
 		// Take the top expression out of the stack as ready for analysis. Also mark it as built.
 		ExpressionStack.Pop();
 		BuiltExpressions.Add( { Emitter.Expression, CurrentContext });
@@ -655,9 +659,69 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		// Read the value directly from the producing expression's output.
 		MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
-		return ValuePtr ? *ValuePtr : nullptr;
+		MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
+
+		if (Emitter.IsCompatibilityProfile())
+		{
+			Value = ApplyLegacyComponentMask(Input, Output, Context, Value);
+		}
+
+		return Value;
 	}
-	
+
+	// Compatibility profile only: honor the legacy connection-mask form.
+	// When Input->Mask is set with MaskR/G/B/A flags that mismatch the connected output's natural mask
+	// flags, the asset was serialized with a stale mask (see VER_UE4_FIX_REFRACTION_INPUT_MASKING).
+	// Legacy translation applies the input mask AFTER resolving OutputIndex against the upstream value.
+	// MIR pre-masks at producer time, so to mirror legacy we re-fetch the unmasked source and apply
+	// Input->Mask as a swizzle. Returns the remapped value when the legacy mask applies, or the
+	// original value otherwise.
+	MIR::FValue* ApplyLegacyComponentMask(FExpressionInput const* Input, FExpressionOutput const* Output, FSubgraphContext* Context, MIR::FValue* Value)
+	{
+		if (!Value || !Output || Input->Mask == 0)
+		{
+			return Value;
+		}
+
+		const bool bMatchesNaturalMask =
+			Output->Mask == Input->Mask &&
+			Output->MaskR == Input->MaskR &&
+			Output->MaskG == Input->MaskG &&
+			Output->MaskB == Input->MaskB &&
+			Output->MaskA == Input->MaskA;
+
+		if (bMatchesNaturalMask)
+		{
+			return Value;
+		}
+
+		MIR::FValue** PreMaskValue = PreMaskOutputValues.Find({Output, Context});
+		if (!PreMaskValue)
+		{
+			return Value;
+		}
+
+		MIR::FSwizzleMask SwizzleMask{(bool)Input->MaskR, (bool)Input->MaskG, (bool)Input->MaskB, (bool)Input->MaskA};
+		if (SwizzleMask.NumComponents <= 0)
+		{
+			return Value;
+		}
+
+		// Guard against a pathological producer that registered a value too narrow
+		// for the requested channels, which would produce a poison value out of Swizzle.
+		int32 MaxComponentIndex = 0;
+		for (int32 SwizzleIndex = 0; SwizzleIndex < SwizzleMask.NumComponents; ++SwizzleIndex)
+		{
+			MaxComponentIndex = FMath::Max(MaxComponentIndex, (int32)SwizzleMask.Components[SwizzleIndex]);
+		}
+		const TOptional<MIR::FPrimitive> PreMaskPrimitive = (*PreMaskValue)->Type.AsPrimitive();
+		if (PreMaskPrimitive && PreMaskPrimitive->NumComponents() > MaxComponentIndex)
+		{
+			return Emitter.Swizzle(MIR::FValueRef{*PreMaskValue, Input}, SwizzleMask);
+		}
+		return Value;
+	}
+
 	// Registers the current expression as a subgraph with its own scope.
 	void DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<MIR::FSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{})
 	{
@@ -1808,6 +1872,11 @@ namespace Internal {
 	void BindValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
 	{
 		Builder->OutputValues.Add({Output, Builder->CurrentContext}, Value);
+	}
+
+	void BindPreMaskValueToExpressionOutput(FModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value)
+	{
+		Builder->PreMaskOutputValues.Add({Output, Builder->CurrentContext}, Value);
 	}
 
 	void DeclareSubgraph(FModuleBuilderImpl* Builder, FName Name, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs)
