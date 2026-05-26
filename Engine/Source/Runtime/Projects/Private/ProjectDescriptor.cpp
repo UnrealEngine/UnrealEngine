@@ -148,9 +148,25 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 	TArray<FString> AdditionalPluginDirectoriesValue;
 	if (TryGetStringArrayField(Object, TEXT("AdditionalPluginDirectories"), AdditionalPluginDirectoriesValue))
 	{
-#if WITH_EDITOR || (IS_PROGRAM && WITH_PLUGIN_SUPPORT)
-		for (FString& AdditionalPluginDir : AdditionalPluginDirectoriesValue)
+		// when we stage external locations, they go into RemappedPlugins
+		FString AdditionalDir;
+		if (FPaths::IsStaged())
 		{
+			if (AdditionalPluginDirectoriesValue.Num() > 0)
+			{
+				//AdditionalPluginDirectories.Empty();
+				FString RemappedDir = FPaths::ProjectDir() / TEXT("../RemappedPlugins/");
+				if (FPaths::IsRelative(RemappedDir))
+				{
+					RemappedDir = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*RemappedDir);
+				}
+				AddPluginDirectory(RemappedDir);
+			}
+		}
+		else
+		{
+			for (FString& AdditionalPluginDir : AdditionalPluginDirectoriesValue)
+			{
 				if (FPaths::IsRelative(AdditionalPluginDir))
 				{
 					IFileManager& FileManager = IFileManager::Get();
@@ -167,18 +183,6 @@ bool FProjectDescriptor::Read(const UE::Json::FConstObject Object, const FString
 				}
 				AddPluginDirectory(AdditionalPluginDir);
 			}
-
-#endif //if WITH_EDITOR
-		// If this is a packaged build and there are additional directories, they need to be remapped to the packaged location
-		if (FPlatformProperties::RequiresCookedData() && AdditionalPluginDirectoriesValue.Num() > 0)
-		{
-			AdditionalPluginDirectories.Empty();
-			FString RemappedDir = FPaths::ProjectDir() / TEXT("../RemappedPlugins/");
-			if (FPaths::IsRelative(RemappedDir))
-			{
-				RemappedDir = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*RemappedDir);
-			}
-			AddPluginDirectory(RemappedDir);
 		}
 	}
 
