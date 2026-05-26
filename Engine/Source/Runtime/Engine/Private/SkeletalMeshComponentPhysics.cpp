@@ -61,6 +61,7 @@ TAutoConsoleVariable<int32> CVarClothPhysicsLODThreshold(TEXT("p.ClothPhysics.LO
 
 static TAutoConsoleVariable<int32> CVarEnableClothPhysicsUseTaskThread(TEXT("p.ClothPhysics.UseTaskThread"), 1, TEXT("If 1, run cloth on the task thread. If 0, run on game thread."));
 static TAutoConsoleVariable<int32> CVarClothPhysicsTickWaitForParallelClothTask(TEXT("p.ClothPhysics.WaitForParallelClothTask"), 0, TEXT("If 1, always wait for cloth task completion in the Cloth Tick function. If 0, wait at end-of-frame updates instead if allowed by component settings"));
+static TAutoConsoleVariable<int32> CVarClothPhysicsUseEndTickWait(TEXT("p.ClothPhysics.UseEndTickWait"), 1, TEXT("If 1 (default), wait on the parallel cloth/deformable task in a dedicated TG_LastDemotable tick function. If 0, fall back to waiting in OnPreEndOfFrameSync (kill switch). Has no effect when p.ClothPhysics.WaitForParallelClothTask is 1."));
 static TAutoConsoleVariable<int32> CVarClothPhysicsTickWithMontages(TEXT("p.ClothPhysics.TickWithMontages"), 0, TEXT("Set to 1 to keep legacy behavior and tick clothing with montage related VisibilityBasedAnimTickOption."));
 static TAutoConsoleVariable<bool> CVarClothPhysicsOnUpdateTransformTeleport(TEXT("p.ClothPhysics.OnUpdateTransformTeleport"), true, TEXT("Allow transform changes to trigger cloth teleports."));
 
@@ -100,6 +101,29 @@ FString FSkeletalMeshComponentClothTickFunction::DiagnosticMessage()
 FName FSkeletalMeshComponentClothTickFunction::DiagnosticContext(bool bDetailed)
 {
 	return FName("SkeletalMeshComponentClothTick");
+}
+
+void FSkeletalMeshComponentClothEndTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(FSkeletalMeshComponentClothEndTickFunction_ExecuteTick);
+	if (Target)
+	{
+		Target->HandleExistingParallelClothSimulation();
+	}
+}
+
+FString FSkeletalMeshComponentClothEndTickFunction::DiagnosticMessage()
+{
+	if (Target)
+	{
+		return Target->GetFullName() + TEXT("[ClothEndTick]");
+	}
+	return TEXT("<NULL>[ClothEndTick]");
+}
+
+FName FSkeletalMeshComponentClothEndTickFunction::DiagnosticContext(bool bDetailed)
+{
+	return FName("SkeletalMeshComponentClothEndTick");
 }
 
 void FSkeletalMeshComponentEndPhysicsTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
@@ -3627,15 +3651,12 @@ public:
 
 bool USkeletalMeshComponent::RequiresPreEndOfFrameSync() const
 {
-	if (ClothingSimulationInstances.Num() && CVarEnableClothPhysics.GetValueOnGameThread())
+	if (!ShouldUseClothEndTickWait()
+		&& ClothingSimulationInstances.Num()
+		&& CVarEnableClothPhysics.GetValueOnGameThread()
+		&& !ShouldWaitForClothInTickFunction())
 	{
-		// By default we await the cloth task in the ClothTickFunction, but...
-		// If we have cloth and have no game-thread dependencies on the cloth output, 
-		// then we will wait for the cloth task in SendAllEndOfFrameUpdates.
-		if (!ShouldWaitForClothInTickFunction())
-		{
-			return true;
-		}
+		return true;
 	}
 	return Super::RequiresPreEndOfFrameSync();
 }
@@ -3644,13 +3665,20 @@ void USkeletalMeshComponent::OnPreEndOfFrameSync()
 {
 	Super::OnPreEndOfFrameSync();
 
-	HandleExistingParallelClothSimulation();
+	if (!ShouldUseClothEndTickWait())
+	{
+		HandleExistingParallelClothSimulation();
+	}
 }
-
 
 bool USkeletalMeshComponent::ShouldWaitForClothInTickFunction() const
 {
 	return bWaitForParallelClothTask || (CVarClothPhysicsTickWaitForParallelClothTask.GetValueOnAnyThread() != 0);
+}
+
+bool USkeletalMeshComponent::ShouldUseClothEndTickWait() const
+{
+	return CVarClothPhysicsUseEndTickWait.GetValueOnAnyThread() != 0;
 }
 
 const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingData_GameThread() const
@@ -3673,9 +3701,10 @@ const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingDa
 
 const TMap<int32, FClothSimulData>& USkeletalMeshComponent::GetCurrentClothingData_AnyThread() const
 {
-	// This is called during EndOfFrameUpdates, usually in a parallel-for loop. We need to be sure that
-	// the cloth task (if there is one) is complete, but it cannpt be waited for here. See OnPreEndOfFrameUpdateSync
-	// which is called just before EOF updates and is where we would have waited for the cloth task.
+	// Called during EndOfFrameUpdates, usually in a parallel-for loop, where waiting on the task here would re-enter EOF state via the busy wait.
+	// With p.ClothPhysics.UseEndTickWait=1 (default), FSkeletalMeshComponentClothEndTickFunction (TG_LastDemotable) waits before EOF runs, so the task is complete by the time this is called.
+	// With p.ClothPhysics.UseEndTickWait=0 (kill switch), OnPreEndOfFrameSync runs the wait earlier in SendAllEndOfFrameUpdatesInternal.
+	// Either way, this never blocks; if the task isn't complete yet we return the empty dataset.
 	if (ClothingSimulationInstances.Num() && (!IsValidRef(ParallelClothTask) || ParallelClothTask->IsComplete()))
 	{
 		return CurrentSimulationData;

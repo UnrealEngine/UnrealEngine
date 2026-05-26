@@ -53,6 +53,28 @@ struct FChaosClothSimulationProperties final
 	void Initialize(const TArray<TSharedRef<const FManagedArrayCollection>>& AssetPropertyCollections);
 };
 
+/** TG_LastDemotable wait on the parallel cloth task. Mirror of FSkeletalMeshComponentClothEndTickFunction. */
+USTRUCT()
+struct FChaosClothComponentEndTickFunction : public FTickFunction
+{
+	GENERATED_USTRUCT_BODY()
+
+	UChaosClothComponent* Target = nullptr;
+
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FChaosClothComponentEndTickFunction> : public TStructOpsTypeTraitsBase2<FChaosClothComponentEndTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
 /**
  * Cloth simulation component.
  */
@@ -324,6 +346,7 @@ protected:
 	//~ Begin UActorComponent Interface
 	UE_API virtual void OnRegister() override;
 	UE_API virtual void OnUnregister() override;
+	UE_API virtual void SetComponentTickEnabled(bool bEnabled) override;
 	UE_API virtual bool IsComponentTickEnabled() const override;
 	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	UE_API virtual bool RequiresPreEndOfFrameSync() const override;
@@ -395,6 +418,7 @@ private:
 	UE_API void StartNewParallelSimulation(float DeltaTime);
 	UE_API void HandleExistingParallelSimulation();
 	UE_API bool ShouldWaitForParallelSimulationInTickComponent() const;
+	bool ShouldUseEndTickWait() const;
 	UE_API void UpdateComponentSpaceTransforms();
 	UE_API void UpdateVisibility();
 	UE_API void UpdateClothTeleport();
@@ -402,6 +426,13 @@ private:
 	/** Sync the editor-only Asset alias from the underlying SkinnedAsset. */
 	void RefreshAsset();
 
+	/** Register/unregister the TG_LastDemotable wait tick. Drives registration from the in-tick wait CVar gate. */
+	void RegisterEndTick(bool bRegister);
+
+	/** Tick function that waits on the parallel cloth simulation task in TG_LastDemotable. */
+	FChaosClothComponentEndTickFunction EndTickFunction;
+
+	friend struct FChaosClothComponentEndTickFunction;
 	friend UE::Chaos::ClothAsset::FClothComponentCacheAdapter;
 	friend struct FChaosClothComponentInstanceData;
 

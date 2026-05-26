@@ -458,6 +458,12 @@ USkeletalMeshComponent::USkeletalMeshComponent(const FObjectInitializer& ObjectI
 	ClothTickFunction.EndTickGroup = TG_PostPhysics;
 	ClothTickFunction.bCanEverTick = true;
 
+	// End tick runs after every other tick group to wait on the parallel cloth task without pumping the EOF queue.
+	ClothEndTickFunction.TickGroup = TG_LastDemotable;
+	ClothEndTickFunction.EndTickGroup = TG_LastDemotable;
+	ClothEndTickFunction.bCanEverTick = true;
+	ClothEndTickFunction.bStartWithTickEnabled = true;
+
 	bWaitForParallelClothTask = false;
 	bNotifySyncComponentToRBPhysics = false;
 
@@ -743,10 +749,11 @@ void USkeletalMeshComponent::SetComponentTickEnabled(bool bEnabled)
 {
 	Super::SetComponentTickEnabled(bEnabled);
 
-	// Unregister the cloth tick function when the component's tick is being disabled (it will be re-enabled at the next component tick update once it runs again)
+	// Unregister the cloth tick functions when the component's tick is being disabled (they will be re-enabled at the next component tick update once it runs again)
 	if (!bEnabled)
 	{
 		RegisterClothTick(false);
+		RegisterClothEndTick(false);
 	}
 }
 
@@ -808,6 +815,25 @@ void USkeletalMeshComponent::RegisterClothTick(bool bRegister)
 	}
 }
 
+void USkeletalMeshComponent::RegisterClothEndTick(bool bRegister)
+{
+	if (bRegister != ClothEndTickFunction.IsTickFunctionRegistered())
+	{
+		if (bRegister)
+		{
+			if (SetupActorComponentTickFunction(&ClothEndTickFunction))
+			{
+				ClothEndTickFunction.Target = this;
+				ClothEndTickFunction.AddPrerequisite(this, ClothTickFunction);
+			}
+		}
+		else
+		{
+			ClothEndTickFunction.UnRegisterTickFunction();
+		}
+	}
+}
+
 bool USkeletalMeshComponent::ShouldRunEndPhysicsTick() const
 {
 	return	(bEnablePhysicsOnDedicatedServer || !IsNetMode(NM_DedicatedServer)) && // Early out if we are on a dedicated server and not running physics.
@@ -864,7 +890,11 @@ bool USkeletalMeshComponent::CanSimulateClothing() const
 
 void USkeletalMeshComponent::UpdateClothTickRegisteredState()
 {
-	RegisterClothTick(PrimaryComponentTick.IsTickFunctionRegistered() && ShouldRunClothTick());
+	const bool bShouldRunClothTick = PrimaryComponentTick.IsTickFunctionRegistered() && ShouldRunClothTick();
+	RegisterClothTick(bShouldRunClothTick);
+	// The end tick owns the wait on the parallel cloth task when the cloth tick function isn't doing it itself.
+	// Skip it when the in-tick wait is on (nothing to do here), or when the end-tick path has been disabled via CVar (the wait falls back to OnPreEndOfFrameSync).
+	RegisterClothEndTick(bShouldRunClothTick && !ShouldWaitForClothInTickFunction() && ShouldUseClothEndTickWait());
 }
 
 void USkeletalMeshComponent::FinalizePoseEvaluationResult(const USkeletalMesh* InMesh, TArray<FTransform>& OutBoneSpaceTransforms, FVector& OutRootBoneTranslation, FCompactPose& InFinalPose) const

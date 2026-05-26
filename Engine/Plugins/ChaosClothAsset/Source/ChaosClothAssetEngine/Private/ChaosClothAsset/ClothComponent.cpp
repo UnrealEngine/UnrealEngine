@@ -65,6 +65,13 @@ UChaosClothComponent::UChaosClothComponent(const FObjectInitializer& ObjectIniti
 	, CollisionSources(MakeUnique<UE::Chaos::ClothAsset::FCollisionSources>(this, (bool)bCollideWithEnvironment))
 {
 	PrimaryComponentTick.EndTickGroup = TG_PostPhysics;
+
+	// End tick runs after every other tick group to wait on the parallel cloth task without pumping the EOF queue.
+	EndTickFunction.TickGroup = TG_LastDemotable;
+	EndTickFunction.EndTickGroup = TG_LastDemotable;
+	EndTickFunction.bCanEverTick = true;
+	EndTickFunction.bStartWithTickEnabled = true;
+
 	PrevRootBoneMatrix = GetBoneMatrix(0);
 }
 
@@ -297,10 +304,26 @@ void UChaosClothComponent::OnRegister()
 	// Update teleport thresholds.
 	ClothTeleportDistThresholdSquared = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportDistanceThresholdSquared(TeleportDistanceThreshold);
 	ClothTeleportCosineThresholdInRad = UE::ClothingSimulation::TeleportHelpers::ComputeTeleportCosineRotationThreshold(TeleportRotationThreshold);
+
+	// Register the TG_LastDemotable wait tick when neither the in-tick wait nor the EOF-sync fallback is active.
+	RegisterEndTick(ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent());
+}
+
+void UChaosClothComponent::SetComponentTickEnabled(bool bEnabled)
+{
+	Super::SetComponentTickEnabled(bEnabled);
+
+	// Unregister the end tick when the component's tick is being disabled (it will be re-enabled on the next TickComponent / OnRegister once the component ticks again).
+	if (!bEnabled)
+	{
+		RegisterEndTick(false);
+	}
 }
 
 void UChaosClothComponent::OnUnregister()
 {
+	RegisterEndTick(false);
+
 	Super::OnUnregister();
 
 	// Release cloth simulation
@@ -330,7 +353,10 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ClothComponentTick);
-	
+
+	// Re-evaluate the end-tick registration so p.ClothPhysics.WaitForParallelClothTask and p.ClothPhysics.UseEndTickWait toggles take effect at runtime (no-op when state matches).
+	RegisterEndTick(ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent());
+
 	// Tick USkinnedMeshComponent first so it will update the predicted lod
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	
@@ -367,11 +393,8 @@ void UChaosClothComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 
 bool UChaosClothComponent::RequiresPreEndOfFrameSync() const
 {
-	if (!IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent())
+	if (!ShouldUseEndTickWait() && !IsSimulationSuspended() && !ShouldWaitForParallelSimulationInTickComponent())
 	{
-		// By default we await the cloth task in TickComponent, but...
-		// If we have cloth and have no game-thread dependencies on the cloth output, 
-		// then we will wait for the cloth task in SendAllEndOfFrameUpdates.
 		return true;
 	}
 	if (bBindToLeaderComponent)
@@ -388,7 +411,63 @@ void UChaosClothComponent::OnPreEndOfFrameSync()
 {
 	Super::OnPreEndOfFrameSync();
 
-	HandleExistingParallelSimulation();
+	if (!ShouldUseEndTickWait())
+	{
+		HandleExistingParallelSimulation();
+	}
+}
+
+bool UChaosClothComponent::ShouldUseEndTickWait() const
+{
+	// Not cached as a function-local static: FindConsoleVariable can return null if it runs before the engine CVar registers (different module init order), and a static would lock that null in. Defaults to true so the end-tick path stays active when the CVar can't be located.
+	if (const IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.ClothPhysics.UseEndTickWait")))
+	{
+		return CVar->GetBool();
+	}
+	return true;
+}
+
+void FChaosClothComponentEndTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(FChaosClothComponentEndTickFunction_ExecuteTick);
+	if (Target)
+	{
+		Target->HandleExistingParallelSimulation();
+	}
+}
+
+FString FChaosClothComponentEndTickFunction::DiagnosticMessage()
+{
+	if (Target)
+	{
+		return Target->GetFullName() + TEXT("[ClothEndTick]");
+	}
+	return TEXT("<NULL>[ClothEndTick]");
+}
+
+FName FChaosClothComponentEndTickFunction::DiagnosticContext(bool bDetailed)
+{
+	return FName("ChaosClothComponentEndTick");
+}
+
+void UChaosClothComponent::RegisterEndTick(bool bRegister)
+{
+	if (bRegister != EndTickFunction.IsTickFunctionRegistered())
+	{
+		if (bRegister)
+		{
+			if (SetupActorComponentTickFunction(&EndTickFunction))
+			{
+				EndTickFunction.Target = this;
+				// Cloth simulation is dispatched from TickComponent, so PrimaryComponentTick is the correct prerequisite. USkeletalMeshComponent has a separate ClothTickFunction and pairs its end tick with that one.
+				EndTickFunction.AddPrerequisite(this, PrimaryComponentTick);
+			}
+		}
+		else
+		{
+			EndTickFunction.UnRegisterTickFunction();
+		}
+	}
 }
 
 FBoxSphereBounds UChaosClothComponent::CalcBounds(const FTransform& LocalToWorld) const
