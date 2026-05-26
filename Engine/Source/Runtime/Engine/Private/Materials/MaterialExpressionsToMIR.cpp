@@ -568,6 +568,17 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 	if (OutputValue)
 	{
 		MIR::FType Type = MIR::FType::FromMaterialValueType(GetInputValueType(0));
+
+		// Compatibility profile: UI prevents connecting an aggregate to a primitive input. But there is legacy content that has that pattern.
+		// The legacy translator "handles" this by selecting the chunk for the compiler's current MaterialAttribute stack entry.
+		// The eager nature of MIR can't fully simulate that, but in compatibility mode we avoid an error by selecting the EmissiveColor slot.
+		// We choose that because that is what legacy translation does when there is no current material attribute on the compiler stack.
+		if (Em.IsCompatibilityProfile() && Type.AsPrimitive() && OutputValue->Type.AsAggregate() == MaterialAttributesAggregate::Get())
+		{
+			const int32 EmissiveColorIndex = MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(MP_EmissiveColor);
+			OutputValue = Em.Subscript(OutputValue, EmissiveColorIndex);
+		}
+
 		if (OutputValue->Type.IsDouble())
 		{
 			// Preserve LWC scalar kind when the input value is LWC.
@@ -4534,7 +4545,17 @@ void UMaterialExpressionMakeMaterialAttributes::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 {
-	FValueRef Prototype = Em.CheckIsAggregate(Em.Input(&MaterialAttributes), MaterialAttributesAggregate::Get());
+	FValueRef Input = Em.Input(&MaterialAttributes);
+
+	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
+	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
+	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+
+	FValueRef Prototype;
+	if (!bBroadcastNonAggregate)
+	{
+		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
+	}
 	UE_MIR_CHECKPOINT(Em);
 
 	// Order must match UMaterialExpressionBreakMaterialAttributes constructor output pins.
@@ -4571,7 +4592,8 @@ void UMaterialExpressionBreakMaterialAttributes::Build(MIR::FEmitter& Em)
 
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Properties); ++Index)
 	{
-		Em.Output(Index, Em.Subscript(Prototype, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[Index])));
+		FValueRef OutputValue = bBroadcastNonAggregate ? Input : Em.Subscript(Prototype, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Properties[Index]));
+		Em.Output(Index, OutputValue);
 	}
 }
 
@@ -4611,17 +4633,27 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeGetTypes);
 
-	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&MaterialAttributes), MaterialAttributesAggregate::Get());
+	FValueRef Input = Em.TryInput(&MaterialAttributes);
 
-	// When the MaterialAttributes input is disconnected, fall back to a default aggregate.
-	if (!Prototype)
+	// Legacy translator can silently pass a non MaterialAttributes value through a FunctionInput and it broadcasts to all properties.
+	// Allow on compatibility profile, though this is likely never an intentional setup. Error on strict profile.
+	const bool bBroadcastNonAggregate = Em.IsCompatibilityProfile() && Input.IsValid() && Input->Type.AsAggregate() != MaterialAttributesAggregate::Get();
+
+	FValueRef Prototype;
+	if (!bBroadcastNonAggregate)
 	{
-		Prototype = Em.Aggregate(MaterialAttributesAggregate::Get());
+		Prototype = Em.CheckIsAggregate(Input, MaterialAttributesAggregate::Get());
+
+		// When the MaterialAttributes input is disconnected, fall back to a default aggregate.
+		if (!Prototype)
+		{
+			Prototype = Em.Aggregate(MaterialAttributesAggregate::Get());
+		}
 	}
 
 	UE_MIR_CHECKPOINT(Em);
 
-	Em.Output(0, Prototype);
+	Em.Output(0, bBroadcastNonAggregate ? Input : Prototype);
 
 	// Lookup by AttributeID-derived name covers both standard and custom-output slots uniformly.
 	const UMaterialAggregate* Aggregate = MaterialAttributesAggregate::Get();
@@ -4636,15 +4668,23 @@ void UMaterialExpressionGetMaterialAttributes::Build(MIR::FEmitter& Em)
 			continue;
 		}
 
-		FValueRef SlotValue = Em.Subscript(Prototype, AttributeIndex);
-
-		// Custom output slots are intentionally left null by FEmitter::Aggregate so CustomAttributesBitmask
-		// tracks which slots were explicitly assigned. That null leaks through Subscript here as an invalid
-		// FValueRef, which would cause Em.Output to skip binding, and any downstream reader to error.
-		// Mirror the legacy behavior and fall back to the attribute default.
-		if (!SlotValue.IsValid() && Prototype.IsValid())
+		FValueRef SlotValue;
+		if (bBroadcastNonAggregate)
 		{
-			SlotValue = Em.ConstantAttributeDefault(Aggregate->Attributes[AttributeIndex]);
+			SlotValue = Input;
+		}
+		else
+		{
+			SlotValue = Em.Subscript(Prototype, AttributeIndex);
+
+			// Custom output slots are intentionally left null by FEmitter::Aggregate so CustomAttributesBitmask
+			// tracks which slots were explicitly assigned. That null leaks through Subscript here as an invalid
+			// FValueRef, which would cause Em.Output to skip binding, and any downstream reader to error.
+			// Mirror the legacy behavior and fall back to the attribute default.
+			if (!SlotValue.IsValid() && Prototype.IsValid())
+			{
+				SlotValue = Em.ConstantAttributeDefault(Aggregate->Attributes[AttributeIndex]);
+			}
 		}
 
 		Em.Output(i + 1, SlotValue);
