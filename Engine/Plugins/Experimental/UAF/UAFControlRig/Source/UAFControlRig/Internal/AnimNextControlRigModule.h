@@ -7,30 +7,32 @@
 #include "UAF/UAFAssetData.h"
 #include "UObject/UObjectGlobals.h"
 
+#define UE_API UAFCONTROLRIG_API
+
 namespace UE::UAF::ControlRig
 {
 
 struct FAnimNextControlRigVariableProvider;
 
-class UAFCONTROLRIG_API FAnimNextControlRigModule : public IModuleInterface
+class FAnimNextControlRigModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	// Register asset class -> graph factory mappings
-	void RegisterGraphFactories() const;
+	UE_API void RegisterGraphFactories() const;
 
 	// Register asset class -> system factory mappings
-	void RegisterSystemFactories() const;
+	UE_API void RegisterSystemFactories() const;
 
-	void RegisterAssetData();
-	void UnregisterAssetData() const;
+	UE_API void RegisterAssetData();
+	UE_API void UnregisterAssetData() const;
 
 #if WITH_EDITOR
 	using FReplacementObjectMap = FCoreUObjectDelegates::FReplacementObjectMap;
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnObjectsReinstanced, const FReplacementObjectMap&);
-	static FOnObjectsReinstanced OnObjectsReinstanced;
+	static UE_API FOnObjectsReinstanced OnObjectsReinstanced;
 
 	FDelegateHandle OnObjectsReinstancedHandle;
 
@@ -44,3 +46,5 @@ public:
 };
 
 } // end namespace
+
+#undef UE_API

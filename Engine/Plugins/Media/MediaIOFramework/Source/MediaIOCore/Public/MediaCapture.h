@@ -710,7 +710,7 @@ protected:
 
 #if WITH_EDITOR
 	/** Gets the prefix to attach to engine analytics events for this media capture */
-	UE_API virtual FString GetAnalyticsEventPrefix() const { return TEXT("MediaFramework.MediaCapture"); }
+	virtual FString GetAnalyticsEventPrefix() const { return TEXT("MediaFramework.MediaCapture"); }
 	
 	/** Allows media captures to add additional analytics event attributes to an analytics event being recorded */
 	UE_API virtual void GetAnalyticsEventAttributes(const FString& EventName, TArray<FAnalyticsEventAttribute>& InOutAttributes) const;
@@ -722,7 +722,7 @@ protected:
 	 * Gets whether the media capture should automatically record a capture started event after InitializeCapture is called.
 	 * Media captures that operate asynchronously should set this to false and call RecordCaptureStartedEvent manually when appropriate.
 	 */
-	UE_API virtual bool ShouldAutoRecordCaptureStartedEvent() const { return true; }
+	virtual bool ShouldAutoRecordCaptureStartedEvent() const { return true; }
 #endif
 
 private:

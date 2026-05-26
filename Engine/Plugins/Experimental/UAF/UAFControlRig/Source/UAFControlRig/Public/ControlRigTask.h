@@ -69,8 +69,8 @@ struct FAnimNextControlRigTaskParams
 	bool bConsumesPreviousPose = true;
 };
 
-USTRUCT()
-struct UAFCONTROLRIG_API FAnimNextControlRigTask : public FAnimNextEvaluationTask
+USTRUCT(MinimalAPI)
+struct FAnimNextControlRigTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
@@ -83,22 +83,22 @@ struct UAFCONTROLRIG_API FAnimNextControlRigTask : public FAnimNextEvaluationTas
 	}
 
 	// Task entry point
-	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+	UAFCONTROLRIG_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 public:
 	const FAnimNextControlRigTaskParams& GetParams() const { return Params; }
 
 	// Initializes the control rig
-	void Initialize(bool bInitControlRig, const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings = nullptr);
+	UAFCONTROLRIG_API void Initialize(bool bInitControlRig, const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings = nullptr);
 
 	// Marks the control rig as needing initialization on the next execute
-	void RequestInit();
+	UAFCONTROLRIG_API void RequestInit();
 
 	// Called when the control rig has been initialized
-	void OnControlRigInitialized();
+	UAFCONTROLRIG_API void OnControlRigInitialized();
 
 #if UE_ENABLE_DEBUG_DRAWING
-	void SetComponentTransform(const FTransform& InComponentTransform);
+	UAFCONTROLRIG_API void SetComponentTransform(const FTransform& InComponentTransform);
 #endif
 
 	FControlRigVariableMappings& GetControlRigVariableMappings() { return Params.ControlRigVariableMappings; }
@@ -119,13 +119,13 @@ private:
 
 	bool bExecute = true;
 	mutable bool bClearEventQueueRequired = false;
-	void ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState) const;
-	void UpdateInput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UE::UAF::FKeyframeState& InOutput) const;
-	void UpdateOutput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UE::UAF::FKeyframeState& InOutput) const;
+	UAFCONTROLRIG_API void ExecuteControlRig(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState) const;
+	UAFCONTROLRIG_API void UpdateInput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UE::UAF::FKeyframeState& InOutput) const;
+	UAFCONTROLRIG_API void UpdateOutput(UE::UAF::FEvaluationVM& VM, UE::UAF::FKeyframeState& KeyFrameState, UE::UAF::FKeyframeState& InOutput) const;
 
-	bool CanExecute() const;
+	UAFCONTROLRIG_API bool CanExecute() const;
 
-	void QueueControlRigDrawInstructions(FRigVMDrawInterface* DebugDrawInterface, const FTransform& ComponentTransform) const;
+	UAFCONTROLRIG_API void QueueControlRigDrawInstructions(FRigVMDrawInterface* DebugDrawInterface, const FTransform& ComponentTransform) const;
 
 
 
