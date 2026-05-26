@@ -871,31 +871,86 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
-	bool bCondition = Em.ToConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
-	UE_MIR_CHECKPOINT(Em); // Make sure that the bCondition value was available and didn't raise an error
+	FValueRef const ConditionValue = Em.CheckIsBoolean(Em.InputDefaultBool(&Value, DefaultValue));
+	UE_MIR_CHECKPOINT(Em);
 
-	FExpressionInput* ActiveInput = bCondition ? &A : &B;
-
-	// Compatibility profile: legacy translator falls back to the connected branch when the selected one is disconnected.
-	if (Em.IsCompatibilityProfile() && !ActiveInput->IsConnected())
+	// Common static permutation case takes a StaticBool or a StaticBoolParameter with Dynamic=false.
+	if (ConditionValue->IsA(MIR::VK_Constant))
 	{
-		FExpressionInput* const OtherInput = bCondition ? &B : &A;
-		if (OtherInput->IsConnected())
+		const bool bCondition = Em.ToConstantBool(ConditionValue);
+		FExpressionInput* ActiveInput = bCondition ? &A : &B;
+
+		// Compatibility profile: legacy translator falls back to the connected branch when the selected one is disconnected.
+		if (Em.IsCompatibilityProfile() && !ActiveInput->IsConnected())
 		{
-			ActiveInput = OtherInput;
+			FExpressionInput* const OtherInput = bCondition ? &B : &A;
+			if (OtherInput->IsConnected())
+			{
+				ActiveInput = OtherInput;
+			}
 		}
+
+		Em.Output(0, Em.Input(ActiveInput));
+		return;
 	}
 
-	Em.Output(0, Em.Input(ActiveInput));
+	// Also support branching for StaticBoolParameter with Dynamic=true.
+	FValueRef AValue = Em.TryInput(&A);
+	FValueRef BValue = Em.TryInput(&B);
+
+	// DynamicBranch falls back to the connected side when only one input is wired.
+	if (!AValue && !BValue)
+	{
+		Em.Errorf(TEXT("Static switch with a non-constant condition requires at least one of the True/False inputs to be connected."));
+		return;
+	}
+	if (!AValue)
+	{
+		Em.Output(0, BValue);
+		return;
+	}
+	if (!BValue)
+	{
+		Em.Output(0, AValue);
+		return;
+	}
+
+	Em.Output(0, Em.Branch(ConditionValue, AValue, BValue));
 }
 
 FExpressionInput* UMaterialExpressionStaticSwitch::GetEffectiveInputMIR(MIR::FEmitter& Em)
 {
-	const bool bValue = Em.ToConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
+	// Substrate topology runs in Step_Initialize, before the main expression build loop, so we cannot use Emitter input resolution here. 
+	//We have to resolve the condition by inspecting the connected source directly.
+	bool bValue = DefaultValue;
 
-	if (Em.IsInvalid())
+	FExpressionInput const TracedValue = Value.GetTracedInput();
+	if (UMaterialExpression* SourceExpr = TracedValue.Expression)
 	{
-		return nullptr;
+		if (UMaterialExpressionStaticBool* StaticBool = Cast<UMaterialExpressionStaticBool>(SourceExpr))
+		{
+			bValue = StaticBool->Value != 0;
+		}
+		else if (UMaterialExpressionStaticBoolParameter* BoolParam = Cast<UMaterialExpressionStaticBoolParameter>(SourceExpr))
+		{
+			// Dynamic bool params cannot resolve to a static value, topology depends on the runtime value.
+			if (BoolParam->DynamicBranch)
+			{
+				return nullptr;
+			}
+
+			FMaterialParameterMetadata const Meta = GetMaterialExpressionParameterMetadata(Em, BoolParam);
+			if (Em.IsInvalid())
+			{
+				return nullptr;
+			}
+			bValue = Meta.Value.Bool[0];
+		}
+		else
+		{
+			// Unknown source, cannot statically resolve.
+			return nullptr;
+		}
 	}
 
 	FExpressionInput* EffectiveInput = bValue ? &A : &B;
