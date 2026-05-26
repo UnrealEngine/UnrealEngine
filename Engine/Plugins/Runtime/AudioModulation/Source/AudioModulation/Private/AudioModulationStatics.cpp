@@ -196,6 +196,16 @@ AudioModulation::FAudioModulationManager* UAudioModulationStatics::GetModulation
 	return nullptr;
 }
 
+USoundControlBus* UAudioModulationStatics::CreateNewBus(UObject* Outer, FName Name, USoundModulationParameter* Parameter)
+{
+	FName UniqueName = MakeUniqueObjectName(Outer, USoundControlBus::StaticClass(), Name);
+	USoundControlBus* NewBus = NewObject<USoundControlBus>(Outer, UniqueName);
+	NewBus->Parameter = Parameter;
+	NewBus->Address = Name.ToString();
+
+	return NewBus;
+}
+
 USoundControlBus* UAudioModulationStatics::CreateBus(UObject* WorldContextObject, FName Name, USoundModulationParameter* Parameter, bool Activate)
 {
 	UWorld* World = GetAudioWorld(WorldContextObject);
@@ -203,11 +213,8 @@ USoundControlBus* UAudioModulationStatics::CreateBus(UObject* WorldContextObject
 	{
 		return nullptr;
 	}
-
-	FName UniqueName = MakeUniqueObjectName(WorldContextObject, USoundControlBus::StaticClass(), Name);
-	USoundControlBus* NewBus = NewObject<USoundControlBus>(WorldContextObject, UniqueName);
-	NewBus->Parameter = Parameter;
-	NewBus->Address = Name.ToString();
+	
+	USoundControlBus* NewBus = CreateNewBus(WorldContextObject, Name, Parameter);
 
 	if (Activate)
 	{
