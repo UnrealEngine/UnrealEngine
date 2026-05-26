@@ -77,10 +77,11 @@ namespace UE::MovieGraph::Private
 	/**
 	 * Perform N layer warm-up frames before the layer's final render. The first layer warm-up frame is flagged
 	 * as a camera cut to suppress velocity/motion-blur artifacts from stale previous-frame transforms.
-	 * Skeletal mesh bone velocity buffers are cleared before warm-ups begin to prevent cross-layer leakage
-	 * (see the comment inside the implementation for details). The Lumen cvar cache is relaxed after the
-	 * first warm-up frame so Lumen can converge through temporal accumulation on subsequent frames and on
-	 * the actual render.
+	 * Skeletal mesh bone velocity buffers are cleared before warm-ups begin to prevent cross-layer leakage;
+	 * mesh deformers that write deformed geometry buffers are skipped by default because those buffers are
+	 * managed separately from the skeletal bone-buffer path.
+	 * The Lumen cvar cache is relaxed after the first warm-up frame so Lumen can converge through temporal
+	 * accumulation on subsequent frames and on the actual render.
 	 */
 	void PerformLayerWarmUps(
 		const UWorld* InWorld,
