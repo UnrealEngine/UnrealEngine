@@ -46,19 +46,26 @@ public:
 		PCGUtils::FCallTime Timer;
 	};
 
-    /** Called at execution time each time a node has been executed. */
-    PCG_API void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
+	/** Called at execution time each time a node has been executed. */
+	PCG_API void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
 
-    PCG_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
+	/** Returns all executed node stacks. Note that this is a heavy operation. */
+	PCG_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
 
-    /** Iterates executed node stacks Callback returns false to stop iteration. */
-    PCG_API void ForEachExecutedNodeStack(TFunctionRef<bool(const UPCGNode*, const TSet<FNodeExecutedNotificationData>&)> Callback) const;
+	/** Returns all executed node stacks associated to the given node. */
+	PCG_API TSet<FNodeExecutedNotificationData> GetExecutedNodeStacks(const UPCGNode* InNode) const;
 
-    /** Monotonic counter bumped whenever the execution stacks map mutates. */
-    PCG_API uint64 GetExecutedStacksGeneration() const;
+	/** Iterates executed node stacks.  Callback returns false to stop iteration. */
+	PCG_API void ForEachExecutedNodeStack(TFunctionRef<bool(const UPCGNode*, const TSet<FNodeExecutedNotificationData>&)> Callback) const;
 
-    /** Clears per-node execution data. Called by the profiling log after reading in non-editor builds. */
-    PCG_API void ClearExecutedNodeData();
+	/** Iterates executed node stacks set for a specific node. */
+	PCG_API void ForEachExecutedNodeStack(const UPCGNode* InNode, TFunctionRef<void(const TSet<FNodeExecutedNotificationData>&)> Callback) const;
+
+	/** Monotonic counter bumped whenever the execution stacks map mutates. */
+	PCG_API uint64 GetExecutedStacksGeneration() const;
+
+	/** Clears per-node execution data. Called by the profiling log after reading in non-editor builds. */
+	PCG_API void ClearExecutedNodeData();
 
 	PCG_API void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
 

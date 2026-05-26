@@ -1102,10 +1102,9 @@ FString UPCGToolset::GetNodeDataView(
 
 	using FNodeExecData = FPCGGraphExecutionInspection::FNodeExecutedNotificationData;
 
-	const TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecData>> ExecutedNodeStacks = Inspection.GetExecutedNodeStacks();
-	const TSet<FNodeExecData>* NodeStacks = ExecutedNodeStacks.Find(TObjectKey<const UPCGNode>(Node));
+	const TSet<FNodeExecData> NodeStacks = Inspection.GetExecutedNodeStacks(Node);
 
-	if (!NodeStacks || NodeStacks->IsEmpty())
+	if (NodeStacks.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("No execution data for node '%s'. Inspection is now enabled - execute the graph instance via ExecuteGraphInstance and call this tool again."), 
@@ -1115,16 +1114,16 @@ FString UPCGToolset::GetNodeDataView(
 
 	// Multiple stacks indicates node is part of a loop. Retrieving data for individual iterations is not yet supported.
 	// @todo_pcg: Support selecting a specific loop iteration via a LoopIterationIndex parameter.
-	if (NodeStacks->Num() > 1)
+	if (NodeStacks.Num() > 1)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Node '%s' was executed %d times (inside a loop or instantiated multiple times). Per-iteration data retrieval is not yet supported."),
-			*Node->GetFName().ToString(), NodeStacks->Num()));
+			*Node->GetFName().ToString(), NodeStacks.Num()));
 		return {};
 	}
 
 	// Get the first stack and add the node and pin.
-	FPCGStack QueryStack = NodeStacks->CreateConstIterator()->Stack;
+	FPCGStack QueryStack = NodeStacks.CreateConstIterator()->Stack;
 	TArray<FPCGStackFrame>& StackFrames = QueryStack.GetStackFramesMutable();
 	StackFrames.Reserve(StackFrames.Num() + 2);
 	StackFrames.Emplace(Node);

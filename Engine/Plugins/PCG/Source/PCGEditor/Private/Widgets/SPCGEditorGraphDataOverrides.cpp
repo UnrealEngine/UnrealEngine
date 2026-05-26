@@ -321,10 +321,8 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 	// which is the same stack source that the storage side uses. There exists a hash mismatch that occurs when
 	// using the inspection stack (GetStackBeingInspected), which may be reconstructed with different frames.
 	const FPCGGraphExecutionInspection& Inspection = ExecutionSource->GetExecutionState().GetInspection();
-	TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
-
-	const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* StackSet = NodeStacks.Find(PCGNode);
-	if (!StackSet || StackSet->IsEmpty())
+	const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData> StackSet = Inspection.GetExecutedNodeStacks(PCGNode);
+	if (StackSet.IsEmpty())
 	{
 		RebuildHeaderRow();
 
@@ -386,35 +384,38 @@ void SPCGEditorGraphDataOverridesView::RefreshDataOverrides()
 		});
 	};
 
-	const TArray<TObjectPtr<UPCGPin>>& OverridePins = Helpers::GetOverridePins(PCGNode);
+	const TArray<TObjectPtr<UPCGPin>>* OverridePins = Helpers::GetOverridePins(PCGNode);
 
 	// Iterate each execution stack for this node (there may be multiple in loop/subgraph scenarios).
-	for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : *StackSet)
+	for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : StackSet)
 	{
 		const FPCGStack& ExecutionStack = StackData.Stack;
 		const FXxHash64 NodeKey = Helpers::ComputeNodeOverrideKey(ExecutionStack, PCGNode);
 
 		// Try pin-level keys for each override pin.
 		bool bFoundAnyPinData = false;
-		for (const UPCGPin* Pin : OverridePins)
+		if (OverridePins)
 		{
-			if (!Pin)
+			for (const UPCGPin* Pin : *OverridePins)
 			{
-				continue;
+				if (!Pin)
+				{
+					continue;
+				}
+
+				const FName PinLabel = Pin->Properties.Label;
+				const FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, PinLabel).Hash);
+				FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(PinDataKey);
+				const FPCGDeltaCollection* DeltaCollection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr;
+
+				if (!DeltaCollection || DeltaCollection->IsEmpty())
+				{
+					continue;
+				}
+
+				bFoundAnyPinData = true;
+				ProcessDeltaCollection(DeltaCollection, PinLabel, PinDataKey);
 			}
-
-			const FName PinLabel = Pin->Properties.Label;
-			const FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputePinOverrideKey(NodeKey, PinLabel).Hash);
-			FConstSharedStruct SharedStruct = DataContainer->Get<FPCGDeltaCollection>(PinDataKey);
-			const FPCGDeltaCollection* DeltaCollection = SharedStruct.IsValid() ? SharedStruct.GetPtr<const FPCGDeltaCollection>() : nullptr;
-
-			if (!DeltaCollection || DeltaCollection->IsEmpty())
-			{
-				continue;
-			}
-
-			bFoundAnyPinData = true;
-			ProcessDeltaCollection(DeltaCollection, PinLabel, PinDataKey);
 		}
 
 		// Fall back to node-level key if no pin-level data was found.

@@ -471,7 +471,12 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 		MainGraph->DisableInspection();
 	}
 
-	RefreshEditorNodeVisualization(Source, &FullStack, EPCGChangeType::None);
+	// If we are debugging the graph cache then we need to refresh the cache count displayed in the title after every generation.
+	IPCGBaseSubsystem* Subsystem = GetSubsystem();
+	const bool CacheDebuggingEnabled = Subsystem && Subsystem->IsGraphCacheDebuggingEnabled();
+	const EPCGChangeType InitialChangeType = CacheDebuggingEnabled ? EPCGChangeType::Cosmetic : EPCGChangeType::None;
+
+	RefreshEditorNodeVisualization(Source, &FullStack, InitialChangeType);
 }
 
 void FPCGEditor::RefreshEditorNodeVisualization(const IPCGGraphExecutionSource* InSource, const FPCGStack* InStack, EPCGChangeType InitialChangeType) const
@@ -4563,12 +4568,6 @@ void FPCGEditor::OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphE
 	OnSourceGenerated(Source);
 
 	LastExecutionStatus.Reset();
-
-	const bool CacheDebuggingEnabled = Subsystem && Subsystem->IsGraphCacheDebuggingEnabled();
-
-	// If we are debugging the graph cache then we need to refresh the cache count displayed in the title after every generation.
-	const EPCGChangeType InitialChangeType = CacheDebuggingEnabled ? EPCGChangeType::Cosmetic : EPCGChangeType::None;
-	RefreshEditorNodeVisualization(PCGSourceBeingInspected, &StackBeingInspected, InitialChangeType);
 }
 
 IPCGBaseSubsystem* FPCGEditor::GetSubsystem() const

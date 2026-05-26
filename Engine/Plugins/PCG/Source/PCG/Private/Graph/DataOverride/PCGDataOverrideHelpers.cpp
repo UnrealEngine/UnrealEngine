@@ -77,18 +77,18 @@ namespace PCG::DataOverride
 			return HashBuilder.Finalize();
 		}
 
-		TArray<TObjectPtr<UPCGPin>> GetOverridePins(const UPCGNode* InNode)
+		const TArray<TObjectPtr<UPCGPin>>* GetOverridePins(const UPCGNode* InNode)
 		{
 			check(InNode);
 			const UPCGSettings* Settings = InNode->GetSettings();
 			const FPCGElementPtr Element = Settings ? Settings->GetElement() : nullptr;
 			if (!Element)
 			{
-				return {};
+				return nullptr;
 			}
 
 			const bool bUsesInputPins = Element->GetDataOverridePhase() == EPCGDataOverridePhase::PrepareData;
-			return bUsesInputPins ? InNode->GetInputPins() : InNode->GetOutputPins();
+			return bUsesInputPins ? &InNode->GetInputPins() : &InNode->GetOutputPins();
 		}
 
 #if WITH_EDITOR
@@ -100,27 +100,31 @@ namespace PCG::DataOverride
 				return Keys;
 			}
 
-			const FPCGGraphExecutionInspection& Inspection = InExecutionSource->GetExecutionState().GetInspection();
-			const TMap<TObjectKey<const UPCGNode>, TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>> NodeStacks = Inspection.GetExecutedNodeStacks();
-
-			const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData>* StackSet = NodeStacks.Find(InNode);
-			if (!StackSet || StackSet->IsEmpty())
+			const TArray<TObjectPtr<UPCGPin>>* OverridePins = GetOverridePins(InNode);
+			if (!OverridePins)
 			{
 				return Keys;
 			}
 
-			const TArray<TObjectPtr<UPCGPin>>& OverridePins = GetOverridePins(InNode);
+			const FPCGGraphExecutionInspection& Inspection = InExecutionSource->GetExecutionState().GetInspection();
 
-			for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : *StackSet)
+			const TSet<FPCGGraphExecutionInspection::FNodeExecutedNotificationData> StackSet = Inspection.GetExecutedNodeStacks(InNode);
+			if (StackSet.IsEmpty())
+			{
+				return Keys;
+			}
+
+			for (const FPCGGraphExecutionInspection::FNodeExecutedNotificationData& StackData : StackSet)
 			{
 				const FXxHash64 NodeKey = ComputeNodeOverrideKey(StackData.Stack, InNode);
 
-				for (const UPCGPin* Pin : OverridePins)
+				for (const UPCGPin* Pin : *OverridePins)
 				{
 					if (!Pin)
 					{
 						continue;
 					}
+
 					Keys.Emplace(Constants::DefaultOverrideLabel, ComputePinOverrideKey(NodeKey, Pin->Properties.Label).Hash);
 				}
 
