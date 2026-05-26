@@ -157,9 +157,11 @@ enum class ERigPhysicsSimulationSpace : uint8
 	// Simulate in component space. Moving the entire skeletal mesh will have no affect on velocities
 	// unless this is explicitly enabled in the simulation space settings
 	Component,
-	// Simulate in the space of the specified bone. Moving the entire skeletal mesh and/or the Bone
-	// will have no affect on velocities unless this is explicitly enabled in the simulation space settings.
-	SpaceBone,
+	// Simulate in the space of the specified reference bone. Moving the entire skeletal mesh and/or
+	// the bone will have no effect on velocities unless this is explicitly enabled in the simulation
+	// space settings. The internal identifier stays as SpaceBone to keep serialized assets readable
+	// without a CoreRedirect; the editor shows it as "Reference Bone".
+	SpaceBone UMETA(DisplayName = "Reference Bone"),
 };
 
 // Properties common to all collision shape types
@@ -517,15 +519,19 @@ struct FRigPhysicsSimulationDragSettings
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationDragSettings& Data);
 
 	// How much of the simulation frame's linear velocity to pass onto the bodies (linear ether
-	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
-	// will be from the body's local movement (in the simulation space).
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	// damping). This relies on there being damping authored on the bodies. If set to zero, the only
+	// damping will be from the body's local movement (in the simulation space). The C++ identifier
+	// stays as LinearDragMultiplier to keep serialized assets readable without a CoreRedirect; the
+	// editor shows it as "Linear Damping Multiplier".
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "Linear Damping Multiplier", ClampMin = "0.0", ClampMax = "1.0"))
 	float LinearDragMultiplier = 1.0f;
 
 	// How much of the simulation frame's angular velocity to pass onto the bodies (angular ether
-	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
-	// will be from the body's local movement (in the simulation space).
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	// damping). This relies on there being damping authored on the bodies. If set to zero, the only
+	// damping will be from the body's local movement (in the simulation space). The C++ identifier
+	// stays as AngularDragMultiplier to keep serialized assets readable without a CoreRedirect; the
+	// editor shows it as "Angular Damping Multiplier".
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "Angular Damping Multiplier", ClampMin = "0.0", ClampMax = "1.0"))
 	float AngularDragMultiplier = 1.0f;
 
 	// Additional linear drag from movement of the simulation space, applied to every body in
@@ -537,28 +543,35 @@ struct FRigPhysicsSimulationDragSettings
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FVector ExternalLinearDrag = FVector::ZeroVector;
 
-	// Additional velocity that is added to the component velocity so the simulation acts as if the
-	// actor is moving at speed, even when stationary. The vector is in world space. This could be
-	// used for wind effects etc. Typical values are similar to the velocity of the object or
-	// effect, and usually around or less than 1000 for characters/wind.
+	// The space in which ExternalLinearVelocity, ExternalAngularVelocity, and
+	// ExternalTurbulenceVelocity are interpreted. World preserves legacy behaviour.
 	UPROPERTY(EditAnywhere, Category = Settings)
+	ERigPhysicsSimulationSpace ExternalVelocitySpace = ERigPhysicsSimulationSpace::World;
+
+	// Additional velocity that is added to the component velocity so the simulation acts as if the
+	// actor is moving at speed, even when stationary. The vector is in ExternalVelocitySpace. This
+	// could be used for wind effects etc. Typical values are similar to the velocity of the object
+	// or effect, and usually around or less than 1000 for characters/wind.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (Units = "cm/s"))
 	FVector ExternalLinearVelocity = FVector::ZeroVector;
 
 	// Additional angular velocity that is added to the component angular velocity. This can be used
 	// to make the simulation act as if the actor is rotating even when it is not. E.g., to apply
 	// physics to a character on a podium as the camera rotates around it, to emulate the podium
-	// itself rotating. Vector is in world space. Units are deg/s.
-	UPROPERTY(EditAnywhere, Category = Settings)
+	// itself rotating. Vector is in ExternalVelocitySpace. Units are deg/s.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (Units = "deg/s"))
 	FVector ExternalAngularVelocity = FVector::ZeroVector;
 
-	// This will treat the external velocity like a wind field and add turbulence to it. Units are
-	// the same as velocity, so this is the approximate magnitude of the turbulence.
-	UPROPERTY(EditAnywhere, Category = Settings)
+	// This will treat the external velocity like a wind field and add turbulence to it in
+	// ExternalVelocitySpace. Units are the same as velocity, so this is the approximate magnitude
+	// of the turbulence along each component axis of that space.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (Units = "cm/s"))
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
 
 // Conditioning of simulation-space velocity and acceleration before they reach the inertial-force
-// and drag systems. Wraps the per-axis clamps and the vertical motion scale, and contains nested
+// and drag systems. Per-axis scale + per-axis clamps for linear, scalar scale + magnitude clamps
+// for angular. Linear scales and clamps are evaluated in ScaleAndClampingSpace. Contains nested
 // InertialForces and Drag substructs.
 USTRUCT(BlueprintType)
 struct FRigPhysicsSimulationSpaceMotion
@@ -567,47 +580,86 @@ struct FRigPhysicsSimulationSpaceMotion
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceMotion& Data);
 
-	// Multiplier on the vertical (Z) components of linear velocity AND acceleration of the
-	// simulation space that is passed to the simulation. Usually from 0.0 to 1.0 to reduce the
-	// effects of jumping and crouching on the simulation, but it can be higher than 1.0 if you
-	// need to exaggerate this motion for some reason.
+	// The space in which LinearMotionScale, AngularMotionScale, MaxLinearVelocity, and
+	// MaxLinearAcceleration are interpreted. World preserves legacy behaviour.
 	UPROPERTY(EditAnywhere, Category = Settings)
-	float VerticalMotionScale = 1.0f;
+	ERigPhysicsSimulationSpace ScaleAndClampingSpace = ERigPhysicsSimulationSpace::Component;
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	// Per-axis multiplier on linear velocity AND linear acceleration in ScaleAndClampingSpace
+	// before clamping. A value of (1, 1, 1) passes all motion to the simulation, making it behave
+	// as if it's in world space. Components less than 1 attenuate that axis of motion (useful for
+	// damping vertical jump/crouch).
+	UPROPERTY(EditAnywhere, Category = Linear, meta = (DisplayName = "Linear Velocity Scale"))
+	FVector LinearMotionScale = FVector(1.0f, 1.0f, 1.0f);
+
+	UPROPERTY(EditAnywhere, Category = Linear, meta = (InlineEditConditionToggle))
 	bool bClampLinearVelocity = false;
 
-	// A clamp on the effective world-space velocity that is passed to the simulation. The default
-	// value effectively means "unlimited". It is not usually required to change this but you would
-	// reduce this to limit the effects of drag on the bodies in the simulation.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearVelocity"))
-	float MaxLinearVelocity = 10000.0f;
+	// Per-axis clamp on the effective velocity (in ScaleAndClampingSpace) passed to the simulation.
+	// Each component bounds |vel[axis]| <= MaxLinearVelocityClamp[axis] independently. Expected
+	// values would be somewhat less than the usual velocities of your object which is commonly a
+	// few hundred for a character.
+	UPROPERTY(EditAnywhere, Category = Linear, meta = (DisplayName = "Max Linear Velocity", EditCondition = "bClampLinearVelocity", Units = "CentimetersPerSecond"))
+	FVector MaxLinearVelocityClamp = FVector(10000.0f, 10000.0f, 10000.0f);
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = Linear, meta = (InlineEditConditionToggle))
+	bool bClampLinearAcceleration = false;
+
+	// Per-axis clamp on the effective acceleration (in ScaleAndClampingSpace) passed to the
+	// simulation. Each component bounds |accel[axis]| <= MaxLinearAccelerationClamp[axis]
+	// independently. Used to stop the bodies of the simulation flying out when suddenly changing
+	// linear speed. Useful when characters can change from stationary to running very quickly, to
+	// prevent simulated objects from being flung backwards. A common value for a character might
+	// be a few thousands (e.g. 10x gravity).
+	UPROPERTY(EditAnywhere, Category = Linear, meta = (DisplayName = "Max Linear Acceleration", EditCondition = "bClampLinearAcceleration"))
+	FVector MaxLinearAccelerationClamp = FVector(10000.0f, 10000.0f, 10000.0f);
+
+	// Multiplier on angular velocity AND angular acceleration in ScaleAndClampingSpace before
+	// clamping. A value of 1 passes all motion into the sim.
+	UPROPERTY(EditAnywhere, Category = Angular, meta = (DisplayName = "Angular Velocity Scale"))
+	float AngularMotionScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = Angular, meta = (InlineEditConditionToggle))
 	bool bClampAngularVelocity = false;
 
 	// A clamp on the effective world-space angular velocity that is passed to the simulation. Units
-	// are radian/s, so a value of about 6.0 is one rotation per second. The default value
-	// effectively means "unlimited".
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularVelocity"))
-	float MaxAngularVelocity = 10000.0f;
+	// are deg/s, so a value of 360 is one full rotation per second. You would reduce this (and
+	// MaxAngularAccelerationClamp) to limit how much bodies "fly out" when the actor spins on the
+	// spot. Especially useful if you have characters that can rotate very quickly, but you do not
+	// want to see simulated objects flung outwards excessively. Values around or less than 720 are
+	// typical in that case.
+	UPROPERTY(EditAnywhere, Category = Angular, meta = (DisplayName = "Max Angular Velocity", ClampMin = "0.0", EditCondition = "bClampAngularVelocity", Units = "DegreesPerSecond"))
+	float MaxAngularVelocityClamp = 720.0f;
 
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
-	bool bClampLinearAcceleration = false;
-
-	// A clamp on the effective world-space acceleration that is passed to the simulation. The
-	// default value effectively means "unlimited". This property is used to stop the bodies of the
-	// simulation flying out when suddenly changing linear speed.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampLinearAcceleration"))
-	float MaxLinearAcceleration = 10000.0f;
-
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = Angular, meta = (InlineEditConditionToggle))
 	bool bClampAngularAcceleration = false;
 
 	// A clamp on the effective world-space angular acceleration that is passed to the simulation.
-	// Units are radian/s/s. The default value effectively means "unlimited".
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
-	float MaxAngularAcceleration = 10000.0f;
+	// Units are deg/s/s. Similar effect to MaxAngularVelocityClamp but related to bodies flying
+	// out/backwards when the rotation speed suddenly changes. A typical value for a character might
+	// be around 7200.
+	UPROPERTY(EditAnywhere, Category = Angular, meta = (DisplayName = "Max Angular Acceleration", ClampMin = "0.0", EditCondition = "bClampAngularAcceleration"))
+	float MaxAngularAccelerationClamp = 7200.0f;
+
+	// Deprecated companions that absorb legacy text/binary tagged-property values when the field
+	// types changed (float -> FVector for linear, rad/s -> deg/s for angular). PostSerialize
+	// promotes these into the live fields on binary load. Defaults match the OLD field defaults so
+	// that "value == default" means "no promote needed" (the only edge case is when an old asset
+	// explicitly stored the old default, in which case the new default applies instead).
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaxLinearVelocityClamp"))
+	float MaxLinearVelocity_DEPRECATED = 10000.0f;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaxLinearAccelerationClamp"))
+	float MaxLinearAcceleration_DEPRECATED = 10000.0f;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaxAngularVelocityClamp (now in deg/s)"))
+	float MaxAngularVelocity_DEPRECATED = 10000.0f;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaxAngularAccelerationClamp (now in deg/s/s)"))
+	float MaxAngularAcceleration_DEPRECATED = 10000.0f;
+
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use LinearMotionScale (per-axis)"))
+	float VerticalMotionScale_DEPRECATED = 1.0f;
 
 	// Master and per-term gains on the simulation-space pseudo-forces (Linear-Euler, Angular-Euler,
 	// Centrifugal, Coriolis).
@@ -617,6 +669,19 @@ struct FRigPhysicsSimulationSpaceMotion
 	// Drag and external-velocity settings (wind, turbulence, sim-local Chaos ether drag).
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties))
 	FRigPhysicsSimulationDragSettings Drag;
+
+	// Promotes the *_DEPRECATED companion values into the live fields on binary tagged-property
+	// loads. Not called for text-only loads (rig graph pin defaults); those keep the deprecated
+	// value but the live field stays at default - users must re-save the affected rig to refresh
+	// the text.
+	UE_API void PostSerialize(const FArchive& Ar);
+};
+
+template<>
+struct TStructOpsTypeTraits<FRigPhysicsSimulationSpaceMotion>
+	: public TStructOpsTypeTraitsBase2<FRigPhysicsSimulationSpaceMotion>
+{
+	enum { WithPostSerialize = true };
 };
 
 // Per-channel teleport-detection thresholds applied to raw simulation-space deltas. When any
@@ -634,16 +699,8 @@ struct FRigPhysicsTeleportDetectionSettings
 
 	// If the linear position change (cm) is above this threshold, the movement is treated as a
 	// teleport.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromPositionChange"))
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromPositionChange", Units = "Centimeters"))
 	float PositionChangeThreshold = 100.0f;
-
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
-	bool bFromOrientationChange = true;
-
-	// If the angular change (degrees) is above this threshold, the movement is treated as a
-	// teleport.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromOrientationChange"))
-	float OrientationChangeThreshold = 30.0f;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bFromLinearAcceleration = true;
@@ -651,6 +708,14 @@ struct FRigPhysicsTeleportDetectionSettings
 	// If the linear acceleration is above this threshold, the movement is treated as a teleport.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromLinearAcceleration"))
 	float LinearAccelerationThreshold = 100000.0f;
+
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	bool bFromOrientationChange = true;
+
+	// If the angular change (degrees) is above this threshold, the movement is treated as a
+	// teleport.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bFromOrientationChange", Units = "Degrees"))
+	float OrientationChangeThreshold = 30.0f;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bFromAngularAcceleration = true;
@@ -674,6 +739,9 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(EditAnywhere, Category = SolverSettings)
 	bool bAutomaticallyAddPhysicsBodyComponents = true;
 
+	// The space in which the simulation runs. Choosing Component or ReferenceBone localizes the
+	// simulation to that frame, so the rig can move/rotate through the world without generating
+	// stray velocities on the simulated bodies. See ERigPhysicsSimulationSpace.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigPhysicsSimulationSpace SimulationSpace = ERigPhysicsSimulationSpace::Component;
 
@@ -681,8 +749,11 @@ struct FRigPhysicsSolverSettings
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigPhysicsSimulationSpace CollisionSpace = ERigPhysicsSimulationSpace::Component;
 
-	// The bone to use for the collision or simulation space (only relevant if one is set to BoneSpace)
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
+	// The bone to use when SimulationSpace or CollisionSpace is set to ReferenceBone. If the key is
+	// invalid (e.g. None or an unresolved name), the solver falls back to Component space rather
+	// than failing. The C++ identifier stays as SpaceBone to keep serialized assets readable
+	// without a CoreRedirect; the editor shows it as "Reference Bone".
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (DisplayName = "Reference Bone"))
 	FRigElementKey SpaceBone;
 
 	// The collision shapes defined in the collision space - e.g. for representing a ground etc
@@ -801,7 +872,7 @@ struct FRigPhysicsSolverSettings
 
 	// If any object in the simulation exceeds this distance from the simulation origin, we will
 	// reset the pose and velocity of the entire simulation. This is to detect problems/explosions.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromPosition"))
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromPosition", Units = "Centimeters"))
 	float PositionThresholdForReset = 10000.0f;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
@@ -810,7 +881,7 @@ struct FRigPhysicsSolverSettings
 	// If any kinematic object in the simulation exceeds this speed, we will reset the velocities
 	// of all objects in the simulation. This is to detect problems - for example if the
 	// target animation has teleports etc.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicSpeed"))
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromKinematicSpeed", Units = "CentimetersPerSecond"))
 	float KinematicSpeedThresholdForReset = 5000.0f;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
@@ -832,7 +903,7 @@ struct FRigPhysicsSolverSettings
 	// skipped - e.g. the rig stopped being ticked, or the editor was paused, without triggering
 	// just because the frame's delta time was rather large.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", EditCondition = "bResetFromEvaluationInterval", Units = "Seconds"))
-	float EvaluationIntervalThresholdForReset = 0.0f;
+	float EvaluationIntervalThresholdForReset = 0.1f;
 };
 
 // Properties of a body affecting its dynamics (movement without regard to collision).

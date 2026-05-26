@@ -321,24 +321,118 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationDragSettings& Data)
 	Ar << Data.ExternalLinearVelocity;
 	Ar << Data.ExternalAngularVelocity;
 	Ar << Data.ExternalTurbulenceVelocity;
+	if (Ar.CustomVer(FRigPhysicsObjectVersion::GUID) >= FRigPhysicsObjectVersion::MotionScalingAndPerAxisClamps)
+	{
+		Ar << Data.ExternalVelocitySpace;
+	}
+	// Older saves leave ExternalVelocitySpace at constructor default (World), matching legacy.
 	return Ar;
 }
 
 //======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigPhysicsSimulationSpaceMotion& Data)
 {
-	Ar << Data.VerticalMotionScale;
-	Ar << Data.bClampLinearVelocity;
-	Ar << Data.MaxLinearVelocity;
-	Ar << Data.bClampAngularVelocity;
-	Ar << Data.MaxAngularVelocity;
-	Ar << Data.bClampLinearAcceleration;
-	Ar << Data.MaxLinearAcceleration;
-	Ar << Data.bClampAngularAcceleration;
-	Ar << Data.MaxAngularAcceleration;
+	const bool bNewLayout =
+		Ar.CustomVer(FRigPhysicsObjectVersion::GUID) >= FRigPhysicsObjectVersion::MotionScalingAndPerAxisClamps;
+
+	if (bNewLayout)
+	{
+		Ar << Data.ScaleAndClampingSpace;
+		Ar << Data.LinearMotionScale;
+		Ar << Data.AngularMotionScale;
+		Ar << Data.bClampLinearVelocity;
+		Ar << Data.MaxLinearVelocityClamp;       // FVector
+		Ar << Data.bClampAngularVelocity;
+		Ar << Data.MaxAngularVelocityClamp;
+		Ar << Data.bClampLinearAcceleration;
+		Ar << Data.MaxLinearAccelerationClamp;   // FVector
+		Ar << Data.bClampAngularAcceleration;
+		Ar << Data.MaxAngularAccelerationClamp;
+	}
+	else
+	{
+		// Legacy: float VerticalMotionScale, float MaxLinearVelocity, float MaxLinearAcceleration,
+		// and angular clamps in radians. (Save() always writes the new layout - read-only branch.)
+		float LegacyVerticalMotionScale   = 1.0f;
+		float LegacyMaxLinearVelocity     = 10000.0f;
+		float LegacyMaxLinearAcceleration = 10000.0f;
+
+		Ar << LegacyVerticalMotionScale;
+		Ar << Data.bClampLinearVelocity;
+		Ar << LegacyMaxLinearVelocity;
+		Ar << Data.bClampAngularVelocity;
+		Ar << Data.MaxAngularVelocityClamp;
+		Ar << Data.bClampLinearAcceleration;
+		Ar << LegacyMaxLinearAcceleration;
+		Ar << Data.bClampAngularAcceleration;
+		Ar << Data.MaxAngularAccelerationClamp;
+
+		// Upgrade: old behaviour was Z-only scale + sphere-magnitude clamp, both in world space.
+		// Cube-circumscribing-sphere mapping for the clamps keeps every legacy-allowed value allowed.
+		Data.ScaleAndClampingSpace      = ERigPhysicsSimulationSpace::World;
+		Data.LinearMotionScale          = FVector(1.0f, 1.0f, LegacyVerticalMotionScale);
+		Data.AngularMotionScale         = 1.0f;
+		Data.MaxLinearVelocityClamp     = FVector(LegacyMaxLinearVelocity);
+		Data.MaxLinearAccelerationClamp = FVector(LegacyMaxLinearAcceleration);
+	}
+
+	// Pre-AngularClampsInDegrees archives stored the two angular clamps in rad/s and rad/s/s; the
+	// field now means deg/s and deg/s/s. The legacy branch above also produced radian values, so
+	// the fixup applies uniformly to anything loaded older than this version.
+	if (Ar.IsLoading() &&
+		Ar.CustomVer(FRigPhysicsObjectVersion::GUID) < FRigPhysicsObjectVersion::AngularClampsInDegrees)
+	{
+		Data.MaxAngularVelocityClamp     = FMath::RadiansToDegrees(Data.MaxAngularVelocityClamp);
+		Data.MaxAngularAccelerationClamp = FMath::RadiansToDegrees(Data.MaxAngularAccelerationClamp);
+	}
+
 	Ar << Data.InertialForces;
 	Ar << Data.Drag;
 	return Ar;
+}
+
+//======================================================================================================================
+// PostSerialize runs for binary tagged-property loads (UPROPERTY-stored Motion structs in other
+// UObjects). It promotes any *_DEPRECATED companion values that were loaded by name (because the
+// asset on disk predates the rename) into the live fields. The explicit Ar << SpaceMotion path
+// used by FRigPhysicsSolverComponent::Save/Load bypasses tagged-property serialization and never
+// touches the deprecated companions, so this is a no-op for that path.
+void FRigPhysicsSimulationSpaceMotion::PostSerialize(const FArchive& Ar)
+{
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	if (MaxLinearVelocity_DEPRECATED != 10000.0f)
+	{
+		MaxLinearVelocityClamp     = FVector(MaxLinearVelocity_DEPRECATED);
+		MaxLinearVelocity_DEPRECATED = 10000.0f;
+	}
+	if (MaxLinearAcceleration_DEPRECATED != 10000.0f)
+	{
+		MaxLinearAccelerationClamp     = FVector(MaxLinearAcceleration_DEPRECATED);
+		MaxLinearAcceleration_DEPRECATED = 10000.0f;
+	}
+	if (VerticalMotionScale_DEPRECATED != 1.0f)
+	{
+		LinearMotionScale            = FVector(1.0f, 1.0f, VerticalMotionScale_DEPRECATED);
+		VerticalMotionScale_DEPRECATED = 1.0f;
+	}
+	if (MaxAngularVelocity_DEPRECATED != 10000.0f)
+	{
+		MaxAngularVelocityClamp     = FMath::RadiansToDegrees(MaxAngularVelocity_DEPRECATED);
+		MaxAngularVelocity_DEPRECATED = 10000.0f;
+	}
+	if (MaxAngularAcceleration_DEPRECATED != 10000.0f)
+	{
+		MaxAngularAccelerationClamp     = FMath::RadiansToDegrees(MaxAngularAcceleration_DEPRECATED);
+		MaxAngularAcceleration_DEPRECATED = 10000.0f;
+	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 //======================================================================================================================
@@ -402,15 +496,21 @@ void TranslateLegacyPhysicsSimulationSpaceSettings(
 		Ar << ExtTurbulence;
 	}
 
-	OutMotion.VerticalMotionScale          = VelocityScaleZ;
-	OutMotion.bClampLinearVelocity         = bClampLinVel;
-	OutMotion.MaxLinearVelocity            = MaxLinVel;
-	OutMotion.bClampAngularVelocity        = bClampAngVel;
-	OutMotion.MaxAngularVelocity           = MaxAngVel;
-	OutMotion.bClampLinearAcceleration     = bClampLinAcc;
-	OutMotion.MaxLinearAcceleration        = MaxLinAcc;
-	OutMotion.bClampAngularAcceleration    = bClampAngAcc;
-	OutMotion.MaxAngularAcceleration       = MaxAngAcc;
+	OutMotion.ScaleAndClampingSpace        = ERigPhysicsSimulationSpace::World;
+	OutMotion.LinearMotionScale            = FVector(1.0f, 1.0f, VelocityScaleZ);
+	OutMotion.AngularMotionScale           = 1.0f;
+	OutMotion.bClampLinearVelocity          = bClampLinVel;
+	OutMotion.MaxLinearVelocityClamp        = FVector(MaxLinVel);
+	OutMotion.bClampAngularVelocity         = bClampAngVel;
+	// Pre-AngularClampsInDegrees archives stored these in rad/s and rad/s/s; the field now means
+	// deg/s and deg/s/s. This translation path only ever runs on pre-SimulationSpaceRegrouping
+	// archives, all of which are older than AngularClampsInDegrees, so the conversion applies
+	// unconditionally here.
+	OutMotion.MaxAngularVelocityClamp       = FMath::RadiansToDegrees(MaxAngVel);
+	OutMotion.bClampLinearAcceleration      = bClampLinAcc;
+	OutMotion.MaxLinearAccelerationClamp    = FVector(MaxLinAcc);
+	OutMotion.bClampAngularAcceleration     = bClampAngAcc;
+	OutMotion.MaxAngularAccelerationClamp   = FMath::RadiansToDegrees(MaxAngAcc);
 	OutMotion.InertialForces.Amount        = SpaceMovementAmount;
 	// Per-term gains weren't present in the legacy struct; default 1.0 reproduces the Chaos *Alpha
 	// constructor defaults that the legacy code relied on.
@@ -445,15 +545,22 @@ void ConvertLegacyPhysicsSimulationSpaceSettings(
 	FRigPhysicsSimulationSpaceMotion& OutMotion,
 	FRigPhysicsTeleportDetectionSettings& OutTeleport)
 {
-	OutMotion.VerticalMotionScale          = In.VelocityScaleZ;
-	OutMotion.bClampLinearVelocity         = In.bClampLinearVelocity;
-	OutMotion.MaxLinearVelocity            = In.MaxLinearVelocity;
-	OutMotion.bClampAngularVelocity        = In.bClampAngularVelocity;
-	OutMotion.MaxAngularVelocity           = In.MaxAngularVelocity;
-	OutMotion.bClampLinearAcceleration     = In.bClampLinearAcceleration;
-	OutMotion.MaxLinearAcceleration        = In.MaxLinearAcceleration;
-	OutMotion.bClampAngularAcceleration    = In.bClampAngularAcceleration;
-	OutMotion.MaxAngularAcceleration       = In.MaxAngularAcceleration;
+	// Arguably the original was "world", because it was a "vertical scale". However, in practice,
+	// users will probably find that component is more useful, and the z-up direction will likely be
+	// the same anyway.
+	OutMotion.ScaleAndClampingSpace        = ERigPhysicsSimulationSpace::Component;
+	OutMotion.LinearMotionScale            = FVector(1.0f, 1.0f, In.VelocityScaleZ);
+	OutMotion.AngularMotionScale           = 1.0f;
+	OutMotion.bClampLinearVelocity          = In.bClampLinearVelocity;
+	OutMotion.MaxLinearVelocityClamp        = FVector(In.MaxLinearVelocity);
+	OutMotion.bClampAngularVelocity         = In.bClampAngularVelocity;
+	// The deprecated FRigPhysicsSimulationSpaceSettings struct continues to hold radians; the new
+	// FRigPhysicsSimulationSpaceMotion holds degrees, so convert at the boundary.
+	OutMotion.MaxAngularVelocityClamp       = FMath::RadiansToDegrees(In.MaxAngularVelocity);
+	OutMotion.bClampLinearAcceleration      = In.bClampLinearAcceleration;
+	OutMotion.MaxLinearAccelerationClamp    = FVector(In.MaxLinearAcceleration);
+	OutMotion.bClampAngularAcceleration     = In.bClampAngularAcceleration;
+	OutMotion.MaxAngularAccelerationClamp   = FMath::RadiansToDegrees(In.MaxAngularAcceleration);
 	OutMotion.InertialForces.Amount        = In.SpaceMovementAmount;
 	OutMotion.InertialForces.LinearEulerAmount  = 1.0f;
 	OutMotion.InertialForces.AngularEulerAmount = 1.0f;
@@ -491,15 +598,20 @@ FRigPhysicsSimulationSpaceSettings BuildLegacyPhysicsSimulationSpaceSettingsView
 {
 	FRigPhysicsSimulationSpaceSettings Out;
 	Out.SpaceMovementAmount        = Motion.InertialForces.Amount;
-	Out.VelocityScaleZ             = Motion.VerticalMotionScale;
+	// Reverse mapping is lossy: legacy struct holds a single Z-scale float and scalar magnitude
+	// clamps. Project the new per-axis fields onto their nearest legacy equivalents - Z for the
+	// vertical scale, smallest axis for the clamp magnitudes (most restrictive bound).
+	Out.VelocityScaleZ             = Motion.LinearMotionScale.Z;
 	Out.bClampLinearVelocity       = Motion.bClampLinearVelocity;
-	Out.MaxLinearVelocity          = Motion.MaxLinearVelocity;
+	Out.MaxLinearVelocity          = Motion.MaxLinearVelocityClamp.GetMin();
 	Out.bClampAngularVelocity      = Motion.bClampAngularVelocity;
-	Out.MaxAngularVelocity         = Motion.MaxAngularVelocity;
+	// Inverse of ConvertLegacyPhysicsSimulationSpaceSettings: deprecated struct is radians, new
+	// Motion struct is degrees.
+	Out.MaxAngularVelocity         = FMath::DegreesToRadians(Motion.MaxAngularVelocityClamp);
 	Out.bClampLinearAcceleration   = Motion.bClampLinearAcceleration;
-	Out.MaxLinearAcceleration      = Motion.MaxLinearAcceleration;
+	Out.MaxLinearAcceleration      = Motion.MaxLinearAccelerationClamp.GetMin();
 	Out.bClampAngularAcceleration  = Motion.bClampAngularAcceleration;
-	Out.MaxAngularAcceleration     = Motion.MaxAngularAcceleration;
+	Out.MaxAngularAcceleration     = FMath::DegreesToRadians(Motion.MaxAngularAccelerationClamp);
 	Out.LinearDragMultiplier       = Motion.Drag.LinearDragMultiplier;
 	Out.AngularDragMultiplier      = Motion.Drag.AngularDragMultiplier;
 	Out.ExternalLinearDrag         = Motion.Drag.ExternalLinearDrag;

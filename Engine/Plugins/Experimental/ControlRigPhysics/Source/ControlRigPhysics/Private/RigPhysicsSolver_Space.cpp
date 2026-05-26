@@ -110,7 +110,16 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 
 	SimulationSpaceState.ComponentTM = ExecuteContext.GetToWorldSpaceTransform();
 
-	if (SolverSettings.SimulationSpace == ERigPhysicsSimulationSpace::SpaceBone &&  SolverSettings.SpaceBone.IsValid())
+	// Resolve the reference bone transform if any of the spaces use it (SimulationSpace, CollisionSpace,
+	// ScaleAndClampingSpace, ExternalVelocitySpace). When the bone key is invalid we leave
+	// BoneRelComponentTM at identity, which makes the ReferenceBone branch in GetSpaceTransform fall
+	// through to component-space behaviour (BoneTM * ComponentTM = ComponentTM).
+	const bool bAnySpaceUsesReferenceBone =
+		SolverSettings.SimulationSpace          == ERigPhysicsSimulationSpace::SpaceBone ||
+		SolverSettings.CollisionSpace           == ERigPhysicsSimulationSpace::SpaceBone ||
+		SpaceMotion.ScaleAndClampingSpace       == ERigPhysicsSimulationSpace::SpaceBone ||
+		SpaceMotion.Drag.ExternalVelocitySpace  == ERigPhysicsSimulationSpace::SpaceBone;
+	if (bAnySpaceUsesReferenceBone && SolverSettings.SpaceBone.IsValid())
 	{
 		SimulationSpaceState.BoneRelComponentTM = Hierarchy.GetGlobalTransform(SolverSettings.SpaceBone);
 	}
@@ -192,9 +201,31 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 	SimulationSpaceData.AngularAcceleration =
 		(SimulationSpaceData.AngularVelocity - PrevSpaceAngularVel) / AccelerationDt;
 
-	// Apply Z scale (applies to both linear velocity AND acceleration)
-	SimulationSpaceData.LinearVelocity.Z *= SpaceMotion.VerticalMotionScale;
-	SimulationSpaceData.LinearAcceleration.Z *= SpaceMotion.VerticalMotionScale;
+	// Apply per-axis scale (linear) and uniform scale (angular) in ScaleAndClampingSpace. Rotate
+	// world-space vel/accel into that space, multiply componentwise, rotate back. The teleport
+	// detection below operates on magnitudes, which are rotation-invariant, so the order matches
+	// the legacy behaviour (scale -> teleport check -> clamp).
+	{
+		const FTransform ScaleAndClampingSpaceTM = GetSpaceTransform(
+			SpaceMotion.ScaleAndClampingSpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
+		const FQuat WorldToScaleSpaceRot = ScaleAndClampingSpaceTM.GetRotation().Inverse();
+		const FQuat ScaleSpaceToWorldRot = WorldToScaleSpaceRot.Inverse();
+
+		FVector ScaleLinVel   = WorldToScaleSpaceRot.RotateVector(SimulationSpaceData.LinearVelocity);
+		FVector ScaleAngVel   = WorldToScaleSpaceRot.RotateVector(SimulationSpaceData.AngularVelocity);
+		FVector ScaleLinAccel = WorldToScaleSpaceRot.RotateVector(SimulationSpaceData.LinearAcceleration);
+		FVector ScaleAngAccel = WorldToScaleSpaceRot.RotateVector(SimulationSpaceData.AngularAcceleration);
+
+		ScaleLinVel   *= SpaceMotion.LinearMotionScale;
+		ScaleLinAccel *= SpaceMotion.LinearMotionScale;
+		ScaleAngVel   *= SpaceMotion.AngularMotionScale;
+		ScaleAngAccel *= SpaceMotion.AngularMotionScale;
+
+		SimulationSpaceData.LinearVelocity      = ScaleSpaceToWorldRot.RotateVector(ScaleLinVel);
+		SimulationSpaceData.AngularVelocity     = ScaleSpaceToWorldRot.RotateVector(ScaleAngVel);
+		SimulationSpaceData.LinearAcceleration  = ScaleSpaceToWorldRot.RotateVector(ScaleLinAccel);
+		SimulationSpaceData.AngularAcceleration = ScaleSpaceToWorldRot.RotateVector(ScaleAngAccel);
+	}
 
 	bool bLinearAccelerationTrigger = Teleport.bFromLinearAcceleration &&
 		SimulationSpaceData.LinearAcceleration.SquaredLength() >
@@ -255,46 +286,76 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 	}
 	else
 	{
-		if (SpaceMotion.bClampLinearVelocity)
+		// Per-axis cube clamps (linear) in ScaleAndClampingSpace - rotate into
+		// ScaleAndClampingSpace only if any linear clamp is enabled.
+		const bool bAnyLinearClamp = SpaceMotion.bClampLinearVelocity || SpaceMotion.bClampLinearAcceleration;
+		if (bAnyLinearClamp)
 		{
-			SimulationSpaceData.LinearVelocity =
-				SimulationSpaceData.LinearVelocity.GetClampedToMaxSize(SpaceMotion.MaxLinearVelocity);
+			const FTransform ScaleAndClampingSpaceTM = GetSpaceTransform(
+				SpaceMotion.ScaleAndClampingSpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
+			const FQuat WorldToScaleSpaceRot = ScaleAndClampingSpaceTM.GetRotation().Inverse();
+			const FQuat ScaleSpaceToWorldRot = WorldToScaleSpaceRot.Inverse();
+
+			if (SpaceMotion.bClampLinearVelocity)
+			{
+				FVector V = WorldToScaleSpaceRot.RotateVector(SimulationSpaceData.LinearVelocity);
+				const FVector& M = SpaceMotion.MaxLinearVelocityClamp;
+				V.X = FMath::Clamp(V.X, -M.X, M.X);
+				V.Y = FMath::Clamp(V.Y, -M.Y, M.Y);
+				V.Z = FMath::Clamp(V.Z, -M.Z, M.Z);
+				SimulationSpaceData.LinearVelocity = ScaleSpaceToWorldRot.RotateVector(V);
+			}
+			if (SpaceMotion.bClampLinearAcceleration)
+			{
+				FVector A = WorldToScaleSpaceRot.RotateVector(SimulationSpaceData.LinearAcceleration);
+				const FVector& M = SpaceMotion.MaxLinearAccelerationClamp;
+				A.X = FMath::Clamp(A.X, -M.X, M.X);
+				A.Y = FMath::Clamp(A.Y, -M.Y, M.Y);
+				A.Z = FMath::Clamp(A.Z, -M.Z, M.Z);
+				SimulationSpaceData.LinearAcceleration = ScaleSpaceToWorldRot.RotateVector(A);
+			}
 		}
 		if (SpaceMotion.bClampAngularVelocity)
 		{
-			SimulationSpaceData.AngularVelocity =
-				SimulationSpaceData.AngularVelocity.GetClampedToMaxSize(SpaceMotion.MaxAngularVelocity);
-		}
-		if (SpaceMotion.bClampLinearAcceleration)
-		{
-			SimulationSpaceData.LinearAcceleration =
-				SimulationSpaceData.LinearAcceleration.GetClampedToMaxSize(SpaceMotion.MaxLinearAcceleration);
+			SimulationSpaceData.AngularVelocity = SimulationSpaceData.AngularVelocity.GetClampedToMaxSize(
+				FMath::DegreesToRadians(SpaceMotion.MaxAngularVelocityClamp));
 		}
 		if (SpaceMotion.bClampAngularAcceleration)
 		{
-			SimulationSpaceData.AngularAcceleration =
-				SimulationSpaceData.AngularAcceleration.GetClampedToMaxSize(SpaceMotion.MaxAngularAcceleration);
+			SimulationSpaceData.AngularAcceleration = SimulationSpaceData.AngularAcceleration.GetClampedToMaxSize(
+				FMath::DegreesToRadians(SpaceMotion.MaxAngularAccelerationClamp));
 		}
 	}
 
-	SimulationSpaceData.LinearVelocity += SpaceMotion.Drag.ExternalLinearVelocity;
-	SimulationSpaceData.AngularVelocity += FMath::DegreesToRadians(SpaceMotion.Drag.ExternalAngularVelocity);
-
-	if (!SpaceMotion.Drag.ExternalTurbulenceVelocity.IsNearlyZero())
+	// External velocities are authored in ExternalVelocitySpace; turbulence is composed in that
+	// local frame so per-axis amplitudes map to the space's local axes, then the result is rotated
+	// into world for the tail conversion.
 	{
-		FVector T(
-			FPerlinHelpers::PerlinNoise1D(AbsoluteTime),
-			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 10.0),
-			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 20.0));
-
-		FVector Turbulence = T * SpaceMotion.Drag.ExternalTurbulenceVelocity;
-
-		SimulationSpaceData.LinearVelocity += Turbulence;
-
-		if (GEngine && CVarControlRigPhysicsShowSimulationSpaceInfo.GetValueOnAnyThread())
+		FVector ExtLinVelLocal = SpaceMotion.Drag.ExternalLinearVelocity;
+		FVector ExtAngVelLocal = FMath::DegreesToRadians(SpaceMotion.Drag.ExternalAngularVelocity);
+		FVector TurbulenceLocal = FVector::ZeroVector;
+		if (!SpaceMotion.Drag.ExternalTurbulenceVelocity.IsNearlyZero())
 		{
+			const FVector T(
+				FPerlinHelpers::PerlinNoise1D(AbsoluteTime),
+				FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 10.0),
+				FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 20.0));
+			TurbulenceLocal = T * SpaceMotion.Drag.ExternalTurbulenceVelocity;
+			ExtLinVelLocal += TurbulenceLocal;
+		}
+
+		const FTransform ExternalVelocitySpaceTM = GetSpaceTransform(
+			SpaceMotion.Drag.ExternalVelocitySpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
+		const FQuat ExternalSpaceToWorldRot = ExternalVelocitySpaceTM.GetRotation();
+		SimulationSpaceData.LinearVelocity  += ExternalSpaceToWorldRot.RotateVector(ExtLinVelLocal);
+		SimulationSpaceData.AngularVelocity += ExternalSpaceToWorldRot.RotateVector(ExtAngVelLocal);
+
+		if (!TurbulenceLocal.IsNearlyZero() && GEngine &&
+			CVarControlRigPhysicsShowSimulationSpaceInfo.GetValueOnAnyThread())
+		{
+			const FVector TurbulenceWorld = ExternalSpaceToWorldRot.RotateVector(TurbulenceLocal);
 			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, FColor::Yellow,
-				FString::Printf(TEXT("Turbulence %s"), *Turbulence.ToString()));
+				FString::Printf(TEXT("Turbulence %s"), *TurbulenceWorld.ToString()));
 		}
 	}
 
