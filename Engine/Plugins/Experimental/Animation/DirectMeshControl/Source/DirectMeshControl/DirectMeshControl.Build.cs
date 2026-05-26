@@ -34,6 +34,7 @@ public class DirectMeshControl : ModuleRules
 				"ModelingToolsEditorMode",
 				"OptimusCore",
 				"Persona",
+				"RenderCore",
 				"SkeletalMeshDescription",
 				"SkeletalMeshModelingTools",
 				"SkeletalMeshUtilitiesCommon",

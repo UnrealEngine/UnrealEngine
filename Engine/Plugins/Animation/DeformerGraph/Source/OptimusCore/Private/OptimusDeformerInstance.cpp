@@ -207,10 +207,11 @@ void UOptimusDeformerInstanceSettings::InitializeSettings(UOptimusDeformer* InDe
 {
 	Deformer = InDeformer;
 
-	Bindings.SetNum(InDeformer->GetComponentBindings().Num());
+	const TArray<UOptimusComponentSourceBinding*>& ComponentBindings = InDeformer->GetComponentBindings();  
+	Bindings.SetNum(ComponentBindings.Num());
 	for (int32 BindingIndex = 0; BindingIndex < Bindings.Num(); ++BindingIndex)
 	{
-		Bindings[BindingIndex].ProviderName = InDeformer->GetComponentBindings()[BindingIndex]->BindingName;
+		Bindings[BindingIndex].ProviderName = ComponentBindings[BindingIndex]->BindingName;
 		if (BindingIndex == 0)
 		{
 			Bindings[BindingIndex].ComponentName = FOptimusDeformerInstanceComponentBinding::GetSanitizedComponentName(InPrimaryComponent);
@@ -235,7 +236,7 @@ void UOptimusDeformerInstanceSettings::GetComponentBindings(
 		ExistingBindings.Add(Binding.ProviderName, Component);
 	}
 
-	auto GetMatchingComponent = [InPrimaryComponent](const AActor* Actor, const UOptimusComponentSourceBinding* Binding) -> UActorComponent*
+	auto GetMatchingComponent = [](const AActor* Actor, const UOptimusComponentSourceBinding* Binding) -> UActorComponent*
 	{
 		if (Actor && Binding)
 		{
@@ -276,13 +277,9 @@ void UOptimusDeformerInstanceSettings::GetComponentBindings(
 			// Otherwise just use class matching on components owned by the actor.
 			TArray<UActorComponent*> Components;
 			Actor->GetComponents(BindingSourceClass, Components);
-			const int32 Index = Components.IndexOfByPredicate([InPrimaryComponent](const UActorComponent* Component)
+			if (!Components.IsEmpty())
 			{
-				return Component != InPrimaryComponent;
-			});
-			if (Index != INDEX_NONE)
-			{
-				return Components[Index];
+				return Components[0];
 			}
 		}
 		return nullptr;
@@ -317,20 +314,16 @@ void UOptimusDeformerInstanceSettings::GetComponentBindings(
 				}
 			}
 			
+			// If not, try the programmatic resolver delegate.
+			if (!BoundComponent && ComponentResolver.IsBound())
+			{
+				BoundComponent = ComponentResolver.Execute(BindingName);
+			}
+			
 			// If not, try to find a component owned by this actor that matches the tag and class.
 			if (!BoundComponent && Actor != nullptr)
 			{
 				BoundComponent = GetMatchingComponent(Actor, Binding);
-				if (!BoundComponent)
-				{
-					// If not, try to find a component owned by one of its parent actor that matches the tag and class
-					AActor* ParentActor = InPrimaryComponent->GetAttachParentActor();
-					while (ParentActor && !BoundComponent)
-					{
-						BoundComponent = GetMatchingComponent(ParentActor, Binding);
-						ParentActor = ParentActor->GetAttachParentActor();
-					}
-				}
 			}
 		}
 
