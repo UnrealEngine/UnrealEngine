@@ -18,6 +18,8 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Notifications/SNotificationBackground.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Styling/AppStyle.h"
 #include "EdGraph/EdGraph.h"
 #include "GraphEditAction.h"
@@ -222,6 +224,59 @@ static void InvalidateSubstrateConversionVersion(UMaterial* Material)
 		{
 			WritableEditorOnly->ResetSubstrateConversionVersion();
 		}
+	}
+}
+
+// ~RF_Standalone lets the preview GC once the editor releases its reference.
+static UMaterial* DuplicatePreviewMaterial(UMaterial* Source)
+{
+	UMaterial* Preview = (UMaterial*)StaticDuplicateObject(Source, GetTransientPackage(), NAME_None, ~RF_Standalone, UPreviewMaterial::StaticClass());
+	Preview->CancelOutstandingCompilation();
+	Preview->bAllowDevelopmentShaderCompile = CVarMaterialEdUseDevShaders.GetValueOnGameThread();
+	Preview->bIsPreviewMaterial = true;
+	return Preview;
+}
+
+// Usage flags are duplicate-transient (prevents accidental new special-engine materials); copy manually.
+static void CopyMaterialUsageFlags(const UMaterial* From, UMaterial* To)
+{
+	for (int32 Usage = 0; Usage < MATUSAGE_MAX; ++Usage)
+	{
+		const EMaterialUsage UsageEnum = (EMaterialUsage)Usage;
+		To->SetUsageByFlag(UsageEnum, From->GetUsageByFlag(UsageEnum));
+	}
+	To->bUsedAsSpecialEngineMaterial = From->bUsedAsSpecialEngineMaterial;
+}
+
+// Restore back-pointers that serializers and duplicators null out.
+static void RestoreExpressionBackReferences(UMaterial* Material)
+{
+	for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
+	{
+		if (!MaterialExpression)
+		{
+			continue;
+		}
+		MaterialExpression->Material = Material;
+		if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GraphNode))
+		{
+			GraphNode->MaterialExpression = MaterialExpression;
+		}
+	}
+}
+
+// Function-edit mode wraps a UMaterialFunction's expressions in a wrapper UMaterial so the material editor can drive them. The expressions must report Material = the
+// wrapper and Function = nullptr; dispatch code that keys off Expression->Function would otherwise route them through the function path instead of the material path.
+static void RebindExpressionsToMaterial(UMaterial* Material)
+{
+	for (UMaterialExpression* Expression : Material->GetExpressions())
+	{
+		if (!Expression)
+		{
+			continue;
+		}
+		Expression->Function = nullptr;
+		Expression->Material = Material;
 	}
 }
 
@@ -548,16 +603,8 @@ void FMaterialEditor::InitEditorForMaterial(UMaterial* InMaterial)
 	OriginalMaterialObject = InMaterial;
 
 	ExpressionPreviewMaterial = NULL;
-	
-	// Create a copy of the material for preview usage (duplicating to a different class than original!)
-	// Propagate all object flags except for RF_Standalone, otherwise the preview material won't GC once
-	// the material editor releases the reference.
-	Material = (UMaterial*)StaticDuplicateObject(OriginalMaterial, GetTransientPackage(), NAME_None, ~RF_Standalone, UPreviewMaterial::StaticClass());  
-	
-	Material->CancelOutstandingCompilation();	//The material is compiled later on anyway so no need to do it in Duplication/PostLoad. 
-												//I'm hackily canceling the jobs here but we should really not add the jobs in the first place. <<--- TODO
-												
-	Material->bAllowDevelopmentShaderCompile = CVarMaterialEdUseDevShaders.GetValueOnGameThread();
+
+	Material = DuplicatePreviewMaterial(OriginalMaterial);
 
 	// Ensure there are no null entries
 	check(Material->GetExpressions().Find(nullptr) == INDEX_NONE);
@@ -622,15 +669,7 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 	Material->MaterialGraph->MaterialDirtyDelegate.BindSP(this, &FMaterialEditor::SetMaterialDirty);
 	Material->MaterialGraph->ToggleCollapsedDelegate.BindSP(this, &FMaterialEditor::ToggleCollapsed);
 
-	// copy material usage
-	for( int32 Usage=0; Usage < MATUSAGE_MAX; Usage++ )
-	{
-		const EMaterialUsage UsageEnum = (EMaterialUsage)Usage;
-		const bool bIsSet = OriginalMaterial->GetUsageByFlag(UsageEnum);
-		Material->SetUsageByFlag(UsageEnum, bIsSet);
-	}
-	// Manually copy bUsedAsSpecialEngineMaterial as it is duplicate transient to prevent accidental creation of new special engine materials
-	Material->bUsedAsSpecialEngineMaterial = OriginalMaterial->bUsedAsSpecialEngineMaterial;
+	CopyMaterialUsageFlags(OriginalMaterial, Material);
 	
 	NodeQualityLevel = EMaterialQualityLevel::Num;
 	NodeFeatureLevel = ERHIFeatureLevel::Num;
@@ -7342,18 +7381,7 @@ void FMaterialEditor::PostUndo(bool bSuccess)
 			FocusedGraphEd->ClearSelectionSet();
 		}
 
-		// After an undo operation, objects material expressions reference have their back-references to the material expressions
-		// cleared (the serializer sets it to null). Loop through all material expressions in the material and fix-up these secondary references.
-		for (UMaterialExpression* MaterialExpression : Material->GetExpressions())
-		{
-			MaterialExpression->Material = Material;
-
-			UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(MaterialExpression->GraphNode);
-			if (GraphNode)
-			{
-				GraphNode->MaterialExpression = MaterialExpression;
-			}
-		}
+		RestoreExpressionBackReferences(Material);
 
 		Material->BuildEditorParameterList();
 
@@ -8713,6 +8741,147 @@ void FMaterialEditor::UpdateStatsMaterials()
 void FMaterialEditor::NotifyExternalMaterialChange()
 {
 	MaterialStatsManager->SignalMaterialChanged();
+}
+
+void FMaterialEditor::RefreshGraphFromOriginal()
+{
+	// Rebuild inside an in-flight transaction would clobber it.
+	if (GIsTransacting)
+	{
+		return;
+	}
+
+	const bool bIsFunctionEditor = (MaterialFunction != nullptr);
+
+	if (bIsFunctionEditor)
+	{
+		if (!MaterialFunction->ParentFunction || !Material)
+		{
+			return;
+		}
+	}
+	else if (!OriginalMaterial)
+	{
+		return;
+	}
+
+	// Surface the swap so external rebuilds don't look like a glitch. Routine toasts suppress
+	// if one is still on screen (no notification stacking); the discarded-edits toast bypasses
+	// suppression because losing user work silently is worse than stacking.
+	const bool bDiscardingDirty = bMaterialDirty;
+	if (bDiscardingDirty || !ExternalRefreshNotificationPtr.IsValid())
+	{
+		FNotificationInfo Info(NSLOCTEXT("MaterialEditor", "ExternalRefreshToast", "Material refreshed from external edit."));
+		Info.ExpireDuration = 4.0f;
+		Info.bFireAndForget = true;
+		if (bDiscardingDirty)
+		{
+			Info.SubText = NSLOCTEXT("MaterialEditor", "ExternalRefreshToastDirty", "Pending in-editor changes were discarded.");
+		}
+		ExternalRefreshNotificationPtr = FSlateNotificationManager::Get().AddNotification(Info);
+	}
+
+	// Carrying PreviewExpression across the swap would leave it pointing into the orphaned old asset.
+	if (PreviewExpression)
+	{
+		SetPreviewExpression(nullptr);
+	}
+
+	// Cached preview material samples Material's state at lazy init; drop it so the next preview picks up the new asset.
+	ExpressionPreviewMaterial = nullptr;
+
+	if (bIsFunctionEditor)
+	{
+		UMaterialFunction* SourceFunction = MaterialFunction->ParentFunction;
+
+		UMaterialFunction* NewPreview = (UMaterialFunction*)StaticDuplicateObject(SourceFunction, GetTransientPackage(), NAME_None, ~RF_Standalone, UMaterialFunction::StaticClass());
+		NewPreview->ParentFunction = SourceFunction;
+		NewPreview->SetFlags(RF_Transactional);
+
+		// Function-mode wiring: throwaway Material shadows the function's expression collection (see InitMaterialEditor).
+		NewPreview->MaterialGraph = Material->MaterialGraph;
+		NewPreview->EditorMaterial = Material;
+		Material->AssignExpressionCollection(NewPreview->GetExpressionCollection());
+		Material->bEnableNewHLSLGenerator = NewPreview->bEnableNewHLSLGenerator;
+
+		Material->MaterialGraph->MaterialFunction = NewPreview;
+		MaterialFunction = NewPreview;
+
+		RestoreExpressionBackReferences(Material);
+		RebindExpressionsToMaterial(Material);
+	}
+	else
+	{
+		if (OriginalMaterial->IsSelected())
+		{
+			GEditor->GetSelectedObjects()->Deselect(OriginalMaterial);
+		}
+
+		UMaterial* OldMaterial = Material;
+		UMaterialGraph* ExistingGraph = Material ? Material->MaterialGraph : nullptr;
+
+		UMaterial* NewPreview = DuplicatePreviewMaterial(OriginalMaterial);
+		CopyMaterialUsageFlags(OriginalMaterial, NewPreview);
+
+		// Reparent the existing UMaterialGraph onto the new preview so the user's pan/zoom survives the swap.
+		if (ExistingGraph)
+		{
+			ExistingGraph->Rename(nullptr, NewPreview, REN_DontCreateRedirectors | REN_DoNotDirty);
+			ExistingGraph->Material = NewPreview;
+			NewPreview->MaterialGraph = ExistingGraph;
+		}
+
+		Material = NewPreview;
+		// Drop the old preview from the toolkit's strong-rooted EditingObjects so it can GC; register the new one.
+		if (OldMaterial)
+		{
+			RemoveEditingObject(OldMaterial);
+		}
+		AddEditingObject(NewPreview);
+		SetPreviewMaterial(Material);
+		FMaterialEditorUtilities::InitExpressions(Material);
+	}
+
+	Material->BuildEditorParameterList();
+	// RebuildGraph appends to SubGraphs but never empties it; clear before the rebuild so composite-expression
+	// materials don't accumulate stale subgraph entries pointing at the orphaned old preview.
+	Material->MaterialGraph->SubGraphs.Empty();
+	Material->MaterialGraph->RebuildGraph();
+
+	if (MaterialEditorInstance)
+	{
+		if (!bIsFunctionEditor)
+		{
+			MaterialEditorInstance->PreviewMaterial = Material;
+		}
+		SetEditorInstanceForWidgets();
+		UpdateGenerator();
+	}
+
+	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
+	{
+		// RebuildGraph created fresh subgraph instances; an open subgraph document tab is now showing an orphan.
+		// Close the stale tab and reinvoke the root graph editor (matches PostUndo).
+		UEdGraph* CurrentGraph = FocusedGraphEd->GetCurrentGraph();
+		if (CurrentGraph && CurrentGraph != Material->MaterialGraph)
+		{
+			CloseDocumentTab(CurrentGraph);
+			DocumentManager->CleanInvalidTabs();
+			DocumentManager->RefreshAllTabs();
+			GetTabManager()->TryInvokeTab(FMaterialEditorTabs::GraphEditor);
+		}
+
+		// Active graph can change above, re-acquire ptr
+		if (TSharedPtr<SGraphEditor> RefocusedGraphEd = FocusedGraphEdPtr.Pin())
+		{
+			RefocusedGraphEd->ClearSelectionSet();
+			RefocusedGraphEd->NotifyGraphChanged();
+		}
+	}
+
+	UpdatePreviewMaterial(/*bForce=*/true);
+	ForceRefreshExpressionPreviews();
+	bMaterialDirty = false;
 }
 
 void FMaterialEditor::FocusDetailsPanel()

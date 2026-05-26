@@ -947,6 +947,8 @@ private:
 	 */
 	void RefreshExpressionPreviews(bool bForceRefreshAll = false);
 
+	virtual void RefreshGraphFromOriginal() override;
+
 	/**
 	 * Refreshes the preview for the specified material expression.  Does nothing if the specified expression
 	 * has a bRealtimePreview of false.
@@ -1049,6 +1051,9 @@ private:
 
 	/** Currently focused graph editor */
 	TWeakPtr<class SGraphEditor> FocusedGraphEdPtr;
+
+	/** Outstanding "material refreshed from external edit" toast, kept so back-to-back refreshes don't stack. */
+	TWeakPtr<class SNotificationItem> ExternalRefreshNotificationPtr;
 
 	/** Preview Viewport widget */
 	TSharedPtr<class SMaterialEditor3DPreviewViewport> PreviewViewport;
