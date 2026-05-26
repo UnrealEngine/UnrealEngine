@@ -583,12 +583,13 @@ void FBindableValueCustomization::CustomizeHeader(
 			NewBinding.SourceType     = EUAFBindingSourceType::Variable;
 			NewBinding.SourceVariable = FAnimNextVariableReference(SoftRef);
 			SetBindingDirect(PropertyHandle, NewBinding);
-
-			// Rebuild details panel so siblings whose EnumClass was synced by the
+				
+			// Refresh to allow the binding widget alignment to change correctly 	 	
+			// and so siblings whose EnumClass was synced by the
 			// owner's PostEditNodeChangeChainProperty pick up the new combo enum.
-			if (BindableStruct == FBindableEnum::StaticStruct() && PropertyUtilities.IsValid())
+			if (PropertyUtilities.IsValid())
 			{
-				PropertyUtilities->ForceRefresh();
+				PropertyUtilities->RequestForceRefresh();
 			}
 		});
 
@@ -609,6 +610,12 @@ void FBindableValueCustomization::CustomizeHeader(
 			SetBindingDirect(PropertyHandle, NewBinding);
 
 			FSlateApplication::Get().DismissAllMenus();
+
+			// Refresh to allow the binding widget alignment to change correctly 		
+			if (PropertyUtilities.IsValid())
+			{
+				PropertyUtilities->RequestForceRefresh();
+			}
 		});
 
 	// -----------------------------------------------------------------------
@@ -667,7 +674,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	}
 
 	// -----------------------------------------------------------------------
-	// Build row: [ConstantValue (greyed when bound)] [SComboButton + SVariablePicker] [x]
+	// Build row: [ConstantValue (hidden when bound)] [SComboButton + SVariablePicker] [x]
 	// -----------------------------------------------------------------------
 
 	ConstantValueHandle = PropertyHandle->GetChildHandle(FName("ConstantValue"));
@@ -832,20 +839,21 @@ void FBindableValueCustomization::CustomizeHeader(
 	]
 	.ValueContent()
 	.HAlign(HAlign_Fill)
-	.MinDesiredWidth(250.f)
 	[
 		SNew(SHorizontalBox)
-
-		// Constant value editor -- hidden when binding is required, greyed out when bound.
+		// Constant value editor -- hidden when binding is required or when bound.
+		// FillContentWidth so the constant value shrinks when space is limited,
+		// ensuring the binding picker lozenges remain visible.
 		+ SHorizontalBox::Slot()
-		.FillWidth(bRequireBinding ? 0.f : 1.f)
+		.FillContentWidth(1.f)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SBox)
-			.Visibility(bRequireBinding ? EVisibility::Collapsed : EVisibility::Visible)
-			.IsEnabled_Lambda([HasBinding]() -> bool
+			.Clipping(EWidgetClipping::ClipToBounds)
+			.MinDesiredWidth(150.f)
+			.Visibility_Lambda([HasBinding, bRequiresBinding = bRequireBinding]() -> EVisibility
 			{
-				return !HasBinding();
+				return (bRequiresBinding || HasBinding()) ? EVisibility::Collapsed : EVisibility::Visible;
 			})
 			[
 				ConstantWidget
@@ -853,275 +861,286 @@ void FBindableValueCustomization::CustomizeHeader(
 		]
 
 		// Binding picker combo (tabbed: Variables | Functions).
-		// When binding is required, fills the full width with the standard combo style.
-		// When optional, uses a compact borderless style pushed to the right.
+		// When binding is required it uses the standard combo style otherwise it uses a compact borderless style instead
+		// When the binding is either required or bound it fills the full width
+		// FillContentWidth so both slots shrink proportionally when space is limited.
+		// MinWidth ensures the lozenges are never fully squeezed out.
 		+ SHorizontalBox::Slot()
-		.FillWidth(1.f)
+		.FillContentWidth(1.f)
+		.MinWidth(40.f)
 		.VAlign(VAlign_Center)
-		.Padding(bRequireBinding ? 0.f : 4.f, 0.f, 0.f, 0.f)
 		[
 			SNew(SBox)
-			.HAlign(bRequireBinding ? HAlign_Fill : HAlign_Right)
+			.HAlign(bRequireBinding || HasBinding() ? HAlign_Fill : HAlign_Right)
 			[
 				SNew(SComboButton)
 				.ComboButtonStyle(FAppStyle::Get(), bRequireBinding ? "ComboButton" : "SimpleComboButton")
-			.ToolTipText_Lambda([Handle = PropertyHandle]() -> FText
-			{
-				FText Result;
-				Handle->EnumerateConstRawData(
-					[&Result](const void* RawData, const int32, const int32) -> bool
-					{
-						if (RawData == nullptr)
+				.ToolTipText_Lambda([Handle = PropertyHandle]() -> FText
+				{
+					FText Result;
+					Handle->EnumerateConstRawData(
+						[&Result](const void* RawData, const int32, const int32) -> bool
 						{
-							return true;
-						}
-						const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-						const FUAFPropertyBinding* PropertyBinding = Base->GetBinding();
-						if (!PropertyBinding)
-						{
-							return false;
-						}
-
-						TStringBuilder<256> Builder;
-
-						if (PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone())
-						{
-							Builder.Append(TEXT("Function: "));
-							Builder.Append(PropertyBinding->SourceFunction.GetEventName().ToString());
-							if (const UObject* Asset = PropertyBinding->SourceFunction.GetObject())
+							if (RawData == nullptr)
 							{
-								Builder.Append(TEXT("\nAsset: "));
-								Builder.Append(Asset->GetPathName());
+								return true;
 							}
-						}
-						else if (!PropertyBinding->SourceVariable.IsNone())
-						{
-							Builder.Append(TEXT("Variable: "));
-							Builder.Append(PropertyBinding->SourceVariable.GetName().ToString());
-							if (PropertyBinding->SourceType == EUAFBindingSourceType::SubProperty
-								&& PropertyBinding->SubPropertyPath.NumSegments() > 0)
+							const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+							const FUAFPropertyBinding* PropertyBinding = Base->GetBinding();
+							if (!PropertyBinding)
 							{
-								Builder.Append(TEXT("."));
-								Builder.Append(PropertyBinding->SubPropertyPath.ToString());
+								return false;
 							}
-							if (const UObject* Asset = PropertyBinding->SourceVariable.GetObject())
-							{
-								Builder.Append(TEXT("\nAsset: "));
-								Builder.Append(Asset->GetPathName());
-							}
-						}
 
-						Result = FText::FromString(Builder.ToString());
-						return false;
-					});
-				return Result;
-			})
-			.ButtonContent()
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.Padding(0.f, 2.f, 2.f, 2.f)
-				[
-					SNew(SImage)
-					.Image_Lambda([Handle = PropertyHandle, TargetParamType, CachedFunctionStatus]() -> const FSlateBrush*
-					{
-						bool bIsFunctionBinding = false;
-						Handle->EnumerateConstRawData(
-							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
+							TStringBuilder<256> Builder;
+
+							if (PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone())
 							{
-								if (RawData != nullptr)
+								Builder.Append(TEXT("Function: "));
+								Builder.Append(PropertyBinding->SourceFunction.GetEventName().ToString());
+								if (const UObject* Asset = PropertyBinding->SourceFunction.GetObject())
 								{
+									Builder.Append(TEXT("\nAsset: "));
+									Builder.Append(Asset->GetPathName());
+								}
+							}
+							else if (!PropertyBinding->SourceVariable.IsNone())
+							{
+								Builder.Append(TEXT("Variable: "));
+								Builder.Append(PropertyBinding->SourceVariable.GetName().ToString());
+								if (PropertyBinding->SourceType == EUAFBindingSourceType::SubProperty
+									&& PropertyBinding->SubPropertyPath.NumSegments() > 0)
+								{
+									Builder.Append(TEXT("."));
+									Builder.Append(PropertyBinding->SubPropertyPath.ToString());
+								}
+								if (const UObject* Asset = PropertyBinding->SourceVariable.GetObject())
+								{
+									Builder.Append(TEXT("\nAsset: "));
+									Builder.Append(Asset->GetPathName());
+								}
+							}
+
+							Result = FText::FromString(Builder.ToString());
+							return false;
+						});
+					return Result;
+				})
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+					// Binding Image 
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Center)
+					.Padding(0.f, 2.f, 2.f, 2.f)
+					[
+						SNew(SImage)
+						.Image_Lambda([Handle = PropertyHandle, TargetParamType, CachedFunctionStatus]() -> const FSlateBrush*
+						{
+							bool bIsFunctionBinding = false;
+							Handle->EnumerateConstRawData(
+								[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
+								{
+									if (RawData != nullptr)
+									{
+										const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+										if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
+										{
+											bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->
+												SourceFunction.IsNone();
+										}
+										return false;
+									}
+									return true;
+								});
+							if (bIsFunctionBinding)
+							{
+								if (CachedFunctionStatus != EFunctionBindingStatus::Valid)
+								{
+									return FAppStyle::GetBrush(TEXT("Icons.WarningWithColor"));
+								}
+								return FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
+							}
+							FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(TargetParamType);
+							return FBlueprintEditorUtils::GetIconFromPin(PinType, true);
+						})
+						.ColorAndOpacity_Lambda([Handle = PropertyHandle, TargetParamType, CachedFunctionStatus]() -> FSlateColor
+						{
+							bool bIsFunctionBinding = false;
+							Handle->EnumerateConstRawData(
+								[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
+								{
+									if (RawData == nullptr)
+									{
+										return true;
+									}
 									const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
 									if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
 									{
-										bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->
-											SourceFunction.IsNone();
+										bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone();
 									}
 									return false;
-								}
-								return true;
-							});
-						if (bIsFunctionBinding)
-						{
-							if (CachedFunctionStatus != EFunctionBindingStatus::Valid)
+								});
+							if (bIsFunctionBinding && CachedFunctionStatus != EFunctionBindingStatus::Valid)
 							{
-								return FAppStyle::GetBrush(TEXT("Icons.WarningWithColor"));
+								return FLinearColor::Red;
 							}
-							return FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
-						}
-						FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(TargetParamType);
-						return FBlueprintEditorUtils::GetIconFromPin(PinType, true);
-					})
-					.ColorAndOpacity_Lambda([Handle = PropertyHandle, TargetParamType, CachedFunctionStatus]() -> FSlateColor
-					{
-						bool bIsFunctionBinding = false;
-						Handle->EnumerateConstRawData(
-							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
-							{
-								if (RawData == nullptr)
-								{
-									return true;
-								}
-								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-								if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
-								{
-									bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone();
-								}
-								return false;
-							});
-						if (bIsFunctionBinding && CachedFunctionStatus != EFunctionBindingStatus::Valid)
-						{
-							return FLinearColor::Red;
-						}
-						FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(TargetParamType);
-						return GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
-					})
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				.Padding(0.f, 2.f, 0.f, 2.f)
-				[
-					SNew(STextBlock)
-					.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
-					.Text_Lambda([Handle = PropertyHandle, CachedFunctionStatus, CachedFunctionDisplayName]() -> FText
-					{
-						FText Result;
-						Handle->EnumerateConstRawData(
-							[&Result, CachedFunctionStatus, CachedFunctionDisplayName](const void* RawData, const int32, const int32) -> bool
-							{
-								if (RawData == nullptr)
-								{
-									return true;
-								}
-								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-								if (const FUAFPropertyBinding* Binding = Base->GetBinding())
-								{
-									if (Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone())
-									{
-										// Use the resolved name from GUID lookup (handles renames).
-										// Fall back to parsing EventName for legacy data without GUID.
-										FString Name;
-										if (!CachedFunctionDisplayName.IsNone())
-										{
-											Name = CachedFunctionDisplayName.ToString();
-										}
-										else
-										{
-											Name = Binding->SourceFunction.GetEventName().ToString();
-											Name.RemoveFromStart(TEXT("__InternalCall_"));
-										}
-
-										if (CachedFunctionStatus == EFunctionBindingStatus::FunctionNotFound)
-										{
-											Name += TEXT(" (Missing)");
-										}
-										else if (CachedFunctionStatus == EFunctionBindingStatus::ReturnTypeIncompatible)
-										{
-											Name += TEXT(" (Type Mismatch)");
-										}
-										Result = FText::FromString(Name);
-									}
-									else if (!Binding->SourceVariable.IsNone())
-									{
-										FString DisplayName = Binding->SourceVariable.GetName().ToString();
-										if (Binding->SourceType == EUAFBindingSourceType::SubProperty
-											&& Binding->SubPropertyPath.NumSegments() > 0)
-										{
-											DisplayName += TEXT(".") + Binding->SubPropertyPath.ToString();
-										}
-										Result = FText::FromString(DisplayName);
-									}
-								}
-								return false;
-							});
-						return Result;
-					})
-				]
-			]
-			.OnGetMenuContent_Lambda(
-				[this, PickerArgs, SetBindingDirect, TargetParamType]() -> TSharedRef<SWidget>
-			{
-				TSharedRef<SWidgetSwitcher> Switcher = SNew(SWidgetSwitcher);
-
-				// Tab 0: Variables (existing variable picker)
-				Switcher->AddSlot()
-				[
-					SNew(SVariablePicker).Args(PickerArgs)
-				];
-
-				// Tab 1: Functions (parameterless function picker, content-only = no nested combo button)
-				Switcher->AddSlot()
-				[
-					SNew(SRigVMFunctionPicker)
-					.CurrentAsset(FAssetData(const_cast<UUAFRigVMAsset*>(CurrentRigVMAsset.Get())))
-					.AllowNew(false)
-					.AllowClear(false)
-					.ContentOnly(true)
-					.FilterAssets(FilterAssets)
-					.IsContextSensitive(bIsContextSensitive)
-					.OnFilterFunction_Lambda([TargetParamType](const FRigVMGraphFunctionHeader& InHeader) -> bool
-					{
-						return IsFunctionCompatibleWithBindableType(InHeader, TargetParamType);
-					})
-					.OnRigVMFunctionPicked_Lambda(
-						[Handle = PropertyHandle, SetBindingDirect, WeakAsset = CurrentRigVMAsset]
-						(const FRigVMGraphFunctionHeader& InHeader)
-					{
-						if (!InHeader.IsValid())
-						{
-							return;
-						}
-
-						const UUAFRigVMAsset* Asset = WeakAsset.Get();
-						FUAFPropertyBinding NewBinding;
-						NewBinding.SourceType = EUAFBindingSourceType::Function;
-						NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
-						SetBindingDirect(Handle, NewBinding);
-					})
-				];
-
-				return SNew(SBox)
-					.WidthOverride(400.f)
-					.HeightOverride(400.f)
+							FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(TargetParamType);
+							return GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
+						})
+					]
+					// Bindings text 
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.f)
+					.VAlign(VAlign_Center)
+					.HAlign(HAlign_Left)
+					.Padding(0.f, 2.f, 0.f, 2.f)
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(4.f)
-						[
-							SNew(SSegmentedControl<int32>)
-							.Value(0)
-							.OnValueChanged_Lambda([Switcher](int32 Value)
-							{
-								Switcher->SetActiveWidgetIndex(Value);
-							})
-							+ SSegmentedControl<int32>::Slot(0)
-							.Text(LOCTEXT("VariablesTab", "Variables"))
-							+ SSegmentedControl<int32>::Slot(1)
-							.Text(LOCTEXT("FunctionsTab", "Functions"))
-						]
-						+ SVerticalBox::Slot()
-						.FillHeight(1.0f)
-						[
-							Switcher
-						]
+						SNew(STextBlock)
+						.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.Text_Lambda([Handle = PropertyHandle, CachedFunctionStatus, CachedFunctionDisplayName]() -> FText
+						{
+							FText Result;
+							Handle->EnumerateConstRawData(
+								[&Result, CachedFunctionStatus, CachedFunctionDisplayName](const void* RawData, const int32, const int32) -> bool
+								{
+									if (RawData == nullptr)
+									{
+										return true;
+									}
+									const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+									if (const FUAFPropertyBinding* Binding = Base->GetBinding())
+									{
+										if (Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone())
+										{
+											// Use the resolved name from GUID lookup (handles renames).
+											// Fall back to parsing EventName for legacy data without GUID.
+											FString Name;
+											if (!CachedFunctionDisplayName.IsNone())
+											{
+												Name = CachedFunctionDisplayName.ToString();
+											}
+											else
+											{
+												Name = Binding->SourceFunction.GetEventName().ToString();
+												Name.RemoveFromStart(TEXT("__InternalCall_"));
+											}
+
+											if (CachedFunctionStatus == EFunctionBindingStatus::FunctionNotFound)
+											{
+												Name += TEXT(" (Missing)");
+											}
+											else if (CachedFunctionStatus == EFunctionBindingStatus::ReturnTypeIncompatible)
+											{
+												Name += TEXT(" (Type Mismatch)");
+											}
+											Result = FText::FromString(Name);
+										}
+										else if (!Binding->SourceVariable.IsNone())
+										{
+											FString DisplayName = Binding->SourceVariable.GetName().ToString();
+											if (Binding->SourceType == EUAFBindingSourceType::SubProperty
+												&& Binding->SubPropertyPath.NumSegments() > 0)
+											{
+												DisplayName += TEXT(".") + Binding->SubPropertyPath.ToString();
+											}
+											Result = FText::FromString(DisplayName);
+										}
+									}
+									return false;
+								});
+							return Result;
+						})
+					]
+				]
+				.OnGetMenuContent_Lambda(
+					[this, PickerArgs, SetBindingDirect, TargetParamType]() -> TSharedRef<SWidget>
+				{
+					TSharedRef<SWidgetSwitcher> Switcher = SNew(SWidgetSwitcher);
+
+					// Tab 0: Variables (existing variable picker)
+					Switcher->AddSlot()
+					[
+						SNew(SVariablePicker).Args(PickerArgs)
 					];
-			})
-			]
+
+					// Tab 1: Functions (parameterless function picker, content-only = no nested combo button)
+					Switcher->AddSlot()
+					[
+						SNew(SRigVMFunctionPicker)
+						.CurrentAsset(FAssetData(const_cast<UUAFRigVMAsset*>(CurrentRigVMAsset.Get())))
+						.AllowNew(false)
+						.AllowClear(false)
+						.ContentOnly(true)
+						.FilterAssets(FilterAssets)
+						.IsContextSensitive(bIsContextSensitive)
+						.OnFilterFunction_Lambda([TargetParamType](const FRigVMGraphFunctionHeader& InHeader) -> bool
+						{
+							return IsFunctionCompatibleWithBindableType(InHeader, TargetParamType);
+						})
+						.OnRigVMFunctionPicked_Lambda(
+							[this, Handle = PropertyHandle, SetBindingDirect, WeakAsset = CurrentRigVMAsset]
+							(const FRigVMGraphFunctionHeader& InHeader)
+						{
+							if (!InHeader.IsValid())
+							{
+								return;
+							}
+
+							const UUAFRigVMAsset* Asset = WeakAsset.Get();
+							FUAFPropertyBinding NewBinding;
+							NewBinding.SourceType = EUAFBindingSourceType::Function;
+							NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
+							SetBindingDirect(Handle, NewBinding);
+									
+							// Refresh to allow the binding widget alignment to change correctly 	
+							if (PropertyUtilities.IsValid())
+							{
+								PropertyUtilities->RequestForceRefresh();
+							}
+						})
+					];
+
+					return SNew(SBox)
+						.WidthOverride(400.f)
+						.HeightOverride(400.f)
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.Padding(4.f)
+							[
+								SNew(SSegmentedControl<int32>)
+								.Value(0)
+								.OnValueChanged_Lambda([Switcher](int32 Value)
+								{
+									Switcher->SetActiveWidgetIndex(Value);
+								})
+								+ SSegmentedControl<int32>::Slot(0)
+								.Text(LOCTEXT("VariablesTab", "Variables"))
+								+ SSegmentedControl<int32>::Slot(1)
+								.Text(LOCTEXT("FunctionsTab", "Functions"))
+							]
+							+ SVerticalBox::Slot()
+							.FillHeight(1.0f)
+							[
+								Switcher
+							]
+						];
+				})
+				]
 		]
 
 		// Clear button -- only visible when a binding is active.
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
-		.Padding(2.f, 0.f, 0.f, 0.f)
 		[
 			SNew(SButton)
+			.ContentPadding(FMargin(0.0f, 2.0f, 4.0f, 2.0f))
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ToolTipText(LOCTEXT("ClearBindingTooltip", "Clear Binding"))
 			.Visibility_Lambda([HasBinding, bRequireBinding = bRequireBinding]() -> EVisibility
@@ -1132,9 +1151,15 @@ void FBindableValueCustomization::CustomizeHeader(
 				}
 				return HasBinding() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
-			.OnClicked_Lambda([Handle = PropertyHandle, ClearBindingDirect]() -> FReply
+			.OnClicked_Lambda([Handle = PropertyHandle, ClearBindingDirect, WeakPropertyUtils = PropertyUtilities.ToWeakPtr()]() -> FReply
 			{
 				ClearBindingDirect(Handle);
+				
+				// Refresh to allow the binding widget alignment to change correctly 	
+				if (const TSharedPtr<IPropertyUtilities> PropertyUtils = WeakPropertyUtils.Pin())
+				{
+					PropertyUtils->RequestForceRefresh();
+				}
 				return FReply::Handled();
 			})
 			[
@@ -1150,7 +1175,16 @@ void FBindableValueCustomization::CustomizeHeader(
 	{
 		InHeaderRow.AddCustomContextMenuAction(
 			FUIAction(
-				FExecuteAction::CreateLambda([Handle = PropertyHandle, ClearBindingDirect]() { ClearBindingDirect(Handle); }),
+				FExecuteAction::CreateLambda([Handle = PropertyHandle, ClearBindingDirect, WeakPropertyUtils = PropertyUtilities.ToWeakPtr()]() 
+				{ 
+					ClearBindingDirect(Handle);
+					
+					// Refresh to allow the binding widget alignment to change correctly 	
+					if (const TSharedPtr<IPropertyUtilities> PropertyUtils = WeakPropertyUtils.Pin())
+					{
+						PropertyUtils->RequestForceRefresh();
+					}
+				}),
 				FCanExecuteAction::CreateLambda([HasBinding]() { return HasBinding(); })),
 			LOCTEXT("ClearBindingAction",        "Clear Binding"),
 			LOCTEXT("ClearBindingActionTooltip", "Remove the variable binding from this property"),
