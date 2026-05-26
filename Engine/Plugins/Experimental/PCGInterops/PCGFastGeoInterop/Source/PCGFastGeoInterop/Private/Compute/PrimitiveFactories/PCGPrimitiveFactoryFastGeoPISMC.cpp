@@ -39,6 +39,27 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::IsRenderStateCreated() const
 	return true;
 }
 
+bool FPCGPrimitiveFactoryFastGeoPISMC::IsAnyRenderStateDirty() const
+{
+	if (!*bFastGeoRegistered)
+	{
+		return false;
+	}
+
+	for (const FWeakFastGeoComponent& WeakComp : Components)
+	{
+		if (FFastGeoPrimitiveComponent* Comp = static_cast<FFastGeoPrimitiveComponent*>(WeakComp.Get()))
+		{
+			if (Comp->IsRenderStateDirty())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 FPrimitiveSceneProxy* FPCGPrimitiveFactoryFastGeoPISMC::GetSceneProxy(int32 InPrimitiveIndex) const
 {
 	if (ensure(Components.IsValidIndex(InPrimitiveIndex)) && Components[InPrimitiveIndex].Get())

@@ -49,6 +49,20 @@ bool FPCGPrimitiveFactoryISKMC::IsRenderStateCreated() const
 	return true;
 }
 
+bool FPCGPrimitiveFactoryISKMC::IsAnyRenderStateDirty() const
+{
+	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakComp : Components)
+	{
+		const UPrimitiveComponent* Comp = WeakComp.Get();
+		if (Comp && Comp->IsRenderStateDirty())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void FPCGPrimitiveFactoryISKMC::Initialize(FParameters&& InParameters)
 {
 	Descriptors = InParameters.Descriptors;

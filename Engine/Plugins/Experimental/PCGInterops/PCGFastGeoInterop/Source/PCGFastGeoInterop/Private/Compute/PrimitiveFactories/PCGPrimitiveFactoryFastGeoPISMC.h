@@ -22,6 +22,7 @@ public:
 	virtual bool IsPrimitiveValid(int32 InPrimitiveIndex) const override { return Components.IsValidIndex(InPrimitiveIndex) && Components[InPrimitiveIndex].Get() != nullptr; }
 	virtual int32 GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const override;
 	virtual int32 GetNumInstancesTotal(int32 InPrimitiveIndex) const override;
+	virtual bool IsAnyRenderStateDirty() const override;
 	//~ End IPCGRuntimePrimitiveFactory interface
 
 	//~ Begin IPCGPrimitiveFactoryISMBase interface

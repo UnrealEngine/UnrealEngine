@@ -407,6 +407,13 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 
 		TSharedPtr<IPCGRuntimePrimitiveFactory> Factory = DataProviderInner->PrimitiveFactory;
 
+		// Defer if any primitive is awaiting render state recreate - writes to the doomed scene proxy's GPU slot get orphaned.
+		if (Factory->IsAnyRenderStateDirty())
+		{
+			UE_LOGF(LogPCG, Verbose, "FPCGInstanceDataProvider: deferring instance write, primitive render state is dirty, awaiting recreate.");
+			return true;
+		}
+
 		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
 		{
 			const int32 PrimitiveNumInstances = Factory->GetNumInstancesTotal(PrimitiveIndex);
