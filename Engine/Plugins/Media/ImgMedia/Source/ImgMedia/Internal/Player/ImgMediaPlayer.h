@@ -75,6 +75,7 @@ public:
 	
 #if WITH_EDITOR
 	virtual void RecordSourceOpenedEvent() const override;
+	virtual bool ShouldAutoRecordSourceOpenedEvent() const override { return false; }
 #endif
 	//~ End IMediaPlayer
 
