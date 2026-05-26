@@ -210,6 +210,7 @@ namespace UE::Editor::DataStorage::ActorFolders
 		{
 			Storage->AddColumn(Row, FTypedElementUObjectColumn{.Object = ActorFolder});
 			Storage->AddColumn(Row, FTypedElementClassTypeInfoColumn{ .TypeInfo = UActorFolder::StaticClass() });
+			Storage->AddColumn(Row, FUObjectIdNameColumn{ .IdName = ActorFolder->GetFName() });
 		}
 
 		// Add the sync tag so other columns are synced through processors correctly
