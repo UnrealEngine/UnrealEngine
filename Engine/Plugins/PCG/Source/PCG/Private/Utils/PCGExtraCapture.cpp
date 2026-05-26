@@ -8,6 +8,7 @@
 #include "PCGInputOutputSettings.h"
 #include "PCGProfilingLog.h"
 #include "PCGSubgraph.h"
+#include "Graph/PCGGraphCache.h"
 #include "Graph/PCGGraphCompiler.h"
 #include "Graph/PCGGraphExecutor.h"
 
@@ -97,6 +98,13 @@ void PCGUtils::FExtraCapture::Update(const PCGUtils::FScopedCall& InScopedCall)
 
 				uint64 CPUMemorySize = 0;
 				uint64 GPUMemorySize = 0;
+
+				PCGGraphCacheHelpers::bIsGatheringCacheSize = PCGGraphCacheHelpers::CVarEnableTLSGatherCacheSize.GetValueOnAnyThread();
+				ON_SCOPE_EXIT
+				{
+					PCGGraphCacheHelpers::bIsGatheringCacheSize = false;
+				};
+
 				for (const UPCGData* Data : NewData)
 				{
 					FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::Exclusive);

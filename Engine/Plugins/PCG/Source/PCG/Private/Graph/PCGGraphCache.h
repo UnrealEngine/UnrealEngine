@@ -61,6 +61,12 @@ private:
 	uint32 Hash = 0;
 };
 
+namespace PCGGraphCacheHelpers
+{
+	extern thread_local bool bIsGatheringCacheSize;
+	extern TAutoConsoleVariable<bool> CVarEnableTLSGatherCacheSize;
+}
+
 /** Core idea is to store cache entries per node, but that will be less efficient
 * In cases where we have some subgraph reuse. Under that premise, we can then
 * instead store by element, as we will never recreate elements (except for arbitrary tasks)
@@ -71,7 +77,11 @@ public:
 	FPCGGraphCache(bool bGameWorld);
 	~FPCGGraphCache();
 
+	/** Returns whether a GetResourceSizeEx call is done for cache sizing (or pcg memory profiling) scope vs. the system-level resource gathering. */
 	static bool IsGatheringCacheSize();
+
+	/** Memory details required in the GetResourceSizeEx calls. Will always be 0 (e.g. full) when not gathering for the cache. */
+	static int CacheSizeDetailLevel();
 
 	virtual bool IsEnabled() const override;
 

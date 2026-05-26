@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Metadata/PCGMetadataAttribute.h"
+
+#include "Graph/PCGGraphCache.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataDomain.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -346,30 +348,63 @@ FPCGMetadataAttributeBase::~FPCGMetadataAttributeBase()
 
 void FPCGMetadataAttributeBase::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const
 {
+	const int SizeLevel = FPCGGraphCache::CacheSizeDetailLevel();
+	// Lightweight - skip
+	if (SizeLevel == 2)
+	{
+		return;
+	}
+
+	size_t ComputedResourceSize = 0;
+
 	{
 		PCG::TSharedScopeLock ReadLock(EntryMapLock);
-		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(EntryToValueKeyMap.GetAllocatedSize());
+		ComputedResourceSize += EntryToValueKeyMap.GetAllocatedSize();
 	}
 
-	PCG::TSharedScopeLock ReadLock(ValueLock);
-	// Note - can replace this with serialize call once it's there.
-	FArchiveCountMem Archive(nullptr);
-	// Serialize desc
-	FPCGMetadataAttributeDesc::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FPCGMetadataAttributeDesc*>(&CachedDesc), /*Defaults*/nullptr);
-
-	if (UnderlyingProperty && UnderlyingProperty->GetProperty())
+	// Full
+	if (SizeLevel == 0)
 	{
-		if (UnderlyingProperty->GetProperty()->Inner && DefaultValue.GetRawPtr())
+		// Note - can replace this with serialize call once it's there.
+		FArchiveCountMem Archive(nullptr);
+		// Serialize desc
+		FPCGMetadataAttributeDesc::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FPCGMetadataAttributeDesc*>(&CachedDesc), /*Defaults*/nullptr);
+
+		if (UnderlyingProperty && UnderlyingProperty->GetProperty())
 		{
-			// Serialize default value
-			UnderlyingProperty->GetProperty()->Inner->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<void*>(DefaultValue.GetRawPtr()), /*Defaults*/nullptr);
+			PCG::TSharedScopeLock ReadLock(ValueLock);
+			if (UnderlyingProperty->IsPlainOldData())
+			{
+				// Here we add one for the default value.
+				ComputedResourceSize += (1 + Values.Num()) * UnderlyingProperty->GetInnerElementSize();
+			}
+			else
+			{
+				if (UnderlyingProperty->GetProperty()->Inner && DefaultValue.GetRawPtr())
+				{
+					// Serialize default value
+					UnderlyingProperty->GetProperty()->Inner->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<void*>(DefaultValue.GetRawPtr()), /*Defaults*/nullptr);
+				}
+
+				// Serialize values
+				if (Values.Num() > 0)
+				{
+					UnderlyingProperty->GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FScriptArray*>(&Values), /*Defaults*/nullptr);
+				}
+			}
 		}
 
-		// Serialize values
-		UnderlyingProperty->GetProperty()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FScriptArray*>(&Values), /*Defaults*/nullptr);
+		ComputedResourceSize += Archive.GetNum();
+	}
+	// Approximation
+	else if (UnderlyingProperty && UnderlyingProperty->GetProperty())
+	{
+		PCG::TSharedScopeLock ReadLock(ValueLock);
+		// Approximation of the actual size - we'll ignore the attribute descriptor and just count the size of elements (and not their ancillary memory) + 1 for the default value.
+		ComputedResourceSize += (1 + Values.Num()) * UnderlyingProperty->GetInnerElementSize();
 	}
 
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Archive.GetNum());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ComputedResourceSize);
 }
 
 PCGMetadataValueKey FPCGMetadataAttributeBase::GetValueKeyOffsetForChild() const
