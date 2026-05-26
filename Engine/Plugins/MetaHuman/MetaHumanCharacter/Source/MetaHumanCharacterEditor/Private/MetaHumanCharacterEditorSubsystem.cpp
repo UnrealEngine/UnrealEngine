@@ -1276,10 +1276,20 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			USkeletalMesh* FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
 			OutFaceMesh = DuplicateObject(FaceArchetypeMesh, InParams.OuterForGeneratedAssets, FaceMeshName);
-			UDNA* OutDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutFaceMesh);
-			if (OutDNAAsset)
+
+			// Duplicate the archetype DNA asset, so that the new FaceMesh has its own.
+			// Without this, the duplicated UDNAAssetUserData still references the archetype's UDNA
+			// (an external asset outside the mesh's subobject graph, so it is not copied by
+			// DuplicateObject), and every character opened from this archetype ends up sharing
+			// the same UDNA instance.
+			if (UDNAAssetUserData* AssetUserData = OutFaceMesh->GetAssetUserData<UDNAAssetUserData>())
 			{
-				OutDNAAsset->RestoreLegacyUEMHCCompatibility();
+				if (IsValid(AssetUserData->DNAAsset))
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, InParams.OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
+				}
 			}
 		}
 
@@ -1287,10 +1297,17 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
 			OutBodyMesh = DuplicateObject(BodyArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
-			UDNA* OutDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutBodyMesh);
-			if (OutDNAAsset)
+
+			// Duplicate the archetype DNA asset, so that the new BodyMesh has its own. See the
+			// matching comment in the face branch above for why this is required.
+			if (UDNAAssetUserData* AssetUserData = OutBodyMesh->GetAssetUserData<UDNAAssetUserData>())
 			{
-				OutDNAAsset->RestoreLegacyUEMHCCompatibility();
+				if (IsValid(AssetUserData->DNAAsset))
+				{
+					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, InParams.OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->SetFlags(RF_Public);
+					AssetUserData->DNAAsset->RestoreLegacyUEMHCCompatibility();
+				}
 			}
 		}
 	}

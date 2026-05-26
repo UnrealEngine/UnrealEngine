@@ -503,6 +503,147 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 
 				Subsystem->RemoveObjectToEdit(Character2.Get());
 			});
+
+			It("should give each character its own face and body DNA", [this]()
+			{
+				// Regression test: the face/body skeletal meshes are duplicated from a shared
+				// archetype, and each character must end up with its own UDNA instance.
+				// Previously the default editor path only duplicated the mesh -- the
+				// UDNAAssetUserData->DNAAsset pointer was copied verbatim, so every character
+				// opened from the same archetype shared a single UDNA. Mutations to one
+				// character's DNA (RestoreLegacyUEMHCCompatibility, SetDNAReader, etc.) then
+				// leaked into every other character.
+
+				Character = TStrongObjectPtr<UMetaHumanCharacter>(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+				TStrongObjectPtr<UMetaHumanCharacter> Character2(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				Subsystem->InitializeMetaHumanCharacter(Character.Get());
+				Subsystem->InitializeMetaHumanCharacter(Character2.Get());
+
+				TestTrue(TEXT("Add first"), Subsystem->TryAddObjectToEdit(Character.Get()));
+				TestTrue(TEXT("Add second"), Subsystem->TryAddObjectToEdit(Character2.Get()));
+
+				const TSharedRef<FMetaHumanCharacterEditorData>* Data1 = Subsystem->GetMetaHumanCharacterEditorData(Character.Get());
+				const TSharedRef<FMetaHumanCharacterEditorData>* Data2 = Subsystem->GetMetaHumanCharacterEditorData(Character2.Get());
+				TestNotNull(TEXT("Character editor data"), Data1);
+				TestNotNull(TEXT("Character2 editor data"), Data2);
+
+				if (Data1 && Data2)
+				{
+					USkeletalMesh* FaceMesh1 = Data1->Get().FaceMesh;
+					USkeletalMesh* FaceMesh2 = Data2->Get().FaceMesh;
+					USkeletalMesh* BodyMesh1 = Data1->Get().BodyMesh;
+					USkeletalMesh* BodyMesh2 = Data2->Get().BodyMesh;
+
+					TestNotNull(TEXT("Face mesh on Character"), FaceMesh1);
+					TestNotNull(TEXT("Face mesh on Character2"), FaceMesh2);
+					TestNotNull(TEXT("Body mesh on Character"), BodyMesh1);
+					TestNotNull(TEXT("Body mesh on Character2"), BodyMesh2);
+
+					// Sanity: meshes themselves are distinct instances per character.
+					TestNotEqual<const USkeletalMesh*>(TEXT("Face meshes are distinct instances"), FaceMesh1, FaceMesh2);
+					TestNotEqual<const USkeletalMesh*>(TEXT("Body meshes are distinct instances"), BodyMesh1, BodyMesh2);
+
+					if (FaceMesh1 && FaceMesh2)
+					{
+						const UDNA* FaceDNA1 = USkelMeshDNAUtils::GetMeshDNAAsset(FaceMesh1);
+						const UDNA* FaceDNA2 = USkelMeshDNAUtils::GetMeshDNAAsset(FaceMesh2);
+						TestNotNull(TEXT("Face DNA on Character"), FaceDNA1);
+						TestNotNull(TEXT("Face DNA on Character2"), FaceDNA2);
+						TestNotEqual<const UDNA*>(TEXT("Face DNAs are distinct instances per character"), FaceDNA1, FaceDNA2);
+					}
+
+					if (BodyMesh1 && BodyMesh2)
+					{
+						const UDNA* BodyDNA1 = USkelMeshDNAUtils::GetMeshDNAAsset(BodyMesh1);
+						const UDNA* BodyDNA2 = USkelMeshDNAUtils::GetMeshDNAAsset(BodyMesh2);
+						TestNotNull(TEXT("Body DNA on Character"), BodyDNA1);
+						TestNotNull(TEXT("Body DNA on Character2"), BodyDNA2);
+						TestNotEqual<const UDNA*>(TEXT("Body DNAs are distinct instances per character"), BodyDNA1, BodyDNA2);
+					}
+				}
+
+				Subsystem->RemoveObjectToEdit(Character.Get());
+				Subsystem->RemoveObjectToEdit(Character2.Get());
+			});
+
+			It("should give a character initialized from a preset its own face and body DNA", [this]()
+			{
+				// Regression test: applying a preset must not leave the destination character
+				// sharing a UDNA with a sibling character. InitializeFromPreset mutates the
+				// destination character's face/body DNA in place (via SetDNAReader and
+				// RestoreLegacyUEMHCCompatibility) -- if the DNA were shared, applying a
+				// preset to one character would clobber the other.
+
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				UMetaHumanCharacter* PresetCharacter = LoadObject<UMetaHumanCharacter>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Optional/Presets/Ada.Ada"));
+				if (!PresetCharacter)
+				{
+					// The preset lives in an Optional plugin folder that may not be installed in
+					// every test environment -- skip rather than fail if it's missing.
+					AddInfo(TEXT("Optional preset asset not present -- skipping preset DNA test"));
+					return;
+				}
+
+				Character = TStrongObjectPtr<UMetaHumanCharacter>(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+				TStrongObjectPtr<UMetaHumanCharacter> Character2(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+
+				Subsystem->InitializeMetaHumanCharacter(Character.Get());
+				Subsystem->InitializeMetaHumanCharacter(Character2.Get());
+
+				TestTrue(TEXT("Add first"), Subsystem->TryAddObjectToEdit(Character.Get()));
+				TestTrue(TEXT("Add second"), Subsystem->TryAddObjectToEdit(Character2.Get()));
+
+				// Apply the preset to Character only. Character2 stays untouched.
+				Subsystem->InitializeFromPreset(Character.Get(), PresetCharacter);
+
+				const TSharedRef<FMetaHumanCharacterEditorData>* Data1 = Subsystem->GetMetaHumanCharacterEditorData(Character.Get());
+				const TSharedRef<FMetaHumanCharacterEditorData>* Data2 = Subsystem->GetMetaHumanCharacterEditorData(Character2.Get());
+				TestNotNull(TEXT("Preset character editor data"), Data1);
+				TestNotNull(TEXT("Sibling character editor data"), Data2);
+
+				if (Data1 && Data2)
+				{
+					USkeletalMesh* FaceMesh1 = Data1->Get().FaceMesh;
+					USkeletalMesh* FaceMesh2 = Data2->Get().FaceMesh;
+					USkeletalMesh* BodyMesh1 = Data1->Get().BodyMesh;
+					USkeletalMesh* BodyMesh2 = Data2->Get().BodyMesh;
+
+					if (FaceMesh1 && FaceMesh2)
+					{
+						const UDNA* FaceDNA1 = USkelMeshDNAUtils::GetMeshDNAAsset(FaceMesh1);
+						const UDNA* FaceDNA2 = USkelMeshDNAUtils::GetMeshDNAAsset(FaceMesh2);
+						TestNotNull(TEXT("Preset character face DNA"), FaceDNA1);
+						TestNotNull(TEXT("Sibling character face DNA"), FaceDNA2);
+						TestNotEqual<const UDNA*>(TEXT("Preset face DNA is a distinct instance from the sibling character"), FaceDNA1, FaceDNA2);
+					}
+
+					if (BodyMesh1 && BodyMesh2)
+					{
+						const UDNA* BodyDNA1 = USkelMeshDNAUtils::GetMeshDNAAsset(BodyMesh1);
+						const UDNA* BodyDNA2 = USkelMeshDNAUtils::GetMeshDNAAsset(BodyMesh2);
+						TestNotNull(TEXT("Preset character body DNA"), BodyDNA1);
+						TestNotNull(TEXT("Sibling character body DNA"), BodyDNA2);
+						TestNotEqual<const UDNA*>(TEXT("Preset body DNA is a distinct instance from the sibling character"), BodyDNA1, BodyDNA2);
+					}
+				}
+
+				Subsystem->RemoveObjectToEdit(Character.Get());
+				Subsystem->RemoveObjectToEdit(Character2.Get());
+			});
 		});
 
 		Describe("IsObjectAddedForEditing", [this]()
