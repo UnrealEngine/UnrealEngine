@@ -356,24 +356,6 @@ void FAnimSequenceTransformProvider::BuildBoneTables(
 		const uint16 TargetSkeletonBoneIndex = TargetSkeletonRefSkeleton.FindBoneIndex(BoneName);
 		BoneTables.CompactToTargetSkeleton[CompactBoneIndex] = TargetSkeletonBoneIndex;
 	}
-
-#if DO_CHECK
-	// Validate that every bone in the BoneMap has a corresponding compact bone.
-	for (int32 BoneMapIndex = 0; BoneMapIndex < BoneMap.Num(); ++BoneMapIndex)
-	{
-		const uint16 MeshBoneIndex = BoneMap[BoneMapIndex];
-
-		if (MeshBoneIndex < NumMeshBones && BoneTables.MeshToCompact[MeshBoneIndex] == INVALID_BONE_INDEX)
-		{
-			UE_LOG(LogAnimation, Error,
-				TEXT("AnimSequenceTransformProvider: BoneMap[%d] references mesh bone %u (%s) which is not in RequiredBones. "
-					 "Mesh: %s. This bone's transform will not be written, causing visual artifacts."),
-				BoneMapIndex, MeshBoneIndex,
-				*MeshRefSkeleton.GetBoneName(MeshBoneIndex).ToString(),
-				*SkinnedMesh->GetPathName());
-		}
-	}
-#endif
 }
 
 void FAnimSequenceTransformProvider::BuildRetargetingTables(

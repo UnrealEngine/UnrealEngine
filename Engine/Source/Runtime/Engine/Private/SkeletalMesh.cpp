@@ -6132,7 +6132,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 
 		if (bAnyLODOptimizeForInstancing)
 		{
-			KeySuffix += TEXT("_UBM_REPARENT_00");
+			KeySuffix += TEXT("_UBM_REPARENT_01");
 		}
 	}
 
