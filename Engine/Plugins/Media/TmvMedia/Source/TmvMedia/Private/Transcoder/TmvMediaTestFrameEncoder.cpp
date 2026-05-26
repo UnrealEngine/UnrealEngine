@@ -6,6 +6,7 @@
 #include "ImageCore.h"
 #include "ImageUtils.h"
 #include "Misc/Paths.h"
+#include "SampleConverter/TmvMediaFrameMipBuffer.h"
 #include "TmvMediaLog.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
