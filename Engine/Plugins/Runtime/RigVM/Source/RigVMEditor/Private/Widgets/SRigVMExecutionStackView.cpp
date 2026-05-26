@@ -1586,40 +1586,44 @@ void SRigVMExecutionStackView::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 
 void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, const FName& InEventName)
 {
-	auto HandleHostInitializedEventLambda = [this, InHost, InEventName]
+	TWeakObjectPtr<URigVMHost> WeakHost(InHost);
+	auto HandleHostInitializedEventLambda = [this, WeakHost, InEventName]
 	{
-		TGuardValue<bool> SuspendControllerSelection(bSuspendControllerSelection, true);
-
-		RefreshTreeView(InHost->GetVM(), &InHost->GetRigVMExtendedExecuteContext(), true);
-		OnSelectionChanged(TSharedPtr<FRigStackEntry>(), ESelectInfo::Direct);
-
-		for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+		if (TStrongObjectPtr<URigVMHost> Host = WeakHost.Pin())
 		{
-			for (TSharedPtr<FRigStackEntry>& Child : Entry->Children)
+			TGuardValue<bool> SuspendControllerSelection(bSuspendControllerSelection, true);
+
+			RefreshTreeView(Host->GetVM(), &Host->GetRigVMExtendedExecuteContext(), true);
+			OnSelectionChanged(TSharedPtr<FRigStackEntry>(), ESelectInfo::Direct);
+
+			for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 			{
-				if (Child->EntryType == ERigStackEntry::Warning || Child->EntryType == ERigStackEntry::Error || Child->EntryType == ERigStackEntry::Info)
+				for (TSharedPtr<FRigStackEntry>& Child : Entry->Children)
 				{
-					TreeView->SetItemExpansion(Entry, true);
-					break;
+					if (Child->EntryType == ERigStackEntry::Warning || Child->EntryType == ERigStackEntry::Error || Child->EntryType == ERigStackEntry::Info)
+					{
+						TreeView->SetItemExpansion(Entry, true);
+						break;
+					}
 				}
 			}
-		}
 
-		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
-		{
-			InHost->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
-			OnHostInitializedHandle.Reset();
-
-			if (FRigVMEditorAssetInterfacePtr RigBlueprint = Editor->GetRigVMAssetInterface())
+			if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 			{
-				TArray<URigVMGraph*> Models = RigBlueprint->GetAllModels();
-				for (URigVMGraph* Model : Models)
+				Host->OnInitialized_AnyThread().Remove(OnHostInitializedHandle);
+				OnHostInitializedHandle.Reset();
+
+				if (FRigVMEditorAssetInterfacePtr RigBlueprint = Editor->GetRigVMAssetInterface())
 				{
-					for (URigVMNode* ModelNode : Model->GetNodes())
+					TArray<URigVMGraph*> Models = RigBlueprint->GetAllModels();
+					for (URigVMGraph* Model : Models)
 					{
-						if (ModelNode->IsSelected())
+						for (URigVMNode* ModelNode : Model->GetNodes())
 						{
-							HandleModifiedEvent(ERigVMGraphNotifType::NodeSelected, Model, ModelNode);
+							if (ModelNode->IsSelected())
+							{
+								HandleModifiedEvent(ERigVMGraphNotifType::NodeSelected, Model, ModelNode);
+							}
 						}
 					}
 				}
@@ -1639,84 +1643,88 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 
 void SRigVMExecutionStackView::HandleHostExecutedEvent(URigVMHost* InHost, const FName& InEventName)
 {
-	auto HandleHostExecutedEventLambda = [this, InHost, InEventName]()
+	TWeakObjectPtr<URigVMHost> WeakHost(InHost);
+	auto HandleHostExecutedEventLambda = [this, WeakHost, InEventName]()
 	{
-		for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+		if (TStrongObjectPtr<URigVMHost> Host = WeakHost.Pin())
 		{
-			Entry->ShowAsFadedOut.Reset();
-			Entry->VisitedCountText.Reset();
-			Entry->DurationText.Reset();
-		}
-
-		if (WeakRigVMBlueprint.IsValid())
-		{
-			IRigVMEditorAssetInterface* Blueprint = WeakRigVMBlueprint.Get();
-			check(Blueprint);
-			
-			if(Blueprint->GetRigGraphDisplaySettings().bShowNodeRunCounts)
+			for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 			{
-				if(URigVM* VM = InHost->GetVM())
+				Entry->ShowAsFadedOut.Reset();
+				Entry->VisitedCountText.Reset();
+				Entry->DurationText.Reset();
+			}
+
+			if (WeakRigVMBlueprint.IsValid())
+			{
+				IRigVMEditorAssetInterface* Blueprint = WeakRigVMBlueprint.Get();
+				check(Blueprint);
+			
+				if(Blueprint->GetRigGraphDisplaySettings().bShowNodeRunCounts)
 				{
-					for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+					if(URigVM* VM = Host->GetVM())
 					{
-						if(Entry->EntryType == ERigStackEntry::Instruction)
+						for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 						{
-							const int32 Count = VM->GetInstructionVisitedCount(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							if(Count > 0)
+							if(Entry->EntryType == ERigStackEntry::Instruction)
 							{
-								Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
+								const int32 Count = VM->GetInstructionVisitedCount(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								if(Count > 0)
+								{
+									Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
-							else
+							else if(Entry->EntryType == ERigStackEntry::Callable)
 							{
-								Entry->ShowAsFadedOut = true;
-							}
-						}
-						else if(Entry->EntryType == ERigStackEntry::Callable)
-						{
-							const int32 Count = VM->GetCallableVisitedCount(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							if(Count > 0)
-							{
-								Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
-							}
-							else
-							{
-								Entry->ShowAsFadedOut = true;
+								const int32 Count = VM->GetCallableVisitedCount(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								if(Count > 0)
+								{
+									Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
 						}
 					}
 				}
-			}
 
-			if(Blueprint->GetVMRuntimeSettings().bEnableProfiling)
-			{
-				if(URigVM* VM = InHost->GetVM())
+				if(Blueprint->GetVMRuntimeSettings().bEnableProfiling)
 				{
-					for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+					if(URigVM* VM = Host->GetVM())
 					{
-						if(Entry->EntryType == ERigStackEntry::Instruction)
+						for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 						{
-							const double CurrentMicroSeconds = VM->GetInstructionMicroSeconds(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
-							if(Entry->MicroSeconds > 0.0)
+							if(Entry->EntryType == ERigStackEntry::Instruction)
 							{
-								Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
+								const double CurrentMicroSeconds = VM->GetInstructionMicroSeconds(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
+								if(Entry->MicroSeconds > 0.0)
+								{
+									Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
-							else
+							else if(Entry->EntryType == ERigStackEntry::Callable)
 							{
-								Entry->ShowAsFadedOut = true;
-							}
-						}
-						else if(Entry->EntryType == ERigStackEntry::Callable)
-						{
-							const double CurrentMicroSeconds = VM->GetCallableMicroSeconds(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
-							Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
-							if(Entry->MicroSeconds > 0.0)
-							{
-								Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
-							}
-							else
-							{
-								Entry->ShowAsFadedOut = true;
+								const double CurrentMicroSeconds = VM->GetCallableMicroSeconds(Host->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+								Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
+								if(Entry->MicroSeconds > 0.0)
+								{
+									Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
+								}
+								else
+								{
+									Entry->ShowAsFadedOut = true;
+								}
 							}
 						}
 					}
