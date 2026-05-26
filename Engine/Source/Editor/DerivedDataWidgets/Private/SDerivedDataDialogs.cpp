@@ -781,7 +781,7 @@ TSharedRef<SWidget> SDerivedDataCacheStatisticsDialog::GetGridPanel()
 		[
 			SNew(STextBlock)
 			.Margin(DefaultMarginFirstColumn)
-			.Text(FText::FromString(Node->GetCacheType()))
+			.Text(Node->GetLocalizedCacheType())
 		];
 
 		Panel->AddSlot(2, Row)

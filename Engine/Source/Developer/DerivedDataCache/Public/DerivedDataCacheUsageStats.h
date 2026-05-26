@@ -11,6 +11,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
+#define LOCTEXT_NAMESPACE "DerivedDataCacheUsageStats"
+
 /**
  * Usage stats for the derived data cache nodes. At the end of the app or commandlet, the DDC
  * can be asked to gather usage stats for each of the nodes in the DDC graph, which are accumulated
@@ -152,6 +154,37 @@ public:
 	}
 
 	const FString& GetCacheType() const { return CacheType; }
+
+	const FText GetLocalizedCacheType() const
+	{ 
+		if (CacheType == TEXT("File System"))
+		{
+			return LOCTEXT("CacheType_FileSystem", "File System");
+		}
+		if (CacheType == TEXT("Unreal Cloud DDC"))
+		{
+			return LOCTEXT("CacheType_UnrealCloudDDC", "Unreal Cloud DDC");
+		}
+		if (CacheType == TEXT("Memory"))
+		{
+			return LOCTEXT("CacheType_Memory", "Memory");
+		}
+		if (CacheType == TEXT("Pak File"))
+		{
+			return LOCTEXT("CacheType_PakFile", "Pak File");
+		}
+		if (CacheType == TEXT("S3"))
+		{
+			return LOCTEXT("CacheType_S3", "S3");
+		}
+		if (CacheType == "Zen")
+		{
+			return LOCTEXT("CacheType_Zen", "Zen");
+		}
+
+		ensureMsgf(false, TEXT("Unrecognized cache type in GetLocalizedCacheType"));
+		return FText::FromString(CacheType);
+	}
 
 	const FString& GetCacheName() const { return CacheName; }
 
@@ -354,3 +387,5 @@ struct FDerivedDataCacheVerificationStats
 
 DERIVEDDATACACHE_API void GatherDerivedDataCacheResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats);
 DERIVEDDATACACHE_API void GatherDerivedDataCacheSummaryStats(FDerivedDataCacheSummaryStats& DDCSummaryStats);
+
+#undef LOCTEXT_NAMESPACE
