@@ -3020,7 +3020,7 @@ bool FPropertyNode::AdjustEnumPropDisplayName( UEnum *InEnum, FString& DisplayNa
 	return false;
 }
 
-/**Walks up the hierachy and return true if any parent node is a favorite*/
+/**Walks up the hierarchy and return true if any parent node is a favorite*/
 bool FPropertyNode::IsChildOfFavorite (void) const
 {
 	for (const FPropertyNode* TestParentNode = GetParentNode(); TestParentNode != NULL; TestParentNode = TestParentNode->GetParentNode())
@@ -3524,6 +3524,10 @@ void FPropertyNode::NotifyPostChange( FPropertyChangedEvent& InPropertyChangedEv
 					{
 						UE_LOGF(LogPropertyNode, Error, "Could not find named property '%ls' referenced from %ls ForceRebuildProperty", *ForceRebuildPropertyName, *CurrentPropertyNode->GetDisplayName().ToString());
 					}
+				}
+				else if (CurrentProperty->HasMetaData(NAME_ForceRebuildProperty))
+				{
+					CurrentPropertyNode->RequestRebuildChildren();
 				}
 
 				CurrentPropertyNode = CurrentPropertyNode->FindChildPropertyNode(CurrentProperty->GetFName());
