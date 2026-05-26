@@ -19,7 +19,9 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -40,6 +42,8 @@ void SPCGManualEditPanel::Construct(const FArguments& InArgs)
 	{
 		ActiveDeltaType = DeltaTypeOptions[0];
 	}
+
+	auto CullingVisibility = []() { return PCG::ComponentVisualizer::GEnableCulling ? EVisibility::Visible : EVisibility::Hidden;};
 
 	ChildSlot
 	[
@@ -79,6 +83,95 @@ void SPCGManualEditPanel::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot()
 	   .AutoHeight()
 	   .Padding(4.0f, 2.0f)
+		[
+			SNew(SSeparator)
+		   .Visibility_Lambda([this]()
+			{
+				return GetActiveNode() != nullptr ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+		]
+		// Culling configuration
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		.Padding(2.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([]() { return PCG::ComponentVisualizer::GEnableCulling ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([](ECheckBoxState NewState) { PCG::ComponentVisualizer::GEnableCulling = (NewState == ECheckBoxState::Checked); })
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("EnableCulling", "Enable Culling"))
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+					.ToolTipText(LOCTEXT("Cullingtooltip", "Enable culling by distance of the visualizer meshes. Should be on for performance reasons."))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.MaxWidth(2.0f)
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+				.Visibility_Lambda(CullingVisibility)
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([]() { return PCG::ComponentVisualizer::GFrustumCulling ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([](ECheckBoxState NewState) { PCG::ComponentVisualizer::GFrustumCulling = (NewState == ECheckBoxState::Checked); })
+				.Visibility_Lambda(CullingVisibility)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("FrustumCulling", "Frustum Culling"))
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+					.ToolTipText(LOCTEXT("FrustumCullingtooltip", "Will cull any debug mesh that its center is outside of the frustum of the camera. Can cull too much on the edge of the screen."))
+					.Visibility_Lambda(CullingVisibility)
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.MaxWidth(2.0f)
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Vertical)
+				.Visibility_Lambda(CullingVisibility)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("CullingDistance", "Cull Distance"))
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+				.ToolTipText(LOCTEXT("CullingDistanceTooltip", "Max culling distance of the visualizer meshes in centimeters."))
+				.Visibility_Lambda(CullingVisibility)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SNumericEntryBox<float>)
+				.MinValue(0)
+				.Value_Lambda([]() { return PCG::ComponentVisualizer::GCullingDistance2D; })
+				.OnValueChanged_Lambda([](float NewValue) { PCG::ComponentVisualizer::GCullingDistance2D = FMath::Max(0.f, NewValue); })
+				.Visibility_Lambda(CullingVisibility)
+			]
+		]
+		// Separator
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4.0f, 2.0f)
 		[
 			SNew(SSeparator)
 		   .Visibility_Lambda([this]()

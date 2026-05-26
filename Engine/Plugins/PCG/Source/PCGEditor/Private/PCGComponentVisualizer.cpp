@@ -19,6 +19,7 @@
 #include "EditorModes.h"
 #include "EditorViewportClient.h"
 #include "PrimitiveDrawInterface.h"
+#include "SceneView.h"
 #include "ScopedTransaction.h"
 #include "StaticMeshResources.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
@@ -36,6 +37,25 @@ IMPLEMENT_HIT_PROXY(HPCGComponentVisualizerHitProxy, HComponentVisProxy);
 
 namespace PCG::ComponentVisualizer
 {
+	bool GEnableCulling = true;
+	float GCullingDistance2D = 10000.0f;
+	bool GFrustumCulling = true;
+
+	FAutoConsoleVariableRef CVarEnableCulling(
+		TEXT("pcg.ComponentVisualizer.EnableCulling"),
+		GEnableCulling,
+		TEXT("If we should cull the debug meshes based on camera position. Distance can be controlled with 'pcg.ComponentVisualizer.CullingDistance2D'"));
+
+	FAutoConsoleVariableRef CVarCullingDistance2D(
+		TEXT("pcg.ComponentVisualizer.CullingDistance2D"),
+		GCullingDistance2D,
+		TEXT("Culling distance for the debug meshes in 2D based on camera position. 100m by default."));
+
+	FAutoConsoleVariableRef CVarCullingMethod(
+		TEXT("pcg.ComponentVisualizer.CullingMethod"),
+		GFrustumCulling,
+		TEXT("If culling is enabled, can on top of distance culling do a frustum culling. Can cull too much on the edge of the screen."));
+
 	/** Result of looking up an element's delta state in a collection. */
 	struct FDeltaStateResult
 	{
@@ -156,15 +176,19 @@ namespace PCG::ComponentVisualizer
 
 		void DrawMeshWireframe(FPrimitiveDrawInterface* PDI, const FTransform& Transform, const FCachedMeshWireframe& CachedDebugMesh, const FLinearColor& Color)
 		{
+			// Transform all vertices first, then draw them all.
+			TArray<FVector, TInlineAllocator<256>> TransformedVertices;
+			TransformedVertices.SetNumUninitialized(CachedDebugMesh.PositionBuffer->GetNumVertices());
+			for (uint32 i = 0; i < CachedDebugMesh.PositionBuffer->GetNumVertices(); ++i)
+			{
+				TransformedVertices[i] = Transform.TransformPosition(FVector(CachedDebugMesh.PositionBuffer->VertexPosition(i)));
+			}
+
 			for (int32 i = 0; i + 2 < CachedDebugMesh.Indices.Num(); i += 3)
 			{
-				const FVector3f V0 = CachedDebugMesh.PositionBuffer->VertexPosition(CachedDebugMesh.Indices[i]);
-				const FVector3f V1 = CachedDebugMesh.PositionBuffer->VertexPosition(CachedDebugMesh.Indices[i + 1]);
-				const FVector3f V2 = CachedDebugMesh.PositionBuffer->VertexPosition(CachedDebugMesh.Indices[i + 2]);
-
-				const FVector P0 = Transform.TransformPosition(FVector(V0));
-				const FVector P1 = Transform.TransformPosition(FVector(V1));
-				const FVector P2 = Transform.TransformPosition(FVector(V2));
+				const FVector& P0 = TransformedVertices[CachedDebugMesh.Indices[i]];
+				const FVector& P1 = TransformedVertices[CachedDebugMesh.Indices[i + 1]];
+				const FVector& P2 = TransformedVertices[CachedDebugMesh.Indices[i + 2]];
 
 				PDI->DrawLine(P0, P1, Color, SDPG_World);
 				PDI->DrawLine(P1, P2, Color, SDPG_World);
@@ -452,6 +476,35 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 
 		const FPCGDeltaViewportExtensionRegistry& ExtensionRegistry = FPCGEditorModule::GetConstDeltaViewportExtensionRegistry();
 
+		const bool bEnableCulling = GEnableCulling;
+		const double CullingDistance2DSquared = GCullingDistance2D * GCullingDistance2D;
+		const bool bFrustumCulling = GFrustumCulling;
+		const FVector ViewOrigin = View->ViewMatrices.GetViewOrigin();
+		const FVector ViewDirection = View->GetViewDirection().GetSafeNormal();
+		const FConvexVolume& CullingFrustum = View->GetCullingFrustum();
+
+		auto IsCulled = [bEnableCulling, bFrustumCulling, CullingDistance2DSquared, ViewOrigin, ViewDirection, CullingFrustum](const FVector& Position)
+		{
+			if (!bEnableCulling)
+			{
+				return false;
+			}
+
+			const double Dist2D = FVector::DistSquaredXY(ViewOrigin, Position);
+			if (Dist2D > CullingDistance2DSquared)
+			{
+				return true;
+			}
+				
+			// Remove points behind the camera
+			if (ViewDirection.Dot(Position - ViewOrigin) < 0)
+			{
+				return true;
+			}
+				
+			return bFrustumCulling && !CullingFrustum.IntersectPoint(Position);
+		};
+
 		for (const FManualEditComponentCache::FNodeStacks& Entry : Cache->ExecutedNodeStacks)
 		{
 			const UPCGNode* Node = Entry.Node.Get();
@@ -510,6 +563,8 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 			{
 				continue;
 			}
+			
+			TArray<TTuple<FTransform, HPCGComponentVisualizerHitProxy*, FLinearColor>, TInlineAllocator<512>> ElementsToDraw;
 
 			const TArray<TObjectPtr<UPCGPin>>& Pins = (Phase == EPCGDataOverridePhase::PrepareData) ? Node->GetInputPins() : Node->GetOutputPins();
 			if (Pins.Num() > 0)
@@ -559,66 +614,94 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 					if (InspectionData && InspectionData->Data)
 					{
 						const TArray<FPCGTaggedData>& DataArray = InspectionData->Data->GetAllInputs();
-						for (int DataIndex = 0; DataIndex < DataArray.Num(); DataIndex++)
+
 						{
-							const FPCGTaggedData& Input = DataArray[DataIndex];
-							// @todo_pcg: For now only point data is supported. On a future pass, this should be expanded to include other data types.
-							if (const UPCGBasePointData* BasePointData = Cast<UPCGBasePointData>(Input.Data))
+							TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComponentVisualizer::DrawVisualization::PrepareElementsToDraw);
+							for (int DataIndex = 0; DataIndex < DataArray.Num(); DataIndex++)
 							{
-								TConstPCGValueRange<FTransform> TransformRange = BasePointData->GetConstTransformValueRange();
-								for (int Index = 0; Index < BasePointData->GetNumPoints(); Index++)
+								const FPCGTaggedData& Input = DataArray[DataIndex];
+								// @todo_pcg: For now only point data is supported. On a future pass, this should be expanded to include other data types.
+								if (const UPCGBasePointData* BasePointData = Cast<UPCGBasePointData>(Input.Data))
 								{
-									const FTransform& SourceElementTransform = TransformRange[Index];
-
-									// Delta-type-aware lookup via extension registry
-									FDeltaStateResult StateResult;
-									if (Collection)
+									TConstPCGValueRange<FTransform> TransformRange = BasePointData->GetConstTransformValueRange();
+									ElementsToDraw.Reserve(ElementsToDraw.Num() + BasePointData->GetNumPoints());
+									for (int Index = 0; Index < BasePointData->GetNumPoints(); Index++)
 									{
-										StateResult = Helpers::FindDeltaFromCollection(*Collection, SourceElementTransform, ExtensionRegistry);
-									}
+										const FTransform& SourceElementTransform = TransformRange[Index];
 
-									const bool bHasDelta = StateResult.Key.Hash != 0;
-									const bool bIsSelectedDelta = bHasDelta && EditTarget && EditTarget->DeltaKey == StateResult.Key && EditTarget->Stack == PinStack;
-									const bool bIsSelectedSource = !bHasDelta && EditTarget && EditTarget->OriginalPointIndex == Index && EditTarget->Stack == PinStack;
-									const bool bIsSelected = bIsSelectedDelta || bIsSelectedSource;
+										// Delta-type-aware lookup via extension registry
+										FDeltaStateResult StateResult;
+										if (Collection)
+										{
+											StateResult = Helpers::FindDeltaFromCollection(*Collection, SourceElementTransform, ExtensionRegistry);
+										}
 
-									// Extension provides the display transform (e.g. deletions show at original location)
-									const FTransform& Transform = StateResult.Extension ? StateResult.Extension->GetDisplayTransform(SourceElementTransform, StateResult.DeltaView) : SourceElementTransform;
+										const bool bHasDelta = StateResult.Key.Hash != 0;
+										const bool bIsSelectedDelta = bHasDelta && EditTarget && EditTarget->DeltaKey == StateResult.Key && EditTarget->Stack == PinStack;
+										const bool bIsSelectedSource = !bHasDelta && EditTarget && EditTarget->OriginalPointIndex == Index && EditTarget->Stack == PinStack;
+										const bool bIsSelected = bIsSelectedDelta || bIsSelectedSource;
 
-									FLinearColor ProxyColor = StateResult.Extension ? StateResult.Extension->GetDisplayColor(bIsSelected) : GetNoDeltaColor(bIsSelected);
+										// @todo_pcg: Gizmo sync with delta data for external changes (e.g. graph re-execution) is not yet implemented.
+										// The sync block needs a dedicated virtual method to read the current transform from the delta struct,
+										// since GetDisplayTransform is designed for the drawing loop and returns the wrong value here.
 
-									PDI->SetHitProxy(new HPCGComponentVisualizerHitProxy(Component, PinStack, DataIndex, Index));
-									Helpers::DrawMeshWireframe(PDI, Transform, *CachedWireframe, ProxyColor);
-									PDI->SetHitProxy(nullptr);
-								}
+										// While dragging, the selected element is not visited by the main loop. Draw it here for visual feedback.
+										if (bIsSelected && EditTarget && EditTarget->bGizmoDragging && ActiveEditingNode.IsValid() && CachedWireframe->IsValid())
+										{
+											const FLinearColor DragColor = EditTarget->ActiveExtension
+												? EditTarget->ActiveExtension->GetDisplayColor(/*bIsSelected=*/true)
+												: GetNoDeltaColor(/*bIsSelected=*/true);
 
-								// Render inserted elements provided by extensions
-								if (Collection)
-								{
-									const FPCGDeltaViewportExtensionRegistry& Registry = ExtensionRegistry;
-									TArray<FInsertedViewportElement> InsertedElements;
-									for (const UScriptStruct* DeltaType : Registry.GetRegisteredDeltaTypes())
-									{
-										IPCGDeltaViewportExtension* Extension = Registry.GetExtension(DeltaType);
-										if (!Extension)
+											ElementsToDraw.Emplace(EditTarget->Transform, nullptr, DragColor);
+										}
+
+										// Extension provides the display transform (e.g. deletions show at original location)
+										const FTransform& Transform = StateResult.Extension ? StateResult.Extension->GetDisplayTransform(SourceElementTransform, StateResult.DeltaView) : SourceElementTransform;
+
+										if (IsCulled(Transform.GetLocation()))
 										{
 											continue;
 										}
 
-										InsertedElements.Reset();
-										Extension->GetInsertedElements(*Collection, InsertedElements);
+										const FLinearColor ProxyColor = StateResult.Extension ? StateResult.Extension->GetDisplayColor(bIsSelected) : GetNoDeltaColor(bIsSelected);
 
-										for (const FInsertedViewportElement& Inserted : InsertedElements)
+										ElementsToDraw.Emplace(Transform, new HPCGComponentVisualizerHitProxy(Component, PinStack, DataIndex, Index), ProxyColor);
+									}
+									
+									// Render inserted elements provided by extensions
+									if (Collection)
+									{
+										const FPCGDeltaViewportExtensionRegistry& Registry = ExtensionRegistry;
+										TArray<FInsertedViewportElement> InsertedElements;
+										for (const UScriptStruct* DeltaType : Registry.GetRegisteredDeltaTypes())
 										{
-											const bool bIsInsertedSelected = EditTarget && EditTarget->ActiveExtension == Extension
-												&& EditTarget->DeltaKey == Inserted.DeltaKey
-												&& EditTarget->SelectedElementIndex == Inserted.ElementIndex;
+											IPCGDeltaViewportExtension* Extension = Registry.GetExtension(DeltaType);
+											if (!Extension)
+											{
+												continue;
+											}
 
-											FLinearColor InsertedColor = Extension->GetDisplayColor(bIsInsertedSelected);
+											InsertedElements.Reset();
+											Extension->GetInsertedElements(*Collection, InsertedElements);
 
-											PDI->SetHitProxy(new HPCGComponentVisualizerHitProxy(Component, PinStack, Inserted.DeltaKey, Inserted.ElementIndex));
-											Helpers::DrawMeshWireframe(PDI, Inserted.Transform, *CachedWireframe, InsertedColor);
-											PDI->SetHitProxy(nullptr);
+											ElementsToDraw.Reserve(ElementsToDraw.Num() + InsertedElements.Num());
+
+											for (const FInsertedViewportElement& Inserted : InsertedElements)
+											{
+												if (IsCulled(Inserted.Transform.GetLocation()))
+												{
+													continue;
+												}
+
+												const bool bIsInsertedSelected = EditTarget
+													&& EditTarget->ActiveExtension == Extension
+													&& EditTarget->DeltaKey == Inserted.DeltaKey
+													&& EditTarget->SelectedElementIndex == Inserted.ElementIndex;
+
+												FLinearColor InsertedColor = Extension->GetDisplayColor(bIsInsertedSelected);
+
+												ElementsToDraw.Emplace(Inserted.Transform, new HPCGComponentVisualizerHitProxy(Component, PinStack, Inserted.DeltaKey, Inserted.ElementIndex), InsertedColor);
+											}
 										}
 									}
 								}
@@ -627,26 +710,29 @@ void FPCGComponentVisualizer::DrawVisualization(const UActorComponent* Component
 					}
 				}
 			}
+			
+			// Draw can't happen outside of the loop as the CachedWireframe might be different between inputs.
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComponentVisualizer::DrawVisualization::Allocate);
+				const int32 NumLines = CachedWireframe->Indices.Num();
+				PDI->AddReserveLines(SDPG_World, NumLines * ElementsToDraw.Num());
+			}
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComponentVisualizer::DrawVisualization::Draw);
+				for (auto& [Transform, HitProxy, Color] : ElementsToDraw)
+				{
+					PDI->SetHitProxy(HitProxy);
+					Helpers::DrawMeshWireframe(PDI, Transform, *CachedWireframe, Color);
+					PDI->SetHitProxy(nullptr);
+				}
+			}
 
 			// UserControlled draws a single eligible node; ExternallyControlled iterates them all.
 			if (!bPanelIsExternallyControlled)
 			{
 				break;
 			}
-		}
-
-		// @todo_pcg: Gizmo sync with delta data for external changes (e.g. graph re-execution) is not yet implemented.
-		// The sync block needs a dedicated virtual method to read the current transform from the delta struct,
-		// since GetDisplayTransform is designed for the drawing loop and returns the wrong value here.
-
-		// While dragging, the selected element is not visited by the main loop. Draw it here for visual feedback.
-		if (EditTarget && EditTarget->bGizmoDragging && ActiveEditingNode.IsValid() && CachedWireframe->IsValid())
-		{
-			const FLinearColor DragColor = EditTarget->ActiveExtension
-				? EditTarget->ActiveExtension->GetDisplayColor(/*bIsSelected=*/true)
-				: GetNoDeltaColor(/*bIsSelected=*/true);
-
-			Helpers::DrawMeshWireframe(PDI, EditTarget->Transform, *CachedWireframe, DragColor);
 		}
 	}
 }
