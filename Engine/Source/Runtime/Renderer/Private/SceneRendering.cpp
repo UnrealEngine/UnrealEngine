@@ -5552,6 +5552,8 @@ void FRendererModule::PostRenderAllViewports()
 	++GFrameNumber;
 
 #if RHI_RAYTRACING
+	UE::RenderCommandPipe::FSyncScope SyncScope;
+
 	ENQUEUE_RENDER_COMMAND(PostRenderAllViewports_RenderThread)(
  		[](FRHICommandListImmediate& RHICmdList)
  		{
