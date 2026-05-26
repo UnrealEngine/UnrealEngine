@@ -127,12 +127,6 @@ struct FContext
 		GetImpl()->SetIsInManuallyEmptyStack(bInIsInManuallyEmptyStack);
 	}
 
-	static FNativeFrame* NativeFrame()
-	{
-		FContextImpl* Impl = FContextImpl::GetCurrentImpl();
-		return (Impl && Impl->IsLive()) ? Impl->NativeFrame() : nullptr;
-	}
-
 	static void AttachedDebugger()
 	{
 		FContextImpl::AttachedDebugger();
