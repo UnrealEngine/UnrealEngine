@@ -23,6 +23,7 @@ class UMeshDeformer;
 class UMeshDeformerInstance;
 class UMeshDeformerInstanceSettings;
 class UGroomComponent;
+class UMeshComponent;
 
 UCLASS(HideCategories = (Object, Physics, Activation, Mobility, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent), ClassGroup = Rendering, MinimalAPI)
 class UGroomComponent : public UMeshComponent, public ILODSyncInterface, public INiagaraPhysicsAssetDICollectorInterface
@@ -360,8 +361,13 @@ private:
 	void CheckHairStrandsUsage(int32 ElementIndex) const;
 	void DeleteDeferredHairGroupInstances();
 	void* InitializedResources;
-	class UMeshComponent* RegisteredMeshComponent;
-	class UMeshComponent* DeformedMeshComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMeshComponent> RegisteredMeshComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMeshComponent> DeformedMeshComponent;
+
 	bool bIsGroomAssetCallbackRegistered;
 	bool bIsGroomBindingAssetCallbackRegistered;
 	bool bValidationEnable = true;

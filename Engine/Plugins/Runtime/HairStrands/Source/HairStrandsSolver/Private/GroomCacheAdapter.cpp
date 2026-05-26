@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomCacheAdapter.h"
 #include "GroomBuilder.h"
@@ -103,11 +103,15 @@ void FGroomCacheAdapter::SetRestState(UPrimitiveComponent* InComponent, UChaosCa
 	{
 		if(UGroomComponent* GroomComponent = CastChecked<UGroomComponent>(InComponent))
 		{
-			if(GroomComponent->GetGroomCache())
+			if(UGroomCache* GroomCache = GroomComponent->GetGroomCache())
 			{
-				if(InTime < GroomComponent->GetGroomCache()->GetDuration())
+				if(InTime < GroomCache->GetDuration())
 				{
-					GroomComponent->TickAtThisTime(InTime, true, false, true);
+					// Undo the dataflow editor's +DeltaTime on the groom path: groom cache lookup is
+					// floor(T / SecondsPerFrame) and the +DeltaTime over-compensates here.
+					const float CacheDt = GroomCache->GetGroomAnimationInfo().SecondsPerFrame;
+					const float CorrectedTime = FMath::Max(0.0f, float(InTime) - CacheDt);
+					GroomComponent->TickAtThisTime(CorrectedTime, /*bInIsRunning=*/true, /*bInBackwards=*/false, /*bInIsLooping=*/true);
 				}
 			}
 		}
@@ -134,6 +138,10 @@ bool FGroomCacheAdapter::InitializeForRecord(UPrimitiveComponent* InComponent, F
 
 		GroomComponent->SetGroomCache(nullptr);
 		GroomComponent->SetManualTick(false);
+
+		// SetGroomCache(nullptr) rebuilds the component's instances; force a fresh proxy
+		// synchronously so the first Record_PostSolve doesn't read the stale one and crash.
+		GroomComponent->RecreateRenderState_Concurrent();
 
 		if(UChaosCache* ChaosCache = InObserved.GetChaosCache())
 		{
@@ -171,9 +179,9 @@ void FGroomCacheAdapter::Record_PostSolve(UPrimitiveComponent* InComponent, cons
 #if WITH_EDITOR
 				ReadbackTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady([GroomComponent, PositionOutput](
 					ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-				{
-					RequestStrandsPosition(GroomComponent, PositionOutput, true);
-				},TStatId(), nullptr, ENamedThreads::Type::RHIThread ));
+					{
+						RequestStrandsPosition(GroomComponent, PositionOutput, true);
+					}, TStatId(), nullptr, ENamedThreads::Type::RHIThread));
 #endif
 				GroomCache->AnimInfo.EndFrame++;
 				GroomCache->AnimInfo.EndTime = InTime;
@@ -196,10 +204,15 @@ FORCEINLINE void FillGuidesPositions(const FStrandsPositionOutput& PositionsBuff
 		{
 			const FStrandsPositionOutput::FGroup& PositionsGroup = PositionsBuffer.Groups[GroupIndex];
 			TArray<FVector3f>& GuidesPositions = GroupsData[GroupIndex].Guides.StrandsPoints.PointsPosition;
-			
-			for(uint32 GuideIndex = 0, PointIndex = 0, NumGuides = PositionsGroup.Num(); GuideIndex < NumGuides; ++GuideIndex)
+
+			const uint32 NumPoints = GuidesPositions.Num();
+			uint32 PointIndex = 0;
+			for(uint32 GuideIndex = 0, NumGuides = PositionsGroup.Num(); GuideIndex < NumGuides; ++GuideIndex)
 			{
-				for(uint32 VertexIndex = 0, NumVertices = PositionsGroup[GuideIndex].Num()-1; VertexIndex < NumVertices; ++VertexIndex, ++PointIndex)
+				// BuildGroupsData() builds destination with bAllowAddEndControlPoint=false; write all
+				// source points (the original code's -1 was dropping the tip of each guide).
+				for(int32 VertexIndex = 0, NumVertices = PositionsGroup[GuideIndex].Num();
+						  VertexIndex < NumVertices && PointIndex < NumPoints; ++VertexIndex, ++PointIndex)
 				{
 					GuidesPositions[PointIndex] = PositionsGroup[GuideIndex][VertexIndex];
 				}
@@ -233,7 +246,7 @@ void FGroomCacheAdapter::FillCacheProcessor(const UGroomComponent* GroomComponen
 					{
 						MaxTime = FMath::Max(MaxTime, GroomCache.CacheTimes[FrameIndex]);
 						MaxFrame = FMath::Max(MaxFrame, FrameIndex+1);
-										
+
 						TArray<FGroomCacheInputData> LocalData = GroupsData;
 						FillGuidesPositions(*GroomCache.PositionsBuffer[FrameIndex], LocalData);
 						GroomCache.CacheProcessor.AddGroomSample(MoveTemp(LocalData));
@@ -243,6 +256,7 @@ void FGroomCacheAdapter::FillCacheProcessor(const UGroomComponent* GroomComponen
 		}
 	}
 }
+
 #endif
 
 void FGroomCacheAdapter::Finalize()
@@ -257,17 +271,19 @@ void FGroomCacheAdapter::Finalize()
 				if(!GroomCache.Value.PositionsBuffer.IsEmpty())
 				{
 					float MaxTime = -TNumericLimits<float>::Max();
-                    int32 MaxFrame = -TNumericLimits<int32>::Max();
+					int32 MaxFrame = -TNumericLimits<int32>::Max();
 					FillCacheProcessor(GroomComponent, GroomCache.Value,
 						GroomCache.Value.AnimInfo.EndFrame - GroomCache.Value.AnimInfo.StartFrame, MaxTime, MaxFrame);
-					
+
 					GroomCache.Value.AnimInfo.EndTime = MaxTime;
 					GroomCache.Value.AnimInfo.EndFrame = MaxFrame;
-					
+
 					GroomCache.Value.AnimInfo.NumFrames = GroomCache.Value.AnimInfo.EndFrame - GroomCache.Value.AnimInfo.StartFrame;
 					GroomCache.Value.AnimInfo.Duration = GroomCache.Value.AnimInfo.EndTime - GroomCache.Value.AnimInfo.StartTime;
-					GroomCache.Value.AnimInfo.SecondsPerFrame = GroomCache.Value.AnimInfo.Duration / GroomCache.Value.AnimInfo.NumFrames;
-					
+					GroomCache.Value.AnimInfo.SecondsPerFrame = GroomCache.Value.AnimInfo.NumFrames > 0
+						? GroomCache.Value.AnimInfo.Duration / GroomCache.Value.AnimInfo.NumFrames
+						: 0.0f;
+
 					GroomCache.Value.PositionsBuffer.Reset();
 					GroomCache.Value.CacheTimes.Reset();
 					if(GroomCache.Value.CacheAsset)

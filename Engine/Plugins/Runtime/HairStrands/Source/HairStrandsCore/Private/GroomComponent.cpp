@@ -3381,7 +3381,7 @@ void UGroomComponent::ReleaseResources()
 	HairGroupInstances.Empty();
 
 	// Insure the ticking of the Groom component always happens after the skeletalMeshComponent.
-	if (RegisteredMeshComponent)
+	if (RegisteredMeshComponent && !RegisteredMeshComponent->IsBeingDestroyed())
 	{
 		RemoveTickPrerequisiteComponent(RegisteredMeshComponent);
 	}

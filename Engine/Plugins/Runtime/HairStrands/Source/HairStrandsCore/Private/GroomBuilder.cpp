@@ -4205,6 +4205,16 @@ void RunHairStrandsPositionQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* 
 			{
 				if (const TRefCountPtr<FHairGroupInstance> Instance = Q->GroupInstance)
 				{
+					// Require RestResource (the original crash path dereferenced it via Guides.GetData()).
+					const bool bGuidesOk  =  Q->bReadGuides && Instance->Guides.IsValid();
+					const bool bStrandsOk = !Q->bReadGuides && Instance->HairGroupPublicData && Instance->Strands.IsValid();
+					if (!bGuidesOk && !bStrandsOk)
+					{
+						--Q->Output->Status;
+						check(Q->Output->Status >= 0);
+						continue;
+					}
+
 					Q->CurveCount = Q->bReadGuides ? Instance->Guides.GetData().GetNumCurves() : Instance->HairGroupPublicData->GetActiveStrandsCurveCount();
 					Q->PointCount = Q->bReadGuides ? Instance->Guides.GetData().GetNumPoints() : Instance->HairGroupPublicData->GetActiveStrandsPointCount();
 
