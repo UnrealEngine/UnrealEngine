@@ -402,7 +402,6 @@ void FDataflowEditorModeToolkit::CustomizeModeDetailsViewArgs(FDetailsViewArgs& 
 	FBaseCharacterFXEditorModeToolkit::CustomizeModeDetailsViewArgs(ArgsInOut);
 	ArgsInOut.bAllowSearch = true;
 	ArgsInOut.bAllowFavoriteSystem = true;
-	ArgsInOut.bShowSectionSelector = true;
 }
 
 void FDataflowEditorModeToolkit::RefreshConstructionScene()
