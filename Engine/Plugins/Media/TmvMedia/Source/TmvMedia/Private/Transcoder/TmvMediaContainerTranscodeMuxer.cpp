@@ -16,6 +16,15 @@
 
 #define LOCTEXT_NAMESPACE "TmvMediaContainerTranscodeMuxer"
 
+static TAutoConsoleVariable<int32> CVarTmvTranscoderMuxerOutputMode(
+	TEXT("TmvTranscoder.MuxerOutputMode"),
+	0,
+	TEXT("Output mode for the container muxer.\n")
+	TEXT("  0: Standard (moov at end)\n")
+	TEXT("  1: WebOptimized (moov at front, requires a temp file + 2nd pass)\n")
+	TEXT("  2: Fragmented (moof/mdat interleaved)\n"),
+	ECVF_Default);
+
 UTmvMediaContainerTranscodeMuxer::UTmvMediaContainerTranscodeMuxer()
 	: MuxerFinishedEvent(EEventMode::ManualReset)
 {
@@ -70,7 +79,20 @@ bool UTmvMediaContainerTranscodeMuxer::Start(UTmvMediaTranscodeJob* InParentJob)
 
 	FTmvMediaMuxerConfig Config;
 	Config.OutputFilename = OutputFilename;
-	Config.OutputMode = FTmvMediaMuxerConfig::EOutputMode::Standard;
+	switch (CVarTmvTranscoderMuxerOutputMode.GetValueOnAnyThread())
+	{
+	case 1:
+		Config.OutputMode = FTmvMediaMuxerConfig::EOutputMode::WebOptimized;
+		Config.TemporaryFilename = OutputFilename + TEXT(".tmp");
+		break;
+	case 2:
+		Config.OutputMode = FTmvMediaMuxerConfig::EOutputMode::Fragmented;
+		break;
+	case 0:
+	default:
+		Config.OutputMode = FTmvMediaMuxerConfig::EOutputMode::Standard;
+		break;
+	}
 
 	if (Muxer->Configure(Config) != ETmvMediaContainerResult::Success)
 	{

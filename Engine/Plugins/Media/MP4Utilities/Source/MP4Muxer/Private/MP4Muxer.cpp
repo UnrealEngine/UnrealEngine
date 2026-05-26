@@ -112,7 +112,7 @@ private:
 	bool WriteAccumulatedSamples();
 	bool WriteFileEnd();
 	bool WriteUpdate(int64 InFilePosition, TConstArrayView<uint8> InData);
-	bool RewriteWebOptimizedFile();
+	bool RewriteWebOptimizedFile(bool bInForceComplete = false);
 	void ClearUpdateBoxes();
 
 	FConfiguration Configuration;
@@ -1322,7 +1322,7 @@ bool FMP4RawMuxer::WriteAccumulatedSamplesFragmented()
 }
 
 
-bool FMP4RawMuxer::RewriteWebOptimizedFile()
+bool FMP4RawMuxer::RewriteWebOptimizedFile(bool bInForceComplete)
 {
 	FilenameWritingNow = Configuration.OutputFilename;
 	FileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FilenameWritingNow, false, false);
@@ -1393,7 +1393,7 @@ bool FMP4RawMuxer::RewriteWebOptimizedFile()
 	SourceFileHandle->Seek(FileOffsetOfStandardMDAT);
 	int64 SizeToRewrite = FileEndOffsetOfStandardMDAT - FileOffsetOfStandardMDAT;
 	int64 SizeToCopy = SizeToRewrite;
-	while(SizeToCopy > 0 && !bTerminate)
+	while(SizeToCopy > 0 && (bInForceComplete || !bTerminate))
 	{
 		int64 Percentage = SizeToRewrite ? (10000 * (SizeToRewrite - SizeToCopy)) / SizeToRewrite : 0;
 		Configuration.OptimizeProgressDelegate.ExecuteIfBound((float)Percentage / 100.0);
@@ -1415,7 +1415,7 @@ bool FMP4RawMuxer::RewriteWebOptimizedFile()
 	}
 	delete SourceFileHandle;
 	FMemory::Free(TempBuffer);
-	if (!bTerminate)
+	if (bInForceComplete || !bTerminate)
 	{
 		Configuration.OptimizeProgressDelegate.ExecuteIfBound((float)100.0f);
 		// Delete the temp file.
@@ -1491,11 +1491,13 @@ uint32 FMP4RawMuxer::Run()
 				CloseFile();
 				if (bOk && Configuration.MuxMode == FConfiguration::EMuxMode::WebOptimized)
 				{
-					// Rewrite optimized file.
-					bOk = RewriteWebOptimizedFile();
+					// Force completion: if a terminate races in mid-rewrite, finish the file rather
+					// than leaving a partial ftyp+moov+truncated-mdat OutputFilename behind.
+					bOk = RewriteWebOptimizedFile(/*bInForceComplete*/ true);
 					CloseFile();
 				}
 				ClearUpdateBoxes();
+				bIsDone = true;
 				if (!bTerminate)
 				{
 					if (bOk)
@@ -1506,11 +1508,62 @@ uint32 FMP4RawMuxer::Run()
 					{
 						StatusDelegate.ExecuteIfBound(EStatus::Failed);
 					}
-					bIsDone = true;
 				}
 			}
 		}
 	}
+
+	// Best-effort finalize when terminated mid-stream: write moov and patch the
+	// mdat header for whatever samples were already written, so the output isn't
+	// left with a placeholder `mdat size=8` and no `moov`.
+	if (!bIsDone && !bFailed && FileHandle && FTYP.IsValid() && MOOV.IsValid())
+	{
+		// Skip if no samples ever landed (terminate raced between WriteFileStart and the
+		// first AddTrackSample); finalizing would produce a zero-sample MP4 that isn't useful.
+		bool bHaveAnySamples = false;
+		for (const FTrackChunkSamples& tcs : TrackChunkSamples)
+		{
+			if (!tcs.Samples.IsEmpty() || (tcs.TrackMuxBoxes.STSZ && tcs.TrackMuxBoxes.STSZ->GetNumberOfSamples() > 0))
+			{
+				bHaveAnySamples = true;
+				break;
+			}
+		}
+		if (bHaveAnySamples)
+		{
+			UE_LOGF(LogMP4Muxer, Warning, "FMP4RawMuxer: Worker terminated before completion; attempting best-effort finalize of \"%ls\".", *FilenameWritingNow);
+			for (FTrackChunkSamples& tcs : TrackChunkSamples)
+			{
+				tcs.bGotLastSample = true;
+			}
+			bool bOk = WriteAccumulatedSamples() && WriteFileEnd();
+			CloseFile();
+			if (bOk && Configuration.MuxMode == FConfiguration::EMuxMode::WebOptimized)
+			{
+				// Force completion: bTerminate is already true on this path, and we want the
+				// rewrite to actually produce Configuration.OutputFilename rather than bail early.
+				bOk = RewriteWebOptimizedFile(/*bInForceComplete*/ true);
+				CloseFile();
+			}
+			ClearUpdateBoxes();
+			if (bOk)
+			{
+				UE_LOGF(LogMP4Muxer, Warning, "FMP4RawMuxer: Best-effort finalize succeeded; output may contain fewer samples than intended.");
+				StatusDelegate.ExecuteIfBound(EStatus::Finished);
+			}
+			else
+			{
+				UE_LOGF(LogMP4Muxer, Error, "FMP4RawMuxer: Best-effort finalize failed: %ls", *LastError);
+				StatusDelegate.ExecuteIfBound(EStatus::Failed);
+			}
+			bIsDone = true;
+		}
+		else
+		{
+			UE_LOGF(LogMP4Muxer, Log, "FMP4RawMuxer: Worker terminated before any samples were written; nothing to finalize for \"%ls\".", *FilenameWritingNow);
+		}
+	}
+
 	CloseFile();
 	return 0;
 }
