@@ -1305,6 +1305,22 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(
 	return UE::Sequencer::FCommonAnimationTrackEditor::GetOrCreateLinkedAnimTrack(Sequencer, InBinding.BindingID);
 }
 
+void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBindingProxy>& InBindings)
+{
+	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+	TArray<FGuid> Guids;
+	Guids.Reserve(InBindings.Num());
+	for (const FMovieSceneBindingProxy& Binding : InBindings)
+	{
+		Guids.Add(Binding.BindingID);
+	}
+	UE::Sequencer::FCommonAnimationTrackEditor::ConfigureAutoBake(Sequencer, Guids);
+}
+
 bool UControlRigSequencerEditorLibrary::IsolateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding, bool bIsolate)
 {
 	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();

@@ -211,6 +211,14 @@ public:
 	static UE_API UMovieSceneTrack* GetOrCreateLinkedAnimTrack(const FMovieSceneBindingProxy& InBinding);
 
 	/**
+	 * Set up auto-bake recorders for the linked anim sequences on the given bindings.
+	 * Equivalent to the "Add AutoBake" context-menu entry in the Sequencer UI.
+	 * @param InBindings The bindings to configure for auto-baking
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Animation")
+	static UE_API void AddAutoBake(const TArray<FMovieSceneBindingProxy>& InBindings);
+
+	/**
 	 * Isolate or un-isolate the linked animation track for the given binding.
 	 * When isolating: enables the linked anim track and disables other anim/control rig tracks.
 	 * When un-isolating: restores the previous evaluation state.
