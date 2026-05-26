@@ -169,29 +169,31 @@ void FImgMediaSceneViewExtension::CacheViewInfo_NoLock(FSceneViewFamily& InViewF
 	Info.ViewDirection = View.GetViewDirection();
 	Info.ViewProjectionMatrix = View.ViewMatrices.GetWorldToClip();
 	
-	// This converts a potential narrowing conversion crash to an error. 
-	// If FIntRect does 32 to 64 bit widening and then checked narrowing from 64 to 32, which could cause a crash
-	// if the value exceedes the 32 bit int limit. 
+	// Use UnscaledViewRect (the AR-constrained rect from GetConstrainedViewRect): the projection
+	// matrix is built for the camera's constrained AR - not UnconstrainedViewRect, which includes the
+	// letterbox/pillarbox bars.
 	{
-		UE::Math::TIntRect<int64> UnconstrainedViewportRect64(View.UnconstrainedViewRect);
-		UnconstrainedViewportRect64 = UnconstrainedViewportRect64.Scale(ResolutionFraction);
+		// Widen to int64 around the Scale() so an out-of-range result logs instead of crashing the
+		// checked int32 narrowing.
+		UE::Math::TIntRect<int64> ConstrainedViewportRect64(View.UnscaledViewRect);
+		ConstrainedViewportRect64 = ConstrainedViewportRect64.Scale(ResolutionFraction);
 
-		if (!IntFitsIn<int32>(UnconstrainedViewportRect64.Min.X) ||
-			!IntFitsIn<int32>(UnconstrainedViewportRect64.Min.Y) ||
-			!IntFitsIn<int32>(UnconstrainedViewportRect64.Max.X) ||
-			!IntFitsIn<int32>(UnconstrainedViewportRect64.Max.Y))
+		if (!IntFitsIn<int32>(ConstrainedViewportRect64.Min.X) ||
+			!IntFitsIn<int32>(ConstrainedViewportRect64.Min.Y) ||
+			!IntFitsIn<int32>(ConstrainedViewportRect64.Max.X) ||
+			!IntFitsIn<int32>(ConstrainedViewportRect64.Max.Y))
 		{
-			UE_LOGF(LogImgMedia, Error, "Scaled Unconstrained viewport is out of bounds. Original Viewport rect: Min: %d x %d, Max: %d x %d, Screen Percentage: %f", 
-				View.UnconstrainedViewRect.Min.X,
-				View.UnconstrainedViewRect.Min.Y,
-				View.UnconstrainedViewRect.Max.X,
-				View.UnconstrainedViewRect.Max.Y,
+			UE_LOGF(LogImgMedia, Error, "Scaled view rect is out of bounds. Original UnscaledViewRect: Min: %d x %d, Max: %d x %d, Screen Percentage: %f",
+				View.UnscaledViewRect.Min.X,
+				View.UnscaledViewRect.Min.Y,
+				View.UnscaledViewRect.Max.X,
+				View.UnscaledViewRect.Max.Y,
 				ResolutionFraction);
 		}
 
 		Info.ViewportRect = FIntRect(
-			FIntPoint((int32)UnconstrainedViewportRect64.Min.X, (int32)UnconstrainedViewportRect64.Min.Y),
-			FIntPoint((int32)UnconstrainedViewportRect64.Max.X, (int32)UnconstrainedViewportRect64.Max.Y)
+			FIntPoint((int32)ConstrainedViewportRect64.Min.X, (int32)ConstrainedViewportRect64.Min.Y),
+			FIntPoint((int32)ConstrainedViewportRect64.Max.X, (int32)ConstrainedViewportRect64.Max.Y)
 		);
 	}
 
@@ -250,8 +252,8 @@ void FImgMediaSceneViewExtension::CacheViewInfo_NoLock(FSceneViewFamily& InViewF
 		FImgMediaViewInfo PostUpscaleVirtualInfo = Info;
 		PostUpscaleVirtualInfo.MaterialTextureMipBias = 0.0f;
 		PostUpscaleVirtualInfo.ViewportRect = FIntRect(0, 0,
-			FMath::CeilToInt(View.UnconstrainedViewRect.Width() * InViewFamily.SecondaryViewFraction),
-			FMath::CeilToInt(View.UnconstrainedViewRect.Height() * InViewFamily.SecondaryViewFraction)
+			FMath::CeilToInt(View.UnscaledViewRect.Width() * InViewFamily.SecondaryViewFraction),
+			FMath::CeilToInt(View.UnscaledViewRect.Height() * InViewFamily.SecondaryViewFraction)
 		);
 
 		DisplayResolutionCachedViewInfos.Add(MoveTemp(PostUpscaleVirtualInfo));
