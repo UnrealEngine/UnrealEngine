@@ -382,7 +382,7 @@ public:
 	bool IsTempCachingAlwaysEnabled() const { return bIsTempCachingAlwaysEnabled; }
 	bool IsInitialSearchStarted() const { return bInitialSearchStarted; }
 	bool IsAdditionalMountSearchInProgress() const { return bAdditionalMountSearchInProgress.load(std::memory_order_relaxed); }
-	bool IsSearchAllAssets() const { return bSearchAllAssets; }
+	bool IsSearchAllAssets() const { return bSearchAllAssets.load(std::memory_order_relaxed); }
 	Impl::FClassInheritanceBuffer& GetTempCachedInheritanceBuffer() { return TempCachedInheritanceBuffer; }
 	uint64 GetSavedGeneratorClassesVersionNumber() const { return SavedGeneratorClassesVersionNumber; }
 	uint64 GetSavedAllClassesVersionNumber() const { return SavedAllClassesVersionNumber; }
@@ -674,8 +674,11 @@ private:
 	 */
 	bool bVerifyMountPointAfterGather;
 
-	/** Record whether SearchAllAssets has been called; if so we will also search new mountpoints when added */
-	bool bSearchAllAssets;
+	/** Record whether SearchAllAssets has been called; if so we will also search new mountpoints when added.
+	 *  Atomic so callers (e.g. UAssetRegistryImpl::SearchAllAssets, IsSearchAllAssets, FEditorDomain's ctor)
+	 *  can observe this without taking InterfaceLock. 
+	 */
+	std::atomic<bool> bSearchAllAssets = false;
 
 	bool bVerboseLogging;
 

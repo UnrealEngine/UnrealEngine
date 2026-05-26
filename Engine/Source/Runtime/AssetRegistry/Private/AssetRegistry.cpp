@@ -682,7 +682,7 @@ void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock&
 	GatherStatus = Impl::EGatherStatus::TickActiveGatherActive;
 	PerformanceMode = Impl::EPerformanceMode::MostlyStatic;
 
-	bSearchAllAssets = false;
+	bSearchAllAssets.store(false, std::memory_order_relaxed);
 #if NO_LOGGING
 	bVerboseLogging = false;
 #else
@@ -1898,6 +1898,13 @@ void UAssetRegistryImpl::SearchAllAssets(bool bSynchronousSearch)
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UAssetRegistryImpl::SearchAllAssets");
 	using namespace UE::AssetRegistry::Impl;
 
+	// Fast-path: if SearchAllAssets has already been initiated and the caller doesn't require
+	// synchronous completion, return without acquiring InterfaceLock.
+	if (!bSynchronousSearch && GuardedData.IsSearchAllAssets())
+	{
+		return;
+	}
+
 	if (bSynchronousSearch)
 	{
 		// Ensure any ongoing async scan finishes fully first
@@ -1929,7 +1936,7 @@ void UAssetRegistryImpl::SearchAllAssets(bool bSynchronousSearch)
 
 bool UAssetRegistryImpl::IsSearchAllAssets() const
 {
-	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
+	// IsSearchAllAssets reads an atomic flag, so it doesn't need to acquire InterfaceLock.
 	return GuardedData.IsSearchAllAssets();
 }
 
@@ -1981,7 +1988,7 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 		Gatherer.AddMountPoint(MountLocalPath, PackagePath);
 		Gatherer.SetIsOnAllowList(MountLocalPath, true);
 	}
-	bSearchAllAssets = true; // Mark that future mounts and directories should be scanned
+	bSearchAllAssets.store(true, std::memory_order_relaxed); // Mark that future mounts and directories should be scanned.
 
 	if (bSynchronousSearch)
 	{
@@ -9167,7 +9174,7 @@ void FAssetRegistryImpl::OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, 
 		// Content roots always exist
 		AddPath(EventContext, UE::String::RemoveFromEnd(FStringView(AssetPathWithTrailingSlash), TEXTVIEW("/")));
 
-		if (GlobalGatherer.IsValid() && bSearchAllAssets)
+		if (GlobalGatherer.IsValid() && IsSearchAllAssets())
 		{
 			if (GlobalGatherer->IsSynchronous())
 			{
