@@ -1098,6 +1098,19 @@ bool UMovieSceneSection::ShouldUpgradeEntityData(FArchive& Ar, FMovieSceneEvalua
 
 #if WITH_EDITOR
 
+bool UMovieSceneSection::IsLocalEvalDisabled() const
+{
+	if (bIsLocalEvalDisabled)
+	{
+		return true;
+	}
+	if (UMovieSceneTrack* Track = GetTypedOuter<UMovieSceneTrack>())
+	{
+		return Track->IsRowEvalDisabled(GetRowIndex(), /*bInCheckLocal=*/true);
+	}
+	return false;
+}
+
 void UMovieSceneSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	static const FName NAME_SectionRange = GET_MEMBER_NAME_CHECKED(UMovieSceneSection, SectionRange);
