@@ -42,6 +42,14 @@ ADebugCameraController::ADebugCameraController(const FObjectInitializer& ObjectI
 
 	bIsFrozenRendering = false;
 	DrawFrustum = nullptr;
+
+	HitAngleThresholds = {
+		{ TEXT("Flat"),         15.f, FColor(  0, 255,   0, 255) }, // green
+		{ TEXT("Gentle Slope"), 25.f, FColor(255, 255,   0, 255) }, // yellow
+		{ TEXT("Steep Slope"),  35.f, FColor(255, 165,   0, 255) }, // orange
+	};
+	HitAngleFallbackColor = FColor::Red;
+
 	SetHidden(false);
 #if WITH_EDITORONLY_DATA
 	bHiddenEd = false;
@@ -717,6 +725,25 @@ void ADebugCameraController::ToggleOrbitCenter()
 void ADebugCameraController::ToggleOrbitHitPoint()
 {
 	ToggleOrbit(false);
+}
+
+FColor ADebugCameraController::GetHitAngleColor(float HitAngle) const
+{
+	TArray<FDebugCameraAngleThreshold> Sorted = HitAngleThresholds;
+	Sorted.Sort([](const FDebugCameraAngleThreshold& A, const FDebugCameraAngleThreshold& B)
+	{
+		return A.MaxAngle < B.MaxAngle;
+	});
+
+	for (const FDebugCameraAngleThreshold& Threshold : Sorted)
+	{
+		if (HitAngle <= Threshold.MaxAngle)
+		{
+			return Threshold.Color;
+		}
+	}
+
+	return HitAngleFallbackColor;
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

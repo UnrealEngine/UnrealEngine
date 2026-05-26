@@ -150,7 +150,18 @@ void ADebugCameraHUD::PostRender()
 			{
 				const FActorInstanceHandle& HitHandle = Hit.HitObjectHandle;
 				yl += Y;
-				Canvas->DrawText(RenderFont, FString::Printf(TEXT("HitLoc:%s HitNorm:%s"), *Hit.Location.ToString(), *Hit.Normal.ToString() ), X, yl, 1.f, 1.f, FontRenderInfo);
+
+				FString HitInfoText = FString::Printf(TEXT("HitLoc:%s HitNorm:%s HitAngle:"), *Hit.Location.ToString(), *Hit.Normal.ToString());
+				Canvas->DrawText(RenderFont, HitInfoText, X, yl, 1.f, 1.f, FontRenderInfo);
+				float TextWidth, TextHeight;
+				Canvas->TextSize(RenderFont, HitInfoText, TextWidth, TextHeight);
+
+				FColor OriginalColor = Canvas->DrawColor;
+				float HitAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Abs(Hit.Normal.Z)));
+				Canvas->SetDrawColor(DCC->GetHitAngleColor(HitAngle));
+				Canvas->DrawText(RenderFont, FString::Printf(TEXT("%.2f°"), HitAngle), X + TextWidth, yl, 1.f, 1.f, FontRenderInfo);
+				Canvas->DrawColor = OriginalColor;
+
 				yl += Y;
 				Canvas->DrawText(RenderFont, FString::Printf(TEXT("HitDist: %f"), Hit.Distance), X, yl, 1.f, 1.f, FontRenderInfo);
 				yl += Y;

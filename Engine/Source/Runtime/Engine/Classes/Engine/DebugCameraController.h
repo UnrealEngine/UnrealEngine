@@ -13,6 +13,25 @@
 
 class ASpectatorPawn;
 
+/** Defines a color threshold for hit surface angle display in the debug camera HUD. */
+USTRUCT(BlueprintType)
+struct FDebugCameraAngleThreshold
+{
+	GENERATED_BODY()
+
+	/** Friendly name for this threshold (e.g. "Flat", "Gentle Slope", "Steep Slope", ...). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Debug Camera")
+	FString Label;
+
+	/** Maximum angle in degrees for this threshold. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Debug Camera")
+	float MaxAngle = 0.f;
+
+	/** Color to display when the hit angle falls within this threshold. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Debug Camera")
+	FColor Color = FColor::White;
+};
+
 /**
 * Camera controller that allows you to fly around a level mostly unrestricted by normal movement rules.
 *
@@ -219,6 +238,17 @@ public:
 	/** Initial deceleration of the spectator pawn when we start possession. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Debug Camera")
 	float InitialDecel;
+
+	/** Angle thresholds for hit surface slope coloring in the debug camera HUD. Entries can be in any order. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Debug Camera")
+	TArray<FDebugCameraAngleThreshold> HitAngleThresholds;
+
+	/** Color used when the hit angle exceeds all configured thresholds. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Debug Camera")
+	FColor HitAngleFallbackColor = FColor::Red;
+
+	/** Returns the appropriate color for a given hit angle, based on HitAngleThresholds and HitAngleFallbackColor. */
+	ENGINE_API FColor GetHitAngleColor(float HitAngle) const;
 
 protected:
 
