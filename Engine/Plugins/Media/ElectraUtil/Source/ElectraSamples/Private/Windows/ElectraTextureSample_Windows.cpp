@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 
-#if PLATFORM_WINDOWS && !UE_SERVER
+#if PLATFORM_WINDOWS
 
 #include "ElectraTextureSample.h"
+
+#if !UE_SERVER
 #include "ElectraSamplesModule.h"
 
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
@@ -746,4 +748,53 @@ TRefCountPtr<IUnknown> FElectraTextureSample::GetTextureD3D() const
 }
 
 
-#endif
+#else // !UE_SERVER
+
+
+FElectraTextureSample::~FElectraTextureSample()
+{}
+
+void FElectraTextureSample::ClearDX11Vars()
+{ }
+
+void FElectraTextureSample::ClearDX12Vars()
+{ }
+
+void FElectraTextureSample::ClearBufferVars()
+{ }
+
+bool FElectraTextureSample::FinishInitialization()
+{ return false; }
+
+#if WITH_ENGINE
+FRHITexture* FElectraTextureSample::GetTexture() const
+{ return nullptr; }
+
+IMediaTextureSampleConverter* FElectraTextureSample::GetMediaTextureSampleConverter()
+{ return nullptr; }
+#endif //WITH_ENGINE
+
+uint32 FElectraTextureSample::GetConverterInfoFlags() const
+{ return ConverterInfoFlags_Default; }
+
+bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
+{ return false; }
+
+const void* FElectraTextureSample::GetBuffer()
+{ return nullptr; }
+
+uint32 FElectraTextureSample::GetStride() const
+{ return 0; }
+
+EMediaTextureSampleFormat FElectraTextureSample::GetFormat() const
+{ return EMediaTextureSampleFormat::Undefined; }
+
+TRefCountPtr<IUnknown> FElectraTextureSample::GetSync(uint64& OutSyncValue, TSharedPtr<std::atomic<bool>>& OutFenceSignalled)
+{ OutSyncValue = 0; if(OutFenceSignalled){*OutFenceSignalled=false;} return nullptr; }
+
+TRefCountPtr<IUnknown> FElectraTextureSample::GetTextureD3D() const
+{ return nullptr; }
+
+#endif // !UE_SERVER
+
+#endif // PLATFORM_WINDOWS
