@@ -24,6 +24,6 @@ void UInstancedActorsVisualizationProcessor::ConfigureQueries(const TSharedRef<F
 {
 	Super::ConfigureQueries(EntityManager);
 
-	EntityQuery.ClearTagRequirements(FMassTagBitSet(*FMassVisualizationProcessorTag::StaticStruct()));
+	EntityQuery.ClearTagRequirements(FMassTagBitSet(FMassVisualizationProcessorTag::StaticStruct()));
 	EntityQuery.AddTagRequirement<FInstancedActorsVisualizationProcessorTag>(EMassFragmentPresence::All);
 }
