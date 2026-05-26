@@ -1046,51 +1046,37 @@ void FRDGAsyncScatterUploadBuffer::End(FRDGBuilder& GraphBuilder, FRDGScatterUpl
 	check(Uploader);
 	checkf(!FRDGBuilder::IsImmediateMode() || Uploader->State == FRDGScatterUploader::EState::Unlocked, TEXT("In immediate mode, you must fill the uploader prior to calling End."));
 
-	const uint32 NumScatters = Uploader->bNumScattersPreSized ? Uploader->NumScatters : Uploader->MaxScatters;
-
 	const FScatterUploadConfig Config = GetScatterUploadConfig(Uploader->NumBytesPerElement);
-	const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, NumScatters);
 
 	FRDGViewableResource* DstResource = Uploader->DstResource;
 
 	FRDGBufferSRV* ScatterBufferSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ScatterBuffer));
 	FRDGBufferSRV* UploadBufferSRV = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(UploadBuffer));
 
+	// NumScatters is filled inside the dispatch group lambda.
 	FRDGScatterCopyCS::FParameters Parameters;
 	FRDGScatterCopyCS::FPermutationDomain PermutationVector;
-	GetScatterCopyParamsAndPermutation(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, Config, NumScatters, Parameters, PermutationVector);
+	GetScatterCopyParamsAndPermutation(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, Config, /*NumScatters=*/ 0u, Parameters, PermutationVector);
 
 	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	{
 		FRDGScatterCopyCS::FParameters* PassParameters = GraphBuilder.AllocParameters(&Parameters);
 
-		if (Uploader->bNumScattersPreSized)
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("ScatterUpload (Resource: %s)", DstResource->Name),
+			ComputeShader,
+			PassParameters,
+			[PassParameters, Config, Uploader]
 		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ScatterUpload (Resource: %s)", DstResource->Name),
-				ComputeShader,
-				PassParameters,
-				DispatchConfig.GroupCountWrapped);
-		}
-		else
-		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ScatterUpload (Resource: %s)", DstResource->Name),
-				ComputeShader,
-				PassParameters,
-				[PassParameters, Config, Uploader]
-			{
-				const uint32 NumScatters = Uploader->GetFinalNumScatters();
-				const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, NumScatters);
+			const uint32 NumScatters = Uploader->GetFinalNumScatters();
+			const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, NumScatters);
 
-				PassParameters->NumScatters = NumScatters;
+			PassParameters->NumScatters = NumScatters;
 
-				return DispatchConfig.GroupCountWrapped;
-			});
-		}
+			return DispatchConfig.GroupCountWrapped;
+		});
 	}
 }
 
