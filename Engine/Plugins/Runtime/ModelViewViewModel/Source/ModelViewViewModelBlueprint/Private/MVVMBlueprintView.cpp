@@ -643,6 +643,25 @@ void UMVVMBlueprintView::PostLoad()
 		}
 	}
 
+		// Cleanup Event and Conditions to prevent BP compilation issues
+	for (int32 Index = Conditions.Num() - 1; Index >= 0; --Index)
+	{
+		UMVVMBlueprintViewCondition* Condition = Conditions[Index];
+		if (Condition == nullptr)
+		{
+			Conditions.RemoveAt(Index);
+		}
+	}
+
+	for (int32 Index = Events.Num() - 1; Index >= 0; --Index)
+	{
+		UMVVMBlueprintViewEvent* Event = Events[Index];
+		if (Event == nullptr)
+		{
+			Events.RemoveAt(Index);
+		}
+	}
+
 	GetOuterUMVVMWidgetBlueprintExtension_View()->ConditionalPostLoad();
 	GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint()->ConditionalPostLoad();
 	UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
