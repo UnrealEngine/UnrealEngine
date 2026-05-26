@@ -216,6 +216,17 @@
 		_Pragma("clang diagnostic ignored \"-Wmacro-redefined\"")
 #endif // PRAGMA_DISABLE_MACRO_REDEFINED_WARNINGS
 
+#ifndef PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS
+	#define PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS \
+		_Pragma("clang diagnostic push") \
+		_Pragma("clang diagnostic ignored \"-Wignored-pragmas\"")
+#endif // PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS
+
+#ifndef PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS
+	#define PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS \
+		_Pragma("clang diagnostic pop")
+#endif // PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS
+
 #ifndef PRAGMA_DISABLE_UNUSED_PRIVATE_FIELDS_WARNINGS
 #define PRAGMA_DISABLE_UNUSED_PRIVATE_FIELDS_WARNINGS \
 		_Pragma("clang diagnostic push") \

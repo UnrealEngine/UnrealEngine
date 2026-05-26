@@ -171,7 +171,7 @@ namespace UE::Mass::Test::SparseElements
 			// Move entities to different archetype
 			EntityManager->BatchChangeFragmentCompositionForEntities(
 				{FMassArchetypeEntityCollection(IntsArchetype, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::NoDuplicates)},
-				FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()),
+				FMassFragmentBitSet(FTestFragment_Float::StaticStruct()),
 				{}
 			);
 

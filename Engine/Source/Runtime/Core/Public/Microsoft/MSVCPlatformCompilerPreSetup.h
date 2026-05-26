@@ -206,6 +206,16 @@
 		// MSVC doesn't seem to have a warning similar to -Wnonportable-include-path
 	#endif // PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
 
+	#ifndef PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS
+	#define PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS
+		// MSVC supports all `#pragma section` actions
+	#endif // PRAGMA_DISABLE_IGNORED_PRAGMAS_WARNINGS
+
+	#ifndef PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS
+	#define PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS
+		// MSVC supports all `#pragma section` actions
+	#endif // PRAGMA_ENABLE_IGNORED_PRAGMAS_WARNINGS
+
 	#ifndef PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 	#define PRAGMA_DISABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS \
 		__pragma(warning(push)) \
