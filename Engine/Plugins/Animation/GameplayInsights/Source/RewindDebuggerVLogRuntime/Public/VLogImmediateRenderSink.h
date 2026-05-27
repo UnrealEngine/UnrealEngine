@@ -8,20 +8,17 @@
 
 #include "VisualLogger/VisualLoggerImmediateRenderSink.h"
 
+#define UE_API REWINDDEBUGGERVLOGRUNTIME_API
+
 namespace UE::RewindDebugger::VLog
 {
 
 /**
- * Concrete IVisualLoggerImmediateRenderSink that forwards FVisualLogger shape macros to UE::DebugDraw - the post-tonemap,
- * lock-free shader pipeline shipped with the GameplayInsights plugin.
- *
- * Lives in the RewindDebuggerVLogRuntime module so it loads in standalone game builds (Type=Runtime, Default load phase).
- * Without this module the FVisualLogger immediate-render runtime mode has no sink registered and fires no shapes;
- * with it loaded, shape macros render via UE::DebugDraw in any target that compiles UE_VLOG_*.
- *
- * Registration is handled by FRewindDebuggerVLogRuntimeModule::StartupModule via IModularFeatures::Get().RegisterModularFeature and reversed in ShutdownModule.
+ * Routes FVisualLogger shape macros to UE::DebugDraw.
+ * Lives in RewindDebuggerVLogRuntime (Type=Runtime) so shapes render in standalone game builds too.
+ * Registration is handled by FRewindDebuggerVLogRuntimeModule.
  */
-class FVLogImmediateRenderSink final : public IVisualLoggerImmediateRenderSink
+class FImmediateRenderSink final : public IVisualLoggerImmediateRenderSink
 {
 public:
 	virtual void DrawSegment(const UObject* Owner, const FName& Category, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, float Thickness) override;
@@ -40,6 +37,11 @@ public:
 	virtual void DrawLabel(const UObject* Owner, const FName& Category, ELogVerbosity::Type Verbosity, const FVector& WorldLocation, FStringView Description, const FColor& Color) override;
 };
 
+/** Returns the sink owned by FRewindDebuggerVLogRuntimeModule, or nullptr if the module is not loaded. */
+UE_API FImmediateRenderSink* GetImmediateRenderSink();
+
 } // UE::RewindDebugger::VLog
+
+#undef UE_API
 
 #endif // UE_DEBUG_RENDERING_ENABLED

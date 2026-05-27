@@ -8,6 +8,8 @@
 #include "DebugDrawLabelPool.h"
 #include "Math/Box.h"
 #include "Math/Transform.h"
+#include "Modules/ModuleManager.h"
+#include "RewindDebuggerVLogRuntimeModule.h"
 #include "VLogShapeHelpers.h"
 
 namespace UE::RewindDebugger::VLog
@@ -50,19 +52,19 @@ namespace
 	}
 }
 
-void FVLogImmediateRenderSink::DrawSegment(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness)
+void FImmediateRenderSink::DrawSegment(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Thickness)
 {
 	UE::DebugDraw::Line(Start, End, Color, Thickness, DefaultDepth);
 }
 
-void FVLogImmediateRenderSink::DrawLocation(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Location, float /*Thickness*/, const FColor& Color)
+void FImmediateRenderSink::DrawLocation(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Location, float /*Thickness*/, const FColor& Color)
 {
 	// FVisualLogEntry::AddLocation produces a SinglePoint; the renderer's switch case forces Point(16.0f) regardless of the Thickness/Radius union value.
 	// Mirror that here.
 	UE::DebugDraw::Point(Location, SinglePointSize, Color, DefaultDepth);
 }
 
-void FVLogImmediateRenderSink::DrawSphere(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const float Radius, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawSphere(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const float Radius, const FColor& Color, const bool bWireframe)
 {
 	if (bWireframe)
 	{
@@ -81,7 +83,7 @@ void FVLogImmediateRenderSink::DrawSphere(const UObject* /*Owner*/, const FName&
 	}
 }
 
-void FVLogImmediateRenderSink::DrawBox(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FBox& Box, const FMatrix& Matrix, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawBox(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FBox& Box, const FMatrix& Matrix, const FColor& Color, const bool bWireframe)
 {
 	const FTransform Transform(Matrix);
 	const FVector WorldCenter = Transform.TransformPosition(Box.GetCenter());
@@ -97,7 +99,7 @@ void FVLogImmediateRenderSink::DrawBox(const UObject* /*Owner*/, const FName& /*
 	}
 }
 
-void FVLogImmediateRenderSink::DrawCone(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawCone(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Origin, const FVector& Direction, const float Length, const float Angle, const FColor& Color, const bool bWireframe)
 {
 	const FVector NormalizedDir = Direction.GetSafeNormal();
 	if (bWireframe)
@@ -110,7 +112,7 @@ void FVLogImmediateRenderSink::DrawCone(const UObject* /*Owner*/, const FName& /
 	}
 }
 
-void FVLogImmediateRenderSink::DrawCylinder(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawCylinder(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const float Radius, const FColor& Color, const bool bWireframe)
 {
 	if (bWireframe)
 	{
@@ -122,7 +124,7 @@ void FVLogImmediateRenderSink::DrawCylinder(const UObject* /*Owner*/, const FNam
 	}
 }
 
-void FVLogImmediateRenderSink::DrawCapsule(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Base, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const bool bWireframe)
+void FImmediateRenderSink::DrawCapsule(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Base, const float HalfHeight, const float Radius, const FQuat& Rotation, const FColor& Color, const bool bWireframe)
 {
 	const FVector Center = Base + Rotation.RotateVector(FVector(0, 0, HalfHeight));
 	if (bWireframe)
@@ -135,21 +137,21 @@ void FVLogImmediateRenderSink::DrawCapsule(const UObject* /*Owner*/, const FName
 	}
 }
 
-void FVLogImmediateRenderSink::DrawPulledConvex(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& ConvexPoints, const float MinZ, const float MaxZ, const FColor& Color)
+void FImmediateRenderSink::DrawPulledConvex(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& ConvexPoints, const float MinZ, const float MaxZ, const FColor& Color)
 {
 	// NavAreaMesh: walls between MinZ and MaxZ + top + bottom caps + outlines.
 	// Shared helper keeps this in lockstep with FVisualLogEntryRenderer's replay path.
 	DrawNavAreaPrism(ConvexPoints, MinZ, MaxZ, Color, DefaultDepth);
 }
 
-void FVLogImmediateRenderSink::DrawMesh(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color)
+void FImmediateRenderSink::DrawMesh(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FColor& Color)
 {
 	// User-supplied mesh: winding is whatever the caller submitted.
 	// Render double-sided so translucent back-face cull does not hide triangles wound the wrong way.
 	UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, DefaultDepth);
 }
 
-void FVLogImmediateRenderSink::DrawConvex(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Points, const FColor& Color)
+void FImmediateRenderSink::DrawConvex(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const TArray<FVector>& Points, const FColor& Color)
 {
 	const int32 NumPoints = Points.Num();
 	if (NumPoints < 3)
@@ -170,13 +172,13 @@ void FVLogImmediateRenderSink::DrawConvex(const UObject* /*Owner*/, const FName&
 	}
 }
 
-void FVLogImmediateRenderSink::DrawArrow(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Mag)
+void FImmediateRenderSink::DrawArrow(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Mag)
 {
 	const float ArrowSize = (Mag > 0.0f) ? Mag : DefaultArrowSize;
 	UE::DebugDraw::Arrow(Start, End, ArrowSize, Color, DefaultEdgeThickness, DefaultDepth);
 }
 
-void FVLogImmediateRenderSink::DrawDisc(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, const bool bWireframe)
+void FImmediateRenderSink::DrawDisc(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const float Thickness, const bool bWireframe)
 {
 	if (!bWireframe)
 	{
@@ -190,17 +192,26 @@ void FVLogImmediateRenderSink::DrawDisc(const UObject* /*Owner*/, const FName& /
 	}
 }
 
-void FVLogImmediateRenderSink::DrawCoordinateSystem(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& /*Color*/, const float Thickness)
+void FImmediateRenderSink::DrawCoordinateSystem(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& AxisLoc, const FRotator& AxisRot, const float Scale, const FColor& /*Color*/, const float Thickness)
 {
 	// UE::DebugDraw::CoordinateSystem renders fixed red/green/blue axes; the macro Color arg is unused on this path (matches the renderer switch behavior).
 	UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, DefaultDepth);
 }
 
-void FVLogImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& WorldLocation, const FStringView Description, const FColor& Color)
+void FImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& WorldLocation, const FStringView Description, const FColor& Color)
 {
 	// Push to the DebugDraw plugin's label pool.
 	// Cull/cap/drain run on the game thread inside FDebugDrawModule::OnEndFrame before the text-pool snapshot.
 	UE::DebugDraw::EnqueueLabel(WorldLocation, Color, Description);
+}
+
+FImmediateRenderSink* GetImmediateRenderSink()
+{
+	if (FRewindDebuggerVLogRuntimeModule* Module = FModuleManager::GetModulePtr<FRewindDebuggerVLogRuntimeModule>(TEXT("RewindDebuggerVLogRuntime")))
+	{
+		return &Module->GetImmediateRenderSink();
+	}
+	return nullptr;
 }
 
 } // UE::RewindDebugger::VLog

@@ -17,7 +17,7 @@ namespace UE::RewindDebugger::VLog
 {
 	/**
 	 * Emit a NavAreaMesh-style prism (UE_VLOG_PULLEDCONVEX): walls between MinZ and MaxZ, top + bottom caps, and top + bottom edge outlines.
-	 * Both the live immediate-render sink (FVLogImmediateRenderSink) and the trace replay path (FVisualLogEntryRenderer) need this exact decomposition;
+	 * Both the live immediate-render sink (FImmediateRenderSink) and the trace replay path (FVisualLogEntryRenderer) need this exact decomposition;
 	 * centralizing it here is the only way to keep them in lockstep when the geometry recipe changes.
 	 *
 	 * @param Points  Convex polygon footprint in world space. Z is ignored (replaced by MinZ/MaxZ). Caller passes the unique vertex set, no sentinel/duplicate.

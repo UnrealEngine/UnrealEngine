@@ -15,7 +15,7 @@ void FRewindDebuggerVLogRuntimeModule::StartupModule()
 
 #if UE_DEBUG_RENDERING_ENABLED
 	// FVisualLogger lives in the Engine module and starts with no sinks; this is the canonical registration point.
-	// FVLogImmediateRenderSink::DrawLabel routes to UE::DebugDraw::EnqueueLabel (DebugDraw plugin) so the label pool, top-N cull, and drain
+	// FImmediateRenderSink::DrawLabel routes to UE::DebugDraw::EnqueueLabel (DebugDraw plugin) so the label pool, top-N cull, and drain
 	// are owned end-to-end by the DebugDraw plugin - this module only contributes the per-shape macro dispatch.
 	IModularFeatures::Get().RegisterModularFeature(IVisualLoggerImmediateRenderSink::GetModularFeatureName(), &ImmediateRenderSink);
 #endif // UE_DEBUG_RENDERING_ENABLED
