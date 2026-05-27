@@ -1873,8 +1873,6 @@ class FWorldPartitionStreamingGenerator
 					FContainerCollectionInstanceDescriptor& ContainerCollectionInstanceDescriptor = ContainerCollectionInstanceDescriptorsMap.FindChecked(ContainerID);
 					ActorDescViewMutators.Append(ContainerCollectionInstanceDescriptor.ActorDescViewMutators);
 
-					RejectClusterDivergentMutators(ContainerCollectionInstanceDescriptor, ActorDescViewMutators);
-
 					for (const auto& [ActorGuid, ActorDescViewMutator] : ActorDescViewMutators)
 					{
 						if (FStreamingGenerationActorDescView* ActorDescView = ContainerCollectionInstanceDescriptor.ActorDescViewMap->FindByGuid(ActorGuid))
@@ -1925,70 +1923,7 @@ class FWorldPartitionStreamingGenerator
 		return false;
 	}
 
-	void RejectClusterDivergentMutators(FContainerCollectionInstanceDescriptor& ContainerCollectionInstanceDescriptor, TMap<FGuid, FActorDescViewMutator>& Mutators) const
-	{
-		const FStreamingGenerationActorDescViewMap& ActorDescViewMap = ContainerCollectionInstanceDescriptor.ActorDescViewMap.Get();
-
-		auto ResolveRuntimeGrid = [&ActorDescViewMap, &Mutators](const FGuid& ActorGuid) -> FName
-		{
-			const FActorDescViewMutator* Mutator = Mutators.Find(ActorGuid);
-			return (Mutator && Mutator->RuntimeGrid.IsSet()) ? Mutator->RuntimeGrid.GetValue() : ActorDescViewMap.FindByGuidChecked(ActorGuid).GetRuntimeGrid();
-		};
-
-		auto ResolveIsSpatiallyLoaded = [&ActorDescViewMap, &Mutators](const FGuid& ActorGuid) -> bool
-		{
-			const FActorDescViewMutator* Mutator = Mutators.Find(ActorGuid);
-			return (Mutator && Mutator->bIsSpatiallyLoaded.IsSet()) ? Mutator->bIsSpatiallyLoaded.GetValue() : ActorDescViewMap.FindByGuidChecked(ActorGuid).GetIsSpatiallyLoaded();
-		};
-
-		for (const TArray<FGuid>& Cluster : ContainerCollectionInstanceDescriptor.Clusters)
-		{
-			const FName ReferenceRuntimeGrid = ResolveRuntimeGrid(Cluster[0]);
-			const bool bReferenceIsSpatiallyLoaded = ResolveIsSpatiallyLoaded(Cluster[0]);
-
-			bool bRuntimeGridDivergent = false;
-			bool bIsSpatiallyLoadedDivergent = false;
-			for (int32 Index = 1; Index < Cluster.Num() && (!bRuntimeGridDivergent || !bIsSpatiallyLoadedDivergent); ++Index)
-			{
-				if (!bRuntimeGridDivergent && ResolveRuntimeGrid(Cluster[Index]) != ReferenceRuntimeGrid)
-				{
-					bRuntimeGridDivergent = true;
-				}
-				if (!bIsSpatiallyLoadedDivergent && ResolveIsSpatiallyLoaded(Cluster[Index]) != bReferenceIsSpatiallyLoaded)
-				{
-					bIsSpatiallyLoadedDivergent = true;
-				}
-			}
-
-			if (!bRuntimeGridDivergent && !bIsSpatiallyLoadedDivergent)
-			{
-				continue;
-			}
-
-			for (const FGuid& ActorGuid : Cluster)
-			{
-				FActorDescViewMutator* Mutator = Mutators.Find(ActorGuid);
-				if (!Mutator)
-				{
-					continue;
-				}
-
-				if (bRuntimeGridDivergent && Mutator->RuntimeGrid.IsSet())
-				{
-					ErrorHandler->OnRejectedActorDescViewMutator(ActorDescViewMap.FindByGuidChecked(ActorGuid), *Mutator, IStreamingGenerationErrorHandler::EActorDescViewMutatorRejectedReason::DivergesClusterRuntimeGrid);
-					Mutator->RuntimeGrid.Reset();
-				}
-
-				if (bIsSpatiallyLoadedDivergent && Mutator->bIsSpatiallyLoaded.IsSet())
-				{
-					ErrorHandler->OnRejectedActorDescViewMutator(ActorDescViewMap.FindByGuidChecked(ActorGuid), *Mutator, IStreamingGenerationErrorHandler::EActorDescViewMutatorRejectedReason::DivergesClusterIsSpatiallyLoaded);
-					Mutator->bIsSpatiallyLoaded.Reset();
-				}
-			}
-		}
-	}
-
-	/**
+	/** 
 	 * Perform various validations on the container descriptor instance, and adjust it based on different requirements. This needs to happen before updating
 	 * containers bounds because some actor descriptor views might change grid placement, etc.
 	 */

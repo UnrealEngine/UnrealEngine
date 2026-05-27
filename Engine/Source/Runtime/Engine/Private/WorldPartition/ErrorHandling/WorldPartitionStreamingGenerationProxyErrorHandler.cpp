@@ -87,9 +87,4 @@ void FStreamingGenerationProxyErrorHandler::OnUnsupportedHLODLayer(const IWorldP
 {
 	InnerErrorHandler->OnUnsupportedHLODLayer(ActorDescView, HLODLayer, Reason);
 }
-
-void FStreamingGenerationProxyErrorHandler::OnRejectedActorDescViewMutator(const IWorldPartitionActorDescInstanceView& ActorDescView, const FActorDescViewMutator& RejectedOverrides, EActorDescViewMutatorRejectedReason Reason)
-{
-	InnerErrorHandler->OnRejectedActorDescViewMutator(ActorDescView, RejectedOverrides, Reason);
-}
 #endif

@@ -3,7 +3,6 @@
 #if WITH_EDITOR
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationLogErrorHandler.h"
 #include "WorldPartition/WorldPartitionLog.h"
-#include "WorldPartition/WorldPartitionStreamingGeneration.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
@@ -152,21 +151,6 @@ void FStreamingGenerationLogErrorHandler::OnUnsupportedHLODLayer(const IWorldPar
 	case EHLODLayerUnsupportedReason::ActorClassUnsupportedByLayerType:
 		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Actor %s of class '%s' is unsupported by HLOD Layer %s of type '%s'"), 
 			*GetActorName(ActorDescView), *ActorDescView.GetActorNativeClass()->GetName(), *ActorDescView.GetHLODLayer().ToString(), *LayerType);
-		break;
-	}
-}
-
-void FStreamingGenerationLogErrorHandler::OnRejectedActorDescViewMutator(const IWorldPartitionActorDescInstanceView& ActorDescView, const FActorDescViewMutator& RejectedOverrides, EActorDescViewMutatorRejectedReason Reason)
-{
-	switch (Reason)
-	{
-	case EActorDescViewMutatorRejectedReason::DivergesClusterRuntimeGrid:
-		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Mutator override rejected: cannot set actor %s RuntimeGrid to %s because it would split a reference-connected cluster"),
-			*GetActorName(ActorDescView), *RejectedOverrides.RuntimeGrid.GetValue().ToString());
-		break;
-	case EActorDescViewMutatorRejectedReason::DivergesClusterIsSpatiallyLoaded:
-		UE_ASSET_LOG_ACTORDESCVIEW(LogWorldPartition, Log, ActorDescView, TEXT("Mutator override rejected: cannot set actor %s IsSpatiallyLoaded to %s because it would split a reference-connected cluster"),
-			*GetActorName(ActorDescView), RejectedOverrides.bIsSpatiallyLoaded.GetValue() ? TEXT("true") : TEXT("false"));
 		break;
 	}
 }
