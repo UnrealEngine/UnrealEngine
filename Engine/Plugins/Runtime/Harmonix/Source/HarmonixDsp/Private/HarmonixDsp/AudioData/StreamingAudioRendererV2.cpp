@@ -20,6 +20,7 @@ FStreamingAudioRendererV2::~FStreamingAudioRendererV2()
 
 void FStreamingAudioRendererV2::Reset()
 {
+	SoundWaveData.Reset();
 	WavePlayer.Reset();
 	InterleavedCircularBuffer.SetNum(0);
 	Shifter = nullptr;

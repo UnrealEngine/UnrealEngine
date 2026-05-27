@@ -197,10 +197,17 @@ void FFusionVoice::Kill()
 
 	RelinquishHandler = nullptr;
 
-	if (VoicePool && PitchShifter)
+	if (PitchShifter)
 	{
-		VoicePool->ReleaseShifter(PitchShifter);
+		TSharedPtr<const FSoundWaveData> NullSoundWaveData;	// can't pass nullptr directly, ambiguity with the deprecated overload of SetSampleSourceReset
+		PitchShifter->SetSampleSourceReset(NullSoundWaveData, nullptr, nullptr);
+
+		if (VoicePool)
+		{
+			VoicePool->ReleaseShifter(PitchShifter);
+		}
 	}
+
 	PitchShifter = nullptr;
 
 	AdsrVolume.Kill();

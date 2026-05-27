@@ -58,7 +58,7 @@ public:
 	virtual int32  GetCurrentSampleFrame() const { return 0; }
 
 
-	void SetSampleSourceReset(const TSharedRef<const FSoundWaveData> InSoundWaveData, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings)
+	void SetSampleSourceReset(const TSharedPtr<const FSoundWaveData> InSoundWaveData, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings)
 	{ 
 		MySoundWaveData = InSoundWaveData;
 
