@@ -1147,7 +1147,7 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 			{
 				SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
 				SceneArgs.BatchedInstanceDataSRV = OverrideArgs.BatchedInstanceDataSRV;
-				RHICmdList.SetStaticUniformBuffer(InstanceCullingContext->InstanceCullingUBOSlot, OverrideArgs.InstanceCullingStaticUB);
+				RHICmdList.SetStaticUniformBuffer(InstanceCullingContext->InstanceCullingStaticSlot, OverrideArgs.InstanceCullingStaticUB);
 			}
 			
 			if (bUseArrayTargetablePages)

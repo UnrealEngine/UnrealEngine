@@ -369,8 +369,8 @@ public:
 
 	// Whether current platform uses 'UBO' path
 	bool bUsesUniformBufferView;
-	// Static uniform buffer slot for InstanceCulling UB. Only valid for UBO instancing path
-	FUniformBufferStaticSlot InstanceCullingUBOSlot;
+	// Static uniform buffer slot for InstanceCulling UB. Only valid for mobile path
+	FUniformBufferStaticSlot InstanceCullingStaticSlot;
 private:
 	FSceneCullingRendererHierarchicalCullingQuery* CullingQuery = nullptr;
 

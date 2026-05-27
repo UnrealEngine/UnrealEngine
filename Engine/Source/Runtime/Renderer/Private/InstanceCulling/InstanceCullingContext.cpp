@@ -223,7 +223,7 @@ FInstanceCullingContext::FInstanceCullingContext(
 	Flags(InFlags),
 	SingleInstanceProcessingMode(InSingleInstanceProcessingMode),
 	bUsesUniformBufferView(PlatformGPUSceneUsesUniformBufferView(InShaderPlatform)),
-	InstanceCullingUBOSlot(MAX_UNIFORM_BUFFER_STATIC_SLOTS),
+	InstanceCullingStaticSlot(MAX_UNIFORM_BUFFER_STATIC_SLOTS),
 	CullingQuery(InCullingQuery)
 {
 #if MESH_DRAW_COMMAND_STATS
@@ -236,9 +236,11 @@ FInstanceCullingContext::FInstanceCullingContext(
 	}
 #endif
 
-	if (bUsesUniformBufferView)
-	{
-		InstanceCullingUBOSlot = GetStaticUniformBufferSlot(InShaderPlatform);
+	if (IsMobilePlatform(InShaderPlatform))
+	{	
+		// Mobile manually merges several mesh passes into one RDG pass (e.g. RenderForwardSinglePass), RDG only auto-binds one InstanceCulling UB at the outer pass. 
+		// Need to explicitly re-bind InstanceCulling UB to a static slot for each mesh pass
+		InstanceCullingStaticSlot = GetStaticUniformBufferSlot(InShaderPlatform);
 	}
 }
 
@@ -1897,6 +1899,14 @@ void FInstanceCullingContext::SubmitDrawCommands(
 	{
 		SceneArgs.BatchedPrimitiveDataSRV = OverrideArgs.BatchedPrimitiveDataSRV;
 		SceneArgs.BatchedInstanceDataSRV = OverrideArgs.BatchedInstanceDataSRV;
+	}
+
+	if (OverrideArgs.InstanceCullingStaticUB 
+		&& IsUniformBufferStaticSlotValid(InstanceCullingStaticSlot))
+	{
+		// Mobile manually merges several mesh passes into one RDG pass (e.g. RenderForwardSinglePass), RDG only auto-binds one InstanceCulling UB at the outer pass. 
+		// Explicitly re-bind InstanceCulling UB to a static slot for each mesh pass
+		RHICmdList.SetStaticUniformBuffer(InstanceCullingStaticSlot, OverrideArgs.InstanceCullingStaticUB);
 	}
 							
 	FMeshDrawCommandStateCache StateCache;
