@@ -2923,12 +2923,17 @@ void UWorldPartition::CheckForErrors(const FCheckForErrorsParams& InParams)
 
 	// Prepare ActorGuidsToContainerInstanceMap
 	TMap<FGuid, const UActorDescContainerInstance*> ActorGuidsToContainerInstanceMap;
-	InParams.ActorDescContainerInstanceCollection->ForEachActorDescContainerInstance([&ActorGuidsToContainerInstanceMap](const UActorDescContainerInstance* InContainerInstance)
+	TMap<FGuid, FName> ActorGuidsToPackageNames;
+	InParams.ActorDescContainerInstanceCollection->ForEachActorDescContainerInstance([&ActorGuidsToContainerInstanceMap, &ActorGuidsToPackageNames](const UActorDescContainerInstance* InContainerInstance)
 	{
 		for (UActorDescContainerInstance::TConstIterator<> Iterator(InContainerInstance); Iterator; ++Iterator)
 		{
+			checkf(!ActorGuidsToContainerInstanceMap.Contains(Iterator->GetGuid()), TEXT("Duplicate guid for actor with package '%s'. Existing package '%s'"),
+				*Iterator->GetActorPackage().ToString(),
+				*ActorGuidsToPackageNames[Iterator->GetGuid()].ToString());
 			check(!ActorGuidsToContainerInstanceMap.Contains(Iterator->GetGuid()));
 			ActorGuidsToContainerInstanceMap.Add(Iterator->GetGuid(), InContainerInstance);
+			ActorGuidsToPackageNames.Add(Iterator->GetGuid(), Iterator->GetActorPackage());
 		}
 	});
 
