@@ -397,6 +397,13 @@ namespace CharacterMovementCVars
 		TEXT("If true, when we have a valid floor result, but no PrimitiveComponent, try to keep the CurrentFloorValid if possible."),
 		ECVF_Default);
 
+	static bool bUseMovementBaseObjectOwnerForIgnoreActor = true;
+	FAutoConsoleVariableRef CVarUseMovementBaseObjectOwnerForIgnoreActor(
+		TEXT("p.UseMovementBaseObjectOwnerForIgnoreActor"),
+		bUseMovementBaseObjectOwnerForIgnoreActor,
+		TEXT("If true, we will use GetMovementBaseObjectOwner to get the movement base owner and cast that to an actor rather than using the attachment root of the movement base when ignoring the owning actor of a movement base. Note: This is some extra safety for a bug workaround. There are no anticipated cases where this should be turned off."),
+		ECVF_Default);
+	
 #if CSV_PROFILER_STATS
 	bool bClientRecordMovePackedRpcStatsToCsv = false;
 	FAutoConsoleVariableRef CVarClientRecordMovePackedRpcStatsToCsv(
@@ -2652,7 +2659,14 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 			{
 				if (MovementBaseInterfaceData && MovementBaseInterfaceData->IsValid())
 				{
-					MovementBaseRootActor = Cast<AActor>(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerAttachmentRoot());
+					if (CharacterMovementCVars::bUseMovementBaseObjectOwnerForIgnoreActor)
+					{
+						MovementBaseRootActor = Cast<AActor>(MovementBaseInterfaceData->GetMovementBaseObjectOwner());
+					}
+					else
+					{
+						MovementBaseRootActor = Cast<AActor>(MovementBaseInterfaceData->GetBodyInstanceOwner()->GetPhysicsOwnerAttachmentRoot());
+					}
 				}
 				UpdatedPrimitive->IgnoreActorWhenMoving(MovementBaseRootActor, true);
 				MoveComponentFlags |= MOVECOMP_CheckBlockingRootActorInIgnoreList; // Hit actors during MoveUpdatedComponent will have their root actor compared with the ignored actors array 
