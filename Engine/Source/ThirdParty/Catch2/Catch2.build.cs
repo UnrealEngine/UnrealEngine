@@ -78,7 +78,8 @@ public class Catch2 : ModuleRules
 	{
 		get
 		{
-			string RelativeLibPath = IsPlatformExtension() ? string.Empty : Target.Platform.ToString();
+			string PlatformFolder = Target.Platform == UnrealTargetPlatform.IOS ? "iOS" : Target.Platform.ToString();
+			string RelativeLibPath = IsPlatformExtension() ? string.Empty : PlatformFolder;
 			string Arch = string.Empty;
 			string Variation = string.Empty;
 			if (Target.Platform == UnrealTargetPlatform.Android)
@@ -143,7 +144,7 @@ public class Catch2 : ModuleRules
 		Type = ModuleType.External;
 
 		string ConfigString = IsDebugConfig ? "debug" : "release";
-		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.Win64)
+		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			ConfigString = IsDebugConfig ? "Debug" : "Release";
 		}
