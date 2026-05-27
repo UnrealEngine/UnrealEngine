@@ -11,7 +11,6 @@ public class UnrealEditorTarget : TargetRules
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		BuildEnvironment = TargetBuildEnvironment.Shared;
 		bBuildAllModules = true;
-		bForceIncludeTestsFolder = Configuration < UnrealTargetConfiguration.Shipping;
 		ExtraModuleNames.Add("UnrealGame");
 	}
 }
