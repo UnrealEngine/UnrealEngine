@@ -420,6 +420,7 @@ FBuiltInComponentTypes::FBuiltInComponentTypes()
 	Tags.NeedsUnlink             = ComponentRegistry->NewTag(TEXT("Needs Unlink"));
 	Tags.HasUnresolvedBinding    = ComponentRegistry->NewTag(TEXT("Has Unresolved Binding"));
 	Tags.HasAssignedInitialValue = ComponentRegistry->NewTag(TEXT("Has Assigned Initial Value"), EComponentTypeFlags::MigrateToOutput);
+	Tags.NeedsInitialValueRecache = ComponentRegistry->NewTag(TEXT("Needs Initial Value Recache"), EComponentTypeFlags::CopyToChildren);
 	Tags.Root                    = ComponentRegistry->NewTag(TEXT("Root"));
 	Tags.SubInstance             = ComponentRegistry->NewTag(TEXT("Sub Instance"), EComponentTypeFlags::CopyToChildren);
 	Tags.ImportedEntity          = ComponentRegistry->NewTag(TEXT("Imported Entity"));

@@ -10,6 +10,7 @@ namespace UE::MovieScene
 	struct FComponentTypeID;
 	struct IInitialValueProcessor;
 	struct FEntityComponentFilter;
+	struct FInitialValueMutation;
 }
 
 
@@ -38,4 +39,6 @@ private:
 	virtual bool IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const override;
 	virtual void OnLink() override;
 	virtual void OnUnlink() override;
+
+	void RecacheInitialValues(UE::MovieScene::FInitialValueMutation& Mutation);
 };

@@ -91,6 +91,23 @@ struct FInitialValueMutation : IMovieSceneEntityMutation
 			}
 		}
 	}
+
+	virtual void InitializeUnmodifiedAllocation(FEntityAllocation* Allocation, const FComponentMask& AllocationType) const
+	{
+		if (Allocation->HasComponent(FBuiltInComponentTypes::Get()->Tags.NeedsInitialValueRecache))
+		{
+			FComponentTypeID InitialValueType = FComponentMask::BitwiseAND(AllocationType, AnyInitialValue, EBitwiseOperatorFlags::MinSize).First();
+
+			for (auto IndexIt = InitialValueTypeToProcessor.CreateConstKeyIterator(InitialValueType); IndexIt; ++IndexIt)
+			{
+				const FInitialValueProcessorEntry& Entry = GInitialValueProcessors[IndexIt.Value()];
+				if (!Entry.Filter.IsValid() || Entry.Filter.Match(AllocationType))
+				{
+					Entry.Processor->Process(Allocation, AllocationType);
+				}
+			}
+		}
+	}
 };
 
 } // namespace MovieScene
@@ -142,6 +159,25 @@ void UMovieSceneInitialValueSystem::OnUnlink()
 
 }
 
+void UMovieSceneInitialValueSystem::RecacheInitialValues(UE::MovieScene::FInitialValueMutation& Mutation)
+{
+	using namespace UE::MovieScene;
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+
+	FEntityComponentFilter Filter;
+	Filter.Any(Mutation.AnyInitialValue);
+	Filter.All({BuiltInComponents->Tags.NeedsInitialValueRecache});
+	Filter.None({BuiltInComponents->Tags.ImportedEntity, BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->Tags.Ignored});
+
+	Linker->EntityManager.MutateAll(Filter, Mutation);
+
+	FEntityComponentFilter RecacheFilter;
+	RecacheFilter.All({ BuiltInComponents->Tags.NeedsInitialValueRecache });
+	RecacheFilter.None({ BuiltInComponents->Tags.ImportedEntity });
+	Linker->EntityManager.MutateAll(RecacheFilter, FRemoveSingleMutation(BuiltInComponents->Tags.NeedsInitialValueRecache));
+}
+
 void UMovieSceneInitialValueSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
 {
 	using namespace UE::MovieScene;
@@ -155,6 +191,8 @@ void UMovieSceneInitialValueSystem::OnRun(FSystemTaskPrerequisites& InPrerequisi
 	{
 		return;
 	}
+
+	RecacheInitialValues(Mutation);
 
 	if (Mutation.IsCached() && Linker->FindExtension<IInterrogationExtension>() == nullptr)
 	{

@@ -797,6 +797,8 @@ public:
 
 		FComponentTypeID HasAssignedInitialValue;
 
+		FComponentTypeID NeedsInitialValueRecache;
+
 		FComponentTypeID ImportedEntity;
 
 		FComponentTypeID SubInstance;

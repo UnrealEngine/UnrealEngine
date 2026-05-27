@@ -167,6 +167,8 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 		TComponentWriter<StorageType>        InitialValues       = Allocation->WriteComponents(InitialValueType, WriteContext);
 		TComponentReader<UObject*>           BoundObjects        = Allocation->ReadComponents(BuiltInComponents->BoundObject);
 
+		bool bNeedsRecache = Allocation->HasComponent(BuiltInComponents->Tags.NeedsInitialValueRecache);
+
 		TTuple< TComponentReader<MetaDataTypes>... > MetaData(
 			Allocation->ReadComponents(MetaDataComponents.template Get<MetaDataIndices>())...
 		);
@@ -177,6 +179,13 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
 				TOptional<FInitialValueIndex> ExistingIndex = CacheStorage->FindPropertyIndex(BoundObjects[Index], RawIndices[Index]);
+
+				if (ExistingIndex && bNeedsRecache)
+				{
+					CacheStorage->Reset({ ExistingIndex.GetValue() });
+					ExistingIndex = CacheStorage->FindPropertyIndex(BoundObjects[Index], RawIndices[Index]);
+				}
+
 				if (ExistingIndex)
 				{
 					InitialValues[Index] = CacheStorage->GetCachedValue(ExistingIndex.GetValue());
@@ -198,6 +207,13 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
 				TOptional<FInitialValueIndex> ExistingIndex = CacheStorage->FindPropertyIndex(BoundObjects[Index], FastOffsets[Index]);
+
+				if (ExistingIndex && bNeedsRecache)
+				{
+					CacheStorage->Reset({ ExistingIndex.GetValue() });
+					ExistingIndex = CacheStorage->FindPropertyIndex(BoundObjects[Index], FastOffsets[Index]);
+				}
+
 				if (ExistingIndex)
 				{
 					InitialValues[Index] = CacheStorage->GetCachedValue(ExistingIndex.GetValue());
@@ -219,6 +235,13 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 			for (int32 Index = 0; Index < Num; ++Index)
 			{
 				TOptional<FInitialValueIndex> ExistingIndex = CacheStorage->FindPropertyIndex(BoundObjects[Index], *RawProperties[Index]->GetPropertyPath());
+
+				if (ExistingIndex && bNeedsRecache)
+				{
+					CacheStorage->Reset({ ExistingIndex.GetValue() });
+					ExistingIndex = CacheStorage->FindPropertyIndex(BoundObjects[Index], *RawProperties[Index]->GetPropertyPath());
+				}
+
 				if (ExistingIndex)
 				{
 					InitialValues[Index] = CacheStorage->GetCachedValue(ExistingIndex.GetValue());

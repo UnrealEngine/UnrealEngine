@@ -199,6 +199,7 @@ void UMovieScenePropertyInstantiatorSystem::OnCleanTaggedGarbage()
 				FComponentMask CopyMask;
 				CopyMask.Set(PropertyDefinition.InitialValueType);
 				CopyMask.Set(BuiltInComponents->Tags.HasAssignedInitialValue);
+				CopyMask.Set(BuiltInComponents->Tags.NeedsInitialValueRecache);
 				for (FComponentTypeID Component : PropertyDefinition.MetaDataTypes)
 				{
 					CopyMask.Set(Component);
@@ -634,6 +635,7 @@ void UMovieScenePropertyInstantiatorSystem::UpdatePropertyInfo(const FPropertyPa
 	bool bWantsRestoreState = false;
 	bool bNeedsInitialValue = false;
 	bool bBlendHierarchicalBias = false;
+	bool bNeedsInitialValueRecache = false;
 
 	// Iterate all contributors for this property to re-generate the meta-data
 	for (auto ContributorIt = Contributors.CreateConstKeyIterator(AnyContributor); ContributorIt; ++ContributorIt)
@@ -676,6 +678,10 @@ void UMovieScenePropertyInstantiatorSystem::UpdatePropertyInfo(const FPropertyPa
 			bNeedsInitialValue = true;
 		}
 
+		if (!bNeedsInitialValueRecache && Type.Contains(BuiltInComponents->Tags.NeedsInitialValueRecache))
+		{
+			bNeedsInitialValueRecache = true;
+		}
 
 		if (!bBlendHierarchicalBias && Type.Contains(BuiltInComponents->Tags.BlendHierarchicalBias))
 		{
@@ -723,6 +729,7 @@ void UMovieScenePropertyInstantiatorSystem::UpdatePropertyInfo(const FPropertyPa
 	Params.PropertyInfo->bSupportsFastPath      = bSupportsFastPath;
 	Params.PropertyInfo->bWantsRestoreState     = bWantsRestoreState;
 	Params.PropertyInfo->bNeedsInitialValue     = bNeedsInitialValue;
+	Params.PropertyInfo->bNeedsInitialValueRecache = bNeedsInitialValueRecache;
 }
 
 void UMovieScenePropertyInstantiatorSystem::InitializeFastPath(const FPropertyParameters& Params)
@@ -782,6 +789,7 @@ void UMovieScenePropertyInstantiatorSystem::InitializeFastPath(const FPropertyPa
 			FComponentMask CopyMask;
 			CopyMask.Set(Params.PropertyDefinition->InitialValueType);
 			CopyMask.Set(BuiltInComponents->Tags.HasAssignedInitialValue);
+			CopyMask.Set(BuiltInComponents->Tags.NeedsInitialValueRecache);
 			for (FComponentTypeID Component : Params.PropertyDefinition->MetaDataTypes)
 			{
 				CopyMask.Set(Component);
@@ -1029,6 +1037,7 @@ void UMovieScenePropertyInstantiatorSystem::InitializeBlendPath(const FPropertyP
 		.Add(BuiltInComponents->PropertyBinding,         Params.PropertyInfo->PropertyBinding)
 		.Add(BuiltInComponents->BoundObject,             Params.PropertyInfo->BoundObject)
 		.AddTagConditional(BuiltInComponents->Tags.RestoreState, Params.PropertyInfo->bWantsRestoreState)
+		.AddTagConditional(BuiltInComponents->Tags.NeedsInitialValueRecache, Params.PropertyInfo->bNeedsInitialValueRecache)
 		.AddTag(SetupResult.CurrentInfo.BlenderTypeTag)
 		.AddTag(BuiltInComponents->Tags.NeedsLink)
 		.AddMutualComponents();
@@ -1062,6 +1071,7 @@ void UMovieScenePropertyInstantiatorSystem::InitializeBlendPath(const FPropertyP
 
 			CopyMask.Set(Params.PropertyDefinition->InitialValueType);
 			CopyMask.Set(BuiltInComponents->Tags.HasAssignedInitialValue);
+			CopyMask.Set(BuiltInComponents->Tags.NeedsInitialValueRecache);
 			for (FComponentTypeID Component : Params.PropertyDefinition->MetaDataTypes)
 			{
 				CopyMask.Set(Component);
@@ -1220,6 +1230,15 @@ void UMovieScenePropertyInstantiatorSystem::FPropertyParameters::MakeOutputCompo
 	else
 	{
 		OutComponentType.Remove(FBuiltInComponentTypes::Get()->Tags.RestoreState);
+	}
+
+	if (PropertyInfo->bNeedsInitialValueRecache)
+	{
+		OutComponentType.Set(FBuiltInComponentTypes::Get()->Tags.NeedsInitialValueRecache);
+	}
+	else
+	{
+		OutComponentType.Remove(FBuiltInComponentTypes::Get()->Tags.NeedsInitialValueRecache);
 	}
 }
 
