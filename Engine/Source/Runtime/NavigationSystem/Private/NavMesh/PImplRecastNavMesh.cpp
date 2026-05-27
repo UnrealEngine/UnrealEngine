@@ -479,6 +479,11 @@ void FPImplRecastNavMesh::ReleaseDetourNavMesh()
 #if RECAST_INTERNAL_DEBUG_DATA
 	DebugDataMap.Empty();
 #endif
+
+	if (NavMeshOwner)
+	{
+		NavMeshOwner->ResetTileStateGrid();
+	}
 }
 
 /**

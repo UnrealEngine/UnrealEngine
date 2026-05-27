@@ -327,6 +327,41 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpTileBuildPrioritie
 			}
 		}
 	));
+
+static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdValidateTileStateGrid(
+	TEXT("ai.debug.nav.ValidateTileStateGrid"),
+	TEXT("Validates the per-tile build-state grid against dtNavMesh::getTileCountAt for all active recast navmeshes. Reports any mismatches."),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+		[](const TArray<FString>& Args, const UWorld* World, FOutputDevice& OutputDevice)
+		{
+			const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+			if (!NavSys)
+			{
+				OutputDevice.Log(ELogVerbosity::Warning, TEXT("Command failed: unable to find the navigation system."));
+				return;
+			}
+
+			for (const ANavigationData* NavData : NavSys->NavDataSet)
+			{
+				const ARecastNavMesh* RecastNavMesh = Cast<ARecastNavMesh>(NavData);
+				if (!RecastNavMesh)
+				{
+					continue;
+				}
+
+				if (!RecastNavMesh->bEnableProgressiveBuild)
+				{
+					OutputDevice.Logf(TEXT("[%s] Progressive build disabled - tile state grid is not maintained."), *RecastNavMesh->GetName());
+					continue;
+				}
+
+				const FNavMeshTileGridExtent& Extent = RecastNavMesh->GetTileGridExtent();
+				OutputDevice.Logf(TEXT("[%s] Validating tile state grid - extent origin=(%d,%d) size=%dx%d (%d tiles)"),
+					*RecastNavMesh->GetName(), Extent.Origin.X, Extent.Origin.Y, Extent.Width, Extent.Height, Extent.Num());
+				RecastNavMesh->ValidateTileStateGrid(OutputDevice);
+			}
+		}
+	));
 #endif // WITH_RECAST && !UE_BUILD_SHIPPING
 
 FVector::FReal ARecastNavMesh::DrawDistanceSq = 0.;
@@ -552,6 +587,7 @@ ARecastNavMesh::ARecastNavMesh(const FObjectInitializer& ObjectInitializer)
 	, TilePoolSize(1024)
 	, AverageLayersPerTile(3)
 	, bMinimizeLinkPoolSize(true)
+	, bEnableProgressiveBuild(false)
 	, MaxVerticalMergeError(INT_MAX) // By default, ignore vertical error
 	, MaxSimplificationError(1.3f)	// from RecastDemo
 	, SimplificationElevationRatio(0.f)	// By default, ignore contour simplification from elevation
@@ -634,6 +670,179 @@ void ARecastNavMesh::DestroyRecastPImpl()
 		RecastNavMeshImpl = NULL;
 	}
 }
+
+ENavMeshTileBuildState ARecastNavMesh::GetTileBuildState(const FIntPoint& Coord) const
+{
+	check(IsInGameThread());
+
+	if (!bEnableProgressiveBuild)
+	{
+		return ENavMeshTileBuildState::Disabled;
+	}
+
+	const int32 Index = TileGridExtent.ToIndex(Coord);
+	if (Index == INDEX_NONE)
+	{
+		return ENavMeshTileBuildState::OutOfExtent;
+	}
+
+	return static_cast<ENavMeshTileBuildState>(TileStateGrid[Index]);
+}
+
+void ARecastNavMesh::SetTileBuildState(const FIntPoint& Coord, ENavMeshTileBuildState State)
+{
+	check(IsInGameThread());
+
+	if (!ensureMsgf(State == ENavMeshTileBuildState::NotBuilt || State == ENavMeshTileBuildState::Built,
+		TEXT("%hs: only NotBuilt/Built are storable; got %d."), __FUNCTION__, static_cast<int32>(State)))
+	{
+		return;
+	}
+
+	if (!bEnableProgressiveBuild)
+	{
+		return;
+	}
+
+	const int32 Index = TileGridExtent.ToIndex(Coord);
+	if (Index != INDEX_NONE)
+	{
+		TileStateGrid[Index] = static_cast<uint8>(State);
+	}
+}
+
+void ARecastNavMesh::UpdateTileStateGridExtent(const FNavMeshTileGridExtent& NewExtent)
+{
+	check(IsInGameThread());
+
+	if (NewExtent == TileGridExtent)
+	{
+		return;
+	}
+
+	const int32 RequestedNum = NewExtent.Num();
+	if (RequestedNum > FNavMeshTileGridExtent::MaxAllowedNum)
+	{
+		UE_LOGF(LogNavigation, Warning,
+			"%hs on %ls: refusing to allocate tile state grid of %d tiles (max %d). Extent origin=(%d,%d) size=%dx%d - check TotalNavBounds and tile size.",
+			__FUNCTION__, *GetName(), RequestedNum, FNavMeshTileGridExtent::MaxAllowedNum,
+			NewExtent.Origin.X, NewExtent.Origin.Y, NewExtent.Width, NewExtent.Height);
+
+		TileGridExtent = FNavMeshTileGridExtent();
+		TileStateGrid.Reset();
+		return;
+	}
+
+	TileGridExtent = NewExtent;
+	TileStateGrid.Reset();
+	TileStateGrid.SetNumZeroed(RequestedNum);
+
+	// Back-fill from the live dtNavMesh - the single source of truth. Handles the load path
+	// (FPImplRecastNavMesh::Serialize adds tiles before the extent exists, so write-through
+	// no-ops there) and any prior cached state we couldn't preserve across an extent change.
+	// Walks the tile pool (O(MaxTiles)) rather than every coord in the extent (O(W*H)) so the
+	// cost stays bounded by tile-pool size regardless of world size.
+	const dtNavMesh* const DetourMesh = GetRecastMesh();
+	if (DetourMesh == nullptr)
+	{
+		return;
+	}
+
+	const int32 MaxTiles = DetourMesh->getMaxTiles();
+	for (int32 i = 0; i < MaxTiles; ++i)
+	{
+		const dtMeshTile* Tile = DetourMesh->getTile(i);
+		if (Tile && Tile->header && Tile->dataSize > 0)
+		{
+			const FIntPoint Coord(Tile->header->x, Tile->header->y);
+			const int32 Index = NewExtent.ToIndex(Coord);
+			if (Index != INDEX_NONE)
+			{
+				TileStateGrid[Index] = static_cast<uint8>(ENavMeshTileBuildState::Built);
+			}
+#if !UE_BUILD_SHIPPING
+			else
+			{
+				UE_LOGF(LogNavigation, Warning,
+					"%hs on %ls: tile (%d,%d) exists in dtNavMesh but falls outside new extent origin=(%d,%d) size=%dx%d; skipping.",
+					__FUNCTION__, *GetName(), Coord.X, Coord.Y,
+					NewExtent.Origin.X, NewExtent.Origin.Y, NewExtent.Width, NewExtent.Height);
+			}
+#endif //!UE_BUILD_SHIPPING
+		}
+	}
+}
+
+void ARecastNavMesh::ResetTileStateGrid()
+{
+	check(IsInGameThread());
+
+	TileGridExtent = FNavMeshTileGridExtent();
+	TileStateGrid.Reset();
+}
+
+#if !UE_BUILD_SHIPPING
+void ARecastNavMesh::ValidateTileStateGrid(FOutputDevice& Out) const
+{
+	check(IsInGameThread());
+
+	const dtNavMesh* const DetourMesh = GetRecastMesh();
+	if (DetourMesh == nullptr)
+	{
+		Out.Logf(TEXT("[%s] %hs: no DetourMesh, skipping validation."), *GetName(), __FUNCTION__);
+		return;
+	}
+
+	// Pass 1: every coord inside the extent must agree with dtNavMesh.
+	int32 InExtentMismatches = 0;
+	for (int32 Y = 0; Y < TileGridExtent.Height; ++Y)
+	{
+		for (int32 X = 0; X < TileGridExtent.Width; ++X)
+		{
+			const FIntPoint Coord(TileGridExtent.Origin.X + X, TileGridExtent.Origin.Y + Y);
+			const ENavMeshTileBuildState Cached = static_cast<ENavMeshTileBuildState>(TileStateGrid[TileGridExtent.ToIndex(Coord)]);
+			const bool bCachedBuilt = (Cached == ENavMeshTileBuildState::Built);
+			const bool bActuallyBuilt = DetourMesh->getTileCountAt(Coord.X, Coord.Y) > 0;
+			if (bCachedBuilt != bActuallyBuilt)
+			{
+				Out.Logf(ELogVerbosity::Warning, TEXT("[%s] %hs: tile (%d,%d) mismatch - cached=%hs, actual=%hs."),
+					*GetName(), __FUNCTION__, Coord.X, Coord.Y,
+					bCachedBuilt ? "Built" : "NotBuilt",
+					bActuallyBuilt ? "Built" : "NotBuilt");
+				++InExtentMismatches;
+			}
+		}
+	}
+
+	// Pass 2: every tile in dtNavMesh must be inside the extent. Tiles outside are ghosts the cache cannot track.
+	// Dedupe by (X,Y) so multi-layer tiles at the same coord don't inflate the count.
+	TSet<FIntPoint> GhostCoords;
+	const int32 MaxTiles = DetourMesh->getMaxTiles();
+	for (int32 i = 0; i < MaxTiles; ++i)
+	{
+		const dtMeshTile* Tile = DetourMesh->getTile(i);
+		if (Tile && Tile->header && Tile->dataSize > 0)
+		{
+			const FIntPoint Coord(Tile->header->x, Tile->header->y);
+			if (!TileGridExtent.Contains(Coord))
+			{
+				bool bAlreadyReported = false;
+				GhostCoords.Add(Coord, &bAlreadyReported);
+				if (!bAlreadyReported)
+				{
+					Out.Logf(ELogVerbosity::Warning,
+						TEXT("[%s] %hs: ghost tile (%d,%d) exists in dtNavMesh but is outside grid extent origin=(%d,%d) size=%dx%d."),
+						*GetName(), __FUNCTION__, Coord.X, Coord.Y,
+						TileGridExtent.Origin.X, TileGridExtent.Origin.Y, TileGridExtent.Width, TileGridExtent.Height);
+				}
+			}
+		}
+	}
+
+	Out.Logf(TEXT("[%s] %hs: %d tiles checked, %d in-extent mismatches, %d ghost coords outside extent."),
+		*GetName(), __FUNCTION__, TileGridExtent.Num(), InExtentMismatches, GhostCoords.Num());
+}
+#endif // !UE_BUILD_SHIPPING
 
 UPrimitiveComponent* ARecastNavMesh::ConstructRenderingComponent() 
 {
