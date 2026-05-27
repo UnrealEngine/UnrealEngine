@@ -1015,7 +1015,10 @@ void SReferenceSkeletonTree::RefreshTreeView(bool IsInitialSetup /*=false*/)
 	{
 		return;
 	}
-	
+
+	TArray<FName> PreviouslySelectedBones;
+	GetSelectedBoneNames(PreviouslySelectedBones);
+
 	TreeView->StoreSparseItemInfos();
 	
 	const FReferenceSkeleton& RefSkeleton = Modifier->GetReferenceSkeleton();
@@ -1138,6 +1141,11 @@ void SReferenceSkeletonTree::RefreshTreeView(bool IsInitialSetup /*=false*/)
 	TreeView->RequestTreeRefresh();
 	
 	TreeView->RestoreSparseItemInfos(AllElements);
+
+	if (!PreviouslySelectedBones.IsEmpty())
+	{
+		SelectItemFromNames(PreviouslySelectedBones);
+	}
 }
 
 void SReferenceSkeletonTree::HandleGetChildrenForTree(
