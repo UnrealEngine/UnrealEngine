@@ -10,7 +10,7 @@
 
 #include "MVVMToolset.generated.h"
 
-/* Information about a conversion function. Note, can either be a function or node. */
+/* Information about a conversion function*/
 USTRUCT(BlueprintType)
 struct FMVVMViewConversionFunctionDescription
 {
@@ -48,138 +48,107 @@ struct FMVVMViewConfig
 	bool bCreateViewWithoutBindings = false;
 };
 
-/*
-	Toolset for authoring ModelViewViewModel (MVVM) data on UMG Widget Blueprints.
-
-	The Model-View-ViewModel pattern decouples a UMG widget's presentation (the View)
-	from the data and logic that drives it (the ViewModel). Bindings wire individual
-	widget properties to ViewModel properties so the UI reflects state changes
-	automatically, optionally routing values through conversion functions when the
-	source and destination types differ, and event bindings forward widget events
-	(multicast delegates) onto the ViewModel.
-
-	This toolset exposes an API to configure WidgetBlueprint's MVVM data:
-	  - Author ViewModel Blueprints derived from UMVVMViewModelBase and add
-	    typed properties to them.
-	  - Discover ViewModels on disk, attach them to a WidgetBlueprint, and list
-	    the ones currently registered on a widget.
-	  - Create, list, and remove property-to-property view bindings between
-	    widgets, ViewModels, and the WidgetBlueprint itself, optionally selecting
-	    a conversion function when types don't match.
-	  - Create event bindings from widget multicast delegates to ViewModel
-	    handlers, and enumerate the events available to bind.
-	  - Repair MVVM state on a WidgetBlueprint by regenerating its binding graphs
-	    to match the stored binding data.
-*/
 UCLASS(BlueprintType, Hidden)
 class UMVVMToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
-public:
-	/*
-	Attempts to fixup MVVM data. If MVVM Generated Blueprint Graphs report compilation errors, 
-	this function attempts to resolve the issue by regenerating the graph to ensure parity with view binding data.
-	@param WidgetBlueprint - WidgetBlueprint to use
-	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	void FixupMVVMData(UWidgetBlueprint* WidgetBlueprint);
-
-	/*
+public:	
+	/* 
 	Creates a new ViewModel asset
-
-	@param ViewModelName - Desired ViewModel asset name.
+		
+	@param ViewModelName - Desired ViewModel asset name. 
 	@param PackagePath - Target path in which the asset should reside
-	@param ParentClass - Class of which the ViewModel should derive. Must derive UMVVMViewModelBase
+	@param ParentClass - Class of which the ViewModel should derive. Must derive UMVVMViewModelBase 
 	@return newly created ViewModel blueprint.
-	*/
+	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static UBlueprint* CreateViewModel(const FString& ViewModelName, const FString& PackagePath, UClass* ParentClass);
 
-	/*
+	/* 
 	Add a property to an existing ViewModel
-
-	@param ViewModel - ViewModel asset to use.
-	@param PropertyName - Desired name of the new property
+		
+	@param ViewModel - ViewModel asset to use. 
+	@param PropertyName - Desired name of the new property 
 	@param PropertyType - Desired type of the new property. Corresponds with PinType
 	@param DefaultValue - If a default property is desired, string representation of the value
 	@return True if property was succesfully added.
-	*/
+	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static bool AddViewModelProperty(UBlueprint* ViewModel, const FString& PropertyName, const FString& PropertyType, const FString& DefaultValue);
 
-	/*
+	/* 
 	List all ViewModel under the search path
-
+		
 	@param SearchPath - Mount point search path for ViewModel assets
 	@return List of ViewModel classes.
-	*/
+	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<UClass*> ListViewModels(const FString& SearchPath);
 
-	/*
+	/* 
 	List all ViewModel on the WidgetBlueprint
-
+		
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@return List of ViewModel classes.
-	*/
+	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<UClass*> ListWidgetViewModels(UWidgetBlueprint* WidgetBlueprint);
 
-	/*
+	/* 
 	Adds a ViewModel to the WidgetBlueprint
-
+		
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param ViewModelClass - ViewModel class to use.
-	*/
+	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static void AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClass* ViewModelClass);
 
-	/*
+	/* 
 	List all view bindings on the WidgetBlueprint
-
+		
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@return List of FMVVMBlueprintViewBinding that describe each available view binding.
-	*/
+	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FMVVMBlueprintViewBinding> ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint);
 
-	/*
+	/* 
 	Removes View Binding on the WidgetBlueprint
-
+		
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@return True if binding was removed.
-	*/
+	*/ 
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static bool RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID);
 
-	/*
-	Creates a View Binding from the SourceProperty to the Destination property.
+	/* 
+	Creates a View Binding from the SourceProperty to the Destination property. 
 	If there is a type mismatch, an existing conversion function will try to be used.
-
+	
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@param SourceContext - Source object that contains the source property.
+	@param SourceContext - Source object that contains the source property. 
 		Can be the following:
 		- UWidget: source property is from a widget in the widget blueprint's widgettree
-		- UClass: source property is from a widget blueprint's ViewModel
+		- UClass: source property is from a widget blueprint's ViewModel 
 		- Null: source property is from the widget blueprint
-	@param SourcePropertyPath - Property to read data from. Contains a dot '.' separated path to the reflected property (path.SubField). Case-sensitive
-	@param DestinationContext - Destination object that contains the destination property.
+	@param SourcePropertyPath - Property to read data from. Contains a dot '.' separated path to the field (path.subfield)
+	@param DestinationContext - Destination object that contains the destination property. 
 		Can be the following:
 		- UWidget: destination property is from a widget in the widget blueprint's widgettree
-		- UClass: destination property is from a widget blueprint's ViewModel
+		- UClass: destination property is from a widget blueprint's ViewModel 
 		- Null: destination property is from the widget blueprint
 	@param DestinationPropertyPath - Property to write data to. Contains a dot '.' separated path to the field (path.subfield)
-	@param ConversionName - Optional parameter, name of a conversion function to use if needed. If none is provided, this will be inferred. See ListConversionFunctions
+	@param ConversionName - Optional parameter, name of a conversion function to use if needed. If none is provided, this will be inferred.
 	@return Valid FGuid if the binding was created
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static FGuid CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName);
 
-	/*
+	/* 
 	List Available Conversion functions for a WidgetBlueprint that bind a Source Property to a Destination Property
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@return the FMVVMViewConversionFunctionDescription for available conversion functions.
+	@return the FMVVMViewConversionFunctionDescription for available conversion functions. 
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FMVVMViewConversionFunctionDescription> ListConversionFunctions(UWidgetBlueprint* WidgetBlueprint);
@@ -203,34 +172,4 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static bool SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
-
-	/*
-	Creates a View Event Binding from the EventProperty to the Destination property.
-
-	@param WidgetBlueprint - WidgetBlueprint to use
-	@param EventContext - Event object that contains the source property.
-		Can be the following:
-		- UWidget: source property is from a widget in the widget blueprint's widgettree
-		- UClass: source property is from a widget blueprint's ViewModel
-		- Null: source property is from the widget blueprint
-	@param EventPropertyPath - Event property to listen to. Contains a dot '.' separated path to the reflected property (path.SubField). Case-sensitive
-	@param DestinationContext - Destination object that contains the destination property.
-		Can be the following:
-		- UWidget: destination property is from a widget in the widget blueprint's widgettree
-		- UClass: destination property is from a widget blueprint's ViewModel
-		- Null: destination property is from the widget blueprint
-	@param DestinationPropertyPath - Property modify when event is triggered. Contains a dot '.' separated path to the field (path.subfield)
-	@return Valid UMVVMBlueprintViewEvent* if the event was created
-	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static UMVVMBlueprintViewEvent* CreateViewEventBinding(UWidgetBlueprint* WidgetBlueprint, UObject* EventContext, const FString& EventPropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath);
-
-	/*
-	List Available Event Properties for a WidgetBlueprint (i.e. a Multicast Delegate)
-	@param WidgetBlueprint - WidgetBlueprint to use
-	@return the FString property path for the event property. 
-	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static TArray<FString> ListWidgetViewEvents(UWidgetBlueprint* WidgetBlueprint);
-
 };
