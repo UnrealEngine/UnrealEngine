@@ -1,19 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/**
- *
- */
-
 #include "DrawDebugHelpers.h"
+#include "Components/LineBatchComponent.h"
+#include "Debug/DebugDrawShapeSink.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
-#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
-#include "Components/LineBatchComponent.h"
-#include "Engine/Canvas.h"
-#include "GameFramework/HUD.h"
+#include "VisualLogger/VisualLoggerDefines.h"
 
 #if ENABLE_DRAW_DEBUG
 
@@ -39,12 +37,72 @@ namespace UE::Private
 	static FAutoConsoleVariableRef CVarEnableDrawDebugHelpers(
 		TEXT("r.EnableDrawDebugHelpers"),
 		bEnableDrawDebugHelpers,
-		TEXT(	"If true, then any 'DrawDebug' helper functions will be enabled.\nIf false, then the 'DrawDebug' helper functions will exit early and any persistent items will be removed.\nThis is only considered when ENABLE_DRAW_DEBUG is true"),
+		TEXT("If true, then any 'DrawDebug' helper functions will be enabled.\nIf false, then the 'DrawDebug' helper functions will exit early and any persistent items will be removed.\nThis is only considered when ENABLE_DRAW_DEBUG is true"),
 		FConsoleVariableDelegate::CreateStatic(&OnEnableDrawDebugHelpersChanged));
 }
 
-// Checks the value of the r.EnableDrawDebugHelpers cvar, and returns early if it is false.
+// Checks the value of the r.EnableDrawDebugHelpers CVar, and returns early if it is false.
 #define RETURN_IF_DEBUG_DRAW_DISABLED		if (!UE::Private::bEnableDrawDebugHelpers) { return; }
+
+namespace UE::Private
+{
+	/**
+	 * Tolerance for the "is this FMatrix uniform-scale" gate in DrawDebugCircle / DrawDebug2DDonut.
+	 * |LenY - LenZ| > UniformScaleTolerance * max(LenY, LenZ) -> caller's TransformMatrix has non-uniform Y/Z scale (ellipse), sink falls through to LineBatcher which can render the ellipse.
+	 */
+	constexpr double UniformScaleTolerance = 0.01;
+
+#if UE_DEBUG_RENDERING_ENABLED
+	/**
+	 * Opt-in fast path: route one-shot non-persistent DrawDebug* calls through UE::DebugDraw::* instead of ULineBatchComponent.
+	 * Default off until the migration's validation gates pass (see DebugDraw doc, Open work item #2).
+	 * Flip default to true once each shape that backs the IDebugDrawShapeSink interface has been audited for visual parity.
+	 */
+	static bool bDrawDebugUseShaderPipeline = false;
+	static FAutoConsoleVariableRef CVarDrawDebugUseShaderPipeline(
+		TEXT("DrawDebugHelpers.UseShaderPipeline"),
+		bDrawDebugUseShaderPipeline,
+		TEXT("If true, one-shot non-persistent DrawDebug* helpers short-circuit into UE::DebugDraw::* (post-tonemap shader pipeline) instead of ULineBatchComponent (pre-PP).\n")
+		TEXT("Persistent / lifetime / dedicated-server / non-rendering-build calls always fall through to the legacy LineBatcher path.\n")
+		TEXT("Default false; flip after each shape's visual parity is validated."),
+		ECVF_Default);
+#endif // UE_DEBUG_RENDERING_ENABLED
+
+	/**
+	 * Resolve the shader-pipeline shape sink if the fast path is eligible, else nullptr.
+	 *
+	 * Returns nullptr (-> caller falls through to LineBatcher) when any of:
+	 *   - UE_DEBUG_RENDERING_ENABLED is 0 (no shader pipeline compiled in),
+	 *   - DrawDebugHelpers.UseShaderPipeline is off,
+	 *   - bPersistentLines / LifeTime > 0 (the fast path is one-shot single-frame only),
+	 *   - World is on a dedicated server (servers broadcast to clients via UE_DRAW_SERVER_DEBUG_ON_EACH_CLIENT and never render locally),
+	 *   - The DebugDraw plugin is not loaded / has not registered yet.
+	 *
+	 * Each DrawDebug* helper calls this once:
+	 *     if (IDebugDrawShapeSink* const Sink = TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime)) { Sink->DrawXxx(...); return; }
+	 *
+	 * Sink lookup is cached behind UE::Debug::TryGetShapeSink (Engine-private FDebugDrawShapeSinkCache + IModularFeatures register/unregister delegates), so the hot path is a plain pointer load after the CVar / persistence / dedicated-server gates.
+	 * Game-thread only: the GEngine->GetNetMode call below is itself GT-only and the cache enforces that contract.
+	 */
+	FORCEINLINE IDebugDrawShapeSink* TryGetShaderPipelineSink(const UWorld* InWorld, const bool bPersistentLines, const float LifeTime)
+	{
+	#if UE_DEBUG_RENDERING_ENABLED
+		if (!bDrawDebugUseShaderPipeline || bPersistentLines || LifeTime > 0.f)
+		{
+			return nullptr;
+		}
+
+		if (GEngine == nullptr || GEngine->GetNetMode(InWorld) == NM_DedicatedServer)
+		{
+			return nullptr;
+		}
+
+		return UE::Debug::TryGetShapeSink();
+	#else
+		return nullptr;
+	#endif
+	}
+}
 
 #if WITH_EDITOR
 
@@ -147,10 +205,16 @@ static float GetDebugLineLifeTime(ULineBatchComponent* LineBatcher, float LifeTi
 void DrawDebugLine(const UWorld* InWorld, FVector const& LineStart, FVector const& LineEnd, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawLine(LineStart, LineEnd, Color, Thickness, DepthPriority);
+		return;
+	}
+
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			float const LineLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -166,10 +230,16 @@ void DrawDebugLine(const UWorld* InWorld, FVector const& LineStart, FVector cons
 void DrawDebugPoint(const UWorld* InWorld, FVector const& Position, float Size, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawPoint(Position, Color, Size, DepthPriority);
+		return;
+	}
+
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			const float PointLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -185,18 +255,29 @@ void DrawDebugPoint(const UWorld* InWorld, FVector const& Position, float Size, 
 void DrawDebugDirectionalArrow(const UWorld* InWorld, FVector const& LineStart, FVector const& LineEnd, float ArrowSize, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (ArrowSize <= 0)
+	{
+		ArrowSize = 10.f;
+	}
+
+	// Thickness == 0 routes through the sink; the sink's contract is hairline-only (shared with UE_VLOG_ARROW).
+	// Thick-shaft arrows stay on the LineBatcher path for shaft-thickness parity.
+	if (Thickness <= 0.f)
+	{
+		if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+		{
+			Sink->DrawArrow(LineStart, LineEnd, ArrowSize, Color, DepthPriority);
+			return;
+		}
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			float const LineLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
-			if (ArrowSize <= 0)
-			{
-				ArrowSize = 10.f;
-			}
-			
 			LineBatcher->DrawDirectionalArrow(LineStart, LineEnd, ArrowSize, Color, LineLifeTime, DepthPriority, Thickness);
 		}
 	}
@@ -209,11 +290,17 @@ void DrawDebugDirectionalArrow(const UWorld* InWorld, FVector const& LineStart, 
 void DrawDebugBox(const UWorld* InWorld, FVector const& Center, FVector const& Box, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawBox(Center, Box, FQuat::Identity, Color, Thickness, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			const float BoxLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -229,11 +316,17 @@ void DrawDebugBox(const UWorld* InWorld, FVector const& Center, FVector const& B
 void DrawDebugBox(const UWorld* InWorld, FVector const& Center, FVector const& Box, const FQuat& Rotation, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawBox(Center, Box, Rotation, Color, Thickness, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			float const BoxLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -250,7 +343,13 @@ void DrawDebugBox(const UWorld* InWorld, FVector const& Center, FVector const& B
 void DrawDebugMesh(const UWorld* InWorld, TArray<FVector> const& Verts, TArray<int32> const& Indices, FColor const& Color, bool bPersistent, float LifeTime, uint8 DepthPriority)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
+	{
+		Sink->DrawMesh(Verts, Indices, Color, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
@@ -269,7 +368,21 @@ void DrawDebugMesh(const UWorld* InWorld, TArray<FVector> const& Verts, TArray<i
 void DrawDebugSolidBox(const UWorld* InWorld, FBox const& Box, FColor const& Color, const FTransform& Transform, bool bPersistent, float LifeTime, uint8 DepthPriority)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
+	{
+		const FVector LocalCenter = Box.GetCenter();
+		const FVector LocalExtent = Box.GetExtent();
+		const FVector Scale = Transform.GetScale3D();
+		const FVector WorldCenter = Transform.TransformPosition(LocalCenter);
+		const FVector WorldExtent(
+			LocalExtent.X * FMath::Abs(Scale.X),
+			LocalExtent.Y * FMath::Abs(Scale.Y),
+			LocalExtent.Z * FMath::Abs(Scale.Z));
+		Sink->DrawSolidBox(WorldCenter, WorldExtent, Transform.GetRotation(), Color, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
@@ -288,7 +401,13 @@ void DrawDebugSolidBox(const UWorld* InWorld, FBox const& Box, FColor const& Col
 void DrawDebugSolidBox(const UWorld* InWorld, FVector const& Center, FVector const& Extent, FColor const& Color, bool bPersistent, float LifeTime, uint8 DepthPriority)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
+	{
+		Sink->DrawSolidBox(Center, Extent, FQuat::Identity, Color, DepthPriority);
+		return;
+	}
+
 	// No Rotation, so just use identity transform and build the box in the right place!
 	FBox Box = FBox::BuildAABB(Center, Extent);
 
@@ -298,7 +417,13 @@ void DrawDebugSolidBox(const UWorld* InWorld, FVector const& Center, FVector con
 void DrawDebugSolidBox(const UWorld* InWorld, FVector const& Center, FVector const& Extent, FQuat const& Rotation, FColor const& Color, bool bPersistent, float LifeTime, uint8 DepthPriority)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistent, LifeTime))
+	{
+		Sink->DrawSolidBox(Center, Extent, Rotation, Color, DepthPriority);
+		return;
+	}
+
 	FTransform Transform(Rotation, Center, FVector(1.0f, 1.0f, 1.0f));	// Build transform from Rotation, Center with uniform scale of 1.0.
 	FBox Box = FBox::BuildAABB(FVector::ZeroVector, Extent);	// The Transform handles the Center location, so this box needs to be centered on origin.
 
@@ -354,7 +479,13 @@ ENGINE_API void DrawDebugSolidPlane(const UWorld* InWorld, FPlane const& P, FVec
 void DrawDebugCoordinateSystem(const UWorld* InWorld, FVector const& AxisLoc, FRotator const& AxisRot, float Scale, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawCoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
@@ -363,7 +494,7 @@ void DrawDebugCoordinateSystem(const UWorld* InWorld, FVector const& AxisLoc, FR
 		FVector const Y = R.GetScaledAxis( EAxis::Y );
 		FVector const Z = R.GetScaledAxis( EAxis::Z );
 
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			const float LineLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -381,7 +512,24 @@ void DrawDebugCoordinateSystem(const UWorld* InWorld, FVector const& AxisLoc, FR
 ENGINE_API void DrawDebugCrosshairs(const UWorld* InWorld, FVector const& AxisLoc, FRotator const& AxisRot, float Scale, const FColor& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		// Three orthogonal hairlines spanning the rotated +/-0.5*Scale axes; batched into a single Sink->DrawLines call since the sink has no dedicated Crosshairs primitive.
+		const FRotationMatrix R(AxisRot);
+		const FVector X = 0.5f * R.GetScaledAxis(EAxis::X);
+		const FVector Y = 0.5f * R.GetScaledAxis(EAxis::Y);
+		const FVector Z = 0.5f * R.GetScaledAxis(EAxis::Z);
+		const IDebugDrawShapeSink::FLineSegment Segments[] =
+		{
+			{AxisLoc - X*Scale, AxisLoc + X*Scale, Color, 0.f, DepthPriority},
+			{AxisLoc - Y*Scale, AxisLoc + Y*Scale, Color, 0.f, DepthPriority},
+			{AxisLoc - Z*Scale, AxisLoc + Z*Scale, Color, 0.f, DepthPriority},
+		};
+		Sink->DrawLines(Segments);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
@@ -390,7 +538,7 @@ ENGINE_API void DrawDebugCrosshairs(const UWorld* InWorld, FVector const& AxisLo
 		FVector const Y = 0.5f * R.GetScaledAxis(EAxis::Y);
 		FVector const Z = 0.5f * R.GetScaledAxis(EAxis::Z);
 
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			const float LineLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -440,7 +588,40 @@ static void InternalDrawDebugCircle(const UWorld* InWorld, const FMatrix& Transf
 void DrawDebugCircle(const UWorld* InWorld, const FMatrix& TransformMatrix, double Radius, int32 Segments, const FColor& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness, bool bDrawAxis)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		const FVector AxisY = TransformMatrix.GetScaledAxis(EAxis::Y);
+		const FVector AxisZ = TransformMatrix.GetScaledAxis(EAxis::Z);
+		const double LenY = AxisY.Length();
+		const double LenZ = AxisZ.Length();
+
+		// Decompose the matrix to (Center, UpAxis, EffectiveRadius) for the scalar-radius sink primitive.
+		// The LineBatcher path traces vertices on Center + Radius * (AxisY*cos + AxisZ*sin), so non-uniform Y/Z scales draw an ellipse;
+		// the sink can't represent that, so the fast path is gated on near-uniform |AxisY| / |AxisZ| and falls through otherwise.
+		// Uniform-scale gate: reject ellipses (|LenY - LenZ| / max > 1%) and degenerate axes.
+		if (LenY > UE_KINDA_SMALL_NUMBER && LenZ > UE_KINDA_SMALL_NUMBER
+			&& FMath::Abs(LenY - LenZ) <= UE::Private::UniformScaleTolerance * FMath::Max(LenY, LenZ))
+		{
+			const FVector Center = TransformMatrix.GetOrigin();
+			// Normal to the circle plane; sign is irrelevant to the rendered ring.
+			const FVector UpAxis = FVector::CrossProduct(AxisY, AxisZ).GetSafeNormal();
+			const float EffectiveRadius = static_cast<float>(Radius * LenY);
+			Sink->DrawCircle(Center, UpAxis, EffectiveRadius, Segments, Color, Thickness, DepthPriority);
+			if (bDrawAxis)
+			{
+				// Diametral cross-lines along the in-plane axes at the rim's Thickness; batched into one Sink->DrawLines call.
+				const IDebugDrawShapeSink::FLineSegment AxisLines[] =
+				{
+					{Center - Radius * AxisY, Center + Radius * AxisY, Color, Thickness, DepthPriority},
+					{Center - Radius * AxisZ, Center + Radius * AxisZ, Color, Thickness, DepthPriority},
+				};
+				Sink->DrawLines(AxisLines);
+			}
+			return;
+		}
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
@@ -497,7 +678,36 @@ void DrawDebugCircle(const UWorld* InWorld, FVector Center, double Radius, int32
 void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radius, const FVector& Direction, float AngleWidth, int32 Segments, const FColor& Color, bool PersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, PersistentLines, LifeTime))
+	{
+		// N-segment polyline; sink has no arc primitive so segments are batched into a single Sink->DrawLines call.
+		// Need at least 4 segments
+		int32 SegmentCount = FMath::Max(Segments, 4);
+		const float AngleStep = AngleWidth / static_cast<float>(SegmentCount) * 2.f;
+
+		FVector AxisY, AxisZ;
+		FVector DirectionNorm = Direction.GetSafeNormal();
+		DirectionNorm.FindBestAxisVectors(AxisZ, AxisY);
+
+		// Sign convention (AxisY * -Sin + DirectionNorm * Cos) matches the legacy LineBatcher path below verbatim.
+		// The FQuat overload uses a different basis (AxisX * Cos + AxisY * Sin) and parameterizes a different plane - not equivalent to this one.
+		// Not yet exercised by DebugDrawValidationComponent; add a helper row before flipping DrawDebugHelpers.UseShaderPipeline default to true.
+		TArray<IDebugDrawShapeSink::FLineSegment, TInlineAllocator<16>> ArcSegments;
+		ArcSegments.Reserve(SegmentCount);
+		float Angle = -AngleWidth;
+		FVector PrevVertex = Center + Radius * (AxisY * -FMath::Sin(Angle) + DirectionNorm * FMath::Cos(Angle));
+		while (SegmentCount--)
+		{
+			Angle += AngleStep;
+			const FVector NextVertex = Center + Radius * (AxisY * -FMath::Sin(Angle) + DirectionNorm * FMath::Cos(Angle));
+			ArcSegments.Add({PrevVertex, NextVertex, Color, Thickness, DepthPriority});
+			PrevVertex = NextVertex;
+		}
+		Sink->DrawLines(ArcSegments);
+		return;
+	}
+
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, PersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
@@ -537,7 +747,29 @@ void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radi
 void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radius, const FQuat& Rotation, float AngleWidth, int32 Segments, const FColor& Color, bool PersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, PersistentLines, LifeTime))
+	{
+		// N-segment polyline using the rotation basis (X = forward, Y = right). Sink has no arc primitive so segments are batched into a single Sink->DrawLines call.
+		int32 SegmentCount = FMath::Max(Segments, 4);
+		const float AngleStep = AngleWidth / static_cast<float>(SegmentCount) * 2.f;
+		const FVector AxisX = Rotation.Vector();
+		const FVector AxisY = Rotation.GetAxisY();
+		TArray<IDebugDrawShapeSink::FLineSegment, TInlineAllocator<16>> ArcSegments;
+		ArcSegments.Reserve(SegmentCount);
+		float Angle = -AngleWidth;
+		FVector PrevVertex = Center + Radius * (AxisX * FMath::Cos(Angle) + AxisY * FMath::Sin(Angle));
+		while (SegmentCount--)
+		{
+			Angle += AngleStep;
+			const FVector NextVertex = Center + Radius * (AxisX * FMath::Cos(Angle) + AxisY * FMath::Sin(Angle));
+			ArcSegments.Add({PrevVertex, NextVertex, Color, Thickness, DepthPriority});
+			PrevVertex = NextVertex;
+		}
+		Sink->DrawLines(ArcSegments);
+		return;
+	}
+
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, PersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
@@ -554,9 +786,9 @@ void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radi
 			TArray<FBatchedLine> Lines;
 			Lines.Reserve(Segments);
 			float Angle = -AngleWidth;
-			
+
 			FVector PrevVertex = Center + Radius * (AxisX * FMath::Cos(Angle) + AxisY * FMath::Sin(Angle));
-			
+
 			while (Segments--)
 			{
 				Angle += AngleStep;
@@ -577,7 +809,39 @@ void DrawDebugCircleArc(const UWorld* InWorld, const FVector& Center, float Radi
 void DrawDebug2DDonut(const UWorld* InWorld, const FMatrix& TransformMatrix, float InnerRadius, float OuterRadius, int32 Segments, const FColor& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		// Two concentric rings + 4 radial connectors. Same uniform-scale gate as DrawDebugCircle
+		// (the scalar-radius sink primitive cannot represent an elliptical ring when |AxisY| != |AxisZ|).
+		const FVector AxisY = TransformMatrix.GetScaledAxis(EAxis::Y);
+		const FVector AxisZ = TransformMatrix.GetScaledAxis(EAxis::Z);
+		const double LenY = AxisY.Length();
+		const double LenZ = AxisZ.Length();
+		if (LenY > UE_KINDA_SMALL_NUMBER && LenZ > UE_KINDA_SMALL_NUMBER
+			&& FMath::Abs(LenY - LenZ) <= UE::Private::UniformScaleTolerance * FMath::Max(LenY, LenZ))
+		{
+			const FVector Center = TransformMatrix.GetOrigin();
+			const FVector UpAxis = FVector::CrossProduct(AxisY, AxisZ).GetSafeNormal();
+			// Match the LineBatcher path's segment clamp so the two rendering paths produce the same vertex count.
+			const int32 RingSegments = FMath::Max((Segments - 4) / 2, 4);
+			const float InnerEffectiveRadius = static_cast<float>(InnerRadius * LenY);
+			const float OuterEffectiveRadius = static_cast<float>(OuterRadius * LenY);
+			Sink->DrawCircle(Center, UpAxis, InnerEffectiveRadius, RingSegments, Color, Thickness, DepthPriority);
+			Sink->DrawCircle(Center, UpAxis, OuterEffectiveRadius, RingSegments, Color, Thickness, DepthPriority);
+			// Four radial connectors batched into one Sink->DrawLines call.
+			const IDebugDrawShapeSink::FLineSegment RadialLines[] =
+			{
+				{Center - OuterRadius * AxisY, Center - InnerRadius * AxisY, Color, Thickness, DepthPriority},
+				{Center + OuterRadius * AxisY, Center + InnerRadius * AxisY, Color, Thickness, DepthPriority},
+				{Center - OuterRadius * AxisZ, Center - InnerRadius * AxisZ, Color, Thickness, DepthPriority},
+				{Center + OuterRadius * AxisZ, Center + InnerRadius * AxisZ, Color, Thickness, DepthPriority},
+			};
+			Sink->DrawLines(RadialLines);
+			return;
+		}
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
@@ -612,11 +876,17 @@ void DrawDebug2DDonut(const UWorld* InWorld, const FMatrix& TransformMatrix, flo
 void DrawDebugSphere(const UWorld* InWorld, FVector const& Center, float Radius, int32 Segments, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawSphere(Center, Radius, Segments, Color, Thickness, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			const float SphereLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -632,11 +902,17 @@ void DrawDebugSphere(const UWorld* InWorld, FVector const& Center, float Radius,
 void DrawDebugCylinder(const UWorld* InWorld, FVector const& Start, FVector const& End, float Radius, int32 Segments, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawCylinder(Start, End, Radius, Segments, Color, Thickness, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			const float CylinderLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -653,10 +929,68 @@ void DrawDebugCylinder(const UWorld* InWorld, FVector const& Start, FVector cons
 void DrawDebugAltCone(const UWorld* InWorld, FVector const& Origin, FRotator const& Rotation, float Length, float AngleWidth, float AngleHeight, FColor const& DrawColor, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		// AltCone is a 20-line sparse rect-pyramid (4 corners + 4 frame + 4 mid-axes + 8 inbetweens).
+		// Built into a single TArray and dispatched via Sink->DrawLines so the 20 segments share one virtual call.
+		const FRotationMatrix RM(Rotation);
+		const FVector AxisX = RM.GetScaledAxis(EAxis::X);
+		const FVector AxisY = RM.GetScaledAxis(EAxis::Y);
+		const FVector AxisZ = RM.GetScaledAxis(EAxis::Z);
+		const FVector EndPoint = Origin + AxisX * Length;
+		const FVector Up = FMath::Tan(AngleHeight * 0.5f) * AxisZ * Length;
+		const FVector Right = FMath::Tan(AngleWidth * 0.5f) * AxisY * Length;
+		const FVector HalfUp = Up * 0.5f;
+		const FVector HalfRight = Right * 0.5f;
+
+		const FVector A = EndPoint + Up - Right;
+		const FVector B = EndPoint + Up + Right;
+		const FVector C = EndPoint - Up + Right;
+		const FVector D = EndPoint - Up - Right;
+
+		TArray<IDebugDrawShapeSink::FLineSegment, TInlineAllocator<20>> Segments;
+		Segments.Reserve(20);
+		auto Emit = [&Segments, &DrawColor, Thickness, DepthPriority](const FVector& Start, const FVector& End)
+		{
+			Segments.Add({Start, End, DrawColor, Thickness, DepthPriority});
+		};
+
+		// Corners
+		Emit(Origin, A);
+		Emit(Origin, B);
+		Emit(Origin, C);
+		Emit(Origin, D);
+
+		// Furthermost plane / frame
+		Emit(A, B);
+		Emit(B, C);
+		Emit(C, D);
+		Emit(D, A);
+
+		// Mid points
+		Emit(Origin, EndPoint + Up);
+		Emit(Origin, EndPoint - Up);
+		Emit(Origin, EndPoint + Right);
+		Emit(Origin, EndPoint - Right);
+
+		// Inbetweens
+		Emit(Origin, EndPoint + Up - HalfRight);
+		Emit(Origin, EndPoint + Up + HalfRight);
+		Emit(Origin, EndPoint - Up - HalfRight);
+		Emit(Origin, EndPoint - Up + HalfRight);
+		Emit(Origin, EndPoint + Right - HalfUp);
+		Emit(Origin, EndPoint + Right + HalfUp);
+		Emit(Origin, EndPoint - Right - HalfUp);
+		Emit(Origin, EndPoint - Right + HalfUp);
+
+		Sink->DrawLines(Segments);
+		return;
+	}
+
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			FRotationMatrix const RM(Rotation);
@@ -723,11 +1057,17 @@ void DrawDebugAltCone(const UWorld* InWorld, FVector const& Origin, FRotator con
 void DrawDebugCone(const UWorld* InWorld, FVector const& Origin, FVector const& Direction, float Length, float AngleWidth, float AngleHeight, int32 NumSides, FColor const& DrawColor, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawCone(Origin, Direction, Length, AngleWidth, AngleHeight, NumSides, DrawColor, Thickness, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
-		// this means foreground lines can't be persistent 
+		// this means foreground lines can't be persistent
 		if (ULineBatchComponent* const LineBatcher = GetDebugLineBatcher(InWorld, bPersistentLines, LifeTime, (DepthPriority == SDPG_Foreground)))
 		{
 			float const ConeLifeTime = GetDebugLineLifeTime(LineBatcher, LifeTime, bPersistentLines);
@@ -848,7 +1188,13 @@ void DrawCircle(const UWorld* InWorld, const FVector& Base, const FVector& X, co
 void DrawDebugCapsule(const UWorld* InWorld, FVector const& Center, float HalfHeight, float Radius, const FQuat& Rotation, FColor const& Color, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
-	
+
+	if (IDebugDrawShapeSink* const Sink = UE::Private::TryGetShaderPipelineSink(InWorld, bPersistentLines, LifeTime))
+	{
+		Sink->DrawCapsule(Center, HalfHeight, Radius, Rotation, Color, Thickness, DepthPriority);
+		return;
+	}
+
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
 	{
@@ -869,8 +1215,8 @@ void DrawDebugCamera(const UWorld* InWorld, FVector const& Location, FRotator co
 {
 	RETURN_IF_DEBUG_DRAW_DISABLED;
 	
-	static float BaseScale = 4.f;
-	static FVector BaseProportions(2.f, 1.f, 1.5f);
+	static constexpr float BaseScale = 4.f;
+	static const FVector BaseProportions(2.f, 1.f, 1.5f);
 
 	// no debug line drawing on dedicated server
 	if (GEngine->GetNetMode(InWorld) != NM_DedicatedServer)
@@ -883,7 +1229,7 @@ void DrawDebugCamera(const UWorld* InWorld, FVector const& Location, FRotator co
 		FRotationTranslationMatrix Axes(Rotation, Location);
 		FVector XAxis = Axes.GetScaledAxis( EAxis::X );
 		FVector YAxis = Axes.GetScaledAxis( EAxis::Y );
-		FVector ZAxis = Axes.GetScaledAxis( EAxis::Z ); 
+		FVector ZAxis = Axes.GetScaledAxis( EAxis::Z );
 
 		FVector LensPoint = Location + XAxis * Extents.X;
 		float LensSize = BaseProportions.Z * Scale * BaseScale;
