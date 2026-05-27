@@ -739,30 +739,79 @@ namespace UE::MeshVertexAttributePaintToolBase
 		]
 		.ValueContent()
 		[
-			SNew(SSpinBox<float>)
-			.MinValue_Lambda([this]() { return Tool.IsValid() ? (Tool->GetBrushMinRadius()) : MinBrushRadius; })
-			.MaxSliderValue_Lambda([this]() { return Tool.IsValid() ? (Tool->GetBrushMaxRadius()) : MaxBrushRadius; })
-			.SupportDynamicSliderMaxValue(true)
-			.Value_Lambda([this]() { return (Tool.IsValid()) ? Tool->GetCurrentBrushRadius() : MaxBrushRadius; })
-			.OnValueChanged_Lambda([this](float NewValue)
-				{
-					if (Tool.IsValid())
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(2.f)
+			.FillWidth(1.0f)
+			[
+				SNew(SSpinBox<float>)
+				.MinValue_Lambda([this]() { return Tool.IsValid() ? (Tool->GetBrushMinRadius()) : MinBrushRadius; })
+				.MaxSliderValue_Lambda([this]() { return Tool.IsValid() ? (Tool->GetBrushMaxRadius()) : MaxBrushRadius; })
+				.SupportDynamicSliderMaxValue(true)
+				.Value_Lambda([this]() { return (Tool.IsValid()) ? Tool->GetCurrentBrushRadius() : MaxBrushRadius; })
+				.OnValueChanged_Lambda([this](float NewValue)
 					{
-						Tool->SetBrushRadius(NewValue);
-					}
-				})
-			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
-				{
-					// Save radius so the next brush mode picks it up
-					if (ToolProperties.IsValid())
+						if (Tool.IsValid())
+						{
+							Tool->SetBrushRadius(NewValue);
+						}
+					})
+				.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
 					{
+						// Save radius so the next brush mode picks it up
+						if (ToolProperties.IsValid())
+						{
+							ToolProperties->SaveConfig();
+						}
+						if (Tool.IsValid())
+						{
+							Tool->SetFocusInViewport();
+						}
+					})
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(2.f)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+				.IsChecked_Lambda([ToolProperties = ToolProperties]() -> ECheckBoxState
+					{
+						const bool bSync = ToolProperties.IsValid() && ToolProperties->bSyncBrushRadiusAcrossModes;
+						return bSync ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([Tool = Tool, ToolProperties = ToolProperties](const ECheckBoxState NewState)
+					{
+						if (!ToolProperties.IsValid()) return;
+						const bool bNewSync = (NewState == ECheckBoxState::Checked);
+						ToolProperties->bSyncBrushRadiusAcrossModes = bNewSync;
+						// Snap-on-enable: when re-linking, push the current size to every per-mode config
+						// so toggling on never silently drops the active value.
+						if (bNewSync && Tool.IsValid())
+						{
+							ToolProperties->SetSharedBrushSize(Tool->GetBrushAdaptiveSize());
+						}
 						ToolProperties->SaveConfig();
-					}
-					if (Tool.IsValid())
-					{
-						Tool->SetFocusInViewport();
-					}
-				})
+						if (Tool.IsValid())
+						{
+							Tool->SetFocusInViewport();
+						}
+					})
+				.Padding(2.0f)
+				.ToolTipText(LOCTEXT("SyncBrushRadiusTooltip",
+					"When linked, the brush radius is shared across all brush modes. "
+					"When unlinked, each mode remembers its own radius."))
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.Image_Lambda([ToolProperties = ToolProperties]()
+						{
+							const bool bSync = ToolProperties.IsValid() && ToolProperties->bSyncBrushRadiusAcrossModes;
+							return FAppStyle::GetBrush(bSync ? "Icons.Link" : "Icons.Unlink");
+						})
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
 		];
 	}
 

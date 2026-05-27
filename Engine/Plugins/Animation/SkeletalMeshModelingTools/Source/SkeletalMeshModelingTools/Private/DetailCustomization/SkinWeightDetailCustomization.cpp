@@ -322,33 +322,88 @@ void FSkinWeightDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuil
 	]
 	.ValueContent()
 	[
-		SNew(SSpinBox<float>)
-		.MinValue(0.01f)
-		.MaxSliderValue(20.f)
-		.Value(10.0f)
-		.SupportDynamicSliderMaxValue(true)
-		.Value_Lambda([this]()
-		{
-			return ToolSettings.IsValid() ? ToolSettings->GetBrushConfig().Radius : 20.f;
-		})
-		.OnValueChanged_Lambda([this](float NewValue)
-		{
-			if (ToolSettings.IsValid())
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.Padding(2.f)
+		.FillWidth(1.0f)
+		[
+			SNew(SSpinBox<float>)
+			.MinValue(0.01f)
+			.MaxSliderValue(20.f)
+			.Value(10.0f)
+			.SupportDynamicSliderMaxValue(true)
+			.Value_Lambda([this]()
 			{
-				// Radius is shared across all brush modes; propagate to every per-mode config.
-				ToolSettings->BrushRadius = NewValue;
-				ToolSettings->SetSharedRadius(NewValue);
-				FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushRadius)));
-				ToolSettings->PostEditChangeProperty(PropertyChangedEvent);
-			}
-		})
-		.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
-		{
-			if (ToolSettings.IsValid())
+				return ToolSettings.IsValid() ? ToolSettings->GetBrushConfig().Radius : 20.f;
+			})
+			.OnValueChanged_Lambda([this](float NewValue)
 			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings->BrushRadius = NewValue;
+					// Honour the user's Sync toggle: lockstep across modes when on,
+					// per-mode save when off. OnPropertyModified will also see this via
+					// PostEditChangeProperty and applies the same gate; the explicit write
+					// here keeps the live slider responsive without depending on that round-trip.
+					if (ToolSettings->bSyncBrushRadiusAcrossModes)
+					{
+						ToolSettings->SetSharedRadius(NewValue);
+					}
+					else
+					{
+						ToolSettings->GetBrushConfig().Radius = NewValue;
+					}
+					FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushRadius)));
+					ToolSettings->PostEditChangeProperty(PropertyChangedEvent);
+				}
+			})
+			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
+			{
+				if (ToolSettings.IsValid())
+				{
+					ToolSettings->SaveConfig();
+				}
+			})
+		]
+		+ SHorizontalBox::Slot()
+		.Padding(2.f)
+		.AutoWidth()
+		[
+			SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+			.IsChecked_Lambda([this]() -> ECheckBoxState
+			{
+				const bool bSync = ToolSettings.IsValid() && ToolSettings->bSyncBrushRadiusAcrossModes;
+				return bSync ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
+			{
+				if (!ToolSettings.IsValid()) return;
+				const bool bNewSync = (NewState == ECheckBoxState::Checked);
+				ToolSettings->bSyncBrushRadiusAcrossModes = bNewSync;
+				// Snap-on-enable: when re-linking, push the live radius to every per-mode config
+				// so toggling on never silently drops the active value.
+				if (bNewSync)
+				{
+					ToolSettings->SetSharedRadius(ToolSettings->BrushRadius);
+				}
 				ToolSettings->SaveConfig();
-			}
-		})
+			})
+			.Padding(2.0f)
+			.ToolTipText(LOCTEXT("SyncBrushRadiusTooltip",
+				"When linked, the brush radius is shared across all brush modes. "
+				"When unlinked, each mode remembers its own radius."))
+			.HAlign(HAlign_Center)
+			[
+				SNew(SImage)
+				.Image_Lambda([this]()
+				{
+					const bool bSync = ToolSettings.IsValid() && ToolSettings->bSyncBrushRadiusAcrossModes;
+					return FAppStyle::GetBrush(bSync ? "Icons.Link" : "Icons.Unlink");
+				})
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		]
 	];
 
 	BrushCategory.AddCustomRow(LOCTEXT("BrushStrengthCategory", "Brush Strength"), false)

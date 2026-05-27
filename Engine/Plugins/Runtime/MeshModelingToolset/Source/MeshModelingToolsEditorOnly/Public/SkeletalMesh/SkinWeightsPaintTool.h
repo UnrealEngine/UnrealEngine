@@ -553,6 +553,9 @@ public:
 	UE_API void SetSharedRadius(float InRadius);
 	UE_API void SetSharedFalloffMode(EWeightBrushFalloffMode InFalloffMode);
 
+	UPROPERTY(config)
+	bool bSyncBrushRadiusAcrossModes = true;
+
 	UPROPERTY(EditAnywhere, Category = SkinWeightLayer, meta = (DisplayName = "Active Profile", GetOptions = GetTargetSkinWeightProfilesFunc))
 	FName SkinWeightProfileOption = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
 	

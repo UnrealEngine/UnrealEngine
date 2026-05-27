@@ -382,7 +382,14 @@ public:
 	const FMeshVertexAttributePaintToolBrushConfig& GetBrushConfig(EMeshVertexAttributePaintToolEditOperation BrushMode) const;
 	void SetBrushConfig(EMeshVertexAttributePaintToolEditOperation BrushMode, const FMeshVertexAttributePaintToolBrushConfig& BrushConfig);
 
-	// Brush size should be same across modes
+	// When true (default), the brush radius is shared across all brush modes — every per-mode
+	// SetBrushRadius / SaveBrushConfig propagates the new size to every BrushConfig* via
+	// SetSharedBrushSize. When false, each mode remembers its own radius and a mode switch
+	// (via LoadBrushConfig) pulls that mode's saved size. The UI toggle next to the radius
+	// slider drives this and snap-canonicalises all configs to the current size on re-enable.
+	UPROPERTY(config)
+	bool bSyncBrushRadiusAcrossModes = true;
+
 	void SetSharedBrushSize(float NewBrushSize)
 	{
 		BrushConfigAdd.BrushSize      = NewBrushSize;

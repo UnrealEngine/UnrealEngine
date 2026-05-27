@@ -703,12 +703,13 @@ void USkinWeightsPaintToolProperties::RestoreProperties(UInteractiveTool* Restor
 		SaveConfig();
 	}
 
-	// Force Radius and FalloffMode into sync across every per-mode config. Old configs may
-	// have stored different per-mode values; from here on the shared-write helpers keep them
-	// in lockstep, but we still need to canonicalise the initial state. Use the currently
-	// active mode's values so the user sees what they last had on screen.
+	// FalloffMode is always shared across every per-mode config. Radius is shared only when
+	// the user has the Sync toggle on; with it off, each mode's stored radius is honoured.
 	const FSkinWeightBrushConfig& Active = GetBrushConfig();
-	SetSharedRadius(Active.Radius);
+	if (bSyncBrushRadiusAcrossModes)
+	{
+		SetSharedRadius(Active.Radius);
+	}
 	SetSharedFalloffMode(Active.FalloffMode);
 }
 
@@ -5614,8 +5615,15 @@ void USkinWeightsPaintTool::OnPropertyModified(UObject* ModifiedObject, FPropert
 		}
 		else if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushRadius))
 		{
-			// Radius is shared across all brush modes — propagate to every per-mode config.
-			WeightToolProperties->SetSharedRadius(WeightToolProperties->BrushRadius);
+			// Honour the user's Sync toggle: lockstep across modes when on, per-mode save when off.
+			if (WeightToolProperties->bSyncBrushRadiusAcrossModes)
+			{
+				WeightToolProperties->SetSharedRadius(WeightToolProperties->BrushRadius);
+			}
+			else
+			{
+				WeightToolProperties->GetBrushConfig().Radius = WeightToolProperties->BrushRadius;
+			}
 		}
 		else if (ModifiedProperty->GetName() == GET_MEMBER_NAME_STRING_CHECKED(USkinWeightsPaintToolProperties, BrushFalloffAmount))
 		{
