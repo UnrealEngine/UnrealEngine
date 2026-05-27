@@ -3475,6 +3475,7 @@ private:
 			const FDispatchList& DispatchList,
 			const FViewInfo& ViewInfo,
 			const FIntRect& ViewRect,
+			const FIntRect& ScissorRect,
 			const ERasterHardwarePath HardwarePath,
 			uint32 InRenderFlags,
 			int32 PSOCollectorIndex,
@@ -3492,6 +3493,7 @@ private:
 
 				RHICmdList.BeginRenderPass(RPInfo, TEXT("HW Rasterize"));
 				RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, FMath::Min(ViewRect.Max.X, 32767), FMath::Min(ViewRect.Max.Y, 32767), 1.0f);
+				RHICmdList.SetScissorRect(true, ScissorRect.Min.X, ScissorRect.Min.Y, ScissorRect.Max.X, ScissorRect.Max.Y);
 				RHICmdList.SetStreamSource(0, nullptr, 0);
 
 				EPrimitiveType PrimitiveType = (HardwarePath == ERasterHardwarePath::PrimitiveShader) ? PT_PointList : PT_TriangleList;
@@ -3709,6 +3711,7 @@ private:
 					}
 				}
 
+				RHICmdList.SetScissorRect(false, 0, 0, 0, 0);
 				RHICmdList.EndRenderPass();
 			}
 		}
@@ -3912,6 +3915,7 @@ private:
 	uint32			DebugFlags			= 0;
 	uint32			NumInstancesPreCull;
 	bool			bMultiView			= false;
+	FIntRect		ViewRectUnion; // Area == 0 is interpreted as Unknown
 
 	FRDGTextureRef	PrevHZB; // If non-null, HZB culling is enabled
 	FIntRect		HZBBuildViewRect;
@@ -6148,6 +6152,12 @@ FBinningData FRenderer::AddPass_Rasterize(
 		ViewRect.Max = FIntPoint(FVirtualShadowMap::PageSize, FVirtualShadowMap::PageSize) * FVirtualShadowMap::RasterWindowPages;
 	}
 
+	FIntRect ScissorRect = ViewRect;
+	if (ViewRectUnion.Area() > 0 && !IsUsingVirtualShadowMap())
+	{
+		ScissorRect = ViewRectUnion;
+	}
+
 	const bool bHasPrevDrawData = (RenderFlags & NANITE_RENDER_FLAG_HAS_PREV_DRAW_DATA);
 	if (!bHasPrevDrawData)
 	{
@@ -6250,13 +6260,14 @@ FBinningData FRenderer::AddPass_Rasterize(
 		RDG_EVENT_NAME("HW Rasterize (Triangles)"),
 		ClusterPassParameters,
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass,
-		[ClusterPassParameters, &DispatchContext, ViewRect, &SceneView = SceneView, bMainPass, HardwarePath, PSOCollectorIndex, RenderFlags = RenderFlags, FeatureLevel](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[ClusterPassParameters, &DispatchContext, ViewRect, &SceneView = SceneView, bMainPass, HardwarePath, PSOCollectorIndex, RenderFlags = RenderFlags, FeatureLevel, ScissorRect = ScissorRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			DispatchContext.DispatchHW(
 				RHICmdList,
 				DispatchContext.Dispatches_HW_Triangles,
 				SceneView,
 				ViewRect,
+				ScissorRect,
 				HardwarePath,
 				RenderFlags,
 				PSOCollectorIndex,
@@ -6768,6 +6779,13 @@ void FRenderer::DrawGeometry(
 		UE_LOGF(LogRenderer, Warning, "Nanite view overflow detected: %d / %d.", ViewArray.NumViews, NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS);
 	}
 
+	ViewRectUnion = FIntRect(MAX_int32, MAX_int32, MIN_int32, MIN_int32);
+	for (uint32 ViewIdx = 0; ViewIdx < ViewArray.NumViews; ++ViewIdx)
+	{
+		const FIntVector4& VR = ViewArray.GetViews()[ViewIdx].ViewRect;
+		ViewRectUnion.Union(FIntRect(VR.X, VR.Y, VR.Z, VR.W));
+	}
+
 	const uint32 ViewsBufferElements = FMath::RoundUpToPowerOfTwo(ViewArray.NumViews);
 	FRDGBufferRef ViewsBufferUpload = CreateStructuredBuffer(
 		GraphBuilder,
@@ -7172,6 +7190,9 @@ void FRenderer::DrawGeometry(
 	{
 		ExtractStats( MainPassBinning, PostPassBinning );
 	}
+
+	// Clear ViewRectUnion for next call to DrawGeometry
+	ViewRectUnion = FIntRect();
 
 	// GW-TODO: Cleanup
 	//RasterBinMetaBuffer = DispatchContext.BinMetaBuffer;
