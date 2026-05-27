@@ -1911,7 +1911,11 @@ struct FScreenTextureExtern
 					Context.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when MaterialDomain is Surface."));
 				}
 
-				ErrorUnlessFeatureLevelSupported(Context.Module, ERHIFeatureLevel::SM5, TEXT("SceneColor access requires SM5."));
+				const EShaderPlatform Platform = Context.Module->GetShaderPlatform();
+				if (IsMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform))
+				{
+					Context.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when deferred shading is used."));
+				}
 				break;
 			}
 
@@ -5681,7 +5685,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 		// Declare an input-only parameter
 		if (!FuncDesc.PushInputOnlyParameter(Input.InputName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
 		{
-			Em.Errorf(TEXT("Too many inputs. Custom expressions can have at most %d input/output pins."), MIR::MaxNumFunctionParameters);
+			Em.Errorf(TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
 			return;
 		}
 	}
@@ -5700,7 +5704,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 
 		if (!FuncDesc.PushOutputOnlyParameter(AdditionalOutput.OutputName, CustomMaterialOutputTypeToMIR(AdditionalOutput.OutputType)))
 		{
-			Em.Errorf(TEXT("Too many input/outputs. Custom expressions can have at most %d input/output pins."), MIR::MaxNumFunctionParameters);
+			Em.Errorf(TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
 			return;
 		}
 	}
