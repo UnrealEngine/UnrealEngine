@@ -366,7 +366,7 @@ struct FSessionFileInventory
 	 * @param bShowProgress     If true, show a progress dialog.
 	 * @param PrecomputedStats Optional map of path->stat data. Skips stat for paths found here.
 	 */
-	static FSessionFileInventory Gather(
+	SHADERAUDITCORE_API static FSessionFileInventory Gather(
 		const TArrayView<const FString>& FilesToLoad,
 		bool bShowProgress = true,
 		const TMap<FString, FFileStatData>* PrecomputedStats = nullptr);
@@ -380,7 +380,7 @@ struct FSessionFileInventory
 	 *
 	 * @param bShowProgress  If true, show a progress dialog during directory enumeration (useful for NAS paths).
 	 */
-	static TArray<FString> FindSHKSiblings(const FString& SHKPath, bool bShowProgress = false);
+	SHADERAUDITCORE_API static TArray<FString> FindSHKSiblings(const FString& SHKPath, bool bShowProgress = false);
 };
 
 /** Which file categories to include when caching. */

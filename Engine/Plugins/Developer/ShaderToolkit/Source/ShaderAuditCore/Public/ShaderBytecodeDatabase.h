@@ -52,7 +52,7 @@ class FShaderBytecodeDatabase
 {
 public:
 	/** Load headers from all .ushaderbytecode files in a directory. Returns number of files loaded. */
-	int32 ImportDirectory(const FString& DirectoryPath);
+	SHADERAUDITCORE_API int32 ImportDirectory(const FString& DirectoryPath);
 
 	/** Load a single .ushaderbytecode file's header. Returns number of new shaders added. */
 	int32 ImportShaderArchive(const FString& FilePath);
