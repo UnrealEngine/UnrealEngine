@@ -21,7 +21,17 @@ namespace UE::ConcertSyncTests::Replication
 
 	FReplicationClient& FReplicationServer::ConnectClient(FConcertClientInfo ClientInfo)
 	{
-		const FGuid ClientEndpointId(0, 0, 0, Clients.Num() + 1); // {0, 0, 0, 0} is used by the server.
+		const int32 UniqueId = Clients.Num() + 1;
+		const FGuid ClientEndpointId(0, 0, 0, UniqueId); // {0, 0, 0, 0} is used by the server.
+		
+		// For convenience, ConnectClient auto-generates IDs so the testing code is easier to read.
+		// FConcertSyncSessionDatabaseStatements::Statement_SetEndpointData, often called by tests via FConcertSyncSessionDatabase::SetEndpoint, has 
+		// a NOT NULL constraint on UserName, so we'll automatically generate that if not specified.
+		if (ClientInfo.UserName.IsEmpty())
+		{
+			ClientInfo.UserName = FString::Printf(TEXT("AutoUniqueName_%d"), UniqueId);
+		}
+		
 		Clients.Add(MakeUnique<FReplicationClient>(ClientEndpointId, SessionFlags, *ServerSessionMock, TestContext, MoveTemp(ClientInfo)));
 		ServerSessionMock->ConnectClient(ClientEndpointId, *(Clients.Last()->GetClientSessionMock()));
 		return *Clients.Last();

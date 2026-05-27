@@ -29,7 +29,7 @@ namespace UE::ConcertSyncTests::Replication
 			TSharedRef<ConcertSyncServer::Replication::IReplicationWorkspace> InWorkspace = MakeShared<FReplicationWorkspaceEmptyMock>()
 			);
 
-		/** Connects a client to the server. */
+		/** Connects a client to the server. Auto generates data required to be unique if you do not specify it, such as UserName, etc. */
 		FReplicationClient& ConnectClient(FConcertClientInfo ClientInfo = {});
 		
 		/** Lets the server process any messages that have come in. */

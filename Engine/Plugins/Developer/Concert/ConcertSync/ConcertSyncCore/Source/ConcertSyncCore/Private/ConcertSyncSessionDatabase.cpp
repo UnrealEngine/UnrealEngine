@@ -902,6 +902,7 @@ public:
 	{
 		FConcertSessionSerializedPayload ClientInfoPayload(EConcertPayloadSerializationMethod::Cbor);
 		verify(ClientInfoPayload.SetTypedPayload(InClientInfo));
+		ensureMsgf(!InClientInfo.UserName.IsEmpty(), TEXT("User name is required by NOT NULL constraint endpoints.user_id"));
 		return Statement_SetEndpointData.BindAndExecute(InEndpointId, InClientInfo.UserName,
 														PackageDataUtil::ConvertSerializedPayloadFlagsToInt32(ClientInfoPayload),
 														ClientInfoPayload.PayloadSize, ClientInfoPayload.PayloadBytes.Bytes);
