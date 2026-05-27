@@ -271,11 +271,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 							"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from: %s). Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
 							*NavMesh.GetName(), Header->x, Header->y, Header->layer, DetourNavMesh->getMaxTiles(), __FUNCTION__);
 					}
-
-					// The pre-existing tile at this coord/layer was already removed - reconcile cache against current dtNavMesh state.
-					const bool bHasAnyLayer = DetourNavMesh->getTileCountAt(Header->x, Header->y) > 0;
-					NavMesh.SetTileBuildState(FIntPoint(Header->x, Header->y), bHasAnyLayer ? ENavMeshTileBuildState::Built : ENavMeshTileBuildState::NotBuilt);
-
+					
 					continue;
 				}
 				else
@@ -300,8 +296,6 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 				// invoker-built tiles are transient and never reach this path. Register as existing
 				// so the tile is preserved when no invoker covers it (bPreserveTilesOutsideInvokerRadius).
 				NavMesh.RegisterExistingTile(FIntPoint(TileData.X, TileData.Y));
-
-				NavMesh.SetTileBuildState(FIntPoint(TileData.X, TileData.Y), ENavMeshTileBuildState::Built);
 
 				if (bKeepCopyOfData == false)
 				{
@@ -390,12 +384,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 		const bool bIsGameWorld = NavMesh.GetWorld()->IsGameWorld();
 		// Whether the navmesh is fully dynamic and supports rebuild from geometry. This allows for Dynamic Modifiers Only navmesh to take ownership of tiles on every layer when at the same XY location
 		const bool bIsDynamic = bIsGameWorld && NavMesh.GetRuntimeGenerationMode() == ERuntimeGenerationType::Dynamic;
-
-		// A single chunk can hold several layers at the same (X,Y) tile coordinate. Keep track of the coordinates we've
-		// already reconciled with the cache so each one is updated only once, rather than once per layer.
-		TSet<FIntPoint> ReconciledCoords;
-		ReconciledCoords.Reserve(Tiles.Num());
-
+		
 		for (FRecastTileData& TileData : Tiles)
 		{
 			if (TileData.bAttached)
@@ -464,16 +453,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 				// Remove from existing/deferred dirty sets after all layers at this coordinate
 				// are gone - including any extra dynamic layers removed by the block above.
 				NavMesh.UnregisterExistingTile(FIntPoint(TileData.X, TileData.Y));
-
-				// Reconcile cache against dtNavMesh - the chunk may have removed only some layers at this coord.
-				const FIntPoint Coord(TileData.X, TileData.Y);
-				bool bAlreadyReconciled = false;
-				ReconciledCoords.Add(Coord, &bAlreadyReconciled);
-				if (!bAlreadyReconciled)
-				{
-					const bool bHasAnyLayer = DetourNavMesh->getTileCountAt(Coord.X, Coord.Y) > 0;
-					NavMesh.SetTileBuildState(Coord, bHasAnyLayer ? ENavMeshTileBuildState::Built : ENavMeshTileBuildState::NotBuilt);
-				}
+				
 			}
 
 			TileData.bAttached = false;

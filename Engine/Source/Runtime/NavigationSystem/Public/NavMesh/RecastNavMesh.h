@@ -567,65 +567,6 @@ struct FNavMeshResolutionParam
 	float AgentMaxStepHeight = 35.f;
 };
 
-/** Per-tile build state tracked by ARecastNavMesh::TileStateGrid. */
-enum class ENavMeshTileBuildState : uint8
-{
-	NotBuilt = 0,
-	Built = 1,
-	Disabled = 2,		// Progressive-build feature is disabled
-	OutOfExtent = 3,	// Coord is outside the tracked grid extent
-	// @todo More states will be added in the future
-};
-
-/** Rectangle of tile coords covered by ARecastNavMesh::TileStateGrid. */
-struct FNavMeshTileGridExtent
-{
-	/** Upper bound on Width*Height. Prevents accidental multi-GB allocations from bad bounds or unreasonably small tile sizes. */
-	static constexpr int32 MaxAllowedNum = 1 << 22;
-
-	FIntPoint Origin = FIntPoint::ZeroValue;
-	int32 Width = 0;
-	int32 Height = 0;
-
-	bool Contains(const FIntPoint& Coord) const
-	{
-		return Coord.X >= Origin.X && Coord.X < Origin.X + Width
-			&& Coord.Y >= Origin.Y && Coord.Y < Origin.Y + Height;
-	}
-
-	int32 ToIndex(const FIntPoint& Coord) const
-	{
-		if (!Contains(Coord))
-		{
-			return INDEX_NONE;
-		}
-		const int64 Index = static_cast<int64>(Coord.Y - Origin.Y) * Width + (Coord.X - Origin.X);
-		return Index <= MAX_int32 ? static_cast<int32>(Index) : INDEX_NONE;
-	}
-
-	int32 Num() const
-	{
-		// Use int64 multiplication to avoid silent int32 overflow before clamping.
-		const int64 Count = static_cast<int64>(Width) * static_cast<int64>(Height);
-		return static_cast<int32>(FMath::Clamp<int64>(Count, 0, MAX_int32));
-	}
-
-	/** Build an extent from inclusive tile-coord bounds (e.g. from FRcTileBox). Width/Height are clamped to 0 if MaxCoord < MinCoord. */
-	static FNavMeshTileGridExtent FromInclusiveBounds(int32 XMin, int32 XMax, int32 YMin, int32 YMax)
-	{
-		const int64 W = static_cast<int64>(XMax) - XMin + 1;
-		const int64 H = static_cast<int64>(YMax) - YMin + 1;
-		return FNavMeshTileGridExtent
-		{
-			FIntPoint(XMin, YMin),
-			static_cast<int32>(FMath::Clamp<int64>(W, 0, MAX_int32)),
-			static_cast<int32>(FMath::Clamp<int64>(H, 0, MAX_int32))
-		};
-	}
-
-	bool operator==(const FNavMeshTileGridExtent& Other) const = default;
-};
-
 UCLASS(config=Engine, defaultconfig, hidecategories=(Input,Rendering,Tags,Transformation,Actor,Layers,Replication), notplaceable, MinimalAPI)
 class ARecastNavMesh : public ANavigationData
 {
@@ -759,14 +700,6 @@ class ARecastNavMesh : public ANavigationData
 	 *  Changing this property requires a navmesh rebuild to fully benefit from the change. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
 	uint32 bMinimizeLinkPoolSize:1;
-
-	/** Experimental: enables the progressive tile-build feature set.
-	 *  When false, foundation data (TileStateGrid, TileGridExtent) is not maintained and dependent features do not run.
-	 *  Startup-only: this flag is read during navmesh/generator initialization. Toggling at runtime is not supported -
-	 *  the cache stays empty until the next bounds-change path triggers a rebuild of the grid extent.
-	 *  Default false. */
-	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
-	uint32 bEnableProgressiveBuild:1;
 
 	/**
 	 * Note that we are not using _DEPRECATED on the following deprecated properties
@@ -1338,35 +1271,6 @@ public:
 	NAVIGATIONSYSTEM_API void UpdateNavMeshDrawing();
 
 	//----------------------------------------------------------------------//
-	// Tile build-state cache
-	//----------------------------------------------------------------------//
-
-	/** Returns the cached build state for a tile coord. Returns Disabled when progressive build
-	 *  is off, OutOfExtent when the coord is outside the tracked grid. Game-thread only. */
-	NAVIGATIONSYSTEM_API ENavMeshTileBuildState GetTileBuildState(const FIntPoint& Coord) const;
-
-	/** Sets the cached build state for a tile coord. No-op when the coord is outside the current grid extent. Game-thread only. */
-	NAVIGATIONSYSTEM_API void SetTileBuildState(const FIntPoint& Coord, ENavMeshTileBuildState State);
-
-	/** Rectangle of tile coords covered by the state grid. */
-	const FNavMeshTileGridExtent& GetTileGridExtent() const { return TileGridExtent; }
-
-	/** True when Coord is inside the current grid extent. Useful to distinguish "not in grid" from "in grid, NotBuilt". */
-	bool IsTileCoordInGrid(const FIntPoint& Coord) const { return TileGridExtent.Contains(Coord); }
-
-	/** Replaces the grid extent; reallocates the grid and back-fills the build state by walking the live dtNavMesh
-	 *  (the source of truth). Game-thread only. */
-	NAVIGATIONSYSTEM_API void UpdateTileStateGridExtent(const FNavMeshTileGridExtent& NewExtent);
-
-	/** Clears all cached build state and the grid extent. Called when the underlying dtNavMesh is released. Game-thread only. */
-	NAVIGATIONSYSTEM_API void ResetTileStateGrid();
-
-#if !UE_BUILD_SHIPPING
-	/** Walks every coord in TileGridExtent and reports any disagreement with dtNavMesh::getTileCountAt. Diagnostics only. */
-	NAVIGATIONSYSTEM_API void ValidateTileStateGrid(FOutputDevice& Out) const;
-#endif
-
-	//----------------------------------------------------------------------//
 	// Utilities
 	//----------------------------------------------------------------------//
 	NAVIGATIONSYSTEM_API virtual void OnNavAreaChanged() override;
@@ -1714,14 +1618,7 @@ private:
 	 *	@TODO since it's no secret we're using recast there's no point in having separate implementation class. FPImplRecastNavMesh should be merged into ARecastNavMesh
 	 */
 	FPImplRecastNavMesh* RecastNavMeshImpl;
-
-	/** Tile-coord rectangle covered by TileStateGrid. Set by the generator's UpdateNavigationBounds path. */
-	FNavMeshTileGridExtent TileGridExtent;
-
-	/** Dense per-tile build-state cache (one ENavMeshTileBuildState per tile in TileGridExtent).
-	 *  Tracks whether dtNavMesh::getTileCountAt(X,Y) > 0 for coords inside TileGridExtent. Game-thread only. */
-	TArray<uint8> TileStateGrid;
-
+	
 #if RECAST_ASYNC_REBUILDING
 	/** batch query counter */
 	mutable int32 BatchQueryCounter;

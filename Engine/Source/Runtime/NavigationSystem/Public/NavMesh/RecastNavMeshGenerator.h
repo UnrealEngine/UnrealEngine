@@ -886,23 +886,20 @@ public:
 	const TMap<FIntPoint, float>& GetTileBuildPriorityMap() const { return TileBuildPriorityMap; }
 
 protected:
-	/** Performs initial setup of member variables so that generator is ready to
-	 *  do its thing from this point on. Called just after construction by ARecastNavMesh. */
+	// Performs initial setup of member variables so that generator is ready to
+	// do its thing from this point on. Called just after construction by ARecastNavMesh
 	NAVIGATIONSYSTEM_API virtual void Init();
 
-	/** Used to configure Config. Override to influence build properties. */
+	// Used to configure Config. Override to influence build properties
 	NAVIGATIONSYSTEM_API virtual void ConfigureBuildProperties(FRecastBuildConfig& OutConfig);
 
-	/** Updates cached list of navigation bounds. */
+	// Updates cached list of navigation bounds
 	NAVIGATIONSYSTEM_API void UpdateNavigationBounds();
-
-	/** Rebuilds DestNavMesh's TileGridExtent from TotalNavBounds. */
-	NAVIGATIONSYSTEM_API void UpdateNavMeshTileStateGridExtent();
-
-	/** Sorts pending build tiles by proximity to player, so tiles closer to player will get generated first. */
+		
+	// Sorts pending build tiles by proximity to player, so tiles closer to player will get generated first
 	NAVIGATIONSYSTEM_API virtual void SortPendingBuildTiles();
 
-	/** Get seed locations used for sorting pending build tiles. Tiles closer to these locations will be prioritized first. */
+	// Get seed locations used for sorting pending build tiles. Tiles closer to these locations will be prioritized first.
 	NAVIGATIONSYSTEM_API virtual void GetSeedLocations(UWorld& World, TArray<FVector2D>& OutSeedLocations) const;
 
 	/** Instantiates dtNavMesh and configures it for tiles generation. Returns false if failed */
