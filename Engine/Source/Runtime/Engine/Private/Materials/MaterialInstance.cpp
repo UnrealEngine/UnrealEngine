@@ -5504,7 +5504,7 @@ bool UMaterialInstance::TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>
 					bIsOverriden |= GetParameterValue((EMaterialParameterType)ParamTypeIdx, Parameter.ParameterInfo, SourceValue, EMaterialGetParameterValueFlags::CheckInstanceOverrides);
 				}
 
-				if (!bIsOverriden)
+				if (!bIsOverriden && UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures.IsValidIndex(Parameter.TextureIndex))
 				{
 					OutTextures.AddUnique(UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures[Parameter.TextureIndex]);
 				}
