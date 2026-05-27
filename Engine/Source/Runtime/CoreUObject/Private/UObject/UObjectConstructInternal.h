@@ -195,7 +195,7 @@ void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams&
 		return;
 	}
 
-	UScriptStructClass* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStructClass(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.SizeOf, Params.AlignOf);
+	UScriptStructClass* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStructClass(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.UnpaddedSizeOf, Params.AlignOf);
 	OutStruct = NewStruct;
 	InPostNewFn(NewStruct, Params);
 

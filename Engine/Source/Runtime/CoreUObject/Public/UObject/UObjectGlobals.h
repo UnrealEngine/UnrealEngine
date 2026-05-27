@@ -3984,7 +3984,7 @@ namespace UECodeGen_Private
 
 	struct FVerseEnumParams : FEnumParams
 	{
-		const char*					QaulifiedName;
+		const char*					QualifiedName;
 		const FVniTypeDesc*			NativeTypeDesc;
 	};
 
@@ -3996,8 +3996,9 @@ namespace UECodeGen_Private
 		const char*                         NameUTF8;
 		const FPropertyParamsBase* const*   PropertyArray;
 		uint16                              NumProperties;
-		uint16                              SizeOf;
-		uint8                               AlignOf;
+		// uint16                           Padding;
+		uint32                              UnpaddedSizeOf : 24; // size excluding trailing padding where possible - see DataSizeOf<>() in AlignmentTemplates.h
+		uint32                              AlignOf : 8;
 		EObjectFlags                        ObjectFlags;
 		uint32                              StructFlags; // EStructFlags
 #if WITH_METADATA
@@ -4008,7 +4009,7 @@ namespace UECodeGen_Private
 
 	struct FVerseStructParams : FStructParams
 	{
-		const char*							QaulifiedName;
+		const char*							QualifiedName;
 		const FVniTypeDesc*					NativeTypeDesc;
 		uint32								VerseClassFlags;
 	};
