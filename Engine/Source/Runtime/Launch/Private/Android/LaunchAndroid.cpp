@@ -167,13 +167,17 @@ static FAutoConsoleVariableRef CVarEnableMouse(
 	TEXT(" 1: enabled"),
 	ECVF_ReadOnly);
 
+#if UE_BUILD_SHIPPING
 int32 GAndroidEnableHardwareKeyboard = 0;
+#else
+int32 GAndroidEnableHardwareKeyboard = 1;
+#endif
 static FAutoConsoleVariableRef CVarEnableHWKeyboard(
 	TEXT("Android.EnableHardwareKeyboard"),
 	GAndroidEnableHardwareKeyboard,
 	TEXT("Whether hardware keyboard support is enabled on Android.\n")
-	TEXT(" 0: disabled (default)\n")
-	TEXT(" 1: enabled"),
+	TEXT(" 0: disabled\n")
+	TEXT(" 1: enabled (default in non-Shipping)"),
 	ECVF_ReadOnly);
 
 int32 GAndroidTerminateOnExit = 0;
