@@ -96,7 +96,6 @@ namespace UE::UAF::UpdateGraphTests
 		int32 NodeId = 0;
 		const TCHAR* Phase = nullptr;	// TEXT("Pre") or TEXT("Post")
 		bool bIsBlendingOut = false;
-		bool bIsNewlyRelevant = false;
 	};
 
 	// Shared trace recorder that all FTestNode instances append into
@@ -106,13 +105,13 @@ namespace UE::UAF::UpdateGraphTests
 	};
 
 	// A simple test interface used to validate interface queries
-	struct FTestInterface
+	struct ITestNodeInterface
 	{
 		// Unique interface id for this test interface
 		static constexpr FUAFAnimNodeInterfaceId InterfaceId =
-			FUAFAnimNodeInterfaceId::MakeFromString(TEXT("UAFAnimNodeUpdateTests::FTestInterface"));
+			FUAFAnimNodeInterfaceId::MakeFromString(TEXT("UAFAnimNodeUpdateTests::ITestNodeInterface"));
 
-		virtual ~FTestInterface() = default;
+		virtual ~ITestNodeInterface() = default;
 
 		// Returns the tag value the test seeded into the implementing node
 		virtual int32 GetTag() const = 0;
@@ -161,18 +160,18 @@ namespace UE::UAF::UpdateGraphTests
 	protected:
 		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
 		{
-			Trace->Visits.Add({ NodeId, TEXT("Pre"), IsBlendingOut(), IsNewlyRelevant() });
+			Trace->Visits.Add({ NodeId, TEXT("Pre"), IsBlendingOut() });
 		}
 
 		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override
 		{
-			Trace->Visits.Add({ NodeId, TEXT("Post"), IsBlendingOut(), IsNewlyRelevant() });
+			Trace->Visits.Add({ NodeId, TEXT("Post"), IsBlendingOut() });
 		}
 	};
 
-	// A test node that implements FTestInterface by overriding GetInterface.
+	// A test node that implements ITestNodeInterface by overriding GetInterface.
 	// Used to validate the interface-query plumbing on the base type.
-	class FTestInterfaceNode : public FUAFAnimNode, public FTestInterface
+	class FTestInterfaceNode : public FUAFAnimNode, public ITestNodeInterface
 	{
 	public:
 		FTestInterfaceNode(FUAFAnimGraphUpdateContext& Context, int32 InTag)
@@ -187,9 +186,9 @@ namespace UE::UAF::UpdateGraphTests
 
 		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override
 		{
-			if (Id == FTestInterface::InterfaceId)
+			if (Id == ITestNodeInterface::InterfaceId)
 			{
-				return static_cast<FTestInterface*>(this);
+				return static_cast<ITestNodeInterface*>(this);
 			}
 			return FUAFAnimNode::GetInterface(Id, VisitorStack);
 		}
@@ -344,135 +343,6 @@ TEST_CASE("UpdateGraph.IsBlendingOutPropagation", "[UAF][UAFAnimNode][unit][Must
 	}
 }
 
-TEST_CASE("UpdateGraph.IsNewlyRelevant.DefaultClear", "[UAF][UAFAnimNode][unit][MustPass]")
-{
-	using namespace UE::UAF;
-	using namespace UE::UAF::UpdateGraphTests;
-
-	UObject* HostObject = nullptr;
-	FUAFAssetInstance* VariablesOwner = nullptr;
-	FUAFAnimNodeReferenceCollector GCReferences;
-
-	FNodeTrace Trace;
-	FUAFAnimNodePtr Root;
-
-	// Construct our graph
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-
-		Root = MakeAnimNode<FTestNode>(Context, 0, Trace);
-		FUAFAnimNodePtr Mid = MakeAnimNode<FTestNode>(Context, 1, Trace);
-		FUAFAnimNodePtr Leaf = MakeAnimNode<FTestNode>(Context, 2, Trace);
-		static_cast<FTestNode*>(Mid.GetReference())->TestAddChild(Leaf);
-		static_cast<FTestNode*>(Root.GetReference())->TestAddChild(Mid);
-	}
-
-	// First update: every node defaults to newly relevant
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-		UpdateGraph(Context, *Root);
-	}
-
-	REQUIRE(Trace.Visits.Num() == 6);
-	for (const FNodeVisit& Visit : Trace.Visits)
-	{
-		CHECK_EQUAL(Visit.bIsNewlyRelevant, true);
-	}
-
-	Trace.Visits.Reset();
-
-	// Second update: UpdateGraph cleared the flag at the end of the first pass
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-		UpdateGraph(Context, *Root);
-	}
-
-	REQUIRE(Trace.Visits.Num() == 6);
-	for (const FNodeVisit& Visit : Trace.Visits)
-	{
-		CHECK_EQUAL(Visit.bIsNewlyRelevant, false);
-	}
-
-	// Graph destruction
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
-		Root = nullptr;
-	}
-}
-
-TEST_CASE("UpdateGraph.IsNewlyRelevant.ManualPropagationViaHint", "[UAF][UAFAnimNode][unit][MustPass]")
-{
-	using namespace UE::UAF;
-	using namespace UE::UAF::UpdateGraphTests;
-
-	UObject* HostObject = nullptr;
-	FUAFAssetInstance* VariablesOwner = nullptr;
-	FUAFAnimNodeReferenceCollector GCReferences;
-
-	FNodeTrace Trace;
-	FUAFAnimNodePtr Parent;
-
-	// Construct our graph
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-
-		Parent = MakeAnimNode<FTestNode>(Context, 0, Trace);
-		FUAFAnimNodePtr Child = MakeAnimNode<FTestNode>(Context, 1, Trace);
-		static_cast<FTestNode*>(Parent.GetReference())->TestAddChild(Child);
-	}
-
-	// First update clears both flags after PostUpdate
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-		UpdateGraph(Context, *Parent);
-	}
-
-	// After first update, every node saw it was newly relevant
-	REQUIRE(Trace.Visits.Num() == 4);
-	for (const FNodeVisit& Visit : Trace.Visits)
-	{
-		CHECK_EQUAL(Visit.bIsNewlyRelevant, true);
-	}
-	Trace.Visits.Reset();
-
-	// Update again
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-		UpdateGraph(Context, *Parent);
-	}
-
-	// After second update, every node is no longer newly relevant
-	REQUIRE(Trace.Visits.Num() == 4);
-	for (const FNodeVisit& Visit : Trace.Visits)
-	{
-		CHECK_EQUAL(Visit.bIsNewlyRelevant, false);
-	}
-	Trace.Visits.Reset();
-
-	// Simulate a manual re-activation: only the parent is hinted newly relevant.
-	// The parent's PreUpdate should propagate the hint to the child before the
-	// child is visited, so the child should observe IsNewlyRelevant() == true.
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
-
-		Parent->HintNewlyRelevant(true);
-
-		UpdateGraph(Context, *Parent);
-	}
-
-	REQUIRE(Trace.Visits.Num() == 4);
-	for (const FNodeVisit& Visit : Trace.Visits)
-	{
-		CHECK_EQUAL(Visit.bIsNewlyRelevant, true);
-	}
-
-	// Graph destruction
-	{
-		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
-		Parent = nullptr;
-	}
-}
-
 TEST_CASE("UpdateGraph.AnimOpOrder", "[UAF][UAFAnimNode][unit][MustPass]")
 {
 	using namespace UE::UAF;
@@ -580,15 +450,15 @@ TEST_CASE("UpdateGraph.InterfaceQuery", "[UAF][UAFAnimNode][unit][MustPass]")
 	}
 
 	// Direct cast: only the implementing node returns a non-null interface
-	FTestInterface* DirectInterface = Cast<FTestInterface>(InterfaceImpl.GetReference());
+	ITestNodeInterface* DirectInterface = Cast<ITestNodeInterface>(InterfaceImpl.GetReference());
 	REQUIRE(DirectInterface != nullptr);
 	CHECK_EQUAL(DirectInterface->GetTag(), 42);
 
-	FTestInterface* PlainInterface = Cast<FTestInterface>(PlainChild.GetReference());
-	CHECK_EQUAL(PlainInterface, static_cast<FTestInterface*>(nullptr));
+	ITestNodeInterface* PlainInterface = Cast<ITestNodeInterface>(PlainChild.GetReference());
+	CHECK_EQUAL(PlainInterface, static_cast<ITestNodeInterface*>(nullptr));
 
 	// Tree-walking search from the root should find the implementing descendant
-	FTestInterface* Found = Root->FindInterface<FTestInterface>();
+	ITestNodeInterface* Found = Root->FindInterface<ITestNodeInterface>();
 	CHECK_EQUAL(Found, DirectInterface);
 
 	// Ensure the graph still updates cleanly with a node overriding GetInterface

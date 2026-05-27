@@ -85,9 +85,6 @@ namespace UE::UAF
 
 			// Sub-graph root node for this sample
 			FUAFAnimNodePtr RootNode;
-
-			// Used to track when a node becomes newly relevant
-			uint32 UpdateCounter = 0;
 		};
 
 		const FUAFBlendSpacePlayerNodeDesc* Data = nullptr;
@@ -103,9 +100,6 @@ namespace UE::UAF
 
 		// Previous position in the triangulation/segmentation
 		int32 CachedTriangulationIndex = INDEX_NONE;
-
-		// An update counter to track which samples are newly relevant
-		uint32 UpdateCounter = 0;
 
 		// Filter used to dampen coordinate changes
 		FBlendFilter BlendFilter;

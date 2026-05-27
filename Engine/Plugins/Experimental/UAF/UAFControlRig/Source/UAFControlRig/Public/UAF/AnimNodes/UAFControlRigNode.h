@@ -147,6 +147,7 @@ namespace UE::UAF
 		void EvaluateInputBindings(const FUAFAnimGraphUpdateContext& Context);
 
 		const FUAFControlRigDesc& NodeDesc;
+		bool bIsFirstUpdate = true;
 
 		FDelegateHandle OnInitializedHandle;
 

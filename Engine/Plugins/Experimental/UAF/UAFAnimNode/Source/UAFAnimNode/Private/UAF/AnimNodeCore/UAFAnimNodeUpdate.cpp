@@ -9,7 +9,6 @@
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
-#include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
@@ -136,6 +135,7 @@ namespace UE::UAF
 		// Update our delta time based on the new play rate
 		DeltaTime = UpdateDeltaTime * CurrentPlayRate;
 	}
+
 	void FUAFAnimGraphUpdateContext::SetTargetPhase(float InTargetPhase)
 	{
 		ensure(!TargetPhase.IsSet());
@@ -314,9 +314,8 @@ namespace UE::UAF
 						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.GetReference(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
 					}
 
-					// Always inherit whether we are blending out or newly relevant
+					// Always inherit whether we are blending out
 					Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
-					Child->SetIsNewlyRelevant(CurrentNode->IsNewlyRelevant());
 
 					NodesPendingUpdateStackTop = ChildEntry;
 				}
@@ -370,9 +369,6 @@ namespace UE::UAF
 #endif
 #endif
 
-				// Now that we have been visited, we are no longer newly relevant
-				CurrentNode->bIsNewlyRelevant = false;
-
 				// Now that we are done processing this entry, we can pop it
 				NodesPendingUpdateStackTop = Entry->PrevStackEntry;
 
@@ -384,9 +380,6 @@ namespace UE::UAF
 				// It is either a sibling ready for its post-update or our parent entry ready for its post-update
 			}
 		}
-
-		// Now that the root has updated, it is no longer newly relevant
-		RootNode.bIsNewlyRelevant = false;
 
 		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
 	}
@@ -557,9 +550,8 @@ namespace UE::UAF
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
 
-				// Always inherit whether we are blending out or newly relevant
+				// Always inherit whether we are blending out
 				Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
-				Child->SetIsNewlyRelevant(CurrentNode->IsNewlyRelevant());
 			}
 		}
 
@@ -663,11 +655,10 @@ namespace UE::UAF
 					TraversalContext.NodesPendingUpdateStackTop = ChildEntry;
 				}
 
-				// TODO: How to inherit our blending out and newly relevant flags?
+				// TODO: How to inherit our blending out flag?
 #if 0
-				// Always inherit whether we are blending out or newly relevant
+				// Always inherit whether we are blending out
 				Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
-				Child->SetIsNewlyRelevant(CurrentNode->IsNewlyRelevant());
 #endif
 			}
 		}
@@ -805,9 +796,6 @@ namespace UE::UAF
 				checkf(CurrentNode->GetNumChildren() != 0, TEXT("Leaf nodes without children must have a PostAnimOp to produce an output."));
 			}
 #endif
-
-			// Now that we have been visited, we are no longer newly relevant
-			CurrentNode->bIsNewlyRelevant = false;
 		}
 
 		static void PostUpdateCluster(
@@ -847,12 +835,6 @@ namespace UE::UAF
 
 				// We've already visited this node once, time to post-update
 				AnimNode->PostUpdate(UpdateContext);
-
-				// TODO
-#if 0
-				// Now that we have been visited, we are no longer newly relevant
-				AnimNode->bIsNewlyRelevant = false;
-#endif
 			}
 
 #if DO_CHECK
@@ -950,9 +932,6 @@ namespace UE::UAF
 				// It is either a sibling ready for its post-update or our parent entry ready for its post-update
 			}
 		}
-
-		// Now that the root has updated, it is no longer newly relevant
-		RootNode.bIsNewlyRelevant = false;
 
 		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
 	}

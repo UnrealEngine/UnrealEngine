@@ -95,10 +95,6 @@ namespace UE::UAF
 			return;
 		}
 
-		// Use a counter to track when samples were last used
-		const uint32 PreviousUpdateCounter = UpdateCounter;
-		UpdateCounter++;
-
 		const float DeltaTime = Context.GetDeltaTime();
 
 		FVector BlendParameters(Data->XAxisSamplePoint.GetValue(Context.GetVariablesOwner()), Data->YAxisSamplePoint.GetValue(Context.GetVariablesOwner()), 0.0f);
@@ -120,12 +116,7 @@ namespace UE::UAF
 			for (const FBlendSampleData& Sample : BlendSamplesData)
 			{
 				FSampleState& SampleState = SampleStates[Sample.SampleDataIndex];
-
-				const bool bSampledLastFrame = SampleState.UpdateCounter == PreviousUpdateCounter;
-				SampleState.UpdateCounter = UpdateCounter;
-
 				checkf(SampleState.RootNode.IsValid(), TEXT("Blend space selected a sample without an animation sequence."));
-				SampleState.RootNode->HintNewlyRelevant(!bSampledLastFrame);
 
 				FUAFScalePlayRateNode* ScalePlayRateNode = static_cast<FUAFScalePlayRateNode*>(SampleState.RootNode.GetReference());
 				ScalePlayRateNode->SetPlayRate(Sample.SamplePlayRate * AxisScaleFactor);

@@ -73,7 +73,7 @@ namespace UE::UAF
 
 	void FUAFControlRig::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		if (IsNewlyRelevant())
+		if (bIsFirstUpdate)
 		{
 			AnimOp.RequestInit();
 		}
@@ -124,6 +124,8 @@ namespace UE::UAF
 			}
 #endif
 		}
+
+		bIsFirstUpdate = false;
 	}
 
 	void FUAFControlRig::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
@@ -396,8 +398,6 @@ namespace UE::UAF
 
 		const UPropertyBag* InputBag = NodeDesc.InputBindings.GetPropertyBagStruct();
 		TConstArrayView<FPropertyBagPropertyDesc> InputProperties = InputBag->GetPropertyDescs();
-
-		const bool bIsFirstUpdate = IsNewlyRelevant();
 
 		for (const FPropertyBagPropertyDesc& InputPropertyDesc : InputProperties)
 		{

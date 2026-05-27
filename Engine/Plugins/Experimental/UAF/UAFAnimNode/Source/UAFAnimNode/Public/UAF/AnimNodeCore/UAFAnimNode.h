@@ -93,16 +93,6 @@ namespace UE::UAF
 		// Sets whether or not we are blending out
 		void SetIsBlendingOut(bool bIsBlendingOut);
 
-		// Returns whether or not we are newly relevant
-		// A node is newly relevant the first time it updates
-		// If you wish to re-use a node after it has fully blended out, you must first reset it
-		[[nodiscard]] bool IsNewlyRelevant() const;
-
-		// Hints that this node is newly relevant
-		// This should be used when nodes are manually cached and re-used to hint when they become relevant again
-		// Note that if the node is already relevant, it cannot be made irrelevant until it updates
-		void HintNewlyRelevant(bool bIsNewlyRelevant);
-
 		// Returns whether or not this anim node is tagged as a modifier
 		[[nodiscard]] bool IsModifier() const;
 
@@ -235,9 +225,6 @@ namespace UE::UAF
 		// Sets this node's parent (should only be called by SetChild/AddChild functions)
 		void SetParent(FUAFAnimNode* Parent);
 
-		// Sets whether or not we are newly relevant
-		void SetIsNewlyRelevant(bool bIsNewlyRelevant);
-
 		// Internal implementation of FindInterface call
 		UE_API void* FindInterfaceImpl(FUAFAnimNodeInterfaceId Id, EUAFAnimNodeSearchMode SearchMove);
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
@@ -276,10 +263,6 @@ namespace UE::UAF
 		// Whether or not we are blending out
 		// Nodes with a single child will automatically propagate this value
 		bool bIsBlendingOut : 1 = false;
-
-		// Whether or not we are newly relevant
-		// Nodes with a single child will automatically propagate this value
-		bool bIsNewlyRelevant : 1 = true;
 
 		// Whether or not this node implements AddReferencedObjects(..)
 		bool bHasAddReferencedObjects : 1 = false;
@@ -459,21 +442,6 @@ namespace UE::UAF
 #endif
 
 		bIsBlendingOut = bInIsBlendingOut;
-	}
-
-	inline bool FUAFAnimNode::IsNewlyRelevant() const
-	{
-		return bIsNewlyRelevant;
-	}
-
-	inline void FUAFAnimNode::HintNewlyRelevant(bool bInIsNewlyRelevant)
-	{
-		bIsNewlyRelevant |= bInIsNewlyRelevant;
-	}
-
-	inline void FUAFAnimNode::SetIsNewlyRelevant(bool bInIsNewlyRelevant)
-	{
-		bIsNewlyRelevant = bInIsNewlyRelevant;
 	}
 
 	inline bool FUAFAnimNode::IsModifier() const
