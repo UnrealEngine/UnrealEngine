@@ -2062,7 +2062,7 @@ static void InitializeContainerTargetsAndPackages(
 					Arguments.PackageStore->GetChunkInfoFromChunkId(OutTargetFile.ChunkId);
 				if (!ChunkInfo)
 				{
-					UE_LOGF(LogIoStore, Warning, "Bulk file not found in manifest: '%ls'", *SourceFile.NormalizedPath);
+					UE_LOGF(LogIoStore, Warning, "File not found in manifest: '%ls'", *SourceFile.NormalizedPath);
 					return false;
 				}
 				// It is ok for the actual hash to be missing here, if so it will be calculated later
@@ -2129,9 +2129,7 @@ static void InitializeContainerTargetsAndPackages(
 		const FCookedPackageStore::FChunkInfo* ChunkInfo = PackageStore.GetChunkInfoFromFileName(SourceFile.NormalizedPath);
 		if (!ChunkInfo)
 		{
-			FString ChunkID;
-			SourceFile.ChunkId.ToString(ChunkID);
-			UE_LOGF(LogIoStore, Warning, "File not found in manifest: '%ls'  Destination ('%ls') ChunkId(%ls)", *SourceFile.NormalizedPath, *SourceFile.DestinationPath, *ChunkID);
+			UE_LOGF(LogIoStore, Warning, "File not found in manifest: '%ls'", *SourceFile.NormalizedPath);
 			return false;
 		}
 		OutTargetFile.ChunkId = ChunkInfo->ChunkId;
@@ -2216,45 +2214,16 @@ static void InitializeContainerTargetsAndPackages(
 		OutTargetFile.ChunkId				= SourceFile.ChunkId;
 		OutTargetFile.BulkDataMap			= SourceFile.BulkDataMap;
 		OutTargetFile.BulkDataSegments		= SourceFile.BulkDataSegments;
-		// Read BulkDataCookedIndex from the chunk id itself
-		OutTargetFile.BulkDataCookedIndex	= FBulkDataCookedIndex(static_cast<FBulkDataCookedIndex::ValueType>(GetBulkDataChunkGroup(SourceFile.ChunkId)));
+		OutTargetFile.BulkDataCookedIndex	= FBulkDataCookedIndex::ParseFromPath(SourceFile.DestinationPath);
 
 		if (const FCookedPackageStore::FChunkInfo* ChunkInfo = PackageStore.GetChunkInfoFromChunkId(SourceFile.ChunkId))
 		{
-			OutTargetFile.SourceSize			= ChunkInfo->ChunkSize;
-			OutTargetFile.ChunkHash				= ChunkInfo->ChunkHash;
-			OutTargetFile.NormalizedSourcePath	= ChunkInfo->RelativeFileName;
+			OutTargetFile.SourceSize	= ChunkInfo->ChunkSize;
+			OutTargetFile.ChunkHash		= ChunkInfo->ChunkHash;
+			OutTargetFile.ChunkType		= EContainerChunkType::PackageData;
 
 			OutTargetFile.Package = &FindOrAddPackage(Arguments, ChunkInfo->PackageName, Packages, PackageNameMap, PackageIdMap);
 			const FPackageStoreEntryResource* PackageStoreEntry = PackageStore.GetPackageStoreEntry(OutTargetFile.Package->GlobalPackageId);
-
-			const FStringView Extension = GetFullExtension(ChunkInfo->RelativeFileName);
-			if (Extension == TEXT(".m.ubulk"))
-			{
-				OutTargetFile.ChunkType = EContainerChunkType::MemoryMappedBulkData;
-			}
-			else if (Extension == TEXT(".ubulk"))
-			{
-				OutTargetFile.ChunkType = EContainerChunkType::BulkData;
-			}
-			else if (Extension == TEXT(".uptnl"))
-			{
-				OutTargetFile.ChunkType = EContainerChunkType::OptionalBulkData;
-			}
-			else if (Extension == TEXT(".o.uasset") || Extension == TEXT(".o.umap"))
-			{
-				OutTargetFile.ChunkType = EContainerChunkType::OptionalSegmentPackageData;
-			}
-			else if (Extension == TEXT(".o.ubulk"))
-			{
-				OutTargetFile.ChunkType = EContainerChunkType::OptionalSegmentBulkData;
-			}
-			else
-			{
-				// .uasset, .umap, and anything else without a bulk/optional segment extension
-				// — treat as the package's main export bundle data.
-				OutTargetFile.ChunkType = EContainerChunkType::PackageData;
-			}
 
 			return true;
 		}
@@ -2331,46 +2300,14 @@ static void InitializeContainerTargetsAndPackages(
 			bool bHasOptionalSegmentPackages = false;
 			ContainerTarget->TargetFiles.Reserve(ContainerSource.SourceFiles.Num());
 			const bool bSourceFromChunkAssignment = ContainerSource.bUseChunkAssignment;
-
-			auto MakeDupeKey = [](const FContainerTargetFile& TF) -> FString
-			{
-				if (TF.ChunkType == EContainerChunkType::ShaderCodeLibrary || TF.Package == nullptr)
-				{
-					return FString::Printf(TEXT("type=%d|src=%s"),
-						(int32)TF.ChunkType,
-						*TF.NormalizedSourcePath);
-				}
-				return FString::Printf(TEXT("type=%d|pkg=%s|cookidx=%u"),
-					(int32)TF.ChunkType,
-					*TF.Package->PackageName.ToString(),
-					(uint32)TF.BulkDataCookedIndex.GetValue());
-			};
-			auto SummarizeTargetFile = [](const FContainerTargetFile& TF) -> FString
-			{
-				return FString::Printf(TEXT("Normalized='%s' Dest='%s' ChunkId=%s ChunkType=%d Package=%s GlobalPkgId=%llu CookIdx=%u SourceSize=%llu BulkSegs=%d bForceUncompressed=%d"),
-					*TF.NormalizedSourcePath,
-					*TF.DestinationPath,
-					*LexToString(TF.ChunkId),
-					(int32)TF.ChunkType,
-					TF.Package ? *TF.Package->PackageName.ToString() : TEXT("<null>"),
-					TF.Package && TF.Package->GlobalPackageId.IsValid() ? TF.Package->GlobalPackageId.Value() : 0ull,
-					(uint32)TF.BulkDataCookedIndex.GetValue(),
-					(uint64)TF.SourceSize,
-					TF.BulkDataSegments.Num(),
-					TF.bForceUncompressed ? 1 : 0);
-			};
-			TMap<FString, FString> SeenTargetFiles;
-			SeenTargetFiles.Reserve(ContainerSource.SourceFiles.Num());
-
 			for (const FContainerSourceFile& SourceFile : ContainerSource.SourceFiles)
 			{
 				FContainerTargetFile TargetFile;
 				// Route per source file: oplog-derived files carry a ChunkId; response-file entries don't.
 				// non package or locres will not have a valid chunkId
-				const bool bValidChunkId = SourceFile.ChunkId.IsValid();
-				bool bIsValidTargetFile = bSourceFromChunkAssignment && bValidChunkId
+				bool bIsValidTargetFile = bSourceFromChunkAssignment && SourceFile.ChunkId.IsValid()
 					? CreateTargetFromChunkAssignment(SourceFile, TargetFile)
-					: Arguments.PackageStore->HasZenStoreClient() && bValidChunkId
+					: Arguments.PackageStore->HasZenStoreClient()
 						? CreateTargetFileFromZen(SourceFile, TargetFile)
 						: CreateTargetFileFromCookedFile(SourceFile, TargetFile);
 
@@ -2382,21 +2319,7 @@ static void InitializeContainerTargetsAndPackages(
 				TargetFile.ContainerTarget			= ContainerTarget;
 				TargetFile.DestinationPath			= SourceFile.DestinationPath;
 				TargetFile.bForceUncompressed		= !SourceFile.bNeedsCompression;
-				{
-					const FString DupeKey = MakeDupeKey(TargetFile);
-					if (const FString* Existing = SeenTargetFiles.Find(DupeKey))
-					{
-						UE_LOGF(LogIoStore, Warning,
-							"Duplicate TargetFile in container '%ls' key='%ls' SKIPPED\n  FIRST: %ls\n  NEW  : %ls",
-							*ContainerTarget->Name.ToString(),
-							*DupeKey,
-							**Existing,
-							*SummarizeTargetFile(TargetFile));
-						continue;
-					}
-					SeenTargetFiles.Add(DupeKey, SummarizeTargetFile(TargetFile));
-				}
-
+				
 				if (SourceFile.bNeedsCompression)
 				{
 					ContainerTarget->ContainerFlags |= EIoContainerFlags::Compressed;
@@ -2446,34 +2369,18 @@ static void InitializeContainerTargetsAndPackages(
 			if (ContainerSource.bUseChunkAssignment && ContainerSource.ContainerChunkId == 0)
 			{
 				Arguments.CookedFileStatMap.IterateFiles(
-					[&ContainerTarget, &SeenTargetFiles, &SummarizeTargetFile, &MakeDupeKey](const FString& FilePath, const FCookedFileStatData& StatData)
+					[&ContainerTarget](const FString& FilePath, const FCookedFileStatData& StatData)
 					{
-						if (StatData.FileType != FCookedFileStatData::ShaderLibrary)
+						if (StatData.FileType == FCookedFileStatData::ShaderLibrary)
 						{
-							return;
+							FContainerTargetFile& TargetFile	= ContainerTarget->TargetFiles.AddDefaulted_GetRef();
+							TargetFile.ContainerTarget			= ContainerTarget;
+							TargetFile.NormalizedSourcePath		= FilePath;
+							TargetFile.DestinationPath			= FilePath;
+							TargetFile.ChunkType				= EContainerChunkType::ShaderCodeLibrary;
+							TargetFile.SourceSize				= uint64(StatData.FileSize);
+							TargetFile.ChunkId					= FIoChunkId::InvalidChunkId;
 						}
-
-						FContainerTargetFile TargetFile;
-						TargetFile.ContainerTarget			= ContainerTarget;
-						TargetFile.NormalizedSourcePath		= FilePath;
-						TargetFile.DestinationPath			= FilePath;
-						TargetFile.ChunkType				= EContainerChunkType::ShaderCodeLibrary;
-						TargetFile.SourceSize				= uint64(StatData.FileSize);
-						TargetFile.ChunkId					= FIoChunkId::InvalidChunkId;
-
-						const FString DupeKey = MakeDupeKey(TargetFile);
-						if (const FString* Existing = SeenTargetFiles.Find(DupeKey))
-						{
-							UE_LOGF(LogIoStore, Warning,
-								"Duplicate ShaderCodeLibrary inject in container '%ls' key='%ls' SKIPPED\n  FIRST: %ls\n  NEW  : %ls",
-								*ContainerTarget->Name.ToString(),
-								*DupeKey,
-								**Existing,
-								*SummarizeTargetFile(TargetFile));
-							return;
-						}
-						SeenTargetFiles.Add(DupeKey, SummarizeTargetFile(TargetFile));
-						ContainerTarget->TargetFiles.Emplace(MoveTemp(TargetFile));
 					});
 			}
 		}
@@ -10636,14 +10543,8 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			ContainerSpec.SourceFiles.Reserve(ContainerSpec.SourceFiles.Num() + ContainerChunk.Files.Num());
 			for (const FContainerChunkFile& File : ContainerChunk.Files)
 			{
-				if (!File.ChunkId.IsValid())
-				{
-					// Files without a chunkID can't be added to a utoc/ucas container.
-					continue;
-				}
 				FContainerSourceFile& SrcFile	= ContainerSpec.SourceFiles.AddDefaulted_GetRef();
 				SrcFile.ChunkId					= File.ChunkId;
-				SrcFile.NormalizedPath			= File.FilePath;
 				SrcFile.DestinationPath			= File.UfsPath;
 				SrcFile.bNeedsCompression 		= true;
 				SrcFile.bNeedsEncryption  		= false;
