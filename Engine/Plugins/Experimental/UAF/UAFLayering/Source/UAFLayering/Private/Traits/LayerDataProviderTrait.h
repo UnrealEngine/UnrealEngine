@@ -34,7 +34,7 @@ struct FLayerDataProviderTrait : FAdditiveTrait, IUpdate, IContinuousBlend, IHie
 	
 	// IContinuousBlend impl - this allows us to override the weight and blend mask for any lower blend trait 
 	virtual float GetBlendWeight(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
-	virtual const UUAFBlendMask* GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
+	virtual const UUAFSkeletonBlendMask* GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const override;
 	
 	// IHierarchy Impl
 	virtual uint32 GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const override;

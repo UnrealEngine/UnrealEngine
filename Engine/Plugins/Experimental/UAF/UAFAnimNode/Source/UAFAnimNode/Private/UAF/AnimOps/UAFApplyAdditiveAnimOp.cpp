@@ -107,91 +107,98 @@ namespace UE::UAF
 			return;
 		}
 		
-		UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
-		const TObjectPtr<USkeleton> SourceSkeleton = OptionalBlendMask->GetSkeleton();
-		const UUAFBlendMask::FSkeletonBoneWeightArray& BoneMaskWeights = OptionalBlendMask->GetSkeletonBoneWeights(); 
-		const UUAFBlendMask::FSkeletonCurveWeightArray& CurveMaskWeights = OptionalBlendMask->GetSkeletonCurveWeights(); 
-		const UUAFBlendMask::FSkeletonAttributeWeightArray& AttributeMaskWeights = OptionalBlendMask->GetSkeletonAttributeWeights();
-		
-		// Build our per-value weights (only for bound values)
-		FBoundMapCollection& PerValueWeightMaps = OutPerValueWeights.GetBoundValueMaps();
-		for (auto It = BaseInput.GetBoundValueMaps().CreateConstIterator(); It; ++It)
+		if (UUAFSkeletonBlendMask* BlendMask = Cast<UUAFSkeletonBlendMask>(OptionalBlendMask))
 		{
-			UScriptStruct* AttributeType = It.GetAttributeType();
-			// Every attribute type maps to a float - the weight we want to apply per attribute
-			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
-			// Add the float attribute to our per value weight map
-			TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeightMaps.Add<FFloatAnimationAttribute>(MappingKey);
+			UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
+			const TObjectPtr<USkeleton> SourceSkeleton = BlendMask->GetSkeleton();
+			const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& BoneMaskWeights = BlendMask->GetSkeletonBoneWeights(); 
+			const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray& CurveMaskWeights = BlendMask->GetSkeletonCurveWeights(); 
+			const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray& AttributeMaskWeights = BlendMask->GetSkeletonAttributeWeights();
+		
+			// Build our per-value weights (only for bound values)
+			FBoundMapCollection& PerValueWeightMaps = OutPerValueWeights.GetBoundValueMaps();
+			for (auto It = BaseInput.GetBoundValueMaps().CreateConstIterator(); It; ++It)
+			{
+				UScriptStruct* AttributeType = It.GetAttributeType();
+				// Every attribute type maps to a float - the weight we want to apply per attribute
+				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
+				// Add the float attribute to our per value weight map
+				TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeightMaps.Add<FFloatAnimationAttribute>(MappingKey);
 			
-			// Bone transforms weights
-			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
-			{
-				const FAttributeTypedSetPtr& BoneSet = BoneMap->GetTypedSet();
-				const int32 NumBonesInSet = BoneMap->Num();
-
-				check(OptionalBlendMask->GetSkeletonBoneWeights().Num() >= NumBonesInSet);
-				
-				const USkeleton* TargetSkeleton = Evaluator.GetActiveEvaluationContext().GetSkeleton();
-				const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
-				
-				for (FAttributeSetIndex SetIndex(0); SetIndex < NumBonesInSet; ++SetIndex)
+				// Bone transforms weights
+				if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
 				{
-					const FAttributeBindingIndex BindingIndex = BoneSet->GetBindingIndex(SetIndex);
-					const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex = BindingIndex;
-					int32 WeightIndex = TargetSkeletonBoneIndex.GetInt();
-					if (SkeletonRemapping.IsValid())
-					{
-						const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
-						WeightIndex = SourceSkeletonBoneIndex.IsValid() ? SourceSkeletonBoneIndex.GetInt() : INDEX_NONE;
-					}
-					
-					(*SetWeights)[SetIndex].Value = WeightIndex != INDEX_NONE ? BoneMaskWeights[WeightIndex] : 0.0f;
-					(*SetWeights)[SetIndex].Value *= AdditiveWeight;
-				}
-			}
-			// Curve and attribute weights
-			else if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = Cast<FFloatAnimationAttribute>(It.GetMap()))
-			{
-				SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
+					const FAttributeTypedSetPtr& BoneSet = BoneMap->GetTypedSet();
+					const int32 NumBonesInSet = BoneMap->Num();
+
+					check(BlendMask->GetSkeletonBoneWeights().Num() >= NumBonesInSet);
 				
-				// Curves
-				const FAttributeTypedSetPtr& FloatSet = FloatMap->GetTypedSet();
-				CurveMaskWeights.ForEachElement([&FloatSet, SetWeights, ActiveAdditiveWeight = AdditiveWeight](const UE::Anim::FCurveElement& Curve)
+					const USkeleton* TargetSkeleton = Evaluator.GetActiveEvaluationContext().GetSkeleton();
+					const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
+				
+					for (FAttributeSetIndex SetIndex(0); SetIndex < NumBonesInSet; ++SetIndex)
 					{
-						const FAttributeSetIndex SetIndex = FloatSet->FindIndex(Curve.Name);
+						const FAttributeBindingIndex BindingIndex = BoneSet->GetBindingIndex(SetIndex);
+						const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex = BindingIndex;
+						int32 WeightIndex = TargetSkeletonBoneIndex.GetInt();
+						if (SkeletonRemapping.IsValid())
+						{
+							const FSkeletonPoseBoneIndex SourceSkeletonBoneIndex(SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex.GetInt()));
+							WeightIndex = SourceSkeletonBoneIndex.IsValid() ? SourceSkeletonBoneIndex.GetInt() : INDEX_NONE;
+						}
+					
+						(*SetWeights)[SetIndex].Value = WeightIndex != INDEX_NONE ? BoneMaskWeights[WeightIndex] : 0.0f;
+						(*SetWeights)[SetIndex].Value *= AdditiveWeight;
+					}
+				}
+				// Curve and attribute weights
+				else if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = Cast<FFloatAnimationAttribute>(It.GetMap()))
+				{
+					SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
+				
+					// Curves
+					const FAttributeTypedSetPtr& FloatSet = FloatMap->GetTypedSet();
+					CurveMaskWeights.ForEachElement([&FloatSet, SetWeights, ActiveAdditiveWeight = AdditiveWeight](const UE::Anim::FCurveElement& Curve)
+						{
+							const FAttributeSetIndex SetIndex = FloatSet->FindIndex(Curve.Name);
+							if (SetIndex.IsValid())
+							{
+								(*SetWeights)[SetIndex].Value = Curve.Value;
+								(*SetWeights)[SetIndex].Value *= ActiveAdditiveWeight;
+							}
+						});
+				
+					// Attributes
+					for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
+					{
+						const FAttributeSetIndex SetIndex = FloatSet->FindIndex(AttributeWeight.Attribute.GetName());
 						if (SetIndex.IsValid())
 						{
-							(*SetWeights)[SetIndex].Value = Curve.Value;
-							(*SetWeights)[SetIndex].Value *= ActiveAdditiveWeight;
+							(*SetWeights)[SetIndex].Value = AttributeWeight.Weight;
+							(*SetWeights)[SetIndex].Value *= AdditiveWeight;
 						}
-					});
-				
-				// Attributes
-				for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
-				{
-					const FAttributeSetIndex SetIndex = FloatSet->FindIndex(AttributeWeight.Attribute.GetName());
-					if (SetIndex.IsValid())
-					{
-						(*SetWeights)[SetIndex].Value = AttributeWeight.Weight;
-						(*SetWeights)[SetIndex].Value *= AdditiveWeight;
 					}
 				}
-			}
-			else
-			{
-				SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
+				else
+				{
+					SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
 
-				const FAttributeTypedSetPtr& TypedSet = It.GetMap()->GetTypedSet();
-				for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
-				{
-					const FAttributeSetIndex SetIndex = TypedSet->FindIndex(AttributeWeight.Attribute.GetName());
-					if (SetIndex.IsValid())
+					const FAttributeTypedSetPtr& TypedSet = It.GetMap()->GetTypedSet();
+					for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
 					{
-						(*SetWeights)[SetIndex].Value = AttributeWeight.Weight;
-						(*SetWeights)[SetIndex].Value *= AdditiveWeight;
+						const FAttributeSetIndex SetIndex = TypedSet->FindIndex(AttributeWeight.Attribute.GetName());
+						if (SetIndex.IsValid())
+						{
+							(*SetWeights)[SetIndex].Value = AttributeWeight.Weight;
+							(*SetWeights)[SetIndex].Value *= AdditiveWeight;
+						}
 					}
 				}
 			}
+		}
+		else
+		{
+			// TODO: Add support for abstract blend masks
 		}
 	}
 }

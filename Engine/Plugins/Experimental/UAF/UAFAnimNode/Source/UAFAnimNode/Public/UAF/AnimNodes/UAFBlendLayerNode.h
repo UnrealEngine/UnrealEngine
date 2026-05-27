@@ -12,8 +12,6 @@
 
 #define UE_API UAFANIMNODE_API
 
-class UUAFBlendMask;
-
 namespace UE::UAF
 {
 	USTRUCT(DisplayName = "Blend Layer")
@@ -32,7 +30,7 @@ namespace UE::UAF
 		FUAFAnimNodeDescEx LayerNode;
 		
 		UPROPERTY(EditAnywhere, Category = Properties)
-		FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
+		FBindableObject BlendMask = FBindableObject(::UUAFBlendMask::StaticClass());
 		
 		UPROPERTY(EditAnywhere, Category = Properties)
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;

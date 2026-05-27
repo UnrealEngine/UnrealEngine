@@ -3,8 +3,9 @@
 #include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
 
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
-#include "UAF/BlendProfile/UAFBlendProfile.h"
 #include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendProfile/UAFBlendProfile.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Sanitize.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
@@ -59,7 +60,7 @@ namespace UE::UAF
 
 	void FUAFBlendTwoPerValueAnimOp::SetBlendMask(TObjectPtr<UUAFBlendMask> InBlendMask)
 	{
-		bPerValueWeightsSourceChanged = InBlendMask != BlendMask;
+		bPerValueWeightsSourceChanged = BlendMask != InBlendMask;
 		BlendMask = InBlendMask;
 		BlendProfile = nullptr;
 	}
@@ -183,7 +184,7 @@ namespace UE::UAF
 		if (!PerValueWeights || PerValueWeights->GetNamedSet() != Evaluator.GetActiveNamedSet())
 		{
 			PerValueWeights = FValueBundleHeap(Evaluator.GetActiveNamedSet());
-			PerValueWeights->InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+			PerValueWeights->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 		}
 
 		const float GlobalEasedWeightB = FAlphaBlend::AlphaToBlendOption(GlobalLinearWeightB, BlendOption);
@@ -255,36 +256,7 @@ namespace UE::UAF
 		}
 		else if (BlendMask)
 		{
-			// For blend masks we fill PerValueWeights once as pre-multiplied weights.
-			// The transformer multiplies these weights by the eased layer weight.
-			// i.e.
-			// FinalBoneInterpolationWeightB = Lerp(A, B, BoneLinearWeightB * ApplyEasing(GlobalLinearWeightB, BlendOption))
-			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
-			TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights->GetBoundValueMaps().Add<FFloatAnimationAttribute>(MappingKey);
-
-			const UUAFBlendProfile::FSkeletonBoneWeightArray& MaskBoneWeights = BlendMask->GetSkeletonBoneWeights();
-			BoneWeightsMap->FillWithValue(FFloatAnimationAttribute{ GlobalEasedWeightB });
-
-			const FAttributeTypedSetPtr& BoneTransforms = Evaluator.GetActiveNamedSet()->FindTypedSet<FBoneTransformAnimationAttribute>();
-			const FReferenceSkeleton& RefSkeleton = BlendMask->GetSkeleton()->GetReferenceSkeleton();
-				
-			for (int32 BoneIndex = 0; BoneIndex < MaskBoneWeights.Num(); ++BoneIndex)
-			{
-				const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
-
-				FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
-				if (Key.IsValid())
-				{
-					const float MaskValue = MaskBoneWeights[BoneIndex];
-					check(MaskValue >= 0.0f && MaskValue <= 1.0f);
-						
-					// We store the linear weight in the weights map and then apply the eased layer weight as a scale factor in the transformer.
-					const float BoneLinearWeightB = MaskValue;
-
-					FAttributeSetIndex Index = BoneTransforms->FindIndex(Key); // O(log n)
-					BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ BoneLinearWeightB });
-				}
-			}
+			BlendMask->PopulateWeightsBundle(*PerValueWeights);
 		}
 		else
 		{

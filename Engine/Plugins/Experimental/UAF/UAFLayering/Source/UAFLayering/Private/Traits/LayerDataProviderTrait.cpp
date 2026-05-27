@@ -6,6 +6,7 @@
 #include "UAFLayerStack.h"
 #include "UAFLogging.h"
 #include "RewindDebugger/UAFLayeringTrace.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "TraitCore/NodeInstance.h"
 
 namespace UE::UAF
@@ -105,12 +106,12 @@ namespace UE::UAF
 		return -1.0f; // Invalid Child Index 
 	}
 
-	const UUAFBlendMask* FLayerDataProviderTrait::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
+	const UUAFSkeletonBlendMask* FLayerDataProviderTrait::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		
-		return SharedData->LayerProperties.BlendMask.GetValue<UUAFBlendMask>(InstanceData->OwningAssetInstance);
+		return SharedData->LayerProperties.BlendMask.GetValue<UUAFSkeletonBlendMask>(InstanceData->OwningAssetInstance);
 	}
 	
 	uint32 FLayerDataProviderTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const

@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include "UAFApplyAdditiveAnimOp.generated.h"
 

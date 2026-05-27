@@ -32,7 +32,7 @@ namespace UE::UAF
 		return -1.0f;
 	}
 
-	const UUAFBlendMask* IContinuousBlend::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
+	const UUAFSkeletonBlendMask* IContinuousBlend::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
 	{
 		TTraitBinding<IContinuousBlend> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))

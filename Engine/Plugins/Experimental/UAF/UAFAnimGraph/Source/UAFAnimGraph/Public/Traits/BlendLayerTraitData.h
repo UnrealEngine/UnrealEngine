@@ -8,7 +8,7 @@
 
 #include "BlendLayerTraitData.generated.h"
 
-class UUAFBlendMask;
+class UUAFSkeletonBlendMask;
 
 /** A trait that can blend a layer into an input. */
 USTRUCT(meta = (DisplayName = "Blend Layer", ShowTooltip=true))
@@ -28,7 +28,7 @@ struct FUAFBlendLayerTraitSharedData : public FAnimNextTraitSharedData
 
 	/** Blend mask that configures what bones are included in the blend. */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (Inline))
-	TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
+	TObjectPtr<UUAFSkeletonBlendMask> BlendMask = nullptr;
 	
 	// Whether or not to blend in mesh space or local space
 	UPROPERTY(EditAnywhere, Category = "Default")

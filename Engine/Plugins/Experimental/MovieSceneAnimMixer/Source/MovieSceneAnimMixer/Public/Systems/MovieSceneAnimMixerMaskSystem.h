@@ -9,21 +9,21 @@
 #include "MovieSceneAnimMixerMaskSystem.generated.h"
 
 class UMovieSceneAnimationMixerLayer;
-class UUAFBlendMask;
+class UUAFSkeletonBlendMask;
 class USkeleton;
 struct FAnimNextEvaluationTask;
 
 // Cached data from a single mask asset. Invalidated when the asset changes.
 struct FCachedMaskAssetData
 {
-	TWeakObjectPtr<UUAFBlendMask> BlendMask;
+	TWeakObjectPtr<UUAFSkeletonBlendMask> BlendMask;
 	TArray<float> DampingValues;
 	TArray<FBlendProfileStandaloneCachedData::FMaskedAttributeWeight> AttributeDampingValues;
 	// Curve damping cached as name→damping pairs
 	TMap<FName, float> CurveDampingValues;
 
-	void CacheFromAsset(UUAFBlendMask* InBlendMask);
-	bool IsStale(const UUAFBlendMask* InBlendMask) const;
+	void CacheFromAsset(UUAFSkeletonBlendMask* InBlendMask);
+	bool IsStale(const UUAFSkeletonBlendMask* InBlendMask) const;
 };
 
 // Per-{BoundObject, MixerLayer} accumulation state for mask blending.
@@ -44,17 +44,17 @@ struct FMaskLayerAccumulation
 	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> TaskCurveWeights;
 
 	// Cached per-asset data for contributing mask sections
-	TMap<TObjectKey<UUAFBlendMask>, FCachedMaskAssetData> CachedAssets;
+	TMap<TObjectKey<UUAFSkeletonBlendMask>, FCachedMaskAssetData> CachedAssets;
 
 	// Number of contributing mask sections this frame
 	int32 NumContributingSections = 0;
 	// For the single-section fast path: the mask that contributed this frame
-	TWeakObjectPtr<UUAFBlendMask> SingleContributingMask;
+	TWeakObjectPtr<UUAFSkeletonBlendMask> SingleContributingMask;
 	// True if the single section fast path can be used
 	bool bSingleSectionFullWeight = false;
 
 	void ResetAccumulation();
-	void AccumulateMask(UUAFBlendMask* BlendMask, double EasingWeight);
+	void AccumulateMask(UUAFSkeletonBlendMask* BlendMask, double EasingWeight);
 	TSharedPtr<FAnimNextEvaluationTask> BuildBlendTask(float LayerWeight);
 };
 

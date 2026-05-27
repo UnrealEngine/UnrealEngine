@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
 class IHierarchyTable;
@@ -11,7 +11,7 @@ class IHierarchyTable;
 namespace UE::UAF
 {
 
-class FBlendMaskEditorToolkit : public FAssetEditorToolkit
+class FBlendMaskEditorToolkit_Skeleton : public FAssetEditorToolkit
 {
 public:
 	void InitEditor(const TArray<UObject*>& InObjects);
@@ -33,7 +33,7 @@ private:
 
 	void ExtendToolbar();
 
-	TObjectPtr<UUAFBlendMask> BlendMask;
+	TObjectPtr<UUAFSkeletonBlendMask> BlendMask;
 
 	TSharedPtr<IHierarchyTable> HierarchyTableWidgetInterface;
 };

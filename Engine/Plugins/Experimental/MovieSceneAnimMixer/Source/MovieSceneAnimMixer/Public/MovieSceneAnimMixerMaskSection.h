@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include <UAF/BlendMask/UAFBlendMask.h>
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include "MovieSceneAnimationMixerItemInterface.h"
 #include "MovieSceneAnimationMixerLayer.h"
@@ -29,7 +29,7 @@ public:
 
 	void SetAnimMixerLayer(UMovieSceneAnimationMixerLayer* InLayer) { OwningLayer = InLayer; }
 
-	TObjectKey<UUAFBlendMask> GetBlendMask() { return BlendMask; }
+	TObjectKey<UUAFSkeletonBlendMask> GetBlendMask() { return BlendMask; }
 
 	UE_API void SetBlendMask(UObject* InMask);
 
@@ -42,7 +42,7 @@ public:
 private:
 
 	UPROPERTY(EditAnywhere, Category="Default")
-	TObjectPtr<UUAFBlendMask> BlendMask = nullptr;
+	TObjectPtr<UUAFSkeletonBlendMask> BlendMask = nullptr;
 
 	TSharedPtr<FMovieSceneMaskBlendProvider> BlendProvider;
 

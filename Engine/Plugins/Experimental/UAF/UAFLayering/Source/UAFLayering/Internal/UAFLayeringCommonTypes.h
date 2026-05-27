@@ -6,7 +6,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "Curves/CurveFloat.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include "UAFLayeringCommonTypes.generated.h"
 
@@ -42,7 +42,7 @@ public:
 	FBindableFloat BlendOutTime = 0.0f;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
-	FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
+	FBindableObject BlendMask = FBindableObject(UUAFSkeletonBlendMask::StaticClass());
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Layering")
 	FBindableObject BlendCurve = FBindableObject(UCurveFloat::StaticClass());

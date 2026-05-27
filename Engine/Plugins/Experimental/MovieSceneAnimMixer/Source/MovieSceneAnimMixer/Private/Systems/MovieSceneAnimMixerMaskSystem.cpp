@@ -15,7 +15,7 @@
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
 #include "Systems/WeightAndEasingEvaluatorSystem.h"
 #include "Systems/MovieSceneAnimMixerSystem.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerMaskSystem)
 
@@ -23,7 +23,7 @@
 // FCachedMaskAssetData
 // -----------------------------------------------------------------------
 
-void FCachedMaskAssetData::CacheFromAsset(UUAFBlendMask* InBlendMask)
+void FCachedMaskAssetData::CacheFromAsset(UUAFSkeletonBlendMask* InBlendMask)
 {
 	if (!InBlendMask)
 	{
@@ -58,7 +58,7 @@ void FCachedMaskAssetData::CacheFromAsset(UUAFBlendMask* InBlendMask)
 	InBlendMask->GetSkeletonCurveWeights().ForEachElement(GatherCurveDamping);
 }
 
-bool FCachedMaskAssetData::IsStale(const UUAFBlendMask* InBlendMask) const
+bool FCachedMaskAssetData::IsStale(const UUAFSkeletonBlendMask* InBlendMask) const
 {
 	return BlendMask.Get() != InBlendMask || !BlendMask.IsValid();
 }
@@ -78,7 +78,7 @@ void FMaskLayerAccumulation::ResetAccumulation()
 	bSingleSectionFullWeight = false;
 }
 
-void FMaskLayerAccumulation::AccumulateMask(UUAFBlendMask* BlendMask, double EasingWeight)
+void FMaskLayerAccumulation::AccumulateMask(UUAFSkeletonBlendMask* BlendMask, double EasingWeight)
 {
 	if (!BlendMask)
 	{
@@ -91,7 +91,7 @@ void FMaskLayerAccumulation::AccumulateMask(UUAFBlendMask* BlendMask, double Eas
 	}
 
 	// Get or create cached data for this mask asset
-	TObjectKey<UUAFBlendMask> AssetKey(BlendMask);
+	TObjectKey<UUAFSkeletonBlendMask> AssetKey(BlendMask);
 	FCachedMaskAssetData& CachedData = CachedAssets.FindOrAdd(AssetKey);
 	if (CachedData.IsStale(BlendMask))
 	{

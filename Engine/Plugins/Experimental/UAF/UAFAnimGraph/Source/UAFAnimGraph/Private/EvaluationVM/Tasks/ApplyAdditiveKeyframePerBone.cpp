@@ -12,7 +12,7 @@
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ApplyAdditiveKeyframePerBone)
 
@@ -233,7 +233,7 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 	}
 }
 
-FUAFApplyAdditiveKeyframeWithBlendMaskTask FUAFApplyAdditiveKeyframeWithBlendMaskTask::Make(const float InBlendWeight, const UUAFBlendMask* InBlendMask)
+FUAFApplyAdditiveKeyframeWithBlendMaskTask FUAFApplyAdditiveKeyframeWithBlendMaskTask::Make(const float InBlendWeight, const UUAFSkeletonBlendMask* InBlendMask)
 {
 	FUAFApplyAdditiveKeyframeWithBlendMaskTask Task;
 	Task.BlendWeight = InBlendWeight;
@@ -254,9 +254,9 @@ void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM&
 	}
 	
 	const USkeleton* SourceSkeleton = BlendMask->GetSkeleton();
-	const UUAFBlendMask::FSkeletonBoneWeightArray& BoneMaskWeights = BlendMask->GetSkeletonBoneWeights(); 
-	const UUAFBlendMask::FSkeletonCurveWeightArray& CurveMaskWeights = BlendMask->GetSkeletonCurveWeights(); 
-	const UUAFBlendMask::FSkeletonAttributeWeightArray& AttributeMaskWeights = BlendMask->GetSkeletonAttributeWeights();
+	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& BoneMaskWeights = BlendMask->GetSkeletonBoneWeights(); 
+	const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray& CurveMaskWeights = BlendMask->GetSkeletonCurveWeights(); 
+	const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray& AttributeMaskWeights = BlendMask->GetSkeletonAttributeWeights();
 	
 	if (VM.GetActiveNamedSet())
 	{

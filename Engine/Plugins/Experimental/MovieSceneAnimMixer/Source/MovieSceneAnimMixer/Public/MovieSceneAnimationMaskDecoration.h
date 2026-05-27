@@ -9,14 +9,14 @@
 #include "MovieSceneAnimationMaskDecoration.generated.h"
 
 class UMovieSceneAnimationMixerLayer;
-class UUAFBlendMask;
+class UUAFSkeletonBlendMask;
 class UMovieSceneTrack;
 
 USTRUCT()
 struct FMovieSceneMaskBlendProviderData : public FMovieSceneAnimMixerBlendProviderData
 {
 	GENERATED_BODY()
-	TWeakObjectPtr<UUAFBlendMask> BlendMask;
+	TWeakObjectPtr<UUAFSkeletonBlendMask> BlendMask;
 };
 
 /**

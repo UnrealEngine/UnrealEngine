@@ -8,7 +8,7 @@
 
 #define UE_API UAFANIMGRAPH_API
 
-class UUAFBlendMask;
+class UUAFSkeletonBlendMask;
 
 namespace UE::UAF
 {
@@ -32,7 +32,7 @@ namespace UE::UAF
 		
 		// Returns an optional blend mask for the specified child
 		// Can return nullptr if there is no associated blend mask
-		UE_API virtual const UUAFBlendMask* GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const;
+		UE_API virtual const UUAFSkeletonBlendMask* GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const;
 
 #if WITH_EDITOR
 		UE_API virtual const FText& GetDisplayName() const override;
@@ -53,7 +53,7 @@ namespace UE::UAF
 		}
 		
 		// @see IContinuousBlend::GetBlendMask
-		const UUAFBlendMask* GetBlendMask(const FExecutionContext& Context, int32 ChildIndex) const
+		const UUAFSkeletonBlendMask* GetBlendMask(const FExecutionContext& Context, int32 ChildIndex) const
 		{
 			return GetInterface()->GetBlendMask(Context, *this, ChildIndex);
 		}

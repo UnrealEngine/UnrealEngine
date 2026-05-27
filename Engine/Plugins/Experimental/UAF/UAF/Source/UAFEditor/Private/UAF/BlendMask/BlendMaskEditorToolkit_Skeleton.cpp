@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "BlendMaskEditorToolkit.h"
+#include "BlendMaskEditorToolkit_Skeleton.h"
 
 #include "HierarchyTableEditorModule.h"
 #include "Modules/ModuleManager.h"
@@ -13,18 +13,15 @@
 namespace UE::UAF
 {
 
-FText FBlendMaskEditorToolkit::GetBaseToolkitName() const
+FText FBlendMaskEditorToolkit_Skeleton::GetBaseToolkitName() const
 {
 	return LOCTEXT("ToolkitName", "Blend Mask Editor");
 }
 
-void FBlendMaskEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
+void FBlendMaskEditorToolkit_Skeleton::InitEditor(const TArray<UObject*>& InObjects)
 {
-	BlendMask = CastChecked<UUAFBlendMask>(InObjects[0]);
+	BlendMask = CastChecked<UUAFSkeletonBlendMask>(InObjects[0]);
 	
-	BlendMask->Table->SetFlags(RF_Transactional);
-	BlendMask->UpdateHierarchy();
-
 	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("BlendMaskEditorToolkit")
 		->AddArea
 		(
@@ -46,15 +43,9 @@ void FBlendMaskEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
 	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendMaskEditor", Layout, true, true, InObjects);
 
 	ExtendToolbar();
-
-	TObjectPtr<USkeleton> Skeleton = BlendMask->GetSkeleton();
-	if (Skeleton)
-	{
-		Skeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateRaw(this, &FBlendMaskEditorToolkit::OnSkeletonHierarchyChanged));
-	}
 }
 
-void FBlendMaskEditorToolkit::OnClose()
+void FBlendMaskEditorToolkit_Skeleton::OnClose()
 {
 	TObjectPtr<USkeleton> Skeleton = BlendMask->GetSkeleton();
 	if (Skeleton)
@@ -63,7 +54,7 @@ void FBlendMaskEditorToolkit::OnClose()
 	}
 }
 
-void FBlendMaskEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+void FBlendMaskEditorToolkit_Skeleton::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 
@@ -108,20 +99,20 @@ void FBlendMaskEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabMan
 	}
 }
 
-void FBlendMaskEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
+void FBlendMaskEditorToolkit_Skeleton::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 	InTabManager->UnregisterTabSpawner("BlendMaskEditorTableTab");
 	InTabManager->UnregisterTabSpawner("BlendMaskEditorDetailsTab");
 }
 
-void FBlendMaskEditorToolkit::OnSkeletonHierarchyChanged()
+void FBlendMaskEditorToolkit_Skeleton::OnSkeletonHierarchyChanged()
 {
 	BlendMask->UpdateHierarchy();
 	BlendMask->UpdateCachedData();
 }
 
-void FBlendMaskEditorToolkit::ExtendToolbar()
+void FBlendMaskEditorToolkit_Skeleton::ExtendToolbar()
 {
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
 	const TObjectPtr<UHierarchyTable_TableTypeHandler> Handler = HierarchyTableModule.CreateTableHandler(BlendMask->Table);

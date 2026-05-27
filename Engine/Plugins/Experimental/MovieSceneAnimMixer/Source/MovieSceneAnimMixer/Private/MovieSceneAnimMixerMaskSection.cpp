@@ -23,7 +23,7 @@ UMovieSceneAnimMixerMaskSection::UMovieSceneAnimMixerMaskSection()
 
 void UMovieSceneAnimMixerMaskSection::SetBlendMask(UObject* InMask)
 {
-	if (UUAFBlendMask* InBlendMask = Cast<UUAFBlendMask>(InMask))
+	if (UUAFSkeletonBlendMask* InBlendMask = Cast<UUAFSkeletonBlendMask>(InMask))
 	{
 		BlendMask = InBlendMask;
 	}

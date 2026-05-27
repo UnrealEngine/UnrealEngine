@@ -35,7 +35,7 @@ namespace UE::UAF
 		
 		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
 		Binding.GetStackInterface(ContinuousBlendTrait);
-		const UUAFBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, 1);
+		const UUAFSkeletonBlendMask* BlendMask = ContinuousBlendTrait.GetBlendMask(Context, 1);
 		
 		if (InstanceData->ChildBase.IsValid() && InstanceData->ChildBlend.IsValid() && BlendMask)
 		{
@@ -168,7 +168,7 @@ namespace UE::UAF
 		}
 	}
 
-	const UUAFBlendMask* FBlendLayerTrait::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
+	const UUAFSkeletonBlendMask* FBlendLayerTrait::GetBlendMask(const FExecutionContext& Context, const TTraitBinding<IContinuousBlend>& Binding, int32 ChildIndex) const
 	{
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		return SharedData->GetBlendMask(Binding);

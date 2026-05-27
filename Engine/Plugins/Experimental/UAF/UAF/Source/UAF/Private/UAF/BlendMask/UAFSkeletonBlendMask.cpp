@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #if WITH_EDITOR
 #include "Animation/Skeleton.h"
@@ -12,11 +12,16 @@
 #include "Misc/Optional.h"
 #endif // WITH_EDITOR
 
+#include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/AttributeMappingKey.h"
+#include "UAF/ValueRuntime/BoundValueMap.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFBlendMask)
 
 #if WITH_EDITOR
 
-void UUAFBlendMask::BeginDestroy()
+void UUAFSkeletonBlendMask::BeginDestroy()
 {
 	if (Skeleton && !IsTemplate())
 	{
@@ -26,13 +31,13 @@ void UUAFBlendMask::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-void UUAFBlendMask::HandleSkeletonHierarchyChanged()
+void UUAFSkeletonBlendMask::HandleSkeletonHierarchyChanged()
 {
 	UpdateHierarchy();
 	UpdateCachedData();
 }
 
-void UUAFBlendMask::UpdateHierarchy()
+void UUAFSkeletonBlendMask::UpdateHierarchy()
 {
 	/* Skeleton hierarchy tables take a snapshot of the currently bound skeleton's hierarchy.
 	 *  When the skeleton hierarchy changes and this function is called we do the following:
@@ -164,7 +169,7 @@ void UUAFBlendMask::UpdateHierarchy()
 	Table->RegenerateEntriesGuid();
 }
 
-void UUAFBlendMask::UpdateCachedData()
+void UUAFSkeletonBlendMask::UpdateCachedData()
 {
 	CachedBlendProfileData.Reset();
 
@@ -179,12 +184,48 @@ void UUAFBlendMask::UpdateCachedData()
 
 #endif // WITH_EDITOR
 
-TObjectPtr<USkeleton> UUAFBlendMask::GetSkeleton() const
+TObjectPtr<USkeleton> UUAFSkeletonBlendMask::GetSkeleton() const
 {
 	return Skeleton;
 }
 
-void UUAFBlendMask::PostLoad()
+void UUAFSkeletonBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValueWeights) const
+{
+	using namespace UE::UAF;
+	
+	// For blend masks we fill PerValueWeights once as pre-multiplied weights.
+	// The transformer multiplies these weights by the eased layer weight.
+	// i.e.
+	// FinalBoneInterpolationWeightB = Lerp(A, B, BoneLinearWeightB * ApplyEasing(GlobalLinearWeightB, BlendOption))
+	FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
+	TBoundValueMap<FFloatAnimationAttribute>* BoneWeightsMap = PerValueWeights.GetBoundValueMaps().Add<FFloatAnimationAttribute>(MappingKey);
+
+	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& MaskBoneWeights = GetSkeletonBoneWeights();
+	BoneWeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
+
+	const FAttributeTypedSetPtr& BoneTransforms = PerValueWeights.GetNamedSet()->FindTypedSet<FBoneTransformAnimationAttribute>();
+	const FReferenceSkeleton& RefSkeleton = GetSkeleton()->GetReferenceSkeleton();
+				
+	for (int32 BoneIndex = 0; BoneIndex < MaskBoneWeights.Num(); ++BoneIndex)
+	{
+		const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+
+		FAttributeSetKey Key = BoneTransforms->FindKey(BoneName); // O(log n)
+		if (Key.IsValid())
+		{
+			const float MaskValue = MaskBoneWeights[BoneIndex];
+			check(MaskValue >= 0.0f && MaskValue <= 1.0f);
+						
+			// We store the linear weight in the weights map and then apply the eased layer weight as a scale factor in the transformer.
+			const float BoneLinearWeightB = MaskValue;
+
+			FAttributeSetIndex Index = BoneTransforms->FindIndex(Key); // O(log n)
+			BoneWeightsMap->SetValue(Index, FFloatAnimationAttribute{ BoneLinearWeightB });
+		}
+	}
+}
+
+void UUAFSkeletonBlendMask::PostLoad()
 {
 	Super::PostLoad();
 
@@ -200,14 +241,14 @@ void UUAFBlendMask::PostLoad()
 
 #if WITH_EDITOR
 
-void UUAFBlendMask::PreSave(FObjectPreSaveContext ObjectSaveContext)
+void UUAFSkeletonBlendMask::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	UpdateCachedData();
 	
 	Super::PreSave(ObjectSaveContext);
 }
 
-void UUAFBlendMask::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
+void UUAFSkeletonBlendMask::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 {
 	if (Skeleton)
 	{
@@ -219,23 +260,23 @@ void UUAFBlendMask::SetSkeleton(TObjectPtr<USkeleton> InSkeleton)
 		Skeleton = InSkeleton;
 
 		Skeleton->RegisterOnSkeletonHierarchyChanged(
-			USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UUAFBlendMask::HandleSkeletonHierarchyChanged));
+			USkeleton::FOnSkeletonHierarchyChanged::CreateUObject(this, &UUAFSkeletonBlendMask::HandleSkeletonHierarchyChanged));
 	}
 }
 
 #endif // WITH_EDITOR
 
-const UUAFBlendMask::FSkeletonBoneWeightArray& UUAFBlendMask::GetSkeletonBoneWeights() const
+const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray& UUAFSkeletonBlendMask::GetSkeletonBoneWeights() const
 {
 	return CachedBlendProfileData.GetBoneBlendWeights();
 }
 
-const UUAFBlendMask::FSkeletonCurveWeightArray& UUAFBlendMask::GetSkeletonCurveWeights() const
+const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray& UUAFSkeletonBlendMask::GetSkeletonCurveWeights() const
 {
 	return CachedBlendProfileData.GetCurveBlendWeights();
 }
 
-const UUAFBlendMask::FSkeletonAttributeWeightArray& UUAFBlendMask::GetSkeletonAttributeWeights() const
+const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray& UUAFSkeletonBlendMask::GetSkeletonAttributeWeights() const
 {
 	return CachedBlendProfileData.GetAttributeBlendWeights();
 }

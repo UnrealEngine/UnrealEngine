@@ -9,6 +9,7 @@
 #include "BlendMaskFactory.generated.h"
 
 class UHierarchyTable_TableTypeHandler;
+class UAbstractSkeletonSetCollection;
 
 UCLASS()
 class UUAFBlendMaskFactory : public UFactory
@@ -27,4 +28,10 @@ private:
 	TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler;
 
 	FInstancedStruct TableMetadata;
+
+	UPROPERTY()
+	TObjectPtr<UClass> MaskClass;
+
+	UPROPERTY()
+	TObjectPtr<UAbstractSkeletonSetCollection> SetCollection;
 };

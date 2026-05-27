@@ -2,8 +2,10 @@
 
 #include "BlendMaskAssetDefinition.h"
 
-#include "UAF/BlendMask/UAFBlendMask.h"
-#include "UAF/BlendMask/BlendMaskEditorToolkit.h"
+#include "UAF/BlendMask/UAFAbstractBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
+#include "UAF/BlendMask/BlendMaskEditorToolkit_Abstract.h"
+#include "UAF/BlendMask/BlendMaskEditorToolkit_Skeleton.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendMaskAssetDefinition)
 
@@ -29,7 +31,19 @@ EAssetCommandResult UAssetDefinition_UAFBlendMask::OpenAssets(const FAssetOpenAr
 	if (OpenArgs.OpenMethod == EAssetOpenMethod::Edit)
 	{
 		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
-		MakeShared<UE::UAF::FBlendMaskEditorToolkit>()->InitEditor(Assets);
+		
+		for (UObject* Asset : Assets)
+		{
+			if (Asset->IsA<UUAFSkeletonBlendMask>())
+			{
+				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Skeleton>()->InitEditor(Assets);
+			}
+			else
+			{
+				check(Asset->IsA<UUAFAbstractBlendMask>());
+				MakeShared<UE::UAF::FBlendMaskEditorToolkit_Abstract>()->InitEditor(Assets);
+			}
+		}
 	}
 
 	return EAssetCommandResult::Handled;

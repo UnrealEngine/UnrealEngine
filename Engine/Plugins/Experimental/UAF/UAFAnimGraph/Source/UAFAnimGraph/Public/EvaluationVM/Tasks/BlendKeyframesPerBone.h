@@ -8,7 +8,7 @@
 #include "EvaluationVM/EvaluationTask.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "Animation/AttributesContainer.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 
 #include "BlendKeyframesPerBone.generated.h"
 
@@ -100,23 +100,23 @@ struct FAnimNextBlendKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyf
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendKeyframePerBoneWithScaleTask)
 
-	static UE_API FAnimNextBlendKeyframePerBoneWithScaleTask Make(const UUAFBlendMask* InBlendMask, const float ScaleFactor);
+	static UE_API FAnimNextBlendKeyframePerBoneWithScaleTask Make(const UUAFSkeletonBlendMask* InBlendMask, const float ScaleFactor);
 
 	// Curve Weights and Attribute Weights can be provided as empty views
 	static UE_API FAnimNextBlendKeyframePerBoneWithScaleTask Make(
 		const USkeleton* Skeleton,
-		const UUAFBlendMask::FSkeletonBoneWeightArray* InBoneWeights,
-		const UUAFBlendMask::FSkeletonCurveWeightArray* InCurveWeights,
-		const UUAFBlendMask::FSkeletonAttributeWeightArray* InAttributeWeights,
+		const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray* InBoneWeights,
+		const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray* InCurveWeights,
+		const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray* InAttributeWeights,
 		float ScaleFactor);
 
 	// Task entry point
 	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
-	const UUAFBlendMask::FSkeletonBoneWeightArray* BoneMaskWeights;
-	const UUAFBlendMask::FSkeletonCurveWeightArray* CurveMaskWeights;
-	const UUAFBlendMask::FSkeletonAttributeWeightArray* AttributeMaskWeights;
+	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray* BoneMaskWeights;
+	const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray* CurveMaskWeights;
+	const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray* AttributeMaskWeights;
 	
 	const USkeleton* SourceSkeleton = nullptr;
 };

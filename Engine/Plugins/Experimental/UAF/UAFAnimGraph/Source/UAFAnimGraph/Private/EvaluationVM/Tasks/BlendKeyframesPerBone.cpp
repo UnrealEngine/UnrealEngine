@@ -109,9 +109,9 @@ namespace UE::UAF::Private
 		const FValueBundle& Input,
 		UE::UAF::FEvaluationVM& VM,
 		const USkeleton* SourceSkeleton,
-		const UUAFBlendMask::FSkeletonBoneWeightArray* BoneMaskWeights,
-		const UUAFBlendMask::FSkeletonCurveWeightArray* CurveMaskWeights,
-		const UUAFBlendMask::FSkeletonAttributeWeightArray* AttributeMaskWeights,
+		const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray* BoneMaskWeights,
+		const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray* CurveMaskWeights,
+		const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray* AttributeMaskWeights,
 		float DefaultWeight)
 	{
 		UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
@@ -475,7 +475,7 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluation
 }
 
 FAnimNextBlendKeyframePerBoneWithScaleTask FAnimNextBlendKeyframePerBoneWithScaleTask::Make(
-	const UUAFBlendMask* BlendMask,
+	const UUAFSkeletonBlendMask* BlendMask,
 	float ScaleFactor)
 {
 	FAnimNextBlendKeyframePerBoneWithScaleTask Task;
@@ -490,9 +490,9 @@ FAnimNextBlendKeyframePerBoneWithScaleTask FAnimNextBlendKeyframePerBoneWithScal
 
 FAnimNextBlendKeyframePerBoneWithScaleTask FAnimNextBlendKeyframePerBoneWithScaleTask::Make(
 	const USkeleton* Skeleton,
-	const UUAFBlendMask::FSkeletonBoneWeightArray* InBoneWeights,
-	const UUAFBlendMask::FSkeletonCurveWeightArray* InCurveWeights,
-	const UUAFBlendMask::FSkeletonAttributeWeightArray* InAttributeWeights,
+	const UUAFSkeletonBlendMask::FSkeletonBoneWeightArray* InBoneWeights,
+	const UUAFSkeletonBlendMask::FSkeletonCurveWeightArray* InCurveWeights,
+	const UUAFSkeletonBlendMask::FSkeletonAttributeWeightArray* InAttributeWeights,
 	float ScaleFactor)
 {
 	FAnimNextBlendKeyframePerBoneWithScaleTask Task;
