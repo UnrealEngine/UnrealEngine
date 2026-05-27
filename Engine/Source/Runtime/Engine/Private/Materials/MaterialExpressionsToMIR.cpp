@@ -2612,17 +2612,34 @@ void UMaterialExpressionTextureObjectFromCollection::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)
 {
+	FValueRef OutputValue = MaterialToMIR::EmitTexCoord(Em, CoordinateIndex);
+
 	if (UnMirrorU || UnMirrorV)
 	{
-		Em.Error(TEXT("Unmirroring unsupported"));
-		return;
+		// Parameters.UnMirrored is +1 for non-mirrored fragments, -1 for mirrored ones,
+		// It is written per-pixel by every vertex factory from TangentToWorld2.w.
+		FValueRef UnMirroredParam = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("Parameters.UnMirrored") });
+		FValueRef Scale = Em.Multiply(UnMirroredParam, Em.ConstantFloat(0.5f));
+		FValueRef Bias = Em.ConstantFloat(0.5f);
+
+		FValueRef U = Em.Swizzle(OutputValue, MIR::EVectorComponent::X);
+		FValueRef V = Em.Swizzle(OutputValue, MIR::EVectorComponent::Y);
+
+		if (UnMirrorU)
+		{
+			U = Em.Add(Em.Multiply(U, Scale), Bias);
+		}
+		if (UnMirrorV)
+		{
+			V = Em.Add(Em.Multiply(V, Scale), Bias);
+		}
+
+		OutputValue = Em.Vector2(U, V);
 	}
 
-	FValueRef OutputValue = MaterialToMIR::EmitTexCoord(Em, CoordinateIndex);
-	
 	// Multiply the UV input by the UV tiling constants
 	OutputValue = Em.Multiply(OutputValue, Em.ConstantFloat2({ UTiling, VTiling }));
-	
+
 	Em.Output(0, OutputValue);
 }
 
