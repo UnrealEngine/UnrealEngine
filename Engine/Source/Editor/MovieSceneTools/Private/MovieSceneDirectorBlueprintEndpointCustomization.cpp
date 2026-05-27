@@ -1503,9 +1503,12 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::CreateEndpoint()
 
 		for (int32 Index = 0; Index < PropertyRawData.Num(); ++Index)
 		{
-			FSequenceData& SequenceData = PerSequenceData.FindOrAdd(EditObjects[Index]->GetTypedOuter<UMovieSceneSequence>());
-			SequenceData.RawData.Add(PropertyRawData[Index]);
-			SequenceData.EditObjects.Add(EditObjects[Index]);
+			if(EditObjects[Index])
+			{
+				FSequenceData& SequenceData = PerSequenceData.FindOrAdd(EditObjects[Index]->GetTypedOuter<UMovieSceneSequence>());
+				SequenceData.RawData.Add(PropertyRawData[Index]);
+				SequenceData.EditObjects.Add(EditObjects[Index]);
+			}
 		}
 	}
 
