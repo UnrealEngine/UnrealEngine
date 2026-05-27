@@ -922,6 +922,16 @@ static UPackage* UnpinPackage(UPackage* Package)
 	return Package;
 }
 
+bool UseObjectOverride(UObject* Object, FArchive& Ar)
+{
+	if (UStruct* Struct = Cast<UStruct>(Object))
+	{
+		FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+		return GUE.Customs.FindStruct(Id) != nullptr;
+	}
+	return false;
+}
+
 struct FPlainPropsLinkerSandbox
 {
 	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
@@ -1168,16 +1178,6 @@ struct FPlainPropsLinkerSandbox
 			FBatchTextRoundtripper StableBatch(MakeMemoryView(SavedData->PlainPropsData), ESchemaFormat::StableNames, MarkupFormat);
 			StableBatch.PrintPackageToFile(PackageName, SavedData->PackagePath, bUseLoadedPath);
 		}
-	}
-
-	static bool UseObjectOverride(UObject* Object, FArchive& Ar)
-	{
-		if (UStruct* Struct = Cast<UStruct>(Object))
-		{
-			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
-			return GUE.Customs.FindStruct(Id) != nullptr;
-		}
-		return false;
 	}
 
 	static const FObjectExport* LoadInternal(UObject* Object, FArchive& Ar)
