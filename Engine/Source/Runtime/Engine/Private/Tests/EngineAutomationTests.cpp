@@ -2556,6 +2556,37 @@ void FLatentCommandOrderingSpec::Define()
 				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
 		});
 	});
+
+	Describe(TEXT("LatentBeforeEach"), [this]()
+	{
+		// Regression test for LatentBeforeEach + ADD_LATENT_AUTOMATION_COMMAND interaction.
+		//
+		// LatentBeforeEach wraps the lambda in a FUntilDoneLatentCommand. If that command
+		// blocks forward progress (IsYielding() == false), the commands enqueued inside the
+		// lambda (FSetFlagLatentCommand + the DoneDelegate-firing command) can never run,
+		// causing a deadlock and timeout. IsYielding() allows the loop to advance past the
+		// waiting FUntilDoneLatentCommand so those subsequent commands can execute and
+		// ultimately fire the DoneDelegate.
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// Enqueue a latent command that sets the flag, then fires Done.
+			// Without IsYielding(), FUntilDoneLatentCommand blocks these from running.
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+
+		It(TEXT("latent commands enqueued inside LatentBeforeEach run before the It body"), [this]()
+		{
+			TestTrue(
+				TEXT("LatentBeforeEach latent command must have run before the It body. IsYielding() is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
 }
 
 

@@ -573,6 +573,29 @@ public:
 	 */
 	virtual bool Update() = 0;
 
+	/**
+	 * If true, ExecuteLatentCommands will continue processing commands at higher indices in the
+	 * queue rather than stalling on this command. This allows latent commands enqueued from
+	 * within this command's lambda (e.g. via ADD_LATENT_AUTOMATION_COMMAND inside a
+	 * LatentBeforeEach body) to run and ultimately fire the DoneDelegate, unblocking this command.
+	 *
+	 * Only FUntilDoneLatentCommand overrides this — its predicate runs on the game thread, so
+	 * it is safe for that predicate to enqueue further latent commands. FAsyncUntilDoneLatentCommand
+	 * does NOT override this: its predicate runs on a background thread and cannot safely enqueue
+	 * game-thread latent commands, so it blocks normally.
+	 */
+	virtual bool IsYielding() const { return false; }
+
+	/**
+	 * Returns the queue index of the first pre-existing command that this yielding command must
+	 * NOT skip past. ExecuteLatentCommands may advance past indices [CommandIndex+1, GetYieldBoundary())
+	 * — those are commands this command enqueued and needs to run — but stops at GetYieldBoundary().
+	 * Returns INDEX_NONE if nothing was enqueued (no skipping needed).
+	 * Only meaningful when IsYielding() returns true.
+	 */
+	virtual int32 GetYieldBoundary() const { return INDEX_NONE; }
+	virtual void SetYieldBoundary(int32 InBoundary) { /* base class no-op — override in yielding commands */ }
+
 private:
 	/**
 	 * Private update that allows for use of "StartTime"
@@ -3117,6 +3140,11 @@ private:
 
 		virtual ~FUntilDoneLatentCommand() = default;
 
+		virtual bool IsYielding() const override { return bIsRunning && !bDone; }
+
+		virtual int32 GetYieldBoundary() const override { return YieldBoundary; }
+		virtual void SetYieldBoundary(int32 InBoundary) override { YieldBoundary = InBoundary; }
+
 		virtual bool Update() override
 		{
 			if (!bIsRunning)
@@ -3130,6 +3158,10 @@ private:
 				bIsRunning = true;
 				StartedRunning = FDateTime::UtcNow();
 				Predicate(FDoneDelegate::CreateSP(this, &FUntilDoneLatentCommand::Done));
+				// YieldBoundary is set by ExecuteLatentCommands immediately after this
+				// Update() returns, recording how far PrependInsertionIndex advanced.
+				// It persists across ticks so subsequent Update() calls (which don't
+				// re-run the predicate) still know which commands need to run first.
 			}
 
 			if (bDone)
@@ -3162,6 +3194,7 @@ private:
 			// Reset the done for the next potential run of this command
 			bDone = false;
 			bIsRunning = false;
+			YieldBoundary = INDEX_NONE;
 		}
 
 	private:
@@ -3174,6 +3207,11 @@ private:
 		bool bIsRunning;
 		FDateTime StartedRunning;
 		FThreadSafeBool bDone;
+		// Set by ExecuteLatentCommands after the first Update() call. Marks the queue
+		// index of the first pre-existing command — i.e. the upper bound of commands
+		// that this command itself enqueued and needs to run before Done can fire.
+		// INDEX_NONE means the predicate has not run yet or enqueued nothing.
+		int32 YieldBoundary = INDEX_NONE;
 	};
 
 	class FAsyncUntilDoneLatentCommand : public IAutomationLatentCommand
