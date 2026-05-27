@@ -26,9 +26,10 @@ public class TedsRevisionControl : ModuleRules
 					"TypedElementFramework",
 				});
 
-			PrivateDependencyModuleNames.AddRange(new string[] 
-			{ 
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
 				"TedsActorCompatibility",
+				"TedsEditorCompatibility",
 				"SourceControlViewport",
 			});
 
