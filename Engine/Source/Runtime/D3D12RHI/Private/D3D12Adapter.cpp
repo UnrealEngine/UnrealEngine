@@ -26,11 +26,6 @@ D3D12Adapter.cpp:D3D12 Adapter implementation.
 #include "Modules/ModuleManager.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 
-#if D3D12RHI_USE_ASD
-#include "ASDPSDBRegistration.h"
-#include "ASDUtils.h"
-#endif // D3D12RHI_USE_ASD
-
 #if ENABLE_RESIDENCY_MANAGEMENT
 bool GEnableResidencyManagement = true;
 static TAutoConsoleVariable<int32> CVarResidencyManagement(
@@ -49,15 +44,6 @@ static FAutoConsoleVariableRef CVarResourcesStartResident(
 	ECVF_ReadOnly
 );
 #endif // ENABLE_RESIDENCY_MANAGEMENT
-
-static TAutoConsoleVariable<int32> CVarD3D12AutoRegisterASD(
-	TEXT("r.D3D12.AutoRegisterASD"),
-	0,
-	TEXT("Auto-register PSDBs found in <ProjectPersistentDownloadDir>/ASD/ with the D3D shader-cache runtime at device init.\n")
-	TEXT(" 0: Disabled (BST / external tools must register manually) (Default)\n")
-	TEXT(" 1: Enabled"),
-	ECVF_ReadOnly
-);
 
 #if TRACK_RESOURCE_ALLOCATIONS
 int32 GTrackedReleasedAllocationFrameRetention = 100;
@@ -411,66 +397,6 @@ void D3D12MessageCallBack(D3D12_MESSAGE_CATEGORY Category, D3D12_MESSAGE_SEVERIT
 }
 #endif
 
-// Auto-register PSDBs found in <PPDD>/ASD/ with the D3D shader-cache runtime.
-static void RegisterASDApplication(IDXGIAdapter* Adapter)
-{
-#if D3D12RHI_USE_ASD
-	if (CVarD3D12AutoRegisterASD.GetValueOnAnyThread() == 0)
-	{
-		return;
-	}
-
-	// Cheap pre-check: skip COM init / installer creation entirely if there are no PSDBs to
-	// register. GetDefaultPSDBDirectory returns empty when PPDD is unsupported -- bail
-	// immediately in that case to avoid FindFiles searching the CWD with a bare wildcard.
-	// Avoids the per-boot startup hitch on machines without PSDBs.
-	const FString PSDBDir = ASDCore::GetDefaultPSDBDirectory();
-	if (PSDBDir.IsEmpty())
-	{
-		return;
-	}
-	TArray<FString> PSDBFiles;
-	IFileManager::Get().FindFiles(PSDBFiles, *(PSDBDir / TEXT("*.psdb")), /*Files*/ true, /*Directories*/ false);
-	if (PSDBFiles.Num() == 0)
-	{
-		return;
-	}
-
-	FD3D12DynamicRHI* RHI = FD3D12DynamicRHI::GetD3DRHI();
-	if (!RHI)
-	{
-		return;
-	}
-
-	// EngineName / AppName / AppVersion / EngineVersion: ASDCore::GetDefault* helpers are the
-	// single source of truth shared with ASDTool so a PSDB registered via either route produces
-	// the same identity tuple at lookup time.
-	ASDCore::FApplicationDesc AppDesc;
-	AppDesc.AppName       = FApp::GetProjectName();
-	AppDesc.EngineName    = ASDCore::GetDefaultEngineName();
-	AppDesc.ExeFilename   = FPaths::GetCleanFilename(FPlatformProcess::ExecutablePath());
-	AppDesc.ExePath       = FPlatformProcess::ExecutablePath();
-	AppDesc.AppVersion    = ASDCore::GetDefaultAppVersion();
-	AppDesc.EngineVersion = ASDCore::GetDefaultEngineVersion();
-
-	// Idempotent on re-entry (LDA enumeration / device-removed recovery). FShaderCacheRegistration::
-	// Initialize is also idempotent, so the second call from a device-removed recovery is a safe no-op.
-	ASDCore::FShaderCacheRegistration* Registration = RHI->GetOrCreateASDShaderCacheRegistration();
-
-	const FString InstallerName = FString::Printf(TEXT("%s_D3D12RHI"), *AppDesc.AppName);
-	if (!Registration->Initialize(InstallerName, Adapter))
-	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("ASD auto-registration: FShaderCacheRegistration::Initialize failed; skipping PSDB registration"));
-		return;
-	}
-
-	const bool bRegistered = Registration->RegisterApplicationForBoot(AppDesc, PSDBDir);
-	UE_LOG(LogD3D12RHI, Log, TEXT("ASD auto-registration: %s (app='%s', engine='%s', engine-version=%llu)"),
-		bRegistered ? TEXT("succeeded") : TEXT("no PSDBs registered"),
-		*AppDesc.AppName, *AppDesc.EngineName, static_cast<unsigned long long>(AppDesc.EngineVersion));
-#endif // D3D12RHI_USE_ASD
-}
-
 
 FTransientUniformBufferAllocator::~FTransientUniformBufferAllocator()
 {
@@ -731,10 +657,6 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 	EnumAdapters(TempAdapter.GetInitReference());
 
 	VERIFYD3D12RESULT(TempAdapter->QueryInterface(IID_PPV_ARGS(DxgiAdapter.GetInitReference())));
-
-	// Register ASD PSDBs with the D3D shader-cache runtime BEFORE device creation so the runtime
-	// can consult them as it brings the device up
-	RegisterASDApplication(DxgiAdapter.GetReference());
 
 	bool bDeviceCreated = false;
 #if !PLATFORM_CPU_ARM_FAMILY && (PLATFORM_WINDOWS)

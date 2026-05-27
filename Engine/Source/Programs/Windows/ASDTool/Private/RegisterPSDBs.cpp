@@ -35,7 +35,6 @@ struct FRegisterPSDBsArgs
 	FString ComponentName;
 	FString AdapterFamilyOverride;
 	bool bListOnly     = false;
-	bool bUnregister   = false;
 	bool bClearAll     = false;
 	bool bQueryTargets = false;
 };
@@ -57,21 +56,19 @@ static void PrintRegisterPSDBsUsage()
 	UE_LOGF(LogASDTool, Display, "    -AdapterFamily=<string>   Register only for this adapter family (default: auto-detect local GPU)");
 	UE_LOGF(LogASDTool, Display, "    -Engine=<string>          Engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)");
 	UE_LOGF(LogASDTool, Display, "    -ListOnly                 List existing registrations");
-	UE_LOGF(LogASDTool, Display, "    -Unregister               Remove registration for this app");
 	UE_LOGF(LogASDTool, Display, "    -ClearAll                 Clear ALL registrations (WARNING)");
 	UE_LOGF(LogASDTool, Display, "    -QueryTargets             Query available precompile targets");
 	UE_LOGF(LogASDTool, Display, "    -Help                     Print this help message");
 }
 
 // Always returns true -- required-field validation is deferred to ValidateRegistrationArgs()
-// so that utility commands (list, clear, unregister, query) can run without providing
+// so that utility commands (list, clear, query) can run without providing
 // registration-only args like -PSDBDir or -SODBPath.
 static bool ParseRegisterPSDBsArgs(FRegisterPSDBsArgs& OutArgs)
 {
 	const TCHAR* CmdLine = FCommandLine::Get();
 
 	OutArgs.bListOnly     = FParse::Param(CmdLine, TEXT("ListOnly"));
-	OutArgs.bUnregister   = FParse::Param(CmdLine, TEXT("Unregister"));
 	OutArgs.bClearAll     = FParse::Param(CmdLine, TEXT("ClearAll"));
 	OutArgs.bQueryTargets = FParse::Param(CmdLine, TEXT("QueryTargets"));
 
@@ -248,15 +245,6 @@ static int32 HandleUtilityCommand(const FRegisterPSDBsArgs& Args,
 		return Registration.ListRegistrations() ? 0 : 1;
 	}
 
-	if (Args.bUnregister)
-	{
-		if (Args.ExePath.IsEmpty())
-		{
-			UE_LOGF(LogASDTool, Error, "Missing -ExePath for unregister");
-			return 1;
-		}
-		return Registration.Unregister(Args.ExePath) ? 0 : 1;
-	}
 
 	if (Args.bQueryTargets)
 	{
@@ -323,7 +311,7 @@ int32 RegisterPSDBs()
 	{
 		UE_LOGF(LogASDTool, Display, "Auto-detecting local adapter family...");
 		ASDCore::FLocalAdapterInfo LocalInfo;
-		if (!Registration.GetLocalAdapterFamily(AppDesc, LocalInfo))
+		if (!Registration.GetLocalAdapter(AppDesc, LocalInfo))
 		{
 			UE_LOGF(LogASDTool, Error, "Failed to detect local adapter family. Use -AdapterFamily= to specify manually.");
 			return 1;

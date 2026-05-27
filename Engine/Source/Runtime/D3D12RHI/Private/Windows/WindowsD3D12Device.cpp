@@ -23,6 +23,11 @@
 
 #include "Windows/WindowsD3D.h"
 
+#if D3D12RHI_USE_ASD
+#include "ASDPSDBRegistration.h"
+#include "ASDUtils.h"
+#endif // D3D12RHI_USE_ASD
+
 IMPLEMENT_MODULE(FD3D12DynamicRHIModule, D3D12RHI);
 
 extern bool D3D12RHI_ShouldCreateWithWarp();
@@ -1363,6 +1368,77 @@ void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 #endif // NVAPI_INTERFACE
 }
 
+static TAutoConsoleVariable<int32> CVarD3D12AutoRegisterASD(
+	TEXT("r.D3D12.AutoRegisterASD"),
+	0,
+	TEXT("Auto-register PSDBs found in <ProjectPersistentDownloadDir>/ASD/ with the D3D shader-cache runtime at RHI init.\n")
+	TEXT(" 0: Disabled (BST / external tools must register manually) (Default)\n")
+	TEXT(" 1: Enabled"),
+	ECVF_ReadOnly
+);
+
+// Auto-register PSDBs found in <PPDD>/ASD/ with the D3D shader-cache runtime. Runs once per
+// RHI lifetime from FD3D12DynamicRHI::Init, before adapter device creation, so the runtime can
+// consult the PSDBs as it brings the device up. The registration object's lifetime is owned by
+// FD3D12DynamicRHI -- it must outlive Init() so the OnDriverUpdate multicast keeps a channel
+// to the runtime for the rest of the RHI's life.
+static void RegisterASDApplication()
+{
+#if D3D12RHI_USE_ASD
+	if (CVarD3D12AutoRegisterASD.GetValueOnAnyThread() == 0)
+	{
+		return;
+	}
+
+	// Cheap pre-check: skip COM init / installer creation entirely if there are no PSDBs to
+	// register. GetDefaultPSDBDirectory returns empty when PPDD is unsupported -- bail
+	// immediately in that case to avoid FindFiles searching the CWD with a bare wildcard.
+	// Avoids the per-boot startup hitch on machines without PSDBs.
+	const FString PSDBDir = ASDCore::GetDefaultPSDBDirectory();
+	if (PSDBDir.IsEmpty())
+	{
+		return;
+	}
+	TArray<FString> PSDBFiles;
+	IFileManager::Get().FindFiles(PSDBFiles, *(PSDBDir / TEXT("*.psdb")), /*Files*/ true, /*Directories*/ false);
+	if (PSDBFiles.Num() == 0)
+	{
+		return;
+	}
+
+	FD3D12DynamicRHI* RHI = FD3D12DynamicRHI::GetD3DRHI();
+	if (!RHI)
+	{
+		return;
+	}
+
+	// EngineName / AppName / AppVersion / EngineVersion: ASDCore::GetDefault* helpers are the
+	// single source of truth shared with ASDTool so a PSDB registered via either route produces
+	// the same identity tuple at lookup time.
+	ASDCore::FApplicationDesc AppDesc;
+	AppDesc.AppName       = FApp::GetProjectName();
+	AppDesc.EngineName    = ASDCore::GetDefaultEngineName();
+	AppDesc.ExeFilename   = FPaths::GetCleanFilename(FPlatformProcess::ExecutablePath());
+	AppDesc.ExePath       = FPlatformProcess::ExecutablePath();
+	AppDesc.AppVersion    = ASDCore::GetDefaultAppVersion();
+	AppDesc.EngineVersion = ASDCore::GetDefaultEngineVersion();
+
+	ASDCore::FShaderCacheRegistration* Registration = RHI->GetOrCreateASDShaderCacheRegistration();
+
+	const FString InstallerName = FString::Printf(TEXT("%s_D3D12RHI"), *AppDesc.AppName);
+	if (!Registration->Initialize(InstallerName))
+	{
+		UE_LOG(LogD3D12RHI, Warning, TEXT("ASD auto-registration: FShaderCacheRegistration::Initialize failed; skipping PSDB registration"));
+		return;
+	}
+
+	const bool bRegistered = Registration->RegisterApplicationForBoot(AppDesc, PSDBDir);
+	UE_LOG(LogD3D12RHI, Log, TEXT("ASD auto-registration: %s (app='%s', engine='%s', engine-version=%llu)"),
+		bRegistered ? TEXT("succeeded") : TEXT("no PSDBs registered"),
+		*AppDesc.AppName, *AppDesc.EngineName, static_cast<unsigned long long>(AppDesc.EngineVersion));
+#endif // D3D12RHI_USE_ASD
+}
+
 void FD3D12DynamicRHI::Init()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12DynamicRHI::Init);
@@ -1389,6 +1465,10 @@ void FD3D12DynamicRHI::Init()
 	{
 		ClearPSODriverCache();
 	}
+
+	// Register ASD PSDBs with the D3D shader-cache runtime BEFORE adapter device creation so the
+	// runtime can consult them as it brings the device up.
+	RegisterASDApplication();
 
 	const DXGI_ADAPTER_DESC& AdapterDesc = GetAdapter().GetD3DAdapterDesc();
 

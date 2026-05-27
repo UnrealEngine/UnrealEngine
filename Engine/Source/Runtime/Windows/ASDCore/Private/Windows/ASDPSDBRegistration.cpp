@@ -20,7 +20,6 @@ THIRD_PARTY_INCLUDES_START
 #include <initguid.h>
 #include <combaseapi.h>
 #include <d3d12.h>
-#include <dxgi.h>
 #include <d3dshadercacheregistration.h>
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
@@ -112,7 +111,7 @@ bool FShaderCacheRegistration::IsInitialized() const
 	return Installer != nullptr;
 }
 
-bool FShaderCacheRegistration::Initialize(const FString& InstallerName, IDXGIAdapter* Adapter)
+bool FShaderCacheRegistration::Initialize(const FString& InstallerName)
 {
 	if (IsInitialized())
 	{
@@ -120,28 +119,23 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName, IDXGIAda
 		return true;
 	}
 
-	const bool bCallerOwnsCOMAndAdapter = (Adapter != nullptr);
-
-	// COM init: skipped when the caller owns COM (e.g. D3D12 RHI in-process; DXGI/AGS/debug
-	// already brought COM up). Standalone tools (ASDTool, BST) hit this branch.
-	if (!bCallerOwnsCOMAndAdapter)
+	// COM init: try to bring COM up unconditionally. If the caller (e.g. D3D12 RHI / AGS) has
+	// already initialized COM on this thread with a different apartment model, we get
+	// RPC_E_CHANGED_MODE -- non-fatal, we just don't CoUninitialize on exit. Otherwise we own
+	// the init and must release it in Shutdown.
+	HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	if (hr == RPC_E_CHANGED_MODE)
 	{
-		HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-		if (hr == RPC_E_CHANGED_MODE)
-		{
-			// COM already initialized on this thread with a different apartment model.
-			// Non-fatal; do not CoUninitialize on exit.
-			UE_LOG(LogASDCore, Verbose, TEXT("COM already initialized with different apartment model (RPC_E_CHANGED_MODE) -- continuing"));
-		}
-		else if (FAILED(hr))
-		{
-			UE_LOG(LogASDCore, Error, TEXT("Failed to initialize COM: 0x%08X"), hr);
-			return false;
-		}
-		else
-		{
-			bCOMInitialized = true;
-		}
+		UE_LOG(LogASDCore, Verbose, TEXT("COM already initialized with different apartment model (RPC_E_CHANGED_MODE) -- continuing"));
+	}
+	else if (FAILED(hr))
+	{
+		UE_LOG(LogASDCore, Error, TEXT("Failed to initialize COM: 0x%08X"), hr);
+		return false;
+	}
+	else
+	{
+		bCOMInitialized = true;
 	}
 
 	// Default installer client (always); routes driver-update -> OnDriverUpdate multicast.
@@ -167,7 +161,7 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName, IDXGIAda
 		return false;
 	}
 
-	HRESULT hr = D3D12GetInterfaceFnPtr(CLSID_D3DShaderCacheInstallerFactory, IID_PPV_ARGS(&Factory));
+	hr = D3D12GetInterfaceFnPtr(CLSID_D3DShaderCacheInstallerFactory, IID_PPV_ARGS(&Factory));
 	if (FAILED(hr) || !Factory)
 	{
 		UE_LOG(LogASDCore, Error, TEXT("Failed to get D3DShaderCacheInstallerFactory: 0x%08X"), hr);
@@ -185,29 +179,6 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName, IDXGIAda
 
 	UE_LOG(LogASDCore, Display, TEXT("Shader cache installer initialized"));
 
-	// Explorer is needed for Unregister(ExePath). When the caller supplied an adapter, use it
-	// directly; otherwise create a DXGI factory + enumerate adapter 0 (standalone fallback).
-	IDXGIAdapter* AdapterForExplorer = Adapter;
-	IDXGIAdapter* OwnedAdapter       = nullptr;
-	if (!bCallerOwnsCOMAndAdapter)
-	{
-		IDXGIFactory* DXGIFactory = nullptr;
-		hr = CreateDXGIFactory(__uuidof(IDXGIFactory), (void**)&DXGIFactory);
-		if (SUCCEEDED(hr))
-		{
-			DXGIFactory->EnumAdapters(0, &OwnedAdapter);
-			DXGIFactory->Release();
-		}
-		AdapterForExplorer = OwnedAdapter;
-	}
-
-	hr = Factory->CreateExplorer(AdapterForExplorer, IID_PPV_ARGS(&Explorer));
-	if (OwnedAdapter) { OwnedAdapter->Release(); }
-
-	if (FAILED(hr) || !Explorer)
-	{
-		UE_LOG(LogASDCore, Warning, TEXT("Failed to create shader cache explorer: 0x%08X (Unregister will not work)"), hr);
-	}
 
 	return true;
 }
@@ -215,7 +186,6 @@ bool FShaderCacheRegistration::Initialize(const FString& InstallerName, IDXGIAda
 void FShaderCacheRegistration::Shutdown()
 {
 	if (Application) { Application->Release(); Application = nullptr; }
-	if (Explorer)    { Explorer->Release();    Explorer    = nullptr; }
 	if (Installer)   { Installer->Release();   Installer   = nullptr; }
 	if (Factory)     { Factory->Release();     Factory     = nullptr; }
 	// See HandleDriverUpdate for the worker-thread race window we accept here.
@@ -304,7 +274,7 @@ bool FShaderCacheRegistration::RegisterComponent(const FString& ComponentName,
 	return true;
 }
 
-bool FShaderCacheRegistration::GetLocalAdapterFamily(const FApplicationDesc& Desc, FLocalAdapterInfo& Out)
+bool FShaderCacheRegistration::GetLocalAdapter(const FApplicationDesc& Desc, FLocalAdapterInfo& Out)
 {
 	if (!Installer)
 	{
@@ -337,12 +307,14 @@ bool FShaderCacheRegistration::GetLocalAdapterFamily(const FApplicationDesc& Des
 		return false;
 	}
 
-	// Use the first target's adapter family. Known limitation: on hybrid-GPU machines
-	// (e.g. Optimus iGPU + dGPU) the first entry is not guaranteed to be the adapter D3D12
-	// actually renders on -- DXGI and the D3D shader-cache runtime can disagree on enumeration
-	// order, and we don't currently cross-reference against the active D3D12 device LUID.
-	// Callers that need a specific adapter should override at the request level.
+	// Use the first target. Known limitation: on hybrid-GPU machines (e.g. Optimus iGPU + dGPU)
+	// the first entry is not guaranteed to be the adapter D3D12 actually renders on -- DXGI and
+	// the D3D shader-cache runtime can disagree on enumeration order, and we don't currently
+	// cross-reference against the active D3D12 device LUID. Callers that need a specific adapter
+	// should override at the request level.
 	Out.AdapterFamily = Targets[0].szAdapterFamily;
+	Out.MinABIVersion = Targets[0].MinimumABISupportVersion;
+	Out.MaxABIVersion = Targets[0].MaximumABISupportVersion;
 	return true;
 }
 
@@ -490,36 +462,6 @@ bool FShaderCacheRegistration::ClearAll()
 	return true;
 }
 
-bool FShaderCacheRegistration::Unregister(const FString& ExePath)
-{
-	if (!Explorer)
-	{
-		UE_LOG(LogASDCore, Error, TEXT("Shader cache explorer not available -- cannot unregister"));
-		return false;
-	}
-
-	ID3DShaderCacheApplication* AppToRemove = nullptr;
-	HRESULT hr = Explorer->GetApplicationFromExePath(*ExePath, IID_PPV_ARGS(&AppToRemove));
-
-	if (FAILED(hr) || !AppToRemove)
-	{
-		UE_LOG(LogASDCore, Error, TEXT("Application not found for path: %s (0x%08X)"), *ExePath, hr);
-		return false;
-	}
-
-	hr = Installer->RemoveApplication(AppToRemove);
-	AppToRemove->Release();
-
-	if (FAILED(hr))
-	{
-		UE_LOG(LogASDCore, Error, TEXT("Failed to remove application: 0x%08X"), hr);
-		return false;
-	}
-
-	UE_LOG(LogASDCore, Display, TEXT("Application unregistered: %s"), *ExePath);
-	return true;
-}
-
 int32 FShaderCacheRegistration::UnregisterAllByAppName(const FString& AppName)
 {
 	if (!Installer || AppName.IsEmpty())
@@ -613,7 +555,7 @@ bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc
 
 	// Detect local adapter family; same value applied to every entry.
 	FLocalAdapterInfo LocalInfo;
-	if (!GetLocalAdapterFamily(Desc, LocalInfo))
+	if (!GetLocalAdapter(Desc, LocalInfo))
 	{
 		UE_LOG(LogASDCore, Warning, TEXT("RegisterApplicationForBoot: failed to detect local adapter family; skipping registration"));
 		return false;

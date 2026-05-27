@@ -11,8 +11,6 @@
 struct ID3DShaderCacheInstallerFactory;
 struct ID3DShaderCacheInstaller;
 struct ID3DShaderCacheApplication;
-struct ID3DShaderCacheExplorer;
-struct IDXGIAdapter;
 
 namespace ASDCore
 {
@@ -30,10 +28,16 @@ struct FApplicationDesc
 	uint64  EngineVersion = 0;
 };
 
-/** Result of GetLocalAdapterFamily. Extend this struct rather than adding new query methods. */
+/** Result of GetLocalAdapter. Carries everything the install-time selector needs to pick a PSDB
+ *  compatible with the locally installed adapter + driver for a specific application identity:
+ *  the adapter family the runtime will accept, and the ABI version range (inclusive) that the
+ *  currently-installed driver supports for that app. Extend this struct rather than adding new
+ *  query methods. */
 struct FLocalAdapterInfo
 {
 	FString AdapterFamily;   // e.g. "AMD_NAVI31:gfx1100"
+	uint64  MinABIVersion = 0;   // inclusive lower bound the runtime will accept for this app
+	uint64  MaxABIVersion = 0;   // inclusive upper bound
 };
 
 /** One PSDB file mapped to one adapter family. PSDBPath must be uncompressed (.psdb). */
@@ -58,11 +62,12 @@ public:
 	FShaderCacheRegistration(const FShaderCacheRegistration&) = delete;
 	FShaderCacheRegistration& operator=(const FShaderCacheRegistration&) = delete;
 
-	/** Initialize the shader-cache registration. When Adapter is null, internally CoInitializeEx
-	 *  and create a DXGI factory + adapter 0 (use this from standalone tools like ASDTool/BST).
-	 *  When non-null, caller owns COM and supplies the adapter to use (in-process / RHI path).
-	 *  Idempotent: second call returns true with a warning. */
-	ASDCORE_API bool Initialize(const FString& InstallerName, IDXGIAdapter* Adapter = nullptr);
+	/** Initialize the shader-cache registration. Brings up COM (caller-owns-COM is detected via
+	 *  RPC_E_CHANGED_MODE), loads the d3d12.dll installer factory, creates the installer COM
+	 *  object. No DXGI / adapter work is performed here -- the installer alone is enough for
+	 *  every registration + query method below. Idempotent: second call returns true with a
+	 *  warning. */
+	ASDCORE_API bool Initialize(const FString& InstallerName);
 
 	ASDCORE_API bool IsInitialized() const;
 
@@ -75,7 +80,7 @@ public:
 	                       const TArray<FPSDBEntry>& Entries);
 
 	/** Returns false if no precompile targets are reported (no D3D12 adapter / no installer). */
-	ASDCORE_API bool GetLocalAdapterFamily(const FApplicationDesc& Desc, FLocalAdapterInfo& Out);
+	ASDCORE_API bool GetLocalAdapter(const FApplicationDesc& Desc, FLocalAdapterInfo& Out);
 
 	/** Remove all registrations whose AppName matches. Returns the number removed. Used by
 	 *  boot paths to clean up prior installs at different exe paths. */
@@ -101,7 +106,6 @@ public:
 	ASDCORE_API bool QueryPrecompileTargets(const FApplicationDesc& Desc);
 	ASDCORE_API bool ListRegistrations();
 	ASDCORE_API bool ClearAll();
-	ASDCORE_API bool Unregister(const FString& ExePath);
 
 	/** Fired on a D3D runtime worker thread when the installed driver changes. See THREADING note above. */
 	FOnShaderCacheDriverUpdate OnDriverUpdate;
@@ -112,7 +116,6 @@ private:
 	ID3DShaderCacheInstallerFactory* Factory         = nullptr;
 	ID3DShaderCacheInstaller*        Installer       = nullptr;
 	ID3DShaderCacheApplication*      Application     = nullptr;
-	ID3DShaderCacheExplorer*         Explorer        = nullptr;
 	bool                             bCOMInitialized = false;
 
 	// Built internally during Initialize. Destroyed in Shutdown() AFTER Installer is released,
