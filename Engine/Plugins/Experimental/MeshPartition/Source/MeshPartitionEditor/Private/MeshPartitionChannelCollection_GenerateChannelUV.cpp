@@ -1071,8 +1071,8 @@ namespace MegaMeshChannelCollectionLocals
 			(double)EffectiveMinImageResolution,
 			(double)InOutSectionDomainMapping.MaxImageResolution);
 
-		// Round up to a multiple of 4 to maximize compatibility with texture compression while honoring ChannelTexelSize as closely as possible.
-		int32 ImageResolution = FMath::DivideAndRoundUp(FMath::CeilToInt32(IdealImageResolution), 4) * 4;
+		// Round up to a power of two. Texture streaming requires power of two sized textures.
+		int32 ImageResolution = FMath::RoundUpToPowerOfTwo(FMath::CeilToInt32(IdealImageResolution));
 		ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, ImageResolution);
 
 
@@ -1736,8 +1736,8 @@ MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTex
 		(double)EffectiveMinImageResolution,
 		(double)DomainMapping.MaxImageResolution);
 
-	// Round up to a multiple of 4 to maximize compatibility with texture compression while honoring ChannelTexelSize as closely as possible.
-	int32 ImageResolution = FMath::DivideAndRoundUp(FMath::CeilToInt32(IdealImageResolution), 4) * 4;
+	// Round up to a power of two. Texture streaming requires power of two sized textures.
+	int32 ImageResolution = FMath::RoundUpToPowerOfTwo(FMath::CeilToInt32(IdealImageResolution));
 	ImageResolution = FMath::Min(DomainMapping.MaxImageResolution, ImageResolution);
 
 	DomainMapping.Size3D = SectionSize;
