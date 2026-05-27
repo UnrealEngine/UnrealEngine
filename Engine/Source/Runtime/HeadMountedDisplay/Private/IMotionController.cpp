@@ -60,6 +60,8 @@ bool IMotionController::GetHandEnumForSourceName(const FName Source, EController
 		MotionSourceToEControllerHandMap.Add(TEXT("RightGrip"), EControllerHand::Right);
 		MotionSourceToEControllerHandMap.Add(TEXT("LeftAim"), EControllerHand::Left);
 		MotionSourceToEControllerHandMap.Add(TEXT("RightAim"), EControllerHand::Right);
+		MotionSourceToEControllerHandMap.Add(TEXT("LeftPalm"), EControllerHand::Left);
+		MotionSourceToEControllerHandMap.Add(TEXT("RightPalm"), EControllerHand::Right);
 		MotionSourceToEControllerHandMap.Add(IMotionController::HeadSourceId, EControllerHand::HMD);
 	}
 
