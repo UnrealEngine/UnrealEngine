@@ -6,6 +6,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Text/SlateAsyncFontLoadingTypes.h"
+#include "Framework/Text/TextLayout.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Slate/SlateBrushAsset.h"
@@ -89,6 +90,7 @@ TSharedRef<SWidget> UEditableText::RebuildWidget()
 		.SelectAllTextOnCommit(SelectAllTextOnCommit)
 		.OnTextChanged(BIND_UOBJECT_DELEGATE(FOnTextChanged, HandleOnTextChanged))
 		.OnTextCommitted(BIND_UOBJECT_DELEGATE(FOnTextCommitted, HandleOnTextCommitted))
+		.OnCursorMovedWithSelection(BIND_UOBJECT_DELEGATE(FOnCursorMovedWithSelection, HandleOnCursorMovedWithSelection))
 		.VirtualKeyboardType(EVirtualKeyboardType::AsKeyboardType(KeyboardType.GetValue()))
 		.VirtualKeyboardOptions(VirtualKeyboardOptions)
 		.VirtualKeyboardTrigger(VirtualKeyboardTrigger)
@@ -382,6 +384,36 @@ void UEditableText::SetFontOutlineMaterial(UMaterialInterface* InMaterial)
 	}
 }
 
+FSlateColor UEditableText::GetSelectedBackgroundColor() const
+{
+	return WidgetStyle.SelectedBackgroundColor;
+}
+
+void UEditableText::SetSelectedBackgroundColor(FSlateColor InSelectedBackgroundColor)
+{
+	WidgetStyle.SetSelectedBackgroundColor(InSelectedBackgroundColor);
+
+	if (MyEditableText.IsValid())
+	{
+		MyEditableText->SetSelectedBackgroundColor(WidgetStyle.SelectedBackgroundColor);
+	}
+}
+
+FSlateColor UEditableText::GetHintColorAndOpacity() const
+{
+	return WidgetStyle.HintColorAndOpacity;
+}
+
+void UEditableText::SetHintColorAndOpacity(FSlateColor InHintColorAndOpacity)
+{
+	WidgetStyle.SetHintColorAndOpacity(InHintColorAndOpacity);
+
+	if (MyEditableText.IsValid())
+	{
+		MyEditableText->SetHintColorAndOpacity(WidgetStyle.HintColorAndOpacity);
+	}
+}
+
 bool UEditableText::GetEnableIntegratedKeyboard() const
 {
 	return EnableIntegratedKeyboard;
@@ -413,6 +445,25 @@ void UEditableText::HandleOnTextCommitted(const FText& InText, ETextCommit::Type
 		BroadcastFieldValueChanged(FFieldNotificationClassDescriptor::Text);
 	}
 	OnTextCommitted.Broadcast(InText, CommitMethod);
+}
+
+void UEditableText::HandleOnCursorMovedWithSelection(const FTextLocation& Location, const FTextSelection& Selection)
+{
+	if (!OnTextSelectionChanged.IsBound() || !MyEditableText.IsValid())
+	{
+		return;
+	}
+
+	// Dedupe so the event only fires when the selected text actually changes.
+	// Slate fires FOnCursorMovedWithSelection on every cursor move (selection or not), which is too noisy for BP consumers.
+	// This still fires for both highlight-created and highlight-cleared transitions.
+	const FText CurrentSelectedText = MyEditableText->GetSelectedText();
+	const ETextIdenticalModeFlags IdenticalFlags = ETextIdenticalModeFlags::DeepCompare | ETextIdenticalModeFlags::LexicalCompareInvariants;
+	if (!CurrentSelectedText.IdenticalTo(LastBroadcastSelectedText, IdenticalFlags))
+	{
+		LastBroadcastSelectedText = CurrentSelectedText;
+		OnTextSelectionChanged.Broadcast(CurrentSelectedText);
+	}
 }
 
 #if WITH_ACCESSIBILITY

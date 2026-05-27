@@ -258,7 +258,9 @@ const FHyperlinkStyle& FHyperlinkStyle::GetDefault()
 FEditableTextStyle::FEditableTextStyle()
 	: Font(FStyleDefaults::GetFontInfo(9))
 	, ColorAndOpacity(FSlateColor::UseForeground())
+	, HintColorAndOpacity(FSlateColor::UseForeground())
 	, BackgroundImageSelected()
+	, SelectedBackgroundColor(FSlateColor::UseForeground())
 	, CaretImage()
 {
 }

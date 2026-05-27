@@ -17,6 +17,8 @@ class SEditableText;
 class UMaterialInterface;
 class USlateBrushAsset;
 class USlateWidgetStyleAsset;
+class FTextSelection;
+struct FTextLocation;
 enum class EFontFacesLoadingPainPolicy : uint8;
 
 /**
@@ -31,6 +33,7 @@ public:
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEditableTextChangedEvent, const FText&, Text);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEditableTextCommittedEvent, const FText&, Text, ETextCommit::Type, CommitMethod);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEditableTextSelectionChangedEvent, const FText&, SelectedText);
 	DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE(FOnAllFontFacesFinishLoading_EditableText, UEditableText, OnAllFontFacesFinishLoading);
 public:
 	UE_DEPRECATED(5.1, "Direct access to Text is deprecated. Please use the getter or setter.")
@@ -141,6 +144,15 @@ public:
 	FOnEditableTextCommittedEvent OnTextCommitted;
 
 	/**
+	 * Called whenever the user's text selection changes within this widget.
+	 * Fires when the user highlights new text, when the highlight changes, and when the highlight is cleared.
+	 * Does not fire on plain cursor moves that have no selection on either side.
+	 * The payload is the newly-selected text (empty when the selection has just been cleared).
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "Widget Event", meta = (DisplayName = "OnTextSelectionChanged (Editable Text)"))
+	FOnEditableTextSelectionChangedEvent OnTextSelectionChanged;
+
+	/**
 	 * Gets the widget text
 	 * @return The widget text
 	 */
@@ -242,6 +254,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Appearance")
 	UMG_API void SetFontOutlineMaterial(UMaterialInterface* InMaterial);
 
+	/**
+	 * Get the tint color applied to the selection highlight.
+	 * When this is an unspecified color (e.g. UseForeground), the engine uses its legacy
+	 * blue-biased fallback formula. Set it to an explicit color to take direct control of
+	 * the tint that multiplies the BackgroundImageSelected brush (including any material).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Appearance")
+	UMG_API FSlateColor GetSelectedBackgroundColor() const;
+
+	/** Set the tint color applied to the selection highlight. See GetSelectedBackgroundColor for details. */
+	UFUNCTION(BlueprintCallable, Category = "Appearance")
+	UMG_API void SetSelectedBackgroundColor(FSlateColor InSelectedBackgroundColor);
+
+	/**
+	 * Get the color & opacity used to render the hint text shown when the field is empty.
+	 * When this is an unspecified color (e.g. UseForeground), the engine uses its legacy derived
+	 * formula (regular text color tinted to a hardcoded ~0.35 alpha). Set it to an explicit color
+	 * to take direct control of both hue and alpha.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Appearance")
+	UMG_API FSlateColor GetHintColorAndOpacity() const;
+
+	/** Set the color & opacity used to render the hint text. See GetHintColorAndOpacity for details. */
+	UFUNCTION(BlueprintCallable, Category = "Appearance")
+	UMG_API void SetHintColorAndOpacity(FSlateColor InHintColorAndOpacity);
+
 	UMG_API bool GetEnableIntegratedKeyboard() const;
 	UMG_API void SetEnableIntegratedKeyboard(bool InEnableIntegratedKeyboard);
 
@@ -272,6 +310,7 @@ protected:
 
 	UMG_API void HandleOnTextChanged(const FText& Text);
 	UMG_API void HandleOnTextCommitted(const FText& Text, ETextCommit::Type CommitMethod);
+	UMG_API void HandleOnCursorMovedWithSelection(const FTextLocation& Location, const FTextSelection& Selection);
 
 #if WITH_ACCESSIBILITY
 	UMG_API virtual TSharedPtr<SWidget> GetAccessibleWidget() const override;
@@ -294,6 +333,9 @@ private:
 	/** Whether the integrated keyboard is enabled for this editable text. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = Mobile, AdvancedDisplay, meta = (AllowPrivateAccess = "true"))
 	bool EnableIntegratedKeyboard;
+
+	/** Last selected-text payload broadcast through OnTextSelectionChanged, used to dedupe redundant broadcasts. Transient. */
+	FText LastBroadcastSelectedText;
 
 protected:
 	/** Controls how painting the text in the widget should behave when font faces for the text is still loading. */

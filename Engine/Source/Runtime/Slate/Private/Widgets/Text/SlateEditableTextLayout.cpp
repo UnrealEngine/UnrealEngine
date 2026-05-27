@@ -310,6 +310,20 @@ float FSlateEditableTextLayout::GetHintTextOpacity() const
 	return HintTextOpacity.Get();
 }
 
+void FSlateEditableTextLayout::SetHintColorAndOpacity(const FSlateColor& InHintColorAndOpacity)
+{
+	if (HintColorAndOpacityOverride != InHintColorAndOpacity)
+	{
+		HintColorAndOpacityOverride = InHintColorAndOpacity;
+		OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::Paint);
+	}
+}
+
+FSlateColor FSlateEditableTextLayout::GetHintColorAndOpacity() const
+{
+	return HintColorAndOpacityOverride;
+}
+
 void FSlateEditableTextLayout::SetIsReadOnly(TAttribute<bool> InIsReadOnly)
 {
 	bIsReadOnlyAttribute.Assign(OwnerWidget->GetSlateWidget().Get(), MoveTemp(InIsReadOnly));
@@ -3598,11 +3612,21 @@ int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry&
 	// Only paint the hint text layout if we don't have any text set
 	if (TextLayout->IsEmpty() && HintTextLayout.IsValid())
 	{
-		// Make sure the hint text is the correct color before we paint it
-		FLinearColor ThisColorAndOpacity = TextStyle.ColorAndOpacity.GetColor(InWidgetStyle);
-		ThisColorAndOpacity.A = GetHintTextOpacity();
-		HintTextStyle.ColorAndOpacity = ThisColorAndOpacity;
-		HintTextLayout->OverrideTextStyle(HintTextStyle);
+		// If the user has supplied an explicit hint color & opacity (via the new HintColorAndOpacity
+		// override), use it directly. Otherwise fall back to the legacy derived behavior: take the
+		// regular text color and replace its alpha with the HintTextOpacity attribute (default 0.35).
+		FTextBlockStyle StyleToUse = HintTextStyle;
+		if (HintColorAndOpacityOverride.IsColorSpecified())
+		{
+			StyleToUse.ColorAndOpacity = HintColorAndOpacityOverride;
+		}
+		else
+		{
+			FLinearColor ThisColorAndOpacity = TextStyle.ColorAndOpacity.GetColor(InWidgetStyle);
+			ThisColorAndOpacity.A = GetHintTextOpacity();
+			StyleToUse.ColorAndOpacity = ThisColorAndOpacity;
+		}
+		HintTextLayout->OverrideTextStyle(StyleToUse);
 
 		LayerId = HintTextLayout->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	}

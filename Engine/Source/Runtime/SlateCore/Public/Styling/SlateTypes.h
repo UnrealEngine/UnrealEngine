@@ -895,10 +895,29 @@ struct FEditableTextStyle : public FSlateWidgetStyle
 	FSlateColor ColorAndOpacity;
 	FEditableTextStyle& SetColorAndOpacity(const FSlateColor& InColorAndOpacity) { ColorAndOpacity = InColorAndOpacity; return *this; }
 
+	/**
+	 * The color and opacity of the hint text shown when the field is empty.
+	 * Leave as the default (UseForeground / unspecified) to get the engine's legacy behavior
+	 * (regular text color tinted to the widget's HintTextOpacity, default 0.35 alpha).
+	 * Set an explicit color to take direct control of both hue and alpha.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
+	FSlateColor HintColorAndOpacity;
+	FEditableTextStyle& SetHintColorAndOpacity(const FSlateColor& InHintColorAndOpacity) { HintColorAndOpacity = InHintColorAndOpacity; return *this; }
+
 	/** Background image for the selected text */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
 	FSlateBrush BackgroundImageSelected;
 	FEditableTextStyle& SetBackgroundImageSelected( const FSlateBrush& InBackgroundImageSelected ){ BackgroundImageSelected = InBackgroundImageSelected; return *this; }
+
+	/**
+	 * The color and opacity tint applied to the selection highlight (the box drawn behind selected glyphs).
+	 * Leave as the default (UseForeground / unspecified) to get the engine's legacy fallback (slightly blue-biased).
+	 * Set an explicit color to disable that tint and use the color directly as the multiplier on BackgroundImageSelected.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
+	FSlateColor SelectedBackgroundColor;
+	FEditableTextStyle& SetSelectedBackgroundColor( const FSlateColor& InSelectedBackgroundColor ){ SelectedBackgroundColor = InSelectedBackgroundColor; return *this; }
 
 	/** Background image for the selected text */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -917,6 +936,8 @@ struct FEditableTextStyle : public FSlateWidgetStyle
 	void UnlinkColors()
 	{
 		ColorAndOpacity.Unlink();
+		HintColorAndOpacity.Unlink();
+		SelectedBackgroundColor.Unlink();
 		BackgroundImageSelected.UnlinkColors();
 		BackgroundImageComposing.UnlinkColors();
 		CaretImage.UnlinkColors();

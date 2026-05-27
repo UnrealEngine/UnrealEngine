@@ -55,7 +55,9 @@ public:
 		, _Font()
 		, _ColorAndOpacity()
 		, _HintTextOpacity()
+		, _HintColorAndOpacity()
 		, _BackgroundImageSelected()
+		, _SelectedBackgroundColor()
 		, _BackgroundImageComposing()
 		, _CaretImage()
 		, _IsReadOnly( false )
@@ -99,11 +101,17 @@ public:
 		/** Text color and opacity (overrides Style) */
 		SLATE_ATTRIBUTE( FSlateColor, ColorAndOpacity )
 
-		/** Hint text opacity in the editable box */
+		/** Hint text opacity in the editable box. Ignored when HintColorAndOpacity is set to an explicit color. */
 		SLATE_ATTRIBUTE(float, HintTextOpacity)
+
+		/** Color and opacity used to render the hint text (overrides Style). Leave unset to use the legacy derived behavior. */
+		SLATE_ATTRIBUTE( FSlateColor, HintColorAndOpacity )
 
 		/** Background image for the selected text (overrides Style) */
 		SLATE_ATTRIBUTE( const FSlateBrush*, BackgroundImageSelected )
+
+		/** Tint color used when drawing the selection highlight (overrides Style). Leave unset to use the style value. */
+		SLATE_ATTRIBUTE( FSlateColor, SelectedBackgroundColor )
 
 		/** Background image for the composing text (overrides Style) */
 		SLATE_ATTRIBUTE( const FSlateBrush*, BackgroundImageComposing )
@@ -253,6 +261,12 @@ public:
 	/** Get the hint text opacity */
 	SLATE_API float GetHintTextOpacity() const;
 
+	/** Sets an explicit color & opacity for the hint text. Pass an unspecified FSlateColor to fall back to legacy behavior. */
+	SLATE_API void SetHintColorAndOpacity(TAttribute<FSlateColor> InHintColorAndOpacity);
+
+	/** Get the hint text color & opacity override (may be unspecified, meaning legacy behavior is in use). */
+	SLATE_API FSlateColor GetHintColorAndOpacity() const;
+
 	/** Set the text that is currently being searched for (if any) */
 	SLATE_API void SetSearchText(TAttribute<FText> InSearchText);
 
@@ -270,6 +284,9 @@ public:
 
 	/** See the BackgroundImageSelected attribute */
 	SLATE_API void SetBackgroundImageSelected(TAttribute<const FSlateBrush*> InBackgroundImageSelected);
+
+	/** See the SelectedBackgroundColor attribute */
+	SLATE_API void SetSelectedBackgroundColor(TAttribute<FSlateColor> InSelectedBackgroundColor);
 
 	/** See the AllowContextMenu attribute */
 	SLATE_API void SetAllowContextMenu(TAttribute<bool> InAllowContextMenu);
@@ -520,6 +537,12 @@ protected:
 		return TSlateAttributeRef<const FSlateBrush*>{SharedThis(this), BackgroundImageSelectedAttribute};
 	}
 
+	SLATE_API FSlateColor GetSelectedBackgroundColor() const;
+	TSlateAttributeRef<FSlateColor> GetSelectedBackgroundColorAttribute() const
+	{
+		return TSlateAttributeRef<FSlateColor>{SharedThis(this), SelectedBackgroundColorAttribute};
+	}
+
 	TSlateAttributeRef<bool> GetIsPasswordAttribute() const
 	{
 		return TSlateAttributeRef<bool>{SharedThis(this), bIsPasswordAttribute};
@@ -652,6 +675,14 @@ private:
 	/** Background image for the selected text */
 	TSlateAttribute<const FSlateBrush*> BackgroundImageSelectedAttribute;
 	bool bIsBackgroundImageSelectedAttrSet = false;
+
+	/** Tint color used when drawing the selection highlight */
+	TSlateAttribute<FSlateColor> SelectedBackgroundColorAttribute;
+	bool bIsSelectedBackgroundColorAttrSet = false;
+
+	/** Optional explicit color & opacity for the hint text */
+	TSlateAttribute<FSlateColor> HintColorAndOpacityAttribute;
+	bool bIsHintColorAndOpacityAttrSet = false;
 
 	/** Sets whether this text box is for storing a password */
 	TSlateAttribute<bool> bIsPasswordAttribute;

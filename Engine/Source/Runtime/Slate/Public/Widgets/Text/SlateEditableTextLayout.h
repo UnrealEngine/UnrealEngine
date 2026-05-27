@@ -132,6 +132,14 @@ public:
 	SLATE_API void SetHintTextOpacity(TAttribute<float> InOpacity);
 	SLATE_API float GetHintTextOpacity() const;
 
+	/**
+	 * Set an explicit color & opacity used to render the hint text. Pass an unspecified
+	 * FSlateColor (the default UseForeground) to fall back to the legacy derived behavior
+	 * (regular text color tinted with the HintTextOpacity attribute).
+	 */
+	SLATE_API void SetHintColorAndOpacity(const FSlateColor& InHintColorAndOpacity);
+	SLATE_API FSlateColor GetHintColorAndOpacity() const;
+
 	SLATE_API void SetIsReadOnly(TAttribute<bool> InIsReadOnly);
 	SLATE_API bool GetIsReadOnly() const;
 
@@ -687,6 +695,14 @@ private:
 
 	/** Opacity of the hint text */
 	TSlateNestedAttribute<float> HintTextOpacity;
+
+	/**
+	 * Optional explicit color & opacity for the hint text. When unspecified (the default),
+	 * the legacy derived formula in OnPaint runs (regular text color tinted to HintTextOpacity).
+	 * When specified, it is used directly as the hint text's ColorAndOpacity, bypassing both
+	 * the regular text color and the HintTextOpacity attribute.
+	 */
+	FSlateColor HintColorAndOpacityOverride = FSlateColor::UseForeground();
 
 	/** The text to be searched for */
 	TSlateNestedAttribute<FText> BoundSearchText;
