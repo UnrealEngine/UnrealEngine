@@ -1939,7 +1939,8 @@ namespace Verse
         void Node::ReplaceSelfWith(const TNodeRef<Node>& replacement)
         {
             ULANG_ASSERTF(_Parent, "Must have parent to be removed from.");
-            int32_t idx = _Parent->AccessChildren().Find(GetSharedSelf());
+            TNodeRef<Node> SelfRef = GetSharedSelf(); // grab strong self Ref so self removal from parent doesn't make 'this' invalid
+            int32_t idx = _Parent->AccessChildren().Find(SelfRef);
             // @nicka, @sree : seems like we could use an "IsOperator()" functionality here? or "CaresAboutTag()?"
             if (idx >= 1 && (
                 _Parent->GetElementType() == NodeType::BinaryOpCompare 
@@ -1961,6 +1962,8 @@ namespace Verse
             {
                 return false;
             }
+
+            TNodeRef<Node> SelfRef = GetSharedSelf(); // grab strong self Ref so self removal from parent doesn't make 'this' invalid
 
             if (idx == uLang::IndexNone)
             {
