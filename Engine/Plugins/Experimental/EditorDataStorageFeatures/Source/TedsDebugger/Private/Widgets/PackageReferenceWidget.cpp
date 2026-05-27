@@ -20,6 +20,11 @@ void UPackageReferenceWidgetFactory::RegisterWidgetConstructors(UE::Editor::Data
 	using namespace UE::Editor::DataStorage::Queries;
 	using IUiProvider = UE::Editor::DataStorage::IUiProvider;
 
+	// Show the inner row handle in the SRowDetails list view (Query Editor right-hand panel).
+	DataStorageUi.RegisterWidgetFactory<FPackageReferenceWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("RowDetails", "Cell", "Large").GeneratePurposeID()),
+		TColumn<FTypedElementPackageReference>());
+
 	// Also use this widget when the column appears as a cell in the table viewer.
 	DataStorageUi.RegisterWidgetFactory<FPackageReferenceWidgetConstructor>(
 		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
