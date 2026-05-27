@@ -93,7 +93,13 @@ void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FText& In, const FSav
 
 void FLinkerPropertyBatch::Load(FText& Out, FStructLoadView In) const
 {
-	Out = Texts[LoadSole<int32>(In)];
+	//
+	// TODO: custom binds for FText are required. after which this if-guard should be removed.
+	//
+	if (uint32 Index = LoadSole<int32>(In); Index < uint32(Texts.Num()))
+	{
+		Out = Texts[Index];
+	}
 }
 
 FSoleMemberSpec FLinkerPropertyBatch::Spec(FObjectHandle*, FDeclId Id)
