@@ -38,6 +38,8 @@ public:
 	TSharedPtr< FUICommandInfo > ViewportConfig_FourPanesBottom;
 	TSharedPtr< FUICommandInfo > ViewportConfig_FourPanes2x2;
 
+	/** Toggles maximize/restore for the current viewport configuration */
+	TSharedPtr<FUICommandInfo> ViewportConfig_ToggleMaximize;
 
 	/** Changes the viewport to perspective view */
 	TSharedPtr< FUICommandInfo > Perspective;
