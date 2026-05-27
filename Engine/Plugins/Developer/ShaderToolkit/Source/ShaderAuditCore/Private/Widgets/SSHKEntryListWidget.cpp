@@ -75,6 +75,8 @@ private:
 
 void SSHKEntryListWidget::Construct(const FArguments& InArgs)
 {
+	OnBuildShaderContextMenuHook = InArgs._OnBuildShaderContextMenu;
+
 	// Parse column IDs from the canonical header line
 	{
 		const FString Header = FStableShaderKeyAndValue::HeaderLine();
@@ -191,6 +193,33 @@ void SSHKEntryListWidget::Construct(const FArguments& InArgs)
 				}
 				FMenuBuilder MenuBuilder(true, CommandList);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
+
+				if (OnBuildShaderContextMenuHook.IsBound() && Session.IsValid())
+				{
+					TArray<TSharedPtr<int32>> Selected = ListView->GetSelectedItems();
+					TArray<FShaderHash> Hashes;
+					Hashes.Reserve(Selected.Num());
+					for (const TSharedPtr<int32>& Item : Selected)
+					{
+						if (!Item.IsValid())
+						{
+							continue;
+						}
+						const int32 EntryIndex = *Item;
+						if (Session->StableShaderKeyAndValueArray.IsValidIndex(EntryIndex))
+						{
+							Hashes.Add(Session->StableShaderKeyAndValueArray[EntryIndex].OutputHash);
+						}
+					}
+					if (!Hashes.IsEmpty())
+					{
+						FShaderAuditMenuShaderContext ShaderContext;
+						ShaderContext.Session = Session.Get();
+						ShaderContext.Hashes = MakeArrayView(Hashes);
+						OnBuildShaderContextMenuHook.Execute(MenuBuilder, ShaderContext);
+					}
+				}
+
 				return MenuBuilder.MakeWidget();
 			})
 		]

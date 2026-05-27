@@ -4,10 +4,35 @@
 
 #include "CoreMinimal.h"
 #include "Features/IModularFeatures.h"
+#include "Hash/ShaderHash.h"
 #include "Templates/Function.h"
 
 struct FShaderAuditSession;
+class FMenuBuilder;
 class SWidget;
+
+/**
+ * Identifies one or more shaders for context-menu actions issued by an extension.
+ * Carries everything an extension needs to look up bytecode and metadata without
+ * ShaderAuditCore depending on ShaderProcessor / shader-format modules.
+ *
+ * To resolve a hash back to a session entry (e.g. for the shader's target format), use:
+ *   const int32* Id = Session->ShaderHashToIndex.Find(Hash);
+ *   const int32 EntryIdx = Session->UniqueShaders[*Id].FirstEntryIdx;
+ *   const FStableShaderKeyAndValue& Entry = Session->StableShaderKeyAndValueArray[EntryIdx];
+ */
+struct FShaderAuditMenuShaderContext
+{
+	/** Session the shaders belong to. Guaranteed valid for the lifetime of the menu callback. */
+	const FShaderAuditSession* Session = nullptr;
+
+	/** Selected shader OutputHashes. Never empty when the hook is invoked. */
+	TConstArrayView<FShaderHash> Hashes;
+};
+
+/** Aggregated callback used by per-shader views (raw SHK list, shader detail panel) to let
+ *  extensions append entries to a shader's right-click context menu. */
+DECLARE_DELEGATE_TwoParams(FOnBuildShaderContextMenu, FMenuBuilder& /*MenuBuilder*/, const FShaderAuditMenuShaderContext& /*ShaderContext*/);
 
 /**
  * A single contribution an extension makes to the session view UI.
@@ -60,4 +85,11 @@ public:
 
 	/** Called when a session is about to be closed. Clean up any external state. */
 	virtual void OnSessionClosed(int32 SessionId) {}
+
+	/**
+	 * Append entries to the right-click context menu of a single shader in views
+	 * that show per-shader rows (raw SHK list, treemap shader-detail panel).
+	 * Default implementation adds nothing.
+	 */
+	virtual void ExtendShaderContextMenu(FMenuBuilder& MenuBuilder, const FShaderAuditMenuShaderContext& ShaderContext) const {}
 };

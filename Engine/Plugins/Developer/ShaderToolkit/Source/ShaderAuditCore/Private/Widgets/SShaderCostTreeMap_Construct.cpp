@@ -265,6 +265,7 @@ void SShaderCostTreeMap::Construct(const FArguments& InArgs)
 {
 	OnExtendAssetContextMenuHook = InArgs._OnExtendAssetContextMenu;
 	OnOpenAssetInContentBrowserHook = InArgs._OnOpenAssetInContentBrowser;
+	OnBuildShaderContextMenuHook = InArgs._OnBuildShaderContextMenu;
 
 	RootTreeMapNode = MakeShared<FTreeMapNodeData>();
 	RootTreeMapNode->Name = TEXT("/");
@@ -544,6 +545,33 @@ TSharedRef<SWidget> SShaderCostTreeMap::MakeContentArea()
 								.ListItemsSource(&DetailRows)
 								.OnGenerateRow(this, &SShaderCostTreeMap::OnGenerateShaderDetailRow)
 								.HeaderRow(ShaderDetailHeaderRow.ToSharedRef())
+								.OnContextMenuOpening_Lambda([this]() -> TSharedPtr<SWidget>
+								{
+									if (!OnBuildShaderContextMenuHook.IsBound() || !Session.IsValid() || !ShaderDetailListWidget.IsValid())
+									{
+										return nullptr;
+									}
+									TArray<TSharedPtr<FShaderDetailRow>> Selected = ShaderDetailListWidget->GetSelectedItems();
+									TArray<FShaderHash> Hashes;
+									Hashes.Reserve(Selected.Num());
+									for (const TSharedPtr<FShaderDetailRow>& Row : Selected)
+									{
+										if (Row.IsValid() && Session->ShaderHashToIndex.Contains(Row->OutputHash))
+										{
+											Hashes.Add(Row->OutputHash);
+										}
+									}
+									if (Hashes.IsEmpty())
+									{
+										return nullptr;
+									}
+									FMenuBuilder MenuBuilder(true, nullptr);
+									FShaderAuditMenuShaderContext ShaderContext;
+									ShaderContext.Session = Session.Get();
+									ShaderContext.Hashes = MakeArrayView(Hashes);
+									OnBuildShaderContextMenuHook.Execute(MenuBuilder, ShaderContext);
+									return MenuBuilder.MakeWidget();
+								})
 							]
 						]
 					]

@@ -140,11 +140,34 @@ void FShaderBytecodeDatabase::Reset()
 	Entries.Empty();
 }
 
-int32 FShaderBytecodeDatabase::ReadAllCompressedBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
+int32 FShaderBytecodeDatabase::ReadCompressedBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBytecodeDatabase::ReadAllCompressedBlobs);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderBytecodeDatabase::ReadCompressedBlobs);
 
-	OutBlobs.Reserve(Entries.Num());
+	const bool bReadAll = WantedHashes.IsEmpty();
+
+	// Build a set of hashes to read so we can skip unknown hashes quickly.
+	TSet<FShaderHash> WantedSet;
+	if (!bReadAll)
+	{
+		WantedSet.Reserve(WantedHashes.Num());
+		for (const FShaderHash& Hash : WantedHashes)
+		{
+			if (Entries.Contains(Hash))
+			{
+				WantedSet.Add(Hash);
+			}
+		}
+		if (WantedSet.IsEmpty())
+		{
+			return 0;
+		}
+		OutBlobs.Reserve(WantedSet.Num());
+	}
+	else
+	{
+		OutBlobs.Reserve(Entries.Num());
+	}
 
 	using FSortedShaderArray = TArray<TPair<uint64, const FShaderHash*>>;
 	TArray<FSortedShaderArray> SortedShaderArrays;
@@ -153,7 +176,10 @@ int32 FShaderBytecodeDatabase::ReadAllCompressedBlobs(TMap<FShaderHash, TArray<u
 		// Gather entries belonging to this archive, sorted by offset for sequential I/O
 		for (const auto& [Hash, Info] : Entries)
 		{
-			SortedShaderArrays[Info.ArchiveIndex].Add({ Info.OffsetInArchive, &Hash });
+			if (bReadAll || WantedSet.Contains(Hash))
+			{
+				SortedShaderArrays[Info.ArchiveIndex].Add({ Info.OffsetInArchive, &Hash });
+			}
 		}
 
 		for (FSortedShaderArray& Sorted : SortedShaderArrays)
@@ -164,14 +190,18 @@ int32 FShaderBytecodeDatabase::ReadAllCompressedBlobs(TMap<FShaderHash, TArray<u
 
 	for (int32 ArchiveIdx = 0; ArchiveIdx < Archives.Num(); ++ArchiveIdx)
 	{
-		const FShaderArchiveSource& Source = Archives[ArchiveIdx];
-
 		const FSortedShaderArray& Sorted = SortedShaderArrays[ArchiveIdx];
+		if (Sorted.IsEmpty())
+		{
+			continue;
+		}
+
+		const FShaderArchiveSource& Source = Archives[ArchiveIdx];
 
 		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*Source.FilePath));
 		if (!Ar)
 		{
-			UE_LOGF(LogShaderBytecodeDatabase, Error, "ReadAllCompressedBlobs: Failed to open archive: %ls", *Source.FilePath);
+			UE_LOGF(LogShaderBytecodeDatabase, Error, "ReadCompressedBlobs: Failed to open archive: %ls", *Source.FilePath);
 			continue;
 		}
 
@@ -186,13 +216,13 @@ int32 FShaderBytecodeDatabase::ReadAllCompressedBlobs(TMap<FShaderHash, TArray<u
 			Ar->Serialize(Blob.GetData(), Info.CompressedSize);
 			if (Ar->IsError())
 			{
-				UE_LOGF(LogShaderBytecodeDatabase, Error, "ReadAllCompressedBlobs: I/O error reading shader blob at offset %lld in '%ls'", AbsOffset, *FPaths::GetCleanFilename(Source.FilePath));
+				UE_LOGF(LogShaderBytecodeDatabase, Error, "ReadCompressedBlobs: I/O error reading shader blob at offset %lld in '%ls'", AbsOffset, *FPaths::GetCleanFilename(Source.FilePath));
 				OutBlobs.Remove(*HashPtr);
 				break;
 			}
 		}
 
-		UE_LOGF(LogShaderBytecodeDatabase, Log, "ReadAllCompressedBlobs: Read %d shaders from %ls",
+		UE_LOGF(LogShaderBytecodeDatabase, Log, "ReadCompressedBlobs: Read %d shaders from %ls",
 			Sorted.Num(), *FPaths::GetCleanFilename(Source.FilePath));
 
 		if (OutArchivesDone)

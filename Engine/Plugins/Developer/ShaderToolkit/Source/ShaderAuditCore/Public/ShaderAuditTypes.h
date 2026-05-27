@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/BitArray.h"
+#include "Hash/ShaderHash.h"
 #include "ShaderAuditCore.h"
 
 struct FShaderAuditSession;
@@ -47,7 +48,7 @@ struct FShaderDetailRow
 	FName VFType;
 	FName TargetFrequency;
 	FName PermutationId;
-	FString HashString;
+	FShaderHash OutputHash;     // For shader rows; default-constructed for folder rows
 	int32 RefCount = 0;
 	int32 Size = 0;				// Shader code size in bytes (0 = unknown)
 	bool bSizeWeighted = false;	// true when costs are in bytes (BytecodeDatabase attached)

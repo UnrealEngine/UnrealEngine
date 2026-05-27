@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IShaderAuditExtension.h" // for FOnBuildShaderContextMenu
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
@@ -20,6 +21,8 @@ class SSHKEntryListWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSHKEntryListWidget) {}
+		/** Aggregated extension hook used to append entries to a single shader's right-click menu. */
+		SLATE_EVENT(FOnBuildShaderContextMenu, OnBuildShaderContextMenu)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -81,4 +84,7 @@ private:
 
 	/** Command list for keyboard shortcuts (Ctrl+C). */
 	TSharedPtr<class FUICommandList> CommandList;
+
+	/** Bound extension hook for per-shader right-click menu. May be unbound. */
+	FOnBuildShaderContextMenu OnBuildShaderContextMenuHook;
 };

@@ -161,11 +161,20 @@ public:
 	SHADERAUDITCORE_API bool GetShaderBytecodeInfo(const FShaderHash& Hash, uint8& OutFrequency, uint32& OutCompressedSize, uint32& OutUncompressedSize) const;
 
 	/**
-	 * Read all compressed shader blobs from disk in archive-sequential order.
+	 * Read compressed shader blobs for the given set of OutputHashes.
+	 * Only archives that contain a wanted hash are opened. Hashes not in the bytecode
+	 * database are silently skipped. Pass an empty view to read every shader (equivalent
+	 * to ReadAllCompressedShaderBlobs).
 	 * Returns the number of blobs read. OutBlobs maps OutputHash -> compressed bytes.
 	 * Optional OutArchivesDone atomic is incremented as each archive file completes (for progress).
 	 */
-	SHADERAUDITCORE_API int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+	SHADERAUDITCORE_API int32 ReadCompressedShaderBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+
+	/** Convenience: read every shader. Thin wrapper over ReadCompressedShaderBlobs. */
+	int32 ReadAllCompressedShaderBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const
+	{
+		return ReadCompressedShaderBlobs({}, OutBlobs, OutArchivesDone);
+	}
 
 	// --- Extension data (keyed by module name, see IShaderAuditExtension) ---
 

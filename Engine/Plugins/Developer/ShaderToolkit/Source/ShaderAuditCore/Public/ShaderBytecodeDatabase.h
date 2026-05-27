@@ -70,11 +70,19 @@ public:
 	void Reset();
 
 	/**
-	 * Read all compressed shader blobs from disk in archive-sequential order.
-	 * Opens each archive file exactly once, reads entries sorted by offset for optimal I/O.
+	 * Read compressed shader blobs for the given set of OutputHashes.
+	 * Only archives that contain at least one wanted hash are opened. Entries within
+	 * each archive are sorted by offset for sequential I/O. Hashes not in the database
+	 * are silently skipped. Pass an empty view to read every shader in the database.
 	 * The returned blobs are still compressed.
 	 */
-	int32 ReadAllCompressedBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+	int32 ReadCompressedBlobs(TConstArrayView<FShaderHash> WantedHashes, TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const;
+
+	/** Convenience: read every shader in the database. Thin wrapper over ReadCompressedBlobs. */
+	int32 ReadAllCompressedBlobs(TMap<FShaderHash, TArray<uint8>>& OutBlobs, std::atomic<int32>* OutArchivesDone = nullptr) const
+	{
+		return ReadCompressedBlobs({}, OutBlobs, OutArchivesDone);
+	}
 
 	/** Access to the archive sources (for on-demand bytecode loading). */
 	const TArray<FShaderArchiveSource>& GetArchives() const { return Archives; }
