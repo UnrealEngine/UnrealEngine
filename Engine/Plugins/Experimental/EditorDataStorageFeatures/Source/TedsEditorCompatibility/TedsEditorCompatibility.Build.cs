@@ -24,6 +24,7 @@ public class TedsEditorCompatibility : ModuleRules
 					"Engine",
 					"UnrealEd",
 					"TypedElementFramework",
+					"TypedElementRuntime",
 					"SlateCore",
 					"Slate",
 				});

@@ -4,11 +4,13 @@
 
 #include "Editor.h"
 #include "EditorActorFolders.h"
+#include "ActorDesc/ActorDescElementData.h"
 #include "ActorDesc/TedsActorDescColumns.h"
 #include "ActorDesc/TedsActorDescUtils.h"
 #include "ActorFolders/TedsActorFolderUtils.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -139,7 +141,7 @@ void UTedsActorDescFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvide
 	using namespace UE::Editor::DataStorage::UnloadedActor;
 
 	TableHandle ActorDescTable = DataStorage.RegisterTable<FActorDescTag, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn,
-	FTypedElementWorldColumn, FWorldPartitionHandleColumn, FGuidColumn>(
+	FTypedElementWorldColumn, FWorldPartitionHandleColumn, FGuidColumn, Compatibility::FTypedElementColumn>(
 		GetActorDescTableName());
 	
 	DataStorage.RegisterTableForeignKey(ActorDescTable, FName("Serialization"), 
@@ -306,6 +308,8 @@ void UTedsActorDescFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& 
 {
 	if (UE::Editor::DataStorage::UnloadedActor::CvarRegisterActorDescsInTeds->GetBool())
 	{
+		UE::Editor::DataStorage::UnloadedActor::RegisterActorDescElementType();
+		
 		UActorDescContainerInstance::OnActorDescInstanceAddedToContainer.AddUObject(this, &UTedsActorDescFactory::RegisterActorDesc);
 		UActorDescContainerInstance::OnActorDescInstanceRemovedFromContainer.AddUObject(this, &UTedsActorDescFactory::UnregisterActorDesc);
 		FWorldPartitionActorDescInstance::OnActorDescUpdated.AddUObject(this, &UTedsActorDescFactory::OnActorDescUpdated);
@@ -316,6 +320,8 @@ void UTedsActorDescFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& 
 {
 	if (UE::Editor::DataStorage::UnloadedActor::CvarRegisterActorDescsInTeds->GetBool())
 	{
+		UE::Editor::DataStorage::UnloadedActor::CleanUpActorDescElementStore();
+		
 		UActorDescContainerInstance::OnActorDescInstanceAddedToContainer.RemoveAll(this);
 		UActorDescContainerInstance::OnActorDescInstanceRemovedFromContainer.RemoveAll(this);
 		FWorldPartitionActorDescInstance::OnActorDescUpdated.RemoveAll(this);
@@ -347,7 +353,10 @@ void UTedsActorDescFactory::RegisterActorDesc(UActorDescContainerInstance* Conta
 				// These are columns that we either need immediately or require local data to initialize
 				Storage->AddColumn(ActorDescRowHandle, FWorldPartitionHandleColumn{.Handle = FWorldPartitionHandle(ActorDescInstance)});
 				Storage->AddColumn(ActorDescRowHandle, FTypedElementWorldColumn{.World = ContainerInstance->GetWorld()});
-					
+				Storage->AddColumn(ActorDescRowHandle, Compatibility::FTypedElementColumn{
+					.Handle = AcquireActorDescElementHandle(ActorDescInstance)
+				});
+
 				// Let processors sync the rest of the columns
 				Storage->AddColumn<FTypedElementSyncFromWorldTag>(ActorDescRowHandle);
 			}
@@ -370,6 +379,7 @@ void UTedsActorDescFactory::UnregisterActorDesc(UActorDescContainerInstance* Con
 		const FWorldPartitionHandleColumn* HandleColumn = Storage->GetColumn<FWorldPartitionHandleColumn>(ActorDescRow);
 		if (HandleColumn && *HandleColumn->Handle == ActorDescInstance)
 		{
+			DestroyActorDescElement(ActorDescInstance);
 			Storage->RemoveRow(ActorDescRow);
 		}
 	}
