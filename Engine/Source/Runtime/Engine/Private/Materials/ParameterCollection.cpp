@@ -1099,7 +1099,7 @@ void UMaterialParameterCollectionInstance::DeferredUpdateRenderState(bool bRecre
 {
 	checkf(bNeedsRenderStateUpdate || !bRecreateUniformBuffer, TEXT("DeferredUpdateRenderState was told to recreate the uniform buffer, but there's nothing to update"));
 
-	if (bNeedsRenderStateUpdate && World.IsValid())
+	if (bNeedsRenderStateUpdate && World.IsValid() && Resource)
 	{
 		// Propagate the new values to the rendering thread
 		TArray<FVector4f> ParameterData;
@@ -1132,6 +1132,7 @@ void UMaterialParameterCollectionInstance::FinishDestroy()
 	{
 		Resource->GameThread_Destroy();
 		Resource = nullptr;
+		bNeedsRenderStateUpdate = false;
 	}
 
 	Super::FinishDestroy();
