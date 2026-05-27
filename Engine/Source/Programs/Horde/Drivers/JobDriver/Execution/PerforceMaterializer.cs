@@ -465,12 +465,16 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			List<DescribeRecord> records = await perforce.DescribeAsync(DescribeOptions.Shelved, -1, [shelveChangeNum], cancellationToken);
 			if (records.Count != 1)
 			{
-				throw new WorkspaceMaterializationException($"Changelist {shelveChangeNum} is not shelved");
+				_logger.LogWarning("Changelist {Change} is not shelved (describe returned {Count} records); skipping unshelve", shelveChangeNum, records.Count);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+				return;
 			}
 			DescribeRecord lastRecord = records[0];
 			if (lastRecord.Files.Count == 0)
 			{
-				throw new WorkspaceMaterializationException($"Changelist {shelveChangeNum} does not contain any shelved files");
+				_logger.LogWarning("Changelist {Change} does not contain any shelved files; skipping unshelve", shelveChangeNum);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
+				return;
 			}
 
 			// Query the location of each file

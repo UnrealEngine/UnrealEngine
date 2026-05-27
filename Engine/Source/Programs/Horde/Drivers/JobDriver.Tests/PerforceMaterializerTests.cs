@@ -523,6 +523,71 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, pmState.Status);
 	}
 
+	[TestMethod]
+	public async Task Sync_WithNonExistentShelvedCl_ShouldNotThrow_Async()
+	{
+		CancellationToken ct = CancellationToken.None;
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		// Sync to CL 2 with a shelved CL that does not exist on the server
+		await pm.SyncAsync(2, 999999, new SyncOptions { RemoveUntracked = false }, ct);
+		await pm.FinalizeAsync(ct);
+
+		// State should be Clean with shelvedCl reset to 0
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
+		Assert.IsNotNull(state);
+		Assert.AreEqual(2, state!.Changelist);
+		Assert.AreEqual(0, state.ShelvedChangelist);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state.Status);
+	}
+
+	[TestMethod]
+	public async Task Sync_AfterMissingShelve_ShouldNotWipeWorkspace_Async()
+	{
+		CancellationToken ct = CancellationToken.None;
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		// Step 1: Sync to CL 2 with a non-existent shelf (graceful recovery)
+		await pm.SyncAsync(2, 999999, new SyncOptions { RemoveUntracked = false }, ct);
+		await pm.FinalizeAsync(ct);
+
+		// Step 2: Write a marker file to detect if workspace gets wiped
+		string markerPath = Path.Join(pm.SyncDir.FullName, "_shelf_recovery_marker.txt");
+		await File.WriteAllTextAsync(markerPath, "marker", ct);
+
+		// Step 3: Sync to CL 5 normally (no shelf)
+		await pm.SyncAsync(5, -1, new SyncOptions { RemoveUntracked = false }, ct);
+		await pm.FinalizeAsync(ct);
+
+		// Marker file should still exist — workspace was not wiped because state was Clean
+		Assert.IsTrue(File.Exists(markerPath));
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(5).AssertDepotFiles(pm.SyncDir.FullName);
+	}
+
+	[TestMethod]
+	public async Task Sync_WithDeletedShelve_ShouldRecoverGracefully_Async()
+	{
+		CancellationToken ct = CancellationToken.None;
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		// Step 1: Sync with the real shelved CL 8 to establish a working state
+		await pm.SyncAsync(7, 8, new SyncOptions { RemoveUntracked = false }, ct);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(7, 8).AssertDepotFiles(pm.SyncDir.FullName);
+		await pm.FinalizeAsync(ct);
+
+		// Step 2: Now sync again with a non-existent shelf (simulating deletion)
+		await pm.SyncAsync(9, 999999, new SyncOptions { RemoveUntracked = false }, ct);
+		await pm.FinalizeAsync(ct);
+
+		// State should be Clean and workspace should have CL 9 files (without any shelf applied)
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
+		Assert.IsNotNull(state);
+		Assert.AreEqual(9, state!.Changelist);
+		Assert.AreEqual(0, state.ShelvedChangelist);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state.Status);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
+	}
+
 	private PerforceMaterializer CreatePm(string stream, string? dataDir = null, string? identifier = "pmTest", string[]? view = null, ILogger? logger = null)
 	{
 		logger ??= LoggerFactory.CreateLogger("PM");
