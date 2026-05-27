@@ -10143,10 +10143,37 @@ UMaterialExpressionVertexColor::UMaterialExpressionVertexColor(const FObjectInit
 	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 1, 0, 0));
 	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 1, 0));
 	Outputs.Add(FExpressionOutput(TEXT(""), 1, 0, 0, 0, 1));
+
+	bShowOutputNameOnPin = true;
+
+	ApplyChannelNames();
 #endif
 }
 
 #if WITH_EDITOR
+void UMaterialExpressionVertexColor::ApplyChannelNames()
+{
+	Outputs[1].OutputName = !ChannelNames.R.IsEmpty() ? FName(*ChannelNames.R.ToString()) : NAME_None;
+	Outputs[2].OutputName = !ChannelNames.G.IsEmpty() ? FName(*ChannelNames.G.ToString()) : NAME_None;
+	Outputs[3].OutputName = !ChannelNames.B.IsEmpty() ? FName(*ChannelNames.B.ToString()) : NAME_None;
+	Outputs[4].OutputName = !ChannelNames.A.IsEmpty() ? FName(*ChannelNames.A.ToString()) : NAME_None;
+}
+
+void UMaterialExpressionVertexColor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(UMaterialExpressionVertexColor, ChannelNames))
+	{
+		ApplyChannelNames();
+
+		if (GraphNode)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
 int32 UMaterialExpressionVertexColor::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	return Compiler->VertexColor();

@@ -6,13 +6,25 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Materials/MaterialExpressionExternalCodeBase.h"
+#include "Materials/MaterialParameters.h"
 #include "MaterialExpressionVertexColor.generated.h"
+
+struct FPropertyChangedEvent;
 
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionVertexColor : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 
+	UPROPERTY(EditAnywhere, Category = Customization, meta=(EditorOnlyLocalization))
+	FParameterChannelNames ChannelNames;
+
+	//~ Begin UObject Interface
+#if WITH_EDITOR
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API void ApplyChannelNames();
+#endif
+	//~ End UObject Interface
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
@@ -22,6 +34,3 @@ class UMaterialExpressionVertexColor : public UMaterialExpressionExternalCodeBas
 #endif
 	//~ End UMaterialExpression Interface
 };
-
-
-
