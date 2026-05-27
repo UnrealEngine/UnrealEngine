@@ -190,15 +190,51 @@ static EMaterialAggregateAttributeType GetPropertyType(EMaterialProperty Propert
 	}
 }
 
+// Preferred precision for each built-in material attribute.
+static EMaterialAttributePrecision GetPropertyDefaultPrecision(EMaterialProperty Property)
+{
+	switch (Property)
+	{
+		case MP_EmissiveColor:
+		case MP_Opacity:
+		case MP_OpacityMask:
+		case MP_BaseColor:
+		case MP_Metallic:
+		case MP_Specular:
+		case MP_Roughness:
+		case MP_Anisotropy:
+		case MP_Normal:
+		case MP_Tangent:
+		case MP_SubsurfaceColor:
+		case MP_AmbientOcclusion:
+		case MP_Refraction:
+			return EMaterialAttributePrecision::Half;
+
+		case MP_WorldPositionOffset:
+		case MP_CustomData0:
+		case MP_CustomData1:
+		case MP_PixelDepthOffset:
+		case MP_SurfaceThickness:
+		case MP_Displacement:
+			return EMaterialAttributePrecision::Full;
+
+		// MP_ShadingModel (uint), MP_FrontMaterial (Substrate), MP_CustomizedUVs* (UV channels)
+		// are not implicitly float precision; the analyzer's default rules apply.
+		default:
+			return EMaterialAttributePrecision::Default;
+	}
+}
+
 static FMaterialAggregateAttribute MakeAttributeFromProperty(EMaterialProperty Property)
-{ 
+{
 	FMaterialAggregateAttribute Attribute;
 	Attribute.Name = FName(FMaterialAttributeDefinitionMap::GetAttributeName(Property));
 	Attribute.Type = GetPropertyType(Property);
-	
+	Attribute.Precision = GetPropertyDefaultPrecision(Property);
+
 	// ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
 	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?
-	
+
 	return Attribute;
 }
 

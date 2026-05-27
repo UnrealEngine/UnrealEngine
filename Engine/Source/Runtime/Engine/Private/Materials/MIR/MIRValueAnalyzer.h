@@ -52,6 +52,15 @@ struct FValueAnalyzer
 	// Performs stage-specific analysis on the given value, if the value kind requires some.
 	void AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage);
 
+	// Module-wide backward precision propagation pass. Walks the IR in reverse order from entry-point outputs
+	// and lets each consumer's resolved precision pull its operands' precision in the same direction: a Half
+	// consumer demotes still-unconstrained operands to Half, a Full consumer promotes them.  Acts as a no-op
+	// on values with explicit user precision markup, Time-dependent values (forced Full), "leaf" kinds whose
+	// precision is implicitly determined, and uniform expressions.  Currently gated by CVar
+	// r.Material.Translator.PrecisionBackwardProp for tech art evaluation purposes, with three modes -- disabled,
+	// full only, and full plus half propagation.  TODO:  finalize on one mode, for consistency!
+	void PerformBackwardPrecisionPropagation();
+
 	// The material being built.
 	UMaterialInterface* MaterialInterface{};
 	

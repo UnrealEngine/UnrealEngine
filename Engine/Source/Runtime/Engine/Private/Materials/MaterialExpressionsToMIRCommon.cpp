@@ -201,7 +201,18 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 		}
 	};
 
-	return Em.Extern<FTexCoord>({ Index });
+	MIR::FValueRef Result = Em.Extern<FTexCoord>({ Index });
+
+	// Force TexCoord to full precision. Most TexCoord consumers are texture reads using the raw value, where the
+	// TexCoord precision doesn't affect perf in any way, and TexCoord precision importantly doesn't propagate
+	// through texture reads to affect anything else downstream.  TexCoord math is especially precision sensitive
+	// due to tiling, where UV values above 64 or so start to show visible quantization.  Authors who want a
+	// half-precision UV chain can apply explicit Half markup to the TextureCoordinate expression.
+	if (Result.IsValid())
+	{
+		Result->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
+	}
+	return Result;
 }
 
 MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets IncludedOffsets)

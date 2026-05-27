@@ -17,7 +17,7 @@ namespace MIR
 {
 
 // A collection of bit flags for a specific Value instance.
-enum class EValueFlags : uint8
+enum class EValueFlags : uint16
 {
 	None = 0,
 
@@ -53,6 +53,13 @@ enum class EValueFlags : uint8
 
 	// Analysis resolved precision -- if set, half precision, otherwise full precision.
 	Analysis_Half = 1 << 7,
+
+	// Analysis marker for an operation whose output range is intrinsically bounded (e.g. sin/cos return
+	// [-1, 1], frac / fmod return a bounded fraction). Set when the operation absorbs a Time-dependent
+	// input (the bounded result fits in half precision even though the input does not).  The translator
+	// uses this to specify that precision-narrowing casts should apply on the result assignment, and
+	// not on the operands, so the operation itself runs at full precision.
+	Analysis_BoundedOutput = 1 << 8,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);
@@ -67,6 +74,20 @@ enum class EPrecisionFlags : uint8
 
 	// User requested full precision.  Note that both half and full can be set if the same node appears with different precision markup.
 	FullRequested = 1 << 1,
+
+	// Set for expressions that are unbounded, and therefore not representable as half precision.  These values cannot be cast to half,
+	// except by passing them through a bounded-output operation (sin/cos/fmod/frac/saturate/smoothstep/etc), which implicitly reduce the
+	// value to a known range, regardless of the input magnitude.  An example use case for this is Time, which requires precision proportional
+	// to the frame delta (~0.016s at 60 fps), which is lost within a few seconds at half precision.  Propagated by the analyzer until
+	// a bounded-output operator is reached, at which point EValueFlags::Analysis_BoundedOutput is set, indicating that the instruction
+	// in question should run on its inputs at full precision, but its output can be demoted to half precision.
+	Unbounded = 1 << 2,
+
+	// Scratch flags written by PerformBackwardPrecisionPropagation. A consumer's resolved precision stamps one of these onto each of its
+	// float operands while the pass walks in reverse topological order; when the operand itself is processed, it consults these flags
+	// to decide whether to promote/demote.
+	BackwardVotedHalf = 1 << 3,
+	BackwardVotedFull = 1 << 4,
 };
 
 ENUM_CLASS_FLAGS(EPrecisionFlags);
@@ -99,6 +120,7 @@ enum EValueKind
 	VK_Branch,
 	VK_Subscript,
 	VK_Scalar,
+	VK_PrecisionCast,
 	VK_TextureRead,
 	VK_VTPageTableRead,
 	VK_TextureFromCollection,
@@ -755,6 +777,7 @@ struct FExternImpl
 	void (*AnalyzeInStage)(FExtern* Extern, FExternAnalysisContext& Context, EStage Stage);
 	void (*ToHLSL)(const FExtern* Extern, FExternPrinterHLSL& Printer);
 	void (*EmitDebugInfo)(const FExtern* Extern, FString& Out);
+	MIR::EPrecisionFlags(*GetPrecisionFlags)();
 };
 
 // An Extern represents a user-defined, backend-facing operation in the Material IR.
@@ -990,6 +1013,21 @@ struct FScalar : TInstruction<VK_Scalar, 1>
 {
 	// The initializing argument value.
 	FValue* Arg;
+};
+
+// A precision-only passthrough wrapper.
+//
+// Emitted by FEmitter::Output when expression-level precision markup (Half/Full) needs to be applied to a folded
+// operator result, without affecting the underlying FValue, which may be shared with other uses.  MarkupFlags holds
+// a deduplication visible copy of the precision markup, as precision flags of FValue are otherwise ignored for
+// deduplication purposes by design.  Generates a local-variable assignment of Arg in the shader.
+struct FPrecisionCast : TInstruction<VK_PrecisionCast, 1>
+{
+	// The wrapped value (same type as this instruction).
+	FValue* Arg;
+
+	// Deduplication visible copy of the precision markup applied to this wrapper.
+	EPrecisionFlags MarkupFlags;
 };
 
 // What texture gather mode to use in a texture read instruction (none indicates a sample).

@@ -12,6 +12,23 @@ class UMaterialAggregate;
 
 #define UE_API ENGINE_API
 
+// Specifies the default precision for a material aggregate attribute.  Used by the new material translator to seed
+// per-attribute precision on the value bound to each material output (for example, BaseColor / Roughness / Normal
+// default to half precision while PixelDepthOffset is full).
+UENUM()
+enum class EMaterialAttributePrecision : uint8
+{
+	// No preferred precision.
+	Default,
+
+	// Prefer half precision. The translator emits the attribute's field declaration in FPixelMaterialInputs using
+	// MaterialFloat<N>, which becomes the platform specific half type when half-math is enabled in the shader.
+	Half,
+
+	// Force full precision. The translator emits float<N> for the field regardless of the half-math toggle.
+	Full,
+};
+
 // Specifies the type of an individual material aggregate attribute.
 UENUM()
 enum class EMaterialAggregateAttributeType
@@ -62,6 +79,13 @@ struct FMaterialAggregateAttribute
 	// This attribute default value, assigned when the parent aggregate is constructed without an assignment to this attribute.
 	UPROPERTY(EditAnywhere, Category=MaterialAggregateAttribute)
 	FVector4f DefaultValue;
+
+	// Preferred precision for this attribute's stored value. Set by MakeAttributeFromProperty for
+	// the engine's built-in material attribute set; defaults to EMaterialAttributePrecision::Default
+	// for user-authored aggregates and custom outputs (which can be promoted to half later if
+	// needed).
+	UPROPERTY()
+	EMaterialAttributePrecision Precision = EMaterialAttributePrecision::Default;
 
 #if WITH_EDITOR
 	// Converts this attribute's type to a corresponding material value type.

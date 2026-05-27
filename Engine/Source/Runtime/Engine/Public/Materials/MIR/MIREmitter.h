@@ -129,6 +129,11 @@ struct FValueRef
 
 	// The expression input being read.
 	const FExpressionInput* Input{};
+
+	// FEmitter::Output checks this flag to decide whether to emit an FPrecisionCast wrapper to hold precision flags
+	// for an operator folded as one of its operands.  Necessary to avoid modifying precision flags of the underlying
+	// FValue, which would affect all other instances of the value.
+	bool bResultOfFold = false;
 };
 
 // An assignment to a material aggregate attribute, used when constructing an aggregate instance.
@@ -729,6 +734,12 @@ public:
 	// The argument value must be a scalar or a vector primitive type, otherwise it reports an error and returns poison.
 	// Note that if no error occurred, the returned value is guaranteed to be a primitive scalar.
 	UE_API FValueRef Subscript(FValueRef Value, int32 Index);
+
+	// Wraps Value in a precision only passthrough whose PrecisionFlags can be set independently of the original value.
+	// Used by FEmitter::Output when an expression's explicit Half/Full markup needs to land on a folded operator result
+	// (FValueRef::bResultOfFold) without ORing into the shared FValue's PrecisionFlags and affecting unrelated uses.
+	// MarkupFlags is stored in the hashed region of the value so calls with different markup stay separate.
+	UE_API FValueRef PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFlags);
 
 	// Swizzles the given argument by given mask.
 	// The argument value must be a scalar or vector type. If the operation is invalid on

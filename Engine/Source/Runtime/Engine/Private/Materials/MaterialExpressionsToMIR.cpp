@@ -3544,7 +3544,15 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 	// When pausing the game is ignored for this time expression, use real-time instead of game-time.
 	if (!bOverride_Period)
 	{
-		Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("View.<PREVFRAME>RealTime") : TEXT("View.<PREVFRAME>GameTime") }));
+		FValueRef TimeValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("View.<PREVFRAME>RealTime") : TEXT("View.<PREVFRAME>GameTime") });
+
+		// Mark the raw View time extern as Unbounded so the precision analyzer keeps any downstream subexpression that
+		// depends on this value at full precision.  Half loses the precision necessary to represent frame time deltas after just a
+		// handful of seconds.  Bounded-output ops (sin/cos/fmod/frac/saturate, etc) further down the graph cancel out Unbounded
+		// and allow demotion past that point, similar to the logic that was already applied when Period is used (see below).
+		// If the user wants to prevent the auto-demotion, they can manually override precision on the relevant node.
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
+		Em.Output(0, TimeValue);
 	}
 	else if (Period == 0.0f)
 	{
@@ -3552,10 +3560,13 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		// Note: Don't use IR intrinsic for Fmod() here to avoid conversion to fp16 on mobile.
-		// We want full 32 bit float precision until the fmod when using a period.
+		// Originally a forced full float precision fmod was emitted as HLSL here, with the output implicitly demoted to
+		// MaterialFloat (half when half precision is enabled).  The "Unbounded" flag now makes this sort of demotion
+		// happen everywhere in the graph automatically, so we can use a standard Fmod.
+		FValueRef TimeValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("View.<PREVFRAME>RealTime") : TEXT("View.<PREVFRAME>GameTime") });
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 		FValueRef PeriodValue = Em.ConstantFloat(Period);
-		Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("fmod(View.<PREVFRAME>RealTime, $0)") : TEXT("fmod(View.<PREVFRAME>GameTime, $0)") }, PeriodValue));
+		Em.Output(0, Em.Fmod(TimeValue, PeriodValue));
 	}
 }
 
@@ -5513,6 +5524,9 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 	if (!TimeValue)
 	{
 		TimeValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+		
+		// See comments in UMaterialExpressionTime::Build.
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 	}
 	TimeValue = Em.Multiply(TimeValue, Em.ConstantFloat(Speed));
 
@@ -5960,6 +5974,9 @@ void UMaterialExpressionPanner::Build(MIR::FEmitter& Em)
 	else
 	{
 		TimeArg = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+
+		// See comments in UMaterialExpressionTime::Build.
+		TimeArg->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 	}
 	
 	FValueRef SpeedVectorArg = Em.InputDefaultFloat2(&Speed, FVector2f(SpeedX, SpeedY));

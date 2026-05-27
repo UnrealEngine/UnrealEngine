@@ -100,6 +100,21 @@ void FExternFromMaterialDecl::Analyze(FExternAnalysisContext& Context)
 		return;
 	}
 
+	if (Context.Extern_Internal)
+	{
+		switch (Declaration->Precision)
+		{
+			case EMaterialAttributePrecision::Half:
+				Context.Extern_Internal->PrecisionFlags |= MIR::EPrecisionFlags::HalfRequested;
+				break;
+			case EMaterialAttributePrecision::Full:
+				Context.Extern_Internal->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
+				break;
+			default:
+				break;
+		}
+	}
+
 	// Validate this external code can be used for the current material domain. Empty list implies no  restriction on material domains.
 	if (!Declaration->Domains.IsEmpty() && Declaration->Domains.Find(Context.MaterialInterface->GetMaterial()->MaterialDomain) == INDEX_NONE)
 	{

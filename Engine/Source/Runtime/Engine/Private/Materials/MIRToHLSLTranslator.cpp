@@ -324,6 +324,17 @@ struct FEntryPointCodeGen
 	// Used to increase generated HLSL readability, so that we add a newline before the first instruction that follows a SetMateiralOutput.
 	bool bLastInstructionWasSetMaterialOutput{};
 
+	// Tracks whether the instruction currently being emitted was resolved to half precision.  Set by LowerInstruction at entry to the
+	// precision of the instruction being lowered, restored on exit.  LowerValue reads this to decide whether to insert a precision
+	// narrowing cast around any full-precision operand it emits.
+	bool bCurrentConsumerHalf{};
+
+	// Tracks whether the instruction currently being emitted was marked Analysis_BoundedOutput by the analyzer (e.g. sin/cos/frac/fmod
+	// that absorbed a Time-dependent operand). When set, the operand cast emitted by LowerValue is suppressed so the operand stays at
+	// its (Full) precision inside the op, and the precision narrowing happens only for the LHS on assignment.  Without this, sin(Time)
+	// marked Half would emit as sin(MaterialFloat(time)), truncating GameTime to half before the sin runs.
+	bool bCurrentConsumerBoundedOutput{};
+
 	// When non-null, LowerBlock skips any instruction not present in this set.
 	// Used by GenerateGetterBody to emit only the subgraph reachable from a specific output value.
 	TSet<MIR::FValue const*> const* ReachableFilter = nullptr;
@@ -444,12 +455,14 @@ struct FEntryPointCodeGen
 			{
 				// Allocate a new local index for this instruction
 				uint32 LocalIndex = NumLocals++;
-				
+
 				// Remember the mapping between this instruction and its local index
 				InstrToLocalIndex.Add(Instr, LocalIndex);
 
-				// Print the local declaration "<Type> _<LocalIndex>", e.g. "float4 _3"
-				Printer << Instr->Type << TEXTVIEW(" _") << LocalIndex;
+				// Print the local declaration "<Type> _<LocalIndex>", e.g. "float4 _3" or "MaterialFloat4 _3"
+				// if the value resolved to half precision.
+				LowerLocalDeclarationType(Instr);
+				Printer << TEXTVIEW(" _") << LocalIndex;
 				
 				// If this instruction doesn't use a phi value, we'll immediately assign its local to its result so output the "="
 				// E.g., if Instr is a branch, we will set its value inside the generate "if" {} scopes, so no need for a "=" now.
@@ -483,6 +496,25 @@ struct FEntryPointCodeGen
 	
 	ENoOp LowerInstruction(const MIR::FInstruction* Instr)
 	{
+		// Push the consumer precision scope to the instruction being lowered.  Operands emitted inside this call (via LowerValue)
+		// will see this scope and wrap themselves with the appropriate float<N> or MaterialFloat<N> cast depending on their precision.
+		// The previous values are restored on return so nested inlined calls work correctly.
+		//
+		// Constants have no precision opinion of their own.  Instead, they need to inherit precision from the parent instruction
+		// referencing them, and so bCurrentConsumerHalf is deliberately not set for those.
+		const bool PrevConsumerHalf = bCurrentConsumerHalf;
+		const bool PrevConsumerBoundedOutput = bCurrentConsumerBoundedOutput;
+		if (!Instr->IsConstant())
+		{
+			bCurrentConsumerHalf = Instr->HasFlags(MIR::EValueFlags::Analysis_Half);
+		}
+		bCurrentConsumerBoundedOutput = Instr->HasFlags(MIR::EValueFlags::Analysis_BoundedOutput);
+		ON_SCOPE_EXIT
+		{
+			bCurrentConsumerHalf = PrevConsumerHalf;
+			bCurrentConsumerBoundedOutput = PrevConsumerBoundedOutput;
+		};
+
 		switch (Instr->Kind)
 		{
 			case MIR::VK_Nop: LowerNop(static_cast<const MIR::FNop*>(Instr)); break;
@@ -493,6 +525,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_Branch: LowerBranch(static_cast<const MIR::FBranch*>(Instr)); break;
 			case MIR::VK_Subscript: LowerSubscript(static_cast<const MIR::FSubscript*>(Instr)); break;
 			case MIR::VK_Scalar: LowerScalar(static_cast<const MIR::FScalar*>(Instr)); break;
+			case MIR::VK_PrecisionCast: LowerPrecisionCast(static_cast<const MIR::FPrecisionCast*>(Instr)); break;
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
 			case MIR::VK_TextureFromCollection: LowerTextureFromCollection(static_cast<const MIR::FTextureFromCollection*>(Instr)); break;
@@ -520,13 +553,85 @@ struct FEntryPointCodeGen
 		return NoOp;
 	}
 
+	// Emits a precision-aware float type spelling.  Half emits "MaterialFloat<N>", which becomes half<N> when half math
+	// is enabled in the pixel shader, float<N> otherwise.
+	void EmitFloatTypeAtPrecision(const MIR::FPrimitive& Primitive, bool bIsHalf)
+	{
+		Printer << (bIsHalf ? TEXTVIEW("MaterialFloat") : TEXTVIEW("float"));
+		if (Primitive.NumRows == 1 && Primitive.NumColumns > 1)
+		{
+			Printer << Primitive.NumColumns;
+		}
+		else if (Primitive.IsMatrix())
+		{
+			Printer << Primitive.NumRows << TEXTVIEW("x") << Primitive.NumColumns;
+		}
+	}
+
+	// Emits an HLSL type spelling: float primitives go through the precision-aware function, while everything else falls back
+	// to the generic FType printer.  Use this for any C-style cast or constructor expression where the emitted type should match
+	// the producing instruction's resolved Analysis_Half, rather than the global MaterialFloat alias.
+	void EmitTypeAtPrecision(const MIR::FType& Type, bool bIsHalf)
+	{
+		TOptional<MIR::FPrimitive> Primitive = Type.AsPrimitive();
+		if (Primitive.IsSet() && Primitive->ScalarKind == MIR::EScalarKind::Float)
+		{
+			EmitFloatTypeAtPrecision(*Primitive, bIsHalf);
+		}
+		else
+		{
+			Printer << Type;
+		}
+	}
+
+	// Emits the local-variable declaration type for an instruction's result.  Thin wrapper that
+	// pulls the precision flag off the instruction so call sites don't have to.
+	void LowerLocalDeclarationType(const MIR::FInstruction* Instr)
+	{
+		EmitTypeAtPrecision(Instr->Type, Instr->HasFlags(MIR::EValueFlags::Analysis_Half));
+	}
+
+	// Determines whether a Value operand requires a precision-narrowing cast wrap.  Cast is needed only when a full operand
+	// feeds a half consumer (the half->full direction is an implicit free promote in HLSL).  Constants are skipped because
+	// numeric literals adopt the destination precision via HLSL's normal conversion rules.  BoundedOutput consumers suppress
+	// the cast entirely so the narrowing falls on the result via LHS narrowing rather than truncating the input.
+	bool ValueReferenceNeedsPrecisionCast(const MIR::FValue* Value) const
+	{
+		if (!bCurrentConsumerHalf)
+		{
+			return false;
+		}
+		if (bCurrentConsumerBoundedOutput)
+		{
+			return false;
+		}
+		if (Value->HasFlags(MIR::EValueFlags::Analysis_Half))
+		{
+			return false;
+		}
+		if (Value->IsConstant())
+		{
+			return false;
+		}
+		TOptional<MIR::FPrimitive> Primitive = Value->Type.AsPrimitive();
+		return Primitive.IsSet() && Primitive->ScalarKind == MIR::EScalarKind::Float;
+	}
+
 	ENoOp LowerValue(const MIR::FValue* Value)
 	{
-		// @jason.hoerner this is okay as this is simply emitting the instruction that reads the preshader result.  
+		// @jason.hoerner this is okay as this is simply emitting the instruction that reads the preshader result.
 		if (Value->Analysis_PreshaderOffset && Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 		{
 			EmitPreshaderBufferRead(Value);
 			return NoOp;
+		}
+
+		// Optional half precision operand cast.
+		const bool bNeedCast = ValueReferenceNeedsPrecisionCast(Value);
+		if (bNeedCast)
+		{
+			EmitFloatTypeAtPrecision(*Value->Type.AsPrimitive(), /*bIsHalf=*/true);
+			Printer << TEXTVIEW("(");
 		}
 
 		// Instruction results may be shared among other dependent instructions. No need to lower it here, only reference its local.
@@ -541,19 +646,25 @@ struct FEntryPointCodeGen
 				check(InstrToLocalIndex.Contains(Instr));
 				Printer << TEXTVIEW("_") << InstrToLocalIndex[Instr];
 			}
-			return NoOp;
+		}
+		else
+		{
+			switch (Value->Kind)
+			{
+				case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
+				case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
+				case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
+				case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
+				case MIR::VK_TextureCollectionUniform: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniform*>(Value)); break;
+				case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
+				case MIR::VK_PrimitiveUniform: EmitPreshaderBufferRead(Value); break;
+				default: UE_MIR_UNREACHABLE();
+			}
 		}
 
-		switch (Value->Kind)
+		if (bNeedCast)
 		{
-			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(Value)); break;
-			case MIR::VK_Builtin: LowerBuiltin(static_cast<const MIR::FBuiltin*>(Value)); break;
-			case MIR::VK_MaterialParameterCollection: LowerMaterialParameterCollection(static_cast<const MIR::FMaterialParameterCollection*>(Value)); break;
-			case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
-			case MIR::VK_TextureCollectionUniform: LowerTextureCollectionUniform(static_cast<const MIR::FTextureCollectionUniform*>(Value)); break;
-			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
-			case MIR::VK_PrimitiveUniform: EmitPreshaderBufferRead(Value); break;
-			default: UE_MIR_UNREACHABLE();
+			Printer << TEXTVIEW(")");
 		}
 
 		return NoOp;
@@ -941,6 +1052,12 @@ struct FEntryPointCodeGen
 			MIR::FPrimitive PrimitiveType = FirstComponent->Type.GetPrimitive();
 			MIR::FPrimitive ArgPrimitiveType = Arg->Type.GetPrimitive();
 
+			// The scalar that's about to be replicated into a vector carries the resolved precision for
+			// the cast; spell the cast wrapper accordingly so we don't get e.g. (MaterialFloat2)X
+			// inside a full-precision instruction.
+			const bool bIsHalf = FirstComponentAsScalar->HasFlags(MIR::EValueFlags::Analysis_Half);
+			const MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
+
 			if (ArgPrimitiveType.IsDouble())
 			{
 				// Cast from LWC
@@ -952,8 +1069,8 @@ struct FEntryPointCodeGen
 				else if (!PrimitiveType.IsFloat())
 				{
 					// Cast to non-float (integer) requires a cast to the type, outside the WSDemote
-					MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
-					Printer << VectorType << TEXTVIEW("(WSDemote(") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW("))");
+					EmitTypeAtPrecision(VectorType, bIsHalf);
+					Printer << TEXTVIEW("(WSDemote(") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW("))");
 				}
 				else
 				{
@@ -991,14 +1108,17 @@ struct FEntryPointCodeGen
 				else if (ArgPrimitiveType.IsBoolean())
 				{
 					// Cast from bool requires a select between 1 and 0
-					MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
-					Printer << TEXTVIEW("select(") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW(", (") << VectorType << TEXTVIEW(")1, (") << VectorType << TEXTVIEW(")0)");
+					Printer << TEXTVIEW("select(") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW(", (");
+					EmitTypeAtPrecision(VectorType, bIsHalf);
+					Printer << TEXTVIEW(")1, (");
+					EmitTypeAtPrecision(VectorType, bIsHalf);
+					Printer << TEXTVIEW(")0)");
 				}
 				else
 				{
 					// Cast between arithmetic types
-					MIR::FType VectorType = MIR::FType::MakeVector(PrimitiveType.ScalarKind, NumComponents);
-					Printer << VectorType << TEXTVIEW("(") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW(")");
+					EmitTypeAtPrecision(VectorType, bIsHalf);
+					Printer << TEXTVIEW("(") << LowerVectorCastChain(Arg, NumComponents) << TEXTVIEW(")");
 				}
 			}
 		}
@@ -1114,7 +1234,12 @@ struct FEntryPointCodeGen
 		
 		if (bSameComponents && !PrimitiveType.IsDouble())
 		{
-			Printer << TEXTVIEW("(") << Composite->Type << TEXTVIEW(")") << LowerValue(Components[0]);
+			// Constants use the precision of their instruction scope, rather than their local flag.
+			const bool bIsHalf = Composite->IsConstant() ? bCurrentConsumerHalf : Composite->HasFlags(MIR::EValueFlags::Analysis_Half);
+
+			Printer << TEXTVIEW("(");
+			EmitTypeAtPrecision(Composite->Type, bIsHalf);
+			Printer << TEXTVIEW(")") << LowerValue(Components[0]);
 		}
 		else if (bSameComponents && PrimitiveType.IsRowVector() && IsScalarToLWCVectorCast(Components[0]))
 		{
@@ -1195,7 +1320,11 @@ struct FEntryPointCodeGen
 			}
 			else
 			{
-				Printer << Composite->Type << BeginArgs;
+				// Constants use the precision of their instruction scope, rather than their local flag.
+				const bool bIsHalf = Composite->IsConstant() ? bCurrentConsumerHalf : Composite->HasFlags(MIR::EValueFlags::Analysis_Half);
+
+				EmitTypeAtPrecision(Composite->Type, bIsHalf);
+				Printer << BeginArgs;
 			}
 
 			for (const MIR::FValue* Component : Components)
@@ -1239,8 +1368,20 @@ struct FEntryPointCodeGen
 			PrintMaterialPropertyName(Printer, SetMaterialOutput->Property);
 		}
 
+		// Override the consumer precision to match the material output's specified precision.  The SetMaterialOutput instruction
+		// itself is void, and so LowerInstruction doesn't have access to an LHS type to fetch precision from.
+		const bool PrevConsumerHalf = bCurrentConsumerHalf;
+		if (SetMaterialOutput->Property < MP_MaterialAttributes)
+		{
+			if (const FMaterialAggregateAttribute* AttrInfo = MaterialAttributesAggregate::GetAttribute(SetMaterialOutput->Property))
+			{
+				bCurrentConsumerHalf = (AttrInfo->Precision == EMaterialAttributePrecision::Half);
+			}
+		}
+
 		Printer << TEXTVIEW(" = ") << LowerValue(SetMaterialOutput->Arg);
-		
+
+		bCurrentConsumerHalf = PrevConsumerHalf;
 		bLastInstructionWasSetMaterialOutput = true;
 	}
 
@@ -1551,6 +1692,7 @@ struct FEntryPointCodeGen
 	{
 		MIR::FPrimitive PrimitiveType = Scalar->Type.GetPrimitive();
 		MIR::FPrimitive ArgPrimitiveType = Scalar->Arg->Type.GetPrimitive();
+		const bool bIsHalf = Scalar->HasFlags(MIR::EValueFlags::Analysis_Half);
 
 		if (ArgPrimitiveType.IsDouble())
 		{
@@ -1563,7 +1705,8 @@ struct FEntryPointCodeGen
 			else if (!PrimitiveType.IsFloat())
 			{
 				// Cast to non-float (integer) requires a cast to the type, outside the WSDemote
-				Printer << Scalar->Type << TEXTVIEW("(WSDemote(") << LowerValue(Scalar->Arg) << TEXTVIEW("))");
+				EmitTypeAtPrecision(Scalar->Type, bIsHalf);
+				Printer << TEXTVIEW("(WSDemote(") << LowerValue(Scalar->Arg) << TEXTVIEW("))");
 			}
 			else
 			{
@@ -1601,14 +1744,24 @@ struct FEntryPointCodeGen
 			else if (ArgPrimitiveType.IsBoolean())
 			{
 				// Cast from bool requires a select between 1 and 0
-				Printer << Scalar->Type << TEXTVIEW("(") << LowerValue(Scalar->Arg) << TEXTVIEW(" ? 1 : 0)");
+				EmitTypeAtPrecision(Scalar->Type, bIsHalf);
+				Printer << TEXTVIEW("(") << LowerValue(Scalar->Arg) << TEXTVIEW(" ? 1 : 0)");
 			}
 			else
 			{
 				// Cast between arithmetic types
-				Printer << Scalar->Type << TEXTVIEW("(") << LowerValue(Scalar->Arg) << TEXTVIEW(")");
+				EmitTypeAtPrecision(Scalar->Type, bIsHalf);
+				Printer << TEXTVIEW("(") << LowerValue(Scalar->Arg) << TEXTVIEW(")");
 			}
 		}
+	}
+
+	void LowerPrecisionCast(const MIR::FPrecisionCast* PrecisionCast)
+	{
+		// Precision-only passthrough: type matches the operand, and can be directly assigned.  The local declaration
+		// emitted around this instruction (LowerLocalDeclarationType) uses the wrapper's Analysis_Half to pick
+		// MaterialFloat<N> vs float<N>, so HLSL's narrowing on assignment applies the wrapper's precision.
+		Printer << LowerValue(PrecisionCast->Arg);
 	}
 
 	ENoOp LowerTextureTypeKind(const MIR::FType& Type, bool bForResourceDeclarations)
@@ -2741,7 +2894,29 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 			}
 			if (const FMaterialAggregateAttribute* PropertyAggregate = MaterialAttributesAggregate::GetAttribute(Property))
 			{
-				Printer << MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType()) << TEXT(' ');
+				// Full precision material outputs need to emit an explicit float<N> declaration, instead of the MaterialFloat<N>
+				// normally emitted by the generic FType printer.
+				const MIR::FType FieldType = MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType());
+				const TOptional<MIR::FPrimitive> FieldPrimitive = FieldType.AsPrimitive();
+				if (PropertyAggregate->Precision == EMaterialAttributePrecision::Full
+					&& FieldPrimitive.IsSet()
+					&& FieldPrimitive->ScalarKind == MIR::EScalarKind::Float)
+				{
+					Printer << TEXTVIEW("float");
+					if (FieldPrimitive->NumRows == 1 && FieldPrimitive->NumColumns > 1)
+					{
+						Printer << FieldPrimitive->NumColumns;
+					}
+					else if (FieldPrimitive->IsMatrix())
+					{
+						Printer << FieldPrimitive->NumRows << TEXTVIEW("x") << FieldPrimitive->NumColumns;
+					}
+					Printer << TEXT(' ');
+				}
+				else
+				{
+					Printer << FieldType << TEXT(' ');
+				}
 				PrintMaterialPropertyName(Printer, Property);
 				Printer << EndOfStatement;
 			}

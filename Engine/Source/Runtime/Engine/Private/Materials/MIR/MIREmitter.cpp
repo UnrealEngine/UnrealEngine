@@ -907,19 +907,31 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 	// There is no precision setting to read and no FExpressionOutput to bind against in that case.
 	if (Value.IsValid() && Expression != nullptr)
 	{
-		// Precision flags specify the desired precision of the output of an expression.  This applies to nearly every type
-		// of expression in the graph (any expression that produces primitive outputs), so we apply the flags automatically
-		// where outputs are defined.  Precision flags are ignored for de-duplication, so we can safely apply them here
-		// rather than being required to apply them during prototype generation.  It's also theoretically possible for the
-		// same FValue to be produced by multiple expressions with different precision settings, and we want those to
-		// de-duplicate against each other by design, so we can compute the subtree once at full precision.
-		if (Expression->Precision == EMaterialExpressionPrecision::Full)
+		// Precision flags specify the desired precision of the output of an expression. This applies to nearly every
+		// type of expression in the graph (any expression that produces primitive outputs), so we apply the flags
+		// automatically where outputs are defined. Precision flags are ignored for de-duplication, so we can safely
+		// apply them here rather than being required to apply them during prototype generation.  It's also
+		// theoretically possible for the same FValue to be produced by multiple expressions with different precision
+		// settings, and we want those to de-duplicate against each other by design, so we can compute the subtree
+		// once at full precision.
+		const EPrecisionFlags PrecisionMarkup =
+			(Expression->Precision == EMaterialExpressionPrecision::Full) ? EPrecisionFlags::FullRequested :
+			(Expression->Precision == EMaterialExpressionPrecision::Half) ? EPrecisionFlags::HalfRequested :
+			EPrecisionFlags::None;
+
+		if (PrecisionMarkup != EPrecisionFlags::None)
 		{
-			Value->PrecisionFlags |= EPrecisionFlags::FullRequested;
-		}
-		else if (Expression->Precision == EMaterialExpressionPrecision::Half)
-		{
-			Value->PrecisionFlags |= EPrecisionFlags::HalfRequested;
+			// If this value came back via operator folding (e.g. Multiply(A, 1) -> A), its FValue is potentially
+			// shared with other expressions that also reference A.  OR'ing the markup directly would affect those
+			// unrelated uses.  Divert the markup through an FPrecisionCast wrap so it applies only to this Output's
+			// reference.  The wrap's MarkupFlags participates in dedup, so a future fold with different markup
+			// produces a separate wrap.  Don't generate these casts for Preshaders (Uniform), as Preshaders don't
+			// support the precision cast node, and adding one would prevent downstream math from evaluating as a Preshader.
+			if (Value.bResultOfFold && !Value->IsConstant() && !Value->HasFlags(EValueFlags::Uniform))
+			{
+				Value = PrecisionCast(Value, PrecisionMarkup);
+			}
+			Value->PrecisionFlags |= PrecisionMarkup;
 		}
 
 		Output(Expression->GetOutput(OutputIndex), Value);
@@ -1700,6 +1712,27 @@ static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FMod
 		Arg = Arg.To(Arg->GetStageValue(Stage));
 	}
 
+	// Apply per-output precision settings.  This is OR'd into PrecisionFlags rather than written exclusively, so mixed
+	// Full/Half markup (due to varying upstream markup, or reference from multiple outputs with different precision) follows
+	// the precision analysis standard rules (Full wins on conflict).
+	if (Arg.IsValid() && Property < MP_MaterialAttributes)
+	{
+		if (const FMaterialAggregateAttribute* AttrInfo = MaterialAttributesAggregate::GetAttribute(Property))
+		{
+			switch (AttrInfo->Precision)
+			{
+				case EMaterialAttributePrecision::Half:
+					Arg->PrecisionFlags |= MIR::EPrecisionFlags::HalfRequested;
+					break;
+				case EMaterialAttributePrecision::Full:
+					Arg->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
+					break;
+				default:
+					break;
+			}
+		}
+	}
+
 	FSetMaterialOutput* Instr = EmitNew<FSetMaterialOutput>(Em, FType::MakeVoid());
 	Instr->Property           = Property;
 	Instr->Frequency          = Frequency;
@@ -2367,6 +2400,16 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 // original operator.
 static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C, FType ResultType)
 {
+	// Folded operators that return one of their inputs verbatim need to set bResultOfFold.  Setting this here makes this happen
+	// automatically on any return of A, B, or C, but otherwise has no effect.  This flag tells the Output function that expression
+	// level precision markup needs to be applied to an FPrecisionCast wrapper value, rather than the value itself.  Without the
+	// tag, explicit precision markup would leak onto the underlying value, affecting every other use of the value.  A common
+	// example of this is the TextureCoordinate expression, where a built in multiply by <UTiling,VTiling> is applied.  Tiling
+	// defaults to 1, and thus usually folds, and this logic prevents the raw TexCoord from being affected.
+	A.bResultOfFold = true;
+	B.bResultOfFold = true;
+	C.bResultOfFold = true;
+
 	switch (Op)
 	{
 		/* Unary Operators */
@@ -3943,6 +3986,30 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 	return Value.To(EmitPrototype(*this, Prototype));
 }
 
+FValueRef FEmitter::PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFlags)
+{
+	if (!Value.IsValid() || Value.IsPoison())
+	{
+		return Value;
+	}
+
+	// The precision cast wrapper is a no-op pass-through.  MarkupFlags is stored in the hashed region of the prototype, so two
+	// instances of the same operand with different markup are distinct.  The FValue's precision flags otherwise specifically
+	// don't affect de-duplication, to allow for multiple instances of a value at different precision to de-duplicate.
+	FPrecisionCast Prototype = MakePrototype<FPrecisionCast>(Value->Type);
+	Prototype.Arg = Value;
+	Prototype.MarkupFlags = MarkupFlags;
+
+	// Inherit Uniform.  Currently this shouldn't be reached, because PrecisionCast is suppressed for Uniforms due to lack of
+	// support in preshaders, but if we support such casts in the preshader in the future, this code prepares for that case.
+	if (Value->HasFlags(EValueFlags::Uniform))
+	{
+		Prototype.SetFlags(EValueFlags::Uniform);
+	}
+
+	return Value.To(EmitPrototype(*this, Prototype));
+}
+
 FValueRef FEmitter::Swizzle(FValueRef Value, FSwizzleMask Mask)
 {
 	if (!Value.IsValid())
@@ -5245,6 +5312,13 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		{
 			FScalar* AsScalar = Value->As<FScalar>();
 			return E.Cast(AnalyticalPartialDerivativeImpl(E, AsScalar->Arg, Axis, bReportErrors), AsScalar->Type);
+		}
+
+		case VK_PrecisionCast:
+		{
+			// The precision wrapper is a typeless passthrough -- the derivative is just the operand's derivative.
+			FPrecisionCast* AsCast = Value->As<FPrecisionCast>();
+			return AnalyticalPartialDerivativeImpl(E, AsCast->Arg, Axis, bReportErrors);
 		}
 
 		case VK_Extern:

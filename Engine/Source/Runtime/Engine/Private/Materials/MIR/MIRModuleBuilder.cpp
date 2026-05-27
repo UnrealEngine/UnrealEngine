@@ -1533,6 +1533,12 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Post-analysis fixups that require the full IR graph to be finalized (buffer layout, preshader codegen).
 	bool Step_PerformModuleWideAnalysis()
 	{
+		// Pass-2 backward precision propagation, gated by r.Material.Translator.PrecisionBackwardProp.
+		// Runs before PreshaderFixup so any Analysis_Half changes are visible to the half/full preshader
+		// buffer split. The pass is currently a no-op on preshader values themselves (backward propagation
+		// doesn't run on uniforms), but this might change in the future.
+		ValueAnalyzer.PerformBackwardPrecisionPropagation();
+
 		// After the entire tree has been analyzed, we can run fixup, which allocates output buffer offsets and fixes up
 		// parameter evaluations and preshader bytecode with those.
 		UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
