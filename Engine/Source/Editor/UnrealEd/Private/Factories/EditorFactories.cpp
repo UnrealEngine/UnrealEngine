@@ -1516,20 +1516,9 @@ UObject* ULevelFactory::LevelFactoryCreateText
 				continue;
 			}
 
-			{
-				TArray<UObject*> Objects;
-				GetObjectsWithOuter(Actor, Objects);
-				for (UObject* Object : Objects)
-				{
-					if (IsValid(Object))
-					{
-						Object->PreEditChange(nullptr);
-					}
-				}
-			}
-
 			const FString& PropText = It.Value();
 			const FName OldPath = Actor->GetFolderPath();
+
 			Actor->PreEditChange(nullptr);
 
 			EditorUtilities::FMultiStepsImportObjectParams PropParams;
@@ -1540,6 +1529,7 @@ UObject* ULevelFactory::LevelFactoryCreateText
 			PropParams.SubobjectOuter        = Actor;
 			PropParams.Warn                  = Warn;
 			PropParams.ObjectRemapper        = &ExistingToNewMap;
+			PropParams.bShouldCallEditChange = true;
 			if (!EditorUtilities::ImportObjectsPropertiesStep(PropParams))
 			{
 				Actor->Destroy();
@@ -1558,19 +1548,6 @@ UObject* ULevelFactory::LevelFactoryCreateText
 			if (GWorld == World && GEditor != nullptr)
 			{
 				GEditor->SelectActor(Actor, true, false, true);
-			}
-
-			{
-				TArray<UObject*> Objects;
-				GetObjectsWithOuter(Actor, Objects);
-				for (UObject* Object : Objects)
-				{
-					if (IsValid(Object))
-					{
-						Object->PostEditImport();
-						Object->PostEditChange();
-					}
-				}
 			}
 
 			// Let the actor deal with having been imported, if desired.

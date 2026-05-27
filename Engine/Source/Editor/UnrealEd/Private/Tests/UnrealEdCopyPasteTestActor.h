@@ -37,6 +37,10 @@ class AUnrealEdCopyPasteTestActor : public AActor
 public:
 	AUnrealEdCopyPasteTestActor();
 
+	virtual void PostEditImport() override;
+	virtual void PostRegisterAllComponents() override;
+	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+
 	/** Default sub-object (the actor's RootComponent) that the peer actor references across a paste. */
 	UPROPERTY(VisibleAnywhere, Category = "Test")
 	TObjectPtr<USceneComponent> TestComponent;
@@ -60,4 +64,23 @@ public:
 	/** Tag used by the test to identify the pasted copy of this actor after import. */
 	UPROPERTY(EditAnywhere, Category = "Test")
 	FName TestTag;
+
+	/** Number of times PostEditImport has fired on this actor. */
+	UPROPERTY(Transient)
+	int32 PostEditImportCallCount = 0;
+
+	/** RootComponent->IsRegistered() captured at the most recent PostEditImport call. */
+	UPROPERTY(Transient)
+	bool bRootComponentRegisteredAtLastPostEditImport = false;
+
+	/**
+	 * Reset to false on every PreEditChange, flipped true by PostRegisterAllComponents.
+	 * Captured at PostEditImport into bPostRegisterFiredBeforeLastPostEditImport.
+	 */
+	UPROPERTY(Transient)
+	bool bPostRegisterFiredSinceLastPreEdit = false;
+
+	/** Snapshot of bPostRegisterFiredSinceLastPreEdit captured at the most recent PostEditImport call. */
+	UPROPERTY(Transient)
+	bool bPostRegisterFiredBeforeLastPostEditImport = false;
 };
