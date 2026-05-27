@@ -335,11 +335,13 @@ void GeneratePageFlagsFromPixels(
 		}
 		GroupId = HairStrands.HairTileData[LinearIndex];
 	}
+	const uint2 PixelLocalPos = GroupId.xy * HAIR_TILE_SIZE + GroupThreadId.xy;
+	const uint2 PixelPos = uint2(View.ViewRectMin.xy) + PixelLocalPos;
 #else // PERMUTATION_INPUT_TYPE == INPUT_TYPE_GBUFFER || PERMUTATION_INPUT_TYPE == INPUT_TYPE_GBUFFER_AND_WATER_DEPTH
 	const uint2 GroupId = InGroupId.xy;
-#endif
 	const uint2 PixelLocalPos = DispatchThreadId.xy * PixelStride;
 	const uint2 PixelPos = uint2(View.ViewRectMin.xy) + PixelLocalPos;
+#endif
 
 	if (any(PixelPos >= uint2(View.ViewRectMin.xy + View.ViewSizeAndInvSize.xy)))
 	{
