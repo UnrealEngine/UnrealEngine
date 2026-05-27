@@ -23,19 +23,21 @@
 namespace AutoRTFM
 {
 
-FContext* FContext::Instance = nullptr;
+std::atomic<FContext*> FContext::Instance = nullptr;
 
 FContext* FContext::Create()
 {
-	AUTORTFM_ENSURE(Instance == nullptr);
 	void* Memory = FAllocator::Allocate(sizeof(FContext), alignof(FContext));
-	Instance = new (Memory) FContext();
+	FContext* Old = nullptr;
+	FContext* const New = new (Memory) FContext();
+	const bool bInstanceWasNull = Instance.compare_exchange_strong(Old, New, std::memory_order_release, std::memory_order_relaxed);
+	AUTORTFM_ENSURE(bInstanceWasNull);
 	return Instance;
 }
 
 void FContext::Destroy()
 {
-	if (FContext* Context = Instance)
+	if (FContext* const Context = Instance)
 	{
 		// Null instance before deleting the context, as freeing the context may
 		// attempt to use the context.

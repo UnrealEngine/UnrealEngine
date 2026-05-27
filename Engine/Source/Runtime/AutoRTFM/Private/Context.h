@@ -6,6 +6,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "AutoRTFM/Task.h"
+#include "BuildMacros.h"
 #include "CallNest.h"
 #include "IntrusivePool.h"
 #include "Pool.h"
@@ -14,6 +15,8 @@
 #include "ThreadID.h"
 #include "Transaction.h"
 #include "Utils.h"
+
+#include <atomic>
 
 namespace AutoRTFM
 {
@@ -186,7 +189,7 @@ public:
 private:
 	struct FAutoCommitOnException;
 
-	UE_AUTORTFM_API static FContext* Instance;
+	UE_AUTORTFM_API static std::atomic<FContext*> Instance;
 
 	FContext()
 	{

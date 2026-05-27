@@ -51,7 +51,7 @@ TEST_CASE("ThreadID")
 	{
 		size_t operator()(const AutoRTFM::FThreadID& ThreadID) const
 		{
-			return std::hash<decltype(ThreadID.Value)>{}(ThreadID.Value);
+			return std::hash<AutoRTFM::FThreadID::BackingType>{}(ThreadID.Value);
 		}
 	};
 

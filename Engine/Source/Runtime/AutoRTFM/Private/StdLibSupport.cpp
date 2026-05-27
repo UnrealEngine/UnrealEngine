@@ -36,19 +36,8 @@
 #include <unistd.h>
 #endif
 
-#if __has_include(<sanitizer/asan_interface.h>)
+#if AUTORTFM_ASAN_ENABLED
 #include <sanitizer/asan_interface.h>
-#if defined(__SANITIZE_ADDRESS__)
-#define AUTORTFM_ASAN_ENABLED 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define AUTORTFM_ASAN_ENABLED 1
-#endif
-#endif
-#endif
-
-#ifndef AUTORTFM_ASAN_ENABLED
-#define AUTORTFM_ASAN_ENABLED 0
 #endif
 
 #ifdef _MSC_VER

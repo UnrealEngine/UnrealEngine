@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "HAL/PlatformAtomics.h"
+#include "AutoRTFM.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // DEPRECATED. Please use `std::atomic<int32>`.
@@ -23,7 +24,18 @@ public:
 	FThreadSafeCounter(int32 Value = 0)
 	{
 #if USING_THREAD_SANITISER
-		FPlatformAtomics::AtomicStore(&Counter, Value);
+		if (AutoRTFM::IsClosed())
+		{
+			UE_AUTORTFM_OPEN_NO_VALIDATION
+			{
+				AutoRTFM::RecordOpenWrite(const_cast<IntegerType*>(&Counter));
+				FPlatformAtomics::AtomicStore(&Counter, Value);
+			};
+		}
+		else
+		{
+			FPlatformAtomics::AtomicStore(&Counter, Value);
+		}
 #else
 		Counter = Value;
 #endif
