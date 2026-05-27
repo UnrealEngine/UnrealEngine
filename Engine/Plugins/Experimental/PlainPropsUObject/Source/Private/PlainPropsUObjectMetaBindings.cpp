@@ -66,38 +66,45 @@ COREUOBJECT_API void HashObject(UObjectBase* Object);
 COREUOBJECT_API void UnhashObject(UObjectBase* Object);
 } // namespace UE::Private::Serialization
 
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 namespace PlainProps::UE
 {
 
-FDualStructId BindSinglePropertyMeta(const FField* Property);
+static constexpr uint64 ParametricMask = CASTCLASS_FEnumProperty |
+	CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty | CASTCLASS_FMapProperty  | CASTCLASS_FOptionalProperty;
+
+static FDualStructId GetPrimitivePropertyBindId(const FField* Property)
+{
+	uint64 Index = FMath::CountTrailingZeros64(Property->GetClass()->GetId());
+	checkf(FPlatformMath::CountBits64(Property->GetClass()->GetId()) == 1, TEXT("'%s' (Id=%llx) is invalid"),
+		*Property->GetFullName(), Property->GetClass()->GetId());
+	checkf(GUE.Properties.PrimitiveIds[Index], TEXT("'%s' (Index=%llu) is unbound"), *Property->GetFullName(), Index);
+	return FDualStructId(GUE.Properties.PrimitiveIds[Index].Get());
+}
+
+static FInnerPropertyId MakeInnerProperty(const FField* Property)
+{
+	return { Property->GetClass()->GetFName(), GetPrimitivePropertyBindId(Property) };
+}
+
+static FInnerPropertyId MakeInnerProperty(const FField* Property, FDualStructId Id)
+{
+	return { Property->GetClass()->GetFName(), Id };
+}
+
+static FDualStructId MakeParametricId(FDualStructId Id, TConstArrayView<FInnerPropertyId> Inners)
+{
+	FType Type = GUE.Names.Resolve(Id);
+	TArray<FType, TInlineAllocator<2>> Params;
+	for (const FInnerPropertyId& Inner : Inners)
+	{
+		Params.Add(GUE.Names.Resolve(Inner.Id));
+	}
+	return FDualStructId(GUE.Names.IndexStruct(GUE.Names.MakeParametricType(Type, Params)));
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-// Native FProperty meta bindings
-
-static void SaveSingleProperty(FMemberBuilder& Dst, const FMemberId& TypeNameMemberId, const FMemberId& PropertyMemberId, FProperty* InProperty, const FSaveContext& Ctx)
-{
-	const FName PropertyTypeName = InProperty ? InProperty->GetClass()->GetFName() : FName();
-	Dst.AddStruct(TypeNameMemberId, GUE.Structs.Name, SaveStruct(&PropertyTypeName, GUE.Structs.Name, Ctx));
-
-	if (InProperty)
-	{
-		FBindId Id = BindSinglePropertyMeta(InProperty);
-		Dst.AddStruct(PropertyMemberId, Id, SaveStruct(InProperty, Id, Ctx));
-	}
-}
-
-static void LoadSingleProperty(FMemberLoader& Members, FProperty*& Dst, const FProperty& Owner)
-{
-	FName PropertyTypeName;
-	LoadStruct(&PropertyTypeName, Members.GrabStruct());
-
-	if (!PropertyTypeName.IsNone())
-	{
-		Dst = CastField<FProperty>(FField::Construct(PropertyTypeName, &Owner, FName()));
-		FBindId Id = BindSinglePropertyMeta(Dst);
-		LoadStruct(Dst, Members.GrabStruct());
-	}
-}
 
 FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 	: PropertyFlagsId(GetEnumId<Ids, EPropertyFlags>())
@@ -264,104 +271,130 @@ void FObjectPropertyBaseBinding::Load(FObjectPropertyBase& Dst, FStructLoadView 
 	check(!Members.HasMore());
 }
 
-FArrayPropertyBinding::FArrayPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FArrayPropertyBinding::FArrayPropertyBinding(FInnerPropertyId InInner)
+	: Inner(InInner)
+	, MemberSpecs(Inner.Id)
+{}
+
+void FArrayPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx)
 {
-	Spec.Super = GUE.Properties.Property;
-	// Intentionally skip ArrayFlags (no support for blueprint UsesMemoryImageAllocator)
-	Spec.Members[M::InnerPropertyTypeName] = GUE.Structs.Name;
-	Spec.Members[M::InnerProperty] = SpecDynamicStruct;
+	const FArrayProperty& Property = *static_cast<const FArrayProperty*>(Src);
+	const FArrayProperty* Default = static_cast<const FArrayProperty*>(Base.Get());
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Inner], Inner.Id,
+		SaveStructDelta(Property.Inner, FBaseline{Default ? Default->Inner : nullptr}, Inner.Id, Ctx));
 }
 
-void FArrayPropertyBinding::Save(FMemberBuilder& Dst, const FArrayProperty& Src, const FArrayProperty* Default, const FSaveContext& Ctx) const
+void FArrayPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-	
-	SaveSingleProperty(Dst, MemberIds[M::InnerPropertyTypeName], MemberIds[M::InnerProperty], Src.Inner, Ctx);
-}
-
-void FArrayPropertyBinding::Load(FArrayProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
+	check(Method == ECustomLoadMethod::Assign);
+	FArrayProperty& Property = *static_cast<FArrayProperty*>(Dst);
 	FMemberLoader Members(Src);
-	TryLoadSuper(&Dst, Members);
-	
-	LoadSingleProperty(Members, Dst.Inner, Dst);
+	TryLoadSuper(&Property, Members);
+
+	check(!Property.Inner);
+	Property.Inner = CastField<FProperty>(FField::Construct(Inner.Name, &Property, FName()));
+	LoadStruct(Property.Inner, Members.GrabStruct());
 
 	check(!Members.HasMore());
 }
 
-FSetPropertyBinding::FSetPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FSetPropertyBinding::FSetPropertyBinding(FInnerPropertyId InElement)
+	: Element(InElement)
+	, MemberSpecs(Element.Id)
+{}
+
+void FSetPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::InnerPropertyTypeName] = GUE.Structs.Name;
-	Spec.Members[M::InnerProperty] = SpecDynamicStruct;
+	const FSetProperty& Property = *static_cast<const FSetProperty*>(Src);
+	const FSetProperty* Default = static_cast<const FSetProperty*>(Base.Get());
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Element], Element.Id,
+		SaveStructDelta(Property.ElementProp, FBaseline{Default ? Default->ElementProp : nullptr}, Element.Id, Ctx));
 }
 
-void FSetPropertyBinding::Save(FMemberBuilder& Dst, const FSetProperty& Src, const FSetProperty* Default, const FSaveContext& Ctx) const
+void FSetPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-
-	SaveSingleProperty(Dst, MemberIds[M::InnerPropertyTypeName], MemberIds[M::InnerProperty], Src.ElementProp, Ctx);
-}
-
-void FSetPropertyBinding::Load(FSetProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
+	check(Method == ECustomLoadMethod::Assign);
+	FSetProperty& Property = *static_cast<FSetProperty*>(Dst);
 	FMemberLoader Members(Src);
-	TryLoadSuper(&Dst, Members);
+	TryLoadSuper(&Property, Members);
 
-	LoadSingleProperty(Members, Dst.ElementProp, Dst);
+	check(!Property.ElementProp);
+	Property.ElementProp = CastField<FProperty>(FField::Construct(Element.Name, &Property, FName()));
+	LoadStruct(Property.ElementProp, Members.GrabStruct());
 
 	check(!Members.HasMore());
 }
 
-FMapPropertyBinding::FMapPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FMapPropertyBinding::FMapPropertyBinding(FInnerPropertyId InKey, FInnerPropertyId InValue)
+	: Key(InKey)
+	, Value(InValue)
+	, MemberSpecs(Key.Id, Value.Id)
+{}
+
+void FMapPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::KeyPropertyTypeName] = GUE.Structs.Name;
-	Spec.Members[M::KeyProperty] = SpecDynamicStruct;
-	Spec.Members[M::ValuePropertyTypeName] = GUE.Structs.Name;
-	Spec.Members[M::ValueProperty] = SpecDynamicStruct;
+	const FMapProperty& Property = *static_cast<const FMapProperty*>(Src);
+	const FMapProperty* Default = static_cast<const FMapProperty*>(Base.Get());
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Key], Key.Id,
+		SaveStructDelta(Property.KeyProp, FBaseline{Default ? Default->KeyProp : nullptr}, Key.Id, Ctx));
+	Dst.AddStruct(MemberIds[M::Value], Value.Id,
+		SaveStructDelta(Property.ValueProp, FBaseline{Default ? Default->ValueProp : nullptr}, Value.Id, Ctx));
 }
 
-void FMapPropertyBinding::Save(FMemberBuilder& Dst, const FMapProperty& Src, const FMapProperty* Default, const FSaveContext& Ctx) const
+void FMapPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-
-	SaveSingleProperty(Dst, MemberIds[M::KeyPropertyTypeName], MemberIds[M::KeyProperty], Src.KeyProp, Ctx);
-	SaveSingleProperty(Dst, MemberIds[M::ValuePropertyTypeName], MemberIds[M::ValueProperty], Src.ValueProp, Ctx);
-}
-
-void FMapPropertyBinding::Load(FMapProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
+	check(Method == ECustomLoadMethod::Assign);
+	FMapProperty& Property = *static_cast<FMapProperty*>(Dst);
 	FMemberLoader Members(Src);
-	TryLoadSuper(&Dst, Members);
+	TryLoadSuper(&Property, Members);
 
-	LoadSingleProperty(Members, Dst.KeyProp, Dst);
-	LoadSingleProperty(Members, Dst.ValueProp, Dst);
+	check(!Property.KeyProp);
+	Property.KeyProp = CastField<FProperty>(FField::Construct(Key.Name, &Property, FName()));
+	LoadStruct(Property.KeyProp, Members.GrabStruct());
+
+	check(!Property.ValueProp);
+	Property.ValueProp = CastField<FProperty>(FField::Construct(Value.Name, &Property, FName()));
+	LoadStruct(Property.ValueProp, Members.GrabStruct());
 
 	check(!Members.HasMore());
 }
 
-FOptionalPropertyBinding::FOptionalPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FOptionalPropertyBinding::FOptionalPropertyBinding(FInnerPropertyId InValue)
+	: Value(InValue)
+	, MemberSpecs(Value.Id)
+{}
+
+void FOptionalPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx)
 {
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::ValuePropertyTypeName] = GUE.Structs.Name;
-	Spec.Members[M::ValueProperty] = SpecDynamicStruct;
+	const FOptionalProperty& Property = *static_cast<const FOptionalProperty*>(Src);
+	const FOptionalProperty* Default = static_cast<const FOptionalProperty*>(Base.Get());
+	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Value], Value.Id,
+		SaveStructDelta(Property.GetValueProperty(), FBaseline{Default ? Default->GetValueProperty() : nullptr}, Value.Id, Ctx));
 }
 
-void FOptionalPropertyBinding::Save(FMemberBuilder& Dst, const FOptionalProperty& Src, const FOptionalProperty* Default, const FSaveContext& Ctx) const
+void FOptionalPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
-	SaveSingleProperty(Dst, MemberIds[M::ValuePropertyTypeName], MemberIds[M::ValueProperty], Src.GetValueProperty(), Ctx);
-}
-
-void FOptionalPropertyBinding::Load(FOptionalProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
-{
+	check(Method == ECustomLoadMethod::Assign);
+	FOptionalProperty& Property = *static_cast<FOptionalProperty*>(Dst);
 	FMemberLoader Members(Src);
-	TryLoadSuper(&Dst, Members);
+	TryLoadSuper(&Property, Members);
 
-	FProperty* ValueProperty = nullptr;
-	LoadSingleProperty(Members, ValueProperty, Dst);
-	Dst.SetValueProperty(ValueProperty);
+	check(!Property.GetValueProperty());
+	FProperty* ValueProp = CastField<FProperty>(FField::Construct(Value.Name, &Property, FName()));
+	LoadStruct(ValueProp, Members.GrabStruct());
+	Property.SetValueProperty(ValueProp);
 
 	check(!Members.HasMore());
 }
@@ -386,35 +419,37 @@ void FBytePropertyBinding::Load(FByteProperty& Dst, FStructLoadView Src, ECustom
 	check(!Members.HasMore());
 }
 
-FEnumPropertyBinding::FEnumPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
-{
-	Spec.Super = GUE.Properties.Property;
-	Spec.Members[M::UnderlyingPropertyTypeName] = GUE.Structs.Name;
-	Spec.Members[M::UnderlyingProperty] = SpecDynamicStruct;
-	Spec.Members[M::Enum] = GUE.Structs.ObjectPtr;
-}
+////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FEnumPropertyBinding::Save(FMemberBuilder& Dst, const FEnumProperty& Src, const FEnumProperty* Default, const FSaveContext& Ctx) const
-{
-	using namespace FEnumProperty_Private;
-	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
+FEnumPropertyBinding::FEnumPropertyBinding(FInnerPropertyId InUnderlying)
+	: Underlying(InUnderlying)
+	, MemberSpecs(Underlying.Id, GUE.Structs.ObjectPtr)
+{}
 
-	SaveSingleProperty(Dst, MemberIds[M::UnderlyingPropertyTypeName], MemberIds[M::UnderlyingProperty], Src.*_UnderlyingProp, Ctx);
-
-	Dst.AddStruct(MemberIds[M::Enum], GUE.Structs.ObjectPtr, SaveStruct(&(Src.*_Enum), GUE.Structs.ObjectPtr, Ctx));
-}
-
-void FEnumPropertyBinding::Load(FEnumProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+void FEnumPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx)
 {
 	using namespace FEnumProperty_Private;
+	const FEnumProperty& Property = *static_cast<const FEnumProperty*>(Src);
+	const FEnumProperty* Default = static_cast<const FEnumProperty*>(Base.Get());
+	SaveSuper(Dst, &Property, GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::Underlying], Underlying.Id,
+		SaveStructDelta(Property.*_UnderlyingProp, FBaseline{Default ? Default->*_UnderlyingProp : nullptr}, Underlying.Id, Ctx));
+	Dst.AddStruct(MemberIds[M::Enum], GUE.Structs.ObjectPtr, SaveStruct(&(Property.*_Enum), GUE.Structs.ObjectPtr, Ctx));
+}
+
+void FEnumPropertyBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	using namespace FEnumProperty_Private;
+	check(Method == ECustomLoadMethod::Assign);
+	FEnumProperty& Property = *static_cast<FEnumProperty*>(Dst);
 	FMemberLoader Members(Src);
-	TryLoadSuper(&Dst, Members);
-	
-	FProperty* UnderlyingProp = nullptr;
-	LoadSingleProperty(Members, UnderlyingProp, Dst);
-	Dst.*_UnderlyingProp = CastField<FNumericProperty>(UnderlyingProp);
+	TryLoadSuper(&Property, Members);
 
-	LoadStruct(&(Dst.*_Enum), Members.GrabStruct());
+	check(!(Property.*_UnderlyingProp));
+	Property.*_UnderlyingProp = CastField<FNumericProperty>(FField::Construct(Underlying.Name, &Property, FName()));
+	LoadStruct(Property.*_UnderlyingProp, Members.GrabStruct());
+
+	LoadStruct(&(Property.*_Enum), Members.GrabStruct());
 	check(!Members.HasMore());
 }
 
@@ -750,13 +785,173 @@ static bool IsNativeOrTransientStruct(const UStruct* Struct)
 	return false;
 }
 
-FDualStructId BindSinglePropertyMeta(const FField* Property)
+struct FFieldBindings
 {
-	uint64 Index = FMath::CountTrailingZeros64(Property->GetClass()->GetId());
-	checkf(FPlatformMath::CountBits64(Property->GetClass()->GetId()) == 1, TEXT("'%s' (Id=%llx) is invalid"),
-		*Property->GetFullName(), Property->GetClass()->GetId());
-	checkf(GUE.Properties.BindIds[Index].Idx != ~0u, TEXT("'%s' (Index=%llu) is unbound"), *Property->GetFullName(), Index);
-	return GUE.Properties.BindIds[Index];
+	FDualStructId Bind(const FField* Property);
+
+private:
+	FDualStructId BindEnum(FInnerPropertyId Underlying);
+	FDualStructId BindArray(FInnerPropertyId Inner);
+	FDualStructId BindSet(FInnerPropertyId Element);
+	FDualStructId BindMap(FInnerPropertyId Key, FInnerPropertyId Value);
+	FDualStructId BindOptional(FInnerPropertyId Value);
+
+	TMap<FDualStructId, FDualStructId> EnumBindings;
+	TMap<FDualStructId, FDualStructId> ArrayBindings;
+	TMap<FDualStructId, FDualStructId> SetBindings;
+	TMap<uint64, FDualStructId> MapBindings;
+	TMap<FDualStructId, FDualStructId> OptionalBindings;
+	TArray<TUniquePtr<FProperty>> DefaultProperties;
+};
+static FFieldBindings GCachedBindings;
+
+FDualStructId FFieldBindings::BindEnum(FInnerPropertyId Underlying)
+{
+	if (const FDualStructId* Cached = EnumBindings.Find(Underlying.Id))
+	{
+		return *Cached;
+	}
+
+	// Todo: Ownership / memory leak
+	FEnumPropertyBinding& Binding = *new FEnumPropertyBinding(Underlying);
+	FDualStructId ParametricId = MakeParametricId(GUE.Properties.EnumProperty, {&Underlying, 1});
+
+	using namespace FEnumProperty_Private;
+	TUniquePtr<FEnumProperty> DefaultProp(new FEnumProperty(FFieldVariant{}, FName{}));
+	(*DefaultProp).*_UnderlyingProp = CastField<FNumericProperty>(FField::Construct(Underlying.Name, DefaultProp.Get(), FName{}));
+
+	GUE.Customs.BindStruct(ParametricId, Binding,
+		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
+	DefaultProperties.Emplace(DefaultProp.Release());
+	EnumBindings.Add(Underlying.Id, ParametricId);
+	return ParametricId;
+}
+
+FDualStructId FFieldBindings::BindArray(FInnerPropertyId Inner)
+{
+	if (const FDualStructId* Cached = ArrayBindings.Find(Inner.Id))
+	{
+		return *Cached;
+	}
+
+	// Todo: Ownership / memory leak
+	FArrayPropertyBinding& Binding = *new FArrayPropertyBinding(Inner);
+	FDualStructId ParametricId = MakeParametricId(GUE.Properties.ArrayProperty, {&Inner, 1});
+
+	TUniquePtr<FArrayProperty> DefaultProp(new FArrayProperty(FFieldVariant{}, FName{}));
+	DefaultProp->Inner = CastField<FProperty>(FField::Construct(Inner.Name, DefaultProp.Get(), FName{}));
+
+	GUE.Customs.BindStruct(ParametricId, Binding,
+		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
+	DefaultProperties.Emplace(DefaultProp.Release());
+	ArrayBindings.Add(Inner.Id, ParametricId);
+	return ParametricId;
+}
+
+FDualStructId FFieldBindings::BindSet(FInnerPropertyId Element)
+{
+	if (const FDualStructId* Cached = SetBindings.Find(Element.Id))
+	{
+		return *Cached;
+	}
+
+	// Todo: Ownership / memory leak
+	FSetPropertyBinding& Binding = *new FSetPropertyBinding(Element);
+	FDualStructId ParametricId = MakeParametricId(GUE.Properties.SetProperty, {&Element, 1});
+
+	TUniquePtr<FSetProperty> DefaultProp(new FSetProperty(FFieldVariant{}, FName{}));
+	DefaultProp->ElementProp = CastField<FProperty>(FField::Construct(Element.Name, DefaultProp.Get(), FName{}));
+
+	GUE.Customs.BindStruct(ParametricId, Binding,
+		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
+	DefaultProperties.Emplace(DefaultProp.Release());
+	SetBindings.Add(Element.Id, ParametricId);
+	return ParametricId;
+}
+
+FDualStructId FFieldBindings::BindMap(FInnerPropertyId Key, FInnerPropertyId Value)
+{
+	uint64 CacheKey = (static_cast<uint64>(FStructId(Key.Id).Idx) << 32) | FStructId(Value.Id).Idx;
+	if (const FDualStructId* Cached = MapBindings.Find(CacheKey))
+	{
+		return *Cached;
+	}
+
+	// Todo: Ownership / memory leak
+	FMapPropertyBinding& Binding = *new FMapPropertyBinding(Key, Value);
+	FDualStructId ParametricId = MakeParametricId(GUE.Properties.MapProperty, {Key, Value});
+
+	TUniquePtr<FMapProperty> DefaultProp(new FMapProperty(FFieldVariant{}, FName{}));
+	DefaultProp->KeyProp = CastField<FProperty>(FField::Construct(Key.Name, DefaultProp.Get(), FName{}));
+	DefaultProp->ValueProp = CastField<FProperty>(FField::Construct(Value.Name, DefaultProp.Get(), FName{}));
+
+	GUE.Customs.BindStruct(ParametricId, Binding,
+		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
+	DefaultProperties.Emplace(DefaultProp.Release());
+	MapBindings.Add(CacheKey, ParametricId);
+	return ParametricId;
+}
+
+FDualStructId FFieldBindings::BindOptional(FInnerPropertyId Value)
+{
+	if (const FDualStructId* Cached = OptionalBindings.Find(Value.Id))
+	{
+		return *Cached;
+	}
+
+	// Todo: Ownership / memory leak
+	FOptionalPropertyBinding& Binding = *new FOptionalPropertyBinding(Value);
+	FDualStructId ParametricId = MakeParametricId(GUE.Properties.OptionalProperty, {&Value, 1});
+
+	TUniquePtr<FOptionalProperty> DefaultProp(new FOptionalProperty(FFieldVariant{}, FName{}));
+	DefaultProp->SetValueProperty(CastField<FProperty>(FField::Construct(Value.Name, DefaultProp.Get(), FName{})));
+
+	GUE.Customs.BindStruct(ParametricId, Binding,
+		{ ParametricId, GUE.Properties.Property, 0, EMemberPresence::AllowSparse, Binding.MemberIds, Binding.MemberSpecs }, {});
+	GUE.Defaults.BindStatic(ParametricId, DefaultProp.Get());
+	DefaultProperties.Emplace(DefaultProp.Release());
+	OptionalBindings.Add(Value.Id, ParametricId);
+	return ParametricId;
+}
+
+FDualStructId FFieldBindings::Bind(const FField* Property)
+{
+	uint64 Flags = Property->GetCastFlags();
+	if (HasAny<ParametricMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FEnumProperty>(Flags))
+		{
+			using namespace FEnumProperty_Private;
+			const FEnumProperty* EnumProp = static_cast<const FEnumProperty*>(Property);
+			return BindEnum(MakeInnerProperty(EnumProp->*_UnderlyingProp));
+		}
+		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		{
+			const FArrayProperty* ArrayProp = static_cast<const FArrayProperty*>(Property);
+			FDualStructId InnerId = Bind(ArrayProp->Inner); // Array properties can be nested
+			return BindArray(MakeInnerProperty(ArrayProp->Inner, InnerId));
+		}
+		if (HasAny<CASTCLASS_FSetProperty>(Flags))
+		{
+			const FSetProperty* SetProp = static_cast<const FSetProperty*>(Property);
+			return BindSet(MakeInnerProperty(SetProp->ElementProp));
+		}
+		if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		{
+			const FMapProperty* MapProp = static_cast<const FMapProperty*>(Property);
+			return BindMap(MakeInnerProperty(MapProp->KeyProp), MakeInnerProperty(MapProp->ValueProp));
+		}
+		checkSlow(HasAny<CASTCLASS_FOptionalProperty>(Flags));
+		{
+			const FOptionalProperty* OptProp = static_cast<const FOptionalProperty*>(Property);
+			return BindOptional(MakeInnerProperty(OptProp->GetValueProperty()));
+		}
+	}
+	return GetPrimitivePropertyBindId(Property);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -793,10 +988,10 @@ struct FStructBindingMeta final : ICustomBinding
 		if (Src.ChildProperties)
 		{
 			const FMemberId* MemberId = &MemberIds[0];
-			const FBindId* BindId = &BindIds[0];
-			for (const FField* Child = Src.ChildProperties; Child; Child = Child->Next)
+			uint32 Idx = 0;
+			for (const FField* Child = Src.ChildProperties; Child; Child = Child->Next, ++Idx)
 			{
-				Dst.AddStruct(*MemberId++, *BindId++, SaveStruct(Child, BindSinglePropertyMeta(Child), Ctx));
+				Dst.AddStruct(*MemberId++, BindIds[Idx], SaveStruct(Child, BindIds[Idx], Ctx));
 			}
 		}
 		if (const UClass* Class = Cast<UClass>(&Src))
@@ -882,8 +1077,9 @@ struct FStructBindingMeta final : ICustomBinding
 class FStructFieldBinder
 {
 public:
-	explicit FStructFieldBinder(FBindId Id)
-	: Owner(Id)
+	explicit FStructFieldBinder(FBindId Id, FFieldBindings& InCachedBindings = GCachedBindings)
+	: CachedBindings(InCachedBindings)
+	, Owner(Id)
 	{
 	}
 
@@ -944,7 +1140,7 @@ public:
 
 	void BindMember(const FProperty* Property)
 	{
-		FDualStructId Id = BindSinglePropertyMeta(Property);
+		FDualStructId Id = CachedBindings.Bind(Property);
 		Members.Emplace(Id);
 		Specs.Emplace(Id);
 		Names.Emplace(GUE.Names.NameMember(Property->GetFName()));
@@ -956,6 +1152,7 @@ public:
 	}
 
 private:
+	FFieldBindings&									CachedBindings;
 	const FBindId									Owner;
 
 	TArray<FMemberId, TInlineAllocator<64>>			Names;

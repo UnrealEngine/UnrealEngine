@@ -122,7 +122,7 @@ struct FCommonPropertyStructIds
 	FDualStructId				Utf8StrProperty;
 	FDualStructId				AnsiStrProperty;
 
-	TStaticArray<FDualStructId, 64> BindIds;
+	TStaticArray<FOptionalStructId, 64> PrimitiveIds;
 };
 
 struct FCommonStructIds

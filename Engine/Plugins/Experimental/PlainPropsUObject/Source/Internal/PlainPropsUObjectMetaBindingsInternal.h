@@ -201,6 +201,7 @@ PLAINPROPSUOBJECT_API void BindStruct(FBindId Id, const UStruct* Struct);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings
+// Using pointer diff for comparison since instances are expected to be unique
 
 struct FPropertyBinding : ICustomBinding
 {
@@ -264,44 +265,63 @@ struct FObjectPropertyBaseBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
-struct FArrayPropertyBinding : ICustomBinding
+struct FInnerPropertyId
 {
-	UE_CUSTOM_BIND_MEMBERS(FArrayProperty, InnerPropertyTypeName, InnerProperty);
-	FArrayPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
-
-	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
-	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+	FName Name;			// For construction via FField::Construct
+	FDualStructId Id;	// For saving and loading
 };
 
-struct FSetPropertyBinding : ICustomBinding
+struct FArrayPropertyBinding final : ICustomBinding
 {
-	UE_CUSTOM_BIND_MEMBERS(FSetProperty, InnerPropertyTypeName, InnerProperty);
-	FSetPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+	UE_CUSTOM_BIND_MEMBERS(FArrayProperty, Inner);
+	explicit FArrayPropertyBinding(FInnerPropertyId InInner);
 
-	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
-	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+	const FInnerPropertyId Inner;
+	const TStaticArray<FMemberSpec, NumMembers> MemberSpecs;
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override;
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override;
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override { return A != B; }
 };
 
-struct FMapPropertyBinding : ICustomBinding
+struct FSetPropertyBinding final : ICustomBinding
 {
-	UE_CUSTOM_BIND_MEMBERS(FMapProperty, KeyPropertyTypeName, KeyProperty, ValuePropertyTypeName, ValueProperty);
-	FMapPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+	UE_CUSTOM_BIND_MEMBERS(FSetProperty, Element);
+	explicit FSetPropertyBinding(FInnerPropertyId InElement);
 
-	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
-	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+	const FInnerPropertyId Element;
+	const TStaticArray<FMemberSpec, NumMembers> MemberSpecs;
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override;
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override;
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override { return A != B; }
 };
 
-struct FOptionalPropertyBinding : ICustomBinding
+struct FMapPropertyBinding final : ICustomBinding
 {
-	UE_CUSTOM_BIND_MEMBERS(FOptionalProperty, ValuePropertyTypeName, ValueProperty);
-	FOptionalPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+	UE_CUSTOM_BIND_MEMBERS(FMapProperty, Key, Value);
+	FMapPropertyBinding(FInnerPropertyId InKey, FInnerPropertyId InValue);
 
-	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
-	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+	const FInnerPropertyId Key;
+	const FInnerPropertyId Value;
+	const TStaticArray<FMemberSpec, NumMembers> MemberSpecs;
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override;
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override;
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override { return A != B; }
+};
+
+struct FOptionalPropertyBinding final : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FOptionalProperty, Value);
+	explicit FOptionalPropertyBinding(FInnerPropertyId InValue);
+
+	const FInnerPropertyId Value;
+	const TStaticArray<FMemberSpec, NumMembers> MemberSpecs;
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override;
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override;
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override { return A != B; }
 };
 
 struct FBytePropertyBinding : ICustomBinding
@@ -314,14 +334,17 @@ struct FBytePropertyBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
-struct FEnumPropertyBinding : ICustomBinding
+struct FEnumPropertyBinding final : ICustomBinding
 {
-	UE_CUSTOM_BIND_MEMBERS(FEnumProperty, UnderlyingPropertyTypeName, UnderlyingProperty, Enum);
-	FEnumPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+	UE_CUSTOM_BIND_MEMBERS(FEnumProperty, Underlying, Enum);
+	explicit FEnumPropertyBinding(FInnerPropertyId InUnderlying);
 
-	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
-	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+	const FInnerPropertyId Underlying;
+	const TStaticArray<FMemberSpec, NumMembers> MemberSpecs;
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override;
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override;
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override { return A != B; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -392,19 +415,6 @@ struct UScriptStructBinding : ICustomBinding
 
 namespace PlainProps
 {
-// custom FProperty meta bindings
-template<> struct TCustomBind<FProperty> { using Type = UE::FPropertyBinding; };
-template<> struct TCustomBind<FEnumProperty> { using Type = UE::FEnumPropertyBinding; };
-template<> struct TCustomBind<FBoolProperty> { using Type = UE::FBoolPropertyBinding; };
-template<> struct TCustomBind<FByteProperty> { using Type = UE::FBytePropertyBinding; };
-template<> struct TCustomBind<FStructProperty> { using Type = UE::FStructPropertyBinding; };
-template<> struct TCustomBind<FClassProperty> { using Type = UE::FClassPropertyBinding; };
-template<> struct TCustomBind<FObjectPropertyBase> { using Type = UE::FObjectPropertyBaseBinding; };
-template<> struct TCustomBind<FArrayProperty> { using Type = UE::FArrayPropertyBinding; };
-template<> struct TCustomBind<FSetProperty> { using Type = UE::FSetPropertyBinding; };
-template<> struct TCustomBind<FMapProperty> { using Type = UE::FMapPropertyBinding; };
-template<> struct TCustomBind<FOptionalProperty> { using Type = UE::FOptionalPropertyBinding; };
-
 // custom UField meta bindings
 template<> struct TCustomBind<UStruct> { using Type = UE::UStructBinding; };
 template<> struct TCustomBind<UClass> { using Type = UE::UClassBinding; };
