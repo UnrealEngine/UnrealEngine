@@ -136,6 +136,10 @@ namespace UE::UAF
 
 		// Tests the debug update counters to determine if we updated at least once
 		[[nodiscard]] bool HasUpdatedOnce() const;
+
+		// Tests the debug state to determine if we are during this node's Pre/PostUpdate
+		[[nodiscard]] bool IsPreUpdating() const;
+		[[nodiscard]] bool IsPostUpdating() const;
 #endif
 
 	protected:
@@ -380,6 +384,20 @@ namespace UE::UAF
 	inline bool FUAFAnimNode::HasUpdatedOnce() const
 	{
 		return PreUpdateCounter != 0;
+	}
+
+	inline bool FUAFAnimNode::IsPreUpdating() const
+	{
+		// The counter is updated to match after PreUpdate is called, so they are identical during PreUpdate
+		FUAFAnimGraphUpdateContext* Context = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+		return Context->CurrentActiveNode == this && PreUpdateCounter == PostUpdateCounter;
+	}
+
+	inline bool FUAFAnimNode::IsPostUpdating() const
+	{
+		// The counter is updated to match after PostUpdate is called, so they are different during PostUpdate
+		FUAFAnimGraphUpdateContext* Context = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();
+		return Context->CurrentActiveNode == this && PreUpdateCounter != PostUpdateCounter;
 	}
 #endif
 

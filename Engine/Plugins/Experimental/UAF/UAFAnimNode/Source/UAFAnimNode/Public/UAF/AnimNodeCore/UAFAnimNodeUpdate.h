@@ -6,6 +6,7 @@
 #include "EngineDefines.h"
 #include "LODPose.h"
 #include "UAFAnimNodeTrace.h"
+#include "UAF/UAFStackAllocator.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
 
@@ -73,9 +74,11 @@ namespace UE::UAF
 		[[nodiscard]] float GetPlayRate() const;
 
 		// Pushes a new play rate scale on top of the stack
+		// Nodes must only push during their PreUpdate but the context owner can push at any time
 		UE_API void PushPlayRate(float PlayRate);
 
 		// Pops the most recent play rate scale from the top of the stack
+		// Nodes must only pop during their PostUpdate but the context owner can pop at any time
 		UE_API void PopPlayRate();
 
 		// Sets a Target Phase todo: probably this needs some sort of Phase Id for multi phase support
@@ -86,6 +89,9 @@ namespace UE::UAF
 
 		// Gets the Target Phase returning true if one has been set, and false otherwise
 		UE_API bool GetTargetPhase(float& OutTargetPhase) const;
+
+		// Returns the allocator to use for temporary data tied to a node's lifetime
+		FUAFStackAllocator& GetStackAllocator();
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 		// Invalidates any interface cache that traversed through the specified node
@@ -110,12 +116,23 @@ namespace UE::UAF
 		UObject* HostObject = nullptr;
 		FUAFAssetInstance* VariablesOwner = nullptr;
 
-		// A stack of previous play rates
-		TArray<float> PreviousPlayRateStack;
+		struct FPlayRateStackEntry
+		{
+			// The play rate at the time when the entry was pushed on the stack
+			float PlayRate = 1.0f;
 
-		// The currently active play rate
-		float CurrentPlayRate = 1.0f;
-		
+			// The previous entry on the stack
+			FPlayRateStackEntry* PrevStackEntry = nullptr;
+
+#if DO_CHECK
+			// The node that pushed this stack entry
+			FUAFAnimNode* Owner = nullptr;
+#endif
+		};
+
+		// A stack that tracks play rate scaling as nodes push/pop scale factors
+		FPlayRateStackEntry PlayRateStackTop;
+
 		struct FTargetPhaseState
 		{
 			bool IsSet() const
@@ -154,6 +171,12 @@ namespace UE::UAF
 		// The unscaled delta time used by the update pass
 		float UpdateDeltaTime = 0.0f;
 
+		// The stack allocator to use for temporary data tied to a node's scope between its PreUpdate and its PostUpdate
+		FUAFStackAllocator StackAllocator;
+
+		// The stack frame that matches the context lifetime (constructor/destructor)
+		FUAFStackFrame ContextFrame;
+
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 		// The list of interface caches currently in scope
 		TArray<FUAFAnimNodeInterfaceCache*> InterfaceCaches;
@@ -167,6 +190,12 @@ namespace UE::UAF
 		TArray<FUAFAnimNode*> NodesPendingDestruction;
 
 #if DO_CHECK
+		void EnsureTraversalStacksAreEmpty();
+		void EnsureTraversalStacksArePopped();
+
+		// The currently active node during traversal
+		FUAFAnimNode* CurrentActiveNode = nullptr;
+
 		// Debug counter used to enforce invariants
 		uint32 UpdateCounter = 0;
 #endif
@@ -301,7 +330,12 @@ namespace UE::UAF
 
 	inline float FUAFAnimGraphUpdateContext::GetPlayRate() const
 	{
-		return CurrentPlayRate;
+		return PlayRateStackTop.PlayRate;
+	}
+
+	inline FUAFStackAllocator& FUAFAnimGraphUpdateContext::GetStackAllocator()
+	{
+		return StackAllocator;
 	}
 
 #if DO_CHECK

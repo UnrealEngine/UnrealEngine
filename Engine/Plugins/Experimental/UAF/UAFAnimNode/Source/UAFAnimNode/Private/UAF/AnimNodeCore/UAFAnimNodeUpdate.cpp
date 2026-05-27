@@ -37,24 +37,20 @@ namespace UE::UAF
 			// TODO: We could pack 1 bit in the LSB of our Node pointer for this and avoid the padding
 			EUAFUpdateStep DesiredStep = EUAFUpdateStep::PreUpdate;
 
-			// These pointers are mutually exclusive
-			// An entry is either part of the pending stack, the free list, or neither
-			union
-			{
-				// Next entry in the linked list of free entries
-				FUAFUpdateNodeEntry* NextFreeEntry = nullptr;
+			// Previous entry below us in the nodes pending stack
+			FUAFUpdateNodeEntry* PrevStackEntry;
 
-				// Previous entry below us in the nodes pending stack
-				FUAFUpdateNodeEntry* PrevStackEntry;
-			};
+			// The stack frame used by this node, assigned when it begins its PreUpdate
+			FUAFStackFrame Frame;
 
-			FUAFUpdateNodeEntry(FUAFAnimNode* InNode, EUAFUpdateStep InDesiredStep, FUAFUpdateNodeEntry* InPrevStackEntry = nullptr);
+			FUAFUpdateNodeEntry(FUAFAnimNode* Node, EUAFUpdateStep DesiredStep, FUAFUpdateNodeEntry* PrevStackEntry);
 		};
 
 		FUAFUpdateNodeEntry::FUAFUpdateNodeEntry(FUAFAnimNode* InNode, EUAFUpdateStep InDesiredStep, FUAFUpdateNodeEntry* InPrevStackEntry)
 			: Node(InNode)
 			, DesiredStep(InDesiredStep)
 			, PrevStackEntry(InPrevStackEntry)
+			, Frame()
 		{
 		}
 
@@ -73,6 +69,8 @@ namespace UE::UAF
 		, VariablesOwner(InVariablesOwner)
 		, DeltaTime(InDeltaTime)
 		, UpdateDeltaTime(InDeltaTime)
+		, StackAllocator()
+		, ContextFrame(StackAllocator.PushFrame())
 		, GCReferences(InGCReferences)
 	{
 		Private::GCurrentUpdateContext = this;
@@ -90,7 +88,9 @@ namespace UE::UAF
 
 	FUAFAnimGraphUpdateContext::~FUAFAnimGraphUpdateContext()
 	{
-		checkf(PreviousPlayRateStack.IsEmpty(), TEXT("A play rate was pushed and not popped."));
+#if DO_CHECK
+		EnsureTraversalStacksAreEmpty();
+#endif
 
 		// Destroy any nodes that are pending destruction
 		// Note that this may queue up more nodes for destruction to avoid recursion
@@ -105,6 +105,8 @@ namespace UE::UAF
 			delete Node;
 		}
 
+		StackAllocator.PopFrame(ContextFrame);
+
 		Private::GCurrentUpdateContext = PreviousContext;
 	}
 
@@ -115,25 +117,36 @@ namespace UE::UAF
 
 	void FUAFAnimGraphUpdateContext::PushPlayRate(float PlayRate)
 	{
-		// Save our current play rate
-		PreviousPlayRateStack.Push(CurrentPlayRate);
+		// Save our current play rate and push it onto the stack
+		PlayRateStackTop.PrevStackEntry = new(StackAllocator) FPlayRateStackEntry(PlayRateStackTop);
+
+#if DO_CHECK
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPreUpdating(), TEXT("Play rate can only be pushed during PreUpdate or outside of the update traversal."));
+
+		PlayRateStackTop.Owner = CurrentActiveNode;
+#endif
 
 		// Combine the current play rate with the new one
-		CurrentPlayRate *= PlayRate;
+		PlayRateStackTop.PlayRate *= PlayRate;
 
 		// Update our delta time based on the new play rate
-		DeltaTime = UpdateDeltaTime * CurrentPlayRate;
+		DeltaTime = UpdateDeltaTime * PlayRateStackTop.PlayRate;
 	}
 
 	void FUAFAnimGraphUpdateContext::PopPlayRate()
 	{
-		checkf(!PreviousPlayRateStack.IsEmpty(), TEXT("Attempting to pop a play rate when none was pushed."));
+#if DO_CHECK
+		checkf(PlayRateStackTop.PrevStackEntry != nullptr, TEXT("Attempting to pop a play rate when none was pushed."));
+		checkf(PlayRateStackTop.Owner == CurrentActiveNode, TEXT("Attempting to pop a play rate when the active node isn't the one that pushed it."));
+		checkf(CurrentActiveNode == nullptr || CurrentActiveNode->IsPostUpdating(), TEXT("Play rate can only be popped during PostUpdate or outside of the update traversal."));
+#endif
 
 		// Restore our previous play rate
-		CurrentPlayRate = PreviousPlayRateStack.Pop(EAllowShrinking::No);
+		// The memory for our entry will be reclaimed once the stack frame for the node that pushed it is popped
+		PlayRateStackTop = *PlayRateStackTop.PrevStackEntry;
 
 		// Update our delta time based on the new play rate
-		DeltaTime = UpdateDeltaTime * CurrentPlayRate;
+		DeltaTime = UpdateDeltaTime * PlayRateStackTop.PlayRate;
 	}
 
 	void FUAFAnimGraphUpdateContext::SetTargetPhase(float InTargetPhase)
@@ -165,6 +178,18 @@ namespace UE::UAF
 	{
 		NodesPendingDestruction.Push(AnimNode);
 	}
+
+#if DO_CHECK
+	void FUAFAnimGraphUpdateContext::EnsureTraversalStacksAreEmpty()
+	{
+		checkf(PlayRateStackTop.PrevStackEntry == nullptr, TEXT("A play rate was pushed and not popped."));
+	}
+
+	void FUAFAnimGraphUpdateContext::EnsureTraversalStacksArePopped()
+	{
+		checkf(PlayRateStackTop.PrevStackEntry == nullptr || PlayRateStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a play rate that it did not pop during its PostUpdate."));
+	}
+#endif
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 	void FUAFAnimGraphUpdateContext::InvalidateInterfaceCaches(const FUAFAnimNode& AnimNode)
@@ -213,12 +238,11 @@ namespace UE::UAF
 		TArray<FUAFAnimOp*, TMemStackAllocator<>> AnimOps;
 		AnimOps.Reserve(32);
 
-		// Add the graph root to kick start the evaluation process
-		FUAFUpdateNodeEntry RootEntry(&RootNode, EUAFUpdateStep::PreUpdate);
-		FUAFUpdateNodeEntry* NodesPendingUpdateStackTop = &RootEntry;
+		FUAFStackAllocator& StackAllocator = Context.StackAllocator;
 
-		// List of free entries we can recycle
-		FUAFUpdateNodeEntry* FreeEntryList = nullptr;
+		// Add the graph root to kick start the evaluation process
+		FUAFUpdateNodeEntry RootEntry(&RootNode, EUAFUpdateStep::PreUpdate, nullptr);
+		FUAFUpdateNodeEntry* NodesPendingUpdateStackTop = &RootEntry;
 
 		// Process every node twice: pre-update and post-update
 		while (NodesPendingUpdateStackTop != nullptr)
@@ -227,6 +251,10 @@ namespace UE::UAF
 			FUAFUpdateNodeEntry* Entry = NodesPendingUpdateStackTop;
 			FUAFAnimNode* CurrentNode = Entry->Node;
 
+#if DO_CHECK
+			Context.CurrentActiveNode = CurrentNode;
+#endif
+
 			if (Entry->DesiredStep == EUAFUpdateStep::PreUpdate)
 			{
 #if DO_CHECK
@@ -234,6 +262,10 @@ namespace UE::UAF
 #endif
 
 				UAF_TRACE_ANIMNODE(Context, CurrentNode);
+
+				// Our node is beginning its update, push a new frame, it'll pop after PostUpdate once it and all its children are done
+				// Anything this node allocates can live within its frame (e.g. child entries for traversal, play rate stack, etc)
+				Entry->Frame = StackAllocator.PushFrame();
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING
 				// Append our interface caches before we update, that way if we trigger a topology change
@@ -284,7 +316,7 @@ namespace UE::UAF
 
 				// Append our children in reverse order so that they are visited in the same order they were added
 				const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& Children = CurrentNode->GetChildren();
-				
+
 				const int32 NumChildren = Children.Num();
 				for (int32 ChildIndex = NumChildren - 1; ChildIndex >= 0; --ChildIndex)
 				{
@@ -296,23 +328,7 @@ namespace UE::UAF
 					}
 
 					// Insert our new child on top of the stack
-					// Re-use an old entry if we can
-					FUAFUpdateNodeEntry* ChildEntry;
-					if (FreeEntryList != nullptr) [[likely]]
-					{
-						// Grab an entry from the free list
-						ChildEntry = FreeEntryList;
-						FreeEntryList = ChildEntry->NextFreeEntry;
-
-						ChildEntry->Node = Child.GetReference();
-						ChildEntry->DesiredStep = EUAFUpdateStep::PreUpdate;
-						ChildEntry->PrevStackEntry = NodesPendingUpdateStackTop;
-					}
-					else
-					{
-						// Allocate a new entry
-						ChildEntry = new(MemStack) FUAFUpdateNodeEntry(Child.GetReference(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
-					}
+					FUAFUpdateNodeEntry* ChildEntry = new(StackAllocator) FUAFUpdateNodeEntry(Child.GetReference(), EUAFUpdateStep::PreUpdate, NodesPendingUpdateStackTop);
 
 					// Always inherit whether we are blending out
 					Child->SetIsBlendingOut(CurrentNode->IsBlendingOut());
@@ -339,6 +355,7 @@ namespace UE::UAF
 				checkf(CurrentNode->ReferenceCount != 0, TEXT("The last reference to this node was removed during the traversal."));
 				CurrentNode->PostUpdateCounter = Context.GetUpdateCounter();
 				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
+				Context.EnsureTraversalStacksArePopped();
 #endif
 
 				// Append the AnimOps that need to execute after those of our children
@@ -372,14 +389,17 @@ namespace UE::UAF
 				// Now that we are done processing this entry, we can pop it
 				NodesPendingUpdateStackTop = Entry->PrevStackEntry;
 
-				// This entry is no longer used, add it to the free list
-				Entry->NextFreeEntry = FreeEntryList;
-				FreeEntryList = Entry;
+				// This entry and node are no longer used, pop our frame
+				StackAllocator.PopFrame(Entry->Frame);
 
 				// Break and continue to the next top-most entry
 				// It is either a sibling ready for its post-update or our parent entry ready for its post-update
 			}
 		}
+
+#if DO_CHECK
+		Context.CurrentActiveNode = nullptr;
+#endif
 
 		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
 	}
