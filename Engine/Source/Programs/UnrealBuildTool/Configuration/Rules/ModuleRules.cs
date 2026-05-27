@@ -2059,6 +2059,17 @@ namespace UnrealBuildTool
 		protected bool? bIsTestModuleOverride { get; set; }
 
 		/// <summary>
+		/// Gets or sets a value indicating whether the tests folder should always be included.
+		/// </summary>
+		public bool bForceIncludeTestsFolder
+		{
+			get => bForceIncludeTestsFolderPrivate ?? Target.IncludeTestsFolder;
+			set => bForceIncludeTestsFolderPrivate = value;
+		}
+
+		private bool? bForceIncludeTestsFolderPrivate;
+
+		/// <summary>
 		/// Returns the module directory for a given subclass of the module (platform extensions add subclasses of ModuleRules to add in platform-specific settings)
 		/// </summary>
 		/// <param name="type">typeof the subclass</param>

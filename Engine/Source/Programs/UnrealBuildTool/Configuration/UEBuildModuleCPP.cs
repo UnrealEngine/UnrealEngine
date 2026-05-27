@@ -609,7 +609,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				InputFiles = FindInputFiles(Target.Platform, DirectoryToSourceFiles, Logger);
+				InputFiles = FindInputFiles(Target.Platform, DirectoryToSourceFiles, Logger, Rules.bForceIncludeTestsFolder);
 			}
 
 			{
@@ -2963,8 +2963,9 @@ namespace UnrealBuildTool
 		/// <param name="Platform">The platform the module is being built for</param>
 		/// <param name="DirectoryToSourceFiles">Map of directory to source files inside it</param>
 		/// <param name="Logger">Logger for output</param>
+		/// <param name="IncludeTestFiles">Whether files in the module root's Tests/ folder are included in the file list</param>
 		/// <returns>Set of source files that should be built</returns>
-		public InputFileCollection FindInputFiles(UnrealTargetPlatform Platform, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, ILogger Logger)
+		public InputFileCollection FindInputFiles(UnrealTargetPlatform Platform, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, ILogger Logger, bool IncludeTestFiles = false)
 		{
 			IReadOnlySet<string> ExcludedNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 
@@ -2973,7 +2974,7 @@ namespace UnrealBuildTool
 			SourceDirectories = new HashSet<DirectoryReference>();
 			foreach (DirectoryItem Dir in ModuleDirectories)
 			{
-				FindInputFilesFromDirectoryRecursive(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+				FindInputFilesFromDirectoryRecursive(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, IncludeTestFiles);
 			}
 
 			return InputFiles;
@@ -3048,7 +3049,8 @@ namespace UnrealBuildTool
 		/// <param name="DirectoryToSourceFiles">Map from directory to source files inside it</param>
 		/// <param name="InputFiles">Collection of source files, categorized by type</param>
 		/// <param name="Logger">Logger for output</param>
-		static void FindInputFilesFromDirectoryRecursive(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger)
+		/// <param name="IncludeTestFiles">Whether the "Tests" folder is included or not.</param>
+		static void FindInputFilesFromDirectoryRecursive(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger, bool IncludeTestFiles = false)
 		{
 			bool bIgnoreFileFound;
 			FileItem[] SourceFiles = FindInputFilesFromDirectory(BaseDirectory, InputFiles, out bIgnoreFileFound, Logger);
@@ -3060,9 +3062,15 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
 			{
+				// Skip Tests folder, only on first level encountered
+				if (!IncludeTestFiles && SubDirectory.Name == "Tests")
+				{
+					continue;
+				}
+
 				if (!ExcludedNames.Contains(SubDirectory.Name))
 				{
-					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, true);
 				}
 			}
 

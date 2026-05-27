@@ -7,6 +7,8 @@ public class LyraGame : ModuleRules
 	public LyraGame(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		
+		bForceIncludeTestsFolder = true;
 
 		PublicIncludePaths.AddRange(
 			new string[] {
