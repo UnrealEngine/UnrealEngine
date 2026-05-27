@@ -1140,7 +1140,10 @@ namespace UE::DebugDraw
 		int32 BucketBaseSlots[MaxBuckets] = {};
 		for (int32 i = 0; i < NumBuckets; ++i)
 		{
-			BucketBaseSlots[i] = ReserveLineSlots(*BucketPools[i], BucketCounts[i]);
+			// Lift BucketPools[i] into a local so static analyzer can track non-nullness: the bucketing loop above only ever assigns a non-null Res.Pool.
+			FLinePool* const Pool = BucketPools[i];
+			check(Pool != nullptr);
+			BucketBaseSlots[i] = ReserveLineSlots(*Pool, BucketCounts[i]);
 		}
 
 		// Write each line at its per-pool offset. INDEX_NONE base means the pool overflowed; drop the whole bucket so partial shapes are not left half-filled.
