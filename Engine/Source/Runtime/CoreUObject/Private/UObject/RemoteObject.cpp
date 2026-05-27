@@ -1155,21 +1155,19 @@ bool FRemoteObjectId::IsMigratingAsset(UObjectBase* InObject)
 {
 	using namespace UE::CoreUObject::Private;
 
-	// An object is a migrating asset if:
-	// its class or any of its outers' class is marked as MigratingAsset
-	// AND it's NOT an archetype or subobject of an archetype 
-	// AND it's NOT a subobject of a UStruct (class).
-	// In other words we don't want CDOs or Blueprint Classes to be migrating even when they are marked as migrating assets
 	bool bIsMarkedAsMigratingAsset = false;
-	bool bIsClassOrArchetype = false;
 
+	// An object is a migrating asset if it's not an archetype and any object in its 
+	// outer chain has the RF_MigratingAsset flag (set manually in the Editor).
+	// CDOs can carry RF_MigratingAsset to propagate the flag to instances,
+	// but must never themselves be counted as migrating assets.
 	for (UObjectBase* OuterIt = InObject; OuterIt; OuterIt = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterIt))
 	{
 		UClass* Class = OuterIt->GetClass();
 		if (!!(OuterIt->GetFlags() & RF_ArchetypeObject) || Class->IsChildOf(UStruct::StaticClass()))
 		{
-			bIsClassOrArchetype = true;
-			break;
+			// This was a CDO, never count these as migrating (we must always have a local copy of a CDO)
+			return false;
 		}
 		if (!!(OuterIt->GetFlags() & RF_MigratingAsset))
 		{
@@ -1177,7 +1175,7 @@ bool FRemoteObjectId::IsMigratingAsset(UObjectBase* InObject)
 		}
 	}
 
-	return bIsMarkedAsMigratingAsset && !bIsClassOrArchetype;
+	return bIsMarkedAsMigratingAsset;
 }
 
 bool FRemoteObjectId::IsAssetInternal(UObjectBase* InObject, EInternalObjectFlags InInitialFlags)

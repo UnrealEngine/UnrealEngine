@@ -558,6 +558,18 @@ void AActor::PostInitProperties()
 	{
 		ResetOwnedComponents();
 	}
+
+	// Propagate RF_MigratingAsset from the archetype to runtime-spawned instances.
+	// Loaded objects are skipped (RF_NeedLoad) because Export.ObjectFlags is authoritative
+	// for them and may carry a per-instance override of the archetype state.
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
+	{
+		if (const UObject* Archetype = GetArchetype();
+			Archetype && Archetype->HasAnyFlags(RF_MigratingAsset))
+		{
+			SetFlags(RF_MigratingAsset);
+		}
+	}
 }
 
 bool AActor::CanBeInCluster() const
@@ -634,6 +646,11 @@ void AActor::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #if WITH_EDITOR
 	// Always call FixupDataLayers() on PreSave so that DataLayerAssets SoftObjectPtrs internal WeakPtrs get resolved before UE::IsSavingPackage() gets set to true preventing resolving.
 	FixupDataLayers();
+
+	// Reconcile the RF_MigratingAsset object flag with bMigratingAsset before FObjectExport
+	// snapshots ObjectFlags. Catches any drift introduced by paths that mutate the property
+	// without routing through PostEditChangeProperty (paste, duplicate, programmatic edits).
+	SyncMigratingAssetFlag();
 #endif
 }
 

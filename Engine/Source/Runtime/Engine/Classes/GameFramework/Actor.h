@@ -4440,6 +4440,9 @@ private:
 	ENGINE_API void SetFolderGuidInternal(const FGuid& InFolderGuid, bool bInBroadcastChange = true);
 	ENGINE_API UActorFolder* GetActorFolder(bool bSkipDeleted = true) const;
 
+	/** Mirror the bMigratingAsset bool onto the RF_MigratingAsset object flag (the runtime flag that survives cook). */
+	ENGINE_API void SyncMigratingAssetFlag();
+
 	friend struct FSetActorHiddenInSceneOutliner;
 	friend struct FSetActorGuid;
 	friend struct FSetActorReplicates;

@@ -157,6 +157,7 @@ void AActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 
 	FProperty* MemberPropertyThatChanged = PropertyChangedEvent.MemberProperty;
 	const FName MemberPropertyName = MemberPropertyThatChanged != NULL ? MemberPropertyThatChanged->GetFName() : NAME_None;
+	const bool bIsUndoRedoOrBulkEdit = (MemberPropertyName == NAME_None);
 
 	if (IsPropertyChangedAffectingDataLayers(PropertyChangedEvent))
 	{
@@ -248,20 +249,25 @@ void AActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 		GEngine->BroadcastOnActorMoved( this );
 	}
 
-	if (MemberPropertyName == Name_MigratingAsset)
+	if (MemberPropertyName == Name_MigratingAsset || bIsUndoRedoOrBulkEdit)
 	{
-		if (bMigratingAsset)
-		{
-			SetFlags(RF_MigratingAsset);
-		}
-		else
-		{
-			ClearFlags(RF_MigratingAsset);
-		}
+		SyncMigratingAssetFlag();
 	}
 
 	FEditorSupportDelegates::UpdateUI.Broadcast();
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void AActor::SyncMigratingAssetFlag()
+{
+	if (bMigratingAsset && !HasAnyFlags(RF_MigratingAsset))
+	{
+		SetFlags(RF_MigratingAsset);
+	}
+	else if (!bMigratingAsset && HasAnyFlags(RF_MigratingAsset))
+	{
+		ClearFlags(RF_MigratingAsset);
+	}
 }
 
 void AActor::PostEditMove(bool bFinished)
