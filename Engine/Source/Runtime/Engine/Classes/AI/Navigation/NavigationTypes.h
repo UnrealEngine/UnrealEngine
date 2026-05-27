@@ -79,9 +79,10 @@ enum class ENavDataGatheringModeConfig : uint8
 UENUM()
 enum class ENavigationSortPendingTilesMethod : uint8
 {
-	SortWithSeedLocations,
-	SortByPriority,
-	None
+	SortWithSeedLocations,   // Sort by distance to the nearest seed location. Closer tiles build first.
+	SortByPriority,          // Sort by per-element ENavigationInvokerPriority. Higher invoker priority builds first.
+	SortByTilePriority,      // Experimental: Sort by tile priority value.
+	None                     // Do not sort PendingDirtyTiles. Tiles are consumed in insertion order.
 };
 
 //

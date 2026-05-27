@@ -2,6 +2,9 @@
 
 #include "NavMesh/RecastNavMeshGenerator.h"
 
+#include <algorithm>
+#include <iterator>
+
 #include "DynamicMeshBuilder.h"
 #include "AI/Navigation/NavRelevantInterface.h"
 #include "Compression/OodleDataCompression.h"
@@ -5970,6 +5973,10 @@ bool FRecastNavMeshGenerator::RebuildAll()
 	{
 		// Recreate recast navmesh
 		DestNavMesh->GetRecastNavMeshImpl()->ReleaseDetourNavMesh();
+
+		// Detour tiles were wiped without going through RemoveTileLayers, so the per-tile clear hook never fired.
+		ClearAllTileBuildPriorities();
+
 		DestNavMesh->bHasNoTileData = false;
 
 		RcNavMeshOrigin = Unreal2RecastPoint(DestNavMesh->NavMeshOriginOffset);
@@ -6319,23 +6326,25 @@ void FRecastNavMeshGenerator::ReAddTiles(const TArray<FNavMeshDirtyTileElement>&
 	TSet<FPendingTileElement> DirtyTiles;
 
 	const double CurrentTimeSeconds = FPlatformTime::Seconds();
-	const FVector::FReal NearDistanceSquared = FMath::Square(DestNavMesh->InvokerTilePriorityBumpDistanceThresholdInTileUnits*GetConfig().GetTileSizeUU());
+	const FVector::FReal TileSizeUU = GetConfig().GetTileSizeUU();
+	const FVector::FReal NearDistanceSquared = FMath::Square(DestNavMesh->InvokerTilePriorityBumpDistanceThresholdInTileUnits * TileSizeUU);
 	const uint8 PriorityIncrease = DestNavMesh->InvokerTilePriorityBumpIncrease;
+	const bool bUseTileBuildPriorities = (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority);
 
 	// @note we act on assumption all items in Tiles are unique
 	for (const FNavMeshDirtyTileElement& Tile : Tiles)
 	{
 		FPendingTileElement Element;
 		Element.Coord = Tile.Coordinates;
-#if !UE_BUILD_SHIPPING		
+#if !UE_BUILD_SHIPPING
 		Element.DebugInvokerDistanceSquared = Tile.InvokerDistanceSquared;
 		Element.DebugInvokerPriority = Tile.InvokerPriority;
-#endif // !UE_BUILD_SHIPPING			
+#endif // !UE_BUILD_SHIPPING
 
 		// Bump sorting priority for tiles near invokers
 		if (Tile.InvokerDistanceSquared < NearDistanceSquared)
 		{
-			Element.SortingPriority = (ENavigationInvokerPriority)FMath::Min((int)Tile.InvokerPriority+PriorityIncrease, (int)ENavigationInvokerPriority::MAX-1);	
+			Element.SortingPriority = (ENavigationInvokerPriority)FMath::Min((int)Tile.InvokerPriority+PriorityIncrease, (int)ENavigationInvokerPriority::MAX-1);
 		}
 		else
 		{
@@ -6345,6 +6354,29 @@ void FRecastNavMeshGenerator::ReAddTiles(const TArray<FNavMeshDirtyTileElement>&
 		Element.bRebuildGeometry = true;
 		Element.CreationTime = CurrentTimeSeconds;
 		DirtyTiles.Add(Element);
+
+		// Two-axis priority: invoker bucket (major) + proximity tiebreak (minor).
+		//   InvokerWeight = (InvokerPriority - VeryLow) * InvokerPriorityBucketSize  // whole-bucket steps
+		//   Proximity     = 1 / (1 + DistanceInTiles)                                // (0..1], 1 at the invoker
+		// Bucket size > 1 keeps the proximity fraction strictly inside one bucket so a higher-priority
+		// invoker always beats a lower one, regardless of distance. VeryLow invokers land in [0..1],
+		// overlapping the MarkDirtyTiles baseline (DirtyBaseBuildPriority = 1.f) by design - they should
+		// not outrank ordinary dirty tiles. Max-merge so an externally-set higher value survives.
+		if (bUseTileBuildPriorities)
+		{
+			constexpr float InvokerPriorityBucketSize = 10.f;
+			const float DistanceInTiles = TileSizeUU > 0.f
+				? static_cast<float>(FMath::Sqrt(Tile.InvokerDistanceSquared) / TileSizeUU)
+				: 0.f;
+			const float Proximity = 1.f / (1.f + DistanceInTiles);
+			const int32 InvokerPriorityIndex = static_cast<int32>(Tile.InvokerPriority) - static_cast<int32>(ENavigationInvokerPriority::VeryLow);
+			const float InvokerWeight = static_cast<float>(FMath::Max(InvokerPriorityIndex, 0)) * InvokerPriorityBucketSize;
+			const float NewPriority = InvokerWeight + Proximity;
+			if (GetTileBuildPriority(Tile.Coordinates) < NewPriority)
+			{
+				SetTileBuildPriority(Tile.Coordinates, NewPriority);
+			}
+		}
 	}
 
 	const int32 NumTilesMarked = DirtyTiles.Num();
@@ -6452,6 +6484,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 #if RECAST_INTERNAL_DEBUG_DATA
 		DestNavMesh->RemoveTileDebugData(TileX, TileY);
 #endif
+
+		if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+		{
+			// Tile is gone - drop any build priority entry for it.
+			ClearTileBuildPriority(FIntPoint(TileX, TileY));
+		}
 	}
 
 	return UpdatedIndices;
@@ -6490,6 +6528,12 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 #if RECAST_INTERNAL_DEBUG_DATA
 	DestNavMesh->RemoveTileDebugData(TileX, TileY);
 #endif
+
+	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+	{
+		// Tile is gone - drop any build priority entry for it.
+		ClearTileBuildPriority(FIntPoint(TileX, TileY));
+	}
 }
 
 FRecastNavMeshGenerator::FSyncTimeSlicedData::FSyncTimeSlicedData()
@@ -6729,6 +6773,12 @@ ETimeSliceWorkResult FRecastNavMeshGenerator::AddGeneratedTilesTimeSliced(FRecas
 
 	if (SyncTimeSlicedData.AddGenTilesLayerIndex == TileGenerator.GetDirtyLayersMask().Num() || !bIteratedThroughDirtyLayers)
 	{
+		if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+		{
+			// Build attempt complete - demand for this tile has been satisfied (or attempted).
+			ClearTileBuildPriority(FIntPoint(TileX, TileY));
+		}
+
 		SyncTimeSlicedData.AddGenTilesLayerIndex = 0;
 		SyncTimeSlicedData.AddGeneratedTilesState = EAddGeneratedTilesTimeSlicedState::Init;
 
@@ -6772,6 +6822,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 		}
 	}
 
+	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+	{
+		// Build attempt complete - demand for this tile has been satisfied (or attempted).
+		ClearTileBuildPriority(FIntPoint(TileX, TileY));
+	}
+
 	return ResultTileRefs;
 }
 
@@ -6792,6 +6848,9 @@ void FRecastNavMeshGenerator::DiscardCurrentBuildingTasks()
 	ResetTimeSlicedTileGeneratorSync();
 
 	RunningDirtyTiles.Empty();
+
+	// Pending demand was just dropped - any priority entries for those coords are now orphans.
+	ClearAllTileBuildPriorities();
 }
 
 bool FRecastNavMeshGenerator::HasDirtyTiles() const
@@ -7062,6 +7121,16 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 							Element.DirtyAreas.Add(AdjustedAreaBounds);
 						}
 						PendingTilesMarked++;
+
+						// Baseline priority (1.0) for geometry/modifier dirties; max-merge so invoker-driven values (typically 10-40) win.
+						if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+						{
+							constexpr float DirtyBaseBuildPriority = 1.f;
+							if (GetTileBuildPriority(Element.Coord) < DirtyBaseBuildPriority)
+							{
+								SetTileBuildPriority(Element.Coord, DirtyBaseBuildPriority);
+							}
+						}
 			
 						FPendingTileElement* ExistingElement = DirtyTiles.Find(Element);
 						if (ExistingElement)
@@ -7211,6 +7280,7 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 	
 	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortWithSeedLocations)
 	{
+		// 2D distance to nearest seed (player pawn, or navmesh origin if none). Closer first.
 		UWorld* CurWorld = GetWorld();
 		if (CurWorld == nullptr)
 		{
@@ -7247,7 +7317,7 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 	}
 	else if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByPriority)
 	{
-		// Highest priority should be at the end of the list
+		// ENavigationInvokerPriority from source invoker (bump applied in ReAddTiles for nearby tiles). Highest at back.
 		PendingDirtyTiles.Sort([](const FPendingTileElement& A, const FPendingTileElement& B){ return A.SortingPriority < B.SortingPriority; });
 
 		UE_SUPPRESS(LogNavigation, VeryVerbose,
@@ -7262,6 +7332,75 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 			}
 		});
 	}
+	else if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
+	{
+		const int32 NumPending = PendingDirtyTiles.Num();
+		const int64 ConsumeBatchSize = FMath::Max<int64>(MaxTileGeneratorTasks, 1);
+
+		// Only the back-K need to be sorted (consumer pops MaxTileGeneratorTasks per call). std::partial_sort with reverse
+		// iterators puts the sorted region at the BACK. Below 2*K, full Sort is simpler and the cost difference is noise.
+		if (NumPending > ConsumeBatchSize * 2)
+		{
+			auto GreaterByPriority = [this](const FPendingTileElement& A, const FPendingTileElement& B)
+			{
+				return GetTileBuildPriority(A.Coord) > GetTileBuildPriority(B.Coord);
+			};
+
+			FPendingTileElement* const First = PendingDirtyTiles.GetData();
+			FPendingTileElement* const Last = First + NumPending;
+			// Sort the back-K elements in descending-priority order via reverse iterators: reverse position 0 = physical
+			// Last-1 ends up holding the highest priority, which is exactly where the consumer pops first.
+			std::partial_sort(
+				std::make_reverse_iterator(Last),
+				std::make_reverse_iterator(Last - ConsumeBatchSize),
+				std::make_reverse_iterator(First),
+				GreaterByPriority);
+		}
+		else
+		{
+			// Sort by TileBuildPriorityMap value (highest at back). Missing entries read as 0. The map is pure data;
+			// scheduling lives with the dirty paths (MarkDirtyTiles / ReAddTiles).
+			auto LessByPriority = [this](const FPendingTileElement& A, const FPendingTileElement& B)
+			{
+				return GetTileBuildPriority(A.Coord) < GetTileBuildPriority(B.Coord);
+			};
+			
+			PendingDirtyTiles.Sort(LessByPriority);
+		}
+	}
+}
+
+void FRecastNavMeshGenerator::SetTileBuildPriority(const FIntPoint& Coord, float Priority)
+{
+	check(IsInGameThread());
+	if (!ensureMsgf(FMath::IsFinite(Priority), TEXT("SetTileBuildPriority got non-finite value; rejecting to keep sort comparators well-defined.")))
+	{
+		return;
+	}
+
+	TileBuildPriorityMap.Add(Coord, Priority);
+}
+
+float FRecastNavMeshGenerator::GetTileBuildPriority(const FIntPoint& Coord) const
+{
+	check(IsInGameThread());
+	if (const float* Found = TileBuildPriorityMap.Find(Coord))
+	{
+		return *Found;
+	}
+	return 0.f;
+}
+
+void FRecastNavMeshGenerator::ClearTileBuildPriority(const FIntPoint& Coord)
+{
+	check(IsInGameThread());
+	TileBuildPriorityMap.Remove(Coord);
+}
+
+void FRecastNavMeshGenerator::ClearAllTileBuildPriorities()
+{
+	check(IsInGameThread());
+	TileBuildPriorityMap.Empty();
 }
 
 void FRecastNavMeshGenerator::GetSeedLocations(UWorld& World, TArray<FVector2D>& OutSeedLocations) const

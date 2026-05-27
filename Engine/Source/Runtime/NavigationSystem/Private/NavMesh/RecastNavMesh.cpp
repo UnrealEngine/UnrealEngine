@@ -39,6 +39,7 @@
 
 #if WITH_RECAST
 #include "Detour/DetourAlloc.h"
+#include "NavMesh/RecastNavMeshGenerator.h"
 #endif // WITH_RECAST
 
 #include "NavMesh/NavMeshRenderingComponent.h"
@@ -286,6 +287,43 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpNavMeshMemory(
 			else
 			{
 				OutputDevice.Log(ELogVerbosity::Warning, TEXT("Command failed: unable to find the navigation system."));
+			}
+		}
+	));
+
+static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdDumpTileBuildPriorities(
+	TEXT("ai.debug.nav.DumpTileBuildPriorities"),
+	TEXT("Dumps the per-tile build priority map for all active recast navmeshes."),
+	FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateLambda(
+		[](const TArray<FString>& Args, const UWorld* World, FOutputDevice& OutputDevice)
+		{
+			const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+			if (!NavSys)
+			{
+				OutputDevice.Log(ELogVerbosity::Warning, TEXT("Command failed: unable to find the navigation system."));
+				return;
+			}
+
+			for (const ANavigationData* NavData : NavSys->NavDataSet)
+			{
+				const ARecastNavMesh* RecastNavMesh = Cast<ARecastNavMesh>(NavData);
+				if (!RecastNavMesh)
+				{
+					continue;
+				}
+
+				const FRecastNavMeshGenerator* Generator = static_cast<const FRecastNavMeshGenerator*>(RecastNavMesh->GetGenerator());
+				if (!Generator)
+				{
+					continue;
+				}
+
+				const TMap<FIntPoint, float>& PriorityMap = Generator->GetTileBuildPriorityMap();
+				OutputDevice.Logf(TEXT("[%s] %d tiles with build priority"), *RecastNavMesh->GetName(), PriorityMap.Num());
+				for (const TPair<FIntPoint, float>& Pair : PriorityMap)
+				{
+					OutputDevice.Logf(TEXT("  Tile (%d,%d) priority=%.3f"), Pair.Key.X, Pair.Key.Y, Pair.Value);
+				}
 			}
 		}
 	));

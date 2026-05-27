@@ -868,6 +868,23 @@ public:
 	/** Update the config according to the resolution */
 	NAVIGATIONSYSTEM_API virtual void SetupTileConfig(const ENavigationDataResolution TileResolution, FRecastBuildConfig& OutConfig) const;
 
+	/** Stores the build priority for a tile coord. 
+	 *  Game-thread only; the map is not thread-safe. */
+	NAVIGATIONSYSTEM_API void SetTileBuildPriority(const FIntPoint& Coord, float Priority);
+
+	/** Returns the stored build priority for a tile coord, or 0.f if no entry exists. Higher values build first. */
+	NAVIGATIONSYSTEM_API float GetTileBuildPriority(const FIntPoint& Coord) const;
+
+	/** Removes any build priority entry for a tile coord. Note: the generator already clears entries automatically when a tile
+	 *  is built or removed, so callers usually do not need to call this directly. */
+	NAVIGATIONSYSTEM_API void ClearTileBuildPriority(const FIntPoint& Coord);
+
+	/** Empties the entire priority map. */
+	NAVIGATIONSYSTEM_API void ClearAllTileBuildPriorities();
+
+	/** Read-only access to the full priority map for diagnostics (debug commands, gameplay debugger, etc.). */
+	const TMap<FIntPoint, float>& GetTileBuildPriorityMap() const { return TileBuildPriorityMap; }
+
 protected:
 	// Performs initial setup of member variables so that generator is ready to
 	// do its thing from this point on. Called just after construction by ARecastNavMesh
@@ -1102,6 +1119,10 @@ protected:
 	uint32 Version;
 
 	ENavigationSortPendingTilesMethod SortPendingTilesMethod = ENavigationSortPendingTilesMethod::SortWithSeedLocations;
+
+	/** Experimental: Sparse per-tile build priority used by SortByTilePriority. Game-thread only.
+	 *  See SetTileBuildPriority / GetTileBuildPriority / ClearTileBuildPriority. */
+	TMap<FIntPoint, float> TileBuildPriorityMap;
 
 	/** Grouping all the member variables used by the time slicing code together for neatness */
 	struct FSyncTimeSlicedData
