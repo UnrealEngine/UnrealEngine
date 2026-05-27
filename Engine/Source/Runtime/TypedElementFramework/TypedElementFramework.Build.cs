@@ -23,7 +23,5 @@ public class TypedElementFramework : ModuleRules
 				"CoreUObject",
 			}
 		);
-
-		bForceIncludeTestsFolder = true;
-	}
+    }
 }

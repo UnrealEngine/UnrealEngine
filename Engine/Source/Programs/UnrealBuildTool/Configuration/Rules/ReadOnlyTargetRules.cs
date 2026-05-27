@@ -680,11 +680,6 @@ namespace UnrealBuildTool
 		public bool WithLowLevelTests => Inner.WithLowLevelTests;
 
 		/// <summary>
-		/// Whether the Tests folder at first level of module directory is always included into compilation.
-		/// </summary>
-		public bool IncludeTestsFolder => Inner.IncludeTestsFolder;
-
-		/// <summary>
 		/// Get the platforms this target supports
 		/// </summary>
 		public IEnumerable<UnrealTargetPlatform> SupportedPlatforms => Inner.GetSupportedPlatforms();

@@ -7,8 +7,6 @@ public class AESGCMHandlerComponent : ModuleRules
 {
 	public AESGCMHandlerComponent(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bForceIncludeTestsFolder = true;
-
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

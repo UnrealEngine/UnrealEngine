@@ -615,7 +615,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue, Module.Rules.bForceIncludeTestsFolder));
+						Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue));
 					}
 				}
 				Queue.Drain();
@@ -796,12 +796,12 @@ namespace UnrealBuildTool
 
 				foreach (FileItem HeaderFile in HeaderFiles)
 				{
-					Queue.Enqueue(() => SetupUObjectModuleHeader(ModuleInfo, HeaderFile, MetadataCache, true));
+					Queue.Enqueue(() => SetupUObjectModuleHeader(ModuleInfo, HeaderFile, MetadataCache));
 				}
 			}
 		}
 
-		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue, bool IncludeTestsFolder = false)
+		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue)
 		{
 			foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
 			{
@@ -810,12 +810,12 @@ namespace UnrealBuildTool
 
 				foreach (FileItem HeaderFile in HeaderFiles)
 				{
-					Queue.Enqueue(() => SetupUObjectModuleHeader(ModuleInfo, HeaderFile, MetadataCache, IncludeTestsFolder));
+					Queue.Enqueue(() => SetupUObjectModuleHeader(ModuleInfo, HeaderFile, MetadataCache));
 				}
 			}
 		}
 
-		static void SetupUObjectModuleHeader(UHTModuleInfo ModuleInfo, FileItem HeaderFile, SourceFileMetadataCache MetadataCache, bool IncludeTestsFolder = false)
+		static void SetupUObjectModuleHeader(UHTModuleInfo ModuleInfo, FileItem HeaderFile, SourceFileMetadataCache MetadataCache)
 		{
 			// Check to see if we know anything about this file.  If we have up-to-date cached information about whether it has
 			// UObjects or not, we can skip doing a test here.
@@ -839,11 +839,6 @@ namespace UnrealBuildTool
 						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Internal")))
 						{
 							ModuleInfo.InternalUObjectHeaders.Add(HeaderFile);
-							bFoundHeaderLocation = true;
-						}
-						else if (HeaderFile.Location.IsUnderDirectory(DirectoryReference.Combine(ModuleDirectory.Location, "Tests")) && !IncludeTestsFolder)
-						{
-							// Do not add test file to any list if explicitly excluded
 							bFoundHeaderLocation = true;
 						}
 					}

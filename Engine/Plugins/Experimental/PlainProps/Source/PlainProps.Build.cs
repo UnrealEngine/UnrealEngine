@@ -7,7 +7,6 @@ public class PlainProps : ModuleRules
 	public PlainProps(ReadOnlyTargetRules Target) : base(Target)
 	{
 		bDisableStaticAnalysis = true;
-		bForceIncludeTestsFolder = true;
 
 		CppStandard = CppStandardVersion.Cpp20;
 

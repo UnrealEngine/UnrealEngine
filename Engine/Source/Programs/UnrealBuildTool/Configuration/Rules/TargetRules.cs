@@ -170,19 +170,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		V7,
 
-		/// <summary>
-		/// New defaults for 5.9:
-		/// * TargetRules.IncludeTestsFolder = false
-		/// * ModuleRules.bForceIncludeTestsFolder = false
-		/// </summary>
-		V8,
-
 		// *** When adding new entries here, be sure to update GameProjectUtils::GetDefaultBuildSettingsVersion() to ensure that new projects are created correctly. ***
 
 		/// <summary>
 		/// Always use the defaults for the current engine version. Note that this may cause compatibility issues when upgrading.
 		/// </summary>
-		Latest = V8,
+		Latest = V7,
 	}
 
 	/// <summary>
@@ -677,17 +670,6 @@ namespace UnrealBuildTool
 		/// Override the value of WithLowLevelTests by setting this to true in inherited classes.
 		/// </summary>
 		protected bool bWithLowLevelTestsOverride { get; set; }
-
-		/// <summary>
-		/// Whether the Tests folder at first level of module directory is always included into compilation.
-		/// </summary>
-		public bool IncludeTestsFolder => DefaultBuildSettings < BuildSettingsVersion.V8 || bForceIncludeTestsFolder;
-
-		/// <summary>
-		/// Override IncludeTestsFolder value.
-		/// </summary>
-		[CommandLine("-WithTestsFolder")]
-		protected bool bForceIncludeTestsFolder = false;
 
 		/// <summary>
 		/// File containing the general type for this target (not including platform/group)
@@ -3792,11 +3774,6 @@ namespace UnrealBuildTool
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.ReturnTypeWarningLevel)} = WarningLevel.Error", "Validates that non-void functions return a value. (Previously: Off for VCClang, Error for MSVC and non-VC Clang)."));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.DanglingWarningLevel)} = WarningLevel.Error", "Enables clang warnings related possible dangling references or pointers. (Previously: Off for VCClang, Error for non-VC Clang)."));
 					modifiedSettings.Add(Tuple.Create($"{nameof(CppCompileWarningSettings.UnreachableCodeWarningLevel)} = WarningLevel.Error", "Enables compile-time validation of unreachable code. (Previously: Error for MSVC, Off for Clang)."));
-				}
-
-				if (BuildSettingsVersion.V8 <= latestVersion && DefaultBuildSettings < BuildSettingsVersion.V8)
-				{
-					modifiedSettings.Add(Tuple.Create($"{nameof(IncludeTestsFolder)} = false", "Folders named \"Tests\" at the root of a module or target are no longer included for compilation by default. (Previously: Tests folders included in compilation for all cases)"));
 				}
 
 				if (modifiedSettings.Count > 0)

@@ -10,8 +10,6 @@ public class TedsCore : ModuleRules
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
-		bForceIncludeTestsFolder = true;
 
 		if (Target.bBuildEditor)
 		{

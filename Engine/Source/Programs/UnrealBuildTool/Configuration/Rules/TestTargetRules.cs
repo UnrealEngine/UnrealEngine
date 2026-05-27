@@ -81,7 +81,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override bool bCompileAgainstEngine
 		{
-			get => bCompileAgainstEditor || (bTestsRequireEngine ?? bCompileAgainstEnginePrivate);
+			get => bTestsRequireEngine??bCompileAgainstEnginePrivate;
 			set => bCompileAgainstEnginePrivate = value;
 		}
 
@@ -271,7 +271,6 @@ namespace UnrealBuildTool
 			IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 
 			bIsTestTargetOverride = true;
-			bForceIncludeTestsFolder = true;
 
 			VSTestRunSettingsFile = FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "LowLevelTests", "vstest.runsettings");
 
