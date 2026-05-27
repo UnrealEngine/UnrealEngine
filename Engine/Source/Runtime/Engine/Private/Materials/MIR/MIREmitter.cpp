@@ -4809,8 +4809,23 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	}
 
 	FValueRef SampledValue = EmitPrototype(*this, Prototype);
+
+	// Vertex shaders sample at MIP 0 regardless of the user's gradients, mirroring legacy behavior.
+	// TODO: Add a version of TextureLoadVirtualPageTableGrad() that doesn't need SvPosition.
+	// Then we could turn on TextureGrad support in vertex shaders for both VT/non-VT, and enable for both translators, or maybe only in MIR strict mode.
+	FTextureRead PrototypeVertex = Prototype;
+	PrototypeVertex.Mode = ETextureReadMode::MipLevel;
+	PrototypeVertex.MipValue = ConstantZero(EScalarKind::Float);
+	PrototypeVertex.TexCoordDdx = {};
+	PrototypeVertex.TexCoordDdy = {};
+
+	if (IsVirtualSamplerType(SamplerType))
+	{
+		PrototypeVertex.VTPageTable = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypeVertex.TexCoord, {}, {}, TMVM_MipLevel, PrototypeVertex.MipValue);
+	}
+
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(Prototype.Type);
-	StageSwitch.Args[Stage_Vertex] = AnalysisError(Prototype.Type, TEXTVIEW("TextureSampleGrad is not supported in the vertex shader"));
+	StageSwitch.Args[Stage_Vertex] = EmitPrototype(*this, PrototypeVertex);
 	StageSwitch.Args[Stage_Pixel] = SampledValue;
 	StageSwitch.Args[Stage_Compute] = SampledValue;
 	return EmitPrototype(*this, StageSwitch);
