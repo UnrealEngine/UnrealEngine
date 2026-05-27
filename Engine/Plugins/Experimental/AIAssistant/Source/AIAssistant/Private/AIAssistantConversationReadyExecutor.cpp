@@ -18,9 +18,12 @@ namespace UE::AIAssistant
 
 	void FConversationReadyExecutor::Reset()
 	{
-		UE::TUniqueLock Lock(StateMutex);
-		bConfiguredAgentEnvironment = false;
-		bCreatingConversation = false;
+		{
+			UE::TUniqueLock Lock(StateMutex);
+			bConfiguredAgentEnvironment = false;
+			bCreatingConversation = false;
+		}
+		ResetExecuteWhenReady();
 	}
 
 	void FConversationReadyExecutor::NotifyAgentEnvironmentConfigured()
@@ -81,8 +84,14 @@ namespace UE::AIAssistant
 
 	void FConversationReadyExecutor::ClearExecutionQueueIfCreatingConversation()
 	{
-		UE::TUniqueLock Lock(StateMutex);
-		if (bCreatingConversation)
+		bool bShouldReset;
+		{
+			UE::TUniqueLock Lock(StateMutex);
+			bShouldReset = bCreatingConversation;
+		}
+		// ResetExecuteWhenReady invokes each cancellation callback; release StateMutex
+		// before that so callbacks may safely re-enter the executor.
+		if (bShouldReset)
 		{
 			ResetExecuteWhenReady();
 		}

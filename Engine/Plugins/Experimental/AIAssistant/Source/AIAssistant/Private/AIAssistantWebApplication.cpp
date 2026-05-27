@@ -26,7 +26,7 @@
 
 namespace UE::AIAssistant
 {
-	static const TCHAR* WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
+	const FString FWebApplication::WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
 
 	FWebApplication::FWebApplication(
 		TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
@@ -73,20 +73,69 @@ namespace UE::AIAssistant
 			});
 	}
 
-	void FWebApplication::AddUserMessageToConversation(
+	TFuture<TValueOrError<FConversation, FString>> FWebApplication::GetConversation(
+		const TOptional<FConversationId>& ConversationId)
+	{
+		auto Promise = MakeShared<TPromise<TValueOrError<FConversation, FString>>>();
+		WithWebApiOrFailPromise(Promise,
+			[ConversationId, Promise](FWebApi& WebApi) -> void
+			{
+				WebApi.GetConversation(ConversationId).Next(
+					[Promise](const TValueOrError<FConversation, FString>& Result) -> void
+					{
+						if (Result.HasError())
+						{
+							Promise->SetValue(MakeError(Result.GetError()));
+							return;
+						}
+						Promise->SetValue(MakeValue(Result.GetValue()));
+					});
+			});
+		return Promise->GetFuture();
+	}
+
+	TFuture<TValueOrError<FConversationId, FString>> FWebApplication::AddUserMessageToConversation(
 		FAddMessageToConversationOptions&& Options)
 	{
 		UE_LOGF(LogAIAssistant, Verbose, "Add message to conversation, waiting...");
-		WithWebApiWhenConversationReady(
+		auto Promise = MakeShared<TPromise<TValueOrError<FConversationId, FString>>>();
+		ConversationReadyExecutor.ExecuteWhenReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(),
-			 Options = MoveTemp(Options)](FWebApi& WebApi) -> void
+			 Options = MoveTemp(Options),
+			 Promise](EExecuteWhenReadyResult Result) -> void
 			{
+				if (Result == EExecuteWhenReadyResult::Cancel)
+				{
+					Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+					return;
+				}
 				auto This = WeakThis.Pin();
 				UE_LOGF(
 					LogAIAssistant, Verbose, "Add message to conversation %s",
 					This ? "ready" : "aborted");
-				if (This) WebApi.AddMessageToConversation(Options);
+				if (!This)
+				{
+					Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+					return;
+				}
+				This->WithWebApiOrFailPromise(Promise,
+					[&Options, Promise](FWebApi& WebApi) -> void
+					{
+						WebApi.AddMessageToConversation(Options).Next(
+							[Promise](TValueOrError<FConversationId, FString> Result)
+							{
+								if (Result.HasError())
+								{
+									Promise->SetValue(MakeError(Result.GetError()));
+								}
+								else
+								{
+									Promise->SetValue(MakeValue(Result.GetValue()));
+								}
+							});
+					});
 			});
+		return Promise->GetFuture();
 	}
 
 	void FWebApplication::UpdatePendingFileList(
@@ -246,7 +295,7 @@ namespace UE::AIAssistant
 		const FConversationId& ConversationId)
 	{
 		auto Promise = MakeShared<TPromise<TValueOrError<void, FString>>>();
-		if (!WithWebApi(
+		WithWebApiOrFailPromise(Promise,
 			[this, ConversationId, Promise](FWebApi& WebApi) -> void
 			{
 				WebApi.GetConversation(ConversationId).Next(
@@ -280,11 +329,7 @@ namespace UE::AIAssistant
 						}
 						Promise->SetValue(MakeValue());
 					});
-			}))
-		{
-			// If the web API is not available, return a failed future.
-			Promise->SetValue(MakeError(WebApplicationShutDownMessage));
-		}
+			});
 		return Promise->GetFuture();
 	}
 
@@ -617,6 +662,8 @@ namespace UE::AIAssistant
 									UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 							}
 
+							This->OnConversationUpdated.Broadcast(Event);
+
 							switch (Event.UpdateType)
 							{
 							case EConversationUpdateType::Stopped:
@@ -645,9 +692,10 @@ namespace UE::AIAssistant
 								break;
 							}
 							case EConversationUpdateType::Complete:
+							case EConversationUpdateType::Started:
 							{
-								// "complete" signals end-of-generation on the frontend.
-								// No C++ action is required.
+								// These event types have no internal-side effects beyond the
+								// OnConversationUpdated broadcast above.
 								break;
 							}
 							case EConversationUpdateType::Unknown:
@@ -719,8 +767,9 @@ namespace UE::AIAssistant
 	{
 		ConversationReadyExecutor.ExecuteWhenReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(),
-			UsingWebApi = MoveTemp(UsingWebApi)]() mutable -> void
+			UsingWebApi = MoveTemp(UsingWebApi)](EExecuteWhenReadyResult Result) mutable -> void
 			{
+				if (Result == EExecuteWhenReadyResult::Cancel) return;
 				auto This = WeakThis.Pin();
 				if (This) (void)This->WithWebApi(MoveTemp(UsingWebApi));
 			});

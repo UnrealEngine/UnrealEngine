@@ -15,27 +15,30 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 {
 	static const FString TestStringWhenWaiting = TEXT("Waiting");
 	static const FString TestStringWhenExecuted = TEXT("Executed");
-	
+	static const FString TestStringWhenCancelled = TEXT("Cancelled");
+
 	FString TestStringCurrent = TestStringWhenWaiting;
 
-	
+
 	FFakeExecuteWhenReady FakeExecuteWhenReady(TestMode);
-	
-	FakeExecuteWhenReady.ExecuteWhenReady([&TestStringCurrent]()
+
+	FakeExecuteWhenReady.ExecuteWhenReady([&TestStringCurrent](EExecuteWhenReadyResult Result)
 		{
-			TestStringCurrent = TestStringWhenExecuted;
+			TestStringCurrent = Result == EExecuteWhenReadyResult::Cancel
+				? TestStringWhenCancelled
+				: TestStringWhenExecuted;
 		});
 
-	FakeExecuteWhenReady.ExecuteWhenReady([]
+	FakeExecuteWhenReady.ExecuteWhenReady([](EExecuteWhenReadyResult /*Result*/)
 		{
 			// Empty function added, to test function count.
 		});
 
-	
+
 	for (int32 I = 0; I <= FakeExecuteWhenReady.FakeStateTransitionCount + 10; I++)
 	{
 		FakeExecuteWhenReady.SetFakeStateCount(I);
-		
+
 		FakeExecuteWhenReady.UpdateExecuteWhenReady();
 
 		if (TestMode == FFakeExecuteWhenReady::ExecuteWhenStateHitsValue)
@@ -45,7 +48,7 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenExecuted);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 0);
 			}
-			else 
+			else
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 2);
@@ -55,10 +58,10 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 		{
 			if (I >= FFakeExecuteWhenReady::FakeStateTransitionCount)
 			{
-				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
+				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenCancelled);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 0);
 			}
-			else 
+			else
 			{
 				AutomationTest.TestEqual("TestString", TestStringCurrent, TestStringWhenWaiting);
 				AutomationTest.TestEqual("DeferredExecutionFunctionCount", FakeExecuteWhenReady.GetNumDeferredExecutionFunctions(), 2);

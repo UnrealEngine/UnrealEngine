@@ -262,13 +262,19 @@ namespace UE::AIAssistant
 		using FWebApplication::OnPendingFileDecision;
 		using FWebApplication::IsConversationCancelled;
 
-		void AddUserMessageToConversation(
+		TFuture<TValueOrError<FConversationId, FString>> AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options) override {
 			AddUserMessageToConversationCalls.Add(Options);
 			if (bCallBaseAddUserMessageToConversation)
 			{
-				FWebApplication::AddUserMessageToConversation(MoveTemp(Options));
+				return FWebApplication::AddUserMessageToConversation(MoveTemp(Options));
 			}
+			// Resolve immediately with the request's ConversationId (or empty) so tests
+			// that disable the base call don't leave TPromises unset.
+			TPromise<TValueOrError<FConversationId, FString>> Promise;
+			Promise.SetValue(MakeValue(
+				Options.ConversationId.Get(FConversationId{})));
+			return Promise.GetFuture();
 		}
 
 		bool ProcessMessage(const FMessage& Message, const FString& ConversationId) override
@@ -1476,16 +1482,25 @@ namespace UE::AIAssistant
 		FWebApplicationWithTracker WebApplicationWithTracker(*this);
 		auto WebApplication = WebApplicationWithTracker.WebApplication;
 
-		WebApplication->AddUserMessageToConversation(CreateUserMessage());
+		// Messages queued before the page begins loading are drained with cancellation
+		// when navigation starts, so the caller's TFuture resolves with an error.
+		TFuture<TValueOrError<FConversationId, FString>> Future =
+			WebApplication->AddUserMessageToConversation(CreateUserMessage());
 
 		if (!WebApplicationWithTracker.EnsureInitialized()) return false;
 
 		auto WebApi = WebApplicationWithTracker.GetWebApi();
 		if (!WebApi) return false;
 
-		(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-			*this, nullptr, TEXT("addMessageToConversation"), *CreateUserMessage().ToJson(false),
-			TEXT("{}"), false);
+		(void)TestEqual(
+			TEXT("NoMessageDispatched"),
+			WebApi->FindExecutedAsyncFunctions(
+				nullptr, TEXT("addMessageToConversation")).Num(), 0);
+		(void)TestTrue(TEXT("FutureResolved"), Future.IsReady());
+		if (Future.IsReady())
+		{
+			(void)TestTrue(TEXT("FutureHasError"), Future.Get().HasError());
+		}
 		return true;
 	}
 
@@ -1737,6 +1752,193 @@ namespace UE::AIAssistant
 					WebApplication->IsConversationCancelled(ConversationId));
 			});
 		});
+
+		Describe(TEXT("when a complete event arrives"), [this]
+		{
+			It(TEXT("should broadcast OnConversationUpdated with the event"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid())) return;
+				int32 FireCount = 0;
+				FConversationUpdateEvent CapturedEvent;
+				FDelegateHandle Handle = WebApplication->OnConversationUpdated.AddLambda(
+					[&FireCount, &CapturedEvent](const FConversationUpdateEvent& Event)
+					{
+						++FireCount;
+						CapturedEvent = Event;
+					});
+				FireConversationUpdateEvent(
+					TEXT("conv-complete"), EConversationUpdateType::Complete);
+				(void)TestEqual(TEXT("FireCount"), FireCount, 1);
+				(void)TestEqual(
+					TEXT("CapturedId"), CapturedEvent.ConversationId.Id,
+					FString(TEXT("conv-complete")));
+				(void)TestTrue(
+					TEXT("CapturedType"),
+					CapturedEvent.UpdateType == EConversationUpdateType::Complete);
+				WebApplication->OnConversationUpdated.Remove(Handle);
+			});
+
+			It(TEXT("should not trigger getConversation"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid())) return;
+				WebApi->ExecutedAsyncFunctions.Empty();
+				FireConversationUpdateEvent(
+					TEXT("conv-complete"), EConversationUpdateType::Complete);
+				(void)TestEqual(
+					TEXT("GetConversationNotCalled"),
+					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("getConversation")).Num(),
+					0);
+			});
+		});
+
+		Describe(TEXT("when a non-complete event arrives"), [this]
+		{
+			It(TEXT("should broadcast OnConversationUpdated with the event"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid())) return;
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid())) return;
+				int32 FireCount = 0;
+				FConversationUpdateEvent CapturedEvent;
+				FDelegateHandle Handle = WebApplication->OnConversationUpdated.AddLambda(
+					[&FireCount, &CapturedEvent](const FConversationUpdateEvent& Event)
+					{
+						++FireCount;
+						CapturedEvent = Event;
+					});
+				FireConversationUpdateEvent(
+					TEXT("conv-other"), EConversationUpdateType::MessagesUpdated);
+				(void)TestEqual(TEXT("FireCount"), FireCount, 1);
+				(void)TestTrue(
+					TEXT("CapturedType"),
+					CapturedEvent.UpdateType == EConversationUpdateType::MessagesUpdated);
+				WebApplication->OnConversationUpdated.Remove(Handle);
+			});
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationFutures,
+		"AI.Assistant.WebApplication.Futures",
+		AIAssistantTest::Flags)
+
+		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
+		TOptional<FSpyWebApplicationWithTracker> WebApplicationWithTracker;
+		TSharedPtr<FSpyWebApplication> WebApplication;
+		TSharedPtr<FFakeWebApi> WebApi;
+	END_DEFINE_SPEC(FAIAssistantWebApplicationFutures)
+
+	void FAIAssistantWebApplicationFutures::Define()
+	{
+		Describe(TEXT("AddUserMessageToConversation"), [this]
+		{
+			BeforeEach([this]
+			{
+				ToolsetRegistry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				WebApplicationWithTracker.Emplace(*this);
+				WebApplication = WebApplicationWithTracker->WebApplication;
+				WebApplication->SetRegistry(ToolsetRegistry);
+				if (!WebApplicationWithTracker->EnsureInitialized()) return;
+				WebApi = WebApplicationWithTracker->GetWebApi();
+				TestTrue(TEXT("HasWebApi"), WebApi.IsValid());
+			});
+
+			AfterEach([this]
+			{
+				WebApi.Reset();
+				WebApplication.Reset();
+				WebApplicationWithTracker.Reset();
+				ToolsetRegistry.Reset();
+			});
+
+			It(TEXT("should resolve with the canonical ID returned by the web API"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid())) return;
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid())) return;
+				TFuture<TValueOrError<FConversationId, FString>> Future =
+					WebApplication->AddUserMessageToConversation(CreateUserMessage());
+				(void)TestFalse(TEXT("NotReadyBeforeFakeCompletion"), Future.IsReady());
+
+				FConversationId CanonicalId = MakeConversationId(TEXT("canonical-abc"));
+				(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+					*this, nullptr, TEXT("addMessageToConversation"),
+					*CreateUserMessage().ToJson(false),
+					*CanonicalId.ToJson(false), false);
+
+				if (!TestTrue(TEXT("ReadyAfterFakeCompletion"), Future.IsReady())) return;
+				const TValueOrError<FConversationId, FString>& Result = Future.Get();
+				if (!TestTrue(TEXT("HasValue"), Result.HasValue())) return;
+				(void)TestEqual(
+					TEXT("CanonicalId"), Result.GetValue().Id, FString(TEXT("canonical-abc")));
+			});
+		});
+
+		Describe(TEXT("AddUserMessageToConversation before load"), [this]
+		{
+			It(TEXT("should resolve with an error when shut down before the deferred lambda runs"),
+				[this]
+			{
+				auto LocalRegistry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				TFuture<TValueOrError<FConversationId, FString>> Future;
+				{
+					FSpyWebApplicationWithTracker Local(*this);
+					Local.WebApplication->SetRegistry(LocalRegistry);
+					Future = Local.WebApplication->AddUserMessageToConversation(
+						CreateUserMessage());
+					(void)TestFalse(TEXT("NotReadyBeforeShutdown"), Future.IsReady());
+				}
+				if (!TestTrue(TEXT("ReadyAfterShutdown"), Future.IsReady())) return;
+				const TValueOrError<FConversationId, FString>& Result = Future.Get();
+				(void)TestTrue(TEXT("HasError"), Result.HasError());
+			});
+		});
+
+		Describe(TEXT("GetConversation"), [this]
+		{
+			BeforeEach([this]
+			{
+				ToolsetRegistry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				WebApplicationWithTracker.Emplace(*this);
+				WebApplication = WebApplicationWithTracker->WebApplication;
+				WebApplication->SetRegistry(ToolsetRegistry);
+				if (!WebApplicationWithTracker->EnsureInitialized()) return;
+				WebApi = WebApplicationWithTracker->GetWebApi();
+				TestTrue(TEXT("HasWebApi"), WebApi.IsValid());
+			});
+
+			AfterEach([this]
+			{
+				WebApi.Reset();
+				WebApplication.Reset();
+				WebApplicationWithTracker.Reset();
+				ToolsetRegistry.Reset();
+			});
+
+			It(TEXT("should resolve with the conversation returned by the web API"), [this]
+			{
+				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid())) return;
+				if (!TestTrue(TEXT("HasWebApplication"), WebApplication.IsValid())) return;
+				FConversationId Id = MakeConversationId(TEXT("conv-get"));
+				FConversation Conversation;
+				Conversation.Descriptor.ConversationId.Emplace(Id);
+
+				TFuture<TValueOrError<FConversation, FString>> Future =
+					WebApplication->GetConversation(Id);
+				(void)TestFalse(TEXT("NotReadyBeforeFakeCompletion"), Future.IsReady());
+
+				(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+					*this, nullptr, TEXT("getConversation"), *Id.ToJson(false),
+					*Conversation.ToJson(false), false);
+
+				if (!TestTrue(TEXT("ReadyAfterFakeCompletion"), Future.IsReady())) return;
+				const TValueOrError<FConversation, FString>& Result = Future.Get();
+				if (!TestTrue(TEXT("HasValue"), Result.HasValue())) return;
+				const TOptional<FConversationId>& ResultId =
+					Result.GetValue().Descriptor.ConversationId;
+				if (!TestTrue(TEXT("HasConversationId"), ResultId.IsSet())) return;
+				(void)TestEqual(TEXT("Id"), ResultId->Id, FString(TEXT("conv-get")));
+			});
+		});
+
 	}
 
 // -------------------------------------------------------------------------

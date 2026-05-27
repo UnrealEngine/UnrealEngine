@@ -24,10 +24,14 @@ public:
 	using FWebApplication::ProcessMessage;
 	using FWebApplication::OnStopGenerating;
 
-	void AddUserMessageToConversation(
+	TFuture<TValueOrError<FConversationId, FString>> AddUserMessageToConversation(
 		FAddMessageToConversationOptions&& Options) override
 	{
+		FConversationId Id = Options.ConversationId.Get(FConversationId{});
 		AddMessageCalls.Add(MoveTemp(Options));
+		TPromise<TValueOrError<FConversationId, FString>> Promise;
+		Promise.SetValue(MakeValue(MoveTemp(Id)));
+		return Promise.GetFuture();
 	}
 
 	TFuture<TValueOrError<void, FString>> ProcessToolCallContent(

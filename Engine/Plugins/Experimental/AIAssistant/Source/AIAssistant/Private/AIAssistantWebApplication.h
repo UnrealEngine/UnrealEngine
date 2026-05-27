@@ -4,6 +4,7 @@
 
 #include <atomic>
 
+#include "Async/Future.h"
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Containers/Set.h"
@@ -58,11 +59,24 @@ namespace UE::AIAssistant
 		FWebApplication(FWebApplication&&) = delete;
 		FWebApplication& operator=(FWebApplication&&) = delete;
 
+		using FOnConversationUpdated = TMulticastDelegate<void(const FConversationUpdateEvent&)>;
+
+		// Fires on the game thread for each conversation update event received from the
+		// frontend (e.g. Started, MessagesUpdated, Complete, Stopped). Mirrors the JavaScript
+		// onConversationUpdate callback. Bind and unbind on the game thread.
+		FOnConversationUpdated OnConversationUpdated;
+
 		// Create a new conversation.
 		void CreateConversation();
 
+		// Retrieve the conversation with the given ID as a parsed FConversation.
+		// If ConversationId is unset, the active conversation is used.
+		virtual TFuture<TValueOrError<FConversation, FString>> GetConversation(
+			const TOptional<FConversationId>& ConversationId = TOptional<FConversationId>());
+
 		// Add a user message to the existing conversation.
-		virtual void AddUserMessageToConversation(
+		// Returned future resolves with the canonical conversation ID the message was added to.
+		virtual TFuture<TValueOrError<FConversationId, FString>> AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options);
 
 		// Add pending files modified by tool calls to the conversation.
@@ -125,11 +139,32 @@ namespace UE::AIAssistant
 
 		// Ensure the web API is initialized and get a reference to it if possible.
 		// Returns true if the function was executed, false if the web API was not available.
-		// 
+		//
 		// NOTE: The provided reference to the web API is only valid within the current stack
 		// frame. If the web API needs to be accessed later (e.g in a future continuation) it
 		// should be requested again using this method.
 		bool WithWebApi(TFunction<void(FWebApi&)>&& UsingWebApi);
+
+		/**
+		 * Invoke UsingWebApi with the WebApi when available; otherwise resolve Promise with a
+		 * shutdown error. This wraps the common pattern of returning a TFuture-backed result
+		 * that must fail cleanly when the application is not loaded.
+		 * @param Promise Promise to fail with a shutdown error if the WebApi is unavailable.
+		 * @param UsingWebApi Callable invoked with the WebApi reference if available.
+		 */
+		template<typename T>
+		void WithWebApiOrFailPromise(
+			const TSharedRef<TPromise<TValueOrError<T, FString>>>& Promise,
+			TFunction<void(FWebApi&)>&& UsingWebApi)
+		{
+			if (!WithWebApi(MoveTemp(UsingWebApi)))
+			{
+				Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+			}
+		}
+
+		// Error message used when an operation fails because the web API is unavailable.
+		static const FString WebApplicationShutDownMessage;
 
 		// Use the web API when the conversation is ready.
 		// IMPORTANT: See caveats in WithWebApi() documentation.

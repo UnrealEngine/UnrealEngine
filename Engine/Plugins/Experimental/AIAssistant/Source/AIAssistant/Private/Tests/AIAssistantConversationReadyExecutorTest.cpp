@@ -52,7 +52,11 @@ bool FAIAssistantConversationReadyExecutorExecuteOnConstructionTest::RunTest(
 		ConversationReadyExecutor.IsAgentEnvironmentConfigured());
 
 	bool bExecuted = false;
-	ConversationReadyExecutor.ExecuteWhenReady([&bExecuted]() -> void { bExecuted = true; });
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&bExecuted](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) bExecuted = true;
+		});
 	(void)TestFalse(TEXT("Not configured on construction"), bExecuted);
 
 	ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
@@ -75,21 +79,37 @@ bool FAIAssistantConversationReadyExecutorExecuteAfterResetTest::RunTest(
 	(void)ConversationReadyExecutor.SetCreatingConversation(true);
 
 	int ExecutedCount = 0;
-	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedCount]() -> void { ++ExecutedCount; });
-	// Should not execute anything.
+	bool bCancelledOnReset = false;
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&ExecutedCount, &bCancelledOnReset](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Cancel) bCancelledOnReset = true;
+			else ++ExecutedCount;
+		});
+	// Reset should drain the queue and fire each callable's cancellation channel
+	// so captured promises can resolve with an error.
 	ConversationReadyExecutor.Reset();
 	(void)TestEqual(TEXT("NothingExecuted"), ExecutedCount, 0);
+	(void)TestTrue(TEXT("CancellationFiredOnReset"), bCancelledOnReset);
 
 	// Creating a new conversation flushes enqueued executions.
 	(void)TestFalse(TEXT("WasReset"), ConversationReadyExecutor.SetCreatingConversation(true));
-	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedCount]() -> void { ++ExecutedCount; });
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&ExecutedCount](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) ++ExecutedCount;
+		});
 	// Notification should execute the enqueued operation.
 	(void)ConversationReadyExecutor.SetCreatingConversation(false);
 	ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
 	(void)TestEqual(TEXT("ExecutedOnce"), ExecutedCount, 1);
 
 	// Should execute anything else now we've notified that the conversation is ready.
-	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedCount]() -> void { ++ExecutedCount; });
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&ExecutedCount](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) ++ExecutedCount;
+		});
 	(void)TestEqual(TEXT("ExecutedTwice"), ExecutedCount, 2);
 	return true;
 }
@@ -106,7 +126,11 @@ bool FAIAssistantConversationReadyExecutorExecuteAfterConversationCreatedTest::R
 	ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
 	(void)ConversationReadyExecutor.SetCreatingConversation(true);
 	bool bExecuted = false;
-	ConversationReadyExecutor.ExecuteWhenReady([&bExecuted]() -> void { bExecuted = true; });
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&bExecuted](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) bExecuted = true;
+		});
 	(void)TestFalse(TEXT("Not executed while creating conversation"), bExecuted);
 
 	(void)ConversationReadyExecutor.SetCreatingConversation(false);
@@ -127,9 +151,21 @@ bool FAIAssistantConversationReadyExecutorOnlyExecuteLastAfterConversationCreate
 	ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
 	(void)ConversationReadyExecutor.SetCreatingConversation(true);
 	int ExecutedItem = 0;
-	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedItem]() -> void { ExecutedItem = 1; });
-	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedItem]() -> void { ExecutedItem = 2; });
-	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedItem]() -> void { ExecutedItem = 3; });
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&ExecutedItem](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) ExecutedItem = 1;
+		});
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&ExecutedItem](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) ExecutedItem = 2;
+		});
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&ExecutedItem](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) ExecutedItem = 3;
+		});
 	(void)TestEqual(TEXT("Not executed while creating conversation"), ExecutedItem, 0);
 
 	(void)ConversationReadyExecutor.SetCreatingConversation(false);
@@ -156,8 +192,13 @@ bool FAIAssistantConversationReadyExecutorDelegateReadyStateTest::RunTest(
 
 	const FString LastExecutionNothing = TEXT("Nothing");
 	FString LastExecution = LastExecutionNothing;
+	bool bFirstCancelled = false;
 	ConversationReadyExecutor.ExecuteWhenReady(
-		[&LastExecution]() -> void { LastExecution = TEXT("First"); });
+		[&LastExecution, &bFirstCancelled](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Cancel) bFirstCancelled = true;
+			else LastExecution = TEXT("First");
+		});
 	(void)TestEqual(TEXT("Should wait on the delegate"), LastExecution, LastExecutionNothing);
 
 	ExecuteWhenReadyState = FExecuteWhenReady::EExecuteWhenReadyState::Reject;
@@ -165,13 +206,15 @@ bool FAIAssistantConversationReadyExecutorDelegateReadyStateTest::RunTest(
 	(void)TestEqual(
 		TEXT("Pending execution should be cleared from the queue."),
 		LastExecution, LastExecutionNothing);
+	(void)TestTrue(
+		TEXT("Reject should fire the cancellation channel."), bFirstCancelled);
 
 	ExecuteWhenReadyState = FExecuteWhenReady::EExecuteWhenReadyState::Execute;
 	const FString LastExecutionLast = TEXT("Nothing");
 	ConversationReadyExecutor.ExecuteWhenReady(
-		[&LastExecution, &LastExecutionLast]() -> void
+		[&LastExecution, &LastExecutionLast](EExecuteWhenReadyResult Result) -> void
 		{
-			LastExecution = LastExecutionLast;
+			if (Result == EExecuteWhenReadyResult::Execute) LastExecution = LastExecutionLast;
 		});
 	(void)TestEqual(
 		TEXT("Only the most recent function should be executed."),
@@ -197,7 +240,11 @@ bool FAIAssistantConversationReadyExecutorNotifyAgentEnvironmentReconfiguringTes
 
 	// executor should block when agent is not configured
 	bool bExecuted = false;
-	ConversationReadyExecutor.ExecuteWhenReady([&bExecuted]() -> void { bExecuted = true; });
+	ConversationReadyExecutor.ExecuteWhenReady(
+		[&bExecuted](EExecuteWhenReadyResult Result) -> void
+		{
+			if (Result == EExecuteWhenReadyResult::Execute) bExecuted = true;
+		});
 	(void)TestFalse(TEXT("NotExecutedWhileReconfiguring"), bExecuted);
 
 	// executor should unblock when agent is configured
