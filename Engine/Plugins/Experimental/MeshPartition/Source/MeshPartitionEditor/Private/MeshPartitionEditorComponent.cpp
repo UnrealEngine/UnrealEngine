@@ -740,7 +740,7 @@ AActor* UMeshPartitionEditorComponent::SpawnBaseModifier(FDynamicMesh3&& InMesh,
 
 	if (bRegisterModifier)
 	{
-		CurrentModifiers.Emplace(MeshProvider);
+		OnModifierAssigned();
 	}
 
 	return NewActor;
