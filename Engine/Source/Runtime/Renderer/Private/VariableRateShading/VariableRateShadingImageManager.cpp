@@ -323,7 +323,7 @@ void FVariableRateShadingImageManager::ReleaseRHI()
 bool FVariableRateShadingImageManager::IsPipelineVRSEnabled() const
 {
 	// This GRHI should be forced to false in DynamicRHI::Init() if r.VRS.Support=0 or bSupportsVariableRateShading=false in the platform's DDPI
-	return GRHISupportsPipelineVariableRateShading && CVarEnableVRS.GetValueOnRenderThread() != 0;
+	return GRHISupportsPipelineVariableRateShading && CVarEnableVRS.GetValueOnAnyThread() != 0;
 }
 
 bool FVariableRateShadingImageManager::IsAttachmentVRSEnabled() const
