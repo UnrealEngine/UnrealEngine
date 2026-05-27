@@ -18,8 +18,10 @@ namespace EpicGames.IoStore
 			DuplicateOffset = metaDataObject["duplicateoffset"].AsInt64();
 			Size = metaDataObject["size"].AsInt64();
 			Flags = (BulkDataFlags)metaDataObject["flags"].AsUInt32();
+			OwningClass = metaDataObject["owner"].AsString();
 		}
 
+		// Basic payload meta data
 		private IoChunkId ChunkId;
 
 		private long Offset = 0;
@@ -29,5 +31,8 @@ namespace EpicGames.IoStore
 		private long Size = 0;
 
 		private BulkDataFlags Flags = BulkDataFlags.None;
+
+		// Additional meta data
+		private string OwningClass;
 	}
 }
