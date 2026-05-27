@@ -116,22 +116,6 @@ namespace UE::VersePathRegistry
 {
 const FPathHandle FPathHandle::Null = { 0, 0 };
 
-const TCHAR* LexToString(EVerseAccessSpecifier Access)
-{
-	static_assert((int32)EVerseAccessSpecifier::Count == 7, "Missing handling of an EVerseAccessSpecifier value");
-	switch (Access)
-	{
-		case EVerseAccessSpecifier::Unspecified: return TEXT("Unspecified");
-		case EVerseAccessSpecifier::EpicInternal: return TEXT("EpicInternal");
-		case EVerseAccessSpecifier::Scoped: return TEXT("Scoped");
-		case EVerseAccessSpecifier::Private: return TEXT("Private");
-		case EVerseAccessSpecifier::Protected: return TEXT("Protected");
-		case EVerseAccessSpecifier::Internal: return TEXT("Internal");
-		case EVerseAccessSpecifier::Public: return TEXT("Public");
-	}
-	return TEXT("<Invalid>");
-}
-	
 const TCHAR* LexToString(EPathKind Kind)
 {
 	static_assert((int32)EPathKind::Count == 7, "Missing handling of an EPathKind value");
@@ -306,7 +290,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 
 	const auto GetAccessLevel = [this](EAccessType AccessType, const FPathData& PathData, const TArray<FPathHandle>*& OutScopeAccessPaths)
 		{
-			EVerseAccessSpecifier AccessLevel;
+			EVerseAccessLevel AccessLevel;
 			if (AccessType == EAccessType::Construct && PathData.Kind == EPathKind::Class)
 			{
 				AccessLevel = PathData.ConstructorAccess;
@@ -327,19 +311,19 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 		};
 
 	const TArray<FPathHandle>* ScopeAccessPaths = nullptr;
-	const EVerseAccessSpecifier AccessLevel = GetAccessLevel(AccessType, TargetData, ScopeAccessPaths);
+	const EVerseAccessLevel AccessLevel = GetAccessLevel(AccessType, TargetData, ScopeAccessPaths);
 
 	// Do access resolution logic. See CScope::CanAccess
 	switch (AccessLevel)
 	{
-		case EVerseAccessSpecifier::Public:
+		case EVerseAccessLevel::Public:
 		{
 			// Access is permitted anywhere
 			// This case is present to be complete for switch
 			return true;
 		}
-		case EVerseAccessSpecifier::Scoped:
-		case EVerseAccessSpecifier::Internal:
+		case EVerseAccessLevel::Scoped:
+		case EVerseAccessLevel::Internal:
 		{
 			// for both internal and scoped, we may need to do some work to see if any parent scopes are scoped
 			const uint32 ReferenceSiteModuleIndex = GetModuleNoLock(ContextIndex);
@@ -355,9 +339,9 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 				return true;
 			}
 
-			auto HasScopedAccess = [this, ReferenceSiteModuleIndex](const EVerseAccessSpecifier AccessLevel, const TArray<FPathHandle>* ScopeAccessPaths)
+			auto HasScopedAccess = [this, ReferenceSiteModuleIndex](const EVerseAccessLevel AccessLevel, const TArray<FPathHandle>* ScopeAccessPaths)
 				{
-					if (AccessLevel != EVerseAccessSpecifier::Scoped)
+					if (AccessLevel != EVerseAccessLevel::Scoped)
 					{
 						return false;
 					}
@@ -389,7 +373,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			{
 				const FPathData& ParentData = PathDatas[ParentHandle.Index];
 				const TArray<FPathHandle>* ParentScopeAccessPaths = nullptr;
-				const EVerseAccessSpecifier ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
+				const EVerseAccessLevel ParentAccessLevel = GetAccessLevel(AccessType, ParentData, ParentScopeAccessPaths);
 				if (HasScopedAccess(ParentAccessLevel, ParentScopeAccessPaths))
 				{
 					return true;
@@ -398,7 +382,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			}
 			return false;
 		}
-		case EVerseAccessSpecifier::Protected:
+		case EVerseAccessLevel::Protected:
 		{
 			const uint32 ContextClassOrInterfaceIndex = GetScopeClassOrInterfaceNoLock(ContextIndex);
 			if (!ContextClassOrInterfaceIndex)
@@ -435,7 +419,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			}
 			return false;
 		}
-		case EVerseAccessSpecifier::Private:
+		case EVerseAccessLevel::Private:
 		{
 			const uint32 ContextClassOrInterfaceIndex = GetScopeClassOrInterfaceNoLock(ContextIndex);
 			if (!ContextClassOrInterfaceIndex)
@@ -451,7 +435,7 @@ bool FVersePathRegistry::CanAccessNoLock(const uint32 ContextIndex, const uint32
 			// Must be in same class or interface
 			return ContextClassOrInterfaceIndex == TargetClassOrInterfaceIndex;
 		}
-		case EVerseAccessSpecifier::EpicInternal:
+		case EVerseAccessLevel::EpicInternal:
 		{
 			// Todo: Will check if the target is under a few fixed epic owned modules
 			return false;
@@ -1190,9 +1174,9 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 		};
 	auto AppendAccess = [this](TStringBuilderBase<TCHAR>& Builder, const FPathData& PathData) 
 		{
-			if (PathData.ReadAccess != EVerseAccessSpecifier::Scoped)
+			if (PathData.ReadAccess != EVerseAccessLevel::Scoped)
 			{
-				Builder.Appendf(TEXT("ReadAccess: %s"), LexToString(PathData.ReadAccess));
+				Builder.Appendf(TEXT("ReadAccess: %s"), *LexToString(PathData.ReadAccess));
 			}
 			else
 			{
@@ -1209,9 +1193,9 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			if (PathData.IsVar())
 			{
 				Builder.Append(TEXT(", "));
-				if (PathData.WriteAccess != EVerseAccessSpecifier::Scoped)
+				if (PathData.WriteAccess != EVerseAccessLevel::Scoped)
 				{
-					Builder.Appendf(TEXT("WriteAccess: %s"), LexToString(PathData.WriteAccess));
+					Builder.Appendf(TEXT("WriteAccess: %s"), *LexToString(PathData.WriteAccess));
 				}
 				else
 				{
@@ -1228,9 +1212,9 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 			else if (PathData.Kind == EPathKind::Class)
 			{
 				Builder.Append(TEXT(", "));
-				if (PathData.ConstructorAccess != EVerseAccessSpecifier::Scoped)
+				if (PathData.ConstructorAccess != EVerseAccessLevel::Scoped)
 				{
-					Builder.Appendf(TEXT("ConstructorAccess: %s"), LexToString(PathData.ConstructorAccess));
+					Builder.Appendf(TEXT("ConstructorAccess: %s"), *LexToString(PathData.ConstructorAccess));
 				}
 				else
 				{

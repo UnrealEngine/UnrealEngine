@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 #include "VerseVM/VVMVerseConstraints.h"
 
 #include "VVMVersePropertyMetadata.generated.h"
@@ -17,6 +17,10 @@ struct FVersePropertyMetadata
 
 	UPROPERTY()
 	FVerseDoubleConstraints DoubleConstraints;
+
+	// Verse access specifier declared on the field that owns this property.
+	UPROPERTY()
+	FVerseAccessSpecifier AccessSpecifier;
 
 	// Only populated in BPVM
 	UPROPERTY()

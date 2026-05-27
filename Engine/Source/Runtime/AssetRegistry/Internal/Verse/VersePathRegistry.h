@@ -3,7 +3,6 @@
 
 // Experimental - DO NOT USE
 
-#include "AssetRegistry/VerseAccessSpecifier.h"
 #include "AutoRTFM/Defines.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -15,6 +14,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/Function.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
 
@@ -26,8 +26,6 @@ class FVersePathRegistryTestsBase;
 namespace UE::VersePathRegistry
 {
 class FRegistryBuilder;
-	
-ASSETREGISTRY_API const TCHAR* LexToString(EVerseAccessSpecifier Access);
 
 enum class UE_INTERNAL EPathKind : uint8
 {
@@ -98,9 +96,9 @@ struct UE_INTERNAL FPathData
 		FPathHandle TypeAliasTarget;
 	};
 	EPathKind Kind = EPathKind::Unknown;
-	EVerseAccessSpecifier ReadAccess = EVerseAccessSpecifier::Private;
-	EVerseAccessSpecifier WriteAccess = EVerseAccessSpecifier::Private;
-	EVerseAccessSpecifier ConstructorAccess = EVerseAccessSpecifier::Private;
+	EVerseAccessLevel ReadAccess = EVerseAccessLevel::Private;
+	EVerseAccessLevel WriteAccess = EVerseAccessLevel::Private;
+	EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Private;
 	EFlags Flags = EFlags::None;
 
 	[[nodiscard]] bool IsVar() const;
@@ -375,9 +373,9 @@ public:
 		FString Path;
 		FString Parent;
 		EPathKind Kind = EPathKind::Unknown;
-		EVerseAccessSpecifier ReadAccess = EVerseAccessSpecifier::Private;
-		EVerseAccessSpecifier WriteAccess = EVerseAccessSpecifier::Private;
-		EVerseAccessSpecifier ConstructorAccess = EVerseAccessSpecifier::Private;
+		EVerseAccessLevel ReadAccess = EVerseAccessLevel::Private;
+		EVerseAccessLevel WriteAccess = EVerseAccessLevel::Private;
+		EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Private;
 		TArray<FString> ReadScopeAccessPaths;
 		TArray<FString> WriteScopeAccessPaths;
 		TArray<FString> ConstructorScopeAccessPaths;

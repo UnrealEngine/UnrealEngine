@@ -4,6 +4,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "Misc/Optional.h"
+#include "VerseVM/VVMVersePropertyMetadata.h"
 
 namespace Verse
 {
@@ -31,7 +32,7 @@ public:
 
 	COREUOBJECT_API virtual FString GetName() const;
 
-	COREUOBJECT_API virtual TOptional<FString> ToString() const = 0;
+	virtual TOptional<FString> ToString() const = 0;
 
 	EAttributeValueType Type;
 };
@@ -168,11 +169,12 @@ struct FDataDefinition
 		Variable,
 	};
 
-	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay, bool bInHasNativeRepresentation)
+	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay, bool bInHasNativeRepresentation, FVerseAccessSpecifier InAccessSpecifier)
 		: UeProperty(InProperty)
 		, Kind(InKind)
 		, bIsAccessibleFromEngineGameplay(bInIsAccessibleFromEngineGameplay)
 		, bHasNativeRepresentation(bInHasNativeRepresentation)
+		, AccessSpecifier(MoveTemp(InAccessSpecifier))
 	{
 	}
 
@@ -183,6 +185,9 @@ struct FDataDefinition
 
 	uint8 bIsAccessibleFromEngineGameplay : 1;
 	uint8 bHasNativeRepresentation : 1;
+
+	/** Verse access specifier declared on this field. */
+	FVerseAccessSpecifier AccessSpecifier;
 };
 
 /**

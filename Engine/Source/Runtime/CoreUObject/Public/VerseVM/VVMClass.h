@@ -14,6 +14,7 @@
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 class UObject;
 class UVerseClass;
@@ -68,6 +69,24 @@ enum class EArchetypeEntryFlags : uint8
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 
+/// VM-side access specifier: bundles an access level with optional scope paths (one per scoped-access scope).
+struct VAccessSpecifier : VCell
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	AUTORTFM_DISABLE COREUOBJECT_API static VAccessSpecifier& New(FAllocationContext Context, EVerseAccessLevel InKind, VArray* InScopePaths = nullptr);
+
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VAccessSpecifier*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+
+	EVerseAccessLevel Kind = EVerseAccessLevel::Public;
+	TWriteBarrier<VArray> ScopePaths;
+
+private:
+	AUTORTFM_DISABLE VAccessSpecifier(FAllocationContext Context, EVerseAccessLevel InKind, VArray* InScopePaths);
+};
+
 /// Represents the sequence of fields in a class body, a constructor function or an archetype instantiation.
 struct VArchetype : VCell
 {
@@ -95,6 +114,9 @@ struct VArchetype : VCell
 		COREUOBJECT_API bool IsMethod() const;
 
 		TWriteBarrier<VUniqueString> Name;
+
+		/// Verse access level declared on this field, plus scope paths for scoped access. Null means default (Public).
+		TWriteBarrier<VAccessSpecifier> Access;
 
 		/// For data members, the declared type.
 		TWriteBarrier<VValue> Type;

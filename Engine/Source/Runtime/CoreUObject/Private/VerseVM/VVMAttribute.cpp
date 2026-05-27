@@ -2,6 +2,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMAttribute.h"
+#include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
@@ -164,7 +165,21 @@ void FClassEntryAttributeElement::Apply(FAllocationContext Context, VValue Attri
 	const bool bIsAccessibleFromEngineGameplay = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::AccessibleFromEngineGameplay);
 	const bool bHasNativeRepresentation = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::NativeRepresentation);
 
-	FDataDefinition VerseDefinition(UeProperty, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation);
+	FVerseAccessSpecifier AccessSpec;
+	if (VAccessSpecifier* Spec = Entry.Access.Get())
+	{
+		AccessSpec.Kind = Spec->Kind;
+		if (VArray* ScopeArray = Spec->ScopePaths.Get())
+		{
+			AccessSpec.ScopeModulePaths.Reserve(static_cast<int32>(ScopeArray->Num()));
+			for (uint32 ScopeIdx = 0; ScopeIdx < ScopeArray->Num(); ++ScopeIdx)
+			{
+				const FUtf8StringView StrView = ScopeArray->GetValue(ScopeIdx).StaticCast<VUniqueString>().AsStringView();
+				AccessSpec.ScopeModulePaths.Add(FString(StringCast<TCHAR>(StrView.GetData(), StrView.Len()).Get()));
+			}
+		}
+	}
+	FDataDefinition VerseDefinition(UeProperty, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation, AccessSpec);
 	InvokeAttributeHandler(Context, AttributeValue, OutErrors, VerseDefinition);
 }
 

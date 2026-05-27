@@ -24,6 +24,7 @@
 #include "VerseVM/VVMVerseClassFlags.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMVerseStruct.h"
+#include "VerseVM/VVMVerseSubobjectBase.h"
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
@@ -1414,7 +1415,8 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 	for (FProperty* Property = RefLink; Property; Property = Property->NextRef)
 	{
 		FProperty* FieldProperty = nullptr;
-		if (UVerseClass* VerseClass = Property->GetOwner<UVerseClass>())
+		UVerseClass* VerseClass = Property->GetOwner<UVerseClass>();
+		if (VerseClass)
 		{
 			if (TFieldPath<FProperty>* Value = VerseClass->VerseFields.Find(Property))
 			{
@@ -1491,6 +1493,14 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 							// Inserting at 0 because the RefLink are in reverse order of declaration.
 							ArrayHelper.InsertValues(0);
 							InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(0), Object);
+
+							if (const FVersePropertyMetadata* Meta = VerseClass->PropertyMetadata.Find(Property))
+							{
+								if (UBaseVerseSubobject* SubObj = Cast<UBaseVerseSubobject>(Object))
+								{
+									UE::AccessSpecifier::SetOwningFieldAccessSpecifier(SubObj, Meta->AccessSpecifier);
+								}
+							}
 						}
 						else
 						{

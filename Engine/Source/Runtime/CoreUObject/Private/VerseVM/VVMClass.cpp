@@ -54,10 +54,46 @@
 namespace Verse
 {
 
+DEFINE_DERIVED_VCPPCLASSINFO(VAccessSpecifier);
+TGlobalTrivialEmergentTypePtr<&VAccessSpecifier::StaticCppClassInfo> VAccessSpecifier::GlobalTrivialEmergentType;
+
+template <typename TVisitor>
+void VAccessSpecifier::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(ScopePaths, TEXT("ScopePaths"));
+}
+
+VAccessSpecifier::VAccessSpecifier(FAllocationContext Context, EVerseAccessLevel InKind, VArray* InScopePaths)
+	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+	, Kind(InKind)
+{
+	ScopePaths.Set(Context, InScopePaths);
+}
+
+VAccessSpecifier& VAccessSpecifier::New(FAllocationContext Context, EVerseAccessLevel InKind, VArray* InScopePaths)
+{
+	return *new (Context.AllocateFastCell(sizeof(VAccessSpecifier))) VAccessSpecifier(Context, InKind, InScopePaths);
+}
+
+void VAccessSpecifier::SerializeLayout(FAllocationContext Context, VAccessSpecifier*& This, FStructuredArchiveVisitor& Visitor)
+{
+	if (Visitor.IsLoading())
+	{
+		This = &New(Context, EVerseAccessLevel::Public);
+	}
+}
+
+void VAccessSpecifier::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EVerseAccessLevel>&>(Kind), TEXT("Kind"));
+	Visitor.Visit(ScopePaths, TEXT("ScopePaths"));
+}
+
 template <typename TVisitor>
 void Visit(TVisitor& Visitor, VArchetype::VEntry& Entry)
 {
 	Visitor.Visit(Entry.Name, TEXT("Name"));
+	Visitor.Visit(Entry.Access, TEXT("Access"));
 	Visitor.Visit(Entry.Type, TEXT("Type"));
 	Visitor.Visit(Entry.Value, TEXT("Value"));
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EArchetypeEntryFlags>&>(Entry.Flags), TEXT("Flags"));
