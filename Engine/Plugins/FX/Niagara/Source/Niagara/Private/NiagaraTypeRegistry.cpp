@@ -328,14 +328,57 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 				{
 					const FNiagaraTypeDefinition& OldType = *RegisteredTypes[NewType.RegisteredTypeDefIndex]; 
 					bNeedsRegistration = !OldType.IsValid();
-					checkf(bNeedsRegistration || (NewType == OldType),
-						TEXT("bNeedsRegistration: %d, NewType: %s, OldType: %s NewTypeHash: %x OldTypeHash: %x"), 
-						bNeedsRegistration, 
-						*NewType.GetNameText().ToString(),
-						*OldType.GetNameText().ToString(),
-						TypeHash,
-						GetTypeHash(OldType)
-					);
+
+#if DO_CHECK
+					if (!bNeedsRegistration && (NewType != OldType))
+					{
+						auto BuildTypeHashString = [](const FNiagaraTypeDefinition& TypeDef) -> FString
+						{
+							TStringBuilder<256> Builder;
+							Builder.Appendf(TEXT("PathNameHash:%x UnderlyingType:%x Flags: %x"),
+								TypeDef.UnderlyingTypePathNameHash, TypeDef.UnderlyingType, TypeDef.Flags);
+
+							if (TypeDef.ClassStructOrEnum)
+							{
+								uint32 PathNameHash = INDEX_NONE;
+
+								Builder << TEXT(" {");
+
+								const UObject* Parent = TypeDef.ClassStructOrEnum;
+								do
+								{
+									if (PathNameHash != INDEX_NONE)
+									{
+										PathNameHash = HashCombineFast(PathNameHash, GetTypeHash(Parent->GetFName()));
+									}
+									else
+									{
+										PathNameHash = GetTypeHash(Parent->GetFName());
+									}
+
+									Builder.Appendf(TEXT("(%s,%x)"), *Parent->GetName(), GetTypeHash(Parent->GetFName()));
+									Parent = Parent->GetOuter();
+								} while (Parent);
+								Builder << TEXT("}");
+
+								Builder.Appendf(TEXT(" OnTheFlyPathNameHash:%x"), PathNameHash);
+							}
+
+							return Builder.ToString();
+						};
+
+						const FString ExsitingHashString = BuildTypeHashString(OldType);
+						const FString RequestedHashString = BuildTypeHashString(NewType);
+
+						checkf(bNeedsRegistration || (NewType == OldType), TEXT("FNiagaraTypeRegistry::RegisterTypeInternal failed (bNeedsRegistration: %d, types equal: %d).  ExistingType[%s] ExistingHash[%s] RequestedType[%s] RequestedHash[%s]"),
+							bNeedsRegistration,
+							NewType == OldType,
+							*OldType.GetNameText().ToString(),
+							*ExsitingHashString,
+							*NewType.GetNameText().ToString(),
+							*RequestedHashString);
+					}
+#endif
 				}
 			}
 
