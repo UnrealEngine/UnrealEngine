@@ -1714,8 +1714,10 @@ static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FMod
 
 	// Apply per-output precision settings.  This is OR'd into PrecisionFlags rather than written exclusively, so mixed
 	// Full/Half markup (due to varying upstream markup, or reference from multiple outputs with different precision) follows
-	// the precision analysis standard rules (Full wins on conflict).
-	if (Arg.IsValid() && Property < MP_MaterialAttributes)
+	// the precision analysis standard rules (Full wins on conflict).  Don't apply to Uniforms (constants or preshaders) --
+	// constants aren't affected by precision markup, and precision shouldn't propagate backwards onto Uniforms, as their
+	// precision is controlled by the EMaterialFloatPrecisionMode setting.
+	if (Arg.IsValid() && !Arg->HasFlags(MIR::EValueFlags::Uniform) && Property < MP_MaterialAttributes)
 	{
 		if (const FMaterialAggregateAttribute* AttrInfo = MaterialAttributesAggregate::GetAttribute(Property))
 		{
