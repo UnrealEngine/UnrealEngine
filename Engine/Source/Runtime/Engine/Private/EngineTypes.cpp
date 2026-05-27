@@ -126,12 +126,9 @@ bool FSoftComponentReference::SerializeFromMismatchedTag(const FPropertyTag& Tag
 	{
 		FComponentReference Reference;
 		FComponentReference::StaticStruct()->SerializeItem(Slot, &Reference, nullptr);
-		if (Reference.OtherActor.IsValid())
-		{
-			OtherActor = Reference.OtherActor.Get();
-			ComponentProperty = Reference.ComponentProperty;
-			PathToComponent = Reference.PathToComponent;
-		}
+		OtherActor = Reference.OtherActor.Get();
+		ComponentProperty = Reference.ComponentProperty;
+		PathToComponent = Reference.PathToComponent;
 		return true;
 	}
 

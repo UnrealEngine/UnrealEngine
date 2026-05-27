@@ -777,12 +777,10 @@ void UClusterUnionComponent::OnCreatePhysicsState()
 	{
 		for (const FComponentReference& ComponentReference : ClusteredComponentsReferences)
 		{
-			if (!ComponentReference.OtherActor.IsValid())
+			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ComponentReference.GetComponent(GetOwner())))
 			{
-				continue;
+				AddComponentToCluster(PrimitiveComponent, {});
 			}
-
-			AddComponentToCluster(Cast<UPrimitiveComponent>(ComponentReference.GetComponent(ComponentReference.OtherActor.Get())), {});
 		}
 	}
 	else
