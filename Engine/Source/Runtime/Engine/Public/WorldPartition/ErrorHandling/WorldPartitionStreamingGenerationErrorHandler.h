@@ -10,6 +10,7 @@ class UDataLayerAsset;
 class UDataLayerInstance;
 class UDataLayerInstanceWithAsset;
 class UHLODLayer;
+struct FActorDescViewMutator;
 
 // deprecated
 class FWorldPartitionActorDescView;
@@ -139,6 +140,20 @@ public:
 	 * Called when an actor has a HLOD layer that doesn't support that actor.
 	 */
 	virtual void OnUnsupportedHLODLayer(const IWorldPartitionActorDescInstanceView& ActorDescView, const UHLODLayer* HLODLayer, EHLODLayerUnsupportedReason Reason) = 0;
+
+	/**
+	 * Reason an actor descriptor mutator override was rejected.
+	 */
+	enum class EActorDescViewMutatorRejectedReason
+	{
+		DivergesClusterRuntimeGrid,
+		DivergesClusterIsSpatiallyLoaded
+	};
+
+	/**
+	 * Called when a mutator override was rejected because applying it would have split reference-connected actors.
+	 */
+	virtual void OnRejectedActorDescViewMutator(const IWorldPartitionActorDescInstanceView& ActorDescView, const FActorDescViewMutator& RejectedOverrides, EActorDescViewMutatorRejectedReason Reason) = 0;
 
 	// Helpers
 	static ENGINE_API FString GetActorName(const IWorldPartitionActorDescInstanceView& ActorDescView);
