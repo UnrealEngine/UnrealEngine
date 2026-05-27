@@ -1760,9 +1760,8 @@ static void CollectLoadedBlueprintsToDrop(TArray<UPackage*>& Packages)
 
 static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPackagesFunc, int32 NewNumber = INDEX_NONE)
 {
-	CollectLoadedBlueprintsToDrop(Packages);
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} packages...", Packages.Num());
-
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping schemas for {Num} packages...", Packages.Num());
+	// Drop schemas only for the saved packages.
 	for (UPackage* Package : Packages)
 	{
 		ForEachObjectWithPackage(Package, [](UObject* Object)
@@ -1784,6 +1783,12 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 			return true;
 		});
 	}
+
+	// Drop all blueprints to not have any old ones lingering aobut, but keep their schemas.
+	// Blueprint dependencies will be reloaded from disk using the legacy path.
+	// Schemas from the original load should still match.
+	CollectLoadedBlueprintsToDrop(Packages);
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} packages...", Packages.Num());
 
 	DropPackagesFunc(MoveTemp(Packages), NewNumber);
 }
