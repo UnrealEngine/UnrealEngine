@@ -827,8 +827,10 @@ void UMeshVertexAttributePaintToolBase::Setup()
 	LoadBrushConfig(ToolProperties->BrushProperties.BrushMode);
 	SetBrushMode(ToolProperties->BrushProperties.BrushMode);
 
-	// brush size is now shared across modes
-	ToolProperties->SetSharedBrushSize(GetBrushAdaptiveSize());
+	if (ToolProperties->bSyncBrushRadiusAcrossModes)
+	{
+		ToolProperties->SetSharedBrushSize(GetBrushAdaptiveSize());
+	}
 
 	SetPrimaryFalloffType(EMeshSculptFalloffType::Smooth);
 
@@ -1483,7 +1485,7 @@ void UMeshVertexAttributePaintToolBase::SetBrushRadius(float NewRadius)
 			BrushProperties->BrushSize.WorldRadius = FMath::Clamp(NewRadius, BrushProperties->BrushSize.WorldSizeRange.Min, BrushProperties->BrushSize.WorldSizeRange.Max);
 		}
 
-		if (ToolProperties)
+		if (ToolProperties && ToolProperties->bSyncBrushRadiusAcrossModes)
 		{
 			ToolProperties->SetSharedBrushSize(GetBrushAdaptiveSize());
 		}
@@ -1520,7 +1522,10 @@ void UMeshVertexAttributePaintToolBase::SaveBrushConfig(EMeshVertexAttributePain
 		BrushConfigToSave.Falloff = GetBrushFalloff();
 		ToolProperties->SetBrushConfig(BrushMode, BrushConfigToSave);
 
-		ToolProperties->SetSharedBrushSize(BrushConfigToSave.BrushSize);
+		if (ToolProperties->bSyncBrushRadiusAcrossModes)
+		{
+			ToolProperties->SetSharedBrushSize(BrushConfigToSave.BrushSize);
+		}
 	}
 }
 
