@@ -155,7 +155,7 @@ FRigUnit_GetPhysicsSolverExists_Execute()
 //======================================================================================================================
 FRigUnit_InstantiatePhysics_Execute()
 {
-	SCOPE_CYCLE_COUNTER(STAT_ControlRig_StepPhysicsSolver);
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_InstantiatePhysics);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (!ExecuteContext.Hierarchy)
 	{
