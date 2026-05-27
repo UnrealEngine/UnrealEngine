@@ -27,6 +27,9 @@ TAutoConsoleVariable<int> CVarControlRigDynamicsEnableStepSolver(
 	TEXT("ControlRig.Dynamics.EnableStepSolver"), 1,
 	TEXT("Setting to zero disables stepping the solver"));
 
+DECLARE_CYCLE_STAT(TEXT("ControlRig_StepDynamicsSolver"), STAT_ControlRig_StepDynamicsSolver, STATGROUP_Anim);
+DECLARE_CYCLE_STAT(TEXT("ControlRig_InstantiateDynamics"), STAT_ControlRig_InstantiateDynamics, STATGROUP_Anim);
+
 //======================================================================================================================
 // Macros to reduce boilerplate for the Get/Set solver property nodes. Note that these can't
 // be used in the header because UHT scans raw source before C++ preprocessing, so it would
@@ -206,6 +209,7 @@ FRigUnit_GetDynamicsSolverExists_Execute()
 //======================================================================================================================
 FRigUnit_InstantiateDynamics_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_InstantiateDynamics);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	SCOPED_NAMED_EVENT(RigDynamicsSolver_Instantiate, FColor::Yellow);
 
@@ -229,6 +233,7 @@ FRigUnit_InstantiateDynamics_Execute()
 //======================================================================================================================
 FRigUnit_StepDynamicsSolver_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_StepDynamicsSolver);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	SCOPED_NAMED_EVENT(RigDynamicsSolver_StepSimulation, FColor::Yellow);
 

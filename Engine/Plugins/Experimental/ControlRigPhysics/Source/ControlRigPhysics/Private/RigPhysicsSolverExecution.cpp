@@ -28,6 +28,8 @@ TAutoConsoleVariable<int> CVarControlRigPhysicsEnableStepSolver(
 	TEXT("ControlRig.Physics.EnableStepSolver"), 1,
 	TEXT("Setting to zero disables stepping the solver"));
 
+DECLARE_CYCLE_STAT(TEXT("ControlRig_StepPhysicsSolver"), STAT_ControlRig_StepPhysicsSolver, STATGROUP_Anim);
+DECLARE_CYCLE_STAT(TEXT("ControlRig_InstantiatePhysics"), STAT_ControlRig_InstantiatePhysics, STATGROUP_Anim);
 
 //======================================================================================================================
 FRigUnit_AddPhysicsSolver_Execute()
@@ -153,6 +155,7 @@ FRigUnit_GetPhysicsSolverExists_Execute()
 //======================================================================================================================
 FRigUnit_InstantiatePhysics_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_StepPhysicsSolver);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	if (!ExecuteContext.Hierarchy)
 	{
@@ -205,6 +208,7 @@ FRigVMStructUpgradeInfo FRigUnit_TrackInputPose::GetUpgradeInfo() const
 //======================================================================================================================
 FRigUnit_StepPhysicsSolver_Execute()
 {
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_StepPhysicsSolver);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	SCOPED_NAMED_EVENT(RigPhysicsSolver_StepSimulation, FColor::Yellow);
 
