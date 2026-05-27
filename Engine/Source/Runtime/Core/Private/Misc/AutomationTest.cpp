@@ -690,12 +690,24 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 	// Nested commands save and restore the cursor so depth-N commands run before the
 	// remaining depth-(N-1) commands.
 	bool bHadAnyLatentCommands = !LatentCommands.IsEmpty();
-	while (!LatentCommands.IsEmpty())
+	int32 CommandIndex = 0;
+	while (CommandIndex < LatentCommands.Num())
 	{
-		TSharedPtr<IAutomationLatentCommand> NextCommand = LatentCommands[0];
+		TSharedPtr<IAutomationLatentCommand> NextCommand = LatentCommands[CommandIndex];
 		const int32 SavedInsertionIndex = PrependInsertionIndex;
-		PrependInsertionIndex = 1; // new commands go immediately after index 0 (the current command)
+		PrependInsertionIndex = CommandIndex + 1; // new commands go immediately after the current command
 		bool bComplete = NextCommand->InternalUpdate();
+		// If this command enqueued anything during Update(), record the high-water mark as
+		// its YieldBoundary — the index of the first pre-existing command it must not skip
+		// past. We only set this on the first Update() call (when PrependInsertionIndex
+		// actually advances); subsequent calls don't re-run the predicate so they enqueue
+		// nothing, but the boundary must persist so the executor still knows which
+		// commands belong to this one and need to run before Done fires.
+		const int32 NewInsertionHighWater = PrependInsertionIndex;
+		if (NewInsertionHighWater > CommandIndex + 1 && NextCommand->GetYieldBoundary() == INDEX_NONE)
+		{
+			NextCommand->SetYieldBoundary(NewInsertionHighWater);
+		}
 		PrependInsertionIndex = SavedInsertionIndex;
 		if (bComplete)
 		{
@@ -705,12 +717,32 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 			// fires a check() in Debug builds.
 			if (!LatentCommands.IsEmpty())
 			{
-				LatentCommands.RemoveAt(0, EAllowShrinking::No);
+				LatentCommands.RemoveAt(CommandIndex, EAllowShrinking::No);
 			}
+			else
+			{
+				break;
+			}
+			// Restart from the front of the queue so that any yielding command that was
+			// waiting for this completion (e.g. FUntilDoneLatentCommand whose DoneDelegate
+			// was just fired) gets a chance to complete before commands behind it run.
+			CommandIndex = 0;
+		}
+		else if (NextCommand->IsYielding()
+			&& NextCommand->GetYieldBoundary() != INDEX_NONE
+			&& CommandIndex + 1 < NextCommand->GetYieldBoundary())
+		{
+			// This command is waiting for commands it originally enqueued (at indices up to
+			// GetYieldBoundary()) to run and fire its DoneDelegate. Skip past it so those
+			// commands can execute. The boundary is set once on first Update() and persists,
+			// so subsequent ticks still know what to skip past even though the predicate
+			// doesn't re-run. We stop at GetYieldBoundary() — commands beyond it (e.g.
+			// AfterEach cleanup, It body) were already in the queue and must not run early.
+			++CommandIndex;
 		}
 		else
 		{
-			break; // keep waiting
+			break; // non-yielding, nothing enqueued, or boundary not yet reached — stop for this tick
 		}
 	}
 	//need more processing on the next frame
