@@ -360,7 +360,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append($"\t\tTEXT(\"{Module.Module.VerseDirectoryPath}\"),\r\n");
 					builder.Append($"\t\t").Append(Module.Module.VerseDependencies.Count > 0 ? "Dependencies" : "nullptr").Append(",\r\n");
 					builder.Append($"\t\t{Module.Module.VerseDependencies.Count},\r\n");
-					builder.Append($"\t\tnullptr);\r\n");
+					builder.Append($"\t\tnullptr,\r\n");
+					builder.Append($"\t\t{(Module.Module.VerseEnableVNI ? "true" : "false")});\r\n");
 					builder.Append("}\r\n");
 				}
 
