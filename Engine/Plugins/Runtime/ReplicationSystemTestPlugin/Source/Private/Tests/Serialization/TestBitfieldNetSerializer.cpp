@@ -184,7 +184,7 @@ void FTestBitfieldNetSerializer<StructType, SourceType>::TestDequantize()
 	for (const FBitfieldNetSerializerConfig& Config : Configs)
 	{
 		SourceType Value = 0;
-		const SourceType OriginalTarget = ~SourceType(Config.BitMask);
+		const SourceType OriginalTarget = SourceType(~SourceType(Config.BitMask));
 		SourceType Target = OriginalTarget;
 
 		FNetQuantizeArgs QuantizeArgs;

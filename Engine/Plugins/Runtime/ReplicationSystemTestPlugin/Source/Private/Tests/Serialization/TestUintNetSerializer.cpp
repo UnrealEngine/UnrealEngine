@@ -98,7 +98,7 @@ void FTestUintNetSerializer<SourceType>::TestIsEqual()
 	}
 	for (SIZE_T ValueIt = 0; ValueIt < ValueCount; ++ValueIt)
 	{
-		CompareValues[1][ValueIt] = ~Values[ValueIt];
+		CompareValues[1][ValueIt] = SourceType(~Values[ValueIt]);
 		ExpectedResults[1][ValueIt] = false;
 	}
 

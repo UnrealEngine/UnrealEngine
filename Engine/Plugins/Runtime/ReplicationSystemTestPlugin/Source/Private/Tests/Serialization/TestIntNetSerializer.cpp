@@ -131,7 +131,7 @@ void FTestIntNetSerializer<SourceType>::TestValidate()
 	{
 		constexpr SourceType MaxValue = std::numeric_limits<SourceType>::max();
 		const SourceType MaxValueForBitCount = MaxValue >> (sizeof(SourceType)*8 - BitCount);
-		const SourceType MinValueForBitCount = -MaxValueForBitCount - SourceType(1);
+		const SourceType MinValueForBitCount = SourceType(-MaxValueForBitCount - SourceType(1));
 		for (SIZE_T ValueIt = 0; ValueIt < ValueCount; ++ValueIt)
 		{
 			const SourceType Value = Values[ValueIt];
