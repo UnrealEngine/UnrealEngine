@@ -44,9 +44,9 @@ void FCmdLineParameters::ConfigurePerforce() const
 
 	// 1. Check if all perforce parameters have been supplied on the command line
 	int32 NumParameters = 0;
-	NumParameters += FParse::Value(CommandLine, *FSubmitToolCmdLine::P4Server, ServerAndPort);
-	NumParameters += FParse::Value(CommandLine, *FSubmitToolCmdLine::P4User, UserName);
-	NumParameters += FParse::Value(CommandLine, *FSubmitToolCmdLine::P4Client, ClientName);
+	NumParameters += GetValue(*FSubmitToolCmdLine::P4Server, ServerAndPort);
+	NumParameters += GetValue(*FSubmitToolCmdLine::P4User, UserName);
+	NumParameters += GetValue(*FSubmitToolCmdLine::P4Client, ClientName);
 
 	UE_LOGF(LogSubmitTool, Log, "Perforce parameters after reading command line: Server: '%ls' | User: '%ls' | Workspace: '%ls'", *ServerAndPort, *UserName, *ClientName);
 	if (NumParameters == 3)
@@ -164,37 +164,42 @@ bool FCmdLineParameters::ValidateParameters() const
 	{
 		if (Parameter->bIsRequired)
 		{
-			FString Key = Parameter->Key;
-			if(!Key.EndsWith(TEXT(" ")))
+			if (Parameter->bIsFlag)
 			{
-				Key += TEXT(" ");
-			}
-
-			FString Val;
-			if (FParse::Value(CommandLine, *Key, Val))
-			{
-				if (Val.IsEmpty())
+				if (!FParse::Param(CommandLine, *Parameter->Key))
 				{
-					UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' has no value.", *Parameter->Key);
-					bIsValid = false;
-				}
-				else if(!Parameter->IsValid(Val))
-				{
-					UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' value '%ls' is invalid.", *Parameter->Key, *Val);
+					UE_LOGF(LogSubmitTool, Error, "Command Line missing '-%ls' argument.", *Parameter->Key);
 					bIsValid = false;
 				}
 			}
 			else
 			{
-				UE_LOGF(LogSubmitTool, Error, "Command Line missing '-%ls' argument.", *Parameter->Key);
-				bIsValid = false;
+				FString Val;
+				if (GetValue(Parameter->Key, Val))
+				{
+					if (Val.IsEmpty())
+					{
+						UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' has no value.", *Parameter->Key);
+						bIsValid = false;
+					}
+					else if (!Parameter->IsValid(Val))
+					{
+						UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' value '%ls' is invalid.", *Parameter->Key, *Val);
+						bIsValid = false;
+					}
+				}
+				else
+				{
+					UE_LOGF(LogSubmitTool, Error, "Command Line missing '-%ls' argument.", *Parameter->Key);
+					bIsValid = false;
+				}
 			}
 		}
 		else
 		{
 			// optional parameters must contain a value if they are present in the command line
 			FString Val;
-			if (!Parameter->bIsFlag && FParse::Value(CommandLine, *Parameter->Key, Val))
+			if (!Parameter->bIsFlag && GetValue(*Parameter->Key, Val))
 			{
 				if (Val.IsEmpty())
 				{
@@ -239,7 +244,7 @@ bool FCmdLineParameters::GetValue(const FString& InKey, FString& OutValue) const
 	{
 		FString Switch = Switches[i];
 
-		if (Switch.StartsWith(InKey, ESearchCase::IgnoreCase))
+		if (Switch.StartsWith(InKey + TEXT("="), ESearchCase::IgnoreCase))
 		{
 			TArray<FString> SplitSwitch;
 			if (2 == Switch.ParseIntoArray(SplitSwitch, TEXT("="), true))

@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Tests/RPCLibrary.h"
+#include "Misc/Build.h"
+
 #if !UE_BUILD_SHIPPING
 
-#include "Tests/RPCLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSubmitToolRPCLibrary, Log, All);
 
@@ -35,6 +37,11 @@ void USubmitToolRPCLibrary::RegisterLibraryRPCs()
 		FHttpPath(TEXT("/submittool/closeapplication")),
 		EHttpServerRequestVerbs::VERB_POST,
 		FHttpRequestHandler::CreateUObject(this, &USubmitToolRPCLibrary::HandleCloseApplicationRoute));
+	RegisterRPC(
+		TEXT("GetSuggestedTemplate"),
+		FHttpPath(TEXT("/submittool/getsuggestedtemplate")),
+		EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateUObject(this, &USubmitToolRPCLibrary::HandleGetSuggestedTemplateRoute));
 	RegistrationFinished = true;
 #endif //WITH_RPC_REGISTRY
 }
@@ -63,7 +70,10 @@ bool USubmitToolRPCLibrary::HandleRunValidatorRoute(const FHttpServerRequest& Re
 		{
 			UE_LOGF(LogSubmitToolRPCLibrary, Log, "Running validator: %ls", *ValidatorName);
 
-			OnSingleValidatorFinishedHandle = ModelInterface->AddSingleValidatorFinishedCallback(FOnSingleTaskFinished::FDelegate::CreateLambda([this](const FValidatorBase& InValidator) { OnSingleValidatorFinished(InValidator); }));
+			if (!OnSingleValidatorFinishedHandle.IsValid())
+			{
+				OnSingleValidatorFinishedHandle = ModelInterface->AddSingleValidatorFinishedCallback(FOnSingleTaskFinished::FDelegate::CreateLambda([this](const FValidatorBase& InValidator) { OnSingleValidatorFinished(InValidator); }));
+			}
 			ModelInterface->ValidateSingle(FName(ValidatorName), true);
 			ValidatorStates.Add(ValidatorName, EValidationStates::Not_Applicable);
 
@@ -174,6 +184,83 @@ bool USubmitToolRPCLibrary::HandleCloseApplicationRoute(const FHttpServerRequest
 	OnComplete(MoveTemp(Response));
 
 	FPlatformMisc::RequestExitWithStatus(true, 0);
+
+	return true;
+}
+
+bool USubmitToolRPCLibrary::HandleGetSuggestedTemplateRoute(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+{
+	check(FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode));
+
+	FString ResponseStr;
+	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ResponseStr);
+	JsonWriter->WriteObjectStart();
+
+	TSharedPtr<FPreflightService> PreflightService = ModelInterface->GetPreflightService().Pin();
+	if (PreflightService.IsValid())
+	{
+		FPreflightTemplateDefinition SelectedTemplate;
+		bool bFoundMatch = PreflightService->SelectPreflightTemplate(SelectedTemplate, true);
+
+		JsonWriter->WriteValue(TEXT("FoundMatch"), bFoundMatch);
+		if (bFoundMatch)
+		{
+			JsonWriter->WriteValue(TEXT("Template"), SelectedTemplate.Template);
+			JsonWriter->WriteValue(TEXT("RegexPath"), SelectedTemplate.RegexPath);
+
+			// Include AdditionalTasks if present
+			if (SelectedTemplate.AdditionalTasks.Num() > 0)
+			{
+				JsonWriter->WriteArrayStart(TEXT("AdditionalTasks"));
+				for (const FPreflightAdditionalTask& Task : SelectedTemplate.AdditionalTasks)
+				{
+					JsonWriter->WriteObjectStart();
+					JsonWriter->WriteValue(TEXT("RegexPath"), Task.RegexPath);
+					JsonWriter->WriteValue(TEXT("TaskId"), Task.TaskId);
+					JsonWriter->WriteObjectEnd();
+				}
+				JsonWriter->WriteArrayEnd();
+			}
+		}
+		else
+		{
+			// Return the default template when no match
+			JsonWriter->WriteValue(TEXT("Template"), PreflightService->GetDefaultPreflightTemplate());
+			JsonWriter->WriteValue(TEXT("RegexPath"), TEXT(""));
+		}
+
+		// Also return the list of files in the changelist for debugging
+		TSharedPtr<IChangelistService> ChangelistService = ModelInterface->GetServiceProvider()->GetService<IChangelistService>();
+		if (ChangelistService.IsValid())
+		{
+			const TArray<FSCFileRef>& FilesInCL = ChangelistService->GetFilesInCL();
+			const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
+
+			JsonWriter->WriteArrayStart(TEXT("FilesInCL"));
+			for (const FSCFileRef& File : FilesInCL)
+			{
+				JsonWriter->WriteValue(File->GetDepotPath());
+			}
+			JsonWriter->WriteArrayEnd();
+
+			JsonWriter->WriteArrayStart(TEXT("ShelvedFiles"));
+			for (const FSCFileRef& File : ShelvedFiles)
+			{
+				JsonWriter->WriteValue(File->GetDepotPath());
+			}
+			JsonWriter->WriteArrayEnd();
+		}
+	}
+	else
+	{
+		JsonWriter->WriteValue(TEXT("Error"), TEXT("PreflightService not available"));
+	}
+
+	JsonWriter->WriteObjectEnd();
+	JsonWriter->Close();
+
+	auto Response = CreateSimpleResponse(true, ResponseStr, false);
+	OnComplete(MoveTemp(Response));
 
 	return true;
 }

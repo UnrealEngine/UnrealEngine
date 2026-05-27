@@ -4,6 +4,7 @@
 #include "View/Widgets/ConfirmDialogWidget.h"
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Logging/SubmitToolLog.h"
 
 EDialogFactoryResult FDialogService::ShowDialog(
 	const FText& Title,
@@ -39,4 +40,15 @@ EDialogFactoryResult FDialogService::ShowDialog(
 	FSlateApplication::Get().AddModalWindow(Window.ToSharedRef(), nullptr);
 
 	return ButtonClicked;
+}
+
+EDialogFactoryResult FNullDialogService::ShowDialog(
+	const FText& Title,
+	const FText& Message,
+	const TArray<FString>& Buttons,
+	const TSharedPtr<SWidget> AdditionalContent,
+	TFunction<bool(size_t)> InIsBtnEnabled)
+{
+	UE_LOGF(LogSubmitTool, Display, "[NullDialog] Auto-accepting dialog: [%ls]", *Title.ToString());
+	return EDialogFactoryResult::FirstButton;
 }

@@ -43,5 +43,6 @@ private:
 	bool HandleGetValidatorStateRoute(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	bool HandleSetChangelistDescriptionRoute(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 	bool HandleCloseApplicationRoute(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
+	bool HandleGetSuggestedTemplateRoute(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 #endif // WITH_RPC_REGISTRY
 };

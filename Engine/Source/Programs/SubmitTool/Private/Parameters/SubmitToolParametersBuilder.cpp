@@ -80,6 +80,15 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 	// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
 	FString* UserIni = new FString(FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));
 	ConfigHierarchy.Add( { TEXT("User"), **UserIni, EConfigLayerFlags::NoExpand } );
+
+
+	// Keep this as the last file to load so it's reliable, this is used as a test cmdline override
+	FString IniFile;
+	if (FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::IniFile, IniFile) && !IniFile.IsEmpty())
+	{
+		FString* IniFileOverlay = new FString(MoveTemp(IniFile));
+		ConfigHierarchy.Add({ TEXT("IniFile"), **IniFileOverlay, EConfigLayerFlags::NoExpand });
+	}
 }
 
 FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()

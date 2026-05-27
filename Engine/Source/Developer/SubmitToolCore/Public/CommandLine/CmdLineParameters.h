@@ -17,6 +17,7 @@ namespace FSubmitToolCmdLine
 	const FString EnableLocks = TEXT("enablelocks");
 	const FString TestMode = TEXT("test-mode");
 	const FString WaitForDebugger = TEXT("wait-for-debugger");
+	const FString IniFile = TEXT("ini-file");
 
 	const TArray<TSharedPtr<FCmdLineParameter>> SubmitToolCmdLineArgs =
 	{
@@ -63,7 +64,8 @@ namespace FSubmitToolCmdLine
 		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Flag indicating if submit tool is being invoked from unreal editor."), true),
 		MakeShared<FCmdLineParameter>(EnableLocks, false, TEXT("Enables lockdown files previously defined by the config by their id")),
 		MakeShared<FCmdLineParameter>(TestMode, false, TEXT("Submit tool launched to execute RPC tests."), true),
-		MakeShared<FCmdLineParameter>(WaitForDebugger, false, TEXT("Submit tool waits for a debugger to attach."), true)
+		MakeShared<FCmdLineParameter>(WaitForDebugger, false, TEXT("Submit tool waits for a debugger to attach."), true),
+		MakeShared<FCmdLineParameter>(IniFile, false, TEXT("Absolute path to an additional .ini file overlaid at highest priority before validator load."))
 	};
 }
 

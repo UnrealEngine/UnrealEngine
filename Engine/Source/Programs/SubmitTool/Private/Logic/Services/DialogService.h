@@ -14,3 +14,14 @@ public:
 		const TSharedPtr<SWidget> AdditionalContent = nullptr,
 		TFunction<bool(size_t)> InIsBtnEnabled = nullptr) override;
 };
+
+class FNullDialogService : public IDialogService
+{
+public:
+	virtual EDialogFactoryResult ShowDialog(
+		const FText& Title,
+		const FText& Message,
+		const TArray<FString>& Buttons,
+		const TSharedPtr<SWidget> AdditionalContent = nullptr,
+		TFunction<bool(size_t)> InIsBtnEnabled = nullptr) override;
+};

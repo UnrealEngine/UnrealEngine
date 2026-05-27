@@ -83,7 +83,14 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
 	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
-	ServiceProvider->RegisterService<IDialogService>(MakeShared<FDialogService>());
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
+	{
+		ServiceProvider->RegisterService<IDialogService>(MakeShared<FNullDialogService>());
+	}
+	else
+	{
+		ServiceProvider->RegisterService<IDialogService>(MakeShared<FDialogService>());
+	}
 
 	ParseTasksConfig(Parameters.Validators, ValidationService.ToSharedRef());
 	ParseTasksConfig(Parameters.PresubmitOperations, PresubmitOperationsService.ToSharedRef());
@@ -969,7 +976,7 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 					}
 				}
 
-				if (!UpdateService->CheckForNewVersion())
+				if (!UpdateService->CheckForNewVersion() && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::TestMode))
 				{
 					// Delay auto-queuing of validators to allow the UI to be initialized
 					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, ValidateArea](float) { ValidateByArea(ValidateArea); return false; }), 0.1f);
