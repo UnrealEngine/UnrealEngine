@@ -265,6 +265,8 @@ FOnDemandIoStore::FOnDemandIoStore()
 	DebugCommands = MakeUnique<FOnDemandDebugCommands>(this);
 #endif // !UE_BUILD_SHIPPING
 
+	DiskCacheGovernor = IDiskCacheGovernor::MakeDiskCacheGovernor();
+
 	FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FOnDemandIoStore::OnEncryptionKeyAdded);
 }
 
@@ -356,7 +358,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 				CacheConfig.JournalMagic = GIasHttpCacheJournalMagic;
 
 				FString CacheDir = FPaths::ProjectPersistentDownloadDir();
-				HttpCache = MakeIasCache(*CacheDir, CacheConfig, DiskCacheGovernor);
+				HttpCache = MakeIasCache(*CacheDir, CacheConfig, *DiskCacheGovernor);
 
 				UE_CLOGF(!HttpCache.IsValid(), LogIoStoreOnDemand, Warning, "HTTP cache disabled");
 			}
@@ -972,7 +974,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 		}
 	}
 
-	InstallCache = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig, MoveTemp(RootDirectory), DiskCacheGovernor);
+	InstallCache = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig, MoveTemp(RootDirectory), *DiskCacheGovernor);
 	if (InstallCache.IsValid())
 	{
 		int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)

@@ -5,7 +5,11 @@
 #include "HAL/PlatformTime.h"
 #include "IO/IoStoreOnDemand.h" 
 #include "Misc/ScopeExit.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Statistics.h"
+#include "Modules/ModuleManager.h"
+#include "PlatformWriteMonitorModule.h"
 
 float GIasCacheSuspendTimeoutFactor = 0.0f;
 static FAutoConsoleVariableRef CVar_IasCacheSuspendTimeoutFactor(
@@ -15,6 +19,23 @@ static FAutoConsoleVariableRef CVar_IasCacheSuspendTimeoutFactor(
 
 namespace UE::IoStore
 {
+////////////////////////////////////////////////////////////////////////////////
+TUniquePtr<IDiskCacheGovernor> IDiskCacheGovernor::MakeDiskCacheGovernor()
+{
+	bool bUsePlatformWriteMonitor = false;
+	GConfig->GetBool(TEXT("Ias"), TEXT("FileCache.UsePlatformWriteMonitor"), bUsePlatformWriteMonitor, GEngineIni);
+
+	if (bUsePlatformWriteMonitor)
+	{
+		IPlatformWriteMonitorModule* PlatformWriteMonitor = FModuleManager::LoadModulePtr<IPlatformWriteMonitorModule>("PlatformWriteMonitor");
+		if (PlatformWriteMonitor != nullptr && PlatformWriteMonitor->GetProvider() != nullptr)
+		{
+			return MakeUnique<FPlatformWriteMonitorGovernor>();
+		}
+	}
+
+	return MakeUnique<FDiskCacheGovernor>();
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FDiskCacheGovernor::FDiskCacheGovernor()
@@ -24,7 +45,7 @@ FDiskCacheGovernor::FDiskCacheGovernor()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FDiskCacheGovernor::ConfigureStreamingCache(const FDiskCacheGovernor::FConfig& Config)
+void FDiskCacheGovernor::ConfigureStreamingCache(const IDiskCacheGovernor::FConfig& Config)
 {
 	Configure(StreamingCacheState, Config);
 }
@@ -42,7 +63,7 @@ int32 FDiskCacheGovernor::EndWriteToStreamingCache(uint32 UnusedAllowance)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FDiskCacheGovernor::Configure(FDiskCacheGovernor::FCacheState& CacheState, const FDiskCacheGovernor::FConfig& Config)
+void FDiskCacheGovernor::Configure(FDiskCacheGovernor::FCacheState& CacheState, const IDiskCacheGovernor::FConfig& Config)
 {
 	const int64 CycleFreq		= int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 	const FAllowance& Allowance	= Config.Allowance;
@@ -195,6 +216,114 @@ void FDiskCacheGovernor::OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount_
 	if (int64 Cycles = int64(Ops * CyclesPerOp * Factor); Cycles > 0)
 	{
 		StreamingCacheState.CyclesSuspended.fetch_add(Cycles);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FPlatformWriteMonitorGovernor::ConfigureStreamingCache(const FConfig& InConfig)
+{
+	Demand            = InConfig.Demand;
+	CommitBufferSize  = InConfig.CommitBufferSize;
+	MaxOpsBeforeFlush = FMath::Max(1u, InConfig.Allowance.Ops / 4u); // 4 = flush cost in ops (see UpdateCache in JournaledCache.cpp)
+	OpCount           = 0;
+	NextAllowedCycles = 0;
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Streaming cache write limits driven by PlatformWriteMonitor, MaxOpsBeforeFlush=%u", MaxOpsBeforeFlush);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+double FPlatformWriteMonitorGovernor::GetCappedDeltaTime()
+{
+	return FMath::Min(FApp::GetDeltaTime(), 1.0 / 15.0); // max delta 15fps to avoid large ticks
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 FPlatformWriteMonitorGovernor::GetMaxWaitCycles()
+{
+	// @todo: need to add some sort of 'cool-off' time in FPlatformWriteInfo as it is likely to be platform-specific
+	return int32(FMath::Min(FPlatformTime::SecondsToCycles64(5.0), uint64(MAX_int32)));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDemandPercent)
+{
+	const FPlatformWriteInfo& Info = IPlatformWriteMonitorModule::Get().GetLatestWriteInfo();
+
+	// if we hit the limits then retry later (panic mode)
+	if ( (Info.ByteLimit > 0 && Info.BytesRemaining == 0) ||
+		 (Info.OpsLimit > 0 && Info.OpsRemaining == 0) )
+	{
+		return -GetMaxWaitCycles();
+	}
+
+	// honor the interval computed during the previous write
+	const int64 Cycles = FPlatformTime::Cycles64();
+	if (Cycles < NextAllowedCycles)
+	{
+		const int64 RemainingCycles = NextAllowedCycles - Cycles;
+		return int32(-FMath::Min(RemainingCycles, int64(MAX_int32)));
+	}
+
+	// calculate the write rate
+	uint64 WriteRate = 0;
+	if (Info.ByteLimit > 0)
+	{
+		WriteRate = Info.AdvisedWriteRate;
+		if (InDemandPercent >= Demand.SuperBoost && Info.MaxWriteRate > 0 && Info.MaxWriteRate != MAX_uint64)
+		{
+			WriteRate = Info.MaxWriteRate; // increase the write rate under very high cache pressure ("super boost")
+		}
+	}
+
+	// compute the next write interval to honor the op limit
+	double WriteIntervalSeconds = GetCappedDeltaTime();
+	if (Info.OpsLimit > 0 && Info.AdvisedOpsRate > 0)
+	{
+		const double SecondsPerOp = 60.0 / double(Info.AdvisedOpsRate);
+		WriteIntervalSeconds = FMath::Max(WriteIntervalSeconds, SecondsPerOp);
+
+		if (Info.ByteLimit > 0 && CommitBufferSize > 0)
+		{
+			// batch multiple op-intervals so each write fills a full commit buffer without over-spending the byte budget
+			const double CommitBudgetRatio = double(CommitBufferSize) * Info.OpsLimit / double(Info.ByteLimit);
+			const double OpsPerCommit = FMath::Max(1.0, FMath::CeilToDouble(CommitBudgetRatio));
+			WriteIntervalSeconds = FMath::Max(WriteIntervalSeconds, SecondsPerOp * OpsPerCommit);
+		}
+	}
+
+	// compute the write allowance to honor the byte limit
+	uint64 WriteAllowance = uint64(MAX_int32);
+	if (WriteRate > 0 && WriteRate != MAX_uint64)
+	{
+		WriteAllowance = FMath::Min(WriteAllowance, uint64(double(WriteRate) * WriteIntervalSeconds));
+	}
+	if (Info.ByteLimit > 0)
+	{
+		WriteAllowance = FMath::Min(WriteAllowance, Info.BytesRemaining);
+	}
+
+	// finish up
+	OpCount++;
+	NextAllowedCycles = Cycles + int64(FPlatformTime::SecondsToCycles64(WriteIntervalSeconds));
+
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "PlatformWriteMonitorGovernor. Demand=%u%%  Op=%u/%u  Rate=%.3fMiB/s  Interval=%.2fms  -> Allowance=%llu bytes", InDemandPercent, OpCount, MaxOpsBeforeFlush, double(WriteRate) / (1024.0 * 1024.0), WriteIntervalSeconds * 1000.0, WriteAllowance);
+	return int32(WriteAllowance);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 FPlatformWriteMonitorGovernor::EndWriteToStreamingCache(uint32 /*InUnusedAllowance*/)
+{
+	const uint64 DeltaCycles = FPlatformTime::SecondsToCycles64(GetCappedDeltaTime());
+	const int32 WaitCycles  = int32(FMath::Min(DeltaCycles, uint64(MAX_int32)));
+
+	if (OpCount >= MaxOpsBeforeFlush)
+	{
+		OpCount = 0;
+		return -WaitCycles; // negative value means "flush the cache"
+	}
+	else
+	{
+		return WaitCycles;
 	}
 }
 

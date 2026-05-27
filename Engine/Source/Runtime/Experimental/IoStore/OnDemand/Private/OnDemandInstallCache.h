@@ -95,6 +95,6 @@ TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 	FOnDemandIoStore& IoStore,
 	const FOnDemandInstallCacheConfig& Config,
 	FString RootDirectory,
-	class FDiskCacheGovernor& Governor);
+	class IDiskCacheGovernor& Governor);
 
 } // namespace UE::IoStore

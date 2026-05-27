@@ -86,6 +86,6 @@ struct FIasCacheConfig
 	bool		DropCache = false;
 };
 
-TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootDir, const FIasCacheConfig& Config, class FDiskCacheGovernor& Governor);
+TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootDir, const FIasCacheConfig& Config, class IDiskCacheGovernor& Governor);
 
 } // namespace UE::IoStore

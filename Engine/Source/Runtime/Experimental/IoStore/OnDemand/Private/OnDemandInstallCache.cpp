@@ -2671,7 +2671,7 @@ private:
 	};
 
 public:
-	FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& IoStore, FDiskCacheGovernor& Governor);
+	FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& IoStore, IDiskCacheGovernor& Governor);
 	virtual ~FOnDemandInstallCache();
 
 	// IIoDispatcherBackend
@@ -2746,7 +2746,7 @@ private:
 	UE::IoStore::OnDemand::FInstallCacheErrorState MakeInstallCacheErrorState(FCacheState& CacheState, uint64 TotalCachedBytes = 0, uint64 RequestedBytes = 0, uint32 LineNo = __builtin_LINE());
 
 	FOnDemandIoStore&			IoStore;
-	FDiskCacheGovernor&			Governor;
+	IDiskCacheGovernor&			Governor;
 	FString						CacheDirectory;
 	FSharedBackendContext		BackendContext;
 	FIoRequestList				CompletedRequests;
@@ -2761,7 +2761,7 @@ private:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& InIoStore, FDiskCacheGovernor& InGovernor)
+FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& InIoStore, IDiskCacheGovernor& InGovernor)
 	: IoStore(InIoStore)
 	, Governor(InGovernor)
 	, CacheDirectory(MoveTemp(RootDirectory))
@@ -5686,7 +5686,7 @@ TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 	FOnDemandIoStore& IoStore,
 	const FOnDemandInstallCacheConfig& Config,
 	FString RootDirectory,
-	FDiskCacheGovernor& Governor)
+	IDiskCacheGovernor& Governor)
 {
 	IFileManager& Ifm = IFileManager::Get();
 	if (Config.bDropCache)

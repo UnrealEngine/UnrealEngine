@@ -565,7 +565,7 @@ private:
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;
 	FSharedHttpIoBackend					HttpIoBackend;
-	FDiskCacheGovernor						DiskCacheGovernor;
+	TUniquePtr<IDiskCacheGovernor>			DiskCacheGovernor;
 
 	FDelegateHandle							OnMountPakHandle;
 	FDelegateHandle							OnServerPostForkHandle;

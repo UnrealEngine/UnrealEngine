@@ -16,6 +16,7 @@ public class IoStoreOnDemand : ModuleRules
 				"IoStoreHttpClient",
 				"IoStoreOnDemandCore",
 				"Json",
+				"PlatformWriteMonitor",
 				"TraceLog"
 			}
 		);

@@ -1738,7 +1738,7 @@ public:
 							~FServiceThread();
 	void					RegisterCache(TUniquePtr<FCache> Cache);
 	void					UnregisterCache(FCache* Cache);
-	void					SetGovernor(FDiskCacheGovernor* Governor);
+	void					SetGovernor(IDiskCacheGovernor* Governor);
 	uint32					ClaimReadId();
 	void					BeginRead(const FCache* Cache, const FReadRequest& Request);
 	void					CancelRead(const FIoBuffer* GivenDest);
@@ -1778,7 +1778,7 @@ private:
 		};
 		struct {				// governor
 			uint16				_What0;
-			TField<FDiskCacheGovernor*> Gov;
+			TField<IDiskCacheGovernor*> Gov;
 		};
 	};
 	static_assert(sizeof(FWork) == sizeof(uint16) * 9);
@@ -1792,7 +1792,7 @@ private:
 	void						ReceiveWork();
 	TUniquePtr<FRunnableThread> Thread;
 	FEventRef					WakeEvent;
-	FDiskCacheGovernor*			Governor = nullptr;
+	IDiskCacheGovernor*			Governor = nullptr;
 	TArray<TUniquePtr<FCache>>	Caches;
 	std::atomic_int				RunCount = 0;
 	FCriticalSection			Lock;
@@ -1869,7 +1869,7 @@ void FServiceThread::UnregisterCache(FCache* Cache)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FServiceThread::SetGovernor(FDiskCacheGovernor* Gov)
+void FServiceThread::SetGovernor(IDiskCacheGovernor* Gov)
 {
 	FWork Work;
 	Work.What = FWork::Work_Gov;
@@ -2235,7 +2235,7 @@ class FJournaledCache final
 	, public JournaledCache::FServiceThread::FReadSink
 {
 public:
-								FJournaledCache(FDiskCacheGovernor& DiskCacheGovernor);
+								FJournaledCache(IDiskCacheGovernor& DiskCacheGovernor);
 								~FJournaledCache();
 	bool						Initialize(const TCHAR* RootDir, const FIasCacheConfig& Config);
 	virtual void				Abandon() override;
@@ -2256,7 +2256,7 @@ private:
 
 	virtual void				OnRead(const FReadResult* Results, int32 Num) override;
 	static uint64				ReduceKey(const FIoHash& Key);
-	FDiskCacheGovernor&			DiskCacheGovernor;
+	IDiskCacheGovernor&			DiskCacheGovernor;
 	JournaledCache::FCache*		Cache = nullptr;
 	UE::Tasks::FPipe			GetPipe = UE::Tasks::FPipe(TEXT("IasCacheGetPipe"));
 	FCriticalSection			Lock;
@@ -2264,7 +2264,7 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-FJournaledCache::FJournaledCache(FDiskCacheGovernor& InDiskCacheGovernor)
+FJournaledCache::FJournaledCache(IDiskCacheGovernor& InDiskCacheGovernor)
 	: DiskCacheGovernor(InDiskCacheGovernor)
 {
 }
@@ -2311,7 +2311,7 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 	const FIasCacheConfig::FDemand& Demand = Config.Demand;
 
 	// Configure the governor
-	FDiskCacheGovernor::FConfig Cfg;
+	IDiskCacheGovernor::FConfig Cfg;
 	Cfg.Allowance.Bytes		= WriteRate.Allowance;
 	Cfg.Allowance.Ops		= WriteRate.Ops;
 	Cfg.Allowance.Seconds	= WriteRate.Seconds;
@@ -2467,7 +2467,7 @@ uint64 FJournaledCache::ReduceKey(const FIoHash& Key)
 
 
 ////////////////////////////////////////////////////////////////////////////////
-TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootPath, const FIasCacheConfig& Config, FDiskCacheGovernor& Governor)
+TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootPath, const FIasCacheConfig& Config, IDiskCacheGovernor& Governor)
 {
 	LLM_SCOPE_BYTAG(Ias);
 

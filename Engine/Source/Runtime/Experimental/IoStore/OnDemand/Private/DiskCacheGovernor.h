@@ -3,13 +3,14 @@
 #pragma once
 
 #include "Misc/CoreMiscDefines.h"
+#include "Templates/UniquePtr.h"
 #include <atomic>
 
 namespace UE::IoStore
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-class FDiskCacheGovernor
+class IDiskCacheGovernor
 {
 public:
 	struct FAllowance
@@ -33,13 +34,27 @@ public:
 		uint32		CommitBufferSize = 0;
 	};
 
+	virtual				~IDiskCacheGovernor() = default;
+	virtual void		ConfigureStreamingCache(const FConfig& Config) = 0;
+	virtual int32		TryBeginWriteToStreamingCache(uint32 DemandPercent) = 0;
+	virtual int32		EndWriteToStreamingCache(uint32 UnusedAllowance) = 0;
+	virtual void		OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) = 0;
+
+	static TUniquePtr<IDiskCacheGovernor> MakeDiskCacheGovernor();
+};
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FDiskCacheGovernor : public IDiskCacheGovernor
+{
+public:
 			FDiskCacheGovernor();
 			UE_NONCOPYABLE(FDiskCacheGovernor);
 
-	void	ConfigureStreamingCache(const FConfig& Config);
-	int32	TryBeginWriteToStreamingCache(uint32 DemandPercent);
-	int32	EndWriteToStreamingCache(uint32 UnusedAllowance);
-	void	OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount);
+	void	ConfigureStreamingCache(const FConfig& Config) override;
+	int32	TryBeginWriteToStreamingCache(uint32 DemandPercent) override;
+	int32	EndWriteToStreamingCache(uint32 UnusedAllowance) override;
+	void	OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) override;
 
 private:
 	struct FCacheState;
@@ -71,5 +86,33 @@ private:
 
 	FCacheState StreamingCacheState;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+// IDiskCacheGovernor implementation that paces writes by honoring the live
+// FPlatformWriteInfo budget reported by IPlatformWriteMonitorModule each frame.
+//
+// enable with [Ias]:FileCache.UsePlatformWriteMonitor=true
+class FPlatformWriteMonitorGovernor : public IDiskCacheGovernor
+{
+public:
+	FPlatformWriteMonitorGovernor() = default;
+	UE_NONCOPYABLE(FPlatformWriteMonitorGovernor);
+
+	void	ConfigureStreamingCache(const FConfig& InConfig) override;
+	int32	TryBeginWriteToStreamingCache(uint32 InDemandPercent) override;
+	int32	EndWriteToStreamingCache(uint32 InUnusedAllowance) override;
+	void	OnInstallCacheFlushed(uint64 InByteCount, uint32 InOpCount) override {}
+
+private:
+	static int32  GetMaxWaitCycles();
+	static double GetCappedDeltaTime();
+
+	FDemand	Demand;
+	uint32	CommitBufferSize  = 0;
+	uint32	MaxOpsBeforeFlush = 1;
+	uint32	OpCount           = 0;
+	int64	NextAllowedCycles = 0;
+};
+
 
 } // namespace UE::IoStore
