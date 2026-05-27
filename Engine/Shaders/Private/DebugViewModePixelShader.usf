@@ -32,6 +32,7 @@ float4 NormalizedComplexity;
 int2 AnalysisParams; // (TextureAnalysisIndex, bOutputScales) or // (TextureAnalysisIndex, TextureResolution)
 float PrimitiveAlpha;
 int PrimitiveBlendMode;
+uint bPrimitiveCastsFarShadow;
 int TexCoordAnalysisIndex;
 float CPULogDistance;
 uint bShowQuadOverdraw;
@@ -523,8 +524,7 @@ float4 VisualizeFarShadowCasters(in FDebugPSIn DebugInputs, in bool bIsFrontFace
 		return float4(0, 0, 0, 0);
 	}
 
-	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(DebugInputs.PrimitiveId);
-	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_FAR_SHADOW) != 0u)
+	if (bPrimitiveCastsFarShadow != 0u)
 	{
 		// Objects with the far shadows option selected get a green tint
 		return ApplyDebugColor(DebugInputs, bIsFrontFace, float3(0.0, 0.7, 0.0));

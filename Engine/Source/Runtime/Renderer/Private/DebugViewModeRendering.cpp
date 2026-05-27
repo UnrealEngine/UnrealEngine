@@ -425,6 +425,7 @@ FDebugViewModePS::FDebugViewModePS(const FMeshMaterialShaderType::CompiledShader
 	AnalysisParamsParameter.Bind(Initializer.ParameterMap, TEXT("AnalysisParams"));
 	PrimitiveAlphaParameter.Bind(Initializer.ParameterMap, TEXT("PrimitiveAlpha"));
 	PrimitiveBlendModeParameter.Bind(Initializer.ParameterMap, TEXT("PrimitiveBlendMode"));
+	PrimitiveCastsFarShadowParameter.Bind(Initializer.ParameterMap, TEXT("bPrimitiveCastsFarShadow"));
 	TexCoordAnalysisIndexParameter.Bind(Initializer.ParameterMap, TEXT("TexCoordAnalysisIndex"));
 	CPULogDistanceParameter.Bind(Initializer.ParameterMap, TEXT("CPULogDistance"));
 	ShowQuadOverdraw.Bind(Initializer.ParameterMap, TEXT("bShowQuadOverdraw"));
@@ -959,6 +960,7 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 
 		bShowQuadOverdraw = DebugViewMode != DVSM_ShaderComplexity ? 1 : 0;
 	}
+	const uint32 bCastsFarShadow = (PrimitiveSceneProxy && PrimitiveSceneProxy->CastsFarShadow()) ? 1u : 0u;
 
 	// Bind Data
 	ShaderBindings.Add(Shader.OneOverCPUTexCoordScalesParameter, OneOverCPUTexCoordScales);
@@ -968,6 +970,7 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 	ShaderBindings.Add(Shader.AnalysisParamsParameter, AnalysisParameter);
 	ShaderBindings.Add(Shader.PrimitiveAlphaParameter, PrimitiveAlpha);
 	ShaderBindings.Add(Shader.PrimitiveBlendModeParameter, (int)Material.GetBlendMode());
+	ShaderBindings.Add(Shader.PrimitiveCastsFarShadowParameter, bCastsFarShadow);
 	ShaderBindings.Add(Shader.TexCoordAnalysisIndexParameter, TexCoordAnalysisIndex);
 	ShaderBindings.Add(Shader.CPULogDistanceParameter, CPULogDistance);
 	ShaderBindings.Add(Shader.ShowQuadOverdraw, bShowQuadOverdraw);

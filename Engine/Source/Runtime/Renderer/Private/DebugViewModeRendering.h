@@ -161,6 +161,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter, AnalysisParamsParameter);
 	LAYOUT_FIELD(FShaderParameter, PrimitiveAlphaParameter);
 	LAYOUT_FIELD(FShaderParameter, PrimitiveBlendModeParameter);
+	LAYOUT_FIELD(FShaderParameter, PrimitiveCastsFarShadowParameter);
 	LAYOUT_FIELD(FShaderParameter, TexCoordAnalysisIndexParameter);
 	LAYOUT_FIELD(FShaderParameter, CPULogDistanceParameter);
 	LAYOUT_FIELD(FShaderParameter, ShowQuadOverdraw);
