@@ -557,10 +557,68 @@ void USpecularProfile::BeginDestroy()
 		GSpecularProfileTextureManager.RemoveProfile(Ref);
 	});
 
+#if WITH_EDITOR
+	RemoveCurveDelegateHandle();
+#endif
+
 	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR
+
+void USpecularProfile::RemoveCurveDelegateHandle()
+{
+	auto RemoveDelegateHandle = [](FCurveBinding& CurveBinding)
+	{
+		if (CurveBinding.OnUpdateCurveDelegateHandle.IsValid())
+		{
+			if (CurveBinding.Curve.IsValid())
+			{
+				CurveBinding.Curve->OnUpdateCurve.Remove(CurveBinding.OnUpdateCurveDelegateHandle);
+			}
+			CurveBinding.Curve = nullptr;
+			CurveBinding.OnUpdateCurveDelegateHandle.Reset();
+		}
+	};
+
+	RemoveDelegateHandle(ViewColorCurveBinding);
+	RemoveDelegateHandle(LightColorCurveBinding);
+}
+
+void USpecularProfile::UpdateCurveDelegateHandle()
+{
+	RemoveCurveDelegateHandle();
+
+	auto AddDelegateHandle = [this](FCurveBinding& CurveBinding, UCurveBase* Curve)
+	{
+		if (Curve)
+		{
+			CurveBinding.Curve = Curve;
+			CurveBinding.OnUpdateCurveDelegateHandle = Curve->OnUpdateCurve.AddWeakLambda(this,
+				[this](UCurveBase* /*Curve*/, EPropertyChangeType::Type /*ChangeType*/)
+				{
+					const USpecularProfile* LocalProfile = this;
+					const FSpecularProfileStruct& LocalSettings = LocalProfile->Settings;
+					const FTextureReference* LocalTextureResource = nullptr;
+					if (!LocalSettings.IsProcedural())
+					{
+						LocalTextureResource = &LocalSettings.Texture->TextureReference;
+					}
+					GetRendererModule().InvalidatePathTracedOutput();
+					ENQUEUE_RENDER_COMMAND(UpdateSpecularProfile)(
+					[LocalSettings, LocalProfile, LocalTextureResource](FRHICommandListImmediate& RHICmdList)
+					{
+						GSpecularProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings, LocalTextureResource);
+					});
+				}
+			);
+		}
+	};
+
+	AddDelegateHandle(ViewColorCurveBinding,	Settings.ViewColor.ExternalCurve);
+	AddDelegateHandle(LightColorCurveBinding,	Settings.LightColor.ExternalCurve);
+}
+
 void USpecularProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -581,8 +639,24 @@ void USpecularProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Prop
 		// any changes to the setting require an update of the texture
 		GSpecularProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings, LocalTextureResource);
 	});
+
+	// We also need to register events when an external curve is updated.
+	if (PropertyChangedEvent.Property != nullptr
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FRuntimeCurveLinearColor, ExternalCurve))
+	{
+		UpdateCurveDelegateHandle();
+	}
 }
 #endif // WITH_EDITOR
+
+void USpecularProfile::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	UpdateCurveDelegateHandle();
+#endif
+}
 
 void USpecularProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
@@ -590,6 +664,10 @@ void USpecularProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 	// When a Specular Profile asset is duplicated/copied pasted (e.g. from the asset browser), we want the guid to be regenerated.
 	Guid = FGuid::NewGuid();
+
+#if WITH_EDITOR
+	UpdateCurveDelegateHandle();
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
