@@ -91,7 +91,7 @@ FTransformProviderRenderProxy* UDynamicWindData::CreateRenderProxy(FInstancedSki
 	}
 
 	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SceneExtensionProxy->GetSkinnedAsset());
-	if (SkeletalMesh == nullptr)
+	if (!SkeletalMesh || !SkeletalMesh->GetSkeleton())
 	{
 		return nullptr;
 	}

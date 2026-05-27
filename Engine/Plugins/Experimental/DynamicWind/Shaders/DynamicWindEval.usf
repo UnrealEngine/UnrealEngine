@@ -334,16 +334,31 @@ void ClosestPointsBetweenSegments(
 }
 
 
+// Soft-limit a vector magnitude. NewMag = Limit * tanh(Mag / Limit) — saturates smoothly at Limit.
+float3 SoftLimitMagnitude(float3 V, float Limit)
+{
+	const float Mag = length(V);
+	if (Mag < 1e-6f || Limit < 1e-6f)
+	{
+		return V;
+	}
+	const float NewMag = Limit * tanh(Mag / Limit);
+	return V * (NewMag / Mag);
+}
+
 void IntegrateLaplaceStep(
 	FDynamicWindBoneData BoneData,
 	inout float3 BendDir,
 	inout float3 BendVel,
 	float3 ExternalTorque,
-	float Dt)
+	float Dt,
+	bool  bUseHardBendClamp)
 {
-	const float Stiffness = BoneData.Stiffness;
-	const float Damping   = BoneData.Damping;
-	const float InvInertia = BoneData.InvInertia;
+	const float Stiffness    = BoneData.Stiffness;
+	const float Damping      = BoneData.Damping;
+	const float InvInertia   = BoneData.InvInertia;
+	const float MaxBendAngle = GetBoneMaxBendAngle(BoneData);
+	const bool bIsTrunkBone  = GetBoneIsTrunkBone(BoneData) != 0u;
 
 	if (Dt > 0.0f)
 	{
@@ -356,7 +371,14 @@ void IntegrateLaplaceStep(
 		const float CosTerm  = cos(OmegaD * Dt);
 		const float SinTerm  = sin(OmegaD * Dt);
 
-		const float3 EquilibriumBend = (ExternalTorque * InvInertia) / OmegaSq;
+		float3 EquilibriumBend = (ExternalTorque * InvInertia) / OmegaSq;
+
+		if (!bUseHardBendClamp)
+		{
+			// Soft-clamp the steady-state target so a huge torque can't park the bone past MaxBendAngle.
+			EquilibriumBend = SoftLimitMagnitude(EquilibriumBend, MaxBendAngle * 0.9f);
+		}
+
 		const float3 A = BendDir - EquilibriumBend;
 		const float3 B = (BendVel + Zeta * Omega * A) / OmegaD;
 
@@ -364,10 +386,10 @@ void IntegrateLaplaceStep(
 		BendVel = -Zeta * Omega * (BendDir - EquilibriumBend) + OmegaD * ExpDecay * (B * CosTerm - A * SinTerm);
 	}
 
-	// Bend-angle clamp: project velocity onto constraint when at the cap so it doesn't keep accumulating outward.
-	const float MaxBendAngle = GetBoneMaxBendAngle(BoneData);
-	const float BendAngleSq  = dot(BendDir, BendDir);
-	if (BendAngleSq > MaxBendAngle * MaxBendAngle && BendAngleSq > 1e-8f)
+	// Hard projection at the limit. Project state onto the constraint and zero the outward
+	// velocity component so it can't keep accumulating against the cap.
+	const float BendAngleSq = dot(BendDir, BendDir);
+	if (bUseHardBendClamp && BendAngleSq > MaxBendAngle * MaxBendAngle && BendAngleSq > 1e-8f)
 	{
 		const float  InvBendMag = rsqrt(BendAngleSq);
 		const float3 OutwardDir = BendDir * InvBendMag;
@@ -728,7 +750,8 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 			GetIntegratePushCapsuleOffset(Header), GetIntegratePushCapsuleCount(Header),
 			BoneIndex, Header.DirectionalityIndex);
 
-		IntegrateLaplaceStep(BoneData, BendDir, BendVel, ExternalTorque, DeltaTime);
+		const bool bUseHardBendClamp = GetBoneUseHardBendClamp(BoneData) != 0u;
+		IntegrateLaplaceStep(BoneData, BendDir, BendVel, ExternalTorque, DeltaTime, bUseHardBendClamp);
 
 		// Only write the integrator-owned fields. PrevGlobalDelta, PrevGlobalRot, BoneVelocity
 		// are written exclusively by the FK pass, so leaving them untouched here means

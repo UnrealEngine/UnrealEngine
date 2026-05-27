@@ -278,7 +278,7 @@ TAutoConsoleVariable<float> CVarDynamicWindMaxSheddingHz(
 	ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDynamicWindSheddingScale(
-	TEXT("DynamicWind.Default.SheddingScale"),
+	TEXT("DynamicWind.SheddingScale"),
 	1.0f,
 	TEXT("Global multiplier applied to per-bone SheddingCoefficient at upload time. Lets designers ")
 	TEXT("tune lateral oscillation strength interactively without re-baking mesh data. Changes invalidate ")
@@ -332,7 +332,7 @@ static FAutoConsoleVariableRef CVarDynamicWindMaxActiveInstances(
 
 static bool DynamicWindShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 {
-	return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5;
+	return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM6;
 }
 
 static void DynamicWindModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment, uint32 BonesPerGroup)
@@ -937,6 +937,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 			SetBoneParentIndex(Out, PackedParent);
 			SetBoneIsTrunkBone(Out, bIsTrunkBone ? 1u : 0u);
 			SetBoneSimulationGroupIndex(Out, Data->GetBoneSimulationGroupIndex(int32(BoneIndex)));
+			SetBoneUseHardBendClamp(Out, Params.bUseHardBendClamp ? 1u : 0u);
 			SetBoneInfluence(Out, Data->GetBoneInfluence(int32(BoneIndex)));
 			SetBoneChainLength(Out, Data->GetBoneChainLength(int32(BoneIndex)));
 			continue;
@@ -1003,6 +1004,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		SetBoneParentIndex(Out, PackedParent);
 		SetBoneIsTrunkBone(Out, bIsTrunkBone ? 1u : 0u);
 		SetBoneSimulationGroupIndex(Out, Data->GetBoneSimulationGroupIndex(int32(BoneIndex)));
+		SetBoneUseHardBendClamp(Out, Params.bUseHardBendClamp ? 1u : 0u);
 
 #if !UE_BUILD_SHIPPING
 		if (bDumpJson)

@@ -210,6 +210,15 @@ struct FDynamicWindSimulationGroupData
 	 *  values <1 slow the lateral flutter without changing wind-speed scaling. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideSheddingFrequencyScale", ClampMin="0.0", ClampMax="0.5", UIMin="0.0", UIMax="0.2", Delta="0.005"))
 	float SheddingFrequencyScale = 0.075f;
+
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
+	bool bOverrideUseHardBendClamp = false;
+
+	/** When true, bend magnitude on bones in this group is projected to MaxBendAngle at
+	 *  the end of every integration step. When false, only the penalty spring constrains
+	 *  bend and transient overshoots past MaxBendAngle are possible. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideUseHardBendClamp"))
+	bool bUseHardBendClamp = true;
 };
 
 /**
@@ -226,6 +235,7 @@ struct FDynamicWindBonePhysicsParameters
 	float LengthFrequencyVariation = 0.0f;
 	float InertiaScale = 1.0f;
 	float SheddingFrequencyScale = 0.075f;
+	bool  bUseHardBendClamp = true;
 };
 
 USTRUCT()
@@ -283,7 +293,7 @@ public:
 	float GustAttenuation = 0.0f;
 
 	/** Per-mesh override: when true, MaxActiveInstances below is used instead of the
-	 *  r.DynamicWind.MaxActiveInstances global default. */
+	 *  DynamicWind.MaxActiveInstances global default. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	bool bOverrideMaxActiveInstances = false;
 

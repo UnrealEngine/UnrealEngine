@@ -271,6 +271,7 @@ inline void SetIntegrateIsNewlyActivated(FDynamicWindIntegrateTrackHeader& H, ui
 inline void SetBoneParentIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~0xFFFFu) | (V & 0xFFFFu); }
 inline void SetBoneIsTrunkBone(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(1u << 16)) | ((V & 1u) << 16); }
 inline void SetBoneSimulationGroupIndex(FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(0x7Fu << 17)) | ((V & 0x7Fu) << 17); }
+inline void SetBoneUseHardBendClamp    (FDynamicWindBoneData& B, uint32 V) { B.PackedParentAndFlags = (B.PackedParentAndFlags & ~(1u    << 24)) | ((V & 1u)    << 24); }
 
 // Signed overload: maps INDEX_NONE to the unset sentinel (0x7F) and clamps positive
 // values to 0x7E (the largest representable group index in the 7-bit field).
@@ -337,6 +338,7 @@ void SetIntegrateIsNewlyActivatedInPlace (inout FDynamicWindIntegrateTrackHeader
 uint GetBoneParentIndex(FDynamicWindBoneData B) { return B.PackedParentAndFlags & 0xFFFFu; }
 uint GetBoneIsTrunkBone(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 16) & 1u; }
 uint GetBoneSimulationGroupIndex(FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 17) & 0x7Fu; }
+uint GetBoneUseHardBendClamp    (FDynamicWindBoneData B) { return (B.PackedParentAndFlags >> 24) & 1u; }
 
 // FDynamicWindBoneData accessors. The struct keeps frequently-accessed authored values
 // in half-precision packed pairs to fit 64B for cache alignment; these inline accessors

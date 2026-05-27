@@ -51,7 +51,7 @@ bool UDynamicWindSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 	if (const UWorld* World = Cast<UWorld>(Outer))
 	{
-		if (World->GetFeatureLevel() < ERHIFeatureLevel::SM5)
+		if (World->GetFeatureLevel() < ERHIFeatureLevel::SM6)
 		{
 			return false;
 		}

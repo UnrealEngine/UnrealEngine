@@ -147,7 +147,7 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 				if (ForceOffset + ForceCount > MaxPerSlotForces || ForceOffset > DYNAMIC_WIND_MAX_RANGE_OFFSET)
 				{
 					// Overflow — give the range back so later slots don't also drop their forces.
-					WaveInterlockedAdd(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_FORCES], -ForceCount);
+					WaveInterlockedAdd(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_FORCES], -(int)ForceCount);
 					ForceCount = 0u;
 					ForceOffset = 0u;
 				}
@@ -192,7 +192,7 @@ void ReconcileMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 				if (CapsuleOffset + CapsuleCount > MaxPerSlotCapsules || CapsuleOffset > DYNAMIC_WIND_MAX_RANGE_OFFSET)
 				{
 					// Overflow — give the range back so later slots don't also drop their capsules.
-					WaveInterlockedAdd(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_CAPSULES], -CapsuleCount);
+					WaveInterlockedAdd(DispatchCounters[DYNAMIC_WIND_COUNTER_PER_SLOT_CAPSULES], -(int)CapsuleCount);
 					CapsuleCount = 0u;
 					CapsuleOffset = 0u;
 				}

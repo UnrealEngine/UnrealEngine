@@ -124,6 +124,12 @@ static TAutoConsoleVariable<float> CVarDefaultSheddingFrequencyScale(
 	TEXT("Lower values slow the lateral flutter without affecting wind-speed scaling."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarDefaultHardBendClamp(
+	TEXT("DynamicWind.Default.HardBendClamp"), 1,
+	TEXT("Default per-bone hard bend clamp toggle when the simulation group's override is off. ")
+	TEXT("Non-zero projects bend magnitude to MaxBendAngle every integration step."),
+	GDefaultPhysicsCVarChanged, ECVF_Default);
+
 int32 UDynamicWindSkeletalData::GetBoneSimulationGroupIndex(const int32 BoneIndex) const
 {
 	for (const auto& [SimulationGroupIndex, BoneIndices] : SimulationGroupBones)
@@ -257,6 +263,10 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	Out.SheddingFrequencyScale = (Group && Group->bOverrideSheddingFrequencyScale)
 		? Group->SheddingFrequencyScale
 		: CVarDefaultSheddingFrequencyScale.GetValueOnAnyThread();
+
+	Out.bUseHardBendClamp = (Group && Group->bOverrideUseHardBendClamp)
+		? Group->bUseHardBendClamp
+		: (CVarDefaultHardBendClamp.GetValueOnAnyThread() != 0);
 
 	return Out;
 }
