@@ -267,6 +267,7 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 			.SetEnableStreaming(!ULevel::GetIsStreamingDisabledFromPackage(MapPath.GetPackageName()));
 
 		Params.ActorDescContainerInstanceCollection = &ContainersToValidate;
+		UE_LOGF(LogContentValidation, Display, "ValidateActorsAndDataLayersFromChangeList checking for errors in map '%ls'.", *MapPath.GetPackageName().ToString());
 		UWorldPartition::CheckForErrors(Params);
 
 		for (UActorDescContainerInstance* ContainerToUninit : ContainersToUninit)
