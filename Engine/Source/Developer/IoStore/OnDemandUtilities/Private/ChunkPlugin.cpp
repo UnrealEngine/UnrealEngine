@@ -402,6 +402,16 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, EOnDemandContainer
 	Output.ContainerFilePaths.Add(ContainerUTocPath);						// .utoc
 	Containers[0].Reader->GetContainerFilePaths(Output.ContainerFilePaths);	// .ucas
 
+	// Uploading was a success so we can now update the statistics.
+	if (EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::InstallOnDemand))
+	{
+		Output.Stats.IADChunksSize += Containers[0].Stats.UploadedPartitions.Size;
+	}
+	else
+	{
+		Output.Stats.IASChunksSize += Containers[0].Stats.UploadedPartitions.Size;
+	}
+
 	return 0;
 }
 
