@@ -906,10 +906,12 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 		if (Em.IsCompatibilityProfile() && !ActiveInput->IsConnected())
 		{
 			FExpressionInput* const OtherInput = bCondition ? &B : &A;
-			if (OtherInput->IsConnected())
+			if (!OtherInput->IsConnected())
 			{
-				ActiveInput = OtherInput;
+				// Both branches unwired.
+				return;
 			}
+			ActiveInput = OtherInput;
 		}
 
 		Em.Output(0, Em.Input(ActiveInput));
@@ -923,7 +925,11 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 	// DynamicBranch falls back to the connected side when only one input is wired.
 	if (!AValue && !BValue)
 	{
-		Em.Errorf(TEXT("Static switch with a non-constant condition requires at least one of the True/False inputs to be connected."));
+		// Both branches unwired. This is an error for strict profile.
+		if (!Em.IsCompatibilityProfile())
+		{
+			Em.Errorf(TEXT("Static switch with a non-constant condition requires at least one of the True/False inputs to be connected."));
+		}
 		return;
 	}
 	if (!AValue)
