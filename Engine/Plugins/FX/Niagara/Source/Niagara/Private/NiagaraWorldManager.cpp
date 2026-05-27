@@ -2151,7 +2151,10 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 		float TimeSinceRendered = 0.0f;
 		if (Component->GetSceneProxy() || (NiagaraRollbackCVars::GAggressiveProxylessCulling && !Component->ShouldComponentAddToScene()))
 		{
-			TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
+			if (Component->GetLastRenderTime() > 0.0f)
+			{
+				TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
+			}
 		}
 		else
 		{
@@ -2298,9 +2301,13 @@ void FNiagaraWorldManager::ViewBasedCulling(UNiagaraEffectType* EffectType, cons
 	{
 		OutState.LastVisibleTime = static_cast<float>(World->GetTimeSeconds());
 	}
-	else
+	else if (OutState.LastVisibleTime > 0.0f)
 	{
 		TimeSinceInsideView = static_cast<float>(World->GetTimeSeconds() - OutState.LastVisibleTime);
+	}
+	else
+	{
+		OutState.LastVisibleTime = static_cast<float>(World->GetTimeSeconds());
 	}
 
 	bool bCullByOutsideViewFrustum = ScalabilitySettings.VisibilityCulling.bCullByViewFrustum &&

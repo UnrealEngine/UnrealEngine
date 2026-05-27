@@ -147,11 +147,19 @@ void FNiagaraScalabilityManager::Register(UNiagaraComponent* Component)
 	check(ManagedComponents.Num() == State.Num());
 
 	Component->ScalabilityManagerHandle = ManagedComponents.Add(Component);
-	State.AddDefaulted();
-	
+
+	FNiagaraScalabilityState& NewState = State.AddDefaulted_GetRef();
+	if (WorldMan)
+	{
+		if (UWorld* World = WorldMan->GetWorld())
+		{
+			NewState.LastVisibleTime = static_cast<float>(World->GetTimeSeconds());
+		}
+	}
+
 #if WITH_NIAGARA_DEBUGGER
-	Component->DebugCachedScalabilityState = State.Last();
-#endif	
+	Component->DebugCachedScalabilityState = NewState;
+#endif
 
 	if (HasPendingUpdates())
 	{
