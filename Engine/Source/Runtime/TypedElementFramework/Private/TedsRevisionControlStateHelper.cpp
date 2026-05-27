@@ -42,12 +42,7 @@ namespace UE::Editor::RevisionControl
 		// Signal that an update pass has completed regardless of modification status —
 		// drives the StopFetchUpdates observer that tears down file-status monitoring.
 		DataStorage.AddColumns<FSCCStatusUpdateEndedTag>(Row);
-
-		// The backreference via FTypedElementPackageReference isn't 1:1 (multiple actors
-		// can reference a single SCC row), but it at least filters out rows with no actors.
-		if (DataStorage.HasColumns<FTypedElementPackageReference>(Row))
-		{
-			DataStorage.ActivateQueries(TEXT("UpdateSCCForActors"));
-		}
+		
+		DataStorage.ActivateQueries(TEXT("UpdateSCCForActors"));
 	}
 }
