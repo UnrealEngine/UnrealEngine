@@ -143,7 +143,7 @@ public class Catch2 : ModuleRules
 		Type = ModuleType.External;
 
 		string ConfigString = IsDebugConfig ? "debug" : "release";
-		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64)
+		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			ConfigString = IsDebugConfig ? "Debug" : "Release";
 		}
