@@ -55,6 +55,12 @@ static const FAutoConsoleVariableRef CVarSupportMultiUserInput(
 	bSupportMultiUserInput,
 	TEXT("Whether or not action routers can forward inputs to other action routers to support widgets binding inputs for multiple local players"));
 
+bool bDeferInputConfigCacheUntilCommit = true;
+static const FAutoConsoleVariableRef CVarDeferInputConfigCacheUntilCommit(
+	TEXT("CommonUI.DeferInputConfigCacheUntilCommit"),
+	bDeferInputConfigCacheUntilCommit,
+	TEXT("If true (default), ActiveInputConfig is only assigned after ApplyUIInputConfig's PC/ViewportWidget/GameViewportClient null checks all pass, so a failed commit (e.g. during world travel teardown when the PC has already been destroyed) does not poison the cache and short-circuit the next genuine commit via the NewConfig == ActiveInputConfig early-out. Set to false to restore the legacy behavior of writing the cache before the null checks."));
+
 //////////////////////////////////////////////////////////////////////////
 
 static bool bTraceInputConfig = false;
@@ -2032,7 +2038,13 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 		const ECommonInputMode PreviousInputMode = GetActiveInputMode();
 
 		TOptional<FUIInputConfig> OldConfig = ActiveInputConfig;
-		ActiveInputConfig = NewConfig;
+		// CommonUI.DeferInputConfigCacheUntilCommit: when true, hold off the ActiveInputConfig cache
+		// write until all three null checks below succeed so a failed commit doesn't poison the cache
+		// and silently no-op the next valid commit via the early-out at the top of this function.
+		if (!bDeferInputConfigCacheUntilCommit)
+		{
+			ActiveInputConfig = NewConfig;
+		}
 
 		ULocalPlayer& LocalPlayer = *GetLocalPlayerChecked();
 
@@ -2043,6 +2055,13 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 			{
 				if (APlayerController* PC = LocalPlayer.GetPlayerController(GetWorld()))
 				{
+					// All three null checks passed — commit will run to completion. Write the cache
+					// now if we deferred it (see CommonUI.DeferInputConfigCacheUntilCommit).
+					if (bDeferInputConfigCacheUntilCommit)
+					{
+						ActiveInputConfig = NewConfig;
+					}
+
 					// Ensure we don't ever call SetIgnoreMoveInput(false) unless we previously called SetIgnoreMoveInput(true)
 					const bool bOldIgnoreMoveValue = OldConfig.IsSet() && OldConfig.GetValue().bIgnoreMoveInput;
 					if (bOldIgnoreMoveValue != NewConfig.bIgnoreMoveInput)
