@@ -19,6 +19,7 @@ namespace PlainProps::UE
 {
 
 class FSensitiveName;
+class FUObjectPacket;
 
 ////////////////////////////////////////////////////////////////////////////////
 inline constexpr uint32 Magics[] = {
@@ -32,10 +33,30 @@ inline constexpr uint32 Magics[] = {
 
 
 ////////////////////////////////////////////////////////////////////////////////
-using FUObjectPacket = TArray64<uint8>;
 FUObjectPacket	CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts=nullptr);
 void			WriteUObjectPacket(FArchive&, const FUObjectPacket&);
 FUObjectPacket	ReadUObjectPacket(FArchive&);
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FUObjectPacket
+{
+public:
+	using FBufferType = TArray64<uint8>;
+
+					FUObjectPacket() = default;
+					FUObjectPacket(FBufferType&& Rhs) : Data(MoveTemp(Rhs)) {}
+					FUObjectPacket(FUObjectPacket&& Rhs) = default;
+	FUObjectPacket& operator = (FUObjectPacket&& Rhs) = default;
+	operator		FBufferType& ()			{ return Data; }
+	operator		FMemoryView () const	{ return FMemoryView(Data); }
+
+private:
+					FUObjectPacket(const FUObjectPacket&) = delete;
+					FUObjectPacket& operator = (const FUObjectPacket&) = delete;
+	FBufferType		Data;
+};
 
 
 

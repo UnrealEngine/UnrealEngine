@@ -80,7 +80,7 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 ////////////////////////////////////////////////////////////////////////////////
 void WriteUObjectPacket(FArchive& Archive, const FUObjectPacket& Packet)
 {
-	FMemoryView View(Packet.GetData(), Packet.Num());
+	FMemoryView View(Packet);
 
 	uint32 Markers[] = { EPlainPropsMarker::Open, EPlainPropsMarker::Close };
 	uint32 BlobSize = uint32(View.GetSize());
@@ -102,7 +102,7 @@ FUObjectPacket ReadUObjectPacket(FArchive& Archive)
 
 	Archive << Size;
 
-	FUObjectPacket Data;
+	TArray64<uint8> Data;
 	Data.SetNumUninitialized(Size);
 	Archive.Serialize(Data.GetData(), Size);
 

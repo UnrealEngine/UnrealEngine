@@ -2254,12 +2254,12 @@ int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects, EResave Options)
 
 			if (EnumHasAnyFlags(SaveOptions, EResave::Yaml))
 			{
-				FBatchTextRoundtripper StableBatch(MakeMemoryView(Packet), ESchemaFormat::StableNames, EMarkupFormat::Yaml);
+				FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Yaml);
 				StableBatch.PrintPackageToFile(Linker.LinkerRoot->GetFName(), Linker.LinkerRoot->GetLoadedPath(), true);
 			}
 			if (EnumHasAnyFlags(SaveOptions, EResave::Json))
 			{
-				FBatchTextRoundtripper StableBatch(MakeMemoryView(Packet), ESchemaFormat::StableNames, EMarkupFormat::Json);
+				FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, EMarkupFormat::Json);
 				StableBatch.PrintPackageToFile(Linker.LinkerRoot->GetFName(), Linker.LinkerRoot->GetLoadedPath(), true);
 			}
 		};
