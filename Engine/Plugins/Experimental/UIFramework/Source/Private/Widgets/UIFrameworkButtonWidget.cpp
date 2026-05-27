@@ -5,21 +5,31 @@
 #include "SUIFrameworkButtonWidget.h"
 
 #include "CommonActivatableWidget.h"
+#include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
-#include "EnhancedActionKeyMapping.h"
+#include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
+#include "InputAction.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputTypes.h"
 #include "InputTriggers.h"
+#include "Slate/SObjectWidget.h"
 #include "TimerManager.h"
 #include "UIFWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UIFrameworkButtonWidget)
+
+TAutoConsoleVariable<bool> CVarUIFrameworkButtonInputActionTouchBehavior(
+	TEXT("UIFramework.Button.EnableInputActionTouchBehavior"),
+	true,
+	TEXT("Enables touch-driven and physical-input-action behavior on UIFrameworkButtonWidget (UE-380009)."),
+	ECVF_Default);
 
 UUIFrameworkButtonWidget::UUIFrameworkButtonWidget()
 {
@@ -70,6 +80,14 @@ TSharedRef<SWidget> UUIFrameworkButtonWidget::RebuildWidget()
 		InputPreProcessor->OnTrackedTouchEnded().BindUObject(this, &UUIFrameworkButtonWidget::HandleTouchEnded);
 	}
 
+	if (CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread() && TriggeringInputAction && !TouchInputPreProcessor)
+	{
+		TouchInputPreProcessor = MakeShared<FUIFTouchInputPreProcessor>();
+		TouchInputPreProcessor->SetTargetWidget(MyButton.ToWeakPtr());
+		TouchInputPreProcessor->OnTrackedTouchEnded().BindUObject(this, &UUIFrameworkButtonWidget::HandleTouch);
+		TouchInputPreProcessor->StartTrackingTouch();
+	}
+
 	return UIFButton.ToSharedRef();
 }
 
@@ -92,17 +110,46 @@ void UUIFrameworkButtonWidget::ReleaseSlateResources(bool bReleaseChildren)
 
 	if (InputPreProcessor)
 	{
-		InputPreProcessor->OnTrackedTouchEnded().Unbind();
 		InputPreProcessor->StopTrackingTouch();
+		InputPreProcessor->OnTrackedTouchEnded().Unbind();
 	}
 
 	InputPreProcessor.Reset();
+
+	if (TouchInputPreProcessor)
+	{
+		TouchInputPreProcessor->StopTrackingTouch();
+		TouchInputPreProcessor->OnTrackedTouchEnded().Unbind();
+	}
+
+	TouchInputPreProcessor.Reset();
 }
 
 void UUIFrameworkButtonWidget::HandleButtonClicked()
 {
-	OnTriggered.Broadcast();
-	ExecuteTriggeredInput();
+	const bool bActiveTriggeringInputAction = IsTriggeringInputActionActive();
+
+	if (!CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread() || !bActiveTriggeringInputAction)
+	{
+		// No active IA to fire HandleEnhancedInputTriggered for us; broadcast here
+		OnTriggered.Broadcast();
+	}
+
+	if (!CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread() || bActiveTriggeringInputAction)
+	{
+		// IA-bound path: inject the action. HandleEnhancedInputTriggered will broadcast OnTriggered when the IA fires.
+		ExecuteTriggeredInput();
+	}
+}
+
+void UUIFrameworkButtonWidget::HandleUIActionBindingFired()
+{
+	if (!CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread())
+	{
+		OnTriggered.Broadcast();
+	}
+
+	ExecuteTriggeredInput();	
 }
 
 void UUIFrameworkButtonWidget::ExecuteTriggeredInput()
@@ -155,7 +202,7 @@ void UUIFrameworkButtonWidget::BindTriggeringInputActionToClick()
 			{
 				if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*ActivatableWidget))
 				{
-					FBindUIActionArgs BindArgs(TriggeringInputAction.Get(), false, FSimpleDelegate::CreateUObject(this, &UUIFrameworkButtonWidget::HandleButtonClicked));
+					FBindUIActionArgs BindArgs(TriggeringInputAction.Get(), false, FSimpleDelegate::CreateUObject(this, &UUIFrameworkButtonWidget::HandleUIActionBindingFired));
 					BindArgs.bConsumeInput = TriggeringInputAction->bConsumeInput;
 					BindArgs.PriorityWithinCollection = 1;
 
@@ -172,6 +219,22 @@ void UUIFrameworkButtonWidget::BindTriggeringInputActionToClick()
 					BindArgs.KeyEvent = GetClickMethod() == EButtonClickMethod::MouseDown || ShouldConsumePressed ? IE_Pressed : IE_Released;
 					TriggeringBindingHandle = ActionRouter->RegisterUIActionBinding(*this, BindArgs);
 				}
+			}
+		}
+	}
+
+	if (CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread() && EnhancedInputBindingHandle == 0)
+	{
+		if (APlayerController* PlayerController = GetOwningPlayer())
+		{
+			if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerController->InputComponent))
+			{
+				const FEnhancedInputActionEventBinding& Binding = EnhancedInputComponent->BindAction(
+					TriggeringInputAction.Get(),
+					ETriggerEvent::Triggered,
+					this,
+					&UUIFrameworkButtonWidget::HandleEnhancedInputTriggered);
+				EnhancedInputBindingHandle = Binding.GetHandle();
 			}
 		}
 	}
@@ -197,6 +260,18 @@ void UUIFrameworkButtonWidget::UnbindTriggeringInputActionToClick()
 	{
 		TriggeringBindingHandle.Unregister();
 	}
+
+	if (EnhancedInputBindingHandle != 0)
+	{
+		if (APlayerController* PlayerController = GetOwningPlayer())
+		{
+			if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerController->InputComponent))
+			{
+				EnhancedInputComponent->RemoveBindingByHandle(EnhancedInputBindingHandle);
+			}
+		}
+		EnhancedInputBindingHandle = 0;
+	}
 }
 
 void UUIFrameworkButtonWidget::SetTriggeringEnhancedInputAction(UInputAction* InInputAction)
@@ -210,20 +285,63 @@ void UUIFrameworkButtonWidget::SetTriggeringEnhancedInputAction(UInputAction* In
 		if (!IsDesignTime())
 		{
 			BindTriggeringInputActionToClick();
+
+			if (CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread())
+			{
+				// Touch preprocessor is gated on TriggeringInputAction != null. Sync registration
+				// when the action toggles between null and non-null at runtime.
+				if (TriggeringInputAction && !TouchInputPreProcessor && MyButton.IsValid())
+				{
+					TouchInputPreProcessor = MakeShared<FUIFTouchInputPreProcessor>();
+					TouchInputPreProcessor->SetTargetWidget(MyButton.ToWeakPtr());
+					TouchInputPreProcessor->OnTrackedTouchEnded().BindUObject(this, &UUIFrameworkButtonWidget::HandleTouch);
+					TouchInputPreProcessor->StartTrackingTouch();
+				}
+				else if (!TriggeringInputAction && TouchInputPreProcessor)
+				{
+					TouchInputPreProcessor->StopTrackingTouch();
+					TouchInputPreProcessor->OnTrackedTouchEnded().Unbind();
+					TouchInputPreProcessor.Reset();
+				}
+			}
 		}
 	}
 }
 
 FReply UUIFrameworkButtonWidget::SlateHandleTouchLongPress(const FPointerEvent& PointerEvent)
 {
-	if (UIFButton)
+	if (!UIFButton)
 	{
-		bLongPressActive = true;
-		OnTouchLongPress.ExecuteIfBound();
-		return FReply::Handled();
+		return FReply::Unhandled();
+	}
+	
+	if (CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread())
+	{
+		APlayerController* PlayerController = GetOwningPlayer();
+		ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+		TSharedPtr<SWidget> CurWidget = GetCachedWidget();
+
+		if (!LocalPlayer || !CurWidget)
+		{
+			return FReply::Unhandled();
+		}
+
+		const UCommonActivatableWidget* OwningActivatable = UCommonUIActionRouterBase::FindOwningActivatable(CurWidget, LocalPlayer);
+		if (!OwningActivatable)
+		{
+			return FReply::Unhandled();
+		}
+
+		UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*OwningActivatable);
+		if (!ActionRouter || ActionRouter->GetActiveInputMode() != ECommonInputMode::Menu)
+		{
+			return FReply::Unhandled();
+		}
 	}
 
-	return FReply::Unhandled();
+	bLongPressActive = true;
+	OnTouchLongPress.ExecuteIfBound();
+	return FReply::Handled();
 }
 
 FReply UUIFrameworkButtonWidget::SlateHandleTouchStarted(const FPointerEvent& PointerEvent)
@@ -288,4 +406,190 @@ void FUIFInputPreProcessor::StopTrackingTouch()
 {
 	FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
 	TrackedTouchIndex = INDEX_NONE;
+}
+
+bool UUIFrameworkButtonWidget::HandleTouch()
+{
+	if (!TriggeringInputAction || !IsTriggeringInputActionActive())
+	{
+		return false;
+	}
+
+	HandleButtonClicked();
+	return true;
+}
+
+bool UUIFrameworkButtonWidget::IsTriggeringInputActionActive() const
+{
+	if (!TriggeringInputAction)
+	{
+		return false;
+	}
+
+	APlayerController* PlayerController = GetOwningPlayer();
+	ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+	if (!LocalPlayer)
+	{
+		return false;
+	}
+
+	UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+	const UEnhancedPlayerInput* PlayerInput = EnhancedInputSubsystem ? EnhancedInputSubsystem->GetPlayerInput() : nullptr;
+	if (!PlayerInput)
+	{
+		return false;
+	}
+
+	// Action instance data only exists when the action is mapped to a key by a currently-applied mapping context.
+	return PlayerInput->FindActionInstanceData(TriggeringInputAction.Get()) != nullptr;
+}
+
+void UUIFrameworkButtonWidget::HandleEnhancedInputTriggered(const FInputActionValue& Value)
+{
+	if (!Value.IsNonZero())
+	{
+		// Returning the value to neutral; not a real press
+		return;
+	}
+	OnTriggered.Broadcast();
+}
+
+FUIFTouchInputPreProcessor::FUIFTouchInputPreProcessor()
+{
+	WidgetClassesToIgnore.Reserve(3);
+
+	WidgetClassesToIgnore.Add(FSoftObjectPath(
+		TEXT("/Game/Athena/HUD/Bacchus/FortInWorldInteractionLayer.FortInWorldInteractionLayer_C")));
+	WidgetClassesToIgnore.Add(FSoftObjectPath(
+		TEXT("/Game/Athena/HUD/Bacchus/BacchusInteractionLayer.BacchusInteractionLayer_C")));
+	WidgetClassesToIgnore.Add(FSoftObjectPath(
+		TEXT("/FortniteCoreUI/HUD/Bacchus/AthenaTouchControlRegion.AthenaTouchControlRegion_C")));
+}
+
+bool FUIFTouchInputPreProcessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
+{
+	if (!TargetWidget.IsValid())
+	{
+		return false;
+	}
+
+	if (MouseEvent.IsTouchEvent() && IsInputHittingWidget(SlateApp, MouseEvent) && OnTrackedTouchEndedDelegate.IsBound())
+	{
+		return OnTrackedTouchEndedDelegate.Execute();
+	}
+
+	return false;
+}
+
+void FUIFTouchInputPreProcessor::SetTargetWidget(TWeakPtr<SWidget> InWidget)
+{
+	TargetWidget = InWidget;
+}
+
+void FUIFTouchInputPreProcessor::StartTrackingTouch()
+{
+	FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+}
+
+void FUIFTouchInputPreProcessor::StopTrackingTouch()
+{
+	FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+}
+
+bool FUIFTouchInputPreProcessor::IsInputHittingWidget(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
+{
+	TSharedPtr<SWidget> PinnedTargetWidget = TargetWidget.Pin();
+	if (!PinnedTargetWidget.IsValid())
+		return false;
+
+	const FGeometry& ButtonGeometry = PinnedTargetWidget->GetTickSpaceGeometry();
+	const FVector2f TouchPosition = MouseEvent.GetScreenSpacePosition();
+
+	// Do not even start the search if we don't click inside the widget
+	if (!ButtonGeometry.IsUnderLocation(TouchPosition))
+	{
+		return false;
+	}
+
+	// Get the path to the top interactable widget
+	// In the case of touch this will go to the bacchus interaction layers
+	FWidgetPath TopWidgetPath =
+		SlateApp.LocateWindowUnderMouse(TouchPosition, SlateApp.GetInteractiveTopLevelWindows());
+
+	// There is nothing on top so we do not need to do all the other stuff
+	if (TopWidgetPath.ContainsWidget(PinnedTargetWidget.Get()))
+	{
+		return true;
+	}
+
+	// Validate cached widgets, they should exist the whole game but just in case
+	bool bInvalidCache = false;
+	for (const TWeakPtr<SWidget>& Weak : CachedWidgetsToIgnore)
+	{
+		if (!Weak.IsValid())
+		{
+			bInvalidCache = true;
+			break;
+		}
+	}
+
+	if (bInvalidCache || CachedWidgetsToIgnore.IsEmpty())
+	{
+		CachedWidgetsToIgnore.Reset();
+
+		// The interaction layers are the top ones so we start from the top
+		for (int32 i = TopWidgetPath.Widgets.Num() - 1; i >= 0; i--)
+		{
+			TSharedRef<SWidget> Widget = TopWidgetPath.Widgets[i].Widget;
+			if (Widget->GetWidgetClass().GetWidgetType() == SObjectWidget::StaticWidgetClass().GetWidgetType())
+			{
+				const TSharedRef<SObjectWidget> ObjectWidget = StaticCastSharedRef<SObjectWidget>(Widget);
+				if (const UUserWidget* UMGWidget = ObjectWidget->GetWidgetObject(); IsValid(UMGWidget))
+				{
+					if (WidgetClassesToIgnore.Contains(FSoftObjectPath(UMGWidget->GetClass())))
+					{
+						CachedWidgetsToIgnore.Add(Widget.ToWeakPtr());
+						if (CachedWidgetsToIgnore.Num() >= WidgetClassesToIgnore.Num())
+							break;
+					}
+				}
+			}
+		}
+	}
+
+	// Get HittestGrid to do our custom test ignoring the bacchus layers
+	FHittestGrid& Grid = TopWidgetPath.GetWindow()->GetHittestGrid();
+
+	for (TWeakPtr<SWidget>& Widget : CachedWidgetsToIgnore)
+	{
+		if (TSharedPtr<SWidget> WidgetPtr = Widget.Pin())
+		{
+			Grid.RemoveWidget(WidgetPtr.Get());
+		}
+	}
+
+	// Calculate the HitPath without the interaction layers
+	TArray<FWidgetAndPointer> HitPath = Grid.GetBubblePath(TouchPosition, 0.0f, false);
+
+	for (TWeakPtr<SWidget>& Widget : CachedWidgetsToIgnore)
+	{
+		if (TSharedPtr<SWidget> WidgetPtr = Widget.Pin())
+		{
+			WidgetPtr->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+
+	// Try to find the Widget in this path, if it is in this path then a child (or the widget itself) got the input
+	for (int32 i = HitPath.Num() - 1; i >= 0; i--)
+	{
+		TSharedRef<SWidget> Widget = HitPath[i].Widget;
+
+		if (Widget == PinnedTargetWidget)
+		{
+			return true;
+		}
+	}
+
+	// If we don't find the widget in the path then something else got the hit
+	return false;
 }

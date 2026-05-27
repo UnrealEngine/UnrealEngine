@@ -11,6 +11,8 @@
 #define UE_API UIFRAMEWORK_API
 
 class FUIFInputPreProcessor;
+class FUIFTouchInputPreProcessor;
+struct FInputActionValue;
 
 DECLARE_DELEGATE_RetVal(
 	bool,
@@ -51,6 +53,7 @@ private:
 
 	UFUNCTION()
 	void HandleButtonClicked();
+	void HandleUIActionBindingFired();
 	void ExecuteTriggeredInput();
 
 	void BindTriggeringInputActionToClick();
@@ -60,6 +63,9 @@ private:
 	void StopTrackingTouch();
 
 	bool HandleTouchEnded();
+	bool HandleTouch();
+	bool IsTriggeringInputActionActive() const;
+	void HandleEnhancedInputTriggered(const FInputActionValue& Value);
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input)
@@ -72,10 +78,15 @@ private:
 	FUIActionBindingHandle TriggeringBindingHandle;
 
 	TSharedPtr<FUIFInputPreProcessor> InputPreProcessor;
+	TSharedPtr<FUIFTouchInputPreProcessor> TouchInputPreProcessor;
+	uint32 EnhancedInputBindingHandle = 0;
 	bool bTouchStarted = false;
 	bool bLongPressActive = false;
 };
 
+/**
+ * Detects long-press on a button
+ */
 class FUIFInputPreProcessor
 	: public IInputProcessor
 	, public TSharedFromThis<FUIFInputPreProcessor>
@@ -94,6 +105,37 @@ public:
 private:
 	int32 TrackedTouchIndex = INDEX_NONE;
 	FTrackedTouchEnded OnTrackedTouchEndedDelegate;
+};
+
+/** 
+ * Detects taps on a button
+ */
+class FUIFTouchInputPreProcessor
+	: public IInputProcessor
+	, public TSharedFromThis<FUIFTouchInputPreProcessor>
+{
+public:
+	FUIFTouchInputPreProcessor();
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
+
+	FTrackedTouchEnded& OnTrackedTouchEnded() { return OnTrackedTouchEndedDelegate; }
+	void SetTargetWidget(TWeakPtr<SWidget> InWidget);
+
+	void StartTrackingTouch();
+	void StopTrackingTouch();
+
+private:
+
+	bool IsInputHittingWidget(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent);
+
+
+	FTrackedTouchEnded OnTrackedTouchEndedDelegate;
+
+	TWeakPtr<SWidget> TargetWidget;
+
+	TArray<FSoftObjectPath> WidgetClassesToIgnore;
+	TArray<TWeakPtr<SWidget>> CachedWidgetsToIgnore;
 };
 
 #undef UE_API
