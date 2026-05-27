@@ -801,6 +801,15 @@ bool UPCGGraph::ShouldCookForPlatform(const ITargetPlatform* TargetPlatform) con
 		return EmbeddedParentGraph->ShouldCookForPlatform(TargetPlatform);
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (TargetPlatform &&
+		TargetPlatform->RequiresCookedData() &&
+		TargetPlatform->GetRuntimePlatformType() == EBuildTargetType::Editor)
+	{
+		return bAllowUseInCookedEditor;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
 	return ShouldCook.GetValueForPlatform(TargetPlatform ? FName(*TargetPlatform->IniPlatformName()) : NAME_None);
 #else

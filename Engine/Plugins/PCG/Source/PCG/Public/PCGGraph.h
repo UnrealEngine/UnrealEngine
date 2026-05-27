@@ -762,6 +762,10 @@ protected:
 	FPerPlatformBool ShouldCook = true;
 
 #if WITH_EDITORONLY_DATA
+	/** This flag drives the cook of this graph for cooked editors. This is different from "ShouldCook" that is purely runtime cook. */
+	UPROPERTY(EditAnywhere, Category = Cooking, meta=(DisplayAfter="ShouldCook"))
+	bool bAllowUseInCookedEditor = true;
+
 	/** When true the Debug flag in the graph editor will display debug information contextually for the selected debug object. Otherwise
 	* debug information is displayed for all components using a graph (requires regenerate).
 	*/
