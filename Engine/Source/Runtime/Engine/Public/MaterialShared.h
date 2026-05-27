@@ -3081,6 +3081,9 @@ protected:
 	 * @return Nullptr if this is not a material used to generate a preview of a node of a material graph.
 	 */
 	virtual UMaterialExpression* GetMaterialGraphNodePreviewExpression() const { return nullptr; }
+
+	/** @return The output pin index on GetMaterialGraphNodePreviewExpression() to source the preview value from. */
+	virtual int32 GetMaterialGraphNodePreviewOutputIndex() const { return 0; }
 #endif
 
 	void SetAllowPixelDepthOffset(bool bEnable) { bAllowPixelDepthOffset = bEnable; }

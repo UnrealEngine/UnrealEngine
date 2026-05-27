@@ -12992,6 +12992,49 @@ int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int3
 	return Compiler->CustomExpression(this, OutputIndex, CompiledInputs);
 }
 
+int32 UMaterialExpressionCustom::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	TArray<int32> CompiledInputs;
+
+	TArray<int8> SceneTextureInfo;
+	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo);
+
+	for (int32 i = 0; i < Inputs.Num(); i++)
+	{
+		if (Inputs[i].InputName.IsNone())
+		{
+			CompiledInputs.Add(INDEX_NONE);
+		}
+		else if (!Inputs[i].Input.GetTracedInput().Expression)
+		{
+			CompiledInputs.Add(Compiler->Constant(0.0f));
+		}
+		else
+		{
+			int32 InputCode;
+			if (SceneTextureInfo.Num() && SceneTextureInfo[i] == -1)
+			{
+				// See UMaterialExpressionCustom::Compile
+				FExpressionInput LocalInput = Inputs[i].Input;
+				LocalInput.OutputIndex = 3;
+				InputCode = LocalInput.Compile(Compiler);
+			}
+			else
+			{
+				InputCode = Inputs[i].Input.Compile(Compiler);
+			}
+
+			if (InputCode < 0)
+			{
+				return InputCode;
+			}
+			CompiledInputs.Add(InputCode);
+		}
+	}
+
+	return Compiler->CustomExpression(this, OutputIndex, CompiledInputs);
+}
+
 
 void UMaterialExpressionCustom::GetCaption(TArray<FString>& OutCaptions) const
 {

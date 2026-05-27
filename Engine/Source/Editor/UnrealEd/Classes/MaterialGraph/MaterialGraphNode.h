@@ -29,6 +29,9 @@ class UMaterialGraphNode : public UMaterialGraphNode_Base
 	/** Set to true if this expression is currently being previewed */
 	bool bIsPreviewExpression;
 
+	/** Which output index is selected for preview, when we have multiple outputs */
+	int32 PreviewOutputIndex;
+
 	/** Checks if Material Editor is in realtime mode, so we update SGraphNode every frame */
 	FRealtimeStateGetter RealtimeDelegate;
 
@@ -44,6 +47,9 @@ public:
 
 	/** Get the expression preview for this node */
 	UNREALED_API FMaterialRenderProxy* GetExpressionPreview();
+
+	/** Translate PreviewOutputIndex into the underlying Outputs / Pin SourceIndex used by the material compiler. Returns 0 if not resolvable. */
+	UNREALED_API int32 GetPreviewSourceIndex() const;
 
 	/** Recreate this node's pins and relink the Graph from the Material */
 	UNREALED_API void RecreateAndLinkNode();

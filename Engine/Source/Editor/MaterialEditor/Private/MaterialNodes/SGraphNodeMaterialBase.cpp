@@ -8,6 +8,7 @@
 #include "Containers/EnumAsByte.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
+#include "Styling/CoreStyle.h"
 #include "Delegates/Delegate.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -539,13 +540,64 @@ void SGraphNodeMaterialBase::AddPin( const TSharedRef<SGraphPin>& PinToAdd )
 		Padding.Left = 0.0f;
 		Padding.Right *= 0.5f;
 
+		// Highlight the current node when previewing
+		// Only relevant for !Pin0 to avoid visual clutter
+		const UEdGraphPin* OutPinObj = PinToAdd->GetPinObj();
+		bool bHighlightPreviewedOutput = false;
+		if (MaterialNode && OutPinObj && OutPinObj->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+		{
+			int32 NonExecOutputCount = 0;
+			int32 ThisPinPosition = INDEX_NONE;
+			for (const UEdGraphPin* Pin : MaterialNode->Pins)
+			{
+				if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+				{
+					if (Pin == OutPinObj)
+					{
+						ThisPinPosition = NonExecOutputCount;
+					}
+					++NonExecOutputCount;
+				}
+			}
+			bHighlightPreviewedOutput = (NonExecOutputCount > 1) && (ThisPinPosition > 0);
+		}
+
+		TSharedRef<SWidget> PinSlotContent = PinToAdd;
+		if (bHighlightPreviewedOutput)
+		{
+			TWeakObjectPtr<UMaterialGraphNode> WeakMaterialNode(MaterialNode);
+			const int32 PinSourceIndex = OutPinObj->SourceIndex;
+			TAttribute<FSlateColor> HighlightColor = TAttribute<FSlateColor>::CreateLambda(
+				[WeakMaterialNode, PinSourceIndex]() -> FSlateColor
+				{
+					if (UMaterialGraphNode* Node = WeakMaterialNode.Get())
+					{
+						if (Node->GetPreviewSourceIndex() == PinSourceIndex)
+						{
+							FLinearColor Tint = GetDefault<UGraphEditorSettings>()->PreviewNodeTitleColor;
+							Tint.A = 0.4f;
+							return FSlateColor(Tint);
+						}
+					}
+					return FSlateColor(FLinearColor::Transparent);
+				});
+
+			PinSlotContent = SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(HighlightColor)
+				.Padding(0)
+				[
+					PinToAdd
+				];
+		}
+
 		RightNodeBox->AddSlot()
 		.AutoHeight()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
 		.Padding(Padding)
 		[
-			PinToAdd
+			PinSlotContent
 		];
 		OutputPins.Add(PinToAdd);
 	}

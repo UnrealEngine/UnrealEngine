@@ -59,7 +59,7 @@ class FMatExpressionPreview : public FEditorMaterialResourceBase, public FMateri
 {
 public:
 	FMatExpressionPreview();
-	FMatExpressionPreview(UMaterialExpression* InExpression);
+	FMatExpressionPreview(UMaterialExpression* InExpression, int32 InOutputIndex = INDEX_NONE);
 
 	virtual ~FMatExpressionPreview();
 
@@ -118,6 +118,7 @@ public:
 	virtual int32 CompilePropertyAndSetMaterialProperty(EMaterialProperty Property, FMaterialCompiler* Compiler, EShaderFrequency OverrideShaderFrequency, bool bUsePreviousFrameTime) const override;
 
 	virtual UMaterialExpression* GetMaterialGraphNodePreviewExpression() const override { return Expression.Get(); }
+	virtual int32 GetMaterialGraphNodePreviewOutputIndex() const override { return OutputIndex != INDEX_NONE ? OutputIndex : 0; }
 
 	virtual EMaterialDomain GetMaterialDomain() const override { return MD_Surface; }
 	virtual FString GetMaterialUsageDescription() const override { return FString::Printf(TEXT("FMatExpressionPreview %s"), Expression.IsValid() ? *Expression->GetName() : TEXT("NULL")); }
@@ -178,11 +179,13 @@ public:
 	float UnrelatedNodesOpacity;
 
 	int32 GetCompiledPreviewNumChannels() const { return CompiledPreviewNumChannels; }
+	int32 GetOutputIndex() const { return OutputIndex; }
 
 private:
 	TWeakObjectPtr<UMaterialExpression> Expression;
 	FGuid Id;
 	mutable int32 CompiledPreviewNumChannels = 0;
+	int32 OutputIndex = INDEX_NONE;
 };
 
 /** Wrapper for each material expression, including a trimmed name */

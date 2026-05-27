@@ -455,6 +455,58 @@ void UMaterialGraphSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNodeCont
 		// add menu items to expression output for material connection
 		if ( InGraphPin->Direction == EGPD_Output )
 		{
+			if (InGraphPin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+			{
+				if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(InGraphPin->GetOwningNodeUnchecked()))
+				{
+					int32 NonExecOutputCount = 0;
+					int32 ThisPinPosition = INDEX_NONE;
+					for (const UEdGraphPin* Pin : GraphNode->Pins)
+					{
+						if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+						{
+							if (Pin == InGraphPin)
+							{
+								ThisPinPosition = NonExecOutputCount;
+							}
+							++NonExecOutputCount;
+						}
+					}
+
+					if (NonExecOutputCount > 1 && ThisPinPosition != INDEX_NONE && GraphNode->PreviewOutputIndex != ThisPinPosition)
+					{
+						TWeakObjectPtr<UMaterialGraphNode> WeakNode(GraphNode);
+						const int32 CapturedIndex = ThisPinPosition;
+						FToolMenuSection& PreviewSection = Menu->AddSection("MaterialEditorMenuPreviewPin");
+						PreviewSection.AddMenuEntry(
+							"SetAsPreviewPin",
+							LOCTEXT("SetAsPreviewPin", "Set as preview pin"),
+							LOCTEXT("SetAsPreviewPinTooltip", "Use this output as the source for the node preview"),
+							FSlateIcon(),
+							FUIAction(FExecuteAction::CreateLambda(
+								[WeakNode, CapturedIndex]()
+								{
+									if (WeakNode.IsValid())
+									{
+										WeakNode->PreviewOutputIndex = CapturedIndex;
+										if (WeakNode->MaterialExpression)
+										{
+											WeakNode->MaterialExpression->bNeedToUpdatePreview = true;
+										}
+										WeakNode->InvalidatePreviewMaterialDelegate.ExecuteIfBound();
+										GetDefault<UMaterialGraphSchema>()->ForceVisualizationCacheClear();
+										if (WeakNode->bIsPreviewExpression)
+										{
+											FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(WeakNode->GetGraph());
+										}
+									}
+								})
+							)
+						);
+					}
+				}
+			}
+
 			{
 				FToolMenuSection& Section = Menu->AddSection("MaterialEditorMenuConnector2");
 				// If we are editing a material function, display options to connect to function outputs

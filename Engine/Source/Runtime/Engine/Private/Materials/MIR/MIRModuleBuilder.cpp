@@ -186,8 +186,11 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Create an IR value to hold the material attributes aggregate default
 		DefaultMaterialAggregate = Emitter.Aggregate(MaterialAttributesAggregate::Get());
 
-		// Set the preview input expression
-		PreviewInput.Expression = Params.PreviewExpression;
+		// Set the preview input expression pin
+		if (Params.PreviewExpression)
+		{
+			PreviewInput.Connect(Params.PreviewOutputIndex, Params.PreviewExpression);
+		}
 
 
 		// SUBSTRATE INITIALIZATION

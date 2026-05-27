@@ -23,6 +23,7 @@ struct FModuleBuildParams
 	const FStaticParameterSet* StaticParameters{};
 	FMaterialInsights* TargetInsights{};
 	UMaterialExpression* PreviewExpression{};
+	int32 PreviewOutputIndex = 0;
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
 	bool bIsPreviewMaterial = false;
 	bool bDefaultParametersHalf = false;

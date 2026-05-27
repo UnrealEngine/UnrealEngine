@@ -115,6 +115,7 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	//~ Begin UMaterialExpression Interface
 	virtual void Build(MIR::FEmitter& Emitter) override;
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual FText GetCreationName() const override { return FText::FromString(TEXT("Custom")); }
 	virtual TArrayView<FExpressionInput*> GetInputsView() override;

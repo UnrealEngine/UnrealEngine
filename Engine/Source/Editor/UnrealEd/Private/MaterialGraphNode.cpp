@@ -56,6 +56,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialBase.h"
 #include "SourceCodeNavigation.h"
+#include "EdGraph/EdGraphPin.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialGraphNode)
 
@@ -71,6 +72,7 @@ UMaterialGraphNode::UMaterialGraphNode(const FObjectInitializer& ObjectInitializ
 	, bPreviewNeedsUpdate(false)
 	, bIsErrorExpression(false)
 	, bIsPreviewExpression(false)
+	, PreviewOutputIndex(0)
 {
 }
 
@@ -83,6 +85,23 @@ void UMaterialGraphNode::PostCopyNode()
 FMaterialRenderProxy* UMaterialGraphNode::GetExpressionPreview()
 {
 	return MaterialExpression ? FMaterialEditorUtilities::GetExpressionPreview(GetGraph(), MaterialExpression) : nullptr;
+}
+
+int32 UMaterialGraphNode::GetPreviewSourceIndex() const
+{
+	int32 NonExecOutputCount = 0;
+	for (const UEdGraphPin* Pin : Pins)
+	{
+		if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+		{
+			if (NonExecOutputCount == PreviewOutputIndex)
+			{
+				return Pin->SourceIndex;
+			}
+			++NonExecOutputCount;
+		}
+	}
+	return 0;
 }
 
 void UMaterialGraphNode::RecreateAndLinkNode()
@@ -225,6 +244,30 @@ FText UMaterialGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 		{
 			NodeTitle.AppendLine();
 			NodeTitle.AppendLine(LOCTEXT("PreviewExpression", "Previewing"));
+		}
+
+		// When previewing a non-default output, show which one in the title
+		if (PreviewOutputIndex > 0)
+		{
+			int32 NonExecOutputCount = 0;
+			UEdGraphPin* PreviewPin = nullptr;
+			for (UEdGraphPin* Pin : Pins)
+			{
+				if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+				{
+					if (NonExecOutputCount == PreviewOutputIndex)
+					{
+						PreviewPin = Pin;
+					}
+					++NonExecOutputCount;
+				}
+			}
+
+			if (PreviewPin)
+			{
+				const FText PinLabel = PreviewPin->PinName.IsNone() ? FText::AsNumber(PreviewOutputIndex) : FText::FromName(PreviewPin->PinName);
+				NodeTitle.AppendLine(FText::Format(LOCTEXT("PreviewOutputTitle", "Output: {0}"), PinLabel));
+			}
 		}
 
 		return NodeTitle.ToText();
@@ -490,6 +533,80 @@ void UMaterialGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeCo
 				else
 				{
 					NodeSection.AddMenuEntry(FMaterialEditorCommands::Get().EnableRealtimePreviewNode);
+				}
+
+				// Add 'Preview Output' submenu when node has multiple non-exec outputs
+				{
+					int32 NonExecOutputCount = 0;
+					for (const UEdGraphPin* Pin : Pins)
+					{
+						if (Pin && Pin->Direction == EGPD_Output && Pin->PinType.PinCategory != UMaterialGraphSchema::PC_Exec)
+						{
+							++NonExecOutputCount;
+						}
+					}
+
+					if (NonExecOutputCount > 1)
+					{
+						TWeakObjectPtr<UMaterialGraphNode> WeakNode(const_cast<UMaterialGraphNode*>(this));
+						NodeSection.AddSubMenu(
+							"PreviewOutput",
+							LOCTEXT("PreviewOutputSubMenu", "Preview Output"),
+							LOCTEXT("PreviewOutputSubMenuTooltip", "Select which output to display in the node preview"),
+							FNewToolMenuDelegate::CreateLambda([WeakNode](UToolMenu* SubMenu)
+							{
+								if (!WeakNode.IsValid())
+								{
+									return;
+								}
+								UMaterialGraphNode* Node = WeakNode.Get();
+								FToolMenuSection& OutputSection = SubMenu->AddSection("PreviewOutputSection", LOCTEXT("PreviewOutputSectionLabel", "Output"));
+
+								int32 OutputPinIndex = 0;
+								for (UEdGraphPin* Pin : Node->Pins)
+								{
+									if (!Pin || Pin->Direction != EGPD_Output || Pin->PinType.PinCategory == UMaterialGraphSchema::PC_Exec)
+									{
+										continue;
+									}
+
+									const int32 CapturedIndex = OutputPinIndex;
+									const FText PinLabel = Pin->PinName.IsNone() ? FText::AsNumber(CapturedIndex) : FText::FromName(Pin->PinName);
+
+									OutputSection.AddMenuEntry(
+										FName(*FString::Printf(TEXT("PreviewOutput_%d"), CapturedIndex)),
+										PinLabel,
+										FText::GetEmpty(),
+										FSlateIcon(),
+										FUIAction(
+											FExecuteAction::CreateLambda([WeakNode, CapturedIndex]()
+											{
+												if (WeakNode.IsValid())
+												{
+													WeakNode->PreviewOutputIndex = CapturedIndex;
+													if (WeakNode->MaterialExpression)
+													{
+														WeakNode->MaterialExpression->bNeedToUpdatePreview = true;
+													}
+													WeakNode->InvalidatePreviewMaterialDelegate.ExecuteIfBound();
+													GetDefault<UMaterialGraphSchema>()->ForceVisualizationCacheClear();
+													if (WeakNode->bIsPreviewExpression)
+													{
+														FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(WeakNode->GetGraph());
+													}
+												}
+											}),
+											FCanExecuteAction(),
+											FIsActionChecked::CreateLambda([WeakNode, CapturedIndex]() { return WeakNode.IsValid() && WeakNode->PreviewOutputIndex == CapturedIndex; })
+										),
+										EUserInterfaceActionType::RadioButton
+									);
+
+									++OutputPinIndex;
+								}
+							})
+						);
+					}
 				}
 			}
 		}

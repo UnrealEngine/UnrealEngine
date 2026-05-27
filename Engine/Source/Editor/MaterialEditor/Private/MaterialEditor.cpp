@@ -360,11 +360,12 @@ FMatExpressionPreview::FMatExpressionPreview()
 	SetQualityLevelProperties(GMaxRHIShaderPlatform);
 }
 
-FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression)
+FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression, int32 InOutputIndex)
 	: FEditorMaterialResourceBase()
 	, FMaterialRenderProxy(GetPathNameSafe(InExpression->Material))
 	, UnrelatedNodesOpacity(1.0f)
 	, Expression(InExpression)
+	, OutputIndex(InOutputIndex)
 {
 	FMaterial::AddEditorLoadedMaterialResource(this);
 	FPlatformMisc::CreateGuid(Id);
@@ -445,10 +446,26 @@ int32 FMatExpressionPreview::CompilePropertyAndSetMaterialProperty(EMaterialProp
 
 	if( Property == MP_EmissiveColor && Expression.IsValid())
 	{
-		// Hardcoding output 0 as we don't have the UI to specify any other output
-		const int32 OutputIndex = 0;
 		int32 PreviewCodeChunk = INDEX_NONE;
 		PreviewCodeChunk = Expression->CompilePreview(Compiler, OutputIndex);
+
+		if (PreviewCodeChunk != INDEX_NONE)
+		{
+			const TArray<FExpressionOutput>& ExprOutputs = Expression->GetOutputs();
+			if (ExprOutputs.IsValidIndex(OutputIndex))
+			{
+				const FExpressionOutput& ExprOutput = ExprOutputs[OutputIndex];
+				if (ExprOutput.Mask)
+				{
+					PreviewCodeChunk = Compiler->ComponentMask(
+						PreviewCodeChunk,
+						!!ExprOutput.MaskR,
+						!!ExprOutput.MaskG,
+						!!ExprOutput.MaskB,
+						!!ExprOutput.MaskA);
+				}
+			}
+		}
 
 		if (PreviewCodeChunk != INDEX_NONE)
 		{
@@ -2728,7 +2745,9 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 		ExpressionPreviewMaterial->UpdateCachedExpressionData();
 		if (PreviewExpression)
 		{
-			PreviewExpression->ConnectToPreviewMaterial(ExpressionPreviewMaterial, 0);
+			// Use the user-selected output pin when previewing in the viewport
+			const int32 PreviewSourceIndex = PreviewExpression->GraphNode ? CastChecked<UMaterialGraphNode>(PreviewExpression->GraphNode)->GetPreviewSourceIndex() : 0;
+			PreviewExpression->ConnectToPreviewMaterial(ExpressionPreviewMaterial, PreviewSourceIndex);
 		}
 	}
 
@@ -7880,13 +7899,27 @@ FMatExpressionPreview* FMaterialEditor::GetExpressionPreview(UMaterialExpression
 	bNewlyCreated = false;
 	if (MaterialExpression->ShouldShowPreview() && !MaterialExpression->IsA<UMaterialExpressionCustomOutput>())
 	{
-		FMatExpressionPreview* Preview = NULL;
-		for( int32 PreviewIndex = 0 ; PreviewIndex < ExpressionPreviews.Num() ; ++PreviewIndex )
+		int32 DesiredSourceIndex = 0;
+		if (MaterialExpression->GraphNode)
+		{
+			DesiredSourceIndex = CastChecked<UMaterialGraphNode>(MaterialExpression->GraphNode)->GetPreviewSourceIndex();
+		}
+
+		FMatExpressionPreview* Preview = nullptr;
+		for (int32 PreviewIndex = 0; PreviewIndex < ExpressionPreviews.Num(); ++PreviewIndex)
 		{
 			FMatExpressionPreview* ExpressionPreview = ExpressionPreviews[PreviewIndex];
-			if( ExpressionPreview->GetExpression() == MaterialExpression )
+			if (ExpressionPreview->GetExpression() == MaterialExpression)
 			{
-				Preview = ExpressionPreviews[PreviewIndex];
+				if (ExpressionPreview->GetOutputIndex() != DesiredSourceIndex)
+				{
+					ExpressionPreviews.RemoveAt(PreviewIndex);
+					FMaterial::DeferredDelete(ExpressionPreview);
+				}
+				else
+				{
+					Preview = ExpressionPreview;
+				}
 				break;
 			}
 		}
@@ -7894,7 +7927,7 @@ FMatExpressionPreview* FMaterialEditor::GetExpressionPreview(UMaterialExpression
 		if (!Preview && MaterialExpression->Material->GetExpressions().Contains(MaterialExpression))
 		{
 			bNewlyCreated = true;
-			Preview = new FMatExpressionPreview(MaterialExpression);
+			Preview = new FMatExpressionPreview(MaterialExpression, DesiredSourceIndex);
 			ExpressionPreviews.Add(Preview);
 			Preview->CacheShaders(EMaterialShaderPrecompileMode::None);
 		}
@@ -7902,7 +7935,7 @@ FMatExpressionPreview* FMaterialEditor::GetExpressionPreview(UMaterialExpression
 		return Preview;
 	}
 
-	return NULL;
+	return nullptr;
 }
 
 void FMaterialEditor::OnColorPickerCommitted(FLinearColor LinearColor, TWeakObjectPtr<UObject> ColorPickerObject)

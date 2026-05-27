@@ -3673,6 +3673,7 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 	Params.QualityLevel = InShaderMapId.QualityLevel;
 	Params.StaticParameters = &InStaticParameters;
 	Params.PreviewExpression = GetMaterialGraphNodePreviewExpression();
+	Params.PreviewOutputIndex = GetMaterialGraphNodePreviewOutputIndex();
 	Params.ShaderMapId = &InShaderMapId;
 	Params.OutCompileErrors = &CompileErrors;
 	Params.OutErrorExpressions = &ErrorExpressions;
