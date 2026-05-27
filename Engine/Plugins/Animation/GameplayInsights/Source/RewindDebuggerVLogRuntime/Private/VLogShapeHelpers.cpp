@@ -64,13 +64,16 @@ void DrawNavAreaPrism(const TArrayView<const FVector> Points, const double MinZ,
 	EmitDoubleSidedFan(Points, static_cast<float>(MinZ), Color, Depth);
 
 	// Top + bottom edge outlines at explicit Z (replace, not add).
+	// Batched: 2 * NumUnique segments share one color + depth, so one Lines() call pays one pool reservation total.
+	TArray<UE::DebugDraw::FLineSubmission, TInlineAllocator<16>> EdgeBatch;
 	for (int32 Idx = 0; Idx < NumUnique; ++Idx)
 	{
 		const FVector& Pa = Points[Idx];
 		const FVector& Pb = Points[(Idx + 1) % NumUnique];
-		UE::DebugDraw::Line(FVector(Pa.X, Pa.Y, MaxZ), FVector(Pb.X, Pb.Y, MaxZ), Color, NavPrismEdgeThickness, Depth);
-		UE::DebugDraw::Line(FVector(Pa.X, Pa.Y, MinZ), FVector(Pb.X, Pb.Y, MinZ), Color, NavPrismEdgeThickness, Depth);
+		EdgeBatch.Add({ FVector(Pa.X, Pa.Y, MaxZ), FVector(Pb.X, Pb.Y, MaxZ), Color, NavPrismEdgeThickness, Depth });
+		EdgeBatch.Add({ FVector(Pa.X, Pa.Y, MinZ), FVector(Pb.X, Pb.Y, MinZ), Color, NavPrismEdgeThickness, Depth });
 	}
+	UE::DebugDraw::Lines(EdgeBatch);
 }
 
 } // UE::RewindDebugger::VLog

@@ -164,12 +164,15 @@ void FImmediateRenderSink::DrawConvex(const UObject* /*Owner*/, const FName& /*C
 	EmitConvexFan(Points, Color, NavCorridorOffset);
 
 	// Cyan outline at 2 cm world thickness, matching the legacy AVLogRenderingActor path and the trace-replay renderer.
+	// Batched so the whole perimeter pays one pool reservation instead of N.
+	TArray<UE::DebugDraw::FLineSubmission, TInlineAllocator<16>> OutlineBatch;
 	for (int32 VIdx = 0; VIdx < NumPoints; ++VIdx)
 	{
 		const FVector A = Points[VIdx] + NavCorridorOffset;
 		const FVector B = Points[(VIdx + 1) % NumPoints] + NavCorridorOffset;
-		UE::DebugDraw::Line(A, B, FColor::Cyan, ConvexPolyOutlineThickness, DefaultDepth);
+		OutlineBatch.Add({ A, B, FColor::Cyan, ConvexPolyOutlineThickness, DefaultDepth });
 	}
+	UE::DebugDraw::Lines(OutlineBatch);
 }
 
 void FImmediateRenderSink::DrawArrow(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& Start, const FVector& End, const FColor& Color, const float Mag)
