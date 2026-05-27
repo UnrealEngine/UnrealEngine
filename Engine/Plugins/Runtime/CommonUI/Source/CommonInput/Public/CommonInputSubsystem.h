@@ -45,6 +45,9 @@ public:
 	/**  */
 	UE_API void AddOrRemoveInputTypeLock(FName InReason, ECommonInputType InInputType, bool bAddLock);
 
+	/** Returns the current set of input type locks keyed by reason. */
+	const TMap<FName, ECommonInputType>& GetCurrentInputLocks() const { return CurrentInputLocks; }
+
 	UFUNCTION(BlueprintCallable, Category = CommonInputSubsystem)
 	UE_API bool IsInputMethodActive(ECommonInputType InputMethod) const;
 

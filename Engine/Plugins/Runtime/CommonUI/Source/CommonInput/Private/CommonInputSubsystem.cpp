@@ -6,6 +6,7 @@
 #include "CommonInputTypeEnum.h"
 
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/PlatformSettingsManager.h"
@@ -54,6 +55,128 @@ static const FAutoConsoleVariableRef CVarInputEnableGamepadPlatformCursor
 	bEnableGamepadPlatformCursor,
 	TEXT("Should the cursor be allowed to be used during gamepad input")
 );
+
+#if !UE_BUILD_SHIPPING
+namespace UE::CommonInput::Private
+{
+	static const TCHAR* LexInputType(ECommonInputType InputType)
+	{
+		switch (InputType)
+		{
+		case ECommonInputType::MouseAndKeyboard: return TEXT("MouseAndKeyboard");
+		case ECommonInputType::Gamepad:          return TEXT("Gamepad");
+		case ECommonInputType::Touch:            return TEXT("Touch");
+		default:                                 return TEXT("Unknown");
+		}
+	}
+
+	static bool ParseInputType(const FString& Token, ECommonInputType& OutType)
+	{
+		if (Token.Equals(TEXT("MouseAndKeyboard"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("KBM"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("MK"), ESearchCase::IgnoreCase))
+		{
+			OutType = ECommonInputType::MouseAndKeyboard;
+			return true;
+		}
+		if (Token.Equals(TEXT("Gamepad"), ESearchCase::IgnoreCase))
+		{
+			OutType = ECommonInputType::Gamepad;
+			return true;
+		}
+		if (Token.Equals(TEXT("Touch"), ESearchCase::IgnoreCase))
+		{
+			OutType = ECommonInputType::Touch;
+			return true;
+		}
+		return false;
+	}
+
+	static void ForEachCommonInputSubsystem(const UWorld* World, TFunctionRef<void(ULocalPlayer&, UCommonInputSubsystem&)> Func)
+	{
+		if (!World)
+		{
+			return;
+		}
+		const UGameInstance* GameInstance = World->GetGameInstance();
+		if (!GameInstance)
+		{
+			return;
+		}
+		for (ULocalPlayer* LocalPlayer : GameInstance->GetLocalPlayers())
+		{
+			if (LocalPlayer)
+			{
+				if (UCommonInputSubsystem* Subsystem = UCommonInputSubsystem::Get(LocalPlayer))
+				{
+					Func(*LocalPlayer, *Subsystem);
+				}
+			}
+		}
+	}
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GCommonInputListInputTypeLocksCmd(
+	TEXT("CommonInput.ListInputTypeLocks"),
+	TEXT("Lists all current input type locks for each local player's CommonInputSubsystem."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+	{
+		using namespace UE::CommonInput::Private;
+		ForEachCommonInputSubsystem(World, [](ULocalPlayer& LocalPlayer, UCommonInputSubsystem& Subsystem)
+		{
+			const TMap<FName, ECommonInputType>& Locks = Subsystem.GetCurrentInputLocks();
+			UE_LOGF(LogCommonInput, Display, "[CommonInput] LocalPlayer %d: %d input type lock(s)", LocalPlayer.GetLocalPlayerIndex(), Locks.Num());
+			for (const TPair<FName, ECommonInputType>& Entry : Locks)
+			{
+				UE_LOGF(LogCommonInput, Display, "  - %ls => %ls", *Entry.Key.ToString(), LexInputType(Entry.Value));
+			}
+		});
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GCommonInputAddInputTypeLockCmd(
+	TEXT("CommonInput.AddInputTypeLock"),
+	TEXT("Adds an input type lock. Usage: CommonInput.AddInputTypeLock <Reason> <MouseAndKeyboard|Gamepad|Touch>"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+	{
+		using namespace UE::CommonInput::Private;
+		if (Args.Num() < 2)
+		{
+			UE_LOGF(LogCommonInput, Warning, "Usage: CommonInput.AddInputTypeLock <Reason> <MouseAndKeyboard|Gamepad|Touch>");
+			return;
+		}
+
+		ECommonInputType InputType;
+		if (!ParseInputType(Args[1], InputType))
+		{
+			UE_LOGF(LogCommonInput, Warning, "Unknown input type '%ls'. Expected MouseAndKeyboard, Gamepad, or Touch.", *Args[1]);
+			return;
+		}
+
+		const FName Reason(*Args[0]);
+		ForEachCommonInputSubsystem(World, [Reason, InputType](ULocalPlayer& LocalPlayer, UCommonInputSubsystem& Subsystem)
+		{
+			Subsystem.AddOrRemoveInputTypeLock(Reason, InputType, true);
+		});
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GCommonInputRemoveInputTypeLockCmd(
+	TEXT("CommonInput.RemoveInputTypeLock"),
+	TEXT("Removes an input type lock by reason. Usage: CommonInput.RemoveInputTypeLock <Reason>"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+	{
+		using namespace UE::CommonInput::Private;
+		if (Args.Num() < 1)
+		{
+			UE_LOGF(LogCommonInput, Warning, "Usage: CommonInput.RemoveInputTypeLock <Reason>");
+			return;
+		}
+
+		const FName Reason(*Args[0]);
+		ForEachCommonInputSubsystem(World, [Reason](ULocalPlayer& LocalPlayer, UCommonInputSubsystem& Subsystem)
+		{
+			// Input type is unused when removing; pass any value.
+			Subsystem.AddOrRemoveInputTypeLock(Reason, ECommonInputType::MouseAndKeyboard, false);
+		});
+	}));
+#endif // !UE_BUILD_SHIPPING
 
 UCommonInputSubsystem* UCommonInputSubsystem::Get(const ULocalPlayer* LocalPlayer)
 {
