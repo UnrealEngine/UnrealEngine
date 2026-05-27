@@ -53,6 +53,11 @@ namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static bool IsRunningResaveCommandlet()
+{
+	return (GetCommandletNameFromCmdline() == TEXT("ResavePlainProps"));
+}
+
 PLAINPROPSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 {
 	if (!IsRunningCommandlet())
@@ -72,7 +77,7 @@ PLAINPROPSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 		return EBindMode::Runtime;
 	}
 
-	return EBindMode::All;
+	return IsRunningCommandlet() ? EBindMode::Source : EBindMode::All;
 }
 
 PLAINPROPSUOBJECT_API EBatchType GetBatchTypeFromCommandLine()
@@ -89,7 +94,7 @@ PLAINPROPSUOBJECT_API EBatchType GetBatchTypeFromCommandLine()
 		return EBatchType::Linker;
 	}
 
-	return EBatchType::Plain;
+	return IsRunningResaveCommandlet() ? EBatchType::Linker : EBatchType::Plain;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

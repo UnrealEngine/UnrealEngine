@@ -448,7 +448,9 @@ int32 UResavePlainPropsCommandlet::Main(const FString& Params)
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 
-	SchemaBindAllTypes(EBindMode::Source, EBatchType::Linker);
+	EBindMode Mode = GetBindModeFromCommandLine();
+	EBatchType BatchType = GetBatchTypeFromCommandLine();
+	SchemaBindAllTypes(Mode, BatchType);
 
 	return RoundtripSavePackages(MoveTemp(Objects), Options);
 }
