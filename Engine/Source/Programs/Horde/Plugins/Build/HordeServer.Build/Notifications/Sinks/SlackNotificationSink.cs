@@ -1394,7 +1394,7 @@ namespace HordeServer.Notifications.Sinks
 						}
 					}
 
-					if (_environment.IsProduction() && workflow.AllowMentions)
+					if (_environment.IsProduction() && workflow.AllowMentions && workflow.AutoInviteUsers)
 					{
 						await InviteUsersAsync(state.Channel, inviteUserIds, workflow.InviteRestrictedUsers, cancellationToken);
 					}
@@ -1500,7 +1500,7 @@ namespace HordeServer.Notifications.Sinks
 					await PostSingleMessageToThreadAsync(triageChannel, assignmentEventId, threadId, assignmentMessage, cancellationToken);
 
 					// Invite the nominated user to the channel so they receive the notification
-					if (_environment.IsProduction() && workflow.AllowMentions)
+					if (_environment.IsProduction() && workflow.AllowMentions && workflow.AutoInviteUsers)
 					{
 						await InviteUsersAsync(state.Channel, new[] { issue.OwnerId.Value }, workflow.InviteRestrictedUsers, cancellationToken);
 					}

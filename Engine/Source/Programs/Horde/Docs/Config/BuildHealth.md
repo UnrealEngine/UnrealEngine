@@ -214,6 +214,7 @@ Slack parameters require **IDs** (channel ID, user/group ID), not display names.
 |----------|------|---------|-------------|
 | `allowMentions` | `bool` | `true` | @mention suspected developers. Set `false` for info-only channels. |
 | `maxMentions` | `int` | `5` | Max users to @mention per issue. |
+| `autoInviteUsers` | `bool` | `true`  | Automatically invite users to channels |
 | `inviteRestrictedUsers` | `bool` | `false` | Invite external/contractor Slack users to channels. |
 
 #### External Issue Tracking

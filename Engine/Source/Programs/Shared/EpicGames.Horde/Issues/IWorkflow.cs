@@ -117,6 +117,11 @@ namespace EpicGames.Horde.Issues
 		bool AllowMentions { get; }
 
 		/// <summary>
+		/// Whether to automatically invite users to the channel
+		/// </summary>
+		bool AutoInviteUsers { get; }
+
+		/// <summary>
 		/// Uses the admin.conversations.invite API to invite users to the channel
 		/// </summary>
 		bool InviteRestrictedUsers { get; }

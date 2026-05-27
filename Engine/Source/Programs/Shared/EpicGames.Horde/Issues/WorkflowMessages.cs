@@ -83,6 +83,9 @@ namespace EpicGames.Horde.Issues
 		public bool AllowMentions { get; set; }
 
 		/// <inheritdoc/>
+		public bool AutoInviteUsers { get; set; }
+
+		/// <inheritdoc/>
 		public bool InviteRestrictedUsers { get; set; }
 
 		/// <inheritdoc/>
@@ -139,6 +142,7 @@ namespace EpicGames.Horde.Issues
 			AutoRcaSlackEnabled = workflow.AutoRcaSlackEnabled;
 			MaxMentions = workflow.MaxMentions;
 			AllowMentions = workflow.AllowMentions;
+			AutoInviteUsers = workflow.AutoInviteUsers;
 			InviteRestrictedUsers = workflow.InviteRestrictedUsers;
 			SkipWhenEmpty = workflow.SkipWhenEmpty;
 			ShowMergeWarnings = workflow.ShowMergeWarnings;

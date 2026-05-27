@@ -83,6 +83,9 @@ namespace HordeServer.Issues
 		public bool AllowMentions { get; set; } = true;
 
 		/// <inheritdoc/>
+		public bool AutoInviteUsers { get; set; } = true;
+
+		/// <inheritdoc/>
 		public bool InviteRestrictedUsers { get; set; }
 
 		/// <inheritdoc/>
