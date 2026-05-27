@@ -3996,7 +3996,11 @@ namespace AutomationTool
 					}
 					else
 					{
-						bytesSent = SocketSend(true, buffer);
+						// ArrayPool.Rent may return a buffer LARGER than requested (typically the next
+						// power-of-two bucket — e.g. 2 MB for a 1 MB+3 request). Sending buffer.Length
+						// would leak ~1 MB of uninitialized pool memory onto the wire and desync the
+						// server's chunk parser. Always send exactly the protocol-defined chunk size.
+						bytesSent = SocketSend(true, buffer, COMPRESS_BUFFERSIZE + 3);
 					}
 				}
 				}

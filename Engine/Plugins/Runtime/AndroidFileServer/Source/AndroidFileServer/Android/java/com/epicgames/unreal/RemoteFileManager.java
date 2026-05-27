@@ -1671,6 +1671,15 @@ public class RemoteFileManager implements Runnable
 				int chunk = ((int) header[0] & 0xff) + (((int) header[1] & 0xff) << 8) + (((int) header[2] & 0xff) << 16);
 				boolean bUncompressed = (chunk == 0);
 				chunk = (bUncompressed ? 1048576 : chunk);
+				// Defense-in-depth: Oodle compressed chunk is followed by a 3-byte raw-size header,
+				// so the on-wire payload is chunk + 3. A larger value indicates protocol desync;
+				// fail fast instead of throwing an opaque IndexOutOfBoundsException.
+				if (chunk + 3 > buffer.length) {
+					Log.d(TAG, "FileWriteCompressedOodle: chunk size " + chunk + " exceeds buffer " + buffer.length + " — protocol desync");
+					nativeCloseFile(handle, bUSB);
+					ioException = true;
+					return;
+				}
 				int offset = 0;
 				int remaining = chunk;
 				if (bUncompressed) {
@@ -1781,6 +1790,17 @@ public class RemoteFileManager implements Runnable
 					int chunk = ((int)header[0] & 0xff) + (((int)header[1] & 0xff) << 8) + (((int)header[2] & 0xff) << 16);
 					boolean bUncompressed = (chunk == 0);
 					chunk = (bUncompressed ? 1048576 : chunk);
+					// Defense-in-depth: a chunk size larger than the receive buffer means the
+					// client/server have desynced (e.g. oversize ArrayPool buffer leaking padding
+					// bytes onto the wire). Fail fast with a categorized error instead of letting
+					// BufferedInputStream throw an opaque IndexOutOfBoundsException.
+					if (chunk > buffer.length)
+					{
+						Log.d(TAG, "FileWriteCompressed: chunk size " + chunk + " exceeds buffer " + buffer.length + " — protocol desync");
+						writer.close();
+						ioException = true;
+						return;
+					}
 					int offset = 0;
 					int remaining = chunk;
 					if (bUncompressed)
