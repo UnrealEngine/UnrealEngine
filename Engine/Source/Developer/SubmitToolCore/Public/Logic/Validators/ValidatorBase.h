@@ -17,6 +17,7 @@
 #include "ValidatorBase.generated.h"
 
 class FTag;
+class SWidget;
 struct FAnalyticsEventAttribute;
 
 UENUM()
@@ -212,6 +213,9 @@ public:
 	}
 
 	void SetSelectedOption(const FString& InOptionName, const FString& InOptionValue);
+
+	// Optional: return a custom Slate widget to display in this validator's row. Default returns null (no custom UI).
+	virtual TSharedPtr<SWidget> GetValidatorUI() const { return nullptr; }
 
 	virtual const TArray<FAnalyticsEventAttribute> GetTelemetryAttributes() const;
 	

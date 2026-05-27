@@ -350,7 +350,25 @@ public:
 						]
 					];
 				}
+			}
 
+			TSharedPtr<SWidget> CustomUI;
+			if (TSharedPtr<const FValidatorBase> PinnedValidator = Node.Pin())
+			{
+				CustomUI = PinnedValidator->GetValidatorUI();
+				if (CustomUI.IsValid())
+				{
+					Horizontal->AddSlot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						CustomUI.ToSharedRef()
+					];
+				}
+			}
+
+			if (Options.Num() != 0 || CustomUI.IsValid())
+			{
 				box->SetContent(Horizontal);
 			}
 			else
