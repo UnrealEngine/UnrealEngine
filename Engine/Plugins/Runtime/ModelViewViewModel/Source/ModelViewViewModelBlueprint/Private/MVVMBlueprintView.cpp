@@ -449,6 +449,47 @@ void UMVVMBlueprintView::ResetBindingMessages()
 	BindingMessages.Reset();
 }
 
+void UMVVMBlueprintView::RecreateGeneratedGraphs()
+{
+	UWidgetBlueprint* WidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
+
+	for (FMVVMBlueprintViewBinding& Binding : Bindings)
+	{
+		if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.SourceToDestinationConversion)
+		{
+			ConversionFunction->RemoveWrapperGraph(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
+			Binding.Conversion.SourceToDestinationConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
+			Binding.Conversion.SourceToDestinationConversion->RecreateWrapperGraph(WidgetBlueprint);
+		}
+
+		if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.DestinationToSourceConversion)
+		{
+			ConversionFunction->RemoveWrapperGraph(GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint());
+
+			Binding.Conversion.DestinationToSourceConversion = DuplicateObject<UMVVMBlueprintViewConversionFunction>(ConversionFunction, WidgetBlueprint);
+			Binding.Conversion.DestinationToSourceConversion->RecreateWrapperGraph(WidgetBlueprint);
+		}
+	}
+
+	for (UMVVMBlueprintViewEvent* Event : Events)
+	{
+		if (IsValid(Event))
+		{
+			Event->RecreateWrapperGraph();
+		}
+
+	}
+
+	for (UMVVMBlueprintViewCondition* Condition : Conditions)
+	{
+		if (IsValid(Condition))
+		{
+			Condition->RecreateWrapperGraph();
+		}
+	}
+}
+
 void UMVVMBlueprintView::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
