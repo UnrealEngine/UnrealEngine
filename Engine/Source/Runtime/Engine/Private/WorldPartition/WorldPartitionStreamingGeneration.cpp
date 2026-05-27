@@ -2931,7 +2931,6 @@ void UWorldPartition::CheckForErrors(const FCheckForErrorsParams& InParams)
 			checkf(!ActorGuidsToContainerInstanceMap.Contains(Iterator->GetGuid()), TEXT("Duplicate guid for actor with package '%s'. Existing package '%s'"),
 				*Iterator->GetActorPackage().ToString(),
 				*ActorGuidsToPackageNames[Iterator->GetGuid()].ToString());
-			check(!ActorGuidsToContainerInstanceMap.Contains(Iterator->GetGuid()));
 			ActorGuidsToContainerInstanceMap.Add(Iterator->GetGuid(), InContainerInstance);
 			ActorGuidsToPackageNames.Add(Iterator->GetGuid(), Iterator->GetActorPackage());
 		}
