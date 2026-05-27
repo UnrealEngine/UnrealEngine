@@ -84,7 +84,7 @@ namespace
 	}
 }
 
-BEGIN_DEFINE_SPEC(FToolsetJsonSpec, "AI.ToolsetRegistry.ToolsetJsonSpec",
+BEGIN_DEFINE_SPEC(FToolsetJsonSpec, "AIAssistant.ToolsetRegistry.ToolsetJsonSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetJsonSpec)
 

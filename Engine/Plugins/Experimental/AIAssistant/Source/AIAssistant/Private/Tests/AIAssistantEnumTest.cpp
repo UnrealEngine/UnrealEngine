@@ -35,7 +35,7 @@ static const UE_ENUM_VALUE_DESCRIPTION_TYPE(EAdjective, ADJECTIVE_ENUM)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestCount,
-	"AI.Assistant.Enum.Count",
+	"AIAssistant.Assistant.Enum.Count",
 	AIAssistantTest::Flags);
 
 // Ensure the enum value count is correct.
@@ -46,7 +46,7 @@ bool FAIAssistantEnumTestCount::RunTest(const FString& UnusedParameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestQueryValues,
-	"AI.Assistant.Enum.QueryValues",
+	"AIAssistant.Assistant.Enum.QueryValues",
 	AIAssistantTest::Flags);
 
 // Query the static enum value array.
@@ -59,7 +59,7 @@ bool FAIAssistantEnumTestQueryValues::RunTest(const FString& UnusedParameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestGetEnumValueDescription,
-	"AI.Assistant.Enum.GetEnumValueDescription",
+	"AIAssistant.Assistant.Enum.GetEnumValueDescription",
 	AIAssistantTest::Flags);
 
 // Query enum descriptions.
@@ -78,7 +78,7 @@ bool FAIAssistantEnumTestGetEnumValueDescription::RunTest(const FString& UnusedP
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestGetEnumValueDescriptionOutOfRange,
-	"AI.Assistant.Enum.GetEnumValueDescriptionOutOfRange",
+	"AIAssistant.Assistant.Enum.GetEnumValueDescriptionOutOfRange",
 	AIAssistantTest::Flags);
 
 // Ensure no value is returned for out of range enum queries.
@@ -95,7 +95,7 @@ bool FAIAssistantEnumTestGetEnumValueDescriptionOutOfRange::RunTest(const FStrin
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestGetEnumValueFromDescription,
-	"AI.Assistant.Enum.GetEnumValueFromDescription",
+	"AIAssistant.Assistant.Enum.GetEnumValueFromDescription",
 	AIAssistantTest::Flags);
 
 // Convert a description to an enum value.
@@ -114,7 +114,7 @@ bool FAIAssistantEnumTestGetEnumValueFromDescription::RunTest(const FString& Unu
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestGetEnumValueFromDescriptionInvalid,
-	"AI.Assistant.Enum.GetEnumValueFromDescriptionInvalid",
+	"AIAssistant.Assistant.Enum.GetEnumValueFromDescriptionInvalid",
 	AIAssistantTest::Flags);
 
 // Ensure no value is returned for an invalid enum description.
@@ -128,7 +128,7 @@ bool FAIAssistantEnumTestGetEnumValueFromDescriptionInvalid::RunTest(const FStri
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestGetEnumValueFromDescriptionIgnoringCase,
-	"AI.Assistant.Enum.GetEnumValueFromDescriptionIgnoringCase",
+	"AIAssistant.Assistant.Enum.GetEnumValueFromDescriptionIgnoringCase",
 	AIAssistantTest::Flags);
 
 // Convert a description, ignoring case, to an enum value.
@@ -150,7 +150,7 @@ UE_ENUM_METADATA_DEFINE(EAdjective, ADJECTIVE_ENUM);
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantEnumTestMetadataMacro,
-	"AI.Assistant.Enum.MetadataMacro",
+	"AIAssistant.Assistant.Enum.MetadataMacro",
 	AIAssistantTest::Flags);
 
 // Test UE_ENUM_METADATA() macro.

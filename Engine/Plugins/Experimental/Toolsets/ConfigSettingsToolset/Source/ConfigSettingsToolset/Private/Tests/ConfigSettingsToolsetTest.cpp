@@ -35,7 +35,7 @@ const FString TestSection   = TEXT("General");
 
 BEGIN_DEFINE_SPEC(
 	FConfigSettingsToolsetSpec,
-	TEXT("AI.Toolsets.ConfigSettingsToolset"),
+	TEXT("AIAssistant.Toolsets.ConfigSettingsToolset"),
 	TestFlags)
 
 // Searches all registered sections for one matching Predicate.

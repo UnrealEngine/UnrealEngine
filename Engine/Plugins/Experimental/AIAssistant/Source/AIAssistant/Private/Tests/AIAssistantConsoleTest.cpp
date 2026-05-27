@@ -16,7 +16,7 @@ using namespace UE::AIAssistant;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeVariableExists,
-	"AI.Assistant.Console.UefnModeVariableExists",
+	"AIAssistant.Assistant.Console.UefnModeVariableExists",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeVariableExists::RunTest(const FString& UnusedParameters)
@@ -28,7 +28,7 @@ bool FAIAssistantConsoleTestUefnModeVariableExists::RunTest(const FString& Unuse
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction,
-	"AI.Assistant.Console.UefnModeSubscriptionNotifyOnConstruction",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotifyOnConstruction",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction::RunTest(
@@ -49,7 +49,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnConstruction::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange,
-	"AI.Assistant.Console.UefnModeSubscriptionNotifyOnChange",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotifyOnChange",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange::RunTest(
@@ -97,7 +97,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange,
-	"AI.Assistant.Console.UefnModeSubscriptionNotNotifiedWithNoChange",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotNotifiedWithNoChange",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange::RunTest(
@@ -134,7 +134,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange::RunTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed,
-	"AI.Assistant.Console.UefnModeSubscriptionNotNotifiedWhenUnsubscribed",
+	"AIAssistant.Assistant.Console.UefnModeSubscriptionNotNotifiedWhenUnsubscribed",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed::RunTest(

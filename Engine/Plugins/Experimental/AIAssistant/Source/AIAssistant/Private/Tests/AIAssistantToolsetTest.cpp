@@ -8,7 +8,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 
-BEGIN_DEFINE_SPEC(FAssistantToolsetSpec, "AI.Toolsets.Assistant", AIAssistantTest::Flags)
+BEGIN_DEFINE_SPEC(FAssistantToolsetSpec, "AIAssistant.Toolsets.Assistant", AIAssistantTest::Flags)
 	FString ProjectPrompt;
 	FString UserPrompt;	
 END_DEFINE_SPEC(FAssistantToolsetSpec)

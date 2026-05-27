@@ -13,7 +13,7 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 BEGIN_DEFINE_SPEC(FMVVMTest_WorkingPath,
-	"AI.Toolsets.MVVM.WorkingPath", MVVMToolSetTest::Flags)
+	"AIAssistant.Toolsets.MVVM.WorkingPath", MVVMToolSetTest::Flags)
 	UWidgetBlueprint* WidgetBlueprint = nullptr;
 	UBlueprint* ViewModel = nullptr;
 	int32 TestCounter = 0;
@@ -592,7 +592,7 @@ void FMVVMTest_WorkingPath::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FMVVMTest_Errors,
-	"AI.Toolsets.MVVM.Errors", MVVMToolSetTest::Flags)
+	"AIAssistant.Toolsets.MVVM.Errors", MVVMToolSetTest::Flags)
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FMVVMTest_Errors)
 
@@ -780,7 +780,7 @@ void FMVVMTest_Errors::Define()
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMVVMTest_Registration,
-	"AI.Toolsets.MVVM.Registration.ToolsetRegistered",
+	"AIAssistant.Toolsets.MVVM.Registration.ToolsetRegistered",
 	MVVMToolSetTest::Flags)
 
 bool FMVVMTest_Registration::RunTest(const FString&)

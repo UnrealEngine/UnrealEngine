@@ -13,7 +13,7 @@
 
 using namespace UE::AIAssistant;
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesToolCallContent, "AI.Assistant.Types.ToolCallContent",
+BEGIN_DEFINE_SPEC(AIAssistantTypesToolCallContent, "AIAssistant.Assistant.Types.ToolCallContent",
 	AIAssistantTest::Flags)
 	FToolCallContent ToolCall;
 	FToolCallContent WithIdAndResponse;
@@ -84,7 +84,7 @@ void AIAssistantTypesToolCallContent::Define()
 }
 
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesToolResponseContent, "AI.Assistant.Types.ToolResponseContent",
+BEGIN_DEFINE_SPEC(AIAssistantTypesToolResponseContent, "AIAssistant.Assistant.Types.ToolResponseContent",
 	AIAssistantTest::Flags)
 	FToolResponseContent Response;
 END_DEFINE_SPEC(AIAssistantTypesToolResponseContent)
@@ -154,7 +154,7 @@ void AIAssistantTypesToolResponseContent::Define()
 	});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesMessageId, "AI.Assistant.Types.MessageId",
+BEGIN_DEFINE_SPEC(AIAssistantTypesMessageId, "AIAssistant.Assistant.Types.MessageId",
 	AIAssistantTest::Flags)
 	FMessageId MessageId;
 END_DEFINE_SPEC(AIAssistantTypesMessageId)
@@ -213,7 +213,7 @@ void AIAssistantTypesMessageId::Define()
 		});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesConversationId, "AI.Assistant.Types.ConversationId",
+BEGIN_DEFINE_SPEC(AIAssistantTypesConversationId, "AIAssistant.Assistant.Types.ConversationId",
 	AIAssistantTest::Flags)
 	FConversationId ConversationId;
 END_DEFINE_SPEC(AIAssistantTypesConversationId)
@@ -267,7 +267,7 @@ void AIAssistantTypesConversationId::Define()
 		});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesMessage, "AI.Assistant.Types.Message",
+BEGIN_DEFINE_SPEC(AIAssistantTypesMessage, "AIAssistant.Assistant.Types.Message",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesMessage)
 
@@ -332,7 +332,7 @@ void AIAssistantTypesMessage::Define()
 	});
 }
 
-BEGIN_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata, "AI.Assistant.Types.PendingFileMetadata",
+BEGIN_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata, "AIAssistant.Assistant.Types.PendingFileMetadata",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesPendingFileMetadata)
 
@@ -424,7 +424,7 @@ void AIAssistantTypesPendingFileMetadata::Define()
 }
 
 BEGIN_DEFINE_SPEC(AIAssistantTypesUpdatePendingFileListOptions,
-	"AI.Assistant.Types.UpdatePendingFileListOptions", AIAssistantTest::Flags)
+	"AIAssistant.Assistant.Types.UpdatePendingFileListOptions", AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantTypesUpdatePendingFileListOptions)
 
 void AIAssistantTypesUpdatePendingFileListOptions::Define()

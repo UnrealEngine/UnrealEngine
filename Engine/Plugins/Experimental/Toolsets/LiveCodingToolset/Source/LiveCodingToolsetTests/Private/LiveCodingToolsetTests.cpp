@@ -7,7 +7,7 @@
 #include "LiveCodingToolsetSubsystem.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
-TEST_CLASS(LiveCodingToolsetTest, "AI.Toolsets.LiveCodingToolset")
+TEST_CLASS(LiveCodingToolsetTest, "AIAssistant.Toolsets.LiveCodingToolset")
 {
 	TEST_METHOD(Subsystem_IsAvailable)
 	{

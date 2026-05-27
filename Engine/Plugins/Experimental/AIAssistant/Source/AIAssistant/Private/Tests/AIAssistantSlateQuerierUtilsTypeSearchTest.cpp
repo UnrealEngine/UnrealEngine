@@ -16,7 +16,7 @@ using namespace UE::AIAssistant::SlateQuerier;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestFindChildWidget,
-	"AI.Assistant.SlateQuerier.Utils.TypeSearch.FindChildWidget",
+	"AIAssistant.Assistant.SlateQuerier.Utils.TypeSearch.FindChildWidget",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestFindChildWidget::RunTest(const FString& UnusedParameters)
@@ -36,7 +36,7 @@ bool FAIAssistantSlateQuerierTestFindChildWidget::RunTest(const FString& UnusedP
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestFindChildWidgets,
-	"AI.Assistant.SlateQuerier.Utils.TypeSearch.FindChildWidgets",
+	"AIAssistant.Assistant.SlateQuerier.Utils.TypeSearch.FindChildWidgets",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestFindChildWidgets::RunTest(const FString& UnusedParameters)
@@ -61,7 +61,7 @@ bool FAIAssistantSlateQuerierTestFindChildWidgets::RunTest(const FString& Unused
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestFindClosestWidget,
-	"AI.Assistant.SlateQuerier.Utils.TypeSearch.FindClosestWidget",
+	"AIAssistant.Assistant.SlateQuerier.Utils.TypeSearch.FindClosestWidget",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestFindClosestWidget::RunTest(const FString& UnusedParameters)
@@ -82,7 +82,7 @@ bool FAIAssistantSlateQuerierTestFindClosestWidget::RunTest(const FString& Unuse
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestFindFirstWidget,
-	"AI.Assistant.SlateQuerier.Utils.TypeSearch.FindFirstWidget",
+	"AIAssistant.Assistant.SlateQuerier.Utils.TypeSearch.FindFirstWidget",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestFindFirstWidget::RunTest(const FString& UnusedParameters)

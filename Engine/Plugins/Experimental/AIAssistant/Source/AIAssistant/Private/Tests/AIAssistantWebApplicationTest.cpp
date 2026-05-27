@@ -366,7 +366,7 @@ namespace UE::AIAssistant
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestCreateWebApiFactory,
-		"AI.Assistant.WebApplication.CreateWebApiFactory",
+		"AIAssistant.Assistant.WebApplication.CreateWebApiFactory",
 		AIAssistantTest::Flags)
 	END_DEFINE_SPEC(FAIAssistantWebApplicationTestCreateWebApiFactory)
 
@@ -436,7 +436,7 @@ namespace UE::AIAssistant
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestGetAgentEnvironment,
-		"AI.Assistant.WebApplication.GetAgentEnvironment",
+		"AIAssistant.Assistant.WebApplication.GetAgentEnvironment",
 		AIAssistantTest::Flags)
 	END_DEFINE_SPEC(FAIAssistantWebApplicationTestGetAgentEnvironment)
 
@@ -498,7 +498,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestCreateUserMessageNoHiddenContext,
-		"AI.Assistant.WebApplication.CreateUserMessageNoHiddenContext",
+		"AIAssistant.Assistant.WebApplication.CreateUserMessageNoHiddenContext",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestCreateUserMessageNoHiddenContext::RunTest(
@@ -525,7 +525,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestCreateUserMessageHiddenContext,
-		"AI.Assistant.WebApplication.CreateUserMessageHiddenContext",
+		"AIAssistant.Assistant.WebApplication.CreateUserMessageHiddenContext",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestCreateUserMessageHiddenContext::RunTest(
@@ -563,7 +563,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestConstruct,
-		"AI.Assistant.WebApplication.Construct",
+		"AIAssistant.Assistant.WebApplication.Construct",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestConstruct::RunTest(const FString& UnusedParameters)
@@ -582,7 +582,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestOnBeforeNavigation,
-		"AI.Assistant.WebApplication.OnBeforeNavigation",
+		"AIAssistant.Assistant.WebApplication.OnBeforeNavigation",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestOnBeforeNavigation::RunTest(const FString& UnusedParameters)
@@ -605,7 +605,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestAgentEnvironmentRestoredAfterReload,
-		"AI.Assistant.WebApplication.AgentEnvironmentRestoredAfterReload",
+		"AIAssistant.Assistant.WebApplication.AgentEnvironmentRestoredAfterReload",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestAgentEnvironmentRestoredAfterReload::RunTest(
@@ -629,7 +629,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestOnPageLoadError,
-		"AI.Assistant.WebApplication.OnPageLoadError",
+		"AIAssistant.Assistant.WebApplication.OnPageLoadError",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestOnPageLoadError::RunTest(const FString& UnusedParameters)
@@ -647,7 +647,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestPageLoadNonMainPage,
-		"AI.Assistant.WebApplication.PageLoadNonMainPage",
+		"AIAssistant.Assistant.WebApplication.PageLoadNonMainPage",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestPageLoadNonMainPage::RunTest(
@@ -667,7 +667,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestPageLoadMainPage,
-		"AI.Assistant.WebApplication.PageLoadMainPage",
+		"AIAssistant.Assistant.WebApplication.PageLoadMainPage",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestPageLoadMainPage::RunTest(const FString& UnusedParameters)
@@ -679,7 +679,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFails,
-		"AI.Assistant.WebApplication.PageLoadMainPageIsInitializedFails",
+		"AIAssistant.Assistant.WebApplication.PageLoadMainPageIsInitializedFails",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFails::RunTest(
@@ -706,7 +706,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFailsWithError,
-		"AI.Assistant.WebApplication.PageLoadMainPageIsInitializedFailsWithError",
+		"AIAssistant.Assistant.WebApplication.PageLoadMainPageIsInitializedFailsWithError",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestPageLoadMainPageIsInitializedFailsWithError::RunTest(
@@ -733,7 +733,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestPageLoadMainPageUpdateEnvironmentFails,
-		"AI.Assistant.WebApplication.PageLoadMainPageUpdateEnvironmentFails",
+		"AIAssistant.Assistant.WebApplication.PageLoadMainPageUpdateEnvironmentFails",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestPageLoadMainPageUpdateEnvironmentFails::RunTest(
@@ -767,7 +767,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestChangeUefnMode,
-		"AI.Assistant.WebApplication.ChangeUefnMode",
+		"AIAssistant.Assistant.WebApplication.ChangeUefnMode",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestChangeUefnMode::RunTest(const FString& UnusedParameters)
@@ -810,7 +810,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestCultureChanged,
-		"AI.Assistant.WebApplication.CultureChanged",
+		"AIAssistant.Assistant.WebApplication.CultureChanged",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestCultureChanged::RunTest(const FString& UnusedParameters)
@@ -829,7 +829,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestCreateConversationNotLoaded,
-		"AI.Assistant.WebApplication.CreateConversationNotLoaded",
+		"AIAssistant.Assistant.WebApplication.CreateConversationNotLoaded",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestCreateConversationNotLoaded::RunTest(
@@ -847,7 +847,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestCreateConversationSuccessful,
-		"AI.Assistant.WebApplication.CreateConversationSuccessful",
+		"AIAssistant.Assistant.WebApplication.CreateConversationSuccessful",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestCreateConversationSuccessful::RunTest(
@@ -867,7 +867,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestCreateConversationFailure,
-		"AI.Assistant.WebApplication.CreateConversationFailure",
+		"AIAssistant.Assistant.WebApplication.CreateConversationFailure",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestCreateConversationFailure::RunTest(
@@ -889,7 +889,7 @@ namespace UE::AIAssistant
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationOnConversationUpdate,
-		"AI.Assistant.WebApplication.OnConversationUpdate",
+		"AIAssistant.Assistant.WebApplication.OnConversationUpdate",
 		AIAssistantTest::Flags)
 
 		// Create a conversation for these tests.
@@ -1039,7 +1039,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessMessageTextContentMessage,
-		"AI.Assistant.WebApplication.ProcessMessage.TextContentMessage",
+		"AIAssistant.Assistant.WebApplication.ProcessMessage.TextContentMessage",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessMessageTextContentMessage::RunTest(
@@ -1067,7 +1067,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessMessageToolCallMessage,
-		"AI.Assistant.WebApplication.ProcessMessage.ToolCallMessage",
+		"AIAssistant.Assistant.WebApplication.ProcessMessage.ToolCallMessage",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessMessageToolCallMessage::RunTest(
@@ -1125,7 +1125,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessMessageOnlyProcessRequiredToolCalls,
-		"AI.Assistant.WebApplication.ProcessMessage.OnlyProcessRequiredToolCalls",
+		"AIAssistant.Assistant.WebApplication.ProcessMessage.OnlyProcessRequiredToolCalls",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessMessageOnlyProcessRequiredToolCalls::RunTest(
@@ -1174,7 +1174,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessMessageProcessOnlyOnce,
-		"AI.Assistant.WebApplication.ProcessMessage.ProcessOnlyOnce",
+		"AIAssistant.Assistant.WebApplication.ProcessMessage.ProcessOnlyOnce",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessMessageProcessOnlyOnce::RunTest(
@@ -1222,7 +1222,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessMessageExitGracefullyOnError,
-		"AI.Assistant.WebApplication.ProcessMessage.ExitGracefullyOnError",
+		"AIAssistant.Assistant.WebApplication.ProcessMessage.ExitGracefullyOnError",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessMessageExitGracefullyOnError::RunTest(
@@ -1288,7 +1288,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessMessageExitGracefullyOnShutdown,
-		"AI.Assistant.WebApplication.ProcessMessage.ExitGracefullyOnShutdown",
+		"AIAssistant.Assistant.WebApplication.ProcessMessage.ExitGracefullyOnShutdown",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessMessageExitGracefullyOnShutdown::RunTest(
@@ -1328,7 +1328,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessToolCallContentSuccessfulCall,
-		"AI.Assistant.WebApplication.ProcessToolCallContent.SuccessfulCall",
+		"AIAssistant.Assistant.WebApplication.ProcessToolCallContent.SuccessfulCall",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessToolCallContentSuccessfulCall::RunTest(
@@ -1377,7 +1377,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationProcessToolCallContentErroneousCall,
-		"AI.Assistant.WebApplication.ProcessToolCallContent.ErroneousCall",
+		"AIAssistant.Assistant.WebApplication.ProcessToolCallContent.ErroneousCall",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationProcessToolCallContentErroneousCall::RunTest(
@@ -1428,7 +1428,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestAddUserMessageToConversationNotLoaded,
-		"AI.Assistant.WebApplication.AddUserMessageToConversationNotLoaded",
+		"AIAssistant.Assistant.WebApplication.AddUserMessageToConversationNotLoaded",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestAddUserMessageToConversationNotLoaded::RunTest(
@@ -1445,7 +1445,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestAddUserMessageToConversation,
-		"AI.Assistant.WebApplication.AddUserMessageToConversation",
+		"AIAssistant.Assistant.WebApplication.AddUserMessageToConversation",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestAddUserMessageToConversation::RunTest(
@@ -1467,7 +1467,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestAddUserMessageToConversationBeforeLoad,
-		"AI.Assistant.WebApplication.AddUserMessageToConversationBeforeLoad",
+		"AIAssistant.Assistant.WebApplication.AddUserMessageToConversationBeforeLoad",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestAddUserMessageToConversationBeforeLoad::RunTest(
@@ -1491,7 +1491,7 @@ namespace UE::AIAssistant
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestAddUserMessageToConversationAfterNewConversation,
-		"AI.Assistant.WebApplication.AddUserMessageToConversationAfterNewConversation",
+		"AIAssistant.Assistant.WebApplication.AddUserMessageToConversationAfterNewConversation",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestAddUserMessageToConversationAfterNewConversation::RunTest(
@@ -1522,7 +1522,7 @@ namespace UE::AIAssistant
 	
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestStaleEnvironmentUpdateIgnored,
-		"AI.Assistant.WebApplication.StaleEnvironmentUpdateIgnored",
+		"AIAssistant.Assistant.WebApplication.StaleEnvironmentUpdateIgnored",
 		AIAssistantTest::Flags);
 
 	bool FAIAssistantWebApplicationTestStaleEnvironmentUpdateIgnored::RunTest(
@@ -1561,7 +1561,7 @@ namespace UE::AIAssistant
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationConversationUpdateRouting,
-		"AI.Assistant.WebApplication.ConversationUpdateRouting",
+		"AIAssistant.Assistant.WebApplication.ConversationUpdateRouting",
 		AIAssistantTest::Flags)
 
 		// Invoke the registered conversation-update callback with a JSON event payload.
@@ -1745,7 +1745,7 @@ namespace UE::AIAssistant
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantWebApplicationTestSandbox,
-	"AI.Assistant.WebApplication.Sandbox",
+	"AIAssistant.Assistant.WebApplication.Sandbox",
 	AIAssistantTest::Flags)
 private:
 	TUniquePtr<FInitializedSpyWebApplication> App;

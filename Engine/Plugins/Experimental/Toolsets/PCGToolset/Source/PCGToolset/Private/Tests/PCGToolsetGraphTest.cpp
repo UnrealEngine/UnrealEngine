@@ -16,7 +16,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FPCGToolsetGraphSpec, "AI.Toolsets.PCGToolset.Graph", PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGToolsetGraphSpec, "AIAssistant.Toolsets.PCGToolset.Graph", PCGToolsetTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 END_DEFINE_SPEC(FPCGToolsetGraphSpec)
 

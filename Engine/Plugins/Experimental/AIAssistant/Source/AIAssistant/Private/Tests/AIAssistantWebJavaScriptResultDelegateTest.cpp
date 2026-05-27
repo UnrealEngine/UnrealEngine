@@ -20,7 +20,7 @@ using namespace UE::AIAssistant;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestGetName,
-	"AI.Assistant.WebJavaScriptResultDelegate.GetName",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.GetName",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestGetName::RunTest(
@@ -47,7 +47,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestGetName::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestBindUnbind,
-	"AI.Assistant.WebJavaScriptResultDelegate.BindUnbind",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.BindUnbind",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestBindUnbind::RunTest(
@@ -65,7 +65,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestBindUnbind::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandler,
-	"AI.Assistant.WebJavaScriptResultDelegate.RegisterResultHandler",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.RegisterResultHandler",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandler::RunTest(
@@ -86,7 +86,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandler::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestCallResultHandler,
-	"AI.Assistant.WebJavaScriptResultDelegate.CallResultHandler",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.CallResultHandler",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandler::RunTest(
@@ -123,7 +123,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandler::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerOnce,
-	"AI.Assistant.WebJavaScriptResultDelegate.CallResultHandlerOnce",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.CallResultHandlerOnce",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerOnce::RunTest(
@@ -157,7 +157,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerOnce::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerMultiple,
-	"AI.Assistant.WebJavaScriptResultDelegate.CallResultHandlerMultiple",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.CallResultHandlerMultiple",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerMultiple::RunTest(
@@ -194,7 +194,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerMultiple::RunTe
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestFormatJavaScriptHandler,
-	"AI.Assistant.WebJavaScriptResultDelegate.FormatJavaScriptHandler",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.FormatJavaScriptHandler",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestFormatJavaScriptHandler::RunTest(
@@ -216,7 +216,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestFormatJavaScriptHandler::RunTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForFuture,
-	"AI.Assistant.WebJavaScriptResultDelegate.RegisterResultHandlerForFuture",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.RegisterResultHandlerForFuture",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForFuture::RunTest(
@@ -243,7 +243,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForFuture::
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback,
-	"AI.Assistant.WebJavaScriptResultDelegate.RegisterResultHandlerForCallback",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.RegisterResultHandlerForCallback",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback::RunTest(
@@ -272,7 +272,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler,
-	"AI.Assistant.WebJavaScriptResultDelegate.UnregisterResultHandler",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.UnregisterResultHandler",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler::RunTest(
@@ -301,7 +301,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler::RunTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromises,
-	"AI.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromises",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromises",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromises::RunTest(
@@ -332,7 +332,7 @@ DECLARE_MULTICAST_DELEGATE(FAIAssistantTestOnPreExit)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromisesOnPreExit,
-	"AI.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromisesOnPreExit",
+	"AIAssistant.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromisesOnPreExit",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromisesOnPreExit::RunTest(

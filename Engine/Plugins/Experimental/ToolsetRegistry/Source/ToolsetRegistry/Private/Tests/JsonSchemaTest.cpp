@@ -12,7 +12,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FToolsetRegistryJsonSchemaSpec,
-	"AI.ToolsetRegistry.JsonSchema",
+	"AIAssistant.ToolsetRegistry.JsonSchema",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryJsonSchemaSpec)
 

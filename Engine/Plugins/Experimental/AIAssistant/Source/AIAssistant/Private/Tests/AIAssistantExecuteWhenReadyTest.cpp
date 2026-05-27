@@ -77,7 +77,7 @@ void GeneralFakeExecuteWhenReadyTestFunction(FAutomationTestBase& AutomationTest
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantExecuteWhenReadyTestExecute,
-	"AI.Assistant.ExecuteWhenReady.Execute",
+	"AIAssistant.Assistant.ExecuteWhenReady.Execute",
 	AIAssistantTest::Flags);
 
 bool AIAssistantExecuteWhenReadyTestExecute::RunTest(const FString& UnusedParameters)
@@ -92,7 +92,7 @@ bool AIAssistantExecuteWhenReadyTestExecute::RunTest(const FString& UnusedParame
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantExecuteWhenReadyTestReject,
-	"AI.Assistant.ExecuteWhenReady.Reject",
+	"AIAssistant.Assistant.ExecuteWhenReady.Reject",
 	AIAssistantTest::Flags);
 
 bool AIAssistantExecuteWhenReadyTestReject::RunTest(const FString& UnusedParameters)
@@ -107,7 +107,7 @@ bool AIAssistantExecuteWhenReadyTestReject::RunTest(const FString& UnusedParamet
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	AIAssistantExecuteWhenReadyTestIgnore,
-	"AI.Assistant.ExecuteWhenReady.Ignore",
+	"AIAssistant.Assistant.ExecuteWhenReady.Ignore",
 	AIAssistantTest::Flags);
 
 bool AIAssistantExecuteWhenReadyTestIgnore::RunTest(const FString& UnusedParameters)

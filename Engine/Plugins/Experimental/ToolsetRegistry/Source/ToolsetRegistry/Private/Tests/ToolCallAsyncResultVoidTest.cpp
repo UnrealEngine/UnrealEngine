@@ -40,7 +40,7 @@ public:
 
 	virtual FString GetBeautifiedTestName() const override
 	{
-		return TEXT("AI.ToolsetRegistry.ToolCallAsyncResult.Void");
+		return TEXT("AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Void");
 	}
 };
 

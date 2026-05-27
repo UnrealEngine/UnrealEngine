@@ -11,7 +11,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FPCGToolsetCommentBoxSpec, "AI.Toolsets.PCGToolset.CommentBox", PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGToolsetCommentBoxSpec, "AIAssistant.Toolsets.PCGToolset.CommentBox", PCGToolsetTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 
 	TStrongObjectPtr<UPCGGraph> Graph;

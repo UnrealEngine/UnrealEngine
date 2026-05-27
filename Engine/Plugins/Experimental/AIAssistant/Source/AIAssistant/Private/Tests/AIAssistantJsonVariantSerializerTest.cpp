@@ -60,7 +60,7 @@ struct FSpell : public FJsonSerializable
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantJsonVariantSerializerTestSave,
-	"AI.Assistant.JsonVariantSerializer.Save",
+	"AIAssistant.Assistant.JsonVariantSerializer.Save",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantJsonVariantSerializerTestSave::RunTest(const FString& UnusedParameters)
@@ -77,7 +77,7 @@ bool FAIAssistantJsonVariantSerializerTestSave::RunTest(const FString& UnusedPar
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantJsonVariantSerializerTestLoad,
-	"AI.Assistant.JsonVariantSerializer.Load",
+	"AIAssistant.Assistant.JsonVariantSerializer.Load",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantJsonVariantSerializerTestLoad::RunTest(const FString& UnusedParameters)

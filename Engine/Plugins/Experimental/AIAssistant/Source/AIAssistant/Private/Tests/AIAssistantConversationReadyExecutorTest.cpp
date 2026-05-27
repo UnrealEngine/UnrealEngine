@@ -13,7 +13,7 @@ using namespace UE::AIAssistant;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorSetCreatingConversationTest,
-	"AI.Assistant.ConversationReadyExecutor.SetCreatingConversation",
+	"AIAssistant.Assistant.ConversationReadyExecutor.SetCreatingConversation",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConversationReadyExecutorSetCreatingConversationTest::RunTest(
@@ -40,7 +40,7 @@ bool FAIAssistantConversationReadyExecutorSetCreatingConversationTest::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorExecuteOnConstructionTest,
-	"AI.Assistant.ConversationReadyExecutor.ExecuteOnConstruction",
+	"AIAssistant.Assistant.ConversationReadyExecutor.ExecuteOnConstruction",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConversationReadyExecutorExecuteOnConstructionTest::RunTest(
@@ -63,7 +63,7 @@ bool FAIAssistantConversationReadyExecutorExecuteOnConstructionTest::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorExecuteAfterResetTest,
-	"AI.Assistant.ConversationReadyExecutor.ExecuteAfterReset",
+	"AIAssistant.Assistant.ConversationReadyExecutor.ExecuteAfterReset",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConversationReadyExecutorExecuteAfterResetTest::RunTest(
@@ -96,7 +96,7 @@ bool FAIAssistantConversationReadyExecutorExecuteAfterResetTest::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorExecuteAfterConversationCreatedTest,
-	"AI.Assistant.ConversationReadyExecutor.ExecuteAfterConversationCreated",
+	"AIAssistant.Assistant.ConversationReadyExecutor.ExecuteAfterConversationCreated",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConversationReadyExecutorExecuteAfterConversationCreatedTest::RunTest(
@@ -117,7 +117,7 @@ bool FAIAssistantConversationReadyExecutorExecuteAfterConversationCreatedTest::R
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorOnlyExecuteLastAfterConversationCreatedTest,
-	"AI.Assistant.ConversationReadyExecutor.OnlyExecuteLastAfterConversationCreated",
+	"AIAssistant.Assistant.ConversationReadyExecutor.OnlyExecuteLastAfterConversationCreated",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConversationReadyExecutorOnlyExecuteLastAfterConversationCreatedTest::RunTest(
@@ -139,7 +139,7 @@ bool FAIAssistantConversationReadyExecutorOnlyExecuteLastAfterConversationCreate
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorDelegateReadyStateTest,
-	"AI.Assistant.ConversationReadyExecutor.DelegateReadyState",
+	"AIAssistant.Assistant.ConversationReadyExecutor.DelegateReadyState",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConversationReadyExecutorDelegateReadyStateTest::RunTest(
@@ -181,7 +181,7 @@ bool FAIAssistantConversationReadyExecutorDelegateReadyStateTest::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorNotifyAgentEnvironmentReconfiguringTest,
-	"AI.Assistant.ConversationReadyExecutor.NotifyAgentEnvironmentReconfiguring",
+	"AIAssistant.Assistant.ConversationReadyExecutor.NotifyAgentEnvironmentReconfiguring",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantConversationReadyExecutorNotifyAgentEnvironmentReconfiguringTest::RunTest(

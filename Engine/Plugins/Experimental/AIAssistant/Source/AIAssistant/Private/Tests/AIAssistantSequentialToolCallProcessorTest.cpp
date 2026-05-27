@@ -74,7 +74,7 @@ static TSharedPtr<TPromise<TValueOrError<void, FString>>> EnqueuePending(
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSequentialToolCallProcessorTest,
-	"AI.Assistant.SequentialToolCallProcessor",
+	"AIAssistant.Assistant.SequentialToolCallProcessor",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(FAIAssistantSequentialToolCallProcessorTest)
 

@@ -88,7 +88,7 @@ namespace
 	};
 }
 
-BEGIN_DEFINE_SPEC(FEditorAppToolsetSpec, "AI.Toolsets.EditorToolset.EditorAppToolsetSpec",
+BEGIN_DEFINE_SPEC(FEditorAppToolsetSpec, "AIAssistant.Toolsets.EditorToolset.EditorAppToolsetSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FEditorAppToolsetSpec)
 

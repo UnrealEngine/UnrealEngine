@@ -31,7 +31,7 @@ namespace GraphInstanceTestHelpers
 	}
 }
 
-BEGIN_DEFINE_SPEC(FPCGToolsetGraphInstanceSpec, "AI.Toolsets.PCGToolset.GraphInstance",
+BEGIN_DEFINE_SPEC(FPCGToolsetGraphInstanceSpec, "AIAssistant.Toolsets.PCGToolset.GraphInstance",
 	PCGToolsetTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 

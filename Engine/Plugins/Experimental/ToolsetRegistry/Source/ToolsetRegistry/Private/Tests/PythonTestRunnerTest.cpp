@@ -53,7 +53,7 @@ public:
 
 BEGIN_DEFINE_SPEC(
 	FPythonTestRunnerTest,
-	"AI.ToolsetRegistry.PythonTestRunnerTest",
+	"AIAssistant.ToolsetRegistry.PythonTestRunnerTest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 private:
 	// Get search options for test cases used by unittest_runner.

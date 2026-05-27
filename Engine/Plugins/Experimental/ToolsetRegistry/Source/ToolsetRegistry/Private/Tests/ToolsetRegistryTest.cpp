@@ -17,7 +17,7 @@ namespace UE::ToolsetRegistry
 {
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryToolsetDescriptorTestFromStringValidName,
-		"AI.ToolsetRegistry.ToolsetDescriptor.FromString.ValidName",
+		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.ValidName",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryToolsetDescriptorTestFromStringValidName::RunTest(
@@ -39,7 +39,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryToolsetDescriptorTestFromStringInvalidToolsetName,
-		"AI.ToolsetRegistry.ToolsetDescriptor.FromString.InvalidToolsetName",
+		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.InvalidToolsetName",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryToolsetDescriptorTestFromStringInvalidToolsetName::RunTest(
@@ -60,7 +60,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryToolsetDescriptorTestFromStringMissingToolsetName,
-		"AI.ToolsetRegistry.ToolsetDescriptor.FromString.MissingToolsetName",
+		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.MissingToolsetName",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryToolsetDescriptorTestFromStringMissingToolsetName::RunTest(
@@ -81,7 +81,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryToolsetDescriptorTestFromStringMissingToolName,
-		"AI.ToolsetRegistry.ToolsetDescriptor.FromString.MissingToolName",
+		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.MissingToolName",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryToolsetDescriptorTestFromStringMissingToolName::RunTest(
@@ -102,7 +102,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryToolsetDescriptorTestFromStringMultipleDots,
-		"AI.ToolsetRegistry.ToolsetDescriptor.FromString.MultipleDots",
+		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.MultipleDots",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryToolsetDescriptorTestFromStringMultipleDots::RunTest(
@@ -131,7 +131,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestRegistrationSuccess,
-		"AI.ToolsetRegistry.ToolsetRegistry.Registration.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Registration.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestRegistrationSuccess::RunTest(
@@ -150,7 +150,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestRegistrationDoubleRegistration,
-		"AI.ToolsetRegistry.ToolsetRegistry.Registration.DoubleRegistration",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Registration.DoubleRegistration",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestRegistrationDoubleRegistration::RunTest(
@@ -172,7 +172,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestUnregistrationSuccess,
-		"AI.ToolsetRegistry.ToolsetRegistry.Unregistration.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Unregistration.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestUnregistrationSuccess::RunTest(
@@ -192,7 +192,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestUnregistrationUnregisteredToolset,
-		"AI.ToolsetRegistry.ToolsetRegistry.Unregistration.UnregisteredToolset",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Unregistration.UnregisteredToolset",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestUnregistrationUnregisteredToolset::RunTest(
@@ -214,7 +214,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestUnregistrationDoubleUnregistration,
-		"AI.ToolsetRegistry.ToolsetRegistry.Unregistration.DoubleUnregistration",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Unregistration.DoubleUnregistration",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestUnregistrationDoubleUnregistration::RunTest(
@@ -236,7 +236,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestFindSuccess,
-		"AI.ToolsetRegistry.ToolsetRegistry.Find.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Find.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestFindSuccess::RunTest(const FString& UnusedParameters)
@@ -273,7 +273,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestFindNonexistentToolsetLogError,
-		"AI.ToolsetRegistry.ToolsetRegistry.Find.NonexistentToolset.LogError",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Find.NonexistentToolset.LogError",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestFindNonexistentToolsetLogError::RunTest(
@@ -294,7 +294,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestFindNonexistentToolsetReturnErrorMessage,
-		"AI.ToolsetRegistry.ToolsetRegistry.Find.NonexistentToolset.ReturnErrorMessage",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Find.NonexistentToolset.ReturnErrorMessage",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestFindNonexistentToolsetReturnErrorMessage::RunTest(
@@ -321,7 +321,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestForEachToolsetSuccess,
-		"AI.ToolsetRegistry.ToolsetRegistry.ForEachToolset.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ForEachToolset.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestForEachToolsetSuccess::RunTest(const FString& UnusedParameters)
@@ -352,7 +352,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestExecuteToolSuccess,
-		"AI.ToolsetRegistry.ToolsetRegistry.ExecuteTool.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestExecuteToolSuccess::RunTest(
@@ -385,7 +385,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestExecuteToolNonexistantTool,
-		"AI.ToolsetRegistry.ToolsetRegistry.ExecuteTool.NonexistantTool",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.NonexistantTool",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestExecuteToolNonexistantTool::RunTest(
@@ -416,7 +416,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestExecuteToolNonexistantToolset,
-		"AI.ToolsetRegistry.ToolsetRegistry.ExecuteTool.NonexistantToolset",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.NonexistantToolset",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestExecuteToolNonexistantToolset::RunTest(
@@ -448,7 +448,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestExecuteToolBadToolnameFormat,
-		"AI.ToolsetRegistry.ToolsetRegistry.ExecuteTool.BadToolnameFormat",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.BadToolnameFormat",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestExecuteToolBadToolnameFormat::RunTest(
@@ -483,7 +483,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestGetToolsetJsonSchemasEmpty,
-		"AI.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.Empty",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.Empty",
 		ToolsetRegistryTest::Flags);
 	bool FToolsetRegistryTestGetToolsetJsonSchemasEmpty::RunTest(
 		const FString& UnusedParameters)
@@ -497,7 +497,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestGetToolsetJsonSchemasSingleTool,
-		"AI.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.SingleTool",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.SingleTool",
 		ToolsetRegistryTest::Flags);
 	bool FToolsetRegistryTestGetToolsetJsonSchemasSingleTool::RunTest(
 		const FString& UnusedParameters)
@@ -517,7 +517,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestGetToolsetJsonSchemasMultipleTools,
-		"AI.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.MultipleTools",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.MultipleTools",
 		ToolsetRegistryTest::Flags);
 	bool FToolsetRegistryTestGetToolsetJsonSchemasMultipleTools::RunTest(
 		const FString& UnusedParameters)
@@ -570,7 +570,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestConverterRegistrationSuccess,
-		"AI.ToolsetRegistry.ToolsetConverter.Registration.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetConverter.Registration.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestConverterRegistrationSuccess::RunTest(
@@ -589,7 +589,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestConverterUnregistrationSuccess,
-		"AI.ToolsetRegistry.ToolsetConverter.Unregistration.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetConverter.Unregistration.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestConverterUnregistrationSuccess::RunTest(
@@ -609,7 +609,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestConverterGetConverterSuccess,
-		"AI.ToolsetRegistry.ToolsetConverter.GetConverter.Success",
+		"AIAssistant.ToolsetRegistry.ToolsetConverter.GetConverter.Success",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestConverterGetConverterSuccess::RunTest(
@@ -633,7 +633,7 @@ namespace UE::ToolsetRegistry
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FToolsetRegistryTestConverterGetConverterFailure,
-		"AI.ToolsetRegistry.ToolsetConverter.GetConverter.Failure",
+		"AIAssistant.ToolsetRegistry.ToolsetConverter.GetConverter.Failure",
 		ToolsetRegistryTest::Flags);
 
 	bool FToolsetRegistryTestConverterGetConverterFailure::RunTest(
@@ -657,7 +657,7 @@ namespace UE::ToolsetRegistry
 
 	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryFilterSpec,
-		"AI.ToolsetRegistry.ToolsetRegistry.Filters",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Filters",
 		ToolsetRegistryTest::Flags)
 		TUniquePtr<FToolsetRegistry> Registry;
 		TSharedPtr<FFakeToolset> Fake;
@@ -835,7 +835,7 @@ namespace UE::ToolsetRegistry
 
 	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryOnToolsetRegisteredCallbackSpec,
-		"AI.ToolsetRegistry.ToolsetRegistry.OnToolsetRegisteredCallback",
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.OnToolsetRegisteredCallback",
 		ToolsetRegistryTest::Flags)
 		TUniquePtr<FToolsetRegistry> Registry;
 	END_DEFINE_SPEC(FToolsetRegistryOnToolsetRegisteredCallbackSpec)

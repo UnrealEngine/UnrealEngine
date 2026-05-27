@@ -12,7 +12,7 @@ using namespace UE::AIAssistant::SlateQuerier;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestFindChildText,
-	"AI.Assistant.SlateQuerier.Utils.FindChildText",
+	"AIAssistant.Assistant.SlateQuerier.Utils.FindChildText",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestFindChildText::RunTest(const FString& UnusedParameters)
@@ -28,7 +28,7 @@ bool FAIAssistantSlateQuerierTestFindChildText::RunTest(const FString& UnusedPar
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestItemIsText,
-	"AI.Assistant.SlateQuerier.Utils.ItemIsText",
+	"AIAssistant.Assistant.SlateQuerier.Utils.ItemIsText",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestItemIsText::RunTest(const FString& UnusedParameters)

@@ -260,7 +260,7 @@ struct FE2ETestEnvironment : public TSharedFromThis<FE2ETestEnvironment>
 };
 
 BEGIN_DEFINE_SPEC(
-	FAIAssistantEndToEndTest, "AI.Assistant.EndToEnd",
+	FAIAssistantEndToEndTest, "AIAssistant.Assistant.EndToEnd",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(FAIAssistantEndToEndTest)
 

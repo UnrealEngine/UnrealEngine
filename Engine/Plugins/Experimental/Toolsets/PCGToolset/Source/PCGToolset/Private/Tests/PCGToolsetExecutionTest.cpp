@@ -64,7 +64,7 @@ namespace ExecutionTestHelpers
 	}
 }
 
-BEGIN_DEFINE_SPEC(FPCGToolsetExecutionSpec, "AI.Toolsets.PCGToolset.Execution",
+BEGIN_DEFINE_SPEC(FPCGToolsetExecutionSpec, "AIAssistant.Toolsets.PCGToolset.Execution",
 	PCGToolsetTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 

@@ -8,7 +8,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FAIAssistantFileLockManagerTest,
-	"AI.Assistant.FileLockManager",
+	"AIAssistant.Assistant.FileLockManager",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(FAIAssistantFileLockManagerTest)
 

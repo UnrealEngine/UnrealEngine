@@ -116,7 +116,7 @@ namespace
 	};
 }
 
-BEGIN_DEFINE_SPEC(FToolsetJsonConverterSpec, "AI.ToolsetRegistry.ToolsetJsonConverterSpec",
+BEGIN_DEFINE_SPEC(FToolsetJsonConverterSpec, "AIAssistant.ToolsetRegistry.ToolsetJsonConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetJsonConverterSpec)
 

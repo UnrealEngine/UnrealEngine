@@ -137,7 +137,7 @@ public:
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSandboxManagerTestBuildPendingFileListOptions,
-	"AI.Assistant.SandboxManager.BuildPendingFileListOptions",
+	"AIAssistant.Assistant.SandboxManager.BuildPendingFileListOptions",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(FAIAssistantSandboxManagerTestBuildPendingFileListOptions)
 
@@ -167,7 +167,7 @@ void FAIAssistantSandboxManagerTestBuildPendingFileListOptions::Define()
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSandboxManagerTestRecordSandboxForConversation,
-	"AI.Assistant.SandboxManager.RecordSandboxForConversation",
+	"AIAssistant.Assistant.SandboxManager.RecordSandboxForConversation",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(FAIAssistantSandboxManagerTestRecordSandboxForConversation)
 
@@ -195,7 +195,7 @@ void FAIAssistantSandboxManagerTestRecordSandboxForConversation::Define()
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSandboxManagerTestStateQueries,
-	"AI.Assistant.SandboxManager.StateQueries",
+	"AIAssistant.Assistant.SandboxManager.StateQueries",
 	AIAssistantTest::Flags)
 private:
 	TUniquePtr<FAgentSandboxManager> Manager;
@@ -268,7 +268,7 @@ void FAIAssistantSandboxManagerTestStateQueries::Define()
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSandboxManagerTestLifecycleHandlers,
-	"AI.Assistant.SandboxManager.LifecycleHandlers",
+	"AIAssistant.Assistant.SandboxManager.LifecycleHandlers",
 	AIAssistantTest::Flags)
 
 private:
@@ -401,7 +401,7 @@ void FAIAssistantSandboxManagerTestLifecycleHandlers::Define()
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSandboxManagerTestTryEnterSandboxForToolCall,
-	"AI.Assistant.SandboxManager.TryEnterSandboxForToolCall",
+	"AIAssistant.Assistant.SandboxManager.TryEnterSandboxForToolCall",
 	AIAssistantTest::Flags)
 private:
 	TSharedPtr<FAgentSandboxManager> Manager;
@@ -480,7 +480,7 @@ void FAIAssistantSandboxManagerTestTryEnterSandboxForToolCall::Define()
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSandboxManagerTestOnPendingFileDecision,
-	"AI.Assistant.SandboxManager.OnPendingFileDecision",
+	"AIAssistant.Assistant.SandboxManager.OnPendingFileDecision",
 	AIAssistantTest::Flags)
 private:
 	TSharedPtr<FAgentSandboxManager> Manager;
@@ -600,7 +600,7 @@ void FAIAssistantSandboxManagerTestOnPendingFileDecision::Define()
 
 BEGIN_DEFINE_SPEC(
 	FAIAssistantSandboxManagerTestReset,
-	"AI.Assistant.SandboxManager.Reset",
+	"AIAssistant.Assistant.SandboxManager.Reset",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(FAIAssistantSandboxManagerTestReset)
 

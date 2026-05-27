@@ -18,7 +18,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FWidgetDescriptionTest,
-	"AI.Toolsets.UMGToolSet.WidgetDescription",
+	"AIAssistant.Toolsets.UMGToolSet.WidgetDescription",
 	UMGToolSetTest::Flags)
 
 UWidgetBlueprint* TestBP = nullptr;

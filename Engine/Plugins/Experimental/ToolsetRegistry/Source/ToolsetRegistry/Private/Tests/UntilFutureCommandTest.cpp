@@ -12,7 +12,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FUnitFutureCommandSpec,
-	"AI.ToolsetRegistry.UntilFutureCommand",
+	"AIAssistant.ToolsetRegistry.UntilFutureCommand",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FUnitFutureCommandSpec)
 

@@ -9,7 +9,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FToolsetRegistryValueOrErrorFutureSpec,
-	"AI.ToolsetRegistry.ValueOrErrorFuture",
+	"AIAssistant.ToolsetRegistry.ValueOrErrorFuture",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryValueOrErrorFutureSpec)
 

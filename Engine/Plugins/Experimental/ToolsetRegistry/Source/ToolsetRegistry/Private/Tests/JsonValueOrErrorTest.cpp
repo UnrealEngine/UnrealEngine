@@ -14,7 +14,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FToolsetRegistryJsonValueOrErrorSpec,
-	"AI.ToolsetRegistry.JsonValueOrError",
+	"AIAssistant.ToolsetRegistry.JsonValueOrError",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryJsonValueOrErrorSpec)
 

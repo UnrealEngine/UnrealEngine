@@ -24,7 +24,7 @@ const FString ObjectName(TEXT("ObjectToBind"));
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptDelegateBinderTestBindUnbind,
-	"AI.Assistant.WebJavaScriptDelegateBinder.BindUnbind",
+	"AIAssistant.Assistant.WebJavaScriptDelegateBinder.BindUnbind",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebJavaScriptDelegateBinderTestBindUnbind::RunTest(
@@ -41,7 +41,7 @@ bool FAIAssistantWebJavaScriptDelegateBinderTestBindUnbind::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantScopedWebJavaScriptDelegateBinderTestBindUnbind,
-	"AI.Assistant.ScopedWebJavaScriptDelegateBinder.BindUnbind",
+	"AIAssistant.Assistant.ScopedWebJavaScriptDelegateBinder.BindUnbind",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantScopedWebJavaScriptDelegateBinderTestBindUnbind::RunTest(

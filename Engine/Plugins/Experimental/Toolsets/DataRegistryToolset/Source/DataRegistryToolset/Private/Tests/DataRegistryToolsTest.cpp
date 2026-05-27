@@ -12,7 +12,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FDataRegistryToolsSpec, "AI.Toolsets.DataRegistryToolset",
+BEGIN_DEFINE_SPEC(FDataRegistryToolsSpec, "AIAssistant.Toolsets.DataRegistryToolset",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> ExceptionHandler;

@@ -45,7 +45,7 @@ private:
 	FString Filename;
 };
 
-BEGIN_DEFINE_SPEC(AIAssistantCurrentConfig, "AI.Assistant.CurrentConfig",
+BEGIN_DEFINE_SPEC(AIAssistantCurrentConfig, "AIAssistant.Assistant.CurrentConfig",
 	AIAssistantTest::Flags)
 END_DEFINE_SPEC(AIAssistantCurrentConfig)
 

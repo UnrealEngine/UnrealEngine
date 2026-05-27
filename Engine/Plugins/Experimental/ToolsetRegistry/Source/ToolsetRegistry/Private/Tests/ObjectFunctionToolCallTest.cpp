@@ -133,7 +133,7 @@ namespace UE::ToolsetRegistry
 	}
 }
 
-BEGIN_DEFINE_SPEC(FObjectFunctionToolCallTest, "AI.ToolsetRegistry.ObjectFunctionToolCall",
+BEGIN_DEFINE_SPEC(FObjectFunctionToolCallTest, "AIAssistant.ToolsetRegistry.ObjectFunctionToolCall",
 	ToolsetRegistryTest::Flags)
 END_DEFINE_SPEC(FObjectFunctionToolCallTest)
 

@@ -11,7 +11,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FToolsetRegistryJsonConversionSpec,
-	"AI.ToolsetRegistry.JsonConversionTest",
+	"AIAssistant.ToolsetRegistry.JsonConversionTest",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryJsonConversionSpec)
 

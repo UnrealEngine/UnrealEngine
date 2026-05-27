@@ -25,7 +25,7 @@
 
 BEGIN_DEFINE_SPEC(
 	FToolCallAsyncResultBaseSpec,
-	"AI.ToolsetRegistry.ToolCallAsyncResult.Base",
+	"AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Base",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	using BaseSpec = FToolCallAsyncResultBaseSpec;
 
@@ -99,7 +99,7 @@ BEGIN_DEFINE_SPEC(
 	                                                                                               \
 		virtual FString GetBeautifiedTestName() const override                                     \
 		{                                                                                          \
-			return TEXT("AI.ToolsetRegistry.ToolCallAsyncResult."                                  \
+			return TEXT("AIAssistant.ToolsetRegistry.ToolCallAsyncResult."                                  \
 			            #AsyncResultValueShortName);                                               \
 		}                                                                                          \
 		                                                                                           \

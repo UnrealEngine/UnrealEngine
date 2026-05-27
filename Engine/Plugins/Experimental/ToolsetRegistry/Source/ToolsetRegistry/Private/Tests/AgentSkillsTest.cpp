@@ -25,7 +25,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FAgentSkillSpec, "AI.ToolsetRegistry.AgentSkillSpec",
+BEGIN_DEFINE_SPEC(FAgentSkillSpec, "AIAssistant.ToolsetRegistry.AgentSkillSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	FString MountPoint;
 	FString SkillPath;

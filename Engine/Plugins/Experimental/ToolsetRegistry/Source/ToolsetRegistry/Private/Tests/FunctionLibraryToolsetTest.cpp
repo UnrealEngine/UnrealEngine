@@ -266,7 +266,7 @@ void UToolsetRegistryExecuteTool(
 // Test that registering with null toolset class input fails properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestRegisterNullClass,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.RegisterNullClass",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.RegisterNullClass",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestRegisterNullClass::RunTest(const FString& UnusedParameters)
@@ -286,7 +286,7 @@ bool FFunctionLibraryToolsetTestRegisterNullClass::RunTest(const FString& Unused
 // Test the function library toolset with null toolset class input fails properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestConstructWithNullClass,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ConstructWithNullClass",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ConstructWithNullClass",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestConstructWithNullClass::RunTest(
@@ -300,7 +300,7 @@ bool FFunctionLibraryToolsetTestConstructWithNullClass::RunTest(
 // Test that toolset can unregister and re-register itself properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestRegisterUnregisterToolset,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.RegisterUnregisterToolset",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.RegisterUnregisterToolset",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestRegisterUnregisterToolset::RunTest(const FString& UnusedParameters)
@@ -330,7 +330,7 @@ bool FFunctionLibraryToolsetTestRegisterUnregisterToolset::RunTest(const FString
 // Test that toolset with no tools fails to register.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestNoToolsRegistrationRejected,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.NoToolsRegistrationRejected",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.NoToolsRegistrationRejected",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestNoToolsRegistrationRejected::RunTest(
@@ -347,7 +347,7 @@ bool FFunctionLibraryToolsetTestNoToolsRegistrationRejected::RunTest(
 // Test that toolset can return its name, version, and description.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestCanGetValues,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.CanGetValues",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.CanGetValues",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestCanGetValues::RunTest(const FString& UnusedParameters)
@@ -368,7 +368,7 @@ bool FFunctionLibraryToolsetTestCanGetValues::RunTest(const FString& UnusedParam
 // Test that toolset can return a basic schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestGetSchema,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.GetSchema",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchema",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestGetSchema::RunTest(const FString& UnusedParameters)
@@ -389,7 +389,7 @@ bool FFunctionLibraryToolsetTestGetSchema::RunTest(const FString& UnusedParamete
 // Test that toolset with method with default values can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestGetSchemaWithDefaultParams,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithDefaultParams",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithDefaultParams",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestGetSchemaWithDefaultParams::RunTest(
@@ -411,7 +411,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithDefaultParams::RunTest(
 // Test that toolset with method with array params can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestGetSchemaWithArrayParams,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithArrayParams",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithArrayParams",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestGetSchemaWithArrayParams::RunTest(const FString& UnusedParameters)
@@ -432,7 +432,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithArrayParams::RunTest(const FString&
 // Test that toolset with method with map params can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestGetSchemaWithMapParams,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithMapParams",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithMapParams",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestGetSchemaWithMapParams::RunTest(const FString& UnusedParameters)
@@ -453,7 +453,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithMapParams::RunTest(const FString& U
 // Test that toolset with method with set params can return a schema properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestGetSchemaWithSetParams,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithSetParams",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithSetParams",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestGetSchemaWithSetParams::RunTest(const FString& UnusedParameters)
@@ -474,7 +474,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithSetParams::RunTest(const FString& U
 // Test that invoking a tool from a toolset calls the right method and returns the expected result.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteTool,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteTool",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteTool",
 	ToolsetRegistryTest::Flags)
 
 	bool FFunctionLibraryToolsetTestExecuteTool::RunTest(const FString& UnusedParameters)
@@ -502,7 +502,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 // Test that invoking a tool from an invalid named toolset errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteToolInvalidToolsetName,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolInvalidToolsetName",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolInvalidToolsetName",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteToolInvalidToolsetName::RunTest(
@@ -523,7 +523,7 @@ bool FFunctionLibraryToolsetTestExecuteToolInvalidToolsetName::RunTest(
 // Test that invoking a tool with an invalid tool name errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteToolInvalidToolname,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolInvalidToolname",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolInvalidToolname",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteToolInvalidToolname::RunTest(
@@ -547,7 +547,7 @@ bool FFunctionLibraryToolsetTestExecuteToolInvalidToolname::RunTest(
 // Test that invoking a tool with a valid but unregistered toolset errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteToolUnregisteredToolset,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolUnregisteredToolset",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolUnregisteredToolset",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteToolUnregisteredToolset::RunTest(
@@ -571,7 +571,7 @@ bool FFunctionLibraryToolsetTestExecuteToolUnregisteredToolset::RunTest(
 // Test that invoking a tool that doesn't return anything doesn't raise errors.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteToolWithNoReturn,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithNoReturn",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithNoReturn",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteToolWithNoReturn::RunTest(
@@ -602,7 +602,7 @@ bool FFunctionLibraryToolsetTestExecuteToolWithNoReturn::RunTest(
 // Test that invoking a tool with default values for params provides the proper default value.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteToolWithDefaultParam,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithDefaultParam",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithDefaultParam",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteToolWithDefaultParam::RunTest(
@@ -636,7 +636,7 @@ bool FFunctionLibraryToolsetTestExecuteToolWithDefaultParam::RunTest(
 // Test that invoking a tool with params that don't match input schema errors out properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteToolWithBadInput,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithBadInput",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithBadInput",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteToolWithBadInput::RunTest(
@@ -663,7 +663,7 @@ bool FFunctionLibraryToolsetTestExecuteToolWithBadInput::RunTest(
 // Test that a toolset doesn't include non-AICallable non-static methods.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestValidateToolMethods,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ValidateToolMethods",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ValidateToolMethods",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestValidateToolMethods::RunTest(
@@ -694,7 +694,7 @@ bool FFunctionLibraryToolsetTestValidateToolMethods::RunTest(
 // Invoke a C++ tool that produces errors, not from bad input.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteCppToolWithError,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteCppToolWithError",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteCppToolWithError",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteCppToolWithError::RunTest(
@@ -725,7 +725,7 @@ bool FFunctionLibraryToolsetTestExecuteCppToolWithError::RunTest(
 // Invoke a C++ tool that produces errors from invalid object param checks.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecuteCppToolWithBadParam,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecuteCppToolWithBadParam",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteCppToolWithBadParam",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecuteCppToolWithBadParam::RunTest(
@@ -761,7 +761,7 @@ bool FFunctionLibraryToolsetTestExecuteCppToolWithBadParam::RunTest(
 // Invoke python tool that produces errors.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestExecutePythonToolWithError,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ExecutePythonToolWithError",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecutePythonToolWithError",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestExecutePythonToolWithError::RunTest(
@@ -809,7 +809,7 @@ bool FFunctionLibraryToolsetTestExecutePythonToolWithError::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestToolsetNaming,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ToolsetNaming",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ToolsetNaming",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestToolsetNaming::RunTest(
@@ -837,7 +837,7 @@ bool FFunctionLibraryToolsetTestToolsetNaming::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestToolsetVersionOverride,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ToolsetVersionOverride",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ToolsetVersionOverride",
 	ToolsetRegistryTest::Flags)
 
 bool FFunctionLibraryToolsetTestToolsetVersionOverride::RunTest(
@@ -855,7 +855,7 @@ bool FFunctionLibraryToolsetTestToolsetVersionOverride::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestToolsetNamingNull,
-	"AI.ToolsetRegistry.FunctionLibraryToolset.ToolsetNamingNull",
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ToolsetNamingNull",
 	ToolsetRegistryTest::Flags)
 
 	bool FFunctionLibraryToolsetTestToolsetNamingNull::RunTest(
@@ -866,7 +866,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 }
 
 DEFINE_SPEC(FToolsetRegistryToolsetTestGetAllSchemas,
-			"AI.ToolsetRegistry.FunctionLibraryToolset.GetAllSchemas", ToolsetRegistryTest::Flags)
+			"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetAllSchemas", ToolsetRegistryTest::Flags)
 
 void FToolsetRegistryToolsetTestGetAllSchemas::Define()
 {

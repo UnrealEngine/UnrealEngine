@@ -10,7 +10,7 @@
 #include "SlateInspectorToolset.h"
 #include "Widgets/SWindow.h"
 
-TEST_CLASS(SlateInspectorToolsetTest, "AI.Toolsets.SlateInspectorToolset")
+TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolset")
 {
 	TUniquePtr<FCQTestSlateComponent> SlateComponent;
 	TSharedPtr<SWindow> TestWindow;

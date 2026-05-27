@@ -13,7 +13,7 @@ using UE::AIAssistant::RunSequential;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApplicationRunSequentialSuccess,
-	"AI.Assistant.RunSequential.Success",
+	"AIAssistant.Assistant.RunSequential.Success",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApplicationRunSequentialSuccess::RunTest(const FString& UnusedParameters)
@@ -48,7 +48,7 @@ bool FAIAssistantWebApplicationRunSequentialSuccess::RunTest(const FString& Unus
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApplicationRunSequentialFailure,
-	"AI.Assistant.RunSequential.Failure",
+	"AIAssistant.Assistant.RunSequential.Failure",
 	AIAssistantTest::Flags);
 bool FAIAssistantWebApplicationRunSequentialFailure::RunTest(
 	const FString& UnusedParameters)

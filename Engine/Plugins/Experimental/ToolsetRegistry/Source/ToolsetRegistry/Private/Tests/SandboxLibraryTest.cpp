@@ -20,7 +20,7 @@ using namespace UE::ToolsetRegistry;
 
 BEGIN_DEFINE_SPEC(
 	FSandboxLibrarySpec,
-	"AI.ToolsetRegistry.Sandbox.Library",
+	"AIAssistant.ToolsetRegistry.Sandbox.Library",
 	ToolsetRegistryTest::Flags)
 END_DEFINE_SPEC(FSandboxLibrarySpec)
 

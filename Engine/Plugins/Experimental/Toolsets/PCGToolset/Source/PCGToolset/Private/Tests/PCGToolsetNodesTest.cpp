@@ -19,7 +19,7 @@ namespace NodesTestHelpers
 	const TCHAR* const TestNodeType = TEXT("Attribute Noise");
 }
 
-BEGIN_DEFINE_SPEC(FPCGToolsetNodesSpec, "AI.Toolsets.PCGToolset.Nodes", PCGToolsetTest::Flags)
+BEGIN_DEFINE_SPEC(FPCGToolsetNodesSpec, "AIAssistant.Toolsets.PCGToolset.Nodes", PCGToolsetTest::Flags)
 	PCG_TEST_EXCEPTION_HELPERS()
 
 	TStrongObjectPtr<UPCGGraph> Graph;

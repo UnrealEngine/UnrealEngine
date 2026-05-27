@@ -32,7 +32,7 @@ namespace
 		EAutomationTestFlags::CriticalPriority;
 }
 
-BEGIN_DEFINE_SPEC(FGameplayTagsToolsetSpec, "AI.Toolsets.GameplayTagsToolset.GameplayTagsToolsetSpec",
+BEGIN_DEFINE_SPEC(FGameplayTagsToolsetSpec, "AIAssistant.Toolsets.GameplayTagsToolset.GameplayTagsToolsetSpec",
 	TestFlags)
 
 	// Ensure no blueprint script exceptions were caught and clear the handler.

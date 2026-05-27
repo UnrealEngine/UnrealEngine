@@ -19,7 +19,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FToolCallExceptionHandlerSpec,
-	"AI.ToolsetRegistry.ToolCallExceptionHandler",
+	"AIAssistant.ToolsetRegistry.ToolCallExceptionHandler",
 	ToolsetRegistryTest::Flags)
 
 	// Throw a blueprint exception without an error message.

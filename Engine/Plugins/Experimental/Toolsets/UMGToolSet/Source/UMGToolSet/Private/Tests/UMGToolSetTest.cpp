@@ -29,7 +29,7 @@
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_HappyPath,
-	"AI.Toolsets.UMGToolSet.HappyPath", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.HappyPath", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_HappyPath)
@@ -344,7 +344,7 @@ void FUMGToolSetTest_HappyPath::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_Errors,
-	"AI.Toolsets.UMGToolSet.Errors", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.Errors", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_Errors)
@@ -477,7 +477,7 @@ void FUMGToolSetTest_Errors::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_Resilience,
-	"AI.Toolsets.UMGToolSet.Resilience", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.Resilience", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_Resilience)
@@ -566,7 +566,7 @@ void FUMGToolSetTest_Resilience::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_BugFixes,
-	"AI.Toolsets.UMGToolSet.BugFixes", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.BugFixes", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_BugFixes)
@@ -840,7 +840,7 @@ void FUMGToolSetTest_BugFixes::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_UIComponents,
-	"AI.Toolsets.UMGToolSet.UIComponents", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.UIComponents", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	FName WidgetName;
 	int32 TestCounter = 0;
@@ -1185,7 +1185,7 @@ void FUMGToolSetTest_UIComponents::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_BindWidget,
-	"AI.Toolsets.UMGToolSet.BindWidget", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.BindWidget", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_BindWidget)
@@ -1257,7 +1257,7 @@ void FUMGToolSetTest_BindWidget::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_BindToEventProperty,
-	"AI.Toolsets.UMGToolSet.BindToEventProperty", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.BindToEventProperty", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 
@@ -1427,7 +1427,7 @@ void FUMGToolSetTest_BindToEventProperty::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidget,
-	"AI.Toolsets.UMGToolSet.ReplaceWidget", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.ReplaceWidget", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 UWidgetBlueprint* TemplateBP = nullptr;
 int32 TestCounter = 0;
@@ -1545,7 +1545,7 @@ void FUMGToolSetTest_ReplaceWidget::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithChild,
-	"AI.Toolsets.UMGToolSet.ReplaceWidgetWithChild", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.ReplaceWidgetWithChild", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithChild)
@@ -1730,7 +1730,7 @@ void FUMGToolSetTest_ReplaceWidgetWithChild::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithNamedSlot,
-	"AI.Toolsets.UMGToolSet.ReplaceWidgetWithNamedSlot", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.ReplaceWidgetWithNamedSlot", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_ReplaceWidgetWithNamedSlot)
@@ -1909,7 +1909,7 @@ void FUMGToolSetTest_ReplaceWidgetWithNamedSlot::Define()
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_WrapWidgets,
-	"AI.Toolsets.UMGToolSet.WrapWidgets", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.WrapWidgets", UMGToolSetTest::Flags)
 	UWidgetBlueprint* BP = nullptr;
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_WrapWidgets)
@@ -2265,7 +2265,7 @@ void FUMGToolSetTest_WrapWidgets::Define()
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FUMGToolSetTest_Registration,
-	"AI.Toolsets.UMGToolSet.Registration.ToolsetRegistered",
+	"AIAssistant.Toolsets.UMGToolSet.Registration.ToolsetRegistered",
 	UMGToolSetTest::Flags)
 
 bool FUMGToolSetTest_Registration::RunTest(const FString&)
@@ -2280,7 +2280,7 @@ bool FUMGToolSetTest_Registration::RunTest(const FString&)
 // ============================================================================
 
 BEGIN_DEFINE_SPEC(FUMGToolSetTest_CompileErrors,
-	"AI.Toolsets.UMGToolSet.CompileErrors", UMGToolSetTest::Flags)
+	"AIAssistant.Toolsets.UMGToolSet.CompileErrors", UMGToolSetTest::Flags)
 	int32 TestCounter = 0;
 END_DEFINE_SPEC(FUMGToolSetTest_CompileErrors)
 

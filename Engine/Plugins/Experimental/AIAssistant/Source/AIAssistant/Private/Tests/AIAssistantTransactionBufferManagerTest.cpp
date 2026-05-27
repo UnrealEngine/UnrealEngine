@@ -15,7 +15,7 @@
 using namespace UE::AIAssistant;
 
 BEGIN_DEFINE_SPEC(FAIAssistantTransactionBufferManagerTest,
-	"AI.Assistant.TransactionBufferManager",
+	"AIAssistant.Assistant.TransactionBufferManager",
 	AIAssistantTest::Flags)
 	FString TestBufferName;
 	FString TestBufferName2;

@@ -15,7 +15,7 @@
 using namespace UE::AIAssistant;
 
 BEGIN_DEFINE_SPEC(FAIAssistantConfigTest,
-	"AI.Assistant.Config",
+	"AIAssistant.Assistant.Config",
 	AIAssistantTest::Flags)
 
 	// Creates a temporary configuration file.

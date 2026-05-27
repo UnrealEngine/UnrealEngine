@@ -16,7 +16,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FRunOnMainThreadTest, "AI.ToolsetRegistry.RunOnMainThread",
+BEGIN_DEFINE_SPEC(FRunOnMainThreadTest, "AIAssistant.ToolsetRegistry.RunOnMainThread",
 	ToolsetRegistryTest::Flags)
 
 	// Ensure the specified thread ID is set and matches the game thread ID.

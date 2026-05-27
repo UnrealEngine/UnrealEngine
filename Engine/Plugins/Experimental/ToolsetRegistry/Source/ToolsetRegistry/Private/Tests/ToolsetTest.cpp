@@ -15,7 +15,7 @@ namespace UE::ToolsetRegistry
 {
 	BEGIN_DEFINE_SPEC(
 		FToolsetSpec,
-		"AI.ToolsetRegistry.Toolset",
+		"AIAssistant.ToolsetRegistry.Toolset",
 		ToolsetRegistryTest::Flags)
 		TSharedPtr<FFakeToolset> Toolset;
 	END_DEFINE_SPEC(FToolsetSpec)

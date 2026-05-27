@@ -11,7 +11,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FToolsetRegistryPropertyAccessorsTest,
-	"AI.ToolsetRegistry.PropertyAccessors",
+	"AIAssistant.ToolsetRegistry.PropertyAccessors",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetRegistryPropertyAccessorsTest)
 

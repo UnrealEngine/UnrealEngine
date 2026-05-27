@@ -520,7 +520,7 @@ public:
 
 	virtual FString GetBeautifiedTestName() const override
 	{
-		return TEXT("AI.ToolsetRegistry.ToolCallAsyncResult.NoCompletion");
+		return TEXT("AIAssistant.ToolsetRegistry.ToolCallAsyncResult.NoCompletion");
 	}
 };
 
@@ -532,7 +532,7 @@ namespace
 
 BEGIN_DEFINE_SPEC(
 	FToolCallAsyncResultTestProperty,
-	"AI.ToolsetRegistry.ToolCallAsyncResult.Property",
+	"AIAssistant.ToolsetRegistry.ToolCallAsyncResult.Property",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolCallAsyncResultTestProperty)
 

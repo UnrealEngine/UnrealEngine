@@ -26,7 +26,7 @@ namespace SelectorTestHelpers
 }
 
 BEGIN_DEFINE_SPEC(FPCGAttributePropertySelectorConverterSpec,
-	"AI.Toolsets.PCGToolset.Converters.AttributeSelector",
+	"AIAssistant.Toolsets.PCGToolset.Converters.AttributeSelector",
 	PCGToolsetTest::Flags)
 
 	UE::PCGToolset::FPCGAttributePropertySelectorConverter Converter;

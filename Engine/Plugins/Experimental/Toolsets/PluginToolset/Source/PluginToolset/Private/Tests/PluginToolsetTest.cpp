@@ -46,7 +46,7 @@ struct FPluginToolsetTestPluginTemplate : public FPluginTemplateDescription
 
 BEGIN_DEFINE_SPEC(
 	FPluginToolsetSpec,
-	TEXT("AI.Toolsets.PluginToolset"),
+	TEXT("AIAssistant.Toolsets.PluginToolset"),
 	TestFlags)
 
 // Ensure no blueprint script exceptions were caught and clear the handler.

@@ -23,7 +23,7 @@ namespace
 	const FString ZeroHyphenated(TEXT("00000000-0000-0000-0000-000000000000"));
 }
 
-BEGIN_DEFINE_SPEC(FToolsetGuidConverterSpec, "AI.ToolsetRegistry.GuidConverterSpec",
+BEGIN_DEFINE_SPEC(FToolsetGuidConverterSpec, "AIAssistant.ToolsetRegistry.GuidConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetGuidConverterSpec)
 

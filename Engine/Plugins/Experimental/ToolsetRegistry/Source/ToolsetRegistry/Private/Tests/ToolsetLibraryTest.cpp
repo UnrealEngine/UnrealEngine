@@ -19,7 +19,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 
-BEGIN_DEFINE_SPEC(FToolsetLibrarySpec, "AI.ToolsetRegistry.ToolsetLibrarySpec",
+BEGIN_DEFINE_SPEC(FToolsetLibrarySpec, "AIAssistant.ToolsetRegistry.ToolsetLibrarySpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 END_DEFINE_SPEC(FToolsetLibrarySpec)
 
@@ -1486,7 +1486,7 @@ void FToolsetLibrarySpec::Define()
 
 BEGIN_DEFINE_SPEC(
 	FToolsetLibraryUndoTransactionSpec,
-	"AI.ToolsetRegistry.ToolsetLibrary.UndoTransaction",
+	"AIAssistant.ToolsetRegistry.ToolsetLibrary.UndoTransaction",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	UToolsetJsonTestObject* TestObject = nullptr;

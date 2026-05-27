@@ -21,7 +21,7 @@ namespace
 	const TCHAR* const TestAssetPath = TEXT("/Engine/EngineMaterials/DefaultMaterial");
 }
 
-BEGIN_DEFINE_SPEC(FSourceControlToolsetSpec, "AI.Toolsets.EditorToolset.SourceControlToolset",
+BEGIN_DEFINE_SPEC(FSourceControlToolsetSpec, "AIAssistant.Toolsets.EditorToolset.SourceControlToolset",
 	EAutomationTestFlags::EditorContext
 	| EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)

@@ -33,7 +33,7 @@ namespace UE::ToolsetRegistry
 
 	DECLARE_MULTICAST_DELEGATE(FToolsetRegistryOnTest)
 
-	BEGIN_DEFINE_SPEC(FToolsetRegistryDelegateHandleRaii, "AI.ToolsetRegistry.DelegateHandleRaii",
+	BEGIN_DEFINE_SPEC(FToolsetRegistryDelegateHandleRaii, "AIAssistant.ToolsetRegistry.DelegateHandleRaii",
 		ToolsetRegistryTest::Flags)
 		END_DEFINE_SPEC(FToolsetRegistryDelegateHandleRaii)
 

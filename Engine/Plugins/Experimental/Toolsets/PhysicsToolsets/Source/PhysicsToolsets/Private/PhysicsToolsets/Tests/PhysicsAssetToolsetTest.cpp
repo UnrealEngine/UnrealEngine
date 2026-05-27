@@ -13,7 +13,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FPhysicsAssetToolsetSpec, "AI.Toolsets.PhysicsToolsets.PhysicsAssetToolsetSpec",
+BEGIN_DEFINE_SPEC(FPhysicsAssetToolsetSpec, "AIAssistant.Toolsets.PhysicsToolsets.PhysicsAssetToolsetSpec",
 	PhysicsToolsetsTest::Flags)
 
 	// In-memory physics asset shared across tests.

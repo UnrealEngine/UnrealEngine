@@ -10,7 +10,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FToolsetColorConverterSpec, "AI.ToolsetRegistry.ColorConverterSpec",
+BEGIN_DEFINE_SPEC(FToolsetColorConverterSpec, "AIAssistant.ToolsetRegistry.ColorConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	void TestColorSchema(const TSharedPtr<FJsonObject>& Schema, bool HasMax);
 	void TestColorData(const TSharedPtr<FJsonObject>& Schema, const FColor& Expected);

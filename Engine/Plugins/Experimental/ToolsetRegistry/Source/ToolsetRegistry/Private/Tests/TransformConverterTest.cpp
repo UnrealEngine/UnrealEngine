@@ -10,7 +10,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FToolsetTransformConverterSpec, "AI.ToolsetRegistry.TransformConverterSpec",
+BEGIN_DEFINE_SPEC(FToolsetTransformConverterSpec, "AIAssistant.ToolsetRegistry.TransformConverterSpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	void TestTransformSchema(const TSharedPtr<FJsonObject>& Schema);
 END_DEFINE_SPEC(FToolsetTransformConverterSpec)

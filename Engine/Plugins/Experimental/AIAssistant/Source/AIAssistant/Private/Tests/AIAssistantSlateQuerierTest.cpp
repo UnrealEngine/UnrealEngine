@@ -64,7 +64,7 @@ class SlateQuerierTestWidget : public STestWidget
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestCreateWidgetPath,
-	"AI.Assistant.SlateQuerier.CreateWidgetPath",
+	"AIAssistant.Assistant.SlateQuerier.CreateWidgetPath",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestCreateWidgetPath::RunTest(const FString& UnusedParameters)
@@ -79,7 +79,7 @@ bool FAIAssistantSlateQuerierTestCreateWidgetPath::RunTest(const FString& Unused
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantSlateQuerierTestItemIsButton,
-	"AI.Assistant.SlateQuerier.ItemIsButton",
+	"AIAssistant.Assistant.SlateQuerier.ItemIsButton",
 	SlateQuerierTestFlags);
 
 bool FAIAssistantSlateQuerierTestItemIsButton::RunTest(const FString& UnusedParameters)

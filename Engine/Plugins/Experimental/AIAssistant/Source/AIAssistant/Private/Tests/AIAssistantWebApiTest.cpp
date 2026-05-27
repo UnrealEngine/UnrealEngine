@@ -76,7 +76,7 @@ namespace UE::AIAssistant
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallGlobalNoArgs,
-	"AI.Assistant.WebApi.FormatFunctionCallGlobalNoArgs",
+	"AIAssistant.Assistant.WebApi.FormatFunctionCallGlobalNoArgs",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestFormatFunctionCallGlobalNoArgs::RunTest(const FString& UnusedParameters)
@@ -102,7 +102,7 @@ try {
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallNoArgs,
-	"AI.Assistant.WebApi.FormatFunctionCallNoArgs",
+	"AIAssistant.Assistant.WebApi.FormatFunctionCallNoArgs",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestFormatFunctionCallNoArgs::RunTest(const FString& UnusedParameters)
@@ -128,7 +128,7 @@ try {
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallWithArgs,
-	"AI.Assistant.WebApi.FormatFunctionCallWithArgs",
+	"AIAssistant.Assistant.WebApi.FormatFunctionCallWithArgs",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestFormatFunctionCallWithArgs::RunTest(const FString& UnusedParameters)
@@ -155,7 +155,7 @@ try {
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatResultAndErrorHandlers,
-	"AI.Assistant.WebApi.FormatResultAndErrorHandlers",
+	"AIAssistant.Assistant.WebApi.FormatResultAndErrorHandlers",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestFormatResultAndErrorHandlers::RunTest(
@@ -182,7 +182,7 @@ bool FAIAssistantWebApiTestFormatResultAndErrorHandlers::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallWithResultHandler,
-	"AI.Assistant.WebApi.FormatFunctionCallWithResultHandler",
+	"AIAssistant.Assistant.WebApi.FormatFunctionCallWithResultHandler",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestFormatFunctionCallWithResultHandler::RunTest(
@@ -217,7 +217,7 @@ try {
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallback,
-	"AI.Assistant.WebApi.FormatFunctionCallback",
+	"AIAssistant.Assistant.WebApi.FormatFunctionCallback",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestFormatFunctionCallback::RunTest(const FString& UnusedParameters)
@@ -236,7 +236,7 @@ bool FAIAssistantWebApiTestFormatFunctionCallback::RunTest(const FString& Unused
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestFormatFunctionCallbackWithResultHandler,
-	"AI.Assistant.WebApi.FormatFunctionCallbackWithResultHandler",
+	"AIAssistant.Assistant.WebApi.FormatFunctionCallbackWithResultHandler",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestFormatFunctionCallbackWithResultHandler::RunTest(
@@ -262,7 +262,7 @@ bool FAIAssistantWebApiTestFormatFunctionCallbackWithResultHandler::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestIsAvailable,
-	"AI.Assistant.WebApi.IsAvailable",
+	"AIAssistant.Assistant.WebApi.IsAvailable",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
@@ -279,7 +279,7 @@ bool FAIAssistantWebApiTestIsAvailable::RunTest(const FString& UnusedParameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestCreateConversation,
-	"AI.Assistant.WebApi.CreateConversation",
+	"AIAssistant.Assistant.WebApi.CreateConversation",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedParameters)
@@ -290,7 +290,7 @@ bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedPara
 		*this, nullptr, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
 }
 
-BEGIN_DEFINE_SPEC(FAIAssistantWebApiTest, "AI.Assistant.WebApi", AIAssistantTest::Flags);
+BEGIN_DEFINE_SPEC(FAIAssistantWebApiTest, "AIAssistant.Assistant.WebApi", AIAssistantTest::Flags);
 	FConversation Conversation;
 END_DEFINE_SPEC(FAIAssistantWebApiTest)
 
@@ -502,7 +502,7 @@ void FAIAssistantWebApiTest::Define()
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestAddMessageToConversation,
-	"AI.Assistant.WebApi.AddMessageToConversation",
+	"AIAssistant.Assistant.WebApi.AddMessageToConversation",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestAddMessageToConversation::RunTest(const FString& UnusedParameters)
@@ -526,7 +526,7 @@ bool FAIAssistantWebApiTestAddMessageToConversation::RunTest(const FString& Unus
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestAddMessageToConversationNewConversation,
-	"AI.Assistant.WebApi.AddMessageToConversationNewConversation",
+	"AIAssistant.Assistant.WebApi.AddMessageToConversationNewConversation",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestAddMessageToConversationNewConversation::RunTest(
@@ -552,7 +552,7 @@ bool FAIAssistantWebApiTestAddMessageToConversationNewConversation::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestAddAgentEnvironment,
-	"AI.Assistant.WebApi.AddAgentEnvironment",
+	"AIAssistant.Assistant.WebApi.AddAgentEnvironment",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestAddAgentEnvironment::RunTest(const FString& UnusedParameters)
@@ -574,7 +574,7 @@ bool FAIAssistantWebApiTestAddAgentEnvironment::RunTest(const FString& UnusedPar
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestAddAgentEnvironmentFailed,
-	"AI.Assistant.WebApi.AddAgentEnvironmentFailed",
+	"AIAssistant.Assistant.WebApi.AddAgentEnvironmentFailed",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestAddAgentEnvironmentFailed::RunTest(const FString& UnusedParameters)
@@ -590,7 +590,7 @@ bool FAIAssistantWebApiTestAddAgentEnvironmentFailed::RunTest(const FString& Unu
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestSetAgentEnvironment,
-	"AI.Assistant.WebApi.SetAgentEnvironment",
+	"AIAssistant.Assistant.WebApi.SetAgentEnvironment",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestSetAgentEnvironment::RunTest(const FString& UnusedParameters)
@@ -605,7 +605,7 @@ bool FAIAssistantWebApiTestSetAgentEnvironment::RunTest(const FString& UnusedPar
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestUpdateGlobalLocale,
-	"AI.Assistant.WebApi.UpdateGlobalLocale",
+	"AIAssistant.Assistant.WebApi.UpdateGlobalLocale",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestUpdateGlobalLocale::RunTest(const FString& UnusedParameters)
@@ -621,7 +621,7 @@ bool FAIAssistantWebApiTestUpdateGlobalLocale::RunTest(const FString& UnusedPara
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestRegisterOnConversationUpdate,
-	"AI.Assistant.WebApi.RegisterOnConversationUpdate",
+	"AIAssistant.Assistant.WebApi.RegisterOnConversationUpdate",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestRegisterOnConversationUpdate::RunTest(const FString& UnusedParameters)
@@ -648,7 +648,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdate::RunTest(const FString& 
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke,
-	"AI.Assistant.WebApi.RegisterOnConversationUpdateAndInvoke",
+	"AIAssistant.Assistant.WebApi.RegisterOnConversationUpdateAndInvoke",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke::RunTest(
@@ -694,7 +694,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice,
-	"AI.Assistant.WebApi.RegisterOnConversationUpdateAndInvokeTwice",
+	"AIAssistant.Assistant.WebApi.RegisterOnConversationUpdateAndInvokeTwice",
 	AIAssistantTest::Flags);
 
 bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice::RunTest(
@@ -745,7 +745,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestUnegisterOnConversationUpdateViaReturnValue,
-	"AI.Assistant.WebApi.UnregisterOnConversationUpdateViaReturnValue",
+	"AIAssistant.Assistant.WebApi.UnregisterOnConversationUpdateViaReturnValue",
 	AIAssistantTest::Flags);
 
 
@@ -795,7 +795,7 @@ bool FAIAssistantWebApiTestUnegisterOnConversationUpdateViaReturnValue::RunTest(
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestUnregisterOnConversationUpdate,
-	"AI.Assistant.WebApi.UnregisterOnConversationUpdate",
+	"AIAssistant.Assistant.WebApi.UnregisterOnConversationUpdate",
 	AIAssistantTest::Flags);
 bool FAIAssistantWebApiTestUnregisterOnConversationUpdate::RunTest(const FString& UnusedParameters)
 {
