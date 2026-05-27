@@ -3,7 +3,6 @@
 #include "PlainPropsRoundtripTest.h"
 
 #include "PlainPropsBuildSchema.h"
-#include "PlainPropsConfig.h"
 #include "PlainPropsLinker.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsMount.h"
@@ -14,6 +13,7 @@
 #include "PlainPropsSpecify.h"
 #include "PlainPropsUObjectBindingsInternal.h"
 #include "PlainPropsUObjectDiffInternal.h"
+#include "PlainPropsUObjectHooks.h"
 #include "PlainPropsUObjectLoadSave.h"
 #include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsUObjectRuntime.h"

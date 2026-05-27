@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PlainPropsConfig.h"
-
 #include "Logging/StructuredLog.h"
 #include "Memory/MemoryView.h"
 #include "PlainPropsBind.h"
@@ -11,6 +9,7 @@
 #include "PlainPropsRoundtripTest.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsUObjectBindingsInternal.h"
+#include "PlainPropsUObjectHooks.h"
 #include "PlainPropsUObjectLoadSave.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsVisitSchema.h"
