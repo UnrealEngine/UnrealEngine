@@ -20,6 +20,8 @@ namespace HordeAgent.Leases.Handlers
 		/// <inheritdoc/>
 		protected override async Task<LeaseResult> ExecuteAsync(ISession session, LeaseId leaseId, ShutdownTask task, Tracer tracer, ILogger logger, CancellationToken cancellationToken)
 		{
+			using IDisposable? logIdScope = BeginLogIdScope(logger, task.LogId);
+
 			await using IServerLogger serverLogger = session.HordeClient.CreateServerLogger(LogId.Parse(task.LogId)).WithLocalLogger(logger);
 			serverLogger.LogInformation("Scheduling shutdown task for agent {AgentId} when agent shuts down.", session.AgentId);
 			SessionResult result = new SessionResult((logger, ctx) => Shutdown.ExecuteAsync(false, logger, ctx));

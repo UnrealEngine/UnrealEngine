@@ -37,6 +37,8 @@ namespace HordeAgent.Leases.Handlers
 		/// <inheritdoc/>
 		protected override async Task<LeaseResult> ExecuteAsync(ISession session, LeaseId leaseId, ComputeTask computeTask, Tracer tracer, ILogger localLogger, CancellationToken cancellationToken)
 		{
+			using IDisposable? logIdScope = BeginLogIdScope(localLogger, computeTask.LogId);
+
 			await using IServerLogger? serverLogger = (computeTask.LogId != null) ? session.HordeClient.CreateServerLogger(LogId.Parse(computeTask.LogId), LogLevel.Trace).WithLocalLogger(localLogger) : null;
 			ILogger logger = serverLogger ?? localLogger;
 

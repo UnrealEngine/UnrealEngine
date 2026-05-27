@@ -50,7 +50,31 @@ public class OpenTelemetrySettings
 	public bool EnableConsoleExporter { get; set; } = false;
 
 	/// <summary>
-	/// Protocol exporters (key is a unique and arbitrary name) 
+	/// Whether to enable OTel export for lease-scoped signals on the agent (logs today; traces and metrics
+	/// later). Agent-process traces and metrics emitted outside a lease are unaffected.
+	/// </summary>
+	public bool EnableLeaseOtelExport { get; set; } = false;
+
+	/// <summary>
+	/// Service name used for lease-scoped OTel signals when <see cref="EnableLeaseOtelExport"/> is true.
+	/// </summary>
+	public string LeaseServiceName { get; set; } = "horde-lease";
+
+	/// <summary>
+	/// Whether to enable OTel export for the JobDriver child process. Propagated from the agent to the
+	/// driver; when true, the driver process retags its <see cref="ServiceName"/> (traces, metrics and
+	/// logs) to <see cref="JobServiceName"/>, and the dedicated step-log OTel sink is wired up.
+	/// </summary>
+	public bool EnableJobOtelExport { get; set; } = false;
+
+	/// <summary>
+	/// Service name used by the JobDriver process (all OTel signals) when <see cref="EnableJobOtelExport"/>
+	/// is true.
+	/// </summary>
+	public string JobServiceName { get; set; } = "horde-job";
+
+	/// <summary>
+	/// Protocol exporters (key is a unique and arbitrary name)
 	/// </summary>
 	public Dictionary<string, OpenTelemetryProtocolExporterSettings> ProtocolExporters { get; set; } = [];
 }

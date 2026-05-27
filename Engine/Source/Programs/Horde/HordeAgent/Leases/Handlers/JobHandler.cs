@@ -103,10 +103,12 @@ namespace HordeAgent.Leases.Handlers
 		/// <inheritdoc/>
 		protected override async Task<LeaseResult> ExecuteAsync(ISession session, LeaseId leaseId, ExecuteJobTask executeTask, Tracer tracer, ILogger localLogger, CancellationToken cancellationToken)
 		{
+			using IDisposable? logIdScope = BeginLogIdScope(localLogger, executeTask.LogId);
+
 			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(JobHandler)}.{nameof(ExecuteAsync)}");
 			span.SetAttribute("horde.job.id", executeTask.JobId);
 			span.SetAttribute("horde.job.name", executeTask.JobName);
-			span.SetAttribute("horde.job.batch_id", executeTask.BatchId);
+			span.SetAttribute("horde.job.batch.id", executeTask.BatchId);
 
 			await using IServerLogger logger = session.HordeClient.CreateServerLogger(LogId.Parse(executeTask.LogId)).WithLocalLogger(localLogger);
 

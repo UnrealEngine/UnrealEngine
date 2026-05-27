@@ -8,6 +8,7 @@ using JobDriver.Execution;
 using JobDriver.Utility;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Logs;
 using OpenTelemetry.Trace;
 
 namespace JobDriver
@@ -39,11 +40,18 @@ namespace JobDriver
 			// Run the host
 			await using ServiceProvider serviceProvider = services.BuildServiceProvider();
 			int exitCode = await CommandHost.RunAsync(arguments, serviceProvider, null);
-			
-			// JobDriver execution is often short-lived so ensure any outstanding traces are flushed
+
+			// JobDriver execution is often short-lived so ensure any outstanding telemetry is flushed before exit.
+			// Each provider gets its own 5s budget but they run concurrently to keep total shutdown latency bounded.
 			TracerProvider? tracerProvider = serviceProvider.GetService<TracerProvider>();
-			tracerProvider?.ForceFlush(5000);
-			
+			LoggerProvider? loggerProvider = serviceProvider.GetService<LoggerProvider>();
+			JobStepLoggerFactory? stepLoggerFactory = serviceProvider.GetService<JobStepLoggerFactory>();
+
+			await Task.WhenAll(
+				Task.Run(() => tracerProvider?.ForceFlush(5000)),
+				Task.Run(() => loggerProvider?.ForceFlush(5000)),
+				Task.Run(() => stepLoggerFactory?.OtelLoggerProvider?.ForceFlush(5000)));
+
 			return exitCode;
 		}
 
@@ -62,8 +70,7 @@ namespace JobDriver
 
 			// Register the services
 			services.AddOptions<DriverSettings>().Configure(options => configuration.GetSection("Driver").Bind(options)).ValidateDataAnnotations();
-			services.AddLogging(builder => builder.AddEpicDefault());
-			
+
 			// Read any OpenTelemetry settings as an env var, so we can bootstrap it during dependency injection setup
 			// Passing it as an argument is too late in startup
 			OpenTelemetrySettings openTelemetrySettings = new();
@@ -79,7 +86,28 @@ namespace JobDriver
 					Console.WriteLine("Unable to enable OpenTelemetry: " + e.Message);
 				}
 			}
-			OpenTelemetryHelper.Configure(services, openTelemetrySettings);
+
+			bool enableJobOtelExport = openTelemetrySettings.Enabled && openTelemetrySettings.EnableJobOtelExport;
+
+			// Retag the entire driver process (traces, metrics, logs) under the job service name without
+			// mutating the shared settings object.
+			string? serviceNameOverride = enableJobOtelExport ? openTelemetrySettings.JobServiceName : null;
+
+			services.AddLogging(builder =>
+			{
+				builder.AddEpicDefault();
+				if (enableJobOtelExport)
+				{
+					OpenTelemetryHelper.ConfigureLogging(builder, openTelemetrySettings, serviceNameOverride);
+				}
+			});
+
+			OpenTelemetryHelper.Configure(services, openTelemetrySettings, serviceNameOverride);
+
+			// The step logger factory owns the dedicated OTel-only pipeline internally when enabled
+			// The rest of the driver only sees IJobStepLoggerFactory and does not need to know about OTel.
+			services.AddSingleton(_ => new JobStepLoggerFactory(enableJobOtelExport ? openTelemetrySettings : null, serviceNameOverride));
+			services.AddSingleton<IJobStepLoggerFactory>(sp => sp.GetRequiredService<JobStepLoggerFactory>());
 
 			services.AddHorde(options => options.AllowAuthPrompt = false);
 

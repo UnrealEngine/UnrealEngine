@@ -6,6 +6,7 @@ using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Sessions;
 using JobDriver.Execution;
+using JobDriver.Utility;
 using HordeCommon.Rpc.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -33,12 +34,14 @@ namespace JobDriver.Commands.Execution
 		readonly HordeClientFactory _hordeClientFactory;
 		readonly IEnumerable<IJobExecutorFactory> _jobExecutorFactories;
 		readonly IOptions<DriverSettings> _driverSettings;
+		readonly IJobStepLoggerFactory _stepLoggerFactory;
 
-		public ExecuteJobCommand(HordeClientFactory hordeClientFactory, IEnumerable<IJobExecutorFactory> jobExecutorFactories, IOptions<DriverSettings> driverSettings)
+		public ExecuteJobCommand(HordeClientFactory hordeClientFactory, IEnumerable<IJobExecutorFactory> jobExecutorFactories, IOptions<DriverSettings> driverSettings, IJobStepLoggerFactory stepLoggerFactory)
 		{
 			_hordeClientFactory = hordeClientFactory;
 			_jobExecutorFactories = jobExecutorFactories;
 			_driverSettings = driverSettings;
+			_stepLoggerFactory = stepLoggerFactory;
 		}
 
 		public override async Task<int> ExecuteAsync(ILogger logger)
@@ -49,7 +52,7 @@ namespace JobDriver.Commands.Execution
 
 			HordeClient hordeClient = _hordeClientFactory.Create(accessToken: executeTask.Token);
 
-			await JobExecutorHelpers.ExecuteAsync(hordeClient, WorkingDir, LeaseId, executeTask, _jobExecutorFactories, _driverSettings.Value, logger, CancellationToken.None);
+			await JobExecutorHelpers.ExecuteAsync(hordeClient, WorkingDir, AgentId, LeaseId, executeTask, _jobExecutorFactories, _driverSettings.Value, _stepLoggerFactory, logger, CancellationToken.None);
 			return 0;
 		}
 	}

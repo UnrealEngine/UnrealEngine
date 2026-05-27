@@ -178,6 +178,16 @@ namespace HordeAgent.Leases
 		{
 			using ILoggerFactory loggerFactory = leaseLoggerFactory.CreateLoggerFactory(Id);
 			ILogger leaseLogger = loggerFactory.CreateLogger(GetType());
+
+			// Universal lease scope; tagged with type so the lease type stays attached even when the handler
+			// doesn't have a more specific log id (e.g. a Compute task with no LogId).
+			using IDisposable? leaseScope = leaseLogger.BeginScope(new Dictionary<string, object?>
+			{
+				["horde.agent.id"] = session.AgentId.ToString(),
+				["horde.lease.id"] = Id.ToString(),
+				["horde.lease.type"] = GetShortLeaseTypeName(RpcLease.Payload.TypeUrl),
+			});
+
 			return await ExecuteAsync(session, tracer, leaseLogger, _cancellationSource.Token);
 		}
 
@@ -186,6 +196,32 @@ namespace HordeAgent.Leases
 		/// </summary>
 		/// <returns>Result for the lease</returns>
 		protected abstract Task<LeaseResult> ExecuteAsync(ISession session, Tracer tracer, ILogger logger, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Pushes a log scope carrying the task's <c>horde.lease.log_id</c> attribute. Returns null when
+		/// <paramref name="logId"/> is null or empty so handlers like Compute (which may run without a log id)
+		/// can call this unconditionally.
+		/// </summary>
+		protected static IDisposable? BeginLogIdScope(ILogger logger, string? logId)
+		{
+			if (String.IsNullOrEmpty(logId))
+			{
+				return null;
+			}
+			return logger.BeginScope(new Dictionary<string, object?> { ["horde.lease.log_id"] = logId });
+		}
+
+		/// <summary>
+		/// Extracts the short message name from a protobuf Any TypeUrl, e.g. converts
+		/// <c>type.googleapis.com/HordeCommon.Rpc.Tasks.ConformTask</c> to <c>ConformTask</c>.
+		/// </summary>
+		internal static string GetShortLeaseTypeName(string typeUrl)
+		{
+			int slashIdx = typeUrl.LastIndexOf('/');
+			string fullName = (slashIdx >= 0) ? typeUrl.Substring(slashIdx + 1) : typeUrl;
+			int dotIdx = fullName.LastIndexOf('.');
+			return (dotIdx >= 0) ? fullName.Substring(dotIdx + 1) : fullName;
+		}
 
 		/// <summary>
 		/// Runs a child process, piping the output to the given logger

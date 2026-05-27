@@ -2,6 +2,8 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Utilities;
+using HordeAgent.Utility;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -18,6 +20,7 @@ namespace HordeAgent.Leases
 		readonly DirectoryReference _logDir;
 		readonly BackgroundTask _backgroundTask;
 		readonly ILogger _logger;
+		readonly ILoggerFactory? _otelLoggerFactory;
 
 		/// <summary>
 		/// Constructor
@@ -28,12 +31,36 @@ namespace HordeAgent.Leases
 			_logDir = DirectoryReference.Combine(settings.CurrentValue.LogsDir, "Leases");
 			_logger = logger;
 			_backgroundTask = BackgroundTask.StartNew(BackgroundCleanupAsync);
+
+			OpenTelemetrySettings otelSettings = settings.CurrentValue.OpenTelemetry;
+			if (otelSettings.Enabled && otelSettings.EnableLeaseOtelExport)
+			{
+				try
+				{
+					_otelLoggerFactory = LoggerFactory.Create(builder =>
+					{
+						// Forward trace level and up; level filtering is the OTel Collector's responsibility.
+						builder.SetMinimumLevel(LogLevel.Trace);
+						builder.AddOpenTelemetry(options => OpenTelemetryHelper.ConfigureOtelLoggerOptions(options, otelSettings, serviceNameOverride: otelSettings.LeaseServiceName));
+					});
+				}
+				catch (Exception ex)
+				{
+					_logger.LogWarning(ex, "Unable to enable lease OTel export: {Message}", ex.Message);
+				}
+			}
 		}
+
+		/// <summary>
+		/// True if a dedicated OTel logger factory was wired up for lease-scoped export. Test hook.
+		/// </summary>
+		internal bool IsLeaseOtelExportEnabled => _otelLoggerFactory != null;
 
 		/// <inheritdoc/>
 		public async ValueTask DisposeAsync()
 		{
 			await _backgroundTask.DisposeAsync();
+			_otelLoggerFactory?.Dispose();
 		}
 
 		/// <summary>
@@ -93,6 +120,10 @@ namespace HordeAgent.Leases
 				if (_settings.CurrentValue.WriteStepOutputToLogger)
 				{
 					builder.AddProvider(new LoggerProvider(_logger));
+				}
+				if (_otelLoggerFactory != null)
+				{
+					builder.AddProvider(new Logging.SharedLoggerProvider(_otelLoggerFactory));
 				}
 			});
 		}

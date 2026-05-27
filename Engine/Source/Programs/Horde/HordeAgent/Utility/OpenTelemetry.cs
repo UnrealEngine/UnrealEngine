@@ -40,7 +40,6 @@ public class OpenTelemetryDatadogLogEnricher : ILogEventEnricher
 /// </summary>
 public static class OpenTelemetryHelper
 {
-	private static ResourceBuilder? s_resourceBuilder;
 	private static readonly HttpRequestOptionsKey<string> s_urlTemplateKey = new("url.template");
 	
 	/// <summary>
@@ -121,7 +120,7 @@ public static class OpenTelemetryHelper
 					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
 				}
 			})
-			.SetResourceBuilder(GetResourceBuilder(settings));
+			.SetResourceBuilder(BuildResourceBuilder(settings));
 
 		if (settings.EnableConsoleExporter)
 		{
@@ -170,35 +169,52 @@ public static class OpenTelemetryHelper
 			return;
 		}
 
-		builder.AddOpenTelemetry(options =>
-		{
-			options.IncludeScopes = true;
-			options.IncludeFormattedMessage = true;
-			options.ParseStateValues = true;
-			options.SetResourceBuilder(GetResourceBuilder(settings));
-
-			if (settings.EnableConsoleExporter)
-			{
-				options.AddConsoleExporter();
-			}
-		});
+		builder.AddOpenTelemetry(options => ConfigureOtelLoggerOptions(options, settings));
 	}
 
-	private static ResourceBuilder GetResourceBuilder(OpenTelemetrySettings settings)
+	/// <summary>
+	/// Apply the standard Horde OTel logging configuration to <paramref name="options"/>. Shared between
+	/// <see cref="ConfigureLogging"/>, the lease-log provider in <c>LeaseLoggerFactory</c>, and any other
+	/// dedicated OTel-only logger factories in the agent.
+	/// </summary>
+	/// <param name="options">OTel logger options to configure</param>
+	/// <param name="settings">Current OTel settings</param>
+	/// <param name="serviceNameOverride">Optional service name override (used by the lease-log OTel provider to retag <c>service.name</c> for that pipe).</param>
+	public static void ConfigureOtelLoggerOptions(OpenTelemetryLoggerOptions options, OpenTelemetrySettings settings, string? serviceNameOverride = null)
 	{
-		if (s_resourceBuilder != null)
+		options.IncludeScopes = true;
+		options.IncludeFormattedMessage = true;
+		options.ParseStateValues = true;
+		options.SetResourceBuilder(BuildResourceBuilder(settings, serviceNameOverride));
+
+		if (settings.EnableConsoleExporter)
 		{
-			return s_resourceBuilder;
+			options.AddConsoleExporter();
 		}
 
+		foreach ((string name, OpenTelemetryProtocolExporterSettings exporterSettings) in settings.ProtocolExporters)
+		{
+			options.AddOtlpExporter(name, exporter =>
+			{
+				exporter.Endpoint = exporterSettings.Endpoint!;
+				exporter.Protocol = Enum.TryParse(exporterSettings.Protocol, true, out OtlpExportProtocol protocol) ? protocol : OtlpExportProtocol.Grpc;
+			});
+		}
+	}
+
+	/// <summary>
+	/// Build a resource builder describing this process for OpenTelemetry export.
+	/// </summary>
+	/// <param name="settings">Current OTel settings</param>
+	/// <param name="serviceNameOverride">Optional service name override (used by the lease-log OTel provider to retag <c>service.name</c> for that pipe).</param>
+	public static ResourceBuilder BuildResourceBuilder(OpenTelemetrySettings settings, string? serviceNameOverride = null)
+	{
 		List<KeyValuePair<string, object>> attributes = settings.Attributes.Select(x => new KeyValuePair<string, object>(x.Key, x.Value)).ToList();
-		s_resourceBuilder = ResourceBuilder.CreateDefault()
-			.AddService(settings.ServiceName, serviceNamespace: settings.ServiceNamespace, serviceVersion: settings.ServiceVersion)
+		return ResourceBuilder.CreateDefault()
+			.AddService(serviceNameOverride ?? settings.ServiceName, serviceNamespace: settings.ServiceNamespace, serviceVersion: settings.ServiceVersion)
 			.AddAttributes(attributes)
 			.AddTelemetrySdk()
 			.AddEnvironmentVariableDetector();
-
-		return s_resourceBuilder;
 	}
 }
 

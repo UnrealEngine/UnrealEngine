@@ -41,8 +41,6 @@ public class OpenTelemetryDatadogLogEnricher : ILogEventEnricher
 /// </summary>
 public static class OpenTelemetryHelper
 {
-	private static ResourceBuilder? s_resourceBuilder;
-
 	private static readonly Tracer s_noOpTracer = TracerProvider.Default.GetTracer("NoOp");
 	private static readonly Meter s_noOpMeter = new("NoOp");
 
@@ -51,15 +49,17 @@ public static class OpenTelemetryHelper
 	/// </summary>
 	/// <param name="services">Service collection for DI</param>
 	/// <param name="settings">Current server settings</param>
-	public static void Configure(IServiceCollection services, OpenTelemetrySettings settings)
+	/// <param name="serviceNameOverride">Optional service name override applied to all signals.</param>
+	public static void Configure(IServiceCollection services, OpenTelemetrySettings settings, string? serviceNameOverride = null)
 	{
 		if (settings.Enabled)
 		{
+			string serviceName = serviceNameOverride ?? settings.ServiceName;
 			services.AddOpenTelemetry()
-				.WithTracing(builder => ConfigureTracing(builder, settings))
-				.WithMetrics(builder => ConfigureMetrics(builder, settings));
-			
-			services.AddSingleton<Tracer>(sp => sp.GetRequiredService<TracerProvider>().GetTracer(settings.ServiceName));
+				.WithTracing(builder => ConfigureTracing(builder, settings, serviceNameOverride))
+				.WithMetrics(builder => ConfigureMetrics(builder, settings, serviceNameOverride));
+
+			services.AddSingleton<Tracer>(sp => sp.GetRequiredService<TracerProvider>().GetTracer(serviceName));
 			services.AddSingleton<Meter>(sp => sp.GetRequiredService<Meter>());
 		}
 		else
@@ -70,11 +70,12 @@ public static class OpenTelemetryHelper
 		}
 	}
 
-	private static void ConfigureTracing(TracerProviderBuilder builder, OpenTelemetrySettings settings)
+	private static void ConfigureTracing(TracerProviderBuilder builder, OpenTelemetrySettings settings, string? serviceNameOverride = null)
 	{
+		string serviceName = serviceNameOverride ?? settings.ServiceName;
 		void DatadogHttpRequestEnricher(Activity activity, HttpRequestMessage message)
 		{
-			activity.SetTag("service.name", settings.ServiceName + "-http-client");
+			activity.SetTag("service.name", serviceName + "-http-client");
 			activity.SetTag("operation.name", "http.request");
 			string url = $"{message.Method} {message.Headers.Host}{message.RedactedRequestUri()?.LocalPath}";
 			activity.DisplayName = url;
@@ -82,7 +83,7 @@ public static class OpenTelemetryHelper
 		}
 
 		builder
-			.AddSource(settings.ServiceName)
+			.AddSource(serviceName)
 			.AddHttpClientInstrumentation(options =>
 			{
 				if (settings.EnableDatadogCompatibility)
@@ -97,7 +98,7 @@ public static class OpenTelemetryHelper
 					options.EnrichWithHttpRequestMessage = DatadogHttpRequestEnricher;
 				}
 			})
-			.SetResourceBuilder(GetResourceBuilder(settings));
+			.SetResourceBuilder(BuildResourceBuilder(settings, serviceNameOverride));
 
 		if (settings.EnableConsoleExporter)
 		{
@@ -114,9 +115,9 @@ public static class OpenTelemetryHelper
 		}
 	}
 
-	private static void ConfigureMetrics(MeterProviderBuilder builder, OpenTelemetrySettings settings)
+	private static void ConfigureMetrics(MeterProviderBuilder builder, OpenTelemetrySettings settings, string? serviceNameOverride = null)
 	{
-		builder.AddMeter(settings.ServiceName);
+		builder.AddMeter(serviceNameOverride ?? settings.ServiceName);
 		builder.AddHttpClientInstrumentation();
 
 		if (settings.EnableConsoleExporter)
@@ -139,41 +140,58 @@ public static class OpenTelemetryHelper
 	/// </summary>
 	/// <param name="builder">Logging builder to modify</param>
 	/// <param name="settings">Current server settings</param>
-	public static void ConfigureLogging(ILoggingBuilder builder, OpenTelemetrySettings settings)
+	/// <param name="serviceNameOverride">Optional service name override.</param>
+	public static void ConfigureLogging(ILoggingBuilder builder, OpenTelemetrySettings settings, string? serviceNameOverride = null)
 	{
 		if (!settings.Enabled)
 		{
 			return;
 		}
 
-		builder.AddOpenTelemetry(options =>
-		{
-			options.IncludeScopes = true;
-			options.IncludeFormattedMessage = true;
-			options.ParseStateValues = true;
-			options.SetResourceBuilder(GetResourceBuilder(settings));
-
-			if (settings.EnableConsoleExporter)
-			{
-				options.AddConsoleExporter();
-			}
-		});
+		builder.AddOpenTelemetry(options => ConfigureOtelLoggerOptions(options, settings, serviceNameOverride));
 	}
 
-	private static ResourceBuilder GetResourceBuilder(OpenTelemetrySettings settings)
+	/// <summary>
+	/// Apply the standard Horde OTel logging configuration to <paramref name="options"/>. Shared between
+	/// <see cref="ConfigureLogging"/> and the dedicated OTel-only step logger factory in the driver.
+	/// </summary>
+	/// <param name="options">OTel logger options to configure</param>
+	/// <param name="settings">Current OTel settings</param>
+	/// <param name="serviceNameOverride">Optional service name override.</param>
+	public static void ConfigureOtelLoggerOptions(OpenTelemetryLoggerOptions options, OpenTelemetrySettings settings, string? serviceNameOverride = null)
 	{
-		if (s_resourceBuilder != null)
+		options.IncludeScopes = true;
+		options.IncludeFormattedMessage = true;
+		options.ParseStateValues = true;
+		options.SetResourceBuilder(BuildResourceBuilder(settings, serviceNameOverride));
+
+		if (settings.EnableConsoleExporter)
 		{
-			return s_resourceBuilder;
+			options.AddConsoleExporter();
 		}
 
+		foreach ((string name, OpenTelemetryProtocolExporterSettings exporterSettings) in settings.ProtocolExporters)
+		{
+			options.AddOtlpExporter(name, exporter =>
+			{
+				exporter.Endpoint = exporterSettings.Endpoint!;
+				exporter.Protocol = Enum.TryParse(exporterSettings.Protocol, true, out OtlpExportProtocol protocol) ? protocol : OtlpExportProtocol.Grpc;
+			});
+		}
+	}
+
+	/// <summary>
+	/// Build a resource builder describing this process for OpenTelemetry export.
+	/// </summary>
+	/// <param name="settings">Current OTel settings</param>
+	/// <param name="serviceNameOverride">Optional service name override.</param>
+	public static ResourceBuilder BuildResourceBuilder(OpenTelemetrySettings settings, string? serviceNameOverride = null)
+	{
 		List<KeyValuePair<string, object>> attributes = settings.Attributes.Select(x => new KeyValuePair<string, object>(x.Key, x.Value)).ToList();
-		s_resourceBuilder = ResourceBuilder.CreateDefault()
-			.AddService(settings.ServiceName, serviceNamespace: settings.ServiceNamespace, serviceVersion: settings.ServiceVersion)
+		return ResourceBuilder.CreateDefault()
+			.AddService(serviceNameOverride ?? settings.ServiceName, serviceNamespace: settings.ServiceNamespace, serviceVersion: settings.ServiceVersion)
 			.AddAttributes(attributes)
 			.AddTelemetrySdk()
 			.AddEnvironmentVariableDetector();
-
-		return s_resourceBuilder;
 	}
 }
