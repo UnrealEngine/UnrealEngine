@@ -10506,6 +10506,40 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		}
 		return true;
 	}
+	else if (FParse::Command(&Cmd, TEXT("VERIFYMIGRATINGASSETS")))
+	{
+		// Iterates over all UObjects marked as RF_MigratingAsset and verifies that none of their subobjects
+		// have an asset FRemoteObjectId. A migrating asset's subobjects are expected to migrate with the outer,
+		// so any subobject whose remote id resolves to an asset server id indicates an inconsistent state.
+		TArray<UObject*> Subobjects;
+		int32 NumMigratingAssets = 0;
+		int32 NumWarnings = 0;
+		for (TObjectIterator<UObject> It(EObjectIteratorFlags::IncludeRemote); It; ++It)
+		{
+			UObject* Object = *It;
+			if (!Object->HasAnyFlags(RF_MigratingAsset))
+			{
+				continue;
+			}
+			++NumMigratingAssets;
+
+			Subobjects.Reset();
+			GetObjectsWithOuter(Object, Subobjects, EGetObjectsFlags::IncludeNestedObjects);
+
+			for (UObject* Subobject : Subobjects)
+			{
+				if (FRemoteObjectId(Subobject).IsAsset())
+				{
+					UE_LOG(LogEngine, Warning, TEXT("Subobject '%s' of MigratingAsset '%s' has an asset remote id"),
+						*FRemoteObjectId(Subobject).ToString(ERemoteIdToStringVerbosity::PathName),
+						*FRemoteObjectId(Object).ToString(ERemoteIdToStringVerbosity::PathName));
+					++NumWarnings;
+				}
+			}
+		}
+		Ar.Logf(TEXT("obj verifymigratingassets: found %d MigratingAsset object(s), %d subobject(s) with asset remote ids."), NumMigratingAssets, NumWarnings);
+		return true;
+	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 #endif // !UE_BUILD_SHIPPING
 	else
