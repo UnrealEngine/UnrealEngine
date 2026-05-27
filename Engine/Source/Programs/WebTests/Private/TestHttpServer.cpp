@@ -1,0 +1,485 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if UE_HTTP_SUPPORT_LOCAL_SERVER
+
+#include "HttpConstants.h"
+#include "HttpPath.h"
+#include "HttpRouteHandle.h"
+#include "IHttpRouter.h"
+#include "HttpServerModule.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/JsonSerializerMacros.h"
+#include "TestHarness.h"
+#include "TestMacros/Assertions.h"
+#include "WebTestFixtures.h"
+#include "Sockets.h"
+#include "SocketSubsystem.h"
+#include "IPAddress.h"
+
+/**
+ *  HTTP Local Server Tests
+ *  -----------------------------------------------------------------------
+ *
+ *  Integration tests for FHttpServerModule functionality.
+ *  Tests local HTTP server hosting, streaming responses, and SSE patterns.
+ *
+ *  -----------------------------------------------------------------------
+ */
+
+extern TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled;
+
+class FLocalHttpServerFixture : public FWaitUntilCompleteHttpFixture
+{
+public:
+	FLocalHttpServerFixture()
+	{
+		CVarHttpServerDefaultReuseAddressAndPortEnabled->Set(true);
+		HttpServerModule = new FHttpServerModule();
+		HttpServerModule->StartupModule();
+		HttpRouter = HttpServerModule->GetHttpRouter(LocalHttpServerPort);
+		CHECK(HttpRouter.IsValid());
+	}
+
+	void StartServerWithHandler(const FHttpPath& HttpPath, EHttpServerRequestVerbs Verb, FHttpRequestHandler RequestHandler)
+	{
+		CHECK(HttpRouteHandle == nullptr);
+		HttpRouteHandle = HttpRouter->BindRoute(HttpPath, Verb, RequestHandler);
+		HttpServerModule->StartAllListeners();
+	}
+
+	~FLocalHttpServerFixture()
+	{
+		while (HasOngoingRequest())
+		{
+			HttpServerModule->Tick(TickFrequency);
+			HttpModule->GetHttpManager().Tick(TickFrequency);
+			FPlatformProcess::Sleep(TickFrequency);
+		}
+
+		HttpRouter->UnbindRoute(HttpRouteHandle);
+		HttpRouter.Reset();
+
+		HttpServerModule->ShutdownModule();
+		delete HttpServerModule;
+	}
+
+	TSharedPtr<IHttpRouter> HttpRouter;
+	FHttpRouteHandle HttpRouteHandle;
+	FHttpServerModule* HttpServerModule = nullptr;
+	uint32 LocalHttpServerPort = 9000;
+};
+
+namespace SseTestHelpers
+{
+	static FSocket* ConnectClient(ISocketSubsystem* SocketSubsystem, uint32 Port)
+	{
+		FSocket* ClientSocket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("SSETestClient"), false);
+		if (!ClientSocket)
+		{
+			return nullptr;
+		}
+
+		TSharedRef<FInternetAddr> Addr = SocketSubsystem->CreateInternetAddr();
+		Addr->SetIp(0x7F000001); // 127.0.0.1
+		Addr->SetPort(Port);
+		if (!ClientSocket->Connect(*Addr))
+		{
+			SocketSubsystem->DestroySocket(ClientSocket);
+			return nullptr;
+		}
+		ClientSocket->SetNonBlocking(true);
+		return ClientSocket;
+	}
+
+	static void SendRequest(FSocket* Socket, const FString& Request)
+	{
+		FTCHARToUTF8 Utf8(*Request);
+		int32 BytesSent = 0;
+		Socket->Send(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length(), BytesSent);
+	}
+
+	static FString ReadAvailable(FSocket* Socket, float WaitSeconds)
+	{
+		Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(WaitSeconds));
+
+		TArray<uint8> Buffer;
+		uint8 ReadBuf[4096];
+		int32 BytesRead = 0;
+		while (Socket->Recv(ReadBuf, sizeof(ReadBuf), BytesRead))
+		{
+			if (BytesRead <= 0)
+			{
+				break;
+			}
+			Buffer.Append(ReadBuf, BytesRead);
+		}
+		FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), Buffer.Num());
+		return FString(Converter.Length(), Converter.Get());
+	}
+
+	template <typename PredicateType>
+	static void TickUntil(FHttpServerModule* Module, float TickFrequency, int32 MaxIterations, PredicateType&& Predicate)
+	{
+		for (int32 i = 0; i < MaxIterations && !Predicate(); ++i)
+		{
+			Module->Tick(TickFrequency);
+			FPlatformProcess::Sleep(TickFrequency);
+		}
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can serve large file", HTTP_TAG)
+{
+	const uint32 FileSize = 100 * 1024 * 1024;
+	StartServerWithHandler(FHttpPath(TEXT("/large_file")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([FileSize](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		TArray<uint8> ResultData;
+		ResultData.SetNum(FileSize);
+		FMemory::Memset(ResultData.GetData(), 'd', FileSize);
+		OnComplete(FHttpServerResponse::Create(MoveTemp(ResultData), TEXT("text/text")));
+		return true;
+	}));
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(FString::Format(TEXT("http://localhost:{0}/large_file"), {LocalHttpServerPort}));
+	HttpRequest->SetVerb(TEXT("GET"));
+	HttpRequest->OnProcessRequestComplete().BindLambda([FileSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetContentLength() == FileSize);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can handle post request", HTTP_TAG)
+{
+	StartServerWithHandler(FHttpPath(TEXT("/post_path")), EHttpServerRequestVerbs::VERB_POST, FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		FString JsonString;
+		TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
+		JsonWriter->WriteObjectStart();
+		JsonWriter->WriteValue("success", false);
+		JsonWriter->WriteObjectEnd();
+		JsonWriter->Close();
+
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(JsonString, TEXT("application/json"));
+		OnComplete(MoveTemp(Response));
+
+		return true;
+	}));
+
+	uint32 ChunkSize = 128;
+	TArray<uint8> DataChunk;
+	DataChunk.SetNum(ChunkSize);
+	FMemory::Memset(DataChunk.GetData(), 'd', ChunkSize);
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(FString::Format(TEXT("http://localhost:{0}/post_path"), {LocalHttpServerPort}));
+	HttpRequest->SetVerb(FHttpConstants::VERB_POST);
+	HttpRequest->SetContent(DataChunk);
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE open emits headers without content-length", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_open")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
+			Response->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_open HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("\r\n\r\n"));
+	});
+
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.Contains(TEXT("content-type: text/event-stream")));
+	CHECK(Output.Contains(TEXT("connection: keep-alive")));
+	CHECK(Output.Contains(TEXT("cache-control: no-cache")));
+	CHECK(!Output.Contains(TEXT("content-length")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE mid-stream frame omits headers", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_mid")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_mid HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	REQUIRE(OpenOutput.Contains(TEXT("HTTP/1.1 200")));
+
+	{
+		TUniquePtr<FHttpServerResponse> Mid = MakeUnique<FHttpServerResponse>();
+		Mid->Code = EHttpServerResponseCodes::Ok;
+		Mid->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Mid->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: mid-chunk\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Mid->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Mid));
+	}
+
+	FString MidOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		MidOutput += ReadAvailable(ClientSocket, 0.01f);
+		return MidOutput.Contains(TEXT("mid-chunk"));
+	});
+	CHECK(!MidOutput.StartsWith(TEXT("HTTP/")));
+	CHECK(!MidOutput.Contains(TEXT("content-length")));
+	CHECK(MidOutput.Contains(TEXT("data: mid-chunk")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame closes stream without HAW", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_final")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_final HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: final-chunk\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	FString FinalOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		FinalOutput += ReadAvailable(ClientSocket, 0.01f);
+		return FinalOutput.Contains(TEXT("final-chunk"));
+	});
+	CHECK(!FinalOutput.StartsWith(TEXT("HTTP/")));
+	CHECK(FinalOutput.Contains(TEXT("data: final-chunk")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-invocation delivers full lifecycle", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_full")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
+			Response->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_full HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString Accumulated;
+
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	CHECK(Accumulated.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Accumulated.Contains(TEXT("content-type: text/event-stream")));
+	CHECK(!Accumulated.Contains(TEXT("content-length")));
+
+	auto EmitMidFrame = [&](const TCHAR* Payload) {
+		TUniquePtr<FHttpServerResponse> Mid = MakeUnique<FHttpServerResponse>();
+		Mid->Code = EHttpServerResponseCodes::Ok;
+		Mid->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Mid->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite;
+		FTCHARToUTF8 Utf8(Payload);
+		Mid->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Mid));
+	};
+
+	EmitMidFrame(TEXT("data: first\n\n"));
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("data: first"));
+	});
+
+	EmitMidFrame(TEXT("data: second\n\n"));
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("data: second"));
+	});
+
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		const FString Chunk = TEXT("data: final\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Accumulated += ReadAvailable(ClientSocket, 0.01f);
+		return Accumulated.Contains(TEXT("data: final"));
+	});
+
+	const int32 FirstIdx = Accumulated.Find(TEXT("data: first"));
+	const int32 SecondIdx = Accumulated.Find(TEXT("data: second"));
+	const int32 FinalIdx = Accumulated.Find(TEXT("data: final"));
+	CHECK(FirstIdx != INDEX_NONE);
+	CHECK(SecondIdx > FirstIdx);
+	CHECK(FinalIdx > SecondIdx);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server queues a synchronous OnComplete that arrives while a previous response is mid-Writing", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> FirstStreamingBodyQueue =
+		MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	TSharedPtr<TAtomic<bool>> FirstStreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+
+	std::atomic<bool> bFirstOnCompleteReturned = false;
+	std::atomic<bool> bSecondOnCompleteReturned = false;
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_reentry_during_write")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda(
+			[&bFirstOnCompleteReturned, &bSecondOnCompleteReturned, FirstStreamingBodyQueue, FirstStreamingBodyComplete]
+			(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) -> bool
+			{
+				TUniquePtr<FHttpServerResponse> First = MakeUnique<FHttpServerResponse>();
+				First->Code = EHttpServerResponseCodes::Ok;
+				First->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+				First->Headers.Add(TEXT("Content-Type"), { TEXT("text/event-stream") });
+				First->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
+				First->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+				First->StreamingBodyQueue = FirstStreamingBodyQueue;
+				First->StreamingBodyComplete = FirstStreamingBodyComplete;
+				OnComplete(MoveTemp(First));
+				bFirstOnCompleteReturned = true;
+
+				TUniquePtr<FHttpServerResponse> Second = MakeUnique<FHttpServerResponse>();
+				Second->Code = EHttpServerResponseCodes::Ok;
+				Second->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+				Second->Flags = EHttpServerResponseFlags::MultipleWriteStream
+					| EHttpServerResponseFlags::HasAdditionalWrites
+					| EHttpServerResponseFlags::SkipHeaderWrite;
+				const FString Chunk = TEXT("data: tool-result\n\n");
+				FTCHARToUTF8 Utf8(*Chunk);
+				Second->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+				OnComplete(MoveTemp(Second));
+				bSecondOnCompleteReturned = true;
+
+				return true;
+			}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_reentry_during_write HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() { return bSecondOnCompleteReturned.load(); });
+	REQUIRE(bSecondOnCompleteReturned.load());
+	CHECK(bFirstOnCompleteReturned.load());
+
+	const FString FirstChunkText = TEXT("data: first-frame\n\n");
+	FTCHARToUTF8 FirstUtf8(*FirstChunkText);
+	TArray<uint8> FirstChunkBytes;
+	FirstChunkBytes.Append(reinterpret_cast<const uint8*>(FirstUtf8.Get()), FirstUtf8.Length());
+	FirstStreamingBodyQueue->Enqueue(MoveTemp(FirstChunkBytes));
+	FirstStreamingBodyComplete->Store(true);
+
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("data: first-frame")) && Output.Contains(TEXT("data: tool-result"));
+	});
+	CHECK(Output.Contains(TEXT("data: first-frame")));
+	CHECK(Output.Contains(TEXT("data: tool-result")));
+}
+
+#endif // UE_HTTP_SUPPORT_LOCAL_SERVER
