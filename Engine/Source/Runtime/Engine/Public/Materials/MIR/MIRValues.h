@@ -1197,7 +1197,7 @@ struct FFunctionParameter
 };
 
 // Maximum number of parameters a user function can have.
-constexpr uint32 MaxNumFunctionParameters = 32;
+constexpr uint32 MaxNumFunctionParameters = 64;
 
 // Defines a user-specified function.
 struct FFunction
