@@ -10,7 +10,7 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "Curves/CurveFloat.h"
 #include "StructUtils/InstancedStruct.h"
-#include "UAF/BlendMask/UAFBlendMask.h"
+#include "UAF/BlendMask/UAFSkeletonBlendMask.h"
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 
 #include "UAFLayerDefaultBlendProvider.generated.h"
@@ -72,7 +72,7 @@ public:
 	
 	// An optional blend mask to apply when blending this layers pose result with the previous layer result 
 	UPROPERTY(EditAnywhere, Category = "Layer")
-	FBindableObject BlendMask = FBindableObject(UUAFBlendMask::StaticClass());
+	FBindableObject BlendMask = FBindableObject(UUAFSkeletonBlendMask::StaticClass());
 	
 	// The custom blend curve to use when blending this layer in or out 
 	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
