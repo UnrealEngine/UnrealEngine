@@ -92,6 +92,7 @@ namespace uba
 		ListenConnectedFunc connectedFunc;
 		Event listening;
 		Atomic<Socket> socket = InvalidSocket;
+		Atomic<Socket> wakeupSocket = InvalidSocket;
 		sockaddr_in addr;
 		Thread thread;
 	};
@@ -488,6 +489,7 @@ namespace uba
 			if (skipCount-- > 0)
 				continue;
 			e.listening.Create(EventResetType_Manual);
+			e.wakeupSocket = SocketCreateWakeupSocket();
 			e.thread.Start([this, &logger, &e]
 				{
 					ThreadListen(logger, e);
@@ -516,14 +518,18 @@ namespace uba
 		for (auto& e : m_listenEntries)
 		{
 			e.socket = InvalidSocket;
-			Socket tempSocket = SocketCreate(); // Create a temporary socket just to connect to listen socket to wakeup WSAPoll
-			if (tempSocket == InvalidSocket)
-				continue;
-			SocketConnect(tempSocket, (sockaddr*)&e.addr, sizeof(e.addr));
-			SocketClose(tempSocket);
+			if (e.wakeupSocket != InvalidSocket)
+				SocketWakeup(e.wakeupSocket);
 		}
 		for (auto& e : m_listenEntries)
 			e.thread.Wait();
+		for (auto& e : m_listenEntries)
+		{
+			if (e.wakeupSocket == InvalidSocket)
+				continue;
+			SocketClose(e.wakeupSocket);
+			e.wakeupSocket = InvalidSocket;
+		}
 		m_listenEntries.clear();
 	}
 
@@ -601,8 +607,7 @@ namespace uba
 		while (true)
 		{
 			int revents = 0;
-			int timeoutMs = 5000;
-			int pollRes = SocketPoll(listenSocket, PollIN, timeoutMs, &revents);
+			int pollRes = SocketPoll2(listenSocket, PollIN, -1, entry.wakeupSocket, &revents);
 
 			if (entry.socket == InvalidSocket)
 				break;
