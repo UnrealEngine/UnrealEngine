@@ -315,12 +315,15 @@ void FSubsystemCollectionBase::Deinitialize()
 		UE_CLOGF(Pair.Value->bIsIterating, LogSubsystemCollection, Fatal, "FSubsystemCollectionBase::Deinitialize called while iterating subsystems of type %ls", *Pair.Key->GetPathName());
 	}
 
+	// Iterate on a copy in case subsystems end up trying to remove other subsystems during deinitialize
+	const TMap<TObjectPtr<UClass>, TObjectPtr<USubsystem>> OldSubsystemMap = SubsystemMap;
+
 	// Deinit and clean up existing systems
-	for (auto Iter = SubsystemMap.CreateIterator(); Iter; ++Iter)
+	for (const TPair<TObjectPtr<UClass>, TObjectPtr<USubsystem>>& Iter : OldSubsystemMap)
 	{
-		UClass* KeyClass = Iter.Key();
-		USubsystem* Subsystem = Iter.Value();
-		if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass)
+		UClass* KeyClass = Iter.Key;
+		USubsystem* Subsystem = Iter.Value;
+		if (IsValid(Subsystem) && Subsystem->GetClass() == KeyClass && Subsystem->InternalOwningSubsystem != nullptr)
 		{
 			Subsystem->Deinitialize();
 			Subsystem->InternalOwningSubsystem = nullptr;
