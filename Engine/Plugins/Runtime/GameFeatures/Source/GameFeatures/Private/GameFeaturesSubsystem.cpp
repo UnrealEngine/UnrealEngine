@@ -4493,25 +4493,7 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 			}
 
 			// Inherit dep protocol options if possible
-			FGameFeatureProtocolOptions DepProtocolOptions;
-			EGameFeaturePluginProtocol DepProtocol = UGameFeaturesSubsystem::GetPluginURLProtocol(DependencyURL);
-			if (DepProtocol == EGameFeaturePluginProtocol::InstallBundle)
-            {
-                if (InDepProtocolOptions.HasSubtype<FInstallBundlePluginProtocolOptions>())
-                {
-                    DepProtocolOptions = InDepProtocolOptions;
-                }
-                else if (InProtocol == EGameFeaturePluginProtocol::File)
-                {
-                    FInstallBundlePluginProtocolOptions InstallBundleOptions;
-                    InstallBundleOptions.bAllowIniLoading = true;
-                    DepProtocolOptions = FGameFeatureProtocolOptions(InstallBundleOptions);
-                }
-            }
-            // Always propogate non-protocol specific flags
-            DepProtocolOptions.bForceSyncLoading = InDepProtocolOptions.bForceSyncLoading;
-            DepProtocolOptions.bLogWarningOnForcedDependencyCreation = InDepProtocolOptions.bLogWarningOnForcedDependencyCreation;
-            DepProtocolOptions.bLogErrorOnForcedDependencyCreation = InDepProtocolOptions.bLogErrorOnForcedDependencyCreation;
+			const FGameFeatureProtocolOptions DepProtocolOptions = GameSpecificPolicies->PropagateProtocolOptionsForDependency(InDepProtocolOptions, FGameFeaturePluginIdentifier(PluginURL), FGameFeaturePluginIdentifier(DependencyURL));
 
 			bool bFoundExisting = false;
 			UGameFeaturePluginStateMachine* ResolvedDependency = FindOrCreateGameFeaturePluginStateMachine(DependencyURL, DepProtocolOptions, &bFoundExisting);

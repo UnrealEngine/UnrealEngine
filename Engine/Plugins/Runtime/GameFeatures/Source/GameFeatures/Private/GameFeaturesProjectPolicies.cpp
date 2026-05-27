@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameFeaturesProjectPolicies.h"
+#include "GameFeatureTypes.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "GameFeatureData.h"
 #include "Interfaces/IPluginManager.h"
@@ -73,6 +74,30 @@ const TArray<FName> UDefaultGameFeaturesProjectPolicies::GetPreloadBundleStateFo
 		FeatureBundles.Add(UGameFeaturesSubsystemSettings::LoadStateServer);
 	}
 	return FeatureBundles;
+}
+
+FGameFeatureProtocolOptions UDefaultGameFeaturesProjectPolicies::PropagateProtocolOptionsForDependency(const FGameFeatureProtocolOptions& InOptions, FGameFeaturePluginIdentifier Parent, FGameFeaturePluginIdentifier Dependency)
+{
+	FGameFeatureProtocolOptions DepProtocolOptions;
+	if (Dependency.GetPluginProtocol() == EGameFeaturePluginProtocol::InstallBundle)
+	{
+		if (InOptions.HasSubtype<FInstallBundlePluginProtocolOptions>())
+		{
+			DepProtocolOptions = InOptions;
+		}
+		else if (Parent.GetPluginProtocol() == EGameFeaturePluginProtocol::File)
+		{
+			FInstallBundlePluginProtocolOptions InstallBundleOptions;
+			InstallBundleOptions.bAllowIniLoading = true;
+			DepProtocolOptions = FGameFeatureProtocolOptions(InstallBundleOptions);
+		}
+	}
+	// Always propogate non-protocol specific flags
+	DepProtocolOptions.bForceSyncLoading = InOptions.bForceSyncLoading;
+	DepProtocolOptions.bBatchProcess = InOptions.bBatchProcess;
+	DepProtocolOptions.bLogWarningOnForcedDependencyCreation = InOptions.bLogWarningOnForcedDependencyCreation;
+	DepProtocolOptions.bLogErrorOnForcedDependencyCreation = InOptions.bLogErrorOnForcedDependencyCreation;
+	return DepProtocolOptions;
 }
 
 bool UGameFeaturesProjectPolicies::IsLoadingStartupPlugins() const
@@ -194,4 +219,9 @@ FString UGameFeaturesProjectPolicies::GetInstallBundleName(FStringView PluginNam
 FString UGameFeaturesProjectPolicies::GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist /*= false*/)
 {
 	return UGameFeatureData::GetOptionalInstallBundleName(PluginName, bEvenIfDoesntExist);
+}
+
+FGameFeatureProtocolOptions UGameFeaturesProjectPolicies::PropagateProtocolOptionsForDependency(const FGameFeatureProtocolOptions& InOptions, FGameFeaturePluginIdentifier Parent, FGameFeaturePluginIdentifier Dependency)
+{
+	return InOptions;
 }

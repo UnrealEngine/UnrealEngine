@@ -185,6 +185,14 @@ public:
 	 */
 	UE_API virtual FString GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
 
+	/**
+	 * Allows GameFeaturesProjectPolicies to override how protocol options are propagated to dependencies.
+	 * @param - InOptions - original recycled from parent properties.
+	 * @param - Parent - plugin identifier of the dependant.
+	 * @param - Dependency - plugin identifier of the depedency for which we want to propagate options.
+	 */
+	UE_API virtual FGameFeatureProtocolOptions PropagateProtocolOptionsForDependency(const FGameFeatureProtocolOptions& InOptions, FGameFeaturePluginIdentifier Parent, FGameFeaturePluginIdentifier Dependency);
+
 protected:
 	/** This mutex can be used by derived classes for broad mutual exclusion */
 	UE::FTransactionallySafeRecursiveMutex Mutex;
@@ -204,6 +212,7 @@ public:
 	UE_API virtual void InitGameFeatureManager() override;
 	UE_API virtual void GetGameFeatureLoadingMode(bool& bLoadClientData, bool& bLoadServerData) const override;
 	UE_API virtual const TArray<FName> GetPreloadBundleStateForPlugin(const FString& PluginName) const override;
+	UE_API virtual FGameFeatureProtocolOptions PropagateProtocolOptionsForDependency(const FGameFeatureProtocolOptions& InOptions, FGameFeaturePluginIdentifier Parent, FGameFeaturePluginIdentifier Dependency) override;
 	//~End of UGameFeaturesProjectPolicies interface
 };
 
