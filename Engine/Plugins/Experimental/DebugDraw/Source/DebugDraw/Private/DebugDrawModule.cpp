@@ -12,14 +12,14 @@
 #include "DebugDrawViewExtension.h"
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
-#include "Engine/UserInterfaceSettings.h"
 #include "Fonts/FontCache.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Logging/LogMacros.h"
-#include "Math/Float16.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Math/RotationMatrix.h"
 #include "Math/ScaleMatrix.h"
 #include "Misc/App.h"
@@ -40,13 +40,19 @@
 DEFINE_LOG_CATEGORY(LogDebugDraw);
 
 // Forward declarations from DebugDrawLabelPool.cpp.
-// Wired from the module's StartupModule / ShutdownModule + OnEndFrame so labels submitted via UE::DebugDraw::EnqueueLabel drain to UE::DebugDraw::Text BEFORE the text-pool snapshot below.
+// Wired from StartupModule / ShutdownModule + OnEndFrame so EnqueueLabel drains to UE::DebugDraw::Text BEFORE the text-pool snapshot below.
 namespace UE::DebugDraw
 {
 	void InitLabelPool();
 	void ShutdownLabelPool();
 	void DrainLabelPool_OnEndFrame();
 }
+
+// Per-frame submission counters published from OnEndFrame after the GT-side snapshot completes.
+// All scopes / counters in this file follow the DbgDraw_ keyword convention for cross-pipeline grepping.
+TRACE_DECLARE_INT_COUNTER(DbgDraw_Module_LinesPerFrame, TEXT("DbgDraw/Module/LinesSubmittedPerFrame"));
+TRACE_DECLARE_INT_COUNTER(DbgDraw_Module_TrianglesPerFrame, TEXT("DbgDraw/Module/TrianglesSubmittedPerFrame"));
+TRACE_DECLARE_INT_COUNTER(DbgDraw_Module_TextGlyphsPerFrame, TEXT("DbgDraw/Module/TextGlyphsSubmittedPerFrame"));
 
 IMPLEMENT_MODULE(FDebugDrawModule, DebugDraw);
 
@@ -67,6 +73,7 @@ IMPLEMENT_MODULE(FDebugDrawModule, DebugDraw);
 //   UE.DebugDraw.WorldDepthEnabled           Reroute WorldDepth -> AlwaysOnTop when 0 (cheap "draw everything on top").
 //   UE.DebugDraw.SolidOutline                Edge-outline overlay on solid shapes.
 //   UE.DebugDraw.SegmentMultiplier           Tessellation segment-count multiplier for curved shapes.
+//   UE.DebugDraw.SphereMaxSides              Hard cap on Sphere wireframe segment count (UV grid is quadratic in N).
 //
 // Text pipeline (this file + DebugDrawCVarNames.h):
 //   UE.DebugDraw.Text.Enabled                Text-path primary toggle.
@@ -99,9 +106,11 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarMaxLines(
 		CVarNames::MaxLines,
 		GMaxLines,
-		TEXT("Maximum number of debug lines that can be submitted per frame. Excess are dropped (until the auto-grow on overflow kicks in next frame).\n")
-		TEXT("Default 64K (~2 MB pool per tier). Auto-grows on overflow up to the [1024, 64M] clamp; ")
-		TEXT("requests outside the range are silently clamped. Resize takes effect at the next frame boundary. ")
+		TEXT("Maximum number of debug lines that can be submitted per frame.\n")
+		TEXT("Excess are dropped (until the auto-grow on overflow kicks in next frame).\n")
+		TEXT("Default 64K (~2 MB pool per tier).\n")
+		TEXT("Auto-grows on overflow up to the [1024, 64M] clamp; requests outside the range are silently clamped.\n")
+		TEXT("Resize takes effect at the next frame boundary.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
@@ -109,9 +118,12 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarMaxTriangles(
 		CVarNames::MaxTriangles,
 		GMaxTriangles,
-		TEXT("Maximum number of debug triangles that can be submitted per frame. Excess are dropped (until the auto-grow on overflow kicks in next frame).\n")
-		TEXT("Default 16K (~768 KB pool per tier). Used by SolidBox, Mesh, and filled polygons. ")
-		TEXT("Auto-grows on overflow up to the [1024, 16M] clamp. Resize takes effect at the next frame boundary. ")
+		TEXT("Maximum number of debug triangles that can be submitted per frame.\n")
+		TEXT("Excess are dropped (until the auto-grow on overflow kicks in next frame).\n")
+		TEXT("Default 16K (~768 KB pool per tier).\n")
+		TEXT("Used by SolidBox, Mesh, and filled polygons.\n")
+		TEXT("Auto-grows on overflow up to the [1024, 16M] clamp.\n")
+		TEXT("Resize takes effect at the next frame boundary.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
@@ -123,8 +135,9 @@ namespace UE::DebugDraw::Private
 		CVarNames::TextMaxGlyphs,
 		GMaxTextGlyphs,
 		TEXT("Maximum number of debug text glyphs (one glyph = one character) that can be submitted per frame.\n")
-		TEXT("Default 16K (~880 KB pool per tier). Each Text() call emits one record per character. ")
-		TEXT("Auto-grows on overflow up to the [1024, 4M] clamp; resize takes effect at the next frame boundary. ")
+		TEXT("Default 16K (~880 KB pool per tier).\n")
+		TEXT("Each Text() call emits one record per character.\n")
+		TEXT("Auto-grows on overflow up to the [1024, 4M] clamp; resize takes effect at the next frame boundary.\n")
 		TEXT("Auto-shrinks back down after a quiet window when UE.DebugDraw.AutoShrink is enabled, but never below the value captured at module init."),
 		ECVF_Default);
 
@@ -138,7 +151,9 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarTextEnabled(
 		CVarNames::TextEnabled,
 		GTextEnabled,
-		TEXT("1 (default): UE::DebugDraw::Text() submissions are accepted. 0: every Text() call returns immediately at the source-level cull.\n")
+		TEXT("Toggle for the UE::DebugDraw::Text() submission path.\n")
+		TEXT("   1 (default) = Text() submissions are accepted.\n")
+		TEXT("   0 = every Text() call returns immediately at the source-level cull.\n")
 		TEXT("Use to suppress noisy labels without disabling the rest of the debug pipeline."),
 		ECVF_Default);
 
@@ -149,23 +164,23 @@ namespace UE::DebugDraw::Private
 		CVarNames::TextMaxDistance,
 		GTextMaxDistance,
 		TEXT("Optional sanity ceiling (UE cm) on world distance from the primary view origin for Text() submissions.\n")
-		TEXT("Default 0 (disabled): the keep-nearest budget (vislog.MaxLabelsPerFrame) adaptively decides what renders. ")
+		TEXT("Default 0 (disabled): the keep-nearest budget (vislog.MaxLabelsPerFrame) adaptively decides what renders.\n")
 		TEXT("Set to a positive value to enforce a hard distance cull at the entry point on top of the budget."),
 		ECVF_Default);
 
 	// Body text height in screen pixels. Used at bake time to size the BITMAP atlas entries (the path bakes
 	// a bitmap atlas, not an SDF / MTSDF - see DoBakeGlyphTable_GT where bEnableDistanceFieldRendering is off).
 	// Read once at module init; runtime changes require a ReBakeGlyphTable() call.
-	// 9 px matches GEngine->GetSmallFont() which is what the legacy FCanvas::DrawShadowedString path uses;
-	// keeps the shader path visually consistent with the canvas path for A/B comparison via vislog.LabelRenderPath.
+	// 9 px matches the engine's default debug small-font height.
 	static int32 GTextFontSize = 9;
 	static FAutoConsoleVariableRef CVarTextFontSize(
 		CVarNames::TextFontSize,
 		GTextFontSize,
-		TEXT("Body text height in display pixels at which the BITMAP glyph atlas is baked. Default 9 (matches GEngine->GetSmallFont()).\n")
-		TEXT("This is bitmap rasterization, not SDF / MTSDF: rendering at a different ScreenSizePx than the bake produces aliasing / minification artifacts.")
+		TEXT("Body text height in display pixels at which the BITMAP glyph atlas is baked.\n")
+		TEXT("Default 9 (matches GEngine->GetSmallFont()).\n")
+		TEXT("This is bitmap rasterization, not SDF / MTSDF: rendering at a different ScreenSizePx than the bake produces aliasing / minification artifacts.\n")
 		TEXT("Pick the bake size to match the typical on-screen size; raise / re-bake for HUDs that scale up.\n")
-		TEXT("Read once at StartupModule / OnPostEngineInit; runtime changes do not re-bake automatically. ")
+		TEXT("Read once at StartupModule / OnPostEngineInit; runtime changes do not re-bake automatically.\n")
 		TEXT("Use the UE.DebugDraw.Text.ReBakeGlyphTable console command to apply a new size without restarting."),
 		ECVF_Default);
 
@@ -175,9 +190,9 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarTextWdTrSortThreshold(
 		CVarNames::TextWdTrSortThreshold,
 		GTextWdTrSortThreshold,
-		TEXT("Glyph count below which WorldDepth-Translucent text skips the back-to-front camera sort. Default 64.\n")
-		TEXT("At low counts the visual difference from submission-order rendering is negligible and the sort cost ")
-		TEXT("(~150-200 us per 16K glyphs) is wasted."),
+		TEXT("Glyph count below which WorldDepth-Translucent text skips the back-to-front camera sort.\n")
+		TEXT("Default 64.\n")
+		TEXT("At low counts the visual difference from submission-order rendering is negligible and the sort cost (~150-200 us per 16K glyphs) is wasted."),
 		ECVF_Default);
 
 	// Per-frame stats for UE::DebugDraw::Text submissions: how many landed, how many got culled, where they ended up.
@@ -212,16 +227,17 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarAutoShrink(
 		CVarNames::AutoShrink,
 		GAutoShrink,
-		TEXT("Auto-shrink the debug-draw pools after sustained low demand (default 1).\n")
-		TEXT("0 disables shrink so pools only grow; 1 lets a 180-frame quiet window (3 s at 60 fps) with no overflow ")
-		TEXT("trim MaxLines / MaxTriangles / Text.MaxGlyphs back to ceil(peak * 1.5)."),
+		TEXT("Auto-shrink the debug-draw pools after sustained low demand.\n")
+		TEXT("   0 = disable shrink so pools only grow.\n")
+		TEXT("   1 (default) = a 180-frame quiet window (3 s at 60 fps) with no overflow trims MaxLines / MaxTriangles / Text.MaxGlyphs back to ceil(peak * 1.5)."),
 		ECVF_Default);
 
 	static int32 GEnabled = 1;
 	static FAutoConsoleVariableRef CVarEnabled(
 		CVarNames::Enabled,
 		GEnabled,
-		TEXT("Primary toggle for the DebugDraw system. 0 disables submission and rendering.\n"),
+		TEXT("Primary toggle for the DebugDraw system.\n")
+		TEXT("   0 = disables submission and rendering."),
 		ECVF_Cheat | ECVF_Default);
 
 	bool IsEnabled()
@@ -248,26 +264,43 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarSegmentMultiplier(
 		CVarNames::SegmentMultiplier,
 		GSegmentMultiplier,
-		TEXT("Multiplier for the segment count of curved shapes (sphere, cylinder, capsule, cone, ")
-		TEXT("circle, and Solid* variants). Default 1.0; set to 0.5 to halve segment counts, 0.25 ")
-		TEXT("to quarter. Clamped to a per-shape minimum so geometry stays valid. Reduces the line ")
-		TEXT("and triangle pool pressure at the cost of round-shape fidelity.\n")
-		TEXT("Each curved shape costs O(N x Segments) primitives; in shape-dense scenes (many ")
-		TEXT("capsules / spheres per frame) lower this before raising MaxLines / MaxTriangles."),
+		TEXT("Multiplier for the segment count of curved shapes (sphere, cylinder, capsule, cone, circle, and Solid* variants).\n")
+		TEXT("Default 1.0; set to 0.5 to halve segment counts, 0.25 to quarter.\n")
+		TEXT("Clamped to a per-shape minimum so geometry stays valid.\n")
+		TEXT("Reduces the line and triangle pool pressure at the cost of round-shape fidelity.\n")
+		TEXT("Each curved shape costs O(N x Segments) primitives; in shape-dense scenes (many capsules / spheres per frame) lower this before raising MaxLines / MaxTriangles."),
+		ECVF_Cheat | ECVF_Default);
+
+	// Hard cap on Sphere segment count (UV grid is quadratic in N).
+	// Applied AFTER GSegmentMultiplier so this is a true ceiling - it suppresses upward scaling for spheres specifically.
+	// Sphere geometry cost: wireframe = N x N x 2 lines, solid = N x (N/2) x 2 triangles. Cap applies to both via UE::DebugDraw::Sphere and UE::DebugDraw::SolidSphere.
+	// Examples: 8 -> 128 lines/sphere (tighter pool budget), 16 -> 512, 32 -> 2048.
+	// Clamped at runtime to >= MinCircleSides so a misconfigured very-low value does not break geometry.
+	static int32 GSphereMaxSides = 12;
+	static FAutoConsoleVariableRef CVarSphereMaxSides(
+		CVarNames::SphereMaxSides,
+		GSphereMaxSides,
+		TEXT("Hard cap on Sphere segment count (UV grid).\n")
+		TEXT("Sphere geometry scales quadratically in Segments (wireframe: N x N x 2 lines; solid: N x (N/2) x 2 triangles).\n")
+		TEXT("Use 8 for tighter pool budget, 16+ to relax.\n")
+		TEXT("Applied to both UE::DebugDraw::Sphere (wireframe) and UE::DebugDraw::SolidSphere (solid; NumLat caps at N/2 to preserve 2:1 longitude:latitude aspect).\n")
+		TEXT("Applied AFTER UE.DebugDraw.SegmentMultiplier so this is a true ceiling.\n")
+		TEXT("Clamped at runtime to >= 4 so geometry stays valid."),
 		ECVF_Cheat | ECVF_Default);
 
 	// When 0, every submitted color has its alpha forced to 255 at submission time.
 	// All primitives route to WD-Opaque (or AlwaysOnTop, depending on EDepthTest), eliminating the WD-Translucent triangle and line passes entirely
 	// - no sort, no sort-array memcpy, no double-emission benefit (the second-emit copy then fails depth-write self-occlusion and costs ~nothing).
-	// Visual cost: translucent shapes go fully opaque; often cleaner for VLog entity identification anyway.
+	// Visual cost: translucent shapes go fully opaque.
 	static int32 GTransparencyEnabled = 1;
 	static FAutoConsoleVariableRef CVarTransparencyEnabled(
 		CVarNames::TransparencyEnabled,
 		GTransparencyEnabled,
-		TEXT("1 (default): honor submitted alpha. 0: clamp every primitive's alpha to 255 at ")
-		TEXT("submission. Routes everything through the opaque tier, skipping the translucent ")
-		TEXT("sort + copy + render passes. Use to measure the WD-Tr pass cost or to clean up ")
-		TEXT("over-cluttered alpha-blended VLog playback.\n"),
+		TEXT("Toggle alpha transparency on DebugDraw submissions.\n")
+		TEXT("   1 (default) = honor submitted alpha.\n")
+		TEXT("   0 = clamp every primitive's alpha to 255 at submission.\n")
+		TEXT("Routes everything through the opaque tier, skipping the translucent sort + copy + render passes.\n")
+		TEXT("Use to measure the WD-Tr pass cost or to clean up over-cluttered alpha-blended playback."),
 		ECVF_Cheat | ECVF_Default);
 
 	// When 0, all primitives submitted with EDepthTest::WorldDepth are rerouted to AlwaysOnTop.
@@ -277,10 +310,11 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarWorldDepthEnabled(
 		CVarNames::WorldDepthEnabled,
 		GWorldDepthEnabled,
-		TEXT("1 (default): primitives marked WorldDepth respect the scene depth buffer. 0: ")
-		TEXT("reroute every primitive to AlwaysOnTop (post-PP overlay). Skips the depth-copy ")
-		TEXT("fullscreen pass and the depth attachment allocation. Shapes will draw on top of ")
-		TEXT("world geometry regardless of their submitted depth intent.\n"),
+		TEXT("Toggle WorldDepth-tier occlusion against scene depth.\n")
+		TEXT("   1 (default) = primitives marked WorldDepth respect the scene depth buffer.\n")
+		TEXT("   0 = reroute every primitive to AlwaysOnTop (post-PP overlay).\n")
+		TEXT("Skips the depth-copy fullscreen pass and the depth attachment allocation.\n")
+		TEXT("Shapes will draw on top of world geometry regardless of their submitted depth intent."),
 		ECVF_Cheat | ECVF_Default);
 
 	// When 0, Solid*-functions skip the auto-emitted wireframe outline.
@@ -290,10 +324,10 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarSolidOutline(
 		CVarNames::SolidOutline,
 		GSolidOutline,
-		TEXT("1 (default): SolidBox/Sphere/Cylinder/Capsule/Cone/Circle emit a wireframe outline ")
-		TEXT("(alpha clamped opaque) on top of the fill. 0: skip the outline emission. Significant ")
-		TEXT("line-pool savings when solid shapes dominate; the silhouette will rely on the fill ")
-		TEXT("color alone (low-alpha fills may blend into the background).\n"),
+		TEXT("Toggle the auto-emitted wireframe outline on Solid* shapes.\n")
+		TEXT("   1 (default) = SolidBox/Sphere/Cylinder/Capsule/Cone/Circle emit a wireframe outline (alpha clamped opaque) on top of the fill.\n")
+		TEXT("   0 = skip the outline emission.\n")
+		TEXT("Significant line-pool savings when solid shapes dominate; the silhouette will rely on the fill color alone (low-alpha fills may blend into the background)."),
 		ECVF_Cheat | ECVF_Default);
 
 	//------------------------------------------------------------------------------------------
@@ -306,8 +340,7 @@ namespace UE::DebugDraw::Private
 	// Full circle / half circle / quarter circle in radians.
 	static constexpr float FullCircleRadians = 2.0f * UE_PI;
 
-	// Alpha clamp for outline lines auto-emitted by Solid* helpers.
-	// Mirrors ULineBatchComponent's wireframe-on-fill behavior (FBatchedElements::AddLine forces line alpha to 1).
+	// Alpha clamp for outline lines auto-emitted by Solid* helpers; outlines render opaque regardless of submitted fill alpha.
 	static constexpr uint8 OpaqueAlpha = 255;
 
 	// Default per-shape minimum segment counts.
@@ -320,9 +353,6 @@ namespace UE::DebugDraw::Private
 
 	static constexpr int32 BoxEdgeCount = 12;
 	static constexpr int32 BoxTriangleCount = 12;
-
-	// Sphere wire decomposition: three orthogonal great circles (XY, XZ, YZ).
-	static constexpr int32 SphereGreatCircleCount = 3;
 
 	// Point cross: three orthogonal axis lines through the position.
 	static constexpr int32 PointAxisCount = 3;
@@ -542,7 +572,7 @@ namespace UE::DebugDraw::Private
 	}
 
 	//------------------------------------------------------------------------------------------
-	// View-projection matrix double-buffer for the game-thread frustum cull (Text() / VLog FLabelPool).
+	// View-projection matrix double-buffer for the game-thread frustum cull (Text() / FLabelPool).
 	//
 	// std::atomic<FMatrix44f> at 64 bytes is not lock-free on x64; using it would silently fall back to a mutex.
 	// Two FMatrix44f slots + an atomic int32 index gives tear-free reads/writes without locking.
@@ -607,7 +637,7 @@ namespace UE::DebugDraw::Private
 		// Compare in int32 so the upper-bound check is correct even if GlyphTableSize ever grows past the signed-TCHAR range
 		// (wchar_t = signed int32 on Linux; static_cast<TCHAR>(>=32768) would wrap negative and silently accept out-of-bounds indices).
 		// Lower-bound guard catches negative codepoints from extended-Latin-1 text on signed-TCHAR platforms.
-		const int32 Index = static_cast<int32>(Codepoint);
+		const int32 Index = Codepoint;
 		if (Index >= 0 && Index < GlyphTableSize && GGlyphTable[Index].Valid)
 		{
 			return GGlyphTable[Index];
@@ -918,6 +948,8 @@ namespace UE::DebugDraw::Private
 	//------------------------------------------------------------------------------------------
 	// Color pack helper
 
+	// Pass FColor bytes through unchanged - the target buffer is post-tonemap sRGB display space, so the shader emits byte/255.0 as the sRGB fraction the framebuffer expects.
+	// An sRGB->linear conversion here would double-encode the gamma and darken the result.
 	FORCEINLINE uint32 PackColorR8G8B8A8(const FColor& InColor)
 	{
 		return (static_cast<uint32>(InColor.A) << 24) | (static_cast<uint32>(InColor.B) << 16) | (static_cast<uint32>(InColor.G) << 8) | static_cast<uint32>(InColor.R);
@@ -930,7 +962,7 @@ namespace UE::DebugDraw::Private
 	// then write the slots without going through the per-primitive Line()/Triangle() path.
 	// This eliminates N-1 atomic ops per shape and N-1 redundant CVar loads (overrides / routing / color pack).
 
-	struct FLineSubmission
+	struct FLineRouting
 	{
 		FLinePool* Pool;
 		uint32     PackedColor;
@@ -942,7 +974,7 @@ namespace UE::DebugDraw::Private
 		uint32         PackedColor;
 	};
 
-	FORCEINLINE FLineSubmission ResolveLineSubmission(const FColor& InColor, const EDepthTest InDepth)
+	FORCEINLINE FLineRouting ResolveLineRouting(const FColor& InColor, const EDepthTest InDepth)
 	{
 		EDepthTest EffDepth = InDepth;
 		FColor EffColor = InColor;
@@ -967,10 +999,9 @@ namespace UE::DebugDraw::Private
 	// not by atomic happens-before on WriteCursor itself.
 	// See the threading contract on UE::DebugDraw::Line in DebugDraw.h.
 	//
-	// AutoRTFM: shape macros may fire inside a transaction (the FVisualLogger uses FTransactionallySafeRWLock for the same reason).
-	// The slot reservation is intentionally NOT rolled back on transaction abort:
-	// a discarded transaction will leave the slot claimed but unwritten (Storage[Slot] keeps stale or zero-init data),
-	// which next OnEndFrame's snapshot upload will treat like any other lost batch - acceptable for debug-only visualization.
+	// AutoRTFM: shape submission may fire inside an open transaction; the fetch_add is wrapped in AutoRTFM::Open so the reservation is not rolled back on abort.
+	// Intentional: a discarded transaction leaves the slot claimed but unwritten (stale/zero-init data).
+	// Next OnEndFrame's snapshot treats it like any other lost batch - acceptable for debug-only visualization.
 	FORCEINLINE int32 ReserveLineSlots(FLinePool& Pool, const int32 Count)
 	{
 		return AutoRTFM::Open([&]() -> int32
@@ -1042,11 +1073,89 @@ namespace UE::DebugDraw
 			return;
 		}
 
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 Slot = ReserveLineSlots(*Sub.Pool, 1);
 		if (Slot != INDEX_NONE)
 		{
 			WriteLineSlot(*Sub.Pool, Slot, Start, End, Thickness, Sub.PackedColor);
+		}
+	}
+
+	void Lines(TArrayView<const FLineSubmission> InLines)
+	{
+		using namespace UE::DebugDraw::Private;
+
+		if (!IsEnabled() || InLines.IsEmpty())
+		{
+			return;
+		}
+
+		// Resolve each input line to its destination pool + packed color up front.
+		// Per-line routing because the alpha tier (opaque vs translucent) and Depth mode (WD vs AOT) can vary across the batch.
+		struct FResolvedSlot { FLinePool* Pool; uint32 PackedColor; };
+		TArray<FResolvedSlot, TInlineAllocator<32>> Resolved;
+		for (const FLineSubmission& InLine : InLines)
+		{
+			const FLineRouting Routing = ResolveLineRouting(InLine.Color, InLine.Depth);
+			Resolved.Add({ Routing.Pool, Routing.PackedColor });
+		}
+
+		// Bucket by destination pool so we issue one fetch_add per pool instead of one per line.
+		// Pool pointers are stable (static FLinePool objects). The current tier topology produces at most 4 unique line pools (WD-Opaque, WD-Translucent, AOT-Opaque, AOT-Translucent); a small linear scan beats a TMap.
+		constexpr int32 MaxBuckets = 4;
+		FLinePool* BucketPools[MaxBuckets] = {};
+		int32 BucketCounts[MaxBuckets] = {};
+		int32 NumBuckets = 0;
+		auto FindBucket = [&](FLinePool* Pool) -> int32
+		{
+			for (int32 i = 0; i < NumBuckets; ++i)
+			{
+				if (BucketPools[i] == Pool)
+				{
+					return i;
+				}
+			}
+			return INDEX_NONE;
+		};
+
+		for (const FResolvedSlot& Res : Resolved)
+		{
+			int32 BucketIdx = FindBucket(Res.Pool);
+			if (BucketIdx == INDEX_NONE)
+			{
+				// Invariant: the tier topology produces at most MaxBuckets distinct line pools (WD-Opaque / WD-Translucent / AOT-Opaque / AOT-Translucent).
+				// Hitting this ensure means RouteTier or the pool table grew a new tier without updating MaxBuckets.
+				if (!ensureMsgf(NumBuckets < MaxBuckets, TEXT("UE::DebugDraw::Lines: tier topology produced more than %d unique line pools; bucketing cannot fit. Drop excess lines instead of corrupting the batch."), MaxBuckets))
+				{
+					return;
+				}
+				BucketIdx = NumBuckets++;
+				BucketPools[BucketIdx] = Res.Pool;
+				BucketCounts[BucketIdx] = 0;
+			}
+			++BucketCounts[BucketIdx];
+		}
+
+		// One atomic slot reservation per pool covering all that pool's lines.
+		int32 BucketBaseSlots[MaxBuckets] = {};
+		for (int32 i = 0; i < NumBuckets; ++i)
+		{
+			BucketBaseSlots[i] = ReserveLineSlots(*BucketPools[i], BucketCounts[i]);
+		}
+
+		// Write each line at its per-pool offset. INDEX_NONE base means the pool overflowed; drop the whole bucket so partial shapes are not left half-filled.
+		int32 BucketCursors[MaxBuckets] = {};
+		for (int32 i = 0; i < InLines.Num(); ++i)
+		{
+			const FResolvedSlot& Res = Resolved[i];
+			const int32 BucketIdx = FindBucket(Res.Pool);
+			if (BucketBaseSlots[BucketIdx] == INDEX_NONE)
+			{
+				continue;
+			}
+			const FLineSubmission& InLine = InLines[i];
+			const int32 Slot = BucketBaseSlots[BucketIdx] + BucketCursors[BucketIdx]++;
+			WriteLineSlot(*Res.Pool, Slot, InLine.Start, InLine.End, InLine.Thickness, Res.PackedColor);
 		}
 	}
 
@@ -1089,7 +1198,7 @@ namespace UE::DebugDraw
 		static_assert(UE_ARRAY_COUNT(Edges) == BoxEdgeCount, "Box edge table size must match BoxEdgeCount.");
 
 		// Resolve overrides + routing once for the whole shape, then a single batched reservation.
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, BoxEdgeCount);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1113,40 +1222,55 @@ namespace UE::DebugDraw
 			return;
 		}
 
-		const int32 NumSegments = ScaleSegments(Segments, MinCircleSides);
+		// UV-grid wireframe: NumSegments parallels x NumSegments meridians, 2 lines per cell.
+		// NumSegments is capped at GSphereMaxSides (UE.DebugDraw.SphereMaxSides) so the per-sphere line count stays bounded when callers pass large Segments.
+		// The cap is applied AFTER ScaleSegments so the multiplier and the cap compose as expected (multiplier first, then ceiling).
+		// Cap is itself clamped to >= MinCircleSides at use so a misconfigured value cannot produce degenerate geometry.
+		const int32 SphereMaxSides = FMath::Max(GSphereMaxSides, MinCircleSides);
+		const int32 NumSegments = FMath::Min(ScaleSegments(Segments, MinCircleSides), SphereMaxSides);
 
-		// Resolve once + reserve one line per segment for each of three great circles (XY, XZ, YZ).
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
-		const int32 NumLines = NumSegments * SphereGreatCircleCount;
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
+		const int32 NumLines = NumSegments * NumSegments * 2;
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
 		if (BaseSlot == INDEX_NONE)
 		{
 			return;
 		}
 
-		const TConstArrayView<FVector2f> Ring = GetUnitCircleTable(NumSegments);
-
-		FVector PrevXY(Center.X + Radius, Center.Y, Center.Z);
-		FVector PrevXZ(Center.X + Radius, Center.Y, Center.Z);
-		FVector PrevYZ(Center.X, Center.Y + Radius, Center.Z);
+		// PhiRing covers the full longitude circle (2pi / NumSegments step).
+		// ThetaRing covers latitudes [0, pi] - encoded by treating (2 * NumSegments) as the segment count so theta_i = (2*pi / (2 * NumSegments)) * i = pi * i / NumSegments.
+		// Mirrors the SolidSphere parameterization above.
+		// Without the half-sweep latitude (i.e., reusing the same 2pi Ring table for both axes) the loop traces the sphere TWICE.
+		// Bands at LatIdx=k and LatIdx=N-k share the same Z altitude but opposite XY orientation, producing two parallels per altitude.
+		const TConstArrayView<FVector2f> PhiRing = GetUnitCircleTable(NumSegments);
+		const TConstArrayView<FVector2f> ThetaRing = GetUnitCircleTable(2 * NumSegments);
 
 		int32 Slot = BaseSlot;
-		for (int32 i = 1; i <= NumSegments; ++i)
+		for (int32 LatIdx = 0; LatIdx < NumSegments; ++LatIdx)
 		{
-			const float C = Ring[i].X;
-			const float S = Ring[i].Y;
+			const float CosY1 = ThetaRing[LatIdx].X;
+			const float SinY1 = ThetaRing[LatIdx].Y;
+			const float CosY2 = ThetaRing[LatIdx + 1].X;
+			const float SinY2 = ThetaRing[LatIdx + 1].Y;
 
-			const FVector CurXY(Center.X + Radius * C, Center.Y + Radius * S, Center.Z);
-			const FVector CurXZ(Center.X + Radius * C, Center.Y, Center.Z + Radius * S);
-			const FVector CurYZ(Center.X, Center.Y + Radius * C, Center.Z + Radius * S);
+			// V1 / V3 start at longitude 0 (PhiRing[0] = (1, 0)), on the +X meridian of their respective latitude bands.
+			FVector V1(Center.X + Radius * SinY1, Center.Y, Center.Z + Radius * CosY1);
+			FVector V3(Center.X + Radius * SinY2, Center.Y, Center.Z + Radius * CosY2);
 
-			WriteLineSlot(*Sub.Pool, Slot++, PrevXY, CurXY, Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, PrevXZ, CurXZ, Thickness, Sub.PackedColor);
-			WriteLineSlot(*Sub.Pool, Slot++, PrevYZ, CurYZ, Thickness, Sub.PackedColor);
+			for (int32 LonIdx = 1; LonIdx <= NumSegments; ++LonIdx)
+			{
+				const float CosX = PhiRing[LonIdx].X;
+				const float SinX = PhiRing[LonIdx].Y;
+				const FVector V2(Center.X + Radius * (CosX * SinY1), Center.Y + Radius * (SinX * SinY1), Center.Z + Radius * CosY1);
+				const FVector V4(Center.X + Radius * (CosX * SinY2), Center.Y + Radius * (SinX * SinY2), Center.Z + Radius * CosY2);
 
-			PrevXY = CurXY;
-			PrevXZ = CurXZ;
-			PrevYZ = CurYZ;
+				// Parallel (V1 -> V2, same latitude) and meridian (V1 -> V3, same longitude). 2 lines per (LatIdx, LonIdx) cell.
+				WriteLineSlot(*Sub.Pool, Slot++, V1, V2, Thickness, Sub.PackedColor);
+				WriteLineSlot(*Sub.Pool, Slot++, V1, V3, Thickness, Sub.PackedColor);
+
+				V1 = V2;
+				V3 = V4;
+			}
 		}
 	}
 
@@ -1156,7 +1280,7 @@ namespace UE::DebugDraw
 		// Each writes its lines into a pre-reserved slot range in Sub.Pool, advancing OutSlot in place.
 		// Caller is responsible for reserving at least the matching number of slots (NumSides for AddCircle, NumSides/2 for AddHalfCircle)
 		// and for ensuring Sub.PackedColor + Thickness are correct.
-		FORCEINLINE void AddCircleBatched(const FLineSubmission& Sub,
+		FORCEINLINE void AddCircleBatched(const FLineRouting& Sub,
 			int32& InOutSlot,
 			const FVector& Base,
 			const FVector& X,
@@ -1179,7 +1303,7 @@ namespace UE::DebugDraw
 			}
 		}
 
-		FORCEINLINE void AddHalfCircleBatched(const FLineSubmission& Sub,
+		FORCEINLINE void AddHalfCircleBatched(const FLineRouting& Sub,
 			int32& InOutSlot,
 			const FVector& Base,
 			const FVector& X,
@@ -1228,15 +1352,12 @@ namespace UE::DebugDraw
 		FMatrix TM;
 		TM.SetAxes(&Dir, &Right, &Up, &Origin);
 
-		// Head extents = sqrt(ArrowSize), matching DrawDebugDirectionalArrow / ULineBatchComponent::DrawDirectionalArrow.
-		// Existing RewindDebugger / VLog callers tune ArrowSize against this convention - producers know to pass area-like values and expect a length-like head.
-		// FDebugRenderSceneProxy::FArrowLine uses raw ArrowSize instead, so the actor-based VLog path renders larger heads for the same Mag.
-		// That mismatch is accepted as a known difference between the two render paths.
+		// Head extents = sqrt(ArrowSize). Producers pass area-like values and expect a length-like head.
 		const float ArrowSqrt = FMath::Sqrt(ArrowSize);
 		const FVector HeadA = End + TM.TransformPosition(FVector(-ArrowSqrt, ArrowSqrt, 0));
 		const FVector HeadB = End + TM.TransformPosition(FVector(-ArrowSqrt, -ArrowSqrt, 0));
 
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, 3);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1280,7 +1401,7 @@ namespace UE::DebugDraw
 		const FVector Y = 0.5f * R.GetScaledAxis(EAxis::Y);
 		const FVector Z = 0.5f * R.GetScaledAxis(EAxis::Z);
 
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, PointAxisCount);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1316,7 +1437,7 @@ namespace UE::DebugDraw
 		const int32 Sides = FMath::Max(DrawCollisionSides, MinHalfCircleSides);
 		const int32 NumLines = (Sides * 2) + ((Sides / 2) * 4) + 4;
 
-		FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1397,7 +1518,7 @@ namespace UE::DebugDraw
 		// 2*N apex-to-rim + rim segments.
 		// Single batched reservation.
 		const int32 NumLines = NumSides * 2;
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1447,7 +1568,7 @@ namespace UE::DebugDraw
 
 		// 3 lines per segment: vertical, bottom arc, top arc.
 		const int32 NumLines = Segments * 3;
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, NumLines);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1495,7 +1616,7 @@ namespace UE::DebugDraw
 		AxisZ.FindBestAxisVectors(AxisX, AxisY);
 
 		const int32 Sides = FMath::Max(ScaledSides, MinHalfCircleSides);
-		FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, Sides);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1514,7 +1635,7 @@ namespace UE::DebugDraw
 		}
 
 		const float Half = Size * 0.5f;
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, PointAxisCount);
 		if (BaseSlot == INDEX_NONE)
 		{
@@ -1676,7 +1797,7 @@ namespace UE::DebugDraw
 		}
 
 		// Overlay the 12 edge lines so the outline stays readable even when the fill is faded.
-		// Outline alpha is forced to 255 to match ULineBatchComponent's DrawWireBox behavior.
+		// Outline alpha is forced to 255 so the wireframe stays opaque regardless of the fill alpha.
 		// Gated by UE.DebugDraw.SolidOutline.
 		if (GSolidOutline != 0)
 		{
@@ -1687,7 +1808,7 @@ namespace UE::DebugDraw
 			};
 			FColor OutlineColor = Color;
 			OutlineColor.A = OpaqueAlpha;
-			const FLineSubmission LineSub = ResolveLineSubmission(OutlineColor, Depth);
+			const FLineRouting LineSub = ResolveLineRouting(OutlineColor, Depth);
 			const int32 LineBaseSlot = ReserveLineSlots(*LineSub.Pool, BoxEdgeCount);
 			if (LineBaseSlot != INDEX_NONE)
 			{
@@ -1711,8 +1832,13 @@ namespace UE::DebugDraw
 		// Each (lat, lon) cell emits 2 outward-facing triangles.
 		// Pole bands degenerate (one edge collapses to the pole point) but that produces zero-area triangles which the rasterizer drops cheaply
 		// - simpler than fan-handling the poles.
-		const int32 NumLon = ScaleSegments(Segments, MinCircleSides);
-		const int32 NumLat = ScaleSegments(Segments / 2, MinSphereLatBands);
+		// SphereMaxSides cap mirrors wireframe Sphere so the per-sphere triangle count (NumLat * NumLon * 2) stays bounded for large Segments.
+		// Example: 24-segment solid sphere uncapped = 576 triangles; capped at 12 = 144.
+		// Cap is itself clamped to >= MinCircleSides at use so a misconfigured value cannot produce degenerate geometry.
+		// NumLat = SphereMaxSides/2 preserves the 2:1 longitude:latitude aspect ratio; floor at MinSphereLatBands avoids a pole-only degenerate.
+		const int32 SphereMaxSides = FMath::Max(GSphereMaxSides, MinCircleSides);
+		const int32 NumLon = FMath::Min(ScaleSegments(Segments, MinCircleSides), SphereMaxSides);
+		const int32 NumLat = FMath::Min(ScaleSegments(Segments / 2, MinSphereLatBands), FMath::Max(SphereMaxSides / 2, MinSphereLatBands));
 
 		// Cached unit-circle tables replace per-frame trig.
 		// PhiRing covers the full longitude circle (2*PI / NumLon step).
@@ -1757,7 +1883,7 @@ namespace UE::DebugDraw
 			}
 		}
 
-		// Outline = three orthogonal great circles, alpha clamped opaque to match SolidBox semantics.
+		// Outline = UV-grid wireframe (the same wireframe Sphere() emits), alpha clamped opaque to match SolidBox semantics.
 		// Gated by UE.DebugDraw.SolidOutline.
 		// Pass the original `Segments` (not scaled NumLon) so that Sphere() applies SegmentMultiplier exactly once, matching the fill segment count.
 		if (GSolidOutline != 0)
@@ -2135,7 +2261,7 @@ namespace UE::DebugDraw
 
 		// 12 edges: 4 along Z, 4 along Y, 4 along X.
 		// Single batched reservation.
-		const FLineSubmission Sub = ResolveLineSubmission(Color, Depth);
+		const FLineRouting Sub = ResolveLineRouting(Color, Depth);
 		const int32 BaseSlot = ReserveLineSlots(*Sub.Pool, 12);
 		if (BaseSlot != INDEX_NONE)
 		{
@@ -2257,8 +2383,7 @@ namespace UE::DebugDraw
 
 		// Bake produces glyph metrics at the configured pixel size; rescale to the caller's screen pixel height.
 		const float SizeScale = ScreenSizePx / static_cast<float>(FMath::Max(GTextFontSize, 1));
-		// Line height: ~1.2x font size matches typical typography leading and what FCanvas::DrawShadowedString
-		// produces when called repeatedly with manual line offsets.
+		// Line height: ~1.2x font size matches typical typography leading.
 		const float LineHeightPx = ScreenSizePx * 1.2f;
 		float CursorX = 0.0f;
 		float CursorY = 0.0f;
@@ -2301,7 +2426,7 @@ namespace UE::DebugDraw
 				Glyph.Metrics.Width * SizeScale,
 				Glyph.Metrics.Height * SizeScale);
 			// UVs in atlas-pixel space. The vertex shader normalizes by the per-draw AtlasPageSizePx uniform.
-			L.UvMin = FVector2f(static_cast<float>(Glyph.StartU), static_cast<float>(Glyph.StartV));
+			L.UvMin = FVector2f(Glyph.StartU, Glyph.StartV);
 			L.UvMax = FVector2f(static_cast<float>(Glyph.StartU + Glyph.USize), static_cast<float>(Glyph.StartV + Glyph.VSize));
 			L.AtlasPage = Glyph.TextureIndex;
 			Layouts.Add(MoveTemp(L));
@@ -2311,8 +2436,8 @@ namespace UE::DebugDraw
 			// Kerning pairs are not captured by the single-character bake; that is a follow-up if spacing is visibly tight.
 			// Out-of-range codepoints route to OutOfRangeAdvanceSlot (NUL) which the bake never populates; the AdvanceX == 0 fallback path then picks up Glyph.Metrics.
 			// The NUL slot must stay zero - anyone pre-populating GGlyphAdvanceX[OutOfRangeAdvanceSlot] would silently disable the fallback.
-			constexpr TCHAR OutOfRangeAdvanceSlot = TCHAR(0);
-			const TCHAR AdvanceLookup = (Ch >= 0 && Ch < static_cast<TCHAR>(GlyphTableSize)) ? Ch : OutOfRangeAdvanceSlot;
+			constexpr TCHAR OutOfRangeAdvanceSlot = 0;
+			const TCHAR AdvanceLookup = (Ch < static_cast<TCHAR>(GlyphTableSize)) ? Ch : OutOfRangeAdvanceSlot;
 			const int16 AdvanceX = GGlyphAdvanceX[AdvanceLookup];
 			const float Advance = AdvanceX != 0 ? static_cast<float>(AdvanceX) : (Glyph.Metrics.BearingX + Glyph.Metrics.Width);
 			CursorX += Advance * SizeScale;
@@ -2517,6 +2642,9 @@ namespace UE::DebugDraw::Private
 
 	static void OnEndFrame()
 	{
+		// Using DbgDraw_ keyword to easily A/B the legacy scene-proxy against the shader-pipeline.
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_Module_OnEndFrame);
+
 		// Snapshot, Reset, and pool resize all run on the game thread inside FCoreDelegates::OnEndFrame.
 		// The engine task-graph drains in-frame parallel work before this delegate fires, so no writers are in flight here.
 		// The submission threading contract (DebugDraw.h) names this barrier.
@@ -2672,7 +2800,7 @@ namespace UE::DebugDraw::Private
 
 		// Edge-detect the data-to-empty transition so RT state matches what was submitted this frame.
 		// Naive "skip if empty" leaves the previous frame's snapshots resident on the RT and they keep rendering even after the producer stops
-		// (visible when stopping RewindDebugger recording or switching levels - shapes from the prior session ghost into the new one).
+		// (visible when shape producers stop submitting or the world / scene changes - shapes from the prior session ghost into the new one).
 		// Naive "always handoff" wastes an enqueue every idle frame.
 		// Track the last frame's has-data state and only enqueue while either the previous or current frame had data:
 		//
@@ -2687,6 +2815,12 @@ namespace UE::DebugDraw::Private
 		// If pools are ever split per-world, this state moves onto the per-world owner.
 		static bool bHadDataLastFrame = false;
 		const bool bHasDataThisFrame = (TotalLineCount > 0 || TotalTriangleCount > 0 || TotalTextGlyphCount > 0);
+
+		// Published before the early-return so quiet frames show 0 instead of carrying the previous frame's value.
+		TRACE_COUNTER_SET(DbgDraw_Module_LinesPerFrame, TotalLineCount);
+		TRACE_COUNTER_SET(DbgDraw_Module_TrianglesPerFrame, TotalTriangleCount);
+		TRACE_COUNTER_SET(DbgDraw_Module_TextGlyphsPerFrame, TotalTextGlyphCount);
+
 		if (!bHasDataThisFrame && !bHadDataLastFrame)
 		{
 			return;
@@ -2793,7 +2927,7 @@ void FDebugDrawModule::ShutdownModule()
 		{
 			FFrameData_RT& FrameData = GetFrameData_RT();
 			FrameData.TextAtlasPageTextures.Empty();
-			for (int32 TierIdx = 0; TierIdx < (int32)EPoolTier::Count; ++TierIdx)
+			for (int32 TierIdx = 0; TierIdx < static_cast<int32>(EPoolTier::Count); ++TierIdx)
 			{
 				FrameData.Lines[TierIdx].Empty();
 				FrameData.Triangles[TierIdx].Empty();

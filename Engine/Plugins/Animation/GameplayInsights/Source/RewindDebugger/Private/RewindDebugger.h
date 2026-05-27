@@ -389,6 +389,12 @@ private:
 	bool bPIEStarted = false;
 	bool bPIESimulating = false;
 
+	/**
+	 * Snapshot of FVisualLogger::IsImmediateRenderEnabled() taken at PIE-pause time, restored at PIE-resume.
+	 * Required so the trace-driven scrub path does not double-emit shapes when the immediate render sink is also still firing.
+	 */
+	bool bImmediateRenderEnabledBeforePIEPause = false;
+
 	/** Instructs the debugger to always scrub to the last received event */
 	bool bAutoScrollToLastItem = false;
 

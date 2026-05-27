@@ -12,13 +12,14 @@
 #include "SceneView.h"
 #include "UObject/Package.h"
 #include "VisualLogger/VisualLogger.h"
+#include "VisualLoggerShaderPipeline.h"
 #include "VLogShapeHelpers.h"
 
 namespace
 {
 	constexpr int CircleSegments = 24;
 
-	void EmitLabel(UCanvas* Canvas,
+	void EmitLabel(const UCanvas* Canvas,
 		const FVisualLogShapeElement* ElementToDraw,
 		const FVector& Position,
 		const FColor& Color,
@@ -148,14 +149,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 		return;
 	}
 
-	// Skip the hit-proxy second cycle.
-	// Editor viewports invoke UDebugDrawService::Draw twice when the cursor is over them (visible render + hit-proxy refresh);
-	// submitting labels on the off-screen hit-proxy pass would produce subtle shimmer when Slate throttles the refresh.
-	// Canvas->Canvas->IsHitTesting() does NOT work since FEditorViewportClient::Draw passes a separate DebugCanvas.
-	// The reliable signal is the ViewFamily show flag that FEditorViewportClient::Draw sets for the hit-proxy pass.
-	if (Canvas->SceneView != nullptr
-		&& Canvas->SceneView->Family != nullptr
-		&& Canvas->SceneView->Family->EngineShowFlags.HitProxies)
+	if (UE::VisualLogger::ShaderPipeline::IsHitProxyRefreshPass(Canvas))
 	{
 		return;
 	}
@@ -230,269 +224,277 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				EmitLabel(Canvas, ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
 			}
 		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Polygon:
-		{
-			TArray<FVector> Vertices;
-			TArray<int32> Indices;
-			GetPolygonMesh(ElementToDraw, Vertices, Indices, CorridorOffset);
-			// User-supplied 2D polygon: render double-sided so it's visible from both above
-			// and below regardless of vertex order. WD-Translucent back-face cull would
-			// otherwise hide the polygon from one side.
-			UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, Depth);
-
-			// Cyan outline at thickness 2 matching the legacy AVLogRenderingActor path.
-			// The contrasting color makes the polygon edges readable against arbitrary fill colors.
-			const int32 NumPolyPoints = ElementToDraw->Points.Num();
-			for (int32 VIdx = 0; VIdx < NumPolyPoints; ++VIdx)
 			{
-				const FVector A = ElementToDraw->Points[VIdx] + CorridorOffset;
-				const FVector B = ElementToDraw->Points[(VIdx + 1) % NumPolyPoints] + CorridorOffset;
-				UE::DebugDraw::Line(A, B, FColor::Cyan, 2.0f, Depth);
+				TArray<FVector> Vertices;
+				TArray<int32> Indices;
+				GetPolygonMesh(ElementToDraw, Vertices, Indices, CorridorOffset);
+				// User-supplied 2D polygon: render double-sided so it's visible from both above
+				// and below regardless of vertex order. WD-Translucent back-face cull would
+				// otherwise hide the polygon from one side.
+				UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, Depth);
+
+				// Cyan outline at thickness 2 matching the legacy AVLogRenderingActor path.
+				// The contrasting color makes the polygon edges readable against arbitrary fill colors.
+				// Batched so the whole perimeter costs one pool reservation instead of N.
+				const int32 NumPolyPoints = ElementToDraw->Points.Num();
+				TArray<UE::DebugDraw::FLineSubmission, TInlineAllocator<16>> OutlineBatch;
+				for (int32 VIdx = 0; VIdx < NumPolyPoints; ++VIdx)
+				{
+					const FVector A = ElementToDraw->Points[VIdx] + CorridorOffset;
+					const FVector B = ElementToDraw->Points[(VIdx + 1) % NumPolyPoints] + CorridorOffset;
+					OutlineBatch.Add({ A, B, FColor::Cyan, 2.0f, Depth });
+				}
+				UE::DebugDraw::Lines(OutlineBatch);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Mesh:
-		{
-			struct FHeaderData
 			{
-				int32 VerticesNum, FacesNum;
-				FHeaderData(const FVector& InVector) : VerticesNum(static_cast<int32>(InVector.X)), FacesNum(static_cast<int32>(InVector.Y)) {}
-			};
-			const FHeaderData HeaderData(ElementToDraw->Points[0]);
+				struct FHeaderData
+				{
+					int32 VerticesNum, FacesNum;
+					FHeaderData(const FVector& InVector) : VerticesNum(static_cast<int32>(InVector.X)), FacesNum(static_cast<int32>(InVector.Y)) {}
+				};
+				const FHeaderData HeaderData(ElementToDraw->Points[0]);
 
-			TArray<FVector> Vertices;
-			TArray<int32> Indices;
-			int32 StartIndex = 1;
-			int32 EndIndex = StartIndex + HeaderData.VerticesNum;
-			for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
-			{
-				Vertices.Add(ElementToDraw->Points[VIdx]);
-			}
+				TArray<FVector> Vertices;
+				TArray<int32> Indices;
+				int32 StartIndex = 1;
+				int32 EndIndex = StartIndex + HeaderData.VerticesNum;
+				for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
+				{
+					Vertices.Add(ElementToDraw->Points[VIdx]);
+				}
 
-			StartIndex = EndIndex;
-			EndIndex = StartIndex + HeaderData.FacesNum;
-			for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
-			{
-				const FVector& CurrentFace = ElementToDraw->Points[VIdx];
-				Indices.Add(static_cast<int32>(CurrentFace.X));
-				Indices.Add(static_cast<int32>(CurrentFace.Y));
-				Indices.Add(static_cast<int32>(CurrentFace.Z));
+				StartIndex = EndIndex;
+				EndIndex = StartIndex + HeaderData.FacesNum;
+				for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
+				{
+					const FVector& CurrentFace = ElementToDraw->Points[VIdx];
+					Indices.Add(static_cast<int32>(CurrentFace.X));
+					Indices.Add(static_cast<int32>(CurrentFace.Y));
+					Indices.Add(static_cast<int32>(CurrentFace.Z));
+				}
+				// User-supplied mesh: winding is whatever the caller submitted. Render double-sided
+				// so the WD-Translucent back-face cull does not hide triangles wound the wrong way.
+				UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, Depth);
 			}
-			// User-supplied mesh: winding is whatever the caller submitted. Render double-sided
-			// so the WD-Translucent back-face cull does not hide triangles wound the wrong way.
-			UE::DebugDraw::MeshDoubleSided(Vertices, Indices, Color, Depth);
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Segment:
-		{
-			const float Thickness = ElementToDraw->Thickness;
-			const FVector* Location = ElementToDraw->Points.GetData();
-			const int32 NumPoints = ElementToDraw->Points.Num();
-			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 			{
-				UE::DebugDraw::Line(Location[0], Location[1], Color, Thickness, Depth);
-				EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+				const float Thickness = ElementToDraw->Thickness;
+				const FVector* Location = ElementToDraw->Points.GetData();
+				const int32 NumPoints = ElementToDraw->Points.Num();
+				TArray<UE::DebugDraw::FLineSubmission, TInlineAllocator<8>> SegmentBatch;
+				for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
+				{
+					SegmentBatch.Add({ Location[0], Location[1], Color, Thickness, Depth });
+					EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+				}
+				UE::DebugDraw::Lines(SegmentBatch);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Path:
-		{
-			const float Thickness = ElementToDraw->Thickness;
-			FVector Location = ElementToDraw->Points[0];
-			for (int32 Index = 1; Index < ElementToDraw->Points.Num(); ++Index)
 			{
-				const FVector CurrentLocation = ElementToDraw->Points[Index];
-				UE::DebugDraw::Line(Location, CurrentLocation, Color, Thickness, Depth);
-				Location = CurrentLocation;
+				const float Thickness = ElementToDraw->Thickness;
+				const int32 NumPathPoints = ElementToDraw->Points.Num();
+				TArray<UE::DebugDraw::FLineSubmission, TInlineAllocator<16>> PathBatch;
+				FVector Location = ElementToDraw->Points[0];
+				for (int32 Index = 1; Index < NumPathPoints; ++Index)
+				{
+					const FVector CurrentLocation = ElementToDraw->Points[Index];
+					PathBatch.Add({ Location, CurrentLocation, Color, Thickness, Depth });
+					Location = CurrentLocation;
+				}
+				UE::DebugDraw::Lines(PathBatch);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Box:
 		case EVisualLoggerShapeElement::WireBox:
-		{
-			const float Thickness = ElementToDraw->Thickness;
-			const bool bWire = (ElementType == EVisualLoggerShapeElement::WireBox);
-			const FVector* BoxExtent = ElementToDraw->Points.GetData();
-			const int32 NumPoints = ElementToDraw->Points.Num();
-
-			FTransform Transform(ElementToDraw->TransformationMatrix);
-			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, BoxExtent += 2)
 			{
-				const FBox LocalBox = FBox(*BoxExtent, *(BoxExtent + 1));
-				const FVector WorldCenter = Transform.TransformPosition(LocalBox.GetCenter());
-				const FVector Extent = LocalBox.GetExtent();
-				const FQuat Rotation = Transform.GetRotation();
-				if (bWire)
+				const float Thickness = ElementToDraw->Thickness;
+				const bool bWire = (ElementType == EVisualLoggerShapeElement::WireBox);
+				const FVector* BoxExtent = ElementToDraw->Points.GetData();
+				const int32 NumPoints = ElementToDraw->Points.Num();
+
+				FTransform Transform(ElementToDraw->TransformationMatrix);
+				for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, BoxExtent += 2)
 				{
-					UE::DebugDraw::Box(WorldCenter, Extent, Rotation, Color, Thickness, Depth);
+					const FBox LocalBox = FBox(*BoxExtent, *(BoxExtent + 1));
+					const FVector WorldCenter = Transform.TransformPosition(LocalBox.GetCenter());
+					const FVector Extent = LocalBox.GetExtent();
+					const FQuat Rotation = Transform.GetRotation();
+					if (bWire)
+					{
+						UE::DebugDraw::Box(WorldCenter, Extent, Rotation, Color, Thickness, Depth);
+					}
+					else
+					{
+						UE::DebugDraw::SolidBox(WorldCenter, Extent, Rotation, Color, Depth);
+					}
+					EmitLabel(Canvas, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 				}
-				else
-				{
-					UE::DebugDraw::SolidBox(WorldCenter, Extent, Rotation, Color, Depth);
-				}
-				EmitLabel(Canvas, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Cone:
 		case EVisualLoggerShapeElement::WireCone:
-		{
-			const float Thickness = ElementToDraw->Thickness;
-			const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCone);
-			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
-				const FVector Origin = ElementToDraw->Points[Index];
-				const FVector Direction = ElementToDraw->Points[Index + 1].GetSafeNormal();
-				const FVector Angles = ElementToDraw->Points[Index + 2];
-				const float Length = static_cast<float>(Angles.X);
-				if (bWire)
+				const float Thickness = ElementToDraw->Thickness;
+				const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCone);
+				for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 				{
-					UE::DebugDraw::Cone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Thickness, Depth);
+					const FVector Origin = ElementToDraw->Points[Index];
+					const FVector Direction = ElementToDraw->Points[Index + 1].GetSafeNormal();
+					const FVector Angles = ElementToDraw->Points[Index + 2];
+					const float Length = static_cast<float>(Angles.X);
+					if (bWire)
+					{
+						UE::DebugDraw::Cone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Thickness, Depth);
+					}
+					else
+					{
+						UE::DebugDraw::SolidCone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Depth);
+					}
+					EmitLabel(Canvas, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
-				else
-				{
-					UE::DebugDraw::SolidCone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Depth);
-				}
-				EmitLabel(Canvas, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Cylinder:
 		case EVisualLoggerShapeElement::WireCylinder:
-		{
-			const float Thickness = ElementToDraw->Thickness;
-			const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCylinder);
-			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
-				const FVector Start = ElementToDraw->Points[Index];
-				const FVector End = ElementToDraw->Points[Index + 1];
-				const FVector OtherData = ElementToDraw->Points[Index + 2];
-				const FVector Center = 0.5 * (Start + End);
-				if (bWire)
+				const float Thickness = ElementToDraw->Thickness;
+				const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCylinder);
+				for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 				{
-					UE::DebugDraw::Cylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Thickness, Depth);
+					const FVector Start = ElementToDraw->Points[Index];
+					const FVector End = ElementToDraw->Points[Index + 1];
+					const FVector OtherData = ElementToDraw->Points[Index + 2];
+					const FVector Center = 0.5 * (Start + End);
+					if (bWire)
+					{
+						UE::DebugDraw::Cylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Thickness, Depth);
+					}
+					else
+					{
+						UE::DebugDraw::SolidCylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Depth);
+					}
+					EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
-				else
-				{
-					UE::DebugDraw::SolidCylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Depth);
-				}
-				EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Capsule:
 		case EVisualLoggerShapeElement::WireCapsule:
-		{
-			const float Thickness = ElementToDraw->Thickness;
-			const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCapsule);
-			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
-				const FVector Base = ElementToDraw->Points[Index + 0];
-				const FVector FirstData = ElementToDraw->Points[Index + 1];
-				const FVector SecondData = ElementToDraw->Points[Index + 2];
-				const float HalfHeight = static_cast<float>(FirstData.X);
-				const float Radius = static_cast<float>(FirstData.Y);
-				const FQuat Rotation = FQuat(FirstData.Z, SecondData.X, SecondData.Y, SecondData.Z);
+				const float Thickness = ElementToDraw->Thickness;
+				const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCapsule);
+				for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
+				{
+					const FVector Base = ElementToDraw->Points[Index + 0];
+					const FVector FirstData = ElementToDraw->Points[Index + 1];
+					const FVector SecondData = ElementToDraw->Points[Index + 2];
+					const float HalfHeight = static_cast<float>(FirstData.X);
+					const float Radius = static_cast<float>(FirstData.Y);
+					const FQuat Rotation = FQuat(FirstData.Z, SecondData.X, SecondData.Y, SecondData.Z);
 
-				const FVector Center = Base + Rotation.RotateVector(FVector(0, 0, HalfHeight));
-				if (bWire)
-				{
-					UE::DebugDraw::Capsule(Center, HalfHeight, Radius, Rotation, Color, Thickness, Depth);
+					const FVector Center = Base + Rotation.RotateVector(FVector(0, 0, HalfHeight));
+					if (bWire)
+					{
+						UE::DebugDraw::Capsule(Center, HalfHeight, Radius, Rotation, Color, Thickness, Depth);
+					}
+					else
+					{
+						UE::DebugDraw::SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, Depth);
+					}
+					EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
-				else
-				{
-					UE::DebugDraw::SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, Depth);
-				}
-				EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::NavAreaMesh:
-		{
-			// Points[0] is the (MinZ, MaxZ, 0) header; the remaining entries are the unique convex footprint.
-			// FVisualLogEntry::AddArea always serializes at least the header + 3 vertices for a valid mesh.
-			if (ElementToDraw->Points.Num() < 4)
 			{
-				continue;
-			}
-			const FVector& Header = ElementToDraw->Points[0];
-			const double MinZ = Header.X;
-			const double MaxZ = Header.Y;
-			const TArrayView Footprint(ElementToDraw->Points.GetData() + 1, ElementToDraw->Points.Num() - 1);
+				// Points[0] is the (MinZ, MaxZ, 0) header; the remaining entries are the unique convex footprint.
+				// FVisualLogEntry::AddArea always serializes at least the header + 3 vertices for a valid mesh.
+				if (ElementToDraw->Points.Num() < 4)
+				{
+					continue;
+				}
+				const FVector& Header = ElementToDraw->Points[0];
+				const double MinZ = Header.X;
+				const double MaxZ = Header.Y;
+				const TArrayView Footprint(ElementToDraw->Points.GetData() + 1, ElementToDraw->Points.Num() - 1);
 
-			// Shared helper keeps this in lockstep with FVLogImmediateRenderSink::DrawPulledConvex.
-			UE::RewindDebugger::VLog::DrawNavAreaPrism(Footprint, MinZ, MaxZ, Color, Depth);
-		}
-		break;
-		case EVisualLoggerShapeElement::Arrow:
-		{
-			const FVector* Location = ElementToDraw->Points.GetData();
-			const int32 NumPoints = ElementToDraw->Points.Num();
-			const float ArrowSize = (ElementToDraw->Mag > 0) ? static_cast<float>(ElementToDraw->Mag) : 40.0f;
-			// Shaft is hairline (1-pixel screen-space).
-			// FVisualLogShapeElement::Thickness aliases Mag in the same union slot,
-			// so reading Thickness here would return the head-size value (e.g. UE_VLOG_ARROW_MAG with Mag=40 would draw the shaft 40 cm thick).
-			// Match the legacy DrawDebugDirectionalArrow path's hairline-shaft behavior, and stay in lockstep with FVLogImmediateRenderSink::DrawArrow.
-			constexpr float ShaftThickness = 0.0f;
-			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
-			{
-				UE::DebugDraw::Arrow(Location[0], Location[1], ArrowSize, Color, ShaftThickness, Depth);
-				EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+				// Shared helper keeps this in lockstep with FImmediateRenderSink::DrawPulledConvex.
+				UE::RewindDebugger::VLog::DrawNavAreaPrism(Footprint, MinZ, MaxZ, Color, Depth);
 			}
-		}
-		break;
+			break;
+		case EVisualLoggerShapeElement::Arrow:
+			{
+				const FVector* Location = ElementToDraw->Points.GetData();
+				const int32 NumPoints = ElementToDraw->Points.Num();
+				const float ArrowSize = (ElementToDraw->Mag > 0) ? static_cast<float>(ElementToDraw->Mag) : 40.0f;
+				// Shaft is hairline (1-pixel screen-space).
+				// FVisualLogShapeElement::Thickness aliases Mag in the same union slot,
+				// so reading Thickness here would return the head-size value (e.g. UE_VLOG_ARROW_MAG with Mag=40 would draw the shaft 40 cm thick).
+				// Match the legacy DrawDebugDirectionalArrow path's hairline-shaft behavior, and stay in lockstep with FImmediateRenderSink::DrawArrow.
+				constexpr float ShaftThickness = 0.0f;
+				for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
+				{
+					UE::DebugDraw::Arrow(Location[0], Location[1], ArrowSize, Color, ShaftThickness, Depth);
+					EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+				}
+			}
+			break;
 		case EVisualLoggerShapeElement::Circle:
 		case EVisualLoggerShapeElement::WireCircle:
-		{
-			const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCircle);
-			const int32 NumPoints = ElementToDraw->Points.Num();
-			for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
 			{
-				const FVector Center = ElementToDraw->Points[Index + 0];
-				const FVector UpAxis = ElementToDraw->Points[Index + 1];
-				const float Radius = static_cast<float>(ElementToDraw->Points[Index + 2].X);
-				const float Thickness = ElementToDraw->Thickness;
-				if (!bWire)
+				const bool bWire = (ElementType == EVisualLoggerShapeElement::WireCircle);
+				const int32 NumPoints = ElementToDraw->Points.Num();
+				for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
 				{
-					UE::DebugDraw::SolidCircle(Center, UpAxis, Radius, CircleSegments, Color, Depth);
+					const FVector Center = ElementToDraw->Points[Index + 0];
+					const FVector UpAxis = ElementToDraw->Points[Index + 1];
+					const float Radius = static_cast<float>(ElementToDraw->Points[Index + 2].X);
+					const float Thickness = ElementToDraw->Thickness;
+					if (!bWire)
+					{
+						UE::DebugDraw::SolidCircle(Center, UpAxis, Radius, CircleSegments, Color, Depth);
+					}
+					// WireCircle always emits the outline; Solid Circle only when the caller asked for explicit thickness.
+					// Thickness is passed through unchanged - 0 means hairline (legacy default for UE_VLOG_CIRCLE / UE_VLOG_WIRECIRCLE),
+					// while UE_VLOG_CIRCLE_THICK / UE_VLOG_WIRECIRCLE_THICK propagate their requested width.
+					if (bWire || Thickness > 0)
+					{
+						RenderCircle(Center, UpAxis, Radius, Thickness, Color, Depth);
+					}
+					EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 				}
-				// WireCircle always emits the outline; Solid Circle only when the caller asked for explicit thickness.
-				// Thickness is passed through unchanged - 0 means hairline (legacy default for UE_VLOG_CIRCLE / UE_VLOG_WIRECIRCLE),
-				// while UE_VLOG_CIRCLE_THICK / UE_VLOG_WIRECIRCLE_THICK propagate their requested width.
-				if (bWire || Thickness > 0)
-				{
-					RenderCircle(Center, UpAxis, Radius, Thickness, Color, Depth);
-				}
-				EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::CoordinateSystem:
-		{
-			const float Thickness = ElementToDraw->Thickness;
-			const int32 NumPoints = ElementToDraw->Points.Num();
-			for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
 			{
-				const FVector AxisLoc = ElementToDraw->Points[Index];
-				const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
-				const float Scale = static_cast<float>(ElementToDraw->Points[Index + 2].X);
-				UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, Depth);
-				EmitLabel(Canvas, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+				const float Thickness = ElementToDraw->Thickness;
+				const int32 NumPoints = ElementToDraw->Points.Num();
+				for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
+				{
+					const FVector AxisLoc = ElementToDraw->Points[Index];
+					const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
+					const float Scale = static_cast<float>(ElementToDraw->Points[Index + 2].X);
+					UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, Depth);
+					EmitLabel(Canvas, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+				}
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::WorldText:
-		{
-			// Label-only element: no carrier geometry to render, just the world-anchored description.
-			if (ensureMsgf(ElementToDraw->Points.Num() == 1
+			{
+				// Label-only element: no carrier geometry to render, just the world-anchored description.
+				if (ensureMsgf(ElementToDraw->Points.Num() == 1
 					, TEXT("FVisualLogEntry::AddWorldText always pushes exactly one anchor; any other count means a corrupted log entry. Got %d.")
 					, ElementToDraw->Points.Num()))
-			{
-				EmitLabel(Canvas, ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
+				{
+					EmitLabel(Canvas, ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
+				}
 			}
-		}
-		break;
+			break;
 		case EVisualLoggerShapeElement::Invalid:
 			UE_LOGF(LogVisual, Warning, "Invalid element type");
 			break;

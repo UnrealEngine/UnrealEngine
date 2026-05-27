@@ -22,9 +22,11 @@ namespace UE::DebugDraw::CVarNames
 
 	// Per-shape quality knobs.
 	inline constexpr const TCHAR* SegmentMultiplier = TEXT("UE.DebugDraw.SegmentMultiplier");
+	inline constexpr const TCHAR* SphereMaxSides = TEXT("UE.DebugDraw.SphereMaxSides");
 	inline constexpr const TCHAR* TransparencyEnabled = TEXT("UE.DebugDraw.TransparencyEnabled");
 	inline constexpr const TCHAR* WorldDepthEnabled = TEXT("UE.DebugDraw.WorldDepthEnabled");
 	inline constexpr const TCHAR* SolidOutline = TEXT("UE.DebugDraw.SolidOutline");
+	inline constexpr const TCHAR* FakeLightingAmplitude = TEXT("UE.DebugDraw.FakeLightingAmplitude");
 
 	// Shader text pipeline (DebugDrawModule.cpp).
 	inline constexpr const TCHAR* TextMaxGlyphs = TEXT("UE.DebugDraw.Text.MaxGlyphs");

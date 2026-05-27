@@ -9,7 +9,6 @@
 #include "EditorModeManager.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Framework/Application/SlateApplication.h"
-#include "HAL/PlatformFileManager.h"
 #include "IDesktopPlatform.h"
 #include "IPIEAuthorizer.h"
 #include "IRewindDebuggerExtension.h"
@@ -33,6 +32,7 @@
 #include "ToolMenus.h"
 #include "TraceSessionsManager.h"
 #include "UnrealEdGlobals.h"
+#include "VisualLogger/VisualLogger.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -251,6 +251,14 @@ void FRewindDebugger::OnPIEPaused(bool bSimulating)
 	bPIESimulating = false;
 	ControlState = EControlState::Pause;
 
+	// Disable the immediate render sink to prevent any code that still emits during pause from producing visible 2x opacity on alpha-blended shapes.
+	// Save the user's pre-pause state and force immediate render off for the duration of the pause; OnPIEResumed restores it.
+	bImmediateRenderEnabledBeforePIEPause = FVisualLogger::IsImmediateRenderEnabled();
+	if (bImmediateRenderEnabledBeforePIEPause)
+	{
+		FVisualLogger::SetImmediateRenderEnabled(false);
+	}
+
 	if (ShouldAutoEject() && FPlayWorldCommandCallbacks::IsInPIE())
 	{
 		bool CanEject = false;
@@ -269,6 +277,13 @@ void FRewindDebugger::OnPIEPaused(bool bSimulating)
 void FRewindDebugger::OnPIEResumed(bool bSimulating)
 {
 	bPIESimulating = true;
+
+	// Restore the immediate-render state we captured in OnPIEPaused. No-op if the user was not using it (the typical case).
+	if (bImmediateRenderEnabledBeforePIEPause)
+	{
+		FVisualLogger::SetImmediateRenderEnabled(true);
+		bImmediateRenderEnabledBeforePIEPause = false;
+	}
 
 	if (IsRecordingLocalSession())
 	{
@@ -1466,7 +1481,7 @@ void FRewindDebugger::TrackSelectionChanged(const TSharedPtr<RewindDebugger::FRe
 		const FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		const TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
 
-		const TSharedPtr<SDockTab> DetailsTab = LevelEditorTabManager->TryInvokeTab(FRewindDebuggerModule::DetailsTabName );
+		const TSharedPtr<SDockTab> DetailsTab = LevelEditorTabManager->TryInvokeTab(FRewindDebuggerModule::DetailsTabName);
 
 		if (DetailsTab.IsValid())
 		{

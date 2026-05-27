@@ -5,7 +5,9 @@
 #if UE_VISUAL_DEBUG_CONTROL_PANEL_ENABLED
 
 #include "Containers/UnrealString.h"
+#include "Debug/DebugDrawShapeSink.h"
 #include "DebugDrawCVarNames.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
 #include "Layout/Margin.h"
 #include "Logging/LogVerbosity.h"
@@ -43,7 +45,7 @@ const TArray<FString>& GetVerbosityOptions()
 	static const TArray<FString> Options = []()
 	{
 		TArray<FString> Result;
-		Result.Reserve(static_cast<int32>(ELogVerbosity::NumVerbosity));
+		Result.Reserve(ELogVerbosity::NumVerbosity);
 		for (int32 Verb = ELogVerbosity::NoLogging; Verb < ELogVerbosity::NumVerbosity; ++Verb)
 		{
 			Result.Emplace(::ToString(static_cast<ELogVerbosity::Type>(Verb)));
@@ -59,8 +61,10 @@ ELogVerbosity::Type OptionIndexToVerbosity(const int32 Index)
 	return static_cast<ELogVerbosity::Type>(Clamped);
 }
 
-// CVar row helpers: per-frame lookup + read + draw + write-back via Set(ECVF_SetByConsole) so FConsoleVariableDelegate fires.
-// Shows "(unavailable)" when FindConsoleVariable returns null (DebugDraw module not loaded yet).
+// CVar row helpers: per-frame read + draw + write-back via Set(ECVF_SetByConsole) so FConsoleVariableDelegate fires.
+// Shows "(unavailable)" when the lookup returns null (DebugDraw module not loaded yet).
+//
+// FindConsoleVariable is called per row per frame; bTrackFrequentCalls=false bypasses IConsoleManager's "many FindConsoleObject() calls" warning.
 
 constexpr float CVarLabelColumnWidth = 220.f;
 constexpr float CVarValueColumnWidth = 200.f;
@@ -76,7 +80,7 @@ void DrawCVarBoolRow(const TCHAR* CVarName, const TCHAR* Label)
 		SlateIM::MinWidth(CVarLabelColumnWidth);
 		SlateIM::Text(Label);
 
-		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName);
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls=*/false);
 		if (CVar != nullptr)
 		{
 			SlateIM::AutoSize();
@@ -114,7 +118,7 @@ void DrawCVarIntRow(const TCHAR* CVarName, const TCHAR* Label, const TOptional<i
 		SlateIM::MinWidth(CVarLabelColumnWidth);
 		SlateIM::Text(Label);
 
-		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName);
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls=*/false);
 		if (CVar != nullptr)
 		{
 			SlateIM::AutoSize();
@@ -153,7 +157,7 @@ void DrawCVarFloatRow(const TCHAR* CVarName, const TCHAR* Label, const TOptional
 		SlateIM::MinWidth(CVarLabelColumnWidth);
 		SlateIM::Text(Label);
 
-		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName);
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls=*/false);
 		if (CVar != nullptr)
 		{
 			SlateIM::AutoSize();
@@ -200,7 +204,34 @@ void DrawSectionHeader(const TCHAR* Title)
 {
 	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::Padding(FMargin(0.f, 12.f, 0.f, 4.f));
-	SlateIM::Text(Title, &GetSectionHeaderStyle());
+	// 3-arg overload required: the 2-arg form forces FSlateColor::UseForeground(), which STextBlock::SetColorAndOpacity then writes over the style's ColorAndOpacity (see SlateIM_Widgets.cpp).
+	const FTextBlockStyle& Style = GetSectionHeaderStyle();
+	SlateIM::Text(Title, Style.ColorAndOpacity, &Style);
+}
+
+// Lighter / smaller header for nested categories under a section.
+// Demoted vs DrawSectionHeader so two-level hierarchies (e.g. DebugDraw tab: plugin -> Capacity / Render quality / Shader-text) read at a glance.
+const FTextBlockStyle& GetSubsectionHeaderStyle()
+{
+	static const FTextBlockStyle Style = []()
+	{
+		FTextBlockStyle Out;
+		FSlateFontInfo BoldFont = FAppStyle::GetFontStyle("NormalFontBold");
+		BoldFont.Size = 11;
+		Out.SetFont(BoldFont);
+		Out.SetColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f, 1.0f));
+		return Out;
+	}();
+	return Style;
+}
+
+void DrawSubsectionHeader(const TCHAR* Title)
+{
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::Padding(FMargin(12.f, 8.f, 0.f, 2.f));
+	// See DrawSectionHeader for why the color is passed explicitly via the 3-arg overload.
+	const FTextBlockStyle& Style = GetSubsectionHeaderStyle();
+	SlateIM::Text(Title, Style.ColorAndOpacity, &Style);
 }
 
 // 1-px-tall horizontal divider used to break the Categories tab into bands; HAlign_Fill stretches horizontally, DesiredSize.Y pins height.
@@ -399,9 +430,9 @@ void FVisualDebugControlPanel::DrawWindow(const float DeltaTime)
 		SlateIM::BeginTabStack();
 		{
 			// EndTab must always be called, even when BeginTab returns false (the return value only signals whether the tab is foregrounded; the container push happens regardless).
-			if (SlateIM::BeginTab(TEXT("Categories"), {.TabTitle = NSLOCTEXT("VisualDebugControlPanel", "CategoriesTab", "Categories")}))
+			if (SlateIM::BeginTab(TEXT("Categories"), {.TabTitle = NSLOCTEXT("VisualDebugControlPanel", "VisualLoggerSpecificTab", "Visual Logger")}))
 			{
-				DrawCategoriesTab(DeltaTime);
+				DrawVLogSpecificTab(DeltaTime);
 			}
 			SlateIM::EndTab();
 
@@ -416,11 +447,76 @@ void FVisualDebugControlPanel::DrawWindow(const float DeltaTime)
 	SlateIM::EndTabGroup();
 }
 
-void FVisualDebugControlPanel::DrawCategoriesTab(const float DeltaTime)
+void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 {
 	using namespace UE::VisualLogger::Private::ControlPanel;
 
-	// Periodic snapshot tracks external mutations (vislog.filter.* commands, message-bus updates, RewindDebugger UI). Read-locked walk over a TChunkedArray; cost at 1 Hz is negligible.
+	// VLog-only knobs only (pure DrawDebug knobs live in the DebugDraw tab).
+	// Two rendering-pipeline toggles grouped here: live immediate render (UE_VLOG_* path) + replay shader pipeline (SVisualLogger UI scrub path).
+	{
+		DrawSectionHeader(TEXT("Rendering pipeline"));
+
+#if UE_DEBUG_RENDERING_ENABLED
+		// Live UE_VLOG_* shapes render during emit when this is on.
+		// CVar lookup with FVisualLogger::SetImmediateRenderEnabled fallback for the no-CVar-registered startup window (atomic-only safety net).
+		SlateIM::HAlign(HAlign_Fill);
+		SlateIM::Padding(FMargin(0.f, 2.f));
+		SlateIM::BeginHorizontalStack();
+		{
+			SlateIM::AutoSize();
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::MinWidth(CVarLabelColumnWidth);
+			SlateIM::Text(TEXT("Immediate render"));
+
+			bool bImmediateRender = FVisualLogger::IsImmediateRenderEnabled();
+			SlateIM::AutoSize();
+			SlateIM::VAlign(VAlign_Center);
+			if (SlateIM::CheckBox(bImmediateRender))
+			{
+				if (IConsoleVariable* ImmediateRenderCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vislog.ImmediateRender")))
+				{
+					ImmediateRenderCVar->Set(bImmediateRender, ECVF_SetByConsole);
+				}
+				else
+				{
+					FVisualLogger::SetImmediateRenderEnabled(bImmediateRender);
+				}
+			}
+
+			SlateIM::AutoSize();
+			SlateIM::VAlign(VAlign_Center);
+			SlateIM::Padding(FMargin(8.f, 0.f, 0.f, 0.f));
+			SlateIM::Text(TEXT("vislog.ImmediateRender"));
+		}
+		SlateIM::EndHorizontalStack();
+#endif
+
+		// Replay shader pipeline: SVisualLogger UI scrub routes through UE::DebugDraw::* (post-PP) instead of FDebugRenderSceneProxy aggregation.
+		// Disable the row when no IDebugDrawShapeSink is registered so the dependency is visible (the runtime guard in ShaderPipeline::IsEnabled also auto-falls back).
+		const bool bShapeSinkAvailable = IModularFeatures::Get().IsModularFeatureAvailable(IDebugDrawShapeSink::GetModularFeatureName());
+		if (!bShapeSinkAvailable)
+		{
+			SlateIM::BeginDisabledState();
+		}
+
+		DrawCVarBoolRow(TEXT("vislog.UseShaderPipeline"), TEXT("Use shader pipeline (replay)"));
+		if (!bShapeSinkAvailable)
+		{
+			SlateIM::EndDisabledState();
+
+			// Inline note so the disabled state is self-explanatory; the user otherwise sees a grayed-out toggle with no context.
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::Padding(FMargin(CVarLabelColumnWidth, 0.f, 0.f, 2.f));
+			SlateIM::Text(TEXT("(no IDebugDrawShapeSink registered - DebugDraw plugin unavailable)"));
+		}
+	}
+
+	DrawSectionSeparator();
+
+	DrawSectionHeader(TEXT("Category Filtering"));
+
+	// Periodic snapshot tracks external mutations (vislog.filter.* commands, message-bus updates, RewindDebugger UI).
+	// Read-locked walk over a TChunkedArray; 1 Hz cost is negligible.
 	constexpr float AutoRefreshIntervalSeconds = 1.0f;
 	if (bAutoRefresh)
 	{
@@ -444,7 +540,7 @@ void FVisualDebugControlPanel::DrawCategoriesTab(const float DeltaTime)
 
 	const TArray<FString>& VerbosityOptions = GetVerbosityOptions();
 
-	if (!bBulkSelectionInitialized && VerbosityOptions.IsValidIndex(static_cast<int32>(ELogVerbosity::Display)))
+	if (!bBulkSelectionInitialized && VerbosityOptions.IsValidIndex(ELogVerbosity::Display))
 	{
 		// Seed bulk dropdowns to "Display" on first draw; constructor is too early (SlateIM option list not built yet).
 		BulkRecordingVerbosityIndex = static_cast<int32>(ELogVerbosity::Display);
@@ -468,7 +564,7 @@ void FVisualDebugControlPanel::DrawCategoriesTab(const float DeltaTime)
 	const FMargin RowOnOffCellPadding((OnOffColumnWidth - RowCheckBoxContentWidth) * 0.5f, 0.0f);
 	const FMargin RowLabelCellPadding((LabelColumnWidth - RowCheckBoxContentWidth) * 0.5f, 0.0f);
 
-	// Read primary toggles once; they drive per-row and bulk-verbosity gray-out so the UI matches ResolveAndCheckFilter's runtime gating (cap is bypassed when the toggle is off).
+	// Read primary toggles once; they drive per-row + bulk-verbosity gray-out so the UI matches ResolveAndCheckFilter's runtime gating.
 #if UE_DEBUG_RECORDING_ENABLED
 	const bool bRecordingVerbosityActive = FVisualLogger::IsUsingVerbosityFilterWhenRecording();
 #else
@@ -555,31 +651,29 @@ void FVisualDebugControlPanel::DrawCategoriesTab(const float DeltaTime)
 		}
 		SlateIM::EndHorizontalStack();
 
-		// Primary toggles: immediate-render switch + recording / rendering verbosity-filter toggles.
-		// Each arm's verbosity toggle maps to FVisualLogger::bUseVerbosityFilter* atomic; when off the arm bypasses the per-category MaxVerbosity cap (legacy "record everything" semantics).
+		// Section break: controls band above (search / primary toggles / bulk apply) -> count band below.
+		DrawSectionSeparator();
+
+		// Summary line: filtered / total category counts.
+		// Total counts categories registered with the registry; first-touch is when a UE_VLOG macro fires.
+		// When the search is empty FilteredIndices == Entries, so we collapse to "N categories" and only spell out both counts when the user is narrowing.
+		const bool bSearchActive = !NameFilter.InputText.IsEmpty();
+		const FString Summary = bSearchActive
+			? FString::Printf(TEXT("%d / %d categories"), FilteredIndices.Num(), Entries.Num())
+			: FString::Printf(TEXT("%d categories"), Entries.Num());
+		SlateIM::AutoSize();
+		SlateIM::Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+		SlateIM::Text(Summary);
+
+		// Section break: count band above -> list band below (column header + scrollable rows).
+		DrawSectionSeparator();
+
+		// Verbosity-filter toggles (recording + rendering). Immediate-render moved to the Rendering pipeline section above.
+		// Each toggle maps to FVisualLogger::bUseVerbosityFilter* atomic; when off the arm bypasses the per-category MaxVerbosity cap.
 		SlateIM::HAlign(HAlign_Fill);
 		SlateIM::Padding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
 		SlateIM::BeginHorizontalStack();
 		{
-#if UE_DEBUG_RENDERING_ENABLED
-			bool bImmediateRender = FVisualLogger::IsImmediateRenderEnabled();
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
-			if (SlateIM::CheckBox(bImmediateRender, {.Label = TEXT("Immediate render")}))
-			{
-				// Route through the CVar so its FConsoleVariableDelegate fires; the atomic-only fallback is a no-CVar-registered safety net.
-				if (IConsoleVariable* ImmediateRenderCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vislog.ImmediateRender")))
-				{
-					ImmediateRenderCVar->Set(bImmediateRender, ECVF_SetByConsole);
-				}
-				else
-				{
-					FVisualLogger::SetImmediateRenderEnabled(bImmediateRender);
-				}
-			}
-#endif
-
 #if UE_DEBUG_RECORDING_ENABLED
 			bool bUseRecordingVerbosityFilter = FVisualLogger::IsUsingVerbosityFilterWhenRecording();
 			SlateIM::AutoSize();
@@ -746,23 +840,6 @@ void FVisualDebugControlPanel::DrawCategoriesTab(const float DeltaTime)
 		}
 		SlateIM::EndHorizontalStack();
 #endif // UE_DEBUG_RENDERING_ENABLED
-
-		// Section break: controls band above (search / primary toggles / bulk apply) -> count band below.
-		DrawSectionSeparator();
-
-		// Summary line: filtered / total category counts.
-		// Total counts categories registered with the registry; first-touch is when a UE_VLOG macro fires.
-		// When the search is empty FilteredIndices == Entries, so we collapse to "N categories" and only spell out both counts when the user is narrowing.
-		const bool bSearchActive = !NameFilter.InputText.IsEmpty();
-		const FString Summary = bSearchActive
-			? FString::Printf(TEXT("%d / %d categories"), FilteredIndices.Num(), Entries.Num())
-			: FString::Printf(TEXT("%d categories"), Entries.Num());
-		SlateIM::AutoSize();
-		SlateIM::Padding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
-		SlateIM::Text(Summary);
-
-		// Section break: count band above -> list band below (column header + scrollable rows).
-		DrawSectionSeparator();
 
 		// Pinned column header.
 		// Icon brushes are all from StarshipCoreStyle (runtime-available); editor-only brushes (Animation.Record, Icons.Comment) would resolve to a placeholder in cooked builds.
@@ -937,35 +1014,71 @@ void FVisualDebugControlPanel::DrawDebugDrawTab()
 	using namespace UE::DebugDraw::CVarNames;
 
 	// Surfaces every CVar declared in DebugDrawCVarNames.h, grouped by section.
-	// Canonical names always resolve at compile time (DebugDraw is a runtime dep), but per-row FindConsoleVariable can still return null pre-load - the row helpers fall back to "(unavailable)".
+	// Names resolve at compile time, but FindConsoleVariable can return null pre-load; row helpers then show "(unavailable)".
 	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::VAlign(VAlign_Fill);
 	SlateIM::Fill();
 	SlateIM::BeginScrollBox();
 	{
-		DrawSectionHeader(TEXT("Capacity / primary toggle"));
+		// Top-level group 1: DrawDebug* helpers (engine-side gameplay API in Engine/DrawDebugHelpers.cpp).
+		// Single toggle here gates the fast-path migration; the rest of the tab is the UE::DebugDraw plugin's own knobs.
+		DrawSectionHeader(TEXT("DrawDebug* helpers (engine-side gameplay API)"));
+
+		// Same IDebugDrawShapeSink dependency as the vislog.UseShaderPipeline counterpart.
+		// Runtime guard in DrawDebugHelpers.cpp::TryGetShaderPipelineSink already returns nullptr and the LineBatcher fallback handles the call; disable the row so the dependency is visible.
+		const bool bShapeSinkAvailable = IModularFeatures::Get().IsModularFeatureAvailable(IDebugDrawShapeSink::GetModularFeatureName());
+		if (!bShapeSinkAvailable)
+		{
+			SlateIM::BeginDisabledState();
+		}
+
+		DrawCVarBoolRow(TEXT("DrawDebugHelpers.UseShaderPipeline"), TEXT("Use shader pipeline"));
+		if (!bShapeSinkAvailable)
+		{
+			SlateIM::EndDisabledState();
+
+			// Inline note so the disabled state is self-explanatory; the user otherwise sees a grayed-out toggle with no context.
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::Padding(FMargin(CVarLabelColumnWidth, 0.f, 0.f, 2.f));
+			SlateIM::Text(TEXT("(no IDebugDrawShapeSink registered - DebugDraw plugin unavailable)"));
+		}
+
+		DrawSectionSeparator();
+
+		// Top-level group 2: UE::DebugDraw plugin (the shader-pipeline backend the helpers above route into).
+		// Pool capacity, per-shape render quality, and the shader-text glyph pipeline; subsections demote so the hierarchy reads "plugin -> sub-category" at a glance.
+		DrawSectionHeader(TEXT("UE::DebugDraw plugin (performance knobs)"));
+
+		DrawSubsectionHeader(TEXT("Capacity / primary toggle"));
 		DrawCVarBoolRow(Enabled,    TEXT("Enabled"));
 		DrawCVarBoolRow(AutoShrink, TEXT("Auto-shrink"));
 		// Buffer caps: TOptional Max stays unset so the spinbox grows to whatever the project wants without being clamped by the UI.
 		DrawCVarIntRow(MaxLines,     TEXT("Max lines"),     TOptional<int32>(0));
 		DrawCVarIntRow(MaxTriangles, TEXT("Max triangles"), TOptional<int32>(0));
 
-		DrawSectionHeader(TEXT("Render quality"));
-		// SegmentMultiplier scales the segment count of curved primitives; 0.25 is the lowest the engine respects, 4.0 keeps the slider tractable on screen.
-		DrawCVarFloatRow(SegmentMultiplier,   TEXT("Segment multiplier"), TOptional<float>(0.25f), TOptional<float>(4.0f));
+		DrawSubsectionHeader(TEXT("Render quality"));
+		// SegmentMultiplier scales the segment count of curved primitives; 0.25 is the lowest the engine respects.
+		// 2.0 is the practical upper band (above it the SphereMaxSides cap binds anyway); bounds match the RewindDebugger scalability menu, console users can override.
+		DrawCVarFloatRow(SegmentMultiplier,   TEXT("Segment multiplier"), TOptional<float>(0.25f), TOptional<float>(2.0f));
+		// SphereMaxSides hard-caps the UV-grid sphere's segment count (cost grows quadratically).
+		// Bounds come from UE::DebugDraw::CVarNames so the slider stays in sync with the VLog/DrawDebug call-site cap.
+		DrawCVarIntRow(SphereMaxSides,        TEXT("Sphere max sides"),   TOptional<int32>(UE::DebugDraw::SphereMaxSidesUserFloor), TOptional<int32>(UE::DebugDraw::SphereMaxSidesUserCeiling));
 		DrawCVarBoolRow(TransparencyEnabled,  TEXT("Transparency enabled"));
 		DrawCVarBoolRow(WorldDepthEnabled,    TEXT("World-depth enabled"));
 		DrawCVarBoolRow(SolidOutline,         TEXT("Solid outline"));
 		DrawCVarBoolRow(SortTranslucent,      TEXT("Sort translucent"));
+		// Triangle PS face-normal fake-lighting strength. 0 = flat unlit (matches legacy LineBatcher mesh path for parity validation); 0.3 = readability default; 1 = full Lambert.
+		DrawCVarFloatRow(FakeLightingAmplitude, TEXT("Fake lighting amplitude"), TOptional<float>(0.0f), TOptional<float>(1.0f));
 
-		DrawSectionHeader(TEXT("Shader-text pipeline"));
+		DrawSubsectionHeader(TEXT("Shader-text pipeline"));
 		DrawCVarBoolRow(TextEnabled,            TEXT("Text enabled"));
 		DrawCVarIntRow(TextMaxGlyphs,           TEXT("Text max glyphs"), TOptional<int32>(0));
 		DrawCVarFloatRow(TextMaxDistance,       TEXT("Text max distance"), TOptional<float>(0.f));
 		DrawCVarFloatRow(TextFontSize,          TEXT("Text font size"),    TOptional<float>(1.f));
 
 		// Glyph atlas is baked once at module init; FontSize changes only take effect after an explicit rebake.
-		// Button forwards to UE.DebugDraw.Text.ReBakeGlyphTable (game-thread marshalled inside); disabled when the command is unregistered so the user sees feedback instead of a silent no-op.
+		// Button forwards to UE.DebugDraw.Text.ReBakeGlyphTable (game-thread marshalled inside).
+		// Disabled when the command is unregistered so the user sees feedback instead of a silent no-op.
 		IConsoleCommand* ReBakeCmd = nullptr;
 		if (IConsoleObject* ReBakeObject = IConsoleManager::Get().FindConsoleObject(TEXT("UE.DebugDraw.Text.ReBakeGlyphTable")))
 		{

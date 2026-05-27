@@ -67,7 +67,7 @@ private:
 		int32 RenderingVerbosityIndex = 0;
 	};
 
-	void DrawCategoriesTab(float DeltaTime);
+	void DrawVLogSpecificTab(float DeltaTime);
 	void DrawDebugDrawTab();
 
 	void RefreshSnapshot();

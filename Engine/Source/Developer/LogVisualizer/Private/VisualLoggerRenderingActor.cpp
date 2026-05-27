@@ -2,16 +2,14 @@
 
 #include "VisualLoggerRenderingActor.h"
 #include "AI/NavigationSystemBase.h"
-#include "ProfilingDebugging/CountersTrace.h"
+#include "LogVisualizerPublic.h"
+#include "LogVisualizerSettings.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLoggerDatabase.h"
-#include "LogVisualizerSettings.h"
-#include "LogVisualizerPublic.h"
+#include "VisualLoggerShaderPipeline.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerRenderingActor)
-
-TRACE_DECLARE_INT_COUNTER(DbgDraw_VLog_RowCount, TEXT("DbgDraw/VLog/RowCount"));
 
 AVisualLoggerRenderingActor::AVisualLoggerRenderingActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -23,6 +21,8 @@ AVisualLoggerRenderingActor::AVisualLoggerRenderingActor(const FObjectInitialize
 		FVisualLoggerDatabase::Get().GetEvents().OnRowChangedVisibility.AddUObject(this, &AVisualLoggerRenderingActor::ObjectVisibilityChanged);
 
 		FLogVisualizer::Get().GetEvents().OnFiltersChanged.AddUObject(this, &AVisualLoggerRenderingActor::OnFiltersChanged);
+
+		UE::VisualLogger::ShaderPipeline::RegisterTimelineSource(*this);
 	}
 
 #if VLOG_TEST_DEBUG_RENDERING
@@ -38,6 +38,8 @@ AVisualLoggerRenderingActor::~AVisualLoggerRenderingActor()
 		FVisualLoggerDatabase::Get().GetEvents().OnRowSelectionChanged.RemoveAll(this);
 		FVisualLoggerDatabase::Get().GetEvents().OnRowChangedVisibility.RemoveAll(this);
 		FLogVisualizer::Get().GetEvents().OnFiltersChanged.RemoveAll(this);
+
+		UE::VisualLogger::ShaderPipeline::UnregisterTimelineSource(*this);
 	}
 }
 
@@ -53,7 +55,7 @@ void AVisualLoggerRenderingActor::ObjectVisibilityChanged(const FName& RowName)
 
 	if (FVisualLoggerDatabase::Get().IsRowVisible(RowName))
 	{
-		const FVisualLoggerDBRow &DBRow = FVisualLoggerDatabase::Get().GetRowByName(RowName);
+		const FVisualLoggerDBRow& DBRow = FVisualLoggerDatabase::Get().GetRowByName(RowName);
 		if (DBRow.GetCurrentItemIndex() != INDEX_NONE)
 		{
 			GetDebugShapes(DBRow.GetItems()[DBRow.GetCurrentItemIndex()].Entry, true, ShapesCache);
@@ -72,9 +74,9 @@ void AVisualLoggerRenderingActor::ObjectSelectionChanged(const TArray<FName>& Se
 			if (DebugShapesPerRow.Contains(CurrentName) == false)
 			{
 				DebugShapesPerRow.Add(CurrentName);
-				FVisualLoggerDBRow &DBRow = FVisualLoggerDatabase::Get().GetRowByName(CurrentName);
+				FVisualLoggerDBRow& DBRow = FVisualLoggerDatabase::Get().GetRowByName(CurrentName);
 				FTimelineDebugShapes& ShapesCache = DebugShapesPerRow[CurrentName];
-				for (const auto &CurrentEntry : DBRow.GetItems())
+				for (const auto& CurrentEntry : DBRow.GetItems())
 				{
 					if (CurrentEntry.Entry.Location != FVector::ZeroVector)
 					{
@@ -173,17 +175,17 @@ void AVisualLoggerRenderingActor::AddDebugRendering()
 		TestDebugShapes.Boxes.Add(FDebugRenderSceneProxy::FDebugBox(Box, FColor::Red, Trans));
 	}
 	{
-		const FVector Orgin = FVector(400,0,128);
-		const FVector Direction = FVector(0,0,1);
+		const FVector Origin = FVector(400, 0, 128);
+		const FVector Direction = FVector(0, 0, 1);
 		const float Length = 300;
 
 		FVector YAxis, ZAxis;
 		Direction.FindBestAxisVectors(YAxis, ZAxis);
-		TestDebugShapes.Cones.Add(FDebugRenderSceneProxy::FCone(FScaleMatrix(FVector(Length)) * FMatrix(Direction, YAxis, ZAxis, Orgin), 30, 30, FColor::Blue));
+		TestDebugShapes.Cones.Add(FDebugRenderSceneProxy::FCone(FScaleMatrix(FVector(Length)) * FMatrix(Direction, YAxis, ZAxis, Origin), 30, 30, FColor::Blue));
 	}
 	{
 		const FVector Start = FVector(700, 0, 128);
-		const FVector End = FVector(700, 0, 128+300);
+		const FVector End = FVector(700, 0, 128 + 300);
 		const float Radius = 200;
 		const float HalfHeight = 150;
 		TestDebugShapes.Cylinders.Add(FDebugRenderSceneProxy::FWireCylinder(Start + FVector(0, 0, HalfHeight), (End - Start).GetSafeNormal(), Radius, HalfHeight, FColor::Magenta));
@@ -212,7 +214,6 @@ void AVisualLoggerRenderingActor::AddDebugRendering()
 void AVisualLoggerRenderingActor::IterateDebugShapes(const TFunction<void(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)> Callback)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_IterateDebugShapes);
-	TRACE_COUNTER_SET(DbgDraw_VLog_RowCount, DebugShapesPerRow.Num());
 
 	for (auto& CurrentShapes : DebugShapesPerRow)
 	{

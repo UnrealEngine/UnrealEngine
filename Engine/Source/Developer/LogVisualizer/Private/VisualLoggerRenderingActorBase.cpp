@@ -7,15 +7,13 @@
 #if WITH_EDITOR
 #include "GeomTools.h"
 #endif // WITH_EDITOR
-#include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "VisualLoggerRenderingComponent.h"
+#include "VisualLoggerShaderPipeline.h"
 #include "VisualLogger/VisualLogger.h"
 #include "AI/Navigation/NavigationTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerRenderingActorBase)
-
-TRACE_DECLARE_INT_COUNTER(DbgDraw_VLog_TextLabelCount, TEXT("DbgDraw/VLog/TextLabelCount"));
 
 namespace VisualLoggerPrivate
 {
@@ -65,7 +63,7 @@ public:
 	{
 		DrawType = SolidAndWireMeshes;
 		ViewFlagName = TEXT("VisLog");
-		ViewFlagIndex = uint32(FEngineShowFlags::FindIndexByName(*ViewFlagName));
+		ViewFlagIndex = static_cast<uint32>(FEngineShowFlags::FindIndexByName(*ViewFlagName));
 		bWantsSelectionOutline = false;
 		FarClippingDistance = InComponent->GetFarClippingDistance();
 	}
@@ -108,11 +106,19 @@ FDebugRenderSceneProxy* UVisualLoggerRenderingComponent::CreateDebugSceneProxy()
 		return nullptr;
 	}
 
-	ULogVisualizerSettings *Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
-	FVisualLoggerSceneProxy *VLogSceneProxy = new FVisualLoggerSceneProxy(this);
+	// Shader-pipeline path owns rendering via the per-frame "VisLog" UDebugDrawService callback (DispatchAllSources).
+	// Skip proxy creation so MarkRenderStateDirty does not register an empty proxy.
+	// vislog.UseShaderPipeline's SetOnChangedCallback dirties every component on flip; toggling back to 0 rebuilds the proxy.
+	if (UE::VisualLogger::ShaderPipeline::IsEnabled())
+	{
+		return nullptr;
+	}
+
+	ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
+	FVisualLoggerSceneProxy* VLogSceneProxy = new FVisualLoggerSceneProxy(this);
 	VLogSceneProxy->SolidMeshMaterial = Settings->GetDebugMeshMaterial();
 
-	RenderingActor->IterateDebugShapes([VLogSceneProxy] (const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+	RenderingActor->IterateDebugShapes([VLogSceneProxy](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_AggregateShapes);
 			VLogSceneProxy->Spheres.Append(Shapes.Points);
@@ -127,8 +133,6 @@ FDebugRenderSceneProxy* UVisualLoggerRenderingComponent::CreateDebugSceneProxy()
 			VLogSceneProxy->Capsules.Append(Shapes.Capsules);
 			VLogSceneProxy->CoordinateSystems.Append(Shapes.CoordinateSystems);
 		});
-
-	TRACE_COUNTER_SET(DbgDraw_VLog_TextLabelCount, VLogSceneProxy->Texts.Num());
 
 	return VLogSceneProxy;
 }
@@ -197,7 +201,7 @@ namespace
 			for (int32 Index = 0; Index < ElementToDraw->Points.Num(); Index++)
 			{
 				FClipSMVertex v1;
-				v1.Pos = (FVector3f)ElementToDraw->Points[Index];
+				v1.Pos = static_cast<FVector3f>(ElementToDraw->Points[Index]);
 				InPoly.Vertices.Add(v1);
 			}
 		}
@@ -206,7 +210,7 @@ namespace
 			for (int32 Index = ElementToDraw->Points.Num() - 1; Index >= 0; Index--)
 			{
 				FClipSMVertex v1;
-				v1.Pos = (FVector3f)ElementToDraw->Points[Index];
+				v1.Pos = static_cast<FVector3f>(ElementToDraw->Points[Index]);
 				InPoly.Vertices.Add(v1);
 			}
 		}
@@ -269,7 +273,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			continue;
 		}
 
-		const FVector3f CorridorOffset = (FVector3f)FDebugDrawing::NavOffset * 1.25f;
+		const FVector3f CorridorOffset = static_cast<FVector3f>(FDebugDrawing::NavOffset) * 1.25f;
 		const FColor Color = ElementToDraw->GetFColor();
 		const EVisualLoggerShapeElement ElementType = ElementToDraw->GetType();
 		// The wire elements force the draw type : 
@@ -287,7 +291,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		case EVisualLoggerShapeElement::Sphere:
 		case EVisualLoggerShapeElement::WireSphere:
 		{
-			const float Radius = float(ElementToDraw->Radius);
+			const float Radius = static_cast<float>(ElementToDraw->Radius);
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const int32 NumPoints = ElementToDraw->Points.Num();
 
@@ -313,11 +317,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			for (int32 VIdx = 0; VIdx < ElementToDraw->Points.Num(); VIdx++)
 			{
 				DebugShapes.Lines.Add(FDebugRenderSceneProxy::FDebugLine(
-					ElementToDraw->Points[VIdx] + (FVector)CorridorOffset,
-					ElementToDraw->Points[(VIdx + 1) % ElementToDraw->Points.Num()] + (FVector)CorridorOffset,
+					ElementToDraw->Points[VIdx] + static_cast<FVector>(CorridorOffset),
+					ElementToDraw->Points[(VIdx + 1) % ElementToDraw->Points.Num()] + static_cast<FVector>(CorridorOffset),
 					FColor::Cyan,
 					2)
-					);
+				);
 			}
 		}
 			break;
@@ -346,7 +350,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			EndIndex = StartIndex + HeaderData.FacesNum;
 			for (int32 VIdx = StartIndex; VIdx < EndIndex; VIdx++)
 			{
-				const FVector &CurrentFace = ElementToDraw->Points[VIdx];
+				const FVector& CurrentFace = ElementToDraw->Points[VIdx];
 				TestMesh.Indices.Add(static_cast<uint32>(CurrentFace.X));
 				TestMesh.Indices.Add(static_cast<uint32>(CurrentFace.Y));
 				TestMesh.Indices.Add(static_cast<uint32>(CurrentFace.Z));
@@ -356,7 +360,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			break;
 		case EVisualLoggerShapeElement::Segment:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* Location = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
@@ -376,7 +380,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			break;
 		case EVisualLoggerShapeElement::Path:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			FVector Location = ElementToDraw->Points[0];
 			for (int32 Index = 1; Index < ElementToDraw->Points.Num(); ++Index)
 			{
@@ -389,7 +393,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		case EVisualLoggerShapeElement::Box:
 		case EVisualLoggerShapeElement::WireBox:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* BoxExtent = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
@@ -412,7 +416,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		case EVisualLoggerShapeElement::Cone:
 		case EVisualLoggerShapeElement::WireCone:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
@@ -436,7 +440,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		case EVisualLoggerShapeElement::Cylinder:
 		case EVisualLoggerShapeElement::WireCylinder:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
@@ -459,7 +463,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		case EVisualLoggerShapeElement::Capsule:
 		case EVisualLoggerShapeElement::WireCapsule:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
@@ -589,7 +593,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* Location = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
-			const float Mag = float(ElementToDraw->Mag);
+			const float Mag = static_cast<float>(ElementToDraw->Mag);
 
 			for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 			{
@@ -608,7 +612,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		case EVisualLoggerShapeElement::Circle:
 		case EVisualLoggerShapeElement::WireCircle:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			const int32 NumPoints = ElementToDraw->Points.Num();
 			for (int32 Index = 0; Index + 2 < NumPoints; Index += 3)
@@ -630,7 +634,7 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 			break;
 		case EVisualLoggerShapeElement::CoordinateSystem:
 		{
-			const float Thickness = float(ElementToDraw->Thickness);
+			const float Thickness = static_cast<float>(ElementToDraw->Thickness);
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			const int32 NumPoints = ElementToDraw->Points.Num();
 

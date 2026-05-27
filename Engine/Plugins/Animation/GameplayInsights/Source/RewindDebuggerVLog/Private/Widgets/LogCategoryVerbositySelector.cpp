@@ -4,6 +4,7 @@
 
 #include "Common/ProviderLock.h"
 #include "Components/VerticalBox.h"
+#include "Debug/DebugDrawShapeSink.h"
 #include "DebugDrawCVarNames.h"
 #include "Editor.h"
 #include "Fonts/FontMeasure.h"
@@ -2076,7 +2077,6 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildScalabilityMenu()
 			[
 				SNew(STextBlock)
 				.Text(Label)
-				.ToolTipText(Tooltip)
 			]
 		];
 	};
@@ -2130,8 +2130,6 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildScalabilityMenu()
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("SegmentMultiplier", "Segment Multiplier"))
-					.ToolTipText(LOCTEXT("SegmentMultiplierTooltip", "Multiplier applied to the segment count of every curved debug shape.\n"
-						"Mirrors UE.DebugDraw.SegmentMultiplier."))
 				]
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.f)
@@ -2153,6 +2151,51 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildScalabilityMenu()
 					.OnValueChanged_Lambda([](const float NewValue)
 						{
 							if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(DebugDraw::CVarNames::SegmentMultiplier))
+							{
+								CVar->SetWithCurrentPriority(NewValue);
+							}
+						})
+				]
+			],
+			FText::GetEmpty(), /*bInNoIndent=*/true);
+
+		// Sphere max-sides slider
+		constexpr int32 SphereMaxSidesSliderMin = UE::DebugDraw::SphereMaxSidesUserFloor;
+		constexpr int32 SphereMaxSidesSliderMax = UE::DebugDraw::SphereMaxSidesUserCeiling;
+		MenuBuilder.AddWidget(
+			SNew(SBox)
+			.Padding(FMargin(SegmentMultiplierRowHPadding, SegmentMultiplierRowVPadding))
+			.MinDesiredWidth(SegmentMultiplierRowMinWidth)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(0.f, 0.f, SegmentMultiplierRowHPadding, 0.f))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("SphereMaxSides", "Sphere Max Sides"))
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SSpinBox<int32>)
+					.MinValue(SphereMaxSidesSliderMin)
+					.MaxValue(SphereMaxSidesSliderMax)
+					.MinSliderValue(SphereMaxSidesSliderMin)
+					.MaxSliderValue(SphereMaxSidesSliderMax)
+					.ToolTipText(LOCTEXT("SphereMaxSidesTooltip", "Hard cap on Sphere wireframe segment count (UV grid; cost is quadratic in N).\n"
+						"Applied AFTER Segment Multiplier.\n"
+						"Mirrors UE.DebugDraw.SphereMaxSides."))
+					.Value_Lambda([]()
+						{
+							const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(DebugDraw::CVarNames::SphereMaxSides);
+							return CVar ? CVar->GetInt() : 12;
+						})
+					.OnValueChanged_Lambda([](const int32 NewValue)
+						{
+							if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(DebugDraw::CVarNames::SphereMaxSides))
 							{
 								CVar->SetWithCurrentPriority(NewValue);
 							}

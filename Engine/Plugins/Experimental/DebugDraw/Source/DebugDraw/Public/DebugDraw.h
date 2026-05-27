@@ -59,14 +59,35 @@ namespace UE::DebugDraw
 	 *
 	 * Submitted primitives render after post-processing (post-tonemap, post-TAA, post-upscale), so they are unaffected by bloom, color grading, temporal AA jitter, or dynamic resolution.
 	 *
-	 * Thickness > 0: world units (UE cm), matches DrawDebugLine / ULineBatchComponent::DrawLine convention.
-	 * The line is drawn as a screen-aligned billboard around the line direction, so it gets thinner on screen as the camera pulls back.
-	 * Thickness == 0 (default): hairline (1-pixel screen-space, perspective-independent), matches the engine's hairline fallback for thin debug wireframes.
+	 * Thickness > 0: world units (UE cm).
+	 * Expands the line into a line-aligned billboard - the quad is perpendicular to the line direction and the endpoints extend HalfThickness along the line.
+	 * Renders uniformly Thickness-wide regardless of the line's screen-space angle; joints between segments overlap as line-aligned rectangles.
+	 * The line gets thinner on screen as the camera pulls back (world-space billboard convention).
+	 *
+	 * Thickness == 0 (default): hairline (1-pixel screen-space, perspective-independent).
 	 *
 	 * Lifetime is implicitly one frame (persistent primitives not yet supported).
 	 * See EDepthTest for the Depth parameter.
 	 */
 	UE_API void Line(const FVector& Start, const FVector& End, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
+
+	/** One entry in a batched Lines() submission. Each entry can route to a different pool (mixed alpha tiers or mixed Depth modes); the batched implementation buckets by destination pool internally. */
+	struct FLineSubmission
+	{
+		FVector Start;
+		FVector End;
+		FColor Color;
+		float Thickness;
+		EDepthTest Depth;
+	};
+
+	/**
+	 * Submit a batch of single-frame line segments.
+	 * Amortizes the atomic slot reservation: one fetch_add per destination pool (bucketed by alpha tier x depth mode) instead of one per line.
+	 * Per-line routing (CVar overrides + RouteTier) still runs once per line; the win is the atomic, not the CVar reads.
+	 * Same threading contract as Line(); empty input is a no-op.
+	 */
+	UE_API void Lines(TArrayView<const FLineSubmission> InLines);
 
 	/**
 	 * Submit a single-frame wireframe box (12 line segments along the edges).
@@ -76,17 +97,20 @@ namespace UE::DebugDraw
 	UE_API void Box(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
-	 * Submit a single-frame wireframe sphere rendered as three orthogonal great circles (XY, XZ, YZ planes).
-	 * Segments >= 4 recommended; clamped internally.
+	 * Submit a single-frame wireframe sphere as a UV grid (parallels and meridians).
+	 *
+	 * NumSegments is clamped internally to UE.DebugDraw.SphereMaxSides (default 12) so the per-sphere line count stays bounded regardless of the value the caller passes.
+	 * Without this cap the wireframe scales quadratically in Segments and dominates the line pool budget; callers passing S=16 / S=32 saturate visually but do not blow the budget.
+	 * The cap is applied after UE.DebugDraw.SegmentMultiplier.
+	 * Segments >= 4 recommended; clamped to >= MinCircleSides internally.
+	 *
 	 * Same threading contract as Line().
 	 */
 	UE_API void Sphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
 	 * Line from Start to End with an arrowhead (2 fins) at End.
-	 * Head extents = sqrt(ArrowSize), matching DrawDebugDirectionalArrow / ULineBatchComponent::DrawDirectionalArrow.
-	 * RewindDebugger / VLog callers tune ArrowSize against this convention.
-	 * Note: FDebugRenderSceneProxy::FArrowLine (the actor-based VLog renderer) interprets ArrowSize differently (no sqrt), so the same submitted Mag will yield a larger head on that path.
+	 * Head extents = sqrt(ArrowSize); producers pass area-like values and get length-like heads.
 	 */
 	UE_API void Arrow(const FVector& Start, const FVector& End, float ArrowSize, const FColor& Color, float Thickness = 0.0f, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
@@ -136,7 +160,7 @@ namespace UE::DebugDraw
 	/**
 	 * Like Mesh, but emits each triangle in both windings so the surface is visible from both sides regardless of submitted winding.
 	 * Costs 2x triangle pool slots per submitted triangle.
-	 * Use for arbitrary user-supplied geometry (e.g. UE_VLOG_MESH, UE_VLOG_CONVEXPOLY) where the winding convention of the producer is unknown
+	 * Use for arbitrary user-supplied geometry where the winding convention of the producer is unknown
 	 * and the WorldDepth back-face cull would otherwise leave holes when viewed from the inward-facing side.
 	 */
 	UE_API void MeshDoubleSided(TArrayView<const FVector> Verts, TArrayView<const int32> Indices, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
@@ -145,8 +169,8 @@ namespace UE::DebugDraw
 	UE_API void SolidBox(const FVector& Center, const FVector& Extent, const FQuat& Rotation, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 
 	/**
-	 * Solid sphere rendered as a UV sphere (Segments longitudes x Segments/2 latitudes triangles) plus the three orthogonal great-circle wireframe outlines that UE::DebugDraw::Sphere emits.
-	 * Outline alpha is clamped to 255 internally to match ULineBatchComponent's wireframe-on-fill behavior (FBatchedElements::AddLine forces line alpha to 1).
+	 * Solid sphere rendered as a UV sphere (Segments longitudes x Segments/2 latitudes triangles) plus the UV-grid wireframe outline that UE::DebugDraw::Sphere emits.
+	 * Outline alpha is clamped to 255 internally so wireframe-on-fill renders as opaque.
 	 */
 	UE_API void SolidSphere(const FVector& Center, float Radius, int32 Segments, const FColor& Color, EDepthTest Depth = EDepthTest::AlwaysOnTop);
 

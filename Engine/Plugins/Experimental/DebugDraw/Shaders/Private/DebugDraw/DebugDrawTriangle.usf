@@ -36,6 +36,8 @@ StructuredBuffer<FGpuTriangle> TriangleDataBuffer;
 float4x4 TranslatedWorldToClip;
 float3   PreViewTranslation;
 uint     TriangleCount;
+// CVar-driven UE.DebugDraw.FakeLightingAmplitude. 0 = flat unlit (parity with legacy LineBatcher mesh). 0.3 = default readability bake. 1 = full Lambert-style face-normal attenuation.
+float    FakeLightingAmplitude;
 
 float4 UnpackColorR8G8B8A8(uint Packed)
 {
@@ -73,12 +75,16 @@ void MainVS(
 	// here and receive the flipped shading factor, which is desired - each visible side of a
 	// double-sided surface gets shaded as if it were the front face of the side facing the camera.
 	const float3 FaceNormal = -normalize(cross(Tri.V1 - Tri.V0, Tri.V2 - Tri.V0));
+
 	// Fake-light direction in UE world space (X-forward, Y-right, Z-up). Negative X aligns
 	// with a typical scene's directional light (sun behind/above the viewer when the camera
 	// looks down +X), so debug shapes shade in the same direction as scene meshes.
 	const float3 FakeLightDir = normalize(float3(-1.0, 1.0, 1.0));
 	const float FakeLighting = dot(FaceNormal, FakeLightDir);
-	const float ShadingFactor = FakeLighting * 0.3 + 0.7;
+
+	// ShadingFactor = lerp(1.0, FakeLighting, FakeLightingAmplitude).
+	// Amplitude == 0 gives 1.0 (flat unlit, matches LineBatcher); 0.3 gives the readability default [0.4..1.0]; 1 gives full Lambert [-1..1] mapped through saturate by the rasterizer.
+	const float ShadingFactor = FakeLighting * FakeLightingAmplitude + (1.0 - FakeLightingAmplitude);
 
 	float4 BaseColor = UnpackColorR8G8B8A8(Tri.PackedColor);
 	OutColor = float4(BaseColor.rgb * ShadingFactor, BaseColor.a);

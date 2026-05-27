@@ -13,6 +13,7 @@
 #include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
 #include "PooledRenderTarget.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
@@ -50,6 +51,9 @@ namespace UE::DebugDraw::Private
 		SHADER_PARAMETER(FMatrix44f, TranslatedWorldToClip)
 		SHADER_PARAMETER(FVector3f, PreViewTranslation)
 		SHADER_PARAMETER(uint32, TriangleCount)
+		// Face-normal fake-light shading strength applied in the triangle PS (DebugDrawTriangle.usf).
+		// 0 = no lighting (flat unlit), 0.3 = default.
+		SHADER_PARAMETER(float, FakeLightingAmplitude)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -181,8 +185,12 @@ namespace UE::DebugDraw::Private
 	//------------------------------------------------------------------------------------------
 	// Helpers
 
+	// All trace scopes / counters in this file use the DbgDraw_ keyword so the entire pipeline is easier to A/B.
+	// Convention: DbgDraw_<Component>_<Operation>[_RT].
+	// _RT suffix marks scopes exclusively on the render thread.
 	static FRDGBufferRef UploadLineBuffer(FRDGBuilder& GraphBuilder, const TArrayView<const FGpuLine> Lines)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_UploadLineBuffer_RT);
 		const int32 Count = Lines.Num();
 		const FRDGBufferRef Buffer = CreateStructuredBuffer(
 			GraphBuilder,
@@ -196,6 +204,7 @@ namespace UE::DebugDraw::Private
 
 	static FRDGBufferRef UploadTriangleBuffer(FRDGBuilder& GraphBuilder, const TArrayView<const FGpuTriangle> Triangles)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_UploadTriangleBuffer_RT);
 		const int32 Count = Triangles.Num();
 		const FRDGBufferRef Buffer = CreateStructuredBuffer(
 			GraphBuilder,
@@ -229,10 +238,25 @@ namespace UE::DebugDraw::Private
 	static FAutoConsoleVariableRef CVarSortTranslucent(
 		CVarNames::SortTranslucent,
 		GSortTranslucent,
-		TEXT("Sort WorldDepth-Translucent triangles and lines back-to-front by camera distance ")
-		TEXT("before drawing. 1 = sort (default, correct alpha-blend order). 0 = preserve ")
-		TEXT("submission order (faster, but overlapping translucents will paint in submission ")
-		TEXT("order regardless of depth).\n"),
+		TEXT("Sort WorldDepth-Translucent triangles and lines back-to-front by camera distance before drawing.\n")
+		TEXT("   1 = sort (default, correct alpha-blend order).\n")
+		TEXT("   0 = preserve submission order (faster, but overlapping translucents will paint in submission order regardless of depth)."),
+		ECVF_Default);
+
+	// Triangle PS face-normal fake-lighting amplitude. The triangle shader computes:
+	//   ShadingFactor = FakeLighting * Amplitude + (1 - Amplitude)
+	// so Amplitude == 0 disables shading (ShadingFactor stays at 1.0 = unlit flat), Amplitude == 1 applies full Lambert-style attenuation.
+	// Default 0.3 keeps the readability win of normal-driven shading on Solid* shapes.
+	// Use TAutoConsoleVariable (not FAutoConsoleVariableRef) so the RT-side IssueTrianglePass path can call GetValueOnRenderThread()
+	// and inherit the engine-managed game-thread -> render-thread publish, avoiding the race that a FAutoConsoleVariableRef binding would create.
+	static TAutoConsoleVariable<float> CVarFakeLightingAmplitude(
+		CVarNames::FakeLightingAmplitude,
+		0.3f,
+		TEXT("Strength of the face-normal fake-lighting term applied to solid (triangle) primitives by the DebugDraw shader pipeline.\n")
+		TEXT("   0 = flat unlit.\n")
+		TEXT("   0.3 = default (current readability bake).\n")
+		TEXT("   1 = full Lambert-style attenuation [0..1] across the face normals.\n")
+		TEXT("Affects Mesh / SolidPlane and Solid* (sphere, box, cylinder, capsule, cone) draw paths."),
 		ECVF_Default);
 
 	// Add the full-screen pass that copies SceneDepth into our local FrameDepthTexture_RT.
@@ -351,6 +375,8 @@ bool FDebugDrawViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensi
 
 void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_PostRenderViewFamily_RT);
+
 	for (int32 TierIdx = 0; TierIdx < NumTiers; ++TierIdx)
 	{
 		FrameLineBuffer_RT[TierIdx] = nullptr;
@@ -641,6 +667,8 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 
 void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_PostRenderView_RT);
+
 	const bool bViewAllowed = IsViewAllowed(InView);
 	if (!FrameTargetTexture_RT || !bViewAllowed)
 	{
@@ -719,6 +747,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 
 	auto IssueTrianglePass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewRect, &GetTierState, GlobalShaderMap](const int32 TierIdx)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssueTrianglePass_RT);
 		const int32 TriangleCount = FrameTriangleCount_RT[TierIdx];
 		if (TriangleCount <= 0 || FrameTriangleBuffer_RT[TierIdx] == nullptr)
 		{
@@ -731,6 +760,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		Parameters->TranslatedWorldToClip = TranslatedWorldToClip;
 		Parameters->PreViewTranslation = PreViewTranslation;
 		Parameters->TriangleCount = TriangleCount;
+		Parameters->FakeLightingAmplitude = FMath::Clamp(CVarFakeLightingAmplitude.GetValueOnRenderThread(), 0.0f, 1.0f);
 		Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
 		if (State.bAttachDepth)
 		{
@@ -785,6 +815,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 
 	auto IssueLinePass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewportSizePx, &ViewRect, &GetTierState, &InView, GlobalShaderMap](const int32 TierIdx)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssueLinePass_RT);
 		const int32 LineCount = FrameLineCount_RT[TierIdx];
 		if (LineCount <= 0 || FrameLineBuffer_RT[TierIdx] == nullptr)
 		{
@@ -870,6 +901,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 
 	auto IssueTextPass = [this, &GraphBuilder, &TranslatedWorldToClip, &PreViewTranslation, &ViewportSizePx, &ViewRect, &GetTierState, &AtlasPageRDGCache, GlobalShaderMap](const int32 TierIdx)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_ViewExtension_IssueTextPass_RT);
 		const TArray<FTextPageRange, TInlineAllocator<8>>& Ranges = FrameTextRanges_RT[TierIdx];
 		if (Ranges.Num() == 0 || FrameTextGlyphBuffer_RT[TierIdx] == nullptr || !bAnyAtlasPageValid_RT)
 		{
