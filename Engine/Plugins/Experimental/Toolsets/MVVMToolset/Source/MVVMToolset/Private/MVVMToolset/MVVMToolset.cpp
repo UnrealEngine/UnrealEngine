@@ -22,6 +22,7 @@
 #include "MVVMEditorSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
@@ -516,6 +517,87 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject
 
 	TryAutoConvertBindingFromSourceToDestination(WidgetBlueprint, NewBinding, ConversionName);
 	return NewBinding.BindingId;
+}
+
+bool UMVVMToolset::GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, FMVVMViewConfig& OutConfiguration)
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to get View Config. Invalid widget blueprint."));
+		return false;
+	}
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View Config for widget '%s'. UMVVMEditorSubsystem not loaded."), *WidgetBlueprint->GetPathName()));
+		return false;
+	}
+
+	UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View Config for widget '%s'. No MVVM View on the widget blueprint."), *WidgetBlueprint->GetPathName()));
+		return false;
+	}
+
+	UMVVMBlueprintViewSettings* ViewSettings = View->GetSettings();
+	if (!IsValid(ViewSettings))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to get View Config for widget '%s'. Configuration missing on View."), *WidgetBlueprint->GetPathName()));
+		return false;
+	}
+
+	OutConfiguration.bInitializeSourcesOnConstruct = ViewSettings->bInitializeSourcesOnConstruct;
+	OutConfiguration.bInitializeBindingsOnConstruct = ViewSettings->bInitializeBindingsOnConstruct;
+	OutConfiguration.bInitializeEventsOnConstruct = ViewSettings->bInitializeEventsOnConstruct;
+	OutConfiguration.bCreateViewWithoutBindings = ViewSettings->bCreateViewWithoutBindings;
+	return true;
+}
+
+bool UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration)
+{
+	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
+	if (!IsValid(View))
+	{
+		return false;
+	}
+
+	UMVVMBlueprintViewSettings* ViewSettings = View->GetSettings();
+	if (!IsValid(ViewSettings))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set View Config for widget '%s'. Configuration missing on View."), *WidgetBlueprint->GetPathName()));
+		return false;
+	}
+
+	// Mirror UMVVMBlueprintViewSettings' EditCondition: Bindings cannot auto-init if Sources won't.
+	const bool bClampedInitializeBindings = Configuration.bInitializeBindingsOnConstruct && Configuration.bInitializeSourcesOnConstruct;
+	if (bClampedInitializeBindings != Configuration.bInitializeBindingsOnConstruct)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SetWidgetViewConfig on '%s': bInitializeBindingsOnConstruct forced to false because bInitializeSourcesOnConstruct is false."), *WidgetBlueprint->GetPathName());
+	}
+
+	WidgetBlueprint->Modify();
+	View->Modify();
+	ViewSettings->Modify();
+
+	ViewSettings->bInitializeSourcesOnConstruct = Configuration.bInitializeSourcesOnConstruct;
+	ViewSettings->bInitializeBindingsOnConstruct = bClampedInitializeBindings;
+	ViewSettings->bInitializeEventsOnConstruct = Configuration.bInitializeEventsOnConstruct;
+	ViewSettings->bCreateViewWithoutBindings = Configuration.bCreateViewWithoutBindings;
+
+	// Only notify property-change listeners when the UMG Designer is opened to update the detail panel
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		if (AssetEditorSubsystem->FindEditorForAsset(WidgetBlueprint, /*bFocusIfOpen=*/false) != nullptr)
+		{
+			FPropertyChangedEvent ChangedEvent(nullptr, EPropertyChangeType::ValueSet);
+			ViewSettings->PostEditChangeProperty(ChangedEvent);
+		}
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return true;
 }
 
 TArray<FMVVMViewConversionFunctionDescription> UMVVMToolset::ListConversionFunctions(UWidgetBlueprint* WidgetBlueprint)

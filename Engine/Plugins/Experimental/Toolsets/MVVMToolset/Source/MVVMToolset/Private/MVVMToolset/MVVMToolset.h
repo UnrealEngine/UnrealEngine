@@ -25,6 +25,29 @@ struct FMVVMViewConversionFunctionDescription
 	TSubclassOf<UK2Node> ConversionNode;
 };
 
+/* Configuration of a WidgetBlueprint's MVVM View. */
+USTRUCT(BlueprintType)
+struct FMVVMViewConfig
+{
+	GENERATED_BODY()
+
+	/* Auto initialize the view sources when the Widget is constructed. */
+	UPROPERTY(BlueprintReadWrite, Category = "MVVM")
+	bool bInitializeSourcesOnConstruct = true;
+
+	/* Auto initialize the view bindings when the Widget is constructed. Requires bInitializeSourcesOnConstruct. */
+	UPROPERTY(BlueprintReadWrite, Category = "MVVM")
+	bool bInitializeBindingsOnConstruct = true;
+
+	/* Auto initialize the view events when the Widget is constructed. */
+	UPROPERTY(BlueprintReadWrite, Category = "MVVM")
+	bool bInitializeEventsOnConstruct = true;
+
+	/* Create the view even when there are no view bindings or events. */
+	UPROPERTY(BlueprintReadWrite, Category = "MVVM")
+	bool bCreateViewWithoutBindings = false;
+};
+
 UCLASS(BlueprintType, Hidden)
 class UMVVMToolset : public UToolsetDefinition
 {
@@ -129,4 +152,24 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
 	static TArray<FMVVMViewConversionFunctionDescription> ListConversionFunctions(UWidgetBlueprint* WidgetBlueprint);
+
+	/*
+	Returns the MVVM View configuration.
+
+	@param WidgetBlueprint - WidgetBlueprint to read configuration from.
+	@param OutConfiguration - Filled with the current view configuration on success. Untouched on failure.
+	@return True if the configuration was read.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	static bool GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, FMVVMViewConfig& OutConfiguration);
+
+	/*
+	Writes the MVVM View configuration on the WidgetBlueprint's View.
+
+	@param WidgetBlueprint - WidgetBlueprint to write configuration to.
+	@param Configuration - New view configuration.
+	@return True if configuration was applied.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	static bool SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
 };

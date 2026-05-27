@@ -2,10 +2,13 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Editor.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMTestFlags.h"
 #include "MVVMTestFixtures.h"
 #include "MVVMToolset/MVVMToolset.h"
+#include "ScopedTransaction.h"
+#include "UObject/Package.h"
 #include "WidgetBlueprint.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -402,6 +405,186 @@ void FMVVMTest_WorkingPath::Define()
 			TestEqual(TEXT("Remaining binding is IdB"), Bindings[0].BindingId, IdB);
 		}
 	});
+
+	// ---- GetWidgetViewConfig / SetWidgetViewConfig ----
+
+	It("GetWidgetViewConfig returns defaults on a fresh widget", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMViewConfig Config;
+		bool bRead = UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, Config);
+		TestTrue(TEXT("Get returned true"), bRead);
+		TestTrue(TEXT("bInitializeSourcesOnConstruct defaults to true"), Config.bInitializeSourcesOnConstruct);
+		TestTrue(TEXT("bInitializeBindingsOnConstruct defaults to true"), Config.bInitializeBindingsOnConstruct);
+		TestTrue(TEXT("bInitializeEventsOnConstruct defaults to true"), Config.bInitializeEventsOnConstruct);
+		TestFalse(TEXT("bCreateViewWithoutBindings defaults to false"), Config.bCreateViewWithoutBindings);
+	});
+
+	It("SetWidgetViewConfig returns true on a valid widget", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMViewConfig Config;
+		bool bApplied = UMVVMToolset::SetWidgetViewConfig(WidgetBlueprint, Config);
+		TestTrue(TEXT("Set returned true"), bApplied);
+	});
+
+	It("SetWidgetViewConfig round-trips all fields through GetWidgetViewConfig", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMViewConfig NewConfig;
+		NewConfig.bInitializeSourcesOnConstruct = false;
+		NewConfig.bInitializeBindingsOnConstruct = false;
+		NewConfig.bInitializeEventsOnConstruct = false;
+		NewConfig.bCreateViewWithoutBindings = true;
+
+		bool bApplied = UMVVMToolset::SetWidgetViewConfig(WidgetBlueprint, NewConfig);
+		TestTrue(TEXT("Set returned true"), bApplied);
+
+		FMVVMViewConfig ReadBack;
+		bool bRead = UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, ReadBack);
+		TestTrue(TEXT("Get returned true"), bRead);
+		TestEqual(TEXT("bInitializeSourcesOnConstruct round-trips"), ReadBack.bInitializeSourcesOnConstruct, NewConfig.bInitializeSourcesOnConstruct);
+		TestEqual(TEXT("bInitializeBindingsOnConstruct round-trips"), ReadBack.bInitializeBindingsOnConstruct, NewConfig.bInitializeBindingsOnConstruct);
+		TestEqual(TEXT("bInitializeEventsOnConstruct round-trips"), ReadBack.bInitializeEventsOnConstruct, NewConfig.bInitializeEventsOnConstruct);
+		TestEqual(TEXT("bCreateViewWithoutBindings round-trips"), ReadBack.bCreateViewWithoutBindings, NewConfig.bCreateViewWithoutBindings);
+	});
+
+	It("SetWidgetViewConfig can flip a single field independently", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMViewConfig Config;
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, Config);
+		Config.bCreateViewWithoutBindings = true;
+		UMVVMToolset::SetWidgetViewConfig(WidgetBlueprint, Config);
+
+		FMVVMViewConfig ReadBack;
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, ReadBack);
+		TestTrue(TEXT("bCreateViewWithoutBindings flipped to true"), ReadBack.bCreateViewWithoutBindings);
+		TestTrue(TEXT("Other defaults preserved (Sources)"), ReadBack.bInitializeSourcesOnConstruct);
+		TestTrue(TEXT("Other defaults preserved (Bindings)"), ReadBack.bInitializeBindingsOnConstruct);
+		TestTrue(TEXT("Other defaults preserved (Events)"), ReadBack.bInitializeEventsOnConstruct);
+	});
+
+	It("SetWidgetViewConfig persists across successive GetWidgetViewConfig calls", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMViewConfig First;
+		First.bInitializeSourcesOnConstruct = false;
+		First.bInitializeBindingsOnConstruct = false;
+		First.bInitializeEventsOnConstruct = true;
+		First.bCreateViewWithoutBindings = true;
+		UMVVMToolset::SetWidgetViewConfig(WidgetBlueprint, First);
+
+		FMVVMViewConfig ReadA;
+		FMVVMViewConfig ReadB;
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, ReadA);
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, ReadB);
+		TestEqual(TEXT("Sources stable across reads"), ReadA.bInitializeSourcesOnConstruct, ReadB.bInitializeSourcesOnConstruct);
+		TestEqual(TEXT("Bindings stable across reads"), ReadA.bInitializeBindingsOnConstruct, ReadB.bInitializeBindingsOnConstruct);
+		TestEqual(TEXT("Events stable across reads"), ReadA.bInitializeEventsOnConstruct, ReadB.bInitializeEventsOnConstruct);
+		TestEqual(TEXT("CreateWithoutBindings stable across reads"), ReadA.bCreateViewWithoutBindings, ReadB.bCreateViewWithoutBindings);
+	});
+
+	It("SetWidgetViewConfig dirties the WidgetBlueprint package", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		if (UPackage* Package = WidgetBlueprint->GetPackage())
+		{
+			Package->SetDirtyFlag(false);
+
+			FMVVMViewConfig NewConfig;
+			NewConfig.bCreateViewWithoutBindings = true;
+			UMVVMToolset::SetWidgetViewConfig(WidgetBlueprint, NewConfig);
+
+			TestTrue(TEXT("Package dirty after Set"), Package->IsDirty());
+		}
+	});
+
+	It("SetWidgetViewConfig clamps bInitializeBindingsOnConstruct when Sources is false (EditCondition)", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid Test Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMViewConfig Inconsistent;
+		Inconsistent.bInitializeSourcesOnConstruct = false;
+		Inconsistent.bInitializeBindingsOnConstruct = true;
+		UMVVMToolset::SetWidgetViewConfig(WidgetBlueprint, Inconsistent);
+
+		FMVVMViewConfig ReadBack;
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, ReadBack);
+		TestFalse(TEXT("Sources stays false"), ReadBack.bInitializeSourcesOnConstruct);
+		TestFalse(TEXT("Bindings clamped to false because Sources is false"), ReadBack.bInitializeBindingsOnConstruct);
+	});
+
+	It("SetWidgetViewConfig is undoable through the transaction system", [this]()
+	{
+		TestNotNull(TEXT("WidgetBlueprint valid"), WidgetBlueprint);
+		if (!IsValid(GEditor) || !IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [No GEditor or invalid Widget Blueprint]"));
+			return;
+		}
+
+		FMVVMViewConfig Initial;
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, Initial);
+
+		{
+			FScopedTransaction Transaction(NSLOCTEXT("MVVMToolsetTest", "SetConfig", "Set MVVM View Config"));
+			FMVVMViewConfig NewConfig = Initial;
+			NewConfig.bCreateViewWithoutBindings = !Initial.bCreateViewWithoutBindings;
+			UMVVMToolset::SetWidgetViewConfig(WidgetBlueprint, NewConfig);
+		}
+
+		FMVVMViewConfig AfterSet;
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, AfterSet);
+		TestNotEqual(TEXT("Value changed after Set"), AfterSet.bCreateViewWithoutBindings, Initial.bCreateViewWithoutBindings);
+
+		GEditor->UndoTransaction();
+
+		FMVVMViewConfig AfterUndo;
+		UMVVMToolset::GetWidgetViewConfig(WidgetBlueprint, AfterUndo);
+		TestEqual(TEXT("Undo restored bCreateViewWithoutBindings"), AfterUndo.bCreateViewWithoutBindings, Initial.bCreateViewWithoutBindings);
+	});
 }
 
 // ============================================================================
@@ -570,6 +753,24 @@ void FMVVMTest_Errors::Define()
 	{
 		bool bRemoved = UMVVMToolset::RemoveWidgetViewBinding(nullptr, FGuid::NewGuid());
 		TestFalse(TEXT("False on null widget"), bRemoved);
+	});
+
+	// ---- GetWidgetViewConfig / SetWidgetViewConfig errors ----
+
+	It("GetWidgetViewConfig with null widget returns false and leaves out-param untouched", [this]()
+	{
+		FMVVMViewConfig Config;
+		Config.bCreateViewWithoutBindings = true; // sentinel
+		bool bRead = UMVVMToolset::GetWidgetViewConfig(nullptr, Config);
+		TestFalse(TEXT("False on null widget"), bRead);
+		TestTrue(TEXT("Out-param not touched on failure"), Config.bCreateViewWithoutBindings);
+	});
+
+	It("SetWidgetViewConfig with null widget returns false", [this]()
+	{
+		FMVVMViewConfig Config;
+		bool bApplied = UMVVMToolset::SetWidgetViewConfig(nullptr, Config);
+		TestFalse(TEXT("False on null widget"), bApplied);
 	});
 }
 
