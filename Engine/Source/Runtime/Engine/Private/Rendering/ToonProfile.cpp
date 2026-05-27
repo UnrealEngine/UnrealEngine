@@ -639,10 +639,67 @@ void UToonProfile::BeginDestroy()
 		GToonProfileTextureManager.RemoveProfile(Ref);
 	});
 
+#if WITH_EDITOR
+	RemoveCurveDelegateHandle();
+#endif
+
 	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR
+
+void UToonProfile::RemoveCurveDelegateHandle()
+{
+	auto RemoveDelegateHandle = [](FCurveBinding& CurveBinding, UCurveBase* Curve)
+	{
+		if (CurveBinding.OnUpdateCurveDelegateHandle.IsValid())
+		{
+			if (CurveBinding.Curve.IsValid())
+			{
+				CurveBinding.Curve->OnUpdateCurve.Remove(CurveBinding.OnUpdateCurveDelegateHandle);
+			}
+			CurveBinding.Curve = nullptr;
+			CurveBinding.OnUpdateCurveDelegateHandle.Reset();
+		}
+	};
+
+	RemoveDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
+	RemoveDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
+	RemoveDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
+	RemoveDelegateHandle(SpecularIndirectRampCurveBinding,	Settings.SpecularIndirectRamp.ExternalCurve);
+}
+
+void UToonProfile::UpdateCurveDelegateHandle()
+{
+	RemoveCurveDelegateHandle();
+
+	auto AddDelegateHandle = [this](FCurveBinding& CurveBinding, UCurveBase* Curve)
+	{
+		if (Curve)
+		{
+			CurveBinding.Curve = Curve;
+			CurveBinding.OnUpdateCurveDelegateHandle = Curve->OnUpdateCurve.AddWeakLambda(this,
+				[this](UCurveBase* Curve, EPropertyChangeType::Type ChangeType)
+				{
+					const UToonProfile* LocalProfile = this;
+					const FToonProfileStruct& LocalSettings = LocalProfile->Settings;
+					GetRendererModule().InvalidatePathTracedOutput();
+					ENQUEUE_RENDER_COMMAND(UpdateToonProfile)(
+					[LocalSettings, LocalProfile](FRHICommandListImmediate& RHICmdList)
+					{
+						GToonProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings);
+					});
+				}
+			);
+		}
+	};
+
+	AddDelegateHandle(DiffuseRampCurveBinding,			Settings.DiffuseRamp.ExternalCurve);
+	AddDelegateHandle(SpecularRampCurveBinding,			Settings.SpecularRamp.ExternalCurve);
+	AddDelegateHandle(ShadowHatchingRampCurveBinding,	Settings.ShadowHatchingPatternDistributionRamp.ExternalCurve);
+	AddDelegateHandle(SpecularIndirectRampCurveBinding,	Settings.SpecularIndirectRamp.ExternalCurve);
+}
+
 void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -657,6 +714,14 @@ void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 		// any changes to the setting require an update of the texture
 		GToonProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings);
 	});
+
+	// We also need to register events when an external curve is updated.
+	if(PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_STRING_CHECKED(UToonProfile, Settings)
+		&& PropertyChangedEvent.Property != nullptr
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FRuntimeCurveLinearColor, ExternalCurve)) // This check works for FRuntimeCurveLinearColor and FRuntimeFloatCurve since both structure uses the same name.
+	{
+		UpdateCurveDelegateHandle();
+	}
 }
 
 bool UToonProfile::CanEditChange(const FProperty* InProperty) const
@@ -692,12 +757,25 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 }
 #endif // WITH_EDITOR
 
+void UToonProfile::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	UpdateCurveDelegateHandle();
+#endif
+}
+
 void UToonProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
 
 	// When a Toon Profile asset is duplicated/copied pasted (e.g. from the asset browser), we want the guid to be regenerated.
 	Guid = FGuid::NewGuid();
+
+#if WITH_EDITOR
+	UpdateCurveDelegateHandle();
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

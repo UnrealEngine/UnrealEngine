@@ -169,12 +169,27 @@ class UToonProfile : public UObject
 
 	//~ Begin UObject Interface
 	virtual void BeginDestroy();
+	virtual void PostLoad();
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode);
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 	//~ End UObject Interface
+
+#if WITH_EDITOR
+	struct FCurveBinding
+	{
+		FDelegateHandle OnUpdateCurveDelegateHandle;
+		TWeakObjectPtr<UCurveBase> Curve; // Keep a weak pointer to the curve to know from which curve we should remove the delegate.
+	};
+	FCurveBinding DiffuseRampCurveBinding;
+	FCurveBinding SpecularRampCurveBinding;
+	FCurveBinding ShadowHatchingRampCurveBinding;
+	FCurveBinding SpecularIndirectRampCurveBinding;
+	void RemoveCurveDelegateHandle();
+	void UpdateCurveDelegateHandle();
+#endif
 };
 
 namespace ToonProfile
