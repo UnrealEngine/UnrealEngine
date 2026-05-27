@@ -3923,13 +3923,6 @@ void USkeletalMeshComponent::ResetAnimInstanceDynamics(ETeleportType InTeleportT
 
 void USkeletalMeshComponent::NotifySkelControlBeyondLimit( USkelControlLookAt* LookAt ) {}
 
-void USkeletalMeshComponent::SkelMeshCompOnParticleSystemFinished( UParticleSystemComponent* PSC )
-{
-	PSC->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-	PSC->UnregisterComponent();
-}
-
-
 void USkeletalMeshComponent::HideBone( int32 BoneIndex, EPhysBodyOp PhysBodyOption)
 {
 	Super::HideBone(BoneIndex, PhysBodyOption);

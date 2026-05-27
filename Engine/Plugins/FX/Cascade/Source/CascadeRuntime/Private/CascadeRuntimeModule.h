@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
 
 class FCascadeRuntimeModule : public IModuleInterface
@@ -12,5 +13,9 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	//~ END IModuleInterface Impl
+
+private:
+	FDelegateHandle KillParticlesHandle;
+	FDelegateHandle UpdateParticleMemoryStatsHandle;
 };
 

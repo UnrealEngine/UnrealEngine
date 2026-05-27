@@ -3,8 +3,8 @@
 #include "Camera/CameraLensEffectInterface.h"
 
 #include "GameFramework/Actor.h"
+#include "FXSystemComponent.h"
 #include "Logging/MessageLog.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/Stack.h"
 

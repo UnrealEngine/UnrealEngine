@@ -53,6 +53,9 @@ DECLARE_DELEGATE_RetVal_FourParams(bool, FOverrideInputAxisHandler, FInputKeyEve
 DECLARE_MULTICAST_DELEGATE_SevenParams(FOnInputAxisSignature, FViewport* /*InViewport*/, int32 /*ControllerId*/, FKey /*Key*/, float /*Delta*/, float /*DeltaTime*/, int32 /*NumSamples*/, bool /*bGamepad*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInputKeySignature, const FInputKeyEventArgs& /*EventArgs*/);
 
+/** Broadcast when the "KillParticles" console command is run. Particle systems (Cascade, etc.) subscribe to handle teardown. */
+DECLARE_MULTICAST_DELEGATE(FOnKillParticlesRequested);
+
 /**
  * A game viewport (FViewport) is a high-level abstract interface for the
  * platform specific rendering, audio, and input subsystems.
@@ -77,6 +80,9 @@ public:
 	ENGINE_API UGameViewportClient(FVTableHelper& Helper);
 
 	ENGINE_API virtual ~UGameViewportClient();
+
+	/** Subscribe a handler that performs the actual particle teardown for the "KillParticles" console command. */
+	static ENGINE_API FOnKillParticlesRequested& OnKillParticlesRequested();
 
 	/** The viewport's console.   Might be null on consoles */
 	UPROPERTY()

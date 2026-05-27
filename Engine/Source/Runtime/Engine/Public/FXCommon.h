@@ -3,8 +3,20 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Delegates/DelegateCombinations.h"
 
 #include "FXCommon.generated.h"
+
+/**
+ * Engine-side delegates that FX implementations (Cascade, etc.) hook to receive engine events
+ * without forcing the Engine module to depend on those plugins.
+ */
+struct FEngineFXDelegates
+{
+	/** Broadcast each tick (under STAT macro) so FX systems can refresh particle memory stats. */
+	DECLARE_MULTICAST_DELEGATE(FOnUpdateParticleMemoryStats);
+	static ENGINE_API FOnUpdateParticleMemoryStats OnUpdateParticleMemoryStats;
+};
 
 UENUM()
 enum class EPSCPoolMethod : uint8

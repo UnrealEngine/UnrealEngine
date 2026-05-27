@@ -330,10 +330,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "SlateCore.h"
 #include "SlateBasics.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "ParticleHelper.h"
-#endif
-
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Engine/Selection.h"
 #endif

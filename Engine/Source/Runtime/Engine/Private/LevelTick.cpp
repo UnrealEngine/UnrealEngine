@@ -16,7 +16,7 @@
 #include "ProfilingDebugging/LevelStreamingProfilingSubsystem.h"
 #include "AI/NavigationSystemBase.h"
 #include "GameFramework/PlayerController.h"
-#include "ParticleHelper.h"
+#include "FXCommon.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/NetConnection.h"
 #include "SceneInterface.h"
@@ -1918,7 +1918,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	}
 
 	{
-		STAT(FParticleMemoryStatManager::UpdateStats());
+		STAT(FEngineFXDelegates::OnUpdateParticleMemoryStats.Broadcast());
 	}
 
 	// Update net and flush networking.

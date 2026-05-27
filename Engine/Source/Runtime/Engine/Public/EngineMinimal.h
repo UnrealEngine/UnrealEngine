@@ -94,8 +94,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Distributions.h"
 #include "ParticleEmitterInstances.h"
 #include "Scalability.h"
-#include "Particles/ParticleEmitter.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -113,9 +111,5 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "ParticleHelper.h"
-#endif
 
 // IWYU pragma: end_keep

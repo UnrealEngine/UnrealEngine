@@ -23,7 +23,6 @@
 #include "StateStreamDebugRenderer.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Engine/NetDriver.h"
 #include "UnrealEngine.h"
 #include "EngineUtils.h"
@@ -4335,21 +4334,18 @@ bool UGameViewportClient::HandleBugScreenshotCommand( const TCHAR* Cmd, FOutputD
 	return RequestBugScreenShot(Cmd, false);
 }
 
+FOnKillParticlesRequested& UGameViewportClient::OnKillParticlesRequested()
+{
+	static FOnKillParticlesRequested Delegate;
+	return Delegate;
+}
+
 bool UGameViewportClient::HandleKillParticlesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	// Don't kill in the Editor to avoid potential content clobbering.
 	if( !GIsEditor )
 	{
-		extern ENGINE_API bool GIsAllowingParticles;
-		// Deactivate system and kill existing particles.
-		for( TObjectIterator<UParticleSystemComponent> It; It; ++It )
-		{
-			UParticleSystemComponent* ParticleSystemComponent = *It;
-			ParticleSystemComponent->DeactivateSystem();
-			ParticleSystemComponent->KillParticlesForced();
-		}
-		// No longer initialize particles from here on out.
-		GIsAllowingParticles = false;
+		OnKillParticlesRequested().Broadcast();
 	}
 	return true;
 }

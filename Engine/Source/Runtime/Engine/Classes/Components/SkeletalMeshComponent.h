@@ -1530,12 +1530,6 @@ public:
 	 */
 	ENGINE_API UE::Anim::FCurveFilterSettings GetCurveFilterSettings(int32 InLODOverride = INDEX_NONE) const;
 	
-	/** We detach the Component once we are done playing it.
-	 *
-	 * @param	ParticleSystemComponent that finished
-	 */
-	ENGINE_API virtual void SkelMeshCompOnParticleSystemFinished( class UParticleSystemComponent* PSC );
-
 	ENGINE_API class UAnimSingleNodeInstance * GetSingleNodeInstance() const;
 	ENGINE_API bool InitializeAnimScriptInstance(bool bForceReinit = true, bool bInDeferRootNodeInitialization = false);
 

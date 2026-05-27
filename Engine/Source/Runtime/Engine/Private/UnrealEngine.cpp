@@ -5700,13 +5700,6 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	{
 		return HandleGammaCommand( Cmd, Ar );
 	}
-#if STATS
-	else if( FParse::Command( &Cmd, TEXT("DUMPPARTICLEMEM") ) )
-	{
-		return HandleDumpParticleMemCommand( Cmd, Ar );
-	}
-#endif
-
 #if WITH_DUMPGPU
 	else if (FParse::Command(&Cmd, TEXT("DUMPGPU")))
 	{
@@ -5894,14 +5887,6 @@ bool UEngine::Exec_Dev( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	{
 		return HandleSkeletalMeshReportCommand(Cmd, Ar, InWorld);
 	}
-	else if( FParse::Command( &Cmd, TEXT("PARTICLEMESHUSAGE") ) )
-	{
-		return HandleParticleMeshUsageCommand( Cmd, Ar );
-	}
-	else if( FParse::Command( &Cmd, TEXT("DUMPPARTICLECOUNTS") ) )
-	{
-		return HandleDumpParticleCountsCommand( Cmd, Ar );
-	}
 	// we can't always do an obj linkers, as cooked games have their linkers tossed out.  So we need to look at the actual packages which are loaded
 	else if( FParse::Command( &Cmd, TEXT("ListLoadedPackages") ) )
 	{
@@ -5927,10 +5912,6 @@ bool UEngine::Exec_Dev( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	{
 		return HandleContentComparisonCommand( Cmd, Ar );
 	}
-	else if (FParse::Command(&Cmd, TEXT("TOGGLEGTPSYSLOD")))
-	{
-		return HandleTogglegtPsysLODCommand( Cmd, Ar );
-	}
 	else if( FParse::Command(&Cmd,TEXT("OBJ")) )
 	{
 		return HandleObjCommand( Cmd, Ar );
@@ -5942,10 +5923,6 @@ bool UEngine::Exec_Dev( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	else if( FParse::Command(&Cmd,TEXT("DIR")) )		// DIR [path\pattern]
 	{
 		return HandleDirCommand( Cmd, Ar );
-	}
-	else if( FParse::Command(&Cmd,TEXT("TRACKPARTICLERENDERINGSTATS")) )
-	{
-		return HandleTrackParticleRenderingStatsCommand( Cmd, Ar );
 	}
 	else if ( FParse::Command(&Cmd,TEXT("DUMPALLOCS")) )
 	{
@@ -6198,14 +6175,6 @@ bool UEngine::HandleShowLogCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 	return 1;
 }
-
-#if STATS
-bool UEngine::HandleDumpParticleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	FParticleMemoryStatManager::DumpParticleMemoryStats( Ar );
-	return true;
-}
-#endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_HOT_RELOAD
 bool UEngine::HandleHotReloadCommand( const TCHAR* Cmd, FOutputDevice& Ar )
@@ -8405,298 +8374,6 @@ bool UEngine::HandleSkeletalMeshReportCommand(const TCHAR* Cmd, FOutputDevice& A
 	return true;
 }
 
-bool UEngine::HandleParticleMeshUsageCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	// Mapping from static mesh to particle systems using it.
-	TMultiMap<UStaticMesh*,UParticleSystem*> StaticMeshToParticleSystemMap;
-	// Unique array of referenced static meshes, used for sorting and index into map.
-	TArray<UStaticMesh*> UniqueReferencedMeshes;
-
-	// Iterate over all mesh modules to find and keep track of mesh to system mappings.
-	for( TObjectIterator<UParticleModuleTypeDataMesh> It; It; ++It )
-	{
-		UStaticMesh* StaticMesh = It->Mesh;
-		if( StaticMesh )
-		{
-			// Find particle system in outer chain.
-			UParticleSystem* ParticleSystem = NULL;
-			UObject* Outer = It->GetOuter();
-			while( Outer && !ParticleSystem )
-			{
-				ParticleSystem = Cast<UParticleSystem>(Outer);
-				Outer = Outer->GetOuter();
-			}
-
-			// Add unique mapping from static mesh to particle system.
-			if( ParticleSystem )
-			{
-				StaticMeshToParticleSystemMap.AddUnique( StaticMesh, ParticleSystem );
-				UniqueReferencedMeshes.AddUnique( StaticMesh );
-			}
-		}
-	}
-
-	struct FCompareUStaticMeshByResourceSize
-	{
-		FORCEINLINE bool operator()( UStaticMesh& A, UStaticMesh& B ) const
-		{
-			const SIZE_T ResourceSizeA = A.GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
-			const SIZE_T ResourceSizeB = B.GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
-			return ResourceSizeB < ResourceSizeA;
-		}
-	};
-
-	// Sort by resource size.
-	UniqueReferencedMeshes.Sort( FCompareUStaticMeshByResourceSize() );
-
-	// Calculate total size for summary.
-	int32 TotalSize = 0;
-	for( int32 StaticMeshIndex=0; StaticMeshIndex<UniqueReferencedMeshes.Num(); StaticMeshIndex++ )
-	{
-		UStaticMesh* StaticMesh	= UniqueReferencedMeshes[StaticMeshIndex];
-		const SIZE_T StaticMeshResourceSize = StaticMesh->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
-		TotalSize += StaticMeshResourceSize;
-	}
-
-	// Log sorted summary.
-	Ar.Logf(TEXT("%5i KByte of static meshes referenced by particle systems:"),TotalSize / 1024);
-	for( int32 StaticMeshIndex=0; StaticMeshIndex<UniqueReferencedMeshes.Num(); StaticMeshIndex++ )
-	{
-		UStaticMesh* StaticMesh	= UniqueReferencedMeshes[StaticMeshIndex];
-
-		// Find all particle systems using this static mesh.
-		TArray<UParticleSystem*> ParticleSystems;
-		StaticMeshToParticleSystemMap.MultiFind( StaticMesh, ParticleSystems );
-
-		const SIZE_T StaticMeshResourceSize = StaticMesh->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
-
-		// Log meshes including resource size and referencing particle systems.
-		Ar.Logf(TEXT("%5i KByte  %s"), StaticMeshResourceSize / 1024, *StaticMesh->GetFullName());
-		for( int32 ParticleSystemIndex=0; ParticleSystemIndex<ParticleSystems.Num(); ParticleSystemIndex++ )
-		{
-			UParticleSystem* ParticleSystem = ParticleSystems[ParticleSystemIndex];
-			Ar.Logf(TEXT("             %s"),*ParticleSystem->GetFullName());
-		}
-	}
-
-	return true;
-}
-
-class ParticleSystemUsage
-{
-public:
-	UParticleSystem* Template;
-	int32	Count;
-	int32	ActiveTotal;
-	int32	MaxActiveTotal;
-	// Reported whether the emitters are instanced or not...
-	int32	StoredMaxActiveTotal;
-
-	TArray<int32>		EmitterActiveTotal;
-	TArray<int32>		EmitterMaxActiveTotal;
-	// Reported whether the emitters are instanced or not...
-	TArray<int32>		EmitterStoredMaxActiveTotal;
-
-	ParticleSystemUsage() :
-		Template(NULL),
-		Count(0),
-		ActiveTotal(0),
-		MaxActiveTotal(0),
-		StoredMaxActiveTotal(0)
-	{
-	}
-
-	~ParticleSystemUsage()
-	{
-	}
-};
-
-bool UEngine::HandleDumpParticleCountsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	TMap<UParticleSystem*, ParticleSystemUsage> UsageMap;
-
-	bool bTrackUsage = FParse::Command(&Cmd, TEXT("USAGE"));
-	bool bTrackUsageOnly = FParse::Command(&Cmd, TEXT("USAGEONLY"));
-	for( TObjectIterator<UObject> It; It; ++It )
-	{
-		UParticleSystemComponent* PSysComp = Cast<UParticleSystemComponent>(*It);
-		if (PSysComp)
-		{
-			ParticleSystemUsage* Usage = NULL;
-
-			if (bTrackUsageOnly == false)
-			{
-				Ar.Logf( TEXT("ParticleSystemComponent %s"), *(PSysComp->GetName()));
-			}
-
-			UParticleSystem* PSysTemplate = PSysComp->Template;
-			if (PSysTemplate != NULL)
-			{
-				if (bTrackUsage || bTrackUsageOnly)
-				{
-					ParticleSystemUsage* pUsage = UsageMap.Find(PSysTemplate);
-					if (pUsage == NULL)
-					{
-						ParticleSystemUsage TempUsage;
-						TempUsage.Template = PSysTemplate;
-						TempUsage.Count = 1;
-
-						UsageMap.Add(PSysTemplate, TempUsage);
-						Usage = UsageMap.Find(PSysTemplate);
-						check(Usage);
-					}					
-					else
-					{
-						Usage = pUsage;
-						Usage->Count++;
-					}
-				}
-				if (bTrackUsageOnly == false)
-				{
-					Ar.Logf( TEXT("\tTemplate         : %s"), *(PSysTemplate->GetPathName()));
-				}
-			}
-			else
-			{
-				if (bTrackUsageOnly == false)
-				{
-					Ar.Logf( TEXT("\tTemplate         : %s"), TEXT("NULL"));
-				}
-			}
-
-			// Dump each emitter
-			int32 TotalActiveCount = 0;
-			if (bTrackUsageOnly == false)
-			{
-				Ar.Logf( TEXT("\tEmitterCount     : %d"), PSysComp->EmitterInstances.Num());
-			}
-
-			if (PSysComp->EmitterInstances.Num() > 0)
-			{
-				for (int32 EmitterIndex = 0; EmitterIndex < PSysComp->EmitterInstances.Num(); EmitterIndex++)
-				{
-					FParticleEmitterInstance* EmitInst = PSysComp->EmitterInstances[EmitterIndex];
-					if (EmitInst)
-					{
-						UParticleLODLevel* LODLevel = EmitInst->SpriteTemplate ? ToRawPtr(EmitInst->SpriteTemplate->LODLevels[0]) : NULL;
-						if (bTrackUsageOnly == false)
-						{
-							Ar.Logf( TEXT("\t\tEmitter %2d:\tActive = %4d\tMaxActive = %4d"), 
-								EmitterIndex, EmitInst->ActiveParticles, EmitInst->MaxActiveParticles);
-						}
-						TotalActiveCount += EmitInst->MaxActiveParticles;
-						if (bTrackUsage || bTrackUsageOnly)
-						{
-							check(Usage);
-							Usage->ActiveTotal += EmitInst->ActiveParticles;
-							Usage->MaxActiveTotal += EmitInst->MaxActiveParticles;
-							Usage->StoredMaxActiveTotal += EmitInst->MaxActiveParticles;
-							if (Usage->EmitterActiveTotal.Num() <= EmitterIndex)
-							{
-								int32 CheckIndex;
-								CheckIndex = Usage->EmitterActiveTotal.AddZeroed(1);
-								check(CheckIndex == EmitterIndex);
-								CheckIndex = Usage->EmitterMaxActiveTotal.AddZeroed(1);
-								check(CheckIndex == EmitterIndex);
-								CheckIndex = Usage->EmitterStoredMaxActiveTotal.AddZeroed(1);
-								check(CheckIndex == EmitterIndex);
-							}
-							Usage->EmitterActiveTotal[EmitterIndex] = Usage->EmitterActiveTotal[EmitterIndex] + EmitInst->ActiveParticles;
-							Usage->EmitterMaxActiveTotal[EmitterIndex] = Usage->EmitterMaxActiveTotal[EmitterIndex] + EmitInst->MaxActiveParticles;
-							Usage->EmitterStoredMaxActiveTotal[EmitterIndex] = Usage->EmitterStoredMaxActiveTotal[EmitterIndex] + EmitInst->MaxActiveParticles;
-						}
-					}
-					else
-					{
-						if (bTrackUsageOnly == false)
-						{
-							Ar.Logf( TEXT("\t\tEmitter %2d:\tActive = %4d\tMaxActive = %4d"), EmitterIndex, 0, 0);
-						}
-					}
-				}
-			}
-			else
-				if (PSysTemplate != NULL)
-				{
-					for (int32 EmitterIndex = 0; EmitterIndex < PSysTemplate->Emitters.Num(); EmitterIndex++)
-					{
-						UParticleEmitter* Emitter = PSysTemplate->Emitters[EmitterIndex];
-						if (Emitter)
-						{
-							int32 MaxActive = 0;
-
-							for (int32 LODIndex = 0; LODIndex < Emitter->LODLevels.Num(); LODIndex++)
-							{
-								UParticleLODLevel* LODLevel = Emitter->LODLevels[LODIndex];
-								if (LODLevel)
-								{
-									if (LODLevel->PeakActiveParticles > MaxActive)
-									{
-										MaxActive = LODLevel->PeakActiveParticles;
-									}
-								}
-							}
-
-							if (bTrackUsage || bTrackUsageOnly)
-							{
-								check(Usage);
-								Usage->StoredMaxActiveTotal += MaxActive;
-								if (Usage->EmitterStoredMaxActiveTotal.Num() <= EmitterIndex)
-								{
-									int32 CheckIndex;
-									CheckIndex = Usage->EmitterActiveTotal.AddZeroed(1);
-									check(CheckIndex == EmitterIndex);
-									CheckIndex = Usage->EmitterMaxActiveTotal.AddZeroed(1);
-									check(CheckIndex == EmitterIndex);
-									CheckIndex = Usage->EmitterStoredMaxActiveTotal.AddZeroed(1);
-									check(CheckIndex == EmitterIndex);
-								}
-								// Don't update the non-stored entries...
-								Usage->EmitterStoredMaxActiveTotal[EmitterIndex] = Usage->EmitterStoredMaxActiveTotal[EmitterIndex] + MaxActive;
-							}
-						}
-					}
-				}
-			if (bTrackUsageOnly == false)
-			{
-				Ar.Logf( TEXT("\tTotalActiveCount : %d"), TotalActiveCount);
-			}
-		}
-	}
-
-	if (bTrackUsage || bTrackUsageOnly)
-	{
-		Ar.Logf( TEXT("PARTICLE USAGE DUMP:"));
-		for (TMap<UParticleSystem*, ParticleSystemUsage>::TIterator It(UsageMap); It; ++It)
-		{
-			ParticleSystemUsage& Usage = It.Value();
-			UParticleSystem* Template = Usage.Template;
-			check(Template);
-
-			Ar.Logf( TEXT("\tParticleSystem..%s"), *(Usage.Template->GetPathName()));
-			Ar.Logf( TEXT("\t\tCount.....................%d"), Usage.Count);
-			Ar.Logf( TEXT("\t\tActiveTotal...............%5d"), Usage.ActiveTotal);
-			Ar.Logf( TEXT("\t\tMaxActiveTotal............%5d (%4d per instance)"), Usage.MaxActiveTotal, (Usage.MaxActiveTotal / Usage.Count));
-			Ar.Logf( TEXT("\t\tPotentialMaxActiveTotal...%5d (%4d per instance)"), Usage.StoredMaxActiveTotal, (Usage.StoredMaxActiveTotal / Usage.Count));
-			Ar.Logf( TEXT("\t\tEmitters..................%d"), Usage.EmitterActiveTotal.Num());
-			check(Usage.EmitterActiveTotal.Num() == Usage.EmitterMaxActiveTotal.Num());
-			for (int32 EmitterIndex = 0; EmitterIndex < Usage.EmitterActiveTotal.Num(); EmitterIndex++)
-			{
-				int32 EActiveTotal = Usage.EmitterActiveTotal[EmitterIndex];
-				int32 EMaxActiveTotal = Usage.EmitterMaxActiveTotal[EmitterIndex];
-				int32 EStoredMaxActiveTotal = Usage.EmitterStoredMaxActiveTotal[EmitterIndex];
-				Ar.Logf( TEXT("\t\t\tEmitter %2d - AT = %5d, MT = %5d (%4d per emitter), Potential MT = %5d (%4d per emitter)"),
-					EmitterIndex, EActiveTotal,
-					EMaxActiveTotal, (EMaxActiveTotal / Usage.Count),
-					EStoredMaxActiveTotal, (EStoredMaxActiveTotal / Usage.Count)
-				);
-			}
-		}
-	}
-	return true;
-}
-
-
 bool UEngine::HandleListLoadedPackagesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
@@ -8962,15 +8639,6 @@ bool UEngine::HandleContentComparisonCommand( const TCHAR* Cmd, FOutputDevice& A
 		FContentComparisonHelper ContentComparisonHelper;
 		ContentComparisonHelper.CompareClasses(BaseClassName, BaseClassesToIgnore, Depth);
 	}
-	return true;
-}
-
-bool UEngine::HandleTogglegtPsysLODCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	extern bool GbEnableGameThreadLODCalculation;
-	GbEnableGameThreadLODCalculation = !GbEnableGameThreadLODCalculation;
-	UE_LOG(LogEngine, Warning, TEXT("Particle LOD determination is now on the %s thread!"),
-		GbEnableGameThreadLODCalculation ? TEXT("GAME") : TEXT("RENDER"));
 	return true;
 }
 
@@ -10572,40 +10240,6 @@ bool UEngine::HandleDirCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 
 	return true;
-}
-
-bool UEngine::HandleTrackParticleRenderingStatsCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	extern float GTimeBetweenParticleRenderStatCaptures;
-	extern float GMinParticleDrawTimeToTrack;
-	FString FlagStr(FParse::Token(Cmd, 0));
-	if (FlagStr.Len() > 0)
-	{
-		GTimeBetweenParticleRenderStatCaptures = FCString::Atof(*FlagStr);
-	}
-
-	FString FlagStr2(FParse::Token(Cmd, 0));
-	if (FlagStr2.Len() > 0)
-	{
-		GMinParticleDrawTimeToTrack = FCString::Atof(*FlagStr2);
-	}
-
-	extern bool GTrackParticleRenderingStats;
-	GTrackParticleRenderingStats = !GTrackParticleRenderingStats;
-	if (GTrackParticleRenderingStats)
-	{
-		if (GetCachedScalabilityCVars().DetailMode >= DM_High)
-		{
-			Ar.Logf(TEXT("Currently in at least high detail mode, note that particle stats will only be captured in medium or low detail modes (eg splitscreen)."));
-		}
-		Ar.Logf(TEXT("Enabled particle render stat tracking with %.1fs between captures, min tracked time of %.4fs, use DUMPPARTICLERENDERINGSTATS to save results."),
-			GTimeBetweenParticleRenderStatCaptures, GMinParticleDrawTimeToTrack);
-	}
-	else
-	{
-		Ar.Logf(TEXT("Disabled particle render stat tracking."));
-	}
-	return 1;
 }
 
 bool UEngine::HandleDumpAllocatorStats( const TCHAR* Cmd, FOutputDevice& Ar )

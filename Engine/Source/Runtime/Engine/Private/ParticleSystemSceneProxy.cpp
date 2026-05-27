@@ -28,7 +28,7 @@ DECLARE_CYCLE_STAT(TEXT("ParticleSystemSceneProxy GetMeshElements RT"), STAT_FPa
  * Whether to track particle rendering stats.  
  * Enable with the TRACKPARTICLERENDERINGSTATS command. 
  */
-bool GTrackParticleRenderingStats = false;
+ENGINE_API bool GTrackParticleRenderingStats = false;
 
 /** Whether to do LOD calculation on GameThread in game */
 extern bool GbEnableGameThreadLODCalculation;

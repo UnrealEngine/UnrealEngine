@@ -16,7 +16,7 @@
 #include "Misc/Paths.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Logging/LogScopedVerbosityOverride.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXSystemComponent.h"
 #include "StateStreamManager.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/ScopedSlowTask.h"

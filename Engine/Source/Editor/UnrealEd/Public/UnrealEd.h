@@ -302,8 +302,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "PhysicsManipulationMode.h"
 #include "PhysicsAssetUtils.h"
 
-#include "ParticleDefinitions.h"
-
 #include "Dialogs/Dialogs.h"
 #include "Viewports.h"
 

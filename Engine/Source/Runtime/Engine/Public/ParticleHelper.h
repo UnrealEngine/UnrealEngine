@@ -2329,12 +2329,12 @@ public:
 
 	static void ResetParticleMemoryMaxValues();
 
-	static void DumpParticleMemoryStats(FOutputDevice& Ar);
+	static ENGINE_API void DumpParticleMemoryStats(FOutputDevice& Ar);
 
 	/**
 	 *	Update the stats for all particle system components
 	 */
-	static void UpdateStats();
+	static ENGINE_API void UpdateStats();
 };
 
 #endif

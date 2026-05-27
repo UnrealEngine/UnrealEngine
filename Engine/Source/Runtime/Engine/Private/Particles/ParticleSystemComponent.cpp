@@ -126,7 +126,7 @@ FAutoConsoleVariableRef CVarFXSkipZeroDeltaTime(
 ENGINE_API bool GIsAllowingParticles = true;
 
 /** Whether to calculate LOD on the GameThread in-game. */
-bool GbEnableGameThreadLODCalculation = true;
+ENGINE_API bool GbEnableGameThreadLODCalculation = true;
 
 namespace CascadeLocal
 {

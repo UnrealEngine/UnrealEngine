@@ -88,10 +88,10 @@ static FAutoConsoleVariableRef CVarFXAllowParticleMeshLODs(
 );
 
 /** Seconds between stat captures. */
-float GTimeBetweenParticleRenderStatCaptures = 5.0f;
+ENGINE_API float GTimeBetweenParticleRenderStatCaptures = 5.0f;
 
 /** Minimum render time for a single DrawDynamicElements call that should be recorded. */
-float GMinParticleDrawTimeToTrack = .0001f;
+ENGINE_API float GMinParticleDrawTimeToTrack = .0001f;
 
 ///////////////////////////////////////////////////////////////////////////////
 
