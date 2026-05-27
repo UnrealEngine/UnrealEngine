@@ -3754,6 +3754,9 @@ FMaterialShaderMap::FMaterialShaderMap() :
 #if WITH_ODSC
 	, bIsFromODSC(false)
 #endif
+#if WITH_EDITOR
+	, bIsFromMaterialStats(false)
+#endif
 {
 	checkSlow(IsInGameThread() || IsAsyncLoading());
 #if ALLOW_SHADERMAP_DEBUG_DATA
