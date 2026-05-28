@@ -109549,29 +109549,6 @@
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/Uba.slnf" Hash="2a1f46082b983eac1cf9d2d02fc35d84022c4917" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/Uba_Linux.slnf" Hash="ec5ae07e331b01094b1b81bee85e34955c68f7fb" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/Private/Mac/UbaTest.entitlements" Hash="1b5fc59226423cca5c779aefa1c3c3a6096b6dca" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper.xcodeproj/project.pbxproj" Hash="322a2980861487d3a2088a302bd78ea69a7d6abb" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper.xcodeproj/project.xcworkspace/contents.xcworkspacedata" Hash="84243848f54b0c5983e1ed26defb41d262ce1354" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_128x128.png" Hash="4c5a940704cd405d4d0c35f8e799114e3b7fb103" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" Hash="c1a1e104474be5ab29d81ea3176d3ed1a0b3b294" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_16x16.png" Hash="762400cb18601b319320d97c2768a89f3a29f700" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_16x16@2x.png" Hash="59e4345dbc11c8470a20cb5b9d1e7aaec10a8f6b" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" Hash="54e65938a0860380e113282e51d73c63602991e0" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_256x256@2x.png" Hash="3cffa7bb6f1770f3fd7d65e64edd69eed54fda69" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_32x32.png" Hash="9e68408a04f692607c4501c4c3cba4e3847e8755" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_32x32@2x.png" Hash="47b1404b2871eade8d5326f36926face14ad63a7" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" Hash="ad02f2b2a889bcf6d14ab0dd96bac7268b5f0115" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png" Hash="4d4c61a6ceadf3c6831e112801978ca78293c9d4" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_128x128.png" Hash="868aefdb0036ef0c8d44311046bbeb9190e42fbe" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_128x128@2x.png" Hash="542323b29f7b519f505e05ccca4cc1869a4ceb9c" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_16x16.png" Hash="274656f6f3ddf44eb81d7ec2abfeaa5e0ea1527f" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_16x16@2x.png" Hash="2cb25ab415918ce088a4c7146ad11faf42218d8a" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_256x256.png" Hash="e50e98a35aa07d0d02fea83a839e438a0e1f0029" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_256x256@2x.png" Hash="201fd343ddec4961a2bbcec68e616d79d322dd29" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_32x32.png" Hash="01372bbd47439ccb48b7d240ac83e6aef2e473e1" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_32x32@2x.png" Hash="38d0afc040266c59532adbbcd9c14e7e06cbc680" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_512x512.png" Hash="92bfdb05400b4f910472a6a5d90adc74bc371c6a" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/Assets.xcassets/UProject.iconset/icon_512x512@2x.png" Hash="da6ebd71278cab8a68ace4aae15996301f89506e" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaAgentHelperMac/UbaAgentHelper/UbaAgentHelper.entitlements" Hash="bcefe0558555914d731c16b1778c49e77fe06b99" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaExampleConfig.toml" Hash="2c75ec892a7796173d001b0ce1f95195d5cf6efe" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Mac/Info.Template.plist" Hash="f3f9b659c9076ca46b64b7f3e212378906ba0626" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico" Hash="4bc9051c732a3e0a6a6e3543f78976e0fc06f254" />
@@ -151923,7 +151900,6 @@
     <Blob Hash="3226b2055b0dd65740f3b8820f22af5174953775" Size="17260" PackHash="8cc5b39c9219e8da7939fa75466c51e221ab46f8" PackOffset="644713" />
     <Blob Hash="32271c277d17b52aa59800e561421a7d697dc98a" Size="7004" PackHash="fac1bb7fd59f40bf15c28123d8d3bc17f63eb28a" PackOffset="1785450" />
     <Blob Hash="3227d2ca3e83a1b92f9f4e0667eee1f65b0828cf" Size="5561744" PackHash="a2eb8b44a4a4b2a79a4ad3dc5dc858311d937d05" PackOffset="8" />
-    <Blob Hash="322a2980861487d3a2088a302bd78ea69a7d6abb" Size="16902" PackHash="85c6bcf1d8d2960d8bf5a146a737fa79f10473f9" PackOffset="8" />
     <Blob Hash="322bb9036a7c7b6909202f3b144db4f72ffa576b" Size="9321" PackHash="dcc080e8b9655a0eb2ecf21c0382690460314486" PackOffset="2065788" />
     <Blob Hash="322bf203b5fb8523e5fe3b52ca997e7223b114b2" Size="1424" PackHash="38c99b4e7e804c04a16b7b2e67499fc8a7fbd22c" PackOffset="14938" />
     <Blob Hash="322c0a45a2c0800ebc79666c56909f1f59f15ab4" Size="2993452" PackHash="76b37a054fa7c87197b0a7b471285c2f2687df9a" PackOffset="8" />
