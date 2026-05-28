@@ -28,6 +28,7 @@ namespace UE::Editor::DataStorage
 			, _Padding(FMargin(0.f, 4.f))
 			, _ItemHeight()
 			, _ShowWires(false)
+			, _GenerateToolTip(false)
 		{}
 
 		/** The list item for this row */
@@ -47,7 +48,12 @@ namespace UE::Editor::DataStorage
 
 		/** Whether to draw when showing hierarchies */
 		SLATE_ARGUMENT( bool, ShowWires )
-			
+
+		/** When true, each row builds an SRowToolTip bound to its data Item and tags every cell widget row with FTedsTableViewerHasTooltipTag.
+			Slate resolves tooltips per hover: a cell's own SetToolTip wins when hovering that cell, the row tooltip shows when hovering uncovered row space. 
+			Cell widget factories can opt out of installing their own tooltip by checking FTedsTableViewerHasTooltipTag on their widget row. */
+		SLATE_ARGUMENT( bool, GenerateToolTip )
+
 		SLATE_END_ARGS()
 		
 		/** Construct function for this widget */
@@ -78,6 +84,7 @@ namespace UE::Editor::DataStorage
 		TWeakPtr<const ITableViewer> WeakTableViewer;
 		TableViewerItemPtr Item;
 		bool bShowWires = false;
+		bool bHasRowToolTip = false;
 	};
 
 	/** Widget that represents a row in the hierarchy viewers. Generates widgets for each column and adds an expander arrow to the very first column. */

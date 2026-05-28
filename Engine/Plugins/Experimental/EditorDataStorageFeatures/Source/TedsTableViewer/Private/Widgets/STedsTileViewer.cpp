@@ -25,6 +25,7 @@ namespace UE::Editor::DataStorage
 		Columns = InArgs._Columns;
 		TableRowStyle = InArgs._TileStyle;
 		TilePadding = InArgs._TilePadding;
+		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
 
 		// Use the default purpose if the user didn't specify any
 		// TODO: Have a better "default" widget for tiles instead of the default cell widget purpose
@@ -207,7 +208,8 @@ namespace UE::Editor::DataStorage
 	                                                      const TSharedRef<STableViewBase>& OwnerTable) const
 	{
 		TSharedPtr<SWidget> RowWidget = SNullWidget::NullWidget;
-		
+		const bool bHasRowToolTip = bGenerateRowToolTip && InItem.RowHandle != InvalidRowHandle;
+
 		if (TSharedPtr<FTedsTableViewerColumn> Column = Model->GetColumn("TileView"))
 		{
 			RowWidget = Column->ConstructRowWidget(InItem,
@@ -217,16 +219,28 @@ namespace UE::Editor::DataStorage
 					DataStorage.SetParentRow(WidgetHierarchy, WidgetRow, GetWidgetRowHandle());
 					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle)) });
 					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle)) });
+
+					if (bHasRowToolTip)
+					{
+						TableViewerUtils::MarkAsHasRowTooltip(DataStorage, WidgetRow);
+					}
 				});
 		}
 
-		return SNew(STableRow<TableViewerItemPtr>, OwnerTable)
+		TSharedRef<STableRow<TableViewerItemPtr>> TableRow = SNew(STableRow<TableViewerItemPtr>, OwnerTable)
 			.Padding(TilePadding)
 			.Style(TableRowStyle)
 			.Cursor(bAllowDragging ? EMouseCursor::GrabHand : EMouseCursor::Default)
 			[
 				RowWidget.ToSharedRef()
 			];
+
+		if (bHasRowToolTip)
+		{
+			TableViewerUtils::AssignRowToolTip(TableRow, InItem.RowHandle);
+		}
+
+		return TableRow;
 	}
 
 	bool STedsTileViewer::IsItemVisible(TableViewerItemPtr InItem) const

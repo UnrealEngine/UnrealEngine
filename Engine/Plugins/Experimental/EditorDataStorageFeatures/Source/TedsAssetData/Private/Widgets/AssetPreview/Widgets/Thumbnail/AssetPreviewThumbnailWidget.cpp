@@ -7,6 +7,8 @@
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -103,6 +105,9 @@ TSharedPtr<SWidget> FAssetPreviewThumbnailWidgetConstructor::CreateWidget(UE::Ed
 			// Set this as the parent so that it will use the EditMode and Size of this TEDS widget
 			DataStorage->AddColumn(ThumbnailWidgetRowHandle, FTableRowParentColumn{ .Parent = WidgetRow });
 
+			// Suppress the inner thumbnail's own tooltip; AssetPreview installs SRowToolTip on its outer container.
+			TableViewerUtils::MarkAsHasRowTooltip(*DataStorage, ThumbnailWidgetRowHandle);
+
 			ThumbnailWidget = DataStorageUi->ConstructWidget(ThumbnailWidgetRowHandle, *OutThumbnailWidgetConstructorPtr, ThumbnailMetaView);
 		}
 	}
@@ -112,16 +117,10 @@ TSharedPtr<SWidget> FAssetPreviewThumbnailWidgetConstructor::CreateWidget(UE::Ed
 		ThumbnailWidget = SNullWidget::NullWidget;
 	}
 
-	// If the widget creating this is interested in the ThumbnailTooltip it has to add the column itself to avoid adding them if not used
-	if (FLocalWidgetTooltipColumn_Experimental* WidgetTooltipColumn = DataStorage->GetColumn<FLocalWidgetTooltipColumn_Experimental>(WidgetRow))
-	{
-		WidgetTooltipColumn->Tooltip = ThumbnailWidget->GetToolTip();
-	}
-
 	// For assets, grab the color from the asset definition
 	if (bIsAsset)
 	{
-		return SNew(SBox)
+		TSharedRef<SBox> OuterBox = SNew(SBox)
 			[
 				SNew(SOverlay)
 
@@ -175,6 +174,9 @@ TSharedPtr<SWidget> FAssetPreviewThumbnailWidgetConstructor::CreateWidget(UE::Ed
 					]
 				]
 			];
+
+		TableViewerUtils::AssignRowToolTip(OuterBox, TargetRow);
+		return OuterBox;
 	}
 
 	return ThumbnailWidget;
@@ -186,8 +188,7 @@ TConstArrayView<const UScriptStruct*> FAssetPreviewThumbnailWidgetConstructor::G
 
 	static const TTypedElementColumnTypeList<
 		FSizeValueColumn_Experimental,
-		FThumbnailEditModeColumn_Experimental,
-		FLocalWidgetTooltipColumn_Experimental> Columns;
+		FThumbnailEditModeColumn_Experimental> Columns;
 
 	return Columns;
 }

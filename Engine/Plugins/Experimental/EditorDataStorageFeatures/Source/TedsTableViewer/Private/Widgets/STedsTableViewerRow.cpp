@@ -34,7 +34,14 @@ namespace UE::Editor::DataStorage
 		.OnDragLeave(this, &STedsTableViewerRow::HandleOnDragLeave)
 		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
 
+		bHasRowToolTip = InArgs._GenerateToolTip && Item != InvalidRowHandle;
+
 		SMultiColumnTableRow<TableViewerItemPtr>::Construct(Args, MoveTemp(OwnerTableView));
+
+		if (bHasRowToolTip)
+		{
+			TableViewerUtils::AssignRowToolTip(SharedThis(this), Item);
+		}
 	}
 
 	TSharedRef<SWidget> STedsTableViewerRow::GenerateWidgetForColumn(const FName& ColumnName)
@@ -70,6 +77,11 @@ namespace UE::Editor::DataStorage
 		// Currently only this column is needed (not FExternalWidgetExclusiveSelectionColumn) since the double-click action will automatically
 		// deselect all and select only the desired row. 
 		InStorage.AddColumn(InUIRowHandle, FExternalWidgetSelectionColumn { .IsSelected = MakeShared<FIsSelected>(FIsSelected::CreateSP(this, &STedsTableViewerRow::IsSelected))});
+
+		if (bHasRowToolTip)
+		{
+			TableViewerUtils::MarkAsHasRowTooltip(InStorage, InUIRowHandle);
+		}
 	}
 
 	FOptionalSize STedsTableViewerRow::GetCurrentItemHeight() const

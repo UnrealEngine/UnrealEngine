@@ -5,6 +5,9 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
+#include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetLabelWidget)
@@ -35,31 +38,38 @@ TSharedPtr<SWidget> FAssetLabelWidgetConstructor::CreateWidget(UE::Editor::DataS
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
-	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
+	using namespace UE::Editor::DataStorage;
 
-	TAttribute<FText> AssetName;
+	FAttributeBinder Binder(TargetRow, DataStorage);
 
-	if (const FAssetNameColumn* AssetNameColumn = DataStorage->GetColumn<FAssetNameColumn>(TargetRow))
+	TAttribute<FText> AssetName = Binder.BindData(
+		&FAssetNameColumn::Name,
+		[](const FName& InName) -> FText
+		{
+			return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
+		});
+
+	TSharedRef<STextBlock> TextBlock = SNew(STextBlock)
+				.Text(AssetName)
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis);
+
+	if (!DataStorage->HasColumns<FTedsTableViewerHasTooltipTag>(WidgetRow))
 	{
-		const FString AssetNameString = TedsAssetDataHelper::RemoveSlashFromStart(AssetNameColumn->Name.ToString());
-		AssetName = FText::FromString(AssetNameString);
+		TextBlock->SetToolTipText(Binder.BindTextFormat(
+							LOCTEXT("AssetLabelTooltip",
+								"{Name}\n\nVirtual path: {VirtualPath}\n  Asset path: {AssetPath}\n  Verse path: {VersePath}"))
+							.Arg(TEXT("Name"), &FAssetNameColumn::Name)
+							.Arg(TEXT("VirtualPath"), &FVirtualPathColumn_Experimental::VirtualPath, LOCTEXT("PathNotSet", "<not set>"))
+							.Arg(TEXT("AssetPath"), &FAssetPathColumn_Experimental::Path, LOCTEXT("PathNotSet", "<not set>"))
+							.Arg(TEXT("VersePath"), &FVersePathColumn::VersePath,
+								[](const UE::Core::FVersePath& Path)
+								{
+									return FText::FromStringView(Path.AsStringView());
+								},
+								LOCTEXT("PathNotSet", "<not set>")));
 	}
 
-	return SNew(STextBlock)
-				.Text(AssetName)
-				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
-				.ToolTipText(Binder.BindTextFormat(
-								LOCTEXT("AssetLabelTooltip", 
-									"{Name}\n\nVirtual path: {VirtualPath}\n  Asset path: {AssetPath}\n  Verse path: {VersePath}"))
-								.Arg(TEXT("Name"), &FAssetNameColumn::Name)
-								.Arg(TEXT("VirtualPath"), &FVirtualPathColumn_Experimental::VirtualPath, LOCTEXT("PathNotSet", "<not set>"))
-								.Arg(TEXT("AssetPath"), &FAssetPathColumn_Experimental::Path, LOCTEXT("PathNotSet", "<not set>"))
-								.Arg(TEXT("VersePath"), &FVersePathColumn::VersePath, 
-									[](const UE::Core::FVersePath& Path) 
-									{
-										return FText::FromStringView(Path.AsStringView());
-									}, 
-									LOCTEXT("PathNotSet", "<not set>")));
+	return TextBlock;
 }
 
 #undef LOCTEXT_NAMESPACE

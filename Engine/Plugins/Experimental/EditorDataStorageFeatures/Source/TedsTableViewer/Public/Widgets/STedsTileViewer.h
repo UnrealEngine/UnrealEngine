@@ -40,6 +40,7 @@ namespace UE::Editor::DataStorage
 			, _TilePadding(FMargin(0.f))
 			, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
 			, _ShowHiddenRows(false)
+			, _GenerateRowToolTip(false)
 		{
 			
 		}
@@ -76,6 +77,11 @@ namespace UE::Editor::DataStorage
 
 		// If true, rows tagged with FHideRowFromUITag will still be displayed
 		SLATE_ARGUMENT( bool, ShowHiddenRows )
+
+		/** When true, each tile builds an SRowToolTip bound to its data Item and tags the tile widget row with FTedsTableViewerHasTooltipTag.
+			Slate resolves tooltips per hover: a cell's own SetToolTip wins when hovering that cell, the row tooltip shows when hovering uncovered tile space.
+			Cell widget factories can opt out of installing their own tooltip by checking FTedsTableViewerHasTooltipTag on their widget row. */
+		SLATE_ARGUMENT( bool, GenerateRowToolTip )
 
 		SLATE_END_ARGS()
 
@@ -157,5 +163,8 @@ namespace UE::Editor::DataStorage
 
 		// Padding between each tile
 		FMargin TilePadding;
+
+		// When true, MakeTileWidget builds an SRowToolTip on each tile and tags the tile widget row with FTedsTableViewerHasTooltipTag.
+		bool bGenerateRowToolTip = false;
 	};
 }

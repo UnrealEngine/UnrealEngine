@@ -84,16 +84,6 @@ struct FFontStyleColumn_Experimental : public FEditorDataStorageColumn
 	FSlateFontInfo FontInfo;
 };
 
-/**
- * Column added to a widget row to allow systems to store the widget tooltip
- */
-USTRUCT(meta = (DisplayName = "Widget Tooltip"))
-struct FLocalWidgetTooltipColumn_Experimental : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-	TSharedPtr<class IToolTip> Tooltip;
-};
-
 DECLARE_DELEGATE_RetVal(const FSlateBrush*, FOnGetWidgetSlateBrush)
 /**
  * Column added to a widget row to allow systems to provide an external brush callback for the widget

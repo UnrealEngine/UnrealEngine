@@ -19,6 +19,7 @@ namespace UE::Editor::DataStorage
 
 struct FTypedElementWidgetConstructor;
 struct FSlateBrush;
+class SWidget;
 
 // Util library for functions shared by the Teds Table Viewer and the Teds Outliner
 namespace UE::Editor::DataStorage::TableViewerUtils
@@ -67,8 +68,17 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 	// Initializes all rows on a TableViewer for a QueryStack
 	TEDSTABLEVIEWER_API void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items,
-		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier, 
+		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier,
 		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags = false);
+
+	// Builds an SRowToolTip bound to InDataRow and assigns it to InSlateOwner via SetToolTip.
+	TEDSTABLEVIEWER_API void AssignRowToolTip(const TSharedRef<SWidget>& InSlateOwner, RowHandle InDataRow);
+
+	// Tags InWidgetRow with FTedsTableViewerHasTooltipTag so descendant cell factories know to suppress their own tooltips.
+	TEDSTABLEVIEWER_API void MarkAsHasRowTooltip(ICoreProvider& InStorage, RowHandle InWidgetRow);
+
+	// If InParentWidgetRow carries FTedsTableViewerHasTooltipTag, propagate it to InChildWidgetRow.
+	TEDSTABLEVIEWER_API void ForwardRowTooltipTag(ICoreProvider& InStorage, RowHandle InParentWidgetRow, RowHandle InChildWidgetRow);
 } // namespace UE::Editor::DataStorage::TableViewerUtils
 
 UCLASS()

@@ -133,6 +133,16 @@ struct FTedsTableViewerInactiveRowTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+/**
+ * Tag on a cell widget row indicating that an ancestor shows a tooltip.
+ * Cell widget should skip installing their own custom tooltip when this tag is present.
+ */
+USTRUCT(meta = (DisplayName = "Ancestor row owns tooltip"))
+struct FTedsTableViewerHasTooltipTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Editor::DataStorage
 {
 	using FTableViewerTag = FTedsTableViewerTag;

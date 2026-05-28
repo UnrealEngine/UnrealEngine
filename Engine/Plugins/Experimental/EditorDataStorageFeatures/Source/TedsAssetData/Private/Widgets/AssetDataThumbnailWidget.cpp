@@ -8,6 +8,7 @@
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
@@ -39,222 +40,6 @@ namespace ThumbnailHelper
 			UE::Editor::DataStorage::FAttributeBinder(ParentWidgetRow, DataStorage) :
 			UE::Editor::DataStorage::FAttributeBinder(WidgetRow, DataStorage);
 	}
-}
-
-namespace Private
-{
-	bool IsTopLevelFolder(const FStringView InFolderPath)
-	{
-		int32 SlashCount = 0;
-		for (const TCHAR PathChar : InFolderPath)
-		{
-			if (PathChar == TEXT('/'))
-			{
-				if (++SlashCount > 1)
-				{
-					break;
-				}
-			}
-		}
-
-		return SlashCount == 1;
-	}
-
-	void AddToToolTipInfoBox(const TSharedRef<SVerticalBox>& InfoBox, const FText& Key, const FText& Value)
-	{
-		InfoBox->AddSlot()
-        	.Padding(0.f, 0.f, 0.f, 6.f)
-        	.AutoHeight()
-        	[
-        		SNew(SHorizontalBox)
-        		+SHorizontalBox::Slot()
-        		.AutoWidth()
-        		.Padding(0, 0, 4, 0)
-        		[
-        			SNew(STextBlock)
-        			.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-        			.Text(FText::Format(NSLOCTEXT("AssetThumbnailToolTip", "AssetViewTooltipFormat", "{0}:"), Key))
-        		]
-        
-        		+SHorizontalBox::Slot()
-        		.AutoWidth()
-        		[
-        			SNew(STextBlock)
-        			.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-        			.ColorAndOpacity(FStyleColors::White)
-        			.Text(Value)
-        		]
-        	];
-	}
-
-	TSharedRef<SWidget> GetFolderTooltip(UE::Editor::DataStorage::ICoreProvider* InDataStorage, UE::Editor::DataStorage::RowHandle InTargetRow, TAttribute<const FSlateBrush*> InFolderImage)
-	{
-		UE::Editor::DataStorage::FAttributeBinder Binder(InTargetRow, InDataStorage);
-
-		// Create a box to hold every line of info in the body of the tooltip
-		TSharedRef<SVerticalBox> InfoBox = SNew(SVerticalBox);
-
-		if (const FAssetPathColumn_Experimental* AssetPathColumn = InDataStorage->GetColumn<FAssetPathColumn_Experimental>(InTargetRow))
-		{
-			const FText FolderPath = FText::FromName(AssetPathColumn->Path);
-			AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPath", "Path"), FolderPath);
-		}
-
-		if (const FAssetPathColumn_Experimental* InternalPathColumn = InDataStorage->GetColumn<FAssetPathColumn_Experimental>(InTargetRow))
-		{
-			const FName InternalPath = InternalPathColumn->Path;
-			if (!InternalPath.IsNone())
-			{
-				FNameBuilder FolderPathBuilder(InternalPath);
-				if (IsTopLevelFolder(FStringView(FolderPathBuilder)))
-				{
-					FStringView PluginName(FolderPathBuilder);
-					PluginName.RightChopInline(1);
-
-					if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
-					{
-						if (Plugin->GetDescriptor().Description.Len() > 0)
-						{
-							AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPluginDescription", "Plugin Description"), FText::FromString(Plugin->GetDescriptor().Description));
-						}
-					}
-				}
-			}
-		}
-
-		return SNew(SVerticalBox)
-
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(SVerticalBox)
-
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0.f, 0.f, 0.f, 6.f)
-					[
-						SNew(SHorizontalBox)
-
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text(Binder.BindData(&FAssetNameColumn::Name, [] (FName InName)
-							{
-								return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
-							}))
-							.ColorAndOpacity(FStyleColors::White)
-							.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-						]
-					]
-
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(SHorizontalBox)
-
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						.Padding(0.f, 0.f, 4.f, 0.f)
-						[
-							SNew(SBox)
-							.WidthOverride(16.f)
-							.HeightOverride(16.f)
-							[
-								SNew(SImage)
-								.ColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color))
-								.Image(InFolderImage)
-							]
-						]
-
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Font(FAppStyle::GetFontStyle("ContentBrowser.Tooltip.EntryFont"))
-							.Text(LOCTEXT("FolderNameBracketedLabel", "Folder"))
-						]
-					]
-				]
-
-				+ SVerticalBox::Slot()
-				.Padding(FMargin(0.f,6.f))
-				.AutoHeight()
-				[
-					SNew(SSeparator)
-					.Orientation(Orient_Horizontal)
-					.Thickness(1.f)
-					.ColorAndOpacity(COLOR("#484848FF"))
-					.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-				]
-
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					InfoBox
-				];
-	}
-
-	class SFolderItemToolTip : public SToolTip
-	{
-	public:
-		SLATE_BEGIN_ARGS(SFolderItemToolTip)
-		{ }
-
-			SLATE_ARGUMENT(UE::Editor::DataStorage::RowHandle, TargetRow)
-			SLATE_ARGUMENT(UE::Editor::DataStorage::RowHandle, WidgetRow)
-			SLATE_ARGUMENT(UE::Editor::DataStorage::ICoreProvider*, DataStorage)
-			SLATE_ATTRIBUTE(const FSlateBrush*, FolderImage)
-
-		SLATE_END_ARGS()
-
-		void Construct(const FArguments& InArgs)
-		{
-			DataStorage = InArgs._DataStorage;
-			TargetRow = InArgs._TargetRow;
-			WidgetRow = InArgs._WidgetRow;
-			FolderImage = InArgs._FolderImage;
-
-			SToolTip::Construct(
-				SToolTip::FArguments()
-				.TextMargin(FMargin(12.f, 8.f, 12.f, 2.f))
-				.BorderImage(FAppStyle::GetBrush("AssetThumbnail.Tooltip.Border")));
-		}
-
-		// IToolTip interface
-		virtual bool IsEmpty() const override
-		{
-			return	TargetRow == UE::Editor::DataStorage::InvalidRowHandle ||
-					WidgetRow == UE::Editor::DataStorage::InvalidRowHandle ||
-					DataStorage == nullptr ||
-					!FolderImage.IsSet();
-		}
-
-		virtual void OnOpening() override
-		{
-			SetContentWidget(Private::GetFolderTooltip(DataStorage, TargetRow, FolderImage));
-
-			// When opening the tooltip update it on the Row as well
-			if (FLocalWidgetTooltipColumn_Experimental* WidgetTooltipColumn = DataStorage->GetColumn<FLocalWidgetTooltipColumn_Experimental>(WidgetRow))
-			{
-				WidgetTooltipColumn->Tooltip = SharedThis(this);
-			}
-		}
-
-		virtual void OnClosed() override
-		{
-			ResetContentWidget();
-		}
-
-	private:
-		UE::Editor::DataStorage::RowHandle TargetRow = UE::Editor::DataStorage::InvalidRowHandle;
-		UE::Editor::DataStorage::RowHandle WidgetRow = UE::Editor::DataStorage::InvalidRowHandle;
-		UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
-		TAttribute<const FSlateBrush*> FolderImage;
-	};
 }
 
 void UAssetThumbnailWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -401,10 +186,9 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 		TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
 		ThumbnailBox->SetContent(ThumbnailWidget);
 
-		// If the widget creating this is interested in the ThumbnailTooltip it has to add the column itself to avoid adding them if not used
-		if (FLocalWidgetTooltipColumn_Experimental* WidgetTooltipColumn = DataStorage->GetColumn<FLocalWidgetTooltipColumn_Experimental>(WidgetRow))
+		if (DataStorage->HasColumns<FTedsTableViewerHasTooltipTag>(WidgetRow))
 		{
-			WidgetTooltipColumn->Tooltip = ThumbnailWidget->GetToolTip();
+			ThumbnailWidget->SetToolTip(nullptr);
 		}
 	}
 	// For folders, use the color and folder type column directly
@@ -465,12 +249,6 @@ TSharedPtr<SWidget> FAssetThumbnailWidgetConstructor::CreateWidget(UE::Editor::D
 				.Image(FolderImage)
 				.ColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color, FSlateColor::UseForeground()))
 			]);
-
-		ThumbnailBox->SetToolTip(SNew(Private::SFolderItemToolTip)
-				.TargetRow(TargetRow)
-				.WidgetRow(WidgetRow)
-				.DataStorage(DataStorage)
-				.FolderImage(FolderImage));
 	}
 
 	return ThumbnailBox;

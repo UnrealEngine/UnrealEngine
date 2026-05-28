@@ -15,6 +15,7 @@
 #include "TedsAlertColumns.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsAssetDataWidgetColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
 #include "TedsRowArrayNode.h"
 #include "TedsRowViewNode.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -233,9 +234,11 @@ namespace UE::Editor::ContentBrowser
 					.Columns({ FAssetNameColumn::StaticStruct(), FTedsAlertColumn::StaticStruct(),
 						FAssetClassColumn::StaticStruct(), FAssetTag::StaticStruct(), FFolderTag::StaticStruct(), FAssetPathColumn_Experimental::StaticStruct(),
 						FDiskSizeColumn::StaticStruct(), FVirtualPathColumn_Experimental::StaticStruct(),
+						FTypedElementPackageReference::StaticStruct(),
 						DynamicSkeletalMeshSkeletonColumn, DynamicBlueprintColumn, DynamicSourceTextureColumn,
 						DynamicPhysicsAssetColumn, DynamicShadowPhysicsAssetColumn })
 					.ListSelectionMode(ESelectionMode::Multi)
+					.GenerateRowToolTip(true)
 					.OnSelectionChanged_Lambda([this](RowHandle Row, ESelectInfo::Type SelectInfo)
 					{
 						UpdateAssetPreviewTargetRow();
@@ -266,6 +269,7 @@ namespace UE::Editor::ContentBrowser
 					.SelectionMode(ESelectionMode::Multi)
 					.ItemWidth_Lambda([this] () { return GetTileViewItemWidth(); })
 					.ItemHeight_Lambda([this] () { return GetTileViewItemHeight(); })
+					.GenerateRowToolTip(true)
 					.OnSelectionChanged_Lambda([this](RowHandle Row)
 					{
 						UpdateAssetPreviewTargetRow();

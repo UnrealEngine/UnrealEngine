@@ -46,6 +46,7 @@ namespace UE::Editor::DataStorage
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		ItemHeight = InArgs._ItemHeight;
 		ItemPadding = InArgs._ItemPadding;
+		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
 
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -416,7 +417,8 @@ namespace UE::Editor::DataStorage
 				.Padding(ItemPadding)
 				.WidgetRowHandle(TableViewerRowUIRow)
 				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
-				.Item(InItem);
+				.Item(InItem)
+				.GenerateToolTip(bGenerateRowToolTip);
 	}
 } // namespace UE::Editor::DataStorage
 

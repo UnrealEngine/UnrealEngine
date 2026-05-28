@@ -111,20 +111,15 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 		};
 
 		// Create the thumbnail widget through teds
-		RowHandle OutThumbnailWidgetRowHandle;
+		RowHandle OutThumbnailWidgetRowHandle = InvalidRowHandle;
 		TSharedPtr<SWidget> ThumbnailWidget = CreateThumbnailWidget(TedsTileViewCommonArguments, OutThumbnailWidgetRowHandle);
 		if (!ThumbnailWidget.IsValid())
 		{
 			ThumbnailWidget = SNullWidget::NullWidget;
 		}
-		else
-		{
-			FAttributeBinder ThumbnailWidgetBinder(OutThumbnailWidgetRowHandle, DataStorage);
-			TileItem->SetToolTip(ThumbnailWidgetBinder.BindData(&FLocalWidgetTooltipColumn_Experimental::Tooltip));
-		}
 
 		// Create the item type widget through teds
-		RowHandle OutItemTypeWidgetRowHandle;
+		RowHandle OutItemTypeWidgetRowHandle = InvalidRowHandle;
 		TSharedPtr<SWidget> ItemTypeWidget = CreateItemTypeWidget(TedsTileViewCommonArguments, OutItemTypeWidgetRowHandle);
 		if (!ItemTypeWidget.IsValid())
 		{
@@ -553,14 +548,14 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWid
 				.OnGetWidgetSlateBrush = MakeShared<FOnGetWidgetSlateBrush>(FOnGetWidgetSlateBrush::CreateLambda([this, InTedsTileViewCommonArguments] () { return GetAssetThumbnailBorderOverride(InTedsTileViewCommonArguments); }))
 			});
 
-			// Used to retrieve the Thumbnail tooltip to use on the whole TileItem
-			InTedsTileViewCommonArguments.DataStorage->AddColumn(OutThumbnailWidgetRowHandle, FLocalWidgetTooltipColumn_Experimental::StaticStruct());
-
 			// Used to decide on the actual Thumbnail size
 			if (FSizeValueColumn_Experimental* TileItemSizeColumn = InTedsTileViewCommonArguments.DataStorage->GetColumn<FSizeValueColumn_Experimental>(InTedsTileViewCommonArguments.WidgetRow))
 			{
 				InTedsTileViewCommonArguments.DataStorage->AddColumn(OutThumbnailWidgetRowHandle, FSizeValueColumn_Experimental{ .SizeValue = TileItemSizeColumn->SizeValue });
 			}
+
+			UE::Editor::DataStorage::TableViewerUtils::ForwardRowTooltipTag(*InTedsTileViewCommonArguments.DataStorage,
+				InTedsTileViewCommonArguments.WidgetRow, OutThumbnailWidgetRowHandle);
 
 			ThumbnailWidget = InTedsTileViewCommonArguments.DataStorageUi->ConstructWidget(OutThumbnailWidgetRowHandle, *OutThumbnailWidgetConstructorPtr, ThumbnailMetaView);
 		}
@@ -610,6 +605,9 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 				{
 					.OnGetWidgetColorAndOpacity = MakeShared<FOnGetWidgetColorAndOpacity>(FOnGetWidgetColorAndOpacity::CreateLambda([this, InTedsTileViewCommonArguments] { return GetAssetClassLabelTextColor(InTedsTileViewCommonArguments); }))
 				});
+
+			UE::Editor::DataStorage::TableViewerUtils::ForwardRowTooltipTag(*InTedsTileViewCommonArguments.DataStorage,
+				InTedsTileViewCommonArguments.WidgetRow, OutItemTypeWidgetRowHandle);
 
 			ItemTypeWidget = InTedsTileViewCommonArguments.DataStorageUi->ConstructWidget(OutItemTypeWidgetRowHandle, *OutItemTypeWidgetConstructorPtr, FMetaDataView());
 		}
