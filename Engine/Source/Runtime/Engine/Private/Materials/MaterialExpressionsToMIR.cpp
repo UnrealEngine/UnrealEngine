@@ -3690,8 +3690,17 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 		InputValue = Em.Vector3(Zero, Zero, InputValue);
 	}
 	
-	// Cast the input value to a float3 then make sure it's valid.
+	// Cast the input value to a 3 component vector then make sure it's valid.
 	InputValue = Em.CastToVector(InputValue, 3);
+	if (!InputValue.IsValid())
+	{
+		return InputValue.ToPoison();
+	}
+
+	// Only world space position transforms keep LWC precision. 
+	// Every other basis is single-precision, so demote LWC inputs to float before the transform.
+	const bool bKeepLWC = (TransformSourceBasis == MCB_World && bIsPositionTransform);
+	InputValue = Em.CastToScalarKind(InputValue, bKeepLWC ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
 	if (!InputValue.IsValid())
 	{
 		return InputValue.ToPoison();
