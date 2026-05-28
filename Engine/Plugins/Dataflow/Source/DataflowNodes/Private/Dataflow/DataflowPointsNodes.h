@@ -230,11 +230,11 @@ private:
 
 	/** resulting bounding box of the collection */
 	UPROPERTY(EditAnywhere, Category = Target, meta = (DisplayName = "Box", DataflowOutput))
-	FBox Bounds;
+	FBox Bounds = FBox(EForceInit::ForceInit);
 
 	/** resulting bounding sphere of the collection */
 	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowOutput))
-	FSphere Sphere;
+	FSphere Sphere = FSphere(EForceInit::ForceInit);
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
