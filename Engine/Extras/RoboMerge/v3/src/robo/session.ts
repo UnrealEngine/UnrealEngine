@@ -15,6 +15,10 @@ export interface Credentials {
 
 const TOKEN_VERSION = 0.6
 
+// Distinct from TOKEN_VERSION so a forged state token cannot pass through
+// tokenToAuthData and a forged auth token cannot pass through verifyStateToken.
+const STATE_TOKEN_VERSION = 'oauth-state-0.1'
+
 // dev cookie key - should be overwritten by key from vault in production
 const DEV_COOKIE_KEY = 'dev-cookie-key'
 
@@ -150,19 +154,50 @@ export class Session {
 		})
 	}
 
-	static oktaLogin(user: string, displayName: string, groups: string) {
-		let groupsArray: string[] = JSON.parse(groups);
-		let tags = new Set<string>();
-
-		for (const groupInfo of groupsArray) {
-			const tagsForGroup = Session.BOT_GROUPS.get(groupInfo);
+	// Resolve a verified set of group names (from an Okta /v1/userinfo response or
+	// equivalent trusted source) into the tag set used by SecureHandler routes.
+	static groupsToTags(groups: string[]): Set<string> {
+		let tags = new Set<string>()
+		for (const groupName of groups) {
+			const tagsForGroup = Session.BOT_GROUPS.get(groupName)
 			if (tagsForGroup) {
-				tags = new Set<string>([...tagsForGroup, ...tags]);
+				tags = new Set<string>([...tagsForGroup, ...tags])
 			}
 		}
-		
-		const authData = {user: user, displayName: displayName, tags};
-		return Session.authDataToToken(authData);
+		return tags
+	}
+
+	// Short-lived signed envelope for OAuth-handshake state. Uses the same
+	// HMAC primitive as auth cookies but a distinct version tag so a state
+	// cookie can never round-trip through tokenToAuthData and vice versa.
+	static mintStateToken(payload: object, ttlSeconds: number): string {
+		const envelope = {
+			v: STATE_TOKEN_VERSION,
+			exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+			...payload
+		}
+		const buf = Buffer.from(JSON.stringify(envelope), 'utf8')
+		const mac = Session.macForTokenBuffer(buf)
+		return `${buf.toString('base64')}:${mac}`.replace(/\+/g, '-').replace(/\//g, '_')
+	}
+
+	static verifyStateToken<T extends object>(token: string): T | null {
+		const parts = token.replace(/-/g, '+').replace(/_/g, '/').split(':')
+		if (parts.length !== 2) {
+			return null
+		}
+		const dataBuf = Buffer.from(parts[0], 'base64')
+		if (Session.macForTokenBuffer(dataBuf) != parts[1]) {
+			return null
+		}
+		const obj = JSON.parse(dataBuf.toString('utf8'))
+		if (obj.v !== STATE_TOKEN_VERSION) {
+			return null
+		}
+		if (typeof obj.exp !== 'number' || obj.exp < Math.floor(Date.now() / 1000)) {
+			return null
+		}
+		return obj as T
 	}
 
 	static tokenToAuthData(token: string): AuthData | null {
@@ -186,7 +221,7 @@ export class Session {
 		return crypto.createHmac('sha256', Session.COOKIE_KEY!).update(buf).digest('base64')
 	}
 
-	private static authDataToToken(authData: AuthData) {
+	static authDataToToken(authData: AuthData) {
 		const authDataForToken: any = {}
 		Object.assign(authDataForToken, authData)
 		authDataForToken.version = TOKEN_VERSION

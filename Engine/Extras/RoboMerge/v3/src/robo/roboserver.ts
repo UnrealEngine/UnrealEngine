@@ -9,6 +9,17 @@ import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
 import { OperationReturnType } from './ipc';
 import { postToRobomergeAlerts } from './notifications';
+import { validateOktaJwt } from './okta-jwt';
+import {
+	buildAuthorizeUrl,
+	buildCallbackUrl,
+	exchangeCodeForTokens,
+	fetchUserInfo,
+	generatePkce,
+	generateStateAndNonce,
+	loadOktaConfig,
+	sanitizeRedirect
+} from './okta-oauth';
 import { AuthData, getSentryUser, Session } from './session';
 import { Status } from './status';
 
@@ -147,12 +158,9 @@ export class RoboServer {
 		}
 
 		//this.server.addFileMapping('/', 'index.html')
-		if (ENVIRONMENT.devMode && ENVIRONMENT.useAuthInDev) {
-			this.server.addFileMapping('/login', 'login.html', {secureOnly: false})
-		}
-		else {
-			this.server.addFileMapping('/login', 'login.html', {secureOnly: true})
-		}
+		// `/login` is served by the GET /login handler on RoboWebApp — it serves
+		// the page on plain visits and handles the Okta OAuth callback when ?code=
+		// is present.
 
 		// Visual-only mock pages under /mocks/. These serve canned data so the
 		// dashboard, skip, stomp, and trackchange flows can be evaluated for
@@ -506,23 +514,131 @@ class RoboWebApp implements AppInterface {
 		return token || {statusCode: 401, message: 'invalid credentials'};
 	}
 
-	@Handler('POST', '/oktaLogin')
-	async oktaLogin() {
-		if (!this.request.reqData) {
-			return {statusCode: 400, message: 'no log-in data received'}
+	// Step 1 of Okta sign-in: build the authorize URL with PKCE + state + nonce,
+	// stash everything we need to verify the callback in a signed short-lived
+	// cookie, and 302 the browser to Okta. The browser never sees Okta tokens —
+	// they come back to the server on the callback path below.
+	@Handler('GET', '/oktaStart')
+	async oktaStart() {
+		if (!ENVIRONMENT.oktaSignIn) {
+			return {statusCode: 404, message: 'Okta sign-in is not enabled on this instance'}
 		}
-		
-		const creds = querystring.parse(this.request.reqData);
-		if (!creds.user || Array.isArray(creds.user) || !creds.displayName || Array.isArray(creds.displayName) || !creds.groups || Array.isArray(creds.groups)) {
-			return {statusCode: 400, message: 'invalid log-in data'}
+
+		let cfg
+		try {
+			cfg = loadOktaConfig()
 		}
-		const token = Session.oktaLogin(creds.user, creds.displayName, creds.groups);
-		return token || {statusCode: 401, message: 'invalid credentials'};
+		catch (err) {
+			this.webAppLogger.warn(`oktaStart: failed to load Okta config: ${err}`)
+			return {statusCode: 500, message: 'Okta sign-in is not configured'}
+		}
+
+		const redirectAfterLogin = sanitizeRedirect(this.request.url.searchParams.get('redirect'))
+		const { verifier, challenge } = generatePkce()
+		const { state, nonce } = generateStateAndNonce()
+		const redirectUri = buildCallbackUrl(this.externalUrl)
+
+		const authorizeUrl = buildAuthorizeUrl(cfg, { state, nonce, challenge, redirectUri })
+
+		const stateToken = Session.mintStateToken({ state, nonce, codeVerifier: verifier, redirect: redirectAfterLogin }, 600)
+		const stateCookie = `oauth_state=${stateToken}; Max-Age=600; Path=/; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+
+		return {statusCode: 302, message: '', headers: [
+			['Location', authorizeUrl],
+			['Set-Cookie', stateCookie],
+			['Cache-Control', 'no-store'],
+			['Pragma', 'no-cache']
+		] as [string, string][]}
 	}
 
-	@Handler('GET', '/oktaConfig')
-	async oktaConfig() {
-		return fs.readFileSync('config/okta.cfg.json', 'utf8');
+	// `/login` is the sign-in page AND the registered Okta redirect URI. When
+	// the browser comes back from Okta the URL carries ?code=&state=, which we
+	// detect here and run as the callback. Plain visits get the static HTML.
+	@Handler('GET', '/login', {filetype: 'text/html'})
+	async loginPage() {
+		const code = this.request.url.searchParams.get('code')
+		const state = this.request.url.searchParams.get('state')
+		const oktaError = this.request.url.searchParams.get('error')
+
+		if (oktaError) {
+			const desc = this.request.url.searchParams.get('error_description') || ''
+			this.webAppLogger.warn(`Okta callback returned error: ${oktaError} - ${desc}`)
+			return {statusCode: 400, message: `Okta sign-in failed: ${oktaError}`}
+		}
+
+		if (code && state) {
+			return this.handleOktaCallback(code, state)
+		}
+
+		return readUtf8File('public/login.html')
+	}
+
+	private async handleOktaCallback(code: string, state: string) {
+		if (!ENVIRONMENT.oktaSignIn) {
+			return {statusCode: 400, message: 'Okta sign-in is not enabled on this instance'}
+		}
+
+		const stateCookie = getCookie(this.getCookies(), 'oauth_state')
+		if (!stateCookie) {
+			return {statusCode: 400, message: 'Missing oauth state cookie — sign-in flow expired or did not start on this server'}
+		}
+
+		const stateData = Session.verifyStateToken<{ state: string; nonce: string; codeVerifier: string; redirect: string }>(stateCookie)
+		if (!stateData) {
+			return {statusCode: 400, message: 'Invalid or expired oauth state'}
+		}
+
+		if (stateData.state !== state) {
+			return {statusCode: 400, message: 'OAuth state mismatch'}
+		}
+
+		let cfg
+		try {
+			cfg = loadOktaConfig()
+		}
+		catch (err) {
+			this.webAppLogger.warn(`oktaCallback: failed to load Okta config: ${err}`)
+			return {statusCode: 500, message: 'Okta sign-in is not configured'}
+		}
+
+		const redirectUri = buildCallbackUrl(this.externalUrl)
+
+		let tokens
+		try {
+			tokens = await exchangeCodeForTokens(cfg, { code, codeVerifier: stateData.codeVerifier, redirectUri })
+		}
+		catch (err) {
+			this.webAppLogger.warn(`oktaCallback: token exchange failed: ${err}`)
+			return {statusCode: 400, message: 'Okta sign-in failed: could not exchange code for tokens'}
+		}
+
+		const claims = await validateOktaJwt(tokens.idToken, cfg.issuer, cfg.clientId, stateData.nonce)
+		if (!claims) {
+			return {statusCode: 400, message: 'Okta sign-in failed: id_token verification failed'}
+		}
+
+		let userInfo
+		try {
+			userInfo = await fetchUserInfo(cfg, tokens.accessToken)
+		}
+		catch (err) {
+			this.webAppLogger.warn(`oktaCallback: userinfo fetch failed: ${err}`)
+			return {statusCode: 400, message: 'Okta sign-in failed: could not fetch user info'}
+		}
+
+		const tags = Session.groupsToTags(userInfo.groups)
+		const authToken = Session.authDataToToken({ user: userInfo.user, displayName: userInfo.displayName, tags })
+
+		const authCookie = `auth=${authToken}; Path=/${this.secure ? '; Secure' : ''}`
+
+		this.webAppLogger.info(`Okta sign-in successful: ${userInfo.user} (tags: ${[...tags].join(',') || 'none'})`)
+
+		return {statusCode: 302, message: '', headers: [
+			['Location', stateData.redirect],
+			['Set-Cookie', authCookie],
+			['Cache-Control', 'no-store'],
+			['Pragma', 'no-cache']
+		] as [string, string][]}
 	}
 
 	// Peer endpoint for Slack interactive payloads that landed on another instance
