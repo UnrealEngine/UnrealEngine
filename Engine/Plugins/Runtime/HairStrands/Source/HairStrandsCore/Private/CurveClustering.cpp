@@ -1,0 +1,8 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CurveClustering.h"
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// logcat.
+
+DEFINE_LOG_CATEGORY(CurveClustering)

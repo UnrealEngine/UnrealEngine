@@ -13,6 +13,7 @@
 #include "AssetCompilingManager.h"
 #include "UObject/Package.h"
 #include "GroomVisualizationData.h"
+#include "CurveClusteringDebug.h"
 
 IMPLEMENT_MODULE(FHairStrandsCore, HairStrandsCore);
 DEFINE_LOG_CATEGORY(LogHairStrands);
@@ -32,6 +33,10 @@ void FHairStrandsCore::StartupModule()
 	FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("HairStrands"))->GetBaseDir(), TEXT("Shaders"));
 	AddShaderSourceDirectoryMapping(TEXT("/Plugin/Runtime/HairStrands"), PluginShaderDir);
 	SetGroomEnabled(true);
+
+#ifdef VISUALIZE_CURVE_CLUSTERING
+	CurveClusteringDebugViewRegistration();
+#endif
 }
 
 void FHairStrandsCore::ShutdownModule()
@@ -39,6 +44,10 @@ void FHairStrandsCore::ShutdownModule()
 	FAssetCompilingManager::Get().UnregisterManager(&FGroomBindingCompilingManager::Get());
 
 	SetGroomEnabled(false);
+
+#ifdef VISUALIZE_CURVE_CLUSTERING
+	CurveClusteringDebugViewShutdown();
+#endif
 }
 
 void FHairStrandsCore::RegisterAssetHelper(const FHairAssetHelper& Helper)
