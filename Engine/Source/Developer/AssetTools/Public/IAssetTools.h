@@ -2,23 +2,24 @@
 
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/ARFilter.h"
+#include "AssetTypeCategories.h"
+#include "AutomatedAssetImportData.h"
 #include "CoreMinimal.h"
 #include "Containers/VersePathFwd.h"
+#include "Engine/Blueprint.h"
+#include "IAssetTypeActions.h"
+#include "Logging/TokenizedMessage.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
 #include "UObject/Interface.h"
 #include "UObject/SoftObjectPath.h"
-#include "AssetTypeCategories.h"
-#include "IAssetTypeActions.h"
-#include "AutomatedAssetImportData.h"
-#include "AssetRegistry/ARFilter.h"
-#include "Engine/Blueprint.h"
-#include "Logging/TokenizedMessage.h"
+
 #include "IAssetTools.generated.h"
 
-struct FAssetData;
 class IAssetTools;
 class IAssetTypeActions;
 class IClassTypeActions;
@@ -32,6 +33,22 @@ class FPathPermissionList;
 
 namespace UE::AssetTools
 {
+	struct FCanAssetBePublicParams
+	{
+		FCanAssetBePublicParams(const FTopLevelAssetPath& InAssetPath, const FTopLevelAssetPath& InClassPath)
+			: AssetPath(InAssetPath)
+			, ClassPath(InClassPath)
+		{}
+
+		explicit FCanAssetBePublicParams(const FAssetData& AssetData)
+			: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
+			, ClassPath(AssetData.AssetClassPath)
+		{}
+
+		FTopLevelAssetPath AssetPath;
+		FTopLevelAssetPath ClassPath;
+	};
+
 	// Declared in PackageMigrationContext.h
 	struct FPackageMigrationContext;
 
@@ -39,7 +56,10 @@ namespace UE::AssetTools
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanMigrateAsset, FName);
 
+	UE_DEPRECATED(5.9, "Please use FCanAssetBePublicEx instead.")
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanAssetBePublic, FStringView /*AssetPath*/, FText* /*DisallowReason*/);
+
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanAssetBePublicEx, const FCanAssetBePublicParams& /*Params*/, FText* /*DisallowReason*/);
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FShouldCreateAssetsAsExternallyReferenceableForPath, FStringView /*AssetPath*/, TOptional<bool>& /*ExternallyReferenceable*/);
 
@@ -873,13 +893,19 @@ public:
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) = 0;
 
 	/** Returns whether the specified asset can be public (referenceable from another mount point / plugin) */
+	UE_DEPRECATED(5.9, "Use CanAssetBePublic's version using FCanAssetBePublicParams instead.")
 	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const = 0;
+	virtual bool CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason = nullptr) const = 0;
 
 	/**
 	 * Register/unregister delegates to specify whether an asset can be made public (referenceable from another mount point / plugin)
 	 * By default any asset can be public and if any delegate return false, the asset must be private
 	 */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.9, "Use RegisterCanAssetBePublic's version using FCanAssetBePublicEx instead.")
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate) = 0;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate) = 0;
 	virtual void UnregisterCanAssetBePublic(const FName OwnerName) = 0;
 
 	/** Syncs the primary content browser to the specified assets, whether or not it is locked. Most syncs that come from AssetTools -feel- like they came from the content browser, so this is okay. */

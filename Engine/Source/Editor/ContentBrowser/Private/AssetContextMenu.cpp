@@ -1331,10 +1331,7 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 
 					if (DestScope != EAssetAccessSpecifier::Private)
 					{
-						const FNameBuilder ItemInternalPath(ItemData.GetInternalPath());
-						const FStringView AssetPath(ItemInternalPath);
-						const bool bCanBePublic = IAssetTools::Get().CanAssetBePublic(AssetPath);
-						if (!bCanBePublic)
+						if (!IAssetTools::Get().CanAssetBePublic(UE::AssetTools::FCanAssetBePublicParams(ItemAssetData)))
 						{
 							// Assets without public permissions might end up in our bulk selection. Make sure to skip those.
 							continue;
@@ -1560,9 +1557,9 @@ void FAssetContextMenu::CacheCanExecuteVars()
 		return SelectedItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename);
 	};
 
-	auto CheckCanAssetBePublic = [](const FStringView AssetPath, FText* DisallowReason) -> bool
+	auto CheckCanAssetBePublic = [](const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason) -> bool
 	{
-		return IAssetTools::Get().CanAssetBePublic(AssetPath, DisallowReason);
+		return IAssetTools::Get().CanAssetBePublic(Params, DisallowReason);
 	};
 
 	auto CheckCanShowSetAssetAccessMenu = [&OnContentBrowserCanShowSetAssetAccessMenu](const FStringView AssetPath, const FAssetData& Asset) -> bool
@@ -1585,7 +1582,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 				bCanShowSetAssetAccessMenu = true;
 
 				// Only show menu entries when asset can be made externally referenceable 
-				if (CheckCanAssetBePublic(AssetPath, &DisallowSetPublicReason))
+				if (CheckCanAssetBePublic(UE::AssetTools::FCanAssetBePublicParams(AssetData), &DisallowSetPublicReason))
 				{
 					bCanExecuteSetPublicAsset = true;
 					bCanExecuteSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled && (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath));
@@ -1615,8 +1612,9 @@ void FAssetContextMenu::CacheCanExecuteVars()
 				const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
 				if (AssetData.IsValid())
 				{
+					const UE::AssetTools::FCanAssetBePublicParams CanAssetBePublicParams(AssetData);
 					// If any selected asset can be made public, show menu entries to bulk set as Public/Internal/Private
-					if (!bCanExecuteBulkSetPublicAsset && CheckCanAssetBePublic(AssetPath, nullptr))
+					if (!bCanExecuteBulkSetPublicAsset && CheckCanAssetBePublic(CanAssetBePublicParams, nullptr))
 					{
 						bCanExecuteBulkSetPublicAsset = true;
 						bCanExecuteBulkSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled;
@@ -1626,7 +1624,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 					// If any selected can be set to Epic internal
 					if (!bAnyPathPassesShowEpicInternal && bIsEpicInternalAssetFeatureEnabled)
 					{
-						if (CheckCanAssetBePublic(AssetPath, nullptr))
+						if (CheckCanAssetBePublic(CanAssetBePublicParams, nullptr))
 						{
 							if (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || (ShowPrivateContentPermissionList->HasFiltering() && ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath)))
 							{

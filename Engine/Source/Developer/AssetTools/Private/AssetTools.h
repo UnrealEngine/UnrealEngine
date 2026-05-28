@@ -185,7 +185,9 @@ public:
 	virtual void RegisterCanMigrateAsset(const FName OwnerName, UE::AssetTools::FCanMigrateAsset Delegate) override;
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) override;
 	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const override;
+	virtual bool CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason = nullptr) const override;
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate) override;
+	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate) override;
 	virtual void UnregisterCanAssetBePublic(const FName OwnerName) override;
 
 	virtual void SyncBrowserToAssets(const TArray<UObject*>& AssetsToSync) override;
@@ -332,7 +334,7 @@ private:
 
 	TMap<FName, UE::AssetTools::FCanMigrateAsset> CanMigrateAssetDelegates;
 	
-	TMap<FName, UE::AssetTools::FCanAssetBePublic> CanAssetBePublicDelegates;
+	TMap<FName, UE::AssetTools::FCanAssetBePublicEx> CanAssetBePublicDelegates;
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

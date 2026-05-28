@@ -2067,10 +2067,7 @@ bool CanModifyAssetAccessSpecifier(IAssetTools* InAssetTools, const UContentBrow
 
 	if (TSharedPtr<const FContentBrowserAssetFileItemDataPayload> AssetPayload = GetAssetFileItemPayload(InOwnerDataSource, InItem))
 	{
-		FNameBuilder AssetPath;
-		FTopLevelAssetPath(AssetPayload->GetAssetData().PackageName, AssetPayload->GetAssetData().AssetName).AppendString(AssetPath);
-
-		return InAssetTools->CanAssetBePublic(AssetPath, nullptr);
+		return InAssetTools->CanAssetBePublic(UE::AssetTools::FCanAssetBePublicParams(AssetPayload->GetAssetData()), nullptr);
 	}
 
 	return false;

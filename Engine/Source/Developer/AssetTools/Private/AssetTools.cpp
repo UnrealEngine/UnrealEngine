@@ -7258,11 +7258,28 @@ void UAssetToolsImpl::UnregisterCanMigrateAsset(const FName OwnerName)
 
 bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath, FText* DisallowReason) const
 {
-	for (const TPair<FName, UE::AssetTools::FCanAssetBePublic>& Pair : CanAssetBePublicDelegates)
+	const FSoftObjectPath ObjectPath(AssetPath);
+	const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(ObjectPath);
+
+	if (AssetData.IsValid())
+	{
+		return CanAssetBePublic(UE::AssetTools::FCanAssetBePublicParams(AssetData), DisallowReason);
+	}
+	else
+	{
+		// Preserving legacy behavior. When the path doesn't resolve we still give registered delegates a chance to evaluate the path.
+		const UE::AssetTools::FCanAssetBePublicParams Params(ObjectPath.GetAssetPath(), FTopLevelAssetPath());
+		return CanAssetBePublic(Params, DisallowReason);
+	}
+}
+
+bool UAssetToolsImpl::CanAssetBePublic(const UE::AssetTools::FCanAssetBePublicParams& Params, FText* DisallowReason) const
+{
+	for (const TPair<FName, UE::AssetTools::FCanAssetBePublicEx>& Pair : CanAssetBePublicDelegates)
 	{
 		if (Pair.Value.IsBound())
 		{
-			if (!Pair.Value.Execute(AssetPath, DisallowReason))
+			if (!Pair.Value.Execute(Params, DisallowReason))
 			{
 				return false;
 			}
@@ -7271,7 +7288,21 @@ bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath, FText* DisallowRea
 	return true;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UAssetToolsImpl::RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate)
+{
+	// Wrapping deprecated delegates with a FCanAssetBePublic lambda adapter.
+	// This way, only one code-path needs to be maintained until the FCanAssetBePublic implementation is phased out.
+	UE::AssetTools::FCanAssetBePublicEx Wrapped = UE::AssetTools::FCanAssetBePublicEx::CreateLambda(
+		[Inner = MoveTemp(Delegate)](const UE::AssetTools::FCanAssetBePublicParams& Params, FText* Reason) -> bool
+		{
+			return !Inner.IsBound() || Inner.Execute(Params.AssetPath.ToString(), Reason);
+		});
+	CanAssetBePublicDelegates.Add(OwnerName, MoveTemp(Wrapped));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UAssetToolsImpl::RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublicEx Delegate)
 {
 	CanAssetBePublicDelegates.Add(OwnerName, MoveTemp(Delegate));
 }

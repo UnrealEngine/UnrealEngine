@@ -1502,9 +1502,12 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		// Check if the asset can be made public
 		if (!ReferencingAssetInDifferentMountPoint.IsNone())
 		{
-			const FString OldAssetPath = RenameData.OldObjectPath.GetAssetPathString();
+			const FTopLevelAssetPath ClassPath = Asset->GetClass()->GetClassPathName();
+			const FTopLevelAssetPath NewTopLevelAssetPath = RenameData.NewObjectPath.GetAssetPath();
+			const UE::AssetTools::FCanAssetBePublicParams CanNewAssetBePublicParams(NewTopLevelAssetPath, ClassPath);
 			FText DisallowedSetPublicReason;
-			if (AssetTools.CanAssetBePublic(OldAssetPath, &DisallowedSetPublicReason))
+
+			if (AssetTools.CanAssetBePublic(CanNewAssetBePublicParams, &DisallowedSetPublicReason))
 			{
 				PackagesToMakePublic.Add(Package);
 			}
