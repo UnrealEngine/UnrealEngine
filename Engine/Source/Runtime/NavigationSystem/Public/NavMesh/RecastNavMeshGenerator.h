@@ -1034,7 +1034,8 @@ protected:
 		return TileGenerator;
 	}
 
-	FBox GrowDirtyBounds(const FBox& BBox, bool bIncludeAgentHeight) const;
+	/** Inflate BBox by tile-border growth (BBoxGrowthLow/High); when bIncludeAgentHeight, also extend Min.Z down by Config.AgentHeight. */
+	NAVIGATIONSYSTEM_API FBox GrowDirtyBounds(const FBox& BBox, bool bIncludeAgentHeight) const;
 
 	//----------------------------------------------------------------------//
 	// debug

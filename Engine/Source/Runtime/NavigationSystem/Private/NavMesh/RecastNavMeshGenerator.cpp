@@ -7292,6 +7292,7 @@ FBox FRecastNavMeshGenerator::GrowDirtyBounds(const FBox& BBox, bool bIncludeAge
 {
 	const FVector BBoxGrowOffsetMin = FVector(0, 0, bIncludeAgentHeight ? Config.AgentHeight : 0.0f);
 
+	// The inversion or BBoxGrowthHigh and BBoxGrowthLow here is intentional since we are working on a dirty box.
 	return FBox(BBox.Min - BBoxGrowthHigh - BBoxGrowOffsetMin, BBox.Max + BBoxGrowthLow);
 }
 
