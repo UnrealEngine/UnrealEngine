@@ -6053,7 +6053,9 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			FVector2D NearestPoint2D = NearestPointOnLine2D(InteractionScreenStartPos, InteractionScreenAxisDirection, DragPos.ScreenPosition, DistanceToNearestPoint);
  
 			const FVector AxisOrigin = StartTransform.GetLocation();
-			const FVector AxisDirection = GetWorldAxis(LocalAxisDirection);
+			// Use the starting rotation so that any modifications to the object's rotation
+			// caused by translation do not affect futher movement.
+			const FVector AxisDirection = GetCoordinateSystem() == EToolContextCoordinateSystem::Local ? StartTransform.TransformVectorNoScale(LocalAxisDirection) : LocalAxisDirection;
  
 			const FRay3d RayFromScreenPoint = ScreenPointToWorldRay(NearestPoint2D, GizmoViewContext);
 			FVector NearestPointOnAxis = FVector::ZeroVector;
