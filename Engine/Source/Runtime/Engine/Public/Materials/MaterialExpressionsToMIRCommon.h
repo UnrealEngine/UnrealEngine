@@ -70,6 +70,9 @@ UE_API MIR::FValueRef EmitGetInstanceToWorld(MIR::FEmitter& Em);
 // Note: returned type is a float2
 UE_API MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index);
 
+// Wraps a UV value with a pass-through marker extern whose Analyze callback sets the PotentiallyManipulateTexCoords flag.
+UE_API MIR::FValueRef EmitPotentiallyManipulatedTexCoord(MIR::FEmitter& Em, MIR::FValueRef SourceUV);
+
 // Emits and returns the local space position (float3) for the requested origin and offset mode.
 UE_API MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets IncludedOffsets);
 

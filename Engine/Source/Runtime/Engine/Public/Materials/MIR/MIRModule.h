@@ -145,6 +145,14 @@ public:
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
 	FMaterialCompilationOutput& GetCompilationOutput() { return CompilationOutput; }
 
+	// Access translator only state used in final calculation of material compilation output.
+	void SetUsesVertexPosition() { bUsesVertexPosition = 1; }
+	bool UsesVertexPosition() const { return bUsesVertexPosition != 0; }
+	void SetUsesSceneDepth() { bUsesSceneDepth = 1; }
+	bool UsesSceneDepth() const { return bUsesSceneDepth != 0; }
+	void SetPotentiallyManipulateTexCoords() { bPotentiallyManipulateTexCoords = 1; }
+	bool PotentiallyManipulateTexCoords() const { return bPotentiallyManipulateTexCoords != 0; }
+
 	// Adds a new entry point with specified name, stage and optionally the expected number of evaluated output values hint.
 	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint = 0);
 
@@ -336,6 +344,11 @@ private:
 
 	// List of compilation errors.
 	TArray<FError> Errors;
+
+	// Translator only state used in final calculation of material compilation output.
+	uint8 bUsesVertexPosition : 1 = 0;
+	uint8 bUsesSceneDepth : 1 = 0;
+	uint8 bPotentiallyManipulateTexCoords : 1 = 0;
 
 	// @massimo.tristano remove these friends and instead add the necessary public facing
 	// non-const accessors

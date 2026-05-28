@@ -401,6 +401,40 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 	return Result;
 }
 
+MIR::FValueRef EmitPotentiallyManipulatedTexCoord(MIR::FEmitter& Em, MIR::FValueRef SourceUV)
+{
+	if (!SourceUV)
+	{
+		return SourceUV;
+	}
+
+	// Pass-through marker extern. Its Analyze callback flags the module as potentially manipulating texture coordinates.
+	// ToHLSL emits the wrapped value so that codegen is unaffected.
+	struct FPotentiallyManipulatedTexCoordMarker
+	{
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name  = TEXTVIEW("PotentiallyManipulatedTexCoord"),
+				.Type  = MIR::FType::MakeFloatVector(2),
+				.Flags = MIR::EExternFlags::Inline,
+			};
+		}
+
+		void Analyze(MIR::FExternAnalysisContext& Context)
+		{
+			Context.Module->SetPotentiallyManipulateTexCoords();
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << TEXTVIEW("($0)");
+		}
+	};
+
+	return Em.Extern<FPotentiallyManipulatedTexCoordMarker>({}, SourceUV);
+}
+
 MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets IncludedOffsets)
 {
 	struct FLocalPosition
@@ -486,6 +520,16 @@ MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffset
 
 		void Analyze(MIR::FExternAnalysisContext& Context)
 		{
+			Context.Module->SetUsesVertexPosition();
+
+			// PostProcess materials reconstruct WorldPosition from SceneDepth.
+			// So a WorldPosition read in a PostProcess domain implies a SceneDepth read too.
+			UMaterial const* const Material = Context.MaterialInterface ? Context.MaterialInterface->GetMaterial() : nullptr;
+			if (Material && Material->MaterialDomain == MD_PostProcess)
+			{
+				Context.Module->SetUsesSceneDepth();
+			}
+
 			Context.Module->GetCompilationOutput().SetIsSceneTextureUsed(PPI_SceneDepth);
 		}
 

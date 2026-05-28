@@ -1838,6 +1838,11 @@ struct FScreenTextureExtern
 				CompilationOutput.bNeedsSceneTextures = true;
 				CompilationOutput.SetIsSceneTextureUsed(SceneTextureId);
 
+				if (SceneTextureId == PPI_SceneDepth)
+				{
+					Context.Module->SetUsesSceneDepth();
+				}
+
 				// Substrate TODO:
 				// When SceneTexture lookup is used, simple and single paths are disabled to ensure correct decoding.
 				// Reading SceneTexture with Substrate implies unpacking material buffer data.
@@ -1938,6 +1943,7 @@ struct FScreenTextureExtern
 
 			case EScreenTexture::SceneDepth:
 			{
+				Context.Module->SetUsesSceneDepth();
 				CompilationOutput.SetIsSceneTextureUsed(PPI_SceneDepth);
 
 				if (Context.MaterialInterface->IsTranslucencyWritingVelocity())
@@ -2372,10 +2378,17 @@ static FValueRef BuildTextureValue(MIR::FEmitter& Em, UMaterialExpressionTexture
 	return TextureValue;
 }
 
-static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType)
+static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, bool bMarkPotentiallyManipulateTexCoords = false)
 {
 	FValueRef TexCoords = Em.TryInput(&Expr->Coordinates);
-	if (!TexCoords)
+	if (TexCoords)
+	{
+		if (bMarkPotentiallyManipulateTexCoords)
+		{
+			TexCoords = MaterialToMIR::EmitPotentiallyManipulatedTexCoord(Em, TexCoords);
+		}
+	}
+	else
 	{
 		TexCoords = MaterialToMIR::EmitTexCoord(Em, Expr->ConstCoordinate);
 	}
@@ -2536,7 +2549,7 @@ static void BuildTextureSampleParameter(MIR::FEmitter& Em, UMaterialExpressionTe
 	FValueRef ParameterValue = EmitTextureUniformPossiblyVT(Em, Expr->GetParameterName(), Metadata.Value.Texture, Expr->SamplerType);
 	UE_MIR_CHECKPOINT(Em);
 
-	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->Texture->GetMaterialType());
+	BuildTextureSampleExpression(Em, Expr, ParameterValue, Expr->Texture->GetMaterialType(), /*bMarkPotentiallyManipulateTexCoords=*/true);
 }
 
 void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Em)
@@ -2661,7 +2674,8 @@ void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)
 	// Multiply the UV input by the UV tiling constants
 	OutputValue = Em.Multiply(OutputValue, Em.ConstantFloat2({ UTiling, VTiling }));
 
-	Em.Output(0, OutputValue);
+	// Mark this UV path as potentially manipulating texcoords.
+	Em.Output(0, MaterialToMIR::EmitPotentiallyManipulatedTexCoord(Em, OutputValue));
 }
 
 void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)

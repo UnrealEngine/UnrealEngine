@@ -42,6 +42,9 @@ void FModule::Empty()
 	CustomOutputs.Empty();
 	CustomOutputGroups.Empty();
 	SubstrateData = {};
+	bUsesVertexPosition = 0;
+	bUsesSceneDepth = 0;
+	bPotentiallyManipulateTexCoords = 0;
 	MyUserData.Empty();
 	Allocator.Flush();
 }

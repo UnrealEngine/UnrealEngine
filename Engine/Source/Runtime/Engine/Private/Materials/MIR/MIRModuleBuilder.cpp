@@ -1718,6 +1718,8 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Match various defines against the material configuration
 		if (Module->EnvironmentDefines.Contains(TEXT("MIR.SceneDepth")))
 		{
+			Module->SetUsesSceneDepth();
+
 			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
 			if (Params.MaterialInterface->GetMaterial()->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Params.MaterialInterface->GetMaterial()->BlendMode))
 			{
@@ -1799,7 +1801,12 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Check if displacement is actually used (disable if it was left at the default, invalid constant value of -1)
 		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Params.MaterialInterface->IsTessellationEnabled() && Module->IsMaterialPropertyUsed(MP_Displacement);
 		CompilationOutput.bModifiesMeshPosition  |= CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement;
-		
+
+		// A material is atlas-compatible if it doesn't sample vertex position, scene depth, scene textures, or manipulate UVs, OR if the artist forced compatibility.
+		UMaterial const* const BaseMaterial = Params.MaterialInterface->GetMaterial();
+		const bool bForceAtlasCompatible = BaseMaterial && BaseMaterial->bForceCompatibleWithLightFunctionAtlas;
+		CompilationOutput.bIsLightFunctionAtlasCompatible = (!Module->UsesVertexPosition() && !Module->UsesSceneDepth() && !CompilationOutput.bNeedsSceneTextures && !Module->PotentiallyManipulateTexCoords()) || bForceAtlasCompatible;
+
 		// Run a final material compilation output validation and report any error reported.
 		TArray<FString> ValidationErrors;
 		UE::MaterialTranslatorUtils::FinalCompileValidation(
