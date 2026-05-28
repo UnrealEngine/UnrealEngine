@@ -38,35 +38,32 @@ namespace UE::Subsonic::Editor
 		// constants in SubsonicGeneratorSourceParameterStore.cpp.
 		static const FLazyName DefaultGroupName("Default");
 
-		// Writes DefaultValue into OutBag using the setter that matches the bag descriptor's
-		// type. Bag descriptors are stored under SanitizePropertyName(ParamName) (interface
-		// inputs like "MIDI.NoteNumber" become "MIDI_NoteNumber"), so the setters must look
-		// up by the sanitized name; the descriptor's ValueType (rather than DefaultValue's
-		// ParamType) is the source of truth -- see FindDescBySanitizedName for rationale.
-		void ApplyDefaultToBag(FInstancedPropertyBag& OutBag, const FAudioParameter& DefaultValue)
+		// Writes DefaultValue into OutBag's entry under SanitizedBagName, using the setter
+		// that matches the bag descriptor's type. The descriptor's ValueType (rather than
+		// DefaultValue's ParamType) is the source of truth, since the descriptor was built
+		// from the registry's PreferredLiteralType which is canonical for interface inputs.
+		void ApplyDefaultToBag(FInstancedPropertyBag& OutBag, FName SanitizedBagName, const FAudioParameter& DefaultValue)
 		{
-			const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(DefaultValue.ParamName);
-
 			if (const UPropertyBag* Struct = OutBag.GetPropertyBagStruct())
 			{
-				if (const FPropertyBagPropertyDesc* Desc = Struct->FindPropertyDescByName(SanitizedName))
+				if (const FPropertyBagPropertyDesc* Desc = Struct->FindPropertyDescByName(SanitizedBagName))
 				{
 					switch (Desc->ValueType)
 					{
 						case EPropertyBagPropertyType::Float:
-							OutBag.SetValueFloat(SanitizedName, DefaultValue.FloatParam);
+							OutBag.SetValueFloat(SanitizedBagName, DefaultValue.FloatParam);
 							break;
 						case EPropertyBagPropertyType::Int32:
-							OutBag.SetValueInt32(SanitizedName, DefaultValue.IntParam);
+							OutBag.SetValueInt32(SanitizedBagName, DefaultValue.IntParam);
 							break;
 						case EPropertyBagPropertyType::Bool:
-							OutBag.SetValueBool(SanitizedName, DefaultValue.BoolParam);
+							OutBag.SetValueBool(SanitizedBagName, DefaultValue.BoolParam);
 							break;
 						case EPropertyBagPropertyType::String:
-							OutBag.SetValueString(SanitizedName, DefaultValue.StringParam);
+							OutBag.SetValueString(SanitizedBagName, DefaultValue.StringParam);
 							break;
 						case EPropertyBagPropertyType::Object:
-							OutBag.SetValueObject(SanitizedName, DefaultValue.ObjectParam);
+							OutBag.SetValueObject(SanitizedBagName, DefaultValue.ObjectParam);
 							break;
 						default:
 							break;
@@ -75,41 +72,40 @@ namespace UE::Subsonic::Editor
 			}
 		}
 
-		// Returns true when Bag's current value for ParamName differs from the supplied default.
-		// Drives the reset-to-default arrow visibility. Switches on the bag descriptor's
-		// ValueType -- see FindDescBySanitizedName for why ParamType is not used.
-		bool IsBagValueDifferentFromDefault(const FInstancedPropertyBag& Bag, FName ParamName, const FAudioParameter& DefaultValue)
+		// Returns true when Bag's current value under SanitizedBagName differs from the supplied
+		// default. Drives the reset-to-default arrow visibility. Switches on the bag descriptor's
+		// ValueType, the canonical type for the entry.
+		bool IsBagValueDifferentFromDefault(const FInstancedPropertyBag& Bag, FName SanitizedBagName, const FAudioParameter& DefaultValue)
 		{
-			const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(ParamName);
 			if (const UPropertyBag* Struct = Bag.GetPropertyBagStruct())
 			{
-				if (const FPropertyBagPropertyDesc* Desc = Struct->FindPropertyDescByName(SanitizedName))
+				if (const FPropertyBagPropertyDesc* Desc = Struct->FindPropertyDescByName(SanitizedBagName))
 				{
 					switch (Desc->ValueType)
 					{
 						case EPropertyBagPropertyType::Float:
 						{
-							TValueOrError<float, EPropertyBagResult> Current = Bag.GetValueFloat(SanitizedName);
+							TValueOrError<float, EPropertyBagResult> Current = Bag.GetValueFloat(SanitizedBagName);
 							return !Current.IsValid() || !FMath::IsNearlyEqual(Current.GetValue(), DefaultValue.FloatParam);
 						}
 						case EPropertyBagPropertyType::Int32:
 						{
-							TValueOrError<int32, EPropertyBagResult> Current = Bag.GetValueInt32(SanitizedName);
+							TValueOrError<int32, EPropertyBagResult> Current = Bag.GetValueInt32(SanitizedBagName);
 							return !Current.IsValid() || Current.GetValue() != DefaultValue.IntParam;
 						}
 						case EPropertyBagPropertyType::Bool:
 						{
-							TValueOrError<bool, EPropertyBagResult> Current = Bag.GetValueBool(SanitizedName);
+							TValueOrError<bool, EPropertyBagResult> Current = Bag.GetValueBool(SanitizedBagName);
 							return !Current.IsValid() || Current.GetValue() != DefaultValue.BoolParam;
 						}
 						case EPropertyBagPropertyType::String:
 						{
-							TValueOrError<FString, EPropertyBagResult> Current = Bag.GetValueString(SanitizedName);
+							TValueOrError<FString, EPropertyBagResult> Current = Bag.GetValueString(SanitizedBagName);
 							return !Current.IsValid() || Current.GetValue() != DefaultValue.StringParam;
 						}
 						case EPropertyBagPropertyType::Object:
 						{
-							TValueOrError<UObject*, EPropertyBagResult> Current = Bag.GetValueObject(SanitizedName);
+							TValueOrError<UObject*, EPropertyBagResult> Current = Bag.GetValueObject(SanitizedBagName);
 							return !Current.IsValid() || Current.GetValue() != DefaultValue.ObjectParam;
 						}
 						default:
@@ -196,25 +192,11 @@ namespace UE::Subsonic::Editor
 				}
 				const FGeneratorSourceParameterStore* Store = static_cast<const FGeneratorSourceParameterStore*>(StorePtr);
 
-				const TMap<FName, FSourceParameterInfo>& AllInfo = Store->GetAllParameterInfo();
+				// ParameterInfo is keyed by the bag's sanitized property name, which matches
+				// each child handle's FProperty FName. No translation map needed.
+				const TMap<FName, FSourceParameterInfo>& ParamInfo = Store->GetParameterInfo();
 
-				// AllInfo is keyed by the original (unsanitized) parameter name; child handles expose
-				// the sanitized FProperty name. Build a lookup keyed on the sanitized name so we can
-				// match each incoming handle back to its group metadata.
-				struct FPerParamInfo
-				{
-					FName OriginalParamName;
-					const FSourceParameterInfo* Info;
-				};
-				TMap<FName, FPerParamInfo> SanitizedToInfo;
-				SanitizedToInfo.Reserve(AllInfo.Num());
-				for (const TPair<FName, FSourceParameterInfo>& Pair : AllInfo)
-				{
-					const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(Pair.Key);
-					SanitizedToInfo.Add(SanitizedName, { Pair.Key, &Pair.Value });
-				}
-
-				// Group by group name (Default, Graph Inputs, interface name).
+				// Display in parameter group (Default, namespace, interface name, etc.).
 				TMap<FName, TArray<TSharedPtr<IPropertyHandle>>> Grouped;
 				for (const TSharedPtr<IPropertyHandle>& ChildHandle : ChildProperties)
 				{
@@ -223,20 +205,20 @@ namespace UE::Subsonic::Editor
 						continue;
 					}
 
-					if (const FPerParamInfo* Entry = SanitizedToInfo.Find(ChildHandle->GetProperty()->GetFName()))
+					if (const FSourceParameterInfo* Info = ParamInfo.Find(ChildHandle->GetProperty()->GetFName()))
 					{
-						Grouped.FindOrAdd(Entry->Info->InterfaceName).Add(ChildHandle);
+						Grouped.FindOrAdd(Info->ParameterGroup).Add(ChildHandle);
 					}
 				}
 
 				// Sort each group by SortOrderIndex.
 				for (TPair<FName, TArray<TSharedPtr<IPropertyHandle>>>& GroupPair : Grouped)
 				{
-					GroupPair.Value.Sort([&SanitizedToInfo](const TSharedPtr<IPropertyHandle>& Left, const TSharedPtr<IPropertyHandle>& Right)
+					GroupPair.Value.Sort([&ParamInfo](const TSharedPtr<IPropertyHandle>& Left, const TSharedPtr<IPropertyHandle>& Right)
 					{
-						const FPerParamInfo* LeftEntry = SanitizedToInfo.Find(Left->GetProperty()->GetFName());
-						const FPerParamInfo* RightEntry = SanitizedToInfo.Find(Right->GetProperty()->GetFName());
-						return LeftEntry && RightEntry && LeftEntry->Info->SortOrderIndex < RightEntry->Info->SortOrderIndex;
+						const FSourceParameterInfo* LeftInfo = ParamInfo.Find(Left->GetProperty()->GetFName());
+						const FSourceParameterInfo* RightInfo = ParamInfo.Find(Right->GetProperty()->GetFName());
+						return LeftInfo && RightInfo && LeftInfo->SortOrderIndex < RightInfo->SortOrderIndex;
 					});
 				}
 
@@ -258,25 +240,26 @@ namespace UE::Subsonic::Editor
 
 				// Configures one already-added row with the display name, tooltip, reset-to-default,
 				// and trash-icon overrides. Shared by the flat-group and interface-group code paths.
-				auto DecorateRow = [&Customization](IDetailPropertyRow& Row, const FPerParamInfo& Entry)
+				// SanitizedBagName comes from the child handle's FProperty FName and is the same
+				// identifier used to key into ParameterInfo and the bag.
+				auto DecorateRow = [&Customization](IDetailPropertyRow& Row, FName SanitizedBagName, const FSourceParameterInfo& Info)
 				{
-					const FText DisplayName = Entry.Info->DisplayName.IsEmpty()
-						? FText::FromName(Entry.OriginalParamName)
-						: Entry.Info->DisplayName;
-					const FName OriginalParamName = Entry.OriginalParamName;
+					const FText DisplayName = Info.DisplayName.IsEmpty()
+						? FText::FromName(Info.ParameterName)
+						: Info.DisplayName;
 
 					Row.DisplayName(DisplayName)
-						.ToolTip(Entry.Info->Description);
+						.ToolTip(Info.Description);
 
 					Row.OverrideResetToDefault(FResetToDefaultOverride::Create(
 						FIsResetToDefaultVisible::CreateSP(
 							Customization.ToSharedRef(),
 							&FGeneratorSourceContextCustomization::IsResetToDefaultVisible,
-							OriginalParamName),
+							SanitizedBagName),
 						FResetToDefaultHandler::CreateSP(
 							Customization.ToSharedRef(),
 							&FGeneratorSourceContextCustomization::OnResetToDefault,
-							OriginalParamName)));
+							SanitizedBagName)));
 
 					// Preserve the default name/value widgets and place the trash button directly
 					// beside the value. The row's ExtensionContent slot is not rendered in every
@@ -310,7 +293,7 @@ namespace UE::Subsonic::Editor
 									.OnClicked(FOnClicked::CreateSP(
 										Customization.ToSharedRef(),
 										&FGeneratorSourceContextCustomization::OnRemoveParameterClicked,
-										OriginalParamName))
+										SanitizedBagName))
 									.ContentPadding(0.0f)
 									[
 										SNew(SImage)
@@ -321,39 +304,94 @@ namespace UE::Subsonic::Editor
 						];
 				};
 
+				// Cache of accumulated-prefix path -> IDetailGroup* so sibling namespace
+				// segments share parents (e.g. Damage.Sample and Damage.Vol both resolve
+				// "Damage" to the same node). Built lazily by GetOrCreateNestedGroup.
+				TMap<FName, IDetailGroup*> GroupCache;
+
+				auto GetOrCreateNestedGroup = [&ChildBuilder, &GroupCache](FName FullNamespace) -> IDetailGroup*
+				{
+					if (IDetailGroup** Existing = GroupCache.Find(FullNamespace))
+					{
+						return *Existing;
+					}
+
+					TArray<FString> Segments;
+					FullNamespace.ToString().ParseIntoArray(Segments, TEXT("."), /*InCullEmpty=*/true);
+					if (Segments.IsEmpty())
+					{
+						return nullptr;
+					}
+
+					constexpr bool bStartExpanded = true;
+					IDetailGroup* Current = nullptr;
+					FString Accum;
+					for (int32 Index = 0; Index < Segments.Num(); ++Index)
+					{
+						if (Index > 0)
+						{
+							Accum.AppendChar(TEXT('.'));
+						}
+						Accum.Append(Segments[Index]);
+						const FName PrefixName(*Accum);
+
+						if (IDetailGroup** Found = GroupCache.Find(PrefixName))
+						{
+							Current = *Found;
+							continue;
+						}
+
+						const FText SegmentDisplay = FText::FromString(Segments[Index]);
+						IDetailGroup& NewGroup = (Current == nullptr)
+							? ChildBuilder.AddGroup(PrefixName, SegmentDisplay, bStartExpanded)
+							: Current->AddGroup(PrefixName, SegmentDisplay, bStartExpanded);
+						NewGroup.SetDisplayMode(EDetailGroupDisplayMode::Category);
+						Current = &NewGroup;
+						GroupCache.Add(PrefixName, Current);
+					}
+					return Current;
+				};
+
 				for (const FName& GroupName : GroupOrder)
 				{
 					TConstArrayView<TSharedPtr<IPropertyHandle>> Handles = Grouped[GroupName];
 
-					if (GroupName == DefaultGroupName)
+					if (GroupName.IsNone() || GroupName == DefaultGroupName)
 					{
-						// Default and Graph Inputs render flat: rows attach directly to the root
+						// Default and non-namespaced parameters render flat: rows attach directly to the root
 						// children builder with no collapsible category header.
 						for (const TSharedPtr<IPropertyHandle>& ParamHandle : Handles)
 						{
-							const FPerParamInfo* Entry = SanitizedToInfo.Find(ParamHandle->GetProperty()->GetFName());
-							if (!Entry)
+							const FName SanitizedBagName = ParamHandle->GetProperty()->GetFName();
+							const FSourceParameterInfo* Info = ParamInfo.Find(SanitizedBagName);
+							if (!Info)
 							{
 								continue;
 							}
-							DecorateRow(ChildBuilder.AddProperty(ParamHandle.ToSharedRef()), *Entry);
+							DecorateRow(ChildBuilder.AddProperty(ParamHandle.ToSharedRef()), SanitizedBagName, *Info);
 						}
 						continue;
 					}
 
-					// Interface groups keep their collapsible category header.
-					constexpr bool bStartExpanded = true;
-					IDetailGroup& InterfaceGroup = ChildBuilder.AddGroup(GroupName, FText::FromName(GroupName), bStartExpanded);
-					InterfaceGroup.SetDisplayMode(EDetailGroupDisplayMode::Category);
+					// Namespaced groups split on '.' into a nested IDetailGroup chain so a
+					// parameter like "Damage.Sample.Small" renders as Damage -> Sample -> Small
+					// rather than as a single flat "Damage.Sample" expander.
+					IDetailGroup* DeepestGroup = GetOrCreateNestedGroup(GroupName);
+					if (DeepestGroup == nullptr)
+					{
+						continue;
+					}
 
 					for (const TSharedPtr<IPropertyHandle>& ParamHandle : Handles)
 					{
-						const FPerParamInfo* Entry = SanitizedToInfo.Find(ParamHandle->GetProperty()->GetFName());
-						if (!Entry)
+						if (ParamHandle.IsValid())
 						{
-							continue;
+							const FName SanitizedBagName = ParamHandle->GetProperty()->GetFName();
+							if (const FSourceParameterInfo* Info = ParamInfo.Find(SanitizedBagName))
+							{
+								DecorateRow(DeepestGroup->AddPropertyRow(ParamHandle.ToSharedRef()), SanitizedBagName, *Info);
+							}
 						}
-						DecorateRow(InterfaceGroup.AddPropertyRow(ParamHandle.ToSharedRef()), *Entry);
 					}
 				}
 			}
@@ -520,7 +558,7 @@ namespace UE::Subsonic::Editor
 			{
 				for (const FAvailableSourceParameter& Entry : Pair.Value)
 				{
-					if (Entry.ParamName == ParamName)
+					if (Entry.Info.ParameterName == ParamName)
 					{
 						Found = &Entry;
 						break;
@@ -553,9 +591,9 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
-	FReply FGeneratorSourceContextCustomization::OnRemoveParameterClicked(FName ParamName)
+	FReply FGeneratorSourceContextCustomization::OnRemoveParameterClicked(FName SanitizedBagName)
 	{
-		if (!StructPropertyHandle.IsValid() || ParamName.IsNone())
+		if (!StructPropertyHandle.IsValid() || SanitizedBagName.IsNone())
 		{
 			return FReply::Handled();
 		}
@@ -574,7 +612,7 @@ namespace UE::Subsonic::Editor
 				continue;
 			}
 
-			bRemoved |= Context->SourceParameters.RemoveParameter(ParamName);
+			bRemoved |= Context->SourceParameters.RemoveParameter(SanitizedBagName);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
@@ -585,11 +623,11 @@ namespace UE::Subsonic::Editor
 		return FReply::Handled();
 	}
 
-	bool FGeneratorSourceContextCustomization::IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> /*PropertyHandle*/, FName ParamName)
+	bool FGeneratorSourceContextCustomization::IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> /*PropertyHandle*/, FName SanitizedBagName)
 	{
 		using namespace GeneratorSourceContextPrivate;
 
-		if (!StructPropertyHandle.IsValid() || ParamName.IsNone())
+		if (!StructPropertyHandle.IsValid() || SanitizedBagName.IsNone())
 		{
 			return false;
 		}
@@ -604,13 +642,21 @@ namespace UE::Subsonic::Editor
 				continue;
 			}
 
-			FAudioParameter DefaultValue;
-			if (!Context->ResolveDefaultValue(ParamName, DefaultValue))
+			// ResolveDefaultValue queries the Sound asset by its unsanitized parameter name;
+			// look it up via the persisted entry instead of round-tripping the sanitized form.
+			const FSourceParameterInfo* Info = Context->SourceParameters.FindParameterInfo(SanitizedBagName);
+			if (!Info)
 			{
 				continue;
 			}
 
-			if (IsBagValueDifferentFromDefault(Context->SourceParameters.GetConstParameters(), ParamName, DefaultValue))
+			FAudioParameter DefaultValue;
+			if (!Context->ResolveDefaultValue(Info->ParameterName, DefaultValue))
+			{
+				continue;
+			}
+
+			if (IsBagValueDifferentFromDefault(Context->SourceParameters.GetConstParameters(), SanitizedBagName, DefaultValue))
 			{
 				return true;
 			}
@@ -618,11 +664,11 @@ namespace UE::Subsonic::Editor
 		return false;
 	}
 
-	void FGeneratorSourceContextCustomization::OnResetToDefault(TSharedPtr<IPropertyHandle> /*PropertyHandle*/, FName ParamName)
+	void FGeneratorSourceContextCustomization::OnResetToDefault(TSharedPtr<IPropertyHandle> /*PropertyHandle*/, FName SanitizedBagName)
 	{
 		using namespace GeneratorSourceContextPrivate;
 
-		if (!StructPropertyHandle.IsValid() || ParamName.IsNone())
+		if (!StructPropertyHandle.IsValid() || SanitizedBagName.IsNone())
 		{
 			return;
 		}
@@ -640,13 +686,19 @@ namespace UE::Subsonic::Editor
 				continue;
 			}
 
-			FAudioParameter DefaultValue;
-			if (!Context->ResolveDefaultValue(ParamName, DefaultValue))
+			const FSourceParameterInfo* Info = Context->SourceParameters.FindParameterInfo(SanitizedBagName);
+			if (!Info)
 			{
 				continue;
 			}
 
-			ApplyDefaultToBag(Context->SourceParameters.GetParameters(), DefaultValue);
+			FAudioParameter DefaultValue;
+			if (!Context->ResolveDefaultValue(Info->ParameterName, DefaultValue))
+			{
+				continue;
+			}
+
+			ApplyDefaultToBag(Context->SourceParameters.GetParameters(), SanitizedBagName, DefaultValue);
 		}
 
 		StructPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);

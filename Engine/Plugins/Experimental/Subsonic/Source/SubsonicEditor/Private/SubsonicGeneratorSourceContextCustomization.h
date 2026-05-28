@@ -22,15 +22,16 @@ namespace UE::Subsonic::Editor
 		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils) override;
 
 		// Reset-to-default callbacks exposed so the node builder can wire them onto each row.
-		bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> PropertyHandle, FName ParamName);
-		void OnResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle, FName ParamName);
+		// SanitizedBagName is the bag's property identifier (FPropertyBagPropertyDesc::Name)
+		// and matches the key in FGeneratorSourceParameterStore::GetParameterInfo().
+		bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> PropertyHandle, FName SanitizedBagName);
+		void OnResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle, FName SanitizedBagName);
 
 		// Trash-icon callback exposed so the node builder can wire it onto each row.
-		FReply OnRemoveParameterClicked(FName ParamName);
+		FReply OnRemoveParameterClicked(FName SanitizedBagName);
 
 	private:
-		// Builds the "Set Parameter" drop-down menu, organised by group ("Default" pinned first,
-		// then "Graph Inputs" and any interface groups in lexical order).
+		// Builds the "Set Parameter" drop-down menu, organised by group
 		TSharedRef<SWidget> BuildSetParameterMenu();
 
 		// Returns true when at least one candidate parameter is not yet added. The Default group

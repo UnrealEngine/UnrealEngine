@@ -17,29 +17,34 @@ namespace UE::Subsonic
 	struct FSubsonicParameterStore;
 
 	// Metadata for a parameter entry, derived from Audio::FParameterInterface::FInput or
-	// from the synthesized "Default" group. Not serialized directly; rebuilt from the
-	// interface registry, sound asset, and default-group injection during Rebuild.
+	// from the synthesized "Default" group.
 	USTRUCT()
 	struct FSourceParameterInfo
 	{
 		GENERATED_BODY()
 
-		// Name of the group this entry belongs to (interface name, "Graph Inputs" for
-		// loose-leaf MetaSound graph inputs, or "Default" for built-in source parameters).
+		// Name of the associated parameter on the Sound asset (e.g., UE.Interface.NoteNumber).
 		UPROPERTY()
-		FName InterfaceName;
+		FName ParameterName;
 
-		// Display name from FInput::DisplayName (or the parameter name for synthetic groups).
-		UPROPERTY()
+#if WITH_EDITORONLY_DATA
+		// Group (Typically Namespace or interface) parameter is visually displayed underneath.
+		// Dot '.' qualified to signify expansion points in property/tree views.
+		UPROPERTY(Transient)
+		FName ParameterGroup;
+
+		// Display name from FInput::DisplayName (or the parameter name for the 'Default' group).
+		UPROPERTY(Transient)
 		FText DisplayName;
 
-		// Description from FInput::Description (empty for synthetic groups).
-		UPROPERTY()
+		// Description from FInput::Description (empty for 'Default' group).
+		UPROPERTY(Transient)
 		FText Description;
 
 		// Sort key for UI ordering within a group.
-		UPROPERTY()
+		UPROPERTY(Transient)
 		int32 SortOrderIndex = 0;
+#endif // WITH_EDITORONLY_DATA
 	};
 
 	// Candidate parameter exposed by the sibling Sound (or by the always-on Default group)
@@ -47,14 +52,9 @@ namespace UE::Subsonic
 	// and consumed by the editor's Add Parameter menu.
 	struct FAvailableSourceParameter
 	{
-		// Group this parameter belongs to ("Default", "Graph Inputs", or an interface name).
-		FName InterfaceName;
-
-		// Unsanitized parameter name (as it appears on the interface input or default signature).
-		FName ParamName;
-
 #if WITH_EDITORONLY_DATA
-		// Metadata to persist in the store when the user opts in.
+		// Metadata to persist in the store when the user opts in. Carries the unsanitized
+		// Sound asset parameter name (Info.ParameterName) and group name (Info.ParameterGroup).
 		FSourceParameterInfo Info;
 #endif // WITH_EDITORONLY_DATA
 
@@ -72,10 +72,7 @@ namespace UE::Subsonic
 
 	// Parameter store for a generator source. Holds an opt-in subset of:
 	//   - the always-available "Default" built-in source parameters (Volume, PitchShift, etc.)
-	//   - "Graph Inputs" loose-leaf MetaSound parameters
-	//   - parameters from any audio parameter interfaces the sibling Sound implements
-	// Rebuild prunes entries whose parameter is no longer available and refreshes metadata for
-	// survivors, leaving values untouched.
+	//   - (Optional) Audio Parameters as defined by what is implemented on the context's sound
 	USTRUCT(BlueprintType)
 	struct FGeneratorSourceParameterStore
 	{
@@ -84,66 +81,61 @@ namespace UE::Subsonic
 		UE_API bool IsEmpty() const;
 
 #if WITH_EDITORONLY_DATA
-		UE_API const FSourceParameterInfo* FindParameterInfo(FName Name) const;
+		// Returns the FSourceParameterInfo stored under the bag's sanitized property name,
+		// or nullptr if no entry exists.
+		UE_API const FSourceParameterInfo* FindParameterInfo(FName SanitizedBagName) const;
 #endif // WITH_EDITORONLY_DATA
 
-		UE_API const TMap<FName, FSourceParameterInfo>& GetAllParameterInfo() const;
-		UE_API const TSet<FName>& GetCachedInterfaceNames() const;
 		UE_API const FInstancedPropertyBag& GetConstParameters() const;
 		UE_API const TMap<FName, FSourceParameterInfo>& GetParameterInfo() const;
 
-		UE_API bool HasParameter(FName Name) const;
+		// Returns true if the bag contains a property under SanitizedBagName.
+		UE_API bool HasParameter(FName SanitizedBagName) const;
 
-		// Merges this store's bag descriptors and values into OutStore. Metadata on OutStore is
-		// untouched - this is the runtime payload path, where descriptors and values are all
-		// the audio render thread needs.
+		// Merges this store's bag descriptors, values, and ParameterInfo entries into OutStore.
+		// ParameterInfo propagates because the runtime path (transmitter dispatch) reads
+		// FSourceParameterInfo::ParameterName to recover the unsanitized Sound asset parameter
+		// name from the sanitized bag key. Entries on OutStore whose keys collide with this
+		// store's ParameterInfo are overwritten.
 		UE_API void MergeInto(FGeneratorSourceParameterStore& OutStore) const;
 
 		// Updates the store to reflect the currently-available parameter set. Drops entries
 		// whose parameter is no longer present in Available, refreshes metadata for survivors,
-		// and never modifies surviving values. Returns true when anything mutated.
+		// and never modifies surviving values. Returns true when anything mutated. Available
+		// is keyed by the bag's sanitized property name, the same key ParameterInfo uses.
 		UE_API bool RemoveStaleParameters(const TMap<FName, FAvailableSourceParameter>& Available);
 
 #if WITH_EDITOR
-		// Adds a new parameter to the opt-in set. Writes DefaultValue into the property bag.
-		// Returns false if ParamName is already present or the descriptor is invalid.
-		UE_INTERNAL UE_API bool AddParameter(
-			FName ParamName,
-			const FSourceParameterInfo& Info,
-			const FPropertyBagPropertyDesc& Desc,
-			const FAudioParameter& DefaultValue);
-
+		// Adds a new parameter to the opt-in set. Writes DefaultValue into the property bag
+		// under Desc.Name (the bag's sanitized identifier) and records Info under the same
+		// key in ParameterInfo, stamping Info.ParameterName = ParamName (the Sound asset's
+		// unsanitized parameter name). Returns false if Desc.Name is already present in the
+		// bag, if the descriptor is invalid, or if ParamName is None.
+		UE_INTERNAL UE_API bool AddParameter(FName ParamName, const FSourceParameterInfo& Info, const FPropertyBagPropertyDesc& Desc, const FAudioParameter& DefaultValue);
 		UE_INTERNAL UE_API FInstancedPropertyBag& GetParameters();
 		UE_INTERNAL UE_API static FName GetParametersPropertyName();
 
-		// Removes a parameter from the opt-in set. Returns false if not present.
-		UE_INTERNAL UE_API bool RemoveParameter(FName ParamName);
-
-		UE_INTERNAL UE_API void SetCachedInterfaceNames(TSet<FName> NewNames);
-		UE_INTERNAL UE_API void SetParameterInfo(TMap<FName, FSourceParameterInfo> NewInfo);
+		// Removes the entry stored under SanitizedBagName from both the bag and ParameterInfo.
+		// Returns false if no such entry exists.
+		UE_INTERNAL UE_API bool RemoveParameter(FName SanitizedBagName);
 #endif // WITH_EDITOR
 
-		// Bag of values for the user-added parameters. Schema is amended by AddParameter /
-		// RemoveParameter / Rebuild. Users edit values in the details panel.
+		UE_INTERNAL UE_API void SetParameterInfo(TMap<FName, FSourceParameterInfo> NewInfo);
+
+		// Bag of values for the user-added parameters, keyed by the bag's sanitized
+		// property name. Schema is amended by AddParameter / RemoveParameter /
+		// RemoveStaleParameters. Users edit values in the details panel.
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		FInstancedPropertyBag Parameters;
 
 	private:
-		// Per-parameter metadata for the user-added set, rebuilt from the interface registry
-		// and the synthetic Default-group signature. Transient: repopulated after deserialization.
-		UPROPERTY(Transient)
+		// Per-parameter metadata for entries in `Parameters`, keyed by the bag's
+		// sanitized property name (FPropertyBagPropertyDesc::Name).
+		UPROPERTY()
 		TMap<FName, FSourceParameterInfo> ParameterInfo;
-
-		// Cached set of group names represented by currently-added parameters. Transient: used
-		// for rebuild short-circuit detection.
-		UPROPERTY(Transient)
-		TSet<FName> CachedInterfaceNames;
 	};
 
 	// Pairs a USoundWave with the parameter store consumed by the generator-source action.
-	// The store is opt-in: users add parameters via the details panel's selector menu (built-in
-	// Default group, plus any Graph Inputs / interface inputs the Sound exposes). Rebuild prunes
-	// entries whose parameter is no longer available - the Default group always survives.
 	USTRUCT(BlueprintType)
 	struct FGeneratorSourceContext
 	{
@@ -153,30 +145,31 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundWave> Sound;
 
-		// Opt-in parameter store: Default + (optionally) Graph Inputs and interface params.
+		// Opt-in parameter store: the always-on "Default" built-in source parameters plus any
+		// parameters exposed by the referenced Sound. Both are classified solely by the
+		// parameter name's namespace prefix (or NAME_None for namespaceless entries).
 		UPROPERTY(EditAnywhere, Category = "Parameters")
 		FGeneratorSourceParameterStore SourceParameters;
 
 #if WITH_EDITOR
 		// Returns the candidate parameters not yet added, grouped by group name. Always includes
-		// a "Default" group regardless of Sound type; "Graph Inputs" and interface groups appear
-		// when the Sound exposes them. Each inner array is sorted by SortOrderIndex.
+		// a "Default" group regardless of Sound type; Audio Parameters are only available if the
+		// sibling 'Sound' reference has any exposed.  Each inner array is sorted by SortOrderIndex.
 		UE_API TMap<FName, TArray<FAvailableSourceParameter>> GetAvailableParameters() const;
 
 		// Checks what parameters are available/valid given the referenced Sound asset and removes any stale parameters.
-		UE_API bool RemoveStaleParameters();
+		UE_INTERNAL UE_API bool RemoveStaleParameters();
 
-		// Repopulates the SourceParameters store's transient ParameterInfo and CachedInterfaceNames
-		// from the parameter names currently present in its bag, matched against the metadata
-		// exposed by the Sound's implemented interfaces and the Default group. Used during
-		// collection load to recover editor-only metadata that is not serialized.
-		UE_API void RepopulateInterfaceParameterMetadata();
+		// Refreshes the editor-only metadata fields on each ParameterInfo entry against
+		// the metadata exposed by the current Sound's implemented interfaces and the
+		// Default group. Leaves ParameterName untouched (that field is serialized).
+		UE_INTERNAL UE_API void RepopulateInterfaceParameterMetadata();
 
 		// Resolves the current default value for ParamName. For interface params, prefers
 		// Sound->GetAllDefaultParameters and falls back to the registry's FInput::InitValue.
 		// For Default-group params, returns the corresponding entry from the built-in signature.
 		// Returns false if no source supplies a value.
-		UE_API bool ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const;
+		UE_INTERNAL UE_API bool ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const;
 #endif // WITH_EDITOR
 	};
 } // namespace UE::Subsonic

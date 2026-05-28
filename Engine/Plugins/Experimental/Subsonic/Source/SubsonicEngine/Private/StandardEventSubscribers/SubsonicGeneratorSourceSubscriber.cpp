@@ -38,10 +38,9 @@ namespace UE::Subsonic
 		// Starts at 1 so 0 stays unused (matches the FSoundGeneratorInitParams default sentinel).
 		static std::atomic<uint64> NextInstanceID { 1 };
 
-		// Built-in source parameter names that route to FSubsonicGenerator's DSP handlers
-		// (Volume / PitchShift / HighpassCutoff / LowpassCutoff / FadeOutTime). Anything else
-		// goes through the parameter transmitter to the MetaSound graph.
-		static bool IsBuiltInDspParam(FName Name)
+		// Source parameter names that route to FSubsonicGenerator's built-in parameters
+		// (Volume / PitchShift / HighpassCutoff / LowpassCutoff / FadeOutTime).
+		static bool IsBuiltInGeneratorParameter(FName Name)
 		{
 			return Name == BuiltInParameters::Volume
 				|| Name == BuiltInParameters::PitchShift
@@ -135,15 +134,13 @@ namespace UE::Subsonic
 			}
 		}
 
-		// Splits ParameterStore into a DSP-only payload (for the render-thread relay) and an
-		// FAudioParameter array (for the FAudioThread transmitter dispatch). Built-in DSP names
-		// only land in the DSP bucket when the MetaSound graph does NOT have a matching input;
-		// if the graph has the same-named input, the graph wins (transmitter bucket).
-		static void SplitBagIntoBuckets(
-			const FGeneratorSourceParameterStore& ParameterStore,
-			const FSubsonicGenerator& Generator,
-			FGeneratorSourceParameterStore& OutDspBucket,
-			TArray<FAudioParameter>& OutGraphInputs)
+		// Splits ParameterStore into isolated generator parameters (for the render-thread relay)
+		// and an FAudioParameter array (for the FAudioThread transmitter dispatch). These should
+		// ideally follow the same path through the relay, but this requires a refactor from the
+		// transmitter system. Generator parameters are sent to the transmitter if the associated
+		// sound supports direct parameter transmission (ex. MetaSound has an input with the shared
+		// name).
+		static void SplitTransmitterParameters(const FGeneratorSourceParameterStore& ParameterStore, const FSubsonicGenerator& Generator, FGeneratorSourceParameterStore& OutBuiltInParams, TArray<FAudioParameter>& OutInputs)
 		{
 			const FInstancedPropertyBag& Bag = ParameterStore.GetConstParameters();
 			const UPropertyBag* BagStruct = Bag.GetPropertyBagStruct();
@@ -152,44 +149,37 @@ namespace UE::Subsonic
 				return;
 			}
 
-			const TMap<FName, FSourceParameterInfo>& AllInfo = ParameterStore.GetAllParameterInfo();
+			// Bag descriptors carry sanitized names; ParameterInfo is keyed identically
+			// (sanitized) and carries the associated Sound asset parameter name on
+			// FSourceParameterInfo::ParameterName, so the recovery is a direct lookup.
+			const TMap<FName, FSourceParameterInfo>& ParamInfo = ParameterStore.GetParameterInfo();
 
-			// Bag descriptors carry sanitized names; ParameterInfo is keyed on the original
-			// (unsanitized) name. Build a sanitized -> original lookup so we can recover names
-			// for reconstructed FAudioParameters.
-			TMap<FName, FName> SanitizedToOriginal;
-			SanitizedToOriginal.Reserve(AllInfo.Num());
-			for (const TPair<FName, FSourceParameterInfo>& Pair : AllInfo)
-			{
-				SanitizedToOriginal.Add(FInstancedPropertyBag::SanitizePropertyName(Pair.Key), Pair.Key);
-			}
-
-			TArray<FPropertyBagPropertyDesc> DspDescs;
+			TArray<FPropertyBagPropertyDesc> BuiltInDescs;
 			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 			{
-				const FName* OriginalNamePtr = SanitizedToOriginal.Find(Desc.Name);
-				const FName OriginalName = OriginalNamePtr ? *OriginalNamePtr : Desc.Name;
+				const FSourceParameterInfo* Info = ParamInfo.Find(Desc.Name);
+				const FName OriginalName = Info ? Info->ParameterName : Desc.Name;
 
-				const bool bIsDspName = IsBuiltInDspParam(OriginalName);
-				const bool bGraphOverridesName = bIsDspName && Generator.HasGraphInput(OriginalName);
+				const bool bIsBuiltInName = IsBuiltInGeneratorParameter(OriginalName);
+				const bool bGraphOverridesName = bIsBuiltInName && Generator.HasGraphInput(OriginalName);
 
-				if (bIsDspName && !bGraphOverridesName)
+				if (bIsBuiltInName && !bGraphOverridesName)
 				{
-					DspDescs.Add(Desc);
+					BuiltInDescs.Add(Desc);
 					continue;
 				}
 
 				FAudioParameter Param;
 				if (BagEntryToAudioParameter(Bag, Desc, OriginalName, Param))
 				{
-					OutGraphInputs.Add(MoveTemp(Param));
+					OutInputs.Add(MoveTemp(Param));
 				}
 			}
 
-			if (!DspDescs.IsEmpty())
+			if (!BuiltInDescs.IsEmpty())
 			{
-				OutDspBucket.Parameters.AddProperties(DspDescs);
-				OutDspBucket.Parameters.CopyMatchingValuesByName(Bag);
+				OutBuiltInParams.Parameters.AddProperties(BuiltInDescs);
+				OutBuiltInParams.Parameters.CopyMatchingValuesByName(Bag);
 			}
 		}
 
@@ -387,14 +377,14 @@ namespace UE::Subsonic
 			return;
 		}
 
-		FGeneratorSourceParameterStore DspBucket;
-		TArray<FAudioParameter> GraphInputs;
-		SplitBagIntoBuckets(ParameterStore, *Generator, DspBucket, GraphInputs);
+		FGeneratorSourceParameterStore SourceParams;
+		TArray<FAudioParameter> TransmitterParams;
+		SplitTransmitterParameters(ParameterStore, *Generator, SourceParams, TransmitterParams);
 
-		// DSP bucket -> render thread via the existing relay command queue.
-		if (!DspBucket.IsEmpty())
+		// Source Params -> render thread via the existing relay command queue.
+		if (!SourceParams.IsEmpty())
 		{
-			TSharedPtr<FGeneratorSourceParameterStore> Payload = MakeShared<FGeneratorSourceParameterStore>(MoveTemp(DspBucket));
+			TSharedPtr<FGeneratorSourceParameterStore> Payload = MakeShared<FGeneratorSourceParameterStore>(MoveTemp(SourceParams));
 			FRelayCommand Cmd;
 			Cmd.Type = FRelayCommand::EType::SetParameters;
 			Cmd.Payload = MoveTemp(Payload);
@@ -402,31 +392,21 @@ namespace UE::Subsonic
 			Relay.EnqueueCommand(MoveTemp(Cmd));
 		}
 
-		// Graph inputs -> FAudioThread via the parameter transmitter. Skip when there's no
-		// transmitter (wave-only Sound) or no graph-input candidates.
-		if (!Transmitter.IsValid() || GraphInputs.IsEmpty())
-		{
-			return;
-		}
-
+		// For now, convert UObject pointers to ProxyData & continue using legacy Transmitter.
 		USoundBase* SoundPtr = Sound.Get();
-		if (!SoundPtr)
+		if (Transmitter.IsValid() && !TransmitterParams.IsEmpty() && SoundPtr)
 		{
-			return;
-		}
+			SoundPtr->InitParameters(TransmitterParams, FName("Subsonic"));
 
-		// Game thread: convert UObject pointers to ProxyData. After this, ObjectParam is
-		// cleared and ObjectProxies is populated, so the audio thread never touches UObjects.
-		SoundPtr->InitParameters(GraphInputs, FName("Subsonic"));
-
-		TWeakPtr<Audio::IParameterTransmitter> TransmitterWeak = Transmitter;
-		FAudioThread::RunCommandOnAudioThread([TransmitterWeak, Params = MoveTemp(GraphInputs)]() mutable
-		{
-			if (TSharedPtr<Audio::IParameterTransmitter> Pinned = TransmitterWeak.Pin())
+			TWeakPtr<Audio::IParameterTransmitter> TransmitterWeak = Transmitter;
+			FAudioThread::RunCommandOnAudioThread([TransmitterWeak, Params = MoveTemp(TransmitterParams)]() mutable
 			{
-				Pinned->SetParameters(MoveTemp(Params));
-			}
-		});
+				if (TSharedPtr<Audio::IParameterTransmitter> Pinned = TransmitterWeak.Pin())
+				{
+					Pinned->SetParameters(MoveTemp(Params));
+				}
+			});
+		}
 	}
 
 	USubsonicGeneratorSourceSubscriber::USubsonicGeneratorSourceSubscriber()

@@ -34,7 +34,7 @@ namespace GeneratorSourceParameterMenuPrivate
 
 	// Schema action backing one row in the menu. Selection routes through SGraphActionMenu's
 	// OnActionSelected callback, which fires the customization's set-parameter handler -
-	// PerformAction is a no-op (we have no graph or pin context to operate on).
+	// PerformAction is a no-op (no graph or pin context to operate on).
 	struct FSetSubsonicParameterAction : public FEdGraphSchemaAction
 	{
 		using FAvailableSourceParameter = UE::Subsonic::FAvailableSourceParameter;
@@ -128,91 +128,42 @@ void SGeneratorSourceParameterMenu::OnCollectAllActions(FGraphActionListBuilderB
 {
 	using namespace GeneratorSourceParameterMenuPrivate;
 
-	const FString NoneString = FName().ToString();
 	for (const TPair<FName, TArray<FAvailableSourceParameter>>& GroupPair : GroupedCandidates)
 	{
-		// Higher Grouping numbers render above lower ones, so the desired display order
-		// (Default first, then Graph Inputs, then interface groups) needs Default to carry
-		// the highest weight. Within a bucket AlphaSortItems(true) sorts by display name.
-		int32 Grouping = 0;
-		if (GroupPair.Key == DefaultGroupName)
-		{
-			Grouping = 1;
-		}
-
-		// Pre-split the interface name on dots so its segments live in the same
-		// '|'-separated category space the param name's segments do. MetaSound interface
-		// inputs are conventionally fully-qualified, so "Polyphony.Voice.Control.MIDI"
-		// (interface) + "Polyphony.Voice.Control.MIDI.NoteNumber" (param) collapses into
-		// a single Polyphony > Voice > Control > MIDI expander chain. That keeps sibling
-		// interfaces with shared roots (e.g. .MIDI and .WavePlayer) fused at the top.
-		TArray<FString> InterfaceParts;
-		GroupPair.Key.ToString().ParseIntoArray(InterfaceParts, TEXT("."));
-		InterfaceParts.RemoveAll([&NoneString](const FString& Part) { return Part == NoneString; });
+		// Default-group built-ins float above everything else at the tree's flat top
+		// level. Higher Grouping numbers render above lower ones; AlphaSortItems(true)
+		// sorts within each bucket by display name.
+		const int32 Grouping = (GroupPair.Key == DefaultGroupName) ? 1 : 0;
 
 		for (const FAvailableSourceParameter& Entry : GroupPair.Value)
 		{
 			// ParamPack is a MetaSound-internal interface input that ferries opaque
 			// key/value blobs. It has no useful UX as a Subsonic parameter row.
-			if (Entry.ParamName == ParamPackName)
+			if (Entry.Info.ParameterName == ParamPackName)
 			{
 				continue;
 			}
 
-			TArray<FString> ParamParts;
-			Entry.ParamName.ToString().ParseIntoArray(ParamParts, TEXT("."));
+			// Tree path follows the parameter name's namespace structure: "A.B.C" splits
+			// into category path "A|B" (the expander chain) with "C" as the row label.
+			// Bare names (Default-group built-ins, namespaceless graph inputs) yield an
+			// empty category and render flat at the tree's top level. Interface membership
+			// doesn't enter into the decision - well-formed interface inputs are already
+			// fully-qualified by convention, so the resulting namespace prefix matches
+			// what the registry would have produced.
+			FName Namespace;
+			FName LeafName;
+			Audio::FParameterPath::SplitName(Entry.Info.ParameterName, Namespace, LeafName);
 
-			// If the param name already starts with every segment of the interface name,
-			// drive the tree from the param name alone so we don't re-emit the prefix as
-			// its own wrapping expander. Otherwise prepend the interface segments so
-			// orphan inputs still appear under their owning interface.
-			bool bParamHasInterfacePrefix = !InterfaceParts.IsEmpty() && ParamParts.Num() > InterfaceParts.Num();
-			if (bParamHasInterfacePrefix)
+			FString CategoryPath;
+			if (!Namespace.IsNone())
 			{
-				for (int32 PrefixIndex = 0; PrefixIndex < InterfaceParts.Num(); ++PrefixIndex)
-				{
-					if (ParamParts[PrefixIndex] != InterfaceParts[PrefixIndex])
-					{
-						bParamHasInterfacePrefix = false;
-						break;
-					}
-				}
+				TArray<FString> NamespaceSegments;
+				Namespace.ToString().ParseIntoArray(NamespaceSegments, TEXT("."));
+				CategoryPath = FString::Join(NamespaceSegments, TEXT("|"));
 			}
-
-			TArray<FString> CategorySegments;
-			if (!InterfaceParts.IsEmpty())
-			{
-				if (bParamHasInterfacePrefix)
-				{
-					CategorySegments = ParamParts;
-					CategorySegments.Pop();
-				}
-				else
-				{
-					CategorySegments = InterfaceParts;
-					for (int32 PartIndex = 0; PartIndex + 1 < ParamParts.Num(); ++PartIndex)
-					{
-						CategorySegments.Add(ParamParts[PartIndex]);
-					}
-				}
-			}
-
-			// The interface name is already the parent expander chain in the menu, so
-			// each row's label should be just the leaf segment of the parameter name,
-			// not the qualified ParamName and not Info.DisplayName, which interfaces
-			// frequently populate with the same fully-qualified path. SplitName splits
-			// on the last namespace delimiter; for bare names (Default group, loose-leaf
-			// graph inputs) Leaf == ParamName so the unqualified rows still render
-			// correctly.
-			FName Leaf;
-			{
-				FName Namespace;
-				Audio::FParameterPath::SplitName(Entry.ParamName, Namespace, Leaf);
-			}
-			const FText MenuDescription = FText::FromName(Leaf);
-
-			const FString CategoryPath = FString::Join(CategorySegments, TEXT("|"));
 			const FText Category = CategoryPath.IsEmpty() ? FText::GetEmpty() : FText::FromString(CategoryPath);
+			const FText MenuDescription = FText::FromName(LeafName);
 
 			TSharedPtr<FSetSubsonicParameterAction> Action = MakeShared<FSetSubsonicParameterAction>(
 				Category,
@@ -281,7 +232,7 @@ void SGeneratorSourceParameterMenu::OnActionSelected(const TArray<TSharedPtr<FEd
 	// Dismiss before firing so reentrant work (RequestForceRefresh, etc.) doesn't race the
 	// dismissal animation.
 	FSlateApplication::Get().DismissAllMenus();
-	OnParameterSelectedDelegate.ExecuteIfBound(Action->Candidate.ParamName);
+	OnParameterSelectedDelegate.ExecuteIfBound(Action->Candidate.Info.ParameterName);
 }
 
 #undef LOCTEXT_NAMESPACE

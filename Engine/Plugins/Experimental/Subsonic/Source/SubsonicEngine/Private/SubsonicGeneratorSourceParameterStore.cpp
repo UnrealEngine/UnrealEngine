@@ -19,13 +19,7 @@ namespace UE::Subsonic
 	namespace GeneratorSourceParameterStorePrivate
 	{
 		// Group name for the always-on built-in source parameters.
-		static const FName DefaultGroup(TEXT("Default"));
-
-		// Group name for MetaSound graph inputs that don't belong to any registered
-		// interface. Includes both bare-name inputs and user-namespaced inputs
-		// (e.g. "MyGroup.MyParam"); the menu's category-path logic splits namespaces
-		// into expander sub-rows under this group.
-		static const FName LooseLeafGroup(TEXT("Graph Inputs"));
+		static const FLazyName DefaultGroup("Default");
 
 		static EPropertyBagPropertyType MapAudioParamTypeToBagType(EAudioParameterType InType)
 		{
@@ -155,41 +149,40 @@ namespace UE::Subsonic
 			}
 		}
 
-		// Walks the audio parameter interface registry and invokes Callback for every input on
-		// every interface the Sound implements. Shared by CollectAvailableParameters and
-		// ResolveDefaultValue so the iteration predicate stays consistent.
+		// Walks the audio parameter interface registry and invokes Callback for every input on every interface the Sound implements.
 		static void IterateSoundImplementedInputs(const USoundBase* Sound, TFunctionRef<void(FName InterfaceName, const Audio::FParameterInterface::FInput& Input)> Callback)
 		{
-			if (!Sound)
+			if (Sound)
 			{
-				return;
+				Audio::IAudioParameterInterfaceRegistry::Get().IterateInterfaces([&](Audio::FParameterInterfacePtr Interface)
+				{
+					if (Sound->ImplementsParameterInterface(Interface))
+					{
+						const FName InterfaceName = Interface->GetName();
+						for (const Audio::FParameterInterface::FInput& Input : Interface->GetInputs())
+						{
+							Callback(InterfaceName, Input);
+						}
+					}
+				});
 			}
-
-			Audio::IAudioParameterInterfaceRegistry::Get().IterateInterfaces([&](Audio::FParameterInterfacePtr Interface)
-			{
-				if (!Sound->ImplementsParameterInterface(Interface))
-				{
-					return;
-				}
-
-				const FName InterfaceName = Interface->GetName();
-				for (const Audio::FParameterInterface::FInput& Input : Interface->GetInputs())
-				{
-					Callback(InterfaceName, Input);
-				}
-			});
 		}
 
-		// Collects every (de-duplicated) candidate parameter into a map keyed by unsanitized
-		// parameter name. Always seeds the always-on Default group first so any later collision
-		// (e.g., a graph input named "Volume") is suppressed in favor of the Default entry.
-		// Subsequent passes add inputs reported from the Sound. This is currently tightly coupled
-		// with MetaSound implementation and could use a pass to generalize.
+		// Collects every (de-duplicated) candidate parameter into a map keyed by the bag's
+		// sanitized property name (matches FPropertyBagPropertyDesc::Name). Grouping for
+		// every entry is the parameter name's namespace prefix ("Foo" for "Foo.Bar";
+		// NAME_None for bare names); interface membership is not a separate grouping
+		// concept. Always seeds the always-on Default group first so any later collision
+		// (e.g., a graph input named "Volume") is suppressed in favor of the Default
+		// entry. The audio-parameter-interface registry is consulted as a metadata
+		// enrichment source (richer DataType, Description, SortOrderIndex, proxy class)
+		// and as a completeness fallback for interface-declared inputs the Sound's
+		// runtime input map doesn't surface.
 		static TMap<FName, FAvailableSourceParameter> CollectAvailableParameters(const USoundBase* Sound)
 		{
 			TMap<FName, FAvailableSourceParameter> Result;
 
-			// Pass 1: synthetic "Default" group - always present, independent of Sound.
+			// Pass 1: "Default" group - always present, independent of Sound reference existing or supporting input parameters.
 			{
 				int32 DeclarationOrder = 0;
 				for (const FAudioParameter& Param : GetDefaultGeneratorSourceSignature())
@@ -209,11 +202,10 @@ namespace UE::Subsonic
 					}
 
 					FAvailableSourceParameter Entry;
-					Entry.InterfaceName = DefaultGroup;
-					Entry.ParamName = ParamName;
 
 #if WITH_EDITORONLY_DATA
-					Entry.Info.InterfaceName = DefaultGroup;
+					Entry.Info.ParameterName = ParamName;
+					Entry.Info.ParameterGroup = DefaultGroup;
 					Entry.Info.DisplayName = FText::FromName(ParamName);
 					Entry.Info.Description = FText::GetEmpty();
 					Entry.Info.SortOrderIndex = DeclarationOrder++;
@@ -224,119 +216,146 @@ namespace UE::Subsonic
 						FInstancedPropertyBag::SanitizePropertyName(ParamName),
 						BagType);
 					Entry.DataType = MapAudioParamTypeToMetasoundDataType(Param.ParamType);
-					Result.Add(ParamName, MoveTemp(Entry));
+					const FName SanitizedKey = Entry.BagDesc.Name;
+					Result.Add(SanitizedKey, MoveTemp(Entry));
 				}
 			}
 
-			// Pass 2: interface inputs the Sound implements.
+			if (!Sound)
+			{
+				return Result;
+			}
+
 			TArray<FAudioParameter> SoundParams;
-			if (Sound)
-			{
-				Sound->GetAllDefaultParameters(SoundParams);
-			}
+			Sound->GetAllDefaultParameters(SoundParams);
 
-			IterateSoundImplementedInputs(Sound, [&Result, &SoundParams](FName InterfaceName, const Audio::FParameterInterface::FInput& Input)
+			// Snapshot every implemented interface's inputs into a name -> FInput lookup.
+			// Hold a strong ref to each interface for the lifetime of this function so the
+			// cached FInput pointers stay valid past the registry's IterateInterfaces callback
+			// (FParameterInterfacePtr is a TSharedPtr; the registry hands them in by value).
+			TArray<Audio::FParameterInterfacePtr> KeptInterfaces;
+			TMap<FName, const Audio::FParameterInterface::FInput*> RegistryByName;
+			Audio::IAudioParameterInterfaceRegistry::Get().IterateInterfaces([&KeptInterfaces, &RegistryByName, Sound](Audio::FParameterInterfacePtr Interface)
 			{
-				const FName ParamName = Input.InitValue.ParamName;
-				if (ParamName.IsNone())
+				if (!Sound->ImplementsParameterInterface(Interface))
 				{
 					return;
 				}
-
-				// Use the MetaSound registry's PreferredLiteralType as the canonical type. The
-				// FAudioParameter's ParamType is unreliable for interface inputs whose InitValue
-				// was default-constructed - it returns None for non-float types and that
-				// previously routed everything through the float picker.
-				const EPropertyBagPropertyType BagType = ResolveInterfaceBagType(Input);
-				if (BagType == EPropertyBagPropertyType::None)
+				KeptInterfaces.Add(Interface);
+				for (const Audio::FParameterInterface::FInput& Input : Interface->GetInputs())
 				{
-					return;
+					RegistryByName.Add(Input.InitValue.ParamName, &Input);
 				}
+			});
 
-				if (Result.Contains(ParamName))
+			// Builds one FAvailableSourceParameter from (ParamName, InitValue, optional
+			// registry entry, bag type, fallback sort index). The namespace component of
+			// ParamName drives grouping; the registry entry, when present, supplies richer
+			// metadata than the FAudioParameter alone carries.
+			auto BuildEntry = [](
+				FName ParamName,
+				const FAudioParameter& InitValue,
+				const Audio::FParameterInterface::FInput* RegistryInput,
+				EPropertyBagPropertyType BagType,
+				int32 FallbackSortOrder) -> FAvailableSourceParameter
+			{
+				FName Namespace;
+				FName LeafName;
+				Audio::FParameterPath::SplitName(ParamName, Namespace, LeafName);
+
+				// Object descriptors carry the proxy generator class so the asset picker
+				// filters to compatible UObject subclasses (e.g. USoundWave for a WaveAsset
+				// input). Fall back to UObject when no registry entry is available, which
+				// shows all UObjects in the picker (still functional, just unfiltered).
+				const UObject* ValueClass = nullptr;
+				if (BagType == EPropertyBagPropertyType::Object)
 				{
-					return;
+					ValueClass = (RegistryInput && !RegistryInput->DataType.IsNone())
+						? ResolveObjectDescriptorClass(RegistryInput->DataType)
+						: UObject::StaticClass();
 				}
 
 				FAvailableSourceParameter Entry;
-				Entry.InterfaceName = InterfaceName;
-				Entry.ParamName = ParamName;
 
 #if WITH_EDITORONLY_DATA
-				Entry.Info.InterfaceName = InterfaceName;
-				Entry.Info.DisplayName = Input.DisplayName;
-				Entry.Info.Description = Input.Description;
-				Entry.Info.SortOrderIndex = Input.SortOrderIndex;
+				Entry.Info.ParameterName = ParamName;
+				Entry.Info.ParameterGroup = Namespace;
+				Entry.Info.DisplayName = FText::FromName(LeafName);
+				Entry.Info.Description = RegistryInput ? RegistryInput->Description : FText::GetEmpty();
+				Entry.Info.SortOrderIndex = RegistryInput ? RegistryInput->SortOrderIndex : FallbackSortOrder;
 #endif // WITH_EDITORONLY_DATA
 
-				auto IsSoundParam = [&Input](const FAudioParameter& Param) { return Param.ParamName == Input.InitValue.ParamName; };
-				const FAudioParameter* SoundParam = SoundParams.FindByPredicate(IsSoundParam);
-				Entry.InitValue = SoundParam ? *SoundParam : Input.InitValue;
-				// Object descriptors carry the proxy generator class so the asset picker filters
-				// to compatible UObject subclasses (e.g. USoundWave for a WaveAsset input).
-				const UObject* ValueClass = (BagType == EPropertyBagPropertyType::Object)
-					? ResolveObjectDescriptorClass(Input.DataType)
-					: nullptr;
+				Entry.InitValue = InitValue;
 				Entry.BagDesc = FPropertyBagPropertyDesc(
 					FInstancedPropertyBag::SanitizePropertyName(ParamName),
 					BagType,
 					ValueClass);
-				// Prefer the input's exact MetaSound DataType FName for the icon lookup; fall
-				// back to the generic mapping when the interface declared no DataType (older
-				// interfaces, or types that share an EAudioParameterType across registrations).
-				Entry.DataType = Input.DataType.IsNone()
-					? MapAudioParamTypeToMetasoundDataType(Input.InitValue.ParamType)
-					: Input.DataType;
-				Result.Add(ParamName, MoveTemp(Entry));
-			});
+				// Prefer the registry's exact MetaSound DataType FName for icon lookup; fall
+				// back to the generic mapping when no registry entry exists or it didn't
+				// declare a DataType (older interfaces, or types that share an
+				// EAudioParameterType across registrations).
+				Entry.DataType = (RegistryInput && !RegistryInput->DataType.IsNone())
+					? RegistryInput->DataType
+					: MapAudioParamTypeToMetasoundDataType(InitValue.ParamType);
+				return Entry;
+			};
 
-			// Pass 3: graph inputs not already covered by an implemented interface. Includes
-			// both bare-name inputs ("Volume") and user-namespaced inputs ("MyGroup.MyParam")
-			// that authors define directly on the MetaSound graph. The Result.Contains guard
-			// above prevents re-adding inputs Pass 2 already collected from interface metadata,
-			// so anything reaching this loop is a graph-authored input regardless of whether
-			// it carries a namespace.
+			// Pass 2: Sound's surfaced inputs in declared order. Bag type uses the
+			// registry's PreferredLiteralType when available (canonical for interface inputs;
+			// knows real types like Trigger or WaveAsset regardless of InitValue's coarser
+			// EAudioParameterType) and falls back to the FAudioParameter's type otherwise.
 			int32 DeclarationOrder = 0;
 			for (const FAudioParameter& SoundParam : SoundParams)
 			{
 				const FName ParamName = SoundParam.ParamName;
-				if (ParamName.IsNone() || Result.Contains(ParamName))
+				if (ParamName.IsNone())
 				{
 					++DeclarationOrder;
 					continue;
 				}
 
-				const EPropertyBagPropertyType BagType = MapAudioParamTypeToBagType(SoundParam.ParamType);
+				const FName SanitizedKey = FInstancedPropertyBag::SanitizePropertyName(ParamName);
+				if (Result.Contains(SanitizedKey))
+				{
+					++DeclarationOrder;
+					continue;
+				}
+
+				const Audio::FParameterInterface::FInput* const* RegistryFound = RegistryByName.Find(ParamName);
+				const Audio::FParameterInterface::FInput* RegistryInput = RegistryFound ? *RegistryFound : nullptr;
+
+				const EPropertyBagPropertyType BagType = RegistryInput
+					? ResolveInterfaceBagType(*RegistryInput)
+					: MapAudioParamTypeToBagType(SoundParam.ParamType);
 				if (BagType == EPropertyBagPropertyType::None)
 				{
 					++DeclarationOrder;
 					continue;
 				}
 
-				FAvailableSourceParameter Entry;
-				Entry.InterfaceName = LooseLeafGroup;
-				Entry.ParamName = ParamName;
+				Result.Add(SanitizedKey, BuildEntry(ParamName, SoundParam, RegistryInput, BagType, DeclarationOrder));
+				++DeclarationOrder;
+			}
 
-#if WITH_EDITORONLY_DATA
-				Entry.Info.InterfaceName = LooseLeafGroup;
-				Entry.Info.DisplayName = FText::FromName(ParamName);
-				Entry.Info.Description = FText::GetEmpty();
-				Entry.Info.SortOrderIndex = DeclarationOrder++;
-#endif // WITH_EDITORONLY_DATA
-
-				Entry.InitValue = SoundParam;
-				// Loose-leaf graph inputs don't expose a DataType FName here, so Object
-				// descriptors fall back to UObject and the asset picker shows all UObjects
-				// (still functional, just unfiltered).
-				const UObject* ValueClass = (BagType == EPropertyBagPropertyType::Object)
-					? UObject::StaticClass()
-					: nullptr;
-				Entry.BagDesc = FPropertyBagPropertyDesc(
-					FInstancedPropertyBag::SanitizePropertyName(ParamName),
-					BagType,
-					ValueClass);
-				Entry.DataType = MapAudioParamTypeToMetasoundDataType(SoundParam.ParamType);
-				Result.Add(ParamName, MoveTemp(Entry));
+			// Pass 3: interface-registered inputs the Sound's GetAllDefaultParameters didn't
+			// surface. Rare in practice (would mean the Sound declares an interface
+			// implementation whose runtime input map has gaps) but keeps interface
+			// declarations authoritative when the runtime view is incomplete.
+			for (const TPair<FName, const Audio::FParameterInterface::FInput*>& Pair : RegistryByName)
+			{
+				const FName ParamName = Pair.Key;
+				const FName SanitizedKey = FInstancedPropertyBag::SanitizePropertyName(ParamName);
+				if (Result.Contains(SanitizedKey))
+				{
+					continue;
+				}
+				const EPropertyBagPropertyType BagType = ResolveInterfaceBagType(*Pair.Value);
+				if (BagType == EPropertyBagPropertyType::None)
+				{
+					continue;
+				}
+				Result.Add(SanitizedKey, BuildEntry(ParamName, Pair.Value->InitValue, Pair.Value, BagType, DeclarationOrder));
+				++DeclarationOrder;
 			}
 
 			return Result;
@@ -346,8 +365,11 @@ namespace UE::Subsonic
 	bool FGeneratorSourceParameterStore::RemoveStaleParameters(const TMap<FName, FAvailableSourceParameter>& Available)
 	{
 		// Decide which added parameters survive and whether any metadata changed.
+		// Both ParameterInfo and Available are keyed by the bag's sanitized property name,
+		// so the survive/drop comparison is a direct sanitized-key lookup.
 		TArray<FName> ToRemove;
 		TMap<FName, FSourceParameterInfo> RefreshedInfo;
+		RefreshedInfo.Reserve(ParameterInfo.Num());
 
 #if WITH_EDITORONLY_DATA
 		bool bMetadataChanged = false;
@@ -357,9 +379,12 @@ namespace UE::Subsonic
 		{
 			if (const FAvailableSourceParameter* Current = Available.Find(Existing.Key))
 			{
-#if WITH_EDITORONLY_DATA
+				// Survives. Always carry the existing entry into the refreshed map so
+				// non-editor builds preserve ParameterInfo correctly (the editor-only
+				// metadata diff is layered on top in WITH_EDITORONLY_DATA configurations).
 				FSourceParameterInfo Info = Existing.Value;
-				if (Info.InterfaceName != Current->Info.InterfaceName
+#if WITH_EDITORONLY_DATA
+				if (Info.ParameterGroup != Current->Info.ParameterGroup
 					|| Info.SortOrderIndex != Current->Info.SortOrderIndex
 					|| !Info.DisplayName.EqualTo(Current->Info.DisplayName)
 					|| !Info.Description.EqualTo(Current->Info.Description))
@@ -367,9 +392,8 @@ namespace UE::Subsonic
 					Info = Current->Info;
 					bMetadataChanged = true;
 				}
-
-				RefreshedInfo.Add(Existing.Key, MoveTemp(Info));
 #endif // WITH_EDITORONLY_DATA
+				RefreshedInfo.Add(Existing.Key, MoveTemp(Info));
 			}
 			else
 			{
@@ -387,27 +411,14 @@ namespace UE::Subsonic
 		}
 
 		// Prune the bag of removed entries. Values for surviving entries are left alone, which is
-		// what preserves any user edits across Sound swaps.
+		// what preserves any user edits across Sound swaps. ToRemove already contains the
+		// sanitized bag property names, so they pass through directly.
 		if (!ToRemove.IsEmpty())
 		{
-			TArray<FName> SanitizedToRemove;
-			SanitizedToRemove.Reserve(ToRemove.Num());
-			for (const FName& Name : ToRemove)
-			{
-				SanitizedToRemove.Add(FInstancedPropertyBag::SanitizePropertyName(Name));
-			}
-			Parameters.RemovePropertiesByName(SanitizedToRemove);
-		}
-
-		// Recompute cached group names from the surviving set.
-		TSet<FName> NewInterfaceNames;
-		for (const TPair<FName, FSourceParameterInfo>& Pair : RefreshedInfo)
-		{
-			NewInterfaceNames.Add(Pair.Value.InterfaceName);
+			Parameters.RemovePropertiesByName(ToRemove);
 		}
 
 		ParameterInfo = MoveTemp(RefreshedInfo);
-		CachedInterfaceNames = MoveTemp(NewInterfaceNames);
 		return true;
 	}
 
@@ -423,11 +434,10 @@ namespace UE::Subsonic
 
 		for (const TPair<FName, FAvailableSourceParameter>& Pair : Available)
 		{
-			if (AlreadyAdded.Contains(Pair.Key))
+			if (!AlreadyAdded.Contains(Pair.Key))
 			{
-				continue;
+				Result.FindOrAdd(Pair.Value.Info.ParameterGroup).Add(Pair.Value);
 			}
-			Result.FindOrAdd(Pair.Value.InterfaceName).Add(Pair.Value);
 		}
 
 		for (TPair<FName, TArray<FAvailableSourceParameter>>& Pair : Result)
@@ -452,34 +462,24 @@ namespace UE::Subsonic
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
 
+		// ParameterName persists in serialized data, so this pass only refreshes the
+		// editor-only metadata fields (DisplayName / Description / SortOrderIndex /
+		// ParameterGroup) against the Sound's current interface surface.
 		const TMap<FName, FAvailableSourceParameter> Available = CollectAvailableParameters(Sound);
 
-		// Bag stores sanitized property names; ParameterInfo is keyed on the original
-		// (unsanitized) parameter names. Build a sanitized -> entry lookup so we can match
-		// each bag property back to the metadata that owns it.
-		TMap<FName, const FAvailableSourceParameter*> SanitizedToImpl;
-		SanitizedToImpl.Reserve(Available.Num());
-		for (const TPair<FName, FAvailableSourceParameter>& Pair : Available)
+		TMap<FName, FSourceParameterInfo> Refreshed = SourceParameters.GetParameterInfo();
+		for (TPair<FName, FSourceParameterInfo>& Pair : Refreshed)
 		{
-			SanitizedToImpl.Add(Pair.Value.BagDesc.Name, &Pair.Value);
-		}
-
-		TMap<FName, FSourceParameterInfo> NewInfo;
-		TSet<FName> NewCachedNames;
-		if (const UPropertyBag* BagStruct = SourceParameters.GetConstParameters().GetPropertyBagStruct())
-		{
-			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+			if (const FAvailableSourceParameter* Match = Available.Find(Pair.Key))
 			{
-				if (const FAvailableSourceParameter* const* Found = SanitizedToImpl.Find(Desc.Name))
-				{
-					NewInfo.Add((*Found)->ParamName, (*Found)->Info);
-					NewCachedNames.Add((*Found)->Info.InterfaceName);
-				}
+				Pair.Value.ParameterGroup = Match->Info.ParameterGroup;
+				Pair.Value.DisplayName = Match->Info.DisplayName;
+				Pair.Value.Description = Match->Info.Description;
+				Pair.Value.SortOrderIndex = Match->Info.SortOrderIndex;
 			}
 		}
 
-		SourceParameters.SetParameterInfo(MoveTemp(NewInfo));
-		SourceParameters.SetCachedInterfaceNames(MoveTemp(NewCachedNames));
+		SourceParameters.SetParameterInfo(MoveTemp(Refreshed));
 	}
 
 	bool FGeneratorSourceContext::ResolveDefaultValue(FName ParamName, FAudioParameter& OutValue) const
@@ -530,33 +530,26 @@ namespace UE::Subsonic
 		// 3. Built-in Default-group signature fallback. Reached when Sound is null, when Sound
 		// is a wave (no graph inputs / no interfaces), or when a MetaSound doesn't expose a
 		// matching input name.
-		for (const FAudioParameter& Param : GetDefaultGeneratorSourceSignature())
+		auto ParamMatchesName = [&OutValue, ParamName](const FAudioParameter& Param)
 		{
 			if (Param.ParamName == ParamName)
 			{
 				OutValue = Param;
 				return true;
 			}
-		}
 
-		return false;
+			return false;
+		};
+
+		const TArray<FAudioParameter>& DefaultSignature = GetDefaultGeneratorSourceSignature();
+		return DefaultSignature.ContainsByPredicate(ParamMatchesName);
 	}
 
-	const FSourceParameterInfo* FGeneratorSourceParameterStore::FindParameterInfo(FName Name) const
+	const FSourceParameterInfo* FGeneratorSourceParameterStore::FindParameterInfo(FName SanitizedBagName) const
 	{
-		return ParameterInfo.Find(Name);
+		return ParameterInfo.Find(SanitizedBagName);
 	}
 #endif // WITH_EDITOR
-
-	const TMap<FName, FSourceParameterInfo>& FGeneratorSourceParameterStore::GetAllParameterInfo() const
-	{
-		return ParameterInfo;
-	}
-
-	const TSet<FName>& FGeneratorSourceParameterStore::GetCachedInterfaceNames() const
-	{
-		return CachedInterfaceNames;
-	}
 
 	const FInstancedPropertyBag& FGeneratorSourceParameterStore::GetConstParameters() const
 	{
@@ -564,11 +557,7 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
-	bool FGeneratorSourceParameterStore::AddParameter(
-		FName ParamName,
-		const FSourceParameterInfo& Info,
-		const FPropertyBagPropertyDesc& Desc,
-		const FAudioParameter& DefaultValue)
+	bool FGeneratorSourceParameterStore::AddParameter(FName ParamName, const FSourceParameterInfo& Info, const FPropertyBagPropertyDesc& Desc, const FAudioParameter& DefaultValue)
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
 
@@ -577,7 +566,8 @@ namespace UE::Subsonic
 			return false;
 		}
 
-		if (ParameterInfo.Contains(ParamName))
+		// ParameterInfo and the bag are both keyed by the descriptor's sanitized name.
+		if (ParameterInfo.Contains(Desc.Name))
 		{
 			return false;
 		}
@@ -588,8 +578,11 @@ namespace UE::Subsonic
 
 		SetDefaultValue(Desc.Name, DefaultValue, Parameters);
 
-		ParameterInfo.Add(ParamName, Info);
-		CachedInterfaceNames.Add(Info.InterfaceName);
+		// Stamp ParameterName onto the stored info so the runtime path can recover the
+		// Sound asset parameter name from a sanitized bag descriptor at any time.
+		FSourceParameterInfo StoredInfo = Info;
+		StoredInfo.ParameterName = ParamName;
+		ParameterInfo.Add(Desc.Name, MoveTemp(StoredInfo));
 		return true;
 	}
 
@@ -603,24 +596,16 @@ namespace UE::Subsonic
 		return GET_MEMBER_NAME_CHECKED(FGeneratorSourceParameterStore, Parameters);
 	}
 
-	bool FGeneratorSourceParameterStore::RemoveParameter(FName ParamName)
+	bool FGeneratorSourceParameterStore::RemoveParameter(FName SanitizedBagName)
 	{
-		if (!ParameterInfo.Contains(ParamName))
+		if (ParameterInfo.Contains(SanitizedBagName))
 		{
-			return false;
+			Parameters.RemovePropertyByName(SanitizedBagName);
+			ParameterInfo.Remove(SanitizedBagName);
+			return true;
 		}
 
-		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(ParamName);
-		Parameters.RemovePropertyByName(SanitizedName);
-
-		ParameterInfo.Remove(ParamName);
-
-		CachedInterfaceNames.Reset();
-		for (const TPair<FName, FSourceParameterInfo>& Pair : ParameterInfo)
-		{
-			CachedInterfaceNames.Add(Pair.Value.InterfaceName);
-		}
-		return true;
+		return false;
 	}
 #endif // WITH_EDITOR
 
@@ -629,10 +614,10 @@ namespace UE::Subsonic
 		return ParameterInfo;
 	}
 
-	bool FGeneratorSourceParameterStore::HasParameter(FName Name) const
+	bool FGeneratorSourceParameterStore::HasParameter(FName SanitizedBagName) const
 	{
 		const UPropertyBag* BagStruct = Parameters.GetPropertyBagStruct();
-		return BagStruct != nullptr && BagStruct->FindPropertyDescByName(Name) != nullptr;
+		return BagStruct != nullptr && BagStruct->FindPropertyDescByName(SanitizedBagName) != nullptr;
 	}
 
 	bool FGeneratorSourceParameterStore::IsEmpty() const
@@ -642,31 +627,20 @@ namespace UE::Subsonic
 
 	void FGeneratorSourceParameterStore::MergeInto(FGeneratorSourceParameterStore& OutStore) const
 	{
-		const UPropertyBag* BagStruct = Parameters.GetPropertyBagStruct();
-		if (!BagStruct)
+		if (const UPropertyBag* BagStruct = Parameters.GetPropertyBagStruct())
 		{
-			return;
-		}
+			if (const TConstArrayView<FPropertyBagPropertyDesc> Descs = BagStruct->GetPropertyDescs(); !Descs.IsEmpty())
+			{
+				OutStore.Parameters.AddProperties(Descs);
+				OutStore.Parameters.CopyMatchingValuesByName(Parameters);
 
-		const TConstArrayView<FPropertyBagPropertyDesc> Descs = BagStruct->GetPropertyDescs();
-		if (Descs.IsEmpty())
-		{
-			return;
+				OutStore.ParameterInfo.Append(ParameterInfo);
+			}
 		}
-
-		OutStore.Parameters.AddProperties(Descs);
-		OutStore.Parameters.CopyMatchingValuesByName(Parameters);
 	}
 
-#if WITH_EDITOR
 	void FGeneratorSourceParameterStore::SetParameterInfo(TMap<FName, FSourceParameterInfo> NewInfo)
 	{
 		ParameterInfo = MoveTemp(NewInfo);
 	}
-
-	void FGeneratorSourceParameterStore::SetCachedInterfaceNames(TSet<FName> NewNames)
-	{
-		CachedInterfaceNames = MoveTemp(NewNames);
-	}
-#endif // WITH_EDITOR
 } // namespace UE::Subsonic
