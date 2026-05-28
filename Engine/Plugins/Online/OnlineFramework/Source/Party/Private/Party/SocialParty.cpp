@@ -448,7 +448,12 @@ bool USocialParty::TryInviteUser(const USocialUser& UserToInvite, const ESocialP
 
 bool USocialParty::CanPromoteMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const
 {
-	check(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()));
+	// Soft-guard the invariant. PartyMembersById can be transiently inconsistent immediately after a long suspend/resume:
+	if (!ensureMsgf(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()),
+		 TEXT("CanPromoteMember invoked with member(s) not in PartyMembersById -> transient state, treating as 'cannot promote'.")))
+	{
+		return false;
+	}
 	return CanPromoteMemberInternal(PerformingPlayer, PartyMember);
 }
 
@@ -474,7 +479,12 @@ bool USocialParty::TryPromoteMember(const ULocalPlayer& PerformingPlayer, const 
 
 bool USocialParty::CanKickMember(const ULocalPlayer& PerformingPlayer, const UPartyMember& PartyMember) const
 {
-	check(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()));
+	// Soft-guard the invariant; same suspend/resume race as CanPromoteMember:
+	if (!ensureMsgf(PartyMembersById.Contains(PerformingPlayer.GetPreferredUniqueNetId()) && PartyMembersById.Contains(PartyMember.GetPrimaryNetId()),
+		 TEXT("CanKickMember invoked with member(s) not in PartyMembersById -> transient state, treating as 'cannot kick'.")))
+	{
+		return false;
+	}
 	return CanKickMemberInternal(PerformingPlayer, PartyMember);
 }
 
