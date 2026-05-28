@@ -214,6 +214,12 @@ public:
 public:
 	dtNavMesh const* GetRecastMesh() const { return DetourNavMesh; };
 	dtNavMesh* GetRecastMesh() { return DetourNavMesh; };
+
+	/** Releases the underlying dtNavMesh and clears the owner's tile-state grid.
+	 *  Thread-safety: must be called either on the game thread, or from a Serialize-load path where the
+	 *  linker holds an exclusive mutex on the owning ARecastNavMesh during PreloadExports. Other contexts
+	 *  (worker threads outside Serialize, async tasks not under the linker lock, etc.) are not safe -
+	 *  the underlying ResetTileStateGridInternal call bypasses the IsInGameThread assertion. */
 	NAVIGATIONSYSTEM_API void ReleaseDetourNavMesh();
 
 	NAVIGATIONSYSTEM_API void RemoveTileCacheLayers(int32 TileX, int32 TileY);

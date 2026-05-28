@@ -6139,6 +6139,42 @@ void FRecastNavMeshGenerator::UpdateNavigationBounds()
 	{
 		TotalNavBounds = FBox(ForceInit);
 	}
+
+	UpdateNavMeshTileStateGridExtent();
+}
+
+void FRecastNavMeshGenerator::UpdateNavMeshTileStateGridExtent()
+{
+	check(IsInGameThread());
+
+	if (!DestNavMesh)
+	{
+		return;
+	}
+
+	if (!DestNavMesh->bEnableProgressiveBuild)
+	{
+		DestNavMesh->ResetTileStateGrid();
+		return;
+	}
+
+	if (!TotalNavBounds.IsValid)
+	{
+		DestNavMesh->ResetTileStateGrid();
+		return;
+	}
+
+	const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
+	if (TileSizeInWorldUnits <= 0)
+	{
+		UE_LOGF(LogNavigation, Warning, "%hs: Config.GetTileSizeUU() returned non-positive value (%f) on %ls. Tile state grid disabled.",
+			__FUNCTION__, (float)TileSizeInWorldUnits, *DestNavMesh->GetName());
+		DestNavMesh->ResetTileStateGrid();
+		return;
+	}
+
+	const FRcTileBox TileBox(TotalNavBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
+	DestNavMesh->UpdateTileStateGridExtent(FNavMeshTileGridExtent::FromInclusiveBounds(TileBox.XMin, TileBox.XMax, TileBox.YMin, TileBox.YMax));
 }
 
 bool FRecastNavMeshGenerator::ConstructTiledNavMesh() 
@@ -6342,6 +6378,11 @@ bool FRecastNavMeshGenerator::RebuildAll()
 		RcNavMeshOrigin = Unreal2RecastPoint(DestNavMesh->NavMeshOriginOffset);
 
 		ConstructTiledNavMesh();
+
+		// ReleaseDetourNavMesh cleared the grid; re-derive the extent now so AddGeneratedTileLayer
+		// can populate it as tiles rebuild. Without this, those writes silently no-op.
+		UpdateNavMeshTileStateGridExtent();
+
 		MarkNavBoundsDirty();
 		RebuildAllStartTime = FPlatformTime::Seconds();
 	}
@@ -6527,6 +6568,10 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 					}
 
 					RebuildDirtyAreas(AsDirtyAreas);
+
+					// SetRecastMesh(nullptr) cleared the grid; RebuildDirtyAreas built a fresh dtNavMesh.
+					// Re-derive the extent so AddGeneratedTileLayer writes land. Mirrors RebuildAll.
+					UpdateNavMeshTileStateGridExtent();
 				}
 
 				UE::NavMesh::Private::CheckTileIndicesInValidRange(InclusionBounds, *DestNavMesh);
@@ -6845,6 +6890,8 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 		DestNavMesh->RemoveTileDebugData(TileX, TileY);
 #endif
 
+		DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), ENavMeshTileBuildState::NotBuilt);
+
 		if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
 		{
 			// Tile is gone - drop any build priority entry for it.
@@ -6858,7 +6905,11 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int32 TileX, const int32 TileY)
 {
 	check(DetourMesh && !DetourMesh->isEmpty())
-	
+
+	// SetTileBuildState below writes to DestNavMesh's grid - callers must pass DestNavMesh's own mesh.
+	check(DestNavMesh && DestNavMesh->GetRecastNavMeshImpl());
+	check(DetourMesh == DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh());
+
 	const int32 NumLayers = DetourMesh->getTileCountAt(TileX, TileY);
 
 	if (NumLayers > 0)
@@ -6888,6 +6939,8 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 #if RECAST_INTERNAL_DEBUG_DATA
 	DestNavMesh->RemoveTileDebugData(TileX, TileY);
 #endif
+
+	DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), ENavMeshTileBuildState::NotBuilt);
 
 	if (SortPendingTilesMethod == ENavigationSortPendingTilesMethod::SortByTilePriority)
 	{
@@ -7000,6 +7053,13 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 		DetourMesh->removeTile(OldTileRef, nullptr, nullptr);
 
 		OutResultTileRefs.AddUnique(FNavTileRef(OldTileRef));
+	}
+
+	// Reconcile the cache against dtNavMesh after any mutation in this function.
+	if (DestNavMesh->bEnableProgressiveBuild)
+	{
+		const bool bHasAnyLayer = DetourMesh->getTileCountAt(TileX, TileY) > 0;
+		DestNavMesh->SetTileBuildState(FIntPoint(TileX, TileY), bHasAnyLayer ? ENavMeshTileBuildState::Built : ENavMeshTileBuildState::NotBuilt);
 	}
 }
 

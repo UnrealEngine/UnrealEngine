@@ -479,6 +479,14 @@ void FPImplRecastNavMesh::ReleaseDetourNavMesh()
 #if RECAST_INTERNAL_DEBUG_DATA
 	DebugDataMap.Empty();
 #endif
+
+	if (NavMeshOwner)
+	{
+		// Use the no-thread-check internal variant: ReleaseDetourNavMesh runs from the serialize-load path on an
+		// async-loading task worker, where the public ResetTileStateGrid's IsInGameThread() assertion would fire.
+		// The mutation is safe: the linker holds an exclusive lock on this object during PreloadExports.
+		NavMeshOwner->ResetTileStateGridInternal();
+	}
 }
 
 /**

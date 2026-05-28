@@ -911,7 +911,10 @@ protected:
 
 	// Updates cached list of navigation bounds
 	NAVIGATIONSYSTEM_API void UpdateNavigationBounds();
-		
+
+	// Rebuilds DestNavMesh's TileGridExtent from TotalNavBounds
+	NAVIGATIONSYSTEM_API void UpdateNavMeshTileStateGridExtent();
+
 	// Sorts pending build tiles by proximity to player, so tiles closer to player will get generated first
 	NAVIGATIONSYSTEM_API virtual void SortPendingBuildTiles();
 
