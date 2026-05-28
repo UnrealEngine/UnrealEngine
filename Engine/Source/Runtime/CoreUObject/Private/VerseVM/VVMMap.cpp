@@ -20,6 +20,7 @@
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMValuePrinting.h"
+#include "VerseVM/VVMVerseModuleClass.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -391,6 +392,10 @@ VPersistentMap& VPersistentMap::Register(FAllocationContext Context, FString Pat
 	VPersistentMap& Result = *new (Buffer) VPersistentMap(Context, Path, RelativePath, ExternalAccess, ValueType);
 	FString PackagePath = Outer->GetPackage()->GetName();
 	Result.RegisterWithSaveService(FPackageName::GetPackageMountPoint(PackagePath));
+	if (UVerseModuleClass* ModuleClass = Cast<UVerseModuleClass>(Outer->GetClass()))
+	{
+		ModuleClass->SetHasPersistentMaps();
+	}
 	return Result;
 }
 

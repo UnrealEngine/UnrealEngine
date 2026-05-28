@@ -502,6 +502,22 @@ void UVerseClass::PostLoadInstance(UObject* InObj)
 	AddSessionVars(InObj);
 }
 
+#if WITH_VERSE_BPVM
+void UVerseClass::PostLoad()
+{
+	Super::PostLoad();
+
+	if (!PersistentVars.IsEmpty())
+	{
+		// Players may have already been in the session before this module loaded.  Ensure that they get paired.
+		if (Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment())
+		{
+			Environment->GetPersistence()->OnPersistentMapsPairable().Broadcast();
+		}
+	}
+}
+#endif
+
 void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const
 {
 	Super::SetupObjectInitializer(ObjectInitializer);

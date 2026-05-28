@@ -72,6 +72,7 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMVerseModuleClass.h"
 
 #include <cstdio>
 
@@ -5182,7 +5183,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Module = FindObject<UClass>(Outer, ModuleName);
 			if (!Module)
 			{
-				Module = NewObject<UClass>(Outer, *ModuleName, RF_Public);
+				Module = NewObject<UVerseModuleClass>(Outer, *ModuleName, RF_Public);
 				UStruct* Super = UObject::StaticClass();
 				Module->SetSuperStruct(Super);
 				Module->PropertyLink = Super->PropertyLink;

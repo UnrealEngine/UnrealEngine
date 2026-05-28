@@ -224,6 +224,9 @@ public:
 #if WITH_EDITOR
 	COREUOBJECT_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 #endif
+#if WITH_VERSE_BPVM
+	COREUOBJECT_API virtual void PostLoad() override;
+#endif
 	//~ End UObject interface
 
 	//~ Begin UStruct interface

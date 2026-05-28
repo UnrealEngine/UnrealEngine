@@ -218,6 +218,12 @@ public:
 	virtual FOnPersistentMapsReleased& OnPersistentMapsReleased() = 0;
 
 	/**
+	 * Event indicating when a new module has persistent maps ready to pair.
+	 */
+	DECLARE_EVENT(IVersePersistence, FOnPersistentMapsPairable);
+	virtual FOnPersistentMapsPairable& OnPersistentMapsPairable() = 0;
+
+	/**
 	 * Persistent map key added event, triggered when a persistent map key is added to Verse
 	 *
 	 * @param Key the new key that was added
@@ -234,9 +240,10 @@ public:
 	virtual FOnPersistentMapKeyRemoved& OnPersistentMapKeyRemoved() = 0;
 
 	/**
-	 * Add key and value to a persistent `var` `weak_map` with Verse path `Path`
+	 * Try to add key and value to a persistent `var` `weak_map` with Verse path `Path`.
+	 * Returns false if the map is unregistered or the JSON value can't be deserialized.
 	 */
-	virtual void AddPersistentPair(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& Value) = 0;
+	virtual bool TryAddPersistentPair(const FString& Path, const void* Key, const TSharedRef<const FJsonValue>& Value) = 0;
 
 #if WITH_VERSE_BPVM
 	/**
