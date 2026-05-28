@@ -278,14 +278,14 @@ struct FExternFromMaterialDecl
 	const FMaterialExternalCodeDeclaration* Declaration;
 
 	// Implementation of the CExternDefinition concept.
-	FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration);
-	FExternFromMaterialDecl(FName Name);
-	MIR::FExternInfo GetInfo() const;
-	void Analyze(FExternAnalysisContext& Context);
-	void AnalyzeInStage(FExternAnalysisContext& Context, EStage Stage);
-	void ToHLSL(FExternPrinterHLSL& Printer) const;
-	void EmitDebugInfo(FString& Out) const;
-	void CopyTo(FExternFromMaterialDecl& Other) const;
+	UE_API FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration);
+	UE_API FExternFromMaterialDecl(FName Name);
+	UE_API MIR::FExternInfo GetInfo() const;
+	UE_API void Analyze(FExternAnalysisContext& Context);
+	UE_API void AnalyzeInStage(FExternAnalysisContext& Context, EStage Stage);
+	UE_API void ToHLSL(FExternPrinterHLSL& Printer) const;
+	UE_API void EmitDebugInfo(FString& Out) const;
+	UE_API void CopyTo(FExternFromMaterialDecl& Other) const;
 };
 
 // Helper function to create a material domain mask from a static list.

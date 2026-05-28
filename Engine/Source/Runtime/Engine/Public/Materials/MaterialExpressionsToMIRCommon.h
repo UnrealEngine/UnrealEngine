@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
 
 #if WITH_EDITOR
 
@@ -26,6 +27,45 @@ UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);
 // Emits a compile error via Em.Errorf if the input is unconnected (or only connected through a dangling reroute chain).
 void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
 
+// --- Named emitters wrapping individual extern declarations from BaseMaterialExpressions.ini. ---
+
+UE_API MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitCameraVector(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitReflectionVector(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitPixelDepth(MIR::FEmitter& Em);
+
+UE_API MIR::FValueRef EmitObjectLocalBoundsMin(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitObjectLocalBoundsMax(MIR::FEmitter& Em);
+
+UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsHalf(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsFull(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsMin(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsMax(MIR::FEmitter& Em);
+
+// ParticleSubUVCoords0 supports an optional dependency operand to sequence it after another value.
+UE_API MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em, MIR::FValueRef Dependency);
+UE_API MIR::FValueRef EmitParticleSubUVCoords1(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitParticleSubUVLerp(MIR::FEmitter& Em);
+
+UE_API MIR::FValueRef EmitTangentToWorld(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetPreViewTranslation(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetLocalToWorldDF(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetWorldToLocalDF(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetWorldToLocal(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitTranslatedWorldToCameraView(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitTranslatedWorldToView(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitCameraViewToTranslatedWorld(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitViewToTranslatedWorld(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitWorldToParticle(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetWorldToParticle(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitParticleToWorld(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetParticleToWorld(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetWorldToInstance(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetWorldToInstanceDF(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetInstanceToWorldDF(MIR::FEmitter& Em);
+UE_API MIR::FValueRef EmitGetInstanceToWorld(MIR::FEmitter& Em);
+
 // Emits and returns the Texture Coordinates value with given index (i.e. TexCoord0, TexCoord1, etc).
 // Note: returned type is a float2
 UE_API MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index);
@@ -40,6 +80,17 @@ UE_API MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionInclude
 // Sanitizes to correct float/double type and returns InWorldPosition if it is valid.
 // Otherwise emits and returns the world position with appropriate camera relative or absolute origin.
 UE_API MIR::FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, MIR::FValueRef InWorldPosition, EPositionOrigin PositionOrigin);
+
+enum class EActorOrObjectPosition
+{
+	Actor, Object,
+};
+
+// Emits and returns the actor's or object's world space position. Returned type is float3
+// (CameraRelative) or double3 (Absolute). The HLSL composes
+// Get[Previous]<Actor|Object>[Translated]WorldPosition(Parameters) based on emission context
+// (previous frame, differential). Object has no previous-frame variant.
+UE_API MIR::FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPosition Mode, EPositionOrigin Origin);
 
 // Emits and returns the world space pixel normal value (float3).
 UE_API MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em);

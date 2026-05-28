@@ -2438,17 +2438,17 @@ static void EmitParticleSubUV(MIR::FEmitter& Em, UMaterialExpressionTextureSampl
 	static FName NAME_ParticleSubUVLerp("ParticleSubUVLerp");
 
 	FValueRef TexCoords0 = DummyDependency
-		? Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVCoords0, DummyDependency)
-		: Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVCoords0);
+		? MaterialToMIR::EmitParticleSubUVCoords0(Em, DummyDependency)
+		: MaterialToMIR::EmitParticleSubUVCoords0(Em);
 	
 	FValueRef Sample0 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords0, bAutomaticViewMipBias);
 
 	if (bBlend)
 	{
-		FValueRef TexCoords1 = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVCoords1);
+		FValueRef TexCoords1 = MaterialToMIR::EmitParticleSubUVCoords1(Em);
 		FValueRef Sample1 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords1, bAutomaticViewMipBias);
 
-		FValueRef SubImageLerp = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_ParticleSubUVLerp);
+		FValueRef SubImageLerp = MaterialToMIR::EmitParticleSubUVLerp(Em);
 
 		Sample0 = Em.Lerp(Sample0, Sample1, SubImageLerp);
 	}
@@ -3463,8 +3463,8 @@ static void BuildSparseVolumeTextureSampleExpression(MIR::FEmitter& Em, UMateria
 		// Default to UVW normalized in local bounds.
 		const FValueRef WorldPos = MaterialToMIR::EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
 		const FValueRef LocalPos = EmitTransformVector(Em, WorldPos, MCB_World, MCB_Local, /*bIsPositionTransform=*/true, {}, {});
-		const FValueRef BoundsMin = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ObjectLocalBoundsMin") });
-		const FValueRef BoundsMax = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ObjectLocalBoundsMax") });
+		const FValueRef BoundsMin = MaterialToMIR::EmitObjectLocalBoundsMin(Em);
+		const FValueRef BoundsMax = MaterialToMIR::EmitObjectLocalBoundsMax(Em);
 		UVW = Em.Saturate(Em.Divide(Em.Subtract(LocalPos, BoundsMin), Em.Subtract(BoundsMax, BoundsMin)));
 	}
 
@@ -3604,11 +3604,6 @@ static FValueRef EmitPeriodicWorldPositionOrigin(MIR::FEmitter& Em, FValueRef Ti
 	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, IsConstFloatOfPow2Expression(TileScaleIndexValue) ? TEXT("GetPeriodicWorldOrigin_Pow2($0)") : TEXT("GetPeriodicWorldOrigin($0)") }, TileScaleIndexValue);
 }
 
-static FValueRef EmitFixedExternalCode(MIR::FEmitter& Em, FName InExternalCodeIdentifier)
-{
-	return Em.Extern<MIR::FExternFromMaterialDecl>(InExternalCodeIdentifier);
-}
-
 static FValueRef EmitMatrixCastTo3x3(MIR::FEmitter& Em, FValueRef MatrixValue)
 {
 	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3x3, MatrixValue->Type.IsDouble() ? TEXT("DFToFloat3x3($0)") : TEXT("(float3x3)$0") }, MatrixValue);
@@ -3698,7 +3693,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			check(!bIsPositionTransform);
 			if (TransformDestBasis == MCB_World)
 			{
-				return Em.MatrixMultiply(InputValue, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("TangentToWorld") }));
+				return Em.MatrixMultiply(InputValue, MaterialToMIR::EmitTangentToWorld(Em));
 			}
 			// else use MCB_World as intermediary basis
 			break;
@@ -3718,7 +3713,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 				case MCB_TranslatedWorld:
 					if (bIsPositionTransform)
 					{
-						return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetLocalToWorldDF")), bIsPositionTransform);
+						return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetLocalToWorldDF(Em), bIsPositionTransform);
 					}
 					break;
 
@@ -3739,26 +3734,26 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 				case MCB_World:
 					// Use Negate then Add to avoid Subtract behavior which assumes we want a relative offset demotes to float.
 					return bIsPositionTransform
-						? Em.Add(Em.Negate(EmitFixedExternalCode(Em, TEXT("GetPreViewTranslation"))), InputValue)
+						? Em.Add(Em.Negate(MaterialToMIR::EmitGetPreViewTranslation(Em)), InputValue)
 						: InputValue;
 
 				case MCB_Camera:
-					return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("TranslatedWorldToCameraView")), bIsPositionTransform);
+					return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitTranslatedWorldToCameraView(Em), bIsPositionTransform);
 
 				case MCB_View:
-					return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("TranslatedWorldToView")), bIsPositionTransform);
+					return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitTranslatedWorldToView(Em), bIsPositionTransform);
 
 				case MCB_Tangent:
-					return EmitMultiplyTransposeMatrix(Em, EmitFixedExternalCode(Em, TEXT("TangentToWorld")), InputValue, bIsPositionTransform);
+					return EmitMultiplyTransposeMatrix(Em, MaterialToMIR::EmitTangentToWorld(Em), InputValue, bIsPositionTransform);
 
 				case MCB_Local:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToLocalDF")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToLocalDF(Em), bIsPositionTransform);
 
 				case MCB_MeshParticle:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("WorldToParticle")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitWorldToParticle(Em), bIsPositionTransform);
 
 				case MCB_Instance:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToInstanceDF")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToInstanceDF(Em), bIsPositionTransform);
 
 				case MCB_PeriodicWorld:
 					if (!PeriodicWorldTileSizeValue.IsValid())
@@ -3789,21 +3784,21 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch (TransformDestBasis)
 			{
 				case MCB_Tangent:
-					return EmitMultiplyTransposeMatrix(Em, EmitFixedExternalCode(Em, TEXT("TangentToWorld")), InputValue, bIsPositionTransform);
+					return EmitMultiplyTransposeMatrix(Em, MaterialToMIR::EmitTangentToWorld(Em), InputValue, bIsPositionTransform);
 
 				case MCB_Local:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToLocal")), bIsPositionTransform, true);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToLocal(Em), bIsPositionTransform, true);
 
 				case MCB_TranslatedWorld:
 					return bIsPositionTransform
-						? Em.Add(InputValue, EmitFixedExternalCode(Em, TEXT("GetPreViewTranslation")))
+						? Em.Add(InputValue, MaterialToMIR::EmitGetPreViewTranslation(Em))
 						: InputValue;
 
 				case MCB_MeshParticle:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToParticle")), bIsPositionTransform, true);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToParticle(Em), bIsPositionTransform, true);
 
 				case MCB_Instance:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetWorldToInstance")), bIsPositionTransform, true);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetWorldToInstance(Em), bIsPositionTransform, true);
 
 				default:
 					// else use MCB_TranslatedWorld as intermediary basis
@@ -3815,7 +3810,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 		case MCB_Camera:
 			if (TransformDestBasis == MCB_TranslatedWorld)
 			{
-				return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("CameraViewToTranslatedWorld")), bIsPositionTransform);
+				return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitCameraViewToTranslatedWorld(Em), bIsPositionTransform);
 			}
 			
 			// else use MCB_TranslatedWorld as intermediary basis
@@ -3825,7 +3820,7 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 		case MCB_View:
 			if (TransformDestBasis == MCB_TranslatedWorld)
 			{
-				return EmitMatrixMultiply(Em, InputValue, EmitFixedExternalCode(Em, TEXT("ViewToTranslatedWorld")), bIsPositionTransform);
+				return EmitMatrixMultiply(Em, InputValue, MaterialToMIR::EmitViewToTranslatedWorld(Em), bIsPositionTransform);
 			}
 
 			// else use MCB_TranslatedWorld as intermediary basis
@@ -3836,10 +3831,10 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch (TransformDestBasis)
 			{
 				case MCB_World:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetParticleToWorld")), bIsPositionTransform, false);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetParticleToWorld(Em), bIsPositionTransform, false);
 
 				case MCB_TranslatedWorld:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("ParticleToWorld")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitParticleToWorld(Em), bIsPositionTransform);
 
 				case MCB_PeriodicWorld:
 				case MCB_FirstPerson:
@@ -3855,10 +3850,10 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch(TransformDestBasis)
 			{
 				case MCB_World:
-					return EmitMultiplyLWCMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetInstanceToWorld")), bIsPositionTransform, false);
+					return EmitMultiplyLWCMatrix(Em, InputValue, MaterialToMIR::EmitGetInstanceToWorld(Em), bIsPositionTransform, false);
 
 				case MCB_TranslatedWorld:
-					return EmitMultiplyTranslatedMatrix(Em, InputValue, EmitFixedExternalCode(Em, TEXT("GetInstanceToWorldDF")), bIsPositionTransform);
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, MaterialToMIR::EmitGetInstanceToWorldDF(Em), bIsPositionTransform);
 
 				case MCB_PeriodicWorld:
 				case MCB_FirstPerson:
@@ -4432,82 +4427,14 @@ void UMaterialExpressionTruncateLWC::Build(MIR::FEmitter& Em)
 	Em.Output(0, InputValue);
 }
 
-enum class EActorOrObjectPosition
-{
-	Actor, Object,
-};
-
-static FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPosition Mode, EPositionOrigin Origin)
-{
-	struct FActorAndObjectPositionExtern
-	{
-		EActorOrObjectPosition Mode;
-		bool bIsAbsolute;
-
-		FActorAndObjectPositionExtern(EActorOrObjectPosition Mode, bool bIsAbsolute)
-		: Mode { Mode }
-		, bIsAbsolute { bIsAbsolute }
-		{}
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXTVIEW("ActorAndObjectPosition"),
-				.Type = bIsAbsolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3),
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			if (Printer.Differential != MIR::EExternDifferential::None)
-			{
-				Printer << (bIsAbsolute ? TEXTVIEW("WSPromote((MaterialFloat3)0)") : TEXTVIEW("(MaterialFloat3)0"));
-				return;
-			}
-			// Get<Previous><Actor|Object><Translated>WorldPosition(Parameters)
-			Printer << TEXTVIEW("Get");
-			if (Mode == EActorOrObjectPosition::Actor && Printer.bIsPreviousFrame)
-			{
-				// Object doesn't have previous
-				Printer << TEXTVIEW("Previous");
-			}
-			Printer << (Mode == EActorOrObjectPosition::Actor ? TEXTVIEW("Actor") : TEXTVIEW("Object"));
-			if (!bIsAbsolute)
-			{
-				Printer << TEXTVIEW("Translated");
-			}
-			Printer << TEXTVIEW("WorldPosition(Parameters)");
-		}
-
-		void EmitDebugInfo(FString& Out) const
-		{
-			Out.Appendf(TEXT("IsActorPosition=%d, bIsAbsolute=%d"), Mode == EActorOrObjectPosition::Actor, bIsAbsolute);
-		}
-
-		void CopyTo(FActorAndObjectPositionExtern& Other) const
-		{
-			Other.Mode = Mode;
-			Other.bIsAbsolute = bIsAbsolute;
-		}
-	};
-
-	FValueRef Value = Em.Extern<FActorAndObjectPositionExtern>({ Mode, Origin == EPositionOrigin::Absolute });
-	if (Origin == EPositionOrigin::Absolute && !UE::MaterialTranslatorUtils::IsLWCEnabled())
-	{
-		Value = Em.CastToFloatKind(Value);
-	}
-
-	return Value;
-}
-
 void UMaterialExpressionActorPositionWS::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Actor, OriginType));
+	Em.Output(0, MaterialToMIR::EmitActorOrObjectPosition(Em, MaterialToMIR::EActorOrObjectPosition::Actor, OriginType));
 }
 
 void UMaterialExpressionObjectPositionWS::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Object, OriginType));
+	Em.Output(0, MaterialToMIR::EmitActorOrObjectPosition(Em, MaterialToMIR::EActorOrObjectPosition::Object, OriginType));
 }
 
 void UMaterialExpressionWorldPosition::Build(MIR::FEmitter& Em)
@@ -5220,7 +5147,7 @@ void UMaterialExpressionDepthFade::Build(MIR::FEmitter& Em)
 	FValueRef FadeDistanceValue = Em.Max(Em.InputDefaultFloat(&FadeDistance, FadeDistanceDefault), Em.ConstantFloat(UE_DELTA));
 
 	static FName NAME_PixelDepth("PixelDepth");
-	FValueRef PixelDepth = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_PixelDepth);
+	FValueRef PixelDepth = MaterialToMIR::EmitPixelDepth(Em);
 	// On mobile scene depth is limited to 65500 
 	// to avoid false fading on objects that are close or exceed this limit we clamp pixel depth to (65500 - FadeDistance)
 	if (Em.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
@@ -5255,7 +5182,7 @@ void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
 	if (!NormalValue)
 	{
 		static FName NAME_VertexNormal("VertexNormal");
-		NormalValue = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_VertexNormal);
+		NormalValue = MaterialToMIR::EmitVertexNormal(Em);
 	}
 
 	FValueRef BaseDistanceValue = Em.InputDefaultFloat(&BaseDistance, BaseDistanceDefault);
@@ -5390,7 +5317,7 @@ void UMaterialExpressionFresnel::Build(MIR::FEmitter& Em)
 		NormalArg = MaterialToMIR::EmitPixelNormalWS(Em);
 	}
 
-	FValueRef DotArg = Em.Dot(NormalArg, Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector }));
+	FValueRef DotArg = Em.Dot(NormalArg, MaterialToMIR::EmitCameraVector(Em));
 	FValueRef MaxArg = Em.Max(Em.ConstantFloat(0.f), DotArg);
 	FValueRef MinusArg = Em.Subtract(Em.ConstantFloat(1.f), MaxArg);
 	FValueRef ExponentArg = Em.InputDefaultFloat(&ExponentIn, Exponent);
@@ -5420,13 +5347,13 @@ void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
 		}
 
 		// Normal * dot(Normal, CameraVector) * 2.0 - CameraVector;
-		FValueRef CameraVector = Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector });
+		FValueRef CameraVector = MaterialToMIR::EmitCameraVector(Em);
 		Em.Output(0, Em.Subtract(Em.Multiply(NormalValue, Em.Multiply(Em.Dot(NormalValue, CameraVector), Em.ConstantFloat(2.0f))), CameraVector));
 	}
 	else
 	{
 		static FName NAME_ReflectionVector("ReflectionVector");
-		Em.Output(0, Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_ReflectionVector }));
+		Em.Output(0, MaterialToMIR::EmitReflectionVector(Em));
 	}
 }
 
@@ -5602,7 +5529,7 @@ void UMaterialExpressionSkyAtmosphereViewLuminance::Build(MIR::FEmitter& Em)
 	FValueRef WorldDirectionValue = Em.TryInput(&WorldDirection);
 	if (!WorldDirectionValue)
 	{
-		WorldDirectionValue = Em.Multiply(Em.ConstantFloat(-1.0f), Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector }));
+		WorldDirectionValue = Em.Multiply(Em.ConstantFloat(-1.0f), MaterialToMIR::EmitCameraVector(Em));
 	}
 	Em.Output(0, MaterialExpressionExternalCodeBase_EmitExtern(Em, *this, 0, WorldDirectionValue));
 }
@@ -5818,7 +5745,7 @@ void UMaterialExpressionBumpOffset::Build(MIR::FEmitter& Em)
 	Em.Output(0,
 		Em.Add(
 			Em.Multiply(
-				Em.Swizzle(EmitTransformVector(Em, Em.Extern<MIR::FExternFromMaterialDecl>({ NAME_CameraVector }), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
+				Em.Swizzle(EmitTransformVector(Em, MaterialToMIR::EmitCameraVector(Em), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
 				Em.Add(
 					Em.Multiply(
 						HeightRatioArg,
@@ -6337,7 +6264,7 @@ void UMaterialExpressionDepthOfFieldFunction::Build(MIR::FEmitter& Em)
 	FValueRef DepthValue = Em.CastToFloat(Em.TryInput(&Depth), 1);
 	if (!DepthValue)
 	{
-		DepthValue = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PixelDepth") });
+		DepthValue = MaterialToMIR::EmitPixelDepth(Em);
 	}
 
 	UE_MIR_CHECKPOINT(Em);
@@ -6507,10 +6434,10 @@ void UMaterialExpressionPreSkinnedLocalBounds::Build(MIR::FEmitter& Em)
 	Em.CheckMaterialDomainIsAnyOf( { MD_Surface, MD_Volume });
 	UE_MIR_CHECKPOINT(Em);
 
-	Em.Output(0, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsHalf") })); // Half extents
-	Em.Output(1, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsFull") })); // Full extents
-	Em.Output(2, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsMin") }));  // Min point
-	Em.Output(3, Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("PreSkinnedLocalBoundsMax") }));  // Max point
+	Em.Output(0, MaterialToMIR::EmitPreSkinnedLocalBoundsHalf(Em)); // Half extents
+	Em.Output(1, MaterialToMIR::EmitPreSkinnedLocalBoundsFull(Em)); // Full extents
+	Em.Output(2, MaterialToMIR::EmitPreSkinnedLocalBoundsMin(Em));  // Min point
+	Em.Output(3, MaterialToMIR::EmitPreSkinnedLocalBoundsMax(Em));  // Max point
 }
 
 static void EmitRayOrPathTracingQualitySwitch(MIR::FEmitter& Em, const TCHAR* ConditionHLSL, FValueRef NormalValue, FValueRef TracedValue)
@@ -6828,7 +6755,7 @@ void UMaterialExpressionNeuralNetworkInput::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		FValueRef ViewportUV = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ViewportUV") });
+		FValueRef ViewportUV = MaterialToMIR::EmitViewportUV(Em);
 		float     BatchIndex = bUseTextureAsInput ? -1.0f : 0.0f;
 		CoordinatesValue     = Em.Vector4(Em.ConstantFloat2({ BatchIndex, 0.0f }), ViewportUV);
 	}
@@ -6855,7 +6782,7 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 
 	if (!ViewportUV)
 	{
-		ViewportUV = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("ViewportUV") });
+		ViewportUV = MaterialToMIR::EmitViewportUV(Em);
 		BufferIndex = Em.Vector(Em.ConstantFloat2({ 0.0f, 0.0f }), ViewportUV);
 	}
 
@@ -8211,7 +8138,7 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Horizontal operator Foreground, Background, Mix or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+		FValueRef CameraVectorArg = MaterialToMIR::EmitCameraVector(Em);
 		FValueRef BackgroundNoV = Em.Saturate(Em.Dot(BackgroundBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef ForegroundNoV = Em.Saturate(Em.Dot(ForegroundBasis.BasisInfo.NormalArg, CameraVectorArg));
 
@@ -8351,7 +8278,7 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Vertical operator Base, Top, Thickness or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+		FValueRef CameraVectorArg = MaterialToMIR::EmitCameraVector(Em);
 		FValueRef TopNoV = Em.Saturate(Em.Dot(TopBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef BaseNoV = Em.Saturate(Em.Dot(BaseBasis.BasisInfo.NormalArg, CameraVectorArg));
 
@@ -8555,7 +8482,7 @@ void UMaterialExpressionSubstrateAdd::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Add operator A, B, Mix or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+		FValueRef CameraVectorArg = MaterialToMIR::EmitCameraVector(Em);
 		FValueRef BNoV = Em.Saturate(Em.Dot(BBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef ANoV = Em.Saturate(Em.Dot(ABasis.BasisInfo.NormalArg, CameraVectorArg));
 
@@ -8800,7 +8727,7 @@ void UMaterialExpressionSubstrateThinFilm::Build(MIR::FEmitter& Em)
 	FValueRef ThicknessArg	= Thickness.GetTracedInput().Expression ?	Em.TryInput(&Thickness)	: Em.ConstantFloat(1.0f);
 	FValueRef IORArg		= IOR.GetTracedInput().Expression ?			Em.TryInput(&IOR)		: Em.ConstantFloat(1.44f);
 
-	FValueRef CameraVector = Em.Extern<MIR::FExternFromMaterialDecl>(NAME_CameraVector);
+	FValueRef CameraVector = MaterialToMIR::EmitCameraVector(Em);
 
 	MIR::FValueRef OutF0Arg = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("SubstrateGetThinFilmF0F90($0, $1, $2, $3, $4).F0") },
 		Em.Dot(NormalArg, CameraVector),

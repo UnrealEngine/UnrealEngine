@@ -69,6 +69,192 @@ void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCH
 	}
 }
 
+MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ViewportUV"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitCameraVector(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("CameraVector"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitReflectionVector(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ReflectionVector"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitPixelDepth(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("PixelDepth"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitObjectLocalBoundsMin(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ObjectLocalBoundsMin"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitObjectLocalBoundsMax(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ObjectLocalBoundsMax"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitPreSkinnedLocalBoundsHalf(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("PreSkinnedLocalBoundsHalf"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitPreSkinnedLocalBoundsFull(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("PreSkinnedLocalBoundsFull"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitPreSkinnedLocalBoundsMin(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("PreSkinnedLocalBoundsMin"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitPreSkinnedLocalBoundsMax(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("PreSkinnedLocalBoundsMax"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ParticleSubUVCoords0"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em, MIR::FValueRef Dependency)
+{
+	static const FName Name(TEXT("ParticleSubUVCoords0"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name, Dependency);
+}
+
+MIR::FValueRef EmitParticleSubUVCoords1(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ParticleSubUVCoords1"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitParticleSubUVLerp(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ParticleSubUVLerp"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitTangentToWorld(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("TangentToWorld"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetPreViewTranslation(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetPreViewTranslation"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetLocalToWorldDF(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetLocalToWorldDF"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetWorldToLocalDF(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetWorldToLocalDF"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetWorldToLocal(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetWorldToLocal"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitTranslatedWorldToCameraView(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("TranslatedWorldToCameraView"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitTranslatedWorldToView(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("TranslatedWorldToView"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitCameraViewToTranslatedWorld(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("CameraViewToTranslatedWorld"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitViewToTranslatedWorld(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ViewToTranslatedWorld"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitWorldToParticle(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("WorldToParticle"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetWorldToParticle(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetWorldToParticle"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitParticleToWorld(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("ParticleToWorld"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetParticleToWorld(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetParticleToWorld"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetWorldToInstance(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetWorldToInstance"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetWorldToInstanceDF(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetWorldToInstanceDF"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetInstanceToWorldDF(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetInstanceToWorldDF"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
+MIR::FValueRef EmitGetInstanceToWorld(MIR::FEmitter& Em)
+{
+	static const FName Name(TEXT("GetInstanceToWorld"));
+	return Em.Extern<MIR::FExternFromMaterialDecl>(Name);
+}
+
 EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage)
 {
 	switch (Stage)
@@ -361,6 +547,68 @@ MIR::FValueRef EmitWorldPositionOrDefault(MIR::FEmitter& Em, MIR::FValueRef InWo
 		return Em.Cast(InWorldPosition, PositionOrigin == EPositionOrigin::Absolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3));
 	}
 	return EmitWorldPosition(Em, PositionOrigin == EPositionOrigin::CameraRelative ? EWorldPositionIncludedOffsets::WPT_CameraRelative : EWorldPositionIncludedOffsets::WPT_Default);
+}
+
+MIR::FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPosition Mode, EPositionOrigin Origin)
+{
+	struct FActorAndObjectPositionExtern
+	{
+		EActorOrObjectPosition Mode;
+		bool bIsAbsolute;
+
+		FActorAndObjectPositionExtern(EActorOrObjectPosition InMode, bool bInIsAbsolute)
+		: Mode { InMode }
+		, bIsAbsolute { bInIsAbsolute }
+		{}
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXTVIEW("ActorAndObjectPosition"),
+				.Type = bIsAbsolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3),
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			if (Printer.Differential != MIR::EExternDifferential::None)
+			{
+				Printer << (bIsAbsolute ? TEXTVIEW("WSPromote((MaterialFloat3)0)") : TEXTVIEW("(MaterialFloat3)0"));
+				return;
+			}
+			// Get<Previous><Actor|Object><Translated>WorldPosition(Parameters)
+			Printer << TEXTVIEW("Get");
+			if (Mode == EActorOrObjectPosition::Actor && Printer.bIsPreviousFrame)
+			{
+				// Object doesn't have previous
+				Printer << TEXTVIEW("Previous");
+			}
+			Printer << (Mode == EActorOrObjectPosition::Actor ? TEXTVIEW("Actor") : TEXTVIEW("Object"));
+			if (!bIsAbsolute)
+			{
+				Printer << TEXTVIEW("Translated");
+			}
+			Printer << TEXTVIEW("WorldPosition(Parameters)");
+		}
+
+		void EmitDebugInfo(FString& Out) const
+		{
+			Out.Appendf(TEXT("IsActorPosition=%d, bIsAbsolute=%d"), Mode == EActorOrObjectPosition::Actor, bIsAbsolute);
+		}
+
+		void CopyTo(FActorAndObjectPositionExtern& Other) const
+		{
+			Other.Mode = Mode;
+			Other.bIsAbsolute = bIsAbsolute;
+		}
+	};
+
+	MIR::FValueRef Value = Em.Extern<FActorAndObjectPositionExtern>({ Mode, Origin == EPositionOrigin::Absolute });
+	if (Origin == EPositionOrigin::Absolute && !UE::MaterialTranslatorUtils::IsLWCEnabled())
+	{
+		Value = Em.CastToFloatKind(Value);
+	}
+	return Value;
 }
 
 MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em)
