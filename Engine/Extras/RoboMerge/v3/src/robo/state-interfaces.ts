@@ -94,30 +94,39 @@ export class PauseState {
 		return !!this.availableInfo
 	}
 
-	block(blockageInfo: BlockagePauseInfo | BlockagePauseInfoMinimal, pauseDurationSeconds?: number) {
+	block(blockageInfo: BlockagePauseInfo | BlockagePauseInfoMinimal, pauseDurationSeconds?: number, noBackoff = false) {
 		if (!isMoreThanBlockagePauseInfoMinimal(blockageInfo)) {
 			blockageInfo = {
 				...blockageInfo,
 				startedAt: new Date()
 			}
 		}
-		
+
 		const now = new Date
 
 		if (pauseDurationSeconds) {
-			// Exponential doubling: retry_N = floor * 2^N. Since the total time
-			// paused so far equals floor * (2^N - 1), the next wait is simply
-			// pausedSoFar + floor. e.g. with floor = 80 min:
-			//   intervals:	80, 160, 320, 360, ...  (cap at 6h for 40-min integration)
-			//   total:		80, 240, 560, 920, ...
-			// Cap scales with the floor: short integrations top out at 1 h, long
-			// ones at 6 h. This prevents retry-stacking on slow ops while keeping
-			// short ops responsive.
-			const minDurationMinutes = pauseDurationSeconds / 60
-			const pausedSoFarMinutes = (now.getTime() - blockageInfo.startedAt.getTime()) / (60*1000)
+			let actualPauseDurationMinutes: number
+			if (noBackoff) {
+				// Fixed cadence: re-block at the same interval regardless of how long the
+				// blockage has been outstanding. Used by cheap rechecks (e.g. syntax errors)
+				// where the cost of re-parsing is negligible.
+				actualPauseDurationMinutes = pauseDurationSeconds / 60
+			}
+			else {
+				// Exponential doubling: retry_N = floor * 2^N. Since the total time
+				// paused so far equals floor * (2^N - 1), the next wait is simply
+				// pausedSoFar + floor. e.g. with floor = 80 min:
+				//   intervals:	80, 160, 320, 360, ...  (cap at 6h for 40-min integration)
+				//   total:		80, 240, 560, 920, ...
+				// Cap scales with the floor: short integrations top out at 1 h, long
+				// ones at 6 h. This prevents retry-stacking on slow ops while keeping
+				// short ops responsive.
+				const minDurationMinutes = pauseDurationSeconds / 60
+				const pausedSoFarMinutes = (now.getTime() - blockageInfo.startedAt.getTime()) / (60*1000)
 
-			const cap = Math.min(RETRY_CAP_MAX_MINUTES, Math.max(RETRY_CAP_MIN_MINUTES, RETRY_CAP_SCALE * minDurationMinutes))
-			const actualPauseDurationMinutes = Math.min(cap, pausedSoFarMinutes + minDurationMinutes)
+				const cap = Math.min(RETRY_CAP_MAX_MINUTES, Math.max(RETRY_CAP_MIN_MINUTES, RETRY_CAP_SCALE * minDurationMinutes))
+				actualPauseDurationMinutes = Math.min(cap, pausedSoFarMinutes + minDurationMinutes)
+			}
 
 			const ms = actualPauseDurationMinutes * 60 * 1000
 			this.blockagePauseTimeout = setTimeout(() => {

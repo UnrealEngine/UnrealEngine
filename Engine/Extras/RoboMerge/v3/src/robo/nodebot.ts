@@ -12,7 +12,7 @@ import { BlockagePauseInfo, BranchStatus } from './status-types';
 import { AlreadyIntegrated, Blockage, Branch, BranchArg, BranchGraphInterface, ChangeInfo, EditableBranch, EndIntegratingToGateEvent, Failure } from './branch-interfaces';
 import { GetStompVerificationResult, MergeConflictAdditionalInformation, MergeAction, OperationResult, PendingChange }  from './branch-interfaces';
 import { resolveBranchArg, ResolveResultAdditionalInfo, StompedRevision, StompVerification, StompVerificationFile, UnlockVerification }  from './branch-interfaces';
-import { Conflicts } from './conflicts';
+import { Conflicts, normalizeForFingerprint } from './conflicts';
 import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
@@ -36,7 +36,7 @@ const DEFAULT_ACKNOWLEDGED_NAG_SCHEDULE = [30, 30, 60]
 const DEFAULT_ACKNOWLEDGED_NAG_LEEWAY = 15
 const NAG_EMAIL_MIN_TIME_MINUTES = 60
 const NAG_EMAIL_MIN_TIME_DESCRIPTION = 'an hour'
-const SYNTAX_ERROR_PAUSE_TIMEOUT_SECONDS = 10 * 60
+const SYNTAX_ERROR_PAUSE_TIMEOUT_SECONDS = 30
 
 const ALLOWED_STOMPABLE_NONBINARY = [
 	/\.collection$/
@@ -2219,20 +2219,20 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			info.owner = parsedLines.owner
 		}
 
-		// For non-default bots: if default bot directives were skipped, gate on default bot state
-		if (!this.branch.isDefaultBot && parsedLines.hasDefaultBotDirective && !commandOverride) {
+		// For non-default bots on a shared stream: stay strictly behind the default bot
+		if (!this.branch.isDefaultBot && !commandOverride) {
 			const state = this._checkDefaultBotState(change.change)
-			if (state === 'no-default-bot') {
+			if (state === 'defer') {
+				info.defer = true
+				return info
+			}
+			if (state === 'no-default-bot' && parsedLines.hasDefaultBotDirective) {
 				if (!RoboArgs.ignoreUnknownTargets) {
 					info.errors = [`Default bot #ROBOMERGE directive found but this node has no default bot — use #ROBOMERGE[${this.graphBotName}] to target this bot explicitly`]
 					return info
 				}
 				// Slim test mode: the default bot for this stream simply isn't in the loaded
 				// graph. Treat the directive as if it targeted an unknown target and proceed.
-			}
-			if (state === 'defer') {
-				info.defer = true
-				return info
 			}
 		}
 
@@ -2525,10 +2525,23 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				this.conflicts.onBlockage({action: null, change, failure: {kind: 'Syntax error', description: message}, owner,
 					ownerEmail, triager, triagerEmail, time: blockageOccurred})
 			}
-	
+			else {
+				// The CL description may have been edited since the original blockage. Compare
+				// the new error text against the persisted snapshot.
+				const newSnapshot = normalizeForFingerprint(message)
+				const oldSnapshot = existingBlockage.detailsSnapshot && existingBlockage.detailsSnapshot[0]
+				if (newSnapshot !== oldSnapshot) {
+					const ownerEmail = this.p4.getEmail(owner)
+					const triager = this.getBranchProperty("triager")
+					const triagerEmail = triager && this.p4.getEmail(triager)
+					this.conflicts.updateBlockage({action: null, change, failure: {kind: 'Syntax error', description: message}, owner,
+						ownerEmail, triager, triagerEmail, time: blockageOccurred})
+				}
+			}
+
 			// stop the branch
 			const pauseInfo = NodeBot._makeBlockageInfo(shortMessage, message, change, blockageOccurred)
-			this.block(pauseInfo, SYNTAX_ERROR_PAUSE_TIMEOUT_SECONDS)
+			this.block(pauseInfo, SYNTAX_ERROR_PAUSE_TIMEOUT_SECONDS, /*noBackoff*/ true)
 		}
 	}
 

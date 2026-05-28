@@ -41,7 +41,7 @@ const TRANSIENT_PATTERNS: [RegExp, string][] = [
 	[/\s+/g, ' '],                             // collapse whitespace runs (apply last)
 ]
 
-function normalizeForFingerprint(s: string): string {
+export function normalizeForFingerprint(s: string): string {
 	let out = s
 	for (const [re, replacement] of TRANSIENT_PATTERNS) {
 		out = out.replace(re, replacement)
