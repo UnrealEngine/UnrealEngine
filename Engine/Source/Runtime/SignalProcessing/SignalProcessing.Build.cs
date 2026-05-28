@@ -37,6 +37,8 @@ namespace UnrealBuildTool.Rules
 
 			// This is used to reference the EAudioSpeakers enumeration.
 			PrivateIncludePathModuleNames.Add("Engine");
+
+			bForceIncludeTestsFolder = true;
 		}
 	}
 }
