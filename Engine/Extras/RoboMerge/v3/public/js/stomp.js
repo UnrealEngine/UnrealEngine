@@ -268,10 +268,15 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
         return
     }
 
+    if (stompJson.partialMessage && stompJson.requestResult !== 'Invalid') {
+        displayWarningMessage(stompJson.partialMessage, false)
+    }
+
     // For visualization, sort data by stomped revision
     // (JSON data is sorted by file)
     let clDict = {}
     let encounteredStompedRevisionsCalculationIssues = false
+    let encounteredStompedRevisionsTimedOut = false
     for (const file of stompJson.files) {
         const swarmFileLink = makeSwarmFileLink(file.targetFileName, stompJson.swarmURL)
 
@@ -307,8 +312,21 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
             )
             // If this file couldn't calculate stomped revisions, don't bother attempting to add to clDict
             continue
-        } 
-        
+        }
+
+        if (file.stompedRevisionsTimedOut) {
+            // Skip populating the list when the request is Invalid — the card
+            // is gated below and we don't want hidden DOM clutter.
+            if (stompJson.requestResult !== 'Invalid') {
+                encounteredStompedRevisionsTimedOut = true
+                $('#stompedRevisionsTimedOutList').append(
+                    $('<li>').html(swarmFileLink)
+                )
+            }
+            // Stomped-revision history was abandoned at the deadline; nothing to add to clDict
+            continue
+        }
+
         const fileObj = {
             filename: file.targetFileName,
             resolved: file.resolved
@@ -335,6 +353,12 @@ function visualizeStompVerification(requestedBranchCl, stompJson) {
 
     if (encounteredStompedRevisionsCalculationIssues) {
         $('#stompedRevisionsIssuesDiv').removeClass('initiallyHidden')
+    }
+
+    // The flag is only ever set inside the `requestResult !== 'Invalid'` gate
+    // in the loop above, so checking it here is sufficient.
+    if (encounteredStompedRevisionsTimedOut) {
+        $('#stompedRevisionsTimedOutDiv').removeClass('initiallyHidden')
     }
 
     // Display error if non-binary files remain after the merge

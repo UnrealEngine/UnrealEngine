@@ -254,7 +254,11 @@ async function _handleStompConfirmSubmit(payload: SlackInteractivePayload, view:
 	dispatchContext.sendMessage('doNodeOp', [bot, branch, 'stompchanges', { who, cl: String(cl), target }])
 		.then((result: any) => {
 			if (result && result.statusCode === 200) {
-				postFollowup(`:white_check_mark: Stomp of CL ${cl} → ${target} validated and queued for merge.`)
+				let msg = `:white_check_mark: Stomp of CL ${cl} → ${target} validated and queued for merge.`
+				if (result.partialMessage) {
+					msg += `\n:warning: ${result.partialMessage}`
+				}
+				postFollowup(msg)
 			}
 			else {
 				postFollowup(`:x: Stomp of CL ${cl} → ${target} failed: ${result?.message || 'unknown error'}`)

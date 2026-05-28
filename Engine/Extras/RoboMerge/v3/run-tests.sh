@@ -130,6 +130,7 @@ docker create -p 8877:8877 -p 8811:8811 -p 25:25 -h robomerge_functtest --name r
     -e ROBO_LOG_LEVEL=info \
     -e ROBO_SLACK_DOMAIN=http://localhost:8811 \
     -e ROBO_EXCLUSIVE_LOCK_OPENEDS_TO_RUN=1 \
+    -e ROBO_STOMP_VERIFY_BATCH_SIZE=10 \
     robomerge node --trace-warnings dist/robo/watchdog.js
 docker cp functional_tests/vault robomerge_functtest:/vault
 docker start robomerge_functtest

@@ -632,7 +632,8 @@ export class IPC {
 						remainingAllBinary: stompVerification.remainingAllBinary,
 						files: stompVerification.svFiles,
 						requestResult: stompVerification.requestResult,
-						swarmURL: stompVerification.swarmURL
+						swarmURL: stompVerification.swarmURL,
+						partialMessage: stompVerification.partialMessage
 					} )
 				}
 			}
@@ -654,7 +655,11 @@ export class IPC {
 			// Attempt to stomp changes
 			operationResult = await bot.stompChanges(query.who, cl, target)
 			if (operationResult.success) {
-				return { statusCode: 200, message: operationResult.message }
+				const response: any = { statusCode: 200, message: operationResult.message }
+				if (operationResult.partialMessage) {
+					response.partialMessage = operationResult.partialMessage
+				}
+				return response
 			}
 			this.logError('Error processing stomp: ' + operationResult.message)
 			return { statusCode: 500, message: operationResult.message }

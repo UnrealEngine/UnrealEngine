@@ -39,6 +39,7 @@ import { RequestShelfIndirectTarget } from './tests/request-shelf-indirect-targe
 import { ResolveAfterSkip } from './tests/resolve-after-skip'
 import { RespectStreamPath } from './tests/respect-stream-path'
 import { SkipIfUnchanged } from './tests/skip-if-unchanged'
+import { ManyFilesBinaryStomp } from './tests/many-files-binary-stomp'
 import { StompForwardingCommands } from './tests/stomp-forwarding-commands'
 import { StompWithAdd } from './tests/stomp-with-add'
 import { StompWithBranch } from './tests/stomp-with-branch'
@@ -282,8 +283,8 @@ async function go() {
 		new ManualEdgeMerges(p4),
 		new CrossServerTransfer(p4, p4b),
 		new CrossServerTransferMove(p4, p4b),
-		new CrossServerTransferViewExclusion(p4, p4b)
-
+		new CrossServerTransferViewExclusion(p4, p4b),
+		new ManyFilesBinaryStomp(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

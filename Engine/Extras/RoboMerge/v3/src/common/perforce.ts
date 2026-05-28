@@ -2060,11 +2060,23 @@ export class PerforceContext {
 	}
 
 	async filelog(roboWorkspace: RoboWorkspace, depotPath: string, beginRev: string, endRev: string, longOutput = false) {
+		return this.filelogMany(roboWorkspace, [`${depotPath}#${beginRev},${endRev}`], longOutput)
+	}
+
+	// Multi-file filelog. Each entry in pathsWithRevs is a fully-formed
+	// "//depot/path#begin,end" argument; per-file revision ranges can differ.
+	// Returned records are in the same order as the input. Returns [] if every
+	// file in the batch is out of range (the same fallback as the single-file
+	// path).
+	async filelogMany(roboWorkspace: RoboWorkspace, pathsWithRevs: string[], longOutput = false) {
+		if (pathsWithRevs.length === 0) {
+			return []
+		}
 		let args = ['filelog', '-i']
 		if (longOutput) {
 			args.push('-l')
 		}
-		args.push(`${depotPath}#${beginRev},${endRev}`)
+		args.push(...pathsWithRevs)
 
 		try {
 			return await this.execAndParse(roboWorkspace, args, {quiet:true})

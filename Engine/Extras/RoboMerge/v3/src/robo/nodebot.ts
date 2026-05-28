@@ -42,6 +42,10 @@ const ALLOWED_STOMPABLE_NONBINARY = [
 	/\.collection$/
 ]
 
+// Wall-clock budget for stomp verify. Leaves headroom under typical load
+// balancer 60s timeouts
+const STOMP_VERIFY_BUDGET_MS = 45_000
+
 function isStompableNonBinary(filename: string) {
 	for (const regex of ALLOWED_STOMPABLE_NONBINARY) {
 		if (regex.test(filename)) {
@@ -53,6 +57,11 @@ function isStompableNonBinary(filename: string) {
 
 
 type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean }
+
+// One record from `p4 -ztag -Mj filelog` (one file per record). All values are
+// strings in JSON output; some keys are dynamic (`rev0`, `change0`, `file0`,
+// `erev0,1`, ...) so the type is open. depotFile is the only field we key on.
+type FilelogZTagRecord = { depotFile?: string } & Record<string, string | undefined>
 
 
 export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
@@ -881,14 +890,35 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			// Get information about the pending changelist as a whole
 			const remainingFiles = resolveResult.getConflicts()
-			// We need the depot file for each conflict file to do comparisons
-			for (const remainingFile of remainingFiles) {
-				// Find target file 
-				const targetFileInDepot = await this.p4.where(mergeConflictInfo.client, remainingFile.clientFile)
-				if (!targetFileInDepot[0].depotFile) { 
-					throw new Error(`Error retrieving depot path for the merge target of ${remainingFile.clientFile}`)
+			if (remainingFiles.length > 0) {
+				// Chunks run in parallel via Promise.all so wall-clock scales with
+				// chunk count, not file count. ConflictedResolveNFile.clientFile is
+				// the LOCAL disk path (matches p4 where's `path` field), while p4
+				// where's `clientFile` is client-syntax — index both so lookup works
+				// regardless of which form the caller's clientFile happens to be in.
+				const chunks: ConflictedResolveNFile[][] = []
+				const batchSize = RoboArgs.stompVerifyBatchSize
+				for (let i = 0; i < remainingFiles.length; i += batchSize) {
+					chunks.push(remainingFiles.slice(i, i + batchSize))
 				}
-				remainingFile.targetDepotFile = targetFileInDepot[0].depotFile
+				const allWhereResults = await Promise.all(chunks.map(batch =>
+					this.p4.where(mergeConflictInfo.client, batch.map(f => f.clientFile))))
+
+				const inputToDepot = new Map<string, string>()
+				for (const whereResults of allWhereResults) {
+					for (const r of whereResults) {
+						if (!r.depotFile) continue
+						if (r.path) inputToDepot.set(r.path, r.depotFile)
+						if (r.clientFile) inputToDepot.set(r.clientFile, r.depotFile)
+					}
+				}
+				for (const f of remainingFiles) {
+					const depotFile = inputToDepot.get(f.clientFile)
+					if (!depotFile) {
+						throw new Error(`Error retrieving depot path for the merge target of ${f.clientFile}`)
+					}
+					f.targetDepotFile = depotFile
+				}
 			}
 
 			let remainingAllBinary = true
@@ -903,21 +933,24 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				return null
 			}
 			
-			// Process all the files in our pending changelist
-			let stompedRevisionsCalculationIssues = false
+			// First pass over the describe entries: build the StompVerificationFile
+			// for each, and queue up the calculateStompedRevisions work as jobs to
+			// be run in parallel below.
+			const stompedRevisionsJobs: { fileIndex: number, remainingFile: ConflictedResolveNFile, depotFile: string }[] = []
+
 			for (const file of mergeConflictInfo.describeResult.entries) {
 				// Check if this file is still remaining in the changelist with a conflict
 				const remainingFile = getRemainingFile(file.depotFile, remainingFiles)
 				const resolved = !remainingFile
 				const stompable = file.type.startsWith('binary') || isStompableNonBinary(file.depotFile)
-				
-				let stompedRevisions : StompedRevision[] | null = []
-				let stompVerificationFile : StompVerificationFile = {
+
+				const stompVerificationFile: StompVerificationFile = {
 					filetype: file.type,
 					stompedRevisionsSkipped: false,
 					stompedRevisionsCalculationIssues: false,
 					resolved,
-					targetFileName: file.depotFile
+					targetFileName: file.depotFile,
+					stompedRevisions: [] // default; overwritten below for skip/null cases or by worker
 				}
 
 				if (!stompable) {
@@ -928,60 +961,38 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 						// If this is a non-binary file that has been not been resolved, flag stomp request as non-valid
 						remainingAllBinary = false
 					}
-				} 
+				}
 
 				if (!resolved) {
-					// Skip stomped revisions for task streams
 					if (file.depotFile.startsWith('//Tasks/')) {
+						// Source file lives in a task stream — no integration history to walk
 						stompVerificationFile.stompedRevisionsSkipped = true
-						stompedRevisions = null
+						stompVerificationFile.stompedRevisions = null
 					}
 					else if (!skipStompedRevisions) {
-						const setDebugScope = (debugScope : Sentry.Scope) => {
-							debugScope.setExtra('changeCl', changeCl)
-							debugScope.setExtra('targetfile', file.depotFile)
-							debugScope.setExtra('fromFile', remainingFile!.fromFile)
-							debugScope.setExtra('startFromRev', remainingFile!.startFromRev.toString())
-							debugScope.setExtra('endFromRev', remainingFile!.endFromRev.toString())
-							debugScope.setExtra('remainingFileJson', JSON.stringify(remainingFile!))
-							debugScope.setExtra('resolveResult', resolveResult!.conflictsText)
-							debugScope.setExtra('resolveResultParsingError?', resolveResult!.parsingError)
-						}
-
-						// Attempt to find cause of NaN errors
-						if (remainingFile!.startFromRev.toString().indexOf("NaN") !== -1 || remainingFile!.endFromRev.toString().indexOf("NaN") !== -1) {
-							Sentry.withScope((scope) => {
-								setDebugScope(scope)
-								Sentry.captureMessage("Remaining file has NaN instead of a revision")
-							})
-						}
-
-						// Add information to stomped files for return
-						const stompedRevisionsResult = await this.calculateStompedRevisions(remainingFile!, file.depotFile) 
-
-						// If we got a non-null result, populate the StompVerificationFile's data
-						if (stompedRevisionsResult) {
-							stompedRevisions = stompedRevisionsResult
-						} 
-						// Otherwise there was an issue calculating the revisions
-						else {
-							Sentry.withScope((scope) => {
-								setDebugScope(scope)
-								Sentry.captureMessage("Stompable file encountered stomped revision calculation issues")
-							})	
-
-							stompVerificationFile.stompedRevisionsCalculationIssues = true
-							stompedRevisionsCalculationIssues = true
-							stompedRevisions = null
-						}
+						// Defer the actual calculateStompedRevisions call to the worker pool
+						stompedRevisionsJobs.push({
+							fileIndex: svFiles.length,
+							remainingFile: remainingFile!,
+							depotFile: file.depotFile
+						})
 					}
-					
+					// else: target stream is //Tasks/ — leave stompedRevisions as []
 					stompVerificationFile.resolveResult = remainingFile!
 				}
 
-				stompVerificationFile.stompedRevisions = stompedRevisions
 				svFiles.push(stompVerificationFile)
 			}
+
+			// Run the deferred stomped-revisions jobs in parallel with bounded concurrency
+			const jobResult = await this._runStompedRevisionsJobs(
+				stompedRevisionsJobs,
+				svFiles,
+				Date.now() + STOMP_VERIFY_BUDGET_MS,
+				changeCl,
+				resolveResult,
+			)
+			const stompedRevisionsCalculationIssues = jobResult.calculationIssueCount > 0
 
 			let returnResult : StompVerification = {
 				success: true,
@@ -996,18 +1007,25 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				returnResult.message = "Invalid Request: Not all remaining files are binary"
 				returnResult.requestResult = 'Invalid'
 			}
-			else if (stompedRevisionsCalculationIssues) {
-				returnResult.message = "Valid Request, but encountered issues calculating stomped revisions on some files"
+			else {
 				returnResult.requestResult = 'Valid'
-
-				if (this.tickJournal) {
-					// Alert our analytics that we ran into this issue
-					++this.tickJournal.stompedRevisionsCalculationIssues
+				if (stompedRevisionsCalculationIssues) {
+					returnResult.message = "Valid Request, but encountered issues calculating stomped revisions on some files"
+					if (this.tickJournal) {
+						// Alert our analytics that we ran into this issue
+						++this.tickJournal.stompedRevisionsCalculationIssues
+					}
+				}
+				else if (jobResult.timedOutCount > 0) {
+					returnResult.message = "Valid Request (stomp verify hit time budget — some stomped-revision history skipped)"
+				}
+				else {
+					returnResult.message = "Valid Request"
 				}
 			}
-			else {
-				returnResult.message = "Valid Request"
-				returnResult.requestResult = 'Valid'
+
+			if (jobResult.timedOutCount > 0) {
+				returnResult.partialMessage = `Stomped-revision history could not be retrieved for ${jobResult.timedOutCount} of ${stompedRevisionsJobs.length} file(s) within ${STOMP_VERIFY_BUDGET_MS / 1000}s. The stomp can still proceed, but the #fyi author list may be incomplete.`
 			}
 
 			// Finally return the results
@@ -1036,10 +1054,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			const remainingFiles = resolveResult.getConflicts()
 
-			const BATCH_SIZE = 1000
 			let remainingAllBinary = true
-			for (let i = 0; i < remainingFiles.length && remainingAllBinary; i += BATCH_SIZE) {
-				const batch = remainingFiles.slice(i, i + BATCH_SIZE)			
+			const batchSize = RoboArgs.stompVerifyBatchSize
+			for (let i = 0; i < remainingFiles.length && remainingAllBinary; i += batchSize) {
+				const batch = remainingFiles.slice(i, i + batchSize)
 				const clientFilePaths = batch.map(f => f.clientFile)
 				const whereResults = await this.p4.where(mergeConflictInfo.client!, clientFilePaths)
 				const depotPaths = whereResults.map(r => r.depotFile).filter(f => f) as string[]
@@ -1071,60 +1089,189 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 	}
 
-	// TODO: Support branch/delete merges
-	private async calculateStompedRevisions(resolveNResult: ConflictedResolveNFile, targetDepotFilePath: string) : Promise<StompedRevision[] | null> {
-		// Get the file log of the start revision
-		const sourceStartZtag = await this.p4.filelog(null, resolveNResult.fromFile, resolveNResult.startFromRev.toString(), resolveNResult.startFromRev.toString()) 
-
-		// Get filelog from start revision to find integration information between target->source branch
-		let targetEndRev : string | null = null
-
-		// First find a direct integration history
-		for (const key in sourceStartZtag[0]) {
-			// We're looking for a "file#,#" entry that matches the target name
-			if (key.startsWith('file') && sourceStartZtag[0][key] === targetDepotFilePath) {
-				const filelogLabel = key.slice(4) // remove 'file' from key name, leaving us with the '#,#'
-				targetEndRev = sourceStartZtag[0][`erev${filelogLabel}`]
-				break
-			}
+	// Calculates stomped revisions for every job using batched p4 filelog calls
+	private async _runStompedRevisionsJobs(
+		jobs: { fileIndex: number, remainingFile: ConflictedResolveNFile, depotFile: string }[],
+		svFiles: StompVerificationFile[],
+		deadline: number,
+		changeCl: number,
+		resolveResult: ResolveResultAdditionalInfo,
+	): Promise<{ timedOutCount: number, calculationIssueCount: number }> {
+		if (jobs.length === 0) {
+			return { timedOutCount: 0, calculationIssueCount: 0 }
 		}
 
-		// Ensure we got the common ancestor end revision
-		if (!targetEndRev) {
-			this.nodeBotLogger.warn(`CalculateStompedRevisions: Could not find integration revision from ${targetDepotFilePath} -> ${resolveNResult.fromFile}`)
-			return null
+		const setDebugScope = (debugScope: Sentry.Scope, job: { remainingFile: ConflictedResolveNFile, depotFile: string }) => {
+			debugScope.setExtra('changeCl', changeCl)
+			debugScope.setExtra('targetfile', job.depotFile)
+			debugScope.setExtra('fromFile', job.remainingFile.fromFile)
+			debugScope.setExtra('startFromRev', job.remainingFile.startFromRev.toString())
+			debugScope.setExtra('endFromRev', job.remainingFile.endFromRev.toString())
+			debugScope.setExtra('remainingFileJson', JSON.stringify(job.remainingFile))
+			debugScope.setExtra('resolveResult', resolveResult.conflictsText)
+			debugScope.setExtra('resolveResultParsingError?', resolveResult.parsingError)
 		}
 
-		// targetEndRev is a number prefaced with a pound sign (#)
-		const targetEndRevNum = parseInt(targetEndRev.slice(1))
-
-		// When we better handle ztag multiline output, we can use long output for descriptions
-		// #have would be better but can fail if workspace doesn't have the file
-		const targetHistory = await this.p4.filelog(null, targetDepotFilePath, (targetEndRevNum + 1).toString(), "#head", true)
-
-		let stompedRevisions : StompedRevision[] = []
-		// Go through the history, with a max of 100 revisions
-		for (let count = 0; count < 100 && count < targetHistory.length; count++) {
-			// Ensure our current count is a valid value (eventually our count will exceed the number of revisions to be stomped)
-			if (!targetHistory[count][`rev${count}`]) {
-				break
-			}
-
-			// If we have a revision with the current count, create a stomped revision record
-			try {
-				stompedRevisions.push({
-					changelist: targetHistory[count][`change${count}`],
-					author: targetHistory[count][`user${count}`],
-					description: targetHistory[count][`desc${count}`],
+		// NaN debug capture
+		for (const job of jobs) {
+			if (job.remainingFile.startFromRev.toString().indexOf("NaN") !== -1
+				|| job.remainingFile.endFromRev.toString().indexOf("NaN") !== -1) {
+				Sentry.withScope((scope) => {
+					setDebugScope(scope, job)
+					Sentry.captureMessage("Remaining file has NaN instead of a revision")
 				})
 			}
-			catch (err) {
-				throw new Error(`Error enumerating stomped revisions in ${targetDepotFilePath}#${targetEndRevNum + 1},#head: ${String(err)}`)
+		}
+
+		const completed = new Set<number>() // fileIndex of jobs that got their final stompedRevisions
+		let cancelled = false
+
+		const doWork = async (): Promise<void> => {
+			// Step 1: batched source filelog, keyed by depot path.
+			const sourceByDepot = await this._batchedFilelogByDepot(
+				jobs.map(j => `${j.remainingFile.fromFile}#${j.remainingFile.startFromRev},${j.remainingFile.startFromRev}`),
+				false, 'source')
+			if (cancelled) return
+
+			// Step 2: for each job, find the target-side integration revision from
+			// the source filelog record. Jobs without a matching integration entry
+			// stay unfilled (calc-issue).
+			const targetArgs: string[] = []
+			const targetJobs: typeof jobs = []
+			for (const job of jobs) {
+				const ztag = sourceByDepot.get(job.remainingFile.fromFile)
+				if (!ztag) {
+					continue
+				}
+				let targetEndRev: string | undefined
+				for (const key in ztag) {
+					if (key.startsWith('file') && ztag[key] === job.depotFile) {
+						targetEndRev = ztag[`erev${key.slice(4)}`]
+						break
+					}
+				}
+				if (!targetEndRev) {
+					this.nodeBotLogger.warn(`CalculateStompedRevisions: Could not find integration revision from ${job.depotFile} -> ${job.remainingFile.fromFile}`)
+					continue
+				}
+				const targetEndRevNum = parseInt(targetEndRev.slice(1))
+				if (!Number.isFinite(targetEndRevNum)) {
+					this.nodeBotLogger.warn(`CalculateStompedRevisions: unparseable targetEndRev "${targetEndRev}" for ${job.depotFile} -> ${job.remainingFile.fromFile}`)
+					continue
+				}
+				targetArgs.push(`${job.depotFile}#${targetEndRevNum + 1},#head`)
+				targetJobs.push(job)
+			}
+
+			// Step 3: batched target filelog (long form for descriptions), keyed by depot path.
+			const targetByDepot = await this._batchedFilelogByDepot(targetArgs, true, 'target')
+			if (cancelled) return
+
+			// Step 4: walk each target record and emit up to 100 stomped revisions.
+			// Each ztag record carries rev0/change0/user0/desc0, rev1/change1/...,
+			// so we iterate the rev<N> keys within the single record.
+			for (const job of targetJobs) {
+				const record = targetByDepot.get(job.depotFile)
+				if (!record) {
+					continue
+				}
+				const stompedRevisions: StompedRevision[] = []
+				for (let i = 0; i < 100; i++) {
+					// rev<i> is the loop terminator. The other three keys are paired
+					// with it in well-formed p4 output; use === undefined so an
+					// empty-string description (a rare but legitimate p4 state)
+					// doesn't falsely truncate the walk.
+					if (record[`rev${i}`] === undefined) {
+						break
+					}
+					const changelist = record[`change${i}`]
+					const author = record[`user${i}`]
+					const description = record[`desc${i}`]
+					if (changelist === undefined || author === undefined || description === undefined) {
+						break
+					}
+					stompedRevisions.push({ changelist, author, description })
+				}
+				if (cancelled) {
+					return
+				}
+				svFiles[job.fileIndex].stompedRevisions = stompedRevisions
+				completed.add(job.fileIndex)
 			}
 		}
 
-		return stompedRevisions
+		let timeoutHandle: NodeJS.Timeout | undefined
+		const timeoutPromise = new Promise<'timeout'>(resolve => {
+			timeoutHandle = setTimeout(() => resolve('timeout'), Math.max(0, deadline - Date.now()))
+		})
+		const outcome = await Promise.race([doWork().then(() => 'done' as const), timeoutPromise])
+		if (timeoutHandle) {
+			clearTimeout(timeoutHandle)
+		}
+		if (outcome === 'timeout') {
+			cancelled = true
+		}
+
+		// Final pass: every job that didn't get a stompedRevisions value gets
+		// flagged — as timed-out if the deadline fired, otherwise as a calc-issue.
+		let timedOutCount = 0
+		let calculationIssueCount = 0
+		for (const job of jobs) {
+			if (completed.has(job.fileIndex)) {
+				continue
+			}
+			const svFile = svFiles[job.fileIndex]
+			if (outcome === 'timeout') {
+				svFile.stompedRevisionsTimedOut = true
+				svFile.stompedRevisions = null
+				timedOutCount++
+			}
+			else {
+				Sentry.withScope((scope) => {
+					setDebugScope(scope, job)
+					Sentry.captureMessage("Stompable file encountered stomped revision calculation issues")
+				})
+				svFile.stompedRevisionsCalculationIssues = true
+				svFile.stompedRevisions = null
+				calculationIssueCount++
+			}
+		}
+
+		return { timedOutCount, calculationIssueCount }
 	}
+
+	// Run a batched p4 filelog across the given pre-built path#rev,rev args,
+	// chunked at RoboArgs.stompVerifyBatchSize to keep argv under platform limits.
+	// Chunks fire in parallel via Promise.allSettled so wall-clock scales with
+	// chunk count, not file count, and individual chunk failures don't discard
+	// successful chunks' data — jobs whose chunk failed simply won't be in the
+	// returned Map and fall through to calc-issue in the caller's cleanup pass.
+	private async _batchedFilelogByDepot(args: string[], longOutput: boolean, label: string): Promise<Map<string, FilelogZTagRecord>> {
+		const chunks: string[][] = []
+		const batchSize = RoboArgs.stompVerifyBatchSize
+		for (let i = 0; i < args.length; i += batchSize) {
+			chunks.push(args.slice(i, i + batchSize))
+		}
+		const settled = await Promise.allSettled(chunks.map(chunk => this.p4.filelogMany(null, chunk, longOutput)))
+		const byDepot = new Map<string, FilelogZTagRecord>()
+		let failedChunks = 0
+		for (const result of settled) {
+			if (result.status === 'rejected') {
+				failedChunks++
+				continue
+			}
+			for (const r of result.value as FilelogZTagRecord[]) {
+				if (r?.depotFile) {
+					byDepot.set(r.depotFile, r)
+				}
+			}
+		}
+		if (failedChunks > 0) {
+			this.nodeBotLogger.warn(`Stomp verify: batched ${label} filelog had ${failedChunks} of ${chunks.length} chunk(s) fail; jobs in failed chunks will be marked calc-issue`)
+		}
+		return byDepot
+	}
+
 	// First, re-verify the stomp request
 	// If verified, we should have an integrated CL that we can now stomp.
 	async stompChanges(owner: string, changeCl: number, targetBranchName: string): Promise<OperationResult> {

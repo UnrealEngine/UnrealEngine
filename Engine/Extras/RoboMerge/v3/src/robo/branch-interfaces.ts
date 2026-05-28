@@ -23,9 +23,14 @@ export function branchesMatch(branchArg1: BranchArg | null | undefined, branchAr
 }
 
 // Interface for returning from non-trivial node operations
-export interface OperationResult { 
+export interface OperationResult {
 	success: boolean
 	message: string // Goal: to provide meaningful error messaging to the end user
+
+	// Set when the operation succeeded but the verify behind it hit a time
+	// budget and skipped some work. The string is what the user should see;
+	// its presence is the "partial" signal.
+	partialMessage?: string
 }
 
 export interface StompedRevision {
@@ -47,7 +52,8 @@ export interface StompVerificationFile {
 	stompedRevisions?: StompedRevision[] | null // revisions being stomped from common ancestor between branches
 	stompedRevisionsSkipped: boolean
 	stompedRevisionsCalculationIssues: boolean
-	
+	stompedRevisionsTimedOut?: boolean // verify hit its wall-clock budget before this file's filelog calls returned
+
 	targetFileName : string
 }
 
@@ -83,7 +89,11 @@ export function GetStompVerificationResult(verifyResult: StompVerification): Ope
 		return { success: false, message: `stompChanges Failed -- Verification had remaining text files (${verifyResult.message})` }
 	}
 
-	return { success: true, message: 'Queued stomp request' }
+	const result: OperationResult = { success: true, message: 'Queued stomp request' }
+	if (verifyResult.partialMessage) {
+		result.partialMessage = verifyResult.partialMessage
+	}
+	return result
 }
 
 export interface ExclusiveLockUser {
