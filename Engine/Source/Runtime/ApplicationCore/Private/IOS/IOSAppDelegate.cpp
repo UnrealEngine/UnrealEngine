@@ -403,6 +403,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 	
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfHomeIndicatorAutoHidden];
 	});
 #endif
 

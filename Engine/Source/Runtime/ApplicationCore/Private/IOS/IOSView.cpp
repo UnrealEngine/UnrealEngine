@@ -1328,6 +1328,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	self.view.multipleTouchEnabled = NO;
 
 	[self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+	[self setNeedsUpdateOfHomeIndicatorAutoHidden];
 #endif
 }
 
@@ -1431,7 +1432,9 @@ self.accessibilityElements = @[Window.accessibilityContainer];
  */
 - (BOOL)prefersHomeIndicatorAutoHidden
 {
-	return YES;
+	bool bAutoHide = false;
+	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bPrefersHomeIndicatorAutoHidden"), bAutoHide, GEngineIni);
+	return bAutoHide ? YES : NO;
 }
 
 /*

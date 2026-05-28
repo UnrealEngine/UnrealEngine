@@ -67,6 +67,7 @@ UIOSRuntimeSettings::UIOSRuntimeSettings(const FObjectInitializer& ObjectInitial
 	bDisableHTTPS = false;
     bSupportsBackgroundAudio = false;
 	ScreenEdgesDeferredGestures = (int32)(EIOSScreenEdge::Top | EIOSScreenEdge::Left | EIOSScreenEdge::Bottom | EIOSScreenEdge::Right);
+	bPrefersHomeIndicatorAutoHidden = false;
 }
 
 void UIOSRuntimeSettings::PostReloadConfig(class FProperty* PropertyThatWasLoaded)

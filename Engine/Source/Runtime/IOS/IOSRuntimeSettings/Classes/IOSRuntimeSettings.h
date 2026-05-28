@@ -409,6 +409,11 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Screen Edges Deferred Gestures", Bitmask, BitmaskEnum = "/Script/IOSRuntimeSettings.EIOSScreenEdge"))
 	int32 ScreenEdgesDeferredGestures;
 
+	// If checked, iOS will auto-hide the home indicator (bottom bar on home-button-less devices) after a period of inactivity.
+	// Note: the indicator is still hidden even with this set to false. If enabled, Screen Edges Deferred Gestures will be ignored.
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Prefer Home Indicator Auto-Hidden"))
+	bool bPrefersHomeIndicatorAutoHidden;
+
 	// Supports default portrait orientation. Landscape will not be supported.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = DeviceOrientations)
 	uint32 bSupportsPortraitOrientation : 1;
