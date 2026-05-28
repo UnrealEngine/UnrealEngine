@@ -90,6 +90,10 @@ Name | Description
 `enableDatadogCompatibility` | `boolean`<br>Whether to enrich and format telemetry to fit presentation in Datadog
 `attributes` | `string` `->` `string`<br>Extra attributes to set
 `enableConsoleExporter` | `boolean`<br>Whether to enable the console exporter (for debugging purposes)
+`enableLeaseOtelExport` | `boolean`<br>Whether to enable OTel export for lease-scoped signals on the agent (logs today; traces and metrics later). Agent-process traces and metrics emitted outside a lease are unaffected.
+`leaseServiceName` | `string`<br>Service name used for lease-scoped OTel signals when  is true.
+`enableJobOtelExport` | `boolean`<br>Whether to enable OTel export for the JobDriver child process. Propagated from the agent to the driver; when true, the driver process retags its  (traces, metrics and logs) to , and the dedicated step-log OTel sink is wired up.
+`jobServiceName` | `string`<br>Service name used by the JobDriver process (all OTel signals) when is true.
 `protocolExporters` | `string` `->` [OpenTelemetryProtocolExporterSettings](#opentelemetryprotocolexportersettings)<br>Protocol exporters (key is a unique and arbitrary name)
 
 ## OpenTelemetryProtocolExporterSettings

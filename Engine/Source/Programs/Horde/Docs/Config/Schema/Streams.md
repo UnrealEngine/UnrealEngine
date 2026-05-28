@@ -518,6 +518,7 @@ Name | Description
 `autoRcaSlackEnabled` | `boolean`<br>Whether to post auto-RCA results to the issue's Slack triage thread
 `maxMentions` | `integer`<br>Maximum number of people to mention on a triage thread
 `allowMentions` | `boolean`<br>Whether to mention people on this thread. Useful to disable for testing.
+`autoInviteUsers` | `boolean`<br>Whether to automatically invite users to the channel
 `inviteRestrictedUsers` | `boolean`<br>Uses the admin.conversations.invite API to invite users to the channel
 `skipWhenEmpty` | `boolean`<br>Skips sending reports when there are no active issues.
 `showMergeWarnings` | `boolean`<br>Whether to show warnings about merging changes into the origin stream.
