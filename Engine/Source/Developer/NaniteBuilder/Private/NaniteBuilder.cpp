@@ -142,7 +142,7 @@ const FString& FBuilderModule::GetVersionString() const
 										NANITE_USE_UNCOMPRESSED_VERTEX_DATA ? TEXT("_UNCOMPRESSED") : TEXT(""),
 										bVoxelsSupported ? TEXT("_VOXEL2") : TEXT(""),
 										bCurvesSupported ? TEXT("_CURVE") : TEXT(""),
-										bAssembliesSupported ? TEXT("_ASSEMBLIES3") : TEXT(""));
+										bAssembliesSupported ? TEXT("_ASSEMBLIES4") : TEXT(""));
 
 		VersionString.Appendf(TEXT("_METIS_%d_%d_%d"), METIS_VER_MAJOR, METIS_VER_MINOR, METIS_VER_SUBMINOR);
 
