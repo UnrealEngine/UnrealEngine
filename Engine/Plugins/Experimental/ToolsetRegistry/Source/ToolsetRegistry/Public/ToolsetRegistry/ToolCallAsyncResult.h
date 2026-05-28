@@ -122,13 +122,18 @@ protected:
 			});
 	}
 
-	/// Broadcast a successful completion with no value.
+	/// Broadcast a successful completion while setting no value.
+	///
+	/// Do *not* use this from C++ use, MaybeBroadcastCompletion() or
+	/// MaybeBroadcastSuccessfulCompletion() instead to ensure a value is always set on
+	/// successful completion.
+	///
+	/// This *should only* be used by Blueprints or Python subclasses to complete a result
+	/// after setting the object's Value property.
 	///
 	/// @returns true if the broadcast was executed or scheduled, false otherwise.
-	bool MaybeBroadcastSuccessfulCompletion()
-	{
-		return MaybeBroadcastCompletion([]() -> void {});
-	}
+	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
+	UE_API bool MaybeBroadcastCompletionWithNoValue();
 
 private:
 	// Thread safe access of bIsComplete.

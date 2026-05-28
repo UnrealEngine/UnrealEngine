@@ -103,6 +103,11 @@ bool UToolCallAsyncResult::MaybeBroadcastCompletion(
 	return true;
 }
 
+bool UToolCallAsyncResult::MaybeBroadcastCompletionWithNoValue()
+{
+	return MaybeBroadcastCompletion([]() -> void {});
+}
+
 void UToolCallAsyncResult::SetIsComplete()
 {
 	UE::TUniqueLock Lock(CompletedLock);

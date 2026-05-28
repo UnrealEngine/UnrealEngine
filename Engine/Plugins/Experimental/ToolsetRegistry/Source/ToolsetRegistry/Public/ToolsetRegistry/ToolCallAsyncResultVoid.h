@@ -24,7 +24,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ToolsetRegistry")
 	bool SetCompleted()
 	{
-		return MaybeBroadcastSuccessfulCompletion();
+		return MaybeBroadcastCompletionWithNoValue();
 	}
 
 	UE_API virtual TSharedPtr<FJsonValue> GetValueAsJson() const override;
