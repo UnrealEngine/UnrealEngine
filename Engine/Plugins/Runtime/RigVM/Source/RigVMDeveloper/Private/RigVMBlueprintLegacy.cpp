@@ -307,11 +307,16 @@ TArray<UObject*> URigVMBlueprint::GetArchetypeInstances(bool bIncludeCDO, bool b
 	{
 		if (bIncludeCDO)
 		{
-			URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(false /* create if needed */));
-			ArchetypeInstances.Add(CDO);
+			if (URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(false /* create if needed */)))
+			{
+				if (IsValid(CDO))
+				{
+					ArchetypeInstances.Add(CDO);
+				}
+			}
 		}
-		//CDO->GetArchetypeInstances(ArchetypeInstances);
-		GetObjectsOfClass(RigClass, ArchetypeInstances, bIncludeDerivedClasses);
+		// Exclude Garbage instances so callers iterating the result don't touch half-destroyed objects.
+		GetObjectsOfClass(RigClass, ArchetypeInstances, bIncludeDerivedClasses, RF_ClassDefaultObject | RF_MirroredGarbage, EInternalObjectFlags::Garbage);
 	}
 	return ArchetypeInstances;
 }

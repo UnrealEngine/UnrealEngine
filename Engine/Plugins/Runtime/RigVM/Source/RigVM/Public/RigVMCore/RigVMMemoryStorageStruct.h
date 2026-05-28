@@ -92,11 +92,15 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	// Returns the index of a property given its name
 	UE_API int32 GetPropertyIndexByName(const FName& InName) const;
 
-	// Returns a property given its index
+	// Returns a property given its index (or nullptr if the index is invalid)
 	const FProperty* GetProperty(int32 InPropertyIndex) const
 	{
 		const TArray<const FProperty*>& Properties = GetProperties();
-		return Properties[InPropertyIndex];
+		if (Properties.IsValidIndex(InPropertyIndex))
+		{
+			return Properties[InPropertyIndex];
+		}
+		return nullptr;
 	}
 
 	// Returns a property given its name (or nullptr if the name wasn't found)
@@ -116,13 +120,15 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	// Returns true if the property at a given index is a TArray
 	bool IsArray(int32 InPropertyIndex) const
 	{
-		return GetProperty(InPropertyIndex)->IsA<FArrayProperty>();
+		const FProperty* Property = GetProperty(InPropertyIndex);
+		return Property && Property->IsA<FArrayProperty>();
 	}
 
 	// Returns true if the property at a given index is a TMap
 	bool IsMap(int32 InPropertyIndex) const
 	{
-		return GetProperty(InPropertyIndex)->IsA<FMapProperty>();
+		const FProperty* Property = GetProperty(InPropertyIndex);
+		return Property && Property->IsA<FMapProperty>();
 	}
 
 	//---------------------------------------------------------------------------
@@ -177,11 +183,15 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 		return nullptr;
 	}
 
-	// Returns the memory for a property given its index and a matching property path
+	// Returns the memory for a property given its index and a matching property path (or nullptr if the index is invalid)
 	template<typename T>
 	T* GetData(int32 InPropertyIndex, const FRigVMPropertyPath& InPropertyPath)
 	{
 		const FProperty* Property = GetProperty(InPropertyIndex);
+		if (!Property)
+		{
+			return nullptr;
+		}
 		return InPropertyPath.GetData<T>(GetData<uint8>(InPropertyIndex), Property);
 	}
 

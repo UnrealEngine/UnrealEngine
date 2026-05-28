@@ -1819,7 +1819,7 @@ FName IControlRigEditorAssetInterface::AddTransientControl(const URigVMUnitNode*
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			FName ControlName = InstancedControlRig->AddTransientControl(InNode, InTarget);
 			if (ReturnName.IsEqual(NAME_None))
@@ -1845,7 +1845,7 @@ FName IControlRigEditorAssetInterface::RemoveTransientControl(const URigVMUnitNo
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			FName Name = InstancedControlRig->RemoveTransientControl(InNode, InTarget);
 			if (RemovedName.IsEqual(NAME_None))
@@ -1874,7 +1874,7 @@ FName IControlRigEditorAssetInterface::AddTransientControl(const FRigElementKey&
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			if (InstancedControlRig->DynamicHierarchy)
 			{ 
@@ -1889,7 +1889,7 @@ FName IControlRigEditorAssetInterface::AddTransientControl(const FRigElementKey&
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			// restore the element transforms so that transient controls are created at the right place
 			if (const FTransform* SavedTransform = SavedElementLocalTransforms.Find(InstancedControlRig))
@@ -1925,7 +1925,7 @@ FName IControlRigEditorAssetInterface::RemoveTransientControl(const FRigElementK
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
 	{
 		UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-		if (InstancedControlRig)
+		if (IsValid(InstancedControlRig))
 		{
 			FName Name = InstancedControlRig->RemoveTransientControl(InElement);
 			if (RemovedName.IsEqual(NAME_None))
@@ -1947,7 +1947,7 @@ void IControlRigEditorAssetInterface::ClearTransientControls()
 		for (UObject* ArchetypeInstance : ArchetypeInstances)
 		{
 			UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-			if (InstancedControlRig)
+			if (IsValid(InstancedControlRig))
 			{
 				if (URigHierarchy* InstanceHierarchy = InstancedControlRig->GetHierarchy())
 				{
@@ -1977,7 +1977,7 @@ void IControlRigEditorAssetInterface::ClearTransientControls()
 		for (UObject* ArchetypeInstance : ArchetypeInstances)
 		{
 			UControlRig* InstancedControlRig = Cast<UControlRig>(ArchetypeInstance);
-			if (InstancedControlRig)
+			if (IsValid(InstancedControlRig))
 			{
 				InstancedControlRig->ClearTransientControls();
 			}
