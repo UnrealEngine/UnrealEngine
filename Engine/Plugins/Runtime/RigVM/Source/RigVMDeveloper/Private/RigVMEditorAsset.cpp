@@ -4378,10 +4378,8 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FGuid& InVarGuid, F
 
 FName IRigVMEditorAssetInterface::AddAssetVariableFromPinType(const FName& InName, const FEdGraphPinType& InType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
-	FString CPPType;
-	UObject* CPPTypeObject = nullptr;
-	RigVMTypeUtils::CPPTypeFromPinType(InType, CPPType, &CPPTypeObject);
-	return AddMemberVariable(InName, CPPTypeObject ? CPPTypeObject->GetPathName() : CPPType, bIsPublic, bIsReadOnly, InDefaultValue);
+	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromPinType(FGuid::NewGuid(), InName, InType, bIsPublic, bIsReadOnly);
+	return AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 }
 
 void IRigVMEditorAssetInterface::BroadcastExternalVariablesChangedEvent()

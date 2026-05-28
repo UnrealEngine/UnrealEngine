@@ -114,7 +114,11 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FN
 		BaseCPPTypePath = RigVMTypeUtils::BaseTypeFromArrayType(InCPPTypePath);
 	}
 
-	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(BaseCPPTypePath);
+	UObject* CPPTypeObject = nullptr;
+	if (BaseCPPTypePath.Contains(TEXT("/")))
+	{
+		CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(BaseCPPTypePath);
+	}
 	return Make(InGuid, InName, InCPPTypePath, CPPTypeObject, bInPublic, bInReadonly);
 }
 
