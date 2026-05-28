@@ -3427,6 +3427,9 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 		// Try folding the operation, it may return null
 		FValue* ResultComponent = TryFoldOperatorScalar(Emitter, Op, AComponent, BComponent, CComponent, ScalarResultType);
 
+		// Fold output should always match the declared per-component type.
+		ResultComponent = Emitter.Cast(ResultComponent, ScalarResultType);
+
 		// Update the flags
 		bSomeResultComponentWasFolded |= (bool)ResultComponent;
 		bResultIsIdenticalToA &= ResultComponent && ResultComponent->Equals(AComponent);
