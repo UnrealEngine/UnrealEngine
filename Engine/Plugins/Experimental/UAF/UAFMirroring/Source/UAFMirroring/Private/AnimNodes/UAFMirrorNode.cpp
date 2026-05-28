@@ -61,7 +61,64 @@ namespace UE::UAF
 			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
 	}
+	
+	void* FUAFMirrorNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+	{
+		// only return this for IUAFAnimNodeTimeline, if we are mirroring phase, and our child implements that interface
+		if (Data->bShouldMirrorPhase && Id == IUAFAnimNodeTimeline::InterfaceId)
+		{
+			if (FUAFAnimNode* Child = GetChild())
+			{
+				if (Child->FindInterface<IUAFAnimNodeTimeline>())
+				{
+					return static_cast<IUAFAnimNodeTimeline*>(this);
+				}
+			}
+		}
+		
+		return FUAFModifierAnimNode::GetInterface(Id, VisitorStack);
+	}
+	
+	void FUAFMirrorNode::GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const
+	{
+		OutTimelineState = TimelineState;
+	}
 
+	float FUAFMirrorNode::ComputePhaseVelocity(float DeltaTime)
+	{
+		if (FUAFAnimNode* Child = GetChild())
+		{
+			if (IUAFAnimNodeTimeline* ChildTimeline = Child->FindInterface<IUAFAnimNodeTimeline>())
+			{
+				// just pass through to child
+				return ChildTimeline->ComputePhaseVelocity(DeltaTime);
+			}
+		}
+		
+		// todo: failure case (eg return "no phase")
+		return 1.0;
+	}	
+	
+	void FUAFMirrorNode::SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams)
+	{
+		if (FUAFAnimNode* Child = GetChild())
+		{
+			if (IUAFAnimNodeTimeline* ChildTimeline = Child->FindInterface<IUAFAnimNodeTimeline>())
+			{
+				if (MirrorAnimOp.GetShouldMirror() == false || InitParams.Type == EUAFAnimNodeTimelineInitType::Time)
+				{
+					ChildTimeline->SetTimelineInitParams(InitParams);
+				}
+				else
+				{
+					FUAFAnimNodeTimelineInitParams MirroredInitParams = { EUAFAnimNodeTimelineInitType::Phase, InitParams.Offset + Data->MirroredPhaseOffset };
+					ChildTimeline->SetTimelineInitParams(MirroredInitParams);
+				}
+			}			
+		}
+	}
+	
+	
 	void FUAFMirrorNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Mirror_Update, FColor::Cyan);
@@ -71,8 +128,47 @@ namespace UE::UAF
 		// Channel filters are non-bindable.
 		MirrorAnimOp.SetShouldMirror(Data->bShouldMirror.GetValue(Context.GetVariablesOwner()));
 		MirrorAnimOp.SetMirrorDataTable(Data->MirrorDataTable);
+		
+		
+		if (Data->bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
+		{
+			float TargetPhase;
+			if (Context.GetTargetPhase(TargetPhase))
+			{
+				RestoreTargetPhase = TargetPhase;
+				Context.ClearTargetPhase();
+				Context.SetTargetPhase(TargetPhase + Data->MirroredPhaseOffset);
+				bSetTargetPhase = true;
+			}
+		}
+	}
 
-		FUAFModifierAnimNode::PreUpdate(Context);
+	void FUAFMirrorNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		if (bSetTargetPhase)
+		{
+			bSetTargetPhase = false;
+			Context.ClearTargetPhase();
+			Context.SetTargetPhase(RestoreTargetPhase);
+		}
+		
+		if (FUAFAnimNode* Child = GetChild())
+		{
+			if (IUAFAnimNodeTimeline* ChildTimeline = Child->FindInterface<IUAFAnimNodeTimeline>())
+			{
+				ChildTimeline->GetTimelineState(TimelineState);
+				
+				if (Data->bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
+				{
+					TimelineState.CurrentPhase = TimelineState.CurrentPhase - Data->MirroredPhaseOffset;
+					if (TimelineState.CurrentPhase < 0.0f)
+					{
+						TimelineState.CurrentPhase ++;
+					}
+				}
+			}
+				
+		}
 	}
 
 	void FUAFMirrorNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)

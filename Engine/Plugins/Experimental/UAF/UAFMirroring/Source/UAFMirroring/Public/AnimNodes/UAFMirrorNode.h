@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "AnimOps/UAFMirrorAnimOp.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 
 #include "UAFMirrorNode.generated.h"
 
@@ -35,7 +36,7 @@ namespace UE::UAF
 		// Data table to map bones/curves/notifies/markers/etc to their mirrored counterpart
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UMirrorDataTable> MirrorDataTable = nullptr;
-		
+	
 		// FILTER PARAMETERS
 
 		// Whether to mirror bone transforms
@@ -50,6 +51,15 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties, meta=(DisplayName = "Attributes"))
 		bool bShouldMirrorAttributes = true;
 		
+		// Whether to modify Phase for Syncronization when mirroring
+		UPROPERTY(EditAnywhere, Category = Properties)
+		bool bShouldMirrorPhase = true;
+		
+		// Phase offset to apply
+		UPROPERTY(EditAnywhere, Category = Propertiee, meta =(EditCondition = bShouldMirrorPhase))
+		float MirroredPhaseOffset = 0.5f;
+	
+		
 		// FUAFAnimNodeData impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
@@ -59,16 +69,24 @@ namespace UE::UAF
 	};
 	
 	// Runtime instance of the mirroring node
-	struct FUAFMirrorNode : public FUAFModifierAnimNode
+	struct FUAFMirrorNode : public FUAFModifierAnimNode, public IUAFAnimNodeTimeline
 	{
 	public:
 
 		UE_API explicit FUAFMirrorNode(FUAFAnimGraphUpdateContext& Context, const FUAFMirrorNodeDesc& InData);
 
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
+		
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
+		// IUAFAnimNodeTimeline impl
+		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
+		UE_API virtual float ComputePhaseVelocity(float DeltaTime) override;
+		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
+		
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
@@ -81,6 +99,11 @@ namespace UE::UAF
 		
 		// Instanced node data
 		const FUAFMirrorNodeDesc* Data = nullptr;
+
+		FUAFAnimNodeTimelineState TimelineState;
+		
+		float RestoreTargetPhase = 0;
+		bool bSetTargetPhase = false;
 	};
 	
 } // namespace UE::UAF
