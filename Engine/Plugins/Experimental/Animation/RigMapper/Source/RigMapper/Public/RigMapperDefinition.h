@@ -60,7 +60,7 @@ struct FRigMapperValidationMessage
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper")
-	ERigMapperValidationSeverity Severity;
+	ERigMapperValidationSeverity Severity = ERigMapperValidationSeverity::Warning;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Animation|Rig Mapper")
 	FString Message;
