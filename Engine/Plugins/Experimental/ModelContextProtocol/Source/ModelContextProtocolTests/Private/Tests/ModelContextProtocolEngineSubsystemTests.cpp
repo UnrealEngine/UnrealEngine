@@ -554,24 +554,17 @@ void FModelContextProtocolServerTests::Define()
 
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(3), CallParams);
 
-				// tools/call returns an SSE stream. The UE HTTP server uses raw TCP without
-				// Content-Length or chunked encoding for stream responses, so the HTTP client
-				// cannot detect response completion and waits for the default activity timeout
-				// (~30s). Use a short activity timeout since the mock tool completes synchronously
-				// and all SSE data arrives immediately. The request will "fail" due to timeout but
-				// the response body retains all buffered data for validation.
 				FHttpModule& HttpModule = FHttpModule::Get();
 				TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
 				HttpRequest->SetURL(GetTestBaseUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
-				HttpRequest->SetActivityTimeout(2.0f);
 				HttpRequest->SetContentAsString(JsonObjectToString(CallRequest));
 
-				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool /*bConnected*/)
+				HttpRequest->OnProcessRequestComplete().BindLambda([this, Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (TestTrue("Should parse SSE response", JsonResponse.IsValid()))

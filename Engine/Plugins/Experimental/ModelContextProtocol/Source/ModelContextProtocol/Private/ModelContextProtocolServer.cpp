@@ -890,7 +890,12 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
 
 		TUniquePtr<FHttpServerResponse> ServerResponse = FHttpServerResponse::Create(UE::ModelContextProtocol::Private::FormatSSEMessage(ResponseStr), UE::ModelContextProtocol::ContentTypeEventStream);
-		EnumAddFlags(ServerResponse->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
+		// `CloseAfterWrite` instructs the HTTPServer to tear down the connection after this final
+		// SSE write completes. Required because the response carries no Content-Length and the
+		// engine has no chunked-transfer path: HTTP/1.1 clients (libcurl, browser fetch) cannot
+		// detect end-of-message on the unframed body and would otherwise stall ~15s waiting for
+		// the keep-alive timeout to close the socket.
+		EnumAddFlags(ServerResponse->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite | EHttpServerResponseFlags::CloseAfterWrite);
 
 		OnComplete(MoveTemp(ServerResponse));
 	};

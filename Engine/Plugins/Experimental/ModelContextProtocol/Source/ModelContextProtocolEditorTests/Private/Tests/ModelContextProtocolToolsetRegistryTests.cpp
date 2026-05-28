@@ -35,7 +35,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextPro
 	FString SessionId;
 	bool bSavedEnableToolSearch = false;
 
-	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString(), TOptional<float> ActivityTimeout = {})
+	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
@@ -45,10 +45,6 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextPro
 		if (!InSessionId.IsEmpty())
 		{
 			HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), InSessionId);
-		}
-		if (ActivityTimeout.IsSet())
-		{
-			HttpRequest->SetActivityTimeout(ActivityTimeout.GetValue());
 		}
 		HttpRequest->SetContentAsString(UE::ModelContextProtocol::Tests::JsonObjectToString(JsonRpcBody));
 		HttpRequest->OnProcessRequestComplete().BindLambda([OnComplete](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnectedSuccessfully)
@@ -257,10 +253,9 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
 
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(3), CallParams);
-				// tools/call returns an SSE stream; use a short activity timeout since the tool completes synchronously.
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -291,7 +286,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -314,10 +309,9 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
 
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(4), CallParams);
-				// tools/call returns an SSE stream; use a short activity timeout since the tool completes synchronously.
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -348,7 +342,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -508,7 +502,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(12), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -534,7 +528,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -558,7 +552,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(13), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -585,7 +579,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -607,7 +601,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(20), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -633,7 +627,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -653,7 +647,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(21), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -677,7 +671,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -699,7 +693,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(22), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -714,7 +708,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -733,7 +727,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(26), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -748,7 +742,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -768,7 +762,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(27), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -783,7 +777,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -802,7 +796,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(23), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -817,7 +811,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -842,7 +836,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(24), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -857,7 +851,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 
@@ -883,7 +877,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(25), CallParams);
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -898,7 +892,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId, 2.0f);
+				}, SessionId);
 			}));
 		});
 	});
