@@ -3364,23 +3364,30 @@ void FVulkanPipelineStateCacheManager::LRUAdd(FVulkanGraphicsPipelineState* PSO)
 
 void FVulkanPipelineStateCacheManager::LRUTouch(FVulkanGraphicsPipelineState* PSO)
 {
-	FScopeLock Lock(&LRUCS);
-	check(!bUseLRU || ((PSO->GetVulkanPipeline() == 0) == (PSO->LRUNode == 0)));
-
-	if(PSO->LRUNode)
 	{
-		check(PSO->GetVulkanPipeline());
-		if(PSO->LRUNode != LRU.GetHead())
+		FScopeLock Lock(&LRUCS);
+		check(!bUseLRU || ((PSO->GetVulkanPipeline() == 0) == (PSO->LRUNode == 0)));
+		if (PSO->LRUNode) 
 		{
-			LRU.RemoveNode(PSO->LRUNode, false);
-			LRU.AddHead(PSO->LRUNode);
+			check(PSO->GetVulkanPipeline());
+			if (PSO->LRUFrame != GFrameNumberRenderThread && PSO->LRUNode != LRU.GetHead()) // no need to do the touch multiple times per frame.
+			{
+				LRU.RemoveNode(PSO->LRUNode, false);
+				LRU.AddHead(PSO->LRUNode);
+			}
+			PSO->LRUFrame = GFrameNumberRenderThread;
+			return;
 		}
-		PSO->LRUFrame = GFrameNumberRenderThread;
 	}
-	else
+	
+
 	{
+		// lru cold, we must create the PSO, this may involve retiring an old PSO so we must hold both locks in the correct order (gfxpso->lrucs)
+		FScopeLock MapLock(&GraphicsPSOLockedCS);
+		FScopeLock LRULock(&LRUCS);
+
 		PSO->LRUFrame = GFrameNumberRenderThread;
-		if(!PSO->GetVulkanPipeline())
+		if(!PSO->LRUNode && !PSO->GetVulkanPipeline())
 		{
 			// Create the pipeline
 			double BeginTime = FPlatformTime::Seconds();
