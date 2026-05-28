@@ -8,9 +8,16 @@ namespace UnrealBuildTool.Rules
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(
 				Target,
-				"zlib",
-				"zstd"
+				"zlib"
 			);
+
+			// We don't ahve zstd available on all platforms
+			bool bHasZstd = Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64;
+			if (bHasZstd)
+			{
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "zstd");
+			}
+			PrivateDefinitions.Add("NIAGARA_GAUSSIAN_SPLAT_WITH_ZSTD=" + (bHasZstd ? "1" : "0"));
 
 			PublicDependencyModuleNames.AddRange(
 				new string[] {

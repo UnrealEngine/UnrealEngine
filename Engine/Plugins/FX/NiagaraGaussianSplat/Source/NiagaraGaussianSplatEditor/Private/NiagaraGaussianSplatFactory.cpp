@@ -19,7 +19,9 @@
 
 THIRD_PARTY_INCLUDES_START
 #include "zlib.h"
+#if NIAGARA_GAUSSIAN_SPLAT_WITH_ZSTD
 #include "zstd.h"
+#endif
 THIRD_PARTY_INCLUDES_END
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraGaussianSplatFactory)
@@ -386,6 +388,10 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 
 	bool ReadSPZv4File(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
 	{
+#if !NIAGARA_GAUSSIAN_SPLAT_WITH_ZSTD
+		FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 import requires zstd, which is not available on this platform."));
+		return false;
+#else
 		struct FSPZv4Header
 		{
 			uint32	Magic;
@@ -521,6 +527,7 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 		}
 
 		return true;
+#endif // NIAGARA_GAUSSIAN_SPLAT_WITH_ZSTD
 	}
 
 	bool ReadSPZFile(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
