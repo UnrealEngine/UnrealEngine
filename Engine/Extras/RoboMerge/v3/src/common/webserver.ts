@@ -257,7 +257,45 @@ export class WebServer {
 		for (const [k, v] of kvs) {
 			headers[k] = v;
 		}
-		return headers;	
+		return headers;
+	}
+
+	// Defense-in-depth headers added to every response, including error paths.
+	// CSP is deliberately not set here — meaningful CSP requires moving every
+	// inline event handler out of HTML templates and dynamic JS first, which
+	// is a separate audit.
+	// TODO: add CSP once inline handlers are migrated to bound listeners.
+	private addSecurityHeaders(headers: any) {
+		if (!headers['X-Content-Type-Options']) {
+			headers['X-Content-Type-Options'] = 'nosniff'
+		}
+		if (!headers['X-Frame-Options']) {
+			headers['X-Frame-Options'] = 'DENY'
+		}
+		if (!headers['Referrer-Policy']) {
+			headers['Referrer-Policy'] = 'same-origin'
+		}
+		if (this.secure && !headers['Strict-Transport-Security']) {
+			headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
+		}
+	}
+
+	// Same defaults applied directly to a ServerResponse before writeHead is
+	// called — used on error paths (404/500) that call writeHead(code) without
+	// a headers dict.
+	private setSecurityHeadersOnResponse(response: http.ServerResponse) {
+		if (!response.hasHeader('X-Content-Type-Options')) {
+			response.setHeader('X-Content-Type-Options', 'nosniff')
+		}
+		if (!response.hasHeader('X-Frame-Options')) {
+			response.setHeader('X-Frame-Options', 'DENY')
+		}
+		if (!response.hasHeader('Referrer-Policy')) {
+			response.setHeader('Referrer-Policy', 'same-origin')
+		}
+		if (this.secure && !response.hasHeader('Strict-Transport-Security')) {
+			response.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+		}
 	}
 
 	private handleFileRequest(response: http.ServerResponse, filePattern: string, encoding: BufferEncoding | null,
@@ -270,12 +308,14 @@ export class WebServer {
 		// serve the file
 		fs.readFile(filePath[0] === '/' ? filePath : Path.join('./public/', filePath), encoding, (err, data) => {
 			if (err) {
+				this.setSecurityHeadersOnResponse(response)
 				response.writeHead(404)
 				response.end(`File not found: ${filePath}`)
 			}
 			else {
 				const headers = inHeaders ? WebServer.makeHeadersObject(inHeaders) : {};
 				headers['Content-Type'] = mimeType;
+				this.addSecurityHeaders(headers)
 				response.writeHead(200, headers)
 				response.end(data)
 			}
@@ -307,6 +347,7 @@ export class WebServer {
 				Sentry.captureException(err)
 			})
 
+			this.setSecurityHeadersOnResponse(response)
 			response.writeHead(500)
 			response.end(`Error handling not implemented yet: ${String(err)}\n${(err as Error).stack}`)
 			return
@@ -315,6 +356,7 @@ export class WebServer {
 		const opts = (prop as any).opts
 		const headersArray = result.headers || (opts && opts.headers)
 		const headers: any = headersArray ? WebServer.makeHeadersObject(headersArray) : {};
+		this.addSecurityHeaders(headers)
 
 		const code = result.statusCode || 200;
 		// If we have data along with the result, be sure not to lose it -- the end user will need it
@@ -370,6 +412,7 @@ export class WebServer {
 		}
 
 		if (!url || !url.pathname) {
+			this.setSecurityHeadersOnResponse(response)
 			response.writeHead(500)
 			response.end('URL parse failure')
 			return
@@ -395,6 +438,7 @@ export class WebServer {
 						throw err
 					}
 
+					this.setSecurityHeadersOnResponse(response)
 					response.writeHead(500)
 					response.end(`Internal server error: ${String(err)}`)
 				}
@@ -402,6 +446,7 @@ export class WebServer {
 			}
 		}
 
+		this.setSecurityHeadersOnResponse(response)
 		response.writeHead(404)
 		response.end('Resource not found: ' + url.toString() + ' ' + this.handlers.length)
 	}

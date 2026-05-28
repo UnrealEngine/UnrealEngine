@@ -15,11 +15,11 @@ function updateLink()
 
     if (url.length > 32)
     {
-        a.innerHTML = url.substring(0, 29) + "...";
+        a.textContent = url.substring(0, 29) + "...";
     }
     else
     {
-        a.innerHTML = url;
+        a.textContent = url;
     }
     
     a.title = url;

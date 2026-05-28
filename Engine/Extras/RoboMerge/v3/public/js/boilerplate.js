@@ -501,14 +501,11 @@ function generateRobomergeHeader(createSignedInUserDiv = true) {
 		
 		let logOutButton = $('<button id="log-out" class="btn btn-xs btn-warning">Sign out</button>')
 		logOutButton.click(function() {
-			// Each document.cookie assignment sets one cookie; everything after
-			// the first ';' is parsed as attributes. Clearing a cookie requires
-			// an expired date AND must match the path it was set with.
-			document.cookie = 'auth=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/;';
-			document.cookie = 'redirect_to=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/;';
-			// signedOut must be path=/ so login.js can read it after redirect.
-			document.cookie = 'signedOut=true; path=/;';
-			window.location.href = '/login';
+			// The auth cookie is HttpOnly — JS can't clear it. Hit the server
+			// to drop it via Set-Cookie Max-Age=0, then bounce to /login.
+			$.post('/dologout').always(function() {
+				window.location.href = '/login';
+			});
 		})
 		loggedInUser.append(logOutButton)
 
@@ -1136,8 +1133,9 @@ function renderNameCell_Common(data, botname) {
 		const currentlyRunningDiv = $('div#currentlyRunning')
 		if (currentlyRunningDiv.length > 0) {
 			currentlyRunningDiv.empty()
-
-			currentlyRunningDiv.html(`<strong>${botname}:${name} Currently Running:</strong> ${data.status_msg}`)
+			currentlyRunningDiv
+				.append($('<strong>').text(`${botname}:${name} Currently Running:`))
+				.append(document.createTextNode(' ' + data.status_msg))
 			currentlyRunningDiv.attr('title', `Since ${statusSince}`)
 		}
 	}
@@ -1162,32 +1160,39 @@ function renderNameCell_Common(data, botname) {
 	}
 	else {
 		const unpauseTime = data.blockage && data.blockage.endsAt ? new Date(data.blockage.endsAt) : 'never';
-		let msg = '';
+		const msgP = $('<p>')
+		let hasMsg = false
+
+		const appendLine = (text) => {
+			msgP.append(document.createTextNode(text))
+			msgP.append($('<br>'))
+			hasMsg = true
+		}
 
 		if (data.is_paused) {
-			msg += `Paused by ${data.manual_pause.owner}, please contact before unpausing.<br />`;
+			appendLine(`Paused by ${data.manual_pause.owner}, please contact before unpausing.`)
 		}
 		if (data.is_blocked) {
 			if (data.blockage.acknowledger) {
-				msg += `Acknowledged by ${data.blockage.acknowledger}, please contact for more information.<br />`;
+				appendLine(`Acknowledged by ${data.blockage.acknowledger}, please contact for more information.`)
 			} else {
 				owner = data.blockage.owner
 				ownerMatch = owner?.match(/<!.*\|(.*)>/)
 				if (ownerMatch) {
 					owner = `@${ownerMatch[1]}`
 				}
-				msg += `Blocked but not acknowledged. Possible owner: ${owner}<br />`;
+				appendLine(`Blocked but not acknowledged. Possible owner: ${owner}`)
 			}
 		}
 
 		if (data.is_paused || data.is_blocked) {
-			msg += `Will unpause and retry on: ${unpauseTime}.<br />`;
+			appendLine(`Will unpause and retry on: ${unpauseTime}.`)
 		}
 
-		if (msg) {
+		if (hasMsg) {
 			$('<div class="status-msg">')
 				.appendTo(topInternalDiv)
-				.html($('<p>').html(msg));
+				.append(msgP);
 		}
 	}
 	
@@ -1218,26 +1223,36 @@ function createPauseDivs(data, conflict) {
 
 	// Display pause data if applicable
 	if (data.is_paused) {
-		divs.push($('<div class="info-block pause">')
-			.append(
-				$('<p>').html(`<h6>Paused by ${data.manual_pause.owner}</h6><span class="pause-div-label">On:</span> ${new Date(data.manual_pause.startedAt).toString()}<br><span class="pause-div-label">Reason:</span> ${data.manual_pause.message}`)
-			)
-		)
+		// data.manual_pause.message is user-supplied via the pause-reason form;
+		// keep it as text. owner/startedAt are server-derived but treated the
+		// same for consistency.
+		const pauseP = $('<p>')
+			.append($('<h6>').text('Paused by ' + data.manual_pause.owner))
+			.append($('<span class="pause-div-label">').text('On:'))
+			.append(document.createTextNode(' ' + new Date(data.manual_pause.startedAt).toString()))
+			.append($('<br>'))
+			.append($('<span class="pause-div-label">').text('Reason:'))
+			.append(document.createTextNode(' ' + data.manual_pause.message))
+		divs.push($('<div class="info-block pause">').append(pauseP))
 	}
 
 	// Display deferral info if applicable
 	if (data.deferred_cl) {
 		const cl = data.deferred_cl
-		divs.push($('<div class="info-block deferred">')
-			.append(
-				$('<p>').html(
-					`<h6>Deferred on CL ${makeClMenuButton(cl, data.swarmURL)}</h6>` +
-					`This bot is waiting for CL ${cl} to be evaluated by another bot ` +
-					`before proceeding.<br>If this persists, check whether CL ${cl} ` +
-					`has a syntax error.`
-				)
-			)
-		)
+		// `cl` is numeric (data.deferred_cl from server). makeClMenuButton
+		// still interpolates other server-config values (swarmURL, jobLink,
+		// fileHistoryLink) into href attributes without escaping; that's a
+		// defense-in-depth follow-up since those values come from P4 admin
+		// config rather than URL input — outside the H1 #3688730 threat model
+		// but worth a separate audit pass.
+		const deferP = $('<p>')
+			.append($('<h6>')
+				.append(document.createTextNode('Deferred on CL '))
+				.append($(makeClMenuButton(cl, data.swarmURL))))
+			.append(document.createTextNode(`This bot is waiting for CL ${cl} to be evaluated by another bot before proceeding.`))
+			.append($('<br>'))
+			.append(document.createTextNode(`If this persists, check whether CL ${cl} has a syntax error.`))
+		divs.push($('<div class="info-block deferred">').append(deferP))
 	}
 
 	// Display blockage data if applicable
@@ -1245,20 +1260,42 @@ function createPauseDivs(data, conflict) {
 		const changelist = conflict && conflict.cl ? conflict.cl :
 			data.blockage && data.blockage.change ? data.blockage.change :
 			'unknown'
-		
-		let info = conflict && conflict.kind ? `<span class="pause-div-label">Cause:</span> <strong>${conflict.kind.toLowerCase()}</strong>` :
-			data.blockage ? `<span class="pause-div-label">Blocked.</span> Type: ${data.blockage.type}<br /> Message: ${data.blockage.message}` :
-			`No info can be provided. Please contact Robomerge help.`
 
-		if (conflict && conflict.slackLinks) {
-			info += `<br>${conflict.slackLinks.map(link => `<a href="${link}" target="_blank">Slack Thread</a>`).join("<br>")}`
+		// Build the info fragment as a jQuery node so user/system-derived
+		// strings (blockage.message, conflict.kind, slackLinks) reach the DOM
+		// via text() — never the HTML parser.
+		const infoFrag = $('<span>')
+		if (conflict && conflict.kind) {
+			infoFrag.append($('<span class="pause-div-label">').text('Cause:'))
+				.append(document.createTextNode(' '))
+				.append($('<strong>').text(String(conflict.kind).toLowerCase()))
+		}
+		else if (data.blockage) {
+			infoFrag.append($('<span class="pause-div-label">').text('Blocked.'))
+				.append(document.createTextNode(` Type: ${data.blockage.type}`))
+				.append($('<br>'))
+				.append(document.createTextNode(` Message: ${data.blockage.message}`))
+		}
+		else {
+			infoFrag.append(document.createTextNode('No info can be provided. Please contact Robomerge help.'))
 		}
 
-		divs.push($('<div class="info-block conflict">')
-			.append(
-				$('<p>').html('<h6>Blocked on change ' + makeClMenuButton(changelist, data.swarmURL) + `</h6> ${info}`)
-			)
-		)
+		if (conflict && conflict.slackLinks) {
+			for (const link of conflict.slackLinks) {
+				infoFrag.append($('<br>'))
+				// .attr('href', link) blocks attribute breakout; safeHref blocks
+				// javascript:/data: URLs that .attr() would otherwise honor.
+				infoFrag.append($('<a target="_blank" rel="noopener noreferrer">').attr('href', safeHref(link)).text('Slack Thread'))
+			}
+		}
+
+		const blockedP = $('<p>')
+			.append($('<h6>')
+				.append(document.createTextNode('Blocked on change '))
+				.append($(makeClMenuButton(changelist, data.swarmURL))))
+			.append(document.createTextNode(' '))
+			.append(infoFrag)
+		divs.push($('<div class="info-block conflict">').append(blockedP))
 	}
 
 	return divs
@@ -1422,10 +1459,11 @@ function renderStatusCell_Common(statusCell, data) {
 			.css('color', 'var(--rm-status-retrying)')
 			.prependTo(statusCell)
 
-		let [pausedDurationStr, pausedDurationColor] = printDurationInfo('Paused', 
+		let [pausedDurationStr, pausedDurationColor] = printDurationInfo('Paused',
 			Date.now() - new Date(data.manual_pause.startedAt).getTime())
 		$('<div class="pause-details">')
-			.html(`${pausedDurationStr} by <strong>${data.manual_pause.owner}</strong>`)
+			.append(document.createTextNode(pausedDurationStr + ' by '))
+			.append($('<strong>').text(data.manual_pause.owner))
 			.css('color', pausedDurationColor)
 			.insertAfter(pauseInfo)
 	}
@@ -1438,7 +1476,8 @@ function renderStatusCell_Common(statusCell, data) {
 			let [ackDurationStr, ackDurationColor] = printDurationInfo("Acknowledged", Date.now() - acknowledgedSince.getTime())
 			$('<div class="blockage-details">')
 									.css('color', ackDurationColor)
-									.html(`${ackDurationStr} by <strong>${data.blockage.acknowledger}</strong>`)
+									.append(document.createTextNode(ackDurationStr + ' by '))
+									.append($('<strong>').text(data.blockage.acknowledger))
 									.insertAfter(blockageinfoDiv)
 		}
 		// Determine who is responsible for resolving this.
@@ -1455,7 +1494,8 @@ function renderStatusCell_Common(statusCell, data) {
 				.appendTo(blockageDetailsDiv)
 
 			$('<div>')
-				.html(`Resolver: <strong>${pauseCulprit} (unacknowledged)</strong>`)
+				.append(document.createTextNode('Resolver: '))
+				.append($('<strong>').text(pauseCulprit + ' (unacknowledged)'))
 				.appendTo(blockageDetailsDiv)
 		}
 	}

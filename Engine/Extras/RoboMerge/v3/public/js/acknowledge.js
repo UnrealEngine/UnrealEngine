@@ -130,19 +130,34 @@ function createCreateShelfButton(botname, branchname, changelist, blockage) {
         return null
     }
 
-    // Create Shelf
-    let shelfRequestUrl = `/op/createshelf?bot=${botname}&branch=${branchname}&cl=${changelist}&target=${blockage.targetBranchName}`
+    // Create Shelf. encodeURIComponent on every interpolated value so an
+    // attacker-controlled bot/branch/target can't break out of the query string.
+    let shelfRequestUrl = `/op/createshelf?bot=${encodeURIComponent(botname)}&branch=${encodeURIComponent(branchname)}&cl=${encodeURIComponent(changelist)}&target=${encodeURIComponent(blockage.targetBranchName)}`
     if (blockage.targetStream) {
         shelfRequestUrl += '&targetStream=' + encodeURIComponent(blockage.targetStream);
     }
 
-    return $(`<button class="btn btn-lg btn-block btn-basic" style="margin-bottom: .5em;" onclick="window.location.href='${shelfRequestUrl}'">`).html(`Create Shelf for ${changelist} -> ${blockage.targetBranchName}`)
+    // Bind click handler rather than interpolating into an inline onclick attr.
+    // The previous attr-injection pattern would break if any name contained a
+    // single quote, and prevented a meaningful CSP.
+    const button = $('<button class="btn btn-lg btn-block btn-basic" style="margin-bottom: .5em;">')
+        .text(`Create Shelf for ${changelist} -> ${blockage.targetBranchName}`)
+    button.on('click', function() {
+        window.location.href = shelfRequestUrl
+    })
+    return button
 }
 
 function acknowledgeFailure(message) {
-    $(`<div class="alert alert-danger show" role="alert">`).html(`<strong>ERROR:</strong> ${message}`).appendTo($('#result'))
+    $('<div class="alert alert-danger show" role="alert">')
+        .append($('<strong>').text('ERROR:'))
+        .append(document.createTextNode(' ' + message))
+        .appendTo($('#result'))
 }
 
 function acknowledgeSuccess(message) {
-    $(`<div class="alert alert-success show" role="alert">`).html(`<strong>SUCCESS!</strong> ${message}`).appendTo($('#result'))
+    $('<div class="alert alert-success show" role="alert">')
+        .append($('<strong>').text('SUCCESS!'))
+        .append(document.createTextNode(' ' + message))
+        .appendTo($('#result'))
 }

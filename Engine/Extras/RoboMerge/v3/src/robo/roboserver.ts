@@ -501,6 +501,14 @@ class RoboWebApp implements AppInterface {
 	// not SecureHandler, so it doesn't get redirected
 	@Handler('POST', '/dologin')
 	async login() {
+		// Login fixation defense: refuse cross-origin POSTs. Without this, an
+		// attacker can host a page that auto-POSTs their own credentials here;
+		// the Set-Cookie response plants the attacker's session in the victim's
+		// browser regardless of where the request came from.
+		if (!this.isSameOrigin()) {
+			return {statusCode: 403, message: 'cross-origin login not permitted'}
+		}
+
 		if (!this.request.reqData) {
 			return {statusCode: 400, message: 'no log-in data received'}
 		}
@@ -509,9 +517,37 @@ class RoboWebApp implements AppInterface {
 		if (!creds.user || Array.isArray(creds.user) || !creds.password || Array.isArray(creds.password)) {
 			return {statusCode: 400, message: 'invalid log-in data'}
 		}
-		
+
 		const token = await Session.login({user: creds.user, password: creds.password}, this.webAppLogger);
-		return token || {statusCode: 401, message: 'invalid credentials'};
+		if (!token) {
+			return {statusCode: 401, message: 'invalid credentials'}
+		}
+
+		// Set the cookie server-side so it gets HttpOnly + SameSite. Previously
+		// the client wrote the cookie via document.cookie, which prevented
+		// HttpOnly.
+		return {statusCode: 200, message: 'ok', headers: [
+			['Set-Cookie', this.buildAuthCookie(token)],
+			['Cache-Control', 'no-store'],
+			['Pragma', 'no-cache']
+		] as [string, string][]}
+	}
+
+	// Clear the auth cookie server-side. The browser must see Set-Cookie with
+	// Max-Age=0 to drop an HttpOnly cookie — document.cookie writes from JS
+	// can't reach it.
+	@Handler('POST', '/dologout')
+	async logout() {
+		// CSRF defense: refuse cross-origin POSTs. Forced-logout is annoying
+		// rather than catastrophic, but the check is cheap.
+		if (!this.isSameOrigin()) {
+			return {statusCode: 403, message: 'cross-origin logout not permitted'}
+		}
+		return {statusCode: 200, message: 'ok', headers: [
+			['Set-Cookie', this.buildClearAuthCookie()],
+			['Cache-Control', 'no-store'],
+			['Pragma', 'no-cache']
+		] as [string, string][]}
 	}
 
 	// Step 1 of Okta sign-in: build the authorize URL with PKCE + state + nonce,
@@ -629,7 +665,7 @@ class RoboWebApp implements AppInterface {
 		const tags = Session.groupsToTags(userInfo.groups)
 		const authToken = Session.authDataToToken({ user: userInfo.user, displayName: userInfo.displayName, tags })
 
-		const authCookie = `auth=${authToken}; Path=/${this.secure ? '; Secure' : ''}`
+		const authCookie = this.buildAuthCookie(authToken)
 
 		this.webAppLogger.info(`Okta sign-in successful: ${userInfo.user} (tags: ${[...tags].join(',') || 'none'})`)
 
@@ -1063,6 +1099,44 @@ class RoboWebApp implements AppInterface {
 
  	private getCookies() {
 		return decodeURIComponent(this.request.cookies).split(';')
+	}
+
+	// Build the Set-Cookie header value for the auth cookie. HttpOnly keeps
+	// document.cookie from seeing the token (DOM XSS can't read it); SameSite=Lax
+	// allows the cookie to travel on top-level GET navigations from Slack/email
+	// links (the legitimate /op/* entry points) but blocks it on cross-site POST.
+	// Secure is conditional on the server actually running TLS so dev-mode
+	// HTTP doesn't strip the cookie at the browser.
+	private buildAuthCookie(token: string): string {
+		return `auth=${token}; Path=/; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+	}
+
+	private buildClearAuthCookie(): string {
+		return `auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+	}
+
+	// Same-origin check for state-changing POST endpoints (/dologin, /dologout).
+	// /dologin now sets the auth cookie via Set-Cookie, so without this check an
+	// attacker can host a page that auto-POSTs creds and silently plants their
+	// own session in the victim's browser (login fixation). /dologout has the
+	// same exposure for forced logout. SameSite=Lax doesn't block top-level
+	// POSTs in all browser versions, and Set-Cookie is honored regardless of
+	// the requesting origin. Origin header is sent by all modern browsers on
+	// state-changing requests; absence is treated as untrusted.
+	private isSameOrigin(): boolean {
+		const originHeader = this.request.headers?.['origin']
+		const originStr = Array.isArray(originHeader) ? originHeader[0] : originHeader
+		if (!originStr) {
+			return false
+		}
+		try {
+			const requestOrigin = new URL(originStr)
+			const expectedOrigin = new URL(this.externalUrl)
+			return requestOrigin.host === expectedOrigin.host
+				&& requestOrigin.protocol === expectedOrigin.protocol
+		} catch {
+			return false
+		}
 	}
 
 	private getQueryFromSecure() : {[key: string]: string} {

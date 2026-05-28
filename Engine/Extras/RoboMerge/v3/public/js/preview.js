@@ -15,11 +15,11 @@ function updateLink()
 
     if (url.length > 32)
     {
-        a.innerHTML = url.substring(0, 29) + "...";
+        a.textContent = url.substring(0, 29) + "...";
     }
     else
     {
-        a.innerHTML = url;
+        a.textContent = url;
     }
     
     a.title = url;
@@ -199,14 +199,25 @@ function doit(query)
 				{ botNames: [], ...parseOptions(location.search)},
 				false)
 			);
-			$('.bots').html([...botNames].map(s => `<tt>${s.toLowerCase()}</tt>`).join(', '))
+			// Build the bot list as <tt> nodes so any odd characters in a
+			// bot name reach the DOM as text, not parsed HTML.
+			const $botList = $('.bots').empty()
+			const botArr = [...botNames]
+			botArr.forEach((s, i) => {
+				if (i > 0) $botList.append(document.createTextNode(', '))
+				$botList.append($('<tt>').text(s.toLowerCase()))
+			})
 			const swarmURL = data.version.match(/preview:(.*)/)[1]
 			const cl = swarmURL.match(/.*\/(\d+)/)[1]
 			if (swarmURL.startsWith("http")) {
-				$('.swarmURL').html(`<a href="${swarmURL}" target="_blank">CL# ${cl}</a>`)
+				// .attr('href', ...) blocks attribute breakout; safeHref blocks
+				// javascript:/data: URLs that .attr() would otherwise honor.
+				$('.swarmURL').empty().append(
+					$('<a target="_blank" rel="noopener noreferrer">').attr('href', safeHref(swarmURL)).text('CL# ' + cl)
+				)
 			}
 			else {
-				$('.swarmURL').html(`CL# ${cl}`)
+				$('.swarmURL').text('CL# ' + cl)
 			}
 			if (data.validationWarnings && data.validationWarnings.length > 0) {
 				const $warningPanel = $('#warning-panel');

@@ -156,9 +156,20 @@ function shelfVerify() {
                     $('<h3 class="centered-text">').text(`Creating shelf in ${targetBranchName}. Please choose one of your workspaces to create the shelf in:`)
                 )
                 if (optTargetStreamName && inexactMatches.length > 0) {
-                    $('#preview').append(
-                        $('<p class="centered-text">').html(`Workspaces that are mapped to ${optTargetStreamName} are in <strong>bold</strong>.<br />Alternative workspaces under the same depot (${depotPath}) are at the bottom of the list.`)
-                    )
+                    // Build the sentence as nodes; optTargetStreamName and
+                    // depotPath flow in from URL params and must never reach
+                    // an HTML parser. (H1: target-stream reflected XSS.)
+                    const streamMsg = $('<p class="centered-text">')
+                        .append(document.createTextNode('Workspaces that are mapped to '))
+                        .append(document.createTextNode(optTargetStreamName))
+                        .append(document.createTextNode(' are in '))
+                        .append($('<strong>').text('bold'))
+                        .append(document.createTextNode('.'))
+                        .append($('<br>'))
+                        .append(document.createTextNode('Alternative workspaces under the same depot ('))
+                        .append(document.createTextNode(depotPath))
+                        .append(document.createTextNode(') are at the bottom of the list.'))
+                    $('#preview').append(streamMsg)
                 }
                 
 
@@ -330,17 +341,25 @@ function performAcknowledge(requestedBotName, nodeBranch, targetBranch, requeste
 }
 
 function shelfFailure(message) {
-    $(`<div class="alert alert-danger show" role="alert">`).html(`<strong>ERROR:</strong> ${message}`).appendTo($('#result'))
+    $('<div class="alert alert-danger show" role="alert">')
+        .append($('<strong>').text('ERROR:'))
+        .append(document.createTextNode(' ' + message))
+        .appendTo($('#result'))
     $('#returnbutton').removeClass("initiallyHidden")
 }
 
 function shelfWarning(message) {
-    $(`<div class="alert alert-warning show" role="alert">`).html(`<strong>WARNING:</strong> ${message}`).appendTo($('#result'))
+    $('<div class="alert alert-warning show" role="alert">')
+        .append($('<strong>').text('WARNING:'))
+        .append(document.createTextNode(' ' + message))
+        .appendTo($('#result'))
     $('#returnbutton').removeClass("initiallyHidden")
 }
 
 function shelfSuccess(message) {
-    $(`<div class="alert alert-success show" role="alert">`).html(message).appendTo($('#result'))
+    $('<div class="alert alert-success show" role="alert">')
+        .append(document.createTextNode(message))
+        .appendTo($('#result'))
     $('#nextSteps').removeClass("initiallyHidden")
     $('#returnbutton').removeClass("initiallyHidden")
 }

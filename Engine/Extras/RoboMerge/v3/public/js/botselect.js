@@ -1,5 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// Bot names come from server config and are typically simple identifiers,
+// but the dropdown/checkbox HTML is composed by string concatenation — so
+// every interpolation point runs through htmlAttrEscape (ui-helpers.js) in
+// case a bot name ever contains HTML-special characters. Without this, a
+// name with " would break out of the input's value= attribute.
+
 class BotSelector
 {
     /*
@@ -91,23 +97,25 @@ class BotSelector
         let checkboxes = '';
 
         const sortedBots = bots.sort();
+        const escId = htmlAttrEscape(this.id);
         for(const group of groups.keys())
         {
             checkboxes += '<div class="col-3">';
             for(const col of groups.get(group))
             {
                 const bot = sortedBots[col];
+                const escBot = htmlAttrEscape(bot);
                 checkboxes += '<div class="row form-check">';
                 checkboxes += '<div class="col">';
-                checkboxes += `<input class="botselectitem form-check-input" type="checkbox" id="${this.id}_${bot}" name="${bot}" value="${bot}" ${selected.includes(bot)?'checked':''}>`;
-                checkboxes += `<label for="${this.id}_${bot}">${bot}</label>`
-                checkboxes += '</div>';    
-                checkboxes += '</div>';    
+                checkboxes += `<input class="botselectitem form-check-input" type="checkbox" id="${escId}_${escBot}" name="${escBot}" value="${escBot}" ${selected.includes(bot)?'checked':''}>`;
+                checkboxes += `<label for="${escId}_${escBot}">${escBot}</label>`
+                checkboxes += '</div>';
+                checkboxes += '</div>';
             }
 
             checkboxes += '</div>';
         }
-        return checkboxes;    
+        return checkboxes;
     }
 
     #initBotListDropBox(selected, bots)
@@ -118,23 +126,25 @@ class BotSelector
         if (bots === undefined) return;
 
         let items = []
+        const escId = htmlAttrEscape(this.id);
         for( let bot of bots.sort())
         {
-            items.push(`<li><label for="${this.id}_${bot}">${bot}<input class="botselectitem ml-1" type="checkbox" id="${this.id}_${bot}" name="${bot}" value="${bot}" ${selected.includes(bot)?'checked':''}></label></li>`);
+            const escBot = htmlAttrEscape(bot);
+            items.push(`<li><label for="${escId}_${escBot}">${escBot}<input class="botselectitem ml-1" type="checkbox" id="${escId}_${escBot}" name="${escBot}" value="${escBot}" ${selected.includes(bot)?'checked':''}></label></li>`);
         }
 
-        return `<details class="botselect" id=${this.id}>
+        return `<details class="botselect" id="${escId}">
             <summary>Select bots</summary>
             <form>
             <fieldset>
                 <legend>Bots</legend>
-                <ul id="${this.id}_botselectlist">
+                <ul id="${escId}_botselectlist">
                 ${items.join('\n')}
                 </ul>
             </fieldset>
             </form>
         </details>
-        `;    
+        `;
     }
 
     #initEscapeHandler()

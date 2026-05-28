@@ -4,6 +4,30 @@
 // displayMessage, displaySuccessfulMessage, displayErrorMessage, promptForAsync
 // and showReconsiderDialog are provided by ui-helpers.js, loaded before this script.
 
+// Uses `htmlAttrEscape` from ui-helpers.js to safely embed server-derived
+// strings (bot/node/edge names, stream labels) into data-* attributes when
+// the surrounding code composes HTML via string concatenation. Prefer this
+// over inline onclick="..." string interpolation, which was vulnerable to
+// attribute breakout and would also be blocked by a strict CSP.
+
+// Delegated handler: any .reconsider-link inserted by formatReconsiderButton
+// dispatches through this single click handler, regardless of when the HTML
+// was rendered into the DOM.
+$(function() {
+	$(document).on('click', '.reconsider-link', function(e) {
+		e.preventDefault()
+		const $a = $(this)
+		const cl = Number($a.attr('data-cl'))
+		doReconsider(
+			$a.attr('data-bot'),
+			$a.attr('data-node'),
+			cl,
+			$a.attr('data-edge'),
+			$a.attr('data-label')
+		)
+	})
+})
+
 function doReconsider(bot, node, cl, edgeName, targetLabel) {
 	const title = targetLabel ? `Reconsider CL#${cl} \u2192 ${targetLabel}` : `Reconsider CL#${cl}`
 	showReconsiderDialog(title, String(cl))
@@ -31,13 +55,22 @@ function formatReconsiderButton(cl, reconsiderInfo) {
 		if (i > 0) {
 			html += `<div class="dropdown-divider"></div>`
 		}
-		html += `<h6 class="dropdown-header">${entry.bot}</h6>`
+		html += `<h6 class="dropdown-header">${htmlAttrEscape(entry.bot)}</h6>`
 		for (const target of entry.targets) {
 			const edgeLower = target.edgeName.toLowerCase()
 			const label = edgeLower === 'main' || edgeLower.endsWith('-main')
 				? getStreamGraphName(target.stream)
 				: target.edgeName
-			html += `<a class="dropdown-item" href="#" onclick="doReconsider('${entry.bot}','${entry.node}',${cl},'${target.edgeName}','${label.replace(/'/g, "\\'")}');return false;">${label}</a>`
+			// Server-derived names are escaped into data-* attributes; a
+			// delegated click handler at the top of this file routes through
+			// doReconsider(). No inline onclick interpolation.
+			html += `<a class="dropdown-item reconsider-link" href="#"`
+				+ ` data-bot="${htmlAttrEscape(entry.bot)}"`
+				+ ` data-node="${htmlAttrEscape(entry.node)}"`
+				+ ` data-cl="${htmlAttrEscape(cl)}"`
+				+ ` data-edge="${htmlAttrEscape(target.edgeName)}"`
+				+ ` data-label="${htmlAttrEscape(label)}">`
+				+ `${htmlAttrEscape(label)}</a>`
 		}
 	}
 	html += `</div></div></td>`

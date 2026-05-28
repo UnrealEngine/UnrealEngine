@@ -212,28 +212,35 @@ function transitionDisplayStompResults() {
 
 // Create visualization of the changelist, with links to swarm, a display of the description and a list of relevant files to this request
 function visualizeChangelist(changelist, changelistData, swarmURL) {
-    const changelistDiv = $(`<div id="${changelist}" class="stomp-visual">`)
+    // .attr('id', ...) sets the attribute via the DOM, so the id value can't
+    // break out of the attribute regardless of what `changelist` contains.
+    const changelistDiv = $('<div class="stomp-visual">').attr('id', String(changelist))
+    const headerH3 = $('<h3>')
+        .append($(makeClMenuButton(changelist, swarmURL)))
+        .append(document.createTextNode(' by '))
     if (robomergeUser && changelistData.author.toLowerCase() === robomergeUser.userName.toLowerCase()) {
-        changelistDiv.append($('<h3>').html(`${makeClMenuButton(changelist, swarmURL)} by <strong>you</strong>`))
+        headerH3.append($('<strong>').text('you'))
     } else {
-        changelistDiv.append($('<h3>').html(`${makeClMenuButton(changelist, swarmURL)} by ${changelistData.author}`))
+        headerH3.append(document.createTextNode(changelistData.author))
     }
+    changelistDiv.append(headerH3)
     changelistDiv.append($('<hr style="margin-top:0em; border-width: 2px;">'))
 
     changelistDiv.append($('<pre>').text(changelistData.description))
-    
+
     // Begin compiling the list of relevant files in this changelist
     let fileList = $('<ul>')
     let unresolvedFiles = false
     for (const fileObject of changelistData.filesStomped.sort()) {
-        let itemHtml = fileObject.filename
-
+        const li = $('<li>')
         // If the file isn't resolved, it will be stomped (or in the case of text files, block the stomp)
         if (!fileObject.resolved) {
-            itemHtml = `<strong>${fileObject.filename}</strong>`
+            li.append($('<strong>').text(fileObject.filename))
             unresolvedFiles = true
+        } else {
+            li.text(fileObject.filename)
         }
-        fileList.append($('<li>').html(itemHtml))
+        fileList.append(li)
     }
 
     // Append list

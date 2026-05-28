@@ -50,17 +50,14 @@ $(async () => {
 	$ldapForm.on('submit', () => {
 		const $submitButton = $('button', $ldapForm).prop('disabled', true).text('Signing in ...');
 
-		// clear auth on attempt to log in
-		document.cookie = 'auth=;';
-
 		const postData = {
 			user: $nameInput.val(),
 			password: $passwordInput.val()
 		};
 
 		$.post('/dologin', postData)
-		.then((token) => {
-			// win!
+		.then(() => {
+			// win! Server set the auth cookie via Set-Cookie on the response.
 			clearError();
 
 			// Check to see if we have a redirect request from the website
@@ -81,8 +78,6 @@ $(async () => {
 			} catch (e) {
 				console.warn('Failed to retrieve preserved hash:', e);
 			}
-
-			document.cookie = `auth=${token}; secure=true`;
 
 			window.location = window.origin + redirectString + preservedHash
 

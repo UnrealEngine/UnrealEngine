@@ -198,19 +198,25 @@ function transitionDisplayUnlockResults() {
 
 // Create visualization of the file, with links to swarm
 function visualizeAuthor(author, files) {
-    const authorDiv = $(`<div id="${author}" class="unlock-visual">`)
+    // .attr('id', ...) sets the attribute via the DOM API; the id value can't
+    // break out of the attribute regardless of what `author` contains.
+    const authorDiv = $('<div class="unlock-visual">').attr('id', String(author))
     if (author.length == 0) {
-        authorDiv.append($('<h3>').html(`Unable to determine locked by user (likely due to too many locked files)`))
+        authorDiv.append($('<h3>').text('Unable to determine locked by user (likely due to too many locked files)'))
     } else if (robomergeUser && author.toLowerCase() === robomergeUser.userName.toLowerCase()) {
-        authorDiv.append($('<h3>').html("Locked by <strong>you</strong>"))
+        authorDiv.append($('<h3>')
+            .append(document.createTextNode('Locked by '))
+            .append($('<strong>').text('you')))
     } else {
-        authorDiv.append($('<h3>').html(`Locked by ${author}`))
+        authorDiv.append($('<h3>')
+            .append(document.createTextNode('Locked by '))
+            .append(document.createTextNode(author)))
     }
-    
+
     // Begin compiling the list of relevant files in this changelist
     let fileList = $('<ul>')
     for (const file of files) {
-        fileList.append($('<li>').html(file))
+        fileList.append($('<li>').text(file))
     }
     fileList.appendTo(authorDiv)
 

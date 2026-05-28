@@ -115,7 +115,11 @@ function showReconsiderDialog(promptText, defaultCL, okLabel = 'Reconsider') {
 
 // Adds a Bootstrap alert message to #status_message.
 // closable: if true (default), adds a dismiss button and auto-fades after 10s.
-function displayMessage(message, alertStyle, closable = true) {
+//
+// `content` may be a string (rendered as text) or a jQuery/DOM node (appended
+// as-is). All wrappers below build a node tree so user-controlled text is
+// always inserted via .text()/createTextNode and never parsed as HTML.
+function displayMessage(content, alertStyle, closable = true) {
 	window.scrollTo(0, 0);
 
 	let messageDiv = $(`<div class="alert ${alertStyle} fade in show" role="alert">`)
@@ -130,19 +134,62 @@ function displayMessage(message, alertStyle, closable = true) {
 		}, 10000)
 	}
 
-	messageDiv.append(message)
+	if (typeof content === 'string') {
+		messageDiv.append(document.createTextNode(content))
+	} else {
+		messageDiv.append(content)
+	}
 	$('#status_message').append(messageDiv)
 }
 
+// Build "<strong>Label</strong> message" with the message inserted as text.
+function _buildLabeledContent(label, message) {
+	return $('<span>')
+		.append($('<strong>').text(label))
+		.append(document.createTextNode(' ' + message))
+}
+
 function displaySuccessfulMessage(message, closable = true) {
-	displayMessage(`<strong>Success!</strong> ${message}`, "alert-success", closable)
+	displayMessage(_buildLabeledContent('Success!', message), "alert-success", closable)
 }
 function displayInfoMessage(message, closable = true) {
-	displayMessage(`${message}`, "alert-info", closable)
+	displayMessage(message, "alert-info", closable)
 }
 function displayWarningMessage(message, closable = true) {
-	displayMessage(`<strong>Warning:</strong> ${message}`, "alert-warning", closable)
+	displayMessage(_buildLabeledContent('Warning:', message), "alert-warning", closable)
 }
 function displayErrorMessage(message, closable = true) {
-	displayMessage(`<strong>Error:</strong> ${message}`, "alert-danger", closable)
+	displayMessage(_buildLabeledContent('Error:', message), "alert-danger", closable)
+}
+
+// Allowlist URL schemes for href values built from server/user-derived data.
+// jQuery's .attr('href', url) does not sanitize the value — a `javascript:` or
+// `data:` URL there executes on click. Returns the URL if its scheme is
+// http/https/mailto, otherwise '#' (inert).
+function safeHref(url) {
+	if (typeof url !== 'string' || !url) return '#'
+	try {
+		const u = new URL(url, window.location.href)
+		if (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') {
+			return url
+		}
+	} catch (_) {
+		// fall through
+	}
+	return '#'
+}
+
+// HTML-attribute / text escaper. Used when composing HTML via string
+// concatenation (e.g. botselect.js, trackchange.js) to keep server-derived
+// names from breaking out of attributes. Prefer DOM construction + .text()
+// where the surrounding code allows; this helper exists for the few places
+// that still pump strings into innerHTML.
+function htmlAttrEscape(s) {
+	return String(s).replace(/[&<>"']/g, c => ({
+		'&': '&amp;',
+		'<': '&lt;',
+		'>': '&gt;',
+		'"': '&quot;',
+		"'": '&#39;'
+	})[c])
 }

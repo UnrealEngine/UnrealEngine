@@ -207,14 +207,19 @@ function doSkip(fullData, edgeName, branchCl, skipText) {
 
 function skipFailure(message) {
     removeOnBeforeUnload()
-    $(`<div class="alert alert-danger show" role="alert">`).html(`<strong>ERROR:</strong> ${message}`).appendTo($('#result'))
+    $('<div class="alert alert-danger show" role="alert">')
+        .append($('<strong>').text('ERROR:'))
+        .append(document.createTextNode(' ' + message))
+        .appendTo($('#result'))
     $('#reasonSelectDiv').addClass('hidden')
     $('#returnbutton').removeClass("initiallyHidden")
 }
 
 function skipSuccess(message) {
     removeOnBeforeUnload()
-    $(`<div class="alert alert-success show" role="alert">`).html(message).appendTo($('#result'))
+    $('<div class="alert alert-success show" role="alert">')
+        .append(document.createTextNode(message))
+        .appendTo($('#result'))
     $('#reasonSelectDiv').addClass('hidden')
     $('#returnbutton').removeClass("initiallyHidden")
 }
