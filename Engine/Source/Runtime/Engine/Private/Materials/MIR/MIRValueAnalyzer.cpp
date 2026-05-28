@@ -775,17 +775,7 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 			continue;
 		}
 
-		// GetUses() returns every dependency of Value, but dead slots of an aggregate Composite
-		// (e.g. unused MaterialAttributes components) were pruned upstream and never analyzed.
-		// EmitValue assigns a non-zero Analysis_PreshaderOffset to every value it analyzes.
-		// Composites are the one exception, as their emission is deferred. So a non-Composite
-		// still sitting at offset zero is a pruned dead slot and must be skipped.
-		if (Use->Analysis_PreshaderOffset == 0 && !Use->IsA(MIR::VK_Composite))
-		{
-			continue;
-		}
-
-		// Updated used component mask of uniform values.  Can't be done in UniformParameter_Analyze, because it needs
+		// Update used component mask of uniform values.  Can't be done in UniformParameter_Analyze, because it needs
 		// access to the parent Value to fetch its subscript index.
 		if (MIR::FPrimitiveUniform* UseAsPrimitiveUniform = Use->As<MIR::FPrimitiveUniform>())
 		{
@@ -793,6 +783,15 @@ static void AnalyzeForPreshader(FPreshaderEmitter* Preshader, MIR::FValue* Value
 				Use->Type.IsScalar() ? 1 << 0
 				: ValueAsSubscript   ? 1 << FMath::Clamp(ValueAsSubscript->Index, 0, 3)
 				: 0xf;
+		}
+
+		// EmitValue stamps a non-zero Analysis_PreshaderOffset on everything it analyzes, so a use still at
+		// offset zero is a dead aggregate slot (e.g. an unused MaterialAttributes component) pruned upstream.
+		// Composites are the exception, as their emission is deferred. This skip runs after the mask update
+		// above so a uniform reached only through a pruned slot still records its used components.
+		if (Use->Analysis_PreshaderOffset == 0 && !Use->IsA(MIR::VK_Composite))
+		{
+			continue;
 		}
 
 		// If this value is not Uniform, each of its uniform uses is on the fringe of the uniform subgraph

@@ -1139,7 +1139,11 @@ uint32 GetTypeHash(const FFunctionHLSL& F)
 
 int32 FPrimitiveUniform::Analysis_NumComponents() const
 {
-	check(Analysis_ComponentMask);
+	// Mask of zero means that no parent AnalyzeForPreshader pass ever marked a component used.
+	if (!Analysis_ComponentMask)
+	{
+		return 0;
+	}
 
 	return 32 - FMath::CountLeadingZeros(Analysis_ComponentMask);
 }
