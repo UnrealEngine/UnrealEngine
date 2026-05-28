@@ -27,6 +27,7 @@ TAutoConsoleVariable<int> CVarControlRigDynamicsEnableStepSolver(
 	TEXT("ControlRig.Dynamics.EnableStepSolver"), 1,
 	TEXT("Setting to zero disables stepping the solver"));
 
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 DECLARE_CYCLE_STAT(TEXT("ControlRig_StepDynamicsSolver"), STAT_ControlRig_StepDynamicsSolver, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("ControlRig_InstantiateDynamics"), STAT_ControlRig_InstantiateDynamics, STATGROUP_Anim);
 
@@ -236,6 +237,7 @@ FRigUnit_StepDynamicsSolver_Execute()
 	SCOPE_CYCLE_COUNTER(STAT_ControlRig_StepDynamicsSolver);
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
 	SCOPED_NAMED_EVENT(RigDynamicsSolver_StepSimulation, FColor::Yellow);
+	CSV_SCOPED_TIMING_STAT(Animation, ControlRigStepDynamicsSolver);
 
 	if (!ExecuteContext.Hierarchy)
 	{

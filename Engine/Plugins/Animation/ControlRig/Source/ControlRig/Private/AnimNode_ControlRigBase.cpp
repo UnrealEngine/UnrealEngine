@@ -23,6 +23,8 @@ DECLARE_CYCLE_STAT(TEXT("ControlRig_Evaluate"), STAT_ControlRig_Evaluate, STATGR
 DECLARE_CYCLE_STAT(TEXT("ControlRig_Evaluate_Construction"), STAT_ControlRig_Evaluate_Construction, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("ControlRig_UpdateOutput"), STAT_ControlRig_UpdateOutput, STATGROUP_Anim);
 
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
+
 #if ENABLE_ANIM_DEBUG
 TAutoConsoleVariable<int32> CVarAnimNodeControlRigDebug(TEXT("a.AnimNode.ControlRig.Debug"), 0, TEXT("Set to 1 to turn on debug drawing for AnimNode_ControlRigBase"));
 #endif
@@ -237,6 +239,7 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ControlRig_Evaluate);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimNode_ControlRigBase::ExecuteControlRig);
+	CSV_SCOPED_TIMING_STAT(Animation, ControlRigEvaluate);
 
 	if (UControlRig* ControlRig = GetControlRig())
 	{
