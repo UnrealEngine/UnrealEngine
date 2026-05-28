@@ -107,8 +107,17 @@ TSharedRef<SWidget> FRecordingControls::GenerateToggleRecordingStateButton(const
 			return FSlateColor::UseSubduedForeground();
 		}));
 
-	TSharedPtr<SWidget> ButtonContent = Animation;
-	
+	// SBox constrains the icon to the toolbar style's IconSize so the overflow popup (HAlign_Fill menu row) cannot stretch it.
+	const FToolBarStyle& SlimToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+	TSharedPtr<SWidget> ButtonContent = SNew(SBox)
+		.WidthOverride(SlimToolBarStyle.IconSize.X)
+		.HeightOverride(SlimToolBarStyle.IconSize.Y)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			Animation
+		];
+
 	if (GetControlsConfig().bHasRecordingLabel)
 	{
 		ButtonContent = SNew(SHorizontalBox)
@@ -167,22 +176,31 @@ FText FRecordingControls::GetCurrentSelectedSessionName() const
 	return InvalidSessionName;
 }
 
+int32 FRecordingControls::GetVisibleSessionCount() const
+{
+	int32 Count = 0;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
+	{
+		RemoteSessionManager->EnumerateActiveSessions([this, &Count](const TSharedRef<FSessionInfo>& InSessionInfoRef)
+			{
+				if (!EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper)
+					&& !ShouldFilterOutSessionInternal(InSessionInfoRef))
+				{
+					++Count;
+				}
+				return true;
+			});
+	}
+	return Count;
+}
+
 TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionSelector()
 {
-	return SNew(SHorizontalBox)
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SComboButton)
-			.MenuPlacement(MenuPlacement_AboveAnchor).ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar").ComboButtonStyle)
-			.OnGetMenuContent(this, &FRecordingControls::GenerateTargetSessionDropdown)
-			.HasDownArrow(true)
-			.ButtonContent()
-			[
-				SNew(STextBlock)
-				.Text_Raw(this, &FRecordingControls::GetCurrentSelectedSessionName)
-				.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
-			]];
+	// Returns content only - no SComboButton frame, no down arrow.
+	// The host (InitComboButton in AddToMenu) wraps this widget in its own combo button frame with a single down arrow.
+	return SNew(STextBlock)
+		.Text_Raw(this, &FRecordingControls::GetCurrentSelectedSessionName)
+		.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"));
 }
 
 TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionDropdown()
@@ -881,43 +899,54 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 				FToolMenuEntry RecordEntry = FToolMenuEntry::InitToolBarButton(
 					"StartRecording",
 					FUIAction(
-						FExecuteAction::CreateLambda([RecordingControls]()
+						FExecuteAction::CreateSPLambda(RecordingControls, [RecordingControls]()
 						{
 							RecordingControls->ToggleRecordingState(RecordingControls->GetCurrentSessionInfo());
 						}),
-						FCanExecuteAction::CreateLambda([RecordingControls]()
+						FCanExecuteAction::CreateSPLambda(RecordingControls, [RecordingControls]()
 						{
 							return RecordingControls->IsRecordingToggleButtonEnabled();
 						})
 					),
-					FText::GetEmpty(),
-					TAttribute<FText>::CreateLambda([RecordingControls, StartTooltip]()
+					// Label flips between action verbs ("Start Recording" / "Stop Recording") so the collapsed wrap-popup entry matches the recording state.
+					// In the inline toolbar the label is hidden under SlimToolBar (no labels), but search/accessibility text uses this value.
+					TAttribute<FText>::CreateSPLambda(RecordingControls, [RecordingControls]()
+					{
+						return RecordingControls->IsRecording()
+							? LOCTEXT("StopRecordingLabel", "Stop Recording")
+							: LOCTEXT("StartRecordingLabel", "Start Recording");
+					}),
+					TAttribute<FText>::CreateSPLambda(RecordingControls, [RecordingControls, StartTooltip]()
 					{
 						return RecordingControls->IsRecording()
 							? LOCTEXT("StopRecordButtonDesc", "Stop the current recording")
 							: StartTooltip;
+					}),
+					TAttribute<FSlateIcon>::CreateSPLambda(RecordingControls, [RecordingControls]()
+					{
+						return RecordingControls->RecordingSessionIcon;
 					})
 				);
 
 				// Custom ButtonContent so we still get the "stop" icon on hover.
-				RecordEntry.MakeCustomWidget = FNewToolMenuCustomWidget::CreateLambda([RecordingControls](const FToolMenuContext& MenuContext, const FToolMenuCustomWidgetContext& WidgetContext) -> TSharedRef<SWidget>
+				RecordEntry.MakeCustomWidget = FNewToolMenuCustomWidget::CreateSPLambda(RecordingControls, [RecordingControls](const FToolMenuContext& MenuContext, const FToolMenuCustomWidgetContext& WidgetContext) -> TSharedRef<SWidget>
 					{
 						TSharedRef<SImage> Animation = SNew(SImage);
 						Animation->SetVisibility(EVisibility::Visible);
 
-						// Switch to stop-brush on hover while recording
-						Animation->SetImage(TAttribute<const FSlateBrush*>::CreateLambda([RecordingControls, Animation]() -> const FSlateBrush*
+						// Switch to stop-brush on hover while recording.
+						Animation->SetImage(MakeAttributeSPLambda(RecordingControls, [RecordingControls, Animation]() -> const FSlateBrush*
 							{
 								if (Animation->IsHovered() && RecordingControls->IsRecording())
 								{
 									return RecordingControls->StopRecordingBrush;
 								}
-								
+
 								return RecordingControls->StartRecordingBrush;
 							})
 						);
 
-						Animation->SetColorAndOpacity(MakeAttributeSPLambda(Animation, [RecordingControls, Animation]
+						Animation->SetColorAndOpacity(MakeAttributeSPLambda(RecordingControls, [RecordingControls, Animation]
 							{
 								// Pulse record button (and adjust style when showing stop icon on hover)
 								if (RecordingControls->IsRecording())
@@ -926,16 +955,16 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 									{
 										RecordingControls->RecordingAnimation.Play(Animation, true);
 									}
-							
+
 									const bool bHovered = Animation->IsHovered();
 									const FLinearColor Color = bHovered ? FLinearColor::Red : FLinearColor::White;
-									
+
 									return FSlateColor(bHovered ? Color : Color.CopyWithNewOpacity(0.2f + 0.8f * RecordingControls->RecordingAnimation.GetLerp()));
 								}
-								
+
 								// Stop playing pulsing when not recording.
 								RecordingControls->RecordingAnimation.Pause();
-								
+
 								return FSlateColor::UseSubduedForeground();
 							})
 						);
@@ -957,7 +986,7 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 						FToolMenuContext Context;
 						return UToolMenus::Get()->GenerateWidget(Config.OptionsMenuName, Context);
 					}),
-					FText::GetEmpty(),
+					LOCTEXT("RecordingOptionsLabel", "Recording Options"),
 					LOCTEXT("RecordingOptionsTooltip", "Recording options"),
 					FSlateIcon(),
 					true
@@ -971,34 +1000,85 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 	{
 		Section.AddDynamicEntry("RecordButton", FNewToolMenuSectionDelegate::CreateSPLambda(this, [RecordingControls = this, RecordTooltipFormat](FToolMenuSection& InSection)
 			{
-				const TSharedRef<SWidget> StartRecordingButton = SNew(SBox).Padding(4.0f, 0.0f)
+				// HeightOverride defeats SClippingHorizontalBox's Y=0 geometry override when the wrap button is active: matching the toolbar row height keeps the inner button centered.
+				// Derived from the toolbar style so a style change automatically propagates.
+				const FToolBarStyle& SlimToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+				const float ToolbarItemHeight = SlimToolBarStyle.IconSize.Y + SlimToolBarStyle.ButtonStyle.NormalPadding.Top + SlimToolBarStyle.ButtonStyle.NormalPadding.Bottom;
+				const TSharedRef<SWidget> StartRecordingButton = SNew(SBox).Padding(SlimToolBarStyle.ButtonPadding).HeightOverride(ToolbarItemHeight).VAlign(VAlign_Center)
 					[
 						RecordingControls->GenerateToggleRecordingStateButton(
 							FText::Format(RecordTooltipFormat, FText::FromString(RecordingControls->GetSaveDirPath()))
 						)
 					];
 
-				InSection.AddEntry(FToolMenuEntry::InitWidget("StartRecording", StartRecordingButton, FText::GetEmpty(), true, false));
+				// Label kept static here: this code path is taken when Config.OptionsMenuName is None (no options menu wired up - typically the simple ChaosVD/embedded path).
+				// The button itself shows the record/stop icon animation, so the popup label only needs the action verb.
+				InSection.AddEntry(FToolMenuEntry::InitWidget("StartRecording", StartRecordingButton, LOCTEXT("StartRecordingLabel", "Start Recording"), true, false));
 			})
 		);
 	}
 
 	// Session selector + remaining controls (always the same regardless of path)
-	Section.AddDynamicEntry("Controls", FNewToolMenuSectionDelegate::CreateSPLambda(this, [RecordingControls = this](FToolMenuSection& InSection)
+	Section.AddDynamicEntry("Controls", FNewToolMenuSectionDelegate::CreateSPLambda(this, [RecordingControls = this, Config](FToolMenuSection& InSection)
 		{
-			const TSharedRef<SWidget> SessionsDropdown = SNew(SBox).Padding(4.0f, 0.0f)
-				[
-					RecordingControls->GenerateTargetSessionSelector()
-				];
-
-			InSection.AddEntry(FToolMenuEntry::InitWidget(
+			FToolMenuEntry SessionsEntry = FToolMenuEntry::InitComboButton(
 				"AvailableSessions",
-				SessionsDropdown,
-				FText::GetEmpty(),
-				false,
-				false
-			));
+				FUIAction(),
+				FOnGetContent::CreateSPLambda(RecordingControls, [RecordingControls]() -> TSharedRef<SWidget>
+				{
+					return RecordingControls->GenerateTargetSessionDropdown();
+				}),
+				// Label becomes "Sessions ({Count})" when remote / standalone / device sessions are discovered.
+				// {Count} is the total visible count including the Local Editor; surfaces in the wrap-popup menu entry and on hover via search/accessibility text.
+				// Count == 0 is briefly reachable at startup before FRemoteSessionsManager receives the first FFullSessionInfoResponseMessage from its own process (the Local Editor session is registered asynchronously).
+				// The always-plural "Sessions" label is intentionally generic so the brief race window does not show a misleading state.
+				TAttribute<FText>::CreateSPLambda(RecordingControls, [RecordingControls]() -> FText
+				{
+					const int32 VisibleCount = RecordingControls->GetVisibleSessionCount();
+					if (VisibleCount > 1)
+					{
+						return FText::Format(LOCTEXT("AvailableSessionsLabelWithCount", "Sessions ({0})"), FText::AsNumber(VisibleCount));
+					}
+					return LOCTEXT("AvailableSessionsLabel", "Sessions");
+				}),
+				// Tooltip gains an "{Count} additional sessions available" line when extras are discovered.
+				TAttribute<FText>::CreateSPLambda(RecordingControls, [RecordingControls]() -> FText
+				{
+					const int32 AdditionalCount = FMath::Max(0, RecordingControls->GetVisibleSessionCount() - 1);
+					FText TargetLine;
+					if (const TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo = RecordingControls->GetCurrentSessionInfo())
+					{
+						TargetLine = FText::Format(LOCTEXT("SessionSelectorCurrentTarget", "Target: {0}"), FText::AsCultureInvariant(SessionInfo->SessionName));
+					}
+					else
+					{
+						TargetLine = LOCTEXT("SessionSelectorNoTarget", "No target session selected\nOpen to select a session");
+					}
+					if (AdditionalCount > 0)
+					{
+						const FText AdditionalLine = FText::Format(
+							LOCTEXT("SessionSelectorAdditionalAvailable", "{0} additional {0}|plural(one=session, other=sessions) available - click to select"),
+							AdditionalCount);
+						return FText::Format(LOCTEXT("SessionSelectorTooltipWithExtras", "{0}\n{1}"), TargetLine, AdditionalLine);
+					}
+					return TargetLine;
+				}),
+				Config.TargetSessionIcon,
+				/*bInSimpleComboBox*/ false
+			);
 
+			// Preserve prior behavior: the legacy SComboButton-based selector explicitly set MenuPlacement_AboveAnchor so the dropdown opens above the toolbar.
+			// Slate auto-clamps when there isn't room above (top-anchored toolbars), so this default is correct for both ChaosVD's bottom-docked status bar and RewindDebugger's top header.
+			SessionsEntry.ToolBarData.PlacementOverride = MenuPlacement_AboveAnchor;
+
+			// MakeCustomWidget overrides the inline toolbar rendering only; preserves each consumer's custom widget (ChaosVD's session-name text combo, RewindDebugger's tinted icon).
+			// The wrap-popup path (FToolBarComboButtonBlock::CreateMenuEntry) does not use the custom widget; it uses Label + Icon above for the menu entry.
+			SessionsEntry.MakeCustomWidget = FNewToolMenuCustomWidget::CreateSPLambda(RecordingControls, [RecordingControls](const FToolMenuContext&, const FToolMenuCustomWidgetContext&) -> TSharedRef<SWidget>
+				{
+					return RecordingControls->GenerateTargetSessionSelector();
+				});
+
+			InSection.AddEntry(SessionsEntry);
 			RecordingControls->AddToMenuInternal(InSection);
 		}));
 }

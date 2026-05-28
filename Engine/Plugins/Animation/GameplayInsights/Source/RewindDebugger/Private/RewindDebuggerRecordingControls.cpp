@@ -114,10 +114,18 @@ TSharedPtr<TraceBasedDebuggers::FSessionInfo> FDebuggerRecordingControls::GetLoc
 
 TraceBasedDebuggers::FRecordingControlsConfig FDebuggerRecordingControls::GetControlsConfig() const
 {
+	// Dynamic icon: swap to the "multi" variant when remote / standalone / device sessions are discovered alongside the Local Editor.
+	TAttribute<FSlateIcon> TargetSessionIconAttr = TAttribute<FSlateIcon>::CreateSPLambda(this, [this]() -> FSlateIcon
+	{
+		const FName BrushName = (GetVisibleSessionCount() > 1) ? FName("RewindDebugger.ConnectToSession.Multi") : FName("RewindDebugger.ConnectToSession");
+		return FSlateIcon("RewindDebuggerStyle", BrushName);
+	});
+
 	return {
 		.OptionsMenuName = RecordingOptionsMenuName,
 		.bHasRecordingLabel = false,
 		.SectionInsertPosition = FToolMenuInsert("PlaybackControls", EToolMenuInsertType::After),
+		.TargetSessionIcon = MoveTemp(TargetSessionIconAttr),
 	};
 }
 
@@ -130,37 +138,31 @@ void FDebuggerRecordingControls::AddToMenuInternal(FToolMenuSection& InSection)
 
 TSharedRef<SWidget> FDebuggerRecordingControls::GenerateTargetSessionSelector()
 {
-	return SNew(SComboButton)
-		.MenuPlacement(MenuPlacement_AboveAnchor)
-		.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar").ComboButtonStyle)
-		.OnGetMenuContent(FOnGetContent::CreateSPLambda(this, [this]()
-			{
-				return GenerateTargetSessionDropdown();
-			}))
-		.HasDownArrow(true)
-		.ToolTipText(MakeAttributeSPLambda(this, [this]() -> FText
-			{
-				if (const TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo = GetCurrentSessionInfo())
-				{
-					return FText::Format(LOCTEXT("SessionSelectorCurrentTarget", "Target: {0}"), FText::AsCultureInvariant(SessionInfo->SessionName));
-				}
-				return LOCTEXT("SessionSelectorNoTarget", "No target session selected\nOpen to select a session");
-			}))
-		.ButtonContent()
+	// Returns icon content only - no SComboButton frame, no down arrow.
+	// The host (InitComboButton in AddToMenu) wraps this widget in its own combo button frame with a single down arrow.
+	const FToolBarStyle& SlimToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+	return SNew(SBox)
+		.WidthOverride(SlimToolBarStyle.IconSize.X)
+		.HeightOverride(SlimToolBarStyle.IconSize.Y)
 		[
 			SNew(SImage)
-			.Image(FRewindDebuggerStyle::Get().GetBrush("RewindDebugger.ConnectToSession"))
+			// Brush swaps to the "multi" variant when extra sessions are discovered, matching the InitComboButton's dynamic Icon attribute.
+			.Image(MakeAttributeSPLambda(this, [this]() -> const FSlateBrush*
+				{
+					const FName BrushName = (GetVisibleSessionCount() > 1) ? FName("RewindDebugger.ConnectToSession.Multi") : FName("RewindDebugger.ConnectToSession");
+					return FRewindDebuggerStyle::Get().GetBrush(BrushName);
+				}))
+			// Accent tint when the current target is non-Editor (standalone, game, device).
+			// Independent signal from the brush swap: shape conveys "how many available", color conveys "is the active target remote".
 			.ColorAndOpacity(MakeAttributeSPLambda(this, [this]() -> FSlateColor
 				{
 					if (const TSharedPtr<TraceBasedDebuggers::FSessionInfo> SessionInfo = GetCurrentSessionInfo())
 					{
-						// Accent color only for non-editor targets (standalone, game, device)
 						if (SessionInfo->BuildTargetType != EBuildTargetType::Editor)
 						{
 							return FStyleColors::AccentBlue;
 						}
 					}
-					
 					return FSlateColor::UseStyle();
 				}))
 		];

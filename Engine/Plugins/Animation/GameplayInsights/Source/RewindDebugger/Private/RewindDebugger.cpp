@@ -1810,7 +1810,7 @@ void FRewindDebugger::RegisterToolBar()
 					return UToolMenus::Get()->GenerateWidget(MenuName, Context);
 				})
 			),
-			FText::GetEmpty(),
+			LOCTEXT("PlaybackOptionsLabel", "Playback Speed"),
 			LOCTEXT("PlaybackOptionsTooltip", "Playback options")
 		));
 		PlayBackOptions.StyleNameOverride = FName("RewindDebugger.Toolbar.Primary");

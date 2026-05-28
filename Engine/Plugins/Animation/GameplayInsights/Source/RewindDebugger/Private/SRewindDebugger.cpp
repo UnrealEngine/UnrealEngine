@@ -472,14 +472,14 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.AutoWidth()
+				.HAlign(HAlign_Fill)
+				.FillWidth(1.f)
 				[
 					ToolBar
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)
-				.FillContentWidth(1.f)
+				.AutoWidth()
 				[
 					RightToolBar
 				]

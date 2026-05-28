@@ -44,7 +44,7 @@ void FRewindDebuggerCamera::Initialize()
 		"CameraMode",
 		FUIAction(),
 		FNewToolMenuDelegate::CreateRaw(this, &FRewindDebuggerCamera::MakeCameraModeMenu),
-		TAttribute<FText>(),
+		LOCTEXT("CameraModeLabel", "Camera Mode"),
 		LOCTEXT("CameraModeTooltip", "Choose how the viewport camera behaves during playback"),
 		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.Camera")
 	));

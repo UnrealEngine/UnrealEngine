@@ -43,6 +43,9 @@ struct FRecordingControlsConfig
 
 	/** Insert position of the "RecordingControls" section within the host toolbar. */
 	FToolMenuInsert SectionInsertPosition = FToolMenuInsert();
+
+	/** Icon used by the target-session combo button. TAttribute so consumers can return a different brush based on state (e.g. swap to a "multi-session available" variant). Default leaves the entry icon-less. */
+	TAttribute<FSlateIcon> TargetSessionIcon;
 };
 
 struct FRecordingControls : TSharedFromThis<FRecordingControls>
@@ -91,6 +94,9 @@ protected:
 
 	UE_API virtual TSharedRef<SWidget> GenerateTargetSessionSelector();
 	UE_API TSharedRef<SWidget> GenerateTargetSessionDropdown();
+
+	/** Number of sessions that would appear in the dropdown (post-filter). One when only the Local Editor is present; more when remote / standalone / device sessions have been discovered. */
+	UE_API int32 GetVisibleSessionCount() const;
 
 	virtual FString GetSaveDirPath() const = 0;
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebuggerStyle.h"
 #include "Styling/AppStyle.h"
@@ -15,6 +15,10 @@ TSharedPtr< FRewindDebuggerStyle > FRewindDebuggerStyle::StyleInstance = nullptr
 FRewindDebuggerStyle::FRewindDebuggerStyle() :
     FSlateStyleSet("RewindDebuggerStyle")
 {
+	// Cascade missing styles (notably "Menu", picked up by the wrap-button popup) to FAppStyle.
+	// Without this, FBaseMenuBuilder's hardcoded SetStyle(..., "Menu") at MultiBoxBuilder.cpp:225 finds no match and falls back to default colors.
+	SetParentStyleName(FAppStyle::GetAppStyleSetName());
+
 	const FVector2D Icon24x24(24.0f, 24.0f);
 	const FVector2D Icon20x20(20.0f, 20.0f);
 	const FVector2D Icon16x16(16.0f, 16.0f);
@@ -41,7 +45,8 @@ FRewindDebuggerStyle::FRewindDebuggerStyle() :
 	Set("RewindDebugger.AutoRecord", new IMAGE_BRUSH_SVG("autorecord", Icon20x20));
 
 	// Trace / Analysis
-	Set("RewindDebugger.ConnectToSession", new IMAGE_BRUSH_SVG("Session_20", {20.f, 20.f}));
+	Set("RewindDebugger.ConnectToSession", new IMAGE_BRUSH_SVG("Session_20", Icon20x20));
+	Set("RewindDebugger.ConnectToSession.Multi", new IMAGE_BRUSH_SVG("Session_20_Multi", Icon20x20));
 	Set("RewindDebugger.ClearAnalysis", new CORE_IMAGE_BRUSH_SVG("Slate/Starship/Common/delete-outline", Icon16x16));
 	Set("RewindDebugger.DeleteOldTraces", new CORE_IMAGE_BRUSH_SVG("Slate/Starship/Common/delete-outline", Icon16x16));
 	Set("RewindDebugger.OpenRecordingDirectory", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Starship/Common/BrowseContent", Icon16x16));
