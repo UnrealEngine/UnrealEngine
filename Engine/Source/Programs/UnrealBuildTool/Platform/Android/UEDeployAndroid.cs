@@ -12,6 +12,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -1808,10 +1809,366 @@ LD_HWASAN=1 exec $cmd";
 			}
 		}
 
-		static void FilterStdOutErr(DataReceivedEventArgs e, ILogger Logger)
+		/// <summary>
+		/// Captures Gradle failure context (compiler errors, failing task name, "What went wrong" block,
+		/// suggestions) as stdout/stderr lines stream through <see cref="FilterStdOutErr"/>, then formats
+		/// a human-readable report that gets embedded in the BuildException thrown on non-zero exit. The
+		/// goal is for Horde and any other downstream issue reporter to surface the real cause of the
+		/// failure (file:line, failing task, etc.) instead of just "cmd.exe failed with args ...".
+		/// </summary>
+		private class GradleFailureCapture
+		{
+			private enum Mode
+			{
+				Normal,
+				InCompilerError,
+				InFailureBlock,
+				InWhatWentWrong,
+				InTry,
+				InExceptionTrace
+			}
+
+			// javac / AIDL / Kotlin (javac-style) compile error: "<path>.<ext>:<line>: error: <message>"
+			private static readonly Regex JavacErrorPattern = new Regex(
+				@"^(.+\.(?:java|kt|aidl|kts)):\d+:\s*error:",
+				RegexOptions.Compiled);
+
+			// Kotlin compiler format: "e: file:///path/File.kt:<line>:<col> <message>"
+			private static readonly Regex KotlinErrorPattern = new Regex(
+				@"^e:\s*file://.+\.kt:\d+:\d+\s",
+				RegexOptions.Compiled);
+
+			// Gradle task failure line: "> Task :app:compileDebugJavaWithJavac FAILED"
+			private static readonly Regex TaskFailedPattern = new Regex(
+				@"^>\s+Task\s+(\S+)\s+FAILED\s*$",
+				RegexOptions.Compiled);
+
+			// Maximum number of recent lines kept as a fallback when no specific matcher fired.
+			private const int RollingBackstopCapacity = 200;
+
+			private Mode CurrentMode = Mode.Normal;
+			private readonly List<string> CurrentErrorBlock = new List<string>();
+
+			public string? FailingTaskName { get; private set; }
+			public List<string> WhatWentWrong { get; } = new List<string>();
+			public List<string> TrySuggestions { get; } = new List<string>();
+			public List<string> ExceptionTrace { get; } = new List<string>();
+			public List<List<string>> ErrorBlocks { get; } = new List<List<string>>();
+			public List<string> FailureBlockRaw { get; } = new List<string>();
+			public Queue<string> RollingBackstop { get; } = new Queue<string>();
+
+			public void Process(string Line)
+			{
+				if (RollingBackstop.Count >= RollingBackstopCapacity)
+				{
+					RollingBackstop.Dequeue();
+				}
+				RollingBackstop.Enqueue(Line);
+
+				Advance(Line);
+			}
+
+			private void Advance(string Line)
+			{
+				// Inside the FAILURE: ... BUILD FAILED region, keep a raw copy as a safety net
+				// even if our sub-mode parser doesn't recognize every section.
+				if (CurrentMode == Mode.InFailureBlock
+					|| CurrentMode == Mode.InWhatWentWrong
+					|| CurrentMode == Mode.InTry
+					|| CurrentMode == Mode.InExceptionTrace)
+				{
+					FailureBlockRaw.Add(Line);
+				}
+
+				// Terminal markers always close any in-progress block.
+				if (Line.StartsWith("BUILD FAILED", StringComparison.Ordinal)
+					|| Line.StartsWith("BUILD SUCCESSFUL", StringComparison.Ordinal))
+				{
+					FlushCurrentErrorBlock();
+					CurrentMode = Mode.Normal;
+					return;
+				}
+
+				switch (CurrentMode)
+				{
+					case Mode.Normal:
+						AdvanceNormal(Line);
+						break;
+
+					case Mode.InCompilerError:
+						AdvanceInCompilerError(Line);
+						break;
+
+					case Mode.InFailureBlock:
+						AdvanceInFailureBlock(Line);
+						break;
+
+					case Mode.InWhatWentWrong:
+						AdvanceInWhatWentWrong(Line);
+						break;
+
+					case Mode.InTry:
+						AdvanceInTry(Line);
+						break;
+
+					case Mode.InExceptionTrace:
+						AdvanceInExceptionTrace(Line);
+						break;
+
+					default:
+						break;
+				}
+			}
+
+			private void AdvanceNormal(string Line)
+			{
+				if (JavacErrorPattern.IsMatch(Line) || KotlinErrorPattern.IsMatch(Line))
+				{
+					CurrentMode = Mode.InCompilerError;
+					CurrentErrorBlock.Add(Line);
+					return;
+				}
+
+				Match TaskMatch = TaskFailedPattern.Match(Line);
+				if (TaskMatch.Success)
+				{
+					// Last-wins: if multiple tasks fail in one invocation, take the most recent one
+					// since it is typically the proximate cause reported by Gradle's FAILURE block.
+					FailingTaskName = TaskMatch.Groups[1].Value;
+					return;
+				}
+
+				if (Line.StartsWith("FAILURE:", StringComparison.Ordinal))
+				{
+					CurrentMode = Mode.InFailureBlock;
+					FailureBlockRaw.Add(Line);
+					return;
+				}
+			}
+
+			private void AdvanceInCompilerError(string Line)
+			{
+				// Continuation: empty line, or starts with whitespace (source line, caret, required:/found:/reason:/etc.).
+				if (Line.Length == 0 || Char.IsWhiteSpace(Line[0]))
+				{
+					CurrentErrorBlock.Add(Line);
+					return;
+				}
+
+				// End of block. Flush, then re-process this line in Normal mode; it might be the next
+				// "<path>:N: error:" line (back-to-back error blocks with no separator), a "> Task ... FAILED"
+				// marker, or "FAILURE:" itself.
+				FlushCurrentErrorBlock();
+				CurrentMode = Mode.Normal;
+				Advance(Line);
+			}
+
+			private void AdvanceInFailureBlock(string Line)
+			{
+				if (Line.StartsWith("* What went wrong:", StringComparison.Ordinal))
+				{
+					CurrentMode = Mode.InWhatWentWrong;
+					return;
+				}
+				if (Line.StartsWith("* Try:", StringComparison.Ordinal))
+				{
+					CurrentMode = Mode.InTry;
+					return;
+				}
+				if (Line.StartsWith("* Exception is:", StringComparison.Ordinal))
+				{
+					CurrentMode = Mode.InExceptionTrace;
+					return;
+				}
+				// Other "* Where:" / "* Get more help" sections stay at the FailureBlock level;
+				// FailureBlockRaw already captures them.
+			}
+
+			private void AdvanceInWhatWentWrong(string Line)
+			{
+				if (Line.StartsWith("* ", StringComparison.Ordinal) || Line.StartsWith("BUILD ", StringComparison.Ordinal))
+				{
+					CurrentMode = Mode.InFailureBlock;
+					Advance(Line);
+					return;
+				}
+				WhatWentWrong.Add(Line);
+			}
+
+			private void AdvanceInTry(string Line)
+			{
+				if (Line.StartsWith("* ", StringComparison.Ordinal) || Line.StartsWith("BUILD ", StringComparison.Ordinal))
+				{
+					CurrentMode = Mode.InFailureBlock;
+					Advance(Line);
+					return;
+				}
+				TrySuggestions.Add(Line);
+			}
+
+			private void AdvanceInExceptionTrace(string Line)
+			{
+				if (Line.StartsWith("* ", StringComparison.Ordinal) || Line.StartsWith("BUILD ", StringComparison.Ordinal))
+				{
+					CurrentMode = Mode.InFailureBlock;
+					Advance(Line);
+					return;
+				}
+				ExceptionTrace.Add(Line);
+			}
+
+			private void FlushCurrentErrorBlock()
+			{
+				if (CurrentErrorBlock.Count == 0)
+				{
+					return;
+				}
+
+				// Trim trailing empty lines from the block.
+				while (CurrentErrorBlock.Count > 0 && CurrentErrorBlock[CurrentErrorBlock.Count - 1].Length == 0)
+				{
+					CurrentErrorBlock.RemoveAt(CurrentErrorBlock.Count - 1);
+				}
+
+				if (CurrentErrorBlock.Count > 0)
+				{
+					ErrorBlocks.Add(new List<string>(CurrentErrorBlock));
+				}
+
+				CurrentErrorBlock.Clear();
+			}
+
+			public string BuildPrettyMessage(string WorkingDirectory, string Command, string Params, string? OverrideDesc, int ExitCode)
+			{
+				FlushCurrentErrorBlock();
+
+				StringBuilder Sb = new StringBuilder();
+				string Header = String.IsNullOrEmpty(OverrideDesc) ? "Gradle" : OverrideDesc;
+
+				Sb.AppendLine();
+				Sb.Append(Header);
+				Sb.Append(" failed (exit code ");
+				Sb.Append(ExitCode);
+				Sb.AppendLine(")");
+				Sb.AppendLine();
+
+				Sb.AppendLine("Reproduce:");
+				Sb.Append("  cd \"");
+				Sb.Append(WorkingDirectory);
+				Sb.AppendLine("\"");
+				Sb.Append("  ");
+				Sb.Append(Command);
+				Sb.Append(' ');
+				Sb.AppendLine(Params);
+				Sb.AppendLine();
+
+				if (!String.IsNullOrEmpty(FailingTaskName))
+				{
+					Sb.Append("Failing task: ");
+					Sb.AppendLine(FailingTaskName);
+					Sb.AppendLine();
+				}
+
+				if (WhatWentWrong.Count > 0)
+				{
+					Sb.AppendLine("What went wrong:");
+					foreach (string Line in WhatWentWrong)
+					{
+						Sb.Append("  ");
+						Sb.AppendLine(Line);
+					}
+					Sb.AppendLine();
+				}
+
+				if (ErrorBlocks.Count > 0)
+				{
+					Sb.Append("Compiler errors (");
+					Sb.Append(ErrorBlocks.Count);
+					Sb.AppendLine("):");
+					Sb.AppendLine();
+					foreach (List<string> Block in ErrorBlocks)
+					{
+						foreach (string BlockLine in Block)
+						{
+							Sb.Append("  ");
+							Sb.AppendLine(BlockLine);
+						}
+						Sb.AppendLine();
+					}
+				}
+
+				if (TrySuggestions.Count > 0)
+				{
+					Sb.AppendLine("Gradle suggestion:");
+					foreach (string Line in TrySuggestions)
+					{
+						Sb.Append("  ");
+						Sb.AppendLine(Line);
+					}
+					Sb.AppendLine();
+				}
+
+				if (ExceptionTrace.Count > 0)
+				{
+					Sb.AppendLine("Exception trace:");
+					foreach (string Line in ExceptionTrace)
+					{
+						Sb.Append("  ");
+						Sb.AppendLine(Line);
+					}
+					Sb.AppendLine();
+				}
+
+				bool HasStructuredOutput = ErrorBlocks.Count > 0
+					|| WhatWentWrong.Count > 0
+					|| TrySuggestions.Count > 0
+					|| ExceptionTrace.Count > 0;
+
+				if (!HasStructuredOutput)
+				{
+					if (FailureBlockRaw.Count > 0)
+					{
+						// Gradle emitted a FAILURE: block but our sub-parser didn't recognize any
+						// section inside it (e.g. Gradle changed its output format). Dump it raw so
+						// the human reading the issue still has the proximate cause.
+						Sb.AppendLine("Gradle failure output:");
+						foreach (string Line in FailureBlockRaw)
+						{
+							Sb.Append("  ");
+							Sb.AppendLine(Line);
+						}
+						Sb.AppendLine();
+					}
+					else
+					{
+						// No failure markers at all is likely JVM crash, daemon killed, or an
+						// unrecognized error format. Surface the rolling backstop so the report
+						// is never empty.
+						Sb.Append("Recent output (last ");
+						Sb.Append(RollingBackstop.Count);
+						Sb.AppendLine(" lines):");
+						foreach (string Line in RollingBackstop)
+						{
+							Sb.Append("  ");
+							Sb.AppendLine(Line);
+						}
+						Sb.AppendLine();
+					}
+				}
+
+				return Sb.ToString();
+			}
+		}
+
+		static void FilterStdOutErr(DataReceivedEventArgs e, ILogger Logger, GradleFailureCapture? Capture)
 		{
 			if (e.Data != null)
 			{
+				// Capture for failure analysis regardless of display filtering. A "Skip" CSV rule
+				// hides the line from the live log, but we still want it in the failure report so
+				// licensee-supplied filter rules cannot accidentally mask a real failure.
+				Capture?.Process(e.Data);
+
 				if (ActiveStdOutFilter != null)
 				{
 					foreach (FilterOperation FilterOp in ActiveStdOutFilter)
@@ -1875,10 +2232,12 @@ LD_HWASAN=1 exec $cmd";
 			StartInfo.RedirectStandardOutput = true;
 			StartInfo.RedirectStandardError = true;
 
+			GradleFailureCapture Capture = new GradleFailureCapture();
+
 			Process Proc = new Process();
 			Proc.StartInfo = StartInfo;
-			Proc.OutputDataReceived += (_, e) => FilterStdOutErr(e, Logger);
-			Proc.ErrorDataReceived += (_, e) => FilterStdOutErr(e, Logger);
+			Proc.OutputDataReceived += (_, e) => FilterStdOutErr(e, Logger, Capture);
+			Proc.ErrorDataReceived += (_, e) => FilterStdOutErr(e, Logger, Capture);
 
 			Proc.Start();
 			Proc.BeginOutputReadLine();
@@ -1893,7 +2252,7 @@ LD_HWASAN=1 exec $cmd";
 			// android bat failure
 			if (Proc.ExitCode != 0)
 			{
-				throw new BuildException("{0} failed with args {1}", Command, Params);
+				throw new BuildException(Capture.BuildPrettyMessage(WorkingDirectory, Command, Params, OverrideDesc, Proc.ExitCode));
 			}
 		}
 
