@@ -673,6 +673,252 @@ bool FInputTriggerChordsMultiMappingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A chord trigger must work when the action it references lives in a *different* IMC than
+// the chorded action's own IMC, regardless of which IMC has the higher priority.
+//
+// ReorderMappings() promotes chording mappings ahead of chorded mappings within a single IMC,
+// but across IMCs the merged order in EnhancedActionMappings is purely by IMC priority. When
+// the chording action lives in a lower-priority IMC than the chorded action, the chorded
+// action's mapping is processed first each tick; its chord trigger reads the chording action's
+// TriggerStateTracker before that action has been evaluated this tick, sees ETriggerState::None
+// (the tracker was reset at the end of the previous tick), and the chord never fires even while
+// both keys are held. UEnhancedPlayerInput::FinalizeMappingOrder() runs after all IMCs are
+// merged to stably partition chording-action mappings to the front, fixing this case.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsCrossContextLowerPriorityTest, "Input.Triggers.Chords.CrossContextLowerPriority", BasicTriggerTestFlags)
+
+bool FInputTriggerChordsCrossContextLowerPriorityTest::RunTest(const FString& Parameters)
+{
+	FName ChordingContext = TEXT("ChordingContext");
+	FName ChordedContext = TEXT("ChordedContext");
+	FName ChordingAction = TEXT("ChordingAction");
+	FName ChordedAction = TEXT("ChordedAction");
+
+	FKey ChordingKey = TestKey2;	// Lives in ChordingContext (the lower-priority IMC).
+	FKey ChordedKey = TestKey;		// Lives in ChordedContext (the higher-priority IMC).
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	// ChordingContext holds the chording action and is the LOWER-priority IMC.
+	// ChordedContext holds the chorded action (with the chord trigger) and is HIGHER priority.
+	AND(AnInputContextIsAppliedToAPlayer(Data, ChordingContext, 1));
+	AND(AnInputContextIsAppliedToAPlayer(Data, ChordedContext, 100));
+
+	AND(UInputAction* ChordingActionPtr = AnInputAction(Data, ChordingAction, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ChordedAction, EInputActionValueType::Boolean));
+
+	// Chording action is mapped only in the lower-priority IMC.
+	AND(AnActionIsMappedToAKey(Data, ChordingContext, ChordingAction, ChordingKey));
+
+	// Chorded action is mapped only in the higher-priority IMC with a chord trigger
+	// referencing the chording action (which lives in the other IMC).
+	AND(AnActionIsMappedToAKey(Data, ChordedContext, ChordedAction, ChordedKey));
+
+	UInputTriggerChordAction* ChordTrigger = NewObject<UInputTriggerChordAction>();
+	ChordTrigger->ChordAction = ChordingActionPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordTrigger, ChordedContext, ChordedAction, ChordedKey));
+
+	TRIGGER_SUBTEST("Pressing the chording key alone triggers the chording action but not the chorded one")
+	{
+		WHEN(AKeyIsActuated(Data, ChordingKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ChordingAction));
+		ANDALSO(!PressingKeyTriggersAction(Data, ChordedAction));
+	}
+
+	AKeyIsReleased(Data, ChordingKey);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Pressing the chorded key alone does not trigger the chorded action (chord blocks)")
+	{
+		WHEN(AKeyIsActuated(Data, ChordedKey));
+		AND(InputIsTicked(Data));
+		THEN(!PressingKeyTriggersAction(Data, ChordedAction));
+		ANDALSO(!PressingKeyTriggersAction(Data, ChordingAction));
+	}
+
+	AKeyIsReleased(Data, ChordedKey);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Holding chording key first, then pressing chorded key, triggers the chorded action")
+	{
+		// Establish the chording action as triggered on a prior tick so the chord trigger has
+		// a definitively known "currently triggered" chording state to read this tick.
+		WHEN(AKeyIsActuated(Data, ChordingKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ChordingAction));
+
+		// Now actuate the chorded key while the chording key is still held.
+		WHEN(AKeyIsActuated(Data, ChordedKey));
+		AND(InputIsTicked(Data));
+		// Without FinalizeMappingOrder, ChordedContext is higher priority so its mappings come
+		// first in EnhancedActionMappings; the chord trigger would read the chording action's
+		// TriggerStateTracker before that action has been processed this tick (the tracker was
+		// reset at the end of the previous tick) and the chord would fail to fire. The fix
+		// reorders chording-action mappings to the front so the chord sees an up-to-date state.
+		THEN(PressingKeyTriggersAction(Data, ChordedAction));
+	}
+
+	AKeyIsReleased(Data, ChordedKey);
+	AKeyIsReleased(Data, ChordingKey);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Holding chorded key first, then pressing chording key, triggers the chorded action")
+	{
+		// Reverse press order: chorded key down first, then chording key.
+		WHEN(AKeyIsActuated(Data, ChordedKey));
+		AND(InputIsTicked(Data));
+		THEN(!PressingKeyTriggersAction(Data, ChordedAction));
+
+		WHEN(AKeyIsActuated(Data, ChordingKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ChordedAction));
+	}
+
+	return true;
+}
+
+// Sanity-check companion: the same cross-IMC chord setup but with the chording action's
+// IMC at *higher* priority than the chorded action's IMC. In this ordering the chording
+// action's mapping is naturally processed first each tick (even without FinalizeMappingOrder),
+// so the chord trigger reads an up-to-date TriggerStateTracker and fires correctly.
+//
+// Note: when the chord fires, the chording action's delegate is intentionally suppressed by
+// UE::Input::ShouldOnlyTriggerLastActionInChord (EnhancedPlayerInput.cpp:828-843). So we do
+// NOT assert that the chording action's Triggered event fires on the chord-firing tick.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsCrossContextHigherPriorityTest, "Input.Triggers.Chords.CrossContextHigherPriority", BasicTriggerTestFlags)
+
+bool FInputTriggerChordsCrossContextHigherPriorityTest::RunTest(const FString& Parameters)
+{
+	FName ChordingContext = TEXT("ChordingContext");
+	FName ChordedContext = TEXT("ChordedContext");
+	FName ChordingAction = TEXT("ChordingAction");
+	FName ChordedAction = TEXT("ChordedAction");
+
+	FKey ChordingKey = TestKey2;
+	FKey ChordedKey = TestKey;
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	// ChordingContext is now the *higher*-priority context — the inverse of the bug scenario.
+	AND(AnInputContextIsAppliedToAPlayer(Data, ChordingContext, 100));
+	AND(AnInputContextIsAppliedToAPlayer(Data, ChordedContext, 1));
+
+	AND(UInputAction* ChordingActionPtr = AnInputAction(Data, ChordingAction, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ChordedAction, EInputActionValueType::Boolean));
+
+	AND(AnActionIsMappedToAKey(Data, ChordingContext, ChordingAction, ChordingKey));
+	AND(AnActionIsMappedToAKey(Data, ChordedContext, ChordedAction, ChordedKey));
+
+	UInputTriggerChordAction* ChordTrigger = NewObject<UInputTriggerChordAction>();
+	ChordTrigger->ChordAction = ChordingActionPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordTrigger, ChordedContext, ChordedAction, ChordedKey));
+
+	TRIGGER_SUBTEST("Holding chording key first, then pressing chorded key, triggers the chorded action")
+	{
+		WHEN(AKeyIsActuated(Data, ChordingKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ChordingAction));
+
+		WHEN(AKeyIsActuated(Data, ChordedKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ChordedAction));
+	}
+
+	return true;
+}
+
+// Transitive chord chain within a single IMC: action B's chord references action A, and action C's chord
+// references action B. For B's chord to fire correctly when both A's and B's keys are held, A must be
+// evaluated before B in the per-tick loop. Likewise C must be evaluated after B.
+//
+// Per-IMC ReorderMappings only performs a flat partition (chord-targets first, others second). It does
+// not order chord-targets among themselves, so adding C's chord trigger pulls B into the "chord-targets"
+// bucket alongside A — and B can end up ahead of A in the per-IMC output. B's chord then reads A's
+// TriggerStateTracker before A has been processed this tick, sees None, and B never fires (even though
+// A's own key is held). FinalizeMappingOrder fixes this with a global topological sort over the chord
+// dependency graph captured in DependentChordActions.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsTransitiveChainTest, "Input.Triggers.Chords.TransitiveChain", BasicTriggerTestFlags)
+
+bool FInputTriggerChordsTransitiveChainTest::RunTest(const FString& Parameters)
+{
+	FName Context = TEXT("Context");
+	FName ActionA = TEXT("ActionA");	// Base chord target, no chord trigger of its own.
+	FName ActionB = TEXT("ActionB");	// Chord trigger references ActionA. Also a chord target for ActionC.
+	FName ActionC = TEXT("ActionC");	// Chord trigger references ActionB. Outermost action in the chain.
+
+	FKey KeyA = TestKey;
+	FKey KeyB = TestKey2;
+	FKey KeyC = TestKey3;
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, Context, 1));
+
+	AND(UInputAction* ActionAPtr = AnInputAction(Data, ActionA, EInputActionValueType::Boolean));
+	AND(UInputAction* ActionBPtr = AnInputAction(Data, ActionB, EInputActionValueType::Boolean));
+	AND(AnInputAction(Data, ActionC, EInputActionValueType::Boolean));
+
+	// Map all three actions to distinct keys in the same context. Declaration order is intentional —
+	// ActionA mapped first, then ActionB (which chords on A), then ActionC (which chords on B). Per-IMC
+	// ReorderMappings will pull ActionB and ActionA forward together because both are chord-targets after
+	// ActionC is added; without the topological pass, ActionB can end up before ActionA in the merged list.
+	AND(AnActionIsMappedToAKey(Data, Context, ActionA, KeyA));
+	AND(AnActionIsMappedToAKey(Data, Context, ActionB, KeyB));
+	AND(AnActionIsMappedToAKey(Data, Context, ActionC, KeyC));
+
+	UInputTriggerChordAction* ChordOnA = NewObject<UInputTriggerChordAction>();
+	ChordOnA->ChordAction = ActionAPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordOnA, Context, ActionB, KeyB));
+
+	UInputTriggerChordAction* ChordOnB = NewObject<UInputTriggerChordAction>();
+	ChordOnB->ChordAction = ActionBPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordOnB, Context, ActionC, KeyC));
+
+	TRIGGER_SUBTEST("Pressing KeyA alone triggers only ActionA")
+	{
+		WHEN(AKeyIsActuated(Data, KeyA));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ActionA));
+		ANDALSO(!PressingKeyTriggersAction(Data, ActionB));
+		ANDALSO(!PressingKeyTriggersAction(Data, ActionC));
+	}
+
+	TRIGGER_SUBTEST("Holding KeyA + KeyB triggers ActionB — regression repro for the transitive-chain bug")
+	{
+		// KeyA still held from the previous subtest.
+		WHEN(AKeyIsActuated(Data, KeyB));
+		AND(InputIsTicked(Data));
+		// Before the fix: ActionB's mapping was processed before ActionA's because both ended up in the
+		// chord-target bucket and ActionB appeared first; ActionB's chord then read ActionA's tracker as
+		// None and ActionB never fired. With FinalizeMappingOrder's topological sort, ActionA's mapping is
+		// guaranteed to be processed first and ActionB's chord reads ActionA = Triggered.
+		THEN(PressingKeyTriggersAction(Data, ActionB));
+		ANDALSO(!PressingKeyTriggersAction(Data, ActionC));
+	}
+
+	TRIGGER_SUBTEST("Holding KeyA + KeyB + KeyC triggers ActionC — full chain satisfied")
+	{
+		// KeyA and KeyB still held.
+		WHEN(AKeyIsActuated(Data, KeyC));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ActionC));
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerTouchBooleanReleasedTest, "Input.Triggers.Touch.BooleanReleased", BasicTriggerTestFlags)
 
 bool FInputTriggerTouchBooleanReleasedTest::RunTest(const FString& Parameters)

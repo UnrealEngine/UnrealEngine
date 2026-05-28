@@ -101,11 +101,48 @@ class UEnhancedPlayerInput : public UPlayerInput
 
 public:
 
+	/** Used to keep track of Input Actions that have UInputTriggerChordAction triggers on them. */
+	struct FDependentChordTracker
+	{
+		/** The Input Action that has the UInputTriggerChordAction on it (the chorded action). */
+		TObjectPtr<const UInputAction> SourceAction;
+
+		/** The action that is referenced by the SourceAction's Chord trigger (the chording action). */
+		TObjectPtr<const UInputAction> DependantAction;
+	};
+
 	UE_API UEnhancedPlayerInput();
 
 	//~ Begin UPlayerInput interface
 	UE_API virtual void FlushPressedKeys() override;
 	//~ End UPlayerInput interface
+
+	/**
+	 * Reorder the given UnorderedMappings such that chording mappings > chorded mappings > everything else,
+	 * so that mappings within a single Input Mapping Context are evaluated in the correct order to support chording.
+	 * Populates OutDependentChordActions for use during post-tick chord-suppression of chording-action delegates.
+	 *
+	 * Called once per Input Mapping Context during RebuildControlMappings. Override to customize per-IMC mapping order.
+	 *
+	 * Note: This handles ordering WITHIN a single IMC. Cross-IMC chord ordering is handled by FinalizeMappingOrder
+	 * once all IMCs have been processed.
+	 */
+	UE_API virtual TArray<FEnhancedActionKeyMapping> ReorderMappings(
+		const TArray<FEnhancedActionKeyMapping>& UnorderedMappings,
+		TArray<FDependentChordTracker>& OUT OutDependentChordActions);
+
+	/**
+	 * Called once after all Input Mapping Contexts have been processed and chord blockers injected.
+	 * Override to apply final cross-IMC ordering of EnhancedActionMappings.
+	 *
+	 * Default implementation topologically sorts EnhancedActionMappings using the chord-dependency graph
+	 * in DependentChordActions so that every mapping whose action is read by a UInputTriggerChordAction is
+	 * evaluated before every mapping whose chord trigger reads it. This handles both cross-IMC chords (chord
+	 * trigger and its referenced action in different IMCs) and transitive chains (action C chords on action
+	 * B which chords on action A) in a single pass. Mappings not involved in any chord relationship sort to
+	 * the back; StableSort preserves IMC priority order where the chord constraint doesn't override it.
+	 */
+	UE_API virtual void FinalizeMappingOrder();
 
 	/**
 	* Returns the action instance data for the given input action if there is any. Returns nullptr if the action is not available.
@@ -326,19 +363,9 @@ private:
 	UPROPERTY(Transient)
 	TSet<TObjectPtr<const UInputAction>> LastInjectedActions;
 
-	/** Used to keep track of Input Actions that have UInputTriggerChordAction triggers on them */
-	struct FDependentChordTracker
-	{
-		/** The Input Action that has the UInputTriggerChordAction on it */
-		TObjectPtr<const UInputAction> SourceAction;
-		
-		/** The action that is referenced by the SourceAction's Chord trigger */
-		TObjectPtr<const UInputAction> DependantAction;
-	};
-	
 	/**
 	 * Array of all dependant Input Action's with Chord triggers on them.
-	 * Populated by IEnhancedInputSubsystemInterface::ReorderMappings
+	 * Populated by UEnhancedPlayerInput::ReorderMappings during RebuildControlMappings.
 	 */
 	TArray<FDependentChordTracker> DependentChordActions;
 

@@ -432,16 +432,8 @@ private:
 	UE_API void RemoveForcedInput(FKey Key);
 
 	UE_API void InjectChordBlockers(const TArray<int32>& ChordedMappings);
-	UE_API bool HasTriggerWith(TFunctionRef<bool(const class UInputTrigger*)> TestFn, const TArray<class UInputTrigger*>& Triggers);	
+	UE_API bool HasTriggerWith(TFunctionRef<bool(const class UInputTrigger*)> TestFn, const TArray<class UInputTrigger*>& Triggers);
 
-	/**
-	 * Reorder the given UnordedMappings such that chording mappings > chorded mappings > everything else.
-	 * This is used to ensure mappings within a single context are evaluated in the correct order to support chording.
-	 * Populate the DependentChordActions array with any chorded triggers so that we can detect which ones should be triggered
-	 * later. 
-	 */
-	UE_API TArray<FEnhancedActionKeyMapping> ReorderMappings(const TArray<FEnhancedActionKeyMapping>& UnorderedMappings, TArray<UEnhancedPlayerInput::FDependentChordTracker>& OUT DependentChordActions);
-	
 	/**
 	 * Reapply all control mappings to players pending a rebuild
 	 */

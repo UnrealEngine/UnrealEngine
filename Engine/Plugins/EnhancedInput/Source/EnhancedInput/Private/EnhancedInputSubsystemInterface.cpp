@@ -767,122 +767,6 @@ void IEnhancedInputSubsystemInterface::ValidateTrackedMappingContextsAreUnregist
 }
 
 // TODO: This should be a delegate (along with InjectChordBlockers), moving chording out of the underlying subsystem and enabling implementation of custom mapping handlers.
-/**
- * Reorder the given UnordedMappings such that chording mappings > chorded mappings > everything else.
- * This is used to ensure mappings within a single context are evaluated in the correct order to support chording.
- * Populate the DependentChordActions array with any chorded triggers so that we can detect which ones should be triggered
- * later. 
- */
-TArray<FEnhancedActionKeyMapping> IEnhancedInputSubsystemInterface::ReorderMappings(const TArray<FEnhancedActionKeyMapping>& UnorderedMappings, TArray<UEnhancedPlayerInput::FDependentChordTracker>& OUT DependentChordActions)
-{
-	TSet<const UInputAction*> ChordingActions;
-
-	struct FTriggerEvaluationResults
-	{
-		bool bFoundChordTrigger = false;
-		bool bFoundAlwaysTickTrigger = false;
-	};
-	
-	// Gather all chording actions within a mapping's triggers.
-	auto GatherChordingActions = [&ChordingActions, &DependentChordActions](const FEnhancedActionKeyMapping& Mapping) -> FTriggerEvaluationResults
-	{
-		FTriggerEvaluationResults Res = {};
-		auto EvaluateTriggers = [&Mapping, &ChordingActions, &DependentChordActions, &Res](const TArray<UInputTrigger*>& Triggers)-> FTriggerEvaluationResults
-		{
-			for (const UInputTrigger* Trigger : Triggers)
-			{
-				if (!Trigger)
-				{
-					UE_LOGF(LogEnhancedInput, Error, "Null input trigger detected in mapping to input action '%ls'", *GetNameSafe(Mapping.Action));
-					continue;
-				}
-				
-				if (const UInputTriggerChordAction* ChordTrigger = Cast<const UInputTriggerChordAction>(Trigger))
-				{
-					ChordingActions.Add(ChordTrigger->ChordAction);
-
-					// Keep track of the action itself, and the action it is dependant on
-					DependentChordActions.Emplace(UEnhancedPlayerInput::FDependentChordTracker { Mapping.Action, ChordTrigger->ChordAction });
-					
-					Res.bFoundChordTrigger = true;
-				}
-
-				// Keep track of if this trigger is marked as being "always tick".
-				// This is not a great thing to do but some custom triggers may require always being ticked, so allow it as an option
-				Res.bFoundAlwaysTickTrigger |= Trigger->bShouldAlwaysTick;
-			}
-			return Res;
-		};
-		
-		const FTriggerEvaluationResults MappingResults = EvaluateTriggers(Mapping.Triggers);
-
-		ensureMsgf(Mapping.Action, TEXT("A key mapping has no associated action!"));
-		const FTriggerEvaluationResults ActionResults = EvaluateTriggers(Mapping.Action->Triggers);
-
-		// returned the combined results of each individual keymapping and it's associated input action.
-		return FTriggerEvaluationResults
-		{
-			.bFoundChordTrigger			= (MappingResults.bFoundChordTrigger || ActionResults.bFoundChordTrigger),
-			.bFoundAlwaysTickTrigger	= (MappingResults.bFoundAlwaysTickTrigger || ActionResults.bFoundAlwaysTickTrigger)
-		};
-	};
-
-	// Split chorded mappings (second priority) from all others whilst building a list of chording actions to use for further prioritization.
-	TArray<FEnhancedActionKeyMapping> ChordedMappings;
-	TArray<FEnhancedActionKeyMapping> OtherMappings;
-	OtherMappings.Reserve(UnorderedMappings.Num());		// Mappings will most likely be Other
-	int32 NumEmptyMappings = 0;
-	for (const FEnhancedActionKeyMapping& Mapping : UnorderedMappings)
-	{
-		if (Mapping.Action)
-		{
-			// Evaluate the triggers on each key mapping to check for chords and also "always tick" input triggers.
-			const FTriggerEvaluationResults TriggerEvalResults = GatherChordingActions(Mapping);
-
-			// Determine which array this mapping should be in based on if it has a chord or not
-			TArray<FEnhancedActionKeyMapping>& MappingArray = TriggerEvalResults.bFoundChordTrigger ? ChordedMappings : OtherMappings;
-
-			// flag this new mapping as being always tick as necessary
-			FEnhancedActionKeyMapping& NewlyAddedMapping = MappingArray.Add_GetRef(Mapping);
-			NewlyAddedMapping.bHasAlwaysTickTrigger = TriggerEvalResults.bFoundAlwaysTickTrigger;
-		}
-		else
-		{
-			++NumEmptyMappings;
-			UE_LOGF(LogEnhancedInput, Warning, "A Key Mapping with a blank action has been added! Ignoring the key mapping to '%ls'", *Mapping.Key.ToString());
-		}
-	}
-
-	TArray<FEnhancedActionKeyMapping> OrderedMappings;
-	OrderedMappings.Reserve(UnorderedMappings.Num());
-
-	// Move chording mappings to the front as they need to be evaluated before chord and blocker triggers
-	// TODO: Further ordering of chording mappings may be required should one of them be chorded against another
-	auto ExtractChords = [&OrderedMappings, &ChordingActions](TArray<FEnhancedActionKeyMapping>& Mappings)
-	{
-		for (int32 i = 0; i < Mappings.Num();)
-		{
-			if (ChordingActions.Contains(Mappings[i].Action))
-			{
-				OrderedMappings.Add(Mappings[i]);
-				Mappings.RemoveAtSwap(i);	// TODO: Do we care about reordering underlying mappings?
-			}
-			else
-			{
-				++i;
-			}
-		}
-	};
-	ExtractChords(ChordedMappings);
-	ExtractChords(OtherMappings);
-
-	OrderedMappings.Append(MoveTemp(ChordedMappings));
-	OrderedMappings.Append(MoveTemp(OtherMappings));
-	checkf(OrderedMappings.Num() == UnorderedMappings.Num() - NumEmptyMappings, TEXT("Number of mappings unexpectedly changed during reorder."));
-
-	return OrderedMappings;
-}
-
 void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 {
 	if(MappingRebuildPending == EInputMappingRebuildType::None)
@@ -985,7 +869,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			continue;
 		}
 		
-		TArray<FEnhancedActionKeyMapping> OrderedMappings = ReorderMappings(MappingContext->GetMappingsForProfile(PlayerKeyProfile ? PlayerKeyProfile->GetProfileIdString() : TEXT("")), PlayerInput->DependentChordActions);
+		TArray<FEnhancedActionKeyMapping> OrderedMappings = PlayerInput->ReorderMappings(MappingContext->GetMappingsForProfile(PlayerKeyProfile ? PlayerKeyProfile->GetProfileIdString() : TEXT("")), PlayerInput->DependentChordActions);
 
 		for (FEnhancedActionKeyMapping& Mapping : OrderedMappings)
 		{
@@ -1092,6 +976,13 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 	}
 
 	InjectChordBlockers(ChordedMappings);
+
+	// Final ordering pass: ensure chording-action mappings appear before chorded mappings in the merged
+	// EnhancedActionMappings list, even when they live in different Input Mapping Contexts. The per-IMC
+	// reorder only handles ordering within a single IMC; without this pass, a chord trigger that references
+	// an action in a lower-priority IMC reads the chord action's state before that action has been processed
+	// this tick, sees the post-reset default (None), and the chord never fires.
+	PlayerInput->FinalizeMappingOrder();
 
 	PlayerInput->ForceRebuildingKeyMaps(false);
 

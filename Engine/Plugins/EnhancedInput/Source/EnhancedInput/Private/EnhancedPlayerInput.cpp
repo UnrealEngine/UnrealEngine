@@ -13,6 +13,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
+#include "InputTriggers.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedPlayerInput)
@@ -101,8 +102,244 @@ UEnhancedPlayerInput::UEnhancedPlayerInput()
 
 	const UEnhancedInputDeveloperSettings* Settings = GetDefault<UEnhancedInputDeveloperSettings>();
 	check(Settings);
-	
+
 	CurrentInputMode = Settings->DefaultInputMode;
+}
+
+TArray<FEnhancedActionKeyMapping> UEnhancedPlayerInput::ReorderMappings(
+	const TArray<FEnhancedActionKeyMapping>& UnorderedMappings,
+	TArray<FDependentChordTracker>& OUT OutDependentChordActions)
+{
+	// Reorders the given UnorderedMappings such that chording mappings > chorded mappings > everything else.
+	// Operates on the mappings of a SINGLE Input Mapping Context. Cross-IMC chord ordering is handled by
+	// FinalizeMappingOrder once all IMCs have been processed and merged into EnhancedActionMappings.
+
+	TSet<const UInputAction*> ChordingActions;
+
+	struct FTriggerEvaluationResults
+	{
+		bool bFoundChordTrigger = false;
+		bool bFoundAlwaysTickTrigger = false;
+	};
+
+	// Gather all chording actions referenced by a mapping's triggers (both mapping-level and action-level).
+	auto GatherChordingActions = [&ChordingActions, &OutDependentChordActions](const FEnhancedActionKeyMapping& Mapping) -> FTriggerEvaluationResults
+	{
+		FTriggerEvaluationResults Res = {};
+		auto EvaluateTriggers = [&Mapping, &ChordingActions, &OutDependentChordActions, &Res](const TArray<UInputTrigger*>& Triggers) -> FTriggerEvaluationResults
+		{
+			for (const UInputTrigger* Trigger : Triggers)
+			{
+				if (!Trigger)
+				{
+					UE_LOGF(LogEnhancedInput, Error, "Null input trigger detected in mapping to input action '%ls'", *GetNameSafe(Mapping.Action));
+					continue;
+				}
+
+				if (const UInputTriggerChordAction* ChordTrigger = Cast<const UInputTriggerChordAction>(Trigger))
+				{
+					ChordingActions.Add(ChordTrigger->ChordAction);
+
+					// Keep track of the action itself, and the action it is dependant on.
+					OutDependentChordActions.Emplace(FDependentChordTracker{ Mapping.Action, ChordTrigger->ChordAction });
+
+					Res.bFoundChordTrigger = true;
+				}
+
+				// Keep track of if this trigger is marked as being "always tick".
+				// Custom triggers may require always being ticked, so allow it as an option.
+				Res.bFoundAlwaysTickTrigger |= Trigger->bShouldAlwaysTick;
+			}
+			return Res;
+		};
+
+		const FTriggerEvaluationResults MappingResults = EvaluateTriggers(Mapping.Triggers);
+
+		ensureMsgf(Mapping.Action, TEXT("A key mapping has no associated action!"));
+		const FTriggerEvaluationResults ActionResults = EvaluateTriggers(Mapping.Action->Triggers);
+
+		return FTriggerEvaluationResults
+		{
+			.bFoundChordTrigger      = (MappingResults.bFoundChordTrigger || ActionResults.bFoundChordTrigger),
+			.bFoundAlwaysTickTrigger = (MappingResults.bFoundAlwaysTickTrigger || ActionResults.bFoundAlwaysTickTrigger)
+		};
+	};
+
+	// Split chorded mappings from all others whilst building a list of chording actions to use for further prioritization.
+	TArray<FEnhancedActionKeyMapping> ChordedMappings;
+	TArray<FEnhancedActionKeyMapping> OtherMappings;
+	OtherMappings.Reserve(UnorderedMappings.Num());	// Mappings will most likely be Other.
+	int32 NumEmptyMappings = 0;
+	for (const FEnhancedActionKeyMapping& Mapping : UnorderedMappings)
+	{
+		if (Mapping.Action)
+		{
+			const FTriggerEvaluationResults TriggerEvalResults = GatherChordingActions(Mapping);
+
+			TArray<FEnhancedActionKeyMapping>& MappingArray = TriggerEvalResults.bFoundChordTrigger ? ChordedMappings : OtherMappings;
+
+			FEnhancedActionKeyMapping& NewlyAddedMapping = MappingArray.Add_GetRef(Mapping);
+			NewlyAddedMapping.bHasAlwaysTickTrigger = TriggerEvalResults.bFoundAlwaysTickTrigger;
+		}
+		else
+		{
+			++NumEmptyMappings;
+			UE_LOGF(LogEnhancedInput, Warning, "A Key Mapping with a blank action has been added! Ignoring the key mapping to '%ls'", *Mapping.Key.ToString());
+		}
+	}
+
+	TArray<FEnhancedActionKeyMapping> OrderedMappings;
+	OrderedMappings.Reserve(UnorderedMappings.Num());
+
+	// Move chording mappings to the front as they need to be evaluated before chord and blocker triggers.
+	// This is a coarse single-level partition; transitive chains (action C chords on B which chords on A)
+	// and cross-IMC dependencies are fixed up globally by FinalizeMappingOrder after every IMC is merged.
+	auto ExtractChords = [&OrderedMappings, &ChordingActions](TArray<FEnhancedActionKeyMapping>& Mappings)
+	{
+		for (int32 i = 0; i < Mappings.Num();)
+		{
+			if (ChordingActions.Contains(Mappings[i].Action))
+			{
+				OrderedMappings.Add(Mappings[i]);
+				Mappings.RemoveAtSwap(i);	// TODO: Do we care about reordering underlying mappings?
+			}
+			else
+			{
+				++i;
+			}
+		}
+	};
+	ExtractChords(ChordedMappings);
+	ExtractChords(OtherMappings);
+
+	OrderedMappings.Append(MoveTemp(ChordedMappings));
+	OrderedMappings.Append(MoveTemp(OtherMappings));
+	checkf(OrderedMappings.Num() == UnorderedMappings.Num() - NumEmptyMappings, TEXT("Number of mappings unexpectedly changed during reorder."));
+
+	return OrderedMappings;
+}
+
+void UEnhancedPlayerInput::FinalizeMappingOrder()
+{
+	// Each UInputTriggerChordAction reads the chord-target action's TriggerStateTracker from
+	// FInputActionInstance, which is reset to its post-tick default at the end of every tick. So the chord
+	// target's own mapping must be evaluated *earlier in the per-tick loop* than every mapping whose chord
+	// trigger references it. Two ordering hazards prevent that from happening on its own:
+	//
+	//   1. Cross-IMC: per-IMC ReorderMappings only sorts within a single IMC. Across IMCs the merged list
+	//      is in IMC priority order, so if the chord target lives in a lower-priority IMC than the chorded
+	//      mapping, the chord target is processed too late.
+	//
+	//   2. Transitive chains within an IMC: ReorderMappings partitions mappings into chord-targets and
+	//      everyone else but doesn't sort the chord-targets among themselves by their own dependencies.
+	//      When action B chords on action A and action C chords on action B (and so on), B can end up
+	//      ahead of A in the per-IMC output.
+	//
+	// Both hazards are solved by the same operation: topologically sort EnhancedActionMappings using the
+	// chord-dependency graph captured in DependentChordActions. Each tracker records {Source, Dependant}
+	// where Source's mapping has a chord trigger that reads Dependant's state — so we need Dependant to be
+	// evaluated before Source. We build the graph with edges Dependant → Source, run Kahn's algorithm to
+	// produce a position for each action involved in any chord relationship, give every mapping for that
+	// action that position as a sort key, and assign all non-chord mappings the maximum key so they sort
+	// to the back. StableSort preserves IMC priority anywhere the chord constraint doesn't override it.
+	//
+	// Chord blockers were injected against the pre-sort order onto specific mapping objects; the sort just
+	// reshuffles those objects in the list and the blockers continue to work unchanged.
+
+	if (DependentChordActions.IsEmpty())
+	{
+		return;
+	}
+
+	// Build the adjacency list (Dependant → set of Sources) and the in-degree count per action.
+	TMap<const UInputAction*, TSet<const UInputAction*>> OutgoingEdges;
+	TMap<const UInputAction*, int32> InDegree;
+	for (const FDependentChordTracker& Dep : DependentChordActions)
+	{
+		if (!Dep.SourceAction || !Dep.DependantAction)
+		{
+			continue;
+		}
+
+		InDegree.FindOrAdd(Dep.SourceAction, 0);
+		InDegree.FindOrAdd(Dep.DependantAction, 0);
+
+		// Dedupe edges so duplicate trackers (e.g. action mapped twice with the same chord trigger) only
+		// increment the in-degree once.
+		bool bAlreadyInSet = false;
+		OutgoingEdges.FindOrAdd(Dep.DependantAction).Add(Dep.SourceAction, &bAlreadyInSet);
+		if (!bAlreadyInSet)
+		{
+			++InDegree.FindChecked(Dep.SourceAction);
+		}
+	}
+
+	if (InDegree.IsEmpty())
+	{
+		return;
+	}
+
+	// Kahn's algorithm: start with all nodes that have no incoming edges, peel them off one at a time.
+	TArray<const UInputAction*> Queue;
+	Queue.Reserve(InDegree.Num());
+	for (const TPair<const UInputAction*, int32>& Pair : InDegree)
+	{
+		if (Pair.Value == 0)
+		{
+			Queue.Add(Pair.Key);
+		}
+	}
+
+	TMap<const UInputAction*, int32> TopoPosition;
+	TopoPosition.Reserve(InDegree.Num());
+	int32 NextPosition = 0;
+
+	while (!Queue.IsEmpty())
+	{
+		const UInputAction* Action = Queue.Pop(EAllowShrinking::No);
+		TopoPosition.Add(Action, NextPosition++);
+
+		if (const TSet<const UInputAction*>* Successors = OutgoingEdges.Find(Action))
+		{
+			for (const UInputAction* Successor : *Successors)
+			{
+				if (--InDegree.FindChecked(Successor) == 0)
+				{
+					Queue.Add(Successor);
+				}
+			}
+		}
+	}
+
+	// Any action not assigned a position is part of a cycle. Chord cycles are nonsensical (A waits on B
+	// waits on A) and would prevent any of them from ever firing at runtime; warn and assign them trailing
+	// positions deterministically so the sort still completes.
+	if (TopoPosition.Num() < InDegree.Num())
+	{
+		for (const TPair<const UInputAction*, int32>& Pair : InDegree)
+		{
+			if (!TopoPosition.Contains(Pair.Key))
+			{
+				UE_LOGF(LogEnhancedInput, Warning,
+					"Chord cycle detected involving Input Action '%ls'; chord ordering for cycle members is undefined.",
+					*GetNameSafe(Pair.Key));
+				TopoPosition.Add(Pair.Key, NextPosition++);
+			}
+		}
+	}
+
+	// Mappings whose action plays no role in any chord relationship sort to the back, after every chord
+	// participant. StableSort preserves IMC priority order among them and among any tied positions.
+	const int32 NonChordPosition = NextPosition;
+
+	EnhancedActionMappings.StableSort([&TopoPosition, NonChordPosition](const FEnhancedActionKeyMapping& A, const FEnhancedActionKeyMapping& B)
+	{
+		const int32* PosA = A.Action ? TopoPosition.Find(A.Action) : nullptr;
+		const int32* PosB = B.Action ? TopoPosition.Find(B.Action) : nullptr;
+		const int32 KeyA = PosA ? *PosA : NonChordPosition;
+		const int32 KeyB = PosB ? *PosB : NonChordPosition;
+		return KeyA < KeyB;
+	});
 }
 
 // NOTE: Enum order represents firing priority(lowest to highest) and is important as multiple keys bound to the same action may generate differing trigger event states.
