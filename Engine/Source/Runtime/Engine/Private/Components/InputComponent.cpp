@@ -26,8 +26,6 @@ UInputComponent::UInputComponent( const FObjectInitializer& ObjectInitializer )
 
 void UInputComponent::ConditionalBuildKeyMap(UPlayerInput* PlayerInput)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInputComponent::ConditionalBuildKeyMap);
-	
 	if (!ensure(PlayerInput))
 	{
 		return;
@@ -56,6 +54,10 @@ void UInputComponent::ConditionalBuildKeyMap(UPlayerInput* PlayerInput)
 
 		CachedInfoToPopulate = nullptr;
 	}
+
+	// Only trace the rebuild path. The early-out above runs once per InputComponent
+	// per frame and is a uint32 compare; tracing it adds noise without signal.
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInputComponent::ConditionalBuildKeyMap);
 
 	if (CachedInfoToPopulate == nullptr)
 	{
