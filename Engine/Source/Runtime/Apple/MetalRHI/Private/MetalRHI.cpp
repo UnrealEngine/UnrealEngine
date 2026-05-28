@@ -305,6 +305,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		
 	GSupportsVolumeTextureRendering = Device->SupportsFeature(EMetalFeaturesLayeredRendering);
 	bSupportsPointLights = GSupportsVolumeTextureRendering;
+	GSupportsTimestampRenderQueries = Device->SupportsFeature(EMetalFeaturesStageCounterSampling);
         
 	bool bProjectSupportsMetalMobileSM5 = false;
 	bool bProjectSupportsMetalMobileSM6 = false;
@@ -401,15 +402,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	bool bSupportsD16 = false;
 	
 	GRHIAdapterName = NSStringToFString(MTLDevice->name());
-	
-	GSupportsTimestampRenderQueries = true;
 
 	// At this point this should be valid because we checked it while creating the FMetalDevice
 	check(MTLDevice->supportsFamily(MTL::GPUFamilyApple7));
 	
 	bSupportsPointLights = true;
 	GRHIVendorId = (uint32)EGpuVendorId::Apple;
-	GSupportsTimestampRenderQueries = true;
+	GSupportsTimestampRenderQueries = Device->SupportsFeature(EMetalFeaturesStageCounterSampling);
 	GSupportsParallelOcclusionQueries = true;
 
     bool const bRequestedSM6 = RequestedFeatureLevel == ERHIFeatureLevel::SM6 ||

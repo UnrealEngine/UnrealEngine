@@ -1340,6 +1340,9 @@ void FOpenGLDynamicRHI::Init()
 
 	Profiler.Setup();
 
+	// Profiler validates timing capability, forward this to rest of engine.
+	GSupportsTimestampRenderQueries &= Profiler.bEnabled;
+
 	FHardwareInfo::RegisterHardwareInfo( NAME_RHI, TEXT( "OpenGL" ) );
 
 	FRenderResource::InitPreRHIResources();

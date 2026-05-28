@@ -761,10 +761,12 @@ void FPCGContext::PauseUntilNextFrame()
 #if HAS_GPU_STATS && PCG_PROFILING_ENABLED
 TUniquePtr<TPromise<FPCGGPUTimingData>> FPCGContext::CreateGPUTimingPromise()
 {
-	if (GIsAutomationTesting)
+	// Cases where timing promises won't be fulfilled: during automation tests where frames don't tick, on devices that don't support timestamp queries.
+	if (GIsAutomationTesting || !GSupportsTimestampRenderQueries)
 	{
 		return nullptr;
 	}
+
 #if !WITH_EDITOR
 	if (!PCGProfilingLog::IsEnabled())
 	{

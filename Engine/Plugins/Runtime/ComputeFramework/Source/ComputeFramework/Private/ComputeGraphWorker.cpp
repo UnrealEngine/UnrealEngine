@@ -276,6 +276,12 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 			GraphInvocation.FallbackDelegate.ExecuteIfBound();
 			continue;
 		}
+#if HAS_GPU_STATS
+		else if (!GSupportsTimestampRenderQueries)
+		{
+			GraphInvocation.SendNullKernelTimings();
+		}
+#endif
 
 		// Allocate RDG resources for all the data providers in the graph.
 		FComputeDataProviderRenderProxy::FAllocationData AllocationData { NumKernels, ExternalAccessQueue };
