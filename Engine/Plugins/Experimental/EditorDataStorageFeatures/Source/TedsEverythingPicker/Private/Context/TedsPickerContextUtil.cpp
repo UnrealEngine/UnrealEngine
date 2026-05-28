@@ -89,7 +89,8 @@ namespace UE::Editor::DataStorage::Picker
 			.AllNodeProvider(FinalNode)
 			.Columns(InArgs._Columns)
 			.CellWidgetPurpose(PurposeId)
-			.OnSelectionChanged(InArgs._OnSelectionChanged);
+			.OnSelectionChanged(InArgs._OnSelectionChanged)
+			.GenerateRowToolTip(InArgs._GenerateRowToolTips);
 
 		ReferenceView->ExpandAll();
 		
@@ -203,8 +204,10 @@ namespace UE::Editor::DataStorage::Picker
 
 		TSharedPtr<STedsTableViewer> TypeListView = SNew(STedsTableViewer)
 			.QueryStack(FinalNode)
-			.Columns({ FTypedElementClassTypeInfoColumn::StaticStruct() })
-			.OnSelectionChanged(InArgs._OnSelectionChanged);
+			.Columns(InArgs._Columns)
+			.CellWidgetPurpose(InArgs._CellWidgetPurpose)
+			.OnSelectionChanged(InArgs._OnSelectionChanged)
+			.GenerateRowToolTip(InArgs._GenerateRowToolTips);
 
 		ChildSlot
 			[
