@@ -1419,9 +1419,7 @@ namespace AutomationTool
 							((long)sizePacket[4] << 32) + ((long)sizePacket[5] << 40) + ((long)sizePacket[6] << 48) + ((long)sizePacket[7] << 56);
 					if (Result > 32L * 1024L * 1024L * 1024L)
 					{
-						Logger.LogError("ResultSize: implausible size {Arg0} bytes — protocol error", Result);
-						Result = -1;
-						CloseConnection();
+						Logger.LogError("ResultSize: implausible size {Arg0} bytes — protocol error?\n{StackTrace}", Result, Environment.StackTrace);
 					}
 				}
 			}
@@ -3450,6 +3448,16 @@ namespace AutomationTool
 					finally
 					{
 						ArrayPool<byte>.Shared.Return(buffer);
+					}
+				}
+				else if (ActiveVersion >= ServerVersion_WiFiStable)
+				{
+					long ErrSize = ResultSize();
+					if (ErrSize > 0)
+					{
+						byte[] errBuf = new byte[ErrSize];
+						SocketReceiveExact(true, errBuf, (int)ErrSize);
+						Logger.LogDebug("FileReadString {Path}: {Err}", SourcePath, Encoding.UTF8.GetString(errBuf));
 					}
 				}
 			}
