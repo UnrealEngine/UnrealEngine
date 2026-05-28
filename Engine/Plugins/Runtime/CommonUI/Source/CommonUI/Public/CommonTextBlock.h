@@ -179,7 +179,7 @@ protected:
 	UE_API virtual void OnTextChanged() override;
 	UE_API virtual void OnFontChanged() override;
 
-	/** Mobile font size multiplier. Activated by default on mobile. See CVar Mobile_PreviewFontSize */
+	/** Mobile font size multiplier. Activated by default on mobile. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = "Mobile", meta = (ClampMin = "0.01", ClampMax = "5.0"))
 	float MobileFontSizeMultiplier = 1.0f;
 	

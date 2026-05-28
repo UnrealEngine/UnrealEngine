@@ -77,7 +77,7 @@ private:
 	UE_API void ApplyTextBlockScale() const;
 
 private:
-	/** Mobile font size multiplier. Activated by default on mobile. See CVar Mobile_PreviewFontSize */
+	/** Mobile font size multiplier. Activated by default on mobile. */
 	UPROPERTY(EditAnywhere, Category = "Mobile", meta = (ClampMin = "0.01", ClampMax = "5"))
 	float MobileTextBlockScale = 1.0f;
 	
