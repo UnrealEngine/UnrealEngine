@@ -16,6 +16,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/MemoryReader.h"
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 
@@ -990,6 +991,107 @@ namespace GLTF
 		}
 
 		JsonRoot.Reset();
+	}
+
+	bool FFileReader::ReadFromBuffer(TConstArrayView<uint8> GlbBuffer, const FString& DebugName,
+		bool bInLoadImageData, bool bInLoadMetadata, GLTF::FAsset& OutAsset)
+	{
+		Messages.Empty();
+
+		if (GlbBuffer.IsEmpty())
+		{
+			Messages.Emplace(EMessageSeverity::Error,
+				FText::Format(LOCTEXT("ReadFromBufferEmpty", "ReadFromBuffer: empty GLB buffer for '{0}'"),
+					FText::FromString(DebugName)));
+			return false;
+		}
+
+		// Wrap the buffer in an FArchive so we can reuse the same FBinaryFileReader pipeline as
+		// the file-based ReadFile. FMemoryReaderView does not copy the bytes -- the caller's
+		// buffer must outlive this call.
+		FMemoryReaderView Reader(GlbBuffer);
+		Reader.SetIsLoading(true);
+
+		BinaryReader->SetBuffer(OutAsset.BinData);
+		if (!BinaryReader->ReadFile(Reader))
+		{
+			Messages.Append(BinaryReader->GetLogMessages());
+			return false;
+		}
+
+		// Convert the embedded JSON chunk (UTF-8 bytes) into our FString JsonBuffer, matching
+		// the .glb branch of ReadFile.
+		const TArray<uint8>& JsonChunkBuffer = BinaryReader->GetJsonBuffer();
+		FFileHelper::BufferToString(JsonBuffer, JsonChunkBuffer.GetData(), JsonChunkBuffer.Num());
+
+		TUniquePtr<FArchive> JsonFileReader(new FBufferReader(
+			JsonBuffer.GetCharArray().GetData(),
+			sizeof(FString::ElementType) * JsonBuffer.Len(),
+			false));
+
+		JsonRoot = MakeShareable(new FJsonObject);
+		TSharedRef<TJsonReader<FString::ElementType>> JsonReader =
+			TJsonReader<FString::ElementType>::Create(JsonFileReader.Get());
+		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot))
+		{
+			JsonRoot.Reset();
+			Messages.Emplace(EMessageSeverity::Error,
+				FText::Format(LOCTEXT("ReadFromBufferJsonError", "ReadFromBuffer: problem loading JSON from '{0}'."),
+					FText::FromString(DebugName)));
+			return false;
+		}
+
+		// Check file format version to make sure we can read it.
+		const TSharedPtr<FJsonObject>& AssetInfo = JsonRoot->GetObjectField(TEXT("asset"));
+		if (AssetInfo->HasTypedField<EJson::Number>(TEXT("minVersion")))
+		{
+			const double MinVersion = AssetInfo->GetNumberField(TEXT("minVersion"));
+			if (MinVersion > 2.0)
+			{
+				Messages.Emplace(EMessageSeverity::Error, LOCTEXT("UnsupportedGLTFAssetMinVersionBuffer", "This importer supports glTF version 2.0 (or compatible) assets."));
+				JsonRoot.Reset();
+				return false;
+			}
+			OutAsset.Metadata.Version = MinVersion;
+		}
+		else
+		{
+			const double Version = AssetInfo->GetNumberField(TEXT("version"));
+			if (Version < 2.0)
+			{
+				Messages.Emplace(EMessageSeverity::Error, LOCTEXT("UnsupportedGLTFAssetVersionBuffer", "This importer supports glTF asset version 2.0 or later."));
+				JsonRoot.Reset();
+				return false;
+			}
+			OutAsset.Metadata.Version = Version;
+		}
+
+		if (bInLoadMetadata)
+		{
+			LoadMetadata(OutAsset);
+		}
+
+		// No on-disk resources path: external URIs in the JSON cannot be resolved.
+		// ImportAsset will log errors for any unresolved buffer/image references.
+		// This is expected behavior when parsing from a memory buffer.
+		const FString ResourcesPath;
+		ImportAsset(ResourcesPath, bInLoadImageData, OutAsset);
+
+		OutAsset.Name = DebugName;
+		OutAsset.GenerateNames();
+
+		ResolveConflictingTextures();
+
+		if (OutAsset.ValidationCheck() != FAsset::Valid)
+		{
+			Messages.Emplace(EMessageSeverity::Warning,
+				FText::Format(LOCTEXT("SomeImportedObjectsInvalidBuffer", "For GLTF Asset [{0}] not all imported objects are valid."),
+					FText::FromString(OutAsset.Name)));
+		}
+
+		JsonRoot.Reset();
+
+		return !CheckForErrors();
 	}
 
 	void FFileReader::LoadMetadata(GLTF::FAsset& OutAsset)

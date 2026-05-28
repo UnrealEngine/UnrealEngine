@@ -37,6 +37,23 @@ namespace GLTF
 		 */
 		UE_API void ReadFile(const FString& InFilePath, bool bInLoadImageData, bool bInLoadMetadata, GLTF::FAsset& OutAsset);
 
+		/**
+		 * Parse a binary glTF (GLB) directly from a memory buffer. GLB-only -- the JSON-from-disk
+		 * path is unsupported here. Used by runtime systems that receive the buffer from a
+		 * non-file source.
+		 *
+		 * @param GlbBuffer        Raw GLB bytes (must include the 12-byte header). Must remain
+		 *                         valid for the duration of this call -- the buffer is referenced,
+		 *                         not copied.
+		 * @param DebugName        Logged in error/diagnostic messages; no semantic role.
+		 * @param bInLoadImageData Parity with ReadFile; passes through to internal setup.
+		 * @param bInLoadMetadata  Parity with ReadFile; passes through to internal setup.
+		 * @param OutAsset         Asset data destination.
+		 * @return true on successful parse, false on any error.
+		 */
+		UE_API bool ReadFromBuffer(TConstArrayView<uint8> GlbBuffer, const FString& DebugName,
+			bool bInLoadImageData, bool bInLoadMetadata, GLTF::FAsset& OutAsset);
+
 	private:
 		void LoadMetadata(GLTF::FAsset& Asset);
 		void ImportAsset(const FString& FilePath, bool bInLoadImageData, GLTF::FAsset& Asset);
