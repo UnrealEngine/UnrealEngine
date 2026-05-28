@@ -1246,7 +1246,7 @@ struct FPlainPropsLinkerSandbox
 		return ExportPtr;
 	}
 
-	static bool LoadObject(UObject* Object, FArchive& Ar)
+	static bool LoadObject(UPTRINT, UObject* Object, FArchive& Ar)
 	{
 		if (UseObjectOverride(Object, Ar))
 		{
@@ -1255,22 +1255,26 @@ struct FPlainPropsLinkerSandbox
 		return false;
 	}
 
-	static bool LoadProperties(FStructuredArchive::FSlot& Slot, uint8* Data)
+	static bool LoadProperties(UPTRINT, FArchive* Ar, uint8* Data)
 	{
-		FArchive& Ar = Slot.GetUnderlyingArchive();
-		if (const FObjectExport* ExportPtr = LoadInternal((UObject*)Data, Ar))
+		if (Ar == nullptr || Data == nullptr)
+		{
+			return false;
+		}
+
+		if (const FObjectExport* ExportPtr = LoadInternal((UObject*)Data, *Ar))
 		{
 			// We need to adjust the archive when we override property loading,
 			// and not when completely overriding custom serialize object loading.
 			check(GSerializePropertiesOverride); 
 			check(ExportPtr);
 			#if WITH_EDITOR
-			const int32 Pos = Ar.Tell();
+			const int32 Pos = Ar->Tell();
 			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 			check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
 			const int32 ScriptSerializationSize = ExportPtr->ScriptSerializationEndOffset - ExportPtr->ScriptSerializationStartOffset;
 			check(ScriptSerializationSize >= 0);
-			Ar.Seek(Pos + ScriptSerializationSize);
+			Ar->Seek(Pos + ScriptSerializationSize);
 			#else
 			// todo: SerializedObjectScriptStartOffset does not exist in client builds
 			unimplemented();
@@ -1676,8 +1680,8 @@ struct FScopeLoadTestPackage
 		GLoadFromPackageFileOverride = LoadFromPackageFileFunc;
 	}
 
-	bool (*SerializePropertiesFunc)(FStructuredArchiveSlot&, uint8*) = nullptr;
-	bool (*SerializeObjectFunc)(UObject*, FArchive&) = nullptr;
+	bool (*SerializePropertiesFunc)(UPTRINT, FArchive*, uint8*) = nullptr;
+	bool (*SerializeObjectFunc)(UPTRINT, UObject*, FArchive&) = nullptr;
 	bool (*LoadFromPackageFileFunc)(const FPackagePath&, FArchive*&) = nullptr;
 	bool bPlainProps;
 };

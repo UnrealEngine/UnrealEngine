@@ -2,6 +2,7 @@
 
 #include "PlainPropsUObjectBindingsInternal.h"
 #include "PlainPropsRoundtripTest.h"
+#include "PlainPropsUObjectHooks.h"
 #include "PlainPropsUObjectMetaBindingsInternal.h"
 #include "PlainPropsUObjectRuntime.h"
 #include "PlainPropsUeCoreBindings.h"
@@ -93,6 +94,7 @@ namespace PlainProps::UE
 	
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+void			SetSerializationHooks();
 EBatchType		GetBatchTypeFromCommandLine();
 EBindMode		GetBindModeFromCommandLine();
 
@@ -5245,6 +5247,10 @@ void FPlainPropsUObjectModule::StartupModule()
 
 	InitBatchedProperties(BatchType);
 	GDontBind = GetPropertiesToSkip(BindMode);
+
+#if PP_WITH_ENGINE_HOOKS
+	SetSerializationHooks();
+#endif
 }
 
 void FPlainPropsUObjectModule::ShutdownModule()
