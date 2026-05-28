@@ -3818,6 +3818,13 @@ static FPathTracingDebugRG::FPermutationDomain GetPathTracingDebugRGPermutation(
 	return Out;
 }
 
+template <typename TShaderType>
+static void AddRayGenShader(FGlobalShaderMap* ShaderMap, typename TShaderType::FPermutationDomain PermutationVector, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
+{
+    auto RayGenShader = ShaderMap->GetShader<TShaderType>(PermutationVector);
+    OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+}
+
 void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	check(View.Family != nullptr);
@@ -3826,28 +3833,23 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 	if (ViewFamily.EngineShowFlags.PathTracing
 		&& PathTracing::ShouldCompilePathTracingShadersForProject(ViewFamily.GetShaderPlatform()))
 	{
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ViewFamily.GetShaderPlatform());
 		const int CompactionDepth = CVarPathTracingCompactionDepth.GetValueOnRenderThread();
 
 		if (int DebugMode = GetPathTracingVisualizationMode(); DebugMode >= 0)
 		{
 			{
-				FPathTracingDebugRG::FPermutationDomain PermutationVector = GetPathTracingDebugRGPermutation(View, Scene, true, false, DebugMode);
-				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
-				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+				AddRayGenShader<FPathTracingDebugRG>(ShaderMap, GetPathTracingDebugRGPermutation(View, Scene, true, false, DebugMode), OutRayGenShaders);
 			}
 			if (DebugMode == PATH_TRACER_DEBUG_VIZ_PRIMARY_RAYS)
 			{
 				if (CompactionDepth != 1)
 				{
-					FPathTracingDebugRG::FPermutationDomain PermutationVector = GetPathTracingDebugRGPermutation(View, Scene, false, true, DebugMode);
-					auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
-					OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+                    AddRayGenShader<FPathTracingDebugRG>(ShaderMap, GetPathTracingDebugRGPermutation(View, Scene, false, true, DebugMode), OutRayGenShaders);
 				}
 				if (CompactionDepth > 0)
 				{
-					FPathTracingDebugRG::FPermutationDomain PermutationVector = GetPathTracingDebugRGPermutation(View, Scene, false, false, DebugMode);
-					auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingDebugRG>(PermutationVector);
-					OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+                    AddRayGenShader<FPathTracingDebugRG>(ShaderMap, GetPathTracingDebugRGPermutation(View, Scene, false, false, DebugMode), OutRayGenShaders);
 				}
 			}
 		}
@@ -3857,29 +3859,22 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FViewInfo& View, co
 			// Declare all RayGen shaders that require material closest hit shaders to be bound
 			{
 				// camera ray kernel
-				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, true, false);
-				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
-				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+                AddRayGenShader<FPathTracingRG>(ShaderMap, GetPathTracingRGPermutation(View, Scene, true, false), OutRayGenShaders);
 			}
 			if (CompactionDepth != 1)
 			{
 				// at least one compacted innner bounce
-				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, false, true);
-				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
-				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+                AddRayGenShader<FPathTracingRG>(ShaderMap, GetPathTracingRGPermutation(View, Scene, false, true), OutRayGenShaders);
 			}
 			if (CompactionDepth > 0)
 			{
 				// non-compacted tail handling
-				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(View, Scene, false, false);
-				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
-				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+                AddRayGenShader<FPathTracingRG>(ShaderMap, GetPathTracingRGPermutation(View, Scene, false, false), OutRayGenShaders);
 			}
 			{
 				FPathTracingInitExtinctionCoefficientRG::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FPathTracingInitExtinctionCoefficientRG::FNeedTMinWorkaround>(GPUNeedsTMinWorkaround());
-				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingInitExtinctionCoefficientRG>(PermutationVector);
-				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
+                AddRayGenShader<FPathTracingInitExtinctionCoefficientRG>(ShaderMap, PermutationVector, OutRayGenShaders);
 			}
 		}
 	}
@@ -4209,7 +4204,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 				TShaderMapRef<FPathTracingDebugRG> RayGenShader(View.ShaderMap, PermutationVector);
 				ClearUnusedGraphResources(RayGenShader, PassParameters);
 				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("Path Tracing Visualize [%d/%d] - Bounce %d%s", SampleIndex + 1, SamplesPerPixel, Bounce, bUseCompaction ? "" : "+"),
+					RDG_EVENT_NAME("Path Tracing Visualize [%d/%d] - Bounce %d%s", SampleIndex + 1, SamplesPerPixel, Bounce, bUseCompaction ? TEXT("") : TEXT("+")),
 					PassParameters,
 					ERDGPassFlags::Compute,
 					[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRHICommandList& RHICmdList)
@@ -5061,7 +5056,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							const bool bFlushRenderingCommands = FlushRenderingCommands == 1 || (FlushRenderingCommands == 2 && Bounce == CompactionDepth);
 							const bool bUse1DDispatch = (Config.UseAdaptiveSampling && Config.PathTracingData.Iteration > 0) || Bounce > 0;
 							GraphBuilder.AddPass(
-								RDG_EVENT_NAME("Path Tracer Sample=%d/%d NumLights=%d (Bounce=%d%s%s)", PathTracingState->SampleIndex, MaxSPP, PassParameters->SceneLightCount, PassParameters->FirstBounce, bUseCompaction ? "" : "+", bUseIndirectDispatch && Bounce > 0 ? TEXT(" indirect") : TEXT("")),
+								RDG_EVENT_NAME("Path Tracer Sample=%d/%d NumLights=%d (Bounce=%d%s%s)", PathTracingState->SampleIndex, MaxSPP, PassParameters->SceneLightCount, PassParameters->FirstBounce, bUseCompaction ? TEXT("") : TEXT("+"), bUseIndirectDispatch && Bounce > 0 ? TEXT(" indirect") : TEXT("")),
 								PassParameters,
 								ERDGPassFlags::Compute,
 								[PassParameters, RayGenShader, DispatchSizeX, DispatchSizeYLocal, bUseIndirectDispatch, bUse1DDispatch, GPUIndex, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)

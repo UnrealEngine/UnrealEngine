@@ -162,6 +162,7 @@ struct FPathState
     float DenoiserRoughness;
 	#endif
 	float3 Radiance;
+    uint PackedTextureIndex;
 
 	uint GetFirstScatterType()
 	{
@@ -329,8 +330,9 @@ struct FPathState
 		return Result;
 	}
 
-	void AccumulatePixel(uint2 TextureIndex)
+	void AccumulatePixel()
 	{
+        const uint2 TextureIndex = UnpackUInt2FromUInt(PackedTextureIndex);
 #if CLAMP_PATH_INTENSITY == 0
         // when clamping is off, apply the PreExposure only once just before accumulation
 		Radiance *= View.PreExposure;
@@ -350,9 +352,20 @@ struct FPathState
 #endif
 	}
 
+    void AccumulatePixelRadiance()
+    {
+        const uint2 TextureIndex = UnpackUInt2FromUInt(PackedTextureIndex);
+#if CLAMP_PATH_INTENSITY == 0
+        // when clamping is off, apply the PreExposure only once just before accumulation
+		Radiance *= View.PreExposure;
+#endif
+        RWSceneColor[TextureIndex].xyz += SampleBlendFactor * Radiance.xyz;
+    }
+
 	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	void WriteDepth(uint2 TextureIndex)
+	void WriteDepth()
 	{
+        const uint2 TextureIndex = UnpackUInt2FromUInt(PackedTextureIndex);
 		float OldLinearDepth = SampleIndex > 0 ? RWSceneLinearDepth[TextureIndex] : FLOAT_MAX;
 		float OldDepth = SampleIndex > 0 ? RWSceneDepth[TextureIndex] : 0;
 		RWSceneLinearDepth[TextureIndex] = min(OldLinearDepth, DepthZ);
@@ -705,13 +718,13 @@ float LightContribToSelectionWeight(float3 C)
 bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 {
 	FPackedPathTracingPayload PackedPayload = TraceTransparentRay(PathState, Bounce);
-
+    PathState.AccumulatePixel();
 	if (PackedPayload.IsMiss())
 	{
 		// We didn't hit anything, done
 		return false;
 	}
-
+    PathState.Radiance = 0;
 	const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
 	const float3 WorldNormal = PackedPayload.UnpackWorldNormal();
 	const uint PrimitiveLightingChannelMask = PackedPayload.GetPrimitiveLightingChannelMask();
@@ -1603,15 +1616,15 @@ void StorePathStateData(FPathState PathState, uint Index)
 
 RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 {
-	uint2 DispatchIdx = DispatchRaysIndex().xy;
+	const uint2 DispatchIdx = DispatchRaysIndex().xy;
 	const uint2 DispatchDim = DispatchRaysDimensions().xy;
 
 	ResolvedView = ResolveView();
 
-	uint LinearPixelIndex = DispatchIdx.x + DispatchDim.x * DispatchIdx.y;
+	const uint LinearPixelIndex = DispatchIdx.x + DispatchDim.x * DispatchIdx.y;
 
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	uint2 LaunchIndex = DispatchIdx + View.ViewRectMin.xy;
+	const uint2 LaunchIndex = DispatchIdx + View.ViewRectMin.xy;
 	const float2 AAJitter = 0.5; // trace through pixel center
 	const float2 ViewportUV = (LaunchIndex + AAJitter) * View.BufferSizeAndInvSize.zw;
 	const FRayDesc CameraRay = CreatePrimaryRay(ViewportUV);
@@ -1649,7 +1662,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 	PathState.PathThroughput = 1.0;
 	PathState.SetPathRoughness(0.0);
 	PathState.SetFirstScatterType(PATHTRACER_SCATTER_CAMERA);
-	const uint PathIndex = DispatchIdx.x + 65536 * DispatchIdx.y;
+    PathState.PackedTextureIndex = DispatchIdx.x + 65536 * DispatchIdx.y;
 #else
 
 	// compare to number of active paths from the previous bounce
@@ -1659,7 +1672,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 	}
 	const uint PathIndex = ActivePaths[LinearPixelIndex];
 	FPathState PathState = LoadPathStateData((PathIndex & 65535) + DispatchDim.x * (PathIndex >> 16));
-
+    PathState.PackedTextureIndex = PathIndex;
 #endif
 	if (LinearPixelIndex == 0)
 	{
@@ -1670,11 +1683,10 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
 	const bool KeepGoing = PathTracingDebugCore(PathState, FirstBounce);
-	const uint2 TextureIndex = uint2(PathIndex & 65535, PathIndex >> 16);
 	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 	{
 		// Camera ray must write depth right away because we don't want to have to carry DepthZ in the PackedPathState
-		PathState.WriteDepth(TextureIndex);
+		PathState.WriteDepth();
 	}
 	#endif
 	if (KeepGoing)
@@ -1682,8 +1694,9 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 	    // Add the path to the set of valid paths for the next bounce
 		uint PathStateIndex;
 		InterlockedAdd(NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1)], 1, PathStateIndex);
-		NextActivePaths[PathStateIndex] = PathIndex;
-		StorePathStateData(PathState, (PathIndex & 65535) + DispatchDim.x * (PathIndex >> 16));
+		NextActivePaths[PathStateIndex] = PathState.PackedTextureIndex;
+        const uint2 TextureIndex = UnpackUInt2FromUInt(PathState.PackedTextureIndex);
+		StorePathStateData(PathState, TextureIndex.x + DispatchDim.x * TextureIndex.y);
 	}
 #else // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_TAIL
 	for (int Bounce = FirstBounce; Bounce <= MaxBounces; Bounce++)
@@ -1694,10 +1707,9 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 			break;
 		}
 	}
-	const uint2 TextureIndex = uint2(PathIndex & 65535, PathIndex >> 16);
 #endif
     // Accumulate radiance and denoiser contributions
-    PathState.AccumulatePixel(TextureIndex);
+    PathState.AccumulatePixelRadiance();
 #else
 	FPathTracingResult Result = PathTracingDebugCore(CameraRay, LaunchIndex);
 	// Write to output textures
