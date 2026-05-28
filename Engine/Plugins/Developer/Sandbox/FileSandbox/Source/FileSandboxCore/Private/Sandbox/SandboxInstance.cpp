@@ -9,15 +9,16 @@
 #include "Persist/DiffUtils.h"
 #include "Persist/LogPersistFeedback.h"
 #include "Platform/SandboxPlatformFile.h"
+#include "Revert/RevertUtils.h"
 #include "Types/Manager/SandboxInitArgs.h"
-#include "Types/Sandbox/RevertResult.h"
-#include "Types/SandboxFileChange.h"
 #include "Types/Package/HotReloadPackageArgs.h"
 #include "Types/Package/PurgePackageArgs.h"
+#include "Types/Sandbox/RevertResult.h"
+#include "Types/SandboxFileChange.h"
 #include "UObject/Package.h"
 #include "Utils/AssetUtils.h"
-#include "Utils/MountPointUtils.h"
 #include "Utils/FileChange/FileChange.h"
+#include "Utils/MountPointUtils.h"
 #include "Utils/PackageSandboxUtils.h"
 #include "Utils/SandboxDirectoryUtils.h"
 #include "Utils/SandboxFileUtils.h"
@@ -243,11 +244,37 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 FRevertResult FSandboxInstance::RevertSandbox(const FRevertArgs& InArgs)
 {
 	FRevertResult Result;
+	
+#if WITH_EDITOR
+	const auto[AddedFiles, DeletedOrEdited] = ComputeRevertedItems(InArgs.FilesToRevert, ManifestContent);
+	const bool bRevertedAddedFiles = !AddedFiles.IsEmpty(); 
+	if (bRevertedAddedFiles)
+	{
+		// We'll trigger a proper delete of the assets in order to clean up references (e.g. user reverting creation of Blueprint placed in Level).
+		constexpr bool bShowConfirmation = false;
+		DeleteAssets(AddedFiles, bShowConfirmation);
+	}
+	
+	const bool bRevertedDeletedOrEdited = !DeletedOrEdited.IsEmpty();
+	if (bRevertedDeletedOrEdited)
+	{
+		PlatformFile->RevertSandbox(
+		DeletedOrEdited, Result.PackagesPendingHotReload, Result.PackagesPendingPurge, 
+		[this](const FFileChange& Change) { Private::RemoveRevertedFileChangeFromManifest(ManifestContent, Change);}
+		);
+	}
+	
+	if (bRevertedAddedFiles || bRevertedDeletedOrEdited)
+	{
+		SaveManifest();
+	}
+#else
 	PlatformFile->RevertSandbox(
 		InArgs.FilesToRevert, Result.PackagesPendingHotReload, Result.PackagesPendingPurge, 
 		[this](const FFileChange& Change) { Private::RemoveRevertedFileChangeFromManifest(ManifestContent, Change);}
 		);
 	SaveManifest();
+#endif
 	
 	// Discarding has removed all file states, so inform anyone that cares about it.
 	OnSandboxedFilesChangedDelegate.Broadcast();
