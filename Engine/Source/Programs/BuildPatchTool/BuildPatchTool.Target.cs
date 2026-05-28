@@ -28,7 +28,9 @@ public class BuildPatchToolTarget : TargetRules
 		bWithServerCode = false;
 		// Disable AutomationTests for Shipping configuration
 		bForceDisableAutomationTests = (Target.Configuration == UnrealTargetConfiguration.Shipping);
-		bCompileAgainstApplicationCore = !bForceDisableAutomationTests; // Needs only for AutomationTests
+		// Debug forces smoke tests (-bForceSmokeTests), which require explicit CoreUObject initialization
+		bCompileAgainstCoreUObject = !bForceDisableAutomationTests && (Target.Configuration == UnrealTargetConfiguration.Debug);
+		bCompileAgainstApplicationCore = !bForceDisableAutomationTests;
 
 		GlobalDefinitions.Add("DISABLE_CWD_CHANGES=1");
 		GlobalDefinitions.Add("UE_DONT_USE_DEFAULT_OUTPUT_DEVICES=1");
