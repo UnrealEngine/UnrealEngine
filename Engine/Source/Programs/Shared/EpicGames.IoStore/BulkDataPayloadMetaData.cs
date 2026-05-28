@@ -22,17 +22,17 @@ namespace EpicGames.IoStore
 		}
 
 		// Basic payload meta data
-		private IoChunkId ChunkId;
+		public IoChunkId ChunkId { get; }
 
-		private long Offset = 0;
+		public long Offset { get; } = 0;
 
-		private long DuplicateOffset = 0;
+		public long DuplicateOffset { get; } = 0;
 
-		private long Size = 0;
+		public long Size { get; } = 0;
 
-		private BulkDataFlags Flags = BulkDataFlags.None;
+		public BulkDataFlags Flags { get; } = BulkDataFlags.None;
 
 		// Additional meta data
-		private string OwningClass;
+		public string OwningClass { get; }  = "";
 	}
 }

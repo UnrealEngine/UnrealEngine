@@ -5,7 +5,8 @@ using System;
 namespace EpicGames.IoStore
 {
 	[Flags]
-	enum BulkDataFlags : uint
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "Interop: Match the original cpp enum")]
+	public enum BulkDataFlags : uint
 	{
 		None							= 0,
 		PayloadAtEndOfFile				= 1u << 0,
@@ -14,7 +15,7 @@ namespace EpicGames.IoStore
 		SingleUse						= 1u << 3,
 		ForceInlinePayload				= 1u << 6,
 		PayloadInSeparateFile			= 1u << 8,
-		Force_NOT_InlinePayload			= 1u << 10,
+		ForceNOTInlinePayload			= 1u << 10,
 		OptionalPayload					= 1u << 11,
 		MemoryMappedPayload				= 1u << 12,
 		Size64Bit						= 1u << 13,

@@ -8,6 +8,7 @@ using System.Linq;
 
 namespace EpicGames.IoStore
 {
+	[SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "Interop: Match the original cpp enum")]
 	public enum IoChunkType : byte
 	{
 		Invalid					= 0,
@@ -120,11 +121,11 @@ namespace EpicGames.IoStore
 		}
 
 		/// <summary>
-		/// Returns the chunk ID as a 24-character lowercase hexadecimal string.
+		/// Returns the chunk ID as a 24-character uppercase hexadecimal string.
 		/// </summary>
 		public override string ToString()
 		{
-			return Data != null ? Convert.ToHexString(Data).ToLowerInvariant() : new string('0', 24);
+			return Data != null ? Convert.ToHexString(Data).ToUpperInvariant() : new string('0', 24);
 		}
 
 		public BulkDataIoChunkId AsBulkDataIoChunkId => new BulkDataIoChunkId(PackageId, MultiOutputIndexEnabled, BulkDataCookedIndex, IoChunkType);
@@ -136,8 +137,7 @@ namespace EpicGames.IoStore
 				? new PackageId(BitConverter.ToUInt64(Data, 0))
 				: new PackageId();
 
-		private bool MultiOutputIndexEnabled =>
-			IsValid() ? (Data[9] & 0x01) != 0 : false;
+		private bool MultiOutputIndexEnabled => IsValid() && (Data[9] & 0x01) != 0;
 
 		private BulkDataCookedIndex BulkDataCookedIndex =>
 			IsValid()
@@ -149,6 +149,6 @@ namespace EpicGames.IoStore
 				? (IoChunkType)Data[11]
 				: IoChunkType.Invalid;
 
-		private Byte[]? Data;
+		private readonly Byte[]? Data;
 	}
 }
