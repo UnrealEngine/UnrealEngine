@@ -14,7 +14,7 @@
 
 TAutoConsoleVariable<bool> CVarRigVMCompileFunctionsToCallables(
 	TEXT("RigVM.Compiler.CompileFunctionsToCallables"),
-	false,
+	true,
 	TEXT("Turn functions into callables to save on memory footprint.")
 );
 
