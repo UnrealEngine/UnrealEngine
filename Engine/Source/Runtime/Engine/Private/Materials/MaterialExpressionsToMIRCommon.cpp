@@ -412,11 +412,14 @@ MIR::FValueRef EmitPotentiallyManipulatedTexCoord(MIR::FEmitter& Em, MIR::FValue
 	// ToHLSL emits the wrapped value so that codegen is unaffected.
 	struct FPotentiallyManipulatedTexCoordMarker
 	{
+		// The wrapped value's type.
+		MIR::FType SourceType;
+
 		MIR::FExternInfo GetInfo() const
 		{
 			return {
 				.Name  = TEXTVIEW("PotentiallyManipulatedTexCoord"),
-				.Type  = MIR::FType::MakeFloatVector(2),
+				.Type  = SourceType,
 				.Flags = MIR::EExternFlags::Inline,
 			};
 		}
@@ -430,9 +433,14 @@ MIR::FValueRef EmitPotentiallyManipulatedTexCoord(MIR::FEmitter& Em, MIR::FValue
 		{
 			Printer << TEXTVIEW("($0)");
 		}
+
+		void CopyTo(FPotentiallyManipulatedTexCoordMarker& Other) const
+		{
+			Other.SourceType = SourceType;
+		}
 	};
 
-	return Em.Extern<FPotentiallyManipulatedTexCoordMarker>({}, SourceUV);
+	return Em.Extern<FPotentiallyManipulatedTexCoordMarker>({ SourceUV->Type }, SourceUV);
 }
 
 MIR::FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin LocalOrigin, EPositionIncludedOffsets IncludedOffsets)
