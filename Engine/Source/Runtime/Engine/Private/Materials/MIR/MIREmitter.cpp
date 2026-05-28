@@ -3684,6 +3684,9 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 		return PushedUp;
 	}
 
+	// We need to check that all arguments are double precision before the call to ValidateOperatorAndGetResultType, as that may cast the inputs, changing them.
+	const bool bSubtractOperandsWereBothDouble = (Op == BO_Subtract) && B && A->Type.IsDouble() && B->Type.IsDouble();
+
 	// Validate the operation and retrieve the result type.
 	FType ResultType = ValidateOperatorAndGetResultType(*this, Op, A, B, C);
 	if (ResultType.IsPoison())
@@ -3714,8 +3717,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 	// Subtract has a special case option to automatically truncate when subtracting two double-precision inputs from each other, assuming this is a
 	// transition from double-precision space to relative space, and no longer needs to be double-precision.
-	// We need to check that all arguments are double-precision before the call to ValidateOperatorAndGetResultType, as that may cast the inputs, changing them.
-	if (Op == BO_Subtract && UE::MaterialTranslatorUtils::GetLWCTruncateMode() == 2 && A->Type.IsDouble() && B->Type.IsDouble())
+	if (UE::MaterialTranslatorUtils::GetLWCTruncateMode() == 2 && bSubtractOperandsWereBothDouble)
 	{
 		Result = CastToFloatKind(Result);
 	}
