@@ -40,8 +40,7 @@ static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
 namespace UE::DerivedData
 {
 
-ICacheEx* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ICacheEx* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
-ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner);
 ICacheEx* TryCreateCacheStoreReplay(ICacheEx* InnerCache, ICacheStoreOwner& Owner);
 IVerifyCacheStore* CreateCacheStoreVerify(ICacheEx* InnerCache, bool bPutOnError);
 
@@ -97,7 +96,6 @@ public:
 		Cache = nullptr;
 		Owner = nullptr;
 		VerifyCache = nullptr;
-		MemoryCache = nullptr;
 		ActiveGraphNameOrConfig = GraphNameOrConfig;
 
 		return ParseGraph() && Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store);
@@ -105,9 +103,6 @@ public:
 
 	ICacheEx* DetachCache()
 	{
-		// Async must exist in the graph.
-		Cache = CreateCacheStoreAsync(*Owner, Cache, MemoryCache, /*bDeleteInnerCache*/ true);
-
 		// Create a Verify node when using -DDC-Verify[=Type1[@Rate2][+Type2[@Rate2]...]] or -DDC-VerifyKeys=Key1[+Key2...].
 		if (FString VerifyArg;
 			FParse::Param(FCommandLine::Get(), TEXT("DDC-Verify")) ||
@@ -254,7 +249,7 @@ private:
 	{
 		UE_LOGFMT(LogDerivedDataCache, Verbose, "Parsing cache graph '{Graph}'...", ActiveGraphNameOrConfig);
 
-		Cache = CreateCacheStoreHierarchy(Owner, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
+		Cache = CreateCacheStoreHierarchy(Owner);
 
 		TStringBuilder<256> GraphConfig;
 		if (!TryFindCacheGraphConfig(ActiveGraphNameOrConfig, GraphConfig))
@@ -285,26 +280,10 @@ private:
 		return true;
 	}
 
-	void GetMemoryCache(IMemoryCacheStore*& OutCache)
-	{
-		if (MemoryCache)
-		{
-			OutCache = MemoryCache;
-		}
-		else
-		{
-			// This is unconditionally added to the hierarchy and will be deleted by the hierarchy.
-			check(Owner);
-			CreateMemoryCacheStore(OutCache, TEXT("Memory"), TEXT("-ReadOnly -StopGetStore -NoStats"), *Owner);
-			MemoryCache = OutCache;
-		}
-	}
-
 private:
 	ICacheEx* Cache = nullptr;
 	ICacheStoreOwner* Owner = nullptr;
 	IVerifyCacheStore* VerifyCache = nullptr;
-	IMemoryCacheStore* MemoryCache = nullptr;
 	FString ActiveGraphNameOrConfig;
 };
 

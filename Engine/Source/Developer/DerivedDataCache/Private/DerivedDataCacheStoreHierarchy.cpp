@@ -39,14 +39,14 @@ void GatherDerivedDataCacheResourceStats(TArray<FDerivedDataCacheResourceStat>& 
 namespace UE::DerivedData
 {
 
+void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FCacheStoreHierarchy final : public ICacheEx, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
 public:
-	explicit FCacheStoreHierarchy(
-		ICacheStoreOwner*& OutOwner,
-		TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+	explicit FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryCacheStore** OutMemoryCache = nullptr);
 	~FCacheStoreHierarchy() final;
 
 	// ICacheStoreOwner Interface
@@ -295,13 +295,19 @@ ENUM_CLASS_FLAGS(FCacheStoreHierarchy::ECacheStoreNodeFlags);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FCacheStoreHierarchy::FCacheStoreHierarchy(
-	ICacheStoreOwner*& OutOwner,
-	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
+FCacheStoreHierarchy::FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryCacheStore** OutMemoryCache)
 {
-	// Assign OutOwner before MemoryCache in case the creator depends on the owner.
+	// Assign OutOwner before creating the memory cache because the memory cache adds itself to this owner.
 	OutOwner = this;
-	MemoryCacheCreator(MemoryCache);
+
+	// Create a memory cache used to track in-flight puts. It is the first node added to the hierarchy to ensure
+	// gets query it before any persistent cache stores. This ensures concurrent callers have read-after-write
+	// visibility on puts that have not finished storing to the rest of the hierarchy.
+	CreateMemoryCacheStore(MemoryCache, TEXT("Memory"), TEXT("-LocalOrRemote -ReadOnly -StopGetStore -NoStats"), *this);
+	if (OutMemoryCache)
+	{
+		*OutMemoryCache = MemoryCache;
+	}
 }
 
 FCacheStoreHierarchy::~FCacheStoreHierarchy()
@@ -1156,7 +1162,7 @@ void FCacheStoreHierarchy::TGetBatch<Params>::CompleteRequest(FGetResponse&& Res
 			if (CanStore(GetCombinedPolicy(State.Request.Policy), PutNode.GetCacheFlags()))
 			{
 				FRequestBarrier AsyncBarrier(AsyncOwner);
-				Invoke(Put(), PutNode.Cache, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&){});
+				Invoke(Put(), PutNode.Cache, MakeArrayView(&PutRequest, 1), AsyncOwner, [](auto&&) {});
 			}
 		}
 	}
@@ -1362,7 +1368,18 @@ void FCacheStoreHierarchy::Put(
 	IRequestOwner& Owner,
 	FOnCachePutComplete&& OnComplete)
 {
-	TPutBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner, MoveTemp(OnComplete));
+	if (Owner.IsCanceled())
+	{
+		return CompleteWithStatus(Requests, OnComplete, EStatus::Canceled);
+	}
+
+	MemoryCache->Put(Requests, Owner, [](auto&&) {});
+	TPutBatch<FCacheRecordBatchParams>::Begin(*this, Requests, Owner,
+		[this, OnComplete = MoveTemp(OnComplete)](FCachePutResponse&& Response)
+		{
+			MemoryCache->Delete(Response.Record.GetKey(), Response.Name);
+			OnComplete(MoveTemp(Response));
+		});
 }
 
 void FCacheStoreHierarchy::Get(
@@ -1456,7 +1473,18 @@ void FCacheStoreHierarchy::PutValue(
 	IRequestOwner& Owner,
 	FOnCachePutValueComplete&& OnComplete)
 {
-	TPutBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner, MoveTemp(OnComplete));
+	if (Owner.IsCanceled())
+	{
+		return CompleteWithStatus(Requests, OnComplete, EStatus::Canceled);
+	}
+
+	MemoryCache->PutValue(Requests, Owner, [](auto&&) {});
+	TPutBatch<FCacheValueBatchParams>::Begin(*this, Requests, Owner,
+		[this, OnComplete = MoveTemp(OnComplete)](FCachePutValueResponse&& Response)
+		{
+			MemoryCache->DeleteValue(Response.Key, Response.Name);
+			OnComplete(MoveTemp(Response));
+		});
 }
 
 void FCacheStoreHierarchy::GetValue(
@@ -1737,11 +1765,14 @@ uint64 FCacheStoreHierarchy::MeasureLogicalValueSize(const FValue& Value)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ICacheEx* CreateCacheStoreHierarchy(
-	ICacheStoreOwner*& OutOwner,
-	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
+ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner)
 {
-	return new FCacheStoreHierarchy(OutOwner, MemoryCacheCreator);
+	return new FCacheStoreHierarchy(OutOwner);
+}
+
+ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryCacheStore*& OutMemoryCache)
+{
+	return new FCacheStoreHierarchy(OutOwner, &OutMemoryCache);
 }
 
 } // UE::DerivedData

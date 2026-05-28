@@ -140,6 +140,10 @@ FMemoryCacheStore::FMemoryCacheStore(
 	MaxCacheSize = SignedMaxCacheSize < 0 ? 0 : SignedMaxCacheSize * 1024 * 1024;
 
 	ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
+	if (FParse::Param(InConfig, TEXT("LocalOrRemote")))
+	{
+		Flags |= ECacheStoreFlags::Remote;
+	}
 	if (!FParse::Param(InConfig, TEXT("ReadOnly")))
 	{
 		Flags |= ECacheStoreFlags::Store;
@@ -149,6 +153,7 @@ FMemoryCacheStore::FMemoryCacheStore(
 		Flags |= ECacheStoreFlags::StopGetStore;
 	}
 	StoreIndex = StoreOwner.Add(Name, this, Flags);
+
 	if (!FParse::Param(InConfig, TEXT("NoStats")))
 	{
 		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
