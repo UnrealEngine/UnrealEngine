@@ -29,6 +29,8 @@ public:
 
 	UAFSTATETREE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 	UAFSTATETREE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+	UAFSTATETREE_API void BlendTo(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* NodeDesc,
+						 const FUAFTransitionDesc* TransitionBlend);
 
 	UAFSTATETREE_API void BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionDesc* TransitionBlend = nullptr);
 

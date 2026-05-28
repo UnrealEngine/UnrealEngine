@@ -11,8 +11,7 @@
 #include "Traits/SequencePlayerTraitData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#include "UAF/AnimNodeCore/UAFAnimNode.h"
-#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeGraphInstanceTask"
 
@@ -176,6 +175,12 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 {
 	FUAFStateTreeContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	
+	// if NodeDesc is set, then it has priority.  note: StartAnimation will fail when running in a Traits context, and we will fall back to AssetData
+	if (NodeDesc.IsValid() && ExecContext.StartAnimation(NodeDesc.Get().GetPtr(), TransitionDesc.GetPtr()))
+	{
+		return EStateTreeRunStatus::Running;
+	}
 
 	if (ExecContext.PushAssetOntoBlendStack(InstanceData.AssetData, InstanceData.BlendOptions, InstanceData.BlendProfile))
 	{

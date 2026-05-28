@@ -10,8 +10,14 @@
 #include "Factory/AnimNextFactoryParams.h"
 #include "StructUtils/PropertyBag.h"
 #include "UAF/UAFAssetData.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
 #include "AnimNextStateTreeGraphInstanceTask.generated.h"
+
+namespace UE::UAF
+{
+	struct FUAFTransitionDesc;
+}
 
 struct FUAFStateTreeContext;
 class UUAFBlendProfile;
@@ -118,6 +124,14 @@ struct UAFSTATETREE_API FAnimNextStateTreeGraphInstanceTask : public FAnimNextSt
 	GENERATED_BODY()
 
 	using FInstanceDataType = FAnimNextGraphInstanceTaskInstanceData;
+	
+	// Anim Node to instantiate - Not compatible with Trait Graphs, and will override AssetData if both are present
+	UPROPERTY(EditAnywhere, Category = AnimNode)
+	UE::UAF::FUAFAnimNodeDescEx NodeDesc;
+	
+	// Transition blending data for Anim Node transition - Must be used in combination with NodeDesc
+	UPROPERTY(EditAnywhere, Category = AnimNode)
+	TInstancedStruct<UE::UAF::FUAFTransitionDesc> TransitionDesc; 
 
 	FAnimNextStateTreeGraphInstanceTask();
 	

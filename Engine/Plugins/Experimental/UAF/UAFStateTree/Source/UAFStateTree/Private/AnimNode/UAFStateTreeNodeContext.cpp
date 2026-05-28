@@ -28,6 +28,16 @@ void FUAFStateTreeNodeContext::QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo)
 	}
 }
 
+bool FUAFStateTreeNodeContext::StartAnimation(const FUAFAnimNodeDesc* NodeData, const FUAFTransitionDesc* TransitionData) const
+{
+	if (Context && AnimNode)
+	{
+		AnimNode->BlendTo(*Context, NodeData, TransitionData);
+		return true;
+	}	
+	return false;
+}
+
 bool FUAFStateTreeNodeContext::PushAssetOntoBlendStack(FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments, const UUAFBlendProfile* BlendProfile) const
 {
 	using namespace UE::UAF;

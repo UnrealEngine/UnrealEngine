@@ -207,7 +207,13 @@ void FUAFStateTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceColle
 	FUAFStateTreeNode* That = static_cast<FUAFStateTreeNode*>(This);
 	Collector.AddReferencedObject(That->StateTree);
 }
-
+	
+void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodeDesc* NodeDesc, const FUAFTransitionDesc* TransitionBlend)
+{
+	FUAFAnimNodePtr TargetInstance = NodeDesc->CreateInstance(Context);
+	TransitionTo(Context, TargetInstance,  TransitionBlend);
+}
+	
 void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionDesc* TransitionBlend)
 {
 	FUAFAnimNodePtr TargetInstance = FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(AssetData, Context);

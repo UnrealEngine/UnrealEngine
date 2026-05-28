@@ -6,6 +6,12 @@
 
 #include "UAFStateTreeContext.generated.h"
 
+namespace UE::UAF
+{
+	struct FUAFTransitionDesc;
+	struct FUAFAnimNodeDesc;
+}
+
 struct FAlphaBlendArgs;
 struct FUAFAssetInstance;
 class UUAFBlendProfile;
@@ -25,6 +31,7 @@ struct FUAFStateTreeContext
 	};
 
 	virtual bool PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments, const UUAFBlendProfile* InBlendProfile) const { return false; };
+	virtual bool StartAnimation(const UE::UAF::FUAFAnimNodeDesc* NodeDesc, const UE::UAF::FUAFTransitionDesc* TransitionDesc) const { return false; }
     virtual void QueryPlaybackInfo(FPlaybackInfo& OutPlaybackInfo) const {};
 	virtual FUAFAssetInstance* GetVariablesOwner() const { return nullptr; }
 };
