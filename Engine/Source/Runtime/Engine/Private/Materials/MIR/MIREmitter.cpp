@@ -3151,10 +3151,22 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 	{
 		return FType::MakePoison();
 	}
-	
+
 	// Whether any argument will require to be cast to common type/scalar kind.
 	bool bRequiresArgumentsCommonType = (Signature->ParameterFlags[0] & (OPF_CastToCommonType | OPF_AdaptsToCommonType)) || (Signature->ParameterFlags[1] & (OPF_CastToCommonType | OPF_AdaptsToCommonType)) || (Signature->ParameterFlags[2] & (OPF_CastToCommonType | OPF_AdaptsToCommonType));
 	bool bRequiresArgumentsCommonScalarKind = (Signature->ParameterFlags[0] & OPF_CastToCommonScalarKind) || (Signature->ParameterFlags[1] & OPF_CastToCommonScalarKind) || (Signature->ParameterFlags[2] & OPF_CastToCommonScalarKind);
+
+	// SPECIAL CASE: Compatibility profile: Legacy Min/Max take their result type from the first operand and coerce the second operand to it.
+	// The common type unification below widens operands to the widest type.
+	// Other ops such as Add/Sub/Mul are already consistent with this common path.
+	if (Emitter.IsCompatibilityProfile() && (Op == BO_Min || Op == BO_Max))
+	{
+		Arguments[1] = Emitter.Cast(Arguments[1], Arguments[0]->Type);
+		if (Arguments[1].IsPoison())
+		{
+			return FType::MakePoison();
+		}
+	}
 
 	// SPECIAL CASE:  The select operator is special insofar as its first argument is a boolean, while the second and third can be any primitive type.
 	if (Op == TO_Select)
