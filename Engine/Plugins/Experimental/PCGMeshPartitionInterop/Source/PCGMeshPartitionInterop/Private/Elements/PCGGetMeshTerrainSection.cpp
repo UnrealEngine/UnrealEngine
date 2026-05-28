@@ -14,6 +14,7 @@
 
 #include "MeshPartition.h"
 #include "MeshPartitionCompiledSection.h"
+#include "MeshPartitionStaticMeshComponent.h"
 
 #if WITH_EDITOR
 #include "PCGMeshPartitionInteropModule.h"
@@ -117,9 +118,25 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 		// Runtime path: enumerate ACompiledSection actors directly.
 		ActorSelector.ActorSelectionClass = ACompiledSection::StaticClass();
 
-		auto BoundsCheck = [&InputBounds](const AActor* Actor) -> bool
+		// Only mesh components contribute to scattering.
+		auto GetMeshComponentBounds = [](const ACompiledSection* CompiledSection) -> FBox
 		{
-			const FBox Bounds = Actor ? Actor->GetComponentsBoundingBox(/*bNonColliding=*/ true) : FBox(EForceInit::ForceInit);
+			FBox Bounds(ForceInit);
+
+			if (CompiledSection)
+			{
+				for (const UMeshPartitionStaticMeshComponent* MeshComponent : CompiledSection->GetMeshComponents())
+				{
+					Bounds += MeshComponent->Bounds.GetBox();
+				}
+			}
+
+			return Bounds;
+		};
+
+		auto BoundsCheck = [&InputBounds, &GetMeshComponentBounds](const AActor* Actor) -> bool
+		{
+			const FBox Bounds = GetMeshComponentBounds(Cast<ACompiledSection>(Actor));
 			return Bounds.IsValid && InputBounds.Overlap(Bounds).GetVolume() > UE_KINDA_SMALL_NUMBER;
 		};
 
@@ -135,7 +152,7 @@ bool FPCGGetMeshTerrainSectionElement::ExecuteInternal(FPCGContext* InContext) c
 					continue;
 				}
 
-				const FBox Bounds = CompiledSection->GetComponentsBoundingBox(/*bNonColliding=*/ true);
+				const FBox Bounds = GetMeshComponentBounds(CompiledSection);
 				const double OverlapVolume = Bounds.IsValid ? InputBounds.Overlap(Bounds).GetVolume() : 0.0;
 				ConsiderSection(CompiledSection, OverlapVolume);
 			}
