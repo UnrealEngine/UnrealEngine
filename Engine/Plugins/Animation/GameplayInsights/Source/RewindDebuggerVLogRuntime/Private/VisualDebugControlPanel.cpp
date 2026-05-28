@@ -15,8 +15,10 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "SlateIM.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "Templates/UniquePtr.h"
 #include "Types/SlateEnums.h"
 #include "VisualLogger/VisualLogger.h"
@@ -68,121 +70,149 @@ ELogVerbosity::Type OptionIndexToVerbosity(const int32 Index)
 
 constexpr float CVarLabelColumnWidth = 220.f;
 constexpr float CVarValueColumnWidth = 200.f;
+// Subsection-level indent for rows nested under a DrawSubsectionHeader (which itself sits at 12 px); doubles the header indent so the row hierarchy reads at a glance.
+constexpr float CVarRowSubsectionIndentPx = 24.f;
 
-void DrawCVarBoolRow(const TCHAR* CVarName, const TCHAR* Label)
+// Shared column widths for the VLog tab's bulk-apply arms + category grid. Lifted to namespace scope so DrawBulkApplyArm can reuse them without per-call plumbing.
+constexpr float BulkArmLabelColumnWidth = 80.0f;
+constexpr float BulkVerbosityColumnWidth = 150.0f;
+
+// Two preambles cover ~95% of the inline row cells: vertically-centered auto-size, or fully-centered auto-size (header icons / grid cells).
+inline void LayoutVCenter()
+{
+	SlateIM::AutoSize();
+	SlateIM::VAlign(VAlign_Center);
+}
+
+inline void LayoutCenter()
+{
+	SlateIM::AutoSize();
+	SlateIM::HAlign(HAlign_Center);
+	SlateIM::VAlign(VAlign_Center);
+}
+
+// Inline-code background for the trailing CVar name. Faint fill, no border, zero radius - reads as an identifier token, not a button (border + radius is what signaled "press me" on earlier iterations).
+const FSlateBrush* GetCVarPillBrush()
+{
+	static const FSlateRoundedBoxBrush Brush(FLinearColor(0.47f, 0.57f, 0.71f, 0.13f), /*Radius=*/0.f, FLinearColor::Transparent, /*Outline=*/0.f);
+	return &Brush;
+}
+
+const FTextBlockStyle& GetCVarPillTextStyle()
+{
+	static const FTextBlockStyle Style = []()
+	{
+		FTextBlockStyle Out = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("MonospacedText");
+		Out.SetColorAndOpacity(FLinearColor(0.75f, 0.8f, 0.9f, 1.0f));
+		return Out;
+	}();
+	return Style;
+}
+
+// RAII wrapper around SlateIM::Begin/EndDisabledState. SlateIM's flag is single-bool, not stacked (SlateIMManager.h:bCurrentEnabledState); EndDisabledState unconditionally sets the flag to true, so nested FScopedDisabled instances can only coexist when their conditions are mutually exclusive (only one ever activates per scope nesting).
+struct FScopedDisabled
+{
+	explicit FScopedDisabled(const bool bDisable)
+		: bApplied(bDisable)
+	{
+		if (bApplied)
+		{
+			SlateIM::BeginDisabledState();
+		}
+	}
+	~FScopedDisabled()
+	{
+		if (bApplied)
+		{
+			SlateIM::EndDisabledState();
+		}
+	}
+	FScopedDisabled(const FScopedDisabled&) = delete;
+	FScopedDisabled& operator=(const FScopedDisabled&) = delete;
+private:
+	bool bApplied;
+};
+
+// Shared scaffolding for the three CVar row helpers: Label / value-or-unavailable / CVar-name pill. ValueWidget is invoked only when the CVar resolves, with the live IConsoleVariable in hand.
+// MinValueColumnWidth > 0 reserves a fixed width for the value cell so trailing CVar-name pills align across rows; pass 0 to let the value cell shrink to its widget (preferred when only a few rows share the section).
+template <typename ValueWidgetFunc>
+void DrawCVarRow(const TCHAR* CVarName, const TCHAR* Label, const float LeftIndentPx, const float MinValueColumnWidth, ValueWidgetFunc&& ValueWidget)
 {
 	SlateIM::HAlign(HAlign_Fill);
-	SlateIM::Padding(FMargin(0.f, 2.f));
+	SlateIM::Padding(FMargin(LeftIndentPx, 2.f, 0.f, 0.f));
 	SlateIM::BeginHorizontalStack();
 	{
-		SlateIM::AutoSize();
-		SlateIM::VAlign(VAlign_Center);
+		LayoutVCenter();
 		SlateIM::MinWidth(CVarLabelColumnWidth);
 		SlateIM::Text(Label);
 
 		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls=*/false);
 		if (CVar != nullptr)
 		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::SetToolTip(CVar->GetHelp());
-			bool Value = CVar->GetBool();
-			if (SlateIM::CheckBox(Value))
+			LayoutVCenter();
+			if (MinValueColumnWidth > 0.f)
 			{
-				CVar->Set(Value, ECVF_SetByConsole);
+				SlateIM::MinWidth(MinValueColumnWidth);
 			}
+			SlateIM::SetToolTip(CVar->GetHelp());
+			ValueWidget(*CVar);
 		}
 		else
 		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
+			if (MinValueColumnWidth > 0.f)
+			{
+				SlateIM::MinWidth(MinValueColumnWidth);
+			}
 			SlateIM::Text(TEXT("(unavailable)"));
 		}
 
-		SlateIM::AutoSize();
-		SlateIM::VAlign(VAlign_Center);
+		LayoutVCenter();
 		SlateIM::Padding(FMargin(8.f, 0.f, 0.f, 0.f));
-		SlateIM::Text(CVarName);
+		SlateIM::BeginBorder(GetCVarPillBrush(), {.ContentPadding = FMargin(8.f, 1.f, 8.f, 1.f)});
+		{
+			const FTextBlockStyle& PillStyle = GetCVarPillTextStyle();
+			SlateIM::Text(CVarName, PillStyle.ColorAndOpacity, &PillStyle);
+		}
+		SlateIM::EndBorder();
 	}
 	SlateIM::EndHorizontalStack();
 }
 
-void DrawCVarIntRow(const TCHAR* CVarName, const TCHAR* Label, const TOptional<int32> Min = {}, const TOptional<int32> Max = {})
+inline void DrawCVarBoolRow(const TCHAR* CVarName, const TCHAR* Label, const float LeftIndentPx = 0.f, const float MinValueColumnWidth = CVarValueColumnWidth)
 {
-	SlateIM::HAlign(HAlign_Fill);
-	SlateIM::Padding(FMargin(0.f, 2.f));
-	SlateIM::BeginHorizontalStack();
+	DrawCVarRow(CVarName, Label, LeftIndentPx, MinValueColumnWidth, [](IConsoleVariable& CVar)
 	{
-		SlateIM::AutoSize();
-		SlateIM::VAlign(VAlign_Center);
-		SlateIM::MinWidth(CVarLabelColumnWidth);
-		SlateIM::Text(Label);
-
-		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls=*/false);
-		if (CVar != nullptr)
+		bool Value = CVar.GetBool();
+		if (SlateIM::CheckBox(Value))
 		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::MinWidth(CVarValueColumnWidth);
-			SlateIM::SetToolTip(CVar->GetHelp());
-			int32 Value = CVar->GetInt();
-			if (SlateIM::SpinBox(Value, Min, Max))
-			{
-				CVar->Set(Value, ECVF_SetByConsole);
-			}
+			CVar.Set(Value, ECVF_SetByConsole);
 		}
-		else
-		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Text(TEXT("(unavailable)"));
-		}
-
-		SlateIM::AutoSize();
-		SlateIM::VAlign(VAlign_Center);
-		SlateIM::Padding(FMargin(8.f, 0.f, 0.f, 0.f));
-		SlateIM::Text(CVarName);
-	}
-	SlateIM::EndHorizontalStack();
+	});
 }
 
-void DrawCVarFloatRow(const TCHAR* CVarName, const TCHAR* Label, const TOptional<float> Min = {}, const TOptional<float> Max = {})
+inline void DrawCVarIntRow(const TCHAR* CVarName, const TCHAR* Label, const float LeftIndentPx = 0.f, const TOptional<int32> Min = {}, const TOptional<int32> Max = {}, const float MinValueColumnWidth = CVarValueColumnWidth)
 {
-	SlateIM::HAlign(HAlign_Fill);
-	SlateIM::Padding(FMargin(0.f, 2.f));
-	SlateIM::BeginHorizontalStack();
+	DrawCVarRow(CVarName, Label, LeftIndentPx, MinValueColumnWidth, [&](IConsoleVariable& CVar)
 	{
-		SlateIM::AutoSize();
-		SlateIM::VAlign(VAlign_Center);
-		SlateIM::MinWidth(CVarLabelColumnWidth);
-		SlateIM::Text(Label);
-
-		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, /*bTrackFrequentCalls=*/false);
-		if (CVar != nullptr)
+		int32 Value = CVar.GetInt();
+		if (SlateIM::SpinBox(Value, Min, Max))
 		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::MinWidth(CVarValueColumnWidth);
-			SlateIM::SetToolTip(CVar->GetHelp());
-			float Value = CVar->GetFloat();
-			if (SlateIM::SpinBox(Value, Min, Max))
-			{
-				CVar->Set(Value, ECVF_SetByConsole);
-			}
+			CVar.Set(Value, ECVF_SetByConsole);
 		}
-		else
-		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Text(TEXT("(unavailable)"));
-		}
+	});
+}
 
-		SlateIM::AutoSize();
-		SlateIM::VAlign(VAlign_Center);
-		SlateIM::Padding(FMargin(8.f, 0.f, 0.f, 0.f));
-		SlateIM::Text(CVarName);
-	}
-	SlateIM::EndHorizontalStack();
+inline void DrawCVarFloatRow(const TCHAR* CVarName, const TCHAR* Label, const float LeftIndentPx = 0.f, const TOptional<float> Min = {}, const TOptional<float> Max = {}, const float MinValueColumnWidth = CVarValueColumnWidth)
+{
+	DrawCVarRow(CVarName, Label, LeftIndentPx, MinValueColumnWidth, [&](IConsoleVariable& CVar)
+	{
+		float Value = CVar.GetFloat();
+		if (SlateIM::SpinBox(Value, Min, Max))
+		{
+			CVar.Set(Value, ECVF_SetByConsole);
+		}
+	});
 }
 
 // "NormalFontBold" is in StarshipCoreStyle (runtime); "BoldFont" is editor-only and degrades silently in cooked builds.
@@ -240,6 +270,44 @@ void DrawSectionSeparator()
 	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::Padding(FMargin(0.f, 8.f));
 	SlateIM::Image(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.12f)), FVector2D(1.f, 1.f));
+}
+
+// Bold, small, muted - sits one level below DrawSubsectionHeader so the column header reads as a structural cue, not another section.
+const FTextBlockStyle& GetCVarColumnHeaderStyle()
+{
+	static const FTextBlockStyle Style = []()
+	{
+		FTextBlockStyle Out;
+		FSlateFontInfo BoldFont = FAppStyle::GetFontStyle("NormalFontBold");
+		BoldFont.Size = 9;
+		Out.SetFont(BoldFont);
+		Out.SetColorAndOpacity(FLinearColor(0.55f, 0.6f, 0.7f, 1.0f));
+		return Out;
+	}();
+	return Style;
+}
+
+// Column header row matching the layout used by DrawCVarRow: [Setting] [Value] [Console variable]. Sits at the same indent as the rows below so the three columns line up.
+void DrawCVarColumnHeader(const float LeftIndentPx = 0.f, const float MinValueColumnWidth = CVarValueColumnWidth)
+{
+	const FTextBlockStyle& Style = GetCVarColumnHeaderStyle();
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::Padding(FMargin(LeftIndentPx, 6.f, 0.f, 2.f));
+	SlateIM::BeginHorizontalStack();
+	{
+		LayoutVCenter();
+		SlateIM::MinWidth(CVarLabelColumnWidth);
+		SlateIM::Text(TEXT("Setting"), Style.ColorAndOpacity, &Style);
+
+		LayoutVCenter();
+		SlateIM::MinWidth(MinValueColumnWidth);
+		SlateIM::Text(TEXT("Value"), Style.ColorAndOpacity, &Style);
+
+		LayoutVCenter();
+		SlateIM::Padding(FMargin(8.f, 0.f, 0.f, 0.f));
+		SlateIM::Text(TEXT("Console variable"), Style.ColorAndOpacity, &Style);
+	}
+	SlateIM::EndHorizontalStack();
 }
 
 // Module-scope ownership; panel is constructed at EndOfEngineInit (after Slate is up) and torn down at OnPreExit.
@@ -447,6 +515,75 @@ void FVisualDebugControlPanel::DrawWindow(const float DeltaTime)
 	SlateIM::EndTabGroup();
 }
 
+void FVisualDebugControlPanel::DrawBulkApplyArm(const TCHAR* ArmLabel,
+	const bool bVerbosityActive,
+	int32& BulkVerbosityIndex,
+	const TArray<FString>& VerbosityOptions,
+	const bool bHasFilteredRows,
+	TFunctionRef<void(int32)> ApplyVerbosity,
+	TFunctionRef<void(bool)> SetAll,
+	TFunctionRef<void(bool)> SetAllLabels)
+{
+	using namespace UE::VisualLogger::Private::ControlPanel;
+
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::Padding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
+	SlateIM::BeginHorizontalStack();
+	{
+		LayoutVCenter();
+		SlateIM::MinWidth(BulkArmLabelColumnWidth);
+		SlateIM::Text(ArmLabel);
+
+		// Verbosity combo: gated by the primary toggle; the cap is ignored at runtime when the toggle is off.
+		// The Apply Verbosity button sits OUTSIDE this scope so the button's internal EndDisabledState (SlateIM_Widgets.cpp:362, unconditional flag=true) cannot prematurely clear FScopedDisabled's disabled state; instead the button folds bVerbosityActive into its own .bEnabled gate.
+		{
+			FScopedDisabled DisabledScope(!bVerbosityActive);
+			LayoutVCenter();
+			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
+			SlateIM::MinWidth(BulkVerbosityColumnWidth);
+			// bForceRefresh=false: option list is constant; passing true would discard in-flight clicks (see ComboBox_Impl).
+			SlateIM::ComboBox(VerbosityOptions, BulkVerbosityIndex, false);
+		}
+
+		LayoutVCenter();
+		SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
+		if (SlateIM::Button(TEXT("Apply verbosity"), {.bEnabled = bVerbosityActive && bHasFilteredRows}))
+		{
+			ApplyVerbosity(BulkVerbosityIndex);
+		}
+
+		// Trailing buttons sit outside any FScopedDisabled scope; SlateIM::Button({.bEnabled=false}) wraps with paired Begin/End (SlateIM_Widgets.cpp:317/362) and EndDisabledState unconditionally sets bCurrentEnabledState=true - no outer disabled state exists here for End to corrupt.
+		LayoutVCenter();
+		SlateIM::Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+		if (SlateIM::Button(TEXT("Enable all"), {.bEnabled = bHasFilteredRows}))
+		{
+			SetAll(true);
+		}
+
+		LayoutVCenter();
+		SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
+		if (SlateIM::Button(TEXT("Disable all"), {.bEnabled = bHasFilteredRows}))
+		{
+			SetAll(false);
+		}
+
+		LayoutVCenter();
+		SlateIM::Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+		if (SlateIM::Button(TEXT("Enable labels"), {.bEnabled = bHasFilteredRows}))
+		{
+			SetAllLabels(true);
+		}
+
+		LayoutVCenter();
+		SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
+		if (SlateIM::Button(TEXT("Disable labels"), {.bEnabled = bHasFilteredRows}))
+		{
+			SetAllLabels(false);
+		}
+	}
+	SlateIM::EndHorizontalStack();
+}
+
 void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 {
 	using namespace UE::VisualLogger::Private::ControlPanel;
@@ -456,58 +593,73 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 	{
 		DrawSectionHeader(TEXT("Rendering pipeline"));
 
+		// Both toggles route through the DebugDraw plugin; when UE.DebugDraw.Enabled is 0 the plugin discards every submission so neither toggle has visible effect.
+		IConsoleVariable* DebugDrawEnabledCVar = IConsoleManager::Get().FindConsoleVariable(UE::DebugDraw::CVarNames::Enabled, /*bTrackFrequentCalls=*/false);
+		const bool bDebugDrawEnabled = (DebugDrawEnabledCVar == nullptr) || DebugDrawEnabledCVar->GetBool();
+		const bool bShapeSinkAvailable = IModularFeatures::Get().IsModularFeatureAvailable(IDebugDrawShapeSink::GetModularFeatureName());
+		// Flat single-flag disabled regions (SlateIM Begin/End is not stacked - SlateIMManager.h:bCurrentEnabledState). Both row-gates fold every relevant dependency.
+		const bool bImmediateRowEnabled    = bDebugDrawEnabled;
+		const bool bShaderPipelineEnabled  = bDebugDrawEnabled && bShapeSinkAvailable;
+
 #if UE_DEBUG_RENDERING_ENABLED
 		// Live UE_VLOG_* shapes render during emit when this is on.
 		// CVar lookup with FVisualLogger::SetImmediateRenderEnabled fallback for the no-CVar-registered startup window (atomic-only safety net).
-		SlateIM::HAlign(HAlign_Fill);
-		SlateIM::Padding(FMargin(0.f, 2.f));
-		SlateIM::BeginHorizontalStack();
 		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::MinWidth(CVarLabelColumnWidth);
-			SlateIM::Text(TEXT("Immediate render"));
-
-			bool bImmediateRender = FVisualLogger::IsImmediateRenderEnabled();
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			if (SlateIM::CheckBox(bImmediateRender))
+			FScopedDisabled DisabledScope(!bImmediateRowEnabled);
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::Padding(FMargin(0.f, 2.f));
+			SlateIM::BeginHorizontalStack();
 			{
-				if (IConsoleVariable* ImmediateRenderCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vislog.ImmediateRender")))
-				{
-					ImmediateRenderCVar->Set(bImmediateRender, ECVF_SetByConsole);
-				}
-				else
-				{
-					FVisualLogger::SetImmediateRenderEnabled(bImmediateRender);
-				}
-			}
+				LayoutVCenter();
+				SlateIM::MinWidth(CVarLabelColumnWidth);
+				SlateIM::Text(TEXT("Immediate render"));
 
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(8.f, 0.f, 0.f, 0.f));
-			SlateIM::Text(TEXT("vislog.ImmediateRender"));
+				bool bImmediateRender = FVisualLogger::IsImmediateRenderEnabled();
+				LayoutVCenter();
+				if (SlateIM::CheckBox(bImmediateRender))
+				{
+					if (IConsoleVariable* ImmediateRenderCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("vislog.ImmediateRender")))
+					{
+						ImmediateRenderCVar->Set(bImmediateRender, ECVF_SetByConsole);
+					}
+					else
+					{
+						FVisualLogger::SetImmediateRenderEnabled(bImmediateRender);
+					}
+				}
+
+				LayoutVCenter();
+				SlateIM::Padding(FMargin(8.f, 0.f, 0.f, 0.f));
+				SlateIM::BeginBorder(GetCVarPillBrush(), {.ContentPadding = FMargin(8.f, 1.f, 8.f, 1.f)});
+				{
+					const FTextBlockStyle& PillStyle = GetCVarPillTextStyle();
+					SlateIM::Text(TEXT("vislog.ImmediateRender"), PillStyle.ColorAndOpacity, &PillStyle);
+				}
+				SlateIM::EndBorder();
+			}
+			SlateIM::EndHorizontalStack();
 		}
-		SlateIM::EndHorizontalStack();
 #endif
 
 		// Replay shader pipeline: SVisualLogger UI scrub routes through UE::DebugDraw::* (post-PP) instead of FDebugRenderSceneProxy aggregation.
-		// Disable the row when no IDebugDrawShapeSink is registered so the dependency is visible (the runtime guard in ShaderPipeline::IsEnabled also auto-falls back).
-		const bool bShapeSinkAvailable = IModularFeatures::Get().IsModularFeatureAvailable(IDebugDrawShapeSink::GetModularFeatureName());
-		if (!bShapeSinkAvailable)
+		// Pass MinValueColumnWidth=0 to skip the cross-row pill alignment; this section only has 2 rows so the gap looks worse than the misalignment.
 		{
-			SlateIM::BeginDisabledState();
+			FScopedDisabled DisabledScope(!bShaderPipelineEnabled);
+			DrawCVarBoolRow(TEXT("vislog.UseShaderPipeline"), TEXT("Use shader pipeline (replay)"), /*LeftIndentPx=*/0.f, /*MinValueColumnWidth=*/0.f);
 		}
 
-		DrawCVarBoolRow(TEXT("vislog.UseShaderPipeline"), TEXT("Use shader pipeline (replay)"));
+		// Inline notes outside any disabled wrap so the diagnostic text reads at full brightness.
 		if (!bShapeSinkAvailable)
 		{
-			SlateIM::EndDisabledState();
-
-			// Inline note so the disabled state is self-explanatory; the user otherwise sees a grayed-out toggle with no context.
 			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::Padding(FMargin(CVarLabelColumnWidth, 0.f, 0.f, 2.f));
 			SlateIM::Text(TEXT("(no IDebugDrawShapeSink registered - DebugDraw plugin unavailable)"));
+		}
+		if (!bDebugDrawEnabled)
+		{
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::Padding(FMargin(CVarLabelColumnWidth, 0.f, 0.f, 2.f));
+			SlateIM::Text(TEXT("(UE.DebugDraw.Enabled is off - see the DebugDraw tab)"));
 		}
 	}
 
@@ -550,9 +702,8 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 
 	constexpr float NameColumnWidth = 240.0f;
 	constexpr float OnOffColumnWidth = 40.0f;
-	constexpr float VerbosityColumnWidth = 150.0f;
+	constexpr float VerbosityColumnWidth = BulkVerbosityColumnWidth;  // share namespace value so column header / per-row combo / bulk-apply arm all align.
 	constexpr float LabelColumnWidth = 40.0f;
-	constexpr float ArmLabelColumnWidth = 80.0f;
 	const FVector2D HeaderIconSize(16.0, 16.0);
 	// Header (SImage 16 px) and row (Starship Checkbox: 18 px BackgroundImage + 2 px FCheckBoxStyle::Padding = 20 px) have different intrinsic widths.
 	// Different paddings let both land on the same 40 px slot.
@@ -597,21 +748,18 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 				RefreshFilteredView();
 			}
 
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
 			if (SlateIM::Button(TEXT("Refresh")))
 			{
 				bNeedsSnapshotRefresh = true;
 			}
 
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
 			SlateIM::CheckBox(bAutoRefresh, {.Label = TEXT("Auto-refresh (1s)")});
 
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
 			if (SlateIM::Button(TEXT("Reset all to default")))
 			{
@@ -622,8 +770,7 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 #if WITH_EDITOR
 			// Editor-only deep-links to the project / per-user VLog settings pages.
 			// ISettingsModule is editor-only; the rest of the panel runs in cooked builds too, so this branch must compile out when WITH_EDITOR is 0.
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			SlateIM::Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
 			SlateIM::SetToolTip(TEXT("Open the VisualLogger page in Project Settings (recording-side policy: UVisualLoggerSettings)."));
 			if (SlateIM::Button(TEXT("Project settings")))
@@ -636,8 +783,7 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 				}
 			}
 
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
 			SlateIM::SetToolTip(TEXT("Open the per-user VisualLogger (User) page in Editor Preferences (display-side state: UVisualLoggerUserSettings)."));
 			if (SlateIM::Button(TEXT("User settings")))
@@ -676,8 +822,7 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 		{
 #if UE_DEBUG_RECORDING_ENABLED
 			bool bUseRecordingVerbosityFilter = FVisualLogger::IsUsingVerbosityFilterWhenRecording();
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			SlateIM::Padding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
 			if (SlateIM::CheckBox(bUseRecordingVerbosityFilter, {.Label = TEXT("Use recording verbosity filter")}))
 			{
@@ -688,8 +833,7 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 
 #if UE_DEBUG_RENDERING_ENABLED
 			bool bUseRenderingVerbosityFilter = FVisualLogger::IsUsingVerbosityFilterWhenRendering();
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			if (SlateIM::CheckBox(bUseRenderingVerbosityFilter, {.Label = TEXT("Use rendering verbosity filter")}))
 			{
 				// Persist through UVisualLoggerUserSettings; the setter writes EditorPerProjectUserSettings.ini and mirrors into the runtime atomic.
@@ -705,140 +849,25 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 		DrawSectionHeader(TEXT("Bulk apply (to filtered rows)"));
 
 #if UE_DEBUG_RECORDING_ENABLED
-		SlateIM::HAlign(HAlign_Fill);
-		SlateIM::Padding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
-		SlateIM::BeginHorizontalStack();
-		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::MinWidth(ArmLabelColumnWidth);
-			SlateIM::Text(TEXT("Recording:"));
-
-			// Verbosity combo + Apply: gated by the primary toggle; the cap is ignored at runtime when the toggle is off.
-			if (!bRecordingVerbosityActive)
-			{
-				SlateIM::BeginDisabledState();
-			}
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			SlateIM::MinWidth(VerbosityColumnWidth);
-			// bForceRefresh=false: option list is constant; passing true would discard in-flight clicks (see ComboBox_Impl).
-			SlateIM::ComboBox(VerbosityOptions, BulkRecordingVerbosityIndex, false);
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Apply verbosity"), {.bEnabled = bHasFilteredRows}))
-			{
-				ApplyBulkRecordingVerbosity(BulkRecordingVerbosityIndex);
-			}
-			if (!bRecordingVerbosityActive)
-			{
-				SlateIM::EndDisabledState();
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Enable all"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredShouldRecord(true);
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Disable all"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredShouldRecord(false);
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Enable labels"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredRecordLabel(true);
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Disable labels"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredRecordLabel(false);
-			}
-		}
-		SlateIM::EndHorizontalStack();
+		DrawBulkApplyArm(TEXT("Recording:"),
+			bRecordingVerbosityActive,
+			BulkRecordingVerbosityIndex,
+			VerbosityOptions,
+			bHasFilteredRows,
+			[this](int32 Index)  { ApplyBulkRecordingVerbosity(Index); },
+			[this](bool bValue)  { SetAllFilteredShouldRecord(bValue); },
+			[this](bool bValue)  { SetAllFilteredRecordLabel(bValue); });
 #endif // UE_DEBUG_RECORDING_ENABLED
 
 #if UE_DEBUG_RENDERING_ENABLED
-		SlateIM::HAlign(HAlign_Fill);
-		SlateIM::Padding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
-		SlateIM::BeginHorizontalStack();
-		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::MinWidth(ArmLabelColumnWidth);
-			SlateIM::Text(TEXT("Rendering:"));
-
-			if (!bRenderingVerbosityActive)
-			{
-				SlateIM::BeginDisabledState();
-			}
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			SlateIM::MinWidth(VerbosityColumnWidth);
-			// See the recording-arm comment above for why bForceRefresh is hard-coded to false.
-			SlateIM::ComboBox(VerbosityOptions, BulkRenderingVerbosityIndex, false);
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Apply verbosity"), {.bEnabled = bHasFilteredRows}))
-			{
-				ApplyBulkRenderingVerbosity(BulkRenderingVerbosityIndex);
-			}
-			if (!bRenderingVerbosityActive)
-			{
-				SlateIM::EndDisabledState();
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Enable all"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredShouldRender(true);
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Disable all"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredShouldRender(false);
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Enable labels"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredRenderLabel(true);
-			}
-
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f));
-			if (SlateIM::Button(TEXT("Disable labels"), {.bEnabled = bHasFilteredRows}))
-			{
-				SetAllFilteredRenderLabel(false);
-			}
-		}
-		SlateIM::EndHorizontalStack();
+		DrawBulkApplyArm(TEXT("Rendering:"),
+			bRenderingVerbosityActive,
+			BulkRenderingVerbosityIndex,
+			VerbosityOptions,
+			bHasFilteredRows,
+			[this](int32 Index)  { ApplyBulkRenderingVerbosity(Index); },
+			[this](bool bValue)  { SetAllFilteredShouldRender(bValue); },
+			[this](bool bValue)  { SetAllFilteredRenderLabel(bValue); });
 #endif // UE_DEBUG_RENDERING_ENABLED
 
 		// Pinned column header.
@@ -847,51 +876,38 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 		SlateIM::Padding(FMargin(2.0f, 4.0f));
 		SlateIM::BeginHorizontalStack();
 		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
+			LayoutVCenter();
 			SlateIM::MinWidth(NameColumnWidth);
 			SlateIM::Text(TEXT("Category"));
 
 #if UE_DEBUG_RECORDING_ENABLED
 			constexpr FLinearColor RecordingIconColor(0.85f, 0.20f, 0.20f, 1.0f);
-			SlateIM::AutoSize();
-			SlateIM::HAlign(HAlign_Center);
-			SlateIM::VAlign(VAlign_Center);
+			LayoutCenter();
 			SlateIM::Padding(HeaderOnOffCellPadding);
 			SlateIM::SetToolTip(TEXT("Recording: should record (per-category)"));
 			SlateIM::Image(FName(TEXT("Icons.FilledCircle")), FSlateColor(RecordingIconColor), HeaderIconSize);
 
-			SlateIM::AutoSize();
-			SlateIM::HAlign(HAlign_Center);
-			SlateIM::VAlign(VAlign_Center);
+			LayoutCenter();
 			SlateIM::MinWidth(VerbosityColumnWidth);
 			SlateIM::Text(TEXT("Recording verbosity"));
 
-			SlateIM::AutoSize();
-			SlateIM::HAlign(HAlign_Center);
-			SlateIM::VAlign(VAlign_Center);
+			LayoutCenter();
 			SlateIM::Padding(HeaderLabelCellPadding);
 			SlateIM::SetToolTip(TEXT("Recording: emit formatted label on the recorded entry"));
 			SlateIM::Image(FName(TEXT("Icons.Tag")), {.DesiredSize = HeaderIconSize});
 #endif
 
 #if UE_DEBUG_RENDERING_ENABLED
-			SlateIM::AutoSize();
-			SlateIM::HAlign(HAlign_Center);
-			SlateIM::VAlign(VAlign_Center);
+			LayoutCenter();
 			SlateIM::Padding(HeaderOnOffCellPadding);
 			SlateIM::SetToolTip(TEXT("Display: should render shape (per-category)"));
 			SlateIM::Image(FName(TEXT("Icons.Visible")), {.DesiredSize = HeaderIconSize});
 
-			SlateIM::AutoSize();
-			SlateIM::HAlign(HAlign_Center);
-			SlateIM::VAlign(VAlign_Center);
+			LayoutCenter();
 			SlateIM::MinWidth(VerbosityColumnWidth);
 			SlateIM::Text(TEXT("Rendering verbosity"));
 
-			SlateIM::AutoSize();
-			SlateIM::HAlign(HAlign_Center);
-			SlateIM::VAlign(VAlign_Center);
+			LayoutCenter();
 			SlateIM::Padding(HeaderLabelCellPadding);
 			SlateIM::SetToolTip(TEXT("Display: emit formatted label on the rendered shape"));
 			SlateIM::Image(FName(TEXT("Icons.Tag")), {.DesiredSize = HeaderIconSize});
@@ -922,41 +938,30 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 				SlateIM::Padding(FMargin(2.0f, 1.0f));
 				SlateIM::BeginHorizontalStack();
 				{
-					SlateIM::AutoSize();
-					SlateIM::VAlign(VAlign_Center);
+					LayoutVCenter();
 					SlateIM::MinWidth(NameColumnWidth);
 					SlateIM::Text(Entry.DisplayName);
 
 #if UE_DEBUG_RECORDING_ENABLED
 					// Row uses Row*CellPadding (sized for the 20 px Checkbox) so cells match the 40 px header columns built with HeaderOnOffCellPadding (sized for the 16 px SImage).
-					SlateIM::AutoSize();
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
+					LayoutCenter();
 					SlateIM::Padding(RowOnOffCellPadding);
 					if (SlateIM::CheckBox(Entry.bShouldRecord))
 					{
 						FVisualLogger::SetCategoryShouldRecord(Entry.CategoryName, Entry.bShouldRecord);
 					}
 
-					if (!bRecordingVerbosityActive)
 					{
-						SlateIM::BeginDisabledState();
-					}
-					SlateIM::AutoSize();
-					SlateIM::VAlign(VAlign_Center);
-					SlateIM::MinWidth(VerbosityColumnWidth);
-					if (SlateIM::ComboBox(VerbosityOptions, Entry.RecordingVerbosityIndex, false))
-					{
-						FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, OptionIndexToVerbosity(Entry.RecordingVerbosityIndex));
-					}
-					if (!bRecordingVerbosityActive)
-					{
-						SlateIM::EndDisabledState();
+						FScopedDisabled DisabledScope(!bRecordingVerbosityActive);
+						LayoutVCenter();
+						SlateIM::MinWidth(VerbosityColumnWidth);
+						if (SlateIM::ComboBox(VerbosityOptions, Entry.RecordingVerbosityIndex, false))
+						{
+							FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, OptionIndexToVerbosity(Entry.RecordingVerbosityIndex));
+						}
 					}
 
-					SlateIM::AutoSize();
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
+					LayoutCenter();
 					SlateIM::Padding(RowLabelCellPadding);
 					if (SlateIM::CheckBox(Entry.bRecordLabel))
 					{
@@ -965,34 +970,24 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 #endif
 
 #if UE_DEBUG_RENDERING_ENABLED
-					SlateIM::AutoSize();
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
+					LayoutCenter();
 					SlateIM::Padding(RowOnOffCellPadding);
 					if (SlateIM::CheckBox(Entry.bShouldRender))
 					{
 						FVisualLogger::SetCategoryShouldRender(Entry.CategoryName, Entry.bShouldRender);
 					}
 
-					if (!bRenderingVerbosityActive)
 					{
-						SlateIM::BeginDisabledState();
-					}
-					SlateIM::AutoSize();
-					SlateIM::VAlign(VAlign_Center);
-					SlateIM::MinWidth(VerbosityColumnWidth);
-					if (SlateIM::ComboBox(VerbosityOptions, Entry.RenderingVerbosityIndex, false))
-					{
-						FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, OptionIndexToVerbosity(Entry.RenderingVerbosityIndex));
-					}
-					if (!bRenderingVerbosityActive)
-					{
-						SlateIM::EndDisabledState();
+						FScopedDisabled DisabledScope(!bRenderingVerbosityActive);
+						LayoutVCenter();
+						SlateIM::MinWidth(VerbosityColumnWidth);
+						if (SlateIM::ComboBox(VerbosityOptions, Entry.RenderingVerbosityIndex, false))
+						{
+							FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, OptionIndexToVerbosity(Entry.RenderingVerbosityIndex));
+						}
 					}
 
-					SlateIM::AutoSize();
-					SlateIM::HAlign(HAlign_Center);
-					SlateIM::VAlign(VAlign_Center);
+					LayoutCenter();
 					SlateIM::Padding(RowLabelCellPadding);
 					if (SlateIM::CheckBox(Entry.bRenderLabel))
 					{
@@ -1015,29 +1010,42 @@ void FVisualDebugControlPanel::DrawDebugDrawTab()
 
 	// Surfaces every CVar declared in DebugDrawCVarNames.h, grouped by section.
 	// Names resolve at compile time, but FindConsoleVariable can return null pre-load; row helpers then show "(unavailable)".
+
+	// Read primary switches once so dependent rows can cascade-dim consistently. Default to enabled when the CVar is not yet registered (permissive).
+	auto IsPrimaryOn = [](const TCHAR* Name) -> bool
+	{
+		IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name, /*bTrackFrequentCalls=*/false);
+		return CVar == nullptr || CVar->GetBool();
+	};
+	const bool bDrawDebugHelpersEnabled = IsPrimaryOn(TEXT("r.EnableDrawDebugHelpers"));
+	const bool bDebugDrawEnabled        = IsPrimaryOn(Enabled);
+	const bool bLabelsEnabled           = IsPrimaryOn(LabelEnabled);
+	const bool bTextEnabled             = IsPrimaryOn(TextEnabled);
+
 	SlateIM::HAlign(HAlign_Fill);
 	SlateIM::VAlign(VAlign_Fill);
 	SlateIM::Fill();
 	SlateIM::BeginScrollBox();
 	{
 		// Top-level group 1: DrawDebug* helpers (engine-side gameplay API in Engine/DrawDebugHelpers.cpp).
-		// Single toggle here gates the fast-path migration; the rest of the tab is the UE::DebugDraw plugin's own knobs.
-		DrawSectionHeader(TEXT("DrawDebug* helpers (engine-side gameplay API)"));
+		// Two toggles: the engine-side primary kill switch + the fast-path shader-pipeline migration gate.
+		// UseShaderPipeline below is meaningless when EnableDrawDebugHelpers is off; surfacing both side-by-side makes the dependency visible.
+		DrawSectionHeader(TEXT("DrawDebugHelpers"));
+		DrawCVarColumnHeader();
 
-		// Same IDebugDrawShapeSink dependency as the vislog.UseShaderPipeline counterpart.
-		// Runtime guard in DrawDebugHelpers.cpp::TryGetShaderPipelineSink already returns nullptr and the LineBatcher fallback handles the call; disable the row so the dependency is visible.
+		DrawCVarBoolRow(TEXT("r.EnableDrawDebugHelpers"), TEXT("Enable DrawDebug helpers"));
+
+		// UseShaderPipeline depends on the engine-side kill switch, the modular-feature sink registration, AND the DebugDraw plugin primary toggle (the plugin discards every submission when off).
 		const bool bShapeSinkAvailable = IModularFeatures::Get().IsModularFeatureAvailable(IDebugDrawShapeSink::GetModularFeatureName());
-		if (!bShapeSinkAvailable)
+		const bool bUseShaderPipelineRowEnabled = bDrawDebugHelpersEnabled && bShapeSinkAvailable && bDebugDrawEnabled;
 		{
-			SlateIM::BeginDisabledState();
+			FScopedDisabled DisabledScope(!bUseShaderPipelineRowEnabled);
+			DrawCVarBoolRow(TEXT("DrawDebugHelpers.UseShaderPipeline"), TEXT("Use shader pipeline"));
 		}
 
-		DrawCVarBoolRow(TEXT("DrawDebugHelpers.UseShaderPipeline"), TEXT("Use shader pipeline"));
+		// Inline note outside the disabled wrap so the diagnostic reads at full brightness.
 		if (!bShapeSinkAvailable)
 		{
-			SlateIM::EndDisabledState();
-
-			// Inline note so the disabled state is self-explanatory; the user otherwise sees a grayed-out toggle with no context.
 			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::Padding(FMargin(CVarLabelColumnWidth, 0.f, 0.f, 2.f));
 			SlateIM::Text(TEXT("(no IDebugDrawShapeSink registered - DebugDraw plugin unavailable)"));
@@ -1047,67 +1055,102 @@ void FVisualDebugControlPanel::DrawDebugDrawTab()
 
 		// Top-level group 2: UE::DebugDraw plugin (the shader-pipeline backend the helpers above route into).
 		// Pool capacity, per-shape render quality, and the shader-text glyph pipeline; subsections demote so the hierarchy reads "plugin -> sub-category" at a glance.
-		DrawSectionHeader(TEXT("UE::DebugDraw plugin (performance knobs)"));
+		DrawSectionHeader(TEXT("UE::DebugDraw"));
+
+		// Each row group uses one FScopedDisabled scope with a gate combining every condition that should dim it. SlateIM's flag is non-stacking, so scopes must close before the next one opens (never nest).
+		// Labels drop subsection-name prefix (under "Labels" / "Shader-text pipeline" the row label reads naturally without "Label" / "Text" repeated).
+		constexpr float RowIndent = CVarRowSubsectionIndentPx;
+		// Labels go through the Text shader pipeline at drain time (FLabelPool::DrainViaShaderText -> UE::DebugDraw::Text), so the label tuning rows also dim when Text is off.
+		const bool bLabelRowsEnabled = bDebugDrawEnabled && bLabelsEnabled && bTextEnabled;
+		const bool bTextRowsEnabled  = bDebugDrawEnabled && bTextEnabled;
+		DrawCVarColumnHeader(RowIndent);
 
 		DrawSubsectionHeader(TEXT("Capacity / primary toggle"));
-		DrawCVarBoolRow(Enabled,    TEXT("Enabled"));
-		DrawCVarBoolRow(AutoShrink, TEXT("Auto-shrink"));
-		// Buffer caps: TOptional Max stays unset so the spinbox grows to whatever the project wants without being clamped by the UI.
-		DrawCVarIntRow(MaxLines,     TEXT("Max lines"),     TOptional<int32>(0));
-		DrawCVarIntRow(MaxTriangles, TEXT("Max triangles"), TOptional<int32>(0));
+		DrawCVarBoolRow(Enabled, TEXT("Enabled"), RowIndent);
+		{
+			FScopedDisabled DisabledScope(!bDebugDrawEnabled);
+			DrawCVarBoolRow(AutoShrink, TEXT("Auto-shrink"), RowIndent);
+			// Buffer caps: TOptional Max stays unset so the spinbox grows to whatever the project wants without being clamped by the UI.
+			DrawCVarIntRow(MaxLines,     TEXT("Max lines"),     RowIndent, TOptional<int32>(0));
+			DrawCVarIntRow(MaxTriangles, TEXT("Max triangles"), RowIndent, TOptional<int32>(0));
+		}
 
 		DrawSubsectionHeader(TEXT("Render quality"));
-		// SegmentMultiplier scales the segment count of curved primitives; 0.25 is the lowest the engine respects.
-		// 2.0 is the practical upper band (above it the SphereMaxSides cap binds anyway); bounds match the RewindDebugger scalability menu, console users can override.
-		DrawCVarFloatRow(SegmentMultiplier,   TEXT("Segment multiplier"), TOptional<float>(0.25f), TOptional<float>(2.0f));
-		// SphereMaxSides hard-caps the UV-grid sphere's segment count (cost grows quadratically).
-		// Bounds come from UE::DebugDraw::CVarNames so the slider stays in sync with the VLog/DrawDebug call-site cap.
-		DrawCVarIntRow(SphereMaxSides,        TEXT("Sphere max sides"),   TOptional<int32>(UE::DebugDraw::SphereMaxSidesUserFloor), TOptional<int32>(UE::DebugDraw::SphereMaxSidesUserCeiling));
-		DrawCVarBoolRow(TransparencyEnabled,  TEXT("Transparency enabled"));
-		DrawCVarBoolRow(WorldDepthEnabled,    TEXT("World-depth enabled"));
-		DrawCVarBoolRow(SolidOutline,         TEXT("Solid outline"));
-		DrawCVarBoolRow(SortTranslucent,      TEXT("Sort translucent"));
-		// Triangle PS face-normal fake-lighting strength. 0 = flat unlit (matches legacy LineBatcher mesh path for parity validation); 0.3 = readability default; 1 = full Lambert.
-		DrawCVarFloatRow(FakeLightingAmplitude, TEXT("Fake lighting amplitude"), TOptional<float>(0.0f), TOptional<float>(1.0f));
+		{
+			FScopedDisabled DisabledScope(!bDebugDrawEnabled);
+			// SegmentMultiplier scales the segment count of curved primitives; 0.25 is the lowest the engine respects.
+			// 2.0 is the practical upper band (above it the SphereMaxSides cap binds anyway); bounds match the RewindDebugger scalability menu, console users can override.
+			DrawCVarFloatRow(SegmentMultiplier,   TEXT("Segment multiplier"), RowIndent, TOptional<float>(0.25f), TOptional<float>(2.0f));
+			// SphereMaxSides hard-caps the UV-grid sphere's segment count (cost grows quadratically).
+			// Bounds come from UE::DebugDraw::CVarNames so the slider stays in sync with the VLog/DrawDebug call-site cap.
+			DrawCVarIntRow(SphereMaxSides,        TEXT("Sphere max sides"),   RowIndent, TOptional<int32>(UE::DebugDraw::SphereMaxSidesUserFloor), TOptional<int32>(UE::DebugDraw::SphereMaxSidesUserCeiling));
+			DrawCVarBoolRow(TransparencyEnabled,  TEXT("Transparency enabled"), RowIndent);
+			DrawCVarBoolRow(WorldDepthEnabled,    TEXT("World-depth enabled"),  RowIndent);
+			DrawCVarBoolRow(SolidOutline,         TEXT("Solid outline"),        RowIndent);
+			DrawCVarBoolRow(SortTranslucent,      TEXT("Sort translucent"),     RowIndent);
+			// Triangle PS face-normal fake-lighting strength. 0 = flat unlit (matches legacy LineBatcher mesh path for parity validation); 0.3 = readability default; 1 = full Lambert.
+			DrawCVarFloatRow(FakeLightingAmplitude, TEXT("Fake lighting amplitude"), RowIndent, TOptional<float>(0.0f), TOptional<float>(1.0f));
+		}
 
+		// Shader-text pipeline first, Labels second: labels drain through UE::DebugDraw::Text, so the dependency reads top-to-bottom.
 		DrawSubsectionHeader(TEXT("Shader-text pipeline"));
-		DrawCVarBoolRow(TextEnabled,            TEXT("Text enabled"));
-		DrawCVarIntRow(TextMaxGlyphs,           TEXT("Text max glyphs"), TOptional<int32>(0));
-		DrawCVarFloatRow(TextMaxDistance,       TEXT("Text max distance"), TOptional<float>(0.f));
-		DrawCVarFloatRow(TextFontSize,          TEXT("Text font size"),    TOptional<float>(1.f));
-
-		// Glyph atlas is baked once at module init; FontSize changes only take effect after an explicit rebake.
-		// Button forwards to UE.DebugDraw.Text.ReBakeGlyphTable (game-thread marshalled inside).
-		// Disabled when the command is unregistered so the user sees feedback instead of a silent no-op.
-		IConsoleCommand* ReBakeCmd = nullptr;
-		if (IConsoleObject* ReBakeObject = IConsoleManager::Get().FindConsoleObject(TEXT("UE.DebugDraw.Text.ReBakeGlyphTable")))
 		{
-			ReBakeCmd = ReBakeObject->AsCommand();
+			FScopedDisabled DisabledScope(!bDebugDrawEnabled);
+			DrawCVarBoolRow(TextEnabled, TEXT("Enabled"), RowIndent);
 		}
-		const bool bReBakeAvailable = (ReBakeCmd != nullptr);
-		SlateIM::HAlign(HAlign_Fill);
-		SlateIM::Padding(FMargin(0.f, 2.f));
-		SlateIM::BeginHorizontalStack();
-		{
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::MinWidth(CVarLabelColumnWidth);
-			SlateIM::Text(TEXT("Glyph atlas"));
 
-			SlateIM::AutoSize();
-			SlateIM::VAlign(VAlign_Center);
-			SlateIM::SetToolTip(bReBakeAvailable
-				? TEXT("Re-bake the bitmap glyph atlas at the current UE.DebugDraw.Text.FontSize. Stop emitting UE::DebugDraw::Text() submissions before pressing - the bake mutates the table in place.")
-				: TEXT("UE.DebugDraw.Text.ReBakeGlyphTable is not registered; the DebugDraw module may be unloaded or built without text-rendering support."));
-			if (SlateIM::Button(TEXT("Re-bake glyph table"), {.bEnabled = bReBakeAvailable}))
+		// Single scope around every Text detail row including the Glyph-atlas row. The Re-bake button must NOT pass .bEnabled while inside this scope: SlateIM::Button({.bEnabled=false}) wraps with paired Begin/End (SlateIM_Widgets.cpp:317/362) and the End sets bCurrentEnabledState=true unconditionally, which would corrupt this outer DisabledScope. The ButtonScope below uses a mutually exclusive condition (bTextRowsEnabled && !bReBakeAvailable can only fire when the outer DisabledScope is inactive) so its End cannot collide with this scope.
+		{
+			FScopedDisabled DisabledScope(!bTextRowsEnabled);
+			DrawCVarIntRow(TextMaxGlyphs,     TEXT("Max glyphs"),   RowIndent, TOptional<int32>(0));
+			DrawCVarFloatRow(TextMaxDistance, TEXT("Max distance"), RowIndent, TOptional<float>(0.f));
+			DrawCVarFloatRow(TextFontSize,    TEXT("Font size"),    RowIndent, TOptional<float>(1.f));
+
+			// Glyph atlas / Re-bake button row. Lives inside the bTextRowsEnabled scope so the whole row dims when text is off.
+			IConsoleCommand* ReBakeCmd = nullptr;
+			if (IConsoleObject* ReBakeObject = IConsoleManager::Get().FindConsoleObject(TEXT("UE.DebugDraw.Text.ReBakeGlyphTable")))
 			{
-				ReBakeCmd->Execute({}, nullptr, *GLog);
+				ReBakeCmd = ReBakeObject->AsCommand();
 			}
-		}
-		SlateIM::EndHorizontalStack();
+			const bool bReBakeAvailable = (ReBakeCmd != nullptr);
+			SlateIM::HAlign(HAlign_Fill);
+			SlateIM::Padding(FMargin(RowIndent, 2.f, 0.f, 0.f));
+			SlateIM::BeginHorizontalStack();
+			{
+				LayoutVCenter();
+				SlateIM::MinWidth(CVarLabelColumnWidth);
+				SlateIM::Text(TEXT("Glyph atlas"));
 
-		DrawCVarFloatRow(TextWdTrSortThreshold, TEXT("Text WdTr sort threshold"));
-		DrawCVarBoolRow(TextLogStats,           TEXT("Text log stats"));
+				// Extra dim only when text IS enabled but the command is missing; when text is off the outer scope already dims the row.
+				FScopedDisabled ButtonScope(bTextRowsEnabled && !bReBakeAvailable);
+				LayoutVCenter();
+				SlateIM::SetToolTip(bReBakeAvailable
+					? TEXT("Re-bake the bitmap glyph atlas at the current UE.DebugDraw.Text.FontSize. Stop emitting UE::DebugDraw::Text() submissions before pressing - the bake mutates the table in place.")
+					: TEXT("UE.DebugDraw.Text.ReBakeGlyphTable is not registered; the DebugDraw module may be unloaded or built without text-rendering support."));
+				if (SlateIM::Button(TEXT("Re-bake glyph table")) && bReBakeAvailable)
+				{
+					ReBakeCmd->Execute({}, nullptr, *GLog);
+				}
+			}
+			SlateIM::EndHorizontalStack();
+
+			DrawCVarFloatRow(TextWdTrSortThreshold, TEXT("WdTr sort threshold"), RowIndent);
+			DrawCVarBoolRow(TextLogStats,           TEXT("Log stats"),           RowIndent);
+		}
+
+		// Label pool sits downstream of the Text pipeline: EnqueueLabel -> FLabelPool cull -> UE::DebugDraw::Text at drain.
+		// MaxSlots is the per-frame slot reservation cap; MaxPerFrame is the post-cull top-N keep-nearest cap (0 keeps every label).
+		DrawSubsectionHeader(TEXT("Labels"));
+		{
+			FScopedDisabled DisabledScope(!bDebugDrawEnabled);
+			DrawCVarBoolRow(LabelEnabled, TEXT("Enabled"), RowIndent);
+		}
+		{
+			FScopedDisabled DisabledScope(!bLabelRowsEnabled);
+			DrawCVarIntRow(LabelMaxSlots,    TEXT("Max pool slots"), RowIndent, TOptional<int32>(0));
+			DrawCVarIntRow(LabelMaxPerFrame, TEXT("Max per frame"),  RowIndent, TOptional<int32>(0));
+			DrawCVarBoolRow(LabelLogStats,   TEXT("Log pool stats"), RowIndent);
+		}
 	}
 	SlateIM::EndScrollBox();
 }

@@ -21,6 +21,7 @@
 #include "Containers/UnrealString.h"
 #include "Misc/SlateIMStringFilter.h"
 #include "SlateIMWidgetBase.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 /**
@@ -69,6 +70,19 @@ private:
 
 	void DrawVLogSpecificTab(float DeltaTime);
 	void DrawDebugDrawTab();
+
+	/**
+	 * One bulk-apply arm row (verbosity combo + Apply / Enable all / Disable all / Enable labels / Disable labels buttons).
+	 * Recording and rendering arms share the layout; only the labels, the active gate, the bulk-index ref, and the three setter callbacks differ.
+	 */
+	void DrawBulkApplyArm(const TCHAR* ArmLabel,
+		bool bVerbosityActive,
+		int32& BulkVerbosityIndex,
+		const TArray<FString>& VerbosityOptions,
+		bool bHasFilteredRows,
+		TFunctionRef<void(int32)> ApplyVerbosity,
+		TFunctionRef<void(bool)> SetAll,
+		TFunctionRef<void(bool)> SetAllLabels);
 
 	void RefreshSnapshot();
 	void RefreshFilteredView();
