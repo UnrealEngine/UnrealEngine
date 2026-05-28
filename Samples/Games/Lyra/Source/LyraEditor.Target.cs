@@ -7,7 +7,7 @@ public class LyraEditorTarget : TargetRules
 {
 	public LyraEditorTarget(TargetInfo Target) : base(Target)
 	{
-		DefaultBuildSettings = BuildSettingsVersion.V7;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 
 		Type = TargetType.Editor;
 		ExtraModuleNames.AddRange(new string[] { "LyraGame", "LyraEditor" });
