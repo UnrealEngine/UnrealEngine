@@ -232,10 +232,9 @@ namespace UE::UAF
 
 		SCOPED_NAMED_EVENT(AnimNode_UpdateGraph, FColor::Orange);
 
-		FMemStack& MemStack = FMemStack::Get();
-		FMemMark Mark(MemStack);
-
-		TArray<FUAFAnimOp*, TMemStackAllocator<>> AnimOps;
+		// Our output AnimOps
+		// Reserve some space, we'll have at least one
+		TArray<FUAFAnimOp*> AnimOps;
 		AnimOps.Reserve(32);
 
 		FUAFStackAllocator& StackAllocator = Context.StackAllocator;
@@ -401,7 +400,7 @@ namespace UE::UAF
 		Context.CurrentActiveNode = nullptr;
 #endif
 
-		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
+		return AnimOps;
 	}
 
 #if UE_UAF_ENABLE_ANIM_NODE_CLUSTERS
