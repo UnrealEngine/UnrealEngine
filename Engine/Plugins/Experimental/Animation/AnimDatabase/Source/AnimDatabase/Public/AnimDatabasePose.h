@@ -772,7 +772,8 @@ namespace UE::AnimDatabase
 			const FPoseLocalBoneDataView& InOutPose,
 			const FPoseLocalBoneDataConstView& InTargetPose,
 			const float DeltaTime,
-			const float PoseSmoothingTime = 0.2f);
+			const float PoseSmoothingTime = 0.2f,
+			const float VelocitySmoothingTime = 0.05f);
 
 		/** Update pose data in-place using an adaptive mix of integrating the velocity and the next target pose based on the absolute velocity magnitude */
 		UE_API void DampInplaceUsingAdaptiveVelocityIntegrationMix(
@@ -781,6 +782,7 @@ namespace UE::AnimDatabase
 			const float DeltaTime,
 			const float MinPoseSmoothingTime = 0.0f,
 			const float MaxPoseSmoothingTime = 0.25f,
+			const float VelocitySmoothingTime = 0.05f,
 			const float LinearVelocitySmoothingThreshold = 5.0f,
 			const float AngularVelocitySmoothingThreshold = UE_PI / 8.0f,
 			const float ScalarVelocitySmoothingThreshold = 0.5f);
@@ -791,6 +793,7 @@ namespace UE::AnimDatabase
 			const float DeltaTime,
 			const float MinPoseSmoothingTime = 0.0f,
 			const float MaxPoseSmoothingTime = 0.25f,
+			const float VelocitySmoothingTime = 0.05f,
 			const float LinearVelocitySmoothingThreshold = 5.0f,
 			const float AngularVelocitySmoothingThreshold = UE_PI / 8.0f,
 			const float ScalarVelocitySmoothingThreshold = 0.5f);
@@ -808,9 +811,9 @@ namespace UE::AnimDatabase
 			/** Const View of Contact States */
 			struct FContactStateConstView
 			{
-				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
-				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
-				UE_API FContactStateConstView Slice(const int32 FrameStart, const int32 FrameNum) const;
+				int32 GetFrameNum() const { return Locked.Num<0>(); }
+				int32 GetBoneNum() const { return Locked.Num<1>(); }
+				FContactStateConstView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
 				TLearningArrayView<2, const bool> Locked;
 				TLearningArrayView<2, const float> TimeSinceTransition;
@@ -824,9 +827,9 @@ namespace UE::AnimDatabase
 			/** Non-Const View of Contact States */
 			struct FContactStateView
 			{
-				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
-				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
-				UE_API FContactStateView Slice(const int32 FrameStart, const int32 FrameNum) const;
+				int32 GetFrameNum() const { return Locked.Num<0>(); }
+				int32 GetBoneNum() const { return Locked.Num<1>(); }
+				FContactStateView Slice(const int32 FrameStart, const int32 FrameNum) const;
 
 				TLearningArrayView<2, bool> Locked;
 				TLearningArrayView<2, float> TimeSinceTransition;
@@ -840,8 +843,8 @@ namespace UE::AnimDatabase
 			/** Contact State data */
 			struct FContactState
 			{
-				UE_API int32 GetFrameNum() const { return Locked.Num<0>(); }
-				UE_API int32 GetBoneNum() const { return Locked.Num<1>(); }
+				int32 GetFrameNum() const { return Locked.Num<0>(); }
+				int32 GetBoneNum() const { return Locked.Num<1>(); }
 				UE_API void Resize(const int32 FrameNum, const int32 BoneNum);
 				UE_API bool IsEmpty() const;
 				UE_API void Empty();

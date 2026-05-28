@@ -3360,7 +3360,8 @@ namespace UE::AnimDatabase
 			const FPoseLocalBoneDataView& InOutPose,
 			const FPoseLocalBoneDataConstView& InTargetPose,
 			const float DeltaTime,
-			const float PoseSmoothingTime)
+			const float PoseSmoothingTime,
+			const float VelocitySmoothingTime)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AnimDatabase::PoseData::DampInplaceUsingVelocityIntegrationMix);
 
@@ -3388,20 +3389,25 @@ namespace UE::AnimDatabase
 				(const float*)InTargetPose.BoneScalarVelocities.GetData(),
 				DeltaTime,
 				PoseSmoothingTime,
+				VelocitySmoothingTime,
 				FrameNum,
 				BoneNum);
 #else
 
-			const float Factor = 1.0f - FMath::InvExpApprox(DeltaTime / FMath::Max(PoseSmoothingTime, UE_SMALL_NUMBER));
+			const float ClampedVelocitySmoothingTime = FMath::Max(VelocitySmoothingTime, UE_SMALL_NUMBER);
+			const float VelocityFactor = 1.0f - FMath::InvExpApprox(DeltaTime / ClampedVelocitySmoothingTime);
+
+			const float ClampedPoseSmoothingTime = FMath::Max(PoseSmoothingTime, UE_SMALL_NUMBER);
+
+			const float Factor = 1.0f - FMath::InvExpApprox(DeltaTime / ClampedPoseSmoothingTime);
 
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 			{
 				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 				{
-					// Doing the integration with a 50/50 velocity mix between start and end pose is more "implicit"
-					const FVector3f LinearVelocity = FMath::Lerp(InTargetPose.BoneLinearVelocities[FrameIdx][BoneIdx], InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx], 0.5f);
-					const FVector3f AngularVelocity = FMath::Lerp(InTargetPose.BoneAngularVelocities[FrameIdx][BoneIdx], InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx], 0.5f);
-					const FVector3f ScalarVelocity = FMath::Lerp(InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx], InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx], 0.5f);
+					const FVector3f LinearVelocity = FMath::Lerp(InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx], InTargetPose.BoneLinearVelocities[FrameIdx][BoneIdx], VelocityFactor);
+					const FVector3f AngularVelocity = FMath::Lerp(InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx], InTargetPose.BoneAngularVelocities[FrameIdx][BoneIdx], VelocityFactor);
+					const FVector3f ScalarVelocity = FMath::Lerp(InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx], InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx], VelocityFactor);
 
 					const FVector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + InOutPose.BoneLocations[FrameIdx][BoneIdx];
 					const FQuat4f BoneRotationIntegrated = FQuat4f::MakeFromRotationVector(DeltaTime * AngularVelocity) * InOutPose.BoneRotations[FrameIdx][BoneIdx];
@@ -3410,9 +3416,9 @@ namespace UE::AnimDatabase
 					InOutPose.BoneLocations[FrameIdx][BoneIdx] = FMath::Lerp(BoneLocationIntegrated, InTargetPose.BoneLocations[FrameIdx][BoneIdx], Factor);
 					InOutPose.BoneRotations[FrameIdx][BoneIdx] = FQuat4f::Slerp(BoneRotationIntegrated, InTargetPose.BoneRotations[FrameIdx][BoneIdx], Factor);
 					InOutPose.BoneScales[FrameIdx][BoneIdx] = Math::VectorEerp(BoneScaleIntegrated, InTargetPose.BoneScales[FrameIdx][BoneIdx], Factor);
-					InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneLinearVelocities[FrameIdx][BoneIdx];
-					InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneAngularVelocities[FrameIdx][BoneIdx];
-					InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx];
+					InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx] = LinearVelocity;
+					InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx] = AngularVelocity;
+					InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx] = ScalarVelocity;
 				}
 			}
 #endif
@@ -3424,6 +3430,7 @@ namespace UE::AnimDatabase
 			const float DeltaTime,
 			const float MinPoseSmoothingTime,
 			const float MaxPoseSmoothingTime,
+			const float VelocitySmoothingTime,
 			const float LinearVelocitySmoothingThreshold,
 			const float AngularVelocitySmoothingThreshold,
 			const float ScalarVelocitySmoothingThreshold)
@@ -3455,12 +3462,16 @@ namespace UE::AnimDatabase
 				DeltaTime,
 				MinPoseSmoothingTime,
 				MaxPoseSmoothingTime,
+				VelocitySmoothingTime,
 				LinearVelocitySmoothingThreshold,
 				AngularVelocitySmoothingThreshold,
 				ScalarVelocitySmoothingThreshold,
 				FrameNum,
 				BoneNum);
 #else
+
+			const float ClampedVelocitySmoothingTime = FMath::Max(VelocitySmoothingTime, UE_SMALL_NUMBER);
+			const float VelocityFactor = 1.0f - FMath::InvExpApprox(DeltaTime / ClampedVelocitySmoothingTime);
 
 			const float ClampedMinPoseSmoothingTime = FMath::Max(MinPoseSmoothingTime, UE_SMALL_NUMBER);
 			const float ClampedMaxPoseSmoothingTime = FMath::Max(MaxPoseSmoothingTime, UE_SMALL_NUMBER);
@@ -3469,10 +3480,9 @@ namespace UE::AnimDatabase
 			{
 				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 				{
-					// Doing the integration with a 50/50 velocity mix between start and end pose is more "implicit"
-					const FVector3f LinearVelocity = FMath::Lerp(InTargetPose.BoneLinearVelocities[FrameIdx][BoneIdx], InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx], 0.5f);
-					const FVector3f AngularVelocity = FMath::Lerp(InTargetPose.BoneAngularVelocities[FrameIdx][BoneIdx], InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx], 0.5f);
-					const FVector3f ScalarVelocity = FMath::Lerp(InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx], InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx], 0.5f);
+					const FVector3f LinearVelocity = FMath::Lerp(InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx], InTargetPose.BoneLinearVelocities[FrameIdx][BoneIdx], VelocityFactor);
+					const FVector3f AngularVelocity = FMath::Lerp(InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx], InTargetPose.BoneAngularVelocities[FrameIdx][BoneIdx], VelocityFactor);
+					const FVector3f ScalarVelocity = FMath::Lerp(InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx], InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx], VelocityFactor);
 
 					const FVector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + InOutPose.BoneLocations[FrameIdx][BoneIdx];
 					const FQuat4f BoneRotationIntegrated = FQuat4f::MakeFromRotationVector(DeltaTime * AngularVelocity) * InOutPose.BoneRotations[FrameIdx][BoneIdx];
@@ -3489,9 +3499,9 @@ namespace UE::AnimDatabase
 					InOutPose.BoneLocations[FrameIdx][BoneIdx] = FMath::Lerp(BoneLocationIntegrated, InTargetPose.BoneLocations[FrameIdx][BoneIdx], LinearVelocityFactor);
 					InOutPose.BoneRotations[FrameIdx][BoneIdx] = FQuat4f::Slerp(BoneRotationIntegrated, InTargetPose.BoneRotations[FrameIdx][BoneIdx], AngularVelocityFactor);
 					InOutPose.BoneScales[FrameIdx][BoneIdx] = Math::VectorEerp(BoneScaleIntegrated, InTargetPose.BoneScales[FrameIdx][BoneIdx], ScalarVelocityFactor);
-					InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneLinearVelocities[FrameIdx][BoneIdx];
-					InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneAngularVelocities[FrameIdx][BoneIdx];
-					InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx] = InTargetPose.BoneScalarVelocities[FrameIdx][BoneIdx];
+					InOutPose.BoneLinearVelocities[FrameIdx][BoneIdx] = LinearVelocity;
+					InOutPose.BoneAngularVelocities[FrameIdx][BoneIdx] = AngularVelocity;
+					InOutPose.BoneScalarVelocities[FrameIdx][BoneIdx] = ScalarVelocity;
 				}
 			}
 
@@ -3503,11 +3513,15 @@ namespace UE::AnimDatabase
 			const float DeltaTime,
 			const float MinPoseSmoothingTime,
 			const float MaxPoseSmoothingTime,
+			const float VelocitySmoothingTime,
 			const float LinearVelocitySmoothingThreshold,
 			const float AngularVelocitySmoothingThreshold,
 			const float ScalarVelocitySmoothingThreshold)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AnimDatabase::PoseData::DampFramesInplaceUsingAdaptiveVelocityIntegrationMix);
+
+			const float ClampedVelocitySmoothingTime = FMath::Max(VelocitySmoothingTime, UE_SMALL_NUMBER);
+			const float VelocityFactor = 1.0f - FMath::InvExpApprox(DeltaTime / ClampedVelocitySmoothingTime);
 
 			const float ClampedMinPoseSmoothingTime = FMath::Max(MinPoseSmoothingTime, UE_SMALL_NUMBER);
 			const float ClampedMaxPoseSmoothingTime = FMath::Max(MaxPoseSmoothingTime, UE_SMALL_NUMBER);
@@ -3519,10 +3533,9 @@ namespace UE::AnimDatabase
 			{
 				for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 				{
-					// Doing the integration with a 50/50 velocity mix between start and end pose is more "implicit"
-					const FVector3f LinearVelocity = FMath::Lerp(InOutPoses.BoneLinearVelocities[FrameIdx - 1][BoneIdx], InOutPoses.BoneLinearVelocities[FrameIdx][BoneIdx], 0.5f);
-					const FVector3f AngularVelocity = FMath::Lerp(InOutPoses.BoneAngularVelocities[FrameIdx - 1][BoneIdx], InOutPoses.BoneAngularVelocities[FrameIdx][BoneIdx], 0.5f);
-					const FVector3f ScalarVelocity = FMath::Lerp(InOutPoses.BoneScalarVelocities[FrameIdx - 1][BoneIdx], InOutPoses.BoneScalarVelocities[FrameIdx][BoneIdx], 0.5f);
+					const FVector3f LinearVelocity = FMath::Lerp(InOutPoses.BoneLinearVelocities[FrameIdx - 1][BoneIdx], InOutPoses.BoneLinearVelocities[FrameIdx][BoneIdx], VelocityFactor);
+					const FVector3f AngularVelocity = FMath::Lerp(InOutPoses.BoneAngularVelocities[FrameIdx - 1][BoneIdx], InOutPoses.BoneAngularVelocities[FrameIdx][BoneIdx], VelocityFactor);
+					const FVector3f ScalarVelocity = FMath::Lerp(InOutPoses.BoneScalarVelocities[FrameIdx - 1][BoneIdx], InOutPoses.BoneScalarVelocities[FrameIdx][BoneIdx], VelocityFactor);
 
 					const FVector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + InOutPoses.BoneLocations[FrameIdx - 1][BoneIdx];
 					const FQuat4f BoneRotationIntegrated = FQuat4f::MakeFromRotationVector(DeltaTime * AngularVelocity) * InOutPoses.BoneRotations[FrameIdx - 1][BoneIdx];
@@ -3539,6 +3552,9 @@ namespace UE::AnimDatabase
 					InOutPoses.BoneLocations[FrameIdx][BoneIdx] = FMath::Lerp(BoneLocationIntegrated, InOutPoses.BoneLocations[FrameIdx][BoneIdx], LinearVelocityFactor);
 					InOutPoses.BoneRotations[FrameIdx][BoneIdx] = FQuat4f::Slerp(BoneRotationIntegrated, InOutPoses.BoneRotations[FrameIdx][BoneIdx], AngularVelocityFactor);
 					InOutPoses.BoneScales[FrameIdx][BoneIdx] = Math::VectorEerp(BoneScaleIntegrated, InOutPoses.BoneScales[FrameIdx][BoneIdx], ScalarVelocityFactor);
+					InOutPoses.BoneLinearVelocities[FrameIdx][BoneIdx] = LinearVelocity;
+					InOutPoses.BoneAngularVelocities[FrameIdx][BoneIdx] = AngularVelocity;
+					InOutPoses.BoneScalarVelocities[FrameIdx][BoneIdx] = ScalarVelocity;
 				}
 			}
 		}

@@ -1201,17 +1201,21 @@ export void AnimDatabasePoseDampInplaceUsingVelocityIntegrationMix(
 	uniform const float TargetBoneScalarVelocities[],
 	uniform const float DeltaTime,
 	uniform const float PoseSmoothingTime,
+	uniform const float VelocitySmoothingTime,
 	uniform const int FrameNum,
 	uniform const int BoneNum)
 {
-	uniform const float Factor = 1.0f - InvExpApprox(DeltaTime / max(PoseSmoothingTime, UE_SMALL_NUMBER));
+	uniform const float ClampedPoseSmoothingTime = max(PoseSmoothingTime, UE_SMALL_NUMBER);
+	uniform const float ClampedVelocitySmoothingTime = max(VelocitySmoothingTime, UE_SMALL_NUMBER);
+
+	uniform const float VelocityFactor = 1.0f - InvExpApprox(DeltaTime / ClampedVelocitySmoothingTime);
+	uniform const float Factor = 1.0f - InvExpApprox(DeltaTime / ClampedPoseSmoothingTime);
 
 	foreach (FrameIdx = 0 ... FrameNum, BoneIdx = 0 ... BoneNum)
 	{
-		// Doing the integration with a 50/50 velocity mix between start and end pose is more "implicit"
-		const Vector3f LinearVelocity = Vector3fLerp(Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
-		const Vector3f AngularVelocity = Vector3fLerp(Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
-		const Vector3f ScalarVelocity = Vector3fLerp(Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+		const Vector3f LinearVelocity = Vector3fLerp(Vector3fLoad(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), VelocityFactor);
+		const Vector3f AngularVelocity = Vector3fLerp(Vector3fLoad(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), VelocityFactor);
+		const Vector3f ScalarVelocity = Vector3fLerp(Vector3fLoad(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), VelocityFactor);
 
 		const Vector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + Vector3fLoad(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx);
 		const Quat4f BoneRotationIntegrated = Quat4fMul(Quat4fFromRotationVector(DeltaTime * AngularVelocity), Quat4fLoad(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx));
@@ -1220,9 +1224,9 @@ export void AnimDatabasePoseDampInplaceUsingVelocityIntegrationMix(
 		Vector3fSave(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx, Vector3fLerp(BoneLocationIntegrated, Vector3fLoad(TargetBoneLocations, FrameIdx * BoneNum + BoneIdx), Factor));
 		Quat4fSave(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx, Quat4fSlerp(BoneRotationIntegrated, Quat4fLoad(TargetBoneRotations, FrameIdx * BoneNum + BoneIdx), Factor));
 		Vector3fSave(InOutBoneScales, FrameIdx * BoneNum + BoneIdx, Vector3fEerp(BoneScaleIntegrated, Vector3fLoad(TargetBoneScales, FrameIdx * BoneNum + BoneIdx), Factor));
-		Vector3fSave(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx));
-		Vector3fSave(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx));
-		Vector3fSave(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx));
+		Vector3fSave(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx, LinearVelocity);
+		Vector3fSave(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx, AngularVelocity);
+		Vector3fSave(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx, ScalarVelocity);
 	}
 }
 
@@ -1242,6 +1246,7 @@ export void AnimDatabasePoseDampInplaceUsingAdaptiveVelocityIntegrationMix(
 	uniform const float DeltaTime,
 	uniform const float MinPoseSmoothingTime,
 	uniform const float MaxPoseSmoothingTime,
+	uniform const float VelocitySmoothingTime,
 	uniform const float LinearVelocitySmoothingThreshold,
 	uniform const float AngularVelocitySmoothingThreshold,
 	uniform const float ScalarVelocitySmoothingThreshold,
@@ -1250,13 +1255,15 @@ export void AnimDatabasePoseDampInplaceUsingAdaptiveVelocityIntegrationMix(
 {
 	uniform const float ClampedMinPoseSmoothingTime = max(MinPoseSmoothingTime, UE_SMALL_NUMBER);
 	uniform const float ClampedMaxPoseSmoothingTime = max(MaxPoseSmoothingTime, UE_SMALL_NUMBER);
+	uniform const float ClampedVelocitySmoothingTime = max(VelocitySmoothingTime, UE_SMALL_NUMBER);
+
+	uniform const float VelocityFactor = 1.0f - InvExpApprox(DeltaTime / ClampedVelocitySmoothingTime);
 
 	foreach (FrameIdx = 0 ... FrameNum, BoneIdx = 0 ... BoneNum)
 	{
-		// Doing the integration with a 50/50 velocity mix between start and end pose is more "implicit"
-		const Vector3f LinearVelocity = Vector3fLerp(Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
-		const Vector3f AngularVelocity = Vector3fLerp(Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
-		const Vector3f ScalarVelocity = Vector3fLerp(Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), 0.5f);
+		const Vector3f LinearVelocity = Vector3fLerp(Vector3fLoad(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx), VelocityFactor);
+		const Vector3f AngularVelocity = Vector3fLerp(Vector3fLoad(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx), VelocityFactor);
+		const Vector3f ScalarVelocity = Vector3fLerp(Vector3fLoad(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx), VelocityFactor);
 
 		const Vector3f BoneLocationIntegrated = DeltaTime * LinearVelocity + Vector3fLoad(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx);
 		const Quat4f BoneRotationIntegrated = Quat4fMul(Quat4fFromRotationVector(DeltaTime * AngularVelocity), Quat4fLoad(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx));
@@ -1273,9 +1280,9 @@ export void AnimDatabasePoseDampInplaceUsingAdaptiveVelocityIntegrationMix(
 		Vector3fSave(InOutBoneLocations, FrameIdx * BoneNum + BoneIdx, Vector3fLerp(BoneLocationIntegrated, Vector3fLoad(TargetBoneLocations, FrameIdx * BoneNum + BoneIdx), LinearVelocityFactor));
 		Quat4fSave(InOutBoneRotations, FrameIdx * BoneNum + BoneIdx, Quat4fSlerp(BoneRotationIntegrated, Quat4fLoad(TargetBoneRotations, FrameIdx * BoneNum + BoneIdx), AngularVelocityFactor));
 		Vector3fSave(InOutBoneScales, FrameIdx * BoneNum + BoneIdx, Vector3fEerp(BoneScaleIntegrated, Vector3fLoad(TargetBoneScales, FrameIdx * BoneNum + BoneIdx), ScalarVelocityFactor));
-		Vector3fSave(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx));
-		Vector3fSave(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx));
-		Vector3fSave(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx, Vector3fLoad(TargetBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx));
+		Vector3fSave(InOutBoneLinearVelocities, FrameIdx * BoneNum + BoneIdx, LinearVelocity);
+		Vector3fSave(InOutBoneAngularVelocities, FrameIdx * BoneNum + BoneIdx, AngularVelocity);
+		Vector3fSave(InOutBoneScalarVelocities, FrameIdx * BoneNum + BoneIdx, ScalarVelocity);
 	}
 }
 

@@ -178,6 +178,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (PinHiddenByDefault, ClampMin = "0.0", UIMin = "0.0"))
 	float MaxPoseSmoothingTime = 0.25f;
 
+	/** Smoothing to apply to predicted velocities. */
+	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (PinHiddenByDefault, ClampMin = "0.0", UIMin = "0.0"))
+	float VelocitySmoothingTime = 0.05f;
+
 	/** Smoothing to apply to predicted attributes */
 	UPROPERTY(EditAnywhere, Category = "Smoothing", meta = (PinHiddenByDefault, ClampMin = "0.0", UIMin = "0.0"))
 	float AttributeSmoothingTime = 0.0f;

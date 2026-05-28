@@ -513,7 +513,8 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 			OutputPoseData.LocalBoneData.ConstView(),
 			DeltaTime,
 			MinPoseSmoothingTime,
-			MaxPoseSmoothingTime);
+			MaxPoseSmoothingTime,
+			VelocitySmoothingTime);
 
 		UE::AnimDatabase::PoseData::DampAttributesInPlace(
 			CurrPoseData.AttributeData.View(),
