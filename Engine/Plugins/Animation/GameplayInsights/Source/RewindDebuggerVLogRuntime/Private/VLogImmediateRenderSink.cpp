@@ -203,6 +203,12 @@ void FImmediateRenderSink::DrawCoordinateSystem(const UObject* /*Owner*/, const 
 
 void FImmediateRenderSink::DrawLabel(const UObject* /*Owner*/, const FName& /*Category*/, ELogVerbosity::Type /*Verbosity*/, const FVector& WorldLocation, const FStringView Description, const FColor& Color)
 {
+	// Mirrors FVisualLogEntryRenderer::EmitLabel; macro gate checks Fmt[0] but not the post-vprintf buffer.
+	if (Description.IsEmpty())
+	{
+		return;
+	}
+
 	// Push to the DebugDraw plugin's label pool.
 	// Cull/cap/drain run on the game thread inside FDebugDrawModule::OnEndFrame before the text-pool snapshot.
 	UE::DebugDraw::EnqueueLabel(WorldLocation, Color, Description);
