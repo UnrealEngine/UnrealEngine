@@ -14,6 +14,7 @@
 #include "UbaApplicationRules.h"
 #include "UbaPathUtils.h"
 #include "UbaStorageUtils.h"
+#include "UbaTraceChannel.h"
 #include "UbaWorkManager.h"
 #include <span>
 
@@ -215,6 +216,7 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsString(rootDir, TC("RootDir"));
 		table.GetValueAsString(traceName, TC("TraceName"));
+		table.GetValueAsString(traceChannelName, TC("TraceChannel"));
 		table.GetValueAsString(traceOutputFile, TC("TraceOutputFile"));
 		table.GetValueAsString(extraInfo, TC("ExtraInfo"));
 		table.GetValueAsBool(logToFile, TC("LogToFile"));
@@ -1522,7 +1524,10 @@ namespace uba
 				u64 traceReserveSize = info.traceReserveSizeMb * 1024 * 1024;
 				if (m_detailedTrace)
 					traceReserveSize *= 2;
-				m_trace.StartWriteAndThread(traceName.data, traceReserveSize, true);
+				if (info.traceChannelName && *info.traceChannelName)
+					m_trace.StartWriteAndThread(traceName.data, traceReserveSize, true, info.traceChannelName);
+				else
+					m_trace.StartWriteAndThread(traceName.data, traceReserveSize, true);
 			}
 		}
 
@@ -1536,23 +1541,45 @@ namespace uba
 		#if PLATFORM_WINDOWS
 		if (info.launchVisualizer)
 		{
-			HMODULE currentModule = GetModuleHandle(NULL);
-			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&g_dummy, &currentModule);
-			tchar fileName[512];
-			GetModuleFileNameW(currentModule, fileName, 512);
-			uba::StringBuffer<> launcherCmd;
-			launcherCmd.Append(TCV("\""));
-			launcherCmd.AppendDir(fileName);
-			launcherCmd.Append(TCV("\\UbaVisualizer.exe\""));
-			launcherCmd.Append(TCV(" -named=")).Append(m_trace.GetNamedTrace());
-			STARTUPINFOW si;
-			memset(&si, 0, sizeof(si));
-			PROCESS_INFORMATION pi;
-			m_logger.Info(TC("Starting visualizer: %s"), launcherCmd.data);
-			DWORD creationFlags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-			CreateProcessW(NULL, launcherCmd.data, NULL, NULL, false, creationFlags, NULL, NULL, &si, &pi);
-			CloseHandle(pi.hThread);
-			CloseHandle(pi.hProcess);
+			bool spawnNew = true;
+			uba::StringBuffer<> launchArg;
+
+			if (info.traceChannelName && *info.traceChannelName)
+			{
+				TraceChannel channel(m_logger);
+				if (channel.Init(info.traceChannelName) && channel.IsListenerActive())
+					spawnNew = false;
+				launchArg.Append(TCV(" -listen=")).Append(info.traceChannelName);
+			}
+			else
+			{
+				launchArg.Append(TCV(" -named=")).Append(m_trace.GetNamedTrace());
+			}
+
+			if (spawnNew)
+			{
+				HMODULE currentModule = GetModuleHandle(NULL);
+				GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&g_dummy, &currentModule);
+				tchar fileName[512];
+				GetModuleFileNameW(currentModule, fileName, 512);
+				uba::StringBuffer<> launcherCmd;
+				launcherCmd.Append(TCV("\""));
+				launcherCmd.AppendDir(fileName);
+				launcherCmd.Append(TCV("\\UbaVisualizer.exe\""));
+				launcherCmd.Append(launchArg);
+				STARTUPINFOW si;
+				memset(&si, 0, sizeof(si));
+				PROCESS_INFORMATION pi;
+				m_logger.Info(TC("Starting visualizer: %s"), launcherCmd.data);
+				DWORD creationFlags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+				CreateProcessW(NULL, launcherCmd.data, NULL, NULL, false, creationFlags, NULL, NULL, &si, &pi);
+				CloseHandle(pi.hThread);
+				CloseHandle(pi.hProcess);
+			}
+			else
+			{
+				m_logger.Info(TC("Reusing visualizer listening on channel '%s'"), info.traceChannelName);
+			}
 		}
 		#endif
 

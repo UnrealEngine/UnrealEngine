@@ -118,6 +118,8 @@ namespace uba
 			return false;
 		}
 
+		channel.StartListening();
+
 		m_listenTimeout.Create(EventResetType_Auto);
 
 		m_listenChannel.Append(channelName);

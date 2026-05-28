@@ -20,6 +20,7 @@ namespace uba
 		LogWriter& logWriter;
 		const tchar* rootDir = nullptr;			// Root dir for logs, binaries, temp files
 		const tchar* traceName = nullptr;		// Name of trace. This name can be used by UbaVisualizer to watch progress live
+		const tchar* traceChannelName = nullptr;// If set, the trace name is announced on this TraceChannel. When launchVisualizer is also set, a new visualizer is only spawned if no listener is detected on the channel; otherwise the existing visualizer picks up the trace via the channel.
 		const tchar* traceOutputFile = nullptr; // Output file. Will be written at end of run.
 		const tchar* extraInfo = nullptr;		// Extra info that will be stored in the trace info about the session
 		bool logToFile = false;					// Set to true to have all processes write a log file with function calls.
