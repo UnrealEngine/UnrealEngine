@@ -520,6 +520,13 @@ namespace UnrealBuildTool
 			GlobalArguments.Add($"--arch={ISPCArch}");
 			GlobalArguments.Add($"--target={TargetString}");
 			GlobalArguments.Add($"--emit-{GetISPCObjectFileFormat(CompileEnvironment.Platform)}");
+			if (TargetRules != null &&
+				(TargetRules.Type == TargetType.Editor || TargetRules.Type == TargetType.Program))
+			{
+				// We want consistency across data builds so we don't want fusing since that generates a different
+				// rounding vs doing the distinct multiply-add
+				GlobalArguments.Add("--opt=disable-fma");
+			}
 
 			string? CpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
 			if (!String.IsNullOrEmpty(CpuTarget))
@@ -704,6 +711,14 @@ namespace UnrealBuildTool
 			GlobalArguments.Add($"--arch={ISPCArch}");
 			GlobalArguments.Add($"--target={TargetString}");
 			GlobalArguments.Add($"--emit-{PlatformObjectFileFormat}");
+			if (TargetRules != null &&
+				(TargetRules.Type == TargetType.Editor || TargetRules.Type == TargetType.Program))
+			{
+				// We want consistency across data builds so we don't want fusing since that generates a different
+				// rounding vs doing the distinct multiply-add
+				GlobalArguments.Add("--opt=disable-fma");
+			}
+
 
 			string? CpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
 			if (!String.IsNullOrEmpty(CpuTarget))
