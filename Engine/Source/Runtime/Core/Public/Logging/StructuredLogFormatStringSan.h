@@ -94,94 +94,97 @@ consteval FFormatFields ParseFormat()
 		return Fields;
 	};
 
-	const SIZE_T Len = Fmt.Size;
-	for (SIZE_T Index = 0; Index < Len;)
+	// Need to test the length to avoid static analysis warnings about the loop being ill-formed.
+	if constexpr (const SIZE_T Len = Fmt.Size)
 	{
-		auto Ch = Fmt.Data[Index];
+		for (SIZE_T Index = 0; Index < Len;)
+		{
+			auto Ch = Fmt.Data[Index];
 
-		if constexpr (FormatType == EFormatType::Standard)
-		{
-			if (Ch == '{' && Fmt.Data[Index + 1] == '{')
+			if constexpr (FormatType == EFormatType::Standard)
 			{
-				Index += 2;
-				continue;
-			}
-			if (Ch == '}' && Fmt.Data[Index + 1] == '}')
-			{
-				Index += 2;
-				continue;
-			}
-		}
-		else
-		{
-			if (Ch == '`')
-			{
-				const auto NextCh = Fmt.Data[Index + 1];
-				if (NextCh == '`' || NextCh == '{' || NextCh == '}')
+				if (Ch == '{' && Fmt.Data[Index + 1] == '{')
+				{
+					Index += 2;
+					continue;
+				}
+				if (Ch == '}' && Fmt.Data[Index + 1] == '}')
 				{
 					Index += 2;
 					continue;
 				}
 			}
-		}
-
-		if (Ch == '}')
-		{
-			return Fail(EStatus::UnmatchedClosingBrace, Index);
-		}
-
-		if (Ch != '{')
-		{
-			++Index;
-			continue;
-		}
-
-		// Start of field reference. Index points at '{'.
-		const SIZE_T FieldStartIndex = Index + 1;
-		SIZE_T FieldIndex = FieldStartIndex;
-		for (;;)
-		{
-			if (FieldIndex >= Len)
+			else
 			{
-				return Fail(EStatus::UnmatchedOpeningBrace, Index);
+				if (Ch == '`')
+				{
+					const auto NextCh = Fmt.Data[Index + 1];
+					if (NextCh == '`' || NextCh == '{' || NextCh == '}')
+					{
+						Index += 2;
+						continue;
+					}
+				}
 			}
-			Ch = Fmt.Data[FieldIndex];
+
 			if (Ch == '}')
 			{
-				if (FieldIndex == FieldStartIndex)
-				{
-					return Fail(EStatus::EmptyField, FieldStartIndex);
-				}
-				break;
+				return Fail(EStatus::UnmatchedClosingBrace, Index);
 			}
-			if (Ch == '_' && FieldIndex == FieldStartIndex)
-			{
-				return Fail(EStatus::LeadingUnderscoreInField, FieldStartIndex);
-			}
-			if (Ch == '/')
-			{
-				return Fail(EStatus::SubObjectPathNotAllowed, FieldIndex);
-			}
-			if (Ch == '[')
-			{
-				return Fail(EStatus::ArrayIndexNotAllowed, FieldIndex);
-			}
-			const bool bValid = (Ch >= 'A' && Ch <= 'Z') || (Ch >= 'a' && Ch <= 'z') || (Ch >= '0' && Ch <= '9') || Ch == '_';
-			if (!bValid)
-			{
-				return Fail(EStatus::InvalidCharInField, FieldIndex);
-			}
-			++FieldIndex;
-		}
 
-		if (Fields.FieldCount >= MaxTrackedFields)
-		{
-			return Fail(EStatus::TooManyFields, Index);
+			if (Ch != '{')
+			{
+				++Index;
+				continue;
+			}
+
+			// Start of field reference. Index points at '{'.
+			const SIZE_T FieldStartIndex = Index + 1;
+			SIZE_T FieldIndex = FieldStartIndex;
+			for (;;)
+			{
+				if (FieldIndex >= Len)
+				{
+					return Fail(EStatus::UnmatchedOpeningBrace, Index);
+				}
+				Ch = Fmt.Data[FieldIndex];
+				if (Ch == '}')
+				{
+					if (FieldIndex == FieldStartIndex)
+					{
+						return Fail(EStatus::EmptyField, FieldStartIndex);
+					}
+					break;
+				}
+				if (Ch == '_' && FieldIndex == FieldStartIndex)
+				{
+					return Fail(EStatus::LeadingUnderscoreInField, FieldStartIndex);
+				}
+				if (Ch == '/')
+				{
+					return Fail(EStatus::SubObjectPathNotAllowed, FieldIndex);
+				}
+				if (Ch == '[')
+				{
+					return Fail(EStatus::ArrayIndexNotAllowed, FieldIndex);
+				}
+				const bool bValid = (Ch >= 'A' && Ch <= 'Z') || (Ch >= 'a' && Ch <= 'z') || (Ch >= '0' && Ch <= '9') || Ch == '_';
+				if (!bValid)
+				{
+					return Fail(EStatus::InvalidCharInField, FieldIndex);
+				}
+				++FieldIndex;
+			}
+
+			if (Fields.FieldCount >= MaxTrackedFields)
+			{
+				return Fail(EStatus::TooManyFields, Index);
+			}
+			Fields.FieldOffsets[Fields.FieldCount] = static_cast<uint16>(FieldStartIndex);
+			Fields.FieldLengths[Fields.FieldCount] = static_cast<uint16>(FieldIndex - FieldStartIndex);
+			++Fields.FieldCount;
+			Index = FieldIndex + 1;
 		}
-		Fields.FieldOffsets[Fields.FieldCount] = static_cast<uint16>(FieldStartIndex);
-		Fields.FieldLengths[Fields.FieldCount] = static_cast<uint16>(FieldIndex - FieldStartIndex);
-		++Fields.FieldCount;
-		Index = FieldIndex + 1;
 	}
 
 	return Fields;
