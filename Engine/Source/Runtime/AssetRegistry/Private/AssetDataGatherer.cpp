@@ -4233,7 +4233,35 @@ void FAssetDataGatherer::OnInitialSearchCompleted()
 		Discovery->OnInitialSearchCompleted();
 	}
 
-	RequestAsyncCacheSave();
+	// Skip the save when nothing was parsed since last save, reducing time and memory footprint in a common case on user machines. 
+	// Trade-off: a workspace that only ever loses entries (e.g. swap from a big project to a small one with no new content) won't prune
+	// stale entries from disk until the next gather reads something new.
+	int32 LocalNumUncached;
+	int32 LocalLastSaveNumUncached;
+	int32 LocalNumCached;
+	{
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		LocalNumUncached = NumUncachedAssetFiles;
+		LocalLastSaveNumUncached = LastCacheSaveNumUncachedAssetFiles;
+		LocalNumCached = NumCachedAssetFiles;
+	}
+	const int32 NumNewlyParsed = LocalNumUncached - LocalLastSaveNumUncached;
+	if (NumNewlyParsed > 0)
+	{
+		UE_LOGF(LogAssetRegistry, Display,
+			"OnInitialSearchCompleted: requesting cache save: %d package(s) were parsed from disk since the last save "
+			"(NumCachedAssetFiles=%d, NumUncachedAssetFiles=%d, LastCacheSaveNumUncachedAssetFiles=%d) -- the on-disk cache is stale and needs rewriting.",
+			NumNewlyParsed, LocalNumCached, LocalNumUncached, LocalLastSaveNumUncached);
+		RequestAsyncCacheSave();
+	}
+	else
+	{
+		UE_LOGF(LogAssetRegistry, Display,
+			"OnInitialSearchCompleted: skipping cache save: no packages were parsed from disk since the last save "
+			"(NumCachedAssetFiles=%d, NumUncachedAssetFiles=%d, LastCacheSaveNumUncachedAssetFiles=%d) -- the on-disk cache already matches the in-memory state.",
+			LocalNumCached, LocalNumUncached, LocalLastSaveNumUncached);
+	}
+
 	bIsInitialSearchCompleted.store(true, std::memory_order_relaxed);
 	FileReadScheduler->FreeReadTaskLoaders();
 }
