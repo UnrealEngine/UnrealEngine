@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
+#include "UAFAnimNodeTests.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
@@ -108,8 +109,7 @@ namespace UE::UAF::UpdateGraphTests
 	struct ITestNodeInterface
 	{
 		// Unique interface id for this test interface
-		static constexpr FUAFAnimNodeInterfaceId InterfaceId =
-			FUAFAnimNodeInterfaceId::MakeFromString(TEXT("UAFAnimNodeUpdateTests::ITestNodeInterface"));
+		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("UAFAnimNodeUpdateTests::ITestNodeInterface"));
 
 		virtual ~ITestNodeInterface() = default;
 
@@ -125,8 +125,8 @@ namespace UE::UAF::UpdateGraphTests
 	public:
 		FTestNode(FUAFAnimGraphUpdateContext& Context, int32 InNodeId, FNodeTrace& InTrace)
 			: FUAFAnimNode(Context)
-			, PreOp(ForceInit)
-			, PostOp(ForceInit)
+			, PreOp()
+			, PostOp()
 			, NodeId(InNodeId)
 			, Trace(&InTrace)
 		{
@@ -142,6 +142,9 @@ namespace UE::UAF::UpdateGraphTests
 		void TestAddChild(const FUAFAnimNodePtr& Child)
 		{
 			AddChild(Child);
+
+			// Our PostOp consumes every children we have
+			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
 		}
 
 		// Test-only accessor: clears the PreAnimOp before this node updates
@@ -151,8 +154,8 @@ namespace UE::UAF::UpdateGraphTests
 		}
 
 		// Addressable AnimOp storage owned by the node so tests can compare by pointer
-		FUAFAnimOp PreOp;
-		FUAFAnimOp PostOp;
+		Tests::FUAFDummyPreAnimOp PreOp;
+		Tests::FUAFDummyPostAnimOp PostOp;
 
 		int32 NodeId = 0;
 		FNodeTrace* Trace = nullptr;
@@ -176,7 +179,7 @@ namespace UE::UAF::UpdateGraphTests
 	public:
 		FTestInterfaceNode(FUAFAnimGraphUpdateContext& Context, int32 InTag)
 			: FUAFAnimNode(Context)
-			, PostOp(ForceInit)
+			, PostOp()
 			, Tag(InTag)
 		{
 			InitializeAs<FTestInterfaceNode>(Context);
@@ -198,7 +201,7 @@ namespace UE::UAF::UpdateGraphTests
 			return Tag;
 		}
 
-		FUAFAnimOp PostOp;
+		Tests::FUAFDummyPostAnimOp PostOp;
 		int32 Tag = 0;
 	};
 }

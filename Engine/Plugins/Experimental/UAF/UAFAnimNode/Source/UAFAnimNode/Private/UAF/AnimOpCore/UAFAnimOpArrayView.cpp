@@ -10,6 +10,12 @@ namespace UE::UAF
 	{
 		for (const FUAFAnimOp* AnimOp : AnimOps)
 		{
+			// We allow null entries in an array view but they are unlikely and best avoided when possible
+			if (AnimOp == nullptr) [[unlikely]]
+			{
+				continue;
+			}
+
 			OutAnimOps.Add(AnimOp);
 		}
 	}
@@ -20,6 +26,12 @@ namespace UE::UAF
 
 		for (FUAFAnimOp* AnimOp : AnimOps)
 		{
+			// We allow null entries in an array view but they are unlikely and best avoided when possible
+			if (AnimOp == nullptr) [[unlikely]]
+			{
+				continue;
+			}
+
 			if (EvaluationStack.Num() < AnimOp->GetNumInputs()) [[unlikely]]
 			{
 				UE_LOGF(LogAnimation, Warning, "Too few inputs provided, AnimOp will be skipped.");
@@ -34,6 +46,12 @@ namespace UE::UAF
 	{
 		for (FUAFAnimOp* AnimOp : AnimOps)
 		{
+			// We allow null entries in an array view but they are unlikely and best avoided when possible
+			if (AnimOp == nullptr) [[unlikely]]
+			{
+				continue;
+			}
+
 			if (!AnimOp->HasEvaluateNotifies()) [[likely]]
 			{
 				// We skip AnimOps that don't implement EvaluateNotifies since most of them don't
@@ -48,6 +66,12 @@ namespace UE::UAF
 	{
 		for (FUAFAnimOp* AnimOp : AnimOps)
 		{
+			// We allow null entries in an array view but they are unlikely and best avoided when possible
+			if (AnimOp == nullptr) [[unlikely]]
+			{
+				continue;
+			}
+
 			AnimOp->EvaluateSynchronization(Evaluator);
 		}
 	}

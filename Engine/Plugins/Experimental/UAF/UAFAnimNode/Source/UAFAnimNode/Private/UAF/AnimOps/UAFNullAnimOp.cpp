@@ -13,7 +13,7 @@ namespace UE::UAF
 	}
 
 	FUAFNullAnimOp::FUAFNullAnimOp()
-		: FUAFAnimOp(0)
+		: FUAFAnimOp(0, 1)
 	{
 		InitializeAs<FUAFNullAnimOp>();
 	}

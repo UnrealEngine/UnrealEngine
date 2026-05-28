@@ -17,7 +17,7 @@ const FUAFStackName POSE_HISTORY_STACK_NAME = FName("Pose History Stack");
 UE_UAF_REGISTER_STACK_TYPE(UE::PoseSearch::FPoseHistoryEvaluationHelper);
 
 FUAFHistoryCollectorPreAnimOp::FUAFHistoryCollectorPreAnimOp()
-	: FUAFAnimOp(0)
+	: FUAFAnimOp(0, 0)
 {
 	InitializeAs<FUAFHistoryCollectorPreAnimOp>();
 }
@@ -103,7 +103,7 @@ private:
 };
 
 FUAFHistoryCollectorPostAnimOp::FUAFHistoryCollectorPostAnimOp()
-	: FUAFAnimOp(1)
+	: FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFHistoryCollectorPostAnimOp>();
 }

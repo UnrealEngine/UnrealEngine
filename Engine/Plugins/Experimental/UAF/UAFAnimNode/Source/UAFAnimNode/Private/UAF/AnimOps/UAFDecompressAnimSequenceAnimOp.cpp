@@ -12,7 +12,7 @@
 namespace UE::UAF
 {
 	FUAFDecompressAnimSequenceAnimOp::FUAFDecompressAnimSequenceAnimOp()
-		: FUAFAnimOp(0)
+		: FUAFAnimOp(0, 1)
 	{
 		InitializeAs<FUAFDecompressAnimSequenceAnimOp>();
 	}

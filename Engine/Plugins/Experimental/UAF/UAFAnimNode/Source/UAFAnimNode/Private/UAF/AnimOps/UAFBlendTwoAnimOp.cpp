@@ -11,7 +11,7 @@
 namespace UE::UAF
 {
 	FUAFBlendTwoAnimOp::FUAFBlendTwoAnimOp()
-		: FUAFAnimOp(2)
+		: FUAFAnimOp(2, 1)
 	{
 		InitializeAs<FUAFBlendTwoAnimOp>();
 	}

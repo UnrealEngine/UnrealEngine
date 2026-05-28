@@ -8,7 +8,7 @@
 namespace UE::UAF
 {
 	FUAFBlendOverwriteAnimOp::FUAFBlendOverwriteAnimOp()
-		: FUAFAnimOp(1)
+		: FUAFAnimOp(1, 1)
 	{
 		InitializeAs<FUAFBlendOverwriteAnimOp>();
 	}

@@ -20,7 +20,8 @@ static FAutoConsoleVariableRef CVarUAFSteeringEnabled(
 namespace UE::UAF
 {
 
-FUAFSteeringAnimOp::FUAFSteeringAnimOp() : FUAFAnimOp(1)
+FUAFSteeringAnimOp::FUAFSteeringAnimOp()
+	: FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFSteeringAnimOp>();
 }

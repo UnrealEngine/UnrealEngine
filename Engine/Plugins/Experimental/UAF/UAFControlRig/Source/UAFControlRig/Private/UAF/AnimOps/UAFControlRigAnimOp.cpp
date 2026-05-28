@@ -23,7 +23,7 @@ namespace UE::UAF
 	}
 
 	FUAFControlRigAnimOp::FUAFControlRigAnimOp()
-		: FUAFAnimOp(1)
+		: FUAFAnimOp(1, 1)
 	{
 		InitializeAs<FUAFControlRigAnimOp>();
 	}

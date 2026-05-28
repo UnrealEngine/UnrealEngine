@@ -52,7 +52,8 @@ static bool ShouldCounterComponentDelta(const EUAFOffsetRootBoneNodeMode OffsetM
 namespace UE::UAF
 {
 
-FUAFOffsetRootBoneAnimOp::FUAFOffsetRootBoneAnimOp() : FUAFAnimOp(1)
+FUAFOffsetRootBoneAnimOp::FUAFOffsetRootBoneAnimOp()
+	: FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFOffsetRootBoneAnimOp>();
 }

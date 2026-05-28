@@ -14,7 +14,7 @@
 namespace UE::UAF
 {
 	FUAFMirrorAnimOp::FUAFMirrorAnimOp()
-		: FUAFAnimOp(1)
+		: FUAFAnimOp(1, 1)
 	{
 		InitializeAs<FUAFMirrorAnimOp>();
 	}

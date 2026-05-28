@@ -8,7 +8,7 @@
 namespace UE::UAF
 {
 	FUAFSanitizeAnimOp::FUAFSanitizeAnimOp()
-		: FUAFAnimOp(1)
+		: FUAFAnimOp(1, 1)
 	{
 		InitializeAs<FUAFSanitizeAnimOp>();
 	}

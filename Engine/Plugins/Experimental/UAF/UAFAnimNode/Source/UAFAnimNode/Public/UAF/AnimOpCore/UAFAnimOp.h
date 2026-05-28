@@ -46,6 +46,9 @@ namespace UE::UAF
 		// Returns the number of inputs this AnimOp consumes
 		[[nodiscard]] uint8 GetNumInputs() const;
 
+		// Returns the number of outputs this AnimOp produces
+		[[nodiscard]] uint8 GetNumOutputs() const;
+
 		// Whether or not this op implements EvaluateValues(..)
 		[[nodiscard]] bool HasEvaluateValues() const;
 
@@ -79,7 +82,7 @@ namespace UE::UAF
 		template<class AnimOpType>
 		void InitializeAs();
 
-		UE_API FUAFAnimOp(uint8 NumInputs);
+		UE_API FUAFAnimOp(uint8 NumInputs, uint8 NumOutputs);
 
 	private:
 #if UAF_ENABLE_DEBUG_ANIMOP_OWNER
@@ -88,8 +91,14 @@ namespace UE::UAF
 #endif
 
 		// How many inputs does this AnimOp consume
+		// An input is anything an AnimOp pops from the evaluation stack or unconditionally mutates through PeekMutable (an input/output)
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		uint8 NumInputs = 0;
+
+		// How many outputs does this AnimOp produce
+		// An output is anything an AnimOp pushes onto the evaluation stack or unconditionally mutates through PeekMutable (an input/output)
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		uint8 NumOutputs = 0;
 
 		// Whether or not this op implements EvaluateValues(..)
 		bool bHasEvaluateValues : 1 = false;
@@ -125,6 +134,11 @@ namespace UE::UAF
 	inline uint8 FUAFAnimOp::GetNumInputs() const
 	{
 		return NumInputs;
+	}
+
+	inline uint8 FUAFAnimOp::GetNumOutputs() const
+	{
+		return NumOutputs;
 	}
 
 	inline bool FUAFAnimOp::HasEvaluateValues() const

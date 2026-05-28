@@ -200,7 +200,7 @@ namespace UE::UAF
 // ---------------------------------------------------------------------------
 
 FUAFRigLogicAnimOp::FUAFRigLogicAnimOp()
-	: UE::UAF::FUAFAnimOp(1)
+	: UE::UAF::FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFRigLogicAnimOp>();
 }

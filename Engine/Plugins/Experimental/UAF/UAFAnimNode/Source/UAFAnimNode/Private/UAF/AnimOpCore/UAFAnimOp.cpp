@@ -4,8 +4,9 @@
 
 namespace UE::UAF
 {
-	FUAFAnimOp::FUAFAnimOp(uint8 InNumInputs)
+	FUAFAnimOp::FUAFAnimOp(uint8 InNumInputs, uint8 InNumOutputs)
 		: NumInputs(InNumInputs)
+		, NumOutputs(InNumOutputs)
 	{
 	}
 

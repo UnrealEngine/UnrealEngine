@@ -6,7 +6,7 @@
 namespace UE::UAF::Layering
 {
 	FUAFCachePoseAnimOp::FUAFCachePoseAnimOp()
-	: FUAFAnimOp(1) 
+		: FUAFAnimOp(1, 0)
 	{
 		InitializeAs<FUAFCachePoseAnimOp>();
 	}

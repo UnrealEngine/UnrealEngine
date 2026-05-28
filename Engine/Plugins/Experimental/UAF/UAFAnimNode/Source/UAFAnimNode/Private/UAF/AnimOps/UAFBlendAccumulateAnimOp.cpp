@@ -8,7 +8,7 @@
 namespace UE::UAF
 {
 	FUAFBlendAccumulateAnimOp::FUAFBlendAccumulateAnimOp()
-		: FUAFAnimOp(2)
+		: FUAFAnimOp(2, 1)
 	{
 		InitializeAs<FUAFBlendAccumulateAnimOp>();
 	}

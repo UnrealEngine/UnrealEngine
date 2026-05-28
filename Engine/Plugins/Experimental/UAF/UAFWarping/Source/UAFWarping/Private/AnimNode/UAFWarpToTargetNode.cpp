@@ -13,7 +13,7 @@ namespace UE::UAF
 {
 
 FUAFWarpToTargetPostAnimOp::FUAFWarpToTargetPostAnimOp()
-: FUAFAnimOp(1)
+	: FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFWarpToTargetPostAnimOp>();
 }

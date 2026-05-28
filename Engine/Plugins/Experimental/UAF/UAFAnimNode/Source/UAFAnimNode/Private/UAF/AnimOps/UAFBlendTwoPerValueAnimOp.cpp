@@ -13,7 +13,7 @@
 namespace UE::UAF
 {
 	FUAFBlendTwoPerValueAnimOp::FUAFBlendTwoPerValueAnimOp()
-		: FUAFAnimOp(2)
+		: FUAFAnimOp(2, 1)
 		, BlendProfile(nullptr)
 		, BlendMask(nullptr)
 	{
@@ -21,7 +21,7 @@ namespace UE::UAF
 	}
 	
 	FUAFBlendTwoPerValueAnimOp::FUAFBlendTwoPerValueAnimOp(TNonNullPtr<UUAFBlendProfile> InBlendProfile, EAlphaBlendOption InBlendOption)
-		: FUAFAnimOp(2)
+		: FUAFAnimOp(2, 1)
 		, BlendOption(InBlendOption)
 		, BlendProfile(InBlendProfile)
 		, BlendMask(nullptr)
@@ -30,7 +30,7 @@ namespace UE::UAF
 	}
 	
 	FUAFBlendTwoPerValueAnimOp::FUAFBlendTwoPerValueAnimOp(TNonNullPtr<UUAFBlendMask> InBlendMask, EAlphaBlendOption InBlendOption)
-		: FUAFAnimOp(2)
+		: FUAFAnimOp(2, 1)
     	, BlendOption(InBlendOption)
 		, BlendProfile(nullptr)
     	, BlendMask(InBlendMask)

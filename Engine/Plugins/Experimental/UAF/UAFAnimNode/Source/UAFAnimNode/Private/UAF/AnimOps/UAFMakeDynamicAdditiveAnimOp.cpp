@@ -12,7 +12,7 @@
 namespace UE::UAF
 {
 	FUAFMakeDynamicAdditiveAnimOp::FUAFMakeDynamicAdditiveAnimOp()
-		: FUAFAnimOp(2)
+		: FUAFAnimOp(2, 1)
 	{
 		InitializeAs<FUAFMakeDynamicAdditiveAnimOp>();
 	}

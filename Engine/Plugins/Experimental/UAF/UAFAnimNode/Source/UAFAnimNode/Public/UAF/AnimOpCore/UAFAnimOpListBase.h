@@ -40,7 +40,7 @@ namespace UE::UAF
 	}
 
 	inline FUAFAnimOpListBase::FUAFAnimOpListBase()
-		: FUAFAnimOp(0)	// Lists have 0 inputs since they are just acting as a proxy
+		: FUAFAnimOp(0, 0)	// Lists have 0 inputs/outputs since they are just acting as a proxy
 	{
 	}
 }

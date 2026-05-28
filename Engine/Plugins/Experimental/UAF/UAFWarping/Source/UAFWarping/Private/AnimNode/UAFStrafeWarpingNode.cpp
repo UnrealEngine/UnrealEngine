@@ -564,7 +564,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 }
 
 FUAFStrafeWarpingPostAnimOp::FUAFStrafeWarpingPostAnimOp()
-: FUAFAnimOp(1)
+	: FUAFAnimOp(1, 1)
 {
 	InitializeAs<FUAFStrafeWarpingPostAnimOp>();
 }

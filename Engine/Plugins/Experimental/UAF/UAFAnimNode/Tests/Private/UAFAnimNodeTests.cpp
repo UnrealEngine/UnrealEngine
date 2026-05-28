@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
+#include "UAFAnimNodeTests.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceId.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
@@ -26,8 +27,7 @@ namespace UE::UAF::AnimNodeTests
 	// Lightweight test interface used to validate FindInterface / Cast / CastChecked
 	struct ITestNodeInterface
 	{
-		static constexpr FUAFAnimNodeInterfaceId InterfaceId =
-			FUAFAnimNodeInterfaceId::MakeFromString(TEXT("UAFAnimNodeTests::ITestNodeInterface"));
+		static constexpr FUAFAnimNodeInterfaceId InterfaceId = FUAFAnimNodeInterfaceId::MakeFromString(TEXT("UAFAnimNodeTests::ITestNodeInterface"));
 
 		virtual ~ITestNodeInterface() = default;
 
@@ -55,7 +55,7 @@ namespace UE::UAF::AnimNodeTests
 	public:
 		FTestNode(FUAFAnimGraphUpdateContext& Context, int32 InTag = 0, bool bInImplementsInterface = false, bool bInIsModifier = false)
 			: FUAFAnimNode(Context)
-			, PostOp(ForceInit)
+			, PostOp()
 			, Tag(InTag)
 			, bImplementsInterface(bInImplementsInterface)
 		{
@@ -71,11 +71,35 @@ namespace UE::UAF::AnimNodeTests
 		}
 
 		// Test-only thunks for the protected children API
-		int32 TestAddChild(const FUAFAnimNodePtr& Child) { return AddChild(Child); }
-		bool TestRemoveChild(const FUAFAnimNodePtr& Child) { return RemoveChild(Child); }
-		void TestRemoveChildAt(int32 ChildIndex) { RemoveChildAt(ChildIndex); }
-		void TestSetChildAt(int32 ChildIndex, const FUAFAnimNodePtr& Child) { SetChildAt(ChildIndex, Child); }
-		void TestResetChildren() { ResetChildren(); }
+		int32 TestAddChild(const FUAFAnimNodePtr& Child)
+		{
+			const int32 ChildIndex = AddChild(Child);
+
+			// Our PostOp consumes every children we have
+			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
+
+			return ChildIndex;
+		}
+
+		bool TestRemoveChild(const FUAFAnimNodePtr& Child)
+		{
+			return RemoveChild(Child);
+		}
+
+		void TestRemoveChildAt(int32 ChildIndex)
+		{
+			RemoveChildAt(ChildIndex);
+		}
+
+		void TestSetChildAt(int32 ChildIndex, const FUAFAnimNodePtr& Child)
+		{
+			SetChildAt(ChildIndex, Child);
+		}
+
+		void TestResetChildren()
+		{
+			ResetChildren();
+		}
 
 		virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override
 		{
@@ -131,7 +155,7 @@ namespace UE::UAF::AnimNodeTests
 #endif
 
 	private:
-		FUAFAnimOp PostOp;
+		Tests::FUAFDummyPostAnimOp PostOp;
 		int32 Tag = 0;
 		bool bImplementsInterface = false;
 	};
