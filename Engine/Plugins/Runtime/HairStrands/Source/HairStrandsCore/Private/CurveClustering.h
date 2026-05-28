@@ -653,7 +653,7 @@ public:
 					SplitPartsSum += SplitClusterParts;
 
 					// per-item batched curve indices
-					SplitQueueCurves.Push(PassNumCurves | (uint64)(PassNumCurves + SplitClusterPopulation) << 32);
+					SplitQueueCurves.Push(PassNumCurves | ((uint64)PassNumCurves + (uint64)SplitClusterPopulation) << 32);
 
 					// write out passes to reach num. splits required by smaller set before growing the set
 					for (; SplitPartsMaxPending > SplitClusterParts; SplitPartsMaxPending--)
