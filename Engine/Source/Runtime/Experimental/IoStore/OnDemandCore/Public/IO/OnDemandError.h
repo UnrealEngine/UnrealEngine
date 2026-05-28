@@ -90,7 +90,6 @@ inline void SerializeForLog(FCbWriter& Writer, ECasErrorCode Code)
 // errors that originate below the cache layer.
 struct FInstallCacheErrorState
 {
-	FIoStatus		IoError					= FIoStatus(EIoErrorCode::Unknown);
 	const TCHAR*	CasType					= nullptr;
 	uint64			MaxCacheSize			= 0;
 	uint64			CacheSize				= 0;
@@ -113,12 +112,12 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 1,  HttpError,
 	(uint32, StatusCode, 0));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 2,  ChunkMissingError,
-	"Chunk missing error",
+	"Chunk missing error: {MissingChunkIds} (DiscoveredChunks: {DiscoveredChunksCount})",
 	(TArray<FIoChunkId>, MissingChunkIds),
 	(int32, DiscoveredChunksCount, 0));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 3,  ChunkHashError,
-	"Chunk hash mismatch error",
+	"{CasType} CAS - Chunk hash mismatch error: ChunkId={ChunkId} Expected={ExpectedHash} Actual={ActualHash}",
 	(FIoChunkId, ChunkId),
 	(FString, ExpectedHash),
 	(FString, ActualHash),
@@ -131,21 +130,17 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 5,  InstallCacheFlushLastAccessE
 	"Failed to flush last access timestamp(s) to journal.");
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 6,  InstallCachePurgeError,
-	"Failed to purge unreferenced cache block(s) from the install cache.",
-	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));
-
-UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 7,  InstallCacheDefragError,
-	"Failed to defrag the install cache.",
+	"Failed to purge unreferenced cache block(s) from the install cache. {State}",
 	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 8,  InstallCacheVerificationError,
-	"Verification of installed install cache data failed.",
+	"Verification of installed install cache data failed. {CorruptChunkCount} corrupt, {MissingChunkCount} missing, {ReadErrorCount} read errors",
 	(uint32, CorruptChunkCount, 0),
 	(uint32, MissingChunkCount, 0),
 	(uint32, ReadErrorCount, 0));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 9,  CasError,
-	"Cas error",
+	"{CasType} CAS - {CasErrorCode}: {ErrorMessage} [FileSystemError: {FileSystemError}]",
 	(UE::IoStore::OnDemand::ECasErrorCode, CasErrorCode, UE::IoStore::OnDemand::ECasErrorCode::None),
 	(EIoErrorCode, IoErrorCode, EIoErrorCode::Unknown),
 	(FString, ErrorMessage),
@@ -154,7 +149,7 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 9,  CasError,
 	(UE::IoStore::EOnDemandInstallCasType, CasType, UE::IoStore::EOnDemandInstallCasType::None));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 10, CasJournalError,
-	"Cas journal error",
+	"{CasErrorCode}: {ErrorMessage} [FileSystemError: {FileSystemError}]",
 	(UE::IoStore::OnDemand::ECasErrorCode, CasErrorCode, UE::IoStore::OnDemand::ECasErrorCode::None),
 	(EIoErrorCode, IoErrorCode, EIoErrorCode::Unknown),
 	(FString, ErrorMessage),
@@ -162,7 +157,7 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 10, CasJournalError,
 	(uint32, SystemErrorCode, 0));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 11, CasSnapshotError,
-	"Cas snapshot error",
+	"{CasErrorCode}: {ErrorMessage} [FileSystemError: {FileSystemError}]",
 	(UE::IoStore::OnDemand::ECasErrorCode, CasErrorCode, UE::IoStore::OnDemand::ECasErrorCode::None),
 	(EIoErrorCode, IoErrorCode, EIoErrorCode::Unknown),
 	(FString, ErrorMessage),
@@ -170,7 +165,7 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 11, CasSnapshotError,
 	(uint32, SystemErrorCode, 0));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 12, InstallerCacheFullError,
-	"{CasType} Cache full error",
+	"{CasType} CAS - Cache full error",
 	(UE::IoStore::EOnDemandInstallCasType, CasType, UE::IoStore::EOnDemandInstallCasType::None));
 
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 13, InstallReplayLoadError,
@@ -186,11 +181,22 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 15, DownloadRequired,
 // InstallCacheDefragError. Now a distinct error identity so callers can
 // differentiate hash-consistency failures from the space-related defrag path.
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 16, InstallCacheDefragHashMismatchError,
-	"Install cache defrag aborted due to chunk hash mismatch.",
+	"{CasType CAS} - Install cache defrag aborted due to chunk hash mismatch. ChunkId={ChunkId} Expected={ExpectedHash} Actual={ActualHash}",
 	(FIoChunkId, ChunkId),
 	(FString, ExpectedHash),
 	(FString, ActualHash),
 	(UE::IoStore::EOnDemandInstallCasType, CasType, UE::IoStore::EOnDemandInstallCasType::None));
+
+UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 17,  InstallCacheDefragError_TooMuchInUse,
+	"{CasType} CAS - Failed to defrag the install cache, too much data is in use and cannot be freed. {State}",
+	(UE::IoStore::EOnDemandInstallCasType, CasType, UE::IoStore::EOnDemandInstallCasType::None),
+	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));
+
+UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 18,  InstallCacheDefragError_OverQuota,
+	"{CasType} CAS - Failed to defrag the install cache, cache size is creater than disk quota of {MaxCacheSize}. {State}",
+	(UE::IoStore::EOnDemandInstallCasType, CasType, UE::IoStore::EOnDemandInstallCasType::None),
+	(int64, MaxCacheSize),
+	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));
 
 // Pushable form of FInstallCacheErrorState. Use this when the cache layer
 // wants to annotate an error that originated at a lower level (e.g. a
@@ -198,7 +204,7 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 16, InstallCacheDefragHashMismat
 // install-cache error. Errors that own their cache state directly carry
 // FInstallCacheErrorState as a field instead.
 UE_DECLARE_ERROR_CONTEXT(UE_API, UE::IoStore::OnDemand, InstallCacheErrorContext,
-	"({State})",
+	"{State}",
 	(UE::IoStore::OnDemand::FInstallCacheErrorState, State));
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -11,7 +11,6 @@ UE_DEFINE_ERROR(UE::IoStore::OnDemand, ChunkHashError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheFlushError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheFlushLastAccessError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCachePurgeError);
-UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheVerificationError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, CasError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, CasJournalError);
@@ -21,6 +20,8 @@ UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallReplayLoadError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallReplaySaveError);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, DownloadRequired);
 UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragHashMismatchError);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragError_TooMuchInUse);
+UE_DEFINE_ERROR(UE::IoStore::OnDemand, InstallCacheDefragError_OverQuota);
 
 ////////////////////////////////////////////////////////////////////////////////
 // Global-scope SerializeForLog overloads. Placed here so ADL on each argument
@@ -71,21 +72,13 @@ namespace UE::IoStore
 
 namespace UE::IoStore::OnDemand
 {
-	// Mirrors the pre-refactor InstallCacheErrorContext serialization: the IoStatus
-	// is decomposed into ErrorCode/ErrorMessage/SystemErrorCode rather than written
-	// as a single sub-object, and the format string surfaces ErrorMessage so the
-	// rendered log line stays a one-liner.
 	void SerializeForLog(FCbWriter& Writer, const FInstallCacheErrorState& State)
 	{
 		Writer.BeginObject();
-		Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({ErrorMessage})"));
 		if (State.CasType != nullptr)
 		{
 			Writer.AddString(UTF8TEXTVIEW("CasType"), State.CasType);
 		}
-		Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), int32(State.IoError.GetErrorCode()));
-		Writer.AddString(UTF8TEXTVIEW("ErrorMessage"), State.IoError.ToString());
-		Writer.AddInteger(UTF8TEXTVIEW("SystemErrorCode"), int32(State.IoError.GetSystemErrorCode()));
 		Writer.AddInteger(UTF8TEXTVIEW("MaxCacheSize"), State.MaxCacheSize);
 		Writer.AddInteger(UTF8TEXTVIEW("CacheSize"), State.CacheSize);
 		Writer.AddInteger(UTF8TEXTVIEW("RequestedSize"), State.RequestedSize);

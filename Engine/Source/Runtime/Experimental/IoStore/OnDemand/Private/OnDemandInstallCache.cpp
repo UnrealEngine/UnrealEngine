@@ -3872,7 +3872,6 @@ FResult FOnDemandInstallCache::PurgeInternal(EOnDemandInstallCasType CasType, ui
 		else
 		{
 			FInstallCacheErrorState State = MakeInstallCacheErrorState(*CacheState, TotalCachedBytes, BytesToInstall);
-			State.IoError = FIoStatus(EIoErrorCode::InvalidCode, TEXT("Failed to purge required size from install cache"));
 			Result = MakeError(InstallCachePurgeError(MoveTemp(State)));
 		}
 	}
@@ -4949,11 +4948,9 @@ FResult FOnDemandInstallCache::Defrag(
 
 		if (!bPossibleToFreeBytes)
 		{
-			FStringView ErrorMessage(TEXTVIEW("Failed to defrag the install cache due to too much data being referenced by the game"));
-			UE_LOGFMT(LogIoStoreOnDemand, Error, "{ErrorMessage}", ErrorMessage);
 			FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalCachedBytes, *TotalBytesToFree);
-			State.IoError = FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMessage);
-			FResult Result = MakeError(InstallCacheDefragError(MoveTemp(State)));
+			FResult Result = MakeError(InstallCacheDefragError_TooMuchInUse(CacheState.Cas.GetType(), MoveTemp(State)));
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "{Result}", Result.GetError());
 			FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 			return Result;
 		}
@@ -5038,13 +5035,9 @@ FResult FOnDemandInstallCache::Defrag(
 	if (TotalCachedBytes > CacheState.MaxCacheSize)
 	{
 		// Ruh-Roh! There's not enough of the disk quota left to run a defrag!
-		const FString ErrorMsg = FString::Printf(TEXT("Cache size is greater than disk quota for %s - Cannot Defragment!, MaxCacheSize=%.2lf MiB"),
-			LexToString(CacheState.Cas.GetType()), ToMiB(CacheState.MaxCacheSize));
-		UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *ErrorMsg);
-
 		FInstallCacheErrorState State = MakeInstallCacheErrorState(CacheState, TotalCachedBytes, TotalBytesToFree ? *TotalBytesToFree : TotalFragmentedBytes);
-		State.IoError = FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMsg);
-		FResult Result = MakeError(InstallCacheDefragError(MoveTemp(State)));
+		FResult Result = MakeError(InstallCacheDefragError_OverQuota(CacheState.Cas.GetType(), CacheState.MaxCacheSize, MoveTemp(State)));
+		UE_LOGFMT(LogIoStoreOnDemand, Error, "{Result}", Result.GetError());
 
 		// Append a critical error entry to clear the cache at next startup
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
