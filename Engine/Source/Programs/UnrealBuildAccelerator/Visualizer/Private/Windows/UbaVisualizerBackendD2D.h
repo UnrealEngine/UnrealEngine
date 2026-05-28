@@ -172,14 +172,16 @@ namespace uba
 				{
 					if (!process.bitmap)
 					{
-						if (owner.m_lastBitmapOffset + processFont.height > BitmapCacheHeight)
+						if (owner.m_lastBitmapOffset + processFont.height > owner.m_bitmapCacheHeight)
 						{
+							ID2D1BitmapRenderTarget* textRT = nullptr;
+							HRESULT hr = renderTarget.CreateCompatibleRenderTarget(D2D1::SizeF(float(256), float(owner.m_bitmapCacheHeight)), &textRT);
+							// Skip the cached text path this frame on failure rather than storing a null render target into m_lastBitmap.
+							if (FAILED(hr) || !textRT)
+								return;
+
 							if (owner.m_lastBitmap)
 								owner.m_textBitmaps.push_back(owner.m_lastBitmap);
-
-							ID2D1BitmapRenderTarget* textRT = nullptr;
-							renderTarget.CreateCompatibleRenderTarget(D2D1::SizeF(float(256), float(BitmapCacheHeight)), &textRT);
-							UBA_ASSERT(textRT);
 
 							owner.m_lastBitmapOffset = 0;
 							owner.m_lastBitmap = textRT;
@@ -192,7 +194,7 @@ namespace uba
 						lastSelectedBitmap = (ID2D1BitmapRenderTarget*)process.bitmap;
 
 					lastSelectedBitmap->BeginDraw();
-					PaintContextD2D textCacheContext{ owner, *lastSelectedBitmap, { 256, BitmapCacheHeight } };
+					PaintContextD2D textCacheContext{ owner, *lastSelectedBitmap, { 256, owner.m_bitmapCacheHeight } };
 					textCacheContext.SetFont(activeFont);
 					func(textCacheContext);
 					lastSelectedBitmap->EndDraw();
@@ -286,7 +288,7 @@ namespace uba
 				bm->Release();
 			m_textBitmaps.clear();
 			m_lastBitmap = 0;
-			m_lastBitmapOffset = BitmapCacheHeight;
+			m_lastBitmapOffset = m_bitmapCacheHeight;
 		}
 
 		virtual void Resize(int width, int height) override
@@ -305,6 +307,12 @@ namespace uba
 				if (m_d2dFactory->CreateHwndRenderTarget(prop, hwndProp, &m_d2dRenderTarget) != S_OK)
 					return;
 				//m_d2dRenderTarget->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+
+				// Clamp the text cache height to whatever the underlying D3D feature level actually supports.
+				// 16k is the FL11 max; RDP / software fallbacks can land at 8k or lower, which would make
+				// CreateCompatibleRenderTarget below fail silently and crash subsequent BeginDraw calls.
+				m_bitmapCacheHeight = Min<int>(BitmapCacheHeight, int(m_d2dRenderTarget->GetMaximumBitmapSize()));
+				m_lastBitmapOffset = m_bitmapCacheHeight;
 			}
 
 			if (m_dirty)
@@ -387,6 +395,7 @@ namespace uba
 		ID2D1SolidColorBrush* m_textBrush = nullptr;
 
 		ID2D1BitmapRenderTarget* m_lastBitmap = 0;
+		int m_bitmapCacheHeight = BitmapCacheHeight;
 		int m_lastBitmapOffset = BitmapCacheHeight;
 		Vector<ID2D1BitmapRenderTarget*> m_textBitmaps;
 
