@@ -388,7 +388,7 @@ public:
 
 	/** Increase this if the network is not accurately reproducing bones at the end of joint chains */
 	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0"))
-	float BaseWeightMultiplier = 1.0f;
+	float BaseWeightMultiplier = 10.0f;
 
 	/** Increase this if the attributes are not being accurately reproduced */
 	UPROPERTY(EditAnywhere, Category = "Data", AdvancedDisplay, meta = (ClampMin = "0.0", UIMin = "0.0"))
@@ -404,7 +404,7 @@ public:
 
 	/** The encoding size used by the auto-encoder to compress the pose  */
 	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
-	int32 EncodingSize = 150;
+	int32 EncodingSize = 175;
 
 	/** The number of hidden units used by the auto-encoder on each layer */
 	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))

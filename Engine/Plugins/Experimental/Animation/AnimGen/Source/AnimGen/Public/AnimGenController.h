@@ -413,7 +413,7 @@ public:
 	 * times too so you may want to set this to zero this if you prefer more strict pose continuity such for an idle controller.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float RandomPoseSampleRate = 0.1f;
+	float RandomPoseSampleRate = 0.01f;
 
 	/**
 	* If to enable logging to the UE log in the training subprocess. Enable this if training is failing for an unknown reason as it will allow you 

@@ -52,6 +52,10 @@ void UAnimGenControllerTrainingSettings::PostEditChangeProperty(struct FProperty
 		ForceRefresh();
 		LoadAutoEncoderAsync();
 	}
+	else if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, Behavior))
+	{
+		ForceRefresh();
+	}
 }
 
 void UAnimGenControllerTrainingSettings::UpdateQueryEntries()
