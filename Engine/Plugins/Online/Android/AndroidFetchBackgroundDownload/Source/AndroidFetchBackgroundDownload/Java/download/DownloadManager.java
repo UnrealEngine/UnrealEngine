@@ -41,8 +41,8 @@ import com.epicgames.unreal.download.datastructs.DownloadDescription;
 import com.epicgames.unreal.download.datastructs.DownloadNotificationDescription;
 import com.epicgames.unreal.download.datastructs.DownloadQueueDescription;
 import com.epicgames.unreal.download.datastructs.DownloadWorkerParameterKeys;
-import com.epicgames.unreal.download.fetch.FetchManagerInterfaceHelper;
-import com.epicgames.unreal.download.fetch.FetchManagerNew;
+import com.epicgames.unreal.download.fetch.FetchManager;
+import com.epicgames.unreal.download.fetch.FetchManagerHelper;
 import com.epicgames.unreal.network.NetworkChangedManager;
 import com.epicgames.unreal.network.NetworkConnectivityClient;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -182,7 +182,7 @@ public class DownloadManager
 		final @NonNull ConcurrentHashMap<String, DownloadDescription> DownloadDescriptions = new ConcurrentHashMap<>();
 		final @NonNull AtomicInteger RequestCount = new AtomicInteger();
 
-		FetchManagerNew FetchManager;
+		FetchManager FetchManager;
 		SharedPreferences CellularNetworkPreferences;
 		RestrictBackgroundStatusReceiver RestrictBackgroundStatusReceiver;
 		
@@ -207,7 +207,7 @@ public class DownloadManager
 			assert Task == null;
 			Task = this;
 
-			FetchManager = (FetchManagerNew)FetchManagerInterfaceHelper.GetSharedManager();
+			FetchManager = FetchManagerHelper.GetSharedManager();
 			CellularNetworkPreferences = Context.getSharedPreferences("CellularNetworkPreferences", android.content.Context.MODE_PRIVATE);
 			RestrictBackgroundStatusReceiver = new RestrictBackgroundStatusReceiver(Context);
 			
@@ -970,7 +970,7 @@ public class DownloadManager
 			{
 				backgroundPreferences = GetBackgroundPreferences(context);
 				
-				FetchManagerInterfaceHelper.InitSharedManager(context);
+				FetchManagerHelper.InitSharedManager(context);
 
 				try
 				{

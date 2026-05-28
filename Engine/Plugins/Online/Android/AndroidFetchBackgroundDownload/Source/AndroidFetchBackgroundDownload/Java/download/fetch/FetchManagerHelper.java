@@ -10,9 +10,8 @@ import android.content.SharedPreferences;
 
 import java.io.File;
 
-public class FetchManagerInterfaceHelper {
+public class FetchManagerHelper {
 
-	public final static String NEW_FETCH_IMPLEMENATION_KEY = "UseNewFetchImplementation";
 	public final static String TEMP_DOWNLOAD_ROOT_PATH_KEY = "TempDownloadRootPath";
 
 	public static void InitSharedManager(Context context)
@@ -47,34 +46,24 @@ public class FetchManagerInterfaceHelper {
 				Log.debug("InitSharedManager: no known temp download directory to clean up");
 			}
 
-			// then decide what implementation to use, new or old, and instantiate it
-			boolean bUseNewFetchImplementation = false;
-			try {
-				bUseNewFetchImplementation = preferences.getBoolean(NEW_FETCH_IMPLEMENATION_KEY, false);
-			} catch (ClassCastException notPresent) {}
-			if (bUseNewFetchImplementation) {
-				Log.debug("Using new fetch manager implementation");
-				SharedManager = FetchManagerNew.GetSharedManager();
-			} else {
-				Log.debug("Using old fetch manager implementation");
-				SharedManager = FetchManagerOld.GetSharedManager();
-			}
+			// create shared manager
+			SharedManager = FetchManager.GetSharedManager();
 		} else {
 			Log.debug("InitSharedManager: ignoring subsequent calls");
 		}
 	}
 
-	public static FetchManagerInterface GetSharedManager()
+	public static FetchManager GetSharedManager()
 	{
 		if (SharedManager == null) {
 			Log.debug("GetSharedManager() called too early, InitSharedManager not yet called!");
-			SharedManager = FetchManagerOld.GetSharedManager();
+			SharedManager = FetchManager.GetSharedManager();
 		}
 		return SharedManager;
 	}
 
-	private static Logger Log = new Logger("UE", "FetchManagerInterfaceHelper");
-	private static FetchManagerInterface SharedManager = null;
+	private static Logger Log = new Logger("UE", "FetchManagerHelper");
+	private static FetchManager SharedManager = null;
 
 	public static boolean DeleteRecursive(File fileOrDirectory) {
 		if (fileOrDirectory.isDirectory()) {

@@ -33,8 +33,8 @@ import com.epicgames.unreal.download.datastructs.DownloadNotificationDescription
 import com.epicgames.unreal.download.DownloadProgressListener;
 import com.epicgames.unreal.download.datastructs.DownloadQueueDescription;
 import com.epicgames.unreal.download.datastructs.DownloadWorkerParameterKeys;
-import com.epicgames.unreal.download.fetch.FetchManagerInterface;
-import com.epicgames.unreal.download.fetch.FetchManagerInterfaceHelper;
+import com.epicgames.unreal.download.fetch.FetchManager;
+import com.epicgames.unreal.download.fetch.FetchManagerHelper;
 import com.epicgames.unreal.LocalNotificationReceiver;
 import com.epicgames.unreal.CellularReceiver;
 
@@ -133,8 +133,8 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		
 		if (null == mFetchManager)
 		{
-			FetchManagerInterfaceHelper.InitSharedManager(getApplicationContext());
-			mFetchManager = FetchManagerInterfaceHelper.GetSharedManager();	
+			FetchManagerHelper.InitSharedManager(getApplicationContext());
+			mFetchManager = FetchManagerHelper.GetSharedManager();	
 		}
 		
 		//Make sure we have a CancelIntent we can use to cancel this job (passed into notifications, etc)
@@ -1013,7 +1013,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	private volatile boolean bForceStopped = false;
 	private DownloadQueueDescription QueueDescription = null;
 	private volatile boolean bHasEnqueueHappened = false;
-	static volatile FetchManagerInterface mFetchManager;
+	static volatile FetchManager mFetchManager;
 	private PendingIntent CancelIntent = null;
 	private Intent ApproveIntent = null;
 	private DownloadNotificationDescription NotificationDescription = null;

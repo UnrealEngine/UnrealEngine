@@ -21,13 +21,18 @@ import java.io.File;
 import java.net.URL;
 import java.util.List;
 
-public class FetchManagerNew implements FetchManagerInterface
+public class FetchManager
 {
+	public interface AllDownloadsCompletedListener
+	{
+		public void OnAllDownloadsCompleted(boolean bDidAllSucceed);
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------------
 	// public interface
 	// ---------------------------------------------------------------------------------------------------------------------	
 
-	public static synchronized FetchManagerNew GetSharedManager()
+	public static synchronized FetchManager GetSharedManager()
 	{
 		return SharedManager;
 	}
@@ -37,10 +42,9 @@ public class FetchManagerNew implements FetchManagerInterface
 		return AsyncDownloader;
 	}
 
-	@Override	
 	public synchronized void StopWork(String WorkID)
 	{
-		Log.debug("FetchManagerNew: StopWork");
+		Log.debug("FetchManager: StopWork");
 		if (AsyncDownloader != null)
 		{
 			AsyncDownloader.CancelAll();
@@ -103,10 +107,9 @@ public class FetchManagerNew implements FetchManagerInterface
 		}
 	}
 	
-	@Override
 	public synchronized void EnqueueRequests(@NonNull Context context, @NonNull DownloadQueueDescription QueueDescription)
 	{
-		Log.debug("FetchManagerNew: EnqueueRequests with " + QueueDescription.DownloadDescriptions.size() + " requests");
+		Log.debug("FetchManager: EnqueueRequests with " + QueueDescription.DownloadDescriptions.size() + " requests");
 
 		if (AsyncDownloader != null)
 		{
@@ -175,7 +178,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		ResumeAllDownloads();
 	}
 
-	@Override
 	public synchronized void PauseDownload(String DestinationLocation, boolean bPause)
 	{
 		if (AsyncDownloader == null) {
@@ -188,7 +190,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		}
 	}
 
-	@Override
 	public synchronized void PauseAllDownloads()
 	{
 		if (AsyncDownloader == null) {
@@ -197,7 +198,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		AsyncDownloader.PauseAll();
 	}
 
-	@Override
 	public synchronized void ResumeAllDownloads()
 	{
 		if (AsyncDownloader == null) {
@@ -206,7 +206,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		AsyncDownloader.ResumeAll();
 	}
 
-	@Override
 	public synchronized void CancelDownload(String DestinationLocation)
 	{
 		if (AsyncDownloader == null) {
@@ -215,7 +214,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		AsyncDownloader.Cancel(DestinationLocation);
 	}
 
-	@Override
 	public synchronized void RetryDownload(String DestinationLocation)
 	{
 		if (AsyncDownloader == null) {
@@ -232,7 +230,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		return AsyncDownloader.GetRunningDestinationLocations();
 	}
 
-	@Override
 	public synchronized void RequestGroupProgressUpdate(int GroupID, DownloadProgressListener ListenerToUpdate)
 	{
 		if (GlobalDownloadProgressListener == null) {
@@ -253,14 +250,12 @@ public class FetchManagerNew implements FetchManagerInterface
 		GlobalDownloadProgressListener.OnDownloadGroupProgress(GroupID,  (int)Math.ceil(Progress * 100.0f), false);
 	}
 	
-	@Override
 	public synchronized void SetAllDownloadsCompletedListener(@NonNull AllDownloadsCompletedListener Listener)
 	{
 		AllDownloadsCompletedListener = Listener;
 		SetupAllDownloadsCompletedListener_Internal();
 	}
 
-	@Override
 	public void NetworkAvailable() 
 	{
 		if (AsyncDownloader == null) {
@@ -269,7 +264,6 @@ public class FetchManagerNew implements FetchManagerInterface
 		AsyncDownloader.ResumeAll();
 	}
 
-	@Override
 	public void NetworkLost() {
 		if (AsyncDownloader == null) {
 			return;
@@ -281,7 +275,7 @@ public class FetchManagerNew implements FetchManagerInterface
 	// private data + methods
 	// ---------------------------------------------------------------------------------------------------------------------
 
-	private FetchManagerNew() {}
+	private FetchManager() {}
 
 	private void SetupAllDownloadsCompletedListener_Internal() {
 		if (AsyncDownloader != null) {
@@ -302,12 +296,12 @@ public class FetchManagerNew implements FetchManagerInterface
 		}
 	}
 	
-	private static final FetchManagerNew SharedManager = new FetchManagerNew();
+	private static final FetchManager SharedManager = new FetchManager();
 	private volatile AllDownloadsCompletedListener AllDownloadsCompletedListener = null;
 	private volatile AsyncDownloader AsyncDownloader = null;
 	private volatile DownloadProgressListener GlobalDownloadProgressListener = null;
 	private volatile int NumFailedRequests = 0;
-	private final Logger Log = new Logger("UE", "FetchManagerNew");
+	private final Logger Log = new Logger("UE", "FetchManager");
 
 	// ---------------------------------------------------------------------------------------------------------------------
 	// private helper class
@@ -315,7 +309,7 @@ public class FetchManagerNew implements FetchManagerInterface
 
 	static final private class AsyncDownloadRequestListenerImpl implements AsyncDownloadRequestListener {
 
-		public AsyncDownloadRequestListenerImpl(@NonNull FetchManagerNew Owner, @NonNull DownloadProgressListener ProgressListener, @NonNull String TargetLocation, @NonNull String DownloadLocation) {
+		public AsyncDownloadRequestListenerImpl(@NonNull FetchManager Owner, @NonNull DownloadProgressListener ProgressListener, @NonNull String TargetLocation, @NonNull String DownloadLocation) {
 			this.Owner = Owner;
 			this.ProgressListener = ProgressListener;
 			this.TargetLocation = TargetLocation;
@@ -388,8 +382,8 @@ public class FetchManagerNew implements FetchManagerInterface
 		private long LastUpdatedSoFar = 0;
 		private long UpdateTime = Long.MIN_VALUE;
 		private final @NonNull DownloadProgressListener ProgressListener;
-		private final @NonNull FetchManagerNew Owner;
-		private final Logger Log = new Logger("UE", "FetchManagerNew");
+		private final @NonNull FetchManager Owner;
+		private final Logger Log = new Logger("UE", "FetchManager");
 		private final String TargetLocation;
 		private final String DownloadLocation;
 	}
