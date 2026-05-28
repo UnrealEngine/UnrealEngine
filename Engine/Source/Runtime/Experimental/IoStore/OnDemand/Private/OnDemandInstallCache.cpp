@@ -2638,6 +2638,24 @@ private:
 			TotalSize = 0;
 		}
 
+		void Dequeue(int32 Num)
+		{
+			check(Chunks.Num() == ChunkAddrs.Num());
+			const int32 Count = FMath::Min(Num, Chunks.Num());
+
+			uint64 SizeTrimmed = 0;
+			for (int32 i = 0; i < Count; ++i)
+			{
+				SizeTrimmed += Chunks[i].GetSize();
+			}
+
+			check(TotalSize >= SizeTrimmed);
+			TotalSize -= SizeTrimmed;
+
+			Chunks.RemoveAt(0, Count, EAllowShrinking::No);
+			ChunkAddrs.RemoveAt(0, Count, EAllowShrinking::No);
+		}
+
 		const FIoBuffer* FindChunk(const FCasAddr& ChunkAddr) const
 		{
 			const int32 PendingIdx = ChunkAddrs.IndexOfByKey(ChunkAddr);
@@ -2734,7 +2752,7 @@ private:
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
 	FResult										Flush(EOnDemandInstallCasType CasType);
 	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks = 0, int64 UtcModificationTicks = 0);
-	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks = 0, int64 UtcModificationTicks = 0);
+	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks, int32& OutFlushedChunkCount);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
@@ -3029,7 +3047,8 @@ void FOnDemandInstallCache::Shutdown()
 {
 	for (FCacheState& CacheState : CacheStates)
 	{
-		if (FResult Result = FlushPendingChunksImpl(CacheState, CacheState.PendingChunks); Result.HasError())
+		int32 FlushedChunkCount = 0;
+		if (FResult Result = FlushPendingChunksImpl(CacheState, CacheState.PendingChunks, 0, 0, FlushedChunkCount); Result.HasError())
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to flush pending chunks on shutdown for %ls, reason '%ls'", 
 				LexToString(CacheState.Cas.GetType()), *Result.GetError().GetErrorMessage(true).ToString());
@@ -5399,15 +5418,24 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 	}
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
+
 	UE::Tasks::TTask<FResult> Task = CacheState.ExclusivePipe.Launch(UE_SOURCE_LOCATION, [this, &CacheState, &Chunks, UtcAccessTicks, UtcModificationTicks]
 	{
-		ON_SCOPE_EXIT 
-		{ 
-			TUniqueLock Lock(Chunks.SharedMutex);
-			Chunks.Reset();
-		};
+		int32 FlushedChunkCount = 0;
+		FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, UtcModificationTicks, FlushedChunkCount);
 
-		return FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, UtcModificationTicks);
+		TUniqueLock Lock(Chunks.SharedMutex);
+		if (!Result.HasError())
+		{
+			Chunks.Reset();
+		}
+		else
+		{
+			Chunks.Dequeue(FlushedChunkCount);
+		}
+
+		return Result;
+
 	}, UE::Tasks::ETaskPriority::BackgroundHigh);
 
 	Task.Wait();
@@ -5415,17 +5443,26 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 	return Task.GetResult();
 
 #else
-	ON_SCOPE_EXIT
-	{
-		TUniqueLock Lock(Chunks.SharedMutex);
-		Chunks.Reset();
-	};
 
-	return FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, UtcModificationTicks);
+	int32 FlushedChunkCount = 0;
+	FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, UtcModificationTicks, FlushedChunkCount);
+
+	TUniqueLock Lock(Chunks.SharedMutex);
+	if (!Result.HasError())
+	{
+		Chunks.Reset();
+	}
+	else
+	{
+		Chunks.Dequeue(FlushedChunkCount);
+	}
+	
+	return Result;
+
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 }
 
-FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks)
+FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks, int32& OutFlushedChunkCount)
 {
 	using namespace UE::IoStore::OnDemand;
 
@@ -5447,6 +5484,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 	int32 ChunkIdx = 0;
 
+	OutFlushedChunkCount = 0;
 	while (ChunkIdx < Chunks.Chunks.Num())
 	{
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
@@ -5568,6 +5606,9 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			);
 
 			Ar.Seek(0);
+			// At this point the chunk are on disk and the CAS is updated so consider the chunks flushed.
+			// Any failure to journal after this will only affect the app on the next run.
+			OutFlushedChunkCount += ChunkAddrs.Num();
 		}
 
 		uint64 JrnlBytesWritten	= 0;
