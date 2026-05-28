@@ -174,7 +174,8 @@ namespace uba
 	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)
 	{
 		UBA_ASSERTF(dirNameLen != 1, TC("Rpc_UpdateDirectory called with single-char dirName '%c' (len 1)"), dirName ? dirName[0] : '?');
-		UBA_ASSERTF(!IsLinux || !StartsWith(dirName, TC("/proc/self")), TC("Invalid dir name: %s"), dirName);
+		if constexpr (IsLinux)
+			UBA_ASSERTF(!StartsWith(dirName, TC("/proc/self")), TC("Invalid dir name: %s"), dirName);
 
 		DirTableSize directoryTableSize;
 		u32 tableOffset;
