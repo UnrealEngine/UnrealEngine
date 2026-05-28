@@ -11,6 +11,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/IConsoleManager.h"
+#include "ToolMenu.h"
+#include "ToolMenus.h"
+#include "ToolMenuSection.h"
 #include "HAL/PlatformTime.h"
 #include "IRewindDebugger.h"
 #include "ISettingsModule.h"
@@ -24,6 +27,7 @@
 #include "SessionInfo.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/ToolBarStyle.h"
 #include "Templates/Function.h"
 #include "Textures/SlateIcon.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -42,6 +46,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -416,18 +421,12 @@ void SLogCategoryFilter::MeasureCategoryColumnWidth()
 FOptionalSize SLogCategoryFilter::GetTotalWidth() const
 {
 	using namespace LogCategoryFilterLayout;
-	// The Recording side collapses entirely when the primary toggle is off; the Display side is always shown
-	// so its column widths are always counted.
 	const float RecordingWidth = bUsingVerbosityFilterWhenRecording ? (RecordingColumnWidth + RecordingLabelColumnWidth) : 0.f;
 	const float ColumnsWidth = CategoryColumnWidth + RecordingWidth + DisplayColumnWidth + DisplayLabelColumnWidth + ScrollbarAllowance;
 
-	// Floor that covers the primary-toggle row (search box, "Use recording filters", "Use display filters",
-	// "Selected Objects Only", scalability button). When the recording column is hidden the column sum
-	// alone drops below the toolbar's natural width, which would otherwise leave the toolbar's right-most
-	// items clipped by the parent menu window. The floor guarantees the menu opens wide enough for the
-	// toolbar regardless of recording-column visibility.
-	constexpr float ToolbarMinimumWidth = 620.f;
-	return FOptionalSize(FMath::Max(ColumnsWidth, ToolbarMinimumWidth));
+	// Floor keeps the search box usable when no categories are present; the toolbar self-manages overflow.
+	constexpr float SearchBoxMinimumWidth = 280.f;
+	return FOptionalSize(FMath::Max(ColumnsWidth, SearchBoxMinimumWidth));
 }
 
 TSharedRef<SWidget> SLogCategoryFilter::BuildContent()
@@ -765,48 +764,79 @@ void SLogCategoryFilter::BuildHeaderRow()
 
 TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 {
-	// One labeled-checkbox item: SCheckBox slot + adjacent STextBlock slot inside a nested SHorizontalBox.
-	// The 3 toolbar toggles below all use this skeleton; only the IsChecked/OnChanged callbacks, label, tooltip, and leading padding vary.
-	auto MakeLabeledCheckboxItem = [](
+	// HeightOverride forces the row max so SClippingHorizontalBox's Y=0 geometry override fills the row instead of anchoring smaller content to the top.
+	// Derived from the toolbar style so a style change automatically propagates.
+	const FToolBarStyle& SlimToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+	const float ToolbarItemHeight = SlimToolBarStyle.IconSize.Y + SlimToolBarStyle.ButtonStyle.NormalPadding.Top + SlimToolBarStyle.ButtonStyle.NormalPadding.Bottom;
+	auto MakeLabeledCheckboxItem = [ToolbarItemHeight](
+		const FText& Label,
+		const FText& Tooltip,
+		TFunction<bool()> IsChecked,
+		TFunction<void(bool)> OnChanged) -> TSharedRef<SWidget>
+	{
+		return SNew(SBox)
+		.HeightOverride(ToolbarItemHeight)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(2.f, 0.f))
+			[
+				SNew(SCheckBox)
+				.ToolTipText(Tooltip)
+				.IsChecked_Lambda([IsChecked]()
+				{
+					return IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([OnChanged](const ECheckBoxState InCheckBoxState)
+				{
+					OnChanged(InCheckBoxState == ECheckBoxState::Checked);
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(2.f, 0.f, 8.f, 0.f))
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.ToolTipText(Tooltip)
+			]
+		];
+	};
+
+	// Slim toolbar with auto-overflow: lower ClippingPriority spills first into the wrap-button popup.
+	// Use recording filters is pinned (AllowClipping=false) as the primary mode gate.
+	FSlimHorizontalToolBarBuilder ToolBarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
+	ToolBarBuilder.SetAllowWrapButton(true);
+	ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed);
+
+	const FMenuEntryStyleParams StyleParams;
+
+	auto AddCheckboxItem = [&](
 		const FText& Label,
 		const FText& Tooltip,
 		TFunction<bool()> IsChecked,
 		TFunction<void(bool)> OnChanged,
-		const FMargin& CheckboxPadding) -> TSharedRef<SWidget>
+		const FMenuEntryResizeParams& ResizeParams)
 	{
-		return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Right)
-		.Padding(CheckboxPadding)
-		[
-			SNew(SCheckBox)
-			.ToolTipText(Tooltip)
-			.IsChecked_Lambda([IsChecked]()
-			{
-				return IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-			.OnCheckStateChanged_Lambda([OnChanged](const ECheckBoxState InCheckBoxState)
-			{
-				OnChanged(InCheckBoxState == ECheckBoxState::Checked);
-			})
-		]
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		[
-			SNew(STextBlock)
-			.Text(Label)
-		];
+		ToolBarBuilder.AddWidget(
+			MakeLabeledCheckboxItem(Label, Tooltip, MoveTemp(IsChecked), MoveTemp(OnChanged)),
+			StyleParams,
+			NAME_None,
+			/*bSearchable*/ false,
+			FNewMenuDelegate(),
+			TAttribute<EVisibility>(),
+			ResizeParams);
 	};
 
-	TSharedRef<SHorizontalBox> Toolbar = SNew(SHorizontalBox);
-
-	Toolbar->AddSlot()
-	.AutoWidth()
-	[
-		MakeLabeledCheckboxItem(
+	// Primary mode gate: pinned so it never spills into the overflow popup.
+	{
+		FMenuEntryResizeParams ResizeParams;
+		ResizeParams.AllowClipping = false;
+		AddCheckboxItem(
 			LOCTEXT("FilteringEnabled", "Use recording filters"),
 			LOCTEXT("VerbosityFilteringTooltip", "Whether logging functions based on LogCategories should record an entry based on the category active verbosity level."),
 			[this]()
@@ -817,19 +847,15 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 				{
 					SetUseVerbosityLevelFiltering(bChecked);
 				},
-			FMargin(2.f, 0.f))
-	];
+			ResizeParams);
+	}
 
 #if UE_DEBUG_RENDERING_ENABLED
-	// "Use display filters" - local mirror of the recording checkbox above.
-	// Toggles whether the LOCAL FVisualLogger immediate-render path honors the per-category RenderingMaxVerbosity cap
-	// (the value the user picks in the Display column for each row).
-	// When off, every VLog shape is dispatched to sinks regardless of category state, matching the legacy "draw everything" behavior.
-	// Independent of the recording-side toggle: recording is remote, display is local.
-	Toolbar->AddSlot()
-	.AutoWidth()
-	[
-		MakeLabeledCheckboxItem(
+	// Local mirror of the recording-filter primary: gates the immediate-render path's per-category cap.
+	{
+		FMenuEntryResizeParams ResizeParams;
+		ResizeParams.ClippingPriority = 30; // Last to spill.
+		AddCheckboxItem(
 			LOCTEXT("UseDisplayFilters", "Use display filters"),
 			LOCTEXT("UseDisplayFiltersTooltip", "Whether the immediate-render path in this editor process honors the per-category Display verbosity cap.\n"
 				"When off, every VLog shape is drawn regardless of the Display column.\n"
@@ -838,23 +864,18 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 				{
 					return FVisualLogger::IsUsingVerbosityFilterWhenRendering();
 				},
-			// Route through UVisualLoggerUserSettings so the toggle persists to the user's EditorPerProjectUserSettings.ini and survives editor restarts.
-			// The setter also mirrors into the FVisualLogger runtime state (read by MatchCategoryFilters / ResolveAndCheckFilter
-			// via FVisualLogger::IsUsingVerbosityFilterWhenRendering()).
 			[](const bool bChecked)
 				{
 					GetMutableDefault<UVisualLoggerUserSettings>()->SetUseVerbosityFilterWhenRendering(bChecked);
 				},
-			FMargin(12.f, 0.f, 2.f, 0.f))
-	];
+			ResizeParams);
+	}
 
-	// bSelectedObjectsOnly drives FRewindDebuggerVLog::AddLogEntries (the trace-replay/immediate-render path),
-	// so the toggle gates on UE_DEBUG_RENDERING_ENABLED, not UE_DEBUG_RECORDING_ENABLED.
-	// In a render-only build the recording UI above (verbosity filter rows) is hidden but this checkbox stays available.
-	Toolbar->AddSlot()
-	.AutoWidth()
-	[
-		MakeLabeledCheckboxItem(
+	// Gates FRewindDebuggerVLog::AddLogEntries on track-tree selection (UE_DEBUG_RENDERING_ENABLED, not UE_DEBUG_RECORDING_ENABLED).
+	{
+		FMenuEntryResizeParams ResizeParams;
+		ResizeParams.ClippingPriority = 20;
+		AddCheckboxItem(
 			LOCTEXT("SelectedObjectsOnly", "Selected Objects Only"),
 			LOCTEXT("SelectedObjectsOnlyTooltip", "When on (default), only VLog entries whose owner is selected in the RewindDebugger track tree are rendered.\n"
 				"Disable to render every VLog entry regardless of selection.\n"
@@ -867,15 +888,14 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 				{
 					LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bSelectedObjectsOnly, bChecked);
 				},
-			FMargin(12.f, 0.f, 2.f, 0.f))
-	];
+			ResizeParams);
+	}
 
-	// HUD log-line toggle (URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD) - gates the top-left FVisualLogLine text block.
-	// Read by both FVisualLogEntryRenderer::RenderLogEntry (trace-replay) and FRewindDebuggerVLog::OnShowDebugInfo (live PIE echo).
-	Toolbar->AddSlot()
-	.AutoWidth()
-	[
-		MakeLabeledCheckboxItem(
+	// HUD log-line toggle: gates the top-left FVisualLogLine text block in both trace-replay and live PIE echo paths.
+	{
+		FMenuEntryResizeParams ResizeParams;
+		ResizeParams.ClippingPriority = 10; // First of the checkbox group to spill.
+		AddCheckboxItem(
 			LOCTEXT("ShowHUDLogLines", "Show HUD Log Lines"),
 			LOCTEXT("ShowHUDLogLinesTooltip", "Draw VLog log line entries (UE_VLOG / UE_VLOG_UELOG) as a top-left HUD text block.\n"
 				"World-space shape primitives and per-shape descriptions are not affected.\n"
@@ -888,32 +908,75 @@ TSharedRef<SWidget> SLogCategoryFilter::BuildToolbarRow()
 				{
 					LogCategoryFilterSettings::WriteSetting(&URewindDebuggerVLogSettings::bDrawLogEntriesOnHUD, bChecked);
 				},
-			FMargin(12.f, 0.f, 2.f, 0.f))
-	];
+			ResizeParams);
+	}
 #endif // UE_DEBUG_RENDERING_ENABLED
 
-	// Scalability submenu: opens a popup of toggles backed by URewindDebuggerVLogSettings
-	Toolbar->AddSlot()
-	.FillWidth(1.0f)
-	.HAlign(HAlign_Right)
-	.VAlign(VAlign_Center)
-	.Padding(FMargin(12.f, 0.f, 4.f, 0.f))
-	[
-		SNew(SComboButton)
-		.HasDownArrow(false)
-		.ContentPadding(FMargin(2.f))
-		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-		.ToolTipText(LOCTEXT("ScalabilityMenuTooltip", "Visual log debug-shape scalability options."))
-		.OnGetMenuContent(this, &SLogCategoryFilter::BuildScalabilityMenu)
-		.ButtonContent()
-		[
-			SNew(SImage)
-			.ColorAndOpacity(FSlateColor::UseForeground())
-			.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability").GetIcon())
-		]
-	];
+	// Stretch spacer: absorbs leftover width so the scalability button stays glued to the right edge when the toolbar is wider than its content.
+	{
+		FMenuEntryStyleParams SpacerStyleParams;
+		SpacerStyleParams.bNoIndent = true;
+		SpacerStyleParams.SizeRule = FSizeParam::SizeRule_Stretch;
+		SpacerStyleParams.FillSize = 1.0f;
 
-	return Toolbar;
+		FMenuEntryResizeParams ResizeParams;
+		ResizeParams.AllowClipping = false;
+		ResizeParams.VisibleInOverflow = false;
+
+		ToolBarBuilder.AddWidget(
+			SNew(SSpacer),
+			SpacerStyleParams,
+			NAME_None,
+			/*bSearchable*/ false,
+			FNewMenuDelegate(),
+			TAttribute<EVisibility>(),
+			ResizeParams);
+	}
+
+	// Scalability submenu: first to spill into the overflow popup.
+	// AddComboButton (not AddWidget) so the entry renders as an inline submenu in the overflow menu, matching CreatePerformanceAndScalabilitySubmenu's behavior in the level viewport.
+	// bSimpleComboBox MUST be false here: SToolBarComboButtonBlock skips both icon and label construction when true (see SToolBarComboButtonBlock.cpp:105), rendering the button as empty.
+	{
+		FMenuEntryResizeParams ResizeParams;
+		ResizeParams.ClippingPriority = 0;
+		ToolBarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &SLogCategoryFilter::BuildScalabilityMenu),
+			LOCTEXT("ScalabilityMenuLabel", "Scalability"),
+			LOCTEXT("ScalabilityMenuTooltip", "Visual log debug-shape scalability options."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability"),
+			/*bInSimpleComboBox*/ false,
+			NAME_None,
+			TAttribute<EVisibility>(),
+			TAttribute<FText>(),
+			TAttribute<EMenuPlacement>(),
+			EUserInterfaceActionType::Button,
+			ResizeParams);
+	}
+
+	// Settings submenu (gear icon): adjacent to Scalability, opens the related-settings menu.
+	// Icon mirrors the level-viewport Settings submenu (LevelEditorSubmenus::CreateSettingsSubmenu) so the affordance reads as the standard "settings" gear users already know.
+	// Both combo buttons render icon-only via the builder-level SetLabelVisibility(Collapsed) earlier in this function; the canonical "Settings" label is kept for the wrap-button overflow popup and the multibox search-element registration.
+	// ClippingPriority = -1 puts Settings before Scalability in the spill order -- Settings is a one-shot navigation that can fold first without impeding workflows, while Scalability hosts live CVars users adjust repeatedly.
+	{
+		FMenuEntryResizeParams ResizeParams;
+		ResizeParams.ClippingPriority = -1;
+		ToolBarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &SLogCategoryFilter::BuildSettingsMenu),
+			LOCTEXT("SettingsMenuLabel", "Settings"),
+			LOCTEXT("SettingsMenuTooltip", "Open related Visual Logger / Rewind Debugger settings panels."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"),
+			/*bInSimpleComboBox*/ false,
+			NAME_None,
+			TAttribute<EVisibility>(),
+			/*InToolbarLabelOverride*/ TAttribute<FText>(),
+			TAttribute<EMenuPlacement>(),
+			EUserInterfaceActionType::Button,
+			ResizeParams);
+	}
+
+	return ToolBarBuilder.MakeWidget();
 }
 
 void SLogCategoryFilter::BuildSwitcher()
@@ -2041,184 +2104,217 @@ ECategoryGroupState SLogCategoryFilter::ComputeFilteredDisplayLabelTriState() co
 	});
 }
 
-TSharedRef<SWidget> SLogCategoryFilter::BuildScalabilityMenu()
+namespace ScalabilityMenu
 {
-	// Build a checkbox row that reads / writes a UE.DebugDraw.* int CVar (0/1) directly.
-	// CVars are the runtime contract for the DebugDraw module; the menu is a thin live editor over them - no UDeveloperSettings layer in this CL.
-	auto BuildCVarToggleRow = [](const TCHAR* CVarName, const FText& Label, const FText& Tooltip)
+	static const FName MenuName("RewindDebuggerVLog.ScalabilityMenu");
+
+	// Lifecycle of the FUIAction-style submenu mirrors UE::UnrealEd::CreateToggleRealtimeEntry: ExecuteAction toggles, GetActionCheckState reads.
+	FToolMenuEntry MakeCVarToggleEntry(FName EntryName, const TCHAR* CVarName, const FText& Label, const FText& Tooltip)
 	{
+		FToolUIAction Action;
+		Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([CVarName](const FToolMenuContext&)
+			{
+				if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName))
+				{
+					CVar->SetWithCurrentPriority(CVar->GetInt() == 0 ? 1 : 0);
+				}
+			});
+		Action.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda([CVarName](const FToolMenuContext&)
+			{
+				const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName);
+				return (CVar && CVar->GetInt() != 0) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			});
+		return FToolMenuEntry::InitMenuEntry(EntryName, Label, Tooltip, FSlateIcon(), Action, EUserInterfaceActionType::ToggleButton);
+	}
+
+	template <typename TValue>
+	TSharedRef<SWidget> MakeSpinBoxRow(
+		const FText& Label,
+		const FText& Tooltip,
+		const TCHAR* CVarName,
+		TValue SliderMin,
+		TValue SliderMax,
+		TValue DefaultValue)
+	{
+		constexpr float RowMinWidth = 220.f;
+		constexpr float RowVPadding = 4.f;
+		constexpr float RowHPadding = 8.f;
 		return SNew(SBox)
-		.Padding(FMargin(8.f, 4.f))
+		.Padding(FMargin(RowHPadding, RowVPadding))
+		.MinDesiredWidth(RowMinWidth)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.f, 0.f, RowHPadding, 0.f))
 			[
-				SNew(SCheckBox)
-				.ToolTipText(Tooltip)
-				.IsChecked_Lambda([CVarName]()
-					{
-						const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName);
-						return (CVar && CVar->GetInt() != 0) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-				.OnCheckStateChanged_Lambda([CVarName](const ECheckBoxState State)
-					{
-						if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName))
-						{
-							CVar->SetWithCurrentPriority(State == ECheckBoxState::Checked ? 1 : 0);
-						}
-					})
+				SNew(STextBlock).Text(Label)
 			]
 			+ SHorizontalBox::Slot()
-			.Padding(FMargin(8.f, 0.f, 0.f, 0.f))
 			.FillWidth(1.f)
 			.VAlign(VAlign_Center)
 			[
-				SNew(STextBlock)
-				.Text(Label)
+				SNew(SSpinBox<TValue>)
+				.MinValue(SliderMin)
+				.MaxValue(SliderMax)
+				.MinSliderValue(SliderMin)
+				.MaxSliderValue(SliderMax)
+				.ToolTipText(Tooltip)
+				.Value_Lambda([CVarName, DefaultValue]() -> TValue
+					{
+						const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName);
+						if constexpr (std::is_same_v<TValue, float>)
+						{
+							return CVar ? CVar->GetFloat() : DefaultValue;
+						}
+						else
+						{
+							return CVar ? CVar->GetInt() : DefaultValue;
+						}
+					})
+				.OnValueChanged_Lambda([CVarName](const TValue NewValue)
+					{
+						if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName))
+						{
+							CVar->SetWithCurrentPriority(NewValue);
+						}
+					})
 			]
 		];
-	};
+	}
 
-	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false, /*InCommandList=*/nullptr);
-	MenuBuilder.BeginSection(TEXT("Scalability"), LOCTEXT("ScalabilityMenuSection", "Visual log debug shape"));
+	void RegisterIfNeeded()
 	{
-		MenuBuilder.AddWidget(
-			BuildCVarToggleRow(DebugDraw::CVarNames::TransparencyEnabled,
-				LOCTEXT("TransparencyEnabled", "Transparency Enabled"),
-				LOCTEXT("TransparencyEnabledTooltip", "When on (default), VLog shapes honor their submitted alpha and use the translucent render passes.\n"
-					"Disable to clamp every submitted alpha to 255 - skips the translucent sort + draw at the cost of fully-opaque shapes.\n"
-					"Mirrors UE.DebugDraw.TransparencyEnabled CVar.")),
-			FText::GetEmpty(), /*bInNoIndent=*/true);
+		UToolMenus* ToolMenus = UToolMenus::Get();
+		if (ToolMenus == nullptr || ToolMenus->IsMenuRegistered(MenuName))
+		{
+			return;
+		}
 
-		MenuBuilder.AddWidget(
-			BuildCVarToggleRow(DebugDraw::CVarNames::WorldDepthEnabled,
-				LOCTEXT("WorldDepth", "World Depth Enabled"),
-				LOCTEXT("WorldDepthTooltip", "Honor world depth for occluded shapes.\n"
+		UToolMenu* Menu = ToolMenus->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu, /*bWarnIfAlreadyRegistered*/ false);
+		Menu->bShouldCloseWindowAfterMenuSelection = false;
+
+		FToolMenuSection& ScalabilitySection = Menu->FindOrAddSection(TEXT("Scalability"), LOCTEXT("ScalabilityMenuSection", "Visual log debug shape"));
+		ScalabilitySection.AddEntry(MakeCVarToggleEntry(
+			TEXT("TransparencyEnabled"),
+			DebugDraw::CVarNames::TransparencyEnabled,
+			LOCTEXT("TransparencyEnabled", "Transparency Enabled"),
+			LOCTEXT("TransparencyEnabledTooltip", "When on (default), VLog shapes honor their submitted alpha and use the translucent render passes.\n"
+				"Disable to clamp every submitted alpha to 255 - skips the translucent sort + draw at the cost of fully-opaque shapes.\n"
+				"Mirrors UE.DebugDraw.TransparencyEnabled CVar.")));
+		ScalabilitySection.AddEntry(MakeCVarToggleEntry(
+			TEXT("WorldDepthEnabled"),
+			DebugDraw::CVarNames::WorldDepthEnabled,
+			LOCTEXT("WorldDepth", "World Depth Enabled"),
+			LOCTEXT("WorldDepthTooltip", "Honor world depth for occluded shapes.\n"
 				"Disable to skip the scene-depth-copy pass and render every shape on top.\n"
-				"Mirrors UE.DebugDraw.WorldDepthEnabled.")),
-			FText::GetEmpty(), /*bInNoIndent=*/true);
+				"Mirrors UE.DebugDraw.WorldDepthEnabled.")));
+		ScalabilitySection.AddEntry(MakeCVarToggleEntry(
+			TEXT("SolidOutline"),
+			DebugDraw::CVarNames::SolidOutline,
+			LOCTEXT("SolidOutline", "Solid Outline"),
+			LOCTEXT("SolidOutlineTooltip", "Draw the wireframe outline on top of Solid* shapes.\n"
+				"Disable to save line entries in solid-heavy scenes.\n"
+				"Mirrors UE.DebugDraw.SolidOutline.")));
 
-		MenuBuilder.AddWidget(
-			BuildCVarToggleRow(DebugDraw::CVarNames::SolidOutline,
-				LOCTEXT("SolidOutline", "Solid Outline"),
-				LOCTEXT("SolidOutlineTooltip", "Draw the wireframe outline on top of Solid* shapes.\n"
-					"Disable to save line entries in solid-heavy scenes.\n"
-					"Mirrors UE.DebugDraw.SolidOutline.")),
-			FText::GetEmpty(), /*bInNoIndent=*/true);
-
-		// Segment multiplier slider: linear multiplier on the segment count of every curved shape (sphere, cylinder, capsule, cone, circle, and Solid* variants).
-		// Apply happens on every drag tick via OnValueChanged so the user gets immediate visual feedback while scrubbing.
-		// Slider range mirrors the soft bounds the runtime uses (see DebugDrawModule.cpp::ScaleSegments); the CVar itself accepts any float, so console users can go outside the slider's range.
+		// Slider range mirrors the runtime soft bounds (DebugDrawModule.cpp::ScaleSegments); the CVar accepts any float so console users can go outside this range.
 		constexpr float SegmentMultiplierSliderMin = 0.25f;
 		constexpr float SegmentMultiplierSliderMax = 2.0f;
-		constexpr float SegmentMultiplierSliderDelta = 0.05f;
-		constexpr float SegmentMultiplierRowMinWidth = 220.f;
-		constexpr float SegmentMultiplierRowVPadding = 4.f;
-		constexpr float SegmentMultiplierRowHPadding = 8.f;
-		MenuBuilder.AddWidget(
-			SNew(SBox)
-			.Padding(FMargin(SegmentMultiplierRowHPadding, SegmentMultiplierRowVPadding))
-			.MinDesiredWidth(SegmentMultiplierRowMinWidth)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(FMargin(0.f, 0.f, SegmentMultiplierRowHPadding, 0.f))
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("SegmentMultiplier", "Segment Multiplier"))
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SSpinBox<float>)
-					.MinValue(SegmentMultiplierSliderMin)
-					.MaxValue(SegmentMultiplierSliderMax)
-					.MinSliderValue(SegmentMultiplierSliderMin)
-					.MaxSliderValue(SegmentMultiplierSliderMax)
-					.Delta(SegmentMultiplierSliderDelta)
-					.ToolTipText(LOCTEXT("SegmentMultiplierTooltip", "Multiplier applied to the segment count of every curved debug shape.\n"
-						"Mirrors UE.DebugDraw.SegmentMultiplier."))
-					.Value_Lambda([]()
-						{
-							const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(DebugDraw::CVarNames::SegmentMultiplier);
-							return CVar ? CVar->GetFloat() : 1.0f;
-						})
-					.OnValueChanged_Lambda([](const float NewValue)
-						{
-							if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(DebugDraw::CVarNames::SegmentMultiplier))
-							{
-								CVar->SetWithCurrentPriority(NewValue);
-							}
-						})
-				]
-			],
-			FText::GetEmpty(), /*bInNoIndent=*/true);
+		ScalabilitySection.AddEntry(FToolMenuEntry::InitWidget(
+			TEXT("SegmentMultiplier"),
+			MakeSpinBoxRow<float>(
+				LOCTEXT("SegmentMultiplier", "Segment Multiplier"),
+				LOCTEXT("SegmentMultiplierTooltip", "Multiplier applied to the segment count of every curved debug shape.\n"
+					"Mirrors UE.DebugDraw.SegmentMultiplier."),
+				DebugDraw::CVarNames::SegmentMultiplier,
+				SegmentMultiplierSliderMin,
+				SegmentMultiplierSliderMax,
+				1.0f),
+			FText::GetEmpty(),
+			/*bNoIndent*/ true));
 
-		// Sphere max-sides slider
-		constexpr int32 SphereMaxSidesSliderMin = UE::DebugDraw::SphereMaxSidesUserFloor;
-		constexpr int32 SphereMaxSidesSliderMax = UE::DebugDraw::SphereMaxSidesUserCeiling;
-		MenuBuilder.AddWidget(
-			SNew(SBox)
-			.Padding(FMargin(SegmentMultiplierRowHPadding, SegmentMultiplierRowVPadding))
-			.MinDesiredWidth(SegmentMultiplierRowMinWidth)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(FMargin(0.f, 0.f, SegmentMultiplierRowHPadding, 0.f))
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("SphereMaxSides", "Sphere Max Sides"))
-				]
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SSpinBox<int32>)
-					.MinValue(SphereMaxSidesSliderMin)
-					.MaxValue(SphereMaxSidesSliderMax)
-					.MinSliderValue(SphereMaxSidesSliderMin)
-					.MaxSliderValue(SphereMaxSidesSliderMax)
-					.ToolTipText(LOCTEXT("SphereMaxSidesTooltip", "Hard cap on Sphere wireframe segment count (UV grid; cost is quadratic in N).\n"
-						"Applied AFTER Segment Multiplier.\n"
-						"Mirrors UE.DebugDraw.SphereMaxSides."))
-					.Value_Lambda([]()
-						{
-							const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(DebugDraw::CVarNames::SphereMaxSides);
-							return CVar ? CVar->GetInt() : 12;
-						})
-					.OnValueChanged_Lambda([](const int32 NewValue)
-						{
-							if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(DebugDraw::CVarNames::SphereMaxSides))
-							{
-								CVar->SetWithCurrentPriority(NewValue);
-							}
-						})
-				]
-			],
-			FText::GetEmpty(), /*bInNoIndent=*/true);
+		ScalabilitySection.AddEntry(FToolMenuEntry::InitWidget(
+			TEXT("SphereMaxSides"),
+			MakeSpinBoxRow<int32>(
+				LOCTEXT("SphereMaxSides", "Sphere Max Sides"),
+				LOCTEXT("SphereMaxSidesTooltip", "Hard cap on Sphere wireframe segment count (UV grid; cost is quadratic in N).\n"
+					"Applied AFTER Segment Multiplier.\n"
+					"Mirrors UE.DebugDraw.SphereMaxSides."),
+				DebugDraw::CVarNames::SphereMaxSides,
+				UE::DebugDraw::SphereMaxSidesUserFloor,
+				UE::DebugDraw::SphereMaxSidesUserCeiling,
+				12),
+			FText::GetEmpty(),
+			/*bNoIndent*/ true));
 	}
-	MenuBuilder.EndSection();
+} // namespace ScalabilityMenu
 
-	MenuBuilder.AddMenuSeparator();
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("OpenSettings", "Open settings..."),
-		LOCTEXT("OpenSettingsTooltip", "Open the Rewind Debugger Visual Log settings panel for the full settings surface."),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateLambda([]()
+namespace SettingsMenu
+{
+	static const FName MenuName("RewindDebuggerVLog.SettingsMenu");
+
+	void RegisterIfNeeded()
+	{
+		UToolMenus* ToolMenus = UToolMenus::Get();
+		if (ToolMenus == nullptr || ToolMenus->IsMenuRegistered(MenuName))
+		{
+			return;
+		}
+
+		UToolMenu* Menu = ToolMenus->RegisterMenu(MenuName, NAME_None, EMultiBoxType::Menu, /*bWarnIfAlreadyRegistered*/ false);
+		Menu->bShouldCloseWindowAfterMenuSelection = true;
+
+		// Single-section menu: pass FText() so no visible header renders (mirrors LevelEditorSubmenus::CreateGestureDirectionWidget at LevelEditorSubmenus.cpp:845).
+		// The FName stays so menu-extension hooks can target the section.
+		FToolMenuSection& Section = Menu->FindOrAddSection(TEXT("RelatedSettings"), FText());
+
+		// Stateless lambdas convert to function pointers, so each settings link captures only the GetDefault accessor with no allocation.
+		auto AddSettingsLink = [&Section](FName EntryName, const FText& Label, const FText& Tooltip, const UDeveloperSettings* (*GetSettings)())
 			{
-				const URewindDebuggerVLogSettings* Settings = GetDefault<URewindDebuggerVLogSettings>();
-				ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
-				SettingsModule.ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
-			})));
+				FToolUIAction Action;
+				Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([GetSettings](const FToolMenuContext&)
+					{
+						if (const UDeveloperSettings* Settings = GetSettings())
+						{
+							ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
+							SettingsModule.ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
+						}
+					});
+				Section.AddMenuEntry(EntryName, Label, Tooltip, FSlateIcon(), Action);
+			};
 
-	return MenuBuilder.MakeWidget();
+		AddSettingsLink(
+			TEXT("OpenRewindDebuggerVLogSettings"),
+			LOCTEXT("OpenRewindDebuggerVLogSettings", "Rewind Debugger - Visual Logging (User)..."),
+			LOCTEXT("OpenRewindDebuggerVLogSettingsTooltip", "Open the Rewind Debugger Visual Log settings panel (selected-objects scoping, HUD log lines)."),
+			[]() -> const UDeveloperSettings* { return GetDefault<URewindDebuggerVLogSettings>(); });
+
+		AddSettingsLink(
+			TEXT("OpenVisualLoggerUserSettings"),
+			LOCTEXT("OpenVisualLoggerUserSettings", "VisualLogger (User)..."),
+			LOCTEXT("OpenVisualLoggerUserSettingsTooltip", "Open the per-user VisualLogger settings panel (display filters, per-category recording overrides)."),
+			[]() -> const UDeveloperSettings* { return GetDefault<UVisualLoggerUserSettings>(); });
+
+		AddSettingsLink(
+			TEXT("OpenVisualLoggerSettings"),
+			LOCTEXT("OpenVisualLoggerSettings", "VisualLogger (Project)..."),
+			LOCTEXT("OpenVisualLoggerSettingsTooltip", "Open the project-wide VisualLogger settings panel (recording defaults, verbosity-filter policy)."),
+			[]() -> const UDeveloperSettings* { return GetDefault<UVisualLoggerSettings>(); });
+	}
+} // namespace SettingsMenu
+
+TSharedRef<SWidget> SLogCategoryFilter::BuildScalabilityMenu()
+{
+	// Throttling: the parent filter widget (wrapped in SMenuThrottleGuard at RewindDebuggerVLog.cpp) remains alive while this nested popup is open, so the editor keeps redrawing.
+	ScalabilityMenu::RegisterIfNeeded();
+	return UToolMenus::Get()->GenerateWidget(ScalabilityMenu::MenuName, FToolMenuContext());
+}
+
+TSharedRef<SWidget> SLogCategoryFilter::BuildSettingsMenu()
+{
+	SettingsMenu::RegisterIfNeeded();
+	return UToolMenus::Get()->GenerateWidget(SettingsMenu::MenuName, FToolMenuContext());
 }
 
 } // UE::RewindDebugger

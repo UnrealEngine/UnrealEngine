@@ -173,6 +173,13 @@ private:
 	 */
 	[[nodiscard]] TSharedRef<SWidget> BuildScalabilityMenu();
 
+	/**
+	 * Build the settings submenu listing the related Visual Logger / Rewind Debugger
+	 * settings panels (RewindDebuggerVLog user, VisualLogger user, VisualLogger project).
+	 * Returned widget is owned by the SComboButton that triggered it.
+	 */
+	[[nodiscard]] TSharedRef<SWidget> BuildSettingsMenu();
+
 	void SyncVerbosityLevels();
 
 	/**
