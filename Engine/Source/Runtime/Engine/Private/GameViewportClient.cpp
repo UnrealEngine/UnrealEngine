@@ -1053,25 +1053,7 @@ void UGameViewportClient::MouseLeave(FViewport* InViewport)
 			if (FPlatformMisc::DesktopTouchScreen())
 			{
 				TSharedPtr<class SViewport> ViewportWidget = GetGameViewportWidget();
-				bool bGameViewportFocused = ViewportWidget.IsValid() && ViewportWidget->HasFocusedDescendants();
-
-#if WITH_EDITOR
-				// In PIE, a different viewport might have received focus, in which case we don't want to turn faking touch events off
-				// as that would interrupt that new viewport touch inputs
-				if (const TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(FSlateApplicationBase::SlateAppPrimaryPlatformUser))
-				{
-					for (const TWeakPtr<SViewport>& GameViewport : SlateApp.GetAllGameViewports())
-					{
-						if (SlateUser->IsWidgetInFocusPath(GameViewport.Pin()))
-						{
-							bGameViewportFocused = true;
-							break;
-						}
-					}
-				}
-#endif // WITH_EDITOR
-
-				if (!bGameViewportFocused)
+				if (ViewportWidget.IsValid() && !ViewportWidget->HasFocusedDescendants())
 				{
 					FIntPoint LastViewportCursorPos;
 					InViewport->GetMousePos(LastViewportCursorPos, false);
@@ -2674,11 +2656,6 @@ void UGameViewportClient::LostFocus(FViewport* InViewport)
 
 void UGameViewportClient::ReceivedFocus(FViewport* InViewport)
 {
-	if (FPlatformMisc::DesktopTouchScreen() && GetUseMouseForTouch() && GetGameViewport() && !GetGameViewport()->GetPlayInEditorIsSimulate())
-	{
-		FSlateApplication::Get().SetGameIsFakingTouchEvents(true);
-	}
-
 	if (GEngine && GEngine->GetAudioDeviceManager())
 	{
 		GEngine->GetAudioDeviceManager()->SetActiveDevice(AudioDevice.GetDeviceID());

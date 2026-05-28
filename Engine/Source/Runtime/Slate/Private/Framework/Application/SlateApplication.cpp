@@ -6400,9 +6400,9 @@ bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, 
 {
 	SCOPE_CYCLE_COUNTER(STAT_ProcessMouseMove);
 
-	if (IsFakingTouchEvents() && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	if (IsFakingTouchEvents() && !bIsGameFakingTouch && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
-		// If we're faking touch events and the left mouse button is not down, do not process the mouse move event
+		// If we're faking non-game touch events and the left mouse button is not down, do not process the mouse move event
 		return false;
 	}
    
