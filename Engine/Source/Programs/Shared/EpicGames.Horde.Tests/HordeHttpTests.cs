@@ -148,3 +148,48 @@ public class HordeHttpAuthHandlerTests
 		Assert.AreEqual(HttpStatusCode.OK, res.StatusCode);
 	}
 }
+
+[TestClass]
+[SuppressMessage("Design", "CA1054:URI-like parameters should not be strings", Justification = "DataRow only supports compile-time constants.")]
+public class HordeOptionsTests
+{
+	[TestMethod]
+	[DataRow("https://horde.example.com/", "https://horde.example.com/")]
+	[DataRow("https://horde.example.com/api/v1/artifacts/abc", "https://horde.example.com/")]
+	[DataRow("https://horde.example.com/", "https://horde.example.com/some/path")]
+	[DataRow("https://HORDE.example.com/", "https://horde.EXAMPLE.com/")]
+	[DataRow("https://horde.example.com:443/", "https://horde.example.com:443/")]
+	[DataRow("http://horde.example.com:8080/", "http://horde.example.com:8080/")]
+	[DataRow("https://horde.example.com", "https://horde.example.com/")]
+	[DataRow("https://horde.example.com/", "https://horde.example.com:443/")]
+	[DataRow("http://horde.example.com/", "http://horde.example.com:80/")]
+	[DataRow("https://user@horde.example.com/", "https://horde.example.com/")]
+	[DataRow("https://[2001:db8::1]/", "https://[2001:db8::1]/")]
+	public void IsSameServer_Matches(string a, string b)
+	{
+		Assert.IsTrue(HordeOptions.IsSameServer(new Uri(a), new Uri(b)));
+	}
+
+	[TestMethod]
+	[DataRow("https://horde.example.com/", "https://other.example.com/")]
+	[DataRow("http://horde.example.com/", "https://horde.example.com/")]
+	[DataRow("https://horde.example.com:8443/", "https://horde.example.com/")]
+	[DataRow("https://horde.example.com:8080/", "https://horde.example.com:8443/")]
+	[DataRow("https://horde.example.com/", "https://horde.example.com.other.test/")]
+	[DataRow("https://horde.example.com./", "https://horde.example.com/")]
+	[DataRow("https://bücher.example/", "https://xn--bcher-kva.example/")]
+	[DataRow("https://[2001:db8::1]/", "https://[2001:db8::2]/")]
+	public void IsSameServer_Mismatches(string a, string b)
+	{
+		Assert.IsFalse(HordeOptions.IsSameServer(new Uri(a), new Uri(b)));
+	}
+
+	[TestMethod]
+	public void IsSameServer_Nulls()
+	{
+		Uri configured = new("https://horde.example.com/");
+		Assert.IsFalse(HordeOptions.IsSameServer(null, null));
+		Assert.IsFalse(HordeOptions.IsSameServer(null, configured));
+		Assert.IsFalse(HordeOptions.IsSameServer(configured, null));
+	}
+}

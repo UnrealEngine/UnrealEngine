@@ -200,6 +200,22 @@ namespace UnrealToolbox.Plugins.Artifacts
 					}
 
 					ArtifactDescriptor descriptor = await ArtifactDescriptor.ReadAsync(file, CancellationToken.None);
+
+					Uri? configuredServerUrl = HordeOptions.GetServerUrlFromEnvironmentOrDefault();
+					if (configuredServerUrl == null)
+					{
+						ErrorMessage = "No Horde server is configured. Configure a server before opening artifact files.";
+						return false;
+					}
+
+					if (!HordeOptions.IsSameServer(descriptor.BaseUrl, configuredServerUrl))
+					{
+						string descriptorAuthority = descriptor.BaseUrl.GetLeftPart(UriPartial.Authority);
+						string configuredAuthority = configuredServerUrl.GetLeftPart(UriPartial.Authority);
+						ErrorMessage = $"This artifact file refers to {descriptorAuthority} rather than the configured server {configuredAuthority}. Refusing to open.";
+						return false;
+					}
+
 					Artifact = new ArtifactInfo(null, descriptor.Name, descriptor.Type, null, null, descriptor.Description, descriptor.JobUrl, descriptor.Keys, descriptor.Metadata, descriptor.BaseUrl, descriptor.RefName);
 
 					ErrorMessage = String.Empty;
@@ -216,9 +232,11 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 					using HordeHttpClient httpClient = clientRef.Client.CreateHttpClient();
 
-					if (artifactUrl.Host != httpClient.BaseUrl.Host)
+					if (!HordeOptions.IsSameServer(artifactUrl, httpClient.BaseUrl))
 					{
-						ErrorMessage = $"Given url targets server {artifactUrl.Host} rather than configured server {httpClient.BaseUrl.Host}";
+						string artifactAuthority = artifactUrl.GetLeftPart(UriPartial.Authority);
+						string clientAuthority = httpClient.BaseUrl.GetLeftPart(UriPartial.Authority);
+						ErrorMessage = $"Given url targets server {artifactAuthority} rather than configured server {clientAuthority}";
 						return false;
 					}
 

@@ -54,7 +54,15 @@ namespace EpicGames.Horde
 		/// Gets the configured server URL, or the default value
 		/// </summary>
 		public Uri? GetServerUrlOrDefault()
-			=> ServerUrl ?? GetServerUrlFromEnvironment() ?? GetDefaultServerUrl();
+			=> ServerUrl ?? GetServerUrlFromEnvironmentOrDefault();
+
+		/// <summary>
+		/// Resolves the server URL the same way <see cref="GetServerUrlOrDefault"/> would when no
+		/// <see cref="ServerUrl"/> override has been set: the <c>UE_HORDE_URL</c> environment variable
+		/// first, then the per-user registry/config file. Returns null if neither is configured.
+		/// </summary>
+		public static Uri? GetServerUrlFromEnvironmentOrDefault()
+			=> GetServerUrlFromEnvironment() ?? GetDefaultServerUrl();
 
 		/// <summary>
 		/// Reads the server URL from the environment
@@ -120,6 +128,25 @@ namespace EpicGames.Horde
 				}
 			}
 			return null;
+		}
+
+		/// <summary>
+		/// Tests whether two URLs identify the same Horde server. Compares scheme, host (case-insensitive)
+		/// and port; path/query/fragment and userinfo are ignored. Different schemes (http vs https) are
+		/// treated as different servers to block downgrade attacks. Null on either side returns false,
+		/// and Unicode/Punycode host forms are not normalized to each other.
+		/// </summary>
+		public static bool IsSameServer(Uri? a, Uri? b)
+		{
+			if (a is null || b is null)
+			{
+				return false;
+			}
+			return Uri.Compare(
+				a, b,
+				UriComponents.SchemeAndServer,
+				UriFormat.SafeUnescaped,
+				StringComparison.OrdinalIgnoreCase) == 0;
 		}
 
 		/// <summary>

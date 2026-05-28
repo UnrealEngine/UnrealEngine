@@ -171,6 +171,28 @@ namespace UnrealGameSync
 
 			ArtifactDescriptor descriptor = ArtifactDescriptor.Deserialize(data);
 
+			Uri? configuredServerUrl = HordeOptions.GetServerUrlFromEnvironmentOrDefault();
+			if (configuredServerUrl == null)
+			{
+				MessageBox.Show(
+					"UnrealGameSync is not configured for a Horde server. " +
+					"Configure a Horde server before opening artifact files.",
+					"UnrealGameSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				return;
+			}
+
+			if (!HordeOptions.IsSameServer(descriptor.BaseUrl, configuredServerUrl))
+			{
+				string descriptorAuthority = descriptor.BaseUrl.GetLeftPart(UriPartial.Authority);
+				string configuredAuthority = configuredServerUrl.GetLeftPart(UriPartial.Authority);
+				MessageBox.Show(
+					$"This artifact file refers to a Horde server ({descriptorAuthority}) that " +
+					$"does not match UnrealGameSync's configured Horde server ({configuredAuthority}). " +
+					$"Refusing to open.",
+					"UnrealGameSync", MessageBoxButtons.OK, MessageBoxIcon.Stop);
+				return;
+			}
+
 			string defaultOutputDir = Directory.GetCurrentDirectory();
 
 			DirectoryReference? outputDir;

@@ -54,10 +54,11 @@ namespace Horde.Commands.Artifacts
 			{
 				ArtifactDescriptor descriptor = await ArtifactDescriptor.ReadAsync(File, default);
 
-				Uri serverUrl = new Uri(descriptor.BaseUrl.GetLeftPart(UriPartial.Authority));
-				if (serverUrl != _hordeClient.ServerUrl)
+				if (!HordeOptions.IsSameServer(descriptor.BaseUrl, _hordeClient.ServerUrl))
 				{
-					logger.LogError("Artifact references server {ServerUrl}, not the active server {ActiveServerUrl}. Please log in to the correct server.", serverUrl, _hordeClient.ServerUrl);
+					string descriptorAuthority = descriptor.BaseUrl.GetLeftPart(UriPartial.Authority);
+					string activeAuthority = _hordeClient.ServerUrl.GetLeftPart(UriPartial.Authority);
+					logger.LogError("Artifact references server {ServerUrl}, not the active server {ActiveServerUrl}. Please log in to the correct server.", descriptorAuthority, activeAuthority);
 					return 1;
 				}
 
