@@ -34,7 +34,7 @@
 	<Macro Name="Catch2BuildAppendExtraCMakeArgs" Arguments="ExtraArgValue">
 		<Property Name="CMakeAdditionalArgs" Value="$(CMakeAdditionalArgs) $(ExtraArgValue)"/>
 	</Macro>
-	<Macro Name="SelectBuildPlatformAndAgentType" Arguments="Platform">
+	<Macro Name="SelectBuildPlatformAndAgentType" Arguments="Platform" OptionalArguments="IsBuildingCatch2">
 		<Do If="'$(Platform)' == 'Linux' Or '$(Platform)' == 'LinuxArm64'">
 			<Property Name="AgentType" Value="Linux"/>
 			<Property Name="BuildPlatform" Value="Linux"/>
@@ -285,7 +285,7 @@
 	<ForEach Name="BuildPlatform" Values="$(BuildPlatforms)">
 		<ForEach Name="Platform" Values="$(PlatformsBuiltFrom$(BuildPlatform))">
 			<Property Name="AgentType" Value="$(BuildPlatform)"/>
-			<Expand Name="SelectBuildPlatformAndAgentType" Platform="$(Platform)" />
+			<Expand Name="SelectBuildPlatformAndAgentType" Platform="$(Platform)" IsBuildingCatch2="True"/>
 			<Agent Name="Catch2 Build $(Platform)" Type="$(AgentType)">
 				<Property Name="Catch2BuildVariantsList" Value="Default"/>
 				<Expand Name="Catch2BuildVariantsPlatform" Platform="$(Platform)" />
