@@ -19,6 +19,7 @@ namespace UE::Editor::ActorFolders::Tests
 	
 	ICoreProvider* TedsInterface = nullptr;
 	UWorld* World = nullptr;
+	bool bTedsFolderCvarValue = false;
 	
 	TSet<FFolder> Folders;
 	
@@ -64,6 +65,13 @@ namespace UE::Editor::ActorFolders::Tests
 			TestTrue("", TedsInterface != nullptr);
 			
 			World = GEditor->GetEditorWorldContext().World();
+				
+			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders")))
+			{
+				bTedsFolderCvarValue = CVar->GetBool();
+				CVar->Set(true);
+			}
+
 		});
 		
 		Describe("Verify Immediate Teds State", [this]
@@ -115,6 +123,13 @@ namespace UE::Editor::ActorFolders::Tests
 		AfterEach([this]()
 		{
 			CleanupFolders();
+
+			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.Feature.Folders")))
+			{
+				CVar->Set(bTedsFolderCvarValue);
+			}
+
+			World = nullptr;
 			TedsInterface = nullptr;
 		});
 	}
