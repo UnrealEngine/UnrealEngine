@@ -313,16 +313,15 @@ void DrawCVarColumnHeader(const float LeftIndentPx = 0.f, const float MinValueCo
 // Module-scope ownership; panel is constructed at EndOfEngineInit (after Slate is up) and torn down at OnPreExit.
 TUniquePtr<FVisualDebugControlPanel> GControlPanel;
 
-// Lambda + destructor touch the AUTORTFM_DISABLE class; BEGIN/END forwards the attribute to this namespace-scope code.
-AUTORTFM_DISABLE_BEGIN
-void DestroyControlPanel()
+// AUTORTFM_DISABLE required as the lambda + destructor touch the AUTORTFM_DISABLE class.
+AUTORTFM_DISABLE void DestroyControlPanel()
 {
 	GControlPanel.Reset();
 }
 
 FDelayedAutoRegisterHelper GControlPanelAutoRegister(
 	EDelayedRegisterRunPhase::EndOfEngineInit,
-	[]()
+	[] AUTORTFM_DISABLE ()
 	{
 		// Guards Live-Coding re-fire AND doubles as OnPreExit-subscription guard (panel lives for the process).
 		// Edge case unprotected: a manual Destroy then a re-fire would add a duplicate OnPreExit entry; harmless (both Resets are no-ops on null), no current path triggers it.
@@ -332,7 +331,6 @@ FDelayedAutoRegisterHelper GControlPanelAutoRegister(
 			FCoreDelegates::OnPreExit.AddStatic(&DestroyControlPanel);
 		}
 	});
-AUTORTFM_DISABLE_END
 
 } // namespace UE::VisualLogger::Private::ControlPanel
 

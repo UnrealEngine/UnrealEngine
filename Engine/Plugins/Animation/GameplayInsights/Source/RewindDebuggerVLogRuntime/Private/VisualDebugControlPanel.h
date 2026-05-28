@@ -42,10 +42,8 @@
  *   Dispatcher safety: FSlateIMWidgetBase::DrawWidget is bound to FSlateApplication::OnPreTick (SlateIM/Private/SlateIMWidgetBase.cpp:31).
  *   OnPreTick fires from FSlateApplication::Tick on the game thread, outside any closed AutoRTFM transaction.
  *   Callers MUST NOT invoke DrawWindow or any public method from inside a closed transaction.
- *   AUTORTFM_DISABLE_BEGIN/END wraps the class declaration at namespace scope (the pragma cannot appear inside a class body), propagating the attribute to every member in one place.
  */
-AUTORTFM_DISABLE_BEGIN
-class FVisualDebugControlPanel final : public FSlateIMWindowBase
+class AUTORTFM_DISABLE FVisualDebugControlPanel final : public FSlateIMWindowBase
 {
 public:
 	FVisualDebugControlPanel();
@@ -105,6 +103,5 @@ private:
 	bool bBulkSelectionInitialized = false;
 	bool bNeedsSnapshotRefresh = true;
 };
-AUTORTFM_DISABLE_END
 
 #endif // UE_VISUAL_DEBUG_CONTROL_PANEL_ENABLED
