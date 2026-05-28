@@ -241,8 +241,39 @@ TEST_CASE("UPackage.AsyncLoading")
 		FlushAsyncLoading(RequestId);
 	}
 
+	SECTION("LoadPackageAsync With Unrelated Transactional Retry")
+	{
+		int32 RequestId = -1;
+
+		bool bFirst = true;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!IsAsyncLoading());
+			FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+			RequestId = LoadPackageAsync(Name);
+
+			if (bFirst)
+			{
+				AutoRTFM::Open([&]
+				{
+					bFirst = false;
+				});
+
+				// Check that this unrelated cascading retry doesn't leave the transactionally safe
+				// async loading code in a bad state.
+				AutoRTFM::CascadingRetryTransaction();
+			}
+		});
+
+		FlushAsyncLoading(RequestId);
+		REQUIRE(!IsAsyncLoading());
+	}
+
 	SECTION("IsAsyncLoading")
 	{
+		REQUIRE(!IsAsyncLoading());
+
 		int32 RequestId = -1;
 
 		AutoRTFM::Testing::Commit([&]
@@ -260,13 +291,58 @@ TEST_CASE("UPackage.AsyncLoading")
 
 	SECTION("FlushAsyncLoading")
 	{
-		FString Name(FString::Printf(TEXT("/AutoRTFMTestPackage%d"), __LINE__));
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
 		int32 RequestId = LoadPackageAsync(Name);
 
 		AutoRTFM::Testing::Commit([&]
 		{
 			FlushAsyncLoading(RequestId);
 		});
+
+		REQUIRE(FindObject<UPackage>(nullptr, *Name) != nullptr);
+	}
+
+	SECTION("FlushAsyncLoading Package Missing")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name, EShouldDeferPackageCreation::Yes);
+		int32 RequestId = LoadPackageAsync(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FlushAsyncLoading(RequestId);
+		});
+
+		REQUIRE(FindObject<UPackage>(nullptr, *Name) == nullptr);
+	}
+
+	SECTION("FlushAsyncLoading With Unrelated Transactional Retry")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+		int32 RequestId = LoadPackageAsync(Name);
+
+		bool bFirst = true;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FlushAsyncLoading(RequestId);
+
+			if (bFirst)
+			{
+				AutoRTFM::Open([&]
+				{
+					bFirst = false;
+				});
+
+				// Check that this unrelated cascading retry doesn't leave the transactionally safe
+				// async loading code in a bad state.
+				AutoRTFM::CascadingRetryTransaction();
+			}
+		});
+
+		REQUIRE(FindObject<UPackage>(nullptr, *Name) != nullptr);
 	}
 
 	SECTION("FlushAsyncLoading Empty")

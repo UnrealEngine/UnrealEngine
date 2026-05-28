@@ -212,17 +212,25 @@ public:
 						{
 							DrainTransactionallyDeferredLoadPackages();
 						});
+
+						// Counter-intuitive here - but if we issue an async package load and then hit
+						// an unrelated reason for retrying (EG. a lock was taken and we have to abandon
+						// our transaction nest so as not to deadlock), we need to purge any deferred
+						// loads. In the case that we do hit a flush load and are doing a retry *from*
+						// our transactionally safe loader, we query the `bRetryingForSyncLoad` and skip
+						// discarding.
+						AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
+						{
+							if (!bRetryingForSyncLoad)
+							{
+								DiscardTransactionallyDeferredLoadPackages();
+							}
+							
+						});
+
 						AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
 						{
-							if (!TransactionallyDeferredLoadPackages.IsEmpty())
-							{
-								for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
-								{
-									UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
-								}
-								
-								TransactionallyDeferredLoadPackages.Empty();
-							}
+							DiscardTransactionallyDeferredLoadPackages();
 						});
 					}
 
@@ -417,8 +425,11 @@ public:
 						RequestIdsClone.Add(RequestId);
 					}
 
+					bRetryingForSyncLoad = true;
+
 					AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 					{
+						bRetryingForSyncLoad = false;
 						UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
 						DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
 						UpdateMaxFlushedRequestId(RequestIdsClone);
@@ -633,6 +644,7 @@ private:
 	TMap<FString, FMapPayload> PackageCache;
 	int32 MaxFlushedRequestId = -1;
 	UE::FMutex Mutex;
+	bool bRetryingForSyncLoad = false;
 
 	void UpdateMaxFlushedRequestId(const TConstArrayView<int32> RequestIds)
 	{
@@ -741,6 +753,19 @@ private:
 		}
 
 		TransactionallyDeferredLoadPackages.Empty();
+	}
+
+	void DiscardTransactionallyDeferredLoadPackages()
+	{
+		if (!TransactionallyDeferredLoadPackages.IsEmpty())
+		{
+			for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
+			{
+				UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
+			}
+
+			TransactionallyDeferredLoadPackages.Empty();
+		}
 	}
 };
 
