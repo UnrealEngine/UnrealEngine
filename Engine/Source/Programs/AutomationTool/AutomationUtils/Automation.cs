@@ -23,7 +23,7 @@ using static AutomationTool.CommandUtils;
 namespace AutomationTool
 {
 
-    public static class Automation
+    public static partial class Automation
 	{
 		static ILogger Logger => Log.Logger;
 
@@ -52,6 +52,8 @@ namespace AutomationTool
 			}
 			Trace.Close();
 		}
+		
+		static partial void ProcessAsyncInner(ParsedCommandLine AutomationToolCommandLine);
 
 		/// <summary>
 		/// Main method.
@@ -167,6 +169,8 @@ namespace AutomationTool
 						CommandUtils.InitDefaultP4Connection();
 					}
 				}
+				
+				ProcessAsyncInner(AutomationToolCommandLine);
 
 				try
 				{
@@ -447,10 +451,12 @@ AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1
 
 
 	// This class turns stringly-typed commandline option values into named compile-time values
-	public class GlobalCommandLine
+	public partial class GlobalCommandLine
 	{
 		// Descriptions for these command line options may be found in AutomationTool/Program.cs
 
+		static partial void InitializeInner(ParsedCommandLine AutomationToolCommandLine);
+		
 		public static void Initialize(ParsedCommandLine AutomationToolCommandLine)
 		{
 			BuildMachine = AutomationToolCommandLine.IsSetGlobal("-BuildMachine");
@@ -469,6 +475,8 @@ AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1
 			P4 = AutomationToolCommandLine.IsSetGlobal("-P4");
 			NoP4 = AutomationToolCommandLine.IsSetGlobal("-NoP4");
 
+			InitializeInner(AutomationToolCommandLine);
+			
 			int WaitTimeMs;
 			if (int.TryParse((string)AutomationToolCommandLine.GetValueUnchecked("-WaitForStdStreams"), out WaitTimeMs))
 			{

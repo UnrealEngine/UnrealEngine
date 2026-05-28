@@ -40,7 +40,7 @@ namespace AutomationTool
 	[Help("ForceNonUnity", "Toggle to disable the unity build system")]
 	[Help("ForceUnity", "Toggle to force enable the unity build system")]
 	[Help("Licensee", "If set, this build is being compiled by a licensee")]
-	public class UnrealBuild
+	public partial class UnrealBuild
 	{
 		private BuildCommand OwnerCommand;
 
@@ -332,8 +332,11 @@ namespace AutomationTool
 				Branch = CommandUtils.P4Enabled ? CommandUtils.EscapePath(CommandUtils.P4Env.Branch) : "";
 			}
 
+			UpdateVersionFilesInner(ActuallyUpdateVersionFiles, ChangelistNumberOverride, CompatibleChangelistNumberOverride, ref bDoUpdateVersionFiles, ref ChangelistNumber, ref CompatibleChangelistNumber, ref Branch);
 			return StaticUpdateVersionFiles(ChangelistNumber, CompatibleChangelistNumber, Branch, Build, BuildURL, bIsLicenseeVersion, bIsPromotedBuild, bDoUpdateVersionFiles);
 		}
+
+		static partial void UpdateVersionFilesInner(bool ActuallyUpdateVersionFiles, int? ChangelistNumberOverride, int? CompatibleChangelistNumberOverride, ref bool bDoUpdateVersionFiles, ref int ChangelistNumber, ref int CompatibleChangelistNumber, ref string Branch);
 
 		public static List<FileReference> StaticUpdateVersionFiles(int ChangelistNumber, int CompatibleChangelistNumber, string Branch, string Build, string BuildURL, bool bIsLicenseeVersion, bool bIsPromotedBuild, bool bDoUpdateVersionFiles)
 		{
