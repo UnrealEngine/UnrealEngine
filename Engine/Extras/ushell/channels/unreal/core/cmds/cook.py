@@ -33,9 +33,11 @@ class _Cook(unrealcmd.MultiPlatformCmd):
     unpretty     = unrealcmd.Opt(False, "Turns off colourful pretty-printing")
     attach       = unrealcmd.Opt(False, "Attach a debugger to the cook")
     build        = unrealcmd.Opt(False, "Build editor binaries prior to cooking")
-    debug        = unrealcmd.Opt(False, "Use debug executables")
+    debug        = unrealcmd.Opt(("", "debug"), "Use debug executables (also '--debug=debuggame')")
     nounattended = unrealcmd.Opt(False, "Skip implicitly specified '-unattended'")
     versioned    = unrealcmd.Opt(False, "Skip implicitly specified '-unversioned'")
+
+    complete_debug = ("debuggame",)
 
     @unrealcmd.Cmd.summarise
     def _cook(self, cook_form, exec_context=None):
@@ -50,7 +52,7 @@ class _Cook(unrealcmd.MultiPlatformCmd):
         # Build binaries
         if self.args.build:
             import subprocess as sp
-            variant = "debug" if self.args.debug else "development"
+            variant = self.args.debug if self.args.debug else "development"
             proc = sp.run(("_build", "editor", variant, "--nosummary"))
             if proc.returncode:
                 return proc.returncode
@@ -95,7 +97,9 @@ class _Cook(unrealcmd.MultiPlatformCmd):
 
         # Find the editor binary
         target = ue_context.get_target_by_type(unreal.TargetType.EDITOR)
-        variant = unreal.Variant.DEBUG if self.args.debug else unreal.Variant.DEVELOPMENT
+        variant = unreal.Variant.DEVELOPMENT
+        if self.args.debug:
+            variant = unreal.Variant.parse(self.args.debug)
         build = target.get_build(variant=variant)
         if not build:
             self.print_error(f"No {variant.name.lower()} editor build found (check .target receipt in Binaries/)")
