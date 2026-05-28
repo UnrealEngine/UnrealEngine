@@ -380,6 +380,11 @@ bool FMeshVertexAttributePaintToolData::SetAttributeToEdit(int32 InNewAttributeI
 {
 	using namespace UE::Geometry;
 
+	if (!ToolDynamicMesh.IsValid())
+	{
+		return false;
+	}
+
 	bool bSuccess = true;
 	ToolDynamicMesh->ProcessMesh([&bSuccess, InNewAttributeIndex](const FDynamicMesh3& InMesh)
 	{
@@ -414,6 +419,10 @@ void FMeshVertexAttributePaintToolData::SyncPreChangeWeightsToCurrentWeights()
 
 void FMeshVertexAttributePaintToolData::BeginChange()
 {
+	if (!IsValid())
+	{
+		return;
+	}
 	ensure(ActiveWeightEditChangeTracker == nullptr);
 	ToolDynamicMesh->ProcessMesh([this](const FDynamicMesh3& InMesh)
 	{
@@ -424,6 +433,11 @@ void FMeshVertexAttributePaintToolData::BeginChange()
 
 TUniquePtr<UE::MeshVertexAttributePaintToolBase::Private::FMeshChange> FMeshVertexAttributePaintToolData::EndChange()
 {
+	if (!IsValid())
+	{
+		return {};
+	}
+	
 	if (!ensure(ActiveWeightEditChangeTracker))
 	{
 		return {};
@@ -441,6 +455,11 @@ TUniquePtr<UE::MeshVertexAttributePaintToolBase::Private::FMeshChange> FMeshVert
 
 void FMeshVertexAttributePaintToolData::CancelChange()
 {
+	if (!IsValid())
+	{
+		return;
+	}
+	
 	if (ensure(ActiveWeightEditChangeTracker))
 	{
 		ActiveWeightEditChangeTracker->EndChange();
@@ -451,6 +470,15 @@ void FMeshVertexAttributePaintToolData::CancelChange()
 bool FMeshVertexAttributePaintToolData::IsValid() const
 {
 	return AttributeIndex != INDEX_NONE;
+}
+
+float FMeshVertexAttributePaintToolData::GetPreChangeValue(int32 VertexIdx) const
+{
+	if (!IsValid() || !ensure(PreChangeWeights.IsValidIndex(VertexIdx)))
+	{
+		return 0.f;
+	}
+	return PreChangeWeights[VertexIdx];
 }
 
 float FMeshVertexAttributePaintToolData::GetValue(int32 VertexIdx) const
@@ -1246,6 +1274,11 @@ bool UMeshVertexAttributePaintToolBase::SetupToolMesh(FDynamicMesh3& InOutToolMe
 
 bool UMeshVertexAttributePaintToolBase::SetAttributeToPaint(int32 InNewAttributeIndex)
 {
+	if (!VertexData.IsValid())
+	{
+		return false;
+	}
+
 	bool bSuccess = VertexData.SetAttributeToEdit(InNewAttributeIndex);
 
 	if (bSuccess)
@@ -1723,6 +1756,10 @@ void UMeshVertexAttributePaintToolBase::OnEndStroke()
 
 void UMeshVertexAttributePaintToolBase::OnCancelStroke()
 {
+	if (!VertexData.IsValid())
+	{
+		return;
+	}
 	if (const TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp())
 	{
 		UseBrushOp->CancelStroke();
@@ -1892,6 +1929,11 @@ bool UMeshVertexAttributePaintToolBase::UpdateStampPosition(const FRay& WorldRay
 bool UMeshVertexAttributePaintToolBase::ApplyStamp(const FSculptBrushStamp& InStamp)
 {
 	SCOPE_CYCLE_COUNTER(VertexAttributePaintTool_ApplyStamp);
+
+	if (!VertexData.IsValid())
+	{
+		return false;
+	}
 
 	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 
@@ -2290,6 +2332,11 @@ void UMeshVertexAttributePaintToolBase::CopyAverageFromSelectionToClipboard()
 {
 	using namespace UE::MeshVertexAttributePaintToolBase::Private;
 
+	if (!VertexData.IsValid())
+	{
+		return;
+	}
+
 	const TArray<int32>& SelectVertices = GetSelectedVertices();
 	if (SelectVertices.IsEmpty())
 	{
@@ -2580,7 +2627,7 @@ void UMeshVertexAttributePaintToolBase::DrawHUD(FCanvas* Canvas, IToolsContextRe
 		}
 	}
 
-	if (ToolProperties && ToolProperties->DisplayProperties.bShowValues)
+	if (ToolProperties && ToolProperties->DisplayProperties.bShowValues && VertexData.IsValid())
 	{
 		if (Canvas && RenderAPI)
 		{
@@ -2820,12 +2867,21 @@ bool UMeshVertexAttributePaintToolBase::CanAccept() const
 
 void UMeshVertexAttributePaintToolBase::BeginChange()
 {
+	if (!VertexData.IsValid())
+	{
+		return;
+	}
 	LongTransactions.Open(LOCTEXT("WeightPaintChange", "Weight Stroke"), GetToolManager());
 	VertexData.BeginChange();
 }
 
 void UMeshVertexAttributePaintToolBase::EndChange()
 {
+	if (!VertexData.IsValid())
+	{
+		return;
+	}
+
 	bAnyChangeMade = true;
 
 	using namespace UE::MeshVertexAttributePaintToolBase;
@@ -2835,7 +2891,7 @@ void UMeshVertexAttributePaintToolBase::EndChange()
 	NewChange->WrappedChange = MoveTemp(MeshChange);
 	NewChange->AfterModify = [WeakTool = TWeakObjectPtr<UMeshVertexAttributePaintToolBase>(this)](bool bRevert)
 		{
-			if (UMeshVertexAttributePaintToolBase* Tool = WeakTool.Get())
+			if (UMeshVertexAttributePaintToolBase* Tool = WeakTool.Get(); Tool && Tool->VertexData.IsValid())
 			{
 				Tool->VertexData.SyncPreChangeWeightsToCurrentWeights();
 				Tool->UpdatePreview();
@@ -2851,6 +2907,10 @@ void UMeshVertexAttributePaintToolBase::EndChange()
 
 void UMeshVertexAttributePaintToolBase::CancelChange()
 {
+	if (!VertexData.IsValid())
+	{
+		return;
+	}
 	VertexData.CancelChange();
 	VertexData.SyncPreChangeWeightsToCurrentWeights();
 	LongTransactions.Close(GetToolManager());
@@ -2878,6 +2938,11 @@ void UMeshVertexAttributePaintToolBase::PrecomputeSeamEdges()
 float UMeshVertexAttributePaintToolBase::GetCurrentWeightValueUnderBrush() const
 {
 	using namespace UE::Geometry;
+
+	if (!VertexData.IsValid())
+	{
+		return 0.f;
+	}
 
 	float Value = 0;
 	if (ToolProperties)
@@ -2990,6 +3055,10 @@ int32 UMeshVertexAttributePaintToolBase::GetBrushNearestVertexAccurate() const
 
 float UMeshVertexAttributePaintToolBase::GetAverageWeightValueFromSelection() const
 {
+	if (!VertexData.IsValid())
+	{
+		return 0.f;
+	}
 	return VertexData.GetAverageValue(GetSelectedVertices());
 }
 
@@ -3076,6 +3145,11 @@ void UMeshVertexAttributePaintToolBase::UpdatePreview(const TSet<int32>* Triangl
 
 void UMeshVertexAttributePaintToolBase::UpdateVertexColorOverlay(const TSet<int32>* TrianglesToUpdate)
 {
+	if (!VertexData.IsValid())
+	{
+		return;
+	}
+
 	auto ValueToColor = [this](float Value) -> FVector4f
 		{
 			switch (ToolProperties->DisplayProperties.ColorMode)
