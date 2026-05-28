@@ -931,6 +931,12 @@ void FSlateUser::UnlockCursor()
 	}
 }
 
+bool FSlateUser::IsCursorLocked() const
+{
+	return LockingWidgetPath.IsValid()
+		&& LockingWidgetPath.ToWidgetPath(FWeakWidgetPath::EInterruptedPathHandling::ReturnInvalid).IsValid();
+}
+
 void FSlateUser::UpdateCursor()
 {
 	if (!Cursor)

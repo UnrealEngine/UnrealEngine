@@ -300,6 +300,9 @@ public:
 	/** @return	Returns true if there are any pop-up menus summoned */
 	virtual bool AnyMenusVisible() const = 0;
 
+	/** @return	Returns true if we don't allow the cursor to resize Windows */
+	SLATECORE_API virtual bool IsWindowResizeByMouseBlocked() const;
+
 #if WITH_ACCESSIBILITY
 	/** 
 	 * Accessor for the accessible message handler. One must always exist, even if it's never activated.

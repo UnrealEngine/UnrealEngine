@@ -2012,10 +2012,8 @@ EWindowZone::Type SWindow::GetCurrentWindowZone(UE::Slate::FDeprecateVector2DPar
 
 			WindowZone = InZone;
 		}
-		else if (FSlateApplicationBase::Get().AnyMenusVisible())
+		else if (FSlateApplicationBase::Get().IsWindowResizeByMouseBlocked())
 		{
-			// Prevent resizing when a menu is open.  This is consistent with OS behavior and prevents a number of crashes when menus
-			// stay open while resizing windows causing their parents to often be clipped (SClippingHorizontalBox)
 			WindowZone = EWindowZone::ClientArea;
 		}
 		else

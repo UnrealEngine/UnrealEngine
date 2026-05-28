@@ -100,6 +100,13 @@ void FSlateApplicationBase::GetSafeZoneRatio(FMargin& SafeZoneRatio)
 	}
 }
 
+bool FSlateApplicationBase::IsWindowResizeByMouseBlocked() const
+{
+	// Prevent resizing when a menu is open.  This is consistent with OS behavior and prevents a number of crashes when menus
+	// stay open while resizing windows causing their parents to often be clipped (SClippingHorizontalBox)
+	return AnyMenusVisible();
+}
+
 const FHitTesting& FSlateApplicationBase::GetHitTesting() const
 {
 	return HitTesting;

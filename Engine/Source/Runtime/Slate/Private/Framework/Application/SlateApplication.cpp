@@ -2382,6 +2382,20 @@ bool FSlateApplication::AnyMenusVisible() const
 	return MenuStack.HasMenus();
 }
 
+bool FSlateApplication::IsWindowResizeByMouseBlocked() const
+{
+	// Prevent resizing when the cursor is locked inside a widget
+	if (TSharedPtr<const FSlateUser> MouseUser = GetUser(GetUserIndexForMouse()))
+	{
+		if (MouseUser->IsCursorLocked())
+		{
+			return true;
+		}
+	}
+
+	return FSlateApplicationBase::IsWindowResizeByMouseBlocked();
+}
+
 TSharedPtr<IMenu> FSlateApplication::FindMenuInWidgetPath(const FWidgetPath& InWidgetPath) const
 {
 	return MenuStack.FindMenuInWidgetPath(InWidgetPath);

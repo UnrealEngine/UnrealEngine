@@ -152,6 +152,7 @@ SLATE_SCOPE:
 	SLATE_API void LockCursor(const TSharedRef<SWidget>& Widget);
 	SLATE_API void UnlockCursor();
 	SLATE_API void UpdateCursor();
+	SLATE_API bool IsCursorLocked() const;
 	SLATE_API void ProcessCursorReply(const FCursorReply& CursorReply);
 	void RequestCursorQuery() { bQueryCursorRequested = true; }
 	SLATE_API void QueryCursor();
