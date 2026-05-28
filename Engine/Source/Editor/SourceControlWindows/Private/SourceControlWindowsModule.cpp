@@ -140,7 +140,7 @@ bool FSourceControlWindowsModule::CanShowChangelistsTab() const
 
 void FSourceControlWindowsModule::ShowSnapshotHistoryTab()
 {
-	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusSnapshotHistory")))
+	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchHistory")))
 	{
 		CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
 	}
