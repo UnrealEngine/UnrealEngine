@@ -26,6 +26,8 @@
 #include "RHIStats.h"
 #include "RHICommandList.h"
 #include "RHIUniformBufferLayoutInitializer.h"
+#include "GPUProfiler.h"
+#include "ProfilingDebugging/ABTesting.h"
 #include <type_traits>
 
 #if RHI_ENABLE_RESOURCE_INFO
@@ -36,6 +38,21 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, RHI);
 
 /** RHI Logging. */
 DEFINE_LOG_CATEGORY(LogRHI);
+
+#if ENABLE_ABTEST
+// Core is loaded before RHI, so FABTest's delegates exist by the time this runs.
+struct FABTestGPUCounterBinder
+{
+	FABTestGPUCounterBinder()
+	{
+		FABTest::SetGPUCounter.BindLambda([](FName WatchedName, FABTest::FGPUSink Sink)
+		{
+			UE::RHI::GPUProfiler::FGPUStat::SetGlobalObserver(WatchedName, MoveTemp(Sink));
+		});
+	}
+};
+static const FABTestGPUCounterBinder GABTestGPUCounterBinder;
+#endif // ENABLE_ABTEST
 
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferLayoutInitializer);
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferResourceInitializer);

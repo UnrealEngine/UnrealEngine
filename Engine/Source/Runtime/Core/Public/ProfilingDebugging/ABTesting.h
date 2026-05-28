@@ -8,10 +8,14 @@
 
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
+#include "Containers/Queue.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Delegates/Delegate.h"
 #include "Math/RandomStream.h"
 #include "Misc/Build.h"
+#include "Templates/Function.h"
+#include "UObject/NameTypes.h"
 
 #if !UE_BUILD_SHIPPING
 #define ENABLE_ABTEST 1
@@ -51,27 +55,33 @@ public:
 	static CORE_API FABTest& Get();
 
 	static CORE_API void ABTestCmdFunc(const TArray<FString>& Args);
+	static CORE_API void GPUCounterCmdFunc(const TArray<FString>& Args);
 
 	static bool StaticIsActive()
 	{
 		return Get().bABTestActive;
 	}
 
+	// Invoked from the GPU profiler's end-of-pipe task when the watched GPU stat resolves.
+	using FGPUSink = TFunction<void(double BusyMs)>;
+
+	// Bound by RHI at module load (Core does not link RHI). NAME_None or an unbound Sink clears.
+	DECLARE_DELEGATE_TwoParams(FSetGPUCounterDelegate, FName /*CounterName*/, FGPUSink /*Sink*/);
+	static CORE_API FSetGPUCounterDelegate SetGPUCounter;
+
 private:
 
 	CORE_API void StartFrameLog();
 	CORE_API void FrameLogTick(double Delta);
-	
+
 	CORE_API void Start(FString* InABTestCmds, bool bScopeTest);
 	CORE_API void Stop();
 
 	CORE_API const TCHAR* SwitchTest(int32 Index);
-	
-	
 
 	FRandomStream Stream;
 	bool bABTestActive;
-	bool bABScopeTestActive; //whether we are doing abtesting on the scope macro rather than a CVAR.	
+	bool bABScopeTestActive; //whether we are doing abtesting on the scope macro rather than a CVAR.
 	bool bFrameLog;
 	FString ABTestCmds[2];
 	int32 ABTestNumSamples;
@@ -86,18 +96,41 @@ private:
 	int32 MinFramesPerTrial;
 	int32 NumResamples;
 
+	FName ActiveGPUCounter;        // NAME_None when no counter is set.
+	bool bGPUCounterMode;          // The current run is reporting a GPU counter alongside frame time.
+	bool bGPUCounterInstalled;     // The RHI observer is currently set; tracked so Stop can clear it.
+
+	// One entry per completed render frame, microseconds.
+	// GPU profiler enqueues at frame end, game thread drains in TickAndGetCommand.
+	TQueue<uint32, EQueueMode::Mpsc> PendingGPUSamples;
+
+	// Frame walltime samples, one per game tick.
 	struct FSample
 	{
-		uint32 Micros;
-		int32 TestIndex;
+		uint32 MicrosFrame;
+		int32  TestIndex;
 		TBitArray<> InResamples;
 	};
-
 	TArray<FSample> Samples;
 	TArray<uint32> ResampleAccumulators;
 	TArray<uint32> ResampleCount;
 	uint32 Totals[2];
 	uint32 Counts[2];
+
+	// GPU samples, one per completed render frame. Decoupled from the frame ring because
+	// render-frame rate can exceed game-tick rate (loading screens, hitches).
+	struct FGPUSample
+	{
+		uint32 Micros;
+		int32  TestIndex;
+		TBitArray<> InResamples;
+	};
+	TArray<FGPUSample> GPUSamples;
+	int32 GPUNumSamples;
+	TArray<uint32> GPUResampleAccumulators;
+	TArray<uint32> GPUResampleCount;
+	uint32 GPUTotals[2];
+	uint32 GPUCounts[2];
 
 	double TotalTime;
 	uint32 TotalFrames;

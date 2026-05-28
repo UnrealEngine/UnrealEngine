@@ -46,6 +46,8 @@ static TAutoConsoleVariable<int32> CVarABTestNumResamples(
 	TEXT("The number of resamples to use to determine confidence."));
 
 
+FABTest::FSetGPUCounterDelegate FABTest::SetGPUCounter;
+
 
 FABTest::FABTest()
 		: Stream(9567)
@@ -62,9 +64,16 @@ FABTest::FABTest()
 		, CoolDown(0)
 		, MinFramesPerTrial(0)
 		, NumResamples(0)
+		, bGPUCounterMode(false)
+		, bGPUCounterInstalled(false)
+		, GPUNumSamples(0)
 		, TotalScopeTimeInFrame(0)
 		, LastGCFrame(0)
 	{
+		Totals[0] = Totals[1] = 0;
+		Counts[0] = Counts[1] = 0;
+		GPUTotals[0] = GPUTotals[1] = 0;
+		GPUCounts[0] = GPUCounts[1] = 0;
 	}
 
 void FABTest::StartFrameLog()
@@ -93,6 +102,59 @@ void FABTest::FrameLogTick(double Delta)
 	}
 }
 
+// Bootstrap confidence for one metric. Returns absolute diff in ms, which arm wins, and noise%.
+static void ComputeConfidence(
+	uint32 TotalA, uint32 CountA,
+	uint32 TotalB, uint32 CountB,
+	const TArray<uint32>& ResampleAcc, const TArray<uint32>& ResampleCnt,
+	int32 NumResamples,
+	float& OutMeanAMs, float& OutMeanBMs,
+	float& OutDiffMs, bool& bOutAIsFaster, float& OutNoisePercent)
+{
+	OutMeanAMs = float(TotalA) / float(CountA) / 1000.0f;
+	OutMeanBMs = float(TotalB) / float(CountB) / 1000.0f;
+	OutDiffMs = OutMeanAMs - OutMeanBMs;
+	bOutAIsFaster = false;
+	if (OutDiffMs < 0.0f)
+	{
+		OutDiffMs = -OutDiffMs;
+		bOutAIsFaster = true;
+	}
+
+	TArray<float> Scores;
+	Scores.Reserve(NumResamples);
+
+	const uint32 TotalSum = TotalA + TotalB;
+	const uint32 TotalCnt = CountA + CountB;
+	for (int32 i = 0; i < NumResamples; i++)
+	{
+		const uint32 Cnt = ResampleCnt[i];
+		if (Cnt == 0 || Cnt >= TotalCnt)
+		{
+			continue;
+		}
+		const uint32 OppositeSum = TotalSum - ResampleAcc[i];
+		const uint32 OppositeCnt = TotalCnt - Cnt;
+		// FMath::Abs makes the bootstrap one-sided (could equivalently have used the inverse
+		// permutation), so the 90% confidence interval is at score index 80/100 etc.
+		const float Sample = FMath::Abs(
+			(float(ResampleAcc[i]) / float(Cnt) / 1000.0f) -
+			(float(OppositeSum) / float(OppositeCnt) / 1000.0f));
+		Scores.Add(Sample);
+	}
+	Scores.Sort();
+	int32 Conf = Scores.Num();
+	for (int32 Trial = 0; Trial < Scores.Num(); Trial++)
+	{
+		if (Scores[Trial] > OutDiffMs)
+		{
+			Conf = Trial;
+			break;
+		}
+	}
+	OutNoisePercent = (1.0f - (0.5f + float(Conf) / float(NumResamples) / 2.0f)) * 100.0f;
+}
+
 const TCHAR* FABTest::TickAndGetCommand()
 {
 	const TCHAR* OutCommand = nullptr;
@@ -101,10 +163,16 @@ const TCHAR* FABTest::TickAndGetCommand()
 	if (bABTestActive && RemainingCoolDown)
 	{
 		RemainingCoolDown--;
+		// GPU samples produced during cooldown belong to neither arm cleanly.
+		uint32 Discard;
+		while (PendingGPUSamples.Dequeue(Discard)) {}
 	}
 	else if (bABTestActive && LastGCFrame != GLastGCFrame && !bABScopeTestActive) // reject GC frames for whole game tests
 	{
 		ABTEST_LOG(TEXT("Rejecting abtest frame because of GC."));
+		// Drop pending GPU samples for the same reason we reject the frame.
+		uint32 Discard;
+		while (PendingGPUSamples.Dequeue(Discard)) {}
 	}
 	else if (bABTestActive)
 	{
@@ -129,26 +197,26 @@ const TCHAR* FABTest::TickAndGetCommand()
 		{
 			Sample = &Samples[ABTestNumSamples % HistoryNum];
 
-			// remove the old data
-			check(Totals[Sample->TestIndex] > Sample->Micros || bABScopeTestActive);
-			Totals[Sample->TestIndex] -= Sample->Micros;
+			// remove the old frame data
+			check(Totals[Sample->TestIndex] > Sample->MicrosFrame || bABScopeTestActive);
+			Totals[Sample->TestIndex] -= Sample->MicrosFrame;
 			check(Counts[Sample->TestIndex]);
 			Counts[Sample->TestIndex]--;
 			check(Sample->InResamples.Num() == NumResamples);
 			for (TConstSetBitIterator<> CurIndexIt(Sample->InResamples); CurIndexIt; ++CurIndexIt)
 			{
 				int32 ResampleIndex = CurIndexIt.GetIndex();
-				check(ResampleAccumulators[ResampleIndex] > Sample->Micros || bABScopeTestActive);
-				ResampleAccumulators[ResampleIndex] -= Sample->Micros;
+				check(ResampleAccumulators[ResampleIndex] > Sample->MicrosFrame || bABScopeTestActive);
+				ResampleAccumulators[ResampleIndex] -= Sample->MicrosFrame;
 				check(ResampleCount[ResampleIndex]);
 				ResampleCount[ResampleIndex]--;
 			}
 		}
 		ABTestNumSamples++;
-		Sample->Micros = uint32(Delta * 1000000.0f);
-		check(Sample->Micros || bABScopeTestActive);
+		Sample->MicrosFrame = uint32(Delta * 1000000.0f);
+		check(Sample->MicrosFrame || bABScopeTestActive);
 		Sample->TestIndex = CurrentTest;
-		Totals[Sample->TestIndex] += Sample->Micros;
+		Totals[Sample->TestIndex] += Sample->MicrosFrame;
 		Counts[Sample->TestIndex]++;
 		Sample->InResamples.Empty(NumResamples);
 		for (int32 ResampleIndex = 0; ResampleIndex < NumResamples; ResampleIndex++)
@@ -157,69 +225,151 @@ const TCHAR* FABTest::TickAndGetCommand()
 			Sample->InResamples.Add(In);
 			if (In)
 			{
-				ResampleAccumulators[ResampleIndex] += Sample->Micros;
+				ResampleAccumulators[ResampleIndex] += Sample->MicrosFrame;
 				ResampleCount[ResampleIndex]++;
 			}
 		}
-		check(RemainingPrint);
-		if (!--RemainingPrint)
+
+		// One bootstrap sample per dequeued entry.
+		if (bGPUCounterMode)
 		{
-			if (Counts[0] && Counts[1])
+			uint32 GPUMicros;
+			while (PendingGPUSamples.Dequeue(GPUMicros))
 			{
-				ABTEST_LOG(TEXT("      %7.4fms  (%4d samples)  A = '%s'"), float(Totals[0]) / float(Counts[0]) / 1000.0f, Counts[0], *ABTestCmds[0]);
-				ABTEST_LOG(TEXT("      %7.4fms  (%4d samples)  B = '%s'"), float(Totals[1]) / float(Counts[1]) / 1000.0f, Counts[1], *ABTestCmds[1]);
-
-				float Diff = (float(Totals[0]) / float(Counts[0]) / 1000.0f) - (float(Totals[1]) / float(Counts[1]) / 1000.0f);
-				bool bAIsFaster = false;
-				if (Diff < 0.0f)
+				FGPUSample* GPUSample = nullptr;
+				if (GPUNumSamples < HistoryNum)
 				{
-					Diff *= -1.0f;
-					bAIsFaster = true;
-				}
-				static TArray<float> Scores;
-				Scores.Reset();
-				uint32 TotalFrame = Totals[0] + Totals[1];
-				uint32 TotalCount = Counts[0] + Counts[1];
-				for (int32 ResampleIndex = 0; ResampleIndex < NumResamples; ResampleIndex++)
-				{
-					check(TotalFrame > ResampleAccumulators[ResampleIndex] || bABScopeTestActive);
-					uint32 Opposite = TotalFrame - ResampleAccumulators[ResampleIndex];
-					check(TotalCount > ResampleCount[ResampleIndex] || bABScopeTestActive);
-					uint32 OppositeCount = TotalCount - ResampleCount[ResampleIndex];
-
-					// this ABS here gives us better data but makes it one sided, so the 90% confidence interval is at index 80/100 etc
-					// it is legit because we could have easily done the inverse permutation
-					float SampleDiff = FMath::Abs((float(ResampleAccumulators[ResampleIndex]) / float(ResampleCount[ResampleIndex]) / 1000.0f) - (float(Opposite) / float(OppositeCount) / 1000.0f));
-					Scores.Add(SampleDiff);
-
-				}
-				Scores.Sort();
-				int32 Conf = NumResamples;
-				for (int32 Trial = 0; Trial < NumResamples; Trial++)
-				{
-					if (Scores[Trial] > Diff)
-					{
-						Conf = Trial;
-						break;
-					}
-				}
-
-				float fConf = 1.0f - (0.5f + float(Conf) / float(NumResamples) / 2.0f);
-
-				if (bAIsFaster)
-				{
-					ABTEST_LOG(TEXT("      A is %7.4fms faster than B;  %3.0f%% chance this is noise."), Diff, fConf * 100.0f);
+					check(GPUNumSamples == GPUSamples.Num());
+					GPUSample = &GPUSamples.AddDefaulted_GetRef();
 				}
 				else
 				{
-					ABTEST_LOG(TEXT("      B is %7.4fms faster than A;  %3.0f%% chance this is noise."), Diff, fConf * 100.0f);
+					GPUSample = &GPUSamples[GPUNumSamples % HistoryNum];
+
+					check(GPUTotals[GPUSample->TestIndex] >= GPUSample->Micros);
+					GPUTotals[GPUSample->TestIndex] -= GPUSample->Micros;
+					check(GPUCounts[GPUSample->TestIndex]);
+					GPUCounts[GPUSample->TestIndex]--;
+					check(GPUSample->InResamples.Num() == NumResamples);
+					for (TConstSetBitIterator<> CurIndexIt(GPUSample->InResamples); CurIndexIt; ++CurIndexIt)
+					{
+						const int32 ResampleIndex = CurIndexIt.GetIndex();
+						check(GPUResampleAccumulators[ResampleIndex] >= GPUSample->Micros);
+						GPUResampleAccumulators[ResampleIndex] -= GPUSample->Micros;
+						check(GPUResampleCount[ResampleIndex]);
+						GPUResampleCount[ResampleIndex]--;
+					}
+				}
+				GPUNumSamples++;
+				GPUSample->Micros = GPUMicros;
+				GPUSample->TestIndex = CurrentTest;
+				GPUTotals[GPUSample->TestIndex] += GPUMicros;
+				GPUCounts[GPUSample->TestIndex]++;
+				GPUSample->InResamples.Empty(NumResamples);
+				for (int32 ResampleIndex = 0; ResampleIndex < NumResamples; ResampleIndex++)
+				{
+					bool In = Stream.FRand() > 0.5f;
+					GPUSample->InResamples.Add(In);
+					if (In)
+					{
+						GPUResampleAccumulators[ResampleIndex] += GPUMicros;
+						GPUResampleCount[ResampleIndex]++;
+					}
+				}
+			}
+		}
+
+		check(RemainingPrint);
+		if (!--RemainingPrint)
+		{
+			if (bGPUCounterMode)
+			{
+				const TCHAR* GPUPrefix   = TEXT("[abtest][GPU  ] ");
+				const TCHAR* FramePrefix = TEXT("[abtest][frame] ");
+
+				if (GPUCounts[0] && GPUCounts[1])
+				{
+					float MeanA, MeanB, Diff, Noise;
+					bool bAFaster;
+					ComputeConfidence(
+						GPUTotals[0], GPUCounts[0], GPUTotals[1], GPUCounts[1],
+						GPUResampleAccumulators, GPUResampleCount, NumResamples,
+						MeanA, MeanB, Diff, bAFaster, Noise);
+
+					ABTEST_LOG(TEXT("%s'%s' GPU counter:"), GPUPrefix, *ActiveGPUCounter.ToString());
+					ABTEST_LOG(TEXT("%s      %7.4fms  (%4d samples)  A = '%s'"), GPUPrefix, MeanA, GPUCounts[0], *ABTestCmds[0]);
+					ABTEST_LOG(TEXT("%s      %7.4fms  (%4d samples)  B = '%s'"), GPUPrefix, MeanB, GPUCounts[1], *ABTestCmds[1]);
+					if (bAFaster)
+					{
+						ABTEST_LOG(TEXT("%s      A is %7.4fms faster than B;  %3.0f%% chance this is noise."), GPUPrefix, Diff, Noise);
+					}
+					else
+					{
+						ABTEST_LOG(TEXT("%s      B is %7.4fms faster than A;  %3.0f%% chance this is noise."), GPUPrefix, Diff, Noise);
+					}
+				}
+				else
+				{
+					ABTEST_LOG(TEXT("%sNo GPU samples yet for '%s' (the pass may not have run, or both arms have not been sampled)."), GPUPrefix, *ActiveGPUCounter.ToString());
+				}
+
+				if (Counts[0] && Counts[1])
+				{
+					float MeanA, MeanB, Diff, Noise;
+					bool bAFaster;
+					ComputeConfidence(
+						Totals[0], Counts[0], Totals[1], Counts[1],
+						ResampleAccumulators, ResampleCount, NumResamples,
+						MeanA, MeanB, Diff, bAFaster, Noise);
+
+					ABTEST_LOG(TEXT("%sframe time:"), FramePrefix);
+					ABTEST_LOG(TEXT("%s     %7.4fms  (%4d samples)  A"), FramePrefix, MeanA, Counts[0]);
+					ABTEST_LOG(TEXT("%s     %7.4fms  (%4d samples)  B"), FramePrefix, MeanB, Counts[1]);
+					if (bAFaster)
+					{
+						ABTEST_LOG(TEXT("%s      A is %7.4fms faster than B;  %3.0f%% chance this is noise."), FramePrefix, Diff, Noise);
+					}
+					else
+					{
+						ABTEST_LOG(TEXT("%s      B is %7.4fms faster than A;  %3.0f%% chance this is noise."), FramePrefix, Diff, Noise);
+					}
+				}
+				else
+				{
+					ABTEST_LOG(TEXT("%sNo frame samples?"), FramePrefix);
 				}
 
 				ABTEST_LOG(TEXT("----------------"));
 			}
 			else
 			{
-				ABTEST_LOG(TEXT("No Samples?"));
+				// Log scrapers depend on the byte layout below. Don't reformat.
+				if (Counts[0] && Counts[1])
+				{
+					float MeanA, MeanB, Diff, Noise;
+					bool bAFaster;
+					ComputeConfidence(
+						Totals[0], Counts[0], Totals[1], Counts[1],
+						ResampleAccumulators, ResampleCount, NumResamples,
+						MeanA, MeanB, Diff, bAFaster, Noise);
+
+					ABTEST_LOG(TEXT("      %7.4fms  (%4d samples)  A = '%s'"), MeanA, Counts[0], *ABTestCmds[0]);
+					ABTEST_LOG(TEXT("      %7.4fms  (%4d samples)  B = '%s'"), MeanB, Counts[1], *ABTestCmds[1]);
+					if (bAFaster)
+					{
+						ABTEST_LOG(TEXT("      A is %7.4fms faster than B;  %3.0f%% chance this is noise."), Diff, Noise);
+					}
+					else
+					{
+						ABTEST_LOG(TEXT("      B is %7.4fms faster than A;  %3.0f%% chance this is noise."), Diff, Noise);
+					}
+
+					ABTEST_LOG(TEXT("----------------"));
+				}
+				else
+				{
+					ABTEST_LOG(TEXT("No Samples?"));
+				}
 			}
 			RemainingPrint = ReportNum;
 		}
@@ -304,9 +454,52 @@ void FABTest::ABTestCmdFunc(const TArray<FString>& Args)
 		ABTEST_LOG(TEXT("abtest command requires two (quoted) arguments or three args or 'stop' or 'scope'."));
 		ABTEST_LOG(TEXT("Example: abtest \"r.MyCVar 0\" \"r.MyCVar 1\""));
 		ABTEST_LOG(TEXT("Example: abtest r.MyCVar 0 1"));
+		ABTEST_LOG(TEXT("Optionally precede with `abtest.GPUCounter <stat-name>` to also report that named GPU stat's per-frame time alongside whole-frame walltime."));
 		return;
 	}
 	Get().Start(ABTestCmds, false);
+}
+
+void FABTest::GPUCounterCmdFunc(const TArray<FString>& Args)
+{
+	FABTest& T = Get();
+
+	if (T.bABTestActive)
+	{
+		ABTEST_LOG(TEXT("Stop the active abtest before setting a GPU counter (`abtest stop` first)."));
+		return;
+	}
+
+	const bool bClear =
+		Args.Num() == 0 ||
+		(Args.Num() == 1 && (
+			Args[0].Compare(FString("off"),  ESearchCase::IgnoreCase) == 0 ||
+			Args[0].Compare(FString("none"), ESearchCase::IgnoreCase) == 0 ||
+			Args[0].IsEmpty()));
+
+	if (bClear)
+	{
+		const bool bWasSet = !T.ActiveGPUCounter.IsNone();
+		T.ActiveGPUCounter = NAME_None;
+		if (bWasSet)
+		{
+			ABTEST_LOG(TEXT("GPU counter cleared."));
+		}
+		else
+		{
+			ABTEST_LOG(TEXT("No GPU counter was set."));
+		}
+		return;
+	}
+
+	if (Args.Num() != 1)
+	{
+		ABTEST_LOG(TEXT("abtest.GPUCounter requires one argument: the GPU stat display or stat name (e.g. 'TAA', 'BasePass'), or 'off'/'none' to clear."));
+		return;
+	}
+
+	T.ActiveGPUCounter = FName(*Args[0]);
+	ABTEST_LOG(TEXT("Set GPU counter to '%s'. Run `abtest \"<cvar A>\" \"<cvar B>\"` to start a dual-reported A/B test. (If the name is wrong or the pass has not run, the report will show 'No GPU samples yet'.)"), *T.ActiveGPUCounter.ToString());
 }
 
 void FABTest::Stop()
@@ -316,6 +509,14 @@ void FABTest::Stop()
 		ABTEST_LOG(TEXT("Running 'A' console command and stopping test."));
 		SwitchTest(0);
 		bABTestActive = false;
+		if (bGPUCounterInstalled)
+		{
+			SetGPUCounter.ExecuteIfBound(NAME_None, FGPUSink());
+			bGPUCounterInstalled = false;
+		}
+		bGPUCounterMode = false;
+		uint32 Discard;
+		while (PendingGPUSamples.Dequeue(Discard)) {}
 	}
 	else if (bFrameLog)
 	{
@@ -342,7 +543,7 @@ void FABTest::Start(FString* InABTestCmds, bool bScopeTest)
 		ABTestCmds[0] = FString();
 		ABTestCmds[1] = FString();
 	}
-	
+
 	bABScopeTestActive = bScopeTest;
 
 	HistoryNum = CVarABTestHistory.GetValueOnGameThread();
@@ -356,16 +557,66 @@ void FABTest::Start(FString* InABTestCmds, bool bScopeTest)
 	ResampleAccumulators.AddZeroed(NumResamples);
 	ResampleCount.Empty(NumResamples);
 	ResampleCount.AddZeroed(NumResamples);
+	GPUSamples.Empty(HistoryNum);
+	GPUResampleAccumulators.Empty(NumResamples);
+	GPUResampleAccumulators.AddZeroed(NumResamples);
+	GPUResampleCount.Empty(NumResamples);
+	GPUResampleCount.AddZeroed(NumResamples);
 	ABTestNumSamples = 0;
+	GPUNumSamples = 0;
 	Totals[0] = 0;
 	Totals[1] = 0;
 	Counts[0] = 0;
 	Counts[1] = 0;
+	GPUTotals[0] = GPUTotals[1] = 0;
+	GPUCounts[0] = GPUCounts[1] = 0;
 	RemainingPrint = ReportNum;
+	{
+		uint32 Discard;
+		while (PendingGPUSamples.Dequeue(Discard)) {}
+	}
+
+	// Scope-test wins over counter mode — the two are mutually exclusive.
+	if (bScopeTest && !ActiveGPUCounter.IsNone())
+	{
+		ABTEST_LOG(TEXT("Ignoring GPU counter '%s' for this scope test (mutually exclusive)."), *ActiveGPUCounter.ToString());
+		bGPUCounterMode = false;
+	}
+	else if (!ActiveGPUCounter.IsNone() && SetGPUCounter.IsBound())
+	{
+		// Called once per render frame with busy time summed across queues/GPUs.
+		FGPUSink Sink = [](double BusyMs)
+		{
+			const double Clamped = FMath::Min(FMath::Max(0.0, BusyMs) * 1000.0, double(TNumericLimits<uint32>::Max()));
+			const uint32 Micros = uint32(Clamped);
+			if (Micros > 0)
+			{
+				FABTest::Get().PendingGPUSamples.Enqueue(Micros);
+			}
+		};
+		SetGPUCounter.Execute(ActiveGPUCounter, MoveTemp(Sink));
+		bGPUCounterMode = true;
+		bGPUCounterInstalled = true;
+	}
+	else
+	{
+		bGPUCounterMode = false;
+		if (!ActiveGPUCounter.IsNone() && !SetGPUCounter.IsBound())
+		{
+			ABTEST_LOG(TEXT("GPU counter '%s' set but RHI hook is not bound — running frame-time-only."), *ActiveGPUCounter.ToString());
+		}
+	}
 
 	bABTestActive = true;
 	SwitchTest(0);
-	ABTEST_LOG(TEXT("abtest started with A = '%s' and B = '%s'"), *ABTestCmds[0], *ABTestCmds[1]);
+	if (bGPUCounterMode)
+	{
+		ABTEST_LOG(TEXT("abtest started with GPU counter '%s', A = '%s' and B = '%s'"), *ActiveGPUCounter.ToString(), *ABTestCmds[0], *ABTestCmds[1]);
+	}
+	else
+	{
+		ABTEST_LOG(TEXT("abtest started with A = '%s' and B = '%s'"), *ABTestCmds[0], *ABTestCmds[1]);
+	}
 }
 
 const TCHAR* FABTest::SwitchTest(int32 Index)
@@ -384,8 +635,14 @@ const TCHAR* FABTest::SwitchTest(int32 Index)
 
 static FAutoConsoleCommand ABTestCmd(
 	TEXT("abtest"),
-	TEXT("Provide two console commands or 'stop' to stop the abtest. Frames are timed with the two options, logging results over time."),
+	TEXT("Provide two console commands or 'stop' to stop the abtest. Frames are timed with the two options, logging results over time. Optionally precede with `abtest.GPUCounter <stat-name>` to scope the comparison to a named GPU pass while also reporting whole-frame time."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(&FABTest::ABTestCmdFunc)
+	);
+
+static FAutoConsoleCommand ABTestGPUCounterCmd(
+	TEXT("abtest.GPUCounter"),
+	TEXT("Sets a named GPU stat (as shown in `stat GPU`) for the next `abtest` run. When set, the abtest report includes per-arm GPU timing for that pass alongside whole-frame time. The reported value is the stat's busy time summed across all queues and GPUs (graphics + async-compute portions). Pass 'off' or 'none' (or no args) to clear. Must be issued before `abtest` starts. Pass-specific stats only appear after their module's first render."),
+	FConsoleCommandWithArgsDelegate::CreateStatic(&FABTest::GPUCounterCmdFunc)
 	);
 
 #endif

@@ -537,6 +537,12 @@ namespace UE::RHI::GPUProfiler
 	#if STATS
 		TStatId GetStatId(FQueue Queue, EType Type);
 	#endif
+
+		// Per-frame busy time observer for one named GPU stat. Single slot. Fires from the
+		// end-of-pipe task (any taskgraph worker) at the end of each frame the stat ran,
+		// busy time summed across all queues/GPUs. NAME_None or unbound Fn clears.
+		using FGlobalObserverFn = TFunction<void(double BusyMs)>;
+		static RHI_API void SetGlobalObserver(FName WatchedName, FGlobalObserverFn Fn);
 	};
 
 	template <typename TNameProvider>

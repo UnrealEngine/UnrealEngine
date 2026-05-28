@@ -897,6 +897,39 @@ namespace UE::RHI::GPUProfiler
 
 #endif
 
+	// Skip the lock+copy path when no observer is set.
+	static std::atomic<bool> bHasGlobalObserver{ false };
+
+	static FCriticalSection& GlobalObserverLock()
+	{
+		static FCriticalSection Lock;
+		return Lock;
+	}
+	static FName& GlobalObserverWatchedName()
+	{
+		static FName Name;
+		return Name;
+	}
+	static FGPUStat::FGlobalObserverFn& GlobalObserver()
+	{
+		static FGPUStat::FGlobalObserverFn Fn;
+		return Fn;
+	}
+
+	// Partial sum accumulated during ProcessFrame, flushed at the end.
+	// Only touched by the end-of-pipe task (serialized), no atomicity needed.
+	static double CurrentFrameWatchedBusyMs = 0.0;
+	static bool   bCurrentFrameWatchedFired = false;
+
+	void FGPUStat::SetGlobalObserver(FName WatchedName, FGlobalObserverFn Fn)
+	{
+		FScopeLock Lock(&GlobalObserverLock());
+		const bool bActive = !WatchedName.IsNone() && static_cast<bool>(Fn);
+		GlobalObserverWatchedName() = bActive ? WatchedName : NAME_None;
+		GlobalObserver() = bActive ? MoveTemp(Fn) : FGlobalObserverFn();
+		bHasGlobalObserver.store(bActive, std::memory_order_release);
+	}
+
 	struct FGPUProfiler
 	{
 		class FTimestampStream
@@ -1078,9 +1111,24 @@ namespace UE::RHI::GPUProfiler
 				}
 			#endif
 
-				if (GPUStat.OnTimingResults(Queue, FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles), FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles), FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles)) == FGPUStat::EOnTimingResultsAction::Delete)
+				const double BusyMs = FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles);
+				const double IdleMs = FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles);
+				const double WaitMs = FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles);
+
+				if (GPUStat.OnTimingResults(Queue, BusyMs, IdleMs, WaitMs) == FGPUStat::EOnTimingResultsAction::Delete)
 				{
 					OutStatsToDelete.Add(&GPUStat);
+				}
+
+				// Accumulate across queues/GPUs; flushed at end of ProcessFrame.
+				if (bHasGlobalObserver.load(std::memory_order_acquire) && GPUStat.DisplayName)
+				{
+					FScopeLock Lock(&GlobalObserverLock());
+					if (FName(GPUStat.DisplayName) == GlobalObserverWatchedName())
+					{
+						CurrentFrameWatchedBusyMs += BusyMs;
+						bCurrentFrameWatchedFired = true;
+					}
 				}
 			}
 		#endif
@@ -2175,6 +2223,22 @@ namespace UE::RHI::GPUProfiler
 					}
 				#endif
 				}
+			}
+
+			// Frame boundary: fire observer once with the summed busy time, then reset.
+			if (bCurrentFrameWatchedFired)
+			{
+				FGPUStat::FGlobalObserverFn LocalObserver;
+				{
+					FScopeLock Lock(&GlobalObserverLock());
+					LocalObserver = GlobalObserver();
+				}
+				if (LocalObserver)
+				{
+					LocalObserver(CurrentFrameWatchedBusyMs);
+				}
+				CurrentFrameWatchedBusyMs = 0.0;
+				bCurrentFrameWatchedFired = false;
 			}
 
 #if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
