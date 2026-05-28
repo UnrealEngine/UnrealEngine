@@ -907,23 +907,24 @@ void UStateTreeEditorData::GetAllStructValues(TMap<FGuid, const FStateTreeDataVi
 
 void UStateTreeEditorData::ReparentStates()
 {
-	VisitHierarchy([TreeData = this](UStateTreeState& State, UStateTreeState* ParentState) mutable 
-	{
-		UObject* ExpectedOuter = ParentState ? Cast<UObject>(ParentState) : Cast<UObject>(TreeData);
-		if (State.GetOuter() != ExpectedOuter)
+	VisitHierarchy([TreeData = this](UStateTreeState& State, UStateTreeState* ParentState) mutable
 		{
-			UE_LOGF(LogStateTreeEditor, Log, "%ls: Fixing outer on state %ls.", *TreeData->GetFullName(), *GetNameSafe(&State));
-			State.Rename(nullptr, ExpectedOuter, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
-		}
+			if (State.GetOuter() != TreeData)
+			{
+				// The outer of any editor object should be the EditorData.
+				//Otherwise, it will create an issue with the embedded state tree asset
+				UE_LOGF(LogStateTreeEditor, Log, "%ls: Fixing outer on state %ls.", *TreeData->GetFullName(), *GetNameSafe(&State));
+				State.Rename(nullptr, TreeData, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
+			}
 
-		if (State.Parent != ParentState)
-		{
-			UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
-			State.Parent = ParentState;
-		}
-		
-		return EStateTreeVisitor::Continue;
-	});
+			if (State.Parent != ParentState)
+			{
+				State.Parent = ParentState;
+				UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+			}
+
+			return EStateTreeVisitor::Continue;
+		});
 }
 
 void UStateTreeEditorData::CreateRootProperties(TArrayView<UE::PropertyBinding::FPropertyCreationDescriptor> InOutCreationDescs)
@@ -1789,7 +1790,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitHierarchy(TFunctionRef<EStateTreeVi
 			continue;
 		}
 
-		Stack.Add( FStatePair(nullptr, SubTree));
+		Stack.Add(FStatePair(nullptr, SubTree));
 
 		while (!Stack.IsEmpty() && bContinue)
 		{
