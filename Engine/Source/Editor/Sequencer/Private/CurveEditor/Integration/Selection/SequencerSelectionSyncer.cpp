@@ -34,8 +34,6 @@ FSequencerSelectionSyncer::~FSequencerSelectionSyncer()
 	}
 }
 
-static TAutoConsoleVariable<bool> CVarSelectionExpandsSequencer(TEXT("Sequencer.CurveEditor.SelectionExpandsSequencer"), false, TEXT(""));
-
 void FSequencerSelectionSyncer::OnCurveEditorSelectionChanged()
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
