@@ -2206,6 +2206,20 @@ export class PerforceContext {
 		return args
 	}
 
+	// Cap stdout/stderr embedded in Error messages so they exceed max string length
+	// We keep the head and tail of the section: the head usually contains the actual error banner,
+	// the tail usually contains the summary.
+	static _truncateErrorMessage(s: string | Buffer | null | undefined): string {
+		if (!s) return ''
+		const str = typeof s === 'string' ? s : s.toString()
+		const MAX_SECTION = 32 * 1024
+		if (str.length <= MAX_SECTION * 2) return str
+		const omitted = str.length - MAX_SECTION * 2
+		return str.substring(0, MAX_SECTION) +
+			`\n... (truncated, ${omitted} bytes omitted) ...\n` +
+			str.substring(str.length - MAX_SECTION)
+	}
+
 	static _execP4(logger: ContextualLogger, roboWorkspace: RoboWorkspace, args: string[], optsIn?: ExecOpts) {
 		// We have some special behavior regarding Robomerge being in verbose mode (able to be set through the IPC) --
 		// basically 'debug' is for local development and these messages are really spammy
@@ -2258,10 +2272,10 @@ export class PerforceContext {
 					// run the callback
 					if (stderr) {
 						let errstr = "P4 Error: " + cmd_rec.cmd + "\n";
-						errstr += "STDERR:\n" + stderr + "\n";
-						errstr += "STDOUT:\n" + stdout + "\n";
+						errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
+						errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
 						if (opts.stdin)
-							errstr += "STDIN:\n" + opts.stdin + "\n";
+							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
 						fail([new Error(errstr), stderr.toString().replace(newline_rex, '\n')]);
 					}
 					else if (err) {
@@ -2269,13 +2283,13 @@ export class PerforceContext {
 
 						if (stdout || stderr) {
 							if (stdout)
-								errstr += "STDOUT:\n" + stdout + "\n";
+								errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
 							if (stderr)
-								errstr += "STDERR:\n" + stderr + "\n";
+								errstr += "STDERR:\n" + PerforceContext._truncateErrorMessage(stderr) + "\n";
 						}
 
 						if (opts.stdin)
-							errstr += "STDIN:\n" + opts.stdin + "\n";
+							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
 
 						fail([new Error(errstr), stdout ? stdout.toString() : '']);
 					}

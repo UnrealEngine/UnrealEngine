@@ -6,6 +6,20 @@ const { createLogger, format, transports } = winston
 const LOG_BUFFER_LINES = 4000
 const MESSAGE_SYMBOL = Symbol.for("message")
 
+// Defense-in-depth cap for printException: keep an Error's message or stack from blowing past
+// max string length when concatenated together. Stacks already re-include the message at
+// the top, so the combined string is roughly 2x message length. We keep head + tail.
+const MAX_LOG_FIELD_CHARS = 256 * 1024
+function capLogField(s: string | undefined): string {
+    if (!s) return ''
+    if (s.length <= MAX_LOG_FIELD_CHARS) return s
+    const half = MAX_LOG_FIELD_CHARS / 2
+    const omitted = s.length - MAX_LOG_FIELD_CHARS
+    return s.substring(0, half) +
+        `\n... (truncated, ${omitted} chars omitted) ...\n` +
+        s.substring(s.length - half)
+}
+
 export const NpmLogLevelValues = { "error": 0, "warn": 1, "info": 2, "troubleshoot": 3, "verbose": 4, "debug": 5, "silly" : 6 }
 export type NpmLogLevel = keyof typeof NpmLogLevelValues
 export function isNpmLogLevel(level: string): level is NpmLogLevel {
@@ -117,9 +131,9 @@ abstract class RoboLogger {
     printException(err: any, preface?: any) {
         if (err instanceof Error) {
             const prefaceStr = preface ? `${preface.toString()} ` : ''
-            return this.error(`${prefaceStr}${err.name}: ${err.message}\n${err.stack}`)
+            return this.error(`${prefaceStr}${err.name}: ${capLogField(err.message)}\n${capLogField(err.stack)}`)
         }
-        return this.error((preface ? `${preface.toString()}: ` : '') + err.toString())
+        return this.error((preface ? `${preface.toString()}: ` : '') + capLogField(String(err)))
     }
 
     error(message: any) {
