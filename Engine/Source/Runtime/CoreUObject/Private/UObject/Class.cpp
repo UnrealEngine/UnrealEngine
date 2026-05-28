@@ -2299,8 +2299,15 @@ void UStruct::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-	if (!SerializeContext || SerializeContext->AllowSuperStructChange())
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		UStruct* SuperStructAfter = GetSuperStruct();
+		Ar << SuperStructAfter;
+		checkf(SuperStructAfter == GetSuperStruct(), TEXT("The super struct for a const init structure can not be changed %s"), *GetPathName());
+	}
+	else
+#endif
 	{
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 		UStruct* SuperStructBefore = GetSuperStruct();
@@ -2324,12 +2331,6 @@ void UStruct::Serialize(FArchive& Ar)
 			}
 		}
 #endif
-	}
-	else
-	{
-		UStruct* SuperStructAfter = GetSuperStruct();
-		Ar << SuperStructAfter;
-		checkf(SuperStructAfter == GetSuperStruct(), TEXT("Existing UStruct instances can not change their super struct"));
 	}
 
 	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
@@ -2410,6 +2411,7 @@ void UStruct::Serialize(FArchive& Ar)
 		if (!dynamic_cast<UClass*>(this) && !(Ar.GetPortFlags() & PPF_Duplicate)) // classes are linked in the UClass serializer, which just called me
 		{
 			// Link the properties.
+			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 			Link(Ar, !SerializeContext || SerializeContext->RelinkExistingProperties());
 		}
 	}
@@ -2558,6 +2560,13 @@ void UStruct::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collect
 
 void UStruct::SetSuperStruct(UStruct* NewSuperStruct)
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		checkf(SuperStruct == NewSuperStruct, TEXT("The super struct for a const init structure can not be changed %s"), *GetPathName());
+		return;
+	}
+#endif
 	SuperStruct = NewSuperStruct;
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY
 	this->ReinitializeBaseChainArray();
@@ -5863,6 +5872,13 @@ FTopLevelAssetPath UClass::GetReinstancedClassPathName() const
 
 void UClass::SetSuperStruct(UStruct* NewSuperStruct)
 {
+#if UE_WITH_CONSTINIT_UOBJECT
+	if (HasAnyInternalFlags(EInternalObjectFlags::Native))
+	{
+		checkf(GetSuperStruct() == NewSuperStruct, TEXT("The super struct for a const init class can not be changed %s"), *GetPathName());
+		return;
+	}
+#endif
 	UnhashObject(this);
 	ClearFunctionMapsCaches();
 	Super::SetSuperStruct(NewSuperStruct);

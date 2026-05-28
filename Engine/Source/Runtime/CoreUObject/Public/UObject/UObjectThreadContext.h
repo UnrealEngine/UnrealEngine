@@ -173,8 +173,6 @@ public:
 	TFunction<void(const TArray<FField*>&)> LoadSerializedProperties{};
 	/** By default, when loading properties, we force them to be relinked.  This is disabled when loading an existing instance. */
 	bool RelinkExistingProperties() const { return !bLoadingExistingInstance; }
-	/** By default, when loading a UStruct, the super struct is reset.  This can cause issues with const init compiles and disabled by UHT generated verse types. */
-	bool AllowSuperStructChange() const { return !bLoadingExistingInstance; }
 	/** By default, when loading a UScriptStruct, the CppStructOps is reset.   This can cause issues with const init compiles and disabled by UHT generated verse types. */
 	bool AllowCppStructOpsChange() const { return !bLoadingExistingInstance; }
 #if WITH_EDITORONLY_DATA
