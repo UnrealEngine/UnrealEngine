@@ -266,6 +266,10 @@ void FToolableTimeline::Initialize()
 	{
 		MovieSceneDataChangedDelegateHandle = Sequencer->OnMovieSceneDataChanged().AddSP(this, &FToolableTimeline::HandleMovieSceneDataChanged);
 
+		// Curve-editor key edits (e.g. middle-mouse insert) only broadcast OnChannelChangedWithTime,
+		// not OnMovieSceneDataChanged, so the Simple View renderer cache must also invalidate from here.
+		ChannelChangedDelegateHandle = Sequencer->OnChannelChangedWithTime().AddSP(this, &FToolableTimeline::HandleChannelChanged);
+
 		FilterBarChangedDelegateHandle = Sequencer->GetFilterBar()->OnFiltersChanged().AddLambda([this]
 			(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
 			{
@@ -318,6 +322,12 @@ void FToolableTimeline::Shutdown()
 		{
 			Sequencer->OnMovieSceneDataChanged().Remove(MovieSceneDataChangedDelegateHandle);
 			MovieSceneDataChangedDelegateHandle.Reset();
+		}
+
+		if (ChannelChangedDelegateHandle.IsValid())
+		{
+			Sequencer->OnChannelChangedWithTime().Remove(ChannelChangedDelegateHandle);
+			ChannelChangedDelegateHandle.Reset();
 		}
 
 		if (FilterBarChangedDelegateHandle.IsValid())
@@ -631,6 +641,11 @@ void FToolableTimeline::HandleMovieSceneDataChanged(const EMovieSceneDataChangeT
 	{
 		TimeSliderController->InvalidateKeyRendererCache();
 	}
+}
+
+void FToolableTimeline::HandleChannelChanged(const TArray<FFrameNumber>& InFrames, const FMovieSceneChannelMetaData* InMetaData, UMovieSceneSection* InSection)
+{
+	TimeSliderController->InvalidateKeyRendererCache();
 }
 
 void FToolableTimeline::HandlePinStateChanged(const TViewModelPtr<IPinnableExtension>& InPinnableExtension, const bool bInPinned)
