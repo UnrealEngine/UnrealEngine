@@ -1839,7 +1839,10 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 
 	UE_API float GetWorldTime() const;
 
+	UE_DEPRECATED(5.9, "Replaced by HasReceivedEffectOfClassWithPredictedKey that specifies the exact class of the effect to test")
 	UE_API bool HasReceivedEffectWithPredictedKey(FPredictionKey PredictionKey) const;
+
+	UE_API bool HasReceivedEffectOfClassWithPredictedKey(FPredictionKey PredictionKey, TSubclassOf<UGameplayEffect> EffectToCheck) const;
 
 	UE_API bool HasPredictedEffectWithPredictedKey(FPredictionKey PredictionKey) const;
 	

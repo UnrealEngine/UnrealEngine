@@ -4858,7 +4858,7 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 		if (!bIsNetAuthority && Effect.PredictionKey.IsLocalClientKey() && Effect.PredictionKey.WasReceived() == false)
 		{
 			// This was an effect that we predicted. Don't invoke GameplayCue event if we have another GameplayEffect that shares the same predictionkey and was received from the server
-			if (HasReceivedEffectWithPredictedKey(Effect.PredictionKey))
+			if (HasReceivedEffectOfClassWithPredictedKey(Effect.PredictionKey, Effect.Spec.Def.GetClass()))
 			{
 				bShouldInvokeGameplayCueEvent = false;
 			}
@@ -5757,6 +5757,19 @@ bool FActiveGameplayEffectsContainer::HasReceivedEffectWithPredictedKey(FPredict
 	return false;
 }
 
+bool FActiveGameplayEffectsContainer::HasReceivedEffectOfClassWithPredictedKey(FPredictionKey PredictionKey, TSubclassOf<UGameplayEffect> EffectToCheck) const
+{
+	for (const FActiveGameplayEffect& Effect : this)
+	{
+		if (Effect.PredictionKey == PredictionKey && Effect.Spec.Def == EffectToCheck.GetDefaultObject() && Effect.PredictionKey.WasReceived() == true)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool FActiveGameplayEffectsContainer::HasPredictedEffectWithPredictedKey(FPredictionKey PredictionKey) const
 {
 	for (const FActiveGameplayEffect& Effect : this)
@@ -6527,5 +6540,3 @@ FScopedActiveGameplayEffectLock::~FScopedActiveGameplayEffectLock()
 }
 
 #undef LOCTEXT_NAMESPACE
-
-
