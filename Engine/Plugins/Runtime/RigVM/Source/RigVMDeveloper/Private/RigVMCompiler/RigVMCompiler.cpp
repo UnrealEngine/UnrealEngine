@@ -287,12 +287,20 @@ int32 FRigVMCompilerWorkData::FindOrAddPropertyPath(const FRigVMOperand& InOpera
 	TArray<FRigVMPropertyPathDescription>& Descriptions = PropertyPathDescriptions.FindOrAdd(InOperand.GetMemoryType());
 	for(int32 Index = 0; Index < Descriptions.Num(); Index++)
 	{
-		const FRigVMPropertyPathDescription& Description = Descriptions[Index]; 
-		if(Description.HeadCPPType == InHeadCPPType && Description.SegmentPath == InSegmentPath)
+		// Dedup key must include PropertyIndex: a path descriptor identifies a sub-field of
+		// a *specific* property, so two different properties of the same type sharing the
+		// same SegmentPath resolve to different memory at runtime. Matching on only
+		// (HeadCPPType, SegmentPath) cross-aliases them and silently binds bytecode operands
+		// for property B to the path object of property A.
+		const FRigVMPropertyPathDescription& Description = Descriptions[Index];
+		if(Description.PropertyIndex == InOperand.GetRegisterIndex() &&
+				Description.HeadCPPType == InHeadCPPType &&
+				Description.SegmentPath == InSegmentPath)
 		{
 			return Index;
 		}
 	}
+	
 	const int32 Index = Descriptions.Add(FRigVMPropertyPathDescription(InOperand.GetRegisterIndex(), InHeadCPPType, InSegmentPath));
 	check(Descriptions.Last().IsValid());
 	return Index;
@@ -2425,6 +2433,129 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	{
 		WorkData.VM->GetByteCode().AlignByteCode();
 		WorkData.VM->GetByteCode().Shrink();
+	}
+
+	// Dedup property path descriptions across the whole emitted bytecode, then rewrite
+	// operand register offsets through the remap.
+	//
+	// FRigVMCompilerWorkData::FindOrAddPropertyPath dedups incrementally during emission
+	// using the full (PropertyIndex, HeadCPPType, SegmentPath) key, so within a single
+	// compile the table should already be unique. This pass is a final safety net: it
+	// guarantees the serialized table contains no duplicates regardless of which emission
+	// path produced it, and surfaces (by collapsing) any duplicates that slipped through
+	// (e.g. from a future code path that adds descriptors outside FindOrAddPropertyPath).
+	//
+	// Runs *after* bytecode alignment/shrink so byte offsets are stable, and *before* the
+	// path tables are copied into memory storage (line below) and the function compilation
+	// data (further down) — so both consumers see the deduped table.
+	{
+		FRigVMByteCode& ByteCode = WorkData.VM->GetByteCode();
+		const FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
+
+		for (ERigVMMemoryType MemoryType : MemoryTypes)
+		{
+			TArray<FRigVMPropertyPathDescription>* Descriptions = WorkData.PropertyPathDescriptions.Find(MemoryType);
+			if (Descriptions == nullptr || Descriptions->Num() == 0)
+			{
+				continue;
+			}
+
+			// Build a remap from old-index -> new-index. Key is the full descriptor identity
+			// (PropertyIndex, HeadCPPType, SegmentPath) — TTuple provides GetTypeHash + operator==
+			// over its members, so no local struct with a friend declaration is needed.
+			using FPathKey = TTuple<int32, FString, FString>;
+
+			TArray<FRigVMPropertyPathDescription> Deduped;
+			Deduped.Reserve(Descriptions->Num());
+			TArray<int32> OldToNew;
+			OldToNew.SetNumUninitialized(Descriptions->Num());
+			TMap<FPathKey, int32> KeyToNewIndex;
+			KeyToNewIndex.Reserve(Descriptions->Num());
+
+			for (int32 OldIndex = 0; OldIndex < Descriptions->Num(); ++OldIndex)
+			{
+				const FRigVMPropertyPathDescription& Desc = (*Descriptions)[OldIndex];
+				const FPathKey Key(Desc.PropertyIndex, Desc.HeadCPPType, Desc.SegmentPath);
+				if (const int32* ExistingNew = KeyToNewIndex.Find(Key))
+				{
+					OldToNew[OldIndex] = *ExistingNew;
+				}
+				else
+				{
+					const int32 NewIndex = Deduped.Add(Desc);
+					KeyToNewIndex.Add(Key, NewIndex);
+					OldToNew[OldIndex] = NewIndex;
+				}
+			}
+
+			if (Deduped.Num() == Descriptions->Num())
+			{
+				// No duplicates — skip the bytecode rewrite entirely.
+				continue;
+			}
+
+			// Rewrite every bytecode operand of this memory type whose RegisterOffset is in range.
+			// GetOperandsForOp returns a view into the live bytecode buffer for every op code,
+			// so a const_cast is the standard mutate-in-place pattern (see
+			// FRigVMByteCode::GetInputOperands which does the same).
+			for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); ++InstructionIndex)
+			{
+				const FRigVMOperandArray ConstOperands = ByteCode.GetOperandsForOp(Instructions[InstructionIndex]);
+				FRigVMOperand* MutableOperands = const_cast<FRigVMOperand*>(ConstOperands.GetData());
+				for (int32 OperandIndex = 0; OperandIndex < ConstOperands.Num(); ++OperandIndex)
+				{
+					FRigVMOperand& Operand = MutableOperands[OperandIndex];
+					if (Operand.GetMemoryType() != MemoryType)
+					{
+						continue;
+					}
+					const int32 OldOffset = Operand.GetRegisterOffset();
+					if (OldOffset == INDEX_NONE || !OldToNew.IsValidIndex(OldOffset))
+					{
+						continue;
+					}
+					const int32 NewOffset = OldToNew[OldOffset];
+					if (NewOffset != OldOffset)
+					{
+						Operand = FRigVMOperand(Operand.GetMemoryType(), Operand.GetRegisterIndex(), NewOffset);
+					}
+				}
+			}
+
+#if WITH_EDITOR
+			// Also rewrite the editor-only per-instruction input/output caches, which store
+			// operands as separate copies rather than views into the bytecode buffer.
+			for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); ++InstructionIndex)
+			{
+				auto RewriteCache = [&](FRigVMOperandArray Cache)
+				{
+					FRigVMOperand* MutableCache = const_cast<FRigVMOperand*>(Cache.GetData());
+					for (int32 OperandIndex = 0; OperandIndex < Cache.Num(); ++OperandIndex)
+					{
+						FRigVMOperand& Operand = MutableCache[OperandIndex];
+						if (Operand.GetMemoryType() != MemoryType)
+						{
+							continue;
+						}
+						const int32 OldOffset = Operand.GetRegisterOffset();
+						if (OldOffset == INDEX_NONE || !OldToNew.IsValidIndex(OldOffset))
+						{
+							continue;
+						}
+						const int32 NewOffset = OldToNew[OldOffset];
+						if (NewOffset != OldOffset)
+						{
+							Operand = FRigVMOperand(Operand.GetMemoryType(), Operand.GetRegisterIndex(), NewOffset);
+						}
+					}
+				};
+				RewriteCache(ByteCode.GetInputOperands(InstructionIndex));
+				RewriteCache(ByteCode.GetOutputOperands(InstructionIndex));
+			}
+#endif
+
+			*Descriptions = MoveTemp(Deduped);
+		}
 	}
 
 	// now that we have determined the needed memory, let's
