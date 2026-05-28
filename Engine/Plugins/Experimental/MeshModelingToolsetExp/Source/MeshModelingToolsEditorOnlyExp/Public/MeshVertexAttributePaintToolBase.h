@@ -465,8 +465,8 @@ public:
 
 	// Stable baseline for gated-mode stamp reads. Frozen across an entire transaction
 	// so multi-call sequences (e.g. slider drag) read the same pre-transaction value
-	// for a given vertex.
-	float GetPreChangeValue(int32 VertexIdx) const { return PreChangeWeights[VertexIdx]; }
+	// for a given vertex. Returns 0 if invalid or vertex index is out of range.
+	UE_API float GetPreChangeValue(int32 VertexIdx) const;
 
 	int32 GetNumVerts() const { return PreChangeWeights.Num(); }
 
