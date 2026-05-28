@@ -22,6 +22,7 @@ void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyBegin(USkeletalMeshCom
 		{
 			if (UContextualAnimSceneActorComponent* Comp = CharacterOwner->FindComponentByClass<UContextualAnimSceneActorComponent>())
 			{
+				CachedSceneActorComponentMap.Add(EventReference.GetNotifyInstanceID(), Comp);
 				Comp->OnEarlyOutWindowEntered();
 			}
 		}
@@ -30,16 +31,15 @@ void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyBegin(USkeletalMeshCom
 
 void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	if (MeshComp)
+	const int32 NotifyInstanceID = EventReference.GetNotifyInstanceID();
+
+	TWeakObjectPtr<UContextualAnimSceneActorComponent>* CachedComp = CachedSceneActorComponentMap.Find(NotifyInstanceID);
+	if (CachedComp && CachedComp->IsValid())
 	{
-		if (ACharacter* CharacterOwner = Cast<ACharacter>(MeshComp->GetOwner()))
-		{
-			if (UContextualAnimSceneActorComponent* Comp = CharacterOwner->FindComponentByClass<UContextualAnimSceneActorComponent>())
-			{
-				Comp->OnEarlyOutWindowExited();
-			}
-		}
+		CachedComp->Get()->OnEarlyOutWindowExited();
 	}
+
+	CachedSceneActorComponentMap.Remove(NotifyInstanceID);
 }
 
 void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
@@ -53,15 +53,15 @@ void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyTick(USkeletalMeshComp
 			{
 				if(!MoveComp->GetLastInputVector().IsNearlyZero())
 				{
-					UContextualAnimSceneActorComponent* Comp = CharacterOwner->FindComponentByClass<UContextualAnimSceneActorComponent>();
-					if (Comp)
+					TWeakObjectPtr<UContextualAnimSceneActorComponent>* CachedComp = CachedSceneActorComponentMap.Find(EventReference.GetNotifyInstanceID());
+					if (CachedComp && CachedComp->IsValid())
 					{
-						Comp->EarlyOutContextualAnimScene(bStopEveryone);
+						CachedComp->Get()->EarlyOutContextualAnimScene(bStopEveryone);
 					}
 				}
 			}
 		}
-		
+
 	}
 }
 
