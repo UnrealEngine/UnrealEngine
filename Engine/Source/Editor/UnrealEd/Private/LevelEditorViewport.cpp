@@ -4506,11 +4506,27 @@ void FLevelEditorViewportClient::SetActorLock(const FLevelViewportActorLock& InA
 	{
 		SetIsCameraCut();
 	}
+
+	// Capture the current view on the no-lock to lock transition so the eject path can
+	// restore it later. Clear the cache on transition back to no-lock once any restore has had a
+	// chance to consume it.
+	const bool bWasLocked = ActorLocks.ActorLock.HasValidLockedActor();
+	const bool bWillBeLocked = InActorLock.HasValidLockedActor();
+	if (!bWasLocked && bWillBeLocked && IsPerspective())
+	{
+		CachedPrePilotCameraTransform = GetViewTransform();
+	}
+
 	if (ActorLocks.ActorLock.LockedActor.IsValid())
 	{
 		PreviousActorLocks.ActorLock = ActorLocks.ActorLock;
 	}
 	ActorLocks.ActorLock = InActorLock;
+
+	if (!bWillBeLocked)
+	{
+		CachedPrePilotCameraTransform.Reset();
+	}
 }
 
 void FLevelEditorViewportClient::SetCinematicActorLock(AActor* Actor)

@@ -3391,14 +3391,22 @@ void SLevelViewport::OnActorUnlock()
 			LevelViewportClient->ViewFOV = LevelViewportClient->FOVAngle;
 		}
 
+		// Read the pre-piloting view before SetActorLock(nullptr) clears the cache. The cache
+		// is populated by FLevelEditorViewportClient::SetActorLock for any caller (Level Editor
+		// pilot, Sequencer, ...) on the no-lock to lock transition; when it isn't set we leave
+		// the camera at the current piloted view
+		const TOptional<FViewportCameraTransform> PrePilotView = LevelViewportClient->GetCachedPrePilotCameraTransform();
+
 		LevelViewportClient->SetActorLock(nullptr);
 
 		// remove roll and pitch from camera when unbinding from actors
 		GEditor->RemovePerspectiveViewRotation(true, true, false);
 
-		// Move perspective camera back to pre-piloting transform
-		LevelViewportClient->SetViewLocation(CachedPerspectiveCameraTransform.GetLocation());
-		LevelViewportClient->SetViewRotation(CachedPerspectiveCameraTransform.GetRotation());
+		if (PrePilotView.IsSet())
+		{
+			LevelViewportClient->SetViewLocation(PrePilotView->GetLocation());
+			LevelViewportClient->SetViewRotation(PrePilotView->GetRotation());
+		}
 		Invalidate();
 
 		// If we had a camera actor locked, and it was selected, then we should re-show the inset preview
@@ -5551,11 +5559,11 @@ void SLevelViewport::LockActorInternal(AActor* NewActorToLock)
 {
 	if (NewActorToLock != nullptr)
 	{
+		// SetActorLock captures the pre-piloting view on the no-lock to lock transition;
+		// the eject path reads it back through GetCachedPrePilotCameraTransform.
 		LevelViewportClient->SetActorLock(NewActorToLock);
 		if (LevelViewportClient->IsPerspective() && LevelViewportClient->GetActiveActorLock().IsValid())
 		{
-			// Store perspective camera transform before piloting
-			CachedPerspectiveCameraTransform = LevelViewportClient->GetViewTransform();
 			LevelViewportClient->MoveCameraToLockedActor();
 		}
 	}

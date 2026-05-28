@@ -1090,12 +1090,6 @@ private:
 	/** Viewport widget for warning messages */
 	TSharedPtr<SActionableMessageViewportWidget> ActionableMessageViewportWidget;
 
-	/**
-	 * Used to store last perspective camera transform before piloting (Actor Lock)
-	 * Once piloting ends, this transform is re-applied to the camera.
-	 */
-	FViewportCameraTransform CachedPerspectiveCameraTransform;
-
 protected:
 	UE_API void LockActorInternal(AActor* NewActorToLock);
 

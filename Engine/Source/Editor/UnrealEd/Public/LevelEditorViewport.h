@@ -569,15 +569,25 @@ public:
 		return ActorLocks.ActorLock;
 	}
 
-	/** 
+	/**
 	 * Set the actor lock. This is the actor locked to the viewport via the viewport menus.
 	 */
 	UNREALED_API void SetActorLock(AActor* Actor);
 
-	/** 
+	/**
 	 * Set the actor lock. This is the actor locked to the viewport via the viewport menus.
 	 */
 	UNREALED_API void SetActorLock(const FLevelViewportActorLock& InActorLock);
+
+	/**
+	 * Returns the camera view transform captured the moment this viewport began piloting, if any. 
+	 * Used by the pilot toolbar's eject path to restore the pre-piloting view regardless of which caller
+	 * initiated the lock.
+	 */
+	const TOptional<FViewportCameraTransform>& GetCachedPrePilotCameraTransform() const
+	{
+		return CachedPrePilotCameraTransform;
+	}
 
 	/**
 	 * Get the actor locked to the viewport by cinematic tools like Sequencer.
@@ -996,6 +1006,9 @@ private:
 
 	/** Cached transform of pilot actor before transaction, used to allow other transactions while piloting by performing a single end-transaction */
 	TOptional<FTransform> CachedPilotTransform;
+
+	/** Viewport camera view captured on the no-lock to lock transition */
+	TOptional<FViewportCameraTransform> CachedPrePilotCameraTransform;
 
 	/** Represents the last known drop preview mouse position. */
 	int32 DropPreviewMouseX;
