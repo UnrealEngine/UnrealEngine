@@ -78,8 +78,7 @@ public class Catch2 : ModuleRules
 	{
 		get
 		{
-			string PlatformFolder = Target.Platform == UnrealTargetPlatform.IOS ? "iOS" : Target.Platform.ToString();
-			string RelativeLibPath = IsPlatformExtension() ? string.Empty : PlatformFolder;
+			string RelativeLibPath = IsPlatformExtension() ? string.Empty : Target.Platform.ToString();
 			string Arch = string.Empty;
 			string Variation = string.Empty;
 			if (Target.Platform == UnrealTargetPlatform.Android)
