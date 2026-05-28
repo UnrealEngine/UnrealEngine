@@ -1027,7 +1027,7 @@ namespace uba
 					continue;
 				temp.Clear().Append(m_stubBinary[i].c_str());
 				if (!m_storage.StoreCasFile(stubBinaryKey[i], temp.data, CasKeyZero, deferCreation) || stubBinaryKey[i] == CasKeyZero)
-					return m_logger.Error(TC("Failed to create cas for %s"), temp.data);
+					continue; //return m_logger.Error(TC("Failed to create cas for %s"), temp.data);
 				m_stubBinaryKey[i] = stubBinaryKey[i];
 			}
 			#endif
