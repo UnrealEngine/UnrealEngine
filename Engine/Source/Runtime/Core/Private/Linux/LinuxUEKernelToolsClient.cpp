@@ -121,7 +121,7 @@ public:
 						{
 							HandleEvent(EventBuffer[I]);
 						}
-						if (EventCount < LinuxUEKernelToolsIPC::MAX_EVENTS_PER_PACKET)
+						if (EventCount < 1)
 						{
 							break;
 						}
@@ -149,7 +149,7 @@ public:
 			{
 				HandleEvent(EventBuffer[I]);
 			}
-			if (EventCount < LinuxUEKernelToolsIPC::MAX_EVENTS_PER_PACKET)
+			if (EventCount < 1)
 			{
 				break;
 			}
