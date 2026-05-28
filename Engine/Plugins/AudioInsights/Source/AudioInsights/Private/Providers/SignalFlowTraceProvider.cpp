@@ -1398,9 +1398,11 @@ namespace UE::Audio::Insights
 	void FSignalFlowTraceProvider::TidyConnections(const TSet<FSignalFlowEntryKey>& RemovedKeys, const TSet<FSignalFlowEntryKey>& NewBuses)
 	{
 		// Iterate over the device data map - remove old inputs and ensure we have connections between source buses and soung sources
-		for (auto& [DeviceID, Entries] : DeviceDataMap)
+		for (auto DeviceItr = DeviceDataMap.CreateIterator(); DeviceItr; ++DeviceItr)
 		{
-			for (auto& [EntryKey, Entry] : Entries)
+			const ::Audio::FDeviceId DeviceID = DeviceItr.Key();
+
+			for (auto& [EntryKey, Entry] : DeviceItr.Value())
 			{
 				if (!Entry.IsValid())
 				{
@@ -1460,6 +1462,11 @@ namespace UE::Audio::Insights
 						Itr.RemoveCurrent();
 					}
 				}
+			}
+
+			if (DeviceItr.Value().IsEmpty())
+			{
+				DeviceItr.RemoveCurrent();
 			}
 		}
 	}
