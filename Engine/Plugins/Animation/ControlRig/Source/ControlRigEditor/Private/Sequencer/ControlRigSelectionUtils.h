@@ -15,12 +15,6 @@ namespace UE::ControlRig
 bool IsAnimDetailsChangingSelection(FControlRigEditMode& InControlMode);
 
 /**
- * Goes through Sequencer selecting and finds all channels that are related to selected control rig controls.
- * For example, if you have selected root_ctrl.Location.X then this lists out Location.Y, Rotation.Yaw, etc.
- */
-void EnumerateParentControlChildren(const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback);
-
-/**
  * Enumerates IOutlinerExtension that represent a channel of controls selected in the viewport & rig hierarchy.
  * 
  * The bridge from channel back to control name uses UMovieSceneControlRigParameterSection::GetChannelMetaData, which is the channel<->control mapping

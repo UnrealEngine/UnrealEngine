@@ -281,9 +281,6 @@ void FSequencerSimpleViewExtension::AddAdditionalSelectedViewModels()
 		FOnEnumerateAdditionalSimpleViewSelectedModels::FDelegate::CreateLambda(
 		[](const ISequencer& InSequencer, TFunctionRef<bool(const Sequencer::FViewModelPtr&)> InCallback)
 		{
-			// E.g. if "Dragon.ChestCtrl.Location.X" is selected, then also show the other child properties: Location, Rotation, etc.
-			EnumerateParentControlChildren(InSequencer, InCallback);
-
 			// Also keep channels for viewport-selected rig controls visible even if actor selection sync replaces the outliner selection.
 			EnumerateChannelModelsForCurrentControlSelection(InSequencer, InCallback);
 		}));
