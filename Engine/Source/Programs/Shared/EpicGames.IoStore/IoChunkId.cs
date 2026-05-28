@@ -128,9 +128,9 @@ namespace EpicGames.IoStore
 			return Data != null ? Convert.ToHexString(Data).ToUpperInvariant() : new string('0', 24);
 		}
 
-		public BulkDataIoChunkId AsBulkDataIoChunkId => new BulkDataIoChunkId(PackageId, MultiOutputIndexEnabled, BulkDataCookedIndex, IoChunkType);
+		public BulkDataIoChunkId AsBulkData => new BulkDataIoChunkId(PackageId, MultiOutputIndexEnabled, BulkDataCookedIndex, IoChunkType);
 
-		public PackageDataChunkId AsPackageDataChunkId => new PackageDataChunkId(PackageId);
+		public PackageDataChunkId AsPackage => new PackageDataChunkId(PackageId);
 
 		private PackageId PackageId =>
 			IsValid()
