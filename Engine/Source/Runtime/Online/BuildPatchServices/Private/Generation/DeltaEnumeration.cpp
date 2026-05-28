@@ -4,6 +4,7 @@
 
 #include "Core/BlockStructure.h"
 #include "Core/ProcessTimer.h"
+#include "Core/BloomFilter.h"
 #include "Generation/BuildStreamer.h"
 #include "Generation/ChunkSearch.h"
 #include "BuildPatchHash.h"
@@ -45,18 +46,13 @@ namespace BuildPatchServices
 		virtual void Run() override;
 		virtual bool IsComplete() const override;
 		virtual bool IsSuccess() const override;
-		virtual const TMap<uint64, TSet<FDeltaChunkId>>& GetChunkInventory() const override;
-		virtual const TMap<FDeltaChunkId, FShaId>& GetChunkShaHashes() const override;
+		virtual const TSet<uint64>& GetChunkInventory() const override;
+		virtual const FBloomFilter& GetChunkInventoryBloomFilter() const override;
 		virtual const TMap<FDeltaChunkId, FChunkBuildReference>& GetChunkBuildReferences() const override;
-		virtual const TMap<FShaId, TSet<FDeltaChunkId>>& GetIdenticalChunks() const override;
-		virtual const uint64& GetChunkHash(const FDeltaChunkId& ChunkId) const override;
-		virtual const FSHAHash& GetChunkShaHash(const FDeltaChunkId& ChunkId) const override;
 		virtual FFilenameId MakeFilenameId(const FString& Filename) override;
-		virtual FShaId MakeShaId(const FSHAHash& SHAHash) override;
 		virtual FFilenameId GetFilenameId(const FString& Filename) const override;
-		virtual FShaId GetShaId(const FSHAHash& SHAHash) const override;
 		virtual const FString& GetFilename(const FFilenameId& Filename) const override;
-		virtual const FSHAHash& GetSha(const FShaId& SHAHash) const override;
+		virtual const TSet<FDeltaChunkId>* GetIdenticalChunks(const FSHAHash& SHAHash) const override;
 		// FDeltaChunkEnumeration interface end.
 
 	private:
@@ -71,14 +67,12 @@ namespace BuildPatchServices
 		const uint32 WindowSize;
 		const TSet<uint32> UniqueWindowSizes;
 		TSet<FString> FilenameTable;
-		TSet<FSHAHash> ShaTable;
 		bool bHasRan;
 		bool bIsSuccess;
-		TMap<uint64, TSet<FDeltaChunkId>> ChunkInventory;
-		TMap<FDeltaChunkId, uint64> ChunkHashes;
-		TMap<FDeltaChunkId, FShaId> ChunkShaHashes;
+		TSet<uint64> ChunkInventory;
+		FBloomFilter ChunkInventoryBloomFilter;
 		TMap<FDeltaChunkId, FChunkBuildReference> ChunkBuildReferences;
-		TMap<FShaId, TSet<FDeltaChunkId>> IdenticalChunks;
+		TMap<FSHAHash, TSet<FDeltaChunkId>> IdenticalChunks;
 		TMap<FString, FString> AliasedTags;
 		TSet<FString> IgnoredTags;
 	};
@@ -97,7 +91,7 @@ namespace BuildPatchServices
 	{
 		// Make sure we enumerate special chunk SHAs.
 		FDeltaChunkId PaddingChunkId = PaddingChunk::MakePaddingGuid(0);
-		FShaId PaddingShaId = MakeShaId(DeltaChunkEnumerationHelpers::GetPaddingChunkSha(0, WindowSize));
+		FSHAHash PaddingSha = DeltaChunkEnumerationHelpers::GetPaddingChunkSha(0, WindowSize);
 		uint64 PaddingHash = DeltaChunkEnumerationHelpers::GetPaddingChunkHash(0, WindowSize);
 		FChunkBuildReference PaddingReference;
 		PaddingReference.ChunkParts.AddDefaulted_GetRef().Guid = PaddingChunkId;
@@ -107,20 +101,18 @@ namespace BuildPatchServices
 
 		// Add already setup variables for byte 0.
 		ChunkInventory.Add(PaddingHash);
-		ChunkHashes.Add(PaddingChunkId, PaddingHash);
-		ChunkShaHashes.Add(PaddingChunkId, PaddingShaId);
+		IdenticalChunks.FindOrAdd(PaddingSha).Add(PaddingChunkId);
 		ChunkBuildReferences.Add(PaddingChunkId, PaddingReference);
 		// Add byte 1 through 255.
 		for (uint32 LoopIdx = 1; LoopIdx <= 255; ++LoopIdx)
 		{
 			const uint8 Byte = LoopIdx & 0xFF;
 			PaddingChunkId.D = Byte;
-			PaddingShaId = MakeShaId(DeltaChunkEnumerationHelpers::GetPaddingChunkSha(Byte, WindowSize));
+			PaddingSha = DeltaChunkEnumerationHelpers::GetPaddingChunkSha(Byte, WindowSize);
 			PaddingHash = DeltaChunkEnumerationHelpers::GetPaddingChunkHash(Byte, WindowSize);
 			PaddingReference.ChunkParts[0].Guid = PaddingChunkId;
 			ChunkInventory.Add(PaddingHash);
-			ChunkHashes.Add(PaddingChunkId, PaddingHash);
-			ChunkShaHashes.Add(PaddingChunkId, PaddingShaId);
+			IdenticalChunks.FindOrAdd(PaddingSha).Add(PaddingChunkId);
 			ChunkBuildReferences.Add(PaddingChunkId, PaddingReference);
 		}
 	}
@@ -139,14 +131,14 @@ namespace BuildPatchServices
 		return bHasRan && bIsSuccess;
 	}
 
-	const TMap<uint64, TSet<FDeltaChunkId>>& FDeltaChunkEnumeration::GetChunkInventory() const
+	const TSet<uint64>& FDeltaChunkEnumeration::GetChunkInventory() const
 	{
 		return ChunkInventory;
 	}
 
-	const TMap<FDeltaChunkId, FShaId>& FDeltaChunkEnumeration::GetChunkShaHashes() const
+	const FBloomFilter& FDeltaChunkEnumeration::GetChunkInventoryBloomFilter() const
 	{
-		return ChunkShaHashes;
+		return ChunkInventoryBloomFilter;
 	}
 
 	void FDeltaChunkEnumeration::Run()
@@ -230,10 +222,11 @@ namespace BuildPatchServices
 		FStatsCollector::SetAsPercentage(StatChunkingCompleted, 1.0);
 		FStatsCollector::Set(StatChunkingSize, ManifestAStreamSize);
 
-		// Collect up all chunks that were identical.
-		for (const TPair<FDeltaChunkId, FShaId>& ChunkShaHashPair : ChunkShaHashes)
+		// Once we have the inventory, build the bloom filter
+		ChunkInventoryBloomFilter.Resize(ChunkInventory.Num());
+		for (uint64 ChunkHash : ChunkInventory)
 		{
-			IdenticalChunks.FindOrAdd(ChunkShaHashPair.Value).Add(ChunkShaHashPair.Key);
+			ChunkInventoryBloomFilter.Insert(ChunkHash);
 		}
 
 		FStatsCollector::AccumulateTimeEnd(StatChunkingTime, BuildAChunkTimer);
@@ -245,29 +238,9 @@ namespace BuildPatchServices
 		return ChunkBuildReferences;
 	}
 
-	const TMap<FShaId, TSet<FDeltaChunkId>>& FDeltaChunkEnumeration::GetIdenticalChunks() const
-	{
-		return IdenticalChunks;
-	}
-
-	const uint64& FDeltaChunkEnumeration::GetChunkHash(const FDeltaChunkId& ChunkId) const
-	{
-		return ChunkHashes[ChunkId];
-	}
-
-	const FSHAHash& FDeltaChunkEnumeration::GetChunkShaHash(const FDeltaChunkId& ChunkId) const
-	{
-		return GetSha(ChunkShaHashes[ChunkId]);
-	}
-
 	FFilenameId FDeltaChunkEnumeration::MakeFilenameId(const FString& Filename)
 	{
 		return FilenameTable.Add(Filename);
-	}
-
-	FShaId FDeltaChunkEnumeration::MakeShaId(const FSHAHash& Filename)
-	{
-		return ShaTable.Add(Filename);
 	}
 
 	FFilenameId FDeltaChunkEnumeration::GetFilenameId(const FString& Filename) const
@@ -275,19 +248,14 @@ namespace BuildPatchServices
 		return FilenameTable.FindId(Filename);
 	}
 
-	FShaId FDeltaChunkEnumeration::GetShaId(const FSHAHash& Filename) const
-	{
-		return ShaTable.FindId(Filename);
-	}
-
 	const FString& FDeltaChunkEnumeration::GetFilename(const FFilenameId& FilenameId) const
 	{
 		return FilenameTable[FilenameId];
 	}
 
-	const FSHAHash& FDeltaChunkEnumeration::GetSha(const FShaId& ShaId) const
+	const TSet<FDeltaChunkId>* FDeltaChunkEnumeration::GetIdenticalChunks(const FSHAHash& SHAHash) const
 	{
-		return ShaTable[ShaId];
+		return IdenticalChunks.Find(SHAHash);
 	}
 
 	void FDeltaChunkEnumeration::MakeChunk(const TArray<uint8>& StreamBuffer, const int32& StreamBufferPosition, const FBlockStructure& StreamBuildStructure)
@@ -300,8 +268,8 @@ namespace BuildPatchServices
 		{
 			FDeltaChunkId ChunkId = FGuid::NewGuid();
 			ChunkInventory.Add(ChunkHash);
-			ChunkHashes.Add(ChunkId, ChunkHash);
-			ChunkShaHashes.Add(ChunkId, MakeShaId(GetShaForDataSet(&StreamBuffer[StreamBufferPosition], WindowSize)));
+			FSHAHash Sha = GetShaForDataSet(&StreamBuffer[StreamBufferPosition], WindowSize);
+			IdenticalChunks.FindOrAdd(Sha).Add(ChunkId);
 			FBlockStructure ChunkBuildStructure;
 			const uint64 ChunkStructureSize = StreamBuildStructure.SelectSerialBytes(StreamBufferPosition, WindowSize, ChunkBuildStructure);
 			check(ChunkStructureSize == WindowSize);

@@ -8,9 +8,18 @@
 #include "HAL/ThreadSafeBool.h"
 
 #include "Core/ProcessTimer.h"
+#include "Core/BloomFilter.h"
 #include "Data/ChunkData.h"
 #include "Generation/DeltaEnumeration.h"
 #include "BuildPatchHash.h"
+
+#define ENABLE_BLOOM_FILTER_STATS 0
+
+#if ENABLE_BLOOM_FILTER_STATS
+#define BLOOM_FILTER_STATS(x) x
+#else
+#define BLOOM_FILTER_STATS(x)
+#endif
 
 namespace DeltaScannerHelpers
 {
@@ -199,7 +208,7 @@ namespace BuildPatchServices
 		virtual FBlockRange Fork() override;
 	private:
 		uint32 ConsumeData(FRollingHash& RollingHash, const uint8* Data, uint32 DataLen);
-		void FindChunkDataMatches(const FRollingHash& RollingHash, const TSet<FDeltaChunkId>*& ChunkMatches, FShaId& ChunkSha);
+		void FindChunkDataMatches(const FRollingHash& RollingHash, const TSet<FDeltaChunkId>*& ChunkMatches);
 		bool ProcessMatch(const FDeltaChunkId& ChunkMatch, const FBlockRange& ScanLocation, bool& bSameFile, uint64& LocationOffset);
 		TArray<FChunkMatch> ScanData();
 
@@ -208,9 +217,8 @@ namespace BuildPatchServices
 		const TArray<uint8>& Data;
 		const FScannerFilesList& FilesList;
 		const IDeltaChunkEnumeration* CloudEnumeration;
-		const TMap<uint64, TSet<FDeltaChunkId>>& ChunkInventory;
-		const TMap<FDeltaChunkId, FShaId>& ChunkShaHashes;
-		const TMap<FShaId, TSet<FDeltaChunkId>>& IdenticalChunks;
+		const TSet<uint64>& ChunkInventory;
+		const FBloomFilter& ChunkInventoryBloomFilter;
 		const TMap<FDeltaChunkId, FChunkBuildReference>& ChunkBuildReference;
 		FStatsCollector* StatsCollector;
 		const FScannerFilesListNode* FilesListNode;
@@ -228,6 +236,16 @@ namespace BuildPatchServices
 		volatile FStatsCollector::FAtomicValue* StatTotalData;
 		volatile FStatsCollector::FAtomicValue* StatSkippedData;
 		volatile FStatsCollector::FAtomicValue* StatProcessingSpeed;
+		
+#if ENABLE_BLOOM_FILTER_STATS
+		int64 BloomQueries = 0;
+		int64 BloomHits = 0;
+		int64 InventoryHits = 0;
+
+		volatile FStatsCollector::FAtomicValue* StatBloomQueries;
+		volatile FStatsCollector::FAtomicValue* StatBloomHits;
+		volatile FStatsCollector::FAtomicValue* StatInventoryHits;
+#endif
 	};
 
 	FDeltaScanner::FDeltaScanner(const uint32 InWindowSize, const TArray<uint8>& InData, const FScannerFilesList& InFilesList, const IDeltaChunkEnumeration* InCloudEnumeration, FStatsCollector* InStatsCollector)
@@ -236,8 +254,7 @@ namespace BuildPatchServices
 		, FilesList(InFilesList)
 		, CloudEnumeration(InCloudEnumeration)
 		, ChunkInventory(InCloudEnumeration->GetChunkInventory())
-		, ChunkShaHashes(InCloudEnumeration->GetChunkShaHashes())
-		, IdenticalChunks(InCloudEnumeration->GetIdenticalChunks())
+		, ChunkInventoryBloomFilter(InCloudEnumeration->GetChunkInventoryBloomFilter())
 		, ChunkBuildReference(InCloudEnumeration->GetChunkBuildReferences())
 		, StatsCollector(InStatsCollector)
 		, FilesListNode(FilesList.GetHead())
@@ -255,6 +272,13 @@ namespace BuildPatchServices
 		StatTotalData = StatsCollector->CreateStat(TEXT("Scanner: Total Data"), EStatFormat::DataSize);
 		StatSkippedData = StatsCollector->CreateStat(TEXT("Scanner: Skipped Data"), EStatFormat::DataSize);
 		StatProcessingSpeed = StatsCollector->CreateStat(TEXT("Scanner: Processing Speed"), EStatFormat::DataSpeed);
+
+		#if ENABLE_BLOOM_FILTER_STATS
+		StatBloomQueries = StatsCollector->CreateStat(TEXT("Scanner: Bloom queries"), EStatFormat::Value);
+		StatBloomHits = StatsCollector->CreateStat(TEXT("Scanner: Bloom hits"), EStatFormat::Value);
+		StatInventoryHits = StatsCollector->CreateStat(TEXT("Scanner: Inventory hits"), EStatFormat::Value);
+		#endif
+
 		FStatsCollector::Accumulate(StatCreatedScanners, 1);
 
 		// Queue thread.
@@ -319,25 +343,35 @@ namespace BuildPatchServices
 		return 0;
 	}
 
-	void FDeltaScanner::FindChunkDataMatches(const FRollingHash& RollingHash, const TSet<FDeltaChunkId>*& ChunkMatches, FShaId& ChunkShaId)
+	void FDeltaScanner::FindChunkDataMatches(const FRollingHash& RollingHash, const TSet<FDeltaChunkId>*& ChunkMatches)
 	{
 		ChunkMatches = nullptr;
-		const bool bMightHaveMatch = ChunkInventory.Contains(RollingHash.GetWindowHash());
-		if (bMightHaveMatch)
+
+		BLOOM_FILTER_STATS(++BloomQueries);
+		const uint64 Hash = RollingHash.GetWindowHash();
+
+		// Check the Bloom filter first, which has false positives, but is a fairly quick lookup
+		if (!ChunkInventoryBloomFilter.MaybeContains(Hash))
 		{
-			FSHAHash ChunkSha;
-			RollingHash.GetWindowData().GetShaHash(ChunkSha);
-			ChunkShaId = CloudEnumeration->GetShaId(ChunkSha);
-			if (ChunkShaId.IsValidId())
-			{
-				// These are the actual chunks we got from the base build. We might have duplicates. We don't get to know where they came from.
-				ChunkMatches = &IdenticalChunks[ChunkShaId];
-				return;
-			}
-			else
-			{
-				FStatsCollector::Accumulate(StatHashCollisions, 1);
-			}
+			return;
+		}
+
+		// Next, check the actual chunk inventory
+		BLOOM_FILTER_STATS(++BloomHits);
+		if (!ChunkInventory.Contains(Hash))
+		{
+			return;
+		}
+
+		BLOOM_FILTER_STATS(++InventoryHits);
+
+		FSHAHash ChunkSha;
+		RollingHash.GetWindowData().GetShaHash(ChunkSha);
+		// These are the actual chunks we got from the base build. We might have duplicates. We don't get to know where they came from.
+		ChunkMatches = CloudEnumeration->GetIdenticalChunks(ChunkSha);
+		if (!ChunkMatches)
+		{
+			FStatsCollector::Accumulate(StatHashCollisions, 1);
 		}
 	}
 
@@ -397,9 +431,7 @@ namespace BuildPatchServices
 		FDataScannerCounter::IncrementRunning();
 		
 		// Temp values.
-		const FShaId ZeroChunkSha = CloudEnumeration->GetShaId(DeltaScannerHelpers::GetZeroChunkSha(WindowSize));
 		const TSet<FDeltaChunkId>* ChunkMatches = nullptr;
-		FShaId ChunkSha;
 		bool bSameFile = false;
 		bool bForceSkip = false;
 		uint64 FileLocOffset = TNumericLimits<uint64>::Max();
@@ -428,7 +460,7 @@ namespace BuildPatchServices
 				const uint32 DataStart = NextByte - WindowSize;
 				const FBlockRange CurrentRange(FBlockRange::FromFirstAndSize(DataStart, WindowSize));
 				// Check for a chunk match at this offset. All matches are identical copies - we could have it in many locations
-				FindChunkDataMatches(RollingHash, ChunkMatches, ChunkSha);
+				FindChunkDataMatches(RollingHash, ChunkMatches);
 				const bool bFoundChunkMatch = ChunkMatches != nullptr;
 				bSameFile = false;
 				if (bFoundChunkMatch)
@@ -610,6 +642,13 @@ namespace BuildPatchServices
 		Algo::Transform(MatchProcessor.Matches, DataScanResult, &FChunkMatchMeta::Match);
 
 		ScanTimer.Stop();
+
+		#if ENABLE_BLOOM_FILTER_STATS
+		// Update Bloom filter stats
+		FStatsCollector::Accumulate(StatBloomQueries, BloomQueries);
+		FStatsCollector::Accumulate(StatBloomHits, BloomHits);
+		FStatsCollector::Accumulate(StatInventoryHits, InventoryHits);
+		#endif
 
 		// Count running scanners.
 		FDataScannerCounter::DecrementRunning();
