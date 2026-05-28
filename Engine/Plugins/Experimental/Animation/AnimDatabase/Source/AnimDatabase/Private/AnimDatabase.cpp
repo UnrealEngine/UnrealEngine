@@ -5401,7 +5401,7 @@ void UAnimDatabaseLibrary::DatabaseImportFromBVH(UAnimDatabase* Database, const 
 			const FFrameRate AnimFrameRate = FFrameRate(FMath::RoundToInt(1.0f / FMath::Max(FrameTime, UE_SMALL_NUMBER)), 1);
 			if (AnimFrameRate != Database->GetFrameRate())
 			{
-				UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportFromBVH: Animation FrameRate ({0}/{1}) does not match database ({2}/{0}).", 
+				UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportFromBVH: Animation FrameRate ({0}/{1}) does not match database ({2}/{3}).",
 					AnimFrameRate.Numerator, AnimFrameRate.Denominator, Database->GetFrameRate().Numerator, Database->GetFrameRate().Denominator);
 			}
 

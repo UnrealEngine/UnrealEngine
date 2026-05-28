@@ -1241,7 +1241,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeLocationFram
 		Y.Type != EAnimDatabaseAttributeType::Float ||
 		Z.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeLocationFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Floats.",
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeLocationFrameAttribute: FrameAttribute Types don't match. Got {TypeX}, {TypeY}, and {TypeZ}. Expected Floats.",
 			AttributeTypeNameInternal(X.Type), AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(Z.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
@@ -1278,7 +1278,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeRotationFram
 		Yaw.Type != EAnimDatabaseAttributeType::Angle ||
 		Roll.Type != EAnimDatabaseAttributeType::Angle)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeRotationFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Angles.",
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRotationFrameAttribute: FrameAttribute Types don't match. Got {PitchType}, {YawType}, and {RollType}. Expected Angles.",
 			AttributeTypeNameInternal(Pitch.Type), AttributeTypeNameInternal(Yaw.Type), AttributeTypeNameInternal(Roll.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
@@ -1320,7 +1320,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeRotationFram
 		RightDirection.Type != EAnimDatabaseAttributeType::Direction ||
 		UpDirection.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeRotationFrameAttributeFromBasisDirections: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Directions.", 
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeRotationFrameAttributeFromBasisDirections: FrameAttribute Types don't match. Got {ForwardType}, {RightType}, and {UpType}. Expected Directions.",
 			AttributeTypeNameInternal(ForwardDirection.Type), AttributeTypeNameInternal(RightDirection.Type), AttributeTypeNameInternal(UpDirection.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
@@ -1343,7 +1343,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeDirectionFra
 		Y.Type != EAnimDatabaseAttributeType::Float ||
 		Z.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeDirectionFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Floats.",
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeDirectionFrameAttribute: FrameAttribute Types don't match. Got {TypeX}, {TypeY}, and {TypeZ}. Expected Floats.",
 			AttributeTypeNameInternal(X.Type), AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(Z.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
@@ -1383,7 +1383,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeScaleFrameAt
 		Y.Type != EAnimDatabaseAttributeType::Float ||
 		Z.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeScaleFrameAttribute: FrameAttribute Types don't match. Got {Type}, {Type}, and {Type}. Expected Floats.",
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeScaleFrameAttribute: FrameAttribute Types don't match. Got {TypeX}, {TypeY}, and {TypeZ}. Expected Floats.",
 			AttributeTypeNameInternal(X.Type), AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(Z.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
@@ -8473,7 +8473,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAt
 
 	if (Y.Type != EAnimDatabaseAttributeType::Float || X.Type != EAnimDatabaseAttributeType::Float)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAtan2: FrameAttribute Types invalid. Got {Type} and {Type}.", AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(X.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAtan2: FrameAttribute Types invalid. Got {TypeY} and {TypeX}.", AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(X.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
@@ -8778,7 +8778,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEq
 
 	if (A.Type != B.Type)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEqual: FrameAttribute Types don't match. Got {Type} and {Type}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeEqual: FrameAttribute Types don't match. Got {TypeA} and {TypeB}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 

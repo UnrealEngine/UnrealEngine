@@ -138,7 +138,7 @@ namespace MenuExtention_DNAAsset
 							else
 							{
 								const FText Message = LOCTEXT("DNA_FailedToAttach", "Failed to attach DNA to generated Skeletal Mesh");
-								UE_LOGFMT(LogInterchangeDNA, Warning, "{}", *Message.ToString());
+								UE_LOGFMT(LogInterchangeDNA, Warning, "{Message}", *Message.ToString());
 							}
 
 							SkelMesh->AddAssetUserData(DNAUserData);
@@ -351,7 +351,7 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 			if(!PipeAsset)
 			{
 				const FText Message = LOCTEXT("InterchangeDNAImportPipeAssetMissing", "Failed to get Interchange Asset Pipeline for DNA to SKM conversion.");
-				UE_LOGFMT(LogInterchangeDNA, Error, "{}", *Message.ToString());
+				UE_LOGFMT(LogInterchangeDNA, Error, "{Message}", *Message.ToString());
 				return nullptr;
 			}
 

@@ -895,7 +895,7 @@ bool FDnaMorphTargetPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNARead
 			FVertexID AddedVertexId = OutMorphTargetMeshDescription.CreateVertex();
 			if (AddedVertexId.GetValue() != RealVertexIndex)
 			{
-				UE_LOGFMT(InterchangeDNATranslator, Error, "Cannot create valid vertex for the morph target '{MorphTargetName}'.");
+				UE_LOGFMT(InterchangeDNATranslator, Error, "Cannot create valid vertex for the morph target '{MorphTargetName}'.", MorphTargetName);
 				return false;
 			}
 

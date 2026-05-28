@@ -136,7 +136,7 @@ UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 		// TODO: Use FMessageLog instead
 		const FText Message = LOCTEXT("DNAImportFailed", "DNA asset failed to initialize from given file:");
 		FMessageDialog::Open(EAppMsgType::Ok, Message);
-		UE_LOGFMT(LogDNAImportFactory, Warning, "{} {}", *Message.ToString(), Filename);
+		UE_LOGFMT(LogDNAImportFactory, Warning, "{Message} {Filename}", *Message.ToString(), Filename);
 	}
 
 	// Failed to load file or create DNA stream. Clean and return nullptr.

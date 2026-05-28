@@ -1397,7 +1397,7 @@ static void AddParamToSet(const FAnimNextExport& InNewParam, TSet<FAnimNextExpor
 		
 		if(ExistingData->Type != NewData->Type)
 		{
-			UE_LOGFMT(LogAnimation, Warning, "Type mismatch between parameter {ParameterName}. {ParamType1} vs {ParamType1}", InNewParam.Identifier, NewData->Type.ToString(), ExistingData->Type.ToString());
+			UE_LOGFMT(LogAnimation, Warning, "Type mismatch between parameter {ParameterName}. {ParamType1} vs {ParamType2}", InNewParam.Identifier, NewData->Type.ToString(), ExistingData->Type.ToString());
 		}
 		ExistingData->Flags |= NewData->Flags;
 	}

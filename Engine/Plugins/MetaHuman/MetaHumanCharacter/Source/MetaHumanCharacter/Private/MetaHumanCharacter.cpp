@@ -265,7 +265,7 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 		constexpr int32 MaxTargetMeshKeys = 1024;        
         if (NumTargetMeshKeys < 0 || NumTargetMeshKeys > MaxTargetMeshKeys)
         {
-        	UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of target states {} loaded from serialized character data: {}", NumTargetMeshKeys, *GetPathName());
+        	UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of target states {NumKeys} loaded from serialized character data: {PathName}", NumTargetMeshKeys, *GetPathName());
             InAr.SetError();
             return;
         }
@@ -336,7 +336,7 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 		constexpr int32 MaxKeys = 1024;
 		if (NumKeys < 0 || NumKeys > MaxKeys)
 		{
-			UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of face model coefficient entries {} loaded from serialized character data: {}", NumKeys, *GetPathName());
+			UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of face model coefficient entries {NumKeys} loaded from serialized character data: {PathName}", NumKeys, *GetPathName());
 			InAr.SetError();
 			return;
 		}

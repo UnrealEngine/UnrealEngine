@@ -753,7 +753,7 @@ static uint32 RoundtripText(
 		}
 		const TCHAR* Extension = (MarkupFormat == EMarkupFormat::Yaml) ? TEXT("yaml") : TEXT("json");
 		UE_LOGFMT(LogPlainPropsUObject, Display,
-			"Detected {Diffs} diffs in {Objs} PlainProps parsed objects from {KB}KB {Format} text using StableNames\n{Diffs}",
+			"Detected {NumDiffs} diffs in {Objs} PlainProps parsed objects from {KB}KB {Format} text using StableNames\n{Diffs}",
 			NumDiffs, NumObjects, OutMarkup.Len() >> 10, Extension, Diffs.ToString());
 	}
 

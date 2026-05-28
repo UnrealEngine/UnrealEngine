@@ -597,7 +597,7 @@ bool FMetaHumanCharacterTextureSynthesis::UpdateFaceTextures(const TMap<EFaceTex
 	
 	if (OutSynthesizedFaceTextures.Num() != static_cast<int32>(EFaceTextureType::Count))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Invalid synthesized data sizes: cached images {InCachedImages.Num}, textures {OutSynthesizedFaceTextures.Num}", InCachedImages.Num(), OutSynthesizedFaceTextures.Num());
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Invalid synthesized data sizes: cached images {InCachedImagesNum}, textures {OutSynthesizedFaceTexturesNum}", InCachedImages.Num(), OutSynthesizedFaceTextures.Num());
 		return false;
 	}
 

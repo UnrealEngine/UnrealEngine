@@ -34,7 +34,7 @@ UDNA* UDNAImporter::ImportDNAWithPrompt(TArray<USkeletalMesh*> SkeletalMeshes)
 	if(SkeletalMeshes.IsEmpty())
 	{
 		const FText Message = LOCTEXT("DNA_ImportSkeletalMeshMissing", "Skeletal Mesh was not provided for Import function.");
-		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		UE_LOGFMT(LogDNAImporter, Error, "{Message}", *Message.ToString());
 		return nullptr;
 	}
 	UDNA* ImportedDNA = ImportDNA(Filename, SkeletalMeshes[0]);
@@ -259,7 +259,7 @@ void UDNAImporter::ReimportDNA(UDNA* ReimportDNA)
 	if(!ReimportDNA)
 	{
 		const FText Message = LOCTEXT("DNA_ReimportFailedInvalidDNA", "Invalid DNA for reimport!");
-		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		UE_LOGFMT(LogDNAImporter, Error, "{Message}", *Message.ToString());
 		return;
 	}
 
@@ -273,7 +273,7 @@ void UDNAImporter::ReimportDNA(UDNA* ReimportDNA)
 		if (!bSuccess)
 		{
 			const FText Message = LOCTEXT("DNA_ReimportFailedMessage", "Reimporting of DNA failed");
-			UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+			UE_LOGFMT(LogDNAImporter, Error, "{Message}", *Message.ToString());
 		}
 	}
 	else
@@ -289,7 +289,7 @@ void UDNAImporter::ReimportDNA(UDNA* ReimportDNA)
 			Notification->SetCompletionState(SNotificationItem::CS_Fail);
 		}
 
-		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		UE_LOGFMT(LogDNAImporter, Error, "{Message}", *Message.ToString());
 	}
 }
 
@@ -298,7 +298,7 @@ void UDNAImporter::ExportDNAWithPrompt(UDNA* DNAToExport)
 	if(!DNAToExport)
 	{
 		const FText Message = LOCTEXT("DNA_ExportFailedInvalidDNA", "Invalid DNA for export!");
-		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		UE_LOGFMT(LogDNAImporter, Error, "{Message}", *Message.ToString());
 		return;
 	}
 

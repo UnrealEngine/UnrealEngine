@@ -146,7 +146,7 @@ public:
 				{
 					UE_LOGFMT(LogMetaHumanCharacterUAF, Error,
 						"Cannot assemble UAF MetaHuman as the actor blueprint '{AssetPath}' for quality level '{Quality}' is invalid. Does the asset exist on disk?",
-						AssetPath, ("Quality", UEnum::GetValueAsString(QualityLevel)));
+						("AssetPath", AssetPath), ("Quality", UEnum::GetValueAsString(QualityLevel)));
 				}
 			}
 			else
