@@ -402,11 +402,17 @@ TArray<UClass*> UMVVMToolset::ListViewModels(const FString& SearchPath)
 }
 
 TArray<UClass*> UMVVMToolset::ListWidgetViewModels(UWidgetBlueprint* WidgetBlueprint)
-{	
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list ViewModels. Invalid widget blueprint."));
+		return TArray<UClass*>();
+	}
+
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set list ViewModels used by widget '%s'. Invalid MVVM View."), *WidgetBlueprint->GetPathName()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list ViewModels used by widget '%s'. Invalid MVVM View."), *WidgetBlueprint->GetPathName()));
 		return TArray<UClass*>();
 	}
 
@@ -423,6 +429,12 @@ TArray<UClass*> UMVVMToolset::ListWidgetViewModels(UWidgetBlueprint* WidgetBluep
 
 void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClass* ViewModelClass)
 {
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to add ViewModel to widget. Invalid widget blueprint."));
+		return;
+	}
+
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
@@ -441,7 +453,13 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 }
 
 TArray<FMVVMBlueprintViewBinding> UMVVMToolset::ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint)
-{	
+{
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list view bindings. Invalid widget blueprint."));
+		return TArray<FMVVMBlueprintViewBinding>();
+	}
+
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
@@ -483,6 +501,13 @@ bool UMVVMToolset::RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, co
 FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName)
 {
 	FString Error;
+
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to create view binding. Invalid widget blueprint."));
+		return FGuid();
+	}
+
 	const FMVVMBlueprintPropertyPath SourcePath = GetPropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
 	if(!SourcePath.IsValid())
 	{
@@ -557,9 +582,16 @@ bool UMVVMToolset::GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, FMVVMV
 
 bool UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration)
 {
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set View Config. Invalid widget blueprint."));
+		return false;
+	}
+	
 	UMVVMBlueprintView* View = GetWidgetView(WidgetBlueprint);
 	if (!IsValid(View))
 	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to set View Config for widget '%s'. No MVVM View on the widget blueprint."), *WidgetBlueprint->GetPathName()));
 		return false;
 	}
 
@@ -602,6 +634,12 @@ bool UMVVMToolset::SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const 
 
 TArray<FMVVMViewConversionFunctionDescription> UMVVMToolset::ListConversionFunctions(UWidgetBlueprint* WidgetBlueprint)
 {
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to get available conversion functions for widget. Invalid widget blueprint."));
+		return TArray<FMVVMViewConversionFunctionDescription>();
+	}
+
 	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
 	if (!IsValid(MVVMEditorSubsystem))
 	{
