@@ -2234,11 +2234,11 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 	using namespace UE::DerivedData;
 	FCacheKey Key = GetMaterialShaderMapKey(DataKey);
 
-	UE::FSharedString RequestName = GetMaterialShaderMapName(GetMaterialPath(), ShaderMapId, GetShaderPlatform());
+	UE::FSharedString RequestName = GetMaterialShaderMapName(GetFriendlyName(), ShaderMapId, GetShaderPlatform());
 	UE_LOGF(LogMaterial, Verbose, "Saved shaders for %ls to DDC (key hash: %ls)", *RequestName, *LexToString(Key.Hash));
 	UE_LOGF(LogMaterial, VeryVerbose, "Full DDC data key for %ls: %ls", *RequestName, *DataKey);
 
-	if (!CVarMaterialShaderMapDump->GetString().IsEmpty() && CVarMaterialShaderMapDump->GetString() == GetMaterialPath())
+	if (!CVarMaterialShaderMapDump->GetString().IsEmpty() && CVarMaterialShaderMapDump->GetString() == GetFriendlyName())
 	{
 		TStringBuilder<256> Path;
 		FPathViews::Append(Path, FPaths::ProjectSavedDir(), TEXT("MaterialShaderMaps"), TEXT(""));
@@ -2565,8 +2565,8 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			}
 
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s is missing expected vertex factory type %s"), GetFriendlyName(), GetMaterialPath(), MeshLayout.VertexFactoryType->GetName());
-			checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s is missing expected shader type %s"), GetFriendlyName(), GetMaterialPath(), ShaderType->GetName());
+			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s is missing expected vertex factory type %s"), GetFriendlyName(), *Material->GetAssetPath().ToString(), MeshLayout.VertexFactoryType->GetName());
+			checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s is missing expected shader type %s"), GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName());
 
 			NumShadersPerVF++;
 			// only compile the shader if we don't already have it and it is not a pipelined one
@@ -2601,8 +2601,8 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 			auto& StageTypes = Pipeline->GetStages();
 
 			// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s"), GetFriendlyName(), GetMaterialPath(), Pipeline->GetName());
-			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s missing expected Vertex Factory type %s"), GetFriendlyName(), GetMaterialPath(), MeshLayout.VertexFactoryType->GetName());
+			checkf(ShaderMapId.ContainsShaderPipelineType(Pipeline), TEXT("Material shader map %s from material %s missing expected pipeline type %s"), GetFriendlyName(), *Material->GetAssetPath().ToString(), Pipeline->GetName());
+			checkf(ShaderMapId.ContainsVertexFactoryType(MeshLayout.VertexFactoryType), TEXT("Material shader map %s from material %s missing expected Vertex Factory type %s"), GetFriendlyName(), *Material->GetAssetPath().ToString(), MeshLayout.VertexFactoryType->GetName());
 
 			if (Pipeline->ShouldOptimizeUnusedOutputs(ShaderPlatform))
 			{
@@ -2611,7 +2611,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 				for (auto* ShaderType : StageTypes)
 				{
 					// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-					checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s missing expected shader type %s"), GetFriendlyName(), GetMaterialPath(), ShaderType->GetName());
+					checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from material %s missing expected shader type %s"), GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName());
 				}
 
 				// Make a pipeline job with all the stages
@@ -2669,7 +2669,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		}
 
 		// Verify that the shader map Id contains inputs for any shaders that will be put into this shader map
-		checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from Material %s missing expected shader type %s"), GetFriendlyName(), GetMaterialPath(), ShaderType->GetName());
+		checkf(ShaderMapId.ContainsShaderType(ShaderType, kUniqueShaderPermutationId), TEXT("Material shader map %s from Material %s missing expected shader type %s"), GetFriendlyName(), *Material->GetAssetPath().ToString(), ShaderType->GetName());
 
 		// Compile this material shader for this material.
 		TArray<FString> ShaderErrors;
@@ -2807,7 +2807,6 @@ void FMaterialShaderMap::Compile(
 	// Store the material name for debugging purposes.
 	// Note: Material instances with static parameters will have the same FriendlyName for their shader maps!
 	NewContent->FriendlyName = Material->GetFriendlyName();
-	NewContent->MaterialPath = Material->GetAssetPath().ToString();
 
 	// Log debug information about the material being compiled.
 	const FString MaterialUsage = Material->GetMaterialUsageDescription();
@@ -3776,12 +3775,8 @@ FMaterialShaderMap::~FMaterialShaderMap()
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	if(GShaderCompilerStats != 0 && GetContent())
 	{
-		FString Path = GetMaterialPath();
-		if (Path.IsEmpty())
-		{
-			Path = GetFriendlyName();
-		}
-		GShaderCompilerStats->RegisterCookedShaders(GetShaderNum(), CompileTime, GetShaderPlatform(), Path, GetDebugDescription());
+		FString Name = GetFriendlyName();
+		GShaderCompilerStats->RegisterCookedShaders(GetShaderNum(), CompileTime, GetShaderPlatform(), Name, GetDebugDescription());
 	}
 	{
 		FScopeLock AllMatSMAccess(&AllMaterialShaderMapsGuard);

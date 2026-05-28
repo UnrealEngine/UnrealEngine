@@ -1657,7 +1657,6 @@ private:
 	LAYOUT_FIELD_EDITORONLY(TMemoryImageArray<FMaterialProcessedSource>, ShaderProcessedSource);
 	LAYOUT_FIELD_EDITORONLY(FMemoryImageString, FriendlyName);
 	LAYOUT_FIELD_EDITORONLY(FMemoryImageString, DebugDescription);
-	LAYOUT_FIELD_EDITORONLY(FMemoryImageString, MaterialPath);
 };
 
 /**
@@ -1858,11 +1857,9 @@ public:
 #if WITH_EDITORONLY_DATA
 	const TCHAR* GetFriendlyName() const { return *GetContent()->FriendlyName; }
 	const TCHAR* GetDebugDescription() const { return *GetContent()->DebugDescription; }
-	const TCHAR* GetMaterialPath() const { return *GetContent()->MaterialPath; }
 #else
 	const TCHAR* GetFriendlyName() const { return TEXT(""); }
 	const TCHAR* GetDebugDescription() const { return TEXT(""); }
-	const TCHAR* GetMaterialPath() const { return TEXT(""); }
 #endif
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return GetContent()->MaterialCompilationOutput; }
 	bool RequiresSceneColorCopy() const { return GetContent()->MaterialCompilationOutput.RequiresSceneColorCopy(); }
