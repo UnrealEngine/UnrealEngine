@@ -685,9 +685,6 @@ void FMegaLightsViewContext::InitVolumeVisibleLightHash(ERDGPassFlags ComputePas
 	{
 		VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("Volume.VisibleLightHash"));
 		VolumeHiddenLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeHiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("Volume.HiddenLightHash"));
-
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeVisibleLightHash), 0, ComputePassFlags);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeHiddenLightHash), 0, ComputePassFlags);
 	}
 
 	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
@@ -696,9 +693,6 @@ void FMegaLightsViewContext::InitVolumeVisibleLightHash(ERDGPassFlags ComputePas
 		{
 			TranslucencyVolumeVisibleLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.VisibleLightHash"));
 			TranslucencyVolumeHiddenLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeHiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("TranslucencyVolume.HiddenLightHash"));
-
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]), 0, ComputePassFlags);
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TranslucencyVolumeHiddenLightHash[CascadeIndex]), 0, ComputePassFlags);
 		}
 	}
 }
@@ -1034,8 +1028,6 @@ void FMegaLightsViewContext::Resolve(
 
 	VisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("VisibleLightHash"));
 	HiddenLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), HiddenLightHashBufferSize), MEGALIGHTS_RESOURCE_NAME("HiddenLightHash"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightHash), 0, ComputePassFlags);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HiddenLightHash), 0, ComputePassFlags);
 
 	if (bResolveVolumeLighting)
 	{
