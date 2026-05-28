@@ -195,7 +195,8 @@ private:
 // Helpers
 //--------------------------------------------------------------------------------------------------
 
-/** Read PSO entries from an SODB via direct SQLite. (D3D12 API read path is disabled -- retrieved data is not usable by the compiler.) */
+/** Read PSO entries from an SODB via direct SQLite. Compressed SODBs are decompressed in
+ *  place first; idempotent across re-runs. */
 bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries);
 
 /** Verify that every shader subobject in Entry.StreamData has pShaderBytecode pointing into

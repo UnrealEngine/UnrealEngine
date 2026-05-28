@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SODBFile.h"
+#include "ASDCompression.h"
 #include "ASDToolUtil.h"
 #include "ASDSqlUtils.h"
 
@@ -421,12 +422,19 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 {
 	const FString Filename = FPaths::GetCleanFilename(SODBPath);
 
-	// Disable the D3D12 API read path -- the retrieved data cannot be used directly for PSO compilation
-	// as noted in the spec: May contain CD3DX12_GLOBAL_SERIALIZED_ROOT_SIGNATURE_SUBOBJECT or
-	// CD3DX12_LOCAL_SERIALIZED_ROOT_SIGNATURE_SUBOBJECT which cannot currently be consumed
-	// by the compiler or runtime.
-	bool bAllowD3D12ReadPath = false;
-	FString KeysPath = SODBPath + TEXT(".keys");
+	// SQLite reads from a path; decompress the SODB in place if it's still compressed. After
+	// the first call the file on disk is uncompressed and subsequent calls are no-ops.
+	if (!ASDCore::DecompressFileInPlace(SODBPath, ASDCore::SODBCompressedMagic))
+	{
+		return false;
+	}
+
+	// D3D12 API read path is currently disabled -- retrieved data may contain
+	// CD3DX12_{GLOBAL,LOCAL}_SERIALIZED_ROOT_SIGNATURE_SUBOBJECT entries that neither the
+	// compiler nor the runtime can currently consume. Kept here behind a flag so it's easy to
+	// re-enable once the API path returns compiler-consumable streams.
+	const bool bAllowD3D12ReadPath = false;
+	const FString KeysPath = SODBPath + TEXT(".keys");
 	if (bAllowD3D12ReadPath && FPaths::FileExists(KeysPath))
 	{
 		FSODBFactory Factory;
@@ -436,7 +444,7 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 			SODBFile.SetFactory(&Factory);
 			if (SODBFile.Open(SODBPath, ESODBOpenMode::Read))
 			{
-				double StartTime = FPlatformTime::Seconds();
+				const double StartTime = FPlatformTime::Seconds();
 				if (SODBFile.ReadEntries(OutEntries))
 				{
 					UE_LOGF(LogASDTool, Display, "  Read %d entries via D3D12 API in %.3fs: %ls",
@@ -458,7 +466,7 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 		return false;
 	}
 
-	double StartTime = FPlatformTime::Seconds();
+	const double StartTime = FPlatformTime::Seconds();
 	if (!DirectFile.ReadEntries(OutEntries))
 	{
 		UE_LOGF(LogASDTool, Error, "Failed to read entries from SODB '%ls'.", *SODBPath);

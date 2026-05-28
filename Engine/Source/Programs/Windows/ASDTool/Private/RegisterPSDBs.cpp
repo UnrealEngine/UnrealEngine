@@ -44,7 +44,7 @@ static void PrintRegisterPSDBsUsage()
 	UE_LOGF(LogASDTool, Display, "RegisterPSDBs: register Precompiled Shader Databases with the D3D12 runtime");
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Required flags (for registration):");
-	UE_LOGF(LogASDTool, Display, "    -PSDBDir=<dir>            Directory with .psdb or .psdb.oodle files");
+	UE_LOGF(LogASDTool, Display, "    -PSDBDir=<dir>            Directory with .psdb files (may be compressed in place; decompressed automatically before registration)");
 	UE_LOGF(LogASDTool, Display, "    -SODBPath=<file>          Path to the SODB file");
 	UE_LOGF(LogASDTool, Display, "    -Name=<string>            Application name");
 	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>     Application exe filename");
@@ -52,7 +52,7 @@ static void PrintRegisterPSDBsUsage()
 	UE_LOGF(LogASDTool, Display, "");
 	UE_LOGF(LogASDTool, Display, "Optional flags:");
 	UE_LOGF(LogASDTool, Display, "    -ComponentName=<string>   Component name (default: \"default\")");
-	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>          Where to write decompressed PSDBs (default: next to .oodle files)");
+	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>          Unused; retained for backward compatibility. PSDBs are decompressed in place under -PSDBDir.");
 	UE_LOGF(LogASDTool, Display, "    -AdapterFamily=<string>   Register only for this adapter family (default: auto-detect local GPU)");
 	UE_LOGF(LogASDTool, Display, "    -Engine=<string>          Engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)");
 	UE_LOGF(LogASDTool, Display, "    -ListOnly                 List existing registrations");
@@ -147,31 +147,8 @@ static int32 FindPSDBFiles(const FRegisterPSDBsArgs& Args,
 
 	const FString SearchRoot = FPaths::DirectoryExists(FamilyDir) ? FamilyDir : Args.PSDBDir;
 
+	// .psdb is the only on-disk extension; compression/decompression is in place.
 	IFileManager::Get().FindFilesRecursive(OutPSDBFiles, *SearchRoot, TEXT("*.psdb"), true, false);
-
-	// Append .psdb.oodle entries, but skip any whose decompressed sibling is already present --
-	// an uncompressed .psdb takes precedence over its .oodle source. Without this dedup, both
-	// would map to the same FinalPSDBPath in PrepareRegistrationEntries and produce duplicate
-	// registration entries (and silently re-decompress over the existing .psdb).
-	TArray<FString> OodleFiles;
-	IFileManager::Get().FindFilesRecursive(OodleFiles, *SearchRoot, TEXT("*.psdb.oodle"), true, false);
-
-	// Case-insensitive sibling lookup (Windows FS is case-insensitive; tools may produce mixed case).
-	TSet<FString> ExistingPSDBsLower;
-	ExistingPSDBsLower.Reserve(OutPSDBFiles.Num());
-	for (const FString& PSDB : OutPSDBFiles)
-	{
-		ExistingPSDBsLower.Add(PSDB.ToLower());
-	}
-	for (const FString& OodleFile : OodleFiles)
-	{
-		// "foo.psdb.oodle" -> sibling uncompressed path is "<dir>/foo.psdb"
-		const FString SiblingPSDB = FPaths::GetPath(OodleFile) / FPaths::GetBaseFilename(OodleFile);
-		if (!ExistingPSDBsLower.Contains(SiblingPSDB.ToLower()))
-		{
-			OutPSDBFiles.Add(OodleFile);
-		}
-	}
 
 	if (OutPSDBFiles.IsEmpty())
 	{
@@ -184,13 +161,8 @@ static int32 FindPSDBFiles(const FRegisterPSDBsArgs& Args,
 	return 0;
 }
 
-/** Decompress .oodle files and build ASDCore::FPSDBEntry list for RegisterComponent.
- *
- *  NOTE: When -OutputDir is specified, all PSDBs decompress into a flat directory using only
- *  the base filename. PSDBs with the same name from different adapter-family subdirectories
- *  (e.g. AMD/default.psdb and NVIDIA/default.psdb) will collide. -OutputDir is intended for
- *  single-family use; for multi-family flows omit it and let each PSDB decompress alongside
- *  its source file. */
+/** Decompress any compressed-in-place PSDBs (atomic, idempotent) and build the FPSDBEntry list
+ *  for RegisterComponent. The D3D shader cache COM API requires an uncompressed PSDB path. */
 static int32 PrepareRegistrationEntries(const FRegisterPSDBsArgs& Args,
                                         const FString& AdapterFamily,
                                         const TArray<FString>& PSDBFiles,
@@ -198,32 +170,15 @@ static int32 PrepareRegistrationEntries(const FRegisterPSDBsArgs& Args,
 {
 	for (const FString& PSDBFile : PSDBFiles)
 	{
-		FString FinalPSDBPath = PSDBFile;
-
-		if (PSDBFile.EndsWith(TEXT(".oodle")))
+		if (!ASDCore::DecompressFileInPlace(PSDBFile, ASDCore::PSDBCompressedMagic))
 		{
-			FString DecompressedName = FPaths::GetBaseFilename(PSDBFile); // strips .oodle, leaves .psdb
-			FString DecompressedDir  = Args.OutputDir.IsEmpty() ? FPaths::GetPath(PSDBFile) : Args.OutputDir;
-			FinalPSDBPath            = DecompressedDir / DecompressedName;
-
-			// Guard against silent overwrites when multiple source subdirectories (e.g. AMD/, NVIDIA/)
-			// contain PSDBs with identical names being flattened into a shared -OutputDir.
-			if (!Args.OutputDir.IsEmpty() && IFileManager::Get().FileExists(*FinalPSDBPath))
-			{
-				UE_LOGF(LogASDTool, Error, "Output collision: %ls already exists. -OutputDir is for single-family use; omit it for multi-family flows.", *FinalPSDBPath);
-				return 1;
-			}
-
-			if (!ASDCore::DecompressFile(PSDBFile, FinalPSDBPath, ASDCore::PSDBCompressedMagic))
-			{
-				UE_LOGF(LogASDTool, Error, "Failed to decompress: %ls", *PSDBFile);
-				return 1;
-			}
+			UE_LOGF(LogASDTool, Error, "Failed to decompress PSDB in place: %ls", *PSDBFile);
+			return 1;
 		}
 
 		ASDCore::FPSDBEntry Entry;
 		Entry.AdapterFamily = AdapterFamily;
-		Entry.PSDBPath      = FPaths::ConvertRelativePathToFull(FinalPSDBPath);
+		Entry.PSDBPath      = FPaths::ConvertRelativePathToFull(PSDBFile);
 		OutEntries.Add(MoveTemp(Entry));
 	}
 

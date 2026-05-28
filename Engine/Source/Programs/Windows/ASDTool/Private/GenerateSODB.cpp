@@ -3,6 +3,7 @@
 #include "ASDToolCommands.h"
 #include "ASDToolUtil.h"
 
+#include "ASDCompression.h"
 #include "ASDUtils.h"
 
 #include "SODBFile.h"
@@ -48,6 +49,8 @@ struct FGenerateSODBArgs
 	bool bSplitSODB      = false;
 	bool bDirectWrite    = true;   // Direct SQLite write (default). D3D12 API path (-D3D12Write) is known-broken for graphics PSOs.
 	bool bValidatePSOs   = false;  // -ValidatePSOs: compile all collected PSOs via D3D12 debug device to validate streams
+	bool  bNoCompress         = false;  // -NoCompress: skip Kraken compression (local debug)
+	int32 CompressChunkSizeMB = ASDCore::DefaultCompressChunkSizeMB; // -CompressChunkSize=<MB>
 };
 
 //--------------------------------------------------------------------------------------------------
@@ -110,6 +113,9 @@ static void PrintGenerateSODBUsage()
 	UE_LOG(LogASDTool, Display, TEXT("    -SplitSODB: create separate SODB files per shader type (default: single file)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -ValidatePSOs: compile all collected PSOs via D3D12 debug device (detailed error messages)"));
 	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)"));
+	UE_LOG(LogASDTool, Display, TEXT("    -NoCompress: do not Kraken-compress the output SODB(s); compression is on by default and writes the compressed payload back to the .sodb file in place"));
+	UE_LOGF(LogASDTool, Display, "    -CompressChunkSize=<MB>: MinChunkSize forwarded to FOodleDataCompression::CompressParallel (default %d, range [%d, %d]). Bigger = better ratio + less parallelism.",
+		ASDCore::DefaultCompressChunkSizeMB, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
 	UE_LOG(LogASDTool, Display, TEXT("    -Help: print this help message"));
 }
 
@@ -123,6 +129,20 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 	OutArgs.bSplitSODB      = FParse::Param(CmdLine, TEXT("SplitSODB"));
 	OutArgs.bDirectWrite    = !FParse::Param(CmdLine, TEXT("D3D12Write"));
 	OutArgs.bValidatePSOs   = FParse::Param(CmdLine, TEXT("ValidatePSOs"));
+	OutArgs.bNoCompress     = FParse::Param(CmdLine, TEXT("NoCompress"));
+
+	FString ChunkSizeStr;
+	if (FParse::Value(CmdLine, TEXT("-CompressChunkSize="), ChunkSizeStr))
+	{
+		const int32 ChunkSize = FCString::Atoi(*ChunkSizeStr);
+		if (ChunkSize < ASDCore::MinCompressChunkSizeMB || ChunkSize > ASDCore::MaxCompressChunkSizeMB)
+		{
+			UE_LOGF(LogASDTool, Error, "-CompressChunkSize=%d is out of range [%d, %d] MB",
+				ChunkSize, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
+			return false;
+		}
+		OutArgs.CompressChunkSizeMB = ChunkSize;
+	}
 
 	FParse::Value(CmdLine, TEXT("-ShaderCodeDir="), OutArgs.ShaderCodeDir);
 	FParse::Value(CmdLine, TEXT("-ShkDir="),        OutArgs.ShkDir);
@@ -165,39 +185,41 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 
 //--------------------------------------------------------------------------------------------------
 // PrepareOutputDirectory
-// Deletes stale .sodb and .sodb.keys files from the output directory if -Clean was requested,
-// then creates the directory.
+// Deletes stale .sodb, .sodb.keys, and .sodb.compress.tmp files from the output directory if
+// -Clean was requested, then creates the directory. (.sodb.compress.tmp can be left behind by a
+// hard-killed prior run during the in-place compression step.)
 //--------------------------------------------------------------------------------------------------
 
 static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 {
 	if (Args.bCleanOutput)
 	{
-		TArray<FString> ExistingSODBs;
-		IFileManager::Get().FindFiles(ExistingSODBs, *Args.OutputDir, TEXT(".sodb"));
-		for (const FString& Existing : ExistingSODBs)
+		auto DeleteByExtension = [&](const TCHAR* Extension, const TCHAR* Label, int32& OutCount)
 		{
-			const FString SODBPath = Args.OutputDir / Existing;
-			if (!IFileManager::Get().Delete(*SODBPath))
+			TArray<FString> Existing;
+			IFileManager::Get().FindFiles(Existing, *Args.OutputDir, Extension);
+			OutCount = Existing.Num();
+			for (const FString& Name : Existing)
 			{
-				UE_LOGF(LogASDTool, Warning, "Failed to delete: %ls", *SODBPath);
+				const FString Path = Args.OutputDir / Name;
+				if (!IFileManager::Get().Delete(*Path))
+				{
+					UE_LOGF(LogASDTool, Warning, "Failed to delete %ls: %ls", Label, *Path);
+				}
 			}
-		}
+		};
 
-		TArray<FString> ExistingKeys;
-		IFileManager::Get().FindFiles(ExistingKeys, *Args.OutputDir, TEXT(".sodb.keys"));
-		for (const FString& Existing : ExistingKeys)
-		{
-			const FString KeysPath = Args.OutputDir / Existing;
-			if (!IFileManager::Get().Delete(*KeysPath))
-			{
-				UE_LOGF(LogASDTool, Warning, "Failed to delete: %ls", *KeysPath);
-			}
-		}
+		int32 NumSODBs = 0;
+		int32 NumKeys  = 0;
+		int32 NumTmps  = 0;
+		DeleteByExtension(TEXT(".sodb"),              TEXT(".sodb"),              NumSODBs);
+		DeleteByExtension(TEXT(".sodb.keys"),         TEXT(".sodb.keys"),         NumKeys);
+		DeleteByExtension(TEXT(".sodb.compress.tmp"), TEXT(".sodb.compress.tmp"), NumTmps);
 
-		if (ExistingSODBs.Num() > 0 || ExistingKeys.Num() > 0)
+		if (NumSODBs > 0 || NumKeys > 0 || NumTmps > 0)
 		{
-			UE_LOGF(LogASDTool, Display, "Cleaned %d existing .sodb file(s) (and %d .sodb.keys files).", ExistingSODBs.Num(), ExistingKeys.Num());
+			UE_LOGF(LogASDTool, Display, "Cleaned %d existing .sodb file(s), %d .sodb.keys file(s), %d stale tmp file(s).",
+				NumSODBs, NumKeys, NumTmps);
 		}
 	}
 
@@ -852,7 +874,8 @@ static void ValidateCollectedPSOs(const TMap<FString, TUniquePtr<FSODBGroup>>& G
 
 //--------------------------------------------------------------------------------------------------
 // WriteSODBFiles
-// Opens one ISODBFile writer per group and writes all FSODBEntry instances.
+// Opens one ISODBFile writer per group and writes all FSODBEntry instances. Compresses each
+// group's .sodb in place via Kraken-Optimal2 unless -NoCompress was passed. 
 // Default: direct SQLite write (FSqlSODBFile) -- correct and faster.
 // -D3D12Write: D3D12 API path (FD3D12SODBFile) -- known-broken for graphics PSOs
 //   (StorePipelineStateDesc writes corrupt SQL state data; to be investigated with MS).
@@ -881,6 +904,9 @@ static int32 WriteSODBFiles(
 			return 3;
 		}
 	}
+
+	TArray<FString> WrittenPaths;
+	WrittenPaths.Reserve(Groups.Num());
 
 	for (auto& Pair : Groups)
 	{
@@ -913,9 +939,33 @@ static int32 WriteSODBFiles(
 		}
 
 		Writer->Close();
+		WrittenPaths.Add(MoveTemp(SODBPath));
 	}
 
 	UE_LOGF(LogASDTool, Display, "  Write time: %.2f s", FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles));
+
+	// Compress each SODB in place. Done after the write loop closes all SQLite handles so the
+	// in-place rename can replace the file. -NoCompress opts out for local debug.
+	if (!Args.bNoCompress)
+	{
+		uint64 CompressStartCycles = FPlatformTime::Cycles64();
+		const int64 MinChunkSize = (int64)Args.CompressChunkSizeMB << 20;
+		for (const FString& SODBPath : WrittenPaths)
+		{
+			if (!ASDCore::CompressFileInPlace(SODBPath, ASDCore::SODBCompressedMagic, MinChunkSize))
+			{
+				UE_LOGF(LogASDTool, Error, "Failed to compress SODB: %ls", *SODBPath);
+				return 4;
+			}
+		}
+		UE_LOGF(LogASDTool, Display, "  Compress time: %.2f s",
+			FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - CompressStartCycles));
+	}
+	else
+	{
+		UE_LOGF(LogASDTool, Display, "  Compress: skipped (-NoCompress)");
+	}
+
 	return 0;
 }
 

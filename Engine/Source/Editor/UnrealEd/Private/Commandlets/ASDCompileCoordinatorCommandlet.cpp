@@ -12,6 +12,7 @@
 
 #if ENABLE_ASD_COMPILE_COORDINATOR_COMMANDLET
 #include "ASDCompileJobList.h"
+#include "ASDCompression.h"
 #include "DistributedBuildControllerInterface.h"
 #include "Features/IModularFeatures.h"
 #endif
@@ -162,6 +163,30 @@ int32 UASDCompileCoordinatorCommandlet::Main(const FString& Params)
 		return 0;
 	}
 
+	// -UseCompilerExeDirect bypasses ASDTool's on-the-fly decompress. D3D12StateObjectCompiler.exe
+	// reads SQLite directly and can't consume our compressed header, so decompress unique SODBs
+	// in place up front. Idempotent (no-op when already uncompressed).
+	if (bUseCompilerExeDirect)
+	{
+		TSet<FString> Decompressed;
+		for (const FASDCompileJobItem& Job : JobList.Jobs)
+		{
+			bool bAlreadySeen = false;
+			Decompressed.Add(Job.SODBPath, &bAlreadySeen);
+			if (bAlreadySeen)
+			{
+				continue;
+			}
+			if (!ASDCore::DecompressFileInPlace(Job.SODBPath, ASDCore::SODBCompressedMagic))
+			{
+				UE_LOG(LogASDCompileCoordinator, Error,
+					TEXT("Failed to decompress SODB in place for -UseCompilerExeDirect: %s"),
+					*Job.SODBPath);
+				return 1;
+			}
+		}
+	}
+
 	// Find a distributed build controller.
 	IDistributedBuildController* Controller = FindController();
 	if (!Controller)
@@ -250,10 +275,9 @@ int32 UASDCompileCoordinatorCommandlet::Main(const FString& Params)
 		FDistributedBuildTaskResult Result = Futures[Index].Get();
 		const FASDCompileJobItem& Job = JobList.Jobs[Index];
 
-		// Output may be raw .psdb (-NoCompress) or compressed .psdb.oodle. Either is success.
-		const bool bExitedCleanly  = Result.bCompleted && Result.ReturnCode == 0;
-		const FString CompressedPath = Job.OutputPath + TEXT(".oodle");
-		const bool bOutputExists   = FPaths::FileExists(Job.OutputPath) || FPaths::FileExists(CompressedPath);
+		// Output is always at Job.OutputPath -- compression is in place, no .oodle sibling.
+		const bool bExitedCleanly = Result.bCompleted && Result.ReturnCode == 0;
+		const bool bOutputExists  = FPaths::FileExists(Job.OutputPath);
 
 		if (bExitedCleanly && bOutputExists)
 		{

@@ -3,30 +3,31 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ASDCompression.h"
 
 namespace ASDCore
 {
 
 //--------------------------------------------------------------------------------------------------
-// ASD compile job list
+// ASD compile job list -- shared contract between setupcompilejobs (producer), the
+// ASDCompileCoordinator commandlet (distributed dispatch), and compilepsdbs (worker). Adding
+// fields here is the only edit needed for new args; workers don't need CLI plumbing.
 //
-// Shared contract between `ASDTool setupcompilejobs` (producer), the ASDCompileCoordinator
-// commandlet (dispatches each entry distributedly), and `ASDTool compilepsdbs` (worker, picks one
-// entry by -JobIndex). Adding/renaming fields here is the only edit required for new arguments;
-// workers don't need command-line plumbing for them. Bump ASDCompileJobListVersion when the JSON
-// shape changes incompatibly.
+// Reader treats missing fields as their C++ defaults, so additive changes are backward
+// compatible. Bump ASDCompileJobListVersion only on real incompatibilities (renames, removed
+// fields, semantic changes).
 //--------------------------------------------------------------------------------------------------
 
-/** Current on-disk schema version. Bump whenever the JSON shape changes incompatibly. */
 inline constexpr int32 ASDCompileJobListVersion = 1;
 
-/** Args shared by every job in the list. Application descriptor strings forwarded to the
- *  compiler at compile time. */
+/** Args shared by every job. CompressChunkSizeMB is the PSDB compression MinChunkSize in MB,
+ *  set once at setupcompilejobs time so workers compress uniformly. */
 struct FASDCompileJobCommon
 {
 	FString AppName;
 	FString ExeFilename;
 	FString EngineName;
+	int32   CompressChunkSizeMB = DefaultCompressChunkSizeMB;
 };
 
 /** A single PSDB compile job. OutputPath is the absolute path where the worker writes its PSDB. */
@@ -49,13 +50,8 @@ struct FASDCompileJobList
 	TArray<FASDCompileJobItem> Jobs;
 };
 
-/** Serialize a compile-job list to a JSON file.
- *  Returns true on success. On failure, populates OutError with a human-readable message. */
+/** Returns true on success. On failure, populates OutError. */
 ASDCORE_API bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& List, FString& OutError);
-
-/** Load and validate a compile-job list from a JSON file.
- *  Rejects lists with a different schema version than ASDCompileJobListVersion.
- *  Returns true on success. On failure, populates OutError with a human-readable message. */
 ASDCORE_API bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList, FString& OutError);
 
 } // namespace ASDCore

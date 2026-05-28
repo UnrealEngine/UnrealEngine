@@ -57,6 +57,14 @@ static bool CompileWithExe(
 
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Job.OutputPath), true);
 
+	// D3D12StateObjectCompiler.exe reads SQLite directly and can't consume our compressed header.
+	// Decompress on disk; idempotent (no-op when already uncompressed) so subsequent runs are free.
+	if (!ASDCore::DecompressFileInPlace(Job.SODBPath, ASDCore::SODBCompressedMagic))
+	{
+		UE_LOGF(LogASDTool, Error, "Failed to decompress SODB in place for EXE compile: %ls", *Job.SODBPath);
+		return false;
+	}
+
 	const FString Args = FString::Printf(
 		TEXT("compile \"%s\" \"%s\" --plugin \"%s\" --adapter-family \"%s\" --abi %llu --name \"%s\" --exe-filename \"%s\" --engine \"%s\""),
 		*Job.SODBPath, *Job.OutputPath, *Job.PluginDLL,
@@ -563,7 +571,8 @@ int32 CompilePSDBs()
 	bool bCompressSuccess = true;
 	if (bShouldCompress)
 	{
-		bCompressSuccess = ASDCore::CompressFile(Job.OutputPath, ASDCore::PSDBCompressedMagic);
+		const int64 MinChunkSize = (int64)Common.CompressChunkSizeMB << 20;
+		bCompressSuccess = ASDCore::CompressFileInPlace(Job.OutputPath, ASDCore::PSDBCompressedMagic, MinChunkSize);
 		if (!bCompressSuccess)
 		{
 			UE_LOGF(LogASDTool, Error, "Compression failed for: %ls", *Job.OutputPath);

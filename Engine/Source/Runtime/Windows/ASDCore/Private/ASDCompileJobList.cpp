@@ -2,6 +2,7 @@
 
 #include "ASDCompileJobList.h"
 
+#include "ASDCompression.h"  // MinCompressChunkSizeMB / MaxCompressChunkSizeMB
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonReader.h"
@@ -23,9 +24,10 @@ namespace JsonFields
 	static const TCHAR* Jobs    = TEXT("Jobs");
 
 	// Common
-	static const TCHAR* AppName     = TEXT("AppName");
-	static const TCHAR* ExeFilename = TEXT("ExeFilename");
-	static const TCHAR* EngineName  = TEXT("EngineName");
+	static const TCHAR* AppName              = TEXT("AppName");
+	static const TCHAR* ExeFilename          = TEXT("ExeFilename");
+	static const TCHAR* EngineName           = TEXT("EngineName");
+	static const TCHAR* CompressChunkSizeMB  = TEXT("CompressChunkSizeMB");
 
 	// Per job
 	static const TCHAR* AdapterFamily   = TEXT("AdapterFamily");
@@ -51,6 +53,7 @@ bool WriteASDCompileJobList(const FString& FilePath, const FASDCompileJobList& L
 	CommonObj->SetStringField(JsonFields::AppName,     List.Common.AppName);
 	CommonObj->SetStringField(JsonFields::ExeFilename, List.Common.ExeFilename);
 	CommonObj->SetStringField(JsonFields::EngineName,  List.Common.EngineName);
+	CommonObj->SetNumberField(JsonFields::CompressChunkSizeMB, List.Common.CompressChunkSizeMB);
 	Root->SetObjectField(JsonFields::Common, CommonObj);
 
 	TArray<TSharedPtr<FJsonValue>> JobsArray;
@@ -125,10 +128,11 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 		return false;
 	}
 	const int32 Version = static_cast<int32>(VersionField);
-	if (Version != ASDCompileJobListVersion)
+	// Accept v in [1, current]; missing newer fields fall through to C++ defaults below.
+	if (Version < 1 || Version > ASDCompileJobListVersion)
 	{
 		OutError = FString::Printf(
-			TEXT("Compile job list '%s' schema version %d is not supported (expected %d)"),
+			TEXT("Compile job list '%s' schema version %d is not supported (this build understands 1..%d)"),
 			*FilePath, Version, ASDCompileJobListVersion);
 		return false;
 	}
@@ -143,6 +147,23 @@ bool ReadASDCompileJobList(const FString& FilePath, FASDCompileJobList& OutList,
 	(*CommonObj)->TryGetStringField(JsonFields::AppName,     OutList.Common.AppName);
 	(*CommonObj)->TryGetStringField(JsonFields::ExeFilename, OutList.Common.ExeFilename);
 	(*CommonObj)->TryGetStringField(JsonFields::EngineName,  OutList.Common.EngineName);
+
+	// Missing field falls through to the C++ default in FASDCompileJobCommon.
+	double ChunkSizeField = 0.0;
+	if ((*CommonObj)->TryGetNumberField(JsonFields::CompressChunkSizeMB, ChunkSizeField))
+	{
+		if (!FMath::IsFinite(ChunkSizeField)
+			|| ChunkSizeField < (double)MinCompressChunkSizeMB
+			|| ChunkSizeField > (double)MaxCompressChunkSizeMB)
+		{
+			OutError = FString::Printf(
+				TEXT("Compile job list '%s': Common.%s (%.0f) is out of range [%d, %d] MB"),
+				*FilePath, JsonFields::CompressChunkSizeMB, ChunkSizeField,
+				MinCompressChunkSizeMB, MaxCompressChunkSizeMB);
+			return false;
+		}
+		OutList.Common.CompressChunkSizeMB = static_cast<int32>(ChunkSizeField);
+	}
 
 	// Embedded-quote check on Common fields. These are interpolated into quoted command-line
 	// arguments downstream; an embedded '"' would produce a malformed worker invocation.

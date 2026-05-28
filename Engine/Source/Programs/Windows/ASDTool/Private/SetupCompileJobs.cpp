@@ -4,6 +4,7 @@
 
 #include "ASDCompileJobList.h"
 #include "ASDCompileProfile.h"
+#include "ASDCompression.h"
 #include "ASDToolUtil.h"
 #include "ASDUtils.h"
 #include "CompileDiscovery.h"
@@ -35,6 +36,7 @@ struct FSetupArgs
 	FString ProfileName;            // -Profile=<name>
 	bool    bListOnly       = false;// -ListOnly             print discovery and exit
 	bool    bLocalAdapter   = false;// -LocalAdapter         restrict to installed GPU families
+	int32   CompressChunkSizeMB = ASDCore::DefaultCompressChunkSizeMB; // -CompressChunkSize=<MB>  forwarded into job-list Common
 };
 
 
@@ -347,6 +349,8 @@ static void PrintSetupUsage()
 	UE_LOGF(LogASDTool, Display, "    -JobListFile=<path>        Where to write the job list JSON (default: <OutputDir>/compile_job_list.json)");
 	UE_LOGF(LogASDTool, Display, "    -Engine=<string>           Engine name override (default: derived from current engine version, e.g. UnrealEngine5.9)");
 	UE_LOGF(LogASDTool, Display, "    -ListOnly                  Enumerate plugins and families, don't write a job list");
+	UE_LOGF(LogASDTool, Display, "    -CompressChunkSize=<MB>    PSDB MinChunkSize forwarded to compilepsdbs workers (default %d, range [%d, %d]); bigger = better ratio + less parallelism",
+		ASDCore::DefaultCompressChunkSizeMB, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
 	UE_LOGF(LogASDTool, Display, "    -Help                      Print this help message");
 }
 
@@ -377,6 +381,19 @@ static bool ParseSetupArgs(FSetupArgs& OutArgs)
 	if (FParse::Value(CmdLine, TEXT("-ABI="), ABIStr))
 	{
 		OutArgs.ABI = FCString::Strtoui64(*ABIStr, nullptr, 10);
+	}
+
+	FString ChunkSizeStr;
+	if (FParse::Value(CmdLine, TEXT("-CompressChunkSize="), ChunkSizeStr))
+	{
+		const int32 ChunkSize = FCString::Atoi(*ChunkSizeStr);
+		if (ChunkSize < ASDCore::MinCompressChunkSizeMB || ChunkSize > ASDCore::MaxCompressChunkSizeMB)
+		{
+			UE_LOGF(LogASDTool, Error, "-CompressChunkSize=%d is out of range [%d, %d] MB",
+				ChunkSize, ASDCore::MinCompressChunkSizeMB, ASDCore::MaxCompressChunkSizeMB);
+			return false;
+		}
+		OutArgs.CompressChunkSizeMB = ChunkSize;
 	}
 
 	if (OutArgs.bLocalAdapter && !OutArgs.AdapterFamily.IsEmpty())
@@ -561,10 +578,11 @@ int32 SetupCompileJobs()
 	}
 
 	ASDCore::FASDCompileJobList JobList;
-	JobList.Common.AppName     = Args.AppName;
-	JobList.Common.ExeFilename = Args.ExeFilename;
-	JobList.Common.EngineName  = Args.EngineName;
-	JobList.Jobs               = MoveTemp(Jobs);
+	JobList.Common.AppName             = Args.AppName;
+	JobList.Common.ExeFilename         = Args.ExeFilename;
+	JobList.Common.EngineName          = Args.EngineName;
+	JobList.Common.CompressChunkSizeMB = Args.CompressChunkSizeMB;
+	JobList.Jobs                       = MoveTemp(Jobs);
 
 	FString WriteError;
 	if (!ASDCore::WriteASDCompileJobList(JobListPath, JobList, WriteError))
