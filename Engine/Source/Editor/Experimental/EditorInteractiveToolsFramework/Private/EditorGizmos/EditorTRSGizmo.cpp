@@ -5652,7 +5652,35 @@ void UEditorTRSGizmo::SnapScaleDelta(FVector& InOutLocalScaleDelta, const EAxisL
 		{
 			check(!SnapResults.IsEmpty());
 
-			InOutLocalScaleDelta = SnapResults[0].Scale;
+			FVector SnappedScale = SnapResults[0].Scale;
+
+			// TODO 6.0
+			// ModifyScaleDeltaForScaleType() bases its percentage calculations off of a `1 + Delta` mechanism
+			// so that no movement == 1x 
+			// For unsnapped values and snapped values on a snap grid, this works well.
+			// For snapped values on a larger grid, this assumption breaks:
+			//	the intuitive result of a 2x snap grid is 1 -> 2 -> 4, not 1 -> 3 -> 5
+			// This block massages snapped values such that the 1 + Delta calculations result in the target value.
+			// This fix is _highly_ coupled to grid snapping.
+			// It was chosen as a solution-of-least-impact and should be reevaluated when there is a larger testing runway. 
+			if (!GEditor->UsePercentageBasedScaling() && GetScaleType() == EGizmoTransformScaleType::PercentageBased && GEditor->GetScaleGridSize() > 1.0f)
+			{
+				FVector AxisMultiplier = UE::Editor::GizmoMath::GetAxisMultiplier(GetInteractionAxisList());
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					if (AxisMultiplier[Index] < 1.0)
+					{
+						continue;
+					}
+						
+					if (FMath::Abs(SnappedScale[Index]) > 1.0)
+					{
+						SnappedScale[Index] -= 1.0;
+					}
+				}
+			}
+
+			InOutLocalScaleDelta = SnappedScale;
 		}
 	}
 }
