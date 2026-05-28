@@ -127,6 +127,21 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool UndoTransaction(bool bCanRedo = false);
+
+	/*
+	 * Returns the number of entries currently undoable on the global undo stack
+	 * (queue length minus undo count, i.e. entries above the redo split).
+	 *
+	 * Snapshotting this around a BeginTransaction / EndTransaction pair lets
+	 * a caller tell whether the pair actually committed a record: a transient
+	 * transaction (no UObject changes) is silently dropped by UTransBuffer::End,
+	 * leaving the count unchanged.
+	 *
+	 * @return The active undo count, or 0 when there is no editor transaction
+	 *         buffer available (e.g. no GEditor).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API int32 GetActiveUndoCount();
 };
 
 #undef UE_API
