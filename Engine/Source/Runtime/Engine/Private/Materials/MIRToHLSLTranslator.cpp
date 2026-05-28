@@ -2955,7 +2955,6 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 	// material properties
 	{
 		#define SET_PARAM_RETURN_FLOAT(ParamName, Value) OutParameters.Add(TEXT(ParamName), FString::Printf(TEXT(TAB "return %.5f"), Value))
-		SET_PARAM_RETURN_FLOAT("get_material_emissive_for_cs", 0.f);
 		SET_PARAM_RETURN_FLOAT("get_material_translucency_directional_lighting_intensity", Material->GetTranslucencyDirectionalLightingIntensity());
 		SET_PARAM_RETURN_FLOAT("get_material_translucent_shadow_density_scale", Material->GetTranslucentShadowDensityScale());
 		SET_PARAM_RETURN_FLOAT("get_material_translucent_self_shadow_density_scale", Material->GetTranslucentSelfShadowDensityScale());
@@ -2963,6 +2962,11 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 		SET_PARAM_RETURN_FLOAT("get_material_translucent_self_shadow_second_opacity", Material->GetTranslucentSelfShadowSecondOpacity());
 		SET_PARAM_RETURN_FLOAT("get_material_translucent_backscattering_exponent", Material->GetTranslucentBackscatteringExponent());
 		SET_PARAM_RETURN_FLOAT("get_material_opacity_mask_clip_value", Material->GetOpacityMaskClipValue());
+
+		// USE_FORCE_TEXTURE_MIP forces explicit mip texture fetches in the compute pass, so we do not need a derivative free variation.
+		// The legacy translator does generate one but this is likely historical.
+		// TODO: Validate that the legacy can also take this simpler path and if so remove get_material_emissive_for_cs entirely, replacing with an inline call to GetMaterialEmissive().
+		OutParameters.Add(TEXT("get_material_emissive_for_cs"), TEXT(TAB "return GetMaterialEmissive(PixelMaterialInputs)"));
 
 		FLinearColor Extinction = Material->GetTranslucentMultipleScatteringExtinction();
 		OutParameters.Add(TEXT("get_material_translucent_multiple_scattering_extinction"), FString::Printf(TEXT(TAB "return MaterialFloat3(%.5f, %.5f, %.5f)"), Extinction.R, Extinction.G, Extinction.B));

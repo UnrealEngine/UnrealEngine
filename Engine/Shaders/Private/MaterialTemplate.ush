@@ -3718,7 +3718,7 @@ half3 GetMaterialEmissive(FPixelMaterialInputs PixelMaterialInputs)
 	return EmissiveColor;
 }
 
-half3 GetMaterialEmissiveForCS(FMaterialPixelParameters Parameters)
+half3 GetMaterialEmissiveForCS(FMaterialPixelParameters Parameters, FPixelMaterialInputs PixelMaterialInputs)
 {
 SHADER_PUSH_WARNINGS_STATE
 SHADER_DISABLE_WARNINGS
