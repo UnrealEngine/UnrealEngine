@@ -176,8 +176,13 @@ int32 TryGetLineNo(const FResult& Result)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static constexpr float InverseKB = 1.f / 1024.f;
+static constexpr float InverseMB = 1.f / (1024.f * 1024.f);
+
 static int32 BytesToApproxMB(uint64 Bytes) { return int32(Bytes >> 20); }
 static int32 BytesToApproxKB(uint64 Bytes) { return int32(Bytes >> 10); }
+static float BytesToKB(uint64 Bytes) { return (float)Bytes * InverseKB; }
+static float BytesToMB(uint64 Bytes) { return (float)Bytes * InverseMB; }
 
 /**
  * Code taken from SummarizeTraceCommandlet.cpp pending discussion on moving it
@@ -356,6 +361,13 @@ private:
 	TMap<FString, double> RealTotals;
 
 } static GDeltaTracking;
+
+// delta tracking for per-frame csv tracking
+static FDeltaTracking GCsvDeltaTracking;
+
+#define CSV_TRACK_COUNTER_DELTA(Counter) GCsvDeltaTracking.Get(TEXTVIEW(#Counter), Counter.Get())
+#define CSV_TRACK_DELTA(Value) GCsvDeltaTracking.Get(TEXTVIEW(#Value), Value)
+#define CSV_TRACK_COUNTER_DELTA_INT(Counter) int32(CSV_TRACK_COUNTER_DELTA(Counter))
 
 class FDiskWriteRate
 {
@@ -600,22 +612,22 @@ CSV_DEFINE_STAT(Iax, InstallerAvgCacheHitPct);
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCachePurgeCount) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDefragCount) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteCount) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteMiB) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheWriteKB) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheDecodeErrorCount) \
-	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadMiB) \
+	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadKB) \
 	CSV_DEFINE_STAT(Iax, CasType##_InstallCacheReadCount)
 
 ON_DEMAND_INSTALL_CAS_TYPE_LIST(DEFINE_CAS_STATS_FOR_CSV)
 #undef DEFINE_CAS_STATS_FOR_CSV
 
 CSV_DEFINE_STAT(Iax, StreamingCacheWriteCount);
-CSV_DEFINE_STAT(Iax, StreamingCacheWriteMiB);
+CSV_DEFINE_STAT(Iax, StreamingCacheWriteKB);
 CSV_DEFINE_STAT(Iax, StreamingCacheDecodeErrorCount);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadDiskKB);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadMemoryKB);
+CSV_DEFINE_STAT(Iax, StreamingCacheReadKB);
 
 CSV_DEFINE_STAT(Iax, DiskWriteRateMBps);
-CSV_DEFINE_STAT(Iax, StreamingCacheReadDiskMiB);
-CSV_DEFINE_STAT(Iax, StreamingCacheReadMemoryMiB);
-CSV_DEFINE_STAT(Iax, StreamingCacheReadMiB);
 
 ////////////////////////////////////////////////////////////////////////////////
 struct FHttpCounters
@@ -887,12 +899,12 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 
 	// Streaming cache stats
 	{
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteCount, int32(GCacheWriteCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteMiB, BytesToApproxMB(GCacheWrittenBytes.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheDecodeErrorCount, int32(GCacheDecodeErrorCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadMiB, BytesToApproxMB(GCacheReadBytes.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadMemoryMiB, BytesToApproxMB(GCacheReadMemory.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadDiskMiB, BytesToApproxMB(GCacheReadDisk.Get()), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteCount, CSV_TRACK_COUNTER_DELTA_INT(GCacheWriteCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheWriteKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheWrittenBytes)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheDecodeErrorCount, CSV_TRACK_COUNTER_DELTA_INT(GCacheDecodeErrorCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheReadBytes)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadMemoryKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheReadMemory)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(StreamingCacheReadDiskKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(GCacheReadDisk)), ECsvCustomStatOp::Set);
 	}
 
 	// Install cache stats
@@ -902,13 +914,13 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 				FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(EOnDemandInstallCasType::InCasType); \
 				if (InstallCacheCounters.CasType == EOnDemandInstallCasType::InCasType) /* If a CAS type is not enabled, if will fall back to EOnDemandInstallCasType::General*/ \
 				{ \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCachePurgeCount, int32(InstallCacheCounters.PurgeCount.Get()), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDefragCount, int32(InstallCacheCounters.DefragCount.Get()), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteCount, int32(InstallCacheCounters.FlushCount.Get()), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteMiB, BytesToApproxMB(InstallCacheCounters.FlushedBytes.Get()), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, int32(InstallCacheCounters.ReadDecodeErrorCount.Get()), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadMiB, BytesToApproxMB(InstallCacheCounters.ReadBytes.Get()), ECsvCustomStatOp::Set) \
-					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadCount, int32(InstallCacheCounters.ReadCount.Get()), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCachePurgeCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.PurgeCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDefragCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.DefragCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.FlushCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheWriteKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.FlushedBytes)), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheDecodeErrorCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadDecodeErrorCount), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadKB, BytesToKB(CSV_TRACK_COUNTER_DELTA(InstallCacheCounters.ReadBytes)), ECsvCustomStatOp::Set) \
+					CSV_CUSTOM_STAT_DEFINED(InCasType##_InstallCacheReadCount, CSV_TRACK_COUNTER_DELTA_INT(InstallCacheCounters.ReadCount), ECsvCustomStatOp::Set) \
 				} \
 			}
 
@@ -919,26 +931,24 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 	// Installer stats
 	{
 		const int64 InstallCount		= InstallerCounters.InstallCount.Get();
-		const int64 InflightCount		= InstallerCounters.InflightCount.Get();
-		const int64 DownloadedBytes		= InstallerCounters.DownloadedBytes.Get();
 		const uint64 DurationTotalMs	= InstallerCounters.DurationTotalMs;
 		const double DurationAvgMs		= InstallCount > 0 ? double(DurationTotalMs) / double(InstallCount) : 0;
 		const int64 CacheHitTotalPct 	= InstallerCounters.CacheHitTotalPct;
 		const double CacheHitAvgPct		= InstallCount > 0 ? double(CacheHitTotalPct) / double(InstallCount) : 0;
-		CSV_CUSTOM_STAT_DEFINED(InstallerInstallCount, int32(InstallCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallerInflightCount, int32(InflightCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallerDownloadedMiB, BytesToApproxMB(DownloadedBytes), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(InstallerDurationAvgMs, int32(FMath::RoundToInt64(DurationAvgMs)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerInstallCount, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.InstallCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerInflightCount, CSV_TRACK_COUNTER_DELTA_INT(InstallerCounters.InflightCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerDownloadedMiB, BytesToMB(CSV_TRACK_COUNTER_DELTA(InstallerCounters.DownloadedBytes)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(InstallerDurationAvgMs, GCsvDeltaTracking.Get(TEXTVIEW("InstallerDurationAvgMs"), DurationAvgMs), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(InstallerAvgCacheHitPct, int32(FMath::RoundToInt64(CacheHitAvgPct)), ECsvCustomStatOp::Set);
 	}
 
 	// HTTP stats
 	{
-		CSV_CUSTOM_STAT_DEFINED(HttpGetCount, int32(HttpCounters.GetCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(HttpGetMiB, BytesToApproxMB(HttpCounters.GetBytes.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(HttpRetryCount, int32(HttpCounters.RetryCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(HttpErrorCount, int32(HttpCounters.ErrorCount.Get()), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, int32(HttpCounters.DurationAvgMs.Get()), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(HttpGetCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(HttpGetMiB, BytesToMB(CSV_TRACK_COUNTER_DELTA(HttpCounters.GetBytes)), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(HttpRetryCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.RetryCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(HttpErrorCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.ErrorCount), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.DurationAvgMs), ECsvCustomStatOp::Set);
 	}
 }
 
