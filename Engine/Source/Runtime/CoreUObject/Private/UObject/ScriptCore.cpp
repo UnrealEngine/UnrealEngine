@@ -387,6 +387,10 @@ bool FBlueprintContextTracker::RecordAccessViolation(const UObject* Object)
 	return true;
 }
 
+#endif // DO_BLUEPRINT_GUARD
+
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
+
 // This is meant to be called from the immediate mode, and for confusing reasons the optimized code isn't always safe in that case
 UE_DISABLE_OPTIMIZATION_SHIP
 
@@ -426,7 +430,7 @@ void PrintScriptCallStackImpl()
 
 	ScriptStack << MoveTemp(VerseVMStack);
 #endif
-
+#if DO_BLUEPRINT_GUARD
 	if (const FBlueprintContextTracker* BlueprintExceptionTracker = FBlueprintContextTracker::TryGet())
 	{
 		TArrayView<const FFrame* const> RawStack = BlueprintExceptionTracker->GetCurrentScriptStack();
@@ -438,6 +442,7 @@ void PrintScriptCallStackImpl()
 			ScriptStack << TEXT("\n");
 		}
 	}
+#endif
 
 	if (ScriptStack.Len() > 0)
 	{
@@ -449,7 +454,7 @@ UE_ENABLE_OPTIMIZATION_SHIP
 
 extern CORE_API void (*GPrintScriptCallStackFn)();
 
-#endif // DO_BLUEPRINT_GUARD
+#endif // UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 
 //////////////////////////////////////////////////////////////////////////
 // FEditorScriptExecutionGuard
@@ -660,7 +665,7 @@ void FFrame::GetStackDescription(FStringBuilderBase& StringBuilder) const
 	StringBuilder << TEXT(".") << Node->GetName();
 }
 
-#if DO_BLUEPRINT_GUARD
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 void FFrame::InitPrintScriptCallstack()
 {
 	GPrintScriptCallStackFn = &PrintScriptCallStackImpl;

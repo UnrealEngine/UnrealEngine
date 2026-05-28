@@ -19,6 +19,10 @@ DECLARE_LOG_CATEGORY_EXTERN(LogScriptFrame, Warning, All);
 #define UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM 0
 #endif 
 
+#ifndef UE_ENABLE_PRINT_SCRIPT_CALLSTACK
+#define UE_ENABLE_PRINT_SCRIPT_CALLSTACK (DO_BLUEPRINT_GUARD || WITH_VERSE_VM)
+#endif
+
 #if UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM
 FORCEINLINE void* UeVstackAllocHelper(FVirtualStackAllocator* Allocator, size_t Size, size_t Align)
 {
@@ -288,7 +292,7 @@ public:
 	**/
 	COREUOBJECT_API void GetStackDescription(FStringBuilderBase& StringBuilder) const;
 
-#if DO_BLUEPRINT_GUARD
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 	static void InitPrintScriptCallstack();
 #endif
 

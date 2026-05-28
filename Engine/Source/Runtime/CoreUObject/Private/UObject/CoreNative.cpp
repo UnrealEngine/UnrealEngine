@@ -88,7 +88,7 @@ public:
 		// Make sure that additional content mount points can be registered after CoreUObject loads
 		FPackageName::OnCoreUObjectInitialized();
 
-#if DO_BLUEPRINT_GUARD
+#if UE_ENABLE_PRINT_SCRIPT_CALLSTACK
 		FFrame::InitPrintScriptCallstack();
 #endif
 	}
