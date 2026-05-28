@@ -502,6 +502,7 @@ namespace UE::MetaHuman
 		bInputsOk &= SetMaterialInput(SkinTGI, TEXT("Face Material sRGB"), FaceMaterial.Get());
 		bInputsOk &= SetMaterialInput(SkinTGI, TEXT("Face Material"), FaceMaterial.Get());
 		bInputsOk &= SetMaterialInput(SkinTGI, TEXT("Body Material sRGB"), BodyMaterial.Get());
+		bInputsOk &= SetMaterialInput(SkinTGI, TEXT("Body Material"), BodyMaterial.Get());
 
 		// Set Eye Material Input
 		bInputsOk &= SetMaterialInput(EyesTGI, TEXT("Material"), EyeMaterial.Get());
