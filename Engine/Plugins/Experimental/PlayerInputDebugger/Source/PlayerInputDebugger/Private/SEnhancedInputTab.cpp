@@ -1103,7 +1103,7 @@ void SEnhancedInputTab::RebuildDisplayItems()
 			TArray<TSharedPtr<FEnhancedInputDisplayItem>> ContextRows;
 			for (const FEnhancedActionKeyMapping& Mapping : IMC->GetMappings())
 			{
-				if (!Mapping.Action || Mapping.bShouldBeIgnored)
+				if (!Mapping.Action)
 				{
 					continue;
 				}

@@ -144,6 +144,32 @@ public:
 	 * which may be useful for systems which want to query specific data about the current trigger states of specific mappings.
 	 */
 	UE_API TConstArrayView<const FEnhancedActionKeyMapping> GetEnhancedActionMappingsView() const;
+
+	/**
+	 * Returns true if the given key is currently marked as ignored. Any mapping using this key
+	 * will be skipped in PrepareInputDelegatesForEvaluation until the key is physically released
+	 * and re-pressed (which removes it from the ignored set).
+	 */
+	UE_API bool IsKeyIgnored(const FKey& Key) const;
+
+	/**
+	 * Mark a key as ignored. Mappings for this key will be skipped on subsequent evaluations
+	 * until either the key is released (InputKey IE_Released) or PrepareInputDelegatesForEvaluation
+	 * observes the key is no longer held — both clear the ignored entry.
+	 *
+	 * This is typically driven internally by FlushPressedKeys and the mapping rebuild path; exposed
+	 * publicly so game code can suppress a specific key (for example, after a UI takeover that
+	 * should not honor whatever is currently being held).
+	 */
+	UE_API void AddIgnoredKey(const FKey& Key);
+
+	/**
+	 * Remove the ignored marker for a key. Mappings will resume processing this key on the next
+	 * evaluation. No-op if the key was not in the ignored set.
+	 *
+	 * @return true if the key was in the ignored set and was removed; false if it was not present.
+	 */
+	UE_API bool RemoveIgnoredKey(const FKey& Key);
 	
 protected:
 
@@ -252,6 +278,20 @@ private:
 	UPROPERTY(Transient)
 	TArray<FEnhancedActionKeyMapping> EnhancedActionMappings;
 
+protected:
+
+	/**
+	 * Source of truth for keys that should currently be ignored by Enhanced Input. Any mapping
+	 * whose Key appears in this set is skipped during evaluation, until the key is released or
+	 * the entry is otherwise cleared. Persistent across mapping rebuilds — the ignored state of
+	 * a key is independent of which mappings happen to be registered at any given moment.
+	 *
+	 * Access via IsKeyIgnored / AddIgnoredKey / RemoveIgnoredKey. Replaces the per-mapping
+	 * FEnhancedActionKeyMapping::bShouldBeIgnored field, which is now deprecated.
+	 */
+	TSet<FKey> KeysWithIgnoredMappings;
+
+private:
 	/**
 	 * The current input mode that is active on this player. If Input Mapping contexts have requirements
 	 * which this container does not meet, then their mappings will not be applied.

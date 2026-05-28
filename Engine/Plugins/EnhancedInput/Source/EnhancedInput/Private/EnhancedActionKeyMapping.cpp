@@ -38,12 +38,14 @@ UPlayerMappableKeySettings* FEnhancedActionKeyMapping::GetPlayerMappableKeySetti
 	return nullptr;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FEnhancedActionKeyMapping::FEnhancedActionKeyMapping(const UInputAction* InAction /*= nullptr*/, const FKey InKey /*= EKeys::Invalid*/)
 	: Action(InAction)
 	, Key(InKey)
 	, bShouldBeIgnored(false)
 	, bHasAlwaysTickTrigger(false)
 {}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FName FEnhancedActionKeyMapping::GetMappingName() const
 {

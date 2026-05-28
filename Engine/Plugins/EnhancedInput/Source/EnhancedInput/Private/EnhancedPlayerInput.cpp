@@ -308,19 +308,15 @@ bool UEnhancedPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 	}
 	else if (Params.Event == IE_Released && UE::Input::bIgnoreHeldDigitalActionKeysOnFlush)
 	{
-		// Clear bShouldBeIgnored as soon as the release event arrives instead of waiting one full
-		// tick (the lifecycle check at the top of EvaluateInputDelegates only clears it after the
-		// next tick observes bDown=false && bWasJustFlushed=false). That one-tick lag is the window
-		// where a fast re-press lands in the "ignored" state and is silently consumed — the
-		// "must press twice to toggle" symptom users see when a UI mapping rebuild flushes the key
-		// during the same press that opened the UI.
-		for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
+		// Clear the ignored marker as soon as the release event arrives instead of waiting one full
+		// tick (the lifecycle check inside PrepareInputDelegatesForEvaluation only clears the entry
+		// after the next tick observes bDown=false && bWasJustFlushed=false). That one-tick lag is
+		// the window where a fast re-press lands in the "ignored" state and is silently consumed —
+		// the "must press twice to toggle" symptom users see when a UI mapping rebuild flushes the
+		// key during the same press that opened the UI.
+		if (RemoveIgnoredKey(Params.Key))
 		{
-			if (Mapping.bShouldBeIgnored && Mapping.Key == Params.Key)
-			{
-				Mapping.bShouldBeIgnored = false;
-				UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Mapping.Key.ToString());
-			}
+			UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Params.Key.ToString());
 		}
 	}
 
@@ -365,6 +361,21 @@ FString UEnhancedPlayerInput::GetUserSettingsSaveFileName() const
 TConstArrayView<const FEnhancedActionKeyMapping> UEnhancedPlayerInput::GetEnhancedActionMappingsView() const
 {
 	return { EnhancedActionMappings };
+}
+
+bool UEnhancedPlayerInput::IsKeyIgnored(const FKey& Key) const
+{
+	return KeysWithIgnoredMappings.Contains(Key);
+}
+
+void UEnhancedPlayerInput::AddIgnoredKey(const FKey& Key)
+{
+	KeysWithIgnoredMappings.Add(Key);
+}
+
+bool UEnhancedPlayerInput::RemoveIgnoredKey(const FKey& Key)
+{
+	return KeysWithIgnoredMappings.Remove(Key) > 0;
 }
 
 void UEnhancedPlayerInput::SetCurrentInputMode(const FGameplayTagContainer& NewMode)
@@ -574,16 +585,16 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		// Should this key be ignored because it was down during a context switch or flush?
 		// If so, check if it is back up, otherwise ignore it.
 		// bWasJustFlushed bridges the one-tick gap between a flush and the next OS event
-		// restoring bDown, preventing premature clearing of the ignore flag.
-		if(Mapping.bShouldBeIgnored && KeyState)
+		// restoring bDown, preventing premature clearing of the ignore state.
+		if (KeyState && KeysWithIgnoredMappings.Contains(Mapping.Key))
 		{
-			if(KeyState->bDown || KeyState->bWasJustFlushed)
+			if (KeyState->bDown || KeyState->bWasJustFlushed)
 			{
 				continue;
 			}
 			else
 			{
-				Mapping.bShouldBeIgnored = false;
+				KeysWithIgnoredMappings.Remove(Mapping.Key);
 				UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Mapping.Key.ToString());
 			}
 		}
@@ -1053,7 +1064,7 @@ void UEnhancedPlayerInput::FlushPressedKeys()
 						continue;
 					}
 
-					Mapping.bShouldBeIgnored = true;
+					KeysWithIgnoredMappings.Add(Mapping.Key);
 					UE_LOGF(LogEnhancedInput, Verbose, "Key %ls mapped to Input Action %ls will be ignored until released", *Mapping.Key.ToString(), *GetNameSafe(Mapping.Action));
 				}
 			}
@@ -1105,6 +1116,10 @@ void UEnhancedPlayerInput::ClearAllMappings()
 {
 	EnhancedActionMappings.Reset();
 	EnhancedKeyBinds.Reset();
+	// Intentionally do NOT reset KeysWithIgnoredMappings — the ignored state of a key reflects
+	// whether the player has released-and-re-pressed since the last flush. It is decoupled from
+	// the mapping array and must survive rebuilds; otherwise rebuilding mid-press would forget
+	// the ignored state and let suppressed events leak through.
 
 	bKeyMapsBuilt = false;
 }

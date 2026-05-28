@@ -41,8 +41,16 @@ struct FEnhancedActionKeyMapping
 	
 	GENERATED_BODY()
 
-	UE_API FEnhancedActionKeyMapping(const UInputAction* InAction = nullptr, const FKey InKey = EKeys::Invalid);
-	
+
+	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FEnhancedActionKeyMapping(const UInputAction* InAction = nullptr, const FKey InKey = EKeys::Invalid);
+	~FEnhancedActionKeyMapping() = default;
+	FEnhancedActionKeyMapping(const FEnhancedActionKeyMapping&) = default;
+	FEnhancedActionKeyMapping(FEnhancedActionKeyMapping&&) = default;
+	FEnhancedActionKeyMapping& operator=(const FEnhancedActionKeyMapping&) = default;
+	FEnhancedActionKeyMapping& operator=(FEnhancedActionKeyMapping&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/**
 	* Returns the Player Mappable Key Settings owned by the Action Key Mapping or by the referenced Input Action, or nothing based of the Setting Behavior.
 	*/
@@ -100,10 +108,16 @@ struct FEnhancedActionKeyMapping
 	/**
 	 * If true, then this Key Mapping should be ignored. This is set to true if the key is down
 	 * during a rebuild of it's owning PlayerInput ControlMappings.
-	 * 
+	 *
 	 * @see IEnhancedInputSubsystemInterface::RebuildControlMappings
+	 *
+	 * @deprecated The "should be ignored" state is now tracked per-key on UEnhancedPlayerInput via
+	 *             UEnhancedPlayerInput::IsKeyIgnored / AddIgnoredKey / RemoveIgnoredKey, so that
+	 *             release/clear paths do not need to iterate the full action mapping array. This
+	 *             field is no longer read or written by Enhanced Input and is retained only for
+	 *             binary compatibility.
 	 */
-	UPROPERTY(Transient)
+	UE_DEPRECATED(5.9, "Use UEnhancedPlayerInput::IsKeyIgnored / AddIgnoredKey / RemoveIgnoredKey instead.")
 	uint8 bShouldBeIgnored : 1;
 
 	/**

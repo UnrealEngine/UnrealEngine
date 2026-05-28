@@ -1178,7 +1178,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 					const FKeyState* KeyState = PlayerInput->GetKeyState(Mapping.Key);
 					if (KeyState && KeyState->bDown)
 					{
-						Mapping.bShouldBeIgnored = true;
+						PlayerInput->AddIgnoredKey(Mapping.Key);
 					}
 				}
 			}
