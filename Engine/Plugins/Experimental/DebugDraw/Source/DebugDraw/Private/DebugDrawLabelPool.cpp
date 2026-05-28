@@ -7,6 +7,7 @@
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "DebugDraw.h"
+#include "DebugDrawCVarNames.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/UnrealMathUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -84,30 +85,30 @@ namespace Private
 	// Per-frame slot reservation cap. Initial value comes from this CVar at module init; auto-grows on overflow up to MaxPoolSize.
 	int32 GMaxLabelSlots = GDefaultMaxLabelSlots;
 	FAutoConsoleVariableRef CVarMaxLabelSlots(
-		TEXT("vislog.LabelPool.MaxSlots"),
+		UE::DebugDraw::CVarNames::LabelMaxSlots,
 		GMaxLabelSlots,
 		TEXT("Per-frame slot reservation cap for the DebugDraw label pool.\n")
-		TEXT("Bounds the worst-case allocation; the actual rendered count is separately capped by vislog.MaxLabelsPerFrame after culling.\n")
+		TEXT("Bounds the worst-case allocation; the actual rendered count is separately capped by UE.DebugDraw.Label.MaxPerFrame after culling.\n")
 		TEXT("Auto-grows on overflow up to the [64, 256K] clamp; resize takes effect at the next frame boundary."),
 		ECVF_Default);
 
 	int32 GLogStats = 0;
 	FAutoConsoleVariableRef CVarLogStats(
-		TEXT("vislog.LabelPool.LogStats"),
+		UE::DebugDraw::CVarNames::LabelLogStats,
 		GLogStats,
 		TEXT("If non-zero, log peak per-frame label demand + kept count + overflow status on each EndFrameSnapshot.\n")
-		TEXT("Use to size vislog.LabelPool.MaxSlots / vislog.MaxLabelsPerFrame from real workloads."),
+		TEXT("Use to size UE.DebugDraw.Label.MaxSlots / UE.DebugDraw.Label.MaxPerFrame from real workloads."),
 		ECVF_Default);
 
-	// Top-N keep-nearest cap applied at EndFrameSnapshot. Distinct from vislog.LabelPool.MaxSlots (per-frame reservation cap).
+	// Top-N keep-nearest cap applied at EndFrameSnapshot. Distinct from UE.DebugDraw.Label.MaxSlots (per-frame reservation cap).
 	int32 GMaxLabelsPerFrame = 256;
 	FAutoConsoleVariableRef CVarMaxLabelsPerFrame(
-		TEXT("vislog.MaxLabelsPerFrame"),
+		UE::DebugDraw::CVarNames::LabelMaxPerFrame,
 		GMaxLabelsPerFrame,
 		TEXT("Max number of debug-draw labels kept after the top-N keep-nearest cull; 0 disables (keep all)."),
 		ECVF_Default);
 
-	// Soft minimum so vislog.LabelPool.MaxSlots=0 does not disable labels entirely.
+	// Soft minimum so UE.DebugDraw.Label.MaxSlots=0 does not disable labels entirely.
 	constexpr int32 MinPoolSize = 64;
 
 	// Upper bound on auto-grow. Worst-case Storage residency at full clamp ~ 136 MB (256K * ~544 B per entry; TCHAR is 2 B on all UE platforms).
@@ -115,15 +116,15 @@ namespace Private
 
 	FLabelPool GLabelPool;
 
-	// Soft dependency on an externally-registered "vislog.LabelsEnabled" CVar. Defaults to enabled when the CVar is absent.
-	// Cached via static on first call: the CVar may live in another module that loads later than this one,
-	// or may never load in some configurations - the pointer can stay null indefinitely without affecting correctness.
-	// TODO: remove this cross-module lookup during the engine-module migration; gate label drain at the caller instead.
-	int32 IsLabelsEnabledOrDefault()
-	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(UE::Debug::CVars::LabelsEnabledName);
-		return CVar != nullptr ? CVar->GetInt() : 1;
-	}
+	// Primary switch consulted at FLabelPool::DrainLabelPool_OnEndFrame; VLog replay (FVisualLogEntryRenderer::EmitLabel + AVisualLoggerRenderingActorBase::GetDebugShapes) also early-outs on this flag.
+	int32 GLabelsEnabled = 1;
+	FAutoConsoleVariableRef CVarLabelsEnabled(
+		UE::DebugDraw::CVarNames::LabelEnabled,
+		GLabelsEnabled,
+		TEXT("Primary switch for debug shape labels.\n")
+		TEXT("  0 = skip every DebugDraw label submission and short-circuit the pool drain (zero cost end-to-end).\n")
+		TEXT("  1 = emit labels (default)."),
+		ECVF_Default);
 } // namespace Private
 
 void EnqueueLabel(const FVector& WorldLocation, const FColor& Color, const FStringView Description, const EFrustumCullPolicy FrustumCullPolicy)
@@ -351,7 +352,7 @@ void DrainLabelPool_OnEndFrame()
 
 	FLabelPool& Pool = GLabelPool;
 
-	if (IsLabelsEnabledOrDefault() == 0)
+	if (GLabelsEnabled == 0)
 	{
 		Pool.Reset();
 		return;
@@ -373,7 +374,7 @@ void DrainLabelPool_OnEndFrame()
 		const int32 GrownTo = Pool.AutoGrowIfNeeded(Pool.GetLastFrameDemand());
 		if (GrownTo > 0)
 		{
-			UE_LOGF(LogVisual, Warning, "DebugDraw label pool auto-grew %d -> %d (demand %d). Persist via vislog.LabelPool.MaxSlots in DefaultEngine.ini to skip startup growth.",
+			UE_LOGF(LogVisual, Warning, "DebugDraw label pool auto-grew %d -> %d (demand %d). Persist via UE.DebugDraw.Label.MaxSlots in DefaultEngine.ini to skip startup growth.",
 				PriorCapacity, GrownTo, Pool.GetLastFrameDemand());
 		}
 		else if (!bWasOverflowingAtClamp)

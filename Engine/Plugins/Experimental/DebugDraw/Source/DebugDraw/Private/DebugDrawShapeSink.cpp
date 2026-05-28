@@ -134,7 +134,7 @@ namespace UE::DebugDraw::Private
 
 		virtual void DrawLabel(const FVector& WorldLocation, const FStringView Description, const FColor& Color, const bool bSkipFrustumCull) override
 		{
-			// Route every label through the DebugDraw label pool so the top-N keep-nearest cull (vislog.MaxLabelsPerFrame) applies uniformly to every Shape-sink caller.
+			// Route every label through the DebugDraw label pool so the top-N keep-nearest cull (UE.DebugDraw.Label.MaxPerFrame) applies uniformly to every Shape-sink caller.
 			// The pool drains via UE::DebugDraw::Text at EDepthTest::AlwaysOnTop in OnEndFrame.
 			// Labels share the live-label AOT convention with DrawDebug helpers and FVisualLogger immediate-render.
 			const EFrustumCullPolicy Policy = bSkipFrustumCull

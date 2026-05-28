@@ -157,14 +157,14 @@ namespace UE::DebugDraw::Private
 		TEXT("Use to suppress noisy labels without disabling the rest of the debug pipeline."),
 		ECVF_Default);
 
-	// Optional distance sanity-guard. Disabled by default; the keep-nearest budget (vislog.MaxLabelsPerFrame) is
+	// Optional distance sanity-guard. Disabled by default; the keep-nearest budget (UE.DebugDraw.Label.MaxPerFrame) is
 	// the primary cap.
 	static float GTextMaxDistance = 0.0f;
 	static FAutoConsoleVariableRef CVarTextMaxDistance(
 		CVarNames::TextMaxDistance,
 		GTextMaxDistance,
 		TEXT("Optional sanity ceiling (UE cm) on world distance from the primary view origin for Text() submissions.\n")
-		TEXT("Default 0 (disabled): the keep-nearest budget (vislog.MaxLabelsPerFrame) adaptively decides what renders.\n")
+		TEXT("Default 0 (disabled): the keep-nearest budget (UE.DebugDraw.Label.MaxPerFrame) adaptively decides what renders.\n")
 		TEXT("Set to a positive value to enforce a hard distance cull at the entry point on top of the budget."),
 		ECVF_Default);
 

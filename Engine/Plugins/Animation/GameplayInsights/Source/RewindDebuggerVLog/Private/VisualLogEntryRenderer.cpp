@@ -33,8 +33,8 @@ namespace
 			return;
 		}
 
-		// Primary VisualLogger label switch (owned by the LogVisualizer module).
-		static IConsoleVariable* CVarVLogDrawLabels = IConsoleManager::Get().FindConsoleVariable(UE::Debug::CVars::LabelsEnabledName);
+		// Primary debug-label switch (owned by the DebugDraw plugin; read by name until DebugDraw gets move to the engine).
+		static IConsoleVariable* CVarVLogDrawLabels = IConsoleManager::Get().FindConsoleVariable(TEXT("UE.DebugDraw.Label.Enabled"));
 		if (CVarVLogDrawLabels != nullptr && CVarVLogDrawLabels->GetInt() == 0)
 		{
 			return;

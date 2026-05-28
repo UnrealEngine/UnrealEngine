@@ -17,14 +17,6 @@
 
 namespace VisualLoggerPrivate
 {
-	static TAutoConsoleVariable<int32> CVarDrawLabels(
-		UE::Debug::CVars::LabelsEnabledName,
-		1,
-		TEXT("Primary switch for debug shape labels.\n")
-		TEXT("  0 = skip every DebugShapes.Texts.Add in GetDebugShapes (zero cost end-to-end).\n")
-		TEXT("  1 = emit labels (default)."),
-		ECVF_Default);
-
 	// Build an FText3d holding "Desc" (or "Desc_N" for multi-point elements) at Location with Color.
 	// SingleElementThreshold is the NumPoints value for a single-instance element (e.g. 1 for Sphere, 2 for Segment/Box/Arrow, 3 for Circle/CoordinateSystem).
 	// The FText3d is constructed as a prvalue via the move ctor, so with copy elision this performs exactly one heap allocation (the FString holding the label).
@@ -240,7 +232,10 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_GetDebugShapes);
 
-	const bool bEmitLabels = VisualLoggerPrivate::CVarDrawLabels.GetValueOnGameThread() != 0;
+	// Soft dependency on UE.DebugDraw.Label.Enabled (until DebugDraw gets moved to the engine).
+	// Cached on first call: defaults to enabled if the CVar is absent.
+	static IConsoleVariable* CVarLabelEnabled = IConsoleManager::Get().FindConsoleVariable(TEXT("UE.DebugDraw.Label.Enabled"));
+	const bool bEmitLabels = (CVarLabelEnabled == nullptr) || (CVarLabelEnabled->GetInt() != 0);
 
 	const FVisualLogEntry* Entry = &InEntry;
 	const FVisualLogShapeElement* ElementToDraw = Entry->ElementsToDraw.GetData();

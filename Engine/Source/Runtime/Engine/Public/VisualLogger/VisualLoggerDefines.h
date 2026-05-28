@@ -27,15 +27,3 @@
 #ifndef UE_DEBUG_VISUALIZER_TOOL_ENABLED
 #define UE_DEBUG_VISUALIZER_TOOL_ENABLED ((ENABLE_VISUAL_LOG) || ((PLATFORM_DESKTOP) && (WITH_EDITOR)))
 #endif
-
-/** Shared console variable names. */
-namespace UE::Debug::CVars
-{
-
-/**
- * Primary switch for debug label drawing (int32, default 1).
- * 0 = skip label emission in visual log entry render paths.
- */
-inline constexpr const TCHAR* LabelsEnabledName = TEXT("vislog.LabelsEnabled");
-
-} // UE::Debug::CVars

@@ -29,7 +29,7 @@ namespace UE::DebugDraw
 	 * Producers that have already culled against a known-correct view (e.g. an editor canvas's FSceneView) should pass Skip
 	 * to bypass both checks and sidestep the CaptureFrameContext multi-view-family publish race.
 	 *
-	 * End-of-frame cull pipeline (cheapest first): distance sanity guard (UE.DebugDraw.Text.MaxDistance), frustum cull, top-N keep-nearest (vislog.MaxLabelsPerFrame).
+	 * End-of-frame cull pipeline (cheapest first): distance sanity guard (UE.DebugDraw.Text.MaxDistance), frustum cull, top-N keep-nearest (UE.DebugDraw.Label.MaxPerFrame).
 	 * Survivors render via UE::DebugDraw::Text at EDepthTest::AlwaysOnTop in submission-order reverse (nearest wins overlap).
 	 */
 	UE_API void EnqueueLabel(const FVector& WorldLocation,

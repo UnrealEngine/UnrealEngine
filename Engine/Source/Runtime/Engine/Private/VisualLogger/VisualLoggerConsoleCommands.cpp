@@ -51,11 +51,11 @@
 //   vislog.filter.dump [substring]                  Print the current category snapshot (filtered by substring).
 //
 // Related CVars defined elsewhere:
-//   vislog.LabelsEnabled           VisualLoggerRenderingActorBase   Primary switch for debug-shape labels.
-//   vislog.MaxLabelsPerFrame
-//   vislog.LabelPool.MaxSlots
-//   vislog.LabelPool.LogStats      RewindDebuggerVLogRuntime        Runtime label render-path tuning + telemetry.
-//   UE.DebugDraw.Text.MaxDistance  DebugDrawModule                  Shared distance ceiling for both DebugDraw::Text callers and the VLog label early-cull.
+//   UE.DebugDraw.Label.Enabled        DebugDrawLabelPool  Primary switch for debug-shape labels.
+//   UE.DebugDraw.Label.MaxPerFrame
+//   UE.DebugDraw.Label.MaxSlots
+//   UE.DebugDraw.Label.LogStats       DebugDrawLabelPool  Runtime label render-path tuning + telemetry.
+//   UE.DebugDraw.Text.MaxDistance     DebugDrawModule     Shared distance ceiling for both DebugDraw::Text callers and the VLog label early-cull.
 // =============================================================================
 
 // Top-level VLog console variables and commands.

@@ -11,13 +11,13 @@
  */
 namespace UE::DebugDraw::CVarNames
 {
-	// Capacity / primary-toggle (DebugDrawModule.cpp).
+	// Capacity / primary-toggle
 	inline constexpr const TCHAR* MaxLines = TEXT("UE.DebugDraw.MaxLines");
 	inline constexpr const TCHAR* MaxTriangles = TEXT("UE.DebugDraw.MaxTriangles");
 	inline constexpr const TCHAR* Enabled = TEXT("UE.DebugDraw.Enabled");
 	inline constexpr const TCHAR* AutoShrink = TEXT("UE.DebugDraw.AutoShrink");
 
-	// Render-state knobs (DebugDrawViewExtension.cpp).
+	// Render-state knobs
 	inline constexpr const TCHAR* SortTranslucent = TEXT("UE.DebugDraw.SortTranslucent");
 
 	// Per-shape quality knobs.
@@ -28,11 +28,17 @@ namespace UE::DebugDraw::CVarNames
 	inline constexpr const TCHAR* SolidOutline = TEXT("UE.DebugDraw.SolidOutline");
 	inline constexpr const TCHAR* FakeLightingAmplitude = TEXT("UE.DebugDraw.FakeLightingAmplitude");
 
-	// Shader text pipeline (DebugDrawModule.cpp).
+	// Shader text pipeline
 	inline constexpr const TCHAR* TextMaxGlyphs = TEXT("UE.DebugDraw.Text.MaxGlyphs");
 	inline constexpr const TCHAR* TextEnabled = TEXT("UE.DebugDraw.Text.Enabled");
 	inline constexpr const TCHAR* TextMaxDistance = TEXT("UE.DebugDraw.Text.MaxDistance");
 	inline constexpr const TCHAR* TextFontSize = TEXT("UE.DebugDraw.Text.FontSize");
 	inline constexpr const TCHAR* TextWdTrSortThreshold = TEXT("UE.DebugDraw.Text.WdTrSortThreshold");
 	inline constexpr const TCHAR* TextLogStats = TEXT("UE.DebugDraw.Text.LogStats");
+
+	// Label pool
+	inline constexpr const TCHAR* LabelEnabled = TEXT("UE.DebugDraw.Label.Enabled");
+	inline constexpr const TCHAR* LabelMaxSlots = TEXT("UE.DebugDraw.Label.MaxSlots");
+	inline constexpr const TCHAR* LabelMaxPerFrame = TEXT("UE.DebugDraw.Label.MaxPerFrame");
+	inline constexpr const TCHAR* LabelLogStats = TEXT("UE.DebugDraw.Label.LogStats");
 }
