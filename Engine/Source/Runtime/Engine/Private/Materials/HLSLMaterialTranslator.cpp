@@ -2178,7 +2178,7 @@ void FHLSLMaterialTranslator::ValidateShadingModelsForFeatureLevel(const FMateri
 				GetFeatureLevelName(FeatureLevel, FeatureLevelName);
 
 				FString ShadingModelName;
-				if (const UEnum* EnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/Engine.EMaterialShadingModel"), EFindObjectFlags::ExactClass))
+				if (UEnum const* EnumPtr = StaticEnum<EMaterialShadingModel>())
 				{
 					ShadingModelName = EnumPtr->GetNameStringByValue(InvalidShadingModel);
 				}

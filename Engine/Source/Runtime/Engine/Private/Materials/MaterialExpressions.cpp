@@ -21522,7 +21522,7 @@ int32 UMaterialExpressionShadingModel::CompilePreview(class FMaterialCompiler* C
 
 void UMaterialExpressionShadingModel::GetCaption(TArray<FString>& OutCaptions) const
 {
-	const UEnum* ShadingModelEnum = FindObject<UEnum>(nullptr, TEXT("Engine.EMaterialShadingModel"));
+	UEnum const* ShadingModelEnum = StaticEnum<EMaterialShadingModel>();
 	check(ShadingModelEnum);
 
 	const FString ShadingModelDisplayName = ShadingModelEnum->GetDisplayNameTextByValue(ShadingModel).ToString();
