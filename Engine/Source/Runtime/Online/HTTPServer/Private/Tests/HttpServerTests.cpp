@@ -185,6 +185,7 @@ bool FHttpServerResponseStreamingConstructionTest::RunTest(const FString& Parame
 	TestEqual(TEXT("MultipleWriteStream is 1"), static_cast<uint8>(EHttpServerResponseFlags::MultipleWriteStream), (uint8)1);
 	TestEqual(TEXT("HasAdditionalWrites is 2"), static_cast<uint8>(EHttpServerResponseFlags::HasAdditionalWrites), (uint8)2);
 	TestEqual(TEXT("SkipHeaderWrite is 4"), static_cast<uint8>(EHttpServerResponseFlags::SkipHeaderWrite), (uint8)4);
+	TestEqual(TEXT("CloseAfterWrite is 8"), static_cast<uint8>(EHttpServerResponseFlags::CloseAfterWrite), (uint8)8);
 
 	// Verify EnumHasAnyFlags/EnumHasAllFlags
 	const EHttpServerResponseFlags Combined = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;

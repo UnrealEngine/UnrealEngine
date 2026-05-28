@@ -126,6 +126,36 @@ namespace SseTestHelpers
 			FPlatformProcess::Sleep(TickFrequency);
 		}
 	}
+
+	// Wait for the server to close its end of the socket. Returns true on EOF observed via Recv
+	// (graceful close: bytes_read == 0 or Recv error). Tick frequency matches the other helpers
+	// so the server's connection-destroy ticks run alongside the client read.
+	static bool WaitForServerClose(FSocket* Socket, FHttpServerModule* Module, float TickFrequency, int32 MaxIterations)
+	{
+		uint8 Probe[64];
+		for (int32 i = 0; i < MaxIterations; ++i)
+		{
+			Module->Tick(TickFrequency);
+			Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(TickFrequency));
+			int32 BytesRead = 0;
+			const bool bRecvOk = Socket->Recv(Probe, sizeof(Probe), BytesRead);
+			if (!bRecvOk)
+			{
+				return true;
+			}
+			if (BytesRead == 0)
+			{
+				// A zero-byte read can mean either a graceful close or a non-blocking
+				// "no data right now"; fall back to the connection-state check to disambiguate.
+				if (Socket->GetConnectionState() != SCS_Connected)
+				{
+					return true;
+				}
+			}
+			FPlatformProcess::Sleep(TickFrequency);
+		}
+		return false;
+	}
 }
 
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server can serve large file", HTTP_TAG)
@@ -480,6 +510,76 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server queues a synchronou
 	});
 	CHECK(Output.Contains(TEXT("data: first-frame")));
 	CHECK(Output.Contains(TEXT("data: tool-result")));
+}
+
+// Streaming responses (`MultipleWriteStream`) emit neither `Content-Length` nor `Transfer-Encoding: chunked`,
+// so HTTP/1.1 clients fall back to read-to-EOF semantics: they cannot detect end-of-message
+// until the socket closes. Without `CloseAfterWrite`, `CompleteWrite` returns the connection
+// to `AwaitingRead` after the final frame and the socket idles until
+// `FHttpConnection::ConnectionKeepAliveTimeout` (15s) elapses - masking the response delivery
+// to the client. Setting `CloseAfterWrite` on the final frame tears down the connection
+// immediately after the write completes, giving the client a prompt EOF.
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame with CloseAfterWrite tears down the connection", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+
+	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
+
+	StartServerWithHandler(FHttpPath(TEXT("/sse_close_after_write")), EHttpServerRequestVerbs::VERB_GET,
+		FHttpRequestHandler::CreateLambda([StashedCallback](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+			*StashedCallback = OnComplete;
+
+			TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), TEXT("text/event-stream"));
+			Response->Code = EHttpServerResponseCodes::Ok;
+			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+			Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			OnComplete(MoveTemp(Response));
+			return true;
+		}));
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	REQUIRE(SocketSubsystem != nullptr);
+	FSocket* ClientSocket = ConnectClient(SocketSubsystem, LocalHttpServerPort);
+	REQUIRE(ClientSocket != nullptr);
+	ON_SCOPE_EXIT{ SocketSubsystem->DestroySocket(ClientSocket); };
+
+	SendRequest(ClientSocket, TEXT("GET /sse_close_after_write HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+
+	FString OpenOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		OpenOutput += ReadAvailable(ClientSocket, 0.01f);
+		return OpenOutput.Contains(TEXT("\r\n\r\n")) && static_cast<bool>(*StashedCallback);
+	});
+	REQUIRE(static_cast<bool>(*StashedCallback));
+	REQUIRE(OpenOutput.Contains(TEXT("HTTP/1.1 200")));
+	REQUIRE(!OpenOutput.Contains(TEXT("content-length")));
+
+	// Final frame with CloseAfterWrite. `SkipHeaderWrite` matches the SSE pattern: only the body
+	// is on the wire for this frame.
+	{
+		TUniquePtr<FHttpServerResponse> Final = MakeUnique<FHttpServerResponse>();
+		Final->Code = EHttpServerResponseCodes::Ok;
+		Final->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+		Final->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite | EHttpServerResponseFlags::CloseAfterWrite;
+		const FString Chunk = TEXT("data: terminal\n\n");
+		FTCHARToUTF8 Utf8(*Chunk);
+		Final->Body.Append(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+		(*StashedCallback)(MoveTemp(Final));
+	}
+
+	FString FinalOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		FinalOutput += ReadAvailable(ClientSocket, 0.01f);
+		return FinalOutput.Contains(TEXT("terminal"));
+	});
+	REQUIRE(FinalOutput.Contains(TEXT("data: terminal")));
+
+	// The hard assertion: the server must tear down the socket promptly after the final write.
+	// 60 ticks at 1/60s == ~1s budget, two orders of magnitude below `ConnectionKeepAliveTimeout`,
+	// which is where this test would otherwise stall if `CloseAfterWrite` were not honored.
+	const bool bSocketClosed = WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60);
+	CHECK(bSocketClosed);
 }
 
 #endif // UE_HTTP_SUPPORT_LOCAL_SERVER
