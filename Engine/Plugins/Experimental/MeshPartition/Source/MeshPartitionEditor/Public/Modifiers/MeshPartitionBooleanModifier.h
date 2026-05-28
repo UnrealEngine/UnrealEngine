@@ -148,6 +148,16 @@ public:
 	 */
 	UE_API void SetPreOpSimplifierStrength(const double InPreOpSimplifierStrength);
 
+	/**
+	 * @return Whether the simplifier preserves boundary edge flow when simplifying the boolean's source mesh.
+	 */
+	bool GetSimplifierConstrainBoundary() const { return bSimplifierConstrainBoundary; }
+
+	/**
+	 * @param bInSimplifierConstrainBoundary When true the simplifier preserves boundary edge flow; when false it is allowed to collapse boundary edges.
+	 */
+	UE_API void SetSimplifierConstrainBoundary(const bool bInSimplifierConstrainBoundary);
+
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

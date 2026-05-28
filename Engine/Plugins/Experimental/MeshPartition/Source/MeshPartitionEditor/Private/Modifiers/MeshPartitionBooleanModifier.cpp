@@ -377,6 +377,16 @@ void UBooleanModifier::SetPreOpSimplifierStrength(const double InPreOpSimplifier
 	}
 }
 
+void UBooleanModifier::SetSimplifierConstrainBoundary(const bool bInSimplifierConstrainBoundary)
+{
+	if (bSimplifierConstrainBoundary != bInSimplifierConstrainBoundary)
+	{
+		bSimplifierConstrainBoundary = bInSimplifierConstrainBoundary;
+		UpdateMeshInstance();
+		OnChanged(ComputeBounds(), EChangeType::StateChange);
+	}
+}
+
 TArray<FBox> UBooleanModifier::ComputeBounds() const
 {
 	FBox WorldMeshBounds = ComputeWorldExpandedBounds(FVector::Max3(FVector::ZeroVector, ExpandSectionInclusionBounds, ExpandOperatorBounds));
