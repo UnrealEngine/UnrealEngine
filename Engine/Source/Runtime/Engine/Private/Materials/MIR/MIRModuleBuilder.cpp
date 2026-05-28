@@ -111,8 +111,25 @@ struct MIR::Internal::FModuleBuilderImpl
 	// Expression build stack, entries from any context interleave naturally.
 	TArray<TPair<UMaterialExpression*, FSubgraphContext*>> ExpressionStack;
 
-	// Set of expressions already built in their respective contexts.
-	TSet<TPair<UMaterialExpression*, FSubgraphContext*>> BuiltExpressions;
+	// Depth-first build state for each (expression, context) the builder has encountered.
+	// Queued vs Building lets us tell a not-yet-visited stack entry apart from a true ancestor:
+	// only Building entries are currently inside Build, so only those flag real cycles.
+	enum class EExpressionBuildState : uint8
+	{
+		Queued,   // On the stack, BuildTopMaterialExpression has not entered Build yet
+		Building, // BuildTopMaterialExpression has entered Build; dependencies still resolving
+		Built,    // Build() ran to completion, output values bound
+	};
+	TMap<TPair<UMaterialExpression*, FSubgraphContext*>, EExpressionBuildState> ExpressionStates;
+
+	// Outcome of trying to enqueue an (expression, context) onto the build stack.
+	enum class EPushResult : uint8
+	{
+		Pushed,  // first time we've seen it — now queued at the top of the stack
+		Pending, // a sibling input just queued the same dep; wait for it to build
+		Cycle,   // we've reached one of our own ancestors — the graph loops back on itself
+		Built,   // already done; the value is ready to read from OutputValues
+	};
 
 	// Maps expression outputs to their produced IR values, keyed by context.
 	TMap<TPair<const FExpressionOutput*, FSubgraphContext*>, MIR::FValue*> OutputValues;
@@ -287,7 +304,7 @@ struct MIR::Internal::FModuleBuilderImpl
 		{
 			if (Cast<UMaterialExpressionCustomOutput>(Expression) && !Cast<UMaterialExpressionVertexInterpolator>(Expression))
 			{
-				PushDependencyOnStack(Expression);
+				PushDependencyOnStack(Expression, CurrentContext);
 			}
 		}
 	}
@@ -335,19 +352,19 @@ struct MIR::Internal::FModuleBuilderImpl
 		// Un-mark Substrate BSDF nodes so they can be re-processed for the fully simplified pass.
 		bool bNeedSubstrateExpressionProcessing = false;
 		{
-			// Collect entries to un-mark (can't modify TSet while iterating)
+			// Collect entries to un-mark (can't modify TMap while iterating)
 			TArray<TPair<UMaterialExpression*, FSubgraphContext*>> ToUnmark;
-			for (const TPair<UMaterialExpression*, FSubgraphContext*>& Entry : BuiltExpressions)
+			for (const TPair<TPair<UMaterialExpression*, FSubgraphContext*>, EExpressionBuildState>& Entry : ExpressionStates)
 			{
-				if (Entry.Key->IsA(UMaterialExpressionSubstrateBSDF::StaticClass()))
+				if (Entry.Value == EExpressionBuildState::Built && Entry.Key.Key->IsA(UMaterialExpressionSubstrateBSDF::StaticClass()))
 				{
-					ToUnmark.Add(Entry);
+					ToUnmark.Add(Entry.Key);
 					bNeedSubstrateExpressionProcessing = SubstrateTranslatorData.FrontMaterialExpr != nullptr;
 				}
 			}
 			for (const TPair<UMaterialExpression*, FSubgraphContext*>& Entry : ToUnmark)
 			{
-				BuiltExpressions.Remove(Entry);
+				ExpressionStates.Remove(Entry);
 			}
 		}
 
@@ -356,10 +373,12 @@ struct MIR::Internal::FModuleBuilderImpl
 		{
 			SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
 
-			// Clear the expression stack and push the front material expression in the root context.
+			// Clear the expression stack and re-enqueue the front material expression. If it was
+			// un-marked above (BSDF case), PushDependencyOnStack pushes it as Queued; otherwise
+			// the existing Built marker remains and the loop below is a no-op.
 			ExpressionStack.Reset();
-			ExpressionStack.Push({ SubstrateTranslatorData.FrontMaterialExpr, RootContext });
 			CurrentContext = RootContext;
+			PushDependencyOnStack(SubstrateTranslatorData.FrontMaterialExpr, RootContext);
 
 			while (!ExpressionStack.IsEmpty())
 			{
@@ -408,11 +427,21 @@ struct MIR::Internal::FModuleBuilderImpl
 		CurrentContext = Top.Value;
 		MetadataBuilder.OnEnteredExpression(Top.Key, Top.Value);
 
-		// If expression is already built in this context, nothing to be done.
-		if (BuiltExpressions.Contains( { Emitter.Expression, CurrentContext }))
+		// Built means this is a stale duplicate, pop and bail. Otherwise transition Queued to
+		// Building on first visit, marking the expression as a real ancestor for cycle detection.
+		// Building means we're resuming after a deferral and continue as-is.
+		EExpressionBuildState TopState;
+		if (MIR::Find(ExpressionStates, { Emitter.Expression, CurrentContext }, TopState))
 		{
-			ExpressionStack.Pop(EAllowShrinking::No);
-			return;
+			if (TopState == EExpressionBuildState::Built)
+			{
+				ExpressionStack.Pop(EAllowShrinking::No);
+				return;
+			}
+			if (TopState == EExpressionBuildState::Queued)
+			{
+				ExpressionStates.Add({ Emitter.Expression, CurrentContext }, EExpressionBuildState::Building);
+			}
 		}
 
 		// Set the current expression to the emitter
@@ -460,9 +489,10 @@ struct MIR::Internal::FModuleBuilderImpl
 			PushExpressionConnectionInsights(Emitter.Expression);
 		}
 
-		// Take the top expression out of the stack as ready for analysis. Also mark it as built.
+		// Take the top expression out of the stack as ready for analysis. Also mark it as built
+		// (overwrites the Building entry created when the expression first entered this function).
 		ExpressionStack.Pop();
-		BuiltExpressions.Add( { Emitter.Expression, CurrentContext });
+		ExpressionStates.Add({ Emitter.Expression, CurrentContext }, EExpressionBuildState::Built);
 	}
 
 	// Maintains the Substrate node identity chain needed for unique BSDF GUIDs.
@@ -653,23 +683,28 @@ struct MIR::Internal::FModuleBuilderImpl
 			CurrentOutputIndex = OutputMapping.OutputIndex;
 		}
 
-		// If the dependency hasn't been built yet, push it and defer.
-		if (!BuiltExpressions.Contains({Expression, Context}))
+		switch (PushDependencyOnStack(Expression, Context))
 		{
-			ExpressionStack.Push({Expression, Context});
-			return {};
+			case EPushResult::Cycle:
+				Internal::ReportError(Module, Expression, Context, FString::Printf(TEXT("Loop detected in material expression graph involving this expression. Cycle: %s"), *FormatCycle(Expression, Context)));
+				return MIR::FPoison::Get();
+
+			case EPushResult::Built:
+			{
+				MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
+				MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
+
+				if (Emitter.IsCompatibilityProfile())
+				{
+					Value = ApplyLegacyComponentMask(Input, Output, Context, Value);
+				}
+
+				return Value;
+			}
+
+			default:
+				return {};
 		}
-
-		// Read the value directly from the producing expression's output.
-		MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
-		MIR::FValue* Value = ValuePtr ? *ValuePtr : nullptr;
-
-		if (Emitter.IsCompatibilityProfile())
-		{
-			Value = ApplyLegacyComponentMask(Input, Output, Context, Value);
-		}
-
-		return Value;
 	}
 
 	// Compatibility profile only: honor the legacy connection-mask form.
@@ -785,16 +820,110 @@ struct MIR::Internal::FModuleBuilderImpl
 		return Result;
 	}
 
-	// Pushes the given expression onto the build stack if it hasn't been built yet.
-	// Returns true if already resolved (null or already built), false if pushed.
-	bool PushDependencyOnStack(UMaterialExpression* Expression)
+	// Formats the cycle as a callstack: error Expression, then its consumers walked outward, closed back on the target.
+	FString FormatCycle(UMaterialExpression* CycleTarget, FSubgraphContext* CycleTargetContext)
 	{
-		if (Expression && !BuiltExpressions.Contains({Expression, CurrentContext}))
+		auto FormatExpressionLine = [](int32 CycleIndex, UMaterialExpression* Expr, FSubgraphContext* Ctx) -> FString
 		{
-			ExpressionStack.Push({Expression, CurrentContext});
-			return false;
+			const int32 ChopCount = FCString::Strlen(TEXT("MaterialExpression"));
+			const FString& ClassName = Expr->GetClass()->GetName();
+			FString Line = FString::Printf(TEXT("[%d] %s"), CycleIndex, *ClassName + ChopCount);
+
+			TArray<const FSubgraphContext*, TInlineAllocator<8>> Chain;
+			for (const FSubgraphContext* C = Ctx; C; C = C->Parent)
+			{
+				if (C->SubgraphExpression)
+				{
+					Chain.Add(C);
+				}
+			}
+
+			if (!Chain.IsEmpty())
+			{
+				Line.Append(TEXT(" (CalledFrom: "));
+				for (int32 i = Chain.Num() - 1; i >= 0; --i)
+				{
+					if (i != Chain.Num() - 1)
+					{
+						Line.Append(TEXT(" -> "));
+					}
+					const FSubgraphContext* C = Chain[i];
+					Line.Append(C->Name.IsNone() ? C->SubgraphExpression->GetName() : C->Name.ToString());
+				}
+				Line.Append(TEXT(")"));
+			}
+			return Line;
+		};
+
+		int32 TargetIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < ExpressionStack.Num(); ++Index)
+		{
+			if (ExpressionStack[Index].Key == CycleTarget && ExpressionStack[Index].Value == CycleTargetContext)
+			{
+				TargetIndex = Index;
+				break;
+			}
 		}
-		return true;
+
+		int32 CycleIndex = 0;
+		FString Result = TEXT("\n");
+		Result.Append(FormatExpressionLine(CycleIndex++, CycleTarget, CycleTargetContext));
+
+		if (TargetIndex == INDEX_NONE)
+		{
+			return Result;
+		}
+
+		// Only Building entries are real ancestors; Queued entries are siblings on the stack.
+		for (int32 Index = ExpressionStack.Num() - 1; Index > TargetIndex; --Index)
+		{
+			EExpressionBuildState State;
+			if (MIR::Find(ExpressionStates, ExpressionStack[Index], State) && State == EExpressionBuildState::Building)
+			{
+				Result.Append(TEXT("\n"));
+				Result.Append(FormatExpressionLine(CycleIndex++, ExpressionStack[Index].Key, ExpressionStack[Index].Value));
+			}
+		}
+
+		Result.Append(TEXT("\n"));
+		Result.Append(FormatExpressionLine(CycleIndex, CycleTarget, CycleTargetContext));
+		return Result;
+	}
+
+	// Enqueues (Expression, Context) for building if it isn't already known, and classifies the
+	// result for the caller, distinguishing already-built deps, ancestors (cycles), and fresh
+	// pushes. A Queued entry deep in the stack is re-pushed so it surfaces before the caller
+	// resumes; only Building entries represent true ancestors.
+	EPushResult PushDependencyOnStack(UMaterialExpression* Expression, FSubgraphContext* Context)
+	{
+		TPair<UMaterialExpression*, FSubgraphContext*> Key{ Expression, Context };
+		EExpressionBuildState State;
+		if (MIR::Find(ExpressionStates, Key, State))
+		{
+			if (State == EExpressionBuildState::Built)
+			{
+				return EPushResult::Built;
+			}
+			if (State == EExpressionBuildState::Building)
+			{
+				// True ancestor, currently inside Build above us on the stack.
+				return EPushResult::Cycle;
+			}
+			// Queued: already pending on the stack but not yet entered.
+			if (!ExpressionStack.IsEmpty() && ExpressionStack.Last() == Key)
+			{
+				// Already at the top, a sibling input request just pushed it.
+				return EPushResult::Pending;
+			}
+			// Lower in the stack (pushed by an earlier sibling of an ancestor). Push a duplicate
+			// so it becomes the new top and gets processed before we resume; the older entry is
+			// reaped when it next reaches the top, by which point its state will be Built.
+			ExpressionStack.Push(Key);
+			return EPushResult::Pushed;
+		}
+		ExpressionStates.Add(Key, EExpressionBuildState::Queued);
+		ExpressionStack.Push(Key);
+		return EPushResult::Pushed;
 	}
 
 	// Bridges the expression graph to the shader, assigns built values to material output properties.
