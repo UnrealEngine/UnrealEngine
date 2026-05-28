@@ -140,8 +140,8 @@ void UTedsActorDescFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvide
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::UnloadedActor;
 
-	TableHandle ActorDescTable = DataStorage.RegisterTable<FActorDescTag, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn,
-	FTypedElementWorldColumn, FWorldPartitionHandleColumn, FGuidColumn, Compatibility::FTypedElementColumn>(
+	TableHandle ActorDescTable = DataStorage.RegisterTable<FActorDescTag, FTypedElementLabelColumn, FUObjectIdNameColumn, FTypedElementClassTypeInfoColumn,
+	FTypedElementWorldColumn, FLevelColumn, FWorldPartitionHandleColumn, FGuidColumn, Compatibility::FTypedElementColumn>(
 		GetActorDescTableName());
 	
 	DataStorage.RegisterTableForeignKey(ActorDescTable, FName("Serialization"), 
@@ -352,7 +352,15 @@ void UTedsActorDescFactory::RegisterActorDesc(UActorDescContainerInstance* Conta
 					
 				// These are columns that we either need immediately or require local data to initialize
 				Storage->AddColumn(ActorDescRowHandle, FWorldPartitionHandleColumn{.Handle = FWorldPartitionHandle(ActorDescInstance)});
-				Storage->AddColumn(ActorDescRowHandle, FTypedElementWorldColumn{.World = ContainerInstance->GetWorld()});
+				Storage->AddColumn(ActorDescRowHandle, FUObjectIdNameColumn{.IdName = ActorDescInstance->GetActorName()});
+				{
+					UWorld* World = ContainerInstance->GetWorld();
+					Storage->AddColumn(ActorDescRowHandle, FTypedElementWorldColumn{.World = World});
+					if (World)
+					{
+						Storage->AddColumn(ActorDescRowHandle, FLevelColumn{.Level = World->PersistentLevel});
+					}
+				}
 				Storage->AddColumn(ActorDescRowHandle, Compatibility::FTypedElementColumn{
 					.Handle = AcquireActorDescElementHandle(ActorDescInstance)
 				});
