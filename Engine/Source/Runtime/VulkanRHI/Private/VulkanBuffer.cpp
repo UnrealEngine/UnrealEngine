@@ -203,6 +203,7 @@ FVulkanBuffer::~FVulkanBuffer()
 {
 	if (ReservedResourceData)
 	{
+		UpdateVulkanBufferStats(GetDesc(), CurrentBufferAlloc.Alloc.Size, false);
 		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, GetHandle());
 		CommitReservedResource(0);
 	}
