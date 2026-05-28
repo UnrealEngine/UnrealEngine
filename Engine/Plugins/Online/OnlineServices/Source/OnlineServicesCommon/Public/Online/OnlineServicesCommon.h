@@ -387,6 +387,24 @@ protected:
 	UE_API virtual void FlushTick(float DeltaSeconds);
 	UE_API void LoadCommonConfig();
 
+	/**
+	 * Called when one or more INI sections relevant to this service have changed (typically via hotfix).
+	 * Default implementation calls UpdateConfig() to re-read config across all components.
+	 * Subclasses may override to add bespoke re-registration logic, but should call Super::OnConfigSectionsChanged(SectionNames) to keep UpdateConfig firing,
+	 * otherwise component UpdateConfig overrides will silently stop running on hotfix.
+	 *
+	 * Subscription is driven by the bEnableHotfixConfigReload bool in [OnlineServices.<ServiceConfigName>]
+	 * Default value of the flag is off, and it's read once at initialization.
+	 */
+	UE_API virtual void OnConfigSectionsChanged(const TSet<FString>& SectionNames);
+
+	/**
+	 * Subclasses may append additional accepted section prefixes used by HandleConfigSectionsChanged.
+	 * The default service prefix "OnlineServices.<ServiceConfigName>" is always accepted.
+	 * This hook exists for services whose components historically live under a legacy convention (e.g. X components use the concatenated "OnlineServicesX.*" form in engine config).
+	 */
+	UE_API virtual void AppendAdditionalConfigSectionPrefixes(TArray<FString>& OutPrefixes) const;
+
 	TMap<FString, TUniquePtr<IOnlineExecHandler>> ExecCommands;
 
 	static UE_API uint32 NextInstanceIndex;
@@ -405,6 +423,11 @@ protected:
 	FOnlineAsyncOpQueueSerial SerialQueue;
 	TMap<FAccountId, TUniquePtr<FOnlineAsyncOpQueueSerial>> PerUserSerialQueue;
 	bool bPreShutdownComplete;
+
+private:
+	void HandleConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
+
+	FDelegateHandle ConfigSectionsChangedHandle;
 };
 
 /* UE::Online */ }

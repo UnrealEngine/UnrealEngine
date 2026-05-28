@@ -2,6 +2,8 @@
 
 #include "Online/OnlineServicesCommon.h"
 
+#include "Algo/AnyOf.h"
+#include "Misc/CoreDelegates.h"
 #include "Online/IOnlineComponent.h"
 #include "Online/OnlineAsyncOpCache_Meta.inl"
 #include "Online/OnlineExecHandler.h"
@@ -13,6 +15,7 @@ struct FOnlineServicesCommonConfig
 	int32 MaxConcurrentOperations = 16;
 	float SecondsToSleepForOutstandingOperations = 0.01f;
 	float SecondsToFlushForOutstandingOperations = 0;
+	bool bEnableHotfixConfigReload = false;
 };
 
 namespace Meta {
@@ -20,7 +23,8 @@ namespace Meta {
 BEGIN_ONLINE_STRUCT_META(FOnlineServicesCommonConfig)
 	ONLINE_STRUCT_FIELD(FOnlineServicesCommonConfig, MaxConcurrentOperations),
 	ONLINE_STRUCT_FIELD(FOnlineServicesCommonConfig, SecondsToSleepForOutstandingOperations),
-	ONLINE_STRUCT_FIELD(FOnlineServicesCommonConfig, SecondsToFlushForOutstandingOperations)
+	ONLINE_STRUCT_FIELD(FOnlineServicesCommonConfig, SecondsToFlushForOutstandingOperations),
+	ONLINE_STRUCT_FIELD(FOnlineServicesCommonConfig, bEnableHotfixConfigReload)
 END_ONLINE_STRUCT_META()
 
 }
@@ -41,6 +45,11 @@ FOnlineServicesCommon::FOnlineServicesCommon(const FString& InServiceConfigName,
 
 FOnlineServicesCommon::~FOnlineServicesCommon()
 {
+	if (ConfigSectionsChangedHandle.IsValid())
+	{
+		FCoreDelegates::TSOnConfigSectionsChanged().Remove(ConfigSectionsChangedHandle);
+		ConfigSectionsChangedHandle.Reset();
+	}
 }
 
 void FOnlineServicesCommon::Init()
@@ -227,6 +236,14 @@ void FOnlineServicesCommon::PostInitialize()
 	Components.Visit(&IOnlineComponent::PostInitialize);
 
 	LoadCommonConfig();
+
+	// bEnableHotfixConfigReload is read once at startup
+	FOnlineServicesCommonConfig Config;
+	LoadConfig(Config);
+	if (Config.bEnableHotfixConfigReload && !ConfigSectionsChangedHandle.IsValid())
+	{
+		ConfigSectionsChangedHandle = FCoreDelegates::TSOnConfigSectionsChanged().AddThreadSafeSP(this, &FOnlineServicesCommon::HandleConfigSectionsChanged);
+	}
 }
 
 void FOnlineServicesCommon::UpdateConfig()
@@ -234,6 +251,67 @@ void FOnlineServicesCommon::UpdateConfig()
 	Components.Visit(&IOnlineComponent::UpdateConfig);
 
 	LoadCommonConfig();
+}
+
+void FOnlineServicesCommon::OnConfigSectionsChanged(const TSet<FString>& /*SectionNames*/)
+{
+	UpdateConfig();
+}
+
+void FOnlineServicesCommon::AppendAdditionalConfigSectionPrefixes(TArray<FString>& OutPrefixes) const
+{
+}
+
+void FOnlineServicesCommon::HandleConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
+{
+	if (IniFilename != GEngineIni)
+	{
+		return;
+	}
+
+	TArray<FString> ServicePrefixes;
+	ServicePrefixes.Emplace(FString::Printf(TEXT("OnlineServices.%s"), *ServiceConfigName));
+	AppendAdditionalConfigSectionPrefixes(ServicePrefixes);
+
+	// Accepts Section == Prefix or Section starts with "<Prefix>[. :]"
+	// Checks separator without allocating per call.
+	auto MatchesPrefix = [](const FString& Section, const FString& Prefix) -> bool
+	{
+		if (!Section.StartsWith(Prefix))
+		{
+			return false;
+		}
+		
+		if (Section.Len() == Prefix.Len())
+		{
+			return true;
+		}
+		
+		const TCHAR Next = Section[Prefix.Len()];
+		return Next == TEXT('.') || Next == TEXT(' ') || Next == TEXT(':');
+	};
+
+	const auto MatchesService = [&](const FString& Section)
+	{
+		for (const FString& Prefix : ServicePrefixes)
+		{
+			if (MatchesPrefix(Section, Prefix))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	if (!Algo::AnyOf(SectionNames, MatchesService))
+	{
+		return;
+	}
+
+	UE_LOGF(LogOnlineServices, Verbose, "%p %ls online services: hotfix config sections changed, refreshing", this, LexToString(GetServicesProvider()));
+
+	OnConfigSectionsChanged(SectionNames);
 }
 
 bool FOnlineServicesCommon::Tick(float DeltaSeconds)
