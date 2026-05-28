@@ -71,6 +71,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "PerfToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "PhysicsToolsets",
 			"Enabled": true
 		},
