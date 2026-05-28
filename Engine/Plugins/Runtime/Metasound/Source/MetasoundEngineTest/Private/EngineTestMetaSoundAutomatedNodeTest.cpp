@@ -795,31 +795,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get();
 		check(nullptr != NodeRegistry);
 
-		// Skip nodes with known issues that cause fatal crashes or ensures in
-		// generic test contexts (no graph context, no file system setup, etc.).
-		auto ShouldSkipNode = [](const FMetasoundFrontendClassName& InClassName) -> bool
-		{
-			// Harmonix.PitchDetector: Fatal assert (ArrayNum >= 0) in AutoCorrelationPitchDetector.
-			// Harmonix.CsvWriter: ensure(DebugCsvFile) + missing Reset().
-			static const FNodeClassName NodesToSkip[] =
-			{
-				{ TEXT("Harmonix"), TEXT("PitchDetector"), TEXT("") },
-				{ TEXT("Harmonix"), TEXT("CsvWriter"), TEXT("") },
-				// Experimental.ConfigurableWeightedSumOperator: "Data type is not registered [Name:None]" —
-				// variant-type node that requires graph context to resolve its concrete data type.
-				{ TEXT("Experimental"), TEXT("ConfigurableWeightedSumOperator"), TEXT("") },
-			};
-			const FNodeClassName AsNodeClassName = InClassName.ToNodeClassName();
-			for (const FNodeClassName& Skip : NodesToSkip)
-			{
-				if (AsNodeClassName == Skip)
-				{
-					return true;
-				}
-			}
-			return false;
-		};
-
 		IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get();
 		for (const FMetaSoundClassInfo& NodeClass : AllClasses)
 		{
@@ -837,12 +812,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Exclude asset-defined node classes
 			const FNodeRegistryKey NodeRegistryKey = NodeClass.ToRegistryKey();
 			if (AssetManager && AssetManager->ContainsKey(NodeRegistryKey))
-			{
-				continue;
-			}
-
-			// Skip known-broken nodes that crash or assert in generic test context
-			if (ShouldSkipNode(NodeClass.ClassName))
 			{
 				continue;
 			}
