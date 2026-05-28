@@ -119,6 +119,42 @@ function parseTargetList(targetString: string) {
 	return targetString.split(/[ ,]/).filter(Boolean)
 }
 
+// Damerau-Levenshtein edit distance. Used by the tokenizer to flag typo'd #ROBOMERGE
+// prefixes (e.g. #ROBOMERG, #ROBOMRGE, #ROBMERGE) so they don't pass through as
+// ordinary description text. Tags that *start* with ROBOMERGE but have a typo past
+// the prefix are caught downstream by the existing "Unknown command" path.
+function damerauLevenshtein(a: string, b: string): number {
+	const m = a.length, n = b.length
+	if (m === 0) return n
+	if (n === 0) return m
+
+	const d: number[][] = []
+	for (let i = 0; i <= m; i++) {
+		d[i] = [i]
+	}
+	for (let j = 1; j <= n; j++) {
+		d[0][j] = j
+	}
+
+	for (let i = 1; i <= m; i++) {
+		for (let j = 1; j <= n; j++) {
+			const cost = a[i-1] === b[j-1] ? 0 : 1
+			d[i][j] = Math.min(
+				d[i-1][j] + 1,        // deletion
+				d[i][j-1] + 1,        // insertion
+				d[i-1][j-1] + cost    // substitution
+			)
+			if (i > 1 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) {
+				d[i][j] = Math.min(d[i][j], d[i-2][j-2] + 1)  // transposition
+			}
+		}
+	}
+
+	return d[m][n]
+}
+
+const ROBOMERGE_TYPO_THRESHOLD = 2
+
 
 type Token_Command = {
 	bot: string
@@ -153,7 +189,20 @@ function tokenizeLine(line: string): Token_Command[] | Token_Other | null {
 	const rest = match[3].trim()
 
 	// check for any non-robomerge # tags we care about
-	if (initialWhitespace || !tag.startsWith('ROBOMERGE')) {
+	if (initialWhitespace) {
+		// Indented tags never act as robo directives — preserve existing behavior.
+		return {initialWhitespace, tag, rest, isRobo: false}
+	}
+	if (!tag.startsWith('ROBOMERGE')) {
+		// Tag doesn't start with ROBOMERGE — but it might be a typo. Compare the leading
+		// word (before `[` or `-`) against ROBOMERGE; if close enough, route it through
+		// the "Unknown command" path so the user gets a syntax error instead of having
+		// the directive silently treated as ordinary description text.
+		const leadingWord = tag.split(/[-[]/)[0]
+		if (Math.abs(leadingWord.length - 'ROBOMERGE'.length) <= ROBOMERGE_TYPO_THRESHOLD
+				&& damerauLevenshtein(leadingWord, 'ROBOMERGE') <= ROBOMERGE_TYPO_THRESHOLD) {
+			return {initialWhitespace, tag, rest, isRobo: true}
+		}
 		return {initialWhitespace, tag, rest, isRobo: false}
 	}
 
@@ -1028,6 +1077,43 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(parser.authorTag === 'roger.rabbit', 'author parsed')
 		assert(parser.descFinal.length === 2, 'description parsed')
 	})();
+
+	// Typos in the #ROBOMERGE prefix itself — must be flagged as syntax errors so they don't
+	// silently pass through. Each case below would, without the Damerau-Levenshtein check in
+	// tokenizeLine, slip past the existing "starts with ROBOMERGE" filter and be treated as
+	// ordinary description text.
+	const expectTypoError = (input: string) => {
+		const parser = parseDescription(input, defaultArgs)
+		assert(parser.errors.length === 1, `${testName}: expected one error, got ${parser.errors.length}`,
+			[`errors: ${JSON.stringify(parser.errors)}`])
+	};
+
+	(() => { testName = 'typo: transposition (ROBOMREGE)';      expectTypoError('#ROBOMREGE somebranch') })();
+	(() => { testName = 'typo: missing first letter (OBOMERGE)';      expectTypoError('#OBOMERGE somebranch') })();
+	(() => { testName = 'typo: missing middle letter (ROBOMRGE)'; expectTypoError('#ROBOMRGE somebranch') })();
+	(() => { testName = 'typo: missing trailing letter (ROBOMERG)'; expectTypoError('#ROBOMERG somebranch') })();
+	(() => { testName = 'typo: extra letter at start (PROBOMERGE)'; expectTypoError('#PROBOMERGE somebranch') })();
+	(() => { testName = 'typo: extra letter in middle (ROBOMEERGE)'; expectTypoError('#ROBOMEERGE somebranch') })();
+	(() => { testName = 'typo: extra letter at end (ROBOMERGER)'; expectTypoError('#ROBOMERGER somebranch') })();
+	(() => { testName = 'typo: substitution in middle (ROBOXERGE)';  expectTypoError('#ROBOXERGE somebranch') })();
+	(() => { testName = 'typo: typo with [bot] scope (ROBOMERG[bot1])'; expectTypoError('#ROBOMERG[bot1] somebranch') })();
+	(() => { testName = 'typo: typo with -AUTHOR suffix (ROBOMERG-AUTHOR)'; expectTypoError('#ROBOMERG-AUTHOR alice') })();
+
+	// Legitimate non-ROBOMERGE tags and ordinary text must NOT be flagged by the typo check.
+	const expectNoError = (input: string) => {
+		const parser = parseDescription(input, defaultArgs)
+		assert(parser.errors.length === 0, `${testName}: expected zero errors, got ${parser.errors.length}`,
+			[`errors: ${JSON.stringify(parser.errors)}`])
+	};
+
+	(() => { testName = 'legit: plain description text';    expectNoError('ordinary description with no directives') })();
+	(() => { testName = 'legit: #FYI tag (neutered)';        expectNoError('#fyi look at this') })();
+	(() => { testName = 'legit: #REVIEW-123 (swarm)';        expectNoError('#review-123 see swarm') })();
+	(() => { testName = 'legit: #CODEREVIEW (neutered)';     expectNoError('#codereview foo') })();
+	(() => { testName = 'legit: #unknown short tag';         expectNoError('#unknown blah') })();
+	(() => { testName = 'legit: #TODO short tag';            expectNoError('#TODO fix this later') })();
+	(() => { testName = 'legit: ROBOMERGE correct';          expectNoError('#robomerge main') })();
+	(() => { testName = 'legit: ROBOMERGE-AUTHOR correct';   expectNoError('#robomerge-author alice') })();
 
 
 	if (fails === 0) {

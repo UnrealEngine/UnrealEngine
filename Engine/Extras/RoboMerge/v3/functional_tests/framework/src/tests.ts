@@ -44,6 +44,7 @@ import { StompWithAdd } from './tests/stomp-with-add'
 import { StompWithBranch } from './tests/stomp-with-branch'
 import { StompWithDelete } from './tests/stomp-with-delete'
 import { SyntaxErrorOnUnknownBranch } from './tests/syntax-error-on-unknown-branch'
+import { SyntaxErrorPrefixTypo } from './tests/syntax-error-prefix-typo'
 import { SyntaxErrDeferDefaultBot, SyntaxErrDeferNonDefaultBot } from './tests/syntax-error-deferred-multibot'
 import { ManualEdgeMerges } from './tests/manual-edge-merges'
 import { TestChain } from './tests/test-chain'
@@ -268,7 +269,7 @@ async function go() {
 
 		new SyntaxErrDeferDefaultBot(p4),
 		new SyntaxErrDeferNonDefaultBot(p4),
-		new ManualEdgeMerges(p4),
+		new SyntaxErrorPrefixTypo(p4),
 		new ChangelistFilterAllowlist(p4),
 		new ChangelistFilterPerforceGroup(p4), // 60
 
@@ -278,6 +279,7 @@ async function go() {
 		new IgnoreBranchspecs(p4),
 		new PostToAdditionalChannelNode(p4), // 65
 
+		new ManualEdgeMerges(p4),
 		new CrossServerTransfer(p4, p4b),
 		new CrossServerTransferMove(p4, p4b),
 		new CrossServerTransferViewExclusion(p4, p4b)
