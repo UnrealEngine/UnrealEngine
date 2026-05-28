@@ -514,6 +514,7 @@ public:
 
 	/** @return	Returns true if we don't allow the cursor to resize Windows */
 	SLATE_API virtual bool IsWindowResizeByMouseBlocked() const;
+	
 	/**
 	 * Attempt to locate a menu that contains the specified widget
 	 *
