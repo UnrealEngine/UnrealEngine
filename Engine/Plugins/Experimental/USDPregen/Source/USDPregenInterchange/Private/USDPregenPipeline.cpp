@@ -157,6 +157,14 @@ namespace UE::USDPregenPipeline::Private
 		// doesn't produce assets we don't care about (worker imports).
 		if (!PregenCtx.AllowedTargetUid.IsEmpty() && TargetUid.GetString() != PregenCtx.AllowedTargetUid)
 		{
+			UE_LOGF(
+				LogUSDPregenPipeline,
+				Verbose,
+				"Skipping factory node '%ls' as its owning target '%ls' is not the allowed target '%ls'",
+				*FactoryNodeUid,
+				*TargetUid.GetString(),
+				*PregenCtx.AllowedTargetUid
+			);
 			bOutShouldDisableNode = true;
 			return;
 		}
