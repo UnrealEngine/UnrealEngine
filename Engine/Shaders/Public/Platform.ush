@@ -363,6 +363,8 @@
 	#define fixed3x3 min16float3x3
 	#define fixed4x4 min16float4x4
 	#define fixed4x3 min16float4x3
+	#define uint16_t min16uint
+	#define uint16_t2 min16uint2
 #elif FORCE_FLOATS || !PLATFORM_SUPPORTS_REAL_TYPES
 	#define half float
 	#define half1 float1
@@ -380,6 +382,25 @@
 	#define fixed3x3 float3x3
 	#define fixed4x4 float4x4
 	#define fixed4x3 float4x3
+	#define uint16_t uint
+	#define uint16_t2 uint2
+#endif
+
+// On platforms that compile via SPIRV (PLATFORM_USES_SPIRV_RESOURCE_TYPES), Vulkan SPIRV requires 32-bit sampled types for OpTypeImage
+#if PLATFORM_USES_SPIRV_RESOURCE_TYPES
+	#define half_resource    float
+	#define half2_resource   float2
+	#define half3_resource   float3
+	#define half4_resource   float4
+	#define ushort_resource  uint
+	#define ushort2_resource uint2
+#else
+	#define half_resource    half
+	#define half2_resource   half2
+	#define half3_resource   half3
+	#define half4_resource   half4
+	#define ushort_resource  uint16_t
+	#define ushort2_resource uint16_t2
 #endif
 
 // ---------------------------------------------------- Profile config
