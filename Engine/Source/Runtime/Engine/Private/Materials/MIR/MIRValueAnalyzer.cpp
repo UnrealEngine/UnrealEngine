@@ -32,10 +32,10 @@
 
 static TAutoConsoleVariable<int32> CVarMaterialPrecisionBackwardProp(
 	TEXT("r.Material.Translator.PrecisionBackwardProp"),
-	1,
+	0,
 	TEXT("Selects how the new material translator runs the backward precision propagation pass.\n")
-	TEXT("  0: Off.  Only the forward pass runs.\n")
-	TEXT("  1: Full (Default).  Full consumers promote their inputs; Half consumers have no effect.\n")
+	TEXT("  0: Off (Default).  Only the forward pass runs.\n")
+	TEXT("  1: Full.  Full consumers promote their inputs; Half consumers have no effect.\n")
 	TEXT("     Assumption is most math defaults to half, and full precision is rare, but where\n")
 	TEXT("     chosen, we want to broadly favor correctness for the entire tree feeding it.\n")
 	TEXT("  2: Full and Half.  Same as 1 plus half consumers demote their inputs.  More aggressive\n")
