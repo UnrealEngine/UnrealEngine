@@ -2,6 +2,7 @@
 
 #define _CRT_SECURE_NO_WARNINGS
 #include "preprocessor.h"
+#include <assert.h>
 #include <ctype.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -333,7 +334,7 @@ static int compute_edit_distance(const char* s1, const char* s2, int max_dist)
 		for (y = 1, lastdiag = x - 1; y <= s1len; y++)
 		{
 			olddiag = column[y];
-			STB_COMMON_ASSERT(y - 1 < strlen(s1) && y > 1);
+			assert(y - 1 < strlen(s1) && y > 1);
 			column[y] = MIN3(column[y] + 1, column[y - 1] + 1, lastdiag + (s1[y - 1] == s2[x - 1] ? 0 : 1));
 			lastdiag = olddiag;
 		}
@@ -814,13 +815,13 @@ void* stringhash_get(pphash* ht, const char* key, size_t keylen)
 		if (ht->pair[i].key_length == keylen && fast_preprocess_string_equals(key, ht->pair[i].key, keylen))
 		{
 			if (ht->verify)
-				STB_COMMON_ASSERT(vresult == ht->pair[i].value);
+				assert(vresult == ht->pair[i].value);
 			return ht->pair[i].value;
 		}
 	}
 	if (table[slot].hash == HASH_EMPTY_MARKER)
 	{
-		STB_COMMON_ASSERT(vresult == NULL);
+		assert(vresult == NULL);
 		return NULL;
 	}
 
@@ -835,13 +836,13 @@ void* stringhash_get(pphash* ht, const char* key, size_t keylen)
 			if (ht->pair[i].key_length == keylen && fast_preprocess_string_equals(key, ht->pair[i].key, keylen))
 			{
 				if (ht->verify)
-					STB_COMMON_ASSERT(vresult == ht->pair[i].value);
+					assert(vresult == ht->pair[i].value);
 				return ht->pair[i].value;
 			}
 		}
 		if (table[slot].hash == HASH_EMPTY_MARKER)
 		{
-			STB_COMMON_ASSERT(vresult == NULL);
+			assert(vresult == NULL);
 			return NULL;
 		}
 	}
@@ -935,7 +936,7 @@ void stringhash_put(pphash* ht, const char* key, size_t keylen, void* value)
 
 	if (ht->verify)
 	{
-		STB_COMMON_ASSERT(stringhash_get(ht, key, keylen) == NULL);
+		assert(stringhash_get(ht, key, keylen) == NULL);
 	}
 	if (ht->verify)
 	{
@@ -1074,25 +1075,25 @@ void test_stringhash(void)
 		{
 			char* z = get_string(i);
 			void* v = stringhash_get(&h, z, strlen(z));
-			STB_COMMON_ASSERT(v == (void*)(size_t)i);
+			assert(v == (void*)(size_t)i);
 		}
 		for (i = 1; i < n; i += 2)
 		{
 			char* z = get_string(i);
 			int r = stringhash_delete(&h, z, strlen(z));
-			STB_COMMON_ASSERT(r == 1);
+			assert(r == 1);
 		}
 		for (i = 1; i < n; ++i)
 		{
 			char* z = get_string(i);
 			void* v = stringhash_get(&h, z, strlen(z));
-			STB_COMMON_ASSERT(v == ((i & 1) ? 0 : (void*)(size_t)i));
+			assert(v == ((i & 1) ? 0 : (void*)(size_t)i));
 		}
 		for (i = 1; i < n; ++i)
 		{
 			char* z = get_string(i);
 			int r = stringhash_delete(&h, z, strlen(z));
-			STB_COMMON_ASSERT(r == ((i & 1) ? 0 : 1));
+			assert(r == ((i & 1) ? 0 : 1));
 		}
 		stringhash_destroy(&h);
 	}
@@ -1227,7 +1228,7 @@ static const char* preprocessor_skip_whitespace_reverse(const char* s)
 
 static const char* scan_pp_identifier(const char* p)
 {
-	STB_COMMON_ASSERT(char_is_pp_identifier_first(*p));
+	assert(char_is_pp_identifier_first(*p));
 	++p;
 	while (char_is_pp_identifier(*p))
 		++p;
@@ -1445,7 +1446,7 @@ static FORCE_INLINE const char* copy_and_filter_macro(parse_state* cs, const cha
 
 	// There is an implicit contract that "maybe_expand_macro" should consume identifiers copied by "copy_and_filter_macro".
 	// To allow validation of this, the length starts as zero, is set to non-zero here, then back to zero in "maybe_expand_macro".
-	STB_COMMON_ASSERT(cs->copied_identifier_length == 0);
+	assert(cs->copied_identifier_length == 0);
 
 	cs->copied_identifier_length = identifier_length;
 	return NULL;		// Could be a macro, return NULL
@@ -1460,10 +1461,6 @@ static FORCE_INLINE const char* copy_and_filter_macro(parse_state* cs, const cha
 static int copy_to_action_point(parse_state* cs)
 {
 	int state;
-	STB_COMMON_ASSERTF(cs->src != NULL && cs->src_length > 0 && cs->src_offset <= cs->src_length,
-		"source buffer null, empty, or offset past end (filename=%s, src=%p, src_length=%zu, src_offset=%zu)",
-		cs->filename ? cs->filename : "<null>", (const void*)cs->src, cs->src_length, cs->src_offset);
-	STB_ASSUME(cs->src != NULL);
 	const char* p = cs->src + cs->src_offset;
 	char* out;
 	char* q = NULL;
@@ -1498,7 +1495,7 @@ static int copy_to_action_point(parse_state* cs)
 #if STRIP_BLANK_LINE_WHITESPACE
 				uint8 ch = (uint8)*p++;
 				uint8 ch_class;
-				STB_COMMON_ASSERT(q < out + arrcap(out));
+				assert(q < out + arrcap(out));
 				STB_ASSUME(q != NULL);
 				ch_class = pp_char_class[ch];
 				prev_state = state;
@@ -1518,7 +1515,7 @@ static int copy_to_action_point(parse_state* cs)
 #else
 				uint8 ch = (uint8)*p++;
 				uint8 ch_class;
-				STB_COMMON_ASSERT(q < out + arrcap(out));
+				assert(q < out + arrcap(out));
 				STB_ASSUME(q != NULL);
 				*q++ = ch;
 				ch_class = pp_char_class[ch];
@@ -1589,7 +1586,7 @@ static int copy_to_action_point(parse_state* cs)
 
 		if (state == PP_STATE_saw_backslash)
 		{
-			STB_COMMON_ASSERT(p[-1] == '\\');
+			assert(p[-1] == '\\');
 			if (!char_is_newline(*p))
 			{
 				// if there's not a newline, just treat backslash as normal character and continue
@@ -1612,7 +1609,7 @@ static int copy_to_action_point(parse_state* cs)
 			// after the above backslash code runs, this code
 			// is run on the next CR or LF
 
-			STB_COMMON_ASSERT(p[-1] == '\n' || p[-1] == '\r');
+			assert(p[-1] == '\n' || p[-1] == '\r');
 
 			// finish copying a CR LF or LF CR pair
 			if (is_twochar_newline_given_first_is_newline(p[-1], p[0]))
@@ -1652,10 +1649,6 @@ static int copy_to_action_point(parse_state* cs)
 static int copy_to_action_point_macro_expansion(parse_state* cs)
 {
 	int state;
-	STB_COMMON_ASSERTF(cs->src != NULL && cs->src_length > 0 && cs->src_offset <= cs->src_length,
-		"source buffer null, empty, or offset past end during macro expansion (filename=%s, src=%p, src_length=%zu, src_offset=%zu)",
-		cs->filename ? cs->filename : "<null>", (const void*)cs->src, cs->src_length, cs->src_offset);
-	STB_ASSUME(cs->src != NULL);
 	const char* p = cs->src + cs->src_offset;
 	char* out = cs->dest;
 	STB_ASSUME(out != NULL);
@@ -1844,7 +1837,7 @@ static const char* scan_to_directive(const char* p, int* p_line_number)
 			return p - 1;
 		}
 
-		STB_COMMON_ASSERT(p[-1] == '\\');
+		assert(p[-1] == '\\');
 
 		// if character after \ is CR/LF, join the lines together
 		if (*p == '\n' || *p == '\r')
@@ -1999,7 +1992,7 @@ static char* copy_line_without_comments(char* buffer, size_t buffer_size, const 
 		}
 		else
 		{
-			STB_COMMON_ASSERT(out >= end);
+			assert(out >= end);
 		}
 
 		if (out >= end)
@@ -2082,7 +2075,7 @@ static char* copy_line_without_comments(char* buffer, size_t buffer_size, const 
 			}
 			else
 			{
-				STB_COMMON_ASSERT(0);
+				assert(0);
 			}
 		}
 	}
@@ -2137,7 +2130,7 @@ static char* convert_backslash_continuation(char* src, char* no_slashes_before_t
 				continue;
 			}
 		}
-		STB_COMMON_ASSERT(char_is_newline(*p));
+		assert(char_is_newline(*p));
 		// if newline is preceded by backslash, keep going
 		if (p[-1] != '\\')
 			break;
@@ -2174,7 +2167,7 @@ static char* maybe_convert_backslash_continuation(char* src, char** update_src, 
 	}
 	else
 	{
-		STB_COMMON_ASSERT(char_is_newline(*p));
+		assert(char_is_newline(*p));
 		*length = p - src;
 		*update_src = p;
 		return src;
@@ -2345,7 +2338,7 @@ static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_
 
 		action = in_macro_expansion > IN_MACRO_no ? copy_to_action_point_macro_expansion(cs) : copy_to_action_point(cs);
 
-		STB_COMMON_ASSERT(cons.conditional_compilation_nesting_level >= 0);
+		assert(cons.conditional_compilation_nesting_level >= 0);
 
 		switch (action)
 		{
@@ -2458,7 +2451,7 @@ static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_
 			}
 
 			default:
-				STB_COMMON_ASSERT(0);
+				assert(0);
 				break;
 		}
 
@@ -2475,7 +2468,7 @@ static void preprocess_string(parse_state* cs, int in_macro_expansion, char* in_
 
 static void update_macro_filter(pp_context* c, char* identifier, size_t identifier_length)
 {
-	STB_COMMON_ASSERT(identifier[0] != 0 && identifier_length > 0);
+	assert(identifier[0] != 0 && identifier_length > 0);
 
 	size_t bloom_filter_offset = identifier_length < MACRO_BLOOM_FILTER_SIZE ? identifier_length : MACRO_BLOOM_FILTER_SIZE - 1;
 
@@ -2537,7 +2530,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 		{
 			while (char_is_whitespace(p[-1]))
 				--p;
-			STB_COMMON_ASSERT(p > start);
+			assert(p > start);
 		}
 
 		m->num_parameters = MACRO_NUM_PARAMETERS_no_parentheses;
@@ -2561,7 +2554,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 		state = STATE_function_like;
 		m->num_parameters = 0;
 		m->is_variadic = 0;
-		STB_COMMON_ASSERT(*p == '(');
+		assert(*p == '(');
 		// in the () case, we can do simple non-function-like expansion, but to share
 		// code, we use this same path, but that means in the () case we still need to
 		// allocate the parameters dictionary so it can return -1 as the default
@@ -2647,7 +2640,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			}
 		}
 
-		STB_COMMON_ASSERT(*p == ')');
+		assert(*p == ')');
 		p = preprocessor_skip_whitespace_simple(p + 1);
 
 		// now the remainder of p is the substitution string. we need to parse it
@@ -2741,7 +2734,7 @@ static struct macro_definition* create_macro_definition(parse_state* ps, const c
 			{
 				size_t len;
 				const char* s;
-				STB_COMMON_ASSERT(require_identifier);
+				assert(require_identifier);
 				p = preprocessor_skip_whitespace_simple(p);
 				if (!char_is_pp_identifier_first(*p))
 					goto expected_parameter_name;
@@ -2879,7 +2872,7 @@ static char *parse_argument(char *text, int *line_number, int *needs_copying)
         if (*p == 0) {
           return p;
         }
-        STB_COMMON_ASSERT(*p == ch);
+        assert(*p == ch);
         ++p;
         break;
       }
@@ -2894,7 +2887,7 @@ static char *parse_argument(char *text, int *line_number, int *needs_copying)
           p += 1;
         break;
       default:
-        STB_COMMON_ASSERT(0);
+        assert(0);
       case 0:
         return p;
     }
@@ -2987,7 +2980,7 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 				{
 					return p;
 				}
-				STB_COMMON_ASSERT(*p == ch);
+				assert(*p == ch);
 				arrput(out, *p);
 				++p;
 				break;
@@ -3031,7 +3024,7 @@ static const char* copy_argument(const char* text, int* line_number, char** p_ou
 				}
 				break;
 			default:
-				STB_COMMON_ASSERT(0);
+				assert(0);
 			case 0:
 			{
 				*p_out = out;
@@ -3065,7 +3058,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		cs->copied_identifier_length = 0;
 
 		// "maybe_expand_macro" consumes identifiers originally copied by "copy_and_filter_macro" -- make sure one was copied
-		STB_COMMON_ASSERT(identifier_length > 0);
+		assert(identifier_length > 0);
 
 		p += identifier_length;
 		q += identifier_length;
@@ -3398,7 +3391,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			}
 			else
 			{
-				STB_COMMON_ASSERT(*s == 0);
+				assert(*s == 0);
 				if (in_macro_expansion == IN_MACRO_if_condition || in_macro_expansion == IN_MACRO_directive)
 					do_error(cs, "Macro '%s' argument list unterminated in %s", md->symbol_name, in_macro);
 				else if (in_macro)
@@ -3429,7 +3422,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 					if (e - 1 > p)
 					{
 						e = (char*)preprocessor_skip_whitespace_reverse(e);
-						STB_COMMON_ASSERT(e > p);
+						assert(e > p);
 					}
 					*e = 0;
 					len = e - p; // reset new length after stripping trailing ws
@@ -3466,7 +3459,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 		if (md->num_parameters == 0)
 		{
-			STB_COMMON_ASSERT(*p == ')');
+			assert(*p == ')');
 			s = p;
 		}
 
@@ -3518,7 +3511,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 				}
 
 				// s points to closing parenthesis
-				STB_COMMON_ASSERT(*s == ')');
+				assert(*s == ')');
 
 				arrput(copy, 0);
 				p = copy;
@@ -3891,7 +3884,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 	char buffer[2048 + SSE_READ_PADDING];
 	int dummy;	// uninitialized, should never get incremented by parse_directive_after_hash
 
-	STB_COMMON_ASSERT(cs->src[cs->src_offset] == '#');
+	assert(cs->src[cs->src_offset] == '#');
 	p = copy_line_without_comments(buffer, sizeof(buffer) - SSE_READ_PADDING, cs->src + cs->src_offset + 1, &cs->src_line_number, &endptr);
 	if (p != buffer)
 		alloc = p;
@@ -4582,7 +4575,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 				return;
 			}
 
-			STB_COMMON_ASSERT(*p == '#');
+			assert(*p == '#');
 			hash_location = p;
 			q = p + 1;
 			cs->src_line_number += newlines;
@@ -4694,10 +4687,6 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 int preprocessor_automatic_include_guard_detection = 1;
 static char* preprocess_string_from_file(parse_state* ps, const char* filename, const char* text, size_t textlen, int conditional_compilation_nesting, int is_header)
 {
-	STB_COMMON_ASSERTF(text != NULL && textlen > 0,
-		"loader returned null or empty source buffer for include (filename=%s, text=%p, textlen=%zu)",
-		filename ? filename : "<null>", (const void*)text, textlen);
-
 	parse_state cs = *ps;
 	cs.parent = ps;
 	cs.filename = filename;
@@ -4796,7 +4785,7 @@ void init_preprocessor_scanner(void)
 
 	// build character class tables
 
-	STB_COMMON_ASSERT(PP_CHAR_CLASS_count <= sizeof(pp_transition_table[0]));
+	assert(PP_CHAR_CLASS_count <= sizeof(pp_transition_table[0]));
 
 	memset(pp_char_class, PP_CHAR_CLASS_default, 256);
 
@@ -4811,7 +4800,7 @@ void init_preprocessor_scanner(void)
 		if (isspace(i))
 			pp_char_class[i] = PP_CHAR_CLASS_whitespace;
 	}
-	STB_COMMON_ASSERT(pp_char_class['\t'] == PP_CHAR_CLASS_whitespace);
+	assert(pp_char_class['\t'] == PP_CHAR_CLASS_whitespace);
 
 	pp_char_class['e'] = pp_char_class['E'] = PP_CHAR_CLASS_idtype_e_E,
 
