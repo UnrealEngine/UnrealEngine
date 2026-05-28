@@ -19,6 +19,7 @@
 
 THIRD_PARTY_INCLUDES_START
 #include "zlib.h"
+#include "zstd.h"
 THIRD_PARTY_INCLUDES_END
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraGaussianSplatFactory)
@@ -167,9 +168,146 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 		}
 	}
 
-	bool ReadSPZFile(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InCompressedData, FFeedbackContext* FeedbackContext)
+	void DecodeSPZPositions(TConstArrayView<uint8> Bytes, FGaussianSplatBuilder& SplatBuilder, uint32 NumSplats, uint8 FractionalBits)
 	{
-		struct FPackedGaussiansHeader
+		const float PositionScale = 1.0f / (1 << FractionalBits);
+		uint64 CurrentOffset = 0;
+		for (uint32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
+			for (int32 iComponent = 0; iComponent < 3; ++iComponent)
+			{
+				int32 Value;
+				Value  = (Bytes[CurrentOffset++] << 0);
+				Value |= (Bytes[CurrentOffset++] << 8);
+				Value |= (Bytes[CurrentOffset++] << 16);
+				Value |= (Value & 0x800000) ? 0xff000000 : 0;
+				Splat.Position[iComponent] = float(Value) * PositionScale;
+			}
+		}
+	}
+
+	void DecodeSPZAlphas(TConstArrayView<uint8> Bytes, FGaussianSplatBuilder& SplatBuilder, uint32 NumSplats)
+	{
+		for (uint32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
+			const int32 Value = Bytes[iSplat];
+			Splat.Opacity = InverseSigmoid(float(Value) / 255.0f);
+		}
+	}
+
+	void DecodeSPZColors(TConstArrayView<uint8> Bytes, FGaussianSplatBuilder& SplatBuilder, uint32 NumSplats, uint32 SHDimension)
+	{
+		constexpr float ColorScale = 0.15f;
+		uint64 CurrentOffset = 0;
+		for (uint32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			FVector3f& SHZeroOrder = SplatBuilder.SHData[iSplat * SHDimension];
+			SHZeroOrder.X = ((float(Bytes[CurrentOffset++]) / 255.0f) - 0.5f) / ColorScale;
+			SHZeroOrder.Y = ((float(Bytes[CurrentOffset++]) / 255.0f) - 0.5f) / ColorScale;
+			SHZeroOrder.Z = ((float(Bytes[CurrentOffset++]) / 255.0f) - 0.5f) / ColorScale;
+		}
+	}
+
+	void DecodeSPZScales(TConstArrayView<uint8> Bytes, FGaussianSplatBuilder& SplatBuilder, uint32 NumSplats)
+	{
+		uint64 CurrentOffset = 0;
+		for (uint32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
+			for (int32 iComponent = 0; iComponent < 3; ++iComponent)
+			{
+				const int32 Value = Bytes[CurrentOffset++];
+				Splat.Scale[iComponent] = float(Value) / 16.0f - 10.0f;
+			}
+		}
+	}
+
+	void DecodeSPZRotations(TConstArrayView<uint8> Bytes, FGaussianSplatBuilder& SplatBuilder, uint32 NumSplats, uint32 Version)
+	{
+		uint64 CurrentOffset = 0;
+		if (Version == 2)
+		{
+			for (uint32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+			{
+				FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
+				Splat.Rotation.X = float(Bytes[CurrentOffset++]) * (1.0f / 127.5f) - 1.0f;
+				Splat.Rotation.Y = float(Bytes[CurrentOffset++]) * (1.0f / 127.5f) - 1.0f;
+				Splat.Rotation.Z = float(Bytes[CurrentOffset++]) * (1.0f / 127.5f) - 1.0f;
+				const float LenXYZ = (Splat.Rotation.X * Splat.Rotation.X) + (Splat.Rotation.Y * Splat.Rotation.Y) + (Splat.Rotation.Z * Splat.Rotation.Z);
+				Splat.Rotation.W = FMath::Sqrt(FMath::Max(0.0f, 1.0f - LenXYZ));
+			}
+			return;
+		}
+
+		const auto UnpackQuat =
+			[](uint32 Packed) -> FQuat4f
+			{
+				constexpr uint32 CMask = (1u << 9u) - 1u;
+				constexpr float RcpSqrt2 = (float)0.707106781186547524401; // 1/sqrt(2)
+				const uint32 iLargestComponent = Packed >> 30u;
+
+				FQuat4f Quat;
+				float* QuatComponents[] = { &Quat.X, &Quat.Y, &Quat.Z, &Quat.W };
+
+				float SumSquares = 0.0f;
+				for (int32 iComponent = 3; iComponent >= 0; --iComponent)
+				{
+					if (iComponent != iLargestComponent)
+					{
+						const uint32 Mag = Packed & CMask;
+						const uint32 Neg = (Packed >> 9u) & 1u;
+						Packed = Packed >> 10u;
+						float Value = RcpSqrt2 * (float(Mag) / float(CMask));
+						Value = Neg ? -Value : Value;
+						SumSquares += Value * Value;
+
+						*QuatComponents[iComponent] = Value;
+					}
+				}
+				*QuatComponents[iLargestComponent] = FMath::Sqrt(1.0f - SumSquares);
+				return Quat;
+			};
+
+		for (uint32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
+			uint32 PackedQuat;
+			PackedQuat  = (Bytes[CurrentOffset++] << 0);
+			PackedQuat |= (Bytes[CurrentOffset++] << 8);
+			PackedQuat |= (Bytes[CurrentOffset++] << 16);
+			PackedQuat |= (Bytes[CurrentOffset++] << 24);
+			Splat.Rotation = UnpackQuat(PackedQuat);
+		}
+	}
+
+	void DecodeSPZSphericalHarmonics(TConstArrayView<uint8> Bytes, FGaussianSplatBuilder& SplatBuilder, uint32 NumSplats, uint32 SHDimension)
+	{
+		// SHDimension == 1 means degree 0 (DC only, already filled by DecodeSPZColors), nothing to read.
+		if (SHDimension <= 1)
+		{
+			return;
+		}
+		const auto UnquantizeSH = [](uint8 x) { return (static_cast<float>(x) - 128.0f) / 128.0f; };
+		uint64 CurrentOffset = 0;
+		for (uint32 iSplat = 0; iSplat < NumSplats; ++iSplat)
+		{
+			// +1 because the DC term (zero order) is already loaded.
+			uint32 SHWriteOffset = (SHDimension * iSplat) + 1;
+			for (uint32 iDimension = 1; iDimension < SHDimension; ++iDimension)
+			{
+				SplatBuilder.SHData[SHWriteOffset].X = UnquantizeSH(Bytes[CurrentOffset++]);
+				SplatBuilder.SHData[SHWriteOffset].Y = UnquantizeSH(Bytes[CurrentOffset++]);
+				SplatBuilder.SHData[SHWriteOffset].Z = UnquantizeSH(Bytes[CurrentOffset++]);
+				++SHWriteOffset;
+			}
+		}
+	}
+
+	bool ReadSPZv3File(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InCompressedData, FFeedbackContext* FeedbackContext)
+	{
+		struct FSPZv3Header
 		{
 			uint32	Magic;
 			uint32	Version;
@@ -181,13 +319,13 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 		};
 
 		const TArray<uint8> InData = Decompress(InCompressedData);
-		if (InData.Num() < sizeof(FPackedGaussiansHeader))
+		if (InData.Num() < sizeof(FSPZv3Header))
 		{
 			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("Invalid SPZ file, file too small."));
 			return false;
 		}
 
-		FPackedGaussiansHeader Header;
+		FSPZv3Header Header;
 		FMemory::Memcpy(&Header, InData.GetData(), sizeof(Header));
 		if (Header.Magic != 0x5053474e)
 		{
@@ -201,7 +339,6 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 			return false;
 		}
 
-		// Fill in basic data and reserve space in arrays
 		SplatBuilder.SHDegree = Header.SHDegree;
 		const uint32 SHDimension = SplatBuilder.GetSHDimension();
 		if (SHDimension == 0)
@@ -210,145 +347,190 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 			return false;
 		}
 
+		// Carve the decompressed payload into per-attribute byte ranges.
+		// File order: Positions -> Alphas -> Colors -> Scales -> Rotations -> SH.
+		const uint64 PositionsSize = uint64(Header.NumSplats) * 9;
+		const uint64 AlphasSize    = uint64(Header.NumSplats);
+		const uint64 ColorsSize    = uint64(Header.NumSplats) * 3;
+		const uint64 ScalesSize    = uint64(Header.NumSplats) * 3;
+		const uint64 RotationsSize = uint64(Header.NumSplats) * (Header.Version == 2 ? 3 : 4);
+		const uint64 SHSize        = SHDimension > 1 ? (uint64(Header.NumSplats) * (SHDimension - 1) * 3) : 0;
+
+		uint64 CurrentOffset = sizeof(FSPZv3Header);
+		const uint64 RequiredBytes = CurrentOffset + PositionsSize + AlphasSize + ColorsSize + ScalesSize + RotationsSize + SHSize;
+		if (uint64(InData.Num()) < RequiredBytes)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("Truncated SPZ v%d payload (have %llu bytes, need %llu)."), Header.Version, uint64(InData.Num()), RequiredBytes);
+			return false;
+		}
+
 		SplatBuilder.BaseData.AddDefaulted(Header.NumSplats);
 		SplatBuilder.SHData.AddZeroed(Header.NumSplats * SHDimension);
 
-		// File order is Positions -> Alphas -> Colors -> Scales -> Rotations -> SH
-		// Read Positions
-		uint64 CurrentOffset = sizeof(FPackedGaussiansHeader);
-		{
-			const float PositionScale = 1.0f / (1 << Header.FractionalBits);
-			for (uint32 iSplat=0; iSplat < Header.NumSplats; ++iSplat)
+		const auto Slice = [&](uint64 Size) -> TConstArrayView<uint8>
 			{
-				FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
-				for (int32 iComponent = 0; iComponent < 3; ++iComponent)
+				TConstArrayView<uint8> View(InData.GetData() + CurrentOffset, int32(Size));
+				CurrentOffset += Size;
+				return View;
+			};
+
+		DecodeSPZPositions(Slice(PositionsSize), SplatBuilder, Header.NumSplats, Header.FractionalBits);
+		DecodeSPZAlphas(Slice(AlphasSize), SplatBuilder, Header.NumSplats);
+		DecodeSPZColors(Slice(ColorsSize), SplatBuilder, Header.NumSplats, SHDimension);
+		DecodeSPZScales(Slice(ScalesSize), SplatBuilder, Header.NumSplats);
+		DecodeSPZRotations(Slice(RotationsSize), SplatBuilder, Header.NumSplats, Header.Version);
+		DecodeSPZSphericalHarmonics(Slice(SHSize), SplatBuilder, Header.NumSplats, SHDimension);
+
+		return true;
+	}
+
+	bool ReadSPZv4File(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
+	{
+		struct FSPZv4Header
+		{
+			uint32	Magic;
+			uint32	Version;
+			uint32	NumSplats;
+			uint8	SHDegree;
+			uint8	FractionalBits;
+			uint8	Flags;
+			uint8	NumStreams;
+			uint32	TocByteOffset;
+			uint8	Reserved[12];
+		};
+		static_assert(sizeof(FSPZv4Header) == 32, "SPZ v4 header must be 32 bytes");
+
+		if (InRawData.Num() < int64(sizeof(FSPZv4Header)))
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("Invalid SPZ v4 file, file too small for header."));
+			return false;
+		}
+
+		FSPZv4Header Header;
+		FMemory::Memcpy(&Header, InRawData.GetData(), sizeof(Header));
+		if (Header.Magic != 0x5053474e || Header.Version != 4)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("Invalid SPZ v4 header (magic 0x%08x, version %u)."), Header.Magic, Header.Version);
+			return false;
+		}
+
+		// Stream Order:
+		// Required: Positions -> Alphas -> Colors -> Scales -> Rotations
+		// Optional: SH
+		constexpr uint8 RequiredStreams = 5;
+		constexpr uint8 SHStreamIndex   = 5;
+		constexpr uint8 ExpectedStreams = SHStreamIndex + 1;
+		if (Header.NumStreams < RequiredStreams)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 has %u streams, expected at least %u."), Header.NumStreams, RequiredStreams);
+			return false;
+		}
+
+		SplatBuilder.SHDegree = Header.SHDegree;
+		const uint32 SHDimension = SplatBuilder.GetSHDimension();
+		if (SHDimension == 0)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ Dimension (%d) is not supported"), SHDimension);
+			return false;
+		}
+
+		const bool bHasSHStream = (SHDimension > 1) && (Header.NumStreams > SHStreamIndex);
+		if (SHDimension > 1 && !bHasSHStream)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 file with SH degree %d is missing the SH stream (%u streams present)."), Header.SHDegree, Header.NumStreams);
+			return false;
+		}
+
+		const uint64 TocOffset = uint64(Header.TocByteOffset);
+		if (TocOffset < sizeof(FSPZv4Header) || TocOffset > uint64(InRawData.Num()))
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 TocByteOffset (%llu) is out of range."), TocOffset);
+			return false;
+		}
+
+		struct FStreamEntry
+		{
+			uint64 CompressedSize;
+			uint64 UncompressedSize;
+		};
+		const uint64 TocBytes = uint64(Header.NumStreams) * sizeof(FStreamEntry);
+		if (uint64(InRawData.Num()) < TocOffset + TocBytes)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 file truncated at TOC."));
+			return false;
+		}
+
+		TArray<FStreamEntry> Toc;
+		Toc.SetNumUninitialized(Header.NumStreams);
+		FMemory::Memcpy(Toc.GetData(), InRawData.GetData() + TocOffset, TocBytes);
+
+		// Expected uncompressed sizes for each of the first 6 streams.
+		const uint64 ExpectedSizes[ExpectedStreams] =
+		{
+			uint64(Header.NumSplats) * 9,
+			uint64(Header.NumSplats),
+			uint64(Header.NumSplats) * 3,
+			uint64(Header.NumSplats) * 3,
+			uint64(Header.NumSplats) * 4,
+			SHDimension > 1 ? uint64(Header.NumSplats) * (SHDimension - 1) * 3 : 0,
+		};
+
+		TArray<TArray<uint8>> Streams;
+		Streams.SetNum(Header.NumStreams);
+
+		uint64 StreamOffset = TocOffset + TocBytes;
+		for (uint32 iStream = 0; iStream < Header.NumStreams; ++iStream)
+		{
+			const FStreamEntry& Entry = Toc[iStream];
+			if (StreamOffset + Entry.CompressedSize > uint64(InRawData.Num()))
+			{
+				FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 stream %u extends past end of file."), iStream);
+				return false;
+			}
+
+			if (iStream < ExpectedStreams && Entry.UncompressedSize != ExpectedSizes[iStream])
+			{
+				FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 stream %u has uncompressed size %llu, expected %llu."), iStream, Entry.UncompressedSize, ExpectedSizes[iStream]);
+				return false;
+			}
+
+			if (Entry.UncompressedSize > 0)
+			{
+				Streams[iStream].SetNumUninitialized(int64(Entry.UncompressedSize));
+				const size_t Decompressed = ZSTD_decompress(Streams[iStream].GetData(), size_t(Entry.UncompressedSize), InRawData.GetData() + StreamOffset, size_t(Entry.CompressedSize));
+				if (ZSTD_isError(Decompressed) || Decompressed != size_t(Entry.UncompressedSize))
 				{
-					int32 Value;
-					Value  = (InData[CurrentOffset++] << 0);
-					Value |= (InData[CurrentOffset++] << 8);
-					Value |= (InData[CurrentOffset++] << 16);
-					Value |= (Value & 0x800000) ? 0xff000000 : 0;
-					Splat.Position[iComponent] = float(Value) * PositionScale;
+					FeedbackContext->Logf(ELogVerbosity::Error, TEXT("SPZ v4 stream %u ZSTD decompress failed."), iStream);
+					return false;
 				}
 			}
+			StreamOffset += Entry.CompressedSize;
 		}
 
-		// Read Opacity
+		SplatBuilder.BaseData.AddDefaulted(Header.NumSplats);
+		SplatBuilder.SHData.AddZeroed(Header.NumSplats * SHDimension);
+
+		DecodeSPZPositions(Streams[0], SplatBuilder, Header.NumSplats, Header.FractionalBits);
+		DecodeSPZAlphas(Streams[1], SplatBuilder, Header.NumSplats);
+		DecodeSPZColors(Streams[2], SplatBuilder, Header.NumSplats, SHDimension);
+		DecodeSPZScales(Streams[3], SplatBuilder, Header.NumSplats);
+		DecodeSPZRotations(Streams[4], SplatBuilder, Header.NumSplats, /*Version=*/3);
+		if (bHasSHStream)
 		{
-			for (uint32 iSplat = 0; iSplat < Header.NumSplats; ++iSplat)
-			{
-				FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
-
-				const int32 Value = InData[CurrentOffset++];
-				Splat.Opacity = InverseSigmoid(float(Value) / 255.0f);
-			}
-		}
-
-		// Read Colors
-		{
-			constexpr float ColorScale = 0.15f;
-
-			for (uint32 iSplat = 0; iSplat < Header.NumSplats; ++iSplat)
-			{
-				FVector3f& SHZeroOrder = SplatBuilder.SHData[iSplat * SHDimension];
-
-				SHZeroOrder.X = ((float(InData[CurrentOffset++]) / 255.0f) - 0.5f) / ColorScale;
-				SHZeroOrder.Y = ((float(InData[CurrentOffset++]) / 255.0f) - 0.5f) / ColorScale;
-				SHZeroOrder.Z = ((float(InData[CurrentOffset++]) / 255.0f) - 0.5f) / ColorScale;
-			}
-		}
-
-		// Read Scales
-		{
-			for (uint32 iSplat = 0; iSplat < Header.NumSplats; ++iSplat)
-			{
-				FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
-				for (int32 iComponent = 0; iComponent < 3; ++iComponent)
-				{
-					const int32 Value = InData[CurrentOffset++];
-					Splat.Scale[iComponent] = float(Value) / 16.0f - 10.0f;
-				}
-			}
-		}
-
-		// Read Rotations
-		if (Header.Version == 2)
-		{
-			for (uint32 iSplat = 0; iSplat < Header.NumSplats; ++iSplat)
-			{
-				FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
-
-				Splat.Rotation.X = float(InData[CurrentOffset++]) * (1.0f / 127.5f) - 1.0f;
-				Splat.Rotation.Y = float(InData[CurrentOffset++]) * (1.0f / 127.5f) - 1.0f;
-				Splat.Rotation.Z = float(InData[CurrentOffset++]) * (1.0f / 127.5f) - 1.0f;
-
-				const float LenXYZ = (Splat.Rotation.X * Splat.Rotation.X) + (Splat.Rotation.Y * Splat.Rotation.Y) + (Splat.Rotation.Z * Splat.Rotation.Z);
-				Splat.Rotation.W = FMath::Sqrt(FMath::Max(0.0f, 1.0f - LenXYZ));
-			}
-		}
-		else
-		{
-			const auto UnpackQuat =
-				[](uint32 Packed) -> FQuat4f
-				{
-					constexpr uint32 CMask = (1u << 9u) - 1u;
-					constexpr float RcpSqrt2 = (float)0.707106781186547524401; // 1/sqrt(2)
-					const uint32 iLargestComponent = Packed >> 30u;
-
-					FQuat4f Quat;
-					float* QuatComponents[] = { &Quat.X, &Quat.Y, &Quat.Z, &Quat.W };
-
-					float SumSquares = 0.0f;
-					for (int32 iComponent=3; iComponent >= 0; --iComponent)
-					{
-						if (iComponent != iLargestComponent)
-						{
-							const uint32 Mag = Packed & CMask;
-							const uint32 Neg = (Packed >> 9u) & 1u;
-							Packed = Packed >> 10u;
-							float Value = RcpSqrt2 * (float(Mag) / float(CMask));
-							Value = Neg ? -Value : Value;
-							SumSquares += Value * Value;
-
-							*QuatComponents[iComponent] = Value;
-						}
-					}
-					*QuatComponents[iLargestComponent] = FMath::Sqrt(1.0f - SumSquares);
-					return Quat;
-				};
-
-			for (uint32 iSplat = 0; iSplat < Header.NumSplats; ++iSplat)
-			{
-				FGaussianSplatFormatFloat::FBaseData& Splat = SplatBuilder.BaseData[iSplat];
-
-				uint32 PackedQuat;
-				PackedQuat  = (InData[CurrentOffset++] << 0);
-				PackedQuat |= (InData[CurrentOffset++] << 8);
-				PackedQuat |= (InData[CurrentOffset++] << 16);
-				PackedQuat |= (InData[CurrentOffset++] << 24);
-				Splat.Rotation = UnpackQuat(PackedQuat);
-			}
-		}
-
-		// Read SH
-		if ( SHDimension > 1 )
-		{
-			const auto UnquantizeSH = [](uint8 x) { return (static_cast<float>(x) - 128.0f) / 128.0f; };
-
-			for (uint32 iSplat = 0; iSplat < Header.NumSplats; ++iSplat)
-			{
-				uint32 SHWriteOffset = (SHDimension * iSplat) + 1;		// Note +1 because the zero order is already loaded
-				for (uint32 iDimension = 1; iDimension < SHDimension; ++iDimension)
-				{
-					SplatBuilder.SHData[SHWriteOffset].X = UnquantizeSH(InData[CurrentOffset++]);
-					SplatBuilder.SHData[SHWriteOffset].Y = UnquantizeSH(InData[CurrentOffset++]);
-					SplatBuilder.SHData[SHWriteOffset].Z = UnquantizeSH(InData[CurrentOffset++]);
-					++SHWriteOffset;
-				}
-			}
+			DecodeSPZSphericalHarmonics(Streams[SHStreamIndex], SplatBuilder, Header.NumSplats, SHDimension);
 		}
 
 		return true;
+	}
+
+	bool ReadSPZFile(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InRawData, FFeedbackContext* FeedbackContext)
+	{
+		// Detect SPZ4 format
+		if (InRawData.Num() >= 4 && InRawData[0] == 0x4e && InRawData[1] == 0x47 && InRawData[2] == 0x53 && InRawData[3] == 0x50)
+		{
+			return ReadSPZv4File(ImportOptions, SplatBuilder, InRawData, FeedbackContext);
+		}
+		return ReadSPZv3File(ImportOptions, SplatBuilder, InRawData, FeedbackContext);
 	}
 
 	bool ReadPLYFile(const UNiagaraGaussianSplatImportOptions* ImportOptions, FGaussianSplatBuilder& SplatBuilder, TConstArrayView64<uint8> InData, FFeedbackContext* FeedbackContext)

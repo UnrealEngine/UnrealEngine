@@ -8,7 +8,8 @@ namespace UnrealBuildTool.Rules
 		{
 			AddEngineThirdPartyPrivateStaticDependencies(
 				Target,
-				"zlib"
+				"zlib",
+				"zstd"
 			);
 
 			PublicDependencyModuleNames.AddRange(
