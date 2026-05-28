@@ -3,8 +3,10 @@
 // Behavior tests for the namespace-pid helpers in UbaDetoursSharedPosix.h (uba_real_clone3_pidfd, uba_get_host_pid_from_pidfd, uba_check_parent_in_non_init_pid_ns).
 // UbaTest doesn't link the detour module, so the helpers are duplicated inline. Tests needing a fresh PID NS skip cleanly when CAP_SYS_ADMIN / unprivileged user NS is unavailable.
 
-#include "UbaPlatform.h"
 #include "UbaTest.h"
+#include "UbaPlatform.h"
+
+UBA_DEFINE_TEST_GROUP(NamespaceHostPid, 130)
 
 #if PLATFORM_LINUX
 #include <errno.h>
@@ -157,7 +159,7 @@ namespace uba
 
 	using namespace iter64_test;
 
-	bool TestNsCheckInitNsIsFalse(LoggerWithWriter& logger, const StringBufferBase&)
+	UBA_TEST(NamespaceHostPid, CheckInitNsIsFalse)
 	{
 		bool inNonInit = test_check_in_non_init_pid_ns();
 		CHECK_TRUEF(!inNonInit, TC("uba_check_parent_in_non_init_pid_ns() returned true for init NS — UbaTest itself runs in init NS, so this means the parser is buggy"));
@@ -165,7 +167,7 @@ namespace uba
 	}
 
 	// Init NS: clone3+CLONE_PIDFD parent's return MUST equal uba_get_host_pid_from_pidfd(pidfd) — divergence breaks host waitpid().
-	bool TestNsHostPidMatchesClone3InInitNs(LoggerWithWriter& logger, const StringBufferBase&)
+	UBA_TEST(NamespaceHostPid, HostPidMatchesClone3InInitNs)
 	{
 		int childPidfd = -1;
 		long cloneRet = test_clone3_pidfd(&childPidfd, 0);
@@ -188,7 +190,7 @@ namespace uba
 	}
 
 	// uba_check_parent_in_non_init_pid_ns() returns true from inside a fresh PID NS. Skips when CAP_SYS_ADMIN / unprivileged user-NS clone is unavailable.
-	bool TestNsCheckInsideNewPidNsIsTrue(LoggerWithWriter& logger, const StringBufferBase&)
+	UBA_TEST(NamespaceHostPid, CheckInsideNewPidNsIsTrue)
 	{
 		if (!probe_user_ns_supported())
 		{
@@ -236,7 +238,7 @@ namespace uba
 	}
 
 	// HOST pid (not NS-local) from uba_get_host_pid_from_pidfd when child is clone3'd into a fresh PID NS. Core iter64 invariant for InternalExitProcess.waitpid.
-	bool TestNsHostPidIsHostNotNsLocal(LoggerWithWriter& logger, const StringBufferBase&)
+	UBA_TEST(NamespaceHostPid, HostPidIsHostNotNsLocal)
 	{
 		if (!probe_user_ns_supported())
 		{
@@ -279,9 +281,8 @@ namespace uba
 	}
 
 	// TODO: needs a helper binary or SessionServer integration to exercise NS-pid plumbing under the actual UBA detour. AOSP nsjail trusty edges exercise the path in production.
-	bool TestNsEndToEndUnderDetour(LoggerWithWriter& logger, const StringBufferBase&)
+	UBA_TEST_DISABLED(NamespaceHostPid, EndToEndUnderDetour, "needs setns helper binary or SessionServer integration. Production coverage: AOSP nsjail trusty_security_vm edges.")
 	{
-		logger.Info(TC("[SKIP] TestNsEndToEndUnderDetour: needs setns helper binary or SessionServer integration. Production coverage: AOSP nsjail trusty_security_vm edges."));
 		return true;
 	}
 }
@@ -290,11 +291,11 @@ namespace uba
 
 namespace uba
 {
-	bool TestNsCheckInitNsIsFalse(LoggerWithWriter&, const StringBufferBase&)            { return true; }
-	bool TestNsHostPidMatchesClone3InInitNs(LoggerWithWriter&, const StringBufferBase&)  { return true; }
-	bool TestNsCheckInsideNewPidNsIsTrue(LoggerWithWriter&, const StringBufferBase&)     { return true; }
-	bool TestNsHostPidIsHostNotNsLocal(LoggerWithWriter&, const StringBufferBase&)       { return true; }
-	bool TestNsEndToEndUnderDetour(LoggerWithWriter&, const StringBufferBase&)           { return true; }
+	UBA_TEST_DISABLED(NamespaceHostPid, CheckInitNsIsFalse,            "Linux only") { return true; }
+	UBA_TEST_DISABLED(NamespaceHostPid, HostPidMatchesClone3InInitNs,  "Linux only") { return true; }
+	UBA_TEST_DISABLED(NamespaceHostPid, CheckInsideNewPidNsIsTrue,     "Linux only") { return true; }
+	UBA_TEST_DISABLED(NamespaceHostPid, HostPidIsHostNotNsLocal,       "Linux only") { return true; }
+	UBA_TEST_DISABLED(NamespaceHostPid, EndToEndUnderDetour,           "Linux only") { return true; }
 }
 
 #endif

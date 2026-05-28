@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaTest.h"
 #include "UbaBinaryParser.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDefinitions.h"
@@ -14,10 +15,11 @@
 #include "UbaLogger.h"
 #include "UbaRootPaths.h"
 #include "UbaSharedMemoryAllocator.h"
-#include "UbaTest.h"
 #include "UbaThread.h"
 #include "UbaTimer.h"
 #include "UbaDirectoryIterator.h"
+
+UBA_DEFINE_TEST_GROUP(Basic, 10)
 
 #if 0 // PLATFORM_WINDOWS
 #define DEBUG_LOG_DETOURED(...)
@@ -37,7 +39,7 @@ namespace uba
 {
 	bool GetCpuTime(u64& outTotalTime, u64& outIdleTime);
 
-	bool TestEncodings(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, Encodings)
 	{
 		StringBuffer<> buf;
 
@@ -55,7 +57,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestTime(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, Time)
 	{
 #if 0
 		LoggerWithWriter consoleLogger(g_consoleLogWriter); (void)consoleLogger;
@@ -86,7 +88,7 @@ namespace uba
 	}
 
 	template<class EventType>
-	bool TestEventsImpl(LoggerWithWriter& logger, const StringBufferBase& rootDir, EventType& ev, EventType& ev2)
+	bool TestEventsImpl(LoggerWithWriter& logger, const StringBufferBase& testRootDir, EventType& ev, EventType& ev2)
 	{
 		Thread t([&]()
 			{
@@ -118,15 +120,15 @@ namespace uba
 		return true;
 	}
 
-	bool TestEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, Events)
 	{
 		Event ev;
 		CHECK_TRUEF(ev.Create(EventResetType_Manual), TC("Failed to create event"));
-		CHECK_TRUE(TestEventsImpl(logger, rootDir, ev, ev));
+		CHECK_TRUE(TestEventsImpl(logger, testRootDir, ev, ev));
 		return true;
 	}
 
-	bool TestSharedEvents(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, SharedEvents)
 	{
 		#if !PLATFORM_WINDOWS
 		if (IsRunningDarling()) // bug in darling, this does not work
@@ -139,14 +141,14 @@ namespace uba
 		MappedView view = mappingBuffer.AllocAndMapView(1024, 1, TC("Foo"));
 		SharedEvent* ev = new (view.memory) SharedEvent();
 		CHECK_TRUEF(ev->Create(EventResetType_Manual), TC("Failed to create event"));
-		CHECK_TRUE(TestEventsImpl(logger, rootDir, *ev, *ev));
+		CHECK_TRUE(TestEventsImpl(logger, testRootDir, *ev, *ev));
 		ev->~SharedEvent();
 		mappingBuffer.UnmapView(view, TC("Foo"));
 		#endif
 		return true;
 	}
 
-	bool TestSharedEvents2(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, SharedEvents2)
 	{
 		#if !PLATFORM_WINDOWS
 		SharedEvent ev;
@@ -155,12 +157,12 @@ namespace uba
 		ev.ToString(tmp);
 		SharedEvent ev2;
 		ev2.Create(tmp, false);
-		CHECK_TRUE(TestEventsImpl(logger, rootDir, ev, ev2));
+		CHECK_TRUE(TestEventsImpl(logger, testRootDir, ev, ev2));
 		#endif
 		return true;
 	}
 
-	bool TestPaths(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, Paths)
 	{
 		const tchar* workingDir = IsWindows ? TC("e:\\dev\\") : TC("/dev/bar/");
 		tchar buffer[1024];
@@ -207,9 +209,9 @@ namespace uba
 		return true;
 	}
 
-	bool TestFiles(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, Files)
 	{
-		StringBuffer<> testFileName(rootDir);
+		StringBuffer<> testFileName(testRootDir);
 		testFileName.Append(TCV("UbaTestFile"));
 
 		FileAccessor fileHandle(logger, testFileName.data);
@@ -227,7 +229,7 @@ namespace uba
 		CHECK_TRUEF(GetFileLastWriteTime(writeTime, fileHandle2), TC("Failed to get last written time"));
 
 		u64 writeTime2 = 0;
-		TraverseDir(logger, rootDir, [&](const DirectoryEntry& de)
+		TraverseDir(logger, testRootDir, [&](const DirectoryEntry& de)
 			{
 				if (Equals(de.name, TC("UbaTestFile")))
 					writeTime2 = de.lastWritten;
@@ -264,7 +266,7 @@ namespace uba
 		u64 size = 0;
 		CHECK_TRUEF(FileExists(logger, testFileName.data, &size) || size != 1, TC("UbaTestFile not found"));
 
-		StringBuffer<> testFileName2(rootDir);
+		StringBuffer<> testFileName2(testRootDir);
 		testFileName2.Append(TCV("UbaTestFile2"));
 
 		DeleteFileW(testFileName2.data);
@@ -286,7 +288,7 @@ namespace uba
 		CHECK_TRUEF(GetCurrentDirectoryW(currentDir), TC("GetCurrentDirectoryW failed"));
 
 		bool foundFile = false;
-		if (!TraverseDir(logger, rootDir, [&](const DirectoryEntry& de) { foundFile |= TStrcmp(de.name, TC("UbaTestFile2")) == 0; }, true))
+		if (!TraverseDir(logger, testRootDir, [&](const DirectoryEntry& de) { foundFile |= TStrcmp(de.name, TC("UbaTestFile2")) == 0; }, true))
 			return logger.Error(TC("Failed to TraverseDir '.'"));
 
 		CHECK_TRUEF(foundFile, TC("Did not find UbaTestFile2 with TraverseDir"));
@@ -297,13 +299,13 @@ namespace uba
 		return true;
 	}
 
-	bool TestTraverseDir(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, TraverseDir)
 	{
 		LoggerWithWriter nullLogger(g_nullLogWriter);
 		CHECK_TRUE(!TraverseDir(nullLogger, AsView(TC("TestDir2")), [&](const DirectoryEntry&) {}, true));
 		u32 foundCount = 0;
 
-		StringBuffer<> testDir(rootDir);
+		StringBuffer<> testDir(testRootDir);
 		testDir.Append(TCV("TraverseDir")).EnsureEndsWithSlash();
 		CHECK_TRUE(CreateDirectoryW(testDir.data));
 
@@ -328,12 +330,12 @@ namespace uba
 		return true;
 	}
 
-	bool TestOverlappedIO(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, OverlappedIO)
 	{
 		if (!EventIsNative)
 			return true;
 
-		StringBuffer<> testFileName(rootDir);
+		StringBuffer<> testFileName(testRootDir);
 		testFileName.Append(TCV("UbaTestFile"));
 
 		u64 left = 2*1024*1024;
@@ -354,7 +356,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestMemoryBlock(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, MemoryBlock)
 	{
 		{
 			MemoryBlock block(TC("TestMemoryBlock"), 1024 * 1024);
@@ -375,7 +377,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestParseArguments(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, ParseArguments)
 	{
 		auto ParseArguments = [](Vector<TString>& a, const tchar* args) { uba::ParseArguments(args, [&](const tchar* arg, u32 argLen) { a.push_back({arg, argLen}); }); };
 
@@ -452,7 +454,7 @@ namespace uba
 
 	// Drive ProcessStartInfoHolder::Expand() against shell command-line shapes from real builds.
 	// Each row asserts whether Expand wraps to `sh -c '...'` and that the wrapped payload byte-exactly equals the original fullCmd.
-	bool TestProcessStartInfoExpand(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, ProcessStartInfoExpand)
 	{
 	#if !PLATFORM_WINDOWS
 		struct Case
@@ -613,7 +615,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestBinaryWriter(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, BinaryWriter)
 	{
 		auto testString = [&](const tchar* str)
 		{
@@ -654,7 +656,7 @@ namespace uba
 	}
 
 	#if PLATFORM_WINDOWS
-	bool TestKnownSystemFiles(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, KnownSystemFiles)
 	{
 		for (auto systemFile : g_knownSystemFiles)
 			CHECK_TRUEF(IsKnownSystemFile(systemFile), TC("IsKnownSystemFile returned false for %s which is a system file"), systemFile);
@@ -663,7 +665,7 @@ namespace uba
 	}
 	#endif
 
-	bool TestRootPaths(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, RootPaths)
 	{
 		#if PLATFORM_WINDOWS
 		const tchar root1[] = TC("c:\\temp\\");
@@ -748,7 +750,7 @@ namespace uba
 	}
 #endif
 
-	bool TestBinDependencies(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, BinDependencies)
 	{
 
 #if PLATFORM_WINDOWS
@@ -770,7 +772,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestVolumeCache(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST_IF(Basic, VolumeCache, IsWindows)
 	{
 		VolumeCache cache;
 		CHECK_TRUE(cache.Init(logger));
@@ -783,7 +785,7 @@ namespace uba
 		traverseDone.IsSet();
 	}
 
-	bool TestThreads(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, Threads)
 	{
 		Event traverseDone(EventResetType_Manual);
 
@@ -835,7 +837,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestImageDigestStream(LoggerWithWriter& logger, const StringBufferBase& rootDir)
+	UBA_TEST(Basic, ImageDigestStream)
 	{
 		#if 0//PLATFORM_WINDOWS
 

@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaTest.h"
 #include "UbaDirectoryTableHolder.h"
 #include "UbaFileMapping.h"
-#include "UbaTest.h"
+
+UBA_DEFINE_TEST_GROUP(DirectoryTable, 50)
 
 namespace uba
 {
-	bool TestDirectoryTable(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, Basic)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -85,7 +87,7 @@ namespace uba
 
 	static constexpr u64 TestSnapshotMappingSize = 16ull * 1024 * 1024;
 
-	bool TestDirectoryTableSnapshot(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, Snapshot)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -124,7 +126,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestDirectoryTableSnapshotTail(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, SnapshotTail)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -168,7 +170,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestDirectoryTableSnapshotIncremental(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, SnapshotIncremental)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -218,7 +220,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestDirectoryTableSnapshotSubdir(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, SnapshotSubdir)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -271,7 +273,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestDirectoryTableSnapshotDeleteDirectory(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, SnapshotDeleteDirectory)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -321,7 +323,7 @@ namespace uba
 #if UBA_SUPPORT_SYMLINKS
 	// Overlay-only — verifies the journal round-trip (attributes + target string) without depending
 	// on platform-specific on-disk symlink creation.
-	bool TestDirectoryTableSnapshotSymlink(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, SnapshotSymlink)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -378,7 +380,7 @@ namespace uba
 	// Snapshot at a small baseline, then add far more entries than the snapshot reserved for —
 	// the consumer's tail parse forces both m_lookup (new subdirs) and root dir.files (new files)
 	// to grow past their snapshot-time bucket counts. All entries must remain queryable.
-	bool TestDirectoryTableSnapshotRehash(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, SnapshotRehash)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();
@@ -449,7 +451,7 @@ namespace uba
 	// scenario the user described: both intermediate ancestors get stuck at populatedOffset==2
 	// because the parent's enumeration didn't list them. EnsurePath must repair the entire
 	// chain back to populatedOffset==1.
-	bool TestDirectoryTableEnsurePath(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(DirectoryTable, EnsurePath)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		holder.SetTreatTempDirAsEmpty();

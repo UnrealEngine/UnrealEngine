@@ -259,6 +259,8 @@ namespace uba
 	};
 	UBA_API LogWriter& g_consoleLogWriter = *new ConsoleLogWriter(); // Leak to prevent asan annoyances during shutdown when asserts happen
 	thread_local u32 t_consoleLogScopeCount = 0;
+	Atomic<u64> g_consoleLogLineCount{0};
+	u64 GetConsoleLogLineCount() { return g_consoleLogLineCount.load(); }
 
 	class NullLogWriter final : public LogWriter
 	{
@@ -316,6 +318,8 @@ namespace uba
 
 	void ConsoleLogWriter::LogNoLock(LogEntryType type, const tchar* str, u32 strLen, const tchar* prefix, u32 prefixLen, bool addEndOfLine)
 	{
+		if (addEndOfLine)
+			g_consoleLogLineCount.fetch_add(1, std::memory_order_relaxed);
 #if PLATFORM_WINDOWS
 		if (!m_stdout)
 		{

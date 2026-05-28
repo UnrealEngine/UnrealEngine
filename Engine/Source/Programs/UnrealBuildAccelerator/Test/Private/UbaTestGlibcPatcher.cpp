@@ -6,11 +6,13 @@
 // The full PatchGlibcStaticBinary flow runs only when the stub blob is present at
 // Engine/Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin; otherwise detection-only.
 
+#include "UbaTest.h"
 #include "UbaFileAccessor.h"
 #include "UbaPlatform.h"
 #include "UbaStaticPatcher.h"
 #include "UbaStringBuffer.h"
-#include "UbaTest.h"
+
+UBA_DEFINE_TEST_GROUP(GlibcPatcher, 120)
 
 #include <stdint.h>
 #include <string.h>
@@ -251,7 +253,7 @@ namespace uba
 
 #endif // PLATFORM_LINUX
 
-	bool TestGlibcPatcher(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	UBA_TEST(GlibcPatcher, Basic)
 	{
 #if !PLATFORM_LINUX
 		(void)logger; (void)testRootDir;
