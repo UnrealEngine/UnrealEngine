@@ -370,6 +370,8 @@ void FRigVMRegistry_NoLock::RebuildRegistry_NoLock()
 	Types.Reset();
 	TypeToIndex.Reset();
 	Functions.Empty();
+	DormantFunctions.Reset();
+	DormantFactoryStructs.Reset();
 	Templates.Empty();
 	DeprecatedTemplates.Empty();
 	Factories.Reset();
@@ -857,7 +859,8 @@ bool FRigVMRegistry_NoLock::RefreshFunctionsAndDispatches_NoLock()
 		return false;
 	}
 
-	// nothing to do for functions for now - they are registered by their static initialize
+	// Struct-based functions are re-established by the dormant-function revival path in
+	// OnPluginLoaded_NoLock (see DormantFunctions). Factory templates / permutations are primed below.
 
 	bool bRegistryChanged = false;
 
@@ -928,12 +931,142 @@ bool FRigVMRegistry_NoLock::OnAssetRemoved_NoLock(const FAssetData& InAssetData)
 
 bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 {
+	const TArray<FString> ModulePrefixes = GetPluginModulePrefixes(InPlugin);
+
+	UE_LOG(LogRigVM, Verbose, TEXT("OnPluginLoaded_NoLock: plugin='%s' bIsGlobalRegistry=%d NumDormantFunctions=%d NumDormantFactories=%d"),
+		*InPlugin.GetName(),
+		bIsGlobalRegistry ? 1 : 0,
+		DormantFunctions.Num(),
+		DormantFactoryStructs.Num());
+
 	// only update the functions / dispatches once the engine has initialized.
 	if(!bEverRefreshedDispatchFactoriesAfterEngineInit)
 	{
 		return false;
 	}
-	return RefreshFunctionsAndDispatches_NoLock();
+
+	// Revive any dormant functions whose Struct lives in this plugin's modules. These were stashed by
+	// RemoveFunction_NoLock during an earlier unmount; their C++ struct and function pointer remain valid
+	// in monolithic builds (the code stays linked into the binary across plugin mount/unmount cycles),
+	// so we can put them back into Functions[] without going through the static-init path again.
+	bool bRevivedAny = false;
+	if(!DormantFunctions.IsEmpty())
+	{
+		TArray<FName> ToRevive;
+		ToRevive.Reserve(DormantFunctions.Num());
+		for(const TPair<FName, FRigVMFunction>& Pair : DormantFunctions)
+		{
+			const FRigVMFunction& Dormant = Pair.Value;
+			if(Dormant.Struct == nullptr || !IsValid(Dormant.Struct))
+			{
+				// Defensive: in non-monolithic builds where a DLL truly unloaded, the UScriptStruct
+				// may have been destroyed. Leave the entry in the map and let it die at registry teardown.
+				continue;
+			}
+			if(IsWithinPlugin(ModulePrefixes, Dormant.Struct))
+			{
+				ToRevive.Add(Pair.Key);
+			}
+		}
+
+		for(const FName& Name : ToRevive)
+		{
+			FRigVMFunction Dormant;
+			DormantFunctions.RemoveAndCopyValue(Name, Dormant);
+
+			const int32 Index = Dormant.Index;
+			if(!Functions.IsValidIndex(Index))
+			{
+				UE_LOG(LogRigVM, Warning, TEXT("OnPluginLoaded_NoLock: dormant entry name='%s' has invalid Index=%d (Functions.Num=%d) - dropping"),
+					*Name.ToString(),
+					Index,
+					Functions.Num());
+				continue;
+			}
+			if(Functions[Index].IsValid())
+			{
+				// Slot was repopulated by another path (e.g. static init re-fired). Honour that and drop our copy.
+				UE_LOG(LogRigVM, Verbose, TEXT("OnPluginLoaded_NoLock: dormant entry name='%s' already re-registered at idx=%d by another path - dropping dormant copy"),
+					*Name.ToString(),
+					Index);
+				continue;
+			}
+
+			// Move the FRigVMFunction back into its original slot. The Index field is already correct.
+			Functions[Index] = MoveTemp(Dormant);
+			Functions[Index].OwnerRegistry = this;
+			FunctionNameToIndex.Add(Name, Index);
+			PreviousFunctionNameToIndex.Remove(Name);
+			bRevivedAny = true;
+
+			UE_LOG(LogRigVM, Display, TEXT("OnPluginLoaded_NoLock: REVIVED name='%s' struct='%s' idx=%d FunctionPtr=%s"),
+				*Name.ToString(),
+				Functions[Index].Struct ? *Functions[Index].Struct->GetPathName() : TEXT("<no-struct>"),
+				Index,
+				Functions[Index].FunctionPtr ? TEXT("valid") : TEXT("NULL"));
+		}
+	}
+
+	// Revive any dormant dispatch factories whose UScriptStruct lives in this plugin's modules. The factory
+	// instance gets a brand-new address (RegisterFactory_NoLock allocates a fresh one); templates and
+	// permutation functions are recreated lazily by RefreshFunctionsAndDispatches_NoLock below — that
+	// cascade calls Register_NoLock, which reuses the original Functions[] slots via PreviousFunctionNameToIndex.
+	bool bRevivedAnyFactory = false;
+	if(!DormantFactoryStructs.IsEmpty())
+	{
+		TArray<FName> ToReviveFactories;
+		ToReviveFactories.Reserve(DormantFactoryStructs.Num());
+		for(const TPair<FName, UScriptStruct*>& Pair : DormantFactoryStructs)
+		{
+			UScriptStruct* DormantStruct = Pair.Value;
+			if(DormantStruct == nullptr || !IsValid(DormantStruct))
+			{
+				continue;
+			}
+			if(IsWithinPlugin(ModulePrefixes, DormantStruct))
+			{
+				ToReviveFactories.Add(Pair.Key);
+			}
+		}
+
+		for(const FName& Name : ToReviveFactories)
+		{
+			UScriptStruct* DormantStruct = nullptr;
+			DormantFactoryStructs.RemoveAndCopyValue(Name, DormantStruct);
+			if(DormantStruct == nullptr)
+			{
+				continue;
+			}
+
+			// RegisterFactory_NoLock allocates a new FRigVMDispatchFactory at a new address. The factory's
+			// template (and its permutation FRigVMFunctions) will be recreated lazily by the subsequent
+			// RefreshFunctionsAndDispatches_NoLock call; permutation registration goes through Register_NoLock
+			// which honors PreviousFunctionNameToIndex so the original Functions[] slot indices are preserved.
+			const FRigVMDispatchFactory* NewFactory = RegisterFactory_NoLock(DormantStruct);
+			if(NewFactory != nullptr)
+			{
+				bRevivedAnyFactory = true;
+				UE_LOG(LogRigVM, Display, TEXT("OnPluginLoaded_NoLock: REVIVED FACTORY name='%s' struct='%s'"),
+					*Name.ToString(),
+					*DormantStruct->GetPathName());
+			}
+			else
+			{
+				UE_LOG(LogRigVM, Warning, TEXT("OnPluginLoaded_NoLock: factory revival via RegisterFactory_NoLock returned nullptr for name='%s' struct='%s' - dropping dormant entry"),
+					*Name.ToString(),
+					*DormantStruct->GetPathName());
+			}
+		}
+	}
+
+	const bool bRefreshChanged = RefreshFunctionsAndDispatches_NoLock();
+	const bool bResult = bRevivedAny || bRevivedAnyFactory || bRefreshChanged;
+	UE_LOG(LogRigVM, Verbose, TEXT("OnPluginLoaded_NoLock done: plugin='%s' bRevivedAny=%d bRevivedAnyFactory=%d RefreshFunctionsAndDispatches_NoLock returned %d"),
+		*InPlugin.GetName(),
+		bRevivedAny ? 1 : 0,
+		bRevivedAnyFactory ? 1 : 0,
+		bRefreshChanged ? 1 : 0);
+	return bResult;
 }
 
 TArray<FString> FRigVMRegistry_NoLock::GetPluginModulePrefixes(const IPlugin& InPlugin)
@@ -970,6 +1103,9 @@ bool FRigVMRegistry_NoLock::IsWithinPlugin(const TArray<FString>& InModulePrefix
 bool FRigVMRegistry_NoLock::OnPluginUnloaded_NoLock(IPlugin& InPlugin)
 {
 	const TArray<FString> ModulePrefixes = GetPluginModulePrefixes(InPlugin);
+	UE_LOG(LogRigVM, Verbose, TEXT("OnPluginUnloaded_NoLock: plugin='%s' bIsGlobalRegistry=%d"),
+		*InPlugin.GetName(),
+		bIsGlobalRegistry ? 1 : 0);
 	return OnModulesUnloadedInternal(ModulePrefixes);
 }
 
@@ -1010,6 +1146,11 @@ bool FRigVMRegistry_NoLock::OnModulesUnloadedInternal(const TArray<FString>& Mod
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry_NoLock::OnModulesUnloadedInternal);
+
+	UE_LOG(LogRigVM, Verbose, TEXT("OnModulesUnloadedInternal: bIsGlobalRegistry=%d NumPrefixes=%d NumFunctionsInRegistry=%d"),
+		bIsGlobalRegistry ? 1 : 0,
+		ModulePrefixes.Num(),
+		Functions.Num());
 
 	bool bRegistryChanged = false;
 	FCriticalSection ParallelForDataLock;
@@ -2363,11 +2504,24 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 
 	const FName FunctionName = InName;
 	int32 FunctionIndex = Functions.Num();
+	const bool bIsReRegistration = PreviousFunctionNameToIndex.Contains(FunctionName);
 	if (const int32* ExistingFunctionIndex = PreviousFunctionNameToIndex.Find(FunctionName))
 	{
 		check(Functions.IsValidIndex(*ExistingFunctionIndex));
 		FunctionIndex = *ExistingFunctionIndex;
 	}
+	// If this name was dormant (stashed by a prior RemoveFunction_NoLock), the fresh registration wins
+	// and the dormant copy is discarded. This matters in modular dev when a DLL reload re-runs static
+	// initializers — the new FunctionPtr address from the reloaded DLL must replace the stale dormant one.
+	const bool bWasDormant = DormantFunctions.Remove(FunctionName) > 0;
+	UE_LOG(LogRigVM, Verbose, TEXT("Register_NoLock: name='%s' struct='%s' idx=%d bIsReRegistration=%d bWasDormant=%d bIsGlobalRegistry=%d FunctionPtr=%s"),
+		InName,
+		*InStruct->GetPathName(),
+		FunctionIndex,
+		bIsReRegistration ? 1 : 0,
+		bWasDormant ? 1 : 0,
+		bIsGlobalRegistry ? 1 : 0,
+		InFunctionPtr ? TEXT("valid") : TEXT("NULL"));
 
 	const FRigVMFunction Function(InName, InFunctionPtr, InStruct, FunctionIndex, InArguments);
 	check(Function.Index == FunctionIndex);
@@ -2492,8 +2646,21 @@ bool FRigVMRegistry_NoLock::RemoveFunction_NoLock(int32 InFunctionIndex)
 	}
 	
 	const FName PermutationName = *Functions[InFunctionIndex].GetName();
+	const FString StructPath = Functions[InFunctionIndex].Struct ? Functions[InFunctionIndex].Struct->GetPathName() : TEXT("<no-struct>");
+	UE_LOG(LogRigVM, Verbose, TEXT("RemoveFunction_NoLock: idx=%d name='%s' struct='%s' bIsGlobalRegistry=%d (stashing in DormantFunctions)"),
+		InFunctionIndex,
+		*PermutationName.ToString(),
+		*StructPath,
+		bIsGlobalRegistry ? 1 : 0);
 	FunctionNameToIndex.Remove(PermutationName);
 	PreviousFunctionNameToIndex.FindOrAdd(PermutationName, INDEX_NONE) = InFunctionIndex;
+	// Stash the full FRigVMFunction so it can be revived on plugin remount (see OnPluginLoaded_NoLock).
+	// We only stash struct-based functions; dispatch-factory functions are tied to their factory's lifecycle
+	// and need a separate revival path (factories are removed via RemoveFactory_NoLock).
+	if(Functions[InFunctionIndex].Struct != nullptr && Functions[InFunctionIndex].Factory == nullptr)
+	{
+		DormantFunctions.Add(PermutationName, MoveTemp(Functions[InFunctionIndex]));
+	}
 	Functions[InFunctionIndex] = FRigVMFunction();
 
 	return true;
@@ -2510,6 +2677,11 @@ const FRigVMDispatchFactory* FRigVMRegistry_NoLock::RegisterFactory_NoLock(UScri
 	{
 		return *ExistingFactory;
 	}
+
+	// If this struct was dormant (stashed by a prior RemoveFactory_NoLock), drop the dormant entry now —
+	// the path below will create a fresh factory instance that supersedes it.
+	const FName FactoryName = FRigVMDispatchFactory::GetFactoryName(InFactoryStruct);
+	DormantFactoryStructs.Remove(FactoryName);
 
 #if WITH_EDITOR
 	if(InFactoryStruct->HasMetaData(TEXT("Abstract")))
@@ -2559,6 +2731,16 @@ bool FRigVMRegistry_NoLock::RemoveFactory_NoLock(UScriptStruct* InFactoryStruct)
 	}
 
 	const FName FactoryName = Factories[FactoryIndex]->GetFactoryName();
+	UE_LOG(LogRigVM, Verbose, TEXT("RemoveFactory_NoLock: name='%s' struct='%s' bIsGlobalRegistry=%d (stashing UScriptStruct in DormantFactoryStructs)"),
+		*FactoryName.ToString(),
+		*InFactoryStruct->GetPathName(),
+		bIsGlobalRegistry ? 1 : 0);
+	// Stash the UScriptStruct so the factory can be revived on plugin remount (see OnPluginLoaded_NoLock).
+	// In monolithic builds InFactoryStruct remains a stable, valid pointer across mount/unmount cycles;
+	// in modular builds where the DLL truly unloaded the struct may be invalid, so the revival path
+	// IsValid-checks the pointer before using it.
+	DormantFactoryStructs.Add(FactoryName, InFactoryStruct);
+
 	InFactoryStruct->DestroyStruct(Factories[FactoryIndex], 1);
 	FMemory::Free(Factories[FactoryIndex]);
 	

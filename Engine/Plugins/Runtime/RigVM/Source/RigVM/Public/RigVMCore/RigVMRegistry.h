@@ -467,6 +467,20 @@ protected:
 	// Previous value for name lookups - this can happen to functions which get deregistered
 	TMap<FName, int32> PreviousFunctionNameToIndex;
 
+	// Functions that have been removed by RemoveFunction_NoLock are stashed here keyed by their permutation name.
+	// In monolithic builds the C++ struct / function pointer remains valid across plugin unmount/remount cycles,
+	// but RemoveFunction_NoLock clears the slot. On plugin remount, OnPluginLoaded_NoLock walks this map and
+	// restores any entry whose Struct lives in the remounting plugin, instead of relying on static initializers
+	// (which only run once per process).
+	TMap<FName, FRigVMFunction> DormantFunctions;
+
+	// Dispatch factory UScriptStructs that were removed by RemoveFactory_NoLock. On plugin remount,
+	// OnPluginLoaded_NoLock re-registers any whose struct lives in the remounting plugin by calling
+	// RegisterFactory_NoLock again. The factory instance gets a new address; templates/permutations are
+	// recreated lazily by RefreshFunctionsAndDispatches_NoLock, which in turn re-registers permutation
+	// functions via the PreviousFunctionNameToIndex slot-reuse path.
+	TMap<FName, UScriptStruct*> DormantFactoryStructs;
+
 	// lookup all the predicate functions of this struct
 	TMap<FName, TArray<FRigVMFunction>> StructNameToPredicates;
 
