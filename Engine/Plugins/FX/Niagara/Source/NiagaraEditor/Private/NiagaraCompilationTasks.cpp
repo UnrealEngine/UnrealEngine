@@ -1494,7 +1494,17 @@ void FNiagaraSystemCompilationTask::FDispatchDataCachePutRequests::Launch(FNiaga
 		{
 			if (PendingPutRequestCount.fetch_sub(1, std::memory_order_relaxed) == 1)
 			{
-				CompletionEvent.Trigger();
+				// Releasing the captured TSharedRef on a DDC background worker can cascade
+				// destruction through FNiagaraPrecompileData to FNiagaraCompilationGraphDigested,
+				// which is an FGCObject. Unregistering an FGCObject during a GC marking pass
+				// on the game thread trips a check in UGCObjectReferencer::RemoveObject. Bounce
+				// completion to the game thread so the task is released there, matching the
+				// pattern used by the Get callback above.
+				FNiagaraSystemCompilingManager::Get().QueueGameThreadFunction(
+					[CompletionEvent = this->CompletionEvent, SystemCompileTask]() mutable
+				{
+					CompletionEvent.Trigger();
+				});
 			}
 		});
 	}
