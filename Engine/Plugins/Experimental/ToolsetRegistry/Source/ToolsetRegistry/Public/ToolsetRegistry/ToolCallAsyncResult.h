@@ -155,7 +155,8 @@ public:
 	// Returns the async result UClass if the property is an FObjectProperty whose class
 	// derives from UToolCallAsyncResult, nullptr otherwise.
 	static UClass* MatchesProperty(TNotNull<const FProperty*> Property);
-
+protected:
+	UE_API virtual TSharedRef<FJsonObject> GetValueJsonSchemaImpl() const;
 private:
 	static FString ValuePropertyName;
 };

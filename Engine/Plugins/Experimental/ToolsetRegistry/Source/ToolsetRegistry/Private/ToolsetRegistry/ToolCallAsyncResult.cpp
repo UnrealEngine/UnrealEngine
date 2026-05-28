@@ -128,18 +128,25 @@ void UToolCallAsyncResult::BroadcastOnCompleted()
 	OnCompleted.Clear();
 }
 
+TSharedRef<FJsonObject> UToolCallAsyncResult::GetValueJsonSchemaImpl() const
+{
+	using namespace UE::ToolsetRegistry::Internal;
+	if (FProperty* Property = GetClass()->FindPropertyByName(*ValuePropertyName))
+	{
+		TSharedPtr<FJsonObject> Schema = ToolsetJson::PropertyToJsonSchema(Property);
+		check(Schema.IsValid());
+		return Schema.ToSharedRef();
+	}
+	return UToolCallAsyncResultVoid::GetValueJsonSchema();
+}
+
 TSharedRef<FJsonObject> UToolCallAsyncResult::GetValueJsonSchema(
 	TSubclassOf<UToolCallAsyncResult> Class)
 {
-	using namespace UE::ToolsetRegistry::Internal;
 	check(Class);
-	FProperty* Property = Class->FindPropertyByName(*ValuePropertyName);
-	TSharedPtr<FJsonObject> Schema =
-		Property
-		? ToolsetJson::PropertyToJsonSchema(Property)
-		: UToolCallAsyncResultVoid::GetValueJsonSchema();
-	check(Schema.IsValid());
-	return Schema.ToSharedRef();
+	const UToolCallAsyncResult* CDO = Cast<UToolCallAsyncResult>(Class->GetDefaultObject());
+	check(CDO);
+	return CDO->GetValueJsonSchemaImpl();
 }
 
 UClass* UToolCallAsyncResult::MatchesProperty(TNotNull<const FProperty*> Property)

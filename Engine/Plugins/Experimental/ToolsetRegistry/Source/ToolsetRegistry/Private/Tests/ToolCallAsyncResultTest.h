@@ -15,6 +15,7 @@
 
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
+#include "ToolsetRegistry/ToolCallAsyncResultJson.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
@@ -117,6 +118,22 @@ BEGIN_DEFINE_SPEC(
 	}
 
 #endif  // WITH_DEV_AUTOMATION_TESTS
+
+// Concrete UToolCallAsyncResultJson subclass for tests. Pins a recognizable
+// schema so spec assertions can verify it flows through GetValueJsonSchema.
+UCLASS(BlueprintType, Hidden)
+class UToolCallAsyncResultJsonTestStub : public UToolCallAsyncResultJson
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSharedRef<FJsonObject> MakeJsonSchema() const override
+	{
+		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		Schema->SetStringField(TEXT("type"), TEXT("string"));
+		return Schema;
+	}
+};
 
 // Used to test matching UFunction that returns UToolCallAsyncResult.
 UCLASS(BlueprintType, Hidden)
