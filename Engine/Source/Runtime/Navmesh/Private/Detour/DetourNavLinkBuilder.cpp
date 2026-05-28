@@ -62,8 +62,15 @@ dtNavLinkBuilder::GroundSegment::~GroundSegment()
 }
 
 bool dtNavLinkBuilder::findEdges(rcContext& ctx, const rcConfig& cfg, const dtLinkBuilderConfig& builderConfig,
+	const dtTileCacheContourSet& lcset, const dtReal* orig,
+	const rcHeightfield* solidHF, const rcCompactHeightfield* compactHF)
+{
+	return findEdges(ctx, cfg, builderConfig, lcset, orig, solidHF, nullptr /*modifiersHF*/, compactHF);
+}
+
+bool dtNavLinkBuilder::findEdges(rcContext& ctx, const rcConfig& cfg, const dtLinkBuilderConfig& builderConfig,
                                  const dtTileCacheContourSet& lcset, const dtReal* orig,
-                                 const rcHeightfield* solidHF, const rcCompactHeightfield* compactHF)
+                                 const rcHeightfield* solidHF, const rcHeightfield* modifiersHF, const rcCompactHeightfield* compactHF)
 {
 	dtAssert(m_solid == nullptr && m_chf == nullptr && m_edges.IsEmpty() && m_links.IsEmpty());
 	m_linkBuilderConfig = builderConfig;
@@ -73,6 +80,7 @@ bool dtNavLinkBuilder::findEdges(rcContext& ctx, const rcConfig& cfg, const dtLi
 	m_ch = cfg.ch;
 	m_invCs = 1.0/cfg.cs;
 	m_solid = solidHF;
+	m_modifiersHF = modifiersHF;
 	m_chf = compactHF;
 
 	dtAssert(m_cs == m_chf->cs && m_ch == m_chf->ch);
@@ -426,15 +434,15 @@ bool dtNavLinkBuilder::getCompactHeightfieldHeight(const dtReal* pt, const dtRea
 	return found;
 }
 
-// Compare ymin, ymax range with the solid height field spans to see if it collides.
+// Compare ymin, ymax range with the height field spans to see if it collides.
 // Returns true if there is a collision.
-bool dtNavLinkBuilder::checkHeightfieldCollision(const dtReal x, const dtReal ymin, const dtReal ymax, const dtReal z) const
+bool dtNavLinkBuilder::checkHeightfieldCollision(const rcHeightfield* hf, const dtReal x, const dtReal ymin, const dtReal ymax, const dtReal z) const
 {
 	using namespace UE::Detour::NavLink::Private;
 	
-	const int w = m_solid->width;
-	const int h = m_solid->height;
-	const rcReal* orig = m_solid->bmin;
+	const int w = hf->width;
+	const int h = hf->height;
+	const rcReal* orig = hf->bmin;
 	const int ix = (int)dtFloor((x - orig[0])*m_invCs);
 	const int iz = (int)dtFloor((z - orig[2])*m_invCs);
 	
@@ -443,7 +451,7 @@ bool dtNavLinkBuilder::checkHeightfieldCollision(const dtReal x, const dtReal ym
 		return false;
 	}
 	
-	const rcSpan* s = m_solid->spans[ix + iz*w];
+	const rcSpan* s = hf->spans[ix + iz*w];
 	if (!s)
 	{
 		return false;
@@ -483,7 +491,12 @@ bool dtNavLinkBuilder::isTrajectoryClear(const dtReal* pa, const dtReal* pb, con
 		const float u = (float)i * invLastSample;
 		dtVlerp(p, start, end, u);
 
-		if (checkHeightfieldCollision(p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]))
+		if (checkHeightfieldCollision(m_solid, p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]))
+		{
+			return false;
+		}
+
+		if (m_modifiersHF && checkHeightfieldCollision(m_modifiersHF, p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]))
 		{
 			return false;
 		}

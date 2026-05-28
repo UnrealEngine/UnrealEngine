@@ -298,6 +298,8 @@ enum class EGenerateCompressedLayersTimeSliced : uint8
 	CreateHeightField,
 	RasterizeTriangles,
 	EmptyLayers,
+	CreateModifiersHeightField,
+	BuildModifiersHeightField,
 	VoxelFilter,
 	RecastFilter,
 	CompactHeightField,
@@ -619,6 +621,10 @@ protected:
 	FNavDataConfig NavDataConfig;
 
 	rcHeightfield* SolidHF;
+
+	// When generating navlinks, a heightfield representing the modifiers is necessary to check the collisions against them.
+	rcHeightfield* ModifiersHF;
+
 	rcCompactHeightfield* CompactHF;
 	rcSpan* FakeSpanStorage;  ///< Flat span array owned by BuildFakeHeightfields; freed by FreeFakeHeightfields()
 
@@ -627,6 +633,16 @@ protected:
 #if RECAST_INTERNAL_DEBUG_DATA
 	FRecastInternalDebugData DebugData;
 #endif
+
+private:
+	bool IsModifiersHeightFieldNeeded() const;
+	bool CreateModifiersHeightField(FNavMeshBuildContext& BuildContext);
+	void BuildModifiersHeightFieldFromModifierAreas(FNavMeshBuildContext& BuildContext);
+	void AddModifierAreaToModifiersHeightField(FNavMeshBuildContext& BuildContext, const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld);
+	void AddBoxToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld);
+	void AddConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea);
+	void AddInstancedConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld);
+	void AddConvexDataToModifiersHeightField(const FConvexNavAreaData& ConvexData);
 };
 
 struct FRecastTileGeneratorWrapper : public FNonAbandonableTask

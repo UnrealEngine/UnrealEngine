@@ -217,8 +217,16 @@ void duDebugDrawTrajectorySamples(duDebugDraw* dd, const dtNavLinkBuilder& linkB
 		}
 
 		// Check with the heightfield if a collision is hit.
-		const bool hit = linkBuilder.checkHeightfieldCollision(p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]);
-		unsigned int color = hit ? duColor::orangeRed : duColor::lightGreen;
+		const bool hit = linkBuilder.checkHeightfieldCollision(linkBuilder.m_solid, p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]);
+		unsigned int color = duColor::lightGreen;
+		if (hit)
+		{
+			color = duColor::orangeRed;
+		}
+		else if (linkBuilder.m_modifiersHF && linkBuilder.checkHeightfieldCollision(linkBuilder.m_modifiersHF, p[0], p[1] + s.ymin, p[1] + s.ymax, p[2]))
+		{
+			color = duColor::purple;
+		}
 
 		// Draw a vertical line for the sample.
 		dd->begin(DU_DRAW_LINES, 5.0f);

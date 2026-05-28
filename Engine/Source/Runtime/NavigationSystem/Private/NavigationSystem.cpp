@@ -107,6 +107,8 @@ DEFINE_STAT(STAT_Navigation_DoWork);
 DEFINE_STAT(STAT_Navigation_RemoveLayers);
 DEFINE_STAT(STAT_Navigation_RecastBuildCompressedLayers);
 DEFINE_STAT(STAT_Navigation_RecastCreateHeightField);
+DEFINE_STAT(STAT_Navigation_RecastCreateModifiersHeightField);
+DEFINE_STAT(STAT_Navigation_RecastBuildModifiersHeightFieldFromModifierAreas);
 DEFINE_STAT(STAT_Navigation_RecastComputeRasterizationMasks);
 DEFINE_STAT(STAT_Navigation_RecastRasterizeTriangles);
 DEFINE_STAT(STAT_Navigation_RecastVoxelFilter);

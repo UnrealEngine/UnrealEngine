@@ -1031,7 +1031,7 @@ NAVMESH_API void rcClearUnwalkableTriangles(rcContext* ctx, const rcReal walkabl
 ///  @param[in]		area			The area id of the span. [Limit: <= #RC_WALKABLE_AREA)
 ///  @param[in]		flagMergeThr	The merge theshold. [Limit: >= 0] [Units: vx]
 NAVMESH_API void rcAddSpan(rcContext* ctx, rcHeightfield& hf, const int x, const int y,
-			   const unsigned short smin, const unsigned short smax,
+			   const rcSpanUInt smin, const rcSpanUInt smax, //@UE
 			   const unsigned char area, const int flagMergeThr);
 
 NAVMESH_API void rcAddSpans(rcContext* ctx, rcHeightfield& hf, const int flagMergeThr,

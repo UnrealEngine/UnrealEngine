@@ -92,12 +92,29 @@ namespace UE::NavMesh::Private
 	static bool bUseAsymetricBorderSizes = false;
 	static FAutoConsoleVariableRef CVarUseAsymetricBorderSizes(TEXT("ai.nav.UseAsymetricBorderSizes"), bUseAsymetricBorderSizes, TEXT("Disabled by default. When generating links, use asymetric tile border sizes to improve generation speed."), ECVF_Default);
 
+	static bool bUseModifiersHeightfieldForNavlinks = false;
+	static FAutoConsoleVariableRef CVarUseModifiersHeightfieldForNavlinks(TEXT("ai.nav.UseModifiersHeightfieldForNavlinks"), bUseModifiersHeightfieldForNavlinks, TEXT("Disabled by default. When generating links, use a heightfield representing the modifiers geometry as an additional collision check."), ECVF_Default);
+
 	/** Hard upper bound on heightfield width/height (in voxels) used as a last-resort guard in CreateHeightField.
 	 * Sized so that sizeof(rcTempSpan)*(size+2)*(size+2) fits within int32 (the binding constraint,
 	 * since rcAlloc takes int rather than size_t): floor(sqrt(INT32_MAX / sizeof(rcTempSpan))) - 2
 	 * = floor(sqrt(INT32_MAX / 8)) - 2 = 16381. The spans allocation (sizeof(rcSpan*)*size*size)
 	 * is less constraining. */
 	static constexpr int32 MaxHeightfieldSize = 16381;
+
+	int PointInPoly(const FVector::FReal* verts, int nv, const FVector::FReal* p)
+	{
+		int i, j, c = 0;
+		for (i = 0, j = nv-1; i < nv; j = i++)
+		{
+			const FVector::FReal* vi = &verts[i * 3];
+			const FVector::FReal* vj = &verts[j * 3];
+			if (((vi[2] > p[2]) != (vj[2] > p[2])) &&
+				(p[0] < (vj[0] - vi[0]) * (p[2] - vi[2]) / (vj[2] - vi[2]) + vi[0]))
+				c = !c;
+		}
+		return c;
+	}
 }
 
 static FOodleDataCompression::ECompressor GNavmeshTileCacheCompressor = FOodleDataCompression::ECompressor::Mermaid;
@@ -1780,6 +1797,7 @@ FRecastTileGenerator::FRecastTileGenerator(FRecastNavMeshGenerator& ParentGenera
 	TileTimeSliceSettings.FilterLedgeSpansMaxYProcess = ParentGenerator.GetOwner()->TimeSliceFilterLedgeSpansMaxYProcess;
 
 	SolidHF = nullptr;
+	ModifiersHF = nullptr;
 	CompactHF = nullptr;
 	FakeSpanStorage = nullptr;
 }
@@ -1797,6 +1815,8 @@ FRecastTileGenerator::~FRecastTileGenerator()
 		rcFreeHeightField(SolidHF);
 		rcFreeCompactHeightfield(CompactHF);
 	}
+
+	rcFreeHeightField(ModifiersHF);
 
 	GenNavDataTimeSlicedGenerationContext.Reset();
 	GenNavDataTimeSlicedAllocator.Reset();
@@ -2846,6 +2866,305 @@ bool FRecastTileGenerator::CreateHeightField(FNavMeshBuildContext& BuildContext)
 	return true;
 }
 
+bool FRecastTileGenerator::IsModifiersHeightFieldNeeded() const
+{
+	return TileConfig.bGenerateLinks
+		&& UE::NavMesh::Private::bUseModifiersHeightfieldForNavlinks
+		&& !Modifiers.IsEmpty();
+}
+
+bool FRecastTileGenerator::CreateModifiersHeightField(FNavMeshBuildContext& BuildContext)
+{
+	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastCreateModifiersHeightField);
+
+	check(IsModifiersHeightFieldNeeded());
+
+	ModifiersHF = rcAllocHeightfield();
+	if (ModifiersHF == nullptr)
+	{
+		BuildContext.log(RC_LOG_ERROR, "CreateModifiersHeightField: Out of memory 'ModifiersHF'.");
+		return false;
+	}
+	if (!rcCreateHeightfield(&BuildContext, *ModifiersHF, TileConfig.width, TileConfig.height, TileConfig.bmin, TileConfig.bmax, TileConfig.cs, TileConfig.ch))
+	{
+		BuildContext.log(RC_LOG_ERROR, "CreateModifiersHeightField: Could not create ModifiersHF.");
+		return false;
+	}
+
+	return true;
+}
+
+void FRecastTileGenerator::BuildModifiersHeightFieldFromModifierAreas(FNavMeshBuildContext& BuildContext)
+{
+	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildModifiersHeightFieldFromModifierAreas);
+
+	check(ModifiersHF != nullptr);
+
+	for (const FRecastAreaNavModifierElement& ModifierElement : Modifiers)
+	{
+		for (const FAreaNavModifier& ModifierArea : ModifierElement.Areas)
+		{
+			if (ModifierArea.GetShapeType() == ENavigationShapeType::Convex && !ModifierElement.PerInstanceTransform.IsEmpty())
+			{
+				BuildContext.log(RC_LOG_WARNING, "Convex shapes with per instance transforms should not be used as it will rasterize the exact same shape multiple times. See FRecastTileGenerator::AddConvexShapeToModifiersHeightField.");
+			}
+
+			for (const FTransform& LocalToWorld : ModifierElement.PerInstanceTransform)
+			{
+				AddModifierAreaToModifiersHeightField(BuildContext, ModifierArea, LocalToWorld);
+			}
+
+			if (ModifierElement.PerInstanceTransform.IsEmpty())
+			{
+				AddModifierAreaToModifiersHeightField(BuildContext, ModifierArea, FTransform::Identity);
+			}
+		}
+	}
+}
+
+void FRecastTileGenerator::AddModifierAreaToModifiersHeightField(FNavMeshBuildContext& BuildContext, const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld)
+{
+	const FBox ModifierBounds = ModifierArea.GetBounds().TransformBy(LocalToWorld);
+	if (!ModifierBounds.Intersect(TileBB))
+	{
+		return;
+	}
+
+	switch (ModifierArea.GetShapeType())
+	{
+	case ENavigationShapeType::Box:
+		AddBoxToModifiersHeightField(ModifierArea, LocalToWorld);
+		break;
+
+	case ENavigationShapeType::Convex:
+		AddConvexShapeToModifiersHeightField(ModifierArea);
+		break;
+
+	case ENavigationShapeType::InstancedConvex:
+		AddInstancedConvexShapeToModifiersHeightField(ModifierArea, LocalToWorld);
+		break;
+
+	default:
+		BuildContext.log(RC_LOG_WARNING, "Unsupported navigation shape type: %ls", *LexToString(ModifierArea.GetShapeType()));
+		break;
+	}
+}
+
+void FRecastTileGenerator::AddBoxToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld)
+{
+	FBoxNavAreaData BoxData;
+	ModifierArea.GetBox(BoxData);
+	FBox WorldBox = FBox::BuildAABB(BoxData.Origin, BoxData.Extent).TransformBy(LocalToWorld);
+	FBox RecastBox = Unreal2RecastBox(WorldBox);
+	FVector RecastPos;
+	FVector RecastExtent;
+	RecastBox.GetCenterAndExtents(RecastPos, RecastExtent);
+	
+	FVector::FReal* orig = ModifiersHF->bmin;
+	FVector::FReal bmin[3], bmax[3];
+	rcVsub(bmin, &RecastPos.X, &RecastExtent.X);
+	rcVadd(bmax, &RecastPos.X, &RecastExtent.X);
+
+	const int w = ModifiersHF->width;
+	const int h = ModifiersHF->height;
+	const FVector::FReal ics = 1.0f / ModifiersHF->cs;
+	const FVector::FReal ich = 1.0f / ModifiersHF->ch;
+
+	int minx = (int)FMath::Floor((bmin[0] - orig[0]) * ics);
+	int minz = (int)FMath::Floor((bmin[2] - orig[2]) * ics);
+	int maxx = (int)FMath::Floor((bmax[0] - orig[0]) * ics);
+	int maxz = (int)FMath::Floor((bmax[2] - orig[2]) * ics);
+
+	if (maxx < 0)
+	{
+		return;
+	}
+	
+	if (minx >= w)
+	{
+		return;
+	}
+
+	if (maxz < 0)
+	{
+		return;
+	}
+
+	if (minz >= h)
+	{
+		return;
+	}
+
+	minx = FMath::Max(minx, 0);
+	maxx = FMath::Min(maxx, w - 1);
+	minz = FMath::Max(minz, 0);
+	maxz = FMath::Min(maxz, h - 1);
+
+	if (bmax[1] < orig[1])
+	{
+		return;
+	}
+
+	if (bmin[1] > ModifiersHF->bmax[1])
+	{
+		return;
+	}
+
+	rcSpanUInt smin = 0;
+	if (bmin[1] > orig[1])
+	{
+		smin = (rcSpanUInt)FMath::Floor((bmin[1] - orig[1]) * ich);
+	}
+
+	rcSpanUInt smax;
+	if (bmax[1] > ModifiersHF->bmax[1])
+	{
+		smax = (rcSpanUInt)FMath::Floor((ModifiersHF->bmax[1] - orig[1]) * ich);
+	}
+	else
+	{
+		smax = (rcSpanUInt)FMath::Floor((bmax[1] - orig[1]) * ich);
+	}
+
+	for (int z = minz; z <= maxz; ++z)
+	{
+		for (int x = minx; x <= maxx; ++x)
+		{
+			rcAddSpan(nullptr, *ModifiersHF, x, z, smin, smax, RC_WALKABLE_AREA, 0);
+		}
+	}
+}
+
+void FRecastTileGenerator::AddConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea)
+{
+	FConvexNavAreaData ConvexData;
+	ModifierArea.GetConvex(ConvexData);
+
+	AddConvexDataToModifiersHeightField(ConvexData);
+}
+
+void FRecastTileGenerator::AddInstancedConvexShapeToModifiersHeightField(const FAreaNavModifier& ModifierArea, const FTransform& LocalToWorld)
+{
+	FConvexNavAreaData ConvexData;
+	ModifierArea.GetPerInstanceConvex(LocalToWorld, ConvexData);
+
+	AddConvexDataToModifiersHeightField(ConvexData);
+}
+
+void FRecastTileGenerator::AddConvexDataToModifiersHeightField(const FConvexNavAreaData& ConvexData)
+{
+	TArray<FVector> ConvexVerts;
+	const TArray<FVector> Points = UE::LWC::ConvertArrayType<FVector>(ConvexData.Points);
+	GrowConvexHull(0.f, Points, ConvexVerts);
+
+	if (ConvexVerts.Num() == 0)
+	{
+		return;
+	}
+
+	TArray<FVector::FReal> ConvexCoords;
+	ConvexCoords.AddZeroed(ConvexVerts.Num() * 3);
+	FVector::FReal* ItCoord = ConvexCoords.GetData();
+	for (int32 i = 0; i < ConvexVerts.Num(); i++)
+	{
+		const FVector RecastV = Unreal2RecastPoint(ConvexVerts[i]);
+		*ItCoord = RecastV.X; ItCoord++;
+		*ItCoord = RecastV.Y; ItCoord++;
+		*ItCoord = RecastV.Z; ItCoord++;
+	}
+
+	const FVector::FReal* Verts = ConvexCoords.GetData();
+	const int32 nv = ConvexCoords.Num() / 3;
+
+	FVector::FReal bmin[3], bmax[3];
+	rcVcopy(bmin, Verts);
+	rcVcopy(bmax, Verts);
+	for (int32 i = 1; i < nv; ++i)
+	{
+		rcVmin(bmin, &Verts[i * 3]);
+		rcVmax(bmax, &Verts[i * 3]);
+	}
+	bmin[1] = ConvexData.MinZ;
+	bmax[1] = ConvexData.MaxZ;
+
+	FVector::FReal* orig = ModifiersHF->bmin;
+	const int w = ModifiersHF->width;
+	const int h = ModifiersHF->height;
+	const FVector::FReal ics = 1.0f / ModifiersHF->cs;
+	const FVector::FReal ich = 1.0f / ModifiersHF->ch;
+
+	int minx = (int)FMath::Floor((bmin[0] - orig[0]) * ics);
+	int minz = (int)FMath::Floor((bmin[2] - orig[2]) * ics);
+	int maxx = (int)FMath::Floor((bmax[0] - orig[0]) * ics);
+	int maxz = (int)FMath::Floor((bmax[2] - orig[2]) * ics);
+
+	if (maxx < 0)
+	{
+		return;
+	}
+
+	if (minx >= w)
+	{
+		return;
+	}
+
+	if (maxz < 0)
+	{
+		return;
+	}
+
+	if (minz >= h)
+	{
+		return;
+	}
+
+	minx = FMath::Max(minx, 0);
+	maxx = FMath::Min(maxx, w - 1);
+	minz = FMath::Max(minz, 0);
+	maxz = FMath::Min(maxz, h - 1);
+
+	if (bmax[1] < orig[1])
+	{
+		return;
+	}
+
+	if (bmin[1] > ModifiersHF->bmax[1])
+	{
+		return;
+	}
+
+	rcSpanUInt smin = 0;
+	if (bmin[1] > orig[1])
+	{
+		smin = (rcSpanUInt)FMath::Floor((bmin[1] - orig[1]) * ich);
+	}
+
+	rcSpanUInt smax;
+	if (bmax[1] > ModifiersHF->bmax[1])
+	{
+		smax = (rcSpanUInt)FMath::Floor((ModifiersHF->bmax[1] - orig[1]) * ich);
+	}
+	else
+	{
+		smax = (rcSpanUInt)FMath::Floor((bmax[1] - orig[1]) * ich);
+	}
+
+	for (int z = minz; z <= maxz; ++z)
+	{
+		for (int x = minx; x <= maxx; ++x)
+		{
+			FVector::FReal p[3];
+			p[0] = orig[0] + ((FVector::FReal)x + 0.5f) * ModifiersHF->cs;
+			p[1] = 0.0f;
+			p[2] = orig[2] + ((FVector::FReal)z + 0.5f) * ModifiersHF->cs;
+			if (UE::NavMesh::Private::PointInPoly(Verts, nv, p))
+			{
+				rcAddSpan(nullptr, *ModifiersHF, x, z, smin, smax, RC_WALKABLE_AREA, 0);
+			}
+		}
+	}
+}
+
 ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, 
 	const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, 
 	const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext, TSubclassOf<UNavAreaBase> AreaClass)
@@ -3567,9 +3886,42 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateCompressedLayersTimeSliced(FN
 			return ETimeSliceWorkResult::Succeeded;
 		}
 
-		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::VoxelFilter;
+		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::CreateModifiersHeightField;
 		//no need to check time slice as not much work done
 	}// fall through to next state
+	case EGenerateCompressedLayersTimeSliced::CreateModifiersHeightField:
+	{
+		if (IsModifiersHeightFieldNeeded())
+		{
+			if (!CreateModifiersHeightField(BuildContext))
+			{
+				GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::Invalid;
+				//no need to check time slice as not much work done
+				return ETimeSliceWorkResult::Failed;
+			}
+		}
+
+		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::BuildModifiersHeightField;
+
+		if (TimeSliceManager->GetTimeSlicer().TestTimeSliceFinished())
+		{
+			return ETimeSliceWorkResult::CallAgainNextTimeSlice;
+		}
+	}// fall through to next state
+	case EGenerateCompressedLayersTimeSliced::BuildModifiersHeightField:
+	{
+		if (ModifiersHF != nullptr)
+		{
+			BuildModifiersHeightFieldFromModifierAreas(BuildContext);
+		}
+
+		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::VoxelFilter;
+
+		if (TimeSliceManager->GetTimeSlicer().TestTimeSliceFinished())
+		{
+			return ETimeSliceWorkResult::CallAgainNextTimeSlice;
+		}
+	} // fall through to next state
 	case EGenerateCompressedLayersTimeSliced::VoxelFilter:
 	{
 		GenCompressedLayersTimeSlicedState = EGenerateCompressedLayersTimeSliced::RecastFilter;
@@ -3756,12 +4108,25 @@ bool FRecastTileGenerator::GenerateCompressedLayers(FNavMeshBuildContext& BuildC
 		return true;
 	}
 
+	if (IsModifiersHeightFieldNeeded())
+	{
+		if (!CreateModifiersHeightField(BuildContext))
+		{
+			return false;
+		}
+		BuildModifiersHeightFieldFromModifierAreas(BuildContext);
+	}
+
 #if RECAST_INTERNAL_DEBUG_DATA
 	if (IsTileDebugActive())
 	{
 		if (TileDebugSettings.bHeightfieldFromRasterization)
 		{
 			UE::NavMesh::Private::DrawHeightfield(TileDebugSettings.HeightFieldRenderMode, &BuildContext.InternalDebugData, *SolidHF);
+		}
+		if (TileDebugSettings.bHeightfieldFromModifierAreas && ModifiersHF)
+		{
+			UE::NavMesh::Private::DrawHeightfield(TileDebugSettings.HeightFieldRenderMode, &BuildContext.InternalDebugData, *ModifiersHF);
 		}
 		if (TileDebugSettings.bHeightfieldBounds)
 		{
@@ -4091,7 +4456,7 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildLinks_FindEdges);
 
-		if (!linkBuilder.findEdges(BuildContext, TileConfig, linkBuilderConfig, lcset, orig, SolidHF, CompactHF))
+		if (!linkBuilder.findEdges(BuildContext, TileConfig, linkBuilderConfig, lcset, orig, SolidHF, ModifiersHF, CompactHF))
 		{
 			LogOnExit();
 			return DT_FAILURE;
@@ -4515,6 +4880,15 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 			return false;
 		}
 
+		if (bBuiltFakeHFs && IsModifiersHeightFieldNeeded())
+		{
+			if (!CreateModifiersHeightField(BuildContext))
+			{
+				return false;
+			}
+			BuildModifiersHeightFieldFromModifierAreas(BuildContext);
+		}
+
 		if (SolidHF && CompactHF)
 		{
 			status = BuildTileCacheLinks(BuildContext, &GenNavAllocator, *GenerationContext.Layer, *GenerationContext.ContourSet, DefaultSnapHeight, GeneratedLinks);
@@ -4926,20 +5300,6 @@ void MarkBoxMask(const FVector::FReal* pos, const FVector::FReal* extent, const 
 	}
 }
 
-int PointInPoly(const FVector::FReal* verts, int nv, const FVector::FReal* p)
-{
-	int i, j, c = 0;
-	for (i = 0, j = nv-1; i < nv; j = i++)
-	{
-		const FVector::FReal* vi = &verts[i*3];
-		const FVector::FReal* vj = &verts[j*3];
-		if (((vi[2] > p[2]) != (vj[2] > p[2])) &&
-			(p[0] < (vj[0]-vi[0]) * (p[2]-vi[2]) / (vj[2]-vi[2]) + vi[0]))
-			c = !c;
-	}
-	return c;
-}
-
 // Similar to rcMarkConvexPolyArea
 void MarkConvexMask(const int mask, const FVector::FReal* verts, const int nv, rcHeightfield& hf, int* rasterizationMasks)
 {
@@ -4980,7 +5340,7 @@ void MarkConvexMask(const int mask, const FVector::FReal* verts, const int nv, r
 			p[0] = orig[0] + ((FVector::FReal)x+0.5f)*hf.cs;
 			p[1] = 0.0f;
 			p[2] = orig[2] + ((FVector::FReal)z+0.5f)*hf.cs;
-			if (PointInPoly(verts, nv, p))
+			if (UE::NavMesh::Private::PointInPoly(verts, nv, p))
 			{
 				rasterizationMasks[x+z*w] &= mask;
 			}

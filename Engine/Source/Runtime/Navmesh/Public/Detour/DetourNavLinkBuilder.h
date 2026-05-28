@@ -39,6 +39,7 @@ class dtNavLinkBuilder
 	dtReal m_ch = 0;
 	dtReal m_invCs = 0;
 	const rcHeightfield* m_solid = nullptr;
+	const rcHeightfield* m_modifiersHF = nullptr;
 	const rcCompactHeightfield* m_chf = nullptr;
 
 	struct Edge
@@ -156,6 +157,9 @@ public:
 	NAVMESH_API bool findEdges(rcContext& ctx, const rcConfig& cfg, const dtLinkBuilderConfig& builderConfig,
 							   const struct dtTileCacheContourSet& lcset, const dtReal* orig,
 							   const rcHeightfield* solidHF, const rcCompactHeightfield* compactHF);
+	NAVMESH_API bool findEdges(rcContext& ctx, const rcConfig& cfg, const dtLinkBuilderConfig& builderConfig,
+							   const struct dtTileCacheContourSet& lcset, const dtReal* orig,
+							   const rcHeightfield* solidHF, const rcHeightfield* modifiersHF, const rcCompactHeightfield* compactHF);
 
 	// For all edges, sample edges (sampleEdge) and add links to m_links
 	NAVMESH_API void buildForAllEdges(rcContext& ctx, const dtLinkBuilderConfig& acfg, const dtNavLinkBuilderJumpConfig& jumpConfig);
@@ -170,7 +174,7 @@ private:
 						 const dtNavLinkBuilderJumpConfig& config) const;
 
 	bool getCompactHeightfieldHeight(const dtReal* pt, const dtReal hrange, dtReal* height) const;
-	bool checkHeightfieldCollision(const dtReal x, const dtReal ymin, const dtReal ymax, const dtReal z) const;
+	bool checkHeightfieldCollision(const rcHeightfield* hf, const dtReal x, const dtReal ymin, const dtReal ymax, const dtReal z) const;
 
 	void sampleGroundSegment(GroundSegment* seg, const int nsamples, const float groundRange) const;
 

@@ -384,6 +384,9 @@ struct FRecastNavMeshTileGenerationDebug
 	uint32 bHeightfieldFromRasterization : 1;
 
 	UPROPERTY(EditAnywhere, Category = Debug)
+	uint32 bHeightfieldFromModifierAreas : 1;
+
+	UPROPERTY(EditAnywhere, Category = Debug)
 	uint32 bHeightfieldPostInclusionBoundsFiltering : 1;
 
 	UPROPERTY(EditAnywhere, Category = Debug)

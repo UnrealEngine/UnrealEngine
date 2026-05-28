@@ -193,7 +193,7 @@ static void addSpan(rcHeightfield& hf, const int x, const int y,
 ///
 /// @see rcHeightfield, rcSpan.
 void rcAddSpan(rcContext* /*ctx*/, rcHeightfield& hf, const int x, const int y,
-			   const rcSpanUInt smin, const rcSpanUInt smax,
+			   const rcSpanUInt smin, const rcSpanUInt smax,// @UE
 			   const unsigned char area, const int flagMergeThr)
 {
 //	rcAssert(ctx);
