@@ -14,6 +14,7 @@
 #include "UnrealClient.h"
 
 #include "Editor.h"
+#include "Editor/Transactor.h"
 
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/Module.h"
@@ -291,4 +292,15 @@ bool UToolsetLibrary::UndoTransaction(bool bCanRedo)
 		return false;
 	}
 	return GEditor->UndoTransaction(bCanRedo);
+}
+
+int32 UToolsetLibrary::GetActiveUndoCount()
+{
+	if (!GEditor || !GEditor->Trans)
+	{
+		return 0;
+	}
+	// Entries above the redo split: total queue length minus the portion
+	// that has been undone (and is therefore sitting in the redo half).
+	return GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
 }

@@ -1605,6 +1605,64 @@ void FToolsetLibraryUndoTransactionSpec::Define()
 				GEditor->Trans->GetUndoCount(), 1);
 		});
 	});
+
+	Describe("GetActiveUndoCount", [this]
+	{
+		It("returns zero on an empty stack", [this]
+		{
+			TestEqual(
+				TEXT("Active undo count when stack is empty"),
+				UToolsetLibrary::GetActiveUndoCount(), 0);
+		});
+
+		It("returns the count of committed entries above the redo split", [this]
+		{
+			RecordToggleTransaction();
+			TestEqual(
+				TEXT("After one commit"),
+				UToolsetLibrary::GetActiveUndoCount(), 1);
+
+			RecordToggleTransaction();
+			TestEqual(
+				TEXT("After two commits"),
+				UToolsetLibrary::GetActiveUndoCount(), 2);
+		});
+
+		It("excludes entries that have been moved into the redo half", [this]
+		{
+			RecordToggleTransaction();
+			UToolsetLibrary::UndoTransaction(/*bCanRedo=*/true);
+
+			// The entry is still on the queue (length 1) but sits in the
+			// redo half (undo count 1); active count is the difference.
+			TestEqual(
+				TEXT("Active undo count after one undo with redo retained"),
+				UToolsetLibrary::GetActiveUndoCount(), 0);
+		});
+
+		It("does not change when a begin/end pair makes no modifications", [this]
+		{
+			RecordToggleTransaction();
+			const int32 Before = UToolsetLibrary::GetActiveUndoCount();
+
+			// Open and close a transaction without modifying any UObjects.
+			// UTransBuffer::End drops the transient record from the buffer,
+			// so the active count must stay put.
+			GEditor->BeginTransaction(
+				TEXT("FToolsetLibraryUndoTransactionSpec"),
+				NSLOCTEXT(
+					"FToolsetLibraryUndoTransactionSpec",
+					"EmptyTransactionTitle",
+					"Empty transaction"),
+				nullptr);
+			GEditor->EndTransaction();
+
+			TestEqual(
+				TEXT("Active undo count unchanged after empty begin/end"),
+				UToolsetLibrary::GetActiveUndoCount(), Before);
+		});
+	});
+
 }
 
 #endif
