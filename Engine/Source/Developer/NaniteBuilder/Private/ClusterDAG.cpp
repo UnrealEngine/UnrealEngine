@@ -1728,7 +1728,7 @@ void FClusterDAG::FindCut(
 
 					// ensure the assembly part's root group is added as part of the DAG cut. It wouldn't be included otherwise
 					// as it's never going to directly be used as a generating group
-					SelectedGroups.FindOrAdd( Cluster.GroupIndex );
+					SelectedGroups.FindOrAdd( ChildCluster.GroupIndex );
 				}
 
 				check( ChildCluster.MipLevel < Cluster.MipLevel );
