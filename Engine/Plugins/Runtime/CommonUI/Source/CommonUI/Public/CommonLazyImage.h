@@ -43,7 +43,7 @@ public:
 	
 	/** Set the brush from a string asset ref only - expects the referenced asset to be a texture or material. */
 	UFUNCTION(BlueprintCallable, Category = LazyImage)
-	UE_API void SetBrushFromLazyDisplayAsset(const TSoftObjectPtr<UObject>& LazyObject, bool bMatchTextureSize = false);
+	UE_API virtual void SetBrushFromLazyDisplayAsset(const TSoftObjectPtr<UObject>& LazyObject, bool bMatchTextureSize = false);
 
 	UFUNCTION(BlueprintCallable, Category = LazyImage)
 	UE_API bool IsLoading() const;
