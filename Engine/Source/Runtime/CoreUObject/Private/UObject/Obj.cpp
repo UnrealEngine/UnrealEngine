@@ -87,6 +87,7 @@
 #if (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
 #include "Misc/AssetReadLogger.h"
 #endif
+#include "Misc/LiveAssetReadLogger.h"
 
 DEFINE_LOG_CATEGORY(LogObj);
 
@@ -5967,6 +5968,8 @@ void StaticExit()
 	// Shutdown asset read logger and write output file
 	FAssetReadLogger::Get().Shutdown();
 #endif
+
+	FLiveAssetReadLogger::Get().Shutdown();
 
 	// Delete all linkers are pending destroy
 	DeleteLoaders();
