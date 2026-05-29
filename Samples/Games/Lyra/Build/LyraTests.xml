@@ -125,11 +125,7 @@
 
 	<Property Name="NullOSSPlatforms" Value="Android" />
 
-
-	<!-- Opt in to ASD (Advanced Shader Delivery): SODB generation runs after Win64 cook. -->
-	<Property Name="WithASD" Value="true"/>
-
-<!-- This will declare an aggregate called BuildAndTest Lyra -->
+	<!-- This will declare an aggregate called BuildAndTest Lyra -->
 	<Include Script="$(RootDir)/Engine/Build/Graph/Tasks/BuildAndTestProject.xml" />
 
 	<!-- Add BuildAndTest project target node as the base requirement.  We append items to BuildAndTestExtendedRequirements, that need to be performed. -->
@@ -323,7 +319,9 @@
 		<Property Name="BuildAndTestExtendedRequirements" Value="$(BuildAndTestExtendedRequirements);$(UploadNodeName)" If="'$(UploadNodeName)' != ''"/>
 	</Do>
 	
-
+	<!-- =============================================================================== -->
+	<!-- =============================================================================== -->
+	
 	<!-- Finally this defines the actual aggregated build command that will run all the requirements. -->
 	<Aggregate Name="BuildAndTestExtended $(ProjectName)" Requires="$(BuildAndTestExtendedRequirements)" />
 
