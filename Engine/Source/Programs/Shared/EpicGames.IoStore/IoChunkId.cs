@@ -49,20 +49,35 @@ namespace EpicGames.IoStore
 
 		}
 
-		public IoChunkId(CbField field)
+		public IoChunkId(CbObjectId objectId)
 		{
-			CbObjectId objectId = field.AsObjectId();
-			Byte[] dataArray = objectId.ToByteArray();
-
-			// We require that the data length be exactly 12 bytes at least one byte be non-zero.
-			if (dataArray.Length == 12 && dataArray.Any(b => b != 0))
+			if (objectId == CbObjectId.Zero)
 			{
-				Data = dataArray;
+				return;
 			}
+
+			Byte[] dataArray = objectId.ToByteArray();
+			if (dataArray.Length != 12)
+			{
+				throw new ArgumentException("Invalid object ID", nameof(objectId));
+			}
+
+			Data = dataArray;
+		}
+
+		public IoChunkId(CbField field)
+			: this(field.AsObjectId())
+		{
+
 		}
 
 		private IoChunkId(Byte[] data)
 		{
+			if (data.Length != 12)
+			{
+				throw new ArgumentException("Invalid chunk ID data", nameof(data));
+			}
+
 			Data = data;
 		}
 
@@ -131,6 +146,11 @@ namespace EpicGames.IoStore
 		public BulkDataIoChunkId AsBulkData => new BulkDataIoChunkId(PackageId, MultiOutputIndexEnabled, BulkDataCookedIndex, IoChunkType);
 
 		public PackageDataChunkId AsPackage => new PackageDataChunkId(PackageId);
+
+		public CbObjectId AsObjectId =>
+			IsValid()
+				? new CbObjectId(Data)
+				: CbObjectId.Zero;
 
 		private PackageId PackageId =>
 			IsValid()
