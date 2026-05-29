@@ -336,6 +336,8 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 		}
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpIoDispatcherBackend::CompleteRequest);
+
 	check(ResolvedRequest.DispatcherRequest != nullptr);
 	FIoBuffer Chunk						= HttpResponse.GetBody();
 	FOnDemandChunkInfo& ChunkInfo		= ResolvedRequest.ChunkInfo;

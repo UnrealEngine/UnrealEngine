@@ -1695,6 +1695,8 @@ private:
 										CompleteRequest(Request, TArray<FAnsiString>(), FResponseBody(Body), StatusCode, bCached);
 									}
 
+	void							RecomputeRequestPriorities();
+
 	void							ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId);
 	void							CompleteCancellationToken(FHttpRequest* RequestChain);
 
@@ -1981,31 +1983,15 @@ void FHttpDispatcher::Exit()
 
 void FHttpDispatcher::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::Tick);
+
 	FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
 
 	// TODO: It would be better to only update connections as they need it, consider doing this on
 	// hostgroup connect/disconnect events.
 	HttpClient->UpdateConnections();
 
-	// If an external prioritizer asked us to re-evaluate priorities, walk the
-	// queue and apply the new priorities. Cadence is bounded by whatever drives
-	// the flag (the IoStorePrioritization plugin's tick is ~10 Hz today), and
-	// we do nothing when the flag is clear.
-	//
-	// GetPrioritizer returns a TSharedPtr by value, so the local handle keeps
-	// the prioritizer alive for the duration of RecomputePriorities even if
-	// the registering plugin tries to shut down concurrently.
-	if (IIoDispatcherPrioritizer::ConsumePriorityUpdateRequest())
-	{
-		if (TSharedPtr<IIoDispatcherPrioritizer> Prioritizer = FHttpIoDispatcher::GetPrioritizer())
-		{
-			HttpQueue.RecomputePriorities([&Prioritizer](const FIoChunkId& ChunkId, int32 Current)
-			{
-				return Prioritizer->GetPriority(ChunkId, Current);
-			});
-		}
-	}
-
+	RecomputeRequestPriorities();
 	ProcessHttpRequests();
 }
 
@@ -2231,6 +2217,8 @@ FIoHttpRequest FHttpDispatcher::CreateRequest(
 
 void FHttpDispatcher::IssueRequest(IIoHttpRequestHandle& Handle)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::IssueRequest);
+
 	bool bWakeUp				= false;
 	FHttpRequest* NextRequest	= static_cast<FHttpRequest*>(&Handle);
 
@@ -2728,6 +2716,30 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 	}
 
 	ensure(InflightRequestCount.fetch_sub(1, std::memory_order_relaxed) > 0);
+}
+
+void FHttpDispatcher::RecomputeRequestPriorities()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::RecomputeRequestPriorities);
+
+	// If an external prioritizer asked us to re-evaluate priorities, walk the
+	// queue and apply the new priorities. Cadence is bounded by whatever drives
+	// the flag (the IoStorePrioritization plugin's tick is ~10 Hz today), and
+	// we do nothing when the flag is clear.
+	//
+	// GetPrioritizer returns a TSharedPtr by value, so the local handle keeps
+	// the prioritizer alive for the duration of RecomputePriorities even if
+	// the registering plugin tries to shut down concurrently.
+	if (IIoDispatcherPrioritizer::ConsumePriorityUpdateRequest())
+	{
+		if (TSharedPtr<IIoDispatcherPrioritizer> Prioritizer = FHttpIoDispatcher::GetPrioritizer())
+		{
+			HttpQueue.RecomputePriorities([&Prioritizer](const FIoChunkId& ChunkId, int32 Current)
+				{
+					return Prioritizer->GetPriority(ChunkId, Current);
+				});
+		}
+	}
 }
 
 #if UE_ALLOW_HTTP_PAUSE
