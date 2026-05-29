@@ -97,8 +97,14 @@ public:
 	/** Copy joint bind poses from body to the face dna. Optionally update descendent joints, default behaviour is for descendent joints to not move in world space. */
 	UE_API TSharedPtr<class IDNAReader> CopyBodyJointsToFace(dna::Reader* InBodyDnaReader, dna::Reader* InFaceDnaReader, bool bUpdateDescendentJoints = false) const;
 
+	/** Apply the given joint transforms to the face DNA and return an updated reader. */
+	UE_API TSharedPtr<class IDNAReader> UpdateFaceJoints(const TMap<FName, FTransform>& InJoints, TNotNull<dna::Reader*> InFaceDnaReader) const;
+
 	/** Update skin weights for the overlapping joints in the face from the body and vertex normals */
 	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const;
+
+	/** Replace per-vertex skin weights in the face DNA with the supplied joint/weight map. */
+	UE_API TSharedPtr<class IDNAReader> UpdateFaceSkinWeights(const TMap<int32, TMap<FName, float>>& InSkinWeights, dna::Reader* InFaceDnaReader) const;
 
 	//! Get the number of mesh vertices for LOD 0, for the specified mesh; returns -1 if fails
 	UE_API int32 GetNumLOD0MeshVertices(EHeadFitToTargetMeshes InMeshType) const;
@@ -138,6 +144,9 @@ public:
 
 	/** Set the iterations used when applying high frequency variant */
 	UE_API void SetHighFrequencyIteration(int32 InHighFrequencyScale);
+
+	/** Toggle whether body-driven updates are allowed to modify the face state. */
+	UE_API void LockBodyFaceState(bool bInLockBodyFaceState);
 
 	friend class FMetaHumanCharacterIdentity::FState;
 
@@ -205,6 +214,9 @@ public:
 
 	/** Reset the face to the archetype */
 	UE_API void Reset();
+
+	/** Adapt the neck region to fit the current body. */
+	UE_API void AdaptNeck();
 
 	/** Reset the neck region to the body state */
 	UE_API void ResetNeckRegion();
