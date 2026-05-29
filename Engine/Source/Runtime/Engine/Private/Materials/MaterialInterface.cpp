@@ -2624,11 +2624,6 @@ void UMaterialInterface::EnsureIsComplete()
 void UMaterialInterface::FilterOutPlatformShadingModels(const EShaderPlatform InPlatform, FMaterialShadingModelField& ShadingModels)
 {
 	const FStaticShaderPlatform Platform(InPlatform);
-	if (ShadingModels.CountShadingModels() > 1 && !AllowPerPixelShadingModels(Platform))
-	{
-		ShadingModels = FMaterialShadingModelField(MSM_DefaultLit);
-	}
-
 	uint32 ShadingModelsMask = GetPlatformShadingModelsMask(Platform);
 	if (ShadingModelsMask != 0xFFFFFFFF)
 	{
@@ -2638,6 +2633,11 @@ void UMaterialInterface::FilterOutPlatformShadingModels(const EShaderPlatform In
 		{
 			ShadingModels = FMaterialShadingModelField(MSM_DefaultLit);
 		}
+	}
+
+	if (ShadingModels.CountShadingModels() > 1 && !AllowPerPixelShadingModels(Platform))
+	{
+		ShadingModels = ShadingModels.GetFirstShadingModel();
 	}
 }
 

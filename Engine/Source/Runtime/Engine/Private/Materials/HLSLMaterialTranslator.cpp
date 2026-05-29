@@ -12544,6 +12544,11 @@ int32 FHLSLMaterialTranslator::ShadingModel(EMaterialShadingModel InSelectedShad
 	if (InSelectedShadingModel < MSM_NUM)
 	{
 		ShadingModelsFromCompilation.AddShadingModel(InSelectedShadingModel);
+		if (!AllowPerPixelShadingModels(Platform) && ShadingModelsFromCompilation.CountShadingModels() > 1)
+		{
+			InSelectedShadingModel = ShadingModelsFromCompilation.GetFirstShadingModel();
+			ShadingModelsFromCompilation = InSelectedShadingModel;
+		}
 	}
 	return AddInlinedCodeChunk(MCT_ShadingModel, TEXT("%d"), InSelectedShadingModel);
 }
