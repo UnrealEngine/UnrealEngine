@@ -8,27 +8,27 @@
 
 namespace UE::UAF
 {
-FUAFBlendByBoolNode::FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc* InData)
+FUAFBlendByBoolNode::FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc& InDesc)
 	: FUAFBlendStackNode(Context)
-	, Data(InData)
+	, Desc(InDesc)
 {
 	InitializeAs<FUAFBlendByBoolNode>(Context);
 
 	// Read the initial bool value, preferring a binding over the data's literal value.
-	bCurrentValue = Data->BoolValue.GetValue(Context.GetVariablesOwner());
+	bCurrentValue = Desc.BoolValue.GetValue(Context.GetVariablesOwner());
 
 	if (bCurrentValue)
 	{
-		if (Data->TrueNode.IsValid())
+		if (Desc.TrueNode.IsValid())
 		{
-			TransitionTo(Context, Data->TrueNode.Get()->CreateInstance(Context));
+			TransitionTo(Context, Desc.TrueNode.Get()->CreateInstance(Context));
 		}
 	}
 	else
 	{
-		if (Data->FalseNode.IsValid())
+		if (Desc.FalseNode.IsValid())
 		{
-			TransitionTo(Context, Data->FalseNode.Get()->CreateInstance(Context));
+			TransitionTo(Context, Desc.FalseNode.Get()->CreateInstance(Context));
 		}
 	}
 }
@@ -37,7 +37,7 @@ void FUAFBlendByBoolNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 {
 	FUAFBlendStackNode::PreUpdate(Context);
 
-	bool bNewValue = Data->BoolValue.GetValue(Context.GetVariablesOwner());
+	bool bNewValue = Desc.BoolValue.GetValue(Context.GetVariablesOwner());
 
 	UAF_TRACE_ANIMNODE_VALUE(Context, this, "Bool", bNewValue);
 
@@ -46,16 +46,16 @@ void FUAFBlendByBoolNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		bCurrentValue = bNewValue;
 		if (bCurrentValue)
 		{
-			if (Data->TrueNode.IsValid())
+			if (Desc.TrueNode.IsValid())
 			{
-				TransitionTo(Context, Data->TrueNode.Get()->CreateInstance(Context), Data->Transition.GetPtr());
+				TransitionTo(Context, Desc.TrueNode.Get()->CreateInstance(Context), Desc.Transition.GetPtr());
 			}
 		}
 		else
 		{
-			if (Data->FalseNode.IsValid())
+			if (Desc.FalseNode.IsValid())
 			{
-				TransitionTo(Context, Data->FalseNode.Get()->CreateInstance(Context), Data->Transition.GetPtr());
+				TransitionTo(Context, Desc.FalseNode.Get()->CreateInstance(Context), Desc.Transition.GetPtr());
 			}
 		}
 	}
@@ -81,7 +81,7 @@ UStruct* FUAFBlendByBoolNode::GetDebugStruct() const
 
 FUAFAnimNodePtr FUAFBlendByBoolNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {
-	if (EvaluationFrequency == EBlendByBoolEvaluationFrequency::OnCreate || !BoolValue.HasBinding())
+	if (EvaluationFrequency == EBlendStackEvaluationFrequency::OnCreate || !BoolValue.HasBinding())
 	{
 		bool bValue = BoolValue.GetValue(Context.GetVariablesOwner());
 
@@ -102,6 +102,6 @@ FUAFAnimNodePtr FUAFBlendByBoolNodeDesc::CreateInstance(FUAFAnimGraphUpdateConte
 		return FUAFAnimNodePtr();
 	}
 
-	return MakeAnimNode<FUAFBlendByBoolNode>(Context, this);
+	return MakeAnimNode<FUAFBlendByBoolNode>(Context, *this);
 }
 }

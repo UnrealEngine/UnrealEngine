@@ -13,15 +13,6 @@
 
 namespace UE::UAF
 {
-	UENUM()
-	enum class EBlendByBoolEvaluationFrequency // todo, since this is a common pattern this enum should probably be shared
-	{
-		// Create a Node Instance of the appropriate child at creation time
-		OnCreate,
-		// Check the input bool every frame, and when its value changes, transition to the appropriate child node
-		OnUpdate
-	};
-
 	// BlendByBool Anim Node selects between two child nodes based on a bool
 	USTRUCT(DisplayName = "Blend By Bool")
 	struct FUAFBlendByBoolNodeDesc : public FUAFAnimNodeDesc
@@ -37,7 +28,7 @@ namespace UE::UAF
 
 		// Evaluation Frequency: should we select the appropriate child once at creation time, or every frame.
 		UPROPERTY(EditAnywhere, Category = Properties)
-		EBlendByBoolEvaluationFrequency EvaluationFrequency = EBlendByBoolEvaluationFrequency::OnUpdate;
+		EBlendStackEvaluationFrequency EvaluationFrequency = EBlendStackEvaluationFrequency::OnUpdate;
 
 		// Child Node to instantiate if input bool is true
 		UPROPERTY(EditAnywhere, Category = Properties)
@@ -58,7 +49,7 @@ namespace UE::UAF
 	// BlendByBool Instance
 	struct FUAFBlendByBoolNode : public FUAFBlendStackNode
 	{
-		UE_API explicit FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc* InData);
+		UE_API explicit FUAFBlendByBoolNode(FUAFAnimGraphUpdateContext& Context, const FUAFBlendByBoolNodeDesc& InDesc);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
@@ -69,7 +60,7 @@ namespace UE::UAF
     #endif
 
 	private:
-		const FUAFBlendByBoolNodeDesc* Data = nullptr;
+		const FUAFBlendByBoolNodeDesc& Desc;
 		bool bCurrentValue = false;
 	};
 }

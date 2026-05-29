@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "UAF/AnimNodes/UAFBlendStackNode.h"
+
+#include "UAFAssetPlayerNode.generated.h"
+
+#define UE_API UAFANIMNODE_API
+
+namespace UE::UAF
+{
+
+	// AssetPlayer Anim Node constructs an anim node from an asset which can be bound to a variable or function 
+	// Asset type must have a registered factory (eg A Sequence Asset will create a Sequence Player Node)
+	// Will either evaluate the binding on create, and create the corresponding node, or create a blend stack node which will blend between assets as the binding changes value
+	USTRUCT(DisplayName = "Asset Player")
+	struct FUAFAssetPlayerNodeDesc : public FUAFAnimNodeDesc
+	{
+		GENERATED_BODY()
+
+		/**
+		 * Object to construct a node from
+		 */
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FBindableObject Asset;
+
+		// Evaluation Frequency: should we select resolve the object binding once at creation time, or every frame.
+		UPROPERTY(EditAnywhere, Category = Properties)
+		EBlendStackEvaluationFrequency EvaluationFrequency = EBlendStackEvaluationFrequency::OnUpdate;
+
+		// Transition and blend description for transitioning between child nodes
+		UPROPERTY(EditAnywhere, Category = Properties)
+		TInstancedStruct<FUAFTransitionDesc> Transition;
+
+		// FUAFAnimNodeDesc impl
+		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+	};
+
+	// AssetPlayer Instance
+	struct FUAFAssetPlayerNode : public FUAFBlendStackNode
+	{
+		UE_API explicit FUAFAssetPlayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFAssetPlayerNodeDesc& InData);
+		void UpdateChildNode(FUAFAnimGraphUpdateContext& Context);
+
+		// FUAFAnimNode impl
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		
+	#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
+    #endif
+
+	private:
+		const FUAFAssetPlayerNodeDesc& Desc;
+		TWeakObjectPtr<UObject> CurrentAsset;
+	};
+}
+
+#undef UE_API

@@ -7,8 +7,19 @@
 #include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 
+#include "UAFBlendStackNode.generated.h"
+
 namespace UE::UAF
 {
+	
+UENUM()
+enum class EBlendStackEvaluationFrequency : uint8
+{
+	// Create a Node Instance of the appropriate child at creation time
+	OnCreate,
+	// Check the inputs every frame, and when the child node should change, transition to the appropriate child node
+	OnUpdate
+};
 
 // FUAFBlend
 // Helper node for handling Transitions
