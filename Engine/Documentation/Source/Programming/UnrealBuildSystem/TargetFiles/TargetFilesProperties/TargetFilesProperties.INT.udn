@@ -14,6 +14,8 @@ $ ExplicitTestsTarget (Boolean): Whether this is a test target explicitly define
 
 $ WithLowLevelTests (Boolean): Controls the value of WITH_LOW_LEVEL_TESTS that dictates whether module-specific low level tests are compiled in or not.
 
+$ IncludeTestsFolder (Boolean): Whether the Tests folder at first level of module directory is always included into compilation.
+
 $ Architecture (UnrealArch): Gets the Architecture in the normal case where there is a single Architecture in Architectures (this will throw an exception if there is more than one architecture specified)
 
 $ bIWYU (Boolean): Enables "include what you use" by default for modules in this target. Changes the default PCH mode for any module in this project to PCHUsageMode.UseExplicitOrSharedPCHs.
