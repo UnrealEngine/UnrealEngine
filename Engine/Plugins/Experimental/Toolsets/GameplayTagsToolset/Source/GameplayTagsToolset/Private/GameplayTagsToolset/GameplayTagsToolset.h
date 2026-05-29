@@ -42,7 +42,7 @@ struct FGameplayTagsMoveResult
 	TArray<FString> FailedToMoveTags;
 };
 
-/// Provides tools for reading and managing gameplay tags in the project's GameplayTagsManager.
+/// Provides tools for reading and managing gameplay tags in INI tag source files via the project's GameplayTagsManager.
 UCLASS(BlueprintType, Hidden)
 class UGameplayTagsToolset : public UToolsetDefinition
 {
