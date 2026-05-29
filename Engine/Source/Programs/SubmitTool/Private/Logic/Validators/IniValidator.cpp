@@ -56,7 +56,7 @@ bool FIniValidator::ValidateInis(const TArray<FSCFileRef>& InFilteredFilesInCL, 
 		FConfigContext Context = FConfigContext::ReadSingleIntoLocalFile(IniFile);
 		if (!Context.Load(*Filename))
 		{
-			LogFailure(FString::Printf(TEXT("[%s] Failed to load ini file %s"), *GetValidatorName(), *Filename));
+			LogFailure(FString::Printf(TEXT("[%s] %s: Failed to load ini file contents. If the file is empty, delete it instead of checking in!"), *GetValidatorName(), *Filename));
 			bValid = false;
 			continue;
 		}

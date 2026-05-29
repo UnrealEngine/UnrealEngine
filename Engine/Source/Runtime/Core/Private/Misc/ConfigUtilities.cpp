@@ -914,6 +914,11 @@ void ValidateConfigFileSyntax(const FConfigFile& IniFile, const FString Filename
 			}
 		}
 	}
+
+	if (Errors.Num() > 0)
+	{
+		Errors.Insert(TEXT("Ini validation errors found. Numbers in parens () are character number, not line number. Characters between >> << are the problematic characters. "), 0);
+	}
 #endif
 }
 
