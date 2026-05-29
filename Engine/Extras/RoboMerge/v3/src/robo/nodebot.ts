@@ -1618,6 +1618,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const syntaxConflict = this.conflicts.getUnresolvedConflicts().find(c => c.kind === 'Syntax error')
 			if (syntaxConflict) {
 				status.is_blocked = true
+				status.is_available = false
 				status.blockage = {
 					type: 'branch-stop',
 					owner: syntaxConflict.owner,
