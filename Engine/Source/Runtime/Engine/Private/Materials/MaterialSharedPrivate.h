@@ -128,6 +128,14 @@ namespace UE::MaterialTranslatorUtils
 	// Check for whether development feature with the given name should be enabled (currently just used for editor Selection Color).
 	bool IsDevelopmentFeatureEnabled(const FName& FeatureName, EShaderPlatform Platform, UMaterial* Material);
 
+	// Some root-node material inputs used to support an inline editable constant (FMaterialInput::UseConstant /
+	// Constant). That was removed but stale data can still be serialized in materials that have not been re-saved.
+	// Material translation must ignore the inline constant for these properties so the leftover data is not pulled in.
+	inline bool IsValidPropertyForInlineConst(const EMaterialProperty InProp)
+	{
+		return InProp != MP_WorldPositionOffset && InProp != MP_Anisotropy && InProp != MP_PixelDepthOffset && InProp != MP_Displacement;
+	}
+
 } // namespace UE::MaterialTranslatorUtils
 
 ///////////////////////////////////////////////////////

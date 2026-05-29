@@ -698,16 +698,9 @@ FString FVectorMaterialInput::GetDefaultValue() const
 
 #if WITH_EDITOR
 
-// As present in UMaterialGraphNode_Root::UpdateInputUseConstant, which fixes up Materials on modification.
-// This ensures Materials which have not been fixed up don't cause issues.
-static inline bool IsValidPropertyForInlineConst(const EMaterialProperty InProp)
-{
-	return InProp != MP_WorldPositionOffset && InProp != MP_Anisotropy && InProp != MP_PixelDepthOffset && InProp != MP_Displacement;
-}
-
 int32 FColorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
 {
-	const bool bValidPropertyForInlineConstant = IsValidPropertyForInlineConst(Property);
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
 
 	if (UseConstant && bValidPropertyForInlineConstant)
 	{
@@ -739,7 +732,7 @@ int32 FColorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler,
 
 int32 FScalarMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
 {
-	const bool bValidPropertyForInlineConstant = IsValidPropertyForInlineConst(Property);
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
 
 	if (UseConstant && bValidPropertyForInlineConstant)
 	{
@@ -788,7 +781,7 @@ int32 FSubstrateMaterialInput::CompileWithDefault(class FMaterialCompiler* Compi
 
 int32 FVectorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
 {
-	const bool bValidPropertyForInlineConstant = IsValidPropertyForInlineConst(Property);
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
 
 	if (UseConstant && bValidPropertyForInlineConstant)
 	{
@@ -807,7 +800,7 @@ int32 FVectorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler
 
 int32 FVector2MaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property)
 {
-	const bool bValidPropertyForInlineConstant = IsValidPropertyForInlineConst(Property);
+	const bool bValidPropertyForInlineConstant = UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property);
 
 	if (UseConstant && bValidPropertyForInlineConstant)
 	{

@@ -1047,7 +1047,7 @@ struct MIR::Internal::FModuleBuilderImpl
 				// SUBSTRATE_TODO Explain this case
 				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion();
 			}
-			else if (Property != MP_Normal && InputDesc.bUseConstant)
+			else if (Property != MP_Normal && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property))
 			{
 				// If non-Normal input is marked to use constant, assign this output to the specified constant value.
 				// The Normal attribute should never use the constant as they have special default values.
