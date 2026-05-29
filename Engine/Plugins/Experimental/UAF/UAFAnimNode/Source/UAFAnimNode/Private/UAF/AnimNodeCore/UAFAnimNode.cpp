@@ -306,6 +306,58 @@ namespace UE::UAF
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
 	}
 
+#if DO_CHECK
+	uint32 FUAFAnimNode::ValidateAnimOps(uint32 NumAnimOpInputs)
+	{
+		// PreAnimOps don't produce or consume any inputs, they are meant to be used for bookkeeping
+			// and managing non-evaluation stacks (e.g. play rate stack)
+		if (PreAnimOp != nullptr)
+		{
+			const TArray<const FUAFAnimOp*> AnimOps = FlattenAnimOps(PreAnimOp);
+			for (const FUAFAnimOp* AnimOp : AnimOps)
+			{
+				ensureMsgf(AnimOp->GetNumInputs() == 0, TEXT("A PreAnimOp cannot consume any inputs."));
+				ensureMsgf(AnimOp->GetNumOutputs() == 0, TEXT("A PreAnimOp cannot produce any outputs."));
+			}
+		}
+
+		// PostAnimOps can produce and consume inputs on the evaluation stack
+		if (PostAnimOp != nullptr)
+		{
+			const TArray<const FUAFAnimOp*> AnimOps = FlattenAnimOps(PostAnimOp);
+			for (const FUAFAnimOp* AnimOp : AnimOps)
+			{
+				// Consume our inputs
+				if (ensureMsgf(NumAnimOpInputs >= AnimOp->GetNumInputs(), TEXT("Not enough inputs for this AnimOp to consume.")))
+				{
+					NumAnimOpInputs -= AnimOp->GetNumInputs();
+
+					// Produce our outputs
+					NumAnimOpInputs += AnimOp->GetNumOutputs();
+				}
+			}
+		}
+		else
+		{
+			// Find how many children are valid
+			uint32 NumLiveChildren = 0;
+			for (const FUAFAnimNodePtr& Child : Children)
+			{
+				if (Child)
+				{
+					NumLiveChildren++;
+				}
+			}
+
+			// If a node doesn't have a PostAnimOp, it must have a single child as it acts as a pass-through
+			ensureMsgf(NumLiveChildren != 0, TEXT("Leaf nodes without children must have a PostAnimOp to produce an output."));
+			ensureMsgf(NumLiveChildren == 1, TEXT("Nodes with multiple children must have a PostAnimOp to combine their outputs."));
+		}
+
+		return NumAnimOpInputs;
+	}
+#endif
+
 	void FUAFAnimNode::QueueForDestruction()
 	{
 		FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS();

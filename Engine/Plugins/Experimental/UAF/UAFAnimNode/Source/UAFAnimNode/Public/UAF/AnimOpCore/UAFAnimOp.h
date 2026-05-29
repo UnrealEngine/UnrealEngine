@@ -115,6 +115,12 @@ namespace UE::UAF
 #endif
 	};
 
+#if DO_CHECK
+	// Takes an AnimOp as input and flattens it into an array
+	// If it contains ArrayViews and Tuples, they are replace by their contents, recursively
+	UE_API TArray<const FUAFAnimOp*> FlattenAnimOps(const FUAFAnimOp* RootAnimOp);
+#endif
+
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 

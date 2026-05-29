@@ -168,6 +168,13 @@ namespace UE::UAF
 		// This is 'protected' to ensure that no one attempts to manually update untyped nodes.
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context);
 
+#if DO_CHECK
+		// Called after PostUpdate to validate that the specified AnimOps produce and consume the right number of inputs.
+		// The current number of inputs on the evaluation stack is provided as an argument and the new number after the
+		// PostAnimOp evaluates should be returned. See base implementation for details.
+		UE_API virtual uint32 ValidateAnimOps(uint32 NumAnimOpInputs);
+#endif
+
 		// Adds a new child to this node and returns its index
 		UE_API int32 AddChild(FUAFAnimNodePtr&& Child);
 		UE_API int32 AddChild(const FUAFAnimNodePtr& Child);

@@ -12,10 +12,6 @@
 #include "UAF/ValueRuntime/InteropUtils.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
-#if DO_CHECK
-#include "UAF/AnimOpCore/UAFAnimOpListBase.h"
-#endif
-
 #ifdef _MSC_VER
 	#pragma warning (push)
 	#pragma warning (disable : 4146) // unary minus operator applied to unsigned type, result still unsigned
@@ -64,84 +60,6 @@ namespace UE::UAF
 #if DO_CHECK
 		// Debug counter used to enforce invariants
 		static std::atomic<uint32> GCurrentAnimNodeUpdateCounter = 1;
-
-		static TArray<const FUAFAnimOp*> FlattenAnimOps(const FUAFAnimOp* RootAnimOp)
-		{
-			TArray<const FUAFAnimOp*> AnimOps;
-			AnimOps.Add(RootAnimOp);
-
-			for (int32 AnimOpIndex = 0; AnimOpIndex < AnimOps.Num(); ++AnimOpIndex)
-			{
-				const FUAFAnimOp* AnimOp = AnimOps[AnimOpIndex];
-
-				if (AnimOp->GetStruct() == FUAFAnimOpListBase::StaticStruct())
-				{
-					// Remove our list AnimOp and replace it with its content
-					AnimOps.RemoveAt(AnimOpIndex, EAllowShrinking::No);
-
-					const FUAFAnimOpListBase* AnimOpList = static_cast<const FUAFAnimOpListBase*>(AnimOp);
-
-					TArray<const FUAFAnimOp*> NestedAnimOps;
-					AnimOpList->GetAnimOps(NestedAnimOps);
-
-					// Insert our new AnimOps where the old one was
-					AnimOps.Insert(NestedAnimOps, AnimOpIndex);
-
-					// Fixup our index so we process the AnimOps we just inserted
-					AnimOpIndex--;
-				}
-			}
-
-			return AnimOps;
-		}
-
-		static void ValidateNodeAnimOps(const FUAFAnimNode* Node, uint32& NumAnimOpInputs)
-		{
-			// PreAnimOps don't produce or consume any inputs, they are meant to be used for bookkeeping
-			// and managing non-evaluation stacks (e.g. play rate stack)
-			if (const FUAFAnimOp* PreAnimOp = Node->GetPreAnimOp())
-			{
-				const TArray<const FUAFAnimOp*> AnimOps = FlattenAnimOps(PreAnimOp);
-				for (const FUAFAnimOp* AnimOp : AnimOps)
-				{
-					ensureMsgf(AnimOp->GetNumInputs() == 0, TEXT("A PreAnimOp cannot consume any inputs."));
-					ensureMsgf(AnimOp->GetNumOutputs() == 0, TEXT("A PreAnimOp cannot produce any outputs."));
-				}
-			}
-
-			// PostAnimOps can produce and consume inputs on the evaluation stack
-			if (const FUAFAnimOp* PostAnimOp = Node->GetPostAnimOp())
-			{
-				const TArray<const FUAFAnimOp*> AnimOps = FlattenAnimOps(PostAnimOp);
-				for (const FUAFAnimOp* AnimOp : AnimOps)
-				{
-					// Consume our inputs
-					if (ensureMsgf(NumAnimOpInputs >= AnimOp->GetNumInputs(), TEXT("Not enough inputs for this AnimOp to consume.")))
-					{
-						NumAnimOpInputs -= AnimOp->GetNumInputs();
-
-						// Produce our outputs
-						NumAnimOpInputs += AnimOp->GetNumOutputs();
-					}
-				}
-			}
-			else
-			{
-				// Find how many children are valid
-				uint32 NumLiveChildren = 0;
-				for (const FUAFAnimNodePtr& Child : Node->GetChildren())
-				{
-					if (Child)
-					{
-						NumLiveChildren++;
-					}
-				}
-
-				// If a node doesn't have a PostAnimOp, it must have a single child as it acts as a pass-through
-				ensureMsgf(NumLiveChildren != 0, TEXT("Leaf nodes without children must have a PostAnimOp to produce an output."));
-				ensureMsgf(NumLiveChildren == 1, TEXT("Nodes with multiple children must have a PostAnimOp to combine their outputs."));
-			}
-		}
 #endif
 	}
 
@@ -442,7 +360,7 @@ namespace UE::UAF
 				CurrentNode->PostUpdateCounter = Context.GetUpdateCounter();
 				checkf(CurrentNode->PreUpdateCounter == CurrentNode->PostUpdateCounter, TEXT("Pre/Post update counters mismatch."));
 				Context.EnsureTraversalStacksArePopped();
-				ValidateNodeAnimOps(CurrentNode, NumAnimOpInputs);
+				NumAnimOpInputs = CurrentNode->ValidateAnimOps(NumAnimOpInputs);
 #endif
 
 				// Append the AnimOps that need to execute after those of our children
@@ -1120,7 +1038,7 @@ namespace UE::UAF
 #if DO_CHECK
 			{
 				// Simulate what the AnimOp should have consumed and produced
-				const TArray<const FUAFAnimOp*> FlatAnimOps = Private::FlattenAnimOps(AnimOp);
+				const TArray<const FUAFAnimOp*> FlatAnimOps = FlattenAnimOps(AnimOp);
 				for (const FUAFAnimOp* FlatAnimOp : FlatAnimOps)
 				{
 					// Consume our inputs

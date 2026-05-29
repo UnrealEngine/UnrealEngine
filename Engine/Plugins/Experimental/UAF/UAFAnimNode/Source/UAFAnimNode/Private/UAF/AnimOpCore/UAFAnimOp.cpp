@@ -2,6 +2,10 @@
 
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
+#if DO_CHECK
+#include "UAF/AnimOpCore/UAFAnimOpListBase.h"
+#endif
+
 namespace UE::UAF
 {
 	FUAFAnimOp::FUAFAnimOp(uint8 InNumInputs, uint8 InNumOutputs)
@@ -31,4 +35,36 @@ namespace UE::UAF
 	{
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
 	}
+
+#if DO_CHECK
+	TArray<const FUAFAnimOp*> FlattenAnimOps(const FUAFAnimOp* RootAnimOp)
+	{
+		TArray<const FUAFAnimOp*> AnimOps;
+		AnimOps.Add(RootAnimOp);
+
+		for (int32 AnimOpIndex = 0; AnimOpIndex < AnimOps.Num(); ++AnimOpIndex)
+		{
+			const FUAFAnimOp* AnimOp = AnimOps[AnimOpIndex];
+
+			if (AnimOp->GetStruct() == FUAFAnimOpListBase::StaticStruct())
+			{
+				// Remove our list AnimOp and replace it with its content
+				AnimOps.RemoveAt(AnimOpIndex, EAllowShrinking::No);
+
+				const FUAFAnimOpListBase* AnimOpList = static_cast<const FUAFAnimOpListBase*>(AnimOp);
+
+				TArray<const FUAFAnimOp*> NestedAnimOps;
+				AnimOpList->GetAnimOps(NestedAnimOps);
+
+				// Insert our new AnimOps where the old one was
+				AnimOps.Insert(NestedAnimOps, AnimOpIndex);
+
+				// Fixup our index so we process the AnimOps we just inserted
+				AnimOpIndex--;
+			}
+		}
+
+		return AnimOps;
+	}
+#endif
 }
