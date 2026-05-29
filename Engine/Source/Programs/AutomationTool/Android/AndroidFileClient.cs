@@ -2292,16 +2292,6 @@ namespace AutomationTool
 						}
 					}
 				}
-				else if (ActiveVersion >= ServerVersion_WiFiStable)
-				{
-					long ErrSize = ResultSize();
-					if (ErrSize > 0)
-					{
-						byte[] errBuf = new byte[ErrSize];
-						SocketReceiveExact(true, errBuf, (int)ErrSize);
-						Logger.LogDebug("FileReadString {Path}: {Err}", SourcePath, Encoding.UTF8.GetString(errBuf));
-					}
-				}
 			}
 			catch (Exception e)
 			{
