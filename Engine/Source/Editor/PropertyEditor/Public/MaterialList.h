@@ -40,6 +40,8 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnCanCopyMaterialItem, int32);
 DECLARE_DELEGATE_OneParam(FOnCopyMaterialItem, int32);
 DECLARE_DELEGATE_OneParam(FOnPasteMaterialItem, int32);
 
+DECLARE_DELEGATE_RetVal_OneParam(bool, FOnCanResetMaterialItemToDefault, int32);
+
 struct FMaterialListDelegates
 {
 	FMaterialListDelegates()
@@ -81,6 +83,12 @@ struct FMaterialListDelegates
 	FOnCanCopyMaterialItem OnCanCopyMaterialItem;
 	/** Delegate called Pasting a material item */
 	FOnPasteMaterialItem OnPasteMaterialItem;
+
+	/**
+	 * Delegate queried to decide whether the per-slot reset-to-default arrow should be visible.
+	 * When unbound, the arrow is shown whenever the material is replaceable.
+	 */
+	FOnCanResetMaterialItemToDefault OnCanResetMaterialItemToDefault;
 };
 
 /**
@@ -149,6 +157,29 @@ struct FMaterialListItem
 };
 
 /**
+ * Optional arguments used to construct an FMaterialItemView.
+ */
+struct FMaterialItemViewArgs
+{
+	/** Material Changed delegate */
+	FOnMaterialChanged OnMaterialChanged;
+	/** Generate custom name widgets delegate */
+	FOnGenerateWidgetsForMaterial OnGenerateNameWidgetsForMaterial;
+	/** Generate custom material widgets delegate */
+	FOnGenerateWidgetsForMaterial OnGenerateWidgetsForMaterial;
+	/** Reset to default delegate */
+	FOnResetMaterialToDefaultClicked OnResetToDefaultClicked;
+	/** Generate custom widget under the material row delegate */
+	FOnGenerateWidgetsForMaterial OnGenerateExtraBottomWidget;
+	/** Optional predicate that decides whether the reset-to-default arrow is visible for this slot */
+	FOnCanResetMaterialItemToDefault OnCanResetMaterialItemToDefault;
+	/** Number of materials in this slot (for the "Display N materials" hyperlink when multiple are present) */
+	int32 MultipleMaterialCount = 1;
+	/** Whether to show the used-textures menu */
+	bool bShowUsedTextures = true;
+};
+
+/**
  * A view of a single item in an FMaterialList
  */
 class FMaterialItemView : public TSharedFromThis<FMaterialItemView>
@@ -156,18 +187,23 @@ class FMaterialItemView : public TSharedFromThis<FMaterialItemView>
 public:
 	/** Virtual destructor */
 	virtual ~FMaterialItemView() = default;
-	
+
 	/**
-	* Creates a new instance of this class
-	*
-	* @param Material				The material to view
-	* @param InOnMaterialChanged	Delegate for when the material changes
-	*/
+	 * Creates a new instance of this class
+	 *
+	 * @param Material	The material to view
+	 * @param Args		Delegates and options for the view
+	 */
 	static UE_API TSharedRef<FMaterialItemView> Create(
-		const FMaterialListItem& Material, 
+		const FMaterialListItem& Material,
+		FMaterialItemViewArgs Args);
+
+	UE_DEPRECATED(5.9, "Use the FMaterialItemViewArgs overload instead.")
+	static UE_API TSharedRef<FMaterialItemView> Create(
+		const FMaterialListItem& Material,
 		FOnMaterialChanged InOnMaterialChanged,
-		FOnGenerateWidgetsForMaterial InOnGenerateNameWidgetsForMaterial, 
-		FOnGenerateWidgetsForMaterial InOnGenerateWidgetsForMaterial, 
+		FOnGenerateWidgetsForMaterial InOnGenerateNameWidgetsForMaterial,
+		FOnGenerateWidgetsForMaterial InOnGenerateWidgetsForMaterial,
 		FOnResetMaterialToDefaultClicked InOnResetToDefaultClicked,
 		FOnGenerateWidgetsForMaterial InOnGenerateExtraBottomWidget,
 		int32 InMultipleMaterialCount,
@@ -207,14 +243,7 @@ public:
 	UE_API void OnResetToBaseClicked();
 
 private:
-	UE_API FMaterialItemView(const FMaterialListItem& InMaterial, 
-					FOnMaterialChanged& InOnMaterialChanged, 
-					FOnGenerateWidgetsForMaterial& InOnGenerateNameWidgets, 
-					FOnGenerateWidgetsForMaterial& InOnGenerateMaterialWidgets, 
-					FOnResetMaterialToDefaultClicked& InOnResetToDefaultClicked,
-					FOnGenerateWidgetsForMaterial& OnGenerateExtraBottomWidget,
-					int32 InMultipleMaterialCount,
-					bool bInShowUsedTextures);
+	UE_API FMaterialItemView(const FMaterialListItem& InMaterial, FMaterialItemViewArgs InArgs);
 
 	/**
 	 * Handler when the material asset has been changed
@@ -288,6 +317,9 @@ private:
 
 	/** Generate custom widget under the material row delegate */
 	FOnGenerateWidgetsForMaterial OnGenerateExtraBottomWidget;
+
+	/** Optional predicate that decides whether the reset-to-default arrow is visible for this slot */
+	FOnCanResetMaterialItemToDefault OnCanResetMaterialItemToDefault;
 
 	/** Number of material count */
 	int32 MultipleMaterialCount;

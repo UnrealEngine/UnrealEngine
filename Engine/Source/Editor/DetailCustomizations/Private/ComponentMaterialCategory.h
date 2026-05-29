@@ -71,6 +71,15 @@ private:
 	void OnPasteMaterialItem(int32 CurrentSlot);
 
 	/**
+	 * Called to decide whether the reset-to-default arrow should be visible for a slot.
+	 * Returns true only when a per-component override actually exists at this slot, so
+	 * the arrow doesn't show when there is nothing to reset.
+	 *
+	 * @param CurrentSlot	The slot index to test
+	 */
+	bool OnCanResetMaterialItemToDefault(int32 CurrentSlot) const;
+
+	/**
 	 * Called by the material list widget to customize the material slot widget
 	 *
 	 * @param Material	The material for the slot widget to be customized

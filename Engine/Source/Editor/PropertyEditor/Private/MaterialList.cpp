@@ -105,17 +105,32 @@ private:
 
 
 TSharedRef<FMaterialItemView> FMaterialItemView::Create(
-	const FMaterialListItem& Material, 
+	const FMaterialListItem& Material,
+	FMaterialItemViewArgs Args)
+{
+	// FMaterialItemView has a private constructor, so MakeShareable is used.
+	return MakeShareable(new FMaterialItemView(Material, MoveTemp(Args)));
+}
+
+TSharedRef<FMaterialItemView> FMaterialItemView::Create(
+	const FMaterialListItem& Material,
 	FOnMaterialChanged InOnMaterialChanged,
-	FOnGenerateWidgetsForMaterial InOnGenerateNameWidgetsForMaterial, 
-	FOnGenerateWidgetsForMaterial InOnGenerateWidgetsForMaterial, 
+	FOnGenerateWidgetsForMaterial InOnGenerateNameWidgetsForMaterial,
+	FOnGenerateWidgetsForMaterial InOnGenerateWidgetsForMaterial,
 	FOnResetMaterialToDefaultClicked InOnResetToDefaultClicked,
 	FOnGenerateWidgetsForMaterial InOnGenerateExtraBottomWidget,
 	int32 InMultipleMaterialCount,
 	bool bShowUsedTextures)
 {
-	// FMaterialItemView has private constructor that is why we need to use MakeShareable 
-	return MakeShareable( new FMaterialItemView( Material, InOnMaterialChanged, InOnGenerateNameWidgetsForMaterial, InOnGenerateWidgetsForMaterial, InOnResetToDefaultClicked, InOnGenerateExtraBottomWidget, InMultipleMaterialCount, bShowUsedTextures) );
+	FMaterialItemViewArgs Args;
+	Args.OnMaterialChanged = MoveTemp(InOnMaterialChanged);
+	Args.OnGenerateNameWidgetsForMaterial = MoveTemp(InOnGenerateNameWidgetsForMaterial);
+	Args.OnGenerateWidgetsForMaterial = MoveTemp(InOnGenerateWidgetsForMaterial);
+	Args.OnResetToDefaultClicked = MoveTemp(InOnResetToDefaultClicked);
+	Args.OnGenerateExtraBottomWidget = MoveTemp(InOnGenerateExtraBottomWidget);
+	Args.MultipleMaterialCount = InMultipleMaterialCount;
+	Args.bShowUsedTextures = bShowUsedTextures;
+	return Create(Material, MoveTemp(Args));
 }
 
 TSharedRef<SWidget> FMaterialItemView::CreateNameContent()
@@ -264,7 +279,18 @@ TSharedRef<SWidget> FMaterialItemView::CreateValueContent(IDetailLayoutBuilder& 
 bool FMaterialItemView::GetResetToBaseVisibility() const
 {
 	// Only show the reset to base button if the current material can be replaced
-	return OnMaterialChanged.IsBound() && MaterialItem.bCanBeReplaced;
+	if (!OnMaterialChanged.IsBound() || !MaterialItem.bCanBeReplaced)
+	{
+		return false;
+	}
+
+	// Owners that know whether a per-slot override exists can suppress the arrow when there's nothing to reset
+	if (OnCanResetMaterialItemToDefault.IsBound())
+	{
+		return OnCanResetMaterialItemToDefault.Execute(MaterialItem.SlotIndex);
+	}
+
+	return true;
 }
 
 
@@ -279,25 +305,17 @@ void FMaterialItemView::OnResetToBaseClicked()
 	}
 }
 
-FMaterialItemView::FMaterialItemView(	const FMaterialListItem& InMaterial, 
-					FOnMaterialChanged& InOnMaterialChanged, 
-					FOnGenerateWidgetsForMaterial& InOnGenerateNameWidgets, 
-					FOnGenerateWidgetsForMaterial& InOnGenerateMaterialWidgets, 
-					FOnResetMaterialToDefaultClicked& InOnResetToDefaultClicked,
-					FOnGenerateWidgetsForMaterial& InOnGenerateExtraBottomWidget,
-					int32 InMultipleMaterialCount,
-					bool bInShowUsedTextures)
-					
-	: MaterialItem( InMaterial )
-	, OnMaterialChanged( InOnMaterialChanged )
-	, OnGenerateCustomNameWidgets( InOnGenerateNameWidgets )
-	, OnGenerateCustomMaterialWidgets( InOnGenerateMaterialWidgets )
-	, OnResetToDefaultClicked( InOnResetToDefaultClicked )
-	, OnGenerateExtraBottomWidget (InOnGenerateExtraBottomWidget)
-	, MultipleMaterialCount( InMultipleMaterialCount )
-	, bShowUsedTextures( bInShowUsedTextures )
+FMaterialItemView::FMaterialItemView(const FMaterialListItem& InMaterial, FMaterialItemViewArgs InArgs)
+	: MaterialItem(InMaterial)
+	, OnMaterialChanged(MoveTemp(InArgs.OnMaterialChanged))
+	, OnGenerateCustomNameWidgets(MoveTemp(InArgs.OnGenerateNameWidgetsForMaterial))
+	, OnGenerateCustomMaterialWidgets(MoveTemp(InArgs.OnGenerateWidgetsForMaterial))
+	, OnResetToDefaultClicked(MoveTemp(InArgs.OnResetToDefaultClicked))
+	, OnGenerateExtraBottomWidget(MoveTemp(InArgs.OnGenerateExtraBottomWidget))
+	, OnCanResetMaterialItemToDefault(MoveTemp(InArgs.OnCanResetMaterialItemToDefault))
+	, MultipleMaterialCount(InArgs.MultipleMaterialCount)
+	, bShowUsedTextures(InArgs.bShowUsedTextures)
 {
-
 }
 
 void FMaterialItemView::ReplaceMaterial( UMaterialInterface* NewMaterial, bool bReplaceAll )
@@ -747,19 +765,22 @@ void FMaterialList::OnPasteMaterialItem(int32 CurrentSlot)
 		MaterialListDelegates.OnPasteMaterialItem.Execute(CurrentSlot);
 	}
 }
-			
+
 void FMaterialList::AddMaterialItem( FDetailWidgetRow& Row, int32 CurrentSlot, const FMaterialListItem& Item, bool bDisplayLink, UActorComponent* InActorComponent)
 {
 	uint32 NumMaterials = MaterialListBuilder->GetNumMaterialsInSlot(CurrentSlot);
 
-	TSharedRef<FMaterialItemView> NewView = FMaterialItemView::Create( Item
-		, MaterialListDelegates.OnMaterialChanged
-		, MaterialListDelegates.OnGenerateCustomNameWidgets
-		, MaterialListDelegates.OnGenerateCustomMaterialWidgets
-		, MaterialListDelegates.OnResetMaterialToDefaultClicked
-		, MaterialListDelegates.OnGenerateExtraBottomWidget
-		, NumMaterials
-		, bShowUsedTextures);
+	FMaterialItemViewArgs ViewArgs;
+	ViewArgs.OnMaterialChanged = MaterialListDelegates.OnMaterialChanged;
+	ViewArgs.OnGenerateNameWidgetsForMaterial = MaterialListDelegates.OnGenerateCustomNameWidgets;
+	ViewArgs.OnGenerateWidgetsForMaterial = MaterialListDelegates.OnGenerateCustomMaterialWidgets;
+	ViewArgs.OnResetToDefaultClicked = MaterialListDelegates.OnResetMaterialToDefaultClicked;
+	ViewArgs.OnGenerateExtraBottomWidget = MaterialListDelegates.OnGenerateExtraBottomWidget;
+	ViewArgs.OnCanResetMaterialItemToDefault = MaterialListDelegates.OnCanResetMaterialItemToDefault;
+	ViewArgs.MultipleMaterialCount = NumMaterials;
+	ViewArgs.bShowUsedTextures = bShowUsedTextures;
+
+	TSharedRef<FMaterialItemView> NewView = FMaterialItemView::Create(Item, MoveTemp(ViewArgs));
 
 	TSharedPtr<SWidget> RightSideContent;
 	if( bDisplayLink )

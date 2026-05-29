@@ -213,6 +213,7 @@ void FComponentMaterialCategory::Create( IDetailLayoutBuilder& DetailBuilder )
 	MaterialListDelegates.OnCanCopyMaterialItem.BindSP( this, &FComponentMaterialCategory::OnCanCopyMaterialItem );
 	MaterialListDelegates.OnCopyMaterialItem.BindSP( this, &FComponentMaterialCategory::OnCopyMaterialItem );
 	MaterialListDelegates.OnPasteMaterialItem.BindSP(this, &FComponentMaterialCategory::OnPasteMaterialItem);
+	MaterialListDelegates.OnCanResetMaterialItemToDefault.BindSP(this, &FComponentMaterialCategory::OnCanResetMaterialItemToDefault);
 	MaterialListDelegates.OnGenerateCustomMaterialWidgets.BindSP(this, &FComponentMaterialCategory::OnGenerateWidgetsForMaterial);
 	
 	//Pass an empty material list owner (owner can be use by the asset picker filter. In this case we do not need it)
@@ -585,6 +586,35 @@ void FComponentMaterialCategory::OnPasteMaterialItem(int32 CurrentSlot)
 			}
 		}
 	}
+}
+
+bool FComponentMaterialCategory::OnCanResetMaterialItemToDefault(int32 CurrentSlot) const
+{
+	for (const TWeakObjectPtr<USceneComponent>& WeakComponent : SelectedComponents)
+	{
+		const USceneComponent* Component = WeakComponent.Get();
+		if (!Component)
+		{
+			continue;
+		}
+
+		if (const UMeshComponent* MeshComp = Cast<UMeshComponent>(Component))
+		{
+			if (MeshComp->OverrideMaterials.IsValidIndex(CurrentSlot)
+				&& MeshComp->OverrideMaterials[CurrentSlot] != nullptr)
+			{
+				return true;
+			}
+			continue;
+		}
+
+		// Decal / Text / Landscape use single-property overrides
+		// @fixme Deciding "is overridden" for those is out of scope of the mesh component fix,
+		//        so preserve the legacy always-visible arrow for now
+		return true;
+	}
+
+	return false;
 }
 
 TSharedRef<SWidget> FComponentMaterialCategory::OnGenerateWidgetsForMaterial(UMaterialInterface* Material, int32 SlotIndex)
