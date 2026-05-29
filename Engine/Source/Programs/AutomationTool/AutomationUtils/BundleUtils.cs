@@ -417,9 +417,20 @@ namespace AutomationUtils.Automation
 		public static bool HasPlatformBundleSource(DirectoryReference ProjectDir, UnrealTargetPlatform Platform, string CustomConfig)
 		{
 			ConfigHierarchy BundleConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.InstallBundle, ProjectDir, Platform, CustomConfig);
-			return 
-				BundleConfig.GetArray("InstallBundleManager.BundleSources", "DefaultBundleSources", out List<string> InstallBundleSources) && 
-				InstallBundleSources.Contains("Platform");
+			if (BundleConfig.GetArray("InstallBundleManager.BundleSources", "DefaultBundleSources", out List<string> InstallBundleSources))
+			{
+				foreach (string Source in InstallBundleSources)
+				{
+					// Support sources that are derived from Platform, such as MyGamePlatform, provided they are
+					// named with a prefix.
+					if (Source.EndsWith("Platform"))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
 		}
 
 		public static bool HasPlatformDLCBundleSource(DirectoryReference ProjectDir, UnrealTargetPlatform Platform, string CustomConfig)
