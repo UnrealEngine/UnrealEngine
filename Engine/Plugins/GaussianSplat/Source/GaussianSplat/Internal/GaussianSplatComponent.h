@@ -24,7 +24,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "GaussianSplat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float PointScaleFactor;
 
-	UPROPERTY(EditAnywhere, Category = "GaussianSplat", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	UPROPERTY(EditAnywhere, Category = "GaussianSplat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float OpacityScale;
 
 public:

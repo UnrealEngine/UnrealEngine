@@ -46,6 +46,10 @@ float4 ColorBias;
 // Lighting
 int SHDegree;
 
+// Per-component overrides
+float PointScaleFactor;
+float OpacityScale;
+
 // Output
 RWStructuredBuffer<FShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
 
@@ -238,13 +242,14 @@ void MainCS(
 	}
 
 	FGaussianSplatData SplatData = UnpackGaussianSplatData(DispatchThreadId);
+	SplatData.Scale *= PointScaleFactor;
 	SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
 	if (ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw))
 	{
 		// Project color
 		float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
 		float3 LocalCameraDir = normalize(mul(float4(WorldCameraDir, 0.0), WorldToLocal).xyz);
-		ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), SplatData.Opacity);
+		ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), saturate(SplatData.Opacity * OpacityScale));
 	}
 
 	RWShadedGaussianSplatBuffer[DispatchThreadId] = ShadedSplatData;

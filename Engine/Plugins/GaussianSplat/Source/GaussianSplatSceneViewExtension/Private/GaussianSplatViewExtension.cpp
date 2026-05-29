@@ -125,6 +125,9 @@ public:
 
 		LocalToWorld = FMatrix44f(Component->GetComponentTransform().ToMatrixWithScale());
 		WorldToLocal = LocalToWorld.Inverse();
+
+		PointScaleFactor = Component->PointScaleFactor;
+		OpacityScale     = Component->OpacityScale;
 	}
 
 	int32 SplatID;
@@ -148,6 +151,9 @@ public:
 	FMatrix44f LocalToWorld;
 	FMatrix44f WorldToLocal;
 
+	float PointScaleFactor = 1.0f;
+	float OpacityScale = 1.0f;
+
 	bool bVisible = true;
 };
 
@@ -167,6 +173,8 @@ void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily
 			FMatrix44f LocalToWorld = FMatrix44f(Component->GetComponentTransform().ToMatrixWithScale());
 			FMatrix44f WorldToLocal = FMatrix44f(Component->GetComponentTransform().ToMatrixWithScale().Inverse());
 			bool bVisible = Component->ShouldRender();
+			const float PointScaleFactor = Component->PointScaleFactor;
+			const float OpacityScale = Component->OpacityScale;
 
 			ENQUEUE_RENDER_COMMAND(FCreateGaussianSplatRenderProxy)(
 				[
@@ -174,7 +182,9 @@ void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily
 					UniqueID,
 					LocalToWorld,
 					WorldToLocal,
-					bVisible
+					bVisible,
+					PointScaleFactor,
+					OpacityScale
 				](FRHICommandList& RHICmdList)
 				{
 					TSharedPtr<FGaussianSplatViewExtension> This = StaticCastWeakPtr<FGaussianSplatViewExtension>(WeakThis).Pin();
@@ -185,6 +195,8 @@ void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily
 							(*Proxy)->LocalToWorld = LocalToWorld;
 							(*Proxy)->WorldToLocal = WorldToLocal;
 							(*Proxy)->bVisible = bVisible;
+							(*Proxy)->PointScaleFactor = PointScaleFactor;
+							(*Proxy)->OpacityScale = OpacityScale;
 						}
 					}
 				}
@@ -319,6 +331,10 @@ class FShadeGaussianSplatCS : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, SHBias)
 		SHADER_PARAMETER(FVector4f, ColorScale)
 		SHADER_PARAMETER(FVector4f, ColorBias)
+
+		// Per-component overrides
+		SHADER_PARAMETER(float, PointScaleFactor)
+		SHADER_PARAMETER(float, OpacityScale)
 
 		// Lighting
 		SHADER_PARAMETER(uint32, SHDegree)
@@ -1026,6 +1042,10 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 				PassParameters->ColorBias     = RenderProxy->ColorBias;
 				PassParameters->SHScale       = RenderProxy->SHScale;
 				PassParameters->SHBias        = RenderProxy->SHBias;
+
+				// Per-component overrides
+				PassParameters->PointScaleFactor = RenderProxy->PointScaleFactor;
+				PassParameters->OpacityScale     = RenderProxy->OpacityScale;
 
 				// Lighting
 				PassParameters->SHDegree = RenderProxy->SHDegree;
