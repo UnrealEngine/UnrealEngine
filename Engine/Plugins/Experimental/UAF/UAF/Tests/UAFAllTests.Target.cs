@@ -18,6 +18,7 @@ public class UAFAllTestsTarget : TestTargetRules
 		bWarningsAsErrors = true;
 
 		GlobalDefinitions.Add("CATCH_CONFIG_ENABLE_BENCHMARKING=1");
+		GlobalDefinitions.Add("WITH_SERIALIZE_FROM_MISMATCHED_TAG=1");
 
 		LaunchModuleName = "UAFTests";
 
