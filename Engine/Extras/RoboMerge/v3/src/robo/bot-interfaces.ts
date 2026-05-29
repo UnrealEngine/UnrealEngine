@@ -72,6 +72,7 @@ export interface NodeBotInterface extends NodeBotIPC {
 	getImmediateEdge(branchName: BranchArg): EdgeBotInterface | null
 
 	getNumConflicts(): number
+	reparseOutstandingSyntaxErrorsForRetry(): Promise<number>
 	applyStatus(status: BranchStatus): Promise<void>
 
 }

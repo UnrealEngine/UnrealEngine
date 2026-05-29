@@ -45,7 +45,7 @@ export abstract class PerforceStatefulBot implements BotIPC {
 		return this.pauseState.isAvailable()
 	}
 	
-	block(blockageInfo: BlockagePauseInfoMinimal, pauseDurationSeconds?: number, noBackoff = false) {
+	block(blockageInfo: BlockagePauseInfoMinimal, pauseDurationSeconds?: number) {
 		if (blockageInfo.change) {
 			this.lastBlockage = blockageInfo.change
 		}
@@ -55,7 +55,7 @@ export abstract class PerforceStatefulBot implements BotIPC {
 		}
 
 		// updates pauseInfo endsAt
-		this.pauseState.block(blockageInfo, pauseDurationSeconds, noBackoff)
+		this.pauseState.block(blockageInfo, pauseDurationSeconds)
 
 		const info = this.pauseState.infoStr.replace(/\n/g, ' / ')
 		this.logger.info(sanitizeError(`Blocking ${this.fullName}. ${info}. Ends ${(blockageInfo as BlockagePauseInfo).endsAt || 'never'}`))

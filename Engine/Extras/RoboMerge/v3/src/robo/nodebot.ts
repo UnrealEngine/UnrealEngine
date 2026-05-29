@@ -36,8 +36,6 @@ const DEFAULT_ACKNOWLEDGED_NAG_SCHEDULE = [30, 30, 60]
 const DEFAULT_ACKNOWLEDGED_NAG_LEEWAY = 15
 const NAG_EMAIL_MIN_TIME_MINUTES = 60
 const NAG_EMAIL_MIN_TIME_DESCRIPTION = 'an hour'
-const SYNTAX_ERROR_PAUSE_TIMEOUT_SECONDS = 30
-
 const ALLOWED_STOMPABLE_NONBINARY = [
 	/\.collection$/
 ]
@@ -424,6 +422,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			edgeBot.resetIntegrationTimestamp()
 		}
 		// End Pre-tick
+
+		// Re-evaluate outstanding syntax-error CLs on a fixed cadence. The normal change-list flow
+		// would not revisit a CL that's already below this.lastCl, so without this step a description
+		// edit could go unnoticed indefinitely.
+		if (!this.isManuallyPaused) {
+			await this.reparseOutstandingSyntaxErrors(availableEdges)
+		}
 
 		// see if our flow is paused
 		if (this.isManuallyPaused) {
@@ -1613,24 +1618,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			this.pauseState.applyStatus(status)
 		}
 
-		// Syntax-error blockages can lose track of their blocked status when reparsing
-		if (!status.is_blocked) {
-			const syntaxConflict = this.conflicts.getUnresolvedConflicts().find(c => c.kind === 'Syntax error')
-			if (syntaxConflict) {
-				status.is_blocked = true
-				status.is_available = false
-				status.blockage = {
-					type: 'branch-stop',
-					owner: syntaxConflict.owner,
-					author: syntaxConflict.author,
-					message: 'Syntax error',
-					startedAt: syntaxConflict.time,
-					change: syntaxConflict.cl,
-					sourceCl: syntaxConflict.sourceCl,
-				}
-			}
-		}
-
 		if (this.lastBlockage > 0) {
 			status.lastBlockage = this.lastBlockage
 		}
@@ -1666,6 +1653,43 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	getNumConflicts() {
 		return this.conflicts.getUnresolvedConflicts().length
+	}
+
+	private collectAvailableEdges(): Map<string, EdgeBot> {
+		const availableEdges = new Map<string, EdgeBot>()
+		for (const edgeBot of this.edges.values()) {
+			if (edgeBot.isAvailable) {
+				availableEdges.set(edgeBot.targetBranch.upperName, edgeBot)
+			}
+		}
+		return availableEdges
+	}
+
+	// Reparse each outstanding no-target syntax-error conflict against current P4 state.
+	private async reparseOutstandingSyntaxErrors(availableEdges: Map<string, EdgeBot>): Promise<number> {
+		const syntaxConflicts = this.conflicts.getUnresolvedConflicts()
+			.filter(c => c.kind === 'Syntax error' && !c.targetBranchName)
+		if (syntaxConflicts.length === 0) {
+			return 0
+		}
+		let count = 0
+		for (const conflict of syntaxConflicts) {
+			const change = await this._getChange(conflict.cl)
+			if (typeof change === 'string') {
+				// p4 describe failed (e.g. CL obliterated, transient p4 outage). The original
+				// block from handleSyntaxError is still armed (no auto-expiry), so just skip —
+				// re-blocking with a new message would churn the Slack thread on every retry.
+				this.nodeBotLogger.warn(`Couldn't fetch CL ${conflict.cl} for syntax-error reparse: ${change}`)
+				continue
+			}
+			await this._createChangeInfo(change, availableEdges)
+			count++
+		}
+		return count
+	}
+
+	async reparseOutstandingSyntaxErrorsForRetry(): Promise<number> {
+		return this.reparseOutstandingSyntaxErrors(this.collectAvailableEdges())
 	}
 
 	getConflictByBranchAndSourceCl(branch: Branch, sourceCl: number) {
@@ -2209,6 +2233,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			return { errors: info.errors }
 		}
 
+		// Reparsed cleanly — if there was a prior syntax-error blockage for this source CL,
+		// the description has been corrected. Resolve directly so we don't have to wait for
+		// every edge to tick past, which may never happen if one is stuck on its own conflict.
+		if (this.conflicts.resolveSyntaxErrorConflict(info.source_cl, info.owner || info.author)) {
+			this.unblock(`syntax error in CL ${info.source_cl} resolved by description edit`)
+		}
+
 		// Only notify each change once, even though we reparse changes due to edges handling the same change at different times
 		if (info.cl > this.lastCl) {
 			this.conflicts.onChangeParsed(info, optTargetBranch)
@@ -2734,9 +2765,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 			}
 
-			// stop the branch
+			// Stay blocked until the per-tick reparse comes back clean
 			const pauseInfo = NodeBot._makeBlockageInfo(shortMessage, message, change, blockageOccurred)
-			this.block(pauseInfo, SYNTAX_ERROR_PAUSE_TIMEOUT_SECONDS, /*noBackoff*/ true)
+			this.block(pauseInfo)
 		}
 	}
 

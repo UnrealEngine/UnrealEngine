@@ -283,6 +283,27 @@ export class Conflicts {
 
 	}
 
+	// Direct resolution path for no-target syntax-error conflicts. The normal self-clear in
+	// checkForResolvedConflicts requires every edge to tick past the conflict CL, which can
+	// be held up indefinitely by an unrelated stuck edge.
+	resolveSyntaxErrorConflict(sourceCl: number, resolvingAuthor: string): boolean {
+		const idx = this.conflicts.findIndex(c =>
+			c.kind === 'Syntax error' && c.sourceCl === sourceCl && !c.resolution)
+		if (idx < 0) {
+			return false
+		}
+		const conflict = this.conflicts[idx]
+		conflict.resolution = Resolution.RESOLVED
+		conflict.resolvingAuthor = resolvingAuthor
+		setResolvedTimeAsNow(conflict)
+
+		this.conflicts.splice(idx, 1)
+		this.persist()
+
+		this.reportUnblocked(conflict)
+		return true
+	}
+
 	onBlockage(blockage: Blockage) {
 		//this.conflictLogger.debug(`Creating conflict for blockage from cl#${blockage.change.cl}:\nAction:\n${JSON.stringify(blockage.action)}`)
 

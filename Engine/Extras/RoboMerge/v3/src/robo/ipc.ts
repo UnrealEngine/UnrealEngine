@@ -477,6 +477,11 @@ export class IPC {
 		case 'retry':
 			reason = `retry request by ${query.who}`
 			generalOpTarget.unblock(reason)
+			// For node-level retries, force an immediate reparse of outstanding syntax-error CLs
+			// instead of waiting for the next tick.
+			if (!edgeName) {
+				await bot.reparseOutstandingSyntaxErrorsForRetry()
+			}
 			return OPERATION_SUCCESS
 
 		case 'set_last_cl':
