@@ -31,16 +31,6 @@ namespace BuildSettings
 		return TEXT(ENGINE_VERSION_STRING);
 	}
 
-	int GetCurrentBuildSettingsVersion()
-	{
-		return CURRENT_BUILDSETTINGS_VERSION;
-	}
-
-	int GetLatestBuildSettingsVersion()
-	{
-		return LATEST_BUILDSETTINGS_VERSION;
-	}
-
 	int GetCurrentChangelist()
 	{
 		return CURRENT_CHANGELIST;

@@ -2,7 +2,6 @@
 
 
 #include "GameProjectUtils.h"
-#include "BuildSettings.h"
 #include "Misc/Guid.h"
 #include "UObject/Class.h"
 #include "FeaturePackContentSource.h"
@@ -3027,8 +3026,7 @@ bool GameProjectUtils::UpdateAdditionalPluginDirectory(const FString& InDir, con
 
 const TCHAR* GameProjectUtils::GetDefaultBuildSettingsVersion()
 {
-	static const FString Version = FString::Printf(TEXT("BuildSettingsVersion.V%d"), BuildSettings::GetLatestBuildSettingsVersion());
-	return *Version;
+	return TEXT("BuildSettingsVersion.V8");
 }
 
 bool GameProjectUtils::ReadTemplateFile(const FString& TemplateFileName, FString& OutFileContents, FText& OutFailReason)
