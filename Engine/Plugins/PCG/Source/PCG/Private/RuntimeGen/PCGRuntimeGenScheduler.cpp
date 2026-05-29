@@ -74,6 +74,12 @@ namespace PCGRuntimeGenSchedulerHelpers
 		1.0f,
 		TEXT("Global multiplier for generation radius of all runtime gen components."));
 
+	static bool GUse3DDistanceFor2DGrids = true;
+	static FAutoConsoleVariableRef CVarRuntimeGenerationUse3DDistanceFor2DGrids(
+		TEXT("pcg.RuntimeGeneration.Use3DDistanceFor2DGrids"),
+		GUse3DDistanceFor2DGrids,
+		TEXT("When true, 2D-grid runtime-gen radius checks use the true 3D distance from the streaming source to the volume AABB, so tiles whose Z extent is far from the source (e.g. player high above bounded ground content) are correctly culled. When false, the legacy behavior collapses the source Z onto the volume's Min.Z before the distance check."));
+
 	static TAutoConsoleVariable<bool> CVarRuntimeGenerationEnableDebugging(
 		TEXT("pcg.RuntimeGeneration.EnableDebugging"),
 		false,
@@ -743,7 +749,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				const bool bIs2DGrid = OriginalExecutionState.Use2DGrid();
 
 				FVector ModifiedGenSourcePosition = GenSourcePosition;
-				if (bIs2DGrid)
+				if (bIs2DGrid && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 				{
 					ModifiedGenSourcePosition.Z = OriginalSourceBounds.Min.Z;
 				}
@@ -834,7 +840,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 									continue;
 								}
 
-								if (Key.GetGridDescriptor().Is2DGrid())
+								if (Key.GetGridDescriptor().Is2DGrid() && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 								{
 									ModifiedGenSourcePosition.Z = IntersectedBounds.Min.Z;
 								}
@@ -971,7 +977,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				const FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
 
 				FVector ModifiedGenSourcePosition = GenSourcePosition;
-				if (OriginalExecutionState.Use2DGrid())
+				if (OriginalExecutionState.Use2DGrid() && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 				{
 					ModifiedGenSourcePosition.Z = OriginalSourceBounds.Min.Z;
 				}
@@ -1016,8 +1022,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 
 			FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
 
-			// Only consider 2D distance when using a 2D grid.
-			if (GridDescriptor.Is2DGrid())
+			if (GridDescriptor.Is2DGrid() && !PCGRuntimeGenSchedulerHelpers::GUse3DDistanceFor2DGrids)
 			{
 				GenSourcePosition.Z = GridBounds.Min.Z;
 			}
