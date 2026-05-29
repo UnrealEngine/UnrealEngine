@@ -137,11 +137,11 @@ private:
 		uint16 MaxObjectSpaceCount               = 0;
 		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::All;
 		uint8  MaxInfluenceCount                 = 0;
+		uint8  bVertexFactoryDirty               = false; // Separate byte due to write by task
 		uint8  bHasScale : 1                     = false;
 		uint8  bIsBatched : 1                    = false;
 		uint8  bIsInstanced : 1                  = false;
 		uint8  bIsRefPose : 1                    = false;
-		uint8  bVertexFactoryDirty : 1           = false;
 		uint8  bIsNanite : 1                     = false;
 		uint8  CurrentTransformSlot : 1          = 0;
 
