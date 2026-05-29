@@ -901,6 +901,19 @@ public:
 	static UE_API void EnableRootMotionAndForceRootLockOnSequences(const TArray<UAnimSequence*>& Sequences);
 	static UE_API void EnableRootMotionAndForceRootLockOnSequencesArrayView(TConstArrayView<UAnimSequence*> Sequences);
 
+	/** Remove the given curves from the sequence */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void RemoveCurveFromSequence(UAnimSequence* AnimSequence, const FName& Curve, const bool bShouldTransact = false);
+
+	/** Remove the given curves from the sequence */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void RemoveCurvesFromSequence(UAnimSequence* AnimSequence, const TArray<FName>& CurveNames, const bool bShouldTransact = false);
+
+	/** Remove the given curves from the given sequences */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void RemoveCurvesFromSequences(const TArray<UAnimSequence*>& Sequences, const TArray<FName>& CurveNames, const bool bShouldTransact = false);
+	static UE_API void RemoveCurvesFromSequencesArrayView(const TArrayView<UAnimSequence* const> Sequences, const TArrayView<const FName> CurveNames, const bool bShouldTransact = false);
+
 public:
 
 	/** Removes all AnimNotifies and AnimNotifyStates from the given frame ranges */
@@ -1353,7 +1366,7 @@ public:
 #endif
 };
 
-/** Function for computing the root transform using a fixed offset from the pelvis  */
+/** Function for computing the root transform using a fixed offset from the pelvis */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Root from Pelvis"))
 class UAnimDatabaseFunction_SetRootFromPelvis : public UAnimDatabaseFunction
 {
@@ -1378,6 +1391,14 @@ public:
 	/** If to apply the offset in the local space of the pelvis or the world space */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bApplyInLocalSpace = true;
+
+	/** If to project the root onto the floor */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bProjectOntoFloor = false;
+
+	/** If to use just the first frame pelvis transform */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bUseFirstFrame = false;
 
 #endif
 
@@ -1760,6 +1781,21 @@ public:
 	bool bSparseKeys = true;
 
 #endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Removes all curve data from the given ranges  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove All Curves Function"))
+class UAnimDatabaseFunction_RemoveAllCurves : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
 
 #if WITH_EDITOR
 

@@ -2250,6 +2250,41 @@ namespace UE::AnimDatabase::Private
 		TArray<TScriptInterface<IAnimationDataController>>& OutControllers,
 		TMap<int32, int32>& OutSequenceControllerIndices,
 		const UAnimDatabase* Database,
+		const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges,
+		const FText& Description,
+		const bool bShouldTransact)
+	{
+		for (const FAnimDatabaseFrameRanges& Range : FrameRanges)
+		{
+			for (const int32 SequenceIdx : Range.FrameRangeSet->GetEntrySequences())
+			{
+				if (!OutSequenceControllerIndices.Contains(SequenceIdx))
+				{
+					if (UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+					{
+						TScriptInterface<IAnimationDataController> Controller = AnimSequence->GetDataModel()->GetController();
+
+						const int32 ControllerIdx = OutControllers.Find(Controller);
+
+						if (ControllerIdx == INDEX_NONE)
+						{
+							Controller->OpenBracket(Description, bShouldTransact);
+							OutSequenceControllerIndices.Add(SequenceIdx, OutControllers.Add(Controller));
+						}
+						else
+						{
+							OutSequenceControllerIndices.Add(SequenceIdx, ControllerIdx);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	static inline void OpenControllers(
+		TArray<TScriptInterface<IAnimationDataController>>& OutControllers,
+		TMap<int32, int32>& OutSequenceControllerIndices,
+		const UAnimDatabase* Database,
 		const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes,
 		const FText& Description,
 		const bool bShouldTransact)
@@ -4392,6 +4427,53 @@ void UAnimDatabaseLibrary::EnableRootMotionAndForceRootLockOnSequencesArrayView(
 			Sequence->bEnableRootMotion = true;
 			Sequence->bForceRootLock = true;
 			Sequence->Modify(true);
+		}
+	}
+#endif
+}
+
+void UAnimDatabaseLibrary::RemoveCurveFromSequence(UAnimSequence* AnimSequence, const FName& Curve, const bool bShouldTransact)
+{
+	RemoveCurvesFromSequencesArrayView({ AnimSequence }, { Curve }, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::RemoveCurvesFromSequence(UAnimSequence* AnimSequence, const TArray<FName>& CurveNames, const bool bShouldTransact)
+{
+	RemoveCurvesFromSequencesArrayView({ AnimSequence }, CurveNames, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::RemoveCurvesFromSequences(const TArray<UAnimSequence*>& Sequences, const TArray<FName>& CurveNames, const bool bShouldTransact)
+{
+	RemoveCurvesFromSequencesArrayView(Sequences, CurveNames, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::RemoveCurvesFromSequencesArrayView(const TArrayView<UAnimSequence* const> Sequences, const TArrayView<const FName> CurveNames, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::RemoveCurvesFromSequencesArrayView);
+
+	const int32 CurveNum = CurveNames.Num();
+	const int32 SequenceNum = Sequences.Num();
+
+	for (int32 SequenceIdx = 0; SequenceIdx < SequenceNum; SequenceIdx++)
+	{
+		if (UAnimSequence* AnimSequence = Sequences[SequenceIdx])
+		{
+			TScriptInterface<IAnimationDataController> Controller = AnimSequence->GetDataModel()->GetController();
+
+			Controller->OpenBracket(LOCTEXT("RemoveCurvesFromSequences", "Removing Curves"), bShouldTransact);
+
+			for (int32 CurveIdx = 0; CurveIdx < CurveNum; CurveIdx++)
+			{
+				FAnimationCurveIdentifier Id(CurveNames[CurveIdx], ERawCurveTrackTypes::RCT_Float);
+
+				if (const FFloatCurve* FloatCurve = Controller->GetModel()->FindFloatCurve(Id))
+				{
+					Controller->RemoveCurve(Id, bShouldTransact);
+				}
+			}
+
+			Controller->CloseBracket(bShouldTransact);
 		}
 	}
 #endif
@@ -7164,9 +7246,26 @@ void UAnimDatabaseFunction_SetRootFromLookAt::Run_Implementation(UAnimDatabase* 
 void UAnimDatabaseFunction_SetRootFromPelvis::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
 	const FAnimDatabaseFrameAttribute PelvisTransform = UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributeFromName(InDatabase, InFrameRanges, PelvisBone);
-	const FAnimDatabaseFrameAttribute RootTransform = bApplyInLocalSpace ?
+	FAnimDatabaseFrameAttribute RootTransform = bApplyInLocalSpace ?
 		UAnimDatabaseFrameAttributeLibrary::FrameAttributeTransformMultiply(Offset, PelvisTransform) :
 		UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiplyTransform(PelvisTransform, Offset);
+
+	if (bUseFirstFrame)
+	{
+		RootTransform = UAnimDatabaseFrameAttributeLibrary::FrameAttributeRepeatFirstInRange(RootTransform);
+	}
+
+	if (bProjectOntoFloor)
+	{
+		const FAnimDatabaseFrameAttribute RootLocation = UAnimDatabaseFrameAttributeLibrary::FrameAttributeProject(UAnimDatabaseFrameAttributeLibrary::FrameAttributeTransformLocation(RootTransform));
+		const FAnimDatabaseFrameAttribute RootRotation = UAnimDatabaseFrameAttributeLibrary::MakeRotationFrameAttribute(
+			UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromConstant(InFrameRanges, 0.0f),
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeYaw(UAnimDatabaseFrameAttributeLibrary::FrameAttributeTransformRotation(RootTransform)),
+			UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromConstant(InFrameRanges, 0.0f));
+		const FAnimDatabaseFrameAttribute RootScale = UAnimDatabaseFrameAttributeLibrary::FrameAttributeTransformScale(RootTransform);
+
+		RootTransform = UAnimDatabaseFrameAttributeLibrary::MakeTransformFrameAttribute(RootLocation, RootRotation, RootScale);
+	}
 
 	UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(
 		InDatabase,
@@ -7319,6 +7418,16 @@ void UAnimDatabaseFunction_AddCurveFromFrameAttribute::Run_Implementation(UAnimD
 		Color,
 		bSparseKeys, 
 		bShouldTransact);
+}
+
+void UAnimDatabaseFunction_RemoveAllCurves::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	TArray<FName> Curves;
+	UAnimDatabaseFrameRangesLibrary::FindCurvesInFrameRanges(Curves, InDatabase, InFrameRanges);
+
+	TArray<UAnimSequence*> Sequences;
+	UAnimDatabaseFrameRangesLibrary::FrameRangesAnimSequences(Sequences, InDatabase, InFrameRanges);
+	UAnimDatabaseLibrary::RemoveCurvesFromSequencesArrayView(Sequences, Curves, bShouldTransact);
 }
 
 void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
