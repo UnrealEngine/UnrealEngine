@@ -15,16 +15,19 @@
 
 static TAutoConsoleVariable<bool> CVarWindowsLogNamedPipeEvents(
 	TEXT("Windows.LogNamedPipeEvents"),
+#if UE_BUILD_SHIPPING
 	false,
+#else
+	true,
+#endif
 	TEXT("Whether to log named pipe activity"),
 	ECVF_Default);
 
-static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage)
+static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage, const uint32 Error = GetLastError())
 {
 	if (!bResult)
 	{
 		TCHAR ErrorBuffer[ MAX_SPRINTF ];
-		uint32 Error = GetLastError();
 		const TCHAR* Buffer = FWindowsPlatformMisc::GetSystemErrorMessage(ErrorBuffer, MAX_SPRINTF, Error);
 		FString Message = FString::Printf(TEXT("FAILED (%s) with GetLastError() %d: %s!\n"), InMessage, Error, ErrorBuffer);
 		FPlatformMisc::LowLevelOutputDebugString(*Message);
@@ -170,7 +173,8 @@ bool FWindowsPlatformNamedPipe::Destroy()
 			}
 			else
 			{
-				VerifyWinResult(GetLastError() == ERROR_NOT_FOUND, TEXT("CancelIoEx failed for an unexpected reason"));
+				const uint32 LastError = GetLastError();
+				VerifyWinResult(LastError == ERROR_NOT_FOUND, TEXT("CancelIoEx failed for an unexpected reason"), LastError);
 			}
 			[[fallthrough]];
 		case WAIT_OBJECT_0:
@@ -206,11 +210,11 @@ bool FWindowsPlatformNamedPipe::OpenConnection()
 	{
 		if (Result == 0)
 		{
-			uint32 LastError = GetLastError();
+			const uint32 LastError = GetLastError();
 			if (LastError != ERROR_PIPE_CONNECTED)
 			{
 				LogInternals("OpenConnection=SyncFail");
-				VerifyWinResult(Result, TEXT("During OpenConnection()"));
+				VerifyWinResult(Result, TEXT("During OpenConnection()"), LastError);
 				return false;
 			}
 		}
@@ -224,7 +228,7 @@ bool FWindowsPlatformNamedPipe::OpenConnection()
 	if (!Result)
 	{
 		// The client might have connected just before this function was called, which is correct
-		uint32 LastError = GetLastError();
+		const uint32 LastError = GetLastError();
 		switch (LastError)
 		{
 			case ERROR_IO_PENDING:
@@ -243,7 +247,7 @@ bool FWindowsPlatformNamedPipe::OpenConnection()
 				break;
 
 			default:
-				VerifyWinResult(false, TEXT("During OpenConnection()"));
+				VerifyWinResult(false, TEXT("During OpenConnection()"), LastError);
 				return false;
 		}
 	}
@@ -299,7 +303,7 @@ bool FWindowsPlatformNamedPipe::BlockForAsyncIO()
 bool FWindowsPlatformNamedPipe::UpdateAsyncStatusAfterRW()
 {
 	check(bUseOverlapped);
-	uint32 LastError = GetLastError();
+	const uint32 LastError = GetLastError();
 	switch (LastError)
 	{
 		case ERROR_IO_PENDING:
@@ -319,7 +323,7 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatusAfterRW()
 			break;
 
 		default:
-			VerifyWinResult(false, TEXT("During UpdateAsyncStatusAfterRW()"));
+			VerifyWinResult(false, TEXT("During UpdateAsyncStatusAfterRW()"), LastError);
 			break;
 	}
 
@@ -351,7 +355,7 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatus()
 				}
 				else
 				{
-					uint32 LastError = GetLastError();
+					const uint32 LastError = GetLastError();
 					switch (LastError)
 					{
 						case ERROR_IO_INCOMPLETE:
@@ -363,7 +367,8 @@ bool FWindowsPlatformNamedPipe::UpdateAsyncStatus()
 							return false;
 
 						default:
-							VerifyWinResult(false, TEXT("During UpdateAsyncStatus()"));
+							LogInternals("UpdateAsyncStatus unexpected error code");
+							VerifyWinResult(false, TEXT("During UpdateAsyncStatus()"), LastError);
 							break;
 					}
 				}
@@ -444,7 +449,7 @@ bool FWindowsPlatformNamedPipe::WriteBytes(int32 NumBytes, const void* Data)
 					break;
 
 				default:
-					VerifyWinResult(0, TEXT("During WriteBytes()"));
+					VerifyWinResult(0, TEXT("During WriteBytes()"), LastError);
 					break;
 			}
 		}
@@ -525,7 +530,7 @@ bool FWindowsPlatformNamedPipe::ReadBytes(int32 NumBytes, void* OutData)
 					break;
 
 				default:
-					VerifyWinResult(0, TEXT("During ReadBytes()"));
+					VerifyWinResult(0, TEXT("During ReadBytes()"), LastError);
 					break;
 			}
 		}
