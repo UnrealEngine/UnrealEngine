@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MVVM/AnimationMixerLayoutHelpers.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
@@ -279,6 +280,33 @@ void UpdateLayerRowIndices(
 
 			Section->Modify();
 			Section->SetRowIndex(NewRowIndex);
+		}
+	}
+
+	// Update decoration section row indices to match the layer so
+	// per-row mute/disable applies correctly after reordering.
+	for (UObject* Decoration : Layer->GetDecorations())
+	{
+		IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration);
+		if (!SectionProvider)
+		{
+			continue;
+		}
+
+		for (UMovieSceneSection* DecSection : SectionProvider->GetSections())
+		{
+			if (!DecSection)
+			{
+				continue;
+			}
+
+			if (ExcludeSections && ExcludeSections->Contains(DecSection))
+			{
+				continue;
+			}
+
+			DecSection->Modify();
+			DecSection->SetRowIndex(NewRowIndex);
 		}
 	}
 }

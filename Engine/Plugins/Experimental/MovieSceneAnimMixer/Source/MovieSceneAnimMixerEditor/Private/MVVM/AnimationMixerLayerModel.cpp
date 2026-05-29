@@ -511,7 +511,9 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 		NewToOldRowIndices.Add(NewIndex, OldIndices[NewIndex]);
 	}
 
-	// Update row indices for all layers and their contents
+	// Update row indices for all layers and their contents (sections, decoration
+	// sections such as masks, and child tracks) so per-row mute/disable continues
+	// to target the right layer after the reorder.
 	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
 	{
 		UMovieSceneAnimationMixerLayer* LayerToUpdate = Layers[LayerIndex];
@@ -520,25 +522,7 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 			continue;
 		}
 
-		// Update child track row if present
-		if (LayerToUpdate->HasChildTrack())
-		{
-			UMovieSceneTrack* ChildTrack = LayerToUpdate->GetChildTrack();
-			if (ChildTrack)
-			{
-				MixerTrack->SetChildTrackRow(ChildTrack, LayerIndex);
-			}
-		}
-
-		// Update section row indices
-		for (UMovieSceneSection* Section : LayerToUpdate->GetSections())
-		{
-			if (Section)
-			{
-				Section->Modify();
-				Section->SetRowIndex(LayerIndex);
-			}
-		}
+		AnimationMixerHelpers::UpdateLayerRowIndices(LayerToUpdate, MixerTrack, LayerIndex);
 	}
 
 	// Remap per-row metadata (mute/solo state, track row decoration, etc.)
