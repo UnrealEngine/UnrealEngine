@@ -84,6 +84,17 @@
 // Similar to AUTORTFM_OPEN, but disables AutoRTFM sanitizer on the call.
 #define AUTORTFM_OPEN_NO_SANITIZE [[clang::autortfm(autortfm_mode_open), clang::autortfm_no_sanitize]]
 
+// Annotation that can be applied to a virtual function or to a class, to
+// explicitly permit AUTORTFM_DISABLE overrides on a non-disabled base virtual.
+// Without this annotation the compiler errors when an override's AutoRTFM mode
+// does not match the base's.
+// Applying the annotation to a class is equivalent to applying the annotation
+// to each virtual function declared in the class.
+// This annotation allows closed code paths to call functions that are
+// AutoRTFM-disabled, which can cause runtime failures. Use with caution.
+// NOTE: Currently this is a no-op - compiler support for this has not yet landed.
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
+
 // Annotation that can be applied to function parameters to implicitly set the
 // AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the
 // AutoRTFM mode of the caller function.
@@ -130,6 +141,7 @@
 #define AUTORTFM_OPEN
 #define AUTORTFM_OPEN_NO_VALIDATION
 #define AUTORTFM_OPEN_NO_SANITIZE
+#define AUTORTFM_OVERRIDE_MAY_DISABLE
 #define AUTORTFM_IMPLICIT_ENABLE
 #define AUTORTFM_IMPLICIT_DISABLE
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable
