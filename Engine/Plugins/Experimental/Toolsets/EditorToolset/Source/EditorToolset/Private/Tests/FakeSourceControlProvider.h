@@ -5,6 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CoreMinimal.h"
+#include "ISourceControlChangelist.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlRevision.h"
 #include "ISourceControlState.h"
@@ -52,9 +53,31 @@ namespace UE::EditorToolset::Testing
 		FString Filename;
 		bool bIsCheckedOut = false;
 		bool bIsCheckedOutOther = false;
+		/// User name reported through IsCheckedOutOther(FString* Who) when
+		/// bIsCheckedOutOther is true.
+		FString CheckedOutOther;
+		/// Whether the file is tracked by source control at all. Defaults to true
+		/// since the common test case is a tracked asset; flip to false to exercise
+		/// the local-only path.
+		bool bIsSourceControlled = true;
 		/// Revision history in newest-first order, matching how
 		/// ISourceControlState::GetHistoryItem(0) returns the newest revision.
 		TArray<FFakeAssetRevisionData> History;
+	};
+
+	/// ISourceControlChangelist returned by the fake provider after a successful
+	/// FNewChangelist operation. The identifier is set by the fake provider from
+	/// FFakeSourceControlProvider::NextChangelistIdentifier so tests can control
+	/// the value the toolset returns to its caller.
+	class FFakeSourceControlChangelist : public ISourceControlChangelist
+	{
+	public:
+		explicit FFakeSourceControlChangelist(FString InIdentifier) : Identifier(MoveTemp(InIdentifier)) {}
+
+		virtual FString GetIdentifier() const override { return Identifier; }
+
+	private:
+		FString Identifier;
 	};
 
 	/// ISourceControlRevision that exposes a FFakeAssetRevisionData. Only the fields
@@ -99,7 +122,15 @@ namespace UE::EditorToolset::Testing
 
 		// Fields that matter to USourceControlToolset.
 		virtual bool IsCheckedOut() const override                                                       { return Data.bIsCheckedOut; }
-		virtual bool IsCheckedOutOther(FString* /*Who*/ = nullptr) const override                        { return Data.bIsCheckedOutOther; }
+		virtual bool IsCheckedOutOther(FString* Who = nullptr) const override
+		{
+			if (Data.bIsCheckedOutOther && Who)
+			{
+				*Who = Data.CheckedOutOther;
+			}
+			return Data.bIsCheckedOutOther;
+		}
+		virtual bool IsSourceControlled() const override                                                 { return Data.bIsSourceControlled; }
 		virtual const FString& GetFilename() const override                                              { return Data.Filename; }
 		virtual const FDateTime& GetTimeStamp() const override                                           { return TimeStamp; }
 		virtual int32 GetHistorySize() const override                                                    { return Data.History.Num(); }
@@ -124,7 +155,6 @@ namespace UE::EditorToolset::Testing
 		virtual FString GetOtherUserBranchCheckedOuts() const override                                   { return {}; }
 		virtual bool GetOtherBranchHeadModification(FString&, FString&, int32&) const override           { return false; }
 		virtual bool IsCurrent() const override                                                          { return true; }
-		virtual bool IsSourceControlled() const override                                                 { return true; }
 		virtual bool IsAdded() const override                                                            { return false; }
 		virtual bool IsDeleted() const override                                                          { return false; }
 		virtual bool IsIgnored() const override                                                          { return false; }
@@ -175,6 +205,15 @@ namespace UE::EditorToolset::Testing
 		/// exercise the "source control not available" branches in callers.
 		bool bIsEnabled = true;
 
+		/// Whether the provider reports UsesChangelists. Defaults to true so the
+		/// fake exercises changelist-using code paths in callers; flip to false
+		/// to exercise the "provider doesn't use changelists" branch.
+		bool bUsesChangelists = true;
+
+		/// Identifier the fake hands back from FNewChangelist::GetNewChangelist().
+		/// Tests can override to assert on the value returned by callers.
+		FString NextChangelistIdentifier = TEXT("12345");
+
 		// Lifecycle / identity / availability.
 		virtual void Init(bool /*bForceConnection*/ = true) override                                     {}
 		virtual void Close() override                                                                    {}
@@ -221,7 +260,7 @@ namespace UE::EditorToolset::Testing
 
 		// Capability flags.
 		virtual bool UsesLocalReadOnlyState() const override                                             { return false; }
-		virtual bool UsesChangelists() const override                                                    { return false; }
+		virtual bool UsesChangelists() const override                                                    { return bUsesChangelists; }
 		virtual bool UsesUncontrolledChangelists() const override                                        { return false; }
 		virtual bool UsesCheckout() const override                                                       { return true; }
 		virtual bool UsesFileRevisions() const override                                                  { return true; }

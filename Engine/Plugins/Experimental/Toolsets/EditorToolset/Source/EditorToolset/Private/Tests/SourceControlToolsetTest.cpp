@@ -13,11 +13,11 @@
 
 namespace
 {
-	// Real engine asset used by IsAssetCheckedOut / CanEditAsset tests. The
-	// toolset validates AssetPath against the asset registry and raises on
-	// unknown paths, so tests must point at an asset that actually exists.
-	// DefaultMaterial is tiny, always loaded at editor startup, and lives in
-	// /Engine so it never collides with project content.
+	// Real engine asset used by GetAssetSourceControlState tests. The toolset
+	// validates AssetPath against the asset registry and raises on unknown paths,
+	// so tests must point at an asset that actually exists. DefaultMaterial is
+	// tiny, always loaded at editor startup, and lives in /Engine so it never
+	// collides with project content.
 	const TCHAR* const TestAssetPath = TEXT("/Engine/EngineMaterials/DefaultMaterial");
 }
 
@@ -48,11 +48,11 @@ void FSourceControlToolsetSpec::Define()
 {
 	using namespace UE::EditorToolset::Testing;
 
-	// The CanEditAsset / IsAssetCheckedOut tests below run their toolset calls
-	// through FToolCallExceptionHandler::CaptureErrorsIn: the toolset raises
-	// script errors on invalid asset paths, and RaiseScriptError silently
-	// no-ops without a Blueprint stack frame. Capturing also lets each test
-	// assert that the happy path produced no unexpected exception.
+	// The GetAssetSourceControlState tests below run their toolset calls through
+	// FToolCallExceptionHandler::CaptureErrorsIn: the toolset raises script errors
+	// on invalid asset paths, and RaiseScriptError silently no-ops without a
+	// Blueprint stack frame. Capturing also lets each test assert that the happy
+	// path produced no unexpected exception.
 	BeforeEach([this]()
 	{
 		ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
@@ -66,78 +66,129 @@ void FSourceControlToolsetSpec::Define()
 		}
 	});
 
-	Describe(TEXT("CanEditAsset"), [this]()
+	Describe(TEXT("GetAssetSourceControlState"), [this]()
 	{
-		It(TEXT("Returns true for a clean (not checked out) asset"), [this]()
+		It(TEXT("Reports a clean tracked asset as editable and source-controlled"), [this]()
 		{
-			// Mirrors Python test_can_edit_asset: an asset no one has checked out
-			// is editable. The fake reports IsEnabled/IsAvailable=true so we drive
-			// the full FetchAssetState path (Execute + GetState), not the early-out.
+			// The fake reports IsEnabled/IsAvailable=true and the default state is
+			// "tracked, not checked out by anyone" so we drive the full FetchAssetState
+			// path (Execute + GetState), not the disabled/early-out branch.
 			FScopedFakeSourceControl Scoped;
-			ExceptionHandler->CaptureErrorsIn([this]()
+			FAssetSourceControlState State;
+			ExceptionHandler->CaptureErrorsIn([this, &State]()
 			{
-				TestTrue(TEXT("CanEditAsset returns true for a clean asset"),
-					USourceControlToolset::CanEditAsset(TestAssetPath));
+				State = USourceControlToolset::GetAssetSourceControlState(TestAssetPath);
 			});
 			ExpectNoException();
+			TestTrue(TEXT("IsSourceControlled"), State.bIsSourceControlled);
+			TestTrue(TEXT("CanEdit"), State.bCanEdit);
+			TestEqual(TEXT("CheckedOutBy is empty"), State.CheckedOutBy, FString());
 		});
 
 		It(TEXT("Accepts full object path form (/Game/Foo.Foo)"), [this]()
 		{
-			// Mirrors Python test_can_edit_asset_accepts_full_object_path: the
-			// dotted form must work end-to-end. Both DoesAssetExist (asset
+			// The dotted form must work end-to-end. Both DoesAssetExist (asset
 			// registry lookup) and USourceControlHelpers::PackageFilename accept
 			// it; the latter normalizes to the package path before resolving.
 			FScopedFakeSourceControl Scoped;
 			const FString FullObjectPath = FString::Printf(
 				TEXT("%s.DefaultMaterial"), TestAssetPath);
-			ExceptionHandler->CaptureErrorsIn([this, &FullObjectPath]()
+			FAssetSourceControlState State;
+			ExceptionHandler->CaptureErrorsIn([this, &FullObjectPath, &State]()
 			{
-				TestTrue(TEXT("CanEditAsset accepts full object path"),
-					USourceControlToolset::CanEditAsset(FullObjectPath));
+				State = USourceControlToolset::GetAssetSourceControlState(FullObjectPath);
 			});
 			ExpectNoException();
+			TestTrue(TEXT("CanEdit"), State.bCanEdit);
 		});
 
-		It(TEXT("Returns false when the file is checked out by another user"), [this]()
+		It(TEXT("Reports CanEdit=false and CheckedOutBy when locked by another user"), [this]()
 		{
-			// Mirrors Python test_can_edit_asset_false_when_checked_out_by_other.
 			FScopedFakeSourceControl Scoped;
 			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
 			if (!TestFalse(TEXT("PackageFilename resolves the asset path"), LocalPath.IsEmpty()))
 			{
 				return;
 			}
-			Scoped.GetFake().SetStateFor(LocalPath,
-				{ LocalPath, /*bIsCheckedOut=*/false, /*bIsCheckedOutOther=*/true });
-			ExceptionHandler->CaptureErrorsIn([this]()
+			FFakeSourceControlStateData Seed;
+			Seed.Filename = LocalPath;
+			Seed.bIsCheckedOutOther = true;
+			Seed.CheckedOutOther = TEXT("alice");
+			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(Seed));
+			FAssetSourceControlState State;
+			ExceptionHandler->CaptureErrorsIn([this, &State]()
 			{
-				TestFalse(TEXT("CanEditAsset returns false"),
-					USourceControlToolset::CanEditAsset(TestAssetPath));
+				State = USourceControlToolset::GetAssetSourceControlState(TestAssetPath);
 			});
 			ExpectNoException();
+			TestFalse(TEXT("CanEdit"), State.bCanEdit);
+			TestEqual(TEXT("CheckedOutBy"), State.CheckedOutBy, FString(TEXT("alice")));
+			TestTrue(TEXT("IsSourceControlled"), State.bIsSourceControlled);
+		});
+
+		It(TEXT("Reports IsSourceControlled=false for an untracked local file"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
+			if (!TestFalse(TEXT("PackageFilename resolves the asset path"), LocalPath.IsEmpty()))
+			{
+				return;
+			}
+			FFakeSourceControlStateData Seed;
+			Seed.Filename = LocalPath;
+			Seed.bIsSourceControlled = false;
+			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(Seed));
+			FAssetSourceControlState State;
+			ExceptionHandler->CaptureErrorsIn([this, &State]()
+			{
+				State = USourceControlToolset::GetAssetSourceControlState(TestAssetPath);
+			});
+			ExpectNoException();
+			TestFalse(TEXT("IsSourceControlled"), State.bIsSourceControlled);
+			TestTrue(TEXT("CanEdit"), State.bCanEdit);
 		});
 
 		It(TEXT("Fails open when the synchronous status refresh fails"), [this]()
 		{
 			// Seed a "checked out by other" state that would normally block edit,
 			// then make the sync refresh fail. The cached state must be ignored —
-			// FetchAssetState should return null and CanEditAsset should fail open.
+			// FetchAssetState should return null and GetAssetSourceControlState
+			// should fail open (treat as local-only, editable).
 			FScopedFakeSourceControl Scoped;
 			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
 			if (!TestFalse(TEXT("PackageFilename resolves the asset path"), LocalPath.IsEmpty()))
 			{
 				return;
 			}
-			Scoped.GetFake().SetStateFor(LocalPath,
-				{ LocalPath, /*bIsCheckedOut=*/false, /*bIsCheckedOutOther=*/true });
+			FFakeSourceControlStateData Seed;
+			Seed.Filename = LocalPath;
+			Seed.bIsCheckedOutOther = true;
+			Seed.CheckedOutOther = TEXT("alice");
+			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(Seed));
 			Scoped.GetFake().bSyncOperationFails = true;
-			ExceptionHandler->CaptureErrorsIn([this]()
+			FAssetSourceControlState State;
+			ExceptionHandler->CaptureErrorsIn([this, &State]()
 			{
-				TestTrue(TEXT("CanEditAsset fails open when refresh fails"),
-					USourceControlToolset::CanEditAsset(TestAssetPath));
+				State = USourceControlToolset::GetAssetSourceControlState(TestAssetPath);
 			});
 			ExpectNoException();
+			TestFalse(TEXT("IsSourceControlled"), State.bIsSourceControlled);
+			TestTrue(TEXT("CanEdit"), State.bCanEdit);
+			TestEqual(TEXT("CheckedOutBy is empty"), State.CheckedOutBy, FString());
+		});
+
+		It(TEXT("Fails open when source control is disabled"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			FAssetSourceControlState State;
+			ExceptionHandler->CaptureErrorsIn([this, &State]()
+			{
+				State = USourceControlToolset::GetAssetSourceControlState(TestAssetPath);
+			});
+			ExpectNoException();
+			TestFalse(TEXT("IsSourceControlled"), State.bIsSourceControlled);
+			TestTrue(TEXT("CanEdit"), State.bCanEdit);
 		});
 
 		It(TEXT("Raises on empty AssetPath"), [this]()
@@ -145,8 +196,7 @@ void FSourceControlToolsetSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				TestFalse(TEXT("Returns false on raise"),
-					USourceControlToolset::CanEditAsset(FString()));
+				USourceControlToolset::GetAssetSourceControlState(FString());
 			});
 			ExpectExceptionContains(TEXT("asset does not exist"));
 		});
@@ -156,88 +206,8 @@ void FSourceControlToolsetSpec::Define()
 			FScopedFakeSourceControl Scoped;
 			ExceptionHandler->CaptureErrorsIn([this]()
 			{
-				TestFalse(TEXT("Returns false on raise"),
-					USourceControlToolset::CanEditAsset(
-						TEXT("/Game/DoesNotExist/NoSuchAsset")));
-			});
-			ExpectExceptionContains(TEXT("asset does not exist"));
-		});
-	});
-
-	Describe(TEXT("IsAssetCheckedOut"), [this]()
-	{
-		It(TEXT("Returns false for a clean (not checked out) asset"), [this]()
-		{
-			// Mirrors Python test_is_checked_out_false_for_new_asset.
-			FScopedFakeSourceControl Scoped;
-			ExceptionHandler->CaptureErrorsIn([this]()
-			{
-				TestFalse(TEXT("IsAssetCheckedOut returns false for a clean asset"),
-					USourceControlToolset::IsAssetCheckedOut(TestAssetPath));
-			});
-			ExpectNoException();
-		});
-
-		It(TEXT("Returns true when the file is checked out by the current user"), [this]()
-		{
-			// Mirrors Python test_is_checked_out_true_when_checked_out_by_me.
-			FScopedFakeSourceControl Scoped;
-			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
-			if (!TestFalse(TEXT("PackageFilename resolves the asset path"), LocalPath.IsEmpty()))
-			{
-				return;
-			}
-			Scoped.GetFake().SetStateFor(LocalPath,
-				{ LocalPath, /*bIsCheckedOut=*/true, /*bIsCheckedOutOther=*/false });
-			ExceptionHandler->CaptureErrorsIn([this]()
-			{
-				TestTrue(TEXT("IsAssetCheckedOut returns true"),
-					USourceControlToolset::IsAssetCheckedOut(TestAssetPath));
-			});
-			ExpectNoException();
-		});
-
-		It(TEXT("Returns false when the synchronous status refresh fails"), [this]()
-		{
-			// Seed a "checked out by me" state, then make the sync refresh fail.
-			// The cached state must be ignored — FetchAssetState should return null
-			// and IsAssetCheckedOut should report false rather than the stale value.
-			FScopedFakeSourceControl Scoped;
-			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
-			if (!TestFalse(TEXT("PackageFilename resolves the asset path"), LocalPath.IsEmpty()))
-			{
-				return;
-			}
-			Scoped.GetFake().SetStateFor(LocalPath,
-				{ LocalPath, /*bIsCheckedOut=*/true, /*bIsCheckedOutOther=*/false });
-			Scoped.GetFake().bSyncOperationFails = true;
-			ExceptionHandler->CaptureErrorsIn([this]()
-			{
-				TestFalse(TEXT("IsAssetCheckedOut returns false when refresh fails"),
-					USourceControlToolset::IsAssetCheckedOut(TestAssetPath));
-			});
-			ExpectNoException();
-		});
-
-		It(TEXT("Raises on empty AssetPath"), [this]()
-		{
-			FScopedFakeSourceControl Scoped;
-			ExceptionHandler->CaptureErrorsIn([this]()
-			{
-				TestFalse(TEXT("Returns false on raise"),
-					USourceControlToolset::IsAssetCheckedOut(FString()));
-			});
-			ExpectExceptionContains(TEXT("asset does not exist"));
-		});
-
-		It(TEXT("Raises on a nonexistent asset path"), [this]()
-		{
-			FScopedFakeSourceControl Scoped;
-			ExceptionHandler->CaptureErrorsIn([this]()
-			{
-				TestFalse(TEXT("Returns false on raise"),
-					USourceControlToolset::IsAssetCheckedOut(
-						TEXT("/Game/DoesNotExist/NoSuchAsset")));
+				USourceControlToolset::GetAssetSourceControlState(
+					TEXT("/Game/DoesNotExist/NoSuchAsset"));
 			});
 			ExpectExceptionContains(TEXT("asset does not exist"));
 		});
@@ -495,6 +465,125 @@ void FSourceControlToolsetSpec::Define()
 			TestEqual(TEXT("Second.Action"),      Second.Action,      FString(TEXT("add")));
 			TestTrue(TEXT("Second.Date"),         Second.Date == Older);
 			TestEqual(TEXT("Second.Description"), Second.Description, FString(TEXT("Initial")));
+		});
+	});
+
+	Describe(TEXT("CreateChangelist"), [this]()
+	{
+		// Helper: seed the fake with the test asset in a "checked out by me" state
+		// so it has something pending to move into a new changelist. Returns the
+		// local file path the fake was keyed on (callers can ignore the value).
+		auto SeedCheckedOut = [](FScopedFakeSourceControl& Scoped) -> FString
+		{
+			const FString LocalPath = USourceControlHelpers::PackageFilename(TestAssetPath);
+			FFakeSourceControlStateData Seed;
+			Seed.Filename = LocalPath;
+			Seed.bIsCheckedOut = true;
+			Scoped.GetFake().SetStateFor(LocalPath, MoveTemp(Seed));
+			return LocalPath;
+		};
+
+		It(TEXT("Errors when description is empty"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions description"),
+				Result->Error.Contains(TEXT("description must not be empty")));
+		});
+
+		It(TEXT("Errors when asset list is empty"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({}, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions empty list"),
+				Result->Error.Contains(TEXT("at least one asset path required")));
+		});
+
+		It(TEXT("Errors when source control is unavailable"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bIsEnabled = false;
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions source control"),
+				Result->Error.Contains(TEXT("source control")));
+		});
+
+		It(TEXT("Errors when the provider does not use changelists"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			Scoped.GetFake().bUsesChangelists = false;
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions changelists"),
+				Result->Error.Contains(TEXT("does not use changelists")));
+		});
+
+		It(TEXT("Errors when an asset does not exist"), [this]()
+		{
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist(
+					{ TEXT("/Game/DoesNotExist/NoSuchAsset") }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions missing asset"),
+				Result->Error.Contains(TEXT("asset does not exist")));
+		});
+
+		It(TEXT("Errors when an asset has nothing pending"), [this]()
+		{
+			// Default fake state for the asset is "tracked but not checked out" —
+			// nothing for the provider to reopen into a new changelist.
+			FScopedFakeSourceControl Scoped;
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions nothing pending"),
+				Result->Error.Contains(TEXT("nothing pending")));
+		});
+
+		It(TEXT("Errors when async dispatch fails"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			Scoped.GetFake().bAsyncDispatchFails = true;
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions dispatch"),
+				Result->Error.Contains(TEXT("failed to dispatch")));
+		});
+
+		It(TEXT("Errors when the new-changelist op fails"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			Scoped.GetFake().bAsyncOperationFails = true;
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("desc")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestTrue(TEXT("Error mentions create failure"),
+				Result->Error.Contains(TEXT("failed to create new changelist")));
+		});
+
+		It(TEXT("Returns the new changelist identifier on success"), [this, &SeedCheckedOut]()
+		{
+			FScopedFakeSourceControl Scoped;
+			SeedCheckedOut(Scoped);
+			Scoped.GetFake().NextChangelistIdentifier = TEXT("987654");
+			TStrongObjectPtr<UToolCallAsyncResultString> Result(
+				USourceControlToolset::CreateChangelist({ TestAssetPath }, TEXT("Group these edits")));
+			TestTrue(TEXT("Completed"), Result->bIsComplete);
+			TestEqual(TEXT("No error"), Result->Error, FString());
+			TestEqual(TEXT("Value is the new CL identifier"),
+				Result->Value, FString(TEXT("987654")));
 		});
 	});
 }

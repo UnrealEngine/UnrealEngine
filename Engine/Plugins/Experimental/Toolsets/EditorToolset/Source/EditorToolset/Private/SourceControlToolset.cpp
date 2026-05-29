@@ -98,30 +98,28 @@ namespace
 	}
 }
 
-bool USourceControlToolset::IsAssetCheckedOut(const FString& AssetPath)
+FAssetSourceControlState USourceControlToolset::GetAssetSourceControlState(const FString& AssetPath)
 {
+	FAssetSourceControlState Result;
 	if (!ValidateAssetPath(AssetPath))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Asset does not exist: '%s'"), *AssetPath));
-		return false;
+		return Result;
 	}
 	FSourceControlStatePtr State = FetchAssetState(AssetPath);
-	return State.IsValid() && State->IsCheckedOut();
-}
-
-bool USourceControlToolset::CanEditAsset(const FString& AssetPath)
-{
-	if (!ValidateAssetPath(AssetPath))
+	if (!State.IsValid())
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("Asset does not exist: '%s'"), *AssetPath));
-		return false;
+		// Fail open: SC disabled or refresh failed. Defaults already report the
+		// asset as not tracked and editable, which is what callers expect from
+		// the "treat as local-only" fallback.
+		return Result;
 	}
-	FSourceControlStatePtr State = FetchAssetState(AssetPath);
-	// Fail open: when SC is disabled or status couldn't be fetched, treat the
-	// asset as editable. Matches legacy AssetTools.can_edit_asset behavior.
-	return !State.IsValid() || !State->IsCheckedOutOther();
+	Result.bIsSourceControlled = State->IsSourceControlled();
+	// IsCheckedOutOther fills *Who only when it returns true. When false, the
+	// default-empty CheckedOutBy is left intact.
+	Result.bCanEdit = !State->IsCheckedOutOther(&Result.CheckedOutBy);
+	return Result;
 }
 
 UToolCallAsyncResultString* USourceControlToolset::LoadAssetRevision(
@@ -317,6 +315,145 @@ UToolCallAsyncResultAssetRevisions* USourceControlToolset::ListAssetRevisions(
 		AsyncResult->SetError(FString::Printf(
 			TEXT("ListAssetRevisions: failed to dispatch source control update for %s"),
 			*AssetPath));
+	}
+
+	return AsyncResult;
+}
+
+UToolCallAsyncResultString* USourceControlToolset::CreateChangelist(
+	const TArray<FString>& AssetPaths, const FString& Description)
+{
+	UToolCallAsyncResultString* AsyncResult = NewObject<UToolCallAsyncResultString>();
+
+	if (Description.IsEmpty())
+	{
+		AsyncResult->SetError(TEXT("CreateChangelist: description must not be empty"));
+		return AsyncResult;
+	}
+	if (AssetPaths.Num() == 0)
+	{
+		AsyncResult->SetError(TEXT("CreateChangelist: at least one asset path required"));
+		return AsyncResult;
+	}
+
+	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	if (!Provider.IsEnabled() || !Provider.IsAvailable())
+	{
+		AsyncResult->SetError(TEXT(
+			"CreateChangelist: source control is not enabled or available"));
+		return AsyncResult;
+	}
+	if (!Provider.UsesChangelists())
+	{
+		AsyncResult->SetError(TEXT(
+			"CreateChangelist: the active source-control provider does not use changelists"));
+		return AsyncResult;
+	}
+
+	// Resolve each asset to a local file path and confirm it has something
+	// pending that can be reopened into the new changelist. A clean tracked
+	// file has nothing to move, so reopening it would silently no-op (or fail
+	// provider-side) — surfacing it here gives the caller a clear error.
+	TArray<FString> LocalFiles;
+	LocalFiles.Reserve(AssetPaths.Num());
+	for (const FString& AssetPath : AssetPaths)
+	{
+		if (!ValidateAssetPath(AssetPath))
+		{
+			AsyncResult->SetError(FString::Printf(
+				TEXT("CreateChangelist: asset does not exist: '%s'"), *AssetPath));
+			return AsyncResult;
+		}
+		const FString LocalPath = USourceControlHelpers::PackageFilename(AssetPath);
+		if (LocalPath.IsEmpty())
+		{
+			AsyncResult->SetError(FString::Printf(
+				TEXT("CreateChangelist: cannot resolve content path to file: %s"),
+				*AssetPath));
+			return AsyncResult;
+		}
+		FSourceControlStatePtr State = FetchAssetState(AssetPath);
+		if (!State.IsValid())
+		{
+			AsyncResult->SetError(FString::Printf(
+				TEXT("CreateChangelist: cannot query source-control state for %s"),
+				*AssetPath));
+			return AsyncResult;
+		}
+		if (!State->IsCheckedOut() && !State->IsAdded() && !State->IsDeleted())
+		{
+			AsyncResult->SetError(FString::Printf(
+				TEXT("CreateChangelist: %s has nothing pending to move into a changelist"),
+				*AssetPath));
+			return AsyncResult;
+		}
+		LocalFiles.Add(LocalPath);
+	}
+
+	TStrongObjectPtr<UToolCallAsyncResultString> ResultRef(AsyncResult);
+
+	TSharedRef<FNewChangelist, ESPMode::ThreadSafe> NewOp =
+		ISourceControlOperation::Create<FNewChangelist>();
+	NewOp->SetDescription(FText::FromString(Description));
+
+	// Chain: create the new changelist asynchronously, then in its completion
+	// dispatch a second async op to reopen the files into it. Capturing NewOp
+	// (and ResultRef, LocalFiles) by value keeps them alive across the two
+	// callbacks; the inner lambda re-captures ResultRef so it survives until
+	// the MoveToChangelist completion fires.
+	auto OnNewChangelistComplete = [ResultRef, LocalFiles, NewOp](
+		const FSourceControlOperationRef&, ECommandResult::Type NewOutcome)
+	{
+		if (NewOutcome != ECommandResult::Succeeded)
+		{
+			ResultRef->SetError(TEXT(
+				"CreateChangelist: failed to create new changelist"));
+			return;
+		}
+		FSourceControlChangelistPtr NewCL = NewOp->GetNewChangelist();
+		if (!NewCL.IsValid())
+		{
+			ResultRef->SetError(TEXT(
+				"CreateChangelist: provider did not return a changelist handle"));
+			return;
+		}
+		const FString ChangelistId = NewCL->GetIdentifier();
+
+		TSharedRef<FMoveToChangelist, ESPMode::ThreadSafe> MoveOp =
+			ISourceControlOperation::Create<FMoveToChangelist>();
+		const ECommandResult::Type MoveDispatch =
+			ISourceControlModule::Get().GetProvider().Execute(
+				MoveOp, NewCL, LocalFiles, EConcurrency::Asynchronous,
+				FSourceControlOperationComplete::CreateLambda(
+					[ResultRef, ChangelistId](
+						const FSourceControlOperationRef&, ECommandResult::Type MoveOutcome)
+					{
+						if (MoveOutcome != ECommandResult::Succeeded)
+						{
+							ResultRef->SetError(TEXT(
+								"CreateChangelist: failed to move files into new changelist"));
+							return;
+						}
+						ResultRef->SetValue(ChangelistId);
+					}));
+		if (MoveDispatch != ECommandResult::Succeeded)
+		{
+			// The empty changelist remains on the workspace; the caller can clean
+			// it up in the editor. Cleaning up automatically would require yet
+			// another async op and add no obvious safety.
+			ResultRef->SetError(TEXT(
+				"CreateChangelist: failed to dispatch move-to-changelist operation"));
+		}
+	};
+
+	const ECommandResult::Type Dispatch = Provider.Execute(
+		NewOp, EConcurrency::Asynchronous,
+		FSourceControlOperationComplete::CreateLambda(OnNewChangelistComplete));
+
+	if (Dispatch != ECommandResult::Succeeded)
+	{
+		AsyncResult->SetError(TEXT(
+			"CreateChangelist: failed to dispatch new-changelist operation"));
 	}
 
 	return AsyncResult;

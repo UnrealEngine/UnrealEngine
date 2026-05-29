@@ -67,6 +67,33 @@ public:
 };
 
 /**
+ * Snapshot of an asset's source-control state.
+ */
+USTRUCT(BlueprintType)
+struct FAssetSourceControlState
+{
+	GENERATED_BODY()
+
+	/**
+	 * Whether the asset is tracked by source control. False for local-only files (not
+	 * yet submitted, or outside source-controlled directories).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	bool bIsSourceControlled = false;
+
+	/**
+	 * Whether the asset can be edited and saved. False only when another user holds
+	 * an exclusive lock.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	bool bCanEdit = true;
+
+	/** Name of the user holding the lock when bCanEdit is false. Empty otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "SourceControlToolset")
+	FString CheckedOutBy;
+};
+
+/**
  * Provides source-control operations for assets, like status queries and revision history,
  * and the ability to temporarily load previous revisions of assets.
  */
@@ -77,21 +104,12 @@ class USourceControlToolset : public UToolsetDefinition
 public:
 
 	/**
-	 * Indicates whether the asset at the given path is checked out by the current user.
-	 * @param AssetPath Content path of the asset (e.g. "/Game/Foo/MyAsset").
-	 * @return True if the asset is checked out by the current user, false otherwise.
+	 * Returns the source-control state for an asset
+	 * @param AssetPath Content path of the asset.
+	 * @return The asset's source-control state.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
-	static bool IsAssetCheckedOut(const FString& AssetPath);
-
-	/**
-	 * Indicates whether the asset's package can currently be edited (no other user
-	 * has it checked out or exclusively locked).
-	 * @param AssetPath Content path of the asset (e.g. "/Game/Foo/MyAsset").
-	 * @return False if another user holds it, true otherwise.
-	 */
-	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
-	static bool CanEditAsset(const FString& AssetPath);
+	static FAssetSourceControlState GetAssetSourceControlState(const FString& AssetPath);
 
 	/**
 	 * Loads a historical revision of an asset alongside the currently loaded one
@@ -116,4 +134,16 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
 	static UToolCallAsyncResultAssetRevisions* ListAssetRevisions(
 		const FString& AssetPath);
+
+	/**
+	 * Creates a new pending changelist and moves the specified assets into it.
+	 *
+	 * @param AssetPaths Content paths of assets to move into the new changelist.
+	 * @param Description Description for the changelist.
+	 * @return Provider-specific identifier for the new changelist (e.g. the
+	 *         Perforce changelist number as a string).
+	 */
+	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
+	static UToolCallAsyncResultString* CreateChangelist(
+		const TArray<FString>& AssetPaths, const FString& Description);
 };

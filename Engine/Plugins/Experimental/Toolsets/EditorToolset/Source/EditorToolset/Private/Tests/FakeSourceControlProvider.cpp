@@ -7,6 +7,7 @@
 #include "Features/IModularFeatures.h"
 #include "ISourceControlModule.h"
 #include "Misc/Guid.h"
+#include "SourceControlOperations.h"
 
 namespace UE::EditorToolset::Testing
 {
@@ -140,6 +141,17 @@ namespace UE::EditorToolset::Testing
 			(InConcurrency == EConcurrency::Asynchronous && bAsyncOperationFails)
 			? ECommandResult::Failed
 			: ECommandResult::Succeeded;
+		// Populate FNewChangelist with a fake handle when the op is going to be
+		// reported as successful. Production providers fill this from server state
+		// after the changelist is actually created; the fake just hands back an
+		// FFakeSourceControlChangelist with the test-controlled identifier.
+		if (Outcome == ECommandResult::Succeeded && InOperation->GetName() == FName("NewChangelist"))
+		{
+			TSharedRef<FNewChangelist, ESPMode::ThreadSafe> NewOp =
+				StaticCastSharedRef<FNewChangelist>(InOperation);
+			NewOp->SetNewChangelist(MakeShared<FFakeSourceControlChangelist, ESPMode::ThreadSafe>(
+				NextChangelistIdentifier));
+		}
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, Outcome);
 		return ECommandResult::Succeeded;
 	}
