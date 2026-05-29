@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 
 #if WITH_ENGINE
@@ -53,9 +54,9 @@ class FEngineLoop
 public:
 
 	/** Default constructor. */
-	FEngineLoop();
+	AUTORTFM_DISABLE FEngineLoop();
 
-	virtual ~FEngineLoop() = default;
+	AUTORTFM_DISABLE virtual ~FEngineLoop() = default;
 
 public:
 
@@ -108,22 +109,22 @@ public:
 	 *
 	 * @return The error level; 0 if successful, > 0 if there were errors.
 	 */ 
-	virtual int32 Init() override;
+	AUTORTFM_DISABLE virtual int32 Init() override;
 
 	/** Initialize the timing options from the command line. */ 
 	void InitTime();
 
 	/** Performs shut down. */
-	void Exit();
+	AUTORTFM_DISABLE void Exit();
 
 	/** Whether the engine should operate in an idle mode that uses no CPU or GPU time. */
 	bool ShouldUseIdleMode() const;
 
 	/** Advances the main loop. */
-	virtual void Tick() override;
+	AUTORTFM_DISABLE virtual void Tick() override;
 
 	/** Removes references to any objects pending cleanup by deleting them. */
-	virtual void ClearPendingCleanupObjects() override;
+	AUTORTFM_DISABLE virtual void ClearPendingCleanupObjects() override;
 
 #endif // WITH_ENGINE
 

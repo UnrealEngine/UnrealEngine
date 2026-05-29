@@ -1453,7 +1453,7 @@ bool IsServerDelegateForOSS(FName WorldContextHandle)
 #endif
 
 #if WITH_ENGINE && CSV_PROFILER
-static void UpdateCoreCsvStats_BeginFrame()
+AUTORTFM_DISABLE static void UpdateCoreCsvStats_BeginFrame()
 {
 	if (FCsvProfiler::Get()->IsCapturing())
 	{

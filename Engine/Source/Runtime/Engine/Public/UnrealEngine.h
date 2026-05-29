@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "RenderCommandFence.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -380,7 +381,7 @@ namespace FFrameEndSync
 };
 
 /** Public interface to FEngineLoop so we can call it from editor or editor code */
-class IEngineLoop
+class AUTORTFM_DISABLE IEngineLoop
 {
 public:
 

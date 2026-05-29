@@ -2,6 +2,7 @@
 	
 #include "CoreMinimal.h"
 
+#include "AutoRTFM/Defines.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
 #include "Sanitizer/RaceDetector.h"
@@ -35,7 +36,7 @@ static void ASanErrorCallback(const char* ErrorStr)
 
 DEFINE_LOG_CATEGORY_STATIC(LogLaunchWindows, Log, All);
 
-extern int32 GuardedMain( const TCHAR* CmdLine );
+AUTORTFM_DISABLE extern int32 GuardedMain( const TCHAR* CmdLine );
 extern void LaunchStaticShutdownAfterError();
 
 // http://developer.download.nvidia.com/devzone/devcenter/gamegraphics/files/OptimusRenderingPolicies.pdf
@@ -110,7 +111,7 @@ void SetupWindowsEnvironment( void )
  * The inner exception handler catches crashes/asserts in native C++ code and is the only way to get the correct callstack
  * when running a 64-bit executable. However, XAudio2 doesn't like this and it may result in no sound.
  */
-LAUNCH_API int32 GuardedMainWrapper( const TCHAR* CmdLine )
+AUTORTFM_DISABLE LAUNCH_API int32 GuardedMainWrapper( const TCHAR* CmdLine )
 {
 	int32 ErrorLevel = 0;
 	if ( GEnableInnerException )
@@ -144,7 +145,7 @@ LAUNCH_API int32 GuardedMainWrapper( const TCHAR* CmdLine )
  */
 static FString GSavedCommandLine;
 
-bool ProcessCommandLine()
+AUTORTFM_DISABLE bool ProcessCommandLine()
 {
 	int argc = 0;
 	LPWSTR* argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
@@ -182,7 +183,7 @@ bool ProcessCommandLine()
 	return false;
 }
 
-LAUNCH_API int32 LaunchWindowsStartup( HINSTANCE hInInstance, HINSTANCE hPrevInstance, char*, int32 nCmdShow, const TCHAR* CmdLine )
+AUTORTFM_DISABLE LAUNCH_API int32 LaunchWindowsStartup( HINSTANCE hInInstance, HINSTANCE hPrevInstance, char*, int32 nCmdShow, const TCHAR* CmdLine )
 {
 	TRACE_BOOKMARK(TEXT("WinMain.Enter"));
 #if USING_ADDRESS_SANITISER

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Misc/CommandLine.h"
 #include "Misc/App.h"
@@ -35,7 +36,7 @@ extern "C" int test_main(int argc, char ** argp)
 /** 
  * PreInits the engine loop 
  */
-int32 EnginePreInit( const TCHAR* CmdLine )
+AUTORTFM_DISABLE int32 EnginePreInit( const TCHAR* CmdLine )
 {
 	int32 ErrorLevel = GEngineLoop.PreInit( CmdLine );
 
@@ -45,7 +46,7 @@ int32 EnginePreInit( const TCHAR* CmdLine )
 /** 
  * Inits the engine loop 
  */
-int32 EngineInit()
+AUTORTFM_DISABLE int32 EngineInit()
 {
 	int32 ErrorLevel = GEngineLoop.Init();
 
@@ -55,7 +56,7 @@ int32 EngineInit()
 /** 
  * Ticks the engine loop 
  */
-LAUNCH_API void EngineTick( void )
+AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
 {
 	GEngineLoop.Tick();
 }
@@ -63,7 +64,7 @@ LAUNCH_API void EngineTick( void )
 /**
  * Shuts down the engine
  */
-LAUNCH_API void EngineExit( void )
+AUTORTFM_DISABLE LAUNCH_API void EngineExit( void )
 {
 	// Make sure this is set
 	RequestEngineExit(TEXT("EngineExit() was called"));
@@ -84,7 +85,7 @@ void LaunchStaticShutdownAfterError()
  * Static guarded main function. Rolled into own function so we can have error handling for debug/ release builds depending
  * on whether a debugger is attached or not.
  */
-int32 GuardedMain( const TCHAR* CmdLine )
+AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 {
 	FTrackedActivity::GetEngineActivity().Update(TEXT("Starting"), FTrackedActivity::ELight::Yellow);
 
