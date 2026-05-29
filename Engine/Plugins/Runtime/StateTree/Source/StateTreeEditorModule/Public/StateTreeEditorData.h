@@ -16,6 +16,8 @@ class UStateTreeEditorDataExtension;
 class UStateTreeEditorSchema;
 class UStateTreeSchema;
 
+namespace UE::StateTree::Editor::GraphView{ class UHierarchyGraph; }
+
 namespace UE::StateTree::Editor
 {
 	// Name used to describe container of global items (other items use the path to the container State).  
@@ -535,6 +537,9 @@ public:
 	 */
 	UPROPERTY(DuplicateTransient)
 	TArray<FStateTreeEditorDelegateDispatcherCompiledBinding> CompiledDispatchers;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UE::StateTree::Editor::GraphView::UHierarchyGraph> ViewGraph;
 
 	friend class FStateTreeEditorDataDetails;
 	friend class UE::StateTree::Compiler::Private::FCompilerManagerImpl;

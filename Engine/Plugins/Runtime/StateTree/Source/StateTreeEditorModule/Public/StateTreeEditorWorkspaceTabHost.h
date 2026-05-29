@@ -37,10 +37,11 @@ namespace UE::StateTreeEditor
 		static UE_API const FLazyName SearchTabId;
 		static UE_API const FLazyName StatisticsTabId;
 		static UE_API const FLazyName StateCentricViewTabId;
+		static UE_API const FLazyName GraphViewTabID;
 
 	public:
 		UE_API FWorkspaceTabHost();
-		UE_API virtual ~FWorkspaceTabHost() = default;
+		virtual ~FWorkspaceTabHost() = default;
 
 		UE_API FOnSpawnTab CreateSpawnDelegate(FName TabID);
 		UE_API TConstArrayView<FMinorWorkspaceTabConfig> GetTabConfigs() const;

@@ -21,6 +21,8 @@
 #include "FindTools/SStateTreeFind.h"
 #include "IContentBrowserSingleton.h"
 #include "SStateTreeOutliner.h"
+#include "HierarchyGraphView/StateTreeHierarchyGraph.h"
+#include "HierarchyGraphView/SStateTreeHierarchyGraph.h"
 #include "StateTreeEditingSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Debugger/SStateTreeDebuggerView.h"
@@ -241,6 +243,11 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 	{
 		WeakStateCentricViewTab = SpawnedTab.DockTab;
 		UpdateStateCentricView();
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::GraphViewTabID)
+	{
+		WeakHierarchyTab = SpawnedTab.DockTab;
+		UpdateStateTreeHierarchyGraph();
 	}
 }
 
@@ -513,6 +520,7 @@ void FStateTreeEditorModeToolkit::OnStateTreeChanged()
 {
 	// Update underlying state tree state
 	UpdateStateTreeOutliner();
+	UpdateStateTreeHierarchyGraph();
 	UpdateStateCentricView();
 
 #if WITH_STATETREE_TRACE_DEBUGGER
@@ -711,6 +719,30 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 	if(TSharedPtr<SDockTab> SharedOutlinerTab = WeakOutlinerTab.Pin())
 	{
 		SharedOutlinerTab->SetContent(StateTreeOutliner.ToSharedRef());
+	}
+}
+
+void FStateTreeEditorModeToolkit::UpdateStateTreeHierarchyGraph()
+{
+	using namespace UE::StateTree::Editor::GraphView;
+
+	if (TSharedPtr<SDockTab> SharedTab = WeakHierarchyTab.Pin())
+	{
+		TSharedRef<SWidget> TabContent = SNullWidget::NullWidget;
+		if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
+		{
+			if (UStateTree* StateTree = EditorMode->GetStateTree())
+			{
+				UStateTreeEditorData* EditorData = UStateTreeEditingSubsystem::GetEditorData(StateTree);
+				if (EditorData->ViewGraph == nullptr)
+				{
+					EditorData->ViewGraph = NewObject<UHierarchyGraph>(EditorData, FName(), RF_Transactional);
+				}
+				TabContent = SNew(SHierarchyGraph, EditorData->ViewGraph);
+			}
+		}
+
+		SharedTab->SetContent(TabContent);
 	}
 }
 

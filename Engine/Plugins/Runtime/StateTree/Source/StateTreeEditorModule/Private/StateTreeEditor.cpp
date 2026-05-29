@@ -186,6 +186,7 @@ void FStateTreeEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedP
 				->SetExtensionId(LayoutLeftStackId)
 				->AddTab(AssetDetailsTabId, ETabState::OpenedTab)
 				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::OutlinerTabId.Resolve(), ETabState::ClosedTab)
+				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::GraphViewTabID.Resolve(), ETabState::ClosedTab)
 				->AddTab(UE::StateTreeEditor::FWorkspaceTabHost::StatisticsTabId.Resolve(), ETabState::ClosedTab)
 				->SetForegroundTab(AssetDetailsTabId)
 			)

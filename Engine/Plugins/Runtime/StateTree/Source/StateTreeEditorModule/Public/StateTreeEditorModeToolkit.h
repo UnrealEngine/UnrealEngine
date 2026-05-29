@@ -55,6 +55,7 @@ protected:
 
 	UE_API void UpdateStateTreeOutliner();
 	UE_API void UpdateStateCentricView();
+	UE_API void UpdateStateTreeHierarchyGraph();
 
 	UE_API void HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
 	UE_API void HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
@@ -69,6 +70,9 @@ protected:
 
 	/** State Centric View */
 	TWeakPtr<SDockTab> WeakStateCentricViewTab = nullptr;
+
+	/** Hierarchy Graph */
+	TWeakPtr<SDockTab> WeakHierarchyTab = nullptr;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API void UpdateDebuggerView();

@@ -19,12 +19,14 @@ const FLazyName FWorkspaceTabHost::OutlinerTabId = "StateTreeEditor_StateTreeOut
 const FLazyName FWorkspaceTabHost::SearchTabId = "StateTreeEditor_StateTreeSearch";
 const FLazyName FWorkspaceTabHost::StatisticsTabId = "StateTreeEditor_StateTreeStatistics";
 const FLazyName FWorkspaceTabHost::StateCentricViewTabId = "StateTreeEditor_StateCentricView";
+const FLazyName FWorkspaceTabHost::GraphViewTabID = "StateTreeEditor_StateGraphView";
 
 FWorkspaceTabHost::FWorkspaceTabHost()
 {
 	TabConfigs.Emplace(BindingTabId.Resolve(), LOCTEXT("StateTreeBindingTab", "Bindings"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Link"), UAssetEditorUISubsystem::BottomRightTabID);
 	TabConfigs.Emplace(OutlinerTabId.Resolve(), LOCTEXT("StateTreeOutlinerTab", "Outliner"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"), UAssetEditorUISubsystem::TopLeftTabID);
-	TabConfigs.Emplace(SearchTabId.Resolve(), LOCTEXT("StateTreeSearchTab", "Find"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon"), UAssetEditorUISubsystem::BottomLeftTabID);
+	TabConfigs.Emplace(GraphViewTabID.Resolve(), LOCTEXT("StateTreeHierarchyTab", "Graph View"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"), UAssetEditorUISubsystem::TopLeftTabID);
+	TabConfigs.Emplace(SearchTabId.Resolve(), LOCTEXT("StateTreeSearchTab", "Search"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon"), UAssetEditorUISubsystem::BottomLeftTabID);
 	TabConfigs.Emplace(StatisticsTabId.Resolve(), LOCTEXT("StatisticsTitle", "Statistics"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.ToggleStats"), UAssetEditorUISubsystem::BottomRightTabID);
 #if WITH_STATETREE_TRACE_DEBUGGER
 	TabConfigs.Emplace(DebuggerTabId.Resolve(), LOCTEXT("DebuggerTab", "Debugger"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"), UAssetEditorUISubsystem::BottomRightTabID);
