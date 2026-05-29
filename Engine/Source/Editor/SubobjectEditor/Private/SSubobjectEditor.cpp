@@ -2165,6 +2165,14 @@ FMenuBuilder SSubobjectEditor::CreateMenuBuilder()
 		FUIAction(FExecuteAction::CreateSP(this, &SSubobjectEditor::OnOpenBlueprintEditor, /*bForceCodeEditing=*/ true))
 	);
 
+	EditBlueprintMenuBuilder.AddMenuEntry
+	(
+		LOCTEXT("BrowseToBlueprint", "Browse To Blueprint"),
+		LOCTEXT("BrowseToBlueprint_ToolTip", "Browses to the associated blueprint and selects it in the most recently used Content Browser (summoning one if necessary)"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SSubobjectEditor::OnBrowseToBlueprint))
+	);
+
 	return EditBlueprintMenuBuilder;
 }
 
@@ -3667,6 +3675,19 @@ void SSubobjectEditor::OnOpenBlueprintEditor(bool bForceCodeEditing) const
 		}
 	}
 }
+
+void SSubobjectEditor::OnBrowseToBlueprint() const
+{
+	if (AActor* ActorInstance = Cast<AActor>(GetObjectContext()))
+	{
+		if (UBlueprint* Blueprint = Cast<UBlueprint>(ActorInstance->GetClass()->ClassGeneratedBy))
+		{
+			TArray<UObject*> Assets = { Blueprint };
+			GEditor->SyncBrowserToObjects(Assets);
+		}
+	}
+}
+
 
 ////////////////////////////////////////////////
 // Class filters for creating new components

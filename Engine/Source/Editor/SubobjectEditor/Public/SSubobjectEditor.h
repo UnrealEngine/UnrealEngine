@@ -771,6 +771,9 @@ protected:
 	/** Opens the blueprint editor for the blueprint being viewed by the scseditor */
 	UE_API void OnOpenBlueprintEditor(bool bForceCodeEditing) const;
 
+	/** Browses to the associated blueprint and selects it in the most recently used Content Browser (summoning one if necessary) */
+	UE_API void OnBrowseToBlueprint() const;
+
 	/**
 	 * Spawns a new SWindow giving the user options for creating a new C++ component class.
 	 * The user will be prompted to pick a new subclass name and code will be recompiled
