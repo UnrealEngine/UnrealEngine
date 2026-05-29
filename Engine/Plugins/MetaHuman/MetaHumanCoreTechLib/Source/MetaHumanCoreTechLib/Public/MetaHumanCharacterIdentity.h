@@ -79,10 +79,10 @@ public:
 	UE_API ~FMetaHumanCharacterIdentity();
 
 	UE_DEPRECATED(5.8, "This function is deprecated, use Init function that accepts DNAReader instead.")
-	UE_API bool Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, class UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient);
+	UE_API bool Init(const FString& InMHCDataPath, const FString& InCombinedHeadBodyDNAPath, class UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient);
 
 
-	UE_API bool Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient);
+	UE_API bool Init(const FString& InMHCDataPath, const FString& InCombinedHeadBodyDNAPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient);
 
 	class FState;
 

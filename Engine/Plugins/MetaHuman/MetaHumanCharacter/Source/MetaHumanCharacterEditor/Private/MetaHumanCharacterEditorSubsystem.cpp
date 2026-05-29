@@ -4875,7 +4875,6 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 {
 	FMetaHumanCharacterIdentityModels& IdentityModels = CharacterIdentities.FindOrAdd(InTemplateType);
 
-	const FString BodyModelPath = GetBodyIdentityModelPath();
 	const FString ModelPath = GetFaceIdentityTemplateModelPath(InTemplateType);
 	UDNA* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
 	check(FaceArchetypeDNA);
@@ -4884,14 +4883,26 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 	{
 		const EMetaHumanCharacterOrientation HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
 
+		FString CombinedBodyDNAPath;
+
+		if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
+		{
+			CombinedBodyDNAPath = FMetaHumanCommonDataUtils::GetBodyDNAFilesystemPath();
+		}
+		else
+		{
+			checkNoEntry();
+		}
+
 		IdentityModels.Face = MakeShared<FMetaHumanCharacterIdentity>();
-		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, BodyModelPath, FaceArchetypeDNA->GetDNAReader()->Unwrap(), HeadOrientation);
+		const bool bIsInitialized = IdentityModels.Face->Init(ModelPath, CombinedBodyDNAPath, FaceArchetypeDNA->GetDNAReader()->Unwrap(), HeadOrientation);
 		check(bIsInitialized);
 	}
 
 	if (!IdentityModels.Body.IsValid())
 	{
 		const FString LegacyBodiesPath = GetLegacyBodiesPath();
+		const FString BodyModelPath = GetBodyIdentityModelPath();
 
 		IdentityModels.Body = MakeShared<FMetaHumanCharacterBodyIdentity>();
 		const bool bIsInitialized = IdentityModels.Body->Init(BodyModelPath, LegacyBodiesPath, IdentityModels.Face);

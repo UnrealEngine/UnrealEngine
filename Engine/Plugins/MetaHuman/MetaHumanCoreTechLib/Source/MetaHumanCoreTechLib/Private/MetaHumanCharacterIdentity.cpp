@@ -83,16 +83,16 @@ const coretechlib::titan::api::MetaHumanCreatorAPI* FMetaHumanCharacterIdentity:
 	return Impl->MHCAPI.get();
 }
 
-bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InCombinedHeadBodyDNAPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
 	InDNAAsset->RestoreLegacyUEMHCCompatibility();
 	dna::Reader* BinaryDnaReader = InDNAAsset->GetDNAReader()->Unwrap();
 	
-	return Init(InMHCDataPath, InBodyMHCDataPath, BinaryDnaReader, InDNAAssetOrient);
+	return Init(InMHCDataPath, InCombinedHeadBodyDNAPath, BinaryDnaReader, InDNAAssetOrient);
 }
 
-bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient)
+bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InCombinedHeadBodyDNAPath, TNotNull<dna::Reader*> InDNAReader, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
 #if WITH_EDITORONLY_DATA // can only use InDNAAsset->GetGeometryReader() in editor
@@ -101,17 +101,15 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FStri
 	// define which conversion is needed to render properly in UE
 	Impl->InputDatabaseOrient = InDNAAssetOrient;
 
-	Impl->InternalDnaReader = InDNAReader;	
+	Impl->InternalDnaReader = InDNAReader;
 
-	// Load combined head and body dna
-	const FString CombinedDnaPath = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
 	TArray<uint8> DNADataAsBuffer;
-	if (!FFileHelper::LoadFileToArray(DNADataAsBuffer, *CombinedDnaPath))
+	if (!FFileHelper::LoadFileToArray(DNADataAsBuffer, *InCombinedHeadBodyDNAPath))
 	{
 		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "failed to load the combined DNA data");
 		return false;
-		
 	}
+
 	TSharedPtr<IDNAReader> CombinedDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::Geometry);
 
 	int MaxThreads = -1;
