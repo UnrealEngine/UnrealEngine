@@ -1581,6 +1581,11 @@ void FPhysScene_Chaos::RegisterForReplicationCache(UPrimitiveComponent* RootComp
 
 void FPhysScene_Chaos::CreatePhysicsReplicationQuantization()
 {
+	if (!UE::PhysicsReplicationQuantization::IsEnabled())
+	{
+		return;
+	}
+
 	if (!PhysicsReplicationQuantization)
 	{
 		PhysicsReplicationQuantization = MakeUnique<FPhysicsReplicationQuantization>(this);

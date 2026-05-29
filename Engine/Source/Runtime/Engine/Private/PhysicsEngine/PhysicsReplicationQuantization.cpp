@@ -415,7 +415,13 @@ void FPhysicsReplicationQuantization::UnregisterHandle(Chaos::FConstPhysicsObjec
 }
 
 
+
 // Component lifecycle helper (GT)
+
+bool UE::PhysicsReplicationQuantization::IsEnabled()
+{
+	return PhysicsReplicationQuantizationCVars::bEnabled;
+}
 
 void UE::PhysicsReplicationQuantization::NotifyComponentPhysicsState(UPrimitiveComponent* Self, bool bRegister)
 {

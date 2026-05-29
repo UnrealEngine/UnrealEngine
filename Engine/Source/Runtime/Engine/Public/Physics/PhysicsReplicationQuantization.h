@@ -141,6 +141,9 @@ private:
 
 namespace UE::PhysicsReplicationQuantization
 {
+	/** Whether physics replication quantization is enabled (np2.Quantization.Enabled CVar) */
+	ENGINE_API bool IsEnabled();
+
 	/** Component lifecycle helper called from primitive component physics state create
 	 *  and destroy paths. Self must be the actor's root primitive component */
 	ENGINE_API void NotifyComponentPhysicsState(UPrimitiveComponent* Self, bool bRegister);
