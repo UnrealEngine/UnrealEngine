@@ -22,6 +22,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemImpl.h"
+#include "NiagaraDataInterfaceSkeletalMesh.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraLightRendererProperties.h"
@@ -35,6 +36,18 @@ DEFINE_LOG_CATEGORY_STATIC(LogNiagaraSystemAuditCommandlet, Log, All);
 
 namespace NiagaraSystemAuditCommandletLocal
 {
+	// Looks for specific, known-problematic hard references held by a data interface and appends any it finds to OutReferences.
+	void FindDataInterfaceHardReferences(UNiagaraDataInterface* DataInterface, TArray<FString>& OutReferences)
+	{
+		if (const UNiagaraDataInterfaceSkeletalMesh* SkeletalMeshDI = Cast<UNiagaraDataInterfaceSkeletalMesh>(DataInterface))
+		{
+			if (SkeletalMeshDI->DefaultMesh != nullptr)
+			{
+				OutReferences.Add(FString::Printf(TEXT("%s.DefaultMesh=%s"), *SkeletalMeshDI->GetClass()->GetName(), *SkeletalMeshDI->DefaultMesh->GetPathName()));
+			}
+		}
+	}
+
 	void RunValidation(FArchive* Output, UNiagaraSystem* NiagaraSystem)
 	{
 		NiagaraSystem->WaitForCompilationComplete();
@@ -155,6 +168,10 @@ int32 UNiagaraSystemAuditCommandlet::Main(const FString& Params)
 			bCaptureDataInterfaceUsage = FParse::Param(*Params, TEXT("CaptureDataInterfaceUsage"));
 		}
 	}
+
+	// Find data interfaces holding hard references that are commonly misconfigured (e.g. a Skeletal Mesh DI with a Default Mesh set)
+	// Example: -run=NiagaraSystemAuditCommandlet -FindDataInterfaceHardReferences
+	bFindDataInterfaceHardReferences = FParse::Param(*Params, TEXT("FindDataInterfaceHardReferences"));
 
 	// Validation enabled?
 	bool bRunValidation = false;
@@ -294,8 +311,14 @@ bool UNiagaraSystemAuditCommandlet::ProcessNiagaraSystems()
 		// Iterate over all data interfaces used by the system / emitters
 		TSet<FName> SystemDataInterfacesWihPrereqs;
 		TSet<FName> SystemUserDataInterfaces;
+		TArray<FString> SystemDataInterfaceHardReferences;
 		for (UNiagaraDataInterface* DataInterface : GetDataInterfaces(NiagaraSystem))
 		{
+			if (bFindDataInterfaceHardReferences)
+			{
+				FindDataInterfaceHardReferences(DataInterface, SystemDataInterfaceHardReferences);
+			}
+
 			if (bCaptureDataInterfaceUsage)
 			{
 				const FName DIClassName = DataInterface->GetClass()->GetFName();
@@ -544,6 +567,11 @@ bool UNiagaraSystemAuditCommandlet::ProcessNiagaraSystems()
 			NiagaraSystemsWithDataInterfaceToFind.Add(FString::Printf(TEXT("%s,%s"), *NiagaraSystem->GetPathName(), *DataInterfaceNames));
 		}
 
+		if (SystemDataInterfaceHardReferences.Num() > 0)
+		{
+			NiagaraSystemsWithDataInterfaceHardReferences.Add(FString::Printf(TEXT("%s,%s"), *NiagaraSystem->GetPathName(), *FString::Join(SystemDataInterfaceHardReferences, TEXT(" "))));
+		}
+
 		// Run validation last as it will potentially modify the asset
 		if (NiagaraValidationIssues.IsValid())
 		{
@@ -585,6 +613,10 @@ void UNiagaraSystemAuditCommandlet::DumpResults()
 	if (DataInterfacesToFind.Num() > 0)
 	{
 		DumpSimpleSet(NiagaraSystemsWithDataInterfaceToFind, TEXT("NiagaraSystemsWithDataInterfaceToFind"), TEXT("Name,DataInterface"));
+	}
+	if (bFindDataInterfaceHardReferences)
+	{
+		DumpSimpleSet(NiagaraSystemsWithDataInterfaceHardReferences, TEXT("NiagaraSystemsWithDataInterfaceHardReferences"), TEXT("Name,DataInterface Hard References"));
 	}
 	if (NiagaraSystemsWithGPUEmitters.Num() > 0)
 	{

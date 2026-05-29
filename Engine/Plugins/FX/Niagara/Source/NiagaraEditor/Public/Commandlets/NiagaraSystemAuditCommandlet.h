@@ -26,6 +26,8 @@ class UNiagaraSystemAuditCommandlet : public UCommandlet
 	TSet<FString> NiagaraSystemsWithDynamicBounds;
 	/** All Niagara systems that contain the requested data interface */
 	TSet<FString> NiagaraSystemsWithDataInterfaceToFind;
+	/** All Niagara systems whose data interfaces hold hard references to assets (e.g. a Skeletal Mesh DI with the Default Mesh set) */
+	TSet<FString> NiagaraSystemsWithDataInterfaceHardReferences;
 	/** All Niagara Systems & Emitters with simulation stages enabled*/
 	TSet<FString> NiagaraSystemsWithSimulationStages;
 	/** All Niagara systems with compression enabled */
@@ -45,6 +47,9 @@ class UNiagaraSystemAuditCommandlet : public UCommandlet
 	bool bCaptureDataInterfaceUsage = false;
 	TSet<FName> NiagaraDataInterfaceUsageToCapture;
 	TMap<FName, FDataInterfaceUsage>  NiagaraDataInterfaceUsage;
+
+	/** When set, audit data interfaces for hard references to assets that are often misconfigured (e.g. a Skeletal Mesh DI with the Default Mesh set) */
+	bool bFindDataInterfaceHardReferences = false;
 
 	/** Detailed renderer information. */
 	bool bRendererDetailed = false;
