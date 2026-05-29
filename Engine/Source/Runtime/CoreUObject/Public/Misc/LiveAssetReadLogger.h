@@ -32,7 +32,7 @@ class UPackage;
  *                            force-enable on this client. Intended for testing/QA.
  *
  * CVars (registered unconditionally):
- *   LiveAssetReadLogger.Enabled           -- master kill switch; 0 (default) disables, 1 enables.
+ *   LiveAssetReadLogger.Enabled           -- Main feature switch; 0 (default) disables, 1 enables.
  *                                            Honored at Initialize() AND on every request/drain,
  *                                            so a hotfix-flipped Enabled=0 stops in-flight sampling.
  *   LiveAssetReadLogger.DistributionSize  -- inverse client-selection probability (1-in-N)

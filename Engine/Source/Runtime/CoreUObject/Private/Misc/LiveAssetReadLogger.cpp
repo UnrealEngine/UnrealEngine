@@ -12,7 +12,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveAssetReadLogger, Log, All);
 
-// Master kill switch. Defaults to disabled so the feature is opt-in via hotfix. When 0, the
+// Main feature switch. Defaults to disabled so the feature is opt-in via hotfix. When 0, the
 // service is fully inert: Initialize() skips the selection roll, OnPackageLoaded() and
 // DrainLiveSamples() early-out, and any pending samples are discarded without analytics emit.
 // -ForceLiveAssetReadLog bypasses this gate for QA/testing.
@@ -20,7 +20,7 @@ static int32 GLiveAssetReadLoggerEnabled = 0;
 static FAutoConsoleVariableRef CVarLiveAssetReadLoggerEnabled(
 	TEXT("LiveAssetReadLogger.Enabled"),
 	GLiveAssetReadLoggerEnabled,
-	TEXT("Master kill switch for live asset-read sampling. 0 (default) fully disables the service: "
+	TEXT("Main feature switch for live asset-read sampling. 0 (default) fully disables the service: "
 	     "the selection roll is skipped at Initialize(), in-flight sampling is gated off at request "
 	     "time, and any pending samples are discarded at drain time without emitting events. 1 "
 	     "enables the service. The -ForceLiveAssetReadLog command-line flag bypasses this gate for "
