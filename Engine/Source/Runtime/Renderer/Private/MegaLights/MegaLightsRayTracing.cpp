@@ -276,6 +276,13 @@ static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesHair(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesCompact(
+	TEXT("r.MegaLights.ScreenTraces.Compact"),
+	true,
+	TEXT("Whether to compact for screen traces so all threads do useful work."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesHairBias(
 	TEXT("r.MegaLights.ScreenTraces.Hair.Bias"),
 	1.0f,
@@ -474,6 +481,11 @@ namespace MegaLights
 		return false;
 	}
 
+	bool UseCompactedScreenTraces(bool bTraceStats)
+	{
+		return bTraceStats || CVarMegaLightsScreenTracesCompact.GetValueOnRenderThread();
+	}
+
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily)
 	{
 		if (!IsEnabled(ViewFamily))
@@ -549,10 +561,11 @@ namespace MegaLights
 
 	enum class ECompactedTraceIndirectArgs
 	{
-		NumTracesDiv64 = 0 * sizeof(FRHIDispatchIndirectParameters),
-		NumTracesDiv32 = 1 * sizeof(FRHIDispatchIndirectParameters),
-		NumTraces = 2 * sizeof(FRHIDispatchIndirectParameters),
-		MAX = 3
+		NumTracesDiv128 = 0 * sizeof(FRHIDispatchIndirectParameters),
+		NumTracesDiv64 = 1 * sizeof(FRHIDispatchIndirectParameters),
+		NumTracesDiv32 = 2 * sizeof(FRHIDispatchIndirectParameters),
+		NumTraces = 3 * sizeof(FRHIDispatchIndirectParameters),
+		MAX = 4
 	};
 
 	FCompactedTraceParameters CompactMegaLightsTraces(
@@ -1145,21 +1158,83 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, RelativeDepthThicknessForFirstPerson)
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
 		SHADER_PARAMETER(uint32, UseRayTracingRepresentationBit)
+		SHADER_PARAMETER(uint32, UseHairScreenTraces)
+		SHADER_PARAMETER(uint32, UseFirstPersonScreenTraces)
 		SHADER_PARAMETER(FVector4f, FirstPersonWorldSpaceRepresentationBounds)
 		SHADER_PARAMETER(float, FirstPersonMinimumHitDistanceOnScreenTraceMiss)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static int32 GetGroupSize()
+	class FScreenTraceQuality : SHADER_PERMUTATION_INT("SCREEN_TRACE_QUALITY", 2);
+	class FUseCompactedTraces : SHADER_PERMUTATION_BOOL("USE_COMPACTED_TRACES");
+	class FFastClear : SHADER_PERMUTATION_BOOL("FAST_CLEAR");
+	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FScreenTraceQuality, FUseCompactedTraces, FFastClear, FDebugMode>;
+
+	static FIntPoint GetGroupSize(const FPermutationDomain& PermutationVector, EShaderPlatform ShaderPlatform)
 	{
-		return 64;
+		const bool bUseCompactedTraces = PermutationVector.Get<FUseCompactedTraces>();
+		const int32 ThreadGroupSizeMode = FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform);
+
+		if (bUseCompactedTraces)
+		{
+			switch (ThreadGroupSizeMode)
+			{
+			case 1:
+				return FIntPoint(128, 1);
+			case 0:
+			default:
+				return FIntPoint(64, 1);
+			}
+		}
+		else
+		{
+			switch (ThreadGroupSizeMode)
+			{
+			case 1:
+				return FIntPoint(16, 8);
+			case 0:
+			default:
+				return FIntPoint(8, 8);
+			}
+		}
 	}
 
-	class FScreenTraceQuality : SHADER_PERMUTATION_INT("SCREEN_TRACE_QUALITY", 2);
-	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FScreenTraceQuality, FDebugMode>;
+	static int32 GetIndirectArgsOffset(const FPermutationDomain& PermutationVector, EShaderPlatform ShaderPlatform)
+	{
+		const FIntPoint GroupSize = GetGroupSize(PermutationVector, ShaderPlatform);
+		check(GroupSize.Y == 1);
+
+		switch (GroupSize.X)
+		{
+		case 128:
+			return (int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv128;
+		case 64:
+			return (int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64;
+		default:
+			checkNoEntry();
+			return (int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64;
+		}
+	}
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FUseCompactedTraces>())
+		{
+			PermutationVector.Set<FFastClear>(false);
+		}
+
+		return PermutationVector;
+	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -1167,8 +1242,13 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+		
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const FIntPoint GroupSize = GetGroupSize(PermutationVector, Parameters.Platform);
+
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1941,24 +2021,29 @@ void MegaLights::RayTraceLightSamples(
 
 	if (MegaLights::UseScreenTraces(View.Family->EngineShowFlags, InputType))
 	{
-		FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
-			View,
-			GraphBuilder,
-			SampleBufferSize,
-			LightSampleRays,
-			MegaLightsParameters,
-			InputType,
-			/*bCompactForScreenSpaceTraces*/ true,
-			ComputePassFlags);
+		const bool bUseCompactedTraces = MegaLights::UseCompactedScreenTraces(bTraceStats);
+		FScreenSpaceRayTraceLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceRayTraceLightSamplesCS::FParameters>();
 
-		TraceStats.Screen = CompactedTraceParameters.IndirectArgs;
+		if (bUseCompactedTraces)
+		{
+			FCompactedTraceParameters CompactedTraceParameters = MegaLights::CompactMegaLightsTraces(
+				View,
+				GraphBuilder,
+				SampleBufferSize,
+				LightSampleRays,
+				MegaLightsParameters,
+				InputType,
+				/*bCompactForScreenSpaceTraces*/ true,
+				ComputePassFlags);
+
+			PassParameters->CompactedTraceParameters = CompactedTraceParameters;
+			TraceStats.Screen = CompactedTraceParameters.IndirectArgs;
+		}
 
 		const float RelativeDepthThickness = CVarMegaLightsScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 		const float RelativeDepthThicknessNoFallback = CVarMegaLightsScreenTracesRelativeDepthThicknessWhenNoFallback.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 		const float RelativeDepthThicknessForFirstPerson = CVarMegaLightsScreenTracesFirstPersonRelativeDepthThickness.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 
-		FScreenSpaceRayTraceLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceRayTraceLightSamplesCS::FParameters>();
-		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
 		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
@@ -1972,7 +2057,8 @@ void MegaLights::RayTraceLightSamples(
 		PassParameters->RelativeDepthThicknessForFirstPerson = RelativeDepthThicknessForFirstPerson;
 		PassParameters->MinimumTracingThreadOccupancy = CVarMegaLightsScreenTracesMinimumOccupancy.GetValueOnRenderThread();
 		PassParameters->UseRayTracingRepresentationBit = IsUsingRayTracingRepresentationBit() ? 1 : 0;
-
+		PassParameters->UseHairScreenTraces = UseHairScreenTraces(View.Family->EngineShowFlags, InputType) ? 1 : 0;
+		PassParameters->UseFirstPersonScreenTraces = UseFirstPersonScreenTraces(View.Family->EngineShowFlags, InputType) ? 1 : 0;
 		PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f::Zero();
 		PassParameters->FirstPersonMinimumHitDistanceOnScreenTraceMiss = FMath::Max(CVarMegaLightsScreenTracesFirstPersonMinimumHitDistance.GetValueOnRenderThread(), UE_SMALL_NUMBER);
 		// If there are relevant primitives in the scene, the bounds will not be zero sized, in which case they are valid.
@@ -1985,17 +2071,35 @@ void MegaLights::RayTraceLightSamples(
 
 		FScreenSpaceRayTraceLightSamplesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FScreenTraceQuality>(ScreenTraceQuality);
+		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FUseCompactedTraces>(bUseCompactedTraces);
+		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FFastClear>(MegaLights::UseFastClear(InputType));
 		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FDebugMode>(bDebug);
+		PermutationVector = FScreenSpaceRayTraceLightSamplesCS::RemapPermutation(PermutationVector);
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenSpaceRayTraceLightSamplesCS>(PermutationVector);
 
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("ScreenSpaceRayTraceLightSamples Quality:%d", ScreenTraceQuality),
-			ComputePassFlags,
-			ComputeShader,
-			PassParameters,
-			CompactedTraceParameters.IndirectArgs,
-			(int32)MegaLights::ECompactedTraceIndirectArgs::NumTracesDiv64);
+		if (bUseCompactedTraces)
+		{
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("ScreenSpaceRayTraceLightSamples Quality:%d Compact:1", ScreenTraceQuality),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				PassParameters->CompactedTraceParameters.IndirectArgs,
+				FScreenSpaceRayTraceLightSamplesCS::GetIndirectArgsOffset(PermutationVector, View.GetShaderPlatform()));
+		}
+		else
+		{
+			const FIntPoint GroupSize = FScreenSpaceRayTraceLightSamplesCS::GetGroupSize(PermutationVector, View.GetShaderPlatform());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("ScreenSpaceRayTraceLightSamples Quality:%d Compact:0", ScreenTraceQuality),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(MegaLightsParameters.SampleViewSize, GroupSize));
+		}
 	}
 
 	const bool bHairVoxelTraces = UseHairVoxelTraces(View) && InputType != EMegaLightsInput::HairStrands;

@@ -33,21 +33,51 @@ void InitCompactedTraceTexelIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchT
 {
 	if (all(DispatchThreadId == 0))
 	{
-		// NumTracesDiv64
-		uint NumGroups = (CompactedTraceTexelAllocator[0] + 63) / 64;
+		// NumTracesDiv128
+		uint NumGroups = DivideAndRoundUp(CompactedTraceTexelAllocator[0], 128);
 		WriteDispatchIndirectArgs(RWIndirectArgs, 0, NumGroups, 1, 1);
 
-		// NumTracesDiv32
-		NumGroups = (CompactedTraceTexelAllocator[0] + 31) / 32;
+		// NumTracesDiv64
+		NumGroups = DivideAndRoundUp(CompactedTraceTexelAllocator[0], 64);
 		WriteDispatchIndirectArgs(RWIndirectArgs, 1, NumGroups, 1, 1);
+
+		// NumTracesDiv32
+		NumGroups = DivideAndRoundUp(CompactedTraceTexelAllocator[0], 32);
+		WriteDispatchIndirectArgs(RWIndirectArgs, 2, NumGroups, 1, 1);
 
 		// NumTraces
 		NumGroups = CompactedTraceTexelAllocator[0];
-		WriteDispatchIndirectArgs(RWIndirectArgs, 2, NumGroups, 1, 1);
+		WriteDispatchIndirectArgs(RWIndirectArgs, 3, NumGroups, 1, 1);
 	}
 }
 
 #endif
+
+uint UseFirstPersonScreenTraces;
+uint UseHairScreenTraces;
+
+bool ShouldTraceScreen(FLightSampleRay LightSampleRay)
+{
+	bool bAcceptTrace = !LightSampleRay.bCompleted;
+
+	if (UseFirstPersonScreenTraces == 0 && LightSampleRay.bIsFirstPerson)
+	{
+		bAcceptTrace = false;
+	}
+
+	if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
+	{
+		bAcceptTrace = false;
+	}
+
+	// Don't trace screen space ray if we want to find how much light enters from the other side of the surface
+	if (LightSampleRay.IsTwoSided() || LightSampleRay.IsTransmission())
+	{
+		bAcceptTrace = false;
+	}
+
+	return bAcceptTrace;
+}
 
 uint2 SampleViewMin;
 uint2 SampleViewSize;
@@ -72,8 +102,6 @@ RWBuffer<uint> RWCompactedTraceTexelAllocator;
 #ifdef CompactLightSampleTracesCS
 
 uint CompactForScreenSpaceTraces;
-uint UseFirstPersonScreenTraces;
-uint UseHairScreenTraces;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
 
@@ -126,21 +154,7 @@ void CompactLightSampleTracesCS(
 			bool bAcceptTrace = !LightSampleRay.bCompleted;
 			if (CompactForScreenSpaceTraces != 0)
 			{
-				if (UseFirstPersonScreenTraces == 0 && LightSampleRay.bIsFirstPerson)
-				{
-					bAcceptTrace = false;
-				}
-
-				if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
-				{
-					bAcceptTrace = false;
-				}
-
-				// Don't trace screen space ray if we want to find how much light enters from the other side of the surface
-				if (LightSampleRay.IsTwoSided() || LightSampleRay.IsTransmission())
-				{
-					bAcceptTrace = false;
-				}
+				bAcceptTrace = ShouldTraceScreen(LightSampleRay);
 			}
 
 			if (bAcceptTrace)
@@ -234,18 +248,44 @@ bool HasRaytracingRepresentation(uint SceneLightingChannelsMask)
 	return (SceneLightingChannelsMask & (1 << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT)) != 0;
 }
 
-[numthreads(THREADGROUP_SIZE, 1, 1)]
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void ScreenSpaceRayTraceLightSamplesCS(
 	uint3 GroupId : SV_GroupID,
 	uint3 GroupThreadId : SV_GroupThreadID,
 	uint3 DispatchThreadId : SV_DispatchThreadID)
 {
+#if USE_COMPACTED_TRACES
 	uint TraceTexelIndex = DispatchThreadId.x;
 	if (TraceTexelIndex < CompactedTraceTexelAllocator[0])
 	{
 		uint2 SampleCoord = UnpackTraceTexel(CompactedTraceTexelData[TraceTexelIndex]);
-		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
+#else
+	if (all(DispatchThreadId.xy < SampleViewSize))
+	{
+		uint2 SampleCoord = SampleViewMin + DispatchThreadId.xy;
+#endif
+		FLightSampleRay LightSampleRay = UnpackLightSampleRay(RWLightSampleRays[SampleCoord]);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
+
+	#if !USE_COMPACTED_TRACES
+		#if FAST_CLEAR
+		{
+			uint2 TileCoord = DownsampledScreenCoord * GetDownsampleFactor() / TILE_SIZE;
+
+			if (IsFastClearTile(MegaLightsTileBitmask[TileCoord]))
+			{
+				return;
+			}
+		}
+		#endif
+
+		if (!ShouldTraceScreen(LightSampleRay))
+		{
+			return;
+		}
+	#endif
+
+		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 
 		FDebugContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.9));
 
@@ -255,7 +295,6 @@ void ScreenSpaceRayTraceLightSamplesCS(
 		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 
 		FLightSample LightSample = UnpackLightSample(RWLightSamples[SampleCoord]);
-		FLightSampleRay LightSampleRay = UnpackLightSampleRay(RWLightSampleRays[SampleCoord]);
 		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
 
 		#if !HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH
