@@ -135,7 +135,6 @@ private:
 	TWeakPtr<SWidget> TargetWidget;
 
 	TArray<FSoftObjectPath> WidgetClassesToIgnore;
-	TArray<TWeakPtr<SWidget>> CachedWidgetsToIgnore;
 };
 
 #undef UE_API

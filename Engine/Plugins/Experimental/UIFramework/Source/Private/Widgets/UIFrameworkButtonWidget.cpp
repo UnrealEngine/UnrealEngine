@@ -4,6 +4,7 @@
 
 #include "SUIFrameworkButtonWidget.h"
 
+#include "Algo/FindLast.h"
 #include "CommonActivatableWidget.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
@@ -456,7 +457,7 @@ void UUIFrameworkButtonWidget::HandleEnhancedInputTriggered(const FInputActionVa
 
 FUIFTouchInputPreProcessor::FUIFTouchInputPreProcessor()
 {
-	WidgetClassesToIgnore.Reserve(3);
+	WidgetClassesToIgnore.Reserve(4);
 
 	WidgetClassesToIgnore.Add(FSoftObjectPath(
 		TEXT("/Game/Athena/HUD/Bacchus/FortInWorldInteractionLayer.FortInWorldInteractionLayer_C")));
@@ -464,6 +465,8 @@ FUIFTouchInputPreProcessor::FUIFTouchInputPreProcessor()
 		TEXT("/Game/Athena/HUD/Bacchus/BacchusInteractionLayer.BacchusInteractionLayer_C")));
 	WidgetClassesToIgnore.Add(FSoftObjectPath(
 		TEXT("/FortniteCoreUI/HUD/Bacchus/AthenaTouchControlRegion.AthenaTouchControlRegion_C")));
+	WidgetClassesToIgnore.Add(FSoftObjectPath(
+		TEXT("/Game/Athena/HUD/Bacchus/WBP_TouchMoveStickCanvas.WBP_TouchMoveStickCanvas_C")));
 }
 
 bool FUIFTouchInputPreProcessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
@@ -522,56 +525,70 @@ bool FUIFTouchInputPreProcessor::IsInputHittingWidget(FSlateApplication& SlateAp
 		return true;
 	}
 
-	// Validate cached widgets, they should exist the whole game but just in case
-	bool bInvalidCache = false;
-	for (const TWeakPtr<SWidget>& Weak : CachedWidgetsToIgnore)
-	{
-		if (!Weak.IsValid())
-		{
-			bInvalidCache = true;
-			break;
-		}
-	}
-
-	if (bInvalidCache || CachedWidgetsToIgnore.IsEmpty())
-	{
-		CachedWidgetsToIgnore.Reset();
-
-		// The interaction layers are the top ones so we start from the top
-		for (int32 i = TopWidgetPath.Widgets.Num() - 1; i >= 0; i--)
-		{
-			TSharedRef<SWidget> Widget = TopWidgetPath.Widgets[i].Widget;
-			if (Widget->GetWidgetClass().GetWidgetType() == SObjectWidget::StaticWidgetClass().GetWidgetType())
-			{
-				const TSharedRef<SObjectWidget> ObjectWidget = StaticCastSharedRef<SObjectWidget>(Widget);
-				if (const UUserWidget* UMGWidget = ObjectWidget->GetWidgetObject(); IsValid(UMGWidget))
-				{
-					if (WidgetClassesToIgnore.Contains(FSoftObjectPath(UMGWidget->GetClass())))
-					{
-						CachedWidgetsToIgnore.Add(Widget.ToWeakPtr());
-						if (CachedWidgetsToIgnore.Num() >= WidgetClassesToIgnore.Num())
-							break;
-					}
-				}
-			}
-		}
-	}
-
 	// Get HittestGrid to do our custom test ignoring the bacchus layers
 	FHittestGrid& Grid = TopWidgetPath.GetWindow()->GetHittestGrid();
 
-	for (TWeakPtr<SWidget>& Widget : CachedWidgetsToIgnore)
+	// Helper function to remove since WidgetClassesToIgnore could have hittable children (SImage, STutorialHighlight, etc)
+	TFunction<void(SWidget*)> RemoveFromHittestGrid = [&Grid, &RemoveFromHittestGrid](SWidget* InWidget)
 	{
-		if (TSharedPtr<SWidget> WidgetPtr = Widget.Pin())
+		if (!InWidget)
 		{
-			Grid.RemoveWidget(WidgetPtr.Get());
+			return;
+		}
+		Grid.RemoveWidget(InWidget);
+		FChildren* Children = InWidget->GetAllChildren();
+		if (Children)
+		{
+			const int32 NumChildren = Children->Num();
+			for (int32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+			{
+				RemoveFromHittestGrid(&Children->GetChildAt(ChildIndex).Get());
+			}
+		}
+	};
+
+	TArray<TWeakPtr<SWidget>> AllRemovedRoots;
+	bool bButtonHit = false;
+	SWidget* NextIgnoredHit = nullptr;
+	do
+	{
+		// Calculate the HitPath without the interaction layers
+		TArray<FWidgetAndPointer> HitPath = Grid.GetBubblePath(TouchPosition, 0.0f, false);
+
+		// Try to find the Widget in this path, if it is in this path then a child (or the widget itself) got the input
+		bButtonHit = Algo::FindLastByPredicate(HitPath, [&](const FWidgetAndPointer& Entry) { return Entry.Widget == PinnedTargetWidget; }) != nullptr;
+		if (bButtonHit)
+		{
+			break;
+		}
+
+		// Find the leaf-most SObjectWidget whose UMG class is in the ignore list.
+		NextIgnoredHit = nullptr;
+		FWidgetAndPointer* Found = Algo::FindLastByPredicate(HitPath, [this](const FWidgetAndPointer& Entry)
+			{
+				TSharedRef<SWidget> Widget = Entry.Widget;
+				if (Widget->GetWidgetClass().GetWidgetType() != SObjectWidget::StaticWidgetClass().GetWidgetType())
+				{
+					return false;
+				}
+				const TSharedRef<SObjectWidget> ObjectWidget = StaticCastSharedRef<SObjectWidget>(Widget);
+				const UUserWidget* UMGWidget = ObjectWidget->GetWidgetObject();
+				return IsValid(UMGWidget) && WidgetClassesToIgnore.Contains(FSoftObjectPath(UMGWidget->GetClass()));
+			});
+		if (Found)
+		{
+			NextIgnoredHit = &Found->Widget.Get();
+		}
+
+		if (NextIgnoredHit)
+		{
+			RemoveFromHittestGrid(NextIgnoredHit);
+			AllRemovedRoots.Add(NextIgnoredHit->AsShared().ToWeakPtr());
 		}
 	}
+	while (NextIgnoredHit);
 
-	// Calculate the HitPath without the interaction layers
-	TArray<FWidgetAndPointer> HitPath = Grid.GetBubblePath(TouchPosition, 0.0f, false);
-
-	for (TWeakPtr<SWidget>& Widget : CachedWidgetsToIgnore)
+	for (TWeakPtr<SWidget>& Widget : AllRemovedRoots)
 	{
 		if (TSharedPtr<SWidget> WidgetPtr = Widget.Pin())
 		{
@@ -579,17 +596,5 @@ bool FUIFTouchInputPreProcessor::IsInputHittingWidget(FSlateApplication& SlateAp
 		}
 	}
 
-	// Try to find the Widget in this path, if it is in this path then a child (or the widget itself) got the input
-	for (int32 i = HitPath.Num() - 1; i >= 0; i--)
-	{
-		TSharedRef<SWidget> Widget = HitPath[i].Widget;
-
-		if (Widget == PinnedTargetWidget)
-		{
-			return true;
-		}
-	}
-
-	// If we don't find the widget in the path then something else got the hit
-	return false;
+	return bButtonHit;
 }
