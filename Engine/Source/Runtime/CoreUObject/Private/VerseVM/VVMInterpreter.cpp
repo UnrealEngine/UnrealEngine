@@ -3546,14 +3546,9 @@ class AUTORTFM_DISABLE FInterpreter
 		VClass& ArchetypeClass = ArchetypeClassValue.StaticCast<VClass>();
 
 		VValue FunctionWithSelf;
-		int32 BaseIndex{0};
-		VClass::WalkArchetypeFields(Context,
-			Archetype,
-			ArchetypeClass,
-			Archetype.NextArchetype.Get(Context).DynamicCast<Verse::VArchetype>(),
-			BaseIndex,
-			{},
-			[&](VArchetype::VEntry& Entry, int32, VClass& Class) {
+		VArchetype* NextArchetype = Archetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
+		VClass::WalkArchetypeChain(Context, Archetype, ArchetypeClass, NextArchetype, {},
+			[&](VClass& Class, VArchetype& Archetype) {
 				if (&Class == &ArchetypeClass)
 				{
 					return;
@@ -3561,8 +3556,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				if (!FunctionWithSelf)
 				{
-					// TODO: we'll probably want to teach
-					//       `WalkArchetypeFields` how to stop iterating
+					// TODO: we'll probably want to teach `WalkArchetypeChain` how to stop iterating
 					FunctionWithSelf = Class.Archetype->LoadFunction(Context, FieldName, SelfOperand);
 				}
 			});

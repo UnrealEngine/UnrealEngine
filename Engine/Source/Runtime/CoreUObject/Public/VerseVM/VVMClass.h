@@ -156,6 +156,8 @@ struct VArchetype : VCell
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VArchetype*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
+	TArrayView<VEntry> GetEntries() { return TArrayView<VEntry>(Entries, NumEntries); }
+
 	/// This loads the method that matches the given name. If it does not exist, returns `VValue()`.
 	AUTORTFM_DISABLE COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
 
@@ -298,16 +300,13 @@ private:
 
 	AUTORTFM_DISABLE COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
 
-	/// Walks a chain of archetypes recursively, calling FieldCallbackProc for each entry.
-	/// BaseIndex is added to the entry indices passed to FieldCallbackProc; initial callers probably just want 0.
-	AUTORTFM_DISABLE static void WalkArchetypeFields(
+	AUTORTFM_DISABLE static void WalkArchetypeChain(
 		FAllocationContext Context,
 		VArchetype& InArchetype,
 		VClass& InClass,
 		VArchetype* InNextArchetype,
-		int32& BaseIndex,
-		TFunction<void(int32&)> WalkSuper,
-		TFunction<void(VArchetype::VEntry&, int32, VClass&)> FieldCallbackProc);
+		TFunction<void()> WalkSuper,
+		TFunction<void(VClass&, VArchetype&)> WalkArchetype);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	AUTORTFM_DISABLE FOpResult BindNativeClass(FAllocationContext Context, bool bImported);
@@ -319,7 +318,7 @@ private:
 
 	AUTORTFM_DISABLE VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
-		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
+		TFunction<FProperty*(TArrayView<VValue>, VArchetype::VEntry&)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	AUTORTFM_DISABLE VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee);

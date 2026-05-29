@@ -139,27 +139,20 @@ void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, T
 
 } // namespace
 
-void FClassAttribute::ApplyClassAttribute(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors)
+void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors)
 {
 	InvokeAttributeHandler(Context, AttributeValue, OutErrors, FClassDefinition(Struct, Class.IsNativeBound()));
 }
 
-FClassEntryAttributeElement::FClassEntryAttributeElement(FProperty* InUeDefinition)
-	: UeDefinition(InUeDefinition)
-{
-}
-
-void FClassEntryAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, TArray<FString>& OutErrors) const
+void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, FProperty* Property, TArray<FString>& OutErrors)
 {
 	FDataDefinition::EKind DataDefinitionKind = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::Var) ? FDataDefinition::EKind::Variable : FDataDefinition::EKind::Constant;
 
-	FProperty* UeProperty = UeDefinition;
-
 	// TODO: Custom attribute handlers expect legacy property types. They will need to be updated,
 	// and this branch removed, before using VerseVM in the editor.
-	if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(UeProperty))
+	if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Property))
 	{
-		UeProperty = VerseProperty->GetOrCreateLegacyProperty(Context);
+		Property = VerseProperty->GetOrCreateLegacyProperty(Context);
 	}
 
 	const bool bIsAccessibleFromEngineGameplay = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::AccessibleFromEngineGameplay);
@@ -179,7 +172,7 @@ void FClassEntryAttributeElement::Apply(FAllocationContext Context, VValue Attri
 			}
 		}
 	}
-	FDataDefinition VerseDefinition(UeProperty, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation, AccessSpec);
+	FDataDefinition VerseDefinition(Property, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation, AccessSpec);
 	InvokeAttributeHandler(Context, AttributeValue, OutErrors, VerseDefinition);
 }
 
