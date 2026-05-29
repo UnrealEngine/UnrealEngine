@@ -45,7 +45,7 @@ void FMVVMBlueprintViewConversionPath::DeprecateViewConversionFunction(UBlueprin
 	{
 		if (ConversionFunction)
 		{
-			ConversionFunction->ConditionalPreload();
+			ConversionFunction->ConditionalPostLoad();
 			if (ConversionFunction->GetWrapperGraphName().IsNone())
 			{
 				// The function was a simple conversion function but now we want to always have a wrapper

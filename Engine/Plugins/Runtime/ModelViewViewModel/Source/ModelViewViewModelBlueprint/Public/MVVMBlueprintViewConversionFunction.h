@@ -19,7 +19,7 @@ class UEdGraph;
 struct FEdGraphEditAction;
 
 /**
- * A conversion function converts between the source and destination of a binding.
+ * A conversion function converts between the source and destiation of a binding.
  * 
  * Internally that function may be using native C++, K2Nodes, UFunctions, Events, etc.
  */
@@ -145,7 +145,8 @@ public:
 	UE_API bool HasOrphanedPin() const;
 
 	FSimpleMulticastDelegate OnWrapperGraphModified;
-	UE_API virtual void Serialize(FArchive& Ar) override;
+
+	UE_API virtual void PostLoad() override;
 
 private:
 	UE_API void HandleGraphChanged(const FEdGraphEditAction& Action, TWeakObjectPtr<UBlueprint> Context);
@@ -158,7 +159,6 @@ private:
 	UE_API FName GenerateUniqueGraphName() const;
 	UE_API void CreateWrapperGraphName();
 	UE_API void Reset();
-	UE_API void Deprecate();
 
 	UE_API bool IsConversionFunctionAsyncNode();
 

@@ -453,16 +453,6 @@ void UMVVMBlueprintView::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);	
-	if (Ar.IsLoading())
-	{
-		UMVVMWidgetBlueprintExtension_View* WBPExtensionView = GetOuterUMVVMWidgetBlueprintExtension_View();
-		WBPExtensionView->ConditionalPreload();
-		if (WBPExtensionView->GetWidgetBlueprint())
-		{
-			WBPExtensionView->GetWidgetBlueprint()->ConditionalPreload();
-		}
-		Deprecate();
-	}
 }
 
 #if WITH_EDITOR
@@ -497,7 +487,7 @@ namespace UE::MVVM::Private
 			Pred(Binding.DestinationPath);
 			if (Binding.Conversion.DestinationToSourceConversion)
 			{
-				Binding.Conversion.DestinationToSourceConversion->ConditionalPreload();
+				Binding.Conversion.DestinationToSourceConversion->ConditionalPostLoad();
 				for (const FMVVMBlueprintPin& Pin : Binding.Conversion.DestinationToSourceConversion->GetPins())
 				{
 					TOptional<FMVVMBlueprintPropertyPath> NewPath = PredPin(Pin);
@@ -516,7 +506,7 @@ namespace UE::MVVM::Private
 			}
 			if (Binding.Conversion.SourceToDestinationConversion)
 			{
-				Binding.Conversion.SourceToDestinationConversion->ConditionalPreload();
+				Binding.Conversion.SourceToDestinationConversion->ConditionalPostLoad();
 				for (const FMVVMBlueprintPin& Pin : Binding.Conversion.SourceToDestinationConversion->GetPins())
 				{
 					TOptional<FMVVMBlueprintPropertyPath> NewPath = PredPin(Pin);
@@ -641,8 +631,10 @@ namespace UE::MVVM::Private
 	}
 }
 
-void UMVVMBlueprintView::Deprecate()
+void UMVVMBlueprintView::PostLoad()
 {
+	Super::PostLoad();
+
 	for (FMVVMBlueprintViewBinding& Binding : Bindings)
 	{
 		if (!Binding.BindingId.IsValid())
@@ -670,8 +662,8 @@ void UMVVMBlueprintView::Deprecate()
 		}
 	}
 
-	GetOuterUMVVMWidgetBlueprintExtension_View()->ConditionalPreload();
-	GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint()->ConditionalPreload();
+	GetOuterUMVVMWidgetBlueprintExtension_View()->ConditionalPostLoad();
+	GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint()->ConditionalPostLoad();
 	UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 
 	// Make sure all bindings uses the skeletal class

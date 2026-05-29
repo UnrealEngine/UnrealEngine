@@ -675,17 +675,10 @@ void UMVVMBlueprintViewConversionFunction::HandleUserDefinedPinRenamed(UK2Node* 
 	}
 }
 
-void UMVVMBlueprintViewConversionFunction::Serialize(FArchive& Ar)
+void UMVVMBlueprintViewConversionFunction::PostLoad()
 {
-	Super::Serialize(Ar);
-	if (Ar.IsLoading())
-	{
-		Deprecate();
-	}
-}
+	Super::PostLoad();
 
-void UMVVMBlueprintViewConversionFunction::Deprecate()
-{
 	if (FunctionNode_DEPRECATED.Get())
 	{
 		ConversionFunction = FMVVMBlueprintFunctionReference(FunctionNode_DEPRECATED.Get());
