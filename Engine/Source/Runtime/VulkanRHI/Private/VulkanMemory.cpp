@@ -29,11 +29,11 @@ THIRD_PARTY_INCLUDES_END
 uint32 GVulkanRHIDeletionFrameNumber = 0;
 
 
-int32 GVulkanNumFramesToWaitForResourceDelete = 2;
+int32 GVulkanNumFramesToWaitForResourceDelete = 0;
 static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForResourceDelete(
 	TEXT("r.Vulkan.NumFramesToWaitForResourceDelete"),
 	GVulkanNumFramesToWaitForResourceDelete,
-	TEXT("The number of frames to wait before deleting a resource. Used for debugging. (default:2)\n"),
+	TEXT("The number of frames to wait before deleting a resource. Used for debugging. (default: desktop=0 mobile=2)\n"),
 	ECVF_ReadOnly
 );
 

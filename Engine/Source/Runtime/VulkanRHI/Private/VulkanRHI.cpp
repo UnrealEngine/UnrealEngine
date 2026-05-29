@@ -123,6 +123,7 @@ static TAutoConsoleVariable<bool> GCVarVulkanSupportsDedicatedSRVGraphicsNonPixe
 	ECVF_ReadOnly
 );
 
+extern int32 GVulkanNumFramesToWaitForResourceDelete;
 extern TAutoConsoleVariable<int32> GVulkanRayTracingCVar;
 
 // All the graphic shader stages supported by the VkDevice (VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, etc)
@@ -1185,7 +1186,13 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 		Context.Device.GetStagingManager().ProcessPendingFree(false, true);
 		Context.Device.GetMemoryManager().ReleaseFreedPages(Contexts);
-		Context.Device.GetDeferredDeletionQueue().ReleaseResources();
+
+		// If there is a frame delay, there is not point in processing the queue multiple times per frame
+		// in RHIProcessDeleteQueue, once per frame in RHIEndFrame is enough.
+		if (GVulkanNumFramesToWaitForResourceDelete > 0)
+		{
+			Context.Device.GetDeferredDeletionQueue().ReleaseResources();
+		}
 
 		if (UseVulkanDescriptorCache())
 		{
@@ -1698,6 +1705,17 @@ uint64 FVulkanDynamicRHI::RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat 
 {
 	const VkPhysicalDeviceLimits& Limits = Device->GetLimits();
 	return Limits.minTexelBufferOffsetAlignment;
+}
+
+void FVulkanDynamicRHI::RHIProcessDeleteQueue()
+{
+	// If there is a frame delay, there is not point in processing the queue multiple times per frame
+	// in RHIProcessDeleteQueue, once per frame in RHIEndFrame is enough.
+	if (GVulkanNumFramesToWaitForResourceDelete == 0)
+	{
+		constexpr bool bDeleteImmediately = false;
+		Device->GetDeferredDeletionQueue().ReleaseResources(bDeleteImmediately);
+	}
 }
 
 FTextureRHIRef FVulkanDynamicRHI::RHICreateTexture2DFromResource(EPixelFormat Format, uint32 SizeX, uint32 SizeY, uint32 NumMips, uint32 NumSamples, VkImage Resource, ETextureCreateFlags Flags, const FClearValueBinding& ClearValueBinding, const FVulkanRHIExternalImageDeleteCallbackInfo& ExternalImageDeleteCallbackInfo)
