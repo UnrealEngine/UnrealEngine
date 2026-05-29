@@ -719,7 +719,6 @@ namespace UnrealBuildTool
 				GlobalArguments.Add("--opt=disable-fma");
 			}
 
-
 			string? CpuTarget = GetISPCCpuTarget(CompileEnvironment.Platform);
 			if (!String.IsNullOrEmpty(CpuTarget))
 			{
