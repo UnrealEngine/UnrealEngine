@@ -408,7 +408,7 @@ bool FDdsImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 		return false;
 	}
 
-	const FString& ImagePath = Loader->GetImagePath(FrameId, 0);
+	const FString& ImagePath = Loader->GetImagePath(FrameId);
 	FDdsReader Reader(ImagePath);
 
 	TUniquePtr<UE::DDS::FDDSFile> DDS = Reader.ReadHeaderAndPrepare();

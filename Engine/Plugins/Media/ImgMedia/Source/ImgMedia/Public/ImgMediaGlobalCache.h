@@ -48,9 +48,8 @@ public:
 	 * @param	Sequence		Indentifying name of this sequence.
 	 * @param	Index			Index of frame to add.
 	 * @param	Frame			Actual frame to add.
-	 * @param	bAdjustSizeForMipMaps	Whether this frame needs size adjustments for mip maps in separate folders.
 	 */
-	UE_API void AddFrame(const FString& FileName, const FName& Sequence, int32 Index, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame, bool bAdjustSizeForMipMaps = false);
+	UE_API void AddFrame(const FString& FileName, const FName& Sequence, int32 Index, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame);
 
 	/**
 	 * Check whether the entry with the specified sequence and index is present.

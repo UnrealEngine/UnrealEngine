@@ -101,115 +101,72 @@ bool FGenericImgMediaReader::GetFrameInfo(const FString& ImagePath, FImgMediaFra
 bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	const TSharedPtr<FImgMediaLoader, ESPMode::ThreadSafe> Loader = LoaderPtr.Pin();
-	if (Loader.IsValid() == false)
+	if (!Loader.IsValid() || InMipTiles.IsEmpty())
 	{
 		return false;
 	}
 
-	if (InMipTiles.IsEmpty())
+	// Generic reader handles single-mip BMP/JPG/PNG sequences; only mip 0 is meaningful.
+	const FMediaTileSelection* Selection = InMipTiles.Find(0);
+	if (!Selection || OutFrame->MipTilesPresent.Contains(0))
 	{
+		return true;
+	}
+
+	const FString& ImagePath = Loader->GetImagePath(FrameId);
+
+	FImage Image;
+	if (!FImageUtils::LoadImage(*ImagePath, Image))
+	{
+		UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Failed to load image %ls", *ImagePath);
 		return false;
 	}
 
-	SIZE_T BufferDataOffset = 0;
+	FImgMediaFrameInfo Info;
+	if (!GetFrameInfoFromImage(ImagePath, Image, Info))
+	{
+		UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Failed to obtain frame info, cancelling %ls read.", *ImagePath);
+		return false;
+	}
+
 	const SIZE_T NumBytesPerPixel = Loader->GetNumBytesPerPixel();
-	const int32 NumMipLevels = Loader->GetNumMipLevels();
 	const FIntPoint BaseLevelDim = Loader->GetSequenceDim();
-	FIntPoint CurrenDim = BaseLevelDim;
 
-	// Loop over all mips.
-	for (int32 CurrentMipLevel = 0; CurrentMipLevel < NumMipLevels; ++CurrentMipLevel)
+	if (Image.GetBytesPerPixel() != NumBytesPerPixel)
 	{
-		if (InMipTiles.Contains(CurrentMipLevel))
-		{
-			const FMediaTileSelection& CurrentSelection = InMipTiles[CurrentMipLevel];
-
-			// Do we want to read in this mip?
-			bool ReadThisMip = !OutFrame->MipTilesPresent.Contains(CurrentMipLevel);
-			if (ReadThisMip)
-			{
-				// Load image.
-				const FString& ImagePath = Loader->GetImagePath(FrameId, CurrentMipLevel);
-
-				FImage Image;
-				const bool bSuccess = FImageUtils::LoadImage(*ImagePath, Image);
-
-				if (!bSuccess)
-				{
-					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Failed to load image %ls", *ImagePath);
-					return false;
-				}
-
-				FImgMediaFrameInfo Info;
-				if (!GetFrameInfoFromImage(ImagePath, Image, Info))
-				{
-					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Failed to obtain frame info, cancelling %ls read.", *ImagePath);
-					return false;
-				}
-
-				// Create the full buffer for data.
-				if (!OutFrame->Data.IsValid())
-				{
-					SIZE_T AllocSize = Image.GetSliceSizeBytes();
-					
-					if (NumMipLevels > 1)
-					{
-						ensureMsgf(Info.Dim.X <= BaseLevelDim.X && Info.Dim.Y <= BaseLevelDim.Y, TEXT("Invalid mip dimensions, larger than sequence dimensions."));
-
-						// We need to rely on the loader dimensions to support mips in separate folders.
-						Info.Dim = BaseLevelDim;
-						Info.NumMipLevels = NumMipLevels;
-
-						const SIZE_T SizeMip0 = (SIZE_T)BaseLevelDim.X * BaseLevelDim.Y * Image.GetBytesPerPixel();
-						Info.UncompressedSize = SizeMip0;
-						for (int32 Level = 1; Level < Info.NumMipLevels; Level++)
-						{
-							Info.UncompressedSize += SizeMip0 >> (2 * Level);
-						}
-
-						// Need more space for mips.
-						AllocSize = (SizeMip0 * 4) / 3;
-					}
-
-					void* Buffer = FMemory::Malloc(AllocSize, PLATFORM_CACHE_LINE_SIZE);
-					OutFrame->SetInfo(Info);
-					OutFrame->Data = MakeShareable(Buffer, [](void* ObjectToDelete) { FMemory::Free(ObjectToDelete); });
-					OutFrame->MipTilesPresent.Reset();
-					OutFrame->Stride = BaseLevelDim.X * NumBytesPerPixel;
-					switch (Image.Format)
-					{
-					case ERawImageFormat::BGRA8: OutFrame->Format = EMediaTextureSampleFormat::CharBGRA; break;
-					case ERawImageFormat::RGBA16: OutFrame->Format = EMediaTextureSampleFormat::RGBA16; break;
-					case ERawImageFormat::RGBA16F: OutFrame->Format = EMediaTextureSampleFormat::FloatRGBA; break;
-					default:
-						UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Unsupported image format, cancelling %ls read.", *ImagePath);
-						return false;
-					}
-				}
-
-				if (Image.GetBytesPerPixel() != NumBytesPerPixel)
-				{
-					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Mismatched bytes per pixel, cancelling %ls read.", *ImagePath);
-					return false;
-				}
-
-				if ((Image.GetWidth() != CurrenDim.X) || (Image.GetHeight() != CurrenDim.Y))
-				{
-					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Mismatched expected image size, cancelling %ls read.", *ImagePath);
-					return false;
-				}
-
-				// Copy data to our buffer with the right mip level offset
-				FMemory::Memcpy((void*)((uint8*)OutFrame->Data.Get() + BufferDataOffset), Image.GetPixelPointer(0, 0), Image.GetSliceSizeBytes());
-				OutFrame->MipTilesPresent.Emplace(CurrentMipLevel, CurrentSelection);
-				OutFrame->NumTilesRead++;
-			}
-		}
-
-		// Next level.
-		BufferDataOffset += (CurrenDim.X * CurrenDim.Y * NumBytesPerPixel);
-		CurrenDim /= 2;
+		UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Mismatched bytes per pixel, cancelling %ls read.", *ImagePath);
+		return false;
+	}
+	if (Image.GetWidth() != BaseLevelDim.X || Image.GetHeight() != BaseLevelDim.Y)
+	{
+		UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Mismatched expected image size, cancelling %ls read.", *ImagePath);
+		return false;
 	}
 
+	EMediaTextureSampleFormat Format;
+	switch (Image.Format)
+	{
+	case ERawImageFormat::BGRA8:   Format = EMediaTextureSampleFormat::CharBGRA;  break;
+	case ERawImageFormat::RGBA16:  Format = EMediaTextureSampleFormat::RGBA16;    break;
+	case ERawImageFormat::RGBA16F: Format = EMediaTextureSampleFormat::FloatRGBA; break;
+	default:
+		UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Unsupported image format, cancelling %ls read.", *ImagePath);
+		return false;
+	}
+
+	if (!OutFrame->Data.IsValid())
+	{
+		const SIZE_T AllocSize = Image.GetSliceSizeBytes();
+		void* Buffer = FMemory::Malloc(AllocSize, PLATFORM_CACHE_LINE_SIZE);
+		OutFrame->SetInfo(Info);
+		OutFrame->Data = MakeShareable(Buffer, [](void* ObjectToDelete) { FMemory::Free(ObjectToDelete); });
+		OutFrame->MipTilesPresent.Reset();
+		OutFrame->Stride = BaseLevelDim.X * NumBytesPerPixel;
+		OutFrame->Format = Format;
+	}
+
+	FMemory::Memcpy(OutFrame->Data.Get(), Image.GetPixelPointer(0, 0), Image.GetSliceSizeBytes());
+	OutFrame->MipTilesPresent.Emplace(0, *Selection);
+	OutFrame->NumTilesRead++;
 	return true;
 }

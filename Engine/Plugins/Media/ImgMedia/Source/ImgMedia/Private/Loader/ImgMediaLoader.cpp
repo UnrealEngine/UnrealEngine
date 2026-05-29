@@ -35,8 +35,6 @@ DECLARE_CYCLE_STAT(TEXT("ImgMedia Loader Load Sequence"), STAT_ImgMedia_LoaderLo
 /** Time spent releasing cache in image loader destructor. */
 DECLARE_CYCLE_STAT(TEXT("ImgMedia Loader Release Cache"), STAT_ImgMedia_LoaderReleaseCache, STATGROUP_Media);
 
-constexpr int32 FImgMediaLoader::MAX_MIPMAP_LEVELS;
-
 static TAutoConsoleVariable<int32> CVarImgMediaFrameInvalidationMaxCount(
 	TEXT("ImgMedia.FrameInvalidationMaxCount"),
 	2,
@@ -65,6 +63,72 @@ static TAutoConsoleVariable<bool> CVarImgMediaPausedRefreshEnabled(
 
 namespace ImgMediaLoader
 {
+	// Parses a folder name ending in WIDTHxHEIGHT (e.g. "Seq_1024x1024"). On success
+	// returns the part before the suffix in OutPrefix and the parsed dimensions.
+	bool TryParseResolutionSuffix(const FString& FolderName, FString& OutPrefix, int32& OutWidth, int32& OutHeight)
+	{
+		int32 XIdx = INDEX_NONE;
+		if (!FolderName.FindLastChar(TEXT('x'), XIdx) || XIdx <= 0 || XIdx + 1 >= FolderName.Len())
+		{
+			return false;
+		}
+
+		const FString HeightStr = FolderName.RightChop(XIdx + 1);
+		int32 WidthStart = XIdx;
+		while (WidthStart > 0 && FChar::IsDigit(FolderName[WidthStart - 1]))
+		{
+			--WidthStart;
+		}
+		const FString WidthStr = FolderName.Mid(WidthStart, XIdx - WidthStart);
+
+		if (WidthStr.IsEmpty() || HeightStr.IsEmpty()
+			|| !FCString::IsNumeric(*WidthStr) || !FCString::IsNumeric(*HeightStr))
+		{
+			return false;
+		}
+
+		OutWidth = FCString::Atoi(*WidthStr);
+		OutHeight = FCString::Atoi(*HeightStr);
+		OutPrefix = FolderName.Left(WidthStart);
+		return OutWidth > 0 && OutHeight > 0;
+	}
+
+	// Returns true if SequencePath sits in a legacy multi-folder mip layout: the
+	// immediate parent folder is named like "...WIDTHxHEIGHT" AND a half-size sibling
+	// exists alongside it. The sibling check avoids false positives on innocuous
+	// resolution-named folders (e.g. "Frames/1920x1080/frame_*.exr").
+	bool IsLegacyMultiFolderMipLayout(const FString& SequencePath)
+	{
+		// Accept paths with or without a trailing separator by normalizing first.
+		FString SequenceDir = SequencePath;
+		FPaths::NormalizeDirectoryName(SequenceDir);
+
+		const FString FolderName = FPaths::GetCleanFilename(SequenceDir);
+		const FString ParentDir = FPaths::GetPath(SequenceDir);
+		if (ParentDir.IsEmpty() || FolderName.IsEmpty())
+		{
+			return false;
+		}
+
+		FString Prefix;
+		int32 Width = 0;
+		int32 Height = 0;
+		if (!TryParseResolutionSuffix(FolderName, Prefix, Width, Height))
+		{
+			return false;
+		}
+
+		const int32 HalfWidth = Width / 2;
+		const int32 HalfHeight = Height / 2;
+		if (HalfWidth < 1 || HalfHeight < 1)
+		{
+			return false;
+		}
+
+		const FString SiblingName = FString::Printf(TEXT("%s%dx%d"), *Prefix, HalfWidth, HalfHeight);
+		return IFileManager::Get().DirectoryExists(*FPaths::Combine(ParentDir, SiblingName));
+	}
+
 	void CheckAndUpdateImgDimensions(FIntPoint& InOutSequenceDim, const FIntPoint& InNewDim)
 	{
 		if (InOutSequenceDim != InNewDim)
@@ -313,19 +377,18 @@ void FImgMediaLoader::GetCompletedTimeRanges(TRangeSet<FTimespan>& OutRangeSet) 
 	FrameNumbersToTimeRanges(CompletedFrames, OutRangeSet);
 }
 
-const FString& FImgMediaLoader::GetImagePath(int32 FrameNumber, int32 MipLevel) const
+const FString& FImgMediaLoader::GetImagePath(int32 FrameNumber) const
 {
-	if ((MipLevel < 0) || (MipLevel >= ImagePaths.Num() ||
-		(FrameNumber < 0) || (FrameNumber >= ImagePaths[MipLevel].Num())))
+	if ((FrameNumber < 0) || (FrameNumber >= ImagePaths.Num()))
 	{
-		UE_LOGF(LogImgMedia, Error, "Loader %p: GetImagePath has wrong parameters, FrameNumber:%d MipLevel:%d.",
-			this, FrameNumber, MipLevel);
+		UE_LOGF(LogImgMedia, Error, "Loader %p: GetImagePath has wrong parameters, FrameNumber:%d.",
+			this, FrameNumber);
 		static FString EmptyString(TEXT(""));
 		return EmptyString;
 	}
 	else
 	{
-		return ImagePaths[MipLevel][FrameNumber];
+		return ImagePaths[FrameNumber];
 	}
 }
 
@@ -724,7 +787,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 
 	if (MinimumMipLevelToUpscale >= 0 && NumMipLevels <= 1)
 	{
-		UE_CALL_ONCE([ImagePath = GetImagePath(0, 0)]
+		UE_CALL_ONCE([ImagePath = GetImagePath(0)]
 			{
 				UE_LOGF(LogImgMedia, Display, "No upscaling for sequence without mips: %ls", *ImagePath);
 			});
@@ -893,10 +956,15 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 			UE_LOGF(LogImgMedia, Error, "The directory %ls does not contain any image files", *SequencePath);
 			return false;
 		}
-		ImagePaths.Emplace(MoveTemp(FoundPaths));
+		ImagePaths = MoveTemp(FoundPaths);
 
-		// Get mips.
-		FindMips(SequencePath);
+		if (ImgMediaLoader::IsLegacyMultiFolderMipLayout(SequencePath))
+		{
+			UE_CALL_ONCE([&] { UE_LOGF(LogImgMedia, Warning,
+				"Loading mips from separate folders has been deprecated and is no longer supported (%ls). "
+				"Only the base resolution will load. Please use TMV, EXR or DDS with embedded mip levels.",
+				*SequencePath) });
+		}
 	}
 
 	// Default to a 1x1 tile
@@ -909,13 +977,13 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	// create image reader (if not already created for container path)
 	if (!Reader.IsValid())
 	{
-		const FString FirstExtension = FPaths::GetExtension(ImagePaths[0][0]);
+		const FString FirstExtension = FPaths::GetExtension(ImagePaths[0]);
 
 		if (FirstExtension == TEXT("exr"))
 		{
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
 			// Differentiate between Uncompressed exr and the rest.
-			Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0], LayerName);
+			Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0], LayerName);
 #else
 			UE_LOGF(LogImgMedia, Error, "EXR image sequences are currently supported on macOS, Linux and Windows only");
 			return false;
@@ -927,7 +995,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		}
 		else if (FTmvImgMediaReader::IsImageFileExtensionSupported(FirstExtension))
 		{
-			Reader = FTmvImgMediaReader::CreateReader(AsShared(), ImagePaths[0][0]);
+			Reader = FTmvImgMediaReader::CreateReader(AsShared(), ImagePaths[0]);
 		}
 		else
 		{
@@ -936,7 +1004,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 		if (Reader.IsValid() == false)
 		{
-			UE_LOGF(LogImgMedia, Error, "Reader is not valid for %ls.", *ImagePaths[0][0]);
+			UE_LOGF(LogImgMedia, Error, "Reader is not valid for %ls.", *ImagePaths[0]);
 			return false;
 		}
 	}
@@ -971,7 +1039,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		{
 			FirstFrameInfo = CachedFrame->Get()->GetInfo();
 		}
-		else if (!Reader->GetFrameInfo(bIsContainerFile ? SequencePath : ImagePaths[0][0], FirstFrameInfo))
+		else if (!Reader->GetFrameInfo(bIsContainerFile ? SequencePath : ImagePaths[0], FirstFrameInfo))
 		{
 			UE_LOGF(LogImgMedia, Error, "Failed to get frame information from first image in %ls", *SequencePath);
 			return false;
@@ -990,7 +1058,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		return false;
 	}
 
-	NumMipLevels = FMath::Max(FirstFrameInfo.NumMipLevels, bIsContainerFile ? 1 : ImagePaths.Num());
+	NumMipLevels = FMath::Max(FirstFrameInfo.NumMipLevels, 1);
 	NumBytesPerPixel = FirstFrameInfo.NumBytesPerPixel;
 
 	MinimumMipLevelToUpscale = -1;
@@ -1009,13 +1077,6 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 	SequenceDuration = FrameNumberToTime(GetNumImages());
 	SIZE_T UncompressedSize = FirstFrameInfo.UncompressedSize;
-
-	// With mips in separate folders, we scale the uncompressed size by its mip chain approximation.
-	// With mips in each frame, the readers already return a value that incorporates their size.
-	if (MipsInSeparateFiles())
-	{
-		UncompressedSize = (UncompressedSize * 4) / 3;
-	}
 
 	if (FirstFrameInfo.bHasTiles)
 	{
@@ -1206,88 +1267,6 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 	}
 
 }
-
-void FImgMediaLoader::FindMips(const FString& SequencePath)
-{
-	// Remove trailing '/'.
-	FString SequenceDir = FPaths::GetPath(SequencePath);
-
-	// Get parent directory.
-	FString BaseName = FPaths::GetCleanFilename(SequenceDir);
-	FString ParentDir = FPaths::GetPath(SequenceDir);
-
-	// Is this a mipmap level, i.e. something like 256x256?
-	int32 Index = 0;
-	const bool bFoundDelimeter = SequenceDir.FindLastChar(TEXT('x'), Index);
-	if (bFoundDelimeter)
-	{
-		// Loop over all mip levels.
-		FString BaseMipDir = FPaths::GetPath(SequenceDir);
-		int32 MipLevelWidth = 0;
-		int32 MipLevelHeight = 0;
-
-		// Getting both left and right components of resolution for mips.
-		{
-			FString MipLevelStringHeight = SequenceDir.RightChop(Index + 1);
-			FString MipLevelStringWidth = SequenceDir.LeftChop(SequenceDir.Len() - Index);
-			MipLevelHeight = FCString::Atoi(*MipLevelStringHeight);
-			int32 IndexLeft = MipLevelStringWidth.Len() - 1;
-			for (; IndexLeft > 0; IndexLeft--)
-			{
-				FString TempChop = MipLevelStringWidth.RightChop(IndexLeft);
-				if (!FCString::IsNumeric(*TempChop))
-				{
-					break;
-				}
-			}
-			MipLevelStringWidth = MipLevelStringWidth.RightChop(IndexLeft + 1);
-			MipLevelWidth = FCString::Atoi(*MipLevelStringWidth);
-		}
-
-		while (MipLevelWidth > 1 && MipLevelHeight > 1)
-		{
-			// Next level down.
-			MipLevelWidth /= 2;
-			MipLevelHeight /= 2;
-
-			// Try and find files for this mip level.
-			FString MipDir = FPaths::Combine(BaseMipDir, FString::Printf(TEXT("%dx%d"), MipLevelWidth, MipLevelHeight));
-			TArray<FString> MipFiles;
-			FindFiles(MipDir, MipFiles);
-
-			// Stop once we don't find any files.
-			if (MipFiles.Num() == 0)
-			{
-				break;
-			}
-
-			// Make sure we have the same number of mip files over all levels.
-			if (MipFiles.Num() != GetNumImages())
-			{
-				UE_LOGF(LogImgMedia, Error, "Loader %p: Found %d images, expected %d, for %ls",
-					this, MipFiles.Num(), GetNumImages(), *MipDir);
-				break;
-			}
-
-			// Make sure we don't have too many levels.
-			if (ImagePaths.Num() >= MAX_MIPMAP_LEVELS)
-			{
-				UE_LOGF(LogImgMedia, Error, "Loader %p: Found too many mipmap levels (max:%d) for %ls",
-					this, MAX_MIPMAP_LEVELS, *MipDir);
-				break;
-			}
-
-			// OK add this level to the list.
-			ImagePaths.Emplace(MipFiles);
-		}
-	}
-
-	if (ImagePaths.Num() > 1)
-	{
-		UE_CALL_ONCE([&] { UE_LOGF(LogImgMedia, Warning, "Loading mips from separate folders will be deprecated soon (%ls). Please prefer using TMV, EXR or DDS with mip levels.", *SequencePath) });
-	}
-}
-
 
 uint32 FImgMediaLoader::TimeToFrameNumber(FTimespan Time) const
 {
@@ -1503,7 +1482,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 				// Do we actually have a frame for this?
 				// For file sequences, check if the path is empty (gap-filled placeholder).
 				// Containers always have valid frames for all sample indices.
-				if (!bIsContainerFile && ImagePaths[0][FrameNumber].Len() == 0)
+				if (!bIsContainerFile && ImagePaths[FrameNumber].Len() == 0)
 				{
 					TryAddEmptyFrame(FrameNumber);
 				}
@@ -1631,8 +1610,8 @@ void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMe
 		{
 			if (GlobalCache->FindAndTouch(SequenceName, FrameNumber) == nullptr)
 			{
-				const FString& FrameKey = bIsContainerFile ? SequenceName.ToString() : ImagePaths[0][FrameNumber];
-				GlobalCache->AddFrame(FrameKey, SequenceName, FrameNumber, Frame, MipsInSeparateFiles());
+				const FString& FrameKey = bIsContainerFile ? SequenceName.ToString() : ImagePaths[FrameNumber];
+				GlobalCache->AddFrame(FrameKey, SequenceName, FrameNumber, Frame);
 			}
 		}
 		else

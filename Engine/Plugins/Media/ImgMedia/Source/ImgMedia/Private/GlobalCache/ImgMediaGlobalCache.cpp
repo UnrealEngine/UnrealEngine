@@ -60,16 +60,12 @@ void FImgMediaGlobalCache::Shutdown()
 #endif // WITH_EDITOR
 }
 
-void FImgMediaGlobalCache::AddFrame(const FString& FileName, const FName& Sequence, int32 Index, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame, bool bAdjustSizeForMipMaps)
+void FImgMediaGlobalCache::AddFrame(const FString& FileName, const FName& Sequence, int32 Index, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame)
 {
 	FScopeLock Lock(&CriticalSection);
 
 	// Make sure we have enough space in the cache to add this new frame.
 	SIZE_T FrameSize = Frame->GetUncompressedSize();
-	if (bAdjustSizeForMipMaps)
-	{
-		FrameSize = (FrameSize * 4) / 3;
-	}
 	if (FrameSize <= MaxSize)
 	{
 #if WITH_EDITOR

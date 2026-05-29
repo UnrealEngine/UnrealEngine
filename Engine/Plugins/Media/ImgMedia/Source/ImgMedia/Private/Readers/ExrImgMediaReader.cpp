@@ -89,14 +89,13 @@ FExrImgMediaReader::EReadResult FExrImgMediaReader::ReadTiles
 		, FMath::CeilToInt(static_cast<float>(MipResolution.Y) / ConverterParams.TileDimWithBorders.Y));
 
 	TArray<int32> NumTilesPerLevel;
-	int32 NumMipLevels = ConverterParams.bMipsInSeparateFiles ? 1 : ConverterParams.NumMipLevels;
 
 	FExrReader::CalculateTileOffsets(
 		NumTilesPerLevel,
 		ConverterParams.TileInfoPerMipLevel,
 		ConverterParams.FullResolution,
 		ConverterParams.TileDimWithBorders,
-		NumMipLevels,
+		ConverterParams.NumMipLevels,
 		ConverterParams.PixelSize);
 
 	{
@@ -135,13 +134,12 @@ FExrImgMediaReader::EReadResult FExrImgMediaReader::ReadTiles
 				bool bLastTile = TileRow + 1 == DimensionInTiles.Y && TileRegion.Max.X == DimensionInTiles.X;
 				const int EndTileIndex = TileRow * DimensionInTiles.X + TileRegion.Max.X;
 
-				int MipLevel = ConverterParams.bMipsInSeparateFiles ? 0 : CurrentMipLevel;
-				ChunkReader.SeekTileWithinFile(StartTileIndex, MipLevel, CurrentBufferPos);
+				ChunkReader.SeekTileWithinFile(StartTileIndex, CurrentMipLevel, CurrentBufferPos);
 				int64 ByteOffsetStart = 0;
 				int64 ByteOffsetEnd = 0;
 
-				if (!ChunkReader.GetByteOffsetForTile(StartTileIndex, MipLevel, ByteOffsetStart)
-					|| !ChunkReader.GetByteOffsetForTile(EndTileIndex, MipLevel, ByteOffsetEnd))
+				if (!ChunkReader.GetByteOffsetForTile(StartTileIndex, CurrentMipLevel, ByteOffsetStart)
+					|| !ChunkReader.GetByteOffsetForTile(EndTileIndex, CurrentMipLevel, ByteOffsetEnd))
 				{
 					Result = Fail;
 					break;
@@ -197,7 +195,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 		FScopeLock RegionScopeLock(&LayerResolveCriticalSection);
 		if (!bLayerResolved.load(std::memory_order_relaxed))
 		{
-			const FString& FirstImage = Loader->GetImagePath(FrameId, 0);
+			const FString& FirstImage = Loader->GetImagePath(FrameId);
 			if (!ResolveLayer(FirstImage))
 			{
 				UE_LOGFMT(LogImgMedia, Error, "Failed to resolve EXR layer '{0}'", LayerName);
@@ -215,7 +213,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 	if (OutFrame->Data.IsValid() == false)
 	{
 		// Nope. Create it.
-		const FString& LargestImage = Loader->GetImagePath(FrameId, 0);
+		const FString& LargestImage = Loader->GetImagePath(FrameId);
 		if (!GetInfo(LargestImage, FrameInfo, OutFrame))
 		{
 			return false;
@@ -285,7 +283,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FMediaTileSe
 			const bool ReadThisMip = !OutFrame->MipTilesPresent.ContainsTiles(CurrentMipLevel, CurrentTileSelection);
 			if (ReadThisMip)
 			{
-				FString Image = Loader->GetImagePath(FrameId, CurrentMipLevel);
+				FString Image = Loader->GetImagePath(FrameId);
 				FString BaseImage;
 
 				if (LayerName.IsEmpty())

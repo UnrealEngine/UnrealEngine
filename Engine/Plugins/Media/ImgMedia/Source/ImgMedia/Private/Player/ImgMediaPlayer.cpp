@@ -61,7 +61,7 @@ namespace
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ResolutionHeight"), FString::Printf(TEXT("%d"), Resolution.Y)));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("FrameRate"), Loader.GetSequenceFrameRate().ToPrettyText().ToString()));
 
-		FString FileExtension = FPaths::GetExtension(Loader.GetImagePath(0, 0));
+		FString FileExtension = FPaths::GetExtension(Loader.GetImagePath(0));
 		EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Format"), FileExtension));
 
 		const FString& LayerName = Loader.GetLayerName();

@@ -886,7 +886,7 @@ TUniquePtr<ITmvMediaDecoderAccessUnit> FTmvFileSequenceImgMediaReader::CreateAcc
 		return nullptr;
 	}
 
-	const FString& ImagePath = Loader->GetImagePath(InFrameId, 0);
+	const FString& ImagePath = Loader->GetImagePath(InFrameId);
 	auto AccessUnit = MakeUnique<UE::ImgMedia::FFileAccessUnit>(ImagePath, InFrameId);
 	if (!AccessUnit->IsValid())
 	{

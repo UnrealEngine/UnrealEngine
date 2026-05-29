@@ -117,9 +117,6 @@ public:
 	void TickFrame();
 
 public:
-	/** Max number of mip map levels supported. */
-	static constexpr int32 MAX_MIPMAP_LEVELS = 32;
-
 	/**
 	 * Get the data bit rate of the video frames.
 	 *
@@ -285,10 +282,9 @@ public:
 	 * Get the path to images in the sequence.
 	 *
 	 * @param FrameNumber Frame to get.
-	 * @param MipLevel Mip level to get.
 	 * @return Returns path and filename of image.
 	 */
-	const FString& GetImagePath(int32 FrameNumber, int32 MipLevel) const;
+	const FString& GetImagePath(int32 FrameNumber) const;
 
 	/** Gets the layer name being read in the sequence, if the images are EXR images */
 	const FString& GetLayerName() const { return LayerName; }
@@ -318,15 +314,7 @@ public:
 	};
 
 	/**
-	 * If mips are stored in separate files we should make sure to read it.
-	 */
-	bool MipsInSeparateFiles() const
-	{
-		return ImagePaths.Num() > 1;
-	};
-
-	/**
-	 * Get the number of images/frames in a single mip level.
+	 * Get the number of images/frames in the sequence.
 	 *
 	 * @return Number of images.
 	 */
@@ -336,7 +324,7 @@ public:
 		{
 			return NumContainerFrames;
 		}
-		return ImagePaths.Num() > 0 ? ImagePaths[0].Num() : 0;
+		return ImagePaths.Num();
 	}
 
 	/** Whether the source is a container file (e.g. .tmv) rather than a file sequence. */
@@ -499,28 +487,6 @@ protected:
 	void FindFiles(const FString& SequencePath, TArray<FString>& OutputPaths);
 
 	/**
-	 * Finds the mip map files for this sequence (if any).
-	 *
-	 * Typically with non mips, a single directory holds all the files of a single sequence.
-	 *
-	 * With mip maps, a directory will hold all the files of a single sequence of a specific mip level.
-	 * The naming convention is for the directory name to end in _<SIZE>.
-	 *   SIZE does not need to be a power of 2.
-	 *   Each subsequent level should have SIZE be half of the level preceeding it.
-	 *   If SIZE does not divide evenly by 2, then round down.
-	 * The part of the name preceding _<SIZE> should be the same for all mip levels.
-	 * All mip levels of the same sequence should be in the same location
-	 * E.g. /Sequence/Seq_256/, /Sequence/Seq_128/, /Sequence/Seq_64/, etc.
-
-	 * FindMips will look for mip levels that are the at the level of SequencePath and below.
-	 * E.g. if SequencePath is Seq_1024, then FindMips will look for Seq_1024, Seq_512, etc
-	 * and will NOT look for Seq_2048 even if it is present.
-	 *
-	 * @param SequencePath Directory of sequence.
-	 */
-	void FindMips(const FString& SequencePath);
-
-	/**
 	 * Get the frame number corresponding to the specified play head time.
 	 *
 	 * @param Time The play head time.
@@ -639,11 +605,10 @@ private:
 	TLruCache<int32, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>> Frames;
 
 	/**
-	 * Paths to each image for each mip map level in the currently opened sequence.
-	 * This is an array of mip levels, and each mip level is an array of image paths.
+	 * Paths to each frame image in the currently opened sequence.
 	 * Not used for container files.
 	 */
-	TArray<TArray<FString>> ImagePaths;
+	TArray<FString> ImagePaths;
 
 	/** Whether the source is a container file rather than a file sequence. */
 	bool bIsContainerFile = false;
