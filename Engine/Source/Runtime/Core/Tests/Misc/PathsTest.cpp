@@ -268,6 +268,38 @@ TEST_CASE_NAMED(FPathTests, "System::Core::Misc::Paths", "[ApplicationContextMas
 	// A few other banned characters from FPaths::GetInvalidFileSystemChars
 	RunValidatePathTest(TEXT("C:\\Path\\Dir&"), false);
 	RunValidatePathTest(TEXT("C:\\Path\\Dir^"), false);
+
+	// GetPathPrefix
+	auto RunGetPathPrefixTest = [](const TCHAR* InPath, int32 InCount, const TCHAR* InExpected)
+		{
+			FString Got = FPaths::GetPathPrefix(FString(InPath), InCount);
+			if (Got != InExpected)
+			{
+				FAIL_CHECK(FString::Printf(TEXT("GetPathPrefix(\"%s\", %d) == \"%s\", expected \"%s\"."),
+					InPath, InCount, *Got, InExpected));
+			}
+		};
+	// Defensive / degenerate inputs.
+	RunGetPathPrefixTest(TEXT(""),                  1, TEXT(""));
+	RunGetPathPrefixTest(TEXT("/foo/bar/baz.ini"),  0, TEXT(""));
+	RunGetPathPrefixTest(TEXT("/foo/bar/baz.ini"), -1, TEXT(""));
+	// Fewer components than requested: return InPath unchanged.
+	RunGetPathPrefixTest(TEXT("/foo"),              5, TEXT("/foo"));
+	RunGetPathPrefixTest(TEXT("/"),                 1, TEXT("/"));
+	// Forward-slash paths, increasing depth.
+	RunGetPathPrefixTest(TEXT("/foo/bar/baz.ini"),  1, TEXT("/foo"));
+	RunGetPathPrefixTest(TEXT("/foo/bar/baz.ini"),  2, TEXT("/foo/bar"));
+	RunGetPathPrefixTest(TEXT("/foo/bar/baz.ini"),  3, TEXT("/foo/bar/baz.ini"));
+	// Backslash paths.
+	RunGetPathPrefixTest(TEXT("\\foo\\bar\\baz.ini"), 1, TEXT("\\foo"));
+	RunGetPathPrefixTest(TEXT("\\foo\\bar\\baz.ini"), 2, TEXT("\\foo\\bar"));
+	// Mixed separators.
+	RunGetPathPrefixTest(TEXT("/foo\\bar/baz.ini"), 2, TEXT("/foo\\bar"));
+	// No leading separator: first component starts at index 0.
+	RunGetPathPrefixTest(TEXT("foo/bar/baz.ini"),   1, TEXT("foo"));
+	RunGetPathPrefixTest(TEXT("foo/bar/baz.ini"),   2, TEXT("foo/bar"));
+	// Trailing separator: caller is responsible for normalization.
+	RunGetPathPrefixTest(TEXT("/foo/bar/"),         2, TEXT("/foo/bar"));
 }
 
 void TestCreateStandardFilename()
