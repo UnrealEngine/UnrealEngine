@@ -279,6 +279,12 @@ void UMassReplicationSubsystem::SynchronizeClientViewers(const TArray<FViewerInf
 {
 	check(MassLODSubsystem);
 
+	// Nothing to reconcile if no bubble/replicator is registered (mirrors the early-out in SynchronizeClients())
+	if (BubbleInfoArray.Num() == 0)
+	{
+		return;
+	}
+
 	struct FMassClientViewerHandle
 	{
 		FMassClientViewerHandle(FMassClientHandle InClientHandle, FMassViewerHandle InViewerHandle)
