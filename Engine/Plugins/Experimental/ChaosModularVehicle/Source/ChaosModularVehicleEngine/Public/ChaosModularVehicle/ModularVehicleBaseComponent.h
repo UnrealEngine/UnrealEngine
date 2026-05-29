@@ -85,7 +85,7 @@ struct FModuleAnimationSetup
 	{
 	}
 
-	FModuleAnimationSetup() 
+	FModuleAnimationSetup()
 		: BoneName(NAME_None)
 		, RotOffset(FRotator::ZeroRotator)
 		, LocOffset(FVector::ZeroVector)
@@ -175,13 +175,18 @@ public:
 	}
 
 	UE_API const FTransform& GetComponentTransform() const;
-	
-	// native (fast, low overhead) versions 
+
+	// native (fast, low overhead) versions
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleAddedNative, const FName&, int, int);
 	FOnModuleAddedNative OnModuleAddedNativeEvent;
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnModuleRemovedNative, const FName&, int, int);
 	FOnModuleRemovedNative OnModuleRemovedNativeEvent;
+
+	// Fired at the end of OnCreatePhysicsState; allows external systems (e.g. Verse entity
+	// component) to re-push an externally-owned proxy via SetPhysicsProxy after physics recreation.
+	DECLARE_MULTICAST_DELEGATE(FOnPhysicsStateCreated);
+	FOnPhysicsStateCreated OnPhysicsStateCreatedNativeEvent;
 
 	// standard events
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnModuleAdded, const FName&, SimType, int, Guid, int, TreeIndex);
@@ -233,7 +238,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
-	
+
 	UFUNCTION()
 	UE_API virtual void OnModuleInitialized(const FName& SimType, int Guid, int TreeIndex);
 
@@ -241,7 +246,7 @@ public:
 	UE_API virtual void OnModuleRemoved(const FName& SimType, int Guid, int TreeIndex);
 
 	// CONTROLS
-	// 
+	//
 	//void SetInput(const FName& Name, const FModuleInputValue& Value);
 	// Control inputs are automatically quantized for networking
 	UE_API void SetInput(const FName& Name, const bool Value, EModuleInputBufferActionType BufferAction = EModuleInputBufferActionType::Override);
@@ -337,14 +342,10 @@ public:
 
 	UE_API const Chaos::FSimOutputData* GetOutputData(int ModuleGuid);
 
-	void SetPhysicsProxy(IPhysicsProxyBase* PhysicsProxy) { CachedPhysicsProxy = PhysicsProxy; }
-	void SetPhysicsProxyIfNotAlreadySpecified(IPhysicsProxyBase* PhysicsProxy)
-	{ 
-		if (CachedPhysicsProxy == nullptr) 
-		{
-			CachedPhysicsProxy = PhysicsProxy; 
-		}
-	}
+	/** Explicitly sets the physics proxy for paths where it cannot be derived from ClusterUnionComponent
+	 *  or UpdatedPrimitive (e.g. Verse mesh component rigid body). Called by external systems in response
+	 *  to OnPhysicsStateCreatedNativeEvent after physics recreation. */
+	void SetPhysicsProxy(IPhysicsProxyBase* PhysicsProxy) { ExternalProxyOverride = PhysicsProxy; }
 
 protected:
 
@@ -381,7 +382,7 @@ protected:
 
 	UE_API Chaos::FSimOutputData* FindModuleOutputFromGuid(const FPhysicsVehicleOutput& OutputContainer, int Guid) const;
 
-	// replicated state of vehicle 
+	// replicated state of vehicle
 	UPROPERTY(Transient, Replicated)
 	FModularReplicatedState ReplicatedState;
 
@@ -411,7 +412,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = VehicleState, meta=(TitleProperty="{Name} | {Type}"))
 	TArray<FModuleInputSetup> StateInputConfiguration;
-		
+
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	TEnumAsByte<ESimTreeProcessingOrder> TreeProcessingOrder = ESimTreeProcessingOrder::LeafFirst;
 
@@ -484,7 +485,12 @@ private:
 	FModuleInputContainer StateInputContainer;
 
 	Chaos::FPhysicsObjectHandle RootPhysicsObject = nullptr;
-	mutable IPhysicsProxyBase* CachedPhysicsProxy = nullptr;
+
+	/** Stores a proxy set explicitly by an external system (e.g. Verse mesh component rigid body)
+	 *  for paths where the proxy cannot be derived from ClusterUnionComponent or UpdatedPrimitive.
+	 *  GetPhysicsProxy() only falls through to this as a last resort after checking derivable paths.
+	 *  Cleared on OnDestroyPhysicsState; re-established via OnPhysicsStateCreatedNativeEvent. */
+	IPhysicsProxyBase* ExternalProxyOverride = nullptr;
 };
 
 #undef UE_API

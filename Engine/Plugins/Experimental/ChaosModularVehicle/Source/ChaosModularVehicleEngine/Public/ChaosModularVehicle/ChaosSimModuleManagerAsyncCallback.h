@@ -7,6 +7,7 @@
 #include "Chaos/SimCallbackInput.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Chaos/GeometryParticlesfwd.h"
+#include "Chaos/ParticleHandleFwd.h"
 #include "Iris/ReplicationSystem/NetTokenStructDefines.h"
 #include "Iris/ReplicationSystem/StructNetTokenDataStore.h"
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
@@ -269,7 +270,7 @@ struct FModularVehicleAsyncInput
 	/**
 	* Vehicle simulation running on the Physics Thread
 	*/
-	UE_API virtual TUniquePtr<struct FModularVehicleAsyncOutput> Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut) const;
+	UE_API virtual TUniquePtr<struct FModularVehicleAsyncOutput> Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const;
 
 	UE_API virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier) const;
 	UE_API virtual void ApplyDeferredForces() const;

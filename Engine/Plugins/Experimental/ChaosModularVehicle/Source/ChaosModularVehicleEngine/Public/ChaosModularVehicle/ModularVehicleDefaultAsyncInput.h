@@ -13,7 +13,7 @@ struct FModularVehicleDefaultAsyncInput : public FModularVehicleAsyncInput
 
 	FModularVehicleDefaultAsyncInput();
 
-	virtual TUniquePtr<FModularVehicleAsyncOutput> Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut) const override;
+	virtual TUniquePtr<FModularVehicleAsyncOutput> Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const override;
 	virtual void ApplyDeferredForces() const override;
 
 	void SetVehicle(UModularVehicleComponent* VehicleIn) { GCVehicle = VehicleIn; }

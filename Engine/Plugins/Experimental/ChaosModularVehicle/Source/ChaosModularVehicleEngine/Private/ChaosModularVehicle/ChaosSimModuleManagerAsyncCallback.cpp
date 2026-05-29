@@ -11,7 +11,9 @@
 #include "GeometryCollection/GeometryCollectionParticlesData.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "SimModule/ModuleFactoryRegister.h"
+#include "Chaos/ClusterUnionManager.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
 
@@ -34,6 +36,50 @@ namespace ChaosModularVehicleCVars
 
 UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(ModuleInputNetTokenData)
 UE_NET_IMPLEMENT_NAMED_NETTOKEN_STRUCT_SERIALIZERS(NetworkModularVehicleStateNetTokenData)
+
+
+// Resolve physics-thread particle handle from proxy.
+// Returns null if proxy is invalid or pending destruction.
+// Mirrors ChaosVehicle's Proxy->GetPhysicsThreadAPI() pattern but handles
+// both SingleParticle and ClusterUnion proxy types.
+static Chaos::FPBDRigidParticleHandle* ResolveRigidParticleHandle(IPhysicsProxyBase* Proxy)
+{
+	using namespace Chaos;
+
+	if (!Proxy)
+	{
+		return nullptr;
+	}
+
+	switch (Proxy->GetType())
+	{
+		case EPhysicsProxyType::SingleParticleProxy:
+		{
+			FSingleParticlePhysicsProxy* SPProxy = static_cast<FSingleParticlePhysicsProxy*>(Proxy);
+			FGeometryParticleHandle* Handle = SPProxy->GetHandle_LowLevel();
+			return Handle ? Handle->CastToRigidParticle() : nullptr;
+		}
+		case EPhysicsProxyType::ClusterUnionProxy:
+		{
+			FClusterUnionPhysicsProxy* CUProxy = static_cast<FClusterUnionPhysicsProxy*>(Proxy);
+			FPBDRigidsSolver* Solver = CUProxy->GetSolver<FPBDRigidsSolver>();
+			if (!Solver || !Solver->GetEvolution())
+			{
+				return nullptr;
+			}
+			FClusterUnionManager& ClusterUnionManager = Solver->GetEvolution()->GetRigidClustering().GetClusterUnionManager();
+			if (FClusterUnion* CU = ClusterUnionManager.FindClusterUnion(CUProxy->GetClusterUnionIndex()))
+			{
+				return CU->InternalCluster;
+			}
+			return nullptr;
+		}
+		default:
+		{
+			return nullptr;
+		}
+	}
+}
 
 FName FChaosSimModuleManagerAsyncCallback::GetFNameForStatId() const
 {
@@ -110,8 +156,16 @@ void FChaosSimModuleManagerAsyncCallback::OnPreSimulate_Internal()
 			return;
 		}
 
+		// Resolve physics-thread handle before simulation.
+		// If proxy was destroyed (RecreatePhysicsState mid-step), handle is null and we skip safely.
+		Chaos::FPBDRigidParticleHandle* RigidHandle = ResolveRigidParticleHandle(VehicleInput.Proxy);
+		if (RigidHandle == nullptr)
+		{
+			return;
+		}
+
 		bool bWake = false;
-		OutputVehiclesBatch[Idx] = VehicleInput.Simulate(World, DeltaTime, SimTime, bWake);
+		OutputVehiclesBatch[Idx] = VehicleInput.Simulate(World, DeltaTime, SimTime, bWake, RigidHandle);
 		OutputVehiclesBatch[Idx]->Vehicle = VehicleInput.GetVehicle();
 	};
 
@@ -121,9 +175,12 @@ void FChaosSimModuleManagerAsyncCallback::OnPreSimulate_Internal()
 	// Delayed application of forces - This is separate from Simulate because forces cannot be executed multi-threaded
 	for (const TUniquePtr<FModularVehicleAsyncInput>& VehicleInput : InputVehiclesBatch)
 	{
-		if (VehicleInput.IsValid())
+		if (VehicleInput.IsValid() && VehicleInput->Proxy)
 		{
-			VehicleInput->ApplyDeferredForces();
+			if (ResolveRigidParticleHandle(VehicleInput->Proxy) != nullptr)
+			{
+				VehicleInput->ApplyDeferredForces();
+			}
 		}
 	}
 }
@@ -173,7 +230,11 @@ void FChaosSimModuleManagerAsyncCallback::OnContactModification_Internal(Chaos::
 			return;
 		}
 
-		bool bWake = false;
+		if (ResolveRigidParticleHandle(VehicleInput.Proxy) == nullptr)
+		{
+			return;
+		}
+
 		VehicleInput.OnContactModification(Modifications);
 
 	};
@@ -183,13 +244,13 @@ void FChaosSimModuleManagerAsyncCallback::OnContactModification_Internal(Chaos::
 }
 
 
-TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut) const
+TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(Stat_FModularVehicleAsyncInput_Simulate);
 	TUniquePtr<FModularVehicleAsyncOutput> Output = MakeUnique<FModularVehicleAsyncOutput>();
 
 	//support nullptr because it allows us to go wide on filling the async inputs
-	if (Proxy == nullptr)
+	if (Proxy == nullptr || RigidHandle == nullptr)
 	{
 		return Output;
 	}
@@ -199,7 +260,7 @@ TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorl
 		if (FModularVehicleSimulation* Sim = Vehicle->VehicleSimulationPT.Get())
 		{
 			// FILL OUTPUT DATA HERE THAT WILL GET PASSED BACK TO THE GAME THREAD
-			Sim->Simulate(World, DeltaSeconds, *this, *Output.Get(), Proxy);
+			Sim->Simulate(World, DeltaSeconds, *this, *Output.Get(), Proxy, RigidHandle);
 
 			Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
 			if (Solver && Solver->GetEvolution())

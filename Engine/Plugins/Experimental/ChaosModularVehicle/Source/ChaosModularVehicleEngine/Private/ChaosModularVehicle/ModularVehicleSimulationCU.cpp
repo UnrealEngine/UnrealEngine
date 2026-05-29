@@ -53,9 +53,10 @@ void FModularVehicleSimulation::Terminate()
 	SimModuleTree.Reset(nullptr);
 }
 
-void FModularVehicleSimulation::Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy)
+void FModularVehicleSimulation::Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* InRigidHandle)
 {
-	CacheRootParticle(Proxy);
+	// Use pre-resolved handle instead of CacheRootParticle - handle was validated by caller
+	RootParticle = InRigidHandle;
 
 	ActionTreeUpdates();
 
@@ -164,54 +165,6 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		InputData.PhysicsInputs.StateInputs.StateInputContainer.ClearConsumedInputs();
 	}
 
-}
-
-void FModularVehicleSimulation::CacheRootParticle(IPhysicsProxyBase* Proxy)
-{
-	Chaos::EnsureIsInPhysicsThreadContext();
-	using namespace Chaos;
-	RootParticle = nullptr;
-
-	if (Proxy == nullptr)
-	{
-		return;
-	}
-
-	switch (Proxy->GetType())
-	{
-		case EPhysicsProxyType::ClusterUnionProxy:
-		{
-			if (FClusterUnionPhysicsProxy* CUProxy = static_cast<FClusterUnionPhysicsProxy*>(Proxy))
-			{
-				FPBDRigidsEvolutionGBF& Evolution = *static_cast<FPBDRigidsSolver*>(CUProxy->GetSolver<FPBDRigidsSolver>())->GetEvolution();
-				FClusterUnionManager& ClusterUnionManager = Evolution.GetRigidClustering().GetClusterUnionManager();
-				const FClusterUnionIndex& CUI = CUProxy->GetClusterUnionIndex();
-				if (FClusterUnion* ClusterUnion = ClusterUnionManager.FindClusterUnion(CUI))
-				{
-					if (FPBDRigidClusteredParticleHandle* ClusterHandle = ClusterUnion->InternalCluster)
-					{
-						RootParticle = ClusterHandle;
-					}
-				}
-			}
-		}
-		break;
-
-		case EPhysicsProxyType::SingleParticleProxy:
-		{
-			if (FSingleParticlePhysicsProxy* ParticleProxy = static_cast<FSingleParticlePhysicsProxy*>(Proxy))
-			{
-				RootParticle = ParticleProxy->GetHandle_LowLevel() ? ParticleProxy->GetHandle_LowLevel()->CastToRigidParticle() : nullptr;
-			}
-		}
-		break;
-
-		default:
-		{
-			UE_LOGF(LogModularVehicleSim, Error, "Unsupported Particle type");
-		}
-		break;
-	}
 }
 
 void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs)
