@@ -12,6 +12,7 @@ public class BuildPatchTool : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"BuildSettings",
 				"Core",
 				"CoreUObject",
 				"BuildPatchServices",

@@ -11,7 +11,9 @@ public class UninstallHelper : ModuleRules
 		
 		PrivateDependencyModuleNames.AddRange(new []
 		{
-			"Core", "Projects"
+			"BuildSettings",
+			"Core",
+			"Projects"
 		});
 	}
 }

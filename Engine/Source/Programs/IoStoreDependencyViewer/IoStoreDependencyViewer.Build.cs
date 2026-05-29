@@ -18,6 +18,7 @@ public class IoStoreDependencyViewer : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"ApplicationCore",
+			"BuildSettings",
 			"Core",
 			"CoreUObject",
 			"DesktopPlatform",
