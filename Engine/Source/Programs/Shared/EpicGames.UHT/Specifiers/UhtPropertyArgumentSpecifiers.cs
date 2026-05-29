@@ -76,9 +76,9 @@ namespace EpicGames.UHT.Parsers
 				{
 					context.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.VerseDefaultValue;
 				}
-				else if (key.Equals("where", StringComparison.OrdinalIgnoreCase))
+				else
 				{
-					context.PropertySettings.VerseWhere = kvp.Value.ToString();
+					specifierContext.Type.LogError($"Verse specifier option '{kvp.Key}' is unknown or not valid on a function");
 				}
 			}
 		}

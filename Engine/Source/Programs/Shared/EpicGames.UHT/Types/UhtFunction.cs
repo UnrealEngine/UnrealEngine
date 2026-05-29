@@ -610,6 +610,15 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
+			builder.Append(VerseName);
+
+			// If the verse name already contains the argument list, then we can early out.  
+			if (VerseName is not null && VerseName.Contains('(', StringComparison.Ordinal))
+			{
+				return;
+			}
+
+			// Otherwise we have to try and generate the argument list which isn't as easy as it might seem.
 			UhtProperty? returnProperty = ReturnProperty;
 			ReadOnlyMemory<UhtType> parameterProperties = ParameterProperties;
 			if (Session.IsIncompleteReturn(returnProperty))
@@ -617,7 +626,6 @@ namespace EpicGames.UHT.Types
 				parameterProperties = parameterProperties[..^1];
 			}
 
-			builder.Append(VerseName);
 			if (!parameterProperties.IsEmpty)
 			{
 				UhtVerseWhereCollection wheres = new();

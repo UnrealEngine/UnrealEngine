@@ -827,11 +827,7 @@ namespace EpicGames.UHT.Types
 			// variants which complicate things.
 			if (isTemplateArgument)
 			{
-				if (VerseWhere is not null)
-				{
-					builder.Append($"{templateTypeName}({VerseWhere})");
-				}
-				else if (type.IsVerseField)
+				if (type.IsVerseField)
 				{
 					builder.Append(templateTypeName).Append('(').AppendVerseScopeAndName(type, UhtVerseNameMode.Default).Append(')');
 				}
@@ -981,10 +977,6 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.VerseConcreteSubtype:
 				case UhtObjectCppForm.VerseCastableConcreteType:
 				case UhtObjectCppForm.VerseCastableConcreteSubtype:
-					if (VerseWhere is not null)
-					{
-						collection.Add(VerseWhere);
-					}
 					if (!isTemplateArgument)
 					{
 						collection.Add(VerseSignatureName);

@@ -809,13 +809,6 @@ namespace EpicGames.UHT.Types
 		public string? Getter { get; set; }
 
 		/// <summary>
-		/// String that contains the verse where clause if needed.
-		/// During the parsing phase, this is in the form of "t" or "%lt;,t%gt;" only appearing on the root property.
-		/// Post parsing, it only contains a value if it is associated with the root property or a template property.
-		/// </summary>
-		public string? VerseWhere { get; set; }
-
-		/// <summary>
 		/// Default value of the property
 		/// </summary>
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "")]
@@ -869,7 +862,6 @@ namespace EpicGames.UHT.Types
 			DefaultValueTokens = null;
 			Setter = null;
 			Getter = null;
-			VerseWhere = null;
 			IsBitfield = false;
 			TypeTokens = parentPropertySettings.TypeTokens;
 		}
@@ -900,7 +892,6 @@ namespace EpicGames.UHT.Types
 			DefaultValueTokens = propertySettings.DefaultValueTokens;
 			Setter = propertySettings.Setter;
 			Getter = propertySettings.Getter;
-			VerseWhere = propertySettings.VerseWhere;
 			IsBitfield = propertySettings.IsBitfield;
 			TypeTokens = propertySettings.TypeTokens;
 		}
@@ -933,7 +924,6 @@ namespace EpicGames.UHT.Types
 			DefaultValueTokens = null;
 			Setter = null;
 			Getter = null;
-			VerseWhere = null;
 			IsBitfield = false;
 			TypeTokens = new();
 		}
@@ -970,7 +960,6 @@ namespace EpicGames.UHT.Types
 			DefaultValueTokens = property.DefaultValueTokens;
 			Setter = property.Setter;
 			Getter = property.Getter;
-			VerseWhere = property.VerseWhere;
 			IsBitfield = property.IsBitfield;
 			TypeTokens = property.TypeTokens;
 		}
@@ -1154,13 +1143,6 @@ namespace EpicGames.UHT.Types
 		public string? Getter { get; set; } = null;
 
 		/// <summary>
-		/// String that contains the verse where clause if needed.
-		/// During the parsing phase, this is in the form of "t" or "%lt;,t%gt;".
-		/// Post parsing, it takes the form of "where t"
-		/// </summary>
-		public string? VerseWhere { get; set; } = null;
-
-		/// <summary>
 		/// Default value of property
 		/// </summary>
 		[JsonIgnore]
@@ -1300,7 +1282,6 @@ namespace EpicGames.UHT.Types
 			DefaultValueTokens = propertySettings.DefaultValueTokens;
 			Getter = propertySettings.Getter;
 			Setter = propertySettings.Setter;
-			VerseWhere = propertySettings.VerseWhere;
 			IsBitfield = propertySettings.IsBitfield;
 			PropertyCaps = UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey | UhtPropertyCaps.CanBeOptionalValue | UhtPropertyCaps.CanHaveConfig;
 			TypeTokens = propertySettings.TypeTokens;
@@ -1326,7 +1307,6 @@ namespace EpicGames.UHT.Types
 			ArrayDimensions = reader.ReadOptionalString();
 			Setter = reader.ReadOptionalString();
 			Getter = reader.ReadOptionalString();
-			VerseWhere = reader.ReadOptionalString();
 			DefaultValueTokens = reader.ReadOptionalTokenList();
 			IsBitfield = reader.ReadBoolean();
 
@@ -1362,7 +1342,6 @@ namespace EpicGames.UHT.Types
 			writer.WriteOptionalString(ArrayDimensions);
 			writer.WriteOptionalString(Setter);
 			writer.WriteOptionalString(Getter);
-			writer.WriteOptionalString(VerseWhere);
 			writer.WriteOptionalVariableLengthTokenArray(DefaultValueTokens);
 			writer.WriteBoolean(IsBitfield);
 
@@ -2216,7 +2195,6 @@ namespace EpicGames.UHT.Types
 			{
 				case UhtResolvePhase.Final:
 					ResolveArrayDimensions();
-					ResolveVerseWhere();
 					break;
 			}
 			return result;
@@ -2328,78 +2306,6 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-		/// <summary>
-		/// If set, parse the where specifier and mark individual properties as parametric.  Reformat the where string to what verse expects
-		/// </summary>
-		private void ResolveVerseWhere()
-		{
-			if (String.IsNullOrEmpty(VerseWhere))
-			{
-				return;
-			}
-
-			string copyWhere = VerseWhere;
-			VerseWhere = null;
-			UhtTokenBufferReader tokenReader = new(this, copyWhere.AsMemory());
-			if (!ResolveVerseWhere([new UhtChildProperty(this, new(SourceName), "")], tokenReader, 0))
-			{
-				this.LogError($"The verse where clause \"{copyWhere}\" isn't a valid where clause");
-			}
-		}
-
-		private static bool ResolveVerseWhere(IEnumerable<UhtChildProperty> properties, IUhtTokenReader tokenReader, int depth)
-		{
-			IEnumerator<UhtChildProperty> enumerator = properties.GetEnumerator();
-			UhtProperty? property = null;
-			if (enumerator.MoveNext())
-			{
-				property = enumerator.Current.Property;
-			}
-
-			while (!tokenReader.IsEOF)
-			{
-				UhtToken token = tokenReader.GetToken();
-				if (token.IsIdentifier())
-				{
-					if (property == null)
-					{
-						return false;
-					}
-
-					property.VerseWhere = token.ToString();
-					property = null;
-					if (enumerator.MoveNext())
-					{
-						property = enumerator.Current.Property;
-					}
-
-					if (tokenReader.PeekToken().IsSymbol(','))
-					{
-						tokenReader.ConsumeToken();
-					}
-				}
-				else if (token.IsSymbol('<'))
-				{
-					if (property == null)
-					{
-						return false;
-					}
-					if (!ResolveVerseWhere(property.EnumerateChildProperties(new(property.SourceName), UhtChildPropertyOrder.Forward), tokenReader, depth + 1))
-					{
-						return false;
-					}
-				}
-				else if (token.IsSymbol('>'))
-				{
-					return depth > 0;
-				}
-				else
-				{
-					return false;
-				}
-			}
-			return depth == 0;
-		}
 		#endregion
 
 		#region Validation support
