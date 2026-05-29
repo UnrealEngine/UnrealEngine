@@ -457,6 +457,77 @@ void FGameplayTagsToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("ListTagsInSource"), [this]()
+	{
+		It(TEXT("Fails with an empty TagSource"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					UGameplayTagsToolset::ListTagsInSource(FString());
+				});
+			ExpectExceptionContains(TEXT("TagSource"));
+		});
+
+		It(TEXT("Fails for a non-existent source"), [this]()
+		{
+			const FString UnknownSource = TEXT("ZZZ.NoSuchTagSource.ini");
+			ExceptionHandler->CaptureErrorsIn([this, &UnknownSource]()
+				{
+					UGameplayTagsToolset::ListTagsInSource(UnknownSource);
+				});
+			ExpectExceptionContains(UnknownSource);
+		});
+
+		It(TEXT("Returns empty list for a registered source with no tags"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					TArray<FString> Tags =
+						UGameplayTagsToolset::ListTagsInSource(TestTagSourceName2.ToString());
+					TestEqual(TEXT("Empty"), Tags.Num(), 0);
+				});
+			ExpectNoException();
+		});
+
+		It(TEXT("Returns a sorted list"), [this]()
+		{
+			AddTestTag(TEXT(".z_last"));
+			AddTestTag(TEXT(".a_first"));
+			ExceptionHandler->CaptureErrorsIn([this]()
+				{
+					TArray<FString> Tags =
+						UGameplayTagsToolset::ListTagsInSource(TestTagSourceName.ToString());
+					TArray<FString> Sorted = Tags;
+					Sorted.Sort();
+					TestEqual(TEXT("Sorted"), Tags, Sorted);
+				});
+			ExpectNoException();
+		});
+
+		It(TEXT("Returns only tags defined in the given source"), [this]()
+		{
+			FString TagInSource1 = AddTestTag(TEXT(".in_s1"));
+			FString TagInSource2 = TestTagName + TEXT(".in_s2");
+			AddedTagNames.Add(TagInSource2);
+			ExceptionHandler->CaptureErrorsIn([this, &TagInSource2]()
+				{
+					UGameplayTagsToolset::AddTag(
+						TagInSource2, DefaultTagComment, TestTagSourceName2.ToString());
+				});
+			ExpectNoException();
+
+			ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+			ExceptionHandler->CaptureErrorsIn([this, &TagInSource1, &TagInSource2]()
+				{
+					TArray<FString> Tags =
+						UGameplayTagsToolset::ListTagsInSource(TestTagSourceName.ToString());
+					TestTrue(TEXT("Contains source1 tag"), Tags.Contains(TagInSource1));
+					TestFalse(TEXT("Excludes source2 tag"), Tags.Contains(TagInSource2));
+				});
+			ExpectNoException();
+		});
+	});
+
 	Describe(TEXT("FindReferencersByTag"), [this]()
 	{
 		It(TEXT("Returns empty array for a tag with no referencers"), [this]()

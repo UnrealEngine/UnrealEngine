@@ -18,7 +18,7 @@ struct FGameplayTagInfo
 	UPROPERTY(BlueprintReadWrite, Category = "GameplayTag")
 	FString Comment;
 
-	/// The name of the INI source file that defines this tag (e.g. "DefaultGameplayTags.ini").
+	/// The name of the INI source file that defines this tag (e.g. "MyPluginGameplayTags.ini").
 	UPROPERTY(BlueprintReadWrite, Category = "GameplayTag")
 	FString Source;
 
@@ -106,6 +106,14 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
 	static FGameplayTagsMoveResult MoveTags(
 		const TArray<FString>& TagsToMove, const FString& TargetTagSource);
+
+	/**
+	 * Returns all gameplay tags defined in a specific tag source.
+	 * @param TagSource The INI source file name to list tags from, e.g. "MyPluginGameplayTags.ini".
+	 * @return A sorted list of fully-qualified tag names explicitly defined in that source.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	static TArray<FString> ListTagsInSource(const FString& TagSource);
 
 	/**
 	 * Returns assets that reference a gameplay tag.

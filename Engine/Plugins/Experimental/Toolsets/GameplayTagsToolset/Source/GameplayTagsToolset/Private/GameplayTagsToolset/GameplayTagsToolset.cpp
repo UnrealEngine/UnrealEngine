@@ -6,6 +6,7 @@
 
 #include "GameplayTagsEditorModule.h"
 #include "GameplayTagsManager.h"
+#include "GameplayTagsSettings.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Modules/ModuleManager.h"
@@ -206,6 +207,38 @@ FGameplayTagsMoveResult UGameplayTagsToolset::MoveTags(
 		RaiseScriptErrorFromModule(Errors, FString::Printf(
 			TEXT("Failed to move one or more gameplay tags to '%s'."), *TargetTagSource));
 	}
+	return Result;
+}
+
+TArray<FString> UGameplayTagsToolset::ListTagsInSource(const FString& TagSource)
+{
+	if (TagSource.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("TagSource cannot be empty."));
+		return TArray<FString>();
+	}
+
+	UGameplayTagsManager& TagManager = UGameplayTagsManager::Get();
+	const FName SourceName(*TagSource);
+
+	const FGameplayTagSource* Source = TagManager.FindTagSource(SourceName);
+	if (!Source)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Tag source '%s' does not exist."), *TagSource));
+		return TArray<FString>();
+	}
+
+	TArray<FString> Result;
+	if (Source->SourceTagList)
+	{
+		for (const FGameplayTagTableRow& Row : Source->SourceTagList->GameplayTagList)
+		{
+			Result.Add(Row.Tag.ToString());
+		}
+	}
+
+	Result.Sort();
 	return Result;
 }
 
