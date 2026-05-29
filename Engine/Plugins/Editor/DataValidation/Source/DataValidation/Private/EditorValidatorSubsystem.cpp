@@ -381,13 +381,26 @@ void UEditorValidatorSubsystem::RegisterNativeValidators()
 	TArray<UClass*> ValidatorClasses;
 	GetDerivedClasses(UEditorValidatorBase::StaticClass(), ValidatorClasses);
 
+	FModuleManager& ModuleManager = FModuleManager::Get();
 	for (UClass* ValidatorClass : ValidatorClasses)
 	{
 		// GetDerivedClasses may include a mix of C++ and loaded BP classes
-		// Skip any non-C++ classes, as well as anything that has already been registered by this point
-		if (!ValidatorClass->HasAllClassFlags(CLASS_Abstract) && !Validators.Contains(ValidatorClass->GetClassPathName()) 
-			&& FPackageName::IsScriptPackage(FNameBuilder(ValidatorClass->GetPackage()->GetFName())))
+		// Skip any non-C++ classes, as well as anything that has already been registered by this point, 
+		// or that belongs to an unloaded module (as we can register UObjects for unloaded modules)
+		if (!ValidatorClass->HasAllClassFlags(CLASS_Abstract) && !Validators.Contains(ValidatorClass->GetClassPathName()))
 		{
+			FNameBuilder ValidatorPackageName(ValidatorClass->GetPackage()->GetFName());
+			if (!FPackageName::IsScriptPackage(ValidatorPackageName))
+			{
+				continue;
+			}
+
+			if (FStringView ValidatorModuleName;
+				FPackageName::TryConvertScriptPackageNameToModuleName(ValidatorPackageName, ValidatorModuleName) && !ModuleManager.IsModuleLoaded(FName(ValidatorModuleName)))
+			{
+				continue;
+			}
+
 			UEditorValidatorBase* Validator = NewObject<UEditorValidatorBase>(GetTransientPackage(), ValidatorClass);
 			UE_LOGFMT(LogContentValidation, Log, "Adding native validator {ValidatorClass}", FTopLevelAssetPath(ValidatorClass));
 			AddValidator_Internal(Validator);
@@ -395,7 +408,7 @@ void UEditorValidatorSubsystem::RegisterNativeValidators()
 	}
 
 	// Watch for native modules being added/removed
-	FModuleManager::Get().OnModulesChanged().AddUObject(this, &UEditorValidatorSubsystem::OnNativeModulesChanged);
+	ModuleManager.OnModulesChanged().AddUObject(this, &UEditorValidatorSubsystem::OnNativeModulesChanged);
 
 	bHasRegisteredNativeValidators = true;
 }
