@@ -75,4 +75,17 @@ public:
 	 * @return A valid component pointer if the method succeeded, otherwise null.
 	 */
 	virtual UPrimitiveComponent* CreateRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous = false, const FXRComponentLoadComplete& OnLoadComplete = FXRComponentLoadComplete()) = 0;
+
+	/**
+	 * Same contract as CreateRenderComponent but explicitly skips any runtime render-model
+	 * source and uses the implementation's built-in fallback assets only. Lets a caller opt
+	 * into the bundled asset path when a runtime-supplied model is undesired.
+	 *
+	 * Default impl forwards to CreateRenderComponent — implementations that don't distinguish
+	 * a "built-in only" path keep their current behavior.
+	 */
+	virtual UPrimitiveComponent* CreateBuiltInRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous = false, const FXRComponentLoadComplete& OnLoadComplete = FXRComponentLoadComplete())
+	{
+		return CreateRenderComponent(DeviceId, Owner, Flags, bForceSynchronous, OnLoadComplete);
+	}
 };

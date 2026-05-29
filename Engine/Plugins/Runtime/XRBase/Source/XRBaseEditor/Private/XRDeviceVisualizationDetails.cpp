@@ -4,11 +4,7 @@
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "Features/IModularFeatures.h" // for GetModularFeatureImplementations()
-#include "IXRSystemAssets.h"
-#include "MotionControllerComponent.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -19,26 +15,30 @@ class FProperty;
 
 #define LOCTEXT_NAMESPACE "XRDeviceVisualizationDetails"
 
-TMap< FName, TSharedPtr<FName> > FXRDeviceVisualizationDetails::CustomSourceNames;
-
 TSharedRef<IDetailCustomization> FXRDeviceVisualizationDetails::MakeInstance()
 {
 	return MakeShareable(new FXRDeviceVisualizationDetails);
 }
 
-void FXRDeviceVisualizationDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout) 
+void FXRDeviceVisualizationDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
 	DetailLayout.GetObjectsBeingCustomized(SelectedObjects);
 	IDetailCategoryBuilder& VisualizationDetails = DetailLayout.EditCategory("Visualization");
-	
+
 	TSharedRef<IPropertyHandle> ModelSrcProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UXRDeviceVisualizationComponent, DisplayModelSource));
 	if (ensure(ModelSrcProperty->IsValidHandle()))
 	{
 		XRSourceProperty = ModelSrcProperty;
 	}
 
+	// Fixed source list — three explicit options. NAME_None is the canonical Default value so
+	// existing assets (which default-construct DisplayModelSource) continue to behave as Default.
+	XRSourceNames.Reset(3);
+	XRSourceNames.Add(MakeShareable(new FName(NAME_None)));
+	XRSourceNames.Add(MakeShareable(new FName(UXRDeviceVisualizationComponent::OpenXRDeprecatedSourceId)));
+	XRSourceNames.Add(MakeShareable(new FName(UXRDeviceVisualizationComponent::CustomModelSourceId)));
+
 	TSharedRef<IPropertyHandle> CustomMeshProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UXRDeviceVisualizationComponent, CustomDisplayMesh));
-	TSharedRef<IPropertyHandle> CustomMaterialsProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UXRDeviceVisualizationComponent, DisplayMeshMaterialOverrides));
 
 	TArray<TSharedRef<IPropertyHandle>> VisualizationProperties;
 	VisualizationDetails.GetDefaultProperties(VisualizationProperties);
@@ -59,67 +59,42 @@ void FXRDeviceVisualizationDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 	}
 }
 
-void FXRDeviceVisualizationDetails::RefreshXRSourceList()
+FText FXRDeviceVisualizationDetails::SourceDisplayText(FName Source)
 {
-	TSharedPtr<FName> DefaultOption;
-	TSharedPtr<FName> CustomOption;
-	if (XRSourceNames.Num() > 0)
+	if (Source.IsNone() || Source == UXRDeviceVisualizationComponent::DefaultModelSourceId)
 	{
-		DefaultOption = XRSourceNames[0];
-		CustomOption  = XRSourceNames.Last();
+		return LOCTEXT("DefaultModelSrc", "OpenXR Runtime");
 	}
-
-	TArray<IXRSystemAssets*> XRAssetSystems = IModularFeatures::Get().GetModularFeatureImplementations<IXRSystemAssets>(IXRSystemAssets::GetModularFeatureName());
-	XRSourceNames.Empty(XRAssetSystems.Num() + CustomSourceNames.Num() + 2);
-
-	if (!DefaultOption.IsValid())
+	if (Source == UXRDeviceVisualizationComponent::OpenXRDeprecatedSourceId)
 	{
-		DefaultOption = MakeShareable(new FName());
+		return LOCTEXT("OpenXRDeprecatedModelSrc", "Engine Assets (Deprecated)");
 	}
-	XRSourceNames.Add(DefaultOption);
-
-	TArray<FName> ListedNames;
-	TArray<FName> StaleCustomNames;
-	
-	for (auto& CustomNameIt : CustomSourceNames)
+	if (Source == UXRDeviceVisualizationComponent::CustomModelSourceId)
 	{
-		UObject* CustomizedController = FindObject<UMotionControllerComponent>(/*Outer =*/nullptr, *CustomNameIt.Key.ToString());
-		if (CustomizedController)
-		{
-			if (!CustomNameIt.Value->IsNone() && *CustomNameIt.Value != UXRDeviceVisualizationComponent::CustomModelSourceId)
-			{
-				ListedNames.AddUnique(*CustomNameIt.Value);
-				XRSourceNames.AddUnique(CustomNameIt.Value);
-			}
-		}
-		else
-		{
-			StaleCustomNames.Add(CustomNameIt.Key);
-		}
+		return LOCTEXT("CustomModelSrc", "Custom Mesh");
 	}
-	for (FName& DeadEntry : StaleCustomNames)
-	{
-		CustomSourceNames.Remove(DeadEntry);
-	}
+	// Forward-compat: anything else (custom plugin name) shows its raw FName.
+	return FText::FromName(Source);
+}
 
-	for (IXRSystemAssets* AssetSys : XRAssetSystems)
+FText FXRDeviceVisualizationDetails::SourceTooltipText(FName Source)
+{
+	if (Source.IsNone() || Source == UXRDeviceVisualizationComponent::DefaultModelSourceId)
 	{
-		FName SystemName = AssetSys->GetSystemName();
-		if (!ListedNames.Contains(SystemName))
-		{
-			ListedNames.Add(SystemName);
-
-			// @TODO: shouldn't be continuously creating these
-			TSharedPtr<FName> SystemNamePtr = MakeShareable(new FName(SystemName));
-			XRSourceNames.AddUnique(SystemNamePtr);
-		}
+		return LOCTEXT("DefaultModelSrcTooltip",
+			"Use the runtime render model from XR_EXT_render_model. The OpenXR runtime supplies the controller's actual mesh, so visuals match the physical device without shipping per-controller assets. Recommended for new content.");
 	}
-
-	if (!CustomOption.IsValid())
+	if (Source == UXRDeviceVisualizationComponent::OpenXRDeprecatedSourceId)
 	{
-		CustomOption = MakeShareable(new FName(UXRDeviceVisualizationComponent::CustomModelSourceId));
+		return LOCTEXT("OpenXRDeprecatedModelSrcTooltip",
+			"Use the engine's built-in controller mesh table. Limited to devices that ship with the engine and ignores any runtime-provided model. Scheduled for removal — prefer OpenXR Runtime for new work.");
 	}
-	XRSourceNames.AddUnique(CustomOption);
+	if (Source == UXRDeviceVisualizationComponent::CustomModelSourceId)
+	{
+		return LOCTEXT("CustomModelSrcTooltip",
+			"Render the static mesh specified in the Custom Display Mesh property below.");
+	}
+	return FText::GetEmpty();
 }
 
 void FXRDeviceVisualizationDetails::SetSourcePropertyValue(const FName NewSystemName)
@@ -127,19 +102,15 @@ void FXRDeviceVisualizationDetails::SetSourcePropertyValue(const FName NewSystem
 	if (XRSourceProperty.IsValid())
 	{
 		XRSourceProperty->SetValue(NewSystemName);
-	}	
+	}
 }
 
 void FXRDeviceVisualizationDetails::UpdateSourceSelection(TSharedPtr<FName> NewSelection)
 {
-	for (TWeakObjectPtr<UObject> SelectedObj : SelectedObjects)
+	if (NewSelection.IsValid())
 	{
-		if (SelectedObj.IsValid())
-		{
-			CustomSourceNames.Add(*SelectedObj->GetPathName(), NewSelection);
-		}
+		SetSourcePropertyValue(*NewSelection);
 	}
-	SetSourcePropertyValue(*NewSelection);
 }
 
 void FXRDeviceVisualizationDetails::CustomizeModelSourceRow(TSharedRef<IPropertyHandle>& Property, IDetailPropertyRow& PropertyRow)
@@ -161,20 +132,16 @@ void FXRDeviceVisualizationDetails::CustomizeModelSourceRow(TSharedRef<IProperty
 		[
 			SNew(SComboButton)
 				.ContentPadding(FMargin(0,0,5,0))
-				.OnComboBoxOpened(this, &FXRDeviceVisualizationDetails::OnSourceMenuOpened)
 				.ButtonContent()
 				[
 					SNew(SBorder)
 						.BorderImage(FAppStyle::GetBrush("NoBorder"))
 						.Padding(FMargin(0, 0, 5, 0))
 					[
-						SNew(SEditableTextBox)
- 							.Text(this, &FXRDeviceVisualizationDetails::OnGetSelectedSourceText)
- 							.OnTextCommitted(this, &FXRDeviceVisualizationDetails::OnSourceNameCommited)
- 							.ToolTipText(ToolTip)
- 							.SelectAllTextWhenFocused(true)
- 							.RevertTextOnEscape(true)
- 							.Font(IDetailLayoutBuilder::GetDetailFont())
+						SNew(STextBlock)
+							.Text(this, &FXRDeviceVisualizationDetails::OnGetSelectedSourceText)
+							.ToolTipText(ToolTip)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
 					]
 				]
 				.MenuContent()
@@ -185,9 +152,9 @@ void FXRDeviceVisualizationDetails::CustomizeModelSourceRow(TSharedRef<IProperty
 							.MaxHeight(400.0f)
 						[
 							SNew(SListView< TSharedPtr<FName> >)
- 								.ListItemsSource(&XRSourceNames)
- 								.OnGenerateRow(this, &FXRDeviceVisualizationDetails::MakeSourceSelectionWidget)
- 								.OnSelectionChanged(this, &FXRDeviceVisualizationDetails::OnSourceSelectionChanged)
+								.ListItemsSource(&XRSourceNames)
+								.OnGenerateRow(this, &FXRDeviceVisualizationDetails::MakeSourceSelectionWidget)
+								.OnSelectionChanged(this, &FXRDeviceVisualizationDetails::OnSourceSelectionChanged)
 						]
 				]
 		];
@@ -195,99 +162,34 @@ void FXRDeviceVisualizationDetails::CustomizeModelSourceRow(TSharedRef<IProperty
 
 void FXRDeviceVisualizationDetails::OnResetSourceValue(TSharedPtr<IPropertyHandle> /*PropertyHandle*/)
 {
-	TSharedPtr<FName> DefaultOption;
-	if (XRSourceNames.Num() > 0)
-	{
-		DefaultOption = XRSourceNames[0];
-	}
-	else
-	{
-		DefaultOption = MakeShareable(new FName());
-		XRSourceNames.Add(DefaultOption);
-	}
-	UpdateSourceSelection(DefaultOption);
+	SetSourcePropertyValue(NAME_None);
 }
 
 bool FXRDeviceVisualizationDetails::IsSourceValueModified(TSharedPtr<IPropertyHandle> PropertyHandle)
 {
 	FName CurrentValue;
 	PropertyHandle->GetValue(CurrentValue);
-
 	return !CurrentValue.IsNone();
-}
-
-void FXRDeviceVisualizationDetails::OnSourceMenuOpened()
-{
-	RefreshXRSourceList();
 }
 
 FText FXRDeviceVisualizationDetails::OnGetSelectedSourceText() const
 {
-	FText DisplayText = LOCTEXT("DefaultModelSrc", "Default");
+	FName PropertyValue;
 	if (XRSourceProperty.IsValid())
 	{
-		FName PropertyValue;
 		XRSourceProperty->GetValue(PropertyValue);
-
-		if (PropertyValue == UXRDeviceVisualizationComponent::CustomModelSourceId)
-		{
-			DisplayText = LOCTEXT("CustomModelSrc", "Custom...");
-		}
-		else if (!PropertyValue.IsNone())
-		{
-			DisplayText = FText::FromName(PropertyValue);
-		}
 	}
-	return DisplayText;
-}
-
-void FXRDeviceVisualizationDetails::OnSourceNameCommited(const FText& NewText, ETextCommit::Type InTextCommit)
-{
-	if (InTextCommit == ETextCommit::OnEnter || InTextCommit == ETextCommit::OnUserMovedFocus)
-	{
-		const FName NewName = *NewText.ToString();
-		RefreshXRSourceList();
-
-		if (NewText.IsEmpty())
-		{
-			UpdateSourceSelection(XRSourceNames[0]);
-			return;
-		}
-		else if (NewName == UXRDeviceVisualizationComponent::CustomModelSourceId)
-		{
-			UpdateSourceSelection(XRSourceNames.Last());
-			return;
-		}
-
-		TSharedPtr<FName> SelectedName;
-		for (const TSharedPtr<FName>& SystemName : XRSourceNames)
-		{
-			if (*SystemName == NewName)
-			{
-				SelectedName = SystemName;
-			}
-		}
-
-		if (!SelectedName.IsValid())
-		{
-			SelectedName = MakeShareable(new FName(NewName));
-		}
-		UpdateSourceSelection(SelectedName);
-	}
+	return SourceDisplayText(PropertyValue);
 }
 
 TSharedRef<ITableRow> FXRDeviceVisualizationDetails::MakeSourceSelectionWidget(TSharedPtr<FName> Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	FText DisplayText;
-	if (Item.IsValid() && !Item->IsNone())
-	{
-		DisplayText = FText::FromName(*Item);
-	}
-
-	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
+	const FName ItemName = Item.IsValid() ? *Item : NAME_None;
+	return SNew(STableRow<TSharedPtr<FName>>, OwnerTable)
+		.ToolTipText(SourceTooltipText(ItemName))
 		[
 			SNew(STextBlock)
-				.Text(DisplayText)
+				.Text(SourceDisplayText(ItemName))
 		];
 }
 

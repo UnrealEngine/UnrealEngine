@@ -527,5 +527,30 @@ public:
 	virtual void OnStopARSession() {}
 
 	virtual const void* OnCreateHandTracker(const void* InNext) { return InNext;}
-	
+
+	/**
+	 * If the plugin can build a render component for this device at runtime, return it; otherwise
+	 * return nullptr to let the next plugin or the asset-table fallback handle it.
+	 *
+	 * `DeviceSpace` is the XrSpace the engine tracks this device with (typically the grip-pose
+	 * action space). Plugins that compose a static model→grip offset (e.g. the XR_EXT_render_model
+	 * plugin) use it as the reference frame for xrLocateSpace so the offset is independent of
+	 * frame-time / per-tick controller pose updates. Pass `XR_NULL_HANDLE` if no such space is
+	 * available; plugins that need it should treat XR_NULL_HANDLE as a "skip" signal.
+	 *
+	 * IMPORTANT: When returning a non-null component, the plugin must NOT invoke OnLoadComplete
+	 * itself. FOpenXRAssetManager::CreateRenderComponent fires it exactly once after the return,
+	 * matching the existing FBX-path convention. UXRDeviceVisualizationComponent::OnDisplayModelLoaded
+	 * destroys the returned component after copying its mesh out — firing the delegate inline
+	 * would result in a use-after-free on the caller's side.
+	 *
+	 * Appended to the end of the interface so the vtable suffix stays stable for binary-distributed
+	 * subclasses compiled against older engine versions.
+	 */
+	virtual UPrimitiveComponent* CreateControllerModelComponent(
+		XrInstance Instance, XrPath InteractionProfile, XrPath DevicePath, XrSpace DeviceSpace,
+		AActor* Owner, EObjectFlags Flags)
+	{
+		return nullptr;
+	}
 };

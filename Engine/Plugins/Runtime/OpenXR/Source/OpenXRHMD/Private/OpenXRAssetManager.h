@@ -24,6 +24,12 @@ public:
 	virtual bool EnumerateRenderableDevices(TArray<int32>& DeviceListOut) override;
 	virtual int32 GetDeviceId(EControllerHand ControllerHand) override;
 	virtual UPrimitiveComponent* CreateRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous, const FXRComponentLoadComplete& OnLoadComplete) override;
+	virtual UPrimitiveComponent* CreateBuiltInRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool bForceSynchronous, const FXRComponentLoadComplete& OnLoadComplete) override;
+
+private:
+	// Bundled mesh path — used by the deprecated Engine Assets source. Returns nullptr if no
+	// FBX is registered for the given interaction profile / device path.
+	UPrimitiveComponent* CreateBuiltInRenderComponentInternal(const int32 DeviceId, AActor* Owner, EObjectFlags Flags);
 
 private:
 	FOpenXRHMD* OpenXRHMD;

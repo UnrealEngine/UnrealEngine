@@ -199,73 +199,114 @@ int32 FOpenXRAssetManager::GetDeviceId(EControllerHand ControllerHand)
 
 UPrimitiveComponent* FOpenXRAssetManager::CreateRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool /*bForceSynchronous*/, const FXRComponentLoadComplete& OnLoadComplete)
 {
-	UPrimitiveComponent* NewRenderComponent = nullptr;
-
 	XrInstance Instance = OpenXRHMD->GetInstance();
 	XrSession Session = OpenXRHMD->GetSession();
 	XrPath DevicePath = OpenXRHMD->GetTrackedDevicePath(DeviceId);
-	if (Session && DevicePath && OpenXRHMD->IsRunning())
+	if (!Session || !DevicePath || !OpenXRHMD->IsRunning())
 	{
-		XrInteractionProfileState Profile;
-		Profile.type = XR_TYPE_INTERACTION_PROFILE_STATE;
-		Profile.next = nullptr;
-		if (XR_FAILED(xrGetCurrentInteractionProfile(Session, DevicePath, &Profile)))
+		OnLoadComplete.ExecuteIfBound(nullptr);
+		return nullptr;
+	}
+
+	XrInteractionProfileState Profile;
+	Profile.type = XR_TYPE_INTERACTION_PROFILE_STATE;
+	Profile.next = nullptr;
+	if (XR_FAILED(xrGetCurrentInteractionProfile(Session, DevicePath, &Profile)))
+	{
+		// Often fails before action sets are attached or the user path has an interaction profile.
+		OnLoadComplete.ExecuteIfBound(nullptr);
+		return nullptr;
+	}
+
+	// Let any extension plugin build a runtime-loaded render component first. DeviceSpace is the
+	// engine's grip-pose XrSpace; passed so plugins can resolve a static model→grip offset without
+	// relying on the MotionControllerComponent's per-tick transform.
+	const XrSpace DeviceSpace = OpenXRHMD->GetTrackedDeviceSpace(DeviceId);
+	for (IOpenXRExtensionPlugin* Plugin : OpenXRHMD->GetExtensionPlugins())
+	{
+		if (UPrimitiveComponent* C = Plugin->CreateControllerModelComponent(
+			Instance, Profile.interactionProfile, DevicePath, DeviceSpace, Owner, Flags))
 		{
-			// This call can often fail because action sets are not yet attached to the session
-			// or the user path doesn't have an interaction profile assigned yet.
-			return nullptr;
-		}
-
-		FSoftObjectPath DeviceMeshPath;
-		for (IOpenXRExtensionPlugin* Plugin : OpenXRHMD->GetExtensionPlugins())
-		{
-			if (Plugin->GetControllerModel(Instance, Profile.interactionProfile, DevicePath, DeviceMeshPath))
-			{
-				break;
-			}
-
-			// Reset the path in case the failed query assigned it
-			DeviceMeshPath.Reset();
-		}
-
-		if (DeviceMeshPath.IsNull())
-		{
-			FSoftObjectPath* DeviceMeshPtr = nullptr;
-			FName System = OpenXRHMD->GetHMDName();
-			if (System == Quest1)
-			{
-				DeviceMeshPtr = Quest1Meshes.Find(DevicePath);
-			}
-			else if (System == Quest2)
-			{
-				DeviceMeshPtr = Quest2Meshes.Find(DevicePath);
-			}
-			else
-			{
-				TPair<XrPath, XrPath> Key(Profile.interactionProfile, DevicePath);
-				DeviceMeshPtr = DeviceMeshes.Find(Key);
-			}
-
-			if (!DeviceMeshPtr)
-			{
-				return nullptr;
-			}
-			DeviceMeshPath = *DeviceMeshPtr;
-		}
-
-		if (UObject* DeviceMesh = DeviceMeshPath.TryLoad())
-		{
-			if (UStaticMesh* AsStaticMesh = Cast<UStaticMesh>(DeviceMesh))
-			{
-				const FName ComponentName = MakeUniqueObjectName(Owner, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("%s_Device%d"), TEXT("OpenXR"), DeviceId));
-				UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(Owner, ComponentName, Flags);
-
-				MeshComponent->SetStaticMesh(AsStaticMesh);
-				NewRenderComponent = MeshComponent;
-			}
+			OnLoadComplete.ExecuteIfBound(C);
+			return C;
 		}
 	}
 
-	OnLoadComplete.ExecuteIfBound(NewRenderComponent);
-	return NewRenderComponent;
+	UPrimitiveComponent* BuiltIn = CreateBuiltInRenderComponentInternal(DeviceId, Owner, Flags);
+	OnLoadComplete.ExecuteIfBound(BuiltIn);
+	return BuiltIn;
+}
+
+UPrimitiveComponent* FOpenXRAssetManager::CreateBuiltInRenderComponent(const int32 DeviceId, AActor* Owner, EObjectFlags Flags, const bool /*bForceSynchronous*/, const FXRComponentLoadComplete& OnLoadComplete)
+{
+	UPrimitiveComponent* BuiltIn = CreateBuiltInRenderComponentInternal(DeviceId, Owner, Flags);
+	OnLoadComplete.ExecuteIfBound(BuiltIn);
+	return BuiltIn;
+}
+
+UPrimitiveComponent* FOpenXRAssetManager::CreateBuiltInRenderComponentInternal(const int32 DeviceId, AActor* Owner, EObjectFlags Flags)
+{
+	XrInstance Instance = OpenXRHMD->GetInstance();
+	XrSession Session = OpenXRHMD->GetSession();
+	XrPath DevicePath = OpenXRHMD->GetTrackedDevicePath(DeviceId);
+	if (!Session || !DevicePath || !OpenXRHMD->IsRunning())
+	{
+		return nullptr;
+	}
+
+	XrInteractionProfileState Profile;
+	Profile.type = XR_TYPE_INTERACTION_PROFILE_STATE;
+	Profile.next = nullptr;
+	if (XR_FAILED(xrGetCurrentInteractionProfile(Session, DevicePath, &Profile)))
+	{
+		return nullptr;
+	}
+
+	FSoftObjectPath DeviceMeshPath;
+	for (IOpenXRExtensionPlugin* Plugin : OpenXRHMD->GetExtensionPlugins())
+	{
+		if (Plugin->GetControllerModel(Instance, Profile.interactionProfile, DevicePath, DeviceMeshPath))
+		{
+			break;
+		}
+		DeviceMeshPath.Reset();
+	}
+
+	if (DeviceMeshPath.IsNull())
+	{
+		FSoftObjectPath* DeviceMeshPtr = nullptr;
+		FName System = OpenXRHMD->GetHMDName();
+		if (System == Quest1)
+		{
+			DeviceMeshPtr = Quest1Meshes.Find(DevicePath);
+		}
+		else if (System == Quest2)
+		{
+			DeviceMeshPtr = Quest2Meshes.Find(DevicePath);
+		}
+		else
+		{
+			TPair<XrPath, XrPath> Key(Profile.interactionProfile, DevicePath);
+			DeviceMeshPtr = DeviceMeshes.Find(Key);
+		}
+
+		if (!DeviceMeshPtr)
+		{
+			return nullptr;
+		}
+		DeviceMeshPath = *DeviceMeshPtr;
+	}
+
+	UObject* DeviceMesh = DeviceMeshPath.TryLoad();
+	UStaticMesh* AsStaticMesh = Cast<UStaticMesh>(DeviceMesh);
+	if (!AsStaticMesh)
+	{
+		return nullptr;
+	}
+
+	const FName ComponentName = MakeUniqueObjectName(Owner, UStaticMeshComponent::StaticClass(),
+		*FString::Printf(TEXT("%s_Device%d"), TEXT("OpenXR"), DeviceId));
+	UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(Owner, ComponentName, Flags);
+	MeshComponent->SetStaticMesh(AsStaticMesh);
+	return MeshComponent;
 }

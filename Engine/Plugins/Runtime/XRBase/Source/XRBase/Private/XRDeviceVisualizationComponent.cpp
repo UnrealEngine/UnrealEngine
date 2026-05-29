@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-//
+
 #include "XRDeviceVisualizationComponent.h"
 #include "IXRSystemAssets.h"
 #include "Features/IModularFeatures.h"
@@ -16,7 +16,9 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogXRDeviceVisualizationComponent, Log, All);
 
+FName UXRDeviceVisualizationComponent::DefaultModelSourceId(TEXT("Default"));
 FName UXRDeviceVisualizationComponent::CustomModelSourceId(TEXT("Custom"));
+FName UXRDeviceVisualizationComponent::OpenXRDeprecatedSourceId(TEXT("OpenXR"));
 
 //=============================================================================
 UXRDeviceVisualizationComponent::UXRDeviceVisualizationComponent(const FObjectInitializer& ObjectInitializer)
@@ -26,7 +28,6 @@ UXRDeviceVisualizationComponent::UXRDeviceVisualizationComponent(const FObjectIn
 	MotionSource = FXRMotionControllerBase::LeftHandSourceId;
 	bAutoActivate = true;
 
-	// ensure InitializeComponent() gets called
 	bWantsInitializeComponent = true;
 }
 
@@ -49,10 +50,9 @@ void UXRDeviceVisualizationComponent::OnRegister() {
 #endif
 
 	UMotionControllerComponent* ParentController = FindParentMotionController();
-	if (ParentController != nullptr) 
+	if (ParentController != nullptr)
 	{
 		MotionSource = ParentController->GetTrackingMotionSource();
-		// Wait for controller to activate the rendering for this component.
 		bIsRenderingActive = false;
 		FXRTrackingSystemDelegates::OnXRInteractionProfileChanged.AddUObject(this, &UXRDeviceVisualizationComponent::OnInteractionProfileChanged);
 		UMotionControllerComponent::OnActivateVisualizationComponent.AddUObject(this, &UXRDeviceVisualizationComponent::SetIsRenderingActive);
@@ -60,7 +60,7 @@ void UXRDeviceVisualizationComponent::OnRegister() {
 		IVREditorModule::Get().OnVREditingModeExit().AddUObject(this, &UXRDeviceVisualizationComponent::OnCloseVREditor);
 #endif
 	}
-	else 
+	else
 	{
 		UE_LOGF(LogXRDeviceVisualizationComponent, Error, "No parent UMotionControllerComponent for %ls was found in the hierarchy. This component will not render anything.", *GetName());
 	}
@@ -86,12 +86,12 @@ void UXRDeviceVisualizationComponent::OnUnregister()
 
 //=============================================================================
 UMotionControllerComponent* UXRDeviceVisualizationComponent::FindParentMotionController()
-{	
+{
 	USceneComponent* Parent = GetAttachParent();
 	UMotionControllerComponent* ParentController;
 	while (Parent != nullptr) {
 		ParentController = Cast<UMotionControllerComponent>(Parent);
-		if (ParentController != nullptr) {	
+		if (ParentController != nullptr) {
 			return ParentController;
 		}
 		Parent = Parent->GetAttachParent();
@@ -102,7 +102,7 @@ UMotionControllerComponent* UXRDeviceVisualizationComponent::FindParentMotionCon
 //=============================================================================
 void UXRDeviceVisualizationComponent::SetIsVisualizationActive(bool bNewVisualizationState)
 {
-	if (bNewVisualizationState != bIsVisualizationActive) 
+	if (bNewVisualizationState != bIsVisualizationActive)
 	{
 		bIsVisualizationActive = bNewVisualizationState;
 	}
@@ -110,7 +110,7 @@ void UXRDeviceVisualizationComponent::SetIsVisualizationActive(bool bNewVisualiz
 }
 
 //=============================================================================
-bool UXRDeviceVisualizationComponent::CanDeviceBeDisplayed() 
+bool UXRDeviceVisualizationComponent::CanDeviceBeDisplayed()
 {
 	return bIsRenderingActive && bIsVisualizationActive;
 }
@@ -138,102 +138,122 @@ void UXRDeviceVisualizationComponent::SetCustomDisplayMesh(UStaticMesh* NewDispl
 	}
 }
 
+namespace
+{
+	// Resolve MotionSource to the IXRSystemAssets device-id that owns it (hand or HMD).
+	bool ResolveAssetSystemDeviceId(IXRSystemAssets* AssetSys, FName MotionSource, int32& OutDeviceId)
+	{
+		if (MotionSource == FXRMotionControllerBase::HMDSourceId)
+		{
+			OutDeviceId = IXRTrackingSystem::HMDDeviceId;
+			return true;
+		}
+		EControllerHand Hand;
+		if (!FXRMotionControllerBase::GetHandEnumForSourceName(MotionSource, Hand))
+		{
+			return false;
+		}
+		OutDeviceId = AssetSys->GetDeviceId(Hand);
+		return true;
+	}
+}
+
 //=============================================================================
 void UXRDeviceVisualizationComponent::RefreshMesh()
 {
-	if (CanDeviceBeDisplayed())
+	if (!CanDeviceBeDisplayed())
 	{
-		UStaticMeshComponent* StaticMeshComponent;
+		SetStaticMesh(nullptr);
+		return;
+	}
 
-		if (DisplayModelSource == UXRDeviceVisualizationComponent::CustomModelSourceId)
+	// 1. Custom — caller-supplied mesh.
+	if (DisplayModelSource == UXRDeviceVisualizationComponent::CustomModelSourceId)
+	{
+		if (CustomDisplayMesh)
 		{
-			if (CustomDisplayMesh)
-			{
-				SetStaticMesh(CustomDisplayMesh);
-				int32 MatCount = FMath::Min(GetNumMaterials(), DisplayMeshMaterialOverrides.Num());
-				SetMaterials(MatCount);
-			}
-			else
-			{
-				SetStaticMesh(nullptr);
-				UE_LOGF(LogXRDeviceVisualizationComponent, Error, "Failed to set a custom mesh for %ls because no custom mesh was specified.", *GetName());
-			}
+			SetStaticMesh(CustomDisplayMesh);
+			int32 MatCount = FMath::Min(GetNumMaterials(), DisplayMeshMaterialOverrides.Num());
+			SetMaterials(MatCount);
 		}
 		else
 		{
-			TArray<IXRSystemAssets*> XRAssetSystems = IModularFeatures::Get().GetModularFeatureImplementations<IXRSystemAssets>(IXRSystemAssets::GetModularFeatureName());
-			for (IXRSystemAssets* AssetSys : XRAssetSystems)
+			SetStaticMesh(nullptr);
+			UE_LOGF(LogXRDeviceVisualizationComponent, Error, "Custom display mesh was not set for %ls.", *GetName());
+		}
+		return;
+	}
+
+	// 2. OpenXR Runtime vs. Engine Assets (Deprecated) — both flow through IXRSystemAssets;
+	//    the deprecated branch skips the runtime render-model providers and uses the built-in
+	//    fallback. Warn once per component lifetime if the deprecated path is selected.
+	const bool bBuiltInOnly = (DisplayModelSource == UXRDeviceVisualizationComponent::OpenXRDeprecatedSourceId);
+	if (bBuiltInOnly && !bWarnedDeprecatedSource)
+	{
+		bWarnedDeprecatedSource = true;
+		UE_LOGF(LogXRDeviceVisualizationComponent, Warning,
+			"%ls: DisplayModelSource is set to 'Engine Assets (Deprecated)'. Switch to 'OpenXR Runtime' for the XR_EXT_render_model path; the bundled FBX table is scheduled for removal.",
+			*GetName());
+	}
+
+	TArray<IXRSystemAssets*> XRAssetSystems = IModularFeatures::Get().GetModularFeatureImplementations<IXRSystemAssets>(IXRSystemAssets::GetModularFeatureName());
+	for (IXRSystemAssets* AssetSys : XRAssetSystems)
+	{
+		int32 DeviceId = INDEX_NONE;
+		if (!ResolveAssetSystemDeviceId(AssetSys, MotionSource, DeviceId))
+		{
+			break;
+		}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (GetStaticMesh() && DisplayDeviceId.IsOwnedBy(AssetSys) && DisplayDeviceId.DeviceId == DeviceId)
+		{
+			// Already showing the mesh this device produces — no need to rebuild.
+			break;
+		}
+
+		DisplayModelLoadState = EModelLoadStatus::Pending;
+		FXRComponentLoadComplete LoadCompleteDelegate = FXRComponentLoadComplete::CreateUObject(this, &UXRDeviceVisualizationComponent::OnDisplayModelLoaded);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const EObjectFlags SubObjFlags = RF_Transactional | RF_TextExportTransient;
+		UPrimitiveComponent* RenderComponent = bBuiltInOnly
+			? AssetSys->CreateBuiltInRenderComponent(DeviceId, GetOwner(), SubObjFlags, /*bForceSynchronous=*/false, LoadCompleteDelegate)
+			: AssetSys->CreateRenderComponent(DeviceId, GetOwner(), SubObjFlags, /*bForceSynchronous=*/false, LoadCompleteDelegate);
+
+		if (UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(RenderComponent))
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (DisplayModelLoadState != EModelLoadStatus::Complete)
 			{
-				if (!DisplayModelSource.IsNone() && AssetSys->GetSystemName() != DisplayModelSource)
-				{
-					continue;
-				}
+				DisplayModelLoadState = EModelLoadStatus::InProgress;
+			}
+			DisplayDeviceId = FXRDeviceId(AssetSys, DeviceId);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			break;
+		}
 
-				int32 DeviceId = INDEX_NONE;
-				if (MotionSource == FXRMotionControllerBase::HMDSourceId)
-				{
-					DeviceId = IXRTrackingSystem::HMDDeviceId;
-				}
-				else
-				{
-					EControllerHand ControllerHandIndex;
-					if (!FXRMotionControllerBase::GetHandEnumForSourceName(MotionSource, ControllerHandIndex))
-					{
-						break;
-					}
-					DeviceId = AssetSys->GetDeviceId(ControllerHandIndex);
-				}
-
-				if (GetStaticMesh() && DisplayDeviceId.IsOwnedBy(AssetSys) && DisplayDeviceId.DeviceId == DeviceId)
-				{
-					// Assume that the current StaticMesh is the same one we'd get back, so don't recreate it
-					break;
-				}
-
-				// Needs to be set before CreateRenderComponent() since the LoadComplete callback may be triggered before it returns (for syncrounous loads)
-				DisplayModelLoadState = EModelLoadStatus::Pending;
-				FXRComponentLoadComplete LoadCompleteDelegate = FXRComponentLoadComplete::CreateUObject(this, &UXRDeviceVisualizationComponent::OnDisplayModelLoaded);
-
-				const EObjectFlags SubObjFlags = RF_Transactional | RF_TextExportTransient;
-				UPrimitiveComponent* RenderComponent = AssetSys->CreateRenderComponent(DeviceId, GetOwner(), SubObjFlags, /*bForceSynchronous=*/false, LoadCompleteDelegate);
-				if (RenderComponent != nullptr) 
-				{
-					StaticMeshComponent = Cast<UStaticMeshComponent>(RenderComponent);
-					if (StaticMeshComponent != nullptr) 
-					{
-						if (DisplayModelLoadState != EModelLoadStatus::Complete)
-						{
-							DisplayModelLoadState = EModelLoadStatus::InProgress;
-						}
-						DisplayDeviceId = FXRDeviceId(AssetSys, DeviceId);
-						break;
-					}
-					else 
-					{
-						DisplayModelLoadState = EModelLoadStatus::Unloaded;
-						SetStaticMesh(nullptr);
-						UE_LOGF(LogXRDeviceVisualizationComponent, Error, "CreateRenderComponent must return a UStaticMeshComponent. Setting a NULL StaticMesh.");
-					}
-				}
-				else 
-				{
-					DisplayModelLoadState = EModelLoadStatus::Unloaded;
-					SetStaticMesh(nullptr);
-					// xrGetCurrentInteractionProfile returns 0 for the first bunch of frames.
-					// There is a race condition between the MotionController starting the rendering on this component and the interaction profile becoming available.
-					// If the MotionController starts the rendering before an interaction profile has been found, the RenderComponent will be null and we don't want
-					// to fire an error for this.
-					if (bInteractionProfilePresent)
-					{
-						UE_LOGF(LogXRDeviceVisualizationComponent, Error, "CreateRenderComponent returned a NULL UPrimitiveComponent*. Setting a NULL StaticMesh.");
-					}
-				}
+		if (RenderComponent != nullptr)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			DisplayModelLoadState = EModelLoadStatus::Unloaded;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			SetStaticMesh(nullptr);
+			UE_LOGF(LogXRDeviceVisualizationComponent, Error, "CreateRenderComponent must return a UStaticMeshComponent.");
+		}
+		else
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			DisplayModelLoadState = EModelLoadStatus::Unloaded;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			SetStaticMesh(nullptr);
+			// xrGetCurrentInteractionProfile races the MC's rendering activation in the first
+			// frames; only log if the profile has actually been advertised once.
+			if (bInteractionProfilePresent)
+			{
+				UE_LOGF(LogXRDeviceVisualizationComponent, Error, "CreateRenderComponent returned a NULL UPrimitiveComponent*.");
 			}
 		}
-	}
-	else
-	{
-		SetStaticMesh(nullptr);
 	}
 }
 
@@ -244,6 +264,7 @@ void UXRDeviceVisualizationComponent::SetMaterials(int32 MatCount) {
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UXRDeviceVisualizationComponent::OnDisplayModelLoaded(UPrimitiveComponent* InDisplayComponent)
 {
 	if (DisplayModelLoadState == EModelLoadStatus::Pending || DisplayModelLoadState == EModelLoadStatus::InProgress)
@@ -256,10 +277,13 @@ void UXRDeviceVisualizationComponent::OnDisplayModelLoaded(UPrimitiveComponent* 
 			SetMaterials(MatCount);
 			DisplayModelLoadState = EModelLoadStatus::Complete;
 		}
-		else 
+		else
 		{
 			SetStaticMesh(nullptr);
-			UE_LOGF(LogXRDeviceVisualizationComponent, Warning, "OnDisplayModelLoaded expects to received a UStaticMeshComponent with a valid StaticMesh. Setting a NULL StaticMesh.");
+			// Verbose, not Warning: an extension plugin (e.g. OpenXRRenderModel) returns a no-mesh
+			// UStaticMeshComponent as a "defer, retry next broadcast" signal — a Warning here would
+			// fire every defer cycle.
+			UE_LOGF(LogXRDeviceVisualizationComponent, Verbose, "OnDisplayModelLoaded received a UStaticMeshComponent with no static mesh; clearing.");
 		}
 	}
 
@@ -268,10 +292,11 @@ void UXRDeviceVisualizationComponent::OnDisplayModelLoaded(UPrimitiveComponent* 
 		InDisplayComponent->DestroyComponent();
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-void UXRDeviceVisualizationComponent::SetIsRenderingActive(bool bRenderingIsActive) 
+void UXRDeviceVisualizationComponent::SetIsRenderingActive(bool bRenderingIsActive)
 {
-	if (bIsRenderingActive != bRenderingIsActive) 
+	if (bIsRenderingActive != bRenderingIsActive)
 	{
 		bIsRenderingActive = bRenderingIsActive;
 		RefreshMesh();

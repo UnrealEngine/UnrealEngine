@@ -5,7 +5,7 @@
 #include "IDetailCustomization.h"
 #include "Misc/Attribute.h"
 #include "Templates/SharedPointer.h"
-#include "Types/SlateEnums.h" // for ETextCommit, ESelectInfo
+#include "Types/SlateEnums.h"
 
 class IDetailLayoutBuilder;
 class IDetailPropertyRow;
@@ -17,14 +17,11 @@ class UObject;
 class FXRDeviceVisualizationDetails : public IDetailCustomization
 {
 public:
-	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
-	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 
 private:
-	void RefreshXRSourceList();
 	void SetSourcePropertyValue(const FName NewSystemName);
 	void UpdateSourceSelection(TSharedPtr<FName> NewSelection);
 
@@ -32,19 +29,21 @@ private:
 	void OnResetSourceValue(TSharedPtr<IPropertyHandle> PropertyHandle);
 	bool IsSourceValueModified(TSharedPtr<IPropertyHandle> PropertyHandle);
 	FText OnGetSelectedSourceText() const;
-	void OnSourceMenuOpened();
-	void OnSourceNameCommited(const FText& NewText, ETextCommit::Type InTextCommit);
 	TSharedRef<ITableRow> MakeSourceSelectionWidget(TSharedPtr<FName> Item, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnSourceSelectionChanged(TSharedPtr<FName> NewSelection, ESelectInfo::Type SelectInfo);
-	
+
 	void CustomizeCustomMeshRow(IDetailPropertyRow& PropertyRow);
 	bool IsCustomMeshPropertyEnabled() const;
+
+	// Display label for a source FName. Maps None → "Default", OpenXR → "OpenXR (deprecated)",
+	// Custom → "Custom"; anything else → its raw FName for forward-compat.
+	static FText SourceDisplayText(FName Source);
+
+	// Tooltip shown on hover, explaining what each source does.
+	static FText SourceTooltipText(FName Source);
 
 	TArray< TWeakObjectPtr<UObject> > SelectedObjects;
 	TSharedPtr<IPropertyHandle> XRSourceProperty;
 	TArray< TSharedPtr<FName> > XRSourceNames;
 	TAttribute<bool> UseCustomMeshAttr;
-	TSharedPtr<IPropertyHandle> DisplayMaterialsProperty;
-
-	static TMap< FName, TSharedPtr<FName> > CustomSourceNames;
 };
