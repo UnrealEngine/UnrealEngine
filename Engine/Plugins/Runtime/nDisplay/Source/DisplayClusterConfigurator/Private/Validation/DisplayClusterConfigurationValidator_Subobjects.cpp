@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "Validation/DisplayClusterConfigurationValidator_Subobjects.h"
 
 #include "Blueprints/DisplayClusterBlueprint.h"
