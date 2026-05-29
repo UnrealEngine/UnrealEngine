@@ -308,10 +308,12 @@ namespace uba
 					return;
 				//m_d2dRenderTarget->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
 
-				// Clamp the text cache height to whatever the underlying D3D feature level actually supports.
-				// 16k is the FL11 max; RDP / software fallbacks can land at 8k or lower, which would make
-				// CreateCompatibleRenderTarget below fail silently and crash subsequent BeginDraw calls.
-				m_bitmapCacheHeight = Min<int>(BitmapCacheHeight, int(m_d2dRenderTarget->GetMaximumBitmapSize()));
+				// Clamp the text cache height to the device's max bitmap size (lower on RDP / software fallbacks). It's in pixels,
+				// but the cache is sized in DIPs and inherits our DPI, so convert it - else a DPI-aware (embedded) session requests >16k px.
+				float dpiX, dpiY;
+				m_d2dRenderTarget->GetDpi(&dpiX, &dpiY);
+				int maxCacheHeightDip = int(float(m_d2dRenderTarget->GetMaximumBitmapSize()) * 96.0f / dpiY);
+				m_bitmapCacheHeight = Min<int>(BitmapCacheHeight, maxCacheHeightDip);
 				m_lastBitmapOffset = m_bitmapCacheHeight;
 			}
 
