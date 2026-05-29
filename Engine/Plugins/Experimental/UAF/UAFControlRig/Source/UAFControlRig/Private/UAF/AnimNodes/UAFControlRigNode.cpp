@@ -131,6 +131,7 @@ namespace UE::UAF
 	void FUAFControlRig::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 	{
 		FUAFControlRig* That = static_cast<FUAFControlRig*>(This);
+		Collector.AddPropertyReferencesWithStructARO(FInstancedPropertyBag::StaticStruct(), &That->CachedInputs);
 		Collector.AddPropertyReferencesWithStructARO(FUAFControlRigAnimOp::StaticStruct(), &That->AnimOp);
 	}
 
