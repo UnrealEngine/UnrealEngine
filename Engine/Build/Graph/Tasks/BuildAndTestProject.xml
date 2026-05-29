@@ -731,8 +731,8 @@
 				<Property Name="CloudArtifactPlatformPackagedNodeName" Value="$(PlatformPublishPackagedNodeName) (Cloud)" />
 				<Property Name="CloudArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformGenerateSODBNodeName" Value="$(PreNodeNameWithPlatform)Generate SODB $(TargetPlatform)$(VariationTitle)" />
+				<Property Name="CloudPlatformSODBArtifactNodeName" Value="$(PlatformGenerateSODBNodeName) Publish (Cloud)" />
 				<Property Name="CloudPlatformStagedArtifactRequires" Value="$(PlatformStageNodeName)" />
-				<Property Name="CloudPlatformStagedArtifactRequires" Value="$(CloudPlatformStagedArtifactRequires);#$(PlatformGenerateSODBNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
 				<Property Name="RequirePlatformStaged" Value="$(PlatformStageNodeName)" />
 				<Property Name="RequirePlatformStaged" Value="$(PlatformStageNodeName) Server" If="$(DedicatedServer)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformStagedArtifactNodeName)" If="!$(SkipPublish) And $(PublishHordeArtifacts)"/>
@@ -741,6 +741,7 @@
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName)" If="!$(SkipPublish) And $(PublishBuilds)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformPublishStagedNodeName) Server" If="!$(SkipPublish) And $(PublishBuilds) And $(DedicatedServer)"/>
 				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(PlatformGenerateSODBNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64'"/>
+				<Property Name="RequirePlatformStaged" Value="$(RequirePlatformStaged);$(CloudPlatformSODBArtifactNodeName)" If="$(WithASD) And '$(TargetPlatform)' == 'Win64' And $(PublishCloudArtifacts)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(PlatformPackageNodeName) Server" If="$(DedicatedServer)"/>
 				<Property Name="RequirePlatformPackaged" Value="$(RequirePlatformPackaged);$(HordeArtifactPlatformPackagedNodeName)" If="!$(SkipPublish) And $(PublishHordeArtifacts)"/>
@@ -874,7 +875,7 @@
 					<Node Name="$(PlatformGenerateSODBNodeName)" Requires="$(PreNodeName)Compile Tools Win64;#$(PlatformCookNodeName)">
 						<Delete Files="$(ASDSODBDir)/..." />
 						<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="generatesodb -ShaderCodeDir=&quot;$(ASDShaderCodeDir)&quot; -OutputDir=&quot;$(ASDSODBDir)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename) -DirectWrite -AllCompute -Clean" />
-						<!-- Tag the SODB so the cooked-build cloud artifact picks it up as a metadata build part. -->
+						<!-- Tag the SODB so the standalone SODB cloud artifact can pick it up. -->
 						<Tag Files="$(ASDSODBDir)/..." With="#$(PlatformGenerateSODBNodeName)" />
 					</Node>
 
@@ -994,11 +995,25 @@
 								Project="$(TargetProject)" 
 								Platform="$(StagedPlatformFolder)" 
 								Files="#$(PlatformStageNodeName) Files"
-								MetadataFiles="#$(PlatformGenerateSODBNodeName)"
 							/>
 							<Delete Files="$(TargetDirectory)/artifactmetadata.json"/>
 						</Node>
 					</Do>
+
+					<!-- Publish (SODB) (Cloud): the SODB is an ASD PSDB-compile input, not part of the runtime
+					     image, so it ships as its own artifact. Gated via RequirePlatformStaged, not a Do/If here. -->
+					<Node Name="$(CloudPlatformSODBArtifactNodeName)" Requires="#$(PlatformGenerateSODBNodeName)">
+						<CreateCloudArtifact
+							Name="$(ProjectName)-$(TargetPlatform)$(VariationTitle)-SODB"
+							BuildGroup="$(BuildVersion)"
+							Type="staged-build"
+							BaseDir="$(ASDSODBDir)"
+							Metadata="cookPlatform=$(StagedPlatformFolder)$(VariationTitle);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)"
+							Project="$(TargetProject)"
+							Platform="$(StagedPlatformFolder)"
+							Files="#$(PlatformGenerateSODBNodeName)"
+						/>
+					</Node>
 
 					<!-- Publish (Staged) (Horde) -->
 					<Do If="$(PublishHordeArtifacts)">
