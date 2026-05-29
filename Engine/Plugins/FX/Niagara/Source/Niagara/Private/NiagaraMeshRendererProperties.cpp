@@ -229,6 +229,12 @@ public:
 			const int32 NumLODs = RayTracingLODs.Num();
 			const int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? RenderData->GetCurrentFirstLODIdx(LODLevel) : 0;
 
+			if (!RayTracingLODs.IsValidIndex(RayTracingMinLOD))
+			{
+				OutLODModelData.LODIndex = INDEX_NONE;
+				return;
+			}
+
 			for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
 			{
 				const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
