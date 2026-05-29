@@ -152,6 +152,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		const settingsQueuedUnblocks = this.settings.get('edgesQueuedToUnblock')
 		this.edgesQueuedToUnblock = new Set(Array.isArray(settingsQueuedUnblocks) ? settingsQueuedUnblocks : [])
+
+		const settingsDeferredCl = this.settings.get('deferredCl')
+		const settingsDeferredSince = this.settings.get('deferredSince')
+		if (typeof settingsDeferredCl === 'number' && typeof settingsDeferredSince === 'number') {
+			this.deferredCl = settingsDeferredCl
+			this.deferredSince = new Date(settingsDeferredSince)
+		}
 		
 		this.conflicts = new Conflicts(branchDef.upperName, eventTriggers, this.settings, externalUrl, this.branchGraph.config.reportToBuildHealth, this.nodeBotLogger)
 
@@ -724,6 +731,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	persistQueuedChanges() {
 		this.settings.set('queuedCls', this.queuedChanges);
 		this.settings.set('edgesQueuedToUnblock', [...this.edgesQueuedToUnblock]);
+	}
+
+	private persistDeferralState() {
+		this.settings.set('deferredCl', this.deferredCl)
+		this.settings.set('deferredSince', this.deferredSince ? this.deferredSince.getTime() : null)
 	}
 
 	reconsider(instigator: string, changenum: number, additionalArgs?: Partial<ReconsiderArgs>) {
@@ -1959,6 +1971,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					this.deferredSince = new Date()
 				}
 				this.deferredCl = change.change
+				this.persistDeferralState()
 				return
 			}
 
@@ -1966,11 +1979,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			if (this.isBlocked) {
 				this.deferredCl = null
 				this.deferredSince = null
+				this.persistDeferralState()
 				return
 			}
 
 			this.deferredCl = null
 			this.deferredSince = null
+			this.persistDeferralState()
 
 			if (change.change > this.lastCl) {
 				this.lastCl = change.change
