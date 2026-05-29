@@ -1237,7 +1237,7 @@ function createPauseDivs(data, conflict) {
 	}
 
 	// Display deferral info if applicable
-	if (data.deferred_cl) {
+	if (data.deferred_visible) {
 		const cl = data.deferred_cl
 		// `cl` is numeric (data.deferred_cl from server). makeClMenuButton
 		// still interpolates other server-config values (swarmURL, jobLink,
@@ -1363,7 +1363,7 @@ function postRenderNameCell_Node(nameCell, nodeData, includeCollapseControls, co
 	}
 
 	// Append Pause Info
-	if (!nodeData.is_available || nodeData.deferred_cl) {
+	if (!nodeData.is_available || nodeData.deferred_visible) {
 		nameCell.append(createPauseDivs(nodeData, conflict))
 	}
 
@@ -1422,9 +1422,9 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 	else if (!edgeData.is_paused) {
 		// If we're not paused, but the node is paused or blocked, display a message informing users
 		// that we'll not be receiving any work.
-		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_cl) {
-			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_cl && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
-			const nodeColor = (nodeData.deferred_cl && !nodeData.is_blocked && !nodeData.is_paused) ? 'var(--rm-status-deferred)' : 'var(--rm-status-retrying)'
+		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_visible) {
+			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_visible && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
+			const nodeColor = (nodeData.deferred_visible && !nodeData.is_blocked && !nodeData.is_paused) ? 'var(--rm-status-deferred)' : 'var(--rm-status-retrying)'
 			$('<div>')
 				.text('NODE ' + nodeLabel)
 				.addClass('important-status')
@@ -1502,7 +1502,7 @@ function renderStatusCell_Common(statusCell, data) {
 
 	let text = null, color = 'var(--rm-status-running)'
 	// If the node is currently processing (active) display as such
-	if (data.deferred_cl) {
+	if (data.deferred_visible) {
 		text = 'DEFERRED'
 		color = 'var(--rm-status-deferred)'
 	}

@@ -92,6 +92,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private ticksSinceLastNewP4Commit = 0
 	private skipTickCounter = 0
 	private deferredCl: number | null = null
+	private deferredSince: Date | null = null
 
 	// Catch-up scanning. null = healthy (single open-ended `p4 changes` per tick).
 	// Set to a CL window when an open-ended query trips P4 maxscanrows; one chunked
@@ -1606,6 +1607,15 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		if (this.deferredCl !== null) {
 			status.deferred_cl = this.deferredCl
+			// Brief deferrals (one tick of phase drift) are normal; only surface on
+			// the dashboard once the bot has been stuck for 3 tick intervals.
+			if (this.deferredSince !== null) {
+				const ageMs = Date.now() - this.deferredSince.getTime()
+				const thresholdMs = 2 * this.branchGraph.config.checkIntervalSecs * 1000
+				if (ageMs > thresholdMs) {
+					status.deferred_visible = true
+				}
+			}
 		}
 
 		status.conflicts = [] as any[]
@@ -1928,6 +1938,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const changeResult = await this._processAndMergeCl(availableEdges, change, false)
 
 			if (changeResult.deferred) {
+				if (this.deferredCl !== change.change) {
+					this.deferredSince = new Date()
+				}
 				this.deferredCl = change.change
 				return
 			}
@@ -1935,10 +1948,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			// Exit immediately on syntax errors or merge conflicts
 			if (this.isBlocked) {
 				this.deferredCl = null
+				this.deferredSince = null
 				return
 			}
 
 			this.deferredCl = null
+			this.deferredSince = null
 
 			if (change.change > this.lastCl) {
 				this.lastCl = change.change

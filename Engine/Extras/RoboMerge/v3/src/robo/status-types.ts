@@ -104,6 +104,7 @@ export type BotStatusFields = Partial<PauseStatusFields> & {
 
 	retry_cl?: number
 	deferred_cl?: number
+	deferred_visible?: boolean
 }
 
 export type EdgeStatusFields = BotStatusFields & {
