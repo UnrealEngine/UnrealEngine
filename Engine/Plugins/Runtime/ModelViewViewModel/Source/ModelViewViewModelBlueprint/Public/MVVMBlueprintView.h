@@ -186,7 +186,6 @@ public:
 	}
 
 #if WITH_EDITOR
-	UE_API virtual void PostLoad() override;
 	UE_API virtual void PreSave(FObjectPreSaveContext Context) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
@@ -230,6 +229,10 @@ public:
 	TArray<FName> TemporaryGraphNames;
 
 private:
+#if WITH_EDITOR
+	void Deprecate();
+#endif
+
 	UPROPERTY(Instanced)
 	TObjectPtr<UMVVMBlueprintViewSettings> Settings;
 
