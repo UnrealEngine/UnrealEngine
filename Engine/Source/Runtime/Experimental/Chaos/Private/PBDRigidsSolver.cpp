@@ -956,7 +956,7 @@ namespace Chaos
 		}
 
 		// Enqueue a command to remove the particle and delete the proxy
-		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [Proxy, UniqueIdx, this]()
+		EnqueueCommandImmediate([Proxy, UniqueIdx, this]()
 		{
 			UE_LOGF(LogPBDRigidsSolver, Verbose, "FPBDRigidsSolver::UnregisterObject() ~ Dequeue");
 
@@ -976,10 +976,7 @@ namespace Chaos
 			int32 DelayDestroyFrames = 0;
 			if (MRewindData)
 			{
-				if (!MRewindData->IsResim())
-				{
-					MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
-				}
+				MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
 
 				if (bResimDelayDestroyObject)
 				{
@@ -1050,7 +1047,7 @@ namespace Chaos
 
 		// Particles are removed from acceleration structure in FPhysScene_Chaos::RemoveObject.
 
-		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [InProxy, this]()
+		EnqueueCommandImmediate([InProxy, this]()
 		{
 			// Remove stale events for particles that no longer exist
 			// See comments in ClearCollisionEventsForProxy for potential race condition
@@ -1062,10 +1059,7 @@ namespace Chaos
 			int32 DelayDestroyFrames = 0;
 			if (MRewindData)
 			{
-				if (!MRewindData->IsResim())
-				{
-					MRewindData->DisableInHistoryFromFrame(InProxy, INDEX_NONE);
-				}
+				MRewindData->DisableInHistoryFromFrame(InProxy, INDEX_NONE);
 
 				if (bResimDelayDestroyObject)
 				{
@@ -1125,7 +1119,7 @@ namespace Chaos
 			GTParticle->SetProxy(nullptr);
 		}
 
-		EnqueueCommandScheduled_External(GetMarshallingManager().GetInternalStep_External(), [Proxy, this]()
+		EnqueueCommandImmediate([Proxy, this]()
 			{
 				// Remove stale events for particles that no longer exist
 				// See comments in ClearCollisionEventsForProxy for potential race condition
@@ -1141,10 +1135,7 @@ namespace Chaos
 				int32 DelayDestroyFrames = 0;
 				if (MRewindData)
 				{
-					if (!MRewindData->IsResim())
-					{
-						MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
-					}
+					MRewindData->DisableInHistoryFromFrame(Proxy, INDEX_NONE);
 
 					if (bResimDelayDestroyObject)
 					{
