@@ -546,6 +546,13 @@ public:
 	// Returns the leaf in the path
 	static CORE_API FString GetPathLeaf(FString&& InPath);
 
+	// Returns the first InclusiveComponentCount components of InPath, e.g.
+	// GetPathPrefix("/foo/bar/baz.ini", 2) == "/foo/bar". Both '/' and '\' are
+	// treated as separators. Path normalization is not performed, so '..' and
+	// duplicate slashes are not collapsed--if that matters for your input, call
+	// FPaths::NormalizeFilename and FPaths::CollapseRelativeDirectories first.
+	static CORE_API FString GetPathPrefix(const FString& InPath, int32 InclusiveComponentCount);
+
 	/** Changes the extension of the given filename (does nothing if the file has no extension) */
 	static CORE_API FString ChangeExtension(const FString& InPath, const FString& InNewExtension);
 
