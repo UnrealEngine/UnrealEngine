@@ -579,21 +579,22 @@ protected:
 	ERemoteObjectSerializationFlags RemoteSerializationFlags = ERemoteObjectSerializationFlags::None;
 public:
 
-	bool PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
+	void PopulateObjectHeader(UObject* Object, FRemoteObjectHeader& OutHeader)
 	{
 		using namespace UE::RemoteObject;
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::CoreUObject::Private;
 
+		FRemoteObjectId RemoteId = FRemoteObjectId(Object);
+		checkf(!RemoteId.IsAsset(), TEXT("Attempted to serialize %s. Assets can't be migrated"), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
+
 		OutHeader.Name = TableGenerator.AddNameToNameMap(Object->GetFName());
-		OutHeader.RemoteId = TableGenerator.AddRemoteIdToIdMap(FRemoteObjectId(Object));
+		OutHeader.RemoteId = TableGenerator.AddRemoteIdToIdMap(RemoteId);
 		OutHeader.Class = Object->GetClass();
 		UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
 		OutHeader.Outer = Outer;
 		OutHeader.Archetype = Object->GetArchetype();
 		OutHeader.InternalFlags = (int32)(Object->GetInternalFlags() & EInternalObjectFlags::Garbage);
-
-		return true;
 	}
 
 	void CreatePackedObjectHeaders(const TArray<FRemoteObjectHeader>& InHeaders)
@@ -1183,21 +1184,14 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 
 		FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);
 		FRemoteObjectHeader Header;
-		if (Ar.PopulateObjectHeader(ObjectToSerialize, Header))
-		{
-			FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
-			OutObjects.Add(ObjectToSerialize);
+		Ar.PopulateObjectHeader(ObjectToSerialize, Header);
 
-			SerializedHeader.StartOffset = IntCastChecked<int32>(Ar.Tell());
+		FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
+		OutObjects.Add(ObjectToSerialize);
 
-			Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
-		}
-		else
-		{
-			UE_LOGF(LogRemoteSerialization, Warning, "Unable to serialize object (asset: %ls) %ls",
-				FRemoteObjectId(ObjectToSerialize).IsAsset() ? TEXT("yes") : TEXT("no"),
-				*ObjectToSerialize->GetPathName());
-		}
+		SerializedHeader.StartOffset = IntCastChecked<int32>(Ar.Tell());
+
+		Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
 	}
 
 	checkf(OutObjects.Contains(RequestedObject), TEXT("Requested object %s was NOT serialized"), *RequestedObject->GetPathName());
