@@ -4231,6 +4231,11 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 			return false;
 		}
 
+		if (!GCsvProfilerIsCapturing && GCsvProfilerIsWritingFile && CVarCsvBlockOnCaptureEnd.GetValueOnGameThread() == 0)
+		{
+			return false;
+		}
+
 		UE_LOGF(LogCsvProfiler, Display, "Capture Stop requested");
 
 		// signal external profiler that we are done
