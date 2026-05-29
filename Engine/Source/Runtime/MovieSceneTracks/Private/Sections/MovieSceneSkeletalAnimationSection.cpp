@@ -345,12 +345,10 @@ TOptional<TRange<FFrameNumber> > UMovieSceneSkeletalAnimationSection::GetAutoSiz
 		FFrameTime InnerStartTime = Params.StartFrameOffset + Params.FirstLoopStartFrameOffset;
 		FFrameTime InnerEndTime = IFrameNumber - Params.EndFrameOffset;
 
-		TOptional<FFrameTime> OuterStartTime = InnerToOuterTransform.TryTransformTime(InnerStartTime);
-		TOptional<FFrameTime> OuterEndTime = InnerToOuterTransform.TryTransformTime(InnerEndTime);
-		if (OuterStartTime.IsSet() && OuterEndTime.IsSet())
-		{
-			return TRange<FFrameNumber>(GetInclusiveStartFrame(), GetInclusiveStartFrame() + (OuterEndTime.GetValue() - OuterStartTime.GetValue()).FrameNumber);
-		}
+		const FFrameTime OuterStartTime = InnerToOuterTransform.TryTransformTime(InnerStartTime).Get(InnerStartTime);
+		const FFrameTime OuterEndTime = InnerToOuterTransform.TryTransformTime(InnerEndTime).Get(InnerEndTime);
+
+		return TRange<FFrameNumber>(GetInclusiveStartFrame(), GetInclusiveStartFrame() + (OuterEndTime - OuterStartTime).FrameNumber);
 	}
 	return TOptional<TRange<FFrameNumber>>();
 }
