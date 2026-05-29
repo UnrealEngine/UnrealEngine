@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.IoStore;
 using EpicGames.Serialization;
 using System;
 using System.Collections;
@@ -90,6 +91,9 @@ namespace AutomationScripts.Oplog
 		/// <summary>Files from the oplog bulkdata array for this package (e.g. .ubulk, .uptnl).</summary>
 		public IReadOnlyList<PackageFileInfo> BulkDataFiles { get; }
 
+		/// <summary>Metadata about each bulkdata payload in the package. </summary>
+		public IReadOnlyList<BulkDataPayloadMetaData> BulkDataPayloadMetaData { get; }
+
 		internal PackageMetadata(
 			string packageName,
 			ulong packageId,
@@ -98,7 +102,8 @@ namespace AutomationScripts.Oplog
 			string className = "",
 			bool isPrimaryAsset = false,
 			IReadOnlyList<PackageFileInfo>? packageFiles = null,
-			IReadOnlyList<PackageFileInfo>? bulkDataFiles = null)
+			IReadOnlyList<PackageFileInfo>? bulkDataFiles = null,
+			IReadOnlyList<BulkDataPayloadMetaData>? bulkDataPayloadMetaData = null)
 		{
 			PackageName = packageName;
 			PackageId = packageId;
@@ -108,6 +113,7 @@ namespace AutomationScripts.Oplog
 			IsPrimaryAsset = isPrimaryAsset;
 			PackageFiles = packageFiles ?? [];
 			BulkDataFiles = bulkDataFiles ?? [];
+			BulkDataPayloadMetaData = bulkDataPayloadMetaData ?? [];
 		}
 	}
 

@@ -65,7 +65,8 @@ namespace AutomationScripts.Oplog
 					className,
 					isPrimaryAsset,
 					entry.PackageFiles,
-					entry.BulkDataFiles);
+					entry.BulkDataFiles,
+					entry.BulkDataPayloadMetaData);
 
 				data.IndexById[entry.PackageId]    = i;
 				data.IndexByName[entry.PackageName] = i;
