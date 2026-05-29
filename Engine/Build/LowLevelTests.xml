@@ -34,6 +34,7 @@
 	<Macro Name="Catch2BuildAppendExtraCMakeArgs" Arguments="ExtraArgValue">
 		<Property Name="CMakeAdditionalArgs" Value="$(CMakeAdditionalArgs) $(ExtraArgValue)"/>
 	</Macro>
+	<Macro Name="Catch2BuildFinalizeSetup"/>
 	<Macro Name="SelectBuildPlatformAndAgentType" Arguments="Platform" OptionalArguments="IsBuildingCatch2">
 		<Do If="'$(Platform)' == 'Linux' Or '$(Platform)' == 'LinuxArm64'">
 			<Property Name="AgentType" Value="Linux"/>
@@ -342,6 +343,7 @@
 						</Do>
 						<Expand Name="Catch2BuildAppendExtraCMakeArgsPlatform" Platform="$(Platform)" Variant="$(Variant)"/>
 						<Expand Name="Catch2BuildLibOutputPathPlatform" Platform="$(Platform)" Variant="$(Variant)"/>
+						<Expand Name="Catch2BuildFinalizeSetup"/>
 						<Property Name="Generator" Value="$(Catch2CMakeGeneratorOverride)" If="'$(Catch2CMakeGeneratorOverride)' != ''"/>
 						<Command Name="BuildCMakeLib"
 								 Arguments="-CMakeGenerator=$(Generator) -MakeTarget=Catch2 -TargetLib=Catch2 -TargetLibVersion=$(Catch2VersionBuild) -BinOutputPath=Binaries -LibOutputPath=$(LibOutputPath) -TargetPlatform=$(TargetPlatform) -TargetConfigs=$(TargetConfigs) -SkipCreateChangelist $(ExtraCMakeArgs) -CMakeAdditionalArguments=&quot;$(CommonExtraCmakeArgs) $(CMakeAdditionalArgs)&quot;"/>
