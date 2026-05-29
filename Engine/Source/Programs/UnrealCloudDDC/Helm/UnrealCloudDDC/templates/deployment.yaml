@@ -105,6 +105,16 @@ spec:
           containerPort: 8082
         - name: internal-http2
           containerPort: 8083
+        {{- if .Values.startupProbe.enabled }}
+        startupProbe:
+          httpGet:
+            path: {{ default "health/live" .Values.startupProbe.path }}
+            port: http
+          periodSeconds: {{ .Values.startupProbe.periodSeconds }}
+          timeoutSeconds: {{ .Values.startupProbe.timeoutSeconds }}
+          successThreshold: {{ .Values.startupProbe.successThreshold }}
+          failureThreshold: {{ .Values.startupProbe.failureThreshold }}
+        {{- end }}
         {{- if .Values.livenessProbe.enabled }}
         livenessProbe:
           {{- if .Values.livenessProbe.useCurlHealthCheck }}
@@ -215,6 +225,16 @@ spec:
         - containerPort: 18080
         - name: nginx-redirect
           containerPort: 18090
+        {{- if .Values.nginx.startupProbe.enabled }}
+        startupProbe:
+          httpGet:
+            path: {{ default "health/live" .Values.nginx.startupProbe.path }}
+            port: nginx-http
+          periodSeconds: {{ .Values.nginx.startupProbe.periodSeconds }}
+          timeoutSeconds: {{ .Values.nginx.startupProbe.timeoutSeconds }}
+          successThreshold: {{ .Values.nginx.startupProbe.successThreshold }}
+          failureThreshold: {{ .Values.nginx.startupProbe.failureThreshold }}
+        {{- end }}
         {{- if .Values.nginx.livenessProbe.enabled }}
         livenessProbe:
           httpGet:
