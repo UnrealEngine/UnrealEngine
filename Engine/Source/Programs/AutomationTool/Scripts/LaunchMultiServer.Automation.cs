@@ -266,10 +266,10 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		public int BotCount = 0;
 
 		[CommandLine, Help("ProxyServerCount=##", "Specify how many proxy servers to launch in client=proxy mode")]
-		public int ProxyServerCount = 1;
+		public int ProxyServerCount = 0;
 
 		[CommandLine, Help("ProxyClientCount=##", "Specify how many clients to launch PER SERVER in client=proxy mode")]
-		public int ProxyClientCount = 1;
+		public int ProxyClientCount = 0;
 
 		[CommandLine, Help("ProxyBotCount=##", "Specify how many bots to launch PER SERVER in client=proxy mode. Prefer -BotCount=XX.")]
 		public int ProxyBotCount = 0;
@@ -368,72 +368,71 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			string[] AllGameServerAddresses = LocalGameServerAddresses.Concat(NonLocalServerAddresses).ToArray();
 
 			// Now start-up the clients
-			foreach (string ClientValue in ClientType)
+			bool bHasDirectClient = ClientType.Contains("direct");
+			if (bHasDirectClient)
 			{
-				if (ClientValue.ToLower() == "direct")
+				int MaxDirectClientCount = 0;
+				foreach (var GameServerAddressWithPortRange in AllGameServerAddresses)
 				{
-					int MaxDirectClientCount = 0;
-					foreach (var GameServerAddressWithPortRange in AllGameServerAddresses)
+					string GameServerBaseAddress;
+					int StartPort, EndPort;
+					bool bValidAddress = ParseAddressAndPortRange(out GameServerBaseAddress, out StartPort, out EndPort, GameServerAddressWithPortRange);
+					if (bValidAddress)
 					{
-						string GameServerBaseAddress;
-						int StartPort, EndPort;
-						bool bValidAddress = ParseAddressAndPortRange(out GameServerBaseAddress, out StartPort, out EndPort, GameServerAddressWithPortRange);
-						if (bValidAddress)
-						{
-							MaxDirectClientCount += (EndPort - StartPort) + 1;
-						}
-					}
-
-					if (DirectClientCount != 0)
-					{
-						if (DirectClientCount > MaxDirectClientCount)
-						{
-							Logger.LogWarning($"Specified DirectClientCount=({DirectClientCount}) but only a maximum of {MaxDirectClientCount} addresses to connect to.");
-							DirectClientCount = MaxDirectClientCount;
-						}
-					}
-					else
-					{
-						DirectClientCount = MaxDirectClientCount;
-					}
-                    Logger.LogInformation($"Starting {DirectClientCount} direct client instances connecting to MultiServer instances");
-					StartProcessesForClients(ProcessLaunchType.DirectClient, AllGameServerAddresses, CommonArgs, 1, DirectClientCount);
-
-					if (BotCount > 0)
-					{
-						// NumBotsPerServer = Ceil(BotCount / ServerCount);
-						int ServerCount = CountServers(AllGameServerAddresses);
-						int NumBotsPerServer = (BotCount + ServerCount - 1) / ServerCount;
-
-						Logger.LogInformation($"Starting {BotCount} bots connecting to {string.Join(',', AllGameServerAddresses)}. Roughly {NumBotsPerServer} per server.");
-						StartProcessesForClients(ProcessLaunchType.BotClient, AllGameServerAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", NumBotsPerServer, BotCount);
+						MaxDirectClientCount += (EndPort - StartPort) + 1;
 					}
 				}
-				else if (ClientValue.ToLower() == "proxy")
+
+				if (DirectClientCount != 0)
 				{
-					Logger.LogInformation($"Starting {ProxyServerCount} Proxy Servers each with {ProxyClientCount} Clients");
-
-					string[] LocalProxyAddresses = GenerateLocalServerAddressRange(ProxyServerCount, ProxyServerBasePort);
-					StartProcessesForProxyServer(LocalProxyAddresses, AllGameServerAddresses, CommonArgs);
-					StartProcessesForClients(ProcessLaunchType.ProxyClient, LocalProxyAddresses, CommonArgs, ProxyClientCount);
-
-					if (ProxyBotCount > 0)
+					if (DirectClientCount > MaxDirectClientCount)
 					{
-						Logger.LogInformation($"Starting {ProxyBotCount} bots for each proxy address: {string.Join(',', LocalProxyAddresses)}.");
-						StartProcessesForClients(ProcessLaunchType.BotClient, LocalProxyAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", ProxyBotCount);
-					}
-
-					if (BotCount > 0)
-					{
-						// NumBotsPerProxy = Ceil(BotCount / ProxyServerCount);
-						int NumBotsPerProxy = (BotCount + ProxyServerCount - 1) / ProxyServerCount;
-						Logger.LogInformation($"Starting {BotCount} bots connecting to {string.Join(',', LocalProxyAddresses)}. Roughly {NumBotsPerProxy} per proxy.");
-						StartProcessesForClients(ProcessLaunchType.BotClient, LocalProxyAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", NumBotsPerProxy, BotCount);
+						Logger.LogWarning($"Specified DirectClientCount=({DirectClientCount}) but only a maximum of {MaxDirectClientCount} addresses to connect to.");
+						DirectClientCount = MaxDirectClientCount;
 					}
 				}
 				else
 				{
-					Logger.LogWarning($"Unknown client type specified: {ClientValue}");
+					DirectClientCount = MaxDirectClientCount;
+				}
+
+                Logger.LogInformation($"Starting {DirectClientCount} direct client instances connecting to MultiServer instances");
+				StartProcessesForClients(ProcessLaunchType.DirectClient, AllGameServerAddresses, CommonArgs, 1, DirectClientCount);
+
+				if (BotCount > 0)
+				{
+					// NumBotsPerServer = Ceil(BotCount / ServerCount);
+					int ServerCount = CountServers(AllGameServerAddresses);
+					int NumBotsPerServer = (BotCount + ServerCount - 1) / ServerCount;
+
+					Logger.LogInformation($"Starting {BotCount} bots connecting to {string.Join(',', AllGameServerAddresses)}. Roughly {NumBotsPerServer} per server.");
+					StartProcessesForClients(ProcessLaunchType.BotClient, AllGameServerAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", NumBotsPerServer, BotCount);
+				}
+			}
+
+			bool bHasProxyClient = ClientType.Contains("proxy");
+			if (bHasProxyClient)
+			{
+				ProxyServerCount = Math.Max(ProxyServerCount, 1);
+				ProxyClientCount = Math.Max(ProxyClientCount, 1);
+
+				Logger.LogInformation($"Starting {ProxyServerCount} Proxy Servers. Each Proxy has {ProxyClientCount} Clients.");
+				string[] LocalProxyAddresses = GenerateLocalServerAddressRange(ProxyServerCount, ProxyServerBasePort);
+				StartProcessesForProxyServer(LocalProxyAddresses, AllGameServerAddresses, CommonArgs);
+				StartProcessesForClients(ProcessLaunchType.ProxyClient, LocalProxyAddresses, CommonArgs, ProxyClientCount);
+
+				if (ProxyBotCount > 0)
+				{
+					Logger.LogInformation($"Starting {ProxyBotCount} bots for each proxy address: {string.Join(',', LocalProxyAddresses)}.");
+					StartProcessesForClients(ProcessLaunchType.BotClient, LocalProxyAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", ProxyBotCount);
+				}
+
+				if (BotCount > 0)
+				{
+					// NumBotsPerProxy = Ceil(BotCount / ProxyServerCount);
+					int NumBotsPerProxy = (BotCount + ProxyServerCount - 1) / ProxyServerCount;
+					Logger.LogInformation($"Starting {BotCount} bots connecting to {string.Join(',', LocalProxyAddresses)}. Roughly {NumBotsPerProxy} per proxy.");
+					StartProcessesForClients(ProcessLaunchType.BotClient, LocalProxyAddresses, $"{CommonArgs} -nullrhi -bot -nosound -unattended -nosplash", NumBotsPerProxy, BotCount);
 				}
 			}
 
@@ -581,17 +580,16 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 					ClientArgs += $" {GameServerBaseAddress}:{Port}";
 					ClientArgs += $" -windowed";
 
+					int ServerId = ServerAddressIdx + (Port - StartPort) + 1;
+
 					// Potentially launch multiple clients per server address
 					for (int ClientInstanceNum = 0; ClientInstanceNum < ClientsPerServer; ++ClientInstanceNum)
 					{
-						int ClientId = (ServerAddressIdx + 1 + ClientInstanceNum);
-
 						++TotalClientCount;
 						string InstanceArgs = ClientArgs + $" -log={ProjectFullPath.GetFileNameWithoutAnyExtensions()}-{ClientType}-{TotalClientCount}.log";
 						InstanceArgs += $" -SaveWinPos={TotalClientCount}";
 
-						string InstanceDetails = (ClientsPerServer > 1) ? $"(Srv {ServerAddressIdx + 1})" : string.Empty;
-						string AppTitle = $"{ClientType} {ClientId} {InstanceDetails}";
+						string AppTitle = $"{ClientType} {TotalClientCount} (Srv {ServerId})";
 						ExecuteApp(ClientType, AppTitle, InstanceArgs);
 
 						if (MaxClientCount != 0 && TotalClientCount >= MaxClientCount)
