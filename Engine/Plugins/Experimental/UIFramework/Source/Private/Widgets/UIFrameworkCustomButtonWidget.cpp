@@ -8,6 +8,8 @@
 #include "Engine/StreamableManager.h"
 #include "Widgets/Input/SButton.h"
 
+extern TAutoConsoleVariable<bool> CVarUIFrameworkButtonInputActionTouchBehavior;
+
 UUIFrameworkCustomButtonWidget::UUIFrameworkCustomButtonWidget()
 {
 	DefaultContentWidgetClass = FSoftObjectPath(TEXT("/Game/Valkyrie/UMG/UEFN_Custom_Button_Default_Content.UEFN_Custom_Button_Default_Content_C"));
@@ -20,7 +22,14 @@ TSharedRef<SWidget> UUIFrameworkCustomButtonWidget::RebuildWidget()
 {
 	TSharedRef<SWidget> Widget = Super::RebuildWidget();
 
-	OnClicked.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonClick);
+	if (CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread())
+	{
+		OnTriggered.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonClick);
+	}
+	else
+	{
+		OnClicked.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonClick);
+	}
 	
 	OnHovered.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonHover);
 	OnUnhovered.AddUniqueDynamic(this, &UUIFrameworkCustomButtonWidget::HandleButtonUnhover);
