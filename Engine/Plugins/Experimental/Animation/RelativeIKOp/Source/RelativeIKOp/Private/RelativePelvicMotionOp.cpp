@@ -365,14 +365,14 @@ void FIKRetargetPelvicMotionOp::ComputeFramePropSpaces(
 		// Debug draw verts
 		if (Settings.bDebugDraw)
 		{
-			DebugInfo.SourcePairVerts.Add({SourcePropCompV, SourceBodyCompV, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
+			DebugInfo.SourcePairVerts.Add({0,0, SourcePropCompV, SourceBodyCompV, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
 			if (Settings.DebugFullRetargetPairBones.Contains(TargetPropBone))
 			{
-				DebugInfo.TargetPairVerts.Add({TargetPropCompV_P, TargetBodyCompV_B, true,TargetBodyCompV_P, TargetPropCompV_B, Weight});
+				DebugInfo.TargetPairVerts.Add({0,0, TargetPropCompV_P, TargetBodyCompV_B, true,TargetBodyCompV_P, TargetPropCompV_B, Weight});
 			}
 			else
 			{
-				DebugInfo.TargetPairVerts.Add({TargetPropCompV_P, TargetBodyCompV_B, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
+				DebugInfo.TargetPairVerts.Add({0,0, TargetPropCompV_P, TargetBodyCompV_B, false, FVector::ZeroVector, FVector::ZeroVector, Weight});
 			}
 			
 			DebugPairSpaces[2*OutPairIdx] = FDebugRelativeTargetPairSpace{TargetPropCompV_P, TargetPropCompV_P-TargetOffsetVec, FeasibilityWeight_P, FeasibleRange_P};
@@ -619,7 +619,6 @@ void FIKRetargetPelvicMotionOp::ApplyAverageBodyPairTargets(
 	{
 		return;
 	}
-	
 	UpdateTargetPelvisBone(OutTargetPose, TargetBoneIdx, InProcessor, TotalWeight, TargetOffset);
 }
 
@@ -1181,6 +1180,40 @@ const UScriptStruct* FIKRetargetPelvicMotionOp::GetType() const
 }
 
 #if WITH_EDITOR
+
+void FIKRetargetPelvicMotionOp::UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime)
+{
+	if (!IsEnabled() || !bIsInitialized)
+	{
+		return;
+	}
+
+	AnimSeqPlayHead = FrameTime;
+
+	// Same sequence: only playhead needs updating
+	if (Sequence == CacheSourceAnimSequence)
+	{
+		return;
+	}
+
+	// New sequence: rebuild notify-derived constraint data
+	ResetCacheNotifyInfo();
+	CacheSourceAnimSequence = Sequence;
+
+	if (!CacheSourceAnimSequence)
+	{
+		return;
+	}
+
+	for (const FAnimNotifyEvent& NotifyEvent : CacheSourceAnimSequence->Notifies)
+	{
+		if (URelativePropsBakeAnimNotify* PropInfo = Cast<URelativePropsBakeAnimNotify>(NotifyEvent.Notify))
+		{
+			UpdateCachePropNotifyInfo(PropInfo);
+			break;
+		}
+	}
+}
 
 FCriticalSection FIKRetargetPelvicMotionOp::DebugDataMutex;
 

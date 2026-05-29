@@ -234,6 +234,8 @@ private:
 
 #if WITH_EDITOR
 public:
+	UE_API virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) override;
+
 	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InSourceTransform,

@@ -57,6 +57,9 @@ struct FDebugDrawTargetGoal
 // Debug draw info for source or target pair
 struct FDebugDrawBodyPair
 {
+	int32 NodeIdxA;
+	int32 NodeIdxB;
+	
 	FVector PosA_A;
 	FVector PosB_B;
 	
@@ -137,7 +140,7 @@ struct FPinBoneSettings
 	EPinBoneScaleMode ScaleMode = EPinBoneScaleMode::CopySourceScale;
 	
 	// Default scale for prop attach bone (fixed mode, also init scale for scale solver)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit, ClampMin = "0.25", ClampMax = "4"))
 	double AttachScale = 1.0;
 
 	// TODO: Remove this
@@ -235,6 +238,11 @@ public:
 	const TArray<FTransform>& GetBasePose() const
 	{
 		return *Pose;
+	}
+	
+	bool IsValidIndex(int32 Index) const
+	{
+		return Pose->IsValidIndex(Index);
 	}
 	
 private:
@@ -363,7 +371,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 
 	// Maximum distance for which prop-floor info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
-	double FloorThreshold = 5.00;
+	double FloorThreshold = 50.0;
 	
 	// Maximum distance for which prop-floor info is baked
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.0"))
@@ -422,7 +430,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	
 	// Start amplifying weight at this distance (close-ish to prop)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "1.0"))
-	double AmplifyCloseThreshold = 15.0;
+	double AmplifyCloseThreshold = 5.0;
 
 	// Max weight increase cap distance (very close to prop)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "0.1"))
@@ -466,15 +474,19 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	
 	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
-	double PropBoneRegularization = 0.01;
+	double PropBoneRegularization = 0.001;
 
 	// Add Props damping as a parameter for optimization
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping")
-	bool bSolveWithPropDamping = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping",  meta=(ReinitializeOnEdit))
+	bool bSolveWithPropDamping = false;
+	
+	// Props Damping change ratio which allow to change per frame
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping", meta=(ClampMin = "0.0001", ClampMax = "10"))
+	double PropDampingLearningRate = 0.1;
 	
 	// Props damping change range is [+-]PropDampingRange*(1+PropVelocity)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping", meta=(ClampMin = "0.0001", ClampMax = "10"))
-	double PropDampingRange = 1;
+	double PropDampingRange = 0.25;
 		
 	// Add Props scale as a parameter for optimization
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling")
@@ -666,7 +678,7 @@ public:
 	UE_API virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) override;
 
 private:
-	void DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const;
+	void DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs, bool bTargetPoseOverride=false) const;
 	void DebugDrawGoalContributions(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawTargetGoal>& GoalInfoLis) const;
 	void DebugDrawPairVertRetarget(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugRelativeTargetPairSpace>& RetargetPairList) const;
 	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies, bool TargetPAForSource) const;

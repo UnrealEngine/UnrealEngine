@@ -9,6 +9,7 @@
 #include "BoneContainer.h"
 #include "BoneIndices.h"
 #include "BonePose.h"
+#include "Misc/MemStack.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "SkeletalMeshAttributes.h"
@@ -326,12 +327,15 @@ void FIKRetargetPreviewPropOp::GetAnimSeqFramePose(const UAnimSequenceBase* Anim
 	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *AnimSeq->GetSkeleton());
 	BoneContainer.SetUseRAWData(false);
 	
+	// FMemMark is required before any FCompactPose/FMemStack allocations outside the anim graph
+	FMemMark MemMark(FMemStack::Get());
+
 	// Setup bone container
 	FCompactPose CompactPose;
 	FBlendedCurve Curves;
 	UE::Anim::FStackAttributeContainer Attributes;
 	FAnimationPoseData FramePoseData(CompactPose, Curves, Attributes);
-	
+
 	CompactPose.SetBoneContainer(&BoneContainer);
 	Curves.InitFrom(BoneContainer);
 	
