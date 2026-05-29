@@ -1328,6 +1328,19 @@ int MetaHumanCreatorAPI::GetNeckRegionIndex() const
     return m->neckRegionIndex;
 }
 
+const std::vector<std::pair<int, float>>& MetaHumanCreatorAPI::GetNeckFalloffMask() const
+{
+    // TODO: This assumes the head mesh is the first one. RigGeometry should take care of this
+    const int headMeshIndex = 0;
+    if (headMeshIndex >= static_cast<int>(m->headVertexSkinningWeightsMasks.size()) || !m->headVertexSkinningWeightsMasks[headMeshIndex])
+    {
+        static const std::vector<std::pair<int, float>> emptyMask;
+        return emptyMask;
+    }
+    const std::shared_ptr<VertexWeights<float>>& Weights = m->headVertexSkinningWeightsMasks[headMeshIndex];
+    return Weights->NonzeroVerticesAndWeights();
+}
+
 int MetaHumanCreatorAPI::GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const
 {
     int MeshIndex = -1;

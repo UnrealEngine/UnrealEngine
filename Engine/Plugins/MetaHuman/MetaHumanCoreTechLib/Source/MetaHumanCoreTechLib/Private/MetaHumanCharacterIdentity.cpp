@@ -77,6 +77,17 @@ int32 FMetaHumanCharacterIdentity::GetNumLOD0MeshVertices(EHeadFitToTargetMeshes
 	return static_cast<int32>(NumVertices);
 }
 
+TConstArrayView<TPair<int32, float>> FMetaHumanCharacterIdentity::GetNeckFalloffMask() const
+{
+	static_assert(sizeof(TPair<int32, float>) == sizeof(std::pair<int, float>));
+
+	check(Impl->MHCAPI);
+
+	const std::vector<std::pair<int, float>>& NeckFalloffMask = Impl->MHCAPI->GetNeckFalloffMask();
+
+	return MakeConstArrayView<TPair<int, float>>((TPair<int, float>*) NeckFalloffMask.data(), NeckFalloffMask.size());
+}
+
 const coretechlib::titan::api::MetaHumanCreatorAPI* FMetaHumanCharacterIdentity::GetMHCAPIPtr() const
 {
 	check(Impl->MHCAPI);

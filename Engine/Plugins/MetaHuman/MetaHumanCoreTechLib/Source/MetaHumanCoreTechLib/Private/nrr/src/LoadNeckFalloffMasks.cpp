@@ -17,8 +17,12 @@ bool LoadNeckFalloffMasks(const JsonElement& neckFalloffMaskJson, const RigGeome
 
         for (int lod = 0; lod < rigGeometry.NumLODs(); ++lod)
         {
-            headVertexSkinningWeightsMasks[lod] = std::make_shared<VertexWeights<T>>();
-            headVertexSkinningWeightsMasks[lod]->Load(neckFalloffMaskJson, rigGeometry.HeadMeshName(lod), rigGeometry.GetMesh(rigGeometry.HeadMeshIndex(lod)).NumVertices());
+			headVertexSkinningWeightsMasks[lod] = std::make_shared<VertexWeights<T>>();
+
+			const int headMeshIndex = std::max(rigGeometry.HeadMeshIndex(lod), 0);
+			const std::string& headMeshName = rigGeometry.GetMeshName(headMeshIndex);
+
+			headVertexSkinningWeightsMasks[lod]->Load(neckFalloffMaskJson, headMeshName, rigGeometry.GetMesh(headMeshIndex).NumVertices());
         }
     }
     catch (std::exception& e)

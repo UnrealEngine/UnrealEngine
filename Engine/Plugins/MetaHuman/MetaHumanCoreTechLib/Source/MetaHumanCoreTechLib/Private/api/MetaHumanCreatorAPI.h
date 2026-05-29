@@ -157,6 +157,9 @@ public:
     //! @returns the neck region index
     int TITAN_API GetNeckRegionIndex() const;
 
+	//! Returns a view of the neck falloff mask
+	TITAN_API const std::vector<std::pair<int, float>>& GetNeckFalloffMask() const;
+
     //! Get the number of vertices for the supplied mesh type at LOD 0
     int TITAN_API GetNumLOD0MeshVertices(HeadFitToTargetMeshes InMeshType) const;
 

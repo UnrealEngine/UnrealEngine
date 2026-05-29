@@ -109,6 +109,12 @@ public:
 	//! Get the number of mesh vertices for LOD 0, for the specified mesh; returns -1 if fails
 	UE_API int32 GetNumLOD0MeshVertices(EHeadFitToTargetMeshes InMeshType) const;
 
+	/**
+	 * Get the neck region falloff mask for the head mesh at LOD 0. Each pair maps a vertex index to a blend weight
+	 * (0 = full face, 1 = full body) used to blend skin weights between the face and body meshes at the neck seam.
+	 */
+	UE_API TConstArrayView<TPair<int32, float>> GetNeckFalloffMask() const;
+
 private:
 	friend class FMetaHumanCharacterBodyIdentity;
 	const coretechlib::titan::api::MetaHumanCreatorAPI* GetMHCAPIPtr() const;	
