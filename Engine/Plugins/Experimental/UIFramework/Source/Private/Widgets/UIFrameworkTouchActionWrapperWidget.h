@@ -7,8 +7,8 @@
 #include "UIFrameworkTouchActionWrapperWidget.generated.h"
 
 /**
- * DEPRECATED: Functionality merged into UUIFrameworkButtonWidget. Set a
- * TriggeringInputAction on a UUIFrameworkButtonWidget instead.
+ * DEPRECATED: Functionality merged into Custom Button. Set a
+ * TriggeringInputAction on a Custom Button instead.
  */
 UCLASS(MinimalAPI, meta = (DisplayName = "Touch Action Wrapper"))
 class UUIFrameworkTouchActionWrapperWidget : public UUIFrameworkButtonWidget
