@@ -206,6 +206,7 @@ struct FPackedCluster
 	void		SetHasCurveRadius(bool bHasCurveRadius)	{ SetBits(NumCurves_NumPoints_CurveRadiusScale_CRBits_HasCR, bHasCurveRadius, 1, 30); }
 	void		SetParentLODError(float In)				{ SetBits(ParentLODError_ParentSphereBoundRadius, FFloat16(In).Encoded, 16, 0); }
 	void		SetParentSphereBoundRadius(float In)	{ SetBits(ParentLODError_ParentSphereBoundRadius, FFloat16(In).Encoded, 16, 16); }
+	void		SetCurveSkinningIndex(uint32 In)		{ SetBits(BrickDataOffset_Num, FMath::Min(In,0xFFFFu), 16,  0); } // Alias BrickDataOffset, as curve and voxel are mutually exclusive
 	void		SetCurveFadingIndex(uint32 In)			{ SetBits(BrickDataOffset_Num, In, 10, 22); } // Alias BrickDataNum, as curve and voxel are mutually exclusive
 
 	void SetVertResourceBatchInfo(TArray<uint32>& BatchInfo, uint32 GpuPageOffset, uint32 NumMaterialRanges)

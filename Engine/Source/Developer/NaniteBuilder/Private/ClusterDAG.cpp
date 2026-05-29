@@ -531,6 +531,7 @@ static void ClusterizeCurves(
 void FClusterDAG::AddCurves(
 	const FConstMeshBuildVertexView& Verts,
 	TArrayView< const FCurveIndex > CurveIndexes,
+	TArrayView< const uint32 > CurveSkinningIndexes,
 	TArrayView< const int32 > MaterialIndexes,
 	const FBounds3f& VertexBounds,
 	const FVertexFormat& VertexFormat )
@@ -568,6 +569,7 @@ void FClusterDAG::AddCurves(
 			Clusters[ ClusterIndex ] = FCluster(
 				Verts,
 				CurveIndexes,
+				CurveSkinningIndexes,
 				MaterialIndexes,
 				VertexFormat,
 				ClusteredCurveRanges[Index].Begin, ClusteredCurveRanges[Index].End,

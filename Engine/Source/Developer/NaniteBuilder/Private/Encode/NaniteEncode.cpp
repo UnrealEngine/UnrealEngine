@@ -196,6 +196,27 @@ static void PackCluster(FPackedCluster& OutCluster, const FCluster& InCluster, c
 		OutCluster.SetCurveRadiusBits(EncodingInfo.CurveRadiusBits);
 		OutCluster.SetCurveRadiusScale(EncodingInfo.CurveRadiusScale);
 		OutCluster.SetCurveFadingIndex(InCluster.CurveFadingIndex);
+
+		// Find the most representative curve skinning index
+		uint32 CurveSkinningIndex = ~0;
+		{
+			TMap<uint32, int32> Counts;
+			Counts.Reserve(64);
+			for (uint32 SkinningIndex : InCluster.CurveSkinningIndexes)
+			{
+				Counts.FindOrAdd(SkinningIndex)++;
+			}
+			int32  CurveSkinningCount = 0;
+			for (const auto& [Value, Count] : Counts)
+			{
+				if (Count > CurveSkinningCount)
+				{
+					CurveSkinningCount = Count;
+					CurveSkinningIndex = Value;
+				}
+			}
+		}
+		OutCluster.SetCurveSkinningIndex(CurveSkinningIndex);
 	}
 	OutCluster.SetParentLODError(InCluster.ParentLODError);
 	OutCluster.SetParentSphereBoundRadius(InCluster.ParentSphereBoundRadius);
@@ -1343,11 +1364,14 @@ void BuildCurveHierarchyData(FClusterDAG& ClusterDAG)
 						TArray<int32> DstMaterialIndexes;
 						DstMaterialIndexes.Reserve(NumCurves);
 
+						TArray<uint32> DstCurveSkinningIndexes;
+						DstCurveSkinningIndexes.Reserve(NumCurves);
+
 						TArray<FCurveIndex> DstCurveIndexes;
 						DstCurveIndexes.Reserve(NumCurves);
 
 						uint32 DstVertIndex = 0;
-						auto CopyCurves = [&DstVertIndex, &DstVerts, &DstCurveIndexes, &DstMaterialIndexes, &Cluster](const TArray<uint32>& InSrcCurveIndexes)
+						auto CopyCurves = [&DstVertIndex, &DstVerts, &DstCurveIndexes, &DstCurveSkinningIndexes, &DstMaterialIndexes, &Cluster](const TArray<uint32>& InSrcCurveIndexes)
 						{
 							for (uint32 SrcCurveIt : InSrcCurveIndexes)
 							{
@@ -1356,6 +1380,10 @@ void BuildCurveHierarchyData(FClusterDAG& ClusterDAG)
 								DstCurveIndex.Offset = DstVertIndex;
 								DstCurveIndex.Count = SrcCurveIndex.Count;
 								DstMaterialIndexes.Add(Cluster.MaterialIndexes[SrcCurveIt]);
+								if (Cluster.CurveSkinningIndexes.IsValidIndex(SrcCurveIt))
+								{
+									DstCurveSkinningIndexes.Add(Cluster.CurveSkinningIndexes[SrcCurveIt]);
+								}
 								for (uint32 PointIt = 0; PointIt < SrcCurveIndex.Count; ++PointIt)
 								{
 									const uint32 SrcVertIndex = SrcCurveIndex.Offset + PointIt;
@@ -1379,6 +1407,7 @@ void BuildCurveHierarchyData(FClusterDAG& ClusterDAG)
 						Cluster.CurveIndexes = DstCurveIndexes;
 						Cluster.CurveFadingIndex = CurveToCopy.Num();
 						Cluster.MaterialIndexes = DstMaterialIndexes;
+						Cluster.CurveSkinningIndexes = DstCurveSkinningIndexes;
 						#if !CURVE_USE_GROUP_ERROR
 						Cluster.ParentLODError = ParentLODError;
 						Cluster.ParentSphereBoundRadius = ParentSphereBoundRadius;

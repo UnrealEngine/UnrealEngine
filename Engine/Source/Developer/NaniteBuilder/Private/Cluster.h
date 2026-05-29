@@ -239,6 +239,7 @@ public:
 	FCluster(
 		const FConstMeshBuildVertexView& InVerts,
 		TArrayView< const FCurveIndex > InCurveIndexes,
+		TArrayView< const uint32 > InCurveSkinningIndexes,
 		TArrayView< const int32 > InMaterialIndexes,
 		const FVertexFormat& InFormat,
 		uint32 Begin, uint32 End,
@@ -277,6 +278,7 @@ public:
 
 	uint32				NumCurves = 0;
 	TArray<FCurveIndex> CurveIndexes;
+	TArray< uint32 >	CurveSkinningIndexes;
 	uint32				CurveFadingIndex = 0;
 
 #if RAY_TRACE_VOXELS

@@ -103,6 +103,7 @@ public:
 		// Curve
 		TArray<uint32> CurveCounts; 		// Equivalent of TriangleCounts (i.e. separate curve set)
 		TArray<FCurveIndex> CurveIndices;	// Offset/Count: Curve's vertices are stored contiguously
+		TArray<uint32> CurveSkinningIndex;	// Equivalent of BoneIndex for skinning curve. Constant per curve
 	};
 
 	struct FOutputMeshData

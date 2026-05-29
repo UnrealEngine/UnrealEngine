@@ -143,6 +143,8 @@ struct FCluster
 	uint	CurveRadiusBits;
 	float	CurveRadiusScale;
 	uint	CurveFadingIndex;
+	bool	bCurveSkinning;
+	uint	CurveSkinningIndex;
 
 	float	ParentLODError;
 	float	ParentSphereBoundRadius;
@@ -548,7 +550,9 @@ FCluster UnpackCluster(uint4 ClusterData[NANITE_NUM_PACKED_CLUSTER_FLOAT4S], FPa
 	Cluster.CurveRadiusScale	= Unpack10F(BitFieldExtractU32(ClusterData[6].z, 10, 16));
 	Cluster.CurveRadiusBits		= BitFieldExtractU32(ClusterData[6].z, 4, 26);
 	Cluster.bHasCurveRadius 	= BitFieldExtractU32(ClusterData[6].z, 1, 30) && Cluster.bCurve;
+	Cluster.CurveSkinningIndex	= BitFieldExtractU32(ClusterData[6].y, 16,  0); // Aliased with BrickDataOffset, since Curve and Voxel are mutually exclusive
 	Cluster.CurveFadingIndex	= BitFieldExtractU32(ClusterData[6].y, 10, 22); // Aliased with BrickDataNum, since Curve and Voxel are mutually exclusive
+	Cluster.bCurveSkinning		= Cluster.CurveSkinningIndex != 0xFFFF;
 	Cluster.ParentLODError 		= f16tof32(ClusterData[6].w);
 	Cluster.ParentSphereBoundRadius= f16tof32(ClusterData[6].w>>16);
 

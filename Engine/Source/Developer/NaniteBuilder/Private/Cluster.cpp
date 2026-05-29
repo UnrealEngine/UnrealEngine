@@ -125,6 +125,7 @@ static void SanitizeAndCorrectAttributes(FVertexArray& OutVerts)
 FCluster::FCluster(
 	const FConstMeshBuildVertexView& InVerts,
 	TArrayView< const FCurveIndex > InCurveIndexes,
+	TArrayView< const uint32 > InCurveSkinningIndexes,
 	TArrayView< const int32 > InMaterialIndexes,
 	const FVertexFormat& InFormat,
 	uint32 Begin, uint32 End,
@@ -141,6 +142,7 @@ FCluster::FCluster(
 	Verts.Reserve( FCluster::MaxNumSegmentPerCluster );
 	CurveIndexes.Reserve( NumCurves );
 	MaterialIndexes.Reserve( NumCurves );
+	CurveSkinningIndexes.Reserve( NumCurves );
 	ExternalEdges.Empty();
 	NumExternalEdges = 0;
 
@@ -178,6 +180,10 @@ FCluster::FCluster(
 
 		CurveIndexes.Add(NewCurveIndex);
 		MaterialIndexes.Add(InMaterialIndexes[SortedCurveIndex]);
+		if (InCurveSkinningIndexes.IsValidIndex(SortedCurveIndex))
+		{
+			CurveSkinningIndexes.Add(InCurveSkinningIndexes[SortedCurveIndex]);
+		}
 	}
 
 	SanitizeAndCorrectAttributes(Verts);
@@ -336,6 +342,7 @@ FCluster::FCluster(
 	
 		Verts.Reserve( NumElements * 32u );
 		CurveIndexes.Reserve( NumElements );
+		CurveSkinningIndexes.Reserve( NumElements );
 		MaterialIndexes.Reserve( NumElements );
 		Indexes.Empty();
 		ExternalEdges.Empty();
@@ -362,6 +369,10 @@ FCluster::FCluster(
 			CurveIndexes.Add(NewCurveIndex);
 
 			MaterialIndexes.Add( SrcCluster.MaterialIndexes[ SortedOldCurveIndex ] );
+			if (SrcCluster.CurveSkinningIndexes.IsValidIndex(SortedOldCurveIndex))
+			{
+				CurveSkinningIndexes.Add( SrcCluster.CurveSkinningIndexes[ SortedOldCurveIndex ] );
+			}
 		}
 
 		// Sanity check for curve clusters
@@ -444,6 +455,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 	Verts.Reserve( NumVertsGuess );
 	Indexes.Reserve( 3 * NumTris );
 	MaterialIndexes.Reserve( FMath::Max(NumTris, NumCurves) );
+	CurveSkinningIndexes.Reserve( NumCurves );
 	ExternalEdges.Reserve( 3 * NumTris );
 
 	VoxelTriangle.Init( false, NumTris );
@@ -758,6 +770,10 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 
 	ensure( NumTris == Indexes.Num() / 3 );
 	ensure( NumCurves == CurveIndexes.Num());
+	if (CurveSkinningIndexes.Num() > 0)
+	{
+		ensure( NumCurves == CurveSkinningIndexes.Num());
+	}
 	check( MaterialIndexes.Num() > 0 );
 
 	// Sanity check for curve clusters
@@ -857,12 +873,18 @@ float FCluster::SimplifyCurves( const FClusterDAG& DAG, uint32 TargetNumCurves, 
 	RemainingSrcCurves.Reserve(TargetNumCurves);
 	TArray< int32 > RemainingMaterialIndexes;
 	RemainingMaterialIndexes.Reserve(TargetNumCurves);
+	TArray< uint32 > RemainingCurveSkinningIndexes;
+	RemainingCurveSkinningIndexes.Reserve(TargetNumCurves);
 	for (uint32 CurveIt = 0; CurveIt < NumCurves; ++CurveIt)
 	{
 		if (ActiveCurves[CurveIt])
 		{			
 			RemainingSrcCurves.Add(CurveIndexes[CurveIt]);
 			RemainingMaterialIndexes.Add(MaterialIndexes[CurveIt]);
+			if (CurveSkinningIndexes.IsValidIndex(CurveIt))
+			{
+				RemainingCurveSkinningIndexes.Add(CurveSkinningIndexes[CurveIt]);
+			}
 			RemainingNumVerts += CurveIndexes[CurveIt].Count;
 		}
 	}
@@ -893,6 +915,7 @@ float FCluster::SimplifyCurves( const FClusterDAG& DAG, uint32 TargetNumCurves, 
 
 	Verts = RemainingVerts;
 	MaterialIndexes = RemainingMaterialIndexes;
+	CurveSkinningIndexes = RemainingCurveSkinningIndexes;
 	NumCurves = CurveIndexes.Num();
 
 	NumTris = 0;
@@ -2334,19 +2357,34 @@ void FCluster::BuildMaterialRanges()
 	else if (NumCurves)
 	{
 		TArray<FCurveIndex>	NewCurveIndexes;
+		TArray<uint32>		NewCurveSkinningIndexes;
 		TArray< int32 >		NewMaterialIndexes;
 	
+		const bool bHasSkinningIndexes = CurveSkinningIndexes.Num()>0;
+
 		NewCurveIndexes.AddUninitialized( CurveIndexes.Num() );
+		if (bHasSkinningIndexes)
+		{
+			NewCurveSkinningIndexes.AddUninitialized( CurveIndexes.Num() );
+		}
 		NewMaterialIndexes.AddUninitialized( MaterialIndexes.Num() );
 	
 		for( uint32 NewIndex = 0; NewIndex < NumCurves; NewIndex++ )
 		{
 			uint32 OldIndex = MaterialElements[ NewIndex ];
 			NewCurveIndexes[ NewIndex] = CurveIndexes[ OldIndex];
+			if (bHasSkinningIndexes)
+			{
+				NewCurveSkinningIndexes[ NewIndex] = CurveSkinningIndexes[ OldIndex];
+			}
 			NewMaterialIndexes[ NewIndex ] = MaterialIndexes[ OldIndex ];
 		}
-		Swap( CurveIndexes,		NewCurveIndexes );
-		Swap( MaterialIndexes,	NewMaterialIndexes );
+		Swap( CurveIndexes,			NewCurveIndexes );
+		if (bHasSkinningIndexes)
+		{
+			Swap( CurveSkinningIndexes,	NewCurveSkinningIndexes );
+		}
+		Swap( MaterialIndexes,		NewMaterialIndexes );
 	}
 	else
 	{

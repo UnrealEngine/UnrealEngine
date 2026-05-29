@@ -77,6 +77,7 @@ public:
 	void		AddCurves(
 		const FConstMeshBuildVertexView& Verts,
 		TArrayView< const FCurveIndex > CurveIndexes,
+		TArrayView< const uint32 > InCurveSkinningIndexes,
 		TArrayView< const int32 > MaterialIndexes,
 		const FBounds3f& VertexBounds,
 		const FVertexFormat& VertexFormat );

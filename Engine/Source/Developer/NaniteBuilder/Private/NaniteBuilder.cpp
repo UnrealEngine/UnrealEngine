@@ -683,6 +683,7 @@ static bool BuildIntermediateResources(
 				Resources.ClusterDAG.AddCurves(
 					VertexView,
 					TArrayView< const FCurveIndex >( &InputMeshData.CurveIndices[BaseCurve], NumCurves ),
+					InputMeshData.CurveSkinningIndex.Num() > 0 ? TArrayView< const uint32 >( &InputMeshData.CurveSkinningIndex[BaseCurve], NumCurves ) : TArrayView<const uint32>(),
 					TArrayView< const int32 >( &InputMeshData.MaterialIndices[BaseCurve], NumCurves ),
 					InputMeshData.VertexBounds, VertexFormat );
 			}
