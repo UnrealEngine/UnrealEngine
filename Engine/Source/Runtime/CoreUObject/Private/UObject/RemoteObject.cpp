@@ -18,6 +18,7 @@
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/ObjectHandle.h"
+#include "UObject/LinkerPlaceholderClass.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -255,7 +256,10 @@ static void OnPackageLoadCompletedCallback(UPackage* LoadedPackage)
 	// Construct immutable CDOs for the loaded classes
 	for (UClass* LoadedClass : LoadedClasses)
 	{
-		LoadedClass->GetImmutableDefaultObject();
+		if (!Cast<ULinkerPlaceholderClass>(LoadedClass))
+		{
+			LoadedClass->GetImmutableDefaultObject();
+		}
 	}
 }
 #endif
