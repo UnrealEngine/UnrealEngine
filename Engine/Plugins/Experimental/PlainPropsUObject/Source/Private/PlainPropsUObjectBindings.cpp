@@ -4787,6 +4787,25 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	}
 }
 
+void DropStruct(FBindId Id, const UStruct* Struct)
+{
+	// Todo: Drop Defaults, Drop non native inner ids
+	if (GUE.Schemas.FindStruct(Id))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
+		GUE.Schemas.DropStruct(Id);
+		GUE.Metadatas.DropMetadata(Id);
+		FBindId DualId = GUE.DynamicIds.DropStruct(Struct);
+		check(DualId == Id);
+	}
+	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+	if (GUE.Customs.FindStruct(MetaId))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
+		GUE.Customs.DropStruct(MetaId);
+	}
+}
+
 static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 {
 	EPropertyFlags Common = CPF_SkipSerialization | CPF_Deprecated;
@@ -5016,8 +5035,7 @@ void FPlainPropsBindingCapture::OnNewBlueprintTypes(UObject* Object)
 	bool bRebind = !!GUE.Schemas.FindStruct(Id);
 	if (bRebind)
 	{
-		GUE.Schemas.DropStruct(Id);
-		GUE.Metadatas.DropMetadata(Id);
+		DropStruct(Id, Struct);
 	}
 	UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} compiled blueprint class {BindId}",
 			bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(Id));

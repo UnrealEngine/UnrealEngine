@@ -198,6 +198,8 @@ namespace PlainProps::UE
 // where it is used to bind dynamic structs as they are being loaded.
 // It is temporarily exposed here for allowing duplication of a UStruct binding with a different bind id.
 PLAINPROPSUOBJECT_API void BindStruct(FBindId Id, const UStruct* Struct);
+PLAINPROPSUOBJECT_API void DropStruct(FBindId Id, const UStruct* Struct);
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings

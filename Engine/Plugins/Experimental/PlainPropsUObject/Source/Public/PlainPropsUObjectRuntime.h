@@ -206,6 +206,13 @@ struct FDynamicIds
 	FEnumId			GetEnum(const UEnum* Enum) const				{ return Enums.FindChecked(Enum); }
 	FDualStructId	GetStruct(const UStruct* Struct) const			{ return Structs.FindChecked(Struct); }
 
+	FDualStructId	DropStruct(const UStruct* Struct)
+	{ 
+		FDualStructId Id({0});
+		Structs.RemoveAndCopyValue(Struct, Id);
+		return Id;
+	}
+
 private:
 	TMap<const UEnum*, FEnumId> Enums;
 	TMap<const UStruct*, FDualStructId> Structs;

@@ -20,6 +20,7 @@ namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////
 void	BindStruct(FBindId, const UStruct*);
+void	DropStruct(FBindId Id, const UStruct* Struct);
 FType	IndexStruct(const UStruct*);
 FType	IndexStructMeta(const UStruct*);
 void	SchemaBindAllTypes();
@@ -109,8 +110,7 @@ void FSerializeHooks::SerializeImpl(FArchive& Archive, UObject* Object)
 				bool bRebind = !!GUE.Schemas.FindStruct(Id);
 				if (bRebind)
 				{
-					GUE.Schemas.DropStruct(Id);
-					GUE.Metadatas.DropMetadata(Id);
+					UE::DropStruct(Id, Class);
 				}
 				UE::BindStruct(Id, Class);
 			}
