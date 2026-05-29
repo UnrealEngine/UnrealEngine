@@ -1843,6 +1843,27 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		}
 	}
 
+	// Output devices must be initialized before Trace. Program targets start the Trace
+	// worker thread from FTraceAuxiliary::Initialize, and TraceLog can immediately
+	// emit Display/Warning/Error messages from that thread. Those log records are
+	// dispatched through GWarn, so publishing GWarn after the worker starts races
+	// with the worker's logging during startup.
+	{
+		SCOPED_BOOT_TIMING("Init Output Devices");
+#if WITH_APPLICATION_CORE
+		GError = FPlatformApplicationMisc::GetErrorOutputDevice();
+		GWarn = FPlatformApplicationMisc::GetFeedbackContext();
+#else
+		GError = FPlatformOutputDevices::GetError();
+		GWarn = FPlatformOutputDevices::GetFeedbackContext();
+#endif
+
+		{
+			SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnOutputDevicesInit", CoreDelegatesColor);
+			FCoreDelegates::OnOutputDevicesInit.Broadcast();
+		}
+	}
+
 	// Initialize trace
 	FTraceAuxiliary::Initialize(CmdLine);
 	FTraceAuxiliary::TryAutoConnect();
@@ -2048,23 +2069,6 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			}
 		}
 #endif
-	}
-
-	// Output devices.
-	{
-		SCOPED_BOOT_TIMING("Init Output Devices");
-#if WITH_APPLICATION_CORE
-		GError = FPlatformApplicationMisc::GetErrorOutputDevice();
-		GWarn = FPlatformApplicationMisc::GetFeedbackContext();
-#else
-		GError = FPlatformOutputDevices::GetError();
-		GWarn = FPlatformOutputDevices::GetFeedbackContext();
-#endif
-
-		{
-			SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnOutputDevicesInit", CoreDelegatesColor);
-			FCoreDelegates::OnOutputDevicesInit.Broadcast();
-		}
 	}
 
 	// Avoiding potential exploits by not exposing command line overrides in the shipping games.
