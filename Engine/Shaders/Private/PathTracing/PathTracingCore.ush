@@ -113,6 +113,7 @@ struct FPathState
 	float3 Radiance;
     float3 DenoiserAlbedo;
     float3 DenoiserNormal;
+    uint PackedTextureIndex;
 
 	uint GetFirstScatterType()
 	{
@@ -291,8 +292,9 @@ struct FPathState
 		return Result;
 	}
 
-	void AccumulatePixel(uint2 TextureIndex)
+	void AccumulatePixel()
 	{
+        const uint2 TextureIndex = ComputeTextureIndex(UnpackUInt2FromUInt(PackedTextureIndex));
 #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
         // Adaptive sampling requires a variable BlendFactor based on the current sampling count for this pixels
 		float4 OldVariance = Iteration > 0 ? VarianceTexture[TextureIndex] : 0;
@@ -307,9 +309,21 @@ struct FPathState
 		NormalTexture[TextureIndex]   += BlendFactor * float4(DenoiserNormal, 0);
 	}
 
-    void FinalizePixel(uint2 TextureIndex)
+    void AccumulatePixelRadiance()
+	{
+        const uint2 TextureIndex = ComputeTextureIndex(UnpackUInt2FromUInt(PackedTextureIndex));
+#if PATH_TRACER_USE_ADAPTIVE_SAMPLING
+        // Adaptive sampling requires a variable BlendFactor based on the current sampling count for this pixels
+		float4 OldVariance = Iteration > 0 ? VarianceTexture[TextureIndex] : 0;
+		const float BlendFactor = 1.0 / (OldVariance.z + 1);
+#endif
+        RadianceTexture[TextureIndex].xyz += BlendFactor * Radiance;
+	}
+
+    void FinalizePixel()
     {
 #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
+        const uint2 TextureIndex = ComputeTextureIndex(UnpackUInt2FromUInt(PackedTextureIndex));
 		float4 OldVariance = Iteration > 0 ? VarianceTexture[TextureIndex] : 0;
 		const float BlendFactor = 1.0 / (OldVariance.z + 1);
         const float OldLum = OldVariance.x;
@@ -320,14 +334,14 @@ struct FPathState
         // add Blend * Lum^2
         OldVariance.y += Pow2(NewLum - (1 - BlendFactor) * OldLum) * (OldVariance.z + 1);
 		VarianceTexture[TextureIndex] = float4(NewLum, OldVariance.y, OldVariance.z + 1.0, 0.0);
-#else
 #endif
 
     }
 
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	void WriteDepth(uint2 TextureIndex)
+	void WriteDepth()
 	{
+        const uint2 TextureIndex = ComputeTextureIndex(UnpackUInt2FromUInt(PackedTextureIndex));
 		float OldDepth = Iteration > 0 ? DepthTexture[TextureIndex] : 0;
 		DepthTexture[TextureIndex] = max(OldDepth, ConvertToDeviceZ(DepthZ));
 	}
@@ -1555,6 +1569,14 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		PathState,
 		Bounce,
 		VolumeSegment);
+
+    // Write out radiance/alpha/denoiser/depth, because everything past this point changes Radiance only
+    // This way we can reduce live state for future TraceRay calls
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+	PathState.WriteDepth();
+#endif
+    PathState.AccumulatePixel();
+    PathState.Radiance = 0;
 
 	// process the returned volume segment if we got one
 	if (VolumeSegment.IsValid() && VolumeMISMode != 0)

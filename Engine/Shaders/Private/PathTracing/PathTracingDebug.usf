@@ -719,12 +719,15 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 {
 	FPackedPathTracingPayload PackedPayload = TraceTransparentRay(PathState, Bounce);
     PathState.AccumulatePixel();
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+    PathState.WriteDepth();
+#endif
+    PathState.Radiance = 0;
 	if (PackedPayload.IsMiss())
 	{
 		// We didn't hit anything, done
 		return false;
 	}
-    PathState.Radiance = 0;
 	const float3 TranslatedWorldPos = PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction;
 	const float3 WorldNormal = PackedPayload.UnpackWorldNormal();
 	const uint PrimitiveLightingChannelMask = PackedPayload.GetPrimitiveLightingChannelMask();
@@ -1683,12 +1686,6 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingDebugRG)
 
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
 	const bool KeepGoing = PathTracingDebugCore(PathState, FirstBounce);
-	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	{
-		// Camera ray must write depth right away because we don't want to have to carry DepthZ in the PackedPathState
-		PathState.WriteDepth();
-	}
-	#endif
 	if (KeepGoing)
 	{
 	    // Add the path to the set of valid paths for the next bounce
