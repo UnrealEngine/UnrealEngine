@@ -1221,10 +1221,14 @@ private:
 // Return a ref counted hair group instance. Will be removed/modified when we will switch to use PrimitiveId instead of components
 TRefCountPtr<FHairGroupInstance> GetRefCountedHairGroupInstance(const UGroomComponent* GroomComponent, const int32 GroupIndex)
 {
-	const FHairStrandsSceneProxy* GroomProxy = GroomComponent ? static_cast<FHairStrandsSceneProxy*>(GroomComponent->GetSceneProxy()) : nullptr;
-	if (GroomProxy && GroomProxy->HairGroupInstances.IsValidIndex(GroupIndex))
+	const bool bUseNaniteGroom = GroomComponent && GroomComponent->GroomAsset && GroomComponent->GroomAsset->GetRenderData() != nullptr;
+	if (GroomComponent && !bUseNaniteGroom)
 	{
-		return GroomProxy->HairGroupInstances[GroupIndex];
+		const FHairStrandsSceneProxy* GroomProxy = GroomComponent ? static_cast<FHairStrandsSceneProxy*>(GroomComponent->GetSceneProxy()) : nullptr;
+		if (GroomProxy && GroomProxy->HairGroupInstances.IsValidIndex(GroupIndex))
+		{
+			return GroomProxy->HairGroupInstances[GroupIndex];
+		}
 	}
 	return nullptr;
 }
