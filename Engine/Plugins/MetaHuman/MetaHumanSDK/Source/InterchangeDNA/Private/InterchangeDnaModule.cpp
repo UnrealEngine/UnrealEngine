@@ -355,7 +355,13 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 				return nullptr;
 			}
 
+			PipeAsset->CommonMeshesProperties->bKeepSectionsSeparate = true;
+			PipeAsset->CommonMeshesProperties->bImportLods = true;
+			PipeAsset->CommonMeshesProperties->bUseFullPrecisionUVs = true;
+			PipeAsset->CommonMeshesProperties->bRecomputeNormals = true;
+
 			PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;
+			PipeAsset->MeshPipeline->MorphThresholdPosition = 0.00001f;
 
 			if (!InSkeleton.IsNull() && InSkeleton.LoadSynchronous() != nullptr)
 			{

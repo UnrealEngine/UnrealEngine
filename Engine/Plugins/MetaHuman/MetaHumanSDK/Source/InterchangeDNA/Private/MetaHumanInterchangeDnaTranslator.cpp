@@ -19,6 +19,7 @@
 #include "InterchangeMeshNode.h"
 #include "InterchangeJointNode.h"
 #include "Logging/StructuredLog.h"
+#include "HAL/IConsoleManager.h"
 
 #include <dna/Configuration.h>
 #include <dna/Reader.h>
@@ -29,6 +30,12 @@ DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
 
 namespace UE::MetaHuman
 {
+	static TAutoConsoleVariable<bool> CVarMHDNATriangulate(
+		TEXT("MetaHuman.DNA.Triangulate"),
+		true,
+		TEXT("Triangulate quads and ngons when importing MetaHuman DNA meshes to avoid bad recomputed normals."),
+		ECVF_Default);
+
 	static const TArray<FString> DNAMissingJoints = { "root", "pelvis", "spine_01", "spine_02", "spine_03" };
 	static const TMap<FString, FString> MaterialSlotsMapping = {
 		/* LOD0 meshes */
@@ -851,6 +858,42 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 	OutMeshDescription.ResumePolygonIndexing();
 	OutMeshDescription.ResumePolygonGroupIndexing();
 	OutMeshDescription.ResumeUVIndexing();
+
+	// Triangulate quads and ngons in order to avoid bad recomputed normals (UE-330573)
+	if (UE::MetaHuman::CVarMHDNATriangulate.GetValueOnAnyThread())
+	{
+		TArray<FPolygonID> PolygonsToDelete;
+		for (const FPolygonID PolygonID : OutMeshDescription.Polygons().GetElementIDs())
+		{
+			const int32 PolygonTriangleNum = OutMeshDescription.GetNumPolygonTriangles(PolygonID);
+			if (PolygonTriangleNum > 0)
+			{
+				TConstArrayView<FTriangleID> TriangleIDs = OutMeshDescription.GetPolygonTriangles(PolygonID);
+				if (TriangleIDs.Num() < 2)
+				{
+					continue;
+				}
+
+				const FPolygonGroupID PolygonGroupID = OutMeshDescription.GetPolygonPolygonGroup(PolygonID);
+				// CreateTriangle() appends new polygons/triangles to the mesh description, which
+				// may reallocate the underlying storage and invalidate the TArrayViews returned by
+				// GetPolygonTriangles / GetTriangleVertexInstances. Copy the IDs locally before
+				// calling CreateTriangle so subsequent iterations read from stable storage.
+				const TArray<FTriangleID> TriangleIDsCopy(TriangleIDs);
+				for (const FTriangleID TriangleID : TriangleIDsCopy)
+				{
+					TConstArrayView<FVertexInstanceID> VertexInstanceIDsZ(OutMeshDescription.GetTriangleVertexInstances(TriangleID));
+					OutMeshDescription.CreateTriangle(PolygonGroupID, VertexInstanceIDsZ);
+				}
+				PolygonsToDelete.Add(PolygonID);
+			}
+		}
+
+		for (FPolygonID PolygonID : PolygonsToDelete)
+		{
+			OutMeshDescription.DeletePolygon(PolygonID);
+		}
+	}
 }
 
 bool FDnaMorphTargetPayloadContext::FetchMeshPayload(TSharedPtr<IDNAReader> InDNAReader, const FTransform& MeshGlobalTransform, UE::Interchange::FMeshPayloadData& OutMeshPayloadData)
