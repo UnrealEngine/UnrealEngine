@@ -1071,10 +1071,8 @@ namespace MegaMeshChannelCollectionLocals
 			(double)EffectiveMinImageResolution,
 			(double)InOutSectionDomainMapping.MaxImageResolution);
 
-		// Round up to a power of two. Texture streaming requires power of two sized textures.
-		int32 ImageResolution = FMath::RoundUpToPowerOfTwo(FMath::CeilToInt32(IdealImageResolution));
-		ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, ImageResolution);
-
+		// Note: Intentionally not rounded to a power of two here; rounding is done only for texture allocation
+		const int32 ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, FMath::CeilToInt32(IdealImageResolution));
 
 		InOutSectionDomainMapping.Size3D = SectionSize;
 		InOutSectionDomainMapping.SizeUV = SectionSize;
@@ -1402,8 +1400,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		if (bVEUVSucceeded)
 		{
-			// VEUV packed charts into the [0,1] atlas, so the UVs are normalized at this point.
-			MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh, /*bUVsAreNormalized*/ true);
+			// VEUV packed charts into the atlas for us, so the UVs are already set up and normalized at this point
 			break;
 		}
 		// On failure, deliberately fall through to ReferenceBoxProject.
@@ -1429,6 +1426,23 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		checkNoEntry();
 		break;
 	}
+
+	// Texture streaming requires pow2 extents, but for consistent texel sizing we only want to use the resolution we requested.
+	// Allocate the larger texture, and rescale UVs to just fill the desired sub-region
+	MegaMeshChannelCollectionLocals::CreateUVLayout_EvaluateUVDomainDimensions(DomainMapping, InOutSectionMesh, /*bUVsAreNormalized*/ true);
+	const int32 IdealRes = FMath::Max(1, DomainMapping.ImageResolution);
+	const int32 AllocRes = FMath::Min(DomainMapping.MaxImageResolution, (int32)FMath::RoundUpToPowerOfTwo((uint32)IdealRes));
+	if (AllocRes > IdealRes)
+	{
+		const float ROI = (float)IdealRes / (float)AllocRes;
+		for (int32 VertexID : InOutSectionMesh.VertexIndicesItr())
+		{
+			InOutSectionMesh.SetChannelUV(VertexID, InOutSectionMesh.GetChannelUV(VertexID) * ROI);
+		}
+	}
+
+	// Refresh UVRegion so consumers (e.g. GenerateSectionMeshUVs) see the final layout.
+	InOutSectionMesh.SummarizeUVRegion();
 }
 
 void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionMesh, FChannelTextureRenderer::FSection& InSection, float InTexelSize)
@@ -1564,8 +1578,13 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 	InSection.UVmesh.UVElementToVertexID = MoveTemp(UVElementToVertexID);
 	InSection.UVmesh.VertexCount = NumVertices;
 
-	InSection.RasterResolution = FUint32Vector2((uint32)InOutDomainMapping.ImageResolution);
+	// Round to a power of two for raster resolution
+	const int32 AllocRes = FMath::Min(InOutDomainMapping.MaxImageResolution, (int32)FMath::RoundUpToPowerOfTwo((uint32)InOutDomainMapping.ImageResolution));
+	InOutDomainMapping.ImageResolution = AllocRes;
+
+	InSection.RasterResolution = FUint32Vector2((uint32)AllocRes);
 	InSection.TexcoordMetrics = FVector2f(InOutDomainMapping.Size3D);
+	InSection.TexcoordROIMax = InSectionMesh.GetUVRegion().Max;
 	InSection.DomainMapping = InOutDomainMapping;
 }
 

@@ -174,7 +174,7 @@ void ACompiledSection::UpdateVirtualTextureSettings()
 void ACompiledSection::SetupChannelDataOnChildPrimitiveComponents()
 {
 	// Reassign the custom primitive data parameters for this section used by the material shader to fetch channel texture
-	SetChannelData(ChannelTable, ChannelTexcoordDesc);
+	SetChannelData(ChannelTable, ChannelTexcoordDesc, ChannelTexcoordROIMax);
 }
 
 void ACompiledSection::SetMaterialCacheTileCount(const FIntPoint& TileCount)
@@ -397,13 +397,14 @@ AMeshPartition* ACompiledSection::GetParentMegaMesh() const
 	return Parent.Get();
 }
 
-void ACompiledSection::SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc)
+void ACompiledSection::SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc, const FVector2f& InTexcoordROIMax)
 {
 	// Channel table is the channel index to texture slice indirection for the section
 	// unused channels (in this section) are marked -1
 	// used channels have a valid index matching a slice of the section's channel texture array
 	ChannelTable = InChannelTable;
 	ChannelTexcoordDesc = InTexcoordDesc;
+	ChannelTexcoordROIMax = InTexcoordROIMax;
 
 	// Channel Table is assigned to all the primitive components of the Section as a custom primitive data used by the Material
 	ForAllPrimitiveComponents([&](UPrimitiveComponent* PrimitiveComponent)

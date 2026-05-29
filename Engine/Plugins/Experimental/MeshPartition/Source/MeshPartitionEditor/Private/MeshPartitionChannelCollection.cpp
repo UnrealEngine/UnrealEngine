@@ -49,7 +49,7 @@ namespace UE::MeshPartition
 void ApplyChannels(ACompiledSection* InSection, const FSectionChannels& InChannels, const float InMaterialCacheTexelSize)
 {
 	InSection->SetChannelTexture(InChannels.Texture.Get());
-	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics);
+	InSection->SetChannelData(InChannels.Table, InChannels.TexcoordMetrics, InChannels.TexcoordROIMax);
 
 	if (InChannels.Domain.AreaUV > 0)
 	{
@@ -222,6 +222,7 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 			MeshPartition::FSectionChannels Result {
 				.Table = MoveTemp(ChannelOffsetTable),
 				.TexcoordMetrics = TexcoordMetrics,
+				.TexcoordROIMax = Section.TexcoordROIMax,
 			};
 
 			if (bInExtractSectionMeshData)

@@ -1497,8 +1497,6 @@ MeshPartition::FBuildTaskHandle FMeshBuilder::Build_Internal(const MeshPartition
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::Build::GenerateTexcoords);
 						MeshPartition::FChannelTextureRenderer::CreateSectionUVLayout(*Result->Mesh, TexGenOptions, Result->GetTransform());
-					
-						Result->Mesh->SummarizeUVRegion();
 					}
 				},
 				Tasks::Prerequisites(LastTaskInPipeline)

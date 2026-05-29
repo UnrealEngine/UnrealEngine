@@ -93,6 +93,8 @@ struct FSectionChannels
 {
 	TArray<uint8> Table;
 	FVector2f TexcoordMetrics = { 1.0f, 1.0f };
+	// Max corner of the channel texture UVs (in normalized space) populated with channel data.
+	FVector2f TexcoordROIMax = FVector2f::One();
 	TStrongObjectPtr<UTexture> Texture;
 	TOptional<FSectionChannelGenerationMeshData> Mesh;
 	FSectionChannelDomainData Domain;
@@ -178,6 +180,7 @@ public:
 
 		FUint32Vector2			RasterResolution;
 		FVector2f				TexcoordMetrics;
+		FVector2f				TexcoordROIMax = FVector2f::One();
 
 		FSectionDomainMapping	DomainMapping;
 	};
