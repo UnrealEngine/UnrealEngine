@@ -1848,6 +1848,11 @@ namespace UnrealBuildTool
 				return false;
 			}
 
+			if (ModuleCompileEnvironment.bStaticAnalyzerExtensions != CompileEnvironment.bStaticAnalyzerExtensions)
+			{
+				return false;
+			}
+
 			return true;
 		}
 
@@ -1982,6 +1987,18 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (CompileEnvironment.bStaticAnalyzerExtensions != BaseCompileEnvironment.bStaticAnalyzerExtensions)
+			{
+				if (CompileEnvironment.bStaticAnalyzerExtensions)
+				{
+					Variant += ".SAExt";
+				}
+				else
+				{
+					Variant += ".NoSAExt";
+				}
+			}
+
 			// Always add the cpp standard into the filename to prevent variants when the engine standard is mismatched with a project
 			switch (CompileEnvironment.CppStandard)
 			{
@@ -2029,6 +2046,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateExperimentalApi = ModuleCompileEnvironment.bValidateExperimentalApi;
 			CompileEnvironment.bRequiresPlatformSDK = ModuleCompileEnvironment.bRequiresPlatformSDK;
 			CompileEnvironment.bUseUnity = ModuleCompileEnvironment.bUseUnity; // Used by cache bucket. We want shared pch in same bucket
+			CompileEnvironment.bStaticAnalyzerExtensions = ModuleCompileEnvironment.bStaticAnalyzerExtensions;
 		}
 
 		/// <summary>
@@ -2679,7 +2697,7 @@ namespace UnrealBuildTool
 			Result.CppCompileWarnings = CppCompileWarnings.CreateShallowCopy(Rules.CppCompileWarningSettings);
 			Result.bDisableStaticAnalysis = Rules.bDisableStaticAnalysis || (Target.bStaticAnalyzerProjectOnly && Rules.bTreatAsEngineModule);
 			Result.bStaticAnalyzerExtensions = Rules.bStaticAnalyzerExtensions;
-			Result.StaticAnalyzerRulesets = Rules.StaticAnalyzerRulesets;
+			Result.StaticAnalyzerRulesets = Rules.StaticAnalyzerRulesets.Count > 0 ? Rules.StaticAnalyzerRulesets : [.. Target.StaticAnalyzerRulesets];
 			Result.StaticAnalyzerCheckers = Rules.StaticAnalyzerCheckers;
 			Result.StaticAnalyzerDisabledCheckers = Rules.StaticAnalyzerDisabledCheckers;
 			Result.StaticAnalyzerAdditionalCheckers = Rules.StaticAnalyzerAdditionalCheckers;
@@ -2892,6 +2910,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bValidateFormatStrings = Rules.bValidateFormatStrings;
 			CompileEnvironment.bValidateInternalApi = Rules.bValidateInternalApi;
 			CompileEnvironment.bValidateExperimentalApi = Rules.bValidateExperimentalApi;
+			CompileEnvironment.bStaticAnalyzerExtensions = Rules.bStaticAnalyzerExtensions;
 
 			// Override compile environment
 			CompileEnvironment.bIsBuildingDLL = !Target.ShouldCompileMonolithic();

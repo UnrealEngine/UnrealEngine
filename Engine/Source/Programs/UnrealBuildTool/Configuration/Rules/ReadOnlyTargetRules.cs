@@ -420,6 +420,10 @@ namespace UnrealBuildTool
 
 		public StaticAnalyzerOutputType StaticAnalyzerOutputType => Inner.StaticAnalyzerOutputType;
 
+		public bool bStaticAnalyzerExtensions => Inner.bStaticAnalyzerExtensions;
+
+		public IReadOnlySet<FileReference> StaticAnalyzerRulesets => Inner.StaticAnalyzerRulesets;
+
 		public StaticAnalyzerMode StaticAnalyzerMode => Inner.StaticAnalyzerMode;
 
 		public int StaticAnalyzerPVSPrintLevel => Inner.StaticAnalyzerPVSPrintLevel;

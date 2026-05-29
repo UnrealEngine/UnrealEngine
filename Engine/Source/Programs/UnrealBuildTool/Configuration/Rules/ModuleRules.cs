@@ -1015,13 +1015,18 @@ namespace UnrealBuildTool
 		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-the-cpp-core-guidelines-checkers
 		/// This will add a large number of warnings by default. It's recommended to use StaticAnalyzerRulesets if this is enabled.
 		/// </summary>
-		public bool bStaticAnalyzerExtensions { get; set; }
+		public bool bStaticAnalyzerExtensions
+		{
+			get => !bDisableStaticAnalysis && (bStaticAnalyzerExtensionsPrivate ?? Target.bStaticAnalyzerExtensions);
+			set => bStaticAnalyzerExtensionsPrivate = value;
+		}
+		bool? bStaticAnalyzerExtensionsPrivate = null;
 
 		/// <summary>
 		/// The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC.
 		/// See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
 		/// </summary>
-		public HashSet<FileReference> StaticAnalyzerRulesets = [];
+		public HashSet<FileReference> StaticAnalyzerRulesets { get; } = [];
 
 		/// <summary>
 		/// The static analyzer checkers that should be enabled rather than the defaults. This is only supported for Clang.
