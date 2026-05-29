@@ -6977,6 +6977,16 @@ namespace AutomationScripts
 					Logger.LogError("Failed to find PackageStoreData and PackageStoreData.ZenServerStore while attempting to run chunk assigner.");
 				}
 			}
+
+			// Run any extra editor commandlets requested via -AdditionalCommandlet=.
+			if (Params.AdditionalCommandlets != null && Params.AdditionalCommandlets.Count > 0)
+			{
+				foreach (KeyValuePair<string, string> Entry in Params.AdditionalCommandlets)
+				{
+					Logger.LogInformation("Running additional pre-staging commandlet {Commandlet} for {CookPlatform}...", Entry.Key, DeployContext.CookPlatform);
+					RunCommandlet(Params.RawProjectPath, Params.UnrealExe, Entry.Key, Entry.Value);
+				}
+			}
 		}
 
 		public static void CopyBuildToStagingDirectory(ProjectParams Params)

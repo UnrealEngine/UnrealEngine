@@ -182,6 +182,93 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// Parses an -AdditionalCommandlet= value of the form Name1(Arg,Key=Val,...),Name2(...).
+		/// Each comma-separated arg inside the parens may be either a bare flag (e.g. Foo or -Foo)
+		/// or a key/value pair (e.g. Key=Val or -Key=Val). A leading '-' on the arg is optional and
+		/// is normalized in the output. Values containing commas can be wrapped in single quotes
+		/// (the quotes are stripped). Returns a list of (CommandletName, FormattedParameterString)
+		/// pairs where the parameter string is space-separated and ready to hand to RunCommandlet.
+		/// </summary>
+		private static List<KeyValuePair<string, string>> ParseAdditionalCommandletList(string Input)
+		{
+			var Result = new List<KeyValuePair<string, string>>();
+			if (string.IsNullOrEmpty(Input))
+			{
+				return Result;
+			}
+
+			int Index = 0;
+			while (Index < Input.Length)
+			{
+				// Skip whitespace and stray separators between entries.
+				while (Index < Input.Length && (Input[Index] == ',' || char.IsWhiteSpace(Input[Index])))
+				{
+					Index++;
+				}
+				if (Index >= Input.Length)
+				{
+					break;
+				}
+
+				// Read the commandlet name up to '(' or ',' or end.
+				int NameStart = Index;
+				while (Index < Input.Length && Input[Index] != '(' && Input[Index] != ',')
+				{
+					Index++;
+				}
+				string Name = Input.Substring(NameStart, Index - NameStart).Trim();
+				if (string.IsNullOrEmpty(Name))
+				{
+					continue;
+				}
+
+				// Optional (Key=Val,Key=Val) block.
+				var Args = new List<string>();
+				if (Index < Input.Length && Input[Index] == '(')
+				{
+					Index++; // consume '('
+					var Current = new StringBuilder();
+					bool InQuote = false;
+					while (Index < Input.Length)
+					{
+						char C = Input[Index++];
+						if (C == '\'')
+						{
+							InQuote = !InQuote;
+							continue;
+						}
+						if (!InQuote && C == ')')
+						{
+							break;
+						}
+						if (!InQuote && C == ',')
+						{
+							if (Current.Length > 0)
+							{
+								Args.Add(Current.ToString().Trim());
+							}
+							Current.Clear();
+						}
+						else
+						{
+							Current.Append(C);
+						}
+					}
+					if (Current.Length > 0)
+					{
+						Args.Add(Current.ToString().Trim());
+					}
+				}
+
+				string CmdLine = string.Join(" ", Args
+				.Where(A => A.Length > 0)
+				.Select(A => A.StartsWith("-") ? A : "-" + A));
+				Result.Add(new KeyValuePair<string, string>(Name, CmdLine));
+			}
+			return Result;
+		}
+
+		/// <summary>
 		/// Sets up platforms
 		/// </summary>
         /// <param name="DependentPlatformMap">Set with a mapping from source->destination if specified on command line</param>
@@ -382,6 +469,7 @@ namespace AutomationTool
 			this.Stage = InParams.Stage;
 			this.SkipStage = InParams.SkipStage;
 			this.RunChunkAssigner = InParams.RunChunkAssigner;
+			this.AdditionalCommandlets = InParams.AdditionalCommandlets;
 			this.PreStaged = InParams.PreStaged;
             this.StageDirectoryParam = InParams.StageDirectoryParam;
 			this.Manifests = InParams.Manifests;
@@ -608,6 +696,7 @@ namespace AutomationTool
             bool? PrePak = null,
             bool? SkipStage = null,
 			bool? RunChunkAssigner = null,
+			List<KeyValuePair<string, string>> AdditionalCommandlets = null,
 			bool? Stage = null,
 			bool? PreStaged = null,
 			bool? Manifests = null,
@@ -909,6 +998,15 @@ namespace AutomationTool
 				this.Stage = true;
 			}
 			this.RunChunkAssigner = GetParamValueIfNotSpecified(Command, RunChunkAssigner, this.RunChunkAssigner, "RunChunkAssigner");
+			if (AdditionalCommandlets != null)
+			{
+				this.AdditionalCommandlets = AdditionalCommandlets;
+			}
+			else
+			{
+				string AdditionalCommandletString = ParseParamValueIfNotSpecified(Command, null, "AdditionalCommandlet", String.Empty, bTrimQuotes: true);
+				this.AdditionalCommandlets = ParseAdditionalCommandletList(AdditionalCommandletString);
+			}
 			this.PreStaged = GetParamValueIfNotSpecified(Command, PreStaged, this.PreStaged, "prestaged");
 			if (this.PreStaged)
 			{
@@ -1634,6 +1732,16 @@ namespace AutomationTool
 		/// </summary>
 		[Help("RunChunkAssigner", "Run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog")]
 		public bool RunChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Staging: additional editor commandlets to run in RunPreStagingCommandlets after the chunk assigner.
+		/// Format: -AdditionalCommandlet="Name1(Arg,Key=Val,...),Name2(...)"
+		/// Each comma-separated arg inside the parens is forwarded to the commandlet, either as a
+		/// bare flag (-Foo) or a key/value pair (-Key=Val). A leading '-' on the arg is optional.
+		/// Values containing commas can be wrapped in single quotes.
+		/// </summary>
+		[Help("AdditionalCommandlet=<spec>", "Run extra editor commandlets in RunPreStagingCommandlets (after the chunk assigner). Format: Name(Arg,Key=Val,...),Name2(...). Each arg is forwarded as -Arg or -Key=Val.")]
+		public List<KeyValuePair<string, string>> AdditionalCommandlets { private set; get; }
 
 		/// <summary>
 		/// Shared: true if the staged build contains a build that may not have been created locally, command line: -prestaged (experimental)
