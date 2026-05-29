@@ -462,11 +462,12 @@ void SCurveEditorPanel::BindCommands()
 
 	{
 		// Deselect Current Keys
-		TSharedPtr<FCurveEditor> LocalCurveEditor = CurveEditor;
-		FExecuteAction DeselectAllAction = FExecuteAction::CreateLambda([LocalCurveEditor] { if (LocalCurveEditor.IsValid())
+		FExecuteAction DeselectAllAction = FExecuteAction::CreateLambda([WeakCurveEditor = CurveEditor.ToWeakPtr()] 
+		{ 
+			if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 			{
-				const UE::CurveEditor::FScopedSelectionChange Transaction(LocalCurveEditor, LOCTEXT("DeselectAllKeys", "Deselect all keys"));
-				LocalCurveEditor->GetSelection().Clear();
+				const UE::CurveEditor::FScopedSelectionChange Transaction(CurveEditor, LOCTEXT("DeselectAllKeys", "Deselect all keys"));
+				CurveEditor->GetSelection().Clear();
 			} 
 		});
 		CommandList->MapAction(FCurveEditorCommands::Get().DeselectAllKeys, DeselectAllAction);
@@ -1164,9 +1165,9 @@ void SCurveEditorPanel::EnablePendingFocusOnHovering(const bool InEnabled)
 	PendingFocus.Enable(InEnabled);
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TWeakPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InExtender);
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender.Pin());
 
 	// Framing
 	MenuBuilder.BeginSection("Framing", LOCTEXT("FrameHeader", "Frame"));
@@ -1212,9 +1213,9 @@ TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TShar
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeCurvesMenu(TSharedPtr<FExtender> InExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeCurvesMenu(TWeakPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InExtender);
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender.Pin());
 	AddPreInfinityToMenu(MenuBuilder);
 	AddPostInfinityToMenu(MenuBuilder);
 	return MenuBuilder.MakeWidget();
@@ -1333,34 +1334,17 @@ const FGeometry& SCurveEditorPanel::GetViewContainerGeometry() const
 	return CurveViewsContainer->GetCachedGeometry();
 }
 
-namespace UE::CurveEditor::PanelDetail
-{
-	
-static void FillToolbar(
-	FToolBarBuilder& ToolBarBuilder,
-	TSharedRef<SCurveKeyDetailPanel> InKeyDetailsPanel,
-	TSharedRef<SCurveEditorPanel> InEditorPanel,
-	TSharedRef<FPromotedFilterContainer> InToolbarPromotedFilters,
-	TSharedPtr<FExtender> InExtender
-	)
-{
-	
-} 
-}
-
 TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 {
-	using namespace UE::CurveEditor::PanelDetail;
-	
 	// We're going to create a new Extender and add the main Curve Editor icons to it.
 	// We combine this with the extender provided by the Curve Editor Module as that extender has been extended by tools
 	TSharedPtr<FExtender> Extender = CombineEditorExtensions();
 
 	Extender->AddToolBarExtension(
 		"Asset", EExtensionHook::After, GetCommands(),
-		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, Extender)
+		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, Extender.ToWeakPtr())
 	);
-
+	
 	return Extender;
 }
 
@@ -1384,7 +1368,7 @@ TSharedPtr<FExtender> SCurveEditorPanel::CombineEditorExtensions() const
 	return FExtender::Combine(ToolbarExtenders);
 }
 
-void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedPtr<FExtender> InBaseExtender)
+void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TWeakPtr<FExtender> InBaseExtender)
 {
 	using namespace UE::CurveEditor;
 	
@@ -1639,9 +1623,9 @@ EVisibility SCurveEditorPanel::ShouldInstructionOverlayBeVisible() const
 	return bCurvesAreVisible ? EVisibility::Hidden : EVisibility::HitTestInvisible;
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeToolsComboMenu(TSharedPtr<FExtender> InExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeToolsComboMenu(TWeakPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InExtender);
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender.Pin());
 
 	MenuBuilder.BeginSection(TEXT("Tools"));
 	MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().DeactivateCurrentTool);

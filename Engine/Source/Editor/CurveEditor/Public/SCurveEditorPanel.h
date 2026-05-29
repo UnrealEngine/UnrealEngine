@@ -203,7 +203,7 @@ private:
 	/** @return Extender combining all ICurveEditorModule::GetAllToolBarMenuExtenders and the owning FCurveEditor's ICurveEditorExtensions. */
 	UE_API TSharedPtr<FExtender> CombineEditorExtensions() const;
 	/** Adds all base curve editor UI elements to ToolbarBuilder. */
-	UE_API void BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedPtr<FExtender> InBaseExtender);
+	UE_API void BuildToolbar(FToolBarBuilder& InToolBarBuilder, TWeakPtr<FExtender> InBaseExtender);
 
 	UE_API TSharedRef<SWidget> MakeTimeSnapMenu();
 	UE_API FText GetTimeSnapMenuTooltip() const;
@@ -216,7 +216,7 @@ private:
 
 private:
 	
-	UE_API TSharedRef<SWidget> MakeToolsComboMenu(TSharedPtr<FExtender> InExtender);
+	UE_API TSharedRef<SWidget> MakeToolsComboMenu(TWeakPtr<FExtender> InBaseExtender);
 	UE_API FText GetCurrentToolLabel() const;
 	UE_API FText GetCurrentToolDescription() const;
 	UE_API FSlateIcon GetCurrentToolIcon() const;
@@ -258,9 +258,9 @@ private:
 	UE_API void UpdateEditBox();
 
 	/** Creates the drop-down list you see when changing Curve View options. */
-	UE_API TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InExtender);
+	UE_API TSharedRef<SWidget> MakeCurveEditorCurveViewOptionsMenu(TWeakPtr<FExtender> InBaseExtender);
 	/** Creates the drop-down for changing curves on a whole. */
-	UE_API TSharedRef<SWidget> MakeCurvesMenu(TSharedPtr<FExtender> InExtender);
+	UE_API TSharedRef<SWidget> MakeCurvesMenu(TWeakPtr<FExtender> InBaseExtender);
 	UE_API void AddPreInfinityToMenu(FMenuBuilder& InMenuBuilder);
 	UE_API void AddPostInfinityToMenu(FMenuBuilder& InMenuBuilder);
 	UE_API FSlateIcon GetCurveExtrapolationPreIcon() const;
