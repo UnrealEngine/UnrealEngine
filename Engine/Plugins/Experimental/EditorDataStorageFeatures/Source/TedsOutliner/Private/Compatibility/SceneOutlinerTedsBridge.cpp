@@ -83,6 +83,11 @@ void USceneOutlinerTedsBridgeFactory::RegisterWidgetPurposes(UE::Editor::DataSto
 			UE::Editor::DataStorage::IUiProvider::EPurposeType::UniqueByNameAndColumn,
 			LOCTEXT("ItemCellWidgetPurpose", "Widgets for cells in any Scene Outliner that are specific to the Item label column."),
 			GeneralRowLabelPurposeID));
+
+	DataStorageUi.RegisterWidgetPurpose(
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("SceneOutliner", "Banner", NAME_None,
+			UE::Editor::DataStorage::IUiProvider::EPurposeType::Generic,
+			LOCTEXT("BannerWidgetPurpose", "Widgets shown at the top of any Scene Outliner. Multiple banners are stacked in registration order.")));
 }
 
 FName USceneOutlinerTedsBridgeFactory::FindOutlinerColumnFromTedsColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns) const

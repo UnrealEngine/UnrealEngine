@@ -96,6 +96,10 @@ public:
 	virtual bool CanCustomizeToolbar() const { return false; }
 	/** Add mode-specific controls to the toolbar. Called when CanCustomizeToolbar() returns true. */
 	virtual void CustomAddToToolbar(TSharedPtr<SHorizontalBox> Toolbar) {}
+	/** Whether the top banner area can be customized. */
+	virtual bool CanCustomizeBanner() const { return false; }
+	/** Add mode-specific widgets to the top banner area. Called when CanCustomizeBanner() returns true. */
+	virtual void CustomAddToBanner(TSharedPtr<SVerticalBox> Banner) {}
 	/** Check if an item is interactive */
 	virtual bool CanInteract(const ISceneOutlinerTreeItem& Item) const { return true; }
 	/** Check if we are allowed to repopulate */

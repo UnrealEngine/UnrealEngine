@@ -132,6 +132,7 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	OnItemDoubleClickDelegate = InParams.OnItemDoubleClick;
 	OnCanPopulateDelegate = InParams.OnCanPopulate;
 	OnCustomAddToToolbarDelegate = InParams.OnCustomAddToToolbar;
+	OnCustomAddToBannerDelegate = InParams.OnCustomAddToBanner;
 
 	CanInteractSelectionOptions = FTypedElementSelectionOptions();
 	CanInteractSelectionOptions.SetAllowHidden(true);
@@ -638,6 +639,22 @@ void FTedsOutlinerMode::CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Tool
 	}
 }
 
+void FTedsOutlinerMode::CustomAddToBanner(TSharedPtr<class SVerticalBox> Banner)
+{
+	if (TedsOutlinerImpl)
+	{
+		ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
+		IUiProvider* StorageUi = TedsOutlinerImpl->GetStorageUI();
+		if (Storage && StorageUi)
+		{
+			if (OnCustomAddToBannerDelegate.IsBound())
+			{
+				OnCustomAddToBannerDelegate.Execute(Banner, Storage, StorageUi, TedsOutlinerImpl->GetOutlinerRowHandle());
+			}
+		}
+	}
+}
+
 bool FTedsOutlinerMode::CanExecuteRename()
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
@@ -765,6 +782,11 @@ FFolder::FRootObject FTedsOutlinerMode::GetRootObject() const
 bool FTedsOutlinerMode::CanCustomizeToolbar() const
 {
 	return OnCustomAddToToolbarDelegate.IsBound();
+}
+
+bool FTedsOutlinerMode::CanCustomizeBanner() const
+{
+	return OnCustomAddToBannerDelegate.IsBound();
 }
 
 int32 FTedsOutlinerMode::GetFilteredRowCount() const

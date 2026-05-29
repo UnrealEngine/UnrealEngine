@@ -55,6 +55,8 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_OneParam(FOnExtendOptionsMenu, FMenuBuilder&);
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnCanPopulate, ICoreProvider*, DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_TwoParams(FOnCustomAddToToolbar, TSharedPtr<SHorizontalBox> /* Toolbar */, DataStorage::RowHandle /* Outliner */);
+	DECLARE_DELEGATE_FourParams(FOnCustomAddToBanner, TSharedPtr<SVerticalBox> /* Banner */, DataStorage::ICoreProvider*, DataStorage::IUiProvider*,
+		DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_OneParam(FOnRegisterInteractiveFilters, SSceneOutliner&);
 
 struct FTedsOutlinerColumnParams
@@ -193,6 +195,9 @@ struct FTedsOutlinerParams
 
 	// Delegate fired by the mode's CustomAddToToolbar - extender adds widgets to the outliner toolbar.
 	FOnCustomAddToToolbar OnCustomAddToToolbar;
+
+	// Delegate fired by the mode's CustomAddToBanner - extender adds widgets to the outliner top banner area.
+	FOnCustomAddToBanner OnCustomAddToBanner;
 
 	// Delegate invoked once after the outliner is constructed so callers can register interactive filters via SSceneOutliner::AddInteractiveFilter.
 	FOnRegisterInteractiveFilters OnRegisterInteractiveFilters;

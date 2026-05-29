@@ -202,6 +202,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetExpansionStateBridge(Params);
 	GetAdditionalObserverQueries(Params);
 	GetOnCustomAddToToolbar(Params, DataStorage);
+	GetOnCustomAddToBanner(Params, DataStorage, DataStorageUi);
 
 	GetOnRegisterInteractiveFilters(Params, DataStorage);
 
@@ -270,7 +271,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 	InitOptions.FilterBarOptions.bHasFilterBar = true;
 	InitOptions.bShowTransient = true;
 
-	const FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
+	const FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>(SceneOutlinerModuleName);
 	SceneOutlinerModule.CreateActorBrowserColumns(InitOptions);
 
 	// Similar to what is done in SLevelEditor::CreateSceneOutliner, bind a callback that adjusts 
@@ -991,6 +992,56 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnCustomAddToToolbar(UE::Editor::Ou
 		});
 }
 
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnCustomAddToBanner(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams,
+	UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::IUiProvider* DataStorageUi)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+	
+	OutlinerParams.OnCustomAddToBanner = FOnCustomAddToBanner::CreateLambda(
+		[](TSharedPtr<SVerticalBox> Banner, ICoreProvider* Storage, IUiProvider* StorageUi, RowHandle OutlinerRow)
+		{
+			if (!Storage || !StorageUi || !Banner.IsValid())
+			{
+				return;
+			}
+
+			const RowHandle BannerPurposeRow = StorageUi->FindPurpose(
+				IUiProvider::FPurposeInfo(SceneOutlinerModuleName, "Banner", NAME_None).GeneratePurposeID());
+			if (!Storage->IsRowAvailable(BannerPurposeRow))
+			{
+				return;
+			}
+
+			TArray<TWeakObjectPtr<const UScriptStruct>> NoColumns;
+			StorageUi->CreateWidgetConstructors(BannerPurposeRow, IUiProvider::EMatchApproach::ExactMatch, NoColumns, FMetaDataView(),
+				[Storage, StorageUi, Banner, OutlinerRow]
+				(IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+				{
+					if (!Constructor || !Storage || !StorageUi)
+					{
+						return true;
+					}
+
+					const RowHandle BannerWidgetRow = Storage->AddRow(StorageUi->GetWidgetTable());
+					Storage->AddColumn(BannerWidgetRow, FTypedElementRowReferenceColumn{ .Row = OutlinerRow });
+					if (TSharedPtr<SWidget> BannerWidget = StorageUi->ConstructWidget(BannerWidgetRow, *Constructor, FMetaDataView()))
+					{
+						Banner->AddSlot()
+						.AutoHeight()
+						[
+							BannerWidget.ToSharedRef()
+						];
+					}
+					else
+					{
+						Storage->RemoveRow(BannerWidgetRow);
+					}
+					return true;
+				});
+		});
+}
 
 bool FTedsSceneOutlinerWidgetConstructor::ShowRowHandleColumn() const
 {

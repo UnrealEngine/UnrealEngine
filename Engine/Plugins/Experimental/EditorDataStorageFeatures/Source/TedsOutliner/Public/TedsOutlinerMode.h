@@ -59,6 +59,8 @@ public:
 	UE_API virtual FFolder::FRootObject GetRootObject() const override;
 	UE_API virtual bool CanCustomizeToolbar() const override;
 	UE_API virtual void CustomAddToToolbar(TSharedPtr<class SHorizontalBox> Toolbar) override;
+	UE_API virtual bool CanCustomizeBanner() const override;
+	UE_API virtual void CustomAddToBanner(TSharedPtr<class SVerticalBox> Banner) override;
 	/* end ISceneOutlinerMode interface */
 
 	UE_API int32 GetFilteredRowCount() const;
@@ -124,6 +126,8 @@ protected:
 	FOnCanPopulate OnCanPopulateDelegate;
 	// Delegate that adds widgets to the outliner toolbar.
 	FOnCustomAddToToolbar OnCustomAddToToolbarDelegate;
+	// Delegate that adds widgets to the outliner top banner area.
+	FOnCustomAddToBanner OnCustomAddToBannerDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 

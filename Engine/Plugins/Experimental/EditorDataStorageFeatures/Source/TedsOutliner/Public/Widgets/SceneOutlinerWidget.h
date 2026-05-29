@@ -106,6 +106,9 @@ public:
 	TEDSOUTLINER_API virtual void GetAdditionalObserverQueries(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate fired by the mode's CustomAddToToolbar so the widget can extend the outliner toolbar */
 	TEDSOUTLINER_API virtual void GetOnCustomAddToToolbar(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
+	/** Binds the delegate fired by the mode's CustomAddToBanner so the widget can populate the outliner top banner */
+	TEDSOUTLINER_API virtual void GetOnCustomAddToBanner(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::IUiProvider* DataStorageUi);
 	/** Registers interactive filters */
 	TEDSOUTLINER_API virtual void GetOnRegisterInteractiveFilters(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	/** Whether we should add the Row Handle column to the Outliner, by default this is controlled by a CVar */
