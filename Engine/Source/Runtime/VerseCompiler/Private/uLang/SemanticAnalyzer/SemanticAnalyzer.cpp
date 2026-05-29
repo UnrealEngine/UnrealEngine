@@ -18984,10 +18984,13 @@ private:
                     const CInterface* Interface = static_cast<const CInterface*>(_Context._Scope);
                     if (Interface->GetParentScope()->GetKind() == CScope::EKind::Function)
                     {
-                        AppendGlitch(
-                            *DataDefAst,
-                            EDiagnostic::ErrSemantic_Unimplemented,
-                            "Mutable members in parametric interfaces are not yet implemented.");
+                        if (VerseFN::UploadedAtFNVersion::DisallowMutableFieldsInParameterInterfaces(_Context._Package->_UploadedAtFNVersion))
+                        {
+                            AppendGlitch(
+                                *DataDefAst,
+                                EDiagnostic::ErrSemantic_Unimplemented,
+                                "Mutable members in parametric interfaces are not yet implemented.");
+                        }
                     }
                 }
             }
