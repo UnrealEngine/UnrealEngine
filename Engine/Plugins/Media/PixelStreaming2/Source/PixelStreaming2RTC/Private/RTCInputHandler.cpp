@@ -167,22 +167,25 @@ namespace UE::PixelStreaming2
 		PopulateDefaultCommandHandlers();
 
 		// default to the scene viewport if we have a game engine
-		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine); GameEngine != nullptr)
+		if (!GIsEditor)
 		{
-			TargetWindow = GameEngine->GameViewport ? GameEngine->GameViewport->GetWindow() : nullptr;
-			if (!TargetWindow.IsValid())
+			if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine); GameEngine != nullptr)
 			{
-				TargetWindow = GameEngine->GameViewportWindow;
+				TargetWindow = GameEngine->GameViewport ? GameEngine->GameViewport->GetWindow() : nullptr;
+				if (!TargetWindow.IsValid())
+				{
+					TargetWindow = GameEngine->GameViewportWindow;
+				}
+				
+				if (!TargetWindow.IsValid())
+				{
+					UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - target window is not valid.");
+				}
 			}
-			
-			if (!TargetWindow.IsValid())
+			else
 			{
-				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - target window is not valid.");
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - GEngine is not valid.");
 			}
-		}
-		else
-		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Cannot set target window - GEngine is not valid.");
 		}
 	}
 
