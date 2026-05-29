@@ -17,7 +17,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
-import java.io.File;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.Set;
@@ -120,18 +119,15 @@ public class GameActivity extends Activity {
 		String external = getExternalFilesDir(null).getAbsolutePath();
 		String storage = getExternalStorageDirectory().getAbsolutePath();
 		String obbdir = getObbDir().getAbsolutePath();
-		String intcache = getCacheDir().getAbsolutePath();
-		File extCacheFile = getExternalCacheDir();
-		String extcache = (extCacheFile != null) ? extCacheFile.getAbsolutePath() : null;
 
 		if (!bUSBRunning)
 		{
-			RemoteFileManager fileManager = new RemoteFileManager(true, port, internal, external, storage, obbdir, intcache, extcache, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
+			RemoteFileManager fileManager = new RemoteFileManager(true, port, internal, external, storage, obbdir, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
 			new Thread(fileManager, "UnrealAFS-USB").start();
 		}
 		if (!bWiFiRunning)
 		{
-			RemoteFileManager fileManager = new RemoteFileManager(false, port, internal, external, storage, obbdir, intcache, extcache, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
+			RemoteFileManager fileManager = new RemoteFileManager(false, port, internal, external, storage, obbdir, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
 			new Thread(fileManager, "UnrealAFS-WiFi").start();
 		}
     }

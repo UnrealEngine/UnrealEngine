@@ -7,7 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -5809,9 +5808,7 @@ popd
 			}
 			if (Target == UnrealTargetPlatform.Mac)
 			{
-				return (RuntimeInformation.ProcessArchitecture == Architecture.X64)
-					? "osx-x64/UnrealAndroidFileTool"
-					: "osx-arm64/UnrealAndroidFileTool";
+				return "osx-x64/UnrealAndroidFileTool";
 			}
 			if (Target == UnrealTargetPlatform.Linux)
 			{

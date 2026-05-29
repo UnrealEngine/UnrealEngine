@@ -24,7 +24,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.io.File;
-
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.Set;
@@ -128,7 +127,6 @@ public class RemoteFileManagerService extends Service {
 				catch (Exception e)
 				{
 					// if the above failed, then, we can't use obbs
-					Log.w(TAG, "getPackageInfo failed, OBB support disabled: " + e.getMessage());
 				}
 
 				String EngineVersion = "5.0.0";
@@ -196,20 +194,17 @@ public class RemoteFileManagerService extends Service {
 				}
 				String storage = (ExtStorageDir != null) ? ExtStorageDir.getAbsolutePath() : external;
 				String obbdir = getObbDir().getAbsolutePath();
-				String intcache = getCacheDir().getAbsolutePath();
-				File extCacheFile = getExternalCacheDir();
-				String extcache = (extCacheFile != null) ? extCacheFile.getAbsolutePath() : null;
 
 				if (!bUSBRunning)
 				{
-					RemoteFileManager fileManager = new RemoteFileManager(true, port, internal, external, storage, obbdir, intcache, extcache, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
+					RemoteFileManager fileManager = new RemoteFileManager(true, port, internal, external, storage, obbdir, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
 					Thread usbThread = new Thread(fileManager, "UnrealAFS-USB");
 					usbThread.setUncaughtExceptionHandler((thread, ex) -> Log.e(TAG, "Server thread " + thread.getName() + " crashed: " + ex.toString()));
 					usbThread.start();
 				}
 				if (!bWiFiRunning)
 				{
-					RemoteFileManager fileManager = new RemoteFileManager(false, port, internal, external, storage, obbdir, intcache, extcache, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
+					RemoteFileManager fileManager = new RemoteFileManager(false, port, internal, external, storage, obbdir, packageName, versionCode, ProjectName, EngineVersion, IsShipping, PublicLogFiles);
 					Thread wifiThread = new Thread(fileManager, "UnrealAFS-WiFi");
 					wifiThread.setUncaughtExceptionHandler((thread, ex) -> Log.e(TAG, "Server thread " + thread.getName() + " crashed: " + ex.toString()));
 					wifiThread.start();
@@ -276,24 +271,12 @@ public class RemoteFileManagerService extends Service {
 		return null;
 	}
 
-	// Android 14 (API 34): dataSync foreground services have a 6-hour runtime limit.
-	// onTimeout() is called when that limit is exceeded; stop the service or the system
-	// will throw ForegroundServiceDidNotStopInTimeException.
+	// Android 14 has a 6-hour runtime limit.  onTimeOut() is called and we stop the service rather
+	// than having the system throw exception that shows up in crashes
 	@Override
 	public void onTimeout(int startId, int fgsType)
 	{
-		// Log which server threads were active so we know if a transfer was interrupted mid-flight.
-		// An interrupted write may leave a partial file on device; the client will need to retry.
-		Set<Thread> ActiveThreads = Thread.getAllStackTraces().keySet();
-		for (Thread ActiveThread : ActiveThreads)
-		{
-			String Name = ActiveThread.getName();
-			if ((Name.equals("UnrealAFS-USB") || Name.equals("UnrealAFS-WiFi")) && ActiveThread.isAlive())
-			{
-				Log.w(TAG, "onTimeout: interrupting active server thread '" + Name + "' — any in-flight transfer will be aborted and may leave a partial file on device");
-			}
-		}
-		Log.w(TAG, "onTimeout: dataSync FGS 6-hour limit reached; stopping service");
+		Log.w(TAG, "onTimeout: dataSync timeout reached, stopping service");
 		stopAllThreads();
 		stopForeground(Service.STOP_FOREGROUND_REMOVE);
 		stopSelf(startId);

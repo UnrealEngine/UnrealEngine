@@ -2626,11 +2626,6 @@ public class AndroidPlatform : Platform
 		string UFSManifestFileName = CombinePaths(SC.StageDirectory.FullName, SC.GetUFSDeployedManifestFileName(DeviceName));
 		if (!client.FileRead("^project/" + SC.GetUFSDeployedManifestFileName(null), UFSManifestFileName))
 		{
-			var Err = client.LastError;
-			if (Err != null)
-			{
-				Logger.LogInformation("Retrieve UFS manifest failed [{Cat}]: {Msg}. Suggestion: {Sug}", Err.Category, Err.Message, Err.Suggestion);
-			}
 			return false;
 		}
 
@@ -2638,11 +2633,6 @@ public class AndroidPlatform : Platform
 		string NonUFSManifestFileName = CombinePaths(SC.StageDirectory.FullName, SC.GetNonUFSDeployedManifestFileName(DeviceName));
 		if (!client.FileRead("^project/" + SC.GetNonUFSDeployedManifestFileName(null), NonUFSManifestFileName))
 		{
-			var Err = client.LastError;
-			if (Err != null)
-			{
-				Logger.LogInformation("Retrieve non-UFS manifest failed [{Cat}]: {Msg}. Suggestion: {Sug}", Err.Category, Err.Message, Err.Suggestion);
-			}
 			return false;
 		}
 
@@ -3027,15 +3017,7 @@ public class AndroidPlatform : Platform
 			// write new timestamp for APK (do it here since RemoteDir now available)
 			if (bNeedAPKInstall && !Deploy.bFromMSBuild)
 			{
-				if (!client.FileWriteString("APK: " + APKLastUpdateTime + "\n", "^ext/APKFileStamp.txt"))
-				{
-					var WriteErr = client.LastError;
-					string Detail = WriteErr != null
-						? $"[{WriteErr.Category}] {WriteErr.Message}. Suggestion: {WriteErr.Suggestion}"
-						: "no LastError captured";
-					throw new AutomationException(ExitCode.Error_AppInstallFailed,
-						"Failed to write APKFileStamp.txt to device {0}: {1}", DeviceName, Detail);
-				}
+				client.FileWriteString("APK: " + APKLastUpdateTime + "\n", "^ext/APKFileStamp.txt");
 			}
 
 			if (bDontBundleLibrariesInAPK && WasBuiltWithDontBundleLibrariesInAPK(FinalSOName))
@@ -3043,28 +3025,12 @@ public class AndroidPlatform : Platform
 				string FinalSONameStripped = Path.Combine(Path.GetDirectoryName(FinalSOName), Path.GetFileNameWithoutExtension(FinalSOName) + "-stripped" + Path.GetExtension(FinalSOName));
 
 				long NewTimestamp = ((DateTimeOffset)File.GetLastWriteTimeUtc(FinalSONameStripped)).ToUnixTimeMilliseconds();
-
+				
 				if (!long.TryParse(client.FileReadString("^int/libUnreal.so.timestamp") ?? "", out long OldTimestamp) || OldTimestamp != NewTimestamp)
 				{
 					Logger.LogInformation("libUnreal.so changed...pushing to device");
-					if (!client.PushFile(FinalSONameStripped, "^int/libUnreal.so"))
-					{
-						var PushErr = client.LastError;
-						string Detail = PushErr != null
-							? $"[{PushErr.Category}] {PushErr.Message}. Suggestion: {PushErr.Suggestion}"
-							: "no LastError captured";
-						throw new AutomationException(ExitCode.Error_AppInstallFailed,
-							"Failed to push libUnreal.so to device {0}: {1}", DeviceName, Detail);
-					}
-					if (!client.FileWriteString(NewTimestamp.ToString(), "^int/libUnreal.so.timestamp"))
-					{
-						var TsErr = client.LastError;
-						string Detail = TsErr != null
-							? $"[{TsErr.Category}] {TsErr.Message}. Suggestion: {TsErr.Suggestion}"
-							: "no LastError captured";
-						throw new AutomationException(ExitCode.Error_AppInstallFailed,
-							"Failed to write libUnreal.so.timestamp on device {0}: {1}", DeviceName, Detail);
-					}
+					client.PushFile(FinalSONameStripped, "^int/libUnreal.so");
+					client.FileWriteString(NewTimestamp.ToString(), "^int/libUnreal.so.timestamp");
 				}
 			}
 			else
@@ -3369,15 +3335,7 @@ public class AndroidPlatform : Platform
 				// what ADB does, too).
 				Logger.LogInformation("Deploying files using AFS");
 				string SourceDir = SC.StageDirectory.FullName;
-				if (!client.Deploy(EntriesToDeploy, SourceDir, RemoteDir, bUseCompression, bLogFiles, bReportStats, client2))
-				{
-					var DeployErr = client.LastError;
-					string Detail = DeployErr != null
-						? $"[{DeployErr.Category}] {DeployErr.Message}. Suggestion: {DeployErr.Suggestion}"
-						: "no LastError captured";
-					throw new AutomationException(ExitCode.Error_AppInstallFailed,
-						"AFS deploy to device {0} failed: {1}", DeviceName, Detail);
-				}
+				client.Deploy(EntriesToDeploy, SourceDir, RemoteDir, bUseCompression, bLogFiles, bReportStats, client2);
 			}
 			else if (SC.Archive)
 			{
@@ -3385,30 +3343,14 @@ public class AndroidPlatform : Platform
 				string ObbPath = Path.Combine(SC.StageDirectory.FullName, GetFinalObbName(ApkName, SC));
 				if (File.Exists(ObbPath))
 				{
-					if (!client.FileWrite(ObbPath, DeviceObbName))
-					{
-						var ObbErr = client.LastError;
-						string Detail = ObbErr != null
-							? $"[{ObbErr.Category}] {ObbErr.Message}. Suggestion: {ObbErr.Suggestion}"
-							: "no LastError captured";
-						throw new AutomationException(ExitCode.Error_AppInstallFailed,
-							"Failed to push OBB to device {0}: {1}", DeviceName, Detail);
-					}
+					client.FileWrite(ObbPath, DeviceObbName);
 				}
 
 				// deploy the patch if there is one
 				string PatchPath = Path.Combine(SC.StageDirectory.FullName, GetFinalPatchName(ApkName, SC));
 				if (File.Exists(PatchPath))
 				{
-					if (!client.FileWrite(PatchPath, DevicePatchName))
-					{
-						var PatchErr = client.LastError;
-						string Detail = PatchErr != null
-							? $"[{PatchErr.Category}] {PatchErr.Message}. Suggestion: {PatchErr.Suggestion}"
-							: "no LastError captured";
-						throw new AutomationException(ExitCode.Error_AppInstallFailed,
-							"Failed to push patch OBB to device {0}: {1}", DeviceName, Detail);
-					}
+					client.FileWrite(PatchPath, DevicePatchName);
 				}
 
 				for (int Index = 1; Index <= AllowOverflowOBBLimit; Index++)
@@ -3417,15 +3359,7 @@ public class AndroidPlatform : Platform
 					if (File.Exists(OverflowPath))
 					{
 						string DeviceOverflowName = StorageLocation + "/" + GetDeviceOverflowName(ApkName, SC, Index);
-						if (!client.FileWrite(OverflowPath, DeviceOverflowName))
-						{
-							var OvErr = client.LastError;
-							string Detail = OvErr != null
-								? $"[{OvErr.Category}] {OvErr.Message}. Suggestion: {OvErr.Suggestion}"
-								: "no LastError captured";
-							throw new AutomationException(ExitCode.Error_AppInstallFailed,
-								"Failed to push overflow OBB #{0} to device {1}: {2}", Index, DeviceName, Detail);
-						}
+						client.FileWrite(OverflowPath, DeviceOverflowName);
 					}
 					else
 					{
@@ -3437,15 +3371,7 @@ public class AndroidPlatform : Platform
 			{
 				// cache some strings
 				string RemoteFilename = IntermediateCmdLineFile.FullName.Replace(SC.StageDirectory.FullName, RemoteDir).Replace("\\", "/");
-				if (!client.FileWrite(IntermediateCmdLineFile.FullName, RemoteFilename))
-				{
-					var CmdErr = client.LastError;
-					string Detail = CmdErr != null
-						? $"[{CmdErr.Category}] {CmdErr.Message}. Suggestion: {CmdErr.Suggestion}"
-						: "no LastError captured";
-					throw new AutomationException(ExitCode.Error_AppInstallFailed,
-						"Failed to push command-line file to device {0}: {1}", DeviceName, Detail);
-				}
+				client.FileWrite(IntermediateCmdLineFile.FullName, RemoteFilename);
 			}
 
 			// terminate server and close AFS connections
@@ -4493,18 +4419,7 @@ public class AndroidPlatform : Platform
 		}
 
 		Logger.LogInformation("Writing ClientCmdLine to remote ^commandfile: {ClientCmdLine}", ClientCmdLine);
-		if (!client.FileWriteString(ClientCmdLine, "^commandfile"))
-		{
-			var CmdErr = client.LastError;
-			if (CmdErr != null)
-			{
-				Logger.LogError("Failed to write ^commandfile to device {DeviceName} [{Cat}]: {Msg}. Suggestion: {Sug}",
-					DeviceName, CmdErr.Category, CmdErr.Message, CmdErr.Suggestion);
-			}
-			client.TerminateServer();
-			client.CloseConnection();
-			return false;
-		}
+		client.FileWriteString(ClientCmdLine, "^commandfile");
 		client.TerminateServer();
 		client.CloseConnection();
 		return true;
