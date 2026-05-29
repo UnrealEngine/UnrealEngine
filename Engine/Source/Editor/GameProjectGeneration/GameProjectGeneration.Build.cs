@@ -30,6 +30,7 @@ public class GameProjectGeneration : ModuleRules
 				"ApplicationCore",
 				"AppFramework",
 				"AssetTools",
+				"BuildSettings",
 				"ClassViewer",
 				"Core",
 				"CoreUObject",

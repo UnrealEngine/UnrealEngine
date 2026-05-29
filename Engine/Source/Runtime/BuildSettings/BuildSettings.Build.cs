@@ -30,6 +30,9 @@ public class BuildSettings : ModuleRules
 		PrivateDefinitions.Add($"ENGINE_IS_LICENSEE_VERSION={(Target.Version.IsLicenseeVersion ? "true" : "false")}");
 		PrivateDefinitions.Add($"ENGINE_IS_PROMOTED_BUILD={(Target.Version.IsPromotedBuild ? "true" : "false")}");
 
+		PrivateDefinitions.Add($"CURRENT_BUILDSETTINGS_VERSION={(int)Target.DefaultBuildSettings}");
+		PrivateDefinitions.Add($"LATEST_BUILDSETTINGS_VERSION={(int)BuildSettingsVersion.Latest}");
+
 		if (!Target.GlobalDefinitions.Any(x => x.Contains("CURRENT_CHANGELIST", StringComparison.Ordinal)))
 		{
 			PrivateDefinitions.Add($"CURRENT_CHANGELIST={Target.Version.Changelist}");

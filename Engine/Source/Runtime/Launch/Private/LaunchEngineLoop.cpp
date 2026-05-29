@@ -3,6 +3,7 @@
 #include "LaunchEngineLoop.h"
 
 #include "AutoRTFM/AutoRTFMUE.h"
+#include "BuildSettings.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -6473,14 +6474,15 @@ bool DoesCurrentTargetRequireUpgrade(const FString& EditorTargetFileName, FStrin
 
 	InTargetName = Receipt.TargetName;
 	const bool bIsShared = (Receipt.TargetBuildEnvironment == TEXT("Shared"));
-	const bool bIsUpToDate = (Receipt.BuildSettingsVersion == TEXT("V8"));
+	const bool bIsUpToDate = (Receipt.BuildSettingsVersion == FString::Printf(TEXT("V%d"), BuildSettings::GetLatestBuildSettingsVersion()));
 
 	if (!bIsUpToDate && bIsShared)
 	{
 		UE_LOGF(
 			LogInit,
 			Warning,
-			"Current target requires upgrade to V8, as it is not a unique build environment. File: %ls, BuildSettingsVersion: %ls, TargetBuildEnvironment: %ls",
+			"Current target requires upgrade to V%d, as it is not a unique build environment. File: %ls, BuildSettingsVersion: %ls, TargetBuildEnvironment: %ls",
+			BuildSettings::GetLatestBuildSettingsVersion(),
 			*EditorTargetFileName,
 			*Receipt.BuildSettingsVersion,
 			*Receipt.TargetBuildEnvironment
@@ -6776,12 +6778,13 @@ bool FEngineLoop::AppInit()
 					TEXT("The last build used an outdated BuildSettingsVersion, or the target still requires upgrading."
 						"\n\nPlease upgrade %s.Target.cs:"
 						"\n\n  Update the build settings version (Installed Engine Build & Source Build):"
-						"\n    DefaultBuildSettings = BuildSettingsVersion.V8;"
+						"\n    DefaultBuildSettings = BuildSettingsVersion.V%d;"
 						"\n\n  OR"
 						"\n\n  Declare a unique build environment (Source Build only):"
 						"\n    BuildEnvironment = TargetBuildEnvironment.Unique;"
 						"\n\nIf you have already updated the target, would you like to rebuild & open the project?"),
-					*targetName
+					*targetName,
+					BuildSettings::GetLatestBuildSettingsVersion()
 				);
 
 				if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, *TargetRequiresUpgradeMessage, TEXT("Target Upgrade Required")) == EAppReturnType::No)
