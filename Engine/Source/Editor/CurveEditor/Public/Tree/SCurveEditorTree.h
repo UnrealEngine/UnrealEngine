@@ -73,8 +73,6 @@ private:
 
 	UE_API void CollapseAllNodes();
 
-	UE_API FCurveEditorTreeItemID FindVisibleSelectionProxy(const FCurveEditorTreeItemID InItemID) const;
-
 private:
 
 	bool bFilterWasActive;
