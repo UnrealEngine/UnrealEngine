@@ -89,7 +89,7 @@ void FGroomAssetRenderData::Cache(const ITargetPlatform* TargetPlatform, const U
 
 	// 1. Build data
 	FGroomAssetNaniteBuilder GroomBuilder;
-	const bool bSucceed = GroomBuilder.Build(NaniteResourcesPtr, InGroomAsset);
+	const bool bSucceed = GroomBuilder.Build(NaniteResourcesPtr, GuideData, InGroomAsset->GetHairDescription());
 	check(bSucceed);
 
 	// 2. Gather nanite materials.
@@ -131,6 +131,7 @@ void FGroomAssetRenderData::Serialize(FArchive& Ar, UObject* Owner, bool bCooked
 {
 	check(NaniteResourcesPtr.IsValid());
 	NaniteResourcesPtr->Serialize(Ar, Owner, bCooked);
+	Ar << GuideData;
 }
 
 void FGroomAssetRenderData::InitNaniteResources()
@@ -140,7 +141,8 @@ void FGroomAssetRenderData::InitNaniteResources()
 
 /////////////////////////////////////////////////////////////////////////////////////////
 // Scene proxy
-namespace Nanite 
+
+namespace Nanite
 {
 
 FGroomSceneProxy::FGroomSceneProxy(
@@ -149,9 +151,9 @@ FGroomSceneProxy::FGroomSceneProxy(
 	const UGroomAsset* InAsset,
 	FGroomAssetRenderData* InRenderData,
 	bool bAllowScaling)
-: FSceneProxyBase(InComponent)
-, Resources(InRenderData->GetResources())
-, GroomAsset(InAsset)
+	: FSceneProxyBase(InComponent)
+	, Resources(InRenderData->GetResources())
+	, GroomAsset(InAsset)
 {
 	LLM_SCOPE_BYTAG(Nanite);
 
@@ -162,9 +164,6 @@ FGroomSceneProxy::FGroomSceneProxy(
 
 	// Skinning is supported by this proxy
 	bSkinnedMesh = false;
-
-	// TODO_CURVE When adding binding and/or simuation, force the proxy to generate velociy vector
-	//	bAlwaysHasVelocity = true;
 
 	// Use fast path that does not update static draw lists.
 	bStaticElementsAlwaysUseProxyPrimitiveUniformBuffer = true;
@@ -205,7 +204,7 @@ FGroomSceneProxy::FGroomSceneProxy(
 		// If Section is hidden, do not cast shadow
 		MaterialSection.bHidden = false;
 
-		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
+		// If the material is NULL, or isn't flagged for use with Nanite, it will be replaced by the default material.
 		UMaterialInterface* ShadingMaterial = InComponent->GetMaterial(MaterialSection.MaterialIndex);
 
 		bool bValidUsage = ShadingMaterial && ShadingMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_Nanite);
@@ -231,6 +230,17 @@ FGroomSceneProxy::FGroomSceneProxy(
 
 	// Now that the material sections are initialized, we can make material-dependent calculations
 	OnMaterialsUpdated();
+
+	// Create curve skinning proxy from the asset's pre-built guide rest data.
+	// The asset pointer is used as an opaque key so all proxies from the same asset share
+	// one GPU rest-position buffer slot while each gets its own deformed buffer.
+	if (const FCurveSkinningData* GuideData = InRenderData->GetGuideData())
+	{
+		// TODO create CurveSkinningProxy
+
+		// Simulated curves always require velocity output.
+		bAlwaysHasVelocity = true;
+	}
 
 	// Nanite supports distance field representation for fully opaque meshes.
 	bSupportsDistanceFieldRepresentation = false;

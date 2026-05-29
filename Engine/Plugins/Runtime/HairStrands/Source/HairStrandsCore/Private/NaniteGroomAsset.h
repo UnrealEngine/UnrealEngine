@@ -13,6 +13,27 @@ class UGroomAsset;
 class UGroomComponent;
 
 /////////////////////////////////////////////////////////////////////////////////////////
+// FCurveSkinningData - Temporay placed here. Will move into its own extension later
+struct FCurveSkinningData
+{
+	FVector3f& GetPoint(uint32 CurveIt, uint32 PointIt)				{ return Points[CurveIt * NumPointsPerCurve + PointIt]; }
+	const FVector3f& GetPoint(uint32 CurveIt, uint32 PointIt) const	{ return Points[CurveIt * NumPointsPerCurve + PointIt]; }
+	uint32 GetNumCurves() const										{ return NumPointsPerCurve > 0 ? Points.Num() / NumPointsPerCurve : 0u; }
+	uint32 GetNumPointsPerCurve() const								{ return NumPointsPerCurve; }
+	bool IsValid() const { return NumPointsPerCurve > 0 && Points.Num() > 0; }
+
+	TArray<FVector3f> Points;
+	uint32 NumPointsPerCurve = 0;
+
+	friend FArchive& operator<<(FArchive& Ar, FCurveSkinningData& D)
+	{
+		Ar << D.Points;
+		Ar << D.NumPointsPerCurve;
+		return Ar;
+	}
+};
+
+/////////////////////////////////////////////////////////////////////////////////////////
 // FGroomAssetRenderData - Render Data
 
 class FGroomAssetRenderData
@@ -42,9 +63,16 @@ public:
 	Nanite::FResources* GetResources();
 	const Nanite::FMaterialAudit* GetMaterialAudit() const;
 
+	// Curve skinning data
+	const FCurveSkinningData* GetGuideData() const
+	{
+		return GuideData.IsValid() ? &GuideData : nullptr;
+	}
+
 private:
 	TPimplPtr<Nanite::FResources> NaniteResourcesPtr;
 	TUniquePtr<Nanite::FMaterialAudit> NaniteMaterials;
+	FCurveSkinningData GuideData;
 
 	#if WITH_EDITORONLY_DATA
 	/** The derived data key associated with this render data. */

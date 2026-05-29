@@ -128,6 +128,7 @@ struct FCurve
 	TArray<float> Radius;
 	TArray<float> UCoords;
 	TArray<FVector2f> RootUVs;
+	uint32 ClosestGuideCurveIndex = ~0u;
 };
 
 struct FCurveGroup
@@ -210,6 +211,7 @@ static void Resample(const FCurve& In, FCurve& Out, uint32 NumPoints, bool bSmoo
 		const FCurvePoint OutPoint = Evaluate(In, T, bSmooth, InPointIndex);
 		Out.SetPoint(OutPoint, OutPointIndex);
 	}
+	Out.ClosestGuideCurveIndex = In.ClosestGuideCurveIndex;
 }
 
 static float DistanceError(const FCurve& In0, const FCurve& In1)
@@ -467,11 +469,12 @@ static void AddCurledCurves(TArray<FCurveGroup>& OutCurveGroups, uint32& OutNumC
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData& InputMeshData, const FHairDescription& InDescription)
+static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData& OutMeshData, FCurveSkinningData& OutGuideData, const FHairDescription& InDescription)
 {
 	// Transform input data into curve array for easier manipulation/resampling
 	const bool bRooUVs = InDescription.HasAttribute(EHairAttribute::RootUV);
 	const uint32 NumTexCoords = bRooUVs ? 2u : 1u;
+	bool bHasGuideCurve = false;
 	TArray<FCurveGroup> CurveGroups;
 	uint32 NumPoints = 0;
 	uint32 NumCurves = 0;
@@ -479,29 +482,96 @@ static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData&
 	{
 		// Read & build data from hair description
 		uint32 TotalCurveCount = 0;
-		TArray<FHairStrandsDatas> Groups;
+		uint32 TotalGuideCount = 0;
+		TArray<FHairStrandsDatas> InputCurveGroups;
+		TArray<FHairStrandsDatas> InputGuideGroups;
 		{
 			FHairDescriptionGroups HairDescriptionGroups;
-			FGroomBuilder::BuildHairDescriptionGroups(InDescription, HairDescriptionGroups, false /*bAllowAddEndControlPoint*/);		
+			FGroomBuilder::BuildHairDescriptionGroups(InDescription, HairDescriptionGroups, false /*bAllowAddEndControlPoint*/);
 
-			Groups.Reserve(HairDescriptionGroups.HairGroups.Num());
+			InputCurveGroups.Reserve(HairDescriptionGroups.HairGroups.Num());
 			for (const FHairDescriptionGroup& Group : HairDescriptionGroups.HairGroups)
 			{
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-				FGroomBuilder::BuildData(Group.Strands, Groups.AddDefaulted_GetRef());
+				FGroomBuilder::BuildData(Group.Strands, InputCurveGroups.AddDefaulted_GetRef());
+				FGroomBuilder::BuildData(Group.Guides, InputGuideGroups.AddDefaulted_GetRef());
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS;				
 				TotalCurveCount += Group.Strands.GetNumCurves();
+				TotalGuideCount += Group.Guides.GetNumCurves();
 			}
 		}
 
-		// Convert FHairStrandsData into FCurve
+		// Curve
 		TArray<FCurve*> AllCurves;
-		AllCurves.Reserve(TotalCurveCount);
-		CurveGroups.Reserve(Groups.Num());
-		for (const FHairStrandsDatas& HairData : Groups)
 		{
-			FCurveGroup& Group = CurveGroups.AddDefaulted_GetRef();
-			ConvertHairData(HairData, Group, AllCurves);
+			// Convert FHairStrandsData into FCurve
+			AllCurves.Reserve(TotalCurveCount);
+			CurveGroups.Reserve(InputCurveGroups.Num());
+			for (const FHairStrandsDatas& HairData : InputCurveGroups)
+			{
+				FCurveGroup& Group = CurveGroups.AddDefaulted_GetRef();
+				ConvertHairData(HairData, Group, AllCurves);
+			}
+		}
+
+		// Guide
+		bHasGuideCurve = TotalGuideCount > 0;
+		if (bHasGuideCurve)
+		{
+			TArray<FCurve*> AllGuides;
+			TArray<FCurveGroup> GuideGroups;
+			AllGuides.Reserve(TotalGuideCount);
+			GuideGroups.Reserve(InputGuideGroups.Num());
+
+			// Convert FHairStrandsData into FCurve
+			for (const FHairStrandsDatas& HairData : InputGuideGroups)
+			{
+				FCurveGroup& Group = GuideGroups.AddDefaulted_GetRef();
+				ConvertHairData(HairData, Group, AllGuides);
+			}
+
+			// Build output buide
+			{
+				OutGuideData.NumPointsPerCurve = 8;
+				OutGuideData.Points.SetNum(TotalGuideCount * OutGuideData.NumPointsPerCurve);
+				uint32 GuideIndex = 0;
+				for (FCurve* GuideCurve : AllGuides)
+				{
+					FCurve ResampledGuideCurve;
+					Resample(*GuideCurve, ResampledGuideCurve, OutGuideData.NumPointsPerCurve, false);
+					for (uint32 PointIt = 0; PointIt < OutGuideData.NumPointsPerCurve; ++PointIt)
+					{
+						OutGuideData.GetPoint(GuideIndex, PointIt) = ResampledGuideCurve.GetPoint(PointIt).Position;
+					}
+					++GuideIndex;
+				}
+			}
+
+			// Find closest guide for each curve
+			// For now, used closest root distance
+			{
+				for (FCurveGroup& Group : CurveGroups)
+				{
+					for (FCurve& Curve : Group.Curves)
+					{
+						float GuideMinDistance = FLT_MAX;
+						uint32 GuideCurveIndex = ~0u;
+						
+						for (uint32 GuideIndex = 0; GuideIndex<TotalGuideCount; ++GuideIndex)
+						{
+							const FVector3f GuideRootPosition = OutGuideData.GetPoint(GuideIndex, 0);
+							const FVector3f CurveRootPosition = Curve.Positions[0];
+							const float Distance = FVector3f::Dist(GuideRootPosition, CurveRootPosition);
+							if (Distance < GuideMinDistance)
+							{
+								GuideCurveIndex = GuideIndex;
+								GuideMinDistance = Distance;
+							}
+						}
+						Curve.ClosestGuideCurveIndex = GuideCurveIndex;
+					}
+				}
+			}
 		}
 
 		// Resample all curves to ensure all curves have the same number of points
@@ -545,24 +615,28 @@ static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData&
 		}
 	}
 
-	InputMeshData.CurveIndices.SetNum(NumCurves);
-	InputMeshData.CurveCounts.Add(NumCurves);
+	OutMeshData.CurveIndices.SetNum(NumCurves);
+	OutMeshData.CurveCounts.Add(NumCurves);
 
 	// Build new vertex buffers
-	InputMeshData.NumTexCoords = NumTexCoords;
-	InputMeshData.MaterialIndices.SetNumUninitialized(NumCurves);
-	InputMeshData.Vertices.Position.SetNumUninitialized(NumPoints);
-	InputMeshData.Vertices.CurveRadius.SetNumUninitialized(NumPoints);
-	InputMeshData.Vertices.TangentX.SetNumUninitialized(NumPoints);
-	InputMeshData.Vertices.TangentY.SetNumUninitialized(NumPoints);
-	InputMeshData.Vertices.TangentZ.SetNumUninitialized(NumPoints);
-	InputMeshData.Vertices.UVs.SetNum(NumTexCoords);
+	OutMeshData.NumTexCoords = NumTexCoords;
+	OutMeshData.MaterialIndices.SetNumUninitialized(NumCurves);
+	OutMeshData.Vertices.Position.SetNumUninitialized(NumPoints);
+	if (bHasGuideCurve)
+	{
+		OutMeshData.CurveSkinningIndex.SetNumUninitialized(NumCurves);
+	}
+	OutMeshData.Vertices.CurveRadius.SetNumUninitialized(NumPoints);
+	OutMeshData.Vertices.TangentX.SetNumUninitialized(NumPoints);
+	OutMeshData.Vertices.TangentY.SetNumUninitialized(NumPoints);
+	OutMeshData.Vertices.TangentZ.SetNumUninitialized(NumPoints);
+	OutMeshData.Vertices.UVs.SetNum(NumTexCoords);
 	for (uint32 UVCoord = 0; UVCoord < NumTexCoords; ++UVCoord)
 	{
-		InputMeshData.Vertices.UVs[UVCoord].SetNumUninitialized(NumPoints);
+		OutMeshData.Vertices.UVs[UVCoord].SetNumUninitialized(NumPoints);
 	}
-	InputMeshData.TriangleIndices.Empty();
-	InputMeshData.TriangleCounts.Empty();
+	OutMeshData.TriangleIndices.Empty();
+	OutMeshData.TriangleCounts.Empty();
 
 	FStaticMeshSectionArray Sections;
 	Sections.Reserve(CurveGroups.Num());
@@ -587,9 +661,13 @@ static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData&
 			const uint32 CurvePointCount = Curve.GetNumPoints();
 			check(CurvePointCount >= 2);
 
-			InputMeshData.CurveIndices[SectionBaseIndex + CurveIndex].Offset = SectionBaseVertexIndex + SectionPointIndex;
-			InputMeshData.CurveIndices[SectionBaseIndex + CurveIndex].Count = CurvePointCount;
-			InputMeshData.MaterialIndices[SectionBaseIndex + CurveIndex] = SectionMaterialIndex;
+			OutMeshData.CurveIndices[SectionBaseIndex + CurveIndex].Offset = SectionBaseVertexIndex + SectionPointIndex;
+			OutMeshData.CurveIndices[SectionBaseIndex + CurveIndex].Count = CurvePointCount;
+			OutMeshData.MaterialIndices[SectionBaseIndex + CurveIndex] = SectionMaterialIndex;
+			if (bHasGuideCurve)
+			{
+				OutMeshData.CurveSkinningIndex[SectionBaseIndex + CurveIndex] = Curve.ClosestGuideCurveIndex;
+			}
 
 			for (uint32 PointIndex = 0; PointIndex < CurvePointCount; ++PointIndex)
 			{
@@ -600,22 +678,23 @@ static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData&
 				GetTangentBasis(Tgt, T, B, N);
 
 				// Vertices
-				InputMeshData.Vertices.Position[SectionBaseVertexIndex + SectionPointIndex] = P;
-				InputMeshData.Vertices.TangentX[SectionBaseVertexIndex + SectionPointIndex] = T;
-				InputMeshData.Vertices.TangentY[SectionBaseVertexIndex + SectionPointIndex] = B;
-				InputMeshData.Vertices.TangentZ[SectionBaseVertexIndex + SectionPointIndex] = N;
-				InputMeshData.Vertices.CurveRadius[SectionBaseVertexIndex + SectionPointIndex] = Curve.Radius[PointIndex];
+				OutMeshData.Vertices.Position[SectionBaseVertexIndex + SectionPointIndex] = P;
+				OutMeshData.Vertices.TangentX[SectionBaseVertexIndex + SectionPointIndex] = T;
+				OutMeshData.Vertices.TangentY[SectionBaseVertexIndex + SectionPointIndex] = B;
+				OutMeshData.Vertices.TangentZ[SectionBaseVertexIndex + SectionPointIndex] = N;
+				OutMeshData.Vertices.CurveRadius[SectionBaseVertexIndex + SectionPointIndex] = Curve.Radius[PointIndex];
 
-				InputMeshData.VertexBounds += P;
+				OutMeshData.VertexBounds += P;
 
 				// Curve UV
 				{
-					InputMeshData.Vertices.UVs[0][SectionBaseVertexIndex + SectionPointIndex] = FVector2f(FMath::Clamp(Curve.UCoords[PointIndex], 0.f, 1.f), 0.f);
+					OutMeshData.Vertices.UVs[0][SectionBaseVertexIndex + SectionPointIndex] = FVector2f(FMath::Clamp(Curve.UCoords[PointIndex], 0.f, 1.f), 0.f);
 				}
+
 				// Root UV
 				if (bRooUVs)
 				{
-					InputMeshData.Vertices.UVs[1][SectionBaseVertexIndex + SectionPointIndex] = Curve.RootUVs[PointIndex];
+					OutMeshData.Vertices.UVs[1][SectionBaseVertexIndex + SectionPointIndex] = Curve.RootUVs[PointIndex];
 				}
 				++SectionPointIndex;
 			}
@@ -645,10 +724,10 @@ static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData&
 		CheckPoints += SectionPointIndex;
 	}
 
-	InputMeshData.Sections = Nanite::BuildMeshSections(Sections);
+	OutMeshData.Sections = Nanite::BuildMeshSections(Sections);
 
-	check(CheckPoints == InputMeshData.Vertices.Position.Num());
-	check(CheckIndices == InputMeshData.CurveIndices.Num());
+	check(CheckPoints == OutMeshData.Vertices.Position.Num());
+	check(CheckIndices == OutMeshData.CurveIndices.Num());
 	check(NumCurves == CheckIndices);
 	check(NumPoints == CheckPoints);
 
@@ -656,15 +735,17 @@ static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData&
 	// We can save memory by figuring out the max number of influences across all sections instead of allocating MAX_TOTAL_INFLUENCES
 	// Also check if any of the sections actually require 16bit, or if 8bit will suffice
 	bool b16BitSkinning = false;
-	InputMeshData.NumBoneInfluences = 0;
-	InputMeshData.Vertices.BoneIndices.SetNum(InputMeshData.NumBoneInfluences);
-	InputMeshData.Vertices.BoneWeights.SetNum(InputMeshData.NumBoneInfluences);
+	OutMeshData.NumBoneInfluences = 0;
+	OutMeshData.Vertices.BoneIndices.SetNum(OutMeshData.NumBoneInfluences);
+	OutMeshData.Vertices.BoneWeights.SetNum(OutMeshData.NumBoneInfluences);
 }
 
-static bool BuildNanite(Nanite::FResources& OutNaniteResources, const FHairDescription& InDescription)
+static bool BuildNanite(Nanite::FResources& OutNaniteResources, FCurveSkinningData& OutCurveSkinningData, const FHairDescription& InDescription)
 {
 	Nanite::IBuilderModule::FInputMeshData InputMeshData;
-	InitNaniteBuildInputAsCurves(InputMeshData, InDescription);
+	FCurveSkinningData InputGuidData;
+	InitNaniteBuildInputAsCurves(InputMeshData, InputGuidData, InDescription);
+	OutCurveSkinningData = InputGuidData;
 
 	FMeshNaniteSettings NaniteSettings;
 	NaniteSettings.bEnabled = true;
@@ -691,12 +772,9 @@ static bool BuildNanite(Nanite::FResources& OutNaniteResources, const FHairDescr
 	return true;
 }
 
-bool FGroomAssetNaniteBuilder::Build(TPimplPtr<Nanite::FResources>& OutNaniteResourcesPtr, const UGroomAsset* InGroomAsset)
+bool FGroomAssetNaniteBuilder::Build(TPimplPtr<Nanite::FResources>& OutNaniteResourcesPtr, FCurveSkinningData& OutGuideData, const FHairDescription& InHairDescription)
 {
-	check(InGroomAsset);
-
-	FHairDescription MeshDescription = InGroomAsset->GetHairDescription();
-	if (!MeshDescription.IsValid())
+	if (!InHairDescription.IsValid())
 	{
 		UE_LOG(LogHairStrands, Error, TEXT("Failed to build groom asset. Invalid Hair Description"));
 		return false;
@@ -704,7 +782,7 @@ bool FGroomAssetNaniteBuilder::Build(TPimplPtr<Nanite::FResources>& OutNaniteRes
 
 	ClearNaniteResources(OutNaniteResourcesPtr);
 
-	const bool bBuildSuccess = BuildNanite(*OutNaniteResourcesPtr.Get(), MeshDescription);
+	const bool bBuildSuccess = BuildNanite(*OutNaniteResourcesPtr.Get(), OutGuideData, InHairDescription);
 	if (!bBuildSuccess)
 	{
 		UE_LOG(LogHairStrands, Error, TEXT("Failed to build Nanite for groom asset. See previous line(s) for details."));

@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #pragma once
-
 
 #include "CoreMinimal.h"
 #include "NaniteGroomAsset.h"
@@ -18,7 +16,12 @@ class FGroomAssetNaniteBuilder
 {
 public:
 	FGroomAssetNaniteBuilder() = default;
-	UE_API bool Build(TPimplPtr<Nanite::FResources>& OutNaniteResourcesPtr, const UGroomAsset* InGroomAsset);
+
+	UE_API bool Build(
+		TPimplPtr<Nanite::FResources>& OutNaniteResourcesPtr,
+		FCurveSkinningData& OutGuideData,
+		const FHairDescription& InHairDescription);
+
 	~FGroomAssetNaniteBuilder() = default;
 };
 
