@@ -1114,36 +1114,6 @@ FString FPaths::GetPathLeaf(FString&& InPath)
 	return MoveTemp(InPath);
 }
 
-FString FPaths::GetPathPrefix(const FString& InPath, int32 InclusiveComponentCount)
-{
-	if (InPath.IsEmpty() || InclusiveComponentCount < 1)
-	{
-		return FString();
-	}
-
-	const int32 PathLen = InPath.Len();
-	int32 StartPosition = UE4Paths_Private::IsSlashOrBackslash(InPath[0]) ? 1 : 0;
-
-	for (int32 ComponentIdx = 0; ComponentIdx < InclusiveComponentCount; ++ComponentIdx)
-	{
-		int32 SlashPos = INDEX_NONE;
-		for (int32 i = StartPosition; i < PathLen; ++i)
-		{
-			if (UE4Paths_Private::IsSlashOrBackslash(InPath[i]))
-			{
-				SlashPos = i;
-				break;
-			}
-		}
-		if (SlashPos == INDEX_NONE)
-		{
-			return InPath;
-		}
-		StartPosition = SlashPos + 1;
-	}
-	return InPath.Left(StartPosition - 1);
-}
-
 FString FPaths::ChangeExtension(const FString& InPath, const FString& InNewExtension)
 {
 	int32 Pos = INDEX_NONE;
