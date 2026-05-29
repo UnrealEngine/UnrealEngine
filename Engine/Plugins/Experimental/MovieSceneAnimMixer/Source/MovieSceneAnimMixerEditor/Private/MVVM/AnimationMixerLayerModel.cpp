@@ -544,6 +544,42 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 	// Remap per-row metadata (mute/solo state, track row decoration, etc.)
 	MixerTrack->OnRowIndicesChanged(NewToOldRowIndices);
 
+	// Force layer view models whose row index changed to rebuild their layout, since
+	// ForceUpdate's RefreshLayout(false) on reused models skips section outliner
+	// reconstruction. Mirrors the post-drop workaround in ApplyDropPreview.
+	if (TSharedPtr<FViewModel> ParentTrackModel = GetParent())
+	{
+		TArray<TSharedPtr<FAnimationMixerLayerModel>> AffectedLayerModels;
+		FViewModelChildren ParentOutlinerChildren = ParentTrackModel->GetChildList(EViewModelListType::Outliner);
+		for (TViewModelPtr<FAnimationMixerLayerModel> SiblingModel : ParentOutlinerChildren.IterateSubList<FAnimationMixerLayerModel>())
+		{
+			if (!SiblingModel)
+			{
+				continue;
+			}
+			UMovieSceneAnimationMixerLayer* SiblingLayer = SiblingModel->GetLayer();
+			if (!SiblingLayer)
+			{
+				continue;
+			}
+			const int32 NewRow = Layers.IndexOfByKey(SiblingLayer);
+			if (NewRow == INDEX_NONE)
+			{
+				continue;
+			}
+			const int32* OldRow = NewToOldRowIndices.Find(NewRow);
+			if (OldRow && *OldRow != NewRow)
+			{
+				TSharedPtr<FAnimationMixerLayerModel> Shared = SiblingModel;
+				AffectedLayerModels.Add(Shared);
+			}
+		}
+		for (const TSharedPtr<FAnimationMixerLayerModel>& AffectedModel : AffectedLayerModels)
+		{
+			AffectedModel->SetExpansion(AffectedModel->IsExpanded());
+		}
+	}
+
 	return true;
 }
 
