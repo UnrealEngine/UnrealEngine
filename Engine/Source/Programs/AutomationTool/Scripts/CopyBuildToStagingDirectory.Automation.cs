@@ -3745,6 +3745,11 @@ namespace AutomationScripts
 			public bool bFromOplog;
 
 			/// <summary>
+			/// True when this pak is the early startup pak.
+			/// </summary>
+			public bool bIsEarlyPak;
+
+			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="PakName">Path to the base output file for this pak file</param>
@@ -3756,6 +3761,7 @@ namespace AutomationScripts
 			/// <param name="bStageLoose"></param>
 			/// <param name="bAllowPerChunkCompression"></param>
 			/// <param name="bFromOplog"></param>
+			/// <param name="bIsEarlyPak"></param>
 			public CreatePakParams(
 				string PakName,
 				Dictionary<string, string> UnrealPakResponseFile,
@@ -3765,7 +3771,8 @@ namespace AutomationScripts
 				bool bOnDemand = false,
 				bool bStageLoose = false,
 				bool bAllowPerChunkCompression = false,
-				bool bFromOplog = false)
+				bool bFromOplog = false,
+				bool bIsEarlyPak = false)
 			{
 				this.PakName = PakName;
 				this.UnrealPakResponseFile = UnrealPakResponseFile;
@@ -3776,6 +3783,7 @@ namespace AutomationScripts
 				this.bStageLoose = bStageLoose;
 				this.bAllowPerChunkCompression = bAllowPerChunkCompression;
 				this.bFromOplog = bFromOplog;
+				this.bIsEarlyPak = bIsEarlyPak;
 			}
 		}
 
@@ -4383,6 +4391,7 @@ namespace AutomationScripts
 			CommonAdditionalArgs += " " + AdditionalCompressionOptionsOnCommandLine;
 
 			bool bCopiedExistingGlobalUtoc = false;
+			bool bHasOplogChunkAssignment = bShouldCreateIoStoreContainerFiles && SC.PackageStoreData?.ChunkAssignment != null;
 			List<Tuple<FileReference, StagedFileReference, string>> Outputs = new List<Tuple<FileReference, StagedFileReference, string>>();
 			foreach (CreatePakParams PakParams in PakParamsList)
 			{
@@ -4551,6 +4560,8 @@ namespace AutomationScripts
 						{
 							UnrealPakResponseFile = new Dictionary<string, string>();
 							Dictionary<string, string> IoStoreResponseFile = new Dictionary<string, string>();
+
+							bool bOpInformsPackages = bHasOplogChunkAssignment && !PakParams.bIsEarlyPak;
 							foreach (var Entry in PakParams.UnrealPakResponseFile)
 							{
 								// Solution to filter non cooked packages from I/O store container file(s)
@@ -4567,12 +4578,20 @@ namespace AutomationScripts
 								if (Path.GetExtension(Entry.Key).Contains(".uasset") ||
 									Path.GetExtension(Entry.Key).Contains(".umap"))
 								{
-									IoStoreResponseFile.Add(Entry.Key, Entry.Value);
+									// Package data: omit when the op informs placement (merged from the ChunkAssignment op).
+									if (!bOpInformsPackages)
+									{
+										IoStoreResponseFile.Add(Entry.Key, Entry.Value);
+									}
 								}
 								else if(Path.GetExtension(Entry.Key).Contains(".ubulk") ||
 										Path.GetExtension(Entry.Key).Contains(".uptnl"))
 								{
-									IoStoreResponseFile.Add(Entry.Key, Entry.Value);
+									// Bulk data: same as package data, the op carries it for op-managed paks.
+									if (!bOpInformsPackages)
+									{
+										IoStoreResponseFile.Add(Entry.Key, Entry.Value);
+									}
 								}
 								else if (Path.GetExtension(Entry.Key).Contains(".ushaderbytecode"))
 								{
@@ -4596,27 +4615,21 @@ namespace AutomationScripts
 							bool bGenerateDiffPatch = bShouldGeneratePatch && !ShouldSkipGeneratingPatch(PlatformGameConfig, PakParams.PakName);
 							bool bCompressContainers = PakParams.bCompressed;
 							DirectoryReference StageLooseFileRootPath = PakParams.bStageLoose ? DirectoryReference.Combine(SC.RuntimeRootDir, "Engine", "Binaries", SC.PlatformDir) : null;
-
-							// Oplog-direct chunks are emitted by the IoStore commandlet via the ChunkAssignment
-							// op picked up during the cooked-package-store oplog parse — no response file needed.
-							if (!PakParams.bFromOplog)
-							{
-								IoStoreCommands.Add(GetIoStoreCommandArguments(
-									IoStoreResponseFile,
-									OutputLocation.GetFileNameWithoutAnyExtensions(),
-									OutputLocation,
-									SC.OptionalFileStageDirectory,
-									PakParams.bOnDemand,
-									bCompressContainers,
-									StageLooseFileRootPath,
-									Params.SkipEncryption ? null : CryptoSettings,
-									Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
-									ContainerPatchSourcePath,
-									bGenerateDiffPatch,
-									Params.HasDLCName,
-									FileExtensionsToSkipCompressionInPaks,
-									FileExtensionsToSkipEncryptionInPaks));
-							}
+							IoStoreCommands.Add(GetIoStoreCommandArguments(
+								IoStoreResponseFile,
+								OutputLocation.GetFileNameWithoutAnyExtensions(),
+								OutputLocation,
+								SC.OptionalFileStageDirectory,
+								PakParams.bOnDemand,
+								bCompressContainers,
+								StageLooseFileRootPath,
+								Params.SkipEncryption ? null : CryptoSettings,
+								Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
+								ContainerPatchSourcePath,
+								bGenerateDiffPatch,
+								Params.HasDLCName,
+								FileExtensionsToSkipCompressionInPaks,
+								FileExtensionsToSkipEncryptionInPaks));
 						}
 
 						if (!PakParams.bStageLoose)
@@ -4676,7 +4689,6 @@ namespace AutomationScripts
 				RunUnrealPak(Params.RawProjectPath, Arguments.ToString(), "CreateMultiplePaks");
 			}
 
-			bool bHasOplogChunkAssignment = bShouldCreateIoStoreContainerFiles && SC.PackageStoreData?.ChunkAssignment != null;
 			if (IoStoreCommands.Count > 0 || bHasOplogChunkAssignment)
 			{
 				string IoStoreCommandsFileName = CombinePaths(CmdEnv.LogFolder, "IoStoreCommands.txt");
@@ -5430,6 +5442,8 @@ namespace AutomationScripts
 				bAllowPerChunkCompression = false;
 				bOnDemand = false;
 				bStageLoose = false;
+				bFromOplog = false;
+				bIsEarlyPak = false;
 			}
 
 			// Name of pak file without extension, ie pakchunk0
@@ -5460,6 +5474,9 @@ namespace AutomationScripts
 			// from the cooked-package-store oplog parse, bypassing the per-container
 			// response file).
 			public bool bFromOplog;
+
+			// True when this is the early startup pak.
+			public bool bIsEarlyPak;
 		}
 
 		private static void AddChunkDefinition(ConcurrentDictionary<string, ChunkDefinition> ChunkSet, ChunkDefinition OriginalChunk, string ModifiedChunkName)
@@ -5586,9 +5603,9 @@ namespace AutomationScripts
 
 					foreach (ContainerChunkFile file in chunk.Files)
 					{
-						// FilePath/UfsPath is resolved post-parse via the IoChunkId -> packagedata
-						// /bulkdata filename lookup performed by ChunkAssignmentOp.ResolveFilenames.
-						// Loose files (no IoChunkId) already carry an explicit FilePath.
+						// Files with a chunk id carry their UfsPath directly; loose files (no chunk
+						// id) carry an explicit FilePath. Both are written on the wire by the
+						// chunk-assignment op, so no post-parse filename resolve is needed.
 						string? relativePath = file.FilePath ?? file.UfsPath;
 						if (!string.IsNullOrEmpty(relativePath))
 						{
@@ -5704,6 +5721,11 @@ namespace AutomationScripts
 						ChunkDefinitions.Add(CD);
 					}
 				} // end legacy .txt path
+
+				// The ChunkAssignment op is authoritative for which paks exist. When it is in use,
+				// suppress the extension/rule-driven optional + on-demand pak splits below so a chunk
+				// is only emitted if the op asked for it (the op carries its own bOnDemand per chunk).
+				bool bUsingChunkAssignmentOp = opChunkDefinitions != null;
 
 				ConcurrentDictionary<string, ChunkDefinition> AdditionalChunks = new ConcurrentDictionary<string, ChunkDefinition>(StringComparer.InvariantCultureIgnoreCase);
 				ChunkDefinition DefaultChunk = ChunkDefinitions[DefaultChunkIndex];
@@ -5900,7 +5922,7 @@ namespace AutomationScripts
 							
 						}
 
-						if (bStageLoose || bOnDemand)
+						if (!bUsingChunkAssignmentOp && (bStageLoose || bOnDemand))
 						{
 							// make a new separate pak if not already marked as on demand
 							if (!Chunk.bOnDemand)
@@ -5920,7 +5942,7 @@ namespace AutomationScripts
 								}
 							}
 						}
-						else if (OrigExt.Equals(OptionalBulkDataFileExtension))
+						else if (!bUsingChunkAssignmentOp && OrigExt.Equals(OptionalBulkDataFileExtension))
 						{
 							// any optional files encountered we want to put in a separate pak file
 							string OptionalChunkName = Chunk.ChunkName + "optional";
@@ -5999,6 +6021,7 @@ namespace AutomationScripts
 				ChunkDefinition EarlyChunk = new ChunkDefinition(EarlyChunkName);
 
 				EarlyChunk.bCompressed = true;
+				EarlyChunk.bIsEarlyPak = true;
 
 				ConcurrentDictionary<string,string> EarlyPakFile = EarlyChunk.ResponseFile;
 
@@ -6068,7 +6091,8 @@ namespace AutomationScripts
 						Chunk.ResponseFile.ToDictionary(entry => entry.Key, entry => entry.Value),
 						Chunk.bCompressed,
 						Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression,
-						Chunk.bFromOplog));
+						Chunk.bFromOplog,
+						Chunk.bIsEarlyPak));
 				}
 			}
 

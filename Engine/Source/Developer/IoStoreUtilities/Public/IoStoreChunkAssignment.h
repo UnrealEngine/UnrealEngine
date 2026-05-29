@@ -22,6 +22,9 @@ struct FBulkDataSegment
 	FIoChunkId	ChunkId{};
 	uint64		Offset = 0;
 	uint64		Size = 0;
+	// UFS path of the chunk this segment references, carried on the wire so the reader does
+	// not have to resolve ChunkId back to the oplog.
+	FString		UfsPath;
 };
 
 struct FContainerChunkFile
@@ -47,27 +50,17 @@ struct FContainerChunk
 	TArray<FContainerChunkFile> Files;
 };
 
-// Resolve view for a single chunk identified in the oplog: the 12-byte FIoChunkId
-// (oplog "id" field) plus the owning package name. Built from packagedata / bulkdata / files
-// entries either by BuildChunkResolveMap (the FromOplog path) or by callers that already
-// have an equivalent map populated (the FCookedPackageStore path adapts ChunkInfoMap).
-struct FChunkResolveInfo
-{
-	FIoChunkId	IoChunkId{};
-	FString		PackageName;
-};
-
 struct FChunkAssignment
 {
 	TArray<FContainerChunk> Containers;
 
 	/**
-	 * Read a ChunkAssignment payload from a Zen oplog and resolve per-file IoChunkIds back
-	 * to package names using the same oplog's packagedata / bulkdata entries.
+	 * Read a ChunkAssignment payload from a Zen oplog. Each file entry is self-describing
+	 * (id / pkg / ufs / path)
 	 *
-	 * Fetches the oplog itself, then delegates the entry walk + attachment read + CB parse
-	 * to ParseFromOplog. Used by standalone tools (e.g. ChunkAssignerCommandlet) that only
-	 * have a ProjectId / OplogId in scope and no FCookedPackageStore.
+	 * Fetches the oplog itself, then delegates the attachment read + CB parse to ParseFromOplog.
+	 * Used by standalone tools (e.g. ChunkAssignerCommandlet) that only have a ProjectId /
+	 * OplogId in scope and no FCookedPackageStore.
 	 *
 	 * This is the centralized reader of a chunk assignment op
 	 * produced by AutomationScripts.Oplog.ChunkAssignmentJsonWriter::WriteOp.
@@ -79,19 +72,17 @@ struct FChunkAssignment
 	 * which has already done GetOplog().Get() and built ZenStoreClient as part of
 	 * LoadProjectStore / LoadManifest — no second HTTP fetch happens here.
 	 *
-	 * Walks OplogObject's entries, finds the "ChunkAssignment" key, ReadChunks the attachment
-	 * via ZenClient, builds a FChunkResolveInfo map, and delegates to FromCbObject.
-	 * Returns EIoErrorCode::NotFound when the op is absent (an expected case for oplogs that
-	 * don't carry a chunk assignment).
+	 * Finds the "ChunkAssignment" key, ReadChunks the attachment via ZenClient, and delegates
+	 * to FromCbObject. Returns EIoErrorCode::NotFound when the op is absent (an expected case
+	 * for oplogs that don't carry a chunk assignment).
 	 */
 	static IOSTOREUTILITIES_API TIoStatusOr<FChunkAssignment> ParseFromOplog(const FCbObject& OplogObject, UE::FZenStoreHttpClient& ZenClient);
 
 	/**
 	 * Pure compact-binary parser. Both FromOplog and ParseFromOplog funnel through here.
-	 * Resolve maps the oplog "id" hash on each file entry back to {FIoChunkId, PackageName};
-	 * ProjectId / OplogId are used only for diagnostic logging.
+	 * Each file entry carries its own id / pkg / ufs / path,
 	 */
-	static IOSTOREUTILITIES_API bool FromCbObject(const FCbObject& AssignmentOp, const TMap<FIoChunkId, FChunkResolveInfo>& Resolve, FChunkAssignment& OutAssignment);
+	static IOSTOREUTILITIES_API bool FromCbObject(const FCbObject& AssignmentOp, FChunkAssignment& OutAssignment);
 };
 
 } // namespace UE::IoStore::Private

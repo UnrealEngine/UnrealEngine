@@ -18,55 +18,6 @@ namespace UE::IoStore::Private
 namespace
 {
 
-// Walk the oplog and build rawHash -> (FIoChunkId, packagename) for every
-// packagedata / bulkdata / files entry. The "id" field is an FCbObjectId carrying
-// the 12-byte FIoChunkId; the "data" field is the FIoChunkId of the attachment.
-// PackageStore builds its own ChunkInfoMap from the same three arrays — keep this
-// mirror exhaustive so every chunkid IoStore can ask for resolves cleanly.
-static void BuildChunkResolveMap(const FCbObject& OplogObject, TMap<FIoChunkId, FChunkResolveInfo>& OutMap)
-{
-	OutMap.Reserve(OplogObject["entries"].AsArrayView().Num() * 3 /* packagedata + bulkdata + files */);
-
-	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
-	{
-		FCbObjectView	EntryObj			= EntryField.AsObjectView();
-		FCbObjectView	StoreEntry			= EntryObj["packagestoreentry"].AsObjectView();
-		FString			PackageName(StoreEntry["packagename"].AsString());
-
-		auto AddChunkIds = [&OutMap, &PackageName, &EntryObj](const char* FieldName)
-		{
-			for (FCbFieldView FileField : EntryObj[FieldName].AsArrayView())
-			{
-				FCbObjectView FileObj = FileField.AsObjectView();
-
-				FCbFieldView DataField = FileObj["data"];
-				if (!DataField.HasValue())
-				{
-					continue;
-				}
-
-				FIoChunkId IoChunkId;
-				FCbFieldView IdField = FileObj["id"];
-				if (!IdField.HasValue())
-				{
-					continue;
-				}
-				IoChunkId.Set(IdField.AsObjectId().GetView());
-
-				FChunkResolveInfo& Info = OutMap.FindOrAdd(IoChunkId);
-				if (Info.PackageName.IsEmpty())
-				{
-					Info.PackageName = PackageName;
-				}
-				Info.IoChunkId = MoveTemp(IoChunkId);
-			}
-		};
-		AddChunkIds("packagedata");
-		AddChunkIds("bulkdata");
-		AddChunkIds("files");
-	}
-}
-
 static bool TryFindChunkAssignmentAttachmentHash(const FCbObject& OplogObject, FIoHash& OutHash)
 {
 	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
@@ -86,26 +37,14 @@ static bool TryFindChunkAssignmentAttachmentHash(const FCbObject& OplogObject, F
 	return false;
 }
 
-static void ResolveChunkIdField(
-	FCbFieldView Field,
-	const TMap<FIoChunkId, FChunkResolveInfo>& Resolve,
-	FIoChunkId& OutChunkId,
-	FString* OutPackageName)
+// Set a 12-byte FIoChunkId directly from a compact-binary "id" field (an FCbObjectId).
+static void SetChunkIdFromField(FCbFieldView Field, FIoChunkId& OutChunkId)
 {
 	if (!Field.HasValue())
 	{
 		return;
 	}
-	FIoChunkId IoChunkId;
-	IoChunkId.Set(Field.AsObjectId().GetView());
-	if (const FChunkResolveInfo* Info = Resolve.Find(IoChunkId))
-	{
-		OutChunkId = Info->IoChunkId;
-		if (OutPackageName != nullptr && OutPackageName->IsEmpty())
-		{
-			*OutPackageName = Info->PackageName;
-		}
-	}
+	OutChunkId.Set(Field.AsObjectId().GetView());
 }
 
 static void ParseBulkDataMap(FCbFieldView Field, TArray<FBulkDataMapEntry>& Out)
@@ -130,7 +69,6 @@ static void ParseBulkDataMap(FCbFieldView Field, TArray<FBulkDataMapEntry>& Out)
 
 static void ParseBulkDataSegments(
 	FCbFieldView Field,
-	const TMap<FIoChunkId, FChunkResolveInfo>& Resolve,
 	TArray<FBulkDataSegment>& Out)
 {
 	if (!Field.HasValue())
@@ -143,9 +81,10 @@ static void ParseBulkDataSegments(
 	{
 		FCbObjectView		SegObj		= SegField.AsObjectView();
 		FBulkDataSegment&	Segment		= Out.AddDefaulted_GetRef();
-		ResolveChunkIdField(SegObj["id"], Resolve, Segment.ChunkId, nullptr);
+		SetChunkIdFromField(SegObj["id"], Segment.ChunkId);
 		Segment.Offset	= SegObj["offset"].AsUInt64();
 		Segment.Size	= SegObj["size"].AsUInt64();
+		Segment.UfsPath	= FString(SegObj["ufs"].AsString());
 	}
 }
 
@@ -188,9 +127,6 @@ TIoStatusOr<FChunkAssignment> FChunkAssignment::ParseFromOplog(const FCbObject& 
 			<< TEXT("'ChunkAssignment' op not found");
 	}
 
-	TMap<FIoChunkId, FChunkResolveInfo> Resolve;
-	BuildChunkResolveMap(OplogObject, Resolve);
-
 	// ReadChunk transparently downloads + decompresses; the returned FIoBuffer contains the raw CbObject bytes.
 	TIoStatusOr<FIoBuffer> ChunkResult = ZenClient.ReadChunk(ChunkAssignmentAttachmentHash);
 	if (!ChunkResult.IsOk())
@@ -204,16 +140,13 @@ TIoStatusOr<FChunkAssignment> FChunkAssignment::ParseFromOplog(const FCbObject& 
 	FCbObject Payload(FSharedBuffer::MakeView(PayloadBuffer.GetData(), PayloadBuffer.GetSize()));
 
 	FChunkAssignment Out;
-	FromCbObject(Payload, Resolve, Out);
+	FromCbObject(Payload, Out);
 
 	return Out;
 }
 
-IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& AssignmentOp, const TMap<FIoChunkId, FChunkResolveInfo>& Resolve, FChunkAssignment& OutAssignment)
+IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& AssignmentOp, FChunkAssignment& OutAssignment)
 {
-	int32 UnresolvedFiles = 0;
-	int32 UnresolvedSamplesLogged = 0;
-
 	for (FCbFieldView ChunkField : AssignmentOp["chunks"].AsArrayView())
 	{
 		FCbObjectView		ChunkObj = ChunkField.AsObjectView();
@@ -237,47 +170,16 @@ IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& Assign
 			FCbObjectView			FileObj = FileField.AsObjectView();
 			FContainerChunkFile& File = Container.Files.AddDefaulted_GetRef();
 
-			// Inline pkg/path overrides take precedence (loose files / staged-path divergence).
-			FUtf8StringView PkgView = FileObj["pkg"].AsString();
-			if (!PkgView.IsEmpty())
-			{
-				File.PackageName = FString(PkgView);
-			}
-			FUtf8StringView PathView = FileObj["path"].AsString();
-			if (!PathView.IsEmpty())
-			{
-				File.FilePath = FString(PathView);
-				File.UfsPath = File.FilePath;
-			}
-
-			// Resolve the FIoHash "id" to its 12-byte FIoChunkId and (if not already set) package name.
-			FCbFieldView IdField = FileObj["id"];
-			ResolveChunkIdField(IdField, Resolve, File.ChunkId, &File.PackageName);
-
-			File.Size = FileObj["size"].AsUInt64(0);
-
-			if (IdField.HasValue() && !File.ChunkId.IsValid())
-			{
-				++UnresolvedFiles;
-				if (UnresolvedSamplesLogged < 5)
-				{
-					UE_LOGF(LogIoStoreChunkAssignment, Warning,
-						"FromCbObject: hash %ls (file '%ls') has no matching packagedata/bulkdata/files entry in oplog",
-						*LexToString(IdField.AsHash()), *File.UfsPath);
-					++UnresolvedSamplesLogged;
-				}
-			}
+			// Every field is self-describing on the wire — read it directly, no oplog resolve.
+			SetChunkIdFromField(FileObj["id"], File.ChunkId);
+			File.PackageName	= FString(FileObj["pkg"].AsString());
+			File.UfsPath		= FString(FileObj["ufs"].AsString());
+			File.FilePath		= FString(FileObj["path"].AsString());
+			File.Size			= FileObj["size"].AsUInt64(0);
 
 			ParseBulkDataMap(FileObj["bulk_data_map"], File.BulkDataMap);
-			ParseBulkDataSegments(FileObj["bulk_data_segments"], Resolve, File.BulkDataSegments);
+			ParseBulkDataSegments(FileObj["bulk_data_segments"], File.BulkDataSegments);
 		}
-	}
-
-	if (UnresolvedFiles > 0)
-	{
-		UE_LOGF(LogIoStoreChunkAssignment, Warning,
-			"FromCbObject: %d file entry(s) in 'ChunkAssignment' have no id/pkg/path",
-			UnresolvedFiles);
 	}
 
 	UE_LOGF(LogIoStoreChunkAssignment, Display,

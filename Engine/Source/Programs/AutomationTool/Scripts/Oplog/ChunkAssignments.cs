@@ -17,17 +17,20 @@ namespace AutomationScripts.Oplog
 
 	/// <summary>
 	/// One inline bulk-data segment (a sub-range inside another IO Store chunk).
+	/// <see cref="UfsPath"/> is the UFS path of the chunk this segment references, carried so
+	/// readers can interpret the segment without resolving <see cref="ChunkId"/> back to the oplog.
 	/// </summary>
-	public record BulkDataSegments(CbObjectId ChunkId, Int64 Offset, Int64 Size);
+	public record BulkDataSegments(CbObjectId ChunkId, Int64 Offset, Int64 Size, string? UfsPath);
 
 	/// <summary>
 	/// One file assigned to a <see cref="ContainerChunk"/>.
 	/// <para>
 	/// <see cref="ChunkId"/> is the identifying CbObjectId from the cook oplog. <see cref="PackageName"/>
-	/// and <see cref="FilePath"/> are only carried by writers when the file path cannot be
-	/// derived from <see cref="ChunkId"/> alone — i.e. the file doesn't have an CbObjectId
-	/// (loose / uncooked / locres / locmeta files), or the actual staged path differs from the
-	/// canonical cooked path for its package.
+	/// and <see cref="UfsPath"/> are written for every asset so readers can interpret the entry
+	/// directly without resolving <see cref="ChunkId"/> back to the oplog. <see cref="FilePath"/>
+	/// (the on-disk source path) is only carried for files that have no <see cref="ChunkId"/>
+	/// (loose / uncooked / locres / locmeta files); files with a ChunkId are sourced from their
+	/// IO Store chunk, so they need no source FilePath.
 	/// </para>
 	/// </summary>
 	public class ContainerChunkFile
@@ -93,6 +96,7 @@ namespace AutomationScripts.Oplog
 				}
 
 				string? pkg = ReadOptionalString(fileObj, "pkg");
+				string? ufs = ReadOptionalString(fileObj, "ufs");
 				string? path = ReadOptionalString(fileObj, "path");
 				long size = (long)fileObj.Find("size").AsInt64();
 
@@ -101,7 +105,7 @@ namespace AutomationScripts.Oplog
 					ChunkId = chunkId,
 					PackageName = pkg,
 					FilePath = path,
-					UfsPath = path,
+					UfsPath = ufs,
 					Size = size,
 				};
 
@@ -133,7 +137,8 @@ namespace AutomationScripts.Oplog
 						file.BulkDataSegments.Add(new BulkDataSegments(
 							ChunkId: segId,
 							Offset: (long)e["offset"].AsInt64(),
-							Size: (long)e["size"].AsInt64()
+							Size: (long)e["size"].AsInt64(),
+							UfsPath: ReadOptionalString(e, "ufs")
 						));
 					}
 				}
@@ -190,20 +195,20 @@ namespace AutomationScripts.Oplog
 				w.WriteObjectId("id", file.ChunkId);
 			}
 
-			bool pathDiffers = !string.IsNullOrEmpty(file.FilePath) &&
-				!string.Equals(file.FilePath, file.UfsPath, System.StringComparison.OrdinalIgnoreCase);
-			bool emitIdentity = !hasChunkId || pathDiffers;
-
-			if (emitIdentity)
+			if (!string.IsNullOrEmpty(file.PackageName))
 			{
-				if (!string.IsNullOrEmpty(file.PackageName))
-				{
-					w.WriteString("pkg", file.PackageName);
-				}
-				if (!string.IsNullOrEmpty(file.FilePath))
-				{
-					w.WriteString("path", file.FilePath);
-				}
+				w.WriteString("pkg", file.PackageName);
+			}
+			if (!string.IsNullOrEmpty(file.UfsPath))
+			{
+				w.WriteString("ufs", file.UfsPath);
+			}
+
+			// Only files without a chunk id are sourced from an on-disk file; those need the
+			// FilePath. Files with a chunk id read their bytes from the IO Store chunk.
+			if (!hasChunkId && !string.IsNullOrEmpty(file.FilePath))
+			{
+				w.WriteString("path", file.FilePath);
 			}
 
 			if (file.Size != 0)
@@ -243,6 +248,10 @@ namespace AutomationScripts.Oplog
 					}
 					w.WriteInteger("offset", seg.Offset);
 					w.WriteInteger("size", seg.Size);
+					if (!string.IsNullOrEmpty(seg.UfsPath))
+					{
+						w.WriteString("ufs", seg.UfsPath);
+					}
 					w.EndObject();
 				}
 				w.EndArray();
