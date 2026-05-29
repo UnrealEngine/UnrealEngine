@@ -9,6 +9,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraComponentPool.generated.h"
 
+class IPlugin;
+
 #define ENABLE_NC_POOL_DEBUGGING (!UE_BUILD_SHIPPING)
 
 
@@ -67,13 +69,18 @@ class UNiagaraComponentPool : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-private:
-	TMap<TObjectKey<UNiagaraSystem>, FNCPool> WorldParticleSystemPools;
-
-	double LastParticleSytemPoolCleanTime;
-
 public:
 	static NIAGARA_API bool Enabled();
+
+	class FSuspendPluginUnmounting
+	{
+	public:
+		inline FSuspendPluginUnmounting() { SuspendPluginUnmount(); }
+		inline ~FSuspendPluginUnmounting() { ResumePluginUnmount(); }
+	};
+
+	static NIAGARA_API void Init();
+	static NIAGARA_API void TearDown();
 
 	NIAGARA_API virtual ~UNiagaraComponentPool() override;
 
@@ -107,4 +114,15 @@ public:
 	/** Keeping track of max in flight systems to help inform any future pre-population we do. */
 	int32 MaxUsed = 0;
 #endif
+
+private:
+	NIAGARA_API static void SuspendPluginUnmount();
+	NIAGARA_API static void ResumePluginUnmount();
+	static void OnPluginUnmounted(IPlugin& Plugin);
+	static void HandleUnloadedPlugins(const TSet<FString>& MountPoints);
+
+	void RemoveSystemsForMountPoints(const TSet<FString>& MountPoints);
+
+	TMap<TObjectKey<UNiagaraSystem>, FNCPool> WorldParticleSystemPools;
+	double LastParticleSytemPoolCleanTime;
 };

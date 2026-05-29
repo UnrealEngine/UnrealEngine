@@ -11,8 +11,21 @@
 #include "NiagaraWorldManager.h"
 #include "NiagaraCrashReporterHandler.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PathViews.h"
+#include "Misc/ScopeLock.h"
+#include <atomic>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraComponentPool)
+
+namespace NiagaraComponentPoolLocal
+{
+	static FDelegateHandle GPluginUnmountedHandle;
+	static std::atomic<int32> GSuspendPluginUnmountCounter = 0;
+
+	static FCriticalSection GPluginUnmountSync;
+	static TSet<FString> GAccumulatedMountPoints;
+}
 
 static float GNiagaraSystemPoolKillUnusedTime = 180.0f;
 static FAutoConsoleVariableRef NiagaraSystemPoolKillUnusedTime(
@@ -226,6 +239,19 @@ UNiagaraComponentPool::UNiagaraComponentPool(const FObjectInitializer& ObjectIni
 UNiagaraComponentPool::~UNiagaraComponentPool()
 {
 	Cleanup(nullptr);
+}
+
+void UNiagaraComponentPool::Init()
+{
+	IPluginManager& PluginManager = IPluginManager::Get();
+	NiagaraComponentPoolLocal::GPluginUnmountedHandle = PluginManager.OnPluginUnmounted().AddStatic(&UNiagaraComponentPool::OnPluginUnmounted);
+}
+
+void UNiagaraComponentPool::TearDown()
+{
+	IPluginManager& PluginManager = IPluginManager::Get();
+	PluginManager.OnPluginUnmounted().Remove(NiagaraComponentPoolLocal::GPluginUnmountedHandle);
+	NiagaraComponentPoolLocal::GPluginUnmountedHandle.Reset();
 }
 
 void UNiagaraComponentPool::Cleanup(UWorld* World)
@@ -625,3 +651,88 @@ void UNiagaraComponentPool::Dump()
 #endif
 }
 
+void UNiagaraComponentPool::SuspendPluginUnmount()
+{
+	NiagaraComponentPoolLocal::GSuspendPluginUnmountCounter.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void UNiagaraComponentPool::ResumePluginUnmount()
+{
+	if (NiagaraComponentPoolLocal::GSuspendPluginUnmountCounter.fetch_sub(1, std::memory_order_acq_rel) != 1)
+	{
+		return;
+	}
+
+	TSet<FString> LocalMountPoints;
+	{
+		FScopeLock Guard(&NiagaraComponentPoolLocal::GPluginUnmountSync);
+		LocalMountPoints = MoveTemp(NiagaraComponentPoolLocal::GAccumulatedMountPoints);
+	}
+
+	HandleUnloadedPlugins(LocalMountPoints);
+}
+
+void UNiagaraComponentPool::OnPluginUnmounted(IPlugin& Plugin)
+{
+	const FString MountedPath = Plugin.GetMountedAssetPath();
+	const FStringView PluginMountPointView = FPathViews::GetMountPointNameFromPath(MountedPath);
+	if (PluginMountPointView.IsEmpty())
+	{
+		return;
+	}
+
+	if (NiagaraComponentPoolLocal::GSuspendPluginUnmountCounter.load(std::memory_order_acquire) > 0)
+	{
+		FScopeLock Guard(&NiagaraComponentPoolLocal::GPluginUnmountSync);
+		NiagaraComponentPoolLocal::GAccumulatedMountPoints.Emplace(PluginMountPointView);
+		return;
+	}
+
+	TSet<FString> SingleMountPoint;
+	SingleMountPoint.Emplace(PluginMountPointView);
+	HandleUnloadedPlugins(SingleMountPoint);
+}
+
+void UNiagaraComponentPool::HandleUnloadedPlugins(const TSet<FString>& MountPoints)
+{
+	if (MountPoints.IsEmpty())
+	{
+		return;
+	}
+
+	FNiagaraWorldManager::ForAllWorldManagers(
+		[&MountPoints](FNiagaraWorldManager& WorldManager)
+		{
+			if (UNiagaraComponentPool* ComponentPool = WorldManager.GetComponentPool())
+			{
+				ComponentPool->RemoveSystemsForMountPoints(MountPoints);
+			}
+		}
+	);
+}
+
+void UNiagaraComponentPool::RemoveSystemsForMountPoints(const TSet<FString>& MountPoints)
+{
+	for (auto It = WorldParticleSystemPools.CreateIterator(); It; ++It)
+	{
+		UNiagaraSystem* System = It.Key().ResolveObjectPtr();
+		if (!System)
+		{
+			continue;
+		}
+
+		FNameBuilder PackageNameBuilder(System->GetPackage()->GetFName());
+		const FStringView SystemMountPoint = FPathViews::GetMountPointNameFromPath(PackageNameBuilder.ToView());
+		if (SystemMountPoint.IsEmpty())
+		{
+			continue;
+		}
+
+		if (MountPoints.ContainsByHash(GetTypeHash(SystemMountPoint), SystemMountPoint))
+		{
+			FNiagaraCrashReporterScope CRScope(System);
+			It.Value().Cleanup();
+			It.RemoveCurrent();
+		}
+	}
+}

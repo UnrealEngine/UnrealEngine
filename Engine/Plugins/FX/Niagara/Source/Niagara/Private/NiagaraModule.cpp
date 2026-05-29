@@ -4,6 +4,7 @@
 #include "GPUSortManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
+#include "NiagaraComponentPool.h"
 #include "NiagaraComponentSettings.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraEmitter.h"
@@ -317,6 +318,7 @@ FNiagaraVariable INiagaraModule::Translator_CallID;
 void INiagaraModule::StartupModule()
 {
 	FNiagaraTypeRegistry::Init();
+	UNiagaraComponentPool::Init();
 
 	VectorVM::Init();
 	FNiagaraTypeHelper::InitLWCTypes();
@@ -668,6 +670,7 @@ void INiagaraModule::ShutdownModule()
 
 	ShutdownRenderingResources();
 
+	UNiagaraComponentPool::TearDown();
 	FNiagaraTypeRegistry::TearDown();
 
 	FNDIDataChannelLayoutManager::TearDown();
