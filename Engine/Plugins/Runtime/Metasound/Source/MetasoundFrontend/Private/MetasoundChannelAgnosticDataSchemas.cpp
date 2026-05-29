@@ -342,7 +342,7 @@ namespace Metasound
 				{
 					const FNodeClassMetadata InputMeta  = FInputNode::CreateNodeClassMetadata(UnnamedVertex, DataTypeName, EVertexAccessType::Reference);
 					const FNodeClassMetadata OutputMeta = FOutputNode::CreateNodeClassMetadata(UnnamedVertex, DataTypeName, EVertexAccessType::Reference);
-					// Cat types do not support Literal nodes (CreateLiteralNode is stubbed).
+					const FNodeClassMetadata LiteralMeta = FLiteralNode::GetNodeMetadata(DataTypeName, EVertexAccessType::Reference);
 
 					using namespace Metasound::VariableNames;
 
@@ -361,7 +361,7 @@ namespace Metasound
 					// Deffered.
 					FNodeClassMetadata DefMeta = MetasoundVariableNodesPrivate::TVariableDeferredAccessorOperator<FBaseType>::GetNodeInfo();
 					DefMeta.ClassName = GetVariableDeferredAccessorNodeClassName(DataTypeName);
-					InitNodeClassesBase(InputMeta, OutputMeta, VarMeta, MutMeta, AccMeta, DefMeta);
+					InitNodeClassesBase(InputMeta, OutputMeta, LiteralMeta, VarMeta, MutMeta, AccMeta, DefMeta);
 				}
 
 				if (Info.bIsConstructorType)
@@ -562,6 +562,7 @@ namespace Metasound
 			FORCENOINLINE void InitNodeClassesBase(
 				const FNodeClassMetadata& InInputClassMetadata,
 				const FNodeClassMetadata& InOutputClassMetadata,
+				const FNodeClassMetadata& InLiteralPrototypeMetadata,
 				const FNodeClassMetadata& InVariableClassMetadata,
 				const FNodeClassMetadata& InVariableMutatorClassMetadata,
 				const FNodeClassMetadata& InVariableAccessorClassMetadata,
@@ -574,6 +575,7 @@ namespace Metasound
 				this->OutputClassMetadata = MakeShared<Metasound::FNodeClassMetadata>(InOutputClassMetadata);
 				this->OutputClass = GenerateClass(*this->OutputClassMetadata, EMetasoundFrontendClassType::Output);
 
+				this->LiteralClass = GenerateClass(InLiteralPrototypeMetadata, EMetasoundFrontendClassType::Literal);
 
 				this->VariableClassMetadata = MakeShared<FNodeClassMetadata>(InVariableClassMetadata);
 				this->VariableClass = GenerateClass(*this->VariableClassMetadata, EMetasoundFrontendClassType::Variable);
