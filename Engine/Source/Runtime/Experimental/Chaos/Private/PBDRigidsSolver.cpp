@@ -1992,41 +1992,48 @@ namespace Chaos
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(Chaos_ProcessPushedData_AddCallbacks);
 			SimCallbackObjects.Reserve(SimCallbackObjects.Num() + PushData.SimCallbackObjectsToAdd.Num());
+
+			// Insert into the callback list keeping ascending ExecutionOrder.
+			auto AddSortedByExecutionOrder = [](TArray<ISimCallbackObject*>& Array, ISimCallbackObject* Callback)
+			{
+				Private::AddByExecutionOrder(Array, Callback);
+			};
+
 			for(ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
 			{
 				if (HasSimulationCallback(SimCallbackObject))
 				{
-					SimCallbackObjects.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(SimCallbackObjects, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::MidPhaseModification))
 				{
-					MidPhaseModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(MidPhaseModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::CCDModification))
 				{
-					CCDModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(CCDModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::StrainModification))
 				{
-					StrainModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(StrainModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ContactModification))
 				{
-					ContactModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ContactModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleRegister))
 				{
-					RegistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(RegistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleUnregister))
 				{
-					UnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(UnregistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::Rewind))
@@ -2039,12 +2046,12 @@ namespace Chaos
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ProcessInputsInternal))
 				{
-					ProcessInputsWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ProcessInputsWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::PhysicsObjectUnregister))
 				{
-					PhysicsObjectUnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(PhysicsObjectUnregistrationWatchers, SimCallbackObject);
 				}
 			}
 		}
@@ -2078,7 +2085,7 @@ namespace Chaos
 			{
 				if (SimCallbackObjects[Idx]->bPendingDelete)
 				{
-					SimCallbackObjects.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(SimCallbackObjects, Idx);
 				}
 			}
 
@@ -2087,7 +2094,7 @@ namespace Chaos
 				if (MidPhaseModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					MidPhaseModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(MidPhaseModifiers, Idx);
 				}
 			}
 
@@ -2096,7 +2103,7 @@ namespace Chaos
 				if (CCDModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					CCDModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(CCDModifiers, Idx);
 				}
 			}
 
@@ -2105,7 +2112,7 @@ namespace Chaos
 				if (StrainModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					StrainModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(StrainModifiers, Idx);
 				}
 			}
 
@@ -2114,7 +2121,7 @@ namespace Chaos
 				if (ContactModifiers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					ContactModifiers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(ContactModifiers, Idx);
 				}
 			}
 
@@ -2123,7 +2130,7 @@ namespace Chaos
 				if (RegistrationWatchers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					RegistrationWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(RegistrationWatchers, Idx);
 				}
 			}
 
@@ -2132,7 +2139,7 @@ namespace Chaos
 				if (UnregistrationWatchers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					UnregistrationWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(UnregistrationWatchers, Idx);
 				}
 			}
 
@@ -2140,7 +2147,7 @@ namespace Chaos
 			{
 				if (ProcessInputsWatchers[Idx]->bPendingDelete)
 				{
-					ProcessInputsWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(ProcessInputsWatchers, Idx);
 				}
 			}
 
@@ -2149,7 +2156,7 @@ namespace Chaos
 				if (PhysicsObjectUnregistrationWatchers[Idx]->bPendingDelete)
 				{
 					//will also be in SimCallbackObjects so we'll delete it in that loop
-					PhysicsObjectUnregistrationWatchers.RemoveAtSwap(Idx, EAllowShrinking::No);
+					Private::RemoveByExecutionOrder(PhysicsObjectUnregistrationWatchers, Idx);
 				}
 			}
 		}
@@ -2221,41 +2228,48 @@ namespace Chaos
 		// Process callback additions to keep callback lists consistent
 		{
 			SimCallbackObjects.Reserve(SimCallbackObjects.Num() + PushData.SimCallbackObjectsToAdd.Num());
+
+			// Insert into the callback list keeping ascending ExecutionOrder.
+			auto AddSortedByExecutionOrder = [](TArray<ISimCallbackObject*>& Array, ISimCallbackObject* Callback)
+			{
+				Private::AddByExecutionOrder(Array, Callback);
+			};
+
 			for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
 			{
 				if (HasSimulationCallback(SimCallbackObject))
 				{
-					SimCallbackObjects.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(SimCallbackObjects, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::MidPhaseModification))
 				{
-					MidPhaseModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(MidPhaseModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::CCDModification))
 				{
-					CCDModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(CCDModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::StrainModification))
 				{
-					StrainModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(StrainModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ContactModification))
 				{
-					ContactModifiers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ContactModifiers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleRegister))
 				{
-					RegistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(RegistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ParticleUnregister))
 				{
-					UnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(UnregistrationWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::Rewind))
@@ -2268,12 +2282,12 @@ namespace Chaos
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::ProcessInputsInternal))
 				{
-					ProcessInputsWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(ProcessInputsWatchers, SimCallbackObject);
 				}
 
 				if (SimCallbackObject->HasOption(ESimCallbackOptions::PhysicsObjectUnregister))
 				{
-					PhysicsObjectUnregistrationWatchers.Add(SimCallbackObject);
+					AddSortedByExecutionOrder(PhysicsObjectUnregistrationWatchers, SimCallbackObject);
 				}
 			}
 		}
@@ -2299,7 +2313,7 @@ namespace Chaos
 				{
 					if (Array[Idx]->bPendingDelete)
 					{
-						Array.RemoveAtSwap(Idx, EAllowShrinking::No);
+						Private::RemoveByExecutionOrder(Array, Idx);
 					}
 				}
 			};

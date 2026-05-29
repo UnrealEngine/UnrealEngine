@@ -11,6 +11,7 @@
 #include "CoreMinimal.h"
 #include "Chaos/SimCallbackObject.h"
 #include "Engine/ReplicatedState.h"
+#include "PhysicsReplicationInterface.h"
 
 class AActor;
 class FPhysScene_Chaos;
@@ -200,6 +201,12 @@ class FPhysicsReplicationQuantizationAsync : public Chaos::TSimCallbackObject<FQ
 	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::Rewind | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 public:
+	// Run callbacks late but before FPhysicsReplicationCacheAsync
+	FPhysicsReplicationQuantizationAsync()
+	{
+		ExecutionOrder = static_cast<int16>(EPhysicsReplicationCallbackOrder::PhysicsReplicationQuantization);
+	}
+
 	enum class EVerificationState : uint8
 	{
 		Unverified, // Have not yet observed a target for this axis class

@@ -1608,7 +1608,8 @@ struct FNetworkPhysicsCallback : public Chaos::IRewindCallback
 	{
 		if (SimCallbackObject && SimCallbackObject->HasOption(Chaos::ESimCallbackOptions::Rewind))
 		{
-			RewindableCallbackObjects.Add(SimCallbackObject);
+			// Insert into the callback list keeping ascending ExecutionOrder.
+			Chaos::Private::AddByExecutionOrder(RewindableCallbackObjects, SimCallbackObject);
 		}
 	}
 

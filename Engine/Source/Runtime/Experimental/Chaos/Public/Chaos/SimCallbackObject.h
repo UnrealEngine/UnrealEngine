@@ -76,12 +76,28 @@ public:
 	ISimCallbackObject(const ISimCallbackObject&) = delete;	//not copyable
 
 	/** The point in time when this simulation step begins*/
-	FReal GetSimTime_Internal() const { return SimTime_Internal; }
+	FReal GetSimTime_Internal() const
+	{
+		return SimTime_Internal;
+	}
 
 	/** The delta time associated with this simulation step */
-	FReal GetDeltaTime_Internal() const { return DeltaTime_Internal; }
+	FReal GetDeltaTime_Internal() const
+	{
+		return DeltaTime_Internal;
+	}
 
-	virtual bool IsFAsyncObjectManagerCallback() const { return false;}
+	/** Dispatch order within a single sim phase. Assign once in the derived class constructor.
+	* Lower values dispatch earlier, Range -32768 to 32767, default 0. */
+	int16 GetExecutionOrder() const
+	{
+		return ExecutionOrder;
+	}
+
+	virtual bool IsFAsyncObjectManagerCallback() const
+	{
+		return false;
+	}
 
 	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
 	{
@@ -242,11 +258,11 @@ protected:
 	ISimCallbackObject(const ESimCallbackOptions InOptions = ESimCallbackOptions::Presimulate)
 		: bPendingDelete(false)
 		, bPendingDelete_External(false)
+		, Options(InOptions)
 		, CurrentExternalInput_External(nullptr)
 		, Solver(nullptr)
 		, CurrentOutput_Internal(nullptr)
 		, CurrentInput_Internal(nullptr)
-		, Options(InOptions)
 	{ }
 	
 
@@ -438,6 +454,18 @@ private:
 	bool bPendingDelete;	//used internally for more efficient deletion. Callbacks do not need to check this
 	bool bPendingDelete_External;	//used for efficient deletion. Callbacks do not need to check this
 
+protected:
+	/** Dispatch order within a single sim phase. Assign once in the derived class constructor.
+	* Lower values dispatch earlier, Range -32768 to 32767, default 0. */
+	int16 ExecutionOrder = 0;
+
+private:
+	// TODO: Make this const and remove the "friend class FPhysicsSolverBase"
+	// once FPhysicsSolverBase::CreateAndRegisterSimCallbackObject_External(bool, bool)
+	// has been deprecated.
+	ESimCallbackOptions Options;
+	friend class FPhysicsSolverBase;
+
 	FSimCallbackInput* CurrentExternalInput_External;	//the input currently being filled out by external thread
 	FPhysicsSolverBase* Solver;
 
@@ -456,9 +484,9 @@ private:
 protected:
 	FSimCallbackOutput* CurrentOutput_Internal;	//the output currently being written to in this sim step
 
-	const FSimCallbackInput* GetCurrentInput_Internal() const 
-	{ 
-		return CurrentInput_Internal; 
+	const FSimCallbackInput* GetCurrentInput_Internal() const
+	{
+		return CurrentInput_Internal;
 	}
 
 private:
@@ -466,12 +494,6 @@ private:
 
 	FReal SimTime_Internal;
 	FReal DeltaTime_Internal;
-
-	// TODO: Make this const and remove the "friend class FPhysicsSolverBase"
-	// once FPhysicsSolverBase::CreateAndRegisterSimCallbackObject_External(bool, bool)
-	// has been deprecated.
-	ESimCallbackOptions Options;
-	friend class FPhysicsSolverBase;
 };
 
 /** Simple callback command object. Commands are typically passed in as lambdas and there's no need for data management. Should not be used directly, see FPhysicsSolverBase::EnqueueCommand */
@@ -750,6 +772,39 @@ inline void FSimCallbackOutputHandle::Free_External()
 	if (SimCallbackOutput)
 	{
 		SimCallbackObject->FreeOutputData_External(SimCallbackOutput);
+	}
+}
+
+namespace Private
+{
+	/** Append-or-insert ISimCallbackObject into a callback array while maintaining ascending ExecutionOrder. */
+	inline void AddByExecutionOrder(TArray<ISimCallbackObject*>& Array, ISimCallbackObject* Callback)
+	{
+		const int16 NewOrder = Callback->GetExecutionOrder();
+		if (Array.Num() == 0 || Array.Last()->GetExecutionOrder() <= NewOrder)
+		{
+			Array.Add(Callback);
+			return;
+		}
+		int32 InsertIdx = Array.Num() - 1;
+		while (InsertIdx > 0 && Array[InsertIdx - 1]->GetExecutionOrder() > NewOrder)
+		{
+			--InsertIdx;
+		}
+		Array.Insert(Callback, InsertIdx);
+	}
+
+	/** Remove an entry while keeping the array sorted by ExecutionOrder. */
+	inline void RemoveByExecutionOrder(TArray<ISimCallbackObject*>& Array, int32 Idx)
+	{
+		if (Array[Idx]->GetExecutionOrder() == Array.Last()->GetExecutionOrder())
+		{
+			Array.RemoveAtSwap(Idx, EAllowShrinking::No);
+		}
+		else
+		{
+			Array.RemoveAt(Idx, EAllowShrinking::No);
+		}
 	}
 }
 

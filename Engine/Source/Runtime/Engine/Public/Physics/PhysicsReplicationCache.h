@@ -10,6 +10,7 @@
 #include "Chaos/SimCallbackObject.h"
 #include "Engine/ReplicatedState.h"
 #include "Physics/PhysicsInterfaceDeclares.h"
+#include "PhysicsReplicationInterface.h"
 
 class FPhysScene_Chaos;
 class UPrimitiveComponent;
@@ -137,6 +138,12 @@ class FPhysicsReplicationCacheAsync : public Chaos::TSimCallbackObject<
 	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 public:
+	// Run callbacks late and after FPhysicsReplicationQuantizationAsync
+	FPhysicsReplicationCacheAsync()
+	{
+		ExecutionOrder = static_cast<int16>(EPhysicsReplicationCallbackOrder::PhysicsReplicationCache);
+	}
+
 	void SetIsServer(bool bInIsServer) { bIsServer = bInIsServer; }
 	bool IsServer() const { return bIsServer; }
 
