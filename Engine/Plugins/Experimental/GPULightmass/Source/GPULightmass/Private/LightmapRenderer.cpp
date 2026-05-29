@@ -2163,6 +2163,13 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 		// Note redundant, but must have non-null reference even if not used it would seem
 		InstanceCullingUniforms->PageInfoBuffer = GraphBuilder.CreateSRV(InstanceIdsIdentityBuffer);
 		InstanceCullingUniforms->BufferCapacity = 0;
+		{
+			FRDGBufferDesc UBODesc = FRDGBufferDesc::CreateStructuredDesc(16u, (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / 16u));
+			UBODesc.Usage |= EBufferUsageFlags::UniformBuffer | EBufferUsageFlags::ShaderResource;
+			FRDGBufferSRVRef DummyUBOView = GraphBuilder.CreateSRV(GraphBuilder.CreateBuffer(UBODesc, TEXT("DummyUBO")), PF_A32B32G32R32F);
+			InstanceCullingUniforms->BatchedPrimitiveData = DummyUBOView;
+			InstanceCullingUniforms->BatchedInstanceData = DummyUBOView;
+		}
 		InstanceCullingUniformBuffer = GraphBuilder.CreateUniformBuffer(InstanceCullingUniforms);
 	}
 
