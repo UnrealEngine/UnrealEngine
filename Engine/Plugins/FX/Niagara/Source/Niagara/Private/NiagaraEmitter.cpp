@@ -2352,7 +2352,7 @@ void FVersionedNiagaraEmitterData::OnPostCompile(const UNiagaraEmitter& InEmitte
 	}
 
 	RuntimeEstimation.RuntimeAllocations.Empty();
-	RuntimeEstimation.AllocationEstimate = 0;
+	RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
 	RuntimeEstimation.SetIsEstimationDirty(false);
 #if STATS
 	StatDatabase.Init();
@@ -3421,7 +3421,7 @@ void FVersionedNiagaraEmitterData::ClearRuntimeAllocationEstimate(uint64 ReportH
 	FScopeLock Lock(RuntimeEstimation.GetCriticalSection());
 	if (ReportHandle == INDEX_NONE)
 	{
-		RuntimeEstimation.AllocationEstimate = 0;
+		RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
 		RuntimeEstimation.RuntimeAllocations.Empty();
 		RuntimeEstimation.SetIsEstimationDirty(true);
 	}
@@ -3464,7 +3464,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 	{
 		FScopeLock lock(RuntimeEstimation.GetCriticalSection());
 		int32 EstimationCount = RuntimeEstimation.RuntimeAllocations.Num();
-		RuntimeEstimation.AllocationEstimate = 0;
+		RuntimeEstimation.AllocationEstimate.store(0, std::memory_order_relaxed);
 		if (EstimationCount > 0)
 		{
 			RuntimeEstimation.RuntimeAllocations.ValueSort(TGreater<int32>());
@@ -3474,7 +3474,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 				if (i >= (EstimationCount - 1) / 2)
 				{
 					// to prevent overallocation from outliers we take the median instead of the global max
-					RuntimeEstimation.AllocationEstimate = pair.Value;
+					RuntimeEstimation.AllocationEstimate.store(pair.Value, std::memory_order_relaxed);
 					break;
 				}
 				i++;
@@ -3482,7 +3482,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 			RuntimeEstimation.SetIsEstimationDirty(false);
 		}
 	}
-	return RuntimeEstimation.AllocationEstimate;
+	return RuntimeEstimation.AllocationEstimate.load(std::memory_order_relaxed);
 }
 
 FMemoryRuntimeEstimation::FMemoryRuntimeEstimation()
@@ -3767,7 +3767,7 @@ void UNiagaraEmitter::ResolveScalabilitySettings()
 		}
 
 		// Clear out any allocation estimates as changing scalability could change the max spawn count
-		if (EmitterData.RuntimeEstimation.AllocationEstimate > 0)
+		if (EmitterData.RuntimeEstimation.AllocationEstimate.load(std::memory_order_relaxed) > 0)
 		{
 			EmitterData.ClearRuntimeAllocationEstimate(INDEX_NONE);
 		}

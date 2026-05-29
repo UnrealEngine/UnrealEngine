@@ -229,7 +229,7 @@ struct FMemoryRuntimeEstimation
 	TMap<uint64, int32> RuntimeAllocations;
 	UE_DEPRECATED(5.8, "Direct use of IsEstimationDirty is deprecated please use the get / set methods")
 	std::atomic<bool> IsEstimationDirty = false;
-	int32 AllocationEstimate = 0;
+	std::atomic<int32> AllocationEstimate = 0;
 
 	FMemoryRuntimeEstimation();
 	FMemoryRuntimeEstimation(const FMemoryRuntimeEstimation& Other) { *this = Other; }
@@ -239,7 +239,7 @@ struct FMemoryRuntimeEstimation
 		EstimationCriticalSection = Other.EstimationCriticalSection;
 		RuntimeAllocations = Other.RuntimeAllocations;
 		SetIsEstimationDirty(Other.GetIsEstimationDirty());
-		AllocationEstimate = Other.AllocationEstimate;
+		AllocationEstimate.store(Other.AllocationEstimate.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		return *this;
 	}
 
