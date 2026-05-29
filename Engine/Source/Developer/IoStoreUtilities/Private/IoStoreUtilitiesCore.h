@@ -265,6 +265,8 @@ enum class EContainerChunkType
 	Invalid
 };
 
+EContainerChunkType GetContainerChunkTypeFromChunkId(const FIoChunkId& ChunkId);
+
 struct FContainerTargetFile
 {
 	FContainerTargetSpec*		ContainerTarget = nullptr;

@@ -8,6 +8,20 @@
 namespace UE::IoStore::Private
 {
 
+EContainerChunkType GetContainerChunkTypeFromChunkId(const FIoChunkId& ChunkId)
+{
+	switch (ChunkId.GetChunkType())
+	{
+	case EIoChunkType::ExportBundleData:		return EContainerChunkType::PackageData;
+	case EIoChunkType::BulkData:				return EContainerChunkType::BulkData;
+	case EIoChunkType::OptionalBulkData:		return EContainerChunkType::OptionalBulkData;
+	case EIoChunkType::MemoryMappedBulkData:	return EContainerChunkType::MemoryMappedBulkData;
+	case EIoChunkType::ShaderCodeLibrary:		return EContainerChunkType::ShaderCodeLibrary;
+	case EIoChunkType::ShaderCode:				return EContainerChunkType::ShaderCode;
+	default:									return EContainerChunkType::Invalid;
+	}
+}
+
 FCookedFileStatMap::FCookedFileStatMap()
 {
 	Extensions.Emplace(TEXT(".umap"), FCookedFileStatData::PackageHeader);
