@@ -86,6 +86,13 @@ static FAutoConsoleVariableRef CVarUseReinstancingGraphCache(
 	TEXT("Use a subobject graph cache to improve performance of reinstancing")
 );
 
+bool GUseArchetypePrepopulation = false;
+static FAutoConsoleVariableRef CVarUseArchetypePrepopulation(
+	TEXT("bp.UseArchetypePrepopulation"),
+	GUseArchetypePrepopulation,
+	TEXT("Enable or disable archetype prepopulation during reinstancing")
+);
+
 namespace UE::Private
 {
 
@@ -3398,6 +3405,11 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 
 bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<UObject*, FObjectInstancingGraph>& GraphCache, FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
 {
+	if(!GUseArchetypePrepopulation)
+	{
+		return false;
+	}
+
 	checkf(!InstancingGraph.HasDestinationRoot(), TEXT("Can only pre-populate an empty InstancingGraph"));
 
 	// Only needed for objects that are using OS for now
