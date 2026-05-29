@@ -325,7 +325,7 @@ void DenoiserTemporalCS(
 
 						if (PackedPixelData.IsBicubicFootprintValid())
 						{
-							float2 HistoryUV = (HistoryScreenCoord + 0.5f + HistoryBilinearWeights) * View.BufferSizeAndInvSize.zw;
+							float2 HistoryUV = (HistoryScreenCoord + 0.5f + HistoryBilinearWeights) * HistoryBufferSizeAndInvSize.zw;
 							FCatmullRomSamples Samples = GetBicubic2DCatmullRomSamples(HistoryUV, HistoryBufferSizeAndInvSize.xy, HistoryBufferSizeAndInvSize.zw);
 
 							DiffuseLightingHistory = 0.0;
