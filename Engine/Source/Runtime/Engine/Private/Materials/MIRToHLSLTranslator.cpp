@@ -1583,24 +1583,38 @@ struct FEntryPointCodeGen
 				}
 			}
 
-			// Unary
-			Printer << OpString << TEXTVIEW("(") << LowerValue(Operator->AArg);
-
-			// Binary
-			if (Operator->BArg)
+			// Cast integer select operands to the result type. Otherwise bare literals are ambiguous 
+			// between the int and uint select_internal() overloads on shader platforms where both exist.
+			if (Operator->Op == MIR::TO_Select && Operator->Type.IsInteger())
 			{
-				check(MIR::IsBinaryOperator(Operator->Op) || MIR::IsTernaryOperator(Operator->Op));
-				Printer << TEXTVIEW(", ") << LowerValue(Operator->BArg);
+				check(Operator->BArg && Operator->CArg);
+				Printer << OpString << TEXTVIEW("(") << LowerValue(Operator->AArg) << TEXTVIEW(", ");
+				EmitTypeAtPrecision(Operator->Type, /* bIsHalf */ false);
+				Printer << TEXTVIEW("(") << LowerValue(Operator->BArg) << TEXTVIEW("), ");
+				EmitTypeAtPrecision(Operator->Type, /* bIsHalf */ false);
+				Printer << TEXTVIEW("(") << LowerValue(Operator->CArg) << TEXTVIEW("))");
 			}
-
-			// Ternary
-			if (Operator->CArg)
+			else
 			{
-				check(MIR::IsTernaryOperator(Operator->Op));
-				Printer << TEXTVIEW(", ") << LowerValue(Operator->CArg);
-			}
+				// Unary
+				Printer << OpString << TEXTVIEW("(") << LowerValue(Operator->AArg);
 
-			Printer << TEXTVIEW(")");
+				// Binary
+				if (Operator->BArg)
+				{
+					check(MIR::IsBinaryOperator(Operator->Op) || MIR::IsTernaryOperator(Operator->Op));
+					Printer << TEXTVIEW(", ") << LowerValue(Operator->BArg);
+				}
+
+				// Ternary
+				if (Operator->CArg)
+				{
+					check(MIR::IsTernaryOperator(Operator->Op));
+					Printer << TEXTVIEW(", ") << LowerValue(Operator->CArg);
+				}
+
+				Printer << TEXTVIEW(")");
+			}
 		}
 	}
 
