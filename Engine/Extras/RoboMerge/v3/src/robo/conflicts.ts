@@ -37,6 +37,7 @@ const MAX_SNAPSHOT_ENTRIES = 500
 const TRANSIENT_PATTERNS: [RegExp, string][] = [
 	[/-c\s+\d+/g, '-c <CL>'],                  // p4 submit hint with rotating CL
 	[/\bchange \d+\b/gi, 'change <CL>'],       // generic p4 "change N" references
+	[/-zversion=v[0-9a-f]+/g, '-zversion=<VER>'], // bot binary hash rotates on redeploy
 	[/^\s*(?:STDERR|STDOUT):\s*$/gm, ''],      // section labels emitted by exec wrappers
 	[/\s+/g, ' '],                             // collapse whitespace runs (apply last)
 ]
