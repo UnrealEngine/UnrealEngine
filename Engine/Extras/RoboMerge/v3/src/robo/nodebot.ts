@@ -1601,6 +1601,23 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			this.pauseState.applyStatus(status)
 		}
 
+		// Syntax-error blockages can lose track of their blocked status when reparsing
+		if (!status.is_blocked) {
+			const syntaxConflict = this.conflicts.getUnresolvedConflicts().find(c => c.kind === 'Syntax error')
+			if (syntaxConflict) {
+				status.is_blocked = true
+				status.blockage = {
+					type: 'branch-stop',
+					owner: syntaxConflict.owner,
+					author: syntaxConflict.author,
+					message: 'Syntax error',
+					startedAt: syntaxConflict.time,
+					change: syntaxConflict.cl,
+					sourceCl: syntaxConflict.sourceCl,
+				}
+			}
+		}
+
 		if (this.lastBlockage > 0) {
 			status.lastBlockage = this.lastBlockage
 		}
