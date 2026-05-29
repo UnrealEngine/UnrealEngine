@@ -95,7 +95,7 @@ namespace PCGGraphExecutionLogging
 		UE_LOGF(LogPCG, Log, "\t\tID: %llu\tParent: %llu\tNode: %ls\tInputs: %ls\tPinDeps: %ls\tSuccessors: %ls",
 			TaskId,
 			Task.ParentId != InvalidPCGTaskId ? Task.ParentId : 0,
-			Task.Node ? (*Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString()) : TEXT("NULL"),
+			*PCGLog::GetNodeName(Task.Node),
 			*GenerateInputsString(Task.Inputs),
 			*PinDependencyString,
 			*SuccessorsString
@@ -298,7 +298,7 @@ namespace PCGGraphExecutionLogging
 		UE_LOGF(LogPCG, Log, "         [%ls/%ls] %ls\t\tEXECUTE",
 			*PCGLog::GetExecutionSourceName(ExecutionSource),
 			ExecutionSource->GetExecutionState().GetGraph() ? *ExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, Task.Node ? *Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("")));
+			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, *PCGLog::GetNodeName(Task.Node)));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 
@@ -319,7 +319,7 @@ namespace PCGGraphExecutionLogging
 		UE_LOGF(LogPCG, Warning, "[%ls/%ls] %ls\t\tCACHING DISABLED",
 			*PCGLog::GetExecutionSourceName(ExecutionSource),
 			ExecutionSource->GetExecutionState().GetGraph() ? *ExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, Task.Node ? *Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("")));
+			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, *PCGLog::GetNodeName(Task.Node)));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 

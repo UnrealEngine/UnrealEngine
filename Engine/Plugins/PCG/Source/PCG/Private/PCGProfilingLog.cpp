@@ -6,6 +6,7 @@
 
 #if PCG_PROFILING_ENABLED
 
+#include "PCGCommon.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
@@ -24,45 +25,6 @@ namespace PCGProfilingLog
         TEXT("pcg.LogProfilingData"),
         bLogProfilingData,
         TEXT("If true, logs PCG node profiling data (CPU/GPU times and memory) to the output log after each graph execution. Editor and non-shipping builds only."));
-
-    static FString GetNodeName(const UPCGNode* InNode)
-    {
-        if (!InNode)
-        {
-            return TEXT("<unknown>");
-        }
-
-        // User-authored rename (set in graph editor) takes priority.
-        if (InNode->HasAuthoredTitle())
-        {
-            return InNode->GetAuthoredTitleLine().ToString();
-        }
-
-        // Generated title contains useful runtime info (e.g. function/asset name for CustomHLSL).
-        FText GeneratedTitle = InNode->GetGeneratedTitleLine();
-        if (!GeneratedTitle.IsEmpty())
-        {
-            return GeneratedTitle.ToString();
-        }
-
-        // Fall back to stripping "PCG" prefix and "Settings" suffix from the class name.
-        const UPCGSettings* Settings = InNode->GetSettings();
-        if (!Settings)
-        {
-            return TEXT("<unknown>");
-        }
-
-        FString Name = Settings->GetClass()->GetName();
-        if (Name.StartsWith(TEXT("PCG")))
-        {
-            Name = Name.Mid(3);
-        }
-        if (Name.EndsWith(TEXT("Settings")))
-        {
-            Name = Name.LeftChop(8);
-        }
-        return Name;
-    }
 
     static void LogRow(const FString& IndentedName, const PCGUtils::FCallTime& Timer, int32 CallCount)
     {
@@ -158,7 +120,7 @@ void PCGProfilingLog::LogProfilingData(IPCGGraphExecutionSource* InExecutionSour
     for (const auto& Pair : Timers)
     {
         const UPCGNode* Node = Pair.Key.ResolveObjectPtr();
-        Rows.Add({ .Name = PCGProfilingLog::GetNodeName(Node), .Node = Node, .Timer = Pair.Value.Timer, .CallCount = Pair.Value.CallCount });
+        Rows.Add({ .Name = PCGLog::GetNodeName(Node), .Node = Node, .Timer = Pair.Value.Timer, .CallCount = Pair.Value.CallCount });
     }
 
     // Group rows by their owning graph; sort each group descending by total cost.
@@ -222,7 +184,7 @@ void PCGProfilingLog::LogProfilingData(IPCGGraphExecutionSource* InExecutionSour
                 UPCGGraph* ChildGraph = SubgraphNode->GetSubgraph().Get();
                 if (ChildGraph && RowsByGraph.Contains(ChildGraph) && !PrintedGraphs.Contains(ChildGraph))
                 {
-                    const FString NodeLabel = PCGProfilingLog::GetNodeName(Node);
+                    const FString NodeLabel = PCGLog::GetNodeName(Node);
                     UE_LOGF(LogPCG, Log, "  %ls[%ls (Graph: %ls)]", *Indent, *NodeLabel, *ChildGraph->GetName());
                     LogGraph(ChildGraph, Depth + 1);
                 }

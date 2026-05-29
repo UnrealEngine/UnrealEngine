@@ -26,6 +26,7 @@ class IPCGElement;
 class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGGraph;
+class UPCGNode;
 struct FPCGContext;
 struct FPCGStack;
 struct FPCGStackContext;
@@ -155,6 +156,12 @@ namespace PCGLog
 {
 	/** Returns the component's owner name. In the case of commandlets, owner full object path will be returned. */
 	FString GetExecutionSourceName(const IPCGGraphExecutionSource* InExecutionSource, bool bUseLabel = false, FString InDefaultName = TEXT("MISSINGOWNER"));
+
+	/**
+	 * Returns a useful display name for a node, usable from non-editor builds.
+	 * Order: user-authored title -> generated title (e.g. CustomHLSL function name, LandscapeGrassType ref) -> class name with PCG/Settings stripped.
+	 */
+	PCG_API FString GetNodeName(const UPCGNode* InNode);
 }
 
 namespace PCGPinIdHelpers

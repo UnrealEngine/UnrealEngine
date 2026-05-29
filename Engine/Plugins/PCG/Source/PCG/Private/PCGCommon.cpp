@@ -2,6 +2,8 @@
 
 #include "PCGCommon.h"
 #include "PCGComponent.h"
+#include "PCGNode.h"
+#include "PCGSettings.h"
 #include "PCGSubsystem.h"
 
 #include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
@@ -46,6 +48,47 @@ namespace PCGLog
 		{
 			return InDefaultSource;
 		}
+	}
+
+	FString GetNodeName(const UPCGNode* InNode)
+	{
+		if (!InNode)
+		{
+			return TEXT("<unknown>");
+		}
+
+		// User-authored rename (set in graph editor) takes priority.
+		if (InNode->HasAuthoredTitle())
+		{
+			return InNode->GetAuthoredTitleLine().ToString();
+		}
+
+		// Generated title contains useful runtime info (e.g. function/asset name for CustomHLSL, LandscapeGrassType reference).
+		// Important on cooked builds, where UPCGNode::GetDefaultTitle() degrades to the literal string "Unnamed Node".
+		const FText GeneratedTitle = InNode->GetGeneratedTitleLine();
+		if (!GeneratedTitle.IsEmpty())
+		{
+			return GeneratedTitle.ToString();
+		}
+
+		const UPCGSettings* Settings = InNode->GetSettings();
+		if (!Settings)
+		{
+			return TEXT("<unknown>");
+		}
+
+		FString Name = Settings->GetClass()->GetName();
+		if (Name.StartsWith(TEXT("PCG")))
+		{
+			Name = Name.Mid(3);
+		}
+		
+		if (Name.EndsWith(TEXT("Settings")))
+		{
+			Name = Name.LeftChop(8);
+		}
+
+		return Name;
 	}
 }
 
