@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
@@ -14,18 +15,12 @@ using Xunit;
 namespace UnrealToolbox.Tests
 {
 	/// <summary>
-	/// Covers the reverse-dependency mapping computed inside <see cref="ToolCatalog.UpdateMainThread"/>:
-	/// for every installed item that declares <c>DependencyIds</c>, that item's display Name should
-	/// appear in each dependency's <c>RequiredByNames</c>. The mapping is the data source for the
-	/// "Required by:" UI line and the disabled-Remove guard, so a regression silently lets users
-	/// uninstall tools that other tools require.
+	/// Covers catalog dependency state: installed tools that declare <c>DependencyIds</c>
+	/// should appear in each dependency's <c>RequiredByNames</c>. This feeds the
+	/// "Required by:" UI line and the disabled-Remove guard.
 	///
-	/// Drives the catalog directly via the (newly internal) <see cref="ToolCatalog.SetMarketplaceTools"/>
-	/// rather than spinning up the background poll loop. The catalog ctor captures the current
-	/// <see cref="SynchronizationContext"/>; xUnit's sync tests run with no SyncContext, so
-	/// <c>PostMainThreadUpdate</c> falls through to a synchronous <c>UpdateMainThread</c> call.
-	/// We force-clear the SyncContext at the top of each test as belt-and-braces in case the
-	/// runner's host context (Visual Studio's TestExplorer, dotnet test, etc.) sets one.
+	/// Tests drive <see cref="ToolCatalog.SetMarketplaceTools"/> directly where possible.
+	/// The fixture clears <see cref="SynchronizationContext"/> so main-thread snapshots flush synchronously.
 	/// </summary>
 	public class ToolCatalogTests : IDisposable
 	{
@@ -55,13 +50,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		/// <summary>
-		/// Drives <see cref="ToolCatalog.SetMarketplaceTools"/> and then explicitly flushes
-		/// <see cref="ToolCatalog.UpdateMainThread"/>. The production path normally runs the
-		/// flush via <c>PostMainThreadUpdate</c>, which dispatches through the captured
-		/// <see cref="SynchronizationContext"/>. Under xUnit, that context async-posts, so
-		/// tests that read <c>Items</c> immediately after see stale state. Calling
-		/// <c>UpdateMainThread</c> directly makes the main-thread snapshot synchronous and
-		/// removes the test from any threading nondeterminism.
+		/// Applies marketplace tools and flushes the main-thread snapshot synchronously.
 		/// </summary>
 		static void ApplyAndFlush(ToolCatalog catalog, params MarketplaceTool[] tools)
 		{
@@ -86,11 +75,98 @@ namespace UnrealToolbox.Tests
 				DependencyIds: deps);
 		}
 
+		sealed class BlockingMarketplace : IToolMarketplace
+		{
+			readonly TaskCompletionSource _started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly TaskCompletionSource<IReadOnlyList<MarketplaceTool>> _completion = new TaskCompletionSource<IReadOnlyList<MarketplaceTool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly Action _onStarted;
+			readonly Action _onFinished;
+
+			public BlockingMarketplace(Action onStarted, Action onFinished)
+			{
+				_onStarted = onStarted;
+				_onFinished = onFinished;
+			}
+
+			public Task Started => _started.Task;
+
+#pragma warning disable CS0067 // Interface-required event; this fake is polled directly.
+			public event Action? OnStateChanged;
+#pragma warning restore CS0067
+
+			public async Task<IReadOnlyList<MarketplaceTool>> GetToolsAsync(CancellationToken cancellationToken)
+			{
+				_onStarted();
+				_started.TrySetResult();
+				try
+				{
+					return await _completion.Task.WaitAsync(cancellationToken);
+				}
+				finally
+				{
+					_onFinished();
+				}
+			}
+
+			public void Complete(params MarketplaceTool[] tools)
+			{
+				_completion.TrySetResult(tools);
+			}
+		}
+
+		[Fact]
+		public async Task InitialRefreshPollsMarketplacesInParallelThenAppliesOnce()
+		{
+			int activePollCount = 0;
+			BlockingMarketplace firstMarketplace = new BlockingMarketplace(
+				() => Interlocked.Increment(ref activePollCount),
+				() => Interlocked.Decrement(ref activePollCount));
+			BlockingMarketplace secondMarketplace = new BlockingMarketplace(
+				() => Interlocked.Increment(ref activePollCount),
+				() => Interlocked.Decrement(ref activePollCount));
+
+			ToolId firstId = new ToolId("parallel-first");
+			ToolId secondId = new ToolId("parallel-second");
+			ToolCatalog catalog = new ToolCatalog(new IToolMarketplace[] { firstMarketplace, secondMarketplace }, NullLogger<ToolCatalog>.Instance);
+			TaskCompletionSource catalogUpdated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			catalog.OnItemsChanged += () =>
+			{
+				IReadOnlyList<IToolCatalogItem> items = ((IToolCatalog)catalog).Items;
+				if (items.Any(item => item.Id == firstId) && items.Any(item => item.Id == secondId))
+				{
+					catalogUpdated.TrySetResult();
+				}
+			};
+
+			try
+			{
+				catalog.Start();
+
+				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(5.0));
+				await firstMarketplace.Started.WaitAsync(timeoutSource.Token);
+				await secondMarketplace.Started.WaitAsync(timeoutSource.Token);
+				Assert.Equal(2, Volatile.Read(ref activePollCount));
+
+				firstMarketplace.Complete(MakeTool(firstId, "Parallel First"));
+				secondMarketplace.Complete(MakeTool(secondId, "Parallel Second"));
+
+				await catalogUpdated.Task.WaitAsync(timeoutSource.Token);
+
+				IReadOnlyList<IToolCatalogItem> items = ((IToolCatalog)catalog).Items;
+				Assert.Contains(items, item => item.Id == firstId);
+				Assert.Contains(items, item => item.Id == secondId);
+			}
+			finally
+			{
+				firstMarketplace.Complete();
+				secondMarketplace.Complete();
+				await catalog.DisposeAsync();
+			}
+		}
+
 		[Fact]
 		public void SetMarketplaceToolsNoDependenciesAllItemsHaveEmptyRequiredBy()
 		{
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId aId = new ToolId("a");
 			ToolId bId = new ToolId("b");
@@ -110,14 +186,11 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void SetMarketplaceToolsInstalledConsumerPopulatesRequiredByOnProvider()
 		{
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId consumerId = new ToolId("consumer");
 			ToolId providerId = new ToolId("provider");
 
-			// Consumer must be Installed (Current != null) AND declare DependencyIds for the
-			// reverse-dep mapping to fire. Both conditions are checked together in production.
+			// RequiredBy only includes installed consumers.
 			ApplyAndFlush(catalog,
 				MakeTool(consumerId, "Consumer", current: MakeCurrent(), deps: new[] { providerId }),
 				MakeTool(providerId, "Provider"));
@@ -129,11 +202,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void SetMarketplaceToolsUninstalledConsumerDoesNotPopulateRequiredBy()
 		{
-			// Consumer has DependencyIds but is NOT installed (Current == null). It should
-			// not contribute to Provider's RequiredByNames -- otherwise users would see
-			// "Required by X" for tools that X cannot actually use yet.
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
+			// Dependency declarations from uninstalled tools should not block removal.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId consumerId = new ToolId("consumer");
 			ToolId providerId = new ToolId("provider");
@@ -149,8 +218,6 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void SetMarketplaceToolsMultipleConsumersAllRecordedOnProvider()
 		{
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId c1 = new ToolId("consumer-one");
 			ToolId c2 = new ToolId("consumer-two");
@@ -170,8 +237,6 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void SetMarketplaceToolsConsumerWithMultipleDepsPopulatesAllProviders()
 		{
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId consumerId = new ToolId("consumer");
 			ToolId p1 = new ToolId("provider-one");
@@ -191,13 +256,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void SetMarketplaceToolsTransitivelyInstalledChainOnlyDirectRequirersListed()
 		{
-			// A -> B -> C, all installed. The reverse-dep mapping is direct only:
-			//   B.RequiredByNames == [A], C.RequiredByNames == [B]
-			// C's RequiredByNames does NOT transitively include A. This matches the production
-			// algorithm (one pass, no transitive closure) and matches the user-facing semantics
-			// of "what would I break by uninstalling this?"
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
+			// Reverse dependencies are direct only: A -> B -> C does not make A require C.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId aId = new ToolId("a");
 			ToolId bId = new ToolId("b");
@@ -216,11 +275,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void SetMarketplaceToolsReplacingToolsRecomputesRequiredByFromScratch()
 		{
-			// First call: Consumer requires Provider -> Provider.RequiredByNames = [Consumer].
-			// Second call: same tools but Consumer no longer requires Provider.
-			// Provider.RequiredByNames must clear; otherwise stale state would lock Remove.
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
+			// Re-applying marketplace tools must clear stale RequiredBy state.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId consumerId = new ToolId("consumer");
 			ToolId providerId = new ToolId("provider");
@@ -240,10 +295,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void SetMarketplaceToolsDependencyOnUnknownToolIsTolerated()
 		{
-			// Consumer declares a dep on an Id that the catalog never sees. The reverse-dep
-			// pass should not crash; it just won't have anything to attach the requirer to.
-			// ToolCatalog implements IAsyncDisposable only; tests don't call Start() so no
-			// background tasks run, and leaving the catalog for GC is fine for sync tests.
+			// Unknown dependency IDs should not create phantom catalog items or crash.
 			ToolCatalog catalog = CreateCatalog();
 			ToolId consumerId = new ToolId("consumer");
 			ToolId unknownId = new ToolId("never-registered");

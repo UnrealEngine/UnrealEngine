@@ -923,21 +923,29 @@ namespace UnrealToolbox
 
 		async Task PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
-			List<MarketplaceTool> marketplaceTools = new List<MarketplaceTool>();
-			foreach (IToolMarketplace marketplace in _marketplaces)
-			{
-				try
-				{
-					IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(cancellationToken);
-					marketplaceTools.AddRange(tools);
-				}
-				catch (Exception ex)
-				{
-					_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
-				}
-			}
+			Task<IReadOnlyList<MarketplaceTool>>[] pollTasks = _marketplaces.Select(marketplace => PollMarketplaceAsync(marketplace, cancellationToken)).ToArray();
+			IReadOnlyList<MarketplaceTool>[] marketplaceResults = await Task.WhenAll(pollTasks);
+			List<MarketplaceTool> marketplaceTools = marketplaceResults.SelectMany(tools => tools).ToList();
+
 			SetMarketplaceTools(marketplaceTools);
 			InjectLocalTools();
+		}
+
+		async Task<IReadOnlyList<MarketplaceTool>> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)
+		{
+			try
+			{
+				return await marketplace.GetToolsAsync(cancellationToken);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				throw;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
+				return Array.Empty<MarketplaceTool>();
+			}
 		}
 
 		void InjectLocalTools()
