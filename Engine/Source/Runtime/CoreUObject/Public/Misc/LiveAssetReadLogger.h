@@ -6,6 +6,8 @@
 #include "Containers/Set.h"
 #include "HAL/CriticalSection.h"
 
+#include <atomic>
+
 class UPackage;
 
 /**

@@ -7,6 +7,8 @@
 #include "IO/PackageId.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeRWLock.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
