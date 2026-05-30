@@ -108,8 +108,8 @@ int32 FSlateImageRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, c
 	// An image should always contain a single character (a breaking space)
 	check(Range.Len() == 1);
 
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
-	const FVector2D& BlockSize = Block->GetSize();
+	const FVector2f BlockOffset = Block->GetLocation();
+	const FVector2f BlockSize = Block->GetBlockSize();
 
 	const float Left = BlockOffset.X;
 	const float Top = BlockOffset.Y;
@@ -140,7 +140,7 @@ int32 FSlateImageRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, c
 
 FVector2D FSlateImageRun::GetLocationAt( const TSharedRef< ILayoutBlock >& Block, int32 Offset, float Scale ) const
 {
-	return Block->GetLocationOffset();
+	return FVector2D(Block->GetLocation());
 }
 
 int32 FSlateImageRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextArgs, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -155,7 +155,7 @@ int32 FSlateImageRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& Text
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, TextArgs.Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocationOffset()))),
+			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, TextArgs.Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocation()))),
 			Image,
 			DrawEffects,
 			FinalColorAndOpacity

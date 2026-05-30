@@ -245,7 +245,7 @@ int32 FSlateTextBlockLayout::OnPaint(const FPaintArgs& InPaintArgs, const FGeome
 	// Text blocks don't have scroll bars, so when the visible region is smaller than the desired size, 
 	// we attempt to auto-scroll to keep the view of the text aligned with the current justification method
 	const ETextJustify::Type VisualJustification = TextLayout->GetVisualJustification();
-	FVector2D AutoScrollValue = FVector2D::ZeroVector; // Scroll to the left
+	FVector2f AutoScrollValue = FVector2f::ZeroVector; // Scroll to the left
 	if(VisualJustification != ETextJustify::Left)
 	{
 		const float ActualWidth = TextLayout->GetSize().X;
@@ -268,7 +268,8 @@ int32 FSlateTextBlockLayout::OnPaint(const FPaintArgs& InPaintArgs, const FGeome
 		}
 	}
 
-	TextLayout->SetVisibleRegion(FVector2D(CachedSize), AutoScrollValue * TextLayout->GetScale());
+	TextLayout->SetVisibleSize(CachedSize);
+	TextLayout->SetUnscaledScrollOffset(AutoScrollValue);
 	TextLayout->UpdateIfNeeded();
 
 	return TextLayout->OnPaint(InPaintArgs, InAllottedGeometry, InClippingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);

@@ -102,7 +102,7 @@ TSharedRef< ILayoutBlock > FSlateHyperlinkRun::CreateBlock( int32 StartIndex, in
 	TSharedRef< SWidget > Widget = SNew( SRichTextHyperlink, ViewModel )
 		.Style( &Style )
 		.Text( FText::FromString( FString::ConstructFromPtrSize( **Text + StartIndex, EndIndex - StartIndex ) ) )
-		.ToolTip( ToolTip )
+		.ToolTip( ToolTip ? ToolTip : TAttribute<TSharedPtr<IToolTip>>() )
 		.ToolTipText( ToolTipText )
 		.OnNavigate( this, &FSlateHyperlinkRun::OnNavigate )
 		.TextShapingMethod( TextContext.TextShapingMethod );
@@ -128,7 +128,7 @@ int32 FSlateHyperlinkRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& 
 	// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
 
-	const FGeometry WidgetGeometry = AllottedGeometry.MakeChild(TransformVector(InverseScale, TextArgs.Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocationOffset())));
+	const FGeometry WidgetGeometry = AllottedGeometry.MakeChild(TransformVector(InverseScale, TextArgs.Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocation())));
 	return WidgetBlock->GetWidget()->Paint(PaintArgs, WidgetGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
 
@@ -145,14 +145,14 @@ void FSlateHyperlinkRun::ArrangeChildren( const TSharedRef< ILayoutBlock >& Bloc
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
 
 	ArrangedChildren.AddWidget(
-		AllottedGeometry.MakeChild(WidgetBlock->GetWidget(), TransformVector(InverseScale, Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocationOffset())))
+		AllottedGeometry.MakeChild(WidgetBlock->GetWidget(), TransformVector(InverseScale, Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation())))
 		);
 }
 
 int32 FSlateHyperlinkRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, const FVector2D& Location, float Scale, ETextHitPoint* const OutHitPoint ) const
 {
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
-	const FVector2D& BlockSize = Block->GetSize();
+	const FVector2f BlockOffset = Block->GetLocation();
+	const FVector2f BlockSize = Block->GetBlockSize();
 
 	const float Left = BlockOffset.X;
 	const float Top = BlockOffset.Y;
@@ -181,7 +181,7 @@ int32 FSlateHyperlinkRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Bloc
 
 FVector2D FSlateHyperlinkRun::GetLocationAt( const TSharedRef< ILayoutBlock >& Block, int32 Offset, float Scale ) const
 {
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
+	const FVector2f BlockOffset = Block->GetLocation();
 	const FTextRange& BlockRange = Block->GetTextRange();
 	const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
 
@@ -189,7 +189,7 @@ FVector2D FSlateHyperlinkRun::GetLocationAt( const TSharedRef< ILayoutBlock >& B
 	const FTextRange RangeToMeasure = RunUtils::CalculateOffsetMeasureRange(Offset, BlockRange, BlockTextContext.TextDirection);
 	const FVector2D OffsetLocation = ShapedTextCacheUtil::MeasureShapedText(BlockTextContext.ShapedTextCache, FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, BlockTextContext, Style.TextStyle.Font), RangeToMeasure, **Text);
 
-	return BlockOffset + OffsetLocation;
+	return FVector2D(BlockOffset) + OffsetLocation;
 }
 
 void FSlateHyperlinkRun::Move(const TSharedRef<FString>& NewText, const FTextRange& NewRange)

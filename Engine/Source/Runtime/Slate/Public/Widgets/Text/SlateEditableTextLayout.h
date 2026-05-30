@@ -533,6 +533,9 @@ public:
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 
 private:
+	/** Sets the unscaled scroll offset on the text layout and invalidates the widget if the offset changed. */
+	FVector2f SetUnscaledScrollOffset_Internal(FVector2f InUnscaledScrollOffset);
+
 	/** Function to call OnTextChanged on the owner widget and to properly set the PreviousText. */
 	void BroadcastOnTextChanged(const FText& InText);
 
@@ -776,9 +779,6 @@ private:
 	/** Line highlights that have been added from this editable text layout (used for cleanup without removing) */
 	TArray<FTextLineHighlight> ActiveLineHighlights;
 
-	/** The scroll offset (in unscaled Slate units) for this text */
-	FVector2f ScrollOffset;
-
 	/** If set, the pending data containing a position that should be scrolled into view */
 	TOptional<SlateEditableTextTypes::FScrollInfo> PositionToScrollIntoView;
 
@@ -849,4 +849,10 @@ private:
 	int ExternalSelectionStart;
 	int ExternalSelectionEnd;
 
+	/** Draw width from the previous tick, used to compute scroll delta compensation when justification changes layout width. */
+	float PreviousJustifyDrawWidth = 0.f;
+	/** View width from the previous tick, used alongside PreviousJustifyDrawWidth to compute the scroll delta. */
+	float PreviousJustifyViewWidth = 0.f;
+	/** Justification mode from the previous tick, used to detect when justification changes and scroll compensation is needed. */
+	ETextJustify::Type PreviousJustifyMode = ETextJustify::Left;
 };

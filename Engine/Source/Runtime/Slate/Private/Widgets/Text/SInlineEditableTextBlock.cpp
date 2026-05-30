@@ -182,6 +182,7 @@ void SInlineEditableTextBlock::EnterEditingMode()
 				[
 					ActiveTextBox.ToSharedRef()
 				];
+			ActiveTextBox->SlatePrepass();
 
 			WidgetToFocus = FSlateApplication::Get().GetKeyboardFocusedWidget();
 			FSlateApplication::Get().SetKeyboardFocus(ActiveTextBox, EFocusCause::SetDirectly);

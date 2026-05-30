@@ -125,7 +125,6 @@ void FSlateEditableTextLayout::Construct(TAttribute<FText> InInitialText, FTextB
 	TextSelectionHighlighter = SlateEditableTextTypes::FTextSelectionHighlighter::Create();
 	SearchSelectionHighlighter = SlateEditableTextTypes::FTextSearchHighlighter::Create();
 
-	ScrollOffset = FVector2f::ZeroVector;
 	PreferredCursorScreenOffsetInLine = 0.0f;
 	SelectionStart = TOptional<FTextLocation>();
 	CurrentUndoLevel = INDEX_NONE;
@@ -789,29 +788,45 @@ void FSlateEditableTextLayout::AdvanceSearch(const bool InReverse)
 	}
 }
 
+FVector2f FSlateEditableTextLayout::SetUnscaledScrollOffset_Internal(FVector2f InUnscaledScrollOffset)
+{
+	const FVector2f PreviousScrollOffset = TextLayout->GetUnscaledScrollOffset();
+	if (PreviousScrollOffset != InUnscaledScrollOffset)
+	{
+		TextLayout->SetUnscaledScrollOffset(InUnscaledScrollOffset);
+		OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::Layout);
+	}
+	return InUnscaledScrollOffset;
+}
+
 UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetHorizontalScrollFraction(const float InScrollOffsetFraction)
 {
-	ScrollOffset.X = FMath::Clamp<float>(InScrollOffsetFraction, 0.0, 1.0) * TextLayout->GetSize().X;
-	return ScrollOffset;
+	return SetUnscaledScrollOffset_Internal(FVector2f{
+		FMath::Clamp<float>(InScrollOffsetFraction, 0.0f, 1.0f) * TextLayout->GetSize().X,
+		TextLayout->GetUnscaledScrollOffset().Y
+	});
 }
 
 UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetVerticalScrollFraction(const float InScrollOffsetFraction)
 {
-	ScrollOffset.Y = FMath::Clamp<float>(InScrollOffsetFraction, 0.0, 1.0) * TextLayout->GetSize().Y;
-	return ScrollOffset;
+	return SetUnscaledScrollOffset_Internal(FVector2f{
+		TextLayout->GetUnscaledScrollOffset().X,
+		 FMath::Clamp<float>(InScrollOffsetFraction, 0.0f, 1.0f) * TextLayout->GetSize().Y
+	});
 }
 
 UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::SetScrollOffset(const UE::Slate::FDeprecateVector2DParameter& InScrollOffset, const FGeometry& InGeometry)
 {
-	const FVector2f ContentSize = UE::Slate::CastToVector2f(TextLayout->GetSize());
-	ScrollOffset.X = FMath::Clamp(InScrollOffset.X, 0.0f, ContentSize.X - InGeometry.GetLocalSize().X);
-	ScrollOffset.Y = FMath::Clamp(InScrollOffset.Y, 0.0f, ContentSize.Y - InGeometry.GetLocalSize().Y);
-	return ScrollOffset;
+	const FVector2f ContentSize = TextLayout->GetSize();
+	return SetUnscaledScrollOffset_Internal(FVector2f{
+		FMath::Clamp(InScrollOffset.X, 0.0f, ContentSize.X - InGeometry.GetLocalSize().X),
+		FMath::Clamp(InScrollOffset.Y, 0.0f, ContentSize.Y - InGeometry.GetLocalSize().Y)
+	});
 }
 
 UE::Slate::FDeprecateVector2DResult FSlateEditableTextLayout::GetScrollOffset() const
 {
-	return ScrollOffset;
+	return TextLayout->GetUnscaledScrollOffset();
 }
 
 
@@ -870,13 +885,14 @@ bool FSlateEditableTextLayout::HandleFocusReceived(const FFocusEvent& InFocusEve
 		SelectAllText();
 	}
 
+	// UpdateCursorHighlight always tries to scroll to the cursor, but we don't want that to happen when we
+	// gain focus since it can cause the scroll position to jump unexpectedly.
+	// Save the scroll position before the call and restore it afterwards.
+	const TOptional<SlateEditableTextTypes::FScrollInfo> OldPositionToScrollIntoView = PositionToScrollIntoView;
+
 	UpdateCursorHighlight();
 
-	// UpdateCursorHighlight always tries to scroll to the cursor, but we don't want that to happen when we 
-	// gain focus since it can cause the scroll position to jump unexpectedly
-	// If we gained focus via a mouse click that moved the cursor, then MoveCursor will already take care
-	// of making sure that gets scrolled into view
-	PositionToScrollIntoView.Reset();
+	PositionToScrollIntoView = OldPositionToScrollIntoView;
 
 	// Focus change affects volatility, so update that too
 	OwnerWidget->GetSlateWidget()->Invalidate(EInvalidateWidget::LayoutAndVolatility);
@@ -1492,7 +1508,7 @@ bool FSlateEditableTextLayout::HandleEscape()
 
 bool FSlateEditableTextLayout::HandleBackspace()
 {
-	if (OwnerWidget->IsTextReadOnly())
+	if (OwnerWidget->IsTextReadOnly() || TextLayout->IsEmpty())
 	{
 		return false;
 	}
@@ -1549,7 +1565,7 @@ bool FSlateEditableTextLayout::HandleBackspace()
 
 bool FSlateEditableTextLayout::HandleDelete()
 {
-	if (OwnerWidget->IsTextReadOnly())
+	if (OwnerWidget->IsTextReadOnly() || TextLayout->IsEmpty())
 	{
 		return false;
 	}
@@ -2384,29 +2400,31 @@ void FSlateEditableTextLayout::JumpTo(ETextLocation JumpLocation, ECursorAction 
 {
 	// Utility function to count the number of fully visible lines (vertically)
 	// We consider this to be the number of lines on the current page
-	auto CountVisibleLines = [](const TArray<FTextLayout::FLineView>& LineViews, const float VisibleHeight) -> int32
-	{
-		int32 LinesInView = 0;
-		for (const auto& LineView : LineViews)
+	auto CountVisibleLines = [this, DisplayOffset = TextLayout->GetVerticalDisplayOffset()]
+		(const TArray<FTextLayout::FLineView>& LineViews, const float VisibleHeight) -> int32
 		{
-			// The line view is scrolled such that lines above the top of the text area have negative offsets
-			if (LineView.Offset.Y >= 0.0f)
+			int32 LinesInView = 0;
+			for (const auto& LineView : LineViews)
 			{
-				const float EndOffsetY = LineView.Offset.Y + LineView.Size.Y;
-				if (EndOffsetY <= VisibleHeight)
+				// The line view is scrolled such that lines above the top of the text area have negative display offsets
+				const float LineDisplayOffsetY = LineView.OffsetY + DisplayOffset;
+				if (LineDisplayOffsetY >= 0.0f)
 				{
-					// Line is completely in view
-					++LinesInView;
-				}
-				else
-				{
-					// Line extends beyond the bottom of the text area - we've finished finding visible lines
-					break;
+					const float EndOffsetY = LineDisplayOffsetY + LineView.Size.Y;
+					if (EndOffsetY <= VisibleHeight)
+					{
+						// Line is completely in view
+						++LinesInView;
+					}
+					else
+					{
+						// Line extends beyond the bottom of the text area - we've finished finding visible lines
+						break;
+					}
 				}
 			}
-		}
-		return LinesInView;
-	};
+			return LinesInView;
+		};
 
 	switch (JumpLocation)
 	{
@@ -2414,7 +2432,7 @@ void FSlateEditableTextLayout::JumpTo(ETextLocation JumpLocation, ECursorAction 
 		{
 			const FTextLocation CursorInteractionPosition = CursorInfo.GetCursorInteractionLocation();
 			const TArray< FTextLayout::FLineView >& LineViews = TextLayout->GetLineViews();
-			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
+			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
 
 			if (LineViews.IsValidIndex(CurrentLineViewIndex))
 			{
@@ -2471,7 +2489,7 @@ void FSlateEditableTextLayout::JumpTo(ETextLocation JumpLocation, ECursorAction 
 		{
 			const FTextLocation CursorInteractionPosition = CursorInfo.GetCursorInteractionLocation();
 			const TArray< FTextLayout::FLineView >& LineViews = TextLayout->GetLineViews();
-			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
+			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
 
 			if (LineViews.IsValidIndex(CurrentLineViewIndex))
 			{
@@ -2534,11 +2552,12 @@ void FSlateEditableTextLayout::JumpTo(ETextLocation JumpLocation, ECursorAction 
 		{
 			const FTextLocation CursorInteractionPosition = CursorInfo.GetCursorInteractionLocation();
 			const TArray< FTextLayout::FLineView >& LineViews = TextLayout->GetLineViews();
-			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
+			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
 
 			if (LineViews.IsValidIndex(CurrentLineViewIndex))
 			{
 				const FTextLayout::FLineView& CurrentLineView = LineViews[CurrentLineViewIndex];
+				const double CurrentLineViewOffsetY = CurrentLineView.OffsetY; // The following calls might change the array, save the offset now
 
 				const FTextLocation OldCursorPosition = CursorInteractionPosition;
 
@@ -2573,12 +2592,14 @@ void FSlateEditableTextLayout::JumpTo(ETextLocation JumpLocation, ECursorAction 
 
 				// We need to scroll by the delta vertical offset value of the old line and the new line
 				// This will (try to) keep the cursor in the same relative location after the page jump
-				const int32 NewLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, CursorInfo.GetCursorInteractionLocation(), CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
+				const int32 NewLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(CursorInfo.GetCursorInteractionLocation(), CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
 				if (LineViews.IsValidIndex(NewLineViewIndex))
 				{
 					const FTextLayout::FLineView& NewLineView = LineViews[NewLineViewIndex];
-					const float DeltaScrollY = (NewLineView.Offset.Y - CurrentLineView.Offset.Y) / TextLayout->GetScale();
-					ScrollOffset.Y = FMath::Max(0.0f, ScrollOffset.Y + DeltaScrollY);
+					const float DeltaScrollY = (NewLineView.OffsetY - CurrentLineViewOffsetY) / TextLayout->GetScale();
+					FVector2f UnscaledScrollOffset = TextLayout->GetUnscaledScrollOffset();
+					UnscaledScrollOffset.Y = FMath::Max(0.0f, UnscaledScrollOffset.Y + DeltaScrollY);
+					SetUnscaledScrollOffset_Internal(UnscaledScrollOffset);
 
 					// Disable the normal cursor scrolling that UpdateCursorHighlight triggers
 					PositionToScrollIntoView.Reset();
@@ -2591,11 +2612,12 @@ void FSlateEditableTextLayout::JumpTo(ETextLocation JumpLocation, ECursorAction 
 		{
 			const FTextLocation CursorInteractionPosition = CursorInfo.GetCursorInteractionLocation();
 			const TArray< FTextLayout::FLineView >& LineViews = TextLayout->GetLineViews();
-			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
+			const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(CursorInteractionPosition, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
 
 			if (LineViews.IsValidIndex(CurrentLineViewIndex))
 			{
 				const FTextLayout::FLineView& CurrentLineView = LineViews[CurrentLineViewIndex];
+				const double CurrentLineViewOffsetY = CurrentLineView.OffsetY; // The following calls might change the array, save the offset now
 
 				const FTextLocation OldCursorPosition = CursorInteractionPosition;
 
@@ -2630,12 +2652,14 @@ void FSlateEditableTextLayout::JumpTo(ETextLocation JumpLocation, ECursorAction 
 
 				// We need to scroll by the delta vertical offset value of the old line and the new line
 				// This will (try to) keep the cursor in the same relative location after the page jump
-				const int32 NewLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, CursorInfo.GetCursorInteractionLocation(), CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
+				const int32 NewLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(CursorInfo.GetCursorInteractionLocation(), CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
 				if (LineViews.IsValidIndex(NewLineViewIndex))
 				{
 					const FTextLayout::FLineView& NewLineView = LineViews[NewLineViewIndex];
-					const float DeltaScrollY = (NewLineView.Offset.Y - CurrentLineView.Offset.Y) / TextLayout->GetScale();
-					ScrollOffset.Y = FMath::Min(TextLayout->GetSize().Y - CachedSize.Y, ScrollOffset.Y + DeltaScrollY);
+					const float DeltaScrollY = (NewLineView.OffsetY - CurrentLineViewOffsetY) / TextLayout->GetScale();
+					FVector2f UnscaledScrollOffset = TextLayout->GetUnscaledScrollOffset();
+					UnscaledScrollOffset.Y = FMath::Min(TextLayout->GetSize().Y - CachedSize.Y, UnscaledScrollOffset.Y + DeltaScrollY);
+					SetUnscaledScrollOffset_Internal(UnscaledScrollOffset);
 
 					// Disable the normal cursor scrolling that UpdateCursorHighlight triggers
 					PositionToScrollIntoView.Reset();
@@ -3031,6 +3055,11 @@ FTextLocation FSlateEditableTextLayout::GetCursorLocation() const
 
 FTextLocation FSlateEditableTextLayout::TranslatedLocation(const FTextLocation& Location, int8 Direction) const
 {
+	if (TextLayout->IsEmpty())
+	{
+		return Location;
+	}
+
 	check(Direction != 0);
 
 	const TArray< FTextLayout::FLineModel >& Lines = TextLayout->GetLineModels();
@@ -3069,19 +3098,49 @@ FTextLocation FSlateEditableTextLayout::TranslatedLocation(const FTextLocation& 
 
 void FSlateEditableTextLayout::TranslateLocationVertical(const FTextLocation& Location, int32 NumLinesToMove, float GeometryScale, FTextLocation& OutCursorPosition, TOptional<SlateEditableTextTypes::ECursorAlignment>& OutCursorAlignment) const
 {
-	const TArray< FTextLayout::FLineView >& LineViews = TextLayout->GetLineViews();
-	const int32 NumberOfLineViews = LineViews.Num();
+	if (TextLayout->IsEmpty())
+	{
+		return;
+	}
 
-	const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, Location, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
-	ensure(CurrentLineViewIndex != INDEX_NONE);
+	const TArray< FTextLayout::FLineView >& LineViews = TextLayout->GetLineViews();
+
+	const int32 CurrentLineViewIndex = TextLayout->GetLineViewIndexForTextLocation(Location, CursorInfo.GetCursorAlignment() == SlateEditableTextTypes::ECursorAlignment::Right);
+	if (!ensure(LineViews.IsValidIndex(CurrentLineViewIndex)))
+	{
+		return;
+	}
 	const FTextLayout::FLineView& CurrentLineView = LineViews[CurrentLineViewIndex];
 
-	const int32 NewLineViewIndex = FMath::Clamp(CurrentLineViewIndex + NumLinesToMove, 0, NumberOfLineViews - 1);
+	int32 NewLineViewIndex = CurrentLineViewIndex;
+	if (NumLinesToMove != 0)
+	{
+		const bool bIterateForward = NumLinesToMove > 0;
+		NumLinesToMove = FMath::Abs(NumLinesToMove);
+
+		using FLineViewIterator = FTextLayout::FLineViewIterator;
+		// PreserveStartingLinePosition keeps the current line at the same screen position if lazy-generated
+		// lines above turn out to differ in height from the estimate.
+		FLineViewIterator ViewIt = FLineViewIterator::FromLineViewIndex(*TextLayout, CurrentLineViewIndex, FLineViewIterator::EFlags::PreserveStartingLinePosition);
+		for (; ViewIt; (bIterateForward ? ++ViewIt : --ViewIt))
+		{
+			NewLineViewIndex = ViewIt.GetLineViewIndex();
+			// We check at the start because the iterator will yield the CurrentLineViewIndex as the first line,
+			// and we also want to be sure all required lines are generated
+			if (NumLinesToMove == 0)
+			{
+				break;
+			}
+			--NumLinesToMove;
+		}
+	}
+
+	NewLineViewIndex = FMath::Clamp(NewLineViewIndex, 0, LineViews.Num() - 1);
 	const FTextLayout::FLineView& NewLineView = LineViews[NewLineViewIndex];
 
 	// Our horizontal position is the clamped version of whatever the user explicitly set with horizontal movement.
 	ETextHitPoint HitPoint = ETextHitPoint::WithinText;
-	OutCursorPosition = TextLayout->GetTextLocationAt(NewLineView, FVector2D(PreferredCursorScreenOffsetInLine, NewLineView.Offset.Y) * GeometryScale, &HitPoint);
+	OutCursorPosition = TextLayout->GetTextLocationAt(NewLineView, FVector2D(PreferredCursorScreenOffsetInLine, NewLineView.OffsetY + TextLayout->GetVerticalDisplayOffset()) * GeometryScale, &HitPoint);
 
 	// PreferredCursorScreenOffsetInLine can cause the cursor to move to the right hand gutter, and it needs to be placed there
 	// rather than at the start of the next line (which is tricky since they have the same index according to GetTextLocationAt!).
@@ -3136,7 +3195,7 @@ bool FSlateEditableTextLayout::IsAtBeginningOfLine(const FTextLocation& Location
 bool FSlateEditableTextLayout::IsAtEndOfLine(const FTextLocation& Location) const
 {
 	const TArray< FTextLayout::FLineModel >& Lines = TextLayout->GetLineModels();
-	return Lines[Location.GetLineIndex()].Text->Len() == Location.GetOffset();
+	return TextLayout->IsEmpty() || Lines[Location.GetLineIndex()].Text->Len() == Location.GetOffset();
 }
 
 bool FSlateEditableTextLayout::IsAtWordStart(const FTextLocation& Location) const
@@ -3527,6 +3586,7 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 	// We also hide the scrollbars for non-multi-line text widgets
 	const EVisibility ScrollBarVisibilityOverride = ((AutoWrapText.Get() && CachedSize.IsZero()) || !OwnerWidget->IsMultiLineTextEdit()) ? EVisibility::Collapsed : EVisibility::Visible;
 
+	FVector2f UnscaledScrollOffset = TextLayout->GetUnscaledScrollOffset();
 	// Try and make sure that the line containing the cursor is in view
 	// Prevent scrolling if Virtual Keyboard changed text this tick to prevent using stale AllottedGeometry. Scroll will be applied properly on the next tick.
 	if (PositionToScrollIntoView.IsSet() && !bTextChangedByVKThisTick)
@@ -3534,31 +3594,35 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 		const SlateEditableTextTypes::FScrollInfo& ScrollInfo = PositionToScrollIntoView.GetValue();
 
 		const TArray<FTextLayout::FLineView>& LineViews = TextLayout->GetLineViews();
-		const int32 LineViewIndex = TextLayout->GetLineViewIndexForTextLocation(LineViews, ScrollInfo.Position, ScrollInfo.Alignment == SlateEditableTextTypes::ECursorAlignment::Right);
+		const int32 LineViewIndex = TextLayout->GetLineViewIndexForTextLocation(ScrollInfo.Position, ScrollInfo.Alignment == SlateEditableTextTypes::ECursorAlignment::Right);
 		if (LineViews.IsValidIndex(LineViewIndex))
 		{
 			const FTextLayout::FLineView& LineView = LineViews[LineViewIndex];
-			const FSlateRect LocalLineViewRect(LineView.Offset / TextLayout->GetScale(), (LineView.Offset + LineView.Size) / TextLayout->GetScale());
+			// Only the vertical bounds are used for scroll-into-view; horizontal scroll is handled separately via the cursor rect.
+			const float LineDisplayOffsetY = LineView.OffsetY + TextLayout->GetVerticalDisplayOffset();
+			const float LocalLineTopY    = LineDisplayOffsetY / TextLayout->GetScale();
+			const float LocalLineBottomY = (LineDisplayOffsetY + LineView.Size.Y) / TextLayout->GetScale();
+			const FSlateRect LocalLineViewRect(FVector2D(0.f, LocalLineTopY), FVector2D(0.f, LocalLineBottomY));
 
 			const FVector2D LocalCursorLocation = TextLayout->GetLocationAt(ScrollInfo.Position, ScrollInfo.Alignment == SlateEditableTextTypes::ECursorAlignment::Right) / TextLayout->GetScale();
 			const FSlateRect LocalCursorRect(LocalCursorLocation, FVector2f(LocalCursorLocation.X + CaretWidth, LocalCursorLocation.Y + FontMaxCharHeight));
 
 			if (LocalCursorRect.Left < 0.0f)
 			{
-				ScrollOffset.X += LocalCursorRect.Left;
+				UnscaledScrollOffset.X += LocalCursorRect.Left;
 			}
 			else if (LocalCursorRect.Right > AllottedGeometry.GetLocalSize().X)
 			{
-				ScrollOffset.X += (LocalCursorRect.Right - AllottedGeometry.GetLocalSize().X);
+				UnscaledScrollOffset.X += (LocalCursorRect.Right - AllottedGeometry.GetLocalSize().X);
 			}
 
 			if (LocalLineViewRect.Top < 0.0f)
 			{
-				ScrollOffset.Y += LocalLineViewRect.Top;
+				UnscaledScrollOffset.Y += LocalLineViewRect.Top;
 			}
 			else if (LocalLineViewRect.Bottom > AllottedGeometry.GetLocalSize().Y)
 			{
-				ScrollOffset.Y += (LocalLineViewRect.Bottom - AllottedGeometry.GetLocalSize().Y);
+				UnscaledScrollOffset.Y += (LocalLineViewRect.Bottom - AllottedGeometry.GetLocalSize().Y);
 			}
 		}
 
@@ -3567,32 +3631,90 @@ void FSlateEditableTextLayout::Tick(const FGeometry& AllottedGeometry, const dou
 
 	{
 		// The caret width is included in the margin
-		const float ContentSize = TextLayout->GetSize().X;
-		const float VisibleSize = AllottedGeometry.GetLocalSize().X;
+		const FVector2f ContentSize = TextLayout->GetSize();
+		const FVector2f VisibleSize = AllottedGeometry.GetLocalSize();
 
 		// If this text box has no size, do not compute a view fraction because it will be wrong and causes pop in when the size is available
-		const float ViewFraction = (VisibleSize > 0.0f && ContentSize > 0.0f) ? VisibleSize / ContentSize : 1;
-		const float ViewOffset = (ContentSize > 0.0f && ViewFraction < 1.0f) ? FMath::Clamp<float>(ScrollOffset.X / ContentSize, 0.0f, 1.0f - ViewFraction) : 0.0f;
+		const FVector2f ViewFraction {
+			(VisibleSize.X > 0.0f && ContentSize.X > 0.0f) ? VisibleSize.X / ContentSize.X : 1,
+			(VisibleSize.Y > 0.0f && ContentSize.Y > 0.0f) ? VisibleSize.Y / ContentSize.Y : 1
+		};
+		const FVector2f ViewOffset {
+			(ContentSize.X > 0.0f && ViewFraction.X < 1.0f) ? FMath::Clamp<float>(UnscaledScrollOffset.X / ContentSize.X, 0.0f, 1.0f - ViewFraction.X) : 0.0f,
+			(ContentSize.Y > 0.0f && ViewFraction.Y < 1.0f) ? FMath::Clamp<float>(UnscaledScrollOffset.Y / ContentSize.Y, 0.0f, 1.0f - ViewFraction.Y) : 0.0f
+		};
 
 		// Update the scrollbar with the clamped version of the offset
-		ScrollOffset.X = ViewOffset * ContentSize;
-		ScrollOffset.X = OwnerWidget->UpdateAndClampHorizontalScrollBar(ViewOffset, ViewFraction, ScrollBarVisibilityOverride);
+		UnscaledScrollOffset = ViewOffset * ContentSize;
+		TextLayout->SetUnscaledScrollOffset(UnscaledScrollOffset);
+		UnscaledScrollOffset.X = OwnerWidget->UpdateAndClampHorizontalScrollBar(ViewOffset.X, ViewFraction.X, ScrollBarVisibilityOverride);
+		UnscaledScrollOffset.Y = OwnerWidget->UpdateAndClampVerticalScrollBar(ViewOffset.Y, ViewFraction.Y, ScrollBarVisibilityOverride);
 	}
 
+	TextLayout->SetVisibleSize(AllottedGeometry.Size);
+	TextLayout->SetUnscaledScrollOffset(UnscaledScrollOffset);
+	TextLayout->UpdateIfNeeded();
+
+	// For right- and center-justified text, the scroll offset must follow changes in draw width and view width.
+	// Otherwise the justified edge would drift as the user types or resizes the widget.
+	const ETextJustify::Type VisualJustification = TextLayout->GetVisualJustification();
+	if (VisualJustification != PreviousJustifyMode)
 	{
-		const float ContentSize = TextLayout->GetSize().Y;
-		const float VisibleSize = AllottedGeometry.GetLocalSize().Y;
-
-		// If this text box has no size, do not compute a view fraction because it will be wrong and causes pop in when the size is available
-		const float ViewFraction = (VisibleSize > 0.0f && ContentSize > 0.0f) ? VisibleSize / ContentSize : 1;
-		const float ViewOffset = (ContentSize > 0.0f && ViewFraction < 1.0f) ? FMath::Clamp<float>(ScrollOffset.Y / ContentSize, 0.0f, 1.0f - ViewFraction) : 0.0f;
-
-		// Update the scrollbar with the clamped version of the offset
-		ScrollOffset.Y = ViewOffset * ContentSize;
-		ScrollOffset.Y = OwnerWidget->UpdateAndClampVerticalScrollBar(ViewOffset, ViewFraction, ScrollBarVisibilityOverride);
+		// Justification changed: reset the previous-tick widths so the next tick recomputes from the new layout.
+		PreviousJustifyDrawWidth = 0.f;
+		PreviousJustifyViewWidth = 0.f;
+		PreviousJustifyMode = VisualJustification;
 	}
 
-	TextLayout->SetVisibleRegion(AllottedGeometry.Size, FVector2D(ScrollOffset) * TextLayout->GetScale());
+	const float NewDrawWidth = TextLayout->GetSize().X;
+	const float NewViewWidth = AllottedGeometry.GetLocalSize().X;
+
+	// Factor is the share of the width change that must move into the scroll offset.
+	// Right-justified text holds its right edge fixed (Factor = 1).
+	// Centered text holds the midpoint fixed (Factor = 0.5).
+	// Left-justified text needs no adjustment (Factor = 0).
+	float Factor = 0.f;
+	switch (VisualJustification)
+	{
+	case ETextJustify::Right:
+	case ETextJustify::InvariantRight:
+		Factor = 1.0f;
+		break;
+	case ETextJustify::Center:
+		Factor = 0.5f;
+		break;
+	default:
+		break;
+	}
+
+	const float MaxScroll = FMath::Max(0.f, NewDrawWidth - NewViewWidth);
+
+	if (Factor > 0.f)
+	{
+		// Move the scroll offset by Factor times the change in the gap between draw width and view width.
+		// When draw width grows (the user typed a character), the offset increases so the justified edge stays in view.
+		// When view width grows (the widget was resized wider), the offset decreases because more content now fits.
+		const float DrawWidthDelta = NewDrawWidth - PreviousJustifyDrawWidth;
+		const float ViewWidthDelta = NewViewWidth - PreviousJustifyViewWidth;
+		if (!FMath::IsNearlyZero(DrawWidthDelta) || !FMath::IsNearlyZero(ViewWidthDelta) || UnscaledScrollOffset.X > MaxScroll)
+		{
+			UnscaledScrollOffset.X = FMath::Clamp(
+				UnscaledScrollOffset.X + Factor * (DrawWidthDelta - ViewWidthDelta),
+				0.f, MaxScroll);
+			TextLayout->SetUnscaledScrollOffset(UnscaledScrollOffset);
+			TextLayout->UpdateIfNeeded(); // cheap: only BlockPositions dirty
+		}
+	}
+	else if (UnscaledScrollOffset.X > MaxScroll)
+	{
+		// Content shrank to fit the view; clear the residual scroll offset
+		UnscaledScrollOffset.X = MaxScroll; // MaxScroll is 0 when content fits
+		TextLayout->SetUnscaledScrollOffset(UnscaledScrollOffset);
+		TextLayout->UpdateIfNeeded();
+	}
+
+	PreviousJustifyDrawWidth = NewDrawWidth;
+	PreviousJustifyViewWidth = NewViewWidth;
 }
 
 int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -3605,7 +3727,7 @@ int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry&
 	// If CacheSize is set for the first time, we relayout to avoid a one frame jump for non left justifications.
 	if (PreviousCachedSize == FVector2f::Zero())
 	{
-		TextLayout->SetVisibleRegion(FVector2D(CachedSize), FVector2D(ScrollOffset) * TextLayout->GetScale());
+		TextLayout->SetVisibleSize(CachedSize);
 		TextLayout->UpdateIfNeeded();
 	}
 
@@ -3668,7 +3790,7 @@ void FSlateEditableTextLayout::CacheDesiredSize(float LayoutScaleMultiplier)
 	TextLayout->SetLineHeightPercentage(LineHeightPercentage.Get());
 	TextLayout->SetApplyLineHeightToBottomLine(ApplyLineHeightToBottomLine.Get());
 	TextLayout->SetJustification(Justification.Get());
-	TextLayout->SetVisibleRegion(FVector2D(CachedSize), FVector2D(ScrollOffset) * TextLayout->GetScale());
+	TextLayout->SetVisibleSize(CachedSize);
 	TextLayout->UpdateIfNeeded();
 }
 
@@ -4133,7 +4255,7 @@ bool FSlateEditableTextLayout::FTextInputMethodContext::GetTextBounds(const uint
 	const FVector2D EndPosition = OwnerLayout->TextLayout->GetLocationAt(EndLocation, false);
 
 	const TArray< FTextLayout::FLineView >& LineViews = OwnerLayout->TextLayout->GetLineViews();
-	int32 LineViewIndex = OwnerLayout->TextLayout->GetLineViewIndexForTextLocation(LineViews, BeginLocation, false);
+	int32 LineViewIndex = OwnerLayout->TextLayout->GetLineViewIndexForTextLocation(BeginLocation, false);
 	double BeginLineHeight{};
 	if (LineViewIndex != INDEX_NONE)
 	{

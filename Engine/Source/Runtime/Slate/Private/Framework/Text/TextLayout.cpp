@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Text/TextLayout.h"
+#include "Algo/Accumulate.h"
 #include "Fonts/FontCache.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Application/SlateApplication.h"
@@ -32,6 +33,402 @@ ETextFlowDirection GetDefaultTextFlowDirection()
 		return static_cast<ETextFlowDirection>(DefaultTextFlowDirectionAsInt);
 	}
 	return ETextFlowDirection::Auto;
+}
+
+
+FTextLayout::FLineViewIterator::FLineViewIterator(FTextLayout& InTextLayout, int32 InLineModelIndex, int32 InLineViewIndex, bool bGenerateFromStart, EFlags InOptions)
+	: TextLayout(InTextLayout)
+	, LineViewIndex(InLineViewIndex)
+	, Options(InOptions)
+{
+	if (LineViewIndex != INDEX_NONE && InLineModelIndex != INDEX_NONE)
+	{
+		// If both a LineModelIndex and a LineViewIndex were provided, we expect them to exist and match
+		if (!TextLayout.LineModels.IsEmpty())
+		{
+			check(TextLayout.LineViews.IsValidIndex(LineViewIndex));
+			check(TextLayout.LineModels.IsValidIndex(InLineModelIndex));
+			check(TextLayout.LineViews[LineViewIndex].ModelIndex == InLineModelIndex);
+			check(!(TextLayout.LineModels[InLineModelIndex].DirtyFlags & ELineModelDirtyState::LineView));
+		}
+	}
+	else if (TextLayout.LineModels.IsValidIndex(InLineModelIndex))
+	{
+		const bool bDeferVerticalLineShift = EnumHasAnyFlags(InOptions, EFlags::DeferVerticalLineShift);
+		if (bDeferVerticalLineShift)
+		{
+			// Generate views without shifting following lines; the destructor will fix positions via FixLinesForwardFromIndex.
+			const FInt32Range CreatedViewIndices = TextLayout.CreateLineViewForLineModel(InLineModelIndex, INDEX_NONE, false /* bShiftFollowingLines */);
+			LineViewIndex = CreatedViewIndices.IsEmpty()
+				? TextLayout.GetFirstLineViewIndexForLineModel(InLineModelIndex)
+				: CreatedViewIndices.GetLowerBoundValue();
+			if (!CreatedViewIndices.IsEmpty())
+			{
+				bNeedDeferredForwardAdjustment = true;
+			}
+		}
+		else
+		{
+			// If we were only given a LineModelIndex, ensure the LineView is generated and get the matching LineViewIndex
+			LineViewIndex = TextLayout.EnsureLineViewIsCreatedForLineModel(InLineModelIndex, INDEX_NONE);
+		}
+		check(TextLayout.LineViews.IsValidIndex(LineViewIndex));
+
+		if (!bGenerateFromStart)
+		{
+			// If we were given a model index and we want to iterate backward, we need to start from the last LineView of this LineModel
+			while (TextLayout.LineViews.IsValidIndex(LineViewIndex+1) && TextLayout.LineViews[LineViewIndex+1].ModelIndex == InLineModelIndex)
+			{
+				++LineViewIndex;
+			}
+		}
+	}
+	StartingLineViewIndex = TextLayout.LineViews.IsValidIndex(LineViewIndex) ? LineViewIndex : INDEX_NONE;
+	BiggestLineViewIndex = StartingLineViewIndex;
+	SmallestLineViewIndex = StartingLineViewIndex;
+#if WITH_SLATE_DEBUGGING
+	ensure(TextLayout.ValidateLineLayout(SmallestLineViewIndex, BiggestLineViewIndex));
+#endif
+}
+
+FTextLayout::FLineViewIterator::~FLineViewIterator()
+{
+	if (!EnumHasAnyFlags(Options, EFlags::DeferVerticalLineShift))
+	{
+		return;
+	}
+
+	auto FixLinesBackwardFromIndex = [this](int32 FromLineViewIndex)
+	{
+		check(TextLayout.LineViews.IsValidIndex(FromLineViewIndex));
+		const int32 StartModelIndex = TextLayout.LineViews[FromLineViewIndex].ModelIndex;
+
+		// Pass 1: fix EstimatedVerticalOffset for all LineModels before the starting model.
+		// Each model's EstimatedVerticalOffset is derived from the next model's EstimatedVerticalOffset
+		// minus the current model's full height. This propagates correctly through gaps (ungenerated
+		// models) since their estimated heights are used, keeping the invisible space reserved for them.
+		// This must run before the view position pass so anchoring uses correct offsets.
+		for (int32 ModelIndex = StartModelIndex - 1; ModelIndex >= 0; ModelIndex--)
+		{
+			TextLayout.LineModels[ModelIndex].EstimatedVerticalOffset =
+				TextLayout.LineModels[ModelIndex + 1].EstimatedVerticalOffset - TextLayout.LineModels[ModelIndex].GetEstimatedFullHeight();
+		}
+
+		// Pass 2: fix OffsetY and block positions for all existing LineViews before Start.
+		// At model boundaries, i is the last (highest OffsetY) view of its model in the array.
+		// It anchors to the model's estimated bottom minus its own height, so its bottom aligns
+		// exactly with the model's GetEstimatedBottomOffset(). This creates invisible gaps for any
+		// ungenerated model between it and the next model's views.
+		// Within a model, preceding views chain backward from the next view's top.
+		for (int32 i = FromLineViewIndex - 1; i >= 0; i--)
+		{
+			const float OldOffsetY = TextLayout.LineViews[i].OffsetY;
+			if (TextLayout.LineViews[i].ModelIndex != TextLayout.LineViews[i + 1].ModelIndex)
+			{
+				TextLayout.LineViews[i].OffsetY = TextLayout.LineModels[TextLayout.LineViews[i].ModelIndex].GetEstimatedBottomOffset() - TextLayout.LineViews[i].Size.Y;
+			}
+			else
+			{
+				TextLayout.LineViews[i].OffsetY = TextLayout.LineViews[i + 1].OffsetY - TextLayout.LineViews[i].Size.Y;
+			}
+			const float PositionDelta = TextLayout.LineViews[i].OffsetY - OldOffsetY;
+			for (const TSharedRef<ILayoutBlock>& Block : TextLayout.LineViews[i].Blocks)
+			{
+				Block->SetLocation(Block->GetLocation() + FVector2f(0.0f, PositionDelta));
+			}
+		}
+	};
+	auto FixLinesForwardFromIndex = [this](int32 FromLineViewIndex)
+	{
+		check(TextLayout.LineViews.IsValidIndex(FromLineViewIndex));
+		const int32 StartModelIndex = TextLayout.LineViews[FromLineViewIndex].ModelIndex;
+
+		// Pass 1: fix EstimatedVerticalOffset for all LineModels after the starting model.
+		// Each model's EstimatedVerticalOffset is derived from the previous model's actual bottom,
+		// regardless of whether the model has views. This propagates correctly through gaps
+		// (ungenerated models) since their estimated heights keep the invisible space reserved for them.
+		// This must run before the view position pass so anchoring uses correct offsets.
+		for (int32 ModelIndex = StartModelIndex + 1; ModelIndex < TextLayout.LineModels.Num(); ModelIndex++)
+		{
+			TextLayout.LineModels[ModelIndex].EstimatedVerticalOffset = TextLayout.LineModels[ModelIndex - 1].GetEstimatedBottomOffset();
+		}
+
+		// Pass 2: fix OffsetY and block positions for all existing LineViews from Start+1 onwards.
+		// At model boundaries, the first view of each model anchors to its EstimatedVerticalOffset
+		// (set in Pass 1), creating invisible gaps for any ungenerated model in between.
+		// Within a model, subsequent views chain from the previous view's bottom.
+		for (int32 i = FromLineViewIndex + 1; i < TextLayout.LineViews.Num(); i++)
+		{
+			const float OldOffsetY = TextLayout.LineViews[i].OffsetY;
+			if (TextLayout.LineViews[i].ModelIndex != TextLayout.LineViews[i - 1].ModelIndex)
+			{
+				TextLayout.LineViews[i].OffsetY = TextLayout.LineModels[TextLayout.LineViews[i].ModelIndex].EstimatedVerticalOffset;
+			}
+			else
+			{
+				TextLayout.LineViews[i].OffsetY = TextLayout.LineViews[i - 1].GetBottomOffset();
+			}
+			const float PositionDelta = TextLayout.LineViews[i].OffsetY - OldOffsetY;
+			for (const TSharedRef<ILayoutBlock>& Block : TextLayout.LineViews[i].Blocks)
+			{
+				Block->SetLocation(Block->GetLocation() + FVector2f(0.0f, PositionDelta));
+			}
+		}
+	};
+
+	// With PreserveStartingLinePosition, backward generation may have shifted the scroll offset to keep
+	// the starting line on screen, so both preceding and following models need their positions fixed
+	// from the anchor point (SmallestLineViewIndex). Without it, preceding content is not anchored and
+	// only a forward pass from the smallest generated view is needed.
+	if (EnumHasAnyFlags(Options, EFlags::PreserveStartingLinePosition))
+	{
+		if (bNeedDeferredBackwardAdjustment)
+		{
+			FixLinesBackwardFromIndex(SmallestLineViewIndex);
+			FixLinesForwardFromIndex(SmallestLineViewIndex);
+		}
+		else if (bNeedDeferredForwardAdjustment)
+		{
+			FixLinesForwardFromIndex(BiggestLineViewIndex);
+		}
+	}
+	else
+	{
+		if (bNeedDeferredBackwardAdjustment)
+		{
+			FixLinesForwardFromIndex(SmallestLineViewIndex);
+		}
+		else if (bNeedDeferredForwardAdjustment)
+		{
+			FixLinesForwardFromIndex(BiggestLineViewIndex);
+		}
+	}
+
+	TextLayout.UpdateTextLayoutHeight();
+#if WITH_SLATE_DEBUGGING
+	ensure(TextLayout.ValidateLineLayout());
+#endif
+}
+
+FTextLayout::FLineViewIterator& FTextLayout::FLineViewIterator::operator++()
+{
+	const int32 PreviousModelIndex = TextLayout.LineViews.IsValidIndex(LineViewIndex) ? TextLayout.LineViews[LineViewIndex].ModelIndex : INDEX_NONE;
+	const int32 CurrentModelIndex = PreviousModelIndex + 1;
+	++LineViewIndex;
+
+	const bool bDeferVerticalLineShift = EnumHasAnyFlags(Options, EFlags::DeferVerticalLineShift);
+
+	int32 LineViewInsertionIndex = TextLayout.LineViews.Num(); // Generate at the end by default
+	if (TextLayout.LineViews.IsValidIndex(LineViewIndex))
+	{
+		const FLineView& LineView = TextLayout.LineViews[LineViewIndex];
+		// Three cases where no generation is needed:
+		//   PreviousModelIndex == INDEX_NONE  - we were already past the end
+		//   ModelIndex == PreviousModelIndex  - this is a wrapped view of the same model
+		//   ModelIndex == CurrentModelIndex   - the next model's view already exists
+		if (PreviousModelIndex == INDEX_NONE || LineView.ModelIndex == PreviousModelIndex || LineView.ModelIndex == CurrentModelIndex)
+		{
+			if (bDeferVerticalLineShift)
+			{
+				// Even in deferred mode the current line must be placed at the correct position immediately
+				const float OldOffsetY = TextLayout.LineViews[LineViewIndex].OffsetY;
+				float NewOffsetY = OldOffsetY;
+				if (LineView.ModelIndex == CurrentModelIndex && TextLayout.LineModels.IsValidIndex(PreviousModelIndex))
+				{
+					// First view of the next model: anchor it to the model's EstimatedVerticalOffset.
+					TextLayout.LineModels[CurrentModelIndex].EstimatedVerticalOffset = TextLayout.LineModels[PreviousModelIndex].GetEstimatedBottomOffset();
+					NewOffsetY = TextLayout.LineModels[CurrentModelIndex].EstimatedVerticalOffset;
+				}
+				else if (TextLayout.LineViews.IsValidIndex(LineViewIndex - 1))
+				{
+					// Within the same model: chain from the previous view's bottom.
+					NewOffsetY = TextLayout.LineViews[LineViewIndex - 1].GetBottomOffset();
+				}
+				TextLayout.LineViews[LineViewIndex].OffsetY = NewOffsetY;
+				const float Delta = NewOffsetY - OldOffsetY;
+				for (const TSharedRef<ILayoutBlock>& Block : TextLayout.LineViews[LineViewIndex].Blocks)
+				{
+					Block->SetLocation(Block->GetLocation() + FVector2f(0.0f, Delta));
+				}
+			}
+			BiggestLineViewIndex = FMath::Max(BiggestLineViewIndex, LineViewIndex);
+#if WITH_SLATE_DEBUGGING
+			if (!bDeferVerticalLineShift)
+			{
+				ensure(TextLayout.ValidateLineLayout(SmallestLineViewIndex, BiggestLineViewIndex));
+			}
+#endif
+			// if the Line View is for the same model or the previous model, nothing to do
+			return *this;
+		}
+		// The next LineModel exists but has no views; generate them now
+		LineViewInsertionIndex = LineViewIndex;
+	}
+	if (!TextLayout.LineModels.IsValidIndex(CurrentModelIndex)) // CurrentModelIndex is past the last model, nothing to generate
+	{
+		return *this;
+	}
+
+	// This LineModel has no views yet; generate them
+	check(TextLayout.LineModels[CurrentModelIndex].DirtyFlags & ELineModelDirtyState::LineView);
+
+	if (bDeferVerticalLineShift)
+	{
+		// Pre-set this model's vertical offset from the previous model's actual bottom
+		if (TextLayout.LineModels.IsValidIndex(PreviousModelIndex))
+		{
+			TextLayout.LineModels[CurrentModelIndex].EstimatedVerticalOffset = TextLayout.LineModels[PreviousModelIndex].GetEstimatedBottomOffset();
+		}
+		bNeedDeferredForwardAdjustment = true; // Destructor will call FixLinesForwardFromIndex to propagate offsets
+	}
+	const FInt32Range CreatedViewIndices = TextLayout.CreateLineViewForLineModel(CurrentModelIndex, LineViewInsertionIndex, !bDeferVerticalLineShift /*bShiftFollowingLines*/);
+	check(!CreatedViewIndices.IsEmpty());
+	LineViewIndex = CreatedViewIndices.GetLowerBoundValue();
+	BiggestLineViewIndex = CreatedViewIndices.GetUpperBoundValue();
+
+#if WITH_SLATE_DEBUGGING
+	if (!bDeferVerticalLineShift)
+	{
+		ensure(TextLayout.ValidateLineLayout(SmallestLineViewIndex, BiggestLineViewIndex));
+	}
+	else
+	{
+		// In deferred mode the preceding models' EstimatedVerticalOffsets are not yet adjusted.
+		// The destructor will fix them via FixLinesForwardFromIndex; only validate the newly created views.
+		ensure(TextLayout.ValidateLineLayout(CreatedViewIndices.GetLowerBoundValue(), CreatedViewIndices.GetUpperBoundValue()));
+	}
+#endif
+	return *this;
+}
+
+FTextLayout::FLineViewIterator& FTextLayout::FLineViewIterator::operator--()
+{
+	const int32 PreviousModelIndex = TextLayout.LineViews.IsValidIndex(LineViewIndex) ? TextLayout.LineViews[LineViewIndex].ModelIndex : INDEX_NONE;
+	const int32 CurrentModelIndex = PreviousModelIndex - 1;
+	--LineViewIndex;
+
+	const bool bDeferVerticalLineShift = EnumHasAnyFlags(Options, EFlags::DeferVerticalLineShift);
+
+	int32 LineViewInsertionIndex = 0; // Generate at the start by default
+	if (TextLayout.LineViews.IsValidIndex(LineViewIndex))
+	{
+		const FLineView& LineView = TextLayout.LineViews[LineViewIndex];
+		// Three cases where no generation is needed:
+		//   PreviousModelIndex == INDEX_NONE  - we were already before the start
+		//   ModelIndex == PreviousModelIndex  - this is a wrapped view of the same model
+		//   ModelIndex == CurrentModelIndex   - the previous model's view already exists
+		if (PreviousModelIndex == INDEX_NONE || LineView.ModelIndex == PreviousModelIndex || LineView.ModelIndex == CurrentModelIndex)
+		{
+			if (bDeferVerticalLineShift && EnumHasAnyFlags(Options, EFlags::PreserveStartingLinePosition))
+			{
+				// Even in deferred mode the current line must be placed at the correct position immediately
+				const float OldOffsetY = TextLayout.LineViews[LineViewIndex].OffsetY;
+				float NewOffsetY = OldOffsetY;
+				if (LineView.ModelIndex == CurrentModelIndex && TextLayout.LineModels.IsValidIndex(PreviousModelIndex))
+				{
+					// Last view of the previous model: anchor its bottom to the model's estimated bottom.
+					TextLayout.LineModels[CurrentModelIndex].EstimatedVerticalOffset = TextLayout.LineModels[PreviousModelIndex].EstimatedVerticalOffset - TextLayout.LineModels[CurrentModelIndex].GetEstimatedFullHeight();
+					NewOffsetY = TextLayout.LineModels[CurrentModelIndex].GetEstimatedBottomOffset() - TextLayout.LineViews[LineViewIndex].Size.Y;
+				}
+				else if (TextLayout.LineViews.IsValidIndex(LineViewIndex + 1))
+				{
+					// Within the same model: chain backward from the next view's top.
+					NewOffsetY = TextLayout.LineViews[LineViewIndex + 1].OffsetY - TextLayout.LineViews[LineViewIndex].Size.Y;
+				}
+				TextLayout.LineViews[LineViewIndex].OffsetY = NewOffsetY;
+				const float Delta = NewOffsetY - OldOffsetY;
+				for (const TSharedRef<ILayoutBlock>& Block : TextLayout.LineViews[LineViewIndex].Blocks)
+				{
+					Block->SetLocation(Block->GetLocation() + FVector2f(0.0f, Delta));
+				}
+			}
+			SmallestLineViewIndex = FMath::Min(SmallestLineViewIndex, LineViewIndex);
+			// In deferred mode the preceding models' EstimatedVerticalOffsets are not yet adjusted, so skip
+			// full-range validation. The destructor will fix them via FixLinesBackwardFromIndex.
+#if WITH_SLATE_DEBUGGING
+			if (!bDeferVerticalLineShift)
+			{
+				ensure(TextLayout.ValidateLineLayout(SmallestLineViewIndex, BiggestLineViewIndex));
+			}
+#endif
+			// if the Line View is for the same model or the previous model, nothing to do
+			return *this;
+		}
+		// The previous LineModel exists but has no views; generate them now
+		LineViewInsertionIndex = LineViewIndex + 1;
+	}
+	if (!TextLayout.LineModels.IsValidIndex(CurrentModelIndex)) // CurrentModelIndex is before the first model, nothing to generate
+	{
+		return *this;
+	}
+
+	// We are pointing to a LineModel that does not have its LineViews generated, so generate them
+	FLineModel& LineModel = TextLayout.LineModels[CurrentModelIndex];
+	check(LineModel.DirtyFlags & ELineModelDirtyState::LineView);
+
+	// In deferred mode, set the correct backward-direction EstimatedVerticalOffset before generation so that
+	// CreateLineViewForLineModel places views at the right position. The backward formula places
+	// CurrentModel just above PreviousModel.
+	if (bDeferVerticalLineShift && TextLayout.LineModels.IsValidIndex(PreviousModelIndex))
+	{
+		TextLayout.LineModels[CurrentModelIndex].EstimatedVerticalOffset =
+			TextLayout.LineModels[PreviousModelIndex].EstimatedVerticalOffset - TextLayout.LineModels[CurrentModelIndex].GetEstimatedFullHeight();
+	}
+
+	const float PreviousBottomOffset = LineModel.GetEstimatedBottomOffset();
+
+	const FInt32Range CreatedViewIndices = TextLayout.CreateLineViewForLineModel(CurrentModelIndex, LineViewInsertionIndex, !bDeferVerticalLineShift /*bShiftFollowingLines*/);
+	check(!CreatedViewIndices.IsEmpty());
+	LineViewIndex = CreatedViewIndices.GetUpperBoundValue();
+	// We know it was created before the starting index, otherwise the forward iterator would have created it.
+	// Shift all tracking indices by the number of newly inserted views. Size() returns End - Start for an
+	// inclusive range (one less than the actual element count), so +1 gives the true inserted view count.
+	StartingLineViewIndex += CreatedViewIndices.Size<int32>() + 1;
+	BiggestLineViewIndex += CreatedViewIndices.Size<int32>() + 1;
+	SmallestLineViewIndex = LineViewIndex;
+
+	if (bDeferVerticalLineShift)
+	{
+		bNeedDeferredBackwardAdjustment = true; // Destructor will call FixLinesBackwardFromIndex to propagate offsets
+
+		// Ensure LineViews and blocks are properly located
+		for (int32 i = CreatedViewIndices.GetLowerBoundValue() + 1; i <= CreatedViewIndices.GetUpperBoundValue(); ++i)
+		{
+			const float OldOffsetY = TextLayout.LineViews[i].OffsetY;
+			TextLayout.LineViews[i].OffsetY = TextLayout.LineViews[i - 1].GetBottomOffset();
+			const float Delta = TextLayout.LineViews[i].OffsetY - OldOffsetY;
+			for (const TSharedRef<ILayoutBlock>& Block : TextLayout.LineViews[i].Blocks)
+			{
+				Block->SetLocation(Block->GetLocation() + FVector2f(0.0f, Delta));
+			}
+		}
+	}
+
+	// Counter-shift all lines if the generated height differs from the estimate, to keep the screen position stable.
+	if (EnumHasAnyFlags(Options, EFlags::PreserveStartingLinePosition))
+	{
+		const float NewBottomOffset = LineModel.GetEstimatedBottomOffset();
+		if (!FMath::IsNearlyEqual(NewBottomOffset, PreviousBottomOffset))
+		{
+			// Adjust the scroll offset to compensate, so the visible content appears to stay in the same screen position.
+			const float Offset = -(NewBottomOffset - PreviousBottomOffset);
+			TextLayout.ScrollOffset.Y -= Offset;
+		}
+	}
+
+#if WITH_SLATE_DEBUGGING
+	if (!bDeferVerticalLineShift)
+	{
+		ensure(TextLayout.ValidateLineLayout(SmallestLineViewIndex, BiggestLineViewIndex));
+	}
+	else
+	{
+		// In deferred mode the following model's EstimatedVerticalOffset is not yet adjusted.
+		// The destructor will fix it via FixLinesForwardFromIndex; only validate the newly created views.
+		ensure(TextLayout.ValidateLineLayout(CreatedViewIndices.GetLowerBoundValue(), CreatedViewIndices.GetUpperBoundValue()));
+	}
+#endif
+	return *this;
 }
 
 
@@ -198,9 +595,9 @@ FTextLayout::FBreakCandidate FTextLayout::CreateBreakCandidate( int32& OutRunInd
 	return BreakCandidate;
 }
 
-void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine )
+void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, int32 LineViewInsertionIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine )
 {
-	const FLineModel& LineModel = LineModels[ LineModelIndex ];
+	FLineModel& LineModel = LineModels[ LineModelIndex ];
 
 	const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache, &LoadingFontFaces);
 
@@ -365,11 +762,8 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIn
 		}
 	}
 
-	FVector2D LineSize( ForceInitToZero );
+	FVector2f LineSize( ForceInitToZero );
 	float UnscaleLineHeight = 0.f;
-	
-	// Use a negative scroll offset since positive scrolling moves things negatively in screen space
-	FVector2D CurrentOffset(-ScrollOffset.X, TextLayoutSize.Height - ScrollOffset.Y);
 
 	if ( OutSoftLine.Num() > 0 )
 	{
@@ -423,7 +817,7 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIn
 			const FTextRange BlockTextRange = Block->GetTextRange();
 
 			const int16 BlockBaseline = Run->GetBaseLine(Scale);
-			const int16 VerticalOffset = MaxAboveBaseline - Block->GetSize().Y - BlockBaseline;
+			const int16 VerticalOffset = MaxAboveBaseline - Block->GetBlockSize().Y - BlockBaseline;
 			const int8 BlockKerning = Run->GetKerning(BlockTextRange.BeginIndex, Scale, RunTextContext);
 
 			const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
@@ -435,12 +829,12 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIn
 				const float PrevBlockOutlineAdjustment = (PrevBlockOutlineWidth - BlockOutlineSize.X) * 0.5f;
 				CurrentHorizontalPos += PrevBlockOutlineAdjustment;
 			}
-			Block->SetLocationOffset(FVector2D(CurrentOffset.X + CurrentHorizontalPos + BlockKerning, CurrentOffset.Y + VerticalOffset));
+			Block->SetLocation( FVector2f( CurrentHorizontalPos + BlockKerning, LineModels[ LineModelIndex ].EstimatedVerticalOffset + VerticalOffset ) );
 
 			// Track what the final width would be as each block is added, on the off-chance that one has
 			// such a dramatic outline or shadow that it extends beyond the extent of the final block
-			MaxLineWidth = FMath::Max(MaxLineWidth, CurrentHorizontalPos + Block->GetSize().X);
-			CurrentHorizontalPos += Block->GetSize().X - BlockShadowSize.X - BlockOutlineSize.X;
+			MaxLineWidth = FMath::Max(MaxLineWidth, CurrentHorizontalPos + Block->GetBlockSize().X);
+			CurrentHorizontalPos += Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X;
 
 			PrevBlockOutlineWidth = BlockOutlineSize.X;
 		}
@@ -451,7 +845,7 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIn
 		LineSize.Y = UnscaleLineHeight * LineHeightPercentage;
 
 		FTextLayout::FLineView LineView;
-		LineView.Offset = CurrentOffset;
+		LineView.OffsetY = LineModels[LineModelIndex].EstimatedVerticalOffset;
 		LineView.Size = LineSize;
 		LineView.TextHeight = UnscaleLineHeight;
 		LineView.JustificationWidth = JustificationWidth.Get(LineView.Size.X);
@@ -460,86 +854,165 @@ void FTextLayout::CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIn
 		LineView.ModelIndex = LineModelIndex;
 		LineView.Blocks.Append( OutSoftLine );
 
-		LineViews.Add( LineView );
+		// Justification is applied as a DisplayOffset at render time (in SlateTextLayout::OnPaint / ArrangeChildren)
 
-		// Does this new line view require justification?
-		// Any text that visually doesn't justify left requires justification, but so does a line that visually starts with RTL text as we may 
-		// need to adjust for the trailing whitespace on that soft-wrapped line (which will be visually leading whitespace for RTL text)
-		if (CalculateLineViewVisualJustification(LineView) != ETextJustify::Left || LineView.Blocks[0]->GetTextContext().TextDirection == TextBiDi::ETextDirection::RightToLeft)
-		{
-			LineViewsToJustify.Add(LineViews.Num() - 1);
-		}
+		LineViews.Insert(MoveTemp(LineView), LineViewInsertionIndex);
 	}
 
-	TextLayoutSize.DrawWidth = FMath::Max( TextLayoutSize.DrawWidth, LineSize.X ); // DrawWidth is the size of the longest line + the Margin
-	TextLayoutSize.WrappedWidth = FMath::Max( TextLayoutSize.WrappedWidth, (StopIndex == INDEX_NONE) ? LineSize.X : WrappedLineWidth ); // WrappedWidth is the size of the longest line + the Margin + any trailing whitespace width
-	TextLayoutSize.Height += LineSize.Y; // Height is the total height of all lines
-	OverHeight = LineSize.Y - UnscaleLineHeight;
+	const float MarginWidth = Margin.GetTotalSpaceAlong<Orient_Horizontal>() * Scale;
+	const float NewDrawWidth = LineSize.X + MarginWidth; // DrawWidth is the size of the longest line + the Margin
+	TextLayoutSize.DrawWidth = FMath::Max(TextLayoutSize.DrawWidth, NewDrawWidth);
+	TextLayoutSize.WrappedWidth = FMath::Max( TextLayoutSize.WrappedWidth, MarginWidth + (StopIndex == INDEX_NONE ? LineSize.X : WrappedLineWidth) ); // WrappedWidth is the size of the longest line + the Margin + any trailing whitespace width
 }
 
-void FTextLayout::JustifyLayout()
+float FTextLayout::GetLineViewHorizontalDisplayOffset(const FLineView& LineView) const
 {
-	if (LineViewsToJustify.Num() == 0)
+	if (LineView.Blocks.IsEmpty())
 	{
-		return;
+		return 0.0f;
 	}
 
 	const float LayoutWidthNoMargin = FMath::Max(TextLayoutSize.DrawWidth, ViewSize.X * Scale) - (Margin.GetTotalSpaceAlong<Orient_Horizontal>() * Scale);
 
-	for (const int32 LineViewIndex : LineViewsToJustify)
+	const ETextJustify::Type VisualJustification = CalculateLineViewVisualJustification(LineView);
+
+	// The JustificationWidth of a line omits any trailing whitespace that might have been left over from soft-wrapping the text
+	// We only want to use this (rather than the full line width) when the justification is at odds with the text flow direction at the edge being justified
+	// That is, when right-justifying LTR text we will use the JustificationWidth as the trailing whitespace is visually on the right, but when
+	// right-justifying RTL text we will use the full line width as the trailing whitespace is visually on the left
+	float LineJustificationWidth = LineView.JustificationWidth;
+	if ((VisualJustification == ETextJustify::Right && LineView.Blocks.Last()->GetTextContext().TextDirection == TextBiDi::ETextDirection::RightToLeft) ||
+		(VisualJustification == ETextJustify::Left && LineView.Blocks[0]->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight))
 	{
-		FLineView& LineView = LineViews[LineViewIndex];
+		LineJustificationWidth = LineView.Size.X;
+	}
 
-		const ETextJustify::Type VisualJustification = CalculateLineViewVisualJustification(LineView);
-
-		// The JustificationWidth of a line omits any trailing whitespace that might have been left over from soft-wrapping the text
-		// We only want to use this (rather than the full line width) when the justification is at odds with the text flow direction at the edge being justified
-		// That is, when right-justifying LTR text we will use the JustificationWidth as the trailing whitespace is visually on the right, but when 
-		// right-justifying RTL text we will use the full line width as the trailing whitespace is visually on the left
-		float LineJustificationWidth = LineView.JustificationWidth;
-		if ((VisualJustification == ETextJustify::Right && LineView.Blocks.Last()->GetTextContext().TextDirection == TextBiDi::ETextDirection::RightToLeft) ||
-			(VisualJustification == ETextJustify::Left && LineView.Blocks[0]->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight))
+	float OffsetAdjustment = 0.f;
+	switch (VisualJustification)
+	{
+	case ETextJustify::Left:
+	case ETextJustify::InvariantLeft:
 		{
-			LineJustificationWidth = LineView.Size.X;
+			const float ExtraSpace = LineView.Size.X - LineJustificationWidth;
+			OffsetAdjustment = -ExtraSpace;
 		}
+		break;
 
-		FVector2D OffsetAdjustment = FVector2D::ZeroVector;
-		switch (VisualJustification)
+	case ETextJustify::Center:
 		{
-		case ETextJustify::Left:
-		case ETextJustify::InvariantLeft:
-			{
-				const float ExtraSpace = LineView.Size.X - LineJustificationWidth;
-				OffsetAdjustment.X = -ExtraSpace;
-			}
-			break;
-
-		case ETextJustify::Center:
-			{
-				const float ExtraSpace = LayoutWidthNoMargin - LineJustificationWidth;
-				OffsetAdjustment.X = ExtraSpace * 0.5f;
-			}
-			break;
-
-		case ETextJustify::Right:
-		case ETextJustify::InvariantRight:
-			{
-				const float ExtraSpace = LayoutWidthNoMargin - LineJustificationWidth;
-				OffsetAdjustment.X = ExtraSpace;
-			}
-			break;
-
-		default:
-			checkf(false, TEXT("Unknown ETextJustify"));
-			break;
+			const float ExtraSpace = LayoutWidthNoMargin - LineJustificationWidth;
+			OffsetAdjustment = ExtraSpace * 0.5f;
 		}
+		break;
 
-		LineView.Offset += OffsetAdjustment;
-
-		for (const TSharedRef< ILayoutBlock >& Block : LineView.Blocks)
+	case ETextJustify::Right:
+	case ETextJustify::InvariantRight:
 		{
-			Block->SetLocationOffset( Block->GetLocationOffset() + OffsetAdjustment );
+			const float ExtraSpace = LayoutWidthNoMargin - LineJustificationWidth;
+			OffsetAdjustment = ExtraSpace;
 		}
+		break;
+
+	default:
+		checkf(false, TEXT("Unknown ETextJustify"));
+		break;
+	}
+
+	return -ScrollOffset.X + Margin.Left * Scale + OffsetAdjustment;
+}
+
+FInt32Range FTextLayout::CreateLineViewForLineModel(int32 LineModelIndex, int32 LineViewInsertionIndex, bool bShiftFollowingLines)
+{
+	FLineModel& LineModel = LineModels[LineModelIndex];
+
+	if (!(LineModel.DirtyFlags & ELineModelDirtyState::LineView))
+	{
+		return FInt32Range::Empty(); // if it was generated already, just exit
+	}
+
+	if (LineViewInsertionIndex == INDEX_NONE) // not known, find where to insert
+	{
+		LineViewInsertionIndex = GetFirstLineViewInsertionIndexForLineModel(LineModelIndex);
+		if (!ensure(LineViewInsertionIndex != INDEX_NONE)) // it is already inserted but the dirty flag is wrong
+		{
+			return FInt32Range::Empty();
+		}
+	}
+
+	CalculateLineTextDirection(LineModel);
+	FlushLineTextShapingCache(LineModel);
+	CreateLineWrappingCache(LineModel);
+
+	BeginLineLayout(LineModel);
+
+	TArray<TSharedRef<ILayoutBlock>> SoftLine;
+	const FInt32Range CreatedLineViewIndices = FlowLineLayout(LineModelIndex, LineViewInsertionIndex, GetWrappingDrawWidth(), SoftLine, bShiftFollowingLines);
+
+	if (!CreatedLineViewIndices.IsEmpty())
+	{
+		// Here we ensure the line is created where we expect it
+		const int32 PreviousLineIndex = CreatedLineViewIndices.GetLowerBoundValue() - 1;
+		const int32 NextLineIndex = CreatedLineViewIndices.GetUpperBoundValue() + 1;
+		check(!LineViews.IsValidIndex(PreviousLineIndex) || LineViews[PreviousLineIndex].ModelIndex < LineModelIndex);
+		check(!LineViews.IsValidIndex(NextLineIndex) || LineViews[NextLineIndex].ModelIndex > LineModelIndex);
+	}
+
+	EndLineLayout(LineModel);
+
+	check(!(LineModel.DirtyFlags & ELineModelDirtyState::LineView));
+
+	if (!CreatedLineViewIndices.IsEmpty() && !(DirtyFlags & ETextLayoutDirtyState::Layout))
+	{
+		for (int32 i = CreatedLineViewIndices.GetLowerBoundValue(); i <= CreatedLineViewIndices.GetUpperBoundValue(); ++i)
+		{
+			FlowHighlightsForLineView(LineViews[i]);
+		}
+	}
+
+	return CreatedLineViewIndices;
+}
+
+void FTextLayout::FillLineModelEstimatedData(int32 LineModelIndex, bool bAdjustFollowingLines)
+{
+	check(LineModels.IsValidIndex(LineModelIndex));
+	FLineModel& LineModel = LineModels[LineModelIndex];
+
+	// Save current estimated bottom to detect size changes
+	const float PreviousBottomOffset = LineModel.GetEstimatedBottomOffset();
+
+	// Estimate height and vertical offset for this model
+	const float EstimatedTextHeight = Algo::Accumulate(LineModel.Runs, 0.f, [this](float Result, const FRunModel& Run)
+	{
+		return FMath::Max(Result, Run.GetMaxHeight(Scale));
+	});
+	LineModel.EstimatedHeightScaled = EstimatedTextHeight;
+	LineModel.EstimatedOverHeightScaled = EstimatedTextHeight * (LineHeightPercentage - 1.0f);
+	LineModel.EstimatedVerticalOffset = LineModelIndex == 0 ? 0.f : LineModels[LineModelIndex-1].GetEstimatedBottomOffset();
+
+	if (!bAdjustFollowingLines)
+	{
+		return;
+	}
+
+	// If the estimated size changed, shift all following lines
+	const float NewBottomOffset = LineModel.GetEstimatedBottomOffset();
+	if (LineModels.IsValidIndex(LineModelIndex+1) && !FMath::IsNearlyEqual(NewBottomOffset, PreviousBottomOffset))
+	{
+		ShiftLinesVertically(LineModelIndex + 1);
+	}
+
+	UpdateTextLayoutHeight();
+}
+
+void FTextLayout::UpdateTextLayoutHeight()
+{
+	TextLayoutSize.Height = Margin.GetTotalSpaceAlong<EOrientation::Orient_Vertical>() * Scale;
+	OverHeight = 0.f;
+	if (!LineModels.IsEmpty())
+	{
+		const FLineModel& LineModel = LineModels.Last();
+		TextLayoutSize.Height += LineModel.GetEstimatedBottomOffset();
+		OverHeight = LineModel.EstimatedOverHeightScaled;
 	}
 }
 
@@ -551,44 +1024,46 @@ float FTextLayout::GetWrappingDrawWidth() const
 
 void FTextLayout::FlowLayout()
 {
-	const float WrappingDrawWidth = GetWrappingDrawWidth();
-	TArray< TSharedRef< ILayoutBlock > > SoftLine;
-	for (int32 LineModelIndex = 0; LineModelIndex < LineModels.Num(); LineModelIndex++)
+	check(LineViews.IsEmpty());
+
+	if (!bLazyViewGeneration)
 	{
-		FLineModel& LineModel = LineModels[ LineModelIndex ];
-		CalculateLineTextDirection(LineModel);
-		FlushLineTextShapingCache(LineModel);
-		CreateLineWrappingCache(LineModel);
-
-		FlowLineLayout(LineModelIndex, WrappingDrawWidth, SoftLine);
-	}
-}
-
-void FTextLayout::MarginLayout()
-{
-	// Add on the margins to the layout size
-	const float MarginWidth = Margin.GetTotalSpaceAlong<Orient_Horizontal>() * Scale;
-	const float MarginHeight = Margin.GetTotalSpaceAlong<Orient_Vertical>() * Scale;
-	TextLayoutSize.DrawWidth += MarginWidth;
-	TextLayoutSize.WrappedWidth += MarginWidth;
-	TextLayoutSize.Height += MarginHeight;
-
-	// Adjust the lines to be offset
-	FVector2D OffsetAdjustment = FVector2D(Margin.Left, Margin.Top) * Scale;
-	for (FLineView& LineView : LineViews)
-	{
-		LineView.Offset += OffsetAdjustment;
-
-		for (const TSharedRef< ILayoutBlock >& Block : LineView.Blocks)
+		// The first model has no predecessor, so its EstimatedVerticalOffset must be set to 0 here.
+		// The iterator skips this case on its first advance (PreviousModelIndex is INDEX_NONE) and
+		// updates every later model from the previous model's bottom.
+		if (!LineModels.IsEmpty())
 		{
-			Block->SetLocationOffset( Block->GetLocationOffset() + OffsetAdjustment );
+			LineModels[0].EstimatedVerticalOffset = 0.f;
+		}
+		for (FLineViewIterator LineView = FLineViewIterator::FromFirstViewOfLineModelIndex(*this, 0, FLineViewIterator::EFlags::DeferVerticalLineShift); LineView; ++LineView)
+		{
+			// The iterator generates each view and assigns every model's EstimatedVerticalOffset from
+			// the previous model's GetEstimatedBottomOffset(). We do not maintain a separate running
+			// total here: it would drift from GetEstimatedBottomOffset() due to float rounding.
 		}
 	}
+	else if (!LineModels.IsEmpty()) // If we are lazy generating the views, we need to estimate the size of the LineModel
+	{
+		LineModels[0].EstimatedVerticalOffset = 0.f;
+		for (int32 LineModelIndex = 0; LineModelIndex < LineModels.Num(); LineModelIndex++)
+		{
+			FLineModel& LineModel = LineModels[ LineModelIndex ];
+			LineModel.DirtyFlags |= ELineModelDirtyState::LineView;
+
+			const bool bAdjustFollowingLines = false; // we don't want to shift the following lines as they will be processed anyway
+			FillLineModelEstimatedData(LineModelIndex, bAdjustFollowingLines);
+		}
+	}
+
+	UpdateTextLayoutHeight();
 }
 
-void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float WrappingDrawWidth, TArray<TSharedRef<ILayoutBlock>>& SoftLine)
+FInt32Range FTextLayout::FlowLineLayout(const int32 LineModelIndex, int32 LineViewInsertionIndex, const float WrappingDrawWidth, TArray<TSharedRef<ILayoutBlock>>& SoftLine, bool bShiftFollowingLines)
 {
-	const FLineModel& LineModel = LineModels[ LineModelIndex ];
+	checkf(!LineViews.IsValidIndex(LineViewInsertionIndex-1) || LineViews[LineViewInsertionIndex-1].ModelIndex < LineModelIndex, TEXT("The LineViewInsertionIndex is out of order. Debug Source: %s"), *DebugSourceInfo.Get(FString()))
+	checkf(!LineViews.IsValidIndex(LineViewInsertionIndex) || LineViews[LineViewInsertionIndex].ModelIndex > LineModelIndex, TEXT("The LineViewInsertionIndex is out of order. Debug Source: %s"), *DebugSourceInfo.Get(FString()))
+
+	FLineModel& LineModel = LineModels[ LineModelIndex ];
 
 	int32 CurrentRunIndex = 0;
 	int32 PreviousBlockEnd = 0;
@@ -600,13 +1075,20 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 	}
 
 	const bool IsWrapping = WrappingWidth > 0.0f;
+	const int32 OriginalLineViewInsertionIndex = LineViewInsertionIndex;
+	int32 PreviousNumLineViews = LineViews.Num();
 
 	// if the Line doesn't have any BreakCandidates, or we're not wrapping text
 	if (!IsWrapping || LineModel.BreakCandidates.Num() == 0 )
 	{
 		//Then iterate over all of its runs
-		CreateLineViewBlocks( LineModelIndex, INDEX_NONE, 0.0f, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
+		CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, INDEX_NONE, 0.0f, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
 		checkf(CurrentRunIndex == LineModel.Runs.Num(), TEXT("Debug Source: %s"), *DebugSourceInfo.Get(FString()));
+		if (PreviousNumLineViews != LineViews.Num())
+		{
+			PreviousNumLineViews = LineViews.Num();
+			++LineViewInsertionIndex; // to be consistent with the wrapping version below
+		}
 		SoftLine.Reset();
 	}
 	else
@@ -696,7 +1178,12 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 							CurrentBlockEnd = PreviousBreak + NonBreakingStringIndexOffset;
 						}
 						
-						CreateLineViewBlocks(LineModelIndex, CurrentBlockEnd, CurrentWidth, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine);
+						CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, CurrentBlockEnd, CurrentWidth, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine);
+						if (PreviousNumLineViews != LineViews.Num())
+						{
+							PreviousNumLineViews = LineViews.Num();
+							++LineViewInsertionIndex;
+						}
 
 						if (CurrentRunIndex < LineModel.Runs.Num() && CurrentBlockEnd == LineModel.Runs[CurrentRunIndex].GetTextRange().EndIndex)
 						{
@@ -712,7 +1199,12 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 						if (bHasTrailingText)
 						{
 							CurrentBlockEnd = Break.ActualRange.EndIndex;
-							CreateLineViewBlocks(LineModelIndex, CurrentBlockEnd, CurrentWidth, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine);
+							CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, CurrentBlockEnd, CurrentWidth, TOptional<float>(), /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine);
+							if (PreviousNumLineViews != LineViews.Num())
+							{
+								PreviousNumLineViews = LineViews.Num();
+								++LineViewInsertionIndex;
+							}
 
 							if (CurrentRunIndex < LineModel.Runs.Num() && CurrentBlockEnd == LineModel.Runs[CurrentRunIndex].GetTextRange().EndIndex)
 							{
@@ -773,7 +1265,12 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 					JustifiedLineWidth = CurrentWidth - (&FinalBreakOnSoftLine == &Break ? 0.0f : FinalBreakOnSoftLine.ActualSize.X) + FinalBreakOnSoftLine.TrimmedWidth;
 				}
 
-				CreateLineViewBlocks( LineModelIndex, FinalBreakOnSoftLine.ActualRange.EndIndex, WrappedLineWidth, JustifiedLineWidth, /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
+				CreateLineViewBlocks(LineModelIndex, LineViewInsertionIndex, FinalBreakOnSoftLine.ActualRange.EndIndex, WrappedLineWidth, JustifiedLineWidth, /*OUT*/CurrentRunIndex, /*OUT*/CurrentRendererIndex, /*OUT*/PreviousBlockEnd, SoftLine );
+				if (PreviousNumLineViews != LineViews.Num())
+				{
+					PreviousNumLineViews = LineViews.Num();
+					++LineViewInsertionIndex;
+				}
 
 				if ( CurrentRunIndex < LineModel.Runs.Num() && FinalBreakOnSoftLine.ActualRange.EndIndex == LineModel.Runs[ CurrentRunIndex ].GetTextRange().EndIndex )
 				{
@@ -791,11 +1288,256 @@ void FTextLayout::FlowLineLayout(const int32 LineModelIndex, const float Wrappin
 			}
 		}
 	}
-	if (!ApplyLineHeightToBottomLine && LineModelIndex == LineModels.Num() - 1)
+
+	// Clear the LineView dirty bit even when no views were emitted (e.g. a model with no runs),
+	// so callers can rely on the bit being clear once FlowLineLayout returns.
+	LineModel.DirtyFlags &= ~ELineModelDirtyState::LineView;
+
+	if (OriginalLineViewInsertionIndex == LineViewInsertionIndex || !LineViews.IsValidIndex(OriginalLineViewInsertionIndex))
 	{
-		TextLayoutSize.Height -= OverHeight;
+		// No LineViews were generated (e.g., model has no runs)
+		return FInt32Range::Empty();
+	}
+	// Update the model's estimated height and shift following lines based on the actual generated size
+
+	const float PreviousBottomOffset = LineModel.GetEstimatedBottomOffset();
+	float RealLineModelHeight = LineViews[OriginalLineViewInsertionIndex].Size.Y;
+	// Adjust wrapped line positions and compute the actual height of this model
+	// Note: LineViewInsertionIndex now points one past the last inserted view (may be out of bounds)
+	for (int32 i = OriginalLineViewInsertionIndex + 1; i < LineViewInsertionIndex; ++i)
+	{
+		FLineView& LineView = LineViews[i];
+
+		LineView.OffsetY += RealLineModelHeight;
+		for (const TSharedRef< ILayoutBlock >& Block : LineView.Blocks)
+		{
+			Block->SetLocation( Block->GetLocation() + FVector2f( 0.0f, RealLineModelHeight ) );
+		}
+
+		RealLineModelHeight += LineView.Size.Y;
+	}
+	LineModel.EstimatedOverHeightScaled = LineViews[LineViewInsertionIndex - 1].GetOverHeight();
+	// The height of the model line is the height of all the view lines minus the last overheight
+	LineModel.EstimatedHeightScaled = RealLineModelHeight - LineModel.EstimatedOverHeightScaled;
+
+	if (bShiftFollowingLines)
+	{
+		// If actual height differs from the estimate, shift all following lines
+		const float NewBottomOffset = LineModel.GetEstimatedBottomOffset();
+		if (LineModels.IsValidIndex(LineModelIndex + 1) && !FMath::IsNearlyEqual(NewBottomOffset, PreviousBottomOffset))
+		{
+			ShiftLinesVertically(LineModelIndex + 1, LineViewInsertionIndex);
+		}
+
+		UpdateTextLayoutHeight();
+	}
+
+	return FInt32Range::Inclusive(OriginalLineViewInsertionIndex, LineViewInsertionIndex - 1);
+}
+
+void FTextLayout::FlowHighlightsForLineView(FLineView& LineView)
+{
+	LineView.UnderlayHighlights.Empty();
+	LineView.OverlayHighlights.Empty();
+	const float ContentSpaceLineY = LineView.OffsetY;
+
+	FLineModel& LineModel = LineModels[LineView.ModelIndex];
+
+	const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache, &LoadingFontFaces);
+
+	// Insert each highlighter into every line view that's within its range, either as an underlay, or as an overlay
+	for (FTextLineHighlight& LineHighlight : LineModel.LineHighlights)
+	{
+		if (LineHighlight.LineIndex != LineView.ModelIndex)
+		{
+			continue;
+		}
+
+		const FTextRange LineViewHighlightRange = LineView.Range.Intersect(LineHighlight.Range);
+		if (LineViewHighlightRange.IsEmpty() && LineViewHighlightRange != LineView.Range)
+		{
+			continue;
+		}
+
+		FLineViewHighlight LineViewHighlight;
+		LineViewHighlight.Offset = FVector2f(0.0f, 0.0f);
+		LineViewHighlight.Width = 0.0f;
+		LineViewHighlight.Highlighter = LineHighlight.Highlighter;
+
+		bool bHasStartedHighlighting = false;
+		float RunningBlockOffset = LineViewHighlight.Offset.X;
+
+		auto AppendLineViewHighlight = [&LineHighlight, &LineView, &LineViewHighlight, &LineViewHighlightRange]()
+		{
+			if (LineViewHighlightRange.IsEmpty() || LineViewHighlight.Width > 0.0f)
+			{
+				if (LineHighlight.ZOrder < 0)
+				{
+					LineView.UnderlayHighlights.Add(LineViewHighlight);
+				}
+				else
+				{
+					LineView.OverlayHighlights.Add(LineViewHighlight);
+				}
+			}
+		};
+
+		auto AppendLineViewHighlightAndReset = [&AppendLineViewHighlight, &LineViewHighlight, &RunningBlockOffset]()
+		{
+			AppendLineViewHighlight();
+
+			LineViewHighlight.Offset.X = RunningBlockOffset;
+			LineViewHighlight.Width = 0.0f;
+		};
+
+		float PrevBlockOutlineWidth = 0.f;
+		for (int32 CurrentBlockIndex = 0; CurrentBlockIndex < LineView.Blocks.Num(); ++CurrentBlockIndex)
+		{
+			const TSharedRef<ILayoutBlock>& Block = LineView.Blocks[CurrentBlockIndex];
+			const FTextRange& BlockTextRange = Block->GetTextRange();
+			const TSharedRef<IRun> Run = Block->GetRun();
+
+			const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
+			const FVector2d BlockOutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
+
+			if (CurrentBlockIndex > 0)
+			{
+				// Scooch adjacent blocks with different outline sizes as needed to keep the actual glyph spacing correct
+				const float PrevBlockOutlineAdjustment = (PrevBlockOutlineWidth - BlockOutlineSize.X) * 0.5f;
+				RunningBlockOffset += PrevBlockOutlineAdjustment;
+			}
+			PrevBlockOutlineWidth = BlockOutlineSize.X;
+
+			const float CurrentBlockRunningOffset = RunningBlockOffset;
+
+			RunningBlockOffset += Block->GetBlockSize().X - BlockShadowSize.X - BlockOutlineSize.X;
+
+			const FTextRange IntersectedRange = BlockTextRange.Intersect(LineViewHighlightRange);
+			const bool bBlockIsHighlighted = !IntersectedRange.IsEmpty() || IntersectedRange == LineViewHighlightRange;
+			const bool bBlockIsFullyHighlighted = IntersectedRange == BlockTextRange;
+
+			if (bBlockIsHighlighted)
+			{
+				// This block should be part of the highlight... but how?
+				if (!bHasStartedHighlighting)
+				{
+					// This block is the start of the highlight
+					bHasStartedHighlighting = true;
+
+					LineViewHighlight.Offset.X = CurrentBlockRunningOffset;
+					LineViewHighlight.Offset.Y = Block->GetLocation().Y - ContentSpaceLineY;
+
+					// The width always includes size of the intersecting text
+					if (!IntersectedRange.IsEmpty())
+					{
+						LineViewHighlight.Width += Run->Measure(IntersectedRange.BeginIndex, IntersectedRange.EndIndex, Scale, RunTextContext).X;
+
+						// In LTR text, the space before the start of the text is added as an offset
+						// In RTL text, the space after the end of the text (which is visually on the left) is added as an offset
+						if (Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight)
+						{
+							const FVector2d ShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale);
+							const FVector2d OutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale);
+
+							LineViewHighlight.Offset.X += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X - ShadowSize.X - OutlineSize.X;
+						}
+						else
+						{
+							const FVector2d ShadowSize = Run->GetShadowSize(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale);
+							const FVector2d OutlineSize = Run->GetOutlineSize(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale);
+
+							LineViewHighlight.Offset.X += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X - ShadowSize.X - OutlineSize.X;
+						}
+					}
+				}
+				else
+				{
+
+					// For the y offset, we'll use the smallest LocationOffset included in the highlighted area. This should align any highlights with the tallest block
+					if (Block->GetLocation().Y < LineViewHighlight.Offset.Y + ContentSpaceLineY)
+					{
+						LineViewHighlight.Offset.Y = Block->GetLocation().Y - ContentSpaceLineY;
+					}
+
+					// Test to see whether the current highlight covered the RHS of the previous block
+					const bool bPrevBlockHighlightedRHS = (LineViewHighlight.Offset.X + LineViewHighlight.Width) >= CurrentBlockRunningOffset;
+
+					// This block is part of an existing highlight... but should it split the current visual highlight?
+					if (bBlockIsFullyHighlighted)
+					{
+						if (bPrevBlockHighlightedRHS)
+						{
+							// Fully highlighted blocks following a block that highlighted its RHS can continue the current visual highlight, so just append its width
+							LineViewHighlight.Width += Block->GetBlockSize().X;
+						}
+						else
+						{
+							// Fully highlighted blocks following a visual gap highlighted block have to start a new visual highlight
+							AppendLineViewHighlightAndReset();
+
+							LineViewHighlight.Offset.X = CurrentBlockRunningOffset;
+							LineViewHighlight.Width += Block->GetBlockSize().X;
+						}
+					}
+					else
+					{
+						// When the text flow direction doesn't match the block text flow direction, we'll need to apply an offset to compensate for the selection potentially starting mid-way through the block
+						float BlockHighlightOffsetAdjustment = 0.0f;
+						if (Block->GetTextContext().TextDirection != Block->GetTextContext().BaseDirection)
+						{
+							// In LTR text, the space before the start of the text is added as an offset
+							// In RTL text, the space after the end of the text (which is visually on the left) is added as an offset
+							if (Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight)
+							{
+								BlockHighlightOffsetAdjustment += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X;
+							}
+							else
+							{
+								BlockHighlightOffsetAdjustment += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X;
+							}
+						}
+
+						// Append the partial width to the current visual highlight before starting another
+						float BlockHighlightWidth = 0.0f;
+						if (!IntersectedRange.IsEmpty())
+						{
+							BlockHighlightWidth += Run->Measure(IntersectedRange.BeginIndex, IntersectedRange.EndIndex, Scale, RunTextContext).X;
+						}
+
+						// Test to see whether the extra highlight will cover the LHS of this block
+						const bool bBlockHighlightsLHS = BlockHighlightOffsetAdjustment == 0.0f;
+
+						// Partially highlighted blocks can continue the current visual highlight if it highlighted the RHS of the previous block, and this block highlights its LHS
+						const bool bIsVisuallyContiguous = bPrevBlockHighlightedRHS && bBlockHighlightsLHS;
+
+						if (bIsVisuallyContiguous)
+						{
+							// Append the partial width to the current visual highlight before starting another
+							LineViewHighlight.Width += BlockHighlightWidth;
+							AppendLineViewHighlightAndReset();
+						}
+						else
+						{
+							// There's a visual gap, so we need to end this visual highlight and start another
+							AppendLineViewHighlightAndReset();
+							LineViewHighlight.Offset.X = CurrentBlockRunningOffset + BlockHighlightOffsetAdjustment;
+							LineViewHighlight.Width += BlockHighlightWidth;
+						}
+					}
+				}
+			}
+			else
+			{
+				// This block is not part of the current highlight... end any current highlight
+				AppendLineViewHighlightAndReset();
+			}
+		}
+
+		// Append any trailing highlight
+		AppendLineViewHighlight();
 	}
 }
+
 
 void FTextLayout::FlowHighlights()
 {
@@ -804,214 +1546,12 @@ void FTextLayout::FlowHighlights()
 
 	for (FLineView& LineView : LineViews)
 	{
-		LineView.UnderlayHighlights.Empty();
-		LineView.OverlayHighlights.Empty();
-
-		FLineModel& LineModel = LineModels[LineView.ModelIndex];
-		
-		const FRunTextContext RunTextContext(TextShapingMethod, LineModel.TextBaseDirection, LineModel.ShapedTextCache, &LoadingFontFaces);
-
-		// Insert each highlighter into every line view that's within its range, either as an underlay, or as an overlay
-		for (FTextLineHighlight& LineHighlight : LineModel.LineHighlights)
-		{
-			if (LineHighlight.LineIndex != LineView.ModelIndex)
-			{
-				continue;
-			}
-
-			const FTextRange LineViewHighlightRange = LineView.Range.Intersect(LineHighlight.Range);
-			if (LineViewHighlightRange.IsEmpty() && LineViewHighlightRange != LineView.Range)
-			{
-				continue;
-			}
-
-			FLineViewHighlight LineViewHighlight;
-			LineViewHighlight.Offset = FVector2D(0.0f, 0.0f);
-			LineViewHighlight.Width = 0.0f;
-			LineViewHighlight.Highlighter = LineHighlight.Highlighter;
-
-			bool bHasStartedHighlighting = false;
-			float RunningBlockOffset = LineViewHighlight.Offset.X;
-
-			auto AppendLineViewHighlight = [&LineHighlight, &LineView, &LineViewHighlight, &LineViewHighlightRange]()
-			{
-				if (LineViewHighlightRange.IsEmpty() || LineViewHighlight.Width > 0.0f)
-				{
-					if (LineHighlight.ZOrder < 0)
-					{
-						LineView.UnderlayHighlights.Add(LineViewHighlight);
-					}
-					else
-					{
-						LineView.OverlayHighlights.Add(LineViewHighlight);
-					}
-				}
-			};
-
-			auto AppendLineViewHighlightAndReset = [&AppendLineViewHighlight, &LineViewHighlight, &RunningBlockOffset]()
-			{
-				AppendLineViewHighlight();
-
-				LineViewHighlight.Offset.X = RunningBlockOffset;
-				LineViewHighlight.Width = 0.0f;
-			};
-
-			float PrevBlockOutlineWidth = 0.f;
-			for (int32 CurrentBlockIndex = 0; CurrentBlockIndex < LineView.Blocks.Num(); ++CurrentBlockIndex)
-			{
-				const TSharedRef<ILayoutBlock>& Block = LineView.Blocks[CurrentBlockIndex];
-				const FTextRange& BlockTextRange = Block->GetTextRange();
-				const TSharedRef<IRun> Run = Block->GetRun();
-
-				const FVector2d BlockShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
-				const FVector2d BlockOutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, BlockTextRange.EndIndex, Scale);
-				
-				if (CurrentBlockIndex > 0)
-				{
-					// Scooch adjacent blocks with different outline sizes as needed to keep the actual glyph spacing correct 
-					const float PrevBlockOutlineAdjustment = (PrevBlockOutlineWidth - BlockOutlineSize.X) * 0.5f;
-					RunningBlockOffset += PrevBlockOutlineAdjustment;
-				}
-				PrevBlockOutlineWidth = BlockOutlineSize.X;
-
-				const float CurrentBlockRunningOffset = RunningBlockOffset;
-
-				RunningBlockOffset += Block->GetSize().X - BlockShadowSize.X - BlockOutlineSize.X;
-
-				const FTextRange IntersectedRange = BlockTextRange.Intersect(LineViewHighlightRange);
-				const bool bBlockIsHighlighted = !IntersectedRange.IsEmpty() || IntersectedRange == LineViewHighlightRange;
-				const bool bBlockIsFullyHighlighted = IntersectedRange == BlockTextRange;
-
-				if (bBlockIsHighlighted)
-				{
-					// This block should be part of the highlight... but how?
-					if (!bHasStartedHighlighting)
-					{
-						// This block is the start of the highlight
-						bHasStartedHighlighting = true;
-
-						LineViewHighlight.Offset.X = CurrentBlockRunningOffset;
-						LineViewHighlight.Offset.Y = Block->GetLocationOffset().Y - LineView.Offset.Y;
-
-						// The width always includes size of the intersecting text
-						if (!IntersectedRange.IsEmpty())
-						{
-							LineViewHighlight.Width += Run->Measure(IntersectedRange.BeginIndex, IntersectedRange.EndIndex, Scale, RunTextContext).X;
-
-							// In LTR text, the space before the start of the text is added as an offset
-							// In RTL text, the space after the end of the text (which is visually on the left) is added as an offset
-							if (Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight)
-							{
-								const FVector2d ShadowSize = Run->GetShadowSize(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale);
-								const FVector2d OutlineSize = Run->GetOutlineSize(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale);
-
-								LineViewHighlight.Offset.X += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X - ShadowSize.X - OutlineSize.X;
-							}
-							else
-							{
-								const FVector2d ShadowSize = Run->GetShadowSize(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale);
-								const FVector2d OutlineSize = Run->GetOutlineSize(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale);
-
-								LineViewHighlight.Offset.X += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X - ShadowSize.X - OutlineSize.X;
-							}
-						}
-					}
-					else
-					{
-
-						// For the y offset, we'll use the smallest LocationOffset included in the highlighted area. This should align any highlights with the tallest block
-						if (Block->GetLocationOffset().Y < LineViewHighlight.Offset.Y + LineView.Offset.Y)
-						{
-							LineViewHighlight.Offset.Y = Block->GetLocationOffset().Y - LineView.Offset.Y;
-						}
-
-						// Test to see whether the current highlight covered the RHS of the previous block
-						const bool bPrevBlockHighlightedRHS = (LineViewHighlight.Offset.X + LineViewHighlight.Width) >= CurrentBlockRunningOffset;
-
-						// This block is part of an existing highlight... but should it split the current visual highlight?
-						if (bBlockIsFullyHighlighted)
-						{
-							if (bPrevBlockHighlightedRHS)
-							{
-								// Fully highlighted blocks following a block that highlighted its RHS can continue the current visual highlight, so just append its width
-								LineViewHighlight.Width += Block->GetSize().X;
-							}
-							else
-							{
-								// Fully highlighted blocks following a visual gap highlighted block have to start a new visual highlight
-								AppendLineViewHighlightAndReset();
-
-								LineViewHighlight.Offset.X = CurrentBlockRunningOffset;
-								LineViewHighlight.Width += Block->GetSize().X;
-							}
-						}
-						else
-						{
-							// When the text flow direction doesn't match the block text flow direction, we'll need to apply an offset to compensate for the selection potentially starting mid-way through the block
-							float BlockHighlightOffsetAdjustment = 0.0f;
-							if (Block->GetTextContext().TextDirection != Block->GetTextContext().BaseDirection)
-							{
-								// In LTR text, the space before the start of the text is added as an offset
-								// In RTL text, the space after the end of the text (which is visually on the left) is added as an offset
-								if (Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight)
-								{
-									BlockHighlightOffsetAdjustment += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X;
-								}
-								else
-								{
-									BlockHighlightOffsetAdjustment += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X;
-								}
-							}
-
-							// Append the partial width to the current visual highlight before starting another
-							float BlockHighlightWidth = 0.0f;
-							if (!IntersectedRange.IsEmpty())
-							{
-								BlockHighlightWidth += Run->Measure(IntersectedRange.BeginIndex, IntersectedRange.EndIndex, Scale, RunTextContext).X;
-							}
-
-							// Test to see whether the extra highlight will cover the LHS of this block
-							const bool bBlockHighlighsLHS = BlockHighlightOffsetAdjustment == 0.0f;
-
-							// Partially highlighted blocks can continue the current visual highlight if it highlighted the RHS of the previous block, and this block highlights its LHS
-							const bool bIsVisuallyContiguous = bPrevBlockHighlightedRHS && bBlockHighlighsLHS;
-							
-							if (bIsVisuallyContiguous)
-							{
-								// Append the partial width to the current visual highlight before starting another
-								LineViewHighlight.Width += BlockHighlightWidth;
-								AppendLineViewHighlightAndReset();
-							}
-							else
-							{
-								// There's a visual gap, so we need to end this visual highlight and start another
-								AppendLineViewHighlightAndReset();
-								LineViewHighlight.Offset.X = CurrentBlockRunningOffset + BlockHighlightOffsetAdjustment;
-								LineViewHighlight.Width += BlockHighlightWidth;
-							}
-						}
-					}
-				}
-				else
-				{
-					// This block is not part of the current highlight... end any current highlight
-					AppendLineViewHighlightAndReset();
-				}
-			}
-
-			// Append any trailing highlight
-			AppendLineViewHighlight();
-		}
+		FlowHighlightsForLineView(LineView);
 	}
 }
 
 void FTextLayout::EndLayout()
 {
-	for (FLineModel& LineModel : LineModels)
-	{
-		EndLineLayout(LineModel);
-	}
-
 	if (LoadingFontFaces.IsEmpty())
 	{
 		// We just finished loading all fonts 
@@ -1023,7 +1563,7 @@ void FTextLayout::EndLayout()
 	}
 	else
 	{
-		// We just started loading necessary font faces 
+		// We just started loading necessary font faces
 		if (!bLoadingFontFacesOnPreviousLayout)
 		{
 			bLoadingFontFacesOnPreviousLayout = !LoadingFontFaces.IsEmpty();
@@ -1041,10 +1581,6 @@ void FTextLayout::EndLineLayout(FLineModel& LineModel)
 
 void FTextLayout::BeginLayout()
 {
-	for (FLineModel& LineModel : LineModels)
-	{
-		BeginLineLayout(LineModel);
-	}
 }
 
 void FTextLayout::BeginLineLayout(FLineModel& LineModel)
@@ -1060,7 +1596,16 @@ void FTextLayout::ClearView()
 	TextLayoutSize = FTextLayoutSize();
 	OverHeight = 0.f;
 	LineViews.Empty();
-	LineViewsToJustify.Empty();
+
+	for (FLineModel& LineModel : LineModels)
+	{
+		LineModel.DirtyFlags |= ELineModelDirtyState::LineView;
+	}
+
+	if (!bLazyViewGeneration)
+	{
+		DirtyFlags |= ETextLayoutDirtyState::Layout;
+	}
 }
 
 void FTextLayout::TransformLineText(FLineModel& LineModel) const
@@ -1119,7 +1664,7 @@ void FTextLayout::CalculateLineTextDirection(FLineModel& LineModel) const
 	default:
 		break;
 	}
-	
+
 	LineModel.DirtyFlags &= ~ELineModelDirtyState::TextBaseDirection;
 }
 
@@ -1216,11 +1761,16 @@ void FTextLayout::DirtyAllLineModels(const ELineModelDirtyState::Flags InDirtyFl
 	{
 		LineModel.DirtyFlags |= InDirtyFlags;
 	}
+
+	if (InDirtyFlags & ELineModelDirtyState::LineView)
+	{
+		LineViews.Empty();
+	}
 }
 
-FTextLayout::FTextLayout()
-	: ViewSize(ForceInitToZero)
-	, ScrollOffset(ForceInitToZero)
+FTextLayout::FTextLayout(bool bInLazyViewGeneration)
+	: ViewSize(0.f, 0.f)
+	, ScrollOffset(0.f, 0.f)
 	, LineBreakIterator() // Initialized in FTextLayout::CreateWrappingCache if no custom iterator is provided
 	, GraphemeBreakIterator(GSlateUseSharedBreakIterator ? FBreakIterator::GetCharacterBoundaryIterator() : FBreakIterator::CreateCharacterBoundaryIterator())
 	, WordBreakIterator(GSlateUseSharedBreakIterator ? FBreakIterator::GetWordBreakIterator() : FBreakIterator::CreateWordBreakIterator())
@@ -1237,11 +1787,14 @@ FTextLayout::FTextLayout()
 	, TransformPolicy( ETextTransformPolicy::None )
 	, ApplyLineHeightToBottomLine( true )
 	, bLoadingFontFacesOnPreviousLayout(false)
+	, bLazyViewGeneration(bInLazyViewGeneration)
 {
 }
 
 void FTextLayout::UpdateIfNeeded()
 {
+	QUICK_SCOPE_CYCLE_COUNTER(FTextLayout_UpdateIfNeeded)
+
 	// GSlateLayoutGeneration is incremented when font faces are finally done async lazily loaded
 	// This re-measures and lays out the text accordingly
 	if (CachedLayoutGeneration != GSlateLayoutGeneration)
@@ -1260,6 +1813,55 @@ void FTextLayout::UpdateIfNeeded()
 		UpdateLayout();
 	}
 
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(FTextLayout_UpdateIfNeeded_CreateLineView)
+
+		// Find the first visible LineModel and generate LineViews as long as they are at least partially visible.
+		const float ContentSpaceViewTop = -GetVerticalDisplayOffset();
+		const float ContentSpaceViewBottom = ContentSpaceViewTop + ViewSize.Y * Scale;
+		int32 LineModelIndex = FMath::Max(0, Algo::UpperBoundBy(LineModels, ContentSpaceViewTop, &FLineModel::EstimatedVerticalOffset) - 1);
+		const FLineViewIterator::EFlags Flags = FLineViewIterator::EFlags::DeferVerticalLineShift | FLineViewIterator::EFlags::PreserveStartingLinePosition;
+
+		// When scrolling up in lazy mode, the starting model may be ungenerated while models further down are already generated.
+		// We generate backward from the first generated LineModel to keep existing lines in the same visual position
+		if (bLazyViewGeneration && LineModels.IsValidIndex(LineModelIndex) && (LineModels[LineModelIndex].DirtyFlags & ELineModelDirtyState::LineView))
+		{
+			int32 FirstGeneratedModelIndex = INDEX_NONE;
+			for (int32 i = LineModelIndex + 1; i < LineModels.Num(); ++i)
+			{
+				if (!(LineModels[i].DirtyFlags & ELineModelDirtyState::LineView))
+				{
+					FirstGeneratedModelIndex = i;
+					break;
+				}
+				if (LineModels[i].EstimatedVerticalOffset > ContentSpaceViewBottom)
+				{
+					break; // Don't search past the visible range
+				}
+			}
+
+			if (FirstGeneratedModelIndex != INDEX_NONE)
+			{
+				// We keep the first visible generated LineModel in the same position and generate backward from that
+				for (FLineViewIterator LineView = FLineViewIterator::FromFirstViewOfLineModelIndex(*this, FirstGeneratedModelIndex, Flags); LineView; --LineView)
+				{
+					if (LineView->OffsetY <= ContentSpaceViewTop)
+					{
+						break;
+					}
+				}
+				LineModelIndex = FirstGeneratedModelIndex;
+			}
+		}
+		for (FLineViewIterator LineView = FLineViewIterator::FromLastViewOfLineModelIndex(*this, LineModelIndex, Flags); LineView; ++LineView)
+		{
+			if (LineView->GetBottomOffset() > ContentSpaceViewBottom)
+			{
+				break;
+			}
+		}
+	}
+
 	// If the layout has changed, we always need to update the highlights
 	if ( bHasChangedLayout || bHasChangedHighlights)
 	{
@@ -1271,14 +1873,12 @@ void FTextLayout::UpdateLayout()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SlateTextLayout);
 
-	// We clear all loading font faces every re-layout so that it can be populated anew during shaping 
+	// We clear all loading font faces every re-layout so that it can be populated anew during shaping
 	LoadingFontFaces.Empty();
 	ClearView();
 	BeginLayout();
 
 	FlowLayout();
-	JustifyLayout();
-	MarginLayout();
 
 	EndLayout();
 
@@ -1478,10 +2078,15 @@ void FTextLayout::RemoveLineHighlight( const FTextLineHighlight& Highlight )
 
 FTextLocation FTextLayout::GetTextLocationAt( const FLineView& LineView, const FVector2D& Relative, ETextHitPoint* const OutHitPoint ) const
 {
+	// Convert display-space input to content-space for block comparisons
+	const float HorizDisplayOffset = GetLineViewHorizontalDisplayOffset(LineView);
+	const float VertDisplayOffset = GetVerticalDisplayOffset();
+	const FVector2D ContentRelative(Relative.X - HorizDisplayOffset, Relative.Y - VertDisplayOffset);
+
 	for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); BlockIndex++)
 	{
 		const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[ BlockIndex ];
-		const int32 TextIndex = Block->GetRun()->GetTextIndexAt(Block, FVector2D(Relative.X, Block->GetLocationOffset().Y), Scale, OutHitPoint);
+		const int32 TextIndex = Block->GetRun()->GetTextIndexAt(Block, FVector2D(ContentRelative.X, Block->GetLocation().Y), Scale, OutHitPoint);
 
 		if ( TextIndex == INDEX_NONE )
 		{
@@ -1501,7 +2106,7 @@ FTextLocation FTextLayout::GetTextLocationAt( const FLineView& LineView, const F
 		}
 		return FTextLocation( LineView.ModelIndex, 0 );
 	}
-	else if (Relative.X < LineView.Blocks[0]->GetLocationOffset().X)
+	else if (ContentRelative.X < LineView.Blocks[0]->GetLocation().X)
 	{
 		const auto& Block = LineView.Blocks[0];
 		const FTextRange BlockRange = Block->GetTextRange();
@@ -1547,7 +2152,7 @@ FTextLocation FTextLayout::GetTextLocationAt( const FLineView& LineView, const F
 	}
 }
 
-int32 FTextLayout::GetLineViewIndexForTextLocation(const TArray< FTextLayout::FLineView >& InLineViews, const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck) const
+int32 FTextLayout::GetLineViewIndexForTextLocation(const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck) const
 {
 	const int32 LineModelIndex = Location.GetLineIndex();
 	const int32 Offset = Location.GetOffset();
@@ -1558,24 +2163,29 @@ int32 FTextLayout::GetLineViewIndexForTextLocation(const TArray< FTextLayout::FL
 	}
 
 	const FLineModel& LineModel = LineModels[LineModelIndex];
-	for(int32 Index = 0; Index < InLineViews.Num(); Index++)
+
+	int32 Index = const_cast<FTextLayout*>(this)->EnsureLineViewIsCreatedForLineModel(LineModelIndex, INDEX_NONE);
+	for (; Index < LineViews.Num(); Index++)
 	{
-		const FTextLayout::FLineView& LineView = InLineViews[Index];
+		const FLineView& LineView = LineViews[Index];
 
-		if(LineView.ModelIndex == LineModelIndex)
+		if (LineView.ModelIndex > LineModelIndex)
 		{
-			// Simple case where we're either the start of, or are contained within, the line view
-			if(Offset == 0 || LineModel.Text->IsEmpty() || LineView.Range.Contains(Offset))
-			{
-				return Index;
-			}
+			break;
+		}
+		check(LineView.ModelIndex == LineModelIndex);
 
-			// If we're the last line, then we also need to test for the end index being part of the range
-			const bool bIsLastLineForModel = Index == (InLineViews.Num() - 1) || InLineViews[Index + 1].ModelIndex != LineModelIndex;
-			if((bIsLastLineForModel || bPerformInclusiveBoundsCheck) && LineView.Range.EndIndex == Offset)
-			{
-				return Index;
-			}
+		// Simple case where we're either the start of, or are contained within, the line view
+		if (Offset == 0 || LineModel.Text->IsEmpty() || LineView.Range.Contains(Offset))
+		{
+			return Index;
+		}
+
+		// If we're the last line, then we also need to test for the end index being part of the range
+		const bool bIsLastLineForModel = Index == (LineViews.Num() - 1) || LineViews[Index + 1].ModelIndex != LineModelIndex;
+		if ((bIsLastLineForModel || bPerformInclusiveBoundsCheck) && LineView.Range.EndIndex == Offset)
+		{
+			return Index;
 		}
 	}
 
@@ -1584,105 +2194,88 @@ int32 FTextLayout::GetLineViewIndexForTextLocation(const TArray< FTextLayout::FL
 
 FTextLocation FTextLayout::GetTextLocationAt( const FVector2D& Relative, ETextHitPoint* const OutHitPoint ) const
 {
-	// Early out if we have no LineViews
-	if (LineViews.Num() == 0)
+	if (LineModels.IsEmpty())
 	{
 		return FTextLocation(0,0);
 	}
 
-	// Iterate until we find a LineView that is below our expected Y location
+	const int32 LineModelIndex = FMath::Max( 0, Algo::UpperBoundBy(LineModels, Relative.Y - GetVerticalDisplayOffset(), &FLineModel::EstimatedVerticalOffset) - 1);
+	int32 LineViewIndex = const_cast<FTextLayout*>(this)->EnsureLineViewIsCreatedForLineModel(LineModelIndex, INDEX_NONE);
+
+	// Find the right ViewLine, as this LineModel could have multiple
 	int32 ViewIndex;
-	for (ViewIndex = 0; ViewIndex < LineViews.Num(); ViewIndex++)
+	for (ViewIndex = LineViewIndex + 1; ViewIndex < LineViews.Num(); ViewIndex++)
 	{
 		const FLineView& LineView = LineViews[ ViewIndex ];
-
-		if (LineView.Offset.Y > Relative.Y)
+		if (LineView.OffsetY + GetVerticalDisplayOffset() > Relative.Y)
 		{
-			// Set the ViewIndex back to the previous line, but not lower than the first line
-			ViewIndex = FMath::Max( 0, ViewIndex - 1 );
 			break;
 		}
 	}
+	LineViewIndex = ViewIndex - 1;
 
-	//if none of the lines are below our expected Y location then...
-	if (ViewIndex >= LineViews.Num())
-	{
-		// just use the very last line
-		ViewIndex = LineViews.Num() - 1;
-		const FLineView& LineView = LineViews[ ViewIndex ];
-		return GetTextLocationAt( LineView, Relative, OutHitPoint );
-	}
-	else 
-	{
-		// if the current LineView does not encapsulate our expected Y location then jump to the next LineView
-		// if we aren't already at the last LineView
-		const FLineView& LineView = LineViews[ ViewIndex ];
-		if ((LineView.Offset.Y + LineView.Size.Y) < Relative.Y && ViewIndex < LineViews.Num() - 1)
-		{
-			++ViewIndex;
-		}
-	}
-
-	const FLineView& LineView = LineViews[ ViewIndex ];
-	return GetTextLocationAt( LineView, FVector2D(Relative.X, LineView.Offset.Y), OutHitPoint );
+	const FLineView& LineView = LineViews[LineViewIndex];
+	return GetTextLocationAt( LineView, FVector2D(Relative.X, LineView.OffsetY + GetVerticalDisplayOffset()), OutHitPoint );
 }
 
-FVector2D FTextLayout::GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const
+UE::Slate::FDeprecateVector2DResult FTextLayout::GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const
 {
-	const int32 LineModelIndex = Location.GetLineIndex();
 	const int32 Offset = Location.GetOffset();
 
 	// Find the LineView which encapsulates the location's offset
-	const int32 LineViewIndex = GetLineViewIndexForTextLocation( LineViews, Location, bPerformInclusiveBoundsCheck );
+	const int32 LineViewIndex = GetLineViewIndexForTextLocation( Location, bPerformInclusiveBoundsCheck );
 
 	// if we failed to find a LineView for the location, early out
 	if ( !LineViews.IsValidIndex( LineViewIndex ) )
 	{
-		return FVector2D( ForceInitToZero );
+		return FVector2f( ForceInitToZero );
 	}
 
-	const FTextLayout::FLineView& LineView = LineViews[ LineViewIndex ];
+	const FLineView& LineView = LineViews[ LineViewIndex ];
 
-	//Iterate over the LineView's blocks...
+	// Iterate over the LineView's blocks...
 	for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); BlockIndex++)
 	{
 		const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[ BlockIndex ];
 		const FTextRange& BlockRange = Block->GetTextRange();
 
-		//if the block's range contains the specified locations offset...
+		// if the block's range contains the specified locations offset...
 		if (BlockRange.InclusiveContains(Offset))
 		{
 			// Ask the block for the exact screen location
 			const FVector2D ScreenLocation = Block->GetRun()->GetLocationAt( Block, Offset - BlockRange.BeginIndex, Scale );
 
 			// if the block was unable to provide a location continue iterating
-			if ( ScreenLocation.IsZero() )
+			if ( !ensure(!ScreenLocation.IsZero()) )
 			{
 				continue;
 			}
 
-			return ScreenLocation;
+			// Add display offset to convert content-space -> display-space
+			const FVector2f LineDisplayOffset(GetLineViewHorizontalDisplayOffset(LineView), GetVerticalDisplayOffset());
+			return FVector2f(ScreenLocation) + LineDisplayOffset;
 		}
 	}
 
 	// Failed to find the screen location
-	return FVector2D( ForceInitToZero );
+	return FVector2f( ForceInitToZero );
 }
 
 bool FTextLayout::InsertAt(const FTextLocation& Location, TCHAR Character)
 {
 	const int32 InsertLocation = Location.GetOffset();
-	const int32 LineIndex = Location.GetLineIndex();
+	const int32 LineModelIndex = Location.GetLineIndex();
 
-	if (!LineModels.IsValidIndex(LineIndex))
+	if (!LineModels.IsValidIndex(LineModelIndex))
 	{
 		return false;
 	}
 
-	FLineModel& LineModel = LineModels[LineIndex];
+	FLineModel& LineModel = LineModels[LineModelIndex];
 
 	LineModel.Text->InsertAt(InsertLocation, Character);
 	LineModel.DirtyFlags |= ELineModelDirtyState::All;
+	const int32 PreviousLineViewIndex = RemoveLineViewsForLineModel(LineModelIndex); // always clear the LineView when the LineView dirty flag is added
 
 	bool RunIsAfterInsertLocation = false;
 	for (int32 RunIndex = 0; RunIndex < LineModel.Runs.Num(); RunIndex++)
@@ -1730,24 +2323,29 @@ bool FTextLayout::InsertAt(const FTextLocation& Location, TCHAR Character)
 		}
 	}
 
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
+	{
+		CreateLineViewForLineModel(LineModelIndex, PreviousLineViewIndex);
+	}
+
 	return true;
 }
 
 bool FTextLayout::InsertAt(const FTextLocation& Location, const FString& Text)
 {
 	const int32 InsertLocation = Location.GetOffset();
-	const int32 LineIndex = Location.GetLineIndex();
+	const int32 LineModelIndex = Location.GetLineIndex();
 
-	if (!LineModels.IsValidIndex(LineIndex))
+	if (!LineModels.IsValidIndex(LineModelIndex))
 	{
 		return false;
 	}
 
-	FLineModel& LineModel = LineModels[LineIndex];
+	FLineModel& LineModel = LineModels[LineModelIndex];
 
 	LineModel.Text->InsertAt(InsertLocation, Text);
 	LineModel.DirtyFlags |= ELineModelDirtyState::All;
+	const int32 PreviousLineViewIndex = RemoveLineViewsForLineModel(LineModelIndex); // always clear the LineView when the LineView dirty flag is added
 
 	bool RunIsAfterInsertLocation = false;
 	for (int32 RunIndex = 0; RunIndex < LineModel.Runs.Num(); RunIndex++)
@@ -1796,27 +2394,32 @@ bool FTextLayout::InsertAt(const FTextLocation& Location, const FString& Text)
 		}
 	}
 
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
+	{
+		CreateLineViewForLineModel(LineModelIndex, PreviousLineViewIndex);
+	}
+
 	return true;
 }
 
-bool FTextLayout::InsertAt(const FTextLocation& Location, TSharedRef<IRun> InRun, const bool bAlwaysKeepRightRun)
+bool FTextLayout::InsertAt(const FTextLocation& Location, const TSharedRef<IRun>& InRun, const bool bAlwaysKeepRightRun)
 {
 	const int32 InsertLocation = Location.GetOffset();
-	const int32 LineIndex = Location.GetLineIndex();
+	const int32 LineModelIndex = Location.GetLineIndex();
 
-	if (!LineModels.IsValidIndex(LineIndex))
+	if (!LineModels.IsValidIndex(LineModelIndex))
 	{
 		return false;
 	}
 
-	FLineModel& LineModel = LineModels[LineIndex];
+	FLineModel& LineModel = LineModels[LineModelIndex];
 
 	FString NewRunText;
 	InRun->AppendTextTo(NewRunText);
 
 	LineModel.Text->InsertAt(InsertLocation, NewRunText);
 	LineModel.DirtyFlags |= ELineModelDirtyState::All;
+	const int32 PreviousLineViewIndex = RemoveLineViewsForLineModel(LineModelIndex); // always clear the LineView when the LineView dirty flag is added
 
 	bool RunIsAfterInsertLocation = false;
 	for (int32 RunIndex = 0; RunIndex < LineModel.Runs.Num(); RunIndex++)
@@ -1893,25 +2496,29 @@ bool FTextLayout::InsertAt(const FTextLocation& Location, TSharedRef<IRun> InRun
 		}
 	}
 
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
+	{
+		CreateLineViewForLineModel(LineModelIndex, PreviousLineViewIndex);
+	}
+
 	return true;
 }
 
-bool FTextLayout::JoinLineWithNextLine(int32 LineIndex)
+bool FTextLayout::JoinLineWithNextLine(int32 LineModelIndex)
 {
-	if (!LineModels.IsValidIndex(LineIndex) || !LineModels.IsValidIndex(LineIndex + 1))
+	if (!LineModels.IsValidIndex(LineModelIndex) || !LineModels.IsValidIndex(LineModelIndex + 1))
 	{
 		return false;
 	}
 
 	//Grab both lines we are supposed to join
-	FLineModel& LineModel = LineModels[LineIndex];
-	FLineModel& NextLineModel = LineModels[LineIndex + 1];
+	FLineModel& LineModel = LineModels[LineModelIndex];
+	FLineModel& NextLineModel = LineModels[LineModelIndex + 1];
 
 	//If the next line is empty we'll just remove it
 	if (NextLineModel.Text->Len() == 0)
 	{
-		return RemoveLine(LineIndex + 1);
+		return RemoveLine(LineModelIndex + 1);
 	}
 
 	const int32 LineLength = LineModel.Text->Len();
@@ -1921,6 +2528,7 @@ bool FTextLayout::JoinLineWithNextLine(int32 LineIndex)
 
 	//Dirty the current line
 	LineModel.DirtyFlags |= ELineModelDirtyState::All;
+	const int32 PreviousLineViewIndex = RemoveLineViewsForLineModel(LineModelIndex); // always clear the LineView when the LineView dirty flag is added
 
 	//Iterate through all of the next lines runs and bring them over to the current line
 	for (int32 RunIndex = 0; RunIndex < NextLineModel.Runs.Num(); RunIndex++)
@@ -1937,24 +2545,28 @@ bool FTextLayout::JoinLineWithNextLine(int32 LineIndex)
 		}
 	}
 
-	//Remove the next line from the list of line models
-	LineModels.RemoveAt(LineIndex + 1, EAllowShrinking::No);
+	// Remove the next line
+	RemoveLine(LineModelIndex + 1);
 
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
+	{
+		CreateLineViewForLineModel(LineModelIndex, PreviousLineViewIndex);
+	}
+
 	return true;
 }
 
 bool FTextLayout::SplitLineAt(const FTextLocation& Location)
 {
 	int32 BreakLocation = Location.GetOffset();
-	int32 LineIndex = Location.GetLineIndex();
+	int32 LineModelIndex = Location.GetLineIndex();
 
-	if (!LineModels.IsValidIndex(LineIndex))
+	if (!LineModels.IsValidIndex(LineModelIndex))
 	{
 		return false;
 	}
 
-	FLineModel& LineModel = LineModels[LineIndex];
+	FLineModel& LineModel = LineModels[LineModelIndex];
 
 	FLineModel LeftLineModel(MakeShareable(new FString(FString::ConstructFromPtrSize(**LineModel.Text, BreakLocation))));
 	FLineModel RightLineModel(MakeShareable(new FString(FString::ConstructFromPtrSize(**LineModel.Text + BreakLocation, LineModel.Text->Len() - BreakLocation))));
@@ -2028,24 +2640,47 @@ bool FTextLayout::SplitLineAt(const FTextLocation& Location)
 		}
 	}
 
-	LineModels[LineIndex] = LeftLineModel;
-	LineModels.Insert(RightLineModel, LineIndex + 1);
 
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
+	const bool bAdjustFollowingLines = false; // We don't want to shift the following lines yet
+
+	// Then we replace the LineModel with the Left one
+	LineModels[LineModelIndex] = LeftLineModel;
+	FillLineModelEstimatedData(LineModelIndex, bAdjustFollowingLines);
+
+	// And we add the Right one
+	LineModels.Insert(RightLineModel, LineModelIndex + 1);
+	FillLineModelEstimatedData(LineModelIndex + 1, bAdjustFollowingLines);
+
+	// We need to delete the associated LineView and to shift the ModelIndex and the Offset of the remaining LineViews
+	const int32 NextLineViewIndex = RemoveLineViewsForLineModel(LineModelIndex); // NextLineViewIndex now points to the next LineView (or -1)
+	const int32 NextLineModelIndex = LineModelIndex + 2; // We want to start after the last line we inserted which is already right
+	const int32 ResolvedNextLineViewIndex = ShiftLineViewModelIndices(NextLineModelIndex, NextLineViewIndex, +1); // Fix stale ModelIndices before ShiftLinesVertically reads them
+	ShiftLinesVertically(NextLineModelIndex, ResolvedNextLineViewIndex);
+
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
+	{
+		const FInt32Range NewIndices = CreateLineViewForLineModel(LineModelIndex, NextLineViewIndex);
+		check(!NewIndices.IsEmpty());
+		CreateLineViewForLineModel(LineModelIndex + 1, NewIndices.GetUpperBoundValue() + 1);
+	}
+
+#if WITH_SLATE_DEBUGGING
+	ensure(ValidateLineLayout());
+#endif
 	return true;
 }
 
 bool FTextLayout::RemoveAt( const FTextLocation& Location, int32 Count )
 {
 	int32 RemoveLocation = Location.GetOffset();
-	int32 LineIndex = Location.GetLineIndex();
+	int32 LineModelIndex = Location.GetLineIndex();
 
-	if (!LineModels.IsValidIndex(LineIndex))
+	if (!LineModels.IsValidIndex(LineModelIndex))
 	{
 		return false;
 	}
 
-	FLineModel& LineModel = LineModels[LineIndex];
+	FLineModel& LineModel = LineModels[LineModelIndex];
 
 	//Make sure we aren't trying to remove more characters then we have
 	Count = FMath::Min(Count, LineModel.Text->Len() - RemoveLocation);
@@ -2057,6 +2692,7 @@ bool FTextLayout::RemoveAt( const FTextLocation& Location, int32 Count )
 
 	LineModel.Text->RemoveAt(RemoveLocation, Count);
 	LineModel.DirtyFlags |= ELineModelDirtyState::All;
+	const int32 PreviousLineViewIndex = RemoveLineViewsForLineModel(LineModelIndex); // always clear the LineView when the LineView dirty flag is added
 
 	const FTextRange RemoveTextRange(RemoveLocation, RemoveLocation + Count);
 	for (int32 RunIndex = LineModel.Runs.Num() - 1; RunIndex >= 0; --RunIndex)
@@ -2118,218 +2754,79 @@ bool FTextLayout::RemoveAt( const FTextLocation& Location, int32 Count )
 		}
 	}
 
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
+	{
+		CreateLineViewForLineModel(LineModelIndex, PreviousLineViewIndex);
+	}
+
 	return true;
 }
 
-bool FTextLayout::RemoveLine(int32 LineIndex)
+bool FTextLayout::RemoveLine(int32 LineModelIndex)
 {
-	if (!LineModels.IsValidIndex(LineIndex))
+	if (!LineModels.IsValidIndex(LineModelIndex))
 	{
 		return false;
 	}
 
-	LineModels.RemoveAt(LineIndex);
+	// We need to delete the associated LineView and to shift the ModelIndex and the Offset of the remaining LineViews
+	const int32 NextLineViewIndex = RemoveLineViewsForLineModel(LineModelIndex);
+	FLineModel PreviousLineModel = MoveTemp(LineModels[LineModelIndex]);
+	LineModels.RemoveAt(LineModelIndex);
 
-	// If our layout is clean, then we can remove this line immediately (and efficiently)
-	// If our layout is dirty, then we might as well wait as the next UpdateLayout call will remove it
-	if (!(DirtyFlags & ETextLayoutDirtyState::Layout))
-	{
-		//Lots of room for additional optimization
-		float OffsetAdjustment = 0.0f;
-		float HeightAdjustment = 0.0f;
+	const int32 ResolvedNextLineViewIndex = ShiftLineViewModelIndices(LineModelIndex, NextLineViewIndex, -1); // Fix stale ModelIndices before ShiftLinesVertically reads them
+	ShiftLinesVertically(LineModelIndex, ResolvedNextLineViewIndex);
 
-		for (int32 ViewIndex = 0; ViewIndex < LineViews.Num(); ViewIndex++)
-		{
-			FLineView& LineView = LineViews[ViewIndex];
+	OnLineRemoved(PreviousLineModel);
 
-			if (LineView.ModelIndex == LineIndex)
-			{
-				HeightAdjustment += LineView.Size.Y;
-
-				if (LineViews.IsValidIndex(ViewIndex + 1))
-				{
-					OffsetAdjustment += (LineViews[ViewIndex + 1].Offset.Y - LineView.Offset.Y);
-				}
-				else // Last line is being removed - OverHeight needs to be re-computed from the preceding line
-				{
-					float NewOverHeight = 0.f;
-					if (ViewIndex > 0)
-					{
-						FLineView& PrevLineView = LineViews[ViewIndex - 1];
-						NewOverHeight = PrevLineView.Size.Y - PrevLineView.TextHeight;
-					}
-					if (!ApplyLineHeightToBottomLine)
-					{
-						HeightAdjustment += NewOverHeight - OverHeight;
-					}
-					OverHeight = NewOverHeight;
-				}
-
-				LineViews.RemoveAt(ViewIndex);
-				LineViewsToJustify.Remove(ViewIndex);
-				--ViewIndex;
-			}
-			else if (LineView.ModelIndex > LineIndex)
-			{
-				//We've removed a line model so update the LineView indices
-				--LineView.ModelIndex;
-				LineView.Offset.Y -= OffsetAdjustment;
-
-				for (const TSharedRef< ILayoutBlock >& Block : LineView.Blocks)
-				{
-					FVector2D BlockOffset = Block->GetLocationOffset();
-					BlockOffset.Y -= OffsetAdjustment;
-					Block->SetLocationOffset(BlockOffset);
-				}
-			}
-		}
-
-		TextLayoutSize.Height -= HeightAdjustment;
-	}
-
+#if WITH_SLATE_DEBUGGING
+	ensure(ValidateLineLayout());
+#endif
 	return true;
 }
 
 void FTextLayout::AddLine( const FNewLineData& NewLine )
 {
-	// Adjust the layout height to account for the last line OverHeight now that we're adding more lines to the layout
-	if (!LineModels.IsEmpty() && !ApplyLineHeightToBottomLine)
-	{
-		TextLayoutSize.Height += OverHeight;
-	}
-
 	{
 		FLineModel LineModel( NewLine.Text );
 		TransformLineText(LineModel);
 
-		for (const auto& Run : NewLine.Runs)
-		{
-			LineModel.Runs.Add( FRunModel( Run ) );
-		}
+		Algo::Transform(NewLine.Runs, LineModel.Runs, [](const TSharedRef<IRun>& Run) { return FRunModel(Run); });
 
-		LineModels.Add( LineModel );
+		const int32 NewIndex = LineModels.Add(MoveTemp(LineModel));
+		FillLineModelEstimatedData(NewIndex);
 	}
 
 	// If our layout is clean, then we can add this new line immediately (and efficiently)
 	// If our layout is dirty, then we might as well wait as the next UpdateLayout call will add it
-	if (!(DirtyFlags & ETextLayoutDirtyState::Layout))
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
 	{
-		const int32 LineModelIndex = LineModels.Num() - 1;
-		FLineModel& LineModel = LineModels[LineModelIndex];
-
-		CalculateLineTextDirection(LineModel);
-		FlushLineTextShapingCache(LineModel);
-		CreateLineWrappingCache(LineModel);
-
-		BeginLineLayout(LineModel);
-
-		const int32 FirstNewLineViewIndex = LineViews.Num() + 1;
-
-		TArray<TSharedRef<ILayoutBlock>> SoftLine;
-		FlowLineLayout(LineModelIndex, GetWrappingDrawWidth(), SoftLine);
-
-		// Apply the current margin to the newly added lines
-		{
-			const FVector2D MarginOffsetAdjustment = FVector2D(Margin.Left, Margin.Top) * Scale;
-
-			for (int32 LineViewIndex = FirstNewLineViewIndex; LineViewIndex < LineViews.Num(); ++LineViewIndex)
-			{
-				FLineView& LineView = LineViews[LineViewIndex];
-				if (LineView.ModelIndex == LineModelIndex)
-				{
-					LineView.Offset += MarginOffsetAdjustment;
-				}
-			}
-
-			for (const TSharedRef< ILayoutBlock >& Block : SoftLine)
-			{
-				Block->SetLocationOffset( Block->GetLocationOffset() + MarginOffsetAdjustment );
-			}
-		}
-
-		// We need to re-justify all lines, as the new line view(s) added by this line model may have affected everything
-		JustifyLayout();
-
-		EndLineLayout(LineModel);
+		CreateLineViewForLineModel(LineModels.Num() - 1, LineViews.Num()); // Add at the end
 	}
 }
 
 void FTextLayout::AddLines( const TArray<FNewLineData>& NewLines )
 {
-	// Adjust the layout height to account for the last line OverHeight now that we're adding more lines to the layout
-	if (!LineModels.IsEmpty() && !ApplyLineHeightToBottomLine)
-	{
-		TextLayoutSize.Height += OverHeight;
-	}
-
-	LineModels.Reserve(NewLines.Num());
-	for (const auto& NewLine : NewLines)
+	LineModels.Reserve(LineModels.Num() + NewLines.Num());
+	for (const FNewLineData& NewLine : NewLines)
 	{
 		FLineModel LineModel( NewLine.Text );
 		TransformLineText(LineModel);
 
-		LineModel.Runs.Reserve(NewLine.Runs.Num());
-		for (const auto& Run : NewLine.Runs)
-		{
-			LineModel.Runs.Add( FRunModel( Run ) );
-		}
+		Algo::Transform(NewLine.Runs, LineModel.Runs, [](const TSharedRef<IRun>& Run) { return FRunModel(Run); });
 
-		LineModels.Add( LineModel );
+		const int32 NewIndex = LineModels.Add(MoveTemp(LineModel));
+		FillLineModelEstimatedData(NewIndex);
 	}
 
 	// If our layout is clean, then we can add this new line immediately (and efficiently)
 	// If our layout is dirty, then we might as well wait as the next UpdateLayout call will add it
-	if (!(DirtyFlags & ETextLayoutDirtyState::Layout))
+	if (!(DirtyFlags & ETextLayoutDirtyState::Layout) && !bLazyViewGeneration)
 	{
 		const int32 FirstNewLineModelIndex = LineModels.Num() - NewLines.Num();
-
-		for (int32 LineModelIndex = FirstNewLineModelIndex; LineModelIndex < LineModels.Num(); ++LineModelIndex)
+		for (FLineViewIterator LineView = FLineViewIterator::FromFirstViewOfLineModelIndex(*this, FirstNewLineModelIndex); LineView; ++LineView)
 		{
-			FLineModel& LineModel = LineModels[LineModelIndex];
-			BeginLineLayout(LineModel);
-		}
-
-		for (int32 LineModelIndex = FirstNewLineModelIndex; LineModelIndex < LineModels.Num(); ++LineModelIndex)
-		{
-			FLineModel& LineModel = LineModels[LineModelIndex];
-
-			CalculateLineTextDirection(LineModel);
-			FlushLineTextShapingCache(LineModel);
-			CreateLineWrappingCache(LineModel);
-
-			const int32 FirstNewLineViewIndex = LineViews.Num() + 1;
-
-			TArray<TSharedRef<ILayoutBlock>> SoftLine;
-			FlowLineLayout(LineModelIndex, GetWrappingDrawWidth(), SoftLine);
-
-			// Apply the current margin to the newly added lines
-			{
-				const FVector2D MarginOffsetAdjustment = FVector2D(Margin.Left, Margin.Top) * Scale;
-
-				for (int32 LineViewIndex = FirstNewLineViewIndex; LineViewIndex < LineViews.Num(); ++LineViewIndex)
-				{
-					FLineView& LineView = LineViews[LineViewIndex];
-					if (LineView.ModelIndex == LineModelIndex)
-					{
-						LineView.Offset += MarginOffsetAdjustment;
-					}
-				}
-
-				for (const TSharedRef< ILayoutBlock >& Block : SoftLine)
-				{
-					Block->SetLocationOffset( Block->GetLocationOffset() + MarginOffsetAdjustment );
-				}
-			}
-		}
-
-		// We need to re-justify all lines, as the new line view(s) added by this line model may have affected everything
-		JustifyLayout();
-
-		for (int32 LineModelIndex = FirstNewLineModelIndex; LineModelIndex < LineModels.Num(); ++LineModelIndex)
-		{
-			FLineModel& LineModel = LineModels[LineModelIndex];
-			EndLineLayout(LineModel);
+			// This will generate the LineViews
 		}
 	}
 }
@@ -2411,6 +2908,234 @@ void FTextLayout::GetAsTextAndOffsets(FString* const OutDisplayText, FTextOffset
 
 		DisplayTextLength += LineLength;
 	}
+}
+
+int32 FTextLayout::GetFirstLineViewIndexForLineModel(int32 LineModelIndex) const
+{
+	// using UpperBound to be sure we get the first LineView with the given LineModel
+	const int32 Index = Algo::UpperBoundBy(LineViews, LineModelIndex-1, &FLineView::ModelIndex);
+	if (LineViews.IsValidIndex(Index) && LineViews[Index].ModelIndex == LineModelIndex)
+	{
+		return Index;
+	}
+	return INDEX_NONE;
+}
+
+int32 FTextLayout::GetFirstLineViewIndexAfterLineModel(int32 LineModelIndex) const
+{
+	// Note that UpperBound returns LineViews.Num() if not found or empty
+	return Algo::UpperBoundBy(LineViews, LineModelIndex, &FLineView::ModelIndex);
+}
+
+int32 FTextLayout::GetFirstLineViewInsertionIndexForLineModel(int32 LineModelIndex) const
+{
+	if (LineViews.IsEmpty())
+	{
+		return 0;
+	}
+
+	// Note that GetFirstLineViewIndexAfterLineModel returns LineViews.Num() if not found or empty
+	const int32 Index = GetFirstLineViewIndexAfterLineModel(LineModelIndex);
+	if (!LineViews.IsValidIndex(Index-1) || ensure(LineViews[Index-1].ModelIndex != LineModelIndex))
+	{
+		return Index;
+	}
+	return INDEX_NONE; // The preceding LineView was generated from this LineModel
+}
+
+int32 FTextLayout::RemoveLineViewsForLineModel(int32 LineModelIndex)
+{
+	const float MarginWidth = Margin.GetTotalSpaceAlong<Orient_Horizontal>() * Scale;
+
+	// Capture this line's width contribution while removing its views
+	float OldLineMaxWidth = 0.f;
+	const int32 LineViewIndex = GetFirstLineViewIndexForLineModel(LineModelIndex);
+	if (LineViewIndex != INDEX_NONE)
+	{
+		while (LineViews.IsValidIndex(LineViewIndex) && LineViews[LineViewIndex].ModelIndex == LineModelIndex)
+		{
+			OldLineMaxWidth = FMath::Max(OldLineMaxWidth, LineViews[LineViewIndex].Size.X);
+			LineViews.RemoveAt(LineViewIndex, EAllowShrinking::No);
+		}
+	}
+	if (LineModels.IsValidIndex(LineModelIndex))
+	{
+		LineModels[LineModelIndex].DirtyFlags |= ELineModelDirtyState::LineView;
+	}
+
+	// If this line was driving DrawWidth, recompute it from the remaining views
+	if (OldLineMaxWidth + MarginWidth >= TextLayoutSize.DrawWidth)
+	{
+		float MaxLineWidth = 0.f;
+		for (const FLineView& View : LineViews)
+		{
+			MaxLineWidth = FMath::Max(MaxLineWidth, View.Size.X);
+		}
+
+		const float NewDrawWidth = MaxLineWidth + MarginWidth;
+		if (NewDrawWidth != TextLayoutSize.DrawWidth)
+		{
+			TextLayoutSize.DrawWidth = NewDrawWidth;
+		}
+	}
+
+	return LineViewIndex;
+}
+
+bool FTextLayout::ValidateLineLayout() const
+{
+	const float SmallNumber = 1e-8f; // we only care about pixel difference
+
+	// Check the full EstimatedVerticalOffset chain for all models, including those without generated views.
+	for (int32 ModelIndex = 0; ModelIndex < LineModels.Num(); ++ModelIndex)
+	{
+		const float ExpectedVerticalOffset = (ModelIndex == 0) ? 0.f : LineModels[ModelIndex - 1].GetEstimatedBottomOffset();
+		if (!FMath::IsNearlyEqual(LineModels[ModelIndex].EstimatedVerticalOffset, ExpectedVerticalOffset, SmallNumber))
+		{
+			UE_LOGF(LogSlate, Error, "ValidateLineLayout: ModelIndex=%d EstimatedVerticalOffset=%.8f does not match ExpectedVerticalOffset=%.8f", ModelIndex, LineModels[ModelIndex].EstimatedVerticalOffset, ExpectedVerticalOffset);
+			return false;
+		}
+	}
+
+	// Delegate view-position checks to the range overload.
+	return LineViews.IsEmpty() || ValidateLineLayout(0, LineViews.Num() - 1);
+}
+
+bool FTextLayout::ValidateLineLayout(int32 FromLineViewIndex, int32 ToLineViewIndex) const
+{
+	const float SmallNumber = 1e-8f; // we only care about pixel difference
+
+	if (FromLineViewIndex == INDEX_NONE && ToLineViewIndex == INDEX_NONE)
+	{
+		return true;
+	}
+	if (!LineViews.IsValidIndex(FromLineViewIndex) || !LineViews.IsValidIndex(ToLineViewIndex))
+	{
+		UE_LOGF(LogSlate, Error, "ValidateLineLayout: Invalid view index range [%d, %d], LineViews.Num()=%d", FromLineViewIndex, ToLineViewIndex, LineViews.Num());
+		return false;
+	}
+
+	// Check the EstimatedVerticalOffset chain for all model indices spanned by this view range,
+	// including any gap models without generated views.
+	for (int32 ModelIndex = LineViews[FromLineViewIndex].ModelIndex; ModelIndex <= LineViews[ToLineViewIndex].ModelIndex; ++ModelIndex)
+	{
+		const float ExpectedVerticalOffset = (ModelIndex == 0) ? 0.f : LineModels[ModelIndex - 1].GetEstimatedBottomOffset();
+		if (!FMath::IsNearlyEqual(LineModels[ModelIndex].EstimatedVerticalOffset, ExpectedVerticalOffset, SmallNumber))
+		{
+			UE_LOGF(LogSlate, Error, "ValidateLineLayout: ModelIndex=%d EstimatedVerticalOffset=%.8f does not match ExpectedVerticalOffset=%.8f", ModelIndex, LineModels[ModelIndex].EstimatedVerticalOffset, ExpectedVerticalOffset);
+			return false;
+		}
+	}
+
+	for (int32 ViewIndex = FromLineViewIndex; ViewIndex <= ToLineViewIndex; ++ViewIndex)
+	{
+		const FLineView& View = LineViews[ViewIndex];
+		if (!LineModels.IsValidIndex(View.ModelIndex))
+		{
+			UE_LOGF(LogSlate, Error, "ValidateLineLayout: ViewIndex=%d has invalid ModelIndex=%d, LineModels.Num()=%d", ViewIndex, View.ModelIndex, LineModels.Num());
+			return false;
+		}
+
+		const bool bIsFirstViewOfModel = ViewIndex == 0 || LineViews[ViewIndex - 1].ModelIndex != View.ModelIndex;
+		if (bIsFirstViewOfModel)
+		{
+			// First view of a model must anchor to its EstimatedVerticalOffset.
+			if (!FMath::IsNearlyEqual(View.OffsetY, LineModels[View.ModelIndex].EstimatedVerticalOffset, SmallNumber))
+			{
+				UE_LOGF(LogSlate, Error, "ValidateLineLayout: ViewIndex=%d (first of ModelIndex=%d) OffsetY=%.8f does not match EstimatedVerticalOffset=%.8f", ViewIndex, View.ModelIndex, View.OffsetY, LineModels[View.ModelIndex].EstimatedVerticalOffset);
+				return false;
+			}
+
+			// At a cross-model boundary between directly consecutive model indices, verify the EstimatedVerticalOffset chain.
+			// Gap models (non-consecutive indices) cannot be validated here as their EstimatedVerticalOffsets may be deferred.
+			if (ViewIndex > FromLineViewIndex)
+			{
+				const int32 PrevModelIndex = LineViews[ViewIndex - 1].ModelIndex;
+				if (View.ModelIndex == PrevModelIndex + 1)
+				{
+					if (!FMath::IsNearlyEqual(LineModels[View.ModelIndex].EstimatedVerticalOffset, LineModels[PrevModelIndex].GetEstimatedBottomOffset(), SmallNumber))
+					{
+						UE_LOGF(LogSlate, Error, "ValidateLineLayout: ViewIndex=%d cross-model boundary ModelIndex=%d EstimatedVerticalOffset=%.8f does not match PrevModel GetEstimatedBottomOffset=%.8f", ViewIndex, View.ModelIndex, LineModels[View.ModelIndex].EstimatedVerticalOffset, LineModels[PrevModelIndex].GetEstimatedBottomOffset());
+						return false;
+					}
+				}
+			}
+		}
+		else
+		{
+			// Within a model, each view chains from the previous view's bottom.
+			if (!FMath::IsNearlyEqual(View.OffsetY, LineViews[ViewIndex - 1].GetBottomOffset(), SmallNumber))
+			{
+				UE_LOGF(LogSlate, Error, "ValidateLineLayout: ViewIndex=%d OffsetY=%.8f does not match previous view GetBottomOffset=%.8f", ViewIndex, View.OffsetY, LineViews[ViewIndex - 1].GetBottomOffset());
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+int32 FTextLayout::ShiftLinesVertically(int32 StartLineModelIndex, int32 StartLineViewIndex)
+{
+	if (StartLineViewIndex == INDEX_NONE && LineModels.IsValidIndex(StartLineModelIndex))
+	{
+		// We want to adjust the LineViews matching the given LineModel onwards, but they might not be generated
+		StartLineViewIndex = GetFirstLineViewIndexAfterLineModel(StartLineModelIndex - 1);
+	}
+
+	// First, recompute each LineModel's EstimatedVerticalOffset from the previous model's bottom.
+	// Assigning the value directly (rather than adding a height delta to the existing offset) keeps
+	// it consistent with GetEstimatedBottomOffset() of the model above, without float drift.
+	if (LineModels.IsValidIndex(StartLineModelIndex))
+	{
+		for (int32 i = StartLineModelIndex; i < LineModels.Num(); ++i)
+		{
+			LineModels[i].EstimatedVerticalOffset = (i == 0) ? 0.f : LineModels[i - 1].GetEstimatedBottomOffset();
+		}
+	}
+
+	// Then update each LineView's OffsetY using the EstimatedVerticalOffset values just set. The first
+	// view of each model uses the model's EstimatedVerticalOffset directly; later views of the same
+	// model sit just below the previous view.
+	if (LineViews.IsValidIndex(StartLineViewIndex))
+	{
+		for (int32 i = StartLineViewIndex; i < LineViews.Num(); ++i)
+		{
+			FLineView& LineView = LineViews[i];
+			const bool bIsFirstViewOfModel = (i == 0) || (LineViews[i - 1].ModelIndex != LineView.ModelIndex);
+			const float NewOffsetY = bIsFirstViewOfModel
+				? LineModels[LineView.ModelIndex].EstimatedVerticalOffset
+				: LineViews[i - 1].GetBottomOffset();
+
+			const float Delta = NewOffsetY - LineView.OffsetY;
+			LineView.OffsetY = NewOffsetY;
+			for (const TSharedRef<ILayoutBlock>& Block : LineView.Blocks)
+			{
+				Block->SetLocation(Block->GetLocation() + FVector2f(0.0f, Delta));
+			}
+		}
+	}
+
+	UpdateTextLayoutHeight();
+
+	return StartLineViewIndex;
+}
+
+int32 FTextLayout::ShiftLineViewModelIndices(int32 StartLineModelIndex, int32 StartLineViewIndex, int32 ModelIndexShift)
+{
+	if (StartLineViewIndex == INDEX_NONE && LineModels.IsValidIndex(StartLineModelIndex))
+	{
+		StartLineViewIndex = GetFirstLineViewIndexAfterLineModel(StartLineModelIndex - 1);
+	}
+
+	if (LineViews.IsValidIndex(StartLineViewIndex))
+	{
+		for (int32 i = StartLineViewIndex; i < LineViews.Num(); ++i)
+		{
+			LineViews[i].ModelIndex += ModelIndexShift;
+		}
+	}
+	return StartLineViewIndex;
 }
 
 void GetRangeAsTextFromLine(FString& DisplayText, const FTextLayout::FLineModel& LineModel, const FTextRange& Range)
@@ -2565,43 +3290,40 @@ bool FTextLayout::AreAnyFontFacesLoading() const
 	return !LoadingFontFaces.IsEmpty();
 }
 
-
-void FTextLayout::SetVisibleRegion( const FVector2D& InViewSize, const FVector2D& InScrollOffset )
+void FTextLayout::SetVisibleSize(const FVector2f& InViewSize)
 {
 	if (ViewSize != InViewSize)
 	{
-		ViewSize = InViewSize;
-		
-		if (LineViewsToJustify.Num() > 0)
+		// We only dirty if the horizontal size has changed, because this can affect wrapping and justification.
+		// Changes in vertical size will only affect the line view displayed, and that is handled in UpdateIfNeeded
+		if (ViewSize.X != InViewSize.X)
 		{
 			// If the view size has changed, we may need to update our positions based on our justification
-			DirtyFlags |= ETextLayoutDirtyState::Layout;
-		}
-	}
-	
-	if (ScrollOffset != InScrollOffset)
-	{
-		const FVector2D PreviousScrollOffset = ScrollOffset;
-		ScrollOffset = InScrollOffset;
-
-		// Use a negative scroll offset since positive scrolling moves things negatively in screen space
-		const FVector2D OffsetAdjustment = -(ScrollOffset - PreviousScrollOffset);
-
-		for (FLineView& LineView : LineViews)
-		{
-			LineView.Offset += OffsetAdjustment;
-
-			for (const TSharedRef< ILayoutBlock >& Block : LineView.Blocks)
+			if (bLazyViewGeneration)
 			{
-				Block->SetLocationOffset( Block->GetLocationOffset() + OffsetAdjustment );
+				DirtyAllLineModels(ELineModelDirtyState::LineView);
+			}
+			else
+			{
+				DirtyFlags |= ETextLayoutDirtyState::Layout;
 			}
 		}
+
+		ViewSize = InViewSize;
+	}
+}
+
+void FTextLayout::SetScaledScrollOffset(const FVector2f& InScaledScrollOffset)
+{
+	if (ScrollOffset != InScaledScrollOffset)
+	{
+		ScrollOffset = InScaledScrollOffset;
 	}
 }
 
 void FTextLayout::SetLineBreakIterator( TSharedPtr<IBreakIterator> InLineBreakIterator )
 {
-	LineBreakIterator = InLineBreakIterator;
+	LineBreakIterator = MoveTemp(InLineBreakIterator);
 	DirtyFlags |= ETextLayoutDirtyState::Layout;
 
 	// Changing the line break iterator will affect the wrapping information for *all lines*
@@ -2616,17 +3338,36 @@ void FTextLayout::SetMargin( const FMargin& InMargin )
 		return;
 	}
 
+	if (Margin.GetTotalSpaceAlong<Orient_Horizontal>() != InMargin.GetTotalSpaceAlong<Orient_Horizontal>())
+	{
+		// Justification offsets are computed at render time and do not require a relayout.
+		// Word-wrap depends on GetWrappingDrawWidth, which subtracts the horizontal margin from WrappingWidth.
+		const bool bIsWrapping = WrappingWidth > 0.0f;
+		if (bIsWrapping)
+		{
+			if (bLazyViewGeneration)
+			{
+				DirtyAllLineModels(ELineModelDirtyState::LineView);
+			}
+			else
+			{
+				DirtyFlags |= ETextLayoutDirtyState::Layout;
+			}
+		}
+	}
 	Margin = InMargin;
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
+	UpdateTextLayoutHeight();
 }
 
 void FTextLayout::SetScale( float Value )
 {
 	if (FMath::IsNaN(Value))
 	{
-		Value = 0.0f;
+		return;
 	}
 
+	ensureMsgf(Value >= SMALL_NUMBER, TEXT("FTextLayout::SetScale called with non-positive value %f; clamping to SMALL_NUMBER."), Value);
+	Value = FMath::Max(SMALL_NUMBER, Value);
 	if (Scale != Value)
 	{
 		Scale = Value;
@@ -2651,7 +3392,7 @@ void FTextLayout::SetTextShapingMethod( const ETextShapingMethod InTextShapingMe
 	// Changing the shaping method will affect the wrapping information for *all lines*
 	// Clear out the entire cache so it gets regenerated on the text call to FlowLayout
 	// Also clear our the base direction for each line, as the shaping method can affect that
-	DirtyAllLineModels(ELineModelDirtyState::WrappingInformation | ELineModelDirtyState::TextBaseDirection | ELineModelDirtyState::ShapingCache);
+	DirtyAllLineModels(ELineModelDirtyState::All);
 }
 
 void FTextLayout::SetTextFlowDirection( const ETextFlowDirection InTextFlowDirection )
@@ -2667,10 +3408,10 @@ void FTextLayout::SetTextFlowDirection( const ETextFlowDirection InTextFlowDirec
 	// Changing the flow direction will affect the wrapping information for *all lines*
 	// Clear out the entire cache so it gets regenerated on the text call to FlowLayout
 	// Also clear our the base direction for each line, as the flow direction can affect that
-	DirtyAllLineModels(ELineModelDirtyState::WrappingInformation | ELineModelDirtyState::TextBaseDirection | ELineModelDirtyState::ShapingCache);
+	DirtyAllLineModels(ELineModelDirtyState::All);
 }
 
-void FTextLayout::SetTextOverflowPolicy(const TOptional<ETextOverflowPolicy> InTextOverflowPolicy)
+void FTextLayout::SetTextOverflowPolicy(const TOptional<ETextOverflowPolicy>& InTextOverflowPolicy)
 {
 	if (TextOverflowPolicyOverride == InTextOverflowPolicy)
 	{
@@ -2687,9 +3428,7 @@ void FTextLayout::SetJustification( ETextJustify::Type Value )
 	{
 		return;
 	}
-
 	Justification = Value;
-	DirtyFlags |= ETextLayoutDirtyState::Layout;
 }
 
 ETextJustify::Type FTextLayout::GetVisualJustification() const
@@ -2708,11 +3447,7 @@ void FTextLayout::SetLineHeightPercentage( float Value )
 
 void FTextLayout::SetApplyLineHeightToBottomLine( bool Value )
 {
-	if ( ApplyLineHeightToBottomLine != Value )
-	{
-		ApplyLineHeightToBottomLine = Value; 
-		DirtyFlags |= ETextLayoutDirtyState::Layout;
-	}
+	ApplyLineHeightToBottomLine = Value;
 }
 
 void FTextLayout::SetWrappingWidth( float Value )
@@ -2760,29 +3495,29 @@ void FTextLayout::SetDebugSourceInfo(const TAttribute<FString>& InDebugSourceInf
 #endif	// !UE_BUILD_SHIPPING
 }
 
-FVector2D FTextLayout::GetSize() const
+UE::Slate::FDeprecateVector2DResult FTextLayout::GetSize() const
 {
-	return TextLayoutSize.GetDrawSize() * Inverse(Scale);
+	return GetDrawSize() * Inverse(Scale);
 }
 
-FVector2D FTextLayout::GetViewSize() const
+UE::Slate::FDeprecateVector2DResult FTextLayout::GetViewSize() const
 {
 	return ViewSize;
 }
 
-FVector2D FTextLayout::GetDrawSize() const
+UE::Slate::FDeprecateVector2DResult FTextLayout::GetDrawSize() const
 {
-	return TextLayoutSize.GetDrawSize();
+	return TextLayoutSize.GetDrawSize() + (ApplyLineHeightToBottomLine ? FVector2f::Zero() : FVector2f(0.0, -OverHeight));
 }
 
-FVector2D FTextLayout::GetWrappedSize() const
+UE::Slate::FDeprecateVector2DResult FTextLayout::GetWrappedSize() const
 {
-	return TextLayoutSize.GetWrappedSize() * Inverse(Scale);
+	return GetWrappedDrawSize() * Inverse(Scale);
 }
 
-FVector2D FTextLayout::GetWrappedDrawSize() const
+UE::Slate::FDeprecateVector2DResult FTextLayout::GetWrappedDrawSize() const
 {
-	return TextLayoutSize.GetWrappedSize();
+	return TextLayoutSize.GetWrappedSize() + (ApplyLineHeightToBottomLine ? FVector2f::Zero() : FVector2f(0.0, -OverHeight));
 }
 
 FTextLayout::~FTextLayout()
@@ -2790,13 +3525,13 @@ FTextLayout::~FTextLayout()
 
 }
 
-FTextLayout::FLineModel::FLineModel( const TSharedRef< FString >& InText ) 
+FTextLayout::FLineModel::FLineModel( const TSharedRef< FString >& InText )
 	: Text( InText )
 	, ShapedTextCache( FShapedTextCache::Create(FSlateApplication::Get().GetRenderer()->GetFontCache()))
-	, TextBaseDirection( TextBiDi::ETextDirection::LeftToRight )
 	, Runs()
 	, BreakCandidates()
 	, RunRenderers()
+	, TextBaseDirection( TextBiDi::ETextDirection::LeftToRight )
 	, DirtyFlags( ELineModelDirtyState::All )
 {
 }
@@ -2835,14 +3570,14 @@ TSharedRef< ILayoutBlock > FTextLayout::FRunModel::CreateBlock( const FBlockDefi
 		if ( SizeRange.BeginIndex != 0 )
 		{
 			StartRangeIndex = BinarySearchForBeginIndex( MeasuredRanges, SizeRange.BeginIndex );
-			check( StartRangeIndex != INDEX_NONE);
+			check( MeasuredRanges.IsValidIndex(StartRangeIndex));
 		}
 
 		EndRangeIndex = StartRangeIndex;
 		if ( StartRangeIndex != MeasuredRanges.Num() - 1 )
 		{
 			EndRangeIndex = BinarySearchForEndIndex( MeasuredRanges, StartRangeIndex, SizeRange.EndIndex );
-			check( EndRangeIndex != INDEX_NONE);
+			check( MeasuredRanges.IsValidIndex(EndRangeIndex));
 		}
 	}
 	else
@@ -2975,7 +3710,7 @@ int32 FTextLayout::FRunModel::BinarySearchForBeginIndex( const TArray< FTextRang
 	return Mid;
 }
 
-int8 FTextLayout::FRunModel::GetKerning(int32 CurrentIndex, float InScale, const FRunTextContext& InTextContext)
+int8 FTextLayout::FRunModel::GetKerning(int32 CurrentIndex, float InScale, const FRunTextContext& InTextContext) const
 {
 	return Run->GetKerning(CurrentIndex, InScale, InTextContext);
 }

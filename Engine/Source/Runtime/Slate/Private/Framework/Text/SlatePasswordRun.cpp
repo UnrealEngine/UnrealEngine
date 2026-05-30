@@ -46,18 +46,17 @@ int32 FSlatePasswordRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& T
 	const ESlateDrawEffect DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
 	const bool ShouldDropShadow = Style.ShadowColorAndOpacity.A > 0.f && Style.ShadowOffset.SizeSquared() > 0.f;
-	const FVector2D BlockLocationOffset = TextArgs.Block->GetLocationOffset();
 	const FTextRange BlockRange = TextArgs.Block->GetTextRange();
 
 	// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
 
 	// A negative shadow offset should be applied as a positive offset to the text to avoid clipping issues
-	const FVector2D DrawShadowOffset(
+	const FVector2f DrawShadowOffset(
 		(Style.ShadowOffset.X > 0.0f) ? Style.ShadowOffset.X * AllottedGeometry.Scale : 0.0f,
 		(Style.ShadowOffset.Y > 0.0f) ? Style.ShadowOffset.Y * AllottedGeometry.Scale : 0.0f
 	);
-	const FVector2D DrawTextOffset(
+	const FVector2f DrawTextOffset(
 		(Style.ShadowOffset.X < 0.0f) ? -Style.ShadowOffset.X * AllottedGeometry.Scale : 0.0f,
 		(Style.ShadowOffset.Y < 0.0f) ? -Style.ShadowOffset.Y * AllottedGeometry.Scale : 0.0f
 	);
@@ -70,7 +69,7 @@ int32 FSlatePasswordRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& T
 		FSlateDrawElement::MakeText(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, TextArgs.Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocationOffset() + DrawShadowOffset))),
+			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, TextArgs.Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocation() + DrawShadowOffset))),
 			PasswordString,
 			0,
 			PasswordString.Len(),
@@ -84,7 +83,7 @@ int32 FSlatePasswordRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& T
 	FSlateDrawElement::MakeText(
 		OutDrawElements,
 		++LayerId,
-		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, TextArgs.Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocationOffset() + DrawTextOffset))),
+		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, TextArgs.Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocation() + DrawTextOffset))),
 		PasswordString,
 		0,
 		PasswordString.Len(),
@@ -98,8 +97,8 @@ int32 FSlatePasswordRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& T
 
 int32 FSlatePasswordRun::GetTextIndexAt(const TSharedRef< ILayoutBlock >& Block, const FVector2D& Location, float Scale, ETextHitPoint* const OutHitPoint) const
 {
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
-	const FVector2D& BlockSize = Block->GetSize();
+	const FVector2f BlockOffset = Block->GetLocation();
+	const FVector2f BlockSize = Block->GetBlockSize();
 
 	const float Left = BlockOffset.X;
 	const float Top = BlockOffset.Y;
@@ -135,7 +134,7 @@ int32 FSlatePasswordRun::GetTextIndexAt(const TSharedRef< ILayoutBlock >& Block,
 
 FVector2D FSlatePasswordRun::GetLocationAt(const TSharedRef< ILayoutBlock >& Block, int32 Offset, float Scale) const
 {
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
+	const FVector2f BlockOffset = Block->GetLocation();
 	const FTextRange& BlockRange = Block->GetTextRange();
 	const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
 
@@ -143,9 +142,9 @@ FVector2D FSlatePasswordRun::GetLocationAt(const TSharedRef< ILayoutBlock >& Blo
 
 	// We draw the password text, so that's what we need to measure
 	const FString PasswordString = BuildPasswordString(RangeToMeasure.Len());
-	const FVector2D OffsetLocation = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(PasswordString, Style.Font, Scale);
+	const FVector2f OffsetLocation = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(PasswordString, Style.Font, Scale);
 
-	return BlockOffset + OffsetLocation;
+	return FVector2D(BlockOffset + OffsetLocation);
 }
 
 TSharedRef<IRun> FSlatePasswordRun::Clone() const

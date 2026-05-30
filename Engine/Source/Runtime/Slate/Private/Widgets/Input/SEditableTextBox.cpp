@@ -28,6 +28,7 @@ SEditableTextBox::~SEditableTextBox() = default;
 void SEditableTextBox::Construct( const FArguments& InArgs )
 {
 	check (InArgs._Style);
+	SetStyle(InArgs._Style);
 
 	PaddingOverride = InArgs._Padding;
 	FontOverride = InArgs._Font;
@@ -96,8 +97,6 @@ void SEditableTextBox::Construct( const FArguments& InArgs )
 		]
 	);
 
-	SetStyle(InArgs._Style);
-
 	ErrorReporting = InArgs._ErrorReporting;
 	if ( ErrorReporting.IsValid() )
 	{
@@ -133,7 +132,11 @@ void SEditableTextBox::SetStyle(const FEditableTextBoxStyle* InStyle)
 
 void SEditableTextBox::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
 {
-	EditableText->SetTextBlockStyle(InTextStyle);
+	// Construct() can call this before EditableText is created, so skip the call until it is valid.
+	if (EditableText.IsValid())
+	{
+		EditableText->SetTextBlockStyle(InTextStyle);
+	}
 }
 
 void SEditableTextBox::SetText(TAttribute<FText> InNewText)

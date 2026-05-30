@@ -52,7 +52,7 @@ void FCursorInfo::SetCursorLocationAndAlignment(const FTextLayout& InTextLayout,
 	// Get the text direction for the block under the cursor
 	{
 		const TArray<FTextLayout::FLineView>& LineViews = InTextLayout.GetLineViews();
-		const int32 LineViewIndex = InTextLayout.GetLineViewIndexForTextLocation(LineViews, InCursorPosition, InCursorAlignment == ECursorAlignment::Right);
+		const int32 LineViewIndex = InTextLayout.GetLineViewIndexForTextLocation(InCursorPosition, InCursorAlignment == ECursorAlignment::Right);
 		if (LineViews.IsValidIndex(LineViewIndex))
 		{
 			const FTextLayout::FLineView& LineView = LineViews[LineViewIndex];
@@ -110,7 +110,8 @@ int32 FCursorLineHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout:
 		return LayerId;
 	}
 
-	const FVector2D Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y);
+	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
+	const FVector2D Location(Offset.X, Offset.Y);
 	const FVector2D Size(Width, Line.TextHeight);
 
 	FLinearColor CursorColorAndOpacity = InWidgetStyle.GetForegroundColor();
@@ -169,7 +170,8 @@ void FTextCompositionHighlighter::SetCompositionBrush(const TAttribute<const FSl
 
 int32 FTextCompositionHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	const FVector2D Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y);
+	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
+	const FVector2D Location(Offset.X, Offset.Y);
 	const FVector2D Size(Width, Line.TextHeight);
 
 	// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry
@@ -204,7 +206,8 @@ FTextSelectionHighlighter::FTextSelectionHighlighter()
 
 int32 FTextSelectionHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	const FVector2D Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y);
+	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
+	const FVector2D Location(Offset.X, Offset.Y);
 
 	// If we've not been set to an explicit color, calculate a suitable one from the linked color
 	const FLinearColor SelectionBackgroundColorAndOpacity = DefaultStyle.SelectedBackgroundColor.IsColorSpecified()
@@ -244,7 +247,8 @@ FTextSearchHighlighter::FTextSearchHighlighter()
 
 int32 FTextSearchHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	const FVector2D Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y);
+	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
+	const FVector2D Location(Offset.X, Offset.Y);
 
 	// If we've not been set to an explicit color, calculate a suitable one from the linked color
 	FLinearColor SelectionBackgroundColorAndOpacity = DefaultStyle.HighlightColor.GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint();

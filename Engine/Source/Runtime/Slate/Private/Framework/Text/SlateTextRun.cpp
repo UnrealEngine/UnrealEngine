@@ -113,7 +113,6 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 	const FTextLayout::FLineView& Line = TextArgs.Line;
 
 	const bool ShouldDropShadow = Style.ShadowColorAndOpacity.A > 0.f && Style.ShadowOffset.SizeSquared() > 0.f;
-	const FVector2D BlockLocationOffset = Block->GetLocationOffset();
 	const FTextRange BlockRange = Block->GetTextRange();
 	const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
 
@@ -121,11 +120,11 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
 
 	// A negative shadow offset should be applied as a positive offset to the text to avoid clipping issues
-	const FVector2D DrawShadowOffset(
+	const FVector2f DrawShadowOffset(
 		(Style.ShadowOffset.X > 0.0f) ? Style.ShadowOffset.X * AllottedGeometry.Scale : 0.0f,
 		(Style.ShadowOffset.Y > 0.0f) ? Style.ShadowOffset.Y * AllottedGeometry.Scale : 0.0f
 	);
-	const FVector2D DrawTextOffset(
+	const FVector2f DrawTextOffset(
 		(Style.ShadowOffset.X < 0.0f) ? -Style.ShadowOffset.X * AllottedGeometry.Scale : 0.0f,
 		(Style.ShadowOffset.Y < 0.0f) ? -Style.ShadowOffset.Y * AllottedGeometry.Scale : 0.0f
 	);
@@ -178,7 +177,7 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 		FSlateDrawElement::MakeShapedText(
 			OutDrawElements,
 			++LayerId,
-			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocationOffset() + DrawShadowOffset))),
+			AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation() + DrawShadowOffset))),
 			ShadowShapedText,
 			DrawEffects,
 			InWidgetStyle.GetColorAndOpacityTint() * Style.ShadowColorAndOpacity,
@@ -191,7 +190,7 @@ int32 FSlateTextRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& TextA
 	FSlateDrawElement::MakeShapedText(
 		OutDrawElements,
 		++LayerId,
-		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocationOffset() + DrawTextOffset))),
+		AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation() + DrawTextOffset))),
 		ShapedText,
 		DrawEffects,
 		InWidgetStyle.GetColorAndOpacityTint() * Style.ColorAndOpacity.GetColor(InWidgetStyle),
@@ -215,8 +214,8 @@ void FSlateTextRun::ArrangeChildren( const TSharedRef< ILayoutBlock >& Block, co
 
 int32 FSlateTextRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, const FVector2D& Location, float Scale, ETextHitPoint* const OutHitPoint ) const
 {
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
-	const FVector2D& BlockSize = Block->GetSize();
+	const FVector2f BlockOffset = Block->GetLocation();
+	const FVector2f BlockSize = Block->GetBlockSize();
 
 	const double Left = BlockOffset.X;
 	const double Top = BlockOffset.Y;
@@ -245,7 +244,7 @@ int32 FSlateTextRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, co
 
 FVector2D FSlateTextRun::GetLocationAt( const TSharedRef< ILayoutBlock >& Block, int32 Offset, float Scale ) const
 {
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
+	const FVector2f BlockOffset = Block->GetLocation();
 	const FTextRange& BlockRange = Block->GetTextRange();
 	const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
 
@@ -253,7 +252,7 @@ FVector2D FSlateTextRun::GetLocationAt( const TSharedRef< ILayoutBlock >& Block,
 	const FTextRange RangeToMeasure = RunUtils::CalculateOffsetMeasureRange(Offset, BlockRange, BlockTextContext.TextDirection);
 	const FVector2D OffsetLocation = ShapedTextCacheUtil::MeasureShapedText(BlockTextContext.ShapedTextCache, FCachedShapedTextKey(FTextRange(0, Text->Len()), Scale, BlockTextContext, Style.Font), RangeToMeasure, **Text);
 
-	return BlockOffset + OffsetLocation;
+	return FVector2D(BlockOffset) + OffsetLocation;
 }
 
 void FSlateTextRun::Move(const TSharedRef<FString>& NewText, const FTextRange& NewRange)

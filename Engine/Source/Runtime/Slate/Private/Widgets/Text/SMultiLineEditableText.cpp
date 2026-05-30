@@ -476,7 +476,12 @@ float SMultiLineEditableText::UpdateAndClampHorizontalScrollBar(const float InVi
 
 		if (bAutoWrapEnabled)
 		{
+			// We need to override the state here because SScrollBar::ShouldBeVisible will not look at the
+			// UserVisibility when bAlwaysShowScrollbar is true
+			HScrollBar->SetState(0.0f, 1.0f);
 			HScrollBar->SetUserVisibility(EVisibility::Collapsed);
+			// We cannot scroll, so ensure that there is no offset
+			return 0.0f;
 		}
 		else
 		{

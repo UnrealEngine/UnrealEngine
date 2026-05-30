@@ -80,7 +80,7 @@ private:
 	FWidgetRunInfo Info;
 	TArray< TSharedRef<SWidget> > Children;
 
-	mutable FVector2D WidgetSize;
+	mutable FVector2f WidgetSize;
 
 };
 #endif //WITH_FANCY_TEXT

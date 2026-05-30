@@ -84,7 +84,8 @@ public:
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
-		const FVector2D Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y);
+		// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
+		const FVector2D& Location = Offset;
 
 		// If we've not been set to an explicit color, calculate a suitable one from the linked color
 		FLinearColor SelectionBackgroundColorAndOpacity = DefaultStyle.SelectedBackgroundColor.GetColor(InWidgetStyle);// *InWidgetStyle.GetColorAndOpacityTint();
@@ -99,7 +100,7 @@ public:
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				++LayerId,
-				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2D(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
+				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
 				&DefaultStyle.HighlightShape,
 				bParentEnabled /*&& bHasKeyboardFocus*/ ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 				SelectionBackgroundColorAndOpacity
@@ -126,7 +127,8 @@ public:
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FTextLayout::FLineView& Line, const FVector2D Offset, const float Width, const FTextBlockStyle& DefaultStyle, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
 	{
-		const FVector2D Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y);
+		// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
+		const FVector2D& Location = Offset;
 
 		// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry
 		const float InverseScale = Inverse(AllottedGeometry.Scale);
@@ -137,7 +139,7 @@ public:
 			FSlateDrawElement::MakeBox(
 				OutDrawElements,
 				++LayerId,
-				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2D(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
+				AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, FVector2f(Width, FMath::Max(Line.Size.Y, Line.TextHeight))), FSlateLayoutTransform(TransformPoint(InverseScale, Location))),
 				&DefaultStyle.HighlightShape,
 				bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
 				BadgeColor
@@ -1320,7 +1322,12 @@ void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButt
 		.AlwaysShowScrollbars(true)
 		.AutoWrapText(this, &SOutputLog::IsWordWrapEnabled)
 		.OnVScrollBarUserScrolled(this, &SOutputLog::OnUserScrolled)
-		.ContextMenuExtender(this, &SOutputLog::ExtendTextBoxMenu);
+		.ContextMenuExtender(this, &SOutputLog::ExtendTextBoxMenu)
+		.CreateSlateTextLayout_Lambda([](SWidget* InOwningWidget, const FTextBlockStyle& InDefaultTextStyle)
+		{
+			const bool bLazyViewGeneration = true;
+			return FSlateTextLayout::Create(InOwningWidget, InDefaultTextStyle, bLazyViewGeneration);
+		});
 
 	// We take the settings bit flags passed in, and register a corresponding runtime tool menu profile.
 	const FName SettingsMenuProfileName = GetSettingsMenuProfileForFlags(InArgs._SettingsMenuFlags);

@@ -34,6 +34,7 @@ namespace
 void SMultiLineEditableTextBox::Construct(const FArguments& InArgs)
 {
 	check (InArgs._Style);
+	SetStyle(InArgs._Style);
 
 	PaddingOverride = InArgs._Padding;
 	HScrollBarPaddingOverride = InArgs._HScrollBarPadding;
@@ -162,8 +163,6 @@ void SMultiLineEditableTextBox::Construct(const FArguments& InArgs)
 		]
 	);
 
-	SetStyle(InArgs._Style);
-
 	ErrorReporting = InArgs._ErrorReporting;
 	if ( ErrorReporting.IsValid() )
 	{
@@ -216,7 +215,11 @@ void SMultiLineEditableTextBox::SetStyle(const FEditableTextBoxStyle* InStyle)
 
 void SMultiLineEditableTextBox::SetTextStyle(const FTextBlockStyle* InTextStyle)
 {
-	EditableText->SetTextStyle(InTextStyle);
+	// Construct() can call this before EditableText is created, so skip the call until it is valid.
+	if (EditableText.IsValid())
+	{
+		EditableText->SetTextStyle(InTextStyle);
+	}
 }
 
 FMargin SMultiLineEditableTextBox::DeterminePadding() const

@@ -9,7 +9,7 @@ class FDefaultLayoutBlock : public ILayoutBlock
 {
 public:
 
-	static TSharedRef< FDefaultLayoutBlock > Create( const TSharedRef< IRun >& InRun, const FTextRange& InRange, FVector2D InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
+	static TSharedRef< FDefaultLayoutBlock > Create( const TSharedRef< IRun >& InRun, const FTextRange& InRange, UE::Slate::FDeprecateVector2DParameter InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
 	{
 		return MakeShareable( new FDefaultLayoutBlock( InRun, InRange, InSize, InTextContext, InRenderer ) );
 	}
@@ -18,12 +18,18 @@ public:
 
 	virtual TSharedRef< IRun > GetRun() const override { return Run; }
 	virtual FTextRange GetTextRange() const override { return Range; }
-	virtual FVector2D GetSize() const override { return Size; }
+	virtual FVector2f GetBlockSize() const override { return Size; }
 	virtual FLayoutBlockTextContext GetTextContext() const override { return TextContext; }
 	virtual TSharedPtr< IRunRenderer > GetRenderer() const override { return Renderer; }
 
-	virtual void SetLocationOffset( const FVector2D& InLocationOffset ) override { LocationOffset = InLocationOffset; }
-	virtual FVector2D GetLocationOffset() const override { return LocationOffset; }
+	virtual void SetLocation( const FVector2f& InBaseLocation ) override { BaseLocation = InBaseLocation; }
+	virtual FVector2f GetLocation() const override { return BaseLocation; }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FVector2D GetSize() const override { return FVector2D(GetBlockSize()); }
+	virtual void SetLocationOffset( const FVector2D& InLocationOffset ) override { SetLocation(FVector2f(InLocationOffset)); }
+	virtual FVector2D GetLocationOffset() const override { return FVector2D(GetLocation()); }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 
@@ -32,11 +38,11 @@ private:
 		return MakeShareable( new FDefaultLayoutBlock( Block ) );
 	}
 
-	FDefaultLayoutBlock( const TSharedRef< IRun >& InRun, const FTextRange& InRange, FVector2D InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
+	FDefaultLayoutBlock( const TSharedRef< IRun >& InRun, const FTextRange& InRange, FVector2f InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
 		: Run( InRun )
 		, Range( InRange )
 		, Size( InSize )
-		, LocationOffset( ForceInitToZero )
+		, BaseLocation( ForceInitToZero )
 		, TextContext( InTextContext )
 		, Renderer( InRenderer )
 	{
@@ -47,7 +53,7 @@ private:
 		: Run( Block.Run )
 		, Range( Block.Range )
 		, Size( Block.Size )
-		, LocationOffset( ForceInitToZero )
+		, BaseLocation( ForceInitToZero )
 		, TextContext( Block.TextContext )
 		, Renderer( Block.Renderer )
 	{
@@ -59,8 +65,8 @@ private:
 	TSharedRef< IRun > Run;
 
 	FTextRange Range;
-	FVector2D Size;
-	FVector2D LocationOffset;
+	FVector2f Size;
+	FVector2f BaseLocation;
 	FLayoutBlockTextContext TextContext;
 	TSharedPtr< IRunRenderer > Renderer;
 };

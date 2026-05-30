@@ -10,7 +10,7 @@ class FWidgetLayoutBlock : public ILayoutBlock
 {
 public:
 
-	static TSharedRef< FWidgetLayoutBlock > Create( const TSharedRef< IRun >& InRun, const TSharedRef< SWidget >& InWidget, const FTextRange& InRange, FVector2D InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
+	static TSharedRef< FWidgetLayoutBlock > Create( const TSharedRef< IRun >& InRun, const TSharedRef< SWidget >& InWidget, const FTextRange& InRange, UE::Slate::FDeprecateVector2DParameter InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
 	{
 		return MakeShareable( new FWidgetLayoutBlock( InRun, InWidget, InRange, InSize, InTextContext, InRenderer ) );
 	}
@@ -21,7 +21,7 @@ public:
 
 	virtual FTextRange GetTextRange() const override { return Range; }
 
-	virtual FVector2D GetSize() const override { return Size; }
+	virtual FVector2f GetBlockSize() const override { return Size; }
 
 	virtual FLayoutBlockTextContext GetTextContext() const override { return TextContext; }
 
@@ -29,8 +29,14 @@ public:
 
 	TSharedRef< SWidget > GetWidget() const { return Widget; }
 
-	virtual void SetLocationOffset( const FVector2D& InLocationOffset ) override { LocationOffset = InLocationOffset; }
-	virtual FVector2D GetLocationOffset() const override { return LocationOffset; }
+	virtual void SetLocation( const FVector2f& InBaseLocation ) override { BaseLocation = InBaseLocation; }
+	virtual FVector2f GetLocation() const override { return BaseLocation; }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FVector2D GetSize() const override { return FVector2D(GetBlockSize()); }
+	virtual void SetLocationOffset( const FVector2D& InLocationOffset ) override { SetLocation(FVector2f(InLocationOffset)); }
+	virtual FVector2D GetLocationOffset() const override { return FVector2D(GetLocation()); }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 
@@ -39,12 +45,12 @@ private:
 		return MakeShareable( new FWidgetLayoutBlock( Block ) );
 	}
 
-	FWidgetLayoutBlock( const TSharedRef< IRun >& InRun, const TSharedRef< SWidget >& InWidget, const FTextRange& InRange, FVector2D InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
+	FWidgetLayoutBlock( const TSharedRef< IRun >& InRun, const TSharedRef< SWidget >& InWidget, const FTextRange& InRange, FVector2f InSize, const FLayoutBlockTextContext& InTextContext, const TSharedPtr< IRunRenderer >& InRenderer )
 		: Run( InRun )
 		, Widget( InWidget )
 		, Range( InRange )
 		, Size( InSize )
-		, LocationOffset( ForceInitToZero )
+		, BaseLocation( ForceInitToZero )
 		, TextContext( InTextContext )
 		, Renderer( InRenderer )
 	{
@@ -56,7 +62,7 @@ private:
 		, Widget( Block.Widget )
 		, Range( Block.Range )
 		, Size( Block.Size )
-		, LocationOffset( ForceInitToZero )
+		, BaseLocation( ForceInitToZero )
 		, TextContext( Block.TextContext )
 		, Renderer( Block.Renderer )
 	{
@@ -69,8 +75,8 @@ private:
 	TSharedRef< SWidget > Widget;
 
 	FTextRange Range;
-	FVector2D Size;
-	FVector2D LocationOffset;
+	FVector2f Size;
+	FVector2f BaseLocation;
 	FLayoutBlockTextContext TextContext;
 	TSharedPtr< IRunRenderer > Renderer;
 };

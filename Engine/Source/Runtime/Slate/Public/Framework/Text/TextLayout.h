@@ -265,7 +265,7 @@ public:
 
 		SLATE_API FVector2D Measure( int32 BeginIndex, int32 EndIndex, float Scale, const FRunTextContext& InTextContext );
 
-		SLATE_API int8 GetKerning( int32 CurrentIndex, float Scale, const FRunTextContext& InTextContext );
+		SLATE_API int8 GetKerning( int32 CurrentIndex, float Scale, const FRunTextContext& InTextContext ) const;
 
 		static SLATE_API int32 BinarySearchForBeginIndex( const TArray< FTextRange >& Ranges, int32 BeginIndex );
 
@@ -294,7 +294,8 @@ public:
 			WrappingInformation = 1<<0,
 			TextBaseDirection = 1<<1, 
 			ShapingCache = 1<<2,
-			All = WrappingInformation | TextBaseDirection | ShapingCache,
+			LineView = 1<<3,
+			All = WrappingInformation | TextBaseDirection | ShapingCache | LineView,
 		};
 	};
 
@@ -304,20 +305,46 @@ public:
 
 		SLATE_API FLineModel( const TSharedRef< FString >& InText );
 
+		float GetEstimatedBottomOffset() const
+		{
+			return EstimatedVerticalOffset + GetEstimatedFullHeight();
+		}
+		/** Returns the estimated Height + OverHeight of this LineModel */
+		float GetEstimatedFullHeight() const
+		{
+			return EstimatedHeightScaled + EstimatedOverHeightScaled;
+		}
+
 		TSharedRef< FString > Text;
 		FShapedTextCacheRef ShapedTextCache;
-		TextBiDi::ETextDirection TextBaseDirection;
 		TArray< FRunModel > Runs;
 		TArray< FBreakCandidate > BreakCandidates;
 		TArray< FTextRunRenderer > RunRenderers;
 		TArray< FTextLineHighlight > LineHighlights;
+
+		/**
+		 * The vertical position of this LineModel, which is the sum of the EstimatedHeightScaled and
+		 * EstimatedOverHeightScaled of the preceding LineModels.
+		 * We need to keep track of it in the LineModel because the LineView might not yet be generated.
+		 */
+		float EstimatedVerticalOffset = 0.f;
+		/**
+		 * The estimated height of the line content which represents the height of all its view lines including their
+		 * overheight apart from the last LineView overheight.
+		 * It is only accurate if the LineModel does not have the LineView dirty state.
+		 */
+		float EstimatedHeightScaled = 0.f;
+		/** The estimated OverHeight of the last LineView of this LineModel. */
+		float EstimatedOverHeightScaled = 0.f;
+
+		TextBiDi::ETextDirection TextBaseDirection;
 		ELineModelDirtyState::Flags DirtyFlags;
 	};
 
 	struct FLineViewHighlight
 	{
 		/** Offset for this highlight, relative to the FLineView::Offset that contains it */
-		FVector2D Offset;
+		FVector2f Offset;
 		/** Width for this highlight, the height will be either FLineView::Size.Y or FLineView::TextHeight depending on whether you want to highlight the entire line, or just the text within the line */
 		float Width;
 		/** Custom highlighter implementation used to do the painting */
@@ -326,16 +353,140 @@ public:
 
 	struct FLineView
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FLineView() = default;
+		FLineView(const FLineView&) = default;
+		FLineView(FLineView&&) = default;
+		FLineView& operator=(const FLineView&) = default;
+		FLineView& operator=(FLineView&&) = default;
+		~FLineView() = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		float GetBottomOffset() const { return OffsetY + Size.Y; }
+		float GetOverHeight() const { return Size.Y - TextHeight; }
+
 		TArray< TSharedRef< ILayoutBlock > > Blocks;
 		TArray< FLineViewHighlight > UnderlayHighlights;
 		TArray< FLineViewHighlight > OverlayHighlights;
-		FVector2D Offset;
-		FVector2D Size;
+		/** Content-space vertical offset of this LineView (pre-scaled). Does not include scroll or margin. For display-space Y, add FTextLayout::GetVerticalDisplayOffset(). */
+		float OffsetY = 0.f;
+		UE_DEPRECATED(5.9, "Use OffsetY and TextLayout::GetLineViewHorizontalDisplayOffset() to get the line position. "
+				"If implementing ISlateLineHighlighter, do not manually add the LineView offset to your highlight "
+				"location - see FTextSelectionHighlighter for the updated pattern.")
+		FDeprecateSlateVector2D Offset;
+		/** The Size of the LineView including OverHeight */
+		FVector2f Size;
+		FTextRange Range;
 		float TextHeight;
 		float JustificationWidth;
-		FTextRange Range;
-		TextBiDi::ETextDirection TextBaseDirection;
 		int32 ModelIndex;
+		TextBiDi::ETextDirection TextBaseDirection;
+	};
+
+	/**
+	 * A LineView Iterator that will generate the LineViews when needed.
+	 * It is recommended over GetLineViewIndexForTextLocation when multiple LineViews need to be retrieved,
+	 * since it generates any missing LineViews automatically as you step through them.
+	 */
+	class FLineViewIterator
+	{
+	public:
+		enum class EFlags : uint8
+		{
+			None = 0,
+			/** Adjust ScrollOffset during lazy backward generation so the starting line stays in the same screen position. */
+			PreserveStartingLinePosition = 1 << 0,
+			/** Defer ShiftLinesVertically to iterator destruction rather than calling it after each generated line. */
+			DeferVerticalLineShift = 1 << 1,
+		};
+
+		/** Create an iterator starting at the given LineViewIndex */
+		[[nodiscard]] static FLineViewIterator FromLineViewIndex(FTextLayout& InTextLayout, int32 InLineViewIndex, EFlags InOptions = EFlags::None)
+		{
+			return FLineViewIterator(InTextLayout, INDEX_NONE, InLineViewIndex, true /* bGenerateFromStart */, InOptions);
+		}
+		/**
+		 * Create an iterator starting at the first LineView of the given LineModel.
+		 * Generally used for forward iteration.
+		 */
+		[[nodiscard]] static FLineViewIterator FromFirstViewOfLineModelIndex(FTextLayout& InTextLayout, int32 InLineModelIndex, EFlags InOptions = EFlags::None)
+		{
+			return FLineViewIterator(InTextLayout, InLineModelIndex, INDEX_NONE, true /* bGenerateFromStart */, InOptions);
+		}
+		/**
+		 * Create an iterator starting at the last LineView of the given LineModel.
+		 * Generally used for backward iteration.
+		 */
+		[[nodiscard]] static FLineViewIterator FromLastViewOfLineModelIndex(FTextLayout& InTextLayout, int32 InLineModelIndex, EFlags InOptions = EFlags::None)
+		{
+			return FLineViewIterator(InTextLayout, InLineModelIndex, INDEX_NONE, false /* bGenerateFromStart */, InOptions);
+		}
+
+	private:
+		SLATE_API FLineViewIterator(FTextLayout& InTextLayout, int32 InLineModelIndex, int32 InLineViewIndex, bool bGenerateFromStart, EFlags InOptions);
+
+	public:
+		SLATE_API ~FLineViewIterator();
+
+		/** Advances iterator to the next element in the container. */
+		SLATE_API FLineViewIterator& operator++();
+
+		UE_NODEBUG FLineViewIterator operator++(int)
+		{
+			FLineViewIterator Tmp(*this);
+			++*this;
+			return Tmp;
+		}
+
+		/** Moves iterator to the previous element in the container. */
+		SLATE_API FLineViewIterator& operator--();
+
+		UE_NODEBUG FLineViewIterator operator--(int)
+		{
+			FLineViewIterator Tmp(*this);
+			--*this;
+			return Tmp;
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT FLineView& operator* () const
+		{
+			return TextLayout.LineViews[ LineViewIndex ];
+		}
+
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT FLineView* operator->() const
+		{
+			return &TextLayout.LineViews[ LineViewIndex ];
+		}
+
+		/** conversion to "bool" returning true if the iterator points to a valid LineView. */
+		UE_NODEBUG [[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
+		{
+			return TextLayout.LineViews.IsValidIndex(LineViewIndex);
+		}
+
+		/** Returns the index to the current LineView. */
+		UE_NODEBUG [[nodiscard]] int32 GetLineViewIndex() const
+		{
+			return LineViewIndex;
+		}
+		/**
+		 * Returns the index to the Line View this iterator started from.
+		 * It can change over the course of iteration if the TextLayout is lazily generating LineViews.
+		 */
+		UE_NODEBUG [[nodiscard]] int32 GetStartingLineViewIndex() const
+		{
+			return StartingLineViewIndex;
+		}
+
+	private:
+		FTextLayout& TextLayout;
+		int32 LineViewIndex = INDEX_NONE;
+		int32 StartingLineViewIndex = INDEX_NONE;
+		int32 SmallestLineViewIndex = INDEX_NONE;
+		int32 BiggestLineViewIndex = INDEX_NONE;
+		EFlags Options = EFlags::None;
+		bool bNeedDeferredForwardAdjustment = false;
+		bool bNeedDeferredBackwardAdjustment = false;
 	};
 
 	/** A mapping between the offsets into the text as a flat string (with line-breaks), and the internal lines used within a text layout */
@@ -381,30 +532,30 @@ public:
 	 * Get the size of the text layout, including any lines which extend beyond the wrapping boundaries (eg, lines with lots of trailing whitespace, or lines with no break candidates)
 	 * @note This value is unscaled
 	 */
-	SLATE_API FVector2D GetSize() const;
+	SLATE_API UE::Slate::FDeprecateVector2DResult GetSize() const;
 
 	/**
 	 * Get the size of the text layout that can actually be seen from the parent widget
 	 */
-	SLATE_API FVector2D GetViewSize() const;
+	SLATE_API UE::Slate::FDeprecateVector2DResult GetViewSize() const;
 
 	/**
 	 * Get the size of the text layout, including any lines which extend beyond the wrapping boundaries (eg, lines with lots of trailing whitespace, or lines with no break candidates)
 	 * @note This value is scaled
 	 */
-	SLATE_API FVector2D GetDrawSize() const;
+	SLATE_API UE::Slate::FDeprecateVector2DResult GetDrawSize() const;
 
 	/**
 	 * Get the size of the text layout after the text has been wrapped, and including the first piece of trailing whitespace for any given soft-wrapped line
 	 * @note This value is unscaled
 	 */
-	SLATE_API FVector2D GetWrappedSize() const;
+	SLATE_API UE::Slate::FDeprecateVector2DResult GetWrappedSize() const;
 
 	/**
 	 * Get the size of the text layout after the text has been wrapped, and including the first piece of trailing whitespace for any given soft-wrapped line
 	 * @note This value is scaled
 	 */
-	SLATE_API FVector2D GetWrappedDrawSize() const;
+	SLATE_API UE::Slate::FDeprecateVector2DResult GetWrappedDrawSize() const;
 
 	inline float GetWrappingWidth() const { return WrappingWidth; }
 	SLATE_API void SetWrappingWidth( float Value );
@@ -437,12 +588,24 @@ public:
 	inline ETextFlowDirection GetTextFlowDirection() const { return TextFlowDirection; }
 	SLATE_API void SetTextFlowDirection( const ETextFlowDirection InTextFlowDirection );
 
-	SLATE_API void SetTextOverflowPolicy(const TOptional<ETextOverflowPolicy> InTextOverflowPolicy);
+	SLATE_API void SetTextOverflowPolicy(const TOptional<ETextOverflowPolicy>& InTextOverflowPolicy);
 
 	inline FMargin GetMargin() const { return Margin; }
 	SLATE_API void SetMargin( const FMargin& InMargin );
 
-	SLATE_API void SetVisibleRegion( const FVector2D& InViewSize, const FVector2D& InScrollOffset );
+	/**
+	 * Sets the visible region size in unscaled (display-space) units.
+	 * The layout multiplies by Scale internally to compute the content-space window.
+	 */
+	SLATE_API void SetVisibleSize(const FVector2f& InViewSize);
+	/** Returns the scaled ScrollOffset used internally (scale is already applied) */
+	inline FVector2f GetScaledScrollOffset() const { return ScrollOffset; }
+	SLATE_API void SetScaledScrollOffset(const FVector2f& InScaledScrollOffset);
+	inline FVector2f GetUnscaledScrollOffset() const { return ScrollOffset / Scale; }
+	inline void SetUnscaledScrollOffset(const FVector2f& InUnscaledScrollOffset)
+	{
+		SetScaledScrollOffset(InUnscaledScrollOffset * Scale);
+	};
 
 	/** Set the iterator to use to detect appropriate soft-wrapping points for lines (or null to go back to using the default) */
 	SLATE_API void SetLineBreakIterator( TSharedPtr<IBreakIterator> InLineBreakIterator );
@@ -509,10 +672,13 @@ public:
 	SLATE_API void RemoveLineHighlight( const FTextLineHighlight& Highlight );
 
 	/**
-	* Updates the TextLayout's if any changes have occurred since the last update.
+	* Clears and rebuilds the TextLayout if any changes have occurred since the last update.
 	*/
 	SLATE_API virtual void UpdateIfNeeded();
 
+	/**
+	 * Clears and rebuilds the TextLayout
+	 */
 	SLATE_API virtual void UpdateLayout();
 
 	SLATE_API virtual void UpdateHighlights();
@@ -523,30 +689,32 @@ public:
 
 	SLATE_API bool IsLayoutDirty() const;
 
-	SLATE_API int32 GetLineViewIndexForTextLocation(const TArray< FTextLayout::FLineView >& LineViews, const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck) const;
-
 	/**
-	 * 
+	 * Get the LineView index for the given text location.
+	 * Important: when bLazyViewGeneration is true, this function might generate additional LineViews, so the index is
+	 * only valid until new LineViews are generated.
 	 */
+	SLATE_API int32 GetLineViewIndexForTextLocation(const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck) const;
+
 	SLATE_API FTextLocation GetTextLocationAt( const FVector2D& Relative, ETextHitPoint* const OutHitPoint = nullptr ) const;
 
 	SLATE_API FTextLocation GetTextLocationAt( const FLineView& LineView, const FVector2D& Relative, ETextHitPoint* const OutHitPoint = nullptr ) const;
 
-	SLATE_API FVector2D GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const;
+	SLATE_API UE::Slate::FDeprecateVector2DResult GetLocationAt( const FTextLocation& Location, const bool bPerformInclusiveBoundsCheck ) const;
 
 	SLATE_API bool SplitLineAt(const FTextLocation& Location);
 
-	SLATE_API bool JoinLineWithNextLine(int32 LineIndex);
+	SLATE_API bool JoinLineWithNextLine(int32 LineModelIndex);
 
 	SLATE_API bool InsertAt(const FTextLocation& Location, TCHAR Character);
 
 	SLATE_API bool InsertAt(const FTextLocation& Location, const FString& Text);
 
-	SLATE_API bool InsertAt(const FTextLocation& Location, TSharedRef<IRun> InRun, const bool bAlwaysKeepRightRun = false);
+	SLATE_API bool InsertAt(const FTextLocation& Location, const TSharedRef<IRun>& InRun, const bool bAlwaysKeepRightRun = false);
 
 	SLATE_API bool RemoveAt(const FTextLocation& Location, int32 Count = 1);
 
-	SLATE_API bool RemoveLine(int32 LineIndex);
+	SLATE_API bool RemoveLine(int32 LineModelIndex);
 
 	SLATE_API bool IsEmpty() const;
 
@@ -567,9 +735,37 @@ public:
 
 	/** Returns true if there are any font faces that are currently loading for the text layout . Else returns false. */
 	SLATE_API bool AreAnyFontFacesLoading() const;
+
+	/** Returns the vertical display offset applied to all line views (-ScrollOffset.Y + Margin.Top * Scale). */
+	float GetVerticalDisplayOffset() const { return -ScrollOffset.Y + Margin.Top * Scale; }
+
+	/**
+	 * Validates the internal coherence of the full line layout:
+	 *   - LineModels[0].EstimatedVerticalOffset == 0
+	 *   - Each subsequent model's EstimatedVerticalOffset == the previous model's GetEstimatedBottomOffset()
+	 *   - The first view of each LineModel has OffsetY == its model's EstimatedVerticalOffset
+	 *   - Subsequent views within the same model chain from the previous view's GetBottomOffset()
+	 *
+	 * Returns true if everything is coherent, false otherwise.
+	 */
+	SLATE_API bool ValidateLineLayout() const;
+
+	/**
+	 * Validates the coherence of a contiguous sub-range of LineViews [FromLineViewIndex, ToLineViewIndex].
+	 *
+	 * For views in the range:
+	 *   - The first view of each model anchors to that model's EstimatedVerticalOffset
+	 *   - Subsequent views within the same model chain from the previous view's GetBottomOffset()
+	 *   - If model 0 is in the range, its EstimatedVerticalOffset must be 0
+	 *   - At each cross-model boundary between directly consecutive model indices, the EstimatedVerticalOffset chain is checked
+	 *
+	 * Returns true if the range is coherent, false otherwise.
+	 */
+	SLATE_API bool ValidateLineLayout(int32 FromLineViewIndex, int32 ToLineViewIndex) const;
+
 protected:
 
-	SLATE_API FTextLayout();
+	SLATE_API explicit FTextLayout(bool bInLazyViewGeneration = false);
 
 	/**
 	 * Calculates the text direction for each line based upon the current shaping method and document flow direction
@@ -633,7 +829,7 @@ protected:
 	/**
 	* Notifies all Runs on the given line is beginning to have a new layout generated.
 	*/
-	SLATE_API void BeginLineLayout(FLineModel& LineModel);
+	SLATE_API virtual void BeginLineLayout(FLineModel& LineModel);
 
 	/**
 	* Notifies all Runs that the layout has finished generating.
@@ -643,7 +839,13 @@ protected:
 	/**
 	* Notifies all Runs on the given line has finished having a new layout generated.
 	*/
-	SLATE_API void EndLineLayout(FLineModel& LineModel);
+	SLATE_API virtual void EndLineLayout(FLineModel& LineModel);
+
+	/**
+	 * Notifies that the given line has been removed.
+	 * Note that this function is only called when individual lines are removed, not during full layout clearing.
+	 */
+	virtual void OnLineRemoved(FLineModel& LineModel) {}
 
 	/**
 	 * Called to generate a new empty text run for this text layout
@@ -654,24 +856,118 @@ protected:
 	 * Called when it is detected during a layout pass that all async loading font faces for this text layout have finished loading.
 	 */
 	virtual void HandleAllFontFacesFinishLoading() {}
+
+	/**
+	 * Create the LineView(s) for the given model line if not already generated.
+	 * @param LineModelIndex Index of the Line Model in LineModels
+	 * @param LineViewInsertionIndex The Index where to insert, if known (needs to be right).
+	 * Pass INDEX_NONE to compute the right location, or LineViews.Num() to insert at the end
+	 * @param bShiftFollowingLines If true, the following lines will be automatically adjusted if needed. Pass false if you are handling it manually.
+	 * @return Returns the inclusive range of indices of the newly created LineViews, or an empty range if already created.
+	 */
+	SLATE_API FInt32Range CreateLineViewForLineModel(int32 LineModelIndex, int32 LineViewInsertionIndex, bool bShiftFollowingLines = true);
+
+	/**
+	 * Create the LineView(s) for the given model line if not already generated.
+	 * Returns the index of the first LineView, even if it was already existing.
+	 * This is the equivalent of calling CreateLineViewForLineModel followed by GetFirstLineViewIndexForLineModel
+	 * @param LineModelIndex Index of the Line Model in LineModels
+	 * @param LineViewInsertionIndex The Index where to insert, if known (needs to be right).
+	 * Pass INDEX_NONE to compute the right location, or LineViews.Num() to insert at the end
+	 */
+	int32 EnsureLineViewIsCreatedForLineModel(int32 LineModelIndex, int32 LineViewInsertionIndex)
+	{
+		check(LineModels.IsValidIndex(LineModelIndex))
+		const FInt32Range CreatedLineViews = CreateLineViewForLineModel(LineModelIndex, LineViewInsertionIndex);
+		const int32 Index = CreatedLineViews.IsEmpty() ? GetFirstLineViewIndexForLineModel(LineModelIndex) : CreatedLineViews.GetLowerBoundValue();
+		check(LineViews.IsValidIndex(Index))
+		return Index;
+	}
+
+	/**
+	 * Fills the EstimatedHeightScaled, EstimatedOverHeightScaled and EstimatedVerticalOffset of the LineModel at LineModelIndex.
+	 * If bAdjustFollowingLines is true, the following Lines will also be shifted as needed and UpdateTextLayoutHeight
+	 * will be called to ensure the TextLayout height is also adjusted.
+	 */
+	SLATE_API void FillLineModelEstimatedData(int32 LineModelIndex, bool bAdjustFollowingLines = true);
+
+	/**
+	 * Recomputes the TextLayoutSize.Height as well as the Overheight
+	 */
+	SLATE_API void UpdateTextLayoutHeight();
+
+	/** Gets the index of the first LineView of this LineModel. Returns INDEX_NONE if not found. */
+	SLATE_API int32 GetFirstLineViewIndexForLineModel(int32 LineModelIndex) const;
+	/**
+	 * Gets the index of the first LineView that references a LineModel after the given LineModelIndex.
+	 * Useful for insertion as the LineView of a given LineModel might not be generated.
+	 * Returns LineViews.Num() if not found.
+	 */
+	SLATE_API int32 GetFirstLineViewIndexAfterLineModel(int32 LineModelIndex) const;
+	/**
+	 * Gets the index where the LineView of this LineModel would need to be inserted.
+	 * Corresponds to the first LineView having a ModelIndex > LineModelIndex, if such a LineView exists.
+	 * Returns INDEX_NONE if a LineView for this model already exists (also triggers an ensure).
+	 */
+	SLATE_API int32 GetFirstLineViewInsertionIndexForLineModel(int32 LineModelIndex) const;
+
+	/**
+	 * Removes all the LineViews associated with this LineModel, and returns the index of the first removed LineView.
+	 * If none were found, returns INDEX_NONE.
+	 */
+	SLATE_API int32 RemoveLineViewsForLineModel(int32 LineModelIndex);
+
+	/**
+	 * Recomputes the vertical positions of LineModels and LineViews from StartLineModelIndex onwards.
+	 * Each model's EstimatedVerticalOffset is set from the previous model's bottom, and the affected
+	 * views are repositioned to match. Assigning the values directly rather than adding height deltas
+	 * to the existing values avoids float drift.
+	 * @param StartLineModelIndex LineModels from this index onwards have their EstimatedVerticalOffset recomputed
+	 * from the previous model's GetEstimatedBottomOffset(). INDEX_NONE has no effect on models.
+	 * @param StartLineViewIndex LineViews from this index onwards have their OffsetY and blocks recomputed.
+	 * The first view of each model uses the model's EstimatedVerticalOffset directly; later views of the
+	 * same model sit just below the previous view.
+	 * If INDEX_NONE, the index is resolved via GetFirstLineViewIndexAfterLineModel(StartLineModelIndex-1).
+	 * @return The resolved StartLineViewIndex for use with ShiftLineViewModelIndices.
+	 */
+	SLATE_API int32 ShiftLinesVertically(int32 StartLineModelIndex, int32 StartLineViewIndex = INDEX_NONE);
+
+	/**
+	 * Adjusts the ModelIndex on line views. Called before ShiftLinesVertically when a line model is
+	 * inserted or removed, so that all following line views point to the correct model index before
+	 * vertical positions are recomputed.
+	 * @param StartLineModelIndex Used to resolve StartLineViewIndex when INDEX_NONE, via
+	 *        GetFirstLineViewIndexAfterLineModel(StartLineModelIndex - 1).
+	 * @param StartLineViewIndex Index of the first LineView whose ModelIndex should be adjusted.
+	 *        If INDEX_NONE, resolved via GetFirstLineViewIndexAfterLineModel(StartLineModelIndex - 1).
+	 * @param ModelIndexShift Amount to add to each ModelIndex (+1 for insert, -1 for remove).
+	 * @return The resolved StartLineViewIndex for use as the StartLineViewIndex argument to ShiftLinesVertically.
+	 */
+	SLATE_API int32 ShiftLineViewModelIndices(int32 StartLineModelIndex, int32 StartLineViewIndex, int32 ModelIndexShift);
+
+	/**
+	 * Returns the horizontal display offset for a line view, including margin, scroll and justification offset.
+	 */
+	SLATE_API float GetLineViewHorizontalDisplayOffset(const FLineView& LineView) const;
+
 private:
+	float GetWrappingDrawWidth() const;
 
-	SLATE_API float GetWrappingDrawWidth() const;
+	void FlowLayout();
 
-	SLATE_API void FlowLayout();
-	SLATE_API void MarginLayout();
+	/** Returns the inclusive range of indices of the newly created LineViews */
+	FInt32Range FlowLineLayout(const int32 LineModelIndex, int32 LineViewInsertionIndex, const float WrappingDrawWidth, TArray<TSharedRef<ILayoutBlock>>& SoftLine, bool bShiftFollowingLines);
 
-	SLATE_API void FlowLineLayout(const int32 LineModelIndex, const float WrappingDrawWidth, TArray<TSharedRef<ILayoutBlock>>& SoftLine);
+	void FlowHighlights();
 
-	SLATE_API void FlowHighlights();
+	/** Flow highlights for a single line view. */
+	void FlowHighlightsForLineView(FLineView& LineView);
 
-	SLATE_API void JustifyLayout();
+	void CreateLineViewBlocks(int32 LineModelIndex, int32 LineViewInsertionIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine);
 
-	SLATE_API void CreateLineViewBlocks( int32 LineModelIndex, const int32 StopIndex, const float WrappedLineWidth, const TOptional<float>& JustificationWidth, int32& OutRunIndex, int32& OutRendererIndex, int32& OutPreviousBlockEnd, TArray< TSharedRef< ILayoutBlock > >& OutSoftLine );
+	FBreakCandidate CreateBreakCandidate(int32& OutRunIndex, FLineModel& Line, int32 PreviousBreak, int32 CurrentBreak);
 
-	SLATE_API FBreakCandidate CreateBreakCandidate( int32& OutRunIndex, FLineModel& Line, int32 PreviousBreak, int32 CurrentBreak );
-
-	SLATE_API void GetAsTextAndOffsets(FString* const OutDisplayText, FTextOffsetLocations* const OutTextOffsetLocations) const;
+	void GetAsTextAndOffsets(FString* const OutDisplayText, FTextOffsetLocations* const OutTextOffsetLocations) const;
 
 protected:
 	
@@ -696,14 +992,14 @@ protected:
 		{
 		}
 
-		FVector2D GetDrawSize() const
+		FVector2f GetDrawSize() const
 		{
-			return FVector2D(DrawWidth, Height);
+			return FVector2f(DrawWidth, Height);
 		}
 
-		FVector2D GetWrappedSize() const
+		FVector2f GetWrappedSize() const
 		{
-			return FVector2D(WrappedWidth, Height);
+			return FVector2f(WrappedWidth, Height);
 		}
 
 		/** Width of the text layout, including any lines which extend beyond the wrapping boundaries (eg, lines with lots of trailing whitespace, or lines with no break candidates) */
@@ -715,9 +1011,6 @@ protected:
 		/** Height of the text layout */
 		float Height;
 	};
-
-	/** The indices for all of the line views that require justification. */
-	TSet< int32 > LineViewsToJustify;
 
 	/** Information given to use by our an external source (typically our owner widget) to help identify who owns this text layout in the case of an error */
 	TAttribute<FString> DebugSourceInfo;
@@ -732,10 +1025,13 @@ protected:
 	TArray<TWeakPtr<class FFreeTypeFace>> LoadingFontFaces;
 
 	/** The size of the text layout that can actually be seen from the parent widget */
-	FVector2D ViewSize;
+	FDeprecateSlateVector2D ViewSize;
 
-	/** The scroll offset of the text layout from the parent widget */
-	FVector2D ScrollOffset;
+	/**
+	 * The scroll offset of the text layout from the parent widget. This value is already scaled.
+	 * Can change internally when updating layout or when generating LineViews.
+	 */
+	FDeprecateSlateVector2D ScrollOffset;
 
 	/** The size of the margins to put about the text. This is an unscaled value. */
 	FMargin Margin;
@@ -776,7 +1072,7 @@ protected:
 	TOptional<ETextOverflowPolicy> TextOverflowPolicyOverride;
 
 	/** Whether parameters on the layout have changed which requires the view be updated. */
-	ETextLayoutDirtyState::Flags DirtyFlags;
+	mutable ETextLayoutDirtyState::Flags DirtyFlags;
 
 	/** The method used to shape the text within this layout */
 	ETextShapingMethod TextShapingMethod;
@@ -795,4 +1091,9 @@ protected:
 
 	/** True if there were any font faces that were detected to be async loading in the previous layout pass. Else false. */
 	bool bLoadingFontFacesOnPreviousLayout : 1;
+
+	/** If true, the LineViews will only be generated when needed */
+	const bool bLazyViewGeneration : 1;
 };
+
+ENUM_CLASS_FLAGS(FTextLayout::FLineViewIterator::EFlags)

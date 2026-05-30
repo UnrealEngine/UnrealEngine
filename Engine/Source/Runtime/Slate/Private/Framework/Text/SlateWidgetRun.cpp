@@ -63,7 +63,7 @@ int32 FSlateWidgetRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& Tex
 	// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
 
-	const FVector2D DesiredWidgetSize = Info.Widget->GetDesiredSize();
+	const FVector2f DesiredWidgetSize = Info.Widget->GetDesiredSize();
 	if (DesiredWidgetSize != WidgetSize)
 	{
 		WidgetSize = DesiredWidgetSize;
@@ -75,7 +75,7 @@ int32 FSlateWidgetRun::OnPaint(const FPaintArgs& PaintArgs, const FTextArgs& Tex
 		}
 	}
 
-	const FGeometry WidgetGeometry = AllottedGeometry.MakeChild(TransformVector(InverseScale, TextArgs.Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocationOffset())));
+	const FGeometry WidgetGeometry = AllottedGeometry.MakeChild(TransformVector(InverseScale, TextArgs.Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, TextArgs.Block->GetLocation())));
 	return Info.Widget->Paint(PaintArgs, WidgetGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
 
@@ -90,7 +90,7 @@ void FSlateWidgetRun::ArrangeChildren( const TSharedRef< ILayoutBlock >& Block, 
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
 
 	ArrangedChildren.AddWidget(
-		AllottedGeometry.MakeChild(Info.Widget, TransformVector(InverseScale, Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocationOffset())))
+		AllottedGeometry.MakeChild(Info.Widget, TransformVector(InverseScale, Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation())))
 		);
 }
 
@@ -99,8 +99,8 @@ int32 FSlateWidgetRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, 
 	// A widget should always contain a single character (a breaking space)
 	check(Range.Len() == 1);
 
-	const FVector2D& BlockOffset = Block->GetLocationOffset();
-	const FVector2D& BlockSize = Block->GetSize();
+	const FVector2f BlockOffset = Block->GetLocation();
+	const FVector2f BlockSize = Block->GetBlockSize();
 
 	const float Left = BlockOffset.X;
 	const float Top = BlockOffset.Y;
@@ -114,7 +114,7 @@ int32 FSlateWidgetRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, 
 		return INDEX_NONE;
 	}
 
-	const FVector2D ScaledWidgetSize = Info.Widget->GetDesiredSize() * Scale;
+	const FVector2f ScaledWidgetSize = Info.Widget->GetDesiredSize() * Scale;
 	const int32 Index = (Location.X <= (Left + (ScaledWidgetSize.X * 0.5f))) ? Range.BeginIndex : Range.EndIndex;
 	
 	if (OutHitPoint)
@@ -131,7 +131,7 @@ int32 FSlateWidgetRun::GetTextIndexAt( const TSharedRef< ILayoutBlock >& Block, 
 
 FVector2D FSlateWidgetRun::GetLocationAt( const TSharedRef< ILayoutBlock >& Block, int32 Offset, float Scale ) const
 {
-	return Block->GetLocationOffset();
+	return FVector2D(Block->GetLocation());
 }
 
 void FSlateWidgetRun::Move(const TSharedRef<FString>& NewText, const FTextRange& NewRange)

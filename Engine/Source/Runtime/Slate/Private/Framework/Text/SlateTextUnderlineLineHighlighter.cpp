@@ -25,7 +25,8 @@ int32 ISlateTextLineHighlighter::OnPaint(const FPaintArgs& Args, const FTextLayo
 	int16 LinePos, LineThickness;
 	GetLineMetrics(AllottedGeometry.Scale, LinePos, LineThickness);
 
-	const FVector2f Location(Line.Offset.X + Offset.X, Line.Offset.Y + Offset.Y + MaxHeight + Baseline - (LinePos * 0.5f));
+	// Offset is already in absolute screen space (scroll + margin + justification applied by the caller).
+	const FVector2f Location(Offset.X, Offset.Y + MaxHeight + Baseline - (LinePos * 0.5f));
 	const FVector2f Size(Width, FMath::Max<int16>(1, LineThickness));
 
 	// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry

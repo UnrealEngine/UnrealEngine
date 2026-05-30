@@ -14,17 +14,18 @@
 #include "Framework/Text/SlatePasswordRun.h"
 #include "Trace/SlateMemoryTags.h"
 
-TSharedRef< FSlateTextLayout > FSlateTextLayout::Create(SWidget* InOwner, FTextBlockStyle InDefaultTextStyle)
+TSharedRef< FSlateTextLayout > FSlateTextLayout::Create(SWidget* InOwner, FTextBlockStyle InDefaultTextStyle, bool bInLazyViewGeneration)
 {
 	LLM_SCOPE_BYTAG(UI_Text);
-	TSharedRef< FSlateTextLayout > Layout = MakeShareable( new FSlateTextLayout(InOwner, MoveTemp(InDefaultTextStyle)) );
+	TSharedRef< FSlateTextLayout > Layout = MakeShareable( new FSlateTextLayout(InOwner, MoveTemp(InDefaultTextStyle), bInLazyViewGeneration) );
 	Layout->AggregateChildren();
 
 	return Layout;
 }
 
-FSlateTextLayout::FSlateTextLayout(SWidget* InOwner, FTextBlockStyle InDefaultTextStyle)
-	: DefaultTextStyle(MoveTemp(InDefaultTextStyle))
+FSlateTextLayout::FSlateTextLayout(SWidget* InOwner, FTextBlockStyle InDefaultTextStyle, bool bInLazyViewGeneration)
+	: FTextLayout(bInLazyViewGeneration)
+	, DefaultTextStyle(MoveTemp(InDefaultTextStyle))
 	, Children(InOwner, false)
 	, bIsPassword(false)
 	, FontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy::DoNotPaint)
@@ -39,15 +40,19 @@ FChildren* FSlateTextLayout::GetChildren()
 
 void FSlateTextLayout::ArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const
 {
+	const float InverseScale = Inverse(AllottedGeometry.Scale);
 	for (int32 LineIndex = 0; LineIndex < LineViews.Num(); LineIndex++)
 	{
-		const FTextLayout::FLineView& LineView = LineViews[ LineIndex ];
-
+		const FLineView& LineView = LineViews[ LineIndex ];
+		const FVector2f LineDisplayOffset(GetLineViewHorizontalDisplayOffset(LineView), GetVerticalDisplayOffset());
+		// We need to adjust the geometry to handle margin and scrolling
+		const FGeometry LineAdjustedGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize() - LineDisplayOffset,
+			FSlateLayoutTransform(LineDisplayOffset * InverseScale));
 		for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); BlockIndex++)
 		{
 			const TSharedRef< ILayoutBlock > Block = LineView.Blocks[ BlockIndex ];
 			const TSharedRef< ISlateRun > Run = StaticCastSharedRef< ISlateRun >( Block->GetRun() );
-			Run->ArrangeChildren( Block, AllottedGeometry, ArrangedChildren );
+			Run->ArrangeChildren( Block, LineAdjustedGeometry, ArrangedChildren );
 		}
 	}
 }
@@ -79,23 +84,24 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 
 	// The block size and offset values are pre-scaled, so we need to account for that when converting the block offsets into paint geometry
 	const float InverseScale = Inverse(AllottedGeometry.Scale);
+	const float VerticalDisplayOffset = GetVerticalDisplayOffset();
 
 	int32 HighestLayerId = LayerId;
 
-	auto IsAtLeastPartiallyVisible = [&AllottedGeometry, &InverseScale, &MyCullingRect](FVector2D Offset, FVector2D Size)
+	auto IsAtLeastPartiallyVisible = [&AllottedGeometry, &InverseScale, &MyCullingRect](FVector2f Offset, FVector2f Size)
 	{
 		// Is this line visible?  This checks if the culling rect, which represents the AABB around the last clipping rect, intersects the 
 		// line of text, this requires that we get the text line into render space.
 		// TODO perhaps save off this line view rect during text layout?
-		const FVector2D LocalLineOffset = Offset * InverseScale;
+		const FVector2f LocalLineOffset = Offset * InverseScale;
 		FSlateRect Rect(AllottedGeometry.GetRenderBoundingRect(FSlateRect(LocalLineOffset, LocalLineOffset + (Size * InverseScale))));
 
 		return FSlateRect::DoRectanglesIntersect(Rect, MyCullingRect);
 	};
 
-	auto IsFullyVisibleOnVerticalAxis = [&AllottedGeometry, &InverseScale, &MyCullingRect](FVector2D Offset, FVector2D Size)
+	auto IsFullyVisibleOnVerticalAxis = [&AllottedGeometry, &InverseScale, &MyCullingRect](float OffsetY, FVector2f Size)
 	{
-		const FVector2D LocalLineOffset = Offset * InverseScale;
+		const FVector2f LocalLineOffset = FVector2f(0.f, OffsetY) * InverseScale;
 		FSlateRect Rect(AllottedGeometry.GetRenderBoundingRect(FSlateRect(LocalLineOffset, LocalLineOffset + (Size * InverseScale))));
 
 		//Clamp on the horizontal axis because we care only about vertical one.
@@ -116,7 +122,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		{
 			for (int32 LineIndex = 0; LineIndex < LineViews.Num(); ++LineIndex)
 			{	//Depending on their length, some lines can be invisible, but following ones could be visible, so we have to parse all of them to get the real last one.
-				if (IsFullyVisibleOnVerticalAxis(LineViews[LineIndex].Offset, LineViews[LineIndex].Size))
+				if (IsFullyVisibleOnVerticalAxis(LineViews[LineIndex].OffsetY + VerticalDisplayOffset, LineViews[LineIndex].Size))
 				{
 					LastLineIndexToDisplay = LineIndex;
 				}
@@ -127,7 +133,8 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		{
 			for (int32 LineIndex = 0; LineIndex < LineViews.Num(); ++LineIndex)
 			{	//Depending on their length, some lines can be invisible, but following ones could be visible, so we have to parse all of them to get the real last one.
-				if (IsAtLeastPartiallyVisible(LineViews[LineIndex].Offset, LineViews[LineIndex].Size))
+				const FVector2f RealOffset(GetLineViewHorizontalDisplayOffset(LineViews[LineIndex]), LineViews[LineIndex].OffsetY + VerticalDisplayOffset);
+				if (IsAtLeastPartiallyVisible(RealOffset, LineViews[LineIndex].Size))
 				{
 					LastLineIndexToDisplay = LineIndex;
 				}
@@ -146,10 +153,13 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		ETextOverflowPolicy LineOverflowPolicy = OverflowPolicy;
 		ETextOverflowDirection LineOverflowDirection = ETextOverflowDirection::NoOverflow;
 
-		if (!IsAtLeastPartiallyVisible(LineView.Offset, LineView.Size))
+		const FVector2f LineDisplayOffset(GetLineViewHorizontalDisplayOffset(LineView), VerticalDisplayOffset);
+		if (!IsAtLeastPartiallyVisible(LineDisplayOffset + FVector2f(0.f, LineView.OffsetY), LineView.Size))
 		{
 			continue;
 		}
+		const FGeometry LineAdjustedGeometry = AllottedGeometry.MakeChild(AllottedGeometry.GetLocalSize() - LineDisplayOffset,
+			FSlateLayoutTransform(LineDisplayOffset * InverseScale));
 
 		// Render any underlays for this line
 		const int32 HighestUnderlayLayerId = OnPaintHighlights( Args, LineView, LineView.UnderlayHighlights, DefaultTextStyle, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled );
@@ -203,7 +213,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 			for (int32 BlockIndex = StartValue; BlockIndex != EndValue; BlockIndex += NextBlockOffset)
 			{	//Depending on their position, some blocks can be invisible, but a following one could be visible, so we have to parse all of them.
 				const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
-				if (IsAtLeastPartiallyVisible(Block->GetLocationOffset(), Block->GetSize()))
+				if (IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, Block->GetBlockSize()))
 				{
 					LastVisibleBlockIndex = BlockIndex;
 				}
@@ -219,7 +229,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 		for (int32 BlockIndex = 0; BlockIndex < LineView.Blocks.Num(); ++BlockIndex)
 		{
 			const TSharedRef< ILayoutBlock >& Block = LineView.Blocks[BlockIndex];
-			if (!IsAtLeastPartiallyVisible(Block->GetLocationOffset(), Block->GetSize()))
+			if (!IsAtLeastPartiallyVisible(Block->GetLocation() + LineDisplayOffset, Block->GetBlockSize()))
 			{
 				continue;
 			}
@@ -232,7 +242,7 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 				FSlateDrawElement::MakeBox(
 					OutDrawElements, 
 					BlockDebugLayer,
-					AllottedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocationOffset()))),
+					LineAdjustedGeometry.ToPaintGeometry(TransformVector(InverseScale, Block->GetBlockSize()), FSlateLayoutTransform(TransformPoint(InverseScale, Block->GetLocation()))),
 					&DefaultTextStyle.HighlightShape,
 					DrawEffects,
 					InWidgetStyle.GetColorAndOpacityTint() * BlockDebugHue.HSVToLinearRGB()
@@ -250,11 +260,11 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 			const TSharedPtr< ISlateRunRenderer > RunRenderer = StaticCastSharedPtr< ISlateRunRenderer >( Block->GetRenderer() );
 			if ( RunRenderer.IsValid() )
 			{
-				HighestRunLayerId = RunRenderer->OnPaint( Args, LineView, Run, Block, DefaultTextStyle, AllottedGeometry, MyCullingRect, OutDrawElements, TextLayer, InWidgetStyle, bParentEnabled );
+				HighestRunLayerId = RunRenderer->OnPaint( Args, LineView, Run, Block, DefaultTextStyle, LineAdjustedGeometry, MyCullingRect, OutDrawElements, TextLayer, InWidgetStyle, bParentEnabled );
 			}
 			else
 			{
-				HighestRunLayerId = Run->OnPaint( Args, TextArgs, AllottedGeometry, MyCullingRect, OutDrawElements, TextLayer, InWidgetStyle, bParentEnabled );
+				HighestRunLayerId = Run->OnPaint( Args, TextArgs, LineAdjustedGeometry, MyCullingRect, OutDrawElements, TextLayer, InWidgetStyle, bParentEnabled );
 			}
 
 			HighestBlockLayerId = FMath::Max( HighestBlockLayerId, HighestRunLayerId );
@@ -268,26 +278,108 @@ int32 FSlateTextLayout::OnPaint( const FPaintArgs& Args, const FGeometry& Allott
 	return HighestLayerId;
 }
 
+void FSlateTextLayout::UpdateLayout()
+{
+	// Our goal here is to keep the same line in view after rebuilding, so we need to save some data
+	struct FPreviousData
+	{
+		int32 FirstVisibleLineModelIndex;
+		// The index of the first visible line in all the LineViews making the same LineModel. This will be the line to try to keep into view
+		int32 LineViewIndexForModel;
+		float FirstVisibleLineViewVerticalOffset;
+	};
+	TOptional<FPreviousData> PreviousData;
+
+	if (!LineModels.IsEmpty() && !FMath::IsNearlyZero(ScrollOffset.Y))
+	{
+		const int32 LineModelIndex = FMath::Max( 0, Algo::UpperBoundBy(LineModels, -GetVerticalDisplayOffset(), &FLineModel::EstimatedVerticalOffset) - 1);
+		int32 LineViewIndex = EnsureLineViewIsCreatedForLineModel(LineModelIndex, INDEX_NONE);
+
+		int32 LineViewIndexForModel = -1;
+		// Find the first LineView of this model that was at least partially visible
+		for (; LineViewIndex < LineViews.Num(); ++LineViewIndex)
+		{
+			const FLineView& LineView = LineViews[LineViewIndex];
+
+			if (LineView.ModelIndex != LineModelIndex)
+			{
+				break;
+			}
+			++LineViewIndexForModel;
+
+			if (LineView.GetBottomOffset() + GetVerticalDisplayOffset() > 0.f || LineViewIndex == LineViews.Num()-1) // if this line of text was visible, or if it is the last line, save their position
+			{
+				// We save the relevant data to be able to reposition the first line in the same position once recreated
+				PreviousData = FPreviousData{LineView.ModelIndex, LineViewIndexForModel, LineView.OffsetY};
+				break;
+			}
+		}
+	}
+
+	// The actual layout code
+	FTextLayout::UpdateLayout();
+
+	// Reposition the scroll offset to restore the saved line to its original visual position
+	if (PreviousData.IsSet())
+	{
+		int32 LineViewIndex = INDEX_NONE;
+		int32 LineViewIndexForModel = -1;
+		for (FLineViewIterator It = FLineViewIterator::FromFirstViewOfLineModelIndex(*this, PreviousData->FirstVisibleLineModelIndex); It; ++It)
+		{
+			++LineViewIndexForModel;
+			if (It->ModelIndex != PreviousData->FirstVisibleLineModelIndex || LineViewIndexForModel == PreviousData->LineViewIndexForModel)
+			{
+				LineViewIndex = It.GetLineViewIndex();
+				break;
+			}
+		}
+		if (!LineViews.IsValidIndex(LineViewIndex)) // if none were found, put the last line in this position
+		{
+			LineViewIndex = LineViews.Num() - 1;
+		}
+		const float VerticalOffset = -LineViews[LineViewIndex].OffsetY + PreviousData->FirstVisibleLineViewVerticalOffset;
+		if (!FMath::IsNearlyZero(VerticalOffset))
+		{
+			ScrollOffset.Y -= VerticalOffset;
+		}
+
+		// The code above does not handle the case where we might not fully fill the textbox area, and need to move
+		// everything down, or everything up. SlateEditableTextLayout handles this on tick.
+	}
+}
+
 int32 FSlateTextLayout::OnPaintHighlights( const FPaintArgs& Args, const FTextLayout::FLineView& LineView, const TArray<FLineViewHighlight>& Highlights, const FTextBlockStyle& InDefaultTextStyle, const FGeometry& AllottedGeometry, const FSlateRect& CullingRect, FSlateWindowElementList& OutDrawElements, const int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
 	int32 CurrentLayerId = LayerId;
+
+	// Highlight offsets are stored as content-space positions relative to the line start (no scroll, margin, or justification).
+	const float LineHorizontalDisplayOffset = GetLineViewHorizontalDisplayOffset(LineView);
 
 	for (const FLineViewHighlight& Highlight : Highlights)
 	{
 		const TSharedPtr< ISlateLineHighlighter > LineHighlighter = StaticCastSharedPtr< ISlateLineHighlighter >( Highlight.Highlighter );
 		if (LineHighlighter.IsValid())
 		{
-			CurrentLayerId = LineHighlighter->OnPaint( Args, LineView, Highlight.Offset, Highlight.Width, InDefaultTextStyle, AllottedGeometry, CullingRect, OutDrawElements, CurrentLayerId, InWidgetStyle, bParentEnabled );
+			const FVector2D AdjustedOffset( Highlight.Offset.X + LineHorizontalDisplayOffset, Highlight.Offset.Y + LineView.OffsetY + GetVerticalDisplayOffset() );
+			CurrentLayerId = LineHighlighter->OnPaint( Args, LineView, AdjustedOffset, Highlight.Width, InDefaultTextStyle, AllottedGeometry, CullingRect, OutDrawElements, CurrentLayerId, InWidgetStyle, bParentEnabled );
 		}
 	}
 
 	return CurrentLayerId;
 }
 
+void FSlateTextLayout::BeginLayout()
+{
+	// Clear widget children before re-layout; EndLineLayout repopulates them as lines are generated
+	Children.Empty();
+	FTextLayout::BeginLayout();
+}
+
 void FSlateTextLayout::EndLayout()
 {
 	FTextLayout::EndLayout();
-	AggregateChildren();
+	// Children are already populated incrementally via EndLineLayout; just notify the widget to re-arrange
+	Children.GetOwner().Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 void FSlateTextLayout::SetDefaultTextStyle(FTextBlockStyle InDefaultTextStyle)
@@ -305,26 +397,62 @@ void FSlateTextLayout::SetIsPassword(const TAttribute<bool>& InIsPassword)
 	bIsPassword = InIsPassword;
 }
 
+void FSlateTextLayout::ForEachLineModelWidget(const FLineModel& LineModel, TFunction<void(const TSharedRef<SWidget>&)> Function)
+{
+	for (const FRunModel& LineRun : LineModel.Runs)
+	{
+		const TSharedRef<ISlateRun> SlateRun = StaticCastSharedRef<ISlateRun>(LineRun.GetRun());
+		for (const TSharedRef< SWidget >& Child : SlateRun->GetChildren())
+		{
+			Function(Child);
+		}
+	}
+}
+
 void FSlateTextLayout::AggregateChildren()
 {
 	Children.Empty();
 	const TArray< FLineModel >& LayoutLineModels = GetLineModels();
-	for (int32 LineModelIndex = 0; LineModelIndex < LayoutLineModels.Num(); LineModelIndex++)
+	for (const FLineModel& LineModel : LayoutLineModels)
 	{
-		const FLineModel& LineModel = LayoutLineModels[ LineModelIndex ];
-		for (int32 RunIndex = 0; RunIndex < LineModel.Runs.Num(); RunIndex++)
-		{
-			const FRunModel& LineRun = LineModel.Runs[ RunIndex ];
-			const TSharedRef< ISlateRun > SlateRun = StaticCastSharedRef< ISlateRun >( LineRun.GetRun() );
-
-			const TArray< TSharedRef<SWidget> >& RunChildren = SlateRun->GetChildren();
-			for (int32 ChildIndex = 0; ChildIndex < RunChildren.Num(); ChildIndex++)
+		ForEachLineModelWidget(LineModel,
+			[this](const TSharedRef<SWidget>& Child)
 			{
-				const TSharedRef< SWidget >& Child = RunChildren[ ChildIndex ];
 				Children.Add( Child );
-			}
-		}
+			});
 	}
+
+	Children.GetOwner().Invalidate(EInvalidateWidgetReason::Layout);
+}
+
+void FSlateTextLayout::EndLineLayout(FLineModel& LineModel)
+{
+	FTextLayout::EndLineLayout(LineModel);
+
+	ForEachLineModelWidget(LineModel,
+		[this](const TSharedRef<SWidget>& Child)
+		{
+			// Guard against duplicate adds if this line is laid out more than once, if split for example
+			if (Children.Find(Child) == INDEX_NONE)
+			{
+				Children.Add(Child);
+			}
+		});
+
+	Children.GetOwner().Invalidate(EInvalidateWidgetReason::Layout);
+}
+
+void FSlateTextLayout::OnLineRemoved(FLineModel& LineModel)
+{
+	FTextLayout::OnLineRemoved(LineModel);
+
+	ForEachLineModelWidget(LineModel,
+		[this](const TSharedRef<SWidget>& Child)
+		{
+			Children.Remove( Child );
+		});
+
+	Children.GetOwner().Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 TSharedRef<IRun> FSlateTextLayout::CreateDefaultTextRun(const TSharedRef<FString>& NewText, const FTextRange& NewRange) const
