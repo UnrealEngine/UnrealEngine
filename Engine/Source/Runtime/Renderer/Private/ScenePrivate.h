@@ -692,13 +692,11 @@ class FPrimitiveRemoveInfo
 {
 public:
 	FPrimitiveRemoveInfo(const FPrimitiveSceneInfo* InPrimitive)
-	: Primitive(InPrimitive)
-	, bOftenMoving(InPrimitive->Proxy->IsOftenMoving())
-	, DistanceFieldInstanceIndices(Primitive->DistanceFieldInstanceIndices)
-	{
-		float SelfShadowBias;
-		InPrimitive->Proxy->GetDistanceFieldAtlasData(DistanceFieldData, SelfShadowBias);
-	}
+		: Primitive(InPrimitive)
+		, bOftenMoving(InPrimitive->Proxy->IsOftenMoving())
+		, DistanceFieldInstanceIndices(Primitive->DistanceFieldInstanceIndices)
+		, DistanceFieldDataId(Primitive->DistanceFieldDataId)
+	{}
 
 	/** 
 	 * Must not be dereferenced after creation, the primitive was removed from the scene and deleted
@@ -710,7 +708,7 @@ public:
 
 	TArray<int32, TInlineAllocator<1>> DistanceFieldInstanceIndices;
 
-	const FDistanceFieldVolumeData* DistanceFieldData;
+	uint64 DistanceFieldDataId = 0;
 };
 
 class FHeightFieldPrimitiveRemoveInfo : public FPrimitiveRemoveInfo
@@ -779,21 +777,23 @@ public:
 
 	FDistanceFieldAssetState() :
 		BuiltData(nullptr),
+		BuiltDataId(0),
 		RefCount(0),
 		WantedNumMips(0)
 	{}
 
 	const FDistanceFieldVolumeData* BuiltData;
+	uint64 BuiltDataId;
 	int32 RefCount;
 	int32 WantedNumMips;
 	TArray<FDistanceFieldAssetMipState, TInlineAllocator<3>> ReversedMips;
 };
 
-struct TFDistanceFieldAssetStateFuncs : BaseKeyFuncs<FDistanceFieldAssetState, const FDistanceFieldVolumeData*, /* bInAllowDuplicateKeys = */ false>
+struct TFDistanceFieldAssetStateFuncs : BaseKeyFuncs<FDistanceFieldAssetState, uint64, /* bInAllowDuplicateKeys = */ false>
 {
 	static FORCEINLINE KeyInitType GetSetKey(ElementInitType Element)
 	{
-		return Element.BuiltData;
+		return Element.BuiltDataId;
 	}
 	static bool Matches(KeyInitType A,KeyInitType B)
 	{
@@ -801,7 +801,7 @@ struct TFDistanceFieldAssetStateFuncs : BaseKeyFuncs<FDistanceFieldAssetState, c
 	}
 	static FORCEINLINE uint32 GetKeyHash(KeyInitType Key)
 	{
-		return PointerHash(Key);
+		return GetTypeHash(Key);
 	}
 };
 

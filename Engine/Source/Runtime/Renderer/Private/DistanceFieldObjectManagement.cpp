@@ -251,7 +251,7 @@ void ProcessDistanceFieldObjectRemoves(FDistanceFieldSceneData& DistanceFieldSce
 		{
 			const FPrimitiveRemoveInfo& PrimitiveRemoveInfo = DistanceFieldSceneData.PendingRemoveOperations[RemoveIndex];
 			
-			FSetElementId AssetSetId = DistanceFieldSceneData.AssetStateArray.FindId(PrimitiveRemoveInfo.DistanceFieldData);
+			FSetElementId AssetSetId = DistanceFieldSceneData.AssetStateArray.FindId(PrimitiveRemoveInfo.DistanceFieldDataId);
 			FDistanceFieldAssetState& AssetState = DistanceFieldSceneData.AssetStateArray[AssetSetId];
 			AssetState.RefCount--;
 			
@@ -364,8 +364,11 @@ void ProcessPrimitiveUpdate(
 			{
 				PrimitiveSceneInfo->DistanceFieldInstanceIndices.Empty(InstanceLocalToWorldTransforms.Num());
 				PrimitiveSceneInfo->DistanceFieldInstanceIndices.AddZeroed(InstanceLocalToWorldTransforms.Num());
-
-				FSetElementId AddSetId = DistanceFieldSceneData.AssetStateArray.FindId(DistanceFieldData);
+				
+				const uint64 DistanceFieldDataId = DistanceFieldData->GetId();
+				PrimitiveSceneInfo->DistanceFieldDataId = DistanceFieldDataId;
+				
+				FSetElementId AddSetId = DistanceFieldSceneData.AssetStateArray.FindId(DistanceFieldDataId);
 
 				if (AddSetId.IsValidId())
 				{
@@ -376,12 +379,15 @@ void ProcessPrimitiveUpdate(
 					{
 						DistanceFieldAssetRemoves.Remove(AddSetId);
 					}
+
+					check(AssetState.BuiltDataId == DistanceFieldDataId);
 				}
 				else
 				{
 					FDistanceFieldAssetState NewAssetState;
 					NewAssetState.RefCount = 1;
 					NewAssetState.BuiltData = DistanceFieldData;
+					NewAssetState.BuiltDataId = DistanceFieldDataId;
 					FSetElementId AssetSetId = DistanceFieldSceneData.AssetStateArray.Add(NewAssetState);
 					DistanceFieldAssetAdds.Add(FDistanceFieldAssetMipId(AssetSetId));
 				}
@@ -698,7 +704,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 								FVector4f FloatVector8(FVector3f(VolumeToRelativeWorld.GetScaleVector()), 0.0f);
 
 								// Bypass NaN checks in FVector4f ctor
-								FSetElementId AssetStateSetId = AssetStateArray.FindId(DistanceFieldData);
+								FSetElementId AssetStateSetId = AssetStateArray.FindId(DistanceFieldData->GetId());
 								check(AssetStateSetId.IsValidId());
 								const int32 AssetStateInt = AssetStateSetId.AsInteger();
 								FloatVector8.W = *(const float*)&AssetStateInt;

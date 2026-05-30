@@ -335,6 +335,11 @@ public:
 	/** Mapping from instance index in this primitive to index in the global distance field object buffers. */
 	TArray<int32, TInlineAllocator<1>> DistanceFieldInstanceIndices;
 
+	/** 
+	 * Unique Id of the distance field asset this primitive was added with. 
+	 * Used by FPrimitiveRemoveInfo since it's not safe to dereference the FDistanceFieldVolumeData pointer at removal time. */
+	uint64 DistanceFieldDataId = 0;
+
 	/** Mapping from instance index in this primitive to index in the LumenPrimitiveGroup array. */
 	TArray<int32, TInlineAllocator<1>> LumenPrimitiveGroupIndices;
 
