@@ -264,18 +264,32 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		return DoesPlatformSupportLumenGI(Parameters.Platform) || MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
-	static int32 GetGroupSize()
+	static FIntPoint GetGroupSize(const FPermutationDomain& PermutationVector, EShaderPlatform ShaderPlatform)
 	{
-		return 8;
+		if (PermutationVector.Get<FOverflowTile>() || PermutationVector.Get<FTileIndirectDispatch>())
+		{
+			return FIntPoint(8, 8);
+		}
+
+		switch (FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform))
+		{
+		case 1:
+			return FIntPoint(16, 8);
+		case 0:
+		default:
+			return FIntPoint(8, 8);
+		}
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
 
-		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		const FIntPoint GroupSize = GetGroupSize(PermutationVector, Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
 		if (PermutationVector.Get<FMaterialSource>() == StochasticLighting::EMaterialSource::FrontLayerGBuffer)
 		{
 			OutEnvironment.SetDefine(TEXT("FRONT_LAYER_TRANSLUCENCY"), 1);
@@ -594,7 +608,7 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 			RunConfig.ComputePassFlags,
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FStochasticLightingTileClassificationMarkCS::GetGroupSize()));
+			FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FStochasticLightingTileClassificationMarkCS::GetGroupSize(PermutationVector, View.GetShaderPlatform())));
 	}
 
 	if (bTileClassifySubstrate)

@@ -448,3 +448,68 @@ float3 GetDirectionalLightPerPixelTransmittance(float3 TranslatedWorldPosition, 
 	}
 	return 1.0f;
 }
+
+groupshared uint SharedGroupDword;
+
+// All threads must be active when calling this function
+bool GroupAllTrue(bool bAllTrue, const uint NumGroupThreads)
+{
+	bool bWaveFirstLane = true;
+
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	bAllTrue = WaveActiveAllTrue(bAllTrue);
+
+	if (WaveGetLaneCount() >= NumGroupThreads)
+	{
+		return bAllTrue;
+	}
+
+	bWaveFirstLane = WaveIsFirstLane();
+#endif
+
+	SharedGroupDword = 1;
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bWaveFirstLane)
+	{
+		InterlockedAnd(SharedGroupDword, bAllTrue ? 1 : 0);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	bAllTrue = (SharedGroupDword & 0x1) != 0;
+	GroupMemoryBarrierWithGroupSync();
+
+	return bAllTrue;
+}
+
+// All threads must be active when calling this function
+void GroupAnyAllTrue(inout bool bAnyTrue, inout bool bAllTrue, const uint NumGroupThreads)
+{
+	bool bWaveFirstLane = true;
+
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM6 || PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	bAnyTrue = WaveActiveAnyTrue(bAnyTrue);
+	bAllTrue = WaveActiveAllTrue(bAllTrue);
+
+	if (WaveGetLaneCount() >= NumGroupThreads)
+	{
+		return;
+	}
+
+	bWaveFirstLane = WaveIsFirstLane();
+#endif
+
+	SharedGroupDword = 1;
+	GroupMemoryBarrierWithGroupSync();
+
+	if (bWaveFirstLane)
+	{
+		InterlockedOr(SharedGroupDword, bAnyTrue ? 2 : 0);
+		InterlockedAnd(SharedGroupDword, bAllTrue ? 3 : 2);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	bAnyTrue = (SharedGroupDword & 0x2) != 0;
+	bAllTrue = (SharedGroupDword & 0x1) != 0;
+	GroupMemoryBarrierWithGroupSync();
+}

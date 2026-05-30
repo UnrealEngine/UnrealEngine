@@ -65,9 +65,9 @@ uint OutputDownsampledDepthAndNormal;
 
 #if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
 #if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
-	groupshared uint SharedTileBitmask;
+	groupshared uint SharedTileBitmask[(THREADGROUP_SIZE_X / TILE_SIZE) * (THREADGROUP_SIZE_Y / TILE_SIZE)];
 #else
-	groupshared uint SharedTileBitmask[THREADGROUP_SIZE * THREADGROUP_SIZE];
+	groupshared uint SharedTileBitmask[THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y];
 #endif
 
 	#define TILE_BITMASK_INDEX_LUMEN 0
@@ -75,13 +75,8 @@ uint OutputDownsampledDepthAndNormal;
 	#define TILE_BITMASK_INDEX_SUBSTRATE 2
 	#define TILE_BITMASK_BIT_COUNT 10
 	#define TILE_BITMASK_BIT_MASK  0x3FF
-	#if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
-	#define WriteSharedTileBitmask(LinearThreadIndex, InBitmask, InBitmaskIndex) 				{ GroupTileBitmask |= (TILE_BITMASK_BIT_MASK & InBitmask) << (InBitmaskIndex*TILE_BITMASK_BIT_COUNT); }
-	#define ReadSharedTileBitmask(LinearThreadIndex, InBitmaskIndex) 			 				BitFieldExtractU32(GroupTileBitmask, TILE_BITMASK_BIT_COUNT, InBitmaskIndex * TILE_BITMASK_BIT_COUNT)
-	#else
-	void WriteSharedTileBitmask(uint LinearThreadIndex, uint InBitmask, uint InBitmaskIndex) 	{ SharedTileBitmask[LinearThreadIndex] |= (TILE_BITMASK_BIT_MASK & InBitmask) << (InBitmaskIndex*TILE_BITMASK_BIT_COUNT); }
-	uint ReadSharedTileBitmask(uint LinearThreadIndex, uint InBitmaskIndex) 					{ return BitFieldExtractU32(SharedTileBitmask[LinearThreadIndex], TILE_BITMASK_BIT_COUNT, InBitmaskIndex*TILE_BITMASK_BIT_COUNT); }
-	#endif
+	#define WriteSharedTileBitmask(InBitmask, InBitmaskIndex) 				{ GroupTileBitmask |= (TILE_BITMASK_BIT_MASK & InBitmask) << (InBitmaskIndex*TILE_BITMASK_BIT_COUNT); }
+	#define ReadSharedTileBitmask(InBitmaskIndex) 			 				BitFieldExtractU32(GroupTileBitmask, TILE_BITMASK_BIT_COUNT, InBitmaskIndex * TILE_BITMASK_BIT_COUNT)
 #endif
 
 RWTexture2D<float> RWDownsampledSceneDepth2x1;
@@ -89,10 +84,10 @@ RWTexture2D<float> RWDownsampledSceneDepth2x2;
 RWTexture2D<UNORM float3> RWDownsampledWorldNormal2x1;
 RWTexture2D<UNORM float3> RWDownsampledWorldNormal2x2;
 
-groupshared float SharedSceneDepth2x1[6][10];
-groupshared float3 SharedEncodedNormal2x1[6][10];
-groupshared float SharedSceneDepth2x2[6][6];
-groupshared float3 SharedEncodedNormal2x2[6][6];
+groupshared float SharedSceneDepth2x1[THREADGROUP_SIZE_X / 2 + 2][THREADGROUP_SIZE_Y + 2];
+groupshared float3 SharedEncodedNormal2x1[THREADGROUP_SIZE_X / 2 + 2][THREADGROUP_SIZE_Y + 2];
+groupshared float SharedSceneDepth2x2[THREADGROUP_SIZE_X / 2 + 2][THREADGROUP_SIZE_Y / 2 + 2];
+groupshared float3 SharedEncodedNormal2x2[THREADGROUP_SIZE_X / 2 + 2][THREADGROUP_SIZE_Y / 2 + 2];
 
 void StoreDepthToCache(uint2 SharedCoord, const uint2 DownsampleFactor, float Depth)
 {
@@ -153,7 +148,7 @@ float GetNormalWeight(float3 SceneWorldNormal, float3 SampleWorldNormal)
 uint2 ThreadIndexToBorderCoord(uint LinearThreadIndex, const uint2 DownsampleFactor)
 {
 	const uint TileBorder = 1;
-	const uint2 TileSize = TILE_SIZE / DownsampleFactor + TileBorder * 2;
+	const uint2 TileSize = uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) / DownsampleFactor + TileBorder * 2;
 	const uint NumPartialRows = TileSize.y - TileBorder * 2;
 	const uint PixelsPerPartialRow = TileBorder * 2;
 	
@@ -195,6 +190,7 @@ uint2 GetDownsampleJitter(uint2 DownsampledCoord, const uint2 DownsampleFactor)
 }
 
 void DownsampleDepthAndNormal(
+	uint LinearThreadIndex,
 	uint2 GroupId,
 	uint2 GroupThreadId,
 	uint2 ScreenCoord,
@@ -204,7 +200,7 @@ void DownsampleDepthAndNormal(
 	RWTexture2D<UNORM float3> RWDownsampledNormal)
 {
 	const uint TileBorder = 1;
-	const uint2 TileSize = TILE_SIZE / DownsampleFactor + TileBorder * 2;
+	const uint2 TileSize = uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) / DownsampleFactor + TileBorder * 2;
 
 	uint2 DownsampledScreenCoord = ScreenCoord / DownsampleFactor;
 	uint2 Jitter = GetDownsampleJitter(DownsampledScreenCoord, DownsampleFactor);
@@ -223,12 +219,11 @@ void DownsampleDepthAndNormal(
 	}
 
 	const uint NumBorderPixels = (TileSize.x + TileSize.y - TileBorder * 2) * TileBorder * 2;
-	uint LinearThreadIndex = GroupThreadId.x + THREADGROUP_SIZE * GroupThreadId.y;
 
 	if (LinearThreadIndex < NumBorderPixels)
 	{
 		uint2 BorderSharedCoord = ThreadIndexToBorderCoord(LinearThreadIndex, DownsampleFactor);
-		uint2 BorderDownsampledCoord = (View.ViewRectMinAndSize.xy + GroupId * TILE_SIZE) / DownsampleFactor - TileBorder + BorderSharedCoord;
+		uint2 BorderDownsampledCoord = (View.ViewRectMinAndSize.xy + GroupId * uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y)) / DownsampleFactor - TileBorder + BorderSharedCoord;
 		uint2 BorderScreenCoord = BorderDownsampledCoord * DownsampleFactor + GetDownsampleJitter(BorderDownsampledCoord, DownsampleFactor);
 
 		bool bCanLoadFromCache = false;
@@ -497,26 +492,33 @@ struct FHistoryTaps12
 	}
 };
 
+uint2 TileGroupThreads(uint LinearThreadIndex)
+{
+	uint TileSize = min(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y);
+	uint2 TileCount = uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) / TileSize;
+	
+	uint TileIndex = LinearThreadIndex / (TileSize * TileSize);
+	uint2 TileCoord = TileIndex % TileCount;
+
+	return TileCoord * TileSize + Unflatten2D(LinearThreadIndex % (TileSize * TileSize), TileSize);
+}
+
 /**
  * Load GBuffer data once and transform it for subsequent lighting passes
  * This includes full res depth and normal copy for opaque before it gets overwritten by water or other translucency writing depth
  */
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+[numthreads(THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y, 1, 1)]
 void StochasticLightingTileClassificationMarkCS(
 	uint2 GroupId : SV_GroupID,
 	uint2 GroupThreadId : SV_GroupThreadID,
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	uint LinearThreadIndex = GroupThreadId.x + THREADGROUP_SIZE * GroupThreadId.y;
+	uint LinearThreadIndex = GroupThreadId.x;
+	GroupThreadId = TileGroupThreads(LinearThreadIndex);
+	DispatchThreadId = GroupId * uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) + GroupThreadId;
 
 #if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
-#if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	uint GroupTileBitmask = 0;
-#else
-	SharedTileBitmask[LinearThreadIndex] = 0;
-
-	GroupMemoryBarrierWithGroupSync();
-#endif
 #endif
 
 	FLumenMaterialData Material = (FLumenMaterialData) 0;
@@ -529,7 +531,7 @@ void StochasticLightingTileClassificationMarkCS(
 	// TileIndirectDispatchData stores view-relative tile coords.
 	const uint PackedTileCoord = TileIndirectDispatchData[GroupId.x];
 	GroupId = uint2(PackedTileCoord & 0xFFFFu, PackedTileCoord >> 16u);
-	DispatchThreadId = GroupId * THREADGROUP_SIZE + GroupThreadId;
+	DispatchThreadId = GroupId * uint2(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y) + GroupThreadId;
 #endif
 	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId, GroupId, GroupThreadId, bIsValid, bIsAnyValid, true /* bAddMinRect*/);
 
@@ -558,11 +560,11 @@ void StochasticLightingTileClassificationMarkCS(
 	if (Coord.ClosureIndex == 0)
 	{
 	#if (STOCHASTIC_SAMPLE_OFFSET & STOCHASTIC_SAMPLE_OFFSET_2x2) != 0
-		DownsampleDepthAndNormal(GroupId, GroupThreadId, Coord.SvPosition, Material, uint2(2, 2), RWDownsampledSceneDepth2x2, RWDownsampledWorldNormal2x2);
+		DownsampleDepthAndNormal(LinearThreadIndex, GroupId, GroupThreadId, Coord.SvPosition, Material, uint2(2, 2), RWDownsampledSceneDepth2x2, RWDownsampledWorldNormal2x2);
 	#endif
 
 	#if (STOCHASTIC_SAMPLE_OFFSET & STOCHASTIC_SAMPLE_OFFSET_2x1) != 0
-		DownsampleDepthAndNormal(GroupId, GroupThreadId, Coord.SvPosition, Material, uint2(2, 1), RWDownsampledSceneDepth2x1, RWDownsampledWorldNormal2x1);
+		DownsampleDepthAndNormal(LinearThreadIndex, GroupId, GroupThreadId, Coord.SvPosition, Material, uint2(2, 1), RWDownsampledSceneDepth2x1, RWDownsampledWorldNormal2x1);
 	#endif
 	}
 
@@ -593,7 +595,7 @@ void StochasticLightingTileClassificationMarkCS(
 		}
 
 		// Pack into shared tile bitmask for 8x8 reduction
-		WriteSharedTileBitmask(LinearThreadIndex, TileBitmask, TILE_BITMASK_INDEX_LUMEN);
+		WriteSharedTileBitmask(TileBitmask, TILE_BITMASK_INDEX_LUMEN);
 	}
 #endif
 
@@ -637,7 +639,7 @@ void StochasticLightingTileClassificationMarkCS(
 		}
 
 		// Pack into shared tile bitmask for 8x8 reduction
-		WriteSharedTileBitmask(LinearThreadIndex, TileBitmask, TILE_BITMASK_INDEX_MEGALIGHTS);
+		WriteSharedTileBitmask(TileBitmask, TILE_BITMASK_INDEX_MEGALIGHTS);
 	}
 #endif
 
@@ -675,7 +677,7 @@ void StochasticLightingTileClassificationMarkCS(
 		}
 
 		// Pack into shared tile bitmask for 8x8 reduction
-		WriteSharedTileBitmask(LinearThreadIndex, TileBitmask, TILE_BITMASK_INDEX_SUBSTRATE);
+		WriteSharedTileBitmask(TileBitmask, TILE_BITMASK_INDEX_SUBSTRATE);
 	}
 #endif
 
@@ -683,89 +685,64 @@ void StochasticLightingTileClassificationMarkCS(
 #if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	GroupTileBitmask = WaveActiveBitOr(GroupTileBitmask);
 
-	if (WaveGetLaneCount() < THREADGROUP_SIZE * THREADGROUP_SIZE)
+	if (WaveGetLaneCount() < TILE_SIZE * TILE_SIZE)
 	{
-		if (LinearThreadIndex == 0)
+		uint TileIndex = LinearThreadIndex / (TILE_SIZE * TILE_SIZE);
+
+		if (LinearThreadIndex % (TILE_SIZE * TILE_SIZE) == 0)
 		{
-			SharedTileBitmask = 0;
+			SharedTileBitmask[TileIndex] = 0;
 		}
 
 		GroupMemoryBarrierWithGroupSync();
 		
 		if (WaveIsFirstLane())
 		{
-			uint Unused;
-			InterlockedOr(SharedTileBitmask, GroupTileBitmask, Unused);
+			InterlockedOr(SharedTileBitmask[TileIndex], GroupTileBitmask);
 		}
 		
 		GroupMemoryBarrierWithGroupSync();
 		
-		GroupTileBitmask = SharedTileBitmask;
+		GroupTileBitmask = SharedTileBitmask[TileIndex];
 	}	
 #else // PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
-	GroupMemoryBarrierWithGroupSync();
+	SharedTileBitmask[LinearThreadIndex] = GroupTileBitmask;
 
 	// GroupShared reduction
-	if (LinearThreadIndex < 32)
+	for (uint Stride = TILE_SIZE * TILE_SIZE / 2; Stride >= 1; Stride /= 2)
 	{
-		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 32];
+		GroupMemoryBarrierWithGroupSync();
+
+		if (LinearThreadIndex % (TILE_SIZE * TILE_SIZE) < Stride)
+		{
+			SharedTileBitmask[LinearThreadIndex] |= SharedTileBitmask[LinearThreadIndex + Stride];
+		}
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
-	if (LinearThreadIndex < 16)
-	{
-		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 16];
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	if (LinearThreadIndex < 8)
-	{
-		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 8];
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	if (LinearThreadIndex < 4)
-	{
-		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 4];
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	if (LinearThreadIndex < 2)
-	{
-		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 2];
-	}
-
-	GroupMemoryBarrierWithGroupSync();
-
-	if (LinearThreadIndex < 1)
-	{
-		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 1];
-	}
+	GroupTileBitmask = SharedTileBitmask[LinearThreadIndex & ~(TILE_SIZE * TILE_SIZE - 1)];
 #endif // PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 
-	if (LinearThreadIndex == 0)
+	if (LinearThreadIndex % (TILE_SIZE * TILE_SIZE) == 0)
 	{
 		#if TILE_CLASSIFY_LUMEN
 		if (bIsAnyValid)
 		{
-			RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = ReadSharedTileBitmask(0, TILE_BITMASK_INDEX_LUMEN);
+			RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = ReadSharedTileBitmask(TILE_BITMASK_INDEX_LUMEN);
 		}
 		#endif
 
 		#if TILE_CLASSIFY_MEGALIGHTS
 		if (Coord.ClosureIndex == 0)
 		{
-			RWMegaLightsTileBitmask[Coord.SvPosition / TILE_SIZE] = ReadSharedTileBitmask(0, TILE_BITMASK_INDEX_MEGALIGHTS);
+			RWMegaLightsTileBitmask[Coord.SvPosition / TILE_SIZE] = ReadSharedTileBitmask(TILE_BITMASK_INDEX_MEGALIGHTS);
 		}
 		#endif
 
 		#if TILE_CLASSIFY_SUBSTRATE
 		{
-			const uint TileBitmask = ReadSharedTileBitmask(0, TILE_BITMASK_INDEX_SUBSTRATE);
+			const uint TileBitmask = ReadSharedTileBitmask(TILE_BITMASK_INDEX_SUBSTRATE);
 			if (TileBitmask != 0)
 			{
 				const uint2 TileCoord = (Coord.SvPosition.xy - uint2(View.ViewRectMin.xy)) >> TILE_SIZE_DIV_SHIFT;

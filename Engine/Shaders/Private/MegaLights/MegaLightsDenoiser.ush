@@ -21,7 +21,12 @@ uint PackNumFramesAccumulated(half X)
 	return X * 8.0 + 0.5;
 }
 
-half UnpackNumFramesAccumulated(uint X)
+half UnpackNumFramesAccumulated(half X)
 {
 	return X / 8.0;
+}
+
+half UnpackNumFramesAccumulated(uint X)
+{
+	return UnpackNumFramesAccumulated(half(X));
 }
