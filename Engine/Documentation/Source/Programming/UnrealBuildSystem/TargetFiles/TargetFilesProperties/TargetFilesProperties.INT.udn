@@ -40,6 +40,8 @@ $ DebugInfoSimpleTemplateNamesModules (HashSet&lt;String&gt;): Modules for which
 
 $ DebugInfoSimpleTemplateNamesPlugins (HashSet&lt;String&gt;): Plugins for which template type names should be simplified to reduce the size of debug info for compilers that support doing so.
 
+$ StaticAnalyzerRulesets (HashSet&lt;FileReference&gt;): The static analyzer rulesets that should be used to filter warnings. This is only supported for MSVC. See https://learn.microsoft.com/en-us/cpp/code-quality/using-rule-sets-to-specify-the-cpp-rules-to-run
+
 $ MergeAdditionalCommonModules (HashSet&lt;String&gt;): Experimental: List of modules to exclude from Engine to be placed in Common
 
 $ MergePlugins (List&lt;String&gt;): Experimental: List of plugins (and their dependencies) to each merge into separate libraries. Requires bMergeModules to be enabled
@@ -473,6 +475,8 @@ $ bAllowUbaCompression (Boolean): Experimental: Store object (.obj) compressed o
 $ StaticAnalyzer (StaticAnalyzer): Whether static code analysis should be enabled.
 
 $ StaticAnalyzerOutputType (StaticAnalyzerOutputType): The output type to use for the static analyzer. This is only supported for Clang.
+
+$ bStaticAnalyzerExtensions (Boolean): Enable additional analyzer extension warnings using the EspXEngine plugin. This is only supported for MSVC. See https://learn.microsoft.com/en-us/cpp/code-quality/using-the-cpp-core-guidelines-checkers This will add a large number of warnings by default. It's recommended to use StaticAnalyzerRulesets if this is enabled.
 
 $ StaticAnalyzerMode (StaticAnalyzerMode): The mode to use for the static analyzer. This is only supported for Clang. Shallow mode completes quicker but is generally not recommended.
 
