@@ -1500,7 +1500,7 @@ namespace uba
 		writer.WriteU32(process.m_startInfo.rules->index);
 
 	#if PLATFORM_WINDOWS
-		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+		auto& detoursLib = m_session.m_detoursLibrary[IsLinux][process.m_isArmBinary];
 		u32 detoursLibLen = u32(detoursLib.size());
 		UBA_ASSERT(detoursLibLen < 1024);
 		writer.WriteU32(detoursLibLen);
