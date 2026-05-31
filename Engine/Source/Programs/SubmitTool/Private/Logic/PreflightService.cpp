@@ -1,29 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PreflightService.h"
+
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
-#include "JsonObjectConverter.h"
-#include "Misc/Paths.h"
-#include "Modules/ModuleManager.h"
-#include "Serialization/JsonSerializer.h"
-#include "Widgets/Docking/SDockTab.h"
 #include "Internationalization/Regex.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Text/STextBlock.h"
+#include "JsonObjectConverter.h"
+#include "PlatformHttp.h"
+#include "Widgets/Docking/SDockTab.h"
 
-#include "CommandLine/CmdLineParameters.h"
-#include "Logic/Services/Interfaces/ISubmitToolExtensions.h"
-#include "Configuration/Configuration.h"
-#include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/Services/Interfaces/ICredentialsService.h"
-#include "Logic/Services/Interfaces/ITagService.h"
 #include "Logging/SubmitToolLog.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
+#include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/ISubmitToolExtensions.h"
+#include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
-#include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Utils/SubmitToolUtils.h"
 
@@ -94,6 +88,7 @@ TMap<FString, FStringFormatArg> FPreflightService::GetFormatParameters(const FSt
 	FormatMap.Add(TEXT("Stream"), StreamName);
 	FormatMap.Add(TEXT("Template"), InTemplate);
 	FormatMap.Add(TEXT("AdditionalTasks"), FString());
+	FormatMap.Add(TEXT("QueryParams"), FString());
 
 	return FormatMap;
 }
@@ -512,6 +507,7 @@ void FPreflightService::StartPreflight(const FString& InTemplateId)
 		{
 			FormatMap[TEXT("Template")] = Template.Template;
 			FormatMap[TEXT("AdditionalTasks")] = GetAdditionalTasksString(Template);
+			FormatMap[TEXT("QueryParams")] = GetQueryParamsString(Template);
 		}
 		else
 		{
@@ -661,6 +657,49 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 
 	return AdditionalTaskStrBuilder.ToString();
 }
+
+FString FPreflightService::GetQueryParamsString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead) const
+{
+	TStringBuilder<256> QueryParamsStrBuilder;
+	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+
+	const TArray<FSCFileRef>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
+
+	for (const FPreflightQueryParam& QueryParam : InTemplate.QueryParams)
+	{
+		bool bApplyParameter = QueryParam.RegexPath.IsEmpty();
+
+		if (!bApplyParameter)
+		{
+			FString RegexPat = QueryParam.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
+			FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
+			for (const FSCFileRef& File : FilesInCl)
+			{
+				FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
+				if (regex.FindNext())
+				{
+					bApplyParameter = true;
+					break;
+				}
+			}
+		}
+
+		if (bApplyParameter)
+		{
+			QueryParamsStrBuilder.Append(TEXT("&"));
+			QueryParamsStrBuilder.Append(QueryParam.Key);
+			if (!QueryParam.Value.IsEmpty())
+			{
+				QueryParamsStrBuilder.Append(TEXT("="));
+				QueryParamsStrBuilder.Append(FPlatformHttp::UrlEncode(QueryParam.Value));
+			}
+		}
+	}
+
+	return QueryParamsStrBuilder.ToString();
+}
+
+
 
 void FPreflightService::RefreshStreamName()
 {

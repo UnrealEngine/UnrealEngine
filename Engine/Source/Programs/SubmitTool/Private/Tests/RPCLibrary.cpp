@@ -221,6 +221,21 @@ bool USubmitToolRPCLibrary::HandleGetSuggestedTemplateRoute(const FHttpServerReq
 				}
 				JsonWriter->WriteArrayEnd();
 			}
+
+			// Include QueryParams if present
+			if (SelectedTemplate.QueryParams.Num() > 0)
+			{
+				JsonWriter->WriteArrayStart(TEXT("QueryParams"));
+				for (const FPreflightQueryParam& QueryParam : SelectedTemplate.QueryParams)
+				{
+					JsonWriter->WriteObjectStart();
+					JsonWriter->WriteValue(TEXT("RegexPath"), QueryParam.RegexPath);
+					JsonWriter->WriteValue(TEXT("Key"), QueryParam.Key);
+					JsonWriter->WriteValue(TEXT("Value"), QueryParam.Value);
+					JsonWriter->WriteObjectEnd();
+				}
+				JsonWriter->WriteArrayEnd();
+			}
 		}
 		else
 		{

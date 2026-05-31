@@ -45,6 +45,7 @@ private:
 
 	void StartPreflight(const FString& InTemplate);
 	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
+	FString GetQueryParamsString(const FPreflightTemplateDefinition& InTemplate, bool bCheckShelveInstead = false) const;
 	void RefreshStreamName();
 
 	void FetchUnlinkedPreflight(const FString& InPreflightId, bool bRequeue, const FString& InOAuthToken);
