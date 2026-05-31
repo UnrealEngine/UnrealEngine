@@ -331,6 +331,59 @@ public:
 		Command.Results.ErrorMessages.Add(FText::FromString(FString(TO_TCHAR(errBuf, IsUnicodeServer()))));
 	}
 
+	// Called by P4API when the server falls back to client-side diffing (binary files, type
+	// mismatches, shelf-vs-local comparisons, etc.). We capture clientFile/depotFile from the
+	// RPC dict (ClientUser::varList) rather than from the FileSys* arguments, because in this
+	// p4api FileSys::Name() is inlined as "return Path()->Text();" -- and FileSys::Path() is a
+	// mutating lazy initializer that calls FileSys::Set(StrPtr&, Error*) on internals that are
+	// uninitialized when libclient hands us the FileSys via clientCloseFile, producing a read
+	// AV inside Set(). varList is populated by the RPC dispatcher for the duration of this
+	// callback (see clientuser.h:164: "(cheesy) access to RPC buffer"), so it is the safe
+	// source. We also deliberately do not call ClientUser::Diff here: the base implementation
+	// spawns $P4DIFF, which can produce a per-file modal popup depending on the configured
+	// external diff tool. Any future code that needs actual diff text should use a dedicated
+	// ClientUser subclass rather than FSTClientUser.
+	virtual void Diff(FileSys* f1, FileSys* f2, int doPage, char* diffFlags, Error* e) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::Diff);
+		CaptureDiffRecord();
+	}
+
+	virtual void Diff(FileSys* f1, FileSys* f2, FileSys* fout, int doPage, char* diffFlags, Error* e) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSTClientUser::Diff);
+		CaptureDiffRecord();
+	}
+
+	void CaptureDiffRecord()
+	{
+		if(varList == nullptr)
+		{
+			return;
+		}
+
+		TMap<FString, FString> Record;
+		if(StrPtr* ClientFile = varList->GetVar("clientFile"))
+		{
+			if(ClientFile->Text() != nullptr && ClientFile->Text()[0] != '\0')
+			{
+				Record.Add(TEXT("clientFile"), TO_TCHAR(ClientFile->Text(), IsUnicodeServer()));
+			}
+		}
+		if(StrPtr* DepotFile = varList->GetVar("depotFile"))
+		{
+			if(DepotFile->Text() != nullptr && DepotFile->Text()[0] != '\0')
+			{
+				Record.Add(TEXT("depotFile"), TO_TCHAR(DepotFile->Text(), IsUnicodeServer()));
+			}
+		}
+
+		if(Record.Num() > 0)
+		{
+			Command.Values.Add(MoveTemp(Record));
+		}
+	}
+
 	inline bool IsUnicodeServer() const
 	{
 		return EnumHasAnyFlags(Flags, EP4ClientUserFlags::UnicodeServer);
