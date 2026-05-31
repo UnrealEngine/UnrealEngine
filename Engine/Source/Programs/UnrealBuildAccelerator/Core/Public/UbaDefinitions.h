@@ -22,6 +22,8 @@
 
 #define UBA_SUPPORT_SYMLINKS !PLATFORM_WINDOWS
 
+#define UBA_CATCH_NTREAD_EXCEPTIONS 0
+
 namespace uba
 {
 	inline constexpr bool EventIsNative = bool(PLATFORM_WINDOWS && !UBA_TEST_WINDOWS_SEMAPHORES);

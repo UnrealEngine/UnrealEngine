@@ -2038,6 +2038,42 @@ NTSTATUS NTAPI Detoured_NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess
 thread_local bool t_ntReadFileCalled;
 #endif
 
+#if UBA_CATCH_NTREAD_EXCEPTIONS
+int ReadFileAccessViolation(PEXCEPTION_POINTERS ep, HANDLE fileHandle, const FileInfo& fi, const void* mem, u64 size, u64 readPos, u64 bytesRead, u64 length, bool hasByteOffset)
+{
+	if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
+	{
+		u64 readWrite = ep->ExceptionRecord->NumberParameters >= 1 ? ep->ExceptionRecord->ExceptionInformation[0] : 0;
+		u64 faultAddr = ep->ExceptionRecord->NumberParameters >= 2 ? ep->ExceptionRecord->ExceptionInformation[1] : 0;
+		Rpc_WriteLogf(L"NtReadFile access violation: fault=0x%llx rw=%llu handle=0x%llx original=%ls name=%ls mem=0x%llx size=%llu readPos=%llu bytesRead=%llu length=%llu hasByteOffset=%d isFileMap=%d trueFileMapHandle=0x%llx trueFileMapOffset=%llu",
+			faultAddr, readWrite, uintptr_t(fileHandle),
+			fi.originalName ? fi.originalName : L"(null)", fi.name ? fi.name : L"(null)",
+			uintptr_t(mem), size, readPos, bytesRead, length,
+			hasByteOffset ? 1 : 0, fi.isFileMap ? 1 : 0,
+			fi.trueFileMapHandle.ToU64(), fi.trueFileMapOffset);
+
+		MEMORY_BASIC_INFORMATION mbiFault = {};
+		if (faultAddr && VirtualQuery((LPCVOID)faultAddr, &mbiFault, sizeof(mbiFault)))
+		{
+			Rpc_WriteLogf(L"  fault region: base=0x%llx allocBase=0x%llx size=%llu state=0x%x protect=0x%x type=0x%x allocProtect=0x%x",
+				uintptr_t(mbiFault.BaseAddress), uintptr_t(mbiFault.AllocationBase), u64(mbiFault.RegionSize),
+				u32(mbiFault.State), u32(mbiFault.Protect), u32(mbiFault.Type), u32(mbiFault.AllocationProtect));
+		}
+		MEMORY_BASIC_INFORMATION mbiMem = {};
+		if (mem && VirtualQuery(mem, &mbiMem, sizeof(mbiMem)))
+		{
+			Rpc_WriteLogf(L"  mem   region: base=0x%llx allocBase=0x%llx size=%llu state=0x%x protect=0x%x type=0x%x allocProtect=0x%x",
+				uintptr_t(mbiMem.BaseAddress), uintptr_t(mbiMem.AllocationBase), u64(mbiMem.RegionSize),
+				u32(mbiMem.State), u32(mbiMem.Protect), u32(mbiMem.Type), u32(mbiMem.AllocationProtect));
+		}
+
+		if (g_isRunningWine)
+			TerminateProcess(GetCurrentProcess(), EmergencyShutdownExitCode);
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, PVOID Buffer, ULONG Length, PLARGE_INTEGER ByteOffset, PULONG Key)
 {
 	DETOURED_CALL(NtReadFile);
@@ -2101,7 +2137,19 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 	{
 		u64 availableBytes = size - readPos;
 		bytesRead = Min((u64)Length, availableBytes);
-		memcpy(Buffer, (u8*)mem + readPos, bytesRead);
+
+		#if UBA_CATCH_NTREAD_EXCEPTIONS
+		__try
+		#endif
+		{
+			memcpy(Buffer, (u8*)mem + readPos, bytesRead);
+		}
+		#if UBA_CATCH_NTREAD_EXCEPTIONS
+		__except(ReadFileAccessViolation(GetExceptionInformation(), FileHandle, fi, mem, size, readPos, bytesRead, (u64)Length, ByteOffset != nullptr))
+		{
+		}
+		#endif
+
 		if (ByteOffset == nullptr)
 			dh.pos = readPos + bytesRead;
 	}
