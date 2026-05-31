@@ -1648,7 +1648,10 @@ namespace uba
 				if (path.count <= 2)
 					return m_logger.Error(TC("Client %u has provided corrupt %s path %s. Corrupt data? (Offset: %u TableSize: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, casKeyOffset, casKeyTableSize, clientVersion, connectionBucket.pathTable.GetVersion());
 
-				
+				for (u32 ci = 0, ce = path.count; ci != ce; ++ci)
+					if (path.data[ci] < 0x20)
+						return m_logger.Error(TC("Client %u provided corrupt %s path with control char 0x%02x at index %u - rejecting entry (path table desynced). Bucket: %llu CasKey: %s CasKeyOffset: %u PathOffset: %u PathTableSize: %u ClientVersion: %u PathtableVersion: %u"), clientId, direction, u32(path.data[ci]), ci, bucket.m_id, CasKeyString(casKey).str, casKeyOffset, pathOffset, connectionBucket.pathTable.GetSize(), clientVersion, connectionBucket.pathTable.GetVersion());
+
 				pathOffset = bucket.m_pathTable.Add(path.data, path.count);
 				if (pathOffset == ~0u)
 				{
