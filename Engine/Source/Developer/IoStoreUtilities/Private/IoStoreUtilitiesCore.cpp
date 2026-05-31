@@ -3,6 +3,7 @@
 #include "IoStoreUtilitiesCore.h"
 
 #include "IO/IoStatus.h"
+#include "Misc/ByteSwap.h"
 #include "Misc/Paths.h"
 
 namespace UE::IoStore::Private
@@ -10,15 +11,28 @@ namespace UE::IoStore::Private
 
 EContainerChunkType GetContainerChunkTypeFromChunkId(const FIoChunkId& ChunkId)
 {
+	// See SavePackage2.cpp for how some chunk types encode the optional-segment cook
+	// realm in bytes [8..9] of the chunk ID (network-order uint16 MultiOutputIndex,
+	// set to 1 when bIsOptionalRealm).
+	uint16 MultiOutputIndex = 0;
+	FMemory::Memcpy(&MultiOutputIndex, &ChunkId.GetData()[8], sizeof(uint16));
+	const bool bOptionalSegment = NETWORK_ORDER16(MultiOutputIndex) > 0;
+
 	switch (ChunkId.GetChunkType())
 	{
-	case EIoChunkType::ExportBundleData:		return EContainerChunkType::PackageData;
-	case EIoChunkType::BulkData:				return EContainerChunkType::BulkData;
-	case EIoChunkType::OptionalBulkData:		return EContainerChunkType::OptionalBulkData;
-	case EIoChunkType::MemoryMappedBulkData:	return EContainerChunkType::MemoryMappedBulkData;
-	case EIoChunkType::ShaderCodeLibrary:		return EContainerChunkType::ShaderCodeLibrary;
-	case EIoChunkType::ShaderCode:				return EContainerChunkType::ShaderCode;
-	default:									return EContainerChunkType::Invalid;
+		case EIoChunkType::ExportBundleData:
+			return bOptionalSegment
+				? EContainerChunkType::OptionalSegmentPackageData
+				: EContainerChunkType::PackageData;
+		case EIoChunkType::BulkData:
+			return bOptionalSegment
+				? EContainerChunkType::OptionalSegmentBulkData
+				: EContainerChunkType::BulkData;
+		case EIoChunkType::OptionalBulkData:		return EContainerChunkType::OptionalBulkData;
+		case EIoChunkType::MemoryMappedBulkData:	return EContainerChunkType::MemoryMappedBulkData;
+		case EIoChunkType::ShaderCodeLibrary:		return EContainerChunkType::ShaderCodeLibrary;
+		case EIoChunkType::ShaderCode:				return EContainerChunkType::ShaderCode;
+		default:									return EContainerChunkType::Invalid;
 	}
 }
 
