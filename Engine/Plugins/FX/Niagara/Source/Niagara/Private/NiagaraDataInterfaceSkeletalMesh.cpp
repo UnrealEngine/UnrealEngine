@@ -1565,8 +1565,8 @@ void FNiagaraDataInterfaceProxySkeletalMesh::ConsumePerInstanceDataFromGameThrea
 	Data.PreSkinnedLocalBoundsCenter = SourceData->PreSkinnedLocalBoundsCenter;
 	Data.PreSkinnedLocalBoundsExtents = SourceData->PreSkinnedLocalBoundsExtents;
 
-	Data.MeshSkinWeightBuffer = SourceData->MeshSkinWeightBuffer;
-	Data.MeshSkinWeightLookupBuffer = SourceData->MeshSkinWeightLookupBuffer;
+	Data.MeshSkinWeightBufferSRV = SourceData->MeshSkinWeightBuffer ? SourceData->MeshSkinWeightBuffer->GetSRV() : nullptr;
+	Data.MeshSkinWeightLookupBufferSRV = SourceData->MeshSkinWeightLookupBuffer ? SourceData->MeshSkinWeightLookupBuffer->GetSRV() : nullptr;
 
 	Data.UvMappingBuffer = SourceData->UvMappingBuffer;
 	Data.UvMappingSet = SourceData->UvMappingSet;
@@ -3628,8 +3628,8 @@ void UNiagaraDataInterfaceSkeletalMesh::SetShaderParameters(const FNiagaraDataIn
 		ShaderParameters->MeshSampleRegionsTriangleIndices = StaticBuffers->GetSampleRegionsTriangleIndicesSRV();
 		ShaderParameters->MeshSampleRegionsVertices = StaticBuffers->GetSampleRegionsVerticesSRV();
 
-		ShaderParameters->MeshSkinWeightBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightBuffer->GetSRV());
-		ShaderParameters->MeshSkinWeightLookupBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightLookupBuffer->GetSRV());
+		ShaderParameters->MeshSkinWeightBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightBufferSRV);
+		ShaderParameters->MeshSkinWeightLookupBuffer = FNiagaraRenderer::GetSrvOrDefaultUInt(InstanceData->MeshSkinWeightLookupBufferSRV);
 
 		uint32 EnabledFeaturesBits = 0;
 		EnabledFeaturesBits |= StaticBuffers->IsUseGpuUniformlyDistributedSampling() ? 0x01 : 0;
