@@ -9,6 +9,7 @@
 #include "UAF/UAFStackAllocator.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeConfig.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeInterfaceCache.h"
+#include "UAF/AnimNodeCore/UAFScopedTypeId.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -34,10 +35,21 @@ namespace UE::UAF
 	class FUAFAnimNodeReferenceCollector;
 	class FUAFAnimNotifyCollector;
 	struct FUAFAnimOp;
+
+	template<class InterfaceType> InterfaceType* CastChecked(FUAFAnimNode* Node);
 }
 
 namespace UE::UAF
 {
+	// A generic iteration result enum
+	enum class EUAFIterationResult : uint8
+	{
+		// Iteration will continue to the next element
+		Continue,
+
+		// Iteration will stop
+		Stop,
+	};
 
 	/**
 	 * FUAFAnimGraphUpdateContext
@@ -90,6 +102,56 @@ namespace UE::UAF
 		// Gets the Target Phase returning true if one has been set, and false otherwise
 		UE_API bool GetTargetPhase(float& OutTargetPhase) const;
 
+		// Pushes a new scoped type onto the scoped type stack
+		// This can be use by parent nodes to expose inner details to their children
+		// Once pushed, a child can query for a scoped type and use it directly
+		// 
+		// Example usage:
+		// struct FMyScopedData
+		// {
+		//     // Scoped Types must declare a static constexpr TypeId
+		//     static constexpr FUAFScopedTypeId TypeId = FUAFScopedTypeId::MakeFromString(TEXT("FMyScopedData"));
+		// 
+		//     // Some data and functions go here
+		// };
+		// 
+		// void FMyNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+		// {
+		//     // Push MyData, a member of our node
+		//     Context.PushScoped(&MyScopedData);
+		// }
+		// 
+		// void FMyNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+		// {
+		//     Context.PopScoped(&MyScopedData);
+		// }
+		// 
+		// void FSomeChild::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+		// {
+		//     if (FMyScopedData* MyScopedData = Context.FindScoped<FMyScopedData>())
+		//     {
+		//         // Do something with parent owned scoped data
+		//     }
+		// }
+		//
+		template<class ScopedType>
+		void PushScoped(ScopedType* ScopedData);
+
+		// Pops a scoped type from the scoped type stack
+		// @see FUAFAnimGraphUpdateContext::PushScoped for details
+		template<class ScopedType>
+		void PopScoped(ScopedType* ScopedData);
+
+		// Returns the top-most scoped type of the specified type
+		// @see FUAFAnimGraphUpdateContext::PushScoped for details
+		template<class ScopedType>
+		ScopedType* FindScoped();
+
+		// Iterates over every scoped type instance of the specified type, calling the specified function for each one
+		// @see FUAFAnimGraphUpdateContext::PushScoped for details
+		template<class ScopedType>
+		void ForEachScoped(TFunctionRef<EUAFIterationResult(ScopedType*)> Function);
+
 		// Returns the allocator to use for temporary data tied to a node's lifetime
 		FUAFStackAllocator& GetStackAllocator();
 
@@ -111,10 +173,22 @@ namespace UE::UAF
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
 
-		FUAFAnimGraphUpdateContext* PreviousContext = nullptr;
+		struct FScopedTypeStackEntry
+		{
+			// The scoped type id
+			FUAFScopedTypeId TypeId;
 
-		UObject* HostObject = nullptr;
-		FUAFAssetInstance* VariablesOwner = nullptr;
+			// A pointer to the scoped data
+			void* ScopedData = nullptr;
+
+			// The previous entry on the stack
+			FScopedTypeStackEntry* PrevStackEntry = nullptr;
+
+#if DO_CHECK
+			// The node that pushed this stack entry
+			FUAFAnimNode* Owner = nullptr;
+#endif
+		};
 
 		struct FPlayRateStackEntry
 		{
@@ -129,6 +203,14 @@ namespace UE::UAF
 			FUAFAnimNode* Owner = nullptr;
 #endif
 		};
+
+		FUAFAnimGraphUpdateContext* PreviousContext = nullptr;
+
+		UObject* HostObject = nullptr;
+		FUAFAssetInstance* VariablesOwner = nullptr;
+
+		// A stack that tracks scoped types which are pushed/popped by nodes
+		FScopedTypeStackEntry ScopedTypeStackTop;
 
 		// A stack that tracks play rate scaling as nodes push/pop scale factors
 		FPlayRateStackEntry PlayRateStackTop;
@@ -192,6 +274,8 @@ namespace UE::UAF
 #if DO_CHECK
 		void EnsureTraversalStacksAreEmpty();
 		void EnsureTraversalStacksArePopped();
+		UE_API bool IsNodePreUpdating(FUAFAnimNode* AnimNode);
+		UE_API bool IsNodePostUpdating(FUAFAnimNode* AnimNode);
 
 		// The currently active node during traversal
 		FUAFAnimNode* CurrentActiveNode = nullptr;
@@ -331,6 +415,75 @@ namespace UE::UAF
 	inline float FUAFAnimGraphUpdateContext::GetPlayRate() const
 	{
 		return PlayRateStackTop.PlayRate;
+	}
+
+	template<class ScopedType>
+	inline void FUAFAnimGraphUpdateContext::PushScoped(ScopedType* ScopedData)
+	{
+		checkf(ScopedData != nullptr, TEXT("Cannot push a null scoped type."));
+
+		// Shift our top entry and update it
+		ScopedTypeStackTop.PrevStackEntry = new(StackAllocator) FScopedTypeStackEntry(ScopedTypeStackTop);
+		ScopedTypeStackTop.TypeId = ScopedType::TypeId;
+		ScopedTypeStackTop.ScopedData = ScopedData;
+
+#if DO_CHECK
+		checkf(CurrentActiveNode != nullptr && IsNodePreUpdating(CurrentActiveNode), TEXT("Scoped types can only be pushed during PreUpdate."));
+		ScopedTypeStackTop.Owner = CurrentActiveNode;
+#endif
+	}
+
+	template<class ScopedType>
+	inline void FUAFAnimGraphUpdateContext::PopScoped(ScopedType* ScopedData)
+	{
+#if DO_CHECK
+		checkf(ScopedData != nullptr, TEXT("Cannot pop a null scoped type."));
+		checkf(ScopedTypeStackTop.PrevStackEntry != nullptr, TEXT("Attempting to pop a scoped type when none was pushed."));
+		checkf(ScopedTypeStackTop.TypeId == ScopedType::TypeId, TEXT("Attempting to pop a scoped type that doesn't match the current top entry."));
+		checkf(ScopedTypeStackTop.Owner == CurrentActiveNode, TEXT("Attempting to pop a scoped type when the active node isn't the one that pushed it."));
+		checkf(CurrentActiveNode != nullptr && IsNodePostUpdating(CurrentActiveNode), TEXT("Scoped types can only be popped during PostUpdate."));
+#endif
+
+		// Restore our previous scoped type
+		// The memory for our entry will be reclaimed once the stack frame for the node that pushed it is popped
+		ScopedTypeStackTop = *ScopedTypeStackTop.PrevStackEntry;
+	}
+
+	template<class ScopedType>
+	inline ScopedType* FUAFAnimGraphUpdateContext::FindScoped()
+	{
+		FScopedTypeStackEntry* StackEntry = &ScopedTypeStackTop;
+		while (StackEntry != nullptr)
+		{
+			if (StackEntry->TypeId == ScopedType::TypeId)
+			{
+				return static_cast<ScopedType*>(StackEntry->ScopedData);
+			}
+
+			StackEntry = StackEntry->PrevStackEntry;
+		}
+
+		// The scoped type was not found
+		return nullptr;
+	}
+
+	template<class ScopedType>
+	inline void FUAFAnimGraphUpdateContext::ForEachScoped(TFunctionRef<EUAFIterationResult(ScopedType*)> Function)
+	{
+		FScopedTypeStackEntry* StackEntry = &ScopedTypeStackTop;
+		while (StackEntry != nullptr)
+		{
+			if (StackEntry->TypeId == ScopedType::TypeId)
+			{
+				const EUAFIterationResult Result = Function(static_cast<ScopedType*>(StackEntry->ScopedData));
+				if (Result == EUAFIterationResult::Stop)
+				{
+					break;
+				}
+			}
+
+			StackEntry = StackEntry->PrevStackEntry;
+		}
 	}
 
 	inline FUAFStackAllocator& FUAFAnimGraphUpdateContext::GetStackAllocator()

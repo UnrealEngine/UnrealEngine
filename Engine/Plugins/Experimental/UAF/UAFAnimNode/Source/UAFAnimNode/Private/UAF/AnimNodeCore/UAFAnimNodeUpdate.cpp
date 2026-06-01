@@ -189,6 +189,16 @@ namespace UE::UAF
 	{
 		checkf(PlayRateStackTop.PrevStackEntry == nullptr || PlayRateStackTop.Owner != CurrentActiveNode, TEXT("Currently active node pushed a play rate that it did not pop during its PostUpdate."));
 	}
+
+	bool FUAFAnimGraphUpdateContext::IsNodePreUpdating(FUAFAnimNode* AnimNode)
+	{
+		return AnimNode->IsPreUpdating();
+	}
+
+	bool FUAFAnimGraphUpdateContext::IsNodePostUpdating(FUAFAnimNode* AnimNode)
+	{
+		return AnimNode->IsPostUpdating();
+	}
 #endif
 
 #if UE_UAF_ENABLE_ANIM_NODE_INTERFACE_CACHING

@@ -479,3 +479,424 @@ TEST_CASE("UpdateGraph.InterfaceQuery", "[UAF][UAFAnimNode][unit][MustPass]")
 		Root = nullptr;
 	}
 }
+
+// ---------------------------------------------------------------------------
+// FUAFAnimGraphUpdateContext scoped type stack
+//
+// PushScoped / PopScoped must run while their owning node is
+// the active node being PreUpdated / PostUpdated, so all the scoped-types
+// behavior is exercised through nodes whose PreUpdate/PostUpdate hooks drive
+// the stack. Observation of Find/ForEach results is captured into lambdas the
+// test installs on the nodes.
+// ---------------------------------------------------------------------------
+
+namespace UE::UAF::UpdateGraphTests
+{
+	// Primary scoped type used by the tests below
+	struct IScopedTestTypeA
+	{
+		static constexpr FUAFScopedTypeId TypeId = FUAFScopedTypeId::MakeFromString(TEXT("UAFAnimNodeUpdateTests::IScopedTestTypeA"));
+
+		// The tag the node was seeded with so tests can identify which
+		// instance was found on the stack
+		int32 Tag = 0;
+	};
+
+	// Secondary scoped type used to validate that Find/ForEach correctly
+	// filter on TypeId rather than just returning the top entry
+	struct IScopedTestTypeB
+	{
+		static constexpr FUAFScopedTypeId TypeId = FUAFScopedTypeId::MakeFromString(TEXT("UAFAnimNodeUpdateTests::IScopedTestTypeB"));
+
+		int32 Tag = 0;
+	};
+
+	// A test node that uses IScopedTestTypeA and pushes/pops it
+	// as a scoped type during its Pre/PostUpdate. A user-supplied lambda
+	// observes the scope state after the push (in PreUpdate) and before the
+	// pop (in PostUpdate).
+	class FScopedPushNodeA : public FUAFAnimNode
+	{
+	public:
+		FScopedPushNodeA(FUAFAnimGraphUpdateContext& Context, int32 InTag)
+			: FUAFAnimNode(Context)
+			, PostOp()
+		{
+			InitializeAs<FScopedPushNodeA>(Context);
+			SetPostAnimOp(&PostOp);
+
+			TypeA.Tag = InTag;
+		}
+
+		void TestAddChild(const FUAFAnimNodePtr& Child)
+		{
+			AddChild(Child);
+			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
+		}
+
+		TFunction<void(FUAFAnimGraphUpdateContext&)> PreObserver;
+		TFunction<void(FUAFAnimGraphUpdateContext&)> PostObserver;
+
+		Tests::FUAFDummyPostAnimOp PostOp;
+		IScopedTestTypeA TypeA;
+
+	protected:
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			Context.PushScoped(&TypeA);
+
+			if (PreObserver)
+			{
+				PreObserver(Context);
+			}
+		}
+
+		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			if (PostObserver)
+			{
+				PostObserver(Context);
+			}
+
+			Context.PopScoped(&TypeA);
+		}
+	};
+
+	// Same shape as FScopedPushNodeA but for IScopedTestTypeB so we can
+	// stack two different type ids on the same Pre/PostUpdate axis.
+	class FScopedPushNodeB : public FUAFAnimNode
+	{
+	public:
+		FScopedPushNodeB(FUAFAnimGraphUpdateContext& Context, int32 InTag)
+			: FUAFAnimNode(Context)
+			, PostOp()
+		{
+			InitializeAs<FScopedPushNodeB>(Context);
+			SetPostAnimOp(&PostOp);
+
+			TypeB.Tag = InTag;
+		}
+
+		void TestAddChild(const FUAFAnimNodePtr& Child)
+		{
+			AddChild(Child);
+			PostOp = Tests::FUAFDummyPostAnimOp(GetNumChildren());
+		}
+
+		Tests::FUAFDummyPostAnimOp PostOp;
+		IScopedTestTypeB TypeB;
+
+	protected:
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			Context.PushScoped(&TypeB);
+		}
+
+		virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			Context.PopScoped(&TypeB);
+		}
+	};
+
+	// A leaf node that runs a user-supplied lambda during its PreUpdate. This
+	// is the test's window into the scope state from somewhere deeper than the
+	// pushing node, exercising the "child observes parent's scope" pattern.
+	class FObserverNode : public FUAFAnimNode
+	{
+	public:
+		FObserverNode(FUAFAnimGraphUpdateContext& Context)
+			: FUAFAnimNode(Context)
+			, PostOp()
+		{
+			InitializeAs<FObserverNode>(Context);
+			SetPostAnimOp(&PostOp);
+		}
+
+		TFunction<void(FUAFAnimGraphUpdateContext&)> PreObserver;
+
+		Tests::FUAFDummyPostAnimOp PostOp;
+
+	protected:
+		virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override
+		{
+			if (PreObserver)
+			{
+				PreObserver(Context);
+			}
+		}
+	};
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.PushAndPopScoped_RoundTrip", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	FUAFAnimNodePtr Root;
+
+	// A single pusher with a plain leaf observer. The pusher runs Push during
+	// its PreUpdate and Pop during its PostUpdate. The observer simply confirms
+	// the scope is visible from a child by capturing the pointer returned by
+	// FindScoped; the actual assertions are made on captured state
+	// after UpdateGraph returns so failures show up at the TEST_CASE level.
+	IScopedTestTypeA* SeenDuringPusherPreUpdate = nullptr;
+	IScopedTestTypeA* SeenDuringPusherPostUpdate = nullptr;
+	IScopedTestTypeA* SeenDuringChildPreUpdate = nullptr;
+	FScopedPushNodeA* PusherNodeRaw = nullptr;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/7);
+		FUAFAnimNodePtr Observer = MakeAnimNode<FObserverNode>(Context);
+
+		PusherNodeRaw = static_cast<FScopedPushNodeA*>(Root.GetReference());
+		FObserverNode* ObserverRaw = static_cast<FObserverNode*>(Observer.GetReference());
+
+		PusherNodeRaw->PreObserver = [&SeenDuringPusherPreUpdate](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			SeenDuringPusherPreUpdate = Ctx.FindScoped<IScopedTestTypeA>();
+		};
+		PusherNodeRaw->PostObserver = [&SeenDuringPusherPostUpdate](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			// The scope is still active here (Pop happens after the observer runs)
+			SeenDuringPusherPostUpdate = Ctx.FindScoped<IScopedTestTypeA>();
+		};
+		ObserverRaw->PreObserver = [&SeenDuringChildPreUpdate](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			SeenDuringChildPreUpdate = Ctx.FindScoped<IScopedTestTypeA>();
+		};
+
+		PusherNodeRaw->TestAddChild(Observer);
+	}
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	}
+
+	// The pushed type should be visible both inside the pusher's own
+	// Pre/PostUpdate and from the observer node nested beneath it.
+	CHECK_EQUAL(SeenDuringPusherPreUpdate, &PusherNodeRaw->TypeA);
+	CHECK_EQUAL(SeenDuringPusherPostUpdate, &PusherNodeRaw->TypeA);
+	CHECK_EQUAL(SeenDuringChildPreUpdate, &PusherNodeRaw->TypeA);
+
+	// After the traversal completes Push/Pop should have balanced and the
+	// stack should hold no entry of this scoped type anymore.
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		CHECK_EQUAL(Context.FindScoped<IScopedTestTypeA>(), static_cast<IScopedTestTypeA*>(nullptr));
+	}
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.FindScoped_ReturnsTopMostOfMatchingType", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	// Outer pushes Tag=1, Inner pushes Tag=2 (same interface). From the leaf
+	// observer beneath Inner we expect to see Inner (the most recent push).
+	// After Inner pops on the way back up, the outer observer (Outer's
+	// PostObserver) should see Outer again, proving the previous entry was
+	// restored rather than lost.
+	FUAFAnimNodePtr Root;
+	IScopedTestTypeA* SeenFromLeaf = nullptr;
+	IScopedTestTypeA* SeenFromOuterPost = nullptr;
+	FScopedPushNodeA* OuterRaw = nullptr;
+	FScopedPushNodeA* InnerRaw = nullptr;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		Root = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/1);
+		FUAFAnimNodePtr Inner = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/2);
+		FUAFAnimNodePtr Leaf = MakeAnimNode<FObserverNode>(Context);
+
+		OuterRaw = static_cast<FScopedPushNodeA*>(Root.GetReference());
+		InnerRaw = static_cast<FScopedPushNodeA*>(Inner.GetReference());
+		FObserverNode* LeafRaw = static_cast<FObserverNode*>(Leaf.GetReference());
+
+		LeafRaw->PreObserver = [&SeenFromLeaf](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			SeenFromLeaf = Ctx.FindScoped<IScopedTestTypeA>();
+		};
+		OuterRaw->PostObserver = [&SeenFromOuterPost](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			SeenFromOuterPost = Ctx.FindScoped<IScopedTestTypeA>();
+		};
+
+		InnerRaw->TestAddChild(Leaf);
+		OuterRaw->TestAddChild(Inner);
+	}
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	}
+
+	CHECK_EQUAL(SeenFromLeaf, &InnerRaw->TypeA);
+	CHECK_EQUAL(SeenFromOuterPost, &OuterRaw->TypeA);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.FindScoped_SkipsNonMatchingTypeIds", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	// Outer pushes IScopedTestTypeA, Inner pushes IScopedTestTypeB.
+	// A Find from the leaf for InterfaceA must walk past the top entry
+	// (InterfaceB) and return Outer's pointer. A Find for InterfaceB must
+	// return Inner. A Find for an interface that was never pushed must
+	// return nullptr.
+	FUAFAnimNodePtr Root;
+	IScopedTestTypeA* SeenA = nullptr;
+	IScopedTestTypeB* SeenB = nullptr;
+	IScopedTestTypeA* SeenAWhenNonePresent = nullptr;
+	FScopedPushNodeA* OuterRaw = nullptr;
+	FScopedPushNodeB* InnerRaw = nullptr;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		// Before anything is pushed Find should return nullptr (sentinel-only stack)
+		SeenAWhenNonePresent = Context.FindScoped<IScopedTestTypeA>();
+
+		Root = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/10);
+		FUAFAnimNodePtr Inner = MakeAnimNode<FScopedPushNodeB>(Context, /*Tag=*/20);
+		FUAFAnimNodePtr Leaf = MakeAnimNode<FObserverNode>(Context);
+
+		OuterRaw = static_cast<FScopedPushNodeA*>(Root.GetReference());
+		InnerRaw = static_cast<FScopedPushNodeB*>(Inner.GetReference());
+		FObserverNode* LeafRaw = static_cast<FObserverNode*>(Leaf.GetReference());
+
+		LeafRaw->PreObserver = [&SeenA, &SeenB](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			SeenA = Ctx.FindScoped<IScopedTestTypeA>();
+			SeenB = Ctx.FindScoped<IScopedTestTypeB>();
+		};
+
+		InnerRaw->TestAddChild(Leaf);
+		OuterRaw->TestAddChild(Inner);
+	}
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	}
+
+	CHECK_EQUAL(SeenAWhenNonePresent, nullptr);
+	CHECK_EQUAL(SeenA, &OuterRaw->TypeA);
+	CHECK_EQUAL(SeenB, &InnerRaw->TypeB);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+}
+
+TEST_CASE("FUAFAnimGraphUpdateContext.ForEachScoped_VisitsAllMatchingFromTopDown", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::UpdateGraphTests;
+
+	UObject* HostObject = nullptr;
+	FUAFAssetInstance* VariablesOwner = nullptr;
+	FUAFAnimNodeReferenceCollector GCReferences;
+
+	// Build Outer (Tag=1) -> Inner (Tag=2) -> Leaf. From the leaf, ForEach
+	// over IScopedTestTypeA must visit Inner first (top of stack) then
+	// Outer, in that order. Returning Continue from every callback should
+	// result in both being visited exactly once.
+	FUAFAnimNodePtr Root;
+	TArray<int32> VisitedTagsContinue;
+	TArray<int32> VisitedTagsStop;
+	int32 VisitedCountNoMatches = 0;
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+
+		// Empty/sentinel stack: ForEach should never call the lambda
+		Context.ForEachScoped<IScopedTestTypeA>(
+			[&VisitedCountNoMatches](IScopedTestTypeA*) -> EUAFIterationResult
+			{
+				++VisitedCountNoMatches;
+				return EUAFIterationResult::Continue;
+			});
+
+		Root = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/1);
+		FUAFAnimNodePtr Inner = MakeAnimNode<FScopedPushNodeA>(Context, /*Tag=*/2);
+		FUAFAnimNodePtr Leaf = MakeAnimNode<FObserverNode>(Context);
+
+		FScopedPushNodeA* OuterRaw = static_cast<FScopedPushNodeA*>(Root.GetReference());
+		FScopedPushNodeA* InnerRaw = static_cast<FScopedPushNodeA*>(Inner.GetReference());
+		FObserverNode* LeafRaw = static_cast<FObserverNode*>(Leaf.GetReference());
+
+		LeafRaw->PreObserver = [&VisitedTagsContinue, &VisitedTagsStop](FUAFAnimGraphUpdateContext& Ctx)
+		{
+			Ctx.ForEachScoped<IScopedTestTypeA>(
+				[&VisitedTagsContinue](IScopedTestTypeA* ScopedData) -> EUAFIterationResult
+				{
+					VisitedTagsContinue.Add(ScopedData->Tag);
+					return EUAFIterationResult::Continue;
+				});
+
+			Ctx.ForEachScoped<IScopedTestTypeA>(
+				[&VisitedTagsStop](IScopedTestTypeA* ScopedData) -> EUAFIterationResult
+				{
+					VisitedTagsStop.Add(ScopedData->Tag);
+					return EUAFIterationResult::Stop;
+				});
+		};
+
+		InnerRaw->TestAddChild(Leaf);
+		OuterRaw->TestAddChild(Inner);
+	}
+
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.033f);
+		UpdateGraph(Context, *Root);
+	}
+
+	// No matching entries on the stack -> the callback must not run
+	CHECK_EQUAL(VisitedCountNoMatches, 0);
+
+	// Continue: every matching entry visited from top (Inner=2) down (Outer=1)
+	REQUIRE(VisitedTagsContinue.Num() == 2);
+	CHECK_EQUAL(VisitedTagsContinue[0], 2);
+	CHECK_EQUAL(VisitedTagsContinue[1], 1);
+
+	// Stop: only the first matching entry is visited
+	REQUIRE(VisitedTagsStop.Num() == 1);
+	CHECK_EQUAL(VisitedTagsStop[0], 2);
+
+	// Graph destruction
+	{
+		FUAFAnimGraphUpdateContext Context(HostObject, VariablesOwner, GCReferences, 0.0f);
+		Root = nullptr;
+	}
+}
