@@ -118,7 +118,7 @@ public:
 	/**
 	 * Returns assets that reference a gameplay tag.
 	 * @param TagName The fully-qualified gameplay tag to search for, e.g. "Character.State.Dead".
-	 * @return A list of package paths that reference the tag.
+	 * @return A list of full object paths to assets that reference the tag.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
 	static TArray<FString> FindReferencersByTag(const FString& TagName);

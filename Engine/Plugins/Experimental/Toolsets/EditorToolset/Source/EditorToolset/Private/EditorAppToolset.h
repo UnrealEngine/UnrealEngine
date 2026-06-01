@@ -328,7 +328,7 @@ public:
 
 	/*
 	 * Gets the list of assets selected in the content browser.
-	 * @return A list of package paths to the assets selected in the content browser.
+	 * @return A list of full object paths to the assets selected in the content browser.
 	 */
 	UFUNCTION(meta = (AICallable))
 	static TArray<FString> GetSelectedAssets();
@@ -336,7 +336,7 @@ public:
 	/*
 	 * Selects the specified assets in the content browser.
 	 * Completes once the content browser has applied the selection.
-	 * @param AssetPaths The package paths of the assets to select.
+	 * @param AssetPaths The object paths of the assets to select. Bare package paths are also accepted.
 	 */
 	UFUNCTION(meta = (AICallable))
 	static UToolCallAsyncResultVoid* SelectAssets(const TArray<FString>& AssetPaths);
@@ -357,14 +357,14 @@ public:
 
 	/*
 	 * Opens an asset editor for the specified asset.
-	 * @param AssetPath The path to the asset to open, e.g. '/Game/Meshes/SM_Cube'.
+	 * @param AssetPath The object path of the asset to open. Bare package paths are also accepted.
 	 */
 	UFUNCTION(meta = (AICallable))
 	static void OpenEditorForAsset(const FString& AssetPath);
 
 	/*
 	 * Gets the list of assets currently open in asset editors.
-	 * @return A list of package paths to the assets open in asset editors.
+	 * @return A list of full object paths to the assets open in asset editors.
 	 */
 	UFUNCTION(meta = (AICallable))
 	static TArray<FString> GetOpenAssets();

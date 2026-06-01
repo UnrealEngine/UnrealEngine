@@ -569,7 +569,7 @@ TArray<FString> UEditorAppToolset::GetSelectedAssets()
 	TArray<FString> Result;
 	for (const FAssetData& Data : AssetData)
 	{
-		Result.Add(Data.PackageName.ToString());
+		Result.Add(Data.GetSoftObjectPath().ToString());
 	}
 	return Result;
 }
@@ -582,8 +582,11 @@ UToolCallAsyncResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>&
 	TSet<FName> ExpectedPackages;
 	for (const FString& Path : AssetPaths)
 	{
+		// Accept either /Pkg.Asset (canonical) or bare /Pkg form; ObjectPathToPackageName
+		// returns the input unchanged when no '.' separator is present.
+		const FString PackageName = FPackageName::ObjectPathToPackageName(Path);
 		TArray<FAssetData> Found;
-		AssetRegistry.GetAssetsByPackageName(FName(*Path), Found);
+		AssetRegistry.GetAssetsByPackageName(FName(*PackageName), Found);
 		if (Found.Num() > 0)
 		{
 			ExpectedPackages.Add(Found[0].PackageName);
@@ -664,7 +667,19 @@ void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
 		return;
 	}
-	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *AssetPath);
+	// Normalize a bare package path to a full object path; StaticLoadObject only
+	// resolves a full object path. e.g. /Game/Foo/Bar  ->  /Game/Foo/Bar.Bar
+	FString ObjectPath = AssetPath;
+	if (!ObjectPath.Contains(TEXT(".")))
+	{
+		int32 LastSlash;
+		if (ObjectPath.FindLastChar(TEXT('/'), LastSlash))
+		{
+			ObjectPath += TEXT(".") + ObjectPath.RightChop(LastSlash + 1);
+		}
+	}
+
+	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath);
 	if (!Asset)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
@@ -694,7 +709,7 @@ TArray<FString> UEditorAppToolset::GetOpenAssets()
 	{
 		if (Asset)
 		{
-			Result.Add(FPackageName::ObjectPathToPackageName(Asset->GetPathName()));
+			Result.Add(Asset->GetPathName());
 		}
 	}
 	return Result;

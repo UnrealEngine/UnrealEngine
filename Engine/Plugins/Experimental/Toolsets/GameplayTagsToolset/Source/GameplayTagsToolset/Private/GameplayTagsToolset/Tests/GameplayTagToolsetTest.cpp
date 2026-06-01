@@ -605,14 +605,15 @@ void FGameplayTagsToolsetSpec::Define()
 					TEXT("AssetRegistry")).Get();
 			AssetRegistry.ScanFilesSynchronous({FilePath}, true /* bForceRescan */);
 
-			// Query and verify.
-			ExceptionHandler->CaptureErrorsIn([this, &TagName, &PackagePath]()
+			// Query and verify. FindReferencersByTag returns full /Pkg.Asset object paths.
+			const FString ObjectPath = PackagePath + TEXT(".") + AssetName;
+			ExceptionHandler->CaptureErrorsIn([this, &TagName, &ObjectPath]()
 				{
 					TArray<FString> Referencers =
 						UGameplayTagsToolset::FindReferencersByTag(TagName);
 					TestTrue("Has referencers", Referencers.Num() > 0);
 					TestTrue("Contains test asset",
-						Referencers.Contains(PackagePath));
+						Referencers.Contains(ObjectPath));
 				});
 			ExpectNoException();
 

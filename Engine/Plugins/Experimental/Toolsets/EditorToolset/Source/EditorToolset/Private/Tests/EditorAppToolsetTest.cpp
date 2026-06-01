@@ -630,7 +630,7 @@ void FEditorAppToolsetSpec::Define()
 			// No game assets available to select; skip.
 			return;
 		}
-		const FString TestAsset = GameAssets[0].PackageName.ToString();
+		const FString TestAsset = GameAssets[0].GetSoftObjectPath().ToString();
 		TArray<FString> OriginalSelection = UEditorAppToolset::GetSelectedAssets();
 
 		UToolCallAsyncResultVoid* Result = UEditorAppToolset::SelectAssets({TestAsset});
@@ -664,8 +664,9 @@ void FEditorAppToolsetSpec::Define()
 		}
 
 		// Open a known engine asset, verify it appears in GetOpenAssets, then close it.
-		const FString AssetPath = TEXT("/Engine/BasicShapes/Cube");
-		UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		// GetOpenAssets returns full object paths, so assert against that form.
+		const FString AssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+		UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *AssetPath);
 		if (!TestNotNull("Cube asset", Asset)) return;
 
 		UAssetEditorSubsystem* Subsystem = GEditor
@@ -693,6 +694,33 @@ void FEditorAppToolsetSpec::Define()
 			UEditorAppToolset::OpenEditorForAsset(TEXT("/Game/NonExistent/DoesNotExist"));
 		});
 		TestTrue("Script error raised", Handler.GetException().Contains(TEXT("is not a valid asset path")));
+	});
+
+	It(TEXT("OpenEditorForAsset accepts a bare package path"), [this]()
+	{
+		if (FApp::IsUnattended())
+		{
+			AddInfo(TEXT("Skipping: opening asset editors requires an active editor UI."));
+			return;
+		}
+
+		// A bare /Pkg path (no .Asset suffix) must resolve, like SelectAssets.
+		// GetOpenAssets reports the full object path, so verify against that form.
+		const FString BarePath = TEXT("/Engine/BasicShapes/Cube");
+		const FString ObjectPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+
+		UAssetEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem)) return;
+
+		UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath);
+		if (!TestNotNull("Cube asset", Asset)) return;
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Asset); };
+
+		UEditorAppToolset::OpenEditorForAsset(BarePath);
+
+		TestTrue("Bare path opened the asset",
+			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
 	});
 
 	// PIE tests

@@ -260,15 +260,26 @@ TArray<FString> UGameplayTagsToolset::FindReferencersByTag(const FString& TagNam
 
 	const FAssetIdentifier TagIdentifier(FGameplayTag::StaticStruct(), Tag.GetTagName());
 
+	IAssetRegistry& AssetRegistry = *IAssetRegistry::Get();
 	TArray<FAssetIdentifier> Referencers;
-	IAssetRegistry::Get()->GetReferencers(TagIdentifier, Referencers,
+	AssetRegistry.GetReferencers(TagIdentifier, Referencers,
 		UE::AssetRegistry::EDependencyCategory::SearchableName);
 
+	// Expand each referencer's package name to the full object path of every asset
+	// in that package. FAssetIdentifier doesn't carry an asset name, so we have to
+	// look up the asset data per referencer. Referencers whose packages aren't in
+	// the registry are skipped — the canonical-form contract has no meaningful
+	// bare-path fallback.
 	TArray<FString> Result;
 	Result.Reserve(Referencers.Num());
 	for (const FAssetIdentifier& Id : Referencers)
 	{
-		Result.Add(Id.PackageName.ToString());
+		TArray<FAssetData> Assets;
+		AssetRegistry.GetAssetsByPackageName(Id.PackageName, Assets);
+		for (const FAssetData& Asset : Assets)
+		{
+			Result.Add(Asset.GetSoftObjectPath().ToString());
+		}
 	}
 	return Result;
 }
