@@ -33,6 +33,7 @@
 #include "Engine/OverlapResult.h"
 
 #include "TextureResource.h"
+#include "Misc/ScopedSlowTask.h"
 #include "ShallowWaterCommon.h"
 #include "FFTOceanPatchSubsystem.h"
 #include "Engine/World.h"
@@ -1519,7 +1520,16 @@ void UShallowWaterRiverComponent::Bake()
 				return;
 			}
 		}
-	}	
+	}
+
+	// Validation has passed and baking is about to begin. Drive a modal progress
+	// dialog through the bake phases below. Bake() runs synchronously on the game
+	// thread, so EnterProgressFrame is what pumps Slate to repaint the bar.
+	constexpr float TotalSteps = 6.0f;
+	FScopedSlowTask BakeTask(TotalSteps, NSLOCTEXT("ShallowWaterRiver", "BakeRiverTask", "Baking shallow water river..."));
+	BakeTask.MakeDialog(); // No cancel button: bake mutates textures/collision/water bodies as an atomic unit.
+
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseTextures", "Preparing simulation textures..."));
 
 	SimRes = FVector2D(BakedWaterSurfaceRT->SizeX, BakedWaterSurfaceRT->SizeY);
 	RiverSimSystem->SetVariableVec2(FName("SimRes"), SimRes);
@@ -1542,9 +1552,13 @@ void UShallowWaterRiverComponent::Bake()
 
 	RiverSimSystem->SetVariableTexture(FName("BakedSimTexture"), BakedWaterSurfaceTexture);
 
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseReadback", "Reading back simulation data..."));
+
 	// Readback to get the river texture values as an array
 	TArray<FFloat16Color> TmpShallowWaterSimArrayValues;
 	BakedWaterSurfaceRT->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(TmpShallowWaterSimArrayValues);
+
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseFoamNormal", "Constructing foam & normal textures..."));
 
 	// bake foam and other data to texture
 	BakedFoamTexture = BakedFoamRT->ConstructTexture2D(this, "BakedFoamTexture", TextureObjectFlags);
@@ -1565,6 +1579,8 @@ void UShallowWaterRiverComponent::Bake()
 	}
 	
 	RiverSimSystem->SetVariableTexture(FName("BakedWaterSurfaceNormalTexture"), BakedWaterSurfaceNormalTexture);
+
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseSimData", "Building simulation data..."));
 
 	// clear references to old baked sim on water body actors
 	if (BakedSim != nullptr)
@@ -1603,6 +1619,8 @@ void UShallowWaterRiverComponent::Bake()
 
 	BakedSim->WaterBodies = AllWaterBodies;
 
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseCollision", "Building collision..."));
+
 	if (!bUseHeightfieldCollision)
 	{
 		// Expand convex collision to match the baked water surface height.
@@ -1612,6 +1630,8 @@ void UShallowWaterRiverComponent::Bake()
 	// bExternalCollisionActive, and PostEditChange triggers UpdateSplineMesh which
 	// reads that flag to decide whether to skip convex physics.
 	BuildCollision();
+
+	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseAssign", "Assigning to water bodies..."));
 
 	// Set the sim texture on each water body
 	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : AllWaterBodies)
