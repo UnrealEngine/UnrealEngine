@@ -277,6 +277,7 @@ namespace AutomationToolDriver
 
 			CommandLine = Arguments.ToArray();
 		}
+		static partial void RegisterGlobalOptions(Dictionary<string, string> Options);
 
 		/// <summary>
 		/// Parse the command line and create a list of commands to execute.
@@ -285,33 +286,35 @@ namespace AutomationToolDriver
 		/// <param name="Logger">Logger for output</param>
 		public static void ParseCommandLine(string[] Arguments, ILogger Logger)
 		{
+			var GlobalOptions = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase)
+			{
+				{"-Verbose", "Enables verbose logging"},
+				{"-VeryVerbose", "Enables very verbose logging"},
+				{"-TimeStamps", ""},
+				{"-Submit", "Allows UAT command to submit changes"},
+				{"-NoSubmit", "Prevents any submit attempts"},
+				{"-NoP4", "Disables Perforce functionality {default if not run on a build machine}"},
+				{"-P4", "Enables Perforce functionality {default if run on a build machine}"},
+				{"-IgnoreDependencies", ""},
+				{"-Help", "Displays help"},
+				{"-List", "Lists all available commands"},
+				{"-NoKill", "Does not kill any spawned processes on exit"},
+				{"-UTF8Output", ""},
+				{"-AllowStdOutLogVerbosity", ""},
+				{"-NoAutoSDK", ""},
+				{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
+				{"-Compile", "Force all script modules to be compiled"},
+				{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
+				{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
+				{"-UseLocalBuildStorage", @"Allows you to use local storage for your root build storage dir {default of P:\Builds {on PC} is changed to Engine\Saved\LocalBuilds}. Used for local testing."},
+				{"-WaitForDebugger", "Waits for a debugger to be attached, and breaks once debugger successfully attached."},
+				{"-BuildMachine", "" },
+				{"-WaitForUATMutex", "" },
+				{"-WaitForStdStreams", "Time in milliseconds to wait for std streams to close in child processes." }
+			};
+			RegisterGlobalOptions(GlobalOptions);
 			AutomationToolCommandLine = new ParsedCommandLine(
-				new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase)
-				{
-					{"-Verbose", "Enables verbose logging"},
-					{"-VeryVerbose", "Enables very verbose logging"},
-					{"-TimeStamps", ""},
-					{"-Submit", "Allows UAT command to submit changes"},
-					{"-NoSubmit", "Prevents any submit attempts"},
-					{"-NoP4", "Disables Perforce functionality {default if not run on a build machine}"},
-					{"-P4", "Enables Perforce functionality {default if run on a build machine}"},
-					{"-IgnoreDependencies", ""},
-					{"-Help", "Displays help"},
-					{"-List", "Lists all available commands"},
-					{"-NoKill", "Does not kill any spawned processes on exit"},
-					{"-UTF8Output", ""},
-					{"-AllowStdOutLogVerbosity", ""},
-					{"-NoAutoSDK", ""},
-					{"-CompileOnly", "Run without a command to compile all out-of-date script modules."},
-					{"-Compile", "Force all script modules to be compiled"},
-					{"-NoCompile", "Do not attempt to compile any script modules - attempts to run with whatever is up to date" },
-					{"-IgnoreBuildRecords", "Ignore build records (Intermediate/ScriptModule/ProjectName.json) files when determining if script modules are up to date" },
-					{"-UseLocalBuildStorage", @"Allows you to use local storage for your root build storage dir {default of P:\Builds {on PC} is changed to Engine\Saved\LocalBuilds}. Used for local testing."},
-					{"-WaitForDebugger", "Waits for a debugger to be attached, and breaks once debugger successfully attached."},
-					{"-BuildMachine", "" },
-					{"-WaitForUATMutex", "" },
-					{"-WaitForStdStreams", "Time in milliseconds to wait for std streams to close in child processes." }
-				},
+				GlobalOptions,
 				new HashSet<string>(StringComparer.InvariantCultureIgnoreCase) { "-msbuild-verbose", "-NoCompileUAT" }
 			);
 
