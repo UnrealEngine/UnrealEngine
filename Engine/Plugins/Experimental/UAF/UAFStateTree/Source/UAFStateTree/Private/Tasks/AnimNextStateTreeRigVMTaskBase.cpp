@@ -45,11 +45,23 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 	return CallFunction(Context);
 }
 
+void FAnimNextStateTreeRigVMTaskBase::StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const
+{
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnCompleted)
+	{
+		Super::StateCompleted(Context, CompletionStatus, CompletedActiveStates);
+		return;
+	}
+
+	CallFunction(Context);
+}
+
 void FAnimNextStateTreeRigVMTaskBase::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnExit)
 	{
-		return Super::ExitState(Context, Transition);
+		Super::ExitState(Context, Transition);
+		return;
 	}
 
 	CallFunction(Context);

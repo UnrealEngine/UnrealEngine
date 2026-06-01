@@ -8,6 +8,15 @@
 
 #include "AnimNextStateTreeTypes.generated.h"
 
+UENUM()
+enum class EStateTreeFunctionCallFrequency
+{
+	OnEnter,
+	OnTick,
+	OnCompleted,
+	OnExit,
+};
+
 /**
  * Base struct for all AnimNext StateTree Evaluators.
  */

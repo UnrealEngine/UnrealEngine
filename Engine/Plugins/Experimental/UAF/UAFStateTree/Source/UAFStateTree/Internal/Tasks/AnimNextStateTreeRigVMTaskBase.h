@@ -23,14 +23,6 @@ struct FUAFStateTreeContext;
 
 #define UE_API UAFSTATETREE_API
 
-UENUM()
-enum class EStateTreeFunctionCallFrequency
-{
-	OnEnter,
-	OnTick,
-	OnExit,
-};
-
 USTRUCT()
 struct UE_API FAnimNextStateTreeRigVMTaskInstanceData
 {
@@ -59,6 +51,7 @@ public:
 	//~ Begin FStateTreeTaskBase Interface
 	virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 	//~ End FStateTreeTaskBase Interface

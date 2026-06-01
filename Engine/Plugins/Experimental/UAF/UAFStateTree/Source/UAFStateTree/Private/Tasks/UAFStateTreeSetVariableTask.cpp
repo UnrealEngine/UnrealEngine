@@ -21,6 +21,79 @@ bool FUAFStateTreeSetVariableTask::Link(FStateTreeLinker& Linker)
 
 EStateTreeRunStatus FUAFStateTreeSetVariableTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnEnter)
+	{
+		return Super::EnterState(Context, Transition);
+	}
+
+	return SetVariable(Context);
+}
+
+void FUAFStateTreeSetVariableTask::StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const
+{
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnCompleted)
+	{
+		Super::StateCompleted(Context, CompletionStatus, CompletedActiveStates);
+		return;
+	}
+
+	SetVariable(Context);
+}
+
+void FUAFStateTreeSetVariableTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnExit)
+	{
+		Super::ExitState(Context, Transition);
+		return;
+	}
+
+	SetVariable(Context);
+}
+
+EStateTreeRunStatus FUAFStateTreeSetVariableTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	if (CallFunctionFrequency != EStateTreeFunctionCallFrequency::OnTick)
+	{
+		return Super::Tick(Context, DeltaTime);
+	}
+
+	return SetVariable(Context);
+}
+
+#if WITH_EDITOR
+void FUAFStateTreeSetVariableTask::PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
+{
+	FInstanceDataType* InstanceData = InstanceDataView.GetMutablePtr<FInstanceDataType>();
+	if (!InstanceData)
+	{
+		return;
+	}
+
+	// Only reshape the Value bag when Variable itself has changed
+	if (PropertyChangedEvent.GetMemberPropertyName() != GET_MEMBER_NAME_CHECKED(FUAFStateTreeSetVariableTaskInstanceData, Variable))
+	{
+		return;
+	}
+
+	// Resolve the FProperty for the selected variable to determine its type
+	const FProperty* VarProp = InstanceData->Variable.ResolveProperty();
+	if (!VarProp)
+	{
+		InstanceData->Value.Reset();
+		return;
+	}
+
+	// Reshape Value to a single property matching the variable's type, preserving any existing value
+	FPropertyBagPropertyDesc NewDesc(InstanceData->Variable.GetName(), VarProp);
+	FInstancedPropertyBag TempBag;
+	TempBag.AddProperties({ NewDesc });
+	InstanceData->Value.MigrateToNewBagInstance(TempBag);
+}
+#endif // WITH_EDITOR
+
+EStateTreeRunStatus FUAFStateTreeSetVariableTask::SetVariable(FStateTreeExecutionContext& Context) const
+{
 	const FInstanceDataType& InstanceData = Context.GetInstanceData<FInstanceDataType>(*this);
 
 	if (InstanceData.Variable.IsNone())
@@ -62,34 +135,3 @@ EStateTreeRunStatus FUAFStateTreeSetVariableTask::EnterState(FStateTreeExecution
 
 	return EStateTreeRunStatus::Failed;
 }
-
-#if WITH_EDITOR
-void FUAFStateTreeSetVariableTask::PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
-{
-	FInstanceDataType* InstanceData = InstanceDataView.GetMutablePtr<FInstanceDataType>();
-	if (!InstanceData)
-	{
-		return;
-	}
-
-	// Only reshape the Value bag when Variable itself has changed
-	if (PropertyChangedEvent.GetMemberPropertyName() != GET_MEMBER_NAME_CHECKED(FUAFStateTreeSetVariableTaskInstanceData, Variable))
-	{
-		return;
-	}
-
-	// Resolve the FProperty for the selected variable to determine its type
-	const FProperty* VarProp = InstanceData->Variable.ResolveProperty();
-	if (!VarProp)
-	{
-		InstanceData->Value.Reset();
-		return;
-	}
-
-	// Reshape Value to a single property matching the variable's type, preserving any existing value
-	FPropertyBagPropertyDesc NewDesc(InstanceData->Variable.GetName(), VarProp);
-	FInstancedPropertyBag TempBag;
-	TempBag.AddProperties({ NewDesc });
-	InstanceData->Value.MigrateToNewBagInstance(TempBag);
-}
-#endif // WITH_EDITOR
