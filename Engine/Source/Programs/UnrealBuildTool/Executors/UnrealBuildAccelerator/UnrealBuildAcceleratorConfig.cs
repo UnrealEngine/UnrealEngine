@@ -334,7 +334,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "MaxRacingPercent")]
 		[CommandLine("-UBAMaxRacingPercent")]
-		public int MaxRacingPercent { get; set; } = 0;
+		public int MaxRacingPercent { get; set; } = (OperatingSystem.IsWindows() && !Unreal.IsBuildMachine()) ? 50 : 0;
 
 		/// <summary>
 		/// Max number of cache download tasks that can execute in parallel
