@@ -583,6 +583,10 @@ namespace UE::Mutable::Private
 		{
 			Result = GenerateMutableSourceSkeletalMeshClip(*SkeletalMeshClipNode, GenerationContext, Options);
 		}
+		else if (UCONodeSkeletalMeshTransformWithBone* SkeletalMeshTransformWithBone = Cast<UCONodeSkeletalMeshTransformWithBone>(Node))
+		{
+			Result = GenerateMutableSkeletalMeshTransformWithBone(*SkeletalMeshTransformWithBone, GenerationContext, Options);
+		}
 		else
 		{
 			GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), Node);
