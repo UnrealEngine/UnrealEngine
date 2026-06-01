@@ -80,13 +80,13 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 	return BlendTraitStackResult;
 }
 
-bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData)
+bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
-	if (!AnimNodeAssetData.IsValid() && LayerAsset)
+	if (!LayerAssetAnimNodeDesc.IsValid() && LayerAsset)
 	{
 		if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(LayerAsset->GetClass()))
 		{
-			AnimNodeAssetData = UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(LayerAsset);
+			LayerAssetAnimNodeDesc.SetBase(UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(LayerAsset));
 		}
 		else
 		{
@@ -96,8 +96,8 @@ bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layer
 		}
 	}
 	
-	OutAnimNodeData = AnimNodeAssetData;
-	return AnimNodeAssetData.IsValid();
+	OutAnimNodeData = LayerAssetAnimNodeDesc;
+	return LayerAssetAnimNodeDesc.IsValid();
 }
 
 TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
@@ -147,7 +147,7 @@ void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 	OuterLayer->Modify();
 	
 	AssetData.Reset();
-	AnimNodeAssetData.Reset();
+	LayerAssetAnimNodeDesc.GetBase().Reset();
 	LayerAsset = InNewAsset;
 	
 	const UUAFLayerStack_EditorData* EditorData = OuterLayer->GetTypedOuter<UUAFLayerStack_EditorData>();
@@ -157,7 +157,7 @@ void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 		{
 			if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(LayerAsset->GetClass()))
 			{
-				AnimNodeAssetData = UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(LayerAsset);
+				LayerAssetAnimNodeDesc.SetBase(UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(LayerAsset));
 			}
 			else
 			{
@@ -203,9 +203,10 @@ void FUAFLayerAssetProvider::PostSerialize(const FArchive& Ar)
 					LayerAsset = const_cast<UObject*>(ReferencedObjects[0]);
 				}
 			}
-			else if (AnimNodeAssetData.IsValid())
+			else if (LayerAssetAnimNodeDesc.GetBase().IsValid())
 			{
-				if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = AnimNodeAssetData->GetInterface<UE::UAF::IUAFAnimNodeDescHasAsset>())
+				if (const UE::UAF::IUAFAnimNodeDescHasAsset* HasAsset = LayerAssetAnimNodeDesc.GetBase()->GetInterface<
+					UE::UAF::IUAFAnimNodeDescHasAsset>())
 				{
 					if (UObject* Asset = HasAsset->GetAsset())
 					{

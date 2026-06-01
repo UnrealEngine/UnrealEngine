@@ -21,9 +21,13 @@ namespace UE::UAF
 	{
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
-		// Pop our inputs - the additive being on top and base the next underneath 
+		// Pop our inputs - the additive being on top and base the next underneath
 		FPoseValueBundleCoWRef AdditiveInput = Evaluator.GetEvaluationStack().Pop();
 		FPoseValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();
+
+		// The base is written in-place when the additive is applied, so ensure we have an owning mutable copy.
+		// If BaseInput was an immutable non-owning reference (e.g. from a cached pose), this triggers a CoW.
+		BaseInput.ForceMutable();
 
 		const FPoseValueBundle& Additive = AdditiveInput.Get();
 		FPoseValueBundle& Base = BaseInput.GetMutable();

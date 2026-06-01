@@ -119,7 +119,7 @@ void UUAFLayerStack_EditorData::GenerateTraitBasedGraph(const FRigVMCompileSetti
 
 void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings& InSettings, TNotNull<UUAFLayerStack*> LayerStack)
 {
-	LayerStack->GeneratedLayers.Reset();
+	LayerStack->AnimNodeLayerConfig.Reset();
 
 	if (!ShouldCreateAnimNodeData())
 	{
@@ -130,7 +130,7 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 	LayerCreationContext.LayerStack = LayerStack;
 	LayerCreationContext.Layer = BaseLayer;
 
-	if (!BaseLayer || !BaseLayer->CreateLayerContentAnimNodeDesc(LayerCreationContext, LayerStack->GeneratedLayers.BaseNodeDesc))
+	if (!BaseLayer || !BaseLayer->CreateLayerContentAnimNodeDesc(LayerCreationContext, LayerStack->AnimNodeLayerConfig.BaseNodeDesc))
 	{
 		InSettings.ReportError(TEXT("Could not create anim node data for base layer - cannot produce meaningful anim node data"));
 		return;
@@ -147,7 +147,7 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 		TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc> LayerDesc;
 		if (Layer->CreateLayerAnimNodeDesc(LayerCreationContext, LayerDesc))
 		{
-			LayerStack->GeneratedLayers.LayerNodeDescs.Add(MoveTemp(LayerDesc));
+			LayerStack->AnimNodeLayerConfig.LayerNodeDescs.Add(MoveTemp(LayerDesc));
 		}
 	}
 }

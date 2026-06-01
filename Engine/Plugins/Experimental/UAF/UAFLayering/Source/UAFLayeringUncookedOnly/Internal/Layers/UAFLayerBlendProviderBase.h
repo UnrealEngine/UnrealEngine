@@ -43,7 +43,10 @@ public:
 	
 	// Optional override of the containing layers indicator color
 	virtual bool GetOverrideIndicatorColor(FSlateColor& OutSlateColor) const { return false; };
-	
+
+	// True if the owning layer should only cache its output instead of contributing it downstream.
+	virtual bool IsCacheOnly() const { return false; };
+
 	void SetAlwaysUpdateChildren(bool bInAlwaysUpdate) { bAlwaysUpdateChildren = bInAlwaysUpdate; };
 	bool GetAlwaysUpdateChildren() const { return bAlwaysUpdateChildren; };
 	

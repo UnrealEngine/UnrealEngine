@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
 #include "UAFLayerStackAnimNode.generated.h"
 
@@ -25,27 +26,30 @@ namespace UE::UAF::Layering
 	
 		// Base layer
 		UPROPERTY(EditAnywhere, Category = Layering)
-		TInstancedStruct<FUAFAnimNodeDesc> BaseNodeDesc;
+		FUAFAnimNodeDescEx BaseNodeDesc;
 		
 		// All additional layers and their content
 		UPROPERTY(EditAnywhere, Category = Layering)
 		TArray<TInstancedStruct<FUAFDefaultLayerNodeDesc>> LayerNodeDescs;
 		
+#if WITH_EDITORONLY_DATA
 		void Reset()
 		{
-			BaseNodeDesc.Reset();
+			BaseNodeDesc = FUAFAnimNodeDescEx();
 			LayerNodeDescs.Reset();
 		}
+#endif
+		
 	};
 	
 	USTRUCT(DisplayName = "Layer Stack")
-	struct FUAFLayerStackAnimNodeDesc : public FUAFAnimNodeDesc
+	struct FUAFLayerStackNodeDesc : public FUAFAnimNodeDesc
 	{
 		GENERATED_BODY()
 		
 		// The layer stack this node should run
 		// To resolve any bindings to the layer stacks properties/functions correctly layer stack asset it must be added as a shared variable to the system that runs this node 
-		UPROPERTY(EditAnywhere, Category = Layering)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFLayerStack> LayerStack = nullptr;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
@@ -74,14 +78,19 @@ namespace UE::UAF::Layering
 	{
 	public:
 		UE_API FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers);
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
-	
+		
+	protected:
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+
+#if DO_CHECK
+		UE_API virtual uint32 ValidateAnimOps(uint32 NumAnimOpInputs) override;
+#endif
 	private:
 		// Shared data for all layers
 		FUAFLayerConfig LayerConfig;

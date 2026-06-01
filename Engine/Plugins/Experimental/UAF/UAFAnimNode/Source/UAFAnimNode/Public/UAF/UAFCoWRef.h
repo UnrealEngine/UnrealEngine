@@ -50,6 +50,11 @@ namespace UE::UAF
 		// The reference will not be unique as its memory will not be owned by us.
 		[[nodiscard]] static TUAFCoWRef<ValueType, AllocatorType> MakeImmutable(const ValueType* ValuePtr);
 
+		// Constructs a new immutable reference from the specified CoW reference.
+		// The reference will not be unique as its memory will not be owned by us.
+		template<class OtherAllocatorType>
+		[[nodiscard]] static TUAFCoWRef<ValueType, AllocatorType> MakeImmutable(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other);
+
 		// Constructs a new mutable reference by performing a copy of the input reference.
 		// The reference will be unique as its memory will be owned by us.
 		TUAFCoWRef(const TUAFCoWRef<ValueType, AllocatorType>& Other);
@@ -167,6 +172,13 @@ namespace UE::UAF
 		checkf((Result.ValuePtrAndFlags & FLAGS_MASK) == 0, TEXT("Pointer must be aligned to 4 bytes to support CoW."));
 
 		return Result;
+	}
+
+	template<class ValueType, class AllocatorType>
+	template<class OtherAllocatorType>
+	inline TUAFCoWRef<ValueType, AllocatorType> TUAFCoWRef<ValueType, AllocatorType>::MakeImmutable(const TUAFCoWRef<ValueType, OtherAllocatorType>& Other)
+	{
+		return MakeImmutable(&Other.Get());
 	}
 
 	template<class ValueType, class AllocatorType>

@@ -126,6 +126,16 @@ namespace UE::UAF
 
 		// Returns the value transformer map
 		[[nodiscard]] const FValueTransformerMapPtr& GetTransformerMap() const;
+		
+		// Caches a pose value bundle under the specified name for the duration of this evaluation pass.
+		// Each name may only be written once per pass — subsequent writes under the same name are ignored and logged as a warning.
+		// Read back via FindCachedPose.
+		UE_API void CachePose(const FName InPoseName, FPoseValueBundleCoWRef&& Value);
+
+		// Returns a pointer to a previously cached pose in the cached pose map, or nullptr if no entry exists under PoseName.
+		// Be aware that holding onto this pointer is not advised. 
+		// All cached poses are only valid during the current eval pass and the pointer may be invalidated during that pass if the map grows.
+		[[nodiscard]] UE_API const FPoseValueBundleCoWRef* FindCachedPose(const FName InPoseName) const;
 
 	private:
 		// The main evaluation stack for values
@@ -133,6 +143,9 @@ namespace UE::UAF
 
 		// The internal context that controls what values we are producing
 		TArray<FUAFAnimOpValueEvaluationContext> EvaluationContextStack;
+		
+		// Named poses cached by ops during the current evaluation pass
+		TMap<FName, FPoseValueBundleCoWRef> CachedPoses;
 
 		// Shared map of value transformers
 		FValueTransformerMapPtr ValueTransformerMap;

@@ -4,6 +4,8 @@
 #include "Layers/UAFLayer.h"
 
 #include "UAFLayerStack_EditorData.h"
+#include "UAF/AnimNodes/UAFCachePoseNode.h"
+#include "UAF/AnimNodes/UAFMakeAndCacheAdditivePoseNode.h"
 #include "AnimNodes/UAFLayerAnimNode.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFLayerAssetProvider.h"
@@ -21,8 +23,17 @@ UUAFLayer::UUAFLayer()
 URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.Layer = this;
-	
-	// Create layer content traits 
+
+	// A cache-only layer with no cache names configured has no way to consume its own output,
+	// so the source pose would be left dangling on the eval stack.
+	if (IsCacheOnly() && !RequiresCachedPoseModifier() && !RequiresAdditiveCachedPoseModifier())
+	{
+		LayerCreationContext.CompileSettings.ReportWarningf(
+			TEXT("Layer '%s' is set to Cache Only but no cached pose names are configured — the layer's output will not be captured."),
+			*LayerName.ToString());
+	}
+
+	// Create layer content traits
 	URigVMPin* ContentOutputPin = LayerContentProvider.IsValid() ? LayerContentProvider.GetMutable().CreateLayerContentTrait(LayerCreationContext) : nullptr;
 	if (ContentOutputPin == nullptr)
 	{
@@ -47,11 +58,32 @@ URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTra
 	return ContentOutputPin;
 }
 
-bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData)
+bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
 	if (LayerContentProvider.IsValid())
 	{
-		return LayerContentProvider.GetMutable().CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData);
+		const bool bContentCreated = LayerContentProvider.GetMutable().CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData);
+		if (bContentCreated)
+		{
+			if (RequiresCachedPoseModifier())
+			{
+				UE::UAF::FUAFCachePoseNodeDesc Desc;
+				Desc.CachedPoseName = LayerCachedPoseName;
+				Desc.bPushBackOntoStack = !IsCacheOnly();
+				OutAnimNodeData.AddModifier(TInstancedStruct<UE::UAF::FUAFCachePoseNodeDesc>::Make(Desc));
+			}
+
+			if (RequiresAdditiveCachedPoseModifier())
+			{
+				UE::UAF::FUAFMakeAndCacheAdditivePoseNodeDesc Desc;
+				Desc.AdditiveCachedPoseName = AdditiveLayerCachedPoseName;
+				Desc.BaseCachedPoseName = AdditiveBaseCachedPoseName;
+				Desc.bCreateMeshSpaceAdditive = bCreateMeshSpaceAdditive;
+				Desc.bKeepSourceOnStack = !IsCacheOnly();
+				OutAnimNodeData.AddModifier(TInstancedStruct<UE::UAF::FUAFMakeAndCacheAdditivePoseNodeDesc>::Make(Desc));
+			}
+		}
+		return bContentCreated;
 	}
 	
 	return false;
@@ -63,7 +95,7 @@ bool UUAFLayer::CreateLayerAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeC
 	{
 		if (LayerBlendProvider.GetMutable().CreateLayerBlendAnimNodeDesc(LayerCreationContext, OutAnimNodeData))
 		{
-			 return CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData->ContentNodeDesc);
+			return CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData->Content);
 		}
 	}
 	
@@ -129,13 +161,13 @@ void UUAFLayer::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 		{
 			if (const FProperty* const Property = PropertyChangedEvent.PropertyChain.GetHead()->GetValue())
 			{
-				if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerBlendProvider) 
+				if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerBlendProvider)
 				|| Property->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerContentProvider))
 				{
 					bUpdateLayerLayout = true;
 				}
 			}
-		}	
+		}
 	
 		BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, bUpdateLayerLayout);
 	}
@@ -154,6 +186,7 @@ void UUAFLayer::GetObjectReferences(TArray<const UObject*>& OutReferencedObjects
 	}
 }
 #endif
+
 
 void UUAFLayer::RenameLayer(const FName NewName)
 {
@@ -221,6 +254,22 @@ TSharedRef<SWidget> UUAFLayer::CreateLayerWidget()
 	return SNew(UE::UAF::Layering::SLayer)
 		.Layer(this);
 	
+}
+
+bool UUAFLayer::IsCacheOnly() const
+{
+	return LayerBlendProvider.IsValid() && LayerBlendProvider.Get().IsCacheOnly();
+}
+
+bool UUAFLayer::RequiresCachedPoseModifier() const
+{
+	return LayerCachedPoseName.HasBinding() || !LayerCachedPoseName.GetConstantValue().IsNone();
+}
+
+bool UUAFLayer::RequiresAdditiveCachedPoseModifier() const
+{
+	return (AdditiveLayerCachedPoseName.HasBinding() || !AdditiveLayerCachedPoseName.GetConstantValue().IsNone()) 
+			&& (AdditiveBaseCachedPoseName.HasBinding() || !AdditiveBaseCachedPoseName.GetConstantValue().IsNone());
 }
 
 #undef LOCTEXT_NAMESPACE

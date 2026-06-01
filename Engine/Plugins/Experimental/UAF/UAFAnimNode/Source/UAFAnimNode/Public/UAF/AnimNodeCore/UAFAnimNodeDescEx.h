@@ -57,6 +57,9 @@ namespace UE::UAF
 		// Sets the list of modifiers
 		// The base node is wrapped by each modifier (index 0 is the first modifier to wrap the base, index 1 wraps the first modifier, etc)
 		void SetModifiers(const TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers);
+		
+		// Adds a new modifier to the end of the existing list of modifiers
+		void AddModifier(const TInstancedStruct<FUAFModifierAnimNodeDesc>& Modifier);
 
 		// Returns the list of modifiers
 		TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& GetModifiers();
@@ -138,6 +141,12 @@ namespace UE::UAF
 	inline void FUAFAnimNodeDescEx::SetModifiers(const TArray<TInstancedStruct<FUAFModifierAnimNodeDesc>>& Modifiers)
 	{
 		ModifierNodes = Modifiers;
+		Refresh();
+	}
+	
+	inline void FUAFAnimNodeDescEx::AddModifier(const TInstancedStruct<FUAFModifierAnimNodeDesc>& Modifier)
+	{
+		ModifierNodes.Add(Modifier);
 		Refresh();
 	}
 

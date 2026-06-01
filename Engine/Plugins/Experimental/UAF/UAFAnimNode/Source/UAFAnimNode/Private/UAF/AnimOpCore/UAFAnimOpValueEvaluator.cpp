@@ -2,6 +2,7 @@
 
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 
+#include "Logging/StructuredLog.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
@@ -133,5 +134,24 @@ namespace UE::UAF
 
 		// Cannot pop an entry from an empty stack or the last entry
 		return false;
+	}
+
+	void FUAFAnimOpValueEvaluator::CachePose(const FName InPoseName, FPoseValueBundleCoWRef&& Value)
+	{
+		if (FPoseValueBundleCoWRef* Existing = CachedPoses.Find(InPoseName))
+		{
+			// For now, we only allow writing to a cached pose once per eval pass - if an entry under that name already exists we emit a warning.
+			// If we identify a genuine use case to allow multi-writes to the same cached pose name within a frame we can revisit this limitation
+			UE_LOGFMT(LogAnimation, Warning, "A cached pose with the name {0} has already been written this frame - cannot write again", InPoseName);
+		}
+		else
+		{
+			CachedPoses.Emplace(InPoseName, MoveTemp(Value));
+		}
+	}
+
+	const FPoseValueBundleCoWRef* FUAFAnimOpValueEvaluator::FindCachedPose(const FName InPoseName) const
+	{
+		return CachedPoses.Find(InPoseName);
 	}
 }

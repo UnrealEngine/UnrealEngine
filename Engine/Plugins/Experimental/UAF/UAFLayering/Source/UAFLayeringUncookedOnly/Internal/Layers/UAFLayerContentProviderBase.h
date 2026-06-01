@@ -6,6 +6,7 @@
 #include "Widgets/SNullWidget.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
 #include "UAFLayerContentProviderBase.generated.h"
 
@@ -26,7 +27,7 @@ public:
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)  { return nullptr; };
 	
 	// Creates the anim node description to represent the content of this layer 
-	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData) {return false; }
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) { return false; }
 	
 	// Responsible for creating the widget to represent this layers content in the layer stack editor 
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) { return SNullWidget::NullWidget; };  

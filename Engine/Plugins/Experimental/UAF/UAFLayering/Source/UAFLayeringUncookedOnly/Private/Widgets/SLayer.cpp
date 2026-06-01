@@ -3,6 +3,8 @@
 
 #include "Widgets/SLayer.h"
 
+#include "ISinglePropertyView.h"
+#include "PropertyEditorModule.h"
 #include "SlateOptMacros.h"
 #include "UAFLayeringStyle.h"
 #include "Components/VerticalBox.h"
@@ -27,6 +29,17 @@ void SLayer::Construct(const FArguments& InArgs)
 	Layer = InArgs._Layer;
 	ensure(Layer.IsValid());
 
+	FSinglePropertyParams DefaultPropertyArgs;
+	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Hidden;
+	DefaultPropertyArgs.bHideResetToDefault = true;
+	DefaultPropertyArgs.bHideAssetThumbnail = true;
+	
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	const TSharedPtr<ISinglePropertyView> CachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(),GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerCachedPoseName), DefaultPropertyArgs);
+	const TSharedPtr<ISinglePropertyView> AdditiveCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName), DefaultPropertyArgs);
+	const TSharedPtr<ISinglePropertyView> AdditiveBaseCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveBaseCachedPoseName), DefaultPropertyArgs);
+	const TSharedPtr<ISinglePropertyView> CachedMeshSpacePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive), DefaultPropertyArgs);
+	
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -150,13 +163,35 @@ void SLayer::Construct(const FArguments& InArgs)
 								.AutoHeight()
 								.Padding(10.0f, 0.0f)
 								[
+									// Cached Pose Indicators
 									SNew(SHorizontalBox)
 									+ SHorizontalBox::Slot()
 									.AutoWidth()
+									.Padding(2.0f)
 									[
 										SNew(SImage)
 										.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.PoseIconSmall")))
 										.ColorAndOpacity(FLinearColor::Yellow)
+										.Visibility_Lambda([this]() -> EVisibility
+										{
+											return Layer.IsValid() && Layer->RequiresCachedPoseModifier()
+												? EVisibility::Visible
+												: EVisibility::Collapsed;
+										})
+									]
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.Padding(2.0f)
+									[
+										SNew(SImage)
+										.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AdditivePoseIconSmall")))
+										.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator"))
+										.Visibility_Lambda([this]() -> EVisibility
+										{
+											return Layer.IsValid() && Layer->RequiresAdditiveCachedPoseModifier()
+												? EVisibility::Visible
+												: EVisibility::Collapsed;
+										})
 									]
 								]
 							]
@@ -210,9 +245,11 @@ void SLayer::Construct(const FArguments& InArgs)
 							.PhysicalSplitterHandleSize(4.0f)
 							.HitDetectionSplitterHandleSize(6.0f)
 							+ SSplitter::Slot() // Cached Output Pose
-							.Value(0.2)
+							.Value(0.25f)
+							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
 								SNew(SVerticalBox)
+								.Clipping(EWidgetClipping::ClipToBounds)
 								+ SVerticalBox::Slot()
 								.Padding(20.0f, 10.0f)
 								.AutoHeight()
@@ -238,17 +275,16 @@ void SLayer::Construct(const FArguments& InArgs)
 									.AutoWidth()
 									.Padding(5.0f, 0.0f)
 									[
-										SNew(SEditableTextBox)
-										.Text(FText::FromString(TEXT("Output Pose Binding")))
-										.IsEnabled(false)
-										.ToolTipText(LOCTEXT("OutputPoseBindingToolTip", "The property binding the cached output pose of this layer is written to"))
+										CachedPoseNamePropertyView ? CachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
 									]
 								]
 							]
 							+ SSplitter::Slot() // Cached Additive Pose
-							.Value(0.4f)
+							.Value(0.55f)
+							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
-								SNew(SHorizontalBox) 
+								SNew(SHorizontalBox)
+								.Clipping(EWidgetClipping::ClipToBounds)
 								+ SHorizontalBox::Slot()
 								.Padding(20.0f, 10.0f, 5.0f, 0.0f)
 								.AutoWidth()
@@ -273,8 +309,8 @@ void SLayer::Construct(const FArguments& InArgs)
 										.Padding(5.0f, 0.0f)
 										[
 											SNew(SImage)
-											.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.PoseIconSmall"))) // TODO: Change to additive icon
-											.ColorAndOpacity(FLinearColor::Yellow)
+											.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AdditivePoseIconSmall")))
+											.ColorAndOpacity(FUAFLayeringStyle::Get().GetSlateColor("Layer.Colors.AdditiveIndicator"))
 										]
 									]
 									+ SVerticalBox::Slot()
@@ -296,10 +332,7 @@ void SLayer::Construct(const FArguments& InArgs)
 									.Padding(5.0f)
 									[
 										// Additive binding
-										SNew(SEditableTextBox)
-										.Text(FText::FromString(TEXT("Additive Pose Binding")))
-										.IsEnabled(false)
-										.ToolTipText(LOCTEXT("AdditivePoseBindingToolTip", "The property binding the cached additive output pose of this layer is written to"))
+										AdditiveCachedPoseNamePropertyView ? AdditiveCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
 									]
 									+ SVerticalBox::Slot()
 									.Padding(5.0f)
@@ -309,31 +342,29 @@ void SLayer::Construct(const FArguments& InArgs)
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
 										[
-											SNew(SEditableTextBox)
-											.Text(FText::FromString(TEXT("Base For Additive")))
-											.IsEnabled(false)
+											AdditiveBaseCachedPoseNamePropertyView ? AdditiveBaseCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
 										]
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
 										.Padding(5.0f, 0.0f, 5.0f, 0.0f)
 										[
 											SNew(STextBlock)
-											.Text(LOCTEXT("AdditiveLabel", "Additive"))
+											.Text(LOCTEXT("CachedMeshSpaceLabel", "Mesh Space Additive"))
 										]
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
 										[
-											SNew(SEditableTextBox)
-											.Text(FText::FromString(TEXT("Additive For Additive")))
-											.IsEnabled(false)
+											CachedMeshSpacePropertyView ? CachedMeshSpacePropertyView.ToSharedRef() : SNullWidget::NullWidget
 										]
 									]
 								]
 							]
 							+ SSplitter::Slot() // LOD Threshold
-							.Value(0.4f)
+							.Value(0.2f)
+							.SizeRule(SSplitter::ESizeRule::FractionOfParent)
 							[
 								SNew(SVerticalBox)
+								.Clipping(EWidgetClipping::ClipToBounds)
 								+ SVerticalBox::Slot()
 								.Padding(20.0f, 5.0f)
 								.AutoHeight()

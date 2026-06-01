@@ -22,7 +22,14 @@ namespace UE::UAF::Layering
 		case EUAFLayerBlendMode::Additive:
 			return MakeAnimNode<FUAFAdditiveLayerNode>(Context, *this);
 		case EUAFLayerBlendMode::CacheOnly:
-			return MakeAnimNode<FUAFCacheOnlyLayerNode>(Context, *this);
+			{
+				if (Content.IsValid())
+				{
+					return Content.Get()->CreateInstance(Context);
+				}
+				ensureMsgf(false, TEXT("Failed to create CacheOnly layer - invalid content node desc provided"));
+				return MakeAnimNode<FUAFNullPoseNode>(Context);
+			}
 		case EUAFLayerBlendMode::MAX:
 		default:
 			ensureMsgf(false, TEXT("Failed to create a valid layer blend node - unknown blend mode provided"));
@@ -30,15 +37,15 @@ namespace UE::UAF::Layering
 		}
 	}
 	
-	FUAFLayerAnimNode::FUAFLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
+	FUAFLayerNode::FUAFLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc)
 		: FUAFModifierAnimNode(Context)
-		, LayerDesc(InLayerData)
+		, LayerDesc(InLayerDesc)
 	{
-		InitializeAs<FUAFLayerAnimNode>(Context);
-		InitializeModifier(Context, InLayerData.ContentNodeDesc);
+		InitializeAs<FUAFLayerNode>(Context);
+		InitializeModifier(Context, InLayerDesc.Content.Get());
 	}
 
-	void FUAFLayerAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+	void FUAFLayerNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFModifierAnimNode::PreUpdate(Context);
 		
@@ -56,7 +63,7 @@ namespace UE::UAF::Layering
 		}
 	}
 
-	void FUAFLayerAnimNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
+	void FUAFLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFModifierAnimNode::PostUpdate(Context);
 		
@@ -70,7 +77,7 @@ namespace UE::UAF::Layering
 		LayerBlendInstanceData.EffectiveLayerWeight = LayerBlendInstanceData.AlphaBlend.GetBlendedValue();
 	}
 
-	void* FUAFLayerAnimNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+	void* FUAFLayerNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
 	{
 		if (Id == IUAFLayerNode::InterfaceId)
 		{
@@ -80,32 +87,46 @@ namespace UE::UAF::Layering
 		return FUAFModifierAnimNode::GetInterface(Id, VisitorStack);
 	}
 
-	void FUAFLayerAnimNode::ResetBlendState()
+	void FUAFLayerNode::ResetBlendState()
 	{
 		LayerBlendInstanceData.bLayerEnabled = false;
 		LayerBlendInstanceData.EffectiveLayerWeight = 0.0f;
 		LayerBlendInstanceData.AlphaBlend.Reset();
 	}
 
-	bool FUAFLayerAnimNode::IsFullyBlendedOut() const
+	bool FUAFLayerNode::IsFullyBlendedOut() const
 	{
 		return !LayerBlendInstanceData.bLayerEnabled && LayerBlendInstanceData.AlphaBlend.IsComplete();
 	}
 
+#if DO_CHECK
+	uint32 FUAFLayerNode::ValidateAnimOps(uint32 NumAnimOpInputs)
+	{
+		// Every layer wraps a single content child and uses a (2 in, 1 out) PostAnimOp (BlendTwo / BlendTwoPerValue / ApplyAdditive) 
+		// to combine that child's output with the previous layer's output left on the evaluation stack.
+		if (HasChild())
+		{
+			const FUAFAnimOp* PostOp = GetPostAnimOp();
+			ensureMsgf(PostOp && PostOp->GetNumInputs() == 2 && PostOp->GetNumOutputs() == 1, TEXT("Layer nodes must declare a (2 in, 1 out) PostAnimOp"));
+		}
+		return FUAFAnimNode::ValidateAnimOps(NumAnimOpInputs);
+	}
+#endif
+
 #if UAF_TRACE_ENABLED
-	FString FUAFLayerAnimNode::GetDebugName() const
+	FString FUAFLayerNode::GetDebugName() const
 	{
 		return LayerDesc.LayerName.ToString();
 	}
 
-	UStruct* FUAFLayerAnimNode::GetDebugStruct() const
+	UStruct* FUAFLayerNode::GetDebugStruct() const
 	{
 		return FUAFDefaultLayerNodeDesc::StaticStruct();
 	}
 #endif
 
-	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
-		: FUAFLayerAnimNode(Context, InLayerData)
+	FUAFBlendLayerNode::FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc)
+		: FUAFLayerNode(Context, InLayerDesc)
 	{
 		InitializeAs<FUAFBlendLayerNode>(Context);
 
@@ -118,7 +139,7 @@ namespace UE::UAF::Layering
 	
 	void FUAFBlendLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFLayerAnimNode::PostUpdate(Context);
+		FUAFLayerNode::PostUpdate(Context);
 		
 		// BlendOp properties are updated in PostUpdate instead of PreUpdate because there is an expectation that a layers content child
 		// can modify the layers blend data and have it affect the outcome within the same frame (e.g. set layer weight)
@@ -131,8 +152,8 @@ namespace UE::UAF::Layering
 		Collector.AddPropertyReferencesWithStructARO(FUAFBlendTwoAnimOp::StaticStruct(), &That->BlendOp);
 	}
 
-	FUAFBlendPerValueLayerNode::FUAFBlendPerValueLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
-		: FUAFLayerAnimNode(Context, InLayerData)
+	FUAFBlendPerValueLayerNode::FUAFBlendPerValueLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc)
+		: FUAFLayerNode(Context, InLayerDesc)
 	{
 		InitializeAs<FUAFBlendPerValueLayerNode>(Context);
 
@@ -145,7 +166,7 @@ namespace UE::UAF::Layering
 
 	void FUAFBlendPerValueLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFLayerAnimNode::PostUpdate(Context);
+		FUAFLayerNode::PostUpdate(Context);
 		
 		// BlendOp properties are updated in PostUpdate instead of PreUpdate because there is an expectation that a layers content child
 		// can modify the layers blend data and have it affect the outcome within the same frame (e.g. updating the used blend mask)
@@ -160,8 +181,8 @@ namespace UE::UAF::Layering
 		Collector.AddPropertyReferencesWithStructARO(FUAFBlendTwoPerValueAnimOp::StaticStruct(), &That->BlendOp);
 	}
 
-	FUAFAdditiveLayerNode::FUAFAdditiveLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
-		: FUAFLayerAnimNode(Context, InLayerData)
+	FUAFAdditiveLayerNode::FUAFAdditiveLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc)
+		: FUAFLayerNode(Context, InLayerDesc)
 	{
 		InitializeAs<FUAFAdditiveLayerNode>(Context);
 		
@@ -174,7 +195,7 @@ namespace UE::UAF::Layering
 	
 	void FUAFAdditiveLayerNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		FUAFLayerAnimNode::PostUpdate(Context);
+		FUAFLayerNode::PostUpdate(Context);
 		
 		// BlendOp properties are updated in PostUpdate instead of PreUpdate because there is an expectation that a layers content child
 		// can modify the layers blend data and have it affect the outcome within the same frame (e.g. updating the used blend mask)
@@ -187,16 +208,5 @@ namespace UE::UAF::Layering
 	{
 		FUAFAdditiveLayerNode* That = static_cast<FUAFAdditiveLayerNode*>(This);
 		Collector.AddPropertyReferencesWithStructARO(FUAFApplyAdditiveAnimOp::StaticStruct(), &That->AdditiveOp);
-	}
-
-	FUAFCacheOnlyLayerNode::FUAFCacheOnlyLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData)
-		: FUAFLayerAnimNode(Context, InLayerData)
-	{
-		InitializeAs<FUAFCacheOnlyLayerNode>(Context);
-
-		if (HasChild())
-		{
-			SetPostAnimOp(&CacheAnimOp);
-		}
 	}
 }

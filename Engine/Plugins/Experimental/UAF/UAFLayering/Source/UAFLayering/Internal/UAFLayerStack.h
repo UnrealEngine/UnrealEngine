@@ -14,7 +14,7 @@ class UUAFLayerStack : public UUAFAnimGraph
 
 public:
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "UAF")
-	UE::UAF::Layering::FUAFLayerConfig GeneratedLayers;
+	UE::UAF::Layering::FUAFLayerConfig AnimNodeLayerConfig;
 	
 	friend class UUAFLayerStack_EditorData;
 	friend class UUAFLayerStackFactory;

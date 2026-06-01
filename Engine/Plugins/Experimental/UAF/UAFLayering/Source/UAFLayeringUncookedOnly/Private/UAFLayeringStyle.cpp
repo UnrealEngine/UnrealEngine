@@ -17,8 +17,12 @@ FUAFLayeringStyle& FUAFLayeringStyle::Get()
 FUAFLayeringStyle::FUAFLayeringStyle()
 	: FSlateStyleSet(TEXT("UAFLayeringStyle"))
 {
-	SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
-	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+	const FString LayeringPluginContentDir = FPaths::EnginePluginsDir() / TEXT("Experimental/UAF/UAFLayering/Content");
+	const FString EngineSlateDir = FPaths::EngineContentDir() / TEXT("Slate");
+	const FString EngineEditorSlateDir = FPaths::EngineContentDir() / TEXT("Editor/Slate");
+	
+	SetContentRoot(EngineEditorSlateDir);
+	SetCoreContentRoot(EngineSlateDir);
 
 	Set("Layer.Colors.BlendIndicator", FSlateColor(FColor(112, 214, 255)));
 	Set("Layer.Colors.AdditiveIndicator", FSlateColor(FColor(255, 112, 166)));
@@ -81,6 +85,11 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	
 	Set("Layer.PoseIconBig", new IMAGE_BRUSH_SVG("Starship/AnimationBlueprintEditor/AnimationGraphPose", Icon32x32));
 	Set("Layer.PoseIconSmall", new IMAGE_BRUSH_SVG("Starship/AnimationBlueprintEditor/AnimationGraphPose", Icon16x16));
+	{
+		SetContentRoot(LayeringPluginContentDir);
+		Set("Layer.AdditivePoseIconSmall", new IMAGE_BRUSH_SVG("Slate/AdditivePoseIcon", Icon16x16));
+		SetContentRoot(EngineEditorSlateDir);
+	}
 	
 	Set("Layer.LODThreshold", new IMAGE_BRUSH("DynamicMaterial/Icons/EditorIcons/MaskToggle_16x", Icon16x16));
 	

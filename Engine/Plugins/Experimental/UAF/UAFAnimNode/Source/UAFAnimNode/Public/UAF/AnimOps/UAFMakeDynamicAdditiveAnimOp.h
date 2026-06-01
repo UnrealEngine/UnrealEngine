@@ -22,7 +22,7 @@ namespace UE::UAF
 		UAF_DECLARE_ANIMOP(FUAFMakeDynamicAdditiveAnimOp)
 
 	public:
-		FUAFMakeDynamicAdditiveAnimOp();
+		UE_API FUAFMakeDynamicAdditiveAnimOp();
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;

@@ -10,7 +10,8 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimOps/UAFApplyAdditiveAnimOp.h"
 #include "UAF/AnimOps/UAFBlendTwoAnimOp.h"
-#include "AnimOps/UAFCachePoseAnimOp.h"
+#include "UAF/AnimOps/UAFPopPoseAnimOp.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
 
 #include "UAFLayerAnimNode.generated.h"
@@ -25,33 +26,30 @@ namespace UE::UAF::Layering
 		GENERATED_BODY()
 		
 		// The name of this layer 
-		UPROPERTY(EditAnywhere, Category = Layering)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FName LayerName = NAME_None;
 		
 		// Which blend type this layer is performing between its own content and the previous layers output 
-		UPROPERTY(EditAnywhere, Category = Layering)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		EUAFLayerBlendMode BlendMode = EUAFLayerBlendMode::Blend;
 
 		// Properties that drive this layers behavior 
-		UPROPERTY(EditAnywhere, Category = Layering)
+		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFLayerProperties LayerProperties; 
 		
-		// The anim node desc representing the content of this layer 
-		UPROPERTY(EditAnywhere, Category = Layering)
-		TInstancedStruct<FUAFAnimNodeDesc> ContentNodeDesc;
+		UPROPERTY(EditAnywhere, Category = Properties)
+		FUAFAnimNodeDescEx Content;
 		
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	};
 
 	// Base class for layer nodes within a layer stack. Each layer node wraps a single content child node.
 	// It is expected to consume the previous layers output and blend it together with the output of its own child node. 
-	// Lifecycle is managed by the owning FUAFLayerStackAnimNode, and it is not advised to use this node standalone.
-	class FUAFLayerAnimNode : public FUAFModifierAnimNode, public IUAFLayerNode
+	// Lifecycle is managed by the owning FUAFLayerStackNode, and it is not advised to use this node standalone.
+	class FUAFLayerNode : public FUAFModifierAnimNode, public IUAFLayerNode
 	{
 	public:
-		UE_API FUAFLayerAnimNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API FUAFLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc);
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
 		
 		UE_API virtual void ResetBlendState() override;
@@ -61,9 +59,17 @@ namespace UE::UAF::Layering
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
+		
+	protected:
+		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+
+#if DO_CHECK
+		UE_API virtual uint32 ValidateAnimOps(uint32 NumAnimOpInputs) override;
+#endif
 
 	protected:
-		// Layer description for this layer 
+		// Layer description for this layer
 		const FUAFDefaultLayerNodeDesc& LayerDesc;
 		
 		// Instance data for this layers blend (discrete blend when a layer gets enabled/disabled)
@@ -72,50 +78,45 @@ namespace UE::UAF::Layering
 	};
 	
 	// A layer node that performs a simple two-way blend between its child nodes output and the topmost entry on the eval stack
-	class FUAFBlendLayerNode : public FUAFLayerAnimNode
+	class FUAFBlendLayerNode : public FUAFLayerNode
 	{
 	public:
-		UE_API FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API FUAFBlendLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc);
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 		
+	protected:
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+	
 	private:
 		FUAFBlendTwoAnimOp BlendOp;
 	};
 	
 	// A layer node that performs a per value blend between its child nodes output and the topmost entry on the eval stack
-	class FUAFBlendPerValueLayerNode : public FUAFLayerAnimNode
+	class FUAFBlendPerValueLayerNode : public FUAFLayerNode
 	{
 	public:
-		UE_API FUAFBlendPerValueLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API FUAFBlendPerValueLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc);
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+		
+	protected:
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		
 	private:
 		FUAFBlendTwoPerValueAnimOp BlendOp;
 	};
 	
 	// A layer node that applies the output of its child node as an additive to the topmost entry on the eval stack  
-	class FUAFAdditiveLayerNode : public FUAFLayerAnimNode
+	class FUAFAdditiveLayerNode : public FUAFLayerNode
 	{
 	public:
-		UE_API FUAFAdditiveLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API FUAFAdditiveLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerDesc);
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+		
+	protected:
+		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		
 	private:
 		FUAFApplyAdditiveAnimOp AdditiveOp;
-	};
-	
-	// A layer node that caches its child nodes output and does not blend it together with previous inputs 
-	// TODO: Caching not implemented yet, so it just pops the topmost entry of the eval stack 
-	class FUAFCacheOnlyLayerNode : public FUAFLayerAnimNode
-	{
-	public:
-		UE_API FUAFCacheOnlyLayerNode(FUAFAnimGraphUpdateContext& Context, const FUAFDefaultLayerNodeDesc& InLayerData);
-	
-	private:
-		FUAFCachePoseAnimOp CacheAnimOp;
 	};
 }
 

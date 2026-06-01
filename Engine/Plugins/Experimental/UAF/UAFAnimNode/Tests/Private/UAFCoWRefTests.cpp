@@ -116,6 +116,66 @@ TEST_CASE("TUAFCoWRef.MakeImmutablePreservesValue", "[UAF][UAFAnimNode][unit][Mu
 }
 
 // ---------------------------------------------------------------------------
+// TUAFCoWRef::MakeImmutable -- CoW ref overload
+// ---------------------------------------------------------------------------
+
+TEST_CASE("TUAFCoWRef.MakeImmutableFromCoWRefIsNotMutable", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{12});
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeImmutable(Source);
+
+	CHECK(!Ref.IsMutable());
+}
+
+TEST_CASE("TUAFCoWRef.MakeImmutableFromCoWRefIsNotUnique", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{12});
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeImmutable(Source);
+
+	CHECK(!Ref.IsUnique());
+}
+
+TEST_CASE("TUAFCoWRef.MakeImmutableFromCoWRefPreservesValue", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{44});
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeImmutable(Source);
+
+	CHECK_EQUAL(Ref.Get().Value, 44);
+}
+
+TEST_CASE("TUAFCoWRef.MakeImmutableFromCoWRefAliasesSourceStorage", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeFrom(FCoWTestValue{1});
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeImmutable(Source);
+
+	// The immutable ref is a non-owning view into the source's storage, mutating the source should be observable through the immutable ref.
+	Source.GetMutable().Value = 321;
+
+	CHECK_EQUAL(Ref.Get().Value, 321);
+}
+
+TEST_CASE("TUAFCoWRef.MakeImmutableFromImmutableCoWRef", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	FCoWTestValue OriginalValue{7};
+	TUAFCoWRef<FCoWTestValue> Source = TUAFCoWRef<FCoWTestValue>::MakeImmutable(&OriginalValue);
+	TUAFCoWRef<FCoWTestValue> Ref = TUAFCoWRef<FCoWTestValue>::MakeImmutable(Source);
+
+	CHECK(!Ref.IsMutable());
+	CHECK(!Ref.IsUnique());
+	CHECK_EQUAL(Ref.Get().Value, 7);
+}
+
+// ---------------------------------------------------------------------------
 // TUAFCoWRef -- copy construction
 // ---------------------------------------------------------------------------
 

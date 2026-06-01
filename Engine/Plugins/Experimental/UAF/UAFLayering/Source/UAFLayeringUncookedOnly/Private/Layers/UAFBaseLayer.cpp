@@ -3,6 +3,7 @@
 
 #include "Layers/UAFBaseLayer.h"
 
+#include "ISinglePropertyView.h"
 #include "UAFLayeringStyle.h"
 #include "Components/HorizontalBox.h"
 #include "Layers/UAFLayerAssetProvider.h"
@@ -22,6 +23,14 @@ UUAFBaseLayer::UUAFBaseLayer()
 
 TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget()
 {
+	FSinglePropertyParams DefaultPropertyArgs;
+	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Hidden;
+	DefaultPropertyArgs.bHideResetToDefault = true;
+	DefaultPropertyArgs.bHideAssetThumbnail = true;
+	
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	const TSharedPtr<ISinglePropertyView> LayerCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(this, GET_MEMBER_NAME_CHECKED(UUAFBaseLayer, LayerCachedPoseName), DefaultPropertyArgs);
+	
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
@@ -70,6 +79,7 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget()
 							.AutoHeight()
 								[
 									SNew(SHorizontalBox)
+									.Clipping(EWidgetClipping::ClipToBounds)
 									+SHorizontalBox::Slot()
 									.Padding(0.0f, 2.0f)
 									.AutoWidth()
@@ -80,9 +90,7 @@ TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget()
 									+SHorizontalBox::Slot()
 									.Padding(5.0f, 0.0f)
 									[
-										SNew(SEditableTextBox)
-												.Text(FText::FromString(TEXT("Base Pose Binding")))
-												.IsEnabled(false)
+										LayerCachedPoseNamePropertyView ? LayerCachedPoseNamePropertyView.ToSharedRef() : SNullWidget::NullWidget
 									]
 								]
 						]

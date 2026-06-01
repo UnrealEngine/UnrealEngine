@@ -7,6 +7,7 @@
 #include "Factory/AnimNextFactoryParams.h"
 #include "UAF/UAFAssetData.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 
 #include "UAFLayerAssetProvider.generated.h"
 
@@ -32,7 +33,7 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext) override;
-	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData) override;
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData) override;
 	
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
 
@@ -54,12 +55,14 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
 	TInstancedStruct<FUAFGraphFactoryAsset> AssetData; 
 	
+	// Anim node descriptor produced from the LayerAsset and user added modifiers
 	UPROPERTY(EditAnywhere, Category = "Layer|Content")
-	TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> AnimNodeAssetData;
-	
+	UE::UAF::FUAFAnimNodeDescEx LayerAssetAnimNodeDesc;
+
 	UPROPERTY()
 	TObjectPtr<UObject> LayerAsset = nullptr;
-	
+
+	// Weak back-pointer to the layer that owns this provider
 	UPROPERTY()
 	TWeakObjectPtr<UUAFLayer> OuterLayer = nullptr;
 

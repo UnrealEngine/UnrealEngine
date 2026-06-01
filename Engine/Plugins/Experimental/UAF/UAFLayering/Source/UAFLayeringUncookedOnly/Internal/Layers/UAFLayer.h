@@ -17,6 +17,7 @@ namespace UE::UAF
 }
 namespace UE::UAF::Layering
 {
+	class SLayer;
 	struct FUAFDefaultLayerNodeDesc;
 }
 
@@ -43,7 +44,7 @@ public:
 	virtual URigVMPin* CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext);
 	
 	// Creates the anim node desc for this layer's content (e.g. the animation asset it plays).
-	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& OutAnimNodeData);
+	virtual bool CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData);
 	
 	// Creates the full anim node desc for this layer, combining blend and content data.
 	virtual bool CreateLayerAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, TInstancedStruct<UE::UAF::Layering::FUAFDefaultLayerNodeDesc>& OutAnimNodeData);
@@ -62,7 +63,11 @@ public:
 	
 	EUAFLayerState GetLayerState() const;
 	void SetLayerState(const EUAFLayerState InLayerState);
-	
+
+	// True if this layer should only cache its output instead of contributing it downstream.
+	// Queried from the layer's blend provider.
+	bool IsCacheOnly() const;
+
 	bool IsLayerBlendProviderValid() const;
 	TInstancedStruct<FUAFLayerBlendProviderBase>& GetLayerBlendProvider();
 	void SetLayerBlendProvider(const TInstancedStruct<FUAFLayerBlendProviderBase>& InLayerBlendProvider);
@@ -80,13 +85,25 @@ public:
 #endif
 	
 protected:
+	// True when LayerCachedPoseName is bound or has a non-empty constant value. 
+	// Signals that the content node should be wrapped with a CachePose modifier on compile.
+	bool RequiresCachedPoseModifier() const;
+
+	// True when both AdditiveLayerCachedPoseName and AdditiveBaseCachedPoseName are bound or have non-empty
+	// constants. Signals that the content node should be wrapped with a MakeAndCacheAdditive Pose modifier on compile.
+	bool RequiresAdditiveCachedPoseModifier() const;
+
+protected:	
 	// The current state of the layer. 
 	UPROPERTY(EditAnywhere, Category = "Layer")
 	EUAFLayerState LayerState = EUAFLayerState::Enabled;
 
-	// The name of this layer. It has to be unique within one layer stack asset. 
+	// The name of this layer. It has to be unique within one layer stack asset.
 	UPROPERTY(EditAnywhere, Category = "Layer")
 	FName LayerName = NAME_None;
+	
+	// Snapshot of LayerName captured in PreEditChange so PostEditChangeChainProperty can roll back if the new name is invalid.
+	FName PreRenameLayerName = NAME_None;
 	
 	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct))
 	TInstancedStruct<FUAFLayerContentProviderBase> LayerContentProvider;
@@ -94,8 +111,22 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct))
 	TInstancedStruct<FUAFLayerBlendProviderBase> LayerBlendProvider;
 	
-	FName CachedLayerOutputPoseName = NAME_None;
+	// The name to store the cached output pose of this layer under 
+	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
+	FBindableName LayerCachedPoseName;
 	
-	FName PreRenameLayerName = NAME_None;
+	// The name to store the dynamic additive cached output pose of this layer under 
+	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
+	FBindableName AdditiveLayerCachedPoseName;
+	
+	// The name of the cached pose we should use as base for the dynamic additive cached pose of this layer 
+	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
+	FBindableName AdditiveBaseCachedPoseName;
+	
+	// If the cached dynamic additive should be created in local or mesh space
+	UPROPERTY(EditAnywhere, Category = "Layer|PoseCaching", meta = (AdvancedDisplay))
+	bool bCreateMeshSpaceAdditive = false;
+	
+	friend class  UE::UAF::Layering::SLayer;
 };
 

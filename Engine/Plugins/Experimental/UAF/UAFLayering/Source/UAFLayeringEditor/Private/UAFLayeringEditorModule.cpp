@@ -36,10 +36,10 @@ void FUAFLayeringEditorModule::StartupModule()
 {
 	FUAFLayeringStyle::Get();
 	
-	LayerStackClassAssetPath = FUAFAnimNodeDataFactory::RegisterAsset<Layering::FUAFLayerStackAnimNodeDesc, UUAFLayerStack>(
+	LayerStackClassAssetPath = FUAFAnimNodeDataFactory::RegisterAsset<Layering::FUAFLayerStackNodeDesc, UUAFLayerStack>(
 		[](UUAFLayerStack* LayerStack)
 			{
-				Layering::FUAFLayerStackAnimNodeDesc LayerStackAnimNodeDesc;
+				Layering::FUAFLayerStackNodeDesc LayerStackAnimNodeDesc;
 				LayerStackAnimNodeDesc.LayerStack = LayerStack;
 				return LayerStackAnimNodeDesc;
 			});

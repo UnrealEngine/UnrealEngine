@@ -11,7 +11,7 @@
 
 namespace UE::UAF::Layering
 {
-	FUAFAnimNodePtr FUAFLayerStackAnimNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	FUAFAnimNodePtr FUAFLayerStackNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
 		if (!LayerStack)
 		{
@@ -19,7 +19,7 @@ namespace UE::UAF::Layering
 			return MakeAnimNode<FUAFNullPoseNode>(Context);
 		}
 
-		if (!LayerStack->GeneratedLayers.BaseNodeDesc.IsValid())
+		if (!LayerStack->AnimNodeLayerConfig.BaseNodeDesc.IsValid())
 		{
 			UE_LOGFMT(LogAnimation, Error,
 				"Layer stack [{0}] doesn't have valid AnimNode data. Check the asset to see if the used layer content is supported and Generation Mode is set to create AnimNode data.",
@@ -29,7 +29,7 @@ namespace UE::UAF::Layering
 		
 		// We copy the generated layers into the layer stack anim node to avoid accessing invalid memory e.g. if the layer stack is 
 		// recompiled while the anim node is still running 
-		return MakeAnimNode<FUAFLayerStackNode>(Context, LayerStack->GeneratedLayers);
+		return MakeAnimNode<FUAFLayerStackNode>(Context, LayerStack->AnimNodeLayerConfig);
 	}
 
 	FUAFLayerStackNode::FUAFLayerStackNode(FUAFAnimGraphUpdateContext& Context, const FUAFLayerConfig& InLayers)
@@ -40,11 +40,15 @@ namespace UE::UAF::Layering
 		
 		if (LayerConfig.BaseNodeDesc.IsValid())
 		{
-			if (const FUAFAnimNodePtr BaseChild = LayerConfig.BaseNodeDesc->CreateInstance(Context))
+			// Create base layer 
+			if (const FUAFAnimNodePtr BaseChild = LayerConfig.BaseNodeDesc.Get()->CreateInstance(Context))
 			{
 				AddChild(BaseChild);
 			}
 			
+			// Create all other layers 
+			// Anim nodes will only be instantiated if they are active here
+			// Otherwise tracking their lifetime at runtime via the LayerStateTracker will instantiate them when needed
 			LayerStateTracker.Reserve(LayerConfig.LayerNodeDescs.Num());
 			for (const TInstancedStruct<FUAFDefaultLayerNodeDesc>& LayerNodeDesc : LayerConfig.LayerNodeDescs)
 			{
@@ -68,13 +72,13 @@ namespace UE::UAF::Layering
 			
 			ensure(LayerStateTracker.Num() == LayerConfig.LayerNodeDescs.Num());
 		}
-		
+
 		if (!HasChildren())
 		{
 			SetPostAnimOp(FUAFNullAnimOp::Get());
 		}
 	}
-	
+
 	void FUAFLayerStackNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		FUAFAnimNode::PreUpdate(Context);
@@ -128,7 +132,28 @@ namespace UE::UAF::Layering
 		Collector.AddPropertyReferencesWithStructARO(FUAFLayerConfig::StaticStruct(), &That->LayerConfig);
 	}
 
-#if UAF_TRACE_ENABLED	
+#if DO_CHECK
+	uint32 FUAFLayerStackNode::ValidateAnimOps(uint32 NumAnimOpInputs)
+	{
+		const bool bHasBase = GetNumChildren() > 0 && GetChildAt(0).IsValid();
+
+		if (!bHasBase)
+		{
+			// No base: layer stack acts as a leaf with a (0 in, 1 out) with a FUAFNullAnimOp
+			// Can reuse the base validation in this case
+			return FUAFAnimNode::ValidateAnimOps(NumAnimOpInputs);
+		}
+
+		// If a base exists, no matter the amount of layers, the layer stack node should output exactly one output [Base (0 in, 1 out), Each Layer (2 in, 1 out)]
+		// In this case, the layer stack itself does not produce a animOp at all, so we have to implement our own validation instead of relying on base
+		ensureMsgf(GetPreAnimOp() == nullptr, TEXT("FUAFLayerStackNode does not use a PreAnimOp."));
+		ensureMsgf(GetPostAnimOp() == nullptr, TEXT("FUAFLayerStackNode with a Base layer must not declare a PostAnimOp; the layer chain produces the final output."));
+
+		return NumAnimOpInputs;
+	}
+#endif
+
+#if UAF_TRACE_ENABLED
 	FString FUAFLayerStackNode::GetDebugName() const
 	{
 		return TEXT("Layer Stack");
@@ -136,7 +161,7 @@ namespace UE::UAF::Layering
 
 	UStruct* FUAFLayerStackNode::GetDebugStruct() const
 	{
-		return FUAFLayerStackAnimNodeDesc::StaticStruct();
+		return FUAFLayerStackNodeDesc::StaticStruct();
 	}
 #endif
 	
