@@ -140,7 +140,7 @@ public:
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) = 0;
 
-	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers, bool bSilentErrors = false) = 0;
+	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TSharedPtr<TMap<FString, FSharedBuffer>> OutFileBuffers, bool bSilentErrors = false) = 0;
 	virtual const TArray<TSharedPtr<FUserData>>& GetRecentUsers() const = 0;
 	virtual void AddRecentUser(TSharedPtr<FUserData>& User) = 0;
 	virtual const TArray<TSharedPtr<FString>>& GetRecentGroups() const = 0;

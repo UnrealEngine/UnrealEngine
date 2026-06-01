@@ -71,6 +71,9 @@ struct FGeneralParameters
 	TArray<FString> SyncOnStartupPaths;
 
 	UPROPERTY()
+	TMap<FString, FString> PrintOnStartupPaths;
+
+	UPROPERTY()
 	FString DescriptionGenProcess;
 
 	UPROPERTY()

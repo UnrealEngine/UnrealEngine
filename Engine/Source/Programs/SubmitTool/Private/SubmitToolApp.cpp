@@ -233,6 +233,8 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		LogSubmitToolP4Debug.SetVerbosity(ELogVerbosity::Fatal);
 		LogSubmitToolDebug.SetVerbosity(ELogVerbosity::Fatal);
 		LogSubmitTool.SetVerbosity(ELogVerbosity::Fatal);
+		LogValidators.SetVerbosity(ELogVerbosity::Fatal);
+		LogValidatorsResult.SetVerbosity(ELogVerbosity::Fatal);
 	}
 #endif // !UE_BUILD_SHIPPING
 
@@ -309,10 +311,6 @@ int RunSubmitTool(const TCHAR* CommandLine)
 			USubmitToolRPCLibrary* RPCLibrary = NewObject<USubmitToolRPCLibrary>();
 			RPCLibrary->SetModelInterface(ModelInterface.Get());
 			RPCLibrary->RegisterLibraryRPCs();
-
-			LogSubmitToolP4Debug.SetVerbosity(ELogVerbosity::All);
-			LogSubmitToolDebug.SetVerbosity(ELogVerbosity::All);
-			LogSubmitTool.SetVerbosity(ELogVerbosity::All);
 		}
 #endif
 
@@ -358,11 +356,20 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 		TSharedPtr<ISTSourceControlService> SourceControlService = MakeShared<FSubmitToolPerforce>();
 		FSubmitToolParametersBuilder ParametersBuilder;
 		FGeneralParameters GeneralParameters = ParametersBuilder.ReadGeneralParametersFromLocalConfig();
+
+		TSharedPtr<TMap<FString, FSharedBuffer>> PrintedFiles = MakeShared<TMap<FString, FSharedBuffer>>();
+		UE::Tasks::TTask<bool> PrintTask;
+		if (GeneralParameters.PrintOnStartupPaths.Num() > 0)
+		{
+			TArray<FString> DepotPaths;
+			GeneralParameters.PrintOnStartupPaths.GetKeys(DepotPaths);
+
+			PrintTask = SourceControlService->DownloadFiles(MoveTemp(DepotPaths), PrintedFiles, true);
+		}
+
 		if(GeneralParameters.SyncOnStartupPaths.Num() > 0)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::SyncOnStartupFiles);
-			const FString Root = FConfiguration::Substitute(TEXT("$(root)"));
-
 			TArray<FString> Files;
 			Files.Reserve(GeneralParameters.SyncOnStartupPaths.Num());
 			for (const FString& Path : GeneralParameters.SyncOnStartupPaths)
@@ -373,6 +380,25 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 			FSCCommandConfig AdditionalConfig;
 			AdditionalConfig.bSilentErrors = true;
 			SourceControlService->RunSyncCommand(TEXT("sync"), MoveTemp(Files), AdditionalConfig);
+		}
+
+		if (PrintTask.IsValid())
+		{
+			PrintTask.Wait(FTimespan::FromSeconds(5));
+			if (PrintTask.IsCompleted())
+			{
+				for (const TPair<FString, FSharedBuffer>& PrintedFile : *PrintedFiles)
+				{
+					if (GeneralParameters.PrintOnStartupPaths.Contains(PrintedFile.Key))
+					{
+						FString LocalPath = FConfiguration::Substitute(GeneralParameters.PrintOnStartupPaths[PrintedFile.Key]);
+						if (TUniquePtr<FArchive> File{ IFileManager::Get().CreateFileWriter(*LocalPath, FILEWRITE_EvenIfReadOnly) })
+						{
+							File->Serialize(const_cast<void*>(PrintedFile.Value.GetData()), PrintedFile.Value.GetSize());
+						}
+					}
+				}
+			}
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeModelInterface);

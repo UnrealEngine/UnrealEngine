@@ -24,6 +24,10 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 	ConfigHierarchy.Add({ TEXT("PlatformVersionDevOverride"), TEXT("{PROJECT}/Config/{PLATFORM}/{PLATFORM}{TYPE}DevOverride.ini") });
 #endif
 
+	IFileManager::Get().DeleteDirectory(*FConfiguration::SubstituteAndNormalizeDirectory(TEXT("$(SubmitToolConfigDir)/Dynamic")), false, true);
+	ConfigHierarchy.Add({ TEXT("SubmitToolDynamic"), TEXT("{PROJECT}/Config/Dynamic/{TYPE}.ini") });
+	ConfigHierarchy.Add({ TEXT("PlatformDynamic"), TEXT("{PROJECT}/Config/Dynamic/{PLATFORM}{TYPE}.ini") });
+
 	FString RootDir;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
 	FPaths::NormalizeDirectoryName(RootDir);

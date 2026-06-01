@@ -720,18 +720,21 @@ const FString FSubmitToolPerforce::GetRecentGroupsFilepath() const
 	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_groups.dat"));
 }
 
-UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers, bool bSilentErrors)
+UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& FilePaths, TSharedPtr<TMap<FString, FSharedBuffer>> OutFileBuffers, bool bSilentErrors)
 {
 	FilePaths.Insert(TEXT("-q"), 0);
 	TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(TEXT("print"), MoveTemp(FilePaths));
 	Command->Config.bCollectData = true;
 	Command->Config.bSilentErrors = bSilentErrors;
 	Command->Config.bCanCancel = false;
-	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, &OutFileBuffers]
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, OutFileBuffers]
 	{
 		if (RunCommandInternal(*Command) || Command->Data.Num() != 0)
 		{
-			OutFileBuffers = MoveTemp(Command->Data);
+			if (OutFileBuffers != nullptr)
+			{
+				*OutFileBuffers = MoveTemp(Command->Data);
+			}
 			return true;
 		}
 		return false;

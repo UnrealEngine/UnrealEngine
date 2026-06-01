@@ -62,7 +62,7 @@ private:
 	void GetAdditionalHardlockedPaths();
 	FString GetFilePath(const FString& InConfigId);
 
-	TMap<FString, FSharedBuffer> DownloadedFiles;
+	TSharedPtr<TMap<FString, FSharedBuffer>> DownloadedFiles;
 	UE::Tasks::TTask<bool> DownloadTask;
 	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const FP4LockdownParameters& Parameters;

@@ -1209,12 +1209,12 @@ bool FModelInterface::Tick(float InDeltaTime)
 
 void FModelInterface::ChangeState(ESubmitToolAppState newState, bool bForce)
 {
-	ensure(IsInGameThread());
 	if (!IsInGameThread())
 	{
 		AsyncTask(ENamedThreads::GameThread, [newState, bForce] { ChangeState(newState,bForce); });
 		return;
 	}
+	ensure(IsInGameThread());
 
 	const ESubmitToolAppState CurrentState = SubmitToolState;
 	if (bForce)

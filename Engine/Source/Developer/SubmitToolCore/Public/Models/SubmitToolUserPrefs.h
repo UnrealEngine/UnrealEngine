@@ -34,7 +34,7 @@ struct FSubmitToolUserPrefs
 	bool bAutoUpdatePreflight = false;
 	
 	UPROPERTY()
-	bool bAutoCreateShelf = false;
+	bool bAutoShelfCreate = true;
 	
 	UPROPERTY()
 	bool bAutoStompShelf = false;

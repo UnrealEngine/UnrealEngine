@@ -995,7 +995,7 @@ void FChangelistService::EnsureShelfIsCurrent()
 	else
 	{
 		EDialogFactoryResult DialogResult = EDialogFactoryResult::Confirm;
-		if (!FSubmitToolUserPrefs::Get()->bAutoCreateShelf)
+		if (!FSubmitToolUserPrefs::Get()->bAutoShelfCreate)
 		{
 			const FText TextTitle = FText::FromString(TEXT("Create Shelf"));
 			const FText TextDescription = FText::FromString(TEXT("Submit tool needs a shelf. Do you want to create your shelf?"));
@@ -1004,7 +1004,7 @@ void FChangelistService::EnsureShelfIsCurrent()
 				TextTitle,
 				TextDescription,
 				TArray<FString>{ TEXT("Create shelf"), TEXT("Cancel")},
-				FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoCreateShelf, FText::FromString(TEXT("Always create a shelf when it's empty, don't ask again"))));
+				FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoShelfCreate, FText::FromString(TEXT("Always create a shelf when it's empty, don't ask again"))));
 		}
 
 		if (DialogResult == EDialogFactoryResult::Confirm)
