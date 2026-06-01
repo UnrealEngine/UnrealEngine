@@ -321,9 +321,6 @@ public:
 			Archive << NewRot;
 			Archive << GravityDirection;
 			Archive << NewMovementBasePhysicsObjectOwner;
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			NewBase = Cast<UPrimitiveComponent>(NewMovementBasePhysicsObjectOwner.Get());
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Archive << NewBaseBoneName;
 			Archive.SerializeBits(&bAckGoodMove, 1);
 			Archive.SerializeBits(&bBaseRelativePosition, 1);
