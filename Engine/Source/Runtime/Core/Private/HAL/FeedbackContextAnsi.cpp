@@ -10,9 +10,7 @@ void FFeedbackContextAnsi::LocalPrint(const TCHAR* Str)
 	// If target opted out of engine writes to stdout/stderr, only call FPlatformMisc::LocalPrint and allow 
 	// the implementation to have a body if it doesn't write to stdout/stderr
 	FPlatformMisc::LocalPrint(Str);
-	return;
-#endif
-
+#else
 #if PLATFORM_APPLE || PLATFORM_UNIX
 	printf("%s", (const char*)StringCast<UTF8CHAR>(Str).Get());
 #elif PLATFORM_MICROSOFT
@@ -22,6 +20,7 @@ void FFeedbackContextAnsi::LocalPrint(const TCHAR* Str)
 	// do the right thing. For instance, LocalPrint is OutputDebugString on Windows, which messes up a lot of stuff
 	FPlatformMisc::LocalPrint(Str);
 #endif
+#endif // !UE_ALLOW_ENGINE_STDIO_OUTPUT
 	fflush(stdout);
 }
 
