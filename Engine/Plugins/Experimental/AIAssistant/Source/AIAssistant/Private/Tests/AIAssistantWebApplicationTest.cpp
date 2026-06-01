@@ -1583,7 +1583,7 @@ namespace UE::AIAssistant
 		// Must be called after EnsureInitialized() so that the handler is registered.
 		void FireConversationUpdateEvent(
 			const FString& ConversationId,
-			EConversationUpdateType UpdateType)
+			EAIAssistantConversationUpdateType UpdateType)
 		{
 			FireConversationUpdateEventRaw(ConversationId, *LexToString(UpdateType));
 		}
@@ -1651,7 +1651,7 @@ namespace UE::AIAssistant
 			It(TEXT("should mark the conversation as cancelled"), [this]
 			{
 				FString ConversationId = TEXT("conv-123");
-				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::Stopped);
+				FireConversationUpdateEvent(ConversationId, EAIAssistantConversationUpdateType::Stopped);
 				if (!WebApplication) return;
 				(void)TestTrue(
 					TEXT("ConversationCancelled"),
@@ -1662,7 +1662,8 @@ namespace UE::AIAssistant
 			{
 				if (!WebApi) return;
 				WebApi->ExecutedAsyncFunctions.Empty();
-				FireConversationUpdateEvent(FString(TEXT("conv-123")), EConversationUpdateType::Stopped);
+				FireConversationUpdateEvent(
+					FString(TEXT("conv-123")), EAIAssistantConversationUpdateType::Stopped);
 				(void)TestEqual(
 					TEXT("GetConversationNotCalled"),
 					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("getConversation")).Num(),
@@ -1677,7 +1678,8 @@ namespace UE::AIAssistant
 				if (!WebApi) return;
 				WebApi->ExecutedAsyncFunctions.Empty();
 				FString ConversationId = TEXT("conv-456");
-				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::MessagesUpdated);
+				FireConversationUpdateEvent(
+					ConversationId, EAIAssistantConversationUpdateType::MessagesUpdated);
 				(void)TestEqual(
 					TEXT("GetConversationCalled"),
 					WebApi->FindExecutedAsyncFunctions(
@@ -1689,7 +1691,8 @@ namespace UE::AIAssistant
 			{
 				if (!WebApplication || !WebApi) return;
 				FString ConversationId = TEXT("conv-456");
-				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::MessagesUpdated);
+				FireConversationUpdateEvent(
+					ConversationId, EAIAssistantConversationUpdateType::MessagesUpdated);
 				(void)TestFalse(
 					TEXT("ConversationNotCancelled"),
 					WebApplication->IsConversationCancelled(ConversationId));
@@ -1702,7 +1705,7 @@ namespace UE::AIAssistant
 				FString ConversationId = TEXT("conv-456");
 
 				// Simulate a prior stop-generation for this conversation.
-				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::Stopped);
+				FireConversationUpdateEvent(ConversationId, EAIAssistantConversationUpdateType::Stopped);
 				if (!TestTrue(TEXT("CancelledBeforeUpdate"),
 					WebApplication->IsConversationCancelled(ConversationId)))
 				{
@@ -1711,7 +1714,8 @@ namespace UE::AIAssistant
 
 				// Now a new messagesUpdated event arrives (new generation round).
 				WebApi->ExecutedAsyncFunctions.Empty();
-				FireConversationUpdateEvent(ConversationId, EConversationUpdateType::MessagesUpdated);
+				FireConversationUpdateEvent(
+					ConversationId, EAIAssistantConversationUpdateType::MessagesUpdated);
 
 				// Complete the getConversation call with an empty conversation.
 				FConversationId Id;
@@ -1768,14 +1772,14 @@ namespace UE::AIAssistant
 						CapturedEvent = Event;
 					});
 				FireConversationUpdateEvent(
-					TEXT("conv-complete"), EConversationUpdateType::Complete);
+					TEXT("conv-complete"), EAIAssistantConversationUpdateType::Complete);
 				(void)TestEqual(TEXT("FireCount"), FireCount, 1);
 				(void)TestEqual(
 					TEXT("CapturedId"), CapturedEvent.ConversationId.Id,
 					FString(TEXT("conv-complete")));
 				(void)TestTrue(
 					TEXT("CapturedType"),
-					CapturedEvent.UpdateType == EConversationUpdateType::Complete);
+					CapturedEvent.UpdateType == EAIAssistantConversationUpdateType::Complete);
 				WebApplication->OnConversationUpdated.Remove(Handle);
 			});
 
@@ -1784,7 +1788,7 @@ namespace UE::AIAssistant
 				if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid())) return;
 				WebApi->ExecutedAsyncFunctions.Empty();
 				FireConversationUpdateEvent(
-					TEXT("conv-complete"), EConversationUpdateType::Complete);
+					TEXT("conv-complete"), EAIAssistantConversationUpdateType::Complete);
 				(void)TestEqual(
 					TEXT("GetConversationNotCalled"),
 					WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("getConversation")).Num(),
@@ -1808,11 +1812,11 @@ namespace UE::AIAssistant
 						CapturedEvent = Event;
 					});
 				FireConversationUpdateEvent(
-					TEXT("conv-other"), EConversationUpdateType::MessagesUpdated);
+					TEXT("conv-other"), EAIAssistantConversationUpdateType::MessagesUpdated);
 				(void)TestEqual(TEXT("FireCount"), FireCount, 1);
 				(void)TestTrue(
 					TEXT("CapturedType"),
-					CapturedEvent.UpdateType == EConversationUpdateType::MessagesUpdated);
+					CapturedEvent.UpdateType == EAIAssistantConversationUpdateType::MessagesUpdated);
 				WebApplication->OnConversationUpdated.Remove(Handle);
 			});
 		});

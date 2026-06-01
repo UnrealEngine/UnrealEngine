@@ -666,12 +666,12 @@ namespace UE::AIAssistant
 
 							switch (Event.UpdateType)
 							{
-							case EConversationUpdateType::Stopped:
+							case EAIAssistantConversationUpdateType::Stopped:
 							{
 								This->OnStopGenerating(Event.ConversationId);
 								break;
 							}
-							case EConversationUpdateType::MessagesUpdated:
+							case EAIAssistantConversationUpdateType::MessagesUpdated:
 							{
 								This->OnConversationUpdate(Event.ConversationId).Next(
 									[WeakThis](const auto& Result) {
@@ -691,14 +691,14 @@ namespace UE::AIAssistant
 									});
 								break;
 							}
-							case EConversationUpdateType::Complete:
-							case EConversationUpdateType::Started:
+							case EAIAssistantConversationUpdateType::Complete:
+							case EAIAssistantConversationUpdateType::Started:
 							{
 								// These event types have no internal-side effects beyond the
 								// OnConversationUpdated broadcast above.
 								break;
 							}
-							case EConversationUpdateType::Unknown:
+							case EAIAssistantConversationUpdateType::Unknown:
 							{
 								// Unknown types are expected when a newer frontend sends event
 								// types this build doesn't know about. This is not an error.

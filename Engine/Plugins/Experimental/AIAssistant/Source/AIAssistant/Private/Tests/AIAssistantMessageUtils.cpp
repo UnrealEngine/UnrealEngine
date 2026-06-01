@@ -127,12 +127,12 @@ namespace UE::AIAssistant
 	FString MakeConversationUpdateEventJson(const TCHAR* ConversationId)
 	{
 		return MakeConversationUpdateEventJson(
-			ConversationId, EConversationUpdateType::MessagesUpdated);
+			ConversationId, EAIAssistantConversationUpdateType::MessagesUpdated);
 	}
 
 	FString MakeConversationUpdateEventJson(
 		const TCHAR* ConversationId,
-		EConversationUpdateType UpdateType)
+		EAIAssistantConversationUpdateType UpdateType)
 	{
 		return MakeConversationUpdateEventJson(ConversationId, *LexToString(UpdateType));
 	}

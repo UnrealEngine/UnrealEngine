@@ -8,10 +8,25 @@
 #include "Misc/Variant.h"
 #include "Serialization/JsonSerializable.h"
 #include "Serialization/JsonSerializerMacros.h"
+#include "UObject/ObjectMacros.h"
 
 #include "AIAssistantConversationId.h"
 #include "AIAssistantEnum.h"
 #include "AIAssistantJsonVariantSerializer.h"
+
+#include "AIAssistantTypes.generated.h"
+
+
+// Type of update delivered by OnConversationUpdate callbacks.
+UENUM(BlueprintType)
+enum class EAIAssistantConversationUpdateType : uint8
+{
+	Unknown,         // Default; update types not recognized by this build.
+	MessagesUpdated, // New messages are available for the conversation.
+	Stopped,         // The user requested that generation be stopped.
+	Complete,        // Generation has finished on the frontend.
+	Started,         // Generation started on the frontend.
+};
 
 namespace UE::AIAssistant
 {
@@ -47,24 +62,15 @@ namespace UE::AIAssistant
 
 	UE_ENUM_METADATA_DECLARE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
 
-	// Type of update delivered by OnConversationUpdate callbacks.
-	enum class EConversationUpdateType
-	{
-		Unknown,         // Default; used for update types not recognized by this build.
-		MessagesUpdated, // New messages are available for the conversation.
-		Stopped,         // The user requested that generation be stopped.
-		Complete,        // Generation has finished on the frontend.
-		Started,         // Generation started on the frontend.
-	};
-
 	#define UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM(X) \
-		X(EConversationUpdateType::Unknown, "unknown"), \
-		X(EConversationUpdateType::MessagesUpdated, "messagesUpdated"), \
-		X(EConversationUpdateType::Stopped, "stopped"), \
-		X(EConversationUpdateType::Complete, "complete"), \
-		X(EConversationUpdateType::Started, "started")
+		X(EAIAssistantConversationUpdateType::Unknown, "unknown"), \
+		X(EAIAssistantConversationUpdateType::MessagesUpdated, "messagesUpdated"), \
+		X(EAIAssistantConversationUpdateType::Stopped, "stopped"), \
+		X(EAIAssistantConversationUpdateType::Complete, "complete"), \
+		X(EAIAssistantConversationUpdateType::Started, "started")
 
-	UE_ENUM_METADATA_DECLARE(EConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
+	UE_ENUM_METADATA_DECLARE(
+		EAIAssistantConversationUpdateType, UE_AI_ASSISTANT_CONVERSATION_UPDATE_TYPE_ENUM);
 
 	// Text message content.
 	struct FTextMessageContent : public FJsonSerializable
@@ -337,7 +343,7 @@ namespace UE::AIAssistant
 		// Unique ID of the conversation that was updated.
 		FConversationId ConversationId;
 		// Type of update. Unknown is used for types not recognized by this build.
-		EConversationUpdateType UpdateType = EConversationUpdateType::Unknown;
+		EAIAssistantConversationUpdateType UpdateType = EAIAssistantConversationUpdateType::Unknown;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("conversationId", ConversationId);

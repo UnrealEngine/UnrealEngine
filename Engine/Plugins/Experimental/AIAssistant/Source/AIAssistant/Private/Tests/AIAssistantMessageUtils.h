@@ -43,7 +43,7 @@ namespace UE::AIAssistant
 	FString MakeConversationUpdateEventJson(const TCHAR* ConversationId);
 	FString MakeConversationUpdateEventJson(
 		const TCHAR* ConversationId,
-		EConversationUpdateType UpdateType);
+		EAIAssistantConversationUpdateType UpdateType);
 
 	FString MakeConversationUpdateEventJson(
 		const TCHAR* ConversationId,
