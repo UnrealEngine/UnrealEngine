@@ -959,3 +959,85 @@ void TestGPUSort(EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel)
 			TestGPUSort_RenderThread(RHICmdList, TestToRun, FeatureLevel);
 		});
 }
+
+/*------------------------------------------------------------------------------
+	Automation tests.
+------------------------------------------------------------------------------*/
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+
+// Mimics RunOnRenderThreadSynchronous helper within RHITests plug-in
+static bool RunGPUSortTestSynchronous(EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel)
+{
+	bool bResult = false;
+	ENQUEUE_RENDER_COMMAND(FGPUSortAutomationTestCommand)(
+		[&bResult, TestToRun, FeatureLevel](FRHICommandListImmediate& RHICmdList)
+		{
+			bResult = TestGPUSort_RenderThread(RHICmdList, TestToRun, FeatureLevel);
+		});
+	FlushRenderingCommands();
+	return bResult;
+}
+
+static bool IsGPUSortSupported(FAutomationTestBase& Test)
+{
+	if (GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5)
+	{
+		Test.AddInfo(TEXT("GPU Sort not supported on platform, requires SM5+."));
+		return false;
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGPUSortSmallTest,
+	"Project.Functional Tests.Tests.Rendering.GPUSort.Small",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI
+)
+bool FGPUSortSmallTest::RunTest(const FString& Parameters)
+{
+	if (!IsGPUSortSupported(*this))
+	{
+		return true;
+	}
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_SMALL, GMaxRHIFeatureLevel);
+	TestTrue(TEXT("GPU radix sort (small) matches CPU reference"), bSucceeded);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGPUSortLargeTest,
+	"Project.Functional Tests.Tests.Rendering.GPUSort.Large",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI
+)
+bool FGPUSortLargeTest::RunTest(const FString& Parameters)
+{
+	if (!IsGPUSortSupported(*this))
+	{
+		return true;
+	}
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_LARGE, GMaxRHIFeatureLevel);
+	TestTrue(TEXT("GPU radix sort (large) matches CPU reference"), bSucceeded);
+	return true;
+}
+
+// Uses EAutomationTestFlags::StressFilter to exclude from quick validation tests
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGPUSortExhaustiveTest,
+	"Project.Functional Tests.Tests.Rendering.GPUSort.Exhaustive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::StressFilter | EAutomationTestFlags::NonNullRHI
+)
+bool FGPUSortExhaustiveTest::RunTest(const FString& Parameters)
+{
+	if (!IsGPUSortSupported(*this))
+	{
+		return true;
+	}
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_EXHAUSTIVE, GMaxRHIFeatureLevel);
+	TestTrue(TEXT("GPU radix sort (exhaustive size sweep) matches CPU reference"), bSucceeded);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
