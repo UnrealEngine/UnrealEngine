@@ -1310,18 +1310,31 @@ void FTedsOutlinerImpl::RecompileQueries()
 	
 		AdditionalAddObserverQueryDescription.Callback.Function = [this](const FQueryDescription&, const IQueryContext& Context)
 			{
-				FRowHandleArray Rows(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
-			
+				AdditionalObserverPendingAddRows.Append(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
+
+				if (bAdditionalObserverPendingAddRows)
+				{
+					return;
+				}
+				bAdditionalObserverPendingAddRows = true;
+
 				// Weak ptr in case the Teds Outliner is destroyed before the next tick
 				TWeakPtr<FTedsOutlinerImpl> WeakThis = AsWeak();
 			
 				// We need to defer the add by one frame so the query stack has a chance to update, otherwise the row won't be in the query stack results
 				// and will get treated as not passing the filters and not get added
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, Rows](float)
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
 				{
 					if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl = WeakThis.Pin())
 					{
-						TedsOutlinerImpl->OnMonitoredRowsAdded(Rows.GetRows());
+						FRowHandleArray DeferredAddRows = MoveTemp(TedsOutlinerImpl->AdditionalObserverPendingAddRows);
+						TedsOutlinerImpl->bAdditionalObserverPendingAddRows = false;
+						if (!DeferredAddRows.IsEmpty())
+						{
+							DeferredAddRows.Sort();
+							DeferredAddRows.MakeUnique();
+							TedsOutlinerImpl->OnMonitoredRowsAdded(DeferredAddRows.GetRows());
+						}
 					}
 					return false;
 				}));

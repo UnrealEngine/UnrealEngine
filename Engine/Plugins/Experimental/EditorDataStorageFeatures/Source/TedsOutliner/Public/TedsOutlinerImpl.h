@@ -445,6 +445,10 @@ protected:
 	DataStorage::QueryHandle AdditionalAddObserverQuery = DataStorage::InvalidQueryHandle;
 	DataStorage::QueryHandle AdditionalRemoveObserverQuery = DataStorage::InvalidQueryHandle;
 
+	// Pending rows from the additional add observers, combined so that one ticker drains them per frame
+	DataStorage::FRowHandleArray AdditionalObserverPendingAddRows;
+	bool bAdditionalObserverPendingAddRows = false;
+
 	// Handle to keep track of the lifetime of the OnChanged delegate handler for the SelectionSet
 	// This handler is responsible for setting bSelectionDirty
 	FDelegateHandle SelectionSetChangedDelegateHandle;
