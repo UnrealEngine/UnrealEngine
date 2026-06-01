@@ -749,6 +749,9 @@ void FNiagaraVariableAttributeBinding::Dump() const
 
 void FNiagaraVariableAttributeBinding::ResetToDefault(const FNiagaraVariableAttributeBinding& InOther, const FVersionedNiagaraEmitterBase& InEmitter, ENiagaraRendererSourceDataMode InSourceMode)
 {
+	// Make sure to set the type as we have had instances where the type has got set incorrectly.  This will make sure to restore it.
+	ParamMapVariable.SetType(InOther.GetType());
+
 	if (InOther.BindingSourceMode == ImplicitFromSource || InOther.BindingSourceMode == ENiagaraBindingSource::ExplicitEmitter || InOther.BindingSourceMode == ENiagaraBindingSource::ExplicitParticles)
 	{
 		// The default may have been set with a different source mode, so we can't copy values over directly. Instead, we need to copy the implicit values over.
