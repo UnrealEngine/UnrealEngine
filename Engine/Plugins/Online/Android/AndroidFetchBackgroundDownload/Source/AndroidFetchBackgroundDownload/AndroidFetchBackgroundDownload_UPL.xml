@@ -58,11 +58,10 @@
 		</insert>
 	</proguardAdditions>
 	
-	<!-- optional files or directories to copy or delete from Intermediate/Android/APK before ndk-build -->
-	<prebuildCopies>
-		<log text="Copying AndroidFetchBackgroundDownload files to staging"/>
-		<copyDir src="$S(PluginDir)/Java" dst="$S(BuildDir)/src/com/epicgames/unreal" />
-	</prebuildCopies>
+	<!-- Add this plugin's Java sources to android.sourceSets.main.java.srcDirs. -->
+	<additionalJavaSrcDirs>
+		<insertValueLine value="$S(AbsPluginDir)/Java/src"/>
+	</additionalJavaSrcDirs>
 
 	<!-- set build version to BranchName-Changelist, see C++ equivalent in AndroidPlatformBackgroundHttpRequest.cpp-->
 	<gameActivityClassAdditions>

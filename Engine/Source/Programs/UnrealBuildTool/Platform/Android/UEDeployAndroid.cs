@@ -4411,6 +4411,24 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			// Add any UPL app buildGradleAdditions
 			GradleBuildAdditionsContent.Append(UPL.ProcessPluginNode(NDKArch, "buildGradleAdditions", BuildGradleAdditionsDefault));
 
+			// Append UPL additionalJavaSrcDirs as android.sourceSets.main.java.srcDirs entries.
+			{
+				string AdditionalJavaSrcDirs = UPL.ProcessPluginNode(NDKArch, "additionalJavaSrcDirs", "");
+				List<string> JavaSrcDirPaths = AdditionalJavaSrcDirs.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(Line => Line.Trim()).Where(Trimmed => Trimmed.Length > 0).Select(Trimmed => Trimmed.Replace("\\", "/", StringComparison.Ordinal)).ToList();
+				if (JavaSrcDirPaths.Count > 0)
+				{
+					GradleBuildAdditionsContent.AppendLine();
+					GradleBuildAdditionsContent.AppendLine("android {");
+					GradleBuildAdditionsContent.AppendLine("\tsourceSets.main.java {");
+					foreach (string JavaSrcDir in JavaSrcDirPaths)
+					{
+						GradleBuildAdditionsContent.AppendLine($"\t\tsrcDir '{JavaSrcDir}'");
+					}
+					GradleBuildAdditionsContent.AppendLine("\t}");
+					GradleBuildAdditionsContent.AppendLine("}");
+				}
+			}
+
 			string GradleBuildAdditionsFilename = Path.Combine(UnrealBuildGradleAppPath, "buildAdditions.gradle");
 			File.WriteAllText(GradleBuildAdditionsFilename, GradleBuildAdditionsContent.ToString());
 

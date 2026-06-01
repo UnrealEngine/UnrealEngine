@@ -91,14 +91,14 @@
 		</insert>
 	</proguardAdditions>
 
-	<!-- optional files or directories to copy to Intermediate/Android/APK -->
-	<resourceCopies>
+	<!-- Add this plugin's Java sources to android.sourceSets.main.java.srcDirs. -->
+	<additionalJavaSrcDirs>
 		<if condition="bSupported">
 			<true>
-				<copyDir src="$S(PluginDir)/Java" dst="$S(BuildDir)" />
+				<insertValueLine value="$S(AbsPluginDir)/Java/src"/>
 			</true>
 		</if>
-	</resourceCopies>
+	</additionalJavaSrcDirs>
 	
 	<!-- optional additions to the GameActivity imports in GameActivity.java -->
 	<gameActivityImportAdditions>

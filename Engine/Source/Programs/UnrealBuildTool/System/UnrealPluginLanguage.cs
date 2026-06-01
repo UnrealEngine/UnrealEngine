@@ -262,6 +262,7 @@ namespace UnrealBuildTool
 	 *	<insert> body </insert>
 	 *	<insertNewline/>
 	 *	<insertValue value=""/>
+	 *	<insertValueLine value=""/>
 	 *	<loadLibrary name="" failmsg=""/>
 	 *	
 	 * The first one will insert either text or nodes into the returned section
@@ -380,6 +381,10 @@ namespace UnrealBuildTool
 	 * 	<!-- optional properties to add to gradle.properties -->
 	 * 	<gradleProperties> </gradleProperties>
 	 *
+	 * 	<!-- optional absolute paths to add to android.sourceSets.main.java.srcDirs in app/build.gradle.
+	 *	     Contribute one path per <insertValueLine>, typically using $S(AbsPluginDir). -->
+	 * 	<additionalJavaSrcDirs> </additionalJavaSrcDirs>
+	 *
  	 * 	<!-- optional parameters to add to Gradle commandline (prefix with a space or will run into previous parameter(s)) -->
 	 * 	<gradleParameters> </gradleParameters>
 	 *
@@ -459,6 +464,7 @@ namespace UnrealBuildTool
 	 * <log text=""/>
 	 * <insert> </insert>
 	 * <insertValue value=""/>
+	 * <insertValueLine value=""/>
 	 * <replace find="" with=""/>
 	 * <copyFile src="" dst=""/>
 	 * <copyDir src="" dst=""/>
@@ -1780,6 +1786,16 @@ namespace UnrealBuildTool
 							if (Value != null)
 							{
 								GlobalContext.StringVariables["Output"] += Value;
+							}
+						}
+						break;
+
+					case "insertValueLine":
+						{
+							string? Value = GetAttribute(CurrentContext, Node, "value");
+							if (Value != null)
+							{
+								GlobalContext.StringVariables["Output"] += Value + "\n";
 							}
 						}
 						break;
