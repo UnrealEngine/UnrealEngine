@@ -53,6 +53,14 @@ float OpacityScale;
 // Output
 RWStructuredBuffer<FShadedGaussianSplatData> RWShadedGaussianSplatBuffer;
 
+#ifndef GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
+#define GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE 0
+#endif
+
+#if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
+RWBuffer<uint> RWSplatCount;
+#endif
+
 FGaussianSplatData UnpackFloatBufferData(int BufferIndex)
 {
 	FGaussianSplatData SplatData;
@@ -244,7 +252,8 @@ void MainCS(
 	FGaussianSplatData SplatData = UnpackGaussianSplatData(DispatchThreadId);
 	SplatData.Scale *= PointScaleFactor;
 	SplatData.Position = mul(float4(SplatData.Position, 1.0f), LocalToWorld).xyz;
-	if (ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw))
+	const bool bVisible = ProjectGaussianSplat(SplatData, ShadedSplatData.Position, ShadedSplatData.Axes.xy, ShadedSplatData.Axes.zw);
+	if (bVisible)
 	{
 		// Project color
 		float3 WorldCameraDir = GetCameraVectorFromWorldPosition(SplatData.Position);
@@ -252,5 +261,22 @@ void MainCS(
 		ShadedSplatData.Color = float4(CalculateColor(DispatchThreadId, LocalCameraDir), saturate(SplatData.Opacity * OpacityScale));
 	}
 
+#if GAUSSIAN_SPLAT_GPU_DRIVEN_PIPELINE
+	const uint SplatIndex = WavePrefixCountBits(bVisible);
+	const uint SplatCount = WaveActiveCountBits(bVisible);
+
+	uint Offset = 0;
+	if (WaveIsFirstLane() && SplatCount > 0)
+	{
+		InterlockedAdd(RWSplatCount[0], SplatCount, Offset);
+	}
+	Offset = WaveReadLaneFirst(Offset);
+
+	if (bVisible)
+	{
+		RWShadedGaussianSplatBuffer[Offset + SplatIndex] = ShadedSplatData;
+	}
+#else
 	RWShadedGaussianSplatBuffer[DispatchThreadId] = ShadedSplatData;
+#endif
 }
