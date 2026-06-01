@@ -326,23 +326,18 @@ void FAndroidInputInterface::SetMessageHandler( const TSharedRef< FGenericApplic
 {
 	MessageHandler = InMessageHandler;
 
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		(*DeviceIt)->SetMessageHandler(InMessageHandler);
-	}
-}
-
-void FAndroidInputInterface::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice)
-{
-	if (InputDevice.IsValid())
-	{
-		ExternalInputDevices.Add(InputDevice);
+		App->ForEachInputDevice([&InMessageHandler](const TSharedPtr<IInputDevice>& Device)
+		{
+			Device->SetMessageHandler(InMessageHandler);
+		});
 	}
 }
 
 TArray<TSharedPtr<IInputDevice>> FAndroidInputInterface::GetAllInputDevices() const
 {
-	return ExternalInputDevices;
+	return OwningApplication ? OwningApplication->GetExternalInputDevices() : TArray<TSharedPtr<IInputDevice>>();
 }
 
 void FAndroidInputInterface::MapControllerToPlayer(const FString& ControllerDescriptor, EInputDeviceConnectionState State)
@@ -394,38 +389,50 @@ extern bool AndroidThunkCpp_GetInputDeviceInfo(int32 deviceId, FAndroidInputDevi
 
 void FAndroidInputInterface::Tick(float DeltaTime)
 {
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		(*DeviceIt)->Tick(DeltaTime);
+		App->ForEachInputDevice([DeltaTime](const TSharedPtr<IInputDevice>& Device)
+		{
+			Device->Tick(DeltaTime);
+		});
 	}
 }
 
 void FAndroidInputInterface::SetLightColor(int32 ControllerId, FColor Color)
 {
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		(*DeviceIt)->SetLightColor(ControllerId, Color);
+		App->ForEachInputDevice([ControllerId, Color](const TSharedPtr<IInputDevice>& Device)
+		{
+			Device->SetLightColor(ControllerId, Color);
+		});
 	}
 }
 
 void FAndroidInputInterface::ResetLightColor(int32 ControllerId)
 {
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		(*DeviceIt)->ResetLightColor(ControllerId);
+		App->ForEachInputDevice([ControllerId](const TSharedPtr<IInputDevice>& Device)
+		{
+			Device->ResetLightColor(ControllerId);
+		});
 	}
 }
 
 void FAndroidInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
 {
 	bool bDidFeedback = false;
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		if ((*DeviceIt)->SupportsForceFeedback(ControllerId))
+		App->ForEachInputDevice([ControllerId, ChannelType, Value, &bDidFeedback](const TSharedPtr<IInputDevice>& Device)
 		{
-			bDidFeedback = true;
-			(*DeviceIt)->SetChannelValue(ControllerId, ChannelType, Value);
-		}
+			if (Device->SupportsForceFeedback(ControllerId))
+			{
+				bDidFeedback = true;
+				Device->SetChannelValue(ControllerId, ChannelType, Value);
+			}
+		});
 	}
 
 	// If didn't already assign feedback and active controller has feedback support use it, if enabled
@@ -502,20 +509,23 @@ void FAndroidInputInterface::SetForceFeedbackChannelValue(int32 ControllerId, FF
 void FAndroidInputInterface::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
 {
 	bool bDidFeedback = false;
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		if ((*DeviceIt)->SupportsForceFeedback(ControllerId))
+		App->ForEachInputDevice([ControllerId, &Values, &bDidFeedback](const TSharedPtr<IInputDevice>& Device)
 		{
-			bDidFeedback = true;
-			(*DeviceIt)->SetChannelValues(ControllerId, Values);
-		}
+			if (Device->SupportsForceFeedback(ControllerId))
+			{
+				bDidFeedback = true;
+				Device->SetChannelValues(ControllerId, Values);
+			}
+		});
 	}
 
 	// If didn't already assign feedback and active controller has feedback support use it, if enabled
 	FAndroidInputDeviceInfo* DeviceInfo = nullptr;
 	FAndroidGamepadDeviceMapping* DeviceData = nullptr;
 	bool Succeeded = GetInputDeviceByControllerId(ControllerId, &DeviceInfo, &DeviceData);
-	if (Succeeded && !bDidFeedback && 
+	if (Succeeded && !bDidFeedback &&
 		IsControllerAssignedToGamepad(ControllerId) &&
 		GAndroidUseControllerFeedback != 0 &&
 		DeviceInfo->FeedbackMotorCount > 0)
@@ -539,13 +549,16 @@ void FAndroidInputInterface::SetForceFeedbackChannelValues(int32 ControllerId, c
 
 void FAndroidInputInterface::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values)
 {
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		IHapticDevice* HapticDevice = (*DeviceIt)->GetHapticDevice();
-		if (HapticDevice)
+		App->ForEachInputDevice([ControllerId, Hand, &Values](const TSharedPtr<IInputDevice>& Device)
 		{
-			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
-		}
+			IHapticDevice* HapticDevice = Device->GetHapticDevice();
+			if (HapticDevice)
+			{
+				HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
+			}
+		});
 	}
 }
 
@@ -565,12 +578,17 @@ bool FAndroidInputInterface::IsGamepadAttached() const
 		}
 	}
 
-	for (auto DeviceIt = ExternalInputDevices.CreateConstIterator(); DeviceIt; ++DeviceIt)
+	bool bIsAttached = false;
+	if (GenericApplication* App = OwningApplication)
 	{
-		if ((*DeviceIt)->IsGamepadAttached())
+		App->ForEachInputDevice([&bIsAttached](const TSharedPtr<IInputDevice>& Device)
 		{
-			return true;
-		}
+			bIsAttached |= Device->IsGamepadAttached();
+		});
+	}
+	if (bIsAttached)
+	{
+		return true;
 	}
 
 	//if all of this fails, do a check on the Java side to see if the gamepad is attached
@@ -1546,9 +1564,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FAndroidInputInterface::MouseDataStack.Empty();
 
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	if (GenericApplication* App = OwningApplication)
 	{
-		(*DeviceIt)->SendControllerEvents();
+		App->ForEachInputDevice([](const TSharedPtr<IInputDevice>& Device)
+		{
+			Device->SendControllerEvents();
+		});
 	}
 }
 

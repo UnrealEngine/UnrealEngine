@@ -2,9 +2,15 @@
 
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
+#include "IInputDeviceModule.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ScopeLock.h"
+#include "Templates/Function.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGenericApplication, Log, All);
 
 const FGamepadKeyNames::Type FGamepadKeyNames::Invalid(NAME_None);
 
@@ -295,7 +301,92 @@ GenericApplication::GenericApplication(const TSharedPtr< ICursor >& InCursor)
 {
 
 }
-GenericApplication::~GenericApplication() = default;
+GenericApplication::~GenericApplication()
+{
+	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
+}
+
+void GenericApplication::RegisterInputDeviceModules()
+{
+	// Registration touches the module manager and subscribes to the (non-thread-safe) OnModularFeatureRegistered
+	// multicast delegate, so it must run on the game thread. Because of that contract bHasLoadedInputPlugins is a
+	// plain bool that needs no synchronization. (Device access via ForEachInputDevice/AddExternalInputDevice is
+	// separately protected by ExternalInputDevicesLock, since the registration callback can fire from any thread.)
+	check(IsInGameThread());
+
+	if (bHasLoadedInputPlugins)
+	{
+		return;
+	}
+
+	// Lock the modular feature list so that enumerating the currently-loaded modules and subscribing to
+	// future registrations happens atomically. Without this a module registering between the two steps
+	// could be missed entirely or created twice.
+	IModularFeatures::FScopedLockModularFeatureList LockModularFeatureList;
+
+	// Create all externally-implemented input devices from already-loaded modules.
+	const TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
+	for (IInputDeviceModule* DeviceModule : PluginImplementations)
+	{
+		// CreateInputDeviceIfPreferred falls through to CreateInputDevice unless the module opts into
+		// "preferred device API" handling, so it is a safe superset for every platform.
+		AddExternalInputDevice(DeviceModule->CreateInputDeviceIfPreferred(MessageHandler));
+	}
+
+	// Modules loaded after this point are handled by this callback.
+	IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &GenericApplication::OnInputDeviceModuleRegistered);
+
+	bHasLoadedInputPlugins = true;
+}
+
+void GenericApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == IInputDeviceModule::GetModularFeatureName())
+	{
+		IInputDeviceModule* DeviceModule = static_cast<IInputDeviceModule*>(ModularFeature);
+		AddExternalInputDevice(DeviceModule->CreateInputDeviceIfPreferred(MessageHandler));
+	}
+}
+
+void GenericApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice)
+{
+	if (InputDevice.IsValid())
+	{
+		int32 NumRegisteredDevices = 0;
+		{
+			FScopeLock Lock(&ExternalInputDevicesLock);
+			ExternalInputDevices.Add(MoveTemp(InputDevice));
+			NumRegisteredDevices = ExternalInputDevices.Num();
+		}
+
+		UE_LOG(LogGenericApplication, Log, TEXT("Registered external input device (%d external input device(s) now registered)."), NumRegisteredDevices);
+	}
+}
+
+void GenericApplication::ForEachInputDevice(TFunctionRef<void(const TSharedPtr<IInputDevice>&)> Func) const
+{
+	// Snapshot under the lock, then invoke Func on the copy with the lock released. Holding the lock across
+	// arbitrary IInputDevice calls is unsafe: ExternalInputDevicesLock is a recursive mutex, so a callback that
+	// re-enters AddExternalInputDevice would mutate the array mid-iteration (invalidating the iterator); and a
+	// device callback that touches the modular-feature system while we hold this lock could invert lock order
+	// against OnInputDeviceModuleRegistered (which takes this lock while the modular-feature lock is held).
+	TArray<TSharedPtr<IInputDevice>> DevicesSnapshot;
+	{
+		FScopeLock Lock(&ExternalInputDevicesLock);
+		DevicesSnapshot = ExternalInputDevices;
+	}
+
+	for (const TSharedPtr<IInputDevice>& InputDevice : DevicesSnapshot)
+	{
+		Func(InputDevice);
+	}
+}
+
+TArray<TSharedPtr<IInputDevice>> GenericApplication::GetExternalInputDevices() const
+{
+	FScopeLock Lock(&ExternalInputDevicesLock);
+	return ExternalInputDevices;
+}
 
 #if WITH_ACCESSIBILITY
 void GenericApplication::SetAccessibleMessageHandler(const TSharedRef<FGenericAccessibleMessageHandler>& InAccessibleMessageHandler)

@@ -392,8 +392,6 @@ public:
 		return TextInputMethodSystem.Get();
 	}
 
-	APPLICATIONCORE_API virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
-
 	/** Returns a snapshot of every registered external IInputDevice. */
 	APPLICATIONCORE_API virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
 
@@ -522,8 +520,6 @@ private:
 	/** Unregisters for raw input */
 	void UnregisterHighPrecisionMouseMode();
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 private:
 
 	static APPLICATIONCORE_API const FIntPoint MinimizedWindowPosition;
@@ -553,10 +549,6 @@ private:
 	TArray<IWindowsMessageHandler*> MessageHandlers;
 
 	TArray<TSharedRef<FWindowsWindow>> Windows;
-
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	struct EModifierKey
 	{

@@ -41,22 +41,31 @@ FAndroidApplication* FAndroidApplication::CreateAndroidApplication()
 FAndroidApplication::FAndroidApplication()
 	: GenericApplication(MakeShareable(new FAndroidCursor()))
 	, InputInterface( FAndroidInputInterface::Create( MessageHandler, Cursor ) )
-	, bHasLoadedInputPlugins(false)
 {
 	_application = this;
+
+	// External input devices live on the base GenericApplication; give the input interface a stable pointer back to
+	// this owning application so it never depends on a global "current application" that an override could change.
+	if (InputInterface.IsValid())
+	{
+		InputInterface->SetOwningApplication(this);
+	}
 }
 
 FAndroidApplication::FAndroidApplication(TSharedPtr<class FAndroidInputInterface> InInputInterface)
 	: GenericApplication((InInputInterface.IsValid() && InInputInterface->GetCursor()) ? InInputInterface->GetCursor() : MakeShareable(new FAndroidCursor()))
 	, InputInterface(InInputInterface)
-	, bHasLoadedInputPlugins(false)
 {
 	_application = this;
+
+	if (InputInterface.IsValid())
+	{
+		InputInterface->SetOwningApplication(this);
+	}
 }
 
 FAndroidApplication::~FAndroidApplication()
 {
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
 void FAndroidApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
@@ -65,31 +74,10 @@ void FAndroidApplication::SetMessageHandler( const TSharedRef< FGenericApplicati
 	InputInterface->SetMessageHandler( MessageHandler );
 }
 
-void FAndroidApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice)
-{
-	if (InputDevice.IsValid())
-	{
-		InputInterface->AddExternalInputDevice(MoveTemp(InputDevice));
-	}
-}
-
 void FAndroidApplication::PollGameDeviceState( const float TimeDelta )
 {
-	if (!bHasLoadedInputPlugins)
-	{
-		// Create all externally-implemented input devices from loaded modules.
-		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-		for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
-		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			AddExternalInputDevice(MoveTemp(Device));
-		}
-
-		// Modules loaded after this point are handled by this callback
-		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FAndroidApplication::OnInputDeviceModuleRegistered);
-
-		bHasLoadedInputPlugins = true;
-	}
+	// Create all externally-implemented input devices from loaded modules.
+	RegisterInputDeviceModules();
 
 	// Poll game device state and send new events
 	InputInterface->Tick( TimeDelta );
@@ -243,15 +231,4 @@ void FAndroidApplication::InitializeWindow( const TSharedRef< FGenericWindow >& 
 void FAndroidApplication::OnWindowSizeChanged()
 {
 	bWindowSizeChanged = true;
-}
-
-void FAndroidApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		AddExternalInputDevice(MoveTemp(Device));
-	}
 }

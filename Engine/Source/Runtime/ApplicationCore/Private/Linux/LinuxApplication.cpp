@@ -142,7 +142,6 @@ FLinuxApplication::FLinuxApplication()
 	,	LastTitleBarClickTimestampNS(0ULL)
 	,	LastTitleBarClickWindow(nullptr)
 	,	LastHitTestTimestampNS(0ULL)
-	,	bHasLoadedInputPlugins(false)
 	,	bInsideOwnWindow(false)
 	,	bIsDragWindowButtonPressed(false)
 	,	bActivateApp(false)
@@ -167,8 +166,6 @@ FLinuxApplication::~FLinuxApplication()
 		GConfig->GetFloat(TEXT("X11.Tweaks"), TEXT("MouseWheelScrollAcceleration"), fMouseWheelScrollAccel, GEngineIni);
 		GConfig->Flush(false, GEngineIni);
 	}
-
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
 void FLinuxApplication::DestroyApplication()
@@ -1391,37 +1388,19 @@ void FLinuxApplication::PollGameDeviceState( const float TimeDelta )
 		ControllerIt.Value().UpdateHapticEffect();
 	}
 
-	if (!bHasLoadedInputPlugins)
-	{
-		// Create all externally-implemented input devices from loaded modules.
-		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-		for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
-		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			if (Device.IsValid())
-			{
-				UE_LOGF(LogInit, Log, "Adding external input plugin.");
-				ExternalInputDevices.Add(MoveTemp(Device));
-			}
-		}
+	RegisterInputDeviceModules();
 
-		// Modules loaded after this point are handled by this callback
-		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FLinuxApplication::OnInputDeviceModuleRegistered);
-
-		bHasLoadedInputPlugins = true;
-	}
-	
 	// Poll externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->Tick(TimeDelta);
-		(*DeviceIt)->SendControllerEvents();
-	}
+		Device->Tick(TimeDelta);
+		Device->SendControllerEvents();
+	});
 }
 
 TArray<TSharedPtr<IInputDevice>> FLinuxApplication::GetAllInputDevices() const
 {
-	return ExternalInputDevices;
+	return GetExternalInputDevices();
 }
 
 TSharedPtr< FLinuxWindow > FLinuxApplication::FindEventWindow(SDL_Event* Event, bool& bOutWindowlessEvent)
@@ -2118,10 +2097,10 @@ void FLinuxApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceF
 	}
 
 	// send vibration to externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, ChannelType, Value](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetChannelValue(ControllerId, ChannelType, Value);
-	}
+		Device->SetChannelValue(ControllerId, ChannelType, Value);
+	});
 }
 void FLinuxApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
 {
@@ -2142,13 +2121,13 @@ void FLinuxApplication::SetForceFeedbackChannelValues(int32 ControllerId, const 
 	}
 
 	// send vibration to externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
-		if ((*DeviceIt)->IsGamepadAttached())
+		if (Device->IsGamepadAttached())
 		{
-			(*DeviceIt)->SetChannelValues(ControllerId, Values);
+			Device->SetChannelValues(ControllerId, Values);
 		}
-	}
+	});
 }
 
 void FLinuxApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values)
@@ -2157,14 +2136,14 @@ void FLinuxApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, 
 	{
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, Hand, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
-		IHapticDevice* HapticDevice = (*DeviceIt)->GetHapticDevice();
+		IHapticDevice* HapticDevice = Device->GetHapticDevice();
 		if (HapticDevice)
 		{
 			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
 		}
-	}
+	});
 }
 
 void FLinuxApplication::SDLControllerState::UpdateHapticEffect()
@@ -2256,21 +2235,6 @@ void FLinuxApplication::RemoveGameController(SDL_JoystickID Id)
 	ControllerStates.Remove(Id);
 
 	DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Disconnected);
-}
-
-void FLinuxApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		if (Device.IsValid())
-		{
-			UE_LOGF(LogInit, Log, "Adding external input plugin.");
-			ExternalInputDevices.Add(MoveTemp(Device));
-		}
-	}
 }
 
 // These functions are duplicating how SDL3 works since it doesn't provide accessors to these values

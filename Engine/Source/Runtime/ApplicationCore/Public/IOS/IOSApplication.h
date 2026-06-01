@@ -52,12 +52,6 @@ public:
 
 	virtual TSharedRef< FGenericWindow > MakeWindow() override;
 
-	virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
-
-	/** Returns the externally-registered input devices owned by the application.
-	 *  FIOSInputInterface::GetAllInputDevices() reads from this. */
-	const TArray<TSharedPtr<class IInputDevice>>& GetExternalInputDevices() const { return ExternalInputDevices; }
-
 #if !PLATFORM_TVOS
 #if !PLATFORM_VISIONOS
 	static void OrientationChanged(UIInterfaceOrientation NewOrientation);
@@ -82,15 +76,9 @@ private:
 	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
 #endif
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 private:
 
 	TSharedPtr< FIOSInputInterface > InputInterface;
-
-	/** List of input devices implemented in external modules. */
-	TArray< TSharedPtr<class IInputDevice> > ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	TArray< TSharedRef< FIOSWindow > > Windows;
 #if WITH_ACCESSIBILITY

@@ -149,7 +149,6 @@ FMacApplication::FMacApplication()
 ,	LastPressedMouseButton(EMouseButtons::Invalid)
 ,	bIsProcessingDeferredEvents(false)
 , 	HIDInput(MakeShareable(new FMacControllerInterface(MessageHandler)))
-,   bHasLoadedInputPlugins(false)
 ,	DraggedWindow(nullptr)
 ,	WindowUnderCursor(nullptr)
 ,   SystemResolutionX(0)
@@ -258,8 +257,6 @@ FMacApplication::FMacApplication()
 
 FMacApplication::~FMacApplication()
 {
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
-
 	if (MenuBarShutdownFunc)
 	{
 		MenuBarShutdownFunc();
@@ -385,25 +382,7 @@ void FMacApplication::SetAccessibleMessageHandler(const TSharedRef<FGenericAcces
 
 void FMacApplication::PollGameDeviceState(const float TimeDelta)
 {
-	if (!bHasLoadedInputPlugins)
-	{
-		// Create all externally-implemented input devices from loaded modules.
-		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>( IInputDeviceModule::GetModularFeatureName() );
-		for( auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt )
-		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			if (Device.IsValid())
-			{
-				UE_LOGF(LogInit, Log, "Adding external input plugin.");
-				ExternalInputDevices.Add(MoveTemp(Device));
-			}
-		}
-
-		// Modules loaded after this point are handled by this callback
-		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FMacApplication::OnInputDeviceModuleRegistered);
-
-		bHasLoadedInputPlugins = true;
-	}
+	RegisterInputDeviceModules();
 
 	// Poll game device state and send new events
 	HIDInput->Tick( TimeDelta );
@@ -415,16 +394,16 @@ void FMacApplication::PollGameDeviceState(const float TimeDelta)
 	}
 
 	// Poll externally-implemented devices
-	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
+	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->Tick( TimeDelta );
-		(*DeviceIt)->SendControllerEvents();
-	}
+		Device->Tick( TimeDelta );
+		Device->SendControllerEvents();
+	});
 }
 
 TArray<TSharedPtr<IInputDevice>> FMacApplication::GetAllInputDevices() const
 {
-	return ExternalInputDevices;
+	return GetExternalInputDevices();
 }
 
 void FMacApplication::PumpMessages(const float TimeDelta)
@@ -1967,13 +1946,10 @@ void FMacApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceFee
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (const TSharedPtr<IInputDevice>& InputDevice : ExternalInputDevices)
+	ForEachInputDevice([ControllerId, ChannelType, Value](const TSharedPtr<IInputDevice>& InputDevice)
 	{
-		if (InputDevice.IsValid())
-		{
-			InputDevice->SetChannelValue(ControllerId, ChannelType, Value);
-		}
-	}
+		InputDevice->SetChannelValue(ControllerId, ChannelType, Value);
+	});
 
 	// Route to the GameController-backed implementation when it owns this controller id.
 	HIDInput->SetForceFeedbackChannelValue(ControllerId, ChannelType, Value);
@@ -1986,18 +1962,15 @@ void FMacApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FF
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (const TSharedPtr<IInputDevice>& InputDevice : ExternalInputDevices)
+	ForEachInputDevice([ControllerId, &Values](const TSharedPtr<IInputDevice>& InputDevice)
 	{
-		if (InputDevice.IsValid())
+		// Mirrored from the Window's impl: "Ideally, we would want to use
+		// GetHapticDevice instead but they're not implemented for SteamController"
+		if (InputDevice->IsGamepadAttached())
 		{
-			// Mirrored from the Window's impl: "Ideally, we would want to use
-			// GetHapticDevice instead but they're not implemented for SteamController"
-			if (InputDevice->IsGamepadAttached())
-			{
-				InputDevice->SetChannelValues(ControllerId, Values);
-			}
+			InputDevice->SetChannelValues(ControllerId, Values);
 		}
-	}
+	});
 
 	HIDInput->SetForceFeedbackChannelValues(ControllerId, Values);
 }
@@ -2024,17 +1997,14 @@ void FMacApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, co
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (const TSharedPtr<IInputDevice>& InputDevice : ExternalInputDevices)
+	ForEachInputDevice([ControllerId, Hand, &Values](const TSharedPtr<IInputDevice>& InputDevice)
 	{
-		if (InputDevice.IsValid())
+		IHapticDevice* HapticDevice = InputDevice->GetHapticDevice();
+		if (HapticDevice)
 		{
-			IHapticDevice* HapticDevice = InputDevice->GetHapticDevice();
-			if (HapticDevice)
-			{
-				HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
-			}
+			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
 		}
-	}
+	});
 }
 
 void FMacApplication::UpdateScreensArray()
@@ -2573,21 +2543,6 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 
 	// Apply the debug safe zones
 	OutDisplayMetrics.ApplyDefaultSafeZones();
-}
-
-void FMacApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		if (Device.IsValid())
-		{
-			UE_LOGF(LogInit, Log, "Adding external input plugin.");
-			ExternalInputDevices.Add(MoveTemp(Device));
-		}
-	}
 }
 
 #if WITH_ACCESSIBILITY

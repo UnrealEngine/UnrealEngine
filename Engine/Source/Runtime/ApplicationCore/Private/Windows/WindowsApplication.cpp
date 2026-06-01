@@ -1205,7 +1205,6 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	, bForceActivateByMouse( false )
 	, bForceNoGamepads( false )
 	, bConsumeAltSpace( false )
-	, bHasLoadedInputPlugins( false )
 	, bAllowedToDeferMessageProcessing(true)
 	, CVarDeferMessageProcessing( 
 		TEXT( "Slate.DeferWindowsMessageProcessing" ),
@@ -1479,8 +1478,6 @@ FWindowsApplication::~FWindowsApplication()
 		UE::WindowsApplication::RawInputThread::FWindowsRawInputRunnable::Shutdown();
 	}
 
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
-
 	FCoreDelegates::OnShutdownAfterError.RemoveAll(this);
 
 	if (TextInputMethodSystem.IsValid())
@@ -1523,12 +1520,10 @@ void FWindowsApplication::SetMessageHandler( const TSharedRef< FGenericApplicati
 {
 	GenericApplication::SetMessageHandler(InMessageHandler);
 
-	TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>( IInputDeviceModule::GetModularFeatureName() );
-	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
+	ForEachInputDevice([&InMessageHandler](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetMessageHandler(InMessageHandler);
-	}
-
+		Device->SetMessageHandler(InMessageHandler);
+	});
 }
 
 #if WITH_ACCESSIBILITY
@@ -1548,15 +1543,13 @@ bool FWindowsApplication::IsGamepadAttached() const
 		return false;
 	}
 
-	for( auto DeviceIt = ExternalInputDevices.CreateConstIterator(); DeviceIt; ++DeviceIt )
+	bool bIsAttached = false;
+	ForEachInputDevice([&bIsAttached](const TSharedPtr<IInputDevice>& Device)
 	{
-		if ((*DeviceIt)->IsGamepadAttached())
-		{
-			return true;
-		}
-	}
+		bIsAttached |= Device->IsGamepadAttached();
+	});
 
-	return false;
+	return bIsAttached;
 }
 
 FModifierKeysState FWindowsApplication::GetModifierKeys() const
@@ -3121,13 +3114,13 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 		case WM_DEVICECHANGE:
 			{
 				static const FInputDeviceProperty RequestUpdateProp(TEXT("Request_Device_Update"));
-				for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
+				ForEachInputDevice([](const TSharedPtr<IInputDevice>& Device)
 				{
 					// Pass in -1 because this isn't for any specific device, it is just a message requesting an update to any attached controllers.
 					// At the moment, this will only be listened for by XInput.
-					(*DeviceIt)->SetDeviceProperty(-1, &RequestUpdateProp);
-				}
-				
+					Device->SetDeviceProperty(-1, &RequestUpdateProp);
+				});
+
 				QueryConnectedMice();
 			}
 			break;
@@ -4174,17 +4167,6 @@ LRESULT CALLBACK FWindowsApplication::HandleLowLevelMouseFilterHook(int nCode, W
 
 #undef MOUSEEVENTF_FROMTOUCH
 
-void FWindowsApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDeviceIfPreferred(MessageHandler);
-		AddExternalInputDevice(MoveTemp(Device));
-	}
-}
-
 void FWindowsApplication::DeferMessage( TSharedPtr<FWindowsWindow>& NativeWindow, HWND InHWnd, uint32 InMessage, WPARAM InWParam, LPARAM InLParam, int32 MouseX, int32 MouseY, uint32 RawInputFlags )
 {
 	if( GPumpingMessagesOutsideOfMainLoop && bAllowedToDeferMessageProcessing )
@@ -4251,21 +4233,7 @@ void FWindowsApplication::PollGameDeviceState( const float TimeDelta )
 		return;
 	}
 
-	if (!bHasLoadedInputPlugins)
-	{
-		// Create all externally-implemented input devices from loaded modules.
-		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>( IInputDeviceModule::GetModularFeatureName() );
-		for( auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt )
-		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDeviceIfPreferred(MessageHandler);
-			AddExternalInputDevice(MoveTemp(Device));			
-		}
-
-		// Modules loaded after this point are handled by this callback
-		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FWindowsApplication::OnInputDeviceModuleRegistered);
-
-		bHasLoadedInputPlugins = true;
-	}
+	RegisterInputDeviceModules();
 
 	if (FApp::UseVRFocus() && !FApp::HasVRFocus())
 	{
@@ -4273,11 +4241,11 @@ void FWindowsApplication::PollGameDeviceState( const float TimeDelta )
 	}
 
 	// Poll externally-implemented devices
-	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
+	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->Tick( TimeDelta );
-		(*DeviceIt)->SendControllerEvents();
-	}
+		Device->Tick( TimeDelta );
+		Device->SendControllerEvents();
+	});
 }
 
 void FWindowsApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceFeedbackChannelType ChannelType, float Value)
@@ -4288,10 +4256,10 @@ void FWindowsApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForc
 	}
 
 	// send vibration to externally-implemented devices
-	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
+	ForEachInputDevice([ControllerId, ChannelType, Value](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetChannelValue(ControllerId, ChannelType, Value);
-	}
+		Device->SetChannelValue(ControllerId, ChannelType, Value);
+	});
 }
 
 void FWindowsApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues &Values)
@@ -4302,15 +4270,15 @@ void FWindowsApplication::SetForceFeedbackChannelValues(int32 ControllerId, cons
 	}
 
 	const FForceFeedbackValues* InternalValues = &Values;
- 
+
 	// send vibration to externally-implemented devices
-	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
+	ForEachInputDevice([ControllerId, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
-		if ((*DeviceIt)->IsGamepadAttached()) 
+		if (Device->IsGamepadAttached())
 		{
-			(*DeviceIt)->SetChannelValues(ControllerId, Values);
+			Device->SetChannelValues(ControllerId, Values);
 		}
-	}
+	});
 }
 
 void FWindowsApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values)
@@ -4320,14 +4288,14 @@ void FWindowsApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, Hand, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
-		IHapticDevice* HapticDevice = (*DeviceIt)->GetHapticDevice();
+		IHapticDevice* HapticDevice = Device->GetHapticDevice();
 		if (HapticDevice)
 		{
 			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
 		}
-	}
+	});
 }
 
 void FWindowsApplication::SetLightColor(int32 ControllerId, FColor Color)
@@ -4352,23 +4320,15 @@ void FWindowsApplication::SetDeviceProperty(int32 ControllerId, const FInputDevi
 	}
 
 	// set on externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, Property](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetDeviceProperty(ControllerId, Property);
-	}
-}
-
-void FWindowsApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice)
-{
-	if (InputDevice.IsValid())
-	{
-		ExternalInputDevices.Add(MoveTemp(InputDevice));
-	}
+		Device->SetDeviceProperty(ControllerId, Property);
+	});
 }
 
 TArray<TSharedPtr<IInputDevice>> FWindowsApplication::GetAllInputDevices() const
 {
-	return ExternalInputDevices;
+	return GetExternalInputDevices();
 }
 
 void FWindowsApplication::FinishedInputThisFrame()

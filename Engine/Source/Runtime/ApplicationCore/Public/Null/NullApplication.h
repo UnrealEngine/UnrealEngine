@@ -114,8 +114,6 @@ private:
 	/** Handles parsing the work area resolution from the command line */
 	APPLICATIONCORE_API bool ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY);
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 public:
 	virtual IInputInterface* GetInputInterface() override
 	{
@@ -133,10 +131,6 @@ public:
 
 private:
 	TArray<TSharedRef<FNullWindow>> Windows;
-
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	/** Using high precision mouse input */
 	bool bUsingHighPrecisionMouseInput;

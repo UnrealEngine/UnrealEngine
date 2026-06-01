@@ -6,11 +6,13 @@
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformCrt.h"
 #include "Math/IntPoint.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
+#include "Templates/FunctionFwd.h"
 #include "Templates/SharedPointer.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -20,7 +22,9 @@ class FGenericAccessibleMessageHandler;
 class FSlateApplication;
 class IAnalyticsProvider;
 class ICursor;
+class IInputDevice;
 class IInputInterface;
+class IModularFeature;
 class ITextInputMethodSystem;
 
 /**
@@ -544,7 +548,29 @@ public:
 
 	virtual void DestroyApplication() { }
 
-	virtual IInputInterface* GetInputInterface() { return nullptr; }	
+	virtual IInputInterface* GetInputInterface() { return nullptr; }
+
+	/**
+	 * Adds an externally-implemented input device (created from an IInputDeviceModule) to this application.
+	 * The base implementation stores the device in the thread-safe ExternalInputDevices array. Platforms that
+	 * route external devices through a dedicated input interface should override this to forward the device on.
+	 */
+	APPLICATIONCORE_API virtual void AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice);
+
+	/**
+	 * Invokes the given function for each currently-registered external input device. A snapshot of the device
+	 * list is taken under the ExternalInputDevices lock and the lock is released before Func is called, so Func
+	 * may safely call back into the input-device registry and devices added/removed during iteration do not
+	 * affect the in-progress traversal.
+	 */
+	APPLICATIONCORE_API void ForEachInputDevice(TFunctionRef<void(const TSharedPtr<IInputDevice>&)> Func) const;
+
+	/**
+	 * Returns a thread-safe snapshot copy of the currently-registered external input devices. Prefer ForEachInputDevice
+	 * when you only need to iterate; this exists for callers (e.g. IInputInterface::GetAllInputDevices) that must return
+	 * an array. The snapshot is scope-local — see IInputInterface::GetAllInputDevices for lifetime caveats.
+	 */
+	APPLICATIONCORE_API TArray<TSharedPtr<IInputDevice>> GetExternalInputDevices() const;
 
 	/** Function to return the current implementation of the Text Input Method System */
 	virtual ITextInputMethodSystem *GetTextInputMethodSystem() { return NULL; }
@@ -578,7 +604,29 @@ protected:
 	TSharedRef<FGenericAccessibleMessageHandler> AccessibleMessageHandler;
 #endif
 
-	
+	/**
+	 * Creates input devices for all currently-loaded IInputDeviceModule modular features and subscribes to
+	 * OnModularFeatureRegistered so that modules loaded later are picked up as well. Safe to call repeatedly;
+	 * the work is performed only on the first call. Platforms typically call this from PollGameDeviceState.
+	 */
+	APPLICATIONCORE_API void RegisterInputDeviceModules();
+
+	/** Callback invoked when a new modular feature is registered; creates an input device for IInputDeviceModule features. */
+	APPLICATIONCORE_API void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
+
+	/** Externally-implemented input devices created from IInputDeviceModule modular features. Guarded by ExternalInputDevicesLock. */
+	TArray<TSharedPtr<IInputDevice>> ExternalInputDevices;
+
+	/** Guards access to ExternalInputDevices. mutable so const accessors (e.g. ForEachInputDevice) can lock. */
+	mutable FCriticalSection ExternalInputDevicesLock;
+
+	/**
+	 * Whether RegisterInputDeviceModules has already loaded the external input device modules. RegisterInputDeviceModules
+	 * is game-thread-only (it asserts IsInGameThread()), so this is only ever touched from one thread and does not need
+	 * to be atomic. It exists purely to make the load run once per lifetime rather than every PollGameDeviceState frame.
+	 */
+	bool bHasLoadedInputPlugins = false;
+
 	/** Trigger the OnDisplayMetricsChanged event with the argument 'InMetrics' */
 	void BroadcastDisplayMetricsChanged( const FDisplayMetrics& InMetrics ){ OnDisplayMetricsChangedEvent.Broadcast( InMetrics ); }
 	

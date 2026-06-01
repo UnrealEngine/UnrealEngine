@@ -236,8 +236,6 @@ private:
 	void AddGameController(SDL_JoystickID Id);
 	void RemoveGameController(SDL_JoystickID Id);
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 	uint32 SDLDoubleClickTime;
 	uint32 SDLDoubleClickRadius;
 
@@ -354,12 +352,6 @@ private:
 	TMap<SDL_JoystickID, SDLControllerState> ControllerStates;
 
 	float fMouseWheelScrollAccel;
-
-	/** List of input devices implemented in external modules. */
-	TArray< TSharedPtr<class IInputDevice> > ExternalInputDevices;
-
-	/** Whether input plugins have been loaded */
-	bool bHasLoadedInputPlugins;
 
 	/** Whether we entered one of our own windows */
 	bool bInsideOwnWindow;

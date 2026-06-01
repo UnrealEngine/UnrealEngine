@@ -31,7 +31,6 @@ FIOSApplication* FIOSApplication::CreateIOSApplication()
 FIOSApplication::FIOSApplication()
 	: GenericApplication(MakeShareable(new FIOSCursor()))
 	, InputInterface( FIOSInputInterface::Create( MessageHandler ) )
-	, bHasLoadedInputPlugins(false)
 #if WITH_ACCESSIBILITY
 	, AccessibilityAnnouncementDelayTimer(Nil)
 #endif
@@ -62,8 +61,6 @@ FIOSApplication::FIOSApplication()
 
 FIOSApplication::~FIOSApplication()
 {
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
-
 #if WITH_ACCESSIBILITY
 	if (AccessibilityAnnouncementDelayTimer)
 	{
@@ -168,11 +165,10 @@ void FIOSApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMe
 	GenericApplication::SetMessageHandler(InMessageHandler);
 	InputInterface->SetMessageHandler(InMessageHandler);
 
-	TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([&InMessageHandler](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetMessageHandler(InMessageHandler);
-	}
+		Device->SetMessageHandler(InMessageHandler);
+	});
 }
 
 #if WITH_ACCESSIBILITY
@@ -188,33 +184,12 @@ void FIOSApplication::SetAccessibleMessageHandler(const TSharedRef<FGenericAcces
 }
 #endif
 
-void FIOSApplication::AddExternalInputDevice(TSharedPtr<IInputDevice> InputDevice)
-{
-	if (InputDevice.IsValid())
-	{
-		ExternalInputDevices.Add(MoveTemp(InputDevice));
-	}
-}
-
 void FIOSApplication::PollGameDeviceState( const float TimeDelta )
 {
 	@autoreleasepool
 	{
 		// Create all externally-implemented input devices from loaded modules.
-		if (!bHasLoadedInputPlugins)
-		{
-			TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-			for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
-			{
-				TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-				AddExternalInputDevice(MoveTemp(Device));
-			}
-
-			// Modules loaded after this point are handled by this callback
-			IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FIOSApplication::OnInputDeviceModuleRegistered);
-
-			bHasLoadedInputPlugins = true;
-		}
+		RegisterInputDeviceModules();
 
 		// Poll game device state and send new events
 		{
@@ -229,11 +204,11 @@ void FIOSApplication::PollGameDeviceState( const float TimeDelta )
 		// Poll externally-implemented devices
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_IOSApplication_ExternalInputDevice);
-			for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+			ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 			{
-				(*DeviceIt)->Tick(TimeDelta);
-				(*DeviceIt)->SendControllerEvents();
-			}
+				Device->Tick(TimeDelta);
+				Device->SendControllerEvents();
+			});
 		}
 	}
 }
@@ -468,17 +443,6 @@ TSharedRef<FIOSWindow> FIOSApplication::FindWindowByAppDelegateView()
 	}
     check(false);
     return Windows[0];
-}
-
-void FIOSApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		AddExternalInputDevice(MoveTemp(Device));
-	}
 }
 
 #if WITH_ACCESSIBILITY

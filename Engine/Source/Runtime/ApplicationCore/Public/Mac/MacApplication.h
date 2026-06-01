@@ -345,8 +345,6 @@ private:
 	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
 	#endif
 
-	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
-
 private:
 
 	bool bUsingHighPrecisionMouseInput;
@@ -376,10 +374,6 @@ private:
 	TSharedPtr<FAppleMouseController> MouseController;
 	
 	void HandleMouseControllerMovement(FIntVector2 Delta);
-
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
-	bool bHasLoadedInputPlugins;
 
 	FCocoaWindow* DraggedWindow;
 	FCocoaWindow* WindowUnderCursor;

@@ -89,7 +89,6 @@ void FNullApplication::DestroyWindow(FGenericWindow* Window)
 
 FNullApplication::FNullApplication()
 	: GenericApplication(MakeShareable(new FNullCursor()))
-	, bHasLoadedInputPlugins(false)
 {
 	// TODO (william.belcher): There's no way of grabbing a work area from an OS that doesn't exist.
 	// Therefore, we have theoretically uncapped minimum and maximum. Let's just say you've got a
@@ -124,7 +123,6 @@ FNullApplication::FNullApplication()
 
 FNullApplication::~FNullApplication()
 {
-	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
 void FNullApplication::DestroyApplication()
@@ -218,37 +216,21 @@ void FNullApplication::ProcessDeferredEvents(const float TimeDelta)
 void FNullApplication::PollGameDeviceState(const float TimeDelta)
 {
 	IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
-	if (!bHasLoadedInputPlugins)
-	{
-		// Create all externally-implemented input devices from loaded modules.
-		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName());
-		for (auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt)
-		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
-			if (Device.IsValid())
-			{
-				UE_LOGF(LogInit, Log, "Adding external input plugin.");
-				ExternalInputDevices.Add(MoveTemp(Device));
-			}
-		}
 
-		// Modules loaded after this point are handled by this callback
-		IModularFeatures::Get().OnModularFeatureRegistered().AddRaw(this, &FNullApplication::OnInputDeviceModuleRegistered);
-
-		bHasLoadedInputPlugins = true;
-	}
+	// Create all externally-implemented input devices from loaded modules.
+	RegisterInputDeviceModules();
 
 	// Poll externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([TimeDelta](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->Tick(TimeDelta);
-		(*DeviceIt)->SendControllerEvents();
-	}
+		Device->Tick(TimeDelta);
+		Device->SendControllerEvents();
+	});
 }
 
 TArray<TSharedPtr<IInputDevice>> FNullApplication::GetAllInputDevices() const
 {
-	return ExternalInputDevices;
+	return GetExternalInputDevices();
 }
 
 FModifierKeysState FNullApplication::GetModifierKeys() const
@@ -344,10 +326,10 @@ void FNullApplication::SetForceFeedbackChannelValue(int32 ControllerId, FForceFe
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 	// send vibration to externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, ChannelType, Value](const TSharedPtr<IInputDevice>& Device)
 	{
-		(*DeviceIt)->SetChannelValue(ControllerId, ChannelType, Value);
-	}
+		Device->SetChannelValue(ControllerId, ChannelType, Value);
+	});
 }
 void FNullApplication::SetForceFeedbackChannelValues(int32 ControllerId, const FForceFeedbackValues& Values)
 {
@@ -357,15 +339,15 @@ void FNullApplication::SetForceFeedbackChannelValues(int32 ControllerId, const F
 	}
 
 	// send vibration to externally-implemented devices
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
 		// *N.B 06/20/2016*: Ideally, we would want to use GetHapticDevice instead
 		// but they're not implemented for SteamController and SteamVRController
-		if ((*DeviceIt)->IsGamepadAttached())
+		if (Device->IsGamepadAttached())
 		{
-			(*DeviceIt)->SetChannelValues(ControllerId, Values);
+			Device->SetChannelValues(ControllerId, Values);
 		}
-	}
+	});
 }
 
 void FNullApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, const FHapticFeedbackValues& Values)
@@ -375,14 +357,14 @@ void FNullApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand, c
 		return; // do not proceed if the app uses VR focus but doesn't have it
 	}
 
-	for (auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt)
+	ForEachInputDevice([ControllerId, Hand, &Values](const TSharedPtr<IInputDevice>& Device)
 	{
-		IHapticDevice* HapticDevice = (*DeviceIt)->GetHapticDevice();
+		IHapticDevice* HapticDevice = Device->GetHapticDevice();
 		if (HapticDevice)
 		{
 			HapticDevice->SetHapticFeedbackValues(ControllerId, Hand, Values);
 		}
-	}
+	});
 }
 
 bool FNullApplication::ParseResolution(const TCHAR* InResolution, uint32& OutX, uint32& OutY)
@@ -422,21 +404,6 @@ bool FNullApplication::ParseResolution(const TCHAR* InResolution, uint32& OutX, 
 		}
 	}
 	return false;
-}
-
-void FNullApplication::OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature)
-{
-	if (Type == IInputDeviceModule::GetModularFeatureName())
-	{
-		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
-
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
-		if (Device.IsValid())
-		{
-			UE_LOGF(LogInit, Log, "Adding external input plugin.");
-			ExternalInputDevices.Add(MoveTemp(Device));
-		}
-	}
 }
 
 void FNullPlatformDisplayMetrics::RebuildDisplayMetrics(struct FDisplayMetrics& OutDisplayMetrics)

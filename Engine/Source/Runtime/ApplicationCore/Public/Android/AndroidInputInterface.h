@@ -15,6 +15,7 @@
 #include "Android/AndroidGameControllerMapper.h"
 
 class FAndroidWindow;
+class GenericApplication;
 
 #if __ANDROID_API__ < 13
 
@@ -306,11 +307,11 @@ public:
 
 	virtual bool IsGamepadAttached() const;
 
-
-	virtual void AddExternalInputDevice(TSharedPtr<class IInputDevice> InputDevice);
-
-	/** Returns a snapshot of every registered external IInputDevice. */
+	/** Returns a snapshot of every registered external IInputDevice (delegates to the owning application). */
 	virtual TArray<TSharedPtr<class IInputDevice>> GetAllInputDevices() const override;
+
+	/** Sets the application that owns this interface and holds the canonical external input device list. */
+	void SetOwningApplication(GenericApplication* InOwningApplication) { OwningApplication = InOwningApplication; }
 
 	const TSharedPtr< ICursor > GetCursor() const { return Cursor; }
 	
@@ -430,6 +431,6 @@ private:
 	TSharedRef< FGenericApplicationMessageHandler > MessageHandler;
 	const TSharedPtr< ICursor > Cursor;
 
-	/** List of input devices implemented in external modules. */
-	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
+	/** The application that owns this interface; holds the canonical external input device list. Set via SetOwningApplication. */
+	GenericApplication* OwningApplication = nullptr;
 };
