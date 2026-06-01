@@ -624,13 +624,13 @@ namespace uba
 		readLock.Leave();
 
 		int result = InternalSearchPathForFile(logger, out, file, workingDir, applicationDir);
-		if (result == -1)
-			return false; // don't cache hard errors
+		if (result != 1)
+			return false; // Cache only cache hits - Files could be created later and we don't want cache to say they don't exist. Ideally maybe SearchPathCache should be used in very specific scenarios
 
 		SCOPED_FUTEX(m_lock, writeLock);
 		if (m_map.find(cacheKey) == m_map.end())
-			m_map.emplace(std::move(cacheKey), result == 1 ? out.ToString() : TString());
-		return result == 1;
+			m_map.emplace(std::move(cacheKey), out.ToString());
+		return true;
 	}
 
 	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes)
