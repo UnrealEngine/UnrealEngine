@@ -266,7 +266,7 @@ float2 ApplyLensDistortionOnTranslucencyUV(float2 SeparateTranslucencyUV)
 
 //------------------------------------------------------- ENTRY POINT
 
-[numthreads(TILE_SIZE, TILE_SIZE, 1)]
+[numthreads(TILE_SIZE * TILE_SIZE, 1, 1)]
 void MainCS(
 	uint GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
