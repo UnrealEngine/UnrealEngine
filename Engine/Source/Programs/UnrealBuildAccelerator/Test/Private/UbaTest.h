@@ -142,7 +142,7 @@ namespace uba
 	static bool Run##groupName##testName##Impl(uba::LoggerWithWriter& logger, const uba::StringBufferBase& testRootDir, uba::SubTestContext& subCtx)
 
 #define UBA_TEST_DISABLED(groupName, testName, reason) \
-	static bool Run##groupName##testName##Impl(uba::LoggerWithWriter& logger, const uba::StringBufferBase& testRootDir, uba::SubTestContext& subCtx); \
+	[[maybe_unused]] static bool Run##groupName##testName##Impl(uba::LoggerWithWriter& logger, const uba::StringBufferBase& testRootDir, uba::SubTestContext& subCtx); \
 	static uba::Test UBA_TEST_CONCAT(Run##groupName##testName##Node, __LINE__){ TC(#testName), nullptr, TC(reason), nullptr }; \
 	static uba::TestRegistrar UBA_TEST_CONCAT(Run##groupName##testName##Reg, __LINE__){ g_##groupName, &UBA_TEST_CONCAT(Run##groupName##testName##Node, __LINE__) }; \
 	static bool Run##groupName##testName##Impl(uba::LoggerWithWriter& logger, const uba::StringBufferBase& testRootDir, uba::SubTestContext& subCtx)
