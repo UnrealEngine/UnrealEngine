@@ -1684,7 +1684,9 @@ namespace AutomationScripts
 					}
 				}
 
-				if (SC.CustomDeployment == null || !SC.CustomDeployment.GetFilesToStageForDLC(Params, SC))
+				bool bSkipDefaultDLCStaging = SC.CustomStagingHandlers.Any(H => H.ShouldSkipDefaultDLCStaging(Params, SC));
+				if (!bSkipDefaultDLCStaging
+					&& (SC.CustomDeployment == null || !SC.CustomDeployment.GetFilesToStageForDLC(Params, SC)))
 				{
 					ThisPlatform.GetFilesToStageForDLC(Params, SC);
 				}

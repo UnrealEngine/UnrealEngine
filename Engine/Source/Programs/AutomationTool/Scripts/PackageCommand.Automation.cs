@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Reflection;
 using AutomationTool;
@@ -46,7 +47,9 @@ namespace AutomationScripts
 					{
 						if (Params.Package || (SC.StageTargetPlatform.RequiresPackageToDeploy(Params) && Params.Deploy))
 						{
-							if (SC.CustomDeployment == null || !SC.CustomDeployment.PrePackage(Params, SC, WorkingCL))
+							bool bSkipDefaultPackaging = SC.CustomStagingHandlers.Any(H => H.ShouldSkipDefaultPackaging(Params, SC));
+							if (!bSkipDefaultPackaging
+								&& (SC.CustomDeployment == null || !SC.CustomDeployment.PrePackage(Params, SC, WorkingCL)))
 							{
 								SC.StageTargetPlatform.Package(Params, SC, WorkingCL);
 							}
