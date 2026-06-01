@@ -271,6 +271,74 @@ TEST_CASE("DerivedData::Cache::Hierarchy::PartialNonDeterministicRecordPropagati
 	}
 }
 
+TEST_CASE("DerivedData::Cache::Hierarchy::StopPutStoreOnWritableStore", "[DerivedData]")
+{
+	ICacheStoreOwner* StoreOwner = nullptr;
+	TUniquePtr<ICache> Hierarchy(CreateCacheStoreHierarchy(StoreOwner));
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId Value0(Id0, CreateHierarchyTestValue(0));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({0, 1, 2}))};
+
+	SECTION("Put on a writable store with StopPutStore does not propagate to later stores")
+	{
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store | ECacheStoreFlags::StopPutStore, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		FCacheRecordBuilder RecordBuilder(Key);
+		RecordBuilder.AddValue(Value0);
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->Put({{{TEXTVIEW("StopPutStore")}, RecordBuilder.Build(), ECachePolicy::Default, 12345}}, Owner, [](FCachePutResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+
+		// The put is dispatched to Store0 first.
+		CHECK(Store0->GetTotalRequestCount() == 1);
+		CHECK(Store1->GetTotalRequestCount() == 0);
+
+		Store0->ExecuteAsync();
+		Owner.Wait();
+
+		// Store0 has StopPutStore, so the put must not propagate to Store1.
+		CHECK(Store0->GetTotalRequestCount() == 1);
+		CHECK(Store1->GetTotalRequestCount() == 0);
+		REQUIRE(Store0->GetPutRequests().Num() == 1);
+		CHECK(Store1->GetPutRequests().Num() == 0);
+	}
+
+	SECTION("Put on a writable store without StopPutStore propagates to later stores")
+	{
+		// Sanity check: with the same hierarchy shape but no StopPutStore on Store0, the put should propagate.
+		ITestCacheStore* Store0 = CreateTestCacheStore(TEXT("Store0"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+		ITestCacheStore* Store1 = CreateTestCacheStore(TEXT("Store1"), *StoreOwner, ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::Async);
+
+		FCacheRecordBuilder RecordBuilder(Key);
+		RecordBuilder.AddValue(Value0);
+
+		FRequestOwner Owner(EPriority::Normal);
+		Hierarchy->Put({{{TEXTVIEW("PropagatePut")}, RecordBuilder.Build(), ECachePolicy::Default, 12345}}, Owner, [](FCachePutResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+
+		CHECK(Store0->GetTotalRequestCount() == 1);
+		CHECK(Store1->GetTotalRequestCount() == 0);
+
+		Store0->ExecuteAsync();
+		Store1->ExecuteAsync();
+		Owner.Wait();
+
+		CHECK(Store0->GetTotalRequestCount() == 1);
+		CHECK(Store1->GetTotalRequestCount() == 1);
+		REQUIRE(Store0->GetPutRequests().Num() == 1);
+		REQUIRE(Store1->GetPutRequests().Num() == 1);
+	}
+}
+
 TEST_CASE("DerivedData::Cache::Hierarchy::BlockingRequestOwner", "[DerivedData]")
 {
 	ICacheStoreOwner* StoreOwner = nullptr;

@@ -105,6 +105,7 @@ struct FZenCacheStoreParams
 	bool bNamespacedRpcEndpoint = false;
 	bool bReadyWaitRetry = false;
 	bool bReadyWaitRetryBuildMachine = true;
+	bool bStopStore = false;
 
 	void Parse(const TCHAR* NodeName, const TCHAR* Config);
 };
@@ -1995,11 +1996,17 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 
 	DeactivateAtMs = Params.DeactivateAtMs;
 
+	if (Params.bWriteOnly && Params.bReadOnly)
+	{
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Bad configuration. Cache store cannot be both readonly and writeonly.", *GetName());
+	}
+	
 	ECacheStoreFlags Flags = ECacheStoreFlags::None;
 	Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
 	Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 	Flags |= bLocal ? ECacheStoreFlags::Local : ECacheStoreFlags::None;
 	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::None;
+	Flags |= Params.bStopStore ? ECacheStoreFlags::StopStore : ECacheStoreFlags::None;
 
 	OperationalFlags = Flags;
 
@@ -2397,6 +2404,7 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Value(Config, TEXT("MaxBatchPutKB="), MaxBatchPutKB);
 	FParse::Value(Config, TEXT("RecordBatchSize="), RecordBatchSize);
 	FParse::Value(Config, TEXT("ChunksBatchSize="), ChunksBatchSize);
+	FParse::Bool(Config, TEXT("StopStore="), bStopStore);
 }
 
 ICacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)

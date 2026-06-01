@@ -778,6 +778,13 @@ bool FCacheStoreHierarchy::TPutBatch<Params>::DispatchGetRequests()
 
 	const FCacheStoreNode& Node = Hierarchy.Nodes[NodeGetIndex];
 	ECacheStoreFlags CacheFlags = Node.GetCacheFlags();
+
+	// If it's a writable store, don't bother trying to issue a get request
+	if (EnumHasAnyFlags(CacheFlags, ECacheStoreFlags::Store))
+	{
+		return false;
+	}
+
 	if (!EnumHasAnyFlags(CacheFlags, ECacheStoreFlags::StopPutStore))
 	{
 		return false;
@@ -901,6 +908,7 @@ void FCacheStoreHierarchy::TPutBatch<Params>::CompletePutRequest(FPutResponse&& 
 		{
 			TSharedLock Lock(Hierarchy.NodesMutex);
 			bCanQuery = EnumHasAnyFlags(Hierarchy.Nodes[NodePutIndex].GetCacheFlags(), ECacheStoreFlags::Query);
+			State.bStop |= EnumHasAnyFlags(Hierarchy.Nodes[NodePutIndex].GetCacheFlags(), ECacheStoreFlags::StopPutStore);
 		}
 		if (bCanQuery)
 		{
