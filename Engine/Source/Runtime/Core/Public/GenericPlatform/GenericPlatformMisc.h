@@ -827,6 +827,11 @@ struct FGenericPlatformMisc
 	static CORE_API bool GetDiskTotalAndFreeSpace( const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes );
 
 	/**
+	 * Requests that the platform display a native store review prompt. No-op on platforms without a store-review API.
+	 */
+	static CORE_API void RequestStoreReview();
+
+	/**
 	 * Gets Page Fault stats covering the lifetime of the process
 	 *
 	 * @param OutStats	Outputs the page fault stats

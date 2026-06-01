@@ -133,6 +133,7 @@ public:
 	static jmethodID AndroidThunkJava_IapGetBillingCountryCode;
 	static jmethodID AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable;
 	static jmethodID AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog;
+	static jmethodID AndroidThunkJava_IapRequestStoreReview;
 
 	// SurfaceView functionality for view scaling on some devices
 	static jmethodID AndroidThunkJava_UseSurfaceViewWorkaround;

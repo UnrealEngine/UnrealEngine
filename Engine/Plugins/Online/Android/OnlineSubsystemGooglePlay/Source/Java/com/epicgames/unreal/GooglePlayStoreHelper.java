@@ -31,6 +31,11 @@ import com.android.billingclient.api.QueryProductDetailsResult;
 import com.android.billingclient.api.QueryPurchasesParams;
 import com.android.vending.billing.util.Base64; //WMM should use different base64 here.
 
+import com.google.android.gms.tasks.Task;
+import com.google.android.play.core.review.ReviewInfo;
+import com.google.android.play.core.review.ReviewManager;
+import com.google.android.play.core.review.ReviewManagerFactory;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -486,6 +491,34 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				NativeConsumeComplete(Result.getResponseCode(), PurchaseToken);
 			}
 		});
+	}
+
+	@Override
+	public void RequestStoreReview()
+	{
+		Log.debug("[GooglePlayStoreHelper] - RequestStoreReview");
+		try
+		{
+			ReviewManager Manager = ReviewManagerFactory.create(MainActivity);
+			Task<ReviewInfo> Request = Manager.requestReviewFlow();
+			Request.addOnCompleteListener(ReviewTask ->
+			{
+				if (ReviewTask.isSuccessful())
+				{
+					ReviewInfo Info = ReviewTask.getResult();
+					Log.debug("[GooglePlayStoreHelper] - RequestStoreReview: calling launchReviewFlow");
+					Manager.launchReviewFlow(MainActivity, Info);
+				}
+				else
+				{
+					Log.debug("[GooglePlayStoreHelper] - RequestStoreReview: requestReviewFlow failed");
+				}
+			});
+		}
+		catch (Exception Ex)
+		{
+			Log.debug("[GooglePlayStoreHelper] - RequestStoreReview: exception " + Ex.getMessage());
+		}
 	}
 
 	///////////////////////////////////////////////////////

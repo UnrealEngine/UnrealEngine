@@ -903,6 +903,14 @@ bool FAndroidMisc::GetIsAlternativeBillingOnlyAvailable()
 #endif
 }
 
+void FAndroidMisc::RequestStoreReview()
+{
+#if USE_ANDROID_JNI
+	extern void AndroidThunkCpp_RequestStoreReview();
+	AndroidThunkCpp_RequestStoreReview();
+#endif
+}
+
 bool FAndroidMisc::UseRenderThread()
 {
 	// if we in general don't want to use the render thread due to commandline, etc, then don't

@@ -6785,6 +6785,19 @@ Trace.endSection();
 		return bTriggeredQuery;
 	}
 
+	public void AndroidThunkJava_IapRequestStoreReview()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapRequestStoreReview");
+		if( IapStoreHelper != null )
+		{
+			IapStoreHelper.RequestStoreReview();
+		}
+		else
+		{
+			Log.debug("[JAVA] - Store Helper is invalid");
+		}
+	}
+
 	public void AndroidThunkJava_DismissSplashScreen()
 	{
 		if (mSplashDialog != null)

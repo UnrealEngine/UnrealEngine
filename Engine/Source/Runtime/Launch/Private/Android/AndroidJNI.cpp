@@ -255,6 +255,7 @@ void FJavaWrapper::FindGooglePlayBillingMethods(JNIEnv* Env)
 	AndroidThunkJava_IapGetBillingCountryCode = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetBillingCountryCode", "()Ljava/lang/String;", bIsStoreOptional);
 	AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable", "()Z", bIsStoreOptional);
 	AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog", "()Z", bIsStoreOptional);
+	AndroidThunkJava_IapRequestStoreReview = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapRequestStoreReview", "()V", bIsStoreOptional);
 }
 
 jclass FJavaWrapper::FindClass(JNIEnv* Env, const ANSICHAR* ClassName, bool bIsOptional)
@@ -605,6 +606,7 @@ jmethodID FJavaWrapper::AndroidThunkJava_IapConsumePurchase;
 jmethodID FJavaWrapper::AndroidThunkJava_IapGetBillingCountryCode;
 jmethodID FJavaWrapper::AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable;
 jmethodID FJavaWrapper::AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog;
+jmethodID FJavaWrapper::AndroidThunkJava_IapRequestStoreReview;
 
 jmethodID FJavaWrapper::AndroidThunkJava_UseSurfaceViewWorkaround;
 jmethodID FJavaWrapper::AndroidThunkJava_SetDesiredViewSize;
@@ -1895,6 +1897,17 @@ bool AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable()
 	}
 
 	return Result;
+}
+
+void AndroidThunkCpp_RequestStoreReview()
+{
+	if (FJavaWrapper::AndroidThunkJava_IapRequestStoreReview)
+	{
+		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+		{
+			FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapRequestStoreReview);
+		}
+	}
 }
 
 bool AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog()

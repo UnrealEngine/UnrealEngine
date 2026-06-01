@@ -901,6 +901,11 @@ bool FGenericPlatformMisc::GetDiskTotalAndFreeSpace( const FString& InPath, uint
 	return false;
 }
 
+void FGenericPlatformMisc::RequestStoreReview()
+{
+	// not implemented by default
+}
+
 
 void FGenericPlatformMisc::MemoryBarrier()
 {

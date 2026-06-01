@@ -35,6 +35,7 @@
 						<insert>
 			dependencies {
 			implementation 'com.android.billingclient:billing:8.1.0'
+			implementation 'com.google.android.play:review:2.0.2'
 			}
 						</insert>
 					</true>
