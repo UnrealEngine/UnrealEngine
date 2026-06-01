@@ -10,11 +10,11 @@ namespace UnrealToolbox.Plugins.Tools
 		readonly ToolsView? _toolsView;
 
 		public ToolsSettingsPage()
-			: this(SettingsContext.Default, null)
+			: this(SettingsContext.Default)
 		{
 		}
 
-		public ToolsSettingsPage(SettingsContext context, ToolsPlugin? plugin)
+		public ToolsSettingsPage(SettingsContext context)
 		{
 			InitializeComponent();
 

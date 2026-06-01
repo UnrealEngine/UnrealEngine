@@ -48,7 +48,7 @@ namespace UnrealToolbox.Plugins.Tools
 			=> true;
 
 		public override Control CreateSettingsPage(SettingsContext context)
-			=> new ToolsSettingsPage(context, this);
+			=> new ToolsSettingsPage(context);
 
 		public override void PopulateContextMenu(NativeMenu contextMenu)
 		{
