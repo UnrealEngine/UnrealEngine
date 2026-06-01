@@ -81,7 +81,7 @@
 		"Microsoft.VisualStudio.Component.VC.14.50.18.0.ATL"
 	],
 
-	"MinimumVisualStudio2022Version": "17.8",
+	"MinimumVisualStudio2022Version": "17.14",
 	"MinimumVisualStudio2026Version": "18.0",
 
 	"//06.1": "X64 -- 0xA00 = Win10",
