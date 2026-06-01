@@ -5,8 +5,7 @@
 #include "MetaHumanLocalLiveLinkSource.h"
 
 
-
-class FMetaHumanVideoLiveLinkSource : public FMetaHumanLocalLiveLinkSource
+class METAHUMANLOCALLIVELINKSOURCE_API FMetaHumanVideoLiveLinkSource : public FMetaHumanLocalLiveLinkSource
 {
 public:
 
