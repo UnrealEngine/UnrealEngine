@@ -9398,7 +9398,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			const bool bOnlyListBorrowedObjects = FParse::Param(Cmd, TEXT("BORROWED"));
 #endif
 
-			for( FThreadSafeObjectIterator It; It; ++It )
+			for (FThreadSafeObjectIterator It(UObject::StaticClass(), RF_NoFlags, EInternalObjectFlags::None, EObjectIteratorFlags::IncludeRemote); It; ++It)
 			{
 				if (ForgottenObjects.Contains(FObjectKey(*It)))
 				{
@@ -9601,11 +9601,13 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 					TEXT("%140s")
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 					TEXT("%23s")
+					TEXT("%14s")
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 					TEXT("%10s %10s %10s %15s %15s %15s"),
 					TEXT("Object"),
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 					TEXT("RemoteId"),
+					TEXT("Residence"),
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 					TEXT("NumKB"),
 					TEXT("MaxKB"),
@@ -9638,11 +9640,13 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 						TEXT("%140s")
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 						TEXT("%23s")
+						TEXT("%14s")
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 						TEXT("%10.2f %10.2f %10.2f %15.2f %15.2f %15.2f"),
 						*ObjItem.Object->GetFullName(),
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 						*FRemoteObjectId(ObjItem.Object).ToString(),
+						EnumToString(UE::RemoteObject::Handle::GetResidence(ObjItem.Object)),
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 						ObjItem.Num / 1024.0f,
 						ObjItem.Max / 1024.0f,
@@ -10137,7 +10141,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		TArray<FRemoteObjectId> ObjectsIdList;
 		if (ServerId.IsValid())
 		{			
-			for (TObjectIterator<UObject> It; It; ++It)
+			for (TObjectIterator<UObject> It(RF_NoFlags, EInternalObjectFlags::None, EObjectIteratorFlags::IncludeRemote); It; ++It)
 			{
 				FRemoteObjectId ObjectId(*It);
 				if (ObjectId.GetServerId() == ServerId)
@@ -10161,7 +10165,7 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			for (FRemoteObjectId ObjectId : ObjectsIdList)
 			{
-				Lines.Add(ObjectId.ToString(ERemoteIdToStringVerbosity::FullName));
+				Lines.Add(FString::Printf(TEXT("%s (%s)"), *ObjectId.ToString(ERemoteIdToStringVerbosity::FullName), EnumToString(UE::RemoteObject::Handle::GetResidence(ObjectId))));
 			}
 			FFileHelper::SaveStringArrayToFile(Lines, *Filename);
 		}
@@ -10169,12 +10173,12 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		{
 			for (FRemoteObjectId ObjectId : ObjectsIdList)
 			{
-				Ar.Log(*ObjectId.ToString(ERemoteIdToStringVerbosity::FullName));
+				Ar.Logf(TEXT("%s (%s)"), *ObjectId.ToString(ERemoteIdToStringVerbosity::FullName), EnumToString(UE::RemoteObject::Handle::GetResidence(ObjectId)));
 			}
 		}
 		return true;
 	}
-	else if (FParse::Command(&Cmd, TEXT("VERIFYMIGRATINGASSETS")))
+	else if (FParse::Command(&Cmd, TEXT("MIGRATINGASSETS")))
 	{
 		// Iterates over all UObjects marked as RF_MigratingAsset and verifies that none of their subobjects
 		// have an asset FRemoteObjectId. A migrating asset's subobjects are expected to migrate with the outer,
@@ -10182,7 +10186,9 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		TArray<UObject*> Subobjects;
 		int32 NumMigratingAssets = 0;
 		int32 NumWarnings = 0;
-		for (TObjectIterator<UObject> It(EObjectIteratorFlags::IncludeRemote); It; ++It)
+		const bool bListMigratingAssets = FParse::Param(Cmd, TEXT("list"));
+
+		for (TObjectIterator<UObject> It(RF_NoFlags, EInternalObjectFlags::None, EObjectIteratorFlags::IncludeRemote); It; ++It)
 		{
 			UObject* Object = *It;
 			if (!Object->HasAnyFlags(RF_MigratingAsset))
@@ -10190,6 +10196,11 @@ bool UEngine::HandleObjCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 				continue;
 			}
 			++NumMigratingAssets;
+
+			if (bListMigratingAssets)
+			{
+				Ar.Logf(TEXT("%s (%s)"), *FRemoteObjectId(Object).ToString(ERemoteIdToStringVerbosity::FullName), EnumToString(UE::RemoteObject::Handle::GetResidence(Object)));
+			}
 
 			Subobjects.Reset();
 			GetObjectsWithOuter(Object, Subobjects, EGetObjectsFlags::IncludeNestedObjects);
