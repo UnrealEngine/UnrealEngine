@@ -208,7 +208,7 @@ struct FDynamicIds
 
 	FDualStructId	DropStruct(const UStruct* Struct)
 	{ 
-		FDualStructId Id({0});
+		FDualStructId Id({});
 		Structs.RemoveAndCopyValue(Struct, Id);
 		return Id;
 	}

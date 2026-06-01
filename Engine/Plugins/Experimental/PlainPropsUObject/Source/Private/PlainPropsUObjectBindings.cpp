@@ -4790,13 +4790,20 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 void DropStruct(FBindId Id, const UStruct* Struct)
 {
 	// Todo: Drop Defaults, Drop non native inner ids
+	if (FOptionalBindId OpId = GUE.DynamicIds.DropStruct(Struct))
+	{
+		FBindId DynamicId = OpId.Get();
+		if (DynamicId != Id)
+		{
+			UE_LOGFMT(LogPlainPropsUObject, Warning, " Dynamic class {BindId} was originally bound as {DynamicId}", GUE.Debug.Print(Id), GUE.Debug.Print(DynamicId));
+		}
+		// Todo: unbind DynamicId instead of id;
+	}
 	if (GUE.Schemas.FindStruct(Id))
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
 		GUE.Schemas.DropStruct(Id);
 		GUE.Metadatas.DropMetadata(Id);
-		FBindId DualId = GUE.DynamicIds.DropStruct(Struct);
-		check(DualId == Id);
 	}
 	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
 	if (GUE.Customs.FindStruct(MetaId))

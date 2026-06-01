@@ -1231,8 +1231,7 @@ struct FPlainPropsLinkerSandbox
 				bool bRebind = !!GUE.Schemas.FindStruct(Id);
 				if (bRebind)
 				{
-					GUE.Schemas.DropStruct(Id);
-					GUE.Metadatas.DropMetadata(Id);
+					UE::DropStruct(Id, Class);
 				}
 				UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} loaded dynamic class {BindId} for loading CDO {CDO}",
 					bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(Id), *Object->GetPathName());
@@ -1773,16 +1772,7 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 			if (const UClass* Class = Cast<UClass>(Object))
 			{
 				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				if (GUE.Schemas.FindStruct(Id))
-				{
-					UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
-					GUE.Schemas.DropStruct(Id);
-					GUE.Metadatas.DropMetadata(Id);
-
-					FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Class));
-					UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
-					GUE.Customs.DropStruct(MetaId);
-				}
+				UE::DropStruct(Id, Class);
 			}
 			return true;
 		});
