@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.ObjectModel;
-using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -70,10 +69,10 @@ namespace UnrealToolbox
 		bool _showSourceFilter;
 
 		[ObservableProperty]
-		bool _isGridView = true;
+		bool _isGridView;
 
 		[ObservableProperty]
-		bool _isListView;
+		bool _isListView = true;
 
 		partial void OnIsGridViewChanged(bool value)
 		{
@@ -92,20 +91,6 @@ namespace UnrealToolbox
 				_catalog.OnItemsChanged += RefreshItems;
 				RefreshItems();
 			}
-		}
-
-		[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Avalonia cannot call static methods as a binding")]
-		public void OpenSettings()
-		{
-			if (!OperatingSystem.IsWindows())
-			{
-				return;
-			}
-
-			// App.WaitForEvents owns this named event and opens the Settings window when signaled;
-			// going through the event avoids a direct dependency on App's internal OpenSettings.
-			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.SettingsEventName);
-			settingsEvent.Set();
 		}
 
 		partial void OnSearchTextChanged(string value)

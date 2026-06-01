@@ -65,9 +65,17 @@ namespace UnrealToolbox
 			}
 
 			using EventWaitHandle? toolsEvent = CreateNamedEvent(ToolsEventName);
+			using EventWaitHandle? settingsEvent = CreateNamedEvent(SettingsEventName);
 			if (!args.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
 			{
-				toolsEvent?.Set();
+				if (args.Any(x => x.Equals("-ShowTools", StringComparison.OrdinalIgnoreCase)))
+				{
+					toolsEvent?.Set();
+				}
+				else
+				{
+					settingsEvent?.Set();
+				}
 			}
 
 			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, CommandEventName);

@@ -27,6 +27,9 @@ namespace UnrealToolbox
 		int _selectedThemeIndex;
 
 		[ObservableProperty]
+		bool _autoUpdate;
+
+		[ObservableProperty]
 		string _serverUrl = String.Empty;
 
 		[ObservableProperty]
@@ -52,6 +55,7 @@ namespace UnrealToolbox
 //			_hordeClientProvider.OnAccessTokenStateChanged += StartRefresh;
 
 			_toolCatalog = context.ServiceProvider.GetService<IToolCatalog>();
+			_autoUpdate = _toolCatalog?.AutoUpdate ?? true;
 
 			_generalConfig = context.ServiceProvider.GetService<JsonConfig<GeneralSettings>>();
 			_selectedThemeIndex = (int)(_generalConfig?.Current.Theme ?? AppTheme.System);
@@ -84,6 +88,14 @@ namespace UnrealToolbox
 				_generalConfig.UpdateSettings(settings);
 			}
 			App.ApplyTheme(theme);
+		}
+
+		partial void OnAutoUpdateChanged(bool value)
+		{
+			if (_toolCatalog != null)
+			{
+				_toolCatalog.AutoUpdate = value;
+			}
 		}
 
 		void RunConnectionTask(Func<CancellationToken, Task<ConnectionState>> innerTask)

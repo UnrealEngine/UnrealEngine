@@ -402,7 +402,7 @@ namespace UnrealToolbox
 		private void TrayIcon_Click(object? sender, EventArgs e)
 		{
 			RefreshPlugins();
-			_serviceProvider.GetRequiredService<ToolsPlugin>().OpenTools();
+			OpenSettings();
 		}
 
 		private void TrayIcon_Settings(object? sender, EventArgs e)

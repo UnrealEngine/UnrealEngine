@@ -2,38 +2,17 @@
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 	xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
 	xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-	xmlns:local="using:UnrealToolbox.Plugins.Tools"
+	xmlns:toolbox="using:UnrealToolbox"
 	mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="1000"
 	x:Class="UnrealToolbox.Plugins.Tools.ToolsSettingsPage"
-	x:DataType="local:ToolsSettingsViewModel"
 	Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
 
 	<UserControl.Styles>
 		<StyleInclude Source="/Styles.axaml"/>
 	</UserControl.Styles>
 
-	<ScrollViewer>
-		<StackPanel Margin="20" Spacing="5">
-
-			<Grid ColumnDefinitions="*,Auto">
-				<TextBlock Grid.Column="0" Theme="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center">Tools</TextBlock>
-				<Button Grid.Column="1" Command="{Binding OpenTools}" VerticalAlignment="Center">Open Tools Window...</Button>
-			</Grid>
-
-			<TextBlock Classes="SettingHeader">General</TextBlock>
-
-			<Border Classes="Card" Padding="16 6 16 2">
-				<StackPanel Spacing="10" Margin="0 0 0 5">
-					<Grid ColumnDefinitions="*,Auto">
-						<StackPanel Grid.Column="0" Margin="0 10 20 10">
-							<TextBlock Classes="SettingCaption">Auto-Update</TextBlock>
-							<TextBlock Classes="SettingHelp">Automatically update tools to the latest available version.</TextBlock>
-						</StackPanel>
-						<ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OnContent="" OffContent="" IsChecked="{Binding AutoUpdate}"/>
-					</Grid>
-				</StackPanel>
-			</Border>
-
-		</StackPanel>
-	</ScrollViewer>
+	<Grid RowDefinitions="Auto,*">
+		<TextBlock Grid.Row="0" Margin="20 20 20 0" Theme="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" Text="Tools"/>
+		<ContentControl x:Name="_toolsHost" Grid.Row="1"/>
+	</Grid>
 </UserControl>

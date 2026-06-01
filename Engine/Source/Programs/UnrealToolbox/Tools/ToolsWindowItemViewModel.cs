@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.RegularExpressions;
-using Avalonia;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 
@@ -94,24 +93,10 @@ namespace UnrealToolbox
 		static readonly SolidColorBrush s_installBrush = new SolidColorBrush(Color.Parse("#0078D4"));
 		static readonly SolidColorBrush s_runBrush = new SolidColorBrush(Color.Parse("#038387"));
 		static readonly SolidColorBrush s_transparentBrush = new SolidColorBrush(Colors.Transparent);
-		static readonly SolidColorBrush s_pinnedBrush = new SolidColorBrush(Color.Parse("#744DA9"));
-		static readonly SolidColorBrush s_unpinnedBrush = new SolidColorBrush(Color.Parse("#4A4A4A"));
-		static readonly SolidColorBrush s_hordeSourceBrush = new SolidColorBrush(Color.Parse("#0E9384"));
-		static readonly SolidColorBrush s_ugsSourceBrush = new SolidColorBrush(Color.Parse("#7C3AED"));
-		static readonly SolidColorBrush s_githubSourceBrush = new SolidColorBrush(Color.Parse("#D97706"));
-		static readonly IBrush s_hordeTintBrush = CreateCornerGradient(Color.Parse("#A02DD4BF"));
-		static readonly IBrush s_ugsTintBrush = CreateCornerGradient(Color.Parse("#A0A78BFA"));
-		static readonly IBrush s_githubTintBrush = CreateCornerGradient(Color.Parse("#A0FBBF24"));
-
-		static LinearGradientBrush CreateCornerGradient(Color color)
-		{
-			LinearGradientBrush brush = new LinearGradientBrush();
-			brush.StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative);
-			brush.EndPoint = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
-			brush.GradientStops.Add(new GradientStop(color, 0));
-			brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
-			return brush;
-		}
+		// Source colors match the filter-dropdown dot colors in ToolsWindowViewModel for visual consistency.
+		static readonly SolidColorBrush s_hordeSourceBrush = new SolidColorBrush(Color.Parse("#2DD4BF"));
+		static readonly SolidColorBrush s_ugsSourceBrush = new SolidColorBrush(Color.Parse("#C4B5FD"));
+		static readonly SolidColorBrush s_githubSourceBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
 
 		readonly IToolCatalogItem _item;
 		readonly IToolCatalog _catalog;
@@ -190,9 +175,6 @@ namespace UnrealToolbox
 		IBrush? _sourceBrush;
 
 		[ObservableProperty]
-		IBrush _tileTintBrush = s_transparentBrush;
-
-		[ObservableProperty]
 		string _initials = String.Empty;
 
 		[ObservableProperty]
@@ -224,9 +206,6 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		string _pinBadgeText = "Pin";
-
-		[ObservableProperty]
-		SolidColorBrush _pinBadgeBrush = s_unpinnedBrush;
 
 		[ObservableProperty]
 		string _versionText = String.Empty;
@@ -324,7 +303,6 @@ namespace UnrealToolbox
 
 			ToolSourceInfo? source = _item.Source;
 			ShowSource = source != null;
-			TileTintBrush = s_transparentBrush;
 
 			if (source != null)
 			{
@@ -333,22 +311,16 @@ namespace UnrealToolbox
 				{
 					SourceLabel = "Horde";
 					SourceBrush = s_hordeSourceBrush;
-					TileTintBrush = s_hordeTintBrush;
-
 				}
 				else if (source.Kind == ToolSourceKind.UnrealGameSync)
 				{
 					SourceLabel = "UGS";
 					SourceBrush = s_ugsSourceBrush;
-					TileTintBrush = s_ugsTintBrush;
-
 				}
 				else
 				{
 					SourceLabel = "GitHub";
 					SourceBrush = s_githubSourceBrush;
-					TileTintBrush = s_githubTintBrush;
-
 				}
 			}
 
@@ -436,7 +408,6 @@ namespace UnrealToolbox
 			IsNotPinned = !_item.IsPinned;
 			PinOrder = _item.PinOrder;
 			PinBadgeText = _item.IsPinned ? "Unpin" : "Pin";
-			PinBadgeBrush = _item.IsPinned ? s_pinnedBrush : s_unpinnedBrush;
 
 			// Build combined tooltip for grid tiles
 			StringBuilder tipBuilder = new StringBuilder();

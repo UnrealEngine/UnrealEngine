@@ -1,18 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Threading;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace UnrealToolbox
 {
 	partial class ToolsWindow : Window, IDisposable
 	{
-		readonly IToolCatalog? _catalog;
-		readonly ToolsWindowViewModel? _viewModel;
+		readonly ToolsView? _toolsView;
 
 		public ToolsWindow()
 			: this(null!)
@@ -24,99 +18,25 @@ namespace UnrealToolbox
 
 			if (serviceProvider != null)
 			{
-				_catalog = serviceProvider.GetRequiredService<IToolCatalog>();
-				_viewModel = new ToolsWindowViewModel(_catalog);
-				DataContext = _viewModel;
+				_toolsView = new ToolsView(serviceProvider);
+				_toolsHost.Content = _toolsView;
 			}
 		}
 
 		protected override void OnOpened(EventArgs e)
 		{
 			base.OnOpened(e);
-			_searchBox.Focus();
-			_catalog?.RequestUpdate();
-		}
-
-		void OnGridTileTapped(object? sender, TappedEventArgs e)
-		{
-			if (sender is Border border && border.DataContext is ToolsWindowItemViewModel item)
-			{
-				// Ignore taps that originated from a child Button (e.g. pin or status badge)
-				for (Control? v = e.Source as Control; v != null && v != border; v = v.Parent as Control)
-				{
-					if (v is Button)
-					{
-						return;
-					}
-				}
-
-				if (item.ShowSecondaryBadge)
-				{
-					border.Opacity = 0.4;
-					item.SecondaryBadgeCommand();
-					DispatcherTimer.RunOnce(() => border.Opacity = 1.0, TimeSpan.FromMilliseconds(600));
-				}
-				else
-				{
-					item.StatusBadgeCommand();
-				}
-			}
-		}
-
-		void OnTilePointerEntered(object? sender, PointerEventArgs e)
-		{
-			if (sender is Control control)
-			{
-				for (Control? parent = control.Parent as Control; parent != null; parent = parent.Parent as Control)
-				{
-					if (parent is ContentPresenter cp)
-					{
-						cp.ZIndex = 100;
-						break;
-					}
-				}
-			}
-		}
-
-		void OnTilePointerExited(object? sender, PointerEventArgs e)
-		{
-			if (sender is Control control)
-			{
-				for (Control? parent = control.Parent as Control; parent != null; parent = parent.Parent as Control)
-				{
-					if (parent is ContentPresenter cp)
-					{
-						cp.ZIndex = 0;
-						break;
-					}
-				}
-			}
-		}
-
-		void OnListViewClick(object? sender, RoutedEventArgs e)
-		{
-			if (_viewModel != null)
-			{
-				_viewModel.IsGridView = false;
-			}
-		}
-
-		void OnGridViewClick(object? sender, RoutedEventArgs e)
-		{
-			if (_viewModel != null)
-			{
-				_viewModel.IsGridView = true;
-			}
+			_toolsView?.FocusSearch();
 		}
 
 		public void SelectSourceFilter(ToolSourceKind kind)
 		{
-			_viewModel?.SelectSourceFilter(kind);
+			_toolsView?.SelectSourceFilter(kind);
 		}
 
 		public void Dispose()
 		{
-			_viewModel?.Dispose();
+			_toolsView?.Dispose();
 		}
 	}
 }

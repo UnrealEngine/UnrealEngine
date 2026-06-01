@@ -64,6 +64,9 @@
     <Compile Update="Tools\ToolsWindow.axaml.cs">
       <DependentUpon>ToolsWindow.axaml</DependentUpon>
     </Compile>
+    <Compile Update="Tools\ToolsView.axaml.cs">
+      <DependentUpon>ToolsView.axaml</DependentUpon>
+    </Compile>
     <Compile Update="Plugins\GitHubMarketplace\GitHubMarketplaceSettingsPage.axaml.cs">
       <DependentUpon>GitHubMarketplaceSettingsPage.axaml</DependentUpon>
     </Compile>

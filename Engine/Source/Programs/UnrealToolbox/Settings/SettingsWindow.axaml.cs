@@ -3,6 +3,7 @@
 using Avalonia.Controls;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using UnrealToolbox.Plugins.Tools;
 
 namespace UnrealToolbox
 {
@@ -45,16 +46,42 @@ namespace UnrealToolbox
 				_typeToPlugin.Clear();
 
 				_navView.MenuItems.Clear();
-				_navView.MenuItems.Add(new NavigationViewItem() { Content = "General", IconSource = new SymbolIconSource() { Symbol = Symbol.Settings }, Tag = typeof(GeneralSettingsPage).FullName });
+
+				// Tools is pinned above General; other plugin entries follow.
+				NavigationViewItem? toolsItem = null;
+				List<NavigationViewItem> otherPluginItems = new List<NavigationViewItem>();
 
 				foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 				{
 					if (plugin.HasSettingsPage())
 					{
 						string typeName = plugin.GetType().FullName!;
-						_navView.MenuItems.Add(new NavigationViewItem() { Content = plugin.Name, IconSource = plugin.Icon, Tag = typeName });
+						NavigationViewItem item = new NavigationViewItem() { Content = plugin.Name, IconSource = plugin.Icon, Tag = typeName };
 						_typeToPlugin.Add(typeName, plugin);
+
+						// We may want to introduce a priority for IToolboxPlugin that affects
+						// the ordering, but for now we explicitly force Tools to the top
+						if (plugin is ToolsPlugin)
+						{
+							toolsItem = item;
+						}
+						else
+						{
+							otherPluginItems.Add(item);
+						}
 					}
+				}
+
+				if (toolsItem != null)
+				{
+					_navView.MenuItems.Add(toolsItem);
+				}
+
+				_navView.MenuItems.Add(new NavigationViewItem() { Content = "General", IconSource = new SymbolIconSource() { Symbol = Symbol.Settings }, Tag = typeof(GeneralSettingsPage).FullName });
+
+				foreach (NavigationViewItem item in otherPluginItems)
+				{
+					_navView.MenuItems.Add(item);
 				}
 
 				_navView.FooterMenuItems.Clear();
@@ -127,6 +154,27 @@ namespace UnrealToolbox
 				_pluginPages.Add(plugin, pluginPage);
 			}
 			return pluginPage;
+		}
+
+		protected override void OnClosed(EventArgs e)
+		{
+			// Avalonia doesn't dispose UserControls; without this, pages that subscribe to
+			// long-lived services (e.g. ToolsSettingsPage → ToolsWindowViewModel → IToolCatalog,
+			// or GeneralSettingsPage → IHordeClientProvider) would be kept alive by those
+			// subscriptions every time the window is reopened.
+			foreach (Control page in _pluginPages.Values)
+			{
+				(page as IDisposable)?.Dispose();
+			}
+			_pluginPages.Clear();
+
+			(_generalSettingsPage as IDisposable)?.Dispose();
+			_generalSettingsPage = null;
+
+			(_aboutPage as IDisposable)?.Dispose();
+			_aboutPage = null;
+
+			base.OnClosed(e);
 		}
 	}
 }
