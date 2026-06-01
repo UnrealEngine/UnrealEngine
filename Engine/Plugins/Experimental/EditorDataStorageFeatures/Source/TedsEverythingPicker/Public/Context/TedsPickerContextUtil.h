@@ -49,7 +49,8 @@ namespace UE::Editor::DataStorage::Picker
 	{
 	public:
 		SLATE_BEGIN_ARGS(STypeListContextView)
-			: _SearchingEnabled(false)
+			: _ShowBaseType(true)
+			, _SearchingEnabled(false)
 			, _Columns({ FTypedElementLabelColumn::StaticStruct(), FTypedElementClassTypeInfoColumn::StaticStruct() })
 			, _CellWidgetPurpose(IUiProvider::FPurposeInfo("General", "Cell", NAME_None).GeneratePurposeID())
 			, _GenerateRowToolTips(false)
@@ -57,6 +58,7 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(FQueryDescription, Query) // If set will perform the requested query. Ex: Select().Where().All<FClassTypeInfoTag>().Compile(). Results Intersect with BaseType
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
 			SLATE_ARGUMENT(UStruct*, BaseType) // If set, will collect a list of BaseType + SubTypes. Results intersect with Query
+			SLATE_ARGUMENT(bool, ShowBaseType) // If false, BaseType itself will not be included in the results
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
 			SLATE_ARGUMENT(bool, SearchingEnabled)
 			SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns) // Advanced: Columns to display in the view.
