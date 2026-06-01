@@ -6,8 +6,10 @@
 #include "AutoRTFM.h"
 
 #if UE_AUTORTFM
+#include "CoreGlobals.h"
 #include "Async/TransactionallySafeMutexPool.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/GeneratedTypeName.h"
 #endif
 
 namespace UE
@@ -170,8 +172,9 @@ struct TTransactionallySafeMutex
 			return TryLockWithinTransaction();
 		}
 
-		checkSlow(0 == State->TransactionalLockCount);
-		return State->Mutex.TryLock();
+		const bool bResult = State->Mutex.TryLock();
+		ensure(!bResult || (0 == State->TransactionalLockCount));
+		return bResult;
 	}
 
 	template <typename... ArgsType>
@@ -183,8 +186,9 @@ struct TTransactionallySafeMutex
 			return TryLockWithinTransaction();
 		}
 
-		checkSlow(0 == State->TransactionalLockCount);
-		return State->Mutex.TryLockShared(std::forward<ArgsType>(Args)...);
+		const bool bResult = State->Mutex.TryLockShared(std::forward<ArgsType>(Args)...);
+		ensure(!bResult || (0 == State->TransactionalLockCount));
+		return bResult;
 	}
 
 	/**
@@ -224,16 +228,23 @@ private:
 
 	void LockWithinTransaction()
 	{
-		UE_AUTORTFM_OPEN
+		const bool bLockTaken = State->template TryLockTransactionally<FState::ERecursive::Yes, FState::ETrySpin::Yes>();
+
+		if (!bLockTaken)
 		{
-			State->LockTransactionalLock();
-		};
+			AutoRTFM::OnRetry([]
+			{
+				UE_LOGF(LogCore, Display, "`%ls` is locked which is causing Verse to abort and retry to prevent deadlocks.", GetGeneratedTypeName<TTransactionallySafeMutex<LockType>>());
+			});
+
+			AutoRTFM::CascadingRetryTransaction();
+		}
 
 		// We explicitly extend the lifetime of `State` here, in case `this` lives on the
 		// stack and ends up being overwritten before the on-abort is hit.
 		UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
 		{
-			State->UnlockTransactionalLock();
+			State->UnlockTransactionally();
 		};
 	}
 
@@ -243,7 +254,7 @@ private:
 		// stack and ends up being overwritten before the on-commit is hit.
 		UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
 		{
-			State->UnlockTransactionalLock();
+			State->UnlockTransactionally();
 		};
 	}
 
@@ -251,34 +262,19 @@ private:
 	{
 		checkSlow(!AutoRTFM::IsIdle());
 
-		// The transactional system which can increment TransactionalLockCount
-		// is always single-threaded, thus this is safe to access without atomicity.
-		// For TryLock we should only lock when we have a 0 count as no one owns this lock
-		bool LockTaken = false;
+		const bool bLockTaken = State->template TryLockTransactionally<FState::ERecursive::No, FState::ETrySpin::No>();
 
-		if (State->TransactionalLockCount == 0)
+		// Only setup the OnAbort if we *did* grab a lock; otherwise, we will not want to do
+		// anything with the count or lock.
+		if (bLockTaken)
 		{
-			UE_AUTORTFM_OPEN
+			UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
 			{
-				if (State->Mutex.TryLock())
-				{
-					LockTaken = true;
-					State->TransactionalLockCount = 1;
-				}
+				State->UnlockTransactionally();
 			};
-
-			// Only setup the OnAbort if we *did* grab a lock; otherwise, we will not want to do
-			// anything with the count or lock.
-			if (LockTaken)
-			{
-				UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
-				{
-					State->UnlockTransactionalLock();
-				};
-			}
 		}
 
-		return LockTaken;
+		return bLockTaken;
 	}
 
 	struct FState final
@@ -297,19 +293,7 @@ private:
 
 		UE_NONCOPYABLE(FState)
 
-		AUTORTFM_DISABLE void LockTransactionalLock()
-		{
-			// The transactional system which can increment TransactionalLockCount
-			// is always single-threaded, thus this is safe to check without atomicity.
-			if (0 == TransactionalLockCount)
-			{
-				Mutex.Lock();
-			}
-
-			TransactionalLockCount += 1;
-		}
-
-		AUTORTFM_DISABLE void UnlockTransactionalLock()
+		AUTORTFM_DISABLE void UnlockTransactionally()
 		{
 			ensure(TransactionalLockCount > 0);
 
@@ -318,6 +302,47 @@ private:
 			{
 				Mutex.Unlock();
 			}
+		}
+
+		enum class ERecursive : bool
+		{
+			Yes = true,
+			No = false
+		};
+
+		enum class ETrySpin : bool
+		{
+			Yes = true,
+			No = false,
+		};
+		
+		template<ERecursive AllowIfPreviouslyLocked, ETrySpin TrySpin>
+		AUTORTFM_OPEN bool TryLockTransactionally()
+		{
+			if (0 == TransactionalLockCount)
+			{
+				const bool bTrySpin = ETrySpin::Yes == TrySpin;
+				const unsigned SpinLimit = bTrySpin ? UE::Private::TransactionallySafeMutexPool::SpinLimit : 1;
+				for (unsigned SpinCount = 0; SpinCount < SpinLimit; SpinCount++)
+				{
+					if (Mutex.TryLock())
+					{
+						TransactionalLockCount = 1;
+						return true;
+					}
+					else if (bTrySpin)
+					{
+						UE::Private::TransactionallySafeMutexPool::Yield();
+					}
+				}
+			}
+			else if (AllowIfPreviouslyLocked == ERecursive::Yes)
+			{
+				TransactionalLockCount += 1;
+				return true;
+			}
+
+			return false;
 		}
 
 		AUTORTFM_ENABLE void Acquire()

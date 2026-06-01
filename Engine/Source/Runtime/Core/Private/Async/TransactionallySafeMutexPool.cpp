@@ -3,6 +3,7 @@
 #include "Async/TransactionallySafeMutexPool.h"
 #include "AutoRTFM.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/ThreadSafeCounter.h"
 
 #if !UE_BUILD_SHIPPING
@@ -17,6 +18,11 @@ static FAllocatorType& SingletonMutexAllocator()
 {
 	static FAllocatorType* Allocator = new (GAllocatorStorage) FAllocatorType;
 	return *Allocator;
+}
+
+void UE::Private::TransactionallySafeMutexPool::Yield()
+{
+	FPlatformProcess::Yield();
 }
 
 void* UE::Private::TransactionallySafeMutexPool::Allocate()
