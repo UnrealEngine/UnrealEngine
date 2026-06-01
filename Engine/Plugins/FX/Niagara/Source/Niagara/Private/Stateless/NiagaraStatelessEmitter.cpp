@@ -877,6 +877,21 @@ FNiagaraStatelessSpawnInfo& UNiagaraStatelessEmitter::AddSpawnInfo()
 	return SpawnInfos.AddDefaulted_GetRef();
 }
 
+#if WITH_EDITORONLY_DATA
+void UNiagaraStatelessEmitter::SetEmitterState(const FNiagaraEmitterStateData& InEmitterState)
+{
+	FNiagaraSystemUpdateContext UpdateContext;
+	UpdateContext.SetDestroyOnAdd(true);
+	if (UNiagaraSystem* Owner = GetTypedOuter<UNiagaraSystem>())
+	{
+		UpdateContext.Add(Owner, true);
+	}
+
+	Modify();
+	EmitterState = InEmitterState;
+}
+#endif
+
 void UNiagaraStatelessEmitter::RemoveSpawnInfoBySourceId(FGuid& InSourceIdToRemove)
 {
 	FNiagaraSystemUpdateContext UpdateContext;

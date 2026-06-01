@@ -285,6 +285,7 @@ struct FNiagaraDistributionRangeVector3 : public FNiagaraDistributionBase
 	FVector3f Max = GetDefaultValue();
 
 	NIAGARA_API void InitConstant(const FVector3f& Value);
+	NIAGARA_API void InitRange(const FVector3f& MinValue, const FVector3f& MaxValue);
 	NIAGARA_API FNiagaraStatelessRangeVector3 CalculateRange(const FVector3f& Default = GetDefaultValue()) const;
 
 #if WITH_EDITORONLY_DATA
