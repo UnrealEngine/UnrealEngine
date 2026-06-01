@@ -1366,16 +1366,21 @@ void SVEUVDebugPanel::OnComboBoxSelectionChanged(TSharedPtr<int32> InItem, ESele
 	}
 }
 
+static FString FormatCaptureLabel(int32 Index, const VEUV::FDebugCapture& Capture)
+{
+	const TCHAR* ConfigLabel = Capture.Config.Label ? Capture.Config.Label : TEXT("");
+	return FString::Printf(TEXT("#%d - %s - %s (%d charts, %.0f ms)"),
+		Index, *Capture.Timestamp.ToString(TEXT("%H:%M:%S")), ConfigLabel,
+		Capture.Result.Charts.Num(), Capture.Result.Stats.TotalMs);
+}
+
 TSharedRef<SWidget> SVEUVDebugPanel::GenerateComboBoxRow(TSharedPtr<int32> InItem)
 {
 	int32 CaptureIndex = *InItem;
 	FString Label;
 	if (Captures.IsValidIndex(CaptureIndex))
 	{
-		const TSharedPtr<VEUV::FDebugCapture>& Capture = Captures[CaptureIndex];
-		Label = FString::Printf(TEXT("#%d - %s (%d charts, %.0f ms)"),
-			CaptureIndex, *Capture->Timestamp.ToString(TEXT("%H:%M:%S")),
-			Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs);
+		Label = FormatCaptureLabel(CaptureIndex, *Captures[CaptureIndex]);
 	}
 	return SNew(STextBlock).Text(FText::FromString(Label));
 }
@@ -1384,10 +1389,7 @@ FText SVEUVDebugPanel::GetSelectedComboBoxText() const
 {
 	if (Captures.IsValidIndex(SelectedCaptureIndex))
 	{
-		const TSharedPtr<VEUV::FDebugCapture>& Capture = Captures[SelectedCaptureIndex];
-		return FText::FromString(FString::Printf(TEXT("#%d - %s (%d charts, %.0f ms)"),
-			SelectedCaptureIndex, *Capture->Timestamp.ToString(TEXT("%H:%M:%S")),
-			Capture->Result.Charts.Num(), Capture->Result.Stats.TotalMs));
+		return FText::FromString(FormatCaptureLabel(SelectedCaptureIndex, *Captures[SelectedCaptureIndex]));
 	}
 	return FText::FromString(TEXT("No captures"));
 }
