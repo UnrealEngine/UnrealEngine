@@ -56,6 +56,7 @@ protected:
 	UE_API void UpdateStateTreeOutliner();
 	UE_API void UpdateStateCentricView();
 	UE_API void UpdateStateTreeHierarchyGraph();
+	UE_API void UpdateStateTreeEventsView();
 
 	UE_API void HandleTabSpawned(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
 	UE_API void HandleTabClosed(UE::StateTreeEditor::FSpawnedWorkspaceTab SpawnedTab);
@@ -65,7 +66,6 @@ protected:
 	TSharedPtr<IStateTreeEditorHost> EditorHost;
 
 	/** Tree Outliner */
-	TSharedPtr<SWidget> StateTreeOutliner = nullptr;
 	TWeakPtr<SDockTab> WeakOutlinerTab = nullptr;
 
 	/** State Centric View */
@@ -73,6 +73,9 @@ protected:
 
 	/** Hierarchy Graph */
 	TWeakPtr<SDockTab> WeakHierarchyTab = nullptr;
+
+	/** Events View */
+	TWeakPtr<SDockTab> WeakEventsTab = nullptr;
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API void UpdateDebuggerView();

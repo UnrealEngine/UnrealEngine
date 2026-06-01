@@ -20,6 +20,7 @@
 #include "EditorModeManager.h"
 #include "FindTools/SStateTreeFind.h"
 #include "IContentBrowserSingleton.h"
+#include "SStateTreeEventsView.h"
 #include "SStateTreeOutliner.h"
 #include "HierarchyGraphView/StateTreeHierarchyGraph.h"
 #include "HierarchyGraphView/SStateTreeHierarchyGraph.h"
@@ -206,6 +207,11 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 	{
 		WeakOutlinerTab = SpawnedTab.DockTab;
 		UpdateStateTreeOutliner();
+	}
+	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::EventsTabId)
+	{
+		WeakEventsTab = SpawnedTab.DockTab;
+		UpdateStateTreeEventsView();
 	}
 	else if (SpawnedTab.TabID == UE::StateTreeEditor::FWorkspaceTabHost::SearchTabId)
 	{
@@ -522,6 +528,7 @@ void FStateTreeEditorModeToolkit::OnStateTreeChanged()
 	UpdateStateTreeOutliner();
 	UpdateStateTreeHierarchyGraph();
 	UpdateStateCentricView();
+	UpdateStateTreeEventsView();
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UpdateDebuggerView();
@@ -704,7 +711,9 @@ const FPropertyBindingBindingCollection* FStateTreeEditorModeToolkit::GetBinding
 
 void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 {
-	StateTreeOutliner = SNullWidget::NullWidget;
+	if (TSharedPtr<SDockTab> SharedOutlinerTab = WeakOutlinerTab.Pin())
+	{
+		TSharedRef<SWidget> StateTreeOutliner = SNullWidget::NullWidget;
 	if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
 	{
 		if (EditorMode->GetStateTree())
@@ -716,9 +725,7 @@ void FStateTreeEditorModeToolkit::UpdateStateTreeOutliner()
 		}
 	}
 
-	if(TSharedPtr<SDockTab> SharedOutlinerTab = WeakOutlinerTab.Pin())
-	{
-		SharedOutlinerTab->SetContent(StateTreeOutliner.ToSharedRef());
+		SharedOutlinerTab->SetContent(StateTreeOutliner);
 	}
 }
 
@@ -796,6 +803,26 @@ void FStateTreeEditorModeToolkit::UpdateStateCentricView()
 			];
 
 		StateCentricViewTab->SetContent(StateCentricViewAndBar);
+	}
+}
+
+void FStateTreeEditorModeToolkit::UpdateStateTreeEventsView()
+{
+	if (TSharedPtr<SDockTab> SharedEventsTab = WeakEventsTab.Pin())
+	{
+		TSharedRef<SWidget> StateTreeEventsView = SNullWidget::NullWidget;
+		if (UStateTreeEditorMode* EditorMode = WeakEditorMode.Get())
+		{
+			if (EditorMode->GetStateTree())
+			{
+				if (UStateTreeEditingSubsystem* Subsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+				{
+					StateTreeEventsView = SNew(UE::StateTree::Editor::SEventsView, Subsystem->FindOrAddViewModel(EditorMode->GetStateTree()));
+				}
+			}
+		}
+
+		SharedEventsTab->SetContent(StateTreeEventsView);
 	}
 }
 
