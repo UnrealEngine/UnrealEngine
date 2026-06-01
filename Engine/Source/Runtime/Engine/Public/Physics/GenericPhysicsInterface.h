@@ -121,6 +121,13 @@ namespace Chaos::Private
 
 		/**
 		*  INTERNAL USE ONLY
+		*  Physics thread overlap query:
+		*  Find overlapping shapes with a given shape, gathering all touching and blocking hits.
+		*/
+		UE_INTERNAL	static ENGINE_API bool GeomOverlapMulti(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams = FCollisionObjectQueryParams::DefaultObjectQueryParam);
+
+		/**
+		*  INTERNAL USE ONLY
 		*  Physics thread shape sweep:
 		*  Trace a FCollisionShape against the world and return touching hits and then first blocking hit
 		*  Results are sorted, so a blocking hit (if found) will be the last element of the array

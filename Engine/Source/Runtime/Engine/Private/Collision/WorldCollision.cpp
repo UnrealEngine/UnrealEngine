@@ -40,6 +40,7 @@ DEFINE_STAT(STAT_Collision_PreFilter);
 DEFINE_STAT(STAT_Collision_SpherecastMultiple_Internal);
 DEFINE_STAT(STAT_Collision_GeomSweepMultiple_Internal);
 DEFINE_STAT(STAT_Collision_RaycastMultiple_Internal);
+DEFINE_STAT(STAT_Collision_GeomOverlapMultiple_Internal);
 
 /** default collision response container - to be used without reconstructing every time**/
 FCollisionResponseContainer FCollisionResponseContainer::DefaultResponseContainer(ECR_Block);

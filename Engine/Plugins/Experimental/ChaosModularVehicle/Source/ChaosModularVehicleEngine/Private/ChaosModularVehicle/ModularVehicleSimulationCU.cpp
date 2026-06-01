@@ -242,7 +242,8 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		if (InWorld && Box.IsValid && !Box.ContainsNaN() && Box.GetSize().Length() > 0)
 		{
 			FCollisionShape Shape = FCollisionShape::MakeBox(Box.GetExtent());
-			bHasOverlap = FGenericPhysicsInterface::GeomOverlapMulti(
+			// Note: Make sure to query PT explicitly.
+			bHasOverlap = Chaos::Private::FGenericPhysicsInterface_Internal::GeomOverlapMulti(
 				InWorld,
 				Shape,
 				Box.GetCenter(),

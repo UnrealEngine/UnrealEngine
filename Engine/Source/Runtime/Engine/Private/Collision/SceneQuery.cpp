@@ -1408,6 +1408,32 @@ bool FGenericPhysicsInterface::GeomOverlapMulti(const UWorld* World, const FPhys
 	return GeomOverlapMulti(World, FChaosEngineInterface::GetGeometryCollection(InGeom), InPosition, InRotation, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams);
 }
 
+namespace Chaos::Private
+{
+	bool FGenericPhysicsInterface_Internal::GeomOverlapMulti(const UWorld* World, const FCollisionShape& InGeom, const FVector& InPosition, const FQuat& InRotation, TArray<FOverlapResult>& OutOverlaps, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
+	{
+		SCOPE_CYCLE_COUNTER(STAT_Collision_SceneQueryTotal);
+		SCOPE_CYCLE_COUNTER(STAT_Collision_GeomOverlapMultiple_Internal);
+		CSV_SCOPED_TIMING_STAT(SceneQuery, GeomOverlapMultiple_Internal);
+
+		Chaos::EnsureIsInPhysicsThreadContext();
+
+		if ((World == nullptr) || (World->GetPhysicsScene() == nullptr))
+		{
+			return false;
+		}
+
+		const FTransform GeomTransform(InRotation, InPosition);
+
+		TGeomSQInputs<FCollisionShape> SQInputs = GeomToSQInputs(InGeom, GeomTransform.GetRotation());
+		const FPhysicsGeometry& Geom = *SQInputs.GetGeometry();
+		const FCollisionShape& CollisionAnalyzerShape = *SQInputs.GetCollisionShape();
+
+		// Do an explicit PT query. The FPTOverlapHit type selects the internal solver structure inside LowLevelOverlap.
+		return GeomOverlapMultiImp<ChaosInterface::FPTOverlapHit, EQueryInfo::GatherAll>(World, Geom, CollisionAnalyzerShape, GeomTransform, OutOverlaps, TraceChannel, Params, ResponseParams, ObjectParams, FDefaultAccelContainer{});
+	}
+}
+
 template<typename AccelType, typename GeomType>
 bool FGenericGeomPhysicsInterfaceUsingSpatialAcceleration<AccelType, GeomType>::GeomSweepSingle(const AccelType& Accel, const UWorld* World, const GeomType& InGeom, const FQuat& Rot, FHitResult& OutHit, FVector Start, FVector End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params, const FCollisionResponseParams& ResponseParams, const FCollisionObjectQueryParams& ObjectParams)
 {
