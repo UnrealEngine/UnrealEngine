@@ -18810,6 +18810,7 @@ private:
         {
             TSet<const CLogicalScope*> Visited;
             TArray<const CInterface*> Interfaces;
+            TSet<const CDataDefinition*> InitializedByClassOverride;
 
             if (!ClassType->IsExplicitlyConcrete())
             {
@@ -18824,7 +18825,21 @@ private:
                             Interfaces.Push(ParentInterface);
                         }
 
-                        ValidateScopeDataDefinitionCanBeInstantiated(C, DataDefAst);
+						// Validate first, passing in any overrides already accumulated from subclasses, then add this class's overrides.
+						// Even if this is the basemost class, we need the full set of overrides for the interface loop below.
+                        ValidateScopeDataDefinitionCanBeInstantiated(C, DataDefAst, &InitializedByClassOverride);
+                        for (const CDataDefinition* Def : C->GetDefinitionsOfKind<CDataDefinition>())
+                        {
+                            if (Def->HasInitializer())
+                            {
+                                for (const CDataDefinition* Base = Def->GetOverriddenDefinition();
+                                     Base != nullptr;
+                                     Base = Base->GetOverriddenDefinition())
+                                {
+                                    InitializedByClassOverride.Insert(Base);
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -18839,7 +18854,7 @@ private:
                             Interfaces.Push(ParentInterface);
                         }
 
-                        ValidateScopeDataDefinitionCanBeInstantiated(I, DataDefAst);
+                        ValidateScopeDataDefinitionCanBeInstantiated(I, DataDefAst, &InitializedByClassOverride);
                     }
                 }
             }
@@ -18876,7 +18891,7 @@ private:
         }
     }
 
-    void ValidateScopeDataDefinitionCanBeInstantiated(const CLogicalScope* Scope, TSRef<CExprDataDefinition> DataDefAst)
+    void ValidateScopeDataDefinitionCanBeInstantiated(const CLogicalScope* Scope, TSRef<CExprDataDefinition> DataDefAst, const TSet<const CDataDefinition*>* InitializedByClassOverride = nullptr)
     {
         const CClass* EditableAttrClass = _Program->_editable.Get();
         ULANG_ASSERT(EditableAttrClass != nullptr);
@@ -18886,10 +18901,12 @@ private:
         for (const CDataDefinition* DataMember : Scope->GetDefinitionsOfKind<CDataDefinition>())
         {
             const bool bHasEditableNonConcreteAttrClass = EditableNonConcreteAttrClass && DataMember->GetPrototypeDefinition()->HasAttributeSubclass(EditableNonConcreteAttrClass, *_Program);
+            const bool bSatisfiedByClassOverride = InitializedByClassOverride && InitializedByClassOverride->Contains(DataMember);
             // Call out any fields that are non-editable and not initialized. Those can't be instantiated as part of an @editable
             if (!DataMember->HasInitializer() &&
                 !DataMember->GetPrototypeDefinition()->HasAttributeSubclass(EditableAttrClass, *_Program) &&
-                !bHasEditableNonConcreteAttrClass)
+                !bHasEditableNonConcreteAttrClass &&
+                !bSatisfiedByClassOverride)
             {
                 AppendGlitch(
                     *DataDefAst,
