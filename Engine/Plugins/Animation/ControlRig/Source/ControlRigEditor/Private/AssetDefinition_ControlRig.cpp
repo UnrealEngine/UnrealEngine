@@ -2,6 +2,7 @@
 
 #include "AssetDefinition_ControlRig.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "ControlRigBlueprintGeneratedClass.h"
 #include "ControlRigRuntimeAsset.h"
 #include "Misc/AssetFilterData.h"
 
@@ -40,15 +41,17 @@ TConstArrayView<FAssetCategoryPath> UAssetDefinition_ControlRig::GetAssetCategor
 
 void UAssetDefinition_ControlRig::BuildFilters(TArray<FAssetFilterData>& OutFilters) const
 {
-	// Create a single filter that matches BOTH Control Rig asset types
+	// Create a single filter that matches all Control Rig asset types.
 	// Use the primary class path as the filter name for uniqueness (matches default BuildFilters pattern)
 	FAssetFilterData ControlRigFilter;
 	ControlRigFilter.Name = UControlRigBlueprint::StaticClass()->GetClassPathName().ToString();
 	ControlRigFilter.DisplayText = LOCTEXT("AssetTypeActions_ControlRigFilter", "Control Rig");
 	ControlRigFilter.FilterCategories = Categories;
 
-	// Add both Control Rig class paths to the filter - this makes the filter match either type
+	// Add all Control Rig class paths to the filter so the filter matches uncooked blueprints,
+	// cooked blueprint-generated classes, and runtime assets.
 	ControlRigFilter.Filter.ClassPaths.Add(UControlRigBlueprint::StaticClass()->GetClassPathName());
+	ControlRigFilter.Filter.ClassPaths.Add(UControlRigBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 	ControlRigFilter.Filter.ClassPaths.Add(UControlRigRuntimeAsset::StaticClass()->GetClassPathName());
 	ControlRigFilter.Filter.bRecursiveClasses = true;
 
