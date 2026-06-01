@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "AutoRTFM.h"
 #include "Concepts/NotCVRefTo.h"
@@ -61,12 +62,12 @@ namespace UE::Core::Private::Function
 		/**
 		 * Destructor.
 		 */
-		virtual void Destroy() = 0;
+		AUTORTFM_OVERRIDE_MAY_DISABLE virtual void Destroy() = 0;
 
 		/**
 		 * Destructor.
 		 */
-		virtual ~IFunction_OwnedObject() = default;
+		AUTORTFM_OVERRIDE_MAY_DISABLE virtual ~IFunction_OwnedObject() = default;
 	};
 
 	template <typename T, bool bUnique, bool bOnHeap>

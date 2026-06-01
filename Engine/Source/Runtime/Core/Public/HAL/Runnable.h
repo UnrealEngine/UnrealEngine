@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 
 /**
@@ -16,7 +17,7 @@
  * Run() is called where the real threaded work is done. Upon completion, Exit() is called to allow
  * correct clean up.
  */
-class FRunnable
+class AUTORTFM_OVERRIDE_MAY_DISABLE FRunnable
 {
 public:
 

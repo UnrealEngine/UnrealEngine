@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 
@@ -25,7 +26,7 @@ class UWorld;
 #endif
 
 // Any object that is capable of taking commands.
-class FExec
+class AUTORTFM_OVERRIDE_MAY_DISABLE FExec
 {
 public:
 	CORE_API virtual ~FExec();

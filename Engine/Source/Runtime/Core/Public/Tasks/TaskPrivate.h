@@ -199,13 +199,13 @@ namespace UE::Tasks
 				CaptureInheritedContext();
 			}
 
-			virtual ~FTaskBase()
+			AUTORTFM_OVERRIDE_MAY_DISABLE virtual ~FTaskBase()
 			{
 				check(IsCompleted());
 				TaskTrace::Destroyed(GetTraceId());
 			}
 
-			virtual void ExecuteTask() = 0;
+			AUTORTFM_OVERRIDE_MAY_DISABLE virtual void ExecuteTask() = 0;
 
 		public:
 			// returns true if it's valid to wait for the task completion.

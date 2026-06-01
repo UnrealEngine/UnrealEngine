@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreFwd.h"
 #include "CoreTypes.h"
 #include "Containers/EnumAsByteFwd.h"
@@ -1208,7 +1209,7 @@ private:
  * Base class for archives that can be used for loading, saving, and garbage
  * collecting in a byte order neutral way.
  */
-class FArchive : private FArchiveState
+class AUTORTFM_OVERRIDE_MAY_DISABLE FArchive : private FArchiveState
 {
 public:
 	FArchive() = default;

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/ContainersFwd.h"
 #include "CoreTypes.h"
 #include "Memory/MemoryFwd.h"
@@ -48,7 +49,7 @@ namespace UE::SharedBuffer::Private { struct FWeakOps; }
  * A derived type must call SetIsMaterialized from its constructor, unless it implements deferred
  * materialization by overriding MaterializeBuffer.
  */
-class FBufferOwner
+class AUTORTFM_OVERRIDE_MAY_DISABLE FBufferOwner
 {
 private:
 	enum class EBufferOwnerFlags : uint8;

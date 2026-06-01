@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "AutoRTFM/Defines.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
 #include "Misc/ScopeExit.h"
@@ -46,7 +47,7 @@ namespace LowLevelTasks
 		friend class TTaskDelegate;
 
 		using ThisClass = TTaskDelegate<ReturnType(ParamTypes...), TotalSize>;
-		struct TTaskDelegateBase
+		struct AUTORTFM_OVERRIDE_MAY_DISABLE TTaskDelegateBase
 		{
 			virtual void Move(TTaskDelegateBase&, void*, void*, uint32) 
 			{

@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Async/Future.h"
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
@@ -114,6 +115,12 @@ enum class EAutomationTestFlags
 	// and within another transaction that aborts. (The test will also execute non-transactionally.)
 	SupportsAutoRTFM = 0x00020000,
 
+	// Enables AutoRTFM instrumentation for the test function, but does not
+	// automatically execute the test within transactions. This is useful for
+	// tests that hold inner classes which need to be AutoRTFM-enabled - for
+	// example inner classes that override AutoRTFM-enabled virtual functions.
+	EnableAutoRTFM = 0x00040000,
+
 	//~ Priority of the test
 	// The highest priority possible. Showstopper/blocker.
 	CriticalPriority			= 0x00100000,
@@ -167,6 +174,7 @@ inline constexpr FAutomationTestFlagEntry AutomationTestFlagEntries[] = {
 	{ANSITEXTVIEW("CommandletContext"),      EAutomationTestFlags::CommandletContext},
 	{ANSITEXTVIEW("ProgramContext"),         EAutomationTestFlags::ProgramContext},
 	{ANSITEXTVIEW("SupportsAutoRTFM"),       EAutomationTestFlags::SupportsAutoRTFM},
+	{ANSITEXTVIEW("EnableAutoRTFM"),         EAutomationTestFlags::EnableAutoRTFM},
 	{ANSITEXTVIEW("ApplicationContextMask"), EAutomationTestFlags_ApplicationContextMask},
 	{ANSITEXTVIEW("NonNullRHI"),             EAutomationTestFlags::NonNullRHI},
 	{ANSITEXTVIEW("RequiresUser"),           EAutomationTestFlags::RequiresUser},
@@ -670,7 +678,7 @@ protected:
 /**
  * Simple abstract base class for networked, multi-participant tests
  */
-class IAutomationNetworkCommand : public TSharedFromThis<IAutomationNetworkCommand>
+class AUTORTFM_OVERRIDE_MAY_DISABLE IAutomationNetworkCommand : public TSharedFromThis<IAutomationNetworkCommand>
 {
 public:
 	/* virtual destructor */
@@ -2759,7 +2767,7 @@ protected:
 	 * @param Parameters - Parameter list for the test (but it will be empty for simple tests)
 	 * @return TRUE if the test was run successfully; FALSE otherwise
 	 */
-	virtual bool RunTest(const FString& Parameters)=0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual bool RunTest(const FString& Parameters)=0;
 
 	/** Sets the parameter context of the test. */
 	virtual void SetTestContext(FString Context) { TestParameterContext = Context; }
@@ -3916,7 +3924,7 @@ protected:
 		}
 	}
 
-	virtual void Define() = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void Define() = 0;
 
 	void PostDefine()
 	{
@@ -4457,7 +4465,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4486,7 +4494,7 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual void GetTests(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands) const override; \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4516,7 +4524,7 @@ public: \
 			OutBeautifiedNames.Add(PrettyName); \
 			OutTestCommands.Add(FString()); \
 		} \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	};
@@ -4542,7 +4550,7 @@ public: \
 		virtual FString GetTestSourceFileName() const override { return FileName; } \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual bool RunTest(const FString& Parameters) override; \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
 	private: \
@@ -4577,7 +4585,7 @@ public: \
 	};
 
 #define BEGIN_DEFINE_SPEC_PRIVATE( TClass, PrettyName, TFlags, FileName, LineNumber, ... ) \
-	class AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) TClass : public FAutomationSpecBase \
+	class TClass : public FAutomationSpecBase \
 	{ \
 	public: \
 		TClass( const FString& InName ) \
@@ -4599,6 +4607,7 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
+		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM | EAutomationTestFlags::EnableAutoRTFM)) \
 		virtual void Define() override;
 
 #define REGISTER_SIMPLE_AUTOMATION_TEST_TAGS( TClass, PrettyName, TagsString ) \

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 
 /**
@@ -27,7 +28,7 @@
  * FModuleManager::AbandonModule                     | ----    | ----     | No        | Yes      |
  * FModuleManager::AbandonModuleWithCallback         | ----    | ----     | Yes       | Yes      |
  */
-class IModuleInterface
+class AUTORTFM_OVERRIDE_MAY_DISABLE IModuleInterface
 {
 public:
 

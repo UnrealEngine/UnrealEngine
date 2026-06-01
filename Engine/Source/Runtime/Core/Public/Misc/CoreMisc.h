@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
@@ -24,7 +25,7 @@ class UWorld;
  * Exec handler that registers itself and is being routed via StaticExec.
  * Note: Not intended for use with UObjects!
  */
-class FSelfRegisteringExec : public FExec
+class AUTORTFM_OVERRIDE_MAY_DISABLE FSelfRegisteringExec : public FExec
 {
 public:
 	/** Constructor, registering this instance. */
@@ -37,7 +38,7 @@ public:
 };
 
 /** Registers a static Exec function using FSelfRegisteringExec. */
-class FStaticSelfRegisteringExec : public FSelfRegisteringExec
+class AUTORTFM_OVERRIDE_MAY_DISABLE FStaticSelfRegisteringExec : public FSelfRegisteringExec
 {
 public:
 
@@ -56,7 +57,7 @@ private:
 };
 
 /** Registers a static Exec_Dev function using FSelfRegisteringExec. */
-class FStaticSelfRegisteringExec_Dev: public FSelfRegisteringExec
+class AUTORTFM_OVERRIDE_MAY_DISABLE FStaticSelfRegisteringExec_Dev: public FSelfRegisteringExec
 {
 public:
 
@@ -73,7 +74,7 @@ private:
 };
 
 /** Registers a static Exec_Editor function using FSelfRegisteringExec. */
-class FStaticSelfRegisteringExec_Editor: public FSelfRegisteringExec
+class AUTORTFM_OVERRIDE_MAY_DISABLE FStaticSelfRegisteringExec_Editor: public FSelfRegisteringExec
 {
 public:
 
