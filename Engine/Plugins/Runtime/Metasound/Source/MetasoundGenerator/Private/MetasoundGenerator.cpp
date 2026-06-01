@@ -1052,6 +1052,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		InitBase(InParams);
 		// attempt to use operator cache instead of building a new operator.
 		bool bDidUseCachedOperator = false;
+
+#if WITH_EDITOR
+
+		// Do not enable the automatic operator pool if the editor is enabled because it 
+		// will hold onto metasounds while they are being edited.  When the metasound
+		// is played, it will retrieve the cached metasound instead of the latest. 
+	 	const bool bIsOperatorPoolEnabled = false;
+
+#else // !WITH_EDITOR
+	  
 		const bool bIsOperatorPoolEnabled = ConsoleVariables::bEnableExperimentalAutoCachingForOneShotOperators || ConsoleVariables::bEnableExperimentalAutoCachingForAllOperators;
 		// Dynamic operators cannot use the operator cache because they can change their internal structure. 
 		// The operator cache assumes that the operator is unchanged from it's original structure. 
@@ -1059,6 +1069,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			bUseOperatorPool = ConsoleVariables::bEnableExperimentalAutoCachingForAllOperators || MetasoundGeneratorPrivate::HasOneShotInterface(InParams.Graph->GetVertexInterface());
 		}
+
+#endif // if WITH_EDITOR
 
 		// check the cache for manually pre-cached operators
 		// even if the cvars disable automatic cache population.
