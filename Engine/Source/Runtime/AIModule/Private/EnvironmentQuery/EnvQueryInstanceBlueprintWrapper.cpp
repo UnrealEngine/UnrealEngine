@@ -105,6 +105,28 @@ bool UEnvQueryInstanceBlueprintWrapper::GetQueryResultsAsLocations(TArray<FVecto
 	return false;
 }
 
+bool UEnvQueryInstanceBlueprintWrapper::GetQueryResultsAsTransforms(TArray<FTransform>& ResultTransforms) const
+{
+	ResultTransforms.Empty();
+
+	if (QueryResult.IsValid() &&
+		(QueryResult->GetRawStatus() == EEnvQueryStatus::Success))
+	{
+		if (RunMode != EEnvQueryRunMode::AllMatching)
+		{
+			ResultTransforms.Add(QueryResult->GetItemAsTransform(0));
+		}
+		else
+		{
+			QueryResult->GetAllAsTransforms(ResultTransforms);
+		}
+
+		return (ResultTransforms.Num() > 0);
+	}
+
+	return false;
+}
+
 TArray<FVector> UEnvQueryInstanceBlueprintWrapper::GetResultsAsLocations() const
 {
 	TArray<FVector> Results;

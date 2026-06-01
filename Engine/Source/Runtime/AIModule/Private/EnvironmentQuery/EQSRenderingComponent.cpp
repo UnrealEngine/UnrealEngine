@@ -22,6 +22,17 @@ namespace FEQSRenderingHelper
 		}
 		return FVector::ZeroVector;
 	}
+
+	FRotator ExtractRotation(TSubclassOf<UEnvQueryItemType> ItemType, const TArray<uint8>& RawData, const TArray<FEnvQueryItem>& Items, int32 Index)
+	{
+		if (Items.IsValidIndex(Index) &&
+			ItemType->IsChildOf(UEnvQueryItemType_VectorBase::StaticClass()))
+		{
+			const UEnvQueryItemType_VectorBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_VectorBase>();
+			return DefTypeOb->GetItemRotation(RawData.GetData() + Items[Index].DataOffset);
+		}
+		return FRotator::ZeroRotator;
+	}
 }
 
 //----------------------------------------------------------------------//
@@ -35,7 +46,7 @@ SIZE_T FEQSSceneProxy::GetTypeHash() const
 	return reinterpret_cast<size_t>(&UniquePointer);
 }
 
-FEQSSceneProxy::FEQSSceneProxy(const UPrimitiveComponent& InComponent, const FString& InViewFlagName, const TArray<FSphere>& InSpheres, const TArray<FText3d>& InTexts)
+FEQSSceneProxy::FEQSSceneProxy(const UPrimitiveComponent& InComponent, const FString& InViewFlagName, const TArray<FSphere>& InSpheres, const TArray<FText3d>& InTexts, const TArray<FCoordinateSystem>& InCoordinateSystems)
 	: FDebugRenderSceneProxy(&InComponent)
 	, ActorOwner(nullptr)
 	, QueryDataSource(nullptr)
@@ -48,9 +59,11 @@ FEQSSceneProxy::FEQSSceneProxy(const UPrimitiveComponent& InComponent, const FSt
 
 	Spheres = InSpheres;
 	Texts = InTexts;
-	
+	CoordinateSystems = InCoordinateSystems;
+
 	const UEQSRenderingComponent* MyRenderComp = Cast<const UEQSRenderingComponent>(&InComponent);
 	bDrawOnlyWhenSelected = MyRenderComp && MyRenderComp->bDrawOnlyWhenSelected;
+	const bool bDrawItemOrientation = MyRenderComp && MyRenderComp->bDrawItemOrientation;
 
 	ActorOwner = InComponent.GetOwner();
 	QueryDataSource = Cast<const IEQSQueryResultSourceInterface>(ActorOwner);
@@ -60,16 +73,16 @@ FEQSSceneProxy::FEQSSceneProxy(const UPrimitiveComponent& InComponent, const FSt
 	}
 
 #if  USE_EQS_DEBUGGER 
-	if (Spheres.Num() == 0 && Texts.Num() == 0 && QueryDataSource != nullptr)
+	if (Spheres.Num() == 0 && Texts.Num() == 0 && CoordinateSystems.Num() == 0 && QueryDataSource != nullptr)
 	{
 		TArray<EQSDebug::FDebugHelper> DebugItems;
-		FEQSSceneProxy::CollectEQSData(&InComponent, QueryDataSource, Spheres, Texts, DebugItems);
+		FEQSSceneProxy::CollectEQSData(&InComponent, QueryDataSource, Spheres, Texts, DebugItems, bDrawItemOrientation ? &CoordinateSystems : nullptr);
 	}
 #endif
 }
 
 #if  USE_EQS_DEBUGGER
-void FEQSSceneProxy::CollectEQSData(const UPrimitiveComponent* InComponent, const IEQSQueryResultSourceInterface* InQueryDataSource, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems)
+void FEQSSceneProxy::CollectEQSData(const UPrimitiveComponent* InComponent, const IEQSQueryResultSourceInterface* InQueryDataSource, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems, TArray<FCoordinateSystem>* OutCoordinateSystems)
 {
 	AActor* ActorOwner = InComponent ? InComponent->GetOwner() : nullptr;
 	IEQSQueryResultSourceInterface* QueryDataSource = const_cast<IEQSQueryResultSourceInterface*>(InQueryDataSource);
@@ -91,7 +104,7 @@ void FEQSSceneProxy::CollectEQSData(const UPrimitiveComponent* InComponent, cons
 
 	FEQSSceneProxy::CollectEQSData(ResultItems, QueryInstance,
 		QueryDataSource->GetHighlightRangePct(), QueryDataSource->GetShouldDrawFailedItems(),
-		Spheres, Texts, DebugItems);
+		Spheres, Texts, DebugItems, OutCoordinateSystems);
 
 	if (ActorOwner && Spheres.Num() > EQSMaxItemsDrawn)
 	{
@@ -102,7 +115,7 @@ void FEQSSceneProxy::CollectEQSData(const UPrimitiveComponent* InComponent, cons
 	}
 }
 
-void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FEnvQueryInstance* QueryInstance, float HighlightRangePct, bool ShouldDrawFailedItems, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems)
+void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FEnvQueryInstance* QueryInstance, float HighlightRangePct, bool ShouldDrawFailedItems, TArray<FSphere>& Spheres, TArray<FText3d>& Texts, TArray<EQSDebug::FDebugHelper>& DebugItems, TArray<FCoordinateSystem>* OutCoordinateSystems)
 {
 	if (ResultItems == nullptr)
 	{
@@ -155,11 +168,16 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 				const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 				const FVector Loc = FEQSRenderingHelper::ExtractLocation(ResultItems->ItemType, RawData, Items, ItemIndex);
-				Spheres.Add(FSphere(Radius, Loc, bNoTestsPerformed == false
-					? FLinearColor(FColor::MakeRedToGreenColorFromScalar(NormalizedScore))
-					: FLinearColor(0.2f, 1.0f, 1.0f, 1)));
+				const FColor Color = !bNoTestsPerformed ? FColor::MakeRedToGreenColorFromScalar(NormalizedScore) : FColor(51, 255, 255, 255);
+				Spheres.Add(FSphere(Radius, Loc, Color));
 
 				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
+
+				if (OutCoordinateSystems)
+				{
+					const FRotator Rot = FEQSRenderingHelper::ExtractRotation(ResultItems->ItemType, RawData, Items, ItemIndex);
+					OutCoordinateSystems->Add(FCoordinateSystem(Loc, Rot, 2*Radius, Color, 1.f));
+				}
 
 				const FString Label = bNoTestsPerformed ? TEXT("") : FString::Printf(TEXT("%.2f"), Items[ItemIndex].Score);
 				Texts.Add(FText3d(Label, Loc, FLinearColor::White));
@@ -174,9 +192,16 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 			constexpr bool bLowRadius = false;
 			const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 			const FVector Loc = FEQSRenderingHelper::ExtractLocation(ResultItems->ItemType, RawData, Items, 0);
-			Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0f, 1.0f, 0.12f, 1)));
+			const FColor Color = FColor(0, 255, 30, 255);
+			Spheres.Add(FSphere(Radius, Loc, Color));
 
 			DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
+
+			if (OutCoordinateSystems)
+			{
+				const FRotator Rot = FEQSRenderingHelper::ExtractRotation(ResultItems->ItemType, RawData, Items, 0);
+				OutCoordinateSystems->Add(FCoordinateSystem(Loc, Rot, 2*Radius, Color, 1.f));
+			}
 
 			const FString Label = FString::Printf(TEXT("Winner %.2f"), Score);
 			Texts.Add(FText3d(Label, Loc, FLinearColor::White));
@@ -190,10 +215,17 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 				const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 				const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 				const FVector Loc = FEQSRenderingHelper::ExtractLocation(ResultItems->ItemType, RawData, Items, ItemIndex);
-				Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0, 0.2f, 0.025f, 1)));
+				const FColor Color = FColor(0, 51, 7, 255);
+				Spheres.Add(FSphere(Radius, Loc, Color));
 
 				DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius));
-				
+
+				if (OutCoordinateSystems)
+				{
+					const FRotator Rot = FEQSRenderingHelper::ExtractRotation(ResultItems->ItemType, RawData, Items, ItemIndex);
+					OutCoordinateSystems->Add(FCoordinateSystem(Loc, Rot, 2*Radius, Color, 1.f));
+				}
+
 				const FString Label = bNoTestsPerformed ? TEXT("") : FString::Printf(TEXT("%.2f"), Score);
 				Texts.Add(FText3d(Label, Loc, FLinearColor::White));
 			}
@@ -218,7 +250,14 @@ void FEQSSceneProxy::CollectEQSData(const FEnvQueryResult* ResultItems, const FE
 			const bool bLowRadius = (HighlightThreshold < FLT_MAX) && (bNoTestsPerformed || (Items[ItemIndex].Score < HighlightThreshold));
 			const float Radius = ItemDrawRadius.X * (bLowRadius ? 0.2f : 1.0f);
 			const FVector Loc = FEQSRenderingHelper::ExtractLocation(QueryInstance->ItemType, InstanceDebugData.RawData, DebugQueryItems, ItemIndex);
-			Spheres.Add(FSphere(Radius, Loc, FLinearColor(0.0f, 0.0f, 0.6f, 0.6f)));
+			const FColor Color = FColor(0, 0, 153, 153);
+			Spheres.Add(FSphere(Radius, Loc, Color));
+
+			if (OutCoordinateSystems)
+			{
+				const FRotator Rot = FEQSRenderingHelper::ExtractRotation(QueryInstance->ItemType, InstanceDebugData.RawData, DebugQueryItems, ItemIndex);
+				OutCoordinateSystems->Add(FCoordinateSystem(Loc, Rot, 2*Radius, Color, 1.f));
+			}
 
 			auto& DebugHelper = DebugItems[DebugItems.Add(EQSDebug::FDebugHelper(Loc, Radius))];
 			DebugHelper.AdditionalInformation = Details[ItemIndex].FailedDescription;
@@ -275,13 +314,14 @@ UEQSRenderingComponent::UEQSRenderingComponent(const FObjectInitializer& ObjectI
 	: Super(ObjectInitializer)
 	, DrawFlagName("GameplayDebug")
 	, bDrawOnlyWhenSelected(true)
+	, bDrawItemOrientation(false)
 {
 }
 
 #if UE_ENABLE_DEBUG_DRAWING && USE_EQS_DEBUGGER
 FDebugRenderSceneProxy* UEQSRenderingComponent::CreateDebugSceneProxy()
 {
-	FEQSSceneProxy* NewSceneProxy = new FEQSSceneProxy(*this, DrawFlagName, DebugDataSolidSpheres, DebugDataTexts);
+	FEQSSceneProxy* NewSceneProxy = new FEQSSceneProxy(*this, DrawFlagName, DebugDataSolidSpheres, DebugDataTexts, DebugDataCoordinateSystems);
   	EQSRenderingDebugDrawDelegateHelper.SetupFromProxy(NewSceneProxy);
 	return NewSceneProxy;
 }
@@ -302,6 +342,7 @@ void UEQSRenderingComponent::StoreDebugData(const EQSDebug::FQueryData& DebugDat
 {
 	DebugDataSolidSpheres = DebugData.SolidSpheres;
 	DebugDataTexts = DebugData.Texts;
+	DebugDataCoordinateSystems = DebugData.CoordinateSystems;
 	MarkRenderStateDirty();
 }
 #endif // USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG

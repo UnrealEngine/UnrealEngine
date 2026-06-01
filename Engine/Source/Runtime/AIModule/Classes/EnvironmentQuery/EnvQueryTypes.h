@@ -548,6 +548,7 @@ public:
 	/** item accessors for basic types */
 	AIMODULE_API AActor* GetItemAsActor(int32 Index) const;
 	AIMODULE_API FVector GetItemAsLocation(int32 Index) const;
+	AIMODULE_API FTransform GetItemAsTransform(int32 Index) const;
 
 	template<typename TItemType>
 	const typename TItemType::FValueType& GetItemAsTypeChecked(const int32 Index) const
@@ -562,6 +563,7 @@ public:
 	/** note that this function does not strip out the null-actors to not mess up results of GetItemScore(Index) calls*/
 	AIMODULE_API void GetAllAsActors(TArray<AActor*>& OutActors) const;
 	AIMODULE_API void GetAllAsLocations(TArray<FVector>& OutLocations) const;
+	AIMODULE_API void GetAllAsTransforms(TArray<FTransform>& OutTransforms) const;
 
 	const uint8* GetItemRawMemory(const int32 Index) const
 	{

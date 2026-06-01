@@ -39,6 +39,7 @@ AEQSTestingPawn::AEQSTestingPawn(const FObjectInitializer& ObjectInitializer)
 	, bDrawFailedItems(true)
 	, bReRunQueryOnlyOnFinishedMove(true)
 	, bRunQueryOnSelectionChanged(false)
+	, bDrawItemOrientation(false)
 	, QueryingMode(EEnvQueryRunMode::AllMatching)
 {
 	static FName CollisionProfileName("NoCollision");
@@ -51,6 +52,7 @@ AEQSTestingPawn::AEQSTestingPawn(const FObjectInitializer& ObjectInitializer)
 	if (EdRenderComp)
 	{
 		EdRenderComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		EdRenderComp->bDrawItemOrientation = bDrawItemOrientation;
 	}
 
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)
@@ -348,6 +350,7 @@ void AEQSTestingPawn::OnPropertyChanged(const FName PropName)
 	static const FName NAME_ShouldBeVisibleInGame = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, bShouldBeVisibleInGame);
 	static const FName NAME_QueryingMode = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, QueryingMode);
 	static const FName NAME_bRunQueryOnSelectionChanged = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, bRunQueryOnSelectionChanged);
+	static const FName NAME_bDrawItemOrientation = GET_MEMBER_NAME_CHECKED(AEQSTestingPawn, bDrawItemOrientation);
 
 	if (PropName == NAME_QueryTemplate || PropName == NAME_QueryConfig)
 	{
@@ -386,6 +389,11 @@ void AEQSTestingPawn::OnPropertyChanged(const FName PropName)
 		{
 			EdRenderComp->bDrawOnlyWhenSelected = false;
 		}
+		UpdateDrawing();
+	}
+	else if (PropName == NAME_bDrawItemOrientation)
+	{
+		EdRenderComp->bDrawItemOrientation = bDrawItemOrientation;
 		UpdateDrawing();
 	}
 }

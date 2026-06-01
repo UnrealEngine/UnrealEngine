@@ -54,6 +54,22 @@ FVector FEnvQueryResult::GetItemAsLocation(int32 Index) const
 	return FVector::ZeroVector;
 }
 
+FTransform FEnvQueryResult::GetItemAsTransform(int32 Index) const
+{
+	if (Items.IsValidIndex(Index) &&
+		(ItemType.Get() != nullptr) &&
+		ItemType->IsChildOf(UEnvQueryItemType_VectorBase::StaticClass()))
+	{
+		UEnvQueryItemType_VectorBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_VectorBase>();
+		check(DefTypeOb != nullptr);
+		const FVector ItemLocation = DefTypeOb->GetItemLocation(RawData.GetData() + Items[Index].DataOffset);
+		const FRotator ItemRotation = DefTypeOb->GetItemRotation(RawData.GetData() + Items[Index].DataOffset);
+		return FTransform(ItemRotation, ItemLocation);
+	}
+
+	return FTransform::Identity;
+}
+
 void FEnvQueryResult::GetAllAsActors(TArray<AActor*>& OutActors) const
 {
 	if ((ItemType.Get() != nullptr) &&
@@ -86,6 +102,26 @@ void FEnvQueryResult::GetAllAsLocations(TArray<FVector>& OutLocations) const
 		for (const FEnvQueryItem& Item : Items)
 		{
 			OutLocations.Add(DefTypeOb->GetItemLocation(RawData.GetData() + Item.DataOffset));
+		}
+	}
+}
+
+void FEnvQueryResult::GetAllAsTransforms(TArray<FTransform>& OutTransforms) const
+{
+	if ((ItemType.Get() != nullptr) &&
+		ItemType->IsChildOf(UEnvQueryItemType_VectorBase::StaticClass()) &&
+		(Items.Num() > 0))
+	{
+		UEnvQueryItemType_VectorBase* DefTypeOb = ItemType->GetDefaultObject<UEnvQueryItemType_VectorBase>();
+		check(DefTypeOb != nullptr);
+
+		OutTransforms.Reserve(OutTransforms.Num() + Items.Num());
+
+		for (const FEnvQueryItem& Item : Items)
+		{
+			const FVector ItemLocation = DefTypeOb->GetItemLocation(RawData.GetData() + Item.DataOffset);
+			const FRotator ItemRotation = DefTypeOb->GetItemRotation(RawData.GetData() + Item.DataOffset);
+			OutTransforms.Add(FTransform(ItemRotation, ItemLocation));
 		}
 	}
 }

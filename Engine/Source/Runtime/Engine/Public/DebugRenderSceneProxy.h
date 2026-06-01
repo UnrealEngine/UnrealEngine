@@ -296,10 +296,16 @@ public:
 	struct FSphere
 	{
 		FSphere() {}
-		FSphere(const float& InRadius, const FVector& InLocation, const FLinearColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+		FSphere(const float InRadius, const FVector& InLocation, const FLinearColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
 			: Radius(InRadius)
 			, Location(InLocation)
 			, Color(InColor.ToFColor(true)) 
+			, DrawTypeOverride(InDrawTypeOverride)
+		{}
+		FSphere(const float InRadius, const FVector& InLocation, const FColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+			: Radius(InRadius)
+			, Location(InLocation)
+			, Color(InColor) 
 			, DrawTypeOverride(InDrawTypeOverride)
 		{}
 
@@ -396,7 +402,7 @@ public:
 	// struct to hold coordinate systems to render
 	struct FCoordinateSystem
 	{
-		FCoordinateSystem() = delete;
+		FCoordinateSystem() {}
 		FCoordinateSystem(const FVector& InAxisLoc, const FRotator& InAxisRot, const float InScale, const FColor& InColor, const float InThickness)
 			: AxisLoc(InAxisLoc)
 			, AxisRot(InAxisRot)

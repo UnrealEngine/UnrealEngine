@@ -59,6 +59,7 @@ namespace EQSDebug
 		TArray<FTestData> Tests;
 		TArray<FDebugRenderSceneProxy::FSphere> SolidSpheres;
 		TArray<FDebugRenderSceneProxy::FText3d> Texts;
+		TArray<FDebugRenderSceneProxy::FCoordinateSystem> CoordinateSystems;
 		TArray<FDebugHelper> RenderDebugHelpers;
 		TArray<FString>	Options;
 		int32 UsedOption;
@@ -79,6 +80,7 @@ namespace EQSDebug
 			SolidSpheres.Reset();
 			Texts.Reset();
 			Timestamp = 0;
+			CoordinateSystems.Reset();
 			RenderDebugHelpers.Reset();
 		}
 	};
@@ -99,6 +101,17 @@ FArchive& operator<<(FArchive& Ar, FDebugRenderSceneProxy::FText3d& Data)
 	Ar << Data.Text;
 	Ar << Data.Location;
 	Ar << Data.Color;
+	return Ar;
+}
+
+inline
+FArchive& operator<<(FArchive& Ar, FDebugRenderSceneProxy::FCoordinateSystem& Data)
+{
+	Ar << Data.AxisLoc;
+	Ar << Data.AxisRot;
+	Ar << Data.Scale;
+	Ar << Data.Color;
+	Ar << Data.Thickness;
 	return Ar;
 }
 
@@ -145,6 +158,7 @@ FArchive& operator<<(FArchive& Ar, EQSDebug::FQueryData& Data)
 	Ar << Data.RenderDebugHelpers;
 	Ar << Data.Options;
 	Ar << Data.UsedOption;
+	Ar << Data.CoordinateSystems;
 	return Ar;
 }
 
