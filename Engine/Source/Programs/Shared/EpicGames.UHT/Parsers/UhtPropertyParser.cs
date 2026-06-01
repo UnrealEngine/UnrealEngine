@@ -259,7 +259,7 @@ namespace EpicGames.UHT.Parsers
 		/// <param name="propertyMacroType">Macro name</param>
 		/// <returns>Name and type</returns>
 		public static KeyValuePair<StringView, UhtPropertyMacroType> MacroNameAndValue(this UhtPropertyMacroType propertyMacroType) =>
-			new KeyValuePair<StringView, UhtPropertyMacroType>(propertyMacroType.MacroName(), propertyMacroType);
+			new(propertyMacroType.MacroName(), propertyMacroType);
 	}
 
 	/// <summary>

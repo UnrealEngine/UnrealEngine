@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.UHT.Exporters.CodeGen;

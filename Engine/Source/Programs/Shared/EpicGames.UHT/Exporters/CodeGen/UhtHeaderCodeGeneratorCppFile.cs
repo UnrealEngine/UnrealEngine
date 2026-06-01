@@ -1270,7 +1270,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			AppendPropertiesDefs(builder, context, properties, 0);
 			builder.Append("\r\n");
 
-
 			// Wrappers
 			builder.Append($"static void Construct_{partial.SourceName}(void* Memory) {{ new(Memory) {partial.Namespace.FullSourceName}{partial.SourceName}(); }}\r\n");
 			builder.Append($"static void Destruct_{partial.SourceName}(void* Memory) {{ (({partial.Namespace.FullSourceName}{partial.SourceName}*)Memory)->~{partial.SourceName}(); }}\r\n");
@@ -2783,7 +2782,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.FlattenedVerseInterfaces.Count > 0;
 
-
 			// Everything from this point on will be part of the definition hash
 			int hashCodeBlockStart = builder.Length;
 
@@ -3177,7 +3175,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					builder.Append("}\r\n"); // Close StaticRegisterNatives function
 				}
-
 
 				builder.Append("FClassRegistrationInfo ").Append(registrationName).Append(";\r\n");
 				builder.Append("UClass* ").Append(singletonName).Append("(ETypeConstructPhase Phase)\r\n");

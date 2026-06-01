@@ -388,10 +388,7 @@ namespace EpicGames.UHT.Tokenizer
 		public static void Return(UhtTokenList identifier)
 		{
 			UhtTokenList? tail = s_tls.Value;
-			if (tail != null)
-			{
-				tail.Next = identifier;
-			}
+			tail?.Next = identifier;
 
 			for (; identifier.Next != null; identifier = identifier.Next)
 			{

@@ -451,7 +451,7 @@ public static class SystemUtils
 				{
 					span = span[..^3];
 				}
-				if (long.TryParse(span, out long value))
+				if (Int64.TryParse(span, out long value))
 				{
 					return value;
 				}

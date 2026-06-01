@@ -842,7 +842,7 @@ namespace UnrealBuildTool
 			if (bSupportsMetal)
 			{
 				if (Ini.TryGetValue("ShaderPlatformConfig METAL_ES3_1_IOS", "BindlessConfiguration", out string? ES31Config) &&
-					!string.IsNullOrEmpty(ES31Config) && !ES31Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+					!String.IsNullOrEmpty(ES31Config) && !ES31Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -852,7 +852,7 @@ namespace UnrealBuildTool
 			if (bSupportsMetalMobileSM5)
 			{
 				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM5_IOS", "BindlessConfiguration", out string? SM5Config) &&
-					!string.IsNullOrEmpty(SM5Config) && !SM5Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+					!String.IsNullOrEmpty(SM5Config) && !SM5Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}
@@ -862,7 +862,7 @@ namespace UnrealBuildTool
 			if (bSupportsMetalMobileSM6)
 			{
 				if (Ini.TryGetValue("ShaderPlatformConfig METAL_SM6_IOS", "BindlessConfiguration", out string? SM6Config) &&
-					!string.IsNullOrEmpty(SM6Config) && !SM6Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+					!String.IsNullOrEmpty(SM6Config) && !SM6Config.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
 				{
 					return true;
 				}

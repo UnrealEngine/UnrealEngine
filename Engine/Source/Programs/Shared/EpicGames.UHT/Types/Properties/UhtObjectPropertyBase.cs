@@ -619,7 +619,6 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override string CodeGenParamsFlags => CppForm.GetCodeGenParamsFlags();
 
-
 		/// <summary>
 		/// Originally referenced class when property is created.
 		/// </summary>

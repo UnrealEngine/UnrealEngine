@@ -1286,7 +1286,11 @@ namespace EpicGames.UHT.Types
 				bool bHasInputVariableMember = false;
 				foreach (UhtRigVMParameter m in RigVMStructInfo.Members)
 				{
-					if (m.InputVariable) { bHasInputVariableMember = true; break; }
+					if (m.InputVariable)
+					{
+						bHasInputVariableMember = true;
+						break;
+					}
 				}
 
 				if (!RigVMStructInfo.HasAnyExecuteContextMember && bHasInputVariableMember)

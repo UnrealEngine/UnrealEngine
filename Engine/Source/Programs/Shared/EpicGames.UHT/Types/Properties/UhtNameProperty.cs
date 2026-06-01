@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
@@ -35,7 +34,6 @@ namespace EpicGames.UHT.Types
 
 		/// <inheritdoc/>
 		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Name";
-
 
 		/// <summary>
 		/// Construct a new property

@@ -276,6 +276,7 @@ public sealed class WindowsTokenStoreStateTests
 	}
 
 	[TestMethod]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "JSON001:Invalid JSON pattern", Justification = "Intentional deserializion of invalid json")]
 	public void Deserialize_InvalidJson_ReturnsNull()
 	{
 		WindowsTokenStoreState? result = null;
