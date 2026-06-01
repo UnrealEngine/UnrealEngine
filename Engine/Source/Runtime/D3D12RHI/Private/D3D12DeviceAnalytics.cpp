@@ -4,6 +4,10 @@
 #include "D3D12RHIPrivate.h"
 #include "RHIDeviceAnalytics.h"
 
+#if !defined(D3D12_CORE_ENABLED)
+	#define D3D12_CORE_ENABLED 0
+#endif
+
 namespace RHI::DeviceAnalytics
 {
 #if !UE_BUILD_SHIPPING
@@ -90,7 +94,9 @@ static void DumpAllOptions(ID3D12Device* Device, FRHIDeviceAnalytics& Out)
 static void DumpFeatureLevel(ID3D12Device* Device, FRHIDeviceAnalytics& Out)
 {
 	const D3D_FEATURE_LEVEL Levels[] = {
+#if D3D12_CORE_ENABLED
 		D3D_FEATURE_LEVEL_12_2,
+#endif
 		D3D_FEATURE_LEVEL_12_1,
 		D3D_FEATURE_LEVEL_12_0,
 		D3D_FEATURE_LEVEL_11_1,
