@@ -29,6 +29,8 @@ public:
 	virtual FString GetCommand() const override;
 	virtual const FString& GetDisplayName() const override;
 	virtual const FString& GetFullTestPath() const override;
+	virtual int32 GetSortPriority() const override;
+	virtual void SetSortPriority(int32 InSortPriority) override;
 	virtual FString GetDisplayNameWithDecoration() const override;
 	virtual int32 GetTotalNumChildren() const override;
 	virtual int32 GetTotalNumFilteredChildren() const override;

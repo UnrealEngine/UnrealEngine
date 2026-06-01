@@ -243,6 +243,9 @@ struct FAutomationWorkerSingleTestReply : public FAutomationWorkerMessageBase
 	UPROPERTY(EditAnywhere, Category="Message")
 	FString TestTags;
 
+	UPROPERTY(EditAnywhere, Category="Message")
+	int32 SortPriority = 0;
+
 	/** Default constructor. */
 	FAutomationWorkerSingleTestReply() = default;
 
@@ -260,11 +263,12 @@ struct FAutomationWorkerSingleTestReply : public FAutomationWorkerMessageBase
 		TestFlags = (uint32)InTestInfo.GetTestFlags();
 		NumParticipantsRequired = InTestInfo.GetNumParticipantsRequired();
 		TestTags = InTestInfo.GetTestTags();
+		SortPriority = InTestInfo.GetSortPriority();
 	}
 
 	FAutomationTestInfo GetTestInfo() const
 	{
-		return FAutomationTestInfo(
+		FAutomationTestInfo Info(
 			DisplayName,
 			FullTestPath,
 			TestName,
@@ -276,6 +280,10 @@ struct FAutomationWorkerSingleTestReply : public FAutomationWorkerMessageBase
 			AssetPath,
 			OpenCommand,
 			TestTags);
+
+		Info.SetSortPriority(SortPriority);
+
+		return Info;
 	}
 };
 

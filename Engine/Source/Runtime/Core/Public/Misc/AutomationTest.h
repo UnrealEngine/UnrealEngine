@@ -508,6 +508,11 @@ public:
 		return NumParticipantsRequired;
 	}
 
+	/** Get the sort priority for dispatch ordering. Lower runs earlier. Default 0 and 0 means fall back to using names */
+	int32 GetSortPriority() const
+	{
+		return SortPriority;
+	}
 
 	/**
 	 * Set the display name of the child node.
@@ -527,6 +532,16 @@ public:
 	void SetNumParticipantsRequired( int32 NumRequired )
 	{
 		NumParticipantsRequired = NumRequired;
+	}
+
+	/**
+	 * Set the sort priority for dispatch ordering. Lower runs earlier.
+	 *
+	 * @Param InSortPriority - the new sort priority value
+	 */
+	void SetSortPriority( int32 InSortPriority )
+	{
+		SortPriority = InSortPriority;
 	}
 
 private:
@@ -564,6 +579,9 @@ private:
 
 	/** The number of devices which have been given this test to run */
 	uint32 NumDevicesCurrentlyRunningTest = 0;
+
+	/** Sort priority for dispatch ordering. Lower runs earlier. */
+	int32 SortPriority = 0;
 };
 
 

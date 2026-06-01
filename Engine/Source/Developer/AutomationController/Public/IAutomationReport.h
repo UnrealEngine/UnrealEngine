@@ -219,6 +219,12 @@ public:
 	 */
 	virtual const FString& GetFullTestPath() const = 0;
 
+	/** Sort priority for dispatch ordering. Lower runs earlier. Default 0. */
+	virtual int32 GetSortPriority() const = 0;
+
+	/** Set the sort priority for dispatch ordering. */
+	virtual void SetSortPriority(int32 InSortPriority) = 0;
+
 	/**
 	 * Returns the name of this level in the test hierarchy for the purposes of UI.
 	 * (Editor.Maps.LoadAll.parameters) would have 3 internal tree nodes and a variable number of leaf nodes depending on how many maps existed
