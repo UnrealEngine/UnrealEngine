@@ -61,6 +61,30 @@ static FLociEmbeddingConfig ReadConfigFromFile()
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "Missing 'embedding_model_version' in config: %ls", *ConfigPath);
 	}
+	const TSharedPtr<FJsonObject>* ModelsObj;
+	if (Json->TryGetObjectField(TEXT("models"), ModelsObj))
+	{
+		const TMap<FString, FString> KeyMap = {
+			{ TEXT("audio"), TEXT("Audio") },
+			{ TEXT("video"), TEXT("Video") }
+		};
+		for (const auto& [JsonKey, ConfigKey] : KeyMap){
+			FString Value;
+			if ((*ModelsObj)->TryGetStringField(JsonKey, Value))
+			{
+				
+				OutConfig.Models.Add(ConfigKey, Value);
+			}
+			else
+			{
+				UE_LOGF(LogSemanticSearch, Warning, "Missing key 'models.%ls' in config: %ls", *JsonKey, *ConfigPath);
+			}
+		}
+	}
+	else
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Missing 'models' in config: %ls", *ConfigPath);
+	}
 	return OutConfig;
 }
 
@@ -87,6 +111,25 @@ void FLociEmbeddingProvider::GenerateCaptionAsync(
 	FOnCaptionComplete&& InOnComplete,
 	DerivedData::FRequestOwner* RequestOwner)
 {
+	// Inject model_name from config if mimetype is audio or video
+	if (!Request.ModelConfig.IsValid())
+	{
+		FString ModelKey;
+		for (const FAssetMedia& M : Request.AssetMedia)
+		{
+			if (M.MimeType.StartsWith(TEXT("audio/")))      { ModelKey = TEXT("Audio"); break; }
+			else if (M.MimeType.StartsWith(TEXT("video/"))) { ModelKey = TEXT("Video"); break; }
+		}
+
+		const FString ModelName = Config.Models.FindRef(ModelKey);
+		if (!ModelName.IsEmpty())
+		{
+			Request.ModelConfig = MakeShared<FJsonObject>();
+			Request.ModelConfig->SetStringField(TEXT("model_name"), ModelName);
+		}
+	}
+	
+	// Build multipart body for caption request
 	FString Boundary;
 	TArray<uint8> Body = BuildMultipartBody(Request, Boundary);
 
@@ -203,6 +246,7 @@ TArray<uint8> FLociEmbeddingProvider::BuildMultipartBody(
 		else if (M.MimeType == TEXT("image/jpeg"))         Ext = TEXT("jpg");
 		else if (M.MimeType == TEXT("application/json"))   Ext = TEXT("json");
 		else if (M.MimeType.StartsWith(TEXT("text/")))     Ext = TEXT("txt");
+		else if (M.MimeType.StartsWith(TEXT("audio/")))	  Ext = TEXT("wav");
 
 		Append(Delim);
 		Append(FString::Printf(TEXT("Content-Disposition: form-data; name=\"media\"; filename=\"media_%d.%s\"\r\n"), i, *Ext));
@@ -215,6 +259,28 @@ TArray<uint8> FLociEmbeddingProvider::BuildMultipartBody(
 	Append(Delim);
 	Append(TEXT("Content-Disposition: form-data; name=\"task_preset\"\r\n\r\n"));
 	Append(FString::Printf(TEXT("%s\r\n"), TaskPreset));
+
+	
+	// model_config
+	if (Request.ModelConfig.IsValid())
+	{
+		FString ModelConfigStr;
+		TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Wr =
+			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ModelConfigStr);
+		FJsonSerializer::Serialize(Request.ModelConfig.ToSharedRef(), Wr);
+
+		Append(Delim);
+		Append(TEXT("Content-Disposition: form-data; name=\"model_config\"\r\n\r\n"));
+		Append(FString::Printf(TEXT("%s\r\n"), *ModelConfigStr));
+	}
+	
+	// user_prompt
+	if (!Request.UserPrompt.IsEmpty())
+	{
+		Append(Delim);
+		Append(TEXT("Content-Disposition: form-data; name=\"user_prompt\"\r\n\r\n"));
+		Append(FString::Printf(TEXT("%s\r\n"), *Request.UserPrompt));
+	}
 
 	// metadata — merge asset_path and asset_class into the metadata JSON
 	{

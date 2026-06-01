@@ -12,6 +12,7 @@
 #include "AssetProcessors/TextureAssetProcessor.h"
 #include "AssetProcessors/DataAssetProcessor.h"
 #include "AssetProcessors/MetaHumanWardrobeItemProcessor.h"
+#include "AssetProcessors/AudioAssetProcessor.h"
 
 #include "AssetRegistry/AssetData.h"
 #include "Dom/JsonObject.h"
@@ -75,7 +76,9 @@ void RegisterDefaultAssetProcessors()
 	Manager.RegisterAssetProcessor<FBlueprintProcessor>();
 	Manager.RegisterAssetProcessor<FDataAssetProcessor>();
 	Manager.RegisterAssetProcessor<FPCGGraphProcessor>();
-
+	
+	// Disable audio indexing till legal approval is acquired
+	// Manager.RegisterAssetProcessor<FAudioAssetProcessor>();
 	// Optional: MetaHuman wardrobe item support (only if MetaHumanCharacter plugin is available)
 	UClass* WardrobeItemClass = FindObject<UClass>(nullptr, TEXT("/Script/MetaHumanCharacterPalette.MetaHumanWardrobeItem"));
 	if (WardrobeItemClass)

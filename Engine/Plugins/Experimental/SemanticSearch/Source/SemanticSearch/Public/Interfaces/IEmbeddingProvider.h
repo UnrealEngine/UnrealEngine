@@ -34,12 +34,16 @@ namespace UE::SemanticSearch
 	{
 		FString AssetPath;
 		FString AssetType;
+		FString UserPrompt;
 
 		/** Asset content — can be combination of images, text, JSON */
 		TArray<FAssetMedia> AssetMedia;
 
 		/** Structured metadata (asset dimension, properties, etc.) */
 		TSharedPtr<FJsonObject> Metadata;
+		
+		/** Model configuration (model_name) */
+		TSharedPtr<FJsonObject> ModelConfig;
 	};
 
 	/**

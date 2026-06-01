@@ -19,6 +19,7 @@ struct FLociEmbeddingConfig
 	int32 EmbeddingDimension = 0;
 	FString CaptionModelVersion;
 	FString EmbeddingModelVersion;
+	TMap<FString, FString> Models;
 
 	/** Compute a hash from the embedding model version and dimension. */
 	uint32 GetHash() const;
