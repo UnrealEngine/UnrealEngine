@@ -525,6 +525,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			if (dirtyFiles.Count == 0)
 			{
 				_logger.LogInformation("No actionable files in shelved CL {Change}, skipping unshelve", shelveChangeNum);
+				await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, 0, [], cancellationToken);
 				return;
 			}
 
