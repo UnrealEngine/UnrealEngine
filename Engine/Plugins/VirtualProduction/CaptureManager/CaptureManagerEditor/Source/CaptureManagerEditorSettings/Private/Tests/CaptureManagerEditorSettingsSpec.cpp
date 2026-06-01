@@ -13,8 +13,8 @@ BEGIN_DEFINE_SPEC(
 )
 
 UCaptureManagerEditorSettings* TestSettings;
-FString OriginalImportPath;
-FString OriginalMediaPath;
+FDirectoryPath OriginalImportPath;
+FDirectoryPath OriginalMediaPath;
 
 END_DEFINE_SPEC(FCaptureManagerEditorSettingsSpec)
 
@@ -34,8 +34,8 @@ void FCaptureManagerEditorSettingsSpec::Define()
 					return;
 			}
 
-			OriginalImportPath = TestSettings->ImportDirectory.Path;
-			OriginalMediaPath = TestSettings->MediaDirectory.Path;
+			OriginalImportPath = TestSettings->ImportDirectory;
+			OriginalMediaPath = TestSettings->MediaDirectory;
 			
 		});
 
@@ -43,8 +43,8 @@ void FCaptureManagerEditorSettingsSpec::Define()
 		{
 			if (TestSettings)
 			{
-				TestSettings->ImportDirectory.Path = OriginalImportPath;
-				TestSettings->MediaDirectory.Path = OriginalMediaPath;
+				TestSettings->SetImportDirectory(OriginalImportPath);
+				TestSettings->SetMediaDirectory(OriginalMediaPath);
 			}
 		});
 
