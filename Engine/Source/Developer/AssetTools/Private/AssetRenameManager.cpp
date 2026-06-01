@@ -103,11 +103,13 @@ struct FAssetRenameDataWithReferencers : public FAssetRenameData
 	TMap<FName, FName> RenamedReferencingPackageNames;
 	FText FailureReason;
 	bool bCreateRedirector;
+	bool bMakePublic;
 	bool bRenameFailed;
 
 	FAssetRenameDataWithReferencers(const FAssetRenameData& InRenameData)
 		: FAssetRenameData(InRenameData)
 		, bCreateRedirector(false)
+		, bMakePublic(false)
 		, bRenameFailed(false)
 	{
 		if (Asset.IsValid() && !OldObjectPath.IsValid())
@@ -1352,7 +1354,6 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		OldPackageNameToRenameData.Add(RenameData.OldObjectPath.GetLongPackageFName(), &RenameData);
 	}
 
-	TArray<UPackage*> PackagesToMakePublic;
 	TSet<FName> RenamedReferencedPackageNames;
 	bool bSomeAssetCannotBeMovedToAnotherPlugin = false;
 
@@ -1509,7 +1510,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 
 			if (AssetTools.CanAssetBePublic(CanNewAssetBePublicParams, &DisallowedSetPublicReason))
 			{
-				PackagesToMakePublic.Add(Package);
+				RenameData.bMakePublic = true;
 			}
 			else
 			{
@@ -1569,14 +1570,6 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 					RenameData.FailureReason = FailureReason;
 				}
 			}
-		}
-	}
-	else
-	{
-		// Make assets public
-		for (UPackage* Package : PackagesToMakePublic)
-		{
-			Package->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 		}
 	}
 }
@@ -1881,6 +1874,11 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 				{
 					// Since we did not leave a redirector and the old package wasn't already rooted, attempt to delete it when we are done. 
 					PotentialPackagesToDelete.AddUnique(OldPackage);
+				}
+
+				if (UPackage* NewPackage = Asset->GetOutermost(); NewPackage != nullptr && RenameData.bMakePublic)
+				{
+					NewPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
 				}
 			}
 			else
