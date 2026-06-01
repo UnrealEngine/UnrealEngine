@@ -388,6 +388,16 @@ void UChaosMoverBackendComponent::DeinitSimulation()
 	bWantsDestroySim = false;
 }
 
+void UChaosMoverBackendComponent::ResetSimulation()
+{
+	// Queue the simulation to be recreated during a later phase where we're guaranteed to have valid physics constraint handles
+	if (Simulation)
+	{
+		bWantsDestroySim = true;
+		bWantsCreateSim = true;
+	}
+}
+
 void UChaosMoverBackendComponent::BeginPlay()
 {
 	Super::BeginPlay();

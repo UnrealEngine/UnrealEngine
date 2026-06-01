@@ -50,6 +50,7 @@ public:
 	CHAOSMOVER_API virtual void ConsumeOutputData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
 	CHAOSMOVER_API virtual void FinalizeFrame(double ResultsTimeInMs);
 	CHAOSMOVER_API virtual void OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& InPreRollbackTimeStep) override;
+	CHAOSMOVER_API virtual void ResetSimulation() override;
 
 	CHAOSMOVER_API UChaosMoverSimulation* GetSimulation();
 	CHAOSMOVER_API const UChaosMoverSimulation* GetSimulation() const;

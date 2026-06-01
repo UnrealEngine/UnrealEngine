@@ -1123,6 +1123,11 @@ void UMoverComponent::FindDefaultUpdatedComponent()
 void UMoverComponent::FindAndRegisterDefaults()
 {
 	FindDefaultUpdatedComponent();
+
+	if (BackendLiaisonComp)
+	{
+		BackendLiaisonComp->ResetSimulation();
+	}
 }
 
 void UMoverComponent::UpdateTickRegistration()
