@@ -2587,6 +2587,167 @@ void FLatentCommandOrderingSpec::Define()
 				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
 		});
 	});
+
+	Describe(TEXT("LatentIt"), [this]()
+	{
+		// Regression test: latent commands enqueued inside a LatentIt lambda must run
+		// before AfterEach, and DoneDelegate controls test completion.
+		//
+		// LatentIt wraps the lambda in FUntilDoneLatentCommand. Commands enqueued inside
+		// the lambda must execute before AfterEach runs. Without IsYielding() +
+		// PendingOwnedCommandCount, either the enqueued commands never run (old deadlock),
+		// or AfterEach runs before DoneDelegate fires (premature teardown).
+
+		AfterEach([this]()
+		{
+			// Verify that all owned latent commands ran before AfterEach.
+			// If PendingOwnedCommandCount tracking is broken, AfterEach runs while
+			// FSetFlagLatentCommand is still pending and this check fails.
+			TestTrue(
+				TEXT("AfterEach must not run until all LatentIt-enqueued latent commands have completed."),
+				!Context.IsValid() || Context->bBeforeEachLatentCommandRan);
+		});
+
+		LatentIt(TEXT("latent commands enqueued inside LatentIt run before AfterEach and DoneDelegate controls completion"),
+			FTimespan::FromSeconds(10.0),
+			[this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// Enqueue a latent command that sets the flag, then fires Done.
+			// AfterEach must not run until both commands complete.
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_PureAsync"), [this]()
+	{
+		// Regression test: LatentBeforeEach with no ADD_LATENT_AUTOMATION_COMMAND calls
+		// inside the lambda (Done fires directly). PendingOwnedCommandCount stays 0 so
+		// IsYielding() returns false immediately — the loop must not attempt to advance
+		// past the FUntilDoneLatentCommand and must not run the It body until Done fires.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// Fire Done directly with no latent commands enqueued. This is the pure-async
+			// path — simulates a ticker or async callback rather than latent commands.
+			// IsYielding() must return false (count==0) so the loop breaks and waits.
+			Done.ExecuteIfBound();
+		});
+
+		It(TEXT("pure-async LatentBeforeEach with no enqueued commands completes correctly"), [this]()
+		{
+			// If we get here, Done fired and the It body ran — correct behavior.
+			TestTrue(TEXT("Context must be valid after pure-async LatentBeforeEach."), Context.IsValid());
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_MultipleBlocks"), [this]()
+	{
+		// Regression test: two sequential LatentBeforeEach blocks. The second must not
+		// run until the first has fully completed (Done fired). Tests that stacked
+		// FUntilDoneLatentCommand instances don't interfere and Reset() correctly clears
+		// PendingOwnedCommandCount between runs.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			// First LatentBeforeEach must have completed before this runs.
+			// If ordering is broken, bBeforeEachLatentCommandRan is still false here.
+			if (Context.IsValid() && !Context->bBeforeEachLatentCommandRan)
+			{
+				AddError(TEXT("Second LatentBeforeEach ran before first LatentBeforeEach completed."));
+			}
+			Done.ExecuteIfBound();
+		});
+
+		It(TEXT("second LatentBeforeEach runs only after first LatentBeforeEach completes"), [this]()
+		{
+			TestTrue(
+				TEXT("First LatentBeforeEach must have set the flag before the It body ran."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_NestedEnqueue"), [this]()
+	{
+		// Regression test: a command enqueued by LatentBeforeEach itself enqueues another
+		// command (depth-2 nesting). Tests the SavedInsertionIndex save/restore path and
+		// that the grandchild command also runs before the It body.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			// FSetFlagLatentCommand runs, and from within its Update() it enqueues
+			// FFunctionLatentCommand which fires Done. This is depth-2 nesting.
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Done]()
+			{
+				// From inside a running latent command, enqueue another latent command.
+				// SavedInsertionIndex must correctly place this before Done fires.
+				ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+				ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+				{
+					Done.ExecuteIfBound();
+					return true;
+				}));
+				return true;
+			}));
+		});
+
+		It(TEXT("grandchild latent command enqueued from within a child command runs before the It body"), [this]()
+		{
+			TestTrue(
+				TEXT("Grandchild FSetFlagLatentCommand must have run before the It body. Nested enqueue ordering is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
+
+	Describe(TEXT("LatentBeforeEach_MultipleItBlocks"), [this]()
+	{
+		// Regression test: a single LatentBeforeEach shared across multiple It blocks.
+		// FUntilDoneLatentCommand is reused — Reset() must clear PendingOwnedCommandCount
+		// between runs so the second It block starts with count=0.
+
+		LatentBeforeEach([this](const FDoneDelegate& Done)
+		{
+			Context = MakeShared<FLatentCommandOrderingContext>();
+			ADD_LATENT_AUTOMATION_COMMAND(FSetFlagLatentCommand(Context));
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Done]()
+			{
+				Done.ExecuteIfBound();
+				return true;
+			}));
+		});
+
+		It(TEXT("first It block: LatentBeforeEach ran correctly"), [this]()
+		{
+			TestTrue(
+				TEXT("First It: LatentBeforeEach latent command must have run. Reset() between It blocks is broken if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+
+		It(TEXT("second It block: LatentBeforeEach ran correctly after Reset"), [this]()
+		{
+			TestTrue(
+				TEXT("Second It: LatentBeforeEach latent command must have run. PendingOwnedCommandCount not reset between It blocks if this fails."),
+				Context.IsValid() && Context->bBeforeEachLatentCommandRan);
+		});
+	});
 }
 
 

@@ -613,14 +613,18 @@ public:
 	virtual bool IsYielding() const { return false; }
 
 	/**
-	 * Returns the queue index of the first pre-existing command that this yielding command must
-	 * NOT skip past. ExecuteLatentCommands may advance past indices [CommandIndex+1, GetYieldBoundary())
-	 * — those are commands this command enqueued and needs to run — but stops at GetYieldBoundary().
-	 * Returns INDEX_NONE if nothing was enqueued (no skipping needed).
-	 * Only meaningful when IsYielding() returns true.
+	 * Called by ExecuteLatentCommands when a command is enqueued while this command's
+	 * Update() is executing. Yielding commands (e.g. FUntilDoneLatentCommand) use this
+	 * to track how many owned commands are still pending, so IsYielding() can return
+	 * false once they have all completed regardless of whether DoneDelegate was called.
 	 */
-	virtual int32 GetYieldBoundary() const { return INDEX_NONE; }
-	virtual void SetYieldBoundary(int32 InBoundary) { /* base class no-op — override in yielding commands */ }
+	virtual void OnOwnedCommandEnqueued() { /* base class no-op */ }
+
+	/**
+	 * Called by ExecuteLatentCommands when a command that was enqueued by this command
+	 * completes and is removed from the queue. Paired with OnOwnedCommandEnqueued().
+	 */
+	virtual void OnOwnedCommandCompleted() { /* base class no-op */ }
 
 private:
 	/**
@@ -3166,10 +3170,10 @@ private:
 
 		virtual ~FUntilDoneLatentCommand() = default;
 
-		virtual bool IsYielding() const override { return bIsRunning && !bDone; }
+		virtual bool IsYielding() const override { return bIsRunning && !bDone && PendingOwnedCommandCount > 0; }
 
-		virtual int32 GetYieldBoundary() const override { return YieldBoundary; }
-		virtual void SetYieldBoundary(int32 InBoundary) override { YieldBoundary = InBoundary; }
+		virtual void OnOwnedCommandEnqueued() override { ++PendingOwnedCommandCount; }
+		virtual void OnOwnedCommandCompleted() override { if (PendingOwnedCommandCount > 0) { --PendingOwnedCommandCount; } }
 
 		virtual bool Update() override
 		{
@@ -3184,10 +3188,12 @@ private:
 				bIsRunning = true;
 				StartedRunning = FDateTime::UtcNow();
 				Predicate(FDoneDelegate::CreateSP(this, &FUntilDoneLatentCommand::Done));
-				// YieldBoundary is set by ExecuteLatentCommands immediately after this
-				// Update() returns, recording how far PrependInsertionIndex advanced.
-				// It persists across ticks so subsequent Update() calls (which don't
-				// re-run the predicate) still know which commands need to run first.
+				// PendingOwnedCommandCount is incremented by ExecuteLatentCommands via
+				// OnOwnedCommandEnqueued() for each command inserted during this Update()
+				// call. It is decremented via OnOwnedCommandCompleted() each time one of
+				// those commands finishes. IsYielding() returns true only while the count
+				// is > 0, so the loop never advances past AfterEach once all owned
+				// commands have run regardless of whether DoneDelegate was called.
 			}
 
 			if (bDone)
@@ -3220,7 +3226,7 @@ private:
 			// Reset the done for the next potential run of this command
 			bDone = false;
 			bIsRunning = false;
-			YieldBoundary = INDEX_NONE;
+			PendingOwnedCommandCount = 0;
 		}
 
 	private:
@@ -3233,11 +3239,12 @@ private:
 		bool bIsRunning;
 		FDateTime StartedRunning;
 		FThreadSafeBool bDone;
-		// Set by ExecuteLatentCommands after the first Update() call. Marks the queue
-		// index of the first pre-existing command — i.e. the upper bound of commands
-		// that this command itself enqueued and needs to run before Done can fire.
-		// INDEX_NONE means the predicate has not run yet or enqueued nothing.
-		int32 YieldBoundary = INDEX_NONE;
+		// Incremented by ExecuteLatentCommands (via OnOwnedCommandEnqueued) for each
+		// command this instance enqueued during its predicate. Decremented (via
+		// OnOwnedCommandCompleted) when each such command finishes. IsYielding()
+		// returns true only while this is > 0, ensuring the loop never skips past
+		// AfterEach once all owned commands have run.
+		int32 PendingOwnedCommandCount = 0;
 	};
 
 	class FAsyncUntilDoneLatentCommand : public IAutomationLatentCommand

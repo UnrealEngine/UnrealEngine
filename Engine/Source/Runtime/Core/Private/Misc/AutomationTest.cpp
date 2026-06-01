@@ -697,16 +697,26 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 		const int32 SavedInsertionIndex = PrependInsertionIndex;
 		PrependInsertionIndex = CommandIndex + 1; // new commands go immediately after the current command
 		bool bComplete = NextCommand->InternalUpdate();
-		// If this command enqueued anything during Update(), record the high-water mark as
-		// its YieldBoundary — the index of the first pre-existing command it must not skip
-		// past. We only set this on the first Update() call (when PrependInsertionIndex
-		// actually advances); subsequent calls don't re-run the predicate so they enqueue
-		// nothing, but the boundary must persist so the executor still knows which
-		// commands belong to this one and need to run before Done fires.
-		const int32 NewInsertionHighWater = PrependInsertionIndex;
-		if (NewInsertionHighWater > CommandIndex + 1 && NextCommand->GetYieldBoundary() == INDEX_NONE)
+		// Notify the relevant yielding command of any commands enqueued during Update().
+		// If this is the yielding command itself (index 0), notify it directly. If this
+		// is a child command (index > 0), notify the yielding command at index 0 — those
+		// grandchild commands are also owned by the top-level yielding command and must
+		// complete before IsYielding() returns false.
+		const int32 NumNewlyEnqueued = PrependInsertionIndex - (CommandIndex + 1);
+		if (NumNewlyEnqueued > 0)
 		{
-			NextCommand->SetYieldBoundary(NewInsertionHighWater);
+			// Raw pointer is safe here — LatentCommands owns the TSharedPtrs and nothing
+			// removes from the array between InternalUpdate() and this point.
+			IAutomationLatentCommand* YieldingOwner = (CommandIndex == 0)
+				? NextCommand.Get()
+				: (LatentCommands.Num() > 0 ? LatentCommands[0].Get() : nullptr);
+			if (YieldingOwner)
+			{
+				for (int32 i = 0; i < NumNewlyEnqueued; ++i)
+				{
+					YieldingOwner->OnOwnedCommandEnqueued();
+				}
+			}
 		}
 		PrependInsertionIndex = SavedInsertionIndex;
 		if (bComplete)
@@ -718,6 +728,13 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 			if (!LatentCommands.IsEmpty())
 			{
 				LatentCommands.RemoveAt(CommandIndex, EAllowShrinking::No);
+				if (CommandIndex > 0)
+				{
+					// Notify the yielding command at index 0 (if any) that one of its
+					// owned commands has completed. This decrements its pending count so
+					// IsYielding() correctly returns false once all owned commands finish.
+					LatentCommands[0]->OnOwnedCommandCompleted();
+				}
 			}
 			else
 			{
@@ -728,21 +745,17 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 			// was just fired) gets a chance to complete before commands behind it run.
 			CommandIndex = 0;
 		}
-		else if (NextCommand->IsYielding()
-			&& NextCommand->GetYieldBoundary() != INDEX_NONE
-			&& CommandIndex + 1 < NextCommand->GetYieldBoundary())
+		else if (NextCommand->IsYielding())
 		{
-			// This command is waiting for commands it originally enqueued (at indices up to
-			// GetYieldBoundary()) to run and fire its DoneDelegate. Skip past it so those
-			// commands can execute. The boundary is set once on first Update() and persists,
-			// so subsequent ticks still know what to skip past even though the predicate
-			// doesn't re-run. We stop at GetYieldBoundary() — commands beyond it (e.g.
-			// AfterEach cleanup, It body) were already in the queue and must not run early.
+			// This command is actively waiting for owned commands behind it to run and
+			// fire its DoneDelegate. IsYielding() returns true only while
+			// PendingOwnedCommandCount > 0, so once all owned commands have completed
+			// this branch is no longer taken and the loop breaks normally.
 			++CommandIndex;
 		}
 		else
 		{
-			break; // non-yielding, nothing enqueued, or boundary not yet reached — stop for this tick
+			break; // non-yielding or no pending owned commands — stop for this tick
 		}
 	}
 	//need more processing on the next frame
