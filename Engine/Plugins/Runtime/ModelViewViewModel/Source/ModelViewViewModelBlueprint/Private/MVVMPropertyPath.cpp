@@ -599,7 +599,7 @@ bool FMVVMBlueprintPropertyPath::OnFieldRenamed(const UBlueprint* InContext, UCl
 					}
 					else
 					{
-						UE_LOGFMT(LogMVVM, Error, "OnFieldRenamed: Field name '{Field}' does not exist in class '{Struct}'. Binding won't compile.",
+						UE_LOGFMT(LogMVVM, Warning, "OnFieldRenamed: Field name '{Field}' does not exist in class '{Struct}'. Binding won't compile.",
 							("Field", FieldName.ToString()),
 							("Struct", OwnerStruct->GetName()));
 					}

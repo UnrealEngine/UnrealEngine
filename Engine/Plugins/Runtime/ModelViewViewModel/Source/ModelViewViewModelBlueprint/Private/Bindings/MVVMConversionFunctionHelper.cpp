@@ -549,7 +549,7 @@ namespace NamedNodes
 						}
 						else
 						{
-							UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: a function in path couldn't be resolved. Blueprint '{Blueprint}' Function '{Function}'.",
+							UE_LOGFMT(LogMVVM, Warning, "BuildPropertyPath: a function in path couldn't be resolved. Blueprint '{Blueprint}' Function '{Function}'.",
 								("Blueprint", Blueprint->GetName()),
 								("Function", MetaData));
 							return MakeError();
@@ -594,7 +594,7 @@ namespace NamedNodes
 				}
 				else
 				{
-					UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: cannot create getter node — no previous class context for property '{Property}' in blueprint '{Blueprint}'.",
+					UE_LOGFMT(LogMVVM, Warning, "BuildPropertyPath: cannot create getter node — no previous class context for property '{Property}' in blueprint '{Blueprint}'.",
 						("Property", Property ? Property->GetFName() : NAME_None),
 						("Blueprint", GetNameSafe(Blueprint)));
 					return MakeError();
@@ -604,7 +604,7 @@ namespace NamedNodes
 			{
 				if (CastField<FStructProperty>(PreviousProperty))
 				{
-					UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: cannot call a function on struct property '{Property}' in blueprint '{Blueprint}'.",
+					UE_LOGFMT(LogMVVM, Warning, "BuildPropertyPath: cannot call a function on struct property '{Property}' in blueprint '{Blueprint}'.",
 						("Property", PreviousProperty ? PreviousProperty->GetFName() : NAME_None),
 						("Blueprint", GetNameSafe(Blueprint)));
 					return MakeError();
@@ -630,7 +630,7 @@ namespace NamedNodes
 					{
 						FunctionName = FieldPaths[Index].GetRawFieldName();
 					}
-					UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: a function in path couldn't be resolved. Blueprint '{Blueprint}' Function '{Function}'.",
+					UE_LOGFMT(LogMVVM, Warning, "BuildPropertyPath: a function in path couldn't be resolved. Blueprint '{Blueprint}' Function '{Function}'.",
 						("Blueprint", Blueprint->GetName()),
 						("Function", FunctionName));
 					return MakeError();
@@ -638,7 +638,7 @@ namespace NamedNodes
 			}
 			else
 			{
-				UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: invalid path, empty field in path for blueprint '{Blueprint}'.",
+				UE_LOGFMT(LogMVVM, Warning, "BuildPropertyPath: invalid path, empty field in path for blueprint '{Blueprint}'.",
 					("Blueprint", GetNameSafe(Blueprint)));
 				return MakeError();
 			}
@@ -650,7 +650,7 @@ namespace NamedNodes
 
 			if (!NewPreviousDataPin)
 			{
-				UE_LOGFMT(LogMVVM, Error, "BuildPropertyPath: a node in path doesn't have a return value. Node '{Node}'.",
+				UE_LOGFMT(LogMVVM, Warning, "BuildPropertyPath: a node in path doesn't have a return value. Node '{Node}'.",
 					("Node", GetPathNameSafe(NewNode)));
 				return MakeError();
 			}
