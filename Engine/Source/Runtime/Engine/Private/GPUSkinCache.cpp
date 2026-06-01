@@ -1940,6 +1940,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 	const int32 BatchCount = BatchDispatches.Num();
 	INC_DWORD_STAT_BY(STAT_GPUSkinCache_TotalNumChunks, BatchCount);
 	FRHICommandList& RHICmdList = *TaskData.RHICmdList;
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, GPUSkinCache, "GPUSkinCache");
 
 	bool bCapture = BatchCount > 0 && GNumDispatchesToCapture > 0;
 	RenderCaptureInterface::FScopedCapture RenderCapture(bCapture, &RHICmdList);

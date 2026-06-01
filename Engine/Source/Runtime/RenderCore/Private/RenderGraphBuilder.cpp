@@ -2702,10 +2702,11 @@ void FRDGBuilder::CompilePassOps(FRDGPass* Pass)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
+DECLARE_GPU_STAT(SubmitBufferUploads);
 void FRDGBuilder::SubmitBufferUploads(FRHICommandList& RHICmdListUpload, UE::Tasks::FTaskEvent* AllocateUploadBuffersTask)
 {
 	SCOPED_NAMED_EVENT_TEXT("FRDGBuilder::SubmitBufferUploads", FColor::Magenta);
-	RHI_BREADCRUMB_EVENT(RHICmdListUpload, "FRDGBuilder::SubmitBufferUploads");
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdListUpload, SubmitBufferUploads, "FRDGBuilder::SubmitBufferUploads");
 
 	FRHICommandListScopedFence ScopedFence(RHICmdListUpload);
 
