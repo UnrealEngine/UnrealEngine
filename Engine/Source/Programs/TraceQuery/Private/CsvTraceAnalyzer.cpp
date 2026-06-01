@@ -269,10 +269,10 @@ void FCsvTraceAnalyzer::OnEndFrame(const FOnEventContext& Context)
 
 		if (ProcessingMode == ECsvTraceProcessingMode::TimingEvents)
 		{
-			FString FrameName = FString::Printf(TEXT("Game Frame %i"), NumFrames - 1);
+			FString FrameName = FString::Printf(TEXT("Game Frame %llu"), NumFrames - 1);
 
 			FString CsvLine = FString::Printf(
-				TEXT("%s,%i,%s,%i,%.9f,%.9f,%.9f,%i"),
+				TEXT("%s,%llu,%s,%i,%.9f,%.9f,%.9f,%i"),
 				*FrameName, NumFrames - 1, TEXT("Game Frames"), 0, FrameTimings[NumFrames - 1].StartTime, FrameTimings[NumFrames - 1].EndTime, FrameTimings[NumFrames - 1].EndTime - FrameTimings[NumFrames - 1].StartTime, 1);
 			puts(TCHAR_TO_UTF8(*CsvLine));
 		}
