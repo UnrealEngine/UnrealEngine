@@ -72,7 +72,12 @@ public class LiveLinkHubTarget : TargetRules
 			"AjaMedia",
 			"BlackmagicMedia",
 			"NDIMedia",
-			
+
+			// Required so the DDC fill can compile legacy Cascade-based engine content
+			// (e.g. /Engine/ArtTools/RenderToTexture). Without CascadeRuntime, SpawnEmitterAttached
+			// nodes fail to import and the Blueprint compile fails in the LLH DDC step.
+			"Cascade",
+
 		});
 
 		if (bEnableMetaHumanLiveLinkPlugin)
