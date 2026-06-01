@@ -11,7 +11,13 @@
 #include "VulkanPipeline.h"
 #include "VulkanContext.h"
 
-extern int32 GVulkanNumFramesToWaitForResourceDelete;
+static int32 GVulkanNumFramesToWaitForDescriptorDelete = 2;
+static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForDescriptorDelete(
+	TEXT("r.Vulkan.NumFramesToWaitForDescriptorDelete"),
+	GVulkanNumFramesToWaitForDescriptorDelete,
+	TEXT("The number of frames to wait before deleting unused descriptors. (default:2)\n"),
+	ECVF_ReadOnly
+);
 
 FVulkanDescriptorPool::FVulkanDescriptorPool(FVulkanDevice* InDevice, const FVulkanDescriptorSetsLayout& InLayout, uint32 MaxSetsAllocations)
 	: Device(InDevice)
@@ -294,7 +300,7 @@ void FVulkanDescriptorPoolsManager::GC()
 	for (int32 Index = PoolSets.Num() - 1; Index >= 0; Index--)
 	{
 		auto* PoolSet = PoolSets[Index];
-		if (PoolSet->IsUnused() && ((int32)(GFrameNumberRenderThread - PoolSet->GetLastFrameUsed()) > GVulkanNumFramesToWaitForResourceDelete))
+		if (PoolSet->IsUnused() && ((int32)(GFrameNumberRenderThread - PoolSet->GetLastFrameUsed()) > GVulkanNumFramesToWaitForDescriptorDelete))
 		{
 			PoolSets.RemoveAtSwap(Index, EAllowShrinking::Yes);
 
@@ -1187,7 +1193,7 @@ void FVulkanDescriptorSetCache::FCachedPool::Reset()
 
 bool FVulkanDescriptorSetCache::FCachedPool::CanGC() const
 {
-	return ((int32)(GFrameNumberRenderThread - RecentFrame) > GVulkanNumFramesToWaitForResourceDelete);
+	return ((int32)(GFrameNumberRenderThread - RecentFrame) > GVulkanNumFramesToWaitForDescriptorDelete);
 }
 
 float FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() const
