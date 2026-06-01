@@ -94,6 +94,10 @@ class UAbilityTask : public UGameplayTask
 	UE_API virtual void OnDestroy(bool bInOwnerFinished) override;
 	UE_API virtual void BeginDestroy() override;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
+
 	/**
 	 * Clears potential dangling pointers. Added to prevent dangling pointer to GameplayAbility that issued the task.
 	 * When overriding use EndTask() instead.
