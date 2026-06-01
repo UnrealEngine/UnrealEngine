@@ -223,7 +223,7 @@ FVector3d TCotanCentroidSafe(const FDynamicMesh3& mesh, int32 v_i, PositionFuncT
 
 	if (bDegenerated || fabs(wSum) < FMathd::ZeroTolerance)
 	{
-		return FMeshWeights::UniformCentroid(mesh, v_i);
+		return FMeshWeights::UniformCentroid(mesh, v_i, PositionFunc);
 	}
 
 	return vSum / wSum;
