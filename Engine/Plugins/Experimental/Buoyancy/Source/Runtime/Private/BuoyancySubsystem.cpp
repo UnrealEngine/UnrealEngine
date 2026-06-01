@@ -568,55 +568,12 @@ void UBuoyancySubsystem::UpdateSplineData()
 		// Loop over every registered water body
 		WaterBodyManager->ForEachWaterBodyComponent(GetWorld(), [this](UWaterBodyComponent* WaterBodyComponent)
 		{
-			// Get the metadata object if there is one, and the spline component
-			UWaterSplineMetadata* SplineMetadata = WaterBodyComponent->GetWaterSplineMetadata();
-			UBakedShallowWaterSimulationComponent *BakedSim = WaterBodyComponent->GetBakedShallowWaterSimulation();
-			
-			if (const UWaterSplineComponent* SplineComponent = WaterBodyComponent->GetWaterSpline())
+			TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = BuildSplineDataForWaterBody(WaterBodyComponent);
+			if (WaterSplineData.IsValid())
 			{
-				// Copy out water spline data into a shared ptr, to be associated with all
-				// child particles and marshaled to PT.
-				const Chaos::FRigidTransform3 WaterTransform = WaterBodyComponent->GetComponentTransform();
-				const TOptional<FInterpCurveFloat> EmptyOptionalFloat;				
-
-				// Build wave data if this water body has Gerstner waves
-				TSharedPtr<FBuoyancyWaveData> WaveData;
-				if (bBuoyancyUseWaves && WaterBodyComponent->HasWaves())
-				{
-					if (UWaterWavesBase* WavesBase = WaterBodyComponent->GetWaterWaves())
-					{
-						if (const UGerstnerWaterWaves* GerstnerWaves = Cast<UGerstnerWaterWaves>(WavesBase->GetWaterWaves()))
-						{
-							WaveData = MakeShared<FBuoyancyGerstnerWaveData>(
-								GerstnerWaves->GetGerstnerWaves(),
-								GerstnerWaves->GetMaxWaveHeight(),
-								WaterBodyComponent->TargetWaveMaskDepth);
-						}
-					}
-				}
-
-				const float OceanFallbackDepth = OceanFallbackDepthCVar ? OceanFallbackDepthCVar->GetFloat() : 0.f;
-
-				TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = MakeShared<FBuoyancyWaterSplineData>(
-					WaterTransform,
-					SplineComponent->GetSplinePointsPosition(),
-					WaterBodyComponent->GetWaterBodyType(),
-					SplineMetadata ? SplineMetadata->RiverWidth : EmptyOptionalFloat,
-					SplineMetadata ? SplineMetadata->WaterVelocityScalar : EmptyOptionalFloat,
-					bUseShallowWaterSimulation && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->BakedSimulationData : nullptr,
-					WaveData,
-					SplineMetadata ? SplineMetadata->Depth : EmptyOptionalFloat,
-					WaterBodyComponent->GetChannelDepth(),
-					WaterBodyComponent->CurveSettings.CurveRampWidth,
-					WaterBodyComponent->CurveSettings.ChannelEdgeOffset,
-					OceanFallbackDepth
-				);
-
-				// Go over each physics object in each primitive component which was generated
-				// from this spline, and associate the spline with the particle.
+				// Associate the spline data with each collision component's physics proxy.
 				for (UPrimitiveComponent* WaterPrimitiveComponent : WaterBodyComponent->GetCollisionComponents(true))
 				{
-					// Add each object (probably just one) to the objects list
 					if (WaterPrimitiveComponent)
 					{
 						FBodyInstance& BodyInstance = WaterPrimitiveComponent->BodyInstance;
@@ -633,6 +590,136 @@ void UBuoyancySubsystem::UpdateSplineData()
 			return true;
 		});
 	}
+
+	// Register external water collision bodies (e.g. heightfields from ShallowWaterRiver).
+	for (const FExternalWaterCollision& External : ExternalWaterCollisions)
+	{
+		// Safety: if the owning component is dead, the FBodyInstance* is also dead.
+		if (External.OwnerComponent.IsStale() || External.OwnerComponent.Get() == nullptr)
+		{
+			continue;
+		}
+
+		UWaterBodyComponent* WaterBodyComponent = External.WaterBodyComponent.Get();
+		if (External.BodyInstance == nullptr || WaterBodyComponent == nullptr)
+		{
+			continue;
+		}
+
+		if (!External.BodyInstance->IsValidBodyInstance())
+		{
+			continue;
+		}
+
+		Chaos::FSingleParticlePhysicsProxy* WaterProxy = External.BodyInstance->GetPhysicsActor();
+		if (WaterProxy == nullptr)
+		{
+			continue;
+		}
+
+		TSharedPtr<FBuoyancyWaterSplineData> WaterSplineData = BuildSplineDataForWaterBody(WaterBodyComponent);
+		if (WaterSplineData.IsValid())
+		{
+			SplineData->SetData_GT(WaterProxy->GetGameThreadAPI(), WaterSplineData);
+		}
+	}
+}
+
+TSharedPtr<FBuoyancyWaterSplineData> UBuoyancySubsystem::BuildSplineDataForWaterBody(UWaterBodyComponent* WaterBodyComponent)
+{
+	if (WaterBodyComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	UWaterSplineMetadata* SplineMetadata = WaterBodyComponent->GetWaterSplineMetadata();
+	UBakedShallowWaterSimulationComponent* BakedSim = WaterBodyComponent->GetBakedShallowWaterSimulation();
+
+	const UWaterSplineComponent* SplineComponent = WaterBodyComponent->GetWaterSpline();
+	if (SplineComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	const Chaos::FRigidTransform3 WaterTransform = WaterBodyComponent->GetComponentTransform();
+	const TOptional<FInterpCurveFloat> EmptyOptionalFloat;
+
+	TSharedPtr<FBuoyancyWaveData> WaveData;
+	if (bBuoyancyUseWaves && WaterBodyComponent->HasWaves())
+	{
+		if (UWaterWavesBase* WavesBase = WaterBodyComponent->GetWaterWaves())
+		{
+			if (const UGerstnerWaterWaves* GerstnerWaves = Cast<UGerstnerWaterWaves>(WavesBase->GetWaterWaves()))
+			{
+				WaveData = MakeShared<FBuoyancyGerstnerWaveData>(
+					GerstnerWaves->GetGerstnerWaves(),
+					GerstnerWaves->GetMaxWaveHeight(),
+					WaterBodyComponent->TargetWaveMaskDepth);
+			}
+		}
+	}
+
+	const float OceanFallbackDepth = OceanFallbackDepthCVar ? OceanFallbackDepthCVar->GetFloat() : 0.f;
+
+	return MakeShared<FBuoyancyWaterSplineData>(
+		WaterTransform,
+		SplineComponent->GetSplinePointsPosition(),
+		WaterBodyComponent->GetWaterBodyType(),
+		SplineMetadata ? SplineMetadata->RiverWidth : EmptyOptionalFloat,
+		SplineMetadata ? SplineMetadata->WaterVelocityScalar : EmptyOptionalFloat,
+		bUseShallowWaterSimulation && BakedSim && WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics() ? BakedSim->BakedSimulationData : nullptr,
+		WaveData,
+		SplineMetadata ? SplineMetadata->Depth : EmptyOptionalFloat,
+		WaterBodyComponent->GetChannelDepth(),
+		WaterBodyComponent->CurveSettings.CurveRampWidth,
+		WaterBodyComponent->CurveSettings.ChannelEdgeOffset,
+		OceanFallbackDepth
+	);
+}
+
+void UBuoyancySubsystem::RegisterExternalWaterCollision(FBodyInstance* InBodyInstance, UWaterBodyComponent* WaterBodyComponent)
+{
+	check(IsInGameThread());
+
+	if (InBodyInstance == nullptr || WaterBodyComponent == nullptr)
+	{
+		return;
+	}
+
+	// Remove any existing entry for this body instance
+	ExternalWaterCollisions.RemoveAll([InBodyInstance](const FExternalWaterCollision& ExternalCollision)
+	{
+		return ExternalCollision.BodyInstance == InBodyInstance;
+	});
+
+	// Store the owning component as a weak pointer for safety - if it's destroyed,
+	// the raw FBodyInstance* is also dead and must not be dereferenced.
+	TWeakObjectPtr<UPrimitiveComponent> Owner = InBodyInstance->OwnerComponent.IsValid()
+		? Cast<UPrimitiveComponent>(InBodyInstance->OwnerComponent.Get())
+		: nullptr;
+	ExternalWaterCollisions.Add({ InBodyInstance, WaterBodyComponent, Owner });
+	bWaterObjectsChanged = true;
+
+	UE_LOG(LogBuoyancySubsystem, Log, TEXT("Registered external water collision for %s"),
+		WaterBodyComponent->GetOwner() ? *WaterBodyComponent->GetOwner()->GetActorNameOrLabel() : TEXT("(no owner)"));
+}
+
+void UBuoyancySubsystem::UnregisterExternalWaterCollision(FBodyInstance* InBodyInstance)
+{
+	check(IsInGameThread());
+
+	if (InBodyInstance == nullptr)
+	{
+		return;
+	}
+
+	ExternalWaterCollisions.RemoveAll([InBodyInstance](const FExternalWaterCollision& ExternalCollision)
+	{
+		return ExternalCollision.BodyInstance == InBodyInstance;
+	});
+	bWaterObjectsChanged = true;
+
+	UE_LOG(LogBuoyancySubsystem, Log, TEXT("Unregistered external water collision"));
 }
 
 void UBuoyancySubsystem::UpdateBuoyancySettings()

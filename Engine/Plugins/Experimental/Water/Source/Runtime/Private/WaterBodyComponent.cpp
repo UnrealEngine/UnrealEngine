@@ -2062,6 +2062,10 @@ void UWaterBodyComponent::CopySharedCollisionSettingsToComponent(UPrimitiveCompo
 	InComponent->SetNotifyRigidBodyCollision(BodyInstance.bNotifyRigidBodyCollision);
 	InComponent->SetCollisionResponseToChannels(BodyInstance.GetResponseToChannels());
 	InComponent->SetCollisionProfileName(GetCollisionProfileName(), /*bUpdateOverlaps=*/ true);
+	// SetCollisionProfileName overwrites the object type with the profile's default
+	// (e.g. WorldStatic for WaterBodyCollision). Restore the water body's actual
+	// object type so traces filtering by object type find the collision components.
+	InComponent->SetCollisionObjectType(BodyInstance.GetObjectType());
 	InComponent->SetGenerateOverlapEvents(GetGenerateOverlapEvents());
 	InComponent->SetPhysMaterialOverride(BodyInstance.GetPhysMaterialOverride());
 }

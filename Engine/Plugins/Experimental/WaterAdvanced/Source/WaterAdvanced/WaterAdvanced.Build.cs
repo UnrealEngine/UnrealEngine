@@ -32,6 +32,7 @@ public class WaterAdvanced : ModuleRules
 				"RenderCore",
 				"Niagara",
 				"Water",
+				"Buoyancy",				
 				"DeveloperSettings",
 				"Projects",
 				"GameplayTags",
@@ -59,5 +60,7 @@ public class WaterAdvanced : ModuleRules
 				// ... add any modules that your module loads dynamically here ...
 			}
 			);
+
+		SetupModulePhysicsSupport(Target);
 	}
 }

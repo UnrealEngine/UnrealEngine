@@ -53,6 +53,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = WaterBody)
 	UE_API void SetRiverDepthAtSplineInputKey(float InKey, float InDepth);
 
+	/** Returns true when an external system is providing collision for this water body. */
+	bool IsExternalCollisionActive() const { return bExternalCollisionActive; }
+
+	/** Called by external systems (e.g. ShallowWaterRiverComponent) to indicate they are
+	 *  providing collision. When true, spline mesh collision is suppressed. */
+	void SetExternalCollisionActive(const bool bActive) { bExternalCollisionActive = bActive; }
+
 protected:
 	/** UWaterBodyComponent Interface */
 	UE_API virtual void Reset() override;
@@ -90,6 +97,14 @@ protected:
 
 	UPROPERTY(Category = Debug, VisibleInstanceOnly, Transient, NonPIEDuplicateTransient, TextExportTransient, meta = (DisplayAfter = "OceanTransitionMaterial"))
 	TObjectPtr<UMaterialInstanceDynamic> OceanTransitionMID;
+
+private:
+	/** When true, an external system (e.g. ShallowWaterRiver heightfield) is providing
+	 *  collision. Spline mesh collision is suppressed in UpdateSplineMesh. Serialized -
+	 *  set during Bake, persists to runtime. */
+	UPROPERTY()
+	bool bExternalCollisionActive = false;
+
 };
 
 #undef UE_API

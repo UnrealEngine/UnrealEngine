@@ -552,6 +552,21 @@ void UWaterBodyRiverComponent::UpdateSplineMesh(USplineMeshComponent* MeshComp, 
 
 		MeshComp->UpdateMesh();
 
+		// When an external system provides collision (heightfield), destroy any
+		// existing physics state on the spline mesh and skip the convex hack.
+		// This removes previously-created Chaos convex shapes from the broadphase.
+		// Preserve navmesh contribution by setting EvenIfNotCollidable before
+		// destroying physics
+		if (bExternalCollisionActive)
+		{
+			MeshComp->SetCustomNavigableGeometry(EHasCustomNavigableGeometry::EvenIfNotCollidable);
+			if (MeshComp->IsPhysicsStateCreated())
+			{
+				MeshComp->DestroyPhysicsState();
+			}
+			return;
+		}
+
 		//
 		// GROSS HACK to work around the issue above that CreatePhysicsMeshes() doesn't currently work at Runtime.
 		// The "cook" for a FKConvexElem just creates and caches a Chaos::FConvex instance, and the restore from cooked

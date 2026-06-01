@@ -9,6 +9,17 @@
 
 #include "WaterBodyActor.h"
 #include "WaterBodyRiverComponent.h"
+#include "BuoyancySubsystem.h"
+#include "Chaos/HeightField.h"
+#include "Chaos/ImplicitObjectTransformed.h"
+#include "Chaos/ShapeInstance.h"
+#include "Physics/PhysicsFiltering.h"
+#include "Physics/PhysicsInterfaceCore.h"
+#include "Physics/PhysicsInterfaceScene.h"
+#include "PhysicsPublic.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Engine/Engine.h"
 #include "WaterSplineComponent.h"
 #include "WaterSubsystem.h"
 
@@ -45,6 +56,9 @@
 bool bShallowWaterRiverDebugVisualize = false;
 FAutoConsoleVariableRef CVarShallowWaterRiverDebugVisualize(TEXT("r.ShallowWater.RiverDebugVisualize"), bShallowWaterRiverDebugVisualize, TEXT(""));
 
+bool bShallowWaterDebugHeightfieldCollision = false;
+FAutoConsoleVariableRef CVarShallowWaterDebugHeightfieldCollision(TEXT("r.Water.DebugHeightfieldCollision"), bShallowWaterDebugHeightfieldCollision, TEXT("Draw debug wireframe for water heightfield collision surfaces."));
+
 UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitializer& Initializer)
 	: Super(Initializer)
 {
@@ -53,6 +67,8 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 	bIsInitialized = false;
 	bTickInitialize = false;
 	bRenderStateTickInitialize = false;
+
+	bCollisionBuiltThisSession = false;
 
 	ResolutionMaxAxis = 512;
 	SourceSize = 1000;
@@ -278,18 +294,68 @@ void UShallowWaterRiverComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	{
 		UpdateRenderState();
 	}
+
+#if WITH_EDITOR
+	// Build heightfield collision on first tick in editor (covers level load).
+	if (!bCollisionBuiltThisSession && bUseHeightfieldCollision && BakedSim != nullptr)
+	{		
+		BuildCollision();
+	}
+
+#if ENABLE_DRAW_DEBUG
+	// Draw the heightfield collision wireframe from the baked sim's cached geometry.	
+	if (bShallowWaterDebugHeightfieldCollision && bUseHeightfieldCollision && CachedHeightField.IsValid())
+	{
+		const FColor WireColor = FColor::Cyan;
+		const FVector Origin = CachedHeightFieldOrigin;
+
+		// Query bounds covering the entire heightfield in local space
+		const Chaos::FAABB3 LocalQueryBounds = CachedHeightField->BoundingBox();
+		const Chaos::FRigidTransform3 ShapeTransform(Chaos::FRigidTransform3::Identity);
+
+		CachedHeightField->VisitTriangles(LocalQueryBounds, ShapeTransform,
+			[&](const Chaos::FTriangle& Tri, const int32 TriangleIndex, const int32 VertexIndex0, const int32 VertexIndex1, const int32 VertexIndex2)
+			{
+				const FVector A = Origin + FVector(Tri[0]);
+				const FVector B = Origin + FVector(Tri[1]);
+				const FVector C = Origin + FVector(Tri[2]);
+				DrawDebugLine(GetWorld(), A, B, WireColor);
+				DrawDebugLine(GetWorld(), B, C, WireColor);
+				DrawDebugLine(GetWorld(), C, A, WireColor);
+			});
+	}
+#endif
+#endif
 }
 
 void UShallowWaterRiverComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Nothing to do on a dedicated server
+	// Always build heightfield collision — needed on dedicated servers for
+	// gameplay traces, swimming detection, and buoyancy.
+	if (bUseHeightfieldCollision)
+	{
+		BuildHeightfieldGeometry(HeightfieldCollisionResolution);
+		CreateHeightfieldPhysicsActor();
+	}
+
+	// Skip rendering setup on dedicated servers
+	const bool bIsDedicatedServer = !FApp::CanEverRender() || IsRunningDedicatedServer()
+		|| (GetWorld() && GetWorld()->IsNetMode(NM_DedicatedServer));
+
+	if (bIsDedicatedServer)
+	{
+		return;
+	}
+
 	bRenderStateTickInitialize = false;
 
 	UpdateRenderState();
 
 	// make sure the simulation is not going to be run in case of various initialization edge cases
-	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;	
+	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
 	if (RiverSimSystem != nullptr && bReadBakedSim)
 	{
 		RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), bReadBakedSim);
@@ -298,8 +364,31 @@ void UShallowWaterRiverComponent::BeginPlay()
 	}
 }
 
+void UShallowWaterRiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Clear bExternalCollisionActive on water bodies so they aren't left with
+	// suppressed collision after this ShallowWaterRiver goes away. The flag is
+	// just set to false — no PostEditChange or physics rebuild. The water body's
+	// next natural UpdateSplineMesh call (from property change, spline edit, or
+	// level reload) will recreate convex physics.
+	for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+	{
+		if (!WaterBody.IsValid())
+		{
+			continue;
+		}
+		else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
+		{
+			WaterBodyComponent->SetExternalCollisionActive(false);
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
 void UShallowWaterRiverComponent::OnUnregister()
 {
+	DestroyHeightfieldPhysicsActor();
 	Super::OnUnregister();
 }
 
@@ -321,10 +410,16 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 		bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;	
 		RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), bReadBakedSim);
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, bUseHeightfieldCollision)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, HeightfieldCollisionResolution))
+	{
+		BuildCollision();
+		return;
+	}
 	else
 	{
 		bIsInitialized = false;
-		bTickInitialize = false;		
+		bTickInitialize = false;
 	}
 
 	bRenderStateTickInitialize = false;
@@ -904,6 +999,500 @@ void UShallowWaterRiverComponent::AddTaggedActorsToArray(TArray<FName> &TagsToUs
 	}
 }
 
+// ----------------------------------------------------------------------------------
+// Convex collision expansion + Heightfield geometry building (editor-only)
+// ----------------------------------------------------------------------------------
+
+void UShallowWaterRiverComponent::ExpandConvexCollisionToWaterSurface()
+{
+	if (BakedSim == nullptr || BakedSim->BakedSimulationData == nullptr
+		|| !BakedSim->BakedSimulationData->HasValidData())
+	{
+		return;
+	}
+
+	const UShallowWaterSimulationDataSparse* BakedSimulationData = Cast<UShallowWaterSimulationDataSparse>(BakedSim->BakedSimulationData);
+	if (BakedSimulationData == nullptr)
+	{
+		return;
+	}
+
+	// Gather all convex elements from water body spline meshes
+	struct FConvexInfo
+	{
+		FKConvexElem* Convex;
+		FTransform Transform;
+		FBox AABBox;
+		USplineMeshComponent* SplineComponent;
+	};
+	TArray<FConvexInfo> AllConvexes;
+
+	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : AllWaterBodies)
+	{
+		if (TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent())
+		{
+			TArray<UPrimitiveComponent*> CollisionComponents = CurrWaterBodyComponent->GetCollisionComponents();
+
+			for (UPrimitiveComponent* CurrCollisionComponent : CollisionComponents)
+			{
+				if (USplineMeshComponent* CurrSplineComponent = Cast<USplineMeshComponent>(CurrCollisionComponent))
+				{
+					if (TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup)
+					{
+						const FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
+						for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
+						{
+							const FBox CurrBox = ConvexElem.CalcAABB(CurrMeshTransform, FVector(1, 1, 1));
+							AllConvexes.Add({ &ConvexElem, CurrMeshTransform, CurrBox, CurrSplineComponent });
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (AllConvexes.Num() == 0)
+	{
+		UE_LOGF(LogShallowWater, Warning,
+			"ExpandConvexCollisionToWaterSurface: No convexes found to expand.  Broken convex collision state.");
+
+		return;
+	}
+
+	// Map each convex to the maximum water height found within its bounds
+	TMap<FKConvexElem*, float> ConvexToMaxHeight;
+
+	for (const auto& BlockPair : BakedSimulationData->GridIndexToBlockIndex)
+	{
+		const FIntVector2 BlockIndex = BlockPair.Key;
+
+		const int32 StartX = BlockIndex.X * UShallowWaterSimulationDataSparse::BlockSize;
+		const int32 StartY = BlockIndex.Y * UShallowWaterSimulationDataSparse::BlockSize;
+		const int32 EndX = FMath::Min(StartX + UShallowWaterSimulationDataSparse::BlockSize, BakedSimulationData->NumCells.X);
+		const int32 EndY = FMath::Min(StartY + UShallowWaterSimulationDataSparse::BlockSize, BakedSimulationData->NumCells.Y);
+
+		for (int32 y = StartY; y < EndY; ++y) {
+		for (int32 x = StartX; x < EndX; ++x) {
+			FVector WorldPos = BakedSimulationData->IndexToWorld(FIntVector2(x, y));
+
+			FVector Vel;
+			float Height, Depth;
+			BakedSimulationData->QueryShallowWaterSimulationAtIndex(FIntVector2(x, y), Vel, Height, Depth);
+			WorldPos.Z = Height;
+
+			if (Depth > 1e-5)
+			{
+				for (const FConvexInfo& ConvexInfo : AllConvexes)
+				{
+					if (ConvexInfo.AABBox.IsInsideXY(FBox(WorldPos, WorldPos)))
+					{
+						float* TmpMaxHeight = ConvexToMaxHeight.Find(ConvexInfo.Convex);
+						if (TmpMaxHeight == nullptr)
+						{
+							ConvexToMaxHeight.Emplace(ConvexInfo.Convex, WorldPos.Z);
+						}
+						else
+						{
+							*TmpMaxHeight = FMath::Max(*TmpMaxHeight, WorldPos.Z);
+						}
+					}
+				}
+			}
+		}}
+	}
+
+	// Apply the maximum water heights to convex collision geometry
+	TSet<USplineMeshComponent*> ModifiedSplineComponents;
+	for (const FConvexInfo& ConvexInfo : AllConvexes)
+	{
+		if (const float* WorldMaxZForConvex = ConvexToMaxHeight.Find(ConvexInfo.Convex))
+		{
+			TArray<FVector>& VertexData = ConvexInfo.Convex->VertexData;
+
+			int32 Idx = 0;
+			for (FVector& Vertex : VertexData)
+			{
+				// Only top vertices are 4,5,6,7
+				if (Idx >= 4)
+				{
+					FVector VWorld = ConvexInfo.Transform.TransformPosition(Vertex);
+					VWorld.Z = FMath::Max(VWorld.Z, *WorldMaxZForConvex);
+
+					const FVector VLocal = ConvexInfo.Transform.InverseTransformPosition(VWorld);
+					Vertex.X = VLocal.X;
+					Vertex.Y = VLocal.Y;
+					Vertex.Z = VLocal.Z;
+				}
+
+#if ENABLE_DRAW_DEBUG
+				if (bShallowWaterRiverDebugVisualize)
+				{
+					const FVector VWorld = ConvexInfo.Transform.TransformPosition(Vertex);
+					const FColor DebugColor = FLinearColor::IntToDistinctColor(Idx).ToFColor(false);
+					DrawDebugSphere(GetWorld(), VWorld, 10., Idx + 2, DebugColor, true);
+				}
+#endif
+				Idx++;
+			}
+
+			ModifiedSplineComponents.Add(ConvexInfo.SplineComponent);
+		}
+	}
+
+	for (USplineMeshComponent* SplineComponent : ModifiedSplineComponents)
+	{
+		SplineComponent->PostEditChange();
+	}
+}
+
+void UShallowWaterRiverComponent::BuildCollision()
+{
+	bCollisionBuiltThisSession = true;
+
+	if (bUseHeightfieldCollision)
+	{
+		// Tear down any existing heightfield and rebuild from baked sim data.
+		DestroyHeightfieldPhysicsActor();
+		CachedHeightField = nullptr;
+
+		BuildHeightfieldGeometry(HeightfieldCollisionResolution);
+		CreateHeightfieldPhysicsActor();
+
+
+		// Set the flag and force spline meshes to re-evaluate collision.
+		// PostEditChange triggers UpdateAll -> OnUpdateBody -> UpdateSplineMesh
+		// which reads bExternalCollisionActive and disables collision via BodyInstance.
+		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+		{			
+			if (!WaterBody.IsValid())
+			{	
+				continue;
+			}
+			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
+			{
+				WaterBodyComponent->SetExternalCollisionActive(true);
+				WaterBodyComponent->PostEditChange();
+			}
+		}
+	
+	}
+	else
+	{
+		// Tear down heightfield if it was active, restore spline mesh convex
+		// collision on water bodies, and expand convexes to match the water surface.
+		DestroyHeightfieldPhysicsActor();
+		CachedHeightField = nullptr;
+
+
+		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+		{			
+			if (!WaterBody.IsValid())
+			{	
+				continue;
+			}
+			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
+			{
+				WaterBodyComponent->SetExternalCollisionActive(false);
+				WaterBodyComponent->PostEditChange();
+			}
+		}
+
+		ExpandConvexCollisionToWaterSurface();
+	}
+}
+
+#endif // WITH_EDITOR
+
+// ----------------------------------------------------------------------------------
+// Heightfield geometry + physics actor — available at runtime
+// ----------------------------------------------------------------------------------
+
+void UShallowWaterRiverComponent::BuildHeightfieldGeometry(float ResolutionMultiplier)
+{
+	CachedHeightField = nullptr;
+
+	if (BakedSim == nullptr || BakedSim->BakedSimulationData == nullptr
+		|| !BakedSim->BakedSimulationData->HasValidData())
+	{
+		return;
+	}
+
+	const UShallowWaterSimulationDataBase* SimData = BakedSim->BakedSimulationData;
+	const int32 SrcNX = SimData->NumCells.X;
+	const int32 SrcNY = SimData->NumCells.Y;
+
+	if (SrcNX < 2 || SrcNY < 2)
+	{
+		return;
+	}
+
+	const FVector& SimPos = SimData->Position;
+	const FVector2D& SimSz = SimData->Size;
+	const float RM = FMath::Clamp(ResolutionMultiplier, 0.0f, 1.0f);
+	int32 NX, NY;
+	if (RM >= 1.0f) 
+	{ 
+		NX = SrcNX; NY = SrcNY; 
+	}
+	else
+	{
+		const float EM = FMath::Max(RM, 16.0f / static_cast<float>(FMath::Max(SrcNX, SrcNY)));
+		NX = FMath::Max(2, FMath::RoundToInt32(SrcNX * EM));
+		NY = FMath::Max(2, FMath::RoundToInt32(SrcNY * EM));
+	}
+
+	const Chaos::FReal SpX = SimSz.X / NX;
+	const Chaos::FReal SpY = SimSz.Y / NY;
+	TArray<Chaos::FReal> Heights;
+	Heights.SetNumUninitialized(NX * NY);
+	TArray<float> Depths;
+	Depths.SetNumUninitialized(NX * NY);
+
+	for (int32 y = 0; y < NY; ++y)
+	{
+		for (int32 x = 0; x < NX; ++x)
+		{
+			const FVector2D SI((static_cast<double>(x) + 0.5) * SrcNX / NX - 0.5,
+				(static_cast<double>(y) + 0.5) * SrcNY / NY - 0.5);
+			FVector V; float H, D;
+			SimData->SampleShallowWaterSimulationAtIndex(SI, V, H, D);
+			Heights[x + y * NX] = H;
+			Depths[x + y * NX] = D;
+		}
+	}
+
+	TArray<uint8> MI;
+	MI.SetNumUninitialized((NX - 1) * (NY - 1));
+	for (int32 y = 0; y < NY - 1; ++y)
+	{
+		for (int32 x = 0; x < NX - 1; ++x)
+		{
+			const bool bHole = (Depths[x+y*NX] < 0.01f || Depths[(x+1)+y*NX] < 0.01f ||
+				Depths[x+(y+1)*NX] < 0.01f || Depths[(x+1)+(y+1)*NX] < 0.01f);
+			MI[x + y * (NX - 1)] = bHole ? TNumericLimits<uint8>::Max() : 0;
+		}
+	}
+
+	CachedHeightField = Chaos::FHeightFieldPtr(new Chaos::FHeightField(
+		MoveTemp(Heights), MoveTemp(MI), NY, NX, Chaos::FVec3(1)));
+	CachedHeightField->SetScale(Chaos::FVec3(SpX, SpY, 1.0));
+	CachedHeightFieldOrigin = FVector(SimPos.X - SimSz.X*0.5 + SpX*0.5,
+		SimPos.Y - SimSz.Y*0.5 + SpY*0.5, 0.0);
+
+	UE_LOGF(LogShallowWater, Log, "Built heightfield (%dx%d, from %dx%d, mult %.2f)", NX, NY, SrcNX, SrcNY, RM);
+}
+
+void UShallowWaterRiverComponent::CreateHeightfieldPhysicsActor()
+{
+	if (bHeightfieldPhysicsActive)
+	{
+		return;
+	}
+
+	if (!CachedHeightField.IsValid())
+	{
+		UE_LOGF(LogShallowWater, Warning,
+			"CreateHeightfieldPhysicsActor: No cached heightfield geometry. Was BuildHeightfieldGeometry called?");
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (World == nullptr || World->GetPhysicsScene() == nullptr)
+	{
+		UE_LOGF(LogShallowWater, Warning,
+			"CreateHeightfieldPhysicsActor: No valid world or physics scene");
+		return;
+	}
+
+	// Find the first valid water body's river component for hit resolution wiring.
+	// Traces/overlaps must resolve to AWaterBody, which means
+	// BodyInstance.OwnerComponent must be a component owned by AWaterBody.
+	// AllWaterBodies is serialized (populated during editor Rebuild).
+	UWaterBodyRiverComponent* HitResolutionComponent = nullptr;
+	for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+	{			
+		if (!WaterBody.IsValid())
+		{	
+			continue;
+		}
+		else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
+		{
+			HitResolutionComponent = WaterBodyComponent;
+			break;
+		}
+	}
+
+	if (HitResolutionComponent == nullptr)
+	{
+		UE_LOGF(LogShallowWater, Warning,
+			"CreateHeightfieldPhysicsActor: No valid WaterBodyRiverComponent found for hit resolution");
+		return;
+	}
+
+	// Spline mesh convexes are cleared at bake time (serialized with empty AggGeom).
+	// No runtime stripping needed — they load with no collision.
+
+	// Create Chaos physics actor with query + probe.
+	FActorCreationParams Params;
+	Params.InitialTM = FTransform(CachedHeightFieldOrigin);
+	Params.InitialTM.SetScale3D(FVector(1)); // actual scale is on the heightfield geometry
+	Params.bQueryOnly = false; // need sim broadphase for probe overlaps
+	Params.bStatic = true;
+	Params.Scene = World->GetPhysicsScene();
+
+	FPhysicsActorHandle PhysHandle;
+	FPhysicsInterface::CreateActor(Params, PhysHandle);
+	Chaos::FRigidBodyHandle_External& Body_External = PhysHandle->GetGameThreadAPI();
+
+	// Wrap the heightfield in a transformed implicit object
+	Chaos::FImplicitObjectPtr ImplicitHeightField(CachedHeightField);
+	Chaos::FImplicitObjectPtr TransformedHeightField =
+		MakeImplicitObjectPtr<Chaos::TImplicitObjectTransformed<Chaos::FReal, 3>>(
+			ImplicitHeightField, Chaos::FRigidTransform3(FTransform::Identity));
+
+	TUniquePtr<Chaos::FPerShapeData> NewShape =
+		Chaos::FShapeInstanceProxy::Make(0, TransformedHeightField);
+
+	// Build filter data using the water body's collision profile.
+	FPhysicsFilterBuilder Builder;
+	AActor* WaterBodyOwner = HitResolutionComponent->GetOwner();
+	Builder.SetOwnerID(GetOwner() ? GetOwner()->GetUniqueID() : 0);
+	Builder.SetComponentID(GetUniqueID());
+	Builder.SetCollisionChannelIndex(HitResolutionComponent->BodyInstance.GetObjectType());
+	Builder.SetResponses(HitResolutionComponent->BodyInstance.GetResponseToChannels());
+	Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, true);
+	Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, true);
+	Builder.SetFlags(Chaos::EFilterFlags::CCD, HitResolutionComponent->BodyInstance.bUseCCD);
+	Builder.SetFlags(Chaos::EFilterFlags::StaticShape, true);
+
+	NewShape->SetShapeFilterData(Builder.BuildShapeFilterData());
+	NewShape->SetFilterInstanceData(Builder.BuildInstanceData());
+
+	// Query + Probe: responds to traces/sweeps AND generates probe contacts
+	// for overlap detection without applying collision forces.
+	NewShape->SetQueryEnabled(true);
+	NewShape->SetSimEnabled(true);
+	NewShape->SetIsProbe(true);
+
+	// Physical material
+	UPhysicalMaterial* PhysMat = HitResolutionComponent->BodyInstance.GetSimplePhysicalMaterial();
+	if (PhysMat == nullptr) 
+	{
+		PhysMat = GEngine->DefaultPhysMaterial;
+	}
+	
+	if (PhysMat)
+	{
+		TArray<Chaos::FMaterialHandle> Materials;
+		Materials.Add(PhysMat->GetPhysicsMaterial());
+		NewShape->SetMaterials(Materials);
+	}
+
+	Body_External.SetGeometry(TransformedHeightField);
+
+	Chaos::FRigidTransform3 WorldTransform(Body_External.X(), Body_External.R());
+	NewShape->UpdateShapeBounds(WorldTransform);
+
+	Chaos::FShapesArray ShapeArray;
+	ShapeArray.Emplace(MoveTemp(NewShape));
+	Body_External.MergeShapesArray(MoveTemp(ShapeArray));
+
+	// Body setup — transient, never needs cooking
+	if (HeightfieldBodySetup == nullptr)
+	{
+		HeightfieldBodySetup = NewObject<UBodySetup>(GetTransientPackage(), NAME_None, RF_Transient);
+		HeightfieldBodySetup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+		HeightfieldBodySetup->bNeverNeedsCookedCollisionData = true;
+		HeightfieldBodySetup->bCreatedPhysicsMeshes = true;
+	}
+
+	// Wire HeightfieldBodyInstance (NOT the inherited BodyInstance) to the
+	// heightfield physics actor. Using a separate FBodyInstance avoids conflicts
+	// with the base class OnDestroyPhysicsState/OnCreatePhysicsState lifecycle
+	// which would stomp on the inherited BodyInstance during re-registration.
+	// OwnerComponent points to the water body for trace hit resolution
+	// (FHitResult.GetActor() returns AWaterBody).
+	HeightfieldBodyInstance.BodySetup = HeightfieldBodySetup;
+	HeightfieldBodyInstance.PhysicsUserData = FPhysicsUserData(&HeightfieldBodyInstance);
+	HeightfieldBodyInstance.OwnerComponent = HitResolutionComponent;
+	HeightfieldBodyInstance.SetPhysicsActor(PhysHandle);
+	Body_External.SetUserData(&HeightfieldBodyInstance.PhysicsUserData);
+
+	// Add to physics scene
+	FPhysScene* PhysScene = World->GetPhysicsScene();
+	FPhysicsCommand::ExecuteWrite(PhysScene, [PhysHandle, PhysScene]()
+	{
+		TArray<FPhysicsActorHandle> Actors = { PhysHandle };
+		constexpr bool bImmediateAccelStructureInsertion = true;
+		PhysScene->AddActorsToScene_AssumesLocked(Actors, bImmediateAccelStructureInsertion);
+	});
+
+	// Map to the water body component so both traces and probe overlaps
+	// resolve to AWaterBody consistently.
+	PhysScene->AddToComponentMaps(HitResolutionComponent, PhysHandle);
+
+	HeightfieldPhysicsActor = PhysHandle;
+	bHeightfieldPhysicsActive = true;
+
+	// Register with buoyancy subsystem so the heightfield is recognized as a
+	// water surface during physics-thread mid-phase processing.
+	if (UBuoyancySubsystem* BuoyancySub = World->GetSubsystem<UBuoyancySubsystem>())
+	{
+		BuoyancySub->RegisterExternalWaterCollision(&HeightfieldBodyInstance, HitResolutionComponent);
+	}
+
+	UE_LOGF(LogShallowWater, Log, "Heightfield collision active (resolves to: %ls)",
+		WaterBodyOwner ? *WaterBodyOwner->GetActorNameOrLabel() : TEXT("(null)"));
+}
+
+void UShallowWaterRiverComponent::DestroyHeightfieldPhysicsActor()
+{
+	if (!bHeightfieldPhysicsActive)
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{	
+		// unregister from buoyancy
+		if (UBuoyancySubsystem* BuoyancySub = World->GetSubsystem<UBuoyancySubsystem>())
+		{
+			BuoyancySub->UnregisterExternalWaterCollision(&HeightfieldBodyInstance);
+		}
+
+		// Remove from component maps
+		if (HeightfieldPhysicsActor != nullptr)
+		{
+			if (FPhysScene* PhysScene = World->GetPhysicsScene())
+			{
+				PhysScene->RemoveFromComponentMaps(HeightfieldPhysicsActor);
+			}
+		}
+	}
+
+	// Terminate the physics body
+	if (HeightfieldBodyInstance.IsValidBodyInstance())
+	{
+		HeightfieldBodyInstance.TermBody(/*bNeverDeferRelease=*/true);
+	}
+	else if (HeightfieldPhysicsActor != nullptr)
+	{
+		// TermBody was skipped but the physics actor handle is still valid
+		// release to avoid a leak
+		UE_LOGF(LogShallowWater, Warning,
+			"DestroyHeightfieldPhysicsActor: BodyInstance invalid but physics actor still exists. Releasing directly.");
+		FPhysicsInterface::ReleaseActor(HeightfieldPhysicsActor, GetWorld() ? GetWorld()->GetPhysicsScene() : nullptr);
+	}
+
+	// Always reset state — never leave in a half-destroyed condition
+	HeightfieldPhysicsActor = nullptr;
+	bHeightfieldPhysicsActive = false;
+
+	UE_LOGF(LogShallowWater, Log, "Heightfield collision destroyed");
+}
+
+#if WITH_EDITOR
+
 void UShallowWaterRiverComponent::Bake()
 {
 	EObjectFlags TextureObjectFlags = EObjectFlags::RF_Public;
@@ -1014,170 +1603,20 @@ void UShallowWaterRiverComponent::Bake()
 
 	BakedSim->WaterBodies = AllWaterBodies;
 
-	// Compute the maximum water height for each convex in each water body simulated by this river.
-	// We use this to modify the collision geometry so it fully encompasses the baked water sim.
-
-	// Gather all convex elements once to avoid redundant lookups per cell
-	struct FConvexInfo
+	if (!bUseHeightfieldCollision)
 	{
-		FKConvexElem* Convex;
-		FTransform Transform;
-		FBox AABBox;
-		USplineMeshComponent* SplineComponent; // Needed for PostEditChange after vertex modification
-	};
-	TArray<FConvexInfo> AllConvexes;
+		// Expand convex collision to match the baked water surface height.
+		ExpandConvexCollisionToWaterSurface();
+	}
+	// Build collision BEFORE PostEditChange on water bodies — BuildCollision sets
+	// bExternalCollisionActive, and PostEditChange triggers UpdateSplineMesh which
+	// reads that flag to decide whether to skip convex physics.
+	BuildCollision();
 
+	// Set the sim texture on each water body
 	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : AllWaterBodies)
 	{
 		if (TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent())
-		{		
-			TArray<UPrimitiveComponent*> CollisionComponents = CurrWaterBodyComponent->GetCollisionComponents();
-
-			for (UPrimitiveComponent* CurrCollisionComponent : CollisionComponents)
-			{
-				if (USplineMeshComponent* CurrSplineComponent = Cast<USplineMeshComponent>(CurrCollisionComponent))
-				{
-					if (TObjectPtr<UBodySetup> CurrBodySetup = CurrSplineComponent->BodySetup)
-					{
-						const FTransform CurrMeshTransform = CurrCollisionComponent->GetComponentTransform();
-						for (FKConvexElem& ConvexElem : CurrBodySetup->AggGeom.ConvexElems)
-						{
-							const FBox CurrBox = ConvexElem.CalcAABB(CurrMeshTransform, FVector(1, 1, 1));
-							AllConvexes.Add({ &ConvexElem, CurrMeshTransform, CurrBox, CurrSplineComponent });
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// Iterate over allocated blocks only (sparse storage is always used - see line 929)
-	
-	// Map each convex to the maximum water height found within its bounds
-	TMap<FKConvexElem*, float> ConvexToMaxHeight;
-
-	for (const auto& BlockPair : BakedSimulationData->GridIndexToBlockIndex)
-	{
-		const FIntVector2 BlockIndex = BlockPair.Key;
-
-		// Compute cell range for this block
-		const int32 StartX = BlockIndex.X * UShallowWaterSimulationDataSparse::BlockSize;
-		const int32 StartY = BlockIndex.Y * UShallowWaterSimulationDataSparse::BlockSize;
-		const int32 EndX = FMath::Min(StartX + UShallowWaterSimulationDataSparse::BlockSize, BakedWaterSurfaceRT->SizeX);
-		const int32 EndY = FMath::Min(StartY + UShallowWaterSimulationDataSparse::BlockSize, BakedWaterSurfaceRT->SizeY);
-
-		// Process only cells within this allocated block
-		for (int32 y = StartY; y < EndY; ++y) {
-		for (int32 x = StartX; x < EndX; ++x) {
-			FVector WorldPos = BakedSimulationData->IndexToWorld(FIntVector2(x, y));
-
-			FVector Vel;
-			float Height, Depth;
-			BakedSimulationData->QueryShallowWaterSimulationAtIndex(FIntVector2(x, y), Vel, Height, Depth);
-			WorldPos.Z = Height;
-
-			// Depth check still needed since sparse blocks can have some zero-depth cells
-			if (Depth > 1e-5)
-			{
-				// Test against pre-gathered convex elements
-				for (const FConvexInfo& ConvexInfo : AllConvexes)
-				{
-					// See if the current point is inside the convex projected to the xy plane
-					if (ConvexInfo.AABBox.IsInsideXY(FBox(WorldPos, WorldPos)))
-					{
-						float* TmpMaxHeight = ConvexToMaxHeight.Find(ConvexInfo.Convex);
-						if (TmpMaxHeight == nullptr)
-						{
-							ConvexToMaxHeight.Emplace(ConvexInfo.Convex, WorldPos.Z);
-						}
-						else
-						{
-							*TmpMaxHeight = FMath::Max(*TmpMaxHeight, WorldPos.Z);
-						}
-					}
-				}
-			}
-		}}
-	}
-
-	// Apply the maximum water heights to convex collision geometry
-	// Use AllConvexes list to avoid redundant component traversal
-	TSet<USplineMeshComponent*> ModifiedSplineComponents;
-	for (const FConvexInfo& ConvexInfo : AllConvexes)
-	{
-		if (const float* WorldMaxZForConvex = ConvexToMaxHeight.Find(ConvexInfo.Convex))
-		{
-			TArray<FVector>& VertexData = ConvexInfo.Convex->VertexData;
-
-			// For each vertex in the convex hull, set the Z to the maximum baked water sim Z height
-			int32 Idx = 0;
-			for (FVector& Vertex : VertexData)
-			{
-				// Only top vertices are 4,5,6,7
-				if (Idx >= 4)
-				{
-					FVector VWorld = ConvexInfo.Transform.TransformPosition(Vertex);
-					VWorld.Z = FMath::Max(VWorld.Z, *WorldMaxZForConvex);
-
-					const FVector VLocal = ConvexInfo.Transform.InverseTransformPosition(VWorld);
-					Vertex.X = VLocal.X;
-					Vertex.Y = VLocal.Y;
-					Vertex.Z = VLocal.Z;
-				}
-
-				#if ENABLE_DRAW_DEBUG
-				if (bShallowWaterRiverDebugVisualize)
-				{
-					FVector VWorld = ConvexInfo.Transform.TransformPosition(Vertex);
-
-					switch (Idx)
-					{
-						case 0:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 2, FColor::Red, true);
-						break;
-						case 1:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 3, FColor::Green, true);
-						break;
-						case 2:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 4, FColor::Blue, true);
-						break;
-						case 3:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 5, FColor::Black, true);
-						break;
-						case 4:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 6, FColor::White, true);
-						break;
-						case 5:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 7, FColor::Magenta, true);
-						break;
-						case 6:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 8, FColor::Orange, true);
-						break;
-						case 7:
-						DrawDebugSphere(GetWorld(), VWorld, 10., 9, FColor::Purple, true);
-						break;
-					}
-				}
-				#endif
-
-				Idx++;
-			}
-
-			// Track modified components for PostEditChange
-			ModifiedSplineComponents.Add(ConvexInfo.SplineComponent);
-		}
-	}
-
-	// Notify modified spline components
-	for (USplineMeshComponent* SplineComponent : ModifiedSplineComponents)
-	{
-		SplineComponent->PostEditChange();
-	}
-
-	// Set the sim texture on each water body that is in the simulated river
-	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : AllWaterBodies)
-	{
-		if (TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent())		
 		{
 			CurrWaterBodyComponent->SetBakedShallowWaterSimulation(BakedSim);
 			CurrWaterBodyComponent->PostEditChange();

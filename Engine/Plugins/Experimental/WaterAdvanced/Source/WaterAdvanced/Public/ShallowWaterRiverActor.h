@@ -7,11 +7,11 @@
 #include "GameFramework/Actor.h"
 #include "Components/PrimitiveComponent.h"
 #include "BakedShallowWaterSimulationComponent.h"
-#include "Math/Float16Color.h"
-#include "NiagaraSystem.h"
-#include "UObject/GCObject.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/TextureRenderTarget2DArray.h"
+#include "Chaos/HeightField.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "Physics/PhysicsInterfaceCore.h"
 #include "ShallowWaterRiverActor.generated.h"
 
 #define UE_API WATERADVANCED_API
@@ -21,6 +21,7 @@ class UNiagaraSystem;
 class AWaterBody;
 class AWaterZone;
 class ALandscape;
+class UBodySetup;
 
 UENUM(BlueprintType)
 enum EShallowWaterRenderState : int
@@ -174,10 +175,19 @@ public:
 	TArray<TSoftObjectPtr<AActor>> ExcludedCaptureActors;
 #endif // WITH_EDITORONLY_DATA
 
+	/** When true, baking produces a heightfield collision surface instead of per-segment convex hulls. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Heightfield Collisions")
+	bool bUseHeightfieldCollision = true;
+
+	/** Resolution multiplier for heightfield collision (0-1). Lower values reduce detail but improve performance. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Heightfield Collisions", meta = (ClampMin = "0.01", ClampMax = "1.0"))
+	float HeightfieldCollisionResolution = 0.5f;
+
 	UE_API virtual void PostLoad() override;
 
 	UE_API virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UE_API virtual void OnUnregister() override;
 
@@ -186,6 +196,12 @@ public:
 	UE_API void SetWaterMIDParameters(UMaterialInstanceDynamic* WaterMID);
 
 #if WITH_EDITOR
+	/** Build (or rebuild) the cached heightfield geometry from the baked sim and create the physics actor. */
+	UE_API void BuildCollision();
+
+	/** Expand convex collision on water body spline meshes to match the baked water surface height. */
+	UE_API void ExpandConvexCollisionToWaterSurface();
+
 	UE_API void Rebuild();
 
 	UE_API void AddActorsToRawArray(const TArray<TSoftObjectPtr<AActor>>& ActorsArray, TArray<AActor*>& BottomContourActorsRawPtr);
@@ -234,6 +250,7 @@ private:
 	bool bIsInitialized;	
 	bool bTickInitialize;
 	bool bRenderStateTickInitialize;
+	bool bCollisionBuiltThisSession;
 
 	UPROPERTY()
 	TSet <TSoftObjectPtr<AWaterBody>> AllWaterBodies;
@@ -249,6 +266,32 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<class UNiagaraSystem> OceanPatchSystem;
+
+	/** Cached heightfield geometry, built once after baking. */
+	Chaos::FHeightFieldPtr CachedHeightField;
+	FVector CachedHeightFieldOrigin = FVector::ZeroVector;
+
+	/** Heightfield physics actor - owned by this component, wired to resolve
+	 *  as the first source water body for traces/overlaps. */
+	FPhysicsActorHandle HeightfieldPhysicsActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBodySetup> HeightfieldBodySetup;
+
+	FBodyInstance HeightfieldBodyInstance;
+	bool bHeightfieldPhysicsActive = false;
+
+	/** Build CachedHeightField geometry from BakedSim data at the given resolution multiplier. */
+	void BuildHeightfieldGeometry(float ResolutionMultiplier);
+
+	/** Create the Chaos heightfield physics actor from CachedHeightField.
+	 *  Rebuilds geometry from BakedSim if not already cached.
+	 *  Wires BodyInstance.OwnerComponent to the first water body's river component
+	 *  so traces resolve to AWaterBody. */
+	void CreateHeightfieldPhysicsActor();
+
+	/** Destroy the heightfield physics actor and clean up. */
+	void DestroyHeightfieldPhysicsActor();
 
 	FDelegateHandle ShouldDisableCPUThrottlingDelegateHandle;
 
@@ -270,7 +313,7 @@ class AShallowWaterRiver : public AActor
 private:
 	// Asset can be set in Project Settings - Plugins - Water ShallowWaterSimulation
 	UPROPERTY(VisibleAnywhere, Category = "Shallow Water")
-	TObjectPtr<UShallowWaterRiverComponent> ShallowWaterRiverComponent;	
+	TObjectPtr<UShallowWaterRiverComponent> ShallowWaterRiverComponent;
 };
 
 #undef UE_API
