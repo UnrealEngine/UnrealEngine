@@ -882,8 +882,9 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 				const TArray<FTriangleID> TriangleIDsCopy(TriangleIDs);
 				for (const FTriangleID TriangleID : TriangleIDsCopy)
 				{
-					TConstArrayView<FVertexInstanceID> VertexInstanceIDsZ(OutMeshDescription.GetTriangleVertexInstances(TriangleID));
-					OutMeshDescription.CreateTriangle(PolygonGroupID, VertexInstanceIDsZ);
+					// Copy to local storage so CreateTriangle's internal reallocation can't invalidate our data
+					const TArray<FVertexInstanceID> VertexInstanceIDsCopy(OutMeshDescription.GetTriangleVertexInstances(TriangleID));
+					OutMeshDescription.CreateTriangle(PolygonGroupID, VertexInstanceIDsCopy);
 				}
 				PolygonsToDelete.Add(PolygonID);
 			}
