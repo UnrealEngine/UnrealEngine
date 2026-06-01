@@ -28,6 +28,9 @@ struct FComputeFrameworkGPUStat : public UE::RHI::GPUProfiler::FGPUStat
 {
     TPromise<FComputeFrameworkKernelTiming> Promise;
 
+    // Queue type to collecting timing data from.
+    UE::RHI::GPUProfiler::FQueue::EType QueueType = UE::RHI::GPUProfiler::FQueue::EType::Graphics;
+
     explicit FComputeFrameworkGPUStat(TPromise<FComputeFrameworkKernelTiming>&& InPromise)
         : FGPUStat(TEXT("ComputeKernel"), TEXT("Compute Kernel"), /*DrawStatsCategory=*/nullptr)
         , Promise(MoveTemp(InPromise))
@@ -37,9 +40,11 @@ struct FComputeFrameworkGPUStat : public UE::RHI::GPUProfiler::FGPUStat
 
     virtual EOnTimingResultsAction OnTimingResults(UE::RHI::GPUProfiler::FQueue Queue, double BusyMs, double /*IdleMs*/, double /*WaitMs*/) override
     {
-		// Each stat is only submitted to a single queue, so we are ignoring the queue type and index.
-		// TODO: Test and handle multi-GPU - for now forward timing data from first GPU.
-		if (Queue.GPU == 0)
+		// GPU stat results are reported for all GPU queues that became active during RHICmdList recording while the stat was on the CPU stack. Since we only have a single promise, check the queue & GPU index so we only fulfil the promise once.
+		// TODO: could support multiple queues
+		// TODO: investigate multi-GPU support (for now forward timing data from first GPU only).
+		// TODO: support multiple queues if we use them in the future
+		if (Queue.GPU == 0 && Queue.Type == QueueType && Queue.Index == 0)
 		{
 			Promise.SetValue(FComputeFrameworkKernelTiming{ BusyMs });
 		}
