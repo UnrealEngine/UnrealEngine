@@ -1394,7 +1394,7 @@ uint32 GetTypeHash(const FControlSettingsTopology& Settings)
 {
 	uint32 Hash = GetTypeHash(Settings.ControlType);
 	Hash = HashCombine(Hash, GetTypeHash(Settings.AnimationType));
-	Hash = HashCombine(Hash, GetTypeHash(Settings.DisplayName));
+	Hash = HashCombine(Hash, UE::ControlRig::Private::GetPersistentHash(Settings.DisplayName));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.PrimaryAxis));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.bIsCurve));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.bDrawLimits));
@@ -1963,7 +1963,7 @@ void FRigSocketSettings::Load(FArchive& Ar)
 
 uint32 GetTypeHash(const FRigSocketSettings& Settings)
 {
-	uint32 Hash = HashCombine(GetTypeHash(Settings.Name), GetTypeHash(Settings.Color));
+	uint32 Hash = HashCombine(UE::ControlRig::Private::GetPersistentHash(Settings.Name), GetTypeHash(Settings.Color));
 	Hash = HashCombine(Hash, GetTypeHash(Settings.Parent));
 	return Hash;
 }

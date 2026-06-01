@@ -8833,7 +8833,7 @@ FRigBaseComponent* URigHierarchy::MakeComponent(const UScriptStruct* InComponent
 	const FRigName UniqueName = GetSafeNewComponentName(InElement->GetKey(), InName);
 
 	const int32 CreatedAtInstructionIndex = ExecuteContext ? ExecuteContext->GetPublicData<>().GetInstructionIndex() : INDEX_NONE;
-	FRigBaseComponentTopologyData* ComponentTopologyData = HierarchyTopology.MakeComponent(InElement, UniqueName, GetTypeHash(InComponentStruct), CreatedAtInstructionIndex);
+	FRigBaseComponentTopologyData* ComponentTopologyData = HierarchyTopology.MakeComponent(InElement, UniqueName, UE::ControlRig::Private::GetPersistentHash(InComponentStruct), CreatedAtInstructionIndex);
 
 	const int32 ComponentIndex = ComponentTopologyData->GetIndexInHierarchy();
 

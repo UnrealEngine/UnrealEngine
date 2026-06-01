@@ -14,6 +14,15 @@
 class URigHierarchy;
 struct FRigBaseElement;
 struct FRigBaseComponent;
+class UScriptStruct;
+
+namespace UE::ControlRig::Private
+{
+	// Persistent (process-independent) hashes for the topology content hash. GetTypeHash(FName)
+	// uses the ephemeral ComparisonIndex; these hash the string content instead.
+	CONTROLRIG_API uint32 GetPersistentHash(const FName& InName);
+	CONTROLRIG_API uint32 GetPersistentHash(const UScriptStruct* InStruct);
+}
 
 // Debug define which performs a full check on the cache validity for all elements of the hierarchy.
 // This can be useful for debugging cache validity bugs.
@@ -1809,7 +1818,7 @@ public:
 
 	friend uint32 GetTypeHash(const FRigElementKey& Key)
 	{
-		return GetTypeHash(Key.Name) * 10 + (uint32)Key.Type;
+		return UE::ControlRig::Private::GetPersistentHash(Key.Name) * 10 + (uint32)Key.Type;
 	}
 
 	friend uint32 GetTypeHash(const TArrayView<const FRigElementKey>& Keys)
@@ -1958,7 +1967,7 @@ public:
 
 	friend uint32 GetTypeHash(const FRigComponentKey& Key)
 	{
-		return GetTypeHash(Key.Name) * 15 + GetTypeHash(Key.ElementKey);
+		return UE::ControlRig::Private::GetPersistentHash(Key.Name) * 15 + GetTypeHash(Key.ElementKey);
 	}
 
 	friend uint32 GetTypeHash(const TArrayView<const FRigComponentKey>& Keys)

@@ -10,6 +10,19 @@
 #include "RigVMPythonUtils.h"
 #endif
 
+namespace UE::ControlRig::Private
+{
+	uint32 GetPersistentHash(const FName& InName)
+	{
+		return GetTypeHash(WriteToString<FName::StringBufferSize>(InName).ToView());
+	}
+
+	uint32 GetPersistentHash(const UScriptStruct* InStruct)
+	{
+		return InStruct ? GetTypeHash(InStruct->GetPathName()) : 0;
+	}
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FRigNotificationSubject::FRigNotificationSubject(const FRigBaseElement* InElement)
 : Element(InElement)

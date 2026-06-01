@@ -899,7 +899,7 @@ uint32 FRigHierarchyTopology::ComputeElementHash(const FRigBaseElement* InElemen
 			for (const FRigElementParentConstraintTopology& ParentConstraint : MultiParentElement->GetParentConstraintsTopology())
 			{
 				Hash = HashCombine(Hash, GetTypeHash(ParentConstraint.GetParentElementKey()));
-				Hash = HashCombine(Hash, GetTypeHash(ParentConstraint.GetDisplayLabel()));
+				Hash = HashCombine(Hash, UE::ControlRig::Private::GetPersistentHash(ParentConstraint.GetDisplayLabel()));
 			}
 
 			if ((TypeFlag & (uint32)ERigElementType::Control) != 0)
