@@ -126,81 +126,66 @@ namespace UE::Editor::DataStorage::Picker
 			return;
 		}
 
-		// The node to hold the query (or query node) the user provided
-		TSharedPtr<QueryStack::IRowNode> QueryNode = nullptr;
-		
-		// The node to hold the hierarchical type view of the base class
-		TSharedPtr<QueryStack::IRowNode> HierarchyNode = nullptr;
-		
-		// The final node will be the intersection of the two nodes
+		// Default FinalNode to an empty row list
 		TSharedPtr<QueryStack::IRowNode> FinalNode = nullptr;
 
+		bool bHasValidQuery = false;
 		if (!InArgs._QueryStack.IsValid())
 		{
 			TSharedRef<QueryStack::FQueryNode> TypeQueryNode =
 				MakeShared<QueryStack::FQueryNode>(*Storage, InArgs._Query);
 
-			if (TypeQueryNode->GetQuery() != InvalidQueryHandle)
+			bHasValidQuery = TypeQueryNode->GetQuery() != InvalidQueryHandle;
+			if (bHasValidQuery)
 			{
-				QueryNode =
+				FinalNode =
 					MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
 						TypeQueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 			}
 			else
 			{
-				QueryNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
+				FinalNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
 			}
 		}
 		else
 		{
-			QueryNode = InArgs._QueryStack;
+			FinalNode = InArgs._QueryStack;
+			bHasValidQuery = true;
 		}
 
 		if (InArgs._BaseType)
 		{
 			RowHandle BaseClassRowHandle = Storage->LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(InArgs._BaseType));
 
-			if (Storage->IsRowAvailable(BaseClassRowHandle))
+			if (BaseClassRowHandle != InvalidRowHandle)
 			{
 				FRowHandleArray BaseClassHandleArray;
 				BaseClassHandleArray.Add(BaseClassRowHandle);
 
 				TSharedPtr<QueryStack::IRowNode> BaseClassRowNode =
 					MakeShared<QueryStack::FRowArrayNode>(BaseClassHandleArray);
-				
-				QueryStack::FHierarchyRowNode::EFilterFlags FilterFlags = InArgs._ShowBaseType 
-					? QueryStack::FHierarchyRowNode::EFilterFlags::None
-					: QueryStack::FHierarchyRowNode::EFilterFlags::OnlyIncludeChildRows;
 
 				// Acquire the row list of BaseClass + SubClasses
 				FHierarchyHandle ClassHierarchyHandle = Storage->FindHierarchyByName(TEXT("ClassHierarchy"));
-				HierarchyNode = MakeShared<QueryStack::FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, 
-					QueryStack::FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent, FilterFlags);
+				TSharedRef<QueryStack::FHierarchyRowNode> HierarchyNode =
+					MakeShared<QueryStack::FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, QueryStack::FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
 
 				// Do an initial update to populate the node
 				QueryStack::FExplicitUpdateExecutor("STypeListContextView Query Stack one-shot", HierarchyNode).Update();
+
+				// If we had a valid query and a valid base class we will take the intersection of the two lists as our final
+				if (bHasValidQuery)
+				{
+					TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { FinalNode, HierarchyNode.ToSharedPtr() };
+					FinalNode =
+						MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
+				}
+				else
+				{
+					// No query but valid base class. We'll display the hierarchy list of BaseClass + SubClasses
+					FinalNode = HierarchyNode;
+				}
 			}
-		}
-		
-		if (HierarchyNode)
-		{
-			// If we had a valid query and a valid base class we will take the intersection of the two lists as our final
-			if (QueryNode)
-			{
-				TSharedPtr<QueryStack::IRowNode> MergeNodes[] = { QueryNode, HierarchyNode };
-				
-				FinalNode =	MakeShared<QueryStack::FRowMergeNode>(MergeNodes, QueryStack::FRowMergeNode::EMergeApproach::Repeating);
-			}
-			// If we only have a valid base class we will use it as the final node
-			else
-			{
-				FinalNode = HierarchyNode;
-			}
-		}
-		// If there is no valid base class, intentionally leave FinalNode as empty to display an empty list
-		else
-		{
-			FinalNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
 		}
 
 		TSharedPtr<QueryStack::IRowNode> SearchNode;
