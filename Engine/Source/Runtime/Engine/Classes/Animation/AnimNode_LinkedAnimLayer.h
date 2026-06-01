@@ -20,6 +20,8 @@ class IAnimClassInterface;
 USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNode_LinkedAnimLayer : public FAnimNode_LinkedAnimGraph
 {
+	friend class UAnimInstance;
+
 	GENERATED_BODY()
 
 public:

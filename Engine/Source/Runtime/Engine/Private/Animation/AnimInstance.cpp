@@ -32,6 +32,9 @@
 #include "Animation/AnimSubsystem_SharedLinkedAnimLayers.h"
 #include "Animation/AnimSubsystem_PropertyAccess.h"
 #include "ObjectTrace.h"
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
 #if WITH_EDITOR
 #include "Engine/Blueprint.h"
 #include "BlueprintEditorSettings.h"
@@ -1683,6 +1686,93 @@ bool UAnimInstance::CanTransitionSignature() const
 {
 	return false;
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UAnimInstance::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	// Rebuild non-UPROPERTY caches on Receive without firing the once-per-spawn Blueprint init events
+	// or recreating sub-instances (both of which InitializeAnimation would do).
+	if (MigrationContext.MigrationSide != EObjectMigrationSide::Receive)
+	{
+		// On Send, leave the non-UPROPERTY caches in place; they will be zeroed by the property
+		// re-apply on the Receive side before its PostMigrate runs.
+		return;
+	}
+
+	const EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
+
+	if (!AnimInstanceProxy)
+	{
+		return;
+	}
+
+	IAnimClassInterface* AnimBPClass = IAnimClassInterface::GetFromClass(GetClass());
+	if (!AnimBPClass)
+	{
+		return;
+	}
+
+	// Reproduce FAnimInstanceProxy::InitializeRootNode minus its OnInitializeAnimInstance pass:
+	// that pass routes through ReinitializeLinkedAnimInstance on linked-graph / linked-layer
+	// nodes and would re-create the migrated sub-instances. The relink loops below cover the
+	// per-layer / per-sub-instance work that the skipped pass would have done.
+	FAnimInstanceProxy& Proxy = GetProxyOnGameThread<FAnimInstanceProxy>();
+	Proxy.InitializeCachedClassData();
+	Proxy.InitializeRootNode_WithRoot(Proxy.GetRootNode());
+	Proxy.bInitializeSubsystems = true;
+
+	// We need to manually Link the Layers (mimic InitializeRootNode)
+	const TArray<FStructProperty*>& LayerProps = AnimBPClass->GetLinkedAnimLayerNodeProperties();
+	for (const FStructProperty* LayerProp : LayerProps)
+	{
+		FAnimNode_LinkedAnimLayer* Layer = LayerProp->ContainerPtrToValuePtr<FAnimNode_LinkedAnimLayer>(this);
+		UAnimInstance* Target = Layer->GetTargetInstance<UAnimInstance>();
+		if (Target == nullptr)
+		{
+			continue;
+		}
+		
+		// LinkedRoot is a non-UPROPERTY cache; the receive-side zeroes USTRUCT memory, so it must be null here.
+		// Skip relink on any node that already has LinkedRoot set to avoid double-linking, but also warn that 
+		// ConstructRemoteObject changed its expected behavior we were relying on.
+		if (!ensureMsgf(Layer->LinkedRoot == nullptr,
+				TEXT("UAnimInstance::PostMigrate(%s): linked anim layer cache unexpectedly intact post-migration (RecvType=%s); skipping relink."),
+				*GetName(), ToString(RecvType)))
+		{
+			continue;
+		}
+		Layer->InitializeSourceProperties(this);
+		Layer->InitializeProperties(this, Target->GetClass());
+		Layer->DynamicLink(this);
+	}
+
+	// Linked anim graph nodes (non-layer). GetLinkedAnimGraphNodeProperties also returns
+	// layer-derived nodes; skip those since the previous loop handled them.
+	for (const FStructProperty* GraphProp : AnimBPClass->GetLinkedAnimGraphNodeProperties())
+	{
+		if (LayerProps.Contains(GraphProp))
+		{
+			continue;
+		}
+		FAnimNode_LinkedAnimGraph* Graph = GraphProp->ContainerPtrToValuePtr<FAnimNode_LinkedAnimGraph>(this);
+		UAnimInstance* Target = Graph->GetTargetInstance<UAnimInstance>();
+		if (Target == nullptr)
+		{
+			continue;
+		}
+		if (!ensureMsgf(Graph->LinkedRoot == nullptr,
+				TEXT("UAnimInstance::PostMigrate(%s): linked anim graph cache unexpectedly intact post-migration (RecvType=%s); skipping relink."),
+				*GetName(), ToString(RecvType)))
+		{
+			continue;
+		}
+		Graph->InitializeProperties(this, Target->GetClass());
+		Graph->DynamicLink(this);
+	}
+}
+#endif  // UE_WITH_REMOTE_OBJECT_HANDLE
 
 void UAnimInstance::BeginDestroy()
 {
