@@ -1237,16 +1237,18 @@ public:
         {
             return;
         }
+        const uint64_t DependeeVersion = DependeeAvailableAtVersion.Get(0);
+        const uint64_t DependencyVersion = DependencyAvailableAtVersion.GetValue();
         AppendGlitch(
             GlitchNode,
             EDiagnostic::ErrSemantic_Inaccessible,
             CUTF8String(
-                "Definition %s is available for UploadedAtFNVersion>=%" PRIu64 ", but depends on %s, which is only available for UploadedAtFNVersion>=%" PRIu64 ". "
+                "Definition %s is available at Fortnite version %" PRIu64 ".%02" PRIu64 " or later, but depends on %s, which is only available at Fortnite version %" PRIu64 ".%02" PRIu64 " or later. "
                 "The definition should not be available for any Fortnite version that its dependencies are not.",
                 GetQualifiedNameString(Dependee).AsCString(),
-                DependeeAvailableAtVersion.Get(0),
+                DependeeVersion / 100, DependeeVersion % 100,
                 GetQualifiedNameString(Dependency).AsCString(),
-                DependencyAvailableAtVersion.GetValue()));
+                DependencyVersion / 100, DependencyVersion % 100));
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -13365,8 +13367,41 @@ private:
 
                 if (Definitions.Num())
                 {
-                    CUTF8String Message("Unknown identifier `%s`.", Identifier._Symbol.AsCString());
-                    CreateGlitchForMissingUsing(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, Message, Definitions);
+                    // The fallback scan above runs without an @available filter, so the result set may
+                    // include definitions that exist in scope but are version-gated above this package's
+                    // UploadedAtFNVersion. If every match is version-gated, the user just wants a higher
+                    // package version (not a `using` statement) so surface that directly instead of suggesting a
+                    // misleading import.
+                    const uint32_t CurrentVersion = _Context._Package->_UploadedAtFNVersion;
+                    const CDefinition* FirstVersionGated = nullptr;
+                    bool bAnyAvailableAtCurrentVersion = false;
+                    for (const SResolvedDefinition& ResolvedDefn : Definitions)
+                    {
+                        if (IsDefinitionAvailableAtVersion(*ResolvedDefn._Definition, CurrentVersion, *_Program))
+                        {
+                            bAnyAvailableAtCurrentVersion = true;
+                            break;
+                        }
+                        if (!FirstVersionGated)
+                        {
+                            FirstVersionGated = ResolvedDefn._Definition;
+                        }
+                    }
+
+                    if (FirstVersionGated && !bAnyAvailableAtCurrentVersion)
+                    {
+                        const uint64_t RequiredVersion = CalculateCombinedAvailableAttributeVersion(*FirstVersionGated, *_Program).Get(0);
+                        AppendGlitch(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, CUTF8String(
+                            "Unknown identifier `%s`. A definition with that name exists but is only available at Fortnite version %" PRIu64 ".%02" PRIu64 " or later (this package is at version %u.%02u).",
+                            Identifier._Symbol.AsCString(),
+                            RequiredVersion / 100, RequiredVersion % 100,
+                            CurrentVersion / 100, CurrentVersion % 100));
+                    }
+                    else
+                    {
+                        CUTF8String Message("Unknown identifier `%s`.", Identifier._Symbol.AsCString());
+                        CreateGlitchForMissingUsing(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, Message, Definitions);
+                    }
                 }
                 else
                 {
