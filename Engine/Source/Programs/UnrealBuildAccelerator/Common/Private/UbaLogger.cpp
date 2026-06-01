@@ -400,7 +400,7 @@ namespace uba
 #if PLATFORM_WINDOWS
 		size_t size = ::FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, lastError, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), data, capacity, NULL);
 		if (!size)
-			AppendValue(lastError);
+			Append(TCV("Unknown win32 error ")).AppendValue(lastError);
 		else
 			Resize(size - 2);
 #else

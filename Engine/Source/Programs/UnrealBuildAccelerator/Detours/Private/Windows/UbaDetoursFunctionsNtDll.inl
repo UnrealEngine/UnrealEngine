@@ -777,7 +777,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 {
 	DETOURED_CALL(NtSetInformationFile);
 
-	IoStatusBlock->Information = 1;
+	IoStatusBlock->Information = 0;
 	IoStatusBlock->Status = STATUS_SUCCESS;
 
 	HANDLE trueHandle = FileHandle;
@@ -808,7 +808,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 		if (attrUnchanged && info.CreationTime.QuadPart == -1 && info.LastWriteTime.QuadPart == -1)
 		{
 			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"(FileBasic) %llu IGNORE (%ls)", uintptr_t(FileHandle), HandleToName(FileHandle));
-			return TRUE;
+			return STATUS_SUCCESS;
 		}
 		return runTrue();
 	}
@@ -912,7 +912,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"%llu (FileDispositionInfo %u)", uintptr_t(FileHandle), info.DeleteFileW);
 		}
 		if (fo.fileInfo->memoryFile)
-			return true;
+			return STATUS_SUCCESS;
 	}
 	if (FileInformationClass == FileAllocationInformation)
 	{
