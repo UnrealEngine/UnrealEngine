@@ -66,7 +66,7 @@ struct FBuoyancySettings
 
 	ECollisionChannel WaterCollisionChannel = ECollisionChannel::ECC_MAX;
 
-	uint8 SurfaceTouchCallbackFlags = EBuoyancyEventFlags::None;
+	uint8 SurfaceTouchCallbackFlags = static_cast<uint8>(EBuoyancyEventFlags::None);
 
 	float MinVelocityForSurfaceTouchCallback = 10.f;
 

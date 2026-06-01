@@ -6,7 +6,7 @@
 #include "BuoyancyEventFlags.generated.h"
 
 UENUM(BlueprintType, meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor="true"))
-enum EBuoyancyEventFlags : uint8
+enum class EBuoyancyEventFlags : uint8
 {
 	None		= 0 UMETA(Hidden),
 	Begin		= 1 << 0,

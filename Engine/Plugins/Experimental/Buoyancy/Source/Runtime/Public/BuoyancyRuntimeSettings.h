@@ -60,7 +60,7 @@ public:
 
 	/** Callback data for water surface contacts will be generated according to these flags */
 	UPROPERTY(EditAnywhere, Config, Category = Callbacks, Meta = (Bitmask, BitmaskEnum = "/Script/Buoyancy.EBuoyancyEventFlags"))
-	uint8 SurfaceTouchCallbackFlags = EBuoyancyEventFlags::Begin | EBuoyancyEventFlags::End;
+	uint8 SurfaceTouchCallbackFlags = static_cast<uint8>(EBuoyancyEventFlags::Begin | EBuoyancyEventFlags::End);
 
 	/** Minimum velocity of an object relative to a water required in order to trigger
 	    a submersion callback. If this is zero, then the callback will be triggered

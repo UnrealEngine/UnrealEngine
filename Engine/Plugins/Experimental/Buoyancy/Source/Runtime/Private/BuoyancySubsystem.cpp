@@ -289,7 +289,7 @@ void UBuoyancySubsystem::ApplyRuntimeSettings(const UBuoyancyRuntimeSettings* In
 	BuoyancySettings.SurfaceTouchCallbackFlags
 		= (World && World->IsNetMode(NM_Client))
 		? InSettings->SurfaceTouchCallbackFlags
-		: EBuoyancyEventFlags::None;
+		: static_cast<uint8>(EBuoyancyEventFlags::None);
 #endif
 
 	// Enable or disable
@@ -802,7 +802,7 @@ void UBuoyancySubsystem::ProcessSurfaceTouchCallbacks()
 				{
 					switch (SurfaceTouch.Flag)
 					{
-					case EBuoyancyEventFlags::Begin:
+					case static_cast<uint8>(EBuoyancyEventFlags::Begin):
 						InterfaceInstance->OnSurfaceTouchBegin_Native(
 							WaterComponent, RigidComponent,
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
@@ -811,7 +811,7 @@ void UBuoyancySubsystem::ProcessSurfaceTouchCallbacks()
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
 						break;
 
-					case EBuoyancyEventFlags::Continue:
+					case static_cast<uint8>(EBuoyancyEventFlags::Continue):
 						InterfaceInstance->OnSurfaceTouching_Native(
 							WaterComponent, RigidComponent,
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
@@ -820,7 +820,7 @@ void UBuoyancySubsystem::ProcessSurfaceTouchCallbacks()
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
 						break;
 
-					case EBuoyancyEventFlags::End:
+					case static_cast<uint8>(EBuoyancyEventFlags::End):
 						InterfaceInstance->OnSurfaceTouchEnd_Native(
 							WaterComponent, RigidComponent,
 							SurfaceTouch.Vol, SurfaceTouch.CoM, SurfaceTouch.Vel);
@@ -1801,13 +1801,13 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 			// Clear out the "prev" entry for this one's metadata so that
 			// we can loop over the prev metadata for lost-contacts. Only
 			// bother doing this work if we're tracking removals
-			if (bPrevSubmerged && (CallbackFlags & EBuoyancyEventFlags::End) != 0)
+			if (bPrevSubmerged && (CallbackFlags & static_cast<uint8>(EBuoyancyEventFlags::End)) != 0)
 			{
 				PrevMetaDatas.RemoveAt(ObjectIndex);
 			}
 
 			// Only continue if we're tracking this touch type
-			if ((TouchFlag & CallbackFlags) == 0)
+			if ((static_cast<uint8>(TouchFlag) & CallbackFlags) == 0)
 			{
 				continue;
 			}
@@ -1826,7 +1826,7 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 				}
 
 				Output.SurfaceTouches.Add({
-					TouchFlag,
+					static_cast<uint8>(TouchFlag),
 					Submersion.Particle->PhysicsProxy(),
 					WaterContact.Water->PhysicsProxy(),
 					WaterContact.Vol,
@@ -1841,7 +1841,7 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 		// NOTE:
 		// At the moment, lost contact callbacks will only occur when an entire object
 		// loses contact, not just when one part of it loses contact.
-		if ((CallbackFlags & EBuoyancyEventFlags::End) != 0)
+		if ((CallbackFlags & static_cast<uint8>(EBuoyancyEventFlags::End)) != 0)
 		{
 			for (auto Iter = PrevMetaDatas.CreateIterator(); Iter; ++Iter)
 			{
@@ -1862,7 +1862,7 @@ void FBuoyancySubsystemSimCallback::GenerateCallbackData()
 					}
 
 					Output.SurfaceTouches.Add({
-						EBuoyancyEventFlags::End,
+						static_cast<uint8>(EBuoyancyEventFlags::End),
 						Submersion.Particle->PhysicsProxy(),
 						WaterContact.Water->PhysicsProxy(),
 						WaterContact.Vol,
