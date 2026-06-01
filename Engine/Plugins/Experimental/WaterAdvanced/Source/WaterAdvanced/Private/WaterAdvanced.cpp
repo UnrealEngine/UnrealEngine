@@ -5,6 +5,7 @@
 #include "ShallowWaterRiverActor.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "ShaderCore.h" // AddShaderSourceDirectoryMapping
 
 #if WITH_EDITOR
 #include "PropertyCustomizationHelpers.h"
