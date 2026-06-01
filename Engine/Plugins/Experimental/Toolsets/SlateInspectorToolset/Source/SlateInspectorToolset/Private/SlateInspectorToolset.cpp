@@ -52,7 +52,7 @@ FString EscapeJsonString(const FString& Input)
 
 } // namespace SlateInspectorToolsetPrivate
 
-// ── Helpers ──────────────────────────────────────────────────────────
+// -- Helpers ----------------------------------------------------------
 
 TSharedPtr<SWidget> USlateInspectorToolset::ResolveRefOrWarn(const FString& Ref)
 {
@@ -162,7 +162,7 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 	return true;
 }
 
-// ── Snapshot tools ───────────────────────────────────────────────────
+// -- Snapshot tools ---------------------------------------------------
 
 FString USlateInspectorToolset::Snapshot(const FString& Ref, int32 MaxDepth, bool bIncludeSourceLocations)
 {
@@ -287,7 +287,7 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 	return Result;
 }
 
-// ── Action tools ─────────────────────────────────────────────────────
+// -- Action tools -----------------------------------------------------
 
 bool USlateInspectorToolset::Click(const FString& Ref, const FString& Button, bool DoubleClick, const FSlateInspectorToolsetModifierKeys& Modifiers)
 {
@@ -613,7 +613,7 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	return true;
 }
 
-// ── Window tools ─────────────────────────────────────────────────────
+// -- Window tools -----------------------------------------------------
 
 FString USlateInspectorToolset::Windows(const FString& Action, int32 Index)
 {
@@ -668,7 +668,7 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index)
 	return TEXT("Error: Unknown action. Use 'list', 'select', or 'close'.");
 }
 
-// ── Wait tool ────────────────────────────────────────────────────────
+// -- Wait tool --------------------------------------------------------
 
 bool USlateInspectorToolset::WaitFor(const FString& Text, const FString& TextGone)
 {
@@ -744,7 +744,7 @@ bool USlateInspectorToolset::WaitFor(const FString& Text, const FString& TextGon
 	return bAppearConditionMet && bDisappearConditionMet;
 }
 
-// ── Form tool ────────────────────────────────────────────────────────
+// -- Form tool --------------------------------------------------------
 
 bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorToolsetFormField>& Fields)
 {

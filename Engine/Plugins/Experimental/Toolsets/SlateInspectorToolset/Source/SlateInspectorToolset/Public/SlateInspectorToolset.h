@@ -54,7 +54,7 @@ struct FSlateInspectorToolsetFormField
 };
 
 /**
- * Playwright-style Slate UI automation toolset.
+ * Slate UI automation toolset.
  *
  * Exposes snapshot, screenshot, and interaction tools for driving the
  * Unreal Editor UI programmatically.  Registered via UToolsetRegistry
@@ -67,9 +67,7 @@ struct FSlateInspectorToolsetFormField
  * newly appeared widgets and keeping the ref cache current.
  *
  * Input simulation uses direct Slate event APIs (ProcessKeyCharEvent,
- * ProcessMouseButtonDownEvent, etc.) rather than the AutomationDriver,
- * because AutomationDriver's synchronous API deadlocks when called from
- * the game thread (which is where MCP tool calls execute).
+ * ProcessMouseButtonDownEvent, etc.).
  */
 UCLASS(BlueprintType, MinimalAPI)
 class USlateInspectorToolset : public UToolsetDefinition

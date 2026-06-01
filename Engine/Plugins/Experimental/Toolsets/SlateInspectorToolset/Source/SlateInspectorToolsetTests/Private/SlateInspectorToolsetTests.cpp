@@ -61,7 +61,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		SlateComponent.Reset();
 	}
 
-	// ── Snapshot tests ──────────────────────────────────────────────
+	// -- Snapshot tests ----------------------------------------------
 
 	TEST_METHOD(Snapshot_ReturnsWidgetTree)
 	{
@@ -99,7 +99,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ASSERT_THAT(IsTrue(Snapshot.Contains(TEXT("slider"))));
 	}
 
-	// ── Observer tests ──────────────────────────────────────────────
+	// -- Observer tests ----------------------------------------------
 
 	TEST_METHOD(Observe_CreatesObserver)
 	{
@@ -168,7 +168,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
-	// ── Click tests ─────────────────────────────────────────────────
+	// -- Click tests -------------------------------------------------
 
 	TEST_METHOD(Click_PressesButton)
 	{
@@ -299,7 +299,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
-	// ── Drag tests ─────────────────────────────────────────────────
+	// -- Drag tests -------------------------------------------------
 
 	TEST_METHOD(Drag_BetweenButtons)
 	{
@@ -368,7 +368,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
-	// ── Checkbox tests ──────────────────────────────────────────────
+	// -- Checkbox tests ----------------------------------------------
 
 	TEST_METHOD(Click_TogglesCheckbox)
 	{
@@ -390,7 +390,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
-	// ── Type tests ──────────────────────────────────────────────────
+	// -- Type tests --------------------------------------------------
 
 	TEST_METHOD(Type_EntersText)
 	{
@@ -453,7 +453,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ASSERT_THAT(IsTrue(!bTyped));
 	}
 
-	// ── PressKey in text context ────────────────────────────────────
+	// -- PressKey in text context ------------------------------------
 
 	TEST_METHOD(PressKey_BackspaceDeletesCharacter)
 	{
@@ -494,7 +494,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
-	// ── Hover tests ─────────────────────────────────────────────────
+	// -- Hover tests -------------------------------------------------
 
 	TEST_METHOD(Hover_ReturnsTrue)
 	{
@@ -517,7 +517,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ASSERT_THAT(IsTrue(!bHovered));
 	}
 
-	// ── PressKey tests ──────────────────────────────────────────────
+	// -- PressKey tests ----------------------------------------------
 
 	TEST_METHOD(PressKey_Escape)
 	{
@@ -531,7 +531,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ASSERT_THAT(IsTrue(bPressed));
 	}
 
-	// ── SelectOption tests ──────────────────────────────────────────
+	// -- SelectOption tests ------------------------------------------
 
 	TEST_METHOD(SelectOption_ChangesCombobox)
 	{
@@ -568,7 +568,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
-	// ── FillForm tests ──────────────────────────────────────────────
+	// -- FillForm tests ----------------------------------------------
 
 	TEST_METHOD(FillForm_TextBox)
 	{
@@ -636,7 +636,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 			});
 	}
 
-	// ── WaitFor tests ───────────────────────────────────────────────
+	// -- WaitFor tests -----------------------------------------------
 
 	TEST_METHOD(WaitFor_FindsExistingText)
 	{
@@ -662,7 +662,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ASSERT_THAT(IsTrue(!bGone));
 	}
 
-	// ── Windows tests ───────────────────────────────────────────────
+	// -- Windows tests -----------------------------------------------
 
 	TEST_METHOD(Windows_ListContainsTestWindow)
 	{
@@ -670,7 +670,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ASSERT_THAT(IsTrue(WindowList.Contains(TEXT("SlateInspectorToolset Test Window"))));
 	}
 
-	// ── Ref cache tests ─────────────────────────────────────────────
+	// -- Ref cache tests ---------------------------------------------
 
 	TEST_METHOD(PurgeExpired_CleansDeadRefs)
 	{
@@ -703,7 +703,7 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 		ASSERT_THAT(IsTrue(!Resolved.IsValid()));
 	}
 
-	// ── Helpers ─────────────────────────────────────────────────────
+	// -- Helpers -----------------------------------------------------
 
 	/** Snapshot only the test window's subtree so we don't accidentally
 	 *  match editor widgets (e.g. editor checkboxes vs. our test checkbox). */
