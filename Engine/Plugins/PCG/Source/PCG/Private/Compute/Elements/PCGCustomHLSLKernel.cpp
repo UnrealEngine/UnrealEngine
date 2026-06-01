@@ -512,6 +512,46 @@ namespace PCGCustomHLSLKernel
 
 		return bFoundNonWhitespace;
 	}
+
+	/** Normalizes invisible/non-ASCII whitespace and strips carriage returns. */
+	void NormalizeWhitespace(FString& InOutSource)
+	{
+		FString Normalized;
+		Normalized.Reserve(InOutSource.Len());
+
+		bool bModified = false;
+		for (int32 Index = 0; Index < InOutSource.Len(); ++Index)
+		{
+			const TCHAR Char = InOutSource[Index];
+
+			// Unicode space separators (category Zs) plus the no-break space variants. Map to a regular space.
+			if (Char == 0x00A0 || Char == 0x1680 || (Char >= 0x2000 && Char <= 0x200A) || Char == 0x202F || Char == 0x205F || Char == 0x3000)
+			{
+				Normalized.AppendChar(TEXT(' '));
+				bModified = true;
+			}
+			// Unicode line and paragraph separators. Map to a newline so line structure is preserved.
+			else if (Char == FChar::NextLine || Char == FChar::LineSeparator || Char == FChar::ParagraphSeparator)
+			{
+				Normalized.AppendChar(TEXT('\n'));
+				bModified = true;
+			}
+			// Carriage returns plus zero-width and byte-order-mark characters. Drop them entirely.
+			else if (Char == FChar::CarriageReturn || Char == 0x200B || Char == 0x200C || Char == 0x200D || Char == 0xFEFF)
+			{
+				bModified = true;
+			}
+			else
+			{
+				Normalized.AppendChar(Char);
+			}
+		}
+
+		if (bModified)
+		{
+			InOutSource = MoveTemp(Normalized);
+		}
+	}
 #endif
 }
 
@@ -2322,8 +2362,8 @@ FString UPCGCustomHLSLKernel::ProcessShaderSource(FPCGGPUCompilationContext& InO
 		OutShaderSource = OutShaderSource.Left(ReplaceStartIndex) + ReplacementString + OutShaderSource.RightChop(ReplaceEndIndex);
 	}
 
-	// Remove old-school stuff.
-	OutShaderSource.ReplaceInline(TEXT("\r"), TEXT(""));
+	// Strip carriage returns and normalize invisible/non-ASCII whitespace (e.g. a no-break space pasted from rich text) to ASCII equivalents.
+	PCGCustomHLSLKernel::NormalizeWhitespace(OutShaderSource);
 
 	// @todo_pcg: Replace using token ranges instead of find/replace, similar to what we do with the parsed attribute functions.
 	// Replace function calls like Out_CopyElementFrom_In(...) with macro PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, ...).
