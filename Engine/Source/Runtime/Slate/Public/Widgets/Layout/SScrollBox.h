@@ -709,5 +709,5 @@ private:
 	bool BackPadScrolling;
 	bool FrontPadScrolling;
 	bool bAllowContentToShrink;
-	mutable FVector2D ArrangedSize;
+	mutable FVector2D ArrangedSize = FVector2D::ZeroVector;
 };
