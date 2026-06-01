@@ -1761,7 +1761,8 @@ namespace UE::AIAssistant
 				int32 FireCount = 0;
 				FConversationUpdateEvent CapturedEvent;
 				FDelegateHandle Handle = WebApplication->OnConversationUpdated.AddLambda(
-					[&FireCount, &CapturedEvent](const FConversationUpdateEvent& Event)
+					[&FireCount, &CapturedEvent](
+						FWebApplication&, const FConversationUpdateEvent& Event)
 					{
 						++FireCount;
 						CapturedEvent = Event;
@@ -1800,7 +1801,8 @@ namespace UE::AIAssistant
 				int32 FireCount = 0;
 				FConversationUpdateEvent CapturedEvent;
 				FDelegateHandle Handle = WebApplication->OnConversationUpdated.AddLambda(
-					[&FireCount, &CapturedEvent](const FConversationUpdateEvent& Event)
+					[&FireCount, &CapturedEvent](
+						FWebApplication&, const FConversationUpdateEvent& Event)
 					{
 						++FireCount;
 						CapturedEvent = Event;

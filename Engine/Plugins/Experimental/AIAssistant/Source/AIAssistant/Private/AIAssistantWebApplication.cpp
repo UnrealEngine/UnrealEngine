@@ -662,7 +662,7 @@ namespace UE::AIAssistant
 									UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 							}
 
-							This->OnConversationUpdated.Broadcast(Event);
+							This->OnConversationUpdated.Broadcast(*This, Event);
 
 							switch (Event.UpdateType)
 							{

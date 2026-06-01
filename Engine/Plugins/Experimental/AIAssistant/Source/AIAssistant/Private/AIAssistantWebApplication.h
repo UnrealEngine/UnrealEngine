@@ -59,7 +59,8 @@ namespace UE::AIAssistant
 		FWebApplication(FWebApplication&&) = delete;
 		FWebApplication& operator=(FWebApplication&&) = delete;
 
-		using FOnConversationUpdated = TMulticastDelegate<void(const FConversationUpdateEvent&)>;
+		using FOnConversationUpdated =
+			TMulticastDelegate<void(FWebApplication&, const FConversationUpdateEvent&)>;
 
 		// Fires on the game thread for each conversation update event received from the
 		// frontend (e.g. Started, MessagesUpdated, Complete, Stopped). Mirrors the JavaScript
