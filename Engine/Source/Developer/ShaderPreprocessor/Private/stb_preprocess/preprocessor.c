@@ -3466,7 +3466,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 
 		if (md->num_parameters == 0)
 		{
-			STB_COMMON_ASSERT(*p == ')');
+			STB_COMMON_ASSERT(*p == ')' || md->is_variadic);
 			s = p;
 		}
 
