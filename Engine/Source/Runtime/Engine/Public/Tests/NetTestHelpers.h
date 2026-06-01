@@ -303,6 +303,7 @@ struct FTestWorlds
 
 	/** Ticks all server & client worlds NumTick times synchronously. */
 	ENGINE_API void TickAll(int32 NumTicks=1);
+
 	ENGINE_API void TickServer();
 	ENGINE_API void TickClients();
 
@@ -370,6 +371,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FPreTickAll);
 	FPreTickAll PreTickAllDelegate;
 
+	/** Delegate called before a top-level Tick is executed. Used to tick global systems that are normally ticked by the Engine::Tick. */
+	DECLARE_MULTICAST_DELEGATE(FTick);
+	FTick GlobalTickDelegate;
+
 	/** Delegate called after a client finished connecting to the server */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClientConnected, const FTestWorldInstance& Client);
 	FOnClientConnected OnClientConnected;
@@ -379,6 +384,11 @@ public:
 	/** Server and Client Worlds */
 	FTestWorldInstance Server;
 	TArray<FTestWorldInstance> Clients;
+
+private: 
+
+	void InternalTickServer();
+	void InternalTickClients();
 
 private:
 
@@ -408,6 +418,8 @@ inline bool FTestWorlds::TickAllUntil(const PredicateT& Predicate, float DeltaSe
 		
 	while (!bPredicateResult && TickCount < MaxTicks)
 	{
+		GlobalTickDelegate.Broadcast();	
+
 		Server.Tick(DeltaSeconds);
 		for (FTestWorldInstance& Client : Clients)
 		{
@@ -431,6 +443,8 @@ inline bool FTestWorlds::TickUntil(const PredicateT& Predicate, int32 MaxTicks)
 
 	while (!bPredicateResult && TickCount < MaxTicks)
 	{
+		GlobalTickDelegate.Broadcast();
+
 		TickServer();
 		TickClients();
 		TickCount++;

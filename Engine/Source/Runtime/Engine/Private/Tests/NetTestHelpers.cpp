@@ -495,18 +495,31 @@ void FTestWorlds::TickAll(int32 NumTicks)
 
 	for (int32 i = 0; i < NumTicks; ++i)
 	{
-		TickServer();
-		TickClients();
+		GlobalTickDelegate.Broadcast();
+		InternalTickServer();
+		InternalTickClients();
 		GFrameCounter++;
 	}
 }
 
 void FTestWorlds::TickServer()
 {
-	Server.Tick(TickDeltaSeconds);
+	GlobalTickDelegate.Broadcast();
+	InternalTickServer();
 }
 
 void FTestWorlds::TickClients()
+{
+	GlobalTickDelegate.Broadcast();
+	InternalTickClients();
+}
+
+void FTestWorlds::InternalTickServer()
+{
+	Server.Tick(TickDeltaSeconds);
+}
+
+void FTestWorlds::InternalTickClients()
 {
 	for (FTestWorldInstance& Client : Clients)
 	{
@@ -517,6 +530,7 @@ void FTestWorlds::TickClients()
 void FTestWorlds::TickServerAndDrop()
 {
 #if DO_ENABLE_NET_TEST
+	GlobalTickDelegate.Broadcast();
 	UNetDriver* NetDriver = Server.GetNetDriver();
 	NetDriver->PacketSimulationSettings.PktLoss = 100;
 	NetDriver->OnPacketSimulationSettingsChanged();
@@ -533,6 +547,7 @@ void FTestWorlds::TickServerAndDrop()
 void FTestWorlds::TickClientsAndDrop()
 {
 #if DO_ENABLE_NET_TEST
+	GlobalTickDelegate.Broadcast();
 	for (FTestWorldInstance& Client : Clients)
 	{
 		UNetDriver* NetDriver = Client.GetNetDriver();
@@ -552,6 +567,7 @@ void FTestWorlds::TickClientsAndDrop()
 void FTestWorlds::TickServerAndDelay(uint32 NumFramesToDelay)
 {
 #if DO_ENABLE_NET_TEST
+	GlobalTickDelegate.Broadcast();
 	UNetDriver* NetDriver = Server.GetNetDriver();
 	NetDriver->PacketSimulationSettings.PktFrameDelay = NumFramesToDelay;
 	NetDriver->OnPacketSimulationSettingsChanged();
@@ -568,6 +584,7 @@ void FTestWorlds::TickServerAndDelay(uint32 NumFramesToDelay)
 void FTestWorlds::TickClientsAndDelay(uint32 NumFramesToDelay)
 {
 #if DO_ENABLE_NET_TEST
+	GlobalTickDelegate.Broadcast();
 	for (FTestWorldInstance& Client : Clients)
 	{
 		UNetDriver* NetDriver = Client.GetNetDriver();
