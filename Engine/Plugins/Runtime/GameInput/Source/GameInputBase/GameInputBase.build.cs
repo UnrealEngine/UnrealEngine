@@ -11,6 +11,12 @@ namespace UnrealBuildTool.Rules
 		 * Temporarily disabled for WinArm64 becasue the GameInput lib is not available for arm64 yet.  This is expected to change by second quater 2026.
 		 */
 		protected virtual bool HasGameInputSupport => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64;
+		
+		/**
+		 * True if this target supports the use of NuGet version of the Game Input library.
+		 * Some platforms may only support the GDK version of the header file right now.
+		 */
+		protected virtual bool bSupportsNuGetLibrary => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64;
 
 		/**
 		* True on platforms which support the "Dynamic Latency Input" API of Game Input.
@@ -22,11 +28,6 @@ namespace UnrealBuildTool.Rules
 		 */
 		protected virtual bool bSupportsHapticDevices => true;
 
-		/**
-		 * Array of required module names to be added to PublicDependencyModuleNames
-		 * if the target supports game input
-		 */
-		protected virtual string[] RequiredModuleDepNames => ["GameInputWindowsLibrary"];
 
 		public GameInputBase(ReadOnlyTargetRules Target) : base(Target)
 		{
@@ -63,8 +64,11 @@ namespace UnrealBuildTool.Rules
 			
 			// Give platforms extensions a chance to add any required dependencies that may be necessary to compile game input
 			if (HasGameInputSupport)
-			{
-				PublicDependencyModuleNames.AddRange(RequiredModuleDepNames);
+			{				
+				if (bSupportsNuGetLibrary)
+				{
+					PublicDependencyModuleNames.Add("GameInputLibrary");
+				}
 			}
 
 			// WASAPI and audio mixer dependencies for haptic audio support

@@ -100876,7 +100876,6 @@
     <File Name="Engine/Plugins/Runtime/Firebase/Source/ThirdParty/IOS/nanopb.framework.zip" Hash="5c851020250af1bebe29928b7fa905ec80995d5b" />
     <File Name="Engine/Plugins/Runtime/GameFeatures/Templates/GameFeaturePluginContentOnly/Resources/Icon128.png" Hash="68e6be547893c9661eddff887291eb8f0628b10c" />
     <File Name="Engine/Plugins/Runtime/GameFeatures/Templates/GameFeaturePluginWithCode/Resources/Icon128.png" Hash="68e6be547893c9661eddff887291eb8f0628b10c" />
-    <File Name="Engine/Plugins/Runtime/GameInput/Source/GameInputWindowsLibrary/ThirdParty/Binaries/x64/GameInput.lib" Hash="7a719273ad91154659e1968a5a0fb63a7001340c" />
     <File Name="Engine/Plugins/Runtime/GameplayAbilities/Content/Editor/Slate/Icons/GameplayCueEditor_16.svg" Hash="cfbee3c91f87ae5136619a4aeca546a48a0ee90d" />
     <File Name="Engine/Plugins/Runtime/GameplayAbilities/Content/Editor/Slate/Icons/GameplayCueEditor_64.svg" Hash="c37a4dd8df3e615d6868afc8f9cfc8b20cdd2f65" />
     <File Name="Engine/Plugins/Runtime/GeoReferencing/Content/Blueprints/BP_FlatPlanetProbesSpawner.uasset" Hash="65d2d9a83f69eaef0c6f942f7d13b28f16284cd2" />
@@ -118613,6 +118612,7 @@
     <File Name="Engine/Source/ThirdParty/MaterialX/MaterialX-1.39.4/source/MaterialXTest/MaterialXRenderOsl/Utilities/raytype_background.osl" Hash="cb4c07a2b922c06740a2fbf455f0e2022766939e" />
     <File Name="Engine/Source/ThirdParty/MaterialX/MaterialX-1.39.4/source/PyMaterialX/External/PyBind11/tools/pybind11Config.cmake.in" Hash="184a489386cf9b69179ba5fba871a10f27beb796" />
     <File Name="Engine/Source/ThirdParty/MetalCPP/MetalCPP_vmetal-cpp_macOS15.2_iOS18.2.license" Hash="d798b58022d0222216530a4786ce08b76d1b1165" />
+    <File Name="Engine/Source/ThirdParty/Microsoft/GameInputLibrary/ThirdParty/Binaries/x64/GameInput.lib" Hash="7a719273ad91154659e1968a5a0fb63a7001340c" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Mac/libMikkTSpace.a" Hash="03598e8e98af5c23b629f89a8861d506231617c1" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Unix/aarch64-unknown-linux-gnueabi/libMikkTSpace.a" Hash="1331c90245afe453483af5c94e835eb267425a5c" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Unix/x86_64-unknown-linux-gnu/libMikkTSpace.a" Hash="a89a8690a92a22c9861beae6038bc7ebc7aef236" />

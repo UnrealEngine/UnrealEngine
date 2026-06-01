@@ -5,9 +5,16 @@ using System.IO;
 
 namespace UnrealBuildTool.Rules
 {
-	public class GameInputWindowsLibrary : ModuleRules
+	public class GameInputLibrary : ModuleRules
 	{
-		public GameInputWindowsLibrary(ReadOnlyTargetRules Target) : base(Target)
+		/**
+		 * Non-Arm64 windows platforms have support for the GameInput nuget library package.
+		 */
+		protected virtual bool HasGameInputSupport => 
+			(Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft)) &&
+		 	Target.Architecture != UnrealArch.Arm64;
+
+		public GameInputLibrary(ReadOnlyTargetRules Target) : base(Target)
 		{
 			Type = ModuleType.External;
 
@@ -15,13 +22,12 @@ namespace UnrealBuildTool.Rules
 			// It comes from their NuGet repository: https://www.nuget.org/packages/Microsoft.GameInput/
 			// Current version is: 3.1.26100.6879
 			
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+			if (HasGameInputSupport)
 			{
-				// Add the third party include folders so that we can include GameInput.h
+				// Add the third party include folders so that we can include GameInput.h and its other versions
 				PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "ThirdParty"));
 
 				// Add the GameInput.lib as a dependency.
-				// This is located in Engine\Plugins\Runtime\GameInput\Source\GameInputWindowsLibrary\ThirdParty\Binaries\x64
 				string LibPath = Path.GetFullPath(Path.Combine(ModuleDirectory, "ThirdParty/Binaries/x64"));
 
 				PublicAdditionalLibraries.Add(Path.Combine(LibPath, "GameInput.lib"));
