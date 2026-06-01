@@ -798,8 +798,12 @@ void FNavMeshPath::Invert()
 }
 
 #if ENABLE_VISUAL_LOG
-
 void FNavMeshPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
+{
+	FNavigationPath::DescribeSelfToVisLog(Snapshot);
+}
+
+void FNavMeshPath::DescribeSelfToVisLogWithCategory(FVisualLogEntry* Snapshot, const FLogCategoryBase& LogCategory, TOptional<FColor> Color) const
 {
 	if (Snapshot == nullptr)
 	{
@@ -809,14 +813,14 @@ void FNavMeshPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
 	if (IsStringPulled())
 	{
 		// draw path points only for string pulled paths
-		Super::DescribeSelfToVisLog(Snapshot);
+		Super::DescribeSelfToVisLogWithCategory(Snapshot, LogCategory, Color);
 	}
 
 	// draw corridor
 #if WITH_RECAST
 	FVisualLogShapeElement CorridorPoly(EVisualLoggerShapeElement::Polygon);
-	CorridorPoly.SetColor(FColorList::Cyan.WithAlpha(100));
-	CorridorPoly.Category = LogNavigation.GetCategoryName();
+	CorridorPoly.SetColor(Color.Get(FColorList::Cyan).WithAlpha(100));
+	CorridorPoly.Category = LogCategory.GetCategoryName();
 	CorridorPoly.Verbosity = ELogVerbosity::Verbose;
 	CorridorPoly.Points.Reserve(PathCorridor.Num() * 6);
 
@@ -846,7 +850,7 @@ void FNavMeshPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
 
 		const UNavArea* DefArea = AreaClass ? ((UClass*)AreaClass)->GetDefaultObject<UNavArea>() : NULL;
 		const TSubclassOf<UNavAreaBase> DefaultWalkableArea = FNavigationSystem::GetDefaultWalkableArea();
-		const FColor PolygonColor = AreaClass != DefaultWalkableArea ? (DefArea ? DefArea->DrawColor : NavMesh->GetConfig().Color) : FColorList::Cyan;
+		const FColor PolygonColor = AreaClass != DefaultWalkableArea ? (DefArea ? DefArea->DrawColor : NavMesh->GetConfig().Color) : Color.Get(FColorList::Cyan);
 
 		CorridorPoly.SetColor(PolygonColor.WithAlpha(100));
 		CorridorPoly.Points.Reset();
@@ -864,7 +868,7 @@ void FNavMeshPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
 
 			FVisualLogShapeElement AreaMarkElem(EVisualLoggerShapeElement::Segment);
 			AreaMarkElem.SetColor(FColorList::Orange);
-			AreaMarkElem.Category = LogNavigation.GetCategoryName();
+			AreaMarkElem.Category = LogCategory.GetCategoryName();
 			AreaMarkElem.Verbosity = ELogVerbosity::Verbose;
 			AreaMarkElem.Thickness = 2;
 			AreaMarkElem.Description = AreaClass->GetName();

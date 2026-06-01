@@ -407,6 +407,11 @@ FBasedPosition FNavigationPath::GetPathPointLocation(uint32 Index) const
 
 void FNavigationPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const 
 {
+	DescribeSelfToVisLogWithCategory(Snapshot, LogNavigation, {});
+}
+
+void FNavigationPath::DescribeSelfToVisLogWithCategory(FVisualLogEntry* Snapshot, const FLogCategoryBase& LogCategory, TOptional<FColor> Color) const
+{
 	if (Snapshot == nullptr)
 	{
 		return;
@@ -414,8 +419,8 @@ void FNavigationPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
 
 	const int32 NumPathVerts = PathPoints.Num();
 	FVisualLogShapeElement Element(EVisualLoggerShapeElement::Path);
-	Element.Category = LogNavigation.GetCategoryName();
-	Element.SetColor(FColorList::Green);
+	Element.Category = LogCategory.GetCategoryName();
+	Element.SetColor(Color.Get(FColorList::Green));
 	Element.Points.Reserve(NumPathVerts);
 	Element.Thickness = 3;
 	

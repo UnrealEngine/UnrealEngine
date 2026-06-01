@@ -24,6 +24,7 @@ class UNavArea;
 class UPrimitiveComponent;
 class UNavigationQueryFilter;
 struct FNavigationDirtyArea;
+struct FVisualLogEntry;
 
 USTRUCT()
 struct FSupportedAreaData
@@ -264,7 +265,8 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	NAVIGATIONSYSTEM_API virtual void DebugDraw(const ANavigationData* NavData, const FColor PathColor, class UCanvas* Canvas, const bool bPersistent, const float LifeTime, const uint32 NextPathPointIndex = 0) const;
 	
 #if ENABLE_VISUAL_LOG
-	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLog(struct FVisualLogEntry* Snapshot) const;
+	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const;
+	NAVIGATIONSYSTEM_API virtual void DescribeSelfToVisLogWithCategory(FVisualLogEntry* Snapshot, const FLogCategoryBase& LogCategory, TOptional<FColor> Color = {}) const;
 	NAVIGATIONSYSTEM_API virtual FString GetDescription() const;
 #endif // ENABLE_VISUAL_LOG
 
