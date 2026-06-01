@@ -13,10 +13,10 @@ TAutoConsoleVariable<bool> CVarRigVMReportAllMessages(
 
 void FRigVMExecuteContext::SetOwningObject(const UObject* InOwningObject)
 {
+	// ToWorldSpaceTransform is now established by UControlRig::Execute / the UAF graph runners from URigVMWorldTransformDataSource.
 	OwningObject = InOwningObject;
 	OwningActor = nullptr;
 	World = nullptr;
-	ToWorldSpaceTransform = FTransform::Identity;
 
 	if(InOwningObject)
 	{
@@ -33,14 +33,13 @@ void FRigVMExecuteContext::SetOwningObject(const UObject* InOwningObject)
 
 void FRigVMExecuteContext::SetOwningComponent(const USceneComponent* InOwningComponent)
 {
+	// ToWorldSpaceTransform is now established by UControlRig::Execute / the UAF graph runners from URigVMWorldTransformDataSource.
 	OwningObject = InOwningComponent;
 	OwningActor = nullptr;
 	World = nullptr;
-	ToWorldSpaceTransform = FTransform::Identity;
-	
+
 	if(InOwningComponent)
 	{
-		ToWorldSpaceTransform = InOwningComponent->GetComponentToWorld();
 		SetOwningActor(InOwningComponent->GetOwner());
 	}
 }

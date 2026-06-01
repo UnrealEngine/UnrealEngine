@@ -7,6 +7,7 @@
 #include "UAFAssetInstance.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "Module/UAFModuleInstanceComponent.h"
 #include "Variables/UAFInstanceVariableContainer.h"
 
@@ -93,6 +94,10 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 		if (FAnimNextModuleInstance* ModuleInstance = AssetContextData.GetInstance().GetRootInstance())
 		{
 			AnimNextContext.SetOwningObject(ModuleInstance->GetObject());
+			if (const FUAFMeshTransformComponent* MeshTransformComponent = ModuleInstance->TryGetComponent<FUAFMeshTransformComponent>())
+			{
+				AnimNextContext.SetToWorldSpaceTransform(MeshTransformComponent->GetMeshTransform());
+			}
 #if UE_ENABLE_DEBUG_DRAWING
 			AnimNextContext.SetDrawInterface(ModuleInstance->GetDebugDrawInterface());
 #endif

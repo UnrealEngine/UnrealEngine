@@ -6,6 +6,7 @@
 #include "Injection/InjectionSiteTrait.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "Script/UAFScriptContextData.h"
 #include "Module/ModuleTaskContext.h"
 #include "Variables/RigUnit_CopyModuleProxyVariables.h"
@@ -33,6 +34,10 @@ void FUAFSimplePrePhysicsGraphComponent::PrePhysics(TStructView<FUAFScriptCompon
 	FAnimNextExecuteContext Context;
 	Context.SetDeltaTime(ModuleContextData.GetDeltaTime());
 	Context.SetOwningObject(ModuleInstance.GetObject());
+	if (const FUAFMeshTransformComponent* MeshTransformComponent = ModuleInstance.TryGetComponent<FUAFMeshTransformComponent>())
+	{
+		Context.SetToWorldSpaceTransform(MeshTransformComponent->GetMeshTransform());
+	}
 
 	FScopedExecuteContextData ScopedExecuteContextData(Context, InContextData);
 

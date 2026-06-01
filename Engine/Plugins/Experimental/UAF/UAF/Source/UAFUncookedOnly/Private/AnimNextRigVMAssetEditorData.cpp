@@ -41,6 +41,7 @@
 #include "Misc/UObjectToken.h"
 #include "UObject/SavePackage.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Module/UAFMeshTransformComponent.h"
 #include "Script/UAFRigVMComponent.h"
 #include "String/ParseTokens.h"
 
@@ -1222,6 +1223,8 @@ void UUAFRigVMAssetEditorData::GatherDefaultComponents(UUAFRigVMAsset* InAsset)
 
 	// Ensure we add our script component
 	DefaultComponents.Add(TInstancedStruct<FUAFRigVMComponent>::Make());
+
+	DefaultComponents.Add(TInstancedStruct<FUAFMeshTransformComponent>::Make());
 
 	// Gather any required components from node metadata
 	FRigVMClient* VMClient = GetRigVMClient();

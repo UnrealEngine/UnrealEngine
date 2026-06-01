@@ -44,6 +44,7 @@
 #include "CoreGlobals.h"
 #include "ControlRigRuntimeAsset.h"
 #include "Rigs/FKControlRig.h"
+#include "RigVMCore/RigVMWorldTransformDataSource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRig)
 
@@ -1160,7 +1161,8 @@ bool UControlRig::Execute(const FName& InEventName)
 
 	// given the outer scene component configure
 	// the transform lookups to map transforms from rig space to world space
-	if (USceneComponent* SceneComponent = GetOwningSceneComponent())
+	USceneComponent* SceneComponent = GetOwningSceneComponent();
+	if (SceneComponent)
 	{
 		PublicContext.SetOwningComponent(SceneComponent);
 	}
@@ -1190,6 +1192,32 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 	}
 	
+	// Read the world-transform data source into the public context. Externally-registered
+	// sources (UAF, Verse) are driven by their producer; when none is registered but we have
+	// a bound SceneComponent, lazily create one we own and refresh it each tick.
+	if (UAnimationDataSourceRegistry* Registry = GetDataSourceRegistry())
+	{
+		URigVMWorldTransformDataSource* WorldTransformDS =
+			Registry->RequestSource<URigVMWorldTransformDataSource>(URigVMWorldTransformDataSource::Key);
+		if (WorldTransformDS == nullptr && SceneComponent)
+		{
+			if (AutoOwnedWorldTransformDataSource == nullptr)
+			{
+				AutoOwnedWorldTransformDataSource = NewObject<URigVMWorldTransformDataSource>(this);
+			}
+			Registry->RegisterDataSource(URigVMWorldTransformDataSource::Key, AutoOwnedWorldTransformDataSource);
+			WorldTransformDS = AutoOwnedWorldTransformDataSource;
+		}
+		if (WorldTransformDS == AutoOwnedWorldTransformDataSource && SceneComponent)
+		{
+			WorldTransformDS->SetWorldTransform(SceneComponent->GetComponentToWorld());
+		}
+		if (WorldTransformDS)
+		{
+			PublicContext.SetToWorldSpaceTransform(WorldTransformDS->GetWorldTransform());
+		}
+	}
+
 	// setup the user data
 	// first using the data from the rig,
 	// followed by the data coming from the skeleton
