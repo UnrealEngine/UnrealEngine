@@ -175,7 +175,7 @@ void FReferenceFieldWriter::WriteEvents()
 		Writer.WriteEvent(DefEventId)
 		  .Field(0, Timestamp)
 		  .Field(1, Value)
-		  .Field(2, FString::Printf(TEXT("Def_%llu"), Value))
+		  .Field(2, FString::Printf(TEXT("Def_%llu"), (uint64)Value))
 		  .End();
 	};
 
