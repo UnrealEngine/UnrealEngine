@@ -2471,7 +2471,7 @@ namespace VulkanRHI
 		GetSubresourceAllocator(Index)->Free(Allocation);
 	}
 
-	void FVulkanSubresourceAllocator::SetFreePending(FVulkanAllocation& Allocation)
+	void FVulkanSubresourceAllocator::SetFreePending(const FVulkanAllocation& Allocation)
 	{
 		check(Allocation.GetType() == Type);
 		check(Allocation.AllocatorIndex == GetAllocatorIndex());
@@ -3757,12 +3757,21 @@ namespace VulkanRHI
 		{
 			DEC_MEMORY_STAT_BY(STAT_UniformBufferMemory, InAllocation.Size);
 
-			FScopeLock ScopeLock(&UBAllocations.CS);
-			ProcessPendingUBFreesNoLock(false);
-			FUBPendingFree& Pending = UBAllocations.PendingFree.AddDefaulted_GetRef();
-			Pending.Frame = GFrameNumberRenderThread;
-			Pending.Allocation.Swap(InAllocation);
-			UBAllocations.Peak = FMath::Max(UBAllocations.Peak, (uint32)UBAllocations.PendingFree.Num());
+			if (GVulkanNumFramesToWaitForResourceDelete == 0)
+			{
+				// Queue the allocation for regular deferred deletion
+				FreeVulkanAllocation(InAllocation);
+				InAllocation = FVulkanAllocation();
+			}
+			else
+			{
+				FScopeLock ScopeLock(&UBAllocations.CS);
+				ProcessPendingUBFreesNoLock(false);
+				FUBPendingFree& Pending = UBAllocations.PendingFree.AddDefaulted_GetRef();
+				Pending.Frame = GFrameNumberRenderThread;
+				Pending.Allocation.Swap(InAllocation);
+				UBAllocations.Peak = FMath::Max(UBAllocations.Peak, (uint32)UBAllocations.PendingFree.Num());
+			}
 		}
 	}
 

@@ -572,7 +572,7 @@ namespace VulkanRHI
 		int32 DefragTick(FVulkanDevice& Device, const FVulkanContextArray& Contexts, FVulkanResourceHeap* Heap, uint32 Count);
 		bool CanDefrag();
 		uint64 EvictToHost(FVulkanDevice& Device, const FVulkanContextArray& Contexts);
-		void SetFreePending(FVulkanAllocation& Allocation);
+		void SetFreePending(const FVulkanAllocation& Allocation);
 		void FreeInternalData(int32 Index);
 		int32 AllocateInternalData();
 
