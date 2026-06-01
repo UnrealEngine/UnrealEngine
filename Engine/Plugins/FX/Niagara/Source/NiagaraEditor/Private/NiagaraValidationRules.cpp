@@ -32,13 +32,18 @@
 #include "ViewModels/NiagaraEmitterViewModel.h"
 
 #include "AssetToolsModule.h"
-#include "NiagaraNodeOutput.h"
-#include "NiagaraNodeParameterMapFor.h"
-#include "Materials/MaterialInterface.h"
-#include "ScopedTransaction.h"
+#include "BodySetupEnums.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "FileHelpers.h"
+#include "NiagaraNodeOutput.h"
+#include "NiagaraNodeParameterMapFor.h"
 #include "ObjectEditorUtils.h"
+#include "PhysicsEngine/AggregateGeom.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraValidationRules)
 
@@ -1928,6 +1933,265 @@ void UNiagaraValidationRule_RequireParentEmitter::CheckValidity(const FNiagaraVa
 			Result.SourceObject = TWeakObjectPtr { EmitterProperties };
 		});
 	});
+}
+
+bool UNiagaraValidationRule_FXMeshProperties::HasBodySetupCollision(const TNotNull<UStaticMesh*> InMesh) const
+{	
+	const UBodySetup* BodySetup = InMesh->GetBodySetup();
+	if (BodySetup == nullptr)
+	{
+		return false;
+	}
+
+	if (BodySetup->AggGeom.GetElementCount() > 0)
+	{
+		return true;
+	}
+
+	if (BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+void UNiagaraValidationRule_FXMeshProperties::AddDisableNaniteFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const
+{
+	FNiagaraValidationFix& Fix = InOutResult.Fixes.AddDefaulted_GetRef();
+	Fix.Description = FText::Format(LOCTEXT("FXMesh_DisableNaniteFix", "Disable Nanite on '{0}'"),
+		FText::FromString(InMesh->GetName()));
+
+	const TWeakObjectPtr<const UNiagaraValidationRule_FXMeshProperties> WeakRule = this;
+	const TWeakObjectPtr<UStaticMesh> WeakMesh = InMesh;
+	Fix.FixDelegate = FNiagaraValidationFixDelegate::CreateLambda([WeakRule, WeakMesh]()
+		{
+			const UNiagaraValidationRule_FXMeshProperties* Rule = WeakRule.Get();
+			UStaticMesh* Mesh = WeakMesh.Get();
+			if (Rule == nullptr || !IsValid(Mesh))
+			{
+				return;
+			}
+
+			{
+				FScopedTransaction Transaction(LOCTEXT("FXMesh_DisableNaniteTransaction", "Disable Nanite on FX Mesh"));
+				Mesh->Modify();
+				Mesh->GetNaniteSettings().bEnabled = 0;
+				Mesh->PostEditChange();
+			}
+
+			UEditorLoadingAndSavingUtils::SavePackagesWithDialog({ Mesh->GetOutermost() }, false);
+		});
+}
+
+void UNiagaraValidationRule_FXMeshProperties::AddRemoveCollisionFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const
+{
+	FNiagaraValidationFix& Fix = InOutResult.Fixes.AddDefaulted_GetRef();
+	Fix.Description = FText::Format(LOCTEXT("FXMesh_RemoveCollisionFix", "Remove collision from '{0}'"),
+		FText::FromString(InMesh->GetName()));
+
+	const TWeakObjectPtr<const UNiagaraValidationRule_FXMeshProperties> WeakRule = this;
+	const TWeakObjectPtr<UStaticMesh> WeakMesh = InMesh;
+	Fix.FixDelegate = FNiagaraValidationFixDelegate::CreateLambda([WeakRule, WeakMesh]()
+		{
+			const UNiagaraValidationRule_FXMeshProperties* Rule = WeakRule.Get();
+			UStaticMesh* Mesh = WeakMesh.Get();
+			if (Rule == nullptr || !IsValid(Mesh))
+			{
+				return;
+			}
+
+			{
+				FScopedTransaction Transaction(LOCTEXT("FXMesh_RemoveCollisionTransaction", "Remove Collision from FX Mesh"));
+				Mesh->Modify();
+
+				if (UBodySetup* BodySetup = Mesh->GetBodySetup())
+				{
+					BodySetup->Modify();
+					BodySetup->RemoveSimpleCollision();
+					BodySetup->CollisionTraceFlag = CTF_UseDefault;
+					BodySetup->InvalidatePhysicsData();
+				}
+
+				FMeshSectionInfoMap& SectionInfoMap = Mesh->GetSectionInfoMap();
+				const int32 NumLODs = Mesh->GetNumSourceModels();
+				for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+				{
+					const int32 NumSections = SectionInfoMap.GetSectionNumber(LODIndex);
+					for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+					{
+						FMeshSectionInfo SectionInfo = SectionInfoMap.Get(LODIndex, SectionIndex);
+						if (SectionInfo.bEnableCollision)
+						{
+							SectionInfo.bEnableCollision = false;
+							SectionInfoMap.Set(LODIndex, SectionIndex, SectionInfo);
+						}
+					}
+				}
+
+				Mesh->PostEditChange();
+			}
+
+			UEditorLoadingAndSavingUtils::SavePackagesWithDialog({ Mesh->GetOutermost() }, false);
+		});
+}
+
+void UNiagaraValidationRule_FXMeshProperties::AddDisableShadowsFix(FNiagaraValidationResult& InOutResult, TNotNull<UStaticMesh*> InMesh) const
+{	
+
+	FNiagaraValidationFix& Fix = InOutResult.Fixes.AddDefaulted_GetRef();
+	Fix.Description = FText::Format(LOCTEXT("FXMesh_DisableShadowsFix", "Disable shadows on all sections of '{0}'"),
+		FText::FromString(InMesh->GetName()));
+
+	const TWeakObjectPtr<const UNiagaraValidationRule_FXMeshProperties> WeakRule = this;
+	const TWeakObjectPtr<UStaticMesh> WeakMesh = InMesh;
+	Fix.FixDelegate = FNiagaraValidationFixDelegate::CreateLambda([WeakRule, WeakMesh]()
+		{
+			const UNiagaraValidationRule_FXMeshProperties* Rule = WeakRule.Get();
+			UStaticMesh* Mesh = WeakMesh.Get();
+			if (Rule == nullptr || !IsValid(Mesh))
+			{
+				return;
+			}
+
+			{
+				FScopedTransaction Transaction(LOCTEXT("FXMesh_DisableShadowsTransaction", "Disable Shadows on FX Mesh"));
+				Mesh->Modify();
+
+				FMeshSectionInfoMap& SectionInfoMap = Mesh->GetSectionInfoMap();
+				const int32 NumLODs = Mesh->GetNumSourceModels();
+				for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+				{
+					const int32 NumSections = SectionInfoMap.GetSectionNumber(LODIndex);
+					for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+					{
+						FMeshSectionInfo SectionInfo = SectionInfoMap.Get(LODIndex, SectionIndex);
+						if (SectionInfo.bCastShadow)
+						{
+							SectionInfo.bCastShadow = false;
+							SectionInfoMap.Set(LODIndex, SectionIndex, SectionInfo);
+						}
+					}
+				}
+
+				Mesh->PostEditChange();
+			}
+
+			UEditorLoadingAndSavingUtils::SavePackagesWithDialog({ Mesh->GetOutermost() }, false);
+		});
+}
+
+void UNiagaraValidationRule_FXMeshProperties::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const
+{
+	for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleModel : Context.ViewModel->GetEmitterHandleViewModels())
+	{
+		if (!EmitterHandleModel->GetIsEnabled())
+		{
+			continue;
+		}
+
+		FNiagaraEmitterHandle* EmitterHandle = EmitterHandleModel.Get().GetEmitterHandle();
+		if (EmitterHandle == nullptr)
+		{
+			continue;
+		}
+
+		const FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData();
+		if (EmitterData == nullptr)
+		{
+			continue;
+		}
+
+		UNiagaraStackViewModel* EmitterStackViewModel = EmitterHandleModel.Get().GetEmitterStackViewModel();
+
+		for (UNiagaraRendererProperties* RendererProperties : EmitterData->GetRenderers())
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = Cast<UNiagaraMeshRendererProperties>(RendererProperties);
+			if (MeshRenderer == nullptr)
+			{
+				continue;
+			}
+
+			UNiagaraStackRendererItem* RendererStackItem = NiagaraValidation::GetRendererStackItem(EmitterStackViewModel, MeshRenderer);
+
+			for (int32 MeshSlotIndex = 0; MeshSlotIndex < MeshRenderer->Meshes.Num(); ++MeshSlotIndex)
+			{
+				UStaticMesh* StaticMesh = MeshRenderer->Meshes[MeshSlotIndex].Mesh;
+				if (StaticMesh == nullptr)
+				{
+					continue;
+				}
+
+				const FText MeshNameText = FText::FromString(StaticMesh->GetName());
+
+				FFormatNamedArguments BaseArgs;
+				BaseArgs.Add(TEXT("MeshName"), MeshNameText);
+				BaseArgs.Add(TEXT("MeshSlot"), FText::AsNumber(MeshSlotIndex));
+
+				// Nanite must be disabled.
+				if (NaniteSeverity.IsSet() && StaticMesh->GetNaniteSettings().bEnabled != 0)
+				{
+					FNiagaraValidationResult Result(NaniteSeverity.GetValue(),
+						LOCTEXT("FXMesh_NaniteEnabledSummary", "FX mesh has Nanite enabled"),
+						FText::Format(
+							LOCTEXT("FXMesh_NaniteEnabledDesc", "Slot {MeshSlot}: Static Mesh '{MeshName}' has Nanite enabled. Open the mesh and uncheck 'Enable Nanite Support' in its Nanite Settings."),
+							BaseArgs),
+						RendererStackItem);
+					AddDisableNaniteFix(Result, StaticMesh);
+					OutResults.Add(Result);
+				}
+
+				// No body-setup collision.
+				if (CollisionSeverity.IsSet() && HasBodySetupCollision(StaticMesh))
+				{
+					FNiagaraValidationResult Result(CollisionSeverity.GetValue(),
+						LOCTEXT("FXMesh_HasCollisionSummary", "FX mesh has collision"),
+						FText::Format(
+							LOCTEXT("FXMesh_HasCollisionDesc", "Slot {MeshSlot}: Static Mesh '{MeshName}' has collision. Open the mesh, remove its collision primitives, and set Collision Complexity to 'No Collision'."),
+							BaseArgs),
+						RendererStackItem);
+					AddRemoveCollisionFix(Result, StaticMesh);
+					OutResults.Add(Result);
+				}				
+
+				// No LOD section may cast shadows.
+				if (ShadowsSeverity.IsSet())
+				{
+					const FMeshSectionInfoMap& SectionInfoMap = StaticMesh->GetSectionInfoMap();
+					const int32 NumLODs = StaticMesh->GetNumSourceModels();
+
+					TArray<FText> ShadowCastingSections;
+					for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+					{
+						const int32 NumSections = SectionInfoMap.GetSectionNumber(LODIndex);
+						for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+						{
+							const FMeshSectionInfo SectionInfo = SectionInfoMap.Get(LODIndex, SectionIndex);
+							if (SectionInfo.bCastShadow)
+							{
+								ShadowCastingSections.Emplace(FText::FromString(FString::Printf(TEXT("LOD%d:Section%d"), LODIndex, SectionIndex)));
+							}
+						}
+					}
+
+					if (!ShadowCastingSections.IsEmpty())
+					{
+						FFormatNamedArguments ShadowArgs = BaseArgs;
+						ShadowArgs.Add(TEXT("Sections"), FText::Join(LOCTEXT("FXMesh_SectionSeparator", ", "), ShadowCastingSections));
+
+						FNiagaraValidationResult Result(ShadowsSeverity.GetValue(),
+							LOCTEXT("FXMesh_SectionsCastShadowsSummary", "FX mesh casts shadows"),
+							FText::Format(
+								LOCTEXT("FXMesh_SectionsCastShadowsDesc", "Slot {MeshSlot}: Static Mesh '{MeshName}' has one or more sections that cast shadows: {Sections}. Open the mesh, expand each LOD, and uncheck 'Cast Shadow' on every section."),
+								ShadowArgs),
+							RendererStackItem);
+						AddDisableShadowsFix(Result, StaticMesh);
+						OutResults.Add(Result);
+					}
+				}
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -20,6 +20,7 @@ public class NiagaraEditor : ModuleRules
 				"Json",
 				"Slate",
 				"SlateCore",
+				"PhysicsCore",
 				"Kismet",
                 "EditorStyle",
 				"VectorVM",
