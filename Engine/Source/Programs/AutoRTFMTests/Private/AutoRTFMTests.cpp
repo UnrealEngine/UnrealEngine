@@ -32,17 +32,19 @@ int RunTests(int ArgC, const char* ArgV[])
 	bool bNoRetry = false;
 	bool bRetryNestedToo = false;
 	bool bEnableBenchmarks = false;
+	bool bVerbose = false;
 	AUTORTFM_SANITIZER_ONLY(bool bSanitizerRecordWriteCallstacks = false);
 
 	Session.cli(Session.cli()
 		| Catch::Clara::Opt(bNoRetry)["--no-retry"]
 		| Catch::Clara::Opt(bRetryNestedToo)["--retry-nested-too"]
 		| Catch::Clara::Opt(bEnableBenchmarks)["--enable-benchmarks"]
+		| Catch::Clara::Opt(bVerbose)["--verbose"]
 #if AUTORTFM_SANITIZER
 		| Catch::Clara::Opt(bSanitizerRecordWriteCallstacks)["--sanitizer-record-write-callstacks"]
 #endif
 	);
-
+	
 	TStringBuilder<256> CommandLine(InPlace,
 		TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread"));
 #if FORCE_USE_STATS
@@ -98,6 +100,19 @@ int RunTests(int ArgC, const char* ArgV[])
 	{
 		// Otherwise default to just retrying the parent transaction.
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested);
+	}
+
+	if (bVerbose)
+	{
+		class TestStartPrinter : public Catch::EventListenerBase {
+		public:
+			using EventListenerBase::EventListenerBase;
+			void testCaseStarting(Catch::TestCaseInfo const& Info) override
+			{
+				std::cout << "Running: " << Info.name << std::endl;
+			}
+		};
+		static const Catch::ListenerRegistrar<TestStartPrinter> PrintTestNames("print-test-names");  
 	}
 
 	// Initialize the garbage collector. (Otherwise, if no active test uses garbage collection, 
