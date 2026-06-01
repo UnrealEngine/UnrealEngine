@@ -418,8 +418,6 @@ bool FIngestAssetCreator::IsValidAudioTimecodeRate(FFrameRate InTimecodeRate, ui
 
 void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& InAudioClip, const UAssetImportTask* InAssetImportTask, USoundWave* OutSoundWave)
 {
-	OutSoundWave->SetSoundAssetCompressionType(ESoundAssetCompressionType::BinkAudio);
-
 	const TOptional<FSoundWaveTimecodeInfo> SoundWaveTimecodeInfo = OutSoundWave->GetTimecodeInfo();
 	
 	if (SoundWaveTimecodeInfo)
