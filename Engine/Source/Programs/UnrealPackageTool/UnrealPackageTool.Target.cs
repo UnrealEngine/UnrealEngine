@@ -28,6 +28,10 @@ public class UnrealPackageToolTarget : TargetRules
 
 		bIsBuildingConsoleApplication = true;
 
+		// Stdout is reserved for the structured output (JSON or human-readable text) that the
+		// subcommands produce, so the engine must not write to stdout or stderr itself.
+		bAllowEngineStdioOutput = false;
+
 		bEnableTrace = true;
 	}
 }

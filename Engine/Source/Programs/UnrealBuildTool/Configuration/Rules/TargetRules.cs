@@ -1646,6 +1646,23 @@ namespace UnrealBuildTool
 		bool? bWithExtendedTLSPrivate;
 
 		/// <summary>
+		/// Whether shared engine code is allowed to write directly to the standard I/O streams (stdout/stderr).
+		/// Default true.
+		///
+		/// Program targets that reserve stdout for their own structured output (for example,
+		/// command-line tools that emit JSON or text intended to be consumed by another process)
+		/// should set this to false. When false, the engine skips installing stdout-bridging
+		/// output devices and other features that would emit errors etc onto stdout.
+		///
+		/// Controls UE_ALLOW_ENGINE_STDIO_OUTPUT
+		///
+		/// Orthogonal to bInstallConsole / FOutputDeviceConsole (which handles allocated console
+		/// windows for WINDOWS-subsystem targets).
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bAllowEngineStdioOutput { get; set; } = true;
+
+		/// <summary>
 		/// Whether to turn on logging for test/shipping builds.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

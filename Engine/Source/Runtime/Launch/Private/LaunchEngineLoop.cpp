@@ -580,9 +580,12 @@ struct FPakValidator
 #if WITH_APPLICATION_CORE
 static TUniquePtr<FOutputDeviceConsole>	GScopedLogConsole;
 #endif
+#if UE_ALLOW_ENGINE_STDIO_OUTPUT
 static TUniquePtr<FOutputDeviceStdOutput> GScopedStdOut;
+#endif
 static TUniquePtr<FOutputDeviceTestExit> GScopedTestExit;
 
+#if UE_ALLOW_ENGINE_STDIO_OUTPUT
 /**
  * Initializes std out device and adds it to GLog
  **/
@@ -594,6 +597,7 @@ void InitializeStdOutDevice()
 	GScopedStdOut = MakeUnique<FOutputDeviceStdOutput>();
 	GLog->AddOutputDevice(GScopedStdOut.Get());
 }
+#endif // UE_ALLOW_ENGINE_STDIO_OUTPUT
 
 
 bool ParseGameProjectFromCommandLine(const TCHAR* InCmdLine, FString& OutProjectFilePath, FString& OutGameName)
@@ -1907,7 +1911,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #endif
 
 	// Initialize std out device as early as possible if requested in the command line
-#if PLATFORM_DESKTOP
+#if PLATFORM_DESKTOP && UE_ALLOW_ENGINE_STDIO_OUTPUT
 	// consoles don't typically have stdout, and FOutputDeviceDebug is responsible for echoing logs to the
 	// terminal
 	if (FParse::Param(FCommandLine::Get(), TEXT("stdout")))
@@ -3015,6 +3019,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	}
 #endif
 
+#if UE_ALLOW_ENGINE_STDIO_OUTPUT
 	// If std out device hasn't been initialized yet (there was no -stdout param in the command line) and
 	// we meet all the criteria, initialize it now.
 	if (!GScopedStdOut && !bHasEditorToken && !bIsRegularClient && !bIsRunningAsDedicatedServer)
@@ -3023,6 +3028,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 		InitializeStdOutDevice();
 	}
+#endif // UE_ALLOW_ENGINE_STDIO_OUTPUT
 
 #if WITH_EDITOR
 	if (IsRunningCookCommandlet())

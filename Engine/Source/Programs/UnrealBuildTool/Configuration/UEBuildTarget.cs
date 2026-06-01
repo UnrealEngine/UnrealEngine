@@ -6474,6 +6474,15 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.Definitions.Add("WITH_FIXED_TIME_STEP_SUPPORT=0");
 			}
 
+			if (Rules.bAllowEngineStdioOutput)
+			{
+				GlobalCompileEnvironment.Definitions.Add("UE_ALLOW_ENGINE_STDIO_OUTPUT=1");
+			}
+			else
+			{
+				GlobalCompileEnvironment.Definitions.Add("UE_ALLOW_ENGINE_STDIO_OUTPUT=0");
+			}
+
 			if (Rules.bUseLoggingInShipping)
 			{
 				GlobalCompileEnvironment.Definitions.Add("USE_LOGGING_IN_SHIPPING=1");

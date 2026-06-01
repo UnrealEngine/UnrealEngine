@@ -256,6 +256,8 @@ namespace UnrealBuildTool
 
 		public bool bWithFixedTimeStepSupport => Inner.bWithFixedTimeStepSupport;
 
+		public bool bAllowEngineStdioOutput => Inner.bAllowEngineStdioOutput;
+
 		public bool bUseLoggingInShipping => Inner.bUseLoggingInShipping;
 
 		public bool bUseConsoleInShipping => Inner.bUseConsoleInShipping;
