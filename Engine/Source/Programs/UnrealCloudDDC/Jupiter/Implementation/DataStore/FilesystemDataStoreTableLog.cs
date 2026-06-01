@@ -355,7 +355,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 	public async Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{
-		bool gcHappened = false;
+		int countOfDeletedSegments = 0;
 		{
 			// check the local storage for files to GC
 			DirectoryInfo stateDirectory = GetStateDirectory();
@@ -369,8 +369,9 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 						continue;
 					}
 
+					_logger.LogInformation("Garbage collected local segment {Path} {CreationTimeUtc}", localFile.Name, localFile.LastWriteTimeUtc);
 					localFile.Delete();
-					gcHappened = true;
+					Interlocked.Increment(ref countOfDeletedSegments);
 				}
 			}
 		}
@@ -385,12 +386,18 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 					continue;
 				}
 
+				_logger.LogInformation("Garbage collected object store segment {Path} {CreationTimeUtc}", file.Path, file.LastModifiedUtc);
 				await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase + file.Path, cancellationToken);
-				gcHappened = true;
+				Interlocked.Increment(ref countOfDeletedSegments);
 			}
 		}
 
-		return gcHappened;
+		if (countOfDeletedSegments != 0)
+		{
+			_logger.LogInformation("Garbage collect ran on table {Type} {Keyspace} {Prefix} and removed {Count} segments", Type, Keyspace, Prefix, countOfDeletedSegments);
+		}
+
+		return countOfDeletedSegments != 0;
 	}
 
 	public TableType Type => _type;
