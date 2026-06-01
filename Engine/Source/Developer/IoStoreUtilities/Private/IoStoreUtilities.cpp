@@ -10672,8 +10672,8 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				SrcFile.ChunkId					= File.ChunkId;
 				SrcFile.NormalizedPath			= File.FilePath;
 				SrcFile.DestinationPath			= File.UfsPath;
-				SrcFile.bNeedsCompression 		= true;
-				SrcFile.bNeedsEncryption  		= false;
+				SrcFile.bNeedsCompression 		= File.bCompress;
+				SrcFile.bNeedsEncryption  		= File.bEncrypt;
 				SrcFile.BulkDataMap				= File.BulkDataMap;
 				SrcFile.BulkDataSegments		= File.BulkDataSegments;
 			}

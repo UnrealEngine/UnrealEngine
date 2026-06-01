@@ -259,35 +259,32 @@ namespace AutomationScripts
 			{
 				foreach (var Entry in ResponseFile)
 				{
-					string Extension = Path.GetExtension(Entry.Key);
 					string Line = String.Format("\"{0}\" \"{1}\"", Entry.Key, Entry.Value);
 
-					bool bSkipCompression = FileExtensionsToSkipCompression != null && FileExtensionsToSkipCompression.Contains(Path.GetExtension(Entry.Key));
-					
-					// explicitly exclude some file types from compression
-					if (Compressed && !bSkipCompression && !Path.GetExtension(Entry.Key).Contains(".mp4") && !Extension.Contains("ushaderbytecode") && !Path.GetExtension(Entry.Key).Contains("upipelinecache"))
+					// Shared with the IO Store ChunkAssignment write-out so both packaging paths
+					// make the same per-file decision. (Rehydrate todo: ideally we'd only rehydrate
+					// packages we know are virtualized, but that info isn't piped this far.)
+					AutomationScripts.Oplog.PackagingFileFlags.Compute(
+						Entry.Key,
+						Compressed,
+						RehydrateAssets,
+						CryptoSettings,
+						bForceFullEncryption,
+						FileExtensionsToSkipCompression,
+						FileExtensionsToSkipEncryption,
+						out bool bCompress, out bool bEncrypt, out bool bRehydrate);
+
+					if (bCompress)
 					{
 						Line += " -compress";
 					}
-
-					// todo: Ideally we would know if the package is virtualized and only opt to rehydrate those packages, but we'd need to be able
-					// to pipe that info this far.
-					if(RehydrateAssets && (Extension.Contains(".uasset") || Extension.Contains(".umap")))
+					if (bRehydrate)
 					{
 						Line += " -rehydrate";
 					}
-
-					bool bSkipEncryption = FileExtensionsToSkipEncryption != null && FileExtensionsToSkipEncryption.Contains(Path.GetExtension(Entry.Key));
-					if (CryptoSettings != null && !bSkipEncryption)
+					if (bEncrypt)
 					{
-						bool bEncryptFile = bForceFullEncryption || CryptoSettings.bEnablePakFullAssetEncryption;
-						bEncryptFile = bEncryptFile || (CryptoSettings.bEnablePakUAssetEncryption && Extension.Contains(".uasset"));
-						bEncryptFile = bEncryptFile || (CryptoSettings.bEnablePakIniEncryption && Extension.Contains(".ini"));
-
-						if (bEncryptFile)
-						{
-							Line += " -encrypt";
-						}
+						Line += " -encrypt";
 					}
 
 					Writer.WriteLine(Line);

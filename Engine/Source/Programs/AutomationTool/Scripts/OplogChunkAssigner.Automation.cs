@@ -182,6 +182,23 @@ namespace AutomationScripts.Oplog
 
 			string normalizedCookDir = cookDir.Replace('/', '\\').TrimEnd('\\');
 
+			// ---- Stamp per-file packaging flags (compress / encrypt / rehydrate) ----
+			{
+				EncryptionAndSigning.CryptoSettings cryptoSettings =
+					EncryptionAndSigning.ParseCryptoSettings(ProjectFile.Directory, TargetPlatform, Log.Logger);
+
+				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bCompressed", out bool bCompressed);
+				gameIni.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bRehydrateAssets", out bool bRehydrateAssets);
+
+				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "FileExtensionsToSkipCompressionInPak", out List<string>? skipCompressionList);
+				HashSet<string>? skipCompression = skipCompressionList != null ? new HashSet<string>(skipCompressionList) : null;
+
+				gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "FileExtensionsToSkipEncryptionInPak", out List<string>? skipEncryptionList);
+				HashSet<string>? skipEncryption = skipEncryptionList != null ? new HashSet<string>(skipEncryptionList) : null;
+
+				assignments.ApplyPackagingFlags(bCompressed, bRehydrateAssets, cryptoSettings, skipCompression, skipEncryption);
+			}
+
 			// ---- Write chunk_assignments.json (debug-only; oplog op is authoritative) ----
 			var jsonWriter = new ChunkAssignmentJsonWriter();
 			jsonWriter.Write(assignments, outputDir);

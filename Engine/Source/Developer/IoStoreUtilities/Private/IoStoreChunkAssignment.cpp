@@ -177,6 +177,10 @@ IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& Assign
 			File.FilePath		= FString(FileObj["path"].AsString());
 			File.Size			= FileObj["size"].AsUInt64(0);
 
+			File.bCompress		= !FileObj["uncompressed"].AsBool(false);
+			File.bEncrypt		= FileObj["encrypt"].AsBool(false);
+			File.bRehydrate		= FileObj["rehydrate"].AsBool(false);
+
 			ParseBulkDataMap(FileObj["bulk_data_map"], File.BulkDataMap);
 			ParseBulkDataSegments(FileObj["bulk_data_segments"], File.BulkDataSegments);
 		}

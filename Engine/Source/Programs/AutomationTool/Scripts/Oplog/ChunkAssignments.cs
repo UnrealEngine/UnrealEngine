@@ -4,6 +4,8 @@ using EpicGames.Core;
 using EpicGames.Serialization;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using UnrealBuildTool;
 
 namespace AutomationScripts.Oplog
 {
@@ -44,6 +46,12 @@ namespace AutomationScripts.Oplog
 		public string? UfsPath { get; set; }
 
 		public Int64 Size { get; set; }
+
+		public bool Compress { get; set; } = true;
+
+		public bool Encrypt { get; set; } = false;
+
+		public bool Rehydrate { get; set; } = false;
 
 		public List<BulkDataMapEntry> BulkDataMap { get; init; } = new List<BulkDataMapEntry>();
 
@@ -107,6 +115,9 @@ namespace AutomationScripts.Oplog
 					FilePath = path,
 					UfsPath = ufs,
 					Size = size,
+					Compress = !fileObj.Find("uncompressed").AsBool(false),
+					Encrypt = fileObj.Find("encrypt").AsBool(false),
+					Rehydrate = fileObj.Find("rehydrate").AsBool(false),
 				};
 
 				CbField bulkMap = fileObj.Find("bulk_data_map");
@@ -216,6 +227,19 @@ namespace AutomationScripts.Oplog
 				w.WriteInteger("size", file.Size);
 			}
 
+			if (!file.Compress)
+			{
+				w.WriteBool("uncompressed", true);
+			}
+			if (file.Encrypt)
+			{
+				w.WriteBool("encrypt", true);
+			}
+			if (file.Rehydrate)
+			{
+				w.WriteBool("rehydrate", true);
+			}
+
 			if (file.BulkDataMap.Count > 0)
 			{
 				w.BeginArray("bulk_data_map", CbFieldType.Object);
@@ -291,6 +315,82 @@ namespace AutomationScripts.Oplog
 	public class ChunkAssignments
 	{
 		public List<ContainerChunk> ContainerChunks { get; init; } = new List<ContainerChunk>();
+
+		/// <summary>
+		/// Stamps every <see cref="ContainerChunkFile"/> with its per-file
+		/// <see cref="ContainerChunkFile.Compress"/> / <see cref="ContainerChunkFile.Encrypt"/> /
+		/// <see cref="ContainerChunkFile.Rehydrate"/> flags using the same global-packaging-setting
+		/// rules
+		/// </summary>
+		public void ApplyPackagingFlags(
+			bool compressed,
+			bool rehydrateAssets,
+			EncryptionAndSigning.CryptoSettings? cryptoSettings,
+			HashSet<string>? fileExtensionsToSkipCompression,
+			HashSet<string>? fileExtensionsToSkipEncryption)
+		{
+			foreach (ContainerChunk container in ContainerChunks)
+			{
+				bool forceFullEncryption = !string.IsNullOrEmpty(container.EncryptionKeyGuid);
+				foreach (ContainerChunkFile file in container.Files)
+				{
+					string pathForExtension = !string.IsNullOrEmpty(file.UfsPath) ? file.UfsPath! : (file.FilePath ?? string.Empty);
+					PackagingFileFlags.Compute(
+						pathForExtension,
+						compressed,
+						rehydrateAssets,
+						cryptoSettings,
+						forceFullEncryption,
+						fileExtensionsToSkipCompression,
+						fileExtensionsToSkipEncryption,
+						out bool compress, out bool encrypt, out bool rehydrate);
+					file.Compress = compress;
+					file.Encrypt = encrypt;
+					file.Rehydrate = rehydrate;
+				}
+			}
+		}
 	};
+
+	public static class PackagingFileFlags
+	{
+		public static void Compute(
+			string path,
+			bool compressed,
+			bool rehydrateAssets,
+			EncryptionAndSigning.CryptoSettings? cryptoSettings,
+			bool forceFullEncryption,
+			HashSet<string>? fileExtensionsToSkipCompression,
+			HashSet<string>? fileExtensionsToSkipEncryption,
+			out bool compress,
+			out bool encrypt,
+			out bool rehydrate)
+		{
+			string extension = Path.GetExtension(path ?? string.Empty);
+
+			// Compression: on unless globally disabled, explicitly skipped by extension, or one of
+			// the hardcoded already-compressed/streamed formats.
+			bool skipCompression = fileExtensionsToSkipCompression != null && fileExtensionsToSkipCompression.Contains(extension);
+			compress = compressed && !skipCompression
+				&& !extension.Contains(".mp4")
+				&& !extension.Contains("ushaderbytecode")
+				&& !extension.Contains("upipelinecache");
+
+			// Rehydrate virtualized package payloads (uasset/umap) when requested.
+			rehydrate = rehydrateAssets && (extension.Contains(".uasset") || extension.Contains(".umap"));
+
+			// Encryption: forced when the container/pak carries an encryption key, otherwise driven
+			// by the crypto settings flags. Skipped entirely for extensions on the skip list.
+			encrypt = false;
+			bool skipEncryption = fileExtensionsToSkipEncryption != null && fileExtensionsToSkipEncryption.Contains(extension);
+			if (cryptoSettings != null && !skipEncryption)
+			{
+				bool encryptFile = forceFullEncryption || cryptoSettings.bEnablePakFullAssetEncryption;
+				encryptFile = encryptFile || (cryptoSettings.bEnablePakUAssetEncryption && extension.Contains(".uasset"));
+				encryptFile = encryptFile || (cryptoSettings.bEnablePakIniEncryption && extension.Contains(".ini"));
+				encrypt = encryptFile;
+			}
+		}
+	}
 #nullable disable
 }

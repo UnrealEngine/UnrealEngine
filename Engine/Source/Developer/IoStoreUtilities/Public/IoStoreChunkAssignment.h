@@ -34,6 +34,9 @@ struct FContainerChunkFile
 	FString						FilePath;
 	FString						UfsPath;
 	uint64						Size = 0;
+	bool						bCompress = true;
+	bool						bEncrypt = false;
+	bool						bRehydrate = false;
 	TArray<FBulkDataMapEntry>	BulkDataMap;
 	TArray<FBulkDataSegment>	BulkDataSegments;
 };
