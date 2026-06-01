@@ -13,6 +13,7 @@ class FIoStoreOnDemandDebugModule final : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing 'IoStoreOnDemandDebug'");
 		HudPanel = MakeUnique<FIoStoreOnDemandHudPanel>();
 	}
 

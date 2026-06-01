@@ -123,8 +123,11 @@ void FIoStoreOnDemandModule::StartupModule()
 #if !UE_BUILD_SHIPPING && !IS_PROGRAM
 	FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 	{
+		UE_LOGF(LogIoStoreOnDemand, Log, "Loading 'IoStoreOnDemandDebug'");
 		FModuleManager::Get().LoadModuleChecked(TEXT("IoStoreOnDemandDebug"));
 	});
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Registered 'IoStoreOnDemandDebug' for loading");
 #endif
 }
 
