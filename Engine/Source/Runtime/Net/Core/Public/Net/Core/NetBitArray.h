@@ -243,6 +243,13 @@ public:
 	 */
 	uint32 GetSetBitIndices(uint32 StartIndex, uint32 Count, uint32* OutIndices, uint32 OutIndicesCapacity) const;
 
+	/**
+	 * Same as GetSetBitIndices but each word of this array is combined with the corresponding word of Other via WordOp before extracting bit indices.
+	 * WordOp signature: StorageWordType(StorageWordType ThisWord, StorageWordType OtherWord).
+	 * @see FNetBitArrayHelper::AndOp, FNetBitArrayHelper::AndNotOp, FNetBitArrayHelper::OrOp, FNetBitArrayHelper::XorOp
+	 */
+	template<typename WordOpFunctor> uint32 GetSetBitIndices(const FNetBitArray& Other, WordOpFunctor&& WordOp, uint32 StartIndex, uint32 Count, uint32* OutIndices, uint32 OutIndicesCapacity) const;
+
 	/** Counts the number of set bits in this array in the provided range. */
 	uint32 CountSetBits(uint32 StartIndex = 0, uint32 Count = ~0U) const;
 
@@ -478,6 +485,13 @@ public:
 	 * @returns Number of indices OutIndices was populated with.
 	 */
 	uint32 GetSetBitIndices(uint32 StartIndex, uint32 Count, uint32* OutIndices, uint32 OutIndicesCapacity) const;
+
+	/**
+	 * Same as GetSetBitIndices but each word of this array is combined with the corresponding word of Other via WordOp before extracting bit indices.
+	 * WordOp signature: StorageWordType(StorageWordType ThisWord, StorageWordType OtherWord).
+	 * @see FNetBitArrayHelper::AndOp, FNetBitArrayHelper::AndNotOp, FNetBitArrayHelper::OrOp, FNetBitArrayHelper::XorOp
+	 */
+	template<typename WordOpFunctor> uint32 GetSetBitIndices(const FNetBitArrayView& Other, WordOpFunctor&& WordOp, uint32 StartIndex, uint32 Count, uint32* OutIndices, uint32 OutIndicesCapacity) const;
 
 	/** Counts the number of set bits in this array in the provided range. */
 	uint32 CountSetBits(uint32 StartIndex = 0, uint32 Count = ~0U) const;
@@ -845,7 +859,33 @@ private:
 	}
 
 	NETCORE_API static uint32 GetSetBitIndices(const StorageWordType* Storage, const uint32 BitCount, const uint32 StartIndex, const uint32 Count, uint32* const OutIndices, const uint32 OutIndicesCapacity);
-	
+
+	template<typename WordOpFunctor> static uint32 GetSetBitIndices(const StorageWordType* StorageA, const StorageWordType* StorageB, WordOpFunctor&& WordOp, const uint32 BitCount, const uint32 StartIndex, const uint32 Count, uint32* const OutIndices, const uint32 OutIndicesCapacity)
+	{
+		if ((!ensure(OutIndicesCapacity > 0)) | (StartIndex >= BitCount) | (Count == 0))
+		{
+			return 0U;
+		}
+
+		const uint32 EndIndex = static_cast<uint32>(FPlatformMath::Min(uint64(StartIndex) + Count - 1U, uint64(BitCount) - 1U));
+
+		uint32 StoredIndexCount = 0;
+		for (uint32 WordIt = StartIndex/WordBitCount, Index = StartIndex & ~(WordBitCount - 1U); (Index <= EndIndex) & (StoredIndexCount < OutIndicesCapacity); Index += WordBitCount, ++WordIt)
+		{
+			StorageWordType CurrentWord = WordOp(StorageA[WordIt], StorageB[WordIt]);
+			while ((CurrentWord != 0) & (StoredIndexCount < OutIndicesCapacity))
+			{
+				const uint32 OutIndex = Index + FPlatformMath::CountTrailingZeros(CurrentWord);
+				CurrentWord &= CurrentWord - 1;
+
+				OutIndices[StoredIndexCount] = OutIndex;
+				StoredIndexCount += (OutIndex >= StartIndex) & (OutIndex <= EndIndex);
+			}
+		}
+
+		return StoredIndexCount;
+	}
+
 	NETCORE_API static uint32 CountSetBits(const StorageWordType* Storage, const uint32 BitCount, const uint32 StartIndex, const uint32 Count);
 
 	template<typename WordOpFunctor> static void Set(StorageWordType* Storage, const StorageWordType* FirstSource, const StorageWordType* SecondSource, const uint32 WordCount, WordOpFunctor&& WordOp)
@@ -1284,6 +1324,12 @@ inline uint32 FNetBitArray::GetSetBitIndices(uint32 StartIndex, uint32 Count, ui
 	return FNetBitArrayHelper::GetSetBitIndices(Storage.GetData(), BitCount, StartIndex, Count, OutIndices, OutIndicesCapacity);
 }
 
+template<typename WordOpFunctor> inline uint32 FNetBitArray::GetSetBitIndices(const FNetBitArray& Other, WordOpFunctor&& WordOp, uint32 StartIndex, uint32 Count, uint32* OutIndices, uint32 OutIndicesCapacity) const
+{
+	UE_NETBITARRAY_CHECK(BitCount == Other.BitCount);
+	return FNetBitArrayHelper::GetSetBitIndices(Storage.GetData(), Other.Storage.GetData(), WordOp, BitCount, StartIndex, Count, OutIndices, OutIndicesCapacity);
+}
+
 inline uint32 FNetBitArray::CountSetBits(uint32 StartIndex, uint32 Count) const
 {
 	return FNetBitArrayHelper::CountSetBits(Storage.GetData(), BitCount, StartIndex, Count);
@@ -1576,6 +1622,12 @@ uint32 FNetBitArrayView::GetNumBits() const
 inline uint32 FNetBitArrayView::GetSetBitIndices(uint32 StartIndex, uint32 Count, uint32* OutIndices, uint32 OutIndicesCapacity) const
 {
 	return FNetBitArrayHelper::GetSetBitIndices(Storage, BitCount, StartIndex, Count, OutIndices, OutIndicesCapacity);
+}
+
+template<typename WordOpFunctor> inline uint32 FNetBitArrayView::GetSetBitIndices(const FNetBitArrayView& Other, WordOpFunctor&& WordOp, uint32 StartIndex, uint32 Count, uint32* OutIndices, uint32 OutIndicesCapacity) const
+{
+	UE_NETBITARRAY_CHECK(BitCount == Other.BitCount);
+	return FNetBitArrayHelper::GetSetBitIndices(Storage, Other.Storage, WordOp, BitCount, StartIndex, Count, OutIndices, OutIndicesCapacity);
 }
 
 inline uint32 FNetBitArrayView::CountSetBits(uint32 StartIndex, uint32 Count) const

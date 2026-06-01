@@ -1228,6 +1228,100 @@ UE_NET_TEST(FNetBitArrayView, TestGetSetBitIndices)
 	}
 }
 
+UE_NET_TEST(FNetBitArrayView, TestGetSetBitIndicesWithWordOp)
+{
+	constexpr uint32 OOBValue = ~0U;
+
+	// AndNotOp leaves zero bits when the mask covers every source bit.
+	{
+		uint32 SourceBuffer = 0x40000001;
+		uint32 MaskBuffer   = 0x40000001;
+		FNetBitArrayView Source(&SourceBuffer, 32);
+		FNetBitArrayView Mask(&MaskBuffer, 32);
+
+		uint32 Indices[2] = { OOBValue, OOBValue };
+		const uint32 IndexCount = Source.GetSetBitIndices(Mask, FNetBitArrayBase::AndNotOp, 0U, ~0U, Indices, 2);
+		UE_NET_ASSERT_EQ(IndexCount, 0U);
+		UE_NET_ASSERT_EQ(Indices[0], OOBValue);
+	}
+
+	// Partial mask within a single word; AndNotOp clears bit 0, leaves bit 30.
+	{
+		uint32 SourceBuffer = 0x40000001;
+		uint32 MaskBuffer   = 0x00000001;
+		FNetBitArrayView Source(&SourceBuffer, 32);
+		FNetBitArrayView Mask(&MaskBuffer, 32);
+
+		uint32 Indices[3] = { OOBValue, OOBValue, OOBValue };
+		const uint32 IndexCount = Source.GetSetBitIndices(Mask, FNetBitArrayBase::AndNotOp, 0U, ~0U, Indices, 3);
+		UE_NET_ASSERT_EQ(IndexCount, 1U);
+		UE_NET_ASSERT_EQ(Indices[0], 30U);
+		UE_NET_ASSERT_EQ(Indices[1], OOBValue);
+	}
+
+	// Many words with arbitrary bits set; mask a subset and verify cross-word combine + StartIndex + capacity.
+	{
+		const uint32 SourceIndicesToSet[] = { 1, 31, 32, 34, 35, 36, 37, 64, 65, 66, 162 };
+		const uint32 MaskIndicesToSet[]   = { 1, 32, 35, 65, 162 };
+		const uint32 ExpectedAfterAndNot[] = { 31, 34, 36, 37, 64, 66 };
+
+		uint32 SourceBuffer[32] = {};
+		uint32 MaskBuffer[32]   = {};
+		const uint32 BitCount = SourceIndicesToSet[UE_ARRAY_COUNT(SourceIndicesToSet) - 1U] + 1U;
+		FNetBitArrayView Source(&SourceBuffer[0], BitCount);
+		FNetBitArrayView Mask(&MaskBuffer[0], BitCount);
+
+		for (uint32 It = 0; It < UE_ARRAY_COUNT(SourceIndicesToSet); ++It)
+		{
+			Source.SetBit(SourceIndicesToSet[It]);
+		}
+		for (uint32 It = 0; It < UE_ARRAY_COUNT(MaskIndicesToSet); ++It)
+		{
+			Mask.SetBit(MaskIndicesToSet[It]);
+		}
+
+		// Full range, AndNotOp returns the difference.
+		{
+			uint32 Indices[UE_ARRAY_COUNT(ExpectedAfterAndNot) + 2];
+			for (uint32 It = 0; It < UE_ARRAY_COUNT(Indices); ++It)
+			{
+				Indices[It] = OOBValue;
+			}
+
+			const uint32 IndexCount = Source.GetSetBitIndices(Mask, FNetBitArrayBase::AndNotOp, 0U, ~0U, Indices, UE_ARRAY_COUNT(ExpectedAfterAndNot) + 1U);
+			UE_NET_ASSERT_EQ(IndexCount, (uint32)UE_ARRAY_COUNT(ExpectedAfterAndNot));
+			UE_NET_ASSERT_EQ(0, FMemory::Memcmp(ExpectedAfterAndNot, Indices, sizeof(ExpectedAfterAndNot)));
+			UE_NET_ASSERT_EQ(Indices[UE_ARRAY_COUNT(ExpectedAfterAndNot) + 1], OOBValue);
+		}
+
+		// StartIndex past the first survivor; OutCapacity caps results.
+		{
+			uint32 Indices[4] = { OOBValue, OOBValue, OOBValue, OOBValue };
+			const uint32 IndexCount = Source.GetSetBitIndices(Mask, FNetBitArrayBase::AndNotOp, 32U, ~0U, Indices, 3);
+			UE_NET_ASSERT_EQ(IndexCount, 3U);
+			UE_NET_ASSERT_EQ(Indices[0], 34U);
+			UE_NET_ASSERT_EQ(Indices[1], 36U);
+			UE_NET_ASSERT_EQ(Indices[2], 37U);
+			UE_NET_ASSERT_EQ(Indices[3], OOBValue);
+		}
+
+		// AndOp returns the intersection.
+		{
+			const uint32 ExpectedAfterAnd[] = { 1, 32, 35, 65, 162 };
+			uint32 Indices[UE_ARRAY_COUNT(ExpectedAfterAnd) + 1];
+			for (uint32 It = 0; It < UE_ARRAY_COUNT(Indices); ++It)
+			{
+				Indices[It] = OOBValue;
+			}
+
+			const uint32 IndexCount = Source.GetSetBitIndices(Mask, FNetBitArrayBase::AndOp, 0U, ~0U, Indices, UE_ARRAY_COUNT(ExpectedAfterAnd));
+			UE_NET_ASSERT_EQ(IndexCount, (uint32)UE_ARRAY_COUNT(ExpectedAfterAnd));
+			UE_NET_ASSERT_EQ(0, FMemory::Memcmp(ExpectedAfterAnd, Indices, sizeof(ExpectedAfterAnd)));
+			UE_NET_ASSERT_EQ(Indices[UE_ARRAY_COUNT(ExpectedAfterAnd)], OOBValue);
+		}
+	}
+}
+
 UE_NET_TEST(FNetBitArrayView, TestCountSetBits)
 {	
 	constexpr uint32 OOBValue = ~0U;
