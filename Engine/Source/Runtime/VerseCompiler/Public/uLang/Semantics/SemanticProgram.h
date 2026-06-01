@@ -339,6 +339,10 @@ public:
     UE_API const CClass* GetTaskClass() const;
     UE_API const CTypeBase* InstantiateTaskType(const CTypeBase* TypeArgument);
 
+    // Awaitable class
+    UE_API const CFunction* GetAwaitableFunction() const;
+    UE_API const CInterface* GetAwaitableInterface() const;
+
     // Leaderboard class
     UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
 
@@ -456,6 +460,8 @@ public:
     TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this, "/Verse.org/Verse/message" };
 
     TCachedIntrinsicDefinition<CFunction> _taskFunction{ *this, "/Verse.org/Concurrency/task" };
+
+    TCachedIntrinsicDefinition<CFunction> _awaitableFunction{ *this, "/Verse.org/Concurrency/awaitable" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
