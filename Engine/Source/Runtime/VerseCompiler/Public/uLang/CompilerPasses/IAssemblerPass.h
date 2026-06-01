@@ -18,7 +18,7 @@ enum class ELinkerResult
 inline bool operator! (ELinkerResult E) { return !(int32_t)E; }
 
 
-class IAssemblerPass : public TModularFeature<IAssemblerPass>
+class AUTORTFM_DISABLE IAssemblerPass : public TModularFeature<IAssemblerPass>
 {
     ULANG_FEATURE_ID_DECL(IAssemblerPass);
 

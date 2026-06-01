@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Text/UTF8String.h"
@@ -17,7 +18,7 @@ class CSourceProject;
 /**
  * Abstraction of a source file
  **/
-class ISourceSnippet : public CSharedMix
+class AUTORTFM_OVERRIDE_MAY_DISABLE ISourceSnippet : public CSharedMix
 {
 public:
 

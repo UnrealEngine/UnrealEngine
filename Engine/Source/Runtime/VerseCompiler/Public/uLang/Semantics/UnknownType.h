@@ -43,7 +43,7 @@ public:
 /**
  * Error expression - "~er~" produced when an expression couldn't be analyzed due to an error.
  **/
-class CExprError : public CExpressionBase
+class AUTORTFM_DISABLE CExprError : public CExpressionBase
 {
 public:
     UE_API CExprError(TUPtr<CUnknownType>&& ExprType = nullptr, bool bCanFail = false);
@@ -68,7 +68,7 @@ private:
 /**
  * Placeholder expression - "~ph~" produced by placeholder nodes in the Vst.
  **/
-class CExprPlaceholder : public CExpressionBase
+class AUTORTFM_DISABLE CExprPlaceholder : public CExpressionBase
 {
 public:
     UE_API CExprPlaceholder(TUPtr<CUnknownType>&& ExprType = nullptr);

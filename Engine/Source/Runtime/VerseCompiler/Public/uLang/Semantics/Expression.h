@@ -226,7 +226,7 @@ inline const char* InvokeTimeAsCString(EInvokeTime InvokeTime)
  * Abstract base for applying some operation / iterating through AST structures.
  * @see CAstNode::VisitChildren()
  **/
-struct SAstVisitor
+struct AUTORTFM_DISABLE SAstVisitor
 {
     /** Called when visiting an AST node **/
     virtual void VisitImmediate(const char* FieldName, CUTF8StringView Value) {}
