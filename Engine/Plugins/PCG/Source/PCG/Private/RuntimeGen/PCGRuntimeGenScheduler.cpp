@@ -34,6 +34,10 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
+#include "WorldPartition/DataLayer/DataLayerAsset.h"
+#include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/WorldDataLayers.h"
 
 #if WITH_EDITOR
 #include "Editor/IPCGEditorModule.h"
@@ -529,6 +533,51 @@ bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
 	return true;
 }
 
+const FPCGRuntimeGenScheduler::FResolvedTargetDataLayers& FPCGRuntimeGenScheduler::GetOrResolveTargetDataLayers(const UPCGSchedulingPolicyBase* InPolicy)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::GetOrResolveTargetDataLayers);
+
+	if (const FResolvedTargetDataLayers* Found = ResolvedTargetDataLayers.Find(InPolicy))
+	{
+		return *Found;
+	}
+
+	FResolvedTargetDataLayers& Resolved = ResolvedTargetDataLayers.Add(InPolicy);
+
+	const TArray<TSoftObjectPtr<UDataLayerAsset>>& DataLayerAssets = InPolicy->GetWorldPartitionTargetDataLayers();
+	if (!DataLayerAssets.IsEmpty())
+	{
+		const UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(Context.World);
+		Resolved.InstanceNames.Reserve(DataLayerAssets.Num());
+
+		for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAssetPtr : DataLayerAssets)
+		{
+			// Empty entries are not dependencies and don't gate generation.
+			if (DataLayerAssetPtr.IsNull())
+			{
+				continue;
+			}
+
+			// The asset is loaded by the world's data layer system when the Data Layer comes online, and the instance only exists once the Data Layer is registered.
+			const UDataLayerAsset* DataLayerAsset = DataLayerAssetPtr.Get();
+			const UDataLayerInstance* DataLayerInstance = (DataLayerAsset && DataLayerManager) ? DataLayerManager->GetDataLayerInstanceFromAsset(DataLayerAsset) : nullptr;
+
+			if (DataLayerInstance)
+			{
+				Resolved.InstanceNames.Add(DataLayerInstance->GetFName());
+			}
+			else
+			{
+				// Declared but not present yet (asset not loaded, or instance not registered/injected). Hold back generation until it resolves.
+				// Re-resolved when the data layer state epoch changes.
+				Resolved.bAllResolved = false;
+			}
+		}
+	}
+
+	return Resolved;
+}
+
 void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 	const FTickQueueSourcesForGenerationInputs& Inputs,
 	TMap<FGridGenerationKey, double>& OutSourcesToGenerate)
@@ -536,6 +585,20 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration);
 
 	check(Inputs.PCGWorldActor && Inputs.GenSources);
+
+	// Data layer state changes invalidate cached streaming-complete results and resolved data layer instance names.
+	if (const AWorldDataLayers* WorldDataLayers = Context.World ? Context.World->GetWorldDataLayers() : nullptr)
+	{
+		const int32 CurrentDataLayersStateEpoch = WorldDataLayers->GetDataLayersStateEpoch();
+		if (CurrentDataLayersStateEpoch != LastDataLayersStateEpoch)
+		{
+			UE_LOGF(LogPCG, Verbose, "Runtime gen scheduler invalidating streaming/data-layer caches: data layer state epoch changed %d -> %d.", LastDataLayersStateEpoch, CurrentDataLayersStateEpoch);
+
+			LastDataLayersStateEpoch = CurrentDataLayersStateEpoch;
+			CachedStreamingQueryResults.Empty(CachedStreamingQueryResults.Num());
+			ResolvedTargetDataLayers.Empty(ResolvedTargetDataLayers.Num());
+		}
+	}
 
 	// TODO: Thought - it would be possible to maintain a global maximum generation distance across all execution sources
 	// perhaps in the actor&comp mapping system, and then do a spatial query to get the execution sources here.
@@ -580,9 +643,16 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		bCheckStreaming = true;
 	}
 
-	auto IsWorldStreamingComplete = [WorldPartitionSubsystem=WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize, const TSet<FName>& InTargetGrids, uint64 InTargetGridsHash)
+	auto IsWorldStreamingComplete = [WorldPartitionSubsystem=WorldPartitionSubsystem, &StreamingQuerySources, &CachedStreamingQueryResults=CachedStreamingQueryResults](const FVector& InLocation, float InGridSize, const TSet<FName>& InTargetGrids, uint64 InTargetGridsHash, const TArray<FName>& InDataLayerNames, uint64 InDataLayersHash, bool bInAllDataLayersResolved)
 	{
-		FStreamingCompleteQueryKey Key{ InLocation, InGridSize, InTargetGridsHash };
+		// A declared Data Layer dependency isn't present yet (its instance/cells don't exist).
+		// The streaming query can't represent a dependency it has no instance name for, so hold back generation until every declared Data Layer resolves.
+		if (!bInAllDataLayersResolved)
+		{
+			return false;
+		}
+
+		FStreamingCompleteQueryKey Key{ InLocation, InGridSize, InTargetGridsHash, InDataLayersHash };
 
 		if (bool* FoundResult = CachedStreamingQueryResults.Find(Key))
 		{
@@ -596,6 +666,9 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		StreamingQuerySources[0].Radius = InGridSize / 2.0f;
 		StreamingQuerySources[0].Location = InLocation;
 		StreamingQuerySources[0].TargetGrids = InTargetGrids;
+
+		// With DataLayers populated and bDataLayersOnly false, the query gates on both non-data-layer cells and the listed data layers' cells.
+		StreamingQuerySources[0].DataLayers = InDataLayerNames;
 
 		const bool bIsLoaded = WorldPartitionSubsystem->IsStreamingCompleted(EWorldPartitionRuntimeCellState::Activated, StreamingQuerySources, /*bExactState*/ false);
 
@@ -646,6 +719,12 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 			// Policy's target grid set is used by every streaming query below; its cached hash keys the cache.
 			const TSet<FName>& PolicyTargetGrids = Policy->GetWorldPartitionTargetGrids();
 			const uint64 PolicyTargetGridsHash = Policy->GetWorldPartitionTargetGridsHash();
+
+			// Policy's data layer dependencies, resolved to runtime instance names.
+			const FResolvedTargetDataLayers& PolicyDataLayers = GetOrResolveTargetDataLayers(Policy);
+			const TArray<FName>& PolicyDataLayerNames = PolicyDataLayers.InstanceNames;
+			const bool bPolicyDataLayersResolved = PolicyDataLayers.bAllResolved;
+			const uint64 PolicyDataLayersHash = Policy->GetWorldPartitionTargetDataLayersHash();
 
 			bool bHasUnbounded = false;
 			PCGHiGenGrid::FSizeArray GridSizes;
@@ -775,7 +854,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 						const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
 						const FVector StreamingSize = OriginalSourceBounds.GetSize();
 
-						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash))
+						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved))
 						{
 							UE_LOGF(LogPCG, VeryVerbose, "Partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 							continue;
@@ -855,7 +934,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 									if (WorldStreamingQueryGridSizes[GridIndex] == GridSize)
 									{
-										bStreamingComplete = IsWorldStreamingComplete(Center, GridSize, PolicyTargetGrids, PolicyTargetGridsHash);
+										bStreamingComplete = IsWorldStreamingComplete(Center, GridSize, PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved);
 
 										if (!bStreamingComplete)
 										{
@@ -869,7 +948,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 										const uint32 ParentGridSize = WorldStreamingQueryGridSizes[GridIndex];
 										const FVector ParentCenter = UPCGActorHelpers::GetCellCenter(Center, ParentGridSize, Key.GetGridDescriptor().Is2DGrid());
 
-										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize, PolicyTargetGrids, PolicyTargetGridsHash);
+										bStreamingComplete = IsWorldStreamingComplete(ParentCenter, ParentGridSize, PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved);
 
 										if (!bStreamingComplete)
 										{
@@ -953,10 +1032,15 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				const TSet<FName>& PolicyTargetGrids = Policy->GetWorldPartitionTargetGrids();
 				const uint64 PolicyTargetGridsHash = Policy->GetWorldPartitionTargetGridsHash();
 
+				const FResolvedTargetDataLayers& PolicyDataLayers = GetOrResolveTargetDataLayers(Policy);
+				const TArray<FName>& PolicyDataLayerNames = PolicyDataLayers.InstanceNames;
+				const bool bPolicyDataLayersResolved = PolicyDataLayers.bAllResolved;
+				const uint64 PolicyDataLayersHash = Policy->GetWorldPartitionTargetDataLayersHash();
+
 				const FVector StreamingLocation = OriginalSourceBounds.GetCenter();
 				const FVector StreamingSize = OriginalSourceBounds.GetSize();
 
-				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash))
+				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y), PolicyTargetGrids, PolicyTargetGridsHash, PolicyDataLayerNames, PolicyDataLayersHash, bPolicyDataLayersResolved))
 				{
 					UE_LOGF(LogPCG, VeryVerbose, "Non-partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 					continue;

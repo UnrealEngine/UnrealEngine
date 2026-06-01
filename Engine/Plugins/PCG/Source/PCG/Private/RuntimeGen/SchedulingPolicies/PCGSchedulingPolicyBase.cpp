@@ -14,6 +14,7 @@ void UPCGSchedulingPolicyBase::PostLoad()
 {
 	Super::PostLoad();
 	UpdateWorldPartitionTargetGridsHash();
+	UpdateWorldPartitionTargetDataLayersHash();
 }
 
 #if WITH_EDITOR
@@ -21,9 +22,15 @@ void UPCGSchedulingPolicyBase::PostEditChangeProperty(FPropertyChangedEvent& Pro
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGSchedulingPolicyBase, WorldPartitionTargetGrids))
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGSchedulingPolicyBase, WorldPartitionTargetGrids))
 	{
 		UpdateWorldPartitionTargetGridsHash();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGSchedulingPolicyBase, WorldPartitionTargetDataLayers))
+	{
+		UpdateWorldPartitionTargetDataLayersHash();
 	}
 }
 #endif
@@ -47,6 +54,37 @@ void UPCGSchedulingPolicyBase::UpdateWorldPartitionTargetGridsHash()
 	Packed.Sort();
 
 	WorldPartitionTargetGridsHash = FXxHash64::HashBuffer(Packed.GetData(), Packed.Num() * sizeof(uint64)).Hash;
+}
+
+void UPCGSchedulingPolicyBase::UpdateWorldPartitionTargetDataLayersHash()
+{
+	if (WorldPartitionTargetDataLayers.IsEmpty())
+	{
+		WorldPartitionTargetDataLayersHash = 0;
+		return;
+	}
+
+	TArray<uint64, TInlineAllocator<8>> Packed;
+	Packed.Reserve(WorldPartitionTargetDataLayers.Num());
+
+	for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : WorldPartitionTargetDataLayers)
+	{
+		if (!DataLayerAsset.IsNull())
+		{
+			// Hash the design-time asset identity (soft object paths), not the runtime instance names which are resolved per-world by the scheduler.
+			Packed.Add(FName(DataLayerAsset.ToString()).ToUnstableInt());
+		}
+	}
+
+	Packed.Sort();
+
+	WorldPartitionTargetDataLayersHash = FXxHash64::HashBuffer(Packed.GetData(), Packed.Num() * sizeof(uint64)).Hash;
+}
+
+void UPCGSchedulingPolicyBase::SetWorldPartitionTargetDataLayers(const TArray<TSoftObjectPtr<UDataLayerAsset>>& InWorldPartitionTargetDataLayers)
+{
+	WorldPartitionTargetDataLayers = InWorldPartitionTargetDataLayers;
+	UpdateWorldPartitionTargetDataLayersHash();
 }
 
 bool UPCGSchedulingPolicyBase::IsEquivalent(const UPCGSchedulingPolicyBase* OtherSchedulingPolicy) const
@@ -88,6 +126,20 @@ bool UPCGSchedulingPolicyBase::IsEquivalent(const UPCGSchedulingPolicyBase* Othe
 	for (const FName& GridName : WorldPartitionTargetGrids)
 	{
 		if (!OtherSchedulingPolicy->WorldPartitionTargetGrids.Contains(GridName))
+		{
+			return false;
+		}
+	}
+
+	// Order-independent compare for WorldPartitionTargetDataLayers (treated as a set).
+	if (WorldPartitionTargetDataLayers.Num() != OtherSchedulingPolicy->WorldPartitionTargetDataLayers.Num())
+	{
+		return false;
+	}
+
+	for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : WorldPartitionTargetDataLayers)
+	{
+		if (!OtherSchedulingPolicy->WorldPartitionTargetDataLayers.Contains(DataLayerAsset))
 		{
 			return false;
 		}

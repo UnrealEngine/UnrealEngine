@@ -25,6 +25,7 @@ class ULevelStreaming;
 class UPCGComponent;
 class UPCGGraphInterface;
 class UPCGRuntimeGenExecutionSource;
+class UPCGSchedulingPolicyBase;
 class UPCGSubsystem;
 class UWorld;
 class UWorldPartitionSubsystem;
@@ -245,6 +246,21 @@ private:
 	/** Update RGS context information. */
 	void RefreshContext();
 
+	/** Resolved runtime Data Layer instance names. */
+	struct FResolvedTargetDataLayers
+	{
+		/** Instance names (e.g. ExternalDataLayer_<guid>) of the resolved Data Layers. */
+		TArray<FName> InstanceNames;
+
+		/** True only if every non-null WorldPartitionTargetDataLayers entry resolved to a live instance.
+		 * When false, generation of cells that depend on world streaming is held back until the missing Data Layers are present.
+		 */
+		bool bAllResolved = true;
+	};
+
+	/** Resolve the runtime Data Layers a scheduling policy depends on. Cache is invalidated when world partition / data layer state changes. Not thread safe. */
+	const FResolvedTargetDataLayers& GetOrResolveTargetDataLayers(const UPCGSchedulingPolicyBase* InPolicy);
+
 	/** Whether the change detection is enabled which avoids scanning grids when not necessary. */
 	bool IsChangeDetectionEnabled() const;
 
@@ -331,17 +347,27 @@ private:
 		// different grid set, but with the expected cardinality (a handful of policies x a handful of grid names) 64-bit collisions are astronomically unlikely.
 		uint64 TargetGridsHash = 0;
 
+		// 64-bit hash of the policy's WorldPartitionTargetDataLayers.
+		uint64 TargetDataLayersHash = 0;
+
 		bool operator==(const FStreamingCompleteQueryKey& Other) const = default;
 
 		friend uint32 GetTypeHash(const FStreamingCompleteQueryKey& Key)
 		{
-			// Bucket-selection hash only needs to spread well; collapse the 64-bit grid hash down.
+			// Bucket-selection hash only needs to spread well; collapse the 64-bit grid/data-layer hashes down.
 			// Correctness comes from operator==, which retains the full 64 bits.
 			const uint32 GridsHash32 = uint32(Key.TargetGridsHash) ^ uint32(Key.TargetGridsHash >> 32);
-			return HashCombine(HashCombine(GetTypeHash(Key.Location), GetTypeHash(Key.GridSize)), GridsHash32);
+			const uint32 DataLayersHash32 = uint32(Key.TargetDataLayersHash) ^ uint32(Key.TargetDataLayersHash >> 32);
+			return HashCombine(HashCombine(HashCombine(GetTypeHash(Key.Location), GetTypeHash(Key.GridSize)), GridsHash32), DataLayersHash32);
 		}
 	};
 	TMap<FStreamingCompleteQueryKey, bool> CachedStreamingQueryResults;
+
+	/** Resolved runtime Data Layers per scheduling policy. Rebuilt when world partition / data layer state changes. */
+	TMap<TObjectKey<const UPCGSchedulingPolicyBase>, FResolvedTargetDataLayers> ResolvedTargetDataLayers;
+
+	/** Last observed AWorldDataLayers::GetDataLayersStateEpoch(). When it changes (a data layer activates/deactivates, an EDL injects), the streaming query cache and resolved data layers are invalidated. */
+	int32 LastDataLayersStateEpoch = INDEX_NONE;
 
 	/** We should hold back generation until the non-spatial cell is done streaming, which happens once when the level loads. */
 	bool bNonSpatialCellFinishedStreaming = false;

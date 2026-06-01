@@ -7,6 +7,7 @@
 #include "PCGSchedulingPolicyBase.generated.h"
 
 class IPCGGenSourceBase;
+class UDataLayerAsset;
 
 /** Determines grid dependencies for world streaming. */
 UENUM()
@@ -83,6 +84,15 @@ public:
 	/** 64-bit XXHash of WorldPartitionTargetGrids, cached on load/edit and used as a streaming-query cache key. */
 	uint64 GetWorldPartitionTargetGridsHash() const { return WorldPartitionTargetGridsHash; }
 
+	const TArray<TSoftObjectPtr<UDataLayerAsset>>& GetWorldPartitionTargetDataLayers() const { return WorldPartitionTargetDataLayers; }
+
+	/** Set the Data Layers this graph's runtime generation depends on. */
+	UFUNCTION(BlueprintCallable, Category = "RuntimeGeneration")
+	PCG_API void SetWorldPartitionTargetDataLayers(const TArray<TSoftObjectPtr<UDataLayerAsset>>& InWorldPartitionTargetDataLayers);
+
+	/** 64-bit XXHash of WorldPartitionTargetDataLayers asset path names, cached on load/edit and used as a streaming-query cache key. */
+	uint64 GetWorldPartitionTargetDataLayersHash() const { return WorldPartitionTargetDataLayersHash; }
+
 public:
 	/**
 	 * Hi-Gen grids with a streaming dependency will only generate if the world within the generation volume is fully streamed. Enable this
@@ -102,11 +112,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties && GridStreamingDependencyMode != EPCGGridStreamingDependencyMode::NoGrids", EditConditionHides, HideEditConditionToggle))
 	TSet<FName> WorldPartitionTargetGrids;
 
+	/** Optional Data Layers to wait on for cells in range to be active and streamed. */
+	UPROPERTY(EditAnywhere, Category = "RuntimeGeneration|Scheduling Policy Parameters", meta = (EditCondition = "bShouldDisplayProperties && GridStreamingDependencyMode != EPCGGridStreamingDependencyMode::NoGrids", EditConditionHides, HideEditConditionToggle))
+	TArray<TSoftObjectPtr<UDataLayerAsset>> WorldPartitionTargetDataLayers;
+
 private:
 	void UpdateWorldPartitionTargetGridsHash();
+	void UpdateWorldPartitionTargetDataLayersHash();
 
 	/** Cached 64-bit hash of WorldPartitionTargetGrids. */
 	uint64 WorldPartitionTargetGridsHash = 0;
+
+	/** Cached 64-bit hash of WorldPartitionTargetDataLayers asset path names. */
+	uint64 WorldPartitionTargetDataLayersHash = 0;
 
 #if WITH_EDITORONLY_DATA
 	/** Hidden property to control display of SchedulingPolicy properties. */
