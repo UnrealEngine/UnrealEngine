@@ -787,11 +787,13 @@ namespace UE::MetaHuman
 			FMessageLog(UE::MetaHuman::MessageLogName).Warning(Message);
 		}
 
-		// Eyelashes opacity mask based on the character's selected eyelash type
-		if (InMetaHumanCharacter->HeadModelSettings.Eyelashes.Type != EMetaHumanCharacterEyelashesType::None)
+		// Eyelashes opacity mask based on the character's selected eyelash type, always export a mask even if the selection is None
+		FMetaHumanCharacterEyelashesProperties EyelashesProperties = InMetaHumanCharacter->HeadModelSettings.Eyelashes;
+		if (EyelashesProperties.Type == EMetaHumanCharacterEyelashesType::None)
 		{
-			bResult &= AddSourceTextureToArchive(MapsFolder / TEXT("Eyelashes_Color"), FMetaHumanCharacterSkinMaterials::GetEyelashesMask(InMetaHumanCharacter->HeadModelSettings.Eyelashes), TEXT("Eyelashes_Color.png"));
+			EyelashesProperties.Type = EMetaHumanCharacterEyelashesType::ShortSparse;
 		}
+		bResult &= AddSourceTextureToArchive(MapsFolder / TEXT("Eyelashes_Color"), FMetaHumanCharacterSkinMaterials::GetEyelashesMask(EyelashesProperties), TEXT("Eyelashes_Color.png"));
 
 		return bResult;
 	}
@@ -896,9 +898,19 @@ namespace UE::MetaHuman
 	{
 		if (InExportParams.OutputFolderPath.IsEmpty())
 		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_OutputFolderEmpty", "Output folder not specified."));
 			return false;
 		}
+
+		if (UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(InMetaHumanCharacter) != EMetaHumanCharacterRigState::Rigged)
+		{
+			return false;
+		}
+
+		if (!InMetaHumanCharacter->HasHighResolutionTextures())
+		{
+			return false;
+		}
+
 		const FString AbsPluginContentDir = FPaths::ConvertRelativePathToFull(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir());
 		const FString DCCRootPath = AbsPluginContentDir / TEXT("Optional/DCC");
 		const FString MapsFolder = TEXT("Maps");
@@ -924,7 +936,8 @@ namespace UE::MetaHuman
 			if (FPaths::FileExists(ArchivePath))
 			{
 				const FText Message = FText::Format(LOCTEXT("DCCExportFailure_ArchiveFileExists", "File {0} exists."), FText::FromString(ArchivePath));
-				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message)
+					->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
 				return false;
 			}
 
@@ -937,7 +950,8 @@ namespace UE::MetaHuman
 			if (!ArchiveFile)
 			{
 				const FText Message = FText::Format(LOCTEXT("DCCExportFailure_CannotOpenArchive", "Failed creating archive {0}."), FText::FromString(ArchivePath));
-				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message)
+					->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
 				return false;
 			}
 
@@ -965,7 +979,8 @@ namespace UE::MetaHuman
 		FMetaHumanCharacterGeneratedAssets GeneratedAssets;
 		if (!UMetaHumanCharacterEditorSubsystem::Get()->TryGenerateCharacterAssets(InMetaHumanCharacter, GetTransientPackage(), GeneratedAssets))
 		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_GenerateAssets", "Failed to generate character assets for DCC export"));
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_GenerateAssets", "Failed to generate character assets for DCC export"))
+				->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
 			return false;
 		}
 		ExportDCCTask.EnterProgressFrame();
