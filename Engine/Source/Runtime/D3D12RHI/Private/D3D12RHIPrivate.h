@@ -293,6 +293,7 @@ public:
 	virtual void PostInit() override;
 	virtual void Shutdown() override;
 	virtual const TCHAR* GetName() override { return TEXT("D3D12"); }
+	virtual void RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const override;
 
 	template<typename TRHIType, typename TReturnType = typename TD3D12ResourceTraits<TRHIType>::TConcreteType>
 	static FORCEINLINE TReturnType* ResourceCast(TRHIType* Resource)

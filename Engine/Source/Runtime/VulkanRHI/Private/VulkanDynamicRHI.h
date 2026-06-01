@@ -117,6 +117,7 @@ public:
 	virtual void PostInit() final override;
 	virtual void Shutdown() final override;
 	virtual const TCHAR* GetName() final override { return TEXT("Vulkan"); }
+	virtual void RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const final override;
 
 	void InitInstance();
 

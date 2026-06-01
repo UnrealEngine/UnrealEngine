@@ -61,7 +61,8 @@ public class VulkanRHI : ModuleRules
 				new string[]
 				{
 				"Launch",
-				"GoogleGameSDK"
+				"GoogleGameSDK",
+				"ArmlibGPUInfo"
 				}
 			);
 		}

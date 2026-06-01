@@ -85,6 +85,7 @@ public:
 
 	UE_API virtual void Shutdown() override;
 	virtual const TCHAR* GetName() override { return TEXT("OpenGL"); }
+	UE_API virtual void RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const override;
 
 	template<typename TRHIType>
 	static auto* ResourceCast(TRHIType* Resource)

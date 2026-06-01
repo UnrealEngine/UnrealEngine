@@ -10,6 +10,7 @@ DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
 #include "RHIBufferInitializer.h"
 #include "RHIContext.h"
 #include "RHIDescriptorRange.h"
+#include "RHIDeviceAnalytics.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderLibrary.h"
 #include "RHITextureInitializer.h"
@@ -794,6 +795,13 @@ public:
 		return nullptr;
 	}
 
+	/**
+	 * Snapshot of the device-side capability and extension surface this RHI exposes, in a generic RHI-agnostic shape.
+	 * Users are expected to cache the result, since the payload can be thousands of KV entries.
+	 */
+	virtual void RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const
+	{
+	}
 
 	// FlushType: Thread safe
 	virtual IRHICommandContext* RHIGetDefaultContext() = 0;
