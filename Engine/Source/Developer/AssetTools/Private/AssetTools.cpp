@@ -2766,6 +2766,10 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 
 		ObjectTools::CompileBlueprintsAfterRefUpdate(NewObjectSet.Array());
 
+		// Broadcast before serialization so subscribers can mutate state
+		// of the duplicates and have those changes picked up by the save below.
+		OnAdvancedCopyPackagesPreSaveObjectsDelegate.Broadcast(DuplicatedObjectsForEachPackage);
+
 		// The default value for save packages is true if SCC is enabled because the user can use SCC to revert a change
 		// The save needs to happen before FMarkForAdd is called on the files.
 		bool bSavePackages = ISourceControlModule::Get().IsEnabled() || bForceAutosave;
@@ -2853,6 +2857,11 @@ bool UAssetToolsImpl::AdvancedCopyPackages(
 		return true;
 	}
 	return false;
+}
+
+UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& UAssetToolsImpl::GetOnAdvancedCopyPackagesPreSaveObjects()
+{
+	return OnAdvancedCopyPackagesPreSaveObjectsDelegate;
 }
 
 bool UAssetToolsImpl::AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams, const TArray<TMap<FString, FString>>& PackagesAndDestinations) const

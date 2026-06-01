@@ -289,6 +289,17 @@ struct FMigrationOptions
 // An array of maps each storing pairs of original object -> duplicated object
 using FDuplicatedObjects = TArray<TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>>;
 
+namespace UE::AssetTools
+{
+	// Fires inside AdvancedCopyPackages after the duplicates exist as in-memory UObjects and
+	// their in-batch references have been consolidated, but before serialization. For asset
+	// types whose internal references aren't covered by the generic UObject reference fixup.
+	//
+	// Does NOT fire when AssetTools.UseHeaderPatchingAdvancedCopy=true,
+	// which operates on package headers rather than UObjects.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAdvancedCopyPackagesPreSaveObjects, const FDuplicatedObjects& /* DuplicatedObjects */);
+}
+
 UINTERFACE(MinimalApi, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
 class UAssetTools : public UInterface
 {
@@ -688,6 +699,10 @@ public:
 
 	/** Copies files after the flattened map of sources and destinations was confirmed */
 	virtual bool AdvancedCopyPackages(const TMap<FString, FString>& SourceAndDestPackages, const bool bForceAutosave = false, const bool bCopyOverAllDestinationOverlaps = true, FDuplicatedObjects* OutDuplicatedObjects = nullptr, EMessageSeverity::Type NotificationSeverityFilter = EMessageSeverity::Info) const = 0;
+
+	/** Event issued during AdvancedCopyPackages after duplication + ref consolidation but before save, with the per-package source -> duplicate map.
+	 * For object copy path only, not fired when using header patching (UseHeaderPatchingAdvancedCopy) */
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& GetOnAdvancedCopyPackagesPreSaveObjects() = 0;
 
 	/* Given a set of packages to copy, generate the map of those packages to destination filenames */
 	virtual void GenerateAdvancedCopyDestinations(FAdvancedCopyParams& InParams, const TArray<FName>& InPackageNamesToCopy, const UAdvancedCopyCustomization* CopyCustomization, TMap<FString, FString>& OutPackagesAndDestinations) const = 0;

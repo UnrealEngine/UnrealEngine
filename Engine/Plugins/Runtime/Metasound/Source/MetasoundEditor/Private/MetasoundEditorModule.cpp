@@ -1073,6 +1073,7 @@ namespace Metasound::Editor
 
 			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AssetToolName).Get();
 			AssetTools.GetOnPackageMigration().AddRaw(this, &FModule::OnPackageMigration);
+			AssetTools.GetOnAdvancedCopyPackagesPreSaveObjects().AddRaw(this, &FModule::OnAdvancedCopyPackagesPreSaveObjects);
 
 			RegisterSettingsDelegates();
 			RegisterFolderBulkOperations();
@@ -1123,6 +1124,7 @@ namespace Metasound::Editor
 			{
 				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AssetToolName).Get();
 				AssetTools.GetOnPackageMigration().RemoveAll(this);
+				AssetTools.GetOnAdvancedCopyPackagesPreSaveObjects().RemoveAll(this);
 			}
 
 			if (GraphConnectionFactory.IsValid())
@@ -1150,6 +1152,12 @@ namespace Metasound::Editor
 			LiteralCustomizationFactories.Reset();
 
 			FGraphNodeVisualizationRegistry::TearDown();
+		}
+
+		void OnAdvancedCopyPackagesPreSaveObjects(const FDuplicatedObjects& InDuplicatedObjects)
+		{
+			using namespace Metasound::Engine;
+			FMetaSoundAssetManager::GetChecked().ReplaceReferencesInBatchDuplicates(InDuplicatedObjects);
 		}
 
 		void OnPackageMigration(UE::AssetTools::FPackageMigrationContext& MigrationContext)
