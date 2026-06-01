@@ -754,6 +754,12 @@ static bool ApplyTrivialTailSwizzle(FPreshaderEmitter* Preshader, MIR::FValue* V
 		}
 	}
 
+	// skip SourceAlias if never analyzed, so still at offset 0 and not a deferred Composite
+	if (SourceAlias && SourceAlias->Analysis_PreshaderOffset == 0 && !SourceAlias->IsA(MIR::VK_Composite))
+	{
+		return false;
+	}
+
 	// Push GPU materialization onto the source so this composite degenerates to a free swizzle.
 	if (SourceAlias)
 	{
