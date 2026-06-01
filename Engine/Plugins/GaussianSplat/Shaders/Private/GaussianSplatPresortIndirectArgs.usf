@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
+
+Buffer<uint> SplatCountBuffer;
+RWBuffer<uint> RWPresortIndirectArgs;
+RWBuffer<uint> RWDrawIndirectArgs;
+
+// Triangle strip with 2 triangles per splat
+#define SPLAT_VERTICES_PER_INSTANCE 4U
+
+[numthreads(1, 1, 1)]
+void MainCS()
+{
+	// Need to span the launch size across X,Y,Z so any single dimension does not exceed the 64k
+	// limit as per https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html#dispatchmesh-api
+	// The product of X*Y*Z can be 2^22, so we convert 1D->3D->1D to work around this limitation.
+	const uint DimensionLimit = (1u << 16u) - 1u;
+	
+	const int GroupCount = (SplatCountBuffer[0] + THREADGROUP_SIZE_1D - 1U) / THREADGROUP_SIZE_1D;
+	WriteDispatchIndirectArgs(RWPresortIndirectArgs, 0, GetGroupCountWrapped(GroupCount, DimensionLimit.xx));
+	WriteIndirectDrawArgs(RWDrawIndirectArgs, 0, SPLAT_VERTICES_PER_INSTANCE, SplatCountBuffer[0], 0U, 0U);
+}
