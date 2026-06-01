@@ -25,7 +25,11 @@ struct FCompileJobThreadData
 	double StartTimeInSeconds = 0;
 };
 
-static thread_local FCompileJobThreadData GCompileJobData;
+static FCompileJobThreadData& GetCompileJobData()
+{
+	static thread_local FCompileJobThreadData GCompileJobData;
+	return GCompileJobData;
+}
 
 void Compilation::RequestAssetCompilation(UUAFRigVMAsset* InAsset)
 {
@@ -88,7 +92,7 @@ FCompilationScope::FCompilationScope(const FText& InJobName, TConstArrayView<UUA
 
 FCompilationScope::~FCompilationScope()
 {
-	FCompileJobThreadData* ThreadData = &GCompileJobData;
+	FCompileJobThreadData* ThreadData = &GetCompileJobData();
 
 	if(ThreadData->ScopeDepth == 1)
 	{
@@ -232,13 +236,13 @@ FCompilerResultsLog& FCompilationScope::GetLogForObject(const UObject* InObject)
 {
 	check(InObject);
 
-	FCompileJobThreadData* ThreadData = &GCompileJobData;
+	FCompileJobThreadData* ThreadData = &GetCompileJobData();
 	return ThreadData->PerObjectCompileLog.FindOrAdd(InObject);
 }
 
 void FCompilationScope::ProcessAssets(const FText& InJobName, TConstArrayView<UUAFRigVMAsset*> InAssets)
 {
-	FCompileJobThreadData* ThreadData = &GCompileJobData;
+	FCompileJobThreadData* ThreadData = &GetCompileJobData();
 	
 	if (ThreadData->ScopeDepth == 0)
 	{
