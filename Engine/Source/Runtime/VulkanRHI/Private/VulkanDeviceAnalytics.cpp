@@ -45,7 +45,7 @@ static void EmitVulkan(FRHIDeviceAnalytics& Out, TKey Key, const TValue& Value)
 		Out.Add(Key, static_cast<int32>(Value));
 	}
 	else if constexpr (
-		std::is_same_v<TValue, const char*> ||
+		std::is_same_v<TValue, const char*> || //-V501
 		std::is_same_v<TValue, char[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE]> ||
 		std::is_same_v<TValue, char[VK_MAX_DRIVER_NAME_SIZE]> ||
 		std::is_same_v<TValue, char[VK_MAX_DRIVER_INFO_SIZE]>)
