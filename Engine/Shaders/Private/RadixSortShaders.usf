@@ -6,6 +6,17 @@
 
 #include "Common.ush"
 
+// HLSL version of FRadixSortParameters defined in GPUSort.cpp
+// FRadixSortIndirectGlobals::ParamsStride must match this struct size
+struct FRadixSortParameters
+{
+	uint RadixShift;
+	uint TilesPerGroup;
+	uint ExtraTileCount;
+	uint ExtraKeyCount;
+	uint GroupCount;
+};
+
 /*------------------------------------------------------------------------------
 	Compile time parameters:
 		RADIX_BITS - The number of bits to inspect during each pass.
@@ -45,6 +56,17 @@
 /*------------------------------------------------------------------------------
 	Common functionality.
 ------------------------------------------------------------------------------*/
+
+#ifndef INDIRECT_DISPATCH
+#define INDIRECT_DISPATCH 0
+#endif
+
+#if INDIRECT_DISPATCH
+StructuredBuffer<FRadixSortParameters>	RadixSortParameterBuffer;
+uint PassIndex;
+
+#define RadixSortUB (RadixSortParameterBuffer[PassIndex])
+#endif
 
 /** Specifies which shaders use the raking technique for computing parallel prefix sums. */
 #define USES_RAKING (RADIX_SORT_UPSWEEP || RADIX_SORT_SPINE || RADIX_SORT_DOWNSWEEP)
@@ -140,6 +162,58 @@ uint GetRakingIndex( const uint ThreadId )
 }
 
 #endif // #if USES_RAKING
+
+/*------------------------------------------------------------------------------
+	The indirect-args kernel. Reads the element count and writes indirect args
+	and per-pass FRadixSortParameters.
+------------------------------------------------------------------------------*/
+
+#if RADIX_SORT_INDIRECT_ARGS
+
+#define TILE_SIZE  (THREAD_COUNT * KEYS_PER_LOOP)
+#define PASS_COUNT (32 / RADIX_BITS)
+
+Buffer<uint> ElementCount;
+RWStructuredBuffer<FRadixSortParameters> RWSortParameters;
+RWBuffer<uint> RWIndirectArgs;
+
+[numthreads(1,1,1)]
+void RadixSort_IndirectArgs()
+{
+	const uint Count = ElementCount[0];
+	const uint TileCount = Count / TILE_SIZE;
+
+	uint GroupCount = TileCount;
+	if (GroupCount > MAX_GROUP_COUNT)
+	{
+		GroupCount = MAX_GROUP_COUNT;
+	}
+	else if (GroupCount == 0)
+	{
+		GroupCount = 1;
+	}
+
+	const uint TilesPerGroup  = (GroupCount > 0) ? TileCount / GroupCount : 0;
+	const uint ExtraTileCount = (GroupCount > 0) ? TileCount - TilesPerGroup * GroupCount : 0;
+	const uint ExtraKeyCount  = Count - TileCount * TILE_SIZE;
+
+	const uint DispatchGroups = (Count == 0) ? 0 : GroupCount;
+	WriteDispatchIndirectArgs(RWIndirectArgs, 0, DispatchGroups, 1, 1);
+
+	[unroll]
+	for (uint Pass = 0; Pass < PASS_COUNT; ++Pass)
+	{
+		FRadixSortParameters Params;
+		Params.RadixShift = Pass * RADIX_BITS;
+		Params.TilesPerGroup = TilesPerGroup;
+		Params.ExtraTileCount = ExtraTileCount;
+		Params.ExtraKeyCount = ExtraKeyCount;
+		Params.GroupCount = GroupCount;
+		RWSortParameters[Pass] = Params;
+	}
+}
+
+#endif // #if RADIX_SORT_INDIRECT_ARGS
 
 /*------------------------------------------------------------------------------
 	The offset clearing kernel. This kernel just zeroes out the offsets buffer.
@@ -556,7 +630,7 @@ groupshared uint LocalOffsets[DIGIT_COUNT];
  */
 void GetDigits(
 	uint Keys[KEYS_PER_LOOP],
-	out uint Digits[KEYS_PER_LOOP] )
+	out uint Digits[KEYS_PER_LOOP])
 {
 	uint KeyIndex;
 

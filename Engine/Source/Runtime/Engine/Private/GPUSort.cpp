@@ -216,6 +216,79 @@ public:
 /** The global resource for the radix sort parameters buffer. */
 TGlobalResource<FRadixSortParametersBuffer> GRadixSortParametersBuffer;
 
+/**
+ * Global resource contains FRadixSortParameters and indirect args buffer
+ * for invoking GPU sort with indirect dispatch
+ *
+ * Stride is hardcoded to 5 x uint32 to match FRadixSortParameters in
+ * RadixSortShaders.usf
+ */
+class FRadixSortIndirectGlobals : public FRenderResource
+{
+public:
+	FBufferRHIRef ParamsBuffer;
+	FShaderResourceViewRHIRef ParamsBufferSRV;
+	FUnorderedAccessViewRHIRef ParamsBufferUAV;
+
+	FBufferRHIRef IndirectArgsBuffer;
+	FUnorderedAccessViewRHIRef IndirectArgsBufferUAV;
+
+	static constexpr uint32 ParamsStride = sizeof(uint32) * 5;
+	static constexpr uint32 ParamsCount = MAX_PASS_COUNT;
+
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+	{
+		// FRadixSortParameters
+		{
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateStructured(TEXT("RadixSortIndirect.Params"), ParamsCount * ParamsStride, ParamsStride)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+				.DetermineInitialState();
+
+			ParamsBuffer = RHICmdList.CreateBuffer(CreateDesc);
+			ParamsBufferSRV = RHICmdList.CreateShaderResourceView(
+				ParamsBuffer,
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Structured)
+					.SetStride(ParamsStride)
+					.SetNumElements(ParamsCount));
+			ParamsBufferUAV = RHICmdList.CreateUnorderedAccessView(
+				ParamsBuffer,
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Structured)
+					.SetStride(ParamsStride)
+					.SetNumElements(ParamsCount));
+		}
+
+		// Indirect args
+		{
+			const uint32 ArgsSize = 3 * sizeof(FRHIDispatchIndirectParameters);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex(TEXT("RadixSortIndirect.DispatchArgs"), ArgsSize)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::DrawIndirect)
+				.DetermineInitialState();
+
+			IndirectArgsBuffer = RHICmdList.CreateBuffer(CreateDesc);
+			IndirectArgsBufferUAV = RHICmdList.CreateUnorderedAccessView(
+				IndirectArgsBuffer,
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+		}
+	}
+
+	virtual void ReleaseRHI() override
+	{
+		ParamsBufferUAV.SafeRelease();
+		ParamsBufferSRV.SafeRelease();
+		ParamsBuffer.SafeRelease();
+		IndirectArgsBufferUAV.SafeRelease();
+		IndirectArgsBuffer.SafeRelease();
+	}
+};
+
+TGlobalResource<FRadixSortIndirectGlobals> GRadixSortIndirectGlobals;
+
 /*------------------------------------------------------------------------------
 	The offset clearing kernel. This kernel just zeroes out the offsets buffer.
 
@@ -273,6 +346,9 @@ class FRadixSortUpsweepCS : public FGlobalShader
 
 public:
 
+	class FIndirect : SHADER_PERMUTATION_BOOL("INDIRECT_DISPATCH");
+	using FPermutationDomain = TShaderPermutationDomain<FIndirect>;
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment( Parameters, OutEnvironment );
@@ -290,6 +366,7 @@ public:
 		: FGlobalShader(Initializer)
 	{
 		RadixSortParameterBuffer.Bind( Initializer.ParameterMap, TEXT("RadixSortParameterBuffer") );
+		PassIndex.Bind( Initializer.ParameterMap, TEXT("PassIndex") );
 		InKeys.Bind( Initializer.ParameterMap, TEXT("InKeys") );
 		OutOffsets.Bind( Initializer.ParameterMap, TEXT("OutOffsets") );
 	}
@@ -303,6 +380,7 @@ public:
 		return RadixSortParameterBuffer.IsBound();
 	}
 
+	/** Direct dispatch parameters */
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FRadixSortUniformBufferRef& SortUniformBufferRef, FRHIUnorderedAccessView* OutOffsetsUAV, FRHIShaderResourceView* InKeysSRV, const FRadixSortUniformBufferRef& RadixSortUniformBuffer, FRHIShaderResourceView* RadixSortParameterBufferSRV)
 	{
 		SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FRadixSortParameters>(), SortUniformBufferRef);
@@ -310,6 +388,15 @@ public:
 		SetUAVParameter(BatchedParameters, OutOffsets, OutOffsetsUAV);
 		SetSRVParameter(BatchedParameters, InKeys, InKeysSRV);
 		SetSRVParameter(BatchedParameters, RadixSortParameterBuffer, RadixSortParameterBufferSRV);
+	}
+
+	/** Indirect dispatch parameters */
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, FRHIUnorderedAccessView* OutOffsetsUAV, FRHIShaderResourceView* InKeysSRV, FRHIShaderResourceView* RadixSortParameterBufferSRV, uint32 InPassIndex)
+	{
+		SetUAVParameter(BatchedParameters, OutOffsets,               OutOffsetsUAV);
+		SetSRVParameter(BatchedParameters, InKeys,                   InKeysSRV);
+		SetSRVParameter(BatchedParameters, RadixSortParameterBuffer, RadixSortParameterBufferSRV);
+		SetShaderValue (BatchedParameters, PassIndex,                InPassIndex);
 	}
 
 	void UnsetParameters(FRHIBatchedShaderUnbinds& BatchedUnbinds)
@@ -321,7 +408,10 @@ public:
 
 private:
 	/** Uniform parameters stored in a vertex buffer, used to workaround an NVIDIA driver bug. */
+	/** Repurposed for indirect dispatch if invoked. */
 	LAYOUT_FIELD(FShaderResourceParameter, RadixSortParameterBuffer);
+	/** The active index of RadixSortParameterBuffer when using indirect dispatch. */
+	LAYOUT_FIELD(FShaderParameter, PassIndex);
 	/** The buffer containing input keys. */
 	LAYOUT_FIELD(FShaderResourceParameter, InKeys);
 	/** The buffer to which offsets will be written. */
@@ -395,6 +485,9 @@ class FRadixSortDownsweepCS : public FGlobalShader
 
 public:
 
+	class FIndirect : SHADER_PERMUTATION_BOOL("INDIRECT_DISPATCH");
+	using FPermutationDomain = TShaderPermutationDomain<FIndirect>;
+
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment( Parameters, OutEnvironment );
@@ -413,6 +506,7 @@ public:
 		: FGlobalShader(Initializer)
 	{
 		RadixSortParameterBuffer.Bind( Initializer.ParameterMap, TEXT("RadixSortParameterBuffer") );
+		PassIndex.Bind( Initializer.ParameterMap, TEXT("PassIndex") );
 		InKeys.Bind( Initializer.ParameterMap, TEXT("InKeys") );
 		InValues.Bind( Initializer.ParameterMap, TEXT("InValues") );
 		InOffsets.Bind( Initializer.ParameterMap, TEXT("InOffsets") );
@@ -429,6 +523,7 @@ public:
 		return RadixSortParameterBuffer.IsBound();
 	}
 
+	/** Direct dispatch parameters */
 	void SetParameters(
 		FRHIBatchedShaderParameters& BatchedParameters,
 		const FRadixSortUniformBufferRef& SortUniformBufferRef,
@@ -450,6 +545,29 @@ public:
 		SetSRVParameter(BatchedParameters, InOffsets, InOffsetsSRV);
 	}
 
+	/** Indirect dispatch parameters */
+	void SetParameters(
+		FRHIBatchedShaderParameters& BatchedParameters,
+		FRHIUnorderedAccessView* OutKeysUAV,
+		FRHIUnorderedAccessView* OutValuesUAV,
+		FRHIShaderResourceView* InKeysSRV,
+		FRHIShaderResourceView* InValuesSRV,
+		FRHIShaderResourceView* InOffsetsSRV,
+		FRHIShaderResourceView* RadixSortParameterBufferSRV,
+		uint32 InPassIndex)
+	{
+		SetSRVParameter(BatchedParameters, RadixSortParameterBuffer, RadixSortParameterBufferSRV);
+
+		SetUAVParameter(BatchedParameters, OutKeys, OutKeysUAV);
+		SetUAVParameter(BatchedParameters, OutValues, OutValuesUAV);
+
+		SetSRVParameter(BatchedParameters, InKeys, InKeysSRV);
+		SetSRVParameter(BatchedParameters, InValues, InValuesSRV);
+		SetSRVParameter(BatchedParameters, InOffsets, InOffsetsSRV);
+
+		SetShaderValue (BatchedParameters, PassIndex, InPassIndex);
+	}
+
 	void UnsetParameters(FRHIBatchedShaderUnbinds& BatchedUnbinds)
 	{
 		UnsetSRVParameter(BatchedUnbinds, RadixSortParameterBuffer);
@@ -462,7 +580,10 @@ public:
 
 private:
 	/** Uniform parameters stored in a vertex buffer, used to workaround an NVIDIA driver bug. */
+	/** Repurposed for indirect dispatch if invoked. */
 	LAYOUT_FIELD(FShaderResourceParameter, RadixSortParameterBuffer);
+	/** The active index of RadixSortParameterBuffer when using indirect dispatch. */
+	LAYOUT_FIELD(FShaderParameter, PassIndex);
 	/** The buffer containing input keys. */
 	LAYOUT_FIELD(FShaderResourceParameter, InKeys);
 	/** The buffer containing input values. */
@@ -559,9 +680,15 @@ int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, i
 	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
 	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	TShaderMapRef<FRadixSortClearOffsetsCS> ClearOffsetsCS(ShaderMap);
-	TShaderMapRef<FRadixSortUpsweepCS> UpsweepCS(ShaderMap);
 	TShaderMapRef<FRadixSortSpineCS> SpineCS(ShaderMap);
-	TShaderMapRef<FRadixSortDownsweepCS> DownsweepCS(ShaderMap);
+
+	FRadixSortUpsweepCS::FPermutationDomain UpsweepPerm;
+	UpsweepPerm.Set<FRadixSortUpsweepCS::FIndirect>(false);
+	TShaderMapRef<FRadixSortUpsweepCS> UpsweepCS(ShaderMap, UpsweepPerm);
+
+	FRadixSortDownsweepCS::FPermutationDomain DownsweepPerm;
+	DownsweepPerm.Set<FRadixSortDownsweepCS::FIndirect>(false);
+	TShaderMapRef<FRadixSortDownsweepCS> DownsweepCS(ShaderMap, DownsweepPerm);
 
 	// Constant buffer workaround. Both shaders must use either the constant buffer or vertex buffer.
 	check( UpsweepCS->RequiresConstantBufferWorkaround() == DownsweepCS->RequiresConstantBufferWorkaround() );
@@ -695,12 +822,260 @@ int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, i
 	return BufferIndex;
 }
 
+/**
+* Reads the element count from the supplied SRV to create indirect dispatch args. Also
+* builds per-pass FRadixSortParameters.
+**/
+class FRadixSortIndirectArgsCS : public FGlobalShader
+{
+	DECLARE_SHADER_TYPE(FRadixSortIndirectArgsCS, Global);
+public:
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("RADIX_SORT_INDIRECT_ARGS"), 1);
+		SetRadixSortShaderCompilerEnvironment(OutEnvironment);
+	}
+
+	FRadixSortIndirectArgsCS() = default;
+
+	explicit FRadixSortIndirectArgsCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{
+		ElementCount.Bind(Initializer.ParameterMap, TEXT("ElementCount"));
+		RWSortParameters.Bind(Initializer.ParameterMap, TEXT("RWSortParameters"));
+		RWIndirectArgs.Bind(Initializer.ParameterMap, TEXT("RWIndirectArgs"));
+	}
+
+	void SetParameters(
+		FRHIBatchedShaderParameters& BatchedParameters,
+		FRHIShaderResourceView* ElementCountSRV,
+		FRHIUnorderedAccessView* RWSortParametersUAV,
+		FRHIUnorderedAccessView* RWIndirectArgsUAV)
+	{
+		SetSRVParameter(BatchedParameters, ElementCount, ElementCountSRV);
+		SetUAVParameter(BatchedParameters, RWSortParameters, RWSortParametersUAV);
+		SetUAVParameter(BatchedParameters, RWIndirectArgs, RWIndirectArgsUAV);
+	}
+
+	void UnsetParameters(FRHIBatchedShaderUnbinds& BatchedUnbinds)
+	{
+		UnsetSRVParameter(BatchedUnbinds, ElementCount);
+		UnsetUAVParameter(BatchedUnbinds, RWSortParameters);
+		UnsetUAVParameter(BatchedUnbinds, RWIndirectArgs);
+	}
+
+private:
+	LAYOUT_FIELD(FShaderResourceParameter, ElementCount);
+	LAYOUT_FIELD(FShaderResourceParameter, RWSortParameters);
+	LAYOUT_FIELD(FShaderResourceParameter, RWIndirectArgs);
+};
+IMPLEMENT_SHADER_TYPE(, FRadixSortIndirectArgsCS, TEXT("/Engine/Private/RadixSortShaders.usf"), TEXT("RadixSort_IndirectArgs"), SF_Compute);
+
+/**
+ * Sort a buffer on the GPU, taking the element count from a GPU SRV.
+ */
+int32 SortGPUBuffersIndirect(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, int32 BufferIndex, uint32 KeyMask, FRHIShaderResourceView* CountSRV, ERHIFeatureLevel::Type FeatureLevel)
+{
+	check(CountSRV);
+	const bool bDebugOffsets = GbSortDebugOffsets;
+	const bool bDebugSort = GbSortDebug;
+
+	SCOPED_DRAW_EVENT(RHICmdList, SortGPUIndirect);
+
+	// Determine how many passes are required.
+	const int32 BitCount = GPUSORT_BITCOUNT;
+	const int32 PassCount = BitCount / RADIX_BITS;
+
+	// Grab shaders.
+	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	TShaderMapRef<FRadixSortIndirectArgsCS> SetupCS(ShaderMap);
+	TShaderMapRef<FRadixSortClearOffsetsCS> ClearOffsetsCS(ShaderMap);
+	TShaderMapRef<FRadixSortSpineCS> SpineCS(ShaderMap);
+
+	// Upsweep / Downsweep: pick the INDIRECT_DISPATCH=1 permutation of the
+	// unified shader classes. The direct-path callers in SortGPUBuffers pick
+	// the false permutation. Both permutations share the same .usf entry
+	// point; the define switches RadixSortUB between cbuffer and SRV access.
+	FRadixSortUpsweepCS::FPermutationDomain UpsweepPerm;
+	UpsweepPerm.Set<FRadixSortUpsweepCS::FIndirect>(true);
+	TShaderMapRef<FRadixSortUpsweepCS> UpsweepCS(ShaderMap, UpsweepPerm);
+
+	FRadixSortDownsweepCS::FPermutationDomain DownsweepPerm;
+	DownsweepPerm.Set<FRadixSortDownsweepCS::FIndirect>(true);
+	TShaderMapRef<FRadixSortDownsweepCS> DownsweepCS(ShaderMap, DownsweepPerm);
+
+	FRHIBuffer* IndirectArgsBuffer = GRadixSortIndirectGlobals.IndirectArgsBuffer;
+
+	// Phase -1: setup. Args-gen CS reads the count and writes the per-pass params
+	// table + dispatch-indirect args. After this, the params SRV and indirect
+	// args buffer stay valid for every Upsweep/Downsweep in this call.
+	{
+		RHICmdList.Transition({
+			FRHITransitionInfo(GRadixSortIndirectGlobals.ParamsBufferUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+			FRHITransitionInfo(GRadixSortIndirectGlobals.IndirectArgsBufferUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute)
+		});
+
+		SetComputePipelineState(RHICmdList, SetupCS.GetComputeShader());
+		SetShaderParametersLegacyCS(
+			RHICmdList,
+			SetupCS,
+			CountSRV,
+			GRadixSortIndirectGlobals.ParamsBufferUAV,
+			GRadixSortIndirectGlobals.IndirectArgsBufferUAV);
+
+		DispatchComputeShader(RHICmdList, SetupCS.GetShader(), 1, 1, 1);
+
+		UnsetShaderParametersLegacyCS(RHICmdList, SetupCS);
+
+		// Params -> SRV for Upsweep/Downsweep, IndirectArgs -> IndirectArgs for the indirect dispatches.
+		RHICmdList.Transition({
+			FRHITransitionInfo(GRadixSortIndirectGlobals.ParamsBufferUAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+			FRHITransitionInfo(GRadixSortIndirectGlobals.IndirectArgsBufferUAV, ERHIAccess::UAVCompute, ERHIAccess::IndirectArgs)
+		});
+	}
+
+	// Execute each pass as needed.
+	uint32 PassBits = DIGIT_COUNT - 1;
+	for ( int32 PassIndex = 0; PassIndex < PassCount; ++PassIndex )
+	{
+		// Check to see if these key bits matter.
+		if ( (PassBits & KeyMask) != 0 )
+		{
+			//make UAV safe for clear
+			RHICmdList.Transition({
+				FRHITransitionInfo(GSortOffsetBuffers.BufferUAVs[0], ERHIAccess::Unknown, ERHIAccess::UAVCompute)
+			});
+
+			// Clear the offsets buffer.
+			SetComputePipelineState(RHICmdList, ClearOffsetsCS.GetComputeShader());
+			SetShaderParametersLegacyCS(RHICmdList, ClearOffsetsCS, GSortOffsetBuffers.BufferUAVs[0]);
+
+			DispatchComputeShader(RHICmdList, ClearOffsetsCS.GetShader(), 1, 1, 1);
+
+			UnsetShaderParametersLegacyCS(RHICmdList, ClearOffsetsCS);
+
+			//make UAV safe for readback
+			RHICmdList.Transition({
+				FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[BufferIndex], ERHIAccess::Unknown, ERHIAccess::SRVCompute),
+				FRHITransitionInfo(GSortOffsetBuffers.BufferUAVs[0], ERHIAccess::Unknown, ERHIAccess::UAVCompute)
+			});
+
+			// Phase 1: Scan upsweep to compute per-digit totals.
+			SetComputePipelineState(RHICmdList, UpsweepCS.GetComputeShader());
+
+			SetShaderParametersLegacyCS(
+				RHICmdList,
+				UpsweepCS,
+				GSortOffsetBuffers.BufferUAVs[0],
+				SortBuffers.RemoteKeySRVs[BufferIndex],
+				GRadixSortIndirectGlobals.ParamsBufferSRV,
+				static_cast<uint32>(PassIndex));
+
+			RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer, 0);
+
+			UnsetShaderParametersLegacyCS(RHICmdList, UpsweepCS);
+
+			//barrier both UAVS since for next step.
+			RHICmdList.Transition({
+				FRHITransitionInfo(GSortOffsetBuffers.BufferUAVs[0], ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+				FRHITransitionInfo(GSortOffsetBuffers.BufferUAVs[1], ERHIAccess::Unknown, ERHIAccess::UAVCompute)
+			});
+
+			if (bDebugOffsets)
+			{
+				UE_LOGF(LogGPUSort, Log, "\n========== UPSWEEP ==========");
+				GSortOffsetBuffers.DumpOffsets(RHICmdList, 0);
+			}
+
+			// Phase 2: Parallel prefix scan on the offsets buffer.
+			SetComputePipelineState(RHICmdList, SpineCS.GetComputeShader());
+			SetShaderParametersLegacyCS(RHICmdList, SpineCS, GSortOffsetBuffers.BufferUAVs[1], GSortOffsetBuffers.BufferSRVs[0]);
+
+			DispatchComputeShader(RHICmdList, SpineCS.GetShader(), 1, 1, 1);
+
+			UnsetShaderParametersLegacyCS(RHICmdList, SpineCS);
+
+			if (bDebugOffsets)
+			{
+				UE_LOGF(LogGPUSort, Log, "\n========== SPINE ==========");
+				GSortOffsetBuffers.DumpOffsets(RHICmdList, 1);
+			}
+
+			RHICmdList.Transition({
+				FRHITransitionInfo(GSortOffsetBuffers.BufferUAVs[1], ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+				FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[BufferIndex ^ 0x1], ERHIAccess::Unknown, ERHIAccess::UAVCompute),
+				FRHITransitionInfo(SortBuffers.RemoteValueUAVs[BufferIndex ^ 0x1], ERHIAccess::Unknown, ERHIAccess::UAVCompute)
+			});
+
+			const bool bIsLastPass = ((PassBits << RADIX_BITS) & KeyMask) == 0;
+			// Phase 3: Downsweep to compute final offsets and scatter keys.
+			SetComputePipelineState(RHICmdList, DownsweepCS.GetComputeShader());
+
+			{
+				FRHIUnorderedAccessView* ValuesUAV = nullptr;
+				if (bIsLastPass && SortBuffers.FinalValuesUAV)
+				{
+					ValuesUAV = SortBuffers.FinalValuesUAV;
+					// Transition resource since FinalValuesUAV can also be SortBuffers.FirstValuesSRV.
+					RHICmdList.Transition(FRHITransitionInfo(ValuesUAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+				}
+				else
+				{
+					ValuesUAV = SortBuffers.RemoteValueUAVs[BufferIndex ^ 0x1];
+				}
+
+				FRHIShaderResourceView* ValuesSRV = (PassIndex == 0 && SortBuffers.FirstValuesSRV) ? SortBuffers.FirstValuesSRV : SortBuffers.RemoteValueSRVs[BufferIndex];
+
+				SetShaderParametersLegacyCS(
+					RHICmdList,
+					DownsweepCS,
+					SortBuffers.RemoteKeyUAVs[BufferIndex ^ 0x1],
+					ValuesUAV,
+					SortBuffers.RemoteKeySRVs[BufferIndex],
+					ValuesSRV,
+					GSortOffsetBuffers.BufferSRVs[1],
+					GRadixSortIndirectGlobals.ParamsBufferSRV,
+					static_cast<uint32>(PassIndex));
+			}
+			RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer, 0);
+			UnsetShaderParametersLegacyCS(RHICmdList, DownsweepCS);
+
+			RHICmdList.Transition({
+				FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[BufferIndex ^ 0x1], ERHIAccess::UAVCompute, ERHIAccess::SRVCompute),
+				FRHITransitionInfo(SortBuffers.RemoteValueUAVs[BufferIndex ^ 0x1], ERHIAccess::UAVCompute, ERHIAccess::SRVCompute)
+			});
+
+			// Flip buffers.
+			BufferIndex ^= 0x1;
+
+			if (bDebugSort || bDebugOffsets)
+			{
+				return BufferIndex;
+			}
+		}
+
+		// Advance the pass bits for the next pass. (RadixShift is GPU-resident
+		// in RadixSortParameterBuffer, so no CPU-side update is needed here.)
+		PassBits <<= RADIX_BITS;
+	}
+
+	return BufferIndex;
+}
+
 /*------------------------------------------------------------------------------
 	Testing.
 ------------------------------------------------------------------------------*/
 
 enum
 {
+	GPU_SORT_TEST_SIZE_EMPTY = 0,
 	GPU_SORT_TEST_SIZE_SMALL = (1 << 9),
 	GPU_SORT_TEST_SIZE_LARGE = (1 << 20),
 	GPU_SORT_TEST_SIZE_MIN = (1 << 4),
@@ -712,8 +1087,9 @@ enum
  * @param TestSize - The number of elements to sort.
  * @returns true if the sort succeeded.
  */
-static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize, ERHIFeatureLevel::Type FeatureLevel)
+static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize, ERHIFeatureLevel::Type FeatureLevel, bool bIndirect)
 {
+	const TCHAR* const DispatchMode = bIndirect ? TEXT("indirect") : TEXT("direct");
 	FRandomStream RandomStream(0x3819FFE4);
 	FGPUSortBuffers SortBuffers;
 	TArray<uint32> Keys;
@@ -802,7 +1178,37 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 		SortBuffers.RemoteValueSRVs[BufferIndex] = ValuesBufferSRV[BufferIndex];
 		SortBuffers.RemoteValueUAVs[BufferIndex] = ValuesBufferUAV[BufferIndex];
 	}
-	ResultBufferIndex = SortGPUBuffers(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, TestSize, FeatureLevel);
+
+	if (bIndirect)
+	{
+		// The indirect path reads the element count from a GPU SRV rather than a CPU-side
+		// value. Upload the count to a single-element typed Buffer<uint> - matching the
+		// ElementCount SRV that FRadixSortIndirectArgsCS reads at [0] - and sort from that.
+		// The per-pass FRadixSortParameters/indirect-args buffers are engine-owned
+		// (GRadixSortIndirectGlobals) and built internally, so the test supplies only the count.
+		const uint32 CountValue = (uint32)TestSize;
+		const FRHIBufferCreateDesc CountCreateDesc =
+			FRHIBufferCreateDesc::CreateVertex(TEXT("GPUSortTestCountBuffer"), sizeof(uint32))
+			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
+			.SetInitActionInitializer()
+			.DetermineInitialState();
+
+		FRHIBufferInitializer CountInitializer = RHICmdList.CreateBufferInitializer(CountCreateDesc);
+		CountInitializer.WriteData(&CountValue, sizeof(uint32));
+		FBufferRHIRef CountBufferRHI = CountInitializer.Finalize();
+
+		FShaderResourceViewRHIRef CountBufferSRV = RHICmdList.CreateShaderResourceView(
+			CountBufferRHI,
+			FRHIViewDesc::CreateBufferSRV()
+				.SetType(FRHIViewDesc::EBufferType::Typed)
+				.SetFormat(PF_R32_UINT));
+
+		ResultBufferIndex = SortGPUBuffersIndirect(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, CountBufferSRV, FeatureLevel);
+	}
+	else
+	{
+		ResultBufferIndex = SortGPUBuffers(RHICmdList, SortBuffers, 0, 0xFFFFFFFF, TestSize, FeatureLevel);
+	}
 
 	// Download results from the GPU.
 	{
@@ -835,11 +1241,11 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 
 	if (bSucceeded)
 	{
-		UE_LOGF(LogGPUSort, Log, "GPU Sort Test (%d keys+values) succeeded.", TestSize);
+		UE_LOGF(LogGPUSort, Log, "GPU Sort Test (%d keys+values, %ls) succeeded.", TestSize, DispatchMode);
 	}
 	else
 	{
-		UE_LOGF(LogGPUSort, Log, "GPU Sort Test (%d keys+values) FAILED.", TestSize);
+		UE_LOGF(LogGPUSort, Log, "GPU Sort Test (%d keys+values, %ls) FAILED.", TestSize, DispatchMode);
 
 		if (bDebugSort || !bDebugOffsets)
 		{
@@ -867,11 +1273,11 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
  * Executes a sort test with debug information enabled.
  * @param TestSize - The number of elements to sort.
  */
-static void RunGPUSortTestWithDebug(FRHICommandListImmediate& RHICmdList, int32 TestSize, ERHIFeatureLevel::Type FeatureLevel)
+static void RunGPUSortTestWithDebug(FRHICommandListImmediate& RHICmdList, int32 TestSize, ERHIFeatureLevel::Type FeatureLevel, bool bIndirect)
 {
 	TGuardValue<bool> SortDebugOffsets(GbSortDebugOffsets, true);
 	TGuardValue<bool> SortDebug(GbSortDebug, true);
-	RunGPUSortTest(RHICmdList, TestSize, FeatureLevel);
+	RunGPUSortTest(RHICmdList, TestSize, FeatureLevel, bIndirect);
 }
 
 /**
@@ -879,13 +1285,13 @@ static void RunGPUSortTestWithDebug(FRHICommandListImmediate& RHICmdList, int32 
  * information enabled.
  * @param TestSize - The number of elements to sort.
  */
-static bool TestGPUSortForSize(FRHICommandListImmediate& RHICmdList, int32 TestSize, ERHIFeatureLevel::Type FeatureLevel)
+static bool TestGPUSortForSize(FRHICommandListImmediate& RHICmdList, int32 TestSize, ERHIFeatureLevel::Type FeatureLevel, bool bIndirect)
 {
 	check(IsInRenderingThread());
-	const bool bResult = RunGPUSortTest(RHICmdList, TestSize, FeatureLevel);
+	const bool bResult = RunGPUSortTest(RHICmdList, TestSize, FeatureLevel, bIndirect);
 	if (bResult == false)
 	{
-		RunGPUSortTestWithDebug(RHICmdList, TestSize, FeatureLevel);
+		RunGPUSortTestWithDebug(RHICmdList, TestSize, FeatureLevel, bIndirect);
 	}
 	return bResult;
 }
@@ -894,17 +1300,20 @@ static bool TestGPUSortForSize(FRHICommandListImmediate& RHICmdList, int32 TestS
  * Test that GPU sorting works.
  * @param TestToRun - The test to run.
  */
-static bool TestGPUSort_RenderThread(FRHICommandListImmediate& RHICmdList, EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel)
+static bool TestGPUSort_RenderThread(FRHICommandListImmediate& RHICmdList, EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel, bool bIndirect = false)
 {
 	check(IsInRenderingThread());
 
 	switch (TestToRun)
 	{
+	case GPU_SORT_TEST_EMPTY:
+		return TestGPUSortForSize(RHICmdList, GPU_SORT_TEST_SIZE_EMPTY, FeatureLevel, bIndirect);
+
 	case GPU_SORT_TEST_SMALL:
-		return TestGPUSortForSize(RHICmdList, GPU_SORT_TEST_SIZE_SMALL, FeatureLevel);
+		return TestGPUSortForSize(RHICmdList, GPU_SORT_TEST_SIZE_SMALL, FeatureLevel, bIndirect);
 
 	case GPU_SORT_TEST_LARGE:
-		return TestGPUSortForSize(RHICmdList, GPU_SORT_TEST_SIZE_LARGE, FeatureLevel);
+		return TestGPUSortForSize(RHICmdList, GPU_SORT_TEST_SIZE_LARGE, FeatureLevel, bIndirect);
 
 	case GPU_SORT_TEST_EXHAUSTIVE:
 		{
@@ -912,7 +1321,7 @@ static bool TestGPUSort_RenderThread(FRHICommandListImmediate& RHICmdList, EGPUS
 			int32 TestSize = GPU_SORT_TEST_SIZE_MIN;
 			while (TestSize <= GPU_SORT_TEST_SIZE_MAX)
 			{
-				if (TestGPUSortForSize(RHICmdList, TestSize, FeatureLevel) == false)
+				if (TestGPUSortForSize(RHICmdList, TestSize, FeatureLevel, bIndirect) == false)
 				{
 					return false;
 				}
@@ -923,7 +1332,7 @@ static bool TestGPUSort_RenderThread(FRHICommandListImmediate& RHICmdList, EGPUS
 			TestSize = GPU_SORT_TEST_SIZE_MIN;
 			while (TestSize <= GPU_SORT_TEST_SIZE_MAX)
 			{
-				if (TestGPUSortForSize(RHICmdList, TestSize - 1, FeatureLevel) == false)
+				if (TestGPUSortForSize(RHICmdList, TestSize - 1, FeatureLevel, bIndirect) == false)
 				{
 					return false;
 				}
@@ -936,7 +1345,7 @@ static bool TestGPUSort_RenderThread(FRHICommandListImmediate& RHICmdList, EGPUS
 		for ( int32 i = 0; i < 1000; ++i )
 		{
 			int32 TestSize = FMath::TruncToInt(FMath::SRand() * (float)(GPU_SORT_TEST_SIZE_MAX - GPU_SORT_TEST_SIZE_MIN)) + GPU_SORT_TEST_SIZE_MIN;
-			if (TestGPUSortForSize(RHICmdList, (TestSize + 0xF) & 0xFFFFFFF0, FeatureLevel) == false)
+			if (TestGPUSortForSize(RHICmdList, (TestSize + 0xF) & 0xFFFFFFF0, FeatureLevel, bIndirect) == false)
 			{
 				return false;
 			}
@@ -969,13 +1378,13 @@ void TestGPUSort(EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel)
 #include "Misc/AutomationTest.h"
 
 // Mimics RunOnRenderThreadSynchronous helper within RHITests plug-in
-static bool RunGPUSortTestSynchronous(EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel)
+static bool RunGPUSortTestSynchronous(EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel, bool bIndirect)
 {
 	bool bResult = false;
 	ENQUEUE_RENDER_COMMAND(FGPUSortAutomationTestCommand)(
-		[&bResult, TestToRun, FeatureLevel](FRHICommandListImmediate& RHICmdList)
+		[&bResult, TestToRun, FeatureLevel, bIndirect](FRHICommandListImmediate& RHICmdList)
 		{
-			bResult = TestGPUSort_RenderThread(RHICmdList, TestToRun, FeatureLevel);
+			bResult = TestGPUSort_RenderThread(RHICmdList, TestToRun, FeatureLevel, bIndirect);
 		});
 	FlushRenderingCommands();
 	return bResult;
@@ -992,6 +1401,22 @@ static bool IsGPUSortSupported(FAutomationTestBase& Test)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGPUSortEmptyTest,
+	"Project.Functional Tests.Tests.Rendering.GPUSort.Empty",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI
+)
+bool FGPUSortEmptyTest::RunTest(const FString& Parameters)
+{
+	if (!IsGPUSortSupported(*this))
+	{
+		return true;
+	}
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_EMPTY, GMaxRHIFeatureLevel, /*bIndirect*/ false);
+	TestTrue(TEXT("GPU radix sort (empty) matches CPU reference"), bSucceeded);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FGPUSortSmallTest,
 	"Project.Functional Tests.Tests.Rendering.GPUSort.Small",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI
@@ -1002,7 +1427,7 @@ bool FGPUSortSmallTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_SMALL, GMaxRHIFeatureLevel);
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_SMALL, GMaxRHIFeatureLevel, /*bIndirect*/ false);
 	TestTrue(TEXT("GPU radix sort (small) matches CPU reference"), bSucceeded);
 	return true;
 }
@@ -1018,8 +1443,24 @@ bool FGPUSortLargeTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_LARGE, GMaxRHIFeatureLevel);
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_LARGE, GMaxRHIFeatureLevel, /*bIndirect*/ false);
 	TestTrue(TEXT("GPU radix sort (large) matches CPU reference"), bSucceeded);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FGPUSortIndirectLargeTest,
+	"Project.Functional Tests.Tests.Rendering.GPUSort.IndirectDispatch",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI
+)
+bool FGPUSortIndirectLargeTest::RunTest(const FString& Parameters)
+{
+	if (!IsGPUSortSupported(*this))
+	{
+		return true;
+	}
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_LARGE, GMaxRHIFeatureLevel, /*bIndirect*/ true);
+	TestTrue(TEXT("GPU radix sort indirect (large) matches CPU reference"), bSucceeded);
 	return true;
 }
 
@@ -1035,7 +1476,7 @@ bool FGPUSortExhaustiveTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
-	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_EXHAUSTIVE, GMaxRHIFeatureLevel);
+	const bool bSucceeded = RunGPUSortTestSynchronous(GPU_SORT_TEST_EXHAUSTIVE, GMaxRHIFeatureLevel, /*bIndirect*/ false);
 	TestTrue(TEXT("GPU radix sort (exhaustive size sweep) matches CPU reference"), bSucceeded);
 	return true;
 }
