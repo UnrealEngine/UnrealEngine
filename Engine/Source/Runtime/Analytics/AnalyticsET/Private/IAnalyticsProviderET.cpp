@@ -146,6 +146,7 @@ public:
 	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes) override;
 	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode) override;
 	virtual void SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&& Attributes) override;
+	virtual void AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute) override;
 	virtual TArray<FAnalyticsEventAttribute> GetDefaultEventAttributesSafe() const override;
 	virtual int32 GetDefaultEventAttributeCount() const override;
 	virtual FAnalyticsEventAttribute GetDefaultEventAttribute(int AttributeIndex) const override;
@@ -727,6 +728,11 @@ void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyt
 void FAnalyticsProviderET::SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&& Attributes)
 {
 	EventCache.SetDefaultAttributes(MoveTemp(Attributes));
+}
+
+void FAnalyticsProviderET::AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute)
+{
+	EventCache.AddOrUpdateDefaultValue(MoveTemp(Attribute));
 }
 
 TArray<FAnalyticsEventAttribute> FAnalyticsProviderET::GetDefaultEventAttributesSafe() const

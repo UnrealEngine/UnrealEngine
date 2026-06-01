@@ -64,6 +64,7 @@ public:
 	virtual void SetUserID(const FString&) override {}
 	virtual FString GetUserID() const override { return FString(); }
 	virtual void SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&&) override {}
+	virtual void AddOrUpdateDefaultValue(FAnalyticsEventAttribute&&) override {}
 	virtual TArray<FAnalyticsEventAttribute> GetDefaultEventAttributesSafe() const override { return {}; }
 	virtual int32 GetDefaultEventAttributeCount() const override { return 0; }
 	virtual FAnalyticsEventAttribute GetDefaultEventAttribute(int) const override { return FAnalyticsEventAttribute(FString(), FString()); }

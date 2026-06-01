@@ -49,6 +49,12 @@ public:
 	ANALYTICSET_API void SetDefaultAttributes(TArray<FAnalyticsEventAttribute>&& DefaultAttributes);
 
 	/**
+	 * Appends or sets an attribute to the array of attributes that will be automatically appended to any event that is sent.
+	 * Prefer this over SetDefaultAttributes when adding or setting a single attribute.
+	 */
+	ANALYTICSET_API void AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& DefaultAttribute);
+
+	/**
 	 * @return the current array of default attributes.
 	 */
 	ANALYTICSET_API TArray<FAnalyticsEventAttribute> GetDefaultAttributes() const;
@@ -118,9 +124,12 @@ public:
 	static ANALYTICSET_API void OnStartupModule();
 
 private:
-	ANALYTICSET_API void QueueFlush();
+	void QueueFlush();
 
-	ANALYTICSET_API TSharedRef<FAnalyticsProviderETEventCache> CloneForImmediateMode() const;
+	// Caller must hold CachedEventsCS. Rebuilds CachedDefaultAttributeUTF8Stream from CachedDefaultAttributes.
+	void RebuildDefaultAttributeUTF8Stream();
+
+	TSharedRef<FAnalyticsProviderETEventCache> CloneForImmediateMode() const;
 
 	/**
 	* Analytics event entry to be cached

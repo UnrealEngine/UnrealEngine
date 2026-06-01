@@ -126,6 +126,12 @@ public:
 	virtual void RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes, EAnalyticsRecordEventMode Mode) = 0;
 
 	/**
+	 * Appends or sets an attribute to the array of attributes that will be automatically appended to any event that is sent.
+	 * Prefer this over SetDefaultAttributes when adding or setting a single attribute.
+	 */
+	virtual void AddOrUpdateDefaultValue(FAnalyticsEventAttribute&& Attribute) = 0;
+
+	/**
 	 * Updates the default Domain and AltDomains.
 	 */
 	virtual void SetUrlDomain(const FString& Domain, const TArray<FString>& AltDomains) = 0;
