@@ -204,8 +204,8 @@ public:
 	/** Accumulate stats from context to main context */
 	void Accumulate(FNetStatsContext& Context);
 
-	/** ReportCSVStats and reset context */
-	void ReportCSVStats();
+	/** Report stats to CSV and NetTrace, then reset context */
+	void ReportStats(uint32 GameInstanceId, uint64 EngineFrameNumber);
 
 	/** Wipes the Child NetStatsContext Map, ready for the next frame */
 	void CleanupChildNetStatsContexts();

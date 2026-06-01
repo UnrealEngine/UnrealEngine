@@ -105,6 +105,9 @@
 /** Trace StatsCounter associated with current frame */
 #define UE_NET_TRACE_FRAME_STATSCOUNTER(GameInstanceId, Name, StatValue, Verbosity) UE_NET_TRACE_INTERNAL_FRAME_STATSCOUNTER(GameInstanceId, Name, StatValue, Verbosity)
 
+/** Trace per-class replication counters for a single frame (poll/write counts and bits, for the Network Waste view). */
+#define UE_NET_TRACE_TYPE_STATS(GameInstanceId, EngineFrameNumber, TypeName, Counters, Verbosity) UE_NET_TRACE_INTERNAL_TYPE_STATS(GameInstanceId, EngineFrameNumber, TypeName, Counters, Verbosity)
+
 /** That that a connection has been closed */
 #define UE_NET_TRACE_CONNECTION_CLOSED(...) UE_NET_TRACE_INTERNAL_CONNECTION_CLOSED(__VA_ARGS__)
 
@@ -166,6 +169,7 @@
 
 #define UE_NET_TRACE_PACKET_STATSCOUNTER(...)
 #define UE_NET_TRACE_FRAME_STATSCOUNTER(...)
+#define UE_NET_TRACE_TYPE_STATS(...)
 
 #define UE_NET_TRACE_PACKET_DROPPED(...)
 #define UE_NET_TRACE_PACKET_SEND(...)

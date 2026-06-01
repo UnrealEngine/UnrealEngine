@@ -69,6 +69,13 @@ void SNetworkingProfilerToolbar::Construct(const FArguments& InArgs, TSharedRef<
 						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
 						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView.ToolBar"));
 				}
+
+				if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::NetworkWasteViewID))
+				{
+					ToolbarBuilder.AddToolBarButton(FNetworkingProfilerCommands::Get().ToggleNetworkWasteViewVisibility,
+						NAME_None, TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView.ToolBar"));
+				}
 			}
 			ToolbarBuilder.EndSection();
 			ToolbarBuilder.BeginSection("Connection");

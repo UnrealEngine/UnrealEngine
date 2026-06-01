@@ -56,6 +56,7 @@ void FNetTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ObjectDestroyedEvent, "NetTrace", "ObjectDestroyedEvent");
 	Builder.RouteEvent(RouteId_ConnectionStateUpdatedEvent, "NetTrace", "ConnectionStateUpdatedEvent");
 	Builder.RouteEvent(RouteId_InstanceUpdatedEvent, "NetTrace", "InstanceUpdatedEvent");
+	Builder.RouteEvent(RouteId_NetTypeStatsEvent, "NetTrace", "NetTypeStatsEvent");
 
 	// Default names
 	{
@@ -215,6 +216,12 @@ bool FNetTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		case RouteId_InstanceUpdatedEvent:
 		{
 			HandleGameInstanceUpdatedEvent(Context, EventData);
+		}
+		break;
+
+		case RouteId_NetTypeStatsEvent:
+		{
+			HandleNetTypeStatsEvent(Context, EventData);
 		}
 		break;
 	}
@@ -755,6 +762,32 @@ void FNetTraceAnalyzer::HandleFrameStatsCounterEvent(const FOnEventContext& Cont
 	// Accumulate stats for current frame
 	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
 	GameInstanceState->FrameStatsCounters.Emplace(Stats);
+}
+
+void FNetTraceAnalyzer::HandleNetTypeStatsEvent(const FOnEventContext& Context, const FEventData& EventData)
+{
+	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
+	const FNetProfilerNameIndexType TraceNameId = EventData.GetValue<FNetProfilerNameIndexType>("NameId");
+
+	FNetProfilerNameIndexType ResolvedNameIndex = 0;
+	if (FNetProfilerNameIndexType* Mapped = TracedNameIdToNetProfilerNameIdMap.Find(TraceNameId))
+	{
+		ResolvedNameIndex = *Mapped;
+	}
+
+	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
+
+	FNetProfilerTypeStatsSample Sample;
+	Sample.EngineFrameNumber = FrameProvider.GetFrameNumberForTimestamp(ETraceFrameType::TraceFrameType_Game, Context.EventTime.AsSeconds());
+	Sample.TypeNameIndex = ResolvedNameIndex;
+	Sample.PollCount = EventData.GetValue<uint32>("PollCount");
+	Sample.PollWasteCount = EventData.GetValue<uint32>("PollWasteCount");
+	Sample.WriteCount = EventData.GetValue<uint32>("WriteCount");
+	Sample.WriteWasteCount = EventData.GetValue<uint32>("WriteWasteCount");
+	Sample.WriteBits = EventData.GetValue<uint32>("WriteBits");
+	Sample.WriteWasteBits = EventData.GetValue<uint32>("WriteWasteBits");
+
+	NetProfilerProvider.AddTypeStatsSample(GameInstanceState->GameInstanceIndex, Sample);
 }
 
 void FNetTraceAnalyzer::HandleConnectionStateUpdatedEvent(const FOnEventContext& Context, const FEventData& EventData)

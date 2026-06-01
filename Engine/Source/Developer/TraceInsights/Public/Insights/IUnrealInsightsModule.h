@@ -99,6 +99,7 @@ struct FNetworkingProfilerTabs
 	static UE_API const FName PacketContentViewID;
 	static UE_API const FName NetStatsViewID;
 	static UE_API const FName NetStatsCountersViewID;
+	static UE_API const FName NetworkWasteViewID;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

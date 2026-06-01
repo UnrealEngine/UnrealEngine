@@ -16,6 +16,7 @@
 #include "Insights/NetworkingProfiler/Widgets/SNetStatsView.h"
 #include "Insights/NetworkingProfiler/Widgets/SNetStatsCountersView.h"
 #include "Insights/NetworkingProfiler/Widgets/SNetworkingProfilerToolbar.h"
+#include "Insights/NetworkingProfiler/Widgets/SNetworkWasteView.h"
 #include "Insights/NetworkingProfiler/Widgets/SPacketContentView.h"
 #include "Insights/NetworkingProfiler/Widgets/SPacketView.h"
 
@@ -29,6 +30,7 @@ const FName FNetworkingProfilerTabs::PacketViewID(TEXT("PacketView"));
 const FName FNetworkingProfilerTabs::PacketContentViewID(TEXT("PacketContent"));
 const FName FNetworkingProfilerTabs::NetStatsViewID(TEXT("NetStats"));
 const FName FNetworkingProfilerTabs::NetStatsCountersViewID(TEXT("NetStatsCounters"));
+const FName FNetworkingProfilerTabs::NetworkWasteViewID(TEXT("NetworkWaste"));
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -57,6 +59,7 @@ SNetworkingProfilerWindow::~SNetworkingProfilerWindow()
 
 	check(NetStatsView == nullptr);
 	check(NetStatsCountersView == nullptr);
+	check(NetworkWasteView == nullptr);
 	check(PacketContentView == nullptr);
 	check(PacketView == nullptr);
 }
@@ -91,6 +94,11 @@ void SNetworkingProfilerWindow::Reset()
 	if (NetStatsCountersView)
 	{
 		NetStatsCountersView->Reset();
+	}
+
+	if (NetworkWasteView)
+	{
+		NetworkWasteView->Reset();
 	}
 
 	AvailableGameInstances.Reset();
@@ -222,6 +230,34 @@ void SNetworkingProfilerWindow::OnNetStatsCountersViewTabClosed(TSharedRef<SDock
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> SNetworkingProfilerWindow::SpawnTab_NetworkWasteView(const FSpawnTabArgs& Args)
+{
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(NetworkWasteView, SNetworkWasteView, SharedThis(this))
+		];
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &SNetworkingProfilerWindow::OnNetworkWasteViewTabClosed));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SNetworkingProfilerWindow::OnNetworkWasteViewTabClosed(TSharedRef<SDockTab> TabBeingClosed)
+{
+	NetworkWasteView = nullptr;
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SNetworkingProfilerWindow::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
 	TSharedPtr<FNetworkingProfilerManager> NetworkingProfilerManager = FNetworkingProfilerManager::Get();
@@ -284,6 +320,14 @@ void SNetworkingProfilerWindow::RegisterTabSpawners()
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView"))
 			.SetGroup(Group);
 	}
+
+	if (Config.ShouldRegisterMinorTab(FNetworkingProfilerTabs::NetworkWasteViewID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FNetworkingProfilerTabs::NetworkWasteViewID, FOnSpawnTab::CreateRaw(this, &SNetworkingProfilerWindow::SpawnTab_NetworkWasteView))
+			.SetDisplayName(LOCTEXT("NetworkingProfiler.NetworkWasteViewTabTitle", "Network Waste"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.NetStatsView"))
+			.SetGroup(Group);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -292,7 +336,7 @@ void SNetworkingProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> SNetworkingProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsNetworkingProfilerLayout_v1.4")
+	return FTabManager::NewLayout("InsightsNetworkingProfilerLayout_v1.5")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -323,6 +367,7 @@ TSharedRef<FTabManager::FLayout> SNetworkingProfilerWindow::CreateDefaultTabLayo
 				->SetSizeCoefficient(0.35f)
 				->AddTab(FNetworkingProfilerTabs::NetStatsViewID, ETabState::OpenedTab)
 				->AddTab(FNetworkingProfilerTabs::NetStatsCountersViewID, ETabState::OpenedTab)
+				->AddTab(FNetworkingProfilerTabs::NetworkWasteViewID, ETabState::OpenedTab)
 				->SetForegroundTab(FNetworkingProfilerTabs::NetStatsViewID)
 			)
 		);
@@ -357,6 +402,7 @@ void SNetworkingProfilerWindow::BindCommands()
 	Map_TogglePacketContentViewVisibility();
 	Map_ToggleNetStatsViewVisibility();
 	Map_ToggleNetStatsCountersViewVisibility();
+	Map_ToggleNetworkWasteViewVisibility();
 
 	GetCommandList()->MapAction(FInsightsCommands::Get().ToggleDebugInfo, FInsightsManager::GetActionManager().GetAction_ToggleDebugInfo());
 }
@@ -369,6 +415,7 @@ INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, TogglePacketV
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, TogglePacketContentViewVisibility, IsPacketContentViewVisible, ShowOrHidePacketContentView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, ToggleNetStatsViewVisibility, IsNetStatsViewVisible, ShowOrHideNetStatsView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, ToggleNetStatsCountersViewVisibility, IsNetStatsCountersViewVisible, ShowOrHideNetStatsCountersView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, ToggleNetworkWasteViewVisibility, IsNetworkWasteViewVisible, ShowOrHideNetworkWasteView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -934,7 +981,7 @@ void SNetworkingProfilerWindow::SetSelectedEventTypeIndex(const uint32 InEventTy
 
 void SNetworkingProfilerWindow::UpdateAggregatedNetStats()
 {
-	if (NetStatsView || NetStatsCountersView)
+	if (NetStatsView || NetStatsCountersView || NetworkWasteView)
 	{
 		if (SelectedGameInstance.IsValid() &&
 			SelectedConnection.IsValid() &&
@@ -960,6 +1007,14 @@ void SNetworkingProfilerWindow::UpdateAggregatedNetStats()
 									SelectedPacketStartIndex,
 									SelectedPacketEndIndex);
 			}
+			if (NetworkWasteView)
+			{
+				NetworkWasteView->UpdateStats(SelectedGameInstance->GetIndex(),
+									SelectedConnection->GetIndex(),
+									SelectedConnectionMode->Mode,
+									SelectedPacketStartIndex,
+									SelectedPacketEndIndex);
+			}
 		}
 		else
 		{
@@ -970,6 +1025,10 @@ void SNetworkingProfilerWindow::UpdateAggregatedNetStats()
 			if (NetStatsCountersView)
 			{
 				NetStatsCountersView->ResetStats();
+			}
+			if (NetworkWasteView)
+			{
+				NetworkWasteView->ResetStats();
 			}
 		}
 	}

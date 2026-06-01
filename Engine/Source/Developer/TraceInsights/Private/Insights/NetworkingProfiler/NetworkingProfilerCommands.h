@@ -38,6 +38,9 @@ public:
 
 	/** Toggles visibility for the Net Stats Counters view. Per profiler window, custom command. */
 	TSharedPtr<FUICommandInfo> ToggleNetStatsCountersViewVisibility;
+
+	/** Toggles visibility for the Network Waste view. Per profiler window, custom command. */
+	TSharedPtr<FUICommandInfo> ToggleNetworkWasteViewVisibility;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

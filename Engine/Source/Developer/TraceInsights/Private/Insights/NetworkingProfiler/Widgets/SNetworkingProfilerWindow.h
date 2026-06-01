@@ -21,6 +21,7 @@ class SPacketView;
 class SPacketContentView;
 class SNetStatsView;
 class SNetStatsCountersView;
+class SNetworkWasteView;
 class FNetworkingProfilerCommands;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -108,6 +109,10 @@ public:
 	const bool IsNetStatsCountersViewVisible() const { return NetStatsCountersView.IsValid(); }
 	void ShowOrHideNetStatsCountersView(const bool bVisibleState) { ShowHideTab(FNetworkingProfilerTabs::NetStatsCountersViewID, bVisibleState); }
 
+	TSharedPtr<SNetworkWasteView> GetNetworkWasteView() const { return NetworkWasteView; }
+	const bool IsNetworkWasteViewVisible() const { return NetworkWasteView.IsValid(); }
+	void ShowOrHideNetworkWasteView(const bool bVisibleState) { ShowHideTab(FNetworkingProfilerTabs::NetworkWasteViewID, bVisibleState); }
+
 	const TraceServices::FNetProfilerGameInstance* GetSelectedGameInstance() const { return SelectedGameInstance ? &SelectedGameInstance->GameInstance : nullptr; }
 	uint32 GetSelectedGameInstanceIndex() const { return SelectedGameInstance ? SelectedGameInstance->GetIndex() : 0; }
 	const TraceServices::FNetProfilerConnection* GetSelectedConnection() const { return SelectedConnection ? &SelectedConnection->Connection : nullptr; }
@@ -142,6 +147,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_NetStatsCountersView(const FSpawnTabArgs& Args);
 	void OnNetStatsCountersViewTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	TSharedRef<SDockTab> SpawnTab_NetworkWasteView(const FSpawnTabArgs& Args);
+	void OnNetworkWasteViewTabClosed(TSharedRef<SDockTab> TabBeingClosed);
+
 	//////////////////////////////////////////////////
 
 	const FNetworkingProfilerCommands& GetCommands() const;
@@ -154,6 +162,7 @@ private:
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(TogglePacketContentViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleNetStatsViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleNetStatsCountersViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleNetworkWasteViewVisibility)
 
 	//////////////////////////////////////////////////
 
@@ -205,6 +214,9 @@ private:
 
 	/** The NetStatsCounters widget */
 	TSharedPtr<SNetStatsCountersView> NetStatsCountersView;
+
+	/** The Network Waste widget */
+	TSharedPtr<SNetworkWasteView> NetworkWasteView;
 
 	TSharedPtr<SComboBox<TSharedPtr<FGameInstanceItem>>> GameInstanceComboBox;
 	TArray<TSharedPtr<FGameInstanceItem>> AvailableGameInstances;

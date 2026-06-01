@@ -128,6 +128,20 @@ struct FNetTracePacketContentEvent
 
 static_assert(sizeof(FNetTracePacketContentEvent) == 16U, "Unexpected size of PacketContentEvent");
 
+/**
+ * Per-(GameInstance, frame, class) counters describing how much replication work each class did this frame.
+ * Used by the Network Waste view in Insights to compute polling-waste and send-waste percentages per class.
+ */
+struct FNetTraceTypeStatsCounters
+{
+	uint32 PollCount = 0;
+	uint32 PollWasteCount = 0;
+	uint32 WriteCount = 0;
+	uint32 WriteWasteCount = 0;
+	uint32 WriteBits = 0;
+	uint32 WriteWasteBits = 0;
+};
+
 /** 
 * Scope used to track data read from or written to a bitstream, supports nesting
 * In order to support instrumenting different types of bitstreams using the same set of macros, a loose function with the signature below can be provided
@@ -285,6 +299,9 @@ struct FNetTrace
 	NETCORE_API static void TracePacketStatsCounter(uint32 GameInstanceId, uint32 ConnectionId, const UE::Net::FNetDebugName* CounterName, uint32 StatValue);
 	NETCORE_API static void TraceFrameStatsCounter(uint32 GameInstanceId, UE::Net::FNetDebugNameId CounterNameId,  uint32 StatValue);
 	NETCORE_API static void TraceFrameStatsCounter(uint32 GameInstanceId, const UE::Net::FNetDebugName* CounterNameId,  uint32 StatValue);
+
+	/** Trace per-class replication counters for a single frame. The Network Waste view aggregates these in Insights. */
+	NETCORE_API static void TraceTypeStats(uint32 GameInstanceId, uint64 EngineFrameNumber, UE::Net::FNetDebugNameId TypeNameId, const FNetTraceTypeStatsCounters& Counters);
 	
 	/** Trace the name */
 	NETCORE_API static UE::Net::FNetDebugNameId TraceName(const TCHAR* Name);
@@ -717,6 +734,11 @@ void FNetTraceCollector::Reset()
 	do { if (FNetTrace::GetNetTraceVerbosityEnabled(Verbosity)) { \
 			static const UE::Net::FNetDebugName* UE_JOIN(NetTraceNameId_, __LINE__) = UE::Net::CreatePersistentNetDebugName(TEXT(#Name)); \
 			FNetTrace::TraceFrameStatsCounter(GameInstanceId, FNetTrace::TraceName(UE_JOIN(NetTraceNameId_, __LINE__)), StatValue); \
+	} } while (0)
+
+#define UE_NET_TRACE_INTERNAL_TYPE_STATS(GameInstanceId, EngineFrameNumber, TypeName, Counters, Verbosity) \
+	do { if (FNetTrace::GetNetTraceVerbosityEnabled(Verbosity)) { \
+			FNetTrace::TraceTypeStats(GameInstanceId, EngineFrameNumber, FNetTrace::TraceName(TypeName), Counters); \
 	} } while (0)
 
 #define UE_NET_TRACE_INTERNAL_END_SESSION(GameInstanceId) FNetTrace::TraceEndSession(GameInstanceId);

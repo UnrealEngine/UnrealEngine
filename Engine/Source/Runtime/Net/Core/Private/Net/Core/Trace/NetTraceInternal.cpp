@@ -788,6 +788,14 @@ void FNetTrace::TraceFrameStatsCounter(uint32 GameInstanceId, const UE::Net::FNe
 	}
 }
 
+void FNetTrace::TraceTypeStats(uint32 GameInstanceId, uint64 EngineFrameNumber, UE::Net::FNetDebugNameId TypeNameId, const FNetTraceTypeStatsCounters& Counters)
+{
+	if (GNetTraceRuntimeVerbosity)
+	{
+		FNetTraceInternal::Reporter::ReportTypeStats(GameInstanceId, EngineFrameNumber, TypeNameId, Counters);
+	}
+}
+
 UE::Net::FNetDebugNameId FNetTrace::TraceName(const TCHAR* Name)
 {
 	if ((GNetTraceRuntimeVerbosity == 0U) | (Name == nullptr))

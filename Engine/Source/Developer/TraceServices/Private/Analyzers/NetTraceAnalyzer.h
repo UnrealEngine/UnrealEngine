@@ -44,6 +44,7 @@ private:
 		RouteId_ObjectDestroyedEvent,
 		RouteId_ConnectionStateUpdatedEvent,
 		RouteId_InstanceUpdatedEvent,
+		RouteId_NetTypeStatsEvent,
 	};
 
 	// This must be kept in sync with Event types in NetTrace.h
@@ -152,6 +153,7 @@ private:
 	void HandleObjectCreatedEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleObjectExistsEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleObjectDestroyedEvent(const FOnEventContext& Context, const FEventData& EventData);
+	void HandleNetTypeStatsEvent(const FOnEventContext& Context, const FEventData& EventData);
 
 	void HandleGameInstanceUpdatedEvent(const FOnEventContext& Context, const FEventData& EventData);
 

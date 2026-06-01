@@ -296,16 +296,23 @@ void FNetTypeStats::Accumulate(FNetStatsContext& Context)
 #define UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, ValueName, StatsData) FCsvProfiler::RecordCustomStat(StatsName, CSV_CATEGORY_INDEX(Iris##ValueName##Count), static_cast<int32>(StatsData.Values[FNetTypeStatsData::EStatsIndex::ValueName].Count) , ECsvCustomStatOp::Set)
 #define UE_NET_STATS_RECORD_TYPESTATS_BITS(StatsName, ValueName, StatsData) FCsvProfiler::RecordCustomStat(StatsName, CSV_CATEGORY_INDEX(Iris##ValueName##KBytes), float((StatsData.Values[FNetTypeStatsData::EStatsIndex::ValueName].Bits + 7U) / 8) / 1000.f , ECsvCustomStatOp::Set)
 
-void FNetTypeStats::ReportCSVStats()
+void FNetTypeStats::ReportStats(uint32 GameInstanceId, uint64 EngineFrameNumber)
 {
+#if UE_NET_IRIS_CSV_STATS || UE_NET_TRACE_ENABLED
+	bIsEnabled = false;
 #if UE_NET_IRIS_CSV_STATS
-
 	FCsvProfiler* Profiler = FCsvProfiler::Get();
-	bIsEnabled = Profiler->IsCapturing();
+	const bool bCSVCapturing = Profiler->IsCapturing();
+	bIsEnabled |= bCSVCapturing;
+#endif
+#if UE_NET_TRACE_ENABLED
+	const bool bTraceEnabled = FNetTrace::IsEnabled();
+	bIsEnabled |= bTraceEnabled;
+#endif
 
 	if (bIsEnabled)
 	{
-		IRIS_PROFILER_SCOPE(FNetTypeStats_ReportCSVStats);
+		IRIS_PROFILER_SCOPE(FNetTypeStats_ReportStats);
 
 		// Accumulate stats from child contexts into the parent one
 		AccumulateChildrenToParent();
@@ -317,38 +324,59 @@ void FNetTypeStats::ReportCSVStats()
 			const FName StatsName = TypeStatsNames[StatsIndex];
 			FNetTypeStatsData& TypeStatsData = TypeStatsDatas[StatsIndex];
 
-			// Report, we could do a loop here but we might end up not wanting to report all collected stats.
-			UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, PreUpdate, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, PreUpdate, TypeStatsData);
+#if UE_NET_IRIS_CSV_STATS
+			if (bCSVCapturing)
+			{
+				// Report, we could do a loop here but we might end up not wanting to report all collected stats.
+				UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, PreUpdate, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, PreUpdate, TypeStatsData);
 
-			UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, Poll, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, Poll, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, Poll, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, Poll, TypeStatsData);
 
-			UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, PollWaste, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, PollWaste, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, PollWaste, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, PollWaste, TypeStatsData);
 
-			UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, Quantize, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, Quantize, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, Quantize, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, Quantize, TypeStatsData);
 
-			UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, Write, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, Write, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_BITS(StatsName, Write, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, Write, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, Write, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_BITS(StatsName, Write, TypeStatsData);
 
-			UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, WriteWaste, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, WriteWaste, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_BITS(StatsName, WriteWaste, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_TIME(StatsName, WriteWaste, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, WriteWaste, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_BITS(StatsName, WriteWaste, TypeStatsData);
 
-			UE_NET_STATS_RECORD_TYPESTATS_BITS(StatsName, WriteCreationInfo, TypeStatsData);
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, WriteCreationInfo, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_BITS(StatsName, WriteCreationInfo, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, WriteCreationInfo, TypeStatsData);
 
-			UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, WriteExports, TypeStatsData);
+				UE_NET_STATS_RECORD_TYPESTATS_COUNT(StatsName, WriteExports, TypeStatsData);
+			}
+#endif
+
+#if UE_NET_TRACE_ENABLED
+			if (bTraceEnabled)
+			{
+				FNetTraceTypeStatsCounters Counters;
+				Counters.PollCount = TypeStatsData.Values[FNetTypeStatsData::EStatsIndex::Poll].Count;
+				Counters.PollWasteCount = TypeStatsData.Values[FNetTypeStatsData::EStatsIndex::PollWaste].Count;
+				Counters.WriteCount = TypeStatsData.Values[FNetTypeStatsData::EStatsIndex::Write].Count;
+				Counters.WriteWasteCount = TypeStatsData.Values[FNetTypeStatsData::EStatsIndex::WriteWaste].Count;
+				Counters.WriteBits = TypeStatsData.Values[FNetTypeStatsData::EStatsIndex::Write].Bits;
+				Counters.WriteWasteBits = TypeStatsData.Values[FNetTypeStatsData::EStatsIndex::WriteWaste].Bits;
+				if (Counters.PollCount > 0 || Counters.WriteCount > 0 || Counters.WriteBits > 0)
+				{
+					UE_NET_TRACE_TYPE_STATS(GameInstanceId, EngineFrameNumber, StatsName, Counters, ENetTraceVerbosity::Trace);
+				}
+			}
+#endif
 
 			// Reset
 			TypeStatsData.Reset();
 		}
 	}
-
-#endif
+#endif // UE_NET_IRIS_CSV_STATS || UE_NET_TRACE_ENABLED
 }
 
 #undef UE_NET_STATS_RECORD_TYPESTATS_TIME

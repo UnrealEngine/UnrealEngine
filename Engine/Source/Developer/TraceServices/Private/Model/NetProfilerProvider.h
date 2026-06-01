@@ -12,6 +12,18 @@ namespace TraceServices
 class FAnalysisSessionLock;
 class FStringStore;
 
+struct FNetProfilerTypeStatsSample
+{
+	uint64 EngineFrameNumber = 0;
+	FNetProfilerNameIndexType TypeNameIndex = 0;
+	uint32 PollCount = 0;
+	uint32 PollWasteCount = 0;
+	uint32 WriteCount = 0;
+	uint32 WriteWasteCount = 0;
+	uint32 WriteBits = 0;
+	uint32 WriteWasteBits = 0;
+};
+
 struct FNetProfilerGameInstanceInternal
 {
 	FNetProfilerGameInstance Instance;
@@ -22,8 +34,10 @@ struct FNetProfilerGameInstanceInternal
 	TPagedArray<FNetProfilerFrame>* Frames;
 	TPagedArray<FNetProfilerStats>* FrameStats;
 
+	TPagedArray<FNetProfilerTypeStatsSample>* TypeStatsSamples = nullptr;
+
 	uint32 ObjectsChangeCount;
-	uint32 FramesChangeCount;	
+	uint32 FramesChangeCount;
 };
 
 struct FNetProfilerConnectionData
@@ -81,6 +95,8 @@ public:
 	FNetProfilerObjectInstance& CreateObject(uint32 GameInstanceIndex);
 	FNetProfilerObjectInstance* EditObject(uint32 GameInstanceIndex, uint32 ObjectIndex);
 
+	void AddTypeStatsSample(uint32 GameInstanceIndex, const FNetProfilerTypeStatsSample& Sample);
+
 	// INetProfilerProvider Interface
 
 	virtual uint32 GetNetTraceVersion() const override;
@@ -133,6 +149,7 @@ public:
 	// Stats queries
 	virtual ITable<FNetProfilerAggregatedStats>* CreateAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd, uint32 StartPosition, uint32 EndPosition) const override;
 	virtual ITable<FNetProfilerAggregatedStatsCounterStats>* CreateStatsCountersAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const override;
+	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const override;
 
 	const TCHAR* InternalGetNetProfilerName(FNetProfilerNameIndexType NameIndex) const { return Names[NameIndex].Name; }
 private:
@@ -157,6 +174,7 @@ private:
 
 	TTableLayout<FNetProfilerAggregatedStats> AggregatedStatsTableLayout;
 	TTableLayout<FNetProfilerAggregatedStatsCounterStats> AggregatedStatsCounterStatsTableLayout;
+	TTableLayout<FNetProfilerAggregatedTypeStats> AggregatedTypeStatsTableLayout;
 
 	uint32 NetTraceVersion;
 	uint32 ConnectionChangeCount;

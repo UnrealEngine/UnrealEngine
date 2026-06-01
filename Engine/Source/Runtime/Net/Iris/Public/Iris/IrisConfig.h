@@ -39,6 +39,11 @@ IRISCORE_API bool IsSchedulingCreationDependenciesFirst();
 #	define UE_NET_IRIS_CSV_STATS CSV_PROFILER_STATS
 #endif
 
+/** Gates the per-frame ReportCSVStats flush call so TypeStats data is emitted to NetTrace and CSV.*/
+#ifndef UE_NET_IRIS_TYPE_STATS_ENABLED
+#	define UE_NET_IRIS_TYPE_STATS_ENABLED (UE_NET_IRIS_CSV_STATS || UE_NET_TRACE_ENABLED)
+#endif
+
 /** Enables code that detects non-thread safe access to network data */
 #ifndef UE_NET_THREAD_SAFETY_CHECK
 #	define UE_NET_THREAD_SAFETY_CHECK DO_CHECK

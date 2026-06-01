@@ -1223,13 +1223,17 @@ void UReplicationSystem::PostSendUpdate()
 		UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PostTickFlush };
 		Impl->UpdateDataStreams(DataStreamUpdateParams);
 
+#if UE_NET_IRIS_TYPE_STATS_ENABLED
+		{
+			FNetTypeStats& TypeStats = Impl->ReplicationSystemInternal.GetNetTypeStats();
+			TypeStats.ReportStats(GetId(), GFrameCounter);
+		}
+#endif
+
 #if UE_NET_IRIS_CSV_STATS
 		{
 			FNetSendStats& SendStats = Impl->ReplicationSystemInternal.GetSendStats();
 			SendStats.ReportCsvStats();
-
-			FNetTypeStats& TypeStats = Impl->ReplicationSystemInternal.GetNetTypeStats();
-			TypeStats.ReportCSVStats();
 
 			FReplicationStats& ReplicationStats = Impl->ReplicationSystemInternal.GetTickReplicationStats();
 			ReplicationStats.ReportCSVStats();

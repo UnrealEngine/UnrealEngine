@@ -59,6 +59,12 @@ void FNetworkingProfilerCommands::RegisterCommands()
 		"Toggles the visibility of the Net Stats view.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+
+	UI_COMMAND(ToggleNetworkWasteViewVisibility,
+		"Network Waste",
+		"Toggles the Network Waste view (per-class poll / send / bandwidth waste %).\n\nLegacy replication not supported.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
 }
 UE_ENABLE_OPTIMIZATION_SHIP
 
