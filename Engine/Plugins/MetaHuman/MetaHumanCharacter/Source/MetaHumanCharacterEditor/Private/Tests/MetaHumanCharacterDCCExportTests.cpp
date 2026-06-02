@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEyes.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
+#include "Tests/MetaHumanCharacterTestUtils.h"
 
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
@@ -112,6 +113,9 @@ BEGIN_DEFINE_SPEC(FDCCExportTest, "MetaHumanCreator.DCCExport.ExportCharacterFor
 
 		Subsystem->InitializeFromPreset(Character.Get(), Preset);
 
+		// Set up the TDS exchange code handler (from command line) so the blocking cloud requests below can authenticate
+		TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = UE::MetaHuman::TestUtils::MakeTDSScopedExchangeCodeHandler();
+
 		// Rig the character (blocking) so it is ready for DCC export
 		FMetaHumanCharacterAutoRiggingRequestParams RiggingParams;
 		RiggingParams.bBlocking = true;
@@ -186,8 +190,7 @@ void FDCCExportTest::Define()
 
 			TestTrue(TEXT("Character is not rigged"), Subsystem->GetRiggingState(Character.Get()) != EMetaHumanCharacterRigState::Rigged);
 
-			AddExpectedErrorPlain(TEXT("Character is not rigged"), EAutomationExpectedErrorFlags::Contains, 1);
-			AddExpectedErrorPlain(TEXT("MetaHuman Character DCC export failed"), EAutomationExpectedErrorFlags::Contains, 1);
+			AddExpectedErrorPlain(TEXT("MetaHuman Character DCC export failed"), EAutomationExpectedErrorFlags::Contains, 2);
 
 			FMetaHumanCharacterEditorDCCExportParameters ExportParams;
 			ExportParams.OutputFolderPath = OutputFolder;
