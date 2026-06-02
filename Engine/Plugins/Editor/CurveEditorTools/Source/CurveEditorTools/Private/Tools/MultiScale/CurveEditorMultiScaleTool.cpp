@@ -421,6 +421,8 @@ void FCurveEditorMultiScaleTool::OnDragStart(EAxis::Type InActiveAxis)
 
 			KeyData.StartKeyPositions.SetNumZeroed(KeyData.Handles.Num());
 			Curve->GetKeyPositions(KeyData.Handles, KeyData.StartKeyPositions);
+			// Init this so OnDragEnd -> ApplyLastKeyPositions -> SetKeyPositions with KeyHandles.Num() == LastDraggedKeyPositions.Num()
+			KeyData.LastDraggedKeyPositions = KeyData.StartKeyPositions;
 			if (KeyData.StartKeyPositions.Num() == 0)
 			{
 				continue;
@@ -695,6 +697,11 @@ void FCurveEditorMultiScaleTool::ApplyLastKeyPositions()
 	
 	for (const FKeyData& KeyData : KeysByCurve)
 	{
+		if (!ensure(KeyData.Handles.Num() == KeyData.LastDraggedKeyPositions.Num()))
+		{
+			continue;
+		}
+		
 		if (FCurveModel* Curve = CurveEditor->FindCurve(KeyData.CurveID))
 		{
 			Curve->SetKeyPositions(KeyData.Handles, KeyData.LastDraggedKeyPositions, EPropertyChangeType::ValueSet);
