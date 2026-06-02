@@ -1165,9 +1165,9 @@ void SCurveEditorPanel::EnablePendingFocusOnHovering(const bool InEnabled)
 	PendingFocus.Enable(InEnabled);
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TWeakPtr<FExtender> InBaseExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TSharedPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender.Pin());
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender);
 
 	// Framing
 	MenuBuilder.BeginSection("Framing", LOCTEXT("FrameHeader", "Frame"));
@@ -1213,9 +1213,9 @@ TSharedRef<SWidget> SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu(TWeak
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeCurvesMenu(TWeakPtr<FExtender> InBaseExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeCurvesMenu(TSharedPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender.Pin());
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender);
 	AddPreInfinityToMenu(MenuBuilder);
 	AddPostInfinityToMenu(MenuBuilder);
 	return MenuBuilder.MakeWidget();
@@ -1338,14 +1338,15 @@ TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 {
 	// We're going to create a new Extender and add the main Curve Editor icons to it.
 	// We combine this with the extender provided by the Curve Editor Module as that extender has been extended by tools
-	TSharedPtr<FExtender> Extender = CombineEditorExtensions();
-
-	Extender->AddToolBarExtension(
+	TSharedPtr<FExtender> BaseExternalExtenders = CombineEditorExtensions();
+	
+	const TSharedRef<FExtender> RootExtender = MakeShared<FExtender>();
+	RootExtender->AddToolBarExtension(
 		"Asset", EExtensionHook::After, GetCommands(),
-		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, Extender.ToWeakPtr())
+		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, BaseExternalExtenders)
 	);
 	
-	return Extender;
+	return RootExtender;
 }
 
 TSharedPtr<FExtender> SCurveEditorPanel::CombineEditorExtensions() const
@@ -1368,7 +1369,7 @@ TSharedPtr<FExtender> SCurveEditorPanel::CombineEditorExtensions() const
 	return FExtender::Combine(ToolbarExtenders);
 }
 
-void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TWeakPtr<FExtender> InBaseExtender)
+void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedPtr<FExtender> InBaseExtender)
 {
 	using namespace UE::CurveEditor;
 	
@@ -1623,9 +1624,9 @@ EVisibility SCurveEditorPanel::ShouldInstructionOverlayBeVisible() const
 	return bCurvesAreVisible ? EVisibility::Hidden : EVisibility::HitTestInvisible;
 }
 
-TSharedRef<SWidget> SCurveEditorPanel::MakeToolsComboMenu(TWeakPtr<FExtender> InBaseExtender)
+TSharedRef<SWidget> SCurveEditorPanel::MakeToolsComboMenu(TSharedPtr<FExtender> InBaseExtender)
 {
-	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender.Pin());
+	FMenuBuilder MenuBuilder(true, CurveEditor->GetCommands(), InBaseExtender);
 
 	MenuBuilder.BeginSection(TEXT("Tools"));
 	MenuBuilder.AddMenuEntry(FCurveEditorCommands::Get().DeactivateCurrentTool);
