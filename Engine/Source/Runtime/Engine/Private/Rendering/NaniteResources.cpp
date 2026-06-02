@@ -2488,6 +2488,41 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 #if RHI_RAYTRACING
 	bHasRayTracingRepresentation = IsRayTracingAllowed() && SkinnedAsset->GetSupportRayTracing();
+
+	if (bHasRayTracingRepresentation)
+	{
+		const int32 LODCount = RenderData->LODRenderData.Num();
+		RayTracingFallbackLODs.SetNum(LODCount);
+
+		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+		{
+			const FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
+			const FSkeletalMeshLODInfo* LODInfo = SkinnedAsset->GetLODInfo(LODIndex);
+
+			FSkinnedFallbackLODInfo& FallbackLOD = RayTracingFallbackLODs[LODIndex];
+			FallbackLOD.Sections.SetNum(LODRenderData.RenderSections.Num());
+
+			for (int32 SectionIndex = 0; SectionIndex < LODRenderData.RenderSections.Num(); ++SectionIndex)
+			{
+				const FSkelMeshRenderSection& RenderSection = LODRenderData.RenderSections[SectionIndex];
+
+				// If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
+				int32 UseMaterialIndex = RenderSection.MaterialIndex;
+				if (LODInfo && SectionIndex < LODInfo->LODMaterialMap.Num() && SkinnedAsset->IsValidMaterialIndex(LODInfo->LODMaterialMap[SectionIndex]))
+				{
+					UseMaterialIndex = FMath::Clamp(LODInfo->LODMaterialMap[SectionIndex], 0, SkinnedAsset->GetNumMaterials());
+				}
+
+				UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
+				if (ShadingMaterial == nullptr)
+				{
+					ShadingMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+				}
+
+				FallbackLOD.Sections[SectionIndex].MaterialProxy = ShadingMaterial->GetRenderProxy();
+			}
+		}
+	}
 #endif
 
 	bOpaqueOrMasked = true; // Nanite only supports opaque
@@ -2782,7 +2817,11 @@ int32 FSkinnedSceneProxy::GetFirstValidStaticRayTracingGeometryLODIndex() const
 
 void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool bUseStaticRayTracingGeometry, bool bWillCacheInstance, TArray<FMeshBatch>& OutMaterials) const
 {
+	check(RenderData->LODRenderData.IsValidIndex(LODIndex));
+	check(RayTracingFallbackLODs.IsValidIndex(LODIndex));
 	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+	const FSkinnedFallbackLODInfo& FallbackLOD = RayTracingFallbackLODs[LODIndex];
+	check(FallbackLOD.Sections.Num() == LODData.RenderSections.Num());
 
 	OutMaterials.SetNum(LODData.RenderSections.Num());
 
@@ -2791,7 +2830,7 @@ void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool b
 		const bool bWireframe = false;
 
 		const FSkelMeshRenderSection& RenderSection = LODData.RenderSections[SectionIndex];
-		const FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
+		const FSkinnedFallbackLODInfo::FSectionInfo& SectionInfo = FallbackLOD.Sections[SectionIndex];
 
 		FMeshBatch& MeshBatch = OutMaterials[SectionIndex];
 		MeshBatch.Type = PT_TriangleList;
@@ -2800,7 +2839,7 @@ void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool b
 			: MeshObject->GetSkinVertexFactory(nullptr, LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
 		check(MeshBatch.VertexFactory != nullptr);
 
-		MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
+		MeshBatch.MaterialRenderProxy = SectionInfo.MaterialProxy;
 		MeshBatch.bWireframe = bWireframe;
 		MeshBatch.SegmentIndex = SectionIndex;
 		MeshBatch.LODIndex = bWillCacheInstance ? 0 : LODIndex; // CacheRayTracingPrimitive(...) currently assumes that primitives with CacheInstances flag only cache mesh commands for one LOD

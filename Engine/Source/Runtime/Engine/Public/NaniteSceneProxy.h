@@ -849,6 +849,18 @@ protected:
 	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
+
+	struct FSkinnedFallbackLODInfo
+	{
+		struct FSectionInfo
+		{
+			const FMaterialRenderProxy* MaterialProxy = nullptr;
+		};
+
+		TArray<FSectionInfo, TInlineAllocator<1>> Sections;
+	};
+
+	TArray<FSkinnedFallbackLODInfo> RayTracingFallbackLODs;
 #endif
 
 	uint32 NaniteResourceID = INDEX_NONE;
