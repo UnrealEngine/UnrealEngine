@@ -47,6 +47,7 @@ namespace UE::AIAssistant::SlateQuerier
 		TOptional<FString> ItemDescriptor;
 		TOptional<FString> CategoryName;
 		TOptional<TArray<FString>> WidgetPath;
+		TOptional<TArray<FString>> WidgetAdditionalContext;
 
 		BEGIN_JSON_SERIALIZER
 		JSON_SERIALIZE("toplevel_window_name", TopWindowName);
@@ -66,6 +67,7 @@ namespace UE::AIAssistant::SlateQuerier
 		JSON_SERIALIZE_OPTIONAL("item_descriptor", ItemDescriptor);
 		JSON_SERIALIZE_OPTIONAL("category_name", CategoryName);
 		JSON_SERIALIZE_OPTIONAL_ARRAY("widget_path", WidgetPath);
+		JSON_SERIALIZE_OPTIONAL_ARRAY("widget_additional_context", WidgetAdditionalContext);
 		END_JSON_SERIALIZER
 	};
 
@@ -97,6 +99,17 @@ namespace UE::AIAssistant::SlateQuerier
 		 * Generate query and hidden instructions to Assistant.
 		 */
 		void GenerateQuery();
+
+		/**
+		 * Let widgets along the path override the generated query and its hidden instructions. Scans from leaf
+		 * to root and resolves each independently: the widget closest to the leaf that returns a query override
+		 * sets the visible GeneratedQuery, and the widget closest to the leaf that returns additional
+		 * instructions replaces the hidden hint in InOutInstructionArgs. Return true if a widget overrode the
+		 * query or the instructions. No-op for the Assistant panel.
+		 */
+		bool ApplyQueryOverridesFromWidgetPath(
+			const FFormatNamedArguments& InQueryArgs,
+			FFormatNamedArguments& InOutInstructionArgs);
 
 		/**
 		 * Generate context packet JSON to send to Assistant for additonal context clues.
