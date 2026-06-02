@@ -8,15 +8,6 @@
 
 #include "NiagaraToolset_Assets.generated.h"
 
-/**
- * Decoded metadata for a Niagara script asset.
- *
- * Flat record of the asset-registry tags emitted by UNiagaraScript, plus the
- * asset's identity. Filled in by GetNiagaraScriptDigest from a script asset's
- * object path. No LoadObject is performed - the digest is built entirely from
- * registry tags. Empty FString fields indicate the corresponding tag is unset
- * (e.g. no Category text on the script).
- */
 USTRUCT(BlueprintType)
 struct FNiagaraExt_ScriptDigest
 {
@@ -42,9 +33,9 @@ struct FNiagaraExt_ScriptDigest
 	UPROPERTY(EditAnywhere, Category = "Script")
 	ENiagaraScriptLibraryVisibility LibraryVisibility = ENiagaraScriptLibraryVisibility::Unexposed;
 
-	/// Bitmask of stack contexts a Module is compatible with. 0 for non-Module scripts.
+	/// Stack contexts a Module is compatible with. Empty for non-Module scripts.
 	UPROPERTY(EditAnywhere, Category = "Script")
-	int32 ModuleUsageBitmask = 0;
+	TArray<ENiagaraScriptUsage> SupportedUsages;
 
 	/// Library category text (empty if unset)
 	UPROPERTY(EditAnywhere, Category = "Script")
@@ -67,12 +58,32 @@ struct FNiagaraExt_ScriptDigest
 	bool bSuggested = false;
 };
 
-/**
- * Asset discovery group defining content directory paths.
- *
- * Groups asset paths by purpose (templates, modules, materials, etc.)
- * with descriptions to guide asset discovery.
- */
+/// Selects which version(s) of a versioned Niagara script a metadata write targets.
+UENUM()
+enum class ENiagaraToolsetScriptVersionTarget : uint8
+{
+	/// Update only the exposed (published) version. Default; matches editor UI behavior.
+	Exposed,
+	/// Update only the latest version in VersionData (may equal Exposed).
+	Latest,
+	/// Update every version returned by GetAllAvailableVersions.
+	All
+};
+
+USTRUCT(BlueprintType)
+struct FNiagaraExt_SetScriptMetadataResult
+{
+	GENERATED_BODY()
+
+	/// True when at least one version's metadata was updated in memory.
+	UPROPERTY(EditAnywhere, Category = "Result")
+	bool bSuccess = false;
+
+	/// Number of FVersionedNiagaraScriptData entries that were modified.
+	UPROPERTY(EditAnywhere, Category = "Result")
+	int32 VersionsUpdated = 0;
+};
+
 USTRUCT(BlueprintType)
 struct FNiagaraToolsetAssetDiscoveryGroup
 {
@@ -87,21 +98,8 @@ struct FNiagaraToolsetAssetDiscoveryGroup
 	TArray<FString> Paths;
 };
 
-/**
- * Niagara Toolset for discovery of Niagara script assets.
- *
- * Provides:
- * - GetAssetDiscoveryInfo: project-configured asset discovery groups
- * - FindNiagaraScripts: asset registry search filtered by usage, visibility, name, and module usage bitmask
- * - GetNiagaraScriptDigest: decoded asset-registry tags for a single script
- *
- * All functions read from the asset registry without LoadObject. Pair with
- * NiagaraToolset_System.AddModule to drop discovered modules into a stack.
- *
- * Note: FAssetData JSON serialization does not include the TagsAndValues map (it
- * is not a UPROPERTY), so callers wanting decoded metadata for a result row from
- * FindNiagaraScripts must round-trip through GetNiagaraScriptDigest.
- */
+/// Niagara Toolset for asset-registry-backed discovery and metadata editing of UNiagaraScript assets.
+/// Read paths use the asset registry only. Write paths load the script and refresh registry tags.
 UCLASS(Blueprintable)
 class UNiagaraToolset_Assets : public UNiagaraToolset
 {
@@ -111,9 +109,8 @@ public:
 
 	/**
 	 * Returns the project's configured asset discovery groups.
-	 * Each group describes a content directory's purpose and paths.
 	 *
-	 * @return Configured asset discovery groups, or an empty array if none are configured in NiagaraToolsetsSettings.
+	 * @return Configured groups, or an empty array if none are configured in NiagaraToolsetsSettings.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Assets")
 	static TArray<FNiagaraToolsetAssetDiscoveryGroup> GetAssetDiscoveryInfo();
@@ -121,20 +118,14 @@ public:
 	/**
 	 * Searches for UNiagaraScript assets matching the given filters.
 	 *
-	 * Reads filterable metadata from asset registry tags only - no LoadObject required.
-	 *
-	 * Tags reflect the exposed (published) version of versioned scripts; this
-	 * function does not need a version filter and there is no way to discover
-	 * non-exposed versions through the asset registry.
-	 *
-	 * @param FolderPath The folder to search within. Pass an empty string to search the entire project.
-	 * @param Name If non-empty, only return assets whose name contains this substring (case-insensitive).
-	 * @param Usages If non-empty, only return assets whose Usage matches one of the listed values. Empty array = all usages allowed.
-	 * @param Visibilities If non-empty, only return assets whose LibraryVisibility matches one of the listed values. Empty array defaults to {Library} (the editor's "Exposed") - explicit override required to surface Unexposed or Hidden scripts.
-	 * @param ModuleUsageBitmask If non-zero, restricts results to Module scripts whose ModuleUsageBitmask shares at least one bit with this argument (any-match). Non-Module scripts are excluded when this is non-zero. Pass 0 to disable the bitmask gate.
-	 * @param bRecursive Whether to search subfolders. Ignored when FolderPath is empty (whole-project scan is always exhaustive).
-	 * @param bIncludeDeprecated If false (default usage), assets whose exposed version has bDeprecated=true are excluded. Pass true only when the caller explicitly wants to surface deprecated assets (e.g. searching for the canonical replacement of a known deprecated module).
-	 * @return Array of AssetData entries for matching scripts. Use GetNiagaraScriptDigest to decode tag metadata for any row.
+	 * @param FolderPath Folder to search within; empty searches the whole project.
+	 * @param Name Substring filter on asset name (case-insensitive); empty matches all.
+	 * @param Usages Allowed Usage values; empty matches all.
+	 * @param Visibilities Allowed LibraryVisibility values; empty defaults to {Library}.
+	 * @param SupportedUsages Restricts results to Module scripts whose supported stack contexts include any of these; empty disables the gate.
+	 * @param bRecursive Whether to search subfolders. Ignored when FolderPath is empty.
+	 * @param bIncludeDeprecated When false, assets marked deprecated are excluded.
+	 * @return Matching AssetData rows. Round-trip through GetNiagaraScriptDigest to decode tag metadata (FAssetData JSON does not serialize the tag map).
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Assets")
 	static TArray<FAssetData> FindNiagaraScripts(
@@ -142,21 +133,32 @@ public:
 		FString Name,
 		TArray<ENiagaraScriptUsage> Usages,
 		TArray<ENiagaraScriptLibraryVisibility> Visibilities,
-		int32 ModuleUsageBitmask,
+		TArray<ENiagaraScriptUsage> SupportedUsages,
 		bool bRecursive,
 		bool bIncludeDeprecated);
 
 	/**
 	 * Returns the decoded asset-registry tag metadata for a Niagara script asset.
 	 *
-	 * Looks up the asset by object path in the asset registry and reads its tags;
-	 * no LoadObject is performed. Returned fields reflect the exposed (published)
-	 * version when the script uses FVersionedNiagaraScriptData versioning - the
-	 * registry never carries non-exposed-version metadata.
-	 *
 	 * @param ObjectPath Full object path of the script (e.g. "/Niagara/Modules/Spawn/Initialize Particle.Initialize Particle").
-	 * @return Decoded digest. If the path is invalid or not a UNiagaraScript, an error is raised and a default-initialized digest is returned.
+	 * @return Decoded digest, or a default-initialized digest on lookup failure.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Assets")
 	static FNiagaraExt_ScriptDigest GetNiagaraScriptDigest(FString ObjectPath);
+
+	/**
+	 * Sets the Description field on a Niagara script's FVersionedNiagaraScriptData.
+	 *
+	 * Does not checkout or save the asset but will update the asset registry tags.
+	 *
+	 * @param ObjectPath Full object path of the script.
+	 * @param NewDescription New description text.
+	 * @param VersionTarget Which version(s) of the script to update.
+	 * @return Result reporting success and the number of versions touched.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Assets")
+	static FNiagaraExt_SetScriptMetadataResult SetNiagaraScriptDescription(
+		FString ObjectPath,
+		FString NewDescription,
+		ENiagaraToolsetScriptVersionTarget VersionTarget);
 };

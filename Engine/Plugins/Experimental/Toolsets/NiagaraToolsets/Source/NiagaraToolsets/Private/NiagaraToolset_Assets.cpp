@@ -4,6 +4,8 @@
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/ARFilter.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/Package.h"
 
 #include "NiagaraToolsetsSettings.h"
 
@@ -83,6 +85,51 @@ namespace
 		const FString Qualified = FString::Printf(TEXT("%s::%s"), *EnumObj->GetName(), *Short);
 		return EnumObj->GetValueByNameString(Qualified);
 	}
+
+	/**
+	 * Resolves the set of FVersionedNiagaraScriptData entries on a script that
+	 * match the requested version target. Returns pointers into the script's
+	 * VersionData array - lifetime is tied to the script while we hold a hard
+	 * reference to it.
+	 */
+	TArray<FVersionedNiagaraScriptData*> ResolveTargetVersions(
+		UNiagaraScript& Script,
+		ENiagaraToolsetScriptVersionTarget VersionTarget)
+	{
+		TArray<FVersionedNiagaraScriptData*> Out;
+		switch (VersionTarget)
+		{
+		case ENiagaraToolsetScriptVersionTarget::Exposed:
+		{
+			const FGuid Exposed = Script.GetExposedVersion().VersionGuid;
+			if (FVersionedNiagaraScriptData* Data = Script.GetScriptData(Exposed))
+			{
+				Out.Add(Data);
+			}
+			break;
+		}
+		case ENiagaraToolsetScriptVersionTarget::Latest:
+		{
+			if (FVersionedNiagaraScriptData* Data = Script.GetLatestScriptData())
+			{
+				Out.Add(Data);
+			}
+			break;
+		}
+		case ENiagaraToolsetScriptVersionTarget::All:
+		{
+			for (const FNiagaraAssetVersion& V : Script.GetAllAvailableVersions())
+			{
+				if (FVersionedNiagaraScriptData* Data = Script.GetScriptData(V.VersionGuid))
+				{
+					Out.Add(Data);
+				}
+			}
+			break;
+		}
+		}
+		return Out;
+	}
 }
 
 TArray<FAssetData> UNiagaraToolset_Assets::FindNiagaraScripts(
@@ -90,7 +137,7 @@ TArray<FAssetData> UNiagaraToolset_Assets::FindNiagaraScripts(
 	FString Name,
 	TArray<ENiagaraScriptUsage> Usages,
 	TArray<ENiagaraScriptLibraryVisibility> Visibilities,
-	int32 ModuleUsageBitmask,
+	TArray<ENiagaraScriptUsage> SupportedUsages,
 	bool bRecursive,
 	bool bIncludeDeprecated)
 {
@@ -173,7 +220,7 @@ TArray<FAssetData> UNiagaraToolset_Assets::FindNiagaraScripts(
 			}
 		}
 
-		if (ModuleUsageBitmask != 0)
+		if (!SupportedUsages.IsEmpty())
 		{
 			if (AssetUsage != ModuleUsageName)
 			{
@@ -181,7 +228,12 @@ TArray<FAssetData> UNiagaraToolset_Assets::FindNiagaraScripts(
 			}
 			int32 AssetBitmask = 0;
 			Asset.GetTagValue(TagModuleUsageBitmask, AssetBitmask);
-			if ((AssetBitmask & ModuleUsageBitmask) == 0)
+			const bool bAnyMatch = SupportedUsages.ContainsByPredicate(
+				[AssetBitmask](ENiagaraScriptUsage U)
+				{
+					return UNiagaraScript::IsSupportedUsageContextForBitmask(AssetBitmask, U);
+				});
+			if (!bAnyMatch)
 			{
 				continue;
 			}
@@ -245,7 +297,13 @@ FNiagaraExt_ScriptDigest UNiagaraToolset_Assets::GetNiagaraScriptDigest(FString 
 		}
 	}
 
-	Asset.GetTagValue(TagModuleUsageBitmask, Digest.ModuleUsageBitmask);
+	int32 AssetModuleUsageBitmask = 0;
+	if (Asset.GetTagValue(TagModuleUsageBitmask, AssetModuleUsageBitmask) && AssetModuleUsageBitmask != 0)
+	{
+		Digest.SupportedUsages = UNiagaraScript::GetSupportedUsageContextsForBitmask(
+			AssetModuleUsageBitmask, /*bIncludeHiddenUsages=*/false);
+	}
+
 	Asset.GetTagValue(TagCategory, Digest.Category);
 	Asset.GetTagValue(TagDescription, Digest.Description);
 	Asset.GetTagValue(TagKeywords, Digest.Keywords);
@@ -263,6 +321,56 @@ FNiagaraExt_ScriptDigest UNiagaraToolset_Assets::GetNiagaraScriptDigest(FString 
 	}
 
 	return Digest;
+}
+
+FNiagaraExt_SetScriptMetadataResult UNiagaraToolset_Assets::SetNiagaraScriptDescription(
+	FString ObjectPath,
+	FString NewDescription,
+	ENiagaraToolsetScriptVersionTarget VersionTarget)
+{
+	FNiagaraExt_SetScriptMetadataResult Result;
+
+	if (ObjectPath.IsEmpty())
+	{
+		Error(LOCTEXT("SetDesc_EmptyPath", "ObjectPath must not be empty."));
+		return Result;
+	}
+
+	UNiagaraScript* Script = Cast<UNiagaraScript>(FSoftObjectPath(ObjectPath).TryLoad());
+	if (!Script)
+	{
+		Error(FText::Format(LOCTEXT("SetDesc_NotAScript",
+			"Asset at path '{0}' is not a UNiagaraScript or failed to load."),
+			FText::FromString(ObjectPath)));
+		return Result;
+	}
+
+	TArray<FVersionedNiagaraScriptData*> Targets = ResolveTargetVersions(*Script, VersionTarget);
+	if (Targets.Num() == 0)
+	{
+		Error(LOCTEXT("SetDesc_NoVersions",
+			"No matching version data on the script. Asset may be malformed."));
+		return Result;
+	}
+
+	Script->Modify();
+
+	const FText NewText = FText::FromString(NewDescription);
+	for (FVersionedNiagaraScriptData* Data : Targets)
+	{
+		Data->Description = NewText;
+		++Result.VersionsUpdated;
+	}
+
+	Script->MarkPackageDirty();
+
+	// Re-emit the Description registry tag so subsequent digests reflect the new value
+	// without a full package save. The tag sources from GetLatestScriptData() (the
+	// exposed version, not the newest) - the same version the default Exposed target writes.
+	IAssetRegistry::GetChecked().AssetUpdateTags(Script, EAssetRegistryTagsCaller::Fast);
+
+	Result.bSuccess = true;
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE
