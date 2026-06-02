@@ -12,6 +12,11 @@
 #include "ShaderCompilerCore.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "GaussianSplatComponent.h"
+#include "GaussianSplatInverseToneCurveLUT.h"
+#include "GaussianSplatSceneViewExtensionModule.h"
+#include "PixelShaderUtils.h"
+#include "RHIStaticStates.h"
+#include "Containers/SortedMap.h"
 
 #define INVALID_ID 0xFFFFFFFF
 
@@ -140,6 +145,9 @@ public:
 
 		PointScaleFactor = Component->PointScaleFactor;
 		OpacityScale     = Component->OpacityScale;
+
+		InverseToneCurveStrength = Component->bInvertToneCurve ? Component->InverseToneCurveStrength : 0.0f;
+		bInvertExpandGamutLUT = Component->bInvertExpandGamut;
 	}
 
 	int32 SplatID;
@@ -167,6 +175,8 @@ public:
 	float OpacityScale = 1.0f;
 
 	bool bVisible = true;
+	float InverseToneCurveStrength = 0.0f;
+	bool bInvertExpandGamutLUT = true;
 };
 
 FGaussianSplatRenderProxy* CreateRenderProxy(const UGaussianSplatComponent* Component)
@@ -187,6 +197,8 @@ void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily
 			bool bVisible = Component->ShouldRender();
 			const float PointScaleFactor = Component->PointScaleFactor;
 			const float OpacityScale = Component->OpacityScale;
+			float InverseToneCurveStrength = Component->bInvertToneCurve ? Component->InverseToneCurveStrength : 0.0f;
+			bool bInvertExpandGamutLUT = Component->bInvertExpandGamut;
 
 			ENQUEUE_RENDER_COMMAND(FCreateGaussianSplatRenderProxy)(
 				[
@@ -196,7 +208,9 @@ void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily
 					WorldToLocal,
 					bVisible,
 					PointScaleFactor,
-					OpacityScale
+					OpacityScale,
+					InverseToneCurveStrength,
+					bInvertExpandGamutLUT
 				](FRHICommandList& RHICmdList)
 				{
 					TSharedPtr<FGaussianSplatViewExtension> This = StaticCastWeakPtr<FGaussianSplatViewExtension>(WeakThis).Pin();
@@ -209,6 +223,8 @@ void FGaussianSplatViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily
 							(*Proxy)->bVisible = bVisible;
 							(*Proxy)->PointScaleFactor = PointScaleFactor;
 							(*Proxy)->OpacityScale = OpacityScale;
+							(*Proxy)->InverseToneCurveStrength = InverseToneCurveStrength;
+							(*Proxy)->bInvertExpandGamutLUT = bInvertExpandGamutLUT;
 						}
 					}
 				}
@@ -378,6 +394,33 @@ class FShadeGaussianSplatCS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FShadeGaussianSplatCS, "/Plugin/GaussianSplat/Private/GaussianSplatShading.usf", "MainCS", SF_Compute);
+
+// Applies the inverse tone curve to the splat scratch, then composites onto SceneColor
+// via ROP premultiplied alpha-over with transmittance carried in .a to match UE
+// SceneColor convention.
+class FInverseToneCurvePostBlendPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FInverseToneCurvePostBlendPS);
+	SHADER_USE_PARAMETER_STRUCT(FInverseToneCurvePostBlendPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, SplatColor)
+		SHADER_PARAMETER_TEXTURE(Texture3D, InverseToneCurveLUT)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InverseToneCurveLUTSampler)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
+		SHADER_PARAMETER(float, Strength)
+		SHADER_PARAMETER(float, InverseToneCurveLUTEdge)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return !IsMobilePlatform(Parameters.Platform);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FInverseToneCurvePostBlendPS, "/Plugin/GaussianSplat/Private/GaussianSplatInverseToneCurvePostBlend.usf", "MainPS", SF_Pixel);
 
 struct FTileCountDebugData
 {
@@ -735,7 +778,8 @@ void RasterizeHardware(
 	uint32 NumSplats,
 	FRDGBufferRef ShadedGaussianSplatBuffer,
 	const FScreenPassRenderTarget& Output,
-	FRDGBufferRef SplatCountBuffer
+	FRDGBufferRef SplatCountBuffer,
+	ERenderTargetLoadAction ColorLoadAction = ERenderTargetLoadAction::ELoad
 )
 {
 	const bool bGpuDrivenPipeline = IsGPUDrivenPipeline();
@@ -872,7 +916,7 @@ void RasterizeHardware(
 			PassParameters->VS.ShadedGaussianSplatBuffer = GraphBuilder.CreateSRV(ShadedGaussianSplatBuffer);
 			PassParameters->VS.SortedIndexBuffer = GraphBuilder.CreateSRV(GPUSortValuesBuffer[SortedBufferIndex], PF_R32_UINT);
 			PassParameters->PS.View = View.ViewUniformBuffer;
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ColorLoadAction);
 			PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthRead_StencilNop);
 
 			// Optional GPU-Driven Pipeline binding
@@ -888,7 +932,9 @@ void RasterizeHardware(
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+				// Color uses standard premultiplied alpha-over; alpha multiplies transmittances
+				// (Dst.a = Dst.a * (1 - Src.a)) to match UE SceneColor convention.
+				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
 				GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
 				GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_GreaterEqual>::GetRHI();
 				GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GEmptyVertexDeclaration.VertexDeclarationRHI;
@@ -1112,6 +1158,12 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 		return;
 	}
 
+	// Cached per-variant LUT RHI within this Render() call; doubles as the readiness
+	// gate for the per-proxy post-blend pass.
+	const bool bHWRaster = IsHardwareRasterization();
+	TSortedMap<GaussianSplat::EInverseToneCurveLUTVariant, FRHITexture*> LUTRHI;
+	FGaussianSplatSceneViewExtensionModule& Module = FModuleManager::GetModuleChecked<FGaussianSplatSceneViewExtensionModule>("GaussianSplatSceneViewExtension");
+
 	for (auto Itr = RenderProxy_RenderThread.CreateIterator(); Itr; ++Itr)
 	{
 		FGaussianSplatRenderProxy* RenderProxy = Itr.Value().Get();
@@ -1119,6 +1171,43 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 		{
 			continue;
 		}
+
+		FRHITexture* ProxyLUTRHI = nullptr;
+		if (RenderProxy->InverseToneCurveStrength > 0.0f)
+		{
+			const GaussianSplat::EInverseToneCurveLUTVariant Variant = static_cast<GaussianSplat::EInverseToneCurveLUTVariant>(RenderProxy->bInvertExpandGamutLUT);
+			FRHITexture*& CachedLUTRHI = LUTRHI.FindOrAdd(Variant);
+			if (CachedLUTRHI == nullptr)
+			{
+				CachedLUTRHI = Module.GetInverseToneCurveLUTRHI_RenderThread(RenderProxy->bInvertExpandGamutLUT);
+			}
+			ProxyLUTRHI = CachedLUTRHI;
+		}
+		const bool bProxyUsesInverseTC = ProxyLUTRHI != nullptr;
+
+		FScreenPassRenderTarget ProxyScratchRT;
+		if (bProxyUsesInverseTC)
+		{
+			// TODO: scissor the scratch + post-blend to the proxy's screen-space bounds
+			// rather than the full SceneColor extent. Currently this is one full-screen RT
+			// and one full-screen pass per inverse-TC proxy.
+			const FRDGTextureDesc ScratchDesc = FRDGTextureDesc::Create2D(
+				Output.Texture->Desc.Extent,
+				Output.Texture->Desc.Format,
+				FClearValueBinding::Black,
+				TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
+			FRDGTextureRef ScratchTexture = GraphBuilder.CreateTexture(ScratchDesc, TEXT("GaussianSplat.InverseScratch"));
+
+			// HW raster consumes the desc's clear binding on first bind below (EClear).
+			// Tiled-compute writes via UAV so we clear up-front via the binding here.
+			if (!bHWRaster)
+			{
+				AddClearRenderTargetPass(GraphBuilder, ScratchTexture);
+			}
+			ProxyScratchRT = FScreenPassRenderTarget(ScratchTexture, Output.ViewRect, ERenderTargetLoadAction::ELoad);
+		}
+
+		const FScreenPassRenderTarget& RasterTarget = bProxyUsesInverseTC ? ProxyScratchRT : Output;
 
 		FRDGBufferRef GaussianSplatBuffer = GraphBuilder.RegisterExternalBuffer(RenderProxy->GpuBuffer);
 		uint32 NumSplats = RenderProxy->NumSplats;
@@ -1185,13 +1274,45 @@ void FGaussianSplatViewExtension::Render(FRDGBuilder& GraphBuilder, const FScene
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GaussianSplat.Shade"), ERDGPassFlags::Compute, ComputeShader, PassParameters, GroupCount);
 		}
 
-		if (IsHardwareRasterization())
+		if (bHWRaster)
 		{
-			RasterizeHardware(GraphBuilder, View, SceneDepthTexture, NumSplats, ShadedGaussianSplatBuffer, Output, SplatCountBuffer);
+			const ERenderTargetLoadAction ColorLoadAction = bProxyUsesInverseTC ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad;
+			RasterizeHardware(GraphBuilder, View, SceneDepthTexture, NumSplats, ShadedGaussianSplatBuffer, RasterTarget, SplatCountBuffer, ColorLoadAction);
 		}
 		else
 		{
-			RasterizeTiledCompute(GraphBuilder, View, NumSplats, ShadedGaussianSplatBuffer, Output);
+			RasterizeTiledCompute(GraphBuilder, View, NumSplats, ShadedGaussianSplatBuffer, RasterTarget);
+		}
+
+		if (bProxyUsesInverseTC)
+		{
+			FInverseToneCurvePostBlendPS::FParameters* Params = GraphBuilder.AllocParameters<FInverseToneCurvePostBlendPS::FParameters>();
+			Params->RenderTargets[0]           = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ELoad);
+			Params->View                       = View.ViewUniformBuffer;
+			Params->SplatColor                 = GetScreenPassTextureInput(
+				FScreenPassTexture(ProxyScratchRT.Texture, ProxyScratchRT.ViewRect),
+				TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+			Params->InverseToneCurveLUT        = ProxyLUTRHI;
+			Params->InverseToneCurveLUTSampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+			Params->SvPositionToInputTextureUV =
+				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(ProxyScratchRT.Texture, ProxyScratchRT.ViewRect), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
+			Params->Strength                   = RenderProxy->InverseToneCurveStrength;
+			Params->InverseToneCurveLUTEdge    = static_cast<float>(ProxyLUTRHI->GetSizeX());
+
+			TShaderMapRef<FInverseToneCurvePostBlendPS> PixelShader(GetGlobalShaderMap(View.GetShaderPlatform()));
+			FPixelShaderUtils::AddFullscreenPass(
+				GraphBuilder,
+				GetGlobalShaderMap(View.GetShaderPlatform()),
+				RDG_EVENT_NAME("GaussianSplat.InverseToneCurvePostBlend.%s",
+					RenderProxy->bInvertExpandGamutLUT ? TEXT("FilmicTC_Full") : TEXT("FilmicTC")),
+				PixelShader,
+				Params,
+				Output.ViewRect,
+				// PS outputs (Color, Transmittance): color uses premult alpha-over via
+				// SrcAlpha (= transmittance); alpha multiplies transmittances to match UE
+				// SceneColor convention.
+				TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
 		}
 	}
 }

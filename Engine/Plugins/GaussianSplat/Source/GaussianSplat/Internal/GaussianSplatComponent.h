@@ -27,6 +27,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "GaussianSplat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float OpacityScale;
 
+	/**
+	 * Option to preserve original SDR splats colors by inverting UE's tonemapper filmic tone curve.
+	 * 
+	 * The filmic curve inversion (with default blue correction) is approximated with a pre-baked LUT.
+	 * Note that the more accurate standard ACES 2.0 inversion is not yet supported.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GaussianSplat", meta = (DisplayName = "Invert UE Tone Curve"))
+	bool bInvertToneCurve;
+
+	// 0 leaves the splat color untouched; 1 applies the full LUT inverse.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GaussianSplat", AdvancedDisplay, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", EditCondition = "bInvertToneCurve", EditConditionHides))
+	float InverseToneCurveStrength;
+
+	// When enabled, the tone-curve inversion also undoes UE's default expand-gamut step.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GaussianSplat", AdvancedDisplay, meta = (DisplayName = "Invert Default Expand Gamut", EditCondition = "bInvertToneCurve", EditConditionHides))
+	bool bInvertExpandGamut;
+
 public:
 
 	UE_API bool HasValidSplatData() const;

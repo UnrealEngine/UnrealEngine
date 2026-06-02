@@ -14,6 +14,9 @@ UGaussianSplatComponent::UGaussianSplatComponent(const FObjectInitializer& Objec
 	: Super(ObjectInitializer)
 	, PointScaleFactor(1.0f)
 	, OpacityScale(1.0f)
+	, bInvertToneCurve(false)
+	, InverseToneCurveStrength(1.0f)
+	, bInvertExpandGamut(true)
 {
 }
 

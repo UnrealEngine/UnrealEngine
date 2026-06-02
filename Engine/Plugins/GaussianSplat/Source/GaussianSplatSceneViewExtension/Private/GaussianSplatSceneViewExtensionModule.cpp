@@ -2,13 +2,18 @@
 
 #include "GaussianSplatSceneViewExtensionModule.h"
 
+#include "GaussianSplatInverseToneCurveLUTCache.h"
 #include "GaussianSplatRenderer.h"
 #include "GaussianSplatSceneViewExtensionRenderer.h"
 
 static TUniquePtr<FGaussianSplatSceneViewExtensionRenderer> GSceneViewExtensionRenderer;
 
+FGaussianSplatSceneViewExtensionModule::~FGaussianSplatSceneViewExtensionModule() = default;
+
 void FGaussianSplatSceneViewExtensionModule::StartupModule()
 {
+	InverseToneCurveLUTCache = MakeShared<GaussianSplat::FInverseToneCurveLUTCache, ESPMode::ThreadSafe>();
+
 	GSceneViewExtensionRenderer = MakeUnique<FGaussianSplatSceneViewExtensionRenderer>();
 	FGaussianSplatRendererRegistry::Get().Register(GSceneViewExtensionRenderer.Get());
 }
@@ -20,6 +25,13 @@ void FGaussianSplatSceneViewExtensionModule::ShutdownModule()
 		FGaussianSplatRendererRegistry::Get().Unregister(GSceneViewExtensionRenderer.Get());
 		GSceneViewExtensionRenderer.Reset();
 	}
+
+	InverseToneCurveLUTCache.Reset();
+}
+
+FRHITexture* FGaussianSplatSceneViewExtensionModule::GetInverseToneCurveLUTRHI_RenderThread(bool bInvertExpandGamut)
+{
+	return InverseToneCurveLUTCache ? InverseToneCurveLUTCache->GetRHI_RenderThread(bInvertExpandGamut) : nullptr;
 }
 
 IMPLEMENT_MODULE(FGaussianSplatSceneViewExtensionModule, GaussianSplatSceneViewExtension)
