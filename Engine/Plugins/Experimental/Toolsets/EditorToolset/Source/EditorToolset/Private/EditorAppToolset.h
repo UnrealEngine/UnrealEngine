@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CollectionManagerScriptingTypes.h"
 #include "CoreMinimal.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "Templates/SubclassOf.h"
@@ -190,9 +191,24 @@ struct FViewportCapture
 	TArray<FViewportLabel> LabeledActors;
 };
 
+/** Identifies a collection in the content browser. */
+USTRUCT(BlueprintType)
+struct FContentBrowserCollectionInfo
+{
+	GENERATED_BODY()
+
+	/** The collection's name. */
+	UPROPERTY(BlueprintReadWrite, Category = "EditorAppToolset")
+	FString Name;
+
+	/** How the collection is shared. */
+	UPROPERTY(BlueprintReadWrite, Category = "EditorAppToolset")
+	ECollectionScriptingShareType ShareType = ECollectionScriptingShareType::Local;
+};
+
 /// Tools for querying and modifying Unreal Editor state: console variables, asset imaging,
-/// actor and asset selection, viewport camera, content browser navigation, and Play-In-Editor
-/// session control.
+/// actor and asset selection, scene outliner folder selection, viewport camera, content browser
+/// navigation, content browser collections, and Play-In-Editor session control.
 UCLASS(MinimalAPI)
 class UEditorAppToolset : public UToolsetDefinition
 {
@@ -279,6 +295,22 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static void SelectActors(const TArray<AActor*>& Actors);
+
+	/*
+	 * Gets the folder paths selected across all open scene outliners.
+	 * @return Paths of folders currently selected in the level outliners.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static TArray<FString> GetSelectedOutlinerFolders();
+
+	/*
+	 * Selects the specified folders in every open scene outliner. Replaces the
+	 * existing folder selection; non-folder selections (e.g. selected actors)
+	 * are preserved.
+	 * @param FolderPaths The folder paths to select.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void SelectOutlinerFolders(const TArray<FString>& FolderPaths);
 
 	/*
 	 * Returns the position and rotation of the level viewport camera.
@@ -368,6 +400,50 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static TArray<FString> GetOpenAssets();
+
+	/*
+	 * Lists all collections in the content browser.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static TArray<FContentBrowserCollectionInfo> ListCollections();
+
+	/*
+	 * Returns the assets in the specified collection.
+	 * @param Collection The collection to query.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static TArray<FString> GetCollectionAssets(const FContentBrowserCollectionInfo& Collection);
+
+	/*
+	 * Creates a new static collection.
+	 * @param CollectionName The name of the new collection.
+	 * @param ShareType How the collection is shared.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void CreateCollection(const FString& CollectionName, ECollectionScriptingShareType ShareType);
+
+	/*
+	 * Deletes the specified collection.
+	 * @param Collection The collection to delete.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void DestroyCollection(const FContentBrowserCollectionInfo& Collection);
+
+	/*
+	 * Adds assets to the specified collection.
+	 * @param Collection The collection to add to.
+	 * @param AssetPaths The package paths of the assets to add.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void AddAssetsToCollection(const FContentBrowserCollectionInfo& Collection, const TArray<FString>& AssetPaths);
+
+	/*
+	 * Removes assets from the specified collection.
+	 * @param Collection The collection to remove from.
+	 * @param AssetPaths The package paths of the assets to remove.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void RemoveAssetsFromCollection(const FContentBrowserCollectionInfo& Collection, const TArray<FString>& AssetPaths);
 
 	/*
 	 * Starts a Play-In-Editor or Simulate-In-Editor session using the current level.

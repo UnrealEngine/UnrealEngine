@@ -19,6 +19,7 @@ public class EditorToolset : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"CollectionManager",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"CoreUObject",
@@ -32,6 +33,7 @@ public class EditorToolset : ModuleRules
 				"LevelEditor",
 				"RenderCore",
 				"RHI",
+				"SceneOutliner",
 				"Slate",
 				"SlateCore",
 				"SourceControl",

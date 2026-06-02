@@ -5,13 +5,21 @@
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "CollectionManagerModule.h"
+#include "CollectionManagerTypes.h"
 #include "ContentBrowserModule.h"
+#include "ICollectionContainer.h"
+#include "ICollectionManager.h"
 #include "Containers/Ticker.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SWindow.h"
 #include "Editor.h"
 #include "EditorAssetLibrary.h"
+#include "FolderTreeItem.h"
 #include "IContentBrowserSingleton.h"
+#include "ILevelEditor.h"
+#include "ISceneOutliner.h"
+#include "SSceneOutliner.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/AssetManager.h"
 #include "Editor/GroupActor.h"
@@ -325,20 +333,32 @@ TSharedPtr<FJsonObject> UEditorAppToolset::CVarToJson(IConsoleObject* CVar)
 	return CVarData;
 }
 
+namespace
+{
+	// Accept either object paths (/Game/Foo.Foo) or package paths (/Game/Foo). For the
+	// latter, synthesize the asset name from the package leaf so downstream APIs that
+	// require a complete object path can find the entry. Unparseable inputs (folder
+	// paths, empty strings, etc.) yield an invalid path.
+	FSoftObjectPath NormalizeAssetPath(const FString& InPath)
+	{
+		FSoftObjectPath Path(InPath);
+		if (Path.IsNull() || !Path.GetAssetFName().IsNone())
+		{
+			return Path;
+		}
+		const FString AssetName = FPackageName::GetLongPackageAssetName(InPath);
+		if (AssetName.IsEmpty())
+		{
+			return FSoftObjectPath();
+		}
+		return FSoftObjectPath(FTopLevelAssetPath(Path.GetLongPackageFName(), FName(*AssetName)));
+	}
+}
+
 UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& AssetPath)
 {
 	TObjectPtr<UToolCallAsyncResultImage> Result = NewObject<UToolCallAsyncResultImage>();
-	// Normalize a bare package path to a full object path so the registry lookup
-	// and async load both work. e.g. /Game/Foo/Bar  ->  /Game/Foo/Bar.Bar
-	FString ObjectPath = AssetPath;
-	if (!ObjectPath.Contains(TEXT(".")))
-	{
-		int32 LastSlash;
-		if (ObjectPath.FindLastChar(TEXT('/'), LastSlash))
-		{
-			ObjectPath += TEXT(".") + ObjectPath.RightChop(LastSlash + 1);
-		}
-	}
+	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
 	const FAssetData AssetData =
 		IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
 	if (!AssetData.IsValid())
@@ -387,6 +407,122 @@ TArray<AActor*> UEditorAppToolset::GetSelectedActors()
 	return Result;
 }
 
+TArray<FString> UEditorAppToolset::GetSelectedOutlinerFolders()
+{
+	TArray<FString> Result;
+	FLevelEditorModule* LevelEditorModule =
+		FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+	if (!LevelEditorModule)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelEditor module is not loaded."));
+		return Result;
+	}
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetFirstLevelEditor();
+	if (!LevelEditor.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No level editor is open."));
+		return Result;
+	}
+
+	// Up to four outliners can be docked side-by-side and simultaneously visible;
+	// union across all of them so the agent doesn't quietly drop selections in
+	// secondary outliners the user can see.
+	for (const TWeakPtr<ISceneOutliner>& WeakOutliner : LevelEditor->GetAllSceneOutliners())
+	{
+		TSharedPtr<ISceneOutliner> Outliner = WeakOutliner.Pin();
+		if (!Outliner.IsValid())
+		{
+			continue;
+		}
+		FSceneOutlinerItemSelection Selection(Outliner->GetTree().GetSelectedItems());
+		TArray<FFolderTreeItem*> FolderItems;
+		Selection.Get<FFolderTreeItem>(FolderItems);
+		for (const FFolderTreeItem* FolderItem : FolderItems)
+		{
+			if (FolderItem)
+			{
+				Result.AddUnique(FolderItem->GetPath().ToString());
+			}
+		}
+	}
+	return Result;
+}
+
+void UEditorAppToolset::SelectOutlinerFolders(const TArray<FString>& FolderPaths)
+{
+	FLevelEditorModule* LevelEditorModule =
+		FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+	if (!LevelEditorModule)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelEditor module is not loaded."));
+		return;
+	}
+	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetFirstLevelEditor();
+	if (!LevelEditor.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No level editor is open."));
+		return;
+	}
+
+	TSet<FName> RequestedPaths;
+	RequestedPaths.Reserve(FolderPaths.Num());
+	for (const FString& Path : FolderPaths)
+	{
+		RequestedPaths.Add(FName(*Path));
+	}
+
+	TSet<FName> MatchedPaths;
+	for (const TWeakPtr<ISceneOutliner>& WeakOutliner : LevelEditor->GetAllSceneOutliners())
+	{
+		TSharedPtr<ISceneOutliner> Outliner = WeakOutliner.Pin();
+		if (!Outliner.IsValid())
+		{
+			continue;
+		}
+
+		// Snapshot non-folder selections so we don't clobber actor selection as
+		// a side effect of replacing the outliner's tree selection.
+		TSet<FSceneOutlinerTreeItemID> PreservedIDs;
+		for (const FSceneOutlinerTreeItemPtr& Item : Outliner->GetTree().GetSelectedItems())
+		{
+			if (Item.IsValid() && !Item->IsA<FFolderTreeItem>())
+			{
+				PreservedIDs.Add(Item->GetID());
+			}
+		}
+
+		Outliner->SetSelection([&RequestedPaths, &MatchedPaths, &PreservedIDs](ISceneOutlinerTreeItem& Item)
+		{
+			if (FFolderTreeItem* Folder = Item.CastTo<FFolderTreeItem>())
+			{
+				const FName Path = Folder->GetPath();
+				if (RequestedPaths.Contains(Path))
+				{
+					MatchedPaths.Add(Path);
+					return true;
+				}
+				return false;
+			}
+			return PreservedIDs.Contains(Item.GetID());
+		});
+	}
+
+	TArray<FString> NotFound;
+	for (const FName& Requested : RequestedPaths)
+	{
+		if (!MatchedPaths.Contains(Requested))
+		{
+			NotFound.Add(Requested.ToString());
+		}
+	}
+	if (!NotFound.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Folder(s) not found in any outliner: %s"),
+			*FString::Join(NotFound, TEXT(", "))));
+	}
+}
+
 void UEditorAppToolset::SelectActors(const TArray<AActor*>& Actors)
 {
 	if (!GEditor)
@@ -428,8 +564,12 @@ void UEditorAppToolset::SetCameraTransform(const FTransform& Transform)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no current level camera."));
 		return;
 	}
-	GCurrentLevelEditingViewportClient->SetViewLocationForOrbiting(Transform.GetLocation());
-	GCurrentLevelEditingViewportClient->SetViewLocation(Transform.GetLocation());
+	// TransitionToLocation with bInstant=true sets the position AND cancels any
+	// in-flight camera lerp (e.g. from a recent FocusOnActors call) — without this,
+	// the next tick's UpdateTransition would keep moving the camera toward the
+	// previous focus target.
+	GCurrentLevelEditingViewportClient->GetViewTransform().TransitionToLocation(
+		Transform.GetLocation(), nullptr, /*bInstant=*/true);
 	GCurrentLevelEditingViewportClient->SetViewRotation(Transform.Rotator());
 }
 
@@ -667,18 +807,7 @@ void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
 		return;
 	}
-	// Normalize a bare package path to a full object path; StaticLoadObject only
-	// resolves a full object path. e.g. /Game/Foo/Bar  ->  /Game/Foo/Bar.Bar
-	FString ObjectPath = AssetPath;
-	if (!ObjectPath.Contains(TEXT(".")))
-	{
-		int32 LastSlash;
-		if (ObjectPath.FindLastChar(TEXT('/'), LastSlash))
-		{
-			ObjectPath += TEXT(".") + ObjectPath.RightChop(LastSlash + 1);
-		}
-	}
-
+	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
 	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath);
 	if (!Asset)
 	{
@@ -713,6 +842,203 @@ TArray<FString> UEditorAppToolset::GetOpenAssets()
 		}
 	}
 	return Result;
+}
+
+namespace
+{
+	// Returns nullptr (and raises a script error) if the CollectionManager module isn't loaded.
+	ICollectionContainer* GetProjectCollectionContainer()
+	{
+		if (!FCollectionManagerModule::IsModuleAvailable())
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("CollectionManager module is not loaded."));
+			return nullptr;
+		}
+		return &FCollectionManagerModule::GetModule().Get().GetProjectCollectionContainer().Get();
+	}
+
+	ECollectionShareType::Type ToEngineShareType(ECollectionScriptingShareType InShare)
+	{
+		switch (InShare)
+		{
+		case ECollectionScriptingShareType::Local:   return ECollectionShareType::CST_Local;
+		case ECollectionScriptingShareType::Private: return ECollectionShareType::CST_Private;
+		case ECollectionScriptingShareType::Shared:  return ECollectionShareType::CST_Shared;
+		}
+		checkNoEntry();
+		return ECollectionShareType::CST_Local;
+	}
+
+	// System collections are engine-managed and not part of the scripting enum; callers should
+	// filter them out before calling this.
+	ECollectionScriptingShareType FromEngineShareType(ECollectionShareType::Type InType)
+	{
+		switch (InType)
+		{
+		case ECollectionShareType::CST_Local:   return ECollectionScriptingShareType::Local;
+		case ECollectionShareType::CST_Private: return ECollectionScriptingShareType::Private;
+		case ECollectionShareType::CST_Shared:  return ECollectionScriptingShareType::Shared;
+		default: break;
+		}
+		checkNoEntry();
+		return ECollectionScriptingShareType::Local;
+	}
+
+}
+
+TArray<FContentBrowserCollectionInfo> UEditorAppToolset::ListCollections()
+{
+	TArray<FContentBrowserCollectionInfo> Result;
+	ICollectionContainer* Container = GetProjectCollectionContainer();
+	if (!Container)
+	{
+		return Result;
+	}
+
+	TArray<FCollectionNameType> Collections;
+	Container->GetCollections(Collections);
+	Result.Reserve(Collections.Num());
+	for (const FCollectionNameType& Collection : Collections)
+	{
+		// System collections are engine-managed and not representable in
+		// ECollectionScriptingShareType; skip them.
+		if (Collection.Type == ECollectionShareType::CST_System)
+		{
+			continue;
+		}
+
+		FContentBrowserCollectionInfo Info;
+		Info.Name = Collection.Name.ToString();
+		Info.ShareType = FromEngineShareType(Collection.Type);
+		Result.Add(MoveTemp(Info));
+	}
+	return Result;
+}
+
+TArray<FString> UEditorAppToolset::GetCollectionAssets(const FContentBrowserCollectionInfo& Collection)
+{
+	TArray<FString> Result;
+	ICollectionContainer* Container = GetProjectCollectionContainer();
+	if (!Container)
+	{
+		return Result;
+	}
+
+	const ECollectionShareType::Type EngineShareType = ToEngineShareType(Collection.ShareType);
+	const FName Name(*Collection.Name);
+	if (!Container->CollectionExists(Name, EngineShareType))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Collection not found: '%s' (%s)"), *Collection.Name,
+			ECollectionShareType::ToString(EngineShareType)));
+		return Result;
+	}
+	TArray<FSoftObjectPath> AssetPaths;
+	Container->GetAssetsInCollection(Name, EngineShareType, AssetPaths);
+	Result.Reserve(AssetPaths.Num());
+	for (const FSoftObjectPath& Path : AssetPaths)
+	{
+		Result.Add(Path.ToString());
+	}
+	return Result;
+}
+
+void UEditorAppToolset::CreateCollection(const FString& CollectionName, ECollectionScriptingShareType ShareType)
+{
+	ICollectionContainer* Container = GetProjectCollectionContainer();
+	if (!Container) return;
+
+	FText Error;
+	if (!Container->CreateCollection(FName(*CollectionName), ToEngineShareType(ShareType),
+		ECollectionStorageMode::Static, &Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.ToString());
+	}
+}
+
+void UEditorAppToolset::DestroyCollection(const FContentBrowserCollectionInfo& Collection)
+{
+	ICollectionContainer* Container = GetProjectCollectionContainer();
+	if (!Container) return;
+
+	FText Error;
+	if (!Container->DestroyCollection(FName(*Collection.Name), ToEngineShareType(Collection.ShareType), &Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.ToString());
+	}
+}
+
+void UEditorAppToolset::AddAssetsToCollection(const FContentBrowserCollectionInfo& Collection, const TArray<FString>& AssetPaths)
+{
+	ICollectionContainer* Container = GetProjectCollectionContainer();
+	if (!Container) return;
+
+	const ECollectionShareType::Type EngineShareType = ToEngineShareType(Collection.ShareType);
+	const FName Name(*Collection.Name);
+	if (!Container->CollectionExists(Name, EngineShareType))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Collection not found: '%s' (%s)"), *Collection.Name,
+			ECollectionShareType::ToString(EngineShareType)));
+		return;
+	}
+
+	// Filter to items not already in the collection: the engine treats "all items
+	// already present" as a failure, but for the agent that's the desired-state-met
+	// case and should be a no-op.
+	TArray<FSoftObjectPath> ToAdd;
+	ToAdd.Reserve(AssetPaths.Num());
+	for (const FString& Path : AssetPaths)
+	{
+		FSoftObjectPath Obj = NormalizeAssetPath(Path);
+		if (!Container->IsObjectInCollection(Obj, Name, EngineShareType))
+		{
+			ToAdd.Add(MoveTemp(Obj));
+		}
+	}
+	if (ToAdd.IsEmpty()) return;
+
+	FText Error;
+	if (!Container->AddToCollection(Name, EngineShareType, ToAdd, /*OutNumAdded=*/nullptr, &Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.ToString());
+	}
+}
+
+void UEditorAppToolset::RemoveAssetsFromCollection(const FContentBrowserCollectionInfo& Collection, const TArray<FString>& AssetPaths)
+{
+	ICollectionContainer* Container = GetProjectCollectionContainer();
+	if (!Container) return;
+
+	const ECollectionShareType::Type EngineShareType = ToEngineShareType(Collection.ShareType);
+	const FName Name(*Collection.Name);
+	if (!Container->CollectionExists(Name, EngineShareType))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Collection not found: '%s' (%s)"), *Collection.Name,
+			ECollectionShareType::ToString(EngineShareType)));
+		return;
+	}
+
+	// Filter to items currently in the collection: removing items that aren't there
+	// is the desired-state-met case and should be a no-op rather than an error.
+	TArray<FSoftObjectPath> ToRemove;
+	ToRemove.Reserve(AssetPaths.Num());
+	for (const FString& Path : AssetPaths)
+	{
+		FSoftObjectPath Obj = NormalizeAssetPath(Path);
+		if (Container->IsObjectInCollection(Obj, Name, EngineShareType))
+		{
+			ToRemove.Add(MoveTemp(Obj));
+		}
+	}
+	if (ToRemove.IsEmpty()) return;
+
+	FText Error;
+	if (!Container->RemoveFromCollection(Name, EngineShareType, ToRemove, /*OutNumRemoved=*/nullptr, &Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error.ToString());
+	}
 }
 
 FToolsetImage UEditorAppToolset::CaptureEditorImage()

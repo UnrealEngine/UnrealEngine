@@ -7,9 +7,18 @@
 #include "Serialization/JsonSerializer.h"
 
 #include "AssetRegistry/IAssetRegistry.h"
+#include "CollectionManagerModule.h"
+#include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "EditorActorFolders.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "FolderTreeItem.h"
+#include "ILevelEditor.h"
+#include "ISceneOutliner.h"
+#include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "Misc/Guid.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
@@ -504,6 +513,95 @@ void FEditorAppToolsetSpec::Define()
 			UEditorAppToolset::GetSelectedActors().Contains(TempActor));
 	});
 
+	It(TEXT("SelectOutlinerFolders and GetSelectedOutlinerFolders round-trip"), [this]()
+	{
+		if (FApp::IsUnattended())
+		{
+			AddInfo(TEXT("Skipping: outliner selection requires an active editor UI."));
+			return;
+		}
+		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		if (!World)
+		{
+			AddInfo(TEXT("Skipping: outliner selection requires an active world."));
+			return;
+		}
+
+		FLevelEditorModule* LevelEditorModule =
+			FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+		TSharedPtr<ILevelEditor> LevelEditor =
+			LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
+		if (!LevelEditor.IsValid())
+		{
+			AddInfo(TEXT("Skipping: no level editor available."));
+			return;
+		}
+
+		const FFolder NewFolder = FActorFolders::Get().GetDefaultFolderName(
+			*World, FFolder::GetInvalidFolder());
+		if (!FActorFolders::Get().CreateFolder(*World, NewFolder)) return;
+		const FString ExpectedPath = NewFolder.GetPath().ToString();
+
+		// FullRefresh repopulates each outliner on the next tick; the folder won't
+		// be in any tree until the refresh runs, so we poll via FUntilCommand and
+		// suppress the not-found error until the trees catch up.
+		for (const TWeakPtr<ISceneOutliner>& WeakOutliner : LevelEditor->GetAllSceneOutliners())
+		{
+			if (TSharedPtr<ISceneOutliner> Outliner = WeakOutliner.Pin())
+			{
+				Outliner->FullRefresh();
+			}
+		}
+
+		AddCommand(new FUntilCommand(
+			[ExpectedPath, World, NewFolder]() -> bool
+			{
+				UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+				Handler.CaptureErrorsIn([&ExpectedPath]
+				{
+					UEditorAppToolset::SelectOutlinerFolders({ExpectedPath});
+				});
+				if (!UEditorAppToolset::GetSelectedOutlinerFolders().Contains(ExpectedPath))
+				{
+					return false;
+				}
+				FActorFolders::Get().DeleteFolder(*World, NewFolder);
+				return true;
+			},
+			[this, World, NewFolder]() -> bool
+			{
+				AddError(TEXT("Timed out waiting for selected folder to round-trip via outliner."));
+				FActorFolders::Get().DeleteFolder(*World, NewFolder);
+				return true;
+			}));
+	});
+
+	It(TEXT("SelectOutlinerFolders raises a script error for a non-existent folder"), [this]()
+	{
+		if (FApp::IsUnattended())
+		{
+			AddInfo(TEXT("Skipping: outliner selection requires an active editor UI."));
+			return;
+		}
+		FLevelEditorModule* LevelEditorModule =
+			FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+		TSharedPtr<ILevelEditor> LevelEditor =
+			LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
+		if (!LevelEditor.IsValid())
+		{
+			AddInfo(TEXT("Skipping: no level editor available."));
+			return;
+		}
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]
+		{
+			UEditorAppToolset::SelectOutlinerFolders({TEXT("EditorToolsetTest/NotARealFolder")});
+		});
+		TestTrue(FString::Printf(TEXT("Script error mentions 'not found' (got '%s')"), *Handler.GetException()),
+			Handler.GetException().Contains(TEXT("not found")));
+	});
+
 	// Viewport camera tests
 
 	It(TEXT("GetCameraTransform and SetCameraTransform round-trip"), [this]()
@@ -539,49 +637,79 @@ void FEditorAppToolsetSpec::Define()
 
 	It(TEXT("FocusOnActors makes actor visible to GetVisibleActors"), [this]()
 	{
-		if (!GEditor || GEditor->PlayWorld)
-		{
-			return;
-		}
+		if (!GEditor || GEditor->PlayWorld) return;
 		UWorld* World = GEditor->GetEditorWorldContext().World();
-		if (!World)
-		{
-			return;
-		}
-		UUnrealEditorSubsystem* Subsystem =
-			GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
-		if (!Subsystem)
-		{
-			return;
-		}
+		if (!World) return;
+		UUnrealEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
+		if (!Subsystem) return;
+
 		FVector OriginalLocation;
 		FRotator OriginalRotation;
 		if (!Subsystem->GetLevelViewportCameraInfo(OriginalLocation, OriginalRotation))
 		{
-			// No viewport available; skip.
 			return;
 		}
 
-		AActor* TempActor = World->SpawnActor<AActor>(AActor::StaticClass());
-		if (!TestNotNull("TempActor", TempActor)) return;
+		// Single cleanup definition; called from ON_SCOPE_EXIT for early returns
+		// and from both FUntilCommand callbacks after the deferred poll resolves.
+		auto Cleanup = [OriginalLocation, OriginalRotation](AActor* InActor)
+		{
+			// FocusOnActors leaves an in-flight camera transition. SetLevelViewportCameraInfo
+			// just sets ViewLocation/ViewRotation but doesn't cancel the curve, so the next
+			// tick's UpdateTransition continues lerping toward the focused position. Use the
+			// instant variant of TransitionToLocation which calls SetLocation + JumpToEnd
+			// to settle DesiredLocation and stop the curve.
+			if (FLevelEditorViewportClient* VC = GCurrentLevelEditingViewportClient)
+			{
+				VC->GetViewTransform().TransitionToLocation(OriginalLocation, nullptr, /*bInstant=*/true);
+				VC->SetViewRotation(OriginalRotation);
+			}
+			if (InActor) InActor->Destroy();
+		};
+
+		bool bLatentCommandQueued = false;
+		AActor* TempActor = nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (!bLatentCommandQueued) Cleanup(TempActor);
+		};
+
+		// Pin the camera far from the spawn point so a successful focus is
+		// observable rather than coincidental.
+		Subsystem->SetLevelViewportCameraInfo(
+			FVector(-50000.f, -50000.f, 5000.f),
+			FRotator(-15.f, 45.f, 0.f));
+
+		UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestNotNull(TEXT("Cube mesh loaded"), CubeMesh)) return;
+
+		TempActor = World->SpawnActor<AActor>(AActor::StaticClass());
+		if (!TestNotNull(TEXT("TempActor"), TempActor)) return;
+
+		// SetRootComponent adopts the component's identity transform, so the actor
+		// location has to be set after the root is in place.
+		UStaticMeshComponent* MeshComp = NewObject<UStaticMeshComponent>(TempActor);
+		MeshComp->SetStaticMesh(CubeMesh);
+		TempActor->SetRootComponent(MeshComp);
+		MeshComp->RegisterComponent();
+		TempActor->SetActorLocation(FVector(10000.f, 10000.f, 0.f));
 
 		UEditorAppToolset::FocusOnActors({TempActor});
 
 		AddCommand(new FUntilCommand(
-			[Subsystem, TempActor, OriginalLocation, OriginalRotation]() -> bool
+			[TempActor, Cleanup]() -> bool
 			{
 				if (!UEditorAppToolset::GetVisibleActors().Contains(TempActor)) return false;
-				Subsystem->SetLevelViewportCameraInfo(OriginalLocation, OriginalRotation);
-				TempActor->Destroy();
+				Cleanup(TempActor);
 				return true;
 			},
-			[this, Subsystem, TempActor, OriginalLocation, OriginalRotation]() -> bool
+			[this, TempActor, Cleanup]() -> bool
 			{
 				AddError(TEXT("Timed out waiting for actor to become visible after FocusOnActors."));
-				Subsystem->SetLevelViewportCameraInfo(OriginalLocation, OriginalRotation);
-				TempActor->Destroy();
+				Cleanup(TempActor);
 				return true;
 			}));
+		bLatentCommandQueued = true;
 	});
 
 	// Content browser tests
@@ -721,6 +849,142 @@ void FEditorAppToolsetSpec::Define()
 
 		TestTrue("Bare path opened the asset",
 			UEditorAppToolset::GetOpenAssets().Contains(ObjectPath));
+	});
+
+	// Collection tests
+
+	It(TEXT("Collection lifecycle: Create, List, Destroy"), [this]()
+	{
+		if (!FCollectionManagerModule::IsModuleAvailable())
+		{
+			AddInfo(TEXT("Skipping: CollectionManager module not loaded."));
+			return;
+		}
+		FContentBrowserCollectionInfo TestCollection;
+		TestCollection.Name = FString::Printf(TEXT("EditorAppToolsetTest_%s"),
+			*FGuid::NewGuid().ToString(EGuidFormats::Short));
+		TestCollection.ShareType = ECollectionScriptingShareType::Local;
+
+		ON_SCOPE_EXIT
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&TestCollection]
+			{
+				UEditorAppToolset::DestroyCollection(TestCollection);
+			});
+		};
+
+		UEditorAppToolset::CreateCollection(TestCollection.Name, TestCollection.ShareType);
+		const auto Matches = [&](const FContentBrowserCollectionInfo& Info)
+		{
+			return Info.Name == TestCollection.Name && Info.ShareType == TestCollection.ShareType;
+		};
+		TestTrue(TEXT("New collection appears in ListCollections"),
+			UEditorAppToolset::ListCollections().ContainsByPredicate(Matches));
+
+		UEditorAppToolset::DestroyCollection(TestCollection);
+		TestFalse(TEXT("Destroyed collection no longer in ListCollections"),
+			UEditorAppToolset::ListCollections().ContainsByPredicate(Matches));
+	});
+
+	It(TEXT("Collection assets: Add, Get, Remove round-trip"), [this]()
+	{
+		if (!FCollectionManagerModule::IsModuleAvailable())
+		{
+			AddInfo(TEXT("Skipping: CollectionManager module not loaded."));
+			return;
+		}
+		FContentBrowserCollectionInfo TestCollection;
+		TestCollection.Name = FString::Printf(TEXT("EditorAppToolsetTest_%s"),
+			*FGuid::NewGuid().ToString(EGuidFormats::Short));
+		TestCollection.ShareType = ECollectionScriptingShareType::Local;
+		// Add accepts package paths (normalized internally); Get returns full object paths.
+		const FString TestAssetPackage(TEXT("/Engine/BasicShapes/Cube"));
+		const FString TestAssetObject(TEXT("/Engine/BasicShapes/Cube.Cube"));
+
+		UEditorAppToolset::CreateCollection(TestCollection.Name, TestCollection.ShareType);
+		ON_SCOPE_EXIT
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&TestCollection]
+			{
+				UEditorAppToolset::DestroyCollection(TestCollection);
+			});
+		};
+
+		UEditorAppToolset::AddAssetsToCollection(TestCollection, {TestAssetPackage});
+		TArray<FString> Assets = UEditorAppToolset::GetCollectionAssets(TestCollection);
+		TestTrue(FString::Printf(TEXT("Asset added (got [%s])"), *FString::Join(Assets, TEXT(", "))),
+			Assets.Contains(TestAssetObject));
+
+		UEditorAppToolset::RemoveAssetsFromCollection(TestCollection, {TestAssetPackage});
+		TestFalse(TEXT("Asset removed"),
+			UEditorAppToolset::GetCollectionAssets(TestCollection).Contains(TestAssetObject));
+	});
+
+	It(TEXT("Collection asset Add/Remove are idempotent when state already matches"), [this]()
+	{
+		if (!FCollectionManagerModule::IsModuleAvailable())
+		{
+			AddInfo(TEXT("Skipping: CollectionManager module not loaded."));
+			return;
+		}
+		FContentBrowserCollectionInfo TestCollection;
+		TestCollection.Name = FString::Printf(TEXT("EditorAppToolsetTest_%s"),
+			*FGuid::NewGuid().ToString(EGuidFormats::Short));
+		TestCollection.ShareType = ECollectionScriptingShareType::Local;
+		const FString TestAsset(TEXT("/Engine/BasicShapes/Cube"));
+
+		UEditorAppToolset::CreateCollection(TestCollection.Name, TestCollection.ShareType);
+		ON_SCOPE_EXIT
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&TestCollection]
+			{
+				UEditorAppToolset::DestroyCollection(TestCollection);
+			});
+		};
+
+		// Remove on an empty collection: no items match, should no-op silently.
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&TestCollection, &TestAsset]
+			{
+				UEditorAppToolset::RemoveAssetsFromCollection(TestCollection, {TestAsset});
+			});
+			TestEqual(TEXT("Remove on empty raises no error"), Handler.GetException(), FString());
+		}
+
+		UEditorAppToolset::AddAssetsToCollection(TestCollection, {TestAsset});
+
+		// Add of an item already present: no-op.
+		{
+			UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+			Handler.CaptureErrorsIn([&TestCollection, &TestAsset]
+			{
+				UEditorAppToolset::AddAssetsToCollection(TestCollection, {TestAsset});
+			});
+			TestEqual(TEXT("Re-add raises no error"), Handler.GetException(), FString());
+		}
+	});
+
+	It(TEXT("GetCollectionAssets raises a script error for a non-existent collection"), [this]()
+	{
+		if (!FCollectionManagerModule::IsModuleAvailable())
+		{
+			AddInfo(TEXT("Skipping: CollectionManager module not loaded."));
+			return;
+		}
+		FContentBrowserCollectionInfo Missing;
+		Missing.Name = TEXT("EditorAppToolsetTestNotARealCollection");
+		Missing.ShareType = ECollectionScriptingShareType::Local;
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([&Missing]
+		{
+			UEditorAppToolset::GetCollectionAssets(Missing);
+		});
+		TestTrue(FString::Printf(TEXT("Script error mentions 'not found' (got '%s')"), *Handler.GetException()),
+			Handler.GetException().Contains(TEXT("not found")));
 	});
 
 	// PIE tests
