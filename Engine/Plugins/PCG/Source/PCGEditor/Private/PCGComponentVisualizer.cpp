@@ -755,6 +755,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 	if (FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
 	{
 		UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(ModeTools->GetInteractiveToolsContext());
+		bRegisteredGizmoContextObject = true;
 	}
 
 	FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor");
@@ -1178,6 +1179,18 @@ void FPCGComponentVisualizer::EndEditing()
 	CachedDeltaContext.Reset();
 
 	LastPCGComponent.Reset();
+
+	// Deregister here guaranteeing the context object is not left orphaned in the shared store.
+	if (bRegisteredGizmoContextObject)
+	{
+		if (UModeManagerInteractiveToolsContext* ToolsContext = GLevelEditorModeTools().GetInteractiveToolsContext())
+		{
+			UE::TransformGizmoUtil::DeregisterTransformGizmoContextObject(ToolsContext);
+		}
+
+		bRegisteredGizmoContextObject = false;
+	}
+
 	FComponentVisualizer::EndEditing();
 }
 
