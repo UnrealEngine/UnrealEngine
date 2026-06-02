@@ -45,10 +45,10 @@ ISourceControlProvider& FPackageSourceControlHelper::GetSourceControlProvider() 
 	return ISourceControlModule::Get().GetProvider();
 }
 
-bool FPackageSourceControlHelper::Delete(const FString& PackageName) const
+bool FPackageSourceControlHelper::Delete(const FString& PackageName, bool bErrorsAsWarnings) const
 {
 	TArray<FString> PackageNames = { PackageName };
-	return Delete(PackageNames);
+	return Delete(PackageNames, bErrorsAsWarnings);
 }
 
 bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bool bErrorsAsWarnings) const
@@ -205,13 +205,13 @@ bool FPackageSourceControlHelper::Delete(const TArray<FString>& PackageNames, bo
 	return bSuccess;
 }
 
-bool FPackageSourceControlHelper::Delete(UPackage* Package) const
+bool FPackageSourceControlHelper::Delete(UPackage* Package, bool bErrorsAsWarnings) const
 {
 	TArray<UPackage*> Packages = { Package };
-	return Delete(Packages);
+	return Delete(Packages, bErrorsAsWarnings);
 }
 
-bool FPackageSourceControlHelper::Delete(const TArray<UPackage*>& Packages) const
+bool FPackageSourceControlHelper::Delete(const TArray<UPackage*>& Packages, bool bErrorsAsWarnings) const
 {
 	if (Packages.IsEmpty())
 	{
@@ -227,7 +227,7 @@ bool FPackageSourceControlHelper::Delete(const TArray<UPackage*>& Packages) cons
 		ResetLoaders(Package);
 	}
 
-	return Delete(PackageNames);
+	return Delete(PackageNames, bErrorsAsWarnings);
 }
 
 bool FPackageSourceControlHelper::AddToSourceControl(UPackage* Package) const
