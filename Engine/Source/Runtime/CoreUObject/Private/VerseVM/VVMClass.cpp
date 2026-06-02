@@ -722,7 +722,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapper(FAlloc
 
 VShape* VClass::CreateShapeForUStruct(
 	Verse::FAllocationContext Context,
-	TFunction<FProperty*(TArrayView<VValue>, VArchetype::VEntry&)>&& CreateProperty,
+	TFunction<FProperty*(VClass&, VArchetype&, int32)>&& CreateProperty,
 	TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction)
 {
 	UStruct* Struct = GetUETypeChecked<UStruct>();
@@ -777,18 +777,7 @@ VShape* VClass::CreateShapeForUStruct(
 				}
 				else
 				{
-					TArrayView<VValue> PropertyAttributes;
-					if (Class.Attributes)
-					{
-						V_DIE_UNLESS(Class.Attributes->GetArrayType() == Verse::EArrayType::VValue || Class.Attributes->GetArrayType() == Verse::EArrayType::None);
-						TArrayView<VValue> AttributeValues = TArrayView<VValue>(Class.Attributes->GetData<VValue>(), Class.Attributes->Num());
-
-						int32 Begin = Class.AttributeIndices->GetValue(1 + EntryIndex + 0).AsInt32();
-						int32 End = Class.AttributeIndices->GetValue(1 + EntryIndex + 1).AsInt32();
-						PropertyAttributes = AttributeValues.Slice(Begin, End - Begin);
-					}
-
-					FieldProperty = CreateProperty(PropertyAttributes, Entry);
+					FieldProperty = CreateProperty(Class, ChainArchetype, EntryIndex);
 					V_DIE_UNLESS(FieldProperty != nullptr);
 					if (RequiresNativeProperties() || Entry.IsNativeRepresentation())
 					{
@@ -825,7 +814,8 @@ VShape* VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 {
 	UStruct* Struct = GetUETypeChecked<UStruct>();
 
-	auto CreateProperty = [this, Struct](TArrayView<VValue>, VArchetype::VEntry& Entry) {
+	auto CreateProperty = [this, Struct](VClass&, VArchetype& ChainArchetype, int32 EntryIndex) {
+		VArchetype::VEntry& Entry = ChainArchetype.Entries[EntryIndex];
 		FString Name = Entry.Name.Get()->AsString();
 		FStringView PropName = Verse::Names::RemoveQualifier(Name);
 		FStringView CrcPropName = Entry.UseCRCName() ? Name : PropName;
@@ -1134,7 +1124,9 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	VShape* Shape = nullptr;
 	{
 		FField::FLinkedListBuilder PropertyListBuilder(&NativeStruct->ChildProperties);
-		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &PropertyAttributes, &PropertyListBuilder, VerseClass](TArrayView<VValue> AttributeValues, VArchetype::VEntry& Entry) {
+		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &PropertyAttributes, &PropertyListBuilder, VerseClass](VClass& Class, VArchetype& ChainArchetype, int32 EntryIndex) {
+			VArchetype::VEntry& Entry = ChainArchetype.Entries[EntryIndex];
+
 			FUtf8StringView PropName = Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView());
 			FUtf8StringView CrcPropName = Entry.UseCRCName() ? Entry.Name.Get()->AsStringView() : PropName;
 
@@ -1157,9 +1149,18 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 					FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
 				}
 
-				if (!AttributeValues.IsEmpty())
+				if (Class.Attributes)
 				{
-					PropertyAttributes.Emplace(AttributeValues, &Entry, FieldProperty);
+					V_DIE_UNLESS(Class.Attributes->GetArrayType() == Verse::EArrayType::VValue || Class.Attributes->GetArrayType() == Verse::EArrayType::None);
+					TArrayView<VValue> AttributeValues = TArrayView<VValue>(Class.Attributes->GetData<VValue>(), Class.Attributes->Num());
+
+					int32 Begin = Class.AttributeIndices->GetValue(1 + EntryIndex + 0).AsInt32();
+					int32 End = Class.AttributeIndices->GetValue(1 + EntryIndex + 1).AsInt32();
+					TArrayView<VValue> PropertyAttributeValues = AttributeValues.Slice(Begin, End - Begin);
+					if (!PropertyAttributeValues.IsEmpty())
+					{
+						PropertyAttributes.Emplace(PropertyAttributeValues, &Entry, FieldProperty);
+					}
 				}
 
 				// Link the newly created property to the property list

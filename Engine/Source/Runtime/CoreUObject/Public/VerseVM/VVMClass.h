@@ -318,7 +318,7 @@ private:
 
 	AUTORTFM_DISABLE VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
-		TFunction<FProperty*(TArrayView<VValue>, VArchetype::VEntry&)>&& CreateProperty,
+		TFunction<FProperty*(VClass&, VArchetype&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
 	AUTORTFM_DISABLE VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee);
