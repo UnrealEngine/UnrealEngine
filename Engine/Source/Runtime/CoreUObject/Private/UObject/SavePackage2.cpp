@@ -2022,7 +2022,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 					}
 				}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-				// TODO: This may make more sense behind something like GetPreloadCellDependencies
+				// TODO: This may make more sense behind something like GetPreloadCellDependencies. See also FPackageHarvester::ProcessExport.
 				Verse::VClass* Class = nullptr;
 				if (UVerseClass* VerseClass = Cast<UVerseClass>(Export.Object))
 				{
@@ -2216,7 +2216,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 			{
-				// TODO: These may make more sense behind something like GetPreloadCellDependencies
+				// TODO: These may make more sense behind something like GetPreloadCellDependencies. See also FPackageHarvester::ProcessExport.
 				SerializationBeforeSerializationDependencies.Reset();
 				if (Verse::VMapBase* Map = Export.Cell->DynamicCast<Verse::VMapBase>())
 				{

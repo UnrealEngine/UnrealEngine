@@ -15,7 +15,9 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectSerializeContext.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMTupleType.h"
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -669,6 +671,22 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 					*this << Dep;
 				}
 			}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			// TODO: This may make more sense behind something like GetPreloadCellDependencies. See also SavePreloadDependencies.
+			AutoRTFM::UnreachableIfClosed();
+			if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Export))
+			{
+				if (VerseStruct->IsTuple())
+				{
+					Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+					FUtf8String MangledNameString = VerseStruct->GetFName().ToUtf8String();
+					Verse::VUniqueString& MangledName = Verse::VUniqueString::New(Context, MangledNameString);
+					Verse::VCell* TupleType = Verse::GlobalProgram->LookupTupleType(Context, MangledName);
+					*this << TupleType;
+				}
+			}
+#endif
 		}
 
 		if (SaveContext.IsProcessingPrestreamingRequests())
