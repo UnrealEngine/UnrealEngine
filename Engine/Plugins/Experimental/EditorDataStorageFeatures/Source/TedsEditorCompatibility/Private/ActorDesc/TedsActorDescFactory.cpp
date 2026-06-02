@@ -226,6 +226,8 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 							// so we have to check directly instead of using that function
 							bool bActorIsLoaded = false;
 							bool bWasDeleted = false;
+							bool bVisibleParent = true;
+
 							if (const AActor* Actor = ActorDescInstance->GetActor(/*bEvenIfPendingKill*/ true))
 							{
 								// Check if it was deleted instead of unloaded
@@ -236,8 +238,17 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 									bActorIsLoaded = Context.IsRowAvailable(ActorRow) && Context.HasColumn<FTypedElementUObjectColumn>(ActorRow);
 								}
 							}
+							else
+							{
+								// If we are unable to successfully get the actor counterpart, we can fallback to if the parent(if any) is visible
+								if (const RowHandle ParentRow = Context.GetParentRow(ActorDescRow); Context.IsRowAvailable(ParentRow))
+								{
+									bVisibleParent = !Context.HasColumn<FHideRowFromUITag>(ParentRow);
+								}
+							}
 							
-							if (ActorDescInstance->IsListedInSceneOutliner() && !bWasDeleted && !bActorIsLoaded && (ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
+							if (bVisibleParent && ActorDescInstance->IsListedInSceneOutliner() && !bWasDeleted && !bActorIsLoaded &&
+								(ActorDescInstance->GetActorIsRuntimeOnly() || ActorDescInstance->IsEditorRelevant()))
 							{
 								Context.RemoveColumns<FHideRowFromUITag>(ActorDescRow);
 							}
@@ -246,6 +257,8 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 								Context.AddColumns<FHideRowFromUITag>(ActorDescRow);
 							}
 						}
+						
+						Context.RemoveColumns<FPendingActorDescResyncTag>(ActorDescRow);
 					}
 				}
 			)
