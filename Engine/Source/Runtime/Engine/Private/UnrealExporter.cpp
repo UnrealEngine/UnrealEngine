@@ -1081,12 +1081,19 @@ void ExportProperties_Overrides
 			uint8* DiffData = (DiffStruct && Property->IsInContainer(DiffStruct->GetPropertiesSize())) ? Diff : NULL;
 			if (Property->ExportText_InContainer(PropertyArrayIndex, Value, ValuePtr, DiffData, Parent, ExportFlags, ExportRootScope))
 			{
-				HandleExportObject(Property, Property->ContainerPtrToValuePtr<uint8>(ValuePtr, PropertyArrayIndex), ExportObjectProp);
+				uint8* PropertyValue = Property->ContainerPtrToValuePtr<uint8>(ValuePtr, PropertyArrayIndex);
+				HandleExportObject(Property, PropertyValue, ExportObjectProp);
 
 				FString OverridableOperation;
 				if (OverriddenProperties)
 				{
-					const EOverriddenPropertyOperation Operation = FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(ValuePtr, DiffData, PortFlags);
+					const uint8* DefaultPropertyValue = DiffData ? 
+						Property->ContainerPtrToValuePtr<uint8>(DiffData, PropertyArrayIndex) :
+						nullptr;
+					const EOverriddenPropertyOperation Operation = 
+						FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(
+							PropertyValue,
+							DefaultPropertyValue, PortFlags);
 					if (Operation!=EOverriddenPropertyOperation::None)
 					{
 						OverridableOperation = FString::Printf(TEXT("<%s>"), *GetOverriddenOperationString(Operation));
