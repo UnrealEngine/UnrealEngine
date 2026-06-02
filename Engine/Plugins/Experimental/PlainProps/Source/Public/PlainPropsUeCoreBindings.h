@@ -38,8 +38,7 @@ struct TIsContiguousContainer<PlainProps::TRangeView<T>>
 	static inline constexpr bool Value = true;
 };
 
-namespace PlainProps::UE
-{
+namespace PlainProps::UE {
 
 class FSensitiveName
 {
@@ -134,28 +133,6 @@ FNameEntryId FSensitiveName::InitDisplayId(FName Name)
 #endif
 #endif
 
-// Temporary implementation for numeral structs
-class FNumeralGenerator
-{
-	TIdIndexer<FSensitiveName>&	Indexer;
-	TArray<FMemberId>			Cache; // 0, 1, 2, ..
-
-	PLAINPROPS_API FMemberId	Grow(int32 Max);
-
-public:
-	FNumeralGenerator(TIdIndexer<FSensitiveName>& InIndexer) : Indexer(InIndexer) { }
-
-	inline FMemberId			Make(uint16 Numeral)
-	{
-		return int32(Numeral) < Cache.Num() ? Cache[Numeral] : Grow(Numeral);
-	}
-	
-	TConstArrayView<FMemberId>	MakeRange(uint16 Numerals)
-	{
-		Make(Numerals - 1);
-		return MakeArrayView(Cache.GetData(), Numerals);
-	}
-};
 
 //class FReflection
 //{
@@ -1258,11 +1235,11 @@ struct TShortTypename<DefaultKeyFuncs<T, false>> : FOmitTypename {};
 template<typename K, typename V>
 struct TShortTypename<TDefaultMapHashableKeyFuncs<K, V, false>> : FOmitTypename {};
 
-inline constexpr std::string_view InlineAllocatorPrefix = "InlX";
+inline constexpr std::string_view InlineAllocatorPrefix = "Inl";
 template<int N>
 struct TShortTypename<TInlineAllocator<N>>
 {
-	inline static constexpr std::string_view Value = Concat<InlineAllocatorPrefix, HexString<N>>;
+	inline static constexpr std::string_view Value = Concat<InlineAllocatorPrefix, DecimalString<N>>;
 };
 
 template<int N>
