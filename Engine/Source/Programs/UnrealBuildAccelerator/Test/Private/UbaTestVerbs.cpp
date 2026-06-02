@@ -564,8 +564,10 @@ namespace uba
 	// EnsureBinaryFile preserved "./" prefix from dlopen-relative path → CheckPath concatenated /./tools/... and rejected.
 	VN(DlopenDotSlash,         TC("write=binshim.so,fakelibdata mkdir=tools mkdir=tools/out mkdir=tools/out/bin write=tools/out/bin/jrg.so,fake dlopen=./tools/out/bin/jrg.so"))
 
+#if !UBA_BUILD_MACHINE // Writes a error which is a successful test but build farm don't like that
 	// Forked-but-not-execed child takes a fatal signal in libUbaDetours's address space. Child's UbaAssert/Rpc_WriteLog writes into the comm channel MAP_SHARED with parent, clobbering pending RPC state — parent's next RPC after waitpid reads wire garbage and asserts BinaryReader::ReadString overflow. Fix: getpid-vs-g_initPid guard in the signal handler / UbaAssert path. Remote-only (LD_PRELOAD detour path).
 	VN(ForkCrashThenStat,      TC("forkthencrash=SIGBUS stat=/etc/hosts"))
+#endif
 
 	// bash and nsjail trusty scripts call `execve(path, argv, NULL)` for `env -i` style spawns. Pre-fix ProcessCreator::SendMessage iterated envp[i] without a NULL check and SIGSEGV'd.
 	VN(ExecveNullEnvp,         TC("execvenull=/bin/true"))
