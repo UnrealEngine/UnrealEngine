@@ -170,6 +170,7 @@ namespace UE::Audio::Insights
 			const TFunction<FName(const IDashboardDataViewEntry&)> GetIconName;
 			bool bDefaultHidden = false;
 			const float FillWidth = 1.0f;
+			const TOptional<float> FixedWidth;
 			const EHorizontalAlignment Alignment = HAlign_Left;
 			const TFunction<FLinearColor(const IDashboardDataViewEntry&)> GetIconColor = nullptr;
 			const TFunction<FText(const IDashboardDataViewEntry&)> GetIconTooltip = nullptr;

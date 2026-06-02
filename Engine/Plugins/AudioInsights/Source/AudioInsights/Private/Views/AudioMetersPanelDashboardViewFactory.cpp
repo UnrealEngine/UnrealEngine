@@ -80,7 +80,7 @@ namespace UE::Audio::Insights
 		return AudioMeterWidgetsScrollBox.ToSharedRef();
 	}
 
-	void FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName, const FSlateColor& InNameColor)
+	void FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName, const FSlateColor& InNameColor, const FName& InAssetName)
 	{
 		if (AudioMeterViews.Contains(InEntryId))
 		{
@@ -89,7 +89,11 @@ namespace UE::Audio::Insights
 
 		const TSharedRef<SAudioMeterView>& AudioMeterView = AudioMeterViews.Emplace(InEntryId, SNew(SAudioMeterView, InAudioMeterInfo)
 			.NameText(InName)
-			.NameTextColor(InNameColor));
+			.NameTextColor(InNameColor)
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+			.AssetName(InAssetName)
+#endif
+		);
 
 		AddAudioMeterView(AudioMeterView);
 

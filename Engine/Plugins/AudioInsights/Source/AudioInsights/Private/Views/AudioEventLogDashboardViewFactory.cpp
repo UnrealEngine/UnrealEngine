@@ -483,6 +483,7 @@ namespace UE::Audio::Insights
 						},
 						!VisibleColumns.GetIsVisible(CacheStatusColumnID) /* bDefaultHidden */,
 						0.1f /* FillWidth */,
+						{} /* FixedWidth */,
 						HAlign_Center /* Alignment */,
 						[this](const IDashboardDataViewEntry& InData) -> FLinearColor /* GetIconColor */
 						{

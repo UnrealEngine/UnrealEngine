@@ -338,7 +338,7 @@ namespace UE::Audio::Insights
 		if (bInEnabled)
 		{
 			CheckedAudioBuses.Emplace(InAudioBusDashboardEntry.AudioBusId);
-			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
 		}
 		else
 		{
@@ -363,6 +363,7 @@ namespace UE::Audio::Insights
 						nullptr,	/* GetIconName */
 						false,		/* bDefaultHidden */
 						0.08f,		/* FillWidth */
+						{},			/* FixedWidth */
 						EHorizontalAlignment::HAlign_Center
 					}
 				},
@@ -374,6 +375,7 @@ namespace UE::Audio::Insights
 						nullptr,	/* GetIconName */
 						false,		/* bDefaultHidden */
 						0.92f,		/* FillWidth */
+						{},			/* FixedWidth */
 						EHorizontalAlignment::HAlign_Left
 					}
 				}
@@ -491,7 +493,7 @@ namespace UE::Audio::Insights
 
 			if (ShouldUpdateAudioMeter(AudioBusDashboardEntry))
 			{
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
 
 				if (!AudioBusDashboardEntry.AudioMeterInfo->EnvelopeValues.IsEmpty())
 				{
@@ -550,7 +552,7 @@ namespace UE::Audio::Insights
 				const TSharedPtr<IDashboardDataViewEntry> Entry = *FoundEntry;
 				const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
 
-				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
 				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
 
 				It.RemoveCurrent();

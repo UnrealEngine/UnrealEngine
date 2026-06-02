@@ -20,7 +20,7 @@ namespace UE::Audio::Insights
 	class FAudioMeterProvider
 	{
 	public:
-		DECLARE_DELEGATE_FourParams(FOnAddAudioMeter, const uint32 /*EntryId*/, const TSharedRef<FAudioMeterInfo>& /*AudioMeterInfo*/, const FText& /*Name*/, const FSlateColor& /*NameColor*/);
+		DECLARE_DELEGATE_FiveParams(FOnAddAudioMeter, const uint32 /*EntryId*/, const TSharedRef<FAudioMeterInfo>& /*AudioMeterInfo*/, const FText& /*Name*/, const FSlateColor& /*NameColor*/, const FName& /*AssetName*/);
 		UE_API inline static FOnAddAudioMeter OnAddAudioMeter;
 
 		DECLARE_DELEGATE_OneParam(FOnRemoveAudioMeter, const uint32 /*EntryId*/);

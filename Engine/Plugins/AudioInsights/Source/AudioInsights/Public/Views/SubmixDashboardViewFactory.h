@@ -37,6 +37,10 @@ namespace UE::Audio::Insights
 
 		UE_API virtual void SortTable() override;
 
+#if WITH_EDITOR && ENABLE_AUDIO_DEBUG
+		UE_API virtual bool IsColumnSortable(const FName& InColumnId) const override;
+#endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
+
 		UE_API void HandleOnSubmixAdded(const uint32 InSubmixId);
 		UE_API void HandleOnSubmixRemoved(const uint32 InSubmixId);
 		UE_API void HandleOnSubmixLoaded(const uint32 InSubmixId);
