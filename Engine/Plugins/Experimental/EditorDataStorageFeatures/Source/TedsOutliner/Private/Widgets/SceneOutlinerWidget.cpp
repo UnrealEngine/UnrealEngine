@@ -1303,6 +1303,54 @@ void FTedsSceneOutlinerWidgetConstructor::AddSCCFilters(UE::Editor::DataStorage:
 				Result.Add(Row, bIsExternallyEdited);
 			}, PackageRefColumns);
 		})));
+
+	// Add a filter for items that are in conflict
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"InConflict",
+		LOCTEXT("InConflictFilterName", "In Conflict"),
+		LOCTEXT("InConflictFilterTooltip", "Only show items that are in conflict."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsInConflict = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsInConflict = SccState->Modification == ESCCModification::Conflicted;
+					}
+				}
+				Result.Add(Row, bIsInConflict);
+			}, PackageRefColumns);
+		})));
+
+	// Add a filter for items that have merged changes
+	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
+		"IsMerged",
+		LOCTEXT("IsMergedFilterName", "Is Merged"),
+		LOCTEXT("IsMergedFilterTooltip", "Only show items that have merged changes."),
+		NAME_None,
+		SCCFilterCategory,
+		BuildConstQueryFunction<bool>([DataStorage](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result,
+			TConstBatch<FTypedElementPackageReference> PackageRefColumns)
+		{
+			Context.ForEachRow([&Result, DataStorage](RowHandle Row, const FTypedElementPackageReference& PackageRefColumn)
+			{
+				bool bIsMerged = false;
+				if (DataStorage)
+				{
+					if (const FSccStateColumn* SccState = DataStorage->GetColumn<FSccStateColumn>(PackageRefColumn.Row))
+					{
+						bIsMerged = SccState->bIsMerged;
+					}
+				}
+				Result.Add(Row, bIsMerged);
+			}, PackageRefColumns);
+		})));
 }
 
 FTedsSceneOutlinerActorEditorContextSubsystemFilter::FTedsSceneOutlinerActorEditorContextSubsystemFilter(const FName& InFilterName, const FText InFilterDisplayName,

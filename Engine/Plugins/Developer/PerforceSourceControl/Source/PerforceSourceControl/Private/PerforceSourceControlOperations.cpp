@@ -102,6 +102,7 @@ void UpdateEditorDataStorage(const FPerforceSourceControlState& State)
 			StateColumn.bIsLocked           = State.IsCheckedOut();
 			StateColumn.bIsExternallyEdited = bIsCheckedOutByOther;
 			StateColumn.bIsNotCurrent       = (State.LocalRevNumber < State.DepotRevNumber);
+			StateColumn.bIsMerged           = (State.State == EPerforceState::Branched);
 		}
 		else
 		{

@@ -57,6 +57,7 @@ struct FSccStateColumn final : public FEditorDataStorageColumn
 	bool bIsLocked = false;
 	bool bIsExternallyEdited = false;
 	bool bIsNotCurrent = false;
+	bool bIsMerged = false;
 
 	FName IconStyleSetName;
 	FName IconStyleName;
