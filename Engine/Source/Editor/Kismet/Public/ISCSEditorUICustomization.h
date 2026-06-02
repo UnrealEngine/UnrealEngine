@@ -10,6 +10,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Styling/SlateColor.h"
 #include "Styling/AppStyle.h"
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/SNullWidget.h"
 
 class UActorComponent;
@@ -40,11 +41,24 @@ public:
 	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const { return false; }
 
 	/** @return The icon that should be used for the given SubobjectData
-	 * 
+	 *
 	 * Implementations that return nullptr will lead to existing built-in functionality of the
-	 * subobject editor being used to determine the Icon for the given FSubobjectData 
+	 * subobject editor being used to determine the Icon for the given FSubobjectData
 	 */
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const { return nullptr; }
+
+	/** @return Overlay layers to paint on top of the row's base icon (e.g. override-state badges)
+	 *
+	 * Layers are painted in array order. Each layer's color attribute is applied independently of
+	 * the widget's ColorAndOpacity, so a layer can stay at full brightness while the base icon is dimmed
+	 */
+	virtual TArray<SLayeredImage::ImageLayer> GetIconOverlay(const FSubobjectData&) const { return {}; }
+
+	/** @return The color and opacity tint for the row's base icon (the bottom layer of the SLayeredImage)
+	 *
+	 * Overlay layers returned from GetIconOverlay carry their own colors and are not affected by this value
+	 */
+	virtual FSlateColor GetIconColorAndOpacity(const FSubobjectData&) const { return FSlateColor::UseForeground(); }
 
 	/** @return The text color and opacity for the row's name label.
 	 *

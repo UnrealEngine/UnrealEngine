@@ -76,6 +76,74 @@ const FSlateBrush* FActorDetailsSCSEditorUICustomization::GetIconBrush(const FSu
 	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
 }
 
+TArray<SLayeredImage::ImageLayer> FActorDetailsSCSEditorUICustomization::GetIconOverlay(const FSubobjectData& SubobjectData) const
+{
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		TArray<SLayeredImage::ImageLayer> Layers = Customization->GetIconOverlay(SubobjectData);
+		if (!Layers.IsEmpty())
+		{
+			return Layers;
+		}
+	}
+	return ISCSEditorUICustomization::GetIconOverlay(SubobjectData);
+}
+
+FSlateColor FActorDetailsSCSEditorUICustomization::GetIconColorAndOpacity(const FSubobjectData& SubobjectData) const
+{
+	const FSlateColor Default = ISCSEditorUICustomization::GetIconColorAndOpacity(SubobjectData);
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		const FSlateColor Color = Customization->GetIconColorAndOpacity(SubobjectData);
+		if (Color != Default)
+		{
+			return Color;
+		}
+	}
+	return Default;
+}
+
+FSlateColor FActorDetailsSCSEditorUICustomization::GetRowNameColorAndOpacity(const FSubobjectData& SubobjectData) const
+{
+	const FSlateColor Default = ISCSEditorUICustomization::GetRowNameColorAndOpacity(SubobjectData);
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		const FSlateColor Color = Customization->GetRowNameColorAndOpacity(SubobjectData);
+		if (Color != Default)
+		{
+			return Color;
+		}
+	}
+	return Default;
+}
+
+FSlateFontInfo FActorDetailsSCSEditorUICustomization::GetRowNameFont(const FSubobjectData& SubobjectData) const
+{
+	const FSlateFontInfo Default = ISCSEditorUICustomization::GetRowNameFont(SubobjectData);
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		const FSlateFontInfo Font = Customization->GetRowNameFont(SubobjectData);
+		if (Font != Default)
+		{
+			return Font;
+		}
+	}
+	return Default;
+}
+
+bool FActorDetailsSCSEditorUICustomization::IsRowSelectable(const FSubobjectData& SubobjectData) const
+{
+	// Any customization vetoing selection wins, rows are selectable by default
+	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
+	{
+		if (!Customization->IsRowSelectable(SubobjectData))
+		{
+			return false;
+		}
+	}
+	return ISCSEditorUICustomization::IsRowSelectable(SubobjectData);
+}
+
 TSharedPtr<SWidget> FActorDetailsSCSEditorUICustomization::GetControlsWidget(TSharedRef<SSubobjectEditor>& SubobjectEditor, const FSubobjectData& SubobjectData) const
 {
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)

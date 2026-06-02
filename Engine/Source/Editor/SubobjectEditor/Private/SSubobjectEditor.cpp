@@ -38,6 +38,7 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -793,8 +794,18 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 		InlineWidget->AddMetadata<FTagMetaData>(MakeShared<FTagMetaData>(SubobjectEditor_ClearFocusOnDuplicate));
 		
 		const bool IsRootActorNode = Data->IsRootActor();
-		
-		TSharedRef<SHorizontalBox> Contents = 
+
+		TSharedRef<SLayeredImage> IconWidget = SNew(SLayeredImage)
+			.Image(GetIconBrush())
+			.ColorAndOpacity(this, &SSubobject_RowWidget::GetColorTintForIcon);
+
+		// Add overlay layers on top of the base icon
+		for (const SLayeredImage::ImageLayer& Layer : GetIconOverlay())
+		{
+			IconWidget->AddLayer(Layer.Get<0>(), Layer.Get<1>());
+		}
+
+		TSharedRef<SHorizontalBox> Contents =
 		SNew(SHorizontalBox)
 			.ToolTip(CreateToolTipWidget())
 			+ SHorizontalBox::Slot()
@@ -810,9 +821,7 @@ TSharedRef<SWidget> SSubobject_RowWidget::GenerateWidgetForColumn(const FName& C
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
-				SNew(SImage)
-				.Image(GetIconBrush())
-				.ColorAndOpacity(this, &SSubobject_RowWidget::GetColorTintForIcon)
+				IconWidget
 			]
 		+ SHorizontalBox::Slot()
 			.VAlign(VAlign_Center)
@@ -963,9 +972,36 @@ const FSlateBrush* SSubobject_RowWidget::GetIconBrush() const
 	return ComponentIcon;
 }
 
+TArray<SLayeredImage::ImageLayer> SSubobject_RowWidget::GetIconOverlay() const
+{
+	if (const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr())
+	{
+		if (const FSubobjectData* Data = NodePtr->GetDataSource())
+		{
+			TSharedPtr<SSubobjectEditor> SubobjectEditorPinned = SubobjectEditor.Pin();
+			if (const ISCSEditorUICustomization* UICustomization = SubobjectEditorPinned ? SubobjectEditorPinned->GetUICustomization() : nullptr)
+			{
+				return UICustomization->GetIconOverlay(*Data);
+			}
+		}
+	}
+	return {};
+}
+
 FSlateColor SSubobject_RowWidget::GetColorTintForIcon() const
 {
-	return SubobjectEditor.Pin()->GetColorTintForIcon(GetSubobjectPtr());
+	if (const FSubobjectEditorTreeNodePtrType NodePtr = GetSubobjectPtr())
+	{
+		if (const FSubobjectData* Data = NodePtr->GetDataSource())
+		{
+			TSharedPtr<SSubobjectEditor> SubobjectEditorPinned = SubobjectEditor.Pin();
+			if (const ISCSEditorUICustomization* UICustomization = SubobjectEditorPinned ? SubobjectEditorPinned->GetUICustomization() : nullptr)
+			{
+				return UICustomization->GetIconColorAndOpacity(*Data);
+			}
+		}
+	}
+	return FSlateColor::UseForeground();
 }
 
 FSlateColor SSubobject_RowWidget::GetNameLabelColor() const

@@ -4,12 +4,20 @@
 
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Styling/StyleColors.h"
 #include "UObject/OverridableManager.h"
 
 #include "OutlinerIconWidget.generated.h"
 
 struct FSlateBrush;
 struct FTypedElementClassTypeInfoColumn;
+
+struct FOverrideBadgeStyle
+{
+	const FSlateBrush* Backdrop = nullptr;
+	const FSlateBrush* Symbol = nullptr;
+	FSlateColor Color = FStyleColors::White;
+};
 
 UCLASS()
 class UOutlinerIconWidgetFactory : public UEditorDataStorageFactory
@@ -24,7 +32,9 @@ public:
 struct FOutlinerIconWidgetLogic
 {
 	virtual ~FOutlinerIconWidgetLogic() = default;
-	
+
+	TEDSOUTLINER_API static FOverrideBadgeStyle GetOverrideBadgeStyle(EOverriddenState State);
+
 	TEDSOUTLINER_API virtual const FSlateBrush* GetOverrideBadgeFirstLayer(const UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle Row) const;
 	TEDSOUTLINER_API virtual const FSlateBrush* GetOverrideBadgeSecondLayer(const UE::Editor::DataStorage::ICoreProvider& Storage,

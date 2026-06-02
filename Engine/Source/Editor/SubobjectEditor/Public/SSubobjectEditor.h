@@ -7,6 +7,7 @@
 #include "Components/SceneComponent.h"
 #include "SubobjectDataSubsystem.h"
 
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
@@ -293,6 +294,8 @@ public:
 	EVisibility GetAssetVisibility() const;
 
 	virtual const FSlateBrush* GetIconBrush() const;
+	/** @return Overlay layers to paint on top of the row's base icon */
+	virtual TArray<SLayeredImage::ImageLayer> GetIconOverlay() const;
 
 	FSlateColor GetColorTintForIcon() const;
 
