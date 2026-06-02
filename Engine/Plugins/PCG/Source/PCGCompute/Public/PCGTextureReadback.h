@@ -20,8 +20,11 @@ struct FPCGTextureReadbackDispatchParams
 	/** Width and Height of the SourceTexture. Should match the underlying dimensions exactly for precise per-pixel readback. */
 	FIntPoint SourceDimensions;
 
-	/** Optional texture index. Should be 0 if the SourceTexture is not a texture array. */
+	/** Optional texture index. For a texture array this is the first slice to read back; for a non-array texture it should be 0. */
 	uint32 SourceTextureIndex = 0;
+
+	/** Number of contiguous array slices to read back starting at SourceTextureIndex. When > 1, slices are atlased into a Cols x Rows grid in the readback buffer (see FPCGTextureReadbackInterface::GetAtlasGridDimensions). Must be 1 for non-array textures. */
+	uint32 NumSlices = 1;
 
 	/** Pixel format for the staging texture used during readback. Must be a 4-channel uncompressed format (e.g. PF_B8G8R8A8, PF_FloatRGBA, PF_A32B32G32R32F). */
 	EPixelFormat OutputFormat = PF_B8G8R8A8;
@@ -38,6 +41,9 @@ public:
 
 	/** Dispatches the texture readback compute shader. Can be called from any thread. */
 	static UE_API void Dispatch(const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback);
+
+	/** Roughly-square grid used to atlas NumSlices array slices into one 2D staging texture; slice S sits at cell (S % Cols, S / Cols). Returns (Cols, Rows). */
+	static UE_API FIntPoint GetAtlasGridDimensions(int32 NumSlices);
 };
 
 #undef UE_API

@@ -8,21 +8,27 @@ Texture2DArray<float4> SourceTextureArray;
 SamplerState SourceSampler;
 float2 SourceDimensions;
 int SourceTextureIndex;
+int AtlasCols;
 
 RWTexture2D<float4> OutputTexture;
 
 [numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
 void PCGTextureReadback_CS(uint3 DispatchThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
-	float2 ThreadID = DispatchThreadId.xy + 0.5;
-	float2 TexCoord = ThreadID / SourceDimensions;
+	float2 TexCoord = (float2(DispatchThreadId.xy) + 0.5) / SourceDimensions;
 
 	if (SourceTextureIndex == -1)
 	{
-		OutputTexture[ThreadID] = Texture2DSample(SourceTexture, SourceSampler, TexCoord.xy);
+		// Single 2D texture. Single-slice dispatch (z == 0).
+		OutputTexture[DispatchThreadId.xy] = Texture2DSample(SourceTexture, SourceSampler, TexCoord.xy);
 	}
 	else
 	{
-		OutputTexture[ThreadID] = Texture2DArraySample(SourceTextureArray, SourceSampler, float3(TexCoord.xy, SourceTextureIndex));
+		// Texture array atlased into a Cols x Rows grid: dispatch slice z reads array slice (SourceTextureIndex + z) into cell (z % AtlasCols, z / AtlasCols).
+		const uint Slice = (uint)SourceTextureIndex + DispatchThreadId.z;
+		const uint Col = DispatchThreadId.z % (uint)AtlasCols;
+		const uint Row = DispatchThreadId.z / (uint)AtlasCols;
+		const uint2 OutputCoord = uint2(Col * (uint)SourceDimensions.x + DispatchThreadId.x, Row * (uint)SourceDimensions.y + DispatchThreadId.y);
+		OutputTexture[OutputCoord] = Texture2DArraySample(SourceTextureArray, SourceSampler, float3(TexCoord.xy, Slice));
 	}
 }

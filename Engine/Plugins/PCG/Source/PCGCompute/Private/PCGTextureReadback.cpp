@@ -24,6 +24,7 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
 		SHADER_PARAMETER(FVector2f, SourceDimensions)
 		SHADER_PARAMETER(int32, SourceTextureIndex)
+		SHADER_PARAMETER(int32, AtlasCols)
 		SHADER_PARAMETER_UAV(RWTexture2D<float4>, OutputTexture)
 	END_SHADER_PARAMETER_STRUCT()
  
@@ -40,12 +41,49 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FPCGTextureReadbackCS, "/PCGComputeShaders/PCGTextureReadback.usf", "PCGTextureReadback_CS", SF_Compute);
 
+FIntPoint FPCGTextureReadbackInterface::GetAtlasGridDimensions(int32 NumSlices)
+{
+	const int32 SafeSlices = FMath::Max(1, NumSlices);
+	const int32 Cols = FMath::CeilToInt(FMath::Sqrt((float)SafeSlices)); // SafeSlices >= 1, so Cols >= 1.
+	return FIntPoint(Cols, FMath::DivideAndRoundUp(SafeSlices, Cols));
+}
+
 void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediate& RHICmdList, const FPCGTextureReadbackDispatchParams& Params, const TFunction<void(void* OutBuffer, int32 ReadbackWidth, int32 ReadbackHeight)>& AsyncCallback)
 {
 	LLM_SCOPE_BYTAG(PCGCompute);
 	check(Params.SourceTexture && Params.SourceSampler);
 
 	const bool bIsTextureArray = Params.SourceTexture->GetDesc().Dimension == ETextureDimension::Texture2DArray;
+
+	// Clamp NumSlices to the array bounds so we don't sample missing slices or over-size the staging texture.
+	int32 NumSlices = 1;
+	if (bIsTextureArray)
+	{
+		const int32 ArraySize = (int32)Params.SourceTexture->GetDesc().ArraySize;
+		const int32 FirstSlice = (int32)Params.SourceTextureIndex;
+
+		if (FirstSlice < 0 || FirstSlice >= ArraySize)
+		{
+			// Nothing valid to read; fail via the callback so callers run their readback-failed path.
+			UE_LOGF(LogPCGCompute, Error, "PCGTextureReadback: first slice %d out of range for a %d-slice array; aborting.", FirstSlice, ArraySize);
+			AsyncCallback(nullptr, 0, 0);
+			return;
+		}
+
+		const int32 RequestedSlices = FMath::Max(1, (int32)Params.NumSlices);
+		const int32 AvailableSlices = ArraySize - FirstSlice;
+		NumSlices = FMath::Min(RequestedSlices, AvailableSlices);
+
+		if (RequestedSlices > AvailableSlices)
+		{
+			UE_LOGF(LogPCGCompute, Warning, "PCGTextureReadback: requested %d slices, only %d available; clamping to %d.", RequestedSlices, AvailableSlices, NumSlices);
+		}
+	}
+	else if (Params.NumSlices > 1)
+	{
+		// A multi-slice request only makes sense for a texture array; a plain 2D texture has one image.
+		UE_LOGF(LogPCGCompute, Warning, "PCGTextureReadback: NumSlices=%u requested for a non-array texture; reading a single slice.", Params.NumSlices);
+	}
 
 	FPCGTextureReadbackCS::FParameters PassParameters;
 	PassParameters.SourceSampler = Params.SourceSampler;
@@ -90,8 +128,20 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 		PassParameters.SourceTextureIndex = -1;
 	}
 
+	// Atlas the slices into a roughly-square Cols x Rows grid so we spend both texture dimensions, not just one tall strip. The single FRHIGPUTextureReadback / Lock path is preserved.
+	const FIntPoint AtlasGrid = FPCGTextureReadbackInterface::GetAtlasGridDimensions(NumSlices);
+	const FIntPoint AtlasResolution = Params.SourceDimensions * AtlasGrid;
+	PassParameters.AtlasCols = AtlasGrid.X;
+	if (AtlasResolution.X > (int32)GetMax2DTextureDimension() || AtlasResolution.Y > (int32)GetMax2DTextureDimension())
+	{
+		// Over-sized 2D texture would fail to create and crash UAV creation below; bail via null callback so callers run their readback-failed path.
+		UE_LOGF(LogPCGCompute, Error, "PCGTextureReadback: atlas %dx%d exceeds max 2D dimension %u; aborting.", AtlasResolution.X, AtlasResolution.Y, GetMax2DTextureDimension());
+		AsyncCallback(nullptr, 0, 0);
+		return;
+	}
+
 	FRHITextureCreateDesc TargetTextureDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("PCGTexture Readback Compute Target"), Params.SourceDimensions.X, Params.SourceDimensions.Y, Params.OutputFormat)
+		FRHITextureCreateDesc::Create2D(TEXT("PCGTexture Readback Compute Target"), AtlasResolution.X, AtlasResolution.Y, Params.OutputFormat)
 			.SetClearValue(FClearValueBinding::None)
 			.SetFlags(ETextureCreateFlags::UAV |
 				ETextureCreateFlags::ShaderResource |
@@ -108,7 +158,7 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 	TShaderMapRef<FPCGTextureReadbackCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
 	FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, PassParameters,
 		FIntVector(FMath::DivideAndRoundUp(Params.SourceDimensions.X, PCG_NUM_THREADS_PER_GROUP_DIMENSION),
-			FMath::DivideAndRoundUp(Params.SourceDimensions.Y, PCG_NUM_THREADS_PER_GROUP_DIMENSION), 1));
+			FMath::DivideAndRoundUp(Params.SourceDimensions.Y, PCG_NUM_THREADS_PER_GROUP_DIMENSION), NumSlices));
 
 	// Prepare OutputTexture to be copied
 	RHICmdList.Transition(FRHITransitionInfo(OutputTexture, ERHIAccess::UAVCompute, ERHIAccess::CopySrc));
