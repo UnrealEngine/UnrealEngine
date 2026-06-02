@@ -29,6 +29,7 @@
 #define FRAMEPRO_ENABLED 0
 #endif
 
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 DECLARE_CYCLE_STAT(TEXT("Chaos Cloth Solver Update"), STAT_ChaosClothSolverUpdate, STATGROUP_ChaosCloth);
 DECLARE_CYCLE_STAT(TEXT("Chaos Cloth Solver Update Cloths"), STAT_ChaosClothSolverUpdateCloths, STATGROUP_ChaosCloth);
 DECLARE_CYCLE_STAT(TEXT("Chaos Cloth Solver Update Solver Fields"), STAT_ChaosClothSolverUpdateSolverFields, STATGROUP_ChaosCloth);
@@ -2204,6 +2205,7 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 			TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulationSolver_UpdateSolverStep);
 			SCOPE_CYCLE_COUNTER(STAT_ChaosClothSolverUpdateSolverStep);
 			SCOPE_CYCLE_COUNTER(STAT_ClothInternalSolve);
+			CSV_SCOPED_TIMING_STAT(Animation, ClothInternalSolve);
 
 			check(Config);
 			const Softs::FCollectionPropertyFacade& Properties = Config->GetProperties(SolverLOD);
