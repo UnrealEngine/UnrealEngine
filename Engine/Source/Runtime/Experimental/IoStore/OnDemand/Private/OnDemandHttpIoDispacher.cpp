@@ -1868,7 +1868,9 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 		{
 			// 1 Kilobyte is equal to (1000 / 1024) kibibytes
 			constexpr float KilobyteToKibibyte = (1000.0f / 1024.0f);
-			DLBWHttpRateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
+			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
+			DLBWHttpRateLimitKiBPerSecond = RateLimitKiBPerSecond;
+			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", RateLimitKiBPerSecond);
 		});
 }
 
