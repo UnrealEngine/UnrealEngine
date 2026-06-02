@@ -210,6 +210,7 @@ namespace UE::Audio::Insights
 		void ResetPlots();
 		void BroadcastPlotUpdate();
 		void ProcessPlotData();
+		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> GetEntriesForPlotData() const;
 
 		UE_API bool SelectedItemsIncludesAnAsset() const;
 		UE_API bool SelectionIncludesUnpinnedItem() const;
@@ -228,11 +229,12 @@ namespace UE::Audio::Insights
 		UE_API void CreatePinnedEntry(TSharedPtr<IDashboardDataTreeViewEntry> Entry);
 		UE_API void UpdatePinnedSection();
 		UE_API void RebuildPinnedSection();
+		void SyncPinnedOriginalPlotStates();
 
 #if WITH_EDITOR
 		UE_API void BrowseSoundAsset() const;
 		UE_API void OpenSoundAsset() const;
-#endif // !WITH_EDITOR
+#endif // WITH_EDITOR
 
 		static constexpr ESoundDashboardFilterFlags AllFilterFlags = 
 			ESoundDashboardFilterFlags::MetaSound        |
