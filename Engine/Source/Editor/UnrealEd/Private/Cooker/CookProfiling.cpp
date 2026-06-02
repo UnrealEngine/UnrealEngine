@@ -6,6 +6,7 @@
 #include "Algo/GraphConvert.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
+#include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
 #include "Containers/Map.h"
@@ -39,6 +40,8 @@
 #endif
 
 #if OUTPUT_COOKTIMING
+#include "Async/InheritedContext.h"
+#include "Async/RecursiveMutex.h"
 #include <Containers/AllocatorFixedSizeFreeList.h>
 #endif
 
@@ -53,6 +56,20 @@
 #endif
 
 #if OUTPUT_COOKTIMING
+
+// Global lock protecting tree mutations (child insertions and clears).
+// The read path in GetChild is lock-free using acquire/release on FirstChild.
+static UE::FRecursiveMutex GTimerTreeMutationLock;
+
+#if DO_CHECK
+	// Bumped once per tree clear. GetChild samples it before and after its lock-free scan
+	// and asserts it did not change: a clear must never run concurrently with a scan, because
+	// the clear frees nodes the scan may still be walking. This is a standalone diagnostic
+	// tripwire, not a synchronization point - node memory is already ordered by the acquire
+	// loads on FirstChild and by GTimerTreeMutationLock — so relaxed access is sufficient.
+	static std::atomic<uint32> GTimerTreeClearGeneration{0};
+#endif
+
 struct FHierarchicalTimerInfo
 {
 public:
@@ -72,7 +89,8 @@ public:
 
 	void ClearChildren()
 	{
-		for (FHierarchicalTimerInfo* Child = FirstChild; Child;)
+		UE::TUniqueLock Lock(GTimerTreeMutationLock);
+		for (FHierarchicalTimerInfo* Child = FirstChild.load(std::memory_order_relaxed); Child;)
 		{
 			FHierarchicalTimerInfo* NextChild = Child->NextSibling;
 
@@ -80,35 +98,63 @@ public:
 
 			Child = NextChild;
 		}
-		FirstChild = nullptr;
+		FirstChild.store(nullptr, std::memory_order_release);
 	}
+
 	FHierarchicalTimerInfo* GetChild(uint16 InId, const char* InName)
 	{
-		for (FHierarchicalTimerInfo* Child = FirstChild; Child;)
+#if DO_CHECK
+		const uint32 ClearGenBefore = GTimerTreeClearGeneration.load(std::memory_order_relaxed);
+
+		ON_SCOPE_EXIT 
+		{
+			// ClearChildren must never run concurrently with this lock-free scan.
+			checkf(GTimerTreeClearGeneration.load(std::memory_order_relaxed) == ClearGenBefore,
+				TEXT("FHierarchicalTimerInfo tree was cleared while GetChild was scanning it - ")
+				TEXT("ClearHierarchyTimers must only run once all cook tasks have drained."));
+		};
+#endif
+
+		// Lock-free scan: FirstChild is published with release, read with acquire.
+		for (FHierarchicalTimerInfo* Child = FirstChild.load(std::memory_order_acquire); Child; Child = Child->NextSibling)
 		{
 			if (Child->Id == InId)
+			{
 				return Child;
+			}
+		}
 
-			Child = Child->NextSibling;
+		// Not found — lock and re-scan before inserting.
+		UE::TUniqueLock Lock(GTimerTreeMutationLock);
+
+		for (FHierarchicalTimerInfo* Child = FirstChild.load(std::memory_order_relaxed); Child; Child = Child->NextSibling)
+		{
+			if (Child->Id == InId)
+			{
+				return Child;
+			}
 		}
 
 		FHierarchicalTimerInfo* Child = AllocNew(InName, InId);
 
-		Child->NextSibling	= FirstChild;
-		FirstChild			= Child;
+		// NextSibling is written before publication and never modified after.
+		Child->NextSibling = FirstChild.load(std::memory_order_relaxed);
+		FirstChild.store(Child, std::memory_order_release);
 
 		return Child;
 	}
-	
 
-	uint32							HitCount = 0;
-	uint16							Id = 0;
-	bool							IncrementDepth = true;
-	double							Length = 0;
-	const char*						Name;
 
-	FHierarchicalTimerInfo*			FirstChild = nullptr;
-	FHierarchicalTimerInfo*			NextSibling = nullptr;
+	// Mutated and read concurrently once the node is published.
+	std::atomic<uint32>                   HitCount{0};
+	std::atomic<uint64>                   LengthCycles{0};
+	std::atomic<uint64>                   GameThreadCycles{0};
+	std::atomic<FHierarchicalTimerInfo*>  FirstChild{nullptr};
+
+	// Immutable once the node is published.
+	uint16                                Id = 0;
+	const char*                           Name;
+	FHierarchicalTimerInfo*               NextSibling = nullptr;
 
 private:
 	static FHierarchicalTimerInfo*	AllocNew(const char* InName, uint16 InId);
@@ -117,7 +163,13 @@ private:
 
 static TAllocatorFixedSizeFreeList<sizeof(FHierarchicalTimerInfo), 256> TimerInfoAllocator;
 static FHierarchicalTimerInfo RootTimerInfo("Root", 0);
-static FHierarchicalTimerInfo* CurrentTimerInfo = &RootTimerInfo;
+static thread_local FHierarchicalTimerInfo* CurrentTimerInfo = &RootTimerInfo;
+
+// Single shared extension instance, constructed once at static init and reused by every FScopeTimer
+// scope (rather than building a new extension per scope). It propagates CurrentTimerInfo to child
+// tasks; FInheritedContextExtensionScope dedups per thread, so only one capture/restore runs per task.
+static UE::FInheritedContextExtension GCurrentTimerInfoExtension =
+	UE::MakeInheritedContextExtension([]() -> FHierarchicalTimerInfo*& { return CurrentTimerInfo; });
 
 FHierarchicalTimerInfo* FHierarchicalTimerInfo::AllocNew(const char* InName, uint16 InId)
 {
@@ -130,14 +182,28 @@ void FHierarchicalTimerInfo::DestroyAndFree(FHierarchicalTimerInfo* InPtr)
 	TimerInfoAllocator.Free(InPtr);
 }
 
-FScopeTimer::FScopeTimer(int InId, const char* InName, bool IncrementScope /*= false*/ )
+uint64 FScopeTimer::OnTaskStart()
 {
-	checkSlow(IsInGameThread());
+	return FPlatformTime::Cycles64();
+}
 
-	HierarchyTimerInfo = CurrentTimerInfo->GetChild(static_cast<uint16>(InId), InName);
+void FScopeTimer::OnTaskEnd(const uint64& TaskStartCycles, FTaskTimingState& State)
+{
+	uint64 ElapsedCycles = FPlatformTime::Cycles64() - TaskStartCycles;
+	State.TimerInfo->LengthCycles.fetch_add(ElapsedCycles, std::memory_order_relaxed);
+	if (IsInGameThread())
+	{
+		State.TimerInfo->GameThreadCycles.fetch_add(ElapsedCycles, std::memory_order_relaxed);
+	}
+	State.TimerInfo->HitCount.fetch_add(1, std::memory_order_relaxed);
+}
 
-	HierarchyTimerInfo->IncrementDepth = IncrementScope;
-
+FScopeTimer::FScopeTimer(int InId, const char* InName)
+	: HierarchyTimerInfo(CurrentTimerInfo->GetChild(static_cast<uint16>(InId), InName))
+	, DurationExtension(UE::MakeStatefulInheritedContextExtension<&FScopeTimer::OnTaskStart, &FScopeTimer::OnTaskEnd, FTaskTimingState>(*HierarchyTimerInfo))
+	, DurationExtensionScope(DurationExtension)
+	, ExtensionScope(GCurrentTimerInfoExtension)
+{
 	PrevTimerInfo		= CurrentTimerInfo;
 	CurrentTimerInfo	= HierarchyTimerInfo;
 }
@@ -159,8 +225,13 @@ void FScopeTimer::Stop()
 		return;
 	}
 
-	HierarchyTimerInfo->Length += FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
-	++HierarchyTimerInfo->HitCount;
+	uint64 ElapsedCycles = FPlatformTime::Cycles64() - StartTime;
+	HierarchyTimerInfo->LengthCycles.fetch_add(ElapsedCycles, std::memory_order_relaxed);
+	if (IsInGameThread())
+	{
+		HierarchyTimerInfo->GameThreadCycles.fetch_add(ElapsedCycles, std::memory_order_relaxed);
+	}
+	HierarchyTimerInfo->HitCount.fetch_add(1, std::memory_order_relaxed);
 
 	StartTime = 0;
 }
@@ -180,18 +251,32 @@ void OutputHierarchyTimers(const FHierarchicalTimerInfo* TimerInfo, int32 Depth)
 	static const TCHAR LeftPad[] = TEXT("                                ");
 	const SIZE_T PadOffset = FMath::Max<int>(UE_ARRAY_COUNT(LeftPad) - 1 - Depth * 2, 0);
 
-	UE_LOGF(LogCookStats, Display, "  %ls%ls: %.3fs (%u)", &LeftPad[PadOffset], *TimerName, TimerInfo->Length, TimerInfo->HitCount);
+	const uint64 LengthCycles = TimerInfo->LengthCycles.load(std::memory_order_relaxed);
+	const uint64 GameThreadCycles = TimerInfo->GameThreadCycles.load(std::memory_order_relaxed);
+	const double WallSeconds = FPlatformTime::ToSeconds64(GameThreadCycles);
+	const uint32 HitCount = TimerInfo->HitCount.load(std::memory_order_relaxed);
+	if (LengthCycles > GameThreadCycles)
+	{
+		const double WorkerSeconds = FPlatformTime::ToSeconds64(LengthCycles - GameThreadCycles);
+		UE_LOGF(LogCookStats, Display, "  %ls%ls: %.3fs (Workers: %.3fs) (%u)",
+			&LeftPad[PadOffset], *TimerName, WallSeconds, WorkerSeconds, HitCount);
+	}
+	else
+	{
+		UE_LOGF(LogCookStats, Display, "  %ls%ls: %.3fs (%u)",
+			&LeftPad[PadOffset], *TimerName, WallSeconds, HitCount);
+	}
 
 	// We need to print in reverse order since the child list begins with the most recently added child
 
 	TArray<const FHierarchicalTimerInfo*> Stack;
 
-	for (const FHierarchicalTimerInfo* Child = TimerInfo->FirstChild; Child; Child = Child->NextSibling)
+	for (const FHierarchicalTimerInfo* Child = TimerInfo->FirstChild.load(std::memory_order_acquire); Child; Child = Child->NextSibling)
 	{
 		Stack.Add(Child);
 	}
 
-	const int32 ChildDepth = Depth + TimerInfo->IncrementDepth;
+	const int32 ChildDepth = Depth + 1;
 
 	for (size_t i = Stack.Num(); i > 0; --i)
 	{
@@ -208,6 +293,10 @@ void OutputHierarchyTimers()
 
 void ClearHierarchyTimers()
 {
+#if DO_CHECK
+	// Bump before freeing so any GetChild scan that straddles the clear observes the change.
+	GTimerTreeClearGeneration.fetch_add(1, std::memory_order_relaxed);
+#endif
 	RootTimerInfo.ClearChildren();
 }
 
@@ -237,7 +326,7 @@ namespace DetailedCookStats
 	double GameCookModificationDelegateTimeSec;
 	double TickCookOnTheSideTimeSec;
 	double TickCookOnTheSideLoadPackagesTimeSec;
-	double TickCookOnTheSideSaveCookedPackageTimeSec;
+	std::atomic<uint64> TickCookOnTheSideSaveCookedPackageTimeSec;
 	double TickCookOnTheSideResolveRedirectorsTimeSec;
 	double TickCookOnTheSidePrepareSaveTimeSec;
 	double TickLoopGCTimeSec;
@@ -308,6 +397,8 @@ namespace DetailedCookStats
 			// Hierarchical profiling stats
 			const FString StatName(TEXT("Cook.Profile"));
 #define ADD_COOK_STAT_FLT(Path, Name) AddStat(StatName, FCookStatsManager::CreateKeyValueArray(TEXT("Path"), TEXT(Path), TEXT(#Name), Name))
+// CLS stands for cycles, abbreviated to match FLT and improve readability
+#define ADD_COOK_STAT_CLS(Path, Name) AddStat(StatName, FCookStatsManager::CreateKeyValueArray(TEXT("Path"), TEXT(Path), TEXT(#Name), FPlatformTime::ToSeconds64(Name)))
 
 			ADD_COOK_STAT_FLT(" 0", CookWallTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 0", StartupWallTimeSec);
@@ -318,7 +409,7 @@ namespace DetailedCookStats
 			ADD_COOK_STAT_FLT(" 0. 1. 1. 1", GameCookModificationDelegateTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 1. 2", TickCookOnTheSideTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 1. 2. 0", TickCookOnTheSideLoadPackagesTimeSec);
-			ADD_COOK_STAT_FLT(" 0. 1. 2. 1", TickCookOnTheSideSaveCookedPackageTimeSec);
+			ADD_COOK_STAT_CLS(" 0. 1. 2. 1", TickCookOnTheSideSaveCookedPackageTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 1. 2. 1. 0", TickCookOnTheSideResolveRedirectorsTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 1. 2. 2", TickCookOnTheSidePrepareSaveTimeSec);
 			ADD_COOK_STAT_FLT(" 0. 1. 3", TickLoopGCTimeSec);
