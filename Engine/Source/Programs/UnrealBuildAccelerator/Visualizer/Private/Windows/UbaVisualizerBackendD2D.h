@@ -63,6 +63,9 @@ namespace uba
 			}
 			virtual void Text(int x, int y, StringView str, const RECT* clipRect) override
 			{
+				if (!activeFontHandle)
+					return;
+
 				D2D1_RECT_F layoutRect = D2D1::RectF(float(x), float(y), float(x + 10000), float(y + 100));
 
 				if (clipRect)
@@ -76,25 +79,25 @@ namespace uba
 						return;
 					renderTarget.PushAxisAlignedClip(cr, D2D1_ANTIALIAS_MODE_ALIASED);
 				}
+				auto g = MakeGuard([&]() { if (clipRect) renderTarget.PopAxisAlignedClip(); });
 
 				if ((FontHandle)activeFontHandle == activeFont.handleUnderlined)
 				{
 					IDWriteTextLayout* layout = nullptr;
-					owner.m_dwFactory->CreateTextLayout(str.data, str.count, activeFontHandle, 10000.0f, 1000.0f, &layout);
-					DWRITE_TEXT_METRICS m{};
-					DWRITE_TEXT_RANGE range{ 0, str.count };
-					layout->SetUnderline(TRUE, range);
-					D2D1_POINT_2F origin = D2D1::Point2F(layoutRect.left, layoutRect.top);
-					renderTarget.DrawTextLayout(origin, layout, owner.m_textBrush);
-					layout->Release();
-				}
-				else
-				{
-					renderTarget.DrawText(str.data, str.count, activeFontHandle, &layoutRect, owner.m_textBrush);
+					HRESULT hr = owner.m_dwFactory->CreateTextLayout(str.data, str.count, activeFontHandle, 10000.0f, 1000.0f, &layout);
+					if (SUCCEEDED(hr) && layout)
+					{
+						DWRITE_TEXT_METRICS m{};
+						DWRITE_TEXT_RANGE range{ 0, str.count };
+						layout->SetUnderline(TRUE, range);
+						D2D1_POINT_2F origin = D2D1::Point2F(layoutRect.left, layoutRect.top);
+						renderTarget.DrawTextLayout(origin, layout, owner.m_textBrush);
+						layout->Release();
+						return;
+					}
 				}
 
-				if (clipRect)
-					renderTarget.PopAxisAlignedClip();
+				renderTarget.DrawText(str.data, str.count, activeFontHandle, &layoutRect, owner.m_textBrush);
 			}
 			virtual COLORREF GetTextColor() override
 			{
