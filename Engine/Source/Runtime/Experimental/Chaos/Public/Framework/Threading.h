@@ -9,8 +9,9 @@
 #include "PhysicsCoreTypes.h"
 #include "ChaosLog.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Async/RWSharedMutexAdapters.h"
+#include "Async/TransactionallySafeRecursiveMutex.h"
 #include "Async/ParallelFor.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include <atomic>
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM.h"
@@ -968,10 +969,32 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 
 #if UE_AUTORTFM
-	// Under transactions just use our main transactionally safe RW lock. This supports all
-	// the important things we need (transactional safe semantics and cascading retries if
-	// the lock is held by a competing thread to prevent deadlocks).
-	using FPhysSceneLockTransactionallySafe = FTransactionallySafeRWLock;
+	// A wrapper struct that constructs in the open. The physics locks above will construct
+	// platform native things which aren't safe to do in the closed, and our common
+	// `UE::TTransactionallySafeMutex` assumes that we can construct the underlying lock
+	// objects in the closed. So to get around this we have a wrapper that registers an
+	// on-abort to destruct the item. Since our transactionally safe locks are always in a
+	// heap allocation this is generally safe to do.
+	struct FPhysOpenConstructedLock : public FPhysSceneLockNonTransactional
+	{
+		AUTORTFM_OPEN FPhysOpenConstructedLock()
+		{
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([Lock = this]
+			{
+				Lock->~FPhysOpenConstructedLock();
+			});
+		}
+
+		AUTORTFM_DISABLE ~FPhysOpenConstructedLock() = default;
+
+		UE_NONCOPYABLE(FPhysOpenConstructedLock)
+	};
+
+	// Our transactionally safe locks support shared-locking rather than a RW interface - but
+	// given that both these paradigms are effectively the same we use adapters to convert the
+	// physics RW locks into shared locks, and then another adapter to convert the entire
+	// transactionally safe physics mutex type back to the RW interface.
+	using FPhysSceneLockTransactionallySafe = UE::TRWToSharedMutexAdapter<UE::TTransactionallySafeMutex<UE::TSharedToRWMutexAdapter<FPhysOpenConstructedLock>>>;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// With remote object support, we wrap the underlying FPhysSceneLockTransactionallySafe

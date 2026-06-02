@@ -722,7 +722,7 @@ FOutputDeviceRedirector::FOutputDeviceRedirector()
 	AutoRTFM::UnreachableIfClosed();
 }
 
-static std::atomic<bool> GWasGLogDestroyed = false;
+static bool GWasGLogDestroyed = false;
 
 FOutputDeviceRedirector::~FOutputDeviceRedirector()
 {
