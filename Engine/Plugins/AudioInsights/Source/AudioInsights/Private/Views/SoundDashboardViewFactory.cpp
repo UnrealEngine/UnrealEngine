@@ -2996,6 +2996,11 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::ResetPlots()
 	{
+		if (PinnedItemEntries.IsValid())
+		{
+			SetShowPlotRecursive(PinnedItemEntries->GetPinnedSectionEntry(), false);
+		}
+
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
 		{
 			SetShowPlotRecursive(Entry, false);
