@@ -165,7 +165,7 @@ namespace AutomationTool.Tasks
 		/// <param name="tagNameToFileSet">Mapping from tag names to the set of files they include.</param>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			string? defaultProject = job.OwnerCommand.ParseParamValue("Project");
+			string? defaultProject = job.OwnerCommand?.ParseParamValue("Project");
 			FileReference? defaultProjectFile = null;
 			if (defaultProject != null && File.Exists(defaultProject))
 			{
