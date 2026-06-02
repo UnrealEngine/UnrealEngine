@@ -402,6 +402,12 @@ namespace UE::Audio::Insights
 	{
 		using namespace AudioEventLogPrivate;
 
+#if WITH_EDITOR
+		const bool bShowAllDevices = false;
+#else
+		const bool bShowAllDevices = !IAudioInsightsModule::IsLiveSession();
+#endif // WITH_EDITOR
+
 		const FString FilterString = GetSearchFilterText().ToString();
 		FTraceTableDashboardViewFactory::FilterEntries<FAudioEventLogTraceProvider>([this, &FilterString](const IDashboardDataViewEntry& Entry)
 		{
@@ -426,7 +432,7 @@ namespace UE::Audio::Insights
 			}
 
 			return false;
-		});
+		}, bShowAllDevices);
 
 		if (Reason == EProcessReason::EntriesUpdated && FilteredEntriesListView.IsValid())
 		{

@@ -125,51 +125,39 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		template<typename TableProviderType>
-		bool FilterEntries(TFunctionRef<bool(IDashboardDataTreeViewEntry&)> InPredicate)
+		bool FilterEntries(TFunctionRef<bool(IDashboardDataTreeViewEntry&)> InPredicate, const bool bShowAllDevices = false)
 		{
 			const TSharedPtr<const TableProviderType> Provider = FindProvider<const TableProviderType>();
-			if (Provider.IsValid())
+			if (!Provider.IsValid())
 			{
-				if (const typename TableProviderType::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
-				{
-					DataViewEntries.Reset();
-
-					// Filter Entries
-					const auto TransformEntry = [](const typename TableProviderType::FEntryPair& Pair)
-					{
-						return StaticCastSharedPtr<IDashboardDataTreeViewEntry>(Pair.Value);
-					};
-
-					const auto FilterEntry = [this, &InPredicate](const typename TableProviderType::FEntryPair& Pair)
-					{
-						return InPredicate(*Pair.Value);
-					};
-
-					const int32 DepthToDisplay = GetDisplayedTreeDepth();
-					if (DepthToDisplay == 0)
-					{
-						Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
-					}
-					else
-					{
-						for (const typename TableProviderType::FEntryPair& Pair : *DeviceData)
-						{
-							TransformDataRecursive(TransformEntry(Pair), InPredicate, DepthToDisplay);
-						}
-					}
-
-					// Sort list
-					RequestSort();
-
-					return true;
-				}
-				else
-				{
-					return ResetTreeData();
-				}
+				return false;
 			}
 
-			return false;
+			if (bShowAllDevices)
+			{
+				const TMap<::Audio::FDeviceId, typename TableProviderType::FDeviceData>& AllDeviceData = Provider->GetDeviceDataMap();
+				if (!AllDeviceData.IsEmpty())
+				{
+					DataViewEntries.Reset();
+					for (const auto& [DeviceId, Data] : AllDeviceData)
+					{
+						FilterDeviceData<TableProviderType>(Data, InPredicate);
+					}
+
+					RequestSort();
+					return true;
+				}
+			}
+			else if (const typename TableProviderType::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
+			{
+				DataViewEntries.Reset();
+				FilterDeviceData<TableProviderType>(*DeviceData, InPredicate);
+
+				RequestSort();
+				return true;
+			}
+
+			return ResetTreeData();
 		}
 
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> DataViewEntries;
@@ -192,6 +180,33 @@ namespace UE::Audio::Insights
 		UE_API void RequestSort();
 		UE_API void OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode);
 		UE_API void HandleRecursiveExpansion(TSharedPtr<IDashboardDataTreeViewEntry> Item, bool bIsItemExpanded);
+
+		template<typename TableProviderType>
+		void FilterDeviceData(const typename TableProviderType::FDeviceData& DeviceData, TFunctionRef<bool(IDashboardDataTreeViewEntry&)> InPredicate)
+		{
+			const auto TransformEntry = [](const typename TableProviderType::FEntryPair& Pair)
+			{
+				return StaticCastSharedPtr<IDashboardDataTreeViewEntry>(Pair.Value);
+			};
+
+			const auto FilterEntry = [this, &InPredicate](const typename TableProviderType::FEntryPair& Pair)
+			{
+				return InPredicate(*Pair.Value);
+			};
+
+			const int32 DepthToDisplay = GetDisplayedTreeDepth();
+			if (DepthToDisplay == 0)
+			{
+				Algo::TransformIf(DeviceData, DataViewEntries, FilterEntry, TransformEntry);
+			}
+			else
+			{
+				for (const typename TableProviderType::FEntryPair& Pair : DeviceData)
+				{
+					TransformDataRecursive(TransformEntry(Pair), InPredicate, DepthToDisplay);
+				}
+			}
+		}
 
 		void TransformDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, TFunctionRef<bool(IDashboardDataTreeViewEntry&)> FilterPredicate, const int32 DepthToDisplayFrom, const bool bParentPassedFilter = true);
 

@@ -93,46 +93,42 @@ namespace UE::Audio::Insights
 
 	protected:
 		template<typename TableProviderType>
-		bool FilterEntries(TFunctionRef<bool(const IDashboardDataViewEntry&)> IsFiltered)
+		bool FilterEntries(TFunctionRef<bool(const IDashboardDataViewEntry&)> IsFiltered, const bool bShowAllDevices = false)
 		{
 			const TSharedPtr<const TableProviderType> Provider = FindProvider<const TableProviderType>();
-			if (Provider.IsValid())
+			if (!Provider.IsValid())
 			{
-				if (const typename TableProviderType::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
+				return false;
+			}
+
+			if (bShowAllDevices)
+			{
+				const TMap<::Audio::FDeviceId, typename TableProviderType::FDeviceData>& AllDeviceData = Provider->GetDeviceDataMap();
+				if (!AllDeviceData.IsEmpty())
 				{
 					DataViewEntries.Reset();
-
-					auto TransformEntry = [](const typename TableProviderType::FEntryPair& Pair)
+					for (const auto& [DeviceId, Data] : AllDeviceData)
 					{
-						return StaticCastSharedPtr<IDashboardDataViewEntry>(Pair.Value);
-					};
-
-					if (SearchBoxFilterText.IsEmpty() && !FilterBarButton.IsValid())
-					{
-						Algo::Transform(*DeviceData, DataViewEntries, TransformEntry);
+						FilterDeviceData<TableProviderType>(Data, IsFiltered);
 					}
-					else
-					{
-						auto FilterEntry = [this, &IsFiltered](const typename TableProviderType::FEntryPair& Pair)
-						{
-							return IsFiltered((const IDashboardDataViewEntry&)(*Pair.Value));
-						};
-						Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
-					}
-					
-					// Sort list
+
 					RequestSort();
-
 					return true;
 				}
-				else
-				{
-					if (!DataViewEntries.IsEmpty())
-					{
-						DataViewEntries.Empty();
-						return true;
-					}
-				}
+			}
+			else if (const typename TableProviderType::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
+			{
+				DataViewEntries.Reset();
+				FilterDeviceData<TableProviderType>(*DeviceData, IsFiltered);
+
+				RequestSort();
+				return true;
+			}
+
+			if (!DataViewEntries.IsEmpty())
+			{
+				DataViewEntries.Empty();
+				return true;
 			}
 
 			return false;
@@ -223,6 +219,29 @@ namespace UE::Audio::Insights
 		EColumnSortMode::Type SortMode = EColumnSortMode::None;
 
 	private:
+		template<typename TableProviderType>
+		void FilterDeviceData(const typename TableProviderType::FDeviceData& DeviceData, TFunctionRef<bool(const IDashboardDataViewEntry&)> IsFiltered)
+		{
+			auto TransformEntry = [](const typename TableProviderType::FEntryPair& Pair)
+			{
+				return StaticCastSharedPtr<IDashboardDataViewEntry>(Pair.Value);
+			};
+
+			if (SearchBoxFilterText.IsEmpty() && !FilterBarButton.IsValid())
+			{
+				Algo::Transform(DeviceData, DataViewEntries, TransformEntry);
+			}
+			else
+			{
+				auto FilterEntry = [this, &IsFiltered](const typename TableProviderType::FEntryPair& Pair)
+				{
+					return IsFiltered((const IDashboardDataViewEntry&)(*Pair.Value));
+				};
+
+				Algo::TransformIf(DeviceData, DataViewEntries, FilterEntry, TransformEntry);
+			}
+		}
+
 #if WITH_EDITOR
 		UE_API virtual void UpdateDebugDraw(const float DeltaTime) override;
 #endif // WITH_EDITOR
