@@ -108,6 +108,8 @@ public:
 		return PathString.RightChop(VerseDomain.Len()+1);
 	}
 
+	CORE_API static bool TryMake(FVersePath& OutPath, const TCHAR* Path, FText* OutErrorMessage = nullptr);
+	CORE_API static bool TryMake(FVersePath& OutPath, FStringView Path, FText* OutErrorMessage = nullptr);
 	CORE_API static bool TryMake(FVersePath& OutPath, const FString& Path, FText* OutErrorMessage = nullptr);
 	CORE_API static bool TryMake(FVersePath& OutPath, FString&& Path, FText* OutErrorMessage = nullptr);
 

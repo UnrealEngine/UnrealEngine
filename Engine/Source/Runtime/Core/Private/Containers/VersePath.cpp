@@ -518,22 +518,32 @@ bool UE::Core::FVersePath::IsValidIdent(const TCHAR* String, int32 Len, FText* O
 	return UE::VersePath::Private::IsValidIdent(String, String + Len, OutErrorMessage, IdentTermReplacement);
 }
 
-bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, const FString& Path, FText* OutErrorMessage)
+bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, const TCHAR* Path, FText* OutErrorMessage)
 {
-	if (!IsValidFullPath(*Path, OutErrorMessage))
+	return TryMake(OutPath, FStringView(Path), OutErrorMessage);
+}
+
+bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, FStringView Path, FText* OutErrorMessage)
+{
+	if (!IsValidFullPath(Path.GetData(), Path.Len(), OutErrorMessage))
 	{
 		return false;
 	}
 
-	OutPath.PathString = Path;
+	OutPath.PathString = FString(Path);
 	TCHAR* OutPathPtr = OutPath.PathString.GetCharArray().GetData();
 	UE::VersePath::Private::NormalizeDomainCase(OutPathPtr, OutPathPtr + OutPath.PathString.Len());
 	return true;
 }
 
+bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, const FString& Path, FText* OutErrorMessage)
+{
+	return TryMake(OutPath, FStringView(Path), OutErrorMessage);
+}
+
 bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, FString&& Path, FText* OutErrorMessage)
 {
-	if (!IsValidFullPath(*Path, OutErrorMessage))
+	if (!IsValidFullPath(*Path, Path.Len(), OutErrorMessage))
 	{
 		return false;
 	}
