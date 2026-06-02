@@ -117,14 +117,7 @@ public class Catch2 : ModuleRules
 				{
 					Arch = "x64";
 				}
-				if (Target.WindowsPlatform.ToolChain == WindowsCompiler.VisualStudio2026)
-				{
-					Variation = "VS2026";
-				}
-				else
-				{
-					Variation = "VS2022";
-				}
+				Variation = "VS2022";
 			}
 			if (!string.IsNullOrEmpty(Arch))
 			{
