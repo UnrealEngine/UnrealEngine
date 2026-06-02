@@ -1246,6 +1246,41 @@ namespace PyGenUtil
 	/** Get the Python name of the given property */
 	FString GetPropertyTypePythonName(const FProperty* InProp, const bool InIncludeUnrealNamespace = false, const bool InIsForDocString = true, const EPythonizeFlags PythonizeFlags = EPythonizeFlags::None);
 
+	/**
+	 * Return the Python `type` object that the given UPROPERTY surfaces as in Python.
+	 *
+	 * Type-level counterpart of GetPropertyTypePythonName -- yields the actual type
+	 * object instead of its printable name. Distinct from
+	 * PyConversion::PythonizeProperty_Direct, which is instance-level and collapses
+	 * null UObject pointers to NoneType and empty containers to unreal.Array, losing
+	 * the per-class / per-element-type fidelity needed for type-keyed dispatch.
+	 *
+	 * Behavior by property kind:
+	 *   FBoolProperty                              -> PyBool_Type
+	 *   Int variants (Int8/16/32/64, UInt16/32/64) -> PyLong_Type
+	 *   FByteProperty                              -> wrapped Enum type (if enum-backed) or PyLong_Type
+	 *   FFloatProperty / FDoubleProperty           -> PyFloat_Type
+	 *   FStrProperty                               -> PyUnicode_Type
+	 *   FNameProperty                              -> PyWrapperNameType (unreal.Name)
+	 *   FTextProperty                              -> PyWrapperTextType (unreal.Text)
+	 *   FEnumProperty                              -> wrapped Enum type
+	 *   FObjectProperty / FWeak / FLazy / FSoftObj -> wrapped PropertyClass type
+	 *   FClassProperty / FSoftClassProperty        -> wrapped UClass type (unreal.Class)
+	 *   FInterfaceProperty                         -> wrapped InterfaceClass type
+	 *   FStructProperty                            -> wrapped UScriptStruct type
+	 *   FDelegateProperty / FMulticastDelegate     -> wrapped delegate signature type
+	 *   FArrayProperty                             -> list[Inner]   (types.GenericAlias)
+	 *   FSetProperty                               -> set[Element]  (types.GenericAlias)
+	 *   FOptionalProperty                          -> Inner | None  (types.UnionType)
+	 *   FMapProperty                               -> dict[Key, Val] (types.GenericAlias)
+	 *
+	 * Unsupported: FFieldPathProperty -> raises TypeError.
+	 *
+	 * Returns a new reference. Returns nullptr (with a Python error set via PyErr_*)
+	 * if the property type is unsupported or any sub-resolution fails.
+	 */
+	PyObject* GetPythonTypeForProperty(const FProperty* Prop);
+
 	/** Get the Python type of the given property */
 	FString GetPropertyPythonType(const FProperty* InProp);
 

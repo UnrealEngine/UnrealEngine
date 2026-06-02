@@ -6,7 +6,10 @@
 #include "PyConversion.h"
 #include "PyWrapperBase.h"
 #include "PyWrapperEnum.h"
+#include "PyWrapperName.h"
 #include "PyWrapperStruct.h"
+#include "PyWrapperText.h"
+#include "PyWrapperTypeRegistry.h"
 #include "Internationalization/BreakIterator.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -3459,6 +3462,316 @@ FString GetPropertyTypePythonName(const FProperty* InProp, const bool InIncludeU
 	return InIsForDocString ? TEXT("'undefined'") : TEXT("type");
 
 #undef GET_PROPERTY_TYPE
+}
+
+namespace Private
+{
+	// Build a `types.GenericAlias` for a single-arg generic (list[T] / set[T]).
+	// Steals nothing; caller owns the returned reference. Returns nullptr on failure
+	// with the Python error already set.
+	PyObject* BuildSingleArgGeneric(PyTypeObject* ContainerType, PyObject* InnerType)
+	{
+		PyObject* Result = PyObject_GetItem((PyObject*)ContainerType, InnerType);
+		Py_DECREF(InnerType);
+		return Result;
+	}
+}
+
+PyObject* GetPythonTypeForProperty(const FProperty* Prop)
+{
+	if (!Prop)
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"), TEXT("Property is null"));
+		return nullptr;
+	}
+
+	// Scalar: bool
+	if (CastField<const FBoolProperty>(Prop))
+	{
+		Py_INCREF(&PyBool_Type);
+		return (PyObject*)&PyBool_Type;
+	}
+
+	// Scalar: int variants
+	if (CastField<const FInt8Property>(Prop) ||
+		CastField<const FInt16Property>(Prop) ||
+		CastField<const FIntProperty>(Prop) ||
+		CastField<const FInt64Property>(Prop) ||
+		CastField<const FUInt16Property>(Prop) ||
+		CastField<const FUInt32Property>(Prop) ||
+		CastField<const FUInt64Property>(Prop))
+	{
+		Py_INCREF(&PyLong_Type);
+		return (PyObject*)&PyLong_Type;
+	}
+
+	// Byte: plain uint8 or enum-backed
+	if (const FByteProperty* ByteProp = CastField<const FByteProperty>(Prop))
+	{
+		if (UEnum* EnumDef = ByteProp->Enum)
+		{
+			PyTypeObject* PyEnumType = FPyWrapperTypeRegistry::Get().GetWrappedEnumType(EnumDef);
+			if (PyEnumType)
+			{
+				Py_INCREF(PyEnumType);
+				return (PyObject*)PyEnumType;
+			}
+		}
+		Py_INCREF(&PyLong_Type);
+		return (PyObject*)&PyLong_Type;
+	}
+
+	// Scalar: real
+	if (CastField<const FFloatProperty>(Prop) || CastField<const FDoubleProperty>(Prop))
+	{
+		Py_INCREF(&PyFloat_Type);
+		return (PyObject*)&PyFloat_Type;
+	}
+
+	// FString -> Python str (no separate wrapper)
+	if (CastField<const FStrProperty>(Prop))
+	{
+		Py_INCREF(&PyUnicode_Type);
+		return (PyObject*)&PyUnicode_Type;
+	}
+
+	// FName -> unreal.Name (distinct wrapper, NOT str — would mis-route in
+	// callers that key behaviour on the Python type, e.g. AsyncResult carrier
+	// lookups that need to distinguish FName carriers from FString carriers).
+	if (CastField<const FNameProperty>(Prop))
+	{
+		Py_INCREF(&PyWrapperNameType);
+		return (PyObject*)&PyWrapperNameType;
+	}
+
+	// FText -> unreal.Text (distinct wrapper, NOT str — same reasoning as FName).
+	if (CastField<const FTextProperty>(Prop))
+	{
+		Py_INCREF(&PyWrapperTextType);
+		return (PyObject*)&PyWrapperTextType;
+	}
+
+	// Enum (modern FEnumProperty form)
+	if (const FEnumProperty* EnumProp = CastField<const FEnumProperty>(Prop))
+	{
+		PyTypeObject* PyEnumType = FPyWrapperTypeRegistry::Get().GetWrappedEnumType(EnumProp->GetEnum());
+		if (!PyEnumType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for enum '%s'"), *EnumProp->GetEnum()->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyEnumType);
+		return (PyObject*)PyEnumType;
+	}
+
+	// Object pointer
+	if (const FObjectProperty* ObjProp = CastField<const FObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(ObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for class '%s'"), *ObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Weak object pointer (TWeakObjectPtr<X>) — surfaces as the wrapped class in Python.
+	if (const FWeakObjectProperty* WeakObjProp = CastField<const FWeakObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(WeakObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for weak object '%s'"), *WeakObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Lazy object pointer (TLazyObjectPtr<X>) — surfaces as the wrapped class in Python.
+	if (const FLazyObjectProperty* LazyObjProp = CastField<const FLazyObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(LazyObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for lazy object '%s'"), *LazyObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Class pointer (TSubclassOf<X>). At runtime the value is a UClass instance —
+	// its Python type is `unreal.Class`, NOT `unreal.X`. The MetaClass is only a
+	// subclass-of constraint on which UClass values are legal to store; it does
+	// not change the wrapper type of the value itself. (PythonizeClass forwards
+	// to PythonizeObject with the value's own UClass, which for any UClass* is
+	// always UClass::StaticClass() → unreal.Class.)
+	if (CastField<const FClassProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(UClass::StaticClass());
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				TEXT("No Python type registered for UClass"));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Interface
+	if (const FInterfaceProperty* InterfaceProp = CastField<const FInterfaceProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(InterfaceProp->InterfaceClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for interface '%s'"), *InterfaceProp->InterfaceClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Soft class reference (TSoftClassPtr<X>). PythonizeProperty_Direct loads the
+	// value as a UClass* and pythonizes it via PythonizeClass — same as
+	// FClassProperty above. Returns unreal.Class regardless of MetaClass.
+	if (CastField<const FSoftClassProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(UClass::StaticClass());
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				TEXT("No Python type registered for UClass"));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+	if (const FSoftObjectProperty* SoftObjProp = CastField<const FSoftObjectProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(SoftObjProp->PropertyClass);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for soft object '%s'"), *SoftObjProp->PropertyClass->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Struct
+	if (const FStructProperty* StructProp = CastField<const FStructProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedStructType(StructProp->Struct);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for struct '%s'"), *StructProp->Struct->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Delegates
+	if (const FDelegateProperty* DelegateProp = CastField<const FDelegateProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedDelegateType(DelegateProp->SignatureFunction);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for delegate '%s'"), *DelegateProp->SignatureFunction->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+	if (const FMulticastDelegateProperty* MultiDelegateProp = CastField<const FMulticastDelegateProperty>(Prop))
+	{
+		PyTypeObject* PyType = FPyWrapperTypeRegistry::Get().GetWrappedDelegateType(MultiDelegateProp->SignatureFunction);
+		if (!PyType)
+		{
+			PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+				*FString::Printf(TEXT("No Python type registered for multicast delegate '%s'"), *MultiDelegateProp->SignatureFunction->GetName()));
+			return nullptr;
+		}
+		Py_INCREF(PyType);
+		return (PyObject*)PyType;
+	}
+
+	// Containers — recursive.
+	if (const FArrayProperty* ArrayProp = CastField<const FArrayProperty>(Prop))
+	{
+		PyObject* InnerType = GetPythonTypeForProperty(ArrayProp->Inner);
+		if (!InnerType)
+		{
+			return nullptr;
+		}
+		return Private::BuildSingleArgGeneric(&PyList_Type, InnerType);
+	}
+
+	if (const FSetProperty* SetProp = CastField<const FSetProperty>(Prop))
+	{
+		PyObject* InnerType = GetPythonTypeForProperty(SetProp->ElementProp);
+		if (!InnerType)
+		{
+			return nullptr;
+		}
+		return Private::BuildSingleArgGeneric(&PySet_Type, InnerType);
+	}
+
+	// Optional (TOptional<X>) — surfaces as `X | None` (types.UnionType).
+	if (const FOptionalProperty* OptionalProp = CastField<const FOptionalProperty>(Prop))
+	{
+		PyObject* InnerType = GetPythonTypeForProperty(OptionalProp->GetValueProperty());
+		if (!InnerType)
+		{
+			return nullptr;
+		}
+		// Build `InnerType | NoneType` via type.__or__ (Python 3.10+ union syntax).
+		PyObject* Result = PyNumber_Or(InnerType, (PyObject*)Py_TYPE(Py_None));
+		Py_DECREF(InnerType);
+		return Result;
+	}
+
+	if (const FMapProperty* MapProp = CastField<const FMapProperty>(Prop))
+	{
+		PyObject* KeyType = GetPythonTypeForProperty(MapProp->KeyProp);
+		if (!KeyType)
+		{
+			return nullptr;
+		}
+		PyObject* ValueType = GetPythonTypeForProperty(MapProp->ValueProp);
+		if (!ValueType)
+		{
+			Py_DECREF(KeyType);
+			return nullptr;
+		}
+		PyObject* TypeTuple = PyTuple_Pack(2, KeyType, ValueType);
+		Py_DECREF(KeyType);
+		Py_DECREF(ValueType);
+		if (!TypeTuple)
+		{
+			return nullptr;
+		}
+		PyObject* Result = PyObject_GetItem((PyObject*)&PyDict_Type, TypeTuple);
+		Py_DECREF(TypeTuple);
+		return Result;
+	}
+
+	PyUtil::SetPythonError(PyExc_TypeError, TEXT("GetPythonTypeForProperty"),
+		*FString::Printf(TEXT("Unsupported property type '%s' for property '%s'"),
+			*Prop->GetClass()->GetName(), *Prop->GetName()));
+	return nullptr;
 }
 
 FString GetPropertyPythonType(const FProperty* InProp)

@@ -1866,6 +1866,69 @@ PyObject* GetTypeFromEnum(PyObject* InSelf, PyObject* InArgs)
 	return (PyObject*)PyType;
 }
 
+PyObject* GetTypeFromProperty(PyObject* InSelf, PyObject* InArgs)
+{
+	PyObject* PyOwnerObj = nullptr;
+	const char* PropName = nullptr;
+	if (!PyArg_ParseTuple(InArgs, "Os:get_type_from_property", &PyOwnerObj, &PropName))
+	{
+		return nullptr;
+	}
+	check(PyOwnerObj);
+	check(PropName);
+
+	// Accept either a UClass or a UScriptStruct as the owner. Silence both
+	// probe conversions (ESetErrorState::No) so the first failed cast doesn't
+	// leave a stale Python error visible when the second cast succeeds.
+	UStruct* OwnerStruct = nullptr;
+	bool bOwnerIsClass = false;
+	{
+		UClass* OwnerClass = nullptr;
+		if (PyConversion::NativizeClass(PyOwnerObj, OwnerClass, nullptr, PyConversion::ESetErrorState::No) && OwnerClass)
+		{
+			OwnerStruct = OwnerClass;
+			bOwnerIsClass = true;
+		}
+		else
+		{
+			UScriptStruct* OwnerScriptStruct = nullptr;
+			if (!PyConversion::NativizeStruct(PyOwnerObj, OwnerScriptStruct, nullptr, PyConversion::ESetErrorState::No) || !OwnerScriptStruct)
+			{
+				PyUtil::SetPythonError(PyExc_TypeError, TEXT("get_type_from_property"),
+					*FString::Printf(TEXT("First parameter must be a 'Class' or 'Struct', not '%s'"),
+						*PyUtil::GetFriendlyTypename(PyOwnerObj)));
+				return nullptr;
+			}
+			OwnerStruct = OwnerScriptStruct;
+		}
+	}
+
+	// Resolve Pythonized snake_case names to their canonical UE FName via the
+	// binding's metadata LUT. ResolvePropertyName returns the input unchanged
+	// when no mapping exists, so this single call handles both Pythonized
+	// ('on_input_touch_begin') and canonical ('OnInputTouchBegin' / 'Value')
+	// inputs without a fallback iterator. See FindEditorPropertyImpl in
+	// PyWrapperObject.cpp / PyWrapperStruct.cpp for the same pattern.
+	const FName ResolvedName = bOwnerIsClass
+		? FPyWrapperObjectMetaData::ResolvePropertyName(
+			FPyWrapperTypeRegistry::Get().GetWrappedClassType(static_cast<UClass*>(OwnerStruct)),
+			PropName)
+		: FPyWrapperStructMetaData::ResolvePropertyName(
+			FPyWrapperTypeRegistry::Get().GetWrappedStructType(static_cast<UScriptStruct*>(OwnerStruct)),
+			PropName);
+
+	FProperty* Prop = OwnerStruct->FindPropertyByName(ResolvedName);
+	if (!Prop)
+	{
+		PyUtil::SetPythonError(PyExc_AttributeError, TEXT("get_type_from_property"),
+			*FString::Printf(TEXT("'%s' has no property '%s'"),
+				*OwnerStruct->GetName(), ANSI_TO_TCHAR(PropName)));
+		return nullptr;
+	}
+
+	return PyGenUtil::GetPythonTypeForProperty(Prop);
+}
+
 PyObject* CreateLocalizedText(PyObject* InSelf, PyObject* InArgs)
 {
 	PyObject* PyNamespaceObj = nullptr;
@@ -2108,6 +2171,7 @@ PyMethodDef PyCoreMethods[] = {
 	{ "get_type_from_class", PyCFunctionCast(&GetTypeFromClass), METH_VARARGS, "get_type_from_class(class_: Class) -> type -- get the best matching Python type for the given Unreal class" },
 	{ "get_type_from_struct", PyCFunctionCast(&GetTypeFromStruct), METH_VARARGS, "get_type_from_struct(struct: Struct) -> type -- get the best matching Python type for the given Unreal struct" },
 	{ "get_type_from_enum", PyCFunctionCast(&GetTypeFromEnum), METH_VARARGS, "get_type_from_enum(enum: Enum) -> type -- get the best matching Python type for the given Unreal enum" },
+	{ "get_type_from_property", PyCFunctionCast(&GetTypeFromProperty), METH_VARARGS, "get_type_from_property(owner: Union[Class, Struct, type], name: str) -> type -- get the Python type representing the named property's value type, including nested element/key/value types for container properties (Array, Set, Map) returned as a types.GenericAlias (e.g. list[T], set[T], dict[K, V])" },
 	{ "register_python_shutdown_callback", PyCFunctionCast(&RegisterPythonShutdownCallback), METH_VARARGS, "register_python_shutdown_callback(callable: Callable[[], None]) -> object -- register the given callable (with no input arguments) as a callback to execute immediately before Python shutdown"},
 	{ "unregister_python_shutdown_callback", PyCFunctionCast(&UnregisterPythonShutdownCallback), METH_VARARGS, "unregister_python_shutdown_callback(handle: object) -> None -- unregister the given handle from a previous call to register_python_shutdown_callback"},
 	{ "NSLOCTEXT", PyCFunctionCast(&CreateLocalizedText), METH_VARARGS, "NSLOCTEXT(ns: str, key: str, source: str) -> Text -- create a localized Text from the given namespace, key, and source string" },
