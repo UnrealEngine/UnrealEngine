@@ -102,7 +102,14 @@ void FUsdStageImportContext::Reset()
 	ObjectName = FString{};
 	PackagePath = FString{};
 	FilePath = FString{};
-	ImportOptions = NewObject<UUsdStageImportOptions>();
+	{
+		FGCScopeGuard ScopeGuard;
+		ImportOptions = NewObject<UUsdStageImportOptions>();
+		// We can remove the async flag if this is created on a worker thread
+		// since the relationship is now established and ImportOptions is a UPROPERTY
+		// discoverable by the GC.
+		ImportOptions->ClearInternalFlags(EInternalObjectFlags::Async);
+	}
 	ImportedAsset = nullptr;
 	ImportedAssets.Reset();
 	LevelSequenceHelper.Clear();

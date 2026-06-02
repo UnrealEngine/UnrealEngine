@@ -55,7 +55,17 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 		return;
 	}
 
-	URigVM* VM = NewObject<URigVM>(GetTransientPackage());
+	URigVM* VM = nullptr;
+	{
+		// Support serialize to be called from a worker thread
+		FGCScopeGuard GCScopeGuard;
+		VM = NewObject<URigVM>(GetTransientPackage());
+	}
+	ON_SCOPE_EXIT
+	{
+		// Avoid leaking temporary VM object if it is created from a worker thread
+		VM->ClearInternalFlags(EInternalObjectFlags::Async);
+	};
 
 	if (!IsInternalClass())
 	{

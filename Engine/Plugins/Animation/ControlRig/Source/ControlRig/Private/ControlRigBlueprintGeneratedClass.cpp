@@ -36,7 +36,18 @@ void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	static TAtomic<uint32> NumVMs{ 0 };
 	static constexpr TCHAR Format[] = TEXT("%s_VM_%u");
 	const FString VMDebugName = FString::Printf(Format, *GetName(), uint32(++NumVMs));
-	URigVM* VM = NewObject<URigVM>(GetTransientPackage(), *VMDebugName);
+
+	URigVM* VM = nullptr;
+	{
+		// Support serialize to be called from a worker thread
+		FGCScopeGuard GCScopeGuard;
+		VM = NewObject<URigVM>(GetTransientPackage(), *VMDebugName);
+	}
+	ON_SCOPE_EXIT
+	{
+		// Avoid leaking temporary VM object if it is created from a worker thread
+		VM->ClearInternalFlags(EInternalObjectFlags::Async);
+	};
 
 	if (UControlRig* CDO = Cast<UControlRig>(GetDefaultObject(true)))
 	{
