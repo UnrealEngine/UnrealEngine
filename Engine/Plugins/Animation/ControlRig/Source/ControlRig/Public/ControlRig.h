@@ -738,10 +738,6 @@ protected:
 
 	TWeakObjectPtr<USceneComponent> OuterSceneComponent;
 
-	// Strong ref: the data-source registry holds a weak ptr.
-	UPROPERTY(Transient)
-	TObjectPtr<class URigVMWorldTransformDataSource> AutoOwnedWorldTransformDataSource;
-
 	bool IsRunningPreConstruction() const
 	{
 		return PreConstructionBracket > 0;

@@ -1192,30 +1192,20 @@ bool UControlRig::Execute(const FName& InEventName)
 		}
 	}
 	
-	// Read the world-transform data source into the public context. Externally-registered
-	// sources (UAF, Verse) are driven by their producer; when none is registered but we have
-	// a bound SceneComponent, lazily create one we own and refresh it each tick.
+	// Read the world-transform into the public context. Externally-registered sources (UAF, Verse)
+	// are driven by their producer; otherwise use the bound scene component's world transform.
+	URigVMWorldTransformDataSource* WorldTransformDS = nullptr;
 	if (UAnimationDataSourceRegistry* Registry = GetDataSourceRegistry())
 	{
-		URigVMWorldTransformDataSource* WorldTransformDS =
-			Registry->RequestSource<URigVMWorldTransformDataSource>(URigVMWorldTransformDataSource::Key);
-		if (WorldTransformDS == nullptr && SceneComponent)
-		{
-			if (AutoOwnedWorldTransformDataSource == nullptr)
-			{
-				AutoOwnedWorldTransformDataSource = NewObject<URigVMWorldTransformDataSource>(this);
-			}
-			Registry->RegisterDataSource(URigVMWorldTransformDataSource::Key, AutoOwnedWorldTransformDataSource);
-			WorldTransformDS = AutoOwnedWorldTransformDataSource;
-		}
-		if (WorldTransformDS != nullptr && WorldTransformDS == AutoOwnedWorldTransformDataSource && SceneComponent)
-		{
-			WorldTransformDS->SetWorldTransform(SceneComponent->GetComponentToWorld());
-		}
-		if (WorldTransformDS)
-		{
-			PublicContext.SetToWorldSpaceTransform(WorldTransformDS->GetWorldTransform());
-		}
+		WorldTransformDS = Registry->RequestSource<URigVMWorldTransformDataSource>(URigVMWorldTransformDataSource::Key);
+	}
+	if (WorldTransformDS)
+	{
+		PublicContext.SetToWorldSpaceTransform(WorldTransformDS->GetWorldTransform());
+	}
+	else if (SceneComponent)
+	{
+		PublicContext.SetToWorldSpaceTransform(SceneComponent->GetComponentToWorld());
 	}
 
 	// setup the user data
