@@ -1061,8 +1061,90 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 		}
     #endif // USE_BSDF_SAMPLING
     } // End light loop
+#endif // LIGHT_LOOP_METHOD != 0
+
+    bool bKeepGoing = true;
+    do
+    {
+    	// don't generate another ray on the last bounce or second to last bounce if emissive materials are disabled
+    	if (bLastBounce || (Bounce + 1 == MaxBounces && EnableEmissive == 0))
+    	{
+            bKeepGoing = false;
+            break;
+    	}
+
+    	// sample new direction
+
+    	// BSDF Sampling
+    	float3 Throughput = MaterialSample.Weight;
+    	float3 SampledDirection = MaterialSample.Direction;
+    	if (!PathState.UpdateScatterType(MaterialSample.ScatterType))
+    	{
+            bKeepGoing = false;
+            break;
+    	}
+    	// enlarge roughness based on the chosen lobe roughness
+    	float PreviousPathRoughness = PathState.GetPathRoughness();
+    	PathState.SetPathRoughness(max(PreviousPathRoughness, MaterialSample.Roughness));
+
+
+    	// update the current extinction if we are crossing a boundary on glass or water
+    	if (MaterialSample.PositionBiasSign < 0 && Payload.IsMaterialSolidGlass())
+    	{
+    		const float3 LocalSigmaT = Payload.GetExtinction();
+    		float3 SigmaT = PathState.GetSigmaT();
+    		if (Payload.IsFrontFace())
+    		{
+    			// entering
+    			SigmaT += LocalSigmaT;
+    		}
+    		else
+    		{
+    			// exiting
+    			SigmaT -= LocalSigmaT;
+    			SigmaT = max(SigmaT, 0);
+    		}
+    		PathState.SetSigmaT(SigmaT);
+    	}
+
+    	float3 PathThroughput = PathState.PathThroughput;
+    	float3 NextPathThroughput = PathThroughput * Throughput;
+    	// Russian roulette:
+    	//   The probability of keeping the path should be roughly proportional to the weight at the current shade point,
+    	//  but just using MaterialWeight would miss out on cases where the path throughput changes color (like in a cornell
+    	//  box when bouncing between walls of different colors). So use the ratio of the brightest color channel in the
+    	//  previous and next throughput.
+    	//   The second tweak is to add a sqrt() around the probability to soften the termination probability (paths will last
+    	//  a little longer). This allows paths to go a bit deeper than the naive heuristic while still allowing them to terminate
+    	//  early. This makes RR effective from the very first bounce without needing to delay it.
+    	float ContinuationProb = sqrt(saturate(max3(NextPathThroughput.x, NextPathThroughput.y, NextPathThroughput.z) / max3(PathThroughput.x, PathThroughput.y, PathThroughput.z)));
+    	if (ContinuationProb < 1)
+    	{
+    		// If there is some chance we should terminate the ray, draw an extra random value
+    		float RussianRouletteRand = RandSample.w;
+    		if (RussianRouletteRand >= ContinuationProb)
+    		{
+    			// stochastically terminate the path
+                bKeepGoing = false;
+                break;
+    		}
+    		PathThroughput = NextPathThroughput / ContinuationProb;
+    	}
+    	else
+    	{
+    		PathThroughput = NextPathThroughput;
+    	}
+    	// Setup next ray
+    	PathState.PathThroughput = PathThroughput;
+    	PathState.Ray.Origin = TranslatedWorldPos;
+    	PathState.Ray.Direction = SampledDirection;
+    	PathState.Ray.TMin = 0;
+    	PathState.Ray.TMax = RAY_DEFAULT_T_MAX;
+    	ApplyRayBias(PathState.Ray.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+    } while (false);
 
 #if LIGHT_LOOP_METHOD == 2
+    // Now that we are done setting up PathState for later, the live state is minimized which improves performance for tracing the final shadow ray
     // Light loop gave us a valid candidate sample, trace it now
     if (TraceSample.HasSample())
     {
@@ -1084,82 +1166,7 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
         PathState.AccumulateRadiance(ShadowRayContrib * TraceShadowRay(ShadowRay, ShadowRayRoughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
     }
 #endif
-
-#endif // LIGHT_LOOP_METHOD != 0
-
-	// don't generate another ray on the last bounce or second to last bounce if emissive materials are disabled
-	if (bLastBounce || (Bounce + 1 == MaxBounces && EnableEmissive == 0))
-	{
-		return false;
-	}
-
-	// sample new direction
-
-	// BSDF Sampling
-	float3 Throughput = MaterialSample.Weight;
-	float3 SampledDirection = MaterialSample.Direction;
-	if (!PathState.UpdateScatterType(MaterialSample.ScatterType))
-	{
-		return false;
-	}
-	// enlarge roughness based on the chosen lobe roughness
-	float PreviousPathRoughness = PathState.GetPathRoughness();
-	PathState.SetPathRoughness(max(PreviousPathRoughness, MaterialSample.Roughness));
-
-
-	// update the current extinction if we are crossing a boundary on glass or water
-	if (MaterialSample.PositionBiasSign < 0 && Payload.IsMaterialSolidGlass())
-	{
-		const float3 LocalSigmaT = Payload.GetExtinction();
-		float3 SigmaT = PathState.GetSigmaT();
-		if (Payload.IsFrontFace())
-		{
-			// entering
-			SigmaT += LocalSigmaT;
-		}
-		else
-		{
-			// exiting
-			SigmaT -= LocalSigmaT;
-			SigmaT = max(SigmaT, 0);
-		}
-		PathState.SetSigmaT(SigmaT);
-	}
-
-	float3 PathThroughput = PathState.PathThroughput;
-	float3 NextPathThroughput = PathThroughput * Throughput;
-	// Russian roulette:
-	//   The probability of keeping the path should be roughly proportional to the weight at the current shade point,
-	//  but just using MaterialWeight would miss out on cases where the path throughput changes color (like in a cornell
-	//  box when bouncing between walls of different colors). So use the ratio of the brightest color channel in the
-	//  previous and next throughput.
-	//   The second tweak is to add a sqrt() around the probability to soften the termination probability (paths will last
-	//  a little longer). This allows paths to go a bit deeper than the naive heuristic while still allowing them to terminate
-	//  early. This makes RR effective from the very first bounce without needing to delay it.
-	float ContinuationProb = sqrt(saturate(max3(NextPathThroughput.x, NextPathThroughput.y, NextPathThroughput.z) / max3(PathThroughput.x, PathThroughput.y, PathThroughput.z)));
-	if (ContinuationProb < 1)
-	{
-		// If there is some chance we should terminate the ray, draw an extra random value
-		float RussianRouletteRand = RandSample.w;
-		if (RussianRouletteRand >= ContinuationProb)
-		{
-			// stochastically terminate the path
-			return false;
-		}
-		PathThroughput = NextPathThroughput / ContinuationProb;
-	}
-	else
-	{
-		PathThroughput = NextPathThroughput;
-	}
-	// Setup next ray
-	PathState.PathThroughput = PathThroughput;
-	PathState.Ray.Origin = TranslatedWorldPos;
-	PathState.Ray.Direction = SampledDirection;
-	PathState.Ray.TMin = 0;
-	PathState.Ray.TMax = RAY_DEFAULT_T_MAX;
-	ApplyRayBias(PathState.Ray.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
-	return true;
+    return bKeepGoing;
 }
 
 #else // PATH_TRACER_PRIMARY_RAYS
