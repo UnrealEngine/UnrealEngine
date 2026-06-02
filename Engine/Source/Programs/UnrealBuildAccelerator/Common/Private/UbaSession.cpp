@@ -32,7 +32,6 @@ extern char **environ;
 #include <servers/bootstrap.h>
 #endif
 
-#define UBA_DEBUG_TRACK_DIR 0
 #define UBA_DEBUG_TRACK_WRITES 0 // UBA_DEBUG_LOGGER
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1451,7 +1450,7 @@ namespace uba
 	bool Session::Create(const SessionCreateInfo& info)
 	{
 		#if UBA_DEBUG_LOGGER
-		m_debugLogger = StartDebugLogger(m_logger, StringBuffer<512>().Append(m_sessionDir).Append(TCV("SessionDebug.log")).data);
+		CreateDebugLogger(StringBuffer<512>().Append(m_sessionDir).Append(TCV("SessionDebug.log")).data);
 		#endif
 
 		#if PLATFORM_WINDOWS
@@ -1663,10 +1662,6 @@ namespace uba
 		//u32 count;
 		//DeleteAllFiles(m_logger, m_sessionDir.data, count);
 		//#endif
-
-		#if UBA_DEBUG_LOGGER
-		m_debugLogger = StopDebugLogger(m_debugLogger);
-		#endif
 
 		if (m_ownsTrace)
 			delete &m_trace;

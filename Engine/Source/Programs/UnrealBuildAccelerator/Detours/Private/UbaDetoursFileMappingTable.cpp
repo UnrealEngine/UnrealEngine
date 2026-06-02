@@ -358,9 +358,9 @@ namespace uba
 	// only heavy dep; stub callers must pass an empty newName to skip it.
 	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success)
 	{
+		UBA_ASSERT(handleName);
 		UBA_ASSERT(fileSize != InvalidValue);
-		UBA_ASSERTF(attributes || deleteOnClose, TC("UpdateCloseHandle for file %s with attributes that are 0"), handleName);
-		UBA_ASSERT(handleName && *handleName);
+		UBA_ASSERTF((!*handleName && !success) || attributes || deleteOnClose, TC("UpdateCloseHandle for file %s with attributes that are 0"), handleName);
 
 		DirTableSize directoryTableSize;
 		{

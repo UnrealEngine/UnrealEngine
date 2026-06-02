@@ -112,6 +112,10 @@ namespace uba
 	{
 		FileMapping_Unmap(m_logger, m_directoryTableMem, DirTableMaxSize, TC("DirectoryTable"), false); // Can't discard since only parts might be mapped
 		FileMapping_Close(m_logger, m_directoryTableHandle, TC("DirectoryTable"));
+
+		#if UBA_DEBUG_LOGGER
+		m_debugLogger = StopDebugLogger(m_debugLogger);
+		#endif
 	}
 
 	void DirectoryTableHolder::SetTreatTempDirAsEmpty()
@@ -313,49 +317,25 @@ namespace uba
 
 		u32 parentVolIndex = m_volumeCache.GetSerialIndex(parentInfo.volumeSerialNumber);
 
-		bool needInjectIntoGrandparent = (grandParentDir.files.find(parentKey) == grandParentDir.files.end());
-		bool needFirstEntry = (parentDir.latestOffset == InvalidTableOffset);
-
-		// Build inject record (refresh format) for grandParent.files[parentKey].
-		u8 injectTemp[MaxPath + 256];
-		u64 injectEntryPos = 0;
-		u64 injectWritten = 0;
-		if (needInjectIntoGrandparent)
+		// Inject parent into grandparent.files. Grandparent is already populatedOffset==1 and we
+		// don't re-traverse it, so a parent created after grandparent was enumerated would
+		// otherwise be missing from grandparent's file list.
+		if (grandParentDir.files.find(parentKey) == grandParentDir.files.end())
 		{
+			u8 injectTemp[MaxPath + 256];
 			BinaryWriter writer(injectTemp, 0, sizeof(injectTemp));
 			writer.WriteStringKey(grandParentKey);
 			writer.Write7BitEncoded(grandParentDir.latestOffset); // chain into grandparent's existing journal
 			writer.Write7BitEncoded(1); // single child
-			injectEntryPos = writer.GetPosition();
+			u64 injectEntryPos = writer.GetPosition();
 			writer.WriteString(parentName);
 			writer.WriteFileAttributes(parentInfo.attributes);
 			writer.WriteVolumeSerial(parentVolIndex);
 			writer.WriteFileIndex(parentInfo.index);
 			// Parent is a directory — no lastWriteTime/fileSize
-			injectWritten = writer.GetPosition();
-		}
+			u64 injectWritten = writer.GetPosition();
 
-		// Build first-entry record for parent. Without this, parent.latestOffset stays 0 and the
-		// next refresh-format append (e.g. RegisterCreateFileForWrite) would write prev=0, which
-		// aliases onto the parser's root-entry grammar in PopulateDirectoryRecursive.
-		u8 firstTemp[256];
-		u64 firstWritten = 0;
-		if (needFirstEntry)
-		{
-			BinaryWriter writer(firstTemp, 0, sizeof(firstTemp));
-			writer.WriteStringKey(parentKey);
-			writer.Write7BitEncoded(0); // prev=0 — first record for parent
-			writer.WriteFileAttributes(parentInfo.attributes);
-			writer.WriteVolumeSerial(parentVolIndex);
-			writer.WriteFileIndex(parentInfo.index);
-			writer.Write7BitEncoded(0); // empty file list
-			firstWritten = writer.GetPosition();
-		}
-
-		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
-
-		if (needInjectIntoGrandparent)
-		{
+			SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
 			u32 writePos = dirTable.m_memorySize;
 			EnsureDirectoryTableMemory(writePos + 8 + injectWritten);
 			BinaryWriter memWriter(m_directoryTableMem + writePos);
@@ -370,21 +350,20 @@ namespace uba
 			grandParentDir.latestOffset = grandRecordPrevAbs;
 		}
 
-		if (needFirstEntry)
+		// Fully populate the parent from disk. The previous implementation wrote an empty
+		// first-entry here (itemCount=0) and marked populatedOffset==1 — which made the parent
+		// look fully populated while dropping every file that already existed on disk. Any later
+		// WriteDirectoryEntries/RefreshDirectory then early-outs on populatedOffset==1 and the
+		// files stay invisible. Traverse for real instead: WriteDirectoryEntriesInternal writes the
+		// proper first record (prev=0, real itemCount) and sets parentDir.latestOffset. We hold
+		// parentDir.lock and have released the memoryLock above, matching its expectations.
+		grandLock.Leave(); // grandparent linkage done; don't hold it across parent's disk traversal
+		DirTableOffset parentTableOffset;
+		if (!WriteDirectoryEntriesInternal(parentTableOffset, parentDir, parentKey, parentPath, false))
 		{
-			u32 writePos = dirTable.m_memorySize;
-			EnsureDirectoryTableMemory(writePos + 8 + firstWritten);
-			BinaryWriter memWriter(m_directoryTableMem + writePos);
-			memWriter.Write7BitEncoded(firstWritten);
-			u32 sizeEncodedBytes = u32(memWriter.GetPosition());
-			u32 parentRecordPrevAbs = writePos + sizeEncodedBytes + sizeof(StringKey);
-			memWriter.WriteBytes(firstTemp, firstWritten);
-			dirTable.m_memorySize += u32(memWriter.GetPosition());
-
-			parentDir.latestOffset = parentRecordPrevAbs;
+			parentDir.populatedOffset = 2;
+			return m_logger.Error(TC("EnsurePath: failed to populate parent '%.*s'"), parentPath.count, parentPath.data);
 		}
-
-		memoryLock.Leave();
 
 		parentDir.populatedOffset = 1;
 		return true;
@@ -1425,6 +1404,13 @@ namespace uba
 			});
 		return fa.Close();
 	}
+
+	#if UBA_DEBUG_LOGGER
+	void DirectoryTableHolder::CreateDebugLogger(const tchar* outputFile)
+	{
+		m_debugLogger = StartDebugLogger(m_logger, outputFile);
+	}
+	#endif
 
 	bool CreateDirectoryTableSnapshot(DirTableSnapshot& out, u64 mappingSize,
 		const u8* prevSnapshot, u64 prevSnapshotSize,

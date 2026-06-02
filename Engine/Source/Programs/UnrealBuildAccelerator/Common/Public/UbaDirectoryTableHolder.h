@@ -61,8 +61,6 @@ namespace uba
 		void PrintOverlay(DirectoryTableOverlay& overlay);
 		void PrintOverlay(DirectoryTableOverlay& overlay, DirectoryTableOverlay::Dir& dir, StringBufferBase& path);
 
-		MutableLogger m_logger;
-
 		bool RegisterOverlayCreateOrWrite(OverlayEditScope& scope, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, StringView symlinkContent = {});
 		bool RegisterOverlayDelete(OverlayEditScope& scope, StringKey filePathKey, StringView filePath);
 		bool RegisterNonRootedDir(OverlayEditScope& scope, StringView dirPath); // Will not register parent dirs recursively
@@ -93,6 +91,11 @@ namespace uba
 
 		bool WriteDirectoryTableToFile(StringView filePath);
 
+		#if UBA_DEBUG_LOGGER
+		void CreateDebugLogger(const tchar* outputFile);
+		#endif
+
+		MutableLogger m_logger;
 		bool m_runningRemote;
 
 		Atomic<u64> m_fileIndexCounter = 8000000000; // Try not to collide with ntfs
@@ -103,6 +106,11 @@ namespace uba
 		DirectoryTable m_directoryTable;
 		StringKey m_directoryForcedEmpty;
 		VolumeCache m_volumeCache;
+
+		#if UBA_DEBUG_LOGGER
+		Logger* m_debugLogger = nullptr;
+		#endif
+
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

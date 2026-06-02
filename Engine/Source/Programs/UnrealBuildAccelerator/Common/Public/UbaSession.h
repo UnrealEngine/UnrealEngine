@@ -378,10 +378,6 @@ namespace uba
 		u64 m_writeFilesFileMapMax;
 		u64 m_writeFilesNoBufferingMin;
 
-		#if UBA_DEBUG_LOGGER
-		Logger* m_debugLogger = nullptr;
-		#endif
-
 		#if PLATFORM_WINDOWS
 		Futex m_isX64ApplicationLock;
 		UnorderedMap<TString, bool> m_isX64Application;

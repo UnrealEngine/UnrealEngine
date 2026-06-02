@@ -162,7 +162,7 @@ BOOL Detoured_SetCurrentDirectoryW(LPCWSTR lpPathName)
 
 	if (g_runningRemote)
 	{
-		DEBUG_LOG_DETOURED(L"SetCurrentDirectoryW", L"%ls", lpPathName);
+		DEBUG_LOG_DETOURED(L"SetCurrentDirectoryW", L"%ls -> true (%s)", lpPathName, g_virtualWorkingDir.data);
 		return true;
 	}
 
