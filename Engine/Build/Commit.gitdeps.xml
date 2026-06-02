@@ -202,7 +202,6 @@
     <File Name="Engine/Binaries/DotNET/OidcToken/portable/runtimes/win/lib/net8.0/System.Diagnostics.EventLog.dll" Hash="7f566ec6906f1c93ed70a6bc906839b2fc4fc6d8" />
     <File Name="Engine/Binaries/DotNET/OidcToken/portable/runtimes/win/lib/netcoreapp2.0/System.Diagnostics.EventLog.dll" Hash="7558a89c885ebad2fe4fdec28c1eb7235a751c7d" />
     <File Name="Engine/Binaries/DotNET/OidcToken/win-x64/OidcToken.exe" Hash="10892000c9d0239dfd9d10a8c5b8614c52dabca8" IsExecutable="true" />
-    <File Name="Engine/Binaries/DotNET/OneSky.dll" Hash="19bd773d37565a24b3cd18dd79c9c6c26bd26282" />
     <File Name="Engine/Binaries/DotNET/SwarmAgent.exe" Hash="41f445ea6e597676f287ea77130d0159a4d1b8c1" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/SwarmCommonUtils.dll" Hash="f71083cdfdb24c33c758fc63f8e635ea1be9daf3" />
     <File Name="Engine/Binaries/DotNET/SwarmCoordinator.exe" Hash="76f15692fd64ae6d11eefb1992923cb8104b25ba" IsExecutable="true" />
@@ -143574,7 +143573,6 @@
     <Blob Hash="19bbe0356b320260e2edc45a34d2534c97140687" Size="327944" PackHash="dab417addff600606bd828eef5ca6a91cd0798fa" PackOffset="8" />
     <Blob Hash="19bc00861e641a89247997909ce2488cce952ff9" Size="7581" PackHash="f21e679c50e3ad7f17800cf9c30791ccc85866b1" PackOffset="1582505" />
     <Blob Hash="19bc8290a621852bae99033e696648666612b5b7" Size="1136" PackHash="9125ddee7aa48ac70839eb3442c5945955556d58" PackOffset="431700" />
-    <Blob Hash="19bd773d37565a24b3cd18dd79c9c6c26bd26282" Size="48128" PackHash="c0dae1280861d231a73a1b342e25901652c42435" PackOffset="8" />
     <Blob Hash="19c03d6efd2b9e120201bfbb934b974674332091" Size="2748" PackHash="fde7d3d946371c13338ed761833dffc92feb6419" PackOffset="983077" />
     <Blob Hash="19c0bc9de8391bbb64ad268e1417d61a7bad2fef" Size="2646" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="1711833" />
     <Blob Hash="19c14f21a9277ac5b5eb59c6f33781a6c83dfc09" Size="116" PackHash="b2ab14a88501c4895d13cfe26e890dbef5c36884" PackOffset="2092658" />

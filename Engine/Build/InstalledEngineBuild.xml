@@ -879,7 +879,6 @@
 			<Tag Files="Engine\Build\Build.version" With="#ToCopy"/>
 			<Tag Files="Engine\Build\BatchFiles\..."  With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\DotNET\Ionic.Zip.Reduced.dll" With="#ToCopy"/>
-			<Tag Files="Engine\Binaries\DotNET\OneSky.dll" With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\Win64\crashpad_handler.exe" With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\Win64\zen.*" With="#ToCopy"/>
 			<Tag Files="Engine\Binaries\Win64\zenserver.*" With="#ToCopy"/>
@@ -934,7 +933,6 @@
 			<Tag Files="Engine/Build/Build.version" With="#ToCopy"/>
 			<Tag Files="Engine/Build/BatchFiles/Mac/..."  With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/DotNET/Ionic.Zip.Reduced.dll" With="#ToCopy"/>
-			<Tag Files="Engine/Binaries/DotNET/OneSky.dll" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Mac/crashpad_handler" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Mac/zen" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Mac/zenserver" With="#ToCopy"/>
@@ -985,7 +983,6 @@
 			<Tag Files="Engine/Plugins/....uplugin;Engine/Plugins/.../Config/...;Engine/Plugins/.../Content/...;Engine/Plugins/.../Resources/...;Engine/Plugins/.../Shaders/...;Engine/Plugins/.../Templates/..." Except="Engine/Plugins/Runtime/TwitchLiveStreaming/...;Engine/Plugins/.../Binaries/Mac/..." With="#ToCopy"/>
 			<Tag Files="Engine/Shaders/..." With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/DotNET/Ionic.Zip.Reduced.dll" With="#ToCopy"/>
-			<Tag Files="Engine/Binaries/DotNET/OneSky.dll" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Linux/zen" With="#ToCopy"/>
 			<Tag Files="Engine/Binaries/Linux/zenserver" With="#ToCopy"/>
 			<Tag Files="Templates/TemplateResources/..." With="#ToCopy"/>
