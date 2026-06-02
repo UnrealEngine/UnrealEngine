@@ -95,8 +95,9 @@ namespace Gauntlet
 				}
 				catch (Exception ex)
 				{
-					Gauntlet.Log.Warning("Failed to report DeviceUsage event {0} via {1}: {2}",
-						ev.ToString(), reporter.GetType().Name, ex.Message);
+					Gauntlet.Log.Warning("Failed to report DeviceUsage event {0} via {1}: {2}{3}",
+						ev.ToString(), reporter.GetType().Name, ex.Message,
+						ex.InnerException != null ? " | Inner: " + ex.InnerException.Message : string.Empty);
 				}
 			}
 		}
@@ -112,8 +113,9 @@ namespace Gauntlet
 				}
 				catch (Exception ex)
 				{
-					Gauntlet.Log.Warning("Failed to add comment to DeviceUsage event {0} via {1}: {2}",
-						ev.ToString(), reporter.GetType().Name, ex.Message);
+					Gauntlet.Log.Warning("Failed to add comment to DeviceUsage event {0} via {1}: {2}{3}",
+						ev.ToString(), reporter.GetType().Name, ex.Message,
+						ex.InnerException != null ? " | Inner: " + ex.InnerException.Message : string.Empty);
 				}
 			}
 		}
