@@ -5,6 +5,9 @@
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Misc/Archive.h"
+#include "HAL/IConsoleManager.h"
+
+static FAutoConsoleVariable CVarShowBuiltInVerseSource(TEXT("verse.ShowBuiltInSource"), false, TEXT("When true, surface built-in Verse packages as their on-disk source rather than amalgamating them under shared digest folders."), EConsoleVariableFlags::ECVF_Default);
 
 namespace uLang
 {
@@ -346,12 +349,16 @@ const VRIToAmalgamate* GetVRIsToAmalgamate()
     return VRIsToAmalgamate;
 }
 
-const int NumVRIsToAmalgamate = 3; //  sizeof(VRIsToAmalgamate) / sizeof(VRIsToAmalgamate[0]);
+int NumVRIsToAmalgamate()
+{
+    return CVarShowBuiltInVerseSource->GetBool() ? 0 : 3;
+}
 
 TOptional<CUTF8String> GetBuiltInBaseName(const CUTF8StringView VersePath)
 {
     const VRIToAmalgamate* VRIsToAmalgamate = GetVRIsToAmalgamate();
-    for (int Index = 0; Index < NumVRIsToAmalgamate; ++Index)
+    const int Num = NumVRIsToAmalgamate();
+    for (int Index = 0; Index < Num; ++Index)
     {
         const VRIToAmalgamate& VRI = VRIsToAmalgamate[Index];
     
