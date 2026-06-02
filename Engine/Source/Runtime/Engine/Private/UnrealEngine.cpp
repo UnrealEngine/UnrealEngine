@@ -5490,7 +5490,7 @@ void CauseCrtError()
 {
 #if PLATFORM_WINDOWS
 	constexpr const char* volatile CauseCrtErrorNullptr = nullptr;
-	printf(CauseCrtErrorNullptr);
+	printf(CauseCrtErrorNullptr); //-V575
 #endif
 }
 
