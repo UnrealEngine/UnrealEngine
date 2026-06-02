@@ -7,6 +7,17 @@
 
 namespace UE::Editor::DataStorage
 {
+	class STedsTreeView;
+}
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::STedsTreeView>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::Editor::DataStorage
+{
 	/**
 	 * A tree view widget specialized for TableViewerItemPtr to support constructing the widget using a bottom up hierarchy (FOnGetParent)
 	 */
@@ -67,7 +78,7 @@ namespace UE::Editor::DataStorage
 		
 		RowHandle WidgetRow = InvalidRowHandle;
 
-		// All rows that can be shown in this tree, including the full hieararchy regardless of whether it is currently expanded
+		// All rows that can be shown in this tree, including the full hierarchy regardless of whether it is currently expanded
 		const TArray<TableViewerItemPtr>* RowsSource = nullptr;
 
 		// The internal tree map used to contain the hierarchy

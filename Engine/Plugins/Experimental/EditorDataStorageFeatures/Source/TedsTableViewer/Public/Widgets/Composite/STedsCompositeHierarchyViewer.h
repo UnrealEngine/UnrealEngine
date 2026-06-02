@@ -11,8 +11,15 @@ namespace UE::Editor::DataStorage
 	class IRowNode;
 	class STedsFilterBar;
 	class STedsSearchBox;
+	class STedsCompositeHierarchyViewer;
 }
 class SComboButton;
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::STedsCompositeHierarchyViewer>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 namespace UE::Editor::DataStorage
 {

@@ -26,6 +26,7 @@ namespace UE::Editor
 	{
 		class ITedsWidget;
 		class STedsTreeView;
+		class SHierarchyViewer;
 
 		namespace Widgets
 		{
@@ -33,6 +34,12 @@ namespace UE::Editor
 		}
 	}
 }
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::SHierarchyViewer>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 namespace UE::Editor::DataStorage
 {

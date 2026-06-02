@@ -9,7 +9,22 @@
 namespace UE::Editor::DataStorage
 {
 	class ITableViewer;
+
+	class STedsTableViewerRow;
+	class SHierarchyViewerRow;
 }
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::STedsTableViewerRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::SHierarchyViewerRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 namespace UE::Editor::DataStorage
 {

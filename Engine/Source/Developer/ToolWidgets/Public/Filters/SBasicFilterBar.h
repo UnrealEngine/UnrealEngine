@@ -67,6 +67,15 @@ enum class EFilterPillStyle : uint8
 template<typename FilterType>
 struct FFrontendFilterExternalActivationHelper;
 
+template<typename FilterType>
+class SBasicFilterBar;
+
+template <typename FilterType>
+struct TWidgetTypeTraits<SBasicFilterBar<FilterType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
 * A Basic Filter Bar widget, which can be used to filter items of type [FilterType] given a list of custom filters
 * @see SFilterBar in EditorWidgets if you want a Filter Bar that includes Asset Type Filters

@@ -15,6 +15,13 @@
 #define LOCTEXT_NAMESPACE "Slate"
 
 class FActiveTimerHandle;
+class SSearchBox;
+
+template <>
+struct TWidgetTypeTraits<SSearchBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /** A text box that is used for searching. Meant to be as easy to use as possible with as few options as possible. */
 class SSearchBox : public SEditableTextBox

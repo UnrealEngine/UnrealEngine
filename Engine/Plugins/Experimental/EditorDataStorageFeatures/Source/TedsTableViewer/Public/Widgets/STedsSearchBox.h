@@ -9,11 +9,21 @@
 
 namespace UE::Editor::DataStorage
 {
+	class STedsSearchBox;
 	namespace QueryStack
 	{
 		class FRowQueryResultsNode;
 	}
+}
 
+template <>
+struct TWidgetTypeTraits<UE::Editor::DataStorage::STedsSearchBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+namespace UE::Editor::DataStorage
+{
 	/*
 	 * A search bar widget that can be used to search across a TEDS table viewer widget using a QueryStack Search node.
 	 * Example future usage:
