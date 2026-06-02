@@ -1564,7 +1564,8 @@ static const TCHAR* ImportPropertiesStep(
 	int32 Depth,
 	FObjectInstancingGraph& InstanceGraph,
 	TMap<FSoftObjectPath, UObject*>* ObjectRemapper,
-	TSet<FProperty*>* PropertiesToSkip
+	TSet<FProperty*>* PropertiesToSkip,
+	bool bShouldCallEditChange
 	)
 {
 	check(ObjectStruct!=nullptr);
@@ -1705,6 +1706,7 @@ static const TCHAR* ImportPropertiesStep(
 					Params.InInstanceGraph = InstanceGraphToUse;
 					Params.ObjectRemapper = ObjectRemapper;
 					Params.PropertiesToSkip = PropertiesToSkip;
+					Params.bShouldCallEditChange = bShouldCallEditChange;
 
 					CurrentSourceText = ImportObjectsPropertiesStep(Params);
 				}
@@ -1919,7 +1921,8 @@ const TCHAR* ImportObjectsPropertiesStep(FMultiStepsImportObjectParams& InParams
 			InParams.Depth,
 			InstanceGraph,
 			InParams.ObjectRemapper,
-			InParams.PropertiesToSkip
+			InParams.PropertiesToSkip,
+			InParams.bShouldCallEditChange
 		);
 
 	if (InParams.SubobjectOuter != nullptr)
