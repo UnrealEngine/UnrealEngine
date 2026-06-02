@@ -867,17 +867,19 @@
 						</Do>
 					</Node>
 					
-					<!-- Advanced Shader Delivery (ASD): generate State Object Database (SODB) from cooked shader bytecode. -->
+					<!-- Advanced Shader Delivery (ASD): generate State Object Database (SODB) from cooked shader bytecode. The Node is Win64-only (body shells out to Win64 ASDTool.exe and reads Win64-cooked shader source); properties stay outside the Do gate so the Cloud SODB publish Node below can reference $(ASDSODBDir). -->
 					<Property Name="ASDShaderCodeDir" Value="$(RootDir)/$(ProjectPath)/Saved/Cooked/Windows/$(ProjectName)/Metadata/ShaderLibrarySource" />
 					<Property Name="ASDSODBDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB" />
 					<Property Name="ASDExeFilename" Value="$(ProjectName)-Win64-Test.exe" />
 
-					<Node Name="$(PlatformGenerateSODBNodeName)" Requires="$(PreNodeName)Compile Tools Win64;#$(PlatformCookNodeName)">
-						<Delete Files="$(ASDSODBDir)/..." />
-						<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="generatesodb -ShaderCodeDir=&quot;$(ASDShaderCodeDir)&quot; -OutputDir=&quot;$(ASDSODBDir)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename) -DirectWrite -AllCompute -Clean" />
-						<!-- Tag the SODB so the standalone SODB cloud artifact can pick it up. -->
-						<Tag Files="$(ASDSODBDir)/..." With="#$(PlatformGenerateSODBNodeName)" />
-					</Node>
+					<Do If="'$(TargetPlatform)' == 'Win64'">
+						<Node Name="$(PlatformGenerateSODBNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)">
+							<Delete Files="$(ASDSODBDir)/..." />
+							<Spawn Exe="$(RootDir)/Engine/Binaries/Win64/ASDTool.exe" Arguments="generatesodb -ShaderCodeDir=&quot;$(ASDShaderCodeDir)&quot; -OutputDir=&quot;$(ASDSODBDir)&quot; -Name=$(ProjectName) -ExeFilename=$(ASDExeFilename) -DirectWrite -AllCompute -Clean" />
+							<!-- Tag the SODB so the standalone SODB cloud artifact can pick it up. -->
+							<Tag Files="$(ASDSODBDir)/..." With="#$(PlatformGenerateSODBNodeName)" />
+						</Node>
+					</Do>
 
 					<!-- Stage -->
 					<Node Name="$(PlatformStageNodeName)" Requires="$(PlatformCompileNodeName);#$(PlatformCookNodeName) Complete">
@@ -1001,19 +1003,21 @@
 					</Do>
 
 					<!-- Publish (SODB) (Cloud): the SODB is an ASD PSDB-compile input, not part of the runtime
-					     image, so it ships as its own artifact. Gated via RequirePlatformStaged, not a Do/If here. -->
-					<Node Name="$(CloudPlatformSODBArtifactNodeName)" Requires="#$(PlatformGenerateSODBNodeName)">
-						<CreateCloudArtifact
-							Name="$(ProjectName)-$(TargetPlatform)$(VariationTitle)-SODB"
-							BuildGroup="$(BuildVersion)"
-							Type="staged-build"
-							BaseDir="$(ASDSODBDir)"
-							Metadata="cookPlatform=$(StagedPlatformFolder)$(VariationTitle);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)"
-							Project="$(TargetProject)"
-							Platform="$(StagedPlatformFolder)"
-							Files="#$(PlatformGenerateSODBNodeName)"
-						/>
-					</Node>
+					     image, so it ships as its own artifact. Win64 only: requires the Generate SODB node which only exists on Win64. -->
+					<Do If="'$(TargetPlatform)' == 'Win64'">
+						<Node Name="$(CloudPlatformSODBArtifactNodeName)" Requires="#$(PlatformGenerateSODBNodeName)">
+							<CreateCloudArtifact
+								Name="$(ProjectName)-$(TargetPlatform)$(VariationTitle)-SODB"
+								BuildGroup="$(BuildVersion)"
+								Type="staged-build"
+								BaseDir="$(ASDSODBDir)"
+								Metadata="cookPlatform=$(StagedPlatformFolder)$(VariationTitle);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)"
+								Project="$(TargetProject)"
+								Platform="$(StagedPlatformFolder)"
+								Files="#$(PlatformGenerateSODBNodeName)"
+							/>
+						</Node>
+					</Do>
 
 					<!-- Publish (Staged) (Horde) -->
 					<Do If="$(PublishHordeArtifacts)">
