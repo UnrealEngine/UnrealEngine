@@ -7,11 +7,7 @@
 class AVALANCHEEDITORCORE_API FAvaEditorCoreStyle final : public FSlateStyleSet
 {
 public:
-	static FAvaEditorCoreStyle& Get()
-	{
-		static FAvaEditorCoreStyle Instance;
-		return Instance;
-	}
+	static FAvaEditorCoreStyle& Get();
 
 	FAvaEditorCoreStyle();
 	virtual ~FAvaEditorCoreStyle() override;
