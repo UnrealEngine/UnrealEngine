@@ -36,6 +36,7 @@
 #include "IHierarchicalLODUtilities.h"
 #include "HierarchicalLODUtilitiesModule.h"
 #include "Rendering/StaticLightingSystemInterface.h"
+#include "StaticMeshCompiler.h"
 #include "Streaming/ActorTextureStreamingBuildDataComponent.h"
 #include "Templates/UnrealTemplate.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -1928,14 +1929,24 @@ void UStaticMeshComponent::PostEditUndo()
 
 	// If the StaticMesh was also involved in this transaction, it may need reinitialization first
 	// In this case, the StaticMesh will have PostEditUndo called later in this transaction, which is too late to register this component
-	// TODO: should also check !GetStaticMesh()->IsCompiling() here? (UE-365996)
-	if (GetStaticMesh() && !GetStaticMesh()->AreRenderingResourcesInitialized())
+	if (GetStaticMesh())
 	{
 		// We need to recreate the render state of any components using the static mesh before modifying its rendering resources
 		// However, we must not create the rendering state of any components in the transaction which have had PreEditUndo called and must not be referenced by the rendering thread until their PostEditUndo
 		// FStaticMeshComponentRecreateRenderStateContext handles this by only recreating rendering state if the component had rendering state created in the first place.
-		FStaticMeshComponentRecreateRenderStateContext RecreateContext(GetStaticMesh(), false, false);
-		GetStaticMesh()->InitResources();
+		if (GetStaticMesh()->IsCompiling())
+		{
+			// Finish the in-flight async build, which will call InitResources for us.  Calling InitResources directly
+			// re-enters that function through UpdateUVChannelData -> GetRenderData -> WaitUntilAsyncPropertyReleased
+			// -> FinishCompilation -> FinishPostLoadInternal -> InitResources, leading to potential bugs (UE-365996).
+			FStaticMeshComponentRecreateRenderStateContext RecreateContext(GetStaticMesh(), false, false);
+			FStaticMeshCompilingManager::Get().FinishCompilation({ GetStaticMesh() });
+		}
+		else if (!GetStaticMesh()->AreRenderingResourcesInitialized())
+		{
+			FStaticMeshComponentRecreateRenderStateContext RecreateContext(GetStaticMesh(), false, false);
+			GetStaticMesh()->InitResources();
+		}
 	}
 
 	// The component's light-maps are loaded from the transaction, so their resources need to be reinitialized.
