@@ -270,20 +270,19 @@ void SAIAssistantWebBrowser::EnsureWebApplication()
 	if (!MaybeWebApplication) InitializeWebApplication();
 }
 
-void SAIAssistantWebBrowser::WithWebApplication(
+bool SAIAssistantWebBrowser::WithWebApplication(
 	TFunction<void(TSharedRef<FWebApplication>)>&& UsingWebApplication,
 	bool bCheckUsingWebApplicationIsCalled) const
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
 	bool bIsExiting = CurrentConfig->IsExiting();
-	if (!bIsExiting && MaybeWebApplication.IsValid())
-	{
-		UsingWebApplication(MaybeWebApplication.ToSharedRef());
-	}
-	else
+	if (bIsExiting || !MaybeWebApplication.IsValid())
 	{
 		check(!bCheckUsingWebApplicationIsCalled || bIsExiting);
+		return false;
 	}
+	UsingWebApplication(MaybeWebApplication.ToSharedRef());
+	return true;
 }
 
 void SAIAssistantWebBrowser::LoadUrl(const FString& Url, EOpenBrowserMode Mode) const

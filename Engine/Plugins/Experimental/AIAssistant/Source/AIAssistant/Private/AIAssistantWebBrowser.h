@@ -141,7 +141,8 @@ public:
 	// If the reference is not valid and the editor is not shutting down,
 	// assert / check on if bCheckUsingWebApplicationIsCalled is true.
 	// When the editor is shutting down UsingWebApplication will not be called.
-	void WithWebApplication(
+	// Returns true iff UsingWebApplication was invoked.
+	bool WithWebApplication(
 		TFunction<void(TSharedRef<UE::AIAssistant::FWebApplication>)>&& UsingWebApplication,
 		bool bCheckUsingWebApplicationIsCalled = true) const;
 
