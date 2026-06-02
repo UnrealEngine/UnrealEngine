@@ -69,7 +69,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x3F8A1D26, 0xC4E07B95, 0x12605AF3, 0x9D4E8C71);
+static FGuid const GMaterialIRTranslationDDCVersion(0x5101c5e4, 0xbe904798, 0x9b48c823, 0x9fbbf8fd);
 
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");
@@ -250,6 +250,9 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	FIoHash const DDCKeyHash = FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(DDCKeyString)));
 	FCacheKey const DDCCacheKey{ GMaterialIRTranslationDDCBucket, DDCKeyHash };
 
+	UE_LOG(LogMaterial, Warning, TEXT("[MIRDIAG] TranslateMaterialToHLSL_MIR ENTER material=%s bDisableDDC=%d MIR_DDCKeyHash=%s"),
+		*MaterialInterface->GetName(), bDisableDDC ? 1 : 0, *LexToString(DDCKeyHash));
+
 	// Shared finalization: resolves the material template using ShaderStringParameters and registers Material.ush.
 	// Runs on both DDC hit and miss because the template hash is part of the DDC key, so the resolved output
 	// is deterministic given (ShaderStringParameters, template). Done after either branch fills the map.
@@ -323,6 +326,8 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 			});
 
 		DDCRequestOwner.Wait();
+
+		UE_LOG(LogMaterial, Warning, TEXT("[MIRDIAG] MIR DDC %s for %s"), bDDCHit ? TEXT("HIT") : TEXT("MISS"), *MaterialInterface->GetName());
 
 		if (bDDCHit)
 		{

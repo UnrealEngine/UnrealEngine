@@ -4544,7 +4544,8 @@ static EMaterialSamplerType MapSamplerTypeForTexture(FValueRef TextureValue, EMa
 	}
 
 	const bool bIsVirtualTexture = TextureValue->Type.IsAnyVirtualTexture();
-	return (bIsVirtualTexture && UseVirtualTexturing(ShaderPlatform)) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
+	const bool bForceVirtualTexture = TextureValue->Type.IsMeshPaintVirtualTexture();
+	return (bIsVirtualTexture && (UseVirtualTexturing(ShaderPlatform) || bForceVirtualTexture)) ? PromoteSamplerTypeFromSTtoVT(InSamplerType) : DemoteSamplerTypeFromVTtoST(InSamplerType);
 }
 
 static FValueRef VTPageTableLoadFromSamplerSource(FEmitter& Em, FValueRef Texture, const FTextureSampleAttributes& BaseAttributes, FValueRef TexCoord,
