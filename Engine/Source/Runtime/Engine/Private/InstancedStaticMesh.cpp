@@ -810,6 +810,11 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 	bool bBatchRenderSelection = bSelectionRenderEnabled && IsSelected();
 	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
 
+	// Suppress the mesh draw under collision view modes; collision is drawn below instead.
+	bool bDrawSimpleCollision = false;
+	bool bDrawComplexCollision = false;
+	const bool bInCollisionView = IsCollisionView(ViewFamily.EngineShowFlags, bDrawSimpleCollision, bDrawComplexCollision);
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		if (VisibilityMap & (1 << ViewIndex))
@@ -817,6 +822,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 			const FSceneView* View = Views[ViewIndex];
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 
+			if (!bInCollisionView)
 			{
 				const int32 FirstLODIndex = RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx);
 				const int32 LODIndex = FMath::Max(GetLOD(View), FirstLODIndex);
@@ -864,14 +870,14 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 								// make sure overlay is always rendered on top of base mesh
 								OverlayMeshBatch.MeshIdInPrimitive += LODModel.Sections.Num();
 								Collector.AddMesh(ViewIndex, OverlayMeshBatch);
-								
+
 								INC_DWORD_STAT_BY(STAT_StaticMeshTriangles, OverlayMeshBatch.GetNumPrimitives());
 							}
 						}
 					}
 				}
 			}
-			
+
 			// Draw the bounds
 			RenderBounds(PDI, View->Family->EngineShowFlags, GetBounds(), IsSelected());
 
@@ -882,7 +888,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 			}
 #endif
 
-#if ENABLE_DRAW_DEBUG	
+#if ENABLE_DRAW_DEBUG
 			if(AllowDebugViewmodes())
 			{
 				if (ViewFamily.EngineShowFlags.InstancedStaticMeshes)
@@ -893,6 +899,11 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 #endif
 		}
 	}
+
+#if STATICMESH_ENABLE_DEBUG_RENDERING
+	DrawDebugCollision(Views, ViewFamily, VisibilityMap, Collector,
+		bInCollisionView, bDrawSimpleCollision, bDrawComplexCollision);
+#endif
 }
 
 static uint32 GetTypeHash(const FInstancedStaticMeshVFLooseUniformShaderParameters& Params)
@@ -1409,6 +1420,16 @@ bool FInstancedStaticMeshSceneProxy::GetMeshElement(int32 LODIndex, int32 BatchI
 bool FInstancedStaticMeshSceneProxy::GetWireframeMeshElement(int32 LODIndex, int32 BatchIndex, const FMaterialRenderProxy* WireframeRenderProxy, uint8 InDepthPriorityGroup, bool bAllowPreCulledIndices, FMeshBatch& OutMeshBatch) const
 {
 	if (CanSetupInstancedMeshBatch(LODIndex) && FStaticMeshSceneProxy::GetWireframeMeshElement(LODIndex, BatchIndex, WireframeRenderProxy, InDepthPriorityGroup, bAllowPreCulledIndices, OutMeshBatch))
+	{
+		SetupInstancedMeshBatch(LODIndex, BatchIndex, OutMeshBatch);
+		return true;
+	}
+	return false;
+}
+
+bool FInstancedStaticMeshSceneProxy::GetCollisionMeshElement(int32 LODIndex, int32 BatchIndex, int32 ElementIndex, uint8 InDepthPriorityGroup, const FMaterialRenderProxy* RenderProxy, FMeshBatch& OutMeshBatch) const
+{
+	if (CanSetupInstancedMeshBatch(LODIndex) && FStaticMeshSceneProxy::GetCollisionMeshElement(LODIndex, BatchIndex, ElementIndex, InDepthPriorityGroup, RenderProxy, OutMeshBatch))
 	{
 		SetupInstancedMeshBatch(LODIndex, BatchIndex, OutMeshBatch);
 		return true;

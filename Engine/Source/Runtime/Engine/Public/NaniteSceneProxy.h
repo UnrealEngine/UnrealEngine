@@ -33,8 +33,6 @@ class FStaticMeshSectionArray;
 struct FStaticMeshSceneProxyDesc;
 struct FInstancedStaticMeshSceneProxyDesc;
 struct FSkinnedMeshSceneProxyDesc;
-class FRawStaticIndexBuffer;
-struct FAdditionalStaticMeshIndexBuffers;
 
 namespace Nanite
 {
@@ -733,16 +731,6 @@ protected:
 		);
 	};
 
-	/** Configures mesh batch vertex / index state. Returns the number of primitives used in the element. */
-	uint32 SetMeshElementGeometrySource(
-		const FStaticMeshSection& Section,
-		const FFallbackLODInfo::FSectionInfo& SectionInfo,
-		const FRawStaticIndexBuffer& IndexBuffer,
-		const FAdditionalStaticMeshIndexBuffers* AdditionalIndexBuffers,
-		const ::FVertexFactory* VertexFactory,
-		bool bWireframe,
-		bool bUseReversedIndices,
-		FMeshBatch& OutMeshElement) const;
 #endif
 
 #if RHI_RAYTRACING

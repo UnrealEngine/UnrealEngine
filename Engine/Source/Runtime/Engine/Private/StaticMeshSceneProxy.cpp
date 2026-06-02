@@ -29,7 +29,6 @@
 #include "DistanceFieldAtlas.h"
 #include "MeshCardRepresentation.h"
 #include "Components/BrushComponent.h"
-#include "AI/Navigation/NavCollisionBase.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Engine/LODActor.h"
@@ -51,6 +50,7 @@
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "PSOPrecacheSettings.h"
+#include "MeshComponentDebugRendering.h"
 
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
@@ -1067,69 +1067,32 @@ bool FStaticMeshSceneProxy::GetCollisionMeshElement(
 	const FMaterialRenderProxy* RenderProxy,
 	FMeshBatch& OutMeshBatch) const
 {
-	const FStaticMeshLODResources& LOD = RenderData->LODResources[LODIndex];
-	const FStaticMeshVertexFactories& VFs = RenderData->LODVertexFactories[LODIndex];
-	const FStaticMeshSection& Section = LOD.Sections[SectionIndex];
-
-	if (Section.NumTriangles == 0)
-	{
-		return false;
-	}
-
-	const FVertexFactory* VertexFactory = nullptr;
-
+#if STATICMESH_ENABLE_DEBUG_RENDERING
 	const FLODInfo& ProxyLODInfo = LODs[LODIndex];
 
-	const bool bWireframe = false;
-	const bool bUseReversedIndices = false;
-	const bool bAllowPreCulledIndices = true;
-	const bool bDitheredLODTransition = false;
+	UE::MeshComponentDebugRender::FCollisionMeshElementBuildContext Ctx;
+	Ctx.LOD                          = &RenderData->LODResources[LODIndex];
+	Ctx.VFs                          = &RenderData->LODVertexFactories[LODIndex];
+	Ctx.OverrideColorVertexBuffer    = ProxyLODInfo.OverrideColorVertexBuffer;
+	Ctx.OverrideColorVFUniformBuffer = ProxyLODInfo.OverrideColorVFUniformBuffer.GetReference();
+	Ctx.LCI                          = &ProxyLODInfo;
+	Ctx.LODIndex                     = LODIndex;
+	Ctx.SectionIndex                 = SectionIndex;
+	Ctx.DepthPriorityGroup           = InDepthPriorityGroup;
+	Ctx.HierarchicalLODIndex         = HierarchicalLODIndex;
+	Ctx.bReverseCulling              = IsReversedCullingNeeded(/*bUseReversedIndices=*/false);
+	Ctx.MaterialRenderProxy          = RenderProxy;
 
-	SetMeshElementGeometrySource(Section, LOD.IndexBuffer, LOD.AdditionalIndexBuffers, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
-
-	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
-
-	if (ProxyLODInfo.OverrideColorVertexBuffer)
-	{
-		VertexFactory = &VFs.VertexFactoryOverrideColorVertexBuffer;
-
-		OutMeshBatchElement.VertexFactoryUserData = ProxyLODInfo.OverrideColorVFUniformBuffer.GetReference();
-	}
-	else
-	{
-		VertexFactory = &VFs.VertexFactory;
-
-		OutMeshBatchElement.VertexFactoryUserData = VFs.VertexFactory.GetUniformBuffer();
-	}
-
-	if (OutMeshBatchElement.NumPrimitives > 0)
-	{
-		OutMeshBatch.LODIndex = LODIndex;
-#if STATICMESH_ENABLE_DEBUG_RENDERING
-		OutMeshBatch.VisualizeLODIndex = LODIndex;
-		OutMeshBatch.VisualizeHLODIndex = HierarchicalLODIndex;
-#endif
-		OutMeshBatch.ReverseCulling = IsReversedCullingNeeded(bUseReversedIndices);
-		OutMeshBatch.CastShadow = false;
-		OutMeshBatch.DepthPriorityGroup = (ESceneDepthPriorityGroup)InDepthPriorityGroup;
-		OutMeshBatch.LCI = &ProxyLODInfo;
-		OutMeshBatch.VertexFactory = VertexFactory;
-		OutMeshBatch.MaterialRenderProxy = RenderProxy;
-
-		OutMeshBatchElement.MinVertexIndex = Section.MinVertexIndex;
-		OutMeshBatchElement.MaxVertexIndex = Section.MaxVertexIndex;
-#if STATICMESH_ENABLE_DEBUG_RENDERING
-		OutMeshBatchElement.VisualizeElementIndex = SectionIndex;
-#endif
-
-		SetMeshElementScreenSize(LODIndex, bDitheredLODTransition, OutMeshBatch);
-
-		return true;
-	}
-	else
+	if (!UE::MeshComponentDebugRender::BuildCollisionMeshElement(Ctx, OutMeshBatch))
 	{
 		return false;
 	}
+
+	SetMeshElementScreenSize(LODIndex, /*bDitheredLODTransition=*/false, OutMeshBatch);
+	return true;
+#else
+	return false;
+#endif
 }
 
 #if WITH_EDITORONLY_DATA
@@ -1628,27 +1591,12 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 
 bool FStaticMeshSceneProxy::IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool& bDrawSimpleCollision, bool& bDrawComplexCollision) const
 {
-	bDrawSimpleCollision = bDrawComplexCollision = false;
-
-	const bool bInCollisionView = EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
-
 #if STATICMESH_ENABLE_DEBUG_RENDERING
-	// If in a 'collision view' and collision is enabled
-	if (bInCollisionView && IsCollisionEnabled())
-	{
-		// See if we have a response to the interested channel
-		bool bHasResponse = EngineShowFlags.CollisionPawn && CollisionResponse.GetResponse(ECC_Pawn) != ECR_Ignore;
-		bHasResponse |= EngineShowFlags.CollisionVisibility && CollisionResponse.GetResponse(ECC_Visibility) != ECR_Ignore;
-
-		if(bHasResponse)
-		{
-			// Visibility uses complex and pawn uses simple. However, if UseSimpleAsComplex or UseComplexAsSimple is used we need to adjust accordingly
-			bDrawComplexCollision = (EngineShowFlags.CollisionVisibility && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex) || (EngineShowFlags.CollisionPawn && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
-			bDrawSimpleCollision  = (EngineShowFlags.CollisionPawn && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple) || (EngineShowFlags.CollisionVisibility && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseSimpleAsComplex);
-		}
-	}
+	return UE::MeshComponentDebugRender::IsCollisionView(*this, EngineShowFlags, CollisionTraceFlag, CollisionResponse, bDrawSimpleCollision, bDrawComplexCollision);
+#else
+	bDrawSimpleCollision = bDrawComplexCollision = false;
+	return EngineShowFlags.CollisionVisibility || EngineShowFlags.CollisionPawn;
 #endif
-	return bInCollisionView;
 }
 
 uint8 FStaticMeshSceneProxy::GetCurrentFirstLODIdx_Internal() const
@@ -1918,140 +1866,69 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 	}
 	
 #if STATICMESH_ENABLE_DEBUG_RENDERING
-	// Collision and bounds drawing
-	FColor SimpleCollisionColor = FColor(157, 149, 223, 255);
-	FColor ComplexCollisionColor = FColor(0, 255, 255, 255);
+	DrawDebugCollision(Views, ViewFamily, VisibilityMap, Collector,
+		bInCollisionView, bDrawSimpleCollision, bDrawComplexCollision);
 
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		if (VisibilityMap & (1 << ViewIndex))
+		if ((VisibilityMap & (1u << ViewIndex)) == 0)
 		{
-			if(AllowDebugViewmodes())
-			{
-				// Should we draw the mesh wireframe to indicate we are using the mesh as collision
-				bool bDrawComplexWireframeCollision = (EngineShowFlags.Collision && IsCollisionEnabled() && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
-				// Requested drawing complex in wireframe, but check that we are not using simple as complex
-				bDrawComplexWireframeCollision |= (bDrawMeshCollisionIfComplex && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex);
-				// Requested drawing simple in wireframe, and we are using complex as simple
-				bDrawComplexWireframeCollision |= (bDrawMeshCollisionIfSimple && CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple);
+			continue;
+		}
 
-				// If drawing complex collision as solid or wireframe
-				if(bDrawComplexWireframeCollision || (bInCollisionView && bDrawComplexCollision))
-				{
-					// If we have at least one valid LOD to draw
-					if(RenderData->LODResources.Num() > 0)
-					{
-						// Get LOD used for collision
-						int32 DrawLOD = FMath::Clamp(LODForCollision, 0, RenderData->LODResources.Num() - 1);
-						const FStaticMeshLODResources& LODModel = RenderData->LODResources[DrawLOD];
+		if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
+		{
+			DebugMassData[0].DrawDebugMass(Collector.GetPDI(ViewIndex), FTransform(GetLocalToWorld()));
+		}
 
-						UMaterial* MaterialToUse = UMaterial::GetDefaultMaterial(MD_Surface);
-						FLinearColor DrawCollisionColor = GetWireframeColor();
-						// Collision view modes draw collision mesh as solid
-						if(bInCollisionView)
-						{
-							MaterialToUse = GEngine->ShadedLevelColorationUnlitMaterial;
-						}
-						// Wireframe, choose color based on complex or simple
-						else
-						{
-							MaterialToUse = GEngine->WireframeMaterial;
-							DrawCollisionColor = (CollisionTraceFlag == ECollisionTraceFlag::CTF_UseComplexAsSimple) ? SimpleCollisionColor : ComplexCollisionColor;
-						}
-
-						// Iterate over sections of that LOD
-						for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
-						{
-							// If this section has collision enabled
-							if (LODModel.Sections[SectionIndex].bEnableCollision)
-							{
-#if WITH_EDITOR
-								// See if we are selected
-								const bool bSectionIsSelected = LODs[DrawLOD].Sections[SectionIndex].bSelected;
-#else
-								const bool bSectionIsSelected = false;
-#endif
-
-								// Create colored proxy
-								FColoredMaterialRenderProxy* CollisionMaterialInstance = new FColoredMaterialRenderProxy(MaterialToUse->GetRenderProxy(), DrawCollisionColor);
-								Collector.RegisterOneFrameMaterialProxy(CollisionMaterialInstance);
-
-								// Iterate over batches
-								for (int32 BatchIndex = 0; BatchIndex < GetNumMeshBatches(); BatchIndex++)
-								{
-									FMeshBatch& CollisionElement = Collector.AllocateMesh();
-									if (GetCollisionMeshElement(DrawLOD, BatchIndex, SectionIndex, SDPG_World, CollisionMaterialInstance, CollisionElement))
-									{
-										Collector.AddMesh(ViewIndex, CollisionElement);
-										INC_DWORD_STAT_BY(STAT_StaticMeshTriangles, CollisionElement.GetNumPrimitives());
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-
-			// Draw simple collision as wireframe if 'show collision', collision is enabled, and we are not using the complex as the simple
-			const bool bDrawSimpleWireframeCollision = (EngineShowFlags.Collision && IsCollisionEnabled() && CollisionTraceFlag != ECollisionTraceFlag::CTF_UseComplexAsSimple);
-
-			if((bDrawSimpleCollision || bDrawSimpleWireframeCollision) && BodySetup)
-			{
-				if(FMath::Abs(GetLocalToWorld().Determinant()) < UE_SMALL_NUMBER)
-				{
-					// Catch this here or otherwise GeomTransform below will assert
-					// This spams so commented out
-					//UE_LOGF(LogStaticMesh, Log, "Zero scaling not supported (%ls)", *StaticMesh->GetPathName());
-				}
-				else
-				{
-					const bool bDrawSolid = !bDrawSimpleWireframeCollision;
-
-					if(AllowDebugViewmodes() && bDrawSolid)
-					{
-						// Make a material for drawing solid collision stuff
-						auto SolidMaterialInstance = new FColoredMaterialRenderProxy(
-							GEngine->ShadedLevelColorationUnlitMaterial->GetRenderProxy(),
-							GetWireframeColor()
-							);
-
-						Collector.RegisterOneFrameMaterialProxy(SolidMaterialInstance);
-
-						FTransform GeomTransform(GetLocalToWorld());
-						BodySetup->AggGeom.GetAggGeom(GeomTransform, GetWireframeColor().ToFColor(true), SolidMaterialInstance, false, true, AlwaysHasVelocity(), ViewIndex, Collector);
-					}
-					// wireframe
-					else
-					{
-						FTransform GeomTransform(GetLocalToWorld());
-						BodySetup->AggGeom.GetAggGeom(GeomTransform, GetSelectionColor(SimpleCollisionColor, bProxyIsSelected, IsHovered()).ToFColor(true), NULL, ( Owner == NULL ), false, AlwaysHasVelocity(), ViewIndex, Collector);
-					}
-
-
-					// The simple nav geometry is only used by dynamic obstacles for now
-					if (StaticMesh->GetNavCollision() && StaticMesh->GetNavCollision()->IsDynamicObstacle())
-					{
-						// Draw the static mesh's body setup (simple collision)
-						FTransform GeomTransform(GetLocalToWorld());
-						FColor NavCollisionColor = FColor(118,84,255,255);
-						StaticMesh->GetNavCollision()->DrawSimpleGeom(Collector.GetPDI(ViewIndex), GeomTransform, GetSelectionColor(NavCollisionColor, bProxyIsSelected, IsHovered()).ToFColor(true));
-					}
-				}
-			}
-
-			if(EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
-			{
-				DebugMassData[0].DrawDebugMass(Collector.GetPDI(ViewIndex), FTransform(GetLocalToWorld()));
-			}
-	
-			if (EngineShowFlags.StaticMeshes)
-			{
-				RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), !Owner || IsSelected());
-			}
+		if (EngineShowFlags.StaticMeshes)
+		{
+			RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), !Owner || IsSelected());
 		}
 	}
 #endif // STATICMESH_ENABLE_DEBUG_RENDERING
 }
+
+#if STATICMESH_ENABLE_DEBUG_RENDERING
+void FStaticMeshSceneProxy::DrawDebugCollision(
+	const TArray<const FSceneView*>& Views,
+	const FSceneViewFamily& ViewFamily,
+	uint32 VisibilityMap,
+	FMeshElementCollector& Collector,
+	bool bInCollisionView,
+	bool bDrawSimpleCollision,
+	bool bDrawComplexCollision) const
+{
+	using namespace UE::MeshComponentDebugRender;
+
+	FStaticMeshCollisionContext Ctx;
+	Ctx.Proxy = this;
+	Ctx.Views = &Views;
+	Ctx.ViewFamily = &ViewFamily;
+	Ctx.VisibilityMap = VisibilityMap;
+	Ctx.Collector = &Collector;
+
+	Ctx.StaticMesh = StaticMesh;
+	Ctx.RenderData = RenderData;
+	Ctx.BodySetup = BodySetup;
+	Ctx.CollisionTraceFlag = CollisionTraceFlag;
+	Ctx.LODForCollision = LODForCollision;
+	Ctx.NumMeshBatchesForComplex = GetNumMeshBatches();
+
+	Ctx.bInCollisionView = bInCollisionView;
+	Ctx.bDrawSimpleCollision = bDrawSimpleCollision;
+	Ctx.bDrawComplexCollision = bDrawComplexCollision;
+	Ctx.bDrawMeshCollisionIfComplex = bDrawMeshCollisionIfComplex;
+	Ctx.bDrawMeshCollisionIfSimple = bDrawMeshCollisionIfSimple;
+
+	DrawStaticMeshCollision(
+		Ctx,
+		[this](int32 LODIndex, int32 SectionIndex, FMaterialRenderProxy* Material, FMeshBatch& OutMesh) -> bool
+		{
+			return GetCollisionMeshElement(LODIndex, /*BatchIndex=*/0, SectionIndex, SDPG_World, Material, OutMesh);
+		});
+}
+#endif // STATICMESH_ENABLE_DEBUG_RENDERING
 
 
 const FCardRepresentationData* FStaticMeshSceneProxy::GetMeshCardRepresentation() const

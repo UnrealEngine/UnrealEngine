@@ -26,6 +26,7 @@
 #include "SkinningDefinitions.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "PSOPrecacheSettings.h"
+#include "MeshComponentDebugRendering.h"
 
 #if WITH_EDITOR
 #include "Components/BrushComponent.h"
@@ -97,6 +98,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	: FSkeletalMeshSceneProxy(InMeshDesc, InRenderData)
 { }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // PhysicsAssetForDebug initialization
 FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData)
 		:	FPrimitiveSceneProxy(InMeshDesc, InMeshDesc.GetSkinnedAsset()->GetFName())
 		,	Owner(Cast<AActor>(InMeshDesc.GetOwner()))
@@ -106,6 +108,11 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	RenderData(InRenderData)
 		,	MinLODLevel(InMeshDesc.MinLODLevel)
 		,	ForceStreamedLOD(InMeshDesc.ForceStreamedLOD)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+		,	DebugDrawCollisionData(InMeshDesc.DebugDrawCollisionData)
+		,	DebugCollisionTraceFlag(InMeshDesc.DebugCollisionTraceFlag)
+		,	DebugCollisionResponseToChannels(InMeshDesc.DebugCollisionResponseToChannels)
+#endif
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		,	PhysicsAssetForDebug(InMeshDesc.GetPhysicsAsset())
 #endif
@@ -119,7 +126,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	bCanHighlightSelectedSections(InMeshDesc.bCanHighlightSelectedSections)
 		,	bRenderStatic(InMeshDesc.bRenderStatic)
 		,	bMobileGPUScene(false)
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 		,	bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
 #endif
 		,	bAllowDynamicMeshBounds(FMath::IsNearlyEqual(InMeshDesc.BoundsScale, 1.0f))
@@ -127,7 +134,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	FeatureLevel(GetScene().GetFeatureLevel())
 		,	bMaterialsNeedMorphUsage_GameThread(false)
 		,	MaterialRelevance(InMeshDesc.GetMaterialRelevance(GetScene().GetShaderPlatform()))
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 		,	DebugDrawColor(InMeshDesc.GetDebugDrawColor())
 #endif
 #if WITH_EDITORONLY_DATA
@@ -153,6 +160,8 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	bHasRayTracingRepresentation = RenderData->bSupportRayTracing && (bRenderStatic || CVarRayTracingSupportSkeletalMeshes.GetValueOnAnyThread() != 0);
 	bRayTraceStatic = bRenderStatic || bInstancedSkinnedMesh;
 #endif
+
+	SetWireframeColor(InMeshDesc.GetWireframeColor());
 
 	// Skeletal meshes DO deform internally, unless bRenderStatic is used to force static mesh behaviour.
 	bHasDeformableMesh = !bRenderStatic;
@@ -376,6 +385,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	UpdateVisibleInLumenScene();
 	UpdateLumenCardsFromBounds();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSkeletalMeshSceneProxy::~FSkeletalMeshSceneProxy()
 {
@@ -656,6 +666,16 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 
 	const FEngineShowFlags& EngineShowFlags = ViewFamily.EngineShowFlags;
 
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	bool bDebugDrawSimpleCollision = false;
+	bool bDebugDrawComplexCollision = false;
+	const bool bInCollisionView = UE::MeshComponentDebugRender::IsCollisionView(
+		*this, EngineShowFlags, DebugCollisionTraceFlag, DebugCollisionResponseToChannels,
+		bDebugDrawSimpleCollision, bDebugDrawComplexCollision);
+#else
+	constexpr bool bInCollisionView = false;
+#endif
+
 	const int32 FirstLODIdx = RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx);
 	if (FirstLODIdx == INDEX_NONE)
 	{
@@ -669,7 +689,8 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 		check(LODIndex < RenderData->LODRenderData.Num());
 		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
-		if (LODSections.Num() > 0 && LODIndex >= FirstLODIdx)
+		// Suppress the mesh draw under collision view modes - physics bodies are drawn below.
+		if (!bInCollisionView && LODSections.Num() > 0 && LODIndex >= FirstLODIdx)
 		{
 			check(RenderData->LODRenderData[LODIndex].GetNumVertices() > 0);
 
@@ -708,48 +729,66 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 		}
 	}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	// Physics-asset bodies & constraints.
+	if (DebugDrawCollisionData.IsValid() && MeshObject && MeshObject->GetComponentSpaceTransforms())
 	{
-		if (VisibilityMap & (1 << ViewIndex))
+		const TArray<FTransform>& ComponentSpaceTransforms = *MeshObject->GetComponentSpaceTransforms();
+
+		const UE::MeshComponentDebugRender::FSkinnedMeshCollisionDrawParams Params 
 		{
-			if( PhysicsAssetForDebug )
-			{
-				DebugDrawPhysicsAsset(ViewIndex, Collector, ViewFamily.EngineShowFlags);
-			}
+			.Proxy						= this,
+			.Views						= &Views,
+			.ViewFamily					= &ViewFamily,
+			.VisibilityMap				= VisibilityMap,
+			.Collector					= &Collector,
+			.CollisionData				= DebugDrawCollisionData.Get(),
+			.ComponentSpaceTransforms	= ComponentSpaceTransforms,
+			.bInCollisionView			= bInCollisionView,
+			.bDrawSimpleCollision		= bDebugDrawSimpleCollision,
+			.bDrawCollisionWireframe	= EngineShowFlags.Collision && IsCollisionEnabled()
+		};
+		UE::MeshComponentDebugRender::DrawSkinnedMeshCollision(Params);
+	}
 
-			if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
+	// Per-view items: per-bone mass, skeleton, pose-watch, bounds.
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		if ((VisibilityMap & (1 << ViewIndex)) == 0)
+		{
+			continue;
+		}
+
+		if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0 && MeshObject)
+		{
+			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+			if (MeshObject->GetComponentSpaceTransforms())
 			{
-				FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
-				if (MeshObject->GetComponentSpaceTransforms())
+				const TArray<FTransform>& ComponentSpaceTransforms = *MeshObject->GetComponentSpaceTransforms();
+				for (const FDebugMassData& DebugMass : DebugMassData)
 				{
-					const TArray<FTransform>& ComponentSpaceTransforms = *MeshObject->GetComponentSpaceTransforms();
-
-					for (const FDebugMassData& DebugMass : DebugMassData)
+					if (ComponentSpaceTransforms.IsValidIndex(DebugMass.BoneIndex))
 					{
-						if (ComponentSpaceTransforms.IsValidIndex(DebugMass.BoneIndex))
-						{
-							const FTransform BoneToWorld = ComponentSpaceTransforms[DebugMass.BoneIndex] * FTransform(GetLocalToWorld());
-							DebugMass.DrawDebugMass(PDI, BoneToWorld);
-						}
+						const FTransform BoneToWorld = ComponentSpaceTransforms[DebugMass.BoneIndex] * FTransform(GetLocalToWorld());
+						DebugMass.DrawDebugMass(PDI, BoneToWorld);
 					}
 				}
 			}
+		}
 
-			if (ViewFamily.EngineShowFlags.SkeletalMeshes)
-			{
-				RenderBounds(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
-			}
+		if (EngineShowFlags.SkeletalMeshes)
+		{
+			RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), IsSelected());
+		}
 
-			if (ViewFamily.EngineShowFlags.Bones || bDrawDebugSkeleton)
-			{
-				DebugDrawSkeleton(ViewIndex, Collector, ViewFamily.EngineShowFlags);
-			}
+		if (EngineShowFlags.Bones || bDrawDebugSkeleton)
+		{
+			DebugDrawSkeleton(ViewIndex, Collector, EngineShowFlags);
+		}
 
 #if WITH_EDITOR
-			DebugDrawPoseWatchSkeletons(ViewIndex, Collector, ViewFamily.EngineShowFlags);
+		DebugDrawPoseWatchSkeletons(ViewIndex, Collector, EngineShowFlags);
 #endif
-		}
 	}
 #endif
 }
@@ -972,7 +1011,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 		#endif
 
 #if WITH_EDITORONLY_DATA
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 			if (bIsSelected && ViewFamily.EngineShowFlags.VertexColors && AllowDebugViewmodes())
 			{
 				// Note: static mesh renderer does something more complicated involving per-section selection, but whole component selection seems ok for now.
@@ -982,7 +1021,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 					Mesh.MaterialRenderProxy = VertexColorVisualizationMaterialInstance;
 				}
 			}
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#endif // ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 #endif // WITH_EDITORONLY_DATA
 
 			Mesh.ReverseCulling = IsLocalToWorldDeterminantNegative();
@@ -990,7 +1029,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 			Mesh.bCanApplyViewModeOverrides = true;
 			Mesh.bUseWireframeSelectionColoring = bIsSelected;
 
-		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 			BatchElement.SkinCacheDebugColor = MeshObject->GetSkinCacheVisualizationDebugColor(View->CurrentGPUSkinCacheVisualizationMode, SectionIndex);
 			BatchElement.VisualizeElementIndex = SectionIndex;
 			Mesh.VisualizeLODIndex = LODIndex;
@@ -1476,39 +1515,13 @@ int32 FSkeletalMeshSceneProxy::GetCurrentLODIndex()
 	}
 }
 
-/** 
- * Render physics asset for debug display
- */
-void FSkeletalMeshSceneProxy::DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FSkeletalMeshSceneProxy::DebugDrawPhysicsAsset(int32 /*ViewIndex*/, FMeshElementCollector& /*Collector*/, const FEngineShowFlags& /*EngineShowFlags*/) const
 {
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	const FMatrix& ProxyLocalToWorld = GetLocalToWorld();
-
-	FMatrix ScalingMatrix = ProxyLocalToWorld;
-	FVector TotalScale = ScalingMatrix.ExtractScaling();
-
-	// Only if valid
-	if( !TotalScale.IsNearlyZero() )
-	{
-		FTransform LocalToWorldTransform(ProxyLocalToWorld);
-
-		TArray<FTransform>* BoneSpaceBases = MeshObject->GetComponentSpaceTransforms();
-		if(BoneSpaceBases)
-		{
-			//TODO: These data structures are not double buffered. This is not thread safe!
-			check(PhysicsAssetForDebug);
-			if (EngineShowFlags.Collision && IsCollisionEnabled())
-			{
-				PhysicsAssetForDebug->GetCollisionMesh(ViewIndex, Collector, SkinnedAsset->GetRefSkeleton(), *BoneSpaceBases, LocalToWorldTransform, TotalScale);
-			}
-			if (EngineShowFlags.Constraints)
-			{
-				PhysicsAssetForDebug->DrawConstraints(ViewIndex, Collector, SkinnedAsset->GetRefSkeleton(), *BoneSpaceBases, LocalToWorldTransform, TotalScale.X);
-			}
-		}
-	}
-#endif
+	// Deprecated in UE 5.9. Collision physics-asset debug rendering now happens automatically inside
+	// FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable via UE::MeshComponentDebugRender::DrawSkinnedMeshCollision.
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 void FSkeletalMeshSceneProxy::DebugDrawPoseWatchSkeletons(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const
@@ -1527,7 +1540,7 @@ void FSkeletalMeshSceneProxy::DebugDrawPoseWatchSkeletons(int32 ViewIndex, FMesh
 
 void FSkeletalMeshSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const
 {
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 	const FMatrix& ProxyLocalToWorld = GetLocalToWorld();
 
 	// Can't draw this, don't have ComponentSpaceTransforms. This happens with sk meshes rendered with FSkeletalMeshObjectStatic.

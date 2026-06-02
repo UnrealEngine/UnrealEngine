@@ -20,6 +20,7 @@
 #include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTexture.h"
 #include "SceneTypes.h"
 #include "DrawDebugHelpers.h"
+#include "MeshComponentDebugRenderingDefines.h"
 #include "StateStream/StaticMeshStateStreamHandle.h"
 #include "StaticMeshComponent.generated.h"
 
@@ -45,8 +46,8 @@ struct FStaticMeshComponentLODInfo;
 struct FStaticLightingPrimitiveInfo;
 struct FStaticMeshLODResources;
 
-/** Whether FStaticMeshSceneProxy should to store data and enable codepaths needed for debug rendering */
-#define STATICMESH_ENABLE_DEBUG_RENDERING			ENABLE_DRAW_DEBUG
+/** Whether FStaticMeshSceneProxy should store data and enable codepaths needed for debug rendering */
+#define STATICMESH_ENABLE_DEBUG_RENDERING			ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 
 namespace Nanite
 {

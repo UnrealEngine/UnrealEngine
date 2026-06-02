@@ -138,6 +138,18 @@ protected:
 
 	ENGINE_API bool IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool& bDrawSimpleCollision, bool& bDrawComplexCollision) const;
 
+#if STATICMESH_ENABLE_DEBUG_RENDERING
+	/** Routes the proxy's collision debug draw through UE::MeshComponentDebugRender::DrawStaticMeshCollision. */
+	ENGINE_API void DrawDebugCollision(
+		const TArray<const FSceneView*>& Views,
+		const FSceneViewFamily& ViewFamily,
+		uint32 VisibilityMap,
+		FMeshElementCollector& Collector,
+		bool bInCollisionView,
+		bool bDrawSimpleCollision,
+		bool bDrawComplexCollision) const;
+#endif
+
 	/** Only call on render thread timeline */
 	ENGINE_API uint8 GetCurrentFirstLODIdx_Internal() const;
 

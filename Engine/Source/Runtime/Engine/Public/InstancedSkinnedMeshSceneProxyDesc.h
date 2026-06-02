@@ -5,6 +5,14 @@
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Animation/AnimBank.h"
 
+#include "MeshComponentDebugRenderingDefines.h"
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "PhysicsEngine/AggregateGeom.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/CollisionProfile.h"
+#endif
+
 class UInstancedSkinnedMeshComponent;
 
 struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
@@ -42,4 +50,10 @@ struct FInstancedSkinnedMeshSceneProxyDesc : public FSkinnedMeshSceneProxyDesc
 
 	bool bUseGpuLodSelection = true;
 	bool bForceAnimateSockets = false;
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	TSharedPtr<const FKAggregateGeom, ESPMode::ThreadSafe> DebugDrawCollisionGeometry;
+	ECollisionTraceFlag CollisionTraceFlag = CTF_UseDefault;
+	FCollisionResponseContainer CollisionResponseToChannels;
+#endif
 };

@@ -5,6 +5,12 @@
 #include "PrimitiveSceneProxy.h"
 #include "SkeletalMeshTypes.h"
 #include "SkinningSceneExtensionProxy.h"
+#include "MeshComponentDebugRenderingDefines.h"
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "Engine/EngineTypes.h"      // ECollisionTraceFlag
+#include "Engine/CollisionProfile.h" // FCollisionResponseContainer
+#endif
 
 /*-----------------------------------------------------------------------------
 FSkeletalMeshSceneProxy
@@ -109,12 +115,10 @@ public:
 	/** Util for getting LOD index currently used by this SceneProxy. */
 	ENGINE_API int32 GetCurrentLODIndex();
 
-	/** 
-	 * Render physics asset for debug display
-	 */
-	ENGINE_API virtual void DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const;
+	UE_DEPRECATED(5.9, "Collision physics asset debug rendering now runs automatically inside the proxy's collision view path (see UE::MeshComponentDebugRender::DrawSkinnedMeshCollision); this hook is no longer invoked.")
+	ENGINE_API virtual void DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const final;
 
-	/** Render the bones of the skeleton for debug display */ 
+	/** Render the bones of the skeleton for debug display */
 	ENGINE_API void DebugDrawSkeleton(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const;
 
 #if WITH_EDITOR
@@ -171,8 +175,15 @@ protected:
 	int32 ForceStreamedLOD;
 	uint8 NumLODs = 1u;
 
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	UE::MeshComponentDebugRender::FSkinnedMeshDebugCollisionDataPtr DebugDrawCollisionData;
+	ECollisionTraceFlag DebugCollisionTraceFlag = CTF_UseSimpleAsComplex;
+	FCollisionResponseContainer DebugCollisionResponseToChannels;
+#endif
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	class UPhysicsAsset* PhysicsAssetForDebug;
+	UE_DEPRECATED(5.9, "PhysicsAssetForDebug will be removed in a future update. Collision debug draw data now lives in DebugDrawCollisionData.")
+	class UPhysicsAsset* PhysicsAssetForDebug = nullptr;
 #endif
 
 	UMaterialInterface* OverlayMaterial;
@@ -196,7 +207,7 @@ protected:
 	uint8 bHasRayTracingRepresentation : 1;
 	uint8 bRayTraceStatic : 1;
 #endif
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 	uint8 bDrawDebugSkeleton:1;
 #endif
 	uint8 bAllowDynamicMeshBounds:1;
@@ -271,7 +282,7 @@ protected:
 	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 	/** The color we draw this component in if drawing debug bones */
 	TOptional<FLinearColor> DebugDrawColor;
 #endif

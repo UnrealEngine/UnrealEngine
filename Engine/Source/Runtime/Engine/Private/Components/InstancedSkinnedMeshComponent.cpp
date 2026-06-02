@@ -1870,6 +1870,14 @@ UBodySetup* UInstancedSkinnedMeshComponent::GetBodySetup()
 void UInstancedSkinnedMeshComponent::BuildMergedBodySetup()
 {
 	MergedBodySetup = nullptr;
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING	
+	DebugDrawCollisionGeometry.Reset();
+#endif
+
+	if (bDisableCollision || !IsCollisionEnabled())
+	{
+		return;
+	}
 
 	UPhysicsAsset* const PhysicsAsset = GetPhysicsAsset();
 	USkinnedAsset* const Asset = GetSkinnedAsset();
@@ -1947,6 +1955,14 @@ void UInstancedSkinnedMeshComponent::BuildMergedBodySetup()
 
 	MergedBodySetup->bNeverNeedsCookedCollisionData = true;
 	MergedBodySetup->CreatePhysicsMeshes();
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	if (MergedBodySetup->AggGeom.GetElementCount() > 0)
+	{
+		// NOTE: lifetime of MergedBodySetup makes it complicated to avoid the copy for debug drawing
+		DebugDrawCollisionGeometry = MakeShared<const FKAggregateGeom, ESPMode::ThreadSafe>(MergedBodySetup->AggGeom);
+	}
+#endif
 }
 
 bool UInstancedSkinnedMeshComponent::ShouldCreatePhysicsState() const

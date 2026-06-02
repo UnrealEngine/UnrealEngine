@@ -20,9 +20,11 @@
 #include "SkeletalMeshTypes.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
+#include "MeshComponentDebugRenderingDefines.h"
+
 /** Whether Nanite::FSceneProxy should store data and enable codepaths needed for debug rendering. */
 #if PLATFORM_WINDOWS
-#define NANITE_ENABLE_DEBUG_RENDERING (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)
+#define NANITE_ENABLE_DEBUG_RENDERING ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 #else
 #define NANITE_ENABLE_DEBUG_RENDERING 0
 #endif

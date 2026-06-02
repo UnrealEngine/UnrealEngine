@@ -6,6 +6,12 @@
 #include "ClothingSystemRuntimeTypes.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkinnedAsset.h"
+#include "MeshComponentDebugRenderingDefines.h"
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "Engine/EngineTypes.h"     // ECollisionTraceFlag
+#include "Engine/CollisionProfile.h" // FCollisionResponseContainer
+#endif
 
 #include "Components/ExternalMorphSet.h"
 
@@ -35,6 +41,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	ENGINE_API void InitializeFromSkinnedMeshComponent(const USkinnedMeshComponent*);
 	ENGINE_API USkinnedAsset* GetSkinnedAsset() const;
 	ENGINE_API UPhysicsAsset* GetPhysicsAsset() const;
+	FColor GetWireframeColor() const { return WireframeColor; }
 	ENGINE_API bool ShouldDrawDebugSkeleton() const;
 	ENGINE_API const TOptional<FLinearColor>& GetDebugDrawColor() const;
 	ENGINE_API void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
@@ -112,11 +119,18 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 #endif
 	uint32 bSortTriangles :1 = false;
 	uint8 bAllowAlwaysVisible : 1 = false;
+	FColor WireframeColor = FColor::White;
 	uint8 bEvaluateWorldPositionOffset : 1 = true;
 	uint8 bDisallowNanite : 1 = false;
 	uint8 bForceDisableNanite : 1 = false;
 
 	/* SkeletalMesh Archetype Data End */
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	UE::MeshComponentDebugRender::FSkinnedMeshDebugCollisionDataPtr DebugDrawCollisionData;
+	ECollisionTraceFlag DebugCollisionTraceFlag = CTF_UseSimpleAsComplex;
+	FCollisionResponseContainer DebugCollisionResponseToChannels;
+#endif
 
 #if WITH_EDITORONLY_DATA
 	int32 GetSectionPreview() const { return SectionIndexPreview;  }

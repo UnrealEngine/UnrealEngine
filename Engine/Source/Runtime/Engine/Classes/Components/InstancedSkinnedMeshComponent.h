@@ -10,8 +10,13 @@
 #include "InstanceData/InstanceDataManager.h"
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "Matrix3x4.h"
+#include "MeshComponentDebugRenderingDefines.h"
 #include "SkinningSceneExtensionProxy.h"
 #include "InstancedSkinnedMeshComponent.generated.h"
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+#include "PhysicsEngine/AggregateGeom.h"
+#endif
 
 class FPrimitiveSceneProxy;
 class USkinnedMeshComponent;
@@ -359,8 +364,12 @@ public:
 	int32 GetMinDrawDistance() const { return InstanceMinDrawDistance; }
 	void GetCullDistances(int32& OutStartCullDistance, int32& OutEndCullDistance) const { OutStartCullDistance = InstanceStartCullDistance; OutEndCullDistance = InstanceEndCullDistance; }
 	ENGINE_API void SetCullDistances(int32 StartCullDistance, int32 EndCullDistance);
-protected:
 
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING	
+	const TSharedPtr<const FKAggregateGeom, ESPMode::ThreadSafe>& GetDebugDrawCollisionGeometry() const { return DebugDrawCollisionGeometry; }
+#endif
+
+protected:
 	/** Handle changes that must happen before the proxy is recreated. */
 	void PreApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* ComponentInstanceData);
 
@@ -416,6 +425,11 @@ private:
 	/** Cached merged body setup combining collision from all physics asset bones. */
 	UPROPERTY(Transient)
 	TObjectPtr<UBodySetup> MergedBodySetup;
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	/** Render-thread-friendly copy of MergedBodySetup's geometry for the purpose of debug drawing. */
+	TSharedPtr<const FKAggregateGeom, ESPMode::ThreadSafe> DebugDrawCollisionGeometry;
+#endif
 
 	static ENGINE_API bool ShouldForceRefPose();
 	static ENGINE_API bool ShouldUseAnimationBounds();
