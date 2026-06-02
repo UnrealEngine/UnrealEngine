@@ -154,6 +154,11 @@ void FMovieSceneTrackEvaluator::ConstructEvaluationPtrCache()
 	{
 		check(CompiledDataManager);
 
+		// Rebuild from scratch so we never retain pointers to compiled data that has since been reallocated
+		// or destroyed within the manager.
+		CachedPtrs.Reset();
+		CachedReallocationVersion = CurrentReallocationVersion;
+
 		const FMovieSceneSequenceHierarchy* RootHierarchy = CompiledDataManager->FindHierarchy(RootCompiledDataID);
 		if (RootHierarchy)
 		{

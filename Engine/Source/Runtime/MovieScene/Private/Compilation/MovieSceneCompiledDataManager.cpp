@@ -553,6 +553,9 @@ void UMovieSceneCompiledDataManager::DestroyAllData()
 	TrackTemplates.Empty();
 	TrackTemplateFields.Empty();
 	EntityComponentFields.Empty();
+
+	// Consumers cache raw pointers into these maps, so bump the version to force them to rebuild.
+	++ReallocationVersion;
 }
 
 void UMovieSceneCompiledDataManager::ConsoleVariableSink()
@@ -790,6 +793,10 @@ void UMovieSceneCompiledDataManager::DestroyData(FMovieSceneCompiledDataID DataI
 	EntityComponentFields.Remove(DataID.Value);
 
 	CompiledDataEntries.RemoveAt(DataID.Value);
+
+	// Consumers cache raw pointers into these maps, so bump the version to force them to rebuild now that
+	// the entries have been removed.
+	++ReallocationVersion;
 }
 
 void UMovieSceneCompiledDataManager::DestroyTemplate(FMovieSceneCompiledDataID DataID)
