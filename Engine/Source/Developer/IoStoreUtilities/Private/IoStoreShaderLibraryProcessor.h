@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "IoStoreUtilitiesCore.h"
+#include "RHIShaderPlatform.h"
 #include "IO/IoChunkId.h"
 #include "Misc/CoreMiscDefines.h"
 #include "Hash/ShaderHash.h"
@@ -14,6 +15,9 @@
 #include "UObject/NameTypes.h"
 
 struct FShaderLibraryNameInfo;
+struct FShaderRuntimeCanonicalTable;
+class IShaderRuntimeMaterializer;
+class IIoStoreWriter;
 #if WITH_EDITORONLY_DATA
 class FEditorShaderCodeArchive;
 #endif
@@ -80,6 +84,22 @@ struct FShaderAssociationInfo
 		TArray<FShaderAssociationInfo::FShaderChunkInfoKey>& PackageShaders = PackageShaderMap.FindOrAdd(PackageName);
 		PackageShaders.Add(InfoKey);
 	}
+};
+
+struct FSharedMaterializationContext
+{
+	IShaderRuntimeMaterializer* Materializer = nullptr;
+	
+	/** The canonical table used for dematerialization, may be frozen */
+	FShaderRuntimeCanonicalTable* CanonicalTable = nullptr;
+	
+	/** The locally built canonical table */
+	FShaderRuntimeCanonicalTable* LocalCanonicalTable = nullptr;
+	
+	/** If true, CanonicalTable is frozen */
+	bool bUsingFrozenTable = false;
+	
+	FShaderGroupIoChunk TableChunk;
 };
 
 //@lh-todo
@@ -166,13 +186,16 @@ class FIoStoreShaderLibraryProcessor
 		TMap<FShaderHash, FChunkAssignmentInfo> ShaderMaps;
 	};
 	TMap<FName, FMonolithicArchiveDebugInfo> ChunkAssignmentDebugInfo;
+
+	// Canonicalized tables per platform
+	TMap<EShaderPlatform, FSharedMaterializationContext> SharedCanonicalTables;
 #endif
 
 public:
 	FIoStoreShaderLibraryProcessor();
 	~FIoStoreShaderLibraryProcessor();
 
-	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output);
+	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter);
 
 private:
 	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir);
@@ -203,6 +226,8 @@ private:
 	// to a difference chunk (if r.ShaderCodeLibrary.PakChunkOverride is enabled).
 	bool DumpChunkOverrideDebugInfo(FName FormatAndPlatformName, FArchive& Ar);
 #endif // WITH_EDITORONLY_DATA
+	
+	void BuildSharedMaterializationCanonicalTables(class FContainerTargetFileIterator& TargetFileIterator, const FString& CookedDir, const FString& OutputDir);
 
 	// Loads the serialized shaders of the *.ushaderbytecode file of the specified target.
 	bool LoadSerializedShaders(const FContainerTargetFile& TargetFile, FSerializedShaderArchiveBuffer& OutSerializedShaders, bool bIncludeTypeInfo = false, FShaderLibraryNameInfo* OutNameInfo = nullptr);

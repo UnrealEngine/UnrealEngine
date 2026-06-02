@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ShaderLibrary/ShaderMaterializationTableRegistry.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
 #include "Containers/HashTable.h"
@@ -1040,6 +1041,9 @@ private:
 
 	/** Returns true if the group contains only RTX shaders. We can avoid preloading it when running with RTX off. */
 	bool GroupOnlyContainsRaytracingShaders(int32 ShaderGroupIndex) const;
+
+	/** Optional, materialization table for runtime reconstruction */
+	TSharedPtr<FShaderMaterializationTable> MaterializationTableRef;
 };
 
 

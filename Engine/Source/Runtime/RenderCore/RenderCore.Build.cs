@@ -39,6 +39,7 @@ public class RenderCore : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
+			"ShaderRuntime",
 			"Projects",
 			"ApplicationCore",
 			"TraceLog",

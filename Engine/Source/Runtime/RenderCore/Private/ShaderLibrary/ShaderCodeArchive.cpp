@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ShaderCodeArchive.h"
-
+#include "IShaderRuntimeMaterializer.h"
+#include "ShaderLibrary/ShaderMaterializationTableRegistry.h"
+#include "ShaderRuntimeRegistry.h"
 #include "Async/ParallelFor.h"
 #include "Compression/OodleDataCompression.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -19,6 +21,7 @@
 #include "ShaderCodeLibrary.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
+#include "ShaderRuntimeCommon.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 #include "Stats/Stats.h"
@@ -2571,6 +2574,12 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 				}
 			}
 
+			// Try to load table, may not exist
+			if ((Library->MaterializationTableRef = FShaderMaterializationTableRegistry::Get().FindOrLoadTable(InPlatform, InIoDispatcher)))
+			{
+				UE_LOG(LogShaderLibrary, Display, TEXT("Using shared canonical table for shader library '%s'"), *InLibraryName);
+			}
+
 			UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls. Total %d unique shaders.", *InLibraryName, Library->Header.ShaderEntries.Num());
 			INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
 			return Library;
@@ -2611,6 +2620,9 @@ void FIoStoreShaderCodeArchive::OnCloseShaderCode()
 
 void FIoStoreShaderCodeArchive::Teardown()
 {
+	// Release table
+	MaterializationTableRef.Reset();
+	
 	DebugVisualizer.SaveShaderUsageBitmap(GetName(), GetPlatform());
 	uint32 DeletedPreloadEntryBytes = 0;
 	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
@@ -3202,22 +3214,51 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	{
 		ShaderCode += ShaderEntry.UncompressedOffsetInGroup;
 	}
-	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderIndex, PreloadEntryPtr]() -> FRHICreateShaderDesc
+	
+	uint64 ShaderSize = Header.GetShaderUncompressedSize(ShaderIndex);
+
+	// If this archive has a canonical table, the shader must be materialized
+	TArray<uint8> MaterializedData;
+	if (MaterializationTableRef)
+	{
+		// Shader runtime compression produces byte aligned records
+		FShaderRuntimeMaterializationInfo Info;
+		Info.bSourceByteAlignedRecords = IsShaderRuntimeByteAlignmentEnabled();
+		Info.Frequency = static_cast<EShaderFrequency>(ShaderEntry.Frequency);
+		
+		if (!MaterializationTableRef->Materializer->Materialize(
+			TConstArrayView<uint8>(ShaderCode, ShaderSize),
+			MaterializationTableRef->CanonicalTable, 
+			Info,
+			MaterializedData
+		))
+		{
+			// Any failure is a total failure
+			UE_LOG(LogShaderLibrary, Fatal, TEXT("Failed to materialize shader %d"), ShaderIndex);
+		}
+		
+		ShaderCode = MaterializedData.GetData();
+		ShaderSize = MaterializedData.Num();
+	}
+	
+	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderSize, ShaderIndex, PreloadEntryPtr]() -> FRHICreateShaderDesc
 	{
 		if (IsGroupCompressed)
 		{
-			return FRHICreateShaderDesc(MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)), this);
+			return FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderSize), this);
 		}
 		OnShaderGroupDataOwnerCreated();
 		return FRHICreateShaderDesc(
-			MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)),
+			MakeArrayView(ShaderCode, ShaderSize),
 			[this, ShaderGroupDataSharedPtr = PreloadEntryPtr->ShaderGroupData](void*)
 			{
 				// ShaderGroupDataSharedPtr will be released when this lambda is destroyed
 				OnShaderGroupDataOwnerReleased();
 			},
-			this);
+			this
+		);
 	};
+	
 	FRHICreateShaderDesc CreateShaderDesc = MakeCreateShaderDesc();
 	
 	switch (ShaderEntry.Frequency)

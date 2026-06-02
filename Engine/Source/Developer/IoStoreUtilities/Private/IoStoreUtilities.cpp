@@ -5590,7 +5590,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	UE_LOGF(LogIoStore, Display, "Processing shader libraries, compressing with Oodle %ls, level %d (%ls)", FOodleDataCompression::ECompressorToString(Arguments.ShaderOodleCompressor), (int32)Arguments.ShaderOodleLevel, FOodleDataCompression::ECompressionLevelToString(Arguments.ShaderOodleLevel));
 	FIoStoreShaderLibraryProcessor ShaderLibraryProcessor;
 	FIoStoreShaderLibraryOutput ShaderLibraryOutput;
-	ShaderLibraryProcessor.ProcessShaderLibraries(Arguments, ContainerTargets, ShaderLibraryOutput);
+	ShaderLibraryProcessor.ProcessShaderLibraries(Arguments, ContainerTargets, ShaderLibraryOutput, GlobalIoStoreWriter.Get());
 	FShaderAssociationInfo& ShaderAssocInfo = ShaderLibraryOutput.AssocInfo;
 
 	FIoStoreWriteRequestManager WriteRequestManager(PackageStoreOptimizer, Arguments.PackageStore.Get(), Arguments.bIsUsingChunkAssignment);

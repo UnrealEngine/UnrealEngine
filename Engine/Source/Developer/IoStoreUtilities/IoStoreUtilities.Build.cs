@@ -28,6 +28,8 @@ public class IoStoreUtilities : ModuleRules
 			"SandboxFile",
 			"Sockets",
 			"StudioTelemetry",
+			"ShaderRuntime",
+			"RHI",
 			"Zen",
 		});
 

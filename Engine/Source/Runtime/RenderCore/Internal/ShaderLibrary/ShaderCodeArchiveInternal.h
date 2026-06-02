@@ -11,6 +11,8 @@
 #include "Hash/ShaderHash.h"
 #include "IO/IoChunkId.h"
 #include "UObject/NameTypes.h"
+#include "RHIShaderPlatform.h"
+#include "DataDrivenShaderPlatformInfo.h"
 
 namespace ShaderCodeArchive
 {
@@ -38,6 +40,14 @@ namespace ShaderCodeArchive
 		ShaderHash,
 	};
 	
+	inline FIoChunkId GetCanonicalTableChunkId(FName PlatformName)
+	{
+		FString Name = FString::Printf(TEXT("MaterializationCanonical-%s"), *PlatformName.ToString());
+		Name.ToLowerInline();
+		uint64 Hash = FShaderHash::HashBuffer(reinterpret_cast<const char*>(*Name), Name.Len() * sizeof(TCHAR)).Hash;
+		return CreateIoChunkId(Hash, 0, EIoChunkType::ShaderCodeLibrary);
+	}
+
 	inline FIoChunkId GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName)
 	{
 		FString Name = FString::Printf(TEXT("%s-%s"), *LibraryName, *FormatName.ToString());
