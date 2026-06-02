@@ -558,12 +558,25 @@ RWTexture2D<float4> OutComputeTex_0;
 // This shader permutation outputs half resolution image in addition to main full-res one.
 // It is more efficient than performing a separate downsampling pass afterwards.
 RWTexture2D<float4> OutComputeTexDownsampled;
+#if !AA_LARGE_GROUP || AA_PIXELS_PER_THREAD_Y == 1
 groupshared float4 GroupSharedDownsampleArray[THREADGROUP_SIZEX*THREADGROUP_SIZEY]; // TODO: share this with GroupSharedArrayF4 when possible
+#endif
 #endif // TAA_DOWNSAMPLE
 
 #if HISTORY_RENDER_TARGETS == 2
 	RWTexture2D<float4> OutComputeTex_1;
 #endif // HISTORY_RENDER_TARGETS == 2
+
+// Output-tile dimensions per dispatched group. When each thread processes more than one pixel on an
+// axis, the output tile expands past the threadgroup extent and the LDS tile expands with it.
+#ifndef AA_PIXELS_PER_THREAD_X
+	#define AA_PIXELS_PER_THREAD_X 1
+#endif
+#ifndef AA_PIXELS_PER_THREAD_Y
+	#define AA_PIXELS_PER_THREAD_Y 1
+#endif
+#define OUTPUT_TILE_WIDTH  (THREADGROUP_SIZEX * AA_PIXELS_PER_THREAD_X)
+#define OUTPUT_TILE_HEIGHT (THREADGROUP_SIZEY * AA_PIXELS_PER_THREAD_Y)
 #endif
 
 // Temporal upsample specific params.
@@ -992,7 +1005,7 @@ uint GetGroupIndex(in FTAAInputParameters InputParams)
 //------------------------------------------------------- COMPUTE SHADER GROUP SHARE OPTIMIZATION
 
 #if THREADGROUP_SIZEX != THREADGROUP_SIZEY
-	#error AA_SAMPLE_CACHE_METHOD >= 2 assume square shaped tiles.
+	#error AA_SAMPLE_CACHE_METHOD >= 2 assume square shaped thread groups.
 #endif
 
 #ifndef TAA_SCREEN_PERCENTAGE_RANGE
@@ -1004,13 +1017,16 @@ uint GetGroupIndex(in FTAAInputParameters InputParams)
 // Total number of thread per group.
 #define THREADGROUP_TOTAL (THREADGROUP_SIZEX * THREADGROUP_SIZEY)
 
-// Configure base width of the LDS tile according to screen percentage range.
-// If screen percentage is lower than 75%, we can set the base tile width to 6, which will subsequently create a scene color
-// tile width of 8 that can be cache with only one iteration per lane in PrecacheInputSceneColorToLDS(), and reduce size(LDS) = 1k.
+// Configure base size of the LDS tile according to screen percentage range.
+// If screen percentage is lower than 75%, the source region covered by the group fits in 0.75 * output-tile,
+// so the base tile can be narrower than the output tile; this keeps PrecacheInputSceneColorToLDS() to one
+// iteration per lane on the 8x8 path.
 #if TAA_SCREEN_PERCENTAGE_RANGE == 1 // screen percentage < 75%
-	#define LDS_BASE_TILE_WIDTH 6
+	#define LDS_BASE_TILE_WIDTH  (OUTPUT_TILE_WIDTH  * 3 / 4)
+	#define LDS_BASE_TILE_HEIGHT (OUTPUT_TILE_HEIGHT * 3 / 4)
 #elif TAA_SCREEN_PERCENTAGE_RANGE == 0 // screen percentage in [75%; 100%]
-	#define LDS_BASE_TILE_WIDTH THREADGROUP_SIZEX
+	#define LDS_BASE_TILE_WIDTH  OUTPUT_TILE_WIDTH
+	#define LDS_BASE_TILE_HEIGHT OUTPUT_TILE_HEIGHT
 #elif TAA_SCREEN_PERCENTAGE_RANGE == 2 // screen percentage > 100%
 	#error Should not use LDS caching.
 #else
@@ -1046,11 +1062,12 @@ uint GetGroupIndex(in FTAAInputParameters InputParams)
 // Number of texels arround the group tile for depth.
 #define LDS_DEPTH_TILE_BORDER_SIZE (AA_CROSS)
 
-// Width in texels of the depth tile cached into LDS.
-#define LDS_DEPTH_TILE_WIDTH (LDS_BASE_TILE_WIDTH + 2 * LDS_DEPTH_TILE_BORDER_SIZE)
+// Width and height in texels of the depth tile cached into LDS.
+#define LDS_DEPTH_TILE_WIDTH  (LDS_BASE_TILE_WIDTH  + 2 * LDS_DEPTH_TILE_BORDER_SIZE)
+#define LDS_DEPTH_TILE_HEIGHT (LDS_BASE_TILE_HEIGHT + 2 * LDS_DEPTH_TILE_BORDER_SIZE)
 
 // Total number of texels cached in the depth tile.
-#define LDS_DEPTH_ARRAY_SIZE (LDS_DEPTH_TILE_WIDTH * LDS_DEPTH_TILE_WIDTH)
+#define LDS_DEPTH_ARRAY_SIZE (LDS_DEPTH_TILE_WIDTH * LDS_DEPTH_TILE_HEIGHT)
 
 
 //-------------------------------- Scene color tile constants.
@@ -1067,11 +1084,12 @@ uint GetGroupIndex(in FTAAInputParameters InputParams)
 // Number of texels arround the group tile for scene color.
 #define LDS_COLOR_TILE_BORDER_SIZE (1)
 
-// Width in texels of the depth tile cached into LDS.
-#define LDS_COLOR_TILE_WIDTH (LDS_BASE_TILE_WIDTH + 2 * LDS_COLOR_TILE_BORDER_SIZE)
+// Width and height in texels of the scene color tile cached into LDS.
+#define LDS_COLOR_TILE_WIDTH  (LDS_BASE_TILE_WIDTH  + 2 * LDS_COLOR_TILE_BORDER_SIZE)
+#define LDS_COLOR_TILE_HEIGHT (LDS_BASE_TILE_HEIGHT + 2 * LDS_COLOR_TILE_BORDER_SIZE)
 
 // Total number of texels cached in the scene color tile.
-#define LDS_COLOR_ARRAY_SIZE (LDS_COLOR_TILE_WIDTH * LDS_COLOR_TILE_WIDTH)
+#define LDS_COLOR_ARRAY_SIZE (LDS_COLOR_TILE_WIDTH * LDS_COLOR_TILE_HEIGHT)
 
 
 //-------------------------------- Group shared global.
@@ -1104,8 +1122,8 @@ groupshared float GroupSharedArray[LDS_ARRAY_SIZE];
 float2 GetGroupThread0InputPixelCoord(in FTAAInputParameters InputParams)
 {
 	// Output pixel center position of the group thread index 0, relative to top left corner of the viewport.
-	float2 Thread0SvPosition = InputParams.GroupId * uint2(THREADGROUP_SIZEX, THREADGROUP_SIZEY) + 0.5;
-		
+	float2 Thread0SvPosition = InputParams.GroupId * uint2(OUTPUT_TILE_WIDTH, OUTPUT_TILE_HEIGHT) + 0.5;
+
 	// Output pixel's viewport UV group thread index 0.
 	float2 Thread0ViewportUV = Thread0SvPosition * OutputViewportSize.zw;
 
@@ -1132,7 +1150,7 @@ uint2 GetGroupTileTexelOffset(in FTAAInputParameters InputParams, uint TileBorde
 	}
 	#else // !AA_UPSAMPLE
 	{
-		return OutputViewportRect.xy + InputParams.GroupId * uint2(THREADGROUP_SIZEX, THREADGROUP_SIZEY) - TileBorderSize;
+		return OutputViewportRect.xy + InputParams.GroupId * uint2(OUTPUT_TILE_WIDTH, OUTPUT_TILE_HEIGHT) - TileBorderSize;
 	}
 	#endif
 }
@@ -2168,8 +2186,11 @@ FTAAHistoryPayload TemporalAASample(uint2 GroupId, uint2 GroupThreadId, uint Gro
 	}
 	#endif
 
-	// Precache input scene color.
+	// Precache input scene color. When AA_LARGE_GROUP, MainCS issues this call once per group so the result is
+	// shared across the multiple pixels each thread processes.
+#if !AA_LARGE_GROUP
 	PrecacheInputSceneColor(/* inout = */ InputParams);
+#endif
 
 	// Filter input.
 	#if AA_UPSAMPLE_ADAPTIVE_FILTERING == 0
@@ -2387,76 +2408,144 @@ void MainCS(
 	uint2 GroupThreadId : SV_GroupThreadID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
-	float2 ViewportUV = (float2(DispatchThreadId) + 0.5f) * OutputViewportSize.zw;
-	
-	#if AA_LOWER_RESOLUTION
-	{
-		ViewportUV = (float2(DispatchThreadId) + 0.5f) * MaxViewportUVAndSvPositionToViewportUV.zw;
-		ViewportUV = min(ViewportUV, MaxViewportUVAndSvPositionToViewportUV.xy);
-	}
-	#endif
-
 	float FrameExposureScale = EyeAdaptationLookup();
-	FTAAHistoryPayload OutputPayload = TemporalAASample(GroupId, GroupThreadId, GroupThreadIndex, ViewportUV, FrameExposureScale);
 
-	float4 OutColor0 = 0;
-	float4 OutColor1 = 0;
+#if AA_LARGE_GROUP
+	// Each thread processes a (AA_PIXELS_PER_THREAD_X x AA_PIXELS_PER_THREAD_Y) quad of output pixels.
+	// The color LDS is loaded once for the group and shared across the per-pixel iterations.
+	{
+		FTAAInputParameters ProbeParams;
+		ProbeParams.GroupId = GroupId;
+		ProbeParams.GroupThreadId = GroupThreadId;
+		ProbeParams.GroupThreadIndex = GroupThreadIndex;
+		// FrameExposureScale feeds the precache's HDR-weight computation.
+		ProbeParams.FrameExposureScale = ToScalarMemory(FrameExposureScale * View.OneOverPreExposure);
+		PrecacheInputSceneColor(/* inout = */ ProbeParams);
+	}
+#endif
 
-	#if AA_HISTORY_PAYLOAD == HISTORY_PAYLOAD_RGB_COC
-	{
-		OutColor0.rgb = OutputPayload.Color.rgb;
-		OutColor0.a = OutputPayload.CocRadius;
-	}
-	#elif AA_HISTORY_PAYLOAD == HISTORY_PAYLOAD_RGB_OPACITY_COC
-	{
-		OutColor0 = OutputPayload.Color;
-		OutColor1.r = OutputPayload.CocRadius;
-	}
-	#else
-	{
-		OutColor0 = OutputPayload.Color;
-	}
-	#endif
+#if TAA_DOWNSAMPLE && AA_LARGE_GROUP
+	// Accumulates this thread's contribution to its downsampled cell across the per-pixel loop;
+	// reduced (in registers or via LDS) once the loop is done.
+	float4 DownsampleSum = 0;
+#endif
 
-	uint2 PixelPos = DispatchThreadId + OutputViewportRect.xy;
-	if (all(PixelPos < OutputViewportRect.zw))
+	UNROLL
+	for (uint qy = 0; qy < AA_PIXELS_PER_THREAD_Y; qy++)
+	UNROLL
+	for (uint qx = 0; qx < AA_PIXELS_PER_THREAD_X; qx++)
 	{
-		float4 FinalOutput0 = min(MaxHalfFloat.xxxx, OutColor0);
-		#if AA_ENABLE_STOCASTIC_QUANTIZATION
+		uint2 LocalThreadId = uint2(GroupThreadId.x * AA_PIXELS_PER_THREAD_X + qx,
+									GroupThreadId.y * AA_PIXELS_PER_THREAD_Y + qy);
+		uint2 LocalDispatchId = uint2(GroupId.x * OUTPUT_TILE_WIDTH  + LocalThreadId.x,
+									  GroupId.y * OUTPUT_TILE_HEIGHT + LocalThreadId.y);
+
+		float2 ViewportUV = (float2(LocalDispatchId) + 0.5f) * OutputViewportSize.zw;
+
+		#if AA_LOWER_RESOLUTION
 		{
-			FinalOutput0.rgb = QuantizeFloatColor(FinalOutput0.rgb, OutputQuantizationError, PixelPos, QUANTIZE_NOISE_HAMMERSLEY);
+			ViewportUV = (float2(LocalDispatchId) + 0.5f) * MaxViewportUVAndSvPositionToViewportUV.zw;
+			ViewportUV = min(ViewportUV, MaxViewportUVAndSvPositionToViewportUV.xy);
 		}
 		#endif
 
-		OutComputeTex_0[PixelPos] = FinalOutput0;
+		FTAAHistoryPayload OutputPayload = TemporalAASample(GroupId, LocalThreadId, GroupThreadIndex, ViewportUV, FrameExposureScale);
 
-		#if HISTORY_RENDER_TARGETS == 2
-			OutComputeTex_1[PixelPos] = OutColor1;
+		float4 OutColor0 = 0;
+		float4 OutColor1 = 0;
+
+		#if AA_HISTORY_PAYLOAD == HISTORY_PAYLOAD_RGB_COC
+		{
+			OutColor0.rgb = OutputPayload.Color.rgb;
+			OutColor0.a = OutputPayload.CocRadius;
+		}
+		#elif AA_HISTORY_PAYLOAD == HISTORY_PAYLOAD_RGB_OPACITY_COC
+		{
+			OutColor0 = OutputPayload.Color;
+			OutColor1.r = OutputPayload.CocRadius;
+		}
+		#else
+		{
+			OutColor0 = OutputPayload.Color;
+		}
 		#endif
+
+		uint2 PixelPos = LocalDispatchId + OutputViewportRect.xy;
+		if (all(PixelPos < OutputViewportRect.zw))
+		{
+			float4 FinalOutput0 = min(MaxHalfFloat.xxxx, OutColor0);
+			#if AA_ENABLE_STOCASTIC_QUANTIZATION
+			{
+				FinalOutput0.rgb = QuantizeFloatColor(FinalOutput0.rgb, OutputQuantizationError, PixelPos, QUANTIZE_NOISE_HAMMERSLEY);
+			}
+			#endif
+
+			OutComputeTex_0[PixelPos] = FinalOutput0;
+
+			#if HISTORY_RENDER_TARGETS == 2
+				OutComputeTex_1[PixelPos] = OutColor1;
+			#endif
+		}
+
+		#if TAA_DOWNSAMPLE
+		#if AA_LARGE_GROUP
+		{
+			DownsampleSum += OutColor0;
+		}
+		#else
+		{
+			// This shader permutation outputs half resolution image in addition to main full-res one.
+			// It is more efficient than performing a separate downsampling pass afterwards.
+			// Assumes output resolution is always even.
+
+			uint P0 = LocalThreadId.x + LocalThreadId.y * THREADGROUP_SIZEX;
+			uint P1 = P0 + 1;
+			uint P2 = P0 + THREADGROUP_SIZEX;
+			uint P3 = P2 + 1;
+
+			GroupSharedDownsampleArray[P0] = OutColor0;
+
+			GroupMemoryBarrierWithGroupSync();
+
+			if (((LocalThreadId.x | LocalThreadId.y) & 1) == 0)
+			{
+				OutComputeTexDownsampled[PixelPos / 2] =
+					(OutColor0 + GroupSharedDownsampleArray[P1] + GroupSharedDownsampleArray[P2] + GroupSharedDownsampleArray[P3]) * 0.25;
+			}
+		}
+		#endif // AA_LARGE_GROUP
+		#endif //TAA_DOWNSAMPLE
 	}
 
-	#if TAA_DOWNSAMPLE
+#if TAA_DOWNSAMPLE && AA_LARGE_GROUP
 	{
-		// This shader permutation outputs half resolution image in addition to main full-res one.
-		// It is more efficient than performing a separate downsampling pass afterwards.
-		// Assumes output resolution is always even.
+		uint2 LocalDispatchIdQ0 = uint2(GroupId.x * OUTPUT_TILE_WIDTH  + GroupThreadId.x * AA_PIXELS_PER_THREAD_X,
+										GroupId.y * OUTPUT_TILE_HEIGHT + GroupThreadId.y * AA_PIXELS_PER_THREAD_Y);
+		uint2 PixelPosQ0 = LocalDispatchIdQ0 + OutputViewportRect.xy;
 
+	#if AA_PIXELS_PER_THREAD_Y == 1
+		// Each thread holds a horizontal partial sum; reduce vertically across thread rows via LDS.
 		uint P0 = GroupThreadId.x + GroupThreadId.y * THREADGROUP_SIZEX;
-		uint P1 = P0 + 1;
-		uint P2 = P0 + THREADGROUP_SIZEX;
-		uint P3 = P2 + 1;
-
-		GroupSharedDownsampleArray[P0] = OutColor0;
+		GroupSharedDownsampleArray[P0] = DownsampleSum;
 
 		GroupMemoryBarrierWithGroupSync();
 
-		if (((GroupThreadId.x | GroupThreadId.y) & 1) == 0)
+		if ((GroupThreadId.y & 1) == 0 && all(PixelPosQ0 < OutputViewportRect.zw))
 		{
-			OutComputeTexDownsampled[PixelPos / 2] =
-				(OutColor0 + GroupSharedDownsampleArray[P1] + GroupSharedDownsampleArray[P2] + GroupSharedDownsampleArray[P3]) * 0.25;
+			float4 SumNextRow = GroupSharedDownsampleArray[P0 + THREADGROUP_SIZEX];
+			const float Scale = 1.0 / (AA_PIXELS_PER_THREAD_X * 2);
+			OutComputeTexDownsampled[PixelPosQ0 / 2] = (DownsampleSum + SumNextRow) * Scale;
 		}
+	#else
+		// Each thread holds all source pixels for one downsampled cell; reduce stays in registers.
+		if (all(PixelPosQ0 < OutputViewportRect.zw))
+		{
+			const float Scale = 1.0 / (AA_PIXELS_PER_THREAD_X * AA_PIXELS_PER_THREAD_Y);
+			OutComputeTexDownsampled[PixelPosQ0 / 2] = DownsampleSum * Scale;
+		}
+	#endif
 	}
-	#endif //TAA_DOWNSAMPLE
+#endif
 }
 
 #elif PIXELSHADER // Mobile Only, supports Main and MainUpsampling
