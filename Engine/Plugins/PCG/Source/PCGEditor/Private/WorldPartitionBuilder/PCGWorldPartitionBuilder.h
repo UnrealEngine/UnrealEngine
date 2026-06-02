@@ -47,7 +47,10 @@ struct FPCGWorldPartitionCommandlineArgs
 	TOptional<bool> bIterativeCellLoading;
 
 	/** Cell size for iterative cell loading */
-	TOptional<int32> IterativeCellSize;
+	TOptional<int32> IterativeCellSize;	
+
+	/** When files that were modified can't be checked out, allow the builder to move forward. Useful to avoid failing the whole build when one actor cannot be checked out. Use with caution as this can result to partial generation, which might not always be suitable. */
+	TOptional<bool> bIgnoreSourceControlErrors;
 };
 
 struct FPCGWorldPartitionBuilderArgs
@@ -99,6 +102,9 @@ struct FPCGWorldPartitionBuilderArgs
 
 	/** Outputs that can change on every generation but do not have an impact on final result should be listed here so they can be ignored when comparing results for revert. */
 	TArray<FString> OutputsToIgnoreForRevert;
+	
+	/** When files that were modified can't be checked out, allow the builder to move forward. Useful to avoid failing the whole build when one actor cannot be checked out. Use with caution as this can result to partial generation, which might not always be suitable. */
+	bool bIgnoreSourceControlErrors = false;
 
 	static bool InitializeFrom(const FPCGWorldPartitionCommandlineArgs& CommandlineArgs, FPCGWorldPartitionBuilderArgs& OutArgs);
 };

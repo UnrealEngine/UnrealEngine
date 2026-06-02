@@ -300,6 +300,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 			BuilderArgs.ExcludedDataLayers = BuilderSettings->ExcludedDataLayers;
 			BuilderArgs.bRevertUnchangedActors = BuilderSettings->bRevertUnchangedActors;
 			BuilderArgs.OutputsToIgnoreForRevert = BuilderSettings->OutputsToIgnoreForRevert;
+			BuilderArgs.bIgnoreSourceControlErrors = BuilderSettings->bIgnoreSourceControlErrors;
 
 			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Loaded PCGBuilderSettings '%ls'", *SettingsPath.ToString());
 			bUsingBuilderSettings = true;
@@ -428,6 +429,17 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "IterativeCellSize : '%d' (%ls)",
 		BuilderArgs.IterativeCellSize,
 		bFromCommandline ? FromCommandline : FromDefault);
+	
+	// Init 'IgnoreSourceControlErrors'
+	bFromCommandline = CommandlineArgs.bIgnoreSourceControlErrors.IsSet();
+	if (bFromCommandline)
+	{
+		BuilderArgs.bIgnoreSourceControlErrors = CommandlineArgs.bIgnoreSourceControlErrors.GetValue();
+	}
+
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bIgnoreSourceControlErrors : '%d' (%ls)",
+		BuilderArgs.bIgnoreSourceControlErrors ? 1 : 0,
+		bFromCommandline ? FromCommandline : FromDefault);
 
 	// Log DataLayers
 	TArray<FString> DataLayersToString;
@@ -481,6 +493,7 @@ UPCGWorldPartitionBuilder::UPCGWorldPartitionBuilder(const FObjectInitializer& O
 		GetBoolParam("GenerateComponentEditingModePreview", CommandlineArgs.bGenerateEditingModePreviewComponents);
 		GetBoolParam("OneComponentAtATime", CommandlineArgs.bOneComponentAtATime);
 		GetBoolParam("IgnoreGenerationErrors", CommandlineArgs.bIgnoreGenerationErrors);
+		GetBoolParam("IgnoreSourceControlErrors", CommandlineArgs.bIgnoreSourceControlErrors);
 		GetBoolParam("IterativeCellLoading", CommandlineArgs.bIterativeCellLoading);
 	
 		FString IncludeGraphNamesValue;
@@ -762,16 +775,18 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 	// Set final counts
 	NumDeletedPackages = DeletedActorPackages.Num() + PackagesToDelete.Num();
 
-	if (!SavePackages(PackagesToSave, PackageHelper))
+	if (!SavePackages(PackagesToSave, PackageHelper, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
+		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not checkout/add some packages, abort.");
 		return false;
 	}
 
 	// Loaded Packages to delete
 	if (!PackagesToDelete.IsEmpty())
 	{
-		if (!PackageHelper.Delete(PackagesToDelete))
+		if (!PackageHelper.Delete(PackagesToDelete, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
 			return false;
 		}
 	}
@@ -779,7 +794,11 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 	// Unloaded Packages to delete
 	if (!DeletedActorPackages.IsEmpty())
 	{
-		PackageHelper.Delete(DeletedActorPackages.Array());
+		if (!PackageHelper.Delete(DeletedActorPackages.Array(), /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
+		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
+			return false;
+		}
 	}
 
 	TArray<FString> FilesToSubmit;
@@ -1027,8 +1046,9 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	// Checkout modified files
 	if (PackagesToCheckout.Num() > 0)
 	{
-		if (!PackageHelper.Checkout(PackagesToCheckout))
+		if (!PackageHelper.Checkout(PackagesToCheckout, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not checkout some packages, abort.");
 			return false;
 		}
 	}
@@ -1036,8 +1056,9 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	// Add new files to source control
 	if (PackagesToAdd.Num() > 0)
 	{
-		if (!PackageHelper.AddToSourceControl(PackagesToAdd))
+		if (!PackageHelper.AddToSourceControl(PackagesToAdd, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 		{
+			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not add some packages, abort.");
 			return false;
 		}
 	}
@@ -1108,20 +1129,23 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 	FPCGWorldPartitionBuilder::LogModifiedAndNewActorsFromDirtyPackages(DirtyPackages);
 
 	// Delete loaded packages
-	if (PackagesToDelete.Num() > 0 && !PackageHelper.Delete(PackagesToDelete))
+	if (PackagesToDelete.Num() > 0 && !PackageHelper.Delete(PackagesToDelete, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
+		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
 		return false;
 	}
 
 	// Delete unloaded packages
-	if (CellDeletedPackages.Num() > 0 && !PackageHelper.Delete(CellDeletedPackages.Array()))
+	if (CellDeletedPackages.Num() > 0 && !PackageHelper.Delete(CellDeletedPackages.Array(), /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
+		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not delete some packages, abort.");
 		return false;
 	}
 
 	// Save Dirty/New packages
-	if (DirtyPackages.Num() > 0 && !SavePackages(DirtyPackages, PackageHelper))
+	if (DirtyPackages.Num() > 0 && !SavePackages(DirtyPackages, PackageHelper, /*bErrorsAsWarnings=*/Args.bIgnoreSourceControlErrors))
 	{
+		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Could not checkout/add some packages, abort.");
 		return false;
 	}
 
