@@ -644,8 +644,8 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 		{
 			if (Container->MountId == MountId)
 			{
-				ensureMsgf(Container->ChunkEntryReferences.IsEmpty(), 
-					TEXT("Container is still referenced when unmounting, ContainerName='%s', MountId='%s'"), 
+				ensureMsgf(Container->IsReferenced() == false,
+					TEXT("Container is still referenced when unmounting, ContainerName='%s', MountId='%s'"),
 					*Container->Name(), *Container->MountId);
 
 				UE_LOGF(LogIoStoreOnDemand, Log, "Unmounting container, ContainerName='%ls', MountId='%ls'",
@@ -689,7 +689,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
 	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeOptionalBulkData);
-	TArray<FOnDemandChunkInfoList> ResolvedChunks;
+	FOnDemandResolvedChunkEntries ResolvedChunks;
 	TSet<FIoChunkId> Missing;
 
 	ResolveChunksToInstall(
@@ -705,7 +705,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 	FOnDemandInstallSizeResult Result;
 
 	Result.InstallSize = Algo::TransformAccumulate(
-		ResolvedChunks,
+		ResolvedChunks.Entries,
 		[](const FOnDemandChunkInfoList& R) { return R.TotalDiskSize(); },
 		uint64(0));
 
@@ -734,7 +734,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
 	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeOptionalBulkData);
-	TArray<FOnDemandChunkInfoList> ResolvedChunks;
+	FOnDemandResolvedChunkEntries ResolvedChunks;
 	TSet<FIoChunkId> Missing;
 
 	ResolveChunksToInstall(
@@ -833,7 +833,7 @@ FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& Chu
 		? EOnDemandContainerFlags::Mounted
 		: EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand;
 
-	TUniqueLock Lock(ContainerMutex);
+	TSharedLock Lock(ContainerMutex);
 
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
@@ -855,7 +855,7 @@ FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& Chu
 {
 	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand;
 
-	TUniqueLock Lock(ContainerMutex);
+	TSharedLock Lock(ContainerMutex);
 
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
@@ -867,8 +867,6 @@ FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& Chu
 		int32 EntryIndex = INDEX_NONE;
 		if (const FOnDemandChunkEntry* Entry = Container->FindChunkEntry(ChunkId, &EntryIndex))
 		{
-			TUniqueLock RefsLock(Container->ReferencesMutex);
-
 			if (Container->IsReferenced(EntryIndex))
 			{
 				OutErrorCode = EIoErrorCode::Ok;
@@ -1199,7 +1197,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 
 	// Find containers matching the mount ID
 	{
-		UE::TUniqueLock Lock(ContainerMutex);
+		TSharedLock Lock(ContainerMutex);
 		for (const FSharedOnDemandContainer& Container : Containers)
 		{
 			if (Container->MountId != Args.MountId)
@@ -1487,6 +1485,12 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		Container->CompressionFormat	= FName(FString(Reader.CompressionFormat()));
 		Container->HostGroupName		= FName(Reader.HostGroupName());
 
+		// Only setup reference tracking for installed content to save memory
+		if (EnumHasAnyFlags(View.Header.ContainerFlags(), EOnDemandContainerEntryFlags::InstallOnDemand) || IsPackageStreamingEnabled())
+		{
+			Container->ChunkReferences.Init(View.ChunkIds.Num());
+		}
+
 		if (EnumHasAnyFlags(View.Header.FileContainerFlags(), EIoContainerFlags::Encrypted))
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Encrypted);
@@ -1541,17 +1545,20 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 	return FIoStatus(EIoErrorCode::PendingHostGroup); 
 }
 
-TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetContainers(EOnDemandContainerFlags ContainerFlags) const
+TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetMountedContainers(EOnDemandContainerFlags ContainerFlags) const
 {
 	TArray<FSharedOnDemandContainer> Out;
 	Out.Reserve(Containers.Num());
 	{
-		UE::TUniqueLock Lock(ContainerMutex);
+		TSharedLock Lock(ContainerMutex);
 		for (const FSharedOnDemandContainer& Container : Containers)
 		{
-			if (ContainerFlags == EOnDemandContainerFlags::None || Container->HasAllFlags(ContainerFlags))
+			if (Container->HasAnyFlags(EOnDemandContainerFlags::Mounted))
 			{
-				Out.Add(Container);
+				if (ContainerFlags == EOnDemandContainerFlags::None || Container->HasAnyFlags(ContainerFlags))
+				{
+					Out.Add(Container);
+				}
 			}
 		}
 	}
@@ -1571,7 +1578,7 @@ FIoStatus FOnDemandIoStore::GetContainersForInstall(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::GetContainersForInstall);
 
-	UE::TUniqueLock Lock(ContainerMutex);
+	TSharedLock Lock(ContainerMutex);
 
 	OutContainersForInstallation.Reserve(Containers.Num());
 	for (const FSharedOnDemandContainer& Container : Containers)
@@ -1723,76 +1730,35 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 
 	if (Installer.IsValid())
 	{
-		Installer->ScheduleReleaseContentRequestTask(ContentHandle.HandleId());
+		Installer->ReleaseContent(ContentHandle);
 	}
 }
 
-void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore)
+void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices)
 {
-	UE::TUniqueLock Lock(ContainerMutex);
-	for (FSharedOnDemandContainer& Container : Containers)
+	const EOnDemandContainerFlags Flags = IsPackageStreamingEnabled()
+		? EOnDemandContainerFlags::StreamOnDemand | EOnDemandContainerFlags::InstallOnDemand
+		: EOnDemandContainerFlags::InstallOnDemand;
+
 	{
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand) && !IsPackageStreamingEnabled())
+		TSharedLock Lock(ContainerMutex);
+		for (FSharedOnDemandContainer& Container : Containers)
 		{
-			continue;
-		}
-
-		if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingEncryptionKey))
-		{
-			continue;
-		}
-
-		if (bPackageStore && Container->Header.IsValid() == false)
-		{
-			// Package store doesn't care about containers without packages
-			continue;
-		}
-
-		TUniqueLock RefsLock(Container->ReferencesMutex);
-
-		TBitArray<> Indices = Container->GetReferencedChunkEntries();
-		if (Indices.IsEmpty() && bPackageStore)
-		{
-			// Package store wants to know about about containers with packages even if there are not references yet
-			Indices.SetNum(Container->ChunkEntries.Num(), false);
-		}
-
-		if (Indices.IsEmpty() == false)
-		{
-			OutContainers.Add(Container);
-			OutChunkEntryIndices.Add(MoveTemp(Indices));
-		}
-	}
-}
-
-TBitArray<> FOnDemandIoStore::GetReferencedContent(const FSharedOnDemandContainer& Container)
-{
-	TUniqueLock RefsLock(Container->ReferencesMutex);
-	return Container->GetReferencedChunkEntries();
-}
-
-void FOnDemandIoStore::GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle) const
-{
-	UE::TUniqueLock Lock(ContainerMutex);
-	for (const FSharedOnDemandContainer& Container : Containers)
-	{
-		TUniqueLock RefsLock(Container->ReferencesMutex);
-		for (const FOnDemandChunkEntryReferences& Refs : Container->ChunkEntryReferences)
-		{
-			FOnDemandWeakContentHandle WeakHandle = FOnDemandWeakContentHandle::FromUnsafeHandle(Refs.ContentHandleId);
-			if (WeakHandle.IsValid() == false)
+			if (Container->HasAnyFlags(EOnDemandContainerFlags::Mounted) == false)
 			{
-				UE_LOGF(LogIoStoreOnDemand, Warning, "Found invalid content handle in container '%ls'", *Container->Name());
 				continue;
 			}
 
-			TArray<FOnDemandContainerChunkEntryReferences>& Entries = OutReferencesByHandle.FindOrAdd(WeakHandle);
-			Entries.Add(FOnDemandContainerChunkEntryReferences
+			if (EnumHasAnyFlags(Container->Flags, Flags))
 			{
-				.Container	= Container,
-				.Indices	= Refs.Indices
-			});
+				OutContainers.Add(Container);
+			}
 		}
+	}
+
+	for (FSharedOnDemandContainer& Container : OutContainers)
+	{
+		OutChunkEntryIndices.Add(Container->GetReferencedChunkEntries());
 	}
 }
 
@@ -1817,51 +1783,15 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 
 		if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
 		{
-			TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>> RefsByHandle;
-			GetReferencedContentByHandle(RefsByHandle);
+			TArray<FOnDemandInstallHandleCacheUsage>& UsageByHandle = CacheUsage.InstallCache.ReferencedBytesByHandle;
+			Installer->GetCacheUsageByHandle(UsageByHandle);
 
-			if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
+			if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog))
 			{
-				CacheUsage.InstallCache.ReferencedBytesByHandle.Reserve(RefsByHandle.Num());
-			}
-
-			for (const TPair<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& Kv : RefsByHandle)
-			{
-				const FOnDemandWeakContentHandle& WeakHandle = Kv.Key;
-				const TArray<FOnDemandContainerChunkEntryReferences>& ContainerReferences = Kv.Value;
-
-				uint64 ReferencedBytesByHandle = 0;
-				for (const FOnDemandContainerChunkEntryReferences& Refs : ContainerReferences)
+				for (const FOnDemandInstallHandleCacheUsage& Usage : UsageByHandle)
 				{
-					for (int32 EntryIndex = 0; const FOnDemandChunkEntry & ChunkEntry : Refs.Container->ChunkEntries)
-					{
-						if (Refs.Indices[EntryIndex])
-						{
-							ReferencedBytesByHandle += ChunkEntry.GetDiskSize();
-						}
-						EntryIndex++;
-					}
-				}
-
-				if (ReferencedBytesByHandle > 0)
-				{
-					if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog))
-					{
-						UE_LOGF(LogIoStoreOnDemand, Display, "HandleId=0x%llX, DebugName='%ls', ReferencedBytes=%.2lf KiB",
-							WeakHandle.HandleId, *WeakHandle.DebugName, double(ReferencedBytesByHandle) / 1024.0);
-					}
-
-					if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
-					{
-						CacheUsage.InstallCache.ReferencedBytesByHandle.Add(
-							FOnDemandInstallHandleCacheUsage
-							{
-								.HandleId = WeakHandle.HandleId,
-								.DebugName = WeakHandle.DebugName,
-								.ReferencedBytes = ReferencedBytesByHandle
-							}
-						);
-					}
+					UE_LOGF(LogIoStoreOnDemand, Display, "HandleId=0x%llX, DebugName='%ls', ReferencedBytes=%.2lf KiB",
+						Usage.HandleId, *Usage.DebugName, double(Usage.ReferencedBytes) / 1024.0);
 				}
 			}
 		}
@@ -1876,7 +1806,7 @@ void FOnDemandIoStore::DumpMountedContainersToLog() const
 {
 	TStringBuilder<128> FlagsSb;
 
-	TUniqueLock Lock(ContainerMutex);
+	TSharedLock Lock(ContainerMutex);
 
 	UE_LOGF(LogIoStoreOnDemand, Display, "Containers:");
 	for (const FSharedOnDemandContainer& Container : Containers)

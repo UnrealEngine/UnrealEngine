@@ -65,7 +65,7 @@ void ResolveChunksToInstall(
 	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
-	TArray<FOnDemandChunkInfoList>& OutResolvedContainerChunks,
+	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing);
 
 } // namespace Private
@@ -100,8 +100,8 @@ class FOnDemandContentInstaller
 			FOnDemandInstallCompleted					OnCompleted;
 			FOnDemandInstallProgressed					OnProgress;
 			FSharedInternalInstallRequest				Request;
-			TArray<FOnDemandChunkInfoList>				ResolvedChunks;
 			TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
+			FOnDemandResolvedChunkEntries				ResolvedChunks;
 			FOnDemandInstallProgress					Progress;
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
@@ -253,10 +253,11 @@ public:
 	void							EnqueueDefragRequest(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted);
 	void							EnqueueVerifyRequest(FOnDemandVerifyCacheCompleted&& OnCompleted);
 	void							EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
-	void							ScheduleReleaseContentRequestTask(UPTRINT HandleId);
+	void							ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void							CancelInstallRequest(FSharedInternalInstallRequest InstallRequest);
 	void							UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
+	void							GetCacheUsageByHandle(TArray<FOnDemandInstallHandleCacheUsage>& OutUsages);
 
 private:
 	bool							CanExecuteRequest(FRequest& Request) const;
@@ -270,7 +271,7 @@ private:
 	void							ExecutePurgeRequest(FRequest& Request);
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);
-	void							ExectuteFlushLastAccessRequest(FRequest& Request);
+	void							ExecuteFlushLastAccessRequest(FRequest& Request);
 	void							ProcessDownloadedChunk(
 										const FOnDemandChunkHash& Hash,
 										uint32 RequestId, 

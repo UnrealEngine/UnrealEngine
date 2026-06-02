@@ -5,8 +5,10 @@
 #include "Algo/BinarySearch.h"
 #include "Async/Async.h"
 #include "Async/Mutex.h"
+#include "Async/SharedMutex.h"
 #include "Containers/AnsiString.h"
 #include "Containers/BitArray.h"
+#include "Containers/SortedSet.h"
 #include "DiskCacheGovernor.h"
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoBuffer.h"
@@ -66,22 +68,45 @@ using FOnDemandTocStorage				= UE::IoStore::Serialization::FOnDemandTocStorage;
 using FOnDemandContainerTocHeaderView	= UE::IoStore::Serialization::V2::FOnDemandContainerTocHeaderView;
 using FOnDemandPartitionHash			= UE::IoStore::Serialization::V2::FOnDemandPartitionHash;
 using FOnDemandChunkHash				= UE::IoStore::Serialization::V2::FOnDemandChunkHash;
+using FSharedOnDemandContainer			= TSharedPtr<struct FOnDemandContainer>;
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkEntryReferences
 {
-	UPTRINT		ContentHandleId = 0;
-	TBitArray<>	Indices;
-};
+	inline void		Init(int32 NumChunks);
+	inline void		AddRef(int32 Index);
+	inline void		Release(int32 Index);
+	inline int32	GetRefCount(int32 Index) const;
 
-using FSharedOnDemandContainer = TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
+	mutable TArray<std::atomic_int32_t> RefCounts;
+};
 
 ///////////////////////////////////////////////////////////////////////////////
-struct FOnDemandContainerChunkEntryReferences
+void FOnDemandChunkEntryReferences::Init(int32 NumChunks)
 {
-	FSharedOnDemandContainer	Container;
-	TBitArray<>					Indices;
-};
+	RefCounts.SetNum(NumChunks);
+	for (std::atomic_int32_t& RefCont : RefCounts)
+	{
+		RefCont.store(0);
+	}
+}
+
+void FOnDemandChunkEntryReferences::AddRef(int32 Index)
+{
+	const int32 Prev = RefCounts[Index].fetch_add(1, std::memory_order_acq_rel);
+	check(Prev >= 0);
+}
+
+void FOnDemandChunkEntryReferences::Release(int32 Index)
+{
+	const int32 Prev = RefCounts[Index].fetch_sub(1, std::memory_order_acq_rel);
+	check(Prev > 0);
+}
+
+int32 FOnDemandChunkEntryReferences::GetRefCount(int32 Index) const
+{
+	return RefCounts[Index].load(std::memory_order_relaxed);
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandContainer
@@ -94,9 +119,12 @@ struct FOnDemandContainer
 	inline int32							GetNumChunks() const;
 	inline int32							FindChunkEntryIndex(const FIoChunkId& ChunkId) const;
 	inline const FOnDemandChunkEntry*		FindChunkEntry(const FIoChunkId& ChunkId, int32* OutIndex = nullptr) const;
-	inline FOnDemandChunkEntryReferences&	FindOrAddChunkEntryReferences(const FOnDemandInternalContentHandle& ContentHandle);
 	inline TBitArray<>						GetReferencedChunkEntries() const;
-	inline bool								IsReferenced(int32 ChunkEntryIndex) const;
+
+											// NOTE: Reference tracking are only setup for containers
+											// with EOnDemandContainerFlags::InstallOnDemand or when package streaming is enabled.
+	inline bool								IsReferenced(int32 ChunkEntryIndex) const; 
+	inline bool								IsReferenced() const;
 
 	inline FAnsiString						GetTestUrl();
 	bool									HasAnyFlags(EOnDemandContainerFlags Contains) const { return EnumHasAnyFlags(Flags, Contains); }
@@ -116,11 +144,10 @@ struct FOnDemandContainer
 	TConstArrayView<FIoBlockHash>			BlockHashes;
 	TConstArrayView<FOnDemandTagSet>		TagSets;
 	TConstArrayView<uint32>					TagSetIndices;
-	TArray<FOnDemandChunkEntryReferences>	ChunkEntryReferences;
+	FOnDemandChunkEntryReferences			ChunkReferences;
 	FIoRelativeUrl							RelativeUrl;
 	FName									CompressionFormat;
 	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
-	mutable UE::FMutex						ReferencesMutex;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
 };
 
@@ -162,33 +189,15 @@ const FOnDemandChunkEntry* FOnDemandContainer::FindChunkEntry(const FIoChunkId& 
 	return nullptr;
 }
 
-FOnDemandChunkEntryReferences& FOnDemandContainer::FindOrAddChunkEntryReferences(const FOnDemandInternalContentHandle& ContentHandle)
-{
-	const UPTRINT ContentHandleId = ContentHandle.HandleId(); 
-	check(ContentHandleId != 0);
-
-	for (FOnDemandChunkEntryReferences& Refs : ChunkEntryReferences)
-	{
-		if (Refs.ContentHandleId == ContentHandleId)
-		{
-			return Refs;
-		}
-	}
-
-	FOnDemandChunkEntryReferences& NewRef = ChunkEntryReferences.AddDefaulted_GetRef();
-	NewRef.ContentHandleId = ContentHandleId;
-	NewRef.Indices.SetNum(ChunkEntries.Num(), false);
-	return NewRef;
-}
-
 TBitArray<> FOnDemandContainer::GetReferencedChunkEntries() const
 {
+	const int32 Num = ChunkEntries.Num();
 	TBitArray<> Indices;
-	for (const FOnDemandChunkEntryReferences& Refs : ChunkEntryReferences)
+	Indices.SetNum(Num, false);
+
+	for (int32 Idx = 0; Idx < Num; ++Idx)
 	{
-		check(Refs.ContentHandleId != 0);
-		check(Refs.Indices.Num() == ChunkEntries.Num());
-		Indices.CombineWithBitwiseOR(Refs.Indices, EBitwiseOperatorFlags::MaxSize);
+		Indices[Idx] = ChunkReferences.GetRefCount(Idx) > 0;
 	}
 
 	return Indices;
@@ -196,9 +205,20 @@ TBitArray<> FOnDemandContainer::GetReferencedChunkEntries() const
 
 bool FOnDemandContainer::IsReferenced(int32 ChunkEntryIndex) const
 {
-	for (const FOnDemandChunkEntryReferences& Refs : ChunkEntryReferences)
+	return ChunkReferences.GetRefCount(ChunkEntryIndex) > 0;
+}
+
+bool FOnDemandContainer::IsReferenced() const
+{
+	// By default content tracking is only used for installed content
+	if (HasAnyFlags(EOnDemandContainerFlags::StreamOnDemand) && !IsPackageStreamingEnabled())
 	{
-		if (Refs.Indices[ChunkEntryIndex])
+		return false;
+	}
+
+	for (int32 Idx = 0, Num = ChunkEntries.Num(); Idx < Num; ++Idx)
+	{
+		if (ChunkReferences.GetRefCount(Idx) > 0)
 		{
 			return true;
 		}
@@ -380,73 +400,270 @@ const FIASHostGroup& FOnDemandChunkInfoListBase::HostGroup() const
 	return SharedContainer->HostGroup;
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// NOTE: Hash and equality only used the index part 
+struct FOnDemandChunkInfoIndex
+{
+	static constexpr uint32 MaxIndexBits = 30;
+	static constexpr uint32 InvalidIndex = (1u << MaxIndexBits) - 1; // reserved sentinel
+
+	FOnDemandChunkInfoIndex()
+		: Data(~uint32(0))
+	{ }
+
+	FOnDemandChunkInfoIndex(int32 ChunkEntryIndex, bool bInReferenced = false)
+	{
+		if (ChunkEntryIndex < 0)
+		{
+			Data = ~uint32(0);
+		}
+		else
+		{
+			check(uint32(ChunkEntryIndex) < InvalidIndex);
+			Index		= uint32(ChunkEntryIndex);
+			bReferenced = bInReferenced ? 1u : 0u;
+			_NotUsed	= 0;
+		}
+	}
+
+	int32	ChunkIndex() const			{ return int32(Index); }
+	bool	IsReferenced() const		{ return bReferenced != 0; }
+	void	SetReferenced(bool bValue)	{ bReferenced = bValue ? 1u : 0u; }
+	bool	IsValid() const				{ return Index != InvalidIndex; }
+
+	friend inline bool operator==(FOnDemandChunkInfoIndex LHS, FOnDemandChunkInfoIndex RHS)
+	{
+		return LHS.Index == RHS.Index;
+	}
+
+	friend inline bool operator!=(FOnDemandChunkInfoIndex LHS, FOnDemandChunkInfoIndex RHS)
+	{
+		return LHS.Index != RHS.Index;
+	}
+
+	friend inline bool operator<(FOnDemandChunkInfoIndex LHS, FOnDemandChunkInfoIndex RHS)
+	{
+		return LHS.Index < RHS.Index;
+	}
+
+	friend inline uint32 GetTypeHash(FOnDemandChunkInfoIndex Idx)
+	{
+		return GetTypeHash(Idx.Index);
+	}
+
+private:
+	union
+	{
+		struct
+		{
+			uint32 Index: 30;
+			uint32 bReferenced: 1;
+			uint32 _NotUsed: 1;
+		};
+		uint32 Data;
+	};
+};
+static_assert(sizeof(FOnDemandChunkInfoIndex) == sizeof(uint32));
+
+///////////////////////////////////////////////////////////////////////////////
 template<typename Allocator /*= FDefaultAllocator*/>
 struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
 {
+	using FStorage = TSortedSet<FOnDemandChunkInfoIndex>;
+
 	TOnDemandChunkInfoList() = default;
-	template<typename OtherAllocator>
-	TOnDemandChunkInfoList(const TOnDemandChunkInfoList<OtherAllocator>& Other)
-		: FOnDemandChunkInfoListBase(Other.SharedContainer)
-		, Indices(Other.Indices) 
-	{}
-	TOnDemandChunkInfoList(TOnDemandChunkInfoList&& Other)
-		: FOnDemandChunkInfoListBase(MoveTemp(Other.SharedContainer))
-		, Indices(MoveTemp(Other.Indices)) 
-	{}
 
 	explicit TOnDemandChunkInfoList(FSharedOnDemandContainer InContainer)
 		: FOnDemandChunkInfoListBase(MoveTemp(InContainer))
 	{}
 
-	template<typename OtherAllocator>
-	explicit TOnDemandChunkInfoList(FSharedOnDemandContainer InContainer, const TArray<int32, OtherAllocator>& InIndices)
-		: FOnDemandChunkInfoListBase(MoveTemp(InContainer))
-		, Indices(InIndices)
-	{}
+	int32 Num() const { return Indices.Num(); }
 
-	template<typename OtherAllocator>
-	explicit TOnDemandChunkInfoList(FSharedOnDemandContainer InContainer, TArray<int32, OtherAllocator>&& InIndices)
-		: FOnDemandChunkInfoListBase(MoveTemp(InContainer))
-		, Indices(MoveTemp(InIndices))
-	{}
+	void Add(int32 EntryIndex)
+	{
+		check(EntryIndex != INDEX_NONE);
+		Indices.FindOrAdd(FOnDemandChunkInfoIndex(EntryIndex));
+	}
 
-	inline uint64							TotalDiskSize() const
+	inline uint64 TotalDiskSize() const
 	{
 		uint64 OutDiskSize = 0;
-		for (int32 Idx : Indices)
+		for (FOnDemandChunkInfoIndex Idx : Indices)
 		{
-			OutDiskSize += DiskSize(Idx);
+			OutDiskSize += DiskSize(Idx.ChunkIndex());
 		}
 
 		return OutDiskSize;
 	}
 
-	inline static TOnDemandChunkInfoList	Find(FSharedOnDemandContainer Container, TConstArrayView<FIoChunkId> ChunkIds)
+	void AddRef(int32 ChunkEntryIndex)
 	{
-		check(Container.IsValid());
-		TArray<int32, Allocator> FoundIndices;
-		FoundIndices.Reserve(ChunkIds.Num());
-		for (const FIoChunkId& ChunkId : ChunkIds)
+		FOnDemandChunkInfoIndex* Found = Indices.Find(FOnDemandChunkInfoIndex(ChunkEntryIndex));
+		checkSlow(Found != nullptr);
+		if (Found->IsReferenced() == false)
 		{
-			if (const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId); EntryIndex != INDEX_NONE)
-			{
-				FoundIndices.Add(EntryIndex);
-			}
+			SharedContainer->ChunkReferences.AddRef(ChunkEntryIndex);
+			Found->SetReferenced(true);
 		}
-		FoundIndices.Sort();
-		return TOnDemandChunkInfoList(MoveTemp(Container), MoveTemp(FoundIndices));
 	}
 
-	TArray<int32, Allocator>				Indices;
+	void AddRef(FOnDemandChunkInfoIndex& Idx)
+	{
+		if (Idx.IsReferenced() == false)
+		{
+			SharedContainer->ChunkReferences.AddRef(Idx.ChunkIndex());
+			Idx.SetReferenced(true);
+		}
+	}
+
+	void AddRefs()
+	{
+		for (FOnDemandChunkInfoIndex& Idx : Indices)
+		{
+			if (Idx.IsReferenced() == false)
+			{
+				SharedContainer->ChunkReferences.AddRef(Idx.ChunkIndex());
+				Idx.SetReferenced(true);
+			}
+		}
+	}
+
+	void ReleaseRefs()
+	{
+		for (FOnDemandChunkInfoIndex& Idx : Indices)
+		{
+			if (Idx.IsReferenced())
+			{
+				SharedContainer->ChunkReferences.Release(Idx.ChunkIndex());
+				Idx.SetReferenced(false);
+			}
+		}
+	}
+
+	void AddRefsFrom(TOnDemandChunkInfoList&& Other)
+	{
+		// Append entries from the other list and update the container ref counts accordingly
+		// NOTE: There's room for optimization here
+		check(SharedContainer == Other.SharedContainer);
+
+		for (FOnDemandChunkInfoIndex& OtherIndex : Other.Indices)
+		{
+			AddRef(Indices.FindOrAdd(FOnDemandChunkInfoIndex(OtherIndex.ChunkIndex())));
+		}
+
+		Other.ReleaseRefs();
+	}
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return Indices.GetAllocatedSize();
+	}
+
+	void ReleaseRefsAndEmpty()
+	{
+		ReleaseRefs();
+		Indices.Empty();
+	}
+
+	template<typename Callable>
+	void ForEachChunkEntry(Callable&& Fn) const
+	{
+		for (const FOnDemandChunkInfoIndex& Idx : Indices)
+		{
+			const int32 EntryIndex = Idx.ChunkIndex();
+			Fn(SharedContainer->ChunkIds[EntryIndex], SharedContainer->ChunkEntries[EntryIndex]);
+		}
+	}
+
+	auto begin()		{ return Indices.begin(); }
+	auto end()			{ return Indices.end(); }
+	auto begin() const	{ return Indices.begin(); }
+	auto end() const	{ return Indices.end(); }
+
+private:
+	FStorage Indices;
 };
 
 using FOnDemandChunkInfoList = TOnDemandChunkInfoList<FDefaultAllocator>;
 
 ///////////////////////////////////////////////////////////////////////////////
+struct FOnDemandResolvedChunkEntries
+{
+	inline FOnDemandChunkInfoList&	AddContainer(FSharedOnDemandContainer Container);
+	inline void						AddRefsFrom(FOnDemandResolvedChunkEntries&& Other);
+	inline void						ReleaseRefsAndEmpty();
+	inline int32					ChunkCount() const;
+	inline SIZE_T					GetAllocatedSize() const;
+	
+	auto begin()					{ return Entries.begin(); }
+	auto end()						{ return Entries.end(); }
+	auto begin() const				{ return Entries.begin(); }
+	auto end() const				{ return Entries.end(); }
+
+	FOnDemandChunkInfoList&			operator[](int32 Idx)		{ return Entries[Idx]; }
+	const FOnDemandChunkInfoList&	operator[](int32 Idx) const { return Entries[Idx]; }
+
+	TArray<FOnDemandChunkInfoList> Entries;
+};
+
+///////////////////////////////////////////////////////////////////////////////
+FOnDemandChunkInfoList& FOnDemandResolvedChunkEntries::AddContainer(FSharedOnDemandContainer Container)
+{
+	for (FOnDemandChunkInfoList& Indices : Entries)
+	{
+		if (Indices.SharedContainer == Container)
+		{
+			return Indices;
+		}
+	}
+
+	return Entries.Emplace_GetRef(Container);
+}
+
+void FOnDemandResolvedChunkEntries::AddRefsFrom(FOnDemandResolvedChunkEntries&& Other)
+{
+	for (FOnDemandChunkInfoList& OtherEntries : Other.Entries)
+	{
+		FOnDemandChunkInfoList& NewOrExisting = AddContainer(OtherEntries.SharedContainer);
+		NewOrExisting.AddRefsFrom(MoveTemp(OtherEntries));
+	}
+}
+
+void FOnDemandResolvedChunkEntries::ReleaseRefsAndEmpty()
+{
+	for (FOnDemandChunkInfoList& List : Entries)
+	{
+		List.ReleaseRefsAndEmpty();
+	}	
+}
+
+int32 FOnDemandResolvedChunkEntries::ChunkCount() const
+{
+	int32 Total = 0;
+	for (const FOnDemandChunkInfoList& List : Entries)
+	{
+		Total += List.Num();
+	}
+	return Total;
+}
+
+SIZE_T FOnDemandResolvedChunkEntries::GetAllocatedSize() const
+{
+	SIZE_T Total = 0;
+	for (const FOnDemandChunkInfoList& List : Entries)
+	{
+		Total += List.GetAllocatedSize();
+	}
+	return Total;
+}
+
+using FSharedOnDemandResolvedChunkEntries = TSharedPtr<FOnDemandResolvedChunkEntries, ESPMode::ThreadSafe>;
+
+///////////////////////////////////////////////////////////////////////////////
 /** Flush last access args. */
 struct FOnDemandFlushLastAccessArgs
 {
-	TArray<TPair<FSharedOnDemandContainer, TBitArray<>>> RemovedChunkEntryReferences;
+	FSharedOnDemandResolvedChunkEntries ResolvedChunks;
 	bool bForceLastAccessDirty = true;
 };
 
@@ -491,10 +708,8 @@ public:
 	/** Used to access a number of FIoChunkId that exist in the system when running tests and is not intended for production use */
 	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
 #endif //!UE_BUILD_SHIPPING
+	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
 	virtual bool						GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines) const override;
-	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore = false);
-	TBitArray<>							GetReferencedContent(const FSharedOnDemandContainer& Container);
-	void								GetReferencedContentByHandle(TMap<FOnDemandWeakContentHandle, TArray<FOnDemandContainerChunkEntryReferences>>& OutReferencesByHandle) const;
 
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;
@@ -526,7 +741,7 @@ public:
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 
 	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt.Get(); }
-	TArray<FSharedOnDemandContainer>	GetContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;
+	TArray<FSharedOnDemandContainer>	GetMountedContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;
 	void								FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
 
 private:
@@ -570,7 +785,7 @@ private:
 	FDelegateHandle							OnMountPakHandle;
 	FDelegateHandle							OnServerPostForkHandle;
 	TArray<FSharedOnDemandContainer>		Containers;
-	mutable UE::FMutex						ContainerMutex;
+	mutable UE::FSharedMutex				ContainerMutex;
 
 	TArray<FSharedMountRequest>				MountRequests;
 	UE::FMutex								RequestMutex;

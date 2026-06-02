@@ -13,13 +13,6 @@ using FSharedContainerHeader = TSharedPtr<FIoContainerHeader>;
 namespace UE::IoStore
 {
 
-enum class EOnDemandPackageStoreUpdateMode : uint8
-{
-	None,
-	Full,
-	ReferencedPackages,
-};
-
 class IOnDemandPackageStoreBackend
 	: public IPackageStoreBackend
 {
@@ -27,7 +20,7 @@ public:
 	virtual ~IOnDemandPackageStoreBackend() = default;
 
 	virtual EPackageStoreEntryStatus GetPackageStoreEntryInternal(FPackageId PackageId, FPackageStoreEntry& Out) = 0;
-	virtual void NeedsUpdate(EOnDemandPackageStoreUpdateMode Mode = EOnDemandPackageStoreUpdateMode::Full) = 0;
+	virtual void NeedsUpdate() = 0;
 };
 
 TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);

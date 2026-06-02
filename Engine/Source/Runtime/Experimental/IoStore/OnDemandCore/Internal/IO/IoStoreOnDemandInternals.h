@@ -15,6 +15,8 @@
 namespace UE::IoStore
 {
 
+using FSharedOnDemandResolvedChunkEntries = TSharedPtr<struct FOnDemandResolvedChunkEntries>;
+
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandWeakContentHandle
 {
@@ -65,7 +67,10 @@ public:
 
 private:
 	friend class FOnDemandContentInstaller;
-	FWeakOnDemandIoStore	IoStore; // This needs additional syncronization if its read outside the destructor
+	friend class FOnDemandContentTracker;
+
+	FWeakOnDemandIoStore				IoStore; // This needs additional syncronization if its read outside the destructor
+	FSharedOnDemandResolvedChunkEntries	ResolvedChunkEntries;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

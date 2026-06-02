@@ -2706,8 +2706,10 @@ public:
 
 	// IOnDemandInstallCache
 	virtual TUniquePtr<FInstallCacheHandle>		BeginInstall() override;
-	virtual void								PinCachedChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound) override;
-	virtual void								PinChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32)> OnChunkFound) override;
+	virtual void								PinCachedChunks(
+													FInstallCacheHandle& Handle,
+													FOnDemandChunkInfoList& Chunks,
+													TFunctionRef<void(int32, bool)> OnChunkFound) override;
 	virtual FResult								PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& ChunkHash) override;
 	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EIoChunkType ChunkType) override;
 	virtual FInstallCachePurgeHandle			BeginPurge(EIoChunkType ChunkType) override;
@@ -3614,7 +3616,10 @@ TUniquePtr<FInstallCacheHandle> FOnDemandInstallCache::BeginInstall()
 	return MakeUnique<FInstallCacheHandleImpl>();
 }
 
-void FOnDemandInstallCache::PinCachedChunks(FInstallCacheHandle& InHandle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32, bool)> OnChunkFound)
+void FOnDemandInstallCache::PinCachedChunks(
+	FInstallCacheHandle& InHandle,
+	FOnDemandChunkInfoList& Chunks,
+	TFunctionRef<void(int32, bool)> OnChunkFound)
 {
 	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
 
@@ -3623,12 +3628,11 @@ void FOnDemandInstallCache::PinCachedChunks(FInstallCacheHandle& InHandle, const
 		Handle->EagerDefragCandidateChunks[CasType].Reset();
 	}
 
-	TArray<int32, TInlineAllocator<64>> CachedEntryIndices;
-
 	TStaticArray<int32, EOnDemandInstallCasType::Count> DefragContainerChunksIndex(EInPlace::InPlace, INDEX_NONE);
 
-	for (int32 EntryIndex : Chunks.Indices)
+	for (FOnDemandChunkInfoIndex& Idx : Chunks)
 	{
+		const int32 EntryIndex = Idx.ChunkIndex();
 		const FOnDemandChunkHash& Hash = Chunks.Hash(EntryIndex);
 
 		const FCacheState* FoundCacheState = nullptr;
@@ -3657,7 +3661,7 @@ void FOnDemandInstallCache::PinCachedChunks(FInstallCacheHandle& InHandle, const
 					{
 						DefragContainerIndex = Handle->EagerDefragCandidateChunks[CasType].Emplace(Chunks.SharedContainer);
 					}
-					Handle->EagerDefragCandidateChunks[CasType][DefragContainerIndex].Indices.Add(EntryIndex);
+					Handle->EagerDefragCandidateChunks[CasType][DefragContainerIndex].Add(EntryIndex);
 				}
 				
 				break;
@@ -3668,39 +3672,11 @@ void FOnDemandInstallCache::PinCachedChunks(FInstallCacheHandle& InHandle, const
 		{
 			const EOnDemandInstallCasType CasType = FoundCacheState->Cas.GetType();
 			Handle->bUsed[CasType] = true;
-			CachedEntryIndices.Add(EntryIndex);
+			Chunks.AddRef(Idx);
 		}
 
 		const bool bCached = !!FoundCacheState;
 		OnChunkFound(EntryIndex, bCached);
-	}
-
-	if (CachedEntryIndices.IsEmpty() == false)
-	{
-		TUniqueLock Lock(Chunks.SharedContainer->ReferencesMutex);
-
-		FOnDemandChunkEntryReferences& References = Chunks.SharedContainer->FindOrAddChunkEntryReferences(ContentHandle);
-		for (int32 EntryIndex : CachedEntryIndices)
-		{
-			References.Indices[EntryIndex] = true;
-		}
-	}
-}
-
-void FOnDemandInstallCache::PinChunks(FInstallCacheHandle& Handle, const FOnDemandInternalContentHandle& ContentHandle, const FOnDemandChunkInfoList& Chunks, TFunctionRef<void(int32)> OnChunkFound)
-{
-	const FSharedOnDemandContainer& Container = Chunks.SharedContainer;
-
-	for (int32 EntryIndex : Chunks.Indices)
-	{
-		OnChunkFound(EntryIndex);
-	}
-
-	TUniqueLock Lock(Container->ReferencesMutex);
-	FOnDemandChunkEntryReferences& References = Container->FindOrAddChunkEntryReferences(ContentHandle);
-	for (int32 EntryIndex : Chunks.Indices)
-	{
-		References.Indices[EntryIndex] = true;
 	}
 }
 
@@ -4105,8 +4081,9 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 
 		for (const FEagerDefragChunkList& ChunkInfoList : ChunkHahses)
 		{
-			for (const int32 i : ChunkInfoList.Indices)
+			for (FOnDemandChunkInfoIndex Idx : ChunkInfoList)
 			{
+				const int32 i = Idx.ChunkIndex();
 				const FOnDemandChunkHash& Hash = ChunkInfoList.Hash(i);
 				FCasLocation CasLoc = CacheState->Cas.FindChunk(Hash, &UE::DeferLock);
 				if (ensure(CasLoc.IsValid()) && IsInOldBlock(CasLoc))
@@ -4312,7 +4289,7 @@ FResult FOnDemandInstallCache::Verify()
 	uint64		TotalVerifiedBytes = 0;
 	uint32		TotalChunkCount = 0;
 
-	TArray<FSharedOnDemandContainer>	Containers = IoStore.GetContainers(EOnDemandContainerFlags::InstallOnDemand);
+	TArray<FSharedOnDemandContainer>	Containers = IoStore.GetMountedContainers(EOnDemandContainerFlags::InstallOnDemand);
 	TArray<FChunkLookup>				ChunkLookups;
 
 	ChunkLookups.Reserve(Containers.Num());

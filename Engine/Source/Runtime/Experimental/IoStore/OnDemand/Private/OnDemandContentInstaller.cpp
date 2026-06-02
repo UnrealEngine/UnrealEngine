@@ -5,6 +5,8 @@
 #include "Algo/Accumulate.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/RingBuffer.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
@@ -25,15 +27,21 @@
 #include "OnDemandIoStore.h"
 #include "OnDemandMisc.h"
 #include "OnDemandPackageStoreBackend.h"
+#include "ProfilingDebugging/CountersTrace.h"
 #include "Serialization/PackageStoreInternal.h"
 #include "Statistics.h"
 #include <atomic>
+
+#ifndef UE_ONDEMAND_CONTENT_TRACKING_ENABLED
+#define UE_ONDEMAND_CONTENT_TRACKING_ENABLED !UE_BUILD_SHIPPING
+#endif
 
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsIssued, TEXT("OnDemandContentInstaller/HttpRequestsIssued"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsTryCanceled, TEXT("OnDemandContentInstaller/HttpRequestsTryCanceled"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsSuccess, TEXT("OnDemandContentInstaller/HttpRequestsSuccess"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsFail, TEXT("OnDemandContentInstaller/HttpRequestsFail"));
 TRACE_DECLARE_INT_COUNTER(OnDemandContentInstaller_HttpRequestsActuallyCanceled, TEXT("OnDemandContentInstaller/HttpRequestsActuallyCanceled"));
+TRACE_DECLARE_ATOMIC_INT_COUNTER(OnDemandContentHandleBytes, TEXT("Iax/Installer/ContentHandleBytes"));
 
 namespace UE::IoStore
 {
@@ -83,13 +91,6 @@ namespace UE::IoStore
 			TEXT("Enable canceling HTTP requests when an install request is canceled")
 			);
 
-		static bool bReleaseContentAsync = true;
-		static FAutoConsoleVariableRef CVar_ReleaseContentAsync(
-			TEXT("iostore.ReleaseContentAsync"),
-			bReleaseContentAsync,
-			TEXT("When enabled, releasing content handles is scheduled asynchronously on the installer pipe instead of running inline on the calling thread.")
-			);
-
 		static bool bPinDownloadedChunksImmediately = true;
 		static FAutoConsoleVariableRef CVar_PinDownloadedChunksImmediately(
 			TEXT("iostore.PinDownloadedChunksImmediately"),
@@ -97,6 +98,12 @@ namespace UE::IoStore
 			TEXT("When enabled, chunks are pinned as soon as they are downloaded instead of waiting until the request is complete.")
 			);
 
+		static bool bContentTrackerEnabled = true;
+		static FAutoConsoleVariableRef CVar_ContentTrackerEnabled(
+			TEXT("iostore.ContentTrackerEnabled"),
+			bContentTrackerEnabled,
+			TEXT("When enabled, referenced bytes for each active content handle is tracked.")
+			);
 	}
 
 namespace Private
@@ -157,9 +164,9 @@ void VisitPackageDependencies(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::TVisitPackageDependencies);
 
 	TRingBuffer<FPackageId> Queue;
-	TSet<FPackageId>		Visitied;
+	TSet<FPackageId>		Visited;
 
-	Visitied.Reserve(PackageIds.Num());
+	Visited.Reserve(PackageIds.Num());
 	Queue.Reserve(PackageIds.Num());
 	for (const FPackageId& PackageId : PackageIds)
 	{
@@ -186,7 +193,7 @@ void VisitPackageDependencies(
 		}
 
 		bool bIsAlreadyInSet = false;
-		Visitied.Add(PackageId, &bIsAlreadyInSet);
+		Visited.Add(PackageId, &bIsAlreadyInSet);
 		if (bIsAlreadyInSet)
 		{
 			continue;
@@ -211,7 +218,7 @@ void VisitPackageDependencies(
 		{
 			for (const FPackageId& ImportedPackageId : PackageStoreEntry.ImportedPackageIds)
 			{
-				if (!Visitied.Contains(ImportedPackageId))
+				if (!Visited.Contains(ImportedPackageId))
 				{
 					Queue.Add(ImportedPackageId);
 				}
@@ -229,7 +236,7 @@ void VisitPackageDependencies(
 						continue;
 					}
 
-					if (!Visitied.Contains(SoftRef))
+					if (!Visited.Contains(SoftRef))
 					{
 						Queue.Add(SoftRef);
 					}
@@ -259,14 +266,14 @@ void ResolveChunksToInstall(
 	const TArray<FPackageId>& ExcludedPackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
-	TArray<FOnDemandChunkInfoList>& OutResolvedContainerChunks,
+	FOnDemandResolvedChunkEntries& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ResolveChunksToInstall);
 
 	for (const FSharedOnDemandContainer& Container : Containers)
 	{
-		FOnDemandChunkInfoList& ResolvedChunks = OutResolvedContainerChunks.Emplace_GetRef(Container);
+		OutResolvedContainerChunks.AddContainer(Container);
 	}
 
 	auto FilterSoftRefs = [&ExcludedPackageIds](FPackageId SoftRef)
@@ -335,7 +342,7 @@ void ResolveChunksToInstall(
 		if (FOnDemandChunkInfoList* ResolvedChunks = FindChunkEntry(ChunkId, EntryIndex))
 		{
 			check(EntryIndex != INDEX_NONE);
-			ResolvedChunks->Indices.Emplace(EntryIndex);
+			ResolvedChunks->Add(EntryIndex);
 		}
 		else
 		{
@@ -348,7 +355,7 @@ void ResolveChunksToInstall(
 	{
 		const FIoChunkId PackageChunkId				= CreatePackageDataChunkId(PackageId);
 		int32 EntryIndex							= INDEX_NONE;
-		FOnDemandChunkInfoList* ResolvedChunks	= FindChunkEntry(PackageChunkId, EntryIndex);
+		FOnDemandChunkInfoList* ResolvedChunks		= FindChunkEntry(PackageChunkId, EntryIndex);
 
 		if (ResolvedChunks == nullptr)
 		{
@@ -357,7 +364,7 @@ void ResolveChunksToInstall(
 		}
 
 		check(EntryIndex != INDEX_NONE);
-		ResolvedChunks->Indices.Emplace(EntryIndex);
+		ResolvedChunks->Add(EntryIndex);
 
 		static constexpr const EIoChunkType RequiredChunkTypes[] =
 		{
@@ -383,18 +390,115 @@ void ResolveChunksToInstall(
 			if (ResolvedChunks = FindChunkEntry(ChunkId, EntryIndex); ResolvedChunks != nullptr)
 			{
 				check(EntryIndex != INDEX_NONE);
-				ResolvedChunks->Indices.Emplace(EntryIndex);
+				ResolvedChunks->Add(EntryIndex);
 			}
 		}
-	}
-
-	for (FOnDemandChunkInfoList& ResolvedChunks : OutResolvedContainerChunks)
-	{
-		ResolvedChunks.Indices.Sort();
 	}
 }
 
 } // namespace Private
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_ONDEMAND_CONTENT_TRACKING_ENABLED
+class FOnDemandContentTracker
+{
+public:
+	bool IsEnabled() const;
+	void Track(const FOnDemandInternalContentHandle& Handle);
+	void Untrack(const FOnDemandInternalContentHandle& Handle);
+	void GetCacheUsageByHandle(TArray<FOnDemandInstallHandleCacheUsage>& OutUsages);
+
+	static FOnDemandContentTracker& Get()
+	{
+		static FOnDemandContentTracker Inst;
+		return Inst;
+	}
+
+private:
+	struct FEntry
+	{
+		FSharedString	HandleName;
+		uint64			ReferencedBytes = 0;
+	};
+
+	TMap<UPTRINT, FEntry>	TrackedHandles;
+	FSharedMutex			Mutex;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+bool FOnDemandContentTracker::IsEnabled() const
+{
+	return CVars::bContentTrackerEnabled;
+}
+
+void FOnDemandContentTracker::Track(const FOnDemandInternalContentHandle& Handle)
+{
+	if (IsEnabled() == false)
+	{
+		return;
+	}
+
+	uint64 ReferencedBytes = 0;
+
+	FSharedOnDemandResolvedChunkEntries ResolvedChunks = Handle.ResolvedChunkEntries;
+	if (ResolvedChunks.IsValid())
+	{
+		for (const FOnDemandChunkInfoList& Indices : *ResolvedChunks)
+		{
+			ReferencedBytes += Indices.TotalDiskSize();
+		}
+	}
+
+	{
+		TUniqueLock Lock(Mutex);
+
+		FEntry& Entry			= TrackedHandles.FindOrAdd(Handle.HandleId());
+		Entry.HandleName		= Handle.DebugName;
+		Entry.ReferencedBytes	= ReferencedBytes;
+	}
+}
+
+void FOnDemandContentTracker::Untrack(const FOnDemandInternalContentHandle& Handle)
+{
+	if (IsEnabled() == false)
+	{
+		return;
+	}
+
+	TUniqueLock Lock(Mutex);
+	TrackedHandles.Remove(Handle.HandleId());
+}
+
+void FOnDemandContentTracker::GetCacheUsageByHandle(TArray<FOnDemandInstallHandleCacheUsage>& OutUsages)
+{
+	if (IsEnabled() == false)
+	{
+		return;
+	}
+
+	TSharedLock Lock(Mutex);
+	for (const TPair<UPTRINT, FEntry>& Kv : TrackedHandles)
+	{
+		OutUsages.Add(FOnDemandInstallHandleCacheUsage
+		{
+			.HandleId			= Kv.Key,
+			.DebugName			= Kv.Value.HandleName,
+			.ReferencedBytes	= Kv.Value.ReferencedBytes
+		});
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+#define UE_ONDEMAND_TRACK_CONTENT(ContentHandle) \
+	FOnDemandContentTracker::Get().Track(ContentHandle)
+#define UE_ONDEMAND_UNTRACK_CONTENT(ContentHandle) \
+	FOnDemandContentTracker::Get().Untrack(ContentHandle)
+#else
+
+////////////////////////////////////////////////////////////////////////////////
+#define UE_ONDEMAND_TRACK_CONTENT(...)
+#define UE_ONDEMAND_UNTRACK_CONTENT(...)
+#endif // UE_ONDEMAND_CONTENT_TRACKING_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FOnDemandContentInstaller::FRequest::NextSeqNo = 0;
@@ -505,75 +609,37 @@ void FOnDemandContentInstaller::EnqueueFlushLastAccessRequest(FOnDemandFlushLast
 	TryExecuteNextRequest();
 }
 
-void FOnDemandContentInstaller::ScheduleReleaseContentRequestTask(UPTRINT HandleId)
+void FOnDemandContentInstaller::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
 {
-	auto Task = [this, HandleId]
+	UE_ONDEMAND_UNTRACK_CONTENT(ContentHandle);
+
+	if (ContentHandle.ResolvedChunkEntries.IsValid() == false)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ReleaseContentTask);
+		return;
+	}
 
-		FOnDemandFlushLastAccessArgs FlushLastAccessArgs;
-		FlushLastAccessArgs.bForceLastAccessDirty = false;
-
+	InstallerPipe.Launch(
+		TEXT("OnDemandIoStore::CompleteReleaseContentRequest"),
+		[this, ResolvedChunks = MoveTemp(ContentHandle.ResolvedChunkEntries)]() mutable
 		{
-			UE::TUniqueLock Lock(IoStore.ContainerMutex);
-
-			for (FSharedOnDemandContainer& Container : IoStore.Containers)
+			int32 Total = 0;
+			for (FOnDemandChunkInfoList& Entries : *ResolvedChunks)
 			{
-				if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
-				{
-					continue;
-				}
-
-				TUniqueLock RefsLock(Container->ReferencesMutex);
-
-				const int32 RemoveIndex = Container->ChunkEntryReferences.IndexOfByPredicate(
-					[HandleId](const FOnDemandChunkEntryReferences& Refs)
-					{
-						return Refs.ContentHandleId == HandleId;
-					}
-				);
-
-				if (RemoveIndex == INDEX_NONE)
-				{
-					continue;
-				}
-
-				// Note: A referencer is only added to the first container found that has a chunk, and the
-				// referencer is not added the same container more than once. So once the referencer is removed,
-				// we only need to inspect the current container for unreffed chunks.
-
-				FlushLastAccessArgs.RemovedChunkEntryReferences.Add(MakeTuple(
-					Container,
-					MoveTemp(Container->ChunkEntryReferences[RemoveIndex].Indices)
-				));
-				Container->ChunkEntryReferences.RemoveAtSwap(RemoveIndex);
+				Entries.ReleaseRefs();
+				Total += Entries.Num();
 			}
-		}
+			TRACE_COUNTER_SUBTRACT(OnDemandContentHandleBytes, ResolvedChunks->GetAllocatedSize());
 
-		// Package store needs to be aware of install state
-		if (ensureMsgf(IoStore.PackageStoreBackend, TEXT("PackageStoreBackend is null, is this a prefork server?")))
-		{
-			IoStore.PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
-		}
-
-		if (FlushLastAccessArgs.RemovedChunkEntryReferences.IsEmpty() == false)
-		{
-			LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-			EnqueueFlushLastAccessRequest(MoveTemp(FlushLastAccessArgs), nullptr);
-		}
-	};
-
-	if (CVars::bReleaseContentAsync)
-	{
-		InstallerPipe.Launch(
-			TEXT("OnDemandIoStore::CompleteReleaseContentRequest"),
-			MoveTemp(Task),
-			UE::Tasks::ETaskPriority::BackgroundLow);
-	}
-	else
-	{
-		Task();
-	}
+			if (Total > 0)
+			{
+				EnqueueFlushLastAccessRequest(FOnDemandFlushLastAccessArgs
+				{
+					.ResolvedChunks			= MoveTemp(ResolvedChunks),
+					.bForceLastAccessDirty	= false
+				}, nullptr);
+			}
+		},
+		UE::Tasks::ETaskPriority::BackgroundLow);
 }
 
 void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallRequest InstallRequest)
@@ -725,6 +791,13 @@ void FOnDemandContentInstaller::ReportAnalytics(TArray<FAnalyticsEventAttribute>
 	FOnDemandContentInstallerStats::ReportAnalytics(OutAnalyticsArray);
 }
 
+void FOnDemandContentInstaller::GetCacheUsageByHandle(TArray<FOnDemandInstallHandleCacheUsage>& OutUsages)
+{
+#if UE_ONDEMAND_CONTENT_TRACKING_ENABLED
+	FOnDemandContentTracker::Get().GetCacheUsageByHandle(OutUsages);
+#endif
+}
+
 bool FOnDemandContentInstaller::CanExecuteRequest(FRequest& Request) const
 {
 	// Allow multiple install requests XOR any other request
@@ -813,7 +886,7 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 
 		void operator()(FRequest::FFlushLastAccess&)
 		{
-			Installer.ExectuteFlushLastAccessRequest(Request);
+			Installer.ExecuteFlushLastAccessRequest(Request);
 		}
 
 		FOnDemandContentInstaller&	Installer;
@@ -832,7 +905,7 @@ void FOnDemandContentInstaller::PinCachedChunks(
 
 	for (int32 ContainerIndex = 0; FOnDemandChunkInfoList& ResolvedChunks : InstallRequest.ResolvedChunks)
 	{
-		IoStore.InstallCache->PinCachedChunks(*InstallRequest.CacheHandle, *ContentHandle, ResolvedChunks,
+		IoStore.InstallCache->PinCachedChunks(*InstallRequest.CacheHandle, ResolvedChunks,
 			[OnChunkFound, ContainerIndex](int32 EntryIndex, bool bCached)
 			{
 				OnChunkFound(ContainerIndex, EntryIndex, bCached);
@@ -990,8 +1063,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			Request.Result = MakeError(UE::IoStore::OnDemand::ChunkMissingError(
 				UE::IoStore::OnDemand::FChunkMissingError
 				{
-					.MissingChunkIds = MoveTemp(MissingChunkIds),
-					.DiscoveredChunksCount = InstallRequest.ResolvedChunks.Num()
+					.MissingChunkIds		= MoveTemp(MissingChunkIds),
+					.DiscoveredChunksCount	= InstallRequest.ResolvedChunks.ChunkCount()
 				}));
 			return CompleteInstallRequest(Request);
 		}
@@ -1257,14 +1330,14 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 	CompleteVerifyRequest(Request); 
 }
 
-void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request)
+void FOnDemandContentInstaller::ExecuteFlushLastAccessRequest(FRequest& Request)
 {
 	check(Request.IsFlushLastAccess());
 	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ExectuteFlushLastAccessRequest);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ExecuteFlushLastAccessRequest);
 
-	const FRequest::FFlushLastAccess& FlushLastAccessReqest = Request.AsFlushLastAccess();
+	FRequest::FFlushLastAccess& FlushLastAccessReqest = Request.AsFlushLastAccess();
 
 	UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Executing flush last access request");
 
@@ -1275,19 +1348,16 @@ void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request
 	}
 
 	TArray<FOnDemandChunkHash> TouchedChunks;
-	for (const TPair<FSharedOnDemandContainer, TBitArray<>>& Pair : FlushLastAccessReqest.Args.RemovedChunkEntryReferences)
+	if (FlushLastAccessReqest.Args.ResolvedChunks.IsValid())
 	{
-		const FSharedOnDemandContainer& Container = Pair.Key;
-		const TBitArray<>& RemovedRefs = Pair.Value;
-		check(RemovedRefs.Num() == Container->ChunkEntries.Num());
-
-		for (TBitArray<>::FConstIterator It(RemovedRefs); It; ++It)
+		for (const FOnDemandChunkInfoList& Indices : *FlushLastAccessReqest.Args.ResolvedChunks)
 		{
-			if (It.GetValue())
+			Indices.ForEachChunkEntry([&TouchedChunks](const FIoChunkId& ChunkId, const FOnDemandChunkEntry& Entry)
 			{
-				TouchedChunks.Add(Container->ChunkEntries[It.GetIndex()].Hash);
-			}
+				TouchedChunks.Add(Entry.Hash);
+			});
 		}
+		FlushLastAccessReqest.Args.ResolvedChunks.Reset();
 	}
 
 	TStaticArray<bool, EOnDemandInstallCasType::Count> bLastAccessDirty(EInPlace::InPlace, false);
@@ -1501,16 +1571,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 		}
 		else if (CVars::bPinDownloadedChunksImmediately)
 		{
-			// TODO: refactor chunk pinning so we don't need to this here
-			FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
-			FOnDemandChunkInfoList& ChunkInfoList = InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex];
-
-			{
-				TUniqueLock Lock(ChunkInfoList.SharedContainer->ReferencesMutex);
-				const FSharedOnDemandContainer& C = ChunkInfoList.SharedContainer;
-				FOnDemandChunkEntryReferences& References = C->FindOrAddChunkEntryReferences(*ContentHandle.Handle);
-				References.Indices[HttpRequest.EntryIndex] = true;
-			}
+			Container.AddRef(HttpRequest.EntryIndex);
 		}
 	}
 
@@ -1675,43 +1736,53 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		Request.Result = IoStore.InstallCache->ConditionallyFlushInstall(*InstallRequest.CacheHandle);
 	}
 
+	const uint64 ResolvedChunkCount = InstallRequest.ResolvedChunks.ChunkCount();
+
 #if !UE_BUILD_SHIPPING
-	TArray<FString> DebugInfo;
+	TStringBuilder<512> DebugInfo;
 #endif
 
-	const uint64 ResolvedChunkCount = Algo::TransformAccumulate(
-		InstallRequest.ResolvedChunks,
-		[](const FOnDemandChunkInfoList& ContainerChunks)
-		{
-			return ContainerChunks.Indices.Num();
-		},
-		uint64(0)
-	);
-
-	// Mark all resolved chunk(s) as referenced by the content handle and notify the package store to update
-	if (Request.IsOk() && ResolvedChunkCount > 0)
+	// NOTE: When an install request is completed we either merge all downloaded and pinned
+	// chunk entries to the content handle or we release them. We can save a few cycles
+	// when updating the ref counts but for simplicity:
+	// 1) Mark all downloaded chunks as referenced which increments the chunk entry ref count.
+	// 2) Append the resolved chunk entries from the install request to the content handles
+	// list of resolved chunks.
+	if (Request.IsOk())
 	{
-		FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
-
-		for (const FOnDemandChunkInfoList& ResolvedChunks : InstallRequest.ResolvedChunks)
+		for (FOnDemandChunkInfoList& Indices : InstallRequest.ResolvedChunks)
 		{
+			Indices.AddRefs();
 #if !UE_BUILD_SHIPPING
-			const FSharedOnDemandContainer& Container = ResolvedChunks.SharedContainer;
-			IoStore.InstallCache->PinChunks(*InstallRequest.CacheHandle, *ContentHandle.Handle, ResolvedChunks,
-				[&DebugInfo, &Container](int32 EntryIndex)
+			Indices.ForEachChunkEntry([&DebugInfo](const FIoChunkId& ChunkId, const FOnDemandChunkEntry& Entry)
+			{
+				if (DebugInfo.Len() > 0)
 				{
-					if (UE_LOG_ACTIVE(LogIoStoreOnDemand, Verbose))
-					{
-						DebugInfo.Add(FString::Printf(TEXT("ID:%s, Size:%d"), *LexToString(Container->ChunkEntries[EntryIndex].Hash), Container->ChunkEntries[EntryIndex].GetDiskSize()));
-					}
+					DebugInfo << TEXT(", ");
 				}
-			);
-#else
-			IoStore.InstallCache->PinChunks(*InstallRequest.CacheHandle, *ContentHandle.Handle, ResolvedChunks, [](int32){});
+				DebugInfo << TEXT("ChunkId='") << LexToString(ChunkId) << TEXT("', Size=") << Entry.GetDiskSize();
+			});
 #endif
 		}
 
-		IoStore.PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
+		{
+			LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/ContentHandles"));
+			FSharedOnDemandResolvedChunkEntries& HandleResolvedChunks = InstallRequest.Args.ContentHandle.Handle->ResolvedChunkEntries;
+			if (HandleResolvedChunks.IsValid() == false)
+			{
+				HandleResolvedChunks = MakeShared<FOnDemandResolvedChunkEntries>();
+			}
+
+			const SIZE_T PrevHandleSize = HandleResolvedChunks->GetAllocatedSize();
+			HandleResolvedChunks->AddRefsFrom(MoveTemp(InstallRequest.ResolvedChunks));
+			TRACE_COUNTER_ADD(OnDemandContentHandleBytes, HandleResolvedChunks->GetAllocatedSize() - PrevHandleSize);
+			UE_ONDEMAND_TRACK_CONTENT(*InstallRequest.Args.ContentHandle.Handle);
+		}
+	}
+	else
+	{
+		// When the install request fails we release any refs the install acquired and discard the resolved list
+		InstallRequest.ResolvedChunks.ReleaseRefsAndEmpty();
 	}
 
 	const bool bCancelled			= Request.IsCancelled();
@@ -1722,8 +1793,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		: 1.0;
 
 #if !UE_BUILD_SHIPPING
-	FString DebugInfoString = FString::Join(DebugInfo, TEXT(","));
-	UE_LOGF(LogIoStoreOnDemand, Verbose, "ContentHandle=(%ls), ResolvedChunks(%ls)", *LexToString(InstallRequest.Args.ContentHandle), *DebugInfoString);
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "ContentHandle=(%ls), ResolvedChunks(%ls)", *LexToString(InstallRequest.Args.ContentHandle), DebugInfo.ToString());
 #endif
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Install request completed, Result='%ls', SeqNo=%u, Priority=%d, ContentHandle=(%ls), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d%%, Duration=%dms",
 		*Request.GetErrorString(), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), double(InstallRequest.Progress.TotalContentSize) / 1024.0 / 1024.0,

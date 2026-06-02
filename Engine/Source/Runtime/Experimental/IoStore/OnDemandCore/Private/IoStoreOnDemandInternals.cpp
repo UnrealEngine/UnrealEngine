@@ -45,13 +45,14 @@ FOnDemandInternalContentHandle::FOnDemandInternalContentHandle()
 FOnDemandInternalContentHandle::FOnDemandInternalContentHandle(FSharedString InDebugName)
 	: DebugName(MoveTemp(InDebugName))
 {
+	TRACE_COUNTER_INCREMENT(GIoStoreContentHandleCount);
 }
 
 FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 {
+	TRACE_COUNTER_DECREMENT(GIoStoreContentHandleCount);
 	if (TSharedPtr<IOnDemandIoStore, ESPMode::ThreadSafe> Pinned = IoStore.Pin(); Pinned.IsValid())
 	{
-		TRACE_COUNTER_DECREMENT(GIoStoreContentHandleCount);
 		Pinned->ReleaseContent(*this);
 	}
 }
@@ -59,7 +60,6 @@ FOnDemandInternalContentHandle::~FOnDemandInternalContentHandle()
 ///////////////////////////////////////////////////////////////////////////////
 FOnDemandContentHandle FOnDemandContentHandle::Create()
 {
-	TRACE_COUNTER_INCREMENT(GIoStoreContentHandleCount);
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>();
 	return NewHandle;
@@ -67,7 +67,6 @@ FOnDemandContentHandle FOnDemandContentHandle::Create()
 
 FOnDemandContentHandle FOnDemandContentHandle::Create(FSharedString DebugName)
 {
-	TRACE_COUNTER_INCREMENT(GIoStoreContentHandleCount);
 	FOnDemandContentHandle NewHandle;
 	NewHandle.Handle = MakeShared<FOnDemandInternalContentHandle, ESPMode::ThreadSafe>(DebugName);
 	return NewHandle;
