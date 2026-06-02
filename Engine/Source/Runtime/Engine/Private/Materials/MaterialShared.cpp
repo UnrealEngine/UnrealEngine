@@ -4709,7 +4709,7 @@ uint64 FMaterial::GetReferencedTexturesHash() const
 
 		if (ReferencedTextures[TextureIndex])
 		{
-			TextureName = ReferencedTextures[TextureIndex]->GetName();
+			TextureName = ReferencedTextures[TextureIndex]->GetPathName();
 		}
 
 		HashState.Update(*TextureName, TextureName.NumBytesWithoutNull());

@@ -361,7 +361,7 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 
 	OutId.ExternalCodeReferencesHash = CachedData.GetExternalCodeReferencesHash();
 
-	OutId.TextureReferencesHash = Material->GetForceRecompileTextureIdsHash();
+	OutId.TextureReferencesHash += Material->GetForceRecompileTextureIdsHash();
 
 	if (MaterialInstance)
 	{
