@@ -14,6 +14,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "HAL/PlatformStackWalk.h"
+#include "Math/IntRect.h"
 
 
 int32 GAndroidWindowDPI = 0;
@@ -218,6 +219,71 @@ bool FAndroidWindow::IsPortraitOrientation()
 FVector4 FAndroidWindow::GetSafezone(bool bPortrait)
 {
 	return bPortrait ? GAndroidPortraitSafezone : GAndroidLandscapeSafezone;
+}
+
+extern FString AndroidThunkCpp_GetMetaDataString(const FString& Key);
+
+void FAndroidWindow::GetSafezoneInsets(TArray<FIntRect>& OutBounds, TArray<FAndroidRoundedCorner>& OutCorners, int32& OutDisplayWidth, int32& OutDisplayHeight)
+{
+	OutBounds.Reset();
+	OutCorners.Reset();
+	OutDisplayWidth = 0;
+	OutDisplayHeight = 0;
+
+#if USE_ANDROID_JNI
+	// "realWidth;W;realHeight;H;cutout[;left;top;right;bottom]*;corners[;position;radius;centerX;centerY]*".
+	FString SafezoneString = AndroidThunkCpp_GetMetaDataString(FString(TEXT("unreal.displaysafezone")));
+
+	TArray<FString> Values;
+	SafezoneString.ParseIntoArray(Values, TEXT(";"));
+
+	const int32 WidthKeyIndex = Values.IndexOfByKey(TEXT("realWidth"));
+	const int32 HeightKeyIndex = Values.IndexOfByKey(TEXT("realHeight"));
+	const int32 CutoutKeyIndex = Values.IndexOfByKey(TEXT("cutout"));
+	const int32 CornersKeyIndex = Values.IndexOfByKey(TEXT("corners"));
+	if (WidthKeyIndex == INDEX_NONE || HeightKeyIndex == INDEX_NONE || CutoutKeyIndex == INDEX_NONE || CornersKeyIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (Values.IsValidIndex(WidthKeyIndex + 1))
+	{
+		OutDisplayWidth = FCString::Atoi(*Values[WidthKeyIndex + 1]);
+	}
+	if (Values.IsValidIndex(HeightKeyIndex + 1))
+	{
+		OutDisplayHeight = FCString::Atoi(*Values[HeightKeyIndex + 1]);
+	}
+
+	const int32 NumRects = (CornersKeyIndex - CutoutKeyIndex - 1) / 4;
+	OutBounds.Reserve(NumRects);
+	for (int32 RectIndex = 0; RectIndex < NumRects; ++RectIndex)
+	{
+		const int32 Base = CutoutKeyIndex + 1 + RectIndex * 4;
+		if (Base + 3 < Values.Num())
+		{
+			OutBounds.Emplace(
+				FCString::Atoi(*Values[Base + 0]),
+				FCString::Atoi(*Values[Base + 1]),
+				FCString::Atoi(*Values[Base + 2]),
+				FCString::Atoi(*Values[Base + 3]));
+		}
+	}
+
+	const int32 NumCorners = (Values.Num() - CornersKeyIndex - 1) / 4;
+	OutCorners.Reserve(NumCorners);
+	for (int32 CornerIndex = 0; CornerIndex < NumCorners; ++CornerIndex)
+	{
+		const int32 Base = CornersKeyIndex + 1 + CornerIndex * 4;
+		if (Base + 3 < Values.Num())
+		{
+			FAndroidRoundedCorner& Corner = OutCorners.AddDefaulted_GetRef();
+			Corner.Position = (FAndroidRoundedCorner::ECornerPosition)FCString::Atoi(*Values[Base + 0]);
+			Corner.Radius = FCString::Atoi(*Values[Base + 1]);
+			Corner.Center = FIntPoint(FCString::Atoi(*Values[Base + 2]), FCString::Atoi(*Values[Base + 3]));
+		}
+	}
+#endif
 }
 
 int32 FAndroidWindow::GetDepthBufferPreference()
@@ -717,8 +783,6 @@ bool FAndroidWindow::OnWindowOrientationChanged(EDeviceScreenOrientation DeviceS
 	}
 	return false;
 }
-
-extern FString AndroidThunkCpp_GetMetaDataString(const FString& Key);
 
 // Sets the Android screen size to 
 static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, int32 SceneMaxDesiredPixelCount, int32 LowerLimit3DDPI)
