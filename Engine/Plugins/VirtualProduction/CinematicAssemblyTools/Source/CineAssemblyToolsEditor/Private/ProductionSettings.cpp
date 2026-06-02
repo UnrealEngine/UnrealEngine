@@ -240,8 +240,8 @@ void UProductionSettings::OnPostEngineInit()
 	NamingTokensSubsystem->RegisterNamespaceFilter("CinematicProductionSettings", FFilterNamespace::CreateUObject(this, &UProductionSettings::FilterNamingTokenNamespaces));
 
 	// Build and load extended production data
-	BindToProductions();
 	ReloadProductionsExtendedData();
+	BindToProductions();
 	ProductionListChangedDelegate.AddLambda([this]() { BindToProductions(); });
 }
 
