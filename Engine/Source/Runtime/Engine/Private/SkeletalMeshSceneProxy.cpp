@@ -657,7 +657,7 @@ void FSkeletalMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVi
 
 void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, bool bInSelectable, uint32 VisibilityMap, FMeshElementCollector& Collector) const
 {
-	if (!MeshObject)
+	if (MeshObject == nullptr)
 	{
 		return;
 	}
@@ -731,7 +731,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 	// Physics-asset bodies & constraints.
-	if (DebugDrawCollisionData.IsValid() && MeshObject && MeshObject->GetComponentSpaceTransforms())
+	if (DebugDrawCollisionData.IsValid() && MeshObject->GetComponentSpaceTransforms())
 	{
 		const TArray<FTransform>& ComponentSpaceTransforms = *MeshObject->GetComponentSpaceTransforms();
 
@@ -759,7 +759,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 			continue;
 		}
 
-		if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0 && MeshObject)
+		if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
 		{
 			FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 			if (MeshObject->GetComponentSpaceTransforms())
