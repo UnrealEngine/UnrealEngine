@@ -410,7 +410,7 @@ SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Proj
             int32_t Idx = Project._Packages.IndexOfByPredicate([&](const CSourceProject::SPackage& Package) { 
                 return Package._Package->GetDirPath() == ContentDir;
             });
-            if (ULANG_ENSUREF(Idx != INDEX_NONE, "No package found for /Content directory entry!"))
+            if (Idx != INDEX_NONE)
             {
                 const CSourceProject::SPackage& ContentPackage = Project._Packages[AddedIdxs.Add_GetRef(Idx)];
                 AddPackageFolder(ContentPackage);
