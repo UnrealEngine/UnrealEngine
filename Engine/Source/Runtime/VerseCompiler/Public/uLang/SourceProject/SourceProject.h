@@ -371,7 +371,7 @@ struct VRIToAmalgamate
     uLang::CUTF8String DigestBaseName;
 };
 
-VERSECOMPILER_API int NumVRIsToAmalgamate();
+VERSECOMPILER_API extern const int NumVRIsToAmalgamate;
 VERSECOMPILER_API const VRIToAmalgamate* GetVRIsToAmalgamate();
 VERSECOMPILER_API uLang::TOptional<uLang::CUTF8String> GetBuiltInBaseName(const uLang::CUTF8StringView VersePath);
 

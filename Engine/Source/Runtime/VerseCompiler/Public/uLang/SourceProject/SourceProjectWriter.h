@@ -42,7 +42,6 @@ struct SWorkspacePackageRef
     CUTF8String _Name;
     CUTF8String _DirPath;
     CUTF8String _VersePath;
-    bool _bReadOnly = false;
 };
 
 // A VSCode workspace
@@ -52,8 +51,6 @@ struct SWorkspaceDesc
     CUTF8String _WorkspaceFilePath;
     bool (*_AddSettingsFunc)(uLang::JSONDocument*, const CUTF8StringView& WorkspaceFilePath);
 };
-
-VERSECOMPILER_API CUTF8String MakeWorkspaceFolderDisplayName(const CUTF8StringView& VersePath, const CUTF8StringView& PublicName, const CUTF8StringView& Name);
 
 /**
  * Helper class to write a source project to disk
@@ -100,7 +97,7 @@ public:
     /**
      * Derive a workspace desc from a source project
      **/
-    VERSECOMPILER_API static SWorkspaceDesc GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath, const CUTF8String& DigestsDir, const ::TArray<CUTF8String> ProjectContentDirs);
+    VERSECOMPILER_API static SWorkspaceDesc GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath);
 
 private:
 

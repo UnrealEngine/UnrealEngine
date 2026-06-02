@@ -5,7 +5,6 @@
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Misc/Archive.h"
-#include "HAL/IConsoleManager.h"
 
 namespace uLang
 {
@@ -347,18 +346,12 @@ const VRIToAmalgamate* GetVRIsToAmalgamate()
     return VRIsToAmalgamate;
 }
 
-int NumVRIsToAmalgamate()
-{
-    const IConsoleVariable* CVarShowBuiltInVerseSource = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.ShowBuiltInSource"));
-    const bool bShowSource = CVarShowBuiltInVerseSource && CVarShowBuiltInVerseSource->GetBool();
-    return bShowSource ? 0 : 3;
-}
+const int NumVRIsToAmalgamate = 3; //  sizeof(VRIsToAmalgamate) / sizeof(VRIsToAmalgamate[0]);
 
 TOptional<CUTF8String> GetBuiltInBaseName(const CUTF8StringView VersePath)
 {
     const VRIToAmalgamate* VRIsToAmalgamate = GetVRIsToAmalgamate();
-    const int Num = NumVRIsToAmalgamate();
-    for (int Index = 0; Index < Num; ++Index)
+    for (int Index = 0; Index < NumVRIsToAmalgamate; ++Index)
     {
         const VRIToAmalgamate& VRI = VRIsToAmalgamate[Index];
     

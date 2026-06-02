@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/SourceProject/SourceProjectWriter.h"
-#include "Containers/Array.h"
 #include "uLang/Common/Misc/EnumUtils.h"
 #include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/SourceFileProject.h"
@@ -21,8 +20,28 @@ bool ToJSON(const SWorkspacePackageRef& Value, JSONValue* JSON, JSONMemoryPoolAl
 
     JSON->SetObject();
 
-    return ToJSON(Value._Name, "name", JSON, Allocator)
-        && ToJSON(Value._DirPath, "path", JSON, Allocator);
+    // NOTE: (yiliang.siew) We're writing the Verse path of the package as the `name` entry in the workspace,
+    // because we want the workspace (whether for VS Code or otherwise) to contain a human-readable name rather
+    // than the project UUID - in order to disambiguate between multiple Verse packages with the same name
+    // published at different Verse paths, using the Verse path consistently here to disambiguate is the best
+    // option.
+    CUTF8StringBuilder DisplayName(Value._VersePath.IsFilled() ? Value._VersePath : Value._Name);
+    // We also distinguish between the source code versus the implicitly-created `Assets` package for asset reflection,
+    // since they would otherwise have the same Verse path in VS Code and potentially confuse creators.
+    // TODO: (yiliang.siew) This HACK should just use `GetPackageType`, but right now this is split between `uLang` and
+    // the rest of the UE codebase.
+    static constexpr char AssetsPackageSuffix[] = "/Assets";
+    if (Value._Name.IsFilled() &&
+        ULANG_ENSUREF(Value._Name != AssetsPackageSuffix,
+                      "A Verse package should not be able to be given the name of `/Assets`! This indicates an issue "
+                      "with the way the package was created! (Verse path: %s)",
+                      Value._VersePath.AsCString()) &&
+        Value._Name.ToStringView().EndsWith(AssetsPackageSuffix))
+    {
+        DisplayName.Append(" (Assets)");
+    }
+    return ToJSON(DisplayName.MoveToString(), "name", JSON, Allocator) &&
+           ToJSON(Value._DirPath, "path", JSON, Allocator);
 }
 
 bool ToJSON(const SWorkspaceDesc& Value, JSONDocument* JSON)
@@ -365,70 +384,24 @@ SProjectDesc CSourceProjectWriter::GetProjectDesc(const CSourceProject& Project)
     return ProjectDesc;
 }
 
-CUTF8String MakeWorkspaceFolderDisplayName(const CUTF8StringView& VersePath, const CUTF8StringView& PublicName, const CUTF8StringView& Name)
-{
-    CUTF8StringBuilder Builder;
-    if (!VersePath.IsEmpty())
-    {
-        Builder.Append(VersePath);
-        Builder.Append(' ');
-    }
-    Builder.Append('(');
-    Builder.Append(!PublicName.IsEmpty() ? PublicName : Name);
-    Builder.Append(')');
-    return Builder.MoveToString();
-}
-
-SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath, const CUTF8String& DigestsDir, const ::TArray<CUTF8String> ProjectContentDirs)
+SWorkspaceDesc CSourceProjectWriter::GetWorkspaceDesc(const CSourceProject& Project, const CUTF8String& ProjectFilePath)
 {
     SWorkspaceDesc WorkspaceDesc;
 
-    auto AddPackageFolder = [&WorkspaceDesc](const CSourceProject::SPackage& Package)
+    // NOTE: (yiliang.siew) The folders in VS Code will visually appear in the order which they are written.
+    // We want the "built-in Verse" library folders to appear after the user's project sources, in a `Digests` top-level folder.
+    for (const CSourceProject::SPackage& Package : Project._Packages)
     {
         const CSourcePackage::SSettings& PackageSettings = Package._Package->GetSettings();
-        if (PackageSettings._Role == ConstraintPackageRole)
+        if (PackageSettings._VerseScope == uLang::Cases<uLang::EVerseScope::PublicAPI, uLang::EVerseScope::InternalAPI>)
         {
-            return;
+            continue;
         }
-        WorkspaceDesc._Folders.Add({._Name = MakeWorkspaceFolderDisplayName(
-                                        PackageSettings._VersePath.ToStringView(),
-                                        Package._Package->GetPublicName().ToStringView(),
-                                        Package._Package->GetName().ToStringView()),
-                                    ._DirPath = Package._Package->GetDirPath(),
-                                    ._VersePath = PackageSettings._VersePath,
-                                    ._bReadOnly = Package._bReadonly});
-    };
-
-    // The folders in VS Code and Verse Explorer will visually appear in the order which they are written to the workspace.
-    // We want the "built-in Verse" library folders to appear after last, in a `Digests` top-level folder,
-    // and for ProjectContentDirs to be sorted in order at the top
-    TArray<int32_t> AddedIdxs;
-    if (!ProjectContentDirs.IsEmpty())
-    {
-        for (const CUTF8String& ContentDir : ProjectContentDirs)
+        if (PackageSettings._Role != ConstraintPackageRole)
         {
-            int32_t Idx = Project._Packages.IndexOfByPredicate([&](const CSourceProject::SPackage& Package) { 
-                return Package._Package->GetDirPath() == ContentDir;
-            });
-            if (ULANG_ENSUREF(Idx != INDEX_NONE, "No package found for /Content directory entry!"))
-            {
-                const CSourceProject::SPackage& ContentPackage = Project._Packages[AddedIdxs.Add_GetRef(Idx)];
-                AddPackageFolder(ContentPackage);
-                ++Idx;
-                if (ULANG_ENSUREF(Project._Packages.Num() > Idx && ContentPackage._Package->GetSettings()._VersePath == Project._Packages[Idx]._Package->GetSettings()._VersePath,
-                    "Expected /Asset dir with matching Verse path following /Content dir entry"))
-                {
-                    AddPackageFolder(Project._Packages[AddedIdxs.Add_GetRef(Idx)]);
-                }
-            }
-        }
-    }
-
-    for (int32_t Idx = 0; Idx < Project._Packages.Num(); ++Idx)
-    {
-        if (!AddedIdxs.Contains(Idx))
-        {
-            AddPackageFolder(Project._Packages[Idx]);
+            WorkspaceDesc._Folders.Add({._Name = Package._Package->GetName(),
+                                        ._DirPath = Package._Package->GetDirPath(),
+                                        ._VersePath = PackageSettings._VersePath});
         }
     }
 
