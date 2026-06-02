@@ -599,6 +599,12 @@ namespace UE::Audio::Insights
 			}
 		}
 
+		// Compare by EntryID so pinned copies (different objects, same ID) match their plots
+		const bool bIsSelected = SelectedEntries.ContainsByPredicate([SourceId](const TSharedPtr<IDashboardDataTreeViewEntry>& InSelectedEntry)
+		{
+			return InSelectedEntry.IsValid() && InSelectedEntry->GetEntryID() == SourceId;
+		});
+
 		// Create metadata for this curve if necessary
 		if (SAudioCurveView::FCurveMetadata* MetaData = PlotWidgetMetadataPerCurve->Find(SourceId))
 		{
@@ -609,7 +615,7 @@ namespace UE::Audio::Insights
 			}
 
 			const bool bPlotWasSelected = MetaData->PlotThickness != DefaultPlotThickness;
-			if (bPlotWasSelected != SelectedEntries.Contains(Entry))
+			if (bPlotWasSelected != bIsSelected)
 			{
 				MetaData->PlotThickness = !bPlotWasSelected ? SelectedPlotThickness : DefaultPlotThickness;
 				bOutHasNewMetadata = true;
@@ -620,7 +626,7 @@ namespace UE::Audio::Insights
 			FPlotCurveMetadata& NewMetadata = PlotWidgetMetadataPerCurve->Add(SourceId);
 			NewMetadata.CurveColor = Entry->GetEntryColor();
 			NewMetadata.DisplayName = Entry->GetDisplayName();
-			NewMetadata.PlotThickness = SelectedEntries.Contains(Entry) ? SelectedPlotThickness : DefaultPlotThickness;
+			NewMetadata.PlotThickness = bIsSelected ? SelectedPlotThickness : DefaultPlotThickness;
 			bOutHasNewMetadata = true;
 		}
 
