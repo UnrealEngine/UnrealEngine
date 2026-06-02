@@ -673,6 +673,41 @@ bool PatchIAT(HMODULE exeBase, const char* importDllName, const char* importFunc
 	return true;
 }
 
+static void IdentifyPatcher(StringBufferBase& out, void* fn)
+{
+	const u8* p = reinterpret_cast<const u8*>(fn);
+	void* target = nullptr;
+
+	if (p[0] == 0xE9)	// jmp rel32
+		target = (void*)(p + 5 + *reinterpret_cast<const int*>(p + 1));
+	else if (p[0] == 0xFF && p[1] == 0x25)	// jmp [rip+disp32]
+	{
+		void** slot = (void**)(p + 6 + *reinterpret_cast<const int*>(p + 2));
+		target = *slot;
+	}
+	else if (p[0] == 0x48 && p[1] == 0xB8 && p[10] == 0xFF && p[11] == 0xE0) // mov rax,imm64; jmp rax
+		target = *reinterpret_cast<void* const*>(p + 2);
+	else if (p[0] == 0x68 && p[5] == 0xC3)	// push imm32; ret
+		target = (void*)(uintptr_t)*reinterpret_cast<const u32*>(p + 1);
+
+	//Rpc_WriteLogf(L"prologue: %02x %02x %02x %02x %02x %02x", p[0], p[1], p[2], p[3], p[4], p[5]);
+	if (!target)
+	{
+		out.Append(TCV("Function referenced is too small to be detoured."));
+		return;
+	}
+
+	HMODULE mod = nullptr;
+	if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(target), &mod) && mod)
+	{
+		wchar_t path[MAX_PATH] = {};
+		GetModuleFileNameW(mod, path, MAX_PATH);
+		out.Appendf(L"Function already hooked by: %s (target %p)", path, target);
+	}
+	else
+		out.Appendf(L"Function has hook target %p in unknown/private memory", target);
+}
+
 void DetourAttachFunction(void** trueFunc, void* detouredFunc, const char* funcName)
 {
 	if (!*trueFunc)
@@ -683,15 +718,16 @@ void DetourAttachFunction(void** trueFunc, void* detouredFunc, const char* funcN
 	auto error = DetourAttach(trueFunc, detouredFunc);
 	if (error == NO_ERROR)
 		return;
-	const char* errorString = "Unknown error";
+	StringBuffer<1024> errorString;
 	switch (error)
 	{
-	case ERROR_INVALID_BLOCK: errorString = "The function referenced is too small to be detoured."; break;
-	case ERROR_INVALID_HANDLE: errorString = "The ppPointer parameter is NULL or points to a NULL pointer."; break;
-	case ERROR_INVALID_OPERATION: errorString = "No pending transaction exists."; break;
-	case ERROR_NOT_ENOUGH_MEMORY: errorString = "Not enough memory exists to complete the operation."; break;
+	case ERROR_INVALID_BLOCK: IdentifyPatcher(errorString, *trueFunc); break;
+	case ERROR_INVALID_HANDLE: errorString = TCV("The ppPointer parameter is NULL or points to a NULL pointer."); break;
+	case ERROR_INVALID_OPERATION: errorString = TCV("No pending transaction exists."); break;
+	case ERROR_NOT_ENOUGH_MEMORY: errorString = TCV("Not enough memory exists to complete the operation."); break;
+	default: errorString = TCV("Unknown error");
 	}
-	Rpc_WriteLogf(L"Failed to detour %hs (%hs)", funcName, errorString);
+	Rpc_WriteLogf(L"Failed to detour %hs (%s)", funcName, errorString.data);
 	ExitProcess(error);
 }
 
