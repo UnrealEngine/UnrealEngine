@@ -325,54 +325,58 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		!SerializingArchive.IsCountingMemory() &&
 		!IsSerializingInstanceDataObject()) // Don't create new objects when serializing IDOs, they instead mirror the instanced object's graph
 	{
-		UObject* DefaultValue = nullptr;
-
-		using UE::CoreUObject::Private::ENonNullableBehavior;
-		using UE::CoreUObject::Private::GetNonNullableBehavior;
-
-		ENonNullableBehavior NonNullableBehavior = GetNonNullableBehavior();
-		FString DefaultValueFailureReason;
-		if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
+		// Try using the default value; if not NULL, it will either match the current value (if default-initialized) or it will be verified by CheckValidObject().
+		// If we do not have a default value (it is also NULL), then we fall through to try and construct a default value and report this as a failure case on load.
+		UObject* DefaultValue = Defaults ? GetObjectPtrPropertyValue(Defaults) : nullptr;
+		if (DefaultValue == nullptr)
 		{
-			DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue, &DefaultValueFailureReason, Defaults);
-			if (!DefaultValueFailureReason.IsEmpty())
+			using UE::CoreUObject::Private::ENonNullableBehavior;
+			using UE::CoreUObject::Private::GetNonNullableBehavior;
+
+			ENonNullableBehavior NonNullableBehavior = GetNonNullableBehavior();
+			FString DefaultValueFailureReason;
+			if (NonNullableBehavior == ENonNullableBehavior::CreateDefaultObjectIfPossible)
 			{
-				DefaultValueFailureReason.InsertAt(0, TEXT(" as "));
+				DefaultValue = ConstructDefaultObjectValueIfNecessary(CurrentValue, &DefaultValueFailureReason, Defaults);
+				if (!DefaultValueFailureReason.IsEmpty())
+				{
+					DefaultValueFailureReason.InsertAt(0, TEXT(" as "));
+				}
 			}
-		}
 
 		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 		const UObject* SerializingObject = SerializeContext ? SerializeContext->SerializedObject : nullptr;
 
-		if (DefaultValue)
-		{
-			UE_LOGF(LogProperty, Warning,
+			if (DefaultValue)
+			{
+				UE_LOGF(LogProperty, Warning,
 				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be defaulted to %ls.",
-				*GetFullName(),
-				*GetFullNameSafe(CurrentValue),
+					*GetFullName(),
+					*GetFullNameSafe(CurrentValue),
 				*GetPathNameSafe(SerializingObject),
-				*GetFullNameSafe(DefaultValue)
-			);
-		}
-		else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
-		{
-			UE_LOGF(LogProperty, Warning,
+					*GetFullNameSafe(DefaultValue)
+				);
+			}
+			else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
+			{
+				UE_LOGF(LogProperty, Warning,
 				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
-				*GetFullName(),
-				*GetFullNameSafe(CurrentValue),
+					*GetFullName(),
+					*GetFullNameSafe(CurrentValue),
 				*GetPathNameSafe(SerializingObject),
-				*DefaultValueFailureReason
-			);
-		}
-		else
-		{
-			UE_LOGF(LogProperty, Error,
+					*DefaultValueFailureReason
+				);
+			}
+			else
+			{
+				UE_LOGF(LogProperty, Error,
 				"Failed to serialize value for non-nullable property %ls (previously: %ls) while serializing object %ls. Reference will be nulled%ls - will cause a runtime error if accessed.",
-				*GetFullName(),
-				*GetFullNameSafe(CurrentValue),
+					*GetFullName(),
+					*GetFullNameSafe(CurrentValue),
 				*GetPathNameSafe(SerializingObject),
-				*DefaultValueFailureReason
-			);
+					*DefaultValueFailureReason
+				);
+			}
 		}
 
 		SetObjectPropertyValueUnchecked(Value, DefaultValue);
