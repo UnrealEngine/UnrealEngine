@@ -3394,7 +3394,7 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 namespace
 {
-	FORCENOINLINE void TryGetRemoteObjectOverrides(FName InName, UObject* InOuter, int32& InOutSerialNumber, FRemoteObjectId& InOutRemoteId)
+	FORCENOINLINE UE::RemoteObject::Serialization::FRemoteObjectConstructionParams* TryGetRemoteObjectOverrides(FName InName, UObject* InOuter, int32& InOutSerialNumber, FRemoteObjectId& InOutRemoteId)
 	{
 		using namespace UE::RemoteObject::Serialization;
 
@@ -3405,7 +3405,7 @@ namespace
 			// it gets the right RemoteId and SerialNumber at the time of its construction because its owner constructor may be reading the id and/or 
 			// creating a weak pointer to the subobject (if not the owner directly maybe some code that gets called from the owner's constructor)
 
-			if (const FRemoteObjectConstructionParams* ConstructionOverrides = OverridesStack.Find(InName, InOuter))
+			if (FRemoteObjectConstructionParams* ConstructionOverrides = OverridesStack.Find(InName, InOuter))
 			{
 				if (ConstructionOverrides->SerialNumber != 0)
 				{
@@ -3417,8 +3417,10 @@ namespace
 					checkf(!InOutRemoteId.IsValid() || InOutRemoteId == ConstructionOverrides->RemoteId, TEXT("Attempting to override valid RemoteId of %s.%s (%s -> %s)"), *GetPathNameSafe(InOuter), *InName.ToString(), *InOutRemoteId.ToString(), *ConstructionOverrides->RemoteId.ToString());
 					InOutRemoteId = ConstructionOverrides->RemoteId;
 				}
+				return ConstructionOverrides;
 			}
 		}
+		return nullptr;
 	}
 }
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -3551,7 +3553,7 @@ UObject* StaticAllocateObject
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	FRemoteObjectId OldRemoteId;
 
-	TryGetRemoteObjectOverrides(InName, InOuter, SerialNumber, RemoteId);
+	UE::RemoteObject::Serialization::FRemoteObjectConstructionParams* RemoteObjectOverrides = TryGetRemoteObjectOverrides(InName, InOuter, SerialNumber, RemoteId);
 #endif
 
 	if( Obj == nullptr )
@@ -3829,6 +3831,15 @@ UObject* StaticAllocateObject
 	{
 		*bOutRecycledSubobject = bSubObject;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (RemoteObjectOverrides)
+	{
+		checkf(!bSubObject, TEXT("Subobject recycling should be disabled when constructing remote objects"));
+		checkf(!RemoteObjectOverrides->ConstructedObject, TEXT("%s was already constructed"), *RemoteObjectOverrides->ConstructedObject->GetPathName());
+		RemoteObjectOverrides->ConstructedObject = Obj;
+	}
+#endif
 	
 	return Obj;
 }
@@ -4827,8 +4838,12 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 			(InName != NAME_None && (Params.bAssumeTemplateIsArchetype || InTemplate == UObject::GetArchetypeFromRequiredInfo(InClass, InOuter, InName, InFlags)))
 			);
 
-	const bool bCanRecycleSubobjects = bIsNativeFromCDO && (!(InFlags & RF_DefaultSubObject) || !FUObjectThreadContext::Get().IsInConstructor);
-
+	const bool bCanRecycleSubobjects = bIsNativeFromCDO && (!(InFlags & RF_DefaultSubObject) || !FUObjectThreadContext::Get().IsInConstructor)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// No subobject recycling when constructing remote objects during migration
+		&& UE::RemoteObject::Serialization::FRemoteObjectConstructionOverridesStack::Get().IsEmpty()
+#endif
+		;
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	RemoteId = Params.RemoteId;

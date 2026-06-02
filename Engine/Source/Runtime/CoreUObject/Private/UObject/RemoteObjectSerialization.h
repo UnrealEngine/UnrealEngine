@@ -47,6 +47,7 @@ namespace UE::RemoteObject::Serialization
 		FRemoteObjectId OuterId;
 		FRemoteObjectId RemoteId;
 		int32 SerialNumber = 0;
+		UObject* ConstructedObject = nullptr;
 	};
 
 	/**
@@ -66,7 +67,7 @@ namespace UE::RemoteObject::Serialization
 		/**
 		* Finds object construction overrides for an object that will be constricted with the specified Name and Outer
 		*/
-		const FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter) const;
+		FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter);
 	};
 
 	/**
@@ -77,7 +78,7 @@ namespace UE::RemoteObject::Serialization
 	*/
 	class FRemoteObjectConstructionOverridesStack final
 	{
-		TArray<const FRemoteObjectConstructionOverrides*> Stack;
+		TArray<FRemoteObjectConstructionOverrides*> Stack;
 
 	public:
 
@@ -86,7 +87,7 @@ namespace UE::RemoteObject::Serialization
 
 		COREUOBJECT_API static FRemoteObjectConstructionOverridesStack& Get();
 
-		void Push(const FRemoteObjectConstructionOverrides& InOverrides)
+		void Push(FRemoteObjectConstructionOverrides& InOverrides)
 		{
 			Stack.Push(&InOverrides);
 		}
@@ -98,7 +99,7 @@ namespace UE::RemoteObject::Serialization
 		{
 			return !Stack.Num();
 		}
-		COREUOBJECT_API const FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter) const;
+		COREUOBJECT_API FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter);
 	};
 
 	/**

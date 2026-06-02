@@ -268,11 +268,11 @@ UObject* FindArchetype(const UObject* InObj)
 	return InObj->GetArchetype();
 }
 
-const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(FName InName, UObject* InOuter) const
+FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(FName InName, UObject* InOuter)
 {
 	const FRemoteObjectId OuterId(InOuter);
 	// At the moment the number of serialized objects is usually pretty low (< 10) so no need for hash table lookups
-	for (const FRemoteObjectConstructionParams& RemoteObjectParams : Overrides)
+	for (FRemoteObjectConstructionParams& RemoteObjectParams : Overrides)
 	{
 		if (RemoteObjectParams.Name == InName && RemoteObjectParams.OuterId == OuterId)
 		{
@@ -294,9 +294,9 @@ FRemoteObjectConstructionOverridesStack::~FRemoteObjectConstructionOverridesStac
 	checkf(Stack.Num() == 0, TEXT("RemoteObjectConstructionOverridesStack still contains overrides"));
 }
 
-const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverridesStack::Find(FName InName, UObject* InOuter) const
+FRemoteObjectConstructionParams* FRemoteObjectConstructionOverridesStack::Find(FName InName, UObject* InOuter)
 {
-	const FRemoteObjectConstructionParams* Result = nullptr;
+	FRemoteObjectConstructionParams* Result = nullptr;
 	for (int32 StackIndex = Stack.Num() - 1; !Result && StackIndex >= 0; --StackIndex)
 	{
 		Result = Stack[StackIndex]->Find(InName, InOuter);
@@ -970,7 +970,7 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const FRe
 	}
 }
 
-UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags, const FUObjectMigrationContext* MigrationContext)
+UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags, const FUObjectMigrationContext* MigrationContext, FRemoteObjectConstructionOverrides& Overrides)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -991,13 +991,22 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	FName Name = ObjectData.GetName(Header.Name);
 	FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(Header.RemoteId);
 
+	UObject* Object = nullptr;
+	bool bAlreadyConstructed = false;
+	if (FRemoteObjectConstructionParams* ParamOverrides = Overrides.Find(Name, Outer))
+	{
+		Object = ParamOverrides->ConstructedObject;
+		bAlreadyConstructed = !!Object;
+	}
 	// The object may already exist in memory (it could be a default subobject of an object we've just created)
-	UObject* Object = StaticFindObjectFast(Class, Outer, Name);
+	if (!Object)
+	{
+		Object = StaticFindObjectFast(Class, Outer, Name);
+	}
 	if (Object)
 	{
 		if (FRemoteObjectId(Object) != SerializedObjectId)
 		{
-			UE_LOGF(LogRemoteSerialization, Warning, "Received remote object %ls with identical pathname (%ls) as a local object %ls. Remote object will be renamed.", *SerializedObjectId.ToString(), *Object->GetPathName(), *FRemoteObjectId(Object).ToString());
 			Name = FName();
 			Object = nullptr;
 		}
@@ -1018,7 +1027,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	// If not or the object is marked as remote (which means we brought it back before it was GC'd) (re)construct it.	
 	// Unless we explcitly want to re-use existing (valid / not marked as garbage) objects and skip re-construction to avoid side-effects
 	// Note that even then an object may not exist on this server (it could've been constructed on a different server when its owner was migrated or was simply GC'd)
-	const bool bSkipConstruction = IsValid(Object) && (!bIsRemote || EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects));
+	const bool bSkipConstruction = bAlreadyConstructed || (IsValid(Object) && (!bIsRemote || EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects)));
 	if (!bSkipConstruction)
 	{
 		FStaticConstructObjectParameters Params(Class);
@@ -1038,7 +1047,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 			Object = StaticConstructObject_Internal(Params);
 		}
 	}
-	else if (MigrationContext)
+	else if (MigrationContext && !bAlreadyConstructed)
 	{
 		UE_CLOGF(MigrationContext->GetObjectMigrationRecvType(SerializedObjectId) == EObjectMigrationRecvType::Borrowed,
 			LogRemoteSerialization, Warning, "Received a borrowed object that was not reconstructed %ls (IsValid: %ls, Residence: %ls, UseExistingObjects: %ls)", *SerializedObjectId.ToString(),
@@ -1367,7 +1376,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			{
 				FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(ObjectHeader.RemoteId);
 				OutObjectRemoteIds.Add(SerializedObjectId);
-				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags, MigrationContext));
+				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags, MigrationContext, ConstructionOverrides));
 			}
 
 			checkf(OutObjectRemoteIds.Num() == ObjectData.SerializedObjectHeaders.Num(), TEXT("The number of constructed object ids (%d) does not match the number of serialized object headers (%d)"), OutObjectRemoteIds.Num(), ObjectData.SerializedObjectHeaders.Num());
