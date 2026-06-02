@@ -4704,7 +4704,22 @@ void UMaterialExpressionSetMaterialAttributes::Build(MIR::FEmitter& Em)
 {
 	CheckMaterialAttributesExpression(Em, AttributeSetTypes);
 
-	FValueRef Prototype = Em.CheckIsAggregate(Em.TryInput(&Inputs[0]), MaterialAttributesAggregate::Get());
+	FValueRef Prototype = Em.TryInput(&Inputs[0]);
+
+	// Compatibility profile: a non-MaterialAttributes value on the MA base pin is routed to BaseColor only (the rest default), matching legacy CompileStaticSwitchBranch. Strict profile errors via CheckIsAggregate.
+	if (Em.IsCompatibilityProfile())
+	{
+		if (Prototype.IsValid() && Prototype->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+		{
+			// Seed a prototype carrying only BaseColor; the attribute pins below layer over it, so an explicit BaseColor pin takes precedence.
+			const MIR::FAttributeAssignment BaseColorAssignment = { *FMaterialAttributeDefinitionMap::GetAttributeName(MP_BaseColor), Prototype };
+			Prototype = Em.Aggregate(MaterialAttributesAggregate::Get(), {}, MakeArrayView(&BaseColorAssignment, 1));
+		}
+	}
+	else
+	{
+		Prototype = Em.CheckIsAggregate(Prototype, MaterialAttributesAggregate::Get());
+	}
 
 	UE_MIR_CHECKPOINT(Em);
 
