@@ -13,6 +13,7 @@
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "LevelUtils.h"
 #include "Misc/MessageDialog.h"
+#include "MoviePipelineBasicConfig.h"
 #include "MoviePipelineEditorBlueprintLibrary.h"
 #include "MoviePipelinePIEExecutor.h"
 #include "MoviePipelinePostRenderFileDisplayProcessor.h"
@@ -429,9 +430,35 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 	OutJob->SetSequence(FSoftObjectPath(RenderingLevelSequence.Get()));
 	OutJob->Map = FSoftObjectPath(EditorWorld);
 	OutJob->JobName = FString(TEXT("QuickRender"));
+	OutJob->Author = InQuickRenderSettings->Author;
+	OutJob->Comment = InQuickRenderSettings->Comment;
 
-	// Update the job to use the quick render graph (either the default, or the one specified in the settings)
-	const UMovieGraphConfig* QuickRenderGraph = GetQuickRenderGraph(InQuickRenderSettings->GraphPreset.LoadSynchronous(), OriginalGraphToDupeMap);
+	UMovieGraphConfig* SourceQuickRenderGraph = nullptr;
+	if (InQuickRenderSettings->GetConfigurationType() == EMovieGraphQuickRenderConfigurationType::Basic)
+	{
+		const UMoviePipelineBasicConfig* BasicConfig = InQuickRenderSettings->GetBasicConfig();
+		if (!BasicConfig)
+		{
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Basic configuration was not initialized.");
+			return false;
+		}
+
+		// Duplicate the basic config before generating a graph so GenerateGraph() cannot mutate saved settings.
+		UMoviePipelineBasicConfig* BasicConfigCopy = DuplicateObject(BasicConfig, GetTransientPackage());
+		SourceQuickRenderGraph = UMoviePipelineBasicConfig::GenerateGraph(BasicConfigCopy, GetTransientPackage());
+		if (!SourceQuickRenderGraph)
+		{
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Unable to generate a graph from the Basic configuration.");
+			return false;
+		}
+	}
+	else
+	{
+		SourceQuickRenderGraph = InQuickRenderSettings->GraphPreset.LoadSynchronous();
+	}
+
+	// Update the job to use the quick render graph (either generated from Basic, the default, or the one specified in the settings)
+	const UMovieGraphConfig* QuickRenderGraph = GetQuickRenderGraph(SourceQuickRenderGraph, OriginalGraphToDupeMap);
 	if (!QuickRenderGraph)
 	{
 		// GetQuickRenderGraph() will output an error to the log if a graph was not returned
@@ -440,27 +467,30 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 	OutJob->SetGraphPreset(QuickRenderGraph);
 
 	// Apply any job-level variable overrides, if they were specified
-	for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& IncomingVariableAssignment : InQuickRenderSettings->GraphVariableAssignments)
+	if (InQuickRenderSettings->GetConfigurationType() == EMovieGraphQuickRenderConfigurationType::Graph)
 	{
-		// Map the setting's graph to the duplicate graph
-		const UMovieGraphConfig* AssignmentGraph = IncomingVariableAssignment->GetGraphConfig().LoadSynchronous();
-		const TObjectPtr<UMovieGraphConfig>* DuplicateGraph = OriginalGraphToDupeMap.Find(AssignmentGraph);
-		if (!DuplicateGraph)
+		for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& IncomingVariableAssignment : InQuickRenderSettings->GraphVariableAssignments)
 		{
-			UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Unable to properly set variable overrides for graph [%ls].", *AssignmentGraph->GetName());
-			continue;
-		}
+			// Map the setting's graph to the duplicate graph
+			const UMovieGraphConfig* AssignmentGraph = IncomingVariableAssignment->GetGraphConfig().LoadSynchronous();
+			const TObjectPtr<UMovieGraphConfig>* DuplicateGraph = OriginalGraphToDupeMap.Find(AssignmentGraph);
+			if (!DuplicateGraph)
+			{
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Unable to properly set variable overrides for graph [%ls].", *AssignmentGraph->GetName());
+				continue;
+			}
 
-		UMovieJobVariableAssignmentContainer* NewVariableAssignments = OutJob->GetOrCreateJobVariableAssignmentsForGraph(*DuplicateGraph);
+			UMovieJobVariableAssignmentContainer* NewVariableAssignments = OutJob->GetOrCreateJobVariableAssignmentsForGraph(*DuplicateGraph);
 
-		for (const UMovieGraphVariable* GraphVariable : (*DuplicateGraph)->GetVariables())
-		{
-			bool bIsVariableAssignmentEnabled = false;
-			IncomingVariableAssignment->GetVariableAssignmentEnableState(GraphVariable, bIsVariableAssignmentEnabled);
+			for (const UMovieGraphVariable* GraphVariable : (*DuplicateGraph)->GetVariables())
+			{
+				bool bIsVariableAssignmentEnabled = false;
+				IncomingVariableAssignment->GetVariableAssignmentEnableState(GraphVariable, bIsVariableAssignmentEnabled);
 			
-			// Copying values by serialized string isn't ideal, but it's the easiest way to transfer values between the variable assignments
-			NewVariableAssignments->SetValueSerializedString(GraphVariable, IncomingVariableAssignment->GetValueSerializedString(GraphVariable));
-			NewVariableAssignments->SetVariableAssignmentEnableState(GraphVariable, bIsVariableAssignmentEnabled);
+				// Copying values by serialized string isn't ideal, but it's the easiest way to transfer values between the variable assignments
+				NewVariableAssignments->SetValueSerializedString(GraphVariable, IncomingVariableAssignment->GetValueSerializedString(GraphVariable));
+				NewVariableAssignments->SetVariableAssignmentEnableState(GraphVariable, bIsVariableAssignmentEnabled);
+			}
 		}
 	}
 
@@ -488,11 +518,25 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph(co
 	{
 		UMovieGraphGlobalOutputSettingNode* GlobalOutputSettings = Cast<UMovieGraphGlobalOutputSettingNode>(InjectNodeIntoBranch(UMovieGraphGlobalOutputSettingNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
 
+		auto SetStartFrameToSequenceDefault = [&GlobalOutputSettings]() -> void
+		{
+			GlobalOutputSettings->bOverride_CustomPlaybackRangeStart = true;
+			GlobalOutputSettings->CustomPlaybackRangeStart.Type = EMovieGraphSequenceRangeType::SequenceDefault;
+			GlobalOutputSettings->CustomPlaybackRangeStart.Value = 0;
+		};
+
 		auto SetStartFrame = [&GlobalOutputSettings](const int32 StartFrame) -> void
 		{
 			GlobalOutputSettings->bOverride_CustomPlaybackRangeStart = true;
 			GlobalOutputSettings->CustomPlaybackRangeStart.Type = EMovieGraphSequenceRangeType::Custom;
 			GlobalOutputSettings->CustomPlaybackRangeStart.Value = StartFrame;
+		};
+
+		auto SetEndFrameToSequenceDefault = [&GlobalOutputSettings]() -> void
+		{
+			GlobalOutputSettings->bOverride_CustomPlaybackRangeEnd = true;
+			GlobalOutputSettings->CustomPlaybackRangeEnd.Type = EMovieGraphSequenceRangeType::SequenceDefault;
+			GlobalOutputSettings->CustomPlaybackRangeEnd.Value = 0;
 		};
 
 		auto SetEndFrame = [&GlobalOutputSettings](const int32 EndFrame) -> void
@@ -502,16 +546,46 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph(co
 			GlobalOutputSettings->CustomPlaybackRangeEnd.Value = EndFrame;
 		};
 
-		const TRange<FFrameNumber> PlaybackRange = GetPlaybackRange();
-		if (!PlaybackRange.IsEmpty())
+		const bool bCanUseSequencerFrameRange =
+			(QuickRenderMode == EMovieGraphQuickRenderMode::CurrentSequence)
+			|| (QuickRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence);
+		if (bCanUseSequencerFrameRange && QuickRenderModeSettings->FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom)
 		{
-			const int32 StartFrame = PlaybackRange.GetLowerBoundValue().Value;
-			const int32 EndFrame = PlaybackRange.GetUpperBoundValue().Value;
+			if (QuickRenderModeSettings->bOverride_CustomStartFrame)
+			{
+				const int32 StartFrame = ConvertSubSequenceFrameToRootFrame(QuickRenderModeSettings->CustomStartFrame).Value;
+				SetStartFrame(StartFrame);
+				UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render Start Frame: %d", StartFrame);
+			}
+			else
+			{
+				SetStartFrameToSequenceDefault();
+			}
+
+			if (QuickRenderModeSettings->bOverride_CustomEndFrame)
+			{
+				const int32 EndFrame = ConvertSubSequenceFrameToRootFrame(QuickRenderModeSettings->CustomEndFrame).Value;
+				SetEndFrame(EndFrame);
+				UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render End Frame: %d", EndFrame);
+			}
+			else
+			{
+				SetEndFrameToSequenceDefault();
+			}
+		}
+		else
+		{
+			const TRange<FFrameNumber> PlaybackRange = GetPlaybackRange();
+			if (!PlaybackRange.IsEmpty())
+			{
+				const int32 StartFrame = PlaybackRange.GetLowerBoundValue().Value;
+				const int32 EndFrame = PlaybackRange.GetUpperBoundValue().Value;
 			
-			SetStartFrame(StartFrame);
-			SetEndFrame(EndFrame);
+				SetStartFrame(StartFrame);
+				SetEndFrame(EndFrame);
 			
-			UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render Start Frame: %d, End Frame: %d", StartFrame, EndFrame);
+				UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render Start Frame: %d, End Frame: %d", StartFrame, EndFrame);
+			}
 		}
 	}
 
@@ -1153,11 +1227,6 @@ TRange<FFrameNumber> UMovieGraphQuickRenderSubsystem::GetPlaybackRange()
 			EndFrame = ConvertSubSequenceFrameToRootFrame(SelectionEndFrame);
 		}
 	}
-	else if (QuickRenderModeSettings->FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom)
-	{
-		StartFrame = ConvertSubSequenceFrameToRootFrame(QuickRenderModeSettings->CustomStartFrame);
-		EndFrame = ConvertSubSequenceFrameToRootFrame(QuickRenderModeSettings->CustomEndFrame);
-	}
 	else
 	{
 		// The frame range has not been overridden, so provide an empty range to indicate that the level sequence's normal
@@ -1478,7 +1547,7 @@ bool UMovieGraphQuickRenderSubsystem::IsViewportLookFlagActive(const EMovieGraph
 	
 	const EMovieGraphQuickRenderViewportLookFlags LookFlags = static_cast<EMovieGraphQuickRenderViewportLookFlags>(QuickRenderModeSettings->ViewportLookFlags);
 	
-	return QuickRenderModeSettings->bOverride_ViewportLookFlags && EnumHasAnyFlags(LookFlags, ViewportLookFlag);
+	return EnumHasAnyFlags(LookFlags, ViewportLookFlag);
 }
 
 #undef LOCTEXT_NAMESPACE

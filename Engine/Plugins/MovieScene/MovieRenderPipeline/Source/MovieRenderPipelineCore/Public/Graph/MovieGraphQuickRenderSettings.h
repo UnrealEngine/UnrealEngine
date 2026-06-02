@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "MoviePipelineBasicConfig.h"
 #include "MovieRenderPipelineDataTypes.h"
 
 #include "MovieGraphQuickRenderSettings.generated.h"
@@ -57,6 +58,17 @@ enum class EMovieGraphQuickRenderFrameRangeType : uint8
 	Custom
 };
 
+/** The available configuration types for Quick Render. */
+UENUM(BlueprintType)
+enum class EMovieGraphQuickRenderConfigurationType : uint8
+{
+	/** Use Basic configuration. */
+	Basic,
+
+	/** Use a Movie Render Graph configuration. */
+	Graph
+};
+
 UE_DEPRECATED(5.8, "Use EMoviePipelinePostRenderActionType instead")
 typedef EMoviePipelinePostRenderActionType EMovieGraphQuickRenderPostRenderActionType;
 
@@ -92,7 +104,7 @@ public:
 
 private:
 	inline static const FString QuickRenderSettingsPackagePath = TEXT("/Temp/MovieRenderPipeline/QuickRenderSettings");
-	UE_API inline static FDelegateHandle OnEnginePreExitHandle;
+	inline static FDelegateHandle OnEnginePreExitHandle;
 
 	/**
 	 * Individual settings for each mode. Some modes have shared settings, hence why this is keyed by FName (an internal identifier) instead of
@@ -104,11 +116,11 @@ private:
 private:
 #if WITH_EDITOR
 	/** Saves the settings to a uasset file (Saved/MovieRenderPipeline/QuickRenderSettings.uasset). The file will be created if it doesn't exist. */
-	static UE_API void SaveSettings(const UMovieGraphQuickRenderSettings* InSettings);
+	static void SaveSettings(const UMovieGraphQuickRenderSettings* InSettings);
 
 	// Individual mode settings objects need to notify this parent settings container that it should save.
 	friend class UMovieGraphQuickRenderModeSettings;
-	UE_API void NotifyNeedsSave();
+	void NotifyNeedsSave();
 #endif	// WITH_EDITOR
 };
 
@@ -129,6 +141,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
 	static UE_API void RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings);
 
+	/** Gets the Basic configuration used when the configuration type is Basic, or nullptr when using Graph configuration. */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	UE_API UMoviePipelineBasicConfig* GetBasicConfig();
+	UE_API const UMoviePipelineBasicConfig* GetBasicConfig() const;
+
+	/** Gets which configuration type Quick Render is using. */
+	UFUNCTION(BlueprintPure, Category="Quick Render")
+	UE_API EMovieGraphQuickRenderConfigurationType GetConfigurationType() const;
+
+	/** Sets which configuration type Quick Render should use. */
+	UFUNCTION(BlueprintCallable, Category="Quick Render")
+	UE_API void SetConfigurationType(EMovieGraphQuickRenderConfigurationType InConfigurationType);
+
 	/**
 	 * Gets the variable assignments for the specified graph asset. Note that there will normally only be one variable assignment container for these
 	 * quick render settings (the assignments for the graph specified in `GraphPreset`). However, `GraphPreset` may have subgraphs, and subgraphs
@@ -142,9 +167,17 @@ public:
 	FOnMovieGraphQuickRenderGraphChanged OnGraphChangedDelegate;
 #endif
 	
-	/** The graph preset that is used to configure the render. If not specified, the quick render default graph will be used. */
+	/** The graph preset that is used to configure the render if ConfigurationType is Graph. If not specified, the quick render default graph will be used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", DisplayName="Movie Render Graph Config")
 	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;
+
+	/** (Optional) If left blank, will default to system username. Can be shown in burn in as a first point of contact about the content. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration")
+	FString Author;
+
+	/** (Optional) If specified, will be shown in the burn in to allow users to keep track of notes about a render. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", meta=(MultiLine=true))
+	FString Comment;
 	
 	/**
 	 * If this override is set, this sequence will be used instead of the level sequence that's active in Sequencer. In UI-based Quick Render, this
@@ -158,27 +191,36 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", DisplayName="After Render")
 	EMoviePipelinePostRenderActionType PostRenderBehavior = EMoviePipelinePostRenderActionType::PlayRenderOutput;
 
-	/** Enables/disables the ViewportLookFlags property from taking effect. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(InlineEditConditionToggle))
-	bool bOverride_ViewportLookFlags = false;
+	/** Deprecated. Apply Viewport Look is now controlled directly by ViewportLookFlags. */
+	UE_DEPRECATED(5.9, "Apply Viewport Look is now controlled directly by ViewportLookFlags.")
+	UPROPERTY(BlueprintReadWrite, Category="Quick Render", meta=(DeprecatedProperty, DeprecationMessage="Apply Viewport Look is now controlled directly by ViewportLookFlags."))
+	bool bOverride_ViewportLookFlags = true;
 
 	// Note: ViewportLookFlags is an int32 instead of the enum to satisfy the requirement of the Bitmask/BitmaskEnum metadata; this can be changed back to the enum once
 	// a proper customization per the design is done.
 	
 	/** The properties of the viewport that should be applied to the quick render. These will override any equivalent properties specified in the graph. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", DisplayName="Apply Viewport Look", meta=(EditCondition="bOverride_ViewportLookFlags", Bitmask, BitmaskEnum="/Script/MovieRenderPipelineCore.EMovieGraphQuickRenderViewportLookFlags"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", DisplayName="Apply Viewport Look", meta=(Bitmask, BitmaskEnum="/Script/MovieRenderPipelineCore.EMovieGraphQuickRenderViewportLookFlags"))
 	int32 ViewportLookFlags = static_cast<int32>(EMovieGraphQuickRenderViewportLookFlags::None);
 
 	/** The frame range that should be used to render from. Not applicable to modes that only render stills. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", DisplayName="Sequencer Frame Range")
 	EMovieGraphQuickRenderFrameRangeType FrameRangeType = EMovieGraphQuickRenderFrameRangeType::PlaybackRange;
 
+	/** Enables/disables the CustomStartFrame property from taking effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(InlineEditConditionToggle))
+	bool bOverride_CustomStartFrame = false;
+
 	/** The frame in the level sequence that the render will begin on. This frame number is inclusive, meaning that this frame will be included in the rendered frames. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="bOverride_CustomStartFrame"))
 	int32 CustomStartFrame = 0;
 
+	/** Enables/disables the CustomEndFrame property from taking effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(InlineEditConditionToggle))
+	bool bOverride_CustomEndFrame = false;
+
 	/** The frame in the level sequence that the render will end on. This frame number is exclusive, meaning that the rendered frames will include the frames up until (but excluding) this frame. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Quick Render", meta=(EditCondition="bOverride_CustomEndFrame"))
 	int32 CustomEndFrame = 0;
 
 	/** Values that are set on the variables contained within the graph preset. See note on RefreshVariableAssignments(). */
@@ -186,10 +228,32 @@ public:
 	TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>> GraphVariableAssignments;
 
 private:
-#if WITH_EDITOR
+	/** The configuration type that is used to configure the render. Use SetConfigurationType() to change it. */
+	UPROPERTY()
+	EMovieGraphQuickRenderConfigurationType ConfigurationType = EMovieGraphQuickRenderConfigurationType::Basic;
+
+	/** Ensures the Basic configuration used when ConfigurationType is Basic exists. */
+	UMoviePipelineBasicConfig* SetupBasicConfiguration(bool bShouldModify = true);
+
+	/** The Basic configuration that is used to configure the render if ConfigurationType is Basic. */
+	UPROPERTY(Instanced)
+	TObjectPtr<UMoviePipelineBasicConfig> BasicConfig;
+
+	friend class UMovieGraphQuickRenderSettings;
+
+private:
 	//~ Begin UObject Interface
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
+	//~ End UObject Interface
+
+#if WITH_EDITOR
+	/** Lets the parent settings object know that these settings should be saved. */
+	void NotifyNeedsSave();
+
+	//~ Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	//~ End UObject Interface
 #endif
 };

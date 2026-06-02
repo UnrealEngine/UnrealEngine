@@ -166,8 +166,8 @@ private:
 	UE_API UWorld* GetWorldOfType(const EWorldType::Type WorldType) const;
 
 	/**
-	 * Gets the explicitly-set playback range of the level sequence being rendered (set either by a selection in Sequencer, or custom start/end
-	 * frames). If using the unaltered playback range of the level sequence, this will return an empty range.
+	 * Gets the explicitly-set full playback range of the level sequence being rendered. If using the unaltered playback range of the level sequence,
+	 * or if using individually overridden custom start/end frames, this will return an empty range.
 	 */
 	UE_API TRange<FFrameNumber> GetPlaybackRange();
 

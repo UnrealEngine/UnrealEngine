@@ -23,6 +23,9 @@ struct FMovieRenderPipelineCoreObjectVersion
 		/** Added bHasInitializedLegacyPresetDefaults to UMoviePipelineExecutorJob. Pre-existing assets backfill the flag to "true". */
 		JobInitializedLegacyDefaultsTrackingAdded,
 
+		/** Added separate custom start/end frame overrides to Quick Render mode settings. */
+		QuickRenderCustomFrameRangeOverridesAdded,
+
 		// --- Add new versions above this line ---
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

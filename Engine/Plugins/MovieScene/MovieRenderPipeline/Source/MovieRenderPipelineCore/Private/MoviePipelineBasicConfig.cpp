@@ -4,6 +4,7 @@
 
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphNode.h"
+#include "Graph/MovieGraphQuickRenderSettings.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphSamplingMethodNode.h"
@@ -212,6 +213,12 @@ void UMoviePipelineBasicConfig::PostEditChangeProperty(FPropertyChangedEvent& Pr
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	EnforceInvariants();
+
+	// Forward nested Quick Render Basic edits so the owning settings asset is queued for save.
+	if (UMovieGraphQuickRenderModeSettings* QuickRenderSettings = GetTypedOuter<UMovieGraphQuickRenderModeSettings>())
+	{
+		QuickRenderSettings->PostEditChange();
+	}
 }
 #endif
 

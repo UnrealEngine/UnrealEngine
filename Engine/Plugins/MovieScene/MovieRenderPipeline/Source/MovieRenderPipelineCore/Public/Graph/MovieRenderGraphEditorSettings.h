@@ -54,6 +54,30 @@ public:
 	/** Whether the Burn In Class property is shown in Basic Config mode. */
 	UPROPERTY(Config)
 	bool bShowBurnInForBasicConfig = false;
+
+	/** Output types visible as toggle buttons in Quick Render Basic Config mode. */
+	UPROPERTY(Config)
+	TArray<FSoftClassPath> VisibleQuickRenderBasicConfigOutputTypes;
+
+	/** Whether the Burn In Class property is shown in Quick Render Basic Config mode. */
+	UPROPERTY(Config)
+	bool bShowBurnInForQuickRenderBasicConfig = false;
+
+	/** Whether the Author property is shown in Quick Render settings. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderAuthor = false;
+
+	/** Whether the Comment property is shown in Quick Render settings. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderComment = false;
+
+	/** Whether the Output category is shown for Quick Render Basic configuration. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderBasicConfigOutput = true;
+
+	/** Whether the Rendering category is shown for Quick Render Basic configuration. */
+	UPROPERTY(Config)
+	bool bShowQuickRenderBasicConfigRendering = false;
 };
 
 #undef UE_API

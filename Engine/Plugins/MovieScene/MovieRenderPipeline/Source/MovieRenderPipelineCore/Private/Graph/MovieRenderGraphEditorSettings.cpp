@@ -7,13 +7,19 @@
 UMovieRenderGraphEditorSettings::UMovieRenderGraphEditorSettings()
 	: PostRenderSettings(FMovieGraphPostRenderSettings())
 {
-	// Seed default visible output types for Basic Config mode.
+	auto AddDefaultVisibleOutputTypes = [](TArray<FSoftClassPath>& OutVisibleOutputTypes)
+	{
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_MultiLayerEXR")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_JPG")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineMP4Encoder.MovieGraphMP4EncoderNode")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_PNG")));
+		OutVisibleOutputTypes.Add(FSoftClassPath(TEXT("/Script/AppleProResMedia.MovieGraphAppleProResNode")));
+	};
+
+	// Seed default visible output types for Basic Config mode (both in Quick Render and in the queue).
 	// These defaults are used on first launch before the user modifies via the gear menu.
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_MultiLayerEXR")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_JPG")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineMP4Encoder.MovieGraphMP4EncoderNode")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/MovieRenderPipelineRenderPasses.MovieGraphImageSequenceOutputNode_PNG")));
-	VisibleBasicConfigOutputTypes.Add(FSoftClassPath(TEXT("/Script/AppleProResMedia.MovieGraphAppleProResNode")));
+	AddDefaultVisibleOutputTypes(VisibleBasicConfigOutputTypes);
+	AddDefaultVisibleOutputTypes(VisibleQuickRenderBasicConfigOutputTypes);
 }
 
 FName UMovieRenderGraphEditorSettings::GetCategoryName() const

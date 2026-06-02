@@ -4,6 +4,8 @@
 
 #include "Misc/CoreDelegates.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "MoviePipelineBasicConfig.h"
+#include "MovieRenderPipelineCoreObjectVersion.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "UObject/Package.h"
@@ -54,6 +56,7 @@ UMovieGraphQuickRenderModeSettings* UMovieGraphQuickRenderSettings::GetSavedQuic
 	if (!ModeSettings || !IsValid(*ModeSettings))
 	{
 		UMovieGraphQuickRenderModeSettings* NewModeSettings = NewObject<UMovieGraphQuickRenderModeSettings>(QuickRenderSettings, NAME_None, RF_Transactional);
+		NewModeSettings->SetupBasicConfiguration(/*bShouldModify=*/false);
 		QuickRenderSettings->ModeSettings.Add(InternalSettingsGroupName, NewModeSettings);
 
 		return NewModeSettings;
@@ -111,6 +114,48 @@ UMovieGraphQuickRenderModeSettings::UMovieGraphQuickRenderModeSettings()
 {
 }
 
+void UMovieGraphQuickRenderModeSettings::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FMovieRenderPipelineCoreObjectVersion::GUID);
+}
+
+void UMovieGraphQuickRenderModeSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// The deprecated override is no longer exposed; honor ViewportLookFlags for old saved settings.
+	const bool bNeedsViewportLookOverrideMigration = !bOverride_ViewportLookFlags;
+	bOverride_ViewportLookFlags = true;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	const bool bNeedsCustomFrameRangeMigration =
+		GetLinkerCustomVersion(FMovieRenderPipelineCoreObjectVersion::GUID) < FMovieRenderPipelineCoreObjectVersion::QuickRenderCustomFrameRangeOverridesAdded
+		&& FrameRangeType == EMovieGraphQuickRenderFrameRangeType::Custom;
+	if (bNeedsCustomFrameRangeMigration)
+	{
+		bOverride_CustomStartFrame = true;
+		bOverride_CustomEndFrame = true;
+	}
+
+	const bool bNeedsBasicConfigMigration =
+		ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic
+		&& !BasicConfig;
+	if (bNeedsBasicConfigMigration)
+	{
+		SetupBasicConfiguration(/*bShouldModify=*/false);
+	}
+
+#if WITH_EDITOR
+	if (bNeedsViewportLookOverrideMigration || bNeedsCustomFrameRangeMigration || bNeedsBasicConfigMigration)
+	{
+		NotifyNeedsSave();
+	}
+#endif
+}
+
 void UMovieGraphQuickRenderModeSettings::RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings)
 {
 	if (!InSettings)
@@ -134,14 +179,85 @@ UMovieJobVariableAssignmentContainer* UMovieGraphQuickRenderModeSettings::GetVar
 	return nullptr;
 }
 
-#if WITH_EDITOR
-void UMovieGraphQuickRenderModeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+UMoviePipelineBasicConfig* UMovieGraphQuickRenderModeSettings::GetBasicConfig()
 {
-	// Let the parent settings object know that it is dirty and should queue up a save
+	return ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic ? BasicConfig.Get() : nullptr;
+}
+
+const UMoviePipelineBasicConfig* UMovieGraphQuickRenderModeSettings::GetBasicConfig() const
+{
+	return ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic ? BasicConfig.Get() : nullptr;
+}
+
+EMovieGraphQuickRenderConfigurationType UMovieGraphQuickRenderModeSettings::GetConfigurationType() const
+{
+	return ConfigurationType;
+}
+
+void UMovieGraphQuickRenderModeSettings::SetConfigurationType(const EMovieGraphQuickRenderConfigurationType InConfigurationType)
+{
+	if (ConfigurationType == InConfigurationType)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	Modify();
+#endif
+
+	ConfigurationType = InConfigurationType;
+
+	if (ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic)
+	{
+		SetupBasicConfiguration();
+	}
+	else if (ConfigurationType == EMovieGraphQuickRenderConfigurationType::Graph)
+	{
+		RefreshVariableAssignments(this);
+	}
+
+#if WITH_EDITOR
+	NotifyNeedsSave();
+#endif
+}
+
+UMoviePipelineBasicConfig* UMovieGraphQuickRenderModeSettings::SetupBasicConfiguration(const bool bShouldModify)
+{
+	if (!BasicConfig)
+	{
+#if WITH_EDITOR
+		if (bShouldModify)
+		{
+			Modify();
+		}
+#endif
+
+		BasicConfig = NewObject<UMoviePipelineBasicConfig>(this);
+	}
+
+	BasicConfig->SetFlags(RF_Transactional);
+
+	return BasicConfig;
+}
+
+#if WITH_EDITOR
+void UMovieGraphQuickRenderModeSettings::NotifyNeedsSave()
+{
 	if (UMovieGraphQuickRenderSettings* QuickRenderSettings = GetTypedOuter<UMovieGraphQuickRenderSettings>())
 	{
 		QuickRenderSettings->NotifyNeedsSave();
 	}
+}
+
+void UMovieGraphQuickRenderModeSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Defensive: ensure a Basic config exists in case these settings were created outside the normal load/creation flows.
+	if (ConfigurationType == EMovieGraphQuickRenderConfigurationType::Basic)
+	{
+		SetupBasicConfiguration();
+	}
+
+	NotifyNeedsSave();
 	
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -149,6 +265,7 @@ void UMovieGraphQuickRenderModeSettings::PostEditChangeProperty(FPropertyChanged
 void UMovieGraphQuickRenderModeSettings::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	Super::PostTransacted(TransactionEvent);
+	NotifyNeedsSave();
 
 	// Refresh the variable assignments if the graph preset changes. This is done in PostTransacted() rather than PostEditChangeProperty() so the
 	// change to GraphPreset can be picked up when the user changes it directly AND when changed through undo/redo.

@@ -5,8 +5,12 @@
 #include "Customizations/Graph/MovieGraphQuickRenderSettingsCustomization.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
 #include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Graph/MovieGraphQuickRender.h"
+#include "IDetailsView.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
 #include "MoviePipelineQuickRenderUIState.h"
@@ -18,11 +22,17 @@
 #include "MovieRenderPipelineStyle.h"
 #include "PropertyEditorModule.h"
 #include "SActionButton.h"
+#include "Styling/AppStyle.h"
 #include "Styling/ToolBarStyle.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Text/STextBlock.h"
 
 class UMovieGraphVariable;
 class UMovieGraphConfig;
@@ -179,7 +189,10 @@ void FMoviePipelineQuickRenderMenu::OpenQuickRenderSettingsWindow(const FToolMen
 	}
 	
 	// Update the graph preset's variable assignments in case the graph was updated since the last time the window opened
-	UpdateVariableAssignmentsForCurrentGraph();
+	if (QuickRenderModeSettings->GetConfigurationType() == EMovieGraphQuickRenderConfigurationType::Graph)
+	{
+		UpdateVariableAssignmentsForCurrentGraph();
+	}
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
@@ -264,6 +277,75 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 					return ModeEnum->GetToolTipTextByIndex(ModeEnum->GetIndexByValue(static_cast<int64>(GetQuickRenderMode())));
 				})
 			];
+		};
+
+	auto GenerateSettingsGearMenu = []() -> TSharedRef<SWidget>
+	{
+		FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/false, nullptr);
+
+		auto AddSettingsToggle = [&MenuBuilder](
+			const FText& InLabel,
+			const FText& InToolTip,
+			TFunction<bool(const UMovieRenderGraphEditorSettings*)> GetValue,
+			TFunction<void(UMovieRenderGraphEditorSettings*)> ToggleValue)
+		{
+			MenuBuilder.AddMenuEntry(
+				InLabel,
+				InToolTip,
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([ToggleValue]()
+					{
+						UMovieRenderGraphEditorSettings* Settings = GetMutableDefault<UMovieRenderGraphEditorSettings>();
+						ToggleValue(Settings);
+						Settings->SaveConfig();
+
+						if (const TSharedPtr<IDetailsView> DetailsPanel = WeakDetailsPanel.Pin())
+						{
+							DetailsPanel->ForceRefresh();
+						}
+					}),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([GetValue]()
+					{
+						return GetValue(GetDefault<UMovieRenderGraphEditorSettings>());
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton);
+		};
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("QuickRenderSettingsShowSection", "SHOW"));
+		{
+			AddSettingsToggle(
+				LOCTEXT("QuickRenderSettingsShowAuthor", "Author"),
+				LOCTEXT("QuickRenderSettingsShowAuthorTooltip", "Show the Author property in Quick Render settings."),
+				[](const UMovieRenderGraphEditorSettings* Settings) { return Settings->bShowQuickRenderAuthor; },
+				[](UMovieRenderGraphEditorSettings* Settings) { Settings->bShowQuickRenderAuthor = !Settings->bShowQuickRenderAuthor; });
+			AddSettingsToggle(
+				LOCTEXT("QuickRenderSettingsShowComment", "Comment"),
+				LOCTEXT("QuickRenderSettingsShowCommentTooltip", "Show the Comment property in Quick Render settings."),
+				[](const UMovieRenderGraphEditorSettings* Settings) { return Settings->bShowQuickRenderComment; },
+				[](UMovieRenderGraphEditorSettings* Settings) { Settings->bShowQuickRenderComment = !Settings->bShowQuickRenderComment; });
+		}
+		MenuBuilder.EndSection();
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("QuickRenderSettingsBasicPropertiesSection", "BASIC PROPERTIES"));
+		{
+			AddSettingsToggle(
+				LOCTEXT("QuickRenderSettingsShowOutput", "Output"),
+				LOCTEXT("QuickRenderSettingsShowOutputTooltip", "Show the Output category for Quick Render Basic configuration."),
+				[](const UMovieRenderGraphEditorSettings* Settings) { return Settings->bShowQuickRenderBasicConfigOutput; },
+				[](UMovieRenderGraphEditorSettings* Settings) { Settings->bShowQuickRenderBasicConfigOutput = !Settings->bShowQuickRenderBasicConfigOutput; });
+			AddSettingsToggle(
+				LOCTEXT("QuickRenderSettingsShowRendering", "Rendering"),
+				LOCTEXT("QuickRenderSettingsShowRenderingTooltip", "Show the Rendering category for Quick Render Basic configuration."),
+				[](const UMovieRenderGraphEditorSettings* Settings) { return Settings->bShowQuickRenderBasicConfigRendering; },
+				[](UMovieRenderGraphEditorSettings* Settings) { Settings->bShowQuickRenderBasicConfigRendering = !Settings->bShowQuickRenderBasicConfigRendering; });
+		}
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
 	};
 	
 	FToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
@@ -316,6 +398,28 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 			
 			return FReply::Handled();
 		}),
+		NAME_None, false, HAlign_Right);
+
+	// Add a spacer to force the gear menu to the right side
+	FMenuEntryStyleParams SpacerStyleParams;
+	SpacerStyleParams.SizeRule = FSizeParam::SizeRule_Stretch;
+	SpacerStyleParams.FillSize = 1.f;
+	ToolbarBuilder.AddWidget(SNew(SSpacer), SpacerStyleParams, NAME_None, /*bInSearchable=*/false);
+
+	// Add the gear/settings menu
+	ToolbarBuilder.AddWidget(
+		SNew(SComboButton)
+		.HasDownArrow(false)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.ToolTipText(LOCTEXT("QuickRenderGearMenuTooltip", "Quick Render Options"))
+		.OnGetMenuContent_Lambda(GenerateSettingsGearMenu)
+		.ButtonContent()
+		[
+			SNew(SImage)
+			.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
+			.DesiredSizeOverride(FVector2D(16.f, 16.f))
+			.ColorAndOpacity(FSlateColor::UseForeground())
+		],
 		NAME_None, false, HAlign_Right);
 
 	ToolbarBuilder.EndSection();
@@ -424,9 +528,17 @@ void FMoviePipelineQuickRenderMenu::GenerateQuickRenderConfigurationMenuSection(
 			.Text_Lambda([]()
 			{
 				// Generate "Configuration" text
-				const FText GraphName = !QuickRenderModeSettings->GraphPreset.IsNull()
-					? FText::FromString(QuickRenderModeSettings->GraphPreset.GetAssetName())
-					: LOCTEXT("QuickRenderConfigMenu_InvalidGraph", "Invalid");
+				FText ConfigurationName;
+				if (QuickRenderModeSettings->GetConfigurationType() == EMovieGraphQuickRenderConfigurationType::Basic)
+				{
+					ConfigurationName = LOCTEXT("QuickRenderConfigMenu_Basic", "Basic");
+				}
+				else
+				{
+					ConfigurationName = !QuickRenderModeSettings->GraphPreset.IsNull()
+						? FText::FromString(QuickRenderModeSettings->GraphPreset.GetAssetName())
+						: LOCTEXT("QuickRenderConfigMenu_InvalidGraph", "Invalid");
+				}
 				
 				// Generate "After Render" text
 				const FText AfterRender = (QuickRenderModeSettings->PostRenderBehavior == EMoviePipelinePostRenderActionType::PlayRenderOutput)
@@ -460,7 +572,7 @@ void FMoviePipelineQuickRenderMenu::GenerateQuickRenderConfigurationMenuSection(
 				FText ConfigurationSummaryText = FText::Format(
 					LOCTEXT("QuickRenderConfigurationSummary", "Configuration: <RichTextBlock.BoldHighlight>{0}</>\nAfter Render: {1}\nApply Viewport Look: {2}\nSequencer Frame Range: {3}"),
 					{
-						GraphName,
+						ConfigurationName,
 						AfterRender,
 						FText::Join(LOCTEXT("CommaDelim", ", "), ViewportFlags),
 						SequencerFrameRange,
@@ -584,7 +696,10 @@ void FMoviePipelineQuickRenderMenu::InitQuickRenderModeSettingsFromMode(const EM
 
 void FMoviePipelineQuickRenderMenu::UpdateVariableAssignmentsForCurrentGraph()
 {
-	MoviePipeline::RefreshVariableAssignments(QuickRenderModeSettings->GraphPreset.LoadSynchronous(), QuickRenderModeSettings->GraphVariableAssignments, QuickRenderModeSettings.Get());
+	if (QuickRenderModeSettings->GetConfigurationType() == EMovieGraphQuickRenderConfigurationType::Graph)
+	{
+		MoviePipeline::RefreshVariableAssignments(QuickRenderModeSettings->GraphPreset.LoadSynchronous(), QuickRenderModeSettings->GraphVariableAssignments, QuickRenderModeSettings.Get());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
