@@ -8,6 +8,7 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/SecureHash.h"
+#include "Templates/PimplPtr.h"
 #include "UObject/GCObject.h"
 #include "UObject/UnrealType.h"
 #include "Containers/Queue.h"
@@ -149,7 +150,7 @@ private:
 	TArray<FNiagaraTypeDefinition> RegisteredNumericTypes;
 	TArray<FNiagaraTypeDefinition> RegisteredIndexTypes;
 
-	TMap<uint32, int32> RegisteredTypeIndexMap;
+	TPimplPtr<struct FNiagaraTypeRegistryMap> RegisteredTypeIndexMap;
 	TMap<uint32, FNiagaraLwcStructConverter> RegisteredStructConversionMap;
 
 	// For each entry in RegisteredTypes we store the SoftObjectPath of the underlying
