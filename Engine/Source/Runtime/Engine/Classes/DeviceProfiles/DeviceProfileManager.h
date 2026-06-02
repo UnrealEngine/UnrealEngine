@@ -128,6 +128,18 @@ public:
 	*/
 	ENGINE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile);
 
+	/** Same as above, but pre-seeds matched fragments and skips the matching-rules rematch. */
+	ENGINE_API void SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments);
+
+	/** Read and process all of the fragment matching rules. Returns an array containing the names of fragments selected. */
+	static ENGINE_API TArray<FSelectedFragmentProperties> FindMatchingFragments(const FString& ParentDP, class FConfigCacheIni* PreviewConfigSystem);
+
+	/** Convert a FSelectedFragmentProperties array to a string. */
+	static ENGINE_API const FString FragmentPropertyArrayToFragmentString(const TArray<FSelectedFragmentProperties>& FragmentProperties, bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
+
+	/** Parse the engine's fragment-string format ("Frag1,[tag]Frag2,...") into a fragment array. Inverse of FragmentPropertyArrayToFragmentString. */
+	static ENGINE_API TArray<FSelectedFragmentProperties> FragmentStringToFragmentProperties(const FString& FragmentString);
+
 	/**
 	* Restore the device profile to the default for this device
 	*/
@@ -320,15 +332,8 @@ private:
 	 */
 	static ENGINE_API void SetDeviceProfileCVars(const FString& DeviceProfileName);
 
-
-	/** Read and process all of the fragment matching rules. Returns an array containing the names of fragments selected. */
-	static ENGINE_API TArray<FSelectedFragmentProperties> FindMatchingFragments(const FString& ParentDP, class FConfigCacheIni* PreviewConfigSystem);
-
 	/** Read and discover all of the possible fragments referenced by the matching rules. Returns an array containing the names of fragments selected. */
 	static ENGINE_API TArray<FString> FindAllReferencedFragmentsFromMatchedRules(const FString& ParentDP, FConfigCacheIni* ConfigSystem);
-
-	/** Convert a FSelectedFragmentProperties array to a string */
-	static ENGINE_API const FString FragmentPropertyArrayToFragmentString(const TArray<FSelectedFragmentProperties>& FragmentProperties, bool bEnabledOnly, bool bIncludeTags, bool bAlphaSort);
 
 	/** Get the current platform's the selector module. Can return null */
 	static ENGINE_API class IDeviceProfileSelectorModule* GetDeviceProfileSelectorModule();

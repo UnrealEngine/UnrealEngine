@@ -325,6 +325,11 @@ void FIOSPreviewDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FS
 	SelectorProperties = InSelectorProperties;
 }
 
+TMap<FString, FString> FIOSPreviewDeviceProfileSelectorModule::GetSelectorProperties() const
+{
+	return SelectorProperties;
+}
+
 bool FIOSPreviewDeviceProfileSelectorModule::GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT)
 {
 	if (const FString* Found = SelectorProperties.Find(PropertyType.ToString()))

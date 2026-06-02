@@ -1487,17 +1487,27 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 */
 void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile)
 {
+	// Empty fragments PlatformFragmentsSelected is cleared, so InitializeCVarsForActiveDeviceProfile will re-match.
+	SetOverrideDeviceProfile(DeviceProfile, {});
+}
+
+void UDeviceProfileManager::SetOverrideDeviceProfile(UDeviceProfile* DeviceProfile, const TArray<FSelectedFragmentProperties>& Fragments)
+{
+	if (!ensure(DeviceProfile))
+	{
+		return;
+	}
+
 	// If we're not already overriding record the BaseDeviceProfile
-	if(!BaseDeviceProfile)
+	if (!BaseDeviceProfile)
 	{
 		BaseDeviceProfile = DeviceProfileManagerSingleton->GetActiveProfile();
 	}
-	UE_LOGF(LogDeviceProfileManager, Log, "Overriding DeviceProfile to %ls, base device profile %ls", *DeviceProfile->GetName(), *BaseDeviceProfile->GetName() );
-
-	// reset any fragments, this will cause them to be rematched.
-	PlatformFragmentsSelected.Empty();
+	UE_LOGF(LogDeviceProfileManager, Log, "Overriding DeviceProfile to %ls with %d explicit fragment(s), base device profile %ls", *DeviceProfile->GetName(), Fragments.Num(), *BaseDeviceProfile->GetName());
 	// restore to the pre-DP cvar state:
 	RestorePushedState(PushedSettings);
+	// Pre-seed so InitializeCVarsForActiveDeviceProfile honours these fragments instead of re-matching.
+	PlatformFragmentsSelected = Fragments;
 
 	// activate new one!
 	DeviceProfileManagerSingleton->SetActiveDeviceProfile(DeviceProfile);

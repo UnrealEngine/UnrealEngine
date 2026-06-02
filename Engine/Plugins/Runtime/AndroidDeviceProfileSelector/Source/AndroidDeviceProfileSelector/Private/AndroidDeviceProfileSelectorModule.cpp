@@ -339,3 +339,8 @@ void FAndroidDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FStri
 	}
 	FAndroidDeviceProfileSelector::SetSelectorProperties(SelectorPropertiesIn);
 }
+
+TMap<FString, FString> FAndroidDeviceProfileSelectorModule::GetSelectorProperties() const
+{
+	return FAndroidDeviceProfileSelector::GetSelectorProperties();
+}

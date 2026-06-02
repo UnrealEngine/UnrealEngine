@@ -26,6 +26,7 @@ public:
 #endif
 	// Set the device parameters this selector will use.
 	virtual void SetSelectorProperties(const TMap<FString, FString>& SelectorProperties) override;
+	virtual TMap<FString, FString> GetSelectorProperties() const override;
 	virtual bool GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT) override;
 	//~ End IDeviceProfileSelectorModule Interface
 

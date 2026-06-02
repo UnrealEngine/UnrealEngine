@@ -24,6 +24,7 @@ public:
 	virtual bool CanGetDeviceParametersFromJson() override { return true; }
 	virtual const EShaderPlatform GetPreviewShaderPlatform() override;
 	virtual void SetSelectorProperties(const TMap<FString, FString>& InSelectorProperties) override;
+	virtual TMap<FString, FString> GetSelectorProperties() const override;
 	virtual bool GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT) override;
 #endif
 	//~ End IDeviceProfileSelectorModule Interface
