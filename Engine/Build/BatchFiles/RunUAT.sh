@@ -91,7 +91,7 @@ fi
 
 if [ "$UATCompileArg" = "-compile" ]; then
   # see if the .csproj exists to be compiled
-	if [ ! -f Source/Programs/AutomationTool/AutomationTool.csproj ]; then
+	if [ ! -f Source/Programs/AutomationTool/AutomationTool/AutomationTool.csproj ]; then
 		echo No project to compile, attempting to use precompiled AutomationTool
 		UATCompileArg=
 	else

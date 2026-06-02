@@ -109051,7 +109051,6 @@
     <File Name="Engine/Source/Programs/AutomationTool/Gauntlet/SelfTest/TestData/GifTest/screenshot00032.jpg" Hash="96ddcac6a9fce61ad4a54831c7cb8763e2cdc268" />
     <File Name="Engine/Source/Programs/AutomationTool/Gauntlet/SelfTest/TestData/GifTest/screenshot00033.jpg" Hash="7d90d42d582686984dd61e15ef77a64044e4fcec" />
     <File Name="Engine/Source/Programs/AutomationTool/Gauntlet/SelfTest/TestData/GifTest/screenshot00034.jpg" Hash="a5f712247ba8e07dfa4e702d921ca3bbc4b02777" />
-    <File Name="Engine/Source/Programs/AutomationTool/HordeTest" Hash="71eedff1581e1121b3c2dd55a32fea23c4f62c47" />
     <File Name="Engine/Source/Programs/AutomationTool/IOS/ExportOptions.plist.template" Hash="a60f2caed99def1c6960229380a20984194ab428" />
     <File Name="Engine/Source/Programs/AutomationTool/IOS/Resources/GreenCheck.png" Hash="588ca5863bb17682930d18ab42dd58b5cf65428f" />
     <File Name="Engine/Source/Programs/AutomationTool/IOS/Resources/GreyCheck.png" Hash="2d9a0f6f0c4788d0a6da7526795767536e1bd835" />
@@ -173848,7 +173847,6 @@
     <Blob Hash="71ecb56b735375b1b12e44e3fef44d2534478b51" Size="804" PackHash="ec47a61c9e578fd55eb52d1035235a98b560b026" PackOffset="227704" />
     <Blob Hash="71ed457a540da897f9fd388bfa23b6c6faa4b81e" Size="112" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="361424" />
     <Blob Hash="71ee8b2839fc1f104467a6a7f0b0999e925e9a80" Size="16778" PackHash="d2e28c1ee191cbceb1e1520487a7f49849b38d30" PackOffset="2072680" />
-    <Blob Hash="71eedff1581e1121b3c2dd55a32fea23c4f62c47" Size="37" PackHash="61e2129a73fd7736ad1679a7b9817028dea3c8ca" PackOffset="2050133" />
     <Blob Hash="71efce14f52e2b994242facae86b0b4a87ed2e23" Size="7248" PackHash="ab3d993f79975671cc4d365c43c1ad5a27c71c15" PackOffset="430264" />
     <Blob Hash="71f0d1aa46976a1115d5ee2b0124a6bdc9725355" Size="568" PackHash="23f8345e931944145e25d9464045e670fa2aa826" PackOffset="402834" />
     <Blob Hash="71f20f539ce8fc41af55995eb83c9f344f5fc359" Size="83" PackHash="cf419e1cc05498d3f2431624f82cddae1bdc5c18" PackOffset="2097009" />

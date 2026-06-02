@@ -2500,7 +2500,13 @@ namespace UnrealBuildTool
 
 		private void AddAutomationToolProject(PrimaryProjectFolder ProgramsFolder)
 		{
-			VCSharpProjectFile AutomationToolProject = AddSimpleCSharpProject("AutomationTool", bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
+			FileReference AutomationToolCsproj = FileReference.Combine(
+				Unreal.EngineSourceDirectory,
+				"Programs",
+				"AutomationTool",
+				"AutomationTool",
+				"AutomationTool.csproj");
+			VCSharpProjectFile AutomationToolProject = AddSimpleCSharpProject(AutomationToolCsproj, bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
 			if (AutomationToolProject != null)
 			{
 				lock (ProgramsFolder)
@@ -2513,21 +2519,23 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds a C# project to the primary project
 		/// </summary>
-		/// <param name="ProjectName">Name of project file to add</param>
+		/// <param name="ProjectPath">The path to the project to add</param>
 		/// <param name="bShouldBuildForAllSolutionTargets"></param>
 		/// <param name="bForceDevelopmentConfiguration"></param>
 		/// <param name="bShouldBuildByDefaultForSolutionTargets"></param>
 		/// <returns>ProjectFile if the operation was successful, otherwise null.</returns>
-		private VCSharpProjectFile AddSimpleCSharpProject(string ProjectName, bool bShouldBuildForAllSolutionTargets = false, bool bForceDevelopmentConfiguration = false, bool bShouldBuildByDefaultForSolutionTargets = true)
+		private VCSharpProjectFile AddSimpleCSharpProject(
+			FileReference ProjectPath,
+			bool bShouldBuildForAllSolutionTargets,
+			bool bForceDevelopmentConfiguration,
+			bool bShouldBuildByDefaultForSolutionTargets = true)
 		{
 			VCSharpProjectFile Project;
 
-			FileReference ProjectFileName = FileReference.Combine(Unreal.EngineSourceDirectory, "Programs", ProjectName, Path.GetFileName(ProjectName) + ".csproj");
-
-			FileInfo Info = new FileInfo(ProjectFileName.FullName);
+			FileInfo Info = new(ProjectPath.FullName);
 			if (Info.Exists)
 			{
-				Project = CSharpProjCache[ProjectFileName];
+				Project = CSharpProjCache[ProjectPath];
 
 				Project.ShouldBuildForAllSolutionTargets = bShouldBuildForAllSolutionTargets;
 				Project.ShouldBuildByDefaultForSolutionTargets = bShouldBuildByDefaultForSolutionTargets;
@@ -2535,7 +2543,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				throw new BuildException(ProjectFileName.FullName + " doesn't exist!");
+				throw new BuildException(ProjectPath.FullName + " doesn't exist!");
 			}
 
 			return Project;
