@@ -12948,7 +12948,8 @@ int32 UMaterialExpressionCustom::Compile(class FMaterialCompiler* Compiler, int3
 	// in the custom HLSL, rather than using the input pin value.  The fixup function has a parser that is aware of HLSL syntax, and able to tokenize out
 	// identifiers, and handle symbol sequences (such as Input.ID or Input.Fetch) that will be substituted into SceneTextureFetch calls.
 	TArray<int8> SceneTextureInfo;
-	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo);
+	TArray<UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef> ScannedSceneTextureRefsUnused;
+	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
 
 	for( int32 i=0;i<Inputs.Num();i++ )
 	{
@@ -12997,7 +12998,8 @@ int32 UMaterialExpressionCustom::CompilePreview(class FMaterialCompiler* Compile
 	TArray<int32> CompiledInputs;
 
 	TArray<int8> SceneTextureInfo;
-	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo);
+	TArray<UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef> ScannedSceneTextureRefsUnused;
+	UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefsUnused);
 
 	for (int32 i = 0; i < Inputs.Num(); i++)
 	{

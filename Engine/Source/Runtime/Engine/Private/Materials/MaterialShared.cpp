@@ -6737,9 +6737,340 @@ const TCHAR* FindHlslIdentifierInCode(const TCHAR*& Code, const TCHAR* Identifie
 //		// This also works fine, because InputName is inside the macro, and not a macro argument
 //		#define WEIGHTED_FETCH_SCENE_TEXTURE(SampleIndex) \
 //			(InputName.Fetch(Offsets[SampleIndex], 0) * Weights[SampleIndex])
-//
-FString CustomExpressionSceneTextureInputFixup(const UMaterialExpressionCustom* Custom, const TCHAR* Code, TArray<int8>& OutSceneTextureInfo)
+
+// Helpers gated by `#if NEEDS_SCENE_TEXTURES`. Artists inline these in Custom HLSL without wiring a SceneTexture pin, so
+// scanning for them lets us set the define + mark the right textures used even when no scene-texture node survives analysis.
+static const TCHAR* const GCustomHLSLGatedSceneTextureHelperNames[] = {
+	TEXT("SceneTextureLookup"),
+	TEXT("SceneTextureLookupCommon"),
+	TEXT("SceneTextureFetch"),
+	TEXT("SceneTextureFetchFunc"),
+	TEXT("MobileSceneTextureLookup"),
+};
+
+// The UV/size helpers (GetDefaultSceneTextureUV/ClampSceneTextureUV/GetSceneTextureBufferSize/ViewSize) are intentionally
+// not scanned: they compute UVs/sizes from view uniforms rather than sampling, so they need neither the define nor binding.
+
+// Skip HLSL whitespace, line comments, and block comments. Advances Cursor in place.
+static void CustomHLSL_SkipWhitespaceAndComments(const TCHAR*& Cursor)
 {
+	while (*Cursor)
+	{
+		if (FChar::IsWhitespace(*Cursor))
+		{
+			++Cursor;
+			continue;
+		}
+		if (Cursor[0] == TEXT('/') && Cursor[1] == TEXT('/'))
+		{
+			Cursor += 2;
+			while (*Cursor && *Cursor != TEXT('\n'))
+			{
+				++Cursor;
+			}
+			continue;
+		}
+		if (Cursor[0] == TEXT('/') && Cursor[1] == TEXT('*'))
+		{
+			Cursor += 2;
+			while (*Cursor && !(Cursor[0] == TEXT('*') && Cursor[1] == TEXT('/')))
+			{
+				++Cursor;
+			}
+			if (*Cursor)
+			{
+				Cursor += 2;
+			}
+			continue;
+		}
+		break;
+	}
+}
+
+// Resolve a PPI_* token to its ESceneTextureId integer value, or INDEX_NONE if unknown.
+static int32 CustomHLSL_ResolvePPIToken(FStringView Token)
+{
+	if (!Token.StartsWith(TEXT("PPI_")))
+	{
+		return INDEX_NONE;
+	}
+	const UEnum* Enum = StaticEnum<ESceneTextureId>();
+	const int64 Value = Enum ? Enum->GetValueByNameString(FString(Token)) : INDEX_NONE;
+	return Value != INDEX_NONE ? static_cast<int32>(Value) : INDEX_NONE;
+}
+
+// Constant propagation: map `<ident> = <int-literal | PPI_*>` so a call whose index is a local constant (e.g.
+// `int BufferIndex = 2`) still resolves to the actual texture. Idents with an unresolvable or conflicting assignment are
+// poisoned to INDEX_NONE so a genuinely dynamic index is never mistaken for a constant.
+static void CustomHLSL_CollectConstSceneTextureIds(const TCHAR* Code, TMap<FString, int32>& OutConstIds)
+{
+	const TCHAR* Cursor = Code;
+	while (*Cursor)
+	{
+		CustomHLSL_SkipWhitespaceAndComments(Cursor);
+		if (!*Cursor)
+		{
+			break;
+		}
+
+		// Only identifiers can be assignment targets; skip any other single character.
+		if (!(FChar::IsAlpha(*Cursor) || *Cursor == TEXT('_')))
+		{
+			++Cursor;
+			continue;
+		}
+
+		// Read the identifier token. Type keywords like `int` land here too but aren't followed by `=`, so they're ignored.
+		const TCHAR* NameStart = Cursor;
+		while (FChar::IsAlnum(*Cursor) || *Cursor == TEXT('_'))
+		{
+			++Cursor;
+		}
+		FString VarName(FStringView(NameStart, Cursor - NameStart));
+
+		// Require a single `=` (assignment), rejecting `==` and compound operators (`+=`, `<=`, ...).
+		CustomHLSL_SkipWhitespaceAndComments(Cursor);
+		if (*Cursor != TEXT('=') || Cursor[1] == TEXT('='))
+		{
+			continue;
+		}
+		++Cursor;
+		CustomHLSL_SkipWhitespaceAndComments(Cursor);
+
+		int32 ResolvedValue = INDEX_NONE;
+		if (FChar::IsDigit(*Cursor))
+		{
+			int32 Value = 0;
+			while (FChar::IsDigit(*Cursor))
+			{
+				Value = Value * 10 + (*Cursor - TEXT('0'));
+				++Cursor;
+			}
+			// Reject floats and type-suffixed literals (1.0f, 2u, ...).
+			const bool bPlainInt = !(*Cursor == TEXT('.')
+				|| *Cursor == TEXT('f') || *Cursor == TEXT('F')
+				|| *Cursor == TEXT('u') || *Cursor == TEXT('U')
+				|| FChar::IsAlnum(*Cursor) || *Cursor == TEXT('_'));
+			if (bPlainInt)
+			{
+				ResolvedValue = Value;
+			}
+		}
+		else if (FChar::IsAlpha(*Cursor) || *Cursor == TEXT('_'))
+		{
+			const TCHAR* ValStart = Cursor;
+			while (FChar::IsAlnum(*Cursor) || *Cursor == TEXT('_'))
+			{
+				++Cursor;
+			}
+			ResolvedValue = CustomHLSL_ResolvePPIToken(FStringView(ValStart, Cursor - ValStart));
+		}
+
+		// Poison on any conflicting or unresolvable assignment so a dynamic reassignment isn't mistaken for a constant.
+		if (int32* Existing = OutConstIds.Find(VarName))
+		{
+			if (*Existing != ResolvedValue)
+			{
+				*Existing = INDEX_NONE;
+			}
+		}
+		else
+		{
+			OutConstIds.Add(VarName, ResolvedValue);
+		}
+	}
+}
+
+// Cursor points just after a helper identifier. Resolve the call's SceneTextureIndex arg — an integer literal, PPI_* /
+// PPIUser_* token, or local constant (via ConstIds) — into OutRef. Returns false if no id could be resolved.
+static bool CustomHLSL_TryResolveSceneTextureIdFromCall(const TCHAR*& Cursor, const TMap<FString, int32>& ConstIds, FCustomHLSLSceneTextureRef& OutRef)
+{
+	CustomHLSL_SkipWhitespaceAndComments(Cursor);
+	if (*Cursor != TEXT('('))
+	{
+		return false;
+	}
+	++Cursor;
+
+	bool bFoundId = false;
+	int32 ParenDepth = 0;
+
+	while (*Cursor)
+	{
+		CustomHLSL_SkipWhitespaceAndComments(Cursor);
+		if (!*Cursor)
+		{
+			break;
+		}
+
+		if (*Cursor == TEXT('('))
+		{
+			++ParenDepth;
+			++Cursor;
+			continue;
+		}
+		if (*Cursor == TEXT(')'))
+		{
+			if (ParenDepth == 0)
+			{
+				++Cursor;
+				return bFoundId;
+			}
+			--ParenDepth;
+			++Cursor;
+			continue;
+		}
+
+		// Only inspect tokens at the outer paren depth. Nested expressions are walked through.
+		if (ParenDepth > 0 || bFoundId)
+		{
+			++Cursor;
+			continue;
+		}
+
+		// Decimal integer literal = direct SceneTextureId; reject floats and type-suffixed literals (1.0f, 2u).
+		if (FChar::IsDigit(*Cursor))
+		{
+			int32 Value = 0;
+			while (FChar::IsDigit(*Cursor))
+			{
+				Value = Value * 10 + (*Cursor - TEXT('0'));
+				++Cursor;
+			}
+			if (*Cursor == TEXT('.')
+				|| *Cursor == TEXT('f') || *Cursor == TEXT('F')
+				|| *Cursor == TEXT('u') || *Cursor == TEXT('U')
+				|| FChar::IsAlpha(*Cursor))
+			{
+				while (FChar::IsAlnum(*Cursor) || *Cursor == TEXT('.') || *Cursor == TEXT('_'))
+				{
+					++Cursor;
+				}
+				continue;
+			}
+			OutRef.bIsUserSceneTexture = false;
+			OutRef.SceneTextureId = static_cast<ESceneTextureId>(Value);
+			bFoundId = true;
+			continue;
+		}
+
+		// Identifier — must be PPI_* (standard) or PPIUser_<Name> (UserSceneTexture).
+		if (FChar::IsAlpha(*Cursor) || *Cursor == TEXT('_'))
+		{
+			const TCHAR* IdStart = Cursor;
+			while (FChar::IsAlnum(*Cursor) || *Cursor == TEXT('_'))
+			{
+				++Cursor;
+			}
+			FStringView Id(IdStart, Cursor - IdStart);
+
+			if (Id.StartsWith(TEXT("PPIUser_")))
+			{
+				FStringView UserName = Id.RightChop(8);
+				if (!UserName.IsEmpty())
+				{
+					OutRef.bIsUserSceneTexture = true;
+					OutRef.UserSceneTexture = FName(UserName);
+					bFoundId = true;
+				}
+				continue;
+			}
+			if (Id.StartsWith(TEXT("PPI_")))
+			{
+				const int32 Value = CustomHLSL_ResolvePPIToken(Id);
+				if (Value != INDEX_NONE)
+				{
+					OutRef.bIsUserSceneTexture = false;
+					OutRef.SceneTextureId = static_cast<ESceneTextureId>(Value);
+					bFoundId = true;
+				}
+				continue;
+			}
+			// Plain identifier: resolve via constant propagation. A poisoned (INDEX_NONE) entry means dynamic — keep scanning.
+			if (const int32* ConstValue = ConstIds.Find(FString(Id)))
+			{
+				if (*ConstValue != INDEX_NONE)
+				{
+					OutRef.bIsUserSceneTexture = false;
+					OutRef.SceneTextureId = static_cast<ESceneTextureId>(*ConstValue);
+					bFoundId = true;
+				}
+				continue;
+			}
+			// Some other identifier (Parameters, NewUV, etc.) — keep scanning.
+			continue;
+		}
+
+		++Cursor;
+	}
+
+	return bFoundId;
+}
+
+// Scan the Custom HLSL for inline gated-helper calls, emitting one ref per call with its resolved SceneTextureId so it
+// drives validation + UsedSceneTextures like a wired SceneTexture node; unresolvable ids fall back to a force-needs ref.
+// Runs on the pre-fixup source — fixup-substituted lookups are already tracked via OutSceneTextureInfo, not here.
+static void ScanCustomHLSLForSceneTextureRefs(const TCHAR* Code, TArray<FCustomHLSLSceneTextureRef>& OutRefs)
+{
+	if (!Code || !*Code)
+	{
+		return;
+	}
+
+	// Map of local `int Foo = <literal|PPI_*>` constants, used to resolve index args that aren't literals themselves.
+	TMap<FString, int32> ConstIds;
+	CustomHLSL_CollectConstSceneTextureIds(Code, ConstIds);
+
+	TArray<FStringView> CompoundTokens;
+	for (const TCHAR* HelperName : GCustomHLSLGatedSceneTextureHelperNames)
+	{
+		const TCHAR* Cursor = Code;
+		while (FindHlslIdentifierInCode(Cursor, HelperName, CompoundTokens))
+		{
+			// A compound identifier like `Foo.SceneTextureLookupCommon` is never a real call to the helper, skip it.
+			if (CompoundTokens.Num() != 0)
+			{
+				continue;
+			}
+
+			FCustomHLSLSceneTextureRef Ref;
+			if (CustomHLSL_TryResolveSceneTextureIdFromCall(Cursor, ConstIds, Ref))
+			{
+				OutRefs.AddUnique(Ref);
+			}
+			else
+			{
+				// Dynamic/unresolvable id: can't validate or mark a specific texture, but still force the define so it compiles.
+				FCustomHLSLSceneTextureRef ForceRef;
+				ForceRef.bForceNeedsSceneTextures = true;
+				OutRefs.AddUnique(ForceRef);
+			}
+		}
+	}
+}
+
+FString CustomExpressionSceneTextureInputFixup(
+	const UMaterialExpressionCustom* Custom,
+	const TCHAR* Code,
+	TArray<int8>& OutSceneTextureInfo,
+	TArray<FCustomHLSLSceneTextureRef>& OutScannedSceneTextureRefs)
+{
+	// Catch inline scene-texture helper calls that don't go through a wired SceneTexture pin.
+	ScanCustomHLSLForSceneTextureRefs(Code, OutScannedSceneTextureRefs);
+
+	// No translation-warning channel exists, so log the unresolved-index case: it still builds but skips validation and
+	// UsedSceneTextures binding, so results may be wrong. Author should use a literal/const PPI_* id or a SceneTexture node.
+	for (const FCustomHLSLSceneTextureRef& Ref : OutScannedSceneTextureRefs)
+	{
+		if (Ref.bForceNeedsSceneTextures)
+		{
+			UE_LOG(LogMaterial, Warning,
+				TEXT("Custom HLSL expression '%s' calls a scene-texture function with a SceneTextureId that could not be resolved statically (dynamic index). Forcing NEEDS_SCENE_TEXTURES, but scene-texture validation and UsedSceneTextures binding are skipped and results may be incorrect. Use a literal or 'const int' PPI_* index, or wire a SceneTexture node."),
+				Custom ? *Custom->Description : TEXT("<unknown>"));
+			break;
+		}
+	}
+
 	// Allocated when required fixup is first encountered
 	FString ModifiedCode;
 

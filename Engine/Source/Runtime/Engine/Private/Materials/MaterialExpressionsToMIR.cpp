@@ -1750,6 +1750,8 @@ enum class EScreenTexture : uint8
 	SceneDepth,
 	SceneDepthWithoutWater,
 	DBufferTexture,
+	// Forces NEEDS_SCENE_TEXTURES + bNeedsSceneTextures on without marking any specific PPI id as used (we don't know which).
+	SceneTextureForceNeeds,
 };
 
 // Reference to various types of full screen textures accessible by expressions.  These
@@ -1938,6 +1940,14 @@ struct FScreenTextureExtern
 				{
 					Context.Module->AddError(nullptr, TEXT("SceneColor lookups are only available when deferred shading is used."));
 				}
+				break;
+			}
+
+			case EScreenTexture::SceneTextureForceNeeds:
+			{
+				// Inline helper call with an unresolved id: force the define so it compiles, but don't mark any id used.
+				Context.Module->AddIntegerEnvironmentDefine(FName("NEEDS_SCENE_TEXTURES"), 1);
+				CompilationOutput.bNeedsSceneTextures = true;
 				break;
 			}
 
@@ -5622,19 +5632,23 @@ static MIR::FType CustomMaterialOutputTypeToMIR(ECustomMaterialOutputType Type)
 
 void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 {
+	using UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef;
+
 	// Convert the description to a valid HLSL identifier
 	FString Name = DescriptionToIdentifier(Description);
 
-	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() };
+	// Fixup scene texture identifiers, and scan for inline scene-texture helper calls. Each scanned ref becomes a
+	// synthetic input-only param below so analyze sets NEEDS_SCENE_TEXTURES + UsedSceneTextures for it.
+	TArray<int8> SceneTextureInfo;
+	TArray<FCustomHLSLSceneTextureRef> ScannedSceneTextureRefs;
+	FString FixedCode = UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefs);
+
+	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() + ScannedSceneTextureRefs.Num() };
 
 	// Prepare a description of the user-defined HLSL function for the emitter.
 	MIR::FFunctionHLSLDesc FuncDesc;
 	FuncDesc.Name = Name;
 	FuncDesc.ReturnType = CustomMaterialOutputTypeToMIR(OutputType);
-	
-	// Fixup the scene texture identifiers in the source string
-	TArray<int8> SceneTextureInfo;
-	FString FixedCode = UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo);
 	FuncDesc.Code = FixedCode;
 	if (FuncDesc.Code.IsEmpty())
 	{
@@ -5672,6 +5686,37 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	}
 
 	// Some Input() call might have generated an error
+	UE_MIR_CHECKPOINT(Em);
+
+	// Append a synthetic unused int param per scanned ref, wired (via Nop) to an FScreenTextureExtern so analyze reaches
+	// it and fires the scene-texture side effects. Unresolved ids use SceneTextureForceNeeds (define only, no id marked).
+	for (int32 i = 0; i < ScannedSceneTextureRefs.Num(); ++i)
+	{
+		const FCustomHLSLSceneTextureRef& Ref = ScannedSceneTextureRefs[i];
+		MIR::FValueRef Extern;
+		if (Ref.bForceNeedsSceneTextures)
+		{
+			Extern = Em.Extern<FScreenTextureExtern>({ EScreenTexture::SceneTextureForceNeeds });
+		}
+		else if (Ref.bIsUserSceneTexture)
+		{
+			Extern = Em.Extern<FScreenTextureExtern>({ Ref.UserSceneTexture });
+		}
+		else
+		{
+			Extern = Em.Extern<FScreenTextureExtern>({ Ref.SceneTextureId });
+		}
+
+		InputArgs[FuncDesc.NumInputOnlyParams] = Em.Nop(Extern);
+
+		FName SyntheticName(*FString::Printf(TEXT("__MIR_SceneTextureRef_%d"), i));
+		if (!FuncDesc.PushInputOnlyParameter(SyntheticName, InputArgs[FuncDesc.NumInputOnlyParams]->Type))
+		{
+			Em.Errorf(TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
+			return;
+		}
+	}
+
 	UE_MIR_CHECKPOINT(Em);
 
 	// Turn each expression additional output into a output-only parameter.

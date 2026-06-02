@@ -122,8 +122,42 @@ namespace UE::MaterialTranslatorUtils
 	// separated by periods (for "Identifier.x", OutCompoundTokens would include "x").
 	const TCHAR* FindHlslIdentifierInCode(const TCHAR*& Code, const TCHAR* Identifier, TArray<FStringView>& OutCompoundTokens);
 
+	// A scene-texture reference found while scanning a custom HLSL body for inline scene-texture helper calls.
+	struct FCustomHLSLSceneTextureRef
+	{
+		// Helper id couldn't be resolved statically: force NEEDS_SCENE_TEXTURES on without marking any id used.
+		bool bForceNeedsSceneTextures = false;
+		bool bIsUserSceneTexture = false;
+		ESceneTextureId SceneTextureId = PPI_SceneColor;   // valid when !bForceNeedsSceneTextures && !bIsUserSceneTexture
+		FName UserSceneTexture;                            // valid when bIsUserSceneTexture
+
+		bool operator==(const FCustomHLSLSceneTextureRef& Other) const
+		{
+			if (bForceNeedsSceneTextures != Other.bForceNeedsSceneTextures)
+			{
+				return false;
+			}
+			if (bForceNeedsSceneTextures)
+			{
+				return true; // all force-needs refs are equivalent
+			}
+			if (bIsUserSceneTexture != Other.bIsUserSceneTexture)
+			{
+				return false;
+			}
+			return bIsUserSceneTexture
+				? UserSceneTexture == Other.UserSceneTexture
+				: SceneTextureId == Other.SceneTextureId;
+		}
+	};
+
 	// Fixup for SceneTexture and UserSceneTexture inputs to custom HLSL. See implementation for more info.
-	FString CustomExpressionSceneTextureInputFixup(const UMaterialExpressionCustom* Custom, const TCHAR* Code, TArray<int8>& OutSceneTextureInfo);
+	// OutScannedSceneTextureRefs receives inline scene-texture helper calls found in the (pre-fixup) Code.
+	FString CustomExpressionSceneTextureInputFixup(
+		const UMaterialExpressionCustom* Custom,
+		const TCHAR* Code,
+		TArray<int8>& OutSceneTextureInfo,
+		TArray<FCustomHLSLSceneTextureRef>& OutScannedSceneTextureRefs);
 	
 	// Check for whether development feature with the given name should be enabled (currently just used for editor Selection Color).
 	bool IsDevelopmentFeatureEnabled(const FName& FeatureName, EShaderPlatform Platform, UMaterial* Material);

@@ -14282,10 +14282,34 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 		Code.ReplaceInline(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive);
 
 		TArray<int8> SceneTextureInfoIgnored;
-		FString ModifiedCode =  UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(Custom, *Code, SceneTextureInfoIgnored);
+		TArray<UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef> ScannedSceneTextureRefs;
+		FString ModifiedCode = UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(Custom, *Code, SceneTextureInfoIgnored, ScannedSceneTextureRefs);
 		if (!ModifiedCode.IsEmpty())
 		{
 			Code = ModifiedCode;
+		}
+
+		// Mark inline scene-texture helper calls as used so NEEDS_SCENE_TEXTURES gets defined even when no wired
+		// SceneTexture node survives DCE. bTextureLookup is true since these are sampling helpers.
+		for (const UE::MaterialTranslatorUtils::FCustomHLSLSceneTextureRef& Ref : ScannedSceneTextureRefs)
+		{
+			if (Ref.bForceNeedsSceneTextures)
+			{
+				// Unresolved id: force the define so it compiles, but don't mark any id used or run domain validation.
+				MaterialCompilationOutput.bNeedsSceneTextures = true;
+			}
+			else if (Ref.bIsUserSceneTexture)
+			{
+				const int32 UserSceneTextureIndex = FindOrAddUserSceneTexture(Ref.UserSceneTexture);
+				if (UserSceneTextureIndex != INDEX_NONE)
+				{
+					UseSceneTextureId(static_cast<ESceneTextureId>(UserSceneTextureIndex), /*bTextureLookup=*/ true);
+				}
+			}
+			else
+			{
+				UseSceneTextureId(Ref.SceneTextureId, /*bTextureLookup=*/ true);
+			}
 		}
 
 		FString ParametersType = ShaderFrequency == SF_Vertex ? TEXT("Vertex") : TEXT("Pixel");
