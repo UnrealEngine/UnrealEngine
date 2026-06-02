@@ -488,6 +488,15 @@ static void DecRef(FStructDeclarationPtr& Ptr)
 	}
 }
 
+static void ValidateSpec(const FStructDeclaration& Decl, FStructSpec Spec)
+{
+	check(Decl.Id == Spec.Id);
+	check(Decl.Super == Spec.Super);
+	check(Decl.Version == Spec.Version);
+	check(Decl.Occupancy == Spec.Occupancy);
+	check(Algo::Compare(Decl.GetMemberOrder(), Spec.MemberNames));
+}
+
 static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TConstArrayView<FInnerId> InnerIds, const FSchemaBinding& Binding)
 {
 	const uint16 Num = IntCastChecked<uint16>(Info.MemberNames.Num());
@@ -498,11 +507,7 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 
 	if (Out)
 	{
-		check(Out->Id == Info.Id);
-		check(Out->Super == Info.Super);
-		check(Out->Version == Info.Version);
-		check(Out->Occupancy == Info.Occupancy);
-		check(Algo::Compare(Out->GetMemberOrder(), Info.MemberNames));
+		ValidateSpec(*Out, Info);
 		check(Out->NumInnerIds == Binding.NumInnerIds);
 		check(Out->NumInnerRanges == Binding.NumInnerRanges);
 		// Todo: check Out->GetTypes() matches Binding.Members
@@ -532,7 +537,7 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 FSchemaBinding* FSchemaBindings::Bind(FBindId Id, TConstArrayView<FMemberBinding> Members, FDeclId DeclId) 
 {
 	// Make header, allocate and copy header
-	FSchemaBinding Header = { DeclId, IntCastChecked<uint16>(Members.Num()), CountInnerIds(Members), CountRanges(Members) };
+	FSchemaBinding Header = { DeclId, 1, IntCastChecked<uint16>(Members.Num()), CountInnerIds(Members), CountRanges(Members) };
 	FSchemaBinding* Out = new (FMemory::MallocZeroed(Header.CalculateSize())) FSchemaBinding {Header};
 
 	// Write footer
@@ -577,6 +582,15 @@ FStructDeclarationPtr& FSchemaBindings::At(FDeclId Id)
 
 void FSchemaBindings::BindStruct(FBindId Id, TConstArrayView<FMemberBinding> Members, FStructSpec Spec)
 {
+	if (const FSchemaBinding* Old = FindStruct(Id))
+	{
+		const FStructDeclaration& Decl = *Declarations[Old->DeclId.Idx];
+		ValidateSpec(Decl, Spec); // Todo: check Decl.GetTypes() matches Members 
+		check(Old->RefCount < 0xFFFF);
+		Old->RefCount++;
+		return;
+	}
+
 	FSchemaBinding* Schema = Bind(Id, Members, Spec.Id);
 
 	// Extract declared struct ids, Binding::GetInnerIds() can contain unlowered FBindIds
@@ -594,6 +608,14 @@ void FSchemaBindings::BindStruct(FBindId Id, TConstArrayView<FMemberBinding> Mem
 
 void FSchemaBindings::BindStruct(FBindId Id, TConstArrayView<FMemberBinding> Members, FStructDeclarationPtr&& InDecl)
 {
+	if (const FSchemaBinding* Old = FindStruct(Id))
+	{
+		check(InDecl == Declarations[Old->DeclId.Idx]); // Require exact pointer equality for now
+		check(Old->RefCount < 0xFFFF);
+		Old->RefCount++;
+		return;
+	}
+
 	FSchemaBinding* Schema = Bind(Id, Members, InDecl->Id);
 	
 	FStructDeclarationPtr& OutDecl = At(InDecl->Id);
@@ -648,8 +670,11 @@ void FSchemaBindings::DropStruct(FBindId Id)
 {
 	checkf(Id.Idx < (uint32)Bindings.Num() && Bindings[Id.Idx], TEXT("'%s' is unbound"), *Debug.Print(Id));
 	TUniquePtr<FSchemaBinding>& Binding = Bindings[Id.Idx];
-	DecRef(Declarations[Binding->DeclId.Idx]);
-	Binding.Reset();
+	if (--(Binding->RefCount) == 0)
+	{
+		DecRef(Declarations[Binding->DeclId.Idx]);
+		Binding.Reset();
+	}
 }
 
 FDeclId FSchemaBindings::Lower(FBindId Id) const

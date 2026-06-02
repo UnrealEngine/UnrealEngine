@@ -128,18 +128,19 @@ static_assert(sizeof(FMemberBindType) == 1);
 // Members are loaded in saved FStructSchema order, not current offset order unless upgrade layer reorders
 struct alignas(/*FRangeBinding*/ 8) FSchemaBinding
 {
-	FDeclId					DeclId;
-	uint16					NumMembers;
-	uint16					NumInnerIds;
-	uint16					NumInnerRanges;
-	FMemberBindType			Members[0];
+	FDeclId						DeclId;
+	mutable uint16				RefCount; // Will be protected by future FSchemaBindings lock when we make it thread-safe
+	uint16						NumMembers;
+	uint16						NumInnerIds;
+	uint16						NumInnerRanges;
+	FMemberBindType				Members[0];
 
-	const FMemberBindType*	GetInnerRangeTypes() const	{ return Members + NumMembers; }
-	const uint32*			GetOffsets() const			{ return AlignPtr<uint32>(GetInnerRangeTypes() + NumInnerRanges); }
-	const FInnerId*			GetInnerIds() const			{ return AlignPtr<FInnerId>(GetOffsets() + NumMembers); }
-	const FRangeBinding*	GetRangeBindings() const	{ return AlignPtr<FRangeBinding>(GetInnerIds() + NumInnerIds); }
-	uint32					CalculateSize() const;
-	bool					HasSuper() const			{ return NumInnerIds > 0 && Members[0].IsStruct() && Members[0].AsStruct().IsSuper; }
+	const FMemberBindType*		GetInnerRangeTypes() const	{ return Members + NumMembers; }
+	const uint32*				GetOffsets() const			{ return AlignPtr<uint32>(GetInnerRangeTypes() + NumInnerRanges); }
+	const FInnerId*				GetInnerIds() const			{ return AlignPtr<FInnerId>(GetOffsets() + NumMembers); }
+	const FRangeBinding*		GetRangeBindings() const	{ return AlignPtr<FRangeBinding>(GetInnerIds() + NumInnerIds); }
+	uint32						CalculateSize() const;
+	bool						HasSuper() const			{ return NumInnerIds > 0 && Members[0].IsStruct() && Members[0].AsStruct().IsSuper; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

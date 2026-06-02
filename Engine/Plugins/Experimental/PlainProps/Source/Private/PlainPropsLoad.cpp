@@ -883,7 +883,7 @@ private:
 
 		// Allocate and init header 
 		bool bSkipSuperSchema = SkipDeclaredSuperSchema(From.Inheritance);
-		FSchemaBinding Header = { To.DeclId, From.NumMembers, From.NumInnerSchemas - NumEnums - bSkipSuperSchema, From.NumRangeTypes };
+		FSchemaBinding Header = { To.DeclId, 1, From.NumMembers, From.NumInnerSchemas - NumEnums - bSkipSuperSchema, From.NumRangeTypes };
 		int32 Offset = SubsetSchemaData.Num();
 		SubsetSchemaData.AddUninitialized(Header.CalculateSize());
 		FSchemaBinding* Schema = new (&SubsetSchemaData[Offset]) FSchemaBinding {Header};
@@ -952,6 +952,8 @@ private:
 		check(IsAligned(Schema, alignof(FSchemaBinding)));
 		FMemory::Memcpy(Schema, &To, Size);
 
+		// Schema->RefCount doesn't matter here. It won't change, memory will be owned by FLoadBatch.
+		
 		// Replace inner bind ids with batch load ids
 		const FStructSchemaId* ReadIdIt = static_cast<const FStructSchemaId*>(FromIds);
 		FInnerId* InnerIt = const_cast<FInnerId*>(Schema->GetInnerIds());
