@@ -755,6 +755,16 @@ static TOptional<ERHIFeatureLevel::Type> GetPreferredFeatureLevel(EWindowsRHI Ch
 {
 	bOutForceD3D11 = false;
 
+	if (const FString* ConfigProfile = FPlatformMisc::GetConfigRulesVariable(TEXT("FeatureLevel")))
+	{
+		ERHIFeatureLevel::Type FeatureLevel;
+		if (GetFeatureLevelFromName(*ConfigProfile, FeatureLevel))
+		{
+			UE_LOGF(LogRHI, Log, "ConfigRules preferring Feature Level: %ls", GetLogName(FeatureLevel));
+			return FeatureLevel;
+		}
+	}
+
 	TOptional<ERHIFeatureLevel::Type> PreferredFeatureLevel;
 	if (!GIsEditor)
 	{
@@ -961,6 +971,19 @@ static EWindowsRHI ChooseDefaultRHI(const FParsedWindowsDynamicRHIConfig& Config
 
 static TOptional<EWindowsRHI> ChoosePreferredRHI(EWindowsRHI InDefaultRHI)
 {
+	if (const FString* ConfigRulesRHI = FPlatformMisc::GetConfigRulesVariable(TEXT("RHI")))
+	{
+		for (EWindowsRHI RHI : GRHISearchOrder)
+		{
+			FString RHIName = ModuleNameFromWindowsRHI(RHI);
+			if (RHIName.Compare(*ConfigRulesRHI, ESearchCase::IgnoreCase) == 0)
+			{
+				UE_LOGF(LogRHI, Log, "ConfigRules preferring RHI: %ls", GetLogName(RHI));
+				return RHI;
+			}
+		}
+	}
+
 	TOptional<EWindowsRHI> RHIPreference{};
 
 	// If we are in game, there is a separate setting that can make it prefer D3D12 over D3D11 (but not over other RHIs).
