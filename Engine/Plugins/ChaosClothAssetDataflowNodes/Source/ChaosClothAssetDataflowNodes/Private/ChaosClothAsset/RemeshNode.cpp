@@ -2287,10 +2287,13 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 
 		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
-			Context.Warning(
-				LOCTEXT("InputHasDeformerDataDetails", "The input Cloth Collection has Proxy Deformer data that will be removed by the Remesh node. Default deformer bindings will be computed in the final asset. Consider placing ProxyDeformer Node after the Remesh Node.")
-				, this, Out
-			);
+			if (ClothFacade.HasValidRenderData())  // Don't warn when there isn't any render data, that's not really useful
+			{
+				Context.Warning(
+					LOCTEXT("InputHasDeformerDataDetails", "The Remesh node removes Proxy Deformer data from the input Cloth Collection. Default deformer bindings will now be computed in the final asset. Move the ProxyDeformer node after the Remesh node to preserve custom bindings.")
+					, this, Out
+				);
+			}
 
 			// Don't copy proxy deformer data
 			const TArray<FName> GroupsToSkip = TArray<FName>();
@@ -3474,10 +3477,13 @@ void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const
 
 		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
-			Context.Warning(
-				LOCTEXT("InputHasDeformerDataDetails", "The input Cloth Collection has Proxy Deformer data that will be removed by the Remesh node. Default deformer bindings will be computed in the final asset. Consider placing ProxyDeformer Node after the Remesh Node.")
-				, this, Out
-			);
+			if (ClothFacade.HasValidRenderData())  // Don't warn when there isn't any render data, that's not really useful
+			{
+				Context.Warning(
+					LOCTEXT("InputHasDeformerDataDetails", "The Remesh node removes Proxy Deformer data from the input Cloth Collection. Default deformer bindings will now be computed in the final asset. Move the ProxyDeformer node after the Remesh node to preserve custom bindings.")
+					, this, Out
+				);
+			}
 
 			// Don't copy proxy deformer data
 			const TArray<FName> GroupsToSkip = TArray<FName>();
