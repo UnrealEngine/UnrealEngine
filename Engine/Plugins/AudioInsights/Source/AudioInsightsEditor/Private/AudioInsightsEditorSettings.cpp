@@ -60,7 +60,11 @@ void UAudioInsightsEditorSettings::PostInitProperties()
 	OnRequestWriteEventLogSettingsHandle = FAudioEventLogSettings::OnRequestWriteSettings.AddLambda([this]()
 	{
 		FAudioEventLogSettings::OnWriteSettings.Broadcast(EventLogSettings);
-		SaveConfig();
+
+		if (const FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, EventLogSettings)))
+		{
+			UpdateSinglePropertyInConfigFile(Property, GetDefaultConfigFilename());
+		}
 	});
 
 	OnRequestReadSoundDashboardSettingsHandle = FSoundDashboardSettings::OnRequestReadSettings.AddLambda([this](){ FSoundDashboardSettings::OnReadSettings.Broadcast(SoundDashboardSettings); });
@@ -186,7 +190,7 @@ void UAudioInsightsEditorSettings::RefreshEventFilter()
 	// If custom events have been removed, we want to remove them from the event filter too
 	TArray<FString> FiltersToRemove;
 
-	for (TSet<FString>::TConstIterator It = EventLogSettings.EventFilters.CreateConstIterator(); It; ++It)
+	for (TSet<FString>::TConstIterator It = EventLogSettings.DisabledEventFilters.CreateConstIterator(); It; ++It)
 	{
 		bool bFoundMatch = false;
 
@@ -222,7 +226,7 @@ void UAudioInsightsEditorSettings::RefreshEventFilter()
 
 	for (const FString& FilterToRemove : FiltersToRemove)
 	{
-		EventLogSettings.EventFilters.Remove(FilterToRemove);
+		EventLogSettings.DisabledEventFilters.Remove(FilterToRemove);
 	}
 }
 

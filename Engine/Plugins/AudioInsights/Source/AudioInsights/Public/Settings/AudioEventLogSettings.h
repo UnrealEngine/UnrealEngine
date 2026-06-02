@@ -74,9 +74,9 @@ struct FAudioEventLogSettings
 {
 	GENERATED_BODY()
 
-	/** Which event types are being filtered by in the Event Log - hidden in the Editor Preferences */
+	/** Which event types are being disabled in the Event Log - hidden in the Editor Preferences */
 	UPROPERTY(config, meta = (HideInDetailPanel))
-	TSet<FString> EventFilters;
+	TSet<FString> DisabledEventFilters;
 
 	/** 
 	* Categories for custom events being sent to the Audio Insights Event Log.

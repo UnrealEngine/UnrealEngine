@@ -482,8 +482,8 @@ namespace UE::Audio::Insights
 							return FName("AudioInsights.Icon.EventLog.MarkedForDelete");
 						},
 						!VisibleColumns.GetIsVisible(CacheStatusColumnID) /* bDefaultHidden */,
-						0.1f /* FillWidth */,
-						{} /* FixedWidth */,
+						0.0f /* FillWidth */,
+						30.0f /* FixedWidth */,
 						HAlign_Center /* Alignment */,
 						[this](const IDashboardDataViewEntry& InData) -> FLinearColor /* GetIconColor */
 						{
@@ -695,7 +695,7 @@ namespace UE::Audio::Insights
 		if (!FilterBarButton.IsValid())
 		{
 			CreateFilterBarWidget();
-			FilterBarButton = SBasicFilterBar<FEventLogFilterID>::MakeAddFilterButton(StaticCastSharedPtr<SAudioFilterBar<FEventLogFilterID>>(FilterBar).ToSharedRef()).ToSharedPtr();
+			FilterBarButton = FilterBar->MakeFilterMenuButton();
 		}
 
 		return FilterBarButton;
@@ -730,10 +730,17 @@ namespace UE::Audio::Insights
 			SAssignNew(FilterBar, SAudioFilterBar<FEventLogFilterID>)
 			.CustomFilters(Filters)
 			.UseSectionsForCategories(false)
+			.bResetChecksAll(true)
 			.Visibility(EVisibility::Collapsed) // Filter bar buttons intentionally hidden in UI
 			.OnFilterChanged_Lambda([this]()
 			{
 				UpdateFilterReason = EProcessReason::FilterUpdated;
+			})
+			.OnFilterMenuClosed_Lambda([]()
+			{
+#if WITH_EDITOR
+				FAudioEventLogSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR
 			});
 		}
 
@@ -1155,7 +1162,7 @@ namespace UE::Audio::Insights
 
 			CachedCustomEventSettings = InSettings.CustomCategoriesToEvents;
 			
-			RefreshFilterBarFromSettings(InSettings.EventFilters);
+			RefreshFilterBarFromSettings(InSettings.DisabledEventFilters);
 		}
 
 		if (VisibleColumnsSettingsMenu.IsValid())
@@ -1168,23 +1175,17 @@ namespace UE::Audio::Insights
 	{
 		if (FilterBar.IsValid())
 		{
-			TSharedPtr<TFilterCollection<FEventLogFilterID>> ActiveFilters = FilterBar->GetAllActiveFilters();
+			OutSettings.DisabledEventFilters.Empty();
 
-			if (!ActiveFilters.IsValid() || ActiveFilters->Num() == 0)
+			for (const auto& [EventName, FilterID] : EventFilterTypes)
 			{
-				OutSettings.EventFilters.Empty();
-			}
-			else
-			{
-				for (const auto& [EventName, FilterID] : EventFilterTypes)
+				TSharedPtr<FFilterBase<FEventLogFilterID>> Filter = FilterBar->GetFilter(EventName);
+				if (Filter.IsValid())
 				{
-					if (PassesEventTypeFilter(FilterID))
+					const FAudioEventLogFilter& EventLogFilter = static_cast<const FAudioEventLogFilter&>(*Filter);
+					if (!EventLogFilter.IsActive())
 					{
-						OutSettings.EventFilters.Add(EventName);
-					}
-					else
-					{
-						OutSettings.EventFilters.Remove(EventName);
+						OutSettings.DisabledEventFilters.Add(EventName);
 					}
 				}
 			}
@@ -1272,23 +1273,20 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioEventLogDashboardViewFactory::RefreshFilterBarFromSettings(const TSet<FString>& EventFilters)
+	void FAudioEventLogDashboardViewFactory::RefreshFilterBarFromSettings(const TSet<FString>& DisabledEventFilters)
 	{
 		if (!FilterBar.IsValid())
 		{
 			return;
 		}
 
-		if (EventFilters.IsEmpty())
+		for (const auto& [EventName, FilterID] : EventFilterTypes)
 		{
-			FilterBar->RemoveAllFilters();
-		}
-		else
-		{
-			for (const auto& [EventName, FilterID] : EventFilterTypes)
+			TSharedPtr<FFilterBase<FEventLogFilterID>> Filter = FilterBar->GetFilter(EventName);
+			if (Filter.IsValid())
 			{
-				const bool bFilterIsActive = EventFilters.Contains(EventName);
-				FilterBar->SetFilterCheckState(FilterBar->GetFilter(EventName), bFilterIsActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked);
+				const bool bFilterIsDisabled = DisabledEventFilters.Contains(EventName);
+				FilterBar->SetFilterCheckState(Filter, bFilterIsDisabled ? ECheckBoxState::Unchecked : ECheckBoxState::Checked);
 			}
 		}
 	}

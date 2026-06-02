@@ -116,7 +116,7 @@ namespace UE::Audio::Insights
 		void RemoveDeletedCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
 		void AddNewCustomEvents(const TMap<FString, FAudioEventLogCustomEvents>& CustomEventsFromSettings);
 
-		void RefreshFilterBarFromSettings(const TSet<FString>& EventFilters);
+		void RefreshFilterBarFromSettings(const TSet<FString>& DisabledEventFilters);
 #endif // WITH_EDITOR
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
