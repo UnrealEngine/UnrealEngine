@@ -341,19 +341,6 @@ void FActorElementEditorPasteImporter::PostImportProcess()
 			{
 				continue;
 			}
-			{
-				TArray<UObject*> Objects;
-				GetObjectsWithOuter(ImportedActor.ActorPtr, Objects);
-
-				for (UObject* Object : Objects)
-				{
-					if (IsValid(Object))
-					{
-						Object->PreEditChange(nullptr);
-					}
-				}
-			}
-
 			ImportedActor.ActorPtr->PreEditChange(nullptr);
 
 			EditorUtilities::FMultiStepsImportObjectParams Params;
@@ -365,6 +352,7 @@ void FActorElementEditorPasteImporter::PostImportProcess()
 			Params.Warn = GWarn;
 			// This won't change the map
 			Params.ObjectRemapper = (&InExportedPathToObjectCreated);
+			Params.bShouldCallEditChange = true;
 
 			if (!EditorUtilities::ImportObjectsPropertiesStep(Params))
 			{
@@ -409,18 +397,6 @@ void FActorElementEditorPasteImporter::PostImportProcess()
 			AActor* Actor = ImportedActor.ActorPtr;
 			if (IsValid(Actor))
 			{
-				TArray<UObject*> Objects;
-				GetObjectsWithOuter(Actor, Objects);
-
-				for (UObject* Object : Objects)
-				{
-					if (IsValid(Object))
-					{
-						Object->PostEditImport();
-						Object->PostEditChange();
-					}
-				}
-
 				// Let the actor deal with having been imported, if desired.
 				Actor->PostEditImport();
 
