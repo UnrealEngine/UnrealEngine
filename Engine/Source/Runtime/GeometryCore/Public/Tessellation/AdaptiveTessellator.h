@@ -6,6 +6,8 @@
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
 
+#include "Algo/BinarySearch.h"
+#include "Algo/ParallelSort.h"
 #include "Async/ParallelFor.h"
 #include "Templates/Function.h"
 #include "Templates/Tuple.h"
@@ -22,6 +24,8 @@
 
 namespace UE {
 namespace Geometry {
+
+extern GEOMETRYCORE_API bool GAdaptiveTessellationParallelSort;
 
 // Info struct returned by edge split operation
 struct FEdgeSplitInfo
@@ -294,16 +298,33 @@ private:
 			OldDisplacements.AddUninitialized( Displacements.Num() );
 			Swap( Displacements, OldDisplacements );
 
-			FHashTable HashTable( 1 << FMath::FloorLog2( Mesh.MaxVertexID() ), Mesh.MaxVertexID() );
+			// Build sorted (PositionHash<<32 | VertexID) keys, then per-vertex binary-search
+			// the hash range and accumulate.
+			TArray< uint64 > Keys;
+			Keys.SetNumUninitialized( Mesh.MaxVertexID() );
+
 			ParallelFor( TEXT("TAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
 				[&]( int32 i )
 				{
 					if (Mesh.IsValidVertex(i))
 					{
-						// HashTable expects 32bit
-						HashTable.Add_Concurrent( static_cast<uint32>(HashPosition(Mesh.GetVertexPosition(i))), i );
+						const uint32 Hash = static_cast<uint32>(HashPosition( Mesh.GetVertexPosition(i) ));
+						Keys[i] = ( uint64( Hash ) << 32 ) | uint32( i );
+					}
+					else
+					{
+						Keys[i] = MAX_uint64;
 					}
 				}, ParallelForFlags );
+
+			if( GAdaptiveTessellationParallelSort )
+			{
+				Algo::ParallelDeterministicSort( Keys );
+			}
+			else
+			{
+				Algo::Sort( Keys );
+			}
 
 			ParallelFor( TEXT("TAdaptiveTessellator.HashVerts.PF"), Mesh.MaxVertexID(), 4096,
 				[&]( int32 VID )
@@ -313,12 +334,26 @@ private:
 						return;
 					}
 
-					VecType	Average( 0.0 );
-					int32	Count = 0;
+					const uint32 Hash = static_cast<uint32>(HashPosition( Mesh.GetVertexPosition(VID) ));
+					const uint64 RangeStart = uint64( Hash ) << 32;
+					int32 LB = Algo::LowerBound( Keys, RangeStart );
 
-					uint32 Hash = static_cast<uint32>(HashPosition( Mesh.GetVertexPosition(VID) ));
-					for( uint32 OtherIndex = HashTable.First( Hash ); HashTable.IsValid( OtherIndex ); OtherIndex = HashTable.Next( OtherIndex ) )
+					VecType	Average( 0.0 );
+					int32 Count = 0;
+					for( ; LB < Keys.Num(); ++LB )
 					{
+						const uint64 K = Keys[ LB ];
+						// Skip the invalid-vertex sentinel tail. HashPosition returns a full
+						// uint32, so its range includes 0xFFFFFFFF -- meaning the hash-group
+						// check alone cannot distinguish a legitimate Hash == 0xFFFFFFFF entry
+						// from a MAX_uint64 sentinel (which shares the same high 32 bits).
+						// Valid VertexIDs are int32-bounded, so K == MAX_uint64 uniquely
+						// identifies a sentinel.
+						if( uint32( K >> 32 ) != Hash || K == MAX_uint64 )
+						{
+							break; // Walked past this hash group, or hit the sentinel tail.
+						}
+						const uint32 OtherIndex = uint32( K );
 						if( Mesh.GetVertexPosition(VID) == Mesh.GetVertexPosition(OtherIndex) )
 						{
 							Average += OldDisplacements[ OtherIndex ];

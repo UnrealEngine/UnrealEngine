@@ -369,11 +369,23 @@ static void BVH_SortNodes(const TArray<FIntermediateNode>& Nodes, TArrayView<uin
 			auto SortByAxis = [&](uint32 AxisIndex)
 			{
 				if (AxisIndex == 0)
-					NodeIndices01.Sort([&Nodes](uint32 A, uint32 B) { return Nodes[A].Bound.GetCenter().X < Nodes[B].Bound.GetCenter().X; });
+					NodeIndices01.Sort([&Nodes](uint32 A, uint32 B) {
+						const float CA = Nodes[A].Bound.GetCenter().X;
+						const float CB = Nodes[B].Bound.GetCenter().X;
+						return CA != CB ? CA < CB : A < B;
+					});
 				else if (AxisIndex == 1)
-					NodeIndices01.Sort([&Nodes](uint32 A, uint32 B) { return Nodes[A].Bound.GetCenter().Y < Nodes[B].Bound.GetCenter().Y; });
+					NodeIndices01.Sort([&Nodes](uint32 A, uint32 B) {
+						const float CA = Nodes[A].Bound.GetCenter().Y;
+						const float CB = Nodes[B].Bound.GetCenter().Y;
+						return CA != CB ? CA < CB : A < B;
+					});
 				else if (AxisIndex == 2)
-					NodeIndices01.Sort([&Nodes](uint32 A, uint32 B) { return Nodes[A].Bound.GetCenter().Z < Nodes[B].Bound.GetCenter().Z; });
+					NodeIndices01.Sort([&Nodes](uint32 A, uint32 B) {
+						const float CA = Nodes[A].Bound.GetCenter().Z;
+						const float CB = Nodes[B].Bound.GetCenter().Z;
+						return CA != CB ? CA < CB : A < B;
+					});
 				else
 					check(false);
 			};

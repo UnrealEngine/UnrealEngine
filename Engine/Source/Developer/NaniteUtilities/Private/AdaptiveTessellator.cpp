@@ -4,6 +4,8 @@
 #include "AdaptiveTessellatorMesh.h"
 #include "TriangleUtil.h"
 #include "LerpVert.h"
+#include "Algo/BinarySearch.h"
+#include "Algo/ParallelSort.h"
 #include "Async/ParallelFor.h"
 
 #include "EngineLogs.h"
@@ -35,6 +37,14 @@ static TAutoConsoleVariable<int32> CVarAdaptiveTessellationMode(
 		"3: compare both (validation only) "
 		"(read-only, controlled only via .ini)"), 
 	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<bool> CVarAdaptiveTessellationParallelSort(
+	TEXT("r.Nanite.AdaptiveTessellation.ParallelSort"),
+	true,
+	TEXT("If true (default), the per-vertex position-hash array is sorted with Algo::ParallelDeterministicSort. "
+		"If false, falls back to a serial Algo::Sort."),
+	ECVF_Default
 );
 
 
@@ -146,22 +156,44 @@ FAdaptiveTessellator::FAdaptiveTessellator(
 		OldDisplacements.AddUninitialized( Displacements.Num() );
 		Swap( Displacements, OldDisplacements );
 		
-		FHashTable HashTable( 1 << FMath::FloorLog2( Verts.Num() ), Verts.Num() );
+		// Build sorted (PositionHash<<32 | Index) keys, then per-vertex binary-search the
+		// hash range and accumulate.
+		TArray< uint64 > Keys;
+		Keys.SetNumUninitialized( Verts.Num() );
+
 		ParallelFor( TEXT("FAdaptiveTessellator.HashVerts.PF"), Verts.Num(), 4096,
 			[&]( int32 i )
 			{
-				HashTable.Add_Concurrent( HashPosition( Verts[i].Position ), i );
+				const uint32 Hash = HashPosition( Verts[i].Position );
+				Keys[i] = ( uint64( Hash ) << 32 ) | uint32( i );
 			}, ParallelForFlags );
 
+		if( CVarAdaptiveTessellationParallelSort.GetValueOnAnyThread() )
+		{
+			Algo::ParallelDeterministicSort( Keys );
+		}
+		else
+		{
+			Algo::Sort( Keys );
+		}
+
 		ParallelFor( TEXT("FAdaptiveTessellator.HashVerts.PF"), Verts.Num(), 4096,
 			[&]( int32 i )
 			{
-				FVector3f	Average( 0.0f );
-				int32		Count = 0;
+				const uint32 Hash = HashPosition( Verts[i].Position );
+				const uint64 RangeStart = uint64( Hash ) << 32;
+				int32 LB = Algo::LowerBound( Keys, RangeStart );
 
-				uint32 Hash = HashPosition( Verts[i].Position );
-				for( uint32 OtherIndex = HashTable.First( Hash ); HashTable.IsValid( OtherIndex ); OtherIndex = HashTable.Next( OtherIndex ) )
+				FVector3f Average( 0.0f );
+				int32 Count = 0;
+				for( ; LB < Keys.Num(); ++LB )
 				{
+					const uint64 K = Keys[ LB ];
+					if( uint32( K >> 32 ) != Hash )
+					{
+						break; // Walked past this hash group.
+					}
+					const uint32 OtherIndex = uint32( K );
 					if( Verts[i].Position == Verts[ OtherIndex ].Position )
 					{
 						Average += OldDisplacements[ OtherIndex ];
