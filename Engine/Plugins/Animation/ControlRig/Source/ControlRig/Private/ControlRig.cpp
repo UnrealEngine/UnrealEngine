@@ -1208,7 +1208,7 @@ bool UControlRig::Execute(const FName& InEventName)
 			Registry->RegisterDataSource(URigVMWorldTransformDataSource::Key, AutoOwnedWorldTransformDataSource);
 			WorldTransformDS = AutoOwnedWorldTransformDataSource;
 		}
-		if (WorldTransformDS == AutoOwnedWorldTransformDataSource && SceneComponent)
+		if (WorldTransformDS != nullptr && WorldTransformDS == AutoOwnedWorldTransformDataSource && SceneComponent)
 		{
 			WorldTransformDS->SetWorldTransform(SceneComponent->GetComponentToWorld());
 		}
