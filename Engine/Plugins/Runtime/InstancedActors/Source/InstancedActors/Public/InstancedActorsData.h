@@ -550,6 +550,10 @@ private:
 
 	mutable FCriticalSection PendingDestructionCS;
 
+	// Guards the per-visualization CollisionIndexToEntityIndexMap caches, which are rebuilt on demand and can be
+	// touched concurrently when FActorInstanceHandles are resolved from physics-query worker threads
+	mutable FCriticalSection CollisionIndexCacheCS;
+
 	// These will get destroyed next time commands are flushed.
 	// @see QueueEntitiesForDestruction, PopAllEntitiesPendingDestruction
 	TArray<FMassEntityHandle> EntitiesPendingDestruction;

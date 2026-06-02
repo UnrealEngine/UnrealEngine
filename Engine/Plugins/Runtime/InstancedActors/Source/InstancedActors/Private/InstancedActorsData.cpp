@@ -1919,6 +1919,9 @@ int32 UInstancedActorsData::GetEntityIndexFromCollisionIndex(const UInstancedSta
 		return INDEX_NONE;
 	}
 
+	// Held for the whole function: the cache is rebuilt in place below and RelevantIdMap aliases it until the final read
+	FScopeLock CacheLock(&CollisionIndexCacheCS);
+
 #if DO_COLLISION_INDEX_DEBUG
 	const FMassEntityManager& EntityManager = UWorld::GetSubsystem<UMassEntitySubsystem>(GetWorld())->GetEntityManager();
 	VLOG_COLLISIONINDEX(this, LogInstancedActors, Verbose, TEXT("%s collision index to entity, looking for %d"), *GetNameSafe(ActorClass), CollisionIndex);
