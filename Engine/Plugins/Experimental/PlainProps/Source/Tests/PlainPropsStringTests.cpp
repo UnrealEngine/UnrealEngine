@@ -25,6 +25,16 @@ namespace PlainProps::Private
 	static_assert("1000"sv == HexString<0x1000>);
 	static_assert("FEDCBA9876543210"sv == HexString<0xFEDCBA9876543210>);
 
+	// DecimalString tests;
+	static_assert("0"sv == DecimalString<0>);
+	static_assert("1"sv == DecimalString<1>);
+	static_assert("9"sv == DecimalString<9>);
+	static_assert("10"sv == DecimalString<10>);
+	static_assert("99"sv == DecimalString<99>);
+	static_assert("100"sv == DecimalString<100>);
+	static_assert("18446744073709551615"sv == DecimalString<18446744073709551615ull>);
+
+
 	// ParseArgs tests (separated by comma and whitespace)
 	static constexpr std::string_view Many = "A, B,  C,D  ";
 	static constexpr std::string_view One = "\tOne";

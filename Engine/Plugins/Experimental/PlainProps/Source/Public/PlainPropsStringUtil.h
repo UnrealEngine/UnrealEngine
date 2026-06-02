@@ -10,7 +10,7 @@
 namespace PlainProps::Private
 {
 
-inline constexpr void Append(char*& ToIt, std::string_view From)
+consteval void Append(char*& ToIt, std::string_view From)
 {
     for (char Char : From)
     {
@@ -23,7 +23,7 @@ struct TConcat
 {
     inline static constexpr std::size_t Len = (Strs.size() + ... + 0);
 
-    static constexpr std::array<char, Len + 1> Chars = []()
+    static constexpr std::array<char, Len + 1> Chars = []() consteval
     {    
         std::array<char, Len + 1> Out;
         char* OutIt = Out.data();
@@ -32,29 +32,54 @@ struct TConcat
         return Out;
     }();
 
-    inline static constexpr std::string_view Value{Chars.data(), Len};
+	static consteval std::string_view Get() { return {Chars.data(), Len}; }
 };
+
+consteval uint32 CalcNibbles(uint64 N)
+{
+	uint32 Idx = 15;
+	for (; Idx && (N >> (Idx * 4)) == 0; --Idx) {}
+	return Idx + 1;
+}
 
 template<uint64 N>
 struct THexString
 {
-	inline static constexpr char At(uint32 Idx)
+	inline static consteval char At(uint32 Idx)
 	{
 		uint64 Nibble =	(N >> 4 * Idx) & uint64(15);
 		return static_cast<char>(Nibble > 9 ? Nibble - 10 + 'A' : Nibble + '0'); 
 	}
 
 	static constexpr char Chars[16] = { At(15), At(14), At(13), At(12), At(11), At(10), At(9), At(8), At(7), At(6), At(5), At(4), At(3), At(2), At(1), At(0) };
+	inline static constexpr uint32 Len = CalcNibbles(N);
+	static consteval std::string_view Get() { return {Chars + 16 - Len, Len}; }
+};
 
-	inline static constexpr uint32 CalcLen()
+// Excluding null-terminator
+consteval uint32 CalcDigits(uint64 N)
+{
+    uint32 Out = 1;
+	for (; N >= 10; N /= 10, ++Out) {}
+    return Out;
+}
+
+template<uint32 Len>
+consteval std::array<char, Len> MakeDigits(uint64 N)
+{
+	std::array<char, Len> Out;
+	for (int32 Idx = Len - 1; Idx >= 0; N /= 10, --Idx)
 	{
-		uint32 Idx = 15;
-		for (; Idx && (N >> (Idx * 4)) == 0; --Idx) {}
-		return Idx + 1;
+		Out[Idx] = static_cast<char>('0' + (N % 10));
 	}
+	return Out;
+}
 
-	inline static constexpr uint32 Len = CalcLen();
-	inline static constexpr std::string_view Value{Chars + 16 - Len, Len};
+template <uint64 N>
+struct TDecimalString
+{
+	static constexpr auto Digits = MakeDigits<CalcDigits(N)>(N);
+	inline static consteval std::string_view Get() { return {Digits.data(), Digits.size()}; }
 };
 
 inline constexpr std::string_view TrimWhitespace(std::string_view Str)
@@ -103,9 +128,12 @@ namespace PlainProps
 {
 
 template <const std::string_view&... Strs>
-inline constexpr std::string_view Concat = Private::TConcat<Strs...>::Value;
+inline constexpr std::string_view Concat = Private::TConcat<Strs...>::Get();
 
 template <uint64 N>
-inline constexpr std::string_view HexString = Private::THexString<N>::Value;
+inline constexpr std::string_view HexString = Private::THexString<N>::Get();
+
+template <uint64 N>
+inline constexpr std::string_view DecimalString = Private::TDecimalString<N>::Get();
 
 } // namespace PlainProps
