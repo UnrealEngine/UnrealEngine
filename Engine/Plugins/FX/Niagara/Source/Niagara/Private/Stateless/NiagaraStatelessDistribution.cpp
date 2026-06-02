@@ -441,18 +441,6 @@ void FNiagaraDistributionRangeVector3::InitConstant(const FVector3f& Value)
 #endif
 }
 
-void FNiagaraDistributionRangeVector3::InitRange(const FVector3f& MinValue, const FVector3f& MaxValue)
-{
-	Mode = ENiagaraDistributionMode::NonUniformRange;
-	Min = MinValue;
-	Max = MaxValue;
-#if WITH_EDITORONLY_DATA
-	// NonUniformRange expects 2 * ChannelCount entries: all channel mins, then all channel maxes.
-	ChannelConstantsAndRanges = TArray<float>({ MinValue.X, MinValue.Y, MinValue.Z,
-	                                            MaxValue.X, MaxValue.Y, MaxValue.Z });
-#endif
-}
-
 FNiagaraStatelessRangeVector3 FNiagaraDistributionRangeVector3::CalculateRange(const FVector3f& Default) const
 {
 	return Mode == ENiagaraDistributionMode::UniformConstant ? FNiagaraStatelessRangeVector3(Min, Min) : FNiagaraStatelessRangeVector3(Min, Max);

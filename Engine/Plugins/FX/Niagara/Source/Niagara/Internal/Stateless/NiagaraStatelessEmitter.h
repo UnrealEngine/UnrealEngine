@@ -163,11 +163,6 @@ public:
 	const TType* GetModule() const { return (TType*)GetModule(TType::StaticClass()); }
 	NIAGARA_API UNiagaraStatelessModule* GetModule(UClass* Class) const;
 
-#if WITH_EDITORONLY_DATA
-	const FNiagaraEmitterStateData& GetEmitterState() const { return EmitterState; }
-	NIAGARA_API void SetEmitterState(const FNiagaraEmitterStateData& InEmitterState);
-#endif
-
 	FNiagaraPlatformSet& GetPlatformSet() { return Platforms; }
 	FNiagaraEmitterScalabilityOverrides& GetScalabilityOverrides() { return ScalabilityOverrides; }
 
