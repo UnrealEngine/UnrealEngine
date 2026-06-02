@@ -5134,6 +5134,7 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue ClassValue = GetOperand(Op.Class);
 		VClass& Class = ClassValue.StaticCast<VClass>();
 
+		GlobalProgram->PrepareImport(Context, Op.ImportPath, Class);
 		Context.PushImport(Op.ImportPath);
 
 		AssertMayYield(Op);

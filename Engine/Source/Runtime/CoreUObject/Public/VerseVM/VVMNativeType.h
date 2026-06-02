@@ -91,32 +91,26 @@ public:
 	FNativeType(UStruct* InType)
 	{
 		FAllocationContext Context = FAllocationContextPromise{};
-		VType* VerseType = nullptr;
 		if (!InType)
 		{
-			VerseType = &Verse::GlobalFalse();
+			Type.Set(Context, GlobalFalse());
 		}
 		else if (UVerseClass* VerseClass = Cast<UVerseClass>(InType))
 		{
-			VerseType = VerseClass->Class.Get();
+			Type.Set(Context, *VerseClass->Class);
 		}
 		else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(InType))
 		{
-			VerseType = VerseStruct->Class.Get();
+			Type.Set(Context, *VerseStruct->Class);
 		}
 		else
 		{
-			VerseType = Verse::GlobalProgram->LookupImport(Context, InType);
-			V_DIE_UNLESS(VerseType);
+			VNamedType* ImportedType = AutoRTFM::Open([Context, &ImportedType, InType] AUTORTFM_DISABLE {
+				return GlobalProgram->LookupImport(Context, InType);
+			});
+			V_DIE_UNLESS(ImportedType);
+			Type.Set(Context, *ImportedType);
 		}
-
-		Type.Set(Context, VerseType);
-	}
-
-	FNativeType(VType* InType)
-	{
-		FAllocationContext Context = FAllocationContextPromise{};
-		Type.Set(Context, InType);
 	}
 
 	bool IsNullUnsafeDoNotUse() const { return !Type; }

@@ -17,7 +17,11 @@ TGlobalTrivialEmergentTypePtr<&VProgram::StaticCppClassInfo> VProgram::GlobalTri
 
 void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package)
 {
-	PackageMap.AddValue(Context, Name, VValue(Package));
+	{
+		// Lock while modifying PackageMap from the async loading thread
+		FCellUniqueLock Lock(Mutex);
+		PackageMap.AddValue(Context, Name, VValue(Package));
+	}
 
 	// Register tuple types used by the added package
 	Package.ForEachUsedTupleType([Context, this](VTupleType* UsedTupleType) {
@@ -32,6 +36,9 @@ void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPack
 
 void VProgram::RemovePackage(FAccessContext Context, FUtf8StringView VersePackageName)
 {
+	// Lock while modifying PackageMap/LoadingImportMap/ImportMap/ShapeMap from the main thread
+	FCellUniqueLock Lock(Mutex);
+
 	TOptional<VValue> RemovedValue = PackageMap.RemoveValue(Context, VersePackageName);
 	if (RemovedValue)
 	{
@@ -42,6 +49,7 @@ void VProgram::RemovePackage(FAccessContext Context, FUtf8StringView VersePackag
 		// TODO(SOL-8667): The import and shape maps should be a weak maps so we don't have to iterate through every import and remove them.
 		RemovedPackage.ForEachUsedImport([this](VNamedType* TypeWithImport) {
 			UField* ImportedType = TypeWithImport->GetUETypeChecked<UField>();
+			LoadingImportMap.Remove(FTopLevelAssetPath(ImportedType));
 			ImportMap.Remove(ImportedType);
 			ShapeMap.Remove(ImportedType);
 		});
@@ -50,15 +58,22 @@ void VProgram::RemovePackage(FAccessContext Context, FUtf8StringView VersePackag
 
 void VProgram::AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType)
 {
+	// Lock while modifying TupleTypeMap from the main thread or async loading thread
+	FCellUniqueLock Lock(Mutex);
+
 	if (!TupleTypeMap)
 	{
 		TupleTypeMap.Set(Context, VWeakCellMap::New(Context));
 	}
+
 	TupleTypeMap->Add(Context, &MangledName, &TupleType);
 }
 
 VTupleType* VProgram::LookupTupleType(FAccessContext Context, VUniqueString& MangledName) const
 {
+	// Lock while reading TupleTypeMap from the main thread or async loading thread
+	FCellUniqueLock Lock(Mutex);
+
 	if (!TupleTypeMap)
 	{
 		return nullptr;
@@ -70,8 +85,15 @@ VTupleType* VProgram::LookupTupleType(FAccessContext Context, VUniqueString& Man
 template <typename TVisitor>
 void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 {
+	// Lock while reading PackageMap/LoadingImportMap/ImportMap/ShapeMap from the GC thread
+	FCellUniqueLock Lock(Mutex);
+
 	Visitor.Visit(PackageMap, TEXT("PackageMap"));
 	Visitor.Visit(TupleTypeMap, TEXT("TupleTypeMap"));
+	for (TPair<FTopLevelAssetPath, VValue>& Entry : LoadingImportMap)
+	{
+		Visitor.Visit(Entry.Value, TEXT("LoadingImportMap"));
+	}
 	Visitor.Visit(ImportMap.begin(), ImportMap.end(), TEXT("ImportMap"));
 	Visitor.Visit(ShapeMap.begin(), ShapeMap.end(), TEXT("ShapeMap"));
 	Visitor.Visit(Intrinsics, TEXT("Intrinsics"));
@@ -80,6 +102,9 @@ void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 
 void VProgram::Reset(FAllocationContext Context)
 {
+	// Lock while reading and modifying PackageMap/TupleTypeMap/LoadingImportMap/ImportMap/ShapeMap from the main thread
+	FCellUniqueLock Lock(Mutex);
+
 	for (int32 Index = 0; Index < PackageMap.Num(); ++Index)
 	{
 		VPackage& VersePackage = GetPackage(Index);
@@ -87,8 +112,16 @@ void VProgram::Reset(FAllocationContext Context)
 	}
 	PackageMap.Reset(Context);
 	TupleTypeMap.Reset();
+	LoadingImportMap.Empty();
 	ImportMap.Empty();
 	ShapeMap.Empty();
+}
+
+void VProgram::PrepareImport(FAllocationContext Context, FTopLevelAssetPath ImportPath, VNamedType& TypeWithImport)
+{
+	// Lock while modifying LoadingImportMap from the main thread
+	FCellUniqueLock Lock(Mutex);
+	LoadingImportMap.Add(ImportPath, TypeWithImport);
 }
 
 void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport)
@@ -98,25 +131,39 @@ void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport)
 	{
 		VClass& Class = TypeWithImport.StaticCast<VClass>();
 		VShape* StructShape = Class.CreateShapeForExistingUStruct(Context);
+
+		// Lock while modifying ShapeMap from the main thread
+		FCellUniqueLock Lock(Mutex);
 		ShapeMap.Add(ImportedType, VValue(*StructShape));
 	}
 
-	ImportMap.Add(ImportedType, VValue(TypeWithImport));
+	// Lock while modifying ImportMap from the main thread
+	FCellUniqueLock Lock(Mutex);
+	LoadingImportMap.Remove(FTopLevelAssetPath(ImportedType));
+	ImportMap.Add(ImportedType, TypeWithImport);
 }
 
 VNamedType* VProgram::LookupImport(FAllocationContext Context, UField* ImportedType) const
 {
-	const VValue* FoundImport = ImportMap.Find(ImportedType);
-	if (!FoundImport)
-	{
-		return nullptr;
-	}
+	// Lock while reading ImportMap/LoadingImportMap from the main thread or async loading thread
+	FCellUniqueLock Lock(Mutex);
 
-	return &FoundImport->StaticCast<VNamedType>();
+	if (const VValue* FoundImport = ImportMap.Find(ImportedType))
+	{
+		return &FoundImport->StaticCast<VNamedType>();
+	}
+	else if (const VValue* FoundLoadingImport = LoadingImportMap.Find(FTopLevelAssetPath(ImportedType)))
+	{
+		return &FoundLoadingImport->StaticCast<VNamedType>();
+	}
+	return nullptr;
 }
 
 VShape* VProgram::LookupShape(FAllocationContext Context, UField* ImportedType) const
 {
+	// Lock while reading ShapeMap from the main thread
+	FCellUniqueLock Lock(Mutex);
+
 	const VValue* FoundShape = ShapeMap.Find(ImportedType);
 	if (!FoundShape)
 	{
@@ -128,6 +175,9 @@ VShape* VProgram::LookupShape(FAllocationContext Context, UField* ImportedType) 
 
 VPackage* VProgram::LookupPackage(FAllocationContext Context, UPackage* Package)
 {
+	// Lock while reading PackageMap from the main thread
+	FCellUniqueLock Lock(Mutex);
+
 	for (int32 Index = 0; Index < PackageMap.Num(); ++Index)
 	{
 		VPackage& VersePackage = GetPackage(Index);

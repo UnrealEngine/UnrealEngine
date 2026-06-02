@@ -16,7 +16,7 @@ namespace Verse
 struct VIntrinsics;
 struct VMapBase;
 
-struct VProgram : VCell
+struct AUTORTFM_DISABLE VProgram : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -24,17 +24,18 @@ struct VProgram : VCell
 	uint32 NumPackages() const { return PackageMap.Num(); }
 	const VUniqueString& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
-	AUTORTFM_DISABLE COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
+	COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
 	AUTORTFM_DISABLE COREUOBJECT_API void RemovePackage(FAccessContext, FUtf8StringView VersePackageName);
 	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
 	VPackage* LookupPackageByFName(FName VersePackageName) const { return PackageMap.LookupCellByFName<VPackage>(VersePackageName); }
 
 	// Will overwrite existing entry if exists
-	AUTORTFM_DISABLE COREUOBJECT_API void AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType);
+	COREUOBJECT_API void AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType);
 	COREUOBJECT_API VTupleType* LookupTupleType(FAccessContext Context, VUniqueString& MangledName) const;
 
 	// Will overwrite existing entry if exists
-	AUTORTFM_DISABLE COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
+	COREUOBJECT_API void PrepareImport(FAllocationContext Context, FTopLevelAssetPath ImportPath, VNamedType& TypeWithImport);
+	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
 	COREUOBJECT_API VNamedType* LookupImport(FAllocationContext Context, UField* ImportedType) const;
 	COREUOBJECT_API VShape* LookupShape(FAllocationContext Context, UField* ImportedType) const;
 	VPackage* LookupPackage(FAllocationContext Context, UPackage* Package);
@@ -47,13 +48,13 @@ struct VProgram : VCell
 
 	AUTORTFM_DISABLE COREUOBJECT_API void Reset(FAllocationContext Context);
 
-	AUTORTFM_DISABLE static VProgram& New(FAllocationContext Context, uint32 Capacity)
+	static VProgram& New(FAllocationContext Context, uint32 Capacity)
 	{
 		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VProgram))) VProgram(Context, Capacity);
 	}
 
 private:
-	AUTORTFM_DISABLE VProgram(FAllocationContext Context, uint32 Capacity)
+	VProgram(FAllocationContext Context, uint32 Capacity)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, PackageMap(Context, Capacity)
 	{
@@ -61,6 +62,7 @@ private:
 
 	VNameValueMap PackageMap;
 	TWriteBarrier<VWeakCellMap> TupleTypeMap;
+	TMap<FTopLevelAssetPath, VValue> LoadingImportMap;
 	TMap<TObjectPtr<UField>, VValue> ImportMap; // For reverse lookup UField -> VNamedType
 	TMap<TObjectPtr<UField>, VValue> ShapeMap;  // For reverse lookup UStruct -> VShape
 	TWriteBarrier<VIntrinsics> Intrinsics;

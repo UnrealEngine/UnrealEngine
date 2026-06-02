@@ -1304,6 +1304,7 @@ void FPackageStoreOptimizer::FindScriptObjects()
 	TotalScriptObjectCount = ScriptObjectsMap.Num();
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	AutoRTFM::UnreachableIfClosed();
 	if (Verse::VPackage* BuiltInPackage = Verse::GlobalProgram->LookupPackage("$BuiltIn"))
 	{
 		for (int32 Index = 0; Index < BuiltInPackage->NumDefinitions(); ++Index)

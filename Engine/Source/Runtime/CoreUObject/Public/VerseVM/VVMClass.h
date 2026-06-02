@@ -273,7 +273,7 @@ struct VClass : VNamedType
 		VProcedure& InConstructor,
 		VProcedure* InBlocks = nullptr);
 
-	bool SubsumesImpl(FAllocationContext, VValue);
+	AUTORTFM_DISABLE bool SubsumesImpl(FAllocationContext, VValue);
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VClass*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
