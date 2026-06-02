@@ -596,7 +596,7 @@ void FChaosClothAssetWeightMapNode::GetWeightsFromSnapshot(UE::Chaos::ClothAsset
 
 		if (!bMatchOriginalTopology)
 		{
-			if (bIsValidSourceMesh && bIsValidTargetMesh)
+			if (bIsValidSourceMesh && bIsValidTargetMesh && ClothFacade)
 			{
 				// We need to transfer the transfer the data over to the new topology 
 				if (MeshTarget == EChaosClothAssetWeightMapMeshTarget::Simulation)
