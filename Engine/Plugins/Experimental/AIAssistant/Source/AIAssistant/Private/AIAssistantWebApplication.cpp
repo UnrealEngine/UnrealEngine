@@ -593,7 +593,7 @@ namespace UE::AIAssistant
 		// active. The manager registers its own lifecycle delegates in its constructor.
 		if (!SandboxManager.IsValid())
 		{
-			bool bEnableSandbox = true;
+			bool bEnableSandbox = false;
 			TSharedPtr<FJsonObject> DevOptions;
 			const TSharedRef<TJsonReader<>> Reader =
 				TJsonReaderFactory<>::Create(DevOptionsRawJson);

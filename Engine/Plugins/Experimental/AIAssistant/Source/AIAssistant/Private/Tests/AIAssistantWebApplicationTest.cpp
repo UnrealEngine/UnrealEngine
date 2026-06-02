@@ -1963,18 +1963,18 @@ private:
 	// Returns true if initialization succeeded.
 	bool InitWithSandbox()
 	{
-		App = MakeUnique<FInitializedSpyWebApplication>(*this);
+		static const FString DevOptionsWithSandbox = TEXT(R"json({"EnableSandbox": true})json");
+		App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptionsWithSandbox);
 		Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
 		App->WebApplication->SetRegistry(Registry);
 		return App->EnsureInitialized();
 	}
 
-	// Helper: create and fully initialize a web app with no sandbox.
+	// Helper: create and fully initialize a web app with no dev options.
 	// Returns true if initialization succeeded.
 	bool InitWithoutSandbox()
 	{
-		static const FString DevOptionsSandboxDisabled = TEXT(R"json({"EnableSandbox": false})json");
-		App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptionsSandboxDisabled);
+		App = MakeUnique<FInitializedSpyWebApplication>(*this);
 		Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
 		App->WebApplication->SetRegistry(Registry);
 		return App->EnsureInitialized();
