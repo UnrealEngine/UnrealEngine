@@ -8,6 +8,7 @@
 #include "Async/ParallelFor.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Math/NumericLimits.h"
+#include "Misc/App.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -866,6 +867,12 @@ bool UNiagaraGaussianSplatFactory::ConfigureProperties()
 	if (!ImportOptions)
 	{
 		ImportOptions = NewObject<UNiagaraGaussianSplatImportOptions>(this);
+	}
+
+	// Automated / unattended import
+	if (IsAutomatedImport() || GIsRunningUnattendedScript || FApp::IsUnattended())
+	{
+		return true;
 	}
 
 	// Create details view
