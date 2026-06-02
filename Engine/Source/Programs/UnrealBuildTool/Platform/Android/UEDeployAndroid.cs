@@ -4417,6 +4417,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				List<string> JavaSrcDirPaths = AdditionalJavaSrcDirs.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(Line => Line.Trim()).Where(Trimmed => Trimmed.Length > 0).Select(Trimmed => Trimmed.Replace("\\", "/", StringComparison.Ordinal)).ToList();
 				if (JavaSrcDirPaths.Count > 0)
 				{
+					GradleBuildAdditionsContent.AppendLine("// --- Begin JavaSrcAdditions ---");
 					GradleBuildAdditionsContent.AppendLine();
 					GradleBuildAdditionsContent.AppendLine("android {");
 					GradleBuildAdditionsContent.AppendLine("\tsourceSets.main.java {");
@@ -4426,6 +4427,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 					}
 					GradleBuildAdditionsContent.AppendLine("\t}");
 					GradleBuildAdditionsContent.AppendLine("}");
+					GradleBuildAdditionsContent.AppendLine("// --- End JavaSrcAdditions ---");
 				}
 			}
 
