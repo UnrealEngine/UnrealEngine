@@ -11,10 +11,12 @@
 
 #include "Editor.h"
 #include "InteractiveToolManager.h"
+#include "UnrealEdGlobals.h"
 #include "Selection.h"
 #include "Algo/AnyOf.h"
 #include "Containers/Ticker.h"
 #include "Editor/Transactor.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Modules/ModuleManager.h"
 
 #include "SPCGManualEditPanel.h"
@@ -116,6 +118,13 @@ void UPCGManualEditTool::Setup()
 
 void UPCGManualEditTool::Shutdown(const EToolShutdownType ShutdownType)
 {
+	// Clean up the visualizer and it's gizmo, etc.
+	// @todo_pcg: Long term, the visualizer could be brought off the shared context
+	if (GUnrealEd)
+	{
+		GUnrealEd->ComponentVisManager.ClearActiveComponentVis();
+	}
+
 	if (const FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor"))
 	{
 		if (TSharedPtr<SPCGManualEditPanel> Panel = EditorModule->GetManualEditPanel())

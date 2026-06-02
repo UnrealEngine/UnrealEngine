@@ -164,6 +164,9 @@ protected:
 
 	TWeakObjectPtr<UCombinedTransformGizmo> Gizmo;
 
+	/** True if PCG registered the shared transform gizmo context object. */
+	bool bRegisteredGizmoContextObject = false;
+
 	/** Key bindings from the active extension, cached when the extension changes. */
 	TArray<FPCGDeltaKeyBinding> ActiveKeyBindings;
 
