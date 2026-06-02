@@ -10,6 +10,7 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "ControlRigObjectBinding.h"
+#include "UAFControlRigUtils.h"
 #include "ControlRigTask.h"
 #include "AnimNextControlRigModule.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -348,6 +349,12 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::InitializeControlRig(cons
 	check(EvaluationTask);
 	if (ControlRig)
 	{
+		// Must run before EvaluationTask->Initialize fires the construction event, which is where
+		// FRigUnit_HierarchyImportFromSkeleton reads OwnerComponent.
+		FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance();
+		ControlRig::Utils::TryRegisterFallbackOwnerSkeleton(ControlRig, ModuleInstance, SharedData ? SharedData->ControlRigSkeleton.Get() : nullptr);
+		ControlRig::Utils::TryRegisterOwnerWorldTransform(ControlRig, ModuleInstance);
+
 		EvaluationTask->Initialize(true, &PropertyMappings);
 
 		ControlRig->OnInitialized_AnyThread().RemoveAll(this);

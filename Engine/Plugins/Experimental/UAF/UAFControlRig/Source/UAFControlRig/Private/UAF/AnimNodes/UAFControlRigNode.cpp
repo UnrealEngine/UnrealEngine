@@ -6,6 +6,7 @@
 #include "AnimNextControlRigVariableProvider.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "ControlRigObjectBinding.h"
+#include "UAFControlRigUtils.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "RigVMRuntimeAsset.h"
 #include "UAFAssetInstance.h"
@@ -18,6 +19,15 @@
 
 namespace UE::UAF
 {
+	namespace Private
+	{
+		static FAnimNextModuleInstance* GetModuleInstance(const FUAFAnimGraphUpdateContext& Context)
+		{
+			FUAFAssetInstance* RootAsset = Context.GetVariablesOwner();
+			return RootAsset != nullptr ? RootAsset->GetRootInstance() : nullptr;
+		}
+	}
+
 	FUAFControlRig::FUAFControlRig(FUAFAnimGraphUpdateContext& Context, const FUAFControlRigDesc& InNodeDesc)
 		: FUAFAnimNode(Context)
 		, NodeDesc(InNodeDesc)
@@ -52,6 +62,12 @@ namespace UE::UAF
 					InitializeExposedVariables();
 					InitializeExposedControls();
 					MapUAFVariablesToControlRig(Context);
+
+					// Must run before AnimOp.Initialize triggers UControlRig::Initialize, which fires the construction event
+					// (FRigUnit_HierarchyImportFromSkeleton reads OwnerComponent there).
+					FAnimNextModuleInstance* ModuleInstance = Private::GetModuleInstance(Context);
+					ControlRig::Utils::TryRegisterFallbackOwnerSkeleton(ControlRig, ModuleInstance, /*PreferredSkeleton*/ nullptr);
+					ControlRig::Utils::TryRegisterOwnerWorldTransform(ControlRig, ModuleInstance);
 
 					AnimOp.Initialize(InNodeDesc.ControlRigReference, ControlRig, InNodeDesc.Settings, &PropertyMappings);
 					SetPostAnimOp(&AnimOp);
@@ -92,6 +108,10 @@ namespace UE::UAF
 			InitializeExposedVariables();
 			InitializeExposedControls();
 			MapUAFVariablesToControlRig(Context);
+
+			FAnimNextModuleInstance* ModuleInstance = Private::GetModuleInstance(Context);
+			ControlRig::Utils::TryRegisterFallbackOwnerSkeleton(AnimOp.GetControlRig(), ModuleInstance, /*PreferredSkeleton*/ nullptr);
+			ControlRig::Utils::TryRegisterOwnerWorldTransform(AnimOp.GetControlRig(), ModuleInstance);
 
 			AnimOp.Initialize(NodeDesc.ControlRigReference, AnimOp.GetControlRig(), NodeDesc.Settings, &PropertyMappings);
 			InitializeControlRig(AnimOp.GetControlRig());
