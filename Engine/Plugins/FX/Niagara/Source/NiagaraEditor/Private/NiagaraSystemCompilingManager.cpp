@@ -304,43 +304,42 @@ void FNiagaraSystemCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 			FWriteScopeLock WriteScope(QueueLock);
 
 			// find the list of tasks that we can remove
-			TArray<FNiagaraCompilationTaskHandle> TasksToRemove;
-			TArray<FNiagaraCompilationTaskHandle> TasksToRetrieve;
-			for (TArray<FNiagaraCompilationTaskHandle>::TIterator TaskIt(ActiveTasks); TaskIt; ++TaskIt)
+			for (TArray<FNiagaraCompilationTaskHandle>::TIterator ActiveTaskIt(ActiveTasks); ActiveTaskIt; ++ActiveTaskIt)
 			{
-				FTaskPtr TaskPtr = SystemRequestMap.FindRef(*TaskIt);
+				const FNiagaraCompilationTaskHandle ActiveTask = *ActiveTaskIt;
+				FTaskPtr TaskPtr = SystemRequestMap.FindRef(ActiveTask);
 
-				bool bRemoveCurrent = true;
-				if (TaskPtr.IsValid())
+				if (!TaskPtr.IsValid() || TaskPtr->AreResultsPending() || TaskPtr->CanRemove())
 				{
-					if (TaskPtr->AreResultsPending())
-					{
-						TasksToRetrieve.Add(*TaskIt);
-					}
-					else if (TaskPtr->CanRemove())
-					{
-						TasksToRemove.Add(*TaskIt);
-					}
-					else
-					{
-						bRemoveCurrent = false;
-					}
-				}
-
-				if (bRemoveCurrent)
-				{
-					TaskIt.RemoveCurrent();
+					RequestsAwaitingRetrieval.Add(ActiveTask);
+					ActiveTaskIt.RemoveCurrent();
 				}
 			}
 
 			// go through the entries that are awaiting retrieval and clean up any that have been retrieved
+			TArray<FNiagaraCompilationTaskHandle> TasksToRemove;
 			for (TArray<FNiagaraCompilationTaskHandle>::TIterator TaskIt(RequestsAwaitingRetrieval); TaskIt; ++TaskIt)
 			{
-				FTaskPtr TaskPtr = SystemRequestMap.FindRef(*TaskIt);
-				if (!TaskPtr.IsValid() || TaskPtr->CanRemove())
+				if (FTaskPtr* TaskPtrHandle = SystemRequestMap.Find(*TaskIt))
 				{
-					TasksToRemove.Add(*TaskIt);
-					TaskIt.RemoveCurrent();
+					const bool bHandleValid = TaskPtrHandle->IsValid();
+
+					// Skip if there are other references to this task.  This avoids the potential problem of the task being
+					// finally destroyed when a worker thread is complete, and so the destruction would happen on the worker thread which
+					// could be overlapping with GC
+					const bool bHandleUnique = TaskPtrHandle->IsUnique();
+
+					const bool bReadyForRemoval = bHandleValid && bHandleUnique && (*TaskPtrHandle)->CanRemove();
+
+					if (!bHandleValid || bReadyForRemoval)
+					{
+						TasksToRemove.Add(*TaskIt);
+						TaskIt.RemoveCurrentSwap();
+					}
+				}
+				else
+				{
+					TaskIt.RemoveCurrentSwap();
 				}
 			}
 
@@ -349,13 +348,6 @@ void FNiagaraSystemCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 			{
 				ensure(!QueuedRequests.Contains(TaskToRemove));
 				SystemRequestMap.Remove(TaskToRemove);
-			}
-
-			// finally populate RequestsAwaitingRetrieval with any new entries
-			for (FNiagaraCompilationTaskHandle TaskToRetrieve : TasksToRetrieve)
-			{
-				ensure(!QueuedRequests.Contains(TaskToRetrieve));
-				RequestsAwaitingRetrieval.Add(TaskToRetrieve);
 			}
 		}
 	}
