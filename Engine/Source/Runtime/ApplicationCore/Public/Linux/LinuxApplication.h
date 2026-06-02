@@ -83,6 +83,12 @@ public:
 		return EWindowTransparency::PerWindow;
 	}
 
+	// Center the title bar caption to match Windows and Mac.
+	virtual EWindowTitleAlignment::Type GetWindowTitleAlignment() const override
+	{
+		return EWindowTitleAlignment::Center;
+	}
+
 	void AddPendingEvent( SDL_Event event );
 
 	void RemoveEventWindow(SDL_HWindow Window);
