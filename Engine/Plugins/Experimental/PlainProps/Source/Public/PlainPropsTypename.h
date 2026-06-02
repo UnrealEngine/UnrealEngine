@@ -46,17 +46,6 @@ concept ExplicitBindName = requires { Typename::BindName; };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// WIP type trait used to type-erase range bind names, might get folded into TTypename
-template<typename T>
-struct TShortTypename;
-
-template<typename T>
-constexpr std::string_view ShortTypename = TShortTypename<T>::Value;
-
-struct FOmitTypename { inline static constexpr std::string_view Value{}; };
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
 template<ELeafType Type, ELeafWidth Width>
 constexpr std::string_view IllegalArithmetic()
 {
@@ -92,6 +81,73 @@ struct TTypename<T>
 	inline static constexpr FUnpackedLeafType Leaf = ReflectArithmetic<T>;
 	inline static constexpr std::string_view DeclName = ArithmeticName<Leaf.Type, Leaf.Width>;
 	inline static constexpr std::string_view Namespace;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// WIP type trait used to type-erase range bind names, might get folded into TTypename
+template<typename T>
+struct TShortTypename;
+
+template<typename T>
+constexpr std::string_view ShortTypename = TShortTypename<T>::Value;
+
+struct FOmitTypename { inline static constexpr std::string_view Value{}; };
+
+//////////////////////////////////////////////////////////////////////////
+
+struct FDecimalTypename{};
+
+// Template integral constant for parametric types printed with decimals, similar to std::integral_constant<uint64, N>
+template<uint64 N>
+struct TDecimalTypename : FDecimalTypename { static constexpr uint64 Value = N; };
+
+template<typename T>
+concept DecimalTypename = std::is_base_of_v<FDecimalTypename, T>;
+
+//////////////////////////////////////////////////////////////////////////
+
+template <typename T>
+struct TStaticArrayTraitImpl{};
+
+template <typename T, std::size_t N>
+struct TStaticArrayTraitImpl<T[N]>
+{
+    using ElementType = T;
+    static constexpr std::size_t Extent = N;
+};
+
+template <typename T>
+using TStaticArrayTrait = TStaticArrayTraitImpl<std::remove_cv_t<T>>;
+
+template <typename T>
+concept StaticArray = requires { TStaticArrayTrait<T>::Extent; };
+
+/////////////////////////////////////////////////////////////////////////
+
+struct FStaticArrayTypename
+{
+	inline static constexpr std::string_view DeclName = "static_array";
+	inline static constexpr std::string_view Namespace;
+};
+
+template <typename ElementType, std::size_t... Extents>
+struct StaticArrayParameters
+{
+    using Type = std::tuple<ElementType, TDecimalTypename<Extents>...>;   // innermost element + extents
+};
+
+template <StaticArray T, std::size_t... Extents>
+struct StaticArrayParameters<T, Extents...>
+: StaticArrayParameters<typename TStaticArrayTrait<T>::ElementType, Extents..., TStaticArrayTrait<T>::Extent>
+{};
+
+template<StaticArray T>
+struct TTypename<T> : FStaticArrayTypename
+{
+	// Helps collapse multi-dimensional static array names, 
+	// e.g. int[1][2] or std::array<std::array<int, 2>, 1> -> std::tuple<int,1,2> -> "static_array<int,1,2>"
+	using Parameters = typename StaticArrayParameters<T>::Type;
 };
 
 //////////////////////////////////////////////////////////////////////////
