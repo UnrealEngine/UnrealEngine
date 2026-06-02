@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PlainPropsTypes.h"
+#include "PlainPropsTypename.h"
 #include "PlainPropsRead.h" // FBoolRangeIterator
 #include "PlainPropsLooseTypes.h"
 #include "Containers/BitArray.h"
@@ -55,6 +56,7 @@ class FOutFlagsItem;
 struct FOutMembers;
 struct FOutParameter;
 struct FOutStruct;
+struct FStaticArrayParameter;
 class FUpgrades;
 template<typename T, uint8 N> struct TInIt;
 template<typename T, uint8 N> struct TOutIt;
@@ -102,8 +104,9 @@ struct FParameter
 	FInnermostType		InnermostType;
 	FInnermostHandle	InnermostHandle;
 	
-	constexpr FParameter operator~() 			{ return {Name, NameLen, NumRanges, true, InnermostType, InnermostHandle }; }
-	constexpr FParameter Range(uint8 Num = 1) 	{ return {Name, NameLen, static_cast<uint8>(NumRanges + Num), bOptional, InnermostType, InnermostHandle }; }
+	constexpr FParameter			operator~() 			{ return {Name, NameLen, NumRanges, true, InnermostType, InnermostHandle }; }
+	constexpr FParameter			Range(uint8 Num = 1) 	{ return {Name, NameLen, static_cast<uint8>(NumRanges + Num), bOptional, InnermostType, InnermostHandle }; }
+	constexpr FStaticArrayParameter	Array(IOps& Out);
 };
 
 template<Arithmetic T>
@@ -111,6 +114,23 @@ constexpr FParameter MakeParam(const char* Name, std::size_t Len)
 {
 	return { Name, static_cast<uint32>(Len), 0, false, ReflectInnermost<T>, {} };
 }
+
+// Helps construct canonical struct wrapper typename for static arrays
+struct FStaticArrayParameter
+{
+	IOps&						Out;
+	FParameter					Element;
+	uint32						Extent; // Only one dimension implemented for now
+
+	FStaticArrayParameter		operator[](uint32 N) const { check(!Extent); check(N>0); return { Out, Element, N }; }
+	
+	PLAINPROPS_API FParameter	Whole() const;
+	PLAINPROPS_API FParameter	Members() const;
+
+private:
+	FStructId MakeId() const;
+};
+inline constexpr FStaticArrayParameter FParameter::Array(IOps& Out) { return {Out, *this, 0}; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -152,6 +172,7 @@ constexpr FParameter operator ""_S16(const char* Name, std::size_t Len)		{ retur
 constexpr FParameter operator ""_U16(const char* Name, std::size_t Len)		{ return MakeParam<uint16>(Name, Len); }
 constexpr FParameter operator ""_S32(const char* Name, std::size_t Len)		{ return MakeParam<int32>(Name, Len); }
 constexpr FParameter operator ""_U32(const char* Name, std::size_t Len)		{ return MakeParam<uint32>(Name, Len); }
+constexpr FParameter operator ""_S64(const char* Name, std::size_t Len)		{ return MakeParam<int64>(Name, Len); }
 constexpr FParameter operator ""_U64(const char* Name, std::size_t Len)		{ return MakeParam<uint64>(Name, Len); }
 constexpr FParameter operator ""_F32(const char* Name, std::size_t Len)		{ return MakeParam<float>(Name, Len); }
 constexpr FParameter operator ""_F64(const char* Name, std::size_t Len)		{ return MakeParam<double>(Name, Len); }
@@ -472,10 +493,16 @@ public:
 	using FLooseMember::operator bool;
 
 	bool												Bool() const							{ return As<bool>(); }
+	int32												S8() const								{ return As<int8>(); }
+	uint32												U8() const								{ return As<uint8>(); }
+	int32												S16() const								{ return As<int16>(); }
+	uint32												U16() const								{ return As<uint16>(); }
 	int32												S32() const								{ return As<int32>(); }
 	uint32												U32() const								{ return As<uint32>(); }
+	int64												S64() const								{ return As<int64>(); }
 	uint64												U64() const								{ return As<uint64>(); }
 	float												F32() const								{ return As<float>(); }
+	double												F64() const								{ return As<double>(); }
 	char8_t												Char() const							{ return As<char8_t>(); }
 	char8_t												C8() const								{ return As<char8_t>(); }
 
@@ -509,6 +536,7 @@ public:
 	TOptional<uint64>									OptU64() const							{ return AsOpt<uint64>(); }
 	TOptional<float>									OptF32() const							{ return AsOpt<float>(); }
 	PLAINPROPS_API FInStruct							OptStruct() const;
+	PLAINPROPS_API FInMembers							OptStructMembers() const;
 
 private:	
 	template<Arithmetic T>
@@ -534,18 +562,21 @@ private:
 struct FInStruct : protected FLooseMember
 {
 	using FLooseMember::FLooseMember;
+	using FLooseMember::operator bool;
 	friend FOutStruct; friend FOutAny;
 };
 
 struct FInAny : protected FLooseMember
 {
 	using FLooseMember::FLooseMember;
+	using FLooseMember::operator bool;
 	friend FOutStruct;
 };
 
 struct FInMembers : protected FLooseMember
 {
 	using FLooseMember::FLooseMember;
+	using FLooseMember::operator bool;
 	friend FIn; friend FOutStruct;
 
 	FIn operator[](uint32 Idx) const { check(Idx < Value.Meta.Num); return FIn(Value.Data.Struct.Loose[Idx]); }
@@ -640,10 +671,16 @@ public:
 	FOut& operator=(const FOut&) = delete;
 
 	TOut<bool>						Bool()							{ return { Type, Value }; }
+	TOut<int8>						S8()							{ return { Type, Value }; }
+	TOut<uint8>						U8()							{ return { Type, Value }; }
+	TOut<int16>						S16()							{ return { Type, Value }; }
+	TOut<uint16>					U16()							{ return { Type, Value }; }
 	TOut<int32>						S32()							{ return { Type, Value }; }
 	TOut<uint32>					U32()							{ return { Type, Value }; }
+	TOut<int64>						S64()							{ return { Type, Value }; }
 	TOut<uint64>					U64()							{ return { Type, Value }; }
 	TOut<float>						F32()							{ return { Type, Value }; }
+	TOut<double>					F64()							{ return { Type, Value }; }
 	TOut<char8_t>					Char()							{ return { Type, Value }; }
 	TOut<char8_t>					C8()							{ return { Type, Value }; }
 	
@@ -976,6 +1013,7 @@ struct IOps
 
 	virtual FEnumId					NameEnum(FTypename Enum) = 0;
 	virtual FStructId				NameStruct(FTypename Struct) = 0;
+	virtual FStructId				NameStaticArray(FInnermostType Element, FOptionalInnerId ElemId, uint32 Extent) = 0;
 
 	inline FOpaqueEnum				NameFlatEnum(FEnumId Enum)															{ return { Enum, InnermostFlatEnum }; }
 	inline FOpaqueEnum				NameFlatEnum(FTypename Enum)														{ return { NameEnum(Enum), InnermostFlatEnum }; }
@@ -998,7 +1036,16 @@ struct IOps
 	TMemberList<sizeof...(Params)>	ListSomeMembers(T Struct, Params... Members)										{ return {Index<EAccess::SomeMembers	>(NameStruct(Struct), {Members...})}; }
 	template <typename T, typename... Params>
 	TMemberList<sizeof...(Params)>	ListMembersToCopy(T Struct, Params... Members)										{ return {Index<EAccess::CopySomeMembers>(NameStruct(Struct), {Members...})}; }
-	
+
+	// List N homogeneous numeral members named 0 .. N-1, ignoring Prototype name
+	// @pre N <= 65536
+	template <typename T>
+	FMemberList						ListNumerals(T Struct, uint32 N, FParameter Prototype)								{ return IndexNumerals(NameStruct(Struct), N, Prototype); }
+
+	// List N numeral members named 0 .. N-1, ignoring Members name
+	template <typename T, typename... Params> requires (std::is_same_v<Params, FParameter> && ...)
+	TMemberList<sizeof...(Params)>	ListNumerals(T Struct, Params... Members)											{ return {IndexNumerals(NameStruct(Struct), {Members...})}; }
+
 	template<uint32 N, uint32 M>
 	inline	void					Add(FParameter (&&Ins)[N], FParameter (&&Outs)[M], Op Upgrade)						{ Add(MakeArrayView(Ins), MakeArrayView(Outs), Upgrade); }
 	virtual void					Add(TConstArrayView<FParameter> Ins, TConstArrayView<FParameter> Outs, Op Upgrade) = 0;
@@ -1010,8 +1057,10 @@ struct IOps
 	virtual void					Rename(FTypename Redirect, uint16 ToVersion) = 0;
 
 private:
-	virtual uint8					IndexMembers(FStructId Id, TConstArrayView<FParameter> Members) = 0;
 	virtual uint8					IndexEnumerators(FEnumId Id, std::initializer_list<const char*> Enumerators) = 0;
+	virtual uint8					IndexMembers(FStructId Id, TConstArrayView<FParameter> Members) = 0;
+	virtual FMemberList				IndexNumerals(FStructId Id, TConstArrayView<FParameter> Members) = 0;
+	virtual FMemberList				IndexNumerals(FStructId Id, uint32 N, FParameter Prototype) = 0;
 	
 	static FEnumId					NameEnum(FEnumId In)																{ return In; }
 	static FStructId				NameStruct(FStructId In)															{ return In; }

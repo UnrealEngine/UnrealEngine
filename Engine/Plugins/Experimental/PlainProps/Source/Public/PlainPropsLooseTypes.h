@@ -15,6 +15,7 @@ struct FLooseValue;
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 enum class EInnermostKind : uint8 { Struct, Enum, Bool, S8, S16, S32, S64, U8, U16, U32, U64, F32, F64, UTF8, UTF16, UTF32 };
+static constexpr uint32 NumInnermostKinds = 1 + uint32(EInnermostKind::UTF32);
 
 struct FInnermostStructType
 {

@@ -8,6 +8,7 @@
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"
+#include "PlainPropsPrint.h"
 #include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Algo/StableSort.h"
@@ -19,6 +20,29 @@ namespace PlainProps
 
 static_assert(sizeof(FLooseType) == sizeof(uint64), "AsInt() requirement");
 static_assert(std::has_unique_object_representations_v<FLooseType>, "AsInt() requirement");
+
+static FUnpackedLeafType ArithmeticLeafType(EInnermostKind Arithmetic)
+{
+	switch (Arithmetic)
+	{
+	case EInnermostKind::Bool:		return {ELeafType::Bool, ELeafWidth::B8};
+	case EInnermostKind::S8:		return {ELeafType::IntS, ELeafWidth::B8};
+	case EInnermostKind::S16:		return {ELeafType::IntS, ELeafWidth::B16};
+	case EInnermostKind::S32:		return {ELeafType::IntS, ELeafWidth::B32};
+	case EInnermostKind::S64:		return {ELeafType::IntS, ELeafWidth::B64};
+	case EInnermostKind::U8:		return {ELeafType::IntU, ELeafWidth::B8};
+	case EInnermostKind::U16:		return {ELeafType::IntU, ELeafWidth::B16};
+	case EInnermostKind::U32:		return {ELeafType::IntU, ELeafWidth::B32};
+	case EInnermostKind::U64:		return {ELeafType::IntU, ELeafWidth::B64};
+	case EInnermostKind::F32:		return {ELeafType::Float, ELeafWidth::B32};
+	case EInnermostKind::F64:		return {ELeafType::Float, ELeafWidth::B64};
+	case EInnermostKind::UTF8:		return {ELeafType::Unicode, ELeafWidth::B8};
+	case EInnermostKind::UTF16:		return {ELeafType::Unicode, ELeafWidth::B16};
+	case EInnermostKind::UTF32:		return {ELeafType::Unicode, ELeafWidth::B32};
+	default:						check(false); return {ELeafType::Bool, ELeafWidth::B8};
+	}
+}
+
 
 inline bool IsDecomposed(FInnermostType T)
 {
@@ -99,8 +123,7 @@ static FString PrintType(const FDebugIds& Debug, FLooseType Type)
 	}
 	else
 	{
-		FAnsiStringView Leaves[14] = { ("Bool"), ("S8"), ("S16"), ("S32"), ("S64"), ("U8"), ("U16"), ("U32"), ("U64"), ("F32"), ("F64"), ("UTF8"), ("UTF16"), ("UTF32") }; 
-		Out.Append(Leaves[uint8(Type.InnermostType.Kind) - 2]);
+		Out.Append(ToString(ArithmeticLeafType(Type.InnermostType.Kind)));
 	}
 
 	if (Type.OptionalParameter)
@@ -451,6 +474,15 @@ FInMembers FIn::StructMembers() const
 	check(Value.Meta.Num > 0);
 	check(Value);
 	check(Value.Data.Struct.Loose);
+	return FInMembers(Type, Value);
+}
+
+FInMembers FIn::OptStructMembers() const
+{
+	check(Type.OptionalParameter);
+	check(Type.IsStruct());
+	check(Type.InnermostType == InnermostDecomposedStruct);
+	check(!Value || Value.Meta.Num > 0);
 	return FInMembers(Type, Value);
 }
 
@@ -3213,33 +3245,6 @@ FUpgradedInstance FBatchRun::UpgradeOrRebuild(FStructView Source)
 	return Xform.Upgrades ? UpgradeStruct(Source, Xform) : FUpgradedInstance{ Id, {}, RebuildStruct(Source, Id) };
 }
 
-static FUnpackedLeafType ToLeafType(EInnermostKind Arithmetic)
-{
-	switch (Arithmetic)
-	{
-	case EInnermostKind::Bool:		return {ELeafType::Bool, ELeafWidth::B8};
-	case EInnermostKind::S8:		return {ELeafType::IntS, ELeafWidth::B8};
-	case EInnermostKind::S16:		return {ELeafType::IntS, ELeafWidth::B16};
-	case EInnermostKind::S32:		return {ELeafType::IntS, ELeafWidth::B32};
-	case EInnermostKind::S64:		return {ELeafType::IntS, ELeafWidth::B64};
-	case EInnermostKind::U8:		return {ELeafType::IntU, ELeafWidth::B8};
-	case EInnermostKind::U16:		return {ELeafType::IntU, ELeafWidth::B16};
-	case EInnermostKind::U32:		return {ELeafType::IntU, ELeafWidth::B32};
-	case EInnermostKind::U64:		return {ELeafType::IntU, ELeafWidth::B64};
-	case EInnermostKind::F32:		return {ELeafType::Float, ELeafWidth::B32};
-	case EInnermostKind::F64:		return {ELeafType::Float, ELeafWidth::B64};
-	case EInnermostKind::UTF8:		return {ELeafType::Unicode, ELeafWidth::B8};
-	case EInnermostKind::UTF16:		return {ELeafType::Unicode, ELeafWidth::B16};
-	case EInnermostKind::UTF32:		return {ELeafType::Unicode, ELeafWidth::B32};
-	default:						check(false); return {ELeafType::Bool, ELeafWidth::B8};
-	}
-}
-
-static ELeafWidth ToLeafWidth(EInnermostKind Arithmetic)
-{
-	return ToLeafType(Arithmetic).Width;
-}
-
 static bool CompareLeaf(ELeafType Expected, EInnermostKind Actual)
 {
 	switch (Actual)
@@ -3556,7 +3561,7 @@ FBuiltRange* FBatchRun::FastenArithmetics(EInnermostKind Kind, uint64 Num, const
 		return nullptr;
 	}
 
-	SIZE_T LeafSize = SizeOf(ToLeafWidth(Kind));
+	SIZE_T LeafSize = SizeOf(ArithmeticLeafType(Kind).Width);
 	FBuiltRange* Out = FBuiltRange::Create(Scratch, Num, LeafSize);
 	if (Kind == EInnermostKind::Bool)
 	{
@@ -3811,6 +3816,25 @@ TArray<FUpgradedInstance> FBatchUpgrader::Upgrade(TConstArrayView<FStructView> O
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+inline FStructId FStaticArrayParameter::MakeId() const
+{
+	check(Extent);
+	check(Element.NumRanges == 0); // Static arrays of ranges not yet implemented. Requires specifying ESizeType, perhaps via FParameter::Array().
+	return Out.NameStaticArray(Element.InnermostType, Element.InnermostHandle.Id, Extent);
+}
+
+FParameter FStaticArrayParameter::Whole() const
+{
+	return operator""_Struct(Element.Name, Element.NameLen)(MakeId());
+}
+
+FParameter FStaticArrayParameter::Members() const
+{
+	return operator""_Struct(Element.Name, Element.NameLen)(Out.ListNumerals(MakeId(), Extent, Element));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 static FType IndexType(FLiteralIndexerBase& Ids, FTypename In)
 {
 	return {Ids.IndexScopeLiteral(In.Scope), FTypenameId(Ids.IndexTypenameLiteral(In.Name))};
@@ -3884,12 +3908,12 @@ using FMidDecompositionMap = TMap<FLooseParameter, FMidDecomposition>;
 
 struct FOps final : IOps
 {
-	FOps(FDeclId Id, uint16 Ver, FLiteralIndexerBase& InIds, FLooseIndexers& Indexers)
+	FOps(FDeclId Id, uint16 Ver, FHistory& History)
 	: Owner(Id)
 	, Version(Ver)
-	, Ids(InIds)
-	, OwnerIndexer(Indexers.Get(Id))
-	, InnerIndexers(Indexers)
+	, Ids(History.Ids)
+	, OwnerIndexer(History.LooseIds.Get(Id))
+	, InnerIndexers(History.LooseIds)
 	{}
 
 	const FDeclId								Owner;
@@ -3959,6 +3983,27 @@ struct FOps final : IOps
 		return InnerMembers.AddSlice(Slice);
 	}
 
+	virtual FMemberList IndexNumerals(FStructId Id, TConstArrayView<FParameter> Members) override
+	{
+		FNumeralSequence Names = Ids.IndexMemberNumerals(Members.Num());
+		FParameterIndexer& InnerIndexer = InnerIndexers.Get(FDeclId(Id));
+		TArray<FMidParam, TInlineAllocator<64>> Slice;
+		Slice.Reserve(Members.Num());
+		for (int32 Idx = 0; Idx < Members.Num(); ++Idx)
+		{
+			Slice.Add(IndexParameter(Members[Idx], Names[Idx], InnerIndexer));
+		}
+
+		return {Id, InnerMembers.AddSlice(Slice), EAccess::AllMembers};
+	}
+
+	virtual FMemberList IndexNumerals(FStructId Id, uint32 N, FParameter Prototype) override
+	{
+		TArray<FParameter, TInlineAllocator<64>> Copies;
+		Copies.Init(Prototype, N);
+		return IndexNumerals(Id, Copies);
+	}
+
 	virtual FEnumId NameEnum(FTypename Enum) override
 	{
 		return Ids.IndexEnum(IndexType(Ids, Enum));
@@ -3967,7 +4012,26 @@ struct FOps final : IOps
 	virtual FStructId NameStruct(FTypename Struct) override
 	{
 		return IndexStruct(Ids, Struct);
-	}	
+	}
+
+	FType IndexInnermost(FInnermostType Type, FOptionalInnerId Id)
+	{
+		switch (Type.Kind)
+		{
+		case EInnermostKind::Struct:	return Ids.Resolve(Id.Get().AsStruct());
+		case EInnermostKind::Enum:		return Ids.Resolve(Id.Get().AsEnum());
+		default:						return Ids.MakeLeafParameter(ArithmeticLeafType(Type.Kind));;
+		}
+	}
+
+	virtual FStructId NameStaticArray(FInnermostType Element, FOptionalInnerId ElemId, uint32 Extent) override
+	{
+		FType StaticArray(NoId, FTypenameId(Ids.IndexTypenameLiteral(FStaticArrayTypename::DeclName.data())));
+		FType T = IndexInnermost(Element, ElemId);
+		FType N(NoId, FTypenameId(Ids.IndexTypenameDecimal(Extent)));
+		FType Out = Ids.MakeParametricType(StaticArray, {T, N});
+		return Ids.IndexStruct(Out);
+	}
 
 	bool IsOpen() const
 	{
@@ -4029,11 +4093,16 @@ struct FOps final : IOps
 
 	FMidParam IndexParameter(FParameter In, FParameterIndexer& StructIndexer) const
 	{
+		FMemberId Id = Ids.IndexMemberLiteral(FAnsiStringView(In.Name, In.NameLen));
+		return IndexParameter(In, Id, StructIndexer);
+	}
+
+	FMidParam IndexParameter(FParameter In, FMemberId Id, FParameterIndexer& StructIndexer) const
+	{
 		check(In.NumRanges <= MaxRangeNesting);
 		check(In.InnermostHandle.Id || In.InnermostHandle.Version == 0);
 
-		FMemberId Member = Ids.IndexMemberLiteral(FAnsiStringView(In.Name, In.NameLen));
-		FParameterId Name = StructIndexer.Index(Member);
+		FParameterId Name = StructIndexer.Index(Id);
 		FLooseType Type = { In.bOptional, In.InnermostHandle.Access == EAccess::SomeMembers, In.NumRanges, In.InnermostType, In.InnermostHandle.Version, In.InnermostHandle.Id };
 
 		return {Name, Type, In.InnermostHandle.Slice, In.InnermostHandle.Access};
@@ -4747,7 +4816,7 @@ void EraseChroniclesOf(FHistory& History, FStructId Owner)
 IOps* FChronicles::CreateVersion(FTypename Struct, uint16 Ver)
 {
 	FDeclId Id(IndexStruct(History.Ids, Struct));
-	return new (History.CommitScratch) FOps(Id, Ver, History.Ids, History.LooseIds);
+	return new (History.CommitScratch) FOps(Id, Ver, History);
 }
 
 void FChronicles::CommitVersion(IOps* InOps)

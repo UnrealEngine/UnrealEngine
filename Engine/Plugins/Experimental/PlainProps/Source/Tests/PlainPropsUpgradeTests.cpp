@@ -50,7 +50,10 @@ struct FRuntimeIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)		{ return GIds.MakeName(Name); }
 	static FMemberId			IndexMember(FAnsiStringView Name)	{ return GIds.NameMember(Name); }
+	static FMemberId			IndexNumeral(uint16 Numeral)		{ return GIds.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence		IndexNumerals(uint32 N)				{ return GIds.IndexMemberNumerals(N); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)	{ return GIds.NameType(Name); }
+	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)		{ return GIds.IndexTypenameDecimal(Parameter); }
 	static FFlatScopeId			IndexScope(FAnsiStringView Name)	{ return GIds.NameScope(Name); }
 	static FEnumId				IndexEnum(FType Type)				{ return GIds.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)				{ return GIds.IndexStruct(Type); }
@@ -1133,36 +1136,6 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 {
 	FFixture Fixture;
 
-	// todo experiment with moving up!
-	SECTION("Extract")
-	{
-		TScopedStructBinding<FOne, FDefaultRuntime> One;
-		TScopedStructBinding<FTwo, FDefaultRuntime> Two;
-		TScopedStructBinding<FTwoTwo, FDefaultRuntime> TwoTwo;
-		TScopedStructBinding<FThree, FDefaultRuntime> Three;
-
-		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
-		TScopedStructUpgradeBinding<FExtractB> Extract2(*History);
-		Run(*History,
-			[](FBatchSaver& Batch)
-			{
-				Batch.Save(FExtractA{.One = {2}, .Split = {3, 4}, .Nested = {{5,6}, {7,8}}, .AoS = {{10,11}, {12, 13}}, .Pieces = {20, 21, 22}});
-				Batch.Save(FExtractA{.AoS = {{1}, {2}, {3}}});
-				Batch.Save(FExtractA{});
-			}, 
-			[](FBatchLoader& Batch)
-			{
-				FExtractB B0 = Batch.Load<FExtractB>(0);
-				FExtractB B1 = Batch.Load<FExtractB>(1);
-				FExtractB B2 = Batch.Load<FExtractB>(2);
-				CHECK(B0 == FExtractB{.One = {0}, .Ten = 20, .Split = {3,0}, .SplitB = 4,
-					.NestedXBYA = {{0,6}, {7,0}}, .NestedXAYB = {5,8}, .AoS = {{0,11}, {0, 13}},
-					.PiecesCD = {20, 21}, .PiecesE = 22});
-				CHECK(B1 == FExtractB{.AoS = {{}, {}, {}}});
-				CHECK(B2 == FExtractB{});
-			});
-	}
-
 
 	SECTION("Enums")
 	{
@@ -1228,6 +1201,39 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 	}
 
 	SECTION("Unknowns")
+	{
+	}
+	
+	SECTION("Extraction")
+	{
+		TScopedStructBinding<FOne, FDefaultRuntime> One;
+		TScopedStructBinding<FTwo, FDefaultRuntime> Two;
+		TScopedStructBinding<FTwoTwo, FDefaultRuntime> TwoTwo;
+		TScopedStructBinding<FThree, FDefaultRuntime> Three;
+
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FExtractB> Extract2(*History);
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Save(FExtractA{.One = {2}, .Split = {3, 4}, .Nested = {{5,6}, {7,8}}, .AoS = {{10,11}, {12, 13}}, .Pieces = {20, 21, 22}});
+				Batch.Save(FExtractA{.AoS = {{1}, {2}, {3}}});
+				Batch.Save(FExtractA{});
+			}, 
+			[](FBatchLoader& Batch)
+			{
+				FExtractB B0 = Batch.Load<FExtractB>(0);
+				FExtractB B1 = Batch.Load<FExtractB>(1);
+				FExtractB B2 = Batch.Load<FExtractB>(2);
+				CHECK(B0 == FExtractB{.One = {0}, .Ten = 20, .Split = {3,0}, .SplitB = 4,
+					.NestedXBYA = {{0,6}, {7,0}}, .NestedXAYB = {5,8}, .AoS = {{0,11}, {0, 13}},
+					.PiecesCD = {20, 21}, .PiecesE = 22});
+				CHECK(B1 == FExtractB{.AoS = {{}, {}, {}}});
+				CHECK(B2 == FExtractB{});
+			});
+	}
+
+	SECTION("Injection")
 	{
 	}
 
