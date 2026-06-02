@@ -405,6 +405,11 @@ public:
 	/** A fence to track when the primitive is no longer used as a parent */
 	FRenderCommandFence ParentRefFence;
 
+#if WITH_EDITOR
+	/** Number of FMaterial resources mid-compile that hold a back-reference to this UObject. */
+	int32 GameThread_ActiveCompilingResourceCount = 0;
+#endif
+
 protected:
 	/** The Lightmass settings for this object. */
 	UPROPERTY(EditAnywhere, Category=Lightmass)
