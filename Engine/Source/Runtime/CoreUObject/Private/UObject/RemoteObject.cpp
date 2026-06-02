@@ -210,22 +210,32 @@ public:
 		return PathName ? *PathName : nullptr;
 	}
 
-	void ForEachStubWithMigratedData(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
+	void ForEachStub(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
 	{
 		using namespace UE::RemoteObject::Handle;
 
 		UE::TScopeLock MapLock(ObjectMapCritical);
 		for (TPair<FRemoteObjectId,FRemoteObjectStub*>& Pair : RemoteObjects)
 		{
-			FRemoteObjectStub* Stub = Pair.Value;
-			if (Stub->MigratedData && Stub->MigratedData->State != EMigratedDataState::Completed)
+			if (!Operation(Pair.Value))
 			{
-				if (!Operation(Stub))
-				{
-					return;
-				}
+				return;
 			}
 		}
+	}
+
+	void ForEachStubWithMigratedData(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
+	{
+		using namespace UE::RemoteObject::Handle;
+
+		ForEachStub([&Operation](FRemoteObjectStub* Stub)
+		{
+			if (Stub->MigratedData && Stub->MigratedData->State != EMigratedDataState::Completed)
+			{
+				return Operation(Stub);
+			}
+			return true;
+		});
 	}
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
@@ -525,7 +535,7 @@ FUnsafeToMigrateScope::~FUnsafeToMigrateScope()
 bool IsSafeToMigrateObjects()
 {
 	// Not a thread safe test but atm we assume we're running single-threaded
-	return !(GIsGarbageCollecting || UnsafeToMigrateObjects);
+	return !(GIsGarbageCollecting || UnsafeToMigrateObjects) && GIsRunning;
 }
 
 bool IsForceReturnObjectHandles()
@@ -599,6 +609,14 @@ UClass* FRemoteObjectClass::GetClass() const
 		const FRemoteObjectPathName* PathName = reinterpret_cast<const FRemoteObjectPathName*>(PathNameOrClass & ~UPTRINT(1));
 		// Resolve() will first attempt to find the class in memory and if it doesn't exist, load it.
 		return Cast<UClass>(PathName->Resolve());
+	}
+}
+
+void ForEachRemoteObjectStub(TFunctionRef<bool(FRemoteObjectStub*)> Operation)
+{
+	if (UE::RemoteObject::Private::ObjectMaps)
+	{
+		UE::RemoteObject::Private::ObjectMaps->ForEachStub(Operation);
 	}
 }
 

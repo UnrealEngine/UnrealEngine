@@ -303,9 +303,11 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId = FRemoteServerId());
 
 	/**
-	* Returns the list of all object IDs currently borrowed from another server.
+	* Returns the list of object IDs borrowed from another server by the currently executing transaction
+	* (determined by the active request's used-but-not-owned objects). Requires an active transaction (request).
+	* Note: this is NOT the set of all objects this server currently has borrowed.
 	*/
-	COREUOBJECT_API void GetAllBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds);
+	COREUOBJECT_API void GetActiveTransactionBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds);
 
 	/**
 	* Registers object for sharing, marking it as owned by the current server

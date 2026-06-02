@@ -76,6 +76,14 @@ namespace UE::RemoteObject::Handle
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
 	};
 
+	/**
+	* Calls the provided function for each remote object stub known to this server. This includes every object
+	* that has crossed a server boundary (actors and subobjects), so callers must apply their own filter; e.g. a
+	* borrowed object is one whose ResidentServerId is the local server but whose OwningServerId is not.
+	* Return false from Operation to stop iterating early.
+	*/
+	COREUOBJECT_API void ForEachRemoteObjectStub(TFunctionRef<bool(FRemoteObjectStub*)> Operation);
+
 	enum class ERemoteReferenceType
 	{
 		Strong = 0,

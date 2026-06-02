@@ -1595,7 +1595,7 @@ void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId
 	}
 }
 
-void GetAllBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds)
+void GetActiveTransactionBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds)
 {
 	FRemoteObjectTransferQueue* TransferQueue = FRemoteObjectTransferQueue::Instance;
 	check(TransferQueue->ActiveRequest);
