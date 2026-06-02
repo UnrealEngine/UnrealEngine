@@ -1853,10 +1853,12 @@ namespace uba
 			sdkbin.Append(TCV(";C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.22621.0\\x64"));
 			if (sdkbin.count)
 			{
-				StringBuffer<4096> temp;
-				temp.count = GetEnvironmentVariableW(TC("PATH"), temp.data, temp.capacity);
-				temp.Append(sdkbin);
-				SetEnvironmentVariableW(TC("PATH"), temp.data);
+				u32 currentSize = GetEnvironmentVariableW(TC("PATH"), nullptr, 0);
+				TString str;
+				str.resize(currentSize);
+				str.resize(GetEnvironmentVariableW(TC("PATH"), str.data(), currentSize));
+				str += sdkbin.data;
+				SetEnvironmentVariableW(TC("PATH"), str.data());
 			}
 		}
 #endif
