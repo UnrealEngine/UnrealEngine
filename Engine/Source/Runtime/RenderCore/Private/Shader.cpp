@@ -536,7 +536,7 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 		}
 		default:
 		{
-			// not a raytracing shader, specifying a payload type would suggest some confusion has occured
+			// not a raytracing shader, specifying a payload type would suggest some confusion has occurred
 			checkf(RayTracingPayloadType == ERayTracingPayloadType::None, TEXT("Non-Raytracing shader %s declared a payload type!"), Name);
 			break;
 		}
@@ -2631,10 +2631,10 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			}
 		}
 
-		if (GetMaterialSimulateMobileForLowQuality(Platform))
+		if (GetMaterialSimulateMobileForLowQuality())
 		{
 			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("MATSIMMOB"));
+			KeyGen.Append(TEXT("MATMOBSIM"));
 		}
 	}
 

@@ -9350,9 +9350,8 @@ ERHIFeatureLevel::Type UMaterialExpressionFeatureLevelSwitch::GetFeatureLevelToC
 
 int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
-	const FStaticShaderPlatform ShaderPlatform = Compiler->GetShaderPlatform();
-	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(ShaderPlatform, Compiler->GetFeatureLevel());
-	if (GetMaterialSimulateMobileForLowQuality(ShaderPlatform) &&
+	ERHIFeatureLevel::Type FeatureLevelToCompile = GetFeatureLevelToCompile(Compiler->GetShaderPlatform(), Compiler->GetFeatureLevel());
+	if (GetMaterialSimulateMobileForLowQuality() &&
 		(Compiler->GetQualityLevel() == EMaterialQualityLevel::Low) &&
 		(FeatureLevelToCompile > ERHIFeatureLevel::ES3_1))
 	{
@@ -9984,7 +9983,7 @@ ERHIShadingPath::Type UMaterialExpressionShadingPathSwitch::GetShadingPathToComp
 	}
 	else
 	{
-		if (GetMaterialSimulateMobileForLowQuality(ShaderPlatform) &&
+		if (GetMaterialSimulateMobileForLowQuality() &&
 			(MaterialQualityLevel == EMaterialQualityLevel::Low) &&
 			(FeatureLevel > ERHIFeatureLevel::ES3_1))
 		{

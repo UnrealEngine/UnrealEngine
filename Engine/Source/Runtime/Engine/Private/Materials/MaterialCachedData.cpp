@@ -8,7 +8,9 @@
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionCollectionTransform.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
+#include "Materials/MaterialExpressionFeatureLevelSwitch.h"
 #include "Materials/MaterialExpressionQualitySwitch.h"
+#include "Materials/MaterialExpressionShadingPathSwitch.h"
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
@@ -20,7 +22,6 @@
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Materials/MaterialExpressionSetMaterialAttributes.h"
-#include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialExpressionLayerStack.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
@@ -30,7 +31,6 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionStaticBool.h"
-#include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialExpressionMeshPaintTextureObject.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
@@ -632,6 +632,38 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 						Input.OutputIndex != DefaultInput.OutputIndex)
 					{
 						QualityLevelsUsed[InputIndex] = true;
+					}
+				}
+			}
+		}
+		else if (UMaterialExpressionFeatureLevelSwitch* FeatureLevelSwitchNode = Cast<UMaterialExpressionFeatureLevelSwitch>(Expression))
+		{
+			if (GetMaterialSimulateMobileForLowQuality())
+			{
+				const FExpressionInput DefaultInput = FeatureLevelSwitchNode->Default.GetTracedInput();
+				const FExpressionInput& ES31Input = FeatureLevelSwitchNode->Inputs[ERHIFeatureLevel::ES3_1];
+				if (ES31Input.IsConnected())
+				{
+					const FExpressionInput TracedInput = ES31Input.GetTracedInput();
+					if ((TracedInput.Expression != DefaultInput.Expression) || (TracedInput.OutputIndex != DefaultInput.OutputIndex))
+					{
+						QualityLevelsUsed[EMaterialQualityLevel::Low] = true;
+					}
+				}
+			}
+		}
+		else if (UMaterialExpressionShadingPathSwitch* ShadingPathSwitchNode = Cast<UMaterialExpressionShadingPathSwitch>(Expression))
+		{
+			if (GetMaterialSimulateMobileForLowQuality())
+			{
+				const FExpressionInput DefaultInput = ShadingPathSwitchNode->Default.GetTracedInput();
+				const FExpressionInput& MobileInput = ShadingPathSwitchNode->Inputs[ERHIShadingPath::Mobile];
+				if (MobileInput.IsConnected())
+				{
+					const FExpressionInput TracedInput = MobileInput.GetTracedInput();
+					if ((TracedInput.Expression != DefaultInput.Expression) || (TracedInput.OutputIndex != DefaultInput.OutputIndex))
+					{
+						QualityLevelsUsed[EMaterialQualityLevel::Low] = true;
 					}
 				}
 			}

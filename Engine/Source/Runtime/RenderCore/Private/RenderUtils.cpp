@@ -1753,10 +1753,10 @@ int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform)
 	return MaterialShadingPathNodeOverride.Get(Platform);
 }
 
-bool GetMaterialSimulateMobileForLowQuality(const FStaticShaderPlatform Platform)
+bool GetMaterialSimulateMobileForLowQuality()
 {
-	static FShaderPlatformCachedIniValue<bool> MaterialSimulateMobileForLowQuality(TEXT("r.Material.SimulateMobileForLowQuality"));
-	return MaterialSimulateMobileForLowQuality.Get(Platform);
+	static const TConsoleVariableData<bool>* const CVarMaterialSimulateMobileForLowQuality = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.SimulateMobileForLowQuality"));
+	return CVarMaterialSimulateMobileForLowQuality && CVarMaterialSimulateMobileForLowQuality->GetValueOnAnyThread();
 }
 
 // This is a deprecated version of the function in 5.8 and should not be used.

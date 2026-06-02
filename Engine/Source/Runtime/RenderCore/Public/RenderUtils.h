@@ -370,7 +370,7 @@ RENDERCORE_API bool IsStencilForLODDitherEnabled(const FStaticShaderPlatform Pla
 RENDERCORE_API int32 GetMaterialShadingPathNodeOverride(const FStaticShaderPlatform Platform);
 
 /** Returns whether to simulate mobile for low material quality. */
-RENDERCORE_API bool GetMaterialSimulateMobileForLowQuality(const FStaticShaderPlatform Platform);
+RENDERCORE_API bool GetMaterialSimulateMobileForLowQuality();
 
 UE_DEPRECATED(5.9, "This function is deprecated and will be removed")
 RENDERCORE_API bool UseGPUScene(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);
