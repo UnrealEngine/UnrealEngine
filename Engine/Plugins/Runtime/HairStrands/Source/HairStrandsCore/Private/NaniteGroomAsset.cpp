@@ -231,13 +231,9 @@ FGroomSceneProxy::FGroomSceneProxy(
 	// Now that the material sections are initialized, we can make material-dependent calculations
 	OnMaterialsUpdated();
 
-	// Create curve skinning proxy from the asset's pre-built guide rest data.
-	// The asset pointer is used as an opaque key so all proxies from the same asset share
-	// one GPU rest-position buffer slot while each gets its own deformed buffer.
-	if (const FCurveSkinningData* GuideData = InRenderData->GetGuideData())
+	// Only issue velocity vector if groom has guides
+	if (InRenderData->GetGuideData() != nullptr)
 	{
-		// TODO create CurveSkinningProxy
-
 		// Simulated curves always require velocity output.
 		bAlwaysHasVelocity = true;
 	}
@@ -253,16 +249,39 @@ FGroomSceneProxy::FGroomSceneProxy(
 
 FGroomSceneProxy::~FGroomSceneProxy()
 {
+	// CurveSkinningHandle must have been released in DestroyRenderThreadResources().
+	checkSlow(!CurveSkinningHandle.IsValid());
 }
 
 void FGroomSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
+
+	// Register curve skinning data if any
+	if (const FGroomAssetRenderData* RenderData = GroomAsset ? GroomAsset->GetRenderData() : nullptr)
+	{
+		if (const FCurveSkinningData* GuideData = RenderData->GetGuideData())
+		{
+			if (ICurveSkinningSceneExtension* Ext = ICurveSkinningSceneExtension::Get(GetScene()))
+			{
+				TUniquePtr<FCurveSkinningSceneExtensionProxy> CurveSkinningProxy = MakeUnique<FCurveSkinningSceneExtensionProxy>(*GuideData, static_cast<const void*>(GroomAsset), GetCurveSimulationProviderId());
+				CurveSkinningHandle = Ext->Register(this, MoveTemp(CurveSkinningProxy));
+			}
+		}
+	}
 }
 
 void FGroomSceneProxy::DestroyRenderThreadResources()
 {
-
+	// Unregister curve skinning data if any
+	if (CurveSkinningHandle.IsValid())
+	{
+		if (ICurveSkinningSceneExtension* Ext = ICurveSkinningSceneExtension::Get(GetScene()))
+		{
+			Ext->Unregister(CurveSkinningHandle);
+		}
+		CurveSkinningHandle.Reset();
+	}
 }
 
 SIZE_T FGroomSceneProxy::GetTypeHash() const

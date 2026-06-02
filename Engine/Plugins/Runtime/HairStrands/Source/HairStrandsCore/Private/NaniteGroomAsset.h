@@ -6,32 +6,13 @@
 #include "CoreMinimal.h"
 #include "Rendering/NaniteResources.h"
 #include "NaniteSceneProxy.h"
+#include "CurveSkinningSceneExtensionProxy.h"
+#include "CurveSkinning/CurveSkinningSceneExtensionInterface.h"
 
 #define UE_API HAIRSTRANDSCORE_API
 
 class UGroomAsset;
 class UGroomComponent;
-
-/////////////////////////////////////////////////////////////////////////////////////////
-// FCurveSkinningData - Temporay placed here. Will move into its own extension later
-struct FCurveSkinningData
-{
-	FVector3f& GetPoint(uint32 CurveIt, uint32 PointIt)				{ return Points[CurveIt * NumPointsPerCurve + PointIt]; }
-	const FVector3f& GetPoint(uint32 CurveIt, uint32 PointIt) const	{ return Points[CurveIt * NumPointsPerCurve + PointIt]; }
-	uint32 GetNumCurves() const										{ return NumPointsPerCurve > 0 ? Points.Num() / NumPointsPerCurve : 0u; }
-	uint32 GetNumPointsPerCurve() const								{ return NumPointsPerCurve; }
-	bool IsValid() const { return NumPointsPerCurve > 0 && Points.Num() > 0; }
-
-	TArray<FVector3f> Points;
-	uint32 NumPointsPerCurve = 0;
-
-	friend FArchive& operator<<(FArchive& Ar, FCurveSkinningData& D)
-	{
-		Ar << D.Points;
-		Ar << D.NumPointsPerCurve;
-		return Ar;
-	}
-};
 
 /////////////////////////////////////////////////////////////////////////////////////////
 // FGroomAssetRenderData - Render Data
@@ -139,6 +120,8 @@ protected:
 
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
+
+	FCurveSkinningHandle CurveSkinningHandle;
 };
 
 } // namespace Nanite
