@@ -18,6 +18,75 @@ namespace uba
 	// Must match stock ninja's deps_log.cc.
 	static constexpr u32 kDepsMask = 0x80000000u;
 
+	static void NormalizePathForKey(StringBufferBase& path)
+	{
+		if (CaseInsensitiveFs)
+			ToLower(path.data);
+	}
+
+	// Transient/derivative files that must NOT become deps. Recording them
+	// either invalidates the consumer every run (kernel pseudo-files) or
+	// marks it dirty because the file is gone next run (sandbox/temp).
+	// .pyc/.pyo/.pyd: depend on the .py source, not the bytecode.
+	static bool IsTransientDep(const tchar* path, u32 len)
+	{
+		if (len == 0) return false;
+
+		auto startsWith = [&](const tchar* prefix, u32 plen)
+		{
+			return len >= plen && memcmp(path, prefix, plen * sizeof(tchar)) == 0;
+		};
+		if (startsWith(TC("/dev/"),  5)) return true;
+		if (startsWith(TC("/sys/"),  5)) return true;
+		if (startsWith(TC("/proc/"), 6)) return true;
+		if (startsWith(TC("/tmp/"),  5)) return true;
+
+		auto containsSepAnchored = [&](const tchar* needle, u32 nlen, bool needLeftSep)
+		{
+			if (len < nlen) return false;
+			for (u32 i = 0; i + nlen <= len; ++i)
+			{
+				if (memcmp(path + i, needle, nlen * sizeof(tchar)) != 0)
+					continue;
+				if (needLeftSep && i != 0 && path[i - 1] != TC('/') && path[i - 1] != TC('\\'))
+					continue;
+				return true;
+			}
+			return false;
+		};
+		if (containsSepAnchored(TC(".uba/sessions/"),  14, true)) return true;
+		if (containsSepAnchored(TC(".uba\\sessions\\"), 14, true)) return true;
+		if (containsSepAnchored(TC("uba_rsp/"),  8, true)) return true;
+		if (containsSepAnchored(TC("uba_rsp\\"), 8, true)) return true;
+		if (containsSepAnchored(TC("/soong/.temp/sbox/"), 18, false)) return true;
+		if (containsSepAnchored(TC("\\Temp\\"),                 6, false)) return true;
+		if (containsSepAnchored(TC("\\AppData\\Local\\Temp\\"), 20, false)) return true;
+
+		// __pycache__ — separator-anchored on both sides
+		for (u32 i = 0; i + 11 <= len; ++i)
+		{
+			if (memcmp(path + i, TC("__pycache__"), 11 * sizeof(tchar)) != 0)
+				continue;
+			bool leftOk  = (i == 0)        || path[i - 1]  == TC('/') || path[i - 1]  == TC('\\');
+			bool rightOk = (i + 11 == len) || path[i + 11] == TC('/') || path[i + 11] == TC('\\');
+			if (leftOk && rightOk) return true;
+		}
+
+		auto endsWith = [&](const tchar* suffix, u32 slen)
+		{
+			return len >= slen && memcmp(path + (len - slen), suffix, slen * sizeof(tchar)) == 0;
+		};
+		if (endsWith(TC(".tmp"),  4)) return true;
+		if (endsWith(TC(".pyc"),  4)) return true;
+		if (endsWith(TC(".pyo"),  4)) return true;
+		if (endsWith(TC(".pyd"),  4)) return true;
+		if (endsWith(TC(".swp"),  4)) return true;
+		if (endsWith(TC(".swo"),  4)) return true;
+		if (endsWith(TC(".lock"), 5)) return true;
+
+		return false;
+	}
+
 	NinjaDepsLog::NinjaDepsLog() = default;
 	NinjaDepsLog::~NinjaDepsLog() = default;
 
@@ -32,11 +101,10 @@ namespace uba
 		m_depsBuf.reserve(128 * 1024);
 		m_logBuf.reserve(64  * 1024);
 
-		// Load prior run so Save merges old + new; otherwise up-to-date edges
-		// (which never call RecordResult) vanish from the log on next run.
+		// Load prior run; up-to-date edges never call RecordResult and would
+		// otherwise vanish from the log on next run.
 		LoggerWithWriter quiet(g_nullLogWriter, TC(""));
 
-		// .ninja_log: text. Preserve everything after the header verbatim.
 		{
 			StringBuffer<512> logPath;
 			logPath.Append(m_workingDir.c_str()).Append(TC(".ninja_log"));
@@ -49,8 +117,7 @@ namespace uba
 				{
 					const u8* p    = (const u8*)fa.GetData() + headerLen;
 					const u8* pEnd = (const u8*)fa.GetData() + fa.GetSize();
-					// Skip stray leading null bytes from legacy off-by-one headers.
-					while (p < pEnd && *p == 0) ++p;
+					while (p < pEnd && *p == 0) ++p; // skip stray nulls from legacy off-by-one headers
 					u64 tail = u64(pEnd - p);
 					if (tail > 0)
 					{
@@ -61,8 +128,8 @@ namespace uba
 			}
 		}
 
-		// .ninja_deps: binary v4. Parse path records to rebuild m_pathIds +
-		// m_nextPathId; copy raw bytes into m_pathBuf / m_depsBuf for Save().
+		// .ninja_deps v4: compact loaded deps to latest-per-outId. Without it,
+		// repeated runs grow file unboundedly (5+ GB on AOSP).
 		{
 			StringBuffer<512> depsPath;
 			depsPath.Append(m_workingDir.c_str()).Append(TC(".ninja_deps"));
@@ -79,8 +146,12 @@ namespace uba
 			if (version != 4)
 				return;
 
-			const u8* p   = (const u8*)fa.GetData() + headerLen + 4;
-			const u8* end = (const u8*)fa.GetData() + fa.GetSize();
+			const u8* fileBase = (const u8*)fa.GetData();
+			const u8* p   = fileBase + headerLen + 4;
+			const u8* end = fileBase + fa.GetSize();
+
+			UnorderedMap<u32, u64> latestByOutId;
+			latestByOutId.reserve(64 * 1024);
 
 			while (p + 4 <= end)
 			{
@@ -89,7 +160,7 @@ namespace uba
 				bool isDeps = (sizeWithFlag & kDepsMask) != 0;
 				u32 recordSize = sizeWithFlag & ~kDepsMask;
 				if (p + 4 + recordSize > end)
-					break; // truncated tail
+					break;
 
 				if (!isDeps)
 				{
@@ -99,20 +170,28 @@ namespace uba
 					while (pathLen > 0 && p[4 + pathLen - 1] == 0)
 						--pathLen;
 
-					// Disk format is UTF-8; widen to tchar for the map key so GetOrAddPath hits.
+					// m_pathIds keys by canonical absolute path (same shape
+					// GetOrAddPath uses). Without FixPath here, run 2 can't find
+					// run 1's paths and re-interns every one, doubling m_pathBuf.
+					// On-disk record bytes stay relative-as-written (line below).
 					#if PLATFORM_WINDOWS
 					tchar wide[4096];
 					int wLen = MultiByteToWideChar(CP_UTF8, 0, (const char*)p + 4, (int)pathLen,
 						wide, (int)(sizeof_array(wide) - 1));
 					if (wLen < 0) wLen = 0;
-					TString key(wide, u32(wLen));
+					StringView relView(wide, u32(wLen));
 					#else
-					TString key((const tchar*)(p + 4), pathLen);
+					StringView relView((const tchar*)(p + 4), pathLen);
 					#endif
+
+					StringBuffer<4096> absKey;
+					if (relView.count != 0)
+						FixPath(absKey, relView, StringView(m_workingDir.c_str(), u32(m_workingDir.size())));
+
 					u32 checksum;
 					memcpy(&checksum, p + 4 + paddedLen, 4);
 					u32 pathId = ~checksum;
-					m_pathIds.emplace(std::move(key), pathId);
+					m_pathIds.emplace(TString(absKey.data, absKey.count), pathId);
 					if (pathId + 1 > m_nextPathId)
 						m_nextPathId = pathId + 1;
 
@@ -120,13 +199,37 @@ namespace uba
 					m_pathBuf.resize(before + 4 + recordSize);
 					memcpy(m_pathBuf.data() + before, p, 4 + recordSize);
 				}
-				else
+				else if (recordSize >= 12)
 				{
-					u64 before = m_depsBuf.size();
-					m_depsBuf.resize(before + 4 + recordSize);
-					memcpy(m_depsBuf.data() + before, p, 4 + recordSize);
+					u32 outId;
+					memcpy(&outId, p + 4, 4);
+					latestByOutId[outId] = u64(p - fileBase); // last write wins
 				}
 				p += 4 + recordSize;
+			}
+
+			Vector<u64> keptOffsets;
+			keptOffsets.reserve(latestByOutId.size());
+			for (auto& kv : latestByOutId)
+				keptOffsets.push_back(kv.second);
+			std::sort(keptOffsets.begin(), keptOffsets.end());
+
+			u64 totalDepsBytes = 0;
+			for (u64 off : keptOffsets)
+			{
+				u32 sizeWithFlag;
+				memcpy(&sizeWithFlag, fileBase + off, 4);
+				totalDepsBytes += 4 + (sizeWithFlag & ~kDepsMask);
+			}
+			m_depsBuf.reserve(totalDepsBytes);
+			for (u64 off : keptOffsets)
+			{
+				u32 sizeWithFlag;
+				memcpy(&sizeWithFlag, fileBase + off, 4);
+				u32 totalSize = 4 + (sizeWithFlag & ~kDepsMask);
+				u64 before = m_depsBuf.size();
+				m_depsBuf.resize(before + totalSize);
+				memcpy(m_depsBuf.data() + before, fileBase + off, totalSize);
 			}
 		}
 	}
@@ -164,18 +267,14 @@ namespace uba
 
 		u32 id = m_nextPathId++;
 
-		// Build the path record into m_pathBuf BEFORE publishing to m_pathIds —
-		// any reader that observes the id is guaranteed to see the record.
-		//
-		// Path record (ninja deps v4):
-		//   u32  padded_len + 4    (high bit CLEAR)
-		//   u8   path[padded_len]  (null-padded to 4-byte boundary)
-		//   u32  ~id               (checksum)
+		// Path record v4: u32 padded_len+4 (high bit clear) | path null-padded
+		// to 4-byte boundary | u32 ~id checksum.
+		// Write to m_pathBuf BEFORE m_pathIds emplace so any reader observing
+		// the id is guaranteed to see the record.
 
 		StringBuffer<512> relBuf;
 		MakeRelative(relBuf, absPath);
 
-		// Ninja deps/log paths are narrow UTF-8 on all platforms.
 #if PLATFORM_WINDOWS
 		char narrow[4096];
 		int narrowLen = WideCharToMultiByte(CP_UTF8, 0, relBuf.data, (int)relBuf.count,
@@ -223,13 +322,140 @@ namespace uba
 #endif
 	}
 
+	void NinjaDepsLog::RegisterStaticOutput(StringView absPath)
+	{
+		if (absPath.count == 0)
+			return;
+
+		StringBuffer<512> path;
+		path.Append(absPath.data, absPath.count);
+		NormalizePathForKey(path);
+
+		SCOPED_WRITE_LOCK(m_outputKeysLock, wl);
+		m_outputKeys.emplace(path.data, path.count);
+	}
+
+	void NinjaDepsLog::FilterDepsForOutputs(Logger& logger)
+	{
+		if (m_outputKeys.empty() || m_depsBuf.empty())
+			return;
+
+		u32 maxId = m_nextPathId;
+		Vector<u8> isOutput;
+		isOutput.resize(maxId, 0);
+		u64 outputPathCount = 0;
+		{
+			SCOPED_READ_LOCK(m_outputKeysLock, rl);
+			SCOPED_READ_LOCK(m_pathLock, pl);
+			for (auto& kv : m_pathIds)
+			{
+				if (m_outputKeys.find(kv.first) != m_outputKeys.end())
+				{
+					if (kv.second < maxId)
+						isOutput[kv.second] = 1;
+					++outputPathCount;
+				}
+			}
+		}
+
+		if (outputPathCount == 0)
+			return;
+
+		Vector<u8> newDepsBuf;
+		newDepsBuf.reserve(m_depsBuf.size());
+
+		u64 totalDropped = 0;
+		Vector<u32> kept;
+		const u8* p   = m_depsBuf.data();
+		const u8* end = p + m_depsBuf.size();
+		while (p + 4 <= end)
+		{
+			u32 sizeWithFlag;
+			memcpy(&sizeWithFlag, p, 4);
+			u32 recordSize = sizeWithFlag & ~kDepsMask;
+			if (p + 4 + recordSize > end)
+				break;
+
+			if ((sizeWithFlag & kDepsMask) == 0 || recordSize < 12 || (recordSize & 3) != 0)
+			{
+				u64 off = newDepsBuf.size();
+				newDepsBuf.resize(off + 4 + recordSize);
+				memcpy(newDepsBuf.data() + off, p, 4 + recordSize);
+				p += 4 + recordSize;
+				continue;
+			}
+
+			u32 depCount = (recordSize - 12) / 4;
+			kept.clear();
+			kept.reserve(depCount);
+			for (u32 i = 0; i < depCount; ++i)
+			{
+				u32 depId;
+				memcpy(&depId, p + 4 + 12 + i*4, 4);
+				if (depId < maxId && isOutput[depId])
+				{
+					++totalDropped;
+					continue;
+				}
+				kept.push_back(depId);
+			}
+
+			u32 keptCount = u32(kept.size());
+			u32 newRecordSize = 12 + 4 * keptCount;
+			u32 newSizeWithFlag = newRecordSize | kDepsMask;
+			u64 off = newDepsBuf.size();
+			newDepsBuf.resize(off + 4 + newRecordSize);
+			u8* w = newDepsBuf.data() + off;
+			memcpy(w, &newSizeWithFlag, 4);  w += 4;
+			memcpy(w, p + 4,  12);           w += 12; // outId + mtimeLo + mtimeHi
+			if (keptCount)
+				memcpy(w, kept.data(), 4 * keptCount);
+
+			p += 4 + recordSize;
+		}
+
+		logger.Detail(TC("NinjaDepsLog: Save-time filter dropped %llu output-as-dep refs (%llu paths flagged)"),
+			(unsigned long long)totalDropped, (unsigned long long)outputPathCount);
+
+		m_depsBuf = std::move(newDepsBuf);
+	}
+
+	void NinjaDepsLog::RegisterOutputs(const ProcessHandle& handle)
+	{
+		const auto& trackedOutputs = handle.GetTrackedOutputs();
+		if (trackedOutputs.empty())
+			return;
+
+		// Stage lowercased keys outside the lock; only the merge runs contended.
+		Vector<TString> localKeys;
+		{
+			BinaryReader r(trackedOutputs.data(), 0, trackedOutputs.size());
+			StringBuffer<512> outPath;
+			while (r.GetLeft())
+			{
+				outPath.Clear();
+				r.ReadString(outPath);
+				if (!outPath.count)
+					continue;
+				NormalizePathForKey(outPath);
+				localKeys.emplace_back(outPath.data, outPath.count);
+			}
+		}
+
+		if (localKeys.empty())
+			return;
+
+		SCOPED_WRITE_LOCK(m_outputKeysLock, wl);
+		for (auto& k : localKeys)
+			m_outputKeys.emplace(std::move(k));
+	}
+
 	void NinjaDepsLog::RecordResult(Logger& logger, const ProcessHandle& handle,
 		const tchar* primaryOutputAbsPath, bool restat, u64 cmdHashOverride)
 	{
 		const auto& trackedOutputs = handle.GetTrackedOutputs();
 		const auto& trackedInputs  = handle.GetTrackedInputs();
 
-		// Prefer the caller-provided primary output; fall back to trackedOutputs[0].
 		StringBuffer<512> firstOutput;
 		if (primaryOutputAbsPath && *primaryOutputAbsPath)
 		{
@@ -252,8 +478,7 @@ namespace uba
 		u64 endMs    = TimeToMs(nowTime > m_buildStart ? nowTime - m_buildStart : 0);
 		u64 startMs  = endMs > TimeToMs(wallTime) ? endMs - TimeToMs(wallTime) : 0;
 
-		// Recorded mtime: stat the output (matches ninja). For restat edges,
-		// record "now" — the command may not have rewritten the output, so
+		// restat edges: record "now" — command may not have rewritten output,
 		// stat'd mtime would falsely register older than inputs.
 		u64 mtime64 = 0;
 		if (restat)
@@ -267,25 +492,13 @@ namespace uba
 				mtime64 = fbi.lastWriteTime;
 		}
 
-		// Collect dep IDs (inputs). Filter out reads of the edge's own outputs
-		// (e.g. linker reading its own .pdb) so mtime checks don't loop forever.
-		Set<TString> outputSet;
-		if (!trackedOutputs.empty())
-		{
-			BinaryReader r(trackedOutputs.data(), 0, trackedOutputs.size());
-			StringBuffer<512> outPath;
-			while (r.GetLeft())
-			{
-				outPath.Clear();
-				r.ReadString(outPath);
-				if (outPath.count)
-					outputSet.emplace(outPath.data, outPath.count);
-			}
-		}
-
+		// Filter inputs against cross-edge written-set. Producer-before-consumer
+		// is guaranteed: RegisterOutputs runs synchronously in the exit callback
+		// before the consumer can be dispatched.
 		Vector<u32> depIds;
 		if (!trackedInputs.empty())
 		{
+			SCOPED_READ_LOCK(m_outputKeysLock, rl);
 			BinaryReader r(trackedInputs.data(), 0, trackedInputs.size());
 			StringBuffer<512> depPath;
 			depIds.reserve(128);
@@ -295,32 +508,19 @@ namespace uba
 				r.ReadString(depPath);
 				if (!depPath.count)
 					continue;
-				if (outputSet.find(TString(depPath.data, depPath.count)) != outputSet.end())
+				NormalizePathForKey(depPath);
+				if (m_outputKeys.find(TString(depPath.data, depPath.count)) != m_outputKeys.end())
 					continue;
-				// Skip __pycache__ entries: transient .pyc artifacts that change every
-				// Python run; vanilla ninja's depfile pipeline never lists them via -MD/-MF.
-				bool isPycache = false;
-				for (u32 i = 0; i + 11 <= depPath.count; ++i)
-				{
-					// Require sep (or string boundary) on both sides of "__pycache__".
-					if (memcmp(depPath.data + i, TC("__pycache__"), 11 * sizeof(tchar)) == 0)
-					{
-						bool leftOk  = (i == 0) || depPath.data[i - 1] == TC('/') || depPath.data[i - 1] == TC('\\');
-						bool rightOk = (i + 11 == depPath.count) || depPath.data[i + 11] == TC('/') || depPath.data[i + 11] == TC('\\');
-						if (leftOk && rightOk) { isPycache = true; break; }
-					}
-				}
-				if (isPycache)
+				if (IsTransientDep(depPath.data, depPath.count))
 					continue;
 				depIds.push_back(GetOrAddPath(StringView(depPath.data, depPath.count)));
 			}
 		}
 
+		NormalizePathForKey(firstOutput);
 		u32 outId = GetOrAddPath(StringView(firstOutput.data, firstOutput.count));
 
-		// Deps record (ninja deps v4):
-		//   u32 record_size = 4*(3+dep_count)  | u32 out_id
-		//   u32 mtime_lo    | u32 mtime_hi     | u32 dep_id[dep_count]
+		// Deps record v4: u32 size|kDepsMask | u32 outId | u32 mtimeLo | u32 mtimeHi | u32 depIds[]
 		u32 depCount   = u32(depIds.size());
 		u32 recordSize = 4u * (3u + depCount);
 		u32 totalBytes = 4u + recordSize;
@@ -345,18 +545,17 @@ namespace uba
 			memcpy(m_depsBuf.data() + off, rec.data(), totalBytes);
 		}
 
-		// Log record (ninja log v5): start_ms\tend_ms\tmtime\toutput_path\tcmd_hash_hex\n
+		// Log record v5: start_ms\tend_ms\tmtime\toutput_path\tcmd_hash_hex\n
 		{
 			const ProcessStartInfo& si = handle.GetStartInfo();
-			// Caller-supplied pre-Expand hash takes precedence; otherwise hash
-			// post-Expand arguments (identity for non-shell-wrapped callers).
+			// cmdHashOverride is the caller's pre-Expand hash; without it we hash
+			// the post-Expand arguments (identity for non-shell-wrapped callers).
 			u64 cmdHashVal = cmdHashOverride;
 			if (!cmdHashVal)
 			{
 				StringKey k = ToStringKeyNoCheck(si.arguments, TStrlen(si.arguments));
 				cmdHashVal = k.a;
 			}
-			struct { u64 a; } cmdHash { cmdHashVal };
 
 			StringBuffer<512> relOut;
 			MakeRelative(relOut, StringView(firstOutput.data, firstOutput.count));
@@ -379,7 +578,7 @@ namespace uba
 				(unsigned long long)endMs,
 				(unsigned long long)mtime64,
 				outPathStr,
-				(unsigned long long)cmdHash.a);
+				(unsigned long long)cmdHashVal);
 
 			if (logLineLen > 0 && logLineLen < (int)sizeof(logLine))
 			{
@@ -391,8 +590,151 @@ namespace uba
 		}
 	}
 
+	// Drop every-but-latest deps record per outId. Mirror of Init's load-time
+	// compaction; needed at save because RecordResult appends without rewriting
+	// loaded records, doubling on-disk file every run otherwise.
+	static void CompactDepsBuf(Vector<u8>& depsBuf)
+	{
+		if (depsBuf.empty())
+			return;
+
+		UnorderedMap<u32, u64> latestByOutId;
+		latestByOutId.reserve(64 * 1024);
+
+		const u8* base = depsBuf.data();
+		const u8* end  = base + depsBuf.size();
+		const u8* p    = base;
+		while (p + 4 <= end)
+		{
+			u32 sizeWithFlag;
+			memcpy(&sizeWithFlag, p, 4);
+			u32 recordSize = sizeWithFlag & ~kDepsMask;
+			if (p + 4 + recordSize > end)
+				break;
+			if ((sizeWithFlag & kDepsMask) != 0 && recordSize >= 12 && (recordSize & 3) == 0)
+			{
+				u32 outId;
+				memcpy(&outId, p + 4, 4);
+				latestByOutId[outId] = u64(p - base);
+			}
+			p += 4 + recordSize;
+		}
+
+		Vector<u64> keptOffsets;
+		keptOffsets.reserve(latestByOutId.size());
+		for (auto& kv : latestByOutId)
+			keptOffsets.push_back(kv.second);
+		std::sort(keptOffsets.begin(), keptOffsets.end()); // preserve file order
+
+		u64 totalBytes = 0;
+		for (u64 off : keptOffsets)
+		{
+			u32 sizeWithFlag;
+			memcpy(&sizeWithFlag, base + off, 4);
+			totalBytes += 4 + (sizeWithFlag & ~kDepsMask);
+		}
+
+		Vector<u8> newBuf;
+		newBuf.reserve(totalBytes);
+		for (u64 off : keptOffsets)
+		{
+			u32 sizeWithFlag;
+			memcpy(&sizeWithFlag, base + off, 4);
+			u32 total = 4 + (sizeWithFlag & ~kDepsMask);
+			u64 before = newBuf.size();
+			newBuf.resize(before + total);
+			memcpy(newBuf.data() + before, base + off, total);
+		}
+
+		depsBuf = std::move(newBuf);
+	}
+
+	// Drop every-but-latest line per output path. .ninja_log is append-only
+	// by design (stock ninja periodically calls RecompactLog); we do it every
+	// save — cheap text scan, ~100K lines.
+	static void CompactLogBuf(Vector<u8>& logBuf)
+	{
+		if (logBuf.empty())
+			return;
+
+		struct LineRange { u64 start; u64 endIncludingNewline; };
+		UnorderedMap<std::string, LineRange> latestByPath;
+		latestByPath.reserve(64 * 1024);
+
+		const u8* base = logBuf.data();
+		const u8* end  = base + logBuf.size();
+		const u8* p    = base;
+		while (p < end)
+		{
+			const u8* lineEnd = (const u8*)memchr(p, '\n', size_t(end - p));
+			const u8* contentEnd = lineEnd ? lineEnd : end;
+
+			// Output path field sits between 3rd and 4th tabs.
+			const u8* tab3 = nullptr;
+			const u8* tab4 = nullptr;
+			u32 tabsSeen = 0;
+			for (const u8* q = p; q < contentEnd; ++q)
+			{
+				if (*q == '\t')
+				{
+					++tabsSeen;
+					if (tabsSeen == 3) tab3 = q;
+					else if (tabsSeen == 4) { tab4 = q; break; }
+				}
+			}
+
+			if (tab3 && tab4 && tab4 > tab3 + 1)
+			{
+				std::string key((const char*)(tab3 + 1), size_t(tab4 - tab3 - 1));
+				LineRange& lr = latestByPath[std::move(key)];
+				lr.start = u64(p - base);
+				lr.endIncludingNewline = u64((lineEnd ? lineEnd + 1 : end) - base);
+			}
+
+			p = lineEnd ? lineEnd + 1 : end;
+		}
+
+		Vector<LineRange> kept;
+		kept.reserve(latestByPath.size());
+		for (auto& kv : latestByPath)
+			kept.push_back(kv.second);
+		std::sort(kept.begin(), kept.end(),
+			[](const LineRange& a, const LineRange& b){ return a.start < b.start; });
+
+		u64 totalBytes = 0;
+		for (auto& r : kept)
+			totalBytes += (r.endIncludingNewline - r.start);
+
+		Vector<u8> newBuf;
+		newBuf.reserve(totalBytes);
+		for (auto& r : kept)
+		{
+			u64 before = newBuf.size();
+			u64 len = r.endIncludingNewline - r.start;
+			newBuf.resize(before + len);
+			memcpy(newBuf.data() + before, base + r.start, len);
+		}
+
+		logBuf = std::move(newBuf);
+	}
+
 	bool NinjaDepsLog::Save(Logger& logger, StringView ninjaDir)
 	{
+		// Drop output-as-dep refs that slipped past RecordResult's per-call
+		// filter (path-form mismatch between producer's trackedOutputs and
+		// consumer's trackedInputs, etc.). m_outputKeys is fully populated by
+		// save time via parse-time RegisterStaticOutput + runtime RegisterOutputs.
+		FilterDepsForOutputs(logger);
+
+		u64 depsBefore = m_depsBuf.size();
+		u64 logBefore  = m_logBuf.size();
+		CompactDepsBuf(m_depsBuf);
+		CompactLogBuf(m_logBuf);
+		if (m_depsBuf.size() != depsBefore || m_logBuf.size() != logBefore)
+			logger.Detail(TC("NinjaDepsLog: save-time compaction (deps %llu→%llu MB, log %llu→%llu KB)"),
+				(unsigned long long)(depsBefore/(1024*1024)), (unsigned long long)(m_depsBuf.size()/(1024*1024)),
+				(unsigned long long)(logBefore/1024), (unsigned long long)(m_logBuf.size()/1024));
+
 		StringBuffer<512> dirBuf;
 		dirBuf.Append(ninjaDir).EnsureEndsWithSlash();
 
@@ -615,18 +957,17 @@ namespace uba
 				memcpy(&sizeWithFlag, p, 4);
 				p += 4;
 
-				// kDepsMask high bit: SET = deps record, CLEAR = path record.
 				bool isPath = (sizeWithFlag & kDepsMask) == 0;
 				u32 recordSize = sizeWithFlag & ~kDepsMask;
 
+				// Tolerate partial trailing record (cancelled mid-Save).
 				if (p + recordSize > end)
-					return logger.Error(TC("%s: truncated record (size %u, %lld remaining)"),
-						fileName, recordSize, s64(end - p));
+					break;
 
 				if (isPath)
 				{
 					if (recordSize < 4)
-						return logger.Error(TC("%s: path record too short"), fileName);
+						break;
 					u32 paddedLen = recordSize - 4;
 
 					u32 pathLen = paddedLen;

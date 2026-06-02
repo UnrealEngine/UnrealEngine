@@ -704,14 +704,12 @@ namespace uba
 			out.Append(workingDir).EnsureEndsWithSlash();
 	}
 
-	bool EnqueueCommands(LoggerWithWriter& logger, NinjaParser& parser, Scheduler& scheduler,
-	                     NinjaParseState& state, StringView workingDir,
-	                     bool rebuild, bool cleanOnly, bool noShowIncludes, bool noUpToDate,
-	                     bool verbose, bool dryRun, const tchar* yamlFile,
-	                     u32 cacheBucketId, bool forceRemote, bool toolCommands,
-	                     const tchar* ninjaFile,
-	                     NinjaLogIndex& logIndex, bool logIndexLoaded)
+	bool EnqueueCommands(const EnqueueCommandsContext& context)
 	{
+		LoggerWithWriter& logger = context.logger;
+		NinjaParser& parser = context.parser;
+		NinjaParseState& state = context.state;
+
 		auto& outputToEdge       = state.outputToEdge;
 		auto& edgesToBuildFlags  = state.edgesToBuildFlags;
 		auto& edgeToProcessIndex = state.edgeToProcessIndex;
@@ -803,9 +801,66 @@ namespace uba
 		tBfs = GetTime() - tPhase;
 		tPhase = GetTime();
 
-		WorkManager& workManager = scheduler.GetSession().GetWorkManager();
+		WorkManager& workManager = context.scheduler.GetSession().GetWorkManager();
 
-		if (rebuild || cleanOnly)
+		if (context.depsLog && !context.cleanOnly)
+		{
+			u64 regStart = GetTime();
+			u64 registered = 0;
+
+			Vector<char>    expandScratch;
+			StringBuffer<>  combined;
+			expandScratch.reserve(512);
+
+			auto registerOutputPath = [&](u32 outputId, u32 scopeId)
+			{
+				CharStringView rel = stringPool.GetString(outputId);
+				if (rel.length == 0)
+					return;
+
+				expandScratch.clear();
+				parser.ExpandVariables(rel.data, rel.length, expandScratch, nullptr, scopeId);
+				if (expandScratch.empty())
+					return;
+
+				combined.Clear();
+				combined.Append(context.workingDir).EnsureEndsWithSlash();
+				for (u32 j = 0, jn = u32(expandScratch.size()); j < jn; ++j)
+				{
+					char c = expandScratch[j];
+					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
+				}
+
+#if PLATFORM_WINDOWS
+				tchar fullPath[4096];
+				if (!GetFullPathNameW(combined.data, sizeof_array(fullPath), fullPath, nullptr))
+					return;
+				context.depsLog->RegisterStaticOutput(StringView(fullPath, u32(TStrlen(fullPath))));
+#else
+				StringBuffer<4096> fullPath;
+				if (!FixPath(fullPath, StringView(combined.data, combined.count), context.workingDir))
+					return;
+				context.depsLog->RegisterStaticOutput(StringView(fullPath.data, fullPath.count));
+#endif
+				++registered;
+			};
+
+			for (u32 i = 0, n = u32(edges.size()); i < n; ++i)
+			{
+				if (i >= edgesToBuildFlags.size() || !edgesToBuildFlags[i])
+					continue;
+				if (edges[i].ruleName == phonyId)
+					continue; // phony rules produce nothing on disk
+				const auto& e = edges[i];
+				for (u32 outputId : e.outputs)         registerOutputPath(outputId, e.scopeId);
+				for (u32 outputId : e.implicitOutputs) registerOutputPath(outputId, e.scopeId);
+			}
+
+			logger.Detail(TC("Registered %llu static outputs into cross-edge set in %s"),
+				(unsigned long long)registered, TimeToText(GetTime() - regStart).str);
+		}
+
+		if (context.rebuild || context.cleanOnly)
 		{
 			logger.Detail(TC("Deleting output files"));
 			u64 cleanStart = GetTime();
@@ -824,7 +879,7 @@ namespace uba
 					return;
 
 				StringBuffer<> combined;
-				combined.Append(workingDir).EnsureEndsWithSlash();
+				combined.Append(context.workingDir).EnsureEndsWithSlash();
 				for (u32 j = 0, jn = u32(scratch.size()); j < jn; ++j)
 				{
 					char c = scratch[j];
@@ -867,15 +922,17 @@ namespace uba
 			tClean = GetTime() - tPhase;
 			tPhase = GetTime();
 
-			if (cleanOnly)
+			if (context.cleanOnly)
 				return true;
 		}
 
-		// Priority weights for Pass 1 enqueue order.
-		// weight[e] = 1 + sum(weight of direct consumers); approximates the number
-		// of edges transitively dependent on `e`. Computed via Kahn's topo sort
-		// (GN doesn't guarantee topo order in the ninja file). Phony edges
-		// transparently forward weight without contributing +1.
+		// Pass 1 priority = critical-path length from edge to sink.
+		// weight[e] = 1 + max(weight[consumer]). Phonies pass weight through
+		// without contributing. Sum-based and fan-out blends were rejected:
+		// chromium's diamond phony graph blows sum-weights to 1e125, and
+		// huge-fan-out mojom edges with shallow chains starve the actual
+		// deep TS critical path.
+		// Computed via Kahn's topo sort; GN doesn't guarantee topo order.
 		u32 edgeCount = u32(edges.size());
 
 		// Kahn's traversal: consumer-first. Reversed (producer-first) for
@@ -883,15 +940,11 @@ namespace uba
 		Vector<u32> topoOrder;
 		topoOrder.reserve(edgeCount);
 
-		Vector<float> edgeWeights(edgeCount, 1.0f);
+		Vector<double> edgeWeights(edgeCount, 1.0);
 		{
-			// Kahn's topo sort over the full graph including phonies. Phonies
-			// forward weight without contributing +1. Multi-path overcounting is
-			// fine — overcounted edges rank higher, which is the desired effect.
-
 			Vector<u32> inDegree(edgeCount, 0);
-			// Lazy `$var` expansion on miss; see BFS-pass resolveDepId for rationale.
-			// Without this, `${stdlibZip}`-style edges break topo order and Phase 4 dirty propagation.
+			// Lazy `$var` expansion on miss; see BFS-pass resolveDepId. Without
+			// it `${stdlibZip}`-style edges break topo + dirty propagation.
 			Vector<char> kahnExpand;
 			auto resolveProducer = [&](const NinjaBuildEdge& consumer, u32 depId) -> u32
 			{
@@ -931,21 +984,27 @@ namespace uba
 				if (edgesToBuildFlags[i] && inDegree[i] == 0)
 					queue.push_back(i);
 
-			Vector<float> accumulated(edgeCount, 0.0f);
+			Vector<double> accumulated(edgeCount, 0.0);
 			while (!queue.empty())
 			{
 				u32 cur = queue.back(); queue.pop_back();
 				topoOrder.push_back(cur);
 				const auto& consumer = edges[cur];
 				bool isPhony = consumer.ruleName == phonyId;
-				float w = isPhony ? accumulated[cur] : (1.0f + accumulated[cur]);
-				if (!isPhony) edgeWeights[cur] = w;
+				double w = isPhony ? accumulated[cur] : (1.0 + accumulated[cur]);
+				// Bias inside the Kahn loop so max-propagation carries it
+				// upstream to every transitive producer.
+				if (!isPhony)
+				{
+					w += GetPriorityWeight(stringPool, consumer);
+					edgeWeights[cur] = w;
+				}
 
 				auto propagate = [&](u32 inputId)
 				{
 					u32 p = resolveProducer(consumer, inputId);
 					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return;
-					accumulated[p] += w;
+					if (w > accumulated[p]) accumulated[p] = w; // max, not sum
 					if (--inDegree[p] == 0)
 						queue.push_back(p);
 				};
@@ -962,24 +1021,21 @@ namespace uba
 		// with parsing). Used for the up-to-date check AND Pass 2's depfile
 		// scheduling-dep injection (e.g. clang foo.pb.cc → atoms.pb.h). Stock
 		// ninja gets this via dyndep / deps-log; we map abs paths to producer edges.
-		if (logIndexLoaded)
+		if (context.logIndexLoaded)
 		{
-			logger.Info(TC("NinjaLogIndex: %u log entries, %u deps entries, %u flat dep keys"),
-				u32(logIndex.logByOutputKey.size()),
-				u32(logIndex.depsByOutputKey.size()),
-				u32(logIndex.flatDepKeys.size()));
+			logger.Info(TC("NinjaLogIndex: %u log entries, %u deps entries, %u flat dep keys"), u32(context.logIndex.logByOutputKey.size()), u32(context.logIndex.depsByOutputKey.size()), u32(context.logIndex.flatDepKeys.size()));
 		}
-		else if (!rebuild && !dryRun && !cleanOnly)
+		else if (!context.rebuild && !context.dryRun && !context.cleanOnly)
 		{
 			logger.Warning(TC("NinjaLogIndex unavailable; depfile-discovered scheduling dependencies will be unavailable"));
 		}
 
 		// Up-to-date check — see SuppressUpToDateEdges. Skipped for -rebuild/-clean/-dry-run.
-		if (!rebuild && !dryRun && !cleanOnly && !noUpToDate)
+		if (!context.rebuild && !context.dryRun && !context.cleanOnly && context.checkUpToDate)
 		{
-			SuppressUpToDateEdges(logger, parser, workingDir, workManager, topoOrder, state, noShowIncludes, logIndex);
+			SuppressUpToDateEdges(logger, parser, context.workingDir, workManager, topoOrder, state, context.noShowIncludes, context.logIndex);
 		}
-		else if (noUpToDate)
+		else if (!context.checkUpToDate)
 		{
 			logger.Info(TC("Up-to-date check skipped (-no-up-to-date)"));
 		}
@@ -989,7 +1045,7 @@ namespace uba
 
 		#if 0 // Old path; preserved until new SuppressUpToDateEdges has baked in.
 		u32 skippedAsUpToDate = 0;
-		if (!rebuild && !dryRun && !cleanOnly)
+		if (!context.rebuild && !context.dryRun && !context.cleanOnly)
 		{
 			u64 dirtyStart = GetTime();
 
@@ -1010,7 +1066,7 @@ namespace uba
 			{
 				CharStringView rel = stringPool.GetString(stringId);
 				relBuf.Clear().Append(rel.data, rel.length);
-				FixPath(absBuf.Clear(), StringView(relBuf.data, relBuf.count), workingDir);
+				FixPath(absBuf.Clear(), StringView(relBuf.data, relBuf.count), context.workingDir);
 
 				const tchar* lastSlash;
 				StringKey dirKey;
@@ -1130,10 +1186,11 @@ namespace uba
 			TString arguments;
 			TString workingDir;
 			TString description;
-			float   weight             = 1.0f;
+			double  weight             = 1.0;
 			bool    canExecuteRemotely = true;
 			bool    canDetour          = true;
 			Vector<u32> dependencies; // processIdx values
+			TString primaryOut;       // unique key (joinable with timings dump)
 		};
 		Vector<YamlEntry> yamlEntries;
 		u32 baseProcessIdx = ~0u;
@@ -1148,28 +1205,29 @@ namespace uba
 			for (u32 i = 0; i < u32(edges.size()); ++i)
 			{
 				if (!edgesToBuildFlags[i]) continue;
-				if (edges[i].ruleName == phonyId) { ++pass1PhonyCount; continue; }
+				const auto& e = edges[i];
+				if (e.ruleName == phonyId) { ++pass1PhonyCount; continue; }
 				sortedEdges.push_back(i);
 			}
 			std::sort(sortedEdges.begin(), sortedEdges.end(), [&](u32 a, u32 b) {
 				return edgeWeights[a] > edgeWeights[b];
 			});
-			if (yamlFile && !sortedEdges.empty())
+			const bool captureEntries = (context.yamlFile != nullptr) || (context.depsDumpFile != nullptr);
+			if (captureEntries && !sortedEdges.empty())
 				yamlEntries.resize(sortedEdges.size());
-			u32 minProcessIdx = ~0u;
-			u32 maxProcessIdx = 0;
 			for (u32 i : sortedEdges)
 			{
-				u32 processIdx = scheduler.EnqueueSuspendedProcess();
-				if (yamlFile && baseProcessIdx == ~0u)
+				u32 processIdx = context.scheduler.EnqueueSuspendedProcess();
+				if (captureEntries && baseProcessIdx == ~0u)
 					baseProcessIdx = processIdx;
 				edgeToProcessIndex[i] = processIdx;
-				if (processIdx < minProcessIdx) minProcessIdx = processIdx;
-				if (processIdx > maxProcessIdx) maxProcessIdx = processIdx;
+				if (captureEntries)
+				{
+					u32 slot = processIdx - baseProcessIdx;
+					if (slot < yamlEntries.size())
+						yamlEntries[slot].weight = edgeWeights[i];
+				}
 			}
-			// Pre-size for parallel Pass 2 writes.
-			if (!sortedEdges.empty())
-				state.primaryOutByProcessIdx.resize(maxProcessIdx + 1);
 			logger.Detail(TC("Reserved %u process slots"), u32(sortedEdges.size()));
 		}
 
@@ -1315,19 +1373,12 @@ namespace uba
 		// Pass 2 captures bundled here; lambda reads via `pass2.<field>`.
 		struct Pass2Context
 		{
-				StringView   workingDir;
-			bool         noShowIncludes;
-			bool         dryRun;
-			bool         verbose;
 			u32          verboseTotal;
 			u32          phonyId;
 			u32          inId;
 			u32          in_newlineId;
 			u32          outId;
-			const tchar* yamlFile;
 			u32          baseProcessIdx;
-			u32          cacheBucketId;
-			bool         forceRemote;
 
 			// Read-only post-parse:
 			const Vector<NinjaBuildEdge>& edges;
@@ -1336,14 +1387,10 @@ namespace uba
 			const Vector<u32>&            edgeToProcessIndex;
 
 			// All empty on first build (no .ninja_deps); dep walk falls through.
-			const NinjaLogIndex&                logIndex;
 			const UnorderedMap<StringKey, u32>& pathKeyToEdge;
 			const Vector<StringKey>&            primaryOutKeyByEdge;
 
-			NinjaParser&      parser;
 			const StringPool& stringPool;
-			Scheduler&        scheduler;
-			LoggerWithWriter& logger;
 			DirectoryCache&   dirCache;
 			NinjaParseState&  state;
 
@@ -1357,13 +1404,12 @@ namespace uba
 		};
 
 		Pass2Context pass2 {
-			workingDir,
-			noShowIncludes, dryRun, verbose, verboseTotal,
+			verboseTotal,
 			phonyId, inIdLocal, in_newlineIdLocal, outIdLocal,
-			yamlFile, baseProcessIdx, cacheBucketId, forceRemote,
+			baseProcessIdx,
 			edges, outputToEdge, edgesToBuildFlags, edgeToProcessIndex,
-			logIndex, pathKeyToEdge, primaryOutKeyByEdge,
-			parser, stringPool, scheduler, logger, dirCache, state,
+			pathKeyToEdge, primaryOutKeyByEdge,
+			stringPool, dirCache, state,
 			processedCount, skippedCount,
 			verboseLock, verboseCounter,
 			yamlEntries,
@@ -1376,7 +1422,7 @@ namespace uba
 		workManager.ParallelFor<32>(workManager.GetWorkerCount(), pass2Container,
 			// All Vectors/TStrings captured per-worker; clear()-then-fill keeps
 			// buffer capacity across edges (~14 allocations/edge × millions otherwise).
-			[&, toolCommands,
+			[&, 
 				visitedEdgesFlags     = Vector<u8>(),
 				addedProcessesFlags   = Vector<u8>(),
 				processDependencies   = Vector<u32>(),
@@ -1395,7 +1441,7 @@ namespace uba
 				createDirExpandBuf    = Vector<char>(),
 				knownInputsBuffer     = Vector<tchar>(),
 				knownOutputsBuffer    = Vector<tchar>(),
-				breadcrumbsExpandPath = Vector<char>()
+				primaryOutExpandBuf  = Vector<char>()
 			](const WorkContext&, auto& containerIt) mutable
 			{
 				u32 edgeIdx    = sortedEdges[containerIt.index];
@@ -1405,10 +1451,10 @@ namespace uba
 				auto&       outputToEdge      = pass2.outputToEdge;
 				auto&       edgesToBuildFlags = pass2.edgesToBuildFlags;
 				auto&       edgeToProcessIndex= pass2.edgeToProcessIndex;
-				auto&       parser            = pass2.parser;
+				auto&       parser            = context.parser;
 				auto&       stringPool        = pass2.stringPool;
-				auto&       scheduler         = pass2.scheduler;
-				auto&       logger            = pass2.logger;
+				auto&       scheduler         = context.scheduler;
+				auto&       logger            = context.logger;
 				auto&       dirCache          = pass2.dirCache;
 				auto&       state             = pass2.state;
 				auto&       processedCount    = pass2.processedCount;
@@ -1416,19 +1462,13 @@ namespace uba
 				auto&       verboseLock       = pass2.verboseLock;
 				auto&       verboseCounter    = pass2.verboseCounter;
 				auto&       yamlEntries       = pass2.yamlEntries;
-				const auto  workingDir        = pass2.workingDir;
-				const bool  noShowIncludes    = pass2.noShowIncludes;
-				const bool  dryRun            = pass2.dryRun;
-				const bool  verbose           = pass2.verbose;
+				const auto  workingDir        = context.workingDir;
 				const u32   verboseTotal      = pass2.verboseTotal;
 				const u32   phonyId           = pass2.phonyId;
 				const u32   inId              = pass2.inId;
 				const u32   in_newlineId      = pass2.in_newlineId;
 				const u32   outId             = pass2.outId;
-				const tchar* yamlFile         = pass2.yamlFile;
 				const u32   baseProcessIdx    = pass2.baseProcessIdx;
-				const u32   cacheBucketId     = pass2.cacheBucketId;
-				[[maybe_unused]] const bool forceRemote = pass2.forceRemote;
 
 				const auto& edge = edges[edgeIdx];
 
@@ -1442,7 +1482,7 @@ namespace uba
 					return;
 				}
 
-				if (noShowIncludes)
+				if (context.noShowIncludes)
 				{
 					const char* pattern = "/showIncludes";
 					u32 patternLen = 13;
@@ -1471,7 +1511,7 @@ namespace uba
 					fullCommand[ci] = (tchar)(u8)fullCommandBuffer[ci];
 
 				// -v: emit `[N/total] cmd` atomically per line.
-				if (verbose)
+				if (context.verbose)
 				{
 					u32 n = verboseCounter.fetch_add(1) + 1;
 					SCOPED_FUTEX(verboseLock, vl);
@@ -1480,7 +1520,7 @@ namespace uba
 
 				// -t commands: run the same shell-wrap pass dispatch does, then
 				// print post-wrap argv. Diff vs `ninja -t commands` to spot truncation.
-				if (toolCommands && !fullCommand.empty())
+				if (context.toolCommands && !fullCommand.empty())
 				{
 					ProcessStartInfo siProbe;
 					siProbe.application = TC("");
@@ -1507,7 +1547,7 @@ namespace uba
 
 				// Hash BEFORE rsp substitution. Used for:
 				//   1. rsp filename (must stay stable across runs)
-				//   2. breadcrumbs payload (must match what SuppressUpToDateEdges
+				//   2. NinjaExitPayload::cmdHash (must match what SuppressUpToDateEdges
 				//      hashes — which never runs rsp logic). Post-substitution
 				//      hashing would make every rsp-using edge look dirty.
 				StringKey cmdKey = ToStringKeyNoCheck(fullCommand.c_str(), u32(fullCommand.length()));
@@ -1524,7 +1564,7 @@ namespace uba
 				rspFullPath.clear();
 				rspContent.clear();
 
-				if (!dryRun)
+				if (!context.dryRun)
 				{
 					auto ruleIt = parser.GetRuleMap().find(edge.ruleName);
 					if (ruleIt != parser.GetRuleMap().end())
@@ -2012,8 +2052,6 @@ namespace uba
 				pinfo.workingDir  = workingDir.data;
 				pinfo.description = description.c_str();
 				pinfo.trackInputs = true;
-				// userData is scheduler-owned; breadcrumbs passes through untouched.
-				// Backing TString lives in state.primaryOutByProcessIdx (pre-sized in Pass 1).
 
 				EnqueueProcessInfo epi(pinfo);
 				epi.weight             = 1.0f;
@@ -2021,7 +2059,13 @@ namespace uba
 				epi.canExecuteRemotely = true;
 				epi.dependencies       = processDependencies.data();
 				epi.dependencyCount    = u32(processDependencies.size());
-				epi.cacheBucketId      = cacheBucketId;
+				epi.cacheBucketId      = context.cacheBucketId;
+
+				// Hack-version of building/skip parts of the build
+				u32 pc = processedCount;
+				if (pc < context.skipEdges || pc >= context.skipEdges + context.maxEdges)
+					epi.skipAsSuccessWhenScheduled = true;
+
 
 				knownInputsBuffer.clear();
 				u32 knownInputsCount = 0;
@@ -2081,70 +2125,71 @@ namespace uba
 					}
 				}
 
-				//if (!forceRemote)
+				//if (!context.forceRemote)
 				{
 					if (ShouldForceRunLocally(description))
 						epi.canExecuteRemotely = false;
-
-					// Link edges run locally: no preparse rule, obj files transfer sequentially.
-					epi.canExecuteRemotely = epi.canExecuteRemotely
-						&& description.compare(0, 6, TC("solin ")) != 0
-						&& description.compare(0, 4, TC("lin ")) != 0
-						&& description.compare(0, 5, TC("alin ")) != 0;
 				}
 
-				// breadcrumbs payload: <'R'|'N'><16-hex cmd hash><abs primary output>.
-				// Pre-computed hash so the log format isn't coupled to post-Expand argv.
-				if (!edge.outputs.empty() && processIdx < state.primaryOutByProcessIdx.size())
+				// Used by exit payload and yamlEntries[slot].primaryOut.
+				TString primaryOutAbs;
+				if (!edge.outputs.empty())
 				{
-					breadcrumbsExpandPath.clear();
+					primaryOutExpandBuf.clear();
 					CharStringView primaryRel = stringPool.GetString(edge.outputs[0]);
-					parser.ExpandVariables(primaryRel.data, primaryRel.length, breadcrumbsExpandPath, nullptr, edge.scopeId);
-					if (!breadcrumbsExpandPath.empty())
+					parser.ExpandVariables(primaryRel.data, primaryRel.length, primaryOutExpandBuf, nullptr, edge.scopeId);
+					if (!primaryOutExpandBuf.empty())
 					{
 						StringBuffer<512> wide;
-						wide.count = u32(breadcrumbsExpandPath.size());
+						wide.count = u32(primaryOutExpandBuf.size());
 						if (wide.count + 1 > wide.capacity) wide.count = wide.capacity - 1;
 						for (u32 k = 0; k < wide.count; ++k)
 						{
-							char c = breadcrumbsExpandPath[k];
+							char c = primaryOutExpandBuf[k];
 							wide.data[k] = (tchar)(u8)((c == '\\' || c == '/') ? PathSeparator : c);
 						}
 						wide.data[wide.count] = 0;
 						StringBuffer<512> abs;
 						FixPath(abs, StringView(wide.data, wide.count), workingDir);
-
-						bool restatRule = false;
-						{
-							auto rmIt = parser.GetRuleMap().find(edge.ruleName);
-							if (rmIt != parser.GetRuleMap().end())
-								restatRule = parser.GetRules()[rmIt->second].restat;
-						}
-						const bool useWallClockMtime = restatRule || edge.phonyOutput;
-
-						// cmdHashHex from pre-rsp-substitution fullCommand —
-						// matches what SuppressUpToDateEdges hashes next run.
-						TString& slot = state.primaryOutByProcessIdx[processIdx];
-						slot.assign(useWallClockMtime ? TC("R") : TC("N"));
-						slot.append(cmdHashHex, 16);
-						slot.append(abs.data, abs.count);
-						pinfo.breadcrumbs = slot.c_str();
+						primaryOutAbs.assign(abs.data, abs.count);
 					}
+				}
+
+				// Heap payload owned/freed by exitedFunc.
+				if (state.exitCallback && !primaryOutAbs.empty())
+				{
+					bool restatRule = false;
+					{
+						auto rmIt = parser.GetRuleMap().find(edge.ruleName);
+						if (rmIt != parser.GetRuleMap().end())
+							restatRule = parser.GetRules()[rmIt->second].restat;
+					}
+					const bool useWallClockMtime = restatRule || edge.phonyOutput;
+
+					auto* payload = new NinjaExitPayload;
+					payload->ctx        = state.exitContext;
+					payload->cmdHash    = cmdKey.a;
+					payload->restat     = useWallClockMtime;
+					payload->primaryOut = primaryOutAbs;
+
+					pinfo.userData   = payload;
+					pinfo.exitedFunc = state.exitCallback;
 				}
 
 				scheduler.ResumeQueuedProcess(processIdx, epi);
 
-				if (yamlFile && baseProcessIdx != ~0u)
+				if ((context.yamlFile || context.depsDumpFile) && baseProcessIdx != ~0u)
 				{
 					u32 slot = processIdx - baseProcessIdx;
 					auto& entry = yamlEntries[slot];
 					entry.arguments          = fullCommand;
 					entry.workingDir         = TString(workingDir.data, workingDir.count);
 					entry.description        = description;
-					entry.weight             = epi.weight;
+					// entry.weight set in Pass 1.
 					entry.canExecuteRemotely = epi.canExecuteRemotely;
 					entry.canDetour          = epi.canDetour;
 					entry.dependencies       = processDependencies;
+					entry.primaryOut         = primaryOutAbs;
 				}
 
 				processedCount++;
@@ -2156,7 +2201,7 @@ namespace uba
 		tPass2Dispatch = GetTime() - tPhase;
 		tPhase = GetTime();
 
-		if (yamlFile && !yamlEntries.empty())
+		if (context.yamlFile && !yamlEntries.empty())
 		{
 			Vector<char> buf;
 			buf.reserve(4 * 1024 * 1024);
@@ -2191,9 +2236,9 @@ namespace uba
 				appendStr("    dir: "); appendTStr(e.workingDir); appendStr("\n");
 				appendStr("    desc: "); appendTStr(e.description); appendStr("\n");
 
-				if (e.weight != 1.0f)
+				if (e.weight != 1.0)
 				{
-					char tmp[32];
+					char tmp[64];
 					snprintf(tmp, sizeof(tmp), "    weight: %.2f\n", e.weight);
 					appendStr(tmp);
 				}
@@ -2214,18 +2259,118 @@ namespace uba
 				}
 			}
 
-			FileHandle fh = CreateFileW(yamlFile, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, DefaultAttributes());
+			FileHandle fh = CreateFileW(context.yamlFile, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, DefaultAttributes());
 			if (fh != InvalidFileHandle)
 			{
-				WriteFile(logger, yamlFile, fh, buf.data(), u32(buf.size()));
-				CloseFile(yamlFile, fh);
-				logger.Info(TC("Wrote YAML file: %s (%u entries)"), yamlFile, u32(yamlEntries.size()));
+				WriteFile(logger, context.yamlFile, fh, buf.data(), u32(buf.size()));
+				CloseFile(context.yamlFile, fh);
+				logger.Info(TC("Wrote YAML file: %s (%u entries)"), context.yamlFile, u32(yamlEntries.size()));
 			}
 			else
-				logger.Error(TC("Failed to create YAML file: %s"), yamlFile);
+				logger.Error(TC("Failed to create YAML file: %s"), context.yamlFile);
 		}
 
 		tYaml = GetTime() - tPhase;
+
+		// Deps analysis dump: one TSV row per process, sorted by weight desc.
+		// Columns: id weight depCount remote detour desc primaryOut deps
+		if (context.depsDumpFile && !yamlEntries.empty())
+		{
+			Vector<char> buf;
+			buf.reserve(8 * 1024 * 1024);
+
+			auto appendStr = [&](const char* s) {
+				buf.insert(buf.end(), s, s + strlen(s));
+			};
+			auto appendTStr = [&](const TString& s) {
+				for (tchar c : s) buf.push_back((char)(u8)c);
+			};
+			auto appendU32 = [&](u32 v) {
+				char tmp[16];
+				#if PLATFORM_WINDOWS
+				_itoa_s(v, tmp, sizeof(tmp), 10);
+				#else
+				snprintf(tmp, 16, "%u", v);
+				#endif
+				appendStr(tmp);
+			};
+			auto appendDouble = [&](double v) {
+				char tmp[64];
+				snprintf(tmp, sizeof(tmp), "%.1f", v);
+				appendStr(tmp);
+			};
+
+			u64 totalDeps = 0;
+			u32 maxDeps = 0, maxDepsSlot = 0;
+			double maxWeight = 0.0;
+			u32 maxWeightSlot = 0;
+			Vector<u32> byWeight;
+			byWeight.reserve(yamlEntries.size());
+			for (u32 slot = 0; slot < u32(yamlEntries.size()); ++slot)
+			{
+				const auto& e = yamlEntries[slot];
+				if (e.arguments.empty()) continue;
+				byWeight.push_back(slot);
+				totalDeps += e.dependencies.size();
+				if (u32(e.dependencies.size()) > maxDeps) { maxDeps = u32(e.dependencies.size()); maxDepsSlot = slot; }
+				if (e.weight > maxWeight) { maxWeight = e.weight; maxWeightSlot = slot; }
+			}
+			u32 nonEmpty = u32(byWeight.size());
+			std::sort(byWeight.begin(), byWeight.end(), [&](u32 a, u32 b) {
+				return yamlEntries[a].weight > yamlEntries[b].weight;
+			});
+
+			char tmp[256];
+			snprintf(tmp, sizeof(tmp), "# UbaNinja deps dump\n# total processes: %u\n# total deps: %llu\n# avg deps/process: %.2f\n# max deps: %u (slot %u)\n# max weight: %.1f (slot %u)\n",
+				nonEmpty, (unsigned long long)totalDeps,
+				nonEmpty ? double(totalDeps) / double(nonEmpty) : 0.0,
+				maxDeps, maxDepsSlot, maxWeight, maxWeightSlot);
+			appendStr(tmp);
+
+			appendStr("# top-30 highest weight (likely bottlenecks — many transitive consumers):\n");
+			u32 topN = byWeight.size() < 30 ? u32(byWeight.size()) : 30;
+			for (u32 i = 0; i < topN; ++i)
+			{
+				u32 slot = byWeight[i];
+				const auto& e = yamlEntries[slot];
+				snprintf(tmp, sizeof(tmp), "#   id=%u weight=%.1f deps=%u  ",
+					baseProcessIdx + slot, e.weight, u32(e.dependencies.size()));
+				appendStr(tmp);
+				appendTStr(e.description);
+				appendStr("\n");
+			}
+
+			appendStr("#\n# Columns: id\\tweight\\tdepCount\\tremote\\tdetour\\tdesc\\tprimaryOut\\tdeps\n");
+
+			// Body: all entries, sorted by weight descending.
+			for (u32 slot : byWeight)
+			{
+				const auto& e = yamlEntries[slot];
+				appendU32(baseProcessIdx + slot); appendStr("\t");
+				appendDouble(e.weight); appendStr("\t");
+				appendU32(u32(e.dependencies.size())); appendStr("\t");
+				appendStr(e.canExecuteRemotely ? "1" : "0"); appendStr("\t");
+				appendStr(e.canDetour ? "1" : "0"); appendStr("\t");
+				appendTStr(e.description); appendStr("\t");
+				appendTStr(e.primaryOut); appendStr("\t");
+				for (u32 di = 0; di < u32(e.dependencies.size()); ++di)
+				{
+					if (di > 0) appendStr(",");
+					appendU32(e.dependencies[di]);
+				}
+				appendStr("\n");
+			}
+
+			FileHandle fh = CreateFileW(context.depsDumpFile, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, DefaultAttributes());
+			if (fh != InvalidFileHandle)
+			{
+				WriteFile(logger, context.depsDumpFile, fh, buf.data(), u32(buf.size()));
+				CloseFile(context.depsDumpFile, fh);
+				logger.Info(TC("Wrote deps dump: %s (%u processes, %llu total deps)"), context.depsDumpFile, nonEmpty, (unsigned long long)totalDeps);
+			}
+			else
+				logger.Error(TC("Failed to create deps dump: %s"), context.depsDumpFile);
+		}
 
 		u64 totalTime = GetTime() - totalStartTime;
 		u64 queueTime = GetTime() - queueStartTime;

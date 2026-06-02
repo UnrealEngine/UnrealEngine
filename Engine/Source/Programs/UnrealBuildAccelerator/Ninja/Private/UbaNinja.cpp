@@ -21,26 +21,20 @@
 #include "UbaThread.h"
 #include <atomic>
 
+#if PLATFORM_LINUX
+#include <sys/stat.h>
+#include <unistd.h>
+#include <stdlib.h>
+#include <stdio.h>
+#endif
+
 #define UBA_USE_LOCAL_CACHE_SERVER 0
 #define UBA_FORCE_REMOTE 0
 #define UBA_USE_LOCAL_CLIENT 0
-#define UBA_USE_HORDE PLATFORM_WINDOWS
+#define UBA_USE_HORDE 1
 
 #if UBA_USE_LOCAL_CLIENT
 #include "../../Cli/Private/UbaClient.h"
-#endif
-
-#if PLATFORM_LINUX
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/prctl.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-// pidfd_open(2) was added in Linux 5.3; older kernels fall back to getppid()-polling.
-#ifndef __NR_pidfd_open
-#define __NR_pidfd_open 434
-#endif
 #endif
 
 namespace uba
@@ -57,64 +51,6 @@ namespace uba
 		g_ctrlBreakPressed = true;
 		g_processStateChanged.Set();
 	}
-
-#if PLATFORM_LINUX
-	// Guarantee every UbaNinja descendant dies when UbaNinja exits (any cause,
-	// including SIGKILL/OOM). UbaNinja becomes pgrp leader; sidecar watchdog
-	// detaches from the pgrp, blocks on pidfd_open(parent), then pgrp-kills on
-	// parent exit. Beats PR_SET_PDEATHSIG alone: PDEATHSIG is reset on fork
-	// (window between fork and detour ctor) and only fires on REAL parent death.
-	static void SetupOrphanReaper()
-	{
-		// Best-effort; if EPERM we still run, just with a wider pgrp blast radius.
-		if (setpgid(0, 0) != 0 && errno != EPERM)
-		{
-		}
-
-		pid_t parentPid = getpid();
-		pid_t parentPgid = getpgrp();
-
-		pid_t watcher = fork();
-		if (watcher < 0)
-			return;
-		if (watcher == 0)
-		{
-			setpgid(0, 0);
-			prctl(PR_SET_NAME, (unsigned long)"uba-orphankill", 0, 0, 0);
-
-			int pidfd = (int)syscall(__NR_pidfd_open, parentPid, 0u);
-			if (pidfd >= 0)
-			{
-				struct pollfd pf;
-				pf.fd = pidfd;
-				pf.events = POLLIN;
-				pf.revents = 0;
-				while (poll(&pf, 1, -1) < 0 && errno == EINTR) {}
-				close(pidfd);
-			}
-			else
-			{
-				// Kernels < 5.3: poll getppid(); reparent to init = parent died.
-				while (getppid() == parentPid)
-				{
-					struct timespec ts;
-					ts.tv_sec = 0;
-					ts.tv_nsec = 200 * 1000 * 1000;
-					nanosleep(&ts, nullptr);
-				}
-			}
-
-			// SIGTERM, brief grace, then SIGKILL the original pgrp.
-			kill(-parentPgid, SIGTERM);
-			struct timespec ts;
-			ts.tv_sec = 0;
-			ts.tv_nsec = 200 * 1000 * 1000;
-			nanosleep(&ts, nullptr);
-			kill(-parentPgid, SIGKILL);
-			_exit(0);
-		}
-	}
-#endif
 
 	bool PrintHelp(const tchar* message)
 	{
@@ -143,8 +79,12 @@ namespace uba
 		logger.Info(TC("   -v                          Verbose: print the fully-expanded command for each edge"));
 		logger.Info(TC("   -show-includes              Do not strip /showIncludes from compiler commands"));
 		logger.Info(TC("   -write-yaml=<path>          Write all build commands to a YAML file"));
+		logger.Info(TC("   -dump-deps=<path>           Write per-process dep graph (TSV) sorted by weight"));
+		logger.Info(TC("   -dump-timings=<path>        Write per-process completion timeline (TSV)"));
 		logger.Info(TC("   -t <tool>                   Run a subtool (currently: 'commands')"));
-		logger.Info(TC("   --stop-on-error             Stop the build on the first edge failure (default: run to completion)"));
+		logger.Info(TC("   -stop-on-error              Stop the build on the first edge failure (default: run to completion)"));
+		logger.Info(TC("   -skip-edges=<count>         Skip first <count> edges as successful"));
+		logger.Info(TC("   -max-edges=<count>          Max number of edges that will be built before exiting"));
 		logger.Info(TC(""));
 		logger.Info(TC("  Subtools (-t <tool>):"));
 		logger.Info(TC("   commands  Print the post-wrap application + argv that would be exec'd"));
@@ -166,10 +106,33 @@ namespace uba
 		InitMemory();
 		SetMemoryWorkingSet(DefaultMemoryWorkingSet);
 
-#if PLATFORM_LINUX
-		// MUST run before any fork/exec so the watchdog sees our pid and descendants inherit our pgrp.
+		#if PLATFORM_LINUX
+		// WSL2 without systemd-logind: $XDG_RUNTIME_DIR points to a missing
+		// /run/user/<uid>. UbaNinja and detoured workers (esp. nsjail) need it
+		// writable. Fall back to a private /tmp dir; setenv propagates to workers.
+		{
+			const char* xdg = getenv("XDG_RUNTIME_DIR");
+			bool ok = false;
+			if (xdg && *xdg)
+			{
+				struct stat st;
+				if (stat(xdg, &st) == 0 && S_ISDIR(st.st_mode) && access(xdg, R_OK|W_OK|X_OK) == 0)
+					ok = true;
+			}
+			if (!ok)
+			{
+				char fallback[64];
+				snprintf(fallback, sizeof(fallback), "/tmp/uba_xdg_%u", (unsigned)getuid());
+				mkdir(fallback, 0700);  // EEXIST is fine.
+				chmod(fallback, 0700);
+				setenv("XDG_RUNTIME_DIR", fallback, 1);
+			}
+		}
+		#endif
+
+		#if !PLATFORM_WINDOWS
 		SetupOrphanReaper();
-#endif
+		#endif
 
 		FilteredLogWriter logWriter(g_consoleLogWriter, LogEntryType_Info);
 		LoggerWithWriter logger(logWriter, TC(""));
@@ -179,12 +142,16 @@ namespace uba
 		bool cleanOnly = false;
 		bool dryRun = false;
 		TString yamlFile;
+		TString depsDumpFile;
+		TString timingsDumpFile;
 		bool rebuild = false;
-		bool noUpToDate = true; // TEMPORARY: up-to-date check disabled
+		bool checkUpToDate = false; // TEMPORARY: up-to-date check disabled
 		bool verbose = false;
 		bool noShowIncludes = true;
 		bool toolCommands = false;
 		bool stopOnError = false;
+		u32 maxEdges = ~0u;
+		u32 skipEdges = 0;
 		Vector<TString> targets;
 
 		// Parse arguments
@@ -244,7 +211,7 @@ namespace uba
 			}
 			else if (TStrcmp(argStr, TC("-no-up-to-date")) == 0)
 			{
-				noUpToDate = true;
+				checkUpToDate = false;
 			}
 			else if (TStrcmp(argStr, TC("-v")) == 0)
 			{
@@ -258,9 +225,25 @@ namespace uba
 			{
 				yamlFile = arg.data + 12;
 			}
-			else if (TStrcmp(argStr, TC("--stop-on-error")) == 0)
+			else if (arg.StartsWith(TCV("-dump-deps=")))
+			{
+				depsDumpFile = arg.data + 11;
+			}
+			else if (arg.StartsWith(TCV("-dump-timings=")))
+			{
+				timingsDumpFile = arg.data + 14;
+			}
+			else if (TStrcmp(argStr, TC("-stop-on-error")) == 0)
 			{
 				stopOnError = true;
+			}
+			else if (arg.StartsWith(TCV("-max-edges=")))
+			{
+				arg.Skip(11).Parse(maxEdges);
+			}
+			else if (arg.StartsWith(TCV("-skip-edges=")))
+			{
+				arg.Skip(12).Parse(skipEdges);
 			}
 			else if (TStrcmp(argStr, TC("-t")) == 0)
 			{
@@ -384,9 +367,89 @@ namespace uba
 
 		Atomic<bool> parserSuccess = true;
 
-		// Owned in WrappedMain scope: process-finished callback reads
-		// primaryOutByProcessIdx after the parser thread has returned.
+		struct TimingEntry
+		{
+			u64    completionMs;
+			u64    durationMs;
+			u32    exitCode;
+			u8     execType;
+			TString description;
+			TString primaryOut;
+		};
+		const u64 buildStartTime = GetTime();
+		Vector<TimingEntry> timingEntries;
+		Futex timingEntriesLock;
+		const bool timingsEnabled = !timingsDumpFile.empty();
+		if (timingsEnabled)
+			timingEntries.reserve(256 * 1024);
+
+		struct NinjaExitContext
+		{
+			LoggerWithWriter*    logger;
+			NinjaDepsLog*        depsLog;
+			Vector<TimingEntry>* timingEntries;
+			Futex*               timingEntriesLock;
+			bool                 timingsEnabled;
+			u64                  buildStartTime;
+			WorkManager*         workManager;
+			std::atomic<u32>*    pendingRecords;
+		};
+		std::atomic<u32> pendingRecords{0};
+		NinjaExitContext exitCtx;
+		exitCtx.logger            = &logger;
+		exitCtx.depsLog           = &depsLog;
+		exitCtx.timingEntries     = &timingEntries;
+		exitCtx.timingEntriesLock = &timingEntriesLock;
+		exitCtx.timingsEnabled    = timingsEnabled;
+		exitCtx.buildStartTime    = buildStartTime;
+		exitCtx.workManager       = nullptr;
+		exitCtx.pendingRecords    = &pendingRecords;
+
+		auto onProcessExited = +[](void* userData, const ProcessHandle& handle, ProcessExitedResponse&)
+		{
+			auto* p = (NinjaExitPayload*)userData;
+			if (!p) return;
+			auto* ctx = (NinjaExitContext*)p->ctx;
+			auto cleanup = MakeGuard([p]() { delete p; });
+
+			if (ctx && ctx->timingsEnabled)
+			{
+				TimingEntry entry;
+				entry.completionMs = TimeToMs(GetTime() - ctx->buildStartTime);
+				entry.durationMs   = TimeToMs(handle.GetTotalWallTime());
+				entry.exitCode     = handle.GetExitCode();
+				entry.execType     = u8(handle.GetExecutionType());
+				entry.description  = handle.GetStartInfo().GetDescription();
+				entry.primaryOut   = p->primaryOut;
+				SCOPED_FUTEX(*ctx->timingEntriesLock, lock);
+				ctx->timingEntries->emplace_back(std::move(entry));
+			}
+
+			if (ctx && ctx->depsLog && ctx->logger && ctx->workManager && handle.GetExitCode() == 0)
+			{
+				ctx->depsLog->RegisterOutputs(handle);
+				ctx->pendingRecords->fetch_add(1, std::memory_order_acq_rel);
+				ctx->workManager->AddWork([
+					logger     = ctx->logger,
+					depsLog    = ctx->depsLog,
+					handle     = handle,
+					primaryOut = p->primaryOut,
+					restat     = p->restat,
+					cmdHash    = p->cmdHash,
+					pending    = ctx->pendingRecords
+				](const WorkContext&)
+				{
+					depsLog->RecordResult(*logger, handle,
+						primaryOut.empty() ? nullptr : primaryOut.c_str(),
+						restat, cmdHash);
+					pending->fetch_sub(1, std::memory_order_acq_rel);
+				}, 1, TC("DepsRec"));
+			}
+		};
+
 		NinjaParseState parseState;
+		parseState.exitCallback = onProcessExited;
+		parseState.exitContext  = &exitCtx;
 
 		Thread parserThread([&]()
 			{
@@ -457,8 +520,27 @@ namespace uba
 				logger.Detail(TC("LogIdxLoad: %s wait after parse (loaded=%u)"),
 					TimeToText(logIndexWaitTime).str, u32(logIndexLoadedFinal ? 1 : 0));
 
+				EnqueueCommandsContext context { logger, parser, *schedulerPtr, parseState, logIndex };
+				context.workingDir = buildWorkingDir;
+				context.rebuild = rebuild;
+				context.cleanOnly = cleanOnly;
+				context.noShowIncludes = noShowIncludes;
+				context.checkUpToDate = checkUpToDate;
+				context.verbose = verbose;
+				context.dryRun = dryRun;
+				context.yamlFile = yamlFile.empty() ? nullptr : yamlFile.c_str();
+				context.cacheBucketId = cacheBucketId;
+				context.forceRemote = forceRemote;
+				context.toolCommands = toolCommands;
+				context.ninjaFile = ninjaFile.c_str();
+				context.logIndexLoaded = logIndexLoadedFinal;
+				context.depsDumpFile = depsDumpFile.empty() ? nullptr : depsDumpFile.c_str();
+				context.maxEdges = maxEdges;
+				context.skipEdges = skipEdges;
+				context.depsLog = &depsLog;
+
 				u64 enqueueOnlyStart = GetTime();
-				if (!EnqueueCommands(logger, parser, *schedulerPtr, parseState, buildWorkingDir, rebuild, cleanOnly, noShowIncludes, noUpToDate, verbose, dryRun, yamlFile.empty() ? nullptr : yamlFile.c_str(), cacheBucketId, forceRemote, toolCommands, ninjaFile.c_str(), logIndex, logIndexLoadedFinal))
+				if (!EnqueueCommands(context))
 					return fail();
 				u64 enqueueOnlyTime = GetTime() - enqueueOnlyStart;
 
@@ -483,6 +565,8 @@ namespace uba
 			}
 		}
 
+		config.AddTable(TC("Session")).AddValue(TC("DirTableSnapshotEnabled"), true);
+
 		TString coordinatorName;
 		
 		#if UBA_USE_HORDE
@@ -502,6 +586,13 @@ namespace uba
 		NetworkServer networkServer(ctorSuccess, nsci);
 		if (!ctorSuccess)
 			return logger.Error(TC("Failed to create NetworkServer"));
+
+		{
+			Config clientConfig;
+			clientConfig.AddTable(TC("Storage")).AddValue(TC("SendOneBigAtTheTime"), false);
+			clientConfig.AddTable(TC("Session")).AddValue(TC("DirTableSnapshotEnabled"), true);
+			networkServer.SetClientsConfig(clientConfig);
+		}
 
 		StringBuffer<> rootDir;
 		if (!GetCurrentDirectoryW(rootDir))
@@ -683,7 +774,12 @@ namespace uba
 			});
 
 
-		u32 maxLocalProcessors = Min(98u, GetLogicalProcessorCount());
+		u32 maxLocalProcessors = GetLogicalProcessorCount();
+		if (maxLocalProcessors > 60)
+			maxLocalProcessors -= 8;
+
+		if (maxLocalProcessors > 100)
+			maxLocalProcessors = 100;
 
 #if UBA_USE_LOCAL_CLIENT
 		StringBuffer<> clientRootDir;
@@ -705,7 +801,7 @@ namespace uba
 		//nodeDir.EnsureEndsWithSlash().Append(TC(".node_cache"));
 		//sessionServer.AddEnvironmentVariable(TC("NODE_COMPILE_CACHE"), nodeDir.data);
 
-
+		//sessionServer.AddEnvironmentVariable(TC("_JAVA_OPTIONS"), TC("\"-Djava.io.tmpdir=$TMPDIR\""))
 
 
 		storageServer.LoadCasTable();
@@ -734,58 +830,36 @@ namespace uba
 		scheduler.SetProcessFinishedCallback([&](const ProcessHandle& handle)
 			{
 				auto g = MakeGuard([](){ g_processStateChanged.Set(); });
+
 				u32 exitCode = handle.GetExitCode();
-				if (exitCode != 0 && exitCode != ProcessCancelExitCode)
+				if (exitCode == 0 || exitCode == ProcessCancelExitCode)
+					return;
+
+				++failedProcessCount;
+				logger.BeginScope();
+				auto lg = MakeGuard([&]() { logger.EndScope(); });
+
+				if (g_shouldExit || (stopOnError && stopOnErrorTriggered.exchange(true)))
+					return;
+
+				const ProcessStartInfo& startInfo = handle.GetStartInfo();
+				logger.Error(TC("Process failed (Id: %u, exit code %u): %s"), handle.GetId(), exitCode, startInfo.GetDescription());
+
+				if (stopOnError)
 				{
-					++failedProcessCount;
-					logger.BeginScope();
-					const ProcessStartInfo& startInfo = handle.GetStartInfo();
-					logger.Error(TC("Process failed (Id: %u, exit code %u): %s"), handle.GetId(), exitCode, startInfo.GetDescription());
-
-					// Output all log lines (stdout is Info, stderr is Error on POSIX)
-					const auto& logLines = handle.GetLogLines();
-					for (const auto& logLine : logLines)
-						logger.Logf(logLine.type, TC("  %s"), logLine.text.c_str());
-					logger.EndScope();
-
-					if (stopOnError && !stopOnErrorTriggered.exchange(true))
-					{
-						logger.Info(TC("Stopping build on first error (--stop-on-error)"));
-						g_shouldExit = true;
-					}
+					networkServer.GetLogger().isMuted++;
+					scheduler.GetSession().GetLogger().isMuted++;
+					g_shouldExit = true;
+					logger.Error(TC("  Application: %s"), startInfo.application);
+					logger.Error(TC("  WorkingDir:  %s"), startInfo.workingDir);
+					if (startInfo.logFile && *startInfo.logFile)
+						logger.Error(TC("  Logfile:     %s"), startInfo.logFile);
+					logger.Error(TC("  Arguments:   %s"), startInfo.arguments);
 				}
-				else if (exitCode == 0)
-				{
-					// Forward stderr warnings/errors even on success.
-					const auto& logLines = handle.GetLogLines();
-					for (const auto& logLine : logLines)
-						if (logLine.type <= LogEntryType_Warning)
-							logger.Logf(logLine.type, TC("%s"), logLine.text.c_str());
 
-					// breadcrumbs payload: "<flag:1><16-hex-cmd-hash><path>"
-					//   flag='R' for restat/phony_output, 'N' otherwise.
-					const tchar* bc = handle.GetStartInfo().breadcrumbs;
-					bool restat = false;
-					const tchar* primaryOut = nullptr;
-					u64 cmdHash = 0;
-					if (bc && *bc)
-					{
-						restat = (bc[0] == TC('R'));
-						// Require all 16 hex chars; shorter = malformed, fall back to hashing si.arguments.
-						bool haveHash = true;
-						for (u32 k = 0; k < 16 && haveHash; ++k)
-						{
-							tchar c = bc[1 + k];
-							if      (c >= TC('0') && c <= TC('9')) cmdHash = (cmdHash << 4) | u64(c - TC('0'));
-							else if (c >= TC('a') && c <= TC('f')) cmdHash = (cmdHash << 4) | u64(10 + (c - TC('a')));
-							else if (c >= TC('A') && c <= TC('F')) cmdHash = (cmdHash << 4) | u64(10 + (c - TC('A')));
-							else { haveHash = false; cmdHash = 0; }
-						}
-						primaryOut = haveHash ? (bc + 17) : (bc + 1);
-					}
-					depsLog.RecordResult(logger, handle,
-						(primaryOut && *primaryOut) ? primaryOut : nullptr, restat, cmdHash);
-				}
+				const auto& logLines = handle.GetLogLines();
+				for (const auto& logLine : logLines)
+					logger.Logf(logLine.type, TC("  %s"), logLine.text.c_str());
 			});
 
 		if (!dryRun && !cleanOnly)
@@ -812,6 +886,7 @@ namespace uba
 #endif
 
 		schedulerPtr = &scheduler;
+		exitCtx.workManager = &scheduler.GetSession().GetWorkManager();
 		readyToSchedule.Set();
 
 		u32 queued, activeLocal, activeRemote, finished;
@@ -876,8 +951,60 @@ namespace uba
 		scheduler.Stop(); // leak memory; process is exiting
 		scheduler.GetStats(queued, activeLocal, activeRemote, finished);
 
-		if (!g_shouldExit && !g_ctrlBreakPressed && !dryRun && !cleanOnly)
+		UBA_ASSERT(pendingRecords.load(std::memory_order_acquire) == 0);
+
+		if (!dryRun && !cleanOnly)
 			depsLog.Save(logger, StringView(ninjaDir.data, ninjaDir.count));
+
+		if (!timingsDumpFile.empty() && !timingEntries.empty())
+		{
+			std::sort(timingEntries.begin(), timingEntries.end(), [](const TimingEntry& a, const TimingEntry& b) { return a.completionMs < b.completionMs; });
+
+			Vector<char> buf;
+			buf.reserve(8 * 1024 * 1024);
+			auto appendStr = [&](const char* s) { buf.insert(buf.end(), s, s + strlen(s)); };
+			auto appendU64 = [&](u64 v) {
+				char tmp[32];
+				snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)v);
+				appendStr(tmp);
+			};
+			auto appendU32 = [&](u32 v) {
+				char tmp[16];
+				snprintf(tmp, sizeof(tmp), "%u", v);
+				appendStr(tmp);
+			};
+			auto appendTStr = [&](const TString& s) {
+				for (tchar c : s) buf.push_back((char)(u8)c);
+			};
+			static const char* execLabels[] = {
+				"native", "local", "remote", "cache", "skipped"
+			};
+
+			appendStr("# UbaNinja timings dump\n");
+			appendStr("# Process timeline sorted by completion time (ms from build start).\n");
+			appendStr("# Columns: completionMs\\tdurationMs\\texit\\texecType\\tdesc\\tprimaryOut\n");
+
+			for (const auto& e : timingEntries)
+			{
+				appendU64(e.completionMs); appendStr("\t");
+				appendU64(e.durationMs); appendStr("\t");
+				appendU32(e.exitCode); appendStr("\t");
+				appendStr((e.execType < sizeof_array(execLabels)) ? execLabels[e.execType] : "?");
+				appendStr("\t");
+				appendTStr(e.description); appendStr("\t");
+				appendTStr(e.primaryOut); appendStr("\n");
+			}
+
+			FileHandle fh = CreateFileW(timingsDumpFile.c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, DefaultAttributes());
+			if (fh != InvalidFileHandle)
+			{
+				WriteFile(logger, timingsDumpFile.c_str(), fh, buf.data(), u32(buf.size()));
+				CloseFile(timingsDumpFile.c_str(), fh);
+				logger.Info(TC("Wrote timings dump: %s (%u entries)"), timingsDumpFile.c_str(), u32(timingEntries.size()));
+			}
+			else
+				logger.Error(TC("Failed to create timings dump: %s"), timingsDumpFile.c_str());
+		}
 
 		u32 failed = failedProcessCount;
 		logger.Info(TC(""));

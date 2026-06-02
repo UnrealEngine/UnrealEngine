@@ -5,6 +5,8 @@
 #include "UbaLogger.h"
 #include "UbaNinjaDepsLog.h"
 #include "UbaNinjaParser.h"
+#include "UbaProcessHandle.h"
+#include "UbaProcessStartInfo.h"
 #include "UbaStringBuffer.h"
 
 namespace uba
@@ -14,7 +16,16 @@ namespace uba
 	// Absolute directory of the ninja file (trailing sep). Falls back to workingDir.
 	void ResolveNinjaDir(StringBufferBase& out, const tchar* ninjaFile, StringView workingDir);
 
-	// Carries edge maps + target set between ParseNinjaFile and EnqueueCommands.
+	// Per-process payload attached via ProcessStartInfo::userData. Pass 2
+	// heap-allocates; the caller-supplied exitedFunc owns and deletes it.
+	struct NinjaExitPayload
+	{
+		void*    ctx = nullptr;   // NinjaParseState::exitContext
+		u64      cmdHash = 0;     // pre-rsp-substitution
+		bool     restat = false;  // restat=1 or phony_output=1
+		TString  primaryOut;      // abs path of edge.outputs[0]
+	};
+
 	struct NinjaParseState
 	{
 		Vector<u32>     outputToEdge;
@@ -22,12 +33,12 @@ namespace uba
 		Vector<u32>     edgeToProcessIndex;
 		Vector<u8>      wantedOutputs;
 		u32             phonyId = 0;
-		bool            wantAll = false; // set when no targets specified
+		bool            wantAll = false;
 
-		// Per-processIdx callback payload via ProcessStartInfo::breadcrumbs.
-		// Encoding: <'R'|'N'><16-hex-cmdhash><abs-primary-output>. userData
-		// is unusable here — scheduler overwrites it with its ExitProcessInfo.
-		Vector<TString> primaryOutByProcessIdx;
+		// Pass 2 wires exitCallback into ProcessStartInfo::exitedFunc and
+		// stores exitContext in each allocated NinjaExitPayload::ctx.
+		ProcessStartInfo::ExitedCallback* exitCallback = nullptr;
+		void*                             exitContext  = nullptr;
 	};
 
 	// Phase 1: intern target IDs, register edge-parsed callback, parse the ninja file.
@@ -39,20 +50,46 @@ namespace uba
 	                    const tchar* ninjaFile, const Vector<TString>& specifiedTargets,
 	                    NinjaParseState& outState, const tchar* buildRoot = nullptr);
 
+	struct EnqueueCommandsContext
+	{
+		LoggerWithWriter& logger;
+		NinjaParser& parser;
+		Scheduler& scheduler;
+		NinjaParseState& state;
+		NinjaLogIndex& logIndex;
+
+		StringView workingDir;
+
+		bool rebuild;
+		bool cleanOnly;
+		bool noShowIncludes;
+		bool checkUpToDate;
+
+		bool verbose;
+		bool dryRun;
+		const tchar* yamlFile;
+
+		u32 cacheBucketId;
+		bool forceRemote;
+		bool toolCommands;
+
+		const tchar* ninjaFile;
+
+		bool logIndexLoaded;
+
+		u32 maxEdges = ~0u;
+		u32 skipEdges = 0;
+
+		const tchar* depsDumpFile = nullptr;
+
+		// When set, every selected edge's outputs + implicitOutputs get
+		// registered into the cross-edge written-set at parse time.
+		class NinjaDepsLog* depsLog = nullptr;
+	};
+
 	// Phase 2: BFS target selection, output cleaning, weight computation, scheduler enqueue.
-	// Call after ParseNinjaFile.
-	// `noUpToDate` skips the mtime check and enqueues every needed edge.
-	// `verbose` prints `[N/total] <command>` per edge (matches `ninja -v`).
-	// `toolCommands` mimics `ninja -t commands`: prints the EXACT post-Expand
-	// argv per edge then returns without scheduling.
-	// `logIndex` / `logIndexLoaded` owned by caller; populated via NinjaLogIndex::Load,
-	// typically on a worker joined just before this call. If unloaded, depfile-
-	// discovered scheduling deps and deps-log lookups are skipped.
-	bool EnqueueCommands(LoggerWithWriter& logger, NinjaParser& parser, Scheduler& scheduler,
-	                     NinjaParseState& state, StringView workingDir,
-	                     bool rebuild, bool cleanOnly, bool noShowIncludes, bool noUpToDate,
-	                     bool verbose, bool dryRun, const tchar* yamlFile,
-	                     u32 cacheBucketId, bool forceRemote, bool toolCommands,
-	                     const tchar* ninjaFile,
-	                     NinjaLogIndex& logIndex, bool logIndexLoaded);
+	// checkUpToDate=false: skip mtime check, enqueue every needed edge.
+	// verbose: print `[N/total] <command>` per edge (matches `ninja -v`).
+	// toolCommands: mimics `ninja -t commands` then returns without scheduling.
+	bool EnqueueCommands(const EnqueueCommandsContext& context);
 }
