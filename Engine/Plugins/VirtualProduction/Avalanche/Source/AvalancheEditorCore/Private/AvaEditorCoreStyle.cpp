@@ -5,6 +5,12 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
+FAvaEditorCoreStyle& FAvaEditorCoreStyle::Get()
+{
+	static FAvaEditorCoreStyle Instance;
+	return Instance;
+}
+
 FAvaEditorCoreStyle::FAvaEditorCoreStyle()
 	: FSlateStyleSet(TEXT("AvaEditorCore"))
 {
