@@ -94,7 +94,7 @@ void UMaterialInstanceDynamic::InitializeMID(class UMaterialInterface* ParentMat
 		 * manually after the parent edit. */
 		if (const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> ParentCachedTexturesSamplingInfo = ParentMaterial ? ParentMaterial->GetCachedTexturesSamplingInfo() : TSharedPtr<const FMaterialCachedTexturesSamplingInfo>{})
 		{
-			UE::TWriteScopeLock<FTransactionallySafeRWLock> WriteLock(CachedTexturesSamplingInfoLock);
+			UE::TWriteScopeLock<UMaterialInterface::FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 			CachedTexturesSamplingInfo = MakeShared<FMaterialCachedTexturesSamplingInfo>(*ParentCachedTexturesSamplingInfo);
 		}
 		else

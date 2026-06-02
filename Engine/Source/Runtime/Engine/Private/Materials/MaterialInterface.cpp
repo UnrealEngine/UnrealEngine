@@ -1009,7 +1009,7 @@ void UMaterialInterface::AddReferencedObjects(UObject* InThis, FReferenceCollect
 		// (CacheTexturesSamplingInfo) don't have to wait on the per-texture collector callbacks.
 		TSharedPtr<FMaterialCachedTexturesSamplingInfo> CachedSnapshot;
 		{
-			UE::TReadScopeLock<FTransactionallySafeRWLock> ReadLock(This->CachedTexturesSamplingInfoLock);
+			UE::TReadScopeLock<FCacheRWLock> ReadLock(This->CachedTexturesSamplingInfoLock);
 			CachedSnapshot = This->CachedTexturesSamplingInfo;
 		}
 		if (CachedSnapshot)
@@ -2710,11 +2710,12 @@ namespace UE::Private
 	static FAutoConsoleVariableRef CVarEnableTexturesSamplingStreamingCache(
 		TEXT("r.Streaming.EnableTexturesSamplingStreamingCache"),
 		GEnableTexturesSamplingStreamingCache,
-		TEXT("Enables caching of material texture sampling. Used by FSimpleStreamableAssetManager's primary gather path (FStaticMeshSceneProxy / Nanite::FSceneProxy GetStreamableRenderAssetInfo) and by texture streaming in a cooked build. The cache is automatically enabled when FSimpleStreamableAssetManager is enabled."),
-		ECVF_Default);
+		TEXT("Enables caching of material texture sampling. Used by FSimpleStreamableAssetManager's primary gather path (FStaticMeshSceneProxy / Nanite::FSceneProxy GetStreamableRenderAssetInfo) and by texture streaming in a cooked build. The cache is automatically enabled when FSimpleStreamableAssetManager is enabled.\n")
+		TEXT("Read-only - must be set before the first UMaterialInterface is constructed, because the per-material lock guarding the cache is only allocated when this is enabled."),
+		ECVF_ReadOnly);
 }
 
-bool UMaterialInterface::CanCacheTexturesSamplingInfo() const
+bool UMaterialInterface::IsTexturesSamplingCacheGloballyEnabled()
 {
 	/* During cooking we do not need a cache, and we cannot relay on GetMaxShaderPlatformChecked
 	 * It should be possible to cache the data during the cooking, but we have to do it for TargetPlatform */
@@ -2723,6 +2724,11 @@ bool UMaterialInterface::CanCacheTexturesSamplingInfo() const
 		return false;
 	}
 	return UE::Private::GEnableTexturesSamplingStreamingCache || FSimpleStreamableAssetManager::IsEnabled();
+}
+
+bool UMaterialInterface::CanCacheTexturesSamplingInfo() const
+{
+	return IsTexturesSamplingCacheGloballyEnabled();
 }
 
 TSharedPtr<FMaterialCachedTexturesSamplingInfo> UMaterialInterface::ComputeCachedTexturesSamplingInfo() const
@@ -2794,7 +2800,7 @@ void UMaterialInterface::CacheTexturesSamplingInfo()
 	// Compute outside the lock; holding the write lock across GetUsedTextures would stall every reader.
 	TSharedPtr<FMaterialCachedTexturesSamplingInfo> NewCache = ComputeCachedTexturesSamplingInfo();
 
-	UE::TWriteScopeLock<FTransactionallySafeRWLock> WriteLock(CachedTexturesSamplingInfoLock);
+	UE::TWriteScopeLock<FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 	CachedTexturesSamplingInfo = MoveTemp(NewCache);
 }
 
@@ -2809,7 +2815,7 @@ TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCac
 
 	// Fast path: cache already populated. Copy the shared pointer out under the read lock and return.
 	{
-		UE::TReadScopeLock<FTransactionallySafeRWLock> ReadLock(CachedTexturesSamplingInfoLock);
+		UE::TReadScopeLock<FCacheRWLock> ReadLock(CachedTexturesSamplingInfoLock);
 		if (CachedTexturesSamplingInfo)
 		{
 			return CachedTexturesSamplingInfo;
@@ -2829,7 +2835,7 @@ TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCac
 
 	// Double-check-locked publish. A parallel-GT caller may have populated while we computed; in that
 	// case keep the existing cache and discard the one we just built.
-	UE::TWriteScopeLock<FTransactionallySafeRWLock> WriteLock(CachedTexturesSamplingInfoLock);
+	UE::TWriteScopeLock<FCacheRWLock> WriteLock(CachedTexturesSamplingInfoLock);
 	if (!CachedTexturesSamplingInfo)
 	{
 		CachedTexturesSamplingInfo = MoveTemp(NewCache);

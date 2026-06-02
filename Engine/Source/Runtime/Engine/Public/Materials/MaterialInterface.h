@@ -432,6 +432,12 @@ protected:
 	ENGINE_API void CacheTexturesSamplingInfo();
 	ENGINE_API virtual bool CanCacheTexturesSamplingInfo() const;
 
+	/** Global gate for the texture-sampling cache, independent of any single material instance. Returns
+	 *  false while running the cook commandlet, otherwise true iff the cache is enabled by CVar or by
+	 *  FSimpleStreamableAssetManager. Both driving CVars are read-only, so this value is fixed for the
+	 *  lifetime of the process once engine init has run. CanCacheTexturesSamplingInfo() defers to this. */
+	ENGINE_API static bool IsTexturesSamplingCacheGloballyEnabled();
+
 	/** Build a fresh cache from GetUsedTextures + CalculateTexturesSamplingInfo. Stateless; holds no
 	 *  locks. Callable on GT/parallel-GT only; must not run on a generic worker. Shared between the
 	 *  proactive CacheTexturesSamplingInfo path and the lazy path inside GetCachedTexturesSamplingInfo. */
@@ -442,9 +448,58 @@ protected:
 	 *  to let the const read path populate it. Writes are serialized through CachedTexturesSamplingInfoLock. */
 	mutable TSharedPtr<FMaterialCachedTexturesSamplingInfo> CachedTexturesSamplingInfo = nullptr;
 
+	/** RW lock whose underlying platform primitive is only created when the texture-sampling cache is globally enabled. */
+	class FCacheRWLock
+	{
+	public:
+		explicit FCacheRWLock(bool bEnabled)
+		{
+			if (bEnabled)
+			{
+				Lock.Emplace();
+			}
+		}
+
+		void ReadLock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->ReadLock();
+			}
+		}
+
+		void ReadUnlock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->ReadUnlock();
+			}
+		}
+
+		void WriteLock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->WriteLock();
+			}
+		}
+
+		void WriteUnlock()
+		{
+			if (Lock.IsSet())
+			{
+				Lock->WriteUnlock();
+			}
+		}
+
+	private:
+		TOptional<FTransactionallySafeRWLock> Lock;
+	};
+
 	/** Guards CachedTexturesSamplingInfo publication so game-thread writers cannot tear against
-	 *  worker/render-thread readers that copy the shared pointer through GetCachedTexturesSamplingInfo. */
-	mutable FTransactionallySafeRWLock CachedTexturesSamplingInfoLock;
+	 *  worker/render-thread readers that copy the shared pointer through GetCachedTexturesSamplingInfo.
+	 *  Only relevant when the cache is globally enabled; see FCacheRWLock. */
+	mutable FCacheRWLock CachedTexturesSamplingInfoLock{ IsTexturesSamplingCacheGloballyEnabled() };
 
 #if !WITH_EDITOR
 	/**
