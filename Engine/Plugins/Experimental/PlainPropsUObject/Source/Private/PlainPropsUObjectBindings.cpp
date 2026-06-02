@@ -455,7 +455,6 @@ FGlobals::FGlobals()
 , Properties(Scopes, Names)
 , Typenames(Names)
 , Members(Names)
-, Numerals(Names)
 , VerseTypenames(Scopes, Names)
 , Debug(Names)
 {}
@@ -4230,12 +4229,12 @@ static const FStringBindings GStrings; // static init dependency after GUE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FStaticArrayBinding : IItemRangeBinding
+struct FLargeStaticArrayBinding : IItemRangeBinding
 {
 	uint32 Num;
 	uint32 Stride;
 
-	FStaticArrayBinding(uint32 InNum, uint32 InStride)
+	FLargeStaticArrayBinding(uint32 InNum, uint32 InStride)
 	: IItemRangeBinding(GUE.Typenames.StaticArray)
 	, Num(InNum)
 	, Stride(InStride)
@@ -4530,9 +4529,32 @@ private:
 		return FMemberBinding(Property->GetOffset_ForInternal());
 	}
 
-	FType MakeStaticArrayTypename(FName PropertyName)
+	FType MakeInnermostParameter(FMemberBindType Type, FOptionalInnerId Id)
 	{
-		return { GetOwnerScope(), GUE.Names.MakeTypename(PropertyName) };
+		if (!Id)
+		{
+			return GUE.Names.MakeLeafParameter(ToLeafType(Type.AsLeaf()));
+		}
+		return Type.IsStruct() ? GUE.Names.Resolve(Id.Get().AsStruct()) : GUE.Names.Resolve(Id.Get().AsEnum());
+	}
+
+	FType MakeRangeParameter(FType T, ESizeType MaxSize)
+	{
+		FType R = GUE.Names.MakeRangeParameter(MaxSize);
+		return GUE.Names.MakeAnonymousParametricType({T, R});
+	}
+
+	// e.g. float[3] -> static_array<f32, 3>
+	FType MakeStaticArrayTypename(const FMemberBinding& Element, uint64 Extent)
+	{
+		check(Element.RangeBindings.Num() <= 1); 
+
+		FType StaticArray = { NoId, FTypenameId(GUE.Typenames.StaticArray) };
+		FType T = MakeInnermostParameter(Element.InnermostType, Element.InnermostId);
+		T = Element.RangeBindings.IsEmpty() ? T : MakeRangeParameter(T, Element.RangeBindings[0].GetSizeType());
+		FType N = { NoId, FTypenameId(GUE.Names.IndexTypenameDecimal(Extent)) };
+
+		return GUE.Names.MakeParametricType(StaticArray, {T, N});
 	}
 
 	FMemberBinding BindProperty(FProperty* Property)
@@ -4548,7 +4570,19 @@ private:
 		uint32 ElementSize = static_cast<uint32>(Property->GetElementSize());
 		uint32 ArrayDim = TotalSize / ElementSize;
 		check(ArrayDim * ElementSize == TotalSize);
-		if (Occupancy == EMemberPresence::RequireAll || ArrayDim > FStructDeclaration::MaxMembers)
+		check(ArrayDim > 1);
+
+		// Create struct wrapper to enable delta-serialization
+		FType StaticArrayType = MakeStaticArrayTypename(Out, ArrayDim);
+		FDualStructId StaticArrayId{GUE.Names.IndexStruct(StaticArrayType)};
+		FMemberBinding Element = Out;
+		Element.Offset = 0;
+		Out.InnermostType = DefaultStructBindType;
+		Out.InnermostId = FInnerId(StaticArrayId);
+		Out.RangeBindings = {};
+		
+		TArray<FMemberBinding, TInlineAllocator<64>> Elements;
+		if (ArrayDim > FStructDeclaration::MaxMembers)
 		{
 			// Create range binding that isn't delta-serializable
 			//
@@ -4559,37 +4593,29 @@ private:
 			// and implement delta serialization manually
 
 			// Todo: Ownership / memory leak
-			const FStaticArrayBinding& ItemBinding = *new FStaticArrayBinding(ArrayDim, ElementSize);
-			ESizeType SizeType = ArrayDim < 256 ? ESizeType::U8 : ((ArrayDim < 65536) ? ESizeType::U16 : ESizeType::U32);
-			Out.RangeBindings =	GScratchRanges.Clone(FRangeBinding(ItemBinding, SizeType), Out.RangeBindings);
+			const FLargeStaticArrayBinding& ItemBinding = *new FLargeStaticArrayBinding(ArrayDim, ElementSize);
+			Element.RangeBindings =	GScratchRanges.Clone(FRangeBinding(ItemBinding, ESizeType::U32), Out.RangeBindings);
+			
+			Elements.Add(Element);
 		}
 		else
-		{
-			// Create struct binding to allow delta serialization
-			FType StaticArrayType = MakeStaticArrayTypename(Property->GetFName());
-			FDualStructId StaticArrayId{GUE.Names.IndexStruct(StaticArrayType)};
-
-			TArray<FMemberBinding, TInlineAllocator<64>> ElemBindings;			
-			ElemBindings.Init(Out, ArrayDim);
+		{		
+			Elements.Init(Element, ArrayDim);
 			uint64 Offset = 0;
-			for (FMemberBinding& Element : ElemBindings)
+			for (FMemberBinding& Elem : Elements)
 			{
-				Element.Offset = Offset;
+				Elem.Offset = Offset;
 				Offset += ElementSize;
 			}
-			
-			TConstArrayView<FMemberId> Numerals = GUE.Numerals.MakeRange(IntCastChecked<uint16>(ArrayDim));
-			TArray<FMemberSpec, TInlineAllocator<64>> ElemSpecs;
-			ElemSpecs.Init(ToSpec(Out), ArrayDim);
-			FStructSpec Spec = {StaticArrayId, NoId, 0, EMemberPresence::AllowSparse, Numerals, { ElemSpecs }};
-
-			// Todo: Ownership
-			GUE.Schemas.BindStruct(StaticArrayId, ElemBindings, Spec);
-			
-			Out.InnermostType = DefaultStructBindType;
-			Out.InnermostId = FInnerId(StaticArrayId);
-			Out.RangeBindings = {};
 		}
+
+		// Specify and bind struct
+		TArray<FMemberSpec, TInlineAllocator<64>> ElemSpecs;
+		ElemSpecs.Init(ToSpec(Element), Elements.Num());
+		TConstArrayView<FMemberId> Numerals = GUE.Names.IndexMemberNumerals(IntCastChecked<uint16>(Elements.Num()));
+		FStructSpec Spec = {StaticArrayId, NoId, 0, EMemberPresence::AllowSparse, Numerals, { ElemSpecs }};
+		// Todo: Ownership
+		GUE.Schemas.BindStruct(StaticArrayId, Elements, Spec);
 	
 		return Out;	
 	}

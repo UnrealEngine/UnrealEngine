@@ -257,7 +257,6 @@ struct FGlobals
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
 	FDynamicIds					DynamicIds;
-	FNumeralGenerator			Numerals;
 	FVerseTypenameIds			VerseTypenames;
 	//Upgrade::FHistory			Upgrades;
 	FDebugIds					Debug;
@@ -268,15 +267,17 @@ struct FRuntimeIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)						{ return GUE.Names.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)					{ return GUE.Names.NameMember(FName(Name)); }
+	static FMemberId			IndexNumeral(uint16 Numeral)						{ return GUE.Names.IndexMemberNumeral(Numeral); }
+	static FNumeralSequence		IndexNumerals(uint32 N)								{ return GUE.Names.IndexMemberNumerals(N); }
 	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)					{ return GUE.Names.NameType(FName(Name)); }
+	static FConcreteTypenameId	IndexDecimal(uint64 Parameter)						{ return GUE.Names.IndexTypenameDecimal(Parameter); }
 	static FFlatScopeId			IndexScope(FAnsiStringView Name)					{ return GUE.Names.NameScope(FName(Name)); }
 	static FEnumId				IndexEnum(FScopeId Scope, FAnsiStringView Name)		{ return GUE.Names.IndexEnum({Scope, GUE.Names.MakeTypename(Name)}); }
 	static FStructId			IndexStruct(FScopeId Scope, FAnsiStringView Name)	{ return GUE.Names.IndexStruct({Scope, GUE.Names.MakeTypename(Name)}); }
 	static FEnumId				IndexEnum(FType Type)								{ return GUE.Names.IndexEnum(Type); }
 	static FStructId			IndexStruct(FType Type)								{ return GUE.Names.IndexStruct(Type); }
 
-
-	static FIdIndexerBase&		GetIndexer()							{ return GUE.Names; }
+	static FIdIndexerBase&		GetIndexer()										{ return GUE.Names; }
 };
 
 struct FDefaultRuntime
