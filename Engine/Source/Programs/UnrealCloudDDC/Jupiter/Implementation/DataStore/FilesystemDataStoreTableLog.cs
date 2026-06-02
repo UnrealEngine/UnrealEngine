@@ -369,7 +369,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 						continue;
 					}
 
-					_logger.LogInformation("Garbage collected local segment {Path} {CreationTimeUtc}", localFile.Name, localFile.LastWriteTimeUtc);
+					_logger.LogInformation("Garbage collected local segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, localFile.Name, localFile.LastWriteTimeUtc);
 					localFile.Delete();
 					Interlocked.Increment(ref countOfDeletedSegments);
 				}
@@ -386,7 +386,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 					continue;
 				}
 
-				_logger.LogInformation("Garbage collected object store segment {Path} {CreationTimeUtc}", file.Path, file.LastModifiedUtc);
+				_logger.LogInformation("Garbage collected object store segment {Type} {Keyspace} {Prefix} {Path} {CreationTimeUtc}", Type, Keyspace, Prefix, file.Path, file.LastModifiedUtc);
 				await _objectStore.DeleteFilesAsync(_keyspaceId, _remotePathBase + file.Path, cancellationToken);
 				Interlocked.Increment(ref countOfDeletedSegments);
 			}
