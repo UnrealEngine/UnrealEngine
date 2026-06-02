@@ -83,7 +83,8 @@ protected:
 	TSet<FType>							Structs;
 	FConcreteTypenameId					Leaves[8][4];
 	FConcreteTypenameId					Ranges[9];
-
+	
+	PLAINPROPS_API FNameId				IndexDecimal(uint64 Parameter);
 	PLAINPROPS_API void					InitParameterNames();
 	FConcreteTypenameId					InitParameterName(FAnsiStringView Name)				{ return {IndexLiteral(Name)}; }
 
@@ -92,6 +93,8 @@ private:
 	virtual FNameId						IndexLiteral(FAnsiStringView Name) = 0;
 };
 
+using FNumeralSequence = TConstArrayView<FMemberId>;
+
 // Also allows indexing new names from string literals
 class FLiteralIndexerBase : public FIdIndexerBase
 {
@@ -99,8 +102,20 @@ public:
 	// Override to split scope into parts, default implementation assumes a single flat scope
 	virtual FScopeId					IndexScopeLiteral(FAnsiStringView Scope)			{ return Scope.Len() ? FScopeId(FFlatScopeId{IndexLiteral(Scope)}) : NoId; }
 	FConcreteTypenameId					IndexTypenameLiteral(FAnsiStringView Type)			{ return {IndexLiteral(Type)}; }
-	FMemberId							IndexMemberLiteral(FAnsiStringView Member)			{ return {IndexLiteral(Member)}; }
+	FConcreteTypenameId					IndexTypenameDecimal(uint64 Constant)				{ return {FIdIndexerBase::IndexDecimal(Constant)}; }
 	FNameId								IndexEnumeratorLiteral(FAnsiStringView Flag)		{ return IndexLiteral(Flag); }
+	FMemberId							IndexMemberLiteral(FAnsiStringView Member)			{ return {IndexLiteral(Member)}; }
+	FMemberId							IndexMemberNumeral(uint16 Numeral)					{ return int32(Numeral) < Numerals.Num() ? Numerals[Numeral] : IndexMemberNumerals(Numeral + 1).Last(); }
+	
+	// Index numerals 0 to N-1
+	// @pre N <= 65536
+	// @return *ONLY* valid til next IndexMemberNumeral[s] call
+	PLAINPROPS_API FNumeralSequence		IndexMemberNumerals(uint32 N);
+
+private:
+	// Temporary implementation for numeral structs with members named 0, 1, 2, ..
+	// FMemberId or FNameId might become either a name string or int32/uint16 number
+	TArray<FMemberId>					Numerals; // 0, 1, 2, ..
 };
 
 template<class NameType>
@@ -136,6 +151,5 @@ protected:
 	virtual void	AppendString(FUtf8Builder& Out, FNameId Id) const override final	{ PlainProps::AppendString(Out, ResolveName(Id));}
 	virtual FNameId	IndexLiteral(FAnsiStringView Name) override final					{ return MakeName(NameT(Name)); }
 };
-
 
 } // namespace PlainProps
