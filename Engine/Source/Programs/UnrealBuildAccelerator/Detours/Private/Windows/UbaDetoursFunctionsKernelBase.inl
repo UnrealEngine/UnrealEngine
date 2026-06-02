@@ -319,28 +319,29 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 
 	SCOPED_READ_LOCK(dirTable.m_lookupLock, lookLock);
 	auto findIt = dirTable.m_lookup.find(dirPathKey);
-	UBA_ASSERT(findIt != dirTable.m_lookup.end());
-	auto& dir = findIt->second;
+	bool foundDir = findIt != dirTable.m_lookup.end();
 	lookLock.Leave();
-
-	SCOPED_WRITE_LOCK(dir.lock, dirLock);
-	if (!dirTable.IsDirectoryUpToDate(dir))
+	if (foundDir)
 	{
-		StringBuffer<> dirPathLower(dirPath);
-		dirPathLower.MakeLower();
-		DirHash hash(dirPathLower);
-		dirTable.PopulateDirectoryNoLock(hash.open, dir);
-	}
-	for (auto& f : dir.files)
-	{
-		if (dirTable.GetAttributes(f.second) == 0)
-			continue;
+		auto& dir = findIt->second;
+		SCOPED_WRITE_LOCK(dir.lock, dirLock);
+		if (!dirTable.IsDirectoryUpToDate(dir))
+		{
+			StringBuffer<> dirPathLower(dirPath);
+			dirPathLower.MakeLower();
+			DirHash hash(dirPathLower);
+			dirTable.PopulateDirectoryNoLock(hash.open, dir);
+		}
+		for (auto& f : dir.files)
+		{
+			if (dirTable.GetAttributes(f.second) == 0)
+				continue;
 
-		SetLastError(ERROR_DIR_NOT_EMPTY);
-		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIR_NOT_EMPTY)", dirPath.data, ToString(false));
-		return false;
+			SetLastError(ERROR_DIR_NOT_EMPTY);
+			DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIR_NOT_EMPTY)", dirPath.data, ToString(false));
+			return false;
+		}
 	}
-	dirLock.Leave();
 
 	RPC_MESSAGE(RemoveDirectory, deleteFile)
 	writer.WriteStringKey(dirPathKey);

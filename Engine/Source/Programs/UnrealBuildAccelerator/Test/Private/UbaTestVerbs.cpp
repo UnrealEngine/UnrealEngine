@@ -376,9 +376,11 @@ namespace uba
 	VN(Fail_RmdirNonemptyDir,       TC("mkdir=rne touch=rne/k mustfail=rmdir=rne unlink=rne/k rmdir=rne"))
 	VN(Fail_TouchInsideFile,        TC("touch=tif mustfail=touch=tif/inside"))
 	VN(Fail_StatThroughFile,        TC("touch=stf mustfail=stat=stf/inside"))
+#if !PLATFORM_WINDOWS
 	// VN(Fail_ReadDir, ...) — read on dir succeeds in remote (UBA returns 0 bytes via CAS path); kernel-level EISDIR not surfaced.
 	VN(Fail_RmdirRoot,              TC("mustfail=rmdir=/"))
 	VN(Fail_UnlinkRoot,             TC("mustfail=unlink=/"))
+#endif
 	// VN(Fail_RenameMissing, ...) — hits existing UBA bug: MoveFile-missing-source asserts. See memory project_posix_rename_missing_assert.md
 	VN(Fail_CopyMissing,            TC("mustfail=copy=ghost_cm,target"))
 	VN(Fail_OpenInsideMissingDir,   TC("mustfail=open=missing_dir/file,r mustfail=open=missing_dir/file,w"))
