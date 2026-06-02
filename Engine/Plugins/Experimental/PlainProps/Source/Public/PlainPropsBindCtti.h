@@ -51,6 +51,21 @@ struct FRequireAll
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+template <typename T, uint32 N, uint32 Alignment>
+struct TStaticArrayTraitImpl<TStaticArray<T, N, Alignment>>
+{
+    using ElementType = T;
+    static constexpr std::size_t Extent = N;
+};
+
+template <typename T, std::size_t N>
+struct TStaticArrayTraitImpl<std::array<T, N>> {
+    using ElementType = T;
+    static constexpr std::size_t Extent = N;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 template<class Ids, class Typename>
 FScopeId GetOuterScope()
 {
@@ -188,6 +203,12 @@ template<class Ids, ETypename, Enumeration Enum>
 FType IndexParameterName()
 {
 	return IndexEnumName<Ids, Enum>();
+}
+
+template<class Ids, ETypename, DecimalTypename Constant>
+FType IndexParameterName()
+{
+	return { NoId, FTypenameId(Ids::IndexDecimal(Constant::Value)) };
 }
 
 template<class Ids, ETypename Kind, typename T>
@@ -380,7 +401,14 @@ struct TScopedStructBinding<T, Runtime, void> : FBothStructId
 	TScopedStructBinding(FBothStructId Both = IndexStructBothId<Ids, Typename>() )
 	: FBothStructId(Both)
 	{
-		BindNativeStruct<CttiOf<T>, Runtime>(/* out */ Runtime::GetSchemas(), Both, TOccupancyOf<T>::Value);
+		if constexpr (StaticArray<T>)
+		{
+			BindNativeArray<T, Runtime>(/* out */ Runtime::GetSchemas(), Both);
+		}
+		else
+		{
+			BindNativeStruct<CttiOf<T>, Runtime>(/* out */ Runtime::GetSchemas(), Both, TOccupancyOf<T>::Value);
+		}
 	}
 
 	~TScopedStructBinding()
@@ -518,6 +546,19 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 	return Out;
 }
 
+template<StaticArray Array, class Runtime>
+FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
+{
+	static TScopedStructBinding<Array, Runtime, void> ArrayBinding;
+
+	OutSpec = FMemberSpec(ArrayBinding.DeclId);
+
+	FMemberBinding Out(Offset);
+	Out.InnermostType = DefaultStructBindType;
+	Out.InnermostId = FInnerId(ArrayBinding.BindId);
+	return Out;
+}
+
 template<typename Type, class Runtime>
 FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 {
@@ -621,6 +662,36 @@ void BindNativeStruct(FSchemaBindings& Out, FBothStructId Both, EMemberPresence 
 		const FStructSpec Spec = { Both.DeclId, SuperId, /* no CTTI version yet */ 0, Occupancy, {}, {} };
 		Out.BindStruct(Both.BindId, {}, Spec);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+template<StaticArray Array, class Runtime>
+void BindNativeArray(FSchemaBindings& Out, FBothStructId Both)
+{
+	using T = typename TStaticArrayTrait<Array>::ElementType;
+	static constexpr uint64 N = TStaticArrayTrait<Array>::Extent;
+	static_assert(N);
+	static_assert(N <= 0xFFFF, "Binding large static array as single range member not implemented yet");
+
+	// Make N identical specs and bindings
+	using Alloc = std::conditional_t<(N>256), FDefaultAllocator, TFixedAllocator<N>>;
+	TArray<FMemberSpec, Alloc> MemberSpecs;	
+	TArray<FMemberBinding, Alloc> MemberBindings;
+	FMemberSpec ElementSpec;
+	FMemberBinding ElementBinding = BindMember<T, Runtime>(/* offset */ 0, ElementSpec);
+	MemberSpecs.Init(ElementSpec, N);
+	MemberBindings.Init(ElementBinding, N);
+	
+	// Space out bindings
+	for (int32 I = 1; I < N; ++I)
+	{
+		MemberBindings[I].Offset = I * sizeof(T);
+	}
+	
+	// IndexNumerals after BindMember since the returned range isn't stable
+	const FStructSpec Spec = { Both.DeclId, NoId, 0, EMemberPresence::AllowSparse, Runtime::Ids::IndexNumerals(N), MemberSpecs };
+	Out.BindStruct(Both.BindId, MemberBindings, Spec);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
