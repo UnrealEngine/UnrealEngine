@@ -41,5 +41,8 @@ public class ASDToolTarget : TargetRules
 		GlobalDefinitions.Add("SQLITE_OS_WIN=1");
 
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
+		
+		GlobalDefinitions.Add("ALLOW_LOG_FILE=0");
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 	}
 }
