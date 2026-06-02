@@ -63,7 +63,7 @@ static FLinearColor GenerateColorFromName(FName Name)
 }
 
 // Helper for lambdas
-const FAnimNextSequenceTraceInfo* ExtractSequenceTraceInfo(TSharedRef<IPropertyHandle> StructPropertyHandle)
+static const FAnimNextSequenceTraceInfo* ExtractSequenceTraceInfo(TSharedRef<IPropertyHandle> StructPropertyHandle)
 {
 	void* StructData = nullptr;
 	FPropertyAccess::Result Result = StructPropertyHandle->GetValueData(StructData);
