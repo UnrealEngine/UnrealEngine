@@ -1421,7 +1421,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						// Add an accessor for the probably-private static memeber function ptr in the static struct which can be declared as a friend
 						builder.Append($"\tUE_CONSTEVAL static FNativeFuncPtr GetCustomThunk_{function.SourceName}()\r\n")
 							.Append("\t{\r\n")
-							.Append($"\t\treturn &{(function.Outer as UhtClass)!.SelfOrNativeInterface.SourceName}::exec{function.SourceName};\r\n")
+							.Append($"\t\treturn &{(function.Outer as UhtClass)!.SelfOrNativeInterface.FullyQualifiedSourceName}::exec{function.SourceName};\r\n")
 							.Append("\t}\r\n");
 					}
 				}
