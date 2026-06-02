@@ -18,6 +18,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogDataflowFactory, Warning, All);
 
 namespace UE::Dataflow
 {
+	namespace CVars
+	{
+		bool bFilterDeprecatedNodes = true;
+		FAutoConsoleVariableRef CVarDataflowFilterDeprecatedNodes(
+			TEXT("p.Dataflow.FilterDeprecatedNodes"),
+			bFilterDeprecatedNodes,
+			TEXT("When on, deprecated nodes will be filtered out from the available Dataflow nodes list [def:true]"));
+	}
+
 	FNodeFactory* FNodeFactory::Instance = nullptr;
 
 	FNodeFactory::FNodeFactory()
@@ -406,7 +415,8 @@ namespace UE::Dataflow
 			for (const FName& VersionedTypeName : Elem.Value)
 			{
 				const FFactoryParameters& FactoryParameters = GetParameters(VersionedTypeName);
-				if (!FactoryParameters.IsDeprecated())
+				const bool bFilterNode = CVars::bFilterDeprecatedNodes && FactoryParameters.IsDeprecated();
+				if (!bFilterNode)
 				{
 					ParametersArray.Add(FactoryParameters);
 				}
