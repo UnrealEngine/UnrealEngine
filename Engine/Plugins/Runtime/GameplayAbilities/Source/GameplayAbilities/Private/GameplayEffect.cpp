@@ -127,12 +127,6 @@ namespace UE::GameplayEffect
 		TEXT("Default: True.  When enabled we will prevent all the Pending Gameplay Effects Head from pointing to itself through Next pointers during teardown to prevent any double call to delete."),
 		ECVF_Default);
 
-	TAutoConsoleVariable<bool> CVarFixVerboseLogDeletionOfPendingGameplayEffectsHead(
-		TEXT("AbilitySystem.Fix.VerboseLogDeletionOfPendingGameplayEffectsHead"),
-		true,
-		TEXT("Default: True.  When enabled we will verbose log each gameplay effect deletion."),
-		ECVF_Default);
-
 #if WITH_EDITOR
 	namespace EditorOnly
 	{
@@ -2975,60 +2969,6 @@ FActiveGameplayEffectsContainer::FActiveGameplayEffectsContainer()
 	SetDeltaSerializationEnabled(true);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FActiveGameplayEffectsContainer::~FActiveGameplayEffectsContainer()
-{
-	using namespace UE::GameplayEffect;
-
-	if (CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown.GetValueOnAnyThread())
-	{
-		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
-		{
-			while (PendingGameplayEffectHead)
-			{
-				DeletePendingActiveGameplayEffect();
-			}
-		}
-		else
-		{
-			DeletePendingActiveGameplayEffect();
-		}
-	}
-	else
-	{
-		if (!ensureAlwaysMsgf(!PendingGameplayEffectHead || PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
-		{
-			ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
-
-			if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
-			{
-				// setting next to null so that we don't call delete on the same memory twice in the code below
-				PendingGameplayEffectHead->PendingNext = nullptr;
-			}
-		}
-
-		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
-		{
-			while (PendingGameplayEffectHead)
-			{
-				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-				delete PendingGameplayEffectHead;
-				PendingGameplayEffectHead = Next;
-			}
-		}
-		else
-		{
-			if (PendingGameplayEffectHead)
-			{
-				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
-				delete PendingGameplayEffectHead;
-				PendingGameplayEffectHead = Next;
-			}
-		}
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
 {
 	using namespace UE::GameplayEffect;
@@ -3048,11 +2988,6 @@ void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
 			// setting next to null so that we don't call delete on the same memory twice in the code below
 			PendingGameplayEffectHead->PendingNext = nullptr;
 		}
-	}
-
-	if (CVarFixVerboseLogDeletionOfPendingGameplayEffectsHead.GetValueOnAnyThread())
-	{
-		UE_LOG(LogGameplayEffects, Log, TEXT("Deleting pending gameplay effect: %s. Pending next effect: %s. Owner: %s."), *PendingGameplayEffectHead->GetDebugString(), PendingGameplayEffectHead->PendingNext ? *PendingGameplayEffectHead->PendingNext->GetDebugString() : TEXT("Next is null"), Owner ? *Owner->GetFullName() : TEXT("Owner is null"));
 	}
 
 	FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
@@ -5313,6 +5248,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FActiveGameplayEffectsContainer::Uninitialize()
 {
+	using namespace UE::GameplayEffect;
+
 	UWorld* World = IsValid(Owner) ? Owner->GetWorld() : nullptr;
 	for (FActiveGameplayEffect& CurEffect : this)
 	{
@@ -5332,6 +5269,59 @@ void FActiveGameplayEffectsContainer::Uninitialize()
 		}
 	}
 	ensure(CustomMagnitudeClassDependencies.Num() == 0);
+
+	// Free any pending gameplay effects still in the queue. This is a safety net: DecrementLock drains the pending
+	// list at the end of every scope lock, so it is normally empty here. Done in Uninitialize rather than the
+	// destructor because UActorComponent::BeginDestroy guarantees this runs while the Owner is still resident, whereas
+	// the destructor runs during the GC purge phase where the Owner's memory may already be freed.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (CVarFixAllPendingGameplayEffectsHeadNextsAtTeardown.GetValueOnAnyThread())
+	{
+		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
+		{
+			while (PendingGameplayEffectHead)
+			{
+				DeletePendingActiveGameplayEffect();
+			}
+		}
+		else
+		{
+			DeletePendingActiveGameplayEffect();
+		}
+	}
+	else
+	{
+		if (!ensureAlwaysMsgf(!PendingGameplayEffectHead || PendingGameplayEffectHead != PendingGameplayEffectHead->PendingNext, TEXT("Pending Gameplay Effect Head is pointing to the same location as Pending Next this shouldn't happen'")))
+		{
+			ensure(HasActiveGameplayEffectFix(EActiveGameplayEffectFix::OmitPendingNextOnCopy));
+
+			if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
+			{
+				// setting next to null so that we don't call delete on the same memory twice in the code below
+				PendingGameplayEffectHead->PendingNext = nullptr;
+			}
+		}
+
+		if (HasActiveGameplayEffectFix(EActiveGameplayEffectFix::CleanupAllPendingActiveGEs))
+		{
+			while (PendingGameplayEffectHead)
+			{
+				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+				delete PendingGameplayEffectHead;
+				PendingGameplayEffectHead = Next;
+			}
+		}
+		else
+		{
+			if (PendingGameplayEffectHead)
+			{
+				FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
+				delete PendingGameplayEffectHead;
+				PendingGameplayEffectHead = Next;
+			}
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FActiveGameplayEffectsContainer::IsServerWorldTimeAvailable() const

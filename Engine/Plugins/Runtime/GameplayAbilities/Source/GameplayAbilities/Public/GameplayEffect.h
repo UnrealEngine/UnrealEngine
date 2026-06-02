@@ -1665,7 +1665,6 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 	typedef FActiveGameplayEffectIterator<FActiveGameplayEffect, FActiveGameplayEffectsContainer> Iterator;
 
 	UE_API FActiveGameplayEffectsContainer();
-	UE_API ~FActiveGameplayEffectsContainer();
 
 	UAbilitySystemComponent* Owner;
 	bool OwnerIsNetAuthority;
