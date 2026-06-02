@@ -469,6 +469,7 @@ namespace AutomationTool
 			this.Stage = InParams.Stage;
 			this.SkipStage = InParams.SkipStage;
 			this.RunChunkAssigner = InParams.RunChunkAssigner;
+			this.ChunkAssigner = InParams.ChunkAssigner;
 			this.AdditionalCommandlets = InParams.AdditionalCommandlets;
 			this.PreStaged = InParams.PreStaged;
             this.StageDirectoryParam = InParams.StageDirectoryParam;
@@ -696,6 +697,7 @@ namespace AutomationTool
             bool? PrePak = null,
             bool? SkipStage = null,
 			bool? RunChunkAssigner = null,
+			string ChunkAssigner = null,
 			List<KeyValuePair<string, string>> AdditionalCommandlets = null,
 			bool? Stage = null,
 			bool? PreStaged = null,
@@ -998,6 +1000,12 @@ namespace AutomationTool
 				this.Stage = true;
 			}
 			this.RunChunkAssigner = GetParamValueIfNotSpecified(Command, RunChunkAssigner, this.RunChunkAssigner, "RunChunkAssigner");
+			this.ChunkAssigner = ParseParamValueIfNotSpecified(Command, ChunkAssigner, "ChunkAssigner", String.Empty);
+			if (!string.IsNullOrEmpty(this.ChunkAssigner))
+			{
+				this.RunChunkAssigner = true;
+			}
+
 			if (AdditionalCommandlets != null)
 			{
 				this.AdditionalCommandlets = AdditionalCommandlets;
@@ -1732,6 +1740,12 @@ namespace AutomationTool
 		/// </summary>
 		[Help("RunChunkAssigner", "Run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog")]
 		public bool RunChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Staging: name of a custom chunk assigner.
+		/// </summary>
+		[Help("ChunkAssigner", "Name of a custom chunk assigner")]
+		public string ChunkAssigner { private set; get; }
 
 		/// <summary>
 		/// Staging: additional editor commandlets to run in RunPreStagingCommandlets after the chunk assigner.
