@@ -174,14 +174,14 @@ FDelegateHandle FDownlinkBandwidthManager::BindToCVarSubscription(TFunction<void
 
 void FDownlinkBandwidthManager::Initialize()
 {
-	// Get Rollout Data
-	if (UClass* ConfigClass = UDownlinkBandwidthManagerConfig::StaticClass())
-	{
-		if (UDownlinkBandwidthManagerConfig* Config = ConfigClass->GetDefaultObject<UDownlinkBandwidthManagerConfig>())
-		{
-			Config->SetConsoleVariablesFromConfigurables();
-		}
-	}
+	// Get Rollout Data - TODO: Fix initialization order, as this currently occurs before ExecCmds are processed and stomps the cvars. Consider making this class a GameInstanceSubsystem instead, as Module::PreInit is too early.
+	//if (UClass* ConfigClass = UDownlinkBandwidthManagerConfig::StaticClass())
+	//{
+	//	if (UDownlinkBandwidthManagerConfig* Config = ConfigClass->GetDefaultObject<UDownlinkBandwidthManagerConfig>())
+	//	{
+	//		Config->SetConsoleVariablesFromConfigurables();
+	//	}
+	//}
 
 	std::random_device Device;
 	std::mt19937 Generator(Device());
