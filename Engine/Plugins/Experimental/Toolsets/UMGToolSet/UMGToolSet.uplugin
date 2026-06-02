@@ -12,7 +12,7 @@
 	"SupportURL": "",
 	"EditorOnly": true,
 	"EnabledByDefault": false,
-	"CanContainContent": false,
+	"CanContainContent": true,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
