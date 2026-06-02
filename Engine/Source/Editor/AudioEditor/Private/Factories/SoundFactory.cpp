@@ -409,6 +409,15 @@ UObject* USoundFactory::CreateObject
 				const uint32 ConvertedNumSamples = WaveInfo.GetNumSamples();
 				ensure(ConvertedNumSamples == OrigNumSamples);
 			}
+			else
+			{
+				// Conversion failed (e.g. unsupported/compressed format like GSM 6.10). Do not fall through
+				// with the original WaveInfo, whose fmt fields (BitsPerSample, BlockAlign, ...) may be zero
+				// or otherwise invalid
+				Warn->Logf(ELogVerbosity::Error, TEXT("Failed to convert WAV source '%s' to a supported 16-bit format."), *Name.ToString());
+				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+				return nullptr;
+			}
 
 			// Copy over the data
 			Buffer = ConvertedRawWaveData.GetData();
@@ -422,8 +431,13 @@ UObject* USoundFactory::CreateObject
 #endif
 		}
 
-		// Make sure we have 16 bit audio at this point
-		check(*WaveInfo.pBitsPerSample == 16);
+		// Make sure we have 16 bit audio at this point. (avoid div by zero)
+		if (*WaveInfo.pBitsPerSample != 16)
+		{
+			Warn->Logf(ELogVerbosity::Error, TEXT("WAV import '%s' has unsupported BitsPerSample=%u (expected 16)."), *Name.ToString(), (uint32)*WaveInfo.pBitsPerSample);
+			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
+			return nullptr;
+		}
 
 		// Validate if somebody has used the ambiX or FuMa tag that the ChannelCount is 4 channels
 		if ((bIsAmbiX || bIsFuMa) && (int32)*WaveInfo.pChannels != 4)
