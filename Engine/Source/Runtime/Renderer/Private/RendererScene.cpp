@@ -3512,7 +3512,7 @@ void FScene::UpdateLightInternal(FLightSceneProxy* LightSceneProxy, UpdatePayloa
 		FLightSceneInfo* LightSceneInfo = LightSceneProxy->GetLightSceneInfo();
 		if (LightSceneInfo->bVisible)
 		{
-			ENQUEUE_RENDER_COMMAND(UpdateLightTransform)(
+			ENQUEUE_RENDER_COMMAND(UpdateLightInternal)(
 				[this, LightSceneInfo, LightSceneProxy, UpdatePayload = MoveTemp(InUpdatePayload)] (FRHICommandListBase&) mutable
 				{
 					FScopeCycleCounter Context(LightSceneProxy->GetStatId());

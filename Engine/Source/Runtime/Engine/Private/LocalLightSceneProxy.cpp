@@ -26,6 +26,7 @@ FLocalLightSceneProxy::FLocalLightSceneProxy(const FLocalLightSceneProxyDesc& Li
 	UpdateRadius(LightDesc.AttenuationRadius);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FLocalLightSceneProxy::UpdateRadius_GameThread(float InRadius)
 {
 	FLocalLightSceneProxy* InLightSceneInfo = this;
@@ -35,6 +36,7 @@ void FLocalLightSceneProxy::UpdateRadius_GameThread(float InRadius)
 			InLightSceneInfo->UpdateRadius(InRadius);
 		});
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float FLocalLightSceneProxy::GetMaxDrawDistance() const
 {
