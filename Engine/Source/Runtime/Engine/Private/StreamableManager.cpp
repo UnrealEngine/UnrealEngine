@@ -1901,13 +1901,19 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 						}
 					});
 
+				const bool bIsUsingJITLoader = Handle->IsUsingJustInTimeAsyncLoader();
 				FStreamableAsyncLoaderRequestQueuedDelegate RequestQueuedDelegate = FStreamableAsyncLoaderRequestQueuedDelegate::CreateLambda(
-					[WeakHandle, Existing](int32 InRequestID)
+					[bIsUsingJITLoader, Existing](int32 InRequestID)
 					{
 #if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
 						FStreamableManagerProfiling::OnStreamableQueuedForAsyncLoad();
 #endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
-						if (WeakHandle.IsValid())
+						// Avoid accessing FStreamble's on the ALT if using JIT async loader. Could lead to a race condition between GT and ALT.
+						// RequestIDs are not populated for JIT async loaders. When flushing a streamable handle that is JIT async loaded:
+						// 1. Completed requests will succeed FindInMemory and not re-queue async load requests
+						// 2. In-flight requests will be re-queued and flushed.
+						// (See FStreamableManager::CancelJITLoadsRecursively)
+						if (!bIsUsingJITLoader)
 						{
 							Existing->RequestId = InRequestID;
 						}
