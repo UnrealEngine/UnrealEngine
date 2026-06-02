@@ -190,6 +190,7 @@ namespace AudioModulationInsights
 
 	TSharedPtr<SWidget> FAudioModulationContributorsDashboardViewFactory::OnConstructContextMenu()
 	{
+#if WITH_EDITOR
 		const FAudioModulationInsightsCommands& Commands = FAudioModulationInsightsCommands::Get();
 
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
@@ -204,6 +205,9 @@ namespace AudioModulationInsights
 		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
+#else
+		return SNullWidget::NullWidget;
+#endif // WITH_EDITOR
 	}
 
 	void FAudioModulationContributorsDashboardViewFactory::OnSelectionChanged(TSharedPtr<UE::Audio::Insights::IDashboardDataViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)

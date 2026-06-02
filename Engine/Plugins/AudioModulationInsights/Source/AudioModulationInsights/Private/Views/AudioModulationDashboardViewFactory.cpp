@@ -530,6 +530,7 @@ namespace AudioModulationInsights
 
 	TSharedPtr<SWidget> FAudioModulationDashboardViewFactory::OnConstructContextMenu()
 	{
+#if WITH_EDITOR
 		const FAudioModulationInsightsCommands& Commands = FAudioModulationInsightsCommands::Get();
 
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
@@ -544,6 +545,9 @@ namespace AudioModulationInsights
 		MenuBuilder.EndSection();
 
 		return MenuBuilder.MakeWidget();
+#else
+		return SNullWidget::NullWidget;
+#endif // WITH_EDITOR
 	}	
 
 	FSlateColor FAudioModulationDashboardViewFactory::GetRowColor(const TSharedPtr<UE::Audio::Insights::IDashboardDataViewEntry>& InRowDataPtr)
