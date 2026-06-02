@@ -796,6 +796,12 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 {
 	GENERATED_UCLASS_BODY()
 
+	// Editor-side authoring data only. Cooker must strip this and any subclass from non-editor targets,
+	// even when reached via the outer chain rather than a UPROPERTY. Without this, a cooked package
+	// can carry an orphan editor-asset export whose graph + variables drive the editor-side recompile
+	// path at load time in editor-build executables (e.g. UEFN).
+	virtual bool IsEditorOnly() const override { return true; }
+
 	UPROPERTY()
 	FRigVMClient RigVMClient;
 

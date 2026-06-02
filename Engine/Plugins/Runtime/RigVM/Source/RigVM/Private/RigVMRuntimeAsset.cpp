@@ -64,8 +64,12 @@ void URigVMRuntimeAsset::Initialize(UClass* InEditorOnlyDataClass)
 #if WITH_EDITORONLY_DATA
 	check(EditorAsset.Get() == nullptr);
 
+	// Intentionally NOT RF_Public: the editor asset is an inner subobject of the runtime asset,
+	// reached only via the WITH_EDITORONLY_DATA-gated EditorAsset UPROPERTY. Without RF_Public,
+	// the cooker has no top-level reachability path to keep it in non-editor cooks, so it cooks
+	// out cleanly together with the UPROPERTY. No callers look it up by external name.
 	const FString EditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
-	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName, RF_Public | RF_Transactional);
+	EditorAsset = NewObject<UObject>(this, InEditorOnlyDataClass, *EditorAssetName, RF_Transactional);
 #endif
 }
 
@@ -122,11 +126,15 @@ void URigVMRuntimeAsset::PostLoad()
 #if WITH_EDITORONLY_DATA
 	if (EditorAsset)
 	{
-		constexpr EObjectFlags RequiredFlags = RF_Public | RF_Transactional;
+		// Migrate any existing-on-disk source asset that was previously saved with RF_Public on the
+		// editor subobject. Going forward we only want RF_Transactional so the cooker can drop it
+		// from non-editor cooks via the (now editor-only) URigVMEditorAsset class.
+		constexpr EObjectFlags RequiredFlags = RF_Transactional;
 		if ((EditorAsset->GetFlags() & RequiredFlags) != RequiredFlags)
 		{
 			EditorAsset->SetFlags(RequiredFlags);
 		}
+		EditorAsset->ClearFlags(RF_Public);
 		EditorAsset->PostLoad();
 	}
 #endif
