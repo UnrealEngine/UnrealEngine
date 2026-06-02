@@ -42,8 +42,8 @@ struct FEditorDataStorageWorldPartitionPinnedColumn final : public FEditorDataSt
  * Tag for actor desc rows whose sync is deferred because the handle wasn't ready yet
  * (ex: propagated from a Level Instance show transition before the child desc resolved)
  */
-USTRUCT(meta = (DisplayName = "Pending ActorDesc Resync"))
-struct FEditorDataStoragePendingActorDescResyncTag final : public FEditorDataStorageTag
+USTRUCT(meta = (DisplayName = "Pending ActorDesc Sync"))
+struct FEditorDataStoragePendingActorDescSyncTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
@@ -53,5 +53,5 @@ namespace UE::Editor::DataStorage
 	using FActorDescTag = FEditorDataStorageActorDescTag;
 	using FWorldPartitionHandleColumn = FEditorDataStorageWorldPartitionHandleColumn;
 	using FWorldPartitionPinnedColumn = FEditorDataStorageWorldPartitionPinnedColumn;
-	using FPendingActorDescResyncTag = FEditorDataStoragePendingActorDescResyncTag;
+	using FPendingActorDescSyncTag = FEditorDataStoragePendingActorDescSyncTag;
 }

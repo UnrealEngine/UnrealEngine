@@ -258,7 +258,7 @@ void UTedsActorDescFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 							}
 						}
 						
-						Context.RemoveColumns<FPendingActorDescResyncTag>(ActorDescRow);
+						Context.RemoveColumns<FPendingActorDescSyncTag>(ActorDescRow);
 					}
 				}
 			)

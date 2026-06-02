@@ -36,14 +36,14 @@ namespace UE::Editor::DataStorage::LevelInstance::Private
 					if (Storage.HasColumns<FLevelInstanceTag>(Child))
 					{
 						// Avoid adding the Hide tag here as it will cause a loop with the observer
-						Storage.AddColumn<FPendingActorDescResyncTag>(Child);
+						Storage.AddColumn<FPendingActorDescSyncTag>(Child);
 						return true;
 					}
 					Storage.AddColumn<FHideRowFromUITag>(Child);
 				}
 				else
 				{
-					Storage.AddColumn<FPendingActorDescResyncTag>(Child);
+					Storage.AddColumn<FPendingActorDescSyncTag>(Child);
 					// Skip going over the children of this row if it is an LI as that will be handled by the Sync
 					if (Storage.HasColumns<FLevelInstanceTag>(Child))
 					{
@@ -179,7 +179,7 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 					return;
 				}
 
-				Context.RemoveColumns<FPendingActorDescResyncTag>(Row);
+				Context.RemoveColumns<FPendingActorDescSyncTag>(Row);
 
 				if (const UClass* NativeClass = ActorDescInstance->GetActorNativeClass();
 					NativeClass && NativeClass->ImplementsInterface(ULevelInstanceInterface::StaticClass()))
@@ -286,6 +286,6 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 			{
 				Context.AddColumns<FTypedElementSyncFromWorldTag>(Row);
 			})
-		.Where(TColumn<FPendingActorDescResyncTag>())
+		.Where(TColumn<FPendingActorDescSyncTag>())
 		.Compile());
 }
