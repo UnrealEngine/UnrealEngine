@@ -90,10 +90,8 @@ namespace UE::PoseSearch
 		static void ApplyMappingToAllColumns(UChooserTable* Chooser);
 	};
 
-	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	using FMapping = TMapping<FDefaultAllocator>;
-	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	using FStackMapping = TMapping<TMemStackAllocator<>>;
+	using FMapping UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") = TMapping<FDefaultAllocator>;
+	using FStackMapping UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") = TMapping<TMemStackAllocator<>>;
 
 #if WITH_EDITOR
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
