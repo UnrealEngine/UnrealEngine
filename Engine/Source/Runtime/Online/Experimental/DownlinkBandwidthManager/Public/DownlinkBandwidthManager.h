@@ -96,7 +96,6 @@ struct FManagedService
 // Telemetry snapshot for analytics reporting
 struct FBandwidthAllocatorTelemetry
 {
-	bool bEnabled = false;
 	bool bEnforcing = false;
 	int32 MeasuredBandwidthKbps = 0;
 	float MeasurementDurationSec = 0.f;
@@ -112,13 +111,20 @@ struct FBandwidthAllocatorTelemetry
 	int32 ReallocationCount = 0;
 	int32 AllocatorErrors = 0;
 	bool bInGameplay = false;
-	bool bMeasurementSuccess = false;
-	FString MeasurementResult; // "Success", "Failed", "NotAttempted"
+
 	// Measurement quality
+	bool bMeasurementSuccess = false;
+	FString MeasurementResult = TEXT("NotAttempted"); // "Success", "Failed", "NotAttempted"
 	float MeasurementVariancePercent = 0.f;
 	int32 MeasurementMinKbps = 0;
 	int32 MeasurementMaxKbps = 0;
-	float MeasurementWarmupSec = 0.f;
+};
+
+struct FBandwidthServiceSnapshot
+{
+	int32 ServiceID = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+	FString DebugName;
+	int32 AllotedBandwidthKbps = 0;
 };
 
 class FDownlinkBandwidthManager
@@ -173,8 +179,20 @@ public:
 	// Returns a snapshot of telemetry state for analytics reporting
 	UE_API FBandwidthAllocatorTelemetry GetTelemetrySnapshot() const;
 
+	// Returns a snapshot of all tracked services for debug display
+	UE_API TArray<FBandwidthServiceSnapshot> GetServiceSnapshots() const;
+
 	// Resets accumulated telemetry counters (called after analytics flush)
 	UE_API void ResetTelemetryCounters();
+
+	// Returns the timestamp (FPlatformTime::Seconds) of the last completed measurement, or 0 if none
+	UE_API double GetLastMeasurementTimeSec() const;
+
+	// Returns true if a bandwidth measurement is currently in progress
+	UE_API bool IsMeasurementInProgress() const;
+
+	// Requests a new bandwidth measurement (no-ops if one is already in progress or the tool is disabled)
+	UE_API void RequestMeasurement();
 
 	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
 	void Log(bool bPrint);
@@ -184,6 +202,7 @@ public:
 
 	// Removes Delegate Callback for CVarSubscriptionDelegate
 	UE_API void UnbindToCVarSubscription(FDelegateHandle& Handle);
+
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
 	void Tick();
@@ -241,8 +260,9 @@ private:
 	int32 TelemetryDecisionCount = 0;
 	int32 TelemetryReallocationCount = 0;
 	int32 TelemetryAllocatorErrors = 0;
-	bool bTelemetryMeasurementCompleted = false;
-	bool bTelemetryMeasurementSuccess = false;
+
+	// Timestamp of the last completed measurement (FPlatformTime::Seconds)
+	double LastMeasurementTimeSec = 0.0;
 
 	// Previous per-service bandwidth allocations (in Kbps), used to detect reallocations between ticks for telemetry
 	TMap<UE::BandwidthManager::FServiceHandleID, int32> PreviousAllocations;

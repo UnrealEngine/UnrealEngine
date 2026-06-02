@@ -376,13 +376,6 @@ static FAutoConsoleVariableRef CVar_UseDLBWManager(
 	TEXT("Toggle state for whether or not the HttpDispatcher will use the Downlink Bandwidth Manager.")
 );
 
-bool GUseDelayedDownlinkBandwidthManagerSubscription = true;
-static FAutoConsoleVariableRef CVar_UseDLBWManagerDelayedSubscription(
-	TEXT("iax.UseDelayedDLBWManager"),
-	GUseDelayedDownlinkBandwidthManagerSubscription,
-	TEXT("Toggle state for whether or not the HttpDispatcher sign up for a delayed CVar triggered subscription for the Bandwidth Manager.")
-);
-
 bool GLegacyBatchSorting = false;
 static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
 	TEXT("iax.LegacyBatchSorting"),
@@ -417,7 +410,8 @@ int32 GetHttpRateLimitKiBPerSecond()
 	}
 #endif // UE_ALLOW_DISABLE_HTTP_LIMITS
 
-	return (GUseDownlinkBandwidthManager && FDownlinkBandwidthManager::HasValueEnforcementPassed()) ? DLBWHttpRateLimitKiBPerSecond.load() : GIasHttpRateLimitKiBPerSecond;
+	const int32 DLBWRate = DLBWHttpRateLimitKiBPerSecond.load();
+	return (GUseDownlinkBandwidthManager && DLBWRate > 0) ? DLBWRate : GIasHttpRateLimitKiBPerSecond;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1734,7 +1728,6 @@ private:
 	std::atomic_int32_t						InflightRequestCount{0};
 	
 	UE::BandwidthManager::FServiceHandleID	BandwidthManagerServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
-	FDelegateHandle							BandwidthManagerDelayedSetHandle;
 
 #if UE_ALLOW_HTTP_PAUSE
 	FConsoleCommandPtr						PauseCommand;
@@ -1835,10 +1828,6 @@ FHttpDispatcher::~FHttpDispatcher()
 	}
 #endif // !NO_CVARS
 
-	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
-	DBManager.UnbindToCVarSubscription(BandwidthManagerDelayedSetHandle);
-
 	Thread.Reset();
 }
 
@@ -1852,7 +1841,14 @@ bool FHttpDispatcher::Init()
 
 	// Sets an initial value in case of delay for bandwidth manager registration
 	DLBWHttpRateLimitKiBPerSecond = static_cast<int32>(GIasHttpRateLimitKiBPerSecond);
-	return TryCreateHttpClient();
+
+	const bool bHttpClientCreated = TryCreateHttpClient();
+	if (bHttpClientCreated)
+	{
+		SubscribeToBandwidthManager();
+	}
+
+	return bHttpClientCreated;
 }
 
 void FHttpDispatcher::SubscribeToBandwidthManager()
@@ -1863,7 +1859,8 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 	BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
 	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
 
-	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, true,
+	constexpr bool bStartActive = true;
+	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
 		[](int32 AllottedBandwidthKbps)
 		{
 			// 1 Kilobyte is equal to (1000 / 1024) kibibytes
@@ -1904,27 +1901,6 @@ uint32 FHttpDispatcher::Run()
 
 	for (;;)
 	{
-		if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck() && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
-		{
-			SubscribeToBandwidthManager();
-		}
-		else if (!BandwidthManagerDelayedSetHandle.IsValid() && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
-		{
-			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-			BandwidthManagerDelayedSetHandle = DBManager.BindToCVarSubscription([this]()
-				{
-					if (GUseDelayedDownlinkBandwidthManagerSubscription && FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck() && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
-					{
-						SubscribeToBandwidthManager();
-					}
-				});
-		}
-		else if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck())
-		{
-			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-			DBManager.SetActivationForService(BandwidthManagerServiceHandle, true);
-		}
-
 		UpdateThreadPriorityIfNeeded();
 
 		Tick();
@@ -1970,17 +1946,12 @@ void FHttpDispatcher::Stop()
 	{
 		WakeUp->Trigger();
 	}
-
-	if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck())
-	{
-		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
-		DBManager.SetActivationForService(BandwidthManagerServiceHandle, false);
-	}
 }
 
 void FHttpDispatcher::Exit()
 {
-
+	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+	DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
 }
 
 void FHttpDispatcher::Tick()

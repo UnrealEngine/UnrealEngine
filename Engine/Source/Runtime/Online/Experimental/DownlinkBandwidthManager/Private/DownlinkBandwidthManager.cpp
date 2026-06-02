@@ -201,11 +201,7 @@ void FDownlinkBandwidthManager::Initialize()
 
 			const uint64 MeasurementInKbps = RestrictedCap / UE::BandwidthManager::KilobitsToBytesConversionValue;
 			SetIncomingBandwidthCap(static_cast<int32>(MeasurementInKbps));
-
-			// Track measurement outcome for telemetry so we can report whether bandwidth
-			// estimation ran and produced a valid result, independent of the cap applied above.
-			bTelemetryMeasurementCompleted = true;
-			bTelemetryMeasurementSuccess = (MeasurementInBps > 0);
+			LastMeasurementTimeSec = FPlatformTime::Seconds();
 		});
 
 	DLBW::CVarDLBWOverrideRolloutPercentage->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
@@ -423,7 +419,7 @@ void FDownlinkBandwidthManager::UpdateCsvStats()
 	// Allocator state
 	CSV_CUSTOM_STAT(BandwidthAllocator, EffectiveBandwidthKbps, Snapshot.EffectiveBandwidthKbps, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, NumRegisteredSystems, Snapshot.NumRegisteredSystems, ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(BandwidthAllocator, Enabled, Snapshot.bEnabled ? 1 : 0, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(BandwidthAllocator, Enabled, Snapshot.NumRegisteredSystems > 0 ? 1 : 0, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, Enforcing, Snapshot.bEnforcing ? 1 : 0, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, InGameplay, Snapshot.bInGameplay ? 1 : 0, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(BandwidthAllocator, BandwidthPercentage, Snapshot.BandwidthPercentage, ECsvCustomStatOp::Set);
@@ -582,7 +578,7 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 			// reduce total amount by amount distributed
 			BandwidthBudgetBytes -= ServiceRef.AllotedBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
 
-			if (DLBW::GEnforceDistributionAllocation && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
+			if (HasValueEnforcementPassed() && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
 			{
 				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
 			}
@@ -725,37 +721,29 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 {
 	FBandwidthAllocatorTelemetry Telemetry;
 
-	bool bMeasurementCompleted = false;
-
 	// Copy DLBW-local data under the lock
 	{
 		UE::TScopeLock Lock(Mutex);
 
-		Telemetry.bEnabled = TrackedServices.Num() > 0;
 		Telemetry.EffectiveBandwidthKbps = CapKbps;
 		Telemetry.NumRegisteredSystems = TrackedServices.Num();
 		Telemetry.DecisionCount = TelemetryDecisionCount;
 		Telemetry.ReallocationCount = TelemetryReallocationCount;
 		Telemetry.AllocatorErrors = TelemetryAllocatorErrors;
-		Telemetry.bMeasurementSuccess = bTelemetryMeasurementSuccess;
 		Telemetry.bInGameplay = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay);
-		bMeasurementCompleted = bTelemetryMeasurementCompleted;
 	}
-	// Release DLBW mutex before accessing BWTool to prevent lock ordering inversion
-	// (BWTool callback -> SetIncomingBandwidthCap -> DLBW mutex is the reverse path)
 
 	static IConsoleVariable* UseDLBWManagerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("iax.UseDLBWManager"));
 	Telemetry.bEnforcing = UseDLBWManagerCVar ? UseDLBWManagerCVar->GetBool() : false;
-
 	Telemetry.BandwidthPercentage = DLBW::GBandwidthPercentageToUse;
 	Telemetry.MinGameplayReserveKbps = DLBW::GMinRequiredBandwidthDuringGameplay;
-
-	// Measurement data from the BandwidthMeasurementTool (accessed without DLBW lock)
-	const FBandwidthMeasurementTool& BWTool = FBandwidthMeasurementTool::Get();
-	const FBandwidthMeasurementTool::FBandwidthSnapshotData& MeasurementData = BWTool.GetTelemetryData();
-
-	if (bMeasurementCompleted)
+	
+	if (LastMeasurementTimeSec > 0.0)
 	{
+		const FBandwidthMeasurementTool& BWTool = FBandwidthMeasurementTool::Get();
+		const FBandwidthMeasurementTool::FBandwidthSnapshotData& MeasurementData = BWTool.GetTelemetryData();
+
+		Telemetry.bMeasurementSuccess = (MeasurementData.RecentMeasurementInBps > 0);
 		Telemetry.MeasurementResult = Telemetry.bMeasurementSuccess ? TEXT("Success") : TEXT("Failed");
 		Telemetry.MeasuredBandwidthKbps = static_cast<int32>(MeasurementData.RecentMeasurementInBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
 		Telemetry.MeasurementDurationSec = static_cast<float>(MeasurementData.RecentMeasurementTime);
@@ -764,7 +752,6 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 		Telemetry.MeasurementHistoryCount = static_cast<int32>(MeasurementData.RecentMeasurementCount);
 		Telemetry.MeasurementAverageKbps = static_cast<int32>(MeasurementData.RecentAverageInBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
 
-		// Measurement quality stats
 		if (const TOptional<FBandwidthMeasurementTool::FMeasurementQualityStats> QualityStats = BWTool.ComputeMeasurementQuality())
 		{
 			Telemetry.MeasurementVariancePercent = QualityStats->VariancePercent;
@@ -772,15 +759,41 @@ FBandwidthAllocatorTelemetry FDownlinkBandwidthManager::GetTelemetrySnapshot() c
 			Telemetry.MeasurementMaxKbps = static_cast<int32>(QualityStats->MaxBps / UE::BandwidthManager::KilobitsToBytesConversionValue);
 		}
 	}
-	else
-	{
-		Telemetry.MeasurementResult = TEXT("NotAttempted");
-	}
-
-	// Warmup duration from CVar
-	Telemetry.MeasurementWarmupSec = BWTool.GetTimeNeededForMeasurement();
 
 	return Telemetry;
+}
+
+double FDownlinkBandwidthManager::GetLastMeasurementTimeSec() const
+{
+	return LastMeasurementTimeSec;
+}
+
+bool FDownlinkBandwidthManager::IsMeasurementInProgress() const
+{
+	return FBandwidthMeasurementTool::Get().IsBandwidthBeingMeasured();
+}
+
+void FDownlinkBandwidthManager::RequestMeasurement()
+{
+	FBandwidthMeasurementTool::Get().BeginMeasurement();
+}
+
+TArray<FBandwidthServiceSnapshot> FDownlinkBandwidthManager::GetServiceSnapshots() const
+{
+	UE::TScopeLock Lock(Mutex);
+
+	TArray<FBandwidthServiceSnapshot> Snapshots;
+	Snapshots.Reserve(TrackedServices.Num());
+
+	for (const TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
+	{
+		FBandwidthServiceSnapshot& Snapshot = Snapshots.AddDefaulted_GetRef();
+		Snapshot.ServiceID = ServicePair.Key;
+		Snapshot.DebugName = ServicePair.Value.DebugName;
+		Snapshot.AllotedBandwidthKbps = ServicePair.Value.AllotedBandwidthKbps;
+	}
+
+	return Snapshots;
 }
 
 void FDownlinkBandwidthManager::ResetTelemetryCounters()
@@ -790,7 +803,6 @@ void FDownlinkBandwidthManager::ResetTelemetryCounters()
 	TelemetryDecisionCount = 0;
 	TelemetryReallocationCount = 0;
 	TelemetryAllocatorErrors = 0;
-	// Note: bTelemetryMeasurementCompleted/Success are not reset - they reflect lifetime state
 }
 
 
