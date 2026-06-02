@@ -92849,6 +92849,7 @@
     <File Name="Engine/Plugins/Experimental/UAF/UAFAnimGraph/Content/Internal/TABC_UAFBrowserDefaultConfig.uasset" Hash="3262d3d59bec2837ed599283e338b86a11391b51" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFAnimGraph/Source/UAFAnimGraph/UAFAnimGraph.natvis" Hash="98894215b6b8b4fdd691c6ac3cbcade00b3c29ed" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFAnimNode/Source/UAFAnimNode/UAFAnimNode.natvis" Hash="8ce672cbe87ac5436e4faf88ecd3fde61005794e" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAFLayering/Content/Slate/AdditivePoseIcon.svg" Hash="cbaf7a3cc9a08b5690adaeb3186a99a80b8cf7f9" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFLayering/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFSharedAssets/Content/TABC_UAFBrowserExtendedConfig.uasset" Hash="46db043bbdde67a4ae5b295e62177d7cbb0835a9" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFSharedAssets/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
