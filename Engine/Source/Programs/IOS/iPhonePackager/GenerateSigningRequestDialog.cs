@@ -1,23 +1,13 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
 using System.Drawing;
-using System.Linq;
-using System.Text;
 using System.Windows.Forms;
 using System.IO;
-using iPhonePackager;
-
 using Org.BouncyCastle.Pkcs;
-using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto;
-using System.Collections;
 using Org.BouncyCastle.Asn1.X509;
-using Org.BouncyCastle.Security;
-using Org.BouncyCastle.Math;
 using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.OpenSsl;
 
@@ -107,12 +97,12 @@ namespace iPhonePackager
 		private void GenerateSigningRequestViaBouncyCastle(string TargetCertRequestFileName, AsymmetricCipherKeyPair KeyPair)
 		{
 			// Construct the request subject
-			Hashtable Attributes = new Hashtable();
+			Dictionary<DerObjectIdentifier, string> Attributes = [];
 			Attributes.Add(X509Name.EmailAddress, EMailEditBox.Text);
 			Attributes.Add(X509Name.CN, CommonNameEditBox.Text);
 			Attributes.Add(X509Name.C, System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName);
 
-			X509Name Subject = new X509Name(new ArrayList(Attributes.Keys), Attributes);
+			X509Name Subject = new X509Name(new List<DerObjectIdentifier>(Attributes.Keys), Attributes);
 
 			// Generate a certificate signing request
 			Pkcs10CertificationRequest CSR = new Pkcs10CertificationRequest(
