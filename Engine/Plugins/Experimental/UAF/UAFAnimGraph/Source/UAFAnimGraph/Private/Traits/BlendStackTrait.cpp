@@ -221,7 +221,7 @@ namespace UE::UAF
 							.ParentGraphInstance = Owner.AsShared(),
 						},
 						MoveTemp(Graph.Request.FactoryParams));
-					if (Graph.Request.FactoryObject)
+					if (Graph.Request.FactoryObject && Graph.Instance)
 					{
 						Graph.Instance->SetDebugName(Graph.Request.FactoryObject->GetFName());
 					}
