@@ -277,6 +277,20 @@ namespace HordeAgent
 		public string[] HealthCheckEndpoints { get; set; } = [];
 
 		/// <summary>
+		/// Default for <see cref="HeartbeatStalenessThreshold"/>.
+		/// </summary>
+		public static readonly TimeSpan DefaultHeartbeatStalenessThreshold = TimeSpan.FromSeconds(210);
+
+		/// <summary>
+		/// Max age of the last successful server heartbeat before the health check endpoint reports unhealthy.
+		/// Sits between the UpdateSession long-poll interval (2 min) and the server-side session expiry (5 min)
+		/// so a wedged-but-still-running agent is detectable and reap-able before the server expires its session.
+		/// A non-positive value is treated as a misconfiguration and ignored in favour of the default, since it
+		/// would otherwise mark every connected agent unhealthy.
+		/// </summary>
+		public TimeSpan HeartbeatStalenessThreshold { get; set; } = DefaultHeartbeatStalenessThreshold;
+
+		/// <summary>
 		/// Maximum number of temp storage exports to write in a single request
 		/// </summary>
 		public int? TempStorageMaxBatchSize { get; set; } = null;

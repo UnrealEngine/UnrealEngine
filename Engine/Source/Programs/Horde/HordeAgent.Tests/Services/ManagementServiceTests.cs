@@ -48,20 +48,50 @@ public sealed class ManagementServiceTests
 	public void HttpRequest_HealthCheck_Async()
 	{
 		{
+			// Connected with a fresh heartbeat -> healthy
 			_workerServiceStub.IsConnected = true;
+			_workerServiceStub.LastHeartbeatUtc = DateTime.UtcNow;
 			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = RequestHealth<HealthCheckResponse>("http://localhost/");
 			Assert.AreEqual(200, httpRes.StatusCode);
 			Assert.IsTrue(res!.IsHealthy);
 			Assert.IsTrue(res.IsConnected);
+			Assert.IsNotNull(res.LastHeartbeatUtc);
+			Assert.IsTrue(res.HeartbeatStalenessThresholdSecs > 0);
 		}
 		{
+			// Not connected -> unhealthy
 			_workerServiceStub.IsConnected = false;
+			_workerServiceStub.LastHeartbeatUtc = null;
 			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = RequestHealth<HealthCheckResponse>("http://localhost/");
 			Assert.AreEqual(503, httpRes.StatusCode);
 			Assert.IsFalse(res!.IsHealthy);
 			Assert.IsFalse(res.IsConnected);
 		}
+		{
+			// Connected but heartbeat is stale -> unhealthy, even though a session still "exists"
+			_workerServiceStub.IsConnected = true;
+			_workerServiceStub.LastHeartbeatUtc = DateTime.UtcNow - TimeSpan.FromHours(1);
+			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = RequestHealth<HealthCheckResponse>("http://localhost/");
+			Assert.AreEqual(503, httpRes.StatusCode);
+			Assert.IsFalse(res!.IsHealthy);
+			Assert.IsTrue(res.IsConnected);
+			Assert.IsTrue(res.LastHeartbeatAgeSecs > StalenessThresholdSecs());
+		}
+		{
+			// Connected but no heartbeat recorded yet -> unhealthy (defensive: production seeds the heartbeat,
+			// but the health logic must not report healthy without one)
+			_workerServiceStub.IsConnected = true;
+			_workerServiceStub.LastHeartbeatUtc = null;
+			(HealthCheckResponse? res, IHttpListenerResponse? httpRes) = RequestHealth<HealthCheckResponse>("http://localhost/");
+			Assert.AreEqual(503, httpRes.StatusCode);
+			Assert.IsFalse(res!.IsHealthy);
+			Assert.IsTrue(res.IsConnected);
+			Assert.IsNull(res.LastHeartbeatUtc);
+			Assert.IsNull(res.LastHeartbeatAgeSecs);
+		}
 	}
+
+	private static double StalenessThresholdSecs() => new AgentSettings().HeartbeatStalenessThreshold.TotalSeconds;
 	
 	[TestMethod]
 	public void HttpRequest_Pools_Async()

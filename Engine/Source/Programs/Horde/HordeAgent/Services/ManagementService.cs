@@ -51,10 +51,34 @@ internal class ErrorResponse(bool success, string message)
 	public string Message { get; set; } = message;
 }
 
-internal class HealthCheckResponse(bool isHealthy, bool isConnected)
+internal class HealthCheckResponse(bool isHealthy, bool isConnected, DateTime? lastHeartbeatUtc, double? lastHeartbeatAgeSecs, double heartbeatStalenessThresholdSecs)
 {
+	/// <summary>
+	/// Whether the agent is healthy: connected to the server with a recent successful heartbeat.
+	/// Determines the HTTP status code returned by the health endpoint (200 when true, 503 otherwise).
+	/// </summary>
 	public bool IsHealthy { get; set; } = isHealthy;
+
+	/// <summary>
+	/// Whether the agent currently has an active session with the server. This can be true even while the
+	/// agent is wedged and making no progress, which is why <see cref="IsHealthy"/> also requires a fresh heartbeat.
+	/// </summary>
 	public bool IsConnected { get; set; } = isConnected;
+
+	/// <summary>
+	/// Time of the last successful server heartbeat, or null if the agent has not connected
+	/// </summary>
+	public DateTime? LastHeartbeatUtc { get; set; } = lastHeartbeatUtc;
+
+	/// <summary>
+	/// Age of the last successful heartbeat in seconds, or null if the agent has not connected
+	/// </summary>
+	public double? LastHeartbeatAgeSecs { get; set; } = lastHeartbeatAgeSecs;
+
+	/// <summary>
+	/// Threshold beyond which a heartbeat is considered stale and the agent unhealthy, in seconds
+	/// </summary>
+	public double HeartbeatStalenessThresholdSecs { get; set; } = heartbeatStalenessThresholdSecs;
 }
 
 internal class PoolsResponse(List<string> poolIds)
@@ -105,9 +129,22 @@ internal class ManagementService : IHostedService, IDisposable
 		{
 			["/"] = HandleJson<HealthCheckResponse>((_, res) =>
 			{
-				bool isHealthy = workerService.IsConnected;
+				// Healthy requires both an active session AND a recent heartbeat. The latter guards against a
+				// wedged session that still "exists" (IsConnected latched true) but has stopped making progress.
+				bool connected = workerService.IsConnected;
+				DateTime? lastHeartbeat = workerService.LastHeartbeatUtc;
+				TimeSpan threshold = settings.CurrentValue.HeartbeatStalenessThreshold;
+				if (threshold <= TimeSpan.Zero)
+				{
+					// A non-positive threshold would mark every connected agent unhealthy (no age is ever < 0).
+					// Treat it as a misconfiguration and fall back to the default rather than flap.
+					threshold = AgentSettings.DefaultHeartbeatStalenessThreshold;
+				}
+				double? ageSecs = lastHeartbeat.HasValue ? (DateTime.UtcNow - lastHeartbeat.Value).TotalSeconds : null;
+				bool fresh = ageSecs.HasValue && ageSecs.Value < threshold.TotalSeconds;
+				bool isHealthy = connected && fresh;
 				res.StatusCode = isHealthy ? 200 : 503;
-				return new HealthCheckResponse(isHealthy, workerService.IsConnected);
+				return new HealthCheckResponse(isHealthy, connected, lastHeartbeat, ageSecs, threshold.TotalSeconds);
 			}),
 			["/pools"] = HandleJson<PoolsResponse>((_, res) => new PoolsResponse(workerService.PoolIds.ToList())),
 		};

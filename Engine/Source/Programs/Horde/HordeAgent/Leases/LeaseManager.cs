@@ -47,6 +47,19 @@ namespace HordeAgent.Leases
 		/// List of pool IDs this session is a member of
 		/// </summary>
 		public IReadOnlyList<string> PoolIds { get; private set; } = new List<string>();
+
+		/// <summary>
+		/// Time of the last successful session update (heartbeat) with the server. Reflects actual heartbeat
+		/// progress, so a wedged session can be detected even while a session object still exists.
+		/// </summary>
+		public DateTime? LastUpdateSessionSuccessUtc
+		{
+			get
+			{
+				long ticks = Interlocked.Read(ref _lastUpdateSessionSuccessTicks);
+				return ticks == 0 ? null : new DateTime(ticks, DateTimeKind.Utc);
+			}
+		}
 		
 		/// <summary>
 		/// Whether to terminate session after at least one lease has finished
@@ -83,6 +96,14 @@ namespace HordeAgent.Leases
 		/// Number of times UpdateSession has failed
 		/// </summary>
 		int _updateSessionFailures;
+
+		/// <summary>
+		/// Ticks (UTC) of the last successful UpdateSession with the server, used as a liveness signal.
+		/// Seeded at construction since a LeaseManager only ever exists for a live session, so the value is
+		/// never "missing" while connected.
+		/// All reads and writes must go through <see cref="Interlocked"/> to guarantee atomicity on 32-bit platforms.
+		/// </summary>
+		long _lastUpdateSessionSuccessTicks = DateTime.UtcNow.Ticks;
 
 		/// <summary>
 		/// How long to wait before trying to reacquire a new connection
@@ -492,6 +513,7 @@ namespace HordeAgent.Leases
 			{
 				updateSessionResponse = await UpdateSessionInternalAsync(hordeRpc, updateSessionRequest, waitTask);
 				_updateSessionFailures = 0;
+				Interlocked.Exchange(ref _lastUpdateSessionSuccessTicks, DateTime.UtcNow.Ticks);
 			}
 			catch (Exception ex) when (ex is RpcException or HttpRequestException)
 			{

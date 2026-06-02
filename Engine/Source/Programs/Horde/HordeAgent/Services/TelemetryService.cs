@@ -35,6 +35,200 @@ public sealed class DefaultSystemMetrics : ISystemMetrics
 }
 
 /// <summary>
+/// Decorator for <see cref="ISystemMetrics"/> that samples disk metrics on a background schedule and
+/// serves cached values to callers without ever blocking.
+///
+/// Disk free-space reads (DriveInfo / statvfs) are synchronous syscalls that can block for a long time, or
+/// forever, when the underlying volume becomes unresponsive (e.g. an overloaded network-attached disk or an
+/// unresponsive user-mode filesystem driver).
+/// Such a hang is not cancellable and not surfaced as an exception, so any hot path calling straight into
+/// the platform implementation would wedge with it. This decorator isolates that risk: a single-flight
+/// probe runs the blocking reads on a dedicated thread, bounded by a timeout, and callers only ever read
+/// the last cached value (or null when it has gone stale). CPU and memory metrics pass straight through.
+/// </summary>
+internal sealed class CachingSystemMetrics : ISystemMetrics, IAsyncDisposable
+{
+	readonly ISystemMetrics _inner;
+	readonly ILogger _logger;
+	readonly TimeSpan _probeInterval;
+	readonly TimeSpan _probeTimeout;
+	readonly TimeSpan _cacheMaxAge;
+
+	static readonly TimeSpan s_defaultProbeInterval = TimeSpan.FromSeconds(30); // How often to refresh the cache
+	static readonly TimeSpan s_defaultProbeTimeout = TimeSpan.FromSeconds(10);  // Per-probe budget before giving up
+	static readonly TimeSpan s_defaultCacheMaxAge = TimeSpan.FromSeconds(90);   // Serve null once the cache is older than this
+
+	volatile DiskMetrics? _cachedWorking;
+	volatile DiskMetrics? _cachedSystem;
+	long _cachedAtTicks; // Stopwatch.GetTimestamp() of the last successful probe; 0 = never sampled
+	int _probeInFlight;  // Single-flight guard (0 = idle, 1 = a probe is outstanding)
+	readonly BackgroundTask _samplerTask;
+
+	/// <summary>
+	/// Constructor. Primes the disk cache synchronously, so construction can block for up to the probe
+	/// timeout (default 10s) when the working drive is unresponsive at startup - never any longer.
+	/// </summary>
+	public CachingSystemMetrics(ISystemMetrics inner, ILogger logger)
+		: this(inner, logger, s_defaultProbeInterval, s_defaultProbeTimeout, s_defaultCacheMaxAge)
+	{
+	}
+
+	internal CachingSystemMetrics(ISystemMetrics inner, ILogger logger, TimeSpan probeInterval, TimeSpan probeTimeout, TimeSpan cacheMaxAge)
+	{
+		_inner = inner;
+		_logger = logger;
+		_probeInterval = probeInterval;
+		_probeTimeout = probeTimeout;
+		_cacheMaxAge = cacheMaxAge;
+
+		// Prime the cache once (timeout-guarded) so the first capabilities/telemetry query isn't forced to null.
+		// If the drive is already hung this returns null within the probe budget rather than blocking forever.
+		RunProbe(CancellationToken.None);
+		_samplerTask = BackgroundTask.StartNew(RunSamplerLoopAsync);
+	}
+
+	/// <inheritdoc/>
+	public CpuMetrics? GetCpu() => _inner.GetCpu();
+
+	/// <inheritdoc/>
+	public CpuTimeMetrics? GetCpuTime() => _inner.GetCpuTime();
+
+	/// <inheritdoc/>
+	public MemoryMetrics? GetMemory() => _inner.GetMemory();
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetWorkingDisk() => IsCacheFresh() ? _cachedWorking : null;
+
+	/// <inheritdoc/>
+	public DiskMetrics? GetSystemDisk() => IsCacheFresh() ? _cachedSystem : null;
+
+	/// <summary>
+	/// Whether the cached disk values are recent enough to serve. A stale cache (the probe has been unable
+	/// to refresh for too long, e.g. the drive is wedged) is reported as null rather than a misleading value.
+	/// </summary>
+	bool IsCacheFresh()
+	{
+		long at = Interlocked.Read(ref _cachedAtTicks);
+		return at != 0 && Stopwatch.GetElapsedTime(at) <= _cacheMaxAge;
+	}
+
+	async Task RunSamplerLoopAsync(CancellationToken cancellationToken)
+	{
+		try
+		{
+			while (!cancellationToken.IsCancellationRequested)
+			{
+				await Task.Delay(_probeInterval, cancellationToken);
+				RunProbe(cancellationToken);
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			// Normal shutdown
+		}
+	}
+
+	/// <summary>
+	/// Starts a disk probe if none is currently outstanding and blocks up to the probe timeout for the result.
+	/// The blocking reads run on a dedicated thread so a hang can never starve the thread pool, and the
+	/// single-flight guard bounds the number of leaked threads to one for the entire duration of an outage.
+	/// The wait observes <paramref name="cancellationToken"/> so shutdown is not delayed by an in-flight probe.
+	/// </summary>
+	void RunProbe(CancellationToken cancellationToken)
+	{
+		// Single-flight: if a probe is still outstanding (the drive is likely unresponsive), skip this one.
+		// The previous probe's thread is still blocked in the syscall; spawning more would just leak threads.
+		if (Interlocked.CompareExchange(ref _probeInFlight, 1, 0) != 0)
+		{
+			_logger.LogWarning("Disk metrics probe still outstanding; skipping refresh. The working drive may be unresponsive.");
+			return;
+		}
+
+		// Run the (potentially blocking) disk reads on a dedicated long-running thread, never the thread pool.
+		Task<(DiskMetrics? Working, DiskMetrics? System)> probeTask;
+		try
+		{
+			probeTask = Task.Factory.StartNew(
+				() =>
+				{
+					try
+					{
+						return (_inner.GetWorkingDisk(), _inner.GetSystemDisk());
+					}
+					catch (Exception ex)
+					{
+						_logger.LogWarning(ex, "Failed to sample disk metrics");
+						return ((DiskMetrics?)null, (DiskMetrics?)null);
+					}
+				},
+				CancellationToken.None,
+				TaskCreationOptions.LongRunning,
+				TaskScheduler.Default);
+		}
+		catch (Exception ex)
+		{
+			// We never managed to start the probe (e.g. thread allocation failed). Release the single-flight
+			// guard so a later interval can retry, rather than latching "probe outstanding" for the process life.
+			Interlocked.Exchange(ref _probeInFlight, 0);
+			_logger.LogWarning(ex, "Failed to start disk metrics probe");
+			return;
+		}
+
+		// Release the single-flight guard whenever the probe finally completes - which may be long after the
+		// timeout below if the drive is wedged. When the drive recovers the stuck read returns, the guard
+		// resets, and the next interval samples normally, so the "circuit" closes automatically.
+		_ = probeTask.ContinueWith(_ => Interlocked.Exchange(ref _probeInFlight, 0), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+
+		// A synchronous, timeout-bounded wait is intentional: the blocking disk reads run on the dedicated
+		// probe thread above, and this only bounds how long we wait for them. The agent is a console app with
+		// no synchronization context, so there is no sync-over-async deadlock risk. The wait is also cancelled
+		// on shutdown so disposal does not have to wait out a probe that is stuck on an unresponsive drive.
+#pragma warning disable VSTHRD002 // Synchronous wait is intentional and bounded by the probe timeout
+		bool completed;
+		try
+		{
+			completed = probeTask.Wait((int)Math.Clamp(_probeTimeout.TotalMilliseconds, 0, Int32.MaxValue), cancellationToken);
+		}
+		catch (OperationCanceledException)
+		{
+			// Shutting down: leave the probe to finish on its dedicated thread (its continuation resets the guard).
+			return;
+		}
+
+		if (completed)
+		{
+			(DiskMetrics? working, DiskMetrics? system) = probeTask.Result;
+			_cachedWorking = working;
+			_cachedSystem = system;
+			Interlocked.Exchange(ref _cachedAtTicks, Stopwatch.GetTimestamp());
+		}
+		else
+		{
+			// Don't advance the cache timestamp; callers will see staleness and fall back to null.
+			_logger.LogWarning("Disk metrics probe did not complete within {Timeout}; serving cached/null values until the working drive recovers.", _probeTimeout);
+		}
+#pragma warning restore VSTHRD002
+	}
+
+	/// <inheritdoc/>
+	public async ValueTask DisposeAsync()
+	{
+		await _samplerTask.DisposeAsync();
+
+		// A probe thread still stuck in a syscall at this point is a background thread and dies with the
+		// process; we never join it. Dispose the inner implementation if it owns any resources.
+		if (_inner is IAsyncDisposable asyncDisposable)
+		{
+			await asyncDisposable.DisposeAsync();
+		}
+		else if (_inner is IDisposable disposable)
+		{
+			disposable.Dispose();
+		}
+	}
+}
+
+/// <summary>
 /// Windows specific implementation for gathering system metrics
 /// </summary>
 [SupportedOSPlatform("windows")]

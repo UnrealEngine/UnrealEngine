@@ -29,11 +29,17 @@ namespace HordeAgent.Services
 		/// Whether agent is connected to Horde server
 		/// </summary>
 		public bool IsConnected { get; }
-		
+
 		/// <summary>
 		/// List of pool IDs this agent (session) currently is a member of
 		/// </summary>
 		public IReadOnlyList<string> PoolIds { get; }
+
+		/// <summary>
+		/// Time of the last successful server heartbeat (session update), or null when not connected.
+		/// Reflects actual progress rather than merely whether a session object exists.
+		/// </summary>
+		public DateTime? LastHeartbeatUtc { get; }
 	}
 	
 	/// <summary>
@@ -45,10 +51,17 @@ namespace HordeAgent.Services
 		readonly ISessionFactory _sessionFactory;
 		readonly StatusService _statusService;
 		readonly IServiceProvider _serviceProvider;
-		LeaseManager? _currentLeaseManager;
+
+		// Read by the health-check HTTP thread (IsConnected, LastHeartbeatUtc) while written by the session
+		// loop thread, so both are volatile to give the reader a coherent, ordered view.
+		volatile LeaseManager? _currentLeaseManager;
+		volatile bool _isConnected;
 		
 		/// <inheritdoc/>
 		public IReadOnlyList<string> PoolIds => _currentLeaseManager?.PoolIds ?? Array.Empty<string>();
+
+		/// <inheritdoc/>
+		public DateTime? LastHeartbeatUtc => _currentLeaseManager?.LastUpdateSessionSuccessUtc;
 
 		static readonly TimeSpan[] s_sessionBackOffTime =
 		{
@@ -85,7 +98,7 @@ namespace HordeAgent.Services
 		}
 		
 		/// <inheritdoc/>
-		public bool IsConnected { get; private set; } = false;
+		public bool IsConnected => _isConnected;
 		
 		/// <summary>
 		/// Executes the ServerTaskAsync method and swallows the exception for the task being cancelled. This allows waiting for it to terminate.
@@ -146,10 +159,22 @@ namespace HordeAgent.Services
 
 						await using (ISession session = await _sessionFactory.CreateAsync(stoppingToken))
 						{
-							IsConnected = true;
-							_currentLeaseManager = new LeaseManager(session, _serviceProvider);
-							result = await _currentLeaseManager.RunAsync(stoppingToken);
-							IsConnected = false;
+							try
+							{
+								// Publish the lease manager before flagging connected, so any health-check thread that
+								// observes IsConnected==true is guaranteed to also see this session's lease manager (and
+								// its freshly seeded heartbeat) rather than null or the previous session's.
+								_currentLeaseManager = new LeaseManager(session, _serviceProvider);
+								_isConnected = true;
+								result = await _currentLeaseManager.RunAsync(stoppingToken);
+							}
+							finally
+							{
+								// Always clear connection state, even if RunAsync throws, so the health endpoint can
+								// never keep reporting a healthy session after this one has ended.
+								_isConnected = false;
+								_currentLeaseManager = null;
+							}
 						}
 
 						failureCount = 0;

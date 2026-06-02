@@ -12,6 +12,7 @@ using Amazon.EC2.Model;
 using Amazon.Util;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Metrics;
 using EpicGames.Horde.Compute;
 using HordeAgent.Utility;
 using HordeCommon.Rpc.Messages;
@@ -46,15 +47,17 @@ namespace HordeAgent.Services
 		static readonly DateTimeOffset s_bootTime = DateTimeOffset.Now - TimeSpan.FromTicks(Environment.TickCount64 * TimeSpan.TicksPerMillisecond);
 
 		readonly IOptionsMonitor<AgentSettings> _settings;
+		readonly ISystemMetrics _systemMetrics;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public CapabilitiesService(IOptionsMonitor<AgentSettings> settings, Tracer tracer, ILogger<CapabilitiesService> logger)
+		public CapabilitiesService(IOptionsMonitor<AgentSettings> settings, ISystemMetrics systemMetrics, Tracer tracer, ILogger<CapabilitiesService> logger)
 		{
 			_settings = settings;
+			_systemMetrics = systemMetrics;
 			_tracer = tracer;
 			_logger = logger;
 		}
@@ -407,52 +410,24 @@ namespace HordeAgent.Services
 			capabilities.Properties.Add($"BootTime={s_bootTime}");
 			capabilities.Properties.Add($"StartTime={s_startTime}");
 
-			// Add system disk info
-			try
+			// Add system disk info. Routed through ISystemMetrics so the read can never block on an
+			// unresponsive drive (the decorator samples in the background and serves cached/null values).
+			DiskMetrics? systemDisk = _systemMetrics.GetSystemDisk();
+			if (systemDisk != null)
 			{
-				string? systemDriveName;
-				systemDriveName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-					? Path.GetPathRoot(Environment.SystemDirectory) // Windows (C:\)
-					: "/"; // *nix
-
-				if (systemDriveName != null)
-				{
-					DriveInfo systemInfo = new DriveInfo(systemDriveName);
-					capabilities.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.SystemDiskFreeSpace, systemInfo.AvailableFreeSpace));
-					capabilities.Properties.Add($"{KnownPropertyNames.SystemDiskTotalSize}={systemInfo.TotalSize}");
-				}
-			}
-			catch (Exception ex)
-			{
-				logger.LogWarning(ex, "Unable to query system disk info");
+				capabilities.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.SystemDiskFreeSpace, systemDisk.FreeSpace));
+				capabilities.Properties.Add($"{KnownPropertyNames.SystemDiskTotalSize}={systemDisk.TotalSize}");
 			}
 
 			// Add information about the current session
 			if (workingDir != null)
 			{
-				// Add disk info based on platform
-				string? driveName;
-				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+				// Add working disk info, also routed through the (non-blocking) ISystemMetrics
+				DiskMetrics? workingDisk = _systemMetrics.GetWorkingDisk();
+				if (workingDisk != null)
 				{
-					driveName = Path.GetPathRoot(workingDir.FullName);
-				}
-				else
-				{
-					driveName = workingDir.FullName;
-				}
-
-				if (driveName != null)
-				{
-					try
-					{
-						DriveInfo info = new DriveInfo(driveName);
-						capabilities.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, info.AvailableFreeSpace));
-						capabilities.Properties.Add($"{KnownPropertyNames.WorkingDiskTotalSize}={info.TotalSize}");
-					}
-					catch (Exception ex)
-					{
-						logger.LogWarning(ex, "Unable to query disk info for path '{DriveName}'", driveName);
-					}
+					capabilities.Properties.Add(KnownPropertyNames.FormatDiskFreeSpace(KnownPropertyNames.WorkingDiskFreeSpace, workingDisk.FreeSpace));
+					capabilities.Properties.Add($"{KnownPropertyNames.WorkingDiskTotalSize}={workingDisk.TotalSize}");
 				}
 				capabilities.Properties.Add($"WorkingDir={workingDir}");
 			}

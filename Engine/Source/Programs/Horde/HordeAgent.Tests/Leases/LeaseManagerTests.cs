@@ -211,6 +211,30 @@ public sealed class LeaseManagerTests
 		Assert.IsNull(request.CapabilityOverrides);
 	}
 
+	[TestMethod]
+	public async Task UpdateSession_SuccessfulUpdate_UpdatesLastHeartbeatAsync()
+	{
+		using CancellationTokenSource cts = new(5000);
+		FakeHordeRpcServer server = new(CreateConsoleLogger<FakeHordeRpcServer>());
+		LeaseManager leaseManager = CreateLeaseManager(server.GetHordeClient());
+		leaseManager.TerminateSessionAfterLease = true;
+
+		// Seeded at construction; capture a reference point strictly after the seed so we can prove the
+		// timestamp is advanced by a real heartbeat rather than merely the constructor seed. The delay
+		// comfortably exceeds the ~15ms system clock resolution so seed and heartbeat land in distinct ticks.
+		DateTime? seeded = leaseManager.LastUpdateSessionSuccessUtc;
+		await Task.Delay(50, cts.Token);
+		DateTime beforeRun = DateTime.UtcNow;
+
+		await leaseManager.RunAsync(cts.Token);
+
+		DateTime? afterRun = leaseManager.LastUpdateSessionSuccessUtc;
+		Assert.IsNotNull(seeded);
+		Assert.IsNotNull(afterRun);
+		Assert.IsTrue(afterRun.Value >= beforeRun);
+		Assert.IsTrue(afterRun.Value > seeded.Value);
+	}
+
 	/// <summary>
 	/// Create a console logger for tests
 	/// </summary>
