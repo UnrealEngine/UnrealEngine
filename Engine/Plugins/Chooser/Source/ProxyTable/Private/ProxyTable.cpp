@@ -159,6 +159,23 @@ void UProxyTable::PostTransacted(const FTransactionObjectEvent& TransactionEvent
 	OnProxyTableChanged.Broadcast();
 }
 
+bool UProxyTable::ResultAssetFilter(const FAssetData& AssetData)
+{
+	bool bAnyConstraint = false;
+	for (const FProxyEntry& Entry : Entries)
+	{
+		if (Entry.Proxy && Entry.Proxy->Type)
+		{
+			bAnyConstraint = true;
+			if (AssetData.IsInstanceOf(Entry.Proxy->Type))
+			{
+				return false;
+			}
+		}
+	}
+	return bAnyConstraint;
+}
+
 #endif
 
 void UProxyTable::PostLoad()

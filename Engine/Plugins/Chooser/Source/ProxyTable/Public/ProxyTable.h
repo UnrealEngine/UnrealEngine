@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AssetRegistry/AssetData.h"
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "ChooserPropertyAccess.h"
@@ -103,6 +104,9 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Inheritance")
 	TArray<TObjectPtr<UProxyTable>> InheritEntriesFrom;
+
+	UFUNCTION()
+	UE_API bool ResultAssetFilter(const FAssetData& AssetData);
 
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 private:
