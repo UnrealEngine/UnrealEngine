@@ -334,7 +334,9 @@ void BodyMeasurement::UpdateVisualizationMeasurementPoints(const Eigen::Matrix3X
             auto projectToPlane = [&](const Eigen::Vector3f& point) {
                 Eigen::Vector3f n = m_normal;
                 float d = (point - pointOnPlane).dot(n);
-                return point - d * n;
+                // .eval() materialises the result; without it the returned Eigen expression
+                // holds a reference to local `n` (stack-use-after-scope, ASan-flagged).
+                return (point - d * n).eval();
             };
 
             Eigen::Matrix3Xf resampledPoints = CatmullRom<float, 3>(measurementPoints, resampling, true).SampledPoints().ControlPoints();

@@ -5635,6 +5635,16 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
                 DeserializeEigenMatrix(archive, InputStream, faceStateData);
                 state->m->faceState->DeserializeFromVector(faceStateData);
             }
+            else if (hasFaceState && !m->facePatchBlendModel)
+            {
+                // File contains faceStateData bytes but we don't have a patch
+                // blend model to deserialise them. Skipping would misalign
+                // every subsequent field (ScaleFactor, EvaluatePose). Drain
+                // the bytes into a throwaway vector so the stream cursor
+                // lands on the right offset.
+                Eigen::VectorXf throwaway;
+                DeserializeEigenMatrix(archive, InputStream, throwaway);
+            }
             else if (m->facePatchBlendModel)
             {
                 state->m->faceState = m->facePatchBlendModel->CreateState();
@@ -6227,6 +6237,7 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
     	else
     	{
     		auto rbfMatrix = m->rbfPCA.calculateResult(State.m->GuiControls(m->globalIndices));
+    		const float uniformScale = (State.m->ScaleFactor != 0.0f) ? State.m->ScaleFactor : 1.0f;
     		for (std::uint16_t jg = 0; jg < m->jointGroupInputIndices.size(); ++jg)
     		{
     			assert(jg < m->jointGroupOutputIndices.size());
@@ -6238,8 +6249,20 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
     			values.reserve(inputIndices.size() * outputIndices.size());
     			for (const auto oi : outputIndices)
     			{
+    				const int dof = oi % 9;
     				float multiplier = 1.0f;
-    				if (oi % 9 > 2 && oi % 9 < 6){
+    				if (dof < 3)
+    				{
+    					// translation rows — pre-scale by character UniformScale.
+    					// Internally these deltas live unscaled and get folded
+    					// through ScaleVertices/ScaleJointMatrices at eval. The
+    					// DNA consumer doesn't apply UniformScale, so write the
+    					// already-scaled magnitude so the on-disk values match
+    					// the rendered mesh's joint deltas.
+    					multiplier = uniformScale;
+    				}
+    				else if (dof < 6)
+    				{
     					multiplier = rad2deg;
     				}
     				for (const auto ii : inputIndices)
@@ -6369,6 +6392,8 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
     Eigen::Matrix3Xf VertexDeltas = state.m->VertexDeltas;
     Eigen::Matrix3Xf BodySeamDelta = state.m->BodySeamDelta;
     Eigen::Matrix3Xf JointDeltas = state.m->JointDeltas;
+    float ScaleFactor = state.m->ScaleFactor;
+
     if (VertexDeltas.size() == 0)
     {
         VertexDeltas = Eigen::Matrix3Xf::Zero(3, m->rigGeometry->GetMesh(0).NumVertices());
@@ -6388,30 +6413,62 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
         {
             return;
         }
+        // Anatomical joint-into-shape merges. The DNA exposes joint-only PCA
+        // regions (`local_joint_upperarm_l`, `local_joint_lowerarm_l`, ...)
+        // that aren't reachable from the shape-keyed iteration on their own
+        // — `regionNames` keeps them as separate `joint_*` entries so engine
+        // consumers don't need to change. For blending, we route each joint
+        // region into the anatomically-adjacent shape region so a shape-side
+        // iteration picks up both PCAs in one pass. Keep this table tight;
+        // anything not listed here keeps the existing 1:1 behavior.
+        static const std::map<std::string, std::string> jointMergedIntoShape = {
+            { "bicep_l",   "upperarm_l" },
+            { "bicep_r",   "upperarm_r" },
+            { "forearm_l", "lowerarm_l" },
+            { "forearm_r", "lowerarm_r" },
+        };
+        // Joint-region names to drive `skeletonPcaControls["joint_*"]` and
+        // `regionToJoints[*]` for this iteration: the literal region name
+        // plus any anatomical alias from the table above.
+        std::vector<std::string> jointRegions;
+        jointRegions.push_back(m->regionNames[idx]);
+        if (auto aliasIt = jointMergedIntoShape.find(m->regionNames[idx]); aliasIt != jointMergedIntoShape.end())
+        {
+            jointRegions.push_back(aliasIt->second);
+        }
+
         for (const auto& [alpha, otherState] : States)
         {
             if ((Type == BodyAttribute::Skeleton) || (Type == BodyAttribute::Both))
             {
-                auto it = m->skeletonPcaControls.find("joint_" + m->regionNames[idx]);
-                if (it != m->skeletonPcaControls.end())
+                std::set<int> visitedJoints;
+                for (const std::string& jointRegion : jointRegions)
                 {
-                    rawControls(it->second) += alpha * (otherState->m->RawControls(it->second) - rawControls(it->second));
-                }
-                if ((otherState->m->JointDeltas.size() > 0) || (state.m->JointDeltas.size() > 0))
-                {
-                    for (int ji : m->regionToJoints[m->regionNames[idx]])
+                    auto it = m->skeletonPcaControls.find("joint_" + jointRegion);
+                    if (it != m->skeletonPcaControls.end())
                     {
-                        if ((ji < otherState->m->JointDeltas.cols()) && (ji < state.m->JointDeltas.cols()))
+                        rawControls(it->second) += alpha * (otherState->m->RawControls(it->second) - rawControls(it->second));
+                    }
+                    if ((otherState->m->JointDeltas.size() > 0) || (state.m->JointDeltas.size() > 0))
+                    {
+                        for (int ji : m->regionToJoints[jointRegion])
                         {
-                            JointDeltas.col(ji) += alpha * (otherState->m->VertexDeltaScale * otherState->m->JointDeltas.col(ji)) - state.m->JointDeltas.col(ji);
-                        }
-                        else if (ji < otherState->m->JointDeltas.cols())
-                        {
-                            JointDeltas.col(ji) += alpha * (otherState->m->VertexDeltaScale * otherState->m->JointDeltas.col(ji));
-                        }
-                        else
-                        {
-                            JointDeltas.col(ji) -= alpha * state.m->JointDeltas.col(ji);
+                            if (!visitedJoints.insert(ji).second) continue;  // dedupe across aliased regions
+                            if ((ji < otherState->m->JointDeltas.cols()) && (ji < state.m->JointDeltas.cols()))
+                            {
+                                // alpha * (other_scaled - state) — was `alpha*X - Y`
+                                // due to operator precedence which made t=0 collapse
+                                // JointDeltas to zero instead of leaving it at A.
+                                JointDeltas.col(ji) += alpha * ((otherState->m->VertexDeltaScale * otherState->m->JointDeltas.col(ji)) - state.m->JointDeltas.col(ji));
+                            }
+                            else if (ji < otherState->m->JointDeltas.cols())
+                            {
+                                JointDeltas.col(ji) += alpha * (otherState->m->VertexDeltaScale * otherState->m->JointDeltas.col(ji));
+                            }
+                            else
+                            {
+                                JointDeltas.col(ji) -= alpha * state.m->JointDeltas.col(ji);
+                            }
                         }
                     }
                 }
@@ -6459,6 +6516,17 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
         {
             BlendRegion(idx);
         }
+        // Global blend only — uniform scale is a character-wide property
+        // (applied via ScaleVertices in EvaluateState), so it belongs with
+        // Skeleton/Both blending and only when we're morphing the whole
+        // character. Per-region blends leave it untouched.
+        if ((Type == BodyAttribute::Skeleton) || (Type == BodyAttribute::Both))
+        {
+            for (const auto& [alpha, otherState] : States)
+            {
+                ScaleFactor += alpha * (otherState->m->ScaleFactor - ScaleFactor);
+            }
+        }
     }
     else
     {
@@ -6478,6 +6546,39 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
     }
 
     state.m->RawControls = rawControls;
+    state.m->ScaleFactor = ScaleFactor;
+
+    // JointDeltas had per-region accumulation above but historically was
+    // never assigned back — joint contributions to the blend went to /dev/null.
+    if (JointDeltas.squaredNorm() > 0)
+    {
+        state.m->JointDeltas = JointDeltas;
+    }
+    else
+    {
+        state.m->JointDeltas.setZero();
+    }
+
+    // Flat-lerp faceState across all participating states. SerializeToVector
+    // packs (regionScales, regionRotations, regionTranslations, regionPcaWeights)
+    // into one vector; lerping the vector covers every patch's PCA / scale /
+    // translation in one shot. Quaternion components lerp (not slerp) — fine
+    // for small inter-state rotations, exact at the endpoints. Only runs in
+    // the global-region path so per-region blends don't disturb the face PCA.
+    const bool isGlobalBlend = (RegionIndex < 0) || (RegionIndex >= numRegions);
+    if (isGlobalBlend && state.m->faceState)
+    {
+        Eigen::VectorXf faceVec = state.m->faceState->SerializeToVector();
+        for (const auto& [alpha, otherState] : States)
+        {
+            if (!otherState->m->faceState) continue;
+            const Eigen::VectorXf otherVec = otherState->m->faceState->SerializeToVector();
+            if (otherVec.size() != faceVec.size()) continue;  // shape mismatch — skip
+            faceVec += alpha * (otherVec - faceVec);
+        }
+        state.m->faceState->DeserializeFromVector(faceVec);
+    }
+
     if (VertexDeltas.squaredNorm() > 0)
     {
         state.m->VertexDeltas = VertexDeltas;
