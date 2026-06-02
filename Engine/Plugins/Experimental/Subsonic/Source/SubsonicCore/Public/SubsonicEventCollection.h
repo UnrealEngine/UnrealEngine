@@ -11,6 +11,7 @@
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
 #include "SubsonicParameterStore.h"
+#include "UObject/Interface.h"
 #include "UObject/NameTypes.h"
 
 #include "SubsonicEventCollection.generated.h"
@@ -19,6 +20,10 @@
 
 namespace UE::Subsonic::Core
 {
+	// Forward Declarations
+	struct FSubsonicEventCollectionDefinition;
+	class USubsonicEventCollectionCore;
+
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Play)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Stop)
@@ -308,6 +313,22 @@ namespace UE::Subsonic::Core
 		TArray<FSubsonicEventActionDefinition> ActionCollection;
 	};
 
+	// Core implementation of collection split out to support non-UObject
+	// interface implementation of collection references without GC-managed
+	// lifetime.
+	UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+	class USubsonicEventCollectionCore : public UInterface
+	{
+		GENERATED_BODY()
+
+	};
+
+	class ISubsonicEventCollectionCore : public IInterface
+	{
+		GENERATED_BODY()
+
+		UE_API virtual const FSubsonicEventCollectionDefinition& GetDefinition() const = 0;
+	};
 
 	USTRUCT(MinimalAPI, BlueprintType)
 	struct FSubsonicEventCollectionDefinition final

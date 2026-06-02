@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "EdGraphUtilities.h"
+#include "K2Node_ExecuteSubsonicEvent.h"
+#include "K2Node_ExecuteSubsonicEventCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SubsonicEventCollectionViews.h"
 #include "SubsonicGeneratorSourceContextCustomization.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicGraphPanelPinFactory.h"
 #include "SubsonicParameterStore.h"
 #include "SubsonicParameterStoreCustomization.h"
 #include "SubsonicSlateStyle.h"
@@ -63,13 +67,21 @@ namespace UE::Subsonic::Editor
 			// Register Property Type Customizations
 			PropertyModule.RegisterCustomPropertyTypeLayout(
 				FSubsonicParameterStore::StaticStruct()->GetFName(),
-				FOnGetPropertyTypeCustomizationInstance::CreateStatic(
-					&FSubsonicParameterStoreCustomization::MakeInstance));
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSubsonicParameterStoreCustomization::MakeInstance));
 
 			PropertyModule.RegisterCustomPropertyTypeLayout(
 				FGeneratorSourceContext::StaticStruct()->GetFName(),
-				FOnGetPropertyTypeCustomizationInstance::CreateStatic(
-					&FGeneratorSourceContextCustomization::MakeInstance));
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FGeneratorSourceContextCustomization::MakeInstance));
+
+			PropertyModule.RegisterCustomClassLayout(
+				UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName(),
+				FOnGetDetailCustomizationInstance::CreateStatic(&FK2Node_ExecuteSubsonicEventCustomization::MakeInstance));
+
+			// Register the pin factory that swaps in the Event-name dropdown
+			// for UK2Node_ExecuteSubsonicEvent's Event pin when the bound
+			// Collection is resolved.
+			PinFactory = MakeShared<FSubsonicGraphPanelPinFactory>();
+			FEdGraphUtilities::RegisterVisualPinFactory(PinFactory);
 
 			StyleSet = MakeShared<FSlateStyle>();
 		}
@@ -83,6 +95,14 @@ namespace UE::Subsonic::Editor
 					FSubsonicParameterStore::StaticStruct()->GetFName());
 				PropertyModule.UnregisterCustomPropertyTypeLayout(
 					FGeneratorSourceContext::StaticStruct()->GetFName());
+				PropertyModule.UnregisterCustomClassLayout(
+					UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName());
+			}
+
+			if (PinFactory.IsValid())
+			{
+				FEdGraphUtilities::UnregisterVisualPinFactory(PinFactory);
+				PinFactory.Reset();
 			}
 
 			CollectionViewEntries.Reset();
@@ -90,6 +110,7 @@ namespace UE::Subsonic::Editor
 		}
 
 		TSharedPtr<FSlateStyleSet> StyleSet;
+		TSharedPtr<FGraphPanelPinFactory> PinFactory;
 	};
 } // namespace UE::Subsonic::Editor
 

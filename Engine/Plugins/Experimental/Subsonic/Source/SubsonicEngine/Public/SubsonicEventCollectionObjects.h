@@ -13,12 +13,12 @@
 namespace UE::Subsonic
 {
 	UCLASS(MinimalAPI, BlueprintType)
-	class USubsonicEventCollection final : public UObject
+	class USubsonicEventCollection final : public UObject, public Core::ISubsonicEventCollectionCore
 	{
 		GENERATED_BODY()
 
 	public:
-		UE_API const Core::FSubsonicEventCollectionDefinition& GetDefinition() const;
+		UE_API virtual const Core::FSubsonicEventCollectionDefinition& GetDefinition() const override;
 
 #if WITH_EDITOR
 		UE_API static FName GetDefinitionPropertyName();
@@ -58,13 +58,45 @@ namespace UE::Subsonic
 		// Creates a transient executor that is bound to the given collection.
 		UE_API static USubsonicEventCollectionExecutor* Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, Audio::FDeviceId DeviceId);
 
-		// Executes the event identified by EventTag, overlaying Parameters as the
-		// trigger-scope parameter store on top of any executor-scope parameters
-		// already set on the underlying FSubsonicExecutor. Returns true when the
-		// tag matched a registered event and execution was dispatched, false when
-		// the tag did not resolve or the underlying executor was invalid.
-		UFUNCTION(BlueprintCallable, Category = "Subsonic|Collection|Events", meta = (AutoCreateRefTerm = "Parameters"))
+		// Executes an event with the given gameplay tag if it exists.
+		// Returns true if event was found and executed, false otherwise.
+		//
+		// BlueprintInternalUseOnly: callers in Blueprint graphs should use the
+		// Execute Subsonic Event K2Node (UK2Node_ExecuteSubsonicEvent), which
+		// surfaces a dropdown of the bound Collection's public events and
+		// strongly-typed per-parameter pins, then expands into ExecuteEventBP.
+		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "Subsonic|Internal", meta = (AutoCreateRefTerm = "Parameters"))
 		UE_API bool ExecuteEvent(FGameplayTag EventTag, const FSubsonicParameterStore& Parameters);
+
+		struct FPinValueRef
+		{
+			FName Name;
+			const FProperty* Property = nullptr;
+			const void* Address = nullptr;
+		};
+
+		// Inflates Store from a flat array of pin-value triplets. Each non-empty
+		// triplet is forwarded to FSubsonicParameterStore::SetValue (which lazily
+		// grows the bag schema and copies the value via FInstancedPropertyBag).
+		// Triplets with NAME_None, null Property, or null Address are skipped.
+		UE_API static void InflateStoreFromPinValues(FSubsonicParameterStore& OutStore, TConstArrayView<FPinValueRef> PinValues);
+
+		// Native worker invoked by execExecuteEventBP. Builds a fresh parameter
+		// store from PinValues, overlays Override on top, and forwards to the
+		// existing FSubsonicExecutor::ExecuteEvent path. Exposed so unit tests
+		// can drive the runtime path without a script-stack mock.
+		UE_API bool ExecuteWithPinValues(FGameplayTag EventTag, TConstArrayView<FPinValueRef> PinValues, const FSubsonicParameterStore& Override);
+
+		// CustomThunk-driven Blueprint entry point spawned by UK2Node_ExecuteSubsonicEvent.
+		// Reads (FName, wildcard) pairs off the BP script stack until the variadic
+		// terminator and forwards them to ExecuteWithPinValues. Not callable from
+		// native code directly -- use ExecuteWithPinValues for that.
+		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, CustomThunk,
+			Category = "Subsonic|Internal",
+			meta = (Variadic, AutoCreateRefTerm = "Override"))
+		UE_API bool ExecuteEventBP(FGameplayTag EventTag, UPARAM(Ref) const FSubsonicParameterStore& Override);
+
+		DECLARE_FUNCTION(execExecuteEventBP);
 
 		// Returns collection executor is bound to.
 		UE_API const USubsonicEventCollection* GetCollection() const;

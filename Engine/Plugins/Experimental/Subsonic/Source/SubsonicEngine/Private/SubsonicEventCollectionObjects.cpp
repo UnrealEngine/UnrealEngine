@@ -4,8 +4,10 @@
 
 #include "AudioDevice.h"
 #include "Engine/World.h"
+#include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
+#include "SubsonicParameterStore.h"
 
 
 namespace UE::Subsonic
@@ -53,17 +55,43 @@ namespace UE::Subsonic
 		Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 #if WITH_EDITORONLY_DATA
+		// The FInstancedPropertyBag UPROPERTY inside FSubsonicParameterStore is the
+		// schema/value boundary: a chain ending at this node indicates a structural
+		// edit (parameter add / remove / rename / type change); a chain extending
+		// past it indicates a value-only edit on a bag entry. Bindings can only be
+		// invalidated by structural edits, so only those should run the prompt.
+		const FName BagPropName = FSubsonicParameterStore::GetParametersPropertyName();
+		const FName BindingsPropName = Core::FSubsonicEventActionBase::GetBindingsParameterName();
+
+		bool bIsParameterChange = false;
+		bool bIsStructuralChange = false;
+
 		for (auto* Node = PropertyChangedEvent.PropertyChain.GetHead(); Node; Node = Node->GetNextNode())
 		{
 			const FName PropName = Node->GetValue()->GetFName();
-			if (PropName == Core::FSubsonicEventCollectionDefinition::GetParametersPropertyName()
-				|| PropName == Core::FSubsonicEvent::GetParametersPropertyName()
-				|| PropName == Core::FSubsonicEventActionBase::GetBindingsParameterName())
+
+			if (PropName == BindingsPropName)
 			{
-				CollectionDefinition.RemoveStaleBindings(GetHandle(), true /* bPromptRemoval */);
-				CollectionDefinition.BindAllParameters();
+				bIsParameterChange = true;
+				bIsStructuralChange = true;
 				break;
 			}
+
+			if (PropName == BagPropName)
+			{
+				bIsParameterChange = true;
+				bIsStructuralChange = (Node->GetNextNode() == nullptr);
+				break;
+			}
+		}
+
+		if (bIsStructuralChange)
+		{
+			CollectionDefinition.RemoveStaleBindings(GetHandle(), true /* bPromptRemoval */);
+		}
+		if (bIsParameterChange)
+		{
+			CollectionDefinition.BindAllParameters();
 		}
 #endif // WITH_EDITORONLY_DATA
 	}
@@ -183,7 +211,81 @@ namespace UE::Subsonic
 
 	bool USubsonicEventCollectionExecutor::ExecuteEvent(FGameplayTag EventTag, const FSubsonicParameterStore& Parameters)
 	{
-		return Executor.IsValid() && Executor->ExecuteEvent(EventTag.GetTagName(), Parameters);
+		return Executor.IsValid() && Executor->IsValid() && Executor->ExecuteEvent(EventTag.GetTagName(), Parameters);
+	}
+
+	void USubsonicEventCollectionExecutor::InflateStoreFromPinValues(FSubsonicParameterStore& OutStore, TConstArrayView<FPinValueRef> PinValues)
+	{
+		for (const FPinValueRef& Pin : PinValues)
+		{
+			if (!Pin.Name.IsNone() && Pin.Property && Pin.Address)
+			{
+				OutStore.SetValue(Pin.Name, Pin.Property, Pin.Address);
+			}
+		}
+	}
+
+	bool USubsonicEventCollectionExecutor::ExecuteWithPinValues(FGameplayTag EventTag, TConstArrayView<FPinValueRef> PinValues, const FSubsonicParameterStore& Override)
+	{
+		if (Executor.IsValid() && Executor->IsValid())
+		{
+			// Layer the per-pin values first, then overlay Override on top so advanced override-pin values win on conflicting keys.
+			FSubsonicParameterStore Store;
+			InflateStoreFromPinValues(Store, PinValues);
+			Store.MergeFrom(Override);
+
+			return Executor->ExecuteEvent(EventTag.GetTagName(), Store);
+		}
+
+		return false;
+	}
+
+	DEFINE_FUNCTION(USubsonicEventCollectionExecutor::execExecuteEventBP)
+	{
+		// Declared parameters first, in declaration order: EventTag (FGameplayTag, by value)
+		// then Override (FSubsonicParameterStore, by ref due to UPARAM(Ref)).
+		P_GET_STRUCT(FGameplayTag, EventTag);
+		P_GET_STRUCT_REF(FSubsonicParameterStore, Override);
+
+		// Variadic tail: (FName, wildcard) pairs until the BP VM emits
+		// EX_EndFunctionParms. The pin layout is enforced by the K2Node's
+		// ExpandNode, which always emits paired Name/Value pins so the
+		// loop steps two args per iteration. TInlineAllocator avoids the
+		// heap for typical event payload sizes.
+		TArray<FPinValueRef, TInlineAllocator<8>> PinValues;
+		while (*Stack.Code != EX_EndFunctionParms)
+		{
+			FPinValueRef Pin;
+			Stack.StepCompiledIn<FNameProperty>(&Pin.Name);
+
+			Stack.MostRecentProperty = nullptr;
+			Stack.MostRecentPropertyAddress = nullptr;
+			Stack.StepCompiledIn<FProperty>(nullptr);
+			Pin.Property = Stack.MostRecentProperty;
+			Pin.Address = Stack.MostRecentPropertyAddress;
+
+			PinValues.Add(Pin);
+		}
+
+		P_FINISH;
+
+		P_NATIVE_BEGIN;
+		bool bResult = false;
+		if (USubsonicEventCollectionExecutor* Self = P_THIS)
+		{
+			bResult = Self->ExecuteWithPinValues(EventTag, PinValues, Override);
+		}
+		*static_cast<bool*>(RESULT_PARAM) = bResult;
+		P_NATIVE_END;
+	}
+
+	bool USubsonicEventCollectionExecutor::ExecuteEventBP(FGameplayTag /*EventTag*/, const FSubsonicParameterStore& /*Override*/)
+	{
+		// CustomThunk placeholder: real dispatch runs in execExecuteEventBP.
+		// UHT requires a definition for CustomThunk UFUNCTIONs even though the
+		// generated bytecode path never invokes this body.
+		checkNoEntry();
+		return false;
 	}
 
 	const USubsonicEventCollection& USubsonicEventCollectionExecutor::GetCollectionChecked() const
