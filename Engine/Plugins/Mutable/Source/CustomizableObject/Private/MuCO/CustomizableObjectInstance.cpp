@@ -15,7 +15,6 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "MaterialDomain.h"
-#include "MutableStreamRequest.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -5195,7 +5194,7 @@ void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUp
 		}
 
 		// Try to bundle Jobs so all cost roughly the same. Large Jobs are already split so they cost about MaxJobCost.
-		// It uses a gready approach and assumes in general Jobs are sorted by cost.
+		// It uses a greedy approach and assumes in general Jobs are sorted by cost.
 		const int32 NumJobs = Jobs.Num();
 		for (int32 JobIndex = 0; JobIndex < NumJobs;)
 		{

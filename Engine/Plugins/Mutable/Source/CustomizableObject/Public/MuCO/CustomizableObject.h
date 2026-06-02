@@ -160,10 +160,13 @@ struct FCompileParams
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
 	ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast;
 
+	/** Marked used to know if the compilation is performed before the COI gets to be baked. */
+	bool bIsForBaking = false;
+	
 	/** Called once the compilation request has finished (successfully or not). */
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
 	FCompileDelegate Callback;
-
+	
 	/** See Callback. */
 	FCompileNativeDelegate CallbackNative;
 };

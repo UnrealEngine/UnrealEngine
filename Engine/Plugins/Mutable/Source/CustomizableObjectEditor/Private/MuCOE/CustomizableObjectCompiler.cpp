@@ -1021,11 +1021,12 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->bCompiledWithHDTextureCompression = CurrentOptions.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
 
-#if WITH_EDITORONLY_DATA
+		// Store if the target of this compilation was to precede the baking of a COI.
+		ModelResources->bIsForBaking = CurrentOptions.bIsForBaking;
+		
 		// Cache the tables that are used by more than one param so that CompileOnlySelected can work properly
 		ModelResources->TableToParamNames = MoveTemp(GenerationContext.TableToParamNames);
 		ModelResources->CustomizableObjectPathMap = MoveTemp(GenerationContext.CustomizableObjectPathMap);
-#endif
 
 		ModelResources->ComponentNamesPerObjectComponent = MoveTemp(GenerationContext.ComponentNames);
 

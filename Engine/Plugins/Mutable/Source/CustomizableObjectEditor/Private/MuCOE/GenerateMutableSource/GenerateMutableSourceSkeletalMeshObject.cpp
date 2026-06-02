@@ -72,19 +72,27 @@ namespace UE::Mutable::Private
 		}
 		
 		uint8 FirstLODAvailable = 0;
-
-		// Find the MinLOD available for the target platform
-		if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+		
+		if (ensure(GenerationContext.CompilationContext) && GenerationContext.CompilationContext->Options.bIsForBaking)
 		{
-			FirstLODAvailable = Result->MinQualityLevelLODs.Default;
+			// When the intention is to perform a bake generate all LODs so the resulting mesh can be then edited LOD wise as any other SKM asset
+			FirstLODAvailable = 0;
 		}
 		else
 		{
-			FirstLODAvailable = Result->MinLODs.GetValueForPlatform(*PlatformName);
+			// Find the MinLOD available for the target platform
+			if (GEngine && GEngine->UseSkeletalMeshMinLODPerQualityLevels)
+			{
+				FirstLODAvailable = Result->MinQualityLevelLODs.Default;
+			}
+			else
+			{
+				FirstLODAvailable = Result->MinLODs.GetValueForPlatform(*PlatformName);
+			}
+			
+			FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
 		}
-
-		FirstLODAvailable = FMath::Clamp(FirstLODAvailable, 0, NumLODs - 1);
-
+		
 		// Adjust MinQualityLevelLODs to be higher than the FirstLODAvailable;
 		Result->MinQualityLevelLODs.Default = static_cast<int32>(FirstLODAvailable);
 		for (TTuple<int32, int32>& Pair : Result->MinQualityLevelLODs.PerQuality)
@@ -101,9 +109,8 @@ namespace UE::Mutable::Private
 		for (int32 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
 		{
 			FLODInfo& LODInfo = Result->LODInfos[LODIndex];
-			
-			const FSkeletalMeshLODInfo* ReferenceLODInfo = Options.ReferenceSkeletalMesh->GetLODInfo(LODIndex);
-			if (ReferenceLODInfo)
+
+			if (const FSkeletalMeshLODInfo* ReferenceLODInfo = Options.ReferenceSkeletalMesh->GetLODInfo(LODIndex))
 			{
 				// Copy LOD info data from the reference skeletal mesh
 				LODInfo.ScreenSize = ReferenceLODInfo->ScreenSize.GetValueForPlatform(*PlatformName);

@@ -1374,6 +1374,7 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 		CompileRequest->bSkipIfNotOutOfDate = Params->bSkipIfNotOutOfDate;
 		CompileRequest->Options.TextureCompression = Params->TextureCompression;
 		CompileRequest->Options.bGatherReferences = Params->bGatherReferences;
+		CompileRequest->Options.bIsForBaking = Params->bIsForBaking;
 		CompileRequest->Callback = Params->Callback;
 		CompileRequest->CallbackNative = Params->CallbackNative;
 

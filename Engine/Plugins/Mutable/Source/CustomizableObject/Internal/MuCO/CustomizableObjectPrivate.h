@@ -903,9 +903,13 @@ public:
 	/** Currently not used, this option should be selectable from editor maybe as a compilation flag */
 	UPROPERTY()
 	bool bAllowClothingPhysicsEditsPropagation = true;
-
+	
 #if WITH_EDITORONLY_DATA
 
+	/** If the object is compiled to later perform a COI bake. */
+	UPROPERTY()
+	bool bIsForBaking = false;
+	
 	// Stores what param names use a certain table as a table can be used from multiple table nodes, useful for partial compilations to restrict params
 	UPROPERTY()
 	TMap<FString, FMutableParamNameSet> TableToParamNames;

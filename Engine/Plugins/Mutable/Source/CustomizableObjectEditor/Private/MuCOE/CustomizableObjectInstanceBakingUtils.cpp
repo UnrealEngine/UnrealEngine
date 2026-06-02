@@ -18,8 +18,6 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 
 #include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMipDataProvider.h"
 #include "MuT/UnrealPixelFormatOverride.h"
@@ -392,6 +390,7 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 
 	FCompileParams CompileParams;
 	CompileParams.bAsync = true;
+	CompileParams.bIsForBaking = true;
 	CompileParams.CallbackNative = InCustomizableObjectCompilationDelegate;
 	CompileParams.CompileOnlySelectedInstance = bPerformPartialCompilation ? &InTargetInstance : nullptr;
 	CompileParams.TextureCompression =  ECustomizableObjectTextureCompression::HighQuality;
@@ -401,8 +400,10 @@ void ScheduleCOCompilationForBaking(UCustomizableObjectInstance& InTargetInstanc
 	{
 		if (const UModelResources* ModelResources = CustomizableObjectPrivate->GetModelResources())
 		{
-			// Force the recompilation if the last compilation was not using high quality texture compression settings
-			CompileParams.bSkipIfNotOutOfDate = ModelResources->bCompiledWithHDTextureCompression;
+			// Force the recompilation if the last compilation... 
+			//	was not using high quality texture compression settings
+			//	or if it was not performed for baking a COI.
+			CompileParams.bSkipIfNotOutOfDate = ModelResources->bCompiledWithHDTextureCompression && ModelResources->bIsForBaking;
 		}
 	}
 

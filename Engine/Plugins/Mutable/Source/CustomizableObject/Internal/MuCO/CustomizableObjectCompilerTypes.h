@@ -87,6 +87,11 @@ struct FCompilationOptions
 	 * This option does not modify the DDC Key. 
 	 */
 	bool bStoreCompiledDataInDDC = false;
+
+	/**
+	 * Determines if the compilation of the CO was to be able to later perform the baking of a COI
+	 */
+	bool bIsForBaking = false;
 	
 	/** Stores the only option of an Int Param that should be compiled. */
 	TMap<FString, FString> ParamNamesToSelectedOptions;
