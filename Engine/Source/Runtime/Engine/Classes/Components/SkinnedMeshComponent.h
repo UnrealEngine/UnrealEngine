@@ -57,7 +57,14 @@ namespace UE::Anim
 {
 	struct FSkinnedMeshComponentExtensions;
 	ENGINE_API extern bool bUseSafeMeshPoseIndices;
+	/** When true, keeps hidden bones in the animation required-bone set so the anim graph still evaluates them, and lets physics constraint drive treat them as visible. Does not unhide bones on the render thread. Toggleable at runtime via a.AlwaysAnimateHiddenBones. */
+	ENGINE_API extern bool GAlwaysAnimateHiddenBones;
 }
+
+#if !UE_BUILD_SHIPPING
+/** When true, overrides bones hidden via USkinnedMeshComponent::HideBone so they render and animate as visible. Toggleable at runtime via r.SkinnedMesh.ForceShowHiddenBones. */
+extern ENGINE_API bool GSkinnedMeshForceShowHiddenBones;
+#endif // !UE_BUILD_SHIPPING
 
 DECLARE_DELEGATE_OneParam(FOnAnimUpdateRateParamsCreated, FAnimUpdateRateParameters*)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnTickPose, USkinnedMeshComponent* /*SkinnedMeshComponent*/, float /*DeltaTime*/, bool /*bNeedsValidRootMotion*/)

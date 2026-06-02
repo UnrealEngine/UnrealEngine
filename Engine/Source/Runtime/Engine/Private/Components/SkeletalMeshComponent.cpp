@@ -2298,6 +2298,13 @@ void USkeletalMeshComponent::ComputeValidMeshPoseTransforms(TArray<FBoneIndexTyp
 	check(SkeletalMeshComponent != nullptr);
 	check(SkeletalMesh != nullptr);
 
+#if !UE_BUILD_SHIPPING
+	if (GSkinnedMeshForceShowHiddenBones || UE::Anim::GAlwaysAnimateHiddenBones)
+	{
+		return;
+	}
+#endif
+
 	const TArray<uint8>& EditableBoneVisibilityStates = SkeletalMeshComponent->GetEditableBoneVisibilityStates();
 	if (SkeletalMeshComponent->ShouldUpdateBoneVisibility() && EditableBoneVisibilityStates.Num() > 0)
 	{

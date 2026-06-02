@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "Components/SkinnedMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "HAL/LowLevelMemStats.h"
 #include "RenderingThread.h"
@@ -72,6 +73,36 @@ namespace UE::Anim
 	FAutoConsoleVariableRef CVarUseSafeMeshPoseIndices(TEXT("a.UseSafeMeshPoseIndices"), bUseSafeMeshPoseIndices
 		, TEXT("Whether to compute and use valid mesh pose indices on skeletal mesh components. This allows us to safely reset missing bones in leader/follower setups. This has a small additional cost.")
 		, ECVF_Default);
+
+#if !UE_BUILD_SHIPPING
+	static void MarkAllSkeletalMeshRequiredBonesDirty()
+	{
+		// Mark required-bones dirty on every skeletal mesh component so RecalcRequiredBones
+		// (and ExcludeHiddenBones) runs again on the next animation update and the hidden-bone
+		// override takes effect immediately.
+		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		{
+			USkeletalMeshComponent* Comp = *It;
+			if (IsValid(Comp))
+			{
+				Comp->bRequiredBonesUpToDate = false;
+			}
+		}
+	}
+
+	bool GAlwaysAnimateHiddenBones = false;
+	static void OnAlwaysAnimateHiddenBonesChanged(IConsoleVariable* /*Var*/)
+	{
+		UE::Anim::MarkAllSkeletalMeshRequiredBonesDirty();
+	}
+	FAutoConsoleVariableRef CVarAlwaysAnimateHiddenBones(
+		TEXT("a.AlwaysAnimateHiddenBones"),
+		GAlwaysAnimateHiddenBones,
+		TEXT("When true, hidden bones remain in the animation required-bone set and are still evaluated by the anim graph, and physics constraint drive treats them as visible. Rendering still hides them. Toggleable at runtime."),
+		FConsoleVariableDelegate::CreateStatic(&OnAlwaysAnimateHiddenBonesChanged),
+		ECVF_Default
+	);
+#endif
 }
 
 #if !UE_BUILD_SHIPPING
@@ -83,6 +114,21 @@ FAutoConsoleVariableRef CVarSkeletalMeshForceLOD(
 	ECVF_Default
 	);
 #endif
+
+#if !UE_BUILD_SHIPPING
+bool GSkinnedMeshForceShowHiddenBones = false;
+static void OnSkinnedMeshForceShowHiddenBonesChanged(IConsoleVariable* /*Var*/)
+{
+	UE::Anim::MarkAllSkeletalMeshRequiredBonesDirty();
+}
+FAutoConsoleVariableRef CVarSkinnedMeshForceUnhideBones(
+	TEXT("r.SkinnedMesh.ForceShowHiddenBones"),
+	GSkinnedMeshForceShowHiddenBones,
+	TEXT("When true, overrides bones hidden via USkinnedMeshComponent::HideBone so they render and animate as visible. Toggleable at runtime."),
+	FConsoleVariableDelegate::CreateStatic(&OnSkinnedMeshForceShowHiddenBonesChanged),
+	ECVF_Default
+	);
+#endif // !UE_BUILD_SHIPPING
 
 int32 GSkeletalMeshLODBias = 0;
 FAutoConsoleVariableRef CVarSkeletalMeshLODBias(
@@ -4451,6 +4497,13 @@ void USkinnedMeshComponent::UnHideBone( int32 BoneIndex )
 
 bool USkinnedMeshComponent::IsBoneHidden( int32 BoneIndex ) const
 {
+#if !UE_BUILD_SHIPPING
+	if (GSkinnedMeshForceShowHiddenBones)
+	{
+		return false;
+	}
+#endif
+
 	const TArray<uint8>& EditableBoneVisibilityStates = GetEditableBoneVisibilityStates();
 	if (ShouldUpdateBoneVisibility() && BoneIndex < EditableBoneVisibilityStates.Num())
 	{

@@ -815,8 +815,13 @@ void USkeletalMeshComponent::UpdateRBJointMotors()
 			int32 BoneIndex = GetSkeletalMeshAsset()->GetRefSkeleton().FindBoneIndex(JointChildBoneName);
 
 			// If we found this bone, and a visible bone that is not the root, and its joint is motorised in some way..
+#if !UE_BUILD_SHIPPING
+			const bool bForceVisible = GSkinnedMeshForceShowHiddenBones || UE::Anim::GAlwaysAnimateHiddenBones;
+#else
+			const bool bForceVisible = false;
+#endif
 			if( (BoneIndex != INDEX_NONE) && (BoneIndex != 0) &&
-				(GetBoneVisibilityStates()[BoneIndex] == BVS_Visible) &&
+				(bForceVisible || GetBoneVisibilityStates()[BoneIndex] == BVS_Visible) &&
 				(CI->IsAngularOrientationDriveEnabled()) )
 			{
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
