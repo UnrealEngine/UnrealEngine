@@ -322,6 +322,11 @@ $ bWithFixedTimeStepSupport (Boolean): Whether to enable the support for FixedTi
 
 $ bWithExtendedTLS (Boolean): Whether to enable support for the extended tls system
 
+$ bAllowEngineStdioOutput (Boolean): Whether shared engine code is allowed to write directly to the standard I/O streams (stdout/stderr). Default true. 
+    * Program targets that reserve stdout for their own structured output (for example, command-line tools that emit JSON or text intended to be consumed by another process) should set this to false. When false, the engine skips installing stdout-bridging output devices and other features that would emit errors etc onto stdout. 
+    * Controls UE_ALLOW_ENGINE_STDIO_OUTPUT 
+    * Orthogonal to bInstallConsole / FOutputDeviceConsole (which handles allocated console windows for WINDOWS-subsystem targets).
+
 $ bUseLoggingInShipping (Boolean): Whether to turn on logging for test/shipping builds.
 
 $ bUseConsoleInShipping (Boolean): Whether to turn on console for shipping builds.
