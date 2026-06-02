@@ -35,7 +35,8 @@ namespace EpicGames.Perforce
 			".uproject",
 			".uplugin",
 			".sln",
-			".native.verse"
+			".native.verse",
+			".verse"
 		];
 
 		/// <summary>
