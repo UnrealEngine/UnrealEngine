@@ -327,7 +327,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 	{
 		// Try using the default value; if not NULL, it will either match the current value (if default-initialized) or it will be verified by CheckValidObject().
 		// If we do not have a default value (it is also NULL), then we fall through to try and construct a default value and report this as a failure case on load.
-		UObject* DefaultValue = Defaults ? GetObjectPtrPropertyValue(Defaults) : nullptr;
+		UObject* DefaultValue = Defaults ? GetObjectPropertyValue(Defaults) : nullptr;
 		if (DefaultValue == nullptr)
 		{
 			using UE::CoreUObject::Private::ENonNullableBehavior;
