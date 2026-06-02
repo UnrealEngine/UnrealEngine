@@ -94,7 +94,10 @@ void SEditableText::Construct( const FArguments& InArgs )
 	TextStyle.Font = InArgs._Style->Font;
 	TextStyle.ColorAndOpacity = InArgs._Style->ColorAndOpacity;
 	TextStyle.HighlightShape = InArgs._Style->BackgroundImageSelected;
-	TextStyle.SelectedBackgroundColor = InArgs._Style->SelectedBackgroundColor;
+	if (InArgs._Style->SelectedBackgroundColor.IsColorSpecified())
+	{
+		TextStyle.SelectedBackgroundColor = InArgs._Style->SelectedBackgroundColor;
+	}
 
 	PlainTextMarshaller = FPlainTextLayoutMarshaller::Create();
 
@@ -166,10 +169,16 @@ void SEditableText::SetTextStyle( const FEditableTextStyle& InNewTextStyle )
 	ColorAndOpacityAttribute.Assign(*this, InNewTextStyle.ColorAndOpacity);
 	bIsBackgroundImageSelectedAttrSet = true;
 	BackgroundImageSelectedAttribute.Assign(*this, &InNewTextStyle.BackgroundImageSelected);
-	bIsSelectedBackgroundColorAttrSet = true;
-	SelectedBackgroundColorAttribute.Assign(*this, InNewTextStyle.SelectedBackgroundColor);
-	bIsHintColorAndOpacityAttrSet = true;
-	HintColorAndOpacityAttribute.Assign(*this, InNewTextStyle.HintColorAndOpacity);
+	if (InNewTextStyle.SelectedBackgroundColor.IsColorSpecified())
+	{
+		bIsSelectedBackgroundColorAttrSet = true;
+		SelectedBackgroundColorAttribute.Assign(*this, InNewTextStyle.SelectedBackgroundColor);
+	}
+	if (InNewTextStyle.HintColorAndOpacity.IsColorSpecified())
+	{
+		bIsHintColorAndOpacityAttrSet = true;
+		HintColorAndOpacityAttribute.Assign(*this, InNewTextStyle.HintColorAndOpacity);
+	}
 }
 
 void SEditableText::SetTextBlockStyle(const FTextBlockStyle* InTextStyle)
