@@ -25,8 +25,8 @@ FMassNetworkID UMassNetworkSubsystem::GetNextAvailableMassNetID()
 bool UMassNetworkSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	const UWorld* World = Cast<UWorld>(Outer);
-	// only spin up on real game worlds
-	return World && World->IsGameWorld();
+	// only spin up on real game worlds, networked only
+	return World && World->IsGameWorld() && (World->GetNetMode() != NM_Standalone);
 }
 
 void UMassNetworkSubsystem::Deinitialize()
