@@ -554,6 +554,15 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 			return NewIndex;
 		};
 
+		auto AddCurveSkinningIndex = [&](uint32 ChildCurveIndex)
+		{
+			if (Child.CurveSkinningIndexes.IsValidIndex(ChildCurveIndex))
+			{
+				const uint32 ChildCurveSkinningIndex = Child.CurveSkinningIndexes[ChildCurveIndex];
+				CurveSkinningIndexes.Add(ChildCurveSkinningIndex);
+			}
+		};
+
 		if( ChildRef.IsInstance() )
 		{
 			const FMatrix44f& Transform = ChildRef.GetTransform( DAG );
@@ -622,6 +631,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 				}
 
 				// Curves
+				uint32 ChildCurveIndex = 0;
 				for( FCurveIndex CurveIt : Child.CurveIndexes)
 				{
 					FCurveIndex& NewCurveIt = CurveIndexes.AddDefaulted_GetRef();
@@ -634,6 +644,9 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 							NewCurveIt.Offset = NewIndex;
 						}
 					}
+
+					AddCurveSkinningIndex(ChildCurveIndex);
+					++ChildCurveIndex;
 				}
 			}
 
@@ -669,6 +682,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 				}
 
 				// Curves
+				uint32 ChildCurveIndex = 0;
 				for(const FCurveIndex& CurveIt : Child.CurveIndexes)
 				{
 					// Compare only the curve's root to check if the curve already exists
@@ -689,11 +703,14 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 
 							Verts.Add(ChildVert);
 						}
+						
+						AddCurveSkinningIndex(ChildCurveIndex);
 					}
 					else
 					{
 						check(false); // We should't reusing vertices it should all be new curves
 					}
+					++ChildCurveIndex;
 				}
 			}
 			else
@@ -707,6 +724,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 				}
 
 				// Curves
+				uint32 ChildCurveIndex = 0;
 				for( FCurveIndex CurveIt : Child.CurveIndexes)
 				{
 					FCurveIndex& NewCurveIt = CurveIndexes.AddDefaulted_GetRef();
@@ -719,6 +737,9 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 							NewCurveIt.Offset = NewIndex;
 						}
 					}
+
+					AddCurveSkinningIndex(ChildCurveIndex);
+					++ChildCurveIndex;
 				}
 			}
 
