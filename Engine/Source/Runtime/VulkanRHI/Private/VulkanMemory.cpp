@@ -4629,195 +4629,196 @@ namespace VulkanRHI
 		FScopeLock Lock(&StagingLock);
 		ProcessPendingFreeNoLock(bImmediately, bFreeToOS);
 	}
+}
 
-	FDeferredDeletionQueue2::FDeferredDeletionQueue2(FVulkanDevice& InDevice)
-		: Device(InDevice)
-	{
-	}
+FVulkanDeferredDeletionQueue::FVulkanDeferredDeletionQueue(FVulkanDevice& InDevice)
+	: Device(InDevice)
+{
+}
 
-	FDeferredDeletionQueue2::~FDeferredDeletionQueue2()
-	{
-		checkf(Entries.Num() == 0, TEXT("There are %d entries remaining in the Deferred Deletion Queue!"), Entries.Num());
-	}
+FVulkanDeferredDeletionQueue::~FVulkanDeferredDeletionQueue()
+{
+	checkf(Entries.Num() == 0, TEXT("There are %d entries remaining in the Deferred Deletion Queue!"), Entries.Num());
+}
 
-	void FDeferredDeletionQueue2::EnqueueGenericResource(EType Type, uint64 Handle)
+void FVulkanDeferredDeletionQueue::EnqueueGenericResource(EType Type, uint64 Handle)
+{
+	FEntry Entry;
+	Entry.StructureType = Type;
+	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
+	Entry.Handle = Handle;
 	{
-		FEntry Entry;
-		Entry.StructureType = Type;
-		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
-		Entry.Handle = Handle;
-		{
-			FScopeLock ScopeLock(&CS);
+		FScopeLock ScopeLock(&CS);
 
 #if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
-			FEntry* ExistingEntry = Entries.FindByPredicate([&](const FEntry& InEntry)
-				{
-					return (InEntry.Handle == Entry.Handle) && (InEntry.StructureType == Entry.StructureType);
-				});
-			checkf(ExistingEntry == nullptr, TEXT("Attempt to double-delete resource, FDeferredDeletionQueue2::EType: %d, Handle: %llu"), (int32)Type, Handle);
+		FEntry* ExistingEntry = Entries.FindByPredicate([&](const FEntry& InEntry)
+		{
+			return (InEntry.Handle == Entry.Handle) && (InEntry.StructureType == Entry.StructureType);
+		});
+		checkf(ExistingEntry == nullptr, TEXT("Attempt to double-delete resource, FDeferredDeletionQueue2::EType: %d, Handle: %llu"), (int32)Type, Handle);
 #endif
 
-			Entries.Add(Entry);
-		}
+		Entries.Add(Entry);
 	}
+}
 
-	void FDeferredDeletionQueue2::EnqueueFunc(TUniqueFunction<void(FVulkanDevice&)>&& Func)
+void FVulkanDeferredDeletionQueue::EnqueueFunc(TUniqueFunction<void(FVulkanDevice&)>&& Func)
+{
+	FEntry Entry;
+	Entry.StructureType = EType::Func;
+	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
+	Entry.Func = new TUniqueFunction<void(FVulkanDevice&)>(MoveTemp(Func));
 	{
-		FEntry Entry;
-		Entry.StructureType = EType::Func;
-		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
-		Entry.Func = new TUniqueFunction<void(FVulkanDevice&)>(MoveTemp(Func));
-		{
-			FScopeLock ScopeLock(&CS);
-			Entries.Add(Entry);
-		}
+		FScopeLock ScopeLock(&CS);
+		Entries.Add(Entry);
 	}
+}
 
-	void FDeferredDeletionQueue2::EnqueueDeviceAllocation(FDeviceMemoryAllocation* DeviceMemoryAllocation)
+void FVulkanDeferredDeletionQueue::EnqueueDeviceAllocation(VulkanRHI::FDeviceMemoryAllocation* DeviceMemoryAllocation)
+{
+	check(DeviceMemoryAllocation);
+
+	FEntry Entry;
+	Entry.StructureType = EType::DeviceMemoryAllocation;
+	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
+	Entry.DeviceMemoryAllocation = DeviceMemoryAllocation;
 	{
-		check(DeviceMemoryAllocation);
-
-		FEntry Entry;
-		Entry.StructureType = EType::DeviceMemoryAllocation;
-		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
-		Entry.DeviceMemoryAllocation = DeviceMemoryAllocation;
-		{
-			FScopeLock ScopeLock(&CS);
-			Entries.Add(Entry);
-		}
+		FScopeLock ScopeLock(&CS);
+		Entries.Add(Entry);
 	}
+}
 
-	void FDeferredDeletionQueue2::EnqueueResourceAllocation(FVulkanAllocation& Allocation)
+void FVulkanDeferredDeletionQueue::EnqueueResourceAllocation(VulkanRHI::FVulkanAllocation& Allocation)
+{
+	if (!Allocation.HasAllocation())
 	{
-		if (!Allocation.HasAllocation())
-		{
-			return;
-		}
-		Allocation.Disown();
-
-		FEntry Entry;
-		Entry.StructureType = EType::ResourceAllocation;
-		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
-		Entry.Allocation = Allocation;
-		{
-			FScopeLock ScopeLock(&CS);
-			Entries.Add(Entry);
-		}
-		check(!Allocation.HasAllocation());
+		return;
 	}
+	Allocation.Disown();
 
-
-	void FDeferredDeletionQueue2::ReleaseResources(bool bDeleteImmediately)
+	FEntry Entry;
+	Entry.StructureType = EType::ResourceAllocation;
+	Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
+	Entry.Allocation = Allocation;
 	{
+		FScopeLock ScopeLock(&CS);
+		Entries.Add(Entry);
+	}
+	check(!Allocation.HasAllocation());
+}
+
+
+void FVulkanDeferredDeletionQueue::ReleaseResources(bool bDeleteImmediately)
+{
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
-		SCOPE_CYCLE_COUNTER(STAT_VulkanDeletionQueue);
+	SCOPE_CYCLE_COUNTER(STAT_VulkanDeletionQueue);
 #endif
 
-		if (bDeleteImmediately)
+	if (bDeleteImmediately)
+	{
+		FScopeLock ScopeLock(&CS);
+		ReleaseResourcesImmediately(Entries);
+		Entries.Reset();
+	}
+	else
+	{
+		TArray<FEntry> TempEntries;
 		{
 			FScopeLock ScopeLock(&CS);
-			ReleaseResourcesImmediately(Entries);
-			Entries.Reset();
-		}
-		else
-		{
-			TArray<FEntry> TempEntries;
+			if (GVulkanNumFramesToWaitForResourceDelete)
 			{
-				FScopeLock ScopeLock(&CS);
-				if (GVulkanNumFramesToWaitForResourceDelete)
+				TempEntries.Reserve(Entries.Num()/2);
+				for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
 				{
-					TempEntries.Reserve(Entries.Num()/2);
-					for (int32 Index = Entries.Num() - 1; Index >= 0; --Index)
+					FEntry& Entry = Entries[Index];
+					if (GVulkanRHIDeletionFrameNumber > Entry.FrameNumber + GVulkanNumFramesToWaitForResourceDelete)
 					{
-						FEntry& Entry = Entries[Index];
-						if (GVulkanRHIDeletionFrameNumber > Entry.FrameNumber + GVulkanNumFramesToWaitForResourceDelete)
-						{
-							TempEntries.Add(Entry);
-							Entries.RemoveAtSwap(Index, EAllowShrinking::No);
-						}
+						TempEntries.Add(Entry);
+						Entries.RemoveAtSwap(Index, EAllowShrinking::No);
 					}
 				}
-				else
-				{
-					TempEntries = MoveTemp(Entries);
-				}
 			}
-
-			if (TempEntries.Num())
+			else
 			{
-				FVulkanDynamicRHI::Get().EnqueueEndOfPipeTask([&Device = Device, Array = MoveTemp(TempEntries)]()
-				{
-					Device.GetDeferredDeletionQueue().ReleaseResourcesImmediately(Array);
-				});
+				TempEntries = MoveTemp(Entries);
 			}
 		}
-	}
 
-	void FDeferredDeletionQueue2::ReleaseResourcesImmediately(const TArray<FEntry>& InEntries)
-	{
-		VkDevice DeviceHandle = Device.GetHandle();
-
-		// Traverse list backwards so the swap switches to elements already tested
-		for (const FEntry& Entry : InEntries)
+		if (TempEntries.Num())
 		{
-			switch (Entry.StructureType)
+			FVulkanDynamicRHI::Get().EnqueueEndOfPipeTask([&Device = Device, Array = MoveTemp(TempEntries)]()
 			{
-#define VKSWITCH(Type, ...)	case EType::Type: __VA_ARGS__; VulkanRHI::vkDestroy##Type(DeviceHandle, (Vk##Type)Entry.Handle, VULKAN_CPU_ALLOCATOR); break
-				VKSWITCH(RenderPass);
-				VKSWITCH(Buffer);
-				VKSWITCH(BufferView);
-				VKSWITCH(Image);
-				VKSWITCH(ImageView);
-				VKSWITCH(Pipeline, DEC_DWORD_STAT(STAT_VulkanNumPSOs));
-				VKSWITCH(PipelineLayout);
-				VKSWITCH(Framebuffer);
-				VKSWITCH(DescriptorSetLayout);
-				VKSWITCH(Sampler);
-				VKSWITCH(Semaphore);
-				VKSWITCH(ShaderModule);
-				VKSWITCH(Event);
-#undef VKSWITCH
-			case EType::ResourceAllocation:
-			{
-				FVulkanAllocation Allocation = Entry.Allocation;
-				Allocation.Own();
-				Device.GetMemoryManager().FreeVulkanAllocation(Allocation, EVulkanFreeFlag_DontDefer);
-				break;
-			}
-			case EType::DeviceMemoryAllocation:
-			{
-				check(Entry.DeviceMemoryAllocation);
-				FDeviceMemoryAllocation* DeviceMemoryAllocation = Entry.DeviceMemoryAllocation;
-				Device.GetDeviceMemoryManager().Free(DeviceMemoryAllocation);
-				break;
-			}
-			case EType::AccelerationStructure:
-			{
-				VulkanDynamicAPI::vkDestroyAccelerationStructureKHR(DeviceHandle, (VkAccelerationStructureKHR)Entry.Handle, VULKAN_CPU_ALLOCATOR);
-				break;
-			}
-			case EType::BindlessHandle:
-			{
-				check(Device.SupportsBindless());
-				const FRHIDescriptorHandle& DescriptorHandle = reinterpret_cast<const FRHIDescriptorHandle&>(Entry.Handle);
-				Device.GetBindlessDescriptorManager()->FreeDescriptor(DescriptorHandle);
-				break;
-			}
-			case EType::Func:
-			{
-				(*Entry.Func)(Device);
-				delete Entry.Func;
-				break;
-			}
-
-			default:
-				check(0);
-				break;
-			}
+				Device.GetDeferredDeletionQueue().ReleaseResourcesImmediately(Array);
+			});
 		}
 	}
+}
 
+void FVulkanDeferredDeletionQueue::ReleaseResourcesImmediately(const TArray<FEntry>& InEntries)
+{
+	VkDevice DeviceHandle = Device.GetHandle();
 
+	// Traverse list backwards so the swap switches to elements already tested
+	for (const FEntry& Entry : InEntries)
+	{
+		switch (Entry.StructureType)
+		{
+#define VKSWITCH(Type, ...)	case EType::Type: __VA_ARGS__; VulkanRHI::vkDestroy##Type(DeviceHandle, (Vk##Type)Entry.Handle, VULKAN_CPU_ALLOCATOR); break
+			VKSWITCH(RenderPass);
+			VKSWITCH(Buffer);
+			VKSWITCH(BufferView);
+			VKSWITCH(Image);
+			VKSWITCH(ImageView);
+			VKSWITCH(Pipeline, DEC_DWORD_STAT(STAT_VulkanNumPSOs));
+			VKSWITCH(PipelineLayout);
+			VKSWITCH(Framebuffer);
+			VKSWITCH(DescriptorSetLayout);
+			VKSWITCH(Sampler);
+			VKSWITCH(Semaphore);
+			VKSWITCH(ShaderModule);
+			VKSWITCH(Event);
+#undef VKSWITCH
+		case EType::ResourceAllocation:
+		{
+			VulkanRHI::FVulkanAllocation Allocation = Entry.Allocation;
+			Allocation.Own();
+			Device.GetMemoryManager().FreeVulkanAllocation(Allocation, VulkanRHI::EVulkanFreeFlag_DontDefer);
+			break;
+		}
+		case EType::DeviceMemoryAllocation:
+		{
+			check(Entry.DeviceMemoryAllocation);
+			VulkanRHI::FDeviceMemoryAllocation* DeviceMemoryAllocation = Entry.DeviceMemoryAllocation;
+			Device.GetDeviceMemoryManager().Free(DeviceMemoryAllocation);
+			break;
+		}
+		case EType::AccelerationStructure:
+		{
+			VulkanDynamicAPI::vkDestroyAccelerationStructureKHR(DeviceHandle, (VkAccelerationStructureKHR)Entry.Handle, VULKAN_CPU_ALLOCATOR);
+			break;
+		}
+		case EType::BindlessHandle:
+		{
+			check(Device.SupportsBindless());
+			const FRHIDescriptorHandle& DescriptorHandle = reinterpret_cast<const FRHIDescriptorHandle&>(Entry.Handle);
+			Device.GetBindlessDescriptorManager()->FreeDescriptor(DescriptorHandle);
+			break;
+		}
+		case EType::Func:
+		{
+			(*Entry.Func)(Device);
+			delete Entry.Func;
+			break;
+		}
+
+		default:
+			check(0);
+			break;
+		}
+	}
+}
+
+namespace VulkanRHI {
 
 	FTempBlockAllocator::FTempBlockAllocator(FVulkanDevice& InDevice, uint32 InBlockSize, uint32 InBlockAlignment, VkBufferUsageFlags InBufferUsage)
 		: Device(InDevice)

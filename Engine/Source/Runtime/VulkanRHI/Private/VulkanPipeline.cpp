@@ -234,7 +234,7 @@ FVulkanPipeline::~FVulkanPipeline()
 #endif	
 	if (Pipeline != VK_NULL_HANDLE)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, Pipeline);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pipeline);
 		Pipeline = VK_NULL_HANDLE;
 	}
 	/* we do NOT own Layout !*/
@@ -3431,7 +3431,7 @@ void FVulkanGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
 		}
 		else
 		{
-			Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, VulkanPipeline);
+			Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, VulkanPipeline);
 		}
 		VulkanPipeline = VK_NULL_HANDLE;
 	}

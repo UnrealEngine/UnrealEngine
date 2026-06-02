@@ -226,7 +226,7 @@ FVulkanSemaphore::~FVulkanSemaphore()
 	}
 	else if (!IsExternallyOwned())
 	{
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Semaphore, SemaphoreHandle);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Semaphore, SemaphoreHandle);
 	}
 	SemaphoreHandle = VK_NULL_HANDLE;
 }

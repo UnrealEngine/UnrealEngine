@@ -489,7 +489,7 @@ FVulkanRayTracingGeometry::~FVulkanRayTracingGeometry()
 			DEC_MEMORY_STAT_BY(STAT_VulkanRayTracingStaticBLASMemory, AccelerationStructureBuffer->GetSize());
 		}
 
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::AccelerationStructure, Handle);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, Handle);
 	}	
 
 	RemoveCompactionRequest();
@@ -576,7 +576,7 @@ void FVulkanRayTracingGeometry::CompactAccelerationStructure(FVulkanCommandBuffe
 
 	AccelerationStructureCompactedSize = InSizeAfterCompaction;
 
-	Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::AccelerationStructure, OldHandle);
+	Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, OldHandle);
 }
 
 
@@ -916,7 +916,7 @@ void FVulkanRayTracingShaderTable::ReleaseLocalBuffer(FVulkanDevice& Device, FVu
 {
 	if (Alloc.LocalBuffer != VK_NULL_HANDLE)
 	{
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, Alloc.LocalBuffer);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, Alloc.LocalBuffer);
 		Alloc.LocalBuffer = VK_NULL_HANDLE;
 	}
 

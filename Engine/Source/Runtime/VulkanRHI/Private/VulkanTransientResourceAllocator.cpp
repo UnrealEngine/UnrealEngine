@@ -39,7 +39,7 @@ FVulkanTransientHeap::FVulkanTransientHeap(const FInitializer& Initializer, FVul
 FVulkanTransientHeap::~FVulkanTransientHeap()
 {
 	Device.GetMemoryManager().FreeVulkanAllocation(InternalAllocation);
-	Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, VulkanBuffer);
+	Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, VulkanBuffer);
 	VulkanBuffer = VK_NULL_HANDLE;
 	HandleID = 0;
 }

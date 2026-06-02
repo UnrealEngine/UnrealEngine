@@ -279,7 +279,7 @@ FVulkanGPUFence::~FVulkanGPUFence()
 {
 	if (Event)
 	{
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Event, Event);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Event, Event);
 		Event = VK_NULL_HANDLE;
 	}
 }

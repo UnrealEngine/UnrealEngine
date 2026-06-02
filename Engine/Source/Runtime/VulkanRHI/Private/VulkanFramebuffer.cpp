@@ -251,10 +251,10 @@ FVulkanTextureViewDesc FVulkanFramebuffer::GetDefaultRenderTargetViewDesc(const 
 
 void FVulkanFramebuffer::Destroy(FVulkanDevice& Device)
 {
-	VulkanRHI::FDeferredDeletionQueue2& Queue = Device.GetDeferredDeletionQueue();
+	FVulkanDeferredDeletionQueue& Queue = Device.GetDeferredDeletionQueue();
 
 	// will be deleted in reverse order
-	Queue.EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Framebuffer, Framebuffer);
+	Queue.EnqueueResource(FVulkanDeferredDeletionQueue::EType::Framebuffer, Framebuffer);
 	Framebuffer = VK_NULL_HANDLE;
 
 	DEC_DWORD_STAT(STAT_VulkanNumFrameBuffers);

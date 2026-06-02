@@ -691,7 +691,7 @@ public:
 			}
 			else
 			{
-				Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Pipeline, Pipeline);
+				Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Pipeline, Pipeline);
 			}
 			Pipeline = VK_NULL_HANDLE;
 		}

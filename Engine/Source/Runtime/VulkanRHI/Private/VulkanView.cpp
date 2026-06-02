@@ -58,12 +58,12 @@ void FVulkanView::Invalidate()
 
 	case EType::TypedBuffer:
 		DEC_DWORD_STAT(STAT_VulkanNumBufferViews);
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::BufferView, Storage.Get<FTypedBufferView>().View);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::BufferView, Storage.Get<FTypedBufferView>().View);
 		break;
 
 	case EType::Texture:
 		DEC_DWORD_STAT(STAT_VulkanNumImageViews);
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::ImageView, Storage.Get<FTextureView>().View);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::ImageView, Storage.Get<FTextureView>().View);
 		break;
 
 	case EType::StructuredBuffer:
@@ -71,7 +71,7 @@ void FVulkanView::Invalidate()
 		break;
 
 	case EType::AccelerationStructure:
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::AccelerationStructure, Storage.Get<FAccelerationStructureView>().Handle);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::AccelerationStructure, Storage.Get<FAccelerationStructureView>().Handle);
 		break;
 	}
 

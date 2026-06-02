@@ -16,7 +16,7 @@ FVulkanLayout::~FVulkanLayout()
 {
 	if (!bUsesBindless && PipelineLayout != VK_NULL_HANDLE)
 	{
-		Device.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::PipelineLayout, PipelineLayout);
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::PipelineLayout, PipelineLayout);
 		PipelineLayout = VK_NULL_HANDLE;
 	}
 }

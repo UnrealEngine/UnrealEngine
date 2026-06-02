@@ -711,7 +711,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 	{
 		check(Image != VK_NULL_HANDLE);
 		InDevice.NotifyDeletedImage(Image, bRenderTarget);
-		InDevice.GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Image, Image);
+		InDevice.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Image, Image);
 
 		if (GVulkanLogDefrag)
 		{
@@ -729,7 +729,7 @@ void FVulkanTexture::DestroySurface()
 
 	if (CpuReadbackBuffer)
 	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Buffer, CpuReadbackBuffer->Buffer);
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, CpuReadbackBuffer->Buffer);
 		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
 		delete CpuReadbackBuffer;
 
@@ -749,7 +749,7 @@ void FVulkanTexture::DestroySurface()
 
 			if (Image != VK_NULL_HANDLE)
 			{
-				Device->GetDeferredDeletionQueue().EnqueueResource(VulkanRHI::FDeferredDeletionQueue2::EType::Image, Image);
+				Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Image, Image);
 
 				if (ReservedResourceData)
 				{
