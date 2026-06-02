@@ -21,11 +21,12 @@ namespace AlgoImpl
 			return;
 		}
 
-		// Chunk count: one chunk per worker, with a floor so small inputs don't over-chunk.
-		// Below MinChunkSize we fall through to a single-chunk (serial) sort.
-		constexpr int32 MinChunkSize = 4096;
-		const int32 MaxChunks  = FMath::Max(1, FPlatformMisc::NumberOfWorkerThreadsToSpawn());
-		const int32 ChunkCount = FMath::Clamp((N + MinChunkSize - 1) / MinChunkSize, 1, MaxChunks);
+		// Chunk count is a pure function of N (not worker count) so the partitioning -- and
+		// therefore the merge-tree shape and final byte order -- is identical across machines
+		// with different CPU core counts. Workers still scale with cores; only the work
+		// breakdown is fixed.
+		constexpr int32 DeterministicChunkSize = 4096;
+		const int32 ChunkCount = FMath::Max(1, (N + DeterministicChunkSize - 1) / DeterministicChunkSize);
 		const int32 ChunkSize  = (N + ChunkCount - 1) / ChunkCount;
 
 		// Phase 1: each worker sorts its disjoint chunk in place.
