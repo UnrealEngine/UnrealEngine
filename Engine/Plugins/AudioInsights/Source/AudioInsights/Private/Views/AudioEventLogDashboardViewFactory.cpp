@@ -52,7 +52,7 @@ namespace UE::Audio::Insights
 		const FString CategoryCustom = TEXT("Custom");
 
 		const FName CacheStatusColumnID = "CacheStatus";
-		const FName MessageIDColumnID = "MessageID";
+
 		const FName TimestampColumnID = "Timestamp";
 		const FName PlayOrderColumnID = "PlayOrder";
 		const FName EventColumnID = "Event";
@@ -519,16 +519,6 @@ namespace UE::Audio::Insights
 					}
 				},
 				{
-					MessageIDColumnID,
-					{
-						LOCTEXT("AudioEventLog_MessageIDColumnDisplayName", "ID"),
-						[](const IDashboardDataViewEntry& InData) { return FText::AsNumber(CastEntry(InData).MessageID); },
-						nullptr /* GetIconName */,
-						!VisibleColumns.GetIsVisible(MessageIDColumnID) /* bDefaultHidden */,
-						0.1f /* FillWidth */
-					}
-				},
-				{
 					TimestampColumnID,
 					{
 						LOCTEXT("AudioEventLog_TimestampColumnDisplayName", "Timestamp"),
@@ -541,7 +531,7 @@ namespace UE::Audio::Insights
 				{
 					PlayOrderColumnID,
 					{
-						LOCTEXT("AudioEventLog_PlayOrderColumnDisplayName", "Play Order"),
+						LOCTEXT("AudioEventLog_PlayOrderColumnDisplayName", "Object ID"),
 						[](const IDashboardDataViewEntry& InData)
 						{ 
 							const uint32 PlayOrder = AudioEventLogPrivate::CastEntry(InData).PlayOrder;
