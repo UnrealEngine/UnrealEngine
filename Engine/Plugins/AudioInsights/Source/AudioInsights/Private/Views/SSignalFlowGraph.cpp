@@ -90,6 +90,10 @@ namespace UE::Audio::Insights
 
 		DummyToRealConnectionKeys.Reset();
 
+		// Must check before CreateGraphNodes adds new entries to NodeWidgets.
+		const TSharedPtr<FSignalFlowDashboardEntry> FocusedEntry = FocusedItem.Get();
+		const bool bFocusedNodeIsPreExisting = FocusedEntry.IsValid() && NodeWidgets.Contains(FocusedEntry->GetSignalFlowEntryKey());
+
 		const FVector2D OriginalSize = GetDesiredSize();
 		const FGraphLimits NewGraphWidthLimits = GetGraphWidthLimits();
 		TArray<TreeDepthPair> NewTreeDepthOrder;
@@ -100,7 +104,10 @@ namespace UE::Audio::Insights
 
 		UpdateContentPadding(NewGraphWidthLimits, NewTreeDepthOrder);
 
-		MaintainOldViewportPosition(OriginalSize, NewGraphWidthLimits, NewTreeDepthOrder);
+		if (bFocusedNodeIsPreExisting)
+		{
+			MaintainOldViewportPosition(OriginalSize, NewGraphWidthLimits, NewTreeDepthOrder);
+		}
 
 		CachedGraphWidthLimits = NewGraphWidthLimits;
 		CachedTreeDepthPairs = NewTreeDepthOrder;
