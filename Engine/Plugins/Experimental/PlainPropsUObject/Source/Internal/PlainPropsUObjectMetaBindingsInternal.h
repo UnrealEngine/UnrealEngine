@@ -204,6 +204,7 @@ PLAINPROPSUOBJECT_API void DropStruct(FBindId Id, const UStruct* Struct);
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings
 // Using pointer diff for comparison since instances are expected to be unique
+// Todo: Revisit pointer diffs when optimizing delta-serialization for meta bindings, depends on new SaveMemberDelta api
 
 struct FPropertyBinding : ICustomBinding
 {

@@ -130,6 +130,7 @@ void FPropertyBinding::Save(FMemberBuilder& Dst, const FProperty& Src, const FPr
 {
 	using namespace FProperty_Private;
 	Dst.AddStruct(MemberIds[M::NamePrivate], GUE.Structs.Name, SaveStruct(&Src.NamePrivate, GUE.Structs.Name, Ctx));
+	// Todo: Implement member-wise delta-serialization, depends on new SaveMemberDelta api
 	Dst.Add(MemberIds[M::ArrayDim], Src.ArrayDim);
 	Dst.Add(MemberIds[M::ElementSize], Src.*_ElementSize);
 	EPropertyFlags SaveFlags = Src.PropertyFlags & ~CPF_ComputedFlags;
@@ -283,6 +284,7 @@ void FArrayPropertyBinding::SaveCustom(FMemberBuilder& Dst, const void* Src, FBa
 	const FArrayProperty& Property = *static_cast<const FArrayProperty*>(Src);
 	const FArrayProperty* Default = static_cast<const FArrayProperty*>(Base.Get());
 	SaveSuperDelta(Dst, &Property, Base.Super(), GUE.Properties.Property, Ctx);
+	// Todo: Replace with new SaveMemberDelta api
 	Dst.AddStruct(MemberIds[M::Inner], Inner.Id,
 		SaveStructDelta(Property.Inner, FBaseline{Default ? Default->Inner : nullptr}, Inner.Id, Ctx));
 }
