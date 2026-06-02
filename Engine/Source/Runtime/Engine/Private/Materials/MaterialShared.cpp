@@ -1451,13 +1451,6 @@ void FMaterial::SetCompilingShaderMap(FMaterialShaderMap* InMaterialShaderMap)
 		check(GameThreadCompilingShaderMapId != 0u);
 		InMaterialShaderMap->AddCompilingDependency(this);
 
-		check(!CompileLifetimeOwner.IsValid());
-		if (UMaterialInterface* Owner = GetMaterialInterface())
-		{
-			++Owner->GameThread_ActiveCompilingResourceCount;
-			CompileLifetimeOwner = Owner;
-		}
-
 		GameThreadPendingCompilerEnvironment = InMaterialShaderMap->GetPendingCompilerEnvironment();
 		GameThreadShaderMapSubmittedPriority = EShaderCompileJobPriority::None;
 
@@ -1485,14 +1478,6 @@ bool FMaterial::ReleaseGameThreadCompilingShaderMap()
 		GameThreadCompilingShaderMapId = 0u;
 		bReleased = true;
 	}
-	// GetEvenIfUnreachable: runs from the owner's BeginDestroy during GC, where a plain Get returns null. The count keeps
-	// the owner alive until we release it here, so skipping the decrement would strand it and block FinishDestroy forever.
-	if (UMaterialInterface* Owner = CompileLifetimeOwner.GetEvenIfUnreachable())
-	{
-		check(Owner->GameThread_ActiveCompilingResourceCount > 0);
-		--Owner->GameThread_ActiveCompilingResourceCount;
-	}
-	CompileLifetimeOwner.Reset();
 	return bReleased;
 }
 #endif // WITH_EDITOR
