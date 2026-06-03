@@ -108,6 +108,7 @@ enum class EAnimNextEditorDataNotifType : uint8
 	CategoryChanged, // A category has been changed (Subject == UUAFRigVMAssetEditorData)
 	CategoryRemoved, // A category has been removed (Subject == UUAFRigVMAssetEditorData)
 	VariablesReordered,  // Asset entries have been reordered (Subject == UUAFRigVMAssetEditorData)
+	ReferencedSharedVariablesChanged, // A referenced SharedVariables asset (referenced through UUAFSharedVariablesEntry has changed) (Subject == UUAFRigVMAssetEditorData)
 };
 
 namespace UE::UAF::UncookedOnly

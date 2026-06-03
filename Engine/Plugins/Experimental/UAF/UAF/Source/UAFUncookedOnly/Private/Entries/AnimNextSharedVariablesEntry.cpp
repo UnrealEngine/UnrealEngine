@@ -212,10 +212,17 @@ void UUAFSharedVariablesEntry::HandleAssetModified(UUAFRigVMAssetEditorData* InE
 	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 	case EAnimNextEditorDataNotifType::VariableBindingChanged:
+	case EAnimNextEditorDataNotifType::ReferencedSharedVariablesChanged:
 		if(UUAFRigVMAsset* OuterAsset = GetTypedOuter<UUAFRigVMAsset>())
 		{
 			// Recompile the owning asset (which references the modified asset through this entry)
 			UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(OuterAsset);
+
+			if(UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(OuterAsset))
+			{
+				// Forward the modified broadcast (handling recursing shared-variable references)
+				EditorData->BroadcastModified(EAnimNextEditorDataNotifType::ReferencedSharedVariablesChanged, EditorData);
+			}
 		}
 		break;
 	default:
