@@ -109,7 +109,7 @@ private:
 	FActorScanResult ScanChainForActors();
 
 	// Returns an interned index for the actor (existing if previously seen; else newly added to ActorInfoPool).
-	int32 InternActorInfo(FActorInfo Info);
+	int32 InternActorInfo(const FActorInfo& Info);
 
 	/**
 		* Attempts to extract an actor from a reference chain.
@@ -127,6 +127,16 @@ private:
 	void PerformBatchedReferenceChainSearch(TSet<int32>& TargetIndicesNeedingSearch);
 
 	int32 FindOrCreateHitMaskIndex(const FTargetHitMask& HitMask);
+
+	// --- A/B comparison (CVar Insights.MemorySnapshot.UseGraphResolver). Execute() dispatches to one of these. ---
+	// Current iterative DFS resolver (nearest-to-root actor per path).
+	TMap<FName, TSet<FActorInfo>> ExecuteViaDFS();
+	// UE::Graph-based resolver (all actors that transitively reference each target).
+	TMap<FName, TSet<FActorInfo>> ExecuteViaGraph();
+	// Appends to OutActorIndices the interned ActorInfoPool indices for an external-actor (OFPA) package (none if it is
+	// not an external-actor package or resolves to no actors), and sets OutOwningWorld to the owning world/level of the
+	// first actor found (left untouched otherwise).
+	void CollectActorsForPackage(FName PackageName, TArray<int32>& OutActorIndices, FName& OutOwningWorld);
 };
 
 } // namespace UE::Insights::ObjectProfiler
