@@ -1930,8 +1930,16 @@ namespace UnrealConversionUtils
 			OutResult->EnsureSurfaceData();
 			if (OutResult->Surfaces.Num())
 			{
+				int32 MaterialIndex = Section.MaterialIndex;
+
+				const FSkeletalMeshLODInfo* SourceLODInfo = SkeletalMesh->GetLODInfo(Context->LODIndex);
+				if (SourceLODInfo && SourceLODInfo->LODMaterialMap.IsValidIndex(SectionIndex) && SourceLODInfo->LODMaterialMap[SectionIndex] != INDEX_NONE)
+				{
+					MaterialIndex = SourceLODInfo->LODMaterialMap[SectionIndex];
+				}
+
 				check(OutResult->Surfaces.Num() == 1);
-				OutResult->Surfaces[0].Id = Section.MaterialIndex;
+				OutResult->Surfaces[0].Id = MaterialIndex;
 				OutResult->Surfaces[0].bCastShadow = Section.bCastShadow;
 				OutResult->Surfaces[0].bRecomputeTangent = Section.bRecomputeTangent;
 			}
