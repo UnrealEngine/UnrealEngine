@@ -3,15 +3,12 @@
 #include "IoStoreOnDemandHudPanel.h"
 
 #include "CanvasItem.h"
+#include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
-#include "Engine/GameViewportClient.h"
 #include "GlobalRenderResources.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
-#if WITH_EDITOR
-#include "Debug/DebugDrawService.h"
-#endif // WITH_EDITOR
 
 namespace UE::IoStore
 {
@@ -473,87 +470,32 @@ FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 {
 	LastThroughputPollTime = FPlatformTime::Seconds();
 
+	// Render through the debug draw service. The service invokes the callback during the viewport
+	// draw, when the viewport debug canvas is valid, so there is no viewport binding to miss and no
+	// transient canvas to query at the wrong time.
+	//
+	// The callback only fires for views whose show flag is set. The game build uses the "Game" flag,
+	// which is always accessible and set on game and PIE views. The editor build uses "Editor" so the
+	// HUD still draws in editor viewports.
 #if WITH_EDITOR
-	DebugDrawDelegateHandle = UDebugDrawService::Register(
-		TEXT("Editor"), FDebugDrawDelegate::CreateRaw(this, &FIoStoreOnDemandHudPanel::OnDebugDraw));
+	const TCHAR* ShowFlagName = TEXT("Editor");
 #else
-	DrawCanvas = NewObject<UCanvas>();
-
-	if (GEngine && GEngine->GameViewport)
-	{
-		BindToViewport(GEngine->GameViewport);
-	}
-	else
-	{
-		// Viewport may not exist yet at module startup — bind once it's ready.
-		ViewportCreatedHandle = UGameViewportClient::OnViewportCreated().AddRaw(
-			this, &FIoStoreOnDemandHudPanel::OnViewportCreated);
-	}
+	const TCHAR* ShowFlagName = TEXT("Game");
 #endif // WITH_EDITOR
+
+	DebugDrawDelegateHandle = UDebugDrawService::Register(
+		ShowFlagName, FDebugDrawDelegate::CreateRaw(this, &FIoStoreOnDemandHudPanel::OnDebugDraw));
 }
 
 FIoStoreOnDemandHudPanel::~FIoStoreOnDemandHudPanel()
 {
-#if WITH_EDITOR
 	UDebugDrawService::Unregister(DebugDrawDelegateHandle);
-#else
-	UGameViewportClient::OnViewportCreated().Remove(ViewportCreatedHandle);
-
-	if (GEngine && GEngine->GameViewport)
-	{
-		GEngine->GameViewport->OnEndDraw().Remove(EndDrawDelegateHandle);
-	}
-#endif // WITH_EDITOR
 }
 
-void FIoStoreOnDemandHudPanel::AddReferencedObjects(FReferenceCollector& Collector)
-{
-#if !WITH_EDITOR
-	Collector.AddReferencedObject(DrawCanvas);
-#endif // !WITH_EDITOR
-}
-
-#if WITH_EDITOR
 void FIoStoreOnDemandHudPanel::OnDebugDraw(UCanvas* Canvas, APlayerController*)
 {
 	OnDraw(Canvas);
 }
-#else
-void FIoStoreOnDemandHudPanel::BindToViewport(UGameViewportClient* ViewportClient)
-{
-	EndDrawDelegateHandle = ViewportClient->OnEndDraw().AddRaw(this, &FIoStoreOnDemandHudPanel::OnEndDraw);
-}
-
-void FIoStoreOnDemandHudPanel::OnViewportCreated()
-{
-	UGameViewportClient::OnViewportCreated().Remove(ViewportCreatedHandle);
-
-	if (GEngine && GEngine->GameViewport)
-	{
-		BindToViewport(GEngine->GameViewport);
-	}
-}
-
-void FIoStoreOnDemandHudPanel::OnEndDraw()
-{
-	if (!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport)
-	{
-		return;
-	}
-
-	FCanvas* DebugCanvas = GEngine->GameViewport->Viewport->GetDebugCanvas();
-	if (!DebugCanvas || !DrawCanvas)
-	{
-		return;
-	}
-
-	FVector2D ViewportSize;
-	GEngine->GameViewport->GetViewportSize(ViewportSize);
-	DrawCanvas->Init(int32(ViewportSize.X), int32(ViewportSize.Y), nullptr, DebugCanvas);
-	DrawCanvas->Update();
-	OnDraw(DrawCanvas);
-}
-#endif // WITH_EDITOR
 
 void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 {
