@@ -49,6 +49,8 @@ public:
 	TEDSTYPEINFO_API void ClearAllTypeInfo();
 	TEDSTYPEINFO_API void RefreshAllTypeInfo();
 
+	UE::Editor::DataStorage::RowHandle AddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* Type);
+
 private:
 
 	void OnDatabaseUpdateCompleted();

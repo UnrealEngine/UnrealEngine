@@ -4,6 +4,8 @@
 
 #include "Modules/ModuleInterface.h"
 
+class UStruct;
+
 namespace UE::Editor::DataStorage::TypeInfo
 {
 	class FTedsTypeInfoModule : public IModuleInterface
@@ -21,6 +23,8 @@ namespace UE::Editor::DataStorage::TypeInfo
 
 		TEDSTYPEINFO_API void RefreshTypeInfo();
 		TEDSTYPEINFO_API void FlushTypeInfo();
+
+		TEDSTYPEINFO_API void AddTypeInfo(const UStruct* Type);
 
 		void SetTypeInfoFactoryEnabled() { bTypeInfoFactoryEnabled = true; }
 

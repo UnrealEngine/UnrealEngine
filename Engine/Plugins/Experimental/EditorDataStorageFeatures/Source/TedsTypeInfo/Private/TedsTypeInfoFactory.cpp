@@ -161,6 +161,32 @@ void UTypeInfoFactory::RefreshAllTypeInfo()
 	bRefreshTypeInfoQueued = true;
 }
 
+UE::Editor::DataStorage::RowHandle UTypeInfoFactory::AddTypeInfo(UE::Editor::DataStorage::ICoreProvider& DataStorage, const UStruct* Type)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!IsValid(Type))
+	{
+		return InvalidRowHandle;
+	}
+
+	// Idempotent: if the type is already mapped, return its existing row.
+	const RowHandle ExistingRow = DataStorage.LookupMappedRow(TypeInfo::TypeMappingDomain, FMapKey(Type));
+	if (DataStorage.IsRowAvailable(ExistingRow))
+	{
+		return ExistingRow;
+	}
+
+	RowHandle NewRow = InvalidRowHandle;
+	if (TryAddTypeInfo(DataStorage, Type, NewRow))
+	{
+		DataStorage.ActivateQueries(TypeInfo::ClassSetupActionName);
+		DataStorage.ActivateQueries(TypeInfo::PostClassSetupActionName);
+	}
+
+	return NewRow;
+}
+
 template <class Type>
 void UTypeInfoFactory::PopulateTypeInfo()
 {

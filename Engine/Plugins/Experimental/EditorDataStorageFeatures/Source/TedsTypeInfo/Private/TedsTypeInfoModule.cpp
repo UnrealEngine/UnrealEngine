@@ -121,6 +121,29 @@ namespace UE::Editor::DataStorage::TypeInfo
 
 		TypeInfoFactory->RefreshAllTypeInfo();
 	}
+
+	void FTedsTypeInfoModule::AddTypeInfo(const UStruct* Type)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (!IsValid(Type) || !IsTedsTypeInfoIntegrationEnabled())
+		{
+			return;
+		}
+
+		if (!bDataStorageFeaturesEnabled || !bTypeInfoFactoryEnabled)
+		{
+			return;
+		}
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		checkf(DataStorage, TEXT("DataStorage is not valid"));
+
+		if (UTypeInfoFactory* TypeInfoFactory = DataStorage->FindFactory<UTypeInfoFactory>())
+		{
+			TypeInfoFactory->AddTypeInfo(*DataStorage, Type);
+		}
+	}
 } // namespace UE::Editor::TypeData
 
 IMPLEMENT_MODULE(UE::Editor::DataStorage::TypeInfo::FTedsTypeInfoModule, TedsTypeInfo);
