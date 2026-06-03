@@ -34,9 +34,6 @@ namespace UE::ToolsetRegistry
 
 		// Returns the version of the toolset
 		virtual FString GetToolsetVersion() const override;
-
-		// Returns the UClass that backs this toolset.
-		virtual UClass* GetToolsetClass() const override { return ToolsetClass.Get(); }
 		//~End FToolset API
 
 		// Returns the description of the toolset from the class's metadata.
