@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Templates/Function.h"
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
@@ -97,7 +98,16 @@ private:
 	void DispatchSSEEvent(const FString& EventType, const FString& Data);
 
 	// ---- JSON-RPC helpers ----
+	// NOTE: the Future returned by SendRequest / SendStreamableHTTPRequest may be fulfilled either
+	// promptly (the HTTP handler resolved it) or much later (request was parked on a 401, refreshed,
+	// then replayed). Any .Next() continuation MUST capture [WeakThis = AsWeak()] and Pin — never a
+	// raw 'this' — because the toolset can be destroyed across that gap.
 	TFuture<TSharedPtr<FJsonObject>> SendRequest(const FString& Method, TSharedPtr<FJsonObject> Params);
+	// Fires one SSE /message POST into an existing promise. bAllowAuthRetry guards a single
+	// mid-session 401 -> refresh -> replay so a refreshed call can't loop on a second 401.
+	void FireSSERequest(
+		const FString& Method, TSharedPtr<FJsonObject> Params,
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry);
 	FString BuildSchemaFromMCPTools(const TArray<TSharedPtr<FJsonValue>>& Tools);
 	FString MCPResultToString(TSharedPtr<FJsonObject> Result);
 	void    RejectAllPendingRequests();
@@ -109,6 +119,26 @@ private:
 	void StartStreamableHTTPHandshake();
 	TFuture<TSharedPtr<FJsonObject>> SendStreamableHTTPRequest(
 		const FString& Method, TSharedPtr<FJsonObject> Params);
+	// Fires one Streamable-HTTP POST into an existing promise. See FireSSERequest re: bAllowAuthRetry.
+	void FireStreamableHTTPRequest(
+		const FString& Method, TSharedPtr<FJsonObject> Params,
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry);
+
+	// ---- Mid-session OAuth refresh (coalesced 401 retry) ----
+	// Shared HTTP-completion handler hook: returns true if the response was a 401 we can retry,
+	// in which case the request has been removed from PendingRequests and parked for replay.
+	bool TryEnqueueAuthRetryOn401(
+		int32 ResponseCode, bool bAllowAuthRetry, int32 CapturedId,
+		const FString& Method, TSharedPtr<FJsonObject> Params,
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);
+	// Park a 401'd request and kick a single coalesced token refresh; replayed on success.
+	void EnqueueAuthRetry(
+		const FString& Method, TSharedPtr<FJsonObject> Params,
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);
+	// Start a refresh if one isn't already in flight; fails the queue if we can't refresh.
+	void BeginTokenRefreshIfNeeded();
+	// Replay all parked requests (success) or resolve them with a null result (failure).
+	void DrainAuthRetries(bool bRefreshSucceeded);
 
 	// ---- OAuth 2.0 Authorization Code + PKCE ----
 	void StartOAuthFlow();
@@ -123,7 +153,16 @@ private:
 	bool OnOAuthTimeout(float DeltaTime);
 	void FailOAuth(const FString& Reason);
 	void TryRefreshToken();
-	void OnRefreshTokenComplete(FHttpRequestPtr Req, FHttpResponsePtr Resp, bool bSuccess);
+	// Shared refresh_token grant POST used by both startup and mid-session refresh. Parses +
+	// persists the new tokens on success, then invokes OnComplete(bRefreshed).
+	void IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)> OnComplete);
+	// Parse a refresh response and store the new tokens. Returns true if a token was applied.
+	bool ApplyRefreshedTokens(FHttpResponsePtr Response, bool bSuccess);
+	// Allocate the callback port and either register the client (no client ID + RFC 7591) or
+	// launch the browser. Shared tail of OnOAuthDiscoveryComplete and FallBackToBrowserAuth.
+	void BeginBrowserAuthFlow();
+	// Clear the dead refresh token and start a fresh browser-based OAuth flow.
+	void FallBackToBrowserAuth();
 	void SaveTokensToConfig();
 	void LoadTokensFromConfig();
 
@@ -149,6 +188,17 @@ private:
 	// ---- Request tracking ----
 	int32 NextRequestId = 0;
 	TMap<int32, TSharedPtr<TPromise<TSharedPtr<FJsonObject>>>> PendingRequests;
+
+	// ---- Mid-session refresh coalescing ----
+	struct FPendingAuthRetry
+	{
+		FString                                       Method;
+		TSharedPtr<FJsonObject>                       Params;
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise;
+		bool                                          bIsStreamable = true;
+	};
+	bool                      bAuthRefreshInFlight = false;
+	TArray<FPendingAuthRetry> PendingAuthRetries;
 
 	// ---- Cached schema ----
 	FString CachedSchemaJson;

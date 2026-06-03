@@ -24,6 +24,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "MCPClientToolset/Module.h"
+#include "MCPClientToolset/MCPClientToolsetPrivate.h"
 
 // ---------------------------------------------------------------------------
 // Minimal self-contained SHA-256
@@ -398,9 +399,10 @@ void FMCPClientToolset::OnSSEComplete(
 		SSEStreamState.Reset();
 	}
 
-	// Reject any pending JSON-RPC requests — their responses can no longer arrive via SSE.
+	// Reject pending requests — their responses can no longer arrive via SSE.
 	// Must happen before Self.Reset(), which may destroy *this.
 	RejectAllPendingRequests();
+	MessageEndpointUrl.Reset();
 
 	// Reject the create handshake if it still hasn't resolved.
 	// Self.Reset() is last: it may drop the ref count to zero and destroy *this,
@@ -690,17 +692,24 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendRequest(
 		return SendStreamableHTTPRequest(Method, Params);
 	}
 
-	// Legacy SSE transport: POST to MessageEndpointUrl; response arrives via SSE.
-	auto Promise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
 	TFuture<TSharedPtr<FJsonObject>> Future = Promise->GetFuture();
+	FireSSERequest(Method, Params, Promise, /*bAllowAuthRetry=*/true);
+	return Future;
+}
 
+void FMCPClientToolset::FireSSERequest(
+	const FString& Method, TSharedPtr<FJsonObject> Params,
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry)
+{
+	// Legacy SSE transport: POST to MessageEndpointUrl; response arrives via SSE.
 	if (MessageEndpointUrl.IsEmpty())
 	{
 		UE_LOGF(LogMCPClientToolset, Warning,
 			"MCPClientToolset '%ls': SendRequest called before endpoint is known (method=%ls)",
 			*Config.Name, *Method);
 		Promise->SetValue(nullptr);
-		return Future;
+		return;
 	}
 
 	const int32 RequestId = NextRequestId++;
@@ -742,29 +751,40 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendRequest(
 	const int32 CapturedId = RequestId;
 
 	HttpRequest->OnProcessRequestComplete().BindLambda(
-		[WeakThis = AsWeak(), CapturedId](FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
+		[WeakThis = AsWeak(), CapturedId, Method, Params, Promise, bAllowAuthRetry]
+		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
 		{
-			// A 202 Accepted means the server queued the request; response via SSE.
+			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
+			if (!StrongThis.IsValid())
+			{
+				return;
+			}
+
+			const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
+
+			if (StrongThis->TryEnqueueAuthRetryOn401(
+				ResponseCode, bAllowAuthRetry, CapturedId, Method, Params, Promise, /*bIsStreamable=*/false))
+			{
+				return;
+			}
+
+			// A 202 Accepted means the server queued the request; the response arrives via SSE.
 			// Anything else (or a network failure) is a hard error.
 			const bool bAccepted = bSuccess && Response.IsValid()
-				&& (Response->GetResponseCode() == 202 || EHttpResponseCodes::IsOk(Response->GetResponseCode()));
+				&& (ResponseCode == 202 || EHttpResponseCodes::IsOk(ResponseCode));
 
 			if (!bAccepted)
 			{
-				if (TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin())
+				if (TSharedPtr<TPromise<TSharedPtr<FJsonObject>>>* PromisePtr =
+					StrongThis->PendingRequests.Find(CapturedId))
 				{
-					if (TSharedPtr<TPromise<TSharedPtr<FJsonObject>>>* PromisePtr =
-						StrongThis->PendingRequests.Find(CapturedId))
-					{
-						(*PromisePtr)->SetValue(nullptr);
-						StrongThis->PendingRequests.Remove(CapturedId);
-					}
+					(*PromisePtr)->SetValue(nullptr);
+					StrongThis->PendingRequests.Remove(CapturedId);
 				}
 			}
 		});
 
 	HttpRequest->ProcessRequest();
-	return Future;
 }
 
 FString FMCPClientToolset::BuildSchemaFromMCPTools(const TArray<TSharedPtr<FJsonValue>>& Tools)
@@ -889,6 +909,10 @@ void FMCPClientToolset::RejectAllPendingRequests()
 		}
 	}
 	PendingRequests.Empty();
+
+	// Parked auth-retries are tracked separately (already removed from PendingRequests when they
+	// 401'd) — fail them here too so "reject all" means all. Disjoint sets, no double-resolve.
+	DrainAuthRetries(/*bRefreshSucceeded=*/false);
 }
 
 // ---------------------------------------------------------------------------
@@ -1028,9 +1052,16 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendStreamableHTTPRequest(
 	const FString& Method, TSharedPtr<FJsonObject> Params)
 {
-	auto Promise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
 	TFuture<TSharedPtr<FJsonObject>> Future = Promise->GetFuture();
+	FireStreamableHTTPRequest(Method, Params, Promise, /*bAllowAuthRetry=*/true);
+	return Future;
+}
 
+void FMCPClientToolset::FireStreamableHTTPRequest(
+	const FString& Method, TSharedPtr<FJsonObject> Params,
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bAllowAuthRetry)
+{
 	const int32 RequestId = NextRequestId++;
 
 	// Build JSON-RPC 2.0 request body
@@ -1092,7 +1123,7 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendStreamableHTTPRequest(
 	const int32 CapturedId = RequestId;
 
 	HttpRequest->OnProcessRequestComplete().BindLambda(
-		[WeakThis = AsWeak(), CapturedStreamState, CapturedId]
+		[WeakThis = AsWeak(), CapturedStreamState, CapturedId, Method, Params, Promise, bAllowAuthRetry]
 		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
 		{
 			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
@@ -1110,6 +1141,14 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendStreamableHTTPRequest(
 				{
 					AllBytes.Append(Chunk);
 				}
+			}
+
+			const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
+
+			if (StrongThis->TryEnqueueAuthRetryOn401(
+				ResponseCode, bAllowAuthRetry, CapturedId, Method, Params, Promise, /*bIsStreamable=*/true))
+			{
+				return;
 			}
 
 			// Handle failure
@@ -1245,7 +1284,121 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendStreamableHTTPRequest(
 		});
 
 	HttpRequest->ProcessRequest();
-	return Future;
+}
+
+// ---------------------------------------------------------------------------
+// Mid-session OAuth refresh (coalesced 401 retry)
+// ---------------------------------------------------------------------------
+
+bool FMCPClientToolset::TryEnqueueAuthRetryOn401(
+	int32 ResponseCode, bool bAllowAuthRetry, int32 CapturedId,
+	const FString& Method, TSharedPtr<FJsonObject> Params,
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable)
+{
+	// A 401 means the bearer token died mid-session; park for replay after the coalesced refresh.
+	if (!bAllowAuthRetry || !MCPClientToolsetPrivate::IsUnauthorized(ResponseCode) || RefreshToken.IsEmpty())
+	{
+		return false;
+	}
+
+	PendingRequests.Remove(CapturedId);
+	EnqueueAuthRetry(Method, Params, Promise, bIsStreamable);
+	return true;
+}
+
+void FMCPClientToolset::EnqueueAuthRetry(
+	const FString& Method, TSharedPtr<FJsonObject> Params,
+	TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable)
+{
+	FPendingAuthRetry& Retry = PendingAuthRetries.AddDefaulted_GetRef();
+	Retry.Method        = Method;
+	Retry.Params        = Params;
+	Retry.Promise       = Promise;
+	Retry.bIsStreamable = bIsStreamable;
+
+	BeginTokenRefreshIfNeeded();
+}
+
+void FMCPClientToolset::BeginTokenRefreshIfNeeded()
+{
+	// Coalesce: only one refresh request is ever in flight. Concurrent 401s queue and replay
+	// together once it lands, avoiding a refresh stampede and an AccessToken write race.
+	if (bAuthRefreshInFlight)
+	{
+		return;
+	}
+
+	if (RefreshToken.IsEmpty() || OAuthTokenEndpoint.IsEmpty())
+	{
+		// Nothing to refresh with — fail the queued requests so callers get a clean error
+		// instead of hanging forever.
+		DrainAuthRetries(/*bRefreshSucceeded=*/false);
+		return;
+	}
+
+	bAuthRefreshInFlight = true;
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': access token rejected (401) — refreshing mid-session", *Config.Name);
+
+	IssueRefreshTokenRequest([this](bool bRefreshed)
+	{
+		bAuthRefreshInFlight = false;
+
+		if (bRefreshed)
+		{
+			UE_LOGF(LogMCPClientToolset, Log,
+				"MCPClientToolset '%ls': token refreshed mid-session", *Config.Name);
+		}
+		else
+		{
+			// The refresh token is dead. Clear both tokens (and persist that) so we stop re-POSTing
+			// the same dead grant on every subsequent 401, and so the next editor restart triggers a
+			// clean re-auth instead of loading a token that LoadTokensFromConfig will just reject.
+			AccessToken.Reset();
+			RefreshToken.Reset();
+			SaveTokensToConfig();
+			UE_LOGF(LogMCPClientToolset, Warning,
+				"MCPClientToolset '%ls': mid-session token refresh failed; cleared tokens — restart editor to re-auth",
+				*Config.Name);
+		}
+
+		DrainAuthRetries(bRefreshed);
+	});
+}
+
+void FMCPClientToolset::DrainAuthRetries(bool bRefreshSucceeded)
+{
+	// Move out first so any retries re-enqueued during replay land in a fresh array.
+	TArray<FPendingAuthRetry> Local = MoveTemp(PendingAuthRetries);
+	PendingAuthRetries.Reset();
+
+	for (FPendingAuthRetry& Retry : Local)
+	{
+		if (!Retry.Promise.IsValid())
+		{
+			continue;
+		}
+
+		if (bRefreshSucceeded)
+		{
+			// Replay with bAllowAuthRetry=false so a second 401 can't loop. NOTE: a replay is a fresh
+			// Fire*Request and allocates a NEW JSON-RPC id, so an idempotency-by-id MCP server would
+			// see the retry as a brand-new request. Harmless for the stateless tools/call verbs we
+			// use; flagged for any future id-deduplicating server.
+			if (Retry.bIsStreamable)
+			{
+				FireStreamableHTTPRequest(Retry.Method, Retry.Params, Retry.Promise, /*bAllowAuthRetry=*/false);
+			}
+			else
+			{
+				FireSSERequest(Retry.Method, Retry.Params, Retry.Promise, /*bAllowAuthRetry=*/false);
+			}
+		}
+		else
+		{
+			Retry.Promise->SetValue(nullptr);
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1321,8 +1474,13 @@ void FMCPClientToolset::OnOAuthDiscoveryComplete(
 	// Load any previously-saved tokens (access token, refresh token, cached client ID).
 	LoadTokensFromConfig();
 
-	// If we have a non-expired access token, skip the browser entirely.
-	if (!AccessToken.IsEmpty())
+	// Use the cached access token only if it has comfortable life left. If it's valid but
+	// expiring soon (and we can refresh), fall through to the silent refresh below so a long
+	// editor session doesn't start on a token that dies minutes later.
+	const FTimespan ProactiveRefreshWindow = FTimespan::FromMinutes(MCPClientToolsetPrivate::ProactiveRefreshWindowMinutes);
+	if (!AccessToken.IsEmpty()
+		&& (RefreshToken.IsEmpty()
+			|| !MCPClientToolsetPrivate::ShouldProactivelyRefresh(TokenExpiresAt, FDateTime::UtcNow(), ProactiveRefreshWindow)))
 	{
 		UE_LOGF(LogMCPClientToolset, Log,
 			"MCPClientToolset '%ls': using cached OAuth access token", *Config.Name);
@@ -1334,7 +1492,8 @@ void FMCPClientToolset::OnOAuthDiscoveryComplete(
 		return;
 	}
 
-	// If we have a refresh token, attempt a silent refresh before opening a browser.
+	// Either no access token, or it's about to expire and we can refresh: attempt a silent
+	// refresh before opening a browser.
 	if (!RefreshToken.IsEmpty())
 	{
 		TryRefreshToken();
@@ -1342,31 +1501,7 @@ void FMCPClientToolset::OnOAuthDiscoveryComplete(
 	}
 
 	// No cached credentials — proceed with the full browser flow.
-	AllocateOAuthPort();
-	if (OAuthLocalPort == 0)
-	{
-		FailOAuth(TEXT("No available local port for OAuth callback listener"));
-		return;
-	}
-
-	// If no client ID was configured, attempt dynamic registration (RFC 7591).
-	// If the server doesn't advertise a registration endpoint, a client ID is required.
-	if (Config.OAuthClientId.IsEmpty())
-	{
-		if (!OAuthRegistrationEndpoint.IsEmpty())
-		{
-			RegisterOAuthClient();
-		}
-		else
-		{
-			FailOAuth(FString::Printf(
-				TEXT("OAuth client ID not set and server '%s' does not advertise a registration endpoint"),
-				*Config.Name));
-		}
-		return;
-	}
-
-	LaunchOAuthBrowser();
+	BeginBrowserAuthFlow();
 }
 
 void FMCPClientToolset::RegisterOAuthClient()
@@ -1755,8 +1890,76 @@ void FMCPClientToolset::LoadTokensFromConfig()
 
 void FMCPClientToolset::TryRefreshToken()
 {
+	// Startup silent refresh: continue the normal handshake on success, fall back to a full browser
+	// auth on failure. Shares the POST + token parsing with the mid-session refresh path.
+	IssueRefreshTokenRequest([this](bool bRefreshed)
+	{
+		if (bRefreshed)
+		{
+			UE_LOGF(LogMCPClientToolset, Log,
+				"MCPClientToolset '%ls': OAuth token refreshed silently", *Config.Name);
+			if (Config.bStreamableHTTP)
+			{
+				StartStreamableHTTPHandshake();
+			}
+			else
+			{
+				StartSSEConnection();
+			}
+		}
+		else
+		{
+			FallBackToBrowserAuth();
+		}
+	});
+}
+
+void FMCPClientToolset::FallBackToBrowserAuth()
+{
+	// The cached refresh token is unusable — clear it and start a fresh browser-based auth.
+	RefreshToken.Reset();
+	SaveTokensToConfig();
+
+	BeginBrowserAuthFlow();
+}
+
+void FMCPClientToolset::BeginBrowserAuthFlow()
+{
+	AllocateOAuthPort();
+	if (OAuthLocalPort == 0)
+	{
+		FailOAuth(TEXT("No available local port for OAuth callback listener"));
+		return;
+	}
+
+	// If no client ID was configured, attempt dynamic registration (RFC 7591); else go straight
+	// to the browser. A missing registration endpoint with no client ID is unrecoverable.
+	if (Config.OAuthClientId.IsEmpty())
+	{
+		if (!OAuthRegistrationEndpoint.IsEmpty())
+		{
+			RegisterOAuthClient();
+		}
+		else
+		{
+			FailOAuth(FString::Printf(
+				TEXT("OAuth client ID not set and server '%s' does not advertise a registration endpoint"),
+				*Config.Name));
+		}
+	}
+	else
+	{
+		LaunchOAuthBrowser();
+	}
+}
+
+void FMCPClientToolset::IssueRefreshTokenRequest(TFunction<void(bool bRefreshed)> OnComplete)
+{
+	// Shared refresh_token grant POST for both the startup (TryRefreshToken) and mid-session
+	// (BeginTokenRefreshIfNeeded) paths. On completion the new tokens are parsed and persisted
+	// (on success) before OnComplete runs — callers only decide what to do next.
 	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': attempting silent OAuth token refresh", *Config.Name);
+		"MCPClientToolset '%ls': requesting OAuth token refresh", *Config.Name);
 
 	const FString Body = FString::Printf(
 		TEXT("grant_type=refresh_token&refresh_token=%s&client_id=%s"),
@@ -1770,74 +1973,65 @@ void FMCPClientToolset::TryRefreshToken()
 	Request->SetContentAsString(Body);
 
 	Request->OnProcessRequestComplete().BindLambda(
-		[WeakThis = AsWeak()](FHttpRequestPtr Req, FHttpResponsePtr Response, bool bSuccess)
+		[WeakThis = AsWeak(), OnComplete]
+		(FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
 		{
-			if (TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin())
+			TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
+			if (!StrongThis.IsValid())
 			{
-				StrongThis->OnRefreshTokenComplete(Req, Response, bSuccess);
+				return;
 			}
+			// 'this' inside OnComplete is valid — we only invoke it after a successful Pin.
+			const bool bRefreshed = StrongThis->ApplyRefreshedTokens(Response, bSuccess);
+			OnComplete(bRefreshed);
 		});
-	Request->ProcessRequest();
+
+	if (!Request->ProcessRequest())
+	{
+		// Dispatch failed synchronously (e.g. the HTTP module is tearing down). The completion
+		// delegate will never fire, so signal failure directly — otherwise bAuthRefreshInFlight
+		// stays stuck true and every later 401 parks forever.
+		OnComplete(false);
+	}
 }
 
-void FMCPClientToolset::OnRefreshTokenComplete(
-	FHttpRequestPtr /*Req*/, FHttpResponsePtr Response, bool bSuccess)
+bool FMCPClientToolset::ApplyRefreshedTokens(FHttpResponsePtr Response, bool bSuccess)
 {
-	// On any failure, clear the stale refresh token and fall back to the full browser flow.
-	auto FallBackToBrowser = [this]()
+	const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
+	if (!bSuccess || !Response.IsValid() || !EHttpResponseCodes::IsOk(ResponseCode))
 	{
-		RefreshToken.Reset();
-		SaveTokensToConfig();
-
-		AllocateOAuthPort();
-		if (OAuthLocalPort == 0)
-		{
-			FailOAuth(TEXT("No available local port for OAuth callback listener"));
-			return;
-		}
-		if (Config.OAuthClientId.IsEmpty())
-		{
-			if (!OAuthRegistrationEndpoint.IsEmpty())
-				RegisterOAuthClient();
-			else
-				FailOAuth(FString::Printf(
-					TEXT("OAuth client ID not set and server '%s' does not advertise a registration endpoint"),
-					*Config.Name));
-		}
-		else
-		{
-			LaunchOAuthBrowser();
-		}
-	};
-
-	if (!bSuccess || !Response.IsValid() || !EHttpResponseCodes::IsOk(Response->GetResponseCode()))
-	{
-		UE_LOGF(LogMCPClientToolset, Log,
-			"MCPClientToolset '%ls': token refresh failed (HTTP %d), falling back to browser login",
-			*Config.Name, Response.IsValid() ? Response->GetResponseCode() : 0);
-		FallBackToBrowser();
-		return;
+		// 5xx / network failures are transient (worth a later retry); 4xx usually means the grant
+		// is gone. Log the code so ops can tell the two apart.
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': token refresh HTTP failure (success=%d code=%d)",
+			*Config.Name, bSuccess ? 1 : 0, ResponseCode);
+		return false;
 	}
 
+	const FString Body = Response->GetContentAsString();
 	TSharedPtr<FJsonObject> Json;
-	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
 	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
 	{
-		UE_LOGF(LogMCPClientToolset, Log,
-			"MCPClientToolset '%ls': token refresh response parse failed, falling back to browser login",
-			*Config.Name);
-		FallBackToBrowser();
-		return;
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': token refresh response was not valid JSON (%d bytes)",
+			*Config.Name, Body.Len());
+		return false;
 	}
 
 	FString NewAccessToken;
 	if (!Json->TryGetStringField(TEXT("access_token"), NewAccessToken) || NewAccessToken.IsEmpty())
 	{
-		UE_LOGF(LogMCPClientToolset, Log,
-			"MCPClientToolset '%ls': token refresh response missing access_token, falling back to browser login",
-			*Config.Name);
-		FallBackToBrowser();
-		return;
+		// OAuth error responses carry "error" / "error_description" (RFC 6749 §5.2). Surface them so
+		// a revoked grant ("invalid_grant" — user must re-auth) is distinguishable from a server bug.
+		FString OAuthError;
+		FString OAuthErrorDesc;
+		Json->TryGetStringField(TEXT("error"), OAuthError);
+		Json->TryGetStringField(TEXT("error_description"), OAuthErrorDesc);
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': token refresh returned no access_token (error='%ls' desc='%ls')",
+			*Config.Name, *OAuthError, *OAuthErrorDesc);
+		return false;
 	}
 
 	AccessToken = NewAccessToken.TrimStartAndEnd();
@@ -1852,18 +2046,19 @@ void FMCPClientToolset::OnRefreshTokenComplete(
 	int32 ExpiresIn = 0;
 	if (Json->TryGetNumberField(TEXT("expires_in"), ExpiresIn) && ExpiresIn > 0)
 	{
-		TokenExpiresAt = FDateTime::UtcNow() + FTimespan::FromSeconds(ExpiresIn - 60);
+		TokenExpiresAt = FDateTime::UtcNow()
+			+ FTimespan::FromSeconds(ExpiresIn - MCPClientToolsetPrivate::TokenExpirySkewSeconds);
+	}
+	else
+	{
+		// RFC 6749 allows omitting expires_in on a refresh. Don't persist the stale prior value
+		// (it's usually already in the past) — that would make LoadTokensFromConfig discard this
+		// perfectly-good token on the next launch. Assume the spec-default ~1h instead.
+		TokenExpiresAt = FDateTime::UtcNow() + FTimespan::FromHours(1.0);
 	}
 
 	SaveTokensToConfig();
-
-	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': OAuth token refreshed silently", *Config.Name);
-
-	if (Config.bStreamableHTTP)
-		StartStreamableHTTPHandshake();
-	else
-		StartSSEConnection();
+	return true;
 }
 
 void FMCPClientToolset::FailOAuth(const FString& Reason)
