@@ -6,6 +6,7 @@
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "GlobalRenderResources.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -62,6 +63,82 @@ static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("Scale of the IAX debug hud as a percentage. 100 = normal size, 50 = half size."),
 	ECVF_Default);
 
+static int32 GIaxHudHoverOpacityScale = 25;
+static FAutoConsoleVariableRef CVar_IaxHudHoverOpacityScale(
+	TEXT("iax.HudHoverOpacityScale"),
+	GIaxHudHoverOpacityScale,
+	TEXT("Opacity of the whole IAX debug hud as a percentage while the mouse is over it, so it stops obscuring the UI behind it. 100 = normal opacity, 0 = fully hidden."),
+	ECVF_Default);
+
+/** Returns Color with its alpha multiplied by OpacityScale. Used to fade the whole HUD uniformly while the mouse is over it. */
+static FLinearColor WithScaledAlpha(FLinearColor Color, float OpacityScale)
+{
+	Color.A *= OpacityScale;
+	return Color;
+}
+
+/**
+ * Draws an axis-aligned line as a translucent tile.
+ * FCanvasLineItem cannot be used for faded lines because FBatchedElements::AddLine forces the color's
+ * alpha to 1 ("legacy code relies on Color.A being ignored"). Tiles honor alpha, so HUD lines drawn this
+ * way fade with the rest of the HUD on hover.
+ */
+static void DrawTranslucentLine(UCanvas* Canvas, FVector2D Start, FVector2D End, float Thickness, const FLinearColor& Color)
+{
+	const FVector2D Min(FMath::Min(Start.X, End.X), FMath::Min(Start.Y, End.Y));
+	const FVector2D Size(
+		FMath::Max(FMath::Abs(End.X - Start.X), Thickness),
+		FMath::Max(FMath::Abs(End.Y - Start.Y), Thickness));
+
+	FCanvasTileItem Line(Min, Size, Color);
+	Line.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Line);
+}
+
+/** Draws a rectangle outline using four translucent line tiles (see DrawTranslucentLine). */
+static void DrawTranslucentBox(UCanvas* Canvas, FVector2D Min, FVector2D Size, float Thickness, const FLinearColor& Color)
+{
+	const FVector2D Max = Min + Size;
+	DrawTranslucentLine(Canvas, FVector2D(Min.X, Min.Y), FVector2D(Max.X, Min.Y), Thickness, Color);
+	DrawTranslucentLine(Canvas, FVector2D(Min.X, Max.Y), FVector2D(Max.X, Max.Y), Thickness, Color);
+	DrawTranslucentLine(Canvas, FVector2D(Min.X, Min.Y), FVector2D(Min.X, Max.Y), Thickness, Color);
+	DrawTranslucentLine(Canvas, FVector2D(Max.X, Min.Y), FVector2D(Max.X, Max.Y), Thickness, Color);
+}
+
+/**
+ * Draws a translucent line of arbitrary orientation as a quad (two triangles), so diagonal lines honor alpha.
+ * DrawTranslucentLine uses an axis-aligned tile and so only works for horizontal/vertical lines; this handles the
+ * diagonal segments of the line chart. Like the tile path, it exists because FCanvasLineItem ignores color alpha.
+ */
+static void DrawTranslucentLineQuad(UCanvas* Canvas, FVector2D Start, FVector2D End, float Thickness, const FLinearColor& Color)
+{
+	const FVector2D Direction = (End - Start).GetSafeNormal();
+	const FVector2D HalfWidth = FVector2D(-Direction.Y, Direction.X) * (Thickness * 0.5f);
+
+	const FVector2D StartLeft = Start - HalfWidth;
+	const FVector2D StartRight = Start + HalfWidth;
+	const FVector2D EndRight = End + HalfWidth;
+	const FVector2D EndLeft = End - HalfWidth;
+
+	FCanvasTriangleItem Quad(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
+	Quad.BlendMode = SE_BLEND_Translucent;
+	Quad.TriangleList.Reset();
+
+	FCanvasUVTri T1;
+	T1.V0_Pos = StartLeft; T1.V0_Color = Color; T1.V0_UV = FVector2D::ZeroVector;
+	T1.V1_Pos = StartRight; T1.V1_Color = Color; T1.V1_UV = FVector2D::ZeroVector;
+	T1.V2_Pos = EndRight; T1.V2_Color = Color; T1.V2_UV = FVector2D::ZeroVector;
+	Quad.TriangleList.Add(T1);
+
+	FCanvasUVTri T2;
+	T2.V0_Pos = StartLeft; T2.V0_Color = Color; T2.V0_UV = FVector2D::ZeroVector;
+	T2.V1_Pos = EndRight; T2.V1_Color = Color; T2.V1_UV = FVector2D::ZeroVector;
+	T2.V2_Pos = EndLeft; T2.V2_Color = Color; T2.V2_UV = FVector2D::ZeroVector;
+	Quad.TriangleList.Add(T2);
+
+	Canvas->DrawItem(Quad);
+}
+
 static constexpr int32 NumHorizontalGridLines = 3;
 
 enum class EGraphChartType : uint8
@@ -78,6 +155,9 @@ struct FGraphData
 	float Phase;
 	float BackgroundAlpha;
 	EGraphChartType ChartType = EGraphChartType::Bars;
+
+	/** Multiplied into every color's alpha so the whole graph fades with the rest of the HUD on hover. */
+	float OpacityScale = 1.0f;
 };
 
 /** Renders a line-style sample plot with fill, glow, and bright core passes. Phase scrolls the line continuously left to keep motion smooth between sample updates. */
@@ -104,7 +184,7 @@ static void DrawGraphLine(
 		return Origin.Y + Size.Y * (1.0 - double(GraphData.Samples[Index]) / MaxSample);
 	};
 
-	const FLinearColor GridColor(0.25f, 0.25f, 0.25f, 0.4f);
+	const FLinearColor GridColor = WithScaledAlpha(FLinearColor(0.25f, 0.25f, 0.25f, 0.4f), GraphData.OpacityScale);
 
 	// Vertical grid: fixed 1-second intervals, stationary on screen.
 	for (int32 GridIndex = 1; GridIndex < NumSamples; GridIndex++)
@@ -115,10 +195,7 @@ static void DrawGraphLine(
 			continue;
 		}
 
-		FCanvasLineItem VLine(FVector2D(GridX, Origin.Y), FVector2D(GridX, Bottom));
-		VLine.LineThickness = 1.0f;
-		VLine.SetColor(GridColor);
-		Canvas->DrawItem(VLine);
+		DrawTranslucentLine(Canvas, FVector2D(GridX, Origin.Y), FVector2D(GridX, Bottom), 1.0f, GridColor);
 	}
 
 	// Build line segments (hold + sample-to-sample) for fill and line passes
@@ -150,8 +227,8 @@ static void DrawGraphLine(
 
 	// Gradient fill under the curve: opaque teal at the line, transparent at the baseline
 	{
-		const FLinearColor TopColor(0.2f, 0.8f, 0.8f, 0.18f);
-		const FLinearColor BotColor(0.2f, 0.8f, 0.8f, 0.00f);
+		const FLinearColor TopColor = WithScaledAlpha(FLinearColor(0.2f, 0.8f, 0.8f, 0.18f), GraphData.OpacityScale);
+		const FLinearColor BotColor = WithScaledAlpha(FLinearColor(0.2f, 0.8f, 0.8f, 0.00f), GraphData.OpacityScale);
 
 		FCanvasTriangleItem FillItem(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
 		FillItem.BlendMode = SE_BLEND_Translucent;
@@ -181,15 +258,8 @@ static void DrawGraphLine(
 	// Line: soft outer glow pass then bright inner core pass
 	for (const FSegment& Seg : Segments)
 	{
-		FCanvasLineItem Glow(Seg.P0, Seg.P1);
-		Glow.LineThickness = 2.0f;
-		Glow.SetColor(FLinearColor(0.2f, 0.8f, 0.8f, 0.25f));
-		Canvas->DrawItem(Glow);
-
-		FCanvasLineItem Core(Seg.P0, Seg.P1);
-		Core.LineThickness = 1.0f;
-		Core.SetColor(FLinearColor(0.5f, 1.0f, 1.0f, 1.0f));
-		Canvas->DrawItem(Core);
+		DrawTranslucentLineQuad(Canvas, Seg.P0, Seg.P1, 2.0f, WithScaledAlpha(FLinearColor(0.2f, 0.8f, 0.8f, 0.25f), GraphData.OpacityScale));
+		DrawTranslucentLineQuad(Canvas, Seg.P0, Seg.P1, 1.0f, WithScaledAlpha(FLinearColor(0.5f, 1.0f, 1.0f, 1.0f), GraphData.OpacityScale));
 	}
 }
 
@@ -209,7 +279,7 @@ static void DrawGraphBars(
 	const double BarGap = BarSlotWidth - BarWidth;
 	const double Bottom = Origin.Y + Size.Y;
 
-	const FLinearColor BarColor(0.5f, 1.0f, 1.0f, 0.85f);
+	const FLinearColor BarColor = WithScaledAlpha(FLinearColor(0.5f, 1.0f, 1.0f, 0.85f), GraphData.OpacityScale);
 
 	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
 	{
@@ -239,7 +309,7 @@ static void DrawRateLimitLine(
 	const double SlotWidth = Size.X / NumSamples;
 	const float MaxSample = float(FMath::Max(GraphData.PeakValue, 1u));
 
-	const FLinearColor LineColor(1.0f, 0.2f, 0.2f, 0.9f);
+	const FLinearColor LineColor = WithScaledAlpha(FLinearColor(1.0f, 0.2f, 0.2f, 0.9f), GraphData.OpacityScale);
 
 	// Locate the active data span by finding the lowest and highest sample indices with non-zero data.
 	int32 MinDataSampleIndex = NumSamples;
@@ -281,10 +351,7 @@ static void DrawRateLimitLine(
 		const double SlotRight = SlotLeft + SlotWidth;
 		const double SegmentY = YForCap(Cap);
 
-		FCanvasLineItem Segment(FVector2D(SlotLeft, SegmentY), FVector2D(SlotRight, SegmentY));
-		Segment.LineThickness = 1.0f;
-		Segment.SetColor(LineColor);
-		Canvas->DrawItem(Segment);
+		DrawTranslucentLine(Canvas, FVector2D(SlotLeft, SegmentY), FVector2D(SlotRight, SegmentY), 1.0f, LineColor);
 
 		// Vertical connector to the previous (newer, to the right) slot when both are capped and the level changes.
 		if (SampleIndex > MinDataSampleIndex)
@@ -295,10 +362,7 @@ static void DrawRateLimitLine(
 				const double PreviousY = YForCap(PreviousCap);
 				if (!FMath::IsNearlyEqual(SegmentY, PreviousY))
 				{
-					FCanvasLineItem Connector(FVector2D(SlotRight, SegmentY), FVector2D(SlotRight, PreviousY));
-					Connector.LineThickness = 1.0f;
-					Connector.SetColor(LineColor);
-					Canvas->DrawItem(Connector);
+					DrawTranslucentLine(Canvas, FVector2D(SlotRight, SegmentY), FVector2D(SlotRight, PreviousY), 1.0f, LineColor);
 				}
 			}
 		}
@@ -339,14 +403,15 @@ static void DrawBarValueLabels(
 	float ScaleFactor,
 	FVector2D Origin,
 	FVector2D Size,
-	const uint32* Samples)
+	const uint32* Samples,
+	float OpacityScale)
 {
 	const int32 NumSamples = FOnDemandHttpStats::SAMPLE_COUNT;
 	const double BarSlotWidth = Size.X / NumSamples;
 	const double Bottom = Origin.Y + Size.Y;
 	const float LabelPadding = 2.0f * ScaleFactor;
 
-	const FLinearColor LabelColor(0.65f, 0.65f, 0.65f, 1.0f);
+	const FLinearColor LabelColor = WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), OpacityScale);
 
 	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
 	{
@@ -362,7 +427,7 @@ static void DrawBarValueLabels(
 			FText::FromString(ValueText),
 			Font,
 			LabelColor);
-		ValueLabel.EnableShadow(FLinearColor::Black);
+		ValueLabel.EnableShadow(WithScaledAlpha(FLinearColor::Black, OpacityScale));
 		ValueLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
 		Canvas->DrawItem(ValueLabel);
 	}
@@ -376,12 +441,13 @@ static void DrawGraphScaleLabels(
 	double GraphTopY,
 	double GraphBottomY,
 	double LabelRightX,
-	uint32 PeakValue)
+	uint32 PeakValue,
+	float OpacityScale)
 {
 	const int32 NumLabels = NumHorizontalGridLines + 2;
 	const float LineHeight = Font->GetMaxCharHeight() * ScaleFactor;
 	const double GraphSpanY = GraphBottomY - GraphTopY;
-	const FLinearColor LabelColor(0.65f, 0.65f, 0.65f, 1.0f);
+	const FLinearColor LabelColor = WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), OpacityScale);
 
 	for (int32 ScaleIndex = 0; ScaleIndex < NumLabels; ScaleIndex++)
 	{
@@ -409,7 +475,7 @@ static void DrawGraphScaleLabels(
 			FText::FromString(ScaleText),
 			Font,
 			LabelColor);
-		ScaleLabel.EnableShadow(FLinearColor::Black);
+		ScaleLabel.EnableShadow(WithScaledAlpha(FLinearColor::Black, OpacityScale));
 		ScaleLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
 		Canvas->DrawItem(ScaleLabel);
 	}
@@ -422,7 +488,7 @@ static void DrawGraph(
 	FVector2D Size,
 	const FGraphData& GraphData)
 {
-	const FLinearColor GridColor(0.25f, 0.25f, 0.25f, 0.4f);
+	const FLinearColor GridColor = WithScaledAlpha(FLinearColor(0.25f, 0.25f, 0.25f, 0.4f), GraphData.OpacityScale);
 	const double RightEdge = Origin.X + Size.X;
 
 	// Darker background rect to frame the plot area
@@ -433,21 +499,13 @@ static void DrawGraph(
 	}
 
 	// 1px border around the plot area in the grid color
-	{
-		FCanvasBoxItem GraphBorder(Origin, FVector2D(Size.X, Size.Y));
-		GraphBorder.LineThickness = 1.0f;
-		GraphBorder.SetColor(GridColor);
-		Canvas->DrawItem(GraphBorder);
-	}
+	DrawTranslucentBox(Canvas, Origin, FVector2D(Size.X, Size.Y), 1.0f, GridColor);
 
 	// Horizontal grid: evenly-spaced lines dividing the graph into equal vertical bands.
 	for (int32 GridIndex = 1; GridIndex <= NumHorizontalGridLines; GridIndex++)
 	{
 		const double GridY = Origin.Y + Size.Y * (GridIndex / double(NumHorizontalGridLines + 1));
-		FCanvasLineItem HLine(FVector2D(Origin.X, GridY), FVector2D(RightEdge, GridY));
-		HLine.LineThickness = 1.0f;
-		HLine.SetColor(GridColor);
-		Canvas->DrawItem(HLine);
+		DrawTranslucentLine(Canvas, FVector2D(Origin.X, GridY), FVector2D(RightEdge, GridY), 1.0f, GridColor);
 	}
 
 	switch (GraphData.ChartType)
@@ -566,6 +624,24 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 			break;
 	}
 
+	// Fade the whole HUD out while the cursor is over it, so it stops obscuring the UI behind it.
+	// HoverScale multiplies every element's alpha (background, border, text, graph) below.
+	bool bMouseOverHud = false;
+	if (GEngine != nullptr && GEngine->GameViewport != nullptr)
+	{
+		FVector2D MousePosition;
+		if (GEngine->GameViewport->GetMousePosition(MousePosition))
+		{
+			bMouseOverHud =
+				MousePosition.X >= BoxX && MousePosition.X <= BoxX + BoxWidth &&
+				MousePosition.Y >= BoxY && MousePosition.Y <= BoxY + BoxHeight;
+		}
+	}
+
+	const float HoverScale = bMouseOverHud
+		? float(FMath::Clamp(GIaxHudHoverOpacityScale, 0, 100)) / 100.0f
+		: 1.0f;
+
 	const float DefaultPanelAlpha = 0.82f;
 	const float DefaultGraphBackgroundAlpha = 0.9f;
 	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacity, 0, 100)) / 100.0f;
@@ -574,27 +650,25 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 	FCanvasTileItem Background(
 		FVector2D(BoxX, BoxY),
 		FVector2D(BoxWidth, BoxHeight),
-		FLinearColor(0.08f, 0.08f, 0.08f, PanelAlpha));
+		WithScaledAlpha(FLinearColor(0.08f, 0.08f, 0.08f, PanelAlpha), HoverScale));
 	Background.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(Background);
 
 	// 1px black border
-	FCanvasBoxItem Border(FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight));
-	Border.LineThickness = 1.0f;
-	Border.SetColor(FLinearColor::Black);
-	Canvas->DrawItem(Border);
+	DrawTranslucentBox(Canvas, FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight), 1.0f, WithScaledAlpha(FLinearColor::Black, HoverScale));
 
 	// Draw text lines
 	float DrawY = BoxY + Padding;
 	for (const FIaxStatLine& Line : Lines)
 	{
-		const FLinearColor Color = Line.Type == EIaxStatLineType::Error ? FLinearColor::Red : FLinearColor::White;
+		const FLinearColor Color = WithScaledAlpha(
+			Line.Type == EIaxStatLineType::Error ? FLinearColor::Red : FLinearColor::White, HoverScale);
 		FCanvasTextItem TextItem(
 			FVector2D(BoxX + Padding, DrawY),
 			FText::FromString(Line.Text),
 			Font,
 			Color);
-		TextItem.EnableShadow(FLinearColor::Black);
+		TextItem.EnableShadow(WithScaledAlpha(FLinearColor::Black, HoverScale));
 		TextItem.Scale = FVector2D(ScaleFactor, ScaleFactor);
 		Canvas->DrawItem(TextItem);
 		DrawY += LineHeight + LineSpacing;
@@ -670,9 +744,9 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 			FVector2D(BoxX + Padding, LabelY),
 			FText::FromString(FString::Printf(TEXT("Data Throughput: %u / %s KiB/s"), ThroughputSamples[0], *CapText)),
 			Font,
-			FLinearColor(0.65f, 0.65f, 0.65f, 1.0f));
+			WithScaledAlpha(FLinearColor(0.65f, 0.65f, 0.65f, 1.0f), HoverScale));
 
-		GraphLabel.EnableShadow(FLinearColor::Black);
+		GraphLabel.EnableShadow(WithScaledAlpha(FLinearColor::Black, HoverScale));
 		GraphLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
 		Canvas->DrawItem(GraphLabel);
 
@@ -681,18 +755,19 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		FMemory::Memcpy(GraphData.RateLimitSamples, RateLimitSamples, sizeof(GraphData.RateLimitSamples));
 		GraphData.PeakValue = NicePeak;
 		GraphData.Phase = Phase;
-		GraphData.BackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f);
+		GraphData.BackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f) * HoverScale;
 		GraphData.ChartType = EGraphChartType::Bars;
+		GraphData.OpacityScale = HoverScale;
 		DrawGraph(Canvas, GraphOrigin, GraphSize, GraphData);
 
 		if (GIaxHudShowDataRateValues)
 		{
-			DrawBarValueLabels(Canvas, Font, ScaleFactor, GraphOrigin, GraphSize, ThroughputSamples);
+			DrawBarValueLabels(Canvas, Font, ScaleFactor, GraphOrigin, GraphSize, ThroughputSamples, HoverScale);
 
 			const double ScaleLabelRightX = bLabelsOnLeft
 				? double(BoxX + Padding + ScaleLabelReserveWidth)
 				: GraphOrigin.X + GraphSize.X + ScaleLabelGap + ScaleLabelReserveWidth;
-			DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, NicePeak);
+			DrawGraphScaleLabels(Canvas, Font, ScaleFactor, GraphOrigin.Y, GraphOrigin.Y + GraphSize.Y, ScaleLabelRightX, NicePeak, HoverScale);
 		}
 	}
 }
