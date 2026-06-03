@@ -71,15 +71,16 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 					UE_LOGF(LogMemoryCommandParser, Error, "Exporter stopped because no Rule was provided! Please, specify one. Ex: -Rule=AaBCf");
 					return false;
 				}
-				TOptional<EQueryRule> OptRule = GetRule(Token);
-				if (!OptRule.IsSet())
+				EQueryRule Rule;
+				bool bIsRuleValid = TraceServices::ParseQueryRule(Token, Rule);
+				if (!bIsRuleValid)
 				{
 					UE_LOGF(LogMemoryCommandParser, Error, "Exporter stopped because Rule (%ls) is not valid!", *Token);
 					UE_LOGF(LogMemoryCommandParser, Error, "Available rules: %ls", *GetAllRulesString());
 					return false;
 				}
 				RuleName = Token;
-				RuleEnum = OptRule.GetValue();
+				RuleEnum = Rule;
 			}
 			else if (Token.StartsWith(OutputToken))
 			{
@@ -231,41 +232,6 @@ bool FMemoryExportCommandParser::ValidateParameters(const FMemoryExporter& Expor
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 FMemoryExportCommandParser::GetNumTimeMarkers(EQueryRule Rule)
-{
-	switch (Rule)
-	{
-	case EQueryRule::aAf:
-	case EQueryRule::afA:
-	case EQueryRule::Aaf:
-		return 1;
-
-	case EQueryRule::aAfB:
-	case EQueryRule::AaBf:
-	case EQueryRule::aAfaBf:
-	case EQueryRule::AfB:
-	case EQueryRule::AaB:
-	case EQueryRule::AafB:
-	case EQueryRule::aABf:
-	case EQueryRule::AoB:
-	case EQueryRule::AiB:
-		return 2;
-
-	case EQueryRule::AaBCf:
-	case EQueryRule::AaBfC:
-	case EQueryRule::aABfC:
-		return 3;
-
-	case EQueryRule::AaBCfD:
-		return 4;
-
-	default:
-		return 0;
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 bool FMemoryExportCommandParser::ValidateTimeParameters(
 	EQueryRule Rule,
 	uint32 TimeMarkerId,
@@ -274,7 +240,7 @@ bool FMemoryExportCommandParser::ValidateTimeParameters(
 	const TCHAR* TimeName,
 	const FMemoryExporter& Exporter)
 {
-	const uint32 NumTimeMarkers = GetNumTimeMarkers(Rule);
+	const uint32 NumTimeMarkers = TraceServices::GetQueryRuleNumTimeMarkers(Rule);
 
 	if (TimeMarkerId <= NumTimeMarkers)
 	{
@@ -304,56 +270,24 @@ bool FMemoryExportCommandParser::ValidateTimeParameters(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FMemoryExportCommandParser::FStringToQueryRuleMap& FMemoryExportCommandParser::QueryRuleMap()
-{
-	static const FStringToQueryRuleMap Map =
-	{
-		{ TEXT("aAf"),     EQueryRule::aAf },
-		{ TEXT("afA"),     EQueryRule::afA },
-		{ TEXT("Aaf"),     EQueryRule::Aaf },
-		{ TEXT("aAfB"),    EQueryRule::aAfB },
-		{ TEXT("AaBf"),    EQueryRule::AaBf },
-		{ TEXT("aAfaBf"),  EQueryRule::aAfaBf },
-		{ TEXT("AfB"),     EQueryRule::AfB },
-		{ TEXT("AaB"),     EQueryRule::AaB },
-		{ TEXT("AafB"),    EQueryRule::AafB },
-		{ TEXT("aABf"),    EQueryRule::aABf },
-		{ TEXT("AaBCf"),   EQueryRule::AaBCf },
-		{ TEXT("AaBfC"),   EQueryRule::AaBfC },
-		{ TEXT("aABfC"),   EQueryRule::aABfC },
-		{ TEXT("AaBCfD"),  EQueryRule::AaBCfD },
-		{ TEXT("AoB"),     EQueryRule::AoB },
-		{ TEXT("AiB"),     EQueryRule::AiB }
-	};
-	return Map;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-TOptional<FMemoryExportCommandParser::EQueryRule> FMemoryExportCommandParser::GetRule(const FString& InRuleName)
-{
-	const EQueryRule* FoundRule = QueryRuleMap().Find(InRuleName);
-	return (FoundRule) ? *FoundRule : TOptional<EQueryRule>();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 FString FMemoryExportCommandParser::GetAllRulesString()
 {
 	TStringBuilder<1024> AllRules;
 	bool bShouldAddComma = false;
-	for (const auto& KV : QueryRuleMap())
-	{
-		if (bShouldAddComma)
+	TraceServices::EnumerateQueryRules(
+		[&AllRules, &bShouldAddComma]
+		(TraceServices::IAllocationsProvider::EQueryRule Rule)
 		{
-			AllRules.Append(TEXT(", "));
-		}
-		else
-		{
-			bShouldAddComma = true;
-		}
-		AllRules.Append(KV.Key);
-	}
+			if (bShouldAddComma)
+			{
+				AllRules.Append(TEXT(", "));
+			}
+			else
+			{
+				bShouldAddComma = true;
+			}
+			AllRules.Append(TraceServices::GetQueryRuleName(Rule));
+		});
 	return FString(AllRules.ToString());
 }
 

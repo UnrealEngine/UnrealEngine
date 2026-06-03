@@ -4,6 +4,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/Utf8String.h"
+#include "Hash/Fnv.h"
 #include "Misc/PathViews.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 
@@ -3310,6 +3311,85 @@ FName GetAllocationsProviderName()
 const IAllocationsProvider* ReadAllocationsProvider(const IAnalysisSession& Session)
 {
 	return Session.ReadProvider<IAllocationsProvider>(GetAllocationsProviderName());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+template <typename ValueType>
+struct FCaseSensitiveStringViewKeyFuncs : BaseKeyFuncs<TPair<FStringView, ValueType>, FStringView, /*bInAllowDuplicateKeys*/ false>
+{
+	static FORCEINLINE const FStringView& GetSetKey(const TPair<FStringView, ValueType>& Element)
+	{
+		return Element.Key;
+	}
+	static FORCEINLINE bool Matches(const FStringView& A, const FStringView& B)
+	{
+		return A.Equals(B, ESearchCase::CaseSensitive);
+	}
+	static FORCEINLINE uint32 GetKeyHash(const FStringView& Key)
+	{
+		return UE::HashStringFNV1a32(Key);
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool ParseQueryRule(const FStringView& InRuleName, IAllocationsProvider::EQueryRule& OutRule)
+{
+	using EQueryRule = IAllocationsProvider::EQueryRule;
+	using FStringViewToQueryRuleMap = TMap<FStringView, EQueryRule, FDefaultSetAllocator, FCaseSensitiveStringViewKeyFuncs<EQueryRule>>;
+
+	static const FStringViewToQueryRuleMap RulesMap =
+	{
+		{ TEXTVIEW("aAf"),     EQueryRule::aAf },
+		{ TEXTVIEW("afA"),     EQueryRule::afA },
+		{ TEXTVIEW("Aaf"),     EQueryRule::Aaf },
+		{ TEXTVIEW("aAfB"),    EQueryRule::aAfB },
+		{ TEXTVIEW("AaBf"),    EQueryRule::AaBf },
+		{ TEXTVIEW("aAfaBf"),  EQueryRule::aAfaBf },
+		{ TEXTVIEW("AfB"),     EQueryRule::AfB },
+		{ TEXTVIEW("AaB"),     EQueryRule::AaB },
+		{ TEXTVIEW("AafB"),    EQueryRule::AafB },
+		{ TEXTVIEW("aABf"),    EQueryRule::aABf },
+		{ TEXTVIEW("AaBCf"),   EQueryRule::AaBCf },
+		{ TEXTVIEW("AaBfC"),   EQueryRule::AaBfC },
+		{ TEXTVIEW("aABfC"),   EQueryRule::aABfC },
+		{ TEXTVIEW("AaBCfD"),  EQueryRule::AaBCfD },
+		{ TEXTVIEW("AoB"),     EQueryRule::AoB },
+		{ TEXTVIEW("AiB"),     EQueryRule::AiB }
+	};
+
+	const EQueryRule* FoundRule = RulesMap.Find(InRuleName);
+	if (FoundRule)
+	{
+		OutRule = *FoundRule;
+		return true;
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void EnumerateQueryRules(TFunctionRef<void(IAllocationsProvider::EQueryRule Rule)> Callback)
+{
+	using EQueryRule = IAllocationsProvider::EQueryRule;
+
+	Callback(EQueryRule::aAf);
+	Callback(EQueryRule::afA);
+	Callback(EQueryRule::Aaf);
+	Callback(EQueryRule::aAfB);
+	Callback(EQueryRule::AaBf);
+	Callback(EQueryRule::aAfaBf);
+	Callback(EQueryRule::AfB);
+	Callback(EQueryRule::AaB);
+	Callback(EQueryRule::AafB);
+	Callback(EQueryRule::aABf);
+	Callback(EQueryRule::AaBCf);
+	Callback(EQueryRule::AaBfC);
+	Callback(EQueryRule::aABfC);
+	Callback(EQueryRule::AaBCfD);
+	Callback(EQueryRule::AoB);
+	Callback(EQueryRule::AiB);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

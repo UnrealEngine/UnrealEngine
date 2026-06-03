@@ -295,6 +295,19 @@ public:
 TRACESERVICES_API FName GetAllocationsProviderName();
 TRACESERVICES_API const IAllocationsProvider* ReadAllocationsProvider(const IAnalysisSession& Session);
 
+// Maps a rule name (IAllocationsProvider::EQueryRule's LexToString form) to the enum.
+// Returns false if the name is not recognized.
+TRACESERVICES_API bool ParseQueryRule(const FStringView& InRuleName, IAllocationsProvider::EQueryRule& OutRule);
+
+// Enumerates the available query rules.
+TRACESERVICES_API void EnumerateQueryRules(TFunctionRef<void(IAllocationsProvider::EQueryRule Rule)> Callback);
+
+// Gets the name of the specified query rule.
+inline const TCHAR* GetQueryRuleName(IAllocationsProvider::EQueryRule Rule);
+
+// Gets the number of time markers required for the specified query rule.
+inline uint32 GetQueryRuleNumTimeMarkers(IAllocationsProvider::EQueryRule Rule);
+
 } // namespace TraceServices
 
 inline const TCHAR* LexToString(const TraceServices::IAllocationsProvider::EQueryRule Rule)
@@ -324,5 +337,49 @@ inline const TCHAR* LexToString(const TraceServices::IAllocationsProvider::EQuer
 		default:                    return TEXT("");
 	}
 }
+
+namespace TraceServices
+{
+
+inline const TCHAR* GetQueryRuleName(IAllocationsProvider::EQueryRule Rule)
+{
+	return ::LexToString(Rule);
+}
+
+inline uint32 GetQueryRuleNumTimeMarkers(IAllocationsProvider::EQueryRule Rule)
+{
+	using EQueryRule = IAllocationsProvider::EQueryRule;
+	switch (Rule)
+	{
+	case EQueryRule::aAf:
+	case EQueryRule::afA:
+	case EQueryRule::Aaf:
+		return 1;
+
+	case EQueryRule::aAfB:
+	case EQueryRule::AaBf:
+	case EQueryRule::aAfaBf:
+	case EQueryRule::AfB:
+	case EQueryRule::AaB:
+	case EQueryRule::AafB:
+	case EQueryRule::aABf:
+	case EQueryRule::AoB:
+	case EQueryRule::AiB:
+		return 2;
+
+	case EQueryRule::AaBCf:
+	case EQueryRule::AaBfC:
+	case EQueryRule::aABfC:
+		return 3;
+
+	case EQueryRule::AaBCfD:
+		return 4;
+
+	default:
+		return 0;
+	}
+}
+
+} // namespace TraceServices
 
 #undef UE_API
