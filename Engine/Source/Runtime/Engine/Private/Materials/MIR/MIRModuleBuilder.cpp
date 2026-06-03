@@ -813,7 +813,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			if ((BitFieldPage & (1ull << BitFieldPageOffset)) == 0)
 			{
 				BitFieldPage |= (1ull << BitFieldPageOffset);
-				MetadataBuilder.OnConnection(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue()->Type);
+				MetadataBuilder.OnConnection(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue());
 			}
 		}
 
@@ -958,7 +958,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			}
 
 			// Push insight for the MaterialAttributes connection itself so the edge colorizes.
-			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue->Type);
+			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue);
 		}
 
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
@@ -1101,7 +1101,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			Emitter.Private_SetMaterialOutput(Property, PropertyValue);
 
 			// Finally, push this connection insight
-			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
+			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue);
 		}
 
 		if (MaterialAttributesValue)
@@ -1671,6 +1671,20 @@ struct MIR::Internal::FModuleBuilderImpl
 		// doesn't run on uniforms), but this might change in the future.
 		ValueAnalyzer.PerformBackwardPrecisionPropagation();
 
+		// Initialize precision flag on values that were never analyzed, such as folded operations that never ended
+		// up in the output graph.  Needed before FinalizeConnectionInsightPrecision.
+		for (auto OutputValueIt = OutputValues.CreateIterator(); OutputValueIt; ++OutputValueIt)
+		{
+			if (!(OutputValueIt.Value()->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask))
+			{
+				MIR::ResolveAnalysisPrecision(OutputValueIt.Value(), ValueAnalyzer.bDefaultParametersHalf);
+			}
+		}
+
+		// With precision analysis done, update bIsHalf from each producing value's Analysis_Half flag,
+		// so the graph editor can color half-precision wires.
+		MetadataBuilder.FinalizeConnectionInsightPrecision();
+
 		// After the entire tree has been analyzed, we can run fixup, which allocates output buffer offsets and fixes up
 		// parameter evaluations and preshader bytecode with those.
 		UE::Shader::FPreshaderData& PreshaderData = Module->GetCompilationOutput().UniformExpressionSet.GetPreshaderData();
@@ -1994,7 +2008,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			MIR::FValue** ValuePtr = OutputValues.Find({Output, Context});
 			if (ValuePtr)
 			{
-				MetadataBuilder.OnConnection(Expression, It.Index, It->Expression, OutputIndex, (*ValuePtr)->Type);
+				MetadataBuilder.OnConnection(Expression, It.Index, It->Expression, OutputIndex, *ValuePtr);
 			}
 		}
 	}

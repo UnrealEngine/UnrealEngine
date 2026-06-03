@@ -150,7 +150,7 @@ void UMaterialGraph::UpdatePinTypes()
 
 	for (const FMaterialInsights::FConnectionInsight& ConnectionInsight : Insight->ConnectionInsights)
 	{
-		UMaterialShaderValueTypeObject* ValueTypeObj = UMaterialShaderValueTypeObject::Get(ConnectionInsight.ValueType);
+		UMaterialShaderValueTypeObject* ValueTypeObj = UMaterialShaderValueTypeObject::Get(ConnectionInsight.ValueType, ConnectionInsight.bIsHalf);
 
 		if (UMaterialGraphNode_Base* InputNode = ::Private::FindGraphNodeForObject(ConnectionInsight.InputObject))
 		{

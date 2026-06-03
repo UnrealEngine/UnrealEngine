@@ -46,7 +46,10 @@ struct FMetadataBuilder
 	void OnValueEmitted(const MIR::FValue* NewValue, UMaterialExpression* SourceExpression);
 
 	// An expression-input edge should be recorded in the connection insights.
-	void OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type);
+	void OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, const MIR::FValue* OutputValue);
+
+	// Walks the recorded connection insights and sets bIsHalf from the producing values' Analysis_Half flags.
+	void FinalizeConnectionInsightPrecision();
 
 	// Records the expression that first emitted a value alongside the subgraph scope active at the
 	// time. Both are surfaced during analysis to attribute errors and to print a subgraph callstack.
@@ -92,6 +95,11 @@ struct FMetadataBuilder
 	// Maps each value to its first-emission source. Populated by the emitter on first emission, then
 	// queried during analysis to attribute errors and trace the subgraph chain back to root.
 	TMap<const MIR::FValue*, FValueSource> ValueToSource;
+
+	// Parallel to Insights->ConnectionInsights: the producing MIR value for each insight, captured
+	// during OnConnection.  Read by FinalizeConnectionInsightPrecision after the analyzer's forward
+	// and backward precision passes have resolved Analysis_Half.  Cleared after finalization.
+	TArray<const MIR::FValue*> ConnectionInsightOutputValues;
 };
 
 } // namespace MIR

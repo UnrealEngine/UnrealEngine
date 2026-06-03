@@ -117,6 +117,9 @@ struct FValueAnalyzer
 	int32 NextNonVirtualCollectionTypePrefix{ 0 };
 };
 
+// Exposed to allow module builder to initialize precision on output values that were never analyzed (folded operations optimized out of the graph).
+void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf);
+
 } // namespace MIR
 
 #endif // #if WITH_EDITOR

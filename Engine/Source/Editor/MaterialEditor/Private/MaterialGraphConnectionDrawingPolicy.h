@@ -43,7 +43,10 @@ public:
 	// End of FConnectionDrawingPolicy interface
 
 private:
-	FText GetNodePinInfo(const TSharedPtr<SGraphPin>& PinWidget) const;
+	// Decomposes a pin into the strings the connection tooltip needs to display: the owning node's title
+	// and the pin name. Split from the legacy single-line GetNodePinInfo helper so each piece can live in
+	// its own Slate widget, which lets us right-justify a type label next to the pin name on the same line.
+	void GetPinTooltipInfo(const TSharedPtr<SGraphPin>& PinWidget, FText& OutNodeTitle, FText& OutPinName) const;
 };
 
 struct FMaterialEditorGraphPinConnectionFactory : public FGraphPanelPinConnectionFactory

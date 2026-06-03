@@ -177,6 +177,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor FloatPinTypeColor;
 
+	/** Half-precision scalar pin color */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	FLinearColor HalfFloatPinTypeColor;
+
 	/** Double pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor DoublePinTypeColor;
@@ -229,6 +233,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor VectorPinTypeColor;
 
+	/** Half-precision vector pin color */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	FLinearColor HalfVectorPinTypeColor;
+
 	/** Rotator pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor RotatorPinTypeColor;
@@ -240,6 +248,10 @@ public:
 	/** Index pin type color */
 	UPROPERTY(EditAnywhere, config, Category=PinColors)
 	FLinearColor IndexPinTypeColor;
+
+	/** Color of the type name label rendered alongside the pin name in the material graph's wire-hover tooltip. */
+	UPROPERTY(EditAnywhere, config, Category=PinColors)
+	FLinearColor MaterialTooltipTypeNameColor;
 
 public:
 

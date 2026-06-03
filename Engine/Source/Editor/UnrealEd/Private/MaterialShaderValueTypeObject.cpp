@@ -4,7 +4,7 @@
 #include "Subsystems/MaterialShaderValueTypeSubsystem.h"
 #include "Editor.h"
 
-UMaterialShaderValueTypeObject* UMaterialShaderValueTypeObject::Get(UE::Shader::EValueType InType)
+UMaterialShaderValueTypeObject* UMaterialShaderValueTypeObject::Get(UE::Shader::EValueType InType, bool bInIsHalf)
 {
 	check(IsInGameThread());
 
@@ -24,5 +24,5 @@ UMaterialShaderValueTypeObject* UMaterialShaderValueTypeObject::Get(UE::Shader::
 		return nullptr;
 	}
 
-	return Subsystem->GetOrCreate(InType);
+	return Subsystem->GetOrCreate(InType, bInIsHalf);
 }

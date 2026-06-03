@@ -32,10 +32,10 @@
 
 static TAutoConsoleVariable<int32> CVarMaterialPrecisionBackwardProp(
 	TEXT("r.Material.Translator.PrecisionBackwardProp"),
-	0,
+	1,
 	TEXT("Selects how the new material translator runs the backward precision propagation pass.\n")
-	TEXT("  0: Off (Default).  Only the forward pass runs.\n")
-	TEXT("  1: Full.  Full consumers promote their inputs; Half consumers have no effect.\n")
+	TEXT("  0: Off.  Only the forward pass runs.\n")
+	TEXT("  1: Full (Default).  Full consumers promote their inputs; Half consumers have no effect.\n")
 	TEXT("     Assumption is most math defaults to half, and full precision is rare, but where\n")
 	TEXT("     chosen, we want to broadly favor correctness for the entire tree feeding it.\n")
 	TEXT("  2: Full and Half.  Same as 1 plus half consumers demote their inputs.  More aggressive\n")
@@ -878,7 +878,7 @@ static bool IsPrecisionIrrelevantOperand(const MIR::FValue* Value, int32 Operand
 // Resolve EValueFlags::Analysis_Half for a single value, given that all of its inputs have already been resolved
 // by earlier Analyze() calls in dependency order.  Also handles propagation of EPrecisionFlags::Unbounded and
 // EValueFlags::Analysis_BoundedOutput.
-static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf)
+void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf)
 {
 	// Half precision only applies to 32-bit float values. Bools, integers, and doubles (LWC) stay full.
 	if (!Value->Type.IsFloat())
@@ -1137,16 +1137,26 @@ static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 		return false;
 	}
 
+	if (Value->Analysis_PreshaderOffset != 0)
+	{
+		// By design, any preshader-evaluated value is excluded from backward precision adjustment.  The reason
+		// for this choice is that preshaders themselves always evaluate at full precision, and so there's no
+		// GPU performance or correctness advantage to propagating math into them -- the precision level only
+		// matters on the preshader output, which affects uniform buffer fetch bandwidth.  Allowing backward
+		// precision would add complexity when dealing with aliases, as an alias could end up with different precision
+		// than its underlying value, so if we change this behavior, that needs to be taken into account.
+		return false;
+	}
+
 	switch (Value->Kind)
 	{
-		case MIR::VK_PreshaderParameter:
 		case MIR::VK_Extern:
 		case MIR::VK_Call:
 		case MIR::VK_PartialDerivative:
 		case MIR::VK_TextureRead:
-		case MIR::VK_PrimitiveUniform:
-			// Backward precision propagation is suppressed for "Leaf" value types with implicit precision,
-			// or cases where precision propagation isn't supported (call, partial derivative).
+			// GPU-side leaves with implicit precision, or kinds where precision propagation isn't supported.
+			// VK_PreshaderParameter and VK_PrimitiveUniform always have Analysis_PreshaderOffset set, and
+			// will be handled by the condition above.
 			return false;
 		default:
 			return true;
@@ -1255,8 +1265,23 @@ void FValueAnalyzer::PerformBackwardPrecisionPropagation()
 	//        updated Analysis_Half) onto each of its float operands. Operands already processed
 	//        won't re-decide; only operands further down the dependency order will read the bit.
 	//
+	// Propagation only originates at nodes carrying user intent (explicit precision markup or material
+	// outputs), and cascades from there.
 	constexpr MIR::EPrecisionFlags VotedHalf = MIR::EPrecisionFlags::BackwardVotedHalf;
 	constexpr MIR::EPrecisionFlags VotedFull = MIR::EPrecisionFlags::BackwardVotedFull;
+
+	// Precision seed mask consulted by the seed gate inside the loop. A value participates as a vote source
+	// only if any of these bits is set on its PrecisionFlags:
+	//   - FullRequested: explicit Full markup (and the Full half of mixed Half+Full markup) -- always.
+	//   - HalfRequested: explicit Half markup, only honored in Mode 2 (Half demotion enabled).
+	//   - MaterialOutput: this value is the Arg of an FSetMaterialOutput, stamped at emit time.
+	//   - BackwardVotedFull / BackwardVotedHalf (the latter only honored in Mode 2): an upstream
+	//     seed touched this value during this pass, so it cascades the propagation one more level.
+	const MIR::EPrecisionFlags SeedOrVoteMask =
+		MIR::EPrecisionFlags::FullRequested
+		| MIR::EPrecisionFlags::MaterialOutput
+		| VotedFull
+		| (bAllowHalfDemotion ? (MIR::EPrecisionFlags::HalfRequested | VotedHalf) : MIR::EPrecisionFlags::None);
 
 	for (MIR::FValue* Value : Order)
 	{
@@ -1282,6 +1307,12 @@ void FValueAnalyzer::PerformBackwardPrecisionPropagation()
 		// In Full-only mode, Half consumers don't stamp votes (no one would ever read them).
 		const bool bThisIsHalf = Value->HasFlags(MIR::EValueFlags::Analysis_Half);
 		if (bThisIsHalf && !bAllowHalfDemotion)
+		{
+			continue;
+		}
+
+		// Precision seed gate.
+		if (!EnumHasAnyFlags(Value->PrecisionFlags, SeedOrVoteMask))
 		{
 			continue;
 		}

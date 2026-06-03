@@ -277,7 +277,7 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	virtual FLinearColor GetPinColor(const UEdGraphPin* InPin) const override;
 
 	/** Get the color for a connection based on its resolved shader value type (from material insights) */
-	UNREALED_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType);
+	UNREALED_API static FLinearColor GetColorForConnectionType(UE::Shader::EValueType ConnectionType, bool bIsHalf = false);
 	virtual void BreakNodeLinks(UEdGraphNode& TargetNode) const override;
 	virtual void BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotifcation) const override;
 	virtual void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const override;

@@ -32,6 +32,7 @@ struct FMaterialInsights
         int InputIndex;                               ///< Index of the input in the connection.
         int OutputIndex;                              ///< Index of the output in the connection.
         UE::Shader::EValueType ValueType;             ///< Type of the value flowing through the connection.
+        bool bIsHalf = false;                         ///< True when the analyzer resolved the producing value to half precision. Filled in after Step_PerformModuleWideAnalysis.
     };
 
 	enum FUniformBufferSlotComponentType {

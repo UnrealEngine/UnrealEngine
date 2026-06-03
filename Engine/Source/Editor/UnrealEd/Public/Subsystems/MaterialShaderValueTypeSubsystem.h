@@ -19,10 +19,11 @@ class UMaterialShaderValueTypeSubsystem : public UEditorSubsystem
 	GENERATED_BODY()
 
 public:
-	/** Get or create the flyweight for a given EValueType. */
-	UMaterialShaderValueTypeObject* GetOrCreate(UE::Shader::EValueType InType);
+	/** Get or create the flyweight for a given (EValueType, bIsHalf) pair. */
+	UMaterialShaderValueTypeObject* GetOrCreate(UE::Shader::EValueType InType, bool bInIsHalf = false);
 
 private:
+	/* Key adds bIsHalf to the high bit of an EValueType byte. */
 	UPROPERTY()
 	TMap<uint8, TObjectPtr<UMaterialShaderValueTypeObject>> Flyweights;
 };

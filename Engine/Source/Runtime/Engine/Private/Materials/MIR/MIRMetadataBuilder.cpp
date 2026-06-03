@@ -7,6 +7,7 @@
 #include "Materials/MIR/MIRInternal.h"
 #include "Materials/MIR/MIRTypes.h"
 #include "Materials/MIR/MIRUtils.h"
+#include "Materials/MIR/MIRValues.h"
 #include "Materials/MaterialExpression.h"
 
 namespace MIR
@@ -61,6 +62,7 @@ void FMetadataBuilder::Setup(FMaterialInsights* InInsights)
 	ValueOriginInsightSet.Empty();
 	ValueContextInsightSet.Empty();
 	ValueToSource.Empty();
+	ConnectionInsightOutputValues.Empty();
 	CurrentOrigin = nullptr;
 	CurrentSubgraph = nullptr;
 }
@@ -121,9 +123,9 @@ FMetadataBuilder::FValueSource FMetadataBuilder::FindValueSource(const MIR::FVal
 	return Found ? *Found : FValueSource{};
 }
 
-void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, MIR::FType Type)
+void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, const MIR::FValue* OutputValue)
 {
-	if (!Insights || Type.IsPoison() || !OutputExpression)
+	if (!Insights || !OutputValue || OutputValue->Type.IsPoison() || !OutputExpression)
 	{
 		return;
 	}
@@ -133,10 +135,36 @@ void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex
 		.OutputExpression = OutputExpression,
 		.InputIndex = InputIndex,
 		.OutputIndex = OutputIndex,
-		.ValueType = Type.ToValueType(),
+		.ValueType = OutputValue->Type.ToValueType(),
+		.bIsHalf = false,		// Resolved by FinalizeConnectionInsightPrecision after the analyzer's precision passes.
 	};
 
 	Insights->ConnectionInsights.Push(Insight);
+	ConnectionInsightOutputValues.Push(OutputValue);
+}
+
+void FMetadataBuilder::FinalizeConnectionInsightPrecision()
+{
+	if (!Insights)
+	{
+		return;
+	}
+
+	TArray<FConnectionInsight>& ConnectionInsights = Insights->ConnectionInsights;
+	const int32 Count = ConnectionInsights.Num();
+	checkSlow(Count == ConnectionInsightOutputValues.Num());
+
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const MIR::FValue* Value = ConnectionInsightOutputValues[Index];
+		if (Value && Value->HasFlags(MIR::EValueFlags::Analysis_Half))
+		{
+			ConnectionInsights[Index].bIsHalf = true;
+		}
+	}
+
+	// Side-table has served its purpose; release it so the builder can be reused.
+	ConnectionInsightOutputValues.Empty();
 }
 
 bool FMetadataBuilder::FValueOriginInsightKeyFuncs::Matches(KeyInitType A, KeyInitType B)

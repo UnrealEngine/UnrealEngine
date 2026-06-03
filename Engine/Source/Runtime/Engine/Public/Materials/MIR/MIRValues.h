@@ -88,6 +88,10 @@ enum class EPrecisionFlags : uint8
 	// to decide whether to promote/demote.
 	BackwardVotedHalf = 1 << 3,
 	BackwardVotedFull = 1 << 4,
+
+	// Marks a value that is fed directly into an FSetMaterialOutput (i.e. it is the Arg of a material output instruction). The flag
+	// is set by FEmitter::Private_SetMaterialOutput at emit time, and consumed by PerformBackwardPrecisionPropagation.
+	MaterialOutput = 1 << 5,
 };
 
 ENUM_CLASS_FLAGS(EPrecisionFlags);

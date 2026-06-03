@@ -43,7 +43,7 @@ FSlateColor SGraphPinMaterialInput::GetPinColor() const
 		}
 		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(GraphPinObj->PinType.PinSubCategoryObject.Get()))
 		{
-			return FSlateColor(UMaterialGraphSchema::GetColorForConnectionType(ValueTypeObj->ValueType));
+			return FSlateColor(UMaterialGraphSchema::GetColorForConnectionType(ValueTypeObj->ValueType, ValueTypeObj->bIsHalf));
 		}
 		return Schema->ActivePinColor;
 	}

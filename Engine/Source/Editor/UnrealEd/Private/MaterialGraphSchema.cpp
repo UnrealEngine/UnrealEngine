@@ -668,7 +668,7 @@ bool UMaterialGraphSchema::TryCreateConnection(UEdGraphPin* A, UEdGraphPin* B) c
 	return bModified;
 }
 
-FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueType ConnectionType)
+FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueType ConnectionType, bool bIsHalf)
 {
 	using namespace UE::Shader;
 	const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
@@ -686,17 +686,20 @@ FLinearColor UMaterialGraphSchema::GetColorForConnectionType(UE::Shader::EValueT
 	}
 	else
 	{
+		// Note that besides getting a pin/wire color, primitive types also get a name description from GetPinPrimitiveTypeShortName,
+		// implemented in MaterialGraphConnectionDrawingPolicy.cpp.  If this logic changes, consider whether a corresponding change
+		// is needed there.
 		const FValueTypeDescription TypeDesc = GetValueTypeDescription(ConnectionType);
 		if (TypeDesc.ComponentType == EValueComponentType::Float ||
 			TypeDesc.ComponentType == EValueComponentType::Numeric)
 		{
 			if (TypeDesc.NumComponents == 1)
 			{
-				return Settings->FloatPinTypeColor;
+				return bIsHalf ? Settings->HalfFloatPinTypeColor : Settings->FloatPinTypeColor;
 			}
 			else
 			{
-				return Settings->VectorPinTypeColor;
+				return bIsHalf ? Settings->HalfVectorPinTypeColor : Settings->VectorPinTypeColor;
 			}
 		}
 		else if (TypeDesc.ComponentType == EValueComponentType::Double)
@@ -764,7 +767,7 @@ FLinearColor UMaterialGraphSchema::GetPinColor(const UEdGraphPin* InPin) const
 	{
 		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(InPin->PinType.PinSubCategoryObject.Get()))
 		{
-			return GetColorForConnectionType(ValueTypeObj->ValueType);
+			return GetColorForConnectionType(ValueTypeObj->ValueType, ValueTypeObj->bIsHalf);
 		}
 		return GetPinTypeColor(InPin->PinType);
 	}

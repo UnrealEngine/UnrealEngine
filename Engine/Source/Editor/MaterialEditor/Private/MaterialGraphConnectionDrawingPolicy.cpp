@@ -200,7 +200,7 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 	{
 		if (const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(InputPin->PinType.PinSubCategoryObject.Get()))
 		{
-			Params.WireColor = UMaterialGraphSchema::GetColorForConnectionType(ValueTypeObj->ValueType);
+			Params.WireColor = UMaterialGraphSchema::GetColorForConnectionType(ValueTypeObj->ValueType, ValueTypeObj->bIsHalf);
 		}
 	}
 
@@ -209,6 +209,61 @@ void FMaterialGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Ou
 	{
 		ApplyHoverDeemphasis(OutputPin, InputPin, /*inout*/ Params.WireThickness, /*inout*/ Params.WireColor);
 	}
+}
+
+// Maps the pin's resolved shader value type (and the analyzer's half/full decision, when present) to a short
+// HLSL-style type name such as "float3", "half3", "double", "int4".  Returns an empty FText for non-primitive
+// types (Struct / Object / Any / Void), matrices, and the polymorphic Numeric* types, or the legacy translator
+// which lacks value type classification.
+static FText GetPinPrimitiveTypeShortName(const UEdGraphPin* Pin)
+{
+	if (!Pin)
+	{
+		return FText::GetEmpty();
+	}
+
+	using namespace UE::Shader;
+
+	const UMaterialShaderValueTypeObject* ValueTypeObj = Cast<UMaterialShaderValueTypeObject>(Pin->PinType.PinSubCategoryObject.Get());
+	if (!ValueTypeObj)
+	{
+		return FText::GetEmpty();
+	}
+
+	const FValueTypeDescription& TypeDesc = GetValueTypeDescription(ValueTypeObj->ValueType);
+
+	// Restrict to scalar/vector primitive shapes (1-4 components). Skip matrices, structs, objects, void.
+	if (TypeDesc.NumComponents < 1 || TypeDesc.NumComponents > 4)
+	{
+		return FText::GetEmpty();
+	}
+
+	const TCHAR* BaseName = nullptr;
+	switch (TypeDesc.ComponentType)
+	{
+		case EValueComponentType::Float:
+			BaseName = ValueTypeObj->bIsHalf ? TEXT("half") : TEXT("float");
+			break;
+		case EValueComponentType::Double:
+			BaseName = TEXT("double");
+			break;
+		case EValueComponentType::Int:
+			BaseName = TEXT("int");
+			break;
+		case EValueComponentType::Bool:
+			BaseName = TEXT("bool");
+			break;
+		default:
+			// Void / Numeric (polymorphic) don't have a concrete short label to show.
+			return FText::GetEmpty();
+	}
+
+	if (TypeDesc.NumComponents == 1)
+	{
+		// Surround type name in parentheses.
+		return FText::FromString(FString::Printf(TEXT("(%s)"), BaseName));
+	}
+	return FText::FromString(FString::Printf(TEXT("(%s%d)"), BaseName, TypeDesc.NumComponents));
 }
 
 TSharedPtr<IToolTip> FMaterialGraphConnectionDrawingPolicy::GetConnectionToolTip(const SGraphPanel& GraphPanel,	const FGraphSplineOverlapResult& OverlapData) const
@@ -222,36 +277,118 @@ TSharedPtr<IToolTip> FMaterialGraphConnectionDrawingPolicy::GetConnectionToolTip
 		return FConnectionDrawingPolicy::GetConnectionToolTip(GraphPanel, OverlapData);
 	}
 
-	const FText LeftText = FText::Format(NSLOCTEXT("Unreal", "PinConnectionTooltipLeft", "<< {0}"), GetNodePinInfo(Pin1Widget));
-	const FText RightText = FText::Format(NSLOCTEXT("Unreal", "PinConnectionTooltipRight", "{0} >>"), GetNodePinInfo(Pin2Widget));
+	FText LeftNodeTitle, LeftPinName;
+	FText RightNodeTitle, RightPinName;
+	GetPinTooltipInfo(Pin1Widget, LeftNodeTitle, LeftPinName);
+	GetPinTooltipInfo(Pin2Widget, RightNodeTitle, RightPinName);
 
+	const FText LeftNodeTitleWithArrow = FText::Format(NSLOCTEXT("Unreal", "PinConnectionTooltipLeftNodeTitle", "<< {0}"), LeftNodeTitle);
+	const FText RightPinNameWithArrow = FText::Format(NSLOCTEXT("Unreal", "PinConnectionTooltipRightPinName", "{0} >>"), RightPinName);
+
+	// Only display the type label on the output side to reduce clutter, as the type is generally the same on both ends.
+	const UEdGraphPin* Pin1Obj = Pin1Widget->GetPinObj();
+	const UEdGraphPin* Pin2Obj = Pin2Widget->GetPinObj();
+	const FText LeftTypeName  = (Pin1Obj && Pin1Obj->Direction == EGPD_Output) ? GetPinPrimitiveTypeShortName(Pin1Obj) : FText::GetEmpty();
+	const FText RightTypeName = (Pin2Obj && Pin2Obj->Direction == EGPD_Output) ? GetPinPrimitiveTypeShortName(Pin2Obj) : FText::GetEmpty();
+
+	// User-configurable from Editor Preferences -> Content Editors -> Graph Editor -> Pin Colors -> Material Tooltip Type Name Color.
+	const FSlateColor TypeNameColor(GetDefault<UGraphEditorSettings>()->MaterialTooltipTypeNameColor);
+
+	// Each box is a small vertical stack: node title row on top, then a pin name + type row underneath.  This is done to
+	// allow the type label to right justify on the same row as the pin name, without needing to add an additional row or
+	// increase the overall width of the tooltip box, usually keeping the box the same size despite including more info.
+	// (A previous version used two 2-line text boxes, but that didn't allow independent justification or color for the type).
 	return SNew(SToolTip)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Left)
+			// HAlign_Fill is set on both per-pin slots so each side inherits the outer SVerticalBox's full width
+			// (= max of both children's desired widths).  This is required so right justification occurs against the
+			// entire width of the two boxes, instead of the width of each individual box.
+			.HAlign(HAlign_Fill)
 			.AutoHeight()
 			.Padding(0.0f, 0.0f, 0.0f, 5.0f)
 			[
-				SNew(STextBlock)
-					.Margin(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
-					.Justification(ETextJustify::Left)
-					.Text(LeftText)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+						.Margin(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+						.Justification(ETextJustify::Left)
+						.Text(LeftNodeTitleWithArrow)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+							.Margin(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+							.Justification(ETextJustify::Left)
+							.Text(LeftPinName)
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.HAlign(HAlign_Right)
+					// Zero out the gap padding when there's no type name.
+					.Padding(FMargin(LeftTypeName.IsEmpty() ? 0.0f : 10.0f, 0.0f, 0.0f, 0.0f))
+					[
+						SNew(STextBlock)
+							.Justification(ETextJustify::Right)
+							.ColorAndOpacity(TypeNameColor)
+							.Text(LeftTypeName)
+					]
+				]
 			]
 			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Right)
+			.HAlign(HAlign_Fill)
 			.AutoHeight()
 			.Padding(0.0f, 5.0f, 0.0f, 0.0f)
 			[
-				SNew(STextBlock)
-					.Margin(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
-					.Justification(ETextJustify::Right)
-					.Text(RightText)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+						.Margin(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+						.Justification(ETextJustify::Right)
+						.Text(RightNodeTitle)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					// Mirror of the left side: the type label sits on the outer edge (away from the
+					// connection-direction arrow), and the pin name aligns with the node title above it
+					// via a FillWidth Right-aligned slot.
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					// Zero out the gap padding when there's no type name.
+					.Padding(FMargin(0.0f, 0.0f, RightTypeName.IsEmpty() ? 0.0f : 10.0f, 0.0f))
+					[
+						SNew(STextBlock)
+							.Justification(ETextJustify::Left)
+							.ColorAndOpacity(TypeNameColor)
+							.Text(RightTypeName)
+					]
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0f)
+					.HAlign(HAlign_Right)
+					[
+						SNew(STextBlock)
+							.Margin(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+							.Justification(ETextJustify::Right)
+							.Text(RightPinNameWithArrow)
+					]
+				]
 			]
 		];
 }
 
-FText FMaterialGraphConnectionDrawingPolicy::GetNodePinInfo(const TSharedPtr<SGraphPin>& PinWidget) const
+void FMaterialGraphConnectionDrawingPolicy::GetPinTooltipInfo(const TSharedPtr<SGraphPin>& PinWidget, FText& OutNodeTitle, FText& OutPinName) const
 {
 	const UEdGraphPin* PinObj = PinWidget->GetPinObj();
 	const UEdGraphNode* EdNode = PinObj->GetOwningNode();
@@ -264,9 +401,9 @@ FText FMaterialGraphConnectionDrawingPolicy::GetNodePinInfo(const TSharedPtr<SGr
 		FText NodeEditableName = EdNode->GetNodeTitle(ENodeTitleType::EditableTitle);
 		NodeTitle = NodeTitle + TEXT(" (") + NodeEditableName.ToString() + TEXT(")");
 	}
-	const FText PinName = PinObj->GetDisplayName().IsEmptyOrWhitespace() ? FText::FromName(PinObj->PinName) : PinObj->GetDisplayName();
-	
-	return FText::Format(NSLOCTEXT("Unreal", "PinConnectionTooltipPartial", "{0}\r\n{1}"), FText::FromString(NodeTitle), /*NodeType,*/ PinName);
+
+	OutNodeTitle = FText::FromString(NodeTitle);
+	OutPinName = PinObj->GetDisplayName().IsEmptyOrWhitespace() ? FText::FromName(PinObj->PinName) : PinObj->GetDisplayName();
 }
 
 FConnectionDrawingPolicy* FMaterialEditorGraphPinConnectionFactory::CreateConnectionPolicy(const UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj) const

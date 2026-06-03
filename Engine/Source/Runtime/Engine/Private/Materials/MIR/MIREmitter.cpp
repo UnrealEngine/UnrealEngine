@@ -1755,6 +1755,14 @@ static FSetMaterialOutput* EmitSetMaterialOutputForStage(FEmitter& Em, MIR::FMod
 		}
 	}
 
+	// Mark this value as the Arg of a material output.  PerformBackwardPrecisionPropagation reads this flag
+	// to force precision propagation from material outputs, regardless of their local precision setting.
+	// Precision flags are excluded from the FValue key, so this doesn't affect Arg's de-duplication.
+	if (Arg.IsValid())
+	{
+		Arg->PrecisionFlags |= MIR::EPrecisionFlags::MaterialOutput;
+	}
+
 	FSetMaterialOutput* Instr = EmitNew<FSetMaterialOutput>(Em, FType::MakeVoid());
 	Instr->Property           = Property;
 	Instr->Frequency          = Frequency;
