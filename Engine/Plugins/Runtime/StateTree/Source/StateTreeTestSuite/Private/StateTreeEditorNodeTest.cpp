@@ -122,6 +122,7 @@ struct FStateTreeTest_ConditionalUpdateNodeInstanceData : FStateTreeTestBase
 		{
 			UTestConditionalUpdate_InstanceDataV3* InstanceDataV3 = GetInstanceDataAs<UTestConditionalUpdate_InstanceDataV3>(GlobalTask.GetInstance());
 			AITEST_TRUE(TEXT("InstanceDataV3 is valid"), InstanceDataV3 != nullptr);
+			CA_ASSUME(InstanceDataV3); // Suppress code analyzer warning C6011
 			InstanceDataV3->ObjectValue = NewObject<UTestConditionalUpdateObject>(InstanceDataV3);
 			InstanceDataV3->ObjectValue->InnerValue = NewObject<UTestConditionalUpdateObject>(InstanceDataV3->ObjectValue);
 
