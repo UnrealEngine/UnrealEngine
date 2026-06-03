@@ -547,6 +547,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_SubstrateAdd: LowerSubstrateAdd(static_cast<const MIR::FSubstrateAdd*>(Instr)); break;
 			case MIR::VK_SubstrateSelect: LowerSubstrateSelect(static_cast<const MIR::FSubstrateSelect*>(Instr)); break;
 			case MIR::VK_SubstratePromoteToOperator: LowerSubstratePromoteToOperator(static_cast<const MIR::FSubstratePromoteToOperator*>(Instr)); break;
+			case MIR::VK_SubstrateDefaultToonProfileId: LowerSubstrateDefaultToonProfileId(static_cast<const MIR::FSubstrateDefaultToonProfileId*>(Instr)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 	
@@ -2338,6 +2339,11 @@ struct FEntryPointCodeGen
 	void LowerSubstrateDefaultSlab(const MIR::FSubstrateDefaultSlab* SubstrateParameter)
 	{
 		Printer << TEXTVIEW("GetInitialisedSubstrateData()");
+	}
+
+	void LowerSubstrateDefaultToonProfileId(const MIR::FSubstrateDefaultToonProfileId* Parameter)
+	{
+		Printer << TEXTVIEW("0.0f");
 	}
 
 	static FStringView GetSharedLocalBasesTypes(bool bFullySimplifiedInstruction)

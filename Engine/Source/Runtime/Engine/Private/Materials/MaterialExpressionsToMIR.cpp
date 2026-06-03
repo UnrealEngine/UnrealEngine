@@ -7954,9 +7954,10 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	{
 		ToonProfileIdArg = CompileWithDefaultFloat1(Em, ToonProfile, 0.0f);
 	}
-	else
+
+	if (!ToonProfileIdArg.IsValid())
 	{
-		ToonProfileIdArg = Em.ConstantFloat(0.0f);
+		ToonProfileIdArg = Em.SubstrateDefaultToonProfileId();
 	}
 
 	FValueRef BaseColorArg = CompileWithDefaultFloat3(Em, BaseColor, 0.18f, 0.18f, 0.18f);
@@ -7986,7 +7987,6 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FValueRef ToonBSDF = Em.SubstrateToon(SubstrateToonDesc);
 
 	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, ToonBSDF);
-
 }
 
 void UMaterialExpressionSubstrateLightFunction::Build(MIR::FEmitter& Em)
@@ -8828,6 +8828,45 @@ void UMaterialExpressionSubstrateThinFilm::Build(MIR::FEmitter& Em)
 
 	Em.Output(0, OutF0Arg);
 	Em.Output(1, OutF90Arg);
+}
+
+void UMaterialExpressionSubstrateToonProfileParameter::Build(MIR::FEmitter& Em)
+{
+	FValueRef ToonProfileIdArg;
+	if (ParameterName != NAME_None)
+	{
+		ToonProfileIdArg = Em.NamedPrimitiveUniform(ParameterName, Em.SubstrateDefaultToonProfileId());
+	}
+	if (!ToonProfileIdArg.IsValid())
+	{
+		ToonProfileIdArg = Em.SubstrateDefaultToonProfileId();
+	}
+
+	Em.Output(0, ToonProfileIdArg);
+}
+
+void UMaterialExpressionSubstrateSelectToonProfile::Build(MIR::FEmitter& Em)
+{
+
+	if (!A.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing A input"));
+	}
+	if (!B.GetTracedInput().Expression)
+	{
+		return Em.Errorf(TEXT("Missing B input"));
+	}
+
+	FValueRef AArg = Em.TryInput(&A);
+	FValueRef BArg = Em.TryInput(&B);
+
+	// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
+	FValueRef SelectValueArg = SelectValue.GetTracedInput().Expression ? Em.TryInput(&SelectValue) : Em.ConstantFloat(0.0f);
+	FValueRef ThresholdArg = Em.ConstantFloat(Threshold);
+
+	FValueRef SelectedToonProfileValueArg = Em.Select(Em.LessThanOrEquals(SelectValueArg, ThresholdArg), AArg, BArg);
+
+	Em.Output(0, SelectedToonProfileValueArg);
 }
 
 #endif // WITH_EDITOR

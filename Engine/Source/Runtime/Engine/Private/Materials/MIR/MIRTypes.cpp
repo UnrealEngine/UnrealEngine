@@ -32,6 +32,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(TextureCollection)
 		CASE(ParameterCollection)
 		CASE(SubstrateData)
+		CASE(ToonProfileId)
 		CASE(VTPageTableResult)
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -119,6 +120,7 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_TextureExternal: return FType::MakeTextureExternal();
 		case MCT_SparseVolumeTexture: return FType::MakeSparseVolumeTexture();
 		case MCT_TextureCollection: return FType::MakeTextureCollection();
+		case MCT_ToonProfileId: return FType::MakeSubstrateToonProfileId();
 		case MCT_TextureMeshPaint: return FType::MakeMeshPaintVirtualTexture();
 		case MCT_ShadingModel: return FType::MakeIntScalar();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
@@ -154,6 +156,7 @@ FType FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::RuntimeVirtualTexture: return FType::MakeRuntimeVirtualTexture();
 		case EMaterialParameterType::SparseVolumeTexture: return FType::MakeSparseVolumeTexture();
 		case EMaterialParameterType::StaticSwitch: return FType::MakeBoolScalar();
+		case EMaterialParameterType::ToonProfile: return FType::MakeSubstrateToonProfileId();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -285,6 +288,16 @@ FType FType::MakeTextureCollection()
 	return Type;
 }
 
+FType FType::MakeSubstrateToonProfileId()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::ToonProfileId;
+	Type.Primitive.ScalarKind = EScalarKind::Float;
+	Type.Primitive.NumColumns = 1;
+	Type.Primitive.NumRows = 1;
+	return Type;
+}
+
 FType FType::MakeSubstrateData()
 {
 	FType Type{};
@@ -372,6 +385,7 @@ UE::Shader::EValueType FType::ToValueType() const
 
 	switch (Kind)
 	{
+		case ETypeKind::ToonProfileId: // ToonProfileId is a scalar float primitive.
 		case ETypeKind::Primitive:
 			if (Primitive.IsMatrix())
 			{
@@ -421,8 +435,11 @@ bool FType::operator==(FType Other) const
 	}
 	switch (Kind)
 	{
-		case ETypeKind::Primitive: return Primitive == Other.Primitive;
-		case ETypeKind::Aggregate: return Aggregate == Other.Aggregate;
+		case ETypeKind::ToonProfileId: // ToonProfileId is a scalar float primitive.
+		case ETypeKind::Primitive: 
+			return Primitive == Other.Primitive;
+		case ETypeKind::Aggregate: 
+			return Aggregate == Other.Aggregate;
 		default: return true;
 	}
 }
@@ -430,7 +447,7 @@ bool FType::operator==(FType Other) const
 uint32 GetTypeHash(const FType& T)
 {
 	uint32 Hash = ::GetTypeHash((uint32)T.Kind);
-	if (T.Kind == ETypeKind::Primitive)
+	if (T.Kind == ETypeKind::Primitive || T.Kind == ETypeKind::ToonProfileId) // ToonProfileId is a scalar float primitive.
 	{
 		static_assert(sizeof(FPrimitive) == sizeof(uint32));
 		union

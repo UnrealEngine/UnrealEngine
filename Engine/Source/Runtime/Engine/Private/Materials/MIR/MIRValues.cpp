@@ -57,6 +57,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_SubstrateAdd: return TEXT("SubstrateAdd");
 		case VK_SubstrateSelect: return TEXT("SubstrateSelect");
 		case VK_SubstratePromoteToOperator: return TEXT("SubstratePromoteToOperator");
+		case VK_SubstrateDefaultToonProfileId: return TEXT("SubstrateDefaultToonProfileId");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_PartialDerivative: return TEXT("HardwarePartialDerivative");
 		case VK_SetVertexInterpolator: return TEXT("SetVertexInterpolator");
@@ -153,6 +154,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
 		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
 		case VK_SubstrateToon: return sizeof(FSubstrateToon);
+		case VK_SubstrateDefaultToonProfileId: return sizeof(FSubstrateDefaultToonProfileId);
 		case VK_SubstrateHorizontalMixing: return sizeof(FSubstrateHorizontalMixing);
 		case VK_SubstrateVerticalLayering: return sizeof(FSubstrateVerticalLayering);
 		case VK_SubstrateCoverageWeight: return sizeof(FSubstrateCoverageWeight);
@@ -333,6 +335,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FSubstratePromoteToOperator*>(this);
 			return { &This->SubstrateDataInput, FSubstratePromoteToOperator::NumStaticUses };
+		}
+
+		case VK_SubstrateDefaultToonProfileId:
+		{
+			auto This = static_cast<const FSubstrateDefaultToonProfileId*>(this);
+			return { &This->DefaultToonProfileId, FSubstrateDefaultToonProfileId::NumStaticUses };
 		}
 
 		case VK_StageSwitch:
@@ -587,6 +595,10 @@ bool FValue::IsConstant() const
 	if (const FComposite* AsComposite = As<FComposite>())
 	{
 		return AsComposite->AreComponentsConstant();
+	}
+	if (const FSubstrateDefaultToonProfileId* AsToonProfileId = As<FSubstrateDefaultToonProfileId>())
+	{
+		return AsToonProfileId->DefaultToonProfileId->IsConstant();
 	}
 	return false;
 }

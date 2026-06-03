@@ -35,6 +35,7 @@ enum class ETypeKind : uint8
 	MeshPaintVirtualTexture,		// A mesh-paint virtual texture object (sampled via Scene.MeshPaint).
 	SparseVolumeTexture,			// A sparse volume texture object (USparseVolumeTexture).
 	TextureCollection,				// A texture collection object (UTextureCollection).
+	ToonProfileId,					// A toon profile ID. Used for uniform parameter binding Toon profile index as float.
 	ParameterCollection,			// Material parameter collection object.
 	SubstrateData,					// Substrate-specific data structure.
 	VTPageTableResult,				// A virtual texture page table lookup result.
@@ -239,6 +240,9 @@ struct FType
 
 	// Returns the SubstrateData object type.
 	UE_API static FType MakeSubstrateData();
+
+	// Returns the Substrate Toon Profile ID type.
+	UE_API static FType MakeSubstrateToonProfileId();
 	
 	// Returns the VTPageTableResult object type.
 	UE_API static FType MakeVTPageTableResult();
@@ -246,8 +250,8 @@ struct FType
 	// Returns the this type name spelling (e.g. float4x4).
 	UE_API FString GetSpelling() const;
 	
-	// Checks if this type is of the specified kind.
-	bool Is(ETypeKind InKind) const { return Kind == InKind; }
+	// Checks if this type is of the specified kind. ToonProfileId is also a float scalar primitive type.
+	bool Is(ETypeKind InKind) const { return Kind == InKind || (InKind == ETypeKind::Primitive && Kind == ETypeKind::ToonProfileId); }
 
 	// Returns the high-level kind of this type.
 	ETypeKind GetKind() const { return Kind; }

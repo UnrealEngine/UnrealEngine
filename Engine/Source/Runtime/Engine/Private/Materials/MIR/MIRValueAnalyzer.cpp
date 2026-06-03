@@ -286,6 +286,11 @@ static const MIR::FConstant* GetConstantComponent(const MIR::FValue* Constant, i
 		check(Index == 0);
 		return Scalar;
 	}
+	else if (const MIR::FSubstrateDefaultToonProfileId* ToonScalar = MIR::As<MIR::FSubstrateDefaultToonProfileId>(Constant))
+	{
+		check(Index == 0);
+		return MIR::As<MIR::FConstant>(ToonScalar->DefaultToonProfileId);
+	}
 	else
 	{
 		return MIR::As<MIR::FConstant>(MIR::As<MIR::FComposite>(Constant)->GetComponents()[Index]);
@@ -349,9 +354,13 @@ static void PrimitiveUniform_Analyze(FValueAnalyzer& Analyzer, MIR::FPrimitiveUn
 	{
 		MaterialParameterType = EMaterialParameterType::StaticSwitch;
 	}
+	else if (PrimitiveUniform->Type == MIR::FType::MakeSubstrateToonProfileId())
+	{
+		MaterialParameterType = EMaterialParameterType::ToonProfile;
+	}
 	else
 	{
-		ReportError(Analyzer, PrimitiveUniform, FString::Printf(TEXT("Primitive uniforms can currently only be of these types: float, float4, double4 or bool. Specified type is '%s'."), *PrimitiveUniform->Type.GetSpelling()));
+		ReportError(Analyzer, PrimitiveUniform, FString::Printf(TEXT("Primitive uniforms can currently only be of these types: float, float4, double4, bool or ToonProfile. Specified type is '%s'."), *PrimitiveUniform->Type.GetSpelling()));
 		return;
 	}
 

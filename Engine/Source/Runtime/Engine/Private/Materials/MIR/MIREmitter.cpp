@@ -5572,6 +5572,13 @@ FValueRef FEmitter::SubstrateDefaultSlab()
 	return EmitPrototype(*this, Prototype);
 }
 
+FValueRef FEmitter::SubstrateDefaultToonProfileId()
+{
+	FSubstrateDefaultToonProfileId Prototype = MakePrototype<FSubstrateDefaultToonProfileId>(FType::MakeSubstrateToonProfileId());
+	Prototype.DefaultToonProfileId = ConstantZero(EScalarKind::Float);
+	return EmitPrototype(*this, Prototype);
+}
+
 FValueRef FEmitter::SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom)
 {
 	if (IsAnyNull(SubstrateData, OperatorIndex, BSDFIndex, LayerDepth, bIsBottom))

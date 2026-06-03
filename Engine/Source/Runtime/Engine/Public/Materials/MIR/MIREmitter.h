@@ -987,6 +987,9 @@ public:
 
 	// Parameter blended version of SubstrateSelect, selecting and thus enforcing a single BSDF per pixel: A and B.
 	UE_API FValueRef SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValueArg, FValueRef SharedLocalBasisIndexMacro);
+	
+	// Emits an instruction that provides the default toon profile ID.
+	UE_API FValueRef SubstrateDefaultToonProfileId();
 
 	/*---------------------- User Data & Pass through accessors  -----------------------*/
 	

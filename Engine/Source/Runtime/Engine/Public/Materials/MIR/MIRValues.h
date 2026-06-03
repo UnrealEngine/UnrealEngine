@@ -137,6 +137,7 @@ enum EValueKind
 	VK_SubstrateAdd,
 	VK_SubstrateSelect,
 	VK_SubstratePromoteToOperator,
+	VK_SubstrateDefaultToonProfileId,
 	VK_StageSwitch,
 	VK_PartialDerivative,
 	VK_SetVertexInterpolator,
@@ -1560,6 +1561,12 @@ struct FSubstratePromoteToOperator : TInstruction<VK_SubstratePromoteToOperator,
 
 	// Settings
 	bool bFullySimplifiedInstruction;
+};
+
+// Represent the default Toon profile index of type MCT_ToonPRofile mapping to a float uniform parameter.
+struct FSubstrateDefaultToonProfileId : TInstruction<VK_SubstrateDefaultToonProfileId, 0>
+{
+	FValue* DefaultToonProfileId;
 };
 
 
