@@ -397,14 +397,24 @@ void FFunctionsOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 				{
 					const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
 					if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
-					{					
+					{
 						if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
 						{
 							if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
-							{							
+							{
 								EntriesToShow.Add(ContainedEdGraph);
 							}
-						}						
+						}
+					}
+				}
+			}
+			else if (FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>())
+			{
+				if (UUAFRigVMAsset* Asset = AssetItem->SoftAsset.Get())
+				{
+					if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset))
+					{
+						EntriesToShow.Add(EditorData);
 					}
 				}
 			}

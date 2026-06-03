@@ -179,6 +179,10 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 
 					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerStructSharedVariablesItem>(Struct))
 					{
+						if (FVariablesOutlinerStructSharedVariablesItem* StructItem = Item->CastTo<FVariablesOutlinerStructSharedVariablesItem>())
+						{
+							StructItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
+						}
 						OutItems.Add(Item);
 					}
 					
@@ -219,6 +223,10 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 					
 					if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FVariablesOutlinerRigVMAssetSharedVariablesItem>(InSharedVariablesEntry->GetRigVMAsset()))
 					{
+						if (FVariablesOutlinerRigVMAssetSharedVariablesItem* RigVMItem = Item->CastTo<FVariablesOutlinerRigVMAssetSharedVariablesItem>())
+						{
+							RigVMItem->WeakSharedVariablesEntry = InSharedVariablesEntry;
+						}
 						OutItems.Add(Item);
 					}
 

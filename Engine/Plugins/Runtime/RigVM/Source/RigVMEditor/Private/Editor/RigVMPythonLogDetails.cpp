@@ -104,12 +104,13 @@ void FRigVMPythonLogDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStruc
 
 	TArray<UObject*> Objects;
 	InStructPropertyHandle->GetOuterObjects(Objects);
-	ensure(Objects.Num() == 1); // This is in here to ensure we are only showing the modifier details in the blueprint editor
-
-	for (UObject* Object : Objects)
+	if (Objects.Num() != 1)
 	{
-		BlueprintBeingCustomized = Object;
+		// Python log is per-asset; no merged view on multi-select.
+		return;
 	}
+
+	BlueprintBeingCustomized = Objects[0];
 }
 
 void FRigVMPythonLogDetails::CustomizeChildren(TSharedRef<IPropertyHandle> InStructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)

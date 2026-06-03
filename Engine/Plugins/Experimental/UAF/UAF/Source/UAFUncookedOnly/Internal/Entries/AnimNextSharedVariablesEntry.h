@@ -16,6 +16,7 @@ namespace UE::UAF::Editor
 {
 	class FVariablesOutlinerHierarchy;
 	struct FVariablesOutlinerStructSharedVariablesItem;
+	struct FVariablesOutlinerRigVMAssetSharedVariablesItem;
 	class SVariablesOutlinerStructSharedVariablesLabel;
 	class SVariablesOutlinerValue;
 	class FVariableProxyCustomization;
@@ -23,6 +24,7 @@ namespace UE::UAF::Editor
 	class SVariableOverride;
 	class FVariablesOutlinerMode;
 	class FFunctionsOutlinerMode;
+	class FSharedVariablesEntryCustomization;
 	class FOutlinerHierarchy;
 	class SCommonOutliner;
 }
@@ -51,6 +53,7 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
 	friend class UE::UAF::Editor::FOutlinerHierarchy;
 	friend struct UE::UAF::Editor::FVariablesOutlinerStructSharedVariablesItem;
+	friend struct UE::UAF::Editor::FVariablesOutlinerRigVMAssetSharedVariablesItem;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UE::UAF::Editor::SVariablesOutlinerStructSharedVariablesLabel;
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;
@@ -60,6 +63,7 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	friend UE::UAF::Editor::FVariablesOutlinerMode;
 	friend UE::UAF::Editor::SCommonOutliner;
 	friend UE::UAF::Editor::FFunctionsOutlinerMode;
+	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 	friend class UAnimNextAssetFindReplaceVariables;
 
 	// UObject interface
@@ -97,7 +101,7 @@ class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 	// Get the struct that this entry represents. If this entry uses an asset, this call will return nullptr
 	UAFUNCOOKEDONLY_API const UScriptStruct* GetStruct() const;
 
-	UAFUNCOOKEDONLY_API const TScriptInterface<const IRigVMRuntimeAssetInterface>& GetRigVMAsset() const { return RigVMAsset; }
+	const TScriptInterface<const IRigVMRuntimeAssetInterface>& GetRigVMAsset() const { return RigVMAsset; }
 
 	// Recompiles this asset when the linked asset is modified
 	void HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);

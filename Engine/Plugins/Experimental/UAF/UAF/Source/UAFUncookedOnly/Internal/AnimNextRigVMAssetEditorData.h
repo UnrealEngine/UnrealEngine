@@ -74,6 +74,7 @@ namespace UE::UAF::Editor
 	struct FFunctionsOutlinerCategoryItem;
 	struct FFunctionsOutlinerCollapsedGraphItem;
 	class FFunctionsOutlinerMode;
+	class FSharedVariablesEntryCustomization;
 	class SCommonOutliner;
 	class FOutOfDateAssetCompilation;
 }
@@ -257,6 +258,7 @@ protected:
 	friend class UE::UAF::Editor::FOutlinerHierarchy;
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;
 	friend class UE::UAF::Editor::FFunctionsOutlinerMode;
+	friend class UE::UAF::Editor::FSharedVariablesEntryCustomization;
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::UAF::Editor::SAddVariablesDialog;

@@ -29,6 +29,7 @@ struct FVariablesOutlinerRigVMAssetSharedVariablesItem : FOutlinerItem
 	// End ISceneOutlinerTreeItem overrides
 
 	TScriptInterface<const IRigVMRuntimeAssetInterface> RigVMAsset;
+	TWeakObjectPtr<const UUAFSharedVariablesEntry> WeakSharedVariablesEntry;
 };
 
 }

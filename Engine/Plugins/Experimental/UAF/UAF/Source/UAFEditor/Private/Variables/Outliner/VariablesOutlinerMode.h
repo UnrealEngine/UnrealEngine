@@ -94,7 +94,7 @@ public:
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 	virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
 	virtual bool UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const override;	
-	static void PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);
+	static void PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator, bool bShowAddVariableEntries = true, bool bShowAddSharedVariableEntries = true);
 protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// End ISceneOutlinerMode overrides

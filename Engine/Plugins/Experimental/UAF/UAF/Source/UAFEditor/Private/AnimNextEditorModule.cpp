@@ -20,6 +20,8 @@
 #include "Common/UAFBrowserTabSummoner.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Variables/VariableCustomization.h"
+#include "Variables/SharedVariablesEntryCustomization.h"
+#include "Variables/UAFRigVMAssetEditorDataCustomization.h"
 #include "Variables/VariableBindingPropertyCustomization.h"
 #include "Param/ParamTypePropertyCustomization.h"
 #include "IWorkspaceEditorModule.h"
@@ -243,6 +245,14 @@ void FAnimNextEditorModule::StartupModule()
 	
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
+
+	PropertyModule.RegisterCustomClassLayout("UAFSharedVariablesEntry",
+		FOnGetDetailCustomizationInstance::CreateStatic(&FSharedVariablesEntryCustomization::MakeInstance));
+
+	PropertyModule.RegisterCustomClassLayout("UAFRigVMAssetEditorData",
+		FOnGetDetailCustomizationInstance::CreateStatic(&FUAFRigVMAssetEditorDataCustomization::MakeInstance));
+
+	FSharedVariablesEntryCustomization::RegisterToolMenus();
 
 	static const FName BindableTypes[] = {
 		"BindableBool",      "BindableFloat",  "BindableDouble",
@@ -668,6 +678,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFQuaternionLabelBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFBoneTransformLabelBinding");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
+		PropertyModule.UnregisterCustomClassLayout("UAFSharedVariablesEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
 
 		static const FName BindableTypes[] = {

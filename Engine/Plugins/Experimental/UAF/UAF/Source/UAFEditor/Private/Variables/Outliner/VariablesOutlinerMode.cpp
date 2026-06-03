@@ -24,6 +24,7 @@
 #include "StructViewerModule.h"
 #include "VariablesOutlinerCommands.h"
 #include "VariablesOutlinerStructSharedVariablesItem.h"
+#include "VariablesOutlinerRigVMAssetSharedVariablesItem.h"
 #include "VariablesOutlinerCategoryItem.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
@@ -706,6 +707,30 @@ void FVariablesOutlinerMode::HandleItemSelection(const FSceneOutlinerItemSelecti
 				if(UAnimNextVariableEntry* VariableEntry = VariablesItem->WeakEntry.Get())
 				{
 					EntriesToShow.Add(VariableEntry);
+				}
+			}
+			else if (FVariablesOutlinerStructSharedVariablesItem* StructItem = Item->CastTo<FVariablesOutlinerStructSharedVariablesItem>())
+			{
+				if (const UUAFSharedVariablesEntry* Entry = StructItem->WeakSharedVariablesEntry.Get())
+				{
+					EntriesToShow.Add(const_cast<UUAFSharedVariablesEntry*>(Entry));
+				}
+			}
+			else if (FVariablesOutlinerRigVMAssetSharedVariablesItem* RigVMItem = Item->CastTo<FVariablesOutlinerRigVMAssetSharedVariablesItem>())
+			{
+				if (const UUAFSharedVariablesEntry* Entry = RigVMItem->WeakSharedVariablesEntry.Get())
+				{
+					EntriesToShow.Add(const_cast<UUAFSharedVariablesEntry*>(Entry));
+				}
+			}
+			else if (FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>())
+			{
+				if (UUAFRigVMAsset* Asset = AssetItem->SoftAsset.Get())
+				{
+					if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset))
+					{
+						EntriesToShow.Add(EditorData);
+					}
 				}
 			}
 		}
@@ -1560,7 +1585,7 @@ bool FVariablesOutlinerMode::IsFindReferencesVisible(ESearchScope InSearchScope)
 	return CanFindReferences();
 }
 
-void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator)
+void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator, bool bShowAddVariableEntries, bool bShowAddSharedVariableEntries)
 {
 	const UCommonOutlinerItemMenuContext* OutlinerContext = InMenu->FindContext<UCommonOutlinerItemMenuContext>();
 	const UVariablesOutlinerItemMenuContext* MenuContext = InMenu->FindContext<UVariablesOutlinerItemMenuContext>();
@@ -1628,41 +1653,44 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, TSharedPtr<FUICommandList>());
 
 		FToolMenuSection& Section = InMenu->AddSection("Variables", LOCTEXT("VariablesSectionLabel", "Variables"));
-		Section.AddMenuEntry("AddNewVariable", LOCTEXT("VariableLabel", "Add Variable"), LOCTEXT("VariableTooltip", "Adds a new Variable"),FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.PlusCircle"),
-			FUIAction(FExecuteAction::CreateLambda([WeakOutliner = OutlinerContext->WeakOutliner, AssetsAndCategoriesToAddTo]()
-			{
-				for (auto& Pair : AssetsAndCategoriesToAddTo)
-				{
-					if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
-                    {
-                        UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
-                        FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Variable"));
+		if (bShowAddVariableEntries)
+		{
+		    Section.AddMenuEntry("AddNewVariable", LOCTEXT("VariableLabel", "Add Variable"), LOCTEXT("VariableTooltip", "Adds a new Variable"),FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.PlusCircle"),
+			    FUIAction(FExecuteAction::CreateLambda([WeakOutliner = OutlinerContext->WeakOutliner, AssetsAndCategoriesToAddTo]()
+			    {
+				    for (auto& Pair : AssetsAndCategoriesToAddTo)
+				    {
+					    if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
+                        {
+                            UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
+                            FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Variable"));
+    
+                            UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddVariable", "Add Variable"), UncookedOnly::FUtils::GetAsset(EditorData));
+                            
+                            const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, Settings->GetLastVariableName());		
+    
+						    if (UAnimNextVariableEntry* VariableEntry = EditorData->AddVariable(VariableName, Settings->GetLastVariableType()))
+						    {
+							    VariableEntry->SetVariableCategory(Pair.Value);
+							    Settings->SetLastVariableName(VariableName);
+    
+							    // Prompt user to rename added variable in outliner
+							    TSharedPtr<SCommonOutliner> SharedOutliner = WeakOutliner.Pin();
+							    if (SharedOutliner.IsValid())
+							    {
+								    // FVariablesOutlinerEntryItem::SharedVariablesEntry is only populated for Struct based SharedVariables
+								    const UUAFSharedVariablesEntry* SharedVariablesEntry = nullptr;
+								    FSceneOutlinerTreeItemID EntryID = HashCombine(GetTypeHash(VariableEntry), GetTypeHash(SharedVariablesEntry));
+								    SharedOutliner->OnItemAdded(EntryID, SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename);
+							    }
+						    }
+                        }
+				    }
+			    }))
+		    );
+		}
 
-                        UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddVariable", "Add Variable"), UncookedOnly::FUtils::GetAsset(EditorData));
-                        
-                        const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, Settings->GetLastVariableName());		
-
-						if (UAnimNextVariableEntry* VariableEntry = EditorData->AddVariable(VariableName, Settings->GetLastVariableType()))
-						{
-							VariableEntry->SetVariableCategory(Pair.Value);
-							Settings->SetLastVariableName(VariableName);
-
-							// Prompt user to rename added variable in outliner
-							TSharedPtr<SCommonOutliner> SharedOutliner = WeakOutliner.Pin();
-							if (SharedOutliner.IsValid())
-							{
-								// FVariablesOutlinerEntryItem::SharedVariablesEntry is only populated for Struct based SharedVariables
-								const UUAFSharedVariablesEntry* SharedVariablesEntry = nullptr;
-								FSceneOutlinerTreeItemID EntryID = HashCombine(GetTypeHash(VariableEntry), GetTypeHash(SharedVariablesEntry));
-								SharedOutliner->OnItemAdded(EntryID, SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename);
-							}
-						}
-                    }
-				}
-			}))
-		);
-
-		if (AssetsAndCategoriesToAddTo.Num() == 1)
+		if (bShowAddSharedVariableEntries && AssetsAndCategoriesToAddTo.Num() == 1)
 		{
 			Section.AddSubMenu("AddSharedVariables", LOCTEXT("SharedVariableLabel", "Add Shared Variables"), LOCTEXT("SharedVariableTooltip", "Includes added SharedVariables"),
 			FNewMenuDelegate::CreateLambda([AssetsAndCategoriesToAddTo](FMenuBuilder& SubMenuBuilder)

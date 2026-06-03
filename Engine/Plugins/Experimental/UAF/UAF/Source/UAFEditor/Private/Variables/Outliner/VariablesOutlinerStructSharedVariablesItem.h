@@ -28,6 +28,7 @@ struct FVariablesOutlinerStructSharedVariablesItem : FOutlinerItem
 	// End ISceneOutlinerTreeItem overrides
 
 	TObjectPtr<const UScriptStruct> Struct;
+	TWeakObjectPtr<const UUAFSharedVariablesEntry> WeakSharedVariablesEntry;
 };
 
 }
