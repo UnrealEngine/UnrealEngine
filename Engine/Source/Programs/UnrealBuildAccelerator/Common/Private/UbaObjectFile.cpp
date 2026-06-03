@@ -14,7 +14,7 @@
 
 namespace uba
 {
-	u8 SymbolFileVersion = 2;
+	u8 SymbolFileVersion = 3; // v3: added explicit-exports section (verbatim COFF /EXPORT: names + isData)
 
 	ObjectFile* ObjectFile::OpenAndParse(Logger& logger, ObjectFileParseMode parseMode, const tchar* filename)
 	{
@@ -124,15 +124,15 @@ namespace uba
 		return true;
 	}
 
-	bool ObjectFile::WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock, bool verbose)
+	bool ObjectFile::WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock, bool verbose, u8 version)
 	{
 		auto write = [&](const void* data, u64 dataSize) { memcpy(memoryBlock.Allocate(dataSize, 1, TC("ObjectFile::WriteImportsAndExports")), data, dataSize); };
-		if (!WriteImportsAndExports(logger, write, verbose))
+		if (!WriteImportsAndExports(logger, write, verbose, version))
 			return false;
 		return true;
 	}
 
-	bool ObjectFile::WriteImportsAndExports(Logger& logger, const tchar* exportsFilename, bool verbose)
+	bool ObjectFile::WriteImportsAndExports(Logger& logger, const tchar* exportsFilename, bool verbose, u8 version)
 	{
 		FileAccessor exportsFile(logger, exportsFilename);
 		if (!exportsFile.CreateWrite())
@@ -143,7 +143,7 @@ namespace uba
 		auto flush = [&]() { exportsFile.Write(buffer, bufferPos); bufferPos = 0; };
 		auto write = [&](const void* data, u64 dataSize) { if (bufferPos + dataSize > sizeof(buffer)) flush(); memcpy(buffer + bufferPos, data, dataSize); bufferPos += dataSize; };
 
-		if (!WriteImportsAndExports(logger, write, verbose))
+		if (!WriteImportsAndExports(logger, write, verbose, version))
 			return false;
 
 		flush();
@@ -152,9 +152,9 @@ namespace uba
 	}
 
 	template<typename WriteFunc>
-	bool ObjectFile::WriteImportsAndExports(Logger& logger, const WriteFunc& write, bool verbose)
+	bool ObjectFile::WriteImportsAndExports(Logger& logger, const WriteFunc& write, bool verbose, u8 version)
 	{
-		write(&SymbolFileVersion, 1);
+		write(&version, 1);
 		write(&m_type, 1);
 		write(&verbose, 1);
 
@@ -209,6 +209,29 @@ namespace uba
 				write(&e.isData, 1);
 			}
 		}
+
+		// Explicit exports — verbatim names (length-prefixed) + isData. Sorted by name so the .exi is deterministic.
+		// Unlike the export set above (which can be a hash), these names go into the import lib literally, so the
+		// string must survive the round-trip regardless of 'verbose'. Only present in v3+ (omitted for legacy v2).
+		if (version >= 3)
+		{
+			Vector<const UnorderedExports::value_type*> sortedExplicit;
+			sortedExplicit.reserve(m_explicitExports.size());
+			for (auto& kv : m_explicitExports)
+				sortedExplicit.push_back(&kv);
+			std::sort(sortedExplicit.begin(), sortedExplicit.end(), [](const UnorderedExports::value_type* a, const UnorderedExports::value_type* b) { return a->second.symbol < b->second.symbol; });
+
+			u32 explicitCount = u32(sortedExplicit.size());
+			write(&explicitCount, sizeof(explicitCount));
+			for (auto* kv : sortedExplicit)
+			{
+				const std::string& name = kv->second.symbol;
+				u32 len = u32(name.size());
+				write(&len, sizeof(len));
+				write(name.data(), len);
+				write(&kv->second.isData, 1);
+			}
+		}
 		return true;
 	}
 
@@ -245,12 +268,17 @@ namespace uba
 		return m_exports;
 	}
 
+	const UnorderedExports& ObjectFile::GetExplicitExports() const
+	{
+		return m_explicitExports;
+	}
+
 	const UnorderedSymbols& ObjectFile::GetPotentialDuplicates() const
 	{
 		return m_potentialDuplicates;
 	}
 
-	bool ObjectFile::CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports, bool includeExportsInFile)
+	bool ObjectFile::CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const UnorderedSymbols& allInternalImports, const AllExports& allExports, const AllExports& allExplicitExports, const ExtraExports& extraExports, bool includeExportsInFile)
 	{
 		ObjectFileCoff objectFileCoff;
 		ObjectFileElf objectFileElf;
@@ -259,7 +287,7 @@ namespace uba
 
 		bool res;
 		if (extraObjFilename.EndsWith(TCV(".obj")))
-			res = ObjectFileCoff::CreateExtraFile(logger, platform, memoryBlock, allExternalImports, allInternalImports, allExports, includeExportsInFile);
+			res = ObjectFileCoff::CreateExtraFile(logger, platform, memoryBlock, allExternalImports, allInternalImports, allExports, allExplicitExports, includeExportsInFile);
 		else if (extraObjFilename.EndsWith(TCV(".dynlist")))
 			res = CreateVersionScript(logger, memoryBlock, allExternalImports, allInternalImports, allExports, extraExports, includeExportsInFile, true);
 		else if (extraObjFilename.EndsWith(TCV(".ldscript")))
@@ -296,8 +324,8 @@ namespace uba
 		auto readPos = (const char*)symFile.GetData();
 
 		u8 version = *(u8*)readPos++;
-		if (SymbolFileVersion != version)
-			return logger.Error(TC("%s - Import/export file version mismatch (application version %u, file version %u)"), filename, SymbolFileVersion, version);
+		if (version < 2 || version > SymbolFileVersion)
+			return logger.Error(TC("%s - Import/export file version mismatch (application supports 2..%u, file version %u)"), filename, SymbolFileVersion, version);
 
 		type = *(const ObjectFileType*)readPos++;
 		bool verbose = *(bool*)readPos++;
@@ -337,6 +365,7 @@ namespace uba
 				exports.emplace(ToStringKeyRaw(start, end - start), std::move(info));
 				++readPos;
 			}
+			++readPos; // consume the empty-line terminator written after the verbose export list
 		}
 		else
 		{
@@ -351,6 +380,27 @@ namespace uba
 				ExportInfo info;
 				info.isData = isData;
 				exports.emplace(key, info);
+			}
+		}
+
+		// Explicit exports — verbatim names (length-prefixed) + isData. Mirrors WriteImportsAndExports.
+		// Only present in v3+; legacy v2 files leave explicitExports empty (old UbaObjTool behavior).
+		if (version >= 3)
+		{
+			u32 explicitCount = *(u32*)readPos;
+			readPos += sizeof(u32);
+			while (explicitCount--)
+			{
+				u32 len = *(u32*)readPos;
+				readPos += sizeof(u32);
+				const char* name = readPos;
+				readPos += len;
+				u8 isData = *readPos != 0;
+				++readPos;
+				ExportInfo info;
+				info.symbol.assign(name, len);
+				info.isData = isData;
+				explicitExports.emplace(ToStringKeyRaw(name, len), std::move(info));
 			}
 		}
 		return true;

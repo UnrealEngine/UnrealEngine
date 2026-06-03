@@ -4122,8 +4122,9 @@ namespace uba
 		#if UBA_DEBUG
 		verbose = true;
 		#endif
+		u8 exiVersion = process.m_extractExportsVersion ? process.m_extractExportsVersion : SymbolFileVersion;
 		MemoryBlock memoryBlock(TC("ExtractSymbols"), 64*1024*1024); // Seen files that are over 32mb when verbose = true
-		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose))
+		if (!objectFile->WriteImportsAndExports(m_logger, memoryBlock, verbose, exiVersion))
 			return false;
 
 		SharedMemoryHandle symHandle;

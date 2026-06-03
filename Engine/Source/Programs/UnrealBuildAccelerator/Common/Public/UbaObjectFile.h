@@ -13,6 +13,8 @@ namespace uba
 {
 	class FileAccessor;
 	
+	extern u8 SymbolFileVersion; // Current/default .exi format written. Reader accepts this and older (down to 2).
+
 	using UnorderedSymbols = UnorderedSet<std::string>;
 	using AllExternalImports = UnorderedSymbols;
 	using AllInternalImports = UnorderedSymbols;
@@ -45,18 +47,19 @@ namespace uba
 		static ObjectFile* Parse(Logger& logger, ObjectFileParseMode parseMode, u8* data, u64 dataSize, const tchar* hint);
 
 		virtual bool CopyMemoryAndClose();
-		bool WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock, bool verbose);
-		bool WriteImportsAndExports(Logger& logger, const tchar* exportsFilename, bool verbose);
-		template<typename WriteFunc> bool WriteImportsAndExports(Logger& logger, const WriteFunc& write, bool verbose);
+		bool WriteImportsAndExports(Logger& logger, MemoryBlock& memoryBlock, bool verbose, u8 version = SymbolFileVersion);
+		bool WriteImportsAndExports(Logger& logger, const tchar* exportsFilename, bool verbose, u8 version = SymbolFileVersion);
+		template<typename WriteFunc> bool WriteImportsAndExports(Logger& logger, const WriteFunc& write, bool verbose, u8 version = SymbolFileVersion);
 
 		virtual const char* GetLibName();
 
 		const tchar* GetFileName() const;
 		const UnorderedSymbols& GetImports() const;
 		const UnorderedExports& GetExports() const;
+		const UnorderedExports& GetExplicitExports() const; // Symbols this file explicitly exports (COFF /EXPORT: directives). Verbatim names.
 		const UnorderedSymbols& GetPotentialDuplicates() const;
 
-		static bool CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, const ExtraExports& extraExports, bool includeExportsInFile);
+		static bool CreateExtraFile(Logger& logger, const StringView& extraObjFilename, const StringView& moduleName, const StringView& platform, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, const AllExports& allExplicitExports, const ExtraExports& extraExports, bool includeExportsInFile);
 
 		virtual ~ObjectFile();
 
@@ -79,6 +82,7 @@ namespace uba
 		ObjectFileType m_type;
 		UnorderedSymbols m_imports;
 		UnorderedExports m_exports;
+		UnorderedExports m_explicitExports;
 		UnorderedSymbols m_potentialDuplicates;
 
 	public:
@@ -146,6 +150,7 @@ namespace uba
 	{
 		UnorderedSymbols imports;
 		UnorderedExports exports;
+		UnorderedExports explicitExports; // Verbatim names of symbols the source file explicitly exported (COFF /EXPORT:).
 		ObjectFileType type;
 
 		bool ParseFile(Logger& logger, const tchar* filename);

@@ -213,7 +213,7 @@ namespace uba
 		Event m_messageThreadDone;
 		Thread* m_messageThread = nullptr;
 
-		bool m_extractExports = false;
+		u8 m_extractExportsVersion = 0; // .exi format version requested by the /extractexports<N> token (2 or 3); 0 = no extraction
 
 		ProcessImpl(const ProcessImpl&) = delete;
 		void operator=(const ProcessImpl&) = delete;

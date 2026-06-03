@@ -51,6 +51,7 @@ extern char **environ;
 
 namespace uba
 {
+	// The /EXTRACTEXPORTS<Version> token (on the compile command line, interpreted+stripped by UBA) both triggers symbol extraction and selects the .exi format version to write.
 	static constexpr const tchar g_extractExportsStr[] = TC("/extractexports");
 
 	void Process::AddRef()
@@ -276,7 +277,16 @@ namespace uba
 
 		m_startInfo.Expand();
 
-		m_extractExports = Contains(m_startInfo.arguments, g_extractExportsStr, true);
+		const tchar* extractExportsPos = nullptr;
+		if (Contains(m_startInfo.arguments, g_extractExportsStr, true, &extractExportsPos))
+		{
+			const tchar* after = extractExportsPos + (sizeof_array(g_extractExportsStr) - 1); // skip "/extractexports"
+			StringView sv(after, TStrlen(after));
+			u32 exiVersion = 2; // bare "/extractexports" == version 2
+			if (sv.count && sv.data[0] != ' ')
+				sv.Parse(exiVersion);
+			m_extractExportsVersion = u8(exiVersion);
+		}
 
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
@@ -774,7 +784,7 @@ namespace uba
 			{
 				if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
 				{
-					if (!m_parentProcess && m_extractExports)
+					if (!m_parentProcess && m_extractExportsVersion)
 						m_session.ExtractSymbolsForProcessTree(*this);
 					if (!WriteFilesToDisk())
 						exitCode = UBA_EXIT_CODE(1);
@@ -2261,11 +2271,16 @@ namespace uba
 			else
 				commandLine.append(TC("\"")).append(application.data).append(TC("\" ")).append(m_startInfo.arguments);
 
-			if (m_extractExports)
+			if (m_extractExportsVersion)
 			{
 				const tchar* pos = nullptr;
-				Contains(commandLine.c_str(), g_extractExportsStr, true, &pos);
-				commandLine.erase(pos - commandLine.c_str(), sizeof_array(g_extractExportsStr));
+				if (Contains(commandLine.c_str(), g_extractExportsStr, true, &pos))
+				{
+					u32 len = sizeof_array(g_extractExportsStr) - 1; // "/extractexports" + any trailing version digits
+					while (pos[len] >= '0' && pos[len] <= '9')
+						++len;
+					commandLine.erase(pos - commandLine.c_str(), len);
+				}
 			}
 
 			LPCSTR dlls[2];
@@ -2549,7 +2564,7 @@ namespace uba
 			m_session.m_debugLogger->Info(TC("WaitingForParentReadyDone (%u)"), m_id);
 			#endif
 
-			m_extractExports = m_parentProcess->m_extractExports;
+			m_extractExportsVersion = m_parentProcess->m_extractExportsVersion;
 		}
 
 		auto closeThreadHandle = MakeGuard([&]() { CloseHandle(m_nativeThreadHandle); m_nativeThreadHandle = 0; });
@@ -2660,7 +2675,7 @@ namespace uba
 			Vector<TString> arguments;
 			if (!ParseArguments(m_startInfo.arguments, [&](const tchar* arg, u32 argLen)
 				{
-					if (Equals(arg, g_extractExportsStr))
+					if (StartsWith(arg, g_extractExportsStr, true)) // strip the /extractexports<N> token
 						return;
 					arguments.push_back(TString(arg, argLen));
 				}))

@@ -8,6 +8,7 @@
 #include "UbaPathUtils.h"
 #include "UbaVersion.h"
 #include "UbaWorkManager.h"
+#include <algorithm>
 
 namespace uba
 {
@@ -47,6 +48,7 @@ namespace uba
 		logger.Info(TC("    /S:<objfile>             Obj file to export from. Multiple allowed"));
 		logger.Info(TC("    /D:<objfile>             Obj file depending on obj files to strip. Multiple allowed"));
 		logger.Info(TC("    /O:<objfile>             Obj file to output containing exports and loopbacks"));
+		logger.Info(TC("    /L:<libfile>             Import lib to write directly from the computed export set (Windows)"));
 		logger.Info(TC("    /T:<platform>            Target platform"));
 		logger.Info(TC("    /M:<module>              Name of module. Needed in emd files"));
 		logger.Info(TC("    /E:<symbol>              Additional symbol to be exported. To solve combination of dynlist files"));
@@ -77,6 +79,7 @@ namespace uba
 		ExtraExports extraExports;
 		std::string impLibName;
 		TString impLibFile;
+		TString exportsImpLibFile; // /L: optional import lib written by the exports (/S+/D) pass
 		TString platform;
 		TString moduleName;
 
@@ -197,6 +200,12 @@ namespace uba
 						return -1;
 					extraObjFile = value.data;
 				}
+				else if (name.Equals(TCV("/L")))
+				{
+					if (!checkHasValue())
+						return -1;
+					exportsImpLibFile = value.data;
+				}
 				else if (name.StartsWith(TC("/T")))
 				{
 					if (!checkHasValue())
@@ -289,7 +298,7 @@ namespace uba
 			CriticalSection cs;
 			Atomic<bool> success = true;
 
-			AllExternalImports& allExternalImports = *new AllExternalImports(16*1024); // Imports needed from the outside of the stripped obj files.
+			AllExternalImports& allExternalImports = *new AllExternalImports(256*1024); // Imports needed from the outside of the stripped obj files.
 
 			#if defined(__clang_analyzer__)
 			auto sg = MakeGuard([&]() { delete &allExternalImports; }); // Let it leak to speedup shutdown
@@ -297,52 +306,150 @@ namespace uba
 
 			u32 workerCount = DefaultProcessorCount-1;
 			WorkManagerImpl workManager(workerCount, TC("UbaWrk/StrpObj"));
-			workManager.ParallelFor(workerCount, objFilesDependencies, [&](const WorkContext&, auto& it)
-				{
-					const TString& exiFilename = *it;
 
+			struct ExtAcc
+			{
+				AllExternalImports& g;
+				CriticalSection& cs;
+				AllExternalImports l;
+				~ExtAcc()
+				{
+					SCOPED_CRITICAL_SECTION(cs, _);
+					g.insert(l.begin(), l.end());
+				}
+			};
+
+			workManager.ParallelFor(workerCount, objFilesDependencies, [&, acc = ExtAcc{ allExternalImports, cs }](const WorkContext&, auto& it) mutable
+				{
 					SymbolFile symbolFile;
-					if (!symbolFile.ParseFile(logger, exiFilename.c_str()))
+					if (!symbolFile.ParseFile(logger, (*it).c_str()))
 					{
 						success = false;
 						return;
 					}
-					SCOPED_CRITICAL_SECTION(cs, _);
-					allExternalImports.insert(symbolFile.imports.begin(), symbolFile.imports.end());
+					acc.l.insert(symbolFile.imports.begin(), symbolFile.imports.end());
 				}, TCV("ObjFilesDeps"));
 			if (!success)
 				return -1;
 
 			AllInternalImports& allInternalImports = *new AllInternalImports(512*1024); // Imports that the obj files has. Note these could be existing in the obj files and then we might need to create loopbacks
 			AllExports& allExports = *new AllExports(12*1024*1024); // Exports from all the obj files.
+			AllExports& allExplicitExports = *new AllExports(128*1024); // Symbols the obj files explicitly exported (/EXPORT:). Verbatim names; must be exported regardless of dependents.
 
 			#if defined(__clang_analyzer__)
-			auto sg2 = MakeGuard([&]() { delete &allInternalImports; delete &allExports; }); // Let then leak to speedup shutdown
+			auto sg2 = MakeGuard([&]() { delete &allInternalImports; delete &allExports; delete &allExplicitExports; }); // Let then leak to speedup shutdown
 			#endif
 
 			Map<TString, ObjectFile*> objectFiles;
 			auto g = MakeGuard([&]() { for (auto& kv : objectFiles) delete kv.second; });
+			CriticalSection cs2;
 
-			workManager.ParallelFor(workerCount, objFilesToExport, [&](const WorkContext&, auto& it)
+			struct StripAcc
+			{
+				AllInternalImports& gi;
+				AllExports& ge;
+				AllExports& gx;
+				CriticalSection& cs;
+				CriticalSection& cs2;
+				AllInternalImports li;
+				AllExports le;
+				AllExports lx;
+				~StripAcc()
 				{
-					const TString& exiFilename = *it;
+					{
+						SCOPED_CRITICAL_SECTION(cs, _);
+						ge.insert(le.begin(), le.end());
+					}
+					{
+						SCOPED_CRITICAL_SECTION(cs2, _);
+						gi.insert(li.begin(), li.end());
+						gx.insert(lx.begin(), lx.end());
+					}
+				}
+			};
+
+			workManager.ParallelFor(workerCount, objFilesToExport, [&, acc = StripAcc{ allInternalImports, allExports, allExplicitExports, cs, cs2 }](const WorkContext&, auto& it) mutable
+				{
 					SymbolFile symbolFile;
-					if (!symbolFile.ParseFile(logger, exiFilename.c_str()))
+					if (!symbolFile.ParseFile(logger, (*it).c_str()))
 					{
 						success = false;
 						return;
 					}
-					SCOPED_CRITICAL_SECTION(cs, _);
-					allInternalImports.insert(symbolFile.imports.begin(), symbolFile.imports.end());
-					allExports.insert(symbolFile.exports.begin(), symbolFile.exports.end());
+					acc.li.insert(symbolFile.imports.begin(), symbolFile.imports.end());
+					acc.le.insert(symbolFile.exports.begin(), symbolFile.exports.end());
+					acc.lx.insert(symbolFile.explicitExports.begin(), symbolFile.explicitExports.end());
 				}, TCV("ObjFilesToStrip"));
 			if (!success)
 				return -1;
 
 			if (!extraObjFile.empty())
-				if (!ObjectFile::CreateExtraFile(logger, extraObjFile, moduleName, platform, allExternalImports, allInternalImports, allExports, extraExports, true))
+				if (!ObjectFile::CreateExtraFile(logger, extraObjFile, moduleName, platform, allExternalImports, allInternalImports, allExports, allExplicitExports, extraExports, true))
 					return -1;
 			//logger.Info(TC("Reduced export count from %llu to %llu"), totalExportCount.load(), totalKeptExportCount.size());
+
+			#if PLATFORM_WINDOWS
+			// If /L was given, write the import lib straight from the computed export set in this same pass —
+			// no intermediate obj round-trip, no separate lib.exe step. Export set matches exports.obj's .drectve:
+			// (allExternalImports ∩ allExports) ∪ explicit /EXPORT: ∪ ThisIsAnUnrealEngineModule. Names for the
+			// intersection come from the import side (exports may carry only a hash); explicit names are verbatim.
+			if (!exportsImpLibFile.empty())
+			{
+				UnorderedExports libExports;
+				auto addExport = [&](const char* name, u32 len, u8 isData)
+					{
+						StringKey key = ToStringKeyRaw(name, len);
+						libExports.try_emplace(key, ExportInfo{ std::string(name, len), isData, 0 });
+					};
+
+				for (auto& imp : allExternalImports)
+				{
+					const char* name = imp.c_str();
+					u32 len = u32(imp.size());
+					if (len > 6 && memcmp(name, "__imp_", 6) == 0) { name += 6; len -= 6; }
+					auto findIt = allExports.find(ToStringKeyRaw(name, len));
+					if (findIt == allExports.end())
+						continue;
+					addExport(name, len, findIt->second.isData);
+				}
+
+				const char* unrealMarker = "ThisIsAnUnrealEngineModule";
+				if (allExports.find(ToStringKeyRaw(unrealMarker, u32(strlen(unrealMarker)))) != allExports.end())
+					addExport(unrealMarker, u32(strlen(unrealMarker)), 0);
+
+				// Explicit exports — exported regardless of whether any dependent imports them (addExport dedups).
+				for (auto& kv : allExplicitExports)
+					addExport(kv.second.symbol.c_str(), u32(kv.second.symbol.size()), kv.second.isData);
+
+				// Assign index by sorted name. The set above is gathered from unordered containers (and under
+				// ParallelFor), so insertion order varies run-to-run; ImportLibWriter orders its offset table by
+				// index, so without this the lib would have an identical symbol set but non-deterministic bytes.
+				{
+					Vector<UnorderedExports::value_type*> ordered;
+					ordered.reserve(libExports.size());
+					for (auto& kv : libExports)
+						ordered.push_back(&kv);
+					std::sort(ordered.begin(), ordered.end(), [](const UnorderedExports::value_type* a, const UnorderedExports::value_type* b) { return a->second.symbol < b->second.symbol; });
+					u32 i = 0;
+					for (auto* kv : ordered)
+						kv->second.index = i++;
+				}
+
+				// Lib name drives the DLL name baked into the import lib. Use /M; fall back to the output filename.
+				StringBuffer<> libNameBuf;
+				if (!moduleName.empty())
+					libNameBuf.Append(moduleName);
+				else
+					libNameBuf.AppendFileName(exportsImpLibFile.c_str());
+				char libNameNarrow[256];
+				libNameBuf.Parse(libNameNarrow, sizeof(libNameNarrow));
+
+				ImportLibWriter writer;
+				if (!writer.Write(logger, libExports, libNameNarrow, exportsImpLibFile.c_str()))
+					return -1;
+				logger.Info(TC("Wrote import lib %s (%u exports)"), exportsImpLibFile.c_str(), (u32)libExports.size());
+			}
+			#endif
 		}
 		else if (writeImpLib)
 		{

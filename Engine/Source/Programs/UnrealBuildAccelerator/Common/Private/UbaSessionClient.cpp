@@ -2497,7 +2497,7 @@ namespace uba
 
 						if (exitCode == 0 || startInfo.writeOutputFilesOnFail)
 						{
-							if (!process.m_parentProcess && process.m_extractExports)
+							if (!process.m_parentProcess && process.m_extractExportsVersion)
 								session.ExtractSymbolsForProcessTree(process);
 
 							// Should we decrease weight before or after sending files?
