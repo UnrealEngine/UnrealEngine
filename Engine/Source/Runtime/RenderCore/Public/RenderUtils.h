@@ -771,3 +771,8 @@ inline float Log2ToEV100(float LuminanceMax, float Log2)
 
 // Whether or not VRS is supported via r.VRS.Support and the current platform's DDPI
 RENDERCORE_API bool HardwareVariableRateShadingSupportedByPlatform(EShaderPlatform ShaderPlatform);
+
+/**
+ * Returns true if the renderer should use parallel tasks
+ */
+RENDERCORE_API bool ShouldUseParallelRendererTasks();

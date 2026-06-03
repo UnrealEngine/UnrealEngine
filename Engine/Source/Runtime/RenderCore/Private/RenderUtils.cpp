@@ -11,6 +11,7 @@
 #include "PackedNormal.h"
 #include "PipelineStateCache.h"
 #include "RenderResource.h"
+#include "RenderingThread.h"
 #include "RHI.h"
 #include "RHIResourceUtils.h"
 #include "Shader.h"
@@ -2682,4 +2683,9 @@ static TAutoConsoleVariable<int32> CVarSupportExpFogMatchesVolumetricFog(
 bool DoesProjectSupportExpFogMatchesVolumetricFog()
 {
 	return CVarSupportExpFogMatchesVolumetricFog.GetValueOnAnyThread() > 0;
+}
+
+bool ShouldUseParallelRendererTasks()
+{
+	return FApp::ShouldUseThreadingForPerformance() && GIsThreadedRendering;
 }

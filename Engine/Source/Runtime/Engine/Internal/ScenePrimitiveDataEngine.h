@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "SceneData.h"
+
+
+
+struct FPrimitiveSceneDataTraits
+{
+	using FIdType = FPersistentPrimitiveIndex;
+	static FORCEINLINE int32 IdToIndex(FPersistentPrimitiveIndex Id) { return Id.Index; }
+};
+
+/**
+ * Scene data manager for any data that needs to be accessible at Engine module scope. The intention is to solve backwards compatibility for components and features implemented inside the Engine module.
+ * By default data should go into the Renderer private module or into a scene extension.
+ */
+class FScenePrimitiveDataEngine : public SceneData::TDataManager<FPrimitiveSceneDataTraits>
+{
+public:
+	FScenePrimitiveDataEngine()
+	{ 
+	}
+};

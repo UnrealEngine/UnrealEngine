@@ -28,6 +28,7 @@
 #include "DebugViewModeHelpers.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include <atomic>
+#include "PersistentPrimitiveIndex.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "MeshDrawCommandStatsDefines.h"
@@ -1609,25 +1610,6 @@ enum class EFVisibleMeshDrawCommandFlags : uint8
 };
 ENUM_CLASS_FLAGS(EFVisibleMeshDrawCommandFlags);
 static_assert(uint32(EFVisibleMeshDrawCommandFlags::All) < (1U << uint32(EFVisibleMeshDrawCommandFlags::NumBits)), "EFVisibleMeshDrawCommandFlags::NumBits too small to represent all flags in EFVisibleMeshDrawCommandFlags.");
-
-/**
- * Wrapper to make it harder to confuse the packed and persistent index when used as arguments etc.
- */
-struct FPersistentPrimitiveIndex
-{
-	bool IsValid() const { return Index != INDEX_NONE; }
-	int32 Index = INDEX_NONE;
-
-	FORCEINLINE bool operator == (FPersistentPrimitiveIndex B) const
-	{
-		return Index == B.Index;
-	}
-
-	friend uint32 GetTypeHash(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
-	{
-		return GetTypeHash(PersistentPrimitiveIndex.Index);
-	}
-};
 
 /**
  * Container for primtive ID info that needs to be passed around, in the future will likely be condensed to just the instance ID.

@@ -76,6 +76,7 @@ struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
 struct FLightSceneDesc;
 struct FPrimitiveUniformShaderParametersBuilder;
+class FScenePrimitiveDataEngine;
 struct FShadowDepthCaptureView;
 
 enum EBasePassDrawListType
@@ -819,9 +820,15 @@ public:
 	/** Enqueues a new custom render pass to execute the next time this scene is rendered by ANY scene renderer. It will be immediately removed from the scene afterwards. */
 	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput) { return false; }
 
+	/**
+	 * Read-only access to the "Engine" Scene primitive data. Not virtual to enable inlining of data access.
+	 */
+	const FScenePrimitiveDataEngine& GetPrimitiveData() const { check(PrimitiveSceneDataImpl); return *PrimitiveSceneDataImpl; }
 protected:
 	virtual ~FSceneInterface() = default;
 
+	// Abstract implementation, internal to the renderer 
+	const FScenePrimitiveDataEngine* PrimitiveSceneDataImpl = nullptr;
 	/** This scene's feature level */
 	ERHIFeatureLevel::Type FeatureLevel;
 
