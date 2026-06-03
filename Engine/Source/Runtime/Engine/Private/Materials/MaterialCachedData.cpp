@@ -41,6 +41,7 @@
 #include "VT/RuntimeVirtualTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Engine/Font.h"
+#include "Engine/ToonProfile.h"
 #include "LandscapeGrassType.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Curves/CurveLinearColor.h"
@@ -249,6 +250,9 @@ FString FMaterialCachedExpressionData::GetParameterValueAsText(const FMaterialPa
 	case EMaterialParameterType::SparseVolumeTexture:
 		return TSoftObjectPtr<USparseVolumeTexture>(ParameterMeta.Value.SparseVolumeTexture).ToString();
 
+	case EMaterialParameterType::ToonProfile:
+		return TSoftObjectPtr<UToonProfile>(ParameterMeta.Value.ToonProfile).ToString();
+
 	case EMaterialParameterType::StaticSwitch:
 		return FString::Printf(TEXT("%s%s"), ParameterMeta.Value.AsStaticSwitch() ? TEXT("true") : TEXT("false"), 
 			ParameterMeta.bDynamicSwitchParameter ? TEXT("(dynamic)") : TEXT(""));
@@ -299,6 +303,9 @@ bool FMaterialCachedExpressionData::CheckDuplicateParameterValuesEqual(const int
 
 	case EMaterialParameterType::SparseVolumeTexture:
 		return SparseVolumeTextureValues[InExistingParamIdx] == DuplicateParameterMeta.Value.SparseVolumeTexture;
+
+	case EMaterialParameterType::ToonProfile:
+		return ToonProfileValues[InExistingParamIdx] == DuplicateParameterMeta.Value.ToonProfile;
 
 	case EMaterialParameterType::StaticSwitch:
 		return (StaticSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.Value.AsStaticSwitch()) && (DynamicSwitchValues[InExistingParamIdx] == DuplicateParameterMeta.bDynamicSwitchParameter);
@@ -377,6 +384,11 @@ void FMaterialCachedExpressionData::InsertParameterValue(const FMaterialParamete
 	case EMaterialParameterType::SparseVolumeTexture:
 		SparseVolumeTextureValues.Insert(ParameterMeta.Value.SparseVolumeTexture, Index);
 		OutReferencedTexture = ParameterMeta.Value.SparseVolumeTexture;
+		break;
+
+	case EMaterialParameterType::ToonProfile:
+		ToonProfileValues.Insert(ParameterMeta.Value.ToonProfile, Index);
+		OutReferencedTexture = ParameterMeta.Value.ToonProfile;
 		break;
 
 	case EMaterialParameterType::StaticSwitch:
@@ -1043,6 +1055,9 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 		break;
 	case EMaterialParameterType::SparseVolumeTexture:
 		OutResult.Value = SparseVolumeTextureValues[ParameterIndex].LoadSynchronous();
+		break;
+	case EMaterialParameterType::ToonProfile:
+		OutResult.Value = ToonProfileValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::Font:
 		OutResult.Value = FMaterialParameterValue(FontValues[ParameterIndex].LoadSynchronous(), FontPageValues[ParameterIndex]);

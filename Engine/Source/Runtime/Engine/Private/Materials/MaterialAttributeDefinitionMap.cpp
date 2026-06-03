@@ -41,7 +41,7 @@ FMaterialAttributeDefinition::FMaterialAttributeDefinition(
 	, BlendFunction(InBlendFunction)
 	, bIsHidden(bInIsHidden)
 {
-	checkf(ValueType & MCT_Float || ValueType == MCT_ShadingModel || ValueType == MCT_Substrate || ValueType == MCT_MaterialAttributes, TEXT("Unsupported material attribute type %" UINT64_FMT), ValueType);
+	checkf(ValueType & MCT_Float || ValueType == MCT_ShadingModel || ValueType == MCT_ToonProfileId || ValueType == MCT_Substrate || ValueType == MCT_MaterialAttributes, TEXT("Unsupported material attribute type %" UINT64_FMT), ValueType);
 }
 
 int32 FMaterialAttributeDefinition::CompileDefaultValue(FMaterialCompiler* Compiler) const

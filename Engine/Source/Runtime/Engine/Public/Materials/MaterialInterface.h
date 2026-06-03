@@ -346,6 +346,26 @@ public:
 	bool bLoadedCachedExpressionData = false;
 };
 
+USTRUCT()
+struct FDefaultToonProfileEntry
+{
+	GENERATED_USTRUCT_BODY()
+
+	FDefaultToonProfileEntry() : ToonProfile(nullptr), ParameterName()
+	{
+	}
+
+	FDefaultToonProfileEntry(ENoInit) {}
+
+	/** The toon profile used for this parameter name. */
+	UPROPERTY()
+	TObjectPtr<UToonProfile> ToonProfile;
+
+	/** The parameter name. Used for debugging and also to for quick matching of the entries. */
+	UPROPERTY()
+	FName ParameterName;
+};
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBaseMaterialIsSet, UMaterialInterface*);
 
 UCLASS(abstract, BlueprintType, MinimalAPI, HideCategories = (Thumbnail))
@@ -391,7 +411,7 @@ public:
 
 	/** Toon Profile. For internal usage, not editable/visible */
 	UPROPERTY()
-	TArray<TObjectPtr<class UToonProfile>> ToonProfiles;
+	TArray<FDefaultToonProfileEntry> ToonProfiles;
 
 	/** Neural network profile. For internal usage, not editable/visible */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PostProcessMaterial, meta = (DisplayName = "Neural Profile"))
@@ -960,6 +980,7 @@ public:
 	ENGINE_API void GetAllParameterCollectionParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 	ENGINE_API void GetAllRuntimeVirtualTextureParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 	ENGINE_API void GetAllSparseVolumeTextureParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
+	ENGINE_API void GetAllToonProfileParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 	ENGINE_API void GetAllFontParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 
 #if WITH_EDITORONLY_DATA
@@ -981,6 +1002,7 @@ public:
 	ENGINE_API bool GetParameterCollectionParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection*& OutValue) const;
 	ENGINE_API bool GetRuntimeVirtualTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture*& OutValue) const;
 	ENGINE_API bool GetSparseVolumeTextureParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture*& OutValue) const;
+	ENGINE_API bool GetToonProfileParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue) const;
 	ENGINE_API bool GetFontParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage) const;
 	
 #if WITH_EDITOR
@@ -1233,6 +1255,7 @@ public:
 	ENGINE_API virtual bool GetParameterCollectionParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UMaterialParameterCollection*& OutValue, bool bOveriddenOnly = false) const;
 	ENGINE_API bool GetRuntimeVirtualTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class URuntimeVirtualTexture*& OutValue, bool bOveriddenOnly = false) const;
 	ENGINE_API bool GetSparseVolumeTextureParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class USparseVolumeTexture*& OutValue, bool bOveriddenOnly = false) const;
+	ENGINE_API bool GetToonProfileParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue, bool bOveriddenOnly = false) const;
 #if WITH_EDITOR
 	ENGINE_API bool GetTextureParameterChannelNames(const FHashedMaterialParameterInfo& ParameterInfo, FParameterChannelNames& OutValue) const;
 #endif
@@ -1284,9 +1307,13 @@ public:
 	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const;
+
 	ENGINE_API virtual uint32 NumToonProfile_Internal() const;
-	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const;
+	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const; // This could be deprecated in favor of GetToonProfileEntry_Internal.
+	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const;
+	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
 	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const;
+
 	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const;
 	ENGINE_API virtual bool CastsRayTracedShadows() const;
 	ENGINE_API virtual bool IsTessellationEnabled() const;

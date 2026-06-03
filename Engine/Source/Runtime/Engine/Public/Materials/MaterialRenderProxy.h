@@ -238,12 +238,19 @@ public:
 	const USpecularProfile* GetSpecularProfileOverrideRT() const { return SpecularProfileOverrideRT; }
 
 	// Toon profiles
-	void AddToonProfileRT(const UToonProfile* Ptr) { ToonProfilesRT.Add(Ptr); }
+	void ClearToonProfileRT() { ToonProfilesRT.Empty(); ToonProfilesParameterNamesRT.Empty(); }
+	void AddToonProfileRT(const UToonProfile* Ptr, const FName& ParameterName) { ToonProfilesRT.Add(Ptr); ToonProfilesParameterNamesRT.Add(ParameterName); }
 	const UToonProfile* GetToonProfileRT(uint32 Index) const { check(Index<uint32(ToonProfilesRT.Num())); return ToonProfilesRT[Index]; }
+	const FName& GetToonProfileParameterNameRT(uint32 Index) const { check(Index<uint32(ToonProfilesParameterNamesRT.Num())); return ToonProfilesParameterNamesRT[Index]; }
 	const uint32 NumToonProfileRT() const { return ToonProfilesRT.Num(); }
+	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
+	void  AddToonProfileRT(const UToonProfile* Ptr) {  }
+
 	// Toon profiles override
-	void SetToonProfileOverrideRT(const UToonProfile* Ptr) { ToonProfileOverrideRT = Ptr; }
-	const UToonProfile* GetToonProfileOverrideRT() const { return ToonProfileOverrideRT; }
+	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
+	void SetToonProfileOverrideRT(const UToonProfile* Ptr) {  }
+	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
+	const UToonProfile* GetToonProfileOverrideRT() const { return nullptr; }
 
 	// Neural profiles
 	void SetNeuralProfileRT(const UNeuralProfile* Ptr) { NeuralProfileRT = Ptr; }
@@ -276,7 +283,7 @@ private:
 	const UNeuralProfile* NeuralProfileRT;
 	FString MaterialName;
 	TArray<const UToonProfile*> ToonProfilesRT;
-	const UToonProfile* ToonProfileOverrideRT = nullptr;
+	TArray<const FName> ToonProfilesParameterNamesRT;
 
 	/** Incremented each time UniformExpressionCache is modified */
 	mutable int32 UniformExpressionCacheSerialNumber = 0;

@@ -1381,6 +1381,17 @@ bool UMaterialInterface::GetSparseVolumeTextureParameterValue(const FHashedMater
 	return false;
 }
 
+bool UMaterialInterface::GetToonProfileParameterValue(const FHashedMaterialParameterInfo& ParameterInfo, UToonProfile*& OutValue, bool bOveriddenOnly) const
+{
+	FMaterialParameterMetadata Result;
+	if (GetParameterValue(EMaterialParameterType::ToonProfile, ParameterInfo, Result, MakeParameterValueFlags(bOveriddenOnly)))
+	{
+		OutValue = Result.Value.ToonProfile;
+		return true;
+	}
+	return false;
+}
+
 #if WITH_EDITOR
 bool UMaterialInterface::GetTextureParameterChannelNames(const FHashedMaterialParameterInfo& ParameterInfo, FParameterChannelNames& OutValue) const
 {
@@ -1500,6 +1511,17 @@ bool UMaterialInterface::GetSparseVolumeTextureParameterDefaultValue(const FHash
 	return false;
 }
 
+bool UMaterialInterface::GetToonProfileParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue) const
+{
+	FMaterialParameterMetadata Result;
+	if (GetParameterDefaultValue(EMaterialParameterType::ToonProfile, ParameterInfo, Result))
+	{
+		OutValue = Result.Value.ToonProfile;
+		return true;
+	}
+	return false;
+}
+
 bool UMaterialInterface::GetFontParameterDefaultValue(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage) const
 {
 	FMaterialParameterMetadata Result;
@@ -1593,6 +1615,11 @@ void UMaterialInterface::GetAllRuntimeVirtualTextureParameterInfo(TArray<FMateri
 void UMaterialInterface::GetAllSparseVolumeTextureParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
 {
 	GetAllParameterInfoOfType(EMaterialParameterType::SparseVolumeTexture, OutParameterInfo, OutParameterIds);
+}
+
+void UMaterialInterface::GetAllToonProfileParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
+{
+	GetAllParameterInfoOfType(EMaterialParameterType::ToonProfile, OutParameterInfo, OutParameterIds);
 }
 
 void UMaterialInterface::GetAllFontParameterInfo(TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const
@@ -1908,6 +1935,11 @@ UToonProfile* UMaterialInterface::GetToonProfile_Internal(uint32 Index) const
 	return nullptr;
 }
 
+const FDefaultToonProfileEntry* UMaterialInterface::GetToonProfileEntry_Internal(uint32 Index) const
+{
+	return nullptr;
+}
+
 UToonProfile* UMaterialInterface::GetToonProfileOverride_Internal() const
 {
 	return nullptr;
@@ -2182,43 +2214,38 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 			{
 				UToonProfile* Profile = nullptr;
 				FToonProfileStruct Settings;
+				FName ParameterName;
 				FGuid Guid;
 			};
 			TArray<FEntry> Entries;
 			for (int32 It = 0, Count = NumToonProfile_Internal(); It < Count; ++It)
 			{
 				FEntry& Entry = Entries.AddDefaulted_GetRef();
-				Entry.Profile = GetToonProfile_Internal(It);
-				if (Entry.Profile)
+				const FDefaultToonProfileEntry* ToonProfileEntry = GetToonProfileEntry_Internal(It); // This is where Material and MaterialInstance parameter override are abstracted.
+				if (ToonProfileEntry && ToonProfileEntry->ToonProfile)
 				{
-					Entry.Settings = Entry.Profile->Settings;
-					Entry.Guid = Entry.Profile->Guid;
+					Entry.Profile = ToonProfileEntry->ToonProfile;
+					Entry.Settings = ToonProfileEntry->ToonProfile->Settings;
+					Entry.Guid = ToonProfileEntry->ToonProfile->Guid;
+					Entry.ParameterName = ToonProfileEntry->ParameterName;
 				}
 			}
 
-			UToonProfile* ToonProfileOverride = GetToonProfileOverride_Internal();
-			if (Entries.Num() > 0 || ToonProfileOverride)
+			if (Entries.Num() > 0)
 			{
 				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyToon)(
-					[InProxy, Entries, ToonProfileOverride](FRHICommandListImmediate& RHICmdList)
+					[InProxy, Entries](FRHICommandListImmediate& RHICmdList)
 					{
+						InProxy->ClearToonProfileRT(); // Clear to not add duplicates when updating from the editor.
 						for (const FEntry& Entry : Entries)
 						{
 							if (Entry.Profile)
 							{
-								const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings);
+								const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings); 
 								check(AllocationId >= 0 && AllocationId < MAX_TOON_PROFILE_COUNT);
 							}
-							InProxy->AddToonProfileRT(Entry.Profile);
+							InProxy->AddToonProfileRT(Entry.Profile, Entry.ParameterName);
 						}
-
-						if (ToonProfileOverride)
-						{
-							ToonProfile::AddOrUpdateProfile(ToonProfileOverride, ToonProfileOverride->Guid, ToonProfileOverride->Settings);
-						}
-
-						// Set the Toon profile override using the default ToonProfile pointer.
-						InProxy->SetToonProfileOverrideRT(ToonProfileOverride);
 					});
 			}
 		}

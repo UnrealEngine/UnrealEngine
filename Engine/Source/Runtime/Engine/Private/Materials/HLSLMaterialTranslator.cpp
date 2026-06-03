@@ -3146,6 +3146,7 @@ const TCHAR* FHLSLMaterialTranslator::DescribeType(EMaterialValueType Type) cons
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	case MCT_TextureMaterialCache:  return TEXT("TextureMaterialCache");
 	case MCT_MaterialCacheABuffer:	return TEXT("MaterialCacheABufferUntyped");
+	case MCT_ToonProfileId:			return TEXT("ToonProfileId");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3187,6 +3188,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeString(EMaterialValueType Type) co
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	case MCT_TextureMaterialCache:	return TEXT("TextureMaterialCache");
 	case MCT_MaterialCacheABuffer:	return TEXT("MaterialCacheABufferUntyped");
+	case MCT_ToonProfileId:			return TEXT("MaterialFloat");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3228,6 +3230,7 @@ const TCHAR* FHLSLMaterialTranslator::HLSLTypeStringDeriv(EMaterialValueType Typ
 	case MCT_TextureMeshPaint:		return TEXT("TextureMeshPaint");
 	case MCT_TextureMaterialCache:	return TEXT("TextureMaterialCache");
 	case MCT_MaterialCacheABuffer:	return TEXT("MaterialCacheABufferUntyped");
+	case MCT_ToonProfileId:			return (DerivativeStatus == EDerivativeStatus::Valid) ? TEXT("FloatDeriv") : TEXT("MaterialFloat");
 	default:						return TEXT("unknown");
 	};
 }
@@ -3478,7 +3481,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInnerDeriv(const TCHAR* FormattedCode
 		new(*CurrentScopeChunks) FShaderCodeChunk(Hash, FormattedCodeFinite, FormattedCodeAnalytic, TEXT(""), Type, DerivativeStatus, true);
 	}
 	// Can only create temporaries for certain types
-	else if ((Type & (MCT_Float | MCT_LWCType | MCT_VTPageTableResult | MCT_UInt)) || Type == MCT_ShadingModel || Type == MCT_MaterialAttributes || Type == MCT_Substrate)
+	else if ((Type & (MCT_Float | MCT_LWCType | MCT_VTPageTableResult | MCT_UInt)) || Type == MCT_ShadingModel || Type == MCT_MaterialAttributes || Type == MCT_Substrate || Type == MCT_ToonProfileId)
 	{
 		// Check for existing
 		for (int32 i = 0; i < CurrentScopeChunks->Num(); ++i)
@@ -4896,6 +4899,11 @@ FString FHLSLMaterialTranslator::CastValue(const FString& Code, EMaterialValueTy
 	if (SourceType == DestType)
 	{
 		return Code;
+	}
+
+	if (SourceType == MCT_ToonProfileId)
+	{
+		SourceType = MCT_Float;
 	}
 	
 	const bool bAllowTruncate = EnumHasAnyFlags(Flags, EMaterialCastFlags::AllowTruncate);
@@ -12910,6 +12918,37 @@ int32 FHLSLMaterialTranslator::SubstrateHorizontalMixingParameterBlendingBSDFCov
 	return AddCodeChunk(MCT_Float, TEXT("HorizontalMixingParameterBlendingBSDFCoverageToNormalMix(%s, %s, %s)"), *GetParameterCode(BackgroundCodeChunk), *GetParameterCode(ForegroundCodeChunk), *GetParameterCode(HorizontalMixCodeChunk));
 }
 
+int32 FHLSLMaterialTranslator::ToonProfileParameter(FName ParameterName, UToonProfile* DefaultToonProfile)
+{
+	EMaterialParameterType MaterialParamType = EMaterialParameterType::ToonProfile;
+	UE::Shader::FValue DefaultValue(0.0f);
+
+	// Functions cannot override ToonProfileId so skipping GetParameterOverrideValueForCurrentFunction.
+
+	// Store a "default" entry in the uniform expression set
+	const uint32* PrevDefaultOffset = DefaultUniformValues.Find(DefaultValue);
+	uint32 DefaultOffset;
+	if (PrevDefaultOffset)
+	{
+		DefaultOffset = *PrevDefaultOffset;
+	}
+	else
+	{
+		DefaultOffset = MaterialCompilationOutput.UniformExpressionSet.AddDefaultParameterValue(DefaultValue);
+		DefaultUniformValues.Add(DefaultValue, DefaultOffset);
+	}
+
+	// Register the named parameter (ParameterName + association) and get its index
+	FMaterialParameterInfo ParameterInfo = GetParameterAssociationInfo();
+	ParameterInfo.Name = ParameterName;
+
+	FAddUniformExpressionScope Scope(this);
+	const int32 ParameterIndex = MaterialCompilationOutput.UniformExpressionSet.FindOrAddNumericParameter(MaterialParamType, ParameterInfo, DefaultOffset);
+
+	// Emit a "uniform expression" that the preshader VM will evaluate at draw time
+	return AddUniformExpression(Scope, new FMaterialUniformExpressionToonProfileId(ParameterInfo, ParameterIndex), MCT_ToonProfileId, TEXT(""));
+}
+
 int32 FHLSLMaterialTranslator::SubstrateCreateAndRegisterNullMaterial()
 {
 	int32 OutputCodeChunk = AddInlinedCodeChunk(MCT_Substrate, TEXT("GetInitialisedSubstrateData()"));
@@ -15746,7 +15785,7 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 
 		switch (PropertyType)
 		{
-			case MCT_Float1: case MCT_Float: HLSLType = TEXT("float"); break;
+			case MCT_Float1: case MCT_Float: case MCT_ToonProfileId: HLSLType = TEXT("float"); break;
 			case MCT_Float2: HLSLType = TEXT("float2"); break;
 			case MCT_Float3: HLSLType = TEXT("float3"); break;
 			case MCT_Float4: HLSLType = TEXT("float4"); break;

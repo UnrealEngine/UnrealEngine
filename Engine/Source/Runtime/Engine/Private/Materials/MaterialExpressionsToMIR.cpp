@@ -7950,10 +7950,9 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
 
 	FValueRef ToonProfileIdArg;
-	if (ToonProfile != nullptr)
+	if (ToonProfile.GetTracedInput().Expression)
 	{
- 		const FName ToonProfileParameterName = ToonProfile::CreateToonProfileParameterName(ToonProfile);
-		ToonProfileIdArg = Em.CastToFloat(Em.NamedPrimitiveUniform(ToonProfileParameterName, Em.ConstantFloat(0.0f)), 1);
+		ToonProfileIdArg = CompileWithDefaultFloat1(Em, ToonProfile, 0.0f);
 	}
 	else
 	{

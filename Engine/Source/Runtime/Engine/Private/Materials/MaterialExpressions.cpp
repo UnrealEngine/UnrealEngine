@@ -46,6 +46,7 @@
 #include "Engine/TextureRenderTargetVolume.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "AssetRegistry/AssetData.h"
+#include "Engine/ToonProfile.h"
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/ObjectReader.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -545,6 +546,8 @@ extern ENGINE_API void GetMaterialValueTypeDescriptions(const EMaterialValueType
 		OutDescriptions.Add(LOCTEXT("ShadingModel", "Shading Model"));
 	if (MaterialValueType & MCT_Substrate)
 		OutDescriptions.Add(LOCTEXT("Substrate", "Substrate Material"));
+	if (MaterialValueType & MCT_ToonProfileId)
+		OutDescriptions.Add(LOCTEXT("ToonProfileId", "Toon Profile Id"));
 	if (MaterialValueType & MCT_TextureCollection)
 		OutDescriptions.Add(LOCTEXT("TextureCollection", "Texture Collection"));
 	if (MaterialValueType & MCT_Unknown)
@@ -13849,6 +13852,17 @@ bool UMaterialFunctionInterface::OverrideNamedSparseVolumeTextureParameter(const
 	return false;
 }
 
+bool UMaterialFunctionInterface::OverrideNamedToonProfileParameter(const FHashedMaterialParameterInfo& ParameterInfo, class UToonProfile*& OutValue)
+{
+	FMaterialParameterMetadata Meta;
+	if (GetParameterOverrideValue(EMaterialParameterType::ToonProfile, ParameterInfo.GetName(), Meta))
+	{
+		OutValue = Meta.Value.ToonProfile;
+		return true;
+	}
+	return false;
+}
+
 bool UMaterialFunctionInterface::OverrideNamedFontParameter(const FHashedMaterialParameterInfo& ParameterInfo, class UFont*& OutFontValue, int32& OutFontPage)
 {
 	FMaterialParameterMetadata Meta;
@@ -14726,6 +14740,13 @@ bool UMaterialFunction::SetSparseVolumeTextureParameterValueEditorOnly(FName Par
 	return SetParameterValueEditorOnly(ParameterName, Meta);
 };
 
+bool UMaterialFunction::SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue)
+{
+	FMaterialParameterMetadata Meta;
+	Meta.Value = InValue;
+	return SetParameterValueEditorOnly(ParameterName, Meta);
+};
+
 bool UMaterialFunction::SetFontParameterValueEditorOnly(FName ParameterName, class UFont* InFontValue, int32 InFontPage)
 {
 	FMaterialParameterMetadata Meta;
@@ -14952,6 +14973,17 @@ void UMaterialFunctionInstance::UpdateParameterSet()
 						}
 					}
 				}
+				else if (const UMaterialExpressionSubstrateToonProfileParameter* ToonBSDFParameter = Cast<const UMaterialExpressionSubstrateToonProfileParameter>(FunctionExpression))
+				{
+					for (FToonProfileParameterValue& SubstrateToonBSDFParameterValue : ToonProfileParameterValues)
+					{
+						if (SubstrateToonBSDFParameterValue.ExpressionGUID == ToonBSDFParameter->ExpressionGUID)
+						{
+							SubstrateToonBSDFParameterValue.ParameterInfo.Name = ToonBSDFParameter->ParameterName;
+							break;
+						}
+					}
+				}
 				else if (const UMaterialExpressionFontSampleParameter* FontParameter = Cast<const UMaterialExpressionFontSampleParameter>(FunctionExpression))
 				{
 					for (FFontParameterValue& FontParameterValue : FontParameterValues)
@@ -15000,6 +15032,7 @@ void UMaterialFunctionInstance::OverrideMaterialInstanceParameterValues(UMateria
 	Instance->TextureCollectionParameterValues = TextureCollectionParameterValues;
 	Instance->RuntimeVirtualTextureParameterValues = RuntimeVirtualTextureParameterValues;
 	Instance->SparseVolumeTextureParameterValues = SparseVolumeTextureParameterValues;
+	Instance->ToonProfileParameterValues = ToonProfileParameterValues;
 	Instance->FontParameterValues = FontParameterValues;
 
 	// Static parameters
@@ -15118,6 +15151,14 @@ void UMaterialFunctionInstance::PostLoad()
 			Texture->ConditionalPostLoad();
 		}
 	}
+
+	for (const FToonProfileParameterValue& Param : ToonProfileParameterValues)
+	{
+		if (UToonProfile* ToonProfile = Param.ParameterValue)
+		{
+			ToonProfile->ConditionalPostLoad();
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -15221,6 +15262,7 @@ bool UMaterialFunctionInstance::GetParameterOverrideValue(EMaterialParameterType
 	case EMaterialParameterType::TextureCollection: bResult = GameThread_GetParameterValue(TextureCollectionParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::RuntimeVirtualTexture: bResult = GameThread_GetParameterValue(RuntimeVirtualTextureParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::SparseVolumeTexture: bResult = GameThread_GetParameterValue(SparseVolumeTextureParameterValues, ParameterInfo, OutResult); break;
+	case EMaterialParameterType::ToonProfile: bResult = GameThread_GetParameterValue(ToonProfileParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::Font: bResult = GameThread_GetParameterValue(FontParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::StaticSwitch: bResult = GameThread_GetParameterValue(StaticSwitchParameterValues, ParameterInfo, OutResult); break;
 	case EMaterialParameterType::ParameterCollection: bResult = GameThread_GetParameterValue(ParameterCollectionParameterValues, ParameterInfo, OutResult); break;

@@ -249,6 +249,7 @@ public:
 		RuntimeVirtualTextureParameterArray.Empty();
 		SparseVolumeTextureParameterArray.Empty();
 		ParameterCollectionParameterArray.Empty();
+		ToonProfileParameterArray.Empty();
 		UserSceneTextureOverrides.Empty();
 	}
 
@@ -324,6 +325,7 @@ private:
 	static bool IsValidParameterValue(const UMaterialParameterCollection* Value) { return Value != nullptr; }
 	static bool IsValidParameterValue(const URuntimeVirtualTexture* Value) { return Value != nullptr; }
 	static bool IsValidParameterValue(const USparseVolumeTexture* Value) { return Value != nullptr; }
+	static bool IsValidParameterValue(const UToonProfile* Value) { return Value != nullptr; }
 	static bool IsValidParameterValue(FName Value) { return true; }
 
 	virtual void StartCacheUniformExpressions() const override;
@@ -418,6 +420,8 @@ private:
 	THashedMaterialParameterMap<const USparseVolumeTexture*> SparseVolumeTextureParameterArray;
 	/** Parameter collection parameters for this material instance. */
 	THashedMaterialParameterMap<const UMaterialParameterCollection*> ParameterCollectionParameterArray;
+	/** Toon Profile parameters for this material instance. */
+	THashedMaterialParameterMap<const UToonProfile*> ToonProfileParameterArray;
 	/** Remap layer indices for parent */
 	TArray<int32> ParentLayerIndexRemap;
 	/** User Scene Texture overrides for this material instance. */
@@ -435,6 +439,7 @@ template <> FORCEINLINE THashedMaterialParameterMap<const UTextureCollection*>& 
 template <> FORCEINLINE THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceRenderProxy::GetValueArray() { return RuntimeVirtualTextureParameterArray; }
 template <> FORCEINLINE THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceRenderProxy::GetValueArray() { return SparseVolumeTextureParameterArray; }
 template <> FORCEINLINE THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceRenderProxy::GetValueArray() { return ParameterCollectionParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<const UToonProfile*>& FMaterialInstanceRenderProxy::GetValueArray() { return ToonProfileParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<bool>& FMaterialInstanceRenderProxy::GetValueArray() const { return StaticSwitchParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<float>& FMaterialInstanceRenderProxy::GetValueArray() const { return ScalarParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<FLinearColor>& FMaterialInstanceRenderProxy::GetValueArray() const { return VectorParameterArray; }
@@ -444,6 +449,7 @@ template <> FORCEINLINE const THashedMaterialParameterMap<const UTextureCollecti
 template <> FORCEINLINE const THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceRenderProxy::GetValueArray() const { return RuntimeVirtualTextureParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceRenderProxy::GetValueArray() const { return SparseVolumeTextureParameterArray; }
 template <> FORCEINLINE const THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceRenderProxy::GetValueArray() const { return ParameterCollectionParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<const UToonProfile*>& FMaterialInstanceRenderProxy::GetValueArray() const { return ToonProfileParameterArray; }
 
 struct FMaterialInstanceParameterSet
 {
@@ -456,6 +462,7 @@ struct FMaterialInstanceParameterSet
 	TArray<THashedMaterialParameterMap<const URuntimeVirtualTexture*>::TNamedParameter>			RuntimeVirtualTextureParameters;
 	TArray<THashedMaterialParameterMap<const USparseVolumeTexture*>::TNamedParameter>			SparseVolumeTextureParameters;
 	TArray<THashedMaterialParameterMap<const UMaterialParameterCollection*>::TNamedParameter>	ParameterCollectionParameters;
+	TArray<THashedMaterialParameterMap<const UToonProfile*>::TNamedParameter>					ToonProfileParameters;
 	TArray<FUserSceneTextureOverride>															UserSceneTextureOverrides;
 	FPostProcessBlendableOverrides																PostProcessBlendableOverrides;
 };

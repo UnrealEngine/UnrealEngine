@@ -1331,6 +1331,7 @@ protected:
 	virtual int32 SubstrateAddParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 ACodeChunk, int32 BCodeChunk) override;
 	virtual int32 SubstrateVerticalLayeringParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 TopCodeChunk) override;
 	virtual int32 SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 BackgroundCodeChunk, int32 ForegroundCodeChunk, int32 HorizontalMixCodeChunk) override;
+	virtual int32 ToonProfileParameter(FName ParameterName, UToonProfile* DefaultToonProfile) override;
 
 	/**
 	 * Adds code to return a random value shared by all geometry for any given instanced static mesh

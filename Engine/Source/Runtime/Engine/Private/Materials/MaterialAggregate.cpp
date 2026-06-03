@@ -171,6 +171,7 @@ static EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttri
 
 		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
 
+		case MCT_ToonProfileId: return EMaterialAggregateAttributeType::Float1;
 		case MCT_ShadingModel: return EMaterialAggregateAttributeType::UInt1;
 		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
 		case MCT_Substrate: return EMaterialAggregateAttributeType::SubstrateData;

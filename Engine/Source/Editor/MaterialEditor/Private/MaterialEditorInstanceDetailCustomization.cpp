@@ -330,16 +330,6 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 
 
 				TAttribute<bool> IsToonProfileParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideToonProfile; }));
-
-				IDetailPropertyRow& ToonProfilePropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("ToonProfile"));
-				ToonProfilePropertyRow
-				.EditCondition(IsToonProfileParamEnabled,
-								FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
-									MaterialEditorInstance->bOverrideToonProfile = (uint32)NewValue;
-									MaterialEditorInstance->PostEditChange();
-									FEditorSupportDelegates::RedrawAllViewports.Broadcast();
-				}))
-				.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowToonProfile)));
 			}
 			
 			// Append the base property overrides to the Material Property Override Group
@@ -758,12 +748,6 @@ EVisibility FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile() con
 EVisibility FMaterialInstanceParameterDetails::ShouldShowSpecularProfile() const
 {
 	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->NumSpecularProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetSpecularProfileOverride_Internal() != nullptr);
-	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-EVisibility FMaterialInstanceParameterDetails::ShouldShowToonProfile() const
-{
-	const bool bHasProfiles = Substrate::IsSubstrateEnabled() && (MaterialEditorInstance->SourceInstance->NumToonProfile_Internal() > 0 || MaterialEditorInstance->SourceInstance->GetToonProfileOverride_Internal() != nullptr);
 	return bHasProfiles ? EVisibility::Visible : EVisibility::Collapsed;
 }
 

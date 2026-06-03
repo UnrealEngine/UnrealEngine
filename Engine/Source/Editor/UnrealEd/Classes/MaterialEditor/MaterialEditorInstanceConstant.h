@@ -15,6 +15,7 @@
 #include "Engine/BlendableInterface.h"
 #include "Materials/MaterialInstanceBasePropertyOverrides.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialInterface.h"
 #include "MaterialEditorInstanceConstant.generated.h"
 
 class UDEditorParameterValue;
@@ -343,6 +344,12 @@ private:
 	/** Defines if ToonProfile from this instance is used or it uses the parent one. */
 	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
 	uint32 bOverrideToonProfile : 1;
+
+	UPROPERTY()
+	TArray<struct FToonProfileParameterValue> ToonProfileParameterValues;
+
+	UPROPERTY()
+	TArray<FDefaultToonProfileEntry> ToonProfiles;
 
 	UPROPERTY()
 	uint32 bOverrideBaseProperties_DEPRECATED : 1;

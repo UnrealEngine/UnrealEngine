@@ -1563,6 +1563,29 @@ bool UMaterialEditingLibrary::SetMaterialInstanceSparseVolumeTextureParameterVal
 }
 
 
+UToonProfile* UMaterialEditingLibrary::GetMaterialInstanceToonProfileParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association)
+{
+	UToonProfile* Result = nullptr;
+	if (Instance)
+	{
+		Instance->GetToonProfileParameterValue(FHashedMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Result);
+	}
+	return Result;
+}
+
+bool UMaterialEditingLibrary::SetMaterialInstanceToonProfileParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, UToonProfile* Value, EMaterialParameterAssociation Association)
+{
+	bool bResult = false;
+	if (Instance)
+	{
+		Instance->SetToonProfileParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
+		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
+	}
+	return bResult;
+}
+
+
 FLinearColor UMaterialEditingLibrary::GetMaterialInstanceVectorParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association)
 {
 	FLinearColor Result = FLinearColor::Black;
@@ -1685,6 +1708,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInst
 		case EMaterialParameterType::Font:					Instance->SetFontParameterValueEditorOnly(ParamInfo, Meta.Value.Font.Value, Meta.Value.Font.Page); break;
 		case EMaterialParameterType::RuntimeVirtualTexture: Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(ParamInfo, Meta.Value.RuntimeVirtualTexture); break;
 		case EMaterialParameterType::SparseVolumeTexture:	Instance->SetSparseVolumeTextureParameterValueEditorOnly(ParamInfo, Meta.Value.SparseVolumeTexture); break;
+		case EMaterialParameterType::ToonProfile:			Instance->SetToonProfileParameterValueEditorOnly(ParamInfo, Meta.Value.ToonProfile); break;
 		case EMaterialParameterType::StaticSwitch:			Instance->SetStaticSwitchParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticSwitch()); break;
 		case EMaterialParameterType::ParameterCollection:	Instance->SetParameterCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.ParameterCollection); break;
 		case EMaterialParameterType::StaticComponentMask:	Instance->SetStaticComponentMaskParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticComponentMask()); break;
@@ -1737,6 +1761,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInst
 		case EMaterialParameterType::Font:					bRemoved = RemoveParameterByInfo(Instance->FontParameterValues); break;
 		case EMaterialParameterType::RuntimeVirtualTexture: bRemoved = RemoveParameterByInfo(Instance->RuntimeVirtualTextureParameterValues); break;
 		case EMaterialParameterType::SparseVolumeTexture:	bRemoved = RemoveParameterByInfo(Instance->SparseVolumeTextureParameterValues); break;
+		case EMaterialParameterType::ToonProfile:			bRemoved = RemoveParameterByInfo(Instance->ToonProfileParameterValues); break;
 		case EMaterialParameterType::StaticSwitch:			bRemoved = RemoveStaticParameter(Instance->StaticParametersRuntime.StaticSwitchParameters); break;
 		case EMaterialParameterType::StaticComponentMask:	bRemoved = RemoveStaticParameter(Instance->GetEditorOnlyData()->StaticParameters.StaticComponentMaskParameters); break;
 		default:

@@ -13,6 +13,7 @@
 #include "MaterialEditor/DEditorTextureParameterValue.h"
 #include "MaterialEditor/DEditorTextureCollectionParameterValue.h"
 #include "MaterialEditor/DEditorParameterCollectionParameterValue.h"
+#include "MaterialEditor/DEditorToonProfileParameterValue.h"
 #include "MaterialEditor/DEditorVectorParameterValue.h"
 #include "Materials/MaterialParameters.h"
 #include "Math/Color.h"
@@ -85,6 +86,11 @@ UDEditorRuntimeVirtualTextureParameterValue::UDEditorRuntimeVirtualTextureParame
 }
 
 UDEditorSparseVolumeTextureParameterValue::UDEditorSparseVolumeTextureParameterValue(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+UDEditorToonProfileParameterValue::UDEditorToonProfileParameterValue(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }
@@ -202,6 +208,16 @@ static UDEditorParameterValue* CreateParameter_ParameterCollection(UObject* Owne
 	return Parameter;
 }
 
+static UDEditorParameterValue* CreateParameter_ToonProfile(UObject* Owner, const FMaterialParameterMetadata& Meta)
+{
+	UDEditorToonProfileParameterValue* Parameter = NewObject<UDEditorToonProfileParameterValue>(Owner);
+	if (Meta.Value.Type == EMaterialParameterType::ToonProfile)
+	{
+		Parameter->ParameterValue = Meta.Value.ToonProfile;
+	}
+	return Parameter;
+}
+
 static UDEditorParameterValue* CreateParameter_StaticComponentMask(UObject* Owner, const FMaterialParameterMetadata& Meta)
 {
 	UDEditorStaticComponentMaskParameterValue* Parameter = NewObject<UDEditorStaticComponentMaskParameterValue>(Owner);
@@ -233,6 +249,7 @@ UDEditorParameterValue* UDEditorParameterValue::Create(UObject* Owner,
 	case EMaterialParameterType::Font: Parameter = CreateParameter_Font(Owner, Meta); break;
 	case EMaterialParameterType::StaticSwitch: Parameter = CreateParameter_StaticSwitch(Owner, Meta); break;
 	case EMaterialParameterType::ParameterCollection: Parameter = CreateParameter_ParameterCollection(Owner, Meta); break;
+	case EMaterialParameterType::ToonProfile: Parameter = CreateParameter_ToonProfile(Owner, Meta); break;
 	case EMaterialParameterType::StaticComponentMask: Parameter = CreateParameter_StaticComponentMask(Owner, Meta); break;
 	default: break;
 	}

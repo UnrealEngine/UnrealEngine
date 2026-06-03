@@ -230,6 +230,7 @@ inline uint32 GetNumComponents(EMaterialValueType Type)
 	case MCT_LWCVector4: return 4;
 	case MCT_StaticBool: return 1;
 	case MCT_Bool: return 1;
+	case MCT_ToonProfileId: return 1;
 	default: return 0;
 	}
 }
@@ -246,7 +247,7 @@ inline bool IsLWCType(EMaterialValueType InType)
 
 inline bool IsFloatNumericType(EMaterialValueType InType)
 {
-	return IsMaterialValueType(InType, EMaterialValueType(MCT_Float | MCT_LWCType));
+	return IsMaterialValueType(InType, EMaterialValueType(MCT_Float | MCT_LWCType | MCT_ToonProfileId));
 }
 
 inline bool IsUIntNumericType(EMaterialValueType InType)
@@ -257,13 +258,15 @@ inline bool IsUIntNumericType(EMaterialValueType InType)
 inline bool IsNumericType(EMaterialValueType InType)
 {
 	// 'ShadingModel' is considered an 'int' 
-	return IsMaterialValueType(InType, EMaterialValueType(MCT_Float | MCT_LWCType | MCT_UInt | MCT_ShadingModel));
+	// 'MCT_ToonProfileId' is considered an 'float' 
+	return IsMaterialValueType(InType, EMaterialValueType(MCT_Float | MCT_LWCType | MCT_UInt | MCT_ShadingModel | MCT_ToonProfileId));
 }
 
 inline bool IsPrimitiveType(EMaterialValueType InType)
 {
 	// 'ShadingModel' is considered an 'int' 
-	return IsMaterialValueType(InType, EMaterialValueType(MCT_Float | MCT_LWCType | MCT_UInt | MCT_ShadingModel | MCT_Bool | MCT_StaticBool));
+	// 'MCT_ToonProfileId' is considered an 'float' 
+	return IsMaterialValueType(InType, EMaterialValueType(MCT_Float | MCT_LWCType | MCT_UInt | MCT_ShadingModel | MCT_ToonProfileId | MCT_Bool | MCT_StaticBool));
 }
 
 inline EMaterialValueType MakeNonLWCType(EMaterialValueType Type)

@@ -509,15 +509,15 @@ public:
 					}
 				}
 			}
-			else if (Type == EMaterialParameterType::Scalar && NumToonProfileRT() > 0)
+			else if (Type == EMaterialParameterType::ToonProfile)
 			{
-				for (uint32 It=0,Count=NumToonProfileRT();It<Count;++It)
+				for (uint32 It = 0, Count = NumToonProfileRT(); It < Count; ++It)
 				{
-					if (ParameterInfo.Name == ToonProfile::GetToonProfileParameterName(GetToonProfileRT(It)))
+					if (ParameterInfo.Name == GetToonProfileParameterNameRT(It)) // SUBSTRATE_TODO optimise using a hash/guid instead of string comparison
 					{
-						const UToonProfile* ToonProfile = GetToonProfileRT(It);
-						const UToonProfile* ToonProfileOverride = GetToonProfileOverrideRT();
-						OutValue = ToonProfile::GetToonProfileId(ToonProfileOverride ? ToonProfileOverride : ToonProfile);
+						// ToonProfile has no override from a base Material, so we directly get the profile for the current index when the parameter name matches.
+						const UToonProfile* ToonProfileIt = GetToonProfileRT(It);
+						OutValue = ToonProfile::GetToonProfileId(ToonProfileIt);
 						return true;
 					}
 				}
@@ -1694,6 +1694,13 @@ bool UMaterial::SetRuntimeVirtualTextureParameterValueEditorOnly(FName Parameter
 }
 
 bool UMaterial::SetSparseVolumeTextureParameterValueEditorOnly(FName ParameterName, class USparseVolumeTexture* InValue)
+{
+	FMaterialParameterMetadata Meta;
+	Meta.Value = InValue;
+	return SetParameterValueEditorOnly(ParameterName, Meta);
+}
+
+bool UMaterial::SetToonProfileParameterValueEditorOnly(FName ParameterName, class UToonProfile* InValue)
 {
 	FMaterialParameterMetadata Meta;
 	Meta.Value = InValue;
@@ -5958,7 +5965,9 @@ void UMaterial::RebuildShadingModelField()
 		ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
 		for (int32 It = 0, Count = SubstrateMaterialInfo.CountToonProfiles(); It<Count; ++It)
 		{
-			ToonProfiles[It] = SubstrateMaterialInfo.GetToonProfile(It);
+			const FSubstrateMaterialInfo::FDefaultToonProfileEntry* Entry = SubstrateMaterialInfo.GetToonProfile(It);
+			ToonProfiles[It].ToonProfile = Entry->ToonProfile;
+			ToonProfiles[It].ParameterName = Entry->ParameterName;
 		}
 	}
 	// If using shading model from material expression, go through the expressions and look for the ShadingModel expression to figure out what shading models need to be supported in this material.
@@ -7636,7 +7645,14 @@ UToonProfile* UMaterial::GetToonProfile_Internal(uint32 Index) const
 {
 	checkSlow(IsInGameThread());
 	check(Index<uint32(ToonProfiles.Num()));
-	return ToonProfiles[Index];
+	return ToonProfiles[Index].ToonProfile;
+}
+
+const FDefaultToonProfileEntry* UMaterial::GetToonProfileEntry_Internal(uint32 Index) const
+{
+	checkSlow(IsInGameThread());
+	check(Index < uint32(ToonProfiles.Num()));
+	return &ToonProfiles[Index];
 }
 
 UNeuralProfile* UMaterial::GetNeuralProfile_Internal() const

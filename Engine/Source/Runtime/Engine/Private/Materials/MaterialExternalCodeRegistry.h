@@ -61,6 +61,7 @@ enum class EMaterialValueTypeBridge : uint64
 	TextureExternal     = MCT_TextureExternal UMETA(Hidden),
 	TextureVirtual      = MCT_TextureVirtual UMETA(Hidden),
 	SparseVolumeTexture = MCT_SparseVolumeTexture UMETA(Hidden),
+	ToonProfileId       = MCT_ToonProfileId UMETA(Hidden),
 	VTPageTableResult   = MCT_VTPageTableResult UMETA(Hidden),
 	ShadingModel        = MCT_ShadingModel UMETA(Hidden),
 	Substrate           = MCT_Substrate UMETA(Hidden),

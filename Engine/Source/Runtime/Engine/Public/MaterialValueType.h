@@ -79,6 +79,9 @@ enum EMaterialValueType : uint64
 	/** An internal type */
 	MCT_Unexposed             = 1ull << 36,
 
+	/** Internal ToonProfileId as float. This is used to recognise parameters to bound when overriding a toon prpofile on a material instance.*/
+	MCT_ToonProfileId         = 1ull << 37,
+
 	/** Reserved range for licensee modifications, any bits in the (inclusive) range is free for modifications */
 	MCT_LicenseeReservedBegin     = 1ull << 48,
 	MCT_LicenseeReservedEnd       = 1ull << 63,

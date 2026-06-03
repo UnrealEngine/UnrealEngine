@@ -865,9 +865,14 @@ public:
 	USpecularProfile* GetSpecularProfile(int32 Index) const { return SpecularProfiles.IsValidIndex(Index) ? SpecularProfiles[Index] : nullptr; }
 
 	// Toon profiles
-	void AddToonProfile(UToonProfile* InProfile) { if (InProfile) ToonProfiles.Add(InProfile); }
+	struct FDefaultToonProfileEntry
+	{
+		TObjectPtr<UToonProfile> ToonProfile;
+		FName ParameterName;
+	};
+	void AddToonProfile(UToonProfile* InProfile, const FName& InParameterName) { if (InProfile) ToonProfiles.Add({InProfile, InParameterName}); }
 	int32 CountToonProfiles() const { return ToonProfiles.Num(); }
-	UToonProfile* GetToonProfile(int32 Index) const { return ToonProfiles.IsValidIndex(Index) ? ToonProfiles[Index] : nullptr; }
+	const FDefaultToonProfileEntry* GetToonProfile(int32 Index) const { return ToonProfiles.IsValidIndex(Index) ? &ToonProfiles[Index] : nullptr; }
 
 	// Shading model from expression
 	void SetShadingModelFromExpression(bool bIn) { bHasShadingModelFromExpression = bIn ? 1u : 0u; }
@@ -918,7 +923,7 @@ private:
 
 	TArray<TObjectPtr<USpecularProfile>> SpecularProfiles;
 
-	TArray<TObjectPtr<UToonProfile>> ToonProfiles;
+	TArray<FDefaultToonProfileEntry> ToonProfiles;
 	
 	/* Material expression GUIDs for all the traversed Substrate nodes */
 	bool bGatherMaterialExpressionGuids = false;

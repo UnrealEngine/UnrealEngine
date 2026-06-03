@@ -288,6 +288,11 @@ bool UpdateParameterSet(TArray<FSparseVolumeTextureParameterValue>& Parameters, 
 	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FSparseVolumeTextureParameterValue, ExpressionType>(EMaterialParameterType::SparseVolumeTexture, Parameters, ParentMaterial);
 }
 template <typename ParameterType, typename ExpressionType>
+bool UpdateParameterSet(TArray<FToonProfileParameterValue>& Parameters, UMaterial* ParentMaterial)
+{
+	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FToonProfileParameterValue, ExpressionType>(EMaterialParameterType::ToonProfile, Parameters, ParentMaterial);
+}
+template <typename ParameterType, typename ExpressionType>
 bool UpdateParameterSet(TArray<FStaticSwitchParameter>& Parameters, UMaterial* ParentMaterial)
 {
 	return MaterialInstance_Private::UpdateParameterSet_WithCachedData<FStaticSwitchParameter, ExpressionType>(EMaterialParameterType::StaticSwitch, Parameters, ParentMaterial);

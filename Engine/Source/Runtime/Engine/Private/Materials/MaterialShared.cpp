@@ -5824,6 +5824,7 @@ FMaterialParameterValue::FMaterialParameterValue(EMaterialParameterType InType, 
 		*this = FMaterialParameterValue(BoolValue[0], BoolValue[1], BoolValue[2], BoolValue[3]);
 		break;
 	}
+	case EMaterialParameterType::ToonProfile: *this = InValue.AsFloatScalar(); break; // The toon profile index as a float.
 	default: ensure(false); Type = EMaterialParameterType::None; break;
 	}
 }
@@ -5837,6 +5838,7 @@ UE::Shader::FValue FMaterialParameterValue::AsShaderValue() const
 	case EMaterialParameterType::DoubleVector: return UE::Shader::FValue(Double[0], Double[1], Double[2], Double[3]);
 	case EMaterialParameterType::StaticSwitch: return Bool[0];
 	case EMaterialParameterType::StaticComponentMask: return UE::Shader::FValue(Bool[0], Bool[1], Bool[2], Bool[3]);
+	case EMaterialParameterType::ToonProfile: return Float[0]; // The toon profile index as a float parameter.
 	case EMaterialParameterType::Texture:
 	case EMaterialParameterType::TextureCollection:
 	case EMaterialParameterType::ParameterCollection:
@@ -5880,6 +5882,7 @@ UE::Shader::FType GetShaderValueType(EMaterialParameterType Type)
 	case EMaterialParameterType::DoubleVector: return UE::Shader::EValueType::Double4;
 	case EMaterialParameterType::StaticSwitch: return UE::Shader::EValueType::Bool1;
 	case EMaterialParameterType::StaticComponentMask: return UE::Shader::EValueType::Bool4;
+	case EMaterialParameterType::ToonProfile: return UE::Shader::EValueType::Float1; // The shader type of a toon profile index is a float.
 	case EMaterialParameterType::Texture:
 	case EMaterialParameterType::TextureCollection:
 	case EMaterialParameterType::ParameterCollection:

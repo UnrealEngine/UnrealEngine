@@ -819,6 +819,9 @@ public:
 	virtual int32 SubstrateVerticalLayeringParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 TopCodeChunk) = 0;
 	virtual int32 SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 BackgroundCodeChunk, int32 ForegroundCodeChunk, int32 HorizontalMixCodeChunk) = 0;
 
+	// Register a uniform toon profile index overridable on material instances.
+	virtual int32 ToonProfileParameter(FName ParameterName, UToonProfile* DefaultToonProfile) = 0;
+
 	// Water
 	virtual int32 SceneDepthWithoutWater(int32 Offset, int32 ViewportUV, bool bUseOffset, float FallbackDepth) = 0;
 
@@ -1707,6 +1710,11 @@ public:
 	virtual int32 SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(int32 BackgroundCodeChunk, int32 ForegroundCodeChunk, int32 HorizontalMixCodeChunk) override
 	{
 		return Compiler->SubstrateHorizontalMixingParameterBlendingBSDFCoverageToNormalMixCodeChunk(BackgroundCodeChunk, ForegroundCodeChunk, HorizontalMixCodeChunk);
+	}
+
+	virtual int32 ToonProfileParameter(FName ParameterName, UToonProfile* DefaultToonProfile) override
+	{
+		return Compiler->ToonProfileParameter(ParameterName, DefaultToonProfile);
 	}
 
 	virtual FSubstrateRegisteredSharedLocalBasis SubstrateCompilationInfoRegisterSharedLocalBasis(int32 NormalCodeChunk) override

@@ -65,9 +65,6 @@ private:
 	/** Returns true if the Specular Profile options should be displayed */
 	EVisibility ShouldShowSpecularProfile() const;
 
-	/** Returns true if the Toon Profile options should be displayed */
-	EVisibility ShouldShowToonProfile() const;
-
 	//Functions supporting copy/paste of entire parameter groups.
 
 	/**

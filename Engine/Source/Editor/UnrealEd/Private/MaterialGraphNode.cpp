@@ -347,6 +347,12 @@ FLinearColor UMaterialGraphNode::GetNodeTitleColor() const
 		
 		return FLinearColor::Black;
 	}
+	else if (MaterialExpression->IsA<UMaterialExpressionSubstrateBSDF>() 
+		|| MaterialExpression->IsA<UMaterialExpressionSubstrateUtilityBase>())
+	{
+		// Substrate expressions tested before Parameters below, because we still want the substrate Toon BSDF node to retain its look even if its ToonProfile is a named parameter.
+		return FColor(181, 29, 230);
+	}
 	else if (UMaterial::IsParameter(MaterialExpression))
 	{
 		if (Material->HasDuplicateParameters(MaterialExpression))
@@ -368,11 +374,6 @@ FLinearColor UMaterialGraphNode::GetNodeTitleColor() const
 		{
 			return FColor( 0, 128, 128 );
 		}
-	}
-	else if (MaterialExpression->IsA<UMaterialExpressionSubstrateBSDF>() 
-		|| MaterialExpression->IsA<UMaterialExpressionSubstrateUtilityBase>())
-	{
-		return FColor(181, 29, 230);
 	}
 
 	// Assume that most material expressions act like pure functions and don't affect anything else

@@ -164,6 +164,12 @@ void UMaterialInstanceConstant::SetSparseVolumeTextureParameterValueEditorOnly(c
 	SetSparseVolumeTextureParameterValueInternal(ParameterInfo, Value);
 }
 
+void UMaterialInstanceConstant::SetToonProfileParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, UToonProfile* Value)
+{
+	check(GIsEditor || IsRunningCommandlet());
+	SetToonProfileParameterValueInternal(ParameterInfo, Value);
+}
+
 void UMaterialInstanceConstant::SetFontParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo,class UFont* FontValue,int32 FontPage)
 {
 	check(GIsEditor || IsRunningCommandlet());

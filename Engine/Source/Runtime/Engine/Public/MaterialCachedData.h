@@ -26,6 +26,7 @@ class ULandscapeGrassType;
 class UMaterialCacheVirtualTextureTag;
 class UMaterialFunctionInterface;
 class UMaterialInterface;
+class UToonProfile;
 struct FStaticParameterSet;
 class IMaterialEnumerationProvider;
 
@@ -360,6 +361,9 @@ public:
 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USparseVolumeTexture>> SparseVolumeTextureValues;
+
+	UPROPERTY()
+	TArray<TSoftObjectPtr<class UToonProfile>> ToonProfileValues;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;

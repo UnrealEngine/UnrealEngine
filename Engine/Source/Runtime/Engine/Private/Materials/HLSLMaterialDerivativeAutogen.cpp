@@ -124,6 +124,7 @@ EDerivativeType GetDerivType(EMaterialValueType ValueType, bool bAllowNonFloat)
 	case MCT_StaticBool:
 	case MCT_Float:
 	case MCT_Float1:
+	case MCT_ToonProfileId:
 	case MCT_UInt1:
 		return EDerivativeType::Float1;
 	case MCT_Float2:

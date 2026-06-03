@@ -2501,10 +2501,9 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
 
 	int32 ToonProfileIdCodeChunk = INDEX_NONE;
-	if (ToonProfile != nullptr)
+	if (ToonProfile.GetTracedInput().Expression)
 	{
-		const FName ToonProfileParameterName = ToonProfile::CreateToonProfileParameterName(ToonProfile);
-		ToonProfileIdCodeChunk = Compiler->ForceCast(Compiler->ScalarParameter(ToonProfileParameterName, 1.0f), MCT_Float1);
+		ToonProfileIdCodeChunk = ToonProfile.Compile(Compiler);
 	}
 	if (ToonProfileIdCodeChunk == INDEX_NONE)
 	{
@@ -2563,6 +2562,8 @@ EMaterialValueType UMaterialExpressionSubstrateToonBSDF::GetInputValueType(int32
 		return MCT_Float1; // Anisotropy
 	case 8:
 		return MCT_Float3; // Tangent
+	case 9:
+		return MCT_ToonProfileId; // Toon Profile Id
 	}
 
 	check(false);
@@ -2579,9 +2580,10 @@ void UMaterialExpressionSubstrateToonBSDF::GatherSubstrateMaterialInfo(FSubstrat
 	SubstrateMaterialInfo.AddShadingModel(SSM_Toon);
 	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
 
-	if (ToonProfile != nullptr)
+	FExpressionInput TracedToonProfile = ToonProfile.GetTracedInput();
+	if (TracedToonProfile.Expression)
 	{
-		SubstrateMaterialInfo.AddToonProfile(ToonProfile);
+		TracedToonProfile.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedToonProfile.OutputIndex);
 	}
 
 	if (Anisotropy.IsConnected())
@@ -2609,6 +2611,174 @@ FSubstrateOperator* UMaterialExpressionSubstrateToonBSDF::SubstrateGenerateMater
 #endif // WITH_EDITOR
 
 
+
+
+UMaterialExpressionSubstrateToonProfileParameter::UMaterialExpressionSubstrateToonProfileParameter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	struct FConstructorStatics
+	{
+		FText NAME_Substrate;
+		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) {}
+	};
+	static FConstructorStatics ConstructorStatics;
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
+#endif
+	ParameterName = TEXT("ToonProfileParameterName");
+	Group = TEXT("ToonProfiles");
+
+#if WITH_EDITORONLY_DATA
+	bIsParameterExpression = true;
+#endif
+}
+
+#if WITH_EDITOR
+int32 UMaterialExpressionSubstrateToonProfileParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	int32 ToonProfileIdCodeChunk = INDEX_NONE;
+	if (ParameterName != NAME_None)
+	{
+		ToonProfileIdCodeChunk = Compiler->ToonProfileParameter(ParameterName, ToonProfile);
+	}
+
+	if (ToonProfileIdCodeChunk == INDEX_NONE)
+	{
+		ToonProfileIdCodeChunk = Compiler->Constant(0.0f);
+	}
+
+	return ToonProfileIdCodeChunk;
+}
+
+void UMaterialExpressionSubstrateToonProfileParameter::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(FString::Printf(TEXT("Substrate Toon Profile Parameter - %s"), *ParameterName.ToString()));
+}
+
+EMaterialValueType UMaterialExpressionSubstrateToonProfileParameter::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_ToonProfileId;
+}
+
+void UMaterialExpressionSubstrateToonProfileParameter::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	if (ToonProfile != nullptr)
+	{
+		SubstrateMaterialInfo.AddToonProfile(ToonProfile, ParameterName);
+	}
+}
+
+FString UMaterialExpressionSubstrateToonProfileParameter::GetEditableName() const
+{
+	return ParameterName.ToString();
+}
+
+void UMaterialExpressionSubstrateToonProfileParameter::SetEditableName(const FString& NewName)
+{
+	ParameterName = *NewName;
+}
+
+extern void ValidateParameterNameInternal(class UMaterialExpression* ExpressionToValidate, class UMaterial* OwningMaterial, const bool bAllowDuplicateName);
+
+void UMaterialExpressionSubstrateToonProfileParameter::ValidateParameterName(const bool bAllowDuplicateName)
+{
+	const bool bAllowDuplicateNameOverride = false;
+	ValidateParameterNameInternal(this, Material, bAllowDuplicateNameOverride);
+}
+#endif // WITH_EDITOR
+
+
+
+UMaterialExpressionSubstrateSelectToonProfile::UMaterialExpressionSubstrateSelectToonProfile(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+	, Threshold(0.5f)
+{
+	struct FConstructorStatics
+	{
+		FText NAME_Substrate;
+		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) {}
+	};
+	static FConstructorStatics ConstructorStatics;
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
+#endif
+}
+
+#if WITH_EDITOR
+int32 UMaterialExpressionSubstrateSelectToonProfile::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!A.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing A input"));
+	}
+	if (!B.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing B input"));
+	}
+
+	int32 ACodeChunk = A.Compile(Compiler);
+	int32 BCodeChunk = B.Compile(Compiler);
+
+	// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
+	int32 SelectValueCodeChunk = CompileWithDefaultFloat1(Compiler, SelectValue, 0.0f);
+	SelectValueCodeChunk = Compiler->ValidCast(SelectValueCodeChunk, MCT_Float1);
+
+	int32 ZeroCodeChunk = Compiler->Constant(0.0f);
+	int32 OneCodeChunk = Compiler->Constant(1.0f);
+	int32 ThresholdCodeChunk = Compiler->Constant(Threshold);
+	int32 SelectedToonProfileValueCodeChunk = Compiler->If(SelectValueCodeChunk, ThresholdCodeChunk, BCodeChunk, ACodeChunk, ACodeChunk, ZeroCodeChunk);
+
+	return SelectedToonProfileValueCodeChunk;
+}
+
+void UMaterialExpressionSubstrateSelectToonProfile::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Substrate Select Toon Profile"));
+}
+
+EMaterialValueType UMaterialExpressionSubstrateSelectToonProfile::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_ToonProfileId;
+}
+
+EMaterialValueType UMaterialExpressionSubstrateSelectToonProfile::GetInputValueType(int32 InputIndex)
+{
+	if (InputIndex == 2)
+	{
+		return MCT_Float1;
+	}
+	return MCT_ToonProfileId;
+}
+
+bool UMaterialExpressionSubstrateSelectToonProfile::IsResultSubstrateMaterial(int32 OutputIndex)
+{
+	return false;
+}
+
+void UMaterialExpressionSubstrateSelectToonProfile::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	// No need to push / pop the substrate stack tree as this is not used to build the substrate tree.
+	// We only need to parse the graph to gather ToonProfile Parameters.
+
+	FExpressionInput TracedInputA = A.GetTracedInput();
+	FExpressionInput TracedInputB = B.GetTracedInput();
+	if (TracedInputA.Expression)
+	{
+		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
+	}
+	if (TracedInputB.Expression)
+	{
+		TracedInputB.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputB.OutputIndex);
+	}
+}
+
+FSubstrateOperator* UMaterialExpressionSubstrateSelectToonProfile::SubstrateGenerateMaterialTopologyTree(
+	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	SubstrateTranslatorData.Errorf(TEXT("UMaterialExpressionSubstrateSelectToonProfile::SubstrateGenerateMaterialTopologyTree should not be reachable.")); // This is because it never deals or change the Substrate tree.
+	return nullptr;
+}
+#endif // WITH_EDITOR
 
 
 
