@@ -2870,6 +2870,7 @@ void USkinnedMeshComponent::SetSkinnedAsset(class USkinnedAsset* InSkinnedAsset)
 	SkinnedAsset = InSkinnedAsset;
 	SkeletalMesh = Cast<USkeletalMesh>(InSkinnedAsset);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	NotifyIfSkinnedAssetChanged();
 }
 
 USkinnedAsset* USkinnedMeshComponent::GetSkinnedAsset() const
