@@ -8,7 +8,6 @@ using System.IO;
 using System.Threading;
 using System.Diagnostics;
 using System.Reflection;
-// NOTE: This file is shared with AutomationToolLauncher. It can NOT have any references to non-system libraries
 
 namespace AutomationTool
 {
