@@ -84,6 +84,8 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 	// --- Precondition: force ACES 2.0 on, else GetTransformResources returns black tables (ACES 1.3 fallback). ---
 	IConsoleVariable* AcesVersionCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Aces.Version"));
 	UTEST_TRUE(TEXT("r.HDR.Aces.Version CVar exists"), AcesVersionCVar != nullptr);
+	// UTEST_TRUE already returns on null, but the static analyzer can't see through the macro; hint it (C6011).
+	CA_ASSUME(AcesVersionCVar != nullptr);
 
 	const int32 SavedAcesVersion = AcesVersionCVar->GetInt();
 	AcesVersionCVar->Set(2, ECVF_SetByCode);
