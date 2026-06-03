@@ -550,6 +550,7 @@ FRecastNavMeshTileGenerationDebug::FRecastNavMeshTileGenerationDebug()
 	bDynamicAreas = false;
 	HeightFieldRenderMode = EHeightFieldRenderMode::Solid;
 	bHeightfieldFromRasterization = false;
+	bHeightfieldFromModifierAreas = false;
 	bHeightfieldPostInclusionBoundsFiltering = false;
 	bHeightfieldPostHeightFiltering = false;
 	bHeightfieldBounds = false;
