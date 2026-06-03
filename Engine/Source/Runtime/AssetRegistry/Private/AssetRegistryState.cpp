@@ -3171,6 +3171,9 @@ FDependsNode* FAssetRegistryState::ResolveRedirector(FDependsNode* InDependency,
 
 		if (EncounteredDependencies.Contains(CurrentDependency->GetPackageName()))
 		{
+			// Cyclic or dead-end redirector chain; resolve to the last node reached instead of returning null.
+			UE_LOGF(LogAssetRegistry, Warning, "FAssetRegistryState::ResolveRedirector: redirector '%ls' does not resolve to an asset present in this registry (target deleted, or excluded from this cook).", *CurrentDependency->GetPackageName().ToString());
+			Result = CurrentDependency;
 			break;
 		}
 
