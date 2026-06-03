@@ -53,7 +53,7 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 		SetCameraSpeedSettings(MutableOptions->ConstructionCameraSpeedSettings);
 	}
 
-	WidgetMode = UE::Widget::WM_None;
+	WidgetMode = UE::Widget::WM_Translate;
 	if (ModeTools)
 	{
 		ModeTools->SetWidgetMode(WidgetMode);
@@ -149,8 +149,7 @@ FDataflowConstructionViewportClient::~FDataflowConstructionViewportClient()
 
 UE::Widget::EWidgetMode FDataflowConstructionViewportClient::GetWidgetMode() const
 {
-	// No transform gizmo yet available in the viewport
-	return UE::Widget::WM_None;
+	return ModeTools ? ModeTools->GetWidgetMode() : UE::Widget::WM_None;
 }
 
 bool FDataflowConstructionViewportClient::CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const
