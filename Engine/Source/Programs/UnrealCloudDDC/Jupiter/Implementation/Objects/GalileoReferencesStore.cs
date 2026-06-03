@@ -73,6 +73,9 @@ namespace Jupiter.Implementation
 		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 		{
 			// forward all writes to datastore but keep everything in scylla as well so that we can read from there
+			// write to scylla first so that any conflicting writes reported by scylla takes president, reduces noise when data store detects conflicts
+			await _scyllaReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
+
 			try
 			{
 				await _datastoreReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
@@ -81,8 +84,6 @@ namespace Jupiter.Implementation
 			{
 				_logger.LogError(e, "Unhandled exception from datastore reference store, this will be ignored.");
 			}
-
-			await _scyllaReferenceStore.PutAsync(ns, bucket, key, blobHash, blob, isFinalized, allowOverwrite, cancellationToken);
 		}
 
 		public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
