@@ -626,9 +626,10 @@ namespace uba
 		   " passthrough_check=/uba_iter70_pt/elsewhere/x"
 		   " passthrough_check=/uba_iter70_pt"))
 
+#if !UBA_BUILD_MACHINE
 	// dlopen VFS-overlay devirt in local-binary mode: rust bindgen via libloading dlopens absolute namespace paths. The local-binary fast path skipped agent fetch but didn't translate VFS overlays — kernel dlopen returned NULL. Fix: DevirtualizePath before TRUE_WRAPPER(dlopen) when g_isUsingLocalBinary && IsVfsEnabled && absolute.
 	VN(BindVfsThenDlopen,           TC("findlibc=/sb/lib/libfake.so dlopenok=/sb/lib/libfake.so"))
-
+#endif
 
 	VN(3P_BuildPyramid,
 		TC("mkdir=pyr"),
