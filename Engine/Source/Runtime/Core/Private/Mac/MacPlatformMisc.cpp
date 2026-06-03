@@ -2438,7 +2438,8 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 		bSendUsageData = false;
 	}
 
-	const bool bUnattended = GMacAppInfo.bIsUnattended || IsRunningDedicatedServer();
+	// A non-interactive ensure is unattended: gate it on the Bug Reports opt-out, matching Windows/Unix.
+	const bool bUnattended = GMacAppInfo.bIsUnattended || (!IsCrash && !IsInteractiveEnsureMode()) || IsRunningDedicatedServer();
 	if (bUnattended && !bSendUnattendedBugReports)
 	{
 		bCanRunCrashReportClient = false;
