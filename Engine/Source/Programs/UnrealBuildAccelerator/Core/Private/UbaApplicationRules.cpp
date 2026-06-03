@@ -788,6 +788,14 @@ namespace uba
 		}
 	};
 
+	class ApplicationRulesDumpbin : public ApplicationRules
+	{
+		virtual bool CanDependOnCompressedFiles() override
+		{
+			return true;
+		}
+	};
+
 	template<typename T, size_t size>
 	constexpr u32 ApplicationHash(T (&buffer)[size])
 	{
@@ -848,6 +856,7 @@ namespace uba
 			{ ApplicationHash(TC("pgocvt.exe")),				new ApplicationRulesLinkExe() },
 			{ ApplicationHash(TC("pgomgr.exe")),				new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("icx.exe")),					new ApplicationRulesIcxExe() },
+			{ ApplicationHash(TC("dumpbin.exe")),				new ApplicationRulesDumpbin() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },

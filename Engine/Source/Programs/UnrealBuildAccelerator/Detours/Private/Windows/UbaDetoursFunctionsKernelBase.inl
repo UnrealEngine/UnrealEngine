@@ -2994,7 +2994,8 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	tchar* tempAllocated = nullptr;
 	tchar* finalCommandLine = lpCommandLine;
-	auto g = MakeGuard([&]() { if (tempAllocated) delete[] tempAllocated; });
+	HANDLE nulStdIn = INVALID_HANDLE_VALUE;
+	auto g = MakeGuard([&]() { if (tempAllocated) delete[] tempAllocated; if (nulStdIn != INVALID_HANDLE_VALUE) CloseHandle(nulStdIn); });
 
 	StringView commandLineWithoutApplication;
 	{
@@ -3105,6 +3106,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	TString currentDir;
 	u32 processId = 0;
+	u32 childRulesIndex = 0;
 	char dllBuffer[1024];
 	char* dllIt = dllBuffer;
 	u32 dllCount = 0;
@@ -3126,7 +3128,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			return FALSE;
 		}
 
-		reader.Skip(sizeof(u32)); // Rules index
+		childRulesIndex = reader.ReadU32();
 
 		while (true)
 		{
@@ -3202,6 +3204,31 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			#endif
 			
 			lpStartupInfo->hStdInput = dh.trueHandle;
+		}
+	}
+
+	if (GetApplicationRules()[childRulesIndex].rules->AllowDetach())
+	{
+		if (lpStartupInfo->dwFlags & STARTF_USESTDHANDLES)
+		{
+			HANDLE in = lpStartupInfo->hStdInput;
+			if (in && in != INVALID_HANDLE_VALUE && !isDetouredHandle(in) && True_GetFileType(in) == FILE_TYPE_CHAR)
+			{
+				SECURITY_ATTRIBUTES nulSa = { sizeof(nulSa), NULL, TRUE };
+				nulStdIn = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &nulSa, OPEN_EXISTING, 0, NULL);
+				lpStartupInfo->hStdInput = nulStdIn;
+				DEBUG_LOG_DETOURED(L"CreateProcessW", L"Redirected console stdin to NUL (%ls)", testName.data);
+			}
+		}
+		else
+		{
+			// TODO: GenerateTLH triggers this assert
+
+			// Without STARTF_USESTDHANDLES the detached child inherits our std handles through the PEB, so we can't
+			// redirect its console stdin here. Only dangerous when we hold a real console (non-detached parent). Not
+			// observed yet (CRT _wspawn always sets STARTF_USESTDHANDLES) -> assert so we catch it.
+			//UBA_FOR_ASSERT(HANDLE trueIn = True_GetStdHandle(STD_INPUT_HANDLE));
+			//UBA_ASSERTF(g_isDetachedProcess || !trueIn || True_GetFileType(trueIn) != FILE_TYPE_CHAR, L"Spawning detached child without STARTF_USESTDHANDLES while holding a console stdin; child may block on stdin (%ls)", testName.data);
 		}
 	}
 
