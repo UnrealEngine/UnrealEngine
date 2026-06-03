@@ -84,6 +84,7 @@ FEOSAuthLoginOptionsCommon& FEOSAuthLoginOptionsCommon::operator=(FEOSAuthLoginO
 	Credentials = &CredentialsData;
 	ApiVersion = Other.ApiVersion;
 	ScopeFlags = Other.ScopeFlags;
+	LoginFlags = Other.LoginFlags;
 
 	Other.Credentials = nullptr;
 	return *this;
