@@ -17,7 +17,9 @@
 #include "UObject/UnrealTypePrivate.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
-
+#include "Dataflow/DataflowSelection.h"
+#include "Engine/Texture2D.h"
+#include "ImageCore.h"
 
 #define UE_API DATAFLOWENGINE_API
 
@@ -92,6 +94,23 @@ namespace UE::Dataflow
 	namespace Color
 	{
 		UE_API FLinearColor GetRandomColor(const int32 RandomSeed, int32 Idx);
+		UE_API FLinearColor MakePseudoRandomColor(int32 NumColorRotations, uint8 S = 180, uint8 V = 140);
+		UE_API FVector MakePseudoRandomColorHSL(const int32 NumColorRotations, const double HueRandomMin, const double HueRandomMax,
+			const double SaturationRandomMin, const double SaturationRandomMax, const double LightnessRandomMin, const double LightnessRandomMax);
+		UE_API FVector MakeRandomColorHSL(const FRandomStream& RandomStream, const double HueRandomMin, const double HueRandomMax,
+			const double SaturationRandomMin, const double SaturationRandomMax, const double LightnessRandomMin, const double LightnessRandomMax);
+		UE_API FLinearColor ConvertHSLToRGB(const double H, double S, double L);
+		UE_API FVector ConvertRGBToHSL(const double R, double G, double B);
+		UE_API bool CheckIfColorUnique(const TArray<FLinearColor>& Colors, const FLinearColor Color, const double Tolerance);
+		UE_API void FilterColorArrayByTolerance(const TArray<FLinearColor>& InColors, TArray<FLinearColor>& OutColors, const double Tolerance);
+		UE_API FLinearColor GetMeanColor(const TArray<FLinearColor>& Colors);
+		UE_API FLinearColor GetMedianColor(TArray<FLinearColor>& Colors);
+		UE_API double ComputeLuminance(const FLinearColor Color, const uint8 Method = 0);
+	}
+
+	namespace Image
+	{
+		UE_API bool GetImageFromTexture2D(UTexture2D& InTexture, FImage& OutImage);
 	}
 
 	namespace Type
@@ -106,6 +125,7 @@ namespace UE::Dataflow
 		UE_API UStaticMesh* GetDataflowBox();
 		UE_API UStaticMesh* GetDataflowSphere();
 		UE_API UStaticMesh* GetDataflowPlane();
+		UE_API UStaticMesh* GetDataflowMaterialPreview();
 	}
 
 	namespace RenderMaterial
@@ -151,11 +171,14 @@ namespace UE::Dataflow
 			return InDefaultValue;
 		}
 
+		UE_API int32 GetNumMeshVertices(const UE::Geometry::FDynamicMesh3* InMeshPtr);
+		UE_API int32 GetNumMeshFaces(const UE::Geometry::FDynamicMesh3* InMeshPtr);
 		UE_API bool GetMeshVertices(const UE::Geometry::FDynamicMesh3* InMeshPtr, TArray<FVector3f>& OutVertices);
-
 		UE_API bool GetMeshVertexNormals(const UE::Geometry::FDynamicMesh3* InMeshPtr, TArray<FVector3f>& OutVertexNormals);
-
 		UE_API bool GetMeshUVs(const UE::Geometry::FDynamicMesh3* InDynMeshPtr, TArray<FVector2f>& OutUVs, const int32 InUVLayer);
+		UE_API void AddFloatAttributeAsColorToMesh(UE::Geometry::FDynamicMesh3& InOutMesh, const TArray<float>& AttributeArr);
+		UE_API void AddVertexColorToMesh(UE::Geometry::FDynamicMesh3& InOutMesh, const TArray<FLinearColor> ColorArr);
+		UE_API void SetVertexColorOnMesh(UE::Geometry::FDynamicMesh3& InOutMesh, const FDataflowVertexSelection& VertexSelection, const FLinearColor Color);
 	}
 }
 

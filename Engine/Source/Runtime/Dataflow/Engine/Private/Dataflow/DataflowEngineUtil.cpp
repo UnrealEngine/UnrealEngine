@@ -10,6 +10,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "ImageCore.h"
 
 namespace UE::Dataflow
 {
@@ -63,6 +64,390 @@ namespace UE::Dataflow
 			const uint8 B = static_cast<uint8>(RandomStream.FRandRange(128, 255));
 
 			return FLinearColor(FColor(R, G, B, 255));
+		}
+
+		FLinearColor MakePseudoRandomColor(int32 NumColorRotations, uint8 S, uint8 V)
+		{
+			constexpr uint8 Spread = 157;  // Prime number that gives a good spread of colors without getting too similar as a rand might do.
+			uint8 Seed = Spread;
+			
+			for (int32 Rotation = 0; Rotation < NumColorRotations; ++Rotation)
+			{
+				Seed += Spread;
+			}
+			return FLinearColor::MakeFromHSV8(Seed, S, V);
+		}
+
+		FVector MakeRandomColorHSL(const FRandomStream& RandomStream, const double HueRandomMin, const double HueRandomMax,
+			const double SaturationRandomMin, const double SaturationRandomMax, const double LightnessRandomMin, const double LightnessRandomMax)
+		{
+			constexpr double RangeMin = UE_KINDA_SMALL_NUMBER;
+
+			if (HueRandomMin <= HueRandomMax &&
+				SaturationRandomMin <= SaturationRandomMax &&
+				LightnessRandomMin <= LightnessRandomMax)
+			{
+				double Hue = HueRandomMin;
+				double HueRange = HueRandomMax - HueRandomMin;
+				if (HueRange > RangeMin)
+				{
+					Hue = RandomStream.FRandRange(HueRandomMin, HueRandomMax);
+					Hue = FMath::Clamp(Hue, HueRandomMin, HueRandomMax);
+				}
+
+				// ----------------------------------------------------------------------------------------------------------------
+
+				double Saturation = SaturationRandomMin;
+				double SaturationRange = SaturationRandomMax - SaturationRandomMin;
+				if (SaturationRange > RangeMin)
+				{
+					Saturation = RandomStream.FRandRange(SaturationRandomMin, SaturationRandomMax);
+					Saturation = FMath::Clamp(Saturation, SaturationRandomMin, SaturationRandomMax);
+				}
+
+				// ----------------------------------------------------------------------------------------------------------------
+
+				double Lightness = LightnessRandomMin;
+				double LightnessRange = LightnessRandomMax - LightnessRandomMin;
+				if (LightnessRange > RangeMin)
+				{
+					Lightness = RandomStream.FRandRange(LightnessRandomMin, LightnessRandomMax);
+					Lightness = FMath::Clamp(Lightness, LightnessRandomMin, LightnessRandomMax);
+				}
+
+				return FVector(Hue, Saturation, Lightness);
+			}
+
+			return FVector::ZeroVector;
+		}
+
+		FVector MakePseudoRandomColorHSL(const int32 NumColorRotations, const double HueRandomMin, const double HueRandomMax,
+			const double SaturationRandomMin, const double SaturationRandomMax, const double LightnessRandomMin, const double LightnessRandomMax)
+		{
+			constexpr double RangeMin = UE_KINDA_SMALL_NUMBER;
+			uint8 Spread, Seed;
+
+			if (HueRandomMin <= HueRandomMax &&
+				SaturationRandomMin <= SaturationRandomMax &&
+				LightnessRandomMin <= LightnessRandomMax)
+			{
+				double Hue = HueRandomMin;
+				double HueRange = HueRandomMax - HueRandomMin;
+				if (HueRange > RangeMin)
+				{
+					Spread = 211;
+					Seed = Spread;
+					for (int32 Rotation = 0; Rotation < NumColorRotations; ++Rotation)
+					{
+						Seed += Spread;
+					}
+					
+					Hue = FMath::Clamp(HueRandomMin + FMath::Fmod(Seed, HueRange + 1.0), HueRandomMin, HueRandomMax);
+				}
+
+				// ----------------------------------------------------------------------------------------------------------------
+
+				double Saturation = SaturationRandomMin;
+				double SaturationRange = SaturationRandomMax - SaturationRandomMin;
+				if (SaturationRange > RangeMin)
+				{
+					Spread = 149;
+					Seed = Spread;
+					for (int32 Rotation = 0; Rotation < NumColorRotations + 307; ++Rotation)
+					{
+						Seed += Spread;
+					}
+
+					Saturation = FMath::Clamp(SaturationRandomMin + FMath::Fmod(Seed, SaturationRange + 1.0), SaturationRandomMin, SaturationRandomMax);
+				}
+
+				// ----------------------------------------------------------------------------------------------------------------
+
+				double Lightness = LightnessRandomMin;
+				double LightnessRange = LightnessRandomMax - LightnessRandomMin;
+				if (LightnessRange > RangeMin)
+				{
+					Spread = 89;
+					Seed = Spread;
+					for (int32 Rotation = 0; Rotation < NumColorRotations + 181; ++Rotation)
+					{
+						Seed += Spread;
+					}
+
+					Lightness = FMath::Clamp(LightnessRandomMin + FMath::Fmod(Seed, LightnessRange + 1.0), LightnessRandomMin, LightnessRandomMax);
+				}
+
+				return FVector(Hue, Saturation, Lightness);
+			}
+
+			return FVector::ZeroVector;
+		}
+
+		auto ConvertHSLToRGBProc = [](const double H, double S, double L) -> FVector
+			{
+				FVector OutRGB(FVector::ZeroVector);
+
+				if (H >= 0.0 && H <= 360.0 &&
+					S >= 0.0 && S <= 100 &&
+					L >= 0.0 && L <= 100)
+				{
+					S /= 100.0;
+					L /= 100.0;
+
+					double Chroma = (1.0 - FMath::Abs(2.0 * L - 1.0)) * S;
+					double HMod = H / 60.0;
+					double X = Chroma * (1.0 - FMath::Abs(FMath::Fmod(HMod, 2.0) - 1.0));
+					double M = L - 0.5 * Chroma;
+
+					if (HMod >= 0.0 && HMod < 1.0)
+					{
+						OutRGB = FVector(Chroma, X, 0.0);
+					}
+					else if (HMod >= 1.0 && HMod < 2.0)
+					{
+						OutRGB = FVector(X, Chroma, 0.0);
+					}
+					else if (HMod >= 2.0 && HMod < 3.0)
+					{
+						OutRGB = FVector(0.0, Chroma, X);
+					}
+					else if (HMod >= 3.0 && HMod < 4.0)
+					{
+						OutRGB = FVector(0.0, X, Chroma);
+					}
+					else if (HMod >= 4.0 && HMod < 5.0)
+					{
+						OutRGB = FVector(X, 0.0, Chroma);
+					}
+					else
+					{
+						OutRGB = FVector(Chroma, 0.0, X);
+					}
+
+					return OutRGB + M;
+				}
+
+				return OutRGB;
+			};
+
+		FLinearColor ConvertHSLToRGB(const double H, double S, double L)
+		{
+			FVector RGB = ConvertHSLToRGBProc(H, S, L);
+			return FLinearColor(float(RGB.X), float(RGB.Y), float(RGB.Z), 1.f);
+		}
+
+		auto ConvertRGBToHSLProc = [](const double R, double G, double B) -> FVector
+			{
+				FVector OutHSL(FVector::ZeroVector);
+
+				if (R >= 0.0 && R <= 1.0 &&
+					G >= 0.0 && G <= 1.0 &&
+					B >= 0.0 && B <= 1.0)
+				{
+					double H = 0.0, S = 0.0; // Chroma == 0.0
+
+					double Max = FMath::Max3(R, G, B);
+					double Min = FMath::Min3(R, G, B);
+					double Chroma = Max - Min;
+
+					// Compute L
+					double L = 0.5 * (Min + Max);
+
+					if (Chroma > SMALL_NUMBER) // Chroma != 0.0
+					{
+						// Compute S						
+						if (FMath::Abs(L) < SMALL_NUMBER || FMath::Abs(L - 1.0) < SMALL_NUMBER) // L == 0 or L == 1 -> S = 0
+						{
+							S = 0.0;
+						}
+						else if (L > 0.0 && L <= 0.5)
+						{
+							S = Chroma / (Min + Max);
+						}
+						else if (L > 0.5)
+						{
+							S = Chroma / (2.0 - (Min + Max));
+						}
+
+						// Compute H
+						if ((Max - R) < SMALL_NUMBER) // Max == R
+						{
+							H = (G - B) / Chroma;
+							if (G < B)
+							{
+								H += 6.0;
+							}
+						}						
+						else if ((Max - G) < SMALL_NUMBER) // Max == G
+						{
+							H = 2.0 + (B - R) / Chroma;
+						}
+						else if ((Max - B) < SMALL_NUMBER) // Max == B
+						{
+							H = 4.0 + (R - G) / Chroma;
+						}
+
+						H *= 60.0;
+
+						if (H < 0.0)
+						{
+							H += 360.0;
+						}
+
+						S *= 100.0;
+						L *= 100.0;
+
+						H = FMath::Clamp(H, 0.0, 360.0);
+						S = FMath::Clamp(S, 0.0, 100.0);
+						L = FMath::Clamp(L, 0.0, 100.0);
+					}
+
+					OutHSL = FVector(H, S, L);
+				}
+
+				return OutHSL;
+			};
+
+		FVector ConvertRGBToHSL(const double R, double G, double B)
+		{
+			FVector HSL = ConvertRGBToHSLProc(R, G, B);
+			return FVector(float(HSL.X), float(HSL.Y), float(HSL.Z));
+		}
+
+		bool CheckIfColorUnique(const TArray<FLinearColor>& InColors, const FLinearColor Color, const double Tolerance)
+		{
+			if (InColors.Num() > 0)
+			{
+				for (int Idx = 0; Idx < InColors.Num(); ++Idx)
+				{
+					if (FLinearColor::Dist(InColors[Idx], Color) < Tolerance)
+					{
+						return false;
+					}
+				}
+			}
+
+			return true;
+		}
+
+		void FilterColorArrayByTolerance(const TArray<FLinearColor>& InColors, TArray<FLinearColor>& OutColors, const double Tolerance)
+		{
+			if (InColors.Num() > 0)
+			{
+				for (int Idx = 0; Idx < InColors.Num(); ++Idx)
+				{
+					bool bFound = false;
+					for (const FLinearColor& Other : OutColors)
+					{
+						if (FLinearColor::Dist(InColors[Idx], Other) < Tolerance)
+						{
+							bFound = true;
+							break;
+						}
+					}
+
+					if (!bFound)
+					{
+						OutColors.Add(InColors[Idx]);
+					}
+				}
+			}
+		}
+
+		FLinearColor GetMeanColor(const TArray<FLinearColor>& InColors)
+		{
+			if (InColors.Num() > 0)
+			{
+				float R = 0.f, G = 0.f, B = 0.f, A = 0.f;
+
+				for (int Idx = 0; Idx < InColors.Num(); ++Idx)
+				{
+					R += InColors[Idx].R;
+					G += InColors[Idx].G;
+					B += InColors[Idx].B;
+					A += InColors[Idx].A;
+				}
+
+				R /= float(InColors.Num());
+				G /= float(InColors.Num());
+				B /= float(InColors.Num());
+				A /= float(InColors.Num());
+
+				return FLinearColor(R, G, B, A);
+			}
+			else
+			{
+				return FLinearColor::Black;
+			}
+		}
+
+		double ComputeLuminance(const FLinearColor InColor, const uint8 Method)
+		{
+			double Y = 0.0;
+			if (Method == 0) // Standard relative Luminance
+			{
+				FColor Color = InColor.ToFColor(true);
+				FLinearColor RawColor = Color.ReinterpretAsLinear();
+
+				Y = 0.2126 * RawColor.R + 0.7152 * RawColor.G + 0.0722 * RawColor.B;
+			}
+			else if (Method == 1) // Digital Luma
+			{
+				Y = 0.299 * InColor.R + 0.587 * InColor.G + 0.114 * InColor.B;
+			}
+			else if (Method == 2) // Perceived Brightness (HSP)
+			{
+				Y = FMath::Sqrt(0.299 * InColor.R * InColor.R + 0.587 * InColor.G * InColor.G + 0.114 * InColor.B * InColor.B);
+			}
+
+			return Y;
+		}
+
+		FLinearColor GetMedianColor(TArray<FLinearColor>& InColors)
+		{
+			if (InColors.Num() > 0)
+			{
+				InColors.Sort([](const FLinearColor& ColorA, const FLinearColor& ColorB)
+					{
+						return ComputeLuminance(ColorA) < ComputeLuminance(ColorB);
+					});
+
+				int32 CenterIndex = InColors.Num() / 2;
+
+				if (InColors.Num() % 2 == 0)
+				{
+					FLinearColor ColorA = InColors[CenterIndex - 1];
+					return 0.5 * (InColors[CenterIndex - 1] + InColors[CenterIndex]);
+				}
+
+				return InColors[CenterIndex];
+			}
+
+			return FLinearColor::Black;
+		}
+	}
+
+	namespace Image
+	{
+		bool GetImageFromTexture2D(UTexture2D& InTexture, FImage& OutImage)
+		{
+			if (const FSharedImageConstRef CpuCopy = InTexture.GetCPUCopy())
+			{
+				CpuCopy->CopyTo(OutImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+				return true;
+			}
+#if WITH_EDITORONLY_DATA
+			if (InTexture.Source.IsValid())
+			{
+				FImage MipImage;
+				if (InTexture.Source.GetMipImage(MipImage, 0))
+				{
+					MipImage.CopyTo(OutImage, ERawImageFormat::RGBA32F, EGammaSpace::Linear);
+					return true;
+				}
+			}
+#endif
+			return false;
 		}
 	}
 
@@ -224,6 +609,13 @@ namespace UE::Dataflow
 
 			return LoadObject<UStaticMesh>(nullptr, Path);
 		}
+
+		UStaticMesh* GetDataflowMaterialPreview()
+		{
+			const FStringView Path = TEXT("/Engine/EngineMeshes/SM_MatPreviewMesh_01.SM_MatPreviewMesh_01");
+
+			return LoadObject<UStaticMesh>(nullptr, Path);
+		}
 	}
 
 	namespace RenderMaterial
@@ -279,6 +671,28 @@ namespace UE::Dataflow
 
 	namespace Mesh
 	{
+		int32 GetNumMeshVertices(const UE::Geometry::FDynamicMesh3* InMeshPtr)
+		{
+			if (InMeshPtr)
+			{
+				const int32 NumVertices = InMeshPtr->VertexCount();
+				return NumVertices;
+			}
+
+			return 0;
+		}
+
+		int32 GetNumMeshFaces(const UE::Geometry::FDynamicMesh3* InMeshPtr)
+		{
+			if (InMeshPtr)
+			{
+				const int32 NumFaces = InMeshPtr->TriangleCount();
+				return NumFaces;
+			}
+
+			return 0;
+		}
+
 		bool GetMeshVertices(const UE::Geometry::FDynamicMesh3* InMeshPtr, TArray<FVector3f>& OutVertices)
 		{
 			OutVertices.Reset();
@@ -396,5 +810,114 @@ namespace UE::Dataflow
 
 			return false;
 		}
+
+		void AddFloatAttributeAsColorToMesh(UE::Geometry::FDynamicMesh3& InOutMesh, const TArray<float>& AttributeArr)
+		{
+			using namespace UE::Geometry;
+
+			checkf(InOutMesh.VertexCount() == AttributeArr.Num(), TEXT("Expected to have the same number of vertices in LodMesh and ClothCollection mesh"));
+
+			if (!InOutMesh.HasAttributes())
+			{
+				InOutMesh.EnableAttributes();
+			}
+
+			if (!InOutMesh.Attributes()->HasPrimaryColors())
+			{
+				InOutMesh.Attributes()->EnablePrimaryColors();
+				InOutMesh.Attributes()->PrimaryColors()->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB)
+					{
+						return false; // make sure we have a value per corner
+					}
+				, 0.0f);
+			}
+
+			if (FDynamicMeshColorOverlay* const ColorAttributeLayer = InOutMesh.Attributes()->PrimaryColors())
+			{
+				auto GetVertexColor = [&AttributeArr](int32 VtxIdx)
+					{
+						if (AttributeArr.IsValidIndex(VtxIdx))
+						{
+							const float Value = AttributeArr[VtxIdx];
+							return FVector4f{ Value , Value , Value, 1.0f };
+						}
+						return FVector4f{ 1, 0, 0, 1.0f };
+					};
+
+				for (int32 TriID : InOutMesh.TriangleIndicesItr())
+				{
+					FIndex3i AttrTri;
+					if (ColorAttributeLayer->GetTriangleIfValid(TriID, AttrTri))
+					{
+						const int32 VtxIdx0 = ColorAttributeLayer->GetParentVertex(AttrTri[0]);
+						const int32 VtxIdx1 = ColorAttributeLayer->GetParentVertex(AttrTri[1]);
+						const int32 VtxIdx2 = ColorAttributeLayer->GetParentVertex(AttrTri[2]);
+
+						ColorAttributeLayer->SetElement(AttrTri[0], GetVertexColor(VtxIdx0));
+						ColorAttributeLayer->SetElement(AttrTri[1], GetVertexColor(VtxIdx1));
+						ColorAttributeLayer->SetElement(AttrTri[2], GetVertexColor(VtxIdx2));
+					}
+				}
+			}
+		}
+
+		void AddVertexColorToMesh(UE::Geometry::FDynamicMesh3& InOutMesh, TArray<FLinearColor> ColorArr)
+		{
+			using namespace UE::Geometry;
+
+			checkf(InOutMesh.MaxVertexID() == ColorArr.Num(), TEXT("Expected to have the same number of vertices in LodMesh and ClothCollection mesh"));
+
+			if (!InOutMesh.HasAttributes())
+			{
+				InOutMesh.EnableAttributes();
+			}
+
+			if (!InOutMesh.Attributes()->HasPrimaryColors())
+			{
+				InOutMesh.Attributes()->EnablePrimaryColors();
+				//InOutMesh.EnableVertexColors(FVector4f::One());
+				//InOutMesh.Attributes()->PrimaryColors()->CreatePerVertex(0.f, true);
+			}
+
+			if (FDynamicMeshColorOverlay* ColorOverlay = InOutMesh.Attributes()->PrimaryColors())
+			{
+				ColorOverlay->CreatePerVertex(0.f);
+				for (int32 VertexIndex = 0; VertexIndex < InOutMesh.VertexCount(); ++VertexIndex)
+				{
+					ColorOverlay->SetElement(VertexIndex, FVector4f(ColorArr[VertexIndex]));
+				}
+			}
+		}
+
+		void SetVertexColorOnMesh(UE::Geometry::FDynamicMesh3& InOutMesh, const FDataflowVertexSelection& VertexSelection, const FLinearColor Color)
+		{
+			using namespace UE::Geometry;
+
+			if (InOutMesh.VertexCount() == VertexSelection.Num())
+			{
+				if (!InOutMesh.HasAttributes())
+				{
+					InOutMesh.EnableAttributes();
+				}
+
+				if (!InOutMesh.Attributes()->HasPrimaryColors())
+				{
+					InOutMesh.Attributes()->EnablePrimaryColors();
+				}
+
+				if (FDynamicMeshColorOverlay* ColorOverlay = InOutMesh.Attributes()->PrimaryColors())
+				{
+					ColorOverlay->CreatePerVertex(0.f);
+					for (int32 VertexIndex = 0; VertexIndex < InOutMesh.VertexCount(); ++VertexIndex)
+					{
+						if (VertexSelection.IsSelected(VertexIndex))
+						{
+							ColorOverlay->SetElement(VertexIndex, FVector4f(Color));
+						}
+					}
+				}
+			}
+		}
 	}
 }
+
