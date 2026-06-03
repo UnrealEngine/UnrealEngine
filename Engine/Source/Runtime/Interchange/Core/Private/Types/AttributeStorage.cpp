@@ -1248,8 +1248,8 @@ namespace UE
 				else if constexpr (std::is_same_v<T, FInterchangeLODMeshData>)
 				{
 					constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
-					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
-					
+					static_assert(NumberOfAttributes == 5, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+
 					AttributeAllocationInfo = &AttributeAllocationTable.Add(ElementAttributeKey);
 					AttributeAllocationInfo->Type = ValueType;
 					AttributeAllocationInfo->Sizes.SetNumZeroed(NumberOfAttributes);
@@ -1280,11 +1280,17 @@ namespace UE
 						AttributeAllocationInfo->Sizes[3] = ElementValueSize;
 						AttributeAllocationInfo->Offsets[3] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
 					}
+					{
+						const uint64 ElementValueSize = GetValueSizeInternal(DefaultValue.PivotTransform);
+
+						AttributeAllocationInfo->Sizes[4] = ElementValueSize;
+						AttributeAllocationInfo->Offsets[4] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+					}
 				}
 				else if constexpr (std::is_same_v<T, TArray<FInterchangeLODMeshData>>)
 				{
 					constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
-					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+					static_assert(NumberOfAttributes == 5, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
 
 					const TArray<FInterchangeLODMeshData>& InterchangeLODMeshArray = DefaultValue;
 					const int32 NumOfAllocations = InterchangeLODMeshArray.Num() * NumberOfAttributes;
@@ -1301,6 +1307,7 @@ namespace UE
 						int32 SceneNodeNameIndex = MeshUidIndex + 1;
 						int32 TransformIndex = SceneNodeNameIndex + 1;
 						int32 GeometricTransformIndex = TransformIndex + 1;
+						int32 PivotTransformIndex = GeometricTransformIndex + 1;
 						{
 							const uint64 ElementValueSize = GetValueSizeInternal(InterchangeLODMesh.MeshUid);
 
@@ -1325,6 +1332,12 @@ namespace UE
 							AttributeAllocationInfo->Sizes[GeometricTransformIndex] = ElementValueSize;
 							AttributeAllocationInfo->Offsets[GeometricTransformIndex] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
 						}
+						{
+							const uint64 ElementValueSize = GetValueSizeInternal(InterchangeLODMesh.PivotTransform);
+
+							AttributeAllocationInfo->Sizes[PivotTransformIndex] = ElementValueSize;
+							AttributeAllocationInfo->Offsets[PivotTransformIndex] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+						}
 					}
 				}
 				// Create single allocation for all other types
@@ -1347,7 +1360,7 @@ namespace UE
 			const EAttributeStorageResult Result = SetAttribute(AttributeAllocationInfo, DefaultValue);
 			if (!IsAttributeStorageResultSuccess(Result))
 			{
-				//An error occured, unregister the key from the storage
+				//An error occurred, unregister the key from the storage
 				UnregisterAttribute(ElementAttributeKey);
 			}
 			return Result;
@@ -1446,14 +1459,14 @@ namespace UE
 					const uint64 NumAllocations = AttributeAllocationInfo->Sizes.Num();
 
 					constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
-					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+					static_assert(NumberOfAttributes == 5, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
 
-					if (!ensure(NumAllocations == NumberOfAttributes))
+					const bool bNewFormat = (AttributeAllocationInfo->StoredCustomVersion >= FInterchangeCustomVersion::LODMeshDataHasPivotTransform);
+					if (!ensure(NumAllocations == (bNewFormat ? NumberOfAttributes : 4)))
 					{
 						return EAttributeStorageResult::Operation_Error_WrongSize;
 					}
 
-					const uint64 NumElements = NumAllocations;
 					const uint8* StorageData = AttributeStorage.GetData();
 
 					FInterchangeLODMeshData& InterchangeLODMesh = OutValue;
@@ -1482,6 +1495,18 @@ namespace UE
 						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[3]];
 						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[3];
 						FMemory::Memcpy(&InterchangeLODMesh.GeometricTransform, SourceBytes, AllocationSize);
+					}
+
+					//FTransform — version-gated
+					if (bNewFormat)
+					{
+						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[4]];
+						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[4];
+						FMemory::Memcpy(&InterchangeLODMesh.PivotTransform, SourceBytes, AllocationSize);
+					}
+					else
+					{
+						InterchangeLODMesh.PivotTransform = FTransform::Identity;
 					}
 				}
 				else
@@ -2319,10 +2344,15 @@ namespace UE
 				const uint64 NumAllocations = AttributeAllocationInfo->Sizes.Num();
 
 				const constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
-				static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
-				ensure(NumAllocations % NumberOfAttributes == 0);
+				static_assert(NumberOfAttributes == 5, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
 
-				const uint64 NumElements = NumAllocations / NumberOfAttributes;
+				// StoredCustomVersion < LODMeshDataHasPivotTransform: old layout (4 fields/element).
+				// >= LODMeshDataHasPivotTransform: new layout (5 fields/element). Unambiguous for any N.
+				const bool bNewFormat = (AttributeAllocationInfo->StoredCustomVersion >= FInterchangeCustomVersion::LODMeshDataHasPivotTransform);
+				const int32 CurrentAttributeCount = bNewFormat ? NumberOfAttributes : 4;
+				ensure(NumAllocations % CurrentAttributeCount == 0);
+
+				const uint64 NumElements = NumAllocations / CurrentAttributeCount;
 				OutValue.SetNum(NumElements);
 
 				const uint8* StorageData = AttributeStorage.GetData();
@@ -2331,19 +2361,19 @@ namespace UE
 				{
 					//FString
 					{
-						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, ElementIndex * NumberOfAttributes);
+						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, ElementIndex * CurrentAttributeCount);
 						OutValue[ElementIndex].MeshUid = ValueView;
 					}
 
 					//FString
 					{
-						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, ElementIndex * NumberOfAttributes + 1);
+						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, ElementIndex * CurrentAttributeCount + 1);
 						OutValue[ElementIndex].SceneNodeName = ValueView;
 					}
 
 					//FTransform
 					{
-						const int32 AllocationIndex = (ElementIndex * NumberOfAttributes) + 2;
+						const int32 AllocationIndex = (ElementIndex * CurrentAttributeCount) + 2;
 						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[AllocationIndex]];
 						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[AllocationIndex];
 						FMemory::Memcpy(&OutValue[ElementIndex].Transform, SourceBytes, AllocationSize);
@@ -2351,10 +2381,23 @@ namespace UE
 
 					//FTransform
 					{
-						const int32 AllocationIndex = (ElementIndex * NumberOfAttributes) + 3;
+						const int32 AllocationIndex = (ElementIndex * CurrentAttributeCount) + 3;
 						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[AllocationIndex]];
 						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[AllocationIndex];
 						FMemory::Memcpy(&OutValue[ElementIndex].GeometricTransform, SourceBytes, AllocationSize);
+					}
+
+					//FTransform — version-gated
+					if (bNewFormat)
+					{
+						const int32 AllocationIndex = (ElementIndex * CurrentAttributeCount) + 4;
+						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[AllocationIndex]];
+						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[AllocationIndex];
+						FMemory::Memcpy(&OutValue[ElementIndex].PivotTransform, SourceBytes, AllocationSize);
+					}
+					else
+					{
+						OutValue[ElementIndex].PivotTransform = FTransform::Identity;
 					}
 				}
 			}
@@ -2584,9 +2627,15 @@ namespace UE
 					if (Result == EAttributeStorageResult::Operation_Success)
 					{
 						constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
-						static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+						static_assert(NumberOfAttributes == 5, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
 
-						const int32 NumOfAllocations = Value.Num() * NumberOfAttributes;
+						// StoredCustomVersion < LODMeshDataHasPivotTransform: old layout (4 fields/element).
+						// >= LODMeshDataHasPivotTransform: new layout (5 fields/element). Unambiguous for any N.
+						// To avoid version missmatching between read/writes.
+						const bool bNewFormat = (AttributeAllocationInfo->StoredCustomVersion >= FInterchangeCustomVersion::LODMeshDataHasPivotTransform);
+						const int32 CurrentAttributeCount = bNewFormat ? NumberOfAttributes : 4;
+
+						const int32 NumOfAllocations = Value.Num() * CurrentAttributeCount;
 						AllocationCount -= AttributeAllocationInfo->Sizes.Num();
 						AllocationCount += NumOfAllocations;
 
@@ -2622,6 +2671,12 @@ namespace UE
 							{
 								Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index++, InterchangeLODMesh.GeometricTransform, &InterchangeLODMesh.GeometricTransform, bNeedsDefrag);
 							}
+
+							//FTransform:
+							if (bNewFormat && Result == EAttributeStorageResult::Operation_Success)
+							{
+								Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index++, InterchangeLODMesh.PivotTransform, &InterchangeLODMesh.PivotTransform, bNeedsDefrag);
+							}
 						}
 					}
 				}
@@ -2654,19 +2709,25 @@ namespace UE
 				if (Result == EAttributeStorageResult::Operation_Success)
 				{
 					const constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
-					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
-					
+					static_assert(NumberOfAttributes == 5, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+
+					// StoredCustomVersion < LODMeshDataHasPivotTransform: old layout (4 fields/element).
+					// >= LODMeshDataHasPivotTransform: new layout (5 fields/element). Unambiguous for any N.
+					// To avoid version missmatching between read/writes.
+					const bool bNewFormat = (AttributeAllocationInfo->StoredCustomVersion >= FInterchangeCustomVersion::LODMeshDataHasPivotTransform);
+					const int32 CurrentAttributeCount = bNewFormat ? NumberOfAttributes : 4;
+
 					AllocationCount -= AttributeAllocationInfo->Sizes.Num();
-					AllocationCount += NumberOfAttributes;
+					AllocationCount += CurrentAttributeCount;
 
 					// We only need as many allocations as Value has elements: Discard the extra ones
-					for (int32 Index = AttributeAllocationInfo->Sizes.Num() - 1; Index >= NumberOfAttributes; --Index)
+					for (int32 Index = AttributeAllocationInfo->Sizes.Num() - 1; Index >= CurrentAttributeCount; --Index)
 					{
 						FragmentedMemoryCost += AttributeAllocationInfo->Sizes[Index];
 						bNeedsDefrag = true;
 					}
-					AttributeAllocationInfo->Sizes.SetNum(NumberOfAttributes);
-					AttributeAllocationInfo->Offsets.SetNum(NumberOfAttributes);
+					AttributeAllocationInfo->Sizes.SetNum(CurrentAttributeCount);
+					AttributeAllocationInfo->Offsets.SetNum(CurrentAttributeCount);
 
 					//FString
 					Result = MultiSizeSetAttribute(AttributeAllocationInfo, 0, Value.MeshUid, (uint8*)(*Value.MeshUid), bNeedsDefrag);
@@ -2685,6 +2746,12 @@ namespace UE
 					if (Result == EAttributeStorageResult::Operation_Success)
 					{
 						Result = MultiSizeSetAttribute(AttributeAllocationInfo, 3, Value.GeometricTransform, &Value.GeometricTransform, bNeedsDefrag);
+					}
+
+					//FTransform:
+					if (bNewFormat && Result == EAttributeStorageResult::Operation_Success)
+					{
+						Result = MultiSizeSetAttribute(AttributeAllocationInfo, 4, Value.PivotTransform, &Value.PivotTransform, bNeedsDefrag);
 					}
 				}
 			}

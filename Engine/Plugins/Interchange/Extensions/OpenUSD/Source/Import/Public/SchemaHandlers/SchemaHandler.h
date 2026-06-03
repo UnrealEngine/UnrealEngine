@@ -18,7 +18,6 @@
 #define UE_API INTERCHANGEOPENUSDIMPORT_API
 
 class UInterchangeBaseNode;
-class UInterchangeSceneNode;
 class UInterchangeGenericPayloadData;
 class UInterchangeUsdContext;
 struct FInterchangeGroomPayloadKey;

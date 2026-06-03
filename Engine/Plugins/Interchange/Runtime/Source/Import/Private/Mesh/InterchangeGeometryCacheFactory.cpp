@@ -124,7 +124,7 @@ void UInterchangeGeometryCacheFactory::CreatePayloadTasks(const FImportAssetObje
 				TArray<UE::Interchange::FAnimationPayloadData> AnimationPayloads = AnimSequenceTranslatorPayloadInterface->GetAnimationPayloadData(SingleQuery);
 				for (const UE::Interchange::FAnimationPayloadData& PayloadData : AnimationPayloads)
 				{
-					TransformAnimationPayloadResults[PayloadData.SceneNodeUniqueID] = PayloadData;
+					TransformAnimationPayloadResults[PayloadData.NodeUniqueID] = PayloadData;
 				}
 			});
 		PayloadTasks.Add(GetAnimationPayloadTask);

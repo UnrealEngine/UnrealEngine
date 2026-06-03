@@ -9,7 +9,7 @@
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshActorFactoryNode.h"
-#include "InterchangeMeshBundleNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
@@ -464,10 +464,10 @@ namespace UE::InterchangeUsdPipeline::Private
 			{
 				OutMeshNodes.Add(MeshNode);
 			}
-			else if (const UInterchangeMeshBundleNode* BundleNode = Cast<const UInterchangeMeshBundleNode>(TargetNode))
+			else if (const UInterchangeMeshLODContainerNode* MeshLODContainerNode = Cast<const UInterchangeMeshLODContainerNode>(TargetNode))
 			{
-				TArray<FString> BundleMeshNodeUids;
-				BundleNode->GetMeshNodeUids(BundleMeshNodeUids);
+				TSet<FString> BundleMeshNodeUids;
+				MeshLODContainerNode->GetAllReferencedMeshUids(BundleMeshNodeUids);
 				for (const FString& MeshNodeUid : BundleMeshNodeUids)
 				{
 					if (const UInterchangeMeshNode* InnerMeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(MeshNodeUid)))
@@ -1071,7 +1071,7 @@ namespace UE::InterchangeUsdPipeline::Private
 		// Now a material that wants to read this primvar will read unwanted data on half the combined mesh! On legacy USD
 		// we did a pre-pass to organize which primvar belonged to which UV index in the combined mesh. On Interchange
 		// this doesn't make sense, as the combining is dictated by (potentially custom) pipelines that will run only later
-		if (InMeshNode->IsSkinnedMesh())
+		if (InMeshNode->IsSkinned())
 		{
 			return;
 		}

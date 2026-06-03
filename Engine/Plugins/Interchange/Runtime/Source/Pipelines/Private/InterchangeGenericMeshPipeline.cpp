@@ -384,7 +384,7 @@ void UInterchangeGenericMeshPipeline::GetMeshesInformationFromTranslatedData(con
 				}
 				else
 				{
-					if (MeshNode->IsSkinnedMesh())
+					if (MeshNode->IsSkinned())
 					{
 						bContainSkeletalMesh = true;
 					}
@@ -645,7 +645,7 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 		}
 
 		const FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->GetMeshGeometryByUid(CurrentMeshUid);
-		if (!MeshGeometry.BaseNode || !MeshGeometry.HasAssemblyPartDependencies())
+		if (!MeshGeometry.MeshBaseNode || !MeshGeometry.HasAssemblyPartDependencies())
 		{
 			continue;
 		}

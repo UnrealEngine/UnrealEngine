@@ -15,7 +15,8 @@
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineObjectVersion.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
@@ -54,7 +55,7 @@ namespace UE::Interchange::Private
 				{
 					if (!MeshNode->IsMorphTarget())
 					{
-						if (MeshNode->IsSkinnedMesh() || bConvertStaticsInBoneHierarchyToSkeletals)
+						if (MeshNode->IsSkinned() || bConvertStaticsInBoneHierarchyToSkeletals)
 						{
 							bContainSkinnedMeshNode = true;
 						}
@@ -82,16 +83,16 @@ namespace UE::Interchange::Private
 		TMap<FString, uint8> SceneNodeAnimationPayloadKeyTypes;
 		TrackNode.GetSceneNodeAnimationPayloadKeys(SceneNodeAnimationPayloadKeyUids, SceneNodeAnimationPayloadKeyTypes);
 
-		TSet<FString> SceneNodeUIDs;
-		SceneNodeAnimationPayloadKeyUids.GetKeys(SceneNodeUIDs);
+		TSet<FString> TransformNodeUIDs;
+		SceneNodeAnimationPayloadKeyUids.GetKeys(TransformNodeUIDs);
 		const FReferenceSkeleton& SkeletonRef = Skeleton->GetReferenceSkeleton();
 
 		//Check compatibility by comparing bones to an eventual SceneNode already in the container.
-		for (const FString& SceneNodeUID : SceneNodeUIDs)
+		for (const FString& TransfromNodeUID : TransformNodeUIDs)
 		{
-			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNodeUID)))
+			if (const UInterchangeTransformNode* TransfromNode = Cast<UInterchangeTransformNode>(BaseNodeContainer->GetNode(TransfromNodeUID)))
 			{
-				FString DisplayName = SceneNode->GetDisplayLabel();
+				FString DisplayName = TransfromNode->GetDisplayLabel();
 				int32 BoneIndex = SkeletonRef.FindBoneIndex(*DisplayName);
 				if (BoneIndex != INDEX_NONE)
 				{
@@ -169,8 +170,6 @@ void UInterchangeGenericAnimationPipeline::Serialize(FArchive& Ar)
 			}
 		}
 	}
-
-	
 }
 
 FString UInterchangeGenericAnimationPipeline::GetPipelineCategory(UClass* AssetClass)
@@ -405,7 +404,7 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 						SceneNodesUsedBySkeleton.Add(SkeletonNodeUid);
 						BaseNodeContainer->IterateNodeChildren(SkeletonNodeUid, [&SceneNodesUsedBySkeleton](const UInterchangeBaseNode* Node)
 							{
-								if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
+								if (const UInterchangeTransformNode* TransformNode = Cast<UInterchangeTransformNode>(Node))
 								{
 									SceneNodesUsedBySkeleton.Add(Node->GetUniqueID());
 								}
@@ -483,7 +482,7 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 					FString ActorNodeUid;
 					if (TransformTrackNode->GetCustomActorDependencyUid(ActorNodeUid))
 					{
-						if (const UInterchangeSceneNode* ActorNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ActorNodeUid)))
+						if (const UInterchangeTransformNode* TransformNode = Cast<UInterchangeTransformNode>(BaseNodeContainer->GetNode(ActorNodeUid)))
 						{
 							FInterchangeAnimationPayLoadKey AnimationPayLoadKey;
 							if (TransformTrackNode->GetCustomAnimationPayloadKey(AnimationPayLoadKey))
@@ -492,37 +491,37 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 								{
 									FString SkeletonRootUid;
 									FString LastSceneNode = ActorNodeUid;
-									if (const UInterchangeSceneNode* SceneNode = ActorNode)
+
+									FString ParentUid = TransformNode->GetParentUid();
+									while (!ParentUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
 									{
-										FString ParentUid = SceneNode->GetParentUid();
-										while (!ParentUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
+										if (const UInterchangeTransformNode* ParentNode = Cast<UInterchangeTransformNode>(BaseNodeContainer->GetNode(ParentUid)))
 										{
-											if (const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
+											bool bIsSceneRoot = false;
+											if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(ParentNode))
 											{
-												bool bIsSceneRoot = false;
-												ParentNode->GetCustomIsSceneRoot(bIsSceneRoot);
+												ParentSceneNode->GetCustomIsSceneRoot(bIsSceneRoot);
 												if (!bAllowSceneRootAsJoint && bIsSceneRoot)
 												{
 													//Do not include scene root node in Skeleton.
 													break;
 												}
-
-												if(ParentNode->IsA(UInterchangeJointNode::StaticClass()))
-												{
-													SkeletonRootUid = ParentUid;
-												}
-												LastSceneNode = ParentUid;
-												ParentUid = ParentNode->GetParentUid();
 											}
-											else
+											else if (ParentNode->IsA(UInterchangeBoneNode::StaticClass()))
 											{
-												break;
+												SkeletonRootUid = ParentUid;
 											}
+											LastSceneNode = ParentUid;
+											ParentUid = ParentNode->GetParentUid();
 										}
-										if (SkeletonRootUid.IsEmpty())
+										else
 										{
-											SkeletonRootUid = LastSceneNode;
+											break;
 										}
+									}
+									if (SkeletonRootUid.IsEmpty())
+									{
+										SkeletonRootUid = LastSceneNode;
 									}
 
 									SkeletalAnimationNode->SetCustomSkeletonNodeUid(SkeletonRootUid);
@@ -530,7 +529,7 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 								}
 
 								//add the payload key:
-								SkeletalAnimationNode->SetAnimationPayloadKeyForSceneNodeUid(ActorNode->GetUniqueID(), AnimationPayLoadKey.UniqueId, AnimationPayLoadKey.Type);
+								SkeletalAnimationNode->SetAnimationPayloadKeyForSceneNodeUid(TransformNode->GetUniqueID(), AnimationPayLoadKey.UniqueId, AnimationPayLoadKey.Type);
 							}
 						}
 					}
@@ -573,12 +572,47 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 			TrackNodes.Add(Node);
 		});
 
+	//Build Skeleton (RootJointUid) to SkeletonFactoryNodeUid maps.
+	//Due to instancing it is possible that the same skeleton is imported multiple times (when BakeMeshes is turned on)
+	//Because of that the SkeletonFactoryNodeUid := BuildFactoryNodeUid(RootJointUid) is not correct anymore.
+	TMap<FString, TArray<FString>> SkeletonNodeToSkeletonFactoryNodeUids;
+	BaseNodeContainer->IterateNodesOfType<UInterchangeSkeletonFactoryNode>([&SkeletonNodeToSkeletonFactoryNodeUids](const FString& NodeUid, UInterchangeSkeletonFactoryNode* Node)
+		{
+			FString RootJointUid;
+			if (Node->GetCustomRootJointUid(RootJointUid))
+			{
+				SkeletonNodeToSkeletonFactoryNodeUids.FindOrAdd(RootJointUid).Add(NodeUid);
+			}
+		});
+
+	//Make sure that SkeletonUids are in lexical order.
+	TArray<FString> SkeletonNodeUids;
+	SkeletonNodeToSkeletonFactoryNodeUids.GetKeys(SkeletonNodeUids);
+	for (const FString& SkeletonNodeUid : SkeletonNodeUids)
+	{
+		SkeletonNodeToSkeletonFactoryNodeUids[SkeletonNodeUid].Sort();
+	}
+
 	//Support skeletal mesh animation (UAnimSequence)
 	for (UInterchangeSkeletalAnimationTrackNode* TrackNode : TrackNodes)
 	{
 		if (TrackNode)
 		{
-			CreateAnimSequenceFactoryNode(*TrackNode);
+			FString SkeletonNodeUid;
+			TrackNode->GetCustomSkeletonNodeUid(SkeletonNodeUid);
+			if (TArray<FString>* SkeletonFactoryNodeUids = SkeletonNodeToSkeletonFactoryNodeUids.Find(SkeletonNodeUid))
+			{
+				bool bIsFirstOccurance = true;
+				for (const FString& SkeletonFactoryNodeUid : *SkeletonFactoryNodeUids)
+				{
+					CreateAnimSequenceFactoryNode(*TrackNode, SkeletonFactoryNodeUid, bIsFirstOccurance);
+					bIsFirstOccurance = false;
+				}
+			}
+			else
+			{
+				CreateAnimSequenceFactoryNode(*TrackNode);
+			}
 		}
 	}
 }
@@ -636,20 +670,13 @@ void UInterchangeGenericAnimationPipeline::CreateLevelSequenceFactoryNode(UInter
 	TranslatedNode.AddTargetNodeUid(FactoryNode->GetUniqueID());
 }
 
-void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& TrackNode)
+void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& TrackNode, const FString& SkeletonFactoryNodeUid, bool bIsFirstOccurance)
 {
-	FString SkeletonNodeUid;
-	if (!ensure(TrackNode.GetCustomSkeletonNodeUid(SkeletonNodeUid)))
-	{
-		// TODO: Warn something wrong happened
-		return;
-	}
 	const bool bImportOnlyAnimation = CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations;
 	const bool bAddCurveMetadataToSkeleton = CommonSkeletalMeshesAndAnimationsProperties->bAddCurveMetadataToSkeleton;
 
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = nullptr;
 
-	const FString SkeletonFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonNodeUid);
 	SkeletonFactoryNode = Cast<const UInterchangeSkeletonFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletonFactoryNodeUid));
 
 	const bool bRigidAnimationConverted = TrackNode.GetUniqueID().StartsWith(UE::Interchange::Private::ConvertedFromRigidAnimationPrefixIdentifier);
@@ -666,10 +693,10 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		}
 
 		TPair<int32, FString> SkeletonRootNodeUidAndBoneIndex = TPair<int32, FString>(INDEX_NONE, FString());
-		BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>([&SkeletonRootNodeUidAndBoneIndex, BaseNodeContainerClosure = BaseNodeContainer, Skeleton, bRigidAnimationConverted](const FString& NodeUid, UInterchangeSceneNode* Node)
+		BaseNodeContainer->IterateNodesOfType<UInterchangeTransformNode>([&SkeletonRootNodeUidAndBoneIndex, BaseNodeContainerClosure = BaseNodeContainer, Skeleton, bRigidAnimationConverted](const FString& NodeUid, UInterchangeTransformNode* Node)
 		{
 			//In case the AnimationTrackNode is created from a RigidAnimation conversion the SceneNodes won't have Joint Specialization:
-			if (Skeleton.IsValid() && (Node->IsA(UInterchangeJointNode::StaticClass()) || bRigidAnimationConverted))
+			if (Skeleton.IsValid() && (Node->IsA(UInterchangeBoneNode::StaticClass()) || bRigidAnimationConverted))
 			{
 				const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
 				int32 RefBoneIndex = ReferenceSkeleton.FindBoneIndex(FName(*Node->GetDisplayLabel()));
@@ -839,11 +866,19 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		}
 	}
 
-	const FString AnimSequenceUid = TEXT("\\AnimSequence") + TrackNode.GetUniqueID();
-
 	UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = NewObject<UInterchangeAnimSequenceFactoryNode>(BaseNodeContainer, NAME_None);
 
+	FString AnimSequenceUid = TEXT("\\AnimSequence") + TrackNode.GetUniqueID();
 	FString DisplayString = TrackNode.GetDisplayLabel();
+
+	if (!bIsFirstOccurance)
+	{
+		AnimSequenceUid += +TEXT("\\Skeleton\\") + SkeletonFactoryNodeUid;
+		if (SkeletonFactoryNode) 
+		{
+			DisplayString += +TEXT("_") + SkeletonFactoryNode->GetDisplayLabel();
+		}
+	}
 
 	AnimSequenceFactoryNode->InitializeAnimSequenceNode(AnimSequenceUid, DisplayString, BaseNodeContainer);
 
@@ -882,8 +917,6 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		AnimSequenceFactoryNode->AddFactoryDependencyUid(SkeletonUid);
 	}
 
-
-
 	FString RootJointUid;
 	if (SkeletonFactoryNode && SkeletonFactoryNode->GetCustomRootJointUid(RootJointUid))
 	{
@@ -901,15 +934,15 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 		BaseNodeContainer->IterateNodeChildren(RootJointUid, [&AnimSequenceFactoryNode, &CustomAttributeNamesToImport](const UInterchangeBaseNode* Node)
 			{
-				if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
+				if (const UInterchangeBoneNode* JointNode = Cast<UInterchangeBoneNode>(Node))
 				{
 					using namespace UE::Interchange;
 
-					FString BoneName = SceneNode->GetDisplayLabel();
+					FString BoneName = JointNode->GetDisplayLabel();
 					bool bImportAllAttributesOnBone = UAnimationSettings::Get()->BoneNamesWithCustomAttributes.Contains(BoneName);
 
 					TArray<FInterchangeUserDefinedAttributeInfo> AttributeInfos;
-					UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(SceneNode, AttributeInfos);
+					UInterchangeUserDefinedAttributesAPI::GetUserDefinedAttributeInfos(JointNode, AttributeInfos);
 					for (const FInterchangeUserDefinedAttributeInfo& AttributeInfo : AttributeInfos)
 					{
 						if (AttributeInfo.PayloadKey.IsSet())
@@ -921,7 +954,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 							const bool bForceImportBoneCustomAttribute = CustomAttributeNamesToImport.Contains(AttributeInfo.Name);
 							
 							EInterchangeAnimationPayLoadType AnimationPayloadType = EInterchangeAnimationPayLoadType::NONE;
-							if (SceneNode->GetAnimationCurveTypeForCurveName(AttributeInfo.Name, AnimationPayloadType))
+							if (JointNode->GetAnimationCurveTypeForCurveName(AttributeInfo.Name, AnimationPayloadType))
 							{
 								if (AnimationPayloadType == EInterchangeAnimationPayLoadType::CURVE)
 								{

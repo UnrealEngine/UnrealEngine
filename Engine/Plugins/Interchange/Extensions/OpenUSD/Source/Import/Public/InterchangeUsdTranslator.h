@@ -23,7 +23,6 @@
 
 #define UE_API INTERCHANGEOPENUSDIMPORT_API
 
-class UInterchangeSceneNode;
 class UInterchangeGenericPayloadData;
 class UInterchangeUsdContext;
 enum class EUsdInterpolationType : uint8;

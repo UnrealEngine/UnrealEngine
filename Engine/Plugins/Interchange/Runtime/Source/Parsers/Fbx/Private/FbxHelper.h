@@ -64,6 +64,7 @@ namespace UE::Interchange
 				* Using the fbx sdk int32 uniqueID is not valid anymore if the fbx is re-exported.
 				*/
 			FString GetFbxNodeHierarchyName(const FbxNode* Node) const;
+			uint32 GetNumberOfParents(const FbxNode* Node) const;
 
 			void ManageNamespace(FString& ObjectName) const;
 			void ManageNamespaceAndRenameObject(FString& ObjectName, FbxObject* Object) const;

@@ -5,8 +5,6 @@
 #include "CoreMinimal.h"
 #include <ufbx.h>
 
-class UInterchangeSceneNode;
-
 namespace UE::Interchange::Private
 {
 

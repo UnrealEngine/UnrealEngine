@@ -474,6 +474,12 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	using namespace UE::InterchangeUsdTranslator::Private;
 	using namespace UsdToUnreal;
 
+	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SourceNode->SetCustomRespectsSKMInstantiations(true);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	UInterchangeUsdTranslatorSettings* Settings = Cast<UInterchangeUsdTranslatorSettings>(GetSettings());
 	if (!Settings)
 	{

@@ -155,6 +155,10 @@ namespace UE
 				UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
 				SourceNode->SetCustomAxisConversionInverseTransform(AxisConversionInverseTransform);
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				SourceNode->SetCustomRespectsSKMInstantiations(true);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 				//Store the fbx frame rate
 				{
 					FrameRate = FbxTime::GetFrameRate(SDKScene->GetGlobalSettings().GetTimeMode());
@@ -163,11 +167,6 @@ namespace UE
 					constexpr double Denominator = 1.0;
 					SourceNode->SetCustomSourceFrameRateDenominator(Denominator);
 				}
-
-				// Fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard
-				// The interchange skeletal mesh factory will read this to use the proper bake transform so it match legacy behavior.
-				// This fix the issue with blender armature bone skip
-				SourceNode->SetCustomAlignSkeletalMeshInScene(true);
 
 				//Fbx legacy does not allow Scene Root Nodes to be part of the skeletons (to be joints).
 				SourceNode->SetCustomAllowSceneRootAsJoint(false);
@@ -458,6 +457,54 @@ namespace UE
 						SourceNode->SetExtraInformation(FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey(), FileDetails.ApplicationVersion);
 					}
 				}
+			}
+
+			FbxNode* FFbxParser::GetSkeletonNode(FbxNode* Link)
+			{
+				FbxNode* RootBone = Link;
+
+				// get Unreal skeleton root
+				// mesh and dummy are used as bone if they are in the skeleton hierarchy
+				while (RootBone && RootBone->GetParent())
+				{
+					bool bIsBlenderArmatureBone = false;
+					if (bCreatorIsBlender)
+					{
+						//Hack to support armature dummy node from blender
+						//Users do not want the null attribute node named armature which is the parent of the real root bone in blender fbx file
+						//This is a hack since if a rigid mesh group root node is named "armature" it will be skip
+						const FString RootBoneParentName(RootBone->GetParent()->GetName());
+						FbxNode* GrandFather = RootBone->GetParent()->GetParent();
+						bIsBlenderArmatureBone = (GrandFather == nullptr || GrandFather == SDKScene->GetRootNode()) && (RootBoneParentName.Compare(TEXT("armature"), ESearchCase::IgnoreCase) == 0);
+					}
+
+					FbxNodeAttribute* Attr = RootBone->GetParent()->GetNodeAttribute();
+					if (Attr &&
+						(Attr->GetAttributeType() == FbxNodeAttribute::eMesh ||
+							(Attr->GetAttributeType() == FbxNodeAttribute::eNull && !bIsBlenderArmatureBone) ||
+							Attr->GetAttributeType() == FbxNodeAttribute::eSkeleton) &&
+						RootBone->GetParent() != SDKScene->GetRootNode())
+					{
+						// in some case, skeletal mesh can be ancestor of bones
+						// this avoids this situation
+						if (Attr->GetAttributeType() == FbxNodeAttribute::eMesh)
+						{
+							FbxMesh* Mesh = (FbxMesh*)Attr;
+							if (Mesh->GetDeformerCount(FbxDeformer::eSkin) > 0)
+							{
+								break;
+							}
+						}
+
+						RootBone = RootBone->GetParent();
+					}
+					else
+					{
+						break;
+					}
+				}
+
+				return RootBone;
 			}
 		} //ns Private
 	} //ns Interchange

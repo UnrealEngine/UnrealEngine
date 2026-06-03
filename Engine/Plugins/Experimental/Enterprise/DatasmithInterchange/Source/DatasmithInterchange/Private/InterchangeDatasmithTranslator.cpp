@@ -344,7 +344,6 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 
 				BaseNodeContainer.SetupNode(MeshNode, MeshNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 				MeshNode->SetPayLoadKey(LexToString(MeshIndex), EInterchangeMeshPayLoadType::STATIC);
-				MeshNode->SetSkinnedMesh(false);
 				MeshNode->SetCustomHasVertexNormal(true);
 				// TODO: Interchange expect each LOD to have its own mesh node and to declare the number of vertices, however we don't know the content of a datasmith mesh until its bulk data is loaded.
 				//       It is not clear what would be the proper way to properly translate the content of the Datasmith meshes without	loading all this data during the translation phase (done on the main thread).

@@ -218,9 +218,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API UInterchangeFactoryBaseNode* GetFactoryNode(const FString& NodeUniqueID) const;
 
-	/** Set the ParentUid of the node. */
+	/**
+	* Set the ParentUid of the node. 
+	* @param bAllowWeakReference - it allows Child-Parent setup where the Parent Node is not yet created/added to the NodeContainer.
+	*/
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
-	INTERCHANGECORE_API bool SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid);
+	INTERCHANGECORE_API bool SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid, bool bAllowWeakReference = false);
 
 	/* Remove the node's ParentUid, making it into a top-level node */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")

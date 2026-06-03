@@ -11,7 +11,7 @@
 #include "InterchangeGroomCacheFactoryNode.h"
 #include "InterchangeGroomComponentNode.h"
 #include "InterchangeGroomFactoryNode.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
 #include "InterchangeSceneNode.h"
@@ -226,19 +226,10 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 				continue;
 			}
 
-			FString MeshNodeUid;
-			GroomBindingNode->GetTargetMeshDependencyUid(MeshNodeUid);
-
+			// TargetMeshDependencyUid points directly at the mesh asset node (set by the translators' groom binding handlers).
 			FString AssetUid;
-			const UInterchangeBaseNode* AssetNode = nullptr;
-			const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(InBaseNodeContainer->GetNode(MeshNodeUid));
-			if (SceneNode)
-			{
-				if (SceneNode->GetCustomAssetInstanceUid(AssetUid))
-				{
-					AssetNode = InBaseNodeContainer->GetNode(AssetUid);
-				}
-			}
+			GroomBindingNode->GetTargetMeshDependencyUid(AssetUid);
+			const UInterchangeBaseNode* AssetNode = InBaseNodeContainer->GetNode(AssetUid);
 
 			FString MeshFactoryNodeUid;
 			if (Cast<UInterchangeGeometryCacheNode>(AssetNode))
@@ -298,39 +289,39 @@ void UInterchangeGenericGroomPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 			FactoryNode->SetNumInterpolationPoints(NumInterpolationPoints);
 			
 			using namespace UE::Interchange::USD;
-			
-			if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(AssetNode))
-			{
-				TArray<FString> SkeletonDependencies;
-				MeshNode->GetSkeletonDependencies(SkeletonDependencies);
-				UInterchangeSceneNode* TargetSceneNode = nullptr;
-				if (SkeletonDependencies.Num() > 0)
+
+			// The binding targets the mesh asset directly, so attach the groom component to the scene node that instantiates
+			// that asset (the first one whose AssetInstanceUid matches). 
+			UInterchangeSceneNode* TargetSceneNode = nullptr;
+			InBaseNodeContainer->BreakableIterateNodesOfType<UInterchangeSceneNode>([&InBaseNodeContainer, &TargetSceneNode, &AssetUid](const FString& NodeUid, UInterchangeSceneNode* CandidateSceneNode)
 				{
-					UInterchangeJointNode* RootJoint = Cast<UInterchangeJointNode>(const_cast<UInterchangeBaseNode*>(InBaseNodeContainer->GetNode(SkeletonDependencies[0])));
-					if (RootJoint)
+					FString CandidateAssetUid;
+					if (CandidateSceneNode->GetCustomAssetInstanceUid(CandidateAssetUid) && CandidateAssetUid == AssetUid)
 					{
-						TargetSceneNode = RootJoint;
+						TargetSceneNode = CandidateSceneNode;
 					}
-				}
-				else
-				{
-					TargetSceneNode = const_cast<UInterchangeSceneNode*>(SceneNode);
-				}
 
-				if (TargetSceneNode)
-				{
-					const FString ParentUid = TargetSceneNode->GetUniqueID();
-					const FString UniqueId = ComponentPrefix + ParentUid;
+					if (TargetSceneNode)
+					{
+						return true;
+					}
 
-					UInterchangeGroomComponentNode* GroomComponentNode = NewObject<UInterchangeGroomComponentNode>(InBaseNodeContainer);
-					const FString DisplayLabel = TEXT("GroomComponent");
+					return false;
+				});
 
-					InBaseNodeContainer->SetupNode(GroomComponentNode, UniqueId, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentUid);
-					TargetSceneNode->AddComponentUid(GroomComponentNode->GetUniqueID());
+			if (Cast<UInterchangeMeshBaseNode>(AssetNode) && TargetSceneNode)
+			{
+				const FString ParentUid = TargetSceneNode->GetUniqueID();
+				const FString UniqueId = ComponentPrefix + ParentUid;
 
-					GroomComponentNode->SetGroomDependencyUid(GroomFactoryNodeUid);
-					GroomComponentNode->SetGroomBindingDependencyUid(FactoryNodeUid);
-				}
+				UInterchangeGroomComponentNode* GroomComponentNode = NewObject<UInterchangeGroomComponentNode>(InBaseNodeContainer);
+				const FString DisplayLabel = TEXT("GroomComponent");
+
+				InBaseNodeContainer->SetupNode(GroomComponentNode, UniqueId, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentUid);
+				TargetSceneNode->AddComponentUid(GroomComponentNode->GetUniqueID());
+
+				GroomComponentNode->SetGroomDependencyUid(GroomFactoryNodeUid);
+				GroomComponentNode->SetGroomBindingDependencyUid(FactoryNodeUid);
 			}
 		}
 	}

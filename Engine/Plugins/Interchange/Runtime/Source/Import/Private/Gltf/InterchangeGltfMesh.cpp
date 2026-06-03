@@ -104,174 +104,115 @@ namespace UE::Interchange::Gltf::Private
 	bool GetSkeletalMeshDescriptionForPayLoadKey(const GLTF::FAsset& GltfAsset, const FString& PayLoadKey, const FTransform& MeshGlobalTransform, FMeshDescription& MeshDescription, TArray<FString>* OutJointUniqueNames)
 	{
 		TArray<FString> PayLoadKeys;
-		PayLoadKey.ParseIntoArray(PayLoadKeys, TEXT(":"));
+		PayLoadKey.ParseIntoArray(PayLoadKeys, TEXT(":")); //in case processing legacy payloadkey.
 		TMap<int32, TArray<int32>> MeshIndexToSkinIndicesMap;
 
-		int32 MeshIndex = 0;
-		for (const FString& SubPayLoadKey : PayLoadKeys)
-		{
-			int32 MeshAndSkinIndex = 0;
-			LexFromString(MeshAndSkinIndex, *SubPayLoadKey);
-
-			MeshIndex = MeshAndSkinIndex & 0xFFFF;
-			const int32 SkinIndex = MeshAndSkinIndex >> 16;
-
-			if (!GltfAsset.Meshes.IsValidIndex(MeshIndex) || !GltfAsset.Skins.IsValidIndex(SkinIndex))
-			{
-				continue;
-			}
-
-			TArray<int32>& SkinIndices = MeshIndexToSkinIndicesMap.FindOrAdd(MeshIndex);
-			SkinIndices.Add(SkinIndex);
-		}
-		if (MeshIndexToSkinIndicesMap.Array().Num() > 1)
-		{
-			//invalid scenario, because its indicating that the skeletal mesh payload key contains multiple mesh targets.
-			return false;
-		}
-
-		if (MeshIndexToSkinIndicesMap.Array().Num() == 0)
+		if (PayLoadKeys.Num() == 0)
 		{
 			return false;
 		}
 
-		FMeshDescription BaseMeshDescription;
+		FString PayloadKeyToUse = PayLoadKeys[0]; //we drop all other payloads, only use the first Mesh + Skin index combination regardless of version.
+
+		int32 MeshAndSkinIndex = 0;
+		LexFromString(MeshAndSkinIndex, *PayloadKeyToUse);
+
+		const int32 MeshIndex = MeshAndSkinIndex & 0xFFFF;
+		const int32 SkinIndex = MeshAndSkinIndex >> 16;
+
+		if (!GltfAsset.Meshes.IsValidIndex(MeshIndex) || !GltfAsset.Skins.IsValidIndex(SkinIndex))
+		{
+			return false;
+		}
+
+		MeshDescription = FMeshDescription();
 
 		const GLTF::FMesh& GltfMesh = GltfAsset.Meshes[MeshIndex];
 		GLTF::FMeshFactory MeshFactory;
 		MeshFactory.SetUniformScale(GltfUnitConversionMultiplier); // GLTF is in meters while UE is in centimeters
-		MeshFactory.FillMeshDescription(GltfMesh, MeshGlobalTransform, &BaseMeshDescription);
+		MeshFactory.FillMeshDescription(GltfMesh, MeshGlobalTransform, &MeshDescription);
 
-		PatchPolygonGroups(BaseMeshDescription, GltfAsset);
+		PatchPolygonGroups(MeshDescription, GltfAsset);
 
-		TArray<FMeshDescription> SkinnedMeshDescriptions;
-		TMap<int32, TArray<FString>> SkinVsLocalJointNames;
-		const TArray<int32>& SkinIndices = MeshIndexToSkinIndicesMap[MeshIndex];
+		const GLTF::FSkinInfo& Skin = GltfAsset.Skins[SkinIndex];
 
-		for (size_t Index = 0; Index < SkinIndices.Num(); Index++)
+		FSkeletalMeshAttributes SkeletalMeshAttributes(MeshDescription);
+		SkeletalMeshAttributes.Register(true);
+
+		using namespace UE::AnimationCore;
+		TMap<FVertexID, TArray<FBoneWeight>> RawBoneWeights;
+
+		//Add the influence data in the skeletalmesh description
+		FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
+
+		const TArray<GLTF::FMeshFactory::FIndexVertexIdMap>& PositionIndexToVertexIdPerPrim = MeshFactory.GetPositionIndexToVertexIdPerPrim();
+
+		for (size_t JoinIndex = 0; JoinIndex < Skin.Joints.Num(); JoinIndex++)
 		{
-			FMeshDescription& SkinnedMeshDescription = SkinnedMeshDescriptions.Add_GetRef(BaseMeshDescription);
-			const int32 SkinIndex = SkinIndices[Index];
+			OutJointUniqueNames->Add(GltfAsset.Nodes[Skin.Joints[JoinIndex]].Name);
+		}
 
-			if (SkinIndex == INDEX_NONE)
+		for (int32 PrimIndex = 0; PrimIndex < GltfMesh.Primitives.Num(); ++PrimIndex)
+		{
+			const GLTF::FPrimitive& Prim = GltfMesh.Primitives[PrimIndex];
+
+			TArray<GLTF::FJointInfluence> JointInfluences;
+			Prim.GetJointInfluences(JointInfluences);
+
+			const GLTF::FMeshFactory::FIndexVertexIdMap& PositionIndexToVertexId = PositionIndexToVertexIdPerPrim[PrimIndex];
+
+			for (int32 PositionIndex = 0; PositionIndex < JointInfluences.Num(); ++PositionIndex)
 			{
-				continue;
-			}
-			const GLTF::FSkinInfo& Skin = GltfAsset.Skins[SkinIndex];
-
-			FSkeletalMeshAttributes SkeletalMeshAttributes(SkinnedMeshDescription);
-			SkeletalMeshAttributes.Register(true);
-
-			using namespace UE::AnimationCore;
-			TMap<FVertexID, TArray<FBoneWeight>> RawBoneWeights;
-
-			//Add the influence data in the skeletalmesh description
-			FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
-
-			const TArray<GLTF::FMeshFactory::FIndexVertexIdMap>& PositionIndexToVertexIdPerPrim = MeshFactory.GetPositionIndexToVertexIdPerPrim();
-
-			TArray<FString>& LocalJointNames = SkinVsLocalJointNames.FindOrAdd(SkinIndex);
-			for (size_t JoinIndex = 0; JoinIndex < Skin.Joints.Num(); JoinIndex++)
-			{
-				OutJointUniqueNames->Add(GltfAsset.Nodes[Skin.Joints[JoinIndex]].Name);
-				LocalJointNames.Add(GltfAsset.Nodes[Skin.Joints[JoinIndex]].Name);
-			}
-
-			for (int32 PrimIndex = 0; PrimIndex < GltfMesh.Primitives.Num(); ++PrimIndex)
-			{
-				const GLTF::FPrimitive& Prim = GltfMesh.Primitives[PrimIndex];
-
-				TArray<GLTF::FJointInfluence> JointInfluences;
-				Prim.GetJointInfluences(JointInfluences);
-
-				const GLTF::FMeshFactory::FIndexVertexIdMap& PositionIndexToVertexId = PositionIndexToVertexIdPerPrim[PrimIndex];
-
-				for (int32 PositionIndex = 0; PositionIndex < JointInfluences.Num(); ++PositionIndex)
+				const FVertexID* VertexID = PositionIndexToVertexId.Find(PositionIndex);
+				if (!VertexID || !ensure(MeshDescription.IsVertexValid(*VertexID)))
 				{
-					const FVertexID* VertexID = PositionIndexToVertexId.Find(PositionIndex);
-					if (!VertexID || !ensure(SkinnedMeshDescription.IsVertexValid(*VertexID)))
+					continue;
+				}
+
+				for (int32 BoneIndex = 0; BoneIndex < 4; ++BoneIndex)
+				{
+					const int32 JointIndex = JointInfluences[PositionIndex].ID[BoneIndex];
+					const int32 NodeIndex = Skin.Joints[JointIndex];
+					const float Weight = JointInfluences[PositionIndex].Weight[BoneIndex];
+
+					const GLTF::FNode* Bone = &GltfAsset.Nodes[NodeIndex];
+
+					TArray<FBoneWeight>* BoneWeights = RawBoneWeights.Find(*VertexID);
+					if (BoneWeights)
 					{
-						continue;
-					}
-
-					for (int32 BoneIndex = 0; BoneIndex < 4; ++BoneIndex)
-					{
-						const int32 JointIndex = JointInfluences[PositionIndex].ID[BoneIndex];
-						const int32 NodeIndex = Skin.Joints[JointIndex];
-						const float Weight = JointInfluences[PositionIndex].Weight[BoneIndex];
-
-						const GLTF::FNode* Bone = &GltfAsset.Nodes[NodeIndex];
-
-						TArray<FBoneWeight>* BoneWeights = RawBoneWeights.Find(*VertexID);
-						if (BoneWeights)
+						// Do we already have a weight for this bone?
+						bool bShouldAdd = true;
+						for (int32 WeightIndex = 0; WeightIndex < BoneWeights->Num(); WeightIndex++)
 						{
-							// Do we already have a weight for this bone?
-							bool bShouldAdd = true;
-							for (int32 WeightIndex = 0; WeightIndex < BoneWeights->Num(); WeightIndex++)
+							FBoneWeight& BoneWeight = (*BoneWeights)[WeightIndex];
+							if (BoneWeight.GetBoneIndex() == JointIndex)
 							{
-								FBoneWeight& BoneWeight = (*BoneWeights)[WeightIndex];
-								if (BoneWeight.GetBoneIndex() == JointIndex)
+								if (BoneWeight.GetWeight() < Weight)
 								{
-									if (BoneWeight.GetWeight() < Weight)
-									{
-										BoneWeight.SetWeight(Weight);
-									}
-									bShouldAdd = false;
-									break;
+									BoneWeight.SetWeight(Weight);
 								}
-							}
-							if (bShouldAdd)
-							{
-								BoneWeights->Add(FBoneWeight(JointIndex, Weight));
+								bShouldAdd = false;
+								break;
 							}
 						}
-						else
+						if (bShouldAdd)
 						{
-							RawBoneWeights.Add(*VertexID).Add(FBoneWeight(JointIndex, Weight));
+							BoneWeights->Add(FBoneWeight(JointIndex, Weight));
 						}
 					}
-				}
-			}
-
-			// Add all the raw bone weights. This will cause the weights to be sorted and re-normalized after culling to max influences.
-			for (const TTuple<FVertexID, TArray<FBoneWeight>>& Item : RawBoneWeights)
-			{
-				VertexSkinWeights.Set(Item.Key, Item.Value);
-			}
-		}
-
-		FStaticMeshOperations::FAppendSettings AppendSettings;
-		for (int32 ChannelIdx = 0; ChannelIdx < FStaticMeshOperations::FAppendSettings::MAX_NUM_UV_CHANNELS; ++ChannelIdx)
-		{
-			AppendSettings.bMergeUVChannels[ChannelIdx] = true;
-		}
-		for (size_t Index = 1; Index < SkinnedMeshDescriptions.Num(); Index++)
-		{
-			const int32 VertexOffset = SkinnedMeshDescriptions[0].Vertices().Num();
-			FSkeletalMeshOperations::FSkeletalMeshAppendSettings SkeletalMeshAppendSettings;
-			SkeletalMeshAppendSettings.SourceVertexIDOffset = VertexOffset;
-			const int32 LocalJointCount = SkinVsLocalJointNames[SkinIndices[Index]].Num();
-			SkeletalMeshAppendSettings.SourceRemapBoneIndex.AddZeroed(LocalJointCount);
-			for (int32 LocalJointIndex = 0; LocalJointIndex < LocalJointCount; ++LocalJointIndex)
-			{
-				SkeletalMeshAppendSettings.SourceRemapBoneIndex[LocalJointIndex] = LocalJointIndex;
-				const FString& LocalJointName = SkinVsLocalJointNames[SkinIndices[Index]][LocalJointIndex];
-				for (int32 GlobalJointNamesIndex = 0; GlobalJointNamesIndex < OutJointUniqueNames->Num(); ++GlobalJointNamesIndex)
-				{
-					FString temp = (*OutJointUniqueNames)[GlobalJointNamesIndex];
-					if (temp.Equals(LocalJointName))
+					else
 					{
-						SkeletalMeshAppendSettings.SourceRemapBoneIndex[LocalJointIndex] = GlobalJointNamesIndex;
-						break;
+						RawBoneWeights.Add(*VertexID).Add(FBoneWeight(JointIndex, Weight));
 					}
 				}
 			}
-
-			FStaticMeshOperations::AppendMeshDescription(SkinnedMeshDescriptions[Index], SkinnedMeshDescriptions[0], AppendSettings);
-			FSkeletalMeshOperations::AppendSkinWeight(SkinnedMeshDescriptions[Index], SkinnedMeshDescriptions[0], SkeletalMeshAppendSettings);
 		}
 
-		MeshDescription = SkinnedMeshDescriptions[0];
+		// Add all the raw bone weights. This will cause the weights to be sorted and re-normalized after culling to max influences.
+		for (const TTuple<FVertexID, TArray<FBoneWeight>>& Item : RawBoneWeights)
+		{
+			VertexSkinWeights.Set(Item.Key, Item.Value);
+		}
 
 		PrintGltfMessages(MeshFactory);
 

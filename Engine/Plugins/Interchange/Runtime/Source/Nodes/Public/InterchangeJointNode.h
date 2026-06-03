@@ -12,7 +12,7 @@
 class UInterchangeBaseNodeContainer;
 
 UCLASS(BlueprintType, MinimalAPI)
-class UInterchangeJointNode : public UInterchangeSceneNode
+class UE_DEPRECATED(6.0, "UInterchangeJointNode is deprecated; use the UInterchangeBoneNode instead.") UInterchangeJointNode : public UInterchangeSceneNode
 {
 	GENERATED_BODY()
 

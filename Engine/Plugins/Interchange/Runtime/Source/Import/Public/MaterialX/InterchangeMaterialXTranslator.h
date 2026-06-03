@@ -11,7 +11,6 @@
 
 class UInterchangeTextureNode;
 class UInterchangeBaseLightNode;
-class UInterchangeSceneNode;
 
 UCLASS(MinimalAPI, BlueprintType)
 class UInterchangeMaterialXTranslator

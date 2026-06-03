@@ -18,7 +18,6 @@
 #define UE_API INTERCHANGEIMPORT_API
 
 class UInterchangeInstancedStaticMeshComponentNode;
-class UInterchangeSceneNode;
 class UInterchangeSkeletalMeshFactoryNode;
 class USkeletalMesh;
 class USkeleton;

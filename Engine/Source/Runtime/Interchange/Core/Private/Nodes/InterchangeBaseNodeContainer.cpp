@@ -212,7 +212,7 @@ UInterchangeFactoryBaseNode* UInterchangeBaseNodeContainer::GetFactoryNode(const
 	return FactoryNode;
 }
 
-bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid)
+bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID, const FString& NewParentNodeUid, bool bAllowWeakReference)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::SetNodeParentUid)
 	const bool bClearParent = NewParentNodeUid == UInterchangeBaseNode::InvalidNodeUid();
@@ -223,7 +223,7 @@ bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID
 		return false;
 	}
 
-	if (!bClearParent && !Nodes.Contains(NewParentNodeUid))
+	if (!bAllowWeakReference && !bClearParent && !Nodes.Contains(NewParentNodeUid))
 	{
 		return false;
 	}
@@ -249,7 +249,7 @@ bool UInterchangeBaseNodeContainer::SetNodeParentUid(const FString& NodeUniqueID
 
 		//Update the children cache
 		TArray<FString>& Children = ChildrenCache.FindOrAdd(NewParentNodeUid);
-		Children.Add(NodeUniqueID);
+		Children.AddUnique(NodeUniqueID);
 	}
 
 	return true;
@@ -544,7 +544,7 @@ void UInterchangeBaseNodeContainer::SetupNode(UInterchangeBaseNode* Node, const 
 
 	if (ParentNodeUID.Len())
 	{
-		SetNodeParentUid(NodeUID, ParentNodeUID);
+		SetNodeParentUid(NodeUID, ParentNodeUID, true /*bAllowWeakReference*/);
 	}
 }
 

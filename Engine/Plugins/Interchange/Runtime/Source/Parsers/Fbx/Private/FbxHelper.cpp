@@ -158,6 +158,23 @@ namespace UE
 				return UniqueID;
 			}
 
+			uint32 FFbxHelper::GetNumberOfParents(const FbxNode* Node) const
+			{
+				if (!Node)
+				{
+					return 0;
+				}
+				uint32 ParentCounter = 0;
+				const FbxNode* ParentNode = Node->GetParent();
+				while (ParentNode)
+				{
+					ParentCounter++;
+					ParentNode = ParentNode->GetParent();
+				}
+
+				return ParentCounter;
+			}
+
 			void FFbxHelper::ManageNamespace(FString& ObjectName) const
 			{
 				if (bKeepFbxNamespace)

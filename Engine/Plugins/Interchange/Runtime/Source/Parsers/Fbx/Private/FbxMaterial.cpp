@@ -469,6 +469,11 @@ namespace UE
 			
 			void FFbxMaterial::AddAllNodeMaterials(UInterchangeSceneNode* SceneNode, FbxNode* ParentFbxNode, UInterchangeBaseNodeContainer& NodeContainer)
 			{
+				if (!SceneNode)
+				{
+					return;
+				}
+
 				int32 MaterialCount = ParentFbxNode->GetMaterialCount();
 				TMap<FbxSurfaceMaterial*, int32> UniqueSlotNames;
 				UniqueSlotNames.Reserve(MaterialCount);

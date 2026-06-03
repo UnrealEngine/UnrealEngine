@@ -250,7 +250,9 @@ public:
 	}
 
 	/** Create a UInterchangeSkeletonFactoryNode */
-	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/);
+	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, 
+		const FString& RootJointUid /*SkeletonId*/, const FString& SourceFileName/*Used for Warning generation*/,
+		const FString& InstancingNodeUid = TEXT(""), const FTransform& GlobalOffsetTransform = FTransform::Identity, const bool bIsFirstInstance = false);
 
 	UE_API bool IsSkeletonValid() const;
 };

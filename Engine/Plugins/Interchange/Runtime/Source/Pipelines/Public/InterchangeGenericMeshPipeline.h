@@ -385,10 +385,14 @@ private:
 
 	/*
 	* This function will create the SkeletalMeshFactoryNode and all necessary UInterchangeSkeletalMeshLodDataNode nodes.
-	*	It will also process/parse all input nodes into the created UInterchangeSkeletalMeshLodDataNode nodes, and will also generate the Transforms that should be used for Mesh acquisitions.
-	* @param NodeUids - NodeUid Can be Mesh(Mesh/LODContainer/Bundle) or MeshInstance (SceneNode instantiating a Mesh).
+	* bDifferentiateByInstance: when true, the instantiating scene node's UID is used to produce a unique factory node UID per instance (used when bBakeMeshes=true).
+	* @param InstanceUids - Expects UInterchangeSceneNode UIDs.
 	*/
-	UE_API UInterchangeSkeletalMeshFactoryNode* CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TArray<FString>& NodeUids);
+	UE_API UInterchangeSkeletalMeshFactoryNode* CreateSkeletalMeshFactoryNode(const FString& SkeletonFactoryNodeUid, const TArray<FString>& InstanceUids, const bool bDifferentiateByInstance = true);
+
+	/** This function creates the SkeletalMeshFactoryNode and sets up the common configurations to it (does not create the UInterchangeSkeletalMeshLodDataNodes nor does it setup the nanite assembly dependencies).*/
+	UE_API UInterchangeSkeletalMeshFactoryNode* CreateSkeletalMeshFactoryNodeCommon(const FString& SkeletonFactoryNodeUid, 
+		const UInterchangeSceneNode* InstantiatingSceneNode/*if any*/, const FString& AssetNodeUid);
 
 	/**
 	 * This function will finish creating the skeletalmesh asset

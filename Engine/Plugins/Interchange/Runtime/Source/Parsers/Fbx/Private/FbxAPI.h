@@ -156,6 +156,9 @@ namespace UE
 
 				FbxAMatrix JointOrientationMatrix;
 
+				/** Gets the Root Joint Node aka the Skeleton node. */
+				FbxNode* GetSkeletonNode(FbxNode* Link);
+
 				/**
 				 * Critical section to avoid getting multiple payload in same time.
 				 * The FBX evaluator use a cache mechanism for evaluating global transform that is not thread safe.

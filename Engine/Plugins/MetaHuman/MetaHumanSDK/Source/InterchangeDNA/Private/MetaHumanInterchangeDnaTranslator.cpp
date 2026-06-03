@@ -17,7 +17,8 @@
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "Logging/StructuredLog.h"
 #include "HAL/IConsoleManager.h"
 
@@ -317,27 +318,33 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			}
 			// Creating a SkinnedMessNode.
 			NodeContainer.SetupNode(MeshNode, MeshUniqueId, MeshName, EInterchangeNodeContainerType::TranslatedAsset);
-			MeshNode->SetSkinnedMesh(true); // Designate mesh as a skeletal mesh.
 
 			// Add joint dependencies for every mesh by looking at the skin weights.
 			const int32 MeshVertexCount = DNAReader->GetVertexPositionCount(MeshIndex);
 			if (MeshVertexCount > 0)
 			{
-				TArray<FString> JointNodeUniqueIDs;
+				uint32 SkeletonParentCount = UINT32_MAX;
+				int32 SkeletonJointIndex = INDEX_NONE;
+
 				for (int32 VertexIndex = 0; VertexIndex < MeshVertexCount; VertexIndex++)
 				{
 					TArrayView<const uint16> SkinJointIndices = DNAReader->GetSkinWeightsJointIndices(MeshIndex, VertexIndex);
 
-					JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num() + SkinJointIndices.Num());
 					for (int32 JointIndex : SkinJointIndices)
 					{
-						FString JointUid = GetJointHierarchyName(DNAReader, JointIndex);
-						if (!JointNodeUniqueIDs.Contains(JointUid))
+						uint32 CurrentJointParentCount = GetJointHierarchyParentCount(DNAReader, JointIndex);
+						if (SkeletonParentCount > CurrentJointParentCount)
 						{
-							JointNodeUniqueIDs.Add(JointUid);
-							MeshNode->SetSkeletonDependencyUid(JointUid);
+							SkeletonParentCount = CurrentJointParentCount;
+							SkeletonJointIndex = JointIndex;
 						}
 					}
+				}
+
+				if (SkeletonJointIndex != INDEX_NONE)
+				{
+					FString JointUid = GetJointHierarchyName(DNAReader, SkeletonJointIndex);
+					MeshNode->SetSkeletonDependencyUid(JointUid);
 				}
 			}
 
@@ -351,7 +358,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			if (ensure(!PayloadContexts.Contains(PayLoadKey)))
 			{
 				TSharedPtr<FDnaMeshPayloadContext> DnaMeshPayload = MakeShared<FDnaMeshPayloadContext>();
-				DnaMeshPayload->bIsSkinnedMesh = MeshNode->IsSkinnedMesh();
+				DnaMeshPayload->bIsSkinnedMesh = MeshNode->IsSkinned();
 				DnaMeshPayload->DnaLodIndex = LODIndex;
 				DnaMeshPayload->DnaMeshIndex = MeshIndex;
 				PayloadContexts.Add(PayLoadKey, DnaMeshPayload);
@@ -467,7 +474,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		int32 ParentIndex = DNAReader->GetJointParentIndex(JointIndex);
 		const bool bIsRootNode = JointIndex == ParentIndex;
 
-		UInterchangeJointNode* JointNode = NewObject<UInterchangeJointNode>(&NodeContainer, NAME_None);
+		UInterchangeBoneNode* JointNode = NewObject<UInterchangeBoneNode>(&NodeContainer, NAME_None);
 		if (!ensure(JointNode))
 		{
 			UE_LOGFMT(InterchangeDNATranslator, Error, "Scene (joint) node allocation failed when importing DNA.");
@@ -515,6 +522,27 @@ FString UMetaHumanInterchangeDnaTranslator::GetJointHierarchyName(TSharedPtr<IDN
 		}
 	}
 	return UniqueID;
+}
+
+uint32 UMetaHumanInterchangeDnaTranslator::GetJointHierarchyParentCount(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const
+{
+	TArray<FString> UniqueIDTokens;
+	int32 ParentIndex = JointIndex;
+	do
+	{
+		UniqueIDTokens.Add(InDNAReader->GetJointName(ParentIndex));
+		JointIndex = ParentIndex;
+		ParentIndex = InDNAReader->GetJointParentIndex(ParentIndex);
+
+	} while (ParentIndex != JointIndex);
+
+	// Add missing joints (in reverse order, root being the last token added)
+	for (auto it = UE::MetaHuman::DNAMissingJoints.rbegin(); it != UE::MetaHuman::DNAMissingJoints.rend(); ++it)
+	{
+		UniqueIDTokens.Add(*it);
+	}
+	uint32 ParentCount = UniqueIDTokens.Num() ? (UniqueIDTokens.Num() - 1) : 0;
+	return ParentCount;
 }
 
 FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform, const FDNAConfig& DNAConfig) const
@@ -623,7 +651,7 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 	for (const FString& MissingJoint : UE::MetaHuman::DNAMissingJoints)
 	{
 		Hierarchy = Hierarchy.IsEmpty() ? MissingJoint : Hierarchy + "." + MissingJoint;
-		UInterchangeJointNode* JointNode = NewObject<UInterchangeJointNode>(&NodeContainer, NAME_None);
+		UInterchangeBoneNode* JointNode = NewObject<UInterchangeBoneNode>(&NodeContainer, NAME_None);
 		NodeContainer.SetupNode(JointNode, Hierarchy, MissingJoint, EInterchangeNodeContainerType::TranslatedScene, LastNodeId);
 
 		JointNode->SetDisplayLabel(MissingJoint);

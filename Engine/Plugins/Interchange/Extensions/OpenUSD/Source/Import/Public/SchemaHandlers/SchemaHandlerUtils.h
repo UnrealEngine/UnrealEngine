@@ -15,6 +15,7 @@
 
 #define UE_API INTERCHANGEOPENUSDIMPORT_API
 
+class UInterchangeMeshBaseNode;
 class UInterchangeMeshNode;
 class UInterchangeSceneNode;
 class UInterchangeUsdContext;
@@ -68,6 +69,11 @@ namespace UE::Interchange::USD
 	*/
 	UE_API FString GetMeshPrimPathFromNodeUid(const FString& NodeUid);
 
+	/**
+	* Reverses the MakeRootBoneNodeUid composition to acquire the SkeletonPrimPath.
+	* NodeUID expected to be of the following composition: BonePrefix + BonePrefix + SkeletonPrimPath + RootBoneUidSuffix + HashPostfix
+	*/
+	UE_API FString GetSkeletonPrimPathFromNodeUid(const FString& NodeUid);
 
 	/**
 	 * Produces a node UID intended to be used by interchange scene nodes that represent USD bones. This also internally uses calls MakeNodeUid().
@@ -395,6 +401,17 @@ namespace UE::Interchange::USD
 	* Queries the Mesh PrimPath from the BaseNode, if it does not exist it will try to deduce form the UniqueID.
 	*/
 	UE_API FString GetMeshPrimPath(const UInterchangeBaseNode& BaseNode);
+
+	/**
+	* Creates Skeleton Space SceneNode and sets the SkinnedMesh as the AssetInstanceUid in case Skinned, or sets the AssetInstanceUid directly if it is Non-Skinned.
+	* @param OriginalSceneNode - The original scene node that was supposed to instantiate the AssetNode, (used for non-skinned meshes)
+	* @param TraversalInfo - Used to acquire the SkelAnimationPrim
+	*/
+	UE_API void SetupMeshNodeAssetInstanceUid(
+		UInterchangeUsdContext& UsdContext, 
+		UInterchangeSceneNode* OriginalSceneNode, 
+		const UInterchangeMeshBaseNode* AssetNode, 
+		const FTraversalInfo& TraversalInfo);
 }
 
 #undef UE_API

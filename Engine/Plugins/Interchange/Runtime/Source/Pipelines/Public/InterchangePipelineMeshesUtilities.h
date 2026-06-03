@@ -6,6 +6,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
+#include "InterchangeMeshBaseNode.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
@@ -17,9 +18,8 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogInterchangePipelineMeshesUtilities, Log, All);
 
-class UInterchangeBaseNodeContainer;
+class UInterchangeMeshBaseNode;
 class UInterchangeMeshNode;
-class UInterchangeSceneNode;
 
 /*
 * A mesh instance is a description of a translated scene node that points to a translated mesh asset.
@@ -31,7 +31,7 @@ struct FInterchangeMeshInstance
 	GENERATED_BODY()
 
 	FInterchangeMeshInstance()
-		: bReferenceSkinnedMesh(false)
+		: ReferenceMeshSkinComposition(EInterchangeMeshSkinCompositionType::NotSkinned)
 		, bReferenceMorphTarget(false)
 		, bHasMorphTargets(false)
 		, bIsGeometryCache(false)
@@ -41,14 +41,22 @@ struct FInterchangeMeshInstance
 	{
 	}
 
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	bool bReferenceSkinnedMesh;
+	//FInterchangeMeshGeometry's cached values:
+	//Given that a MeshInstance can instantiate a single FInterchangeGeometry only,
+	//	these values are effective caches (so that we don't have to parse the FInterchangeMeshGeometry list with ReferencingMeshGeometryUID)
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	bool bReferenceMorphTarget;
+	EInterchangeMeshSkinCompositionType ReferenceMeshSkinComposition; //FInterchangeMeshGeometry::MeshSkinComposition
+
+	bool IsSkinned() const { return ReferenceMeshSkinComposition != EInterchangeMeshSkinCompositionType::NotSkinned; }
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	bool bHasMorphTargets;
+	bool bReferenceMorphTarget; //FInterchangeMeshGeometry::IsMorphTarget
+
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
+	bool bHasMorphTargets;		//FInterchangeMeshGeometry::HasMoprhTargetDependencies
+
+	//
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	bool bIsGeometryCache;
@@ -67,14 +75,8 @@ struct FInterchangeMeshInstance
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	TObjectPtr<const UInterchangeBaseNode> InstancingNode; 
 
-	/**
-	 * All mesh geometry referenced by this MeshInstance.
-	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TArray<FString> ReferencingMeshGeometryUids;
-
-	//Returns true if this mesh instance is instanced from a Joint node (i.e. part of a skeleton)
-	bool IsNestedInSkeleton() const;
+	FString ReferencingMeshGeometryUID;
 
 	//Returns true if the associated SceneNode is flagged as DoNotInstantiateInLevel.
 	bool DoNotInstantiateInLevel() const;
@@ -89,13 +91,11 @@ struct FInterchangeMeshGeometry
 	GENERATED_BODY()
 
 	FInterchangeMeshGeometry()
-		: BaseNode(nullptr)
-		, bIsReferencedBySkeleton(false)
+		: MeshBaseNode(nullptr)
 		, bHasTransformAnimationTrack(false)
 		, bIsMorphTarget(false)
-		, bIsSkinnedMesh(false)
+		, MeshSkinComposition(EInterchangeMeshSkinCompositionType::NotSkinned)
 		, bHasMorphTargetDependencies(false)
-		, bHasSkeletonDependencies(false)
 		, bHasAssemblyPartDependencies(false)
 		, AssemblyPartDependenciesArray()
 		, AllUnderlyingMeshNodeUidsArray()
@@ -106,7 +106,7 @@ struct FInterchangeMeshGeometry
 	 * The UInterchangeMeshNode or UInterchangeMeshLODContainerNode pointer represented by this structure.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	TObjectPtr<const UInterchangeBaseNode> BaseNode = nullptr;
+	TObjectPtr<const UInterchangeMeshBaseNode> MeshBaseNode = nullptr;
 
 	/**
 	 * All instancing Node Uids.
@@ -121,23 +121,24 @@ struct FInterchangeMeshGeometry
 	TArray<FString> AttachedSocketUids;
 
 	/*
-	* Indicates that at least 1 of the Instancing Node Uids is a Joint (aka part of a skeleton) or not.
-	*/
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	bool bIsReferencedBySkeleton;
-
-	/*
 	* Indicates that at least 1 of the Instancing Node Uids has a transform animation.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
 	bool bHasTransformAnimationTrack;
 
-	void SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeBaseNode* InBaseNode);
+	/*
+	* List of Node Uids that consume this given Geometry (MeshNode).
+	*/
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
+	TArray<FString> UidsOfConsumingAssetNodes;
 
-	bool IsMorphTarget() const;
-	bool IsSkinnedMesh() const { return bIsSkinnedMesh; };
+
+	void SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeMeshBaseNode* InMeshBaseNode);
+
+	bool IsMorphTarget() const { return bIsMorphTarget; }
+	bool IsSkinned() const { return MeshSkinComposition != EInterchangeMeshSkinCompositionType::NotSkinned; }
+	EInterchangeMeshSkinCompositionType GetMeshSkinCompositionType() const { return MeshSkinComposition; }
 	bool HasMorphTargetDependencies() const { return bHasMorphTargetDependencies; };
-	bool HasSkeletonDependecies() const { return bHasSkeletonDependencies; };
 	bool HasAssemblyPartDependencies() const { return bHasAssemblyPartDependencies; };
 	void GetAssemblyPartDependencies(TArray<FString>& AssemblyPartDependencies) const { AssemblyPartDependencies = AssemblyPartDependenciesArray; };
 	
@@ -145,33 +146,10 @@ struct FInterchangeMeshGeometry
 
 private:
 
-	/**
-	* Helper function to parse/process the above public functions on a UInterchangeMeshnode or UInterchangeMeshLODContainerNode.
-	*/
-	template <class T>
-	T ParseMeshOrLODContainerNode(const UInterchangeBaseNodeContainer& BaseNodeContainer, T DefaultValue, TFunctionRef<T(T, T)> HandleConflictFunction, TFunctionRef<T(const UInterchangeMeshNode* MeshNode)> MeshFunction) const;
-
-	static bool BoolConflictHandler(bool bLeft, bool bRight);
-	/*
-	* Used for handling SkeletonRootUid conflicts, which shouldn't happen.
-	*/
-	static FString StringConflictHandler(const FString& Left, const FString& Right);
-
-
-	/**
-	* Helper functions to set values
-	*/
-	void SetIsSkinnedMesh(const UInterchangeBaseNodeContainer& BaseNodeContainer);
-	void SetHasMorphTargetDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
-	void SetHasSkeletonDependecies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
-	void SetHasAssemblyPartDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
-	void SetAssemblyPartDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
-
 	//Values:
 	bool bIsMorphTarget;
-	bool bIsSkinnedMesh;
+	EInterchangeMeshSkinCompositionType MeshSkinComposition;
 	bool bHasMorphTargetDependencies;
-	bool bHasSkeletonDependencies;
 	bool bHasAssemblyPartDependencies;
 	TArray<FString> AssemblyPartDependenciesArray;
 	TArray<FString> AllUnderlyingMeshNodeUidsArray;

@@ -10,7 +10,6 @@
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeLODDataParser.h"
 #include "InterchangeMaterialFactoryNode.h"
-#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePhysicsAssetFactoryNode.h"
@@ -28,6 +27,7 @@
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "Nodes/InterchangeSourceNode.h"
 #if WITH_EDITOR
 #include "PhysicsAssetUtils.h"
 #endif //WITH_EDITOR
@@ -72,6 +72,45 @@ namespace UE::Interchange::SkeletalMeshGenericPipeline
 			if (RecursiveFindChildUid(BaseNodeContainer, SkeletonRootJointUid, NodeUid))
 			{
 				NodeUids.RemoveAt(NodeIndex);
+			}
+		}
+	}
+
+	namespace Private
+	{
+		void UpdateRecomputeTangents(UInterchangeBaseNodeContainer* BaseNodeContainer, TObjectPtr<UInterchangePipelineMeshesUtilities> PipelineMeshesUtilities, 
+			UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode, 
+			bool bRecomputeTangents, const TSet<FString>& UniqueMeshUids)
+		{
+			if (!BaseNodeContainer || !SkeletalMeshFactoryNode || !PipelineMeshesUtilities)
+			{
+				return;
+			}
+
+			// When Nanite is enabled, recomputed tangents are unused. Nanite generates its own tangents
+			// unless explicit tangent data is provided, so we can safely skip recomputation here.
+			bool bHasNaniteAssemblyDependencies = false;
+			if (PipelineMeshesUtilities->HasAssemblyMeshDependencies())
+			{
+				for (const FString& MeshUid : UniqueMeshUids)
+				{
+					if (const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshUid)))
+					{
+						if (MeshNode->GetAssemblyPartDependenciesCount() > 0)
+						{
+							bHasNaniteAssemblyDependencies = true;
+							break;
+						}
+					}
+				}
+			}
+
+			if (bRecomputeTangents && bHasNaniteAssemblyDependencies)
+			{
+				UE_LOGF(LogInterchangePipeline, Log, "UInterchangeGenericMeshPipeline: Disabling unnecessary tangent recomputation on Nanite skeletalmesh %ls", *SkeletalMeshFactoryNode->GetDisplayLabel());
+				bRecomputeTangents = false;
+
+				SkeletalMeshFactoryNode->SetCustomRecomputeTangents(bRecomputeTangents);
 			}
 		}
 	}
@@ -131,37 +170,221 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 			}
 		};
 
-	TMap<FString, TArray<FString>> MeshUidsPerSkeletonRootUid;
+	auto CreateSkeletalMeshFactoryNodeForSkeletonRootUid = [this, &SkeletalMeshFactoryDependencyOrderPerSkeletonRootNodeUid](const FString& RootJointUid, const TArray<FString>& InstanceUids, const bool bDifferentiateByInstance)
+		{
+			UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = CreateSkeletalMeshFactoryNode(RootJointUid, InstanceUids, bDifferentiateByInstance);
+
+			if (SkeletalMeshFactoryNode)
+			{
+				TArray<FString>& SkeletalMeshFactoryDependencyOrder = SkeletalMeshFactoryDependencyOrderPerSkeletonRootNodeUid.FindOrAdd(RootJointUid);
+				//Skeletal Mesh Factory are responsible of populating the USkeleton, and updating the skeleton is not multi thread safe, so we add dependency between skeletal mesh altering the same skeleton
+				//TODO make the skeletalMesh ReferenceSkeleton thread safe to allow multiple parallel skeletal mesh factory on the same skeleton asset.
+				int32 DependencyIndex = SkeletalMeshFactoryDependencyOrder.AddUnique(SkeletalMeshFactoryNode->GetUniqueID());
+				if (DependencyIndex > 0)
+				{
+					const FString SkeletalMeshFactoryNodeDependencyUid = SkeletalMeshFactoryDependencyOrder[DependencyIndex - 1];
+					SkeletalMeshFactoryNode->AddFactoryDependencyUid(SkeletalMeshFactoryNodeDependencyUid);
+				}
+			}
+		};
+
+	TMap<FString, TArray<FString>> SceneNodeUidsPerSkeletonRootUid;
 	const bool bUseSingleBoneForConvertedMeshes = CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_SkeletalMesh && CommonMeshesProperties->bSingleBoneSkeleton;
 	const bool bVisibleOnly = CombineSkeletalMeshesBehavior == EInterchangeCombineSkeletalMeshesBehavior::BySkeletonVisibleOnly;
-	PipelineMeshesUtilities->GetCombinedSkinnedMeshInstances(MeshUidsPerSkeletonRootUid, bUseSingleBoneForConvertedMeshes, bVisibleOnly);
+	PipelineMeshesUtilities->GetCombinedSkinnedMeshInstances(SceneNodeUidsPerSkeletonRootUid, bUseSingleBoneForConvertedMeshes, bVisibleOnly);
 
-	if (MeshUidsPerSkeletonRootUid.Num() > 0)
+	if (SceneNodeUidsPerSkeletonRootUid.Num() > 0)
 	{
 #if !WITH_EDITOR || !WITH_EDITORONLY_DATA
 		UE_LOGF(LogInterchangePipeline, Warning, "Cannot import skeletalMesh asset in runtime, this is an editor only feature.");
 #else
 		const FString SourceFileName = SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified");
 
-		for (const TPair<FString, TArray<FString>>& SkeletonRootUidAndMeshUids : MeshUidsPerSkeletonRootUid)
+		FTransform GlobalOffsetTransform = FTransform::Identity;
+		if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(BaseNodeContainer))
+		{
+			CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
+		}
+
+		for (const TPair<FString, TArray<FString>>& SkeletonRootUidAndMeshUids : SceneNodeUidsPerSkeletonRootUid)
 		{
 			const FString& SkeletonRootUid = SkeletonRootUidAndMeshUids.Key;
-			//Every iteration is a skeletal mesh asset that combine all MeshInstances sharing the same skeleton root node
-			CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceFileName);
-			
-			//The MeshUids can represent a SceneNode pointing on a MeshNode or directly a MeshNode;
-			const TArray<FString>& MeshNodeOrMeshInstanceNodeUids = SkeletonRootUidAndMeshUids.Value;
 
-			if (CombineSkeletalMeshesBehavior == EInterchangeCombineSkeletalMeshesBehavior::DoNotCombine)
+			const TArray<FString>& SceneNodeUids = SkeletonRootUidAndMeshUids.Value;
+
+			TMap<FString, TArray<FString>> InstanceUidsPerRigidGeometryUids;
+			TMap<FString, TArray<FString>> InstanceUidsPerSkinnedGeometryUids;
+			for (const FString& SceneNodeUid : SceneNodeUids)
 			{
-				for (const FString& MeshUid : MeshNodeOrMeshInstanceNodeUids)
+				const FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->GetMeshInstanceByUid(SceneNodeUid);
+				if (MeshInstance.IsSkinned())
 				{
-					CreateSkeletalMeshFactoryForSkeletonRootUid(SkeletonRootUid, { MeshUid });
+					InstanceUidsPerSkinnedGeometryUids.FindOrAdd(MeshInstance.ReferencingMeshGeometryUID).Add(SceneNodeUid);
+				}
+				else
+				{
+					InstanceUidsPerRigidGeometryUids.FindOrAdd(MeshInstance.ReferencingMeshGeometryUID).Add(SceneNodeUid);
+				}
+			}
+
+			//Given that the SceneNodeUids are grouped Per Skeleton
+			//+
+			//A non skinned (staticMesh) can only end up here (being used for SkeletalMesh) if the Force SKM is turned on.
+			//==============
+			//Which means that we are either processing Skinned or Rigid (Non-Skinned, StaticMeshes)
+			ensure(InstanceUidsPerRigidGeometryUids.IsEmpty() || InstanceUidsPerSkinnedGeometryUids.IsEmpty());
+
+			//	Further more we also know that processing Rigid/Static meshes can only be done via the same Skeleton 
+			// (no need for multiple Skeletons based on InstancingNode as the SkeletonTransform is Identity and the Skeleton is also identical for static meshes).
+			bool bProcessingStaticMeshes = !InstanceUidsPerRigidGeometryUids.IsEmpty() && InstanceUidsPerSkinnedGeometryUids.IsEmpty();
+
+			//Make sure that InstanceUids are sorted by lexical order, for better deterministic behavior.
+			auto OrderGroupings = [](TMap<FString, TArray<FString>>& InstanceUidsPerGeometryUids)
+				{
+					for (TPair<FString, TArray<FString>>& InstanceUidsPerGeometryUid : InstanceUidsPerGeometryUids)
+					{
+						InstanceUidsPerGeometryUid.Value.Sort();
+					}
+				};
+			OrderGroupings(InstanceUidsPerRigidGeometryUids);
+			OrderGroupings(InstanceUidsPerSkinnedGeometryUids);
+
+			/**
+			* The one thing that we know is that if we have bCombine && bBakeMeshes AND multipleInstances,
+			*	then the combination is ambiguous.
+			* What can we do in this hypothehical scenario?
+			*	- Combine all Gometries apart from the ones that were instanced.
+			*	- Instances should be their own assets.
+			*	- except for Static mesh instances!!!
+			*	- Then the questions becomes do we even need the new mechanism? (we do for splitting)
+			* So what are the rulesets?
+			*	- We always group instances by geometry.
+			*	- We deny the combination of any Skinned Geometries that has more than 1 instances.(regardless of bUsesExplicitSkeletalMeshGrouping, so we actually don't need this.)
+			*			. (as those cannot be combined) (that includes MeshNodes/LODContainers/MeshBundles, so MeshBundles cannot be combined)
+			*	- we prepare the scenarios for bCombine like this.
+			*		- bCombine false => all instances separate (and LODContainer gets split as well)
+			*		- bCombine true => we group based on the above (everything grouped except for Skinned geometries that are instanced more than once.)
+			*/
+
+			bool bCombine = CombineSkeletalMeshesBehavior != EInterchangeCombineSkeletalMeshesBehavior::DoNotCombine;
+			bool bBakeMeshes = CommonMeshesProperties->bBakeMeshes;
+
+			TArray<TArray<FString>> GroupedInstanceUids;
+			
+			
+			//Pre decision matrix:
+			//Group instances based on combinability.
+			TArray<FString> NoCombinationAllowed;
+			TArray<FString> CombinationAllowed;
+			if (!bBakeMeshes)
+			{
+				//If we are not baking meshes, then we only want the first instance of Rigid and Skinned geometries.
+
+				for (const TPair<FString, TArray<FString>>& InstanceUidsPerGeometryUid : InstanceUidsPerSkinnedGeometryUids)
+				{
+					if (InstanceUidsPerGeometryUid.Value.Num() > 1)
+					{
+						NoCombinationAllowed.Add(InstanceUidsPerGeometryUid.Value[0]);
+					}
+					else if (InstanceUidsPerGeometryUid.Value.Num() == 1)
+					{
+						CombinationAllowed.Add(InstanceUidsPerGeometryUid.Value[0]);
+					}
+				}
+
+				for (const TPair<FString, TArray<FString>>& InstanceUidsPerGeometryUid : InstanceUidsPerRigidGeometryUids)
+				{
+					if (InstanceUidsPerGeometryUid.Value.Num())
+					{
+						CombinationAllowed.Add(InstanceUidsPerGeometryUid.Value[0]);
+					}
 				}
 			}
 			else
 			{
-				CreateSkeletalMeshFactoryForSkeletonRootUid(SkeletonRootUid, MeshNodeOrMeshInstanceNodeUids);
+				//If we are baking meshes, then we want all the instances of Rigid and Skinned geometries.
+
+				for (const TPair<FString, TArray<FString>>& InstanceUidsPerGeometryUid : InstanceUidsPerSkinnedGeometryUids)
+				{
+					if (InstanceUidsPerGeometryUid.Value.Num() > 1)
+					{
+						NoCombinationAllowed.Append(InstanceUidsPerGeometryUid.Value);
+					}
+					else if (InstanceUidsPerGeometryUid.Value.Num() == 1)
+					{
+						CombinationAllowed.Append(InstanceUidsPerGeometryUid.Value);
+					}
+				}
+
+				for (const TPair<FString, TArray<FString>>& InstanceUidsPerGeometryUid : InstanceUidsPerRigidGeometryUids)
+				{
+					if (InstanceUidsPerGeometryUid.Value.Num())
+					{
+						CombinationAllowed.Append(InstanceUidsPerGeometryUid.Value);
+					}
+				}
+			}
+			CombinationAllowed.Sort();
+			NoCombinationAllowed.Sort();
+			
+			if (!CombinationAllowed.IsEmpty())
+			{
+				GroupedInstanceUids.Add(CombinationAllowed);
+			}
+			GroupedInstanceUids.Reserve(GroupedInstanceUids.Num() + NoCombinationAllowed.Num());
+			for (const FString& InstanceUid : NoCombinationAllowed)
+			{
+				GroupedInstanceUids.Add({ InstanceUid });
+			}
+
+			//Now that we have the GroupedInstanceUids we can start building the Skeleton(s) and SkeletalMesh factory nodes.
+
+			//!bBakeMeshes: if we are not baking then we don't need multiple skeletons to represent the data ever.
+			//bProcessingStaticMeshes: StaticMeshes, non-skinned, rigid meshes always have the same Skeleton, and do not require SkeletonTransform 
+			//							(because the Skeleton in that case is effectively the import Scene's hierarchy (or a single node, depending on the configuration))
+			//!JointNodeHierarchySeparated: if the JointNodeHierarchy is not separated yet then we cannot have Skeletal/Skeleton instantiated in multiple locations, (legacy path).
+			const UInterchangeBaseNode* RootJointNode = BaseNodeContainer->GetNode(SkeletonRootUid);
+			bool JointNodeHierarchySeparated = RootJointNode && RootJointNode->GetParentUid().IsEmpty();
+			bool bHaveOneSharedSkeleton = !bBakeMeshes || bProcessingStaticMeshes || !JointNodeHierarchySeparated;
+
+			auto CreateSkeletalMeshFactoryNodes = [&bCombine, bDifferentiateByInstance=bBakeMeshes, &CreateSkeletalMeshFactoryNodeForSkeletonRootUid](UInterchangeSkeletonFactoryNode* SkeletonFactoryNode, const TArray<FString> InstanceUids)
+				{
+					if (bCombine)
+					{
+						CreateSkeletalMeshFactoryNodeForSkeletonRootUid(SkeletonFactoryNode->GetUniqueID(), InstanceUids, bDifferentiateByInstance);
+					}
+					else
+					{
+						for (const FString& InstanceUid : InstanceUids)
+						{
+							CreateSkeletalMeshFactoryNodeForSkeletonRootUid(SkeletonFactoryNode->GetUniqueID(), { InstanceUid }, bDifferentiateByInstance);
+						}
+					}
+				};
+
+			if (bHaveOneSharedSkeleton)
+			{
+				//In this case we only need 1 Skeleton for Imported SkeletalMeshes.
+				bool bIsFirstInstance = true;
+				UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceFileName, TEXT(""), FTransform::Identity, bIsFirstInstance);
+
+				for (const TArray<FString>& InstanceUids : GroupedInstanceUids) //GroupInstanceUids:= InstanceUids to combine. Albeit given that bBakeMeshes==false the number of elements should be 1.
+				{
+					CreateSkeletalMeshFactoryNodes(SkeletonFactoryNode, InstanceUids);
+				}
+			}
+			else
+			{
+				//In this case we want 1 Skeleton per combination group.
+				bool bIsFirstInstance = true;
+				for (const TArray<FString>& InstanceUids : GroupedInstanceUids) //GroupInstanceUids:= InstanceUids to combine.
+				{
+					UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceFileName, InstanceUids[0], GlobalOffsetTransform, bIsFirstInstance);
+
+					CreateSkeletalMeshFactoryNodes(SkeletonFactoryNode, InstanceUids);
+
+					bIsFirstInstance = false;
+				}
 			}
 		}
 #endif
@@ -170,81 +393,67 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 	CreateAssemblyPartDependencies();
 }
 
-UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkeletalMeshFactoryNode(const FString& RootJointUid, const TArray<FString>& NodeUids)
+//#interchange_SceneRefactor_NOTE: bDifferentiateByInstance might not be the right approach, we need this because we built the SkeletalMeshFactoryNode creation system based on InstanceUids,
+//									however, when we are not baking we are effectively using the Assets not the SceneNode(Instances).
+//									So perhaps we should be querying the Skinned MeshGeometries and group them by the SkeletonDependencyUid...
+//									This would be more in line with the StaticMesh pipeline behavior as well.
+UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkeletalMeshFactoryNode(const FString& SkeletonFactoryNodeUid, const TArray<FString>& InstanceUids, const bool bDifferentiateByInstance)
 {
-	check(CommonMeshesProperties.IsValid());
-	check(CommonSkeletalMeshesAndAnimationsProperties.IsValid());
+	TArray<UInterchangeSkeletalMeshFactoryNode*> SkeletalMeshFactoryNodes;
+	
+	if (InstanceUids.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	//Check if its an Instance:
+	//(Current implementation is SceneNode instancing based (not asset orientated), so this at the moment is expected be an SceneNode.)
+	const UInterchangeSceneNode* InstancingSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(InstanceUids[0]));
+	if (!InstancingSceneNode)
+	{
+		return nullptr;
+	}
+
+	FString AssetNodeUid = TEXT("");
+	InstancingSceneNode->GetCustomAssetInstanceUid(AssetNodeUid);
+	if (!ensure(!AssetNodeUid.IsEmpty()))
+	{
+		return nullptr;
+	}
+
+	const UInterchangeBaseNode* BaseAssetNode = BaseNodeContainer->GetNode(AssetNodeUid);
+
+	UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = CreateSkeletalMeshFactoryNodeCommon(SkeletonFactoryNodeUid, bDifferentiateByInstance ? InstancingSceneNode : nullptr, AssetNodeUid);
+
+	if (!SkeletalMeshFactoryNode)
+	{
+		return nullptr;
+	}
+
+	FInterchangeMeshLODDataParser MeshLODDataParser(*BaseNodeContainer, SkeletalMeshFactoryNode, PipelineMeshesUtilities, this, SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified"), SkeletonFactoryNodeUid);
+	MeshLODDataParser.ProcessNodeUids(InstanceUids);
+
+	UE::Interchange::SkeletalMeshGenericPipeline::Private::UpdateRecomputeTangents(BaseNodeContainer, PipelineMeshesUtilities, SkeletalMeshFactoryNode, CommonMeshesProperties->bRecomputeTangents, MeshLODDataParser.GetUniqueMeshUids());
+
+	return SkeletalMeshFactoryNode;
+}
+
+UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkeletalMeshFactoryNodeCommon(const FString& SkeletonFactoryNodeUid, const UInterchangeSceneNode* InstantiatingSceneNode/*if any*/, const FString& AssetNodeUid)
+{
+	if (!ensure(CommonMeshesProperties.IsValid()) ||
+		!ensure(CommonSkeletalMeshesAndAnimationsProperties.IsValid()))
+	{
+		return nullptr;
+	}
+	
 	//Get the skeleton factory node
-	const FString SkeletonFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(RootJointUid);
 	UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletonFactoryNodeUid));
 	if (!ensure(SkeletonFactoryNode))
 	{
 		//Log an error
 		return nullptr;
 	}
-	
-	if (NodeUids.Num() == 0)
-	{
-		return nullptr;
-	}
-	
-	// Note: UInterchangeMeshBundleNode does not need a separate case here. When collapsing produces a
-	// MeshBundle, a scene node is created with AssetInstanceUid pointing to the bundle. The pipeline sees
-	// this scene node (via the UInterchangeSceneNode branch below), and the LOD data parser handles
-	// MeshBundle expansion when building the actual skeletal mesh geometry.
-	auto GetFirstNodeInfo = [this, &NodeUids](FString& OutFirstMeshNodeUid)->const UInterchangeBaseNode*
-	{
-		FString FirstNodeUid = NodeUids.Num() > 0 ? (NodeUids)[0] : FString();
-		for (int32 Index = 1; Index < NodeUids.Num(); ++Index)
-		{
-			if (NodeUids[Index] < FirstNodeUid)
-			{
-				FirstNodeUid = NodeUids[Index];
-			}
-		}
 
-		if (!FirstNodeUid.IsEmpty())
-		{
-			if (const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(BaseNodeContainer->GetNode(FirstNodeUid)))
-			{
-				OutFirstMeshNodeUid = FirstNodeUid;
-				
-				return MeshNode;
-			}
-
-			if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(FirstNodeUid)))
-			{
-				FString MeshNodeUid;
-				if (SceneNode->GetCustomAssetInstanceUid(MeshNodeUid))
-				{
-					OutFirstMeshNodeUid = MeshNodeUid;
-					
-					return SceneNode;
-				}
-			}
-			if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentNode>(BaseNodeContainer->GetNode(FirstNodeUid)))
-			{
-				FString AssetInstanceUid;
-				if (ISMComponentNode->GetCustomInstancedAssetUid(AssetInstanceUid))
-				{
-					OutFirstMeshNodeUid = AssetInstanceUid;
-
-					return ISMComponentNode;
-				}
-			}
-		}
-		
-		return nullptr;
-	};
-
-	FString AssetNodeUid;
-	const UInterchangeBaseNode* InterchangeBaseNode = GetFirstNodeInfo(AssetNodeUid);
-	if (!InterchangeBaseNode)
-	{
-		//TODO: Log an error
-		return nullptr;
-	}
-	const UInterchangeSceneNode* FirstSceneNode = Cast<UInterchangeSceneNode>(InterchangeBaseNode);
 	const UInterchangeBaseNode* AssetNode/*Mesh or LODContainer or MeshBundle etc*/ = BaseNodeContainer->GetNode(AssetNodeUid);
 
 	if (!AssetNode)
@@ -255,22 +464,23 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 
 	//Create the skeletal mesh factory node
 	FString DisplayLabel = AssetNode->GetDisplayLabel();
-	FString SkeletalMeshUid_MeshNamePart = AssetNodeUid;
-	if(FirstSceneNode)
+	FString SkeletalMeshUid_MeshUidPart = AssetNodeUid;
+	if (InstantiatingSceneNode)
 	{
 		//use the scene node to name the skeletal mesh
-		DisplayLabel = FirstSceneNode->GetDisplayLabel();
+		DisplayLabel = InstantiatingSceneNode->GetDisplayLabel();
 		//Use the first scene node uid this skeletalmesh reference, add backslash since this uid is not asset typed (\\Mesh\\) like FirstMeshNodeUid
-		SkeletalMeshUid_MeshNamePart = TEXT("\\") + FirstSceneNode->GetUniqueID();
+		SkeletalMeshUid_MeshUidPart = TEXT("\\") + InstantiatingSceneNode->GetUniqueID();
 	}
-
-	const FString SkeletalMeshUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletalMeshUid_MeshNamePart + SkeletonFactoryNodeUid);
+	
+	const FString SkeletalMeshUid = SkeletalMeshUid_MeshUidPart + SkeletonFactoryNodeUid;
+	const FString SkeletalMeshFactoryUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletalMeshUid);
 	UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = NewObject<UInterchangeSkeletalMeshFactoryNode>(BaseNodeContainer, NAME_None);
 	if (!ensure(SkeletalMeshFactoryNode))
 	{
 		return nullptr;
 	}
-	SkeletalMeshFactoryNode->InitializeSkeletalMeshNode(SkeletalMeshUid, DisplayLabel, USkeletalMesh::StaticClass()->GetName(), BaseNodeContainer);
+	SkeletalMeshFactoryNode->InitializeSkeletalMeshNode(SkeletalMeshFactoryUid, DisplayLabel, USkeletalMesh::StaticClass()->GetName(), BaseNodeContainer);
 	SkeletalMeshFactoryNode->AddFactoryDependencyUid(SkeletonFactoryNodeUid);
 
 	if (CommonMeshesProperties->bKeepSectionsSeparate)
@@ -279,12 +489,6 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 	}
 
 	SkeletonFactoryNode->AddCustomSkeletalMeshFactoryNodeUid(SkeletalMeshFactoryNode->GetUniqueID());
-
-	bool bUseTimeZeroAsBindPose = false;
-	SkeletonFactoryNode->GetCustomUseTimeZeroForBindPose(bUseTimeZeroAsBindPose);
-
-	FInterchangeMeshLODDataParser MeshLODDataParser(*BaseNodeContainer, SkeletalMeshFactoryNode, PipelineMeshesUtilities, this, SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified"), RootJointUid, SkeletonFactoryNodeUid, bUseTimeZeroAsBindPose);
-	MeshLODDataParser.ProcessNodeUids(NodeUids);
 
 	SkeletalMeshFactoryNode->SetCustomImportMorphTarget(bImportMorphTargets);
 	SkeletalMeshFactoryNode->SetCustomImportVertexAttributes(bImportVertexAttributes);
@@ -299,6 +503,9 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 		if (USkeleton* Skeleton = CommonSkeletalMeshesAndAnimationsProperties->Skeleton.LoadSynchronous())
 		{
 			bool bSkeletonCompatible = false;
+
+			FString RootJointUid = TEXT("");
+			SkeletonFactoryNode->GetCustomRootJointUid(RootJointUid);
 
 			//TODO: support skeleton helper in runtime
 #if WITH_EDITOR
@@ -338,11 +545,11 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 		UInterchangePhysicsAssetFactoryNode* PhysicsAssetFactoryNode = NewObject<UInterchangePhysicsAssetFactoryNode>(BaseNodeContainer, NAME_None);
 		if (ensure(SkeletalMeshFactoryNode))
 		{
-			const FString PhysicsAssetUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletalMeshUid_MeshNamePart + SkeletonFactoryNodeUid + TEXT("_PhysicsAsset"));
+			const FString PhysicsAssetUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletalMeshUid + TEXT("_PhysicsAsset"));
 			const FString PhysicsAssetDisplayLabel = DisplayLabel + TEXT("_PhysicsAsset");
 			PhysicsAssetFactoryNode->InitializePhysicsAssetNode(PhysicsAssetUid, PhysicsAssetDisplayLabel, UPhysicsAsset::StaticClass()->GetName(), BaseNodeContainer);
-			PhysicsAssetFactoryNode->SetCustomSkeletalMeshUid(SkeletalMeshUid);
-			PhysicsAssetFactoryNode->AddFactoryDependencyUid(SkeletalMeshFactoryNode->GetUniqueID());
+			PhysicsAssetFactoryNode->SetCustomSkeletalMeshUid(SkeletalMeshFactoryUid);
+			PhysicsAssetFactoryNode->AddFactoryDependencyUid(SkeletalMeshFactoryUid);
 		}
 	}
 	SkeletalMeshFactoryNode->SetCustomCreatePhysicsAsset(bCreatePhysicsAsset);
@@ -355,21 +562,21 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 	const bool bTrueValue = true;
 	switch (CommonMeshesProperties->VertexColorImportOption)
 	{
-		case EInterchangeVertexColorImportOption::IVCIO_Replace:
-		{
-			SkeletalMeshFactoryNode->SetCustomVertexColorReplace(bTrueValue);
-		}
-		break;
-		case EInterchangeVertexColorImportOption::IVCIO_Ignore:
-		{
-			SkeletalMeshFactoryNode->SetCustomVertexColorIgnore(bTrueValue);
-		}
-		break;
-		case EInterchangeVertexColorImportOption::IVCIO_Override:
-		{
-			SkeletalMeshFactoryNode->SetCustomVertexColorOverride(CommonMeshesProperties->VertexOverrideColor);
-		}
-		break;
+	case EInterchangeVertexColorImportOption::IVCIO_Replace:
+	{
+		SkeletalMeshFactoryNode->SetCustomVertexColorReplace(bTrueValue);
+	}
+	break;
+	case EInterchangeVertexColorImportOption::IVCIO_Ignore:
+	{
+		SkeletalMeshFactoryNode->SetCustomVertexColorIgnore(bTrueValue);
+	}
+	break;
+	case EInterchangeVertexColorImportOption::IVCIO_Override:
+	{
+		SkeletalMeshFactoryNode->SetCustomVertexColorOverride(CommonMeshesProperties->VertexOverrideColor);
+	}
+	break;
 	}
 
 	//Avoid importing skeletalmesh if we want to only import animation
@@ -379,38 +586,9 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 		SkeletalMeshFactoryNode->SetEnabled(false);
 	}
 
-	// When Nanite is enabled, recomputed tangents are unused. Nanite generates its own tangents
-	// unless explicit tangent data is provided, so we can safely skip recomputation here.
-	auto HasNaniteAssemblyDependencies = [this, MeshUids = MeshLODDataParser.GetUniqueMeshUids()]()
-		{
-			if (!PipelineMeshesUtilities || !PipelineMeshesUtilities->HasAssemblyMeshDependencies())
-			{
-				return false;
-			}
-
-			for (const FString& MeshUid : MeshUids)
-			{
-				if (const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshUid)))
-				{
-					if (MeshNode->GetAssemblyPartDependenciesCount() > 0)
-					{
-						return true;
-					}
-				}
-			}
-
-			return false;
-		};
-	bool bRecomputeTangents = CommonMeshesProperties->bRecomputeTangents;
-	if (bRecomputeTangents && HasNaniteAssemblyDependencies())
-	{
-		UE_LOGF(LogInterchangePipeline, Log, "UInterchangeGenericMeshPipeline: Disabling unnecessary tangent recomputation on Nanite skeletalmesh %ls", *DisplayLabel);
-		bRecomputeTangents = false;
-	}
-
 	//Common meshes build options
 	SkeletalMeshFactoryNode->SetCustomRecomputeNormals(CommonMeshesProperties->bRecomputeNormals);
-	SkeletalMeshFactoryNode->SetCustomRecomputeTangents(bRecomputeTangents);
+	SkeletalMeshFactoryNode->SetCustomRecomputeTangents(CommonMeshesProperties->bRecomputeTangents);
 	SkeletalMeshFactoryNode->SetCustomUseMikkTSpace(CommonMeshesProperties->bUseMikkTSpace);
 	SkeletalMeshFactoryNode->SetCustomComputeWeightedNormals(CommonMeshesProperties->bComputeWeightedNormals);
 	SkeletalMeshFactoryNode->SetCustomUseHighPrecisionTangentBasis(CommonMeshesProperties->bUseHighPrecisionTangentBasis);
@@ -544,46 +722,46 @@ void UInterchangeGenericMeshPipeline::ImplementUseSourceNameForAssetOptionSkelet
 	{
 		DisplayLabelName = AssetName.IsEmpty() ? FPaths::GetBaseFilename(SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified")) : AssetName;
 		SkeletalMeshNode->SetDisplayLabel(DisplayLabelName);
-	}
 
-	//Also set the skeleton factory node name
-	TArray<FString> LodDataUids;
-	SkeletalMeshNode->GetLodDataUniqueIds(LodDataUids);
-	if (LodDataUids.Num() > 0)
-	{
-		//Get the skeleton from the base LOD, skeleton is shared with all LODs
-		if (const UInterchangeSkeletalMeshLodDataNode* SkeletalMeshLodDataNode = Cast<const UInterchangeSkeletalMeshLodDataNode>(BaseNodeContainer->GetFactoryNode(LodDataUids[0])))
+		//Also set the skeleton factory node name
+		TArray<FString> LodDataUids;
+		SkeletalMeshNode->GetLodDataUniqueIds(LodDataUids);
+		if (LodDataUids.Num() > 0)
 		{
-			//If the user did not specify any skeleton
-			if (!CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
+			//Get the skeleton from the base LOD, skeleton is shared with all LODs
+			if (const UInterchangeSkeletalMeshLodDataNode* SkeletalMeshLodDataNode = Cast<const UInterchangeSkeletalMeshLodDataNode>(BaseNodeContainer->GetFactoryNode(LodDataUids[0])))
 			{
-				FString SkeletalMeshSkeletonUid;
-				SkeletalMeshLodDataNode->GetCustomSkeletonUid(SkeletalMeshSkeletonUid);
-				UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletalMeshSkeletonUid));
-				if (SkeletonFactoryNode)
+				//If the user did not specify any skeleton
+				if (!CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
 				{
-					const FString SkeletonName = DisplayLabelName + TEXT("_Skeleton");
-					SkeletonFactoryNode->SetDisplayLabel(SkeletonName);
+					FString SkeletalMeshSkeletonUid;
+					SkeletalMeshLodDataNode->GetCustomSkeletonUid(SkeletalMeshSkeletonUid);
+					UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletalMeshSkeletonUid));
+					if (SkeletonFactoryNode)
+					{
+						const FString SkeletonName = DisplayLabelName + TEXT("_Skeleton");
+						SkeletonFactoryNode->SetDisplayLabel(SkeletonName);
+					}
 				}
 			}
 		}
-	}
-	const UClass* PhysicsAssetFactoryNodeClass = UInterchangePhysicsAssetFactoryNode::StaticClass();
-	TArray<FString> PhysicsAssetNodeUids;
-	BaseNodeContainer->GetNodes(PhysicsAssetFactoryNodeClass, PhysicsAssetNodeUids);
-	for (const FString& PhysicsAssetNodeUid : PhysicsAssetNodeUids)
-	{
-		UInterchangePhysicsAssetFactoryNode* PhysicsAssetFactoryNode = Cast<UInterchangePhysicsAssetFactoryNode>(BaseNodeContainer->GetFactoryNode(PhysicsAssetNodeUid));
-		if (!ensure(PhysicsAssetFactoryNode))
+		const UClass* PhysicsAssetFactoryNodeClass = UInterchangePhysicsAssetFactoryNode::StaticClass();
+		TArray<FString> PhysicsAssetNodeUids;
+		BaseNodeContainer->GetNodes(PhysicsAssetFactoryNodeClass, PhysicsAssetNodeUids);
+		for (const FString& PhysicsAssetNodeUid : PhysicsAssetNodeUids)
 		{
-			continue;
-		}
-		FString PhysicsAssetSkeletalMeshUid;
-		if (PhysicsAssetFactoryNode->GetCustomSkeletalMeshUid(PhysicsAssetSkeletalMeshUid) && PhysicsAssetSkeletalMeshUid.Equals(SkeletalMeshUid))
-		{
-			//Rename this asset
-			const FString PhysicsAssetName = DisplayLabelName + TEXT("_PhysicsAsset");
-			PhysicsAssetFactoryNode->SetDisplayLabel(PhysicsAssetName);
+			UInterchangePhysicsAssetFactoryNode* PhysicsAssetFactoryNode = Cast<UInterchangePhysicsAssetFactoryNode>(BaseNodeContainer->GetFactoryNode(PhysicsAssetNodeUid));
+			if (!ensure(PhysicsAssetFactoryNode))
+			{
+				continue;
+			}
+			FString PhysicsAssetSkeletalMeshUid;
+			if (PhysicsAssetFactoryNode->GetCustomSkeletalMeshUid(PhysicsAssetSkeletalMeshUid) && PhysicsAssetSkeletalMeshUid.Equals(SkeletalMeshUid))
+			{
+				//Rename this asset
+				const FString PhysicsAssetName = DisplayLabelName + TEXT("_PhysicsAsset");
+				PhysicsAssetFactoryNode->SetDisplayLabel(PhysicsAssetName);
+			}
 		}
 	}
 }

@@ -161,7 +161,7 @@ namespace UE::CollapsingSchemaHandler::Private
 							// For skinned meshes, use identity transforms: their vertices are already in bind-pose
 							// space relative to the skeleton, so baking the mesh-to-collapsing-root transform into
 							// the vertices would incorrectly deform them.
-							if (MeshNode->IsSkinnedMesh())
+							if (MeshNode->IsSkinned())
 							{
 								CurrentMeshToTransforms.FindOrAdd(MeshNode->GetUniqueID()).Add(FTransform::Identity);
 							}
@@ -322,7 +322,7 @@ namespace UE::Interchange::USD
 		FString NewNodeName{Prim.GetName().ToString()};
 		FString NewNodeUid = UsdContext.MakeAssetNodeUid(Prim, MeshPrefix);
 
-		UInterchangeMeshBundleNode* Bundle = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshBundleNode>(
+		UInterchangeMeshLODContainerNode* Bundle = AccumulatedInfo.GetOrCreateAssetNode<UInterchangeMeshLODContainerNode>(
 			*UsdContext.GetNodeContainer(),
 			NewNodeUid,
 			NewNodeName
@@ -331,13 +331,14 @@ namespace UE::Interchange::USD
 		if (Bundle)
 		{
 			UE::Interchange::USD::SetPrimPath(*Bundle, Prim.GetPrimPath().GetString());
-			Bundle->SetAllMeshNodesAndTransforms(CurrentMeshToTransforms);
+			const int32 LODIndex = 0;
+			Bundle->AddMeshesWithTransformsForLODIndex(LODIndex, CurrentMeshToTransforms);
 
 			// Check if this bundle contains skinned meshes. If so, mark the bundle with the skeleton dependency so
 			// that the pipeline knows to create a skeletal mesh instead of a static mesh.
+			FString BundleSkeletonDependencyUid;
 			{
 				UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
-				FString BundleSkeletonDependencyUid;
 				bool bHasSkinnedMesh = false;
 				bool bHasStaticMesh = false;
 
@@ -352,12 +353,12 @@ namespace UE::Interchange::USD
 							continue;
 						}
 
-						if (MeshNode->IsSkinnedMesh())
+						if (MeshNode->IsSkinned())
 						{
 							bHasSkinnedMesh = true;
 
 							FString MeshSkeletonUid;
-							MeshNode->GetSkeletonDependency(0, MeshSkeletonUid);
+							MeshNode->GetSkeletonDependencyUid(MeshSkeletonUid);
 
 							if (BundleSkeletonDependencyUid.IsEmpty())
 							{
@@ -384,9 +385,14 @@ namespace UE::Interchange::USD
 				}
 
 				// Only mark as skinned if ALL meshes in the bundle are skinned
+				//#interchange_SceneNodeMeshRefactor_NOTE: this is an USD generated limitation, Interchange can handle a mixed state/mixed bundle.
 				if (bHasSkinnedMesh && !bHasStaticMesh && !BundleSkeletonDependencyUid.IsEmpty())
 				{
-					Bundle->SetCustomSkeletonDependencyUid(BundleSkeletonDependencyUid);
+					Bundle->SetSkeletonDependencyUid(BundleSkeletonDependencyUid);
+				}
+				else
+				{
+					BundleSkeletonDependencyUid = TEXT("");
 				}
 			}
 
@@ -395,7 +401,7 @@ namespace UE::Interchange::USD
 			UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 			{
-				SceneNode->SetCustomAssetInstanceUid(Bundle->GetUniqueID());
+				SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, Bundle, TraversalInfo);
 			}
 		}
 

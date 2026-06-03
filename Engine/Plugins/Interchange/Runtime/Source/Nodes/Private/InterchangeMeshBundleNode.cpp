@@ -4,98 +4,86 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeMeshBundleNode)
 
-UInterchangeMeshBundleNode::UInterchangeMeshBundleNode()
+bool UInterchangeMeshBundleNode::AddMeshNodeTransform(const FString& MeshUid, const FTransform& Transform)
 {
-	MeshNodeToTransforms.Initialize(Attributes.ToSharedRef(), TEXT("__MeshNodeToTransforms__Key"));
+	return AddMeshForLODIndex(0, MeshUid, Transform);
 }
 
-void UInterchangeMeshBundleNode::Serialize(FArchive& Ar)
+bool UInterchangeMeshBundleNode::AddMeshNodeTransforms(const FString& MeshUid, const TArray<FTransform>& Transforms)
 {
-	Super::Serialize(Ar);
+	const int32 LODIndex = 0;
 
-	if (Ar.IsLoading() && bIsInitialized)
-	{
-		MeshNodeToTransforms.RebuildCache();
-	}
+	return AddMeshesWithTransformsForLODIndex(LODIndex, {{MeshUid, Transforms}});
 }
 
-FString UInterchangeMeshBundleNode::GetTypeName() const
+bool UInterchangeMeshBundleNode::GetMeshNodeUids(TArray<FString>& OutMeshNodeUids) const
 {
-	const static FString TypeName = TEXT("MeshBundleNode");
-	return TypeName;
-}
+	TSet<FString> ReferencedMeshNodeUids;
+	GetAllReferencedMeshUids(ReferencedMeshNodeUids);
+	OutMeshNodeUids = ReferencedMeshNodeUids.Array();
 
-FName UInterchangeMeshBundleNode::GetIconName() const
-{
-	static const FString MeshIconName = TEXT("MeshIcon.Static");
-	return FName(*MeshIconName);
-}
-
-bool UInterchangeMeshBundleNode::AddMeshNodeTransform(const FString& MeshNodeUid, const FTransform& Transform)
-{
-	TArray<FTransform> Transforms;
-	MeshNodeToTransforms.GetValue(MeshNodeUid, Transforms);
-
-	Transforms.Add(Transform);
-	return MeshNodeToTransforms.SetKeyValue(MeshNodeUid, Transforms);
-}
-
-bool UInterchangeMeshBundleNode::AddMeshNodeTransforms(const FString& MeshNodeUid, const TArray<FTransform>& InTransforms)
-{
-	TArray<FTransform> Transforms;
-	MeshNodeToTransforms.GetValue(MeshNodeUid, Transforms);
-
-	Transforms.Append(InTransforms);
-	return MeshNodeToTransforms.SetKeyValue(MeshNodeUid, Transforms);
-}
-
-bool UInterchangeMeshBundleNode::GetMeshNodeUids(TArray<FString>& OutMeshNodeUid) const
-{
-	return MeshNodeToTransforms.ToMap().GetKeys(OutMeshNodeUid) > 0;
+	return true;
 }
 
 bool UInterchangeMeshBundleNode::GetMeshNodeTransforms(const FString& MeshNodeUid, TArray<FTransform>& OutNodeTransforms) const
 {
-	return MeshNodeToTransforms.GetValue(MeshNodeUid, OutNodeTransforms);
-}
+	const int32 LODIndex = 0;
 
-bool UInterchangeMeshBundleNode::RemoveMeshNodeUid(const FString& MeshNodeUid)
-{
-	if (MeshNodeToTransforms.RemoveKey(MeshNodeUid))
+	TMap<int32, TArray<FInterchangeLODMeshData>> LODMeshesPerLODIndices;
+	GetLODMeshDataPerLODIndices(LODMeshesPerLODIndices);
+	if (LODMeshesPerLODIndices.Contains(LODIndex))
 	{
-		return true;
+		for (const FInterchangeLODMeshData& LODMeshData : LODMeshesPerLODIndices[LODIndex])
+		{
+			if (LODMeshData.MeshUid == MeshNodeUid)
+			{
+				OutNodeTransforms.Add(LODMeshData.Transform);
+			}
+		}
 	}
-
-	return false;
+	return true;
 }
 
-void UInterchangeMeshBundleNode::ResetMeshNodeUids()
-{
-	MeshNodeToTransforms.Empty();
+bool UInterchangeMeshBundleNode::RemoveMeshNodeUid(const FString& MeshLODNodeUid) 
+{ 
+	return RemoveMeshLODNodeUid(MeshLODNodeUid); 
 }
 
-bool UInterchangeMeshBundleNode::GetCustomSkeletonDependencyUid(FString& AttributeValue) const
-{
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SkeletonDependencyUid, FString);
+void UInterchangeMeshBundleNode::ResetMeshNodeUids() 
+{ 
+	ResetMeshLODNodeUids(); 
 }
 
-bool UInterchangeMeshBundleNode::SetCustomSkeletonDependencyUid(const FString& AttributeValue)
-{
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SkeletonDependencyUid, FString);
+bool UInterchangeMeshBundleNode::GetCustomSkeletonDependencyUid(FString& AttributeValue) const 
+{ 
+	return GetSkeletonDependencyUid(AttributeValue); 
 }
 
-bool UInterchangeMeshBundleNode::IsSkinnedMeshBundle() const
-{
-	FString SkeletonUid;
-	return GetCustomSkeletonDependencyUid(SkeletonUid) && !SkeletonUid.IsEmpty();
+bool UInterchangeMeshBundleNode::SetCustomSkeletonDependencyUid(const FString& AttributeValue) 
+{ 
+	return SetSkeletonDependencyUid(AttributeValue); 
+}
+
+bool UInterchangeMeshBundleNode::IsSkinnedMeshBundle() const 
+{ 
+	return IsSkinned(); 
 }
 
 void UInterchangeMeshBundleNode::GetAllMeshNodesAndTransforms(TMap<FString, TArray<FTransform>>& OutMeshNodeToTransforms) const
 {
-	OutMeshNodeToTransforms = MeshNodeToTransforms.ToMap();
+	TMap<int32, TArray<FInterchangeLODMeshData>> LODMeshesPerLODIndices;
+	GetLODMeshDataPerLODIndices(LODMeshesPerLODIndices);
+	if (LODMeshesPerLODIndices.Contains(0))
+	{
+		for (const FInterchangeLODMeshData& LODMeshData : LODMeshesPerLODIndices[0])
+		{
+			OutMeshNodeToTransforms.FindOrAdd(LODMeshData.MeshUid).Add(LODMeshData.Transform);
+		}
+	}
 }
 
 void UInterchangeMeshBundleNode::SetAllMeshNodesAndTransforms(const TMap<FString, TArray<FTransform>>& InMeshNodeToTransforms)
 {
-	MeshNodeToTransforms = InMeshNodeToTransforms;
+	const int32 LODIndex = 0;
+	AddMeshesWithTransformsForLODIndex(LODIndex, InMeshNodeToTransforms);
 }

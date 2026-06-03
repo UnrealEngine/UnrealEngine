@@ -12,7 +12,7 @@ struct FReferenceSkeleton;
 class UInterchangeBaseNode;
 class UInterchangeBaseNodeContainer;
 class UInterchangeResultsContainer;
-class UInterchangeSceneNode;
+class UInterchangeTransformNode;
 class USkeleton;
 struct FMeshBoneInfo;
 
@@ -29,7 +29,7 @@ namespace UE::Interchange::Private
 	struct FSkeletonHelper
 	{
 	public:
-		static INTERCHANGEIMPORT_API bool IsValidSocket(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeSceneNode* Node);
+		static INTERCHANGEIMPORT_API bool IsValidSocket(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeTransformNode* Node);
 
 		static INTERCHANGEIMPORT_API bool ProcessImportMeshSkeleton(TObjectPtr<UInterchangeResultsContainer> Results
 			, const USkeleton* SkeletonAsset
@@ -39,7 +39,8 @@ namespace UE::Interchange::Private
 			, TArray<SkeletalMeshImportData::FBone>& RefBonesBinary
 			, const bool bUseTimeZeroAsBindPose
 			, bool& bOutDiffPose
-			, bool bImportSockets);
+			, bool bImportSockets
+			, const FTransform& SkeletonTransform = FTransform::Identity);
 
 		static INTERCHANGEIMPORT_API bool IsCompatibleSkeleton(const USkeleton* Skeleton
 			, const FString RootJoinUid
@@ -60,7 +61,8 @@ namespace UE::Interchange::Private
 			, const bool bUseTimeZeroAsBindPose
 			, bool& bOutDiffPose
 			, TArray<FString>& OutBoneNotBindNames
-			, bool bImportSockets);
+			, bool bImportSockets
+			, const FTransform& SkeletonTransform = FTransform::Identity);
 
 	private:
 		static FName SkeletalLodGetBoneName(const TArray<FMeshBoneInfo>& SkeletalLodRawInfos, int32 BoneIndex);

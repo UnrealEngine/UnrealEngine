@@ -1764,13 +1764,9 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 
 		if (Geometry->GetDeformerCount(FbxDeformer::eSkin) > 0)
 		{
-			if (ExtractSkinnedMeshNodeJoints(SDKScene, NodeContainer, Mesh, MeshNode))
-			{
-				//Set the skinned mesh attribute
-				MeshNode->SetSkinnedMesh(true);
-			}
-			
+			ExtractSkinnedMeshNodeJoints(SDKScene, NodeContainer, Mesh, MeshNode);
 		}
+
 		Mesh->ComputeBBox();
 		const int32 MeshVertexCount = Mesh->GetControlPointsCount();
 		MeshNode->SetCustomVertexCount(MeshVertexCount);
@@ -1804,10 +1800,10 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 			GeoPayload->Mesh = Mesh;
 			GeoPayload->SDKScene = SDKScene;
 			GeoPayload->SDKGeometryConverter = SDKGeometryConverter;
-			GeoPayload->bIsSkinnedMesh = MeshNode->IsSkinnedMesh();
+			GeoPayload->bIsSkinnedMesh = MeshNode->IsSkinned();
 			PayloadContexts.Add(PayLoadKey, GeoPayload);
 		}
-		MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinnedMesh() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
+		MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinned() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
 
 		int32 NumAnimations = SDKScene->GetSrcObjectCount<FbxAnimStack>();
 
@@ -2163,44 +2159,73 @@ bool FFbxMesh::ExtractSkinnedMeshNodeJoints(FbxScene* SDKScene, UInterchangeBase
 	bool bFoundValidJoint = false;
 	TArray<FString> JointNodeUniqueIDs;
 
+	//#interchange_MeshRefactor_TODO: MeshPayload acquisition only takes into account Defomer 0 currently.
+	//									We should report a warning when multple Skin Deformers are present,
+	//									As only a single Skeleton dependency allowed:
+	//										Multiple Deformers should be generating multiple UInterchangeMeshNodes.
 	const int32 SkinDeformerCount = Mesh->GetDeformerCount(FbxDeformer::eSkin);
-	for (int32 DeformerIndex = 0; DeformerIndex < SkinDeformerCount; DeformerIndex++)
+	if (SkinDeformerCount == 0)
 	{
-		FbxSkin* Skin = (FbxSkin*)Mesh->GetDeformer(DeformerIndex, FbxDeformer::eSkin);
-		if (!ensure(Skin))
+		return false;
+	}
+
+	if (SkinDeformerCount > 1)
+	{
+		//Add warning.
+		UE_LOGF(LogInterchangeFbxParser, Warning,
+			"Multiple Deformer found on FbxMesh for '%ls'.",
+			*MeshNode->GetDisplayLabel());
+	}
+
+	int32 DeformerIndex = 0;
+	FbxSkin* Skin = (FbxSkin*)Mesh->GetDeformer(DeformerIndex, FbxDeformer::eSkin);
+	if (!ensure(Skin))
+	{
+		return false;
+	}
+
+	FbxNode* SkeletonNodeCandidate = nullptr;
+	uint32 NumberOfParentsOfSkeletonNode = UINT32_MAX;
+
+	const int32 ClusterCount = Skin->GetClusterCount();
+	JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num() + ClusterCount);
+	for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
+	{
+		FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
+		// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
+		// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
+		// Unreal importer should skip these clusters.
+		if (!Cluster || (FCStringAnsi::Strcmp(Cluster->GetUserDataID(), "Maya_ClusterHint") == 0 && FCStringAnsi::Strcmp(Cluster->GetUserData(), "CompensationCluster") == 0))
 		{
 			continue;
 		}
-		const int32 ClusterCount = Skin->GetClusterCount();
-		JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num() + ClusterCount);
-		for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
+		FbxNode* Link = Cluster->GetLink();
+		if (!Link)
 		{
-			FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
-			// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
-			// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
-			// Unreal importer should skip these clusters.
-			if (!Cluster || (FCStringAnsi::Strcmp(Cluster->GetUserDataID(), "Maya_ClusterHint") == 0 && FCStringAnsi::Strcmp(Cluster->GetUserData(), "CompensationCluster") == 0))
-			{
-				continue;
-			}
-			FbxNode* Link = Cluster->GetLink();
-			if (!Link)
-			{
-				continue;
-			}
-			bFoundValidJoint = true;
+			continue;
+		}
 
-			FString JointNodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Link);
-
-			// find the bone index
-			if (!JointNodeUniqueIDs.Contains(JointNodeUniqueID))
-			{
-				JointNodeUniqueIDs.Add(JointNodeUniqueID);
-				MeshNode->SetSkeletonDependencyUid(JointNodeUniqueID);
-			}
+		uint32 CurrentParentCount = Parser.GetFbxHelper()->GetNumberOfParents(Link);
+		if (NumberOfParentsOfSkeletonNode > CurrentParentCount)
+		{
+			NumberOfParentsOfSkeletonNode = CurrentParentCount;
+			SkeletonNodeCandidate = Link;
 		}
 	}
-	return bFoundValidJoint;
+
+	if (SkeletonNodeCandidate)
+	{
+		//we also have to make sure we are setting the RootJointNode
+		FbxNode* SkeletonNode = Parser.GetSkeletonNode(SkeletonNodeCandidate);
+
+		FString SkeletonUid = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(SkeletonNode);
+
+		MeshNode->SetSkeletonDependencyUid(SkeletonUid);
+
+		return true;
+	}
+
+	return false;
 }
 
 UInterchangeMeshNode* FFbxMesh::CreateMeshNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUniqueID)

@@ -30,8 +30,9 @@
 #include "InterchangeCommonAnimationPayload.h"
 
 #include "Async/ParallelFor.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "InterchangeSceneNode.h"
 
 #define LOCTEXT_NAMESPACE "SkeletonSchemaHandler"
 
@@ -42,7 +43,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 	const UInterchangeSkeletalAnimationTrackNode* AddSkeletalAnimationNode(
 		const UE::FUsdSkelSkeletonQuery& SkeletonQuery,
 		const TMap<FString, TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
-		UInterchangeJointNode& RootJointSceneNode,
+		UInterchangeBoneNode& RootJointSceneNode,
 		FTraversalInfo& Info,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeUsdContext& UsdContext
@@ -338,10 +339,10 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// the corresponding scene node, and the bone's index on the skeleton's joint order.
 		// We'll need this to parse skeletal animations, if any
 		TMap<FString, TPair<FString, int32>> UsdBoneToUidAndUsdBoneIndex;
-		UInterchangeJointNode* RootBoneSceneNode = nullptr;
+		UInterchangeBoneNode* RootBoneSceneNode = nullptr;
 
 		// Recursively traverse ConvertedData spawning the joint translated nodes
-		TFunction<void(int32, UInterchangeSceneNode&, const FString&)> RecursiveTraverseBones = nullptr;
+		TFunction<void(int32, const FString&, const FString&)> RecursiveTraverseBones = nullptr;
 		RecursiveTraverseBones = [&RecursiveTraverseBones,
 								  &UsdBoneToUidAndUsdBoneIndex,
 								  &SkeletonPrimPath,
@@ -350,7 +351,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 								  &RootBoneSceneNode,
 								  bHadMultipleRootBones,
 								  &AccumulatedInfo
-		](int32 BoneIndex, UInterchangeSceneNode& ParentNode, const FString& UsdBonePath)
+		](int32 BoneIndex, const FString& ParentNodeUid, const FString& UsdBonePath)
 		{
 			const UsdToUnreal::FUsdSkeletonData::FBone& Bone = ConvertedData.Bones[BoneIndex];
 
@@ -380,11 +381,11 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 				? MakeRootBoneNodeUid(SkeletonPrimPath)
 				: MakeBoneNodeUid(SkeletonPrimPath, FullConcatUsdBonePath);
 
-			UInterchangeJointNode* BoneNode = GetExistingNode<UInterchangeJointNode>(*NodeContainer, BoneNodeUid);
+			UInterchangeBoneNode* BoneNode = GetExistingNode<UInterchangeBoneNode>(*NodeContainer, BoneNodeUid);
 			if (!BoneNode)
 			{
-				BoneNode = NewObject<UInterchangeJointNode>(NodeContainer);
-				NodeContainer->SetupNode(BoneNode, BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNode.GetUniqueID());
+				BoneNode = NewObject<UInterchangeBoneNode>(NodeContainer);
+				NodeContainer->SetupNode(BoneNode, BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUid);
 			}
 
 			AccumulatedInfo.PrimSceneNodes.Add(BoneNode);
@@ -409,7 +410,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 
 			for (int32 ChildIndex : Bone.ChildIndices)
 			{
-				RecursiveTraverseBones(ChildIndex, *BoneNode, ConcatUsdBonePath);
+				RecursiveTraverseBones(ChildIndex, BoneNode->GetUniqueID(), ConcatUsdBonePath);
 			}
 		};
 
@@ -417,7 +418,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		{
 			const FString BonePathRoot = TEXT("");
 			const int32 BoneIndex = 0;
-			RecursiveTraverseBones(BoneIndex, SkeletonPrimNode, BonePathRoot);
+			const FString ParentNodeUid = TEXT("");
+			RecursiveTraverseBones(BoneIndex, ParentNodeUid, BonePathRoot);
 		}
 		if (!RootBoneSceneNode)
 		{
@@ -455,10 +457,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			AccumulatedInfo,
 			UsdContext
 		);
-		if (SkelAnimNode)
-		{
-			RootBoneSceneNode->SetCustomAnimationAssetUidToPlay(SkelAnimNode->GetUniqueID());
-		}
+		//SetCustomAnimationAssetUidToPlay is now set via UE::Interchange::USDSetupMeshNodeAssetInstanceUid.
 
 		// Cache our joint names in order, as this is needed when generating skeletal mesh payloads
 		Info.SkelJointUsdNames = MakeShared<TArray<FString>>();

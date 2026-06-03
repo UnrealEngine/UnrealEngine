@@ -963,10 +963,10 @@ namespace UE::Interchange::Gltf::Private
 						ensure(Channels.Num() == 1);
 
 						//Find SceneNode that references the MeshNode:
-						if (const UInterchangeSceneNode* ConstSceneMeshActorNode = Cast< UInterchangeSceneNode >(NodeContainer.GetNode(*AnimatedNodeUidPtr)))
+						if (const UInterchangeSceneNode* AnimatedNode = Cast<UInterchangeSceneNode>(NodeContainer.GetNode(*AnimatedNodeUidPtr)))
 						{
 							FString SkeletalMeshUid;
-							if (ConstSceneMeshActorNode->GetCustomAssetInstanceUid(SkeletalMeshUid))
+							if (AnimatedNode->GetCustomAssetInstanceUid(SkeletalMeshUid))
 							{
 								if (const UInterchangeMeshNode* MeshNode = Cast< UInterchangeMeshNode >(NodeContainer.GetNode(SkeletalMeshUid)))
 								{

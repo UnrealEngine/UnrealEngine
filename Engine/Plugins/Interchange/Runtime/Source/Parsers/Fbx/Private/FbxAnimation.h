@@ -12,7 +12,7 @@ struct FInterchangeCurve;
 struct FMeshDescription;
 class UInterchangeBaseNodeContainer;
 class UInterchangeMeshNode;
-class UInterchangeSceneNode;
+class UInterchangeTransformNode;
 class UInterchangeSkeletalAnimationTrackNode;
 
 namespace UE::Interchange
@@ -104,7 +104,7 @@ namespace UE::Interchange::Private
 			, FbxScene* SDKScene
 			, FFbxParser& Parser
 			, FbxNode* Node
-			, UInterchangeSceneNode* UnrealNode
+			, UInterchangeTransformNode* TransformNode
 			, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 			, UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode
 			, const int32& AnimationIndex

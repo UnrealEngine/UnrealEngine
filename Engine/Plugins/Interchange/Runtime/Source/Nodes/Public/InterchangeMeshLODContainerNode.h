@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Nodes/InterchangeBaseNode.h"
+#include "InterchangeMeshBaseNode.h"
 
 #include "InterchangeMeshLODContainerNode.generated.h"
 
@@ -13,7 +13,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogInterchangeMeshLODContainerNode, Log, All)
 class UInterchangeBaseNodeContainer;
 
 UCLASS(MinimalAPI, BlueprintType)
-class UInterchangeMeshLODContainerNode : public UInterchangeBaseNode
+class UInterchangeMeshLODContainerNode : public UInterchangeMeshBaseNode
 {
 	GENERATED_BODY()
 
@@ -56,6 +56,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | LODContainer")
 	UE_API bool AddMeshForLODIndex(const int32 LODIndex, const FString& MeshUid, const FTransform& Transform);
 
+	// C++ only functions as the signature is not valid for a UFUNCTION
+	UE_API bool AddMeshesWithTransformsForLODIndex(const int32 LODIndex, const TMap<FString, TArray<FTransform>>& InMeshesWithTransforms);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | LODContainer")
+	UE_API bool AddLODMeshDataForLODIndex(const int32 LODIndex, const FInterchangeLODMeshData& LodMeshData);
+
 	/**
 	* Gets all LOD Meshes (MeshUID+Transform) per LOD Indices.
 	*	We only use the MeshUid and Transform attributes from FInterchangeLODMeshData.
@@ -78,12 +84,43 @@ public:
 	UE_API static bool CheckForLODPattern(const FString& Candidate, int32& LODIndex, FString& LODContainerName, FString& ErrorString);
 
 	UE_API static FString MakeMeshLODContainerUid(const FString& OriginalUid);
-private:
+
+
+	/** 
+	* Sets the LODContainer's SkeletonDependencyUid based on the mesh LOD's Skeleton Dependencies. 
+	* Warns if there is a mismatch. In case of mismatch, defaults to static (non-skinned).
+	*/
+	UE_API void SetSkeletonDependencyUidFromContent(UInterchangeBaseNodeContainer* NodeContainer);
+
+	/**********************************
+	* Virtual functions overrides Begin
+	*/
+
+	/** Returns true if this node represents a morph target. */
+	UE_API virtual bool IsMorphTarget() const override;
+
+	/** Returns true if this node has morph target dependencies. */
+	UE_API virtual bool HasMorphTargetDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/** Returns true if this node has Assembly Part dependencies. */
+	UE_API virtual bool HasAssemblyPartDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/** Returns the collection of Assembly Part Dependencies referenced by this Node. */
+	UE_API virtual TArray<FString> GetAssemblyPartDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/** Returns the Skin Composition of this Node. */
+	UE_API virtual EInterchangeMeshSkinCompositionType GetMeshSkinComposition(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/*
+	* Virtual functions overrides End
+	*********************************/
+
+protected:
 	/*
 	* Attribute to store FInterchangeLODMeshData per LODIndex.
-	* #interchange_LODRefactor_Note: we only use MeshUid and Transform from FInterchangeLODMeshData at this stage.
 	*/
 	UE::Interchange::TMapAttributeHelper<int32, TArray<FInterchangeLODMeshData>> LODMeshDataPerLODIndices;
 };
+
 
 #undef UE_API

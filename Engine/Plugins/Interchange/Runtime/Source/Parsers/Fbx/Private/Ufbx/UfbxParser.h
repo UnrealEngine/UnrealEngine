@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#include "FbxSkeletonParseHelper.h"
+
 #include "InterchangeResultsContainer.h"
 #include "InterchangeSceneNode.h"
 
@@ -192,6 +195,10 @@ namespace UE::Interchange::Private
 		FString GetCameraName(const ufbx_camera& Camera) const;
 		FString GetLightName(const ufbx_light& Light) const;
 
+		const ufbx_node* GetSkeletonNode(const ufbx_node* Bone);
+
+		FMatrix EvaluateNodeTransformGlobal(const ufbx_node& Node, const double Time = 0);
+
 		static bool DoesTextureHaveAlpha(const FString& TextureFilename, const ufbx_texture& Texture);
 
 		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode, const TOptional<FString>& PayloadKey = TOptional<FString>());
@@ -297,7 +304,7 @@ namespace UE::Interchange::Private
 			TArray<FPropertyAnimationPayloadContext> PropertyAnimations;
 		};
 
-		TMap<uint32_t, UInterchangeSceneNode*> ElementIdToSceneNode;
+		TMap<uint32_t, UInterchangeTransformNode*> ElementIdToUnrealNode;
 		FPayloadContexts PayloadContexts;
 
 		/**
@@ -459,5 +466,8 @@ namespace UE::Interchange::Private
 
 		// Cache of node Uids
 		mutable TMap<const ufbx_node*, FString> NodeToUid;
+
+		// Skeleton Parse Helper
+		FFbxSkeletonParseHelper SkeletonParseHelper;
 	};
 }

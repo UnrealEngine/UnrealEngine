@@ -9,7 +9,7 @@
 #include "UsdWrappers/ForwardDeclarations.h"
 
 class UInterchangeBaseNode;
-class UInterchangeMeshBundleNode;
+
 namespace UE
 {
 	class FUsdSkelCache;

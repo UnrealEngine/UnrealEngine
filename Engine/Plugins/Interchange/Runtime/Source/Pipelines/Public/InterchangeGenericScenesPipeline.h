@@ -19,6 +19,7 @@ class UInterchangeActorFactoryNode;
 class UInterchangeLevelFactoryNode;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeLevelInstanceActorFactoryNode;
+class UInterchangeTransformNode;
 class UInterchangeSceneNode;
 class UInterchangeSceneComponentNode;
 class UInterchangeSceneVariantSetsNode;
@@ -117,6 +118,9 @@ protected:
 	/**
 	 * Use to set up the given factory node's attributes after its initialization.
 	 */
+	UE_API virtual void SetUpActorFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* Scenenode, const UInterchangeBaseNode* TranslatedAssetNode) const;
+
+	UE_DEPRECATED(6.0, "Use SetUpActorFactoryNode instead.")
 	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode, bool bIsRootJoint = false) const;
 
 	UE_API virtual void PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,
@@ -165,7 +169,7 @@ protected:
 	FPreviewScene* PreviewScene = nullptr;
 
 private:
-	void CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode, const FString& SkeletalMeshFactoryNodeUid);
+	void CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode);
 };
 
 

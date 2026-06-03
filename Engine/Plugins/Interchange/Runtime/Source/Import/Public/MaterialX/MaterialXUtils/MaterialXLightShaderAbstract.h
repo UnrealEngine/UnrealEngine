@@ -6,8 +6,9 @@
 
 #include "MaterialXBase.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
-#include "InterchangeSceneNode.h"
 #include "InterchangeLightNode.h"
+
+class UInterchangeSceneNode;
 
 class FMaterialXLightShaderAbstract : public FMaterialXBase
 {

@@ -2,7 +2,7 @@
 
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 
-#include "InterchangeSceneNode.h"
+#include "InterchangeTransformNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeCommonPipelineDataFactoryNode)
@@ -48,7 +48,7 @@ bool UInterchangeCommonPipelineDataFactoryNode::SetCustomGlobalOffsetTransform(c
 	if (ImplementationFunction())
 	{
 		//Reset all scene node container cache
-		UInterchangeSceneNode::ResetAllGlobalTransformCaches(NodeContainer);
+		UInterchangeTransformNode::ResetAllGlobalTransformCaches(NodeContainer);
 		return true;
 	}
 	return false;

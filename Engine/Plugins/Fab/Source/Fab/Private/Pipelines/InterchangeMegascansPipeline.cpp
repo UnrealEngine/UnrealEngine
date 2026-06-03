@@ -395,7 +395,7 @@ void UInterchangeMegascansPipeline::SetupMeshLod(UInterchangeStaticMeshFactoryNo
             CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
         }
 
-		FTransform CompleteSceneNodeTransform = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(BaseNodeContainer, SceneNode, bBakeMeshes, bBakePivotMeshes, GlobalOffsetTransform);
+		FTransform CompleteSceneNodeTransform = UE::Interchange::Private::MeshHelper::GetCompleteSceneNodeTransform(BaseNodeContainer, SceneNode, bBakeMeshes, bBakePivotMeshes, GlobalOffsetTransform);
 		StaticMeshLodDataNode->AddLODMeshData(FInterchangeLODMeshData(MeshNodeUid, CompleteSceneNodeTransform));
 		StaticMeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
 

@@ -25,6 +25,9 @@ struct FInterchangeCustomVersion
 		// Moved mesh conversion setting from UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties to UInterchangeGenericCommonMeshesProperties
 		SkeletalAndStaticMeshOptionsCleanUp,
 
+		// Added PivotTransform field to FInterchangeLODMeshData; FAttributeAllocationInfo caches custom version on load to disambiguate old/new layout
+		LODMeshDataHasPivotTransform,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

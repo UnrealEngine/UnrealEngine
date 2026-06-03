@@ -7,7 +7,9 @@
 
 UInterchangeJointNode::UInterchangeJointNode()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MeshToGlobalBindPoseReferences.Initialize(Attributes.ToSharedRef(), UE::Interchange::FSceneNodeStaticData::GetMeshToGlobalBindPoseReferencesString());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR

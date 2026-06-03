@@ -36,7 +36,7 @@
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeHelper.h"
 #include "InterchangeImportLog.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
@@ -939,67 +939,10 @@ namespace UE::Interchange::Private::MeshHelper
 		GlobalTransform = SceneNodeGeometricTransform * GlobalTransform;
 	}
 
-	//Resolves the optional RootJointParentGlobalInverseMatrix, or in case it's not set, 
-	// it traverses the parent hierarchy of the SceneNode until it finds the RootJoint's Parent (RootJoint's Parent, is the first SceneNode that is not a JointNode) and acquire the GlobalInverseMatrix from found node.
-	FMatrix ResolveRootJointParentGlobalInverseMatrix(UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeSceneNode* SceneNode, const FTransform& GlobalOffsetTransform, const TOptional<TPair<FString, FMatrix>>& RootJointParentUidAndGlobalInverseMatrixOptional)
-	{
-		FMatrix RootJointParentGlobalInverseMatrix = FMatrix::Identity;
-		if (RootJointParentUidAndGlobalInverseMatrixOptional.IsSet())
-		{
-			RootJointParentGlobalInverseMatrix = RootJointParentUidAndGlobalInverseMatrixOptional.GetValue().Value;
-		}
-		else
-		{
-			const UInterchangeSceneNode* Current = SceneNode;
-			const UInterchangeSceneNode* Candidate = Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(Current->GetParentUid()));
-
-			//In this case we will try to identify the root joint node via iterating through Parents until we hit the top or a non-UInterchangeJointNode.
-			static const uint32 MaxDepthCheckLimit = UINT16_MAX;
-			uint32 MaxDepthChecker = 0;
-			while (Candidate && Candidate->IsA<UInterchangeJointNode>())
-			{
-				Current = Candidate;
-				Candidate = Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(Current->GetParentUid()));
-				MaxDepthChecker++;
-				if (MaxDepthChecker > MaxDepthCheckLimit)
-				{
-					Candidate = nullptr;
-					break;
-				}
-			}
-
-			if (Candidate)
-			{
-				FTransform RootJointParentGlobalTransform = FTransform::Identity;
-				Candidate->GetCustomGlobalTransform(&BaseNodeContainer, GlobalOffsetTransform, RootJointParentGlobalTransform);
-
-				RootJointParentGlobalInverseMatrix = RootJointParentGlobalTransform.ToMatrixWithScale().Inverse();
-			}
-		}
-
-		return RootJointParentGlobalInverseMatrix;
-	}
-
-	/**
-	* When we are trying to acquire the wanted/needed transform for a MeshNode we have to combine/calculate with the following transforms:
-	*		- GlobalTransform: only if bBakeMeshes is true. (Global transform of the instantiating SceneNode)
-	*		- GeometricTransform
-	*		- PivotTransform: only if !bBakeMeshes && bBakePivotMeshes.
-	* To do this we use the following function: UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform
-	* The complete setup should be as follows:
-	*		Transform:= MeshTransform * PivotNodeTransform * GeometricTransform * GlobalSceneNodeTransform
-	*			MeshTransform is specific to LODMeshes (UInterchangeMeshLODContainerNode->FInterchangeLODMeshData.Transform)
-	*				and it is not handled directly within this function.
-	* In case the input SceneNode is a JointNode we are going to calculate the SkeletonTransform of the given Node (for bBakeMeshes=false)
-	*/
-	FTransform CalculateCompleteSceneNodeTransform(
+	FTransform GetCompleteSceneNodeTransform(
 		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode, 
 		const bool bBakeMeshes, const bool bBakePivotMeshes, 
-		const FTransform& GlobalOffsetTransform,
-		const bool bUseTimeZeroAsBindPose,
-		const TOptional<TPair<FString, FMatrix>>& RootJointParentUidAndGlobalInverseMatrixOptional,
-		const bool bProcessingSkeletalMesh,
-		const bool bAlignSkeletalMeshInScene)
+		const FTransform& GlobalOffsetTransform)
 	{
 		if (!BaseNodeContainer || !SceneNode)
 		{
@@ -1007,117 +950,31 @@ namespace UE::Interchange::Private::MeshHelper
 		}
 
 		FTransform OutGlobalTransform = FTransform::Identity;
-		
-		if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SceneNode))
-		{
-			FTransform JointNodeSkeletonTransform = FTransform::Identity;
 
-			if (!bUseTimeZeroAsBindPose || !JointNode->GetTimeZeroGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, JointNodeSkeletonTransform))
-			{
-				//Even if BindPose transform is not present it will fallback to Local Transform for the GlobalTransform generation
-				//in case that fails, there is no other fallback mechanism to be applied.
-				//Hence the reason why we can ignore the success check returned from GetBindPoseGlobalTransform.
-				JointNode->GetBindPoseGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, JointNodeSkeletonTransform);
-			}
-
-			if (bBakeMeshes)
-			{
-				OutGlobalTransform = JointNodeSkeletonTransform;
-			}
-			else
-			{
-				FMatrix RootJointParentGlobalInverseMatrix = ResolveRootJointParentGlobalInverseMatrix(*BaseNodeContainer, SceneNode, GlobalOffsetTransform, RootJointParentUidAndGlobalInverseMatrixOptional);
-
-				//We calculate the 'Skeleton Transform' here:
-				// In other words the Global/Relative transform to the RootJointNode's Parent.
-
-				FMatrix JointNodeGlobalMatrix = JointNodeSkeletonTransform.ToMatrixWithScale();
-				FTransform SkeletonTransform(JointNodeGlobalMatrix * RootJointParentGlobalInverseMatrix);
-
-				OutGlobalTransform = SkeletonTransform;
-			}
-		}
-		else if (bBakeMeshes)
+		if (bBakeMeshes)
 		{
 			FTransform SceneNodeGlobalTransform;
 			if (SceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform))
 			{
 				OutGlobalTransform = SceneNodeGlobalTransform;
 			}
-
-			if (!bAlignSkeletalMeshInScene && 
-				bProcessingSkeletalMesh && 
-				RootJointParentUidAndGlobalInverseMatrixOptional.IsSet())
-			{
-				//**bAlignSkeletalMeshInScene==FALSE**
-				//If the SK and SKM was aligned prior to the Scene Composition,
-				//in that case we have to make sure we are baking the final SKM Instantiating Node's transform.
-				// Which is the SkeletonRoot's Parent Global transform.
-				//This is already part of the Mesh's SceneNode's GlobalTransform, IF the SceneNode is a child of the RootJoint's ParentNode,
-				if (!BaseNodeContainer->GetIsAncestor(SceneNode->GetUniqueID(), RootJointParentUidAndGlobalInverseMatrixOptional.GetValue().Key))
-				{
-					//But if the SceneNode is not part of the RootJointParent children tree (aka GetIsAncestor returns false), 
-					// then we need to apply the RootJointParentGlobalMatrix:
-					//So for example, this scenario:
-					//		SceneRoot
-					//			RootJointParent
-					//				RootJoint (aka Skeleton)
-					//					BoneXYZ
-					//					...
-					//			TransformNodeABC
-					//				Mesh (Mesh referenced)
-					//	As the bAlignSkeletalMeshInScene==false, which means the alignment is happening outside of the Scene Composition (prior to it).
-					//
-					//In this case the RootJointParent's Global Matrix needs to be additionally baked.
-					// Test file for this: glTF 2.0 example file RiggedFigure.
-					FMatrix RootJointParentGlobalMatrix = ResolveRootJointParentGlobalInverseMatrix(*BaseNodeContainer, SceneNode, GlobalOffsetTransform, RootJointParentUidAndGlobalInverseMatrixOptional).Inverse();
-					FTransform SkeletonTransform(OutGlobalTransform.ToMatrixWithScale() * RootJointParentGlobalMatrix);
-
-					OutGlobalTransform = SkeletonTransform;
-				}
-			}
-		}
-		else if (bAlignSkeletalMeshInScene && bProcessingSkeletalMesh && RootJointParentUidAndGlobalInverseMatrixOptional.IsSet())
-		{
-			//**bAlignSkeletalMeshInScene==TRUE**
-			//If it is expected that SKM and SK is aligned in the Scene (via the Scene Composition).
-			//Then we have to bake the complete transform for the mesh (SceneNode), regardless of the bBakeMesh setting.
-			// However we do have to remove the final SKM Instantiating Node's global transform 
-			// (aka the RootJointParentGlobalTransfrom needs to be inverse applied, so that we keep SKM and SK allignment.)
-			// So for example, for this scenario:
-			//		SceneRoot
-			//			RootJointParent
-			//				RootJoint (aka Skeleton)
-			//					BoneXYZ
-			//					...
-			//				TransformNodeABC
-			//					Mesh (Mesh referenced)
-			//	We have to remove the RootJointParent Global Transform in case bBakeMesh==false (which is this else if branch) 
-			// And we also have to remove the RootJointParent Global Transform (aka apply the RootJointParentGlobalTransform.Inverse())
-			//		for this scenario:
-			//			SceneRoot
-			//				RootJointParent
-			//					RootJoint (aka Skeleton)
-			//						BoneXYZ
-			//						...
-			//				TransformNodeABC
-			//					Mesh (Mesh referenced)
-
-
-			FTransform SceneNodeGlobalTransform;
-			if (SceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform))
-			{
-				OutGlobalTransform = SceneNodeGlobalTransform;
-			}
-
-			FMatrix RootJointParentGlobalInverseMatrix = ResolveRootJointParentGlobalInverseMatrix(*BaseNodeContainer, SceneNode, GlobalOffsetTransform, RootJointParentUidAndGlobalInverseMatrixOptional);
-			FTransform SkeletonTransform(OutGlobalTransform.ToMatrixWithScale() * RootJointParentGlobalInverseMatrix);
-
-			OutGlobalTransform = SkeletonTransform;
 		}
 
 		UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(OutGlobalTransform, SceneNode, bBakeMeshes, bBakePivotMeshes);
+		
 		return OutGlobalTransform;
+	}
+
+	FTransform CalculateCompleteSceneNodeTransform(
+		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode,
+		const bool bBakeMeshes, const bool bBakePivotMeshes,
+		const FTransform& GlobalOffsetTransform,
+		const bool bUseTimeZeroAsBindPose,
+		const TOptional<TPair<FString, FMatrix>>& RootJointParentUidAndGlobalInverseMatrixOptional,
+		const bool bProcessingSkeletalMesh,
+		const bool bAlignSkeletalMeshInScene)
+	{
+		return GetCompleteSceneNodeTransform(BaseNodeContainer, SceneNode, bBakeMeshes, bBakePivotMeshes, GlobalOffsetTransform);
 	}
 
 	template<typename MaterialType>
@@ -1729,7 +1586,7 @@ namespace UE::Interchange::Private::MeshHelper
 		}
 	}
 
-	/** Helper struct for the mesh component vert position octree */
+/** Helper struct for the mesh component vert position octree */
 	struct FSkeletalMeshVertPosOctreeSemantics
 	{
 		enum { MaxElementsPerLeaf = 16 };

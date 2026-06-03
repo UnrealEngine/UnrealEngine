@@ -227,6 +227,8 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 				}
 			}
 
+			LODContainerComponentNode->SetSkeletonDependencyUidFromContent(NodeContainer);
+
 			// Put the active variant back to what it originally was
 			if (bSwitchedFromInitialVariant)
 			{

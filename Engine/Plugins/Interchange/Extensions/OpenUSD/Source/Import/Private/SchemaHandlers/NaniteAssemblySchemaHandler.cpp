@@ -120,7 +120,7 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 			}
 		}
 
-		FString CreateMeshNode(const UE::FSdfPath& Path, EMeshCategory Category, const TArray<FString>& AssemblyDependencies = {})
+		FString CreateMeshNode(const UE::FSdfPath& Path, EMeshCategory Category, const FTraversalInfo& TraversalInfo, const TArray<FString>& AssemblyDependencies = {})
 		{
 			FTraversalInfo* Info = TraversalInfoByCachedPrimPath.Find(Path);
 			if (!ensure(Info))
@@ -173,18 +173,15 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 
 				// Store the mesh uid for the instanced skeletal mesh case
 				SetCachedSkeletalMeshUid(Prim, Category, MeshUid);
-			}
 
-			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(MeshPrimAccumulatedInfo->GetMainSceneNode()))
-			{
-				if (UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer())
+				if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(MeshPrimAccumulatedInfo->GetMainSceneNode()))
 				{
-					SceneNode->SetCustomLocalTransform(NodeContainer, FTransform::Identity);
-				}
+					if (UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer())
+					{
+						SceneNode->SetCustomLocalTransform(NodeContainer, FTransform::Identity);
+					}
 
-				if (!MeshUid.IsEmpty())
-				{
-					SceneNode->SetCustomAssetInstanceUid(MeshUid);
+					SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, MeshNode, TraversalInfo);
 				}
 			}
 
@@ -689,7 +686,7 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 				{
 					// If create mesh fails here we'll wind up with an invalid/empty node uid for the entry.
 					// That's ok however because the payload processing will validate all entries anyway.
-					Entry->NodeUid = CreateMeshNode(Entry->PrimPath, Entry->Category);
+					Entry->NodeUid = CreateMeshNode(Entry->PrimPath, Entry->Category, Info);
 				}
 			}
 
@@ -706,7 +703,7 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 						? Result->GetMeshUidsForCategory(EMeshCategory::Part) 
 						: EmptyDependencyArray;
 
-					Entry->NodeUid = CreateMeshNode(Entry->PrimPath, Entry->Category, PartDependencies);
+					Entry->NodeUid = CreateMeshNode(Entry->PrimPath, Entry->Category, Info, PartDependencies);
 
 					bIsFirst = false;
 				}

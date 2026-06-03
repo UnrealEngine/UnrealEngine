@@ -5,6 +5,7 @@
 #include "UfbxConvert.h"
 #include "UfbxParser.h"
 
+#include "InterchangeBoneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeMeshNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -197,31 +198,55 @@ namespace UE::Interchange::Private
 
 			UInterchangeMeshNode* MeshNode = CreateMeshNode(NodeContainer, MeshNameAndUid.Label, MeshNameAndUid.UniqueID);
 
+			if (!MeshNode)
+			{
+				continue;
+			}
+
 			MeshToMeshNode.Add(Mesh, MeshNode);
 
+			FString SkeletonDependencyUid = TEXT("");
 			if (Mesh->skin_deformers.count > 0)
 			{
-				TArray<FString> JointNodeUniqueIDs;
-				for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
+				uint32 CurrentParentCount = UINT32_MAX;
+				ufbx_node* CurrentSkeleton = nullptr;
+				auto UpdateSkeleton = [&CurrentParentCount, &CurrentSkeleton](ufbx_node* CurrentNode)
+					{
+						ufbx_node* Parent = CurrentNode->parent;
+						uint32 CurrentCounter = 0;
+						while (Parent)
+						{
+							CurrentCounter++;
+							Parent = Parent->parent;
+						}
+
+						if (CurrentParentCount > CurrentCounter)
+						{
+							CurrentParentCount = CurrentCounter;
+							CurrentSkeleton = CurrentNode;
+						}
+					};
+
+				//#interchange_MeshRefactor_TODO: MeshPayload acquisition only takes into account Defomer 0 currently.
+				//									We should report a warning when multple Skin Deformers are present,
+				//									As only a single Skeleton dependency allowed:
+				//										Multiple Deformers should be generating multiple UInterchangeMeshNodes.
+				const ufbx_skin_deformer* Skin = Mesh->skin_deformers[0];
 				{
-					JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num()+Deformer->clusters.count);
-					for (ufbx_skin_cluster* Cluster : Deformer->clusters)
+					for (ufbx_skin_cluster* Cluster : Skin->clusters)
 					{
 						if (Cluster->bone_node)
 						{
-							FString Uid = Parser.GetNodeUid(*Cluster->bone_node);
-							if (!JointNodeUniqueIDs.Contains(Uid))
-							{
-								JointNodeUniqueIDs.Add(Uid);
-								MeshNode->SetSkeletonDependencyUid(Uid);
-							}
+							UpdateSkeleton(Cluster->bone_node);
 						}
 					}	
 				}
 
-				if (!JointNodeUniqueIDs.IsEmpty())
+				if (CurrentSkeleton)
 				{
-					MeshNode->SetSkinnedMesh(true);
+					const ufbx_node* SkeletonNode = Parser.GetSkeletonNode(CurrentSkeleton);
+					SkeletonDependencyUid = Parser.GetNodeUid(*SkeletonNode);
+					MeshNode->SetSkeletonDependencyUid(SkeletonDependencyUid);
 				}
 			}
 
@@ -262,11 +287,43 @@ namespace UE::Interchange::Private
 				}
 			}
 
+			//#interchange_SceneNodeRefactor_TODO:  - need to track whenver a mesh is instantiated on a JointNode
+			//										- need to SkeletonHelper implementation for UFbx as well.
+			//											(aka group for Mesh instances for Skeleton into a LODContainerNode.)
 			for (ufbx_node* Instance : Mesh->instances)
 			{
-				if (UInterchangeSceneNode** Found = Parser.ElementIdToSceneNode.Find(Instance->element_id))
+				if (UInterchangeTransformNode** Found = Parser.ElementIdToUnrealNode.Find(Instance->element_id))
 				{
-					(*Found)->SetCustomAssetInstanceUid(MeshNameAndUid.UniqueID);
+					FString SkeletonUid = SkeletonDependencyUid;
+					if (!SkeletonUid.IsEmpty() || (*Found)->IsA<UInterchangeBoneNode>())
+					{
+						if (SkeletonUid.IsEmpty())
+						{
+							const ufbx_node* SkeletonNode = Parser.GetSkeletonNode(Instance);
+							SkeletonUid = Parser.GetNodeUid(*SkeletonNode);
+						}
+
+						if (!ensure(!SkeletonUid.IsEmpty()))
+						{
+							continue;
+						}
+
+						const FTransform GeometryTransform = Convert::ConvertTransform(Instance->geometry_transform);
+
+						FMatrix GlobalFbxMatrix = Parser.EvaluateNodeTransformGlobal(*Instance, 0);
+						FTransform GlobalTransform(GlobalFbxMatrix);
+
+						// #ufbx_todo: LoadOpts.pivot_handling — pivot not yet implemented for UFBX path
+						Parser.SkeletonParseHelper.GetSkeletonForUID(SkeletonUid).LODMeshData.Add(FInterchangeLODMeshDataExtended(MeshNameAndUid.UniqueID, (*Found)->GetDisplayLabel(), GlobalTransform, GeometryTransform, FTransform::Identity, (*Found), Instance->visible));
+					}
+					else
+					{
+						//SkeletalMesh (other if branch) will be isntanced via SkeletonParseHelper::ProcessSkeletons.
+						if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(*Found))
+						{
+							SceneNode->SetCustomAssetInstanceUid(MeshNameAndUid.UniqueID);
+						}
+					}
 				}
 			}
 
@@ -274,10 +331,10 @@ namespace UE::Interchange::Private
 
 			if (!Parser.PayloadContexts.Contains(PayLoadKey))
 			{
-				Parser.PayloadContexts.Add(PayLoadKey, FPayloadContext(MeshNode->IsSkinnedMesh() ? FPayloadContext::SkinnedMesh : FPayloadContext::Element, Mesh->element_id));
+				Parser.PayloadContexts.Add(PayLoadKey, FPayloadContext(MeshNode->IsSkinned() ? FPayloadContext::SkinnedMesh : FPayloadContext::Element, Mesh->element_id));
 			}
 
-			MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinnedMesh() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
+			MeshNode->SetPayLoadKey(PayLoadKey, MeshNode->IsSkinned() ? EInterchangeMeshPayLoadType::SKELETAL : EInterchangeMeshPayLoadType::STATIC);
 
 			for (ufbx_blend_deformer* Deformer : Mesh->blend_deformers)
 			{

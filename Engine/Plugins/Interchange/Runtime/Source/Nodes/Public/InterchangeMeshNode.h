@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "InterchangeMeshDefinitions.h"
-#include "Nodes/InterchangeBaseNode.h"
+#include "InterchangeMeshBaseNode.h"
 
 #include "InterchangeMeshNode.generated.h"
 
@@ -20,7 +20,6 @@ namespace UE
 		{
 			static UE_API const FAttributeKey& PayLoadKey();
 			static UE_API const FAttributeKey& PayLoadTypeKey();
-			static UE_API const FAttributeKey& IsSkinnedMeshKey();
 			static UE_API const FAttributeKey& IsMorphTargetKey();
 			static UE_API const FAttributeKey& MorphTargetNameKey();
 			static UE_API const FAttributeKey& GetSkeletonDependenciesKey();
@@ -28,6 +27,9 @@ namespace UE
 			static UE_API const FAttributeKey& GetSceneInstancesUidsKey();
 			static UE_API const FAttributeKey& GetSlotMaterialDependenciesKey();
 			static UE_API const FAttributeKey& GetAssemblyPartDependenciesKey();
+
+			UE_DEPRECATED(6.0, "Skinned mesh behavior is now defined by the existance of UInterchangeMeshBaseNode::SkeletonDependencyUid.")
+			static UE_API const FAttributeKey& IsSkinnedMeshKey();
 		};
 
 	}//ns Interchange
@@ -97,7 +99,7 @@ public:
 
 
 UCLASS(BlueprintType, MinimalAPI)
-class UInterchangeMeshNode : public UInterchangeBaseNode
+class UInterchangeMeshNode : public UInterchangeMeshBaseNode
 {
 	GENERATED_BODY()
 
@@ -133,47 +135,14 @@ public:
 		}
 	}
 
-	/**
-	 * Return true if this node represents a skinned mesh.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool IsSkinnedMesh() const;
-
-	/**
-	 * Set the IsSkinnedMesh attribute to determine whether this node represents a skinned mesh.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool SetSkinnedMesh(const bool bIsSkinnedMesh);
-
-	/**
-	 * Return true if this node represents a morph target.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool IsMorphTarget() const;
-
-	/**
-	 * Set the IsMorphTarget attribute to determine whether this node represents a morph target.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool SetMorphTarget(const bool bIsMorphTarget);
-
-	/**
-	 * Get the morph target name.
-	 * Return true if we successfully retrieved the MorphTargetName attribute.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool GetMorphTargetName(FString& OutMorphTargetName) const;
-
-	/**
-	 * Set the MorphTargetName attribute to determine the name of the morph target.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool SetMorphTargetName(const FString& MorphTargetName);
-
 	UE_API virtual const TOptional<FInterchangeMeshPayLoadKey> GetPayLoadKey() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API virtual void SetPayLoadKey(const FString& PayLoadKey, const EInterchangeMeshPayLoadType& PayLoadType);
+
+	/*****************************
+	* Mesh Metrics functions Begin
+	*/
 
 	/** Query the vertex count of this mesh. Return false if the attribute was not set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
@@ -247,149 +216,135 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool SetCustomUVCount(const int32& AttributeValue);
 
-	/**
-	 * Retrieve the number of skeleton dependencies for this object.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API int32 GetSkeletonDependeciesCount() const;
+	/*
+	* Mesh Metrics functions End
+	****************************/
 
-	/**
-	 * Retrieve the skeleton dependency for this object.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API void GetSkeletonDependencies(TArray<FString>& OutDependencies) const;
 
-	/**
-	 * Retrieve the specified skeleton dependency for this object.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API void GetSkeletonDependency(const int32 Index, FString& OutDependency) const;
+	/*************************************
+	* Morph Target related functions Begin
+	*/
 
-	/**
-	 * Add the specified skeleton dependency to this object.
-	 */
+	/** Set the IsMorphTarget attribute to determine whether this node represents a morph target. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool SetSkeletonDependencyUid(const FString& DependencyUid);
+	UE_API bool SetMorphTarget(const bool bIsMorphTarget);
 
-	/**
-	 * Remove the specified skeleton dependency from this object.
-	 */
+	/** Gets the morph target name. Return true if we successfully retrieved the MorphTargetName attribute. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API bool RemoveSkeletonDependencyUid(const FString& DependencyUid);
+	UE_API bool GetMorphTargetName(FString& OutMorphTargetName) const;
 
-	/**
-	 * Retrieve the number of morph target dependencies for this object.
-	 */
+	/** Set the MorphTargetName attribute to determine the name of the morph target. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool SetMorphTargetName(const FString& MorphTargetName);
+
+
+	/** Retrieve the number of morph target dependencies for this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API int32 GetMorphTargetDependeciesCount() const;
 
-	/**
-	 * Retrieve all morph target dependencies for this object.
-	 */
+	/** Retrieve all morph target dependencies for this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API void GetMorphTargetDependencies(TArray<FString>& OutDependencies) const;
 
-	/**
-	 * Retrieve the specified morph target dependency for this object.
-	 */
+	/** Retrieve the specified morph target dependency for this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API void GetMorphTargetDependency(const int32 Index, FString& OutDependency) const;
 
-	/**
-	 * Add the specified morph target dependency to this object.
-	 */
+	/** Add the specified morph target dependency to this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool SetMorphTargetDependencyUid(const FString& DependencyUid);
 
-	/**
-	 * Remove the specified morph target dependency from this object.
-	 */
+	/** Remove the specified morph target dependency from this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool RemoveMorphTargetDependencyUid(const FString& DependencyUid);
 
-	/**
-	 * Retrieve the number of scene nodes instancing this mesh.
-	 */
+	/*
+	* Morph Target related functions End
+	************************************/
+
+
+	/********************************************
+	* Scene Instance UIDs related functions Begin
+	*/
+
+	/** Retrieve the number of scene nodes instancing this mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API int32 GetSceneInstanceUidsCount() const;
 
-	/**
-	 * Retrieve the asset instances this scene node refers to.
-	 */
+	/** Retrieve the asset instances this scene node refers to. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API void GetSceneInstanceUids(TArray<FString>& OutDependencies) const;
 
-	/**
-	 * Retrieve the asset instance this scene node refers to.
-	 */
+	/** Retrieve the asset instance this scene node refers to. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API void GetSceneInstanceUid(const int32 Index, FString& OutDependency) const;
 
-	/**
-	 * Add the specified asset instance this scene node refers to.
-	 */
+	/** Add the specified asset instance this scene node refers to. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool SetSceneInstanceUid(const FString& DependencyUid);
 
-	/**
-	 * Remove the specified asset instance this scene node refers to.
-	 */
+	/** Remove the specified asset instance this scene node refers to. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool RemoveSceneInstanceUid(const FString& DependencyUid);
 
-	/**
-	 * Retrieve the correspondence table between slot names and assigned materials for this object.
-	 */
+	/*
+	* Scene Instance UIDs related functions End
+	*******************************************/
+
+
+	/***************************************************
+	* Slot Material Dependencies related functions Begin
+	*/
+
+	/** Retrieve the correspondence table between slot names and assigned materials for this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	UE_API void GetSlotMaterialDependencies(TMap<FString, FString>& OutMaterialDependencies) const;
 
-	/**
-	 * Retrieve the specified Material dependency for a given slot of this object.
-	 */
+	/** Retrieve the specified Material dependency for a given slot of this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	UE_API bool GetSlotMaterialDependencyUid(const FString& SlotName, FString& OutMaterialDependency) const;
 
-	/**
-	 * Add the specified Material dependency to a specific slot name of this object.
-	 */
+	/** Add the specified Material dependency to a specific slot name of this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	UE_API bool SetSlotMaterialDependencyUid(const FString& SlotName, const FString& MaterialDependencyUid);
 
-	/**
-	 * Remove the Material dependency associated with the given slot name from this object.
-	 */
+	/** Remove the Material dependency associated with the given slot name from this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	UE_API bool RemoveSlotMaterialDependencyUid(const FString& SlotName);
 
-	/**
-    * Retrieve the number of Nanite assembly part dependencies for this object.
-    */
+	/*
+	* Slot Material Dependencies related functions End
+	**************************************************/
+
+
+	/***************************************************
+	* Asembly Part Dependencies related functions Begin
+	*/
+
+	/** Retrieve the number of Nanite assembly part dependencies for this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API int32 GetAssemblyPartDependenciesCount() const;
 
-	/**
-	 * Retrieve the Nanite assembly part dependencies for this object.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
-	UE_API void GetAssemblyPartDependencies(TArray<FString>& OutDependencies) const;
-
-	/**
-	 * Retrieve the specified Nanite assembly part dependency for this object.
-	 */
+	/** Retrieve the specified Nanite assembly part dependency for this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API void GetAssemblyPartDependency(const int32 Index, FString& OutDependency) const;
 
-	/**
-	 * Add the specified Nanite assembly part dependency to this object.
-	 */
+	/** Add the specified Nanite assembly part dependency to this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool AddAssemblyPartDependencyUid(const FString& DependencyUid);
 
-	/**
-	 * Remove the specified Nanite assembly part dependency from this object.
-	 */
+	/** Remove the specified Nanite assembly part dependency from this object. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool RemoveAssemblyPartDependencyUid(const FString& DependencyUid);
+
+	/*
+	* Asembly Part Dependencies related functions End
+	*************************************************/
+
+
+	/***************************************
+	* Collision Type related functions Begin
+	*/
 
 	/**
 	 * Get the type of collision shapes we should generate from this mesh.
@@ -403,6 +358,62 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool SetCustomCollisionType(EInterchangeMeshCollision AttributeValue);
 
+	/*
+	* Collision Type related functions End
+	**************************************/
+
+
+	/**********************************
+	* Virtual functions overrides Begin
+	*/
+
+	/** Returns true if this node represents a morph target. */
+	UE_API virtual bool IsMorphTarget() const override;
+
+	/** Returns true if this node has morph target dependencies. */
+	UE_API virtual bool HasMorphTargetDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/** Returns true if this node has Assembly Part dependencies. */
+	UE_API virtual bool HasAssemblyPartDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/** Returns the collection of Assembly Part Dependencies referenced by this Node. */
+	UE_API virtual TArray<FString> GetAssemblyPartDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+	
+	/** Returns the Skin Composition of this Node. */
+	UE_API virtual EInterchangeMeshSkinCompositionType GetMeshSkinComposition(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/*
+	* Virtual functions overrides End
+	*********************************/
+
+
+	/*************************************
+	* Deprecated functions
+	*/
+	UE_DEPRECATED(6.0, "Use IsSkinned function instead.")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool IsSkinnedMesh() const;
+
+	UE_DEPRECATED(6.0, "Skinned mesh behavior is now defined by the existance of UInterchangeMeshBaseNode::SkeletonDependencyUid.")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool SetSkinnedMesh(const bool bIsSkinnedMesh);
+
+	UE_DEPRECATED(6.0, "Only a single skeleton dependency allowed as of 6.0.")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API int32 GetSkeletonDependeciesCount() const;
+
+	UE_DEPRECATED(6.0, "Only a single Skeleton dependency allowed as of 6.0. Use UInterchangeMeshBaseNode::GetSkeletonDependencyUid.")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API void GetSkeletonDependencies(TArray<FString>& OutDependencies) const;
+
+	UE_DEPRECATED(6.0, "Only a single Skeleton dependency allowed as of 6.0. Use UInterchangeMeshBaseNode::GetSkeletonDependencyUid.")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API void GetSkeletonDependency(const int32 Index, FString& OutDependency) const;
+
+	UE_DEPRECATED(6.0, "Only a single skeleton dependency allowed as of 6.0.")
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API bool RemoveSkeletonDependencyUid(const FString& DependencyUid);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexCount);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(PolygonCount);
@@ -415,7 +426,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UVCount);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(CollisionType);
 
-	UE::Interchange::TArrayAttributeHelper<FString> SkeletonDependencies;
+	UE::Interchange::TArrayAttributeHelper<FString> SkeletonDependencies; //Deprecated
 	UE::Interchange::TArrayAttributeHelper<FString> MaterialDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> MorphTargetDependencies;
 	UE::Interchange::TArrayAttributeHelper<FString> AssemblyPartDependencies;
@@ -463,6 +474,26 @@ public:
 	/** Set the constant topology attribute of this animated mesh. Return false if the attribute could not be set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | GeometryCache")
 	UE_API bool SetCustomHasConstantTopology(const bool& AttributeValue);
+
+	
+	/**********************************
+	* Virtual functions overrides Begin
+	*/
+	/** Returns true if node has a valid skeleton dependency, meaning it represents skinned mesh. */
+	UE_API bool IsSkinned() const override;
+
+	/** Returns true if this node represents a morph target. */
+	UE_API virtual bool IsMorphTarget() const override;
+
+	/** Returns true if this node has morph target dependencies. */
+	UE_API virtual bool HasMorphTargetDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/** Returns the Skin Composition of this Node. */
+	UE_API virtual EInterchangeMeshSkinCompositionType GetMeshSkinComposition(const UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+
+	/*
+	* Virtual functions overrides End
+	*********************************/
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(StartFrame);

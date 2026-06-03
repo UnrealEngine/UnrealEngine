@@ -10,12 +10,15 @@
 #include "FbxInclude.h"
 #include "FbxMaterial.h"
 #include "FbxMesh.h"
+#include "FbxLODGroupParseHelper.h"
+#include "FbxSkeletonParseHelper.h"
 #include "InterchangeCameraNode.h"
 #include "InterchangeLightNode.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResultsContainer.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
@@ -55,23 +58,8 @@ namespace UE
 				return TrackNodeUid;
 			}
 
-			void FFbxScene::CreateMeshNodeReference(UInterchangeSceneNode* UnrealSceneNode, FbxNodeAttribute* NodeAttribute, UInterchangeBaseNodeContainer& NodeContainer, const FTransform& GeometricTransform, const FTransform& PivotNodeTransform)
+			void FFbxScene::CreateMeshNodeReference(UInterchangeSceneNode* UnrealSceneNode, const UInterchangeMeshNode* MeshNode, const FTransform& GeometricTransform, const FTransform& PivotNodeTransform)
 			{
-				const UInterchangeMeshNode* MeshNode = nullptr;
-				if (NodeAttribute->GetAttributeType() == FbxNodeAttribute::eMesh)
-				{
-					FbxMesh* Mesh = static_cast<FbxMesh*>(NodeAttribute);
-					if (ensure(Mesh))
-					{
-						FString MeshRefString = Parser.GetFbxHelper()->GetMeshUniqueID(Mesh);
-						MeshNode = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshRefString));
-					}
-				}
-				else if (NodeAttribute->GetAttributeType() == FbxNodeAttribute::eShape)
-				{
-					//We do not add a dependency for shape on the scene node since shapes are a MeshNode dependency.
-				}
-
 				if (MeshNode)
 				{
 					UnrealSceneNode->SetCustomAssetInstanceUid(MeshNode->GetUniqueID());
@@ -157,18 +145,23 @@ namespace UE
 			};
 
 			void FFbxScene::ParseMesh(UInterchangeBaseNodeContainer& NodeContainer
-				, UInterchangeSceneNode* UnrealNode
+				, UInterchangeTransformNode* UnrealNode
 				, FbxNode* Node
-				, FbxNodeAttribute* NodeAttribute)
+				, FbxNodeAttribute* NodeAttribute
+				, FbxScene* SDKScene
+				, FFbxSkeletonParseHelper& SkeletonParseHelper)
 			{
 				if (!UnrealNode)
 				{
 					return;
 				}
 
+				UInterchangeSceneNode* UnrealSceneNode = Cast<UInterchangeSceneNode>(UnrealNode);
+
 				//For Mesh attribute we add the fbx nodes materials
 				FFbxMaterial FbxMaterial(Parser);
-				FbxMaterial.AddAllNodeMaterials(UnrealNode, Node, NodeContainer);
+				//#Interchange_SceneNodeRefactor_Note: currently we are not supporting Material overrides for JointNodes.
+				FbxMaterial.AddAllNodeMaterials(UnrealSceneNode, Node, NodeContainer);
 
 				//Get the Geometric offset transform and set it in the mesh node
 				//The geometric offset is not part of the hierarchy transform, it is not inherited
@@ -193,14 +186,52 @@ namespace UE
 				PivotGeometry.SetT(FullPivot);
 				FTransform PivotNodeTransform = GetConvertedTransform(Node, PivotGeometry);
 
-				CreateMeshNodeReference(UnrealNode, NodeAttribute, NodeContainer, GeometricTransform, PivotNodeTransform);
+				const UInterchangeMeshNode* MeshNode = nullptr;
+				FString MeshRefString = TEXT("");
+				FString SkeletonUid = TEXT("");
+				if (NodeAttribute->GetAttributeType() == FbxNodeAttribute::eMesh)
+				{
+					FbxMesh* Mesh = static_cast<FbxMesh*>(NodeAttribute);
+					if (ensure(Mesh))
+					{
+						MeshRefString = Parser.GetFbxHelper()->GetMeshUniqueID(Mesh);
+						MeshNode = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshRefString));
+						if (MeshNode)
+						{
+							MeshNode->GetSkeletonDependencyUid(SkeletonUid);
+						}
+					}
+				}
+
+				//In FBX: Meshes can be referenced from within the Skeleton (on Joints) and from outside of the Skeleton (SceneNodes)
+				//			To handle both scenarios we check if we are currently traversing a Skeleton, if not we fall back onto using the Mesh's SkeletonUid.
+				//			If there is any set, if there isn't (and we are not traversing 1) then that means this is intended as a non-skinned, rigid, static mesh.
+				SkeletonUid = SkeletonParseHelper.CurrentlyTraversedSkeletonUid.IsEmpty() ? SkeletonUid : SkeletonParseHelper.CurrentlyTraversedSkeletonUid;
+
+				if (!SkeletonUid.IsEmpty())
+				{
+					FbxAMatrix GlobalTransformMatrix = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0);
+					FTransform GlobalTransform = GetConvertedTransform(Node, GlobalTransformMatrix);
+
+					FFbxSkeletonParseHelper::FSkeletonHelper& SkeletonHelper = SkeletonParseHelper.GetSkeletonForUID(SkeletonUid);
+					SkeletonHelper.LODMeshData.Add(FInterchangeLODMeshDataExtended(MeshRefString, UnrealNode->GetDisplayLabel(), GlobalTransform, GeometricTransform, PivotNodeTransform, UnrealNode, Node->GetVisibility()));
+				}
+				else
+				{
+					if (!UnrealSceneNode)
+					{
+						ensure(false);
+						return;
+					}
+					CreateMeshNodeReference(UnrealSceneNode, MeshNode, GeometricTransform, PivotNodeTransform);
+				}
 			}
 
-			void FFbxScene::ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode
+			//#Interchange_Scene-MeshNode_Refactor_TODO: update with SkeletonHelper:
+			void FFbxScene::ParseMeshLODs(FFbxLODGroupParseHelper& LODGroupParseHelper
 				, int32 LODIndex
 				, FbxNode* Node
-				, FbxScene* SDKScene
-				, const FbxAMatrix& InvTransformMatrix /*Global Inverse Transform Matrix Of LODContainer*/)
+				, FbxScene* SDKScene)
 			{
 				//#interchange_LODRefactor_Note: we could report warnings, if unexpected NodeAttribute is found (for ep eSkeleton etc)
 
@@ -219,11 +250,13 @@ namespace UE
 							FbxMesh* Mesh = static_cast<FbxMesh*>(NodeAttribute);
 							if (ensure(Mesh))
 							{
+								const FString NodeName = Parser.GetFbxHelper()->GetFbxObjectName(Node);
+
 								FString MeshRefString = Parser.GetFbxHelper()->GetMeshUniqueID(Mesh);
 
 								//Get relative transform to LODContainerNode:
-								FbxAMatrix RelativeMatrix = InvTransformMatrix * SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0);
-								FTransform RelativeTransform = GetConvertedTransform(Node, RelativeMatrix);
+								FbxAMatrix GlobalMatrix = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0);
+								FTransform GlobalTransform = GetConvertedTransform(Node, GlobalMatrix);
 
 								//Get the Geometric offset transform and set it in the mesh node
 								//The geometric offset is not part of the hierarchy transform, it is not inherited
@@ -246,11 +279,8 @@ namespace UE
 								FullPivot[2] = -RotationPivot[2];
 								PivotGeometry.SetT(FullPivot);
 								FTransform PivotTransform = GetConvertedTransform(Node, PivotGeometry);
-								
-								//Combine relative geometirc and pivot transform matrices.
-								FTransform CombinedTransform = PivotTransform * GeometryTransform * RelativeTransform;
 
-								LODContainerNode.AddMeshForLODIndex(LODIndex, MeshRefString, CombinedTransform);
+								LODGroupParseHelper.SubMeshesPerLodIndices.FindOrAdd(LODIndex).Add(FInterchangeLODMeshData(MeshRefString, NodeName, GlobalTransform, GeometryTransform, PivotTransform));
 							}
 							break;
 						}
@@ -263,21 +293,35 @@ namespace UE
 				for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
 				{
 					FbxNode* ChildNode = Node->GetChild(ChildIndex);
-					ParseMeshLODs(LODContainerNode, LODIndex, ChildNode, SDKScene, InvTransformMatrix);
+					ParseMeshLODs(LODGroupParseHelper, LODIndex, ChildNode, SDKScene);
 				}
 			}
 
-			void FFbxScene::AddHierarchyRecursively(UInterchangeSceneNode* UnrealParentNode
+			void FFbxScene::AddHierarchyRecursively(UInterchangeTransformNode* UnrealParentNode
 				, FbxNode* Node
 				, FbxScene* SDKScene
 				, UInterchangeBaseNodeContainer& NodeContainer
 				, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts
 				, const TArray<FbxNode*>& ForceJointNodes
 				, bool& bBadBindPoseMessageDisplay
-				, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator)
+				, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator
+				, FFbxSkeletonParseHelper& SkeletonParseHelper)
 			{	
-				UInterchangeSceneNode* UnrealNode = CreateUnrealSceneNode(UnrealParentNode, Node, SDKScene, NodeContainer,
-					ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
+				UInterchangeTransformNode* UnrealNode = CreateUnrealNode(UnrealParentNode, Node, SDKScene, NodeContainer,
+					ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator, SkeletonParseHelper);
+
+				UInterchangeSceneNode* UnrealSceneNode = Cast<UInterchangeSceneNode>(UnrealNode);
+				auto ValidateUnrealSceneNode = [&UnrealSceneNode]() -> bool
+					{
+						if (UnrealSceneNode)
+						{
+							return true;
+						}
+
+						ensureMsgf(false, TEXT("Expectation of UInterchangeSceneNode usage was not met."));
+
+						return false;
+					};
 
 				bool bAllowChildrenParsing = true;
 
@@ -319,37 +363,23 @@ namespace UE
 
 						case FbxNodeAttribute::eMesh:
 						{
-							ParseMesh(NodeContainer, UnrealNode, Node, NodeAttribute);
+							ParseMesh(NodeContainer, UnrealNode, Node, NodeAttribute, SDKScene, SkeletonParseHelper);
 							break;
 						}
 						case FbxNodeAttribute::eLODGroup:
 						{
 							//From here on out everything should be procesed into a MeshLODContainer.
-							FString LODContainerUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(UnrealNode->GetUniqueID());
-
-							UInterchangeMeshLODContainerNode* LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(&NodeContainer);
-							if (!ensure(LODContainerNode))
-							{
-								return;
-							}
-
-							NodeContainer.SetupNode(
-								LODContainerNode,
-								LODContainerUid,
-								UnrealNode->GetDisplayLabel(),
-								EInterchangeNodeContainerType::TranslatedAsset
-							);
-
-							UnrealNode->SetCustomAssetInstanceUid(LODContainerUid);
 							
-							FbxAMatrix InverseGlobalTransformMatrixOfLODContainer = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0).Inverse();
+							FFbxLODGroupParseHelper LODGroupParseHelper;
 
 							const int32 ChildCount = Node->GetChildCount();
 							for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
 							{
 								FbxNode* ChildNode = Node->GetChild(ChildIndex);
-								ParseMeshLODs(*LODContainerNode, ChildIndex, ChildNode, SDKScene, InverseGlobalTransformMatrixOfLODContainer);
+								ParseMeshLODs(LODGroupParseHelper, ChildIndex, ChildNode, SDKScene);
 							}
+
+							LODGroupParseHelper.ProcessLODGroup(&NodeContainer, SkeletonParseHelper, UnrealNode);
 
 							bAllowChildrenParsing = false;
 
@@ -358,19 +388,25 @@ namespace UE
 						case FbxNodeAttribute::eCamera:
 						{
 							//Add the Camera asset
-							CreateCameraNodeReference(UnrealNode, NodeAttribute, NodeContainer);
+							if (ValidateUnrealSceneNode())
+							{
+								CreateCameraNodeReference(UnrealSceneNode, NodeAttribute, NodeContainer);
+							}
 							break;
 						}
 						case FbxNodeAttribute::eLight:
 						{
 							//Add the Light asset
-							CreateLightNodeReference(UnrealNode, NodeAttribute, NodeContainer);
+							if (ValidateUnrealSceneNode())
+							{
+								CreateLightNodeReference(UnrealSceneNode, NodeAttribute, NodeContainer);
+							}
 							break;
 						}
 					}
 				}
 
-				if (!UnrealNode->IsA(UInterchangeJointNode::StaticClass()))
+				if (!UnrealNode->IsA(UInterchangeBoneNode::StaticClass()))
 				{
 					//Set the node default transform
 					FbxAMatrix GlobalFbxMatrix = Node->EvaluateGlobalTransform();
@@ -483,20 +519,21 @@ namespace UE
 					for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
 					{
 						FbxNode* ChildNode = Node->GetChild(ChildIndex);
-						AddHierarchyRecursively(UnrealNode, ChildNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
+						AddHierarchyRecursively(UnrealNode, ChildNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator, SkeletonParseHelper);
 					}
 				}
 			}
 
-			UInterchangeSceneNode* FFbxScene::CreateUnrealSceneNode(UInterchangeSceneNode* UnrealParentNode
+			UInterchangeTransformNode* FFbxScene::CreateUnrealNode(UInterchangeTransformNode* UnrealParentNode
 				, FbxNode* Node
 				, FbxScene* SDKScene
 				, UInterchangeBaseNodeContainer& NodeContainer
 				, const TArray<FbxNode*>& ForceJointNodes
 				, bool& bBadBindPoseMessageDisplay
-				, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator)
+				, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator
+				, FFbxSkeletonParseHelper& SkeletonParseHelper)
 			{
-				auto ApplySkeletonAttribute = [this, &SDKScene, &Node, &NodeContainer, &bBadBindPoseMessageDisplay, &FbxJointMeshBindPoseGenerator](UInterchangeJointNode* JointNode, bool bIsOriginalJoint)
+				auto ApplySkeletonAttribute = [this, &SDKScene, &Node, &NodeContainer, &bBadBindPoseMessageDisplay, &FbxJointMeshBindPoseGenerator](UInterchangeBoneNode* JointNode, bool bIsOriginalJoint)
 					{
 						if (FRootJointInfo* RootJointInfo = CommonJointRootNodes.Find(Node))
 						{
@@ -507,12 +544,9 @@ namespace UE
 						}
 
 						bool bIsRootJoint = false;
-						if (const UInterchangeSceneNode* UEParentNode = Cast< UInterchangeSceneNode >(NodeContainer.GetNode(JointNode->GetParentUid())))
+						if (JointNode->GetParentUid().IsEmpty())
 						{
-							if (!UEParentNode->IsA(UInterchangeJointNode::StaticClass()))
-							{
-								bIsRootJoint = true;
-							}
+							bIsRootJoint = true;
 						}
 
 						FbxNode* ParentNode = Node->GetParent();
@@ -620,20 +654,16 @@ namespace UE
 
 				const bool bIsRootNode = Node == SDKScene->GetRootNode();
 
-				UInterchangeSceneNode* UnrealNode;
+				UInterchangeTransformNode* UnrealNode;
 
 				bool bIsJoint = false;
 				bool bIsNodeContainJointAttribute = false;
 				
-				const FString NodeName = Parser.GetFbxHelper()->GetFbxObjectName(Node);
-				const FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
-				const FString ParentNodeUid = UnrealParentNode ? UnrealParentNode->GetUniqueID() : TEXT("");
-
 				const bool bNodeUnderCommonRootJoint = IsNodeUnderCommonJointRootNode(Node, CommonJointRootNodes);
 
 				const int32 AttributeCount = Node->GetNodeAttributeCount();
 
-				// We need to know in advance if we have to create a UInterchangeSceneNode or UInterchangeJointNode.
+				// We need to know in advance if we have to create a UInterchangeSceneNode or UInterchangeBoneNode.
 				for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount; ++AttributeIndex)
 				{
 					FbxNodeAttribute* NodeAttribute = Node->GetNodeAttributeByIndex(AttributeIndex);
@@ -675,14 +705,50 @@ namespace UE
 					}
 				}
 
+				const FString NodeName = Parser.GetFbxHelper()->GetFbxObjectName(Node);
+				const FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
+				FString ParentNodeUid = UnrealParentNode ? UnrealParentNode->GetUniqueID() : TEXT("");
+
 				if (bIsJoint)
 				{
-					UnrealNode = CreateUnrealSceneNodeInternal<UInterchangeJointNode>(NodeContainer, NodeName, NodeUniqueID, ParentNodeUid);
-					ApplySkeletonAttribute(CastChecked<UInterchangeJointNode>(UnrealNode), bIsNodeContainJointAttribute);
+					bool bIsRootJointNode = !UnrealParentNode || !UnrealParentNode->IsA<UInterchangeBoneNode>();
+					if (bIsRootJointNode)
+					{
+						//current joint is a rootjointnode the identifier for a Skeleton.
+						//We also don't want this part of the SceneNode hierarchy.
+						ParentNodeUid = TEXT("");
+					}
+
+					UInterchangeBoneNode* JointNode = CreateUnrealSceneNodeInternal<UInterchangeBoneNode>(NodeContainer, NodeName, NodeUniqueID, ParentNodeUid);
+					ApplySkeletonAttribute(JointNode, bIsNodeContainJointAttribute);
+
+					if (bIsRootJointNode)
+					{
+						FTransform SkeletonInverseGlobalTransform = FTransform::Identity;
+						if (FbxNode* ParentFbxNode = Node->GetParent())
+						{
+							SkeletonInverseGlobalTransform = FFbxConvert::ConvertTransform<FTransform, FVector, FQuat>(SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(ParentFbxNode, 0).Inverse());
+						}
+
+						SkeletonParseHelper.AddSkeleton(JointNode, SkeletonInverseGlobalTransform, Cast<UInterchangeSceneNode>(UnrealParentNode));
+						SkeletonParseHelper.CurrentlyTraversedSkeletonUid = JointNode->GetUniqueID();
+					}
+
+					UnrealNode = JointNode;
 				}
 				else
 				{
-					UnrealNode = CreateUnrealSceneNodeInternal<UInterchangeSceneNode>(NodeContainer, NodeName, NodeUniqueID, ParentNodeUid);
+					UInterchangeSceneNode* SceneNode = CreateUnrealSceneNodeInternal<UInterchangeSceneNode>(NodeContainer, NodeName, NodeUniqueID, ParentNodeUid);
+
+					SceneNode->SetCustomActorVisibility(Node->GetVisibility());
+
+					if (bIsRootNode)
+					{
+						SceneNode->SetCustomIsSceneRoot(true);
+					}
+
+					UnrealNode = SceneNode;
+					SkeletonParseHelper.CurrentlyTraversedSkeletonUid.Reset();
 				}
 
 				if (!ensure(UnrealNode))
@@ -690,20 +756,13 @@ namespace UE
 					return nullptr;
 				}
 
-				if (bIsRootNode)
-				{
-					UnrealNode->SetCustomIsSceneRoot(true);
-				}
-
-				UnrealNode->SetCustomActorVisibility(Node->GetVisibility());
-
 				return UnrealNode;
 			}
 
 			template<typename T>
 			T* FFbxScene::CreateUnrealSceneNodeInternal(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID)
 			{
-				static_assert(TIsDerivedFrom<T, UInterchangeSceneNode>::IsDerived, "T must derive from UInterchangeSceneNode");
+				static_assert(TIsDerivedFrom<T, UInterchangeTransformNode>::IsDerived, "T must derive from UInterchangeTransformNode");
 
 				T* TransformNode = NewObject<T>(&NodeContainer, NAME_None);
 				if (!ensure(TransformNode))
@@ -818,8 +877,9 @@ namespace UE
 
 				FFbxJointMeshBindPoseGenerator FbxJointMeshBindPoseGenerator(SDKScene, Parser, Parser.GetUseFbxClustersForBindPoseMatrices());
 
+				FFbxSkeletonParseHelper SkeletonParseHelper;
 				bool bBadBindPoseMessageDisplay = false;
-				AddHierarchyRecursively(nullptr, RootNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
+				AddHierarchyRecursively(nullptr, RootNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator, SkeletonParseHelper);
 
 				int32 NodeCount = SDKScene->GetNodeCount();
 				for (int32 NodeIndex = 0; NodeIndex < NodeCount; ++NodeIndex)
@@ -830,17 +890,19 @@ namespace UE
 						{
 							if (Node->GetParent() == nullptr)
 							{
-								AddHierarchyRecursively(nullptr, Node, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
+								AddHierarchyRecursively(nullptr, Node, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator, SkeletonParseHelper);
 							}
 						}
 					}
 				}
+
+				SkeletonParseHelper.ProcessSkeletons(NodeContainer);
 			}
 
 			void FFbxScene::AddRigidAnimation(FbxNode* Node
 				, const FbxScene* SDKScene
 				, const int32& AnimationIndex
-				, const UInterchangeSceneNode* UnrealNode
+				, const UInterchangeTransformNode* UnrealNode
 				, UInterchangeBaseNodeContainer& NodeContainer
 				, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts) const
 			{
@@ -924,54 +986,6 @@ namespace UE
 				}
 			}
 
-			FbxNode* FFbxScene::Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link, bool bIsCreatorBlender)
-			{
-				FbxNode* RootBone = Link;
-
-				// get Unreal skeleton root
-				// mesh and dummy are used as bone if they are in the skeleton hierarchy
-				while (RootBone && RootBone->GetParent())
-				{
-					bool bIsBlenderArmatureBone = false;
-					if (bIsCreatorBlender)
-					{
-						//Hack to support armature dummy node from blender
-						//Users do not want the null attribute node named armature which is the parent of the real root bone in blender fbx file
-						//This is a hack since if a rigid mesh group root node is named "armature" it will be skip
-						const FString RootBoneParentName(RootBone->GetParent()->GetName());
-						FbxNode* GrandFather = RootBone->GetParent()->GetParent();
-						bIsBlenderArmatureBone = (GrandFather == nullptr || GrandFather == SDKScene->GetRootNode()) && (RootBoneParentName.Compare(TEXT("armature"), ESearchCase::IgnoreCase) == 0);
-					}
-
-					FbxNodeAttribute* Attr = RootBone->GetParent()->GetNodeAttribute();
-					if (Attr &&
-						(Attr->GetAttributeType() == FbxNodeAttribute::eMesh ||
-							(Attr->GetAttributeType() == FbxNodeAttribute::eNull && !bIsBlenderArmatureBone) ||
-							Attr->GetAttributeType() == FbxNodeAttribute::eSkeleton) &&
-						RootBone->GetParent() != SDKScene->GetRootNode())
-					{
-						// in some case, skeletal mesh can be ancestor of bones
-						// this avoids this situation
-						if (Attr->GetAttributeType() == FbxNodeAttribute::eMesh)
-						{
-							FbxMesh* Mesh = (FbxMesh*)Attr;
-							if (Mesh->GetDeformerCount(FbxDeformer::eSkin) > 0)
-							{
-								break;
-							}
-						}
-
-						RootBone = RootBone->GetParent();
-					}
-					else
-					{
-						break;
-					}
-				}
-
-				return RootBone;
-			}
-
 			void FFbxScene::FillCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes)
 			{
 				//Process the ForceJointNodes and any skeleton joint node
@@ -995,7 +1009,7 @@ namespace UE
 						}
 						if (bProcessNode)
 						{
-							if (FbxNode* Root = Internal_GetRootSkeleton(SDKScene, Node, Parser.IsCreatorBlender()))
+							if (FbxNode* Root = Parser.GetSkeletonNode(Node))
 							{
 								if (!CommonJointRootNodes.Contains(Root))
 								{
@@ -1062,7 +1076,7 @@ namespace UE
 			{
 				FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
 				const bool bIsRootNode = Node == SDKScene->GetRootNode();
-				if (UInterchangeSceneNode* UnrealNode = const_cast<UInterchangeSceneNode*>(Cast< UInterchangeSceneNode >(NodeContainer.GetNode(NodeUniqueID))))
+				if (UInterchangeTransformNode* UnrealNode = const_cast<UInterchangeTransformNode*>(Cast<UInterchangeTransformNode>(NodeContainer.GetNode(NodeUniqueID))))
 				{
 					bool HasSkeletonAttribute = false;
 					auto ApplySkeletonAttribute = [this, &SDKScene, &HasSkeletonAttribute, &SkeletonRootNodeUids, &NodeUniqueID, &SkeletalAnimationTrackNode, &UnrealNode, &AnimationIndex, &NodeContainer, &Node]()
@@ -1208,14 +1222,14 @@ namespace UE
 						//Find the root joint for this MeshGeometry
 						FString JointNodeUid;
 						FString ParentNodeUid;
-						MeshNode->GetSkeletonDependency(0, JointNodeUid);
+						MeshNode->GetSkeletonDependencyUid(JointNodeUid);
 						ParentNodeUid = JointNodeUid;
 						
 						while (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
 						{
-							if (const UInterchangeSceneNode* Node = Cast< UInterchangeSceneNode >(NodeContainer.GetNode(ParentNodeUid)))
+							if (const UInterchangeTransformNode* Node = Cast<UInterchangeTransformNode>(NodeContainer.GetNode(ParentNodeUid)))
 							{
-								if (Node->IsA(UInterchangeJointNode::StaticClass()))
+								if (Node->IsA(UInterchangeBoneNode::StaticClass()))
 								{
 									JointNodeUid = ParentNodeUid;
 									ParentNodeUid = Node->GetParentUid();
@@ -1240,38 +1254,28 @@ namespace UE
 				//In case we import animation only and there is no meshes
 				if (SkeletonRootNodeUids.Num() == 0)
 				{
-					NodeContainer.IterateNodesOfType<UInterchangeSceneNode>([&](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
+					NodeContainer.IterateNodesOfType<UInterchangeBoneNode>([&](const FString& NodeUid, UInterchangeBoneNode* JointNode)
 						{
-							if (SceneNode->IsA(UInterchangeJointNode::StaticClass()))
+							//Find the root joint for this MeshGeometry
+							FString JointNodeUid = NodeUid;
+							FString ParentNodeUid = JointNode->GetParentUid();
+
+							while (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
 							{
-								//Find the root joint for this MeshGeometry
-								FString JointNodeUid = NodeUid;
-								FString ParentNodeUid = SceneNode->GetParentUid();
-
-								while (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
+								if (const UInterchangeBoneNode* Node = Cast< UInterchangeBoneNode >(NodeContainer.GetNode(ParentNodeUid)))
 								{
-									if (const UInterchangeSceneNode* Node = Cast< UInterchangeSceneNode >(NodeContainer.GetNode(ParentNodeUid)))
-									{
-										if (Node->IsA(UInterchangeJointNode::StaticClass()))
-										{
-											JointNodeUid = ParentNodeUid;
-											ParentNodeUid = Node->GetParentUid();
-										}
-										else
-										{
-											break;
-										}
-									}
-									else
-									{
-										break;
-									}
+									JointNodeUid = ParentNodeUid;
+									ParentNodeUid = Node->GetParentUid();
 								}
-
-								if (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
+								else
 								{
-									SkeletonRootNodeUids.Add(JointNodeUid);
+									break;
 								}
+							}
+
+							if (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
+							{
+								SkeletonRootNodeUids.Add(JointNodeUid);
 							}
 						});
 				}
@@ -1327,7 +1331,7 @@ namespace UE
 			void FFbxScene::AddMorphTargetAnimations(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts, const TArray<FMorphTargetAnimationBuildingData>& MorphTargetAnimationsBuildingData)
 			{
 				//Group the Morph Target animations based on SkeletonNodeUid and AnimationIndex
-				TMap<const UInterchangeSceneNode*, TMap<int32, TArray<FMorphTargetAnimationBuildingData>>> MorphTargetAnimationsBuildingDataGrouped;
+				TMap<const UInterchangeTransformNode*, TMap<int32, TArray<FMorphTargetAnimationBuildingData>>> MorphTargetAnimationsBuildingDataGrouped;
 
 				TMap<FString, FString> EvaluatedJoints;
 				for (const FMorphTargetAnimationBuildingData& MorphTargetAnimationBuildingData : MorphTargetAnimationsBuildingData)
@@ -1340,12 +1344,11 @@ namespace UE
 					
 					TSet<FString> SkeletonUids;
 					
-					if (MorphTargetAnimationBuildingData.InterchangeMeshNode->IsSkinnedMesh())
+					if (MorphTargetAnimationBuildingData.InterchangeMeshNode->IsSkinned())
 					{
 						//Find the root joint(s) for this MeshGeometry
-						TArray<FString> SkeletonDependencies;
-						MorphTargetAnimationBuildingData.InterchangeMeshNode->GetSkeletonDependencies(SkeletonDependencies);
-						for (const FString& SkeletonDependency : SkeletonDependencies)
+						FString SkeletonDependency;
+						if (MorphTargetAnimationBuildingData.InterchangeMeshNode->GetSkeletonDependencyUid(SkeletonDependency))
 						{
 							FString JointNodeUid = SkeletonDependency;
 							FString& RootJointNodeForJoint = EvaluatedJoints.FindOrAdd(JointNodeUid);
@@ -1358,12 +1361,12 @@ namespace UE
 								FString ParentNodeUid = SkeletonDependency;
 								while (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
 								{
-									if (const UInterchangeSceneNode* Node = Cast< UInterchangeSceneNode >(NodeContainer.GetNode(ParentNodeUid)))
+									if (const UInterchangeBaseNode* BaseNode = NodeContainer.GetNode(ParentNodeUid))
 									{
-										if (Node->IsA(UInterchangeJointNode::StaticClass()))
+										if (BaseNode->IsA(UInterchangeBoneNode::StaticClass()))
 										{
 											JointNodeUid = ParentNodeUid;
-											ParentNodeUid = Node->GetParentUid();
+											ParentNodeUid = BaseNode->GetParentUid();
 										}
 										else
 										{
@@ -1407,7 +1410,7 @@ namespace UE
 
 					for (const FString& SkeletonUid : SkeletonUids)
 					{
-						if (const UInterchangeSceneNode* SkeletonNode = Cast< UInterchangeSceneNode >(NodeContainer.GetNode(SkeletonUid)))
+						if (const UInterchangeTransformNode* SkeletonNode = Cast< UInterchangeTransformNode >(NodeContainer.GetNode(SkeletonUid)))
 						{
 							//For the given skeleton:
 							TMap<int32, TArray<FMorphTargetAnimationBuildingData>>& MorphTargetAnimationPerAnimationIndex = MorphTargetAnimationsBuildingDataGrouped.FindOrAdd(SkeletonNode);
@@ -1418,9 +1421,9 @@ namespace UE
 					}
 				}
 				
-				for (const TPair<const UInterchangeSceneNode*, TMap<int32, TArray<FMorphTargetAnimationBuildingData>>>& MorphTargetAnimationBuildingDataGrouped : MorphTargetAnimationsBuildingDataGrouped)
+				for (const TPair<const UInterchangeTransformNode*, TMap<int32, TArray<FMorphTargetAnimationBuildingData>>>& MorphTargetAnimationBuildingDataGrouped : MorphTargetAnimationsBuildingDataGrouped)
 				{
-					const UInterchangeSceneNode* SkeletonNode = MorphTargetAnimationBuildingDataGrouped.Key;
+					const UInterchangeTransformNode* SkeletonNode = MorphTargetAnimationBuildingDataGrouped.Key;
 					FString SkeletonDisplayLabel = SkeletonNode->GetDisplayLabel();
 
 					for (const TPair<int32, TArray<FMorphTargetAnimationBuildingData>>& MorphTargetAnimationsBuildingDataPerSkeleton : MorphTargetAnimationBuildingDataGrouped.Value)
@@ -1464,6 +1467,22 @@ namespace UE
 						}
 					}
 				}
+			}
+
+			void FFbxScene::AddSkeleton(FFbxSkeletonParseHelper& SkeletonParseHelper
+				, UInterchangeTransformNode* UnrealParentNode
+				, UInterchangeBoneNode* RootJointNode
+				, FbxNode* Node
+				, FbxScene* SDKScene)
+			{
+				FTransform InverseGlobalTransform = FTransform::Identity;
+
+				if (FbxNode* ParentFbxNode = Node->GetParent())
+				{
+					InverseGlobalTransform = FFbxConvert::ConvertTransform<FTransform, FVector, FQuat>(SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(ParentFbxNode, 0).Inverse());
+				}
+
+				SkeletonParseHelper.AddSkeleton(RootJointNode, InverseGlobalTransform, Cast<UInterchangeSceneNode>(UnrealParentNode));
 			}
 		} //ns Private
 	} //ns Interchange

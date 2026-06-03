@@ -1850,9 +1850,27 @@ namespace GLTF
 						GLTF::FNode& OriginalNode = Asset->Nodes[Group.Key];
 
 						Node.Name = OriginalNode.Name + "_ProxyTrueRootJoint";
-						Node.Children = OriginalNode.Children;
+						//Check Children and keep everything that is Not Joint.
+						//and any children that is a Joint should end up on the new Node.
+						TArray<int32> ToKeepChildIndices;
+						for (const int32& ChildIndex : OriginalNode.Children)
+						{
+							if (Asset->Nodes.IsValidIndex(ChildIndex))
+							{
+								if (Asset->Nodes[ChildIndex].Type == GLTF::FNode::EType::Joint)
+								{
+									Node.Children.Add(ChildIndex);
+								}
+								else
+								{
+									ToKeepChildIndices.Add(ChildIndex);
+								}
+							}
+						}
 						OriginalNode.Children.Reset();
 						OriginalNode.Children.Add(Node.Index);
+						OriginalNode.Children.Append(ToKeepChildIndices);
+
 						Node.ParentIndex = OriginalNode.Index;
 						Node.DirectParentJointIndex = OriginalNode.DirectParentJointIndex;
 
@@ -1860,15 +1878,7 @@ namespace GLTF
 						Node.bHasLocalBindPose = true;
 						Node.LocalBindPose = FTransform::Identity;
 
-						//also update the Scenes.Nodes idx in case the oroginal node is part of the Scenes idx list:
-						for (GLTF::FScene& Scene : Asset->Scenes)
-						{
-							int32 OriginalNodeIndexInSceneNodes;
-							if (Scene.Nodes.Find(OriginalNode.Index, OriginalNodeIndexInSceneNodes))
-							{
-								Scene.Nodes[OriginalNodeIndexInSceneNodes] = Node.Index;
-							}
-						}
+
 
 						for (size_t RootJointIndex = 0; RootJointIndex < Group.Value.Indices.Num(); RootJointIndex++)
 						{

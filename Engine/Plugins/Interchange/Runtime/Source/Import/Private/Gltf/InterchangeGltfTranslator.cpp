@@ -19,7 +19,8 @@
 #include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeJointNode.h"
+#include "InterchangeBoneNode.h"
+#include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
@@ -231,25 +232,57 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 	const FString NodeUid = ParentNodeUid + TEXT("\\") + GltfNode.UniqueId;
 
-	const UInterchangeSceneNode* ParentSceneNode = Cast< UInterchangeSceneNode >( NodeContainer.GetNode( ParentNodeUid ) );
-
-	UInterchangeSceneNode* InterchangeSceneNode;
+	FString ParentNodeUidToUse = ParentNodeUid;
+	UInterchangeTransformNode* InterchangeTransformNode = nullptr;
+	UInterchangeBoneNode* InterchangeJointNode = nullptr;
+	UInterchangeSceneNode* InterchangeSceneNode = nullptr;
 	if (GltfNode.Type == GLTF::FNode::EType::Joint)
 	{
-		InterchangeSceneNode = NewObject< UInterchangeJointNode >(&NodeContainer);
+		InterchangeJointNode = NewObject< UInterchangeBoneNode >(&NodeContainer);
+		InterchangeTransformNode = InterchangeJointNode;
+
+		//if its a root Joint node we want it have no parents
+		if (GltfNode.RootJointIndex == GltfNode.Index)
+		{
+			ParentNodeUidToUse = TEXT("");
+		}
 	}
 	else
 	{
 		InterchangeSceneNode = NewObject< UInterchangeSceneNode >(&NodeContainer);
+		InterchangeTransformNode = InterchangeSceneNode;
 	}
 
-	const FString ParentNodeUIDToUse = (GltfNode.Type == GLTF::FNode::EType::MeshSkinned) ? SceneNodeUid : ParentNodeUid;
-	NodeContainer.SetupNode(InterchangeSceneNode, NodeUid, GltfNode.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUIDToUse);
-	InterchangeSceneNode->SetAssetName(GltfNode.UniqueId);
+	auto ValidateJointNode = [&InterchangeJointNode]() -> bool
+		{
+			if (InterchangeJointNode)
+			{
+				return true;
+			}
+
+			ensureMsgf(false, TEXT("Expectation of UInterchangeBoneNode usage was not met."));
+
+			return false;
+		};
+
+	auto ValidateSceneNode = [&InterchangeSceneNode]() -> bool
+		{
+			if (InterchangeSceneNode)
+			{
+				return true;
+			}
+
+			ensureMsgf(false, TEXT("Expectation of UInterchangeSceneNode usage was not met."));
+
+			return false;
+		};
+
+	NodeContainer.SetupNode(InterchangeTransformNode, NodeUid, GltfNode.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUidToUse);
+	InterchangeTransformNode->SetAssetName(GltfNode.UniqueId);
 
 	for (const TPair<FString, FString>& Extra : GltfNode.Extras)
 	{
-		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(InterchangeSceneNode, Extra.Key, Extra.Value, TOptional<FString>());
+		UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(InterchangeTransformNode, Extra.Key, Extra.Value, TOptional<FString>());
 	}
 
 	NodeUidMap.Add( &GltfNode, NodeUid );
@@ -264,32 +297,9 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 		{
 			SkinnedMeshNodes.Add(NodeIndex);
 
-			if (GltfNode.ParentIndex != INDEX_NONE)
-			{
-				UE_LOGF(LogInterchangeImport, Warning, "Node [%ls] with a skinned mesh is not root. Parent transforms will not affect a skinned mesh.", *GltfNode.Name);
-			}
-
 			if (!bHasVariants && GltfAsset.Variants.Num() > 0)
 			{
 				bHasVariants |= CheckForVariants(GltfAsset.Meshes[GltfNode.MeshIndex], GltfAsset.Variants.Num(), GltfAsset.Materials.Num());
-			}
-
-			{//Set Morph Target Curve Weights
-				const TArray<FString>& MorphTargetNames = GltfAsset.Meshes[GltfNode.MeshIndex].MorphTargetNames;
-				int32 MorphTargetNamesCount = MorphTargetNames.Num();
-				const TArray<float>& MorphTargetWeights = (GltfNode.MorphTargetWeights.Num() > 0) ? GltfNode.MorphTargetWeights : GltfAsset.Meshes[GltfNode.MeshIndex].MorphTargetWeights;
-
-				if (MorphTargetWeights.Num() == MorphTargetNamesCount)
-				{
-					for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNamesCount; MorphTargetIndex++)
-					{
-						InterchangeSceneNode->SetMorphTargetCurveWeight(MorphTargetNames[MorphTargetIndex], MorphTargetWeights[MorphTargetIndex]);
-					}
-				}
-				else
-				{
-					UE_LOGF(LogInterchangeImport, Warning, "glTF Node [%ls] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count.", *GltfNode.UniqueId);
-				}
 			}
 
 			break;
@@ -297,28 +307,29 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 		case GLTF::FNode::EType::Joint:
 		{
-			UInterchangeJointNode* JointNode = CastChecked<UInterchangeJointNode>(InterchangeSceneNode);
+			if (ValidateJointNode())
+			{
+				if (GltfNode.bHasLocalBindPose)
+				{
+					InterchangeJointNode->SetBindPoseLocalTransform(&NodeContainer, GltfNode.LocalBindPose);
+				}
 
-			if (GltfNode.bHasLocalBindPose)
-			{
-				JointNode->SetBindPoseLocalTransform(&NodeContainer, GltfNode.LocalBindPose);
-			}
-
-			if (GltfAsset.Animations.Num() == 0 || !T0Transforms.Contains(GltfNode.Index))
-			{
-				//If no animations present, use Local Transform for T0
-				JointNode->SetTimeZeroLocalTransform(&NodeContainer, GltfNode.Transform);
-			}
-			else
-			{
-				JointNode->SetTimeZeroLocalTransform(&NodeContainer, T0Transforms[GltfNode.Index]);
+				if (GltfAsset.Animations.Num() == 0 || !T0Transforms.Contains(GltfNode.Index))
+				{
+					//If no animations present, use Local Transform for T0
+					InterchangeJointNode->SetTimeZeroLocalTransform(&NodeContainer, GltfNode.Transform);
+				}
+				else
+				{
+					InterchangeJointNode->SetTimeZeroLocalTransform(&NodeContainer, T0Transforms[GltfNode.Index]);
+				}
 			}
 			break;
 		}
 
 		case GLTF::FNode::EType::Mesh:
 		{
-			if ( GltfAsset.Meshes.IsValidIndex( GltfNode.MeshIndex ) )
+			if ( GltfAsset.Meshes.IsValidIndex( GltfNode.MeshIndex ) && ValidateSceneNode())
 			{
 				UInterchangeMeshNode* MeshNode = HandleGltfMesh(NodeContainer, GltfAsset.Meshes[GltfNode.MeshIndex], GltfNode.MeshIndex, UnusedMeshIndices);
 
@@ -354,7 +365,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 		{
 			Transform.ConcatenateRotation(FRotator(0, -90, 0).Quaternion());
 
-			if ( GltfAsset.Cameras.IsValidIndex( GltfNode.CameraIndex ) )
+			if ( GltfAsset.Cameras.IsValidIndex( GltfNode.CameraIndex ) && ValidateSceneNode())
 			{
 				const FString CameraNodeUid = TEXT("\\Camera\\") + GltfAsset.Cameras[ GltfNode.CameraIndex ].UniqueId;
 				const FString Prefix = GltfAsset.Cameras[GltfNode.CameraIndex].Name + TEXT("_");
@@ -412,7 +423,10 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 						LightIESInstanceNode->SetCustomIntensity(1.f);
 					}
 
-					InterchangeSceneNode->SetCustomAssetInstanceUid(LightIESInstanceUid);
+					if (ValidateSceneNode())
+					{
+						InterchangeSceneNode->SetCustomAssetInstanceUid(LightIESInstanceUid);
+					}
 				}
 				else
 				{//Base Light defined, needs duplication in order to be able to set the IES Instance.
@@ -434,13 +448,20 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 						}
 					}
 
-					InterchangeSceneNode->SetCustomAssetInstanceUid(LightIESInstanceUid);
+					if (ValidateSceneNode())
+					{
+						InterchangeSceneNode->SetCustomAssetInstanceUid(LightIESInstanceUid);
+					}
 				}
 			}
 			else if ( GltfAsset.Lights.IsValidIndex( GltfNode.LightIndex ) )
 			{
 				const FString LightNodeUid = TEXT("\\Light\\") + GltfAsset.Lights[ GltfNode.LightIndex ].UniqueId;
-				InterchangeSceneNode->SetCustomAssetInstanceUid( LightNodeUid );
+
+				if (ValidateSceneNode())
+				{
+					InterchangeSceneNode->SetCustomAssetInstanceUid(LightNodeUid);
+				}
 			}
 		}
 
@@ -451,7 +472,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 		}
 	}
 
-	InterchangeSceneNode->SetCustomLocalTransform(&NodeContainer, Transform);
+	InterchangeTransformNode->SetCustomLocalTransform(&NodeContainer, Transform);
 
 	for ( const int32 ChildIndex : GltfNode.Children )
 	{
@@ -515,6 +536,11 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	GltfFileReader.ReadFile( FilePath, bLoadImageData, bLoadMetaData, const_cast< UInterchangeGLTFTranslator* >( this )->GltfAsset );
 
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SourceNode->SetCustomRespectsSKMInstantiations(true);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	SourceNode->SetExtraInformation(TEXT("File Units"), TEXT("meter"));
 	SourceNode->SetExtraInformation(TEXT("File Axis Direction"), TEXT("Y-UP (RH)"));
 	if (GltfAsset.Metadata.GeneratorName.Len() > 0)
@@ -1397,106 +1423,143 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeGLTFTranslator::GetMesh
 
 void UInterchangeGLTFTranslator::HandleGltfSkeletons(UInterchangeBaseNodeContainer& NodeContainer, const FString& SceneNodeUid, const TArray<int32>& SkinnedMeshNodes, TSet<int>& UnusedMeshIndices) const
 {
-	TMap<int32, TMap<int32, TArray<int32>>> MeshIndexToRootJointGroupedSkinnedMeshNodesMap;
-
-	//group SkinnedMeshNodes based on Joint Root Parents and Mesh indices
-	//this is needed in order to figure out how many duplications do we need for a given mesh
 	for (int32 SkinnedMeshNodeIndex : SkinnedMeshNodes)
 	{
+		if (!GltfAsset.Nodes.IsValidIndex(SkinnedMeshNodeIndex))
+		{
+			continue;
+		}
+
 		const GLTF::FNode& SkinnedMeshNode = GltfAsset.Nodes[SkinnedMeshNodeIndex];
-
-		TMap<int32, TArray<int32>>& RootJointGroupedSkinnedMeshNodes = MeshIndexToRootJointGroupedSkinnedMeshNodesMap.FindOrAdd(SkinnedMeshNode.MeshIndex);
-
-		//get the SkinnedMeshNode's skin's first joint as the starting ground and find the top most root joint for it:
-		if (!GltfAsset.Skins.IsValidIndex(SkinnedMeshNode.Skindex)
-			|| !GltfAsset.Skins[SkinnedMeshNode.Skindex].Joints.IsValidIndex(0)
-			|| !GltfAsset.Nodes.IsValidIndex(GltfAsset.Skins[SkinnedMeshNode.Skindex].Joints[0]))
-		{
-			continue;
-		}
-		
-		int32 RootSkinJointIndex = UE::Interchange::Gltf::Private::GetRootNodeIndex(GltfAsset, GltfAsset.Skins[SkinnedMeshNode.Skindex].Joints);
-		if (!GltfAsset.Nodes.IsValidIndex(RootSkinJointIndex))
+		if (!GltfAsset.Skins.IsValidIndex(SkinnedMeshNode.Skindex))
 		{
 			continue;
 		}
 
-		//basedon that root joint group the SkinnedMeshNodes:
-		TArray<int32>& GroupedSkinnedMeshNodes = RootJointGroupedSkinnedMeshNodes.FindOrAdd(RootSkinJointIndex);
-		GroupedSkinnedMeshNodes.Add(SkinnedMeshNodeIndex);
-	}
-
-	for (const TTuple<int32, TMap<int32, TArray<int32>>>& MeshIndexRootJointGroups : MeshIndexToRootJointGroupedSkinnedMeshNodesMap)
-	{
-		const TMap<int32, TArray<int32>>& RootJointGroupedSkinnedMeshNodes = MeshIndexRootJointGroups.Value;
-
-		int MeshIndex = MeshIndexRootJointGroups.Key;
-
-		//iterate through the groups:
-		//rootjoint , array<skinnedMeshNodes>
-		for (const TTuple<int32, TArray<int32>>& RootJointToSkinnedMeshNodes : RootJointGroupedSkinnedMeshNodes)
+		//Technically we oculd grab any of the Joints, because all of them should resolve to the same RootJointIndex.
+		//Note: I wonder if naming policy should actually follow RootJoindeNode rather than RootSkinJointNode.
+		//		Although SkeletonDependency follows RootJointIndex..
+		int32 RootSkinJointNodeIndex = UE::Interchange::Gltf::Private::GetRootNodeIndex(GltfAsset, GltfAsset.Skins[SkinnedMeshNode.Skindex].Joints);
+		if (!GltfAsset.Nodes.IsValidIndex(RootSkinJointNodeIndex))
 		{
-			//Duplicate MeshNode for each group:
-			int32 RootSkinJointNodeIndex = RootJointToSkinnedMeshNodes.Key;
-			int32 RootJointNodeIndex = GltfAsset.Nodes[RootSkinJointNodeIndex].RootJointIndex;
+			continue;
+		}
 
-			//Skeletal Mesh's naming policy: (Mesh.Name)_(RootJointNode.Name) naming policy:
-			FString SkeletalName = GltfAsset.Meshes[MeshIndex].Name + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].Name;
-			FString SkeletalId = GltfAsset.Meshes[MeshIndex].UniqueId + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].UniqueId;
+		int32 RootJointNodeIndex = GltfAsset.Nodes[RootSkinJointNodeIndex].RootJointIndex;
+		if (!GltfAsset.Nodes.IsValidIndex(RootJointNodeIndex))
+		{
+			continue;
+		}
 
-			UInterchangeMeshNode* SkeletalMeshNode = HandleGltfMesh(NodeContainer, GltfAsset.Meshes[MeshIndex], MeshIndex, UnusedMeshIndices, SkeletalName, SkeletalId);
-			SkeletalMeshNode->SetSkinnedMesh(true);
+		const GLTF::FNode& RootJointNode = GltfAsset.Nodes[RootJointNodeIndex];
+		const FString* SkeletonNodeUid = NodeUidMap.Find(&RootJointNode);
+		if (!ensure(SkeletonNodeUid))
+		{
+			continue;
+		}
 
-			//set the root joint node as the skeletonDependency:
-			const GLTF::FNode& RootJointNode = GltfAsset.Nodes[RootJointNodeIndex];
-			const FString* SkeletonNodeUid = NodeUidMap.Find(&RootJointNode);
-			if (ensure(SkeletonNodeUid))
+		//NODE_SKINNED_MESH_NON_ROOT:= Node with a skinned mesh is not root. Parent transforms will not affect a skinned mesh.
+		//NODE_SKINNED_MESH_LOCAL_TRANSFORM:= Local transforms will not affect a skinned mesh. (we accept local transform regardless of validation warning, same as khronos online viewer.)
+		//TOOD add warning.
+		//In certain scenarios Blender/Khronos viewer seem to accept the Parent and Local Transforms as well, although there does not seem to a clearcut ruleset as to when.
+		//We use the LocalTransforms always and drop the Parent hierarchy always.
+		bool bRequiresSynthesizedNode = SkinnedMeshNode.ParentIndex != INDEX_NONE;
+
+		int32 MeshIndex = SkinnedMeshNode.MeshIndex;
+
+		//Skeletal Mesh's naming policy: (Mesh.Name)_(RootJointNode.Name) naming policy:
+		FString SkeletalName = GltfAsset.Meshes[MeshIndex].Name + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].Name;
+		FString SkeletalId = GltfAsset.Meshes[MeshIndex].UniqueId + TEXT("_") + GltfAsset.Nodes[RootSkinJointNodeIndex].UniqueId;
+
+		//We need to duplicate the MeshNodes for each Skin, because they will have different payloadkeys.
+		//#interchange_MeshRefactor_note: would it make sense to drive SkeletalMesh payload acquisitions by the skeleton + a geometry payloadkey? (TBD)
+		UInterchangeMeshNode* SkeletalMeshNode = HandleGltfMesh(NodeContainer, GltfAsset.Meshes[MeshIndex], MeshIndex, UnusedMeshIndices, SkeletalName, SkeletalId);
+		SkeletalMeshNode->SetSkeletonDependencyUid(*SkeletonNodeUid);
+
+		FString Payload = LexToString(SkinnedMeshNode.MeshIndex | (SkinnedMeshNode.Skindex << 16));
+		SkeletalMeshNode->SetPayLoadKey(Payload, EInterchangeMeshPayLoadType::SKELETAL);
+
+		//Deal with instantiations:
+		{
+			FString InstantiatingNodeName = SkeletalName;
+
+			//Locate the original instantiating node for this SkinnedMesh. Looked up as a TransformNode
+			//so the path is robust to either SceneNode or BoneNode originals; SceneNode-specific calls
+			//(DoNotInstantiateInLevel, property transfer) are guarded by a cast below.
+			//If there's nothing to supersede, skip this iteration entirely.
+			UInterchangeTransformNode* OriginalInstantiatingNode = nullptr;
 			{
-				SkeletalMeshNode->SetSkeletonDependencyUid(*SkeletonNodeUid);
-			}
-
-			TSet<int32> SkinIndices;
-			//generate payload key:
-			//of template:
-			//"LexToString(SkinnedMeshNode.MeshIndex | (SkinnedMeshNode.Skindex << 16))":"LexToString(SkinnedMeshNode.MeshIndex | (SkinnedMeshNode.Skindex << 16))".....
-			FString Payload = TEXT("");
-			for (int32 SkinnedMeshIndex : RootJointToSkinnedMeshNodes.Value)
-			{
-				const GLTF::FNode& SkinnedMeshNode = GltfAsset.Nodes[SkinnedMeshIndex];
-				if (Payload.Len() > 0)
+				const FString* SceneMeshActorNodeUid = NodeUidMap.Find(&SkinnedMeshNode);
+				if (SceneMeshActorNodeUid)
 				{
-					Payload += TEXT(":");
+					OriginalInstantiatingNode = const_cast<UInterchangeTransformNode*>(Cast<UInterchangeTransformNode>(NodeContainer.GetNode(*SceneMeshActorNodeUid)));
 				}
-				
-				Payload += LexToString(SkinnedMeshNode.MeshIndex | (SkinnedMeshNode.Skindex << 16));
-				SkinIndices.Add(SkinnedMeshNode.Skindex);
 			}
-			SkeletalMeshNode->SetPayLoadKey(Payload, EInterchangeMeshPayLoadType::SKELETAL);
-
-			for (const int32& SkinIndex : SkinIndices)
+			if (!OriginalInstantiatingNode)
 			{
-				if (GltfAsset.Skins.IsValidIndex(SkinIndex))
+				continue;
+			}
+
+			const FString InstantiatingNodeUid = TEXT("\\SKMInstance\\") + OriginalInstantiatingNode->GetUniqueID();
+			InstantiatingNodeName = OriginalInstantiatingNode->GetDisplayLabel();
+
+			UInterchangeSceneNode* InstantiatingNode = nullptr;
+			UInterchangeSceneNode* OriginalSceneMeshNode = Cast<UInterchangeSceneNode>(OriginalInstantiatingNode);
+			FTransform LocalTransform = FTransform::Identity;
+			if (OriginalSceneMeshNode)
+			{
+				if (!bRequiresSynthesizedNode)
 				{
-					const FString Prefix = GltfAsset.Skins[SkinIndex].Name + TEXT("_");
-					for (const TPair<FString, FString>& Extra : GltfAsset.Skins[SkinIndex].Extras)
+					OriginalSceneMeshNode->SetCustomAssetInstanceUid(SkeletalMeshNode->GetUniqueID());
+					InstantiatingNode = OriginalSceneMeshNode;
+				}
+				else
+				{
+					if (SkinnedMeshNode.Children.Num() == 0)
 					{
-						UInterchangeUserDefinedAttributesAPI::CreateUserDefinedAttribute(SkeletalMeshNode, Prefix + Extra.Key, Extra.Value, TOptional<FString>());
+						OriginalSceneMeshNode->SetCustomDoNotInstantiateInLevel(true);
+					}
+					OriginalSceneMeshNode->GetCustomLocalTransform(LocalTransform);
+				}
+			}
+
+			if (!InstantiatingNode)
+				//Create the instantiating node:
+			{
+				InstantiatingNode = NewObject< UInterchangeSceneNode >(&NodeContainer);
+				NodeContainer.SetupNode(InstantiatingNode, InstantiatingNodeUid, InstantiatingNodeName, EInterchangeNodeContainerType::TranslatedScene, SceneNodeUid);
+				InstantiatingNode->SetAssetName(InstantiatingNodeName);
+
+				//NODE_SKINNED_MESH_LOCAL_TRANSFORM:= Local transforms will not affect a skinned mesh. 
+				// We accept local transform regardless of validation warning, same as khronos online viewer...
+				InstantiatingNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
+
+				if (OriginalSceneMeshNode)
+				{
+					UInterchangeSceneNode::CopySceneNodeProperties(OriginalSceneMeshNode, InstantiatingNode);
+				}
+			}
+
+			if (InstantiatingNode)
+			{
+				//Set Morph Target Curve Weights
+				const TArray<FString>& MorphTargetNames = GltfAsset.Meshes[MeshIndex].MorphTargetNames;
+				int32 MorphTargetNamesCount = MorphTargetNames.Num();
+				const TArray<float>& MorphTargetWeights = (SkinnedMeshNode.MorphTargetWeights.Num() > 0) ? SkinnedMeshNode.MorphTargetWeights : GltfAsset.Meshes[MeshIndex].MorphTargetWeights;
+
+				if (MorphTargetWeights.Num() == MorphTargetNamesCount)
+				{
+					for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetNamesCount; MorphTargetIndex++)
+					{
+						InstantiatingNode->SetMorphTargetCurveWeight(MorphTargetNames[MorphTargetIndex], MorphTargetWeights[MorphTargetIndex]);
 					}
 				}
-			}
-
-			//set the mesh actor node's custom asset instance uid to the new duplicated mesh
-			//if there are more than one skins, then choose the topmost (root node of the collection, top most in a hierarchical tree term) occurance of SkinnedMeshIndex
-			int32 MeshActorNodeIndex = UE::Interchange::Gltf::Private::GetRootNodeIndex(GltfAsset, RootJointToSkinnedMeshNodes.Value);
-			const GLTF::FNode& MeshActorNode = GltfAsset.Nodes[MeshActorNodeIndex];
-			const FString* SceneMeshActorNodeUid = NodeUidMap.Find(&MeshActorNode);
-			if (const UInterchangeSceneNode* ConstSceneMeshActorNode = Cast< UInterchangeSceneNode >(NodeContainer.GetNode(*SceneMeshActorNodeUid)))
-			{
-				UInterchangeSceneNode* SceneMeshNode = const_cast<UInterchangeSceneNode*>(ConstSceneMeshActorNode);
-				if (ensure(SceneMeshNode))
+				else
 				{
-					SceneMeshNode->SetCustomAssetInstanceUid(SkeletalMeshNode->GetUniqueID());
+					UE_LOGF(LogInterchangeImport, Warning, "glTF Node [%ls] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count.", *SkinnedMeshNode.UniqueId);
 				}
+
+				InstantiatingNode->SetCustomAssetInstanceUid(SkeletalMeshNode->GetUniqueID());
 			}
 		}
 	}

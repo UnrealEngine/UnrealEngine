@@ -160,7 +160,7 @@ private:
 
 	UE_API void CreateLevelSequenceFactoryNode(UInterchangeAnimationTrackSetNode& Node);
 
-	UE_API void CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& Node);
+	UE_API void CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& Node, const FString& SkeletonFactoryNodeUid = TEXT(""), bool bIsFirstOccurance = true);
 
 	// Set as a property to carry this value over during a duplicate
 	UPROPERTY()

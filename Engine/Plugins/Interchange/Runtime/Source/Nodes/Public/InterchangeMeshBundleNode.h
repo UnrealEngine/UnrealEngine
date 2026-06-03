@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Nodes/InterchangeBaseNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 
 #include "InterchangeMeshBundleNode.generated.h"
 
@@ -19,18 +19,11 @@
  * a single skeletal mesh asset.
  */
 UCLASS(MinimalAPI, BlueprintType)
-class UInterchangeMeshBundleNode : public UInterchangeBaseNode
+class UE_DEPRECATED(6.0, "UInterchangeMeshBundleNode is deprecated; use UInterchangeLODContainerNode directly instead.") UInterchangeMeshBundleNode : public UInterchangeMeshLODContainerNode
 {
 	GENERATED_BODY()
 
 public:
-
-	UE_API UInterchangeMeshBundleNode();
-
-	UE_API virtual void Serialize(FArchive& Ar) override;
-
-	UE_API virtual FString GetTypeName() const override;
-	UE_API virtual FName GetIconName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | MeshBundle")
 	UE_API bool AddMeshNodeTransform(const FString& MeshNodeUid, const FTransform& Transform);
@@ -42,7 +35,7 @@ public:
 	UE_API bool GetMeshNodeUids(TArray<FString>& OutMeshNodeUids) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | MeshBundle")
-	UE_API bool GetMeshNodeTransforms(const FString& MeshNodeUid, TArray<FTransform>& OutNodeTransforms) const;
+	UE_API bool GetMeshNodeTransforms(const FString& MeshNodeUid, TArray<FTransform>& OutNodeTransforms) const; //Only returns LOD Index 0 entries.
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | MeshBundle")
 	UE_API bool RemoveMeshNodeUid(const FString& MeshLODNodeUid);
@@ -63,13 +56,8 @@ public:
 
 public:
 	// Separate C++ only functions as the signature is not valid for a UFUNCTION
-	UE_API void GetAllMeshNodesAndTransforms(TMap<FString, TArray<FTransform>>& OutMeshNodeToTransforms) const;
+	UE_API void GetAllMeshNodesAndTransforms(TMap<FString, TArray<FTransform>>& OutMeshNodeToTransforms) const; //Only returns LOD Index 0 entries.
 	UE_API void SetAllMeshNodesAndTransforms(const TMap<FString, TArray<FTransform>>& InMeshNodeToTransforms);
-
-private:
-	IMPLEMENT_NODE_ATTRIBUTE_KEY(SkeletonDependencyUid);
-
-	UE::Interchange::TMapAttributeHelper<FString, TArray<FTransform>> MeshNodeToTransforms;
 };
 
 #undef UE_API

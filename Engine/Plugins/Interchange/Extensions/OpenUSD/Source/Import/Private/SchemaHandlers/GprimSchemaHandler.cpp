@@ -205,11 +205,20 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 		if (bIsSkinnedMesh && !bIsPrimitiveShape)
 		{
-			MeshNode->SetSkinnedMesh(true);
-			MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
-			if (Info.BoundSkeletonPrimPath && !Info.BoundSkeletonPrimPath->IsEmpty() && MeshNode->GetSkeletonDependeciesCount() == 0)
+			if (Info.BoundSkeletonPrimPath && !Info.BoundSkeletonPrimPath->IsEmpty() && !MeshNode->IsSkinned())
 			{
 				MeshNode->SetSkeletonDependencyUid(MakeRootBoneNodeUid(*Info.BoundSkeletonPrimPath));
+			}
+
+			if (MeshNode->IsSkinned())
+			{
+				MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::SKELETAL);
+			}
+			else
+			{
+				// bIsSkinnedMesh is true when we have a parent SkelRoot and the SkelBindingAPI, but the prim may just not have a valid skel relationship
+				//	In that case we fall back to having the given mesh as Static.
+				MeshNode->SetPayLoadKey(PayloadKey, EInterchangeMeshPayLoadType::STATIC);
 			}
 
 			CreateMorphTargetNodes(MeshPrim, *MeshNode, Info, AccumulatedInfo, UsdContext);
@@ -339,8 +348,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 	bool GetSkeletalMeshPayloadData(
 		FString PayloadKey,
-		bool bBakeMeshes,
-		FTransform GlobalOffsetTransform,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
 		FRWLock& SkeletalMeshDescriptionsLock,
@@ -409,11 +416,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 			if (!JointNames)
 			{
 				return false;
-			}
-
-			if (bBakeMeshes)
-			{
-				OptionsCopy.AdditionalTransform = SkeletonInfo->SceneGlobalTransform * GlobalOffsetTransform;
 			}
 
 			// Get skeletal mesh Nanite assembly data, if available
@@ -516,8 +518,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 
 	bool GetMorphTargetPayloadData(
 		FString PayloadKey,
-		bool bBakeMeshes,
-		FTransform GlobalOffsetTransform,
 		UInterchangeUsdContext& UsdContext,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
 		FRWLock& SkeletalMeshDescriptionsLock,
@@ -568,8 +568,6 @@ namespace UE::GeomGprimSchemaHandler::Private
 		const FString MeshPayloadKey = bIsLODMesh ? LODPrefix + MeshPrimPath : MeshPrimPath;
 		bool bConverted = GetSkeletalMeshPayloadData(
 			MeshPayloadKey,
-			bBakeMeshes,
-			GlobalOffsetTransform,
 			UsdContext,
 			Options,
 			SkeletalMeshDescriptionsLock,
@@ -726,8 +724,6 @@ namespace UE::Interchange::USD
 		UInterchangeBaseNode* SceneNodeBase = AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext);
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 		{
-			SceneNode->SetCustomAssetInstanceUid(AssetNode->GetUniqueID());
-
 			// Set component material overrides
 			//
 			// For now we only need material overrides in case of USD instanceables.
@@ -757,6 +753,8 @@ namespace UE::Interchange::USD
 
 				SetSlotMaterialDependencies(SceneNode, InstanceAssignments, AccumulatedInfo, UsdContext);
 			}
+			
+			SetupMeshNodeAssetInstanceUid(UsdContext, SceneNode, AssetNode, TraversalInfo);
 		}
 
 		// The strong recommendation is for Gprims to be leaf nodes, so let's not recurse into children.
@@ -844,14 +842,7 @@ namespace UE::Interchange::USD
 			}
 			case EInterchangeMeshPayLoadType::SKELETAL:
 			{
-				// Don't use MeshGlobalTransform here as that will be the scene transform of our Mesh prims, which is not relevant for USD skinning.
-				// With baking, we want to first apply geomBindTransform, and then apply the skeleton's localToWorld transform. ConvertGeomMesh can
-				// sort out the geomBindTransform (which should always be applied), so here we set the baking transform to the skeleton prim's
-				// transform if needed
-				bool bBakeMeshes = false;
-				FTransform GlobalOffsetTransform;
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::BakeMeshes}, bBakeMeshes);
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::GlobalOffsetTransform}, GlobalOffsetTransform);
+				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
 
 				// The skeletal mesh factory will already remap our bones by name from RetrieveAllSkeletalMeshPayloads() anyway,
 				// so we shouldn't offset anything ourselves
@@ -859,8 +850,6 @@ namespace UE::Interchange::USD
 
 				bSuccess = GetSkeletalMeshPayloadData(
 					PayloadKey.UniqueId,
-					bBakeMeshes,
-					GlobalOffsetTransform,
 					UsdContext,
 					OptionsCopy,
 					SkeletalMeshDescriptionsLock,
@@ -873,16 +862,10 @@ namespace UE::Interchange::USD
 			}
 			case EInterchangeMeshPayLoadType::MORPHTARGET:
 			{
-				// See the ::SKELETAL case
-				bool bBakeMeshes = false;
-				FTransform GlobalOffsetTransform;
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::BakeMeshes}, bBakeMeshes);
-				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{MeshPayload::Attributes::GlobalOffsetTransform}, GlobalOffsetTransform);
+				PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, OptionsCopy.AdditionalTransform);
 
 				bSuccess = GetMorphTargetPayloadData(
 					PayloadKey.UniqueId,
-					bBakeMeshes,
-					GlobalOffsetTransform,
 					UsdContext,
 					OptionsCopy,
 					SkeletalMeshDescriptionsLock,

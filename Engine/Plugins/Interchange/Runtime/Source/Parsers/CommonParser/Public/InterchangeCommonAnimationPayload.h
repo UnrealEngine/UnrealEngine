@@ -24,7 +24,7 @@ namespace UE::Interchange
 
 	struct FAnimationPayloadData
 	{
-		FString SceneNodeUniqueID;
+		FString NodeUniqueID;
 
 #if WITH_ENGINE
 		//CURVE
@@ -52,8 +52,8 @@ namespace UE::Interchange
 		EInterchangeAnimationPayLoadType AdditionalSupportedType = EInterchangeAnimationPayLoadType::NONE;
 
 		//
-		FAnimationPayloadData(const FString& InSceneNodeUID, const FInterchangeAnimationPayLoadKey& InPayloadKey)
-			: SceneNodeUniqueID(InSceneNodeUID)
+		FAnimationPayloadData(const FString& InNodeUniqueID, const FInterchangeAnimationPayLoadKey& InPayloadKey)
+			: NodeUniqueID(InNodeUniqueID)
 			, PayloadKey(InPayloadKey)
 		{
 		}

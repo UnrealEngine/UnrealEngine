@@ -207,8 +207,8 @@ public:
 	INTERCHANGECORE_API bool SetCustomAllowSceneRootAsJoint(const bool& bAllowSceneRootAsJoint);
 
 
-	/** 
-	* Gets, SkeletalMeshes requires the Scene Transforms to be aligned with the Skeleton. 
+	/**
+	* Gets, SkeletalMeshes requires the Scene Transforms to be aligned with the Skeleton.
 	*	If false then Skeleton and SkeletalMesh should be aligned on Asset level already.
 	*	(prior to the Scene Composition)
 	* For example:
@@ -216,11 +216,33 @@ public:
 	*		false:=glTF
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(6.0, "Use apropriate SKM Instancing instead via UInterchangeMeshLODContainerNodes, and SetCustomRespectsSKMInstantiations.")
 	INTERCHANGECORE_API bool GetCustomAlignSkeletalMeshInScene(bool& AlignSkeletalMeshInScene) const;
 
 	/** Sets, if SkeletalMeshes requires the Scene Transforms to be aligned with the Skeleton. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(6.0, "Use apropriate SKM Instancing instead via UInterchangeMeshLODContainerNodes, and SetCustomRespectsSKMInstantiations.")
 	INTERCHANGECORE_API bool SetCustomAlignSkeletalMeshInScene(const bool& AlignSkeletalMeshInScene);
+
+
+	/** 
+	* This indicates a few things:
+	* - Respects the SKM Instantiations, aka the SKM will be instantiated in SceneHierarchy where they have been set via SetCustomAssetInstanceUid. 
+	*		(Instead of at the location of the RootJointNode, pre-refactor accepted behavior)
+	* - Expects MeshLODContainerNode's SkeletonDependencyUid to be already updated and the source of truth.
+	*		(if RespectsSKMInstantiations==false we will call UInterchangeMeshLODContainerNode::SetSkeletonDependendencyUid)
+	* - Expects SkeletalMeshes to be aligned apropriately with the targeted Skeleton.
+	*		(aka GetCustomAlignSkeletalMeshInScene is irrelevant)
+	*		(if RespectsSKMInstantiations==false then GetCustomAlignSkeletalMeshInScene is used.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(6.0, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
+	INTERCHANGECORE_API bool GetCustomRespectsSKMInstantiations(bool& RespectsSKMInstantiations) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	UE_DEPRECATED(6.0, "Post 6.0, the only Interchange behaviour will be RespectsSKMInstantiations==true")
+	INTERCHANGECORE_API bool SetCustomRespectsSKMInstantiations(const bool& RespectsSKMInstantiations);
+
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateNumerator);
@@ -238,6 +260,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(NaniteTriangleThreshold);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AllowSceneRootAsJoint);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AlignSkeletalMeshInScene);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(RespectsSKMInstantiations);
 
 	// Extra InformationTo show in the Config Panel.
 	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation;

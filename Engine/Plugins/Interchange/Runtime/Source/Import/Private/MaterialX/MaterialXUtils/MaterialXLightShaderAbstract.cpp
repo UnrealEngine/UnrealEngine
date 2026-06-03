@@ -4,6 +4,7 @@
 
 #include "MaterialX/MaterialXUtils/MaterialXLightShaderAbstract.h"
 #include "Misc/Paths.h"
+#include "InterchangeSceneNode.h"
 
 namespace mx = MaterialX;
 

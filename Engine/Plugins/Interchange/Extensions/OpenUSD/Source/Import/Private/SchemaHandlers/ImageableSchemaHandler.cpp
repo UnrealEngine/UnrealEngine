@@ -95,8 +95,6 @@ namespace UE::GeomImageableSchemaHandler::Private
 			);
 		}
 
-		TArray<UInterchangeSceneNode*> LODMeshSceneNodes;
-
 		bool bSwitchedFromInitialVariant = false;
 		TSet<int32> ProcessedLODIndices;
 		for (const FString& VariantName : LODVariantSet.GetVariantNames())
@@ -198,7 +196,10 @@ namespace UE::GeomImageableSchemaHandler::Private
 			);
 		}
 
-		LODContainerInstanceNode->SetCustomAssetInstanceUid(LODContainerNode->GetUniqueID());
+		LODContainerNode->SetSkeletonDependencyUidFromContent(NodeContainer);
+		//Note: for when the LODContainerNode is skinned, we might want to name it something else (legacy named it after the RootBone)
+		SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo);
+
 		AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 	}
 
@@ -355,7 +356,10 @@ namespace UE::GeomImageableSchemaHandler::Private
 				);
 			}
 
-			LODContainerInstanceNode->SetCustomAssetInstanceUid(LODContainerNode->GetUniqueID());
+			LODContainerNode->SetSkeletonDependencyUidFromContent(NodeContainer);
+			//Note: for when the LODContainerNode is skinned, we might want to name it something else (legacy named it after the RootBone)
+			SetupMeshNodeAssetInstanceUid(UsdContext, LODContainerInstanceNode, LODContainerNode, TraversalInfo);
+
 			AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 		}
 	}

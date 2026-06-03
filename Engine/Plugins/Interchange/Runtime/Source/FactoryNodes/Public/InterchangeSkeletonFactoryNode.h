@@ -144,6 +144,20 @@ public:
 		return SkeletalMeshFactoryNodeUids.AddItem(InDependency);
 	}
 
+	/** Gets the Skeleton Transform that is applied when BakeMesh==true.. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
+	bool GetCustomSkeletonTransform(FTransform& AttributeValue) const
+	{
+		IMPLEMENT_NODE_ATTRIBUTE_GETTER(SkeletonTransform, FTransform);
+	}
+
+	/** Sets the Skeleton Transform that is applied when BakeMesh==true. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Skeleton")
+	bool SetCustomSkeletonTransform(const FTransform& AttributeValue)
+	{
+		IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SkeletonTransform, FTransform)
+	}
+
 private:
 
 	void FillAssetClassFromAttribute()
@@ -193,4 +207,8 @@ protected:
 	TSubclassOf<USkeleton> AssetClass;
 #endif
 	bool bIsNodeClassInitialized = false;
+
+
+private:
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SkeletonTransform);
 };

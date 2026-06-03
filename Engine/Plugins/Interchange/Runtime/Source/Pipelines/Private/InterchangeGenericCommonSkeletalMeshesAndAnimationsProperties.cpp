@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
 #include "InterchangePipelineLog.h"
+#include "InterchangeSceneNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
 #include "InterchangeSkeletonHelper.h"
 #include "Nodes/InterchangeBaseNode.h"
@@ -13,7 +14,9 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
-UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/)
+UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, 
+	const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/,
+	const FString& InstancingNodeUid, const FTransform& GlobalOffsetTransform, const bool bIsFirstInstance)
 {
 	const UInterchangeBaseNode* RootJointNode = BaseNodeContainer->GetNode(RootJointUid);
 	if (!RootJointNode)
@@ -21,8 +24,33 @@ UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnima
 		return nullptr;
 	}
 
-	FString DisplayLabel = RootJointNode->GetDisplayLabel() + TEXT("_Skeleton");
-	FString SkeletonUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(RootJointNode->GetUniqueID());
+	FString DisplayLabel = RootJointNode->GetDisplayLabel();
+
+	//Note: In case the RootJoint is pointing to non-bone (Aka SceneNode) then we prepend the UID to differentiate between SceneNode (ActorNode) and SkeletonNode FactoryNodes.
+	//		This is needed so that LevelImport the SceneNode->Factory_SceneNode does not become occupied already by this function. (hence so that StaticToSkinned SkeletonNode does not collide with ActorFactoryNode)
+	FString SkeletonUid = (RootJointNode->IsA<UInterchangeSceneNode>() ? TEXT("\\StaticToSkinned\\") : TEXT("")) + RootJointNode->GetUniqueID();
+
+	TOptional<FTransform> SkeletonTransformOptional;
+	if (!InstancingNodeUid.IsEmpty())
+	{
+		if (const UInterchangeSceneNode* InstancingSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(InstancingNodeUid)))
+		{
+			FTransform SkeletonTransform;
+			if (InstancingSceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, SkeletonTransform))
+			{
+				SkeletonTransformOptional = SkeletonTransform;
+			}
+
+			if (!bIsFirstInstance)
+			{
+				DisplayLabel += InstancingSceneNode->GetDisplayLabel();
+				SkeletonUid += TEXT("_") + InstancingNodeUid;
+			}
+		}
+	}
+
+	DisplayLabel += TEXT("_Skeleton");
+	SkeletonUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonUid);
 
 	UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = nullptr;
 	if (BaseNodeContainer->IsNodeUidValid(SkeletonUid))
@@ -51,6 +79,11 @@ UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnima
 		}
 		SkeletonFactoryNode->InitializeSkeletonNode(SkeletonUid, DisplayLabel, USkeleton::StaticClass()->GetName(), BaseNodeContainer);
 		SkeletonFactoryNode->SetCustomRootJointUid(RootJointNode->GetUniqueID());
+
+		if (SkeletonTransformOptional.IsSet())
+		{
+			SkeletonFactoryNode->SetCustomSkeletonTransform(SkeletonTransformOptional.GetValue());
+		}
 		
 		bool bUseTimeZeroAsBindPose = bUseT0AsRefPose;
 

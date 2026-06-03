@@ -812,7 +812,7 @@ namespace UE::Interchange::Private
 		, FbxScene* SDKScene
 		, FFbxParser& Parser
 		, FbxNode* Node
-		, UInterchangeSceneNode* SceneNode
+		, UInterchangeTransformNode* TransformNode
 		, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 		, UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode
 		, const int32& AnimationIndex
@@ -827,7 +827,7 @@ namespace UE::Interchange::Private
 			FString RootSkeletonNodeUid;
 			if (SkeletalAnimationTrackNode->GetCustomSkeletonNodeUid(RootSkeletonNodeUid))
 			{
-				const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(NodeContainer.GetNode(SceneNode->GetParentUid()));
+				const UInterchangeTransformNode* ParentNode = Cast<UInterchangeTransformNode>(NodeContainer.GetNode(TransformNode->GetParentUid()));
 				//Search up the hierarchy if we found any animated parent we have to animate the children
 				while (ParentNode)
 				{
@@ -840,7 +840,7 @@ namespace UE::Interchange::Private
 					{
 						break;
 					}
-					ParentNode = Cast<UInterchangeSceneNode>(NodeContainer.GetNode(ParentNode->GetParentUid()));
+					ParentNode = Cast<UInterchangeTransformNode>(NodeContainer.GetNode(ParentNode->GetParentUid()));
 				}
 			}
 		}
@@ -859,7 +859,7 @@ namespace UE::Interchange::Private
 				AnimPayload->NodeTransformFetchPayloadData = FetchPayloadData;
 				PayloadContexts.Add(PayLoadKey, AnimPayload);
 			}
-			SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(SceneNode->GetUniqueID(), PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
+			SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(TransformNode->GetUniqueID(), PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
 		}
 
 		return Parameters.IsNodeAnimated;

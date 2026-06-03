@@ -10,7 +10,6 @@
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangeSceneComponentNodes.h"
@@ -42,6 +41,13 @@ namespace UE::Interchange
 							&& NodeContainer.GetNodeChildrenCount(MeshGeometry.UidsOfInstancingNodes[0]) == 0)
 						{
 							if (const UInterchangeBaseNode* InstanceMeshNode = NodeContainer.GetNode(MeshGeometry.UidsOfInstancingNodes[0]))
+							{
+								return InstanceMeshNode->GetDisplayLabel();
+							}
+						}
+						if (MeshGeometry.UidsOfConsumingAssetNodes.Num() == 1)
+						{
+							if (const UInterchangeBaseNode* InstanceMeshNode = NodeContainer.GetNode(MeshGeometry.UidsOfConsumingAssetNodes[0]))
 							{
 								return InstanceMeshNode->GetDisplayLabel();
 							}
@@ -211,9 +217,7 @@ FInterchangeMeshLODDataParser<TMeshFactoryType>::FInterchangeMeshLODDataParser(U
 	TObjectPtr<UInterchangePipelineMeshesUtilities> InPipelineMeshesUtilities,
 	UInterchangeGenericMeshPipeline* InGenericMeshPipeline,
 	const FString& InSourceAssetFileName,
-	const FString& InRootJointNodeUid,
-	const FString& InSkeletonFactoryNodeUid, 
-	const bool InbUseTimeZeroAsBindPose)
+	const FString& InSkeletonFactoryNodeUid)
 	: MeshFactoryNode(InMeshFactoryNode)
 	, MeshFactoryNodeUid(InMeshFactoryNode->GetUniqueID())
 	, BaseNodeContainer(InBaseNodeContainer)
@@ -223,38 +227,14 @@ FInterchangeMeshLODDataParser<TMeshFactoryType>::FInterchangeMeshLODDataParser(U
 	, GenericMeshPipeline(InGenericMeshPipeline)
 	, SourceAssetFileName(InSourceAssetFileName)
 	, SkeletonFactoryNodeUid(InSkeletonFactoryNodeUid)
-	, bUseTimeZeroAsBindPose(InbUseTimeZeroAsBindPose)
+	, bConvertStaticsInBoneHierarchyToSkeletals(InGenericMeshPipeline->CommonMeshesProperties->bConvertStaticsInBoneHierarchyToSkeletals)
+	, ForceMeshType(InGenericMeshPipeline->CommonMeshesProperties->ForceAllMeshAsType)
 {
 
 	GlobalOffsetTransform = FTransform::Identity;
 	if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(&BaseNodeContainer))
 	{
 		CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
-	}
-
-	bAlignSkeletalMeshInScene = false;
-	if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(&BaseNodeContainer))
-	{
-		SourceNode->GetCustomAlignSkeletalMeshInScene(bAlignSkeletalMeshInScene);
-	}
-
-	RootJointParentUidAndGlobalInverseMatrix.Reset();
-	if (InRootJointNodeUid.Len())
-	{
-		if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(InRootJointNodeUid)))
-		{
-			if (const UInterchangeSceneNode* RootJointParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer.GetNode(RootJointNode->GetParentUid())))
-			{
-				FTransform RootJointParentGlobalTransform;
-				RootJointParentNode->GetCustomGlobalTransform(&BaseNodeContainer, GlobalOffsetTransform, RootJointParentGlobalTransform);
-
-				RootJointParentUidAndGlobalInverseMatrix = TPair<FString, FMatrix>(RootJointNode->GetParentUid(), RootJointParentGlobalTransform.ToMatrixWithScale().Inverse());
-			}
-		}
-		else
-		{
-			ensure(false);
-		}
 	}
 }
 
@@ -358,10 +338,9 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessCollision(const FSt
         const UInterchangeBaseNode* RenderMeshNode = BaseNodeContainer.GetNode(*RenderMeshUid);
         if (const UInterchangeSceneNode* RenderSceneNode = Cast<const UInterchangeSceneNode>(RenderMeshNode))
         {
-            FTransform RenderLocalToGlobal = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(&BaseNodeContainer, RenderSceneNode,
-                true, true, //Collisions are always baking global transforms
-                GlobalOffsetTransform, bUseTimeZeroAsBindPose, 
-				RootJointParentUidAndGlobalInverseMatrix, bCreatingSkeletalMesh, bAlignSkeletalMeshInScene);
+			FTransform RenderLocalToGlobal = UE::Interchange::Private::MeshHelper::GetCompleteSceneNodeTransform(&BaseNodeContainer, RenderSceneNode,
+				true, true, //Collisions are always baking global transforms
+				GlobalOffsetTransform);
 
             // We want to ultimately produce "TransformToBake = CompleteTransform * RenderLocalToGlobal.Inverse();"
             TransformToBake = CompleteTransform * RenderLocalToGlobal.Inverse();
@@ -423,9 +402,8 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessCollision(const FSt
 //	- UInterchangeMeshNode
 //	- UInterchangeGeometryCacheNode(which inherits from UInterchangeMeshNode, so can be handled in the same branch as UInterchangeMeshNode)
 //	- UInterchangeInstancedStaticMeshComponentNode
-//  - UInterchangeMeshBundleNode
 template <class TMeshFactoryType>
-void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterchangeBaseNode* BaseNode, const FTransform& MeshTransform, const UInterchangeSceneNode* CurrentTransformNode, const int32 LODIndex, bool bProcessAsSubMesh, bool bProcessAsCollision)
+void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterchangeBaseNode* BaseNode, FMeshTransformTracker MeshTransformTracker, const UInterchangeSceneNode* CurrentSceneNode, const int32 LODIndex, const bool bProcessAsSubMesh, const bool bProcessAsCollision)
 {
 	if (!BaseNode)
 	{
@@ -444,18 +422,47 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 
 		MeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
 
-		FTransform CompleteTransformOfCurrentTransformNode = UE::Interchange::Private::MeshHelper::CalculateCompleteSceneNodeTransform(&BaseNodeContainer, CurrentTransformNode,
-			bBakeMeshes || bProcessAsCollision, bBakePivotMeshes || bProcessAsCollision, //Collisions are always baking global transforms
-			GlobalOffsetTransform, bUseTimeZeroAsBindPose, 
-			RootJointParentUidAndGlobalInverseMatrix, bCreatingSkeletalMesh, bAlignSkeletalMeshInScene);
-		FTransform CompleteTransform = MeshTransform * CompleteTransformOfCurrentTransformNode;
+		FTransform CompleteTransform;
+		if (MeshTransformTracker.bAdditionalDataSet)
+		{
+			// LODContainer path: Geo and Pivot are stored per-entry in the tracker; don't include them from CurrentSceneNode.
+			// Use GetCustomGlobalTransform to get the hierarchy transform without any SceneNode Geo/Pivot.
+			FTransform GlobalTransform;
+			if ((bBakeMeshes || bProcessAsCollision) && CurrentSceneNode)
+			{
+				CurrentSceneNode->GetCustomGlobalTransform(&BaseNodeContainer, GlobalOffsetTransform, GlobalTransform);
+			}
+			else
+			{
+				GlobalTransform = GlobalOffsetTransform;
+			}
+
+			FTransform EffectivePivot = (bBakePivotMeshes || bProcessAsCollision)
+				? MeshTransformTracker.PivotTransform
+				: FTransform::Identity;
+
+			CompleteTransform = EffectivePivot * MeshTransformTracker.GeometricTransform * MeshTransformTracker.MeshTransform * GlobalTransform;
+		}
+		else
+		{
+			// SceneNode path: unchanged — Geo and Pivot come from CurrentSceneNode via GetCompleteSceneNodeTransform.
+			FTransform CompleteTransformOfCurrentTransformNode = UE::Interchange::Private::MeshHelper::GetCompleteSceneNodeTransform(&BaseNodeContainer, CurrentSceneNode,
+				bBakeMeshes || bProcessAsCollision, bBakePivotMeshes || bProcessAsCollision, //Collisions are always baking global transforms
+				GlobalOffsetTransform);
+			CompleteTransform = MeshTransformTracker.MeshTransform * CompleteTransformOfCurrentTransformNode;
+		}
 
 		FString SceneNodeName = TEXT("");
 		FTransform GeometricTransform = FTransform::Identity;
-		if (CurrentTransformNode)
+		if (MeshTransformTracker.bAdditionalDataSet)
 		{
-			CurrentTransformNode->GetCustomGeometricTransform(GeometricTransform);
-			SceneNodeName = CurrentTransformNode->GetDisplayLabel();
+			SceneNodeName = MeshTransformTracker.SceneNodeName;
+			GeometricTransform = MeshTransformTracker.GeometricTransform;
+		}
+		else if (CurrentSceneNode)
+		{
+			CurrentSceneNode->GetCustomGeometricTransform(GeometricTransform);
+			SceneNodeName = CurrentSceneNode->GetDisplayLabel();
 		}
 
 		auto AddLODMeshData = [this, &CompleteTransform, &GeometricTransform, &LODIndex, &SceneNodeName, &MeshNodeUid]()
@@ -542,7 +549,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 		FString AssetInstanceUid;
 		if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
 		{
-			ProcessNode(BaseNodeContainer.GetNode(AssetInstanceUid), FTransform::Identity, SceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+			ProcessNode(BaseNodeContainer.GetNode(AssetInstanceUid), FMeshTransformTracker(), SceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 		}
 
 		//#interchange_LODRefactor_Note: Technically based on old implementation we should be calling GetSlotMaterialDependencies on the SceneNode if the AssetInstanceUid does not pan out.
@@ -564,12 +571,40 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			}
 		}
 
+		// When this is a skeletal LODContainerNode (produced by FBX ProcessSkeletons), its entries
+		// can be a mix of skinned and rigid (non-skinned) meshes. Filter entries by asset type:
+		//   - Skeletal parser: include skinned entries always; include rigid entries only when
+		//     bConvertStaticsInBoneHierarchyToSkeletals is true (rigid sections in the skeletal mesh).
+		//   - Static parser:   include only rigid entries (skinned entries belong to the skeletal mesh).
+		// For non-skeletal LODContainerNodes (standard LOD groups), include all entries unchanged.
+		bool bSkinnedMixedLODContainer = MeshLODContainerNode->GetMeshSkinComposition(&BaseNodeContainer) == EInterchangeMeshSkinCompositionType::SkinnedMixed;
+
 		//Process sub LODs:
 		for (const TPair<int32, TArray<FInterchangeLODMeshData>>& LODMeshesPerLODIndex : LODMeshesPerLODIndices)
 		{
 			for (const FInterchangeLODMeshData& NodeUidTransformsPair : LODMeshesPerLODIndex.Value)
 			{
-				ProcessNode(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid), NodeUidTransformsPair.Transform, CurrentTransformNode, LODMeshesPerLODIndex.Key, true, bProcessAsCollision);
+				if (bSkinnedMixedLODContainer)
+				{
+					const UInterchangeMeshBaseNode* EntryMeshNode = Cast<UInterchangeMeshBaseNode>(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid));
+					const bool bEntryIsSkinned = EntryMeshNode && EntryMeshNode->IsSkinned();
+
+					if (!ShouldIncludeLODContainerEntry(bEntryIsSkinned))
+					{
+						continue;
+					}
+				}
+				FMeshTransformTracker CurrentMeshTransformTracker(NodeUidTransformsPair.Transform, NodeUidTransformsPair.SceneNodeName, NodeUidTransformsPair.GeometricTransform, NodeUidTransformsPair.PivotTransform);
+
+				//To support nested LODContainers with non identity Mesh Transforms:
+				if (MeshTransformTracker.bAdditionalDataSet)
+				{
+					CurrentMeshTransformTracker.MeshTransform = NodeUidTransformsPair.Transform * MeshTransformTracker.MeshTransform;
+				}
+				
+				ProcessNode(BaseNodeContainer.GetNode(NodeUidTransformsPair.MeshUid),
+					CurrentMeshTransformTracker,
+					CurrentSceneNode, LODMeshesPerLODIndex.Key, true, bProcessAsCollision);
 			}
 		}
 
@@ -595,14 +630,14 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 
 						for (const FTransform& InstanceTransform : InstanceTransforms)
 						{
-							ProcessNode(AssetBaseNode, InstanceTransform, ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+							ProcessNode(AssetBaseNode, FMeshTransformTracker(InstanceTransform), ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 						}
 					}
 					else
 					{
 						//bBakeMeshes := false, we don't bake the instances, we only use the single occurance
 						// => Primary use case is Level import, in which case the instances will be appled to the Instanced Static Mesh Component.
-						ProcessNode(AssetBaseNode, FTransform::Identity, ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
+						ProcessNode(AssetBaseNode, FMeshTransformTracker(), ISMSceneNode, LODIndex, bProcessAsSubMesh, bProcessAsCollision);
 					}
 				}
 			}
@@ -614,26 +649,6 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 			//Unexpected, ISMComponentNode should always have a SceneNode parent.
 			ensure(false);
 		}
-	}
-	else if (const UInterchangeMeshBundleNode* MeshBundleNode = Cast<UInterchangeMeshBundleNode>(BaseNode))
-	{
-		TMap<FString, TArray<FTransform>> MeshNodeToTransforms;
-		MeshBundleNode->GetAllMeshNodesAndTransforms(MeshNodeToTransforms);
-
-		for (const TPair<FString, TArray<FTransform>>& Pair : MeshNodeToTransforms)
-		{
-			if (const UInterchangeBaseNode* MeshBaseNode = BaseNodeContainer.GetNode(Pair.Key))
-			{
-				for (const FTransform& Transform : Pair.Value)
-				{
-					ProcessNode(MeshBaseNode, Transform, CurrentTransformNode, LODIndex, true, bProcessAsCollision);
-				}
-			}
-			
-		}
-
-		GenericMeshPipeline->AddToAssemblyPartMeshUidToFactoryNodeTable(MeshBundleNode->GetUniqueID(), MeshFactoryNode);
-		MeshBundleNode->AddTargetNodeUid(MeshFactoryNodeUid);
 	}
 	else
 	{
@@ -721,16 +736,6 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::FindAllAvailableLODIndices
 			}
 		}
 	}
-	else if (const UInterchangeMeshBundleNode* MeshBundleNode = Cast<UInterchangeMeshBundleNode>(BaseNode))
-	{
-		TMap<FString, TArray<FTransform>> MeshNodeToTransforms;
-		MeshBundleNode->GetAllMeshNodesAndTransforms(MeshNodeToTransforms);
-
-		for (const TPair<FString, TArray<FTransform>>& Pair : MeshNodeToTransforms)
-		{
-			FindAllAvailableLODIndices(BaseNodeContainer.GetNode(Pair.Key), AvailableLODIndices);
-		}
-	}
 }
 
 template <class TMeshFactoryType>
@@ -758,7 +763,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 	for (const FString& NodeUid : RenderNodeUids)
 	{
 		ProcessNode(BaseNodeContainer.GetNode(NodeUid), 
-            FTransform::Identity/*MeshTransform*/, nullptr /*CurrentNodeTransform*/,
+			FMeshTransformTracker() /*MeshTransformTracker*/, nullptr /*CurrentSceneNode*/,
 			InitialLODIndex,
             false /*bProcessAsSubmesh*/, false/*bProcessAsCollision*/);
 	}
@@ -768,7 +773,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 		for (const FString& NodeUid : CollisionMeshUidsToProcess)
 		{
 			ProcessNode(BaseNodeContainer.GetNode(NodeUid),
-				FTransform::Identity /*MeshTransform*/, nullptr /*CurrentNodeTransform*/,
+				FMeshTransformTracker() /*MeshTransformTracker*/, nullptr /*CurrentSceneNode*/,
 				InitialLODIndex,
 				false /*bProcessAsSubmesh*/, true/*bProcessAsCollision*/);
 		}
@@ -788,15 +793,41 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 			}
 
 			ProcessNode(BaseNodeContainer.GetNode(NodeUid),
-				FTransform::Identity /*MeshTransform*/, nullptr /*CurrentNodeTransform*/,
+				FMeshTransformTracker() /*MeshTransformTracker*/, nullptr /*CurrentSceneNode*/,
 				InitialLODIndex,
 				false /*bProcessAsSubmesh*/, false/*bProcessAsCollision*/);
 		}
 	}
 
-    
-
 	UE::Interchange::MeshesUtilities::ReorderSlotMaterialDependencies(*MeshFactoryNode, BaseNodeContainer);
+}
+
+template <class TMeshFactoryType>
+bool FInterchangeMeshLODDataParser<TMeshFactoryType>::ShouldIncludeLODContainerEntry(bool bEntryIsSkinned) const
+{
+	// When ForceAllMeshAsType is set, IsSkeletalMeshInstance / IsStaticMeshInstance guarantee
+	// the suppressed pipeline never reaches this point. The active parser is the only destination
+	// so all entries must be included — bConvertStaticsInBoneHierarchyToSkeletals redirect logic only applies
+	// in the dual-pipeline IFMT_None case.
+	if (ForceMeshType == EInterchangeForceMeshType::IFMT_SkeletalMesh ||
+		ForceMeshType == EInterchangeForceMeshType::IFMT_StaticMesh)
+	{
+		return true;
+	}
+
+	// IFMT_None — normal dual-pipeline routing:
+	//   Skeletal parser: always include skinned entries; include rigid entries only when
+	//                    bConvertStaticsInBoneHierarchyToSkeletals is true (rigid sections in the skeletal mesh).
+	//                    When flag is false, rigid entries are redirected to the static parser.
+	//   Static parser:   include only rigid entries. Skinned entries belong to the skeletal mesh.
+	if (bCreatingSkeletalMesh)
+	{
+		return bConvertStaticsInBoneHierarchyToSkeletals || bEntryIsSkinned;
+	}
+	else
+	{
+		return !bEntryIsSkinned;
+	}
 }
 
 template struct FInterchangeMeshLODDataParser<UInterchangeStaticMeshFactoryNode>;

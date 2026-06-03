@@ -91,7 +91,9 @@ FString UInterchangeMeshNode::GetKeyDisplayName(const UE::Interchange::FAttribut
 	{
 		return KeyDisplayName = TEXT("Payload Source Key");
 	}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	else if (NodeAttributeKey == UE::Interchange::FMeshNodeStaticData::IsSkinnedMeshKey())
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return KeyDisplayName = TEXT("Is a Skinned Mesh");
 	}
@@ -179,7 +181,7 @@ FString UInterchangeMeshNode::GetTypeName() const
 FName UInterchangeMeshNode::GetIconName() const
 {
 	FString MeshIconName = TEXT("MeshIcon.");
-	if (IsSkinnedMesh())
+	if (IsSkinned())
 	{
 		MeshIconName += TEXT("Skinned");
 	}
@@ -193,6 +195,7 @@ FName UInterchangeMeshNode::GetIconName() const
 
 bool UInterchangeMeshNode::IsSkinnedMesh() const
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!Attributes->ContainAttribute(UE::Interchange::FMeshNodeStaticData::IsSkinnedMeshKey()))
 	{
 		return false;
@@ -205,34 +208,22 @@ bool UInterchangeMeshNode::IsSkinnedMesh() const
 		Handle.Get(bValue);
 		return bValue;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	return false;
 }
 
 bool UInterchangeMeshNode::SetSkinnedMesh(const bool bIsSkinnedMesh)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FMeshNodeStaticData::IsSkinnedMeshKey(), bIsSkinnedMesh);
 	if (IsAttributeStorageResultSuccess(Result))
 	{
 		UE::Interchange::FAttributeStorage::TAttributeHandle<bool> Handle = Attributes->GetAttributeHandle<bool>(UE::Interchange::FMeshNodeStaticData::IsSkinnedMeshKey());
 		return Handle.IsValid();
 	}
-	return false;
-}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-bool UInterchangeMeshNode::IsMorphTarget() const
-{
-	if (!Attributes->ContainAttribute(UE::Interchange::FMeshNodeStaticData::IsMorphTargetKey()))
-	{
-		return false;
-	}
-
-	UE::Interchange::FAttributeStorage::TAttributeHandle<bool> Handle = Attributes->GetAttributeHandle<bool>(UE::Interchange::FMeshNodeStaticData::IsMorphTargetKey());
-	if (Handle.IsValid())
-	{
-		bool bValue = false;
-		Handle.Get(bValue);
-		return bValue;
-	}
 	return false;
 }
 
@@ -431,26 +422,42 @@ bool UInterchangeMeshNode::SetCustomUVCount(const int32& AttributeValue)
 
 int32 UInterchangeMeshNode::GetSkeletonDependeciesCount() const
 {
-	return SkeletonDependencies.GetCount();
+	return SkeletonDependencies.GetCount() + (IsSkinned() ? 1 : 0);
 }
 
 void UInterchangeMeshNode::GetSkeletonDependencies(TArray<FString>& OutDependencies) const
 {
 	SkeletonDependencies.GetItems(OutDependencies);
+	FString SkeletonDependencyUid;
+	if (GetSkeletonDependencyUid(SkeletonDependencyUid) && !SkeletonDependencyUid.IsEmpty())
+	{
+		OutDependencies.Add(SkeletonDependencyUid);
+	}
 }
 
 void UInterchangeMeshNode::GetSkeletonDependency(const int32 Index, FString& OutDependency) const
 {
-	SkeletonDependencies.GetItem(Index, OutDependency);
-}
-
-bool UInterchangeMeshNode::SetSkeletonDependencyUid(const FString& DependencyUid)
-{ 
-	return SkeletonDependencies.AddItem(DependencyUid);
+	if (SkeletonDependencies.GetCount() <= Index)
+	{
+		GetSkeletonDependencyUid(OutDependency);
+	}
+	else
+	{
+		SkeletonDependencies.GetItem(Index, OutDependency);
+	}
+	
 }
 
 bool UInterchangeMeshNode::RemoveSkeletonDependencyUid(const FString& DependencyUid)
 {
+	FString SkeletonDependencyUid;
+	GetSkeletonDependencyUid(SkeletonDependencyUid);
+	if (SkeletonDependencyUid == DependencyUid)
+	{
+		SetSkeletonDependencyUid(TEXT(""));
+		return true;
+	}
+	
 	return SkeletonDependencies.RemoveItem(DependencyUid);
 }
 
@@ -529,11 +536,6 @@ int32 UInterchangeMeshNode::GetAssemblyPartDependenciesCount() const
 	return AssemblyPartDependencies.GetCount();
 }
 
-void UInterchangeMeshNode::GetAssemblyPartDependencies(TArray<FString>& OutDependencies) const
-{
-	AssemblyPartDependencies.GetItems(OutDependencies);
-}
-
 void UInterchangeMeshNode::GetAssemblyPartDependency(const int32 Index, FString& OutDependency) const
 {
 	AssemblyPartDependencies.GetItem(Index, OutDependency);
@@ -601,4 +603,75 @@ bool UInterchangeGeometryCacheNode::GetCustomHasConstantTopology(bool& Attribute
 bool UInterchangeGeometryCacheNode::SetCustomHasConstantTopology(const bool& AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(HasConstantTopology, bool);
+}
+
+
+//Virtual overrides:
+
+bool UInterchangeMeshNode::IsMorphTarget() const
+{
+	if (!Attributes->ContainAttribute(UE::Interchange::FMeshNodeStaticData::IsMorphTargetKey()))
+	{
+		return false;
+	}
+
+	UE::Interchange::FAttributeStorage::TAttributeHandle<bool> Handle = Attributes->GetAttributeHandle<bool>(UE::Interchange::FMeshNodeStaticData::IsMorphTargetKey());
+	if (Handle.IsValid())
+	{
+		bool bValue = false;
+		Handle.Get(bValue);
+		return bValue;
+	}
+	return false;
+}
+
+bool UInterchangeMeshNode::HasMorphTargetDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const
+{
+	return MorphTargetDependencies.GetCount() > 0;
+}
+
+bool UInterchangeMeshNode::HasAssemblyPartDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const
+{
+	return AssemblyPartDependencies.GetCount() > 0;
+}
+
+TArray<FString> UInterchangeMeshNode::GetAssemblyPartDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const
+{
+	TArray<FString> OutAssemblyPartDependencies;
+
+	AssemblyPartDependencies.GetItems(OutAssemblyPartDependencies);
+
+	return OutAssemblyPartDependencies;
+}
+
+EInterchangeMeshSkinCompositionType UInterchangeMeshNode::GetMeshSkinComposition(const UInterchangeBaseNodeContainer* BaseNodeContainer) const
+{
+	if (IsSkinned())
+	{
+		return EInterchangeMeshSkinCompositionType::SkinnedRiggedOnly;
+	}
+	else
+	{
+		return EInterchangeMeshSkinCompositionType::NotSkinned;
+	}
+}
+
+bool UInterchangeGeometryCacheNode::IsSkinned() const 
+{
+	return false; 
+}
+
+bool UInterchangeGeometryCacheNode::IsMorphTarget() const 
+{ 
+	return false; 
+}
+
+bool UInterchangeGeometryCacheNode::HasMorphTargetDependencies(const UInterchangeBaseNodeContainer* BaseNodeContainer) const 
+{
+	return false; 
+}
+
+EInterchangeMeshSkinCompositionType UInterchangeGeometryCacheNode::GetMeshSkinComposition(const UInterchangeBaseNodeContainer* BaseNodeContainer) const 
+{
+	return EInterchangeMeshSkinCompositionType::NotSkinned; 
 }

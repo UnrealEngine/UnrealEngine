@@ -546,7 +546,7 @@ namespace UE::Interchange::Private
 							{
 								const UInterchangeMeshNode* MeshNode = *MeshNodeFound;
 
-								if (MeshNode->IsSkinnedMesh())
+								if (MeshNode->IsSkinned())
 								{
 									for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
 									{
@@ -649,29 +649,32 @@ namespace UE::Interchange::Private
 
 					if (UsedChannels != 0)
 					{
-						if (UInterchangeSceneNode** Found = Parser.ElementIdToSceneNode.Find(Node->element_id))
+						if (UInterchangeTransformNode** Found = Parser.ElementIdToUnrealNode.Find(Node->element_id))
 						{
-							UInterchangeSceneNode* SceneNode = *Found; 
+							UInterchangeTransformNode* TransformNode = *Found;
 
-							const FString PayloadKeySuffix = FString::Printf(TEXT("_RigidAnimationPayloadKey_%d"), AnimStackIndex);
-							const FString PayloadKey = Parser.GetNodeUid(*Node) + PayloadKeySuffix;
-							if (ensure(!Parser.PayloadContexts.Contains(PayloadKey)))
+							if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(TransformNode))
 							{
-								Parser.PayloadContexts.Add(PayloadKey, RigidAnimationPayloadContext);
+								const FString PayloadKeySuffix = FString::Printf(TEXT("_RigidAnimationPayloadKey_%d"), AnimStackIndex);
+								const FString PayloadKey = Parser.GetNodeUid(*Node) + PayloadKeySuffix;
+								if (ensure(!Parser.PayloadContexts.Contains(PayloadKey)))
+								{
+									Parser.PayloadContexts.Add(PayloadKey, RigidAnimationPayloadContext);
 
-								UInterchangeTransformAnimationTrackNode* TransformAnimTrackNode = NewObject< UInterchangeTransformAnimationTrackNode >(&NodeContainer);
+									UInterchangeTransformAnimationTrackNode* TransformAnimTrackNode = NewObject< UInterchangeTransformAnimationTrackNode >(&NodeContainer);
 
-								const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s"), *SceneNode->GetDisplayLabel());
-								const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
+									const FString TransformAnimTrackNodeName = FString::Printf(TEXT("%s"), *SceneNode->GetDisplayLabel());
+									const FString TransformAnimTrackNodeUid = TEXT("\\AnimationTrack\\") + TransformAnimTrackNodeName;
 
-								NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
-								TransformAnimTrackNode->SetCustomActorDependencyUid(*SceneNode->GetUniqueID());
-								TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, EInterchangeAnimationPayLoadType::CURVE);
-								TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
+									NodeContainer.SetupNode(TransformAnimTrackNode, TransformAnimTrackNodeUid, TransformAnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+									TransformAnimTrackNode->SetCustomActorDependencyUid(*SceneNode->GetUniqueID());
+									TransformAnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey, EInterchangeAnimationPayLoadType::CURVE);
+									TransformAnimTrackNode->SetCustomUsedChannels(UsedChannels);
+								}
+
+								// #ufbx_todo: UE::Interchange::Private::ProcessCustomAttributes
+								// ProcessCustomAttributes(Parser, Node, TransformAnimTrackNode);
 							}
-
-							// #ufbx_todo: UE::Interchange::Private::ProcessCustomAttributes
-							// ProcessCustomAttributes(Parser, Node, TransformAnimTrackNode);
 						}
 					}
 
@@ -689,9 +692,9 @@ namespace UE::Interchange::Private
 		if (AnimTrackNodeUids.Num() > 0)
 		{
 			FString Name;
-			if (UInterchangeSceneNode** RootSceneNodeFound = Parser.ElementIdToSceneNode.Find(Parser.Scene->root_node->element_id))
+			if (UInterchangeTransformNode** RootSceneNodeFound = Parser.ElementIdToUnrealNode.Find(Parser.Scene->root_node->element_id))
 			{
-				UInterchangeSceneNode* RootSceneNode = *RootSceneNodeFound;
+				UInterchangeTransformNode* RootSceneNode = *RootSceneNodeFound;
 				Name = RootSceneNode->GetName();
 			}
 

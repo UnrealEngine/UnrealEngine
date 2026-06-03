@@ -14,7 +14,7 @@
 
 class UAnimSequence;
 class UInterchangeAnimSequenceFactoryNode;
-class UInterchangeSceneNode;
+class UInterchangeTransformNode;
 
 UCLASS(MinimalAPI, BlueprintType)
 class UInterchangeAnimSequenceFactory : public UInterchangeFactoryBase
@@ -47,7 +47,7 @@ public:
 	
 	struct FBoneTrackData
 	{
-		TMap<const UInterchangeSceneNode*, UE::Interchange::FAnimationPayloadData> PreProcessedAnimationPayloads;
+		TMap<const UInterchangeTransformNode*, UE::Interchange::FAnimationPayloadData> PreProcessedAnimationPayloads;
 		double MergedRangeStart = 0.0;
 		double MergedRangeEnd = 0.0;
 	};

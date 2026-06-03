@@ -3,7 +3,7 @@
 #include "InterchangeGenericMeshPipeline.h"
 
 #include "InterchangeCommonPipelineDataFactoryNode.h"
-#include "InterchangeMeshBundleNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
@@ -337,7 +337,7 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 				}
 				else
 				{
-					//if its not sceneNode/ismcomponentnode its an assetNode (UInterchagneMeshNode/UInterchangeMeshLODContainerNode/UInterchangeGeometricCaches/UInterchangeMeshBundleNode)
+					//if its not sceneNode/ismcomponentnode its an assetNode (UInterchagneMeshNode/UInterchangeMeshLODContainerNode/UInterchangeGeometricCaches)
 					OutUid = UidCandidate;
 					OutDisplayLabel = BaseNode->GetDisplayLabel();
 
