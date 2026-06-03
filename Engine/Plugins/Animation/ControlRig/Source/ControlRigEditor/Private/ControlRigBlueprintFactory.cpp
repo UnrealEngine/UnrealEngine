@@ -23,6 +23,7 @@
 #include "ControlRigEditorModule.h"
 #include "ModularRig.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "ControlRigRuntimeAsset.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "Graph/ControlRigGraph.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -610,6 +611,18 @@ bool UControlRigBlueprintFactory::CanCreateNew() const
 		return false;
 	}
 	return Super::CanCreateNew();
+}
+
+TArray<FAssetCategoryPath> UControlRigBlueprintFactory::GetAssetMenuPathsForCategory(FName InCategory) const
+{
+	// UControlRigBlueprint is a Blueprint-typed asset, and its AssetDefinition does not carry the
+	// "Animation > Control Rig" sub-menu path. Left to the default UFactory implementation, the legacy
+	// entry (created when RigVM.BlueprintIndependentAssets=0) would land at the Animation category root
+	// instead of inside the Control Rig sub-menu. Redirect the menu-path lookup to the runtime asset
+	// class so the legacy entry appears in the same place as the blueprint-independent entry
+	// (RigVM.BlueprintIndependentAssets=1). Mirrors ULiveLinkBlueprintVirtualSubjectFactory and
+	// UVCamObjectWithInputFactory, which solve the same Blueprint-factory placement problem.
+	return GetAssetMenuPaths(UControlRigRuntimeAsset::StaticClass(), InCategory);
 }
 
 UControlRigBlueprint* UControlRigBlueprintFactory::CreateNewControlRigAsset(const FString& InDesiredPackagePath, const bool bModularRig)
