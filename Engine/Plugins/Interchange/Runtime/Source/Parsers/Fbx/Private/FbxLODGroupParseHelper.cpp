@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "FbxLODGroupParseHelper.h"
 #include "FbxSkeletonParseHelper.h"
 #include "InterchangeMeshLODContainerNode.h"

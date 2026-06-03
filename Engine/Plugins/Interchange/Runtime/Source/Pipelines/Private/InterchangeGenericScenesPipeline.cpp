@@ -437,19 +437,23 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 //					Factory_{AssetNodeUid}{SkeletonFactoryNodeUid}
 //Especially big todo: given that the config flag 'bConvertStaticsInBoneHierarchyToSkeletals' can produce Statics AND Skeletals on the same SceneNode instance.
 //						this is currently a known technical debt. @Chafik.Achache
-void AttemptAcquireAssetForSkeletonDependencyUid(const UInterchangeBaseNodeContainer* BaseNodeContainer,
+UInterchangeFactoryBaseNode* AttemptAcquireAssetForSkeletonDependencyUid(const UInterchangeBaseNodeContainer* BaseNodeContainer,
 	const UInterchangeBaseNode* TranslatedAssetNode, const UInterchangeSceneNode* SceneNode,
 	const FString SkeletonDependencyUid,
-	FString& OutAssetFactoryNodeUid, UInterchangeFactoryBaseNode** OutAssetFactoryNode)
+	FString& OutAssetFactoryNodeUid)
 {
-	OutAssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID() + UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonDependencyUid));
-	*OutAssetFactoryNode = BaseNodeContainer->GetFactoryNode(OutAssetFactoryNodeUid);
+	UInterchangeFactoryBaseNode* OutAssetFactoryNode = nullptr;
 
-	if (!OutAssetFactoryNode || !(*OutAssetFactoryNode))
+	OutAssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID() + UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonDependencyUid));
+	OutAssetFactoryNode = BaseNodeContainer->GetFactoryNode(OutAssetFactoryNodeUid);
+
+	if (!OutAssetFactoryNode)
 	{
 		OutAssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TEXT("\\") + SceneNode->GetUniqueID() + UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonDependencyUid));
-		*OutAssetFactoryNode = BaseNodeContainer->GetFactoryNode(OutAssetFactoryNodeUid);
+		OutAssetFactoryNode = BaseNodeContainer->GetFactoryNode(OutAssetFactoryNodeUid);
 	}
+
+	return OutAssetFactoryNode;
 }
 
 void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode)
@@ -483,7 +487,7 @@ void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& 
 			FString SkeletonDependencyUid;
 			if (MeshBaseNode->GetSkeletonDependencyUid(SkeletonDependencyUid))
 			{
-				AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, SkeletonDependencyUid, AssetFactoryNodeUid, &AssetFactoryNode);
+				AssetFactoryNode = AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, SkeletonDependencyUid, AssetFactoryNodeUid);
 				if (!AssetFactoryNode)
 				{
 					return;
@@ -501,7 +505,7 @@ void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& 
 			else
 			{
 				//This needs explanation: in case Mesh became SKM because it has a MorphTarget (for example), the "\\StaticToSkinned\\{SceneNode->GetUniqueID}" is used as the Skeleton Node (in InterchangeGenericSkeletalMeshPipeline)
-				AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, TEXT("\\StaticToSkinned\\") + SceneNode->GetUniqueID(), AssetFactoryNodeUid, &AssetFactoryNode);
+				AssetFactoryNode = AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, TEXT("\\StaticToSkinned\\") + SceneNode->GetUniqueID(), AssetFactoryNodeUid);
 				if (!AssetFactoryNode)
 				{
 					return;
@@ -791,7 +795,7 @@ void UInterchangeGenericLevelPipeline::SetUpActorFactoryNode(UInterchangeActorFa
 
 			FString SKMAssetFactoryNodeUid;
 			UInterchangeFactoryBaseNode* SKMAssetFactoryNode;
-			AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, SkeletonDependencyUid.IsEmpty() ? (TEXT("\\StaticToSkinned\\") + SceneNode->GetUniqueID()) : SkeletonDependencyUid, SKMAssetFactoryNodeUid, &SKMAssetFactoryNode);
+			SKMAssetFactoryNode = AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, SkeletonDependencyUid.IsEmpty() ? (TEXT("\\StaticToSkinned\\") + SceneNode->GetUniqueID()) : SkeletonDependencyUid, SKMAssetFactoryNodeUid);
 
 			if (SKMAssetFactoryNode)
 			{
