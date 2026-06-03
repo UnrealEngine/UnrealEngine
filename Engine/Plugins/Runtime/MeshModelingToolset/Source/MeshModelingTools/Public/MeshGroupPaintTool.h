@@ -151,11 +151,11 @@ public:
 
 	/** The group index that will be assigned to triangles */
 	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50,
-		HideEditConditionToggle, EditConditionHides, EditCondition = "bPaintingLabels == false"))
+		HideEditConditionToggle, EditConditionHides, EditCondition = "!bPaintingLabels"))
 	int32 SetGroup = 1;
 	
 	/** The group label that will be assigned to triangles */
-	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bUseLabel))
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bPaintingLabels))
 	FName SetLabel = NAME_None;
 
 	/** If true, only triangles with no group assigned will be painted */
@@ -164,11 +164,11 @@ public:
 
 	/** Group index to set as Erased value */
 	UPROPERTY(EditAnywhere, Category = ActionType, meta = (UIMin = 0, ClampMin = 0, Delta = 1, LinearDeltaSensitivity = 50,
-		HideEditConditionToggle, EditConditionHides, EditCondition = "bPaintingLabels == false"))
+		HideEditConditionToggle, EditConditionHides, EditCondition = "!bPaintingLabels"))
 	int32 EraseGroup = 0;
 	
 	/** Group label to set as Erased value */
-	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bUseLabel))
+	UPROPERTY(EditAnywhere, Category = ActionType, meta = (HideEditConditionToggle, EditConditionHides, EditCondition = bPaintingLabels))
 	FName EraseLabel = NAME_None;
 
 	/** When enabled, only the current group configured in the Paint brush is erased */
@@ -199,7 +199,7 @@ public:
 
 	/** Display the Group ID of the last triangle under the cursor */
 	UPROPERTY(EditAnywhere, Category = Visualization)
-	bool bShowHitGroup = false;
+	bool bShowHitGroup = true;
 
 	/** Display the Group ID for all visible groups in the mesh */
 	UPROPERTY(EditAnywhere, Category = Visualization)
