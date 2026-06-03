@@ -177,7 +177,9 @@ namespace UE::PoseSearch
 					{
 						if (AssetIndexesToSearchForDatabase.Find(DatabaseAnimationAssetIndex))
 						{
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							check(DatabaseAnimationAssetIndex < Database->GetCachedNumAnimationAssets());
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							IntersectedAssetIndexesToSearchForDatabase.Add(DatabaseAnimationAssetIndex);
 						}
 					}
@@ -263,7 +265,9 @@ namespace UE::PoseSearch
 #endif // WITH_EDITOR
 			{
 				FStackAssetIndexes& AssetIndexesToSearch = AssetIndexesToSearchPerDatabase.FindOrAdd(Database);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const int32 NumAnimationAssets = Database->GetCachedNumAnimationAssets();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				AssetIndexesToSearch.Reserve(NumAnimationAssets);
 				for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < NumAnimationAssets; ++AnimationAssetIndex)
 				{
@@ -874,14 +878,18 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 		// Evaluate continuing pose
 		if (bSearchContinuingPose)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			CurrentResultDatabase->SearchContinuingPose(SearchContext, SearchResults);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		for (const TObjectPtr<const UPoseSearchDatabase>& Database : Databases)
 		{
 			if (Database)
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Database->Search(SearchContext, SearchResults);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
@@ -1041,6 +1049,7 @@ void UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimIn
 	TArray<FName> CollectedCurves;
 	
 	const USkeletalMeshComponent* SkeletalMeshComponent = AnimInstance->GetSkelMeshComponent();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSKMCComponentSpacePoseProvider ComponentSpacePoseProvider(SkeletalMeshComponent);
 	if (ComponentSpacePoseProvider.GetSkeletonAsset())
 	{
@@ -1067,6 +1076,7 @@ void UPoseSearchLibrary::OverridePoseHistoryFromOwningMesh(UAnimInstance* AnimIn
 		// restoring previous SamplingInterval
 		PoseHistory->SetSamplingInterval(SamplingInterval);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1171,7 +1181,9 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 {
 	using namespace UE::PoseSearch;
 	FSearchResults_Single SearchResults;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return SearchResults.GetBestResult();
 }
 
@@ -1193,7 +1205,9 @@ void UPoseSearchLibrary::MotionMatch(
 		Contexts[i].AddObjectParam(const_cast<UObject*>(AnimContexts[i]));
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(Contexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1214,7 +1228,9 @@ void UPoseSearchLibrary::MotionMatch(
 		Contexts[i].AddObjectParam(const_cast<UObject*>(AnimContexts[i]));
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(Contexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, DesiredPermutationTimeOffset, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1285,7 +1301,9 @@ void UPoseSearchLibrary::MotionMatch(
 		}
 	}		
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(Contexts, Roles, InternalPoseHistories, AssetsToSearch, ContinuingProperties, FutureIntervalTime, EventToSearch, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1306,7 +1324,9 @@ void UPoseSearchLibrary::MotionMatch(
 		SearchContext.AddRole(Roles[RoleIndex], &Contexts[RoleIndex], PoseHistories[RoleIndex]);
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -1369,7 +1389,9 @@ void UPoseSearchLibrary::MotionMatch(
 				if (!bForceInterrupt)
 				{
 					SearchContext.UpdateContinuingPoseSearchResult(DatabaseContinuingPoseSearchResult, SchemaContinuingPoseSearchResult);
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					Database->SearchContinuingPose(SearchContext, SearchResults);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
@@ -1395,7 +1417,9 @@ void UPoseSearchLibrary::MotionMatch(
 		// SearchContext to be able to create a query for Database using the continuing pose data.
 		SearchContext.UpdateContinuingPoseSearchResult(CachedContinuingPoseSearchResults.FindOrDefault(Database), CachedContinuingPoseSearchResults.FindOrDefault(Database->Schema));
 		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Database->Search(SearchContext, SearchResults);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG

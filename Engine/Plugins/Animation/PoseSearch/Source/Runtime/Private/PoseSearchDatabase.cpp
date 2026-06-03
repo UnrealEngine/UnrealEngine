@@ -621,7 +621,9 @@ USkeletalMesh* FPoseSearchDatabaseAnimationAsset::GetPreviewMeshForRole(const UE
 	{
 		return MultiAnimAsset->GetPreviewMesh(Role);
 	}
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FPoseSearchDatabaseAnimationAssetBase::GetPreviewMeshForRole(Role);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif // WITH_EDITOR
 
@@ -888,8 +890,10 @@ void UPoseSearchDatabase::UpdateCachedProperties()
 	{
 		if (UChooserTable* Chooser = Cast<UChooserTable>(GetOuter()))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// @todo: fix the post load order between PSDs and PoseSearchColumns withing the same UChooserTable
 			FMapping::ApplyMappingToAllColumns(Chooser);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
@@ -1046,7 +1050,9 @@ void UPoseSearchDatabase::AddAnimationAsset(FInstancedStruct AnimationAsset)
 
 void UPoseSearchDatabase::AddAnimationAsset(const FPoseSearchDatabaseAnimationAsset& AnimationAsset)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	InsertAnimationAssetAt(AnimationAsset, GetNumAnimationAssets());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchDatabase::InsertAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 AnimationAssetIndex)
@@ -1772,7 +1778,9 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 {
 	using namespace UE::PoseSearch;
 	FSearchResults_Single SearchResults;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Search(SearchContext, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return SearchResults.GetBestResult();
 }
 
@@ -1780,7 +1788,9 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchContinuingPose(UE::Pose
 {
 	using namespace UE::PoseSearch;
 	FSearchResults_Single SearchResults;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SearchContinuingPose(SearchContext, SearchResults);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return SearchResults.GetBestResult();
 }
 
@@ -1804,14 +1814,18 @@ void UPoseSearchDatabase::ExtractCostAddends(const UE::PoseSearch::FSearchContex
 	
 	if (SearchContext.IsContinuingInteraction())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ContinuingInteractionCostAddend = ContinuingInteractionCostBias;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bSearchForContinuingInteractionCostAddend = true;
 	}
 
 	if (SearchContext.IsContinuingContextInteraction())
 	{
 		bSearchForNotifyStateContinuingContextInteractionCostBiasFound = true;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ContinuingContextInteractionCostAddend = ContinuingContextInteractionCostBias;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (!bSearchForContinuingPoseCostAddend && !bSearchForContinuingInteractionCostAddend && !bSearchForNotifyStateContinuingContextInteractionCostBiasFound)
@@ -1939,7 +1953,9 @@ void UPoseSearchDatabase::SearchContinuingPose(UE::PoseSearch::FSearchContext& S
 
 			// @todo: perhaps store the DynamicWeightsSqrt into the GetOrBuildQuery to share between the continuing pose and the full search
 			TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FSearchResult Result;
 			Result.bIsContinuingPoseSearch = true;
@@ -2014,7 +2030,9 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 
 		// @todo: perhaps store the DynamicWeightsSqrt into the GetOrBuildQuery to share between the continuing pose and the full search
 		TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
 		ensure(QueryValues.Num() == NumDimensions);
@@ -2339,7 +2357,9 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 #if UE_POSE_SEARCH_TRACE_ENABLED
 		// @todo: perhaps store the DynamicWeightsSqrt into the GetOrBuildQuery to share between the continuing pose and the full search
 		TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// calling just for reporting non selectable poses
 		FNonSelectableIdx NonSelectableIdx;
@@ -2372,7 +2392,9 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 		// @todo: perhaps store the DynamicWeightsSqrt into the GetOrBuildQuery to share between the continuing pose and the full search
 		const int32 NumDimensions = Schema->SchemaCardinality;
 		TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
 		ensure(QueryValues.Num() == NumDimensions);
@@ -2458,7 +2480,9 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 		// @todo: perhaps store the DynamicWeightsSqrt into the GetOrBuildQuery to share between the continuing pose and the full search
 		const int32 NumDimensions = Schema->SchemaCardinality;
 		TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// calling just for reporting non selectable poses
 		FNonSelectableIdx NonSelectableIdx;
@@ -2493,7 +2517,9 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 		// @todo: perhaps store the DynamicWeightsSqrt into the GetOrBuildQuery to share between the continuing pose and the full search
 		const int32 NumDimensions = Schema->SchemaCardinality;
 		TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
 
@@ -2652,7 +2678,9 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 		// @todo: perhaps store the DynamicWeightsSqrt into the GetOrBuildQuery to share between the continuing pose and the full search
 		const int32 NumDimensions = Schema->SchemaCardinality;
 		TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// calling just for reporting non selectable poses
 		FNonSelectableIdx NonSelectableIdx;
@@ -2695,7 +2723,9 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 
 			const int32 NumDimensions = Schema->SchemaCardinality;
 			TArrayView<float> DynamicWeightsSqrtBuffer((float*)FMemory_Alloca(NumDimensions * sizeof(float)), NumDimensions);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const TConstArrayView<float> DynamicWeightsSqrt = CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FSelectableAssetIdx SelectableAssetIdx;
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS

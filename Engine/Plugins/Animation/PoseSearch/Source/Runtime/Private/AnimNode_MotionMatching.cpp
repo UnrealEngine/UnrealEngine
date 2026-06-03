@@ -159,8 +159,10 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		const UObject* AnimContext = Context.AnimInstanceProxy->GetAnimInstanceObject();
 		check(AnimContext);
 		// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally, so there's no need to update it with the blendstack information
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities,
 			AnimContext, FName(), PoseHistory, bValidateResultAgainstAvailabilities, bKeepInteractionAlive, BlendTime, Context.GetDeltaTime());
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		// performing the regular single character motion matching search in case there's no MM interaction
 		if (!MotionMatchingState.SearchResult.bIsInteraction)
@@ -209,7 +211,9 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				FSearchResults_Single SearchResults;
 				FPoseSearchContinuingProperties ContinuingProperties;
 				ContinuingProperties.InitFrom(MotionMatchingState.SearchResult, NextUpdateInterruptMode);
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 				UPoseSearchLibrary::MotionMatch(SearchContext, AssetsToSearch, ContinuingProperties, SearchResults);
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				SearchResult = SearchResults.GetBestResult();
 			}
 			else

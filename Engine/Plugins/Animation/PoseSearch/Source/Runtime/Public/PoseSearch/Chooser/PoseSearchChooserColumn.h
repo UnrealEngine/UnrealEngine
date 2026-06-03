@@ -12,13 +12,12 @@
 
 namespace UE::PoseSearch
 {
-	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	struct FActiveColumnCost
+	struct UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") FActiveColumnCost
 	{
 		int32 RowIndex = INDEX_NONE;
 		float RowCost = 0.f;
 	};
-	FArchive& operator<<(FArchive& Ar, FActiveColumnCost& ActiveColumnCost);
+	FArchive& operator<<(FArchive& Ar, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FActiveColumnCost PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS& ActiveColumnCost);
 
 } // namespace UE::PoseSearch
 
@@ -107,8 +106,9 @@ private:
 	//
 	// structure containing the mapping between (FPoseSearchColumn, RowIndex) to (UPoseSearchDatabase, IndexInDatabase). 
 	// Not serialized, but generated on PostLoad and regenerated when Chooser->GetRootChooser() properties changes
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
 	UE::PoseSearch::FMapping Mapping;
-
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 public:
 	// @todo: expose it as pinnable parameter
 	// Prevent re-selection of poses that have been selected previously within this much time (in seconds) in the past. This is across all animation segments that have been selected within this time range.
@@ -173,9 +173,11 @@ public:
 	static const FPoseSearchDatabaseAnimationAsset* GetDatabaseAnimationAsset(int32 AnimationAssetIndex, UChooserTable* Chooser, const UPoseSearchDatabase* Database);
 	static int32 GetNumAnimationAssets(UChooserTable* Chooser, const UPoseSearchDatabase* Database);
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
 	UE::PoseSearch::FMapping& GetMapping() { return Mapping; }
 	template <typename AllocatorType>
 	void UpdateMapping(const UE::PoseSearch::TMapping<AllocatorType>& NewMapping) { Mapping = NewMapping; }
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	int32 GetNumRows() const { return RowValues.Num(); }
 private:
@@ -192,7 +194,9 @@ private:
 #if WITH_EDITOR
 	virtual void Initialize(UChooserTable* OuterChooser) override;
 	
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	mutable TArray<UE::PoseSearch::FActiveColumnCost> ActiveColumnCosts;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	virtual bool EditorTestFilter(int32 RowIndex) const override;
 	virtual float EditorTestCost(int32 RowIndex) const override;

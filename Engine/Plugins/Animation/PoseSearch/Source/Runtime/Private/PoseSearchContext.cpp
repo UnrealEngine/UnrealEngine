@@ -252,7 +252,9 @@ void FDebugDrawParams::Init(TConstArrayView<FChooserEvaluationContext*> InAnimCo
 	if (const UPoseSearchSchema* Schema = GetSchema())
 	{
 		DynamicWeightsSqrtBuffer.SetNum(Schema->SchemaCardinality);
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		DynamicWeightsSqrt = Database->CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 }
 

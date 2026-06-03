@@ -5,6 +5,7 @@
 
 namespace UE::PoseSearch
 {
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 #if WITH_EDITOR
 	UObject* GetReferencedObject(const UChooserTable* Chooser, int32 RowIndex)
 	{
@@ -256,4 +257,5 @@ namespace UE::PoseSearch
 		const FStackMapping StackMapping(Chooser);
 		return Mapping.Equals(StackMapping);
 	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 } // namespace UE::PoseSearch

@@ -669,6 +669,7 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectory(const U
 {
 	if (GVarPoseSearchTrajectoryUseWarpedMontage)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UPoseSearchTrajectoryLibrary::PoseSearchGenerateWarpedTransformTrajectory(
 			InContext,
 			InTrajectoryData,
@@ -682,6 +683,7 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectory(const U
 			InTrajectoryPredictionCount,
 			true,
 			true);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return;
 	}
@@ -743,7 +745,9 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateWarpedTransformTrajectory(c
 
 	if (AnimMontageInstance && bSimulateMontages)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UpdatePrediction_SimulateMontage(InContext, AnimMontageInstance, InOutTrajectory, InTrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime, bSimulateWarping);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -796,13 +800,17 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectoryWithPred
 	if (InPredictor != nullptr)
 	{
 		InPredictor->GetCurrentState(CurrentPosition, CurrentFacing, CurrentVelocity);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InPredictor->GetAngularVelocity(CurrentAngularVelocityDegrees);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	InitTrajectorySamples(InOutTrajectory, CurrentPosition, CurrentFacing, TrajectoryDataSampling, InDeltaTime);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UpdateHistory_TransformHistoryWithRotation(InOutTrajectory, CurrentPosition, CurrentVelocity,
 		CurrentFacing, CurrentAngularVelocityDegrees,
 		TrajectoryDataSampling, InDeltaTime);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Set the current position at i == NumHistoryCount at t == delta time
 	// Remember: t == 0 is the previous position, t == delta time is the current frame's position
@@ -828,8 +836,9 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectoryWithPred
 					TrajectoryDataDerived.Position = CurrentPosition;
 					TrajectoryDataDerived.Facing = CurrentFacing;
 
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					UpdatePrediction_SimulateMontage(AnimInstance, AnimMontageInstance, InOutTrajectory, TrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime, bSimulateWarping, bSimulateCharacterMovement);
-
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					return true;
 				}
 			}
@@ -868,9 +877,11 @@ void UPoseSearchTrajectoryLibrary::HandleTransformTrajectoryWorldCollisions(cons
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	HandleTransformTrajectoryWorldCollisionsWithGravity(WorldContextObject, InTrajectory, StartingVelocity, bApplyGravity, GravityAccel, 
 		FloorCollisionsOffset, OutTrajectory, CollisionResult, TraceChannel, bTraceComplex, ActorsToIgnore, 
 		DrawDebugType, bIgnoreSelf, MaxObstacleHeight, TraceColor, TraceHitColor, DrawTime);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchTrajectoryLibrary::HandleTransformTrajectoryWorldCollisionsWithGravity(const UObject* WorldContextObject,

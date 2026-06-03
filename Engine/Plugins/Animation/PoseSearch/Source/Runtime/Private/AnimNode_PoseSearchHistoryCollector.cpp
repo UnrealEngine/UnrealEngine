@@ -65,7 +65,9 @@ void FAnimNode_PoseSearchHistoryCollector_Base::Initialize_AnyThread(const FAnim
 TArray<FBoneIndexType> FAnimNode_PoseSearchHistoryCollector_Base::GetRequiredBones(const FAnimInstanceProxy* AnimInstanceProxy) const
 {
 	check(AnimInstanceProxy);
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	return GetRequiredBones(AnimInstanceProxy->GetSkelMeshComponent());
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
 
 TArray<FBoneIndexType> FAnimNode_PoseSearchHistoryCollector_Base::GetRequiredBones(const USkeletalMeshComponent* SkeletalMeshComponent) const

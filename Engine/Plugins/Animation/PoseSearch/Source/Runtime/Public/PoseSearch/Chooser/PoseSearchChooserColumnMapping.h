@@ -8,8 +8,7 @@ struct FPoseSearchColumn;
 
 namespace UE::PoseSearch
 {
-	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	struct FTableCell
+	struct UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") FTableCell
 	{
 		FPoseSearchColumn* Column = nullptr;
 		int32 RowIndex = INDEX_NONE;
@@ -20,11 +19,12 @@ namespace UE::PoseSearch
 		}
 	};
 
-	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	template <typename AllocatorType>
-	struct TMapping
+	struct UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") TMapping
 	{
 	private:
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+
 		template <typename T> friend struct TMapping;
 
 		typedef TArray<FTableCell, AllocatorType> FTableCells;
@@ -77,6 +77,7 @@ namespace UE::PoseSearch
 
 			return true;
 		}
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		int32 GetNumIndexesInDatabase(const UPoseSearchDatabase* Database) const;
 		int32 FindIndexInDatabase(int32 RowIndex, const FPoseSearchColumn* Column, const UPoseSearchDatabase* Database) const;
@@ -90,8 +91,14 @@ namespace UE::PoseSearch
 		static void ApplyMappingToAllColumns(UChooserTable* Chooser);
 	};
 
-	using FMapping UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") = TMapping<FDefaultAllocator>;
-	using FStackMapping UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") = TMapping<TMemStackAllocator<>>;
+	using FMapping UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") = 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		TMapping<FDefaultAllocator>;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	using FStackMapping UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use") = 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		TMapping<TMemStackAllocator<>>;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_EDITOR
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
@@ -101,7 +108,7 @@ namespace UE::PoseSearch
 #endif // WITH_EDITOR
 
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	void UpdateMapping(FPoseSearchColumn* PoseSearchColumn, const FMapping& NewMapping);
+	void UpdateMapping(FPoseSearchColumn* PoseSearchColumn, const PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FMapping PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS& NewMapping);
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	const FPoseSearchDatabaseAnimationAsset& GetDatabaseAnimationAsset(const FPoseSearchColumn* PoseSearchColumn, int32 RowIndex);
 #if WITH_EDITORONLY_DATA
@@ -113,24 +120,25 @@ namespace UE::PoseSearch
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	typedef TSet<const UChooserTable*, DefaultKeyFuncs<const UChooserTable*>, TInlineSetAllocator<32>> FVisitedChoosers;
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	typedef TFunction<void(const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, const FPoseSearchColumnPtrs& PoseSearchColumnPtrs)> FProcessRow;
+	typedef TFunction<void(const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, const PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FPoseSearchColumnPtrs PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & PoseSearchColumnPtrs)> FProcessRow;
 
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	UPoseSearchDatabase* GetDatabase(FPoseSearchColumn* PoseSearchColumn, int32 RowIndex);
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	const FInstancedStruct& GetResult(const UChooserTable* Chooser, int32 RowIndex);
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	void IterateChooserRows(UChooserTable* Chooser, FVisitedChoosers& VisitedChoosers, const FProcessRow& ProcessRow);
+	void IterateChooserRows(UChooserTable* Chooser, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FVisitedChoosers PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & VisitedChoosers, const FProcessRow& ProcessRow);
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	void ProcessResultsStruct(const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, FVisitedChoosers& VisitedChoosers, const FPoseSearchColumnPtrs& PoseSearchColumnPtrs, const FProcessRow& ProcessRow);
+	void ProcessResultsStruct(const FInstancedStruct& ResultsStruct, const UChooserTable* Chooser, int32 RowIndex, PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FVisitedChoosers PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & VisitedChoosers, const PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FPoseSearchColumnPtrs PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & PoseSearchColumnPtrs, const FProcessRow& ProcessRow);
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
 	bool CheckConsistency(const UChooserTable* Chooser);
 
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	FMapping* FindMapping(UChooserTable* Chooser);
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FMapping PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS* FindMapping(UChooserTable* Chooser);
 	UE_EXPERIMENTAL(5.8, "This feature might be removed without warning, not for production use")
-	bool Validate(const FMapping& Mapping, UChooserTable* Chooser);
+	bool Validate(const PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS FMapping PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS & Mapping, UChooserTable* Chooser);
 
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	template <typename AllocatorType>
 	const TMapping<AllocatorType>::FTableCells* TMapping<AllocatorType>::Find(const UPoseSearchDatabase* Database) const
 	{
@@ -308,5 +316,7 @@ namespace UE::PoseSearch
 			}
 		}
 	}
+	
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 } // namespace UE::PoseSearch
