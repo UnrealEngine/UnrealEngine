@@ -283,6 +283,13 @@ bool FGameInputRawDeviceProcessor::ProcessAllRawValues(const FGameInputEventPara
 					bRes |= ProcessRawInputValuePackedUInt8(Params, i, AxisData);	
 				}
 			}
+			else if (AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButtonChord)
+			{
+				if (bShouldProcessButtons)
+				{
+					bRes |= ProcessRawInputValueAsButtonChord(Params, i, AxisData);
+				}
+			}
 			// All other methods require a valid key name on the config
 			else if (AxisData->KeyName.IsValid())
 			{
@@ -465,8 +472,8 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValuePackedUInt8(const FGameIn
 	// Report these values as analog data
 	if (AxisData->bTreatValuesAsAnalog)
 	{
-		EvaluatePackedUInt8ButtonChordsAsAnalog(Params, CurrentLowerBitValues, PreviousLowerBitValues, AxisData->LowerBitKeys);
-    	EvaluatePackedUInt8ButtonChordsAsAnalog(Params, CurrentUpperBitValues, PreviousUpperBitValues, AxisData->UpperBitKeys);	
+		EvaluateButtonChordsAsAnalog(Params, CurrentLowerBitValues, PreviousLowerBitValues, AxisData->LowerBitKeys);
+    	EvaluateButtonChordsAsAnalog(Params, CurrentUpperBitValues, PreviousUpperBitValues, AxisData->UpperBitKeys);	
 	}
 	// Otherwise, report them as key press events
 	else
@@ -477,15 +484,41 @@ bool FGameInputRawDeviceProcessor::ProcessRawInputValuePackedUInt8(const FGameIn
 
 		// Notice: We are using the !! operator here because we want to only send values of 0 or 1 for button presses
 		// to avoid needlessly over reporting. For non-analog data, anything that is non-zero will be considered a "pressed" state
-		EvaluatePackedUInt8ButtonChordsAsButtonEvents(Params, !!CurrentLowerBitValues, !!PreviousLowerBitValues, &IndexData.RepeatTime[LowerBitsRepeatTimeIndex], AxisData->LowerBitKeys);
-		EvaluatePackedUInt8ButtonChordsAsButtonEvents(Params, !!CurrentUpperBitValues, !!PreviousUpperBitValues, &IndexData.RepeatTime[UpperBitsRepeatTimeIndex], AxisData->UpperBitKeys);
+		EvaluateButtonChordsAsButtonEvents(Params, !!CurrentLowerBitValues, !!PreviousLowerBitValues, &IndexData.RepeatTime[LowerBitsRepeatTimeIndex], AxisData->LowerBitKeys);
+		EvaluateButtonChordsAsButtonEvents(Params, !!CurrentUpperBitValues, !!PreviousUpperBitValues, &IndexData.RepeatTime[UpperBitsRepeatTimeIndex], AxisData->UpperBitKeys);
 	}
 
 	// If the upper or lower value is non-zero then we had a reading
 	return CurrentLowerBitValues != 0 || CurrentUpperBitValues != 0;
 }
 
-void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog(
+bool FGameInputRawDeviceProcessor::ProcessRawInputValueAsButtonChord(const FGameInputEventParams& Params, const int32 RawValueIndex, const FGameInputRawDeviceReportData* AxisData)
+{
+	check(AxisData && AxisData->TranslationBehavior == ERawDeviceReportTranslationBehavior::TreatAsButtonChord);
+
+	const uint8 Val = CurrentRawData[RawValueIndex];
+	const uint8 PrevVal = PreviousRawData[RawValueIndex];
+
+	// Just treat this button as pressed when non-zero, and not pressed when 0.
+	const uint32 CurrentValue32 = FMath::Clamp<uint32>(static_cast<uint32>(Val), 0, 1);
+	uint32 PreviousValue32 = FMath::Clamp<uint32>(static_cast<uint32>(PrevVal), 0, 1);
+
+	// Map the value of the key name to this 1 if we haven't already
+	FPerRawInputIndexData& IndexData = RawInputIndexDataMap.FindOrAdd(RawValueIndex);
+
+	// Note: Set the max supported buttons here to 1 because we only care about the first bit
+	EvaluateButtonChordsAsButtonEvents(
+		Params,
+		CurrentValue32,
+		PreviousValue32,
+		IndexData.RepeatTime,
+		AxisData->ChordedKeyNames);
+
+	// If this value is non-zero then we had a reading
+	return Val != 0;
+}
+
+void FGameInputRawDeviceProcessor::EvaluateButtonChordsAsAnalog(
 	const FGameInputEventParams& Params,
 	const uint8 CurrentValue,
 	const uint8 PreviousValue,
@@ -528,10 +561,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsButtonEvents(
+void FGameInputRawDeviceProcessor::EvaluateButtonChordsAsButtonEvents(
 	const FGameInputEventParams& Params,
-	const uint8 CurrentValue,
-	const uint8 PreviousValue,
+	const uint32 CurrentValue,
+	const uint32 PreviousValue,
 	double* RepeatTime,
 	const TArray<FGamepadKeyNames::Type>& ButtonNames)
 {
