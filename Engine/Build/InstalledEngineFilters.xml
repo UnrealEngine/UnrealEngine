@@ -584,14 +584,6 @@
 		
 		<!-- Vulkan Validation Layers -->
 		Engine/Binaries/ThirdParty/Vulkan/...
-
-		<!-- Oculus Libraries & Build Files -->
-		Engine/Source/ThirdParty/Oculus/LibOVRAudio/LibOVRAudio/lib/win64/*.lib
-		Engine/Source/ThirdParty/Oculus/LibOVRAudio/*.tps
-		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/LibOVRAvatar/lib/win64/*.lib
-		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/*.tps
-		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/lib/Win64/*.lib
-		Engine/Source/ThirdParty/Oculus/OVRPlugin/*.tps
 		
 		<!-- EOSSDK -->
 		Engine/Source/ThirdParty/EOSSDK/SDK/Bin/x64/xaudio2_9redist.dll
@@ -745,17 +737,6 @@
 		Engine/Source/ThirdParty/GoogleGameSDK/...
 		Engine/Source/ThirdParty/heapprofd/...
 		Engine/Source/ThirdParty/libGPUCounters/...
-		Engine/Source/ThirdParty/Oculus/LibOVRAudio/LibOVRAudio/lib/*/*.so
-		Engine/Source/ThirdParty/Oculus/LibOVRAudio/*.tps
-		Engine/Source/ThirdParty/Oculus/LibOVRAudio/*.xml
-		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/LibOVRAvatar/lib/*/*.so
-		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/*.tps
-		Engine/Source/ThirdParty/Oculus/LibOVRAvatar/*.xml
-		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/lib/*/*.so
-		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/ExtLibs/*/*.so
-		Engine/Source/ThirdParty/Oculus/OVRPlugin/OVRPlugin/ExtLibs/*.jar
-		Engine/Source/ThirdParty/Oculus/OVRPlugin/*.tps
-		Engine/Source/ThirdParty/Oculus/OVRPlugin/*.xml
 		Engine/Source/ThirdParty/Oculus/OculusOpenXRLoader/*.tps
 		Engine/Source/ThirdParty/Oculus/OculusOpenXRLoader/OculusOpenXRLoader/*.xml
 		Engine/Source/ThirdParty/Oculus/OculusOpenXRLoader/OculusOpenXRLoader/Lib/*/*.so
