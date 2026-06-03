@@ -67,11 +67,19 @@ static TAutoConsoleVariable<bool> CVarRayTracingUseReferenceBasedResidency(
 );
 
 static int32 GRayTracingStreamingMaxPendingRequests = 128;
-static FAutoConsoleVariableRef CVarNaniteStreamingMaxPendingRequests(
+static FAutoConsoleVariableRef CVarRayTracingStreamingMaxPendingRequests(
 	TEXT("r.RayTracing.Streaming.MaxPendingRequests"),
 	GRayTracingStreamingMaxPendingRequests,
 	TEXT("Maximum number of requests that can be pending streaming."),
 	ECVF_ReadOnly
+);
+
+static int32 GRayTracingStreamingMaxInflightDataSizeMB = 32;
+static FAutoConsoleVariableRef CVarRayTracingStreamingMaxInflightDataSizeMB(
+	TEXT("r.RayTracing.Streaming.MaxInflightDataSizeMB"),
+	GRayTracingStreamingMaxInflightDataSizeMB,
+	TEXT("Maximum amount of memory (in MB) used for inflight streaming requests."),
+	ECVF_RenderThreadSafe
 );
 
 static int32 GRayTracingResidentGeometryMemoryPoolSizeInMB = 400;
@@ -1565,7 +1573,13 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 	}
 	else
 	{
-		if (NumStreamingRequests >= GRayTracingStreamingMaxPendingRequests)
+		const int32 MaxInflightDataSizeMB = FMath::Max(1, GRayTracingStreamingMaxInflightDataSizeMB);
+		const int64 MaxInflightDataSize = FUnitConversion::Convert(MaxInflightDataSizeMB, EUnit::Megabytes, EUnit::Bytes);
+
+		// Throttle requests based on GRayTracingStreamingMaxPendingRequests and GRayTracingStreamingMaxInflightDataSizeMB.
+		// InflightStreamingDataSize is compared to MaxInflightDataSize before the new request is accounted to prevent starving requests larger than the cap.
+		// (this means that InflightStreamingDataSize is allowed to exceed MaxInflightDataSize by the size of the last dispatched request)
+		if (NumStreamingRequests >= GRayTracingStreamingMaxPendingRequests || InflightStreamingDataSize >= MaxInflightDataSize)
 		{
 			return false;
 		}

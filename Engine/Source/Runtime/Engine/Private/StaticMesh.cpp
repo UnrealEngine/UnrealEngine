@@ -2120,6 +2120,8 @@ void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request,
 
 void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData, bool bBuffersOnly)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshRayTracingProxyLOD::InitWithStreamedData);
+
 	FMemoryReaderView Ar(StreamedData, /*bIsPersistent=*/ true);
 
 	SerializeBuffers(Ar, /*OwnerStaticMesh*/nullptr, /*InStripFlags*/0);
