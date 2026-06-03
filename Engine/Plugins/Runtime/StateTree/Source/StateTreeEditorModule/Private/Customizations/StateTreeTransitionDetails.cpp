@@ -13,7 +13,7 @@
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
-#include "StateTreeEditorNodeUtils.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreePropertyHelpers.h"
@@ -146,7 +146,7 @@ void FStateTreeTransitionDetails::CustomizeHeader(TSharedRef<IPropertyHandle> St
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeTransitionDetails::OnPasteTransitions)));
 }
 
-EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTreeState*, TArray<UStateTreeState*>>& LinkedByStateMap
+EStateTreeVisitor VisitNestedHierarchyIncludingLinks_Internal(const TMap<UStateTreeState*, TArray<UStateTreeState*>>& LinkedByStateMap
 	, TSet<UStateTreeState*>& VisitedStates
 	, UStateTreeState& NestedStateLeaf
 	, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
@@ -164,7 +164,7 @@ EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTr
 			{
 				if (!VisitedStates.Contains(LinkedByState) && ensure(LinkedByState))
 				{
-					bContinue = VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *LinkedByState, InFunc) == EStateTreeVisitor::Continue;
+					bContinue = VisitNestedHierarchyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *LinkedByState, InFunc) == EStateTreeVisitor::Continue;
 					if (!bContinue)
 					{
 						return EStateTreeVisitor::Break;
@@ -175,7 +175,7 @@ EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTr
 		}
 		if (!VisitedStates.Contains(ParentState) && ParentState)
 		{
-			bContinue = VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *ParentState, InFunc) == EStateTreeVisitor::Continue;
+			bContinue = VisitNestedHierarchyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, *ParentState, InFunc) == EStateTreeVisitor::Continue;
 			if (!bContinue)
 			{
 				return EStateTreeVisitor::Break;
@@ -188,7 +188,7 @@ EStateTreeVisitor VisitNestedHierachyIncludingLinks_Internal(const TMap<UStateTr
 	return EStateTreeVisitor::Break;
 }
 
-void VisitNestedHierachyIncludingLinks(UStateTreeEditorData* EditorData, UStateTreeState& NestedStateLeaf, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
+void VisitNestedHierarchyIncludingLinks(UStateTreeEditorData* EditorData, UStateTreeState& NestedStateLeaf, TFunctionRef<EStateTreeVisitor(UStateTreeState& State)> InFunc)
 {
 	// We need to visit our nested state, considering links. Suppose we have:
 	// 
@@ -236,7 +236,7 @@ void VisitNestedHierachyIncludingLinks(UStateTreeEditorData* EditorData, UStateT
 	});
 
 	TSet<UStateTreeState*> VisitedStates;
-	VisitNestedHierachyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, NestedStateLeaf, InFunc);
+	VisitNestedHierarchyIncludingLinks_Internal(LinkedByStateMap, VisitedStates, NestedStateLeaf, InFunc);
 }
 
 void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
@@ -305,7 +305,7 @@ void FStateTreeTransitionDetails::CustomizeChildren(TSharedRef<class IPropertyHa
 				return EStateTreeVisitor::Break;
 			}
 		};
-		VisitNestedHierachyIncludingLinks(EditorData.Get(), *CurrentState, IsTargetState);
+		VisitNestedHierarchyIncludingLinks(EditorData.Get(), *CurrentState, IsTargetState);
 
 		Self->bCachedIsTargetStateInNestedState = bIsTargetStateInNestedState;
 		return bIsTargetStateInNestedState;

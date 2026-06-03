@@ -20,6 +20,8 @@ template <typename FuncType> class TFunctionRef;
 class SComboButton;
 class SWidget;
 
+#define UE_API STATETREEEDITORMODULE_API
+
 namespace UE::StateTreeEditor::EditorNodeUtils
 {
 /**
@@ -140,7 +142,7 @@ void InstantiateStructSubobjects(UObject& OuterObject, FStructView Struct);
  * @param EditorNode the node to check
  * @param InstanceOuter the outer to use if the instance data is a uobject, or there are instanced uobjects within the instance data
  */
-void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject& InstanceOuter);
+UE_API void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject& InstanceOuter);
 
 /**
  * Creates widget combon button with plus icon (+), which summons node picker and adds the selected node to specified array. 
@@ -208,3 +210,5 @@ IDetailCategoryBuilder& MakeArrayCategoryHeader(
  */
 void MakeArrayItems(IDetailCategoryBuilder& Category, const TSharedPtr<IPropertyHandle>& ArrayPropertyHandle);
 };
+
+#undef UE_API

@@ -31,7 +31,7 @@
 #include "Blueprint/StateTreeConsiderationBlueprintBase.h"
 #include "Styling/StyleColors.h"
 #include "ScopedTransaction.h"
-#include "StateTreeEditorNodeUtils.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
 #include "Debugger/StateTreeDebuggerUIExtensions.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreePropertyBindings.h"

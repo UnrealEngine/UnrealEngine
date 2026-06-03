@@ -24,7 +24,7 @@
 #include "IDetailChildrenBuilder.h"
 #include "IStructureDataProvider.h"
 #include "PropertyBindingExtension.h"
-#include "StateTreeEditorNodeUtils.h"
+#include "Customizations/StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeDelegate.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
