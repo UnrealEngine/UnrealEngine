@@ -67,7 +67,6 @@ if not "%ForcePrecompiledUAT%"=="" goto RunPrecompiled
 
 rem ## check if the UAT projects are present. if not, we'll just use the precompiled ones.
 if not exist Source\Programs\AutomationTool\AutomationTool\AutomationTool.csproj goto RunPrecompiled
-if not exist Source\Programs\AutomationToolLauncher\AutomationToolLauncher.csproj goto RunPrecompiled
 
 call "%SCRIPT_DIR%BuildUAT.bat" %MSBUILD_LOGLEVEL% %FORCECOMPILE_UAT%
 if errorlevel 1 goto Error_UATCompileFailed
