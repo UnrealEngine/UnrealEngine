@@ -674,6 +674,7 @@ UAnimNotify* UAnimationBlueprintLibrary::AddAnimationNotifyEvent(UAnimSequenceBa
 				if(NewEvent.Notify)
 				{
 					NewEvent.NotifyName = FName(*NewEvent.Notify->GetNotifyName());
+					NewEvent.Notify->OnAnimNotifyCreatedInEditor(NewEvent);
 				}
 			}
 			else
