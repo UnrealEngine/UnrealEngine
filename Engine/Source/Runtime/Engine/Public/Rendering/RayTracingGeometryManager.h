@@ -228,11 +228,15 @@ private:
 
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
 
-	TSet<RayTracing::FGeometryHandle> PendingStreamingRequests;
+	// set of geometries that require streaming (either because they're always resident or reference based residency is disabled)
+	TSet<RayTracing::FGeometryHandle> PendingRequiredStreamingRequests;
+
+	int32 NumPendingRBRStreamingRequests = 0;
 
 	TArray<FStreamingRequest> StreamingRequests;
 	int32 NumStreamingRequests = 0;
 	int32 NextStreamingRequestIndex = 0;
+	int64 InflightStreamingDataSize = 0;
 
 	// Total size of the BLASes currently being streamed.
 	// Used to keep track of how much TotalResidentSize will increase when the requests complete.
