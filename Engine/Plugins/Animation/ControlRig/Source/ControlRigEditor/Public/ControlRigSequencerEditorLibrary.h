@@ -18,6 +18,7 @@
 #include "MovieSceneTimeUnit.h"
 #include "RigSpacePickerBakeSettings.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
+#include "ControlRigAssetReference.h"
 
 
 #include "ControlRigSequencerEditorLibrary.generated.h"
@@ -150,8 +151,22 @@ public:
 	* @param InBinding The binding (actor or component binding) to find or create the Control Rig track
 	* @return returns Return the found or created track
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	UE_DEPRECATED(6.0, "Use FindOrCreateControlRigTrackFromReference that takes an FControlRigAssetStrongReference, so the BP-independent Control Rig path is handled correctly.")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (DeprecatedFunction, DeprecationMessage = "Use FindOrCreateControlRigTrackFromReference that takes an FControlRigAssetStrongReference."))
 	static UE_API UMovieSceneTrack* FindOrCreateControlRigTrack(UWorld* World, ULevelSequence* LevelSequence, const UClass* ControlRigClass, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig = false);
+
+	/**
+	* Find or create a Control Rig Track from a Control Rig asset reference. Handles both the class-based
+	* and runtime-asset-based branches of FControlRigAssetStrongReference. Track lookup matches by exact
+	* class for the class branch, and by URigVMHost::GeneratedBy identity for the asset branch.
+	* @param World The world used to spawn into temporarily if binding is a spawnable
+	* @param LevelSequence The LevelSequence to find or create
+	* @param InRef Strong reference identifying the Control Rig (class or runtime asset)
+	* @param InBinding The binding (actor or component binding) to find or create the Control Rig track
+	* @return returns the found or created track
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API UMovieSceneTrack* FindOrCreateControlRigTrackFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig = false);
 
 	/**
 	* Find or create a Control Rig Component
@@ -291,8 +306,26 @@ public:
 	* @param bResetControls If true will reset all controls to initial value on every frame
 	* @return returns True if successful, False otherwise
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	UE_DEPRECATED(6.0, "Use BakeToControlRigFromReference that takes an FControlRigAssetStrongReference, so the BP-independent Control Rig path is handled correctly.")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (DeprecatedFunction, DeprecationMessage = "Use BakeToControlRigFromReference that takes an FControlRigAssetStrongReference."))
 	static UE_API bool BakeToControlRig(UWorld* World, ULevelSequence* LevelSequence, UClass* ControlRigClass, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
+			const FMovieSceneBindingProxy& Binding, bool bResetControls = true);
+
+	/**
+	* Bake the current animation in the binding to a Control Rig track. Handles both the class-based
+	* and runtime-asset-based branches of FControlRigAssetStrongReference.
+	* @param World The active world
+	* @param LevelSequence The LevelSequence we are baking
+	* @param InRef Strong reference identifying the Control Rig (class or runtime asset)
+	* @param ExportOptions Export options for creating an animation sequence
+	* @param bKeyReduce If true do key reduction based upon Tolerance, if false don't
+	* @param Tolerance If reducing keys, tolerance about which keys will be removed, smaller tolerance, more keys usually.
+	* @param Binding The binding upon which to bake
+	* @param bResetControls If true will reset all controls to initial value on every frame
+	* @return returns True if successful, False otherwise
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool BakeToControlRigFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
 			const FMovieSceneBindingProxy& Binding, bool bResetControls = true);
 
 	/**

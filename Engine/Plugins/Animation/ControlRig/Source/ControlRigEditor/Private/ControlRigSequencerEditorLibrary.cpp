@@ -20,6 +20,7 @@
 #include "Rigs/FKControlRig.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "ControlRig.h"
+#include "ControlRigRuntimeAsset.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
 #include "Engine/Selection.h"
@@ -213,10 +214,12 @@ static TSharedPtr<ISequencer> GetSequencerFromAsset()
 	return Sequencer;
 }
 
-static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelSequence,const UClass* InClass, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig)
+static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig)
 {
 	FSlateApplication::Get().DismissAllMenus();
-	if (!InClass || !InClass->IsChildOf(UControlRig::StaticClass()) ||
+	FControlRigAssetStrongReference RigSource = InExistingControlRig ? InExistingControlRig->GetAssetReference() : InRef;
+	const UClass* ResolvedRigClass = RigSource.GetRigClass();
+	if (!RigSource.IsValid() || !ResolvedRigClass || !ResolvedRigClass->IsChildOf(UControlRig::StaticClass()) ||
 		!LevelSequence || !LevelSequence->GetMovieScene())
 	{
 		return nullptr;
@@ -231,8 +234,11 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelS
 	}
 	LevelSequence->Modify();
 	OwnerMovieScene->Modify();
-	
-	if (bIsAdditiveControlRig && InClass != UFKControlRig::StaticClass() && !InClass->GetDefaultObject<UControlRig>()->SupportsEvent(FRigUnit_InverseExecution::EventName))
+
+	// Additive check evaluates against the rig class — for the asset branch this is the host
+	// class (UControlRig/UModularRig), whose CDO does not reflect the asset's actual event
+	// support. 
+	if (bIsAdditiveControlRig && RigSource.GetBlueprintClass() != UFKControlRig::StaticClass() && !RigSource.GetSupportedEvents().Contains(FRigUnit_InverseExecution::EventName))
 	{
 		UE_LOGF(LogControlRigEditor, Error, "Cannot add an additive control rig which does not contain a backwards solve event.");
 		return nullptr;
@@ -243,14 +249,14 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelS
 	UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(OwnerMovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), ObjectBinding));
 	if (Track)
 	{
-		FString ObjectName = InClass->GetName(); //GetDisplayNameText().ToString();
+		FString ObjectName = InRef.GetName();
 		ObjectName.RemoveFromEnd(TEXT("_C"));
 
 		bool bSequencerOwnsControlRig = false;
 		UControlRig* ControlRig = InExistingControlRig;
 		if (ControlRig == nullptr)
 		{
-			ControlRig = NewObject<UControlRig>(Track, InClass, FName(*ObjectName), RF_Transactional);
+			ControlRig = InRef.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
 			bSequencerOwnsControlRig = true;
 		}
 
@@ -267,8 +273,10 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelS
 			ControlRig->SetIsAdditive(bIsAdditiveControlRig);
 		}
 		ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
-		// Do not re-initialize existing control rig
-		if (!InExistingControlRig)
+		// Do not re-initialize an existing rig, and skip Initialize for the BPI branch
+		// because CreateInstance -> InstantiateObject already ran InitializeInstance. Only
+		// the class branch's NewObject path needs the explicit Initialize() here.
+		if (!InExistingControlRig && InRef.GetBlueprintClass())
 		{
 			ControlRig->Initialize();
 		}
@@ -322,6 +330,22 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelS
 
 UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack(UWorld* World, ULevelSequence* LevelSequence, const UClass* ControlRigClass, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig)
 {
+	if (!ControlRigClass)
+	{
+		return nullptr;
+	}
+
+	FControlRigAssetStrongReference Ref(const_cast<UClass*>(ControlRigClass));
+	return FindOrCreateControlRigTrackFromReference(World, LevelSequence, Ref, InBinding, bIsLayeredControlRig);
+}
+
+UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrackFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig)
+{
+	if (!InRef.IsValid())
+	{
+		return nullptr;
+	}
+
 	UMovieScene* MovieScene = InBinding.Sequence ? InBinding.Sequence->GetMovieScene() : nullptr;
 	UMovieSceneTrack* BaseTrack = nullptr;
 	if (LevelSequence && MovieScene && InBinding.BindingID.IsValid())
@@ -332,13 +356,13 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack
 			for (UMovieSceneTrack* AnyOleTrack : Tracks)
 			{
 				UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(AnyOleTrack);
-				if (Track && Track->GetControlRig() && Track->GetControlRig()->GetClass() == ControlRigClass)
+				if (Track && Track->GetControlRig() && InRef.IsSourceOf(Track->GetControlRig()))
 				{
 					return Track;
 				}
 			}
 
-			UMovieSceneControlRigParameterTrack* Track = AddControlRig(LevelSequence, ControlRigClass,  InBinding.BindingID, nullptr, bIsLayeredControlRig);
+			UMovieSceneControlRigParameterTrack* Track = AddControlRig(LevelSequence, InRef, InBinding.BindingID, nullptr, bIsLayeredControlRig);
 
 			if (Track)
 			{
@@ -392,7 +416,7 @@ TArray<UMovieSceneTrack*> UControlRigSequencerEditorLibrary::FindOrCreateControl
 
 					if (GoodTrack == nullptr)
 					{
-						GoodTrack = AddControlRig(LevelSequence, CR->GetClass(), InBinding.BindingID, CR, false);
+						GoodTrack = AddControlRig(LevelSequence, CR->GetAssetReference(), InBinding.BindingID, CR, false);
 					}
 					Tracks.Add(GoodTrack);
 				}
@@ -1361,7 +1385,18 @@ bool UControlRigSequencerEditorLibrary::IsolateLinkedAnimTracksForAllBindings(bo
 bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSequence* LevelSequence, UClass* InClass, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
 	const FMovieSceneBindingProxy& Binding, bool bResetControls)
 {
-	if (World == nullptr || LevelSequence == nullptr || InClass == nullptr || ExportOptions == nullptr || LevelSequence->GetMovieScene() == nullptr)
+	if (!InClass)
+	{
+		UE_LOGF(LogControlRig, Error, "BakeToControlRig: Need valid ControlRigClass");
+		return false;
+	}
+	return BakeToControlRigFromReference(World, LevelSequence, FControlRigAssetStrongReference(InClass), ExportOptions, bReduceKeys, Tolerance, Binding, bResetControls);
+}
+
+bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
+	const FMovieSceneBindingProxy& Binding, bool bResetControls)
+{
+	if (World == nullptr || LevelSequence == nullptr || !InRef.IsValid() || ExportOptions == nullptr || LevelSequence->GetMovieScene() == nullptr)
 	{
 		UE_LOGF(LogControlRig, Error, "BakeToControlRig: Need valid parameters");
 		return false;
@@ -1452,12 +1487,12 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 				if (Track)
 				{
 					Track->Modify();
-					FString ObjectName = InClass->GetName();
+					FString ObjectName = InRef.GetName();
 					ObjectName.RemoveFromEnd(TEXT("_C"));
-					UControlRig* ControlRig = NewObject<UControlRig>(Track, InClass, FName(*ObjectName), RF_Transactional);
+					UControlRig* ControlRig = InRef.CreateInstance(Track, FName(*ObjectName), RF_Transactional);
 					FName OldEventString = FName(FString(TEXT("Inverse")));
 
-					if (InClass != UFKControlRig::StaticClass() && !(ControlRig->SupportsEvent(FRigUnit_InverseExecution::EventName) || ControlRig->SupportsEvent(OldEventString)))
+					if (InRef.GetBlueprintClass() != UFKControlRig::StaticClass() && !(ControlRig->SupportsEvent(FRigUnit_InverseExecution::EventName) || ControlRig->SupportsEvent(OldEventString)))
 					{
 						TempAnimSequence->MarkAsGarbage();
 						MovieScene->RemoveTrack(*Track);
@@ -1493,7 +1528,11 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 					ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 					ControlRig->GetObjectBinding()->BindToObject(SkeletalMeshComp);
 					ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ControlRig->GetObjectBinding()->GetBoundObject());
-					ControlRig->Initialize();
+					// Skip Initialize() for the BPI branch — CreateInstance -> InstantiateObject already ran InitializeInstance.
+					if (InRef.GetBlueprintClass())
+					{
+						ControlRig->Initialize();
+					}
 					ControlRig->RequestInit();
 					ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComp, true);
 					ControlRig->Evaluate_AnyThread();

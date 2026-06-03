@@ -352,8 +352,6 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateControlRigFromSkeletalMe
 
 USkeletalMesh* FControlRigAssetActions::GetSkeletalMeshFromControlRigAsset(const FAssetData& InAsset)
 {
-	// The asset could be a UControlRigBlueprint, or a UControlRigBlueprintGeneratedClass (in the case of a UEFN rig)
-	
 	if (InAsset.GetClass() != UControlRigRuntimeAsset::StaticClass())
 	{
 		return nullptr;

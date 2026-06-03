@@ -99,6 +99,7 @@ public:
 	CONTROLRIG_API virtual void PostLoad() override;
 	virtual UScriptStruct* GetPublicContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
 	
+	UFUNCTION(BlueprintCallable, Category = ControlRig)
 	CONTROLRIG_API FControlRigAssetStrongReference GetAssetReference() const;
 
 	// Returns the settings of the module this instance belongs to

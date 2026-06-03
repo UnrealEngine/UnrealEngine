@@ -2,6 +2,7 @@
 
 #pragma once
 #include "RigVMCore/RigVMExecuteContext.h"
+#include "Serialization/StructuredArchive.h"
 
 #include "ControlRigAssetReference.generated.h"
 
@@ -50,7 +51,9 @@ public:
 	UE_API bool operator==(const FControlRigAssetStrongReference& InOtherValue) const;
 
 	UE_API UControlRig* CreateInstance(UObject* InOuter, FName InName = NAME_None, EObjectFlags InFlags = RF_NoFlags) const;
-	
+
+	UE_API bool SerializeFromMismatchedTag(struct FPropertyTag const& Tag, FStructuredArchive::FSlot Slot);
+
 	UE_API bool IsValid() const;
 	UE_API FString GetName() const;
 	UE_API FString GetPathName() const;
@@ -77,6 +80,15 @@ public:
 	UE_API FRigVMVariant GetVariant() const;
 	
 	friend uint32 GetTypeHash(const FControlRigAssetStrongReference& InSource);
+};
+
+template<>
+struct TStructOpsTypeTraits<FControlRigAssetStrongReference> : public TStructOpsTypeTraitsBase2<FControlRigAssetStrongReference>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
 };
 
 
@@ -115,10 +127,20 @@ public:
 	UE_API FRigVMVariant GetVariant() const;
 	
 	UE_API FControlRigAssetStrongReference LoadStrongReference(bool bForceLoad = false) const;
-	
+
+	UE_API bool SerializeFromMismatchedTag(struct FPropertyTag const& Tag, FStructuredArchive::FSlot Slot);
+
 	friend uint32 GetTypeHash(const FControlRigAssetSoftReference& InSource);
 };
 
+template<>
+struct TStructOpsTypeTraits<FControlRigAssetSoftReference> : public TStructOpsTypeTraitsBase2<FControlRigAssetSoftReference>
+{
+	enum
+	{
+		WithStructuredSerializeFromMismatchedTag = true,
+	};
+};
 
 
 #undef UE_API

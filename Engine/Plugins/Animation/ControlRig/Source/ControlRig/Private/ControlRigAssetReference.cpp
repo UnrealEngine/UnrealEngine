@@ -6,6 +6,8 @@
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "ControlRigRuntimeAsset.h"
 #include "ModularRig.h"
+#include "UObject/PropertyTag.h"
+#include "UObject/SoftObjectPtr.h"
 
 
 FControlRigAssetStrongReference::FControlRigAssetStrongReference(UObject* InAsset)
@@ -377,6 +379,31 @@ UControlRig* FControlRigAssetStrongReference::CreateInstance(UObject* InOuter, c
 	return nullptr;
 }
 
+bool FControlRigAssetStrongReference::SerializeFromMismatchedTag(FPropertyTag const& Tag, FStructuredArchive::FSlot Slot)
+{
+	// Both legacy FClassProperty and FObjectProperty serialize with Tag.Type == NAME_ObjectProperty
+	// (FClassProperty shares FObjectProperty's tag and does not override GetID()), so the stored
+	// object's runtime type is what disambiguates them:
+	//   UClass -> BlueprintRigClass; UControlRigRuntimeAsset -> ControlRigAsset.
+	if (Tag.Type == NAME_ObjectProperty)
+	{
+		TObjectPtr<UObject> LegacyObject;
+		Slot << LegacyObject;
+		if (UClass* AsClass = Cast<UClass>(LegacyObject.Get()))
+		{
+			BlueprintRigClass = AsClass;
+			ControlRigAsset = nullptr;
+		}
+		else
+		{
+			ControlRigAsset = Cast<UControlRigRuntimeAsset>(LegacyObject.Get());
+			BlueprintRigClass = nullptr;
+		}
+		return true;
+	}
+	return false;
+}
+
 uint32 GetTypeHash(const FControlRigAssetStrongReference& InSource)
 {
 	return HashCombine(GetTypeHash(InSource.BlueprintRigClass), GetTypeHash(InSource.ControlRigAsset));
@@ -517,6 +544,30 @@ UObject* FControlRigAssetSoftReference::LoadSynchronous(bool bForceLoad) const
 		Result = Get();
 	}
 	return Result;
+}
+
+bool FControlRigAssetSoftReference::SerializeFromMismatchedTag(FPropertyTag const& Tag, FStructuredArchive::FSlot Slot)
+{
+	// Both legacy FSoftClassProperty and FSoftObjectProperty serialize with Tag.Type == NAME_SoftObjectProperty
+	// (FSoftClassProperty shares FSoftObjectProperty's tag and does not override GetID()), so the stored path is
+	// what disambiguates them: a generated-class path ends with _C -> BlueprintRigClass; otherwise -> ControlRigAsset.
+	if (Tag.Type == NAME_SoftObjectProperty)
+	{
+		FSoftObjectPtr LegacyPtr;
+		Slot << LegacyPtr;
+		
+		if (LegacyPtr.GetAssetName().EndsWith(TEXT("_C")))
+		{
+			BlueprintRigClass = TSoftClassPtr<UControlRig>(LegacyPtr.ToSoftObjectPath());
+			ControlRigAsset.Reset();
+			return true;
+		}
+		
+		ControlRigAsset = TSoftObjectPtr<UControlRigRuntimeAsset>(LegacyPtr.ToSoftObjectPath());
+		BlueprintRigClass.Reset();
+		return true;
+	}
+	return false;
 }
 
 uint32 GetTypeHash(const FControlRigAssetSoftReference& InSource)
