@@ -2335,8 +2335,9 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 			// * 1 thread == 1 segments
 			// * Wave work is unbalanced and write are scattered
 			// * Large segment won't be displayed correctly due to max number DDA steps
-			if (CurveIt < Cluster.NumCurves && (PointIt % NumPointPerCurve) < NumPointPerCurve-1)
-			{				
+			const uint LocalPointIt = (PointIt % NumPointPerCurve);
+			if (CurveIt < Cluster.NumCurves && LocalPointIt < NumPointPerCurve-1)
+			{
 				{
 					// Rasterize subdivided segments
 					{
@@ -2344,7 +2345,7 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 						#if VIRTUAL_TEXTURE_TARGET
 						vTranslation = Raster.vTranslation.xy;
 						#endif
-						const uint SourceVertIndex = min(CurveIt*NumPointPerCurve + PointIt, NANITE_MAX_CLUSTER_TRIANGLES /*127u*/);
+						const uint SourceVertIndex = min(CurveIt*NumPointPerCurve + LocalPointIt, NANITE_MAX_CLUSTER_TRIANGLES /*127u*/);
 						const uint SourcePixelValue = PackVisPixelX(ClusterRef.VisibleIndex, SourceVertIndex);
 						#if NANITE_MATERIAL_INCLUDES
 							#if !USE_SEGMENT_TRIANGLE
