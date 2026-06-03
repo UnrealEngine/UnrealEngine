@@ -254,6 +254,12 @@ namespace Gauntlet
 			string RoleName = RoleType.ToString().ToLower();
 			RequiredFlavor = Globals.Params.ParseValue(RoleName + "flavor", "");
 
+			// Strip leading dash from flavor if present, since GetExecutableName adds it automatically
+			if (!string.IsNullOrEmpty(RequiredFlavor) && RequiredFlavor.StartsWith("-"))
+			{
+				RequiredFlavor = RequiredFlavor.Substring(1);
+			}
+
 			InstallOnly = false;
 			DeferredLaunch = false;
 			Options = InOptions;
