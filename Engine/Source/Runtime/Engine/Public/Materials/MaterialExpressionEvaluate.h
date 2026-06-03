@@ -36,7 +36,17 @@ enum class EMaterialExpressionEvaluateType
 	Double3,
 	Double4,
 
-	MaterialAttributes
+	MaterialAttributes,
+
+	Texture,           // Generic texture: accepts any texture type.
+	Texture2D,
+	TextureCube,
+	Texture2DArray,
+	TextureCubeArray,
+	Texture3D,
+	TextureExternal,
+	VirtualTexture,
+	MeshPaintVirtualTexture
 };
 
 USTRUCT()

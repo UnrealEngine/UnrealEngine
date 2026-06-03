@@ -6,6 +6,7 @@
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionTextureObjectFromCollection.h"
+#include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 
 class UTextureCollection;
@@ -27,44 +28,131 @@ UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);
 // Emits a compile error via Em.Errorf if the input is unconnected (or only connected through a dangling reroute chain).
 void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
 
-// --- Named emitters wrapping individual extern declarations from BaseMaterialExpressions.ini. ---
-
+// Emits the viewport UV (float2), normalized to [0,1] across the current view rect.
 UE_API MIR::FValueRef EmitViewportUV(MIR::FEmitter& Em);
+
+// Emits the unit vector from the surface toward the camera (float3, world space).
 UE_API MIR::FValueRef EmitCameraVector(MIR::FEmitter& Em);
+
+// Emits the camera vector reflected about the pixel normal (float3, world space).
 UE_API MIR::FValueRef EmitReflectionVector(MIR::FEmitter& Em);
+
+// Emits the depth of the current pixel from the camera (float).
 UE_API MIR::FValueRef EmitPixelDepth(MIR::FEmitter& Em);
 
+// Emits the minimum corner of the object's local-space bounding box (float3).
 UE_API MIR::FValueRef EmitObjectLocalBoundsMin(MIR::FEmitter& Em);
+
+// Emits the maximum corner of the object's local-space bounding box (float3).
 UE_API MIR::FValueRef EmitObjectLocalBoundsMax(MIR::FEmitter& Em);
 
+// Emits half the size (extent) of the pre-skinned local-space bounding box (float3).
 UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsHalf(MIR::FEmitter& Em);
+
+// Emits the full size of the pre-skinned local-space bounding box (float3).
 UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsFull(MIR::FEmitter& Em);
+
+// Emits the minimum corner of the pre-skinned local-space bounding box (float3).
 UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsMin(MIR::FEmitter& Em);
+
+// Emits the maximum corner of the pre-skinned local-space bounding box (float3).
 UE_API MIR::FValueRef EmitPreSkinnedLocalBoundsMax(MIR::FEmitter& Em);
 
-// ParticleSubUVCoords0 supports an optional dependency operand to sequence it after another value.
+// Emits the first sub-UV frame texture coordinates for sprite particles (float2).
 UE_API MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em);
+
+// As EmitParticleSubUVCoords0, with a dependency operand to sequence it after another value.
 UE_API MIR::FValueRef EmitParticleSubUVCoords0(MIR::FEmitter& Em, MIR::FValueRef Dependency);
+
+// Emits the second (blend-target) sub-UV frame texture coordinates for sprite particles (float2).
 UE_API MIR::FValueRef EmitParticleSubUVCoords1(MIR::FEmitter& Em);
+
+// Emits the blend factor between the two sub-UV frames for sprite particles (float).
 UE_API MIR::FValueRef EmitParticleSubUVLerp(MIR::FEmitter& Em);
 
+// Emits the tangent-to-world rotation matrix for the current pixel (float3x3).
 UE_API MIR::FValueRef EmitTangentToWorld(MIR::FEmitter& Em);
+
+// Emits the pre-view translation that converts absolute to camera-relative (translated) world space (float3).
 UE_API MIR::FValueRef EmitGetPreViewTranslation(MIR::FEmitter& Em);
+
+// Emits the object local-to-world transform as a double-float (LWC) matrix.
 UE_API MIR::FValueRef EmitGetLocalToWorldDF(MIR::FEmitter& Em);
+
+// Emits the world-to-object-local transform as a double-float (LWC) matrix.
 UE_API MIR::FValueRef EmitGetWorldToLocalDF(MIR::FEmitter& Em);
+
+// Emits the world-to-object-local transform (float4x4).
 UE_API MIR::FValueRef EmitGetWorldToLocal(MIR::FEmitter& Em);
+
+// Emits the translated-world to camera-view transform (float4x4).
 UE_API MIR::FValueRef EmitTranslatedWorldToCameraView(MIR::FEmitter& Em);
+
+// Emits the translated-world to view transform (float4x4).
 UE_API MIR::FValueRef EmitTranslatedWorldToView(MIR::FEmitter& Em);
+
+// Emits the camera-view to translated-world transform (float4x4).
 UE_API MIR::FValueRef EmitCameraViewToTranslatedWorld(MIR::FEmitter& Em);
+
+// Emits the view to translated-world transform (float4x4).
 UE_API MIR::FValueRef EmitViewToTranslatedWorld(MIR::FEmitter& Em);
+
+// Emits the world-to-particle-local space transform (float4x4).
 UE_API MIR::FValueRef EmitWorldToParticle(MIR::FEmitter& Em);
+
+// Emits the world-to-particle-local space transform via its function accessor (float4x4).
 UE_API MIR::FValueRef EmitGetWorldToParticle(MIR::FEmitter& Em);
+
+// Emits the particle-local-to-world space transform (float4x4).
 UE_API MIR::FValueRef EmitParticleToWorld(MIR::FEmitter& Em);
+
+// Emits the particle-local-to-world space transform via its function accessor (float4x4).
 UE_API MIR::FValueRef EmitGetParticleToWorld(MIR::FEmitter& Em);
+
+// Emits the world-to-instance-local transform (float4x4).
 UE_API MIR::FValueRef EmitGetWorldToInstance(MIR::FEmitter& Em);
+
+// Emits the world-to-instance-local transform as a double-float (LWC) matrix.
 UE_API MIR::FValueRef EmitGetWorldToInstanceDF(MIR::FEmitter& Em);
+
+// Emits the instance-local-to-world transform as a double-float (LWC) matrix.
 UE_API MIR::FValueRef EmitGetInstanceToWorldDF(MIR::FEmitter& Em);
+
+// Emits the instance-local-to-world transform (float4x4).
 UE_API MIR::FValueRef EmitGetInstanceToWorld(MIR::FEmitter& Em);
+
+// Emits elapsed game time in seconds (float); affected by game pause.
+UE_API MIR::FValueRef EmitGameTime(MIR::FEmitter& Em);
+
+// Emits elapsed real time in seconds (float); unaffected by game pause.
+UE_API MIR::FValueRef EmitRealTime(MIR::FEmitter& Em);
+
+// Emits +1 for front-facing (non-mirrored) fragments and -1 for mirrored ones (float).
+UE_API MIR::FValueRef EmitUnMirrored(MIR::FEmitter& Em);
+
+// Emits the current frame index modulo 8 (int), for temporal/dither effects.
+UE_API MIR::FValueRef EmitStateFrameIndexMod8(MIR::FEmitter& Em);
+
+// Emits whether the material is currently being rendered into a global illumination pass (bool).
+UE_API MIR::FValueRef EmitGIReplaceState(MIR::FEmitter& Em);
+
+// Emits the illuminance (color) of the scene's main directional light (float3).
+UE_API MIR::FValueRef EmitMainDirectionalLightIlluminance(MIR::FEmitter& Em);
+
+// Emits the world-space direction toward the scene's main directional light (float3).
+UE_API MIR::FValueRef EmitMainDirectionalLightDirection(MIR::FEmitter& Em);
+
+// Emits the screen-space ddx of the decal's texture coordinates (float2).
+UE_API MIR::FValueRef EmitDecalDDX(MIR::FEmitter& Em);
+
+// Emits the screen-space ddy of the decal's texture coordinates (float2).
+UE_API MIR::FValueRef EmitDecalDDY(MIR::FEmitter& Em);
+
+// Emits the black-body radiation color for the given temperature in Kelvin (float3).
+UE_API MIR::FValueRef EmitBlackBody(MIR::FEmitter& Em, MIR::FValueRef Temperature);
+
+// Emits the Fresnel term (float); a null Normal defaults to the world-space pixel normal.
+UE_API MIR::FValueRef EmitFresnel(MIR::FEmitter& Em, MIR::FValueRef Normal, MIR::FValueRef Exponent, MIR::FValueRef BaseReflectFraction);
 
 // Emits and returns the Texture Coordinates value with given index (i.e. TexCoord0, TexCoord1, etc).
 // Note: returned type is a float2
@@ -97,6 +185,9 @@ UE_API MIR::FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjec
 
 // Emits and returns the world space pixel normal value (float3).
 UE_API MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em);
+
+// Emits an exposed view property (camera position, view size, field of view, …); bInvProperty returns its inverse.
+UE_API MIR::FValueRef EmitViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty Property, bool bInvProperty = false);
 
 // Emits and returns the vertex normal value (float3).
 UE_API MIR::FValueRef EmitVertexNormal(MIR::FEmitter& Em);

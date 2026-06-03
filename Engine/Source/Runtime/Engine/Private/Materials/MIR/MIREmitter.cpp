@@ -898,6 +898,26 @@ bool FEmitter::ToConstantBool(FValueRef Value)
 	return Constant->Boolean;
  }
 
+TInteger FEmitter::ToConstantInt(FValueRef Value)
+{
+	if (!Value.IsValid())
+	{
+		return 0;
+	}
+	const FConstant* Constant = Value->As<FConstant>();
+	if (!Constant)
+	{
+		Errorf(Value, TEXT("Expected a constant integer value, got a non-constant value instead."));
+		return 0;
+	}
+	if (Constant->Type != FType::MakeIntScalar())
+	{
+		Errorf(Value, TEXT("Expected a constant integer value, got a '%s' instead."), *Constant->Type.GetSpelling());
+		return 0;
+	}
+	return Constant->Integer;
+}
+
 /*-------------------------------- Output management -------------------------------*/
 
 FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)

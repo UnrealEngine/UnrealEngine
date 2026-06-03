@@ -2671,7 +2671,7 @@ void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)
 	{
 		// Parameters.UnMirrored is +1 for non-mirrored fragments, -1 for mirrored ones,
 		// It is written per-pixel by every vertex factory from TangentToWorld2.w.
-		FValueRef UnMirroredParam = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("Parameters.UnMirrored") });
+		FValueRef UnMirroredParam = MaterialToMIR::EmitUnMirrored(Em);
 		FValueRef Scale = Em.Multiply(UnMirroredParam, Em.ConstantFloat(0.5f));
 		FValueRef Bias = Em.ConstantFloat(0.5f);
 
@@ -3583,7 +3583,7 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 	// When pausing the game is ignored for this time expression, use real-time instead of game-time.
 	if (!bOverride_Period)
 	{
-		FValueRef TimeValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("View.<PREVFRAME>RealTime") : TEXT("View.<PREVFRAME>GameTime") });
+		FValueRef TimeValue = bIgnorePause ? MaterialToMIR::EmitRealTime(Em) : MaterialToMIR::EmitGameTime(Em);
 
 		// Mark the raw View time extern as Unbounded so the precision analyzer keeps any downstream subexpression that
 		// depends on this value at full precision.  Half loses the precision necessary to represent frame time deltas after just a
@@ -3602,7 +3602,7 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 		// Originally a forced full float precision fmod was emitted as HLSL here, with the output implicitly demoted to
 		// MaterialFloat (half when half precision is enabled).  The "Unbounded" flag now makes this sort of demotion
 		// happen everywhere in the graph automatically, so we can use a standard Fmod.
-		FValueRef TimeValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, bIgnorePause ? TEXT("View.<PREVFRAME>RealTime") : TEXT("View.<PREVFRAME>GameTime") });
+		FValueRef TimeValue = bIgnorePause ? MaterialToMIR::EmitRealTime(Em) : MaterialToMIR::EmitGameTime(Em);
 		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 		FValueRef PeriodValue = Em.ConstantFloat(Period);
 		Em.Output(0, Em.Fmod(TimeValue, PeriodValue));
@@ -4304,81 +4304,30 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Em)
 	}
 }
 
-static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty InProperty, bool bInvProperty = false)
-{
-	check(InProperty < MEVP_MAX);
-
-	struct FViewPropertyExtern
-	{
-		const FMaterialExposedViewPropertyMeta* PropertyMeta;
-		bool bInvProperty;
-
-		MIR::FExternInfo GetInfo() const
-		{
-			return {
-				.Name = TEXT("ViewProperty"),
-				.Type = MIR::FType::FromMaterialValueType(PropertyMeta->Type),
-				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
-			};
-		}
-
-		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
-		{
-			Printer << (bInvProperty ? PropertyMeta->InvPropertyCode : PropertyMeta->PropertyCode);
-		}
-
-		void CopyTo(FViewPropertyExtern& Other) const
-		{
-			Other.PropertyMeta = PropertyMeta;
-			Other.bInvProperty = bInvProperty;
-		}
-	};
-
-	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(InProperty);
-	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
-
-	FValueRef Result = Em.Extern<FViewPropertyExtern>({ &PropertyMeta, bInvProperty && bHasCustomInverseCode });
-
-	// CastToNonLWCIfDisabled
-	TOptional<MIR::FPrimitive> PrimitiveType = MIR::FType::FromMaterialValueType(PropertyMeta.Type).AsPrimitive();
-	if (PrimitiveType && PrimitiveType->IsDouble() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
-	{
-		Result = Em.CastToFloatKind(Result);
-	}
-
-	// Fall back to compute the property's inverse from PropertyCode, if no custom inverse
-	if (bInvProperty && !bHasCustomInverseCode)
-	{
-		Result = Em.Divide(Em.ConstantFloat(1.0f), Result);
-	}
-
-	return Result;
-}
-
 void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Em)
 {
 	for (int32 OutputIndex = 0; OutputIndex < 2; ++OutputIndex)
 	{
 		const bool bInvProperty = OutputIndex == 1;
-		Em.Output(OutputIndex, BuildViewProperty(Em, Property, bInvProperty));
+		Em.Output(OutputIndex, MaterialToMIR::EmitViewProperty(Em, Property, bInvProperty));
 	}
 }
 
 void UMaterialExpressionViewSize::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, BuildViewProperty(Em, MEVP_ViewSize));
+	Em.Output(0, MaterialToMIR::EmitViewProperty(Em, MEVP_ViewSize));
 }
 
 void UMaterialExpressionSceneTexelSize::Build(MIR::FEmitter& Em)
 {
 	// To make sure any material that were correctly handling BufferUV != ViewportUV, we just lie to material
 	// to make it believe ViewSize == BufferSize, so they are still compatible with SceneTextureLookup().
-	Em.Output(0, BuildViewProperty(Em, MEVP_ViewSize, true));
+	Em.Output(0, MaterialToMIR::EmitViewProperty(Em, MEVP_ViewSize, true));
 }
 
 void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, BuildViewProperty(Em, MEVP_WorldSpaceCameraPosition));
+	Em.Output(0, MaterialToMIR::EmitViewProperty(Em, MEVP_WorldSpaceCameraPosition));
 }
 
 void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Em)
@@ -5192,8 +5141,7 @@ void UMaterialExpressionAtmosphericFogColor::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionBlackBody::Build(MIR::FEmitter& Em)
 {
-	FValueRef TempValue = Em.CastToFloat(Em.InputDefaultFloat(&Temp, 0.f), 1);
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionBlackBody($0)") }, TempValue));
+	Em.Output(0, MaterialToMIR::EmitBlackBody(Em, Em.InputDefaultFloat(&Temp, 0.f)));
 }
 
 void UMaterialExpressionDepthFade::Build(MIR::FEmitter& Em)
@@ -5362,31 +5310,11 @@ void UMaterialExpressionDistanceToNearestSurface::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionFresnel::Build(MIR::FEmitter& Em)
 {
-	// pow(1 - max(0,Normal dot Camera),Exponent) * (1 - BaseReflectFraction) + BaseReflectFraction
-	//
-	FValueRef NormalArg = Em.TryInput(&Normal);
-	if (NormalArg)
-	{
-		NormalArg = Em.Cast(NormalArg, MIR::FType::MakeFloatVector(3));
-	}
-	else
-	{
-		NormalArg = MaterialToMIR::EmitPixelNormalWS(Em);
-	}
-
-	FValueRef DotArg = Em.Dot(NormalArg, MaterialToMIR::EmitCameraVector(Em));
-	FValueRef MaxArg = Em.Max(Em.ConstantFloat(0.f), DotArg);
-	FValueRef MinusArg = Em.Subtract(Em.ConstantFloat(1.f), MaxArg);
-	FValueRef ExponentArg = Em.InputDefaultFloat(&ExponentIn, Exponent);
-	
-	// Compiler->Power got changed to call PositiveClampedPow instead of ClampedPow
-	// Manually implement ClampedPow to maintain backwards compatibility in the case where the input normal is not normalized (length > 1)
-	FValueRef AbsBaseArg = Em.Max(Em.Abs(MinusArg), Em.ConstantFloat(UE_KINDA_SMALL_NUMBER));
-	FValueRef PowArg = Em.Pow(AbsBaseArg, ExponentArg);
-	FValueRef BaseReflectFractionArg = Em.InputDefaultFloat(&BaseReflectFractionIn, BaseReflectFraction);
-	FValueRef ScaleArg = Em.Multiply(PowArg, Em.Subtract(Em.ConstantFloat(1.f), BaseReflectFractionArg));
-	
-	Em.Output(0, Em.Add(ScaleArg, BaseReflectFractionArg));
+	Em.Output(0, MaterialToMIR::EmitFresnel(
+		Em,
+		Em.TryInput(&Normal),                                             // null when unconnected -> pixel normal
+		Em.InputDefaultFloat(&ExponentIn, Exponent),
+		Em.InputDefaultFloat(&BaseReflectFractionIn, BaseReflectFraction)));
 }
 
 void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
@@ -5513,7 +5441,7 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 	FValueRef TimeValue = Em.TryInput(&Time);
 	if (!TimeValue)
 	{
-		TimeValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+		TimeValue = MaterialToMIR::EmitGameTime(Em);
 		
 		// See comments in UMaterialExpressionTime::Build.
 		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
@@ -5998,7 +5926,7 @@ void UMaterialExpressionPanner::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		TimeArg = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+		TimeArg = MaterialToMIR::EmitGameTime(Em);
 
 		// See comments in UMaterialExpressionTime::Build.
 		TimeArg->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
@@ -6234,8 +6162,8 @@ void UMaterialExpressionFirstPersonOutput::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionMainDirectionalLight::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionMainDirectionalLightIlluminance()") }));
-	Em.Output(1, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionMainDirectionalLightDirection()") }));
+	Em.Output(0, MaterialToMIR::EmitMainDirectionalLightIlluminance(Em));
+	Em.Output(1, MaterialToMIR::EmitMainDirectionalLightDirection(Em));
 }
 
 void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)
@@ -6339,8 +6267,8 @@ void UMaterialExpressionDecalDerivative::Build(MIR::FEmitter& Em)
 {
 	Em.CheckMaterialDomainIsAnyOf({ MD_DeferredDecal });
 
-	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("ComputeDecalDDX(Parameters)") }));
-	Em.Output(1, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("ComputeDecalDDY(Parameters)") }));
+	Em.Output(0, MaterialToMIR::EmitDecalDDX(Em));
+	Em.Output(1, MaterialToMIR::EmitDecalDDY(Em));
 }
 
 void UMaterialExpressionDecalMipmapLevel::Build(MIR::FEmitter& Em)
@@ -6397,7 +6325,7 @@ void UMaterialExpressionGIReplace::Build(MIR::FEmitter& Em)
 
 	// Note: StaticIndirect is unused.
 	FValueRef LocalDynamicIndirectValue = Em.InputDefault(&DynamicIndirect, DefaultValue);
-	FValueRef GIReplaceStateValue = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Bool1, TEXT("GetGIReplaceState()") });
+	FValueRef GIReplaceStateValue = MaterialToMIR::EmitGIReplaceState(Em);
 
 	Em.Output(0, Em.Branch(GIReplaceStateValue, LocalDynamicIndirectValue, DefaultValue));
 }
@@ -6812,7 +6740,7 @@ void UMaterialExpressionTemporalSobol::Build(MIR::FEmitter& Em)
 
     FValueRef IndexValue = Em.CastToInt(Em.InputDefaultInt(&Index, ConstIndex), 1);
     FValueRef SeedValue  = Em.CastToFloat(Em.InputDefaultFloat2(&Seed, { (float)ConstSeed.X, (float)ConstSeed.Y }), 2);
-	FValueRef FrameMod8  = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Int1, TEXT("int(View.StateFrameIndexMod8)") });
+	FValueRef FrameMod8  = MaterialToMIR::EmitStateFrameIndexMod8(Em);
 
     // View.StateFrameIndexMod8 + 8 * Index
     FValueRef FrameIndex  = Em.Add(FrameMod8, Em.Multiply(IndexValue, Em.ConstantInt(8)));

@@ -8,6 +8,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "EdGraph/EdGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialEditor/MaterialNodes/SGraphNodeMaterialEvaluate.h"
@@ -19,11 +20,11 @@ using FValueRef = MIR::FValueRef;
 // Packs a 2- or 3-character operator into an int32 constant, e.g. CHARTOKEN(+=), CHARTOKEN(<<=).
 // Replaces multi-character character literals ('+=') which trigger -Wmultichar on Clang/GCC.
 #define CHARTOKEN(op) \
-((sizeof(#op) == 3) \
-	? ((int32((#op)[0]) << 8) | int32((#op)[1])) \
-	: ((int32((#op)[0]) << 16) | (int32((#op)[1]) << 8) | int32((#op)[2])))
+	((sizeof(#op) == 3) \
+		? ((int32((#op)[0]) << 8) | int32((#op)[1])) \
+		: ((int32((#op)[0]) << 16) | (int32((#op)[1]) << 8) | int32((#op)[2])))
 
-	static EMaterialValueType MaterialExpressionEvaluateTypeToValueType(EMaterialExpressionEvaluateType Type)
+static EMaterialValueType MaterialExpressionEvaluateTypeToValueType(EMaterialExpressionEvaluateType Type)
 {
 	switch (Type)
 	{
@@ -44,6 +45,15 @@ using FValueRef = MIR::FValueRef;
 		case EMaterialExpressionEvaluateType::Double3: return MCT_LWCVector3;
 		case EMaterialExpressionEvaluateType::Double4: return MCT_LWCVector4;
 		case EMaterialExpressionEvaluateType::MaterialAttributes: return MCT_MaterialAttributes;
+		case EMaterialExpressionEvaluateType::Texture:         return MCT_Texture;
+		case EMaterialExpressionEvaluateType::Texture2D:        return MCT_Texture2D;
+		case EMaterialExpressionEvaluateType::TextureCube:      return MCT_TextureCube;
+		case EMaterialExpressionEvaluateType::Texture2DArray:   return MCT_Texture2DArray;
+		case EMaterialExpressionEvaluateType::TextureCubeArray: return MCT_TextureCubeArray;
+		case EMaterialExpressionEvaluateType::Texture3D:        return MCT_VolumeTexture;
+		case EMaterialExpressionEvaluateType::TextureExternal: return MCT_TextureExternal;
+		case EMaterialExpressionEvaluateType::VirtualTexture:  return MCT_TextureVirtual;
+		case EMaterialExpressionEvaluateType::MeshPaintVirtualTexture: return MCT_TextureMeshPaint;
 		case EMaterialExpressionEvaluateType::Unknown:
 		default: return MCT_Unknown;
 	}
@@ -134,12 +144,21 @@ static MIR::EOperator TokenIdToBinaryOperator(int32 TokenId)
 	}
 }
 
-// Returns a static map of builtin function names to their MIR operators.
-static const TMap<FStringView, MIR::EOperator>& GetBuiltinFunctions()
+// Case-sensitive key funcs for FStringView-keyed maps (Evaluate identifiers match exactly, like C/HLSL).
+template <typename TValue>
+struct TStringViewCaseSensitiveKeyFuncs : BaseKeyFuncs<TPair<FStringView, TValue>, FStringView, false>
 {
-	static const TMap<FStringView, MIR::EOperator> Map = []()
+	static FStringView GetSetKey(const TPair<FStringView, TValue>& Element) { return Element.Key; }
+	static bool Matches(FStringView A, FStringView B) { return A.Equals(B, ESearchCase::CaseSensitive); }
+	static uint32 GetKeyHash(FStringView Key) { return FCrc::MemCrc32(Key.GetData(), Key.Len() * sizeof(TCHAR)); }
+};
+
+// Returns a static map of builtin function names to their MIR operators.
+static const TMap<FStringView, MIR::EOperator, FDefaultSetAllocator, TStringViewCaseSensitiveKeyFuncs<MIR::EOperator>>& GetBuiltinFunctions()
+{
+	static const TMap<FStringView, MIR::EOperator, FDefaultSetAllocator, TStringViewCaseSensitiveKeyFuncs<MIR::EOperator>> Map = []()
 	{
-		TMap<FStringView, MIR::EOperator> M;
+		TMap<FStringView, MIR::EOperator, FDefaultSetAllocator, TStringViewCaseSensitiveKeyFuncs<MIR::EOperator>> M;
 
 		// Unary
 		M.Add(TEXT("abs"),         MIR::UO_Abs);
@@ -201,7 +220,90 @@ static const TMap<FStringView, MIR::EOperator>& GetBuiltinFunctions()
 	}();
 	return Map;
 }
-	
+
+// A named builtin: emits MIR via a trampoline; callable with no args (no parens) or [MinArgs, MaxArgs] args.
+struct FBuiltinDesc
+{
+	// Trampoline emitting a value from the emitter and the parsed argument list.
+	using TEmitFunction = MIR::FValueRef (*)(MIR::FEmitter& Em, TConstArrayView<MIR::FValueRef> Args);
+
+	int32 MinArgs = 0;
+	int32 MaxArgs = 0;
+	TEmitFunction Emit = nullptr;
+
+	FBuiltinDesc() = default;
+
+	// Builds a descriptor from a trampoline; defaults to zero arguments.
+	FBuiltinDesc(TEmitFunction InEmit, int32 InMinArgs = 0, int32 InMaxArgs = 0)
+		: MinArgs(InMinArgs), MaxArgs(InMaxArgs), Emit(InEmit)
+	{
+	}
+};
+
+using TBuiltinMap = TMap<FStringView, FBuiltinDesc, FDefaultSetAllocator, TStringViewCaseSensitiveKeyFuncs<FBuiltinDesc>>;
+					
+// Case-sensitive registry of builtins; names already in BaseMaterialExpressions.ini are omitted (resolved via the extern path).
+static const TBuiltinMap& GetBuiltins()
+{
+	using namespace MaterialToMIR;
+	static const TBuiltinMap Map = []()
+	{
+		TBuiltinMap M;
+
+		// Wraps an expression (Em and Args in scope) into a builtin trampoline function pointer.
+		#define TRAMPOLINE(...) (+[](MIR::FEmitter& Em, TConstArrayView<MIR::FValueRef> Args) -> MIR::FValueRef { (void)Args; return (__VA_ARGS__); })
+
+		// World-space pixel normal: the one surface value with no matching .ini external.
+		M.Add(TEXT("PixelNormalWS"), TRAMPOLINE(EmitPixelNormalWS(Em)));
+
+		// Positions, with sensible default modes.
+		M.Add(TEXT("WorldPosition"),  TRAMPOLINE(EmitWorldPosition(Em, WPT_Default)));
+		M.Add(TEXT("LocalPosition"),  TRAMPOLINE(EmitLocalPosition(Em, ELocalPositionOrigin::Primitive, EPositionIncludedOffsets::IncludeOffsets)));
+		M.Add(TEXT("ActorPosition"),  TRAMPOLINE(EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Actor,  EPositionOrigin::Absolute)));
+		M.Add(TEXT("ObjectPosition"), TRAMPOLINE(EmitActorOrObjectPosition(Em, EActorOrObjectPosition::Object, EPositionOrigin::Absolute)));
+
+		// Exposed view properties (camera/view, field of view, exposure, etc.).
+		M.Add(TEXT("CameraPositionWS"),   TRAMPOLINE(EmitViewProperty(Em, MEVP_WorldSpaceCameraPosition)));
+		M.Add(TEXT("ViewPositionWS"),     TRAMPOLINE(EmitViewProperty(Em, MEVP_WorldSpaceViewPosition)));
+		M.Add(TEXT("ViewSize"),           TRAMPOLINE(EmitViewProperty(Em, MEVP_ViewSize)));
+		M.Add(TEXT("BufferSize"),         TRAMPOLINE(EmitViewProperty(Em, MEVP_BufferSize)));
+		M.Add(TEXT("ViewportOffset"),     TRAMPOLINE(EmitViewProperty(Em, MEVP_ViewportOffset)));
+		M.Add(TEXT("FieldOfView"),        TRAMPOLINE(EmitViewProperty(Em, MEVP_FieldOfView)));
+		M.Add(TEXT("TanHalfFieldOfView"), TRAMPOLINE(EmitViewProperty(Em, MEVP_TanHalfFieldOfView)));
+		M.Add(TEXT("PreExposure"),        TRAMPOLINE(EmitViewProperty(Em, MEVP_PreExposure)));
+		M.Add(TEXT("NearPlane"),          TRAMPOLINE(EmitViewProperty(Em, MEVP_NearPlane)));
+		M.Add(TEXT("ResolutionFraction"), TRAMPOLINE(EmitViewProperty(Em, MEVP_ResolutionFraction)));
+
+		// View/global values that have no external code declaration (emitted via standalone Common helpers).
+		M.Add(TEXT("GameTime"),                        TRAMPOLINE(EmitGameTime(Em)));
+		M.Add(TEXT("RealTime"),                        TRAMPOLINE(EmitRealTime(Em)));
+		M.Add(TEXT("Time"),                            TRAMPOLINE(EmitGameTime(Em))); // alias of GameTime
+		M.Add(TEXT("UnMirrored"),                      TRAMPOLINE(EmitUnMirrored(Em)));
+		M.Add(TEXT("StateFrameIndexMod8"),             TRAMPOLINE(EmitStateFrameIndexMod8(Em)));
+		M.Add(TEXT("GIReplaceState"),                  TRAMPOLINE(EmitGIReplaceState(Em)));
+		M.Add(TEXT("MainDirectionalLightIlluminance"), TRAMPOLINE(EmitMainDirectionalLightIlluminance(Em)));
+		M.Add(TEXT("MainDirectionalLightDirection"),   TRAMPOLINE(EmitMainDirectionalLightDirection(Em)));
+		M.Add(TEXT("DecalDDX"),                        TRAMPOLINE(EmitDecalDDX(Em)));
+		M.Add(TEXT("DecalDDY"),                        TRAMPOLINE(EmitDecalDDY(Em)));
+
+		// Argument-taking builtins; index args must be compile-time constant ints (Em.ToConstantInt errors otherwise).
+		M.Add(TEXT("TexCoord"),            { TRAMPOLINE(EmitTexCoord(Em, (int32)Em.ToConstantInt(Args[0]))), 1, 1 });
+		M.Add(TEXT("CustomPrimitiveData"), { TRAMPOLINE(EmitCustomPrimitiveDataFloat1(Em, (int32)Em.ToConstantInt(Args[0]))), 1, 1 });
+		M.Add(TEXT("BlackBody"),           { TRAMPOLINE(EmitBlackBody(Em, Args[0])), 1, 1 });
+
+		// Fresnel([exponent[, baseReflectFraction[, normal]]]) — defaults: exponent 5.0, baseReflectFraction 0.04, normal = pixel normal.
+		M.Add(TEXT("Fresnel"), { TRAMPOLINE(EmitFresnel(Em,
+			Args.IsValidIndex(2) ? Args[2] : MIR::FValueRef{},
+			Args.IsValidIndex(0) ? Args[0] : Em.ConstantFloat(5.0f),
+			Args.IsValidIndex(1) ? Args[1] : Em.ConstantFloat(0.04f))), 0, 3 });
+
+		#undef TRAMPOLINE
+
+		return M;
+	}();
+	return Map;
+}
+
 // Token IDs for literals and keywords.
 enum : int32
 {
@@ -217,8 +319,34 @@ enum : int32
 	TK_in                   = -9,
 	TK_out                  = -10,
 	TK_auto                 = -11,
-	TK_FMaterialAttributes  = -12
+	TK_FMaterialAttributes  = -12,
+	TK_ObjectType           = -13 // An opaque object type name (e.g. Texture2D); resolved type carried in LookaheadType.
 };
+
+// Returns a static map of opaque object type names (e.g. "Texture2D") to their MIR types.
+static const TMap<FStringView, MIR::FType, FDefaultSetAllocator, TStringViewCaseSensitiveKeyFuncs<MIR::FType>>& GetObjectTypeNames()
+{
+	static const TMap<FStringView, MIR::FType, FDefaultSetAllocator, TStringViewCaseSensitiveKeyFuncs<MIR::FType>> Map = []()
+	{
+		TMap<FStringView, MIR::FType, FDefaultSetAllocator, TStringViewCaseSensitiveKeyFuncs<MIR::FType>> M;
+		M.Add(TEXT("Texture2D"),               MIR::FType::MakeTexture2D());
+		M.Add(TEXT("TextureCube"),             MIR::FType::MakeTextureCube());
+		M.Add(TEXT("Texture2DArray"),          MIR::FType::MakeTexture2DArray());
+		M.Add(TEXT("TextureCubeArray"),        MIR::FType::MakeTextureCubeArray());
+		M.Add(TEXT("Texture3D"),               MIR::FType::MakeTexture3D());
+		M.Add(TEXT("TextureExternal"),         MIR::FType::MakeTextureExternal());
+		M.Add(TEXT("VirtualTexture"),          MIR::FType::MakeVirtualTexture());
+		M.Add(TEXT("MeshPaintVirtualTexture"), MIR::FType::MakeMeshPaintVirtualTexture());
+		return M;
+	}();
+	return Map;
+}
+
+// Whether the type is an opaque object (e.g. a texture): bound as-is (not castable) and with no default value.
+static bool IsObjectType(MIR::FType Type)
+{
+	return !Type.IsPrimitive() && !Type.AsAggregate() && !Type.IsVoid() && !Type.IsPoison();
+}
 
 // Returns a human-readable string representation of a token ID (for error reporting).
 static const TCHAR* TokenIdToString(int32 TokenId)
@@ -389,6 +517,7 @@ private:
 				case TK_int:
 				case TK_float:
 				case TK_FMaterialAttributes:
+				case TK_ObjectType:
 				{
 					// Parse the type
 					MIR::FType Type = ParseType();
@@ -418,8 +547,9 @@ private:
 					}
 					else
 					{
-						// Unsupported type for constructor expression.
-						check(false);
+						// Object types (e.g. Texture2D) have no constructor; they can only be declared and assigned.
+						Errorf(TEXT("Type '%s' cannot be constructed; it can only be used as a variable or input type."), *Type.GetSpelling());
+						return {};
 					}
 
 					EE_CHECK();
@@ -472,6 +602,11 @@ private:
 				Errorf(TEXT("Local '%.*s' shadows a builtin function."), Name.Len(), Name.GetData());
 				return {};
 			}
+			if (GetBuiltins().Contains(Name))
+			{
+				Errorf(TEXT("Local '%.*s' shadows a builtin."), Name.Len(), Name.GetData());
+				return {};
+			}
 			if (MaterialExternalCodeRegistry::Get().FindExternalCode(FName(Name)))
 			{
 				Errorf(TEXT("Local '%.*s' shadows an external declaration."), Name.Len(), Name.GetData());
@@ -495,11 +630,18 @@ private:
 				EE_CHECK();
 
 				// For typed declarations, cast the value to the declared type.
-				if (!Type.IsVoid())
+				// Object types (e.g. textures) are opaque and not castable; bind the value as-is.
+				if (!Type.IsVoid() && !IsObjectType(Type))
 				{
 					Initializer = Em.Cast(Initializer, Type);
 					EE_CHECK();
 				}
+			}
+			else if (IsObjectType(Type))
+			{
+				// Object types (e.g. textures) have no meaningful default value, so an initializer is mandatory.
+				Errorf(TEXT("Object variable '%.*s' requires an initializer."), Name.Len(), Name.GetData());
+				return {};
 			}
 			else if (!Type.IsVoid())
 			{
@@ -768,6 +910,88 @@ private:
 			return Em.Operator(*Operator, Args[0], Args[1], Args[2]);
 		}
 
+		// Parses a texture sampling method call (e.g. tex.Sample(uv)); no SamplerState arg (derived from the asset). Returns float4.
+		FValueRef ParseTextureSample(FValueRef Texture)
+		{
+			FStringView Method{ LookaheadStr };
+			Scan();
+			EE_CHECK();
+
+			Consume('(');
+			EE_CHECK();
+
+			// Parse the comma-separated argument list (up to 3: coords plus mip/derivative arguments).
+			FValueRef Args[3] = {};
+			int32 NumArgs = 0;
+			if (!Peek(')'))
+			{
+				do
+				{
+					if (NumArgs >= 3)
+					{
+						Errorf(TEXT("Too many arguments for texture method '%.*s'."), Method.Len(), Method.GetData());
+						return {};
+					}
+					Args[NumArgs++] = ParseExpression().Value;
+					EE_CHECK();
+				} while (Accept(','));
+			}
+
+			Consume(')');
+			EE_CHECK();
+
+			// Verifies that the method received exactly the expected number of arguments.
+			auto CheckArgCount = [&](int32 Expected) -> bool
+			{
+				if (NumArgs != Expected)
+				{
+					Errorf(TEXT("Texture method '%.*s' expects %d argument(s), got %d."), Method.Len(), Method.GetData(), Expected, NumArgs);
+					return false;
+				}
+				return true;
+			};
+
+			// Sampler mode/type come from the texture asset; backing-less textures (e.g. FExtern) fall back to a shared sampler.
+			MIR::FTextureSampleAttributes Attrs{};
+			if (!Texture->GetTextureObject() && Texture->IsA(MIR::VK_Extern) && Attrs.SamplerSourceMode == SSM_FromTextureAsset)
+			{
+				Attrs.SamplerSourceMode = SSM_Wrap_WorldGroupSettings;
+			}
+
+			// View material mip bias isn't exposed here; keep it off.
+			const bool bAddViewMaterialMipBias = false;
+
+			// Method names are matched case-sensitively, like HLSL.
+			if (Method.Equals(TEXT("Sample"), ESearchCase::CaseSensitive))
+			{
+				if (!CheckArgCount(1)) { return {}; }
+				return Em.TextureSample(Texture, Args[0], bAddViewMaterialMipBias, Attrs);
+			}
+			else if (Method.Equals(TEXT("SampleLevel"), ESearchCase::CaseSensitive))
+			{
+				if (!CheckArgCount(2)) { return {}; }
+				return Em.TextureSampleLevel(Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
+			}
+			else if (Method.Equals(TEXT("SampleBias"), ESearchCase::CaseSensitive))
+			{
+				if (!CheckArgCount(2)) { return {}; }
+				return Em.TextureSampleBias(Texture, Args[0], Args[1], bAddViewMaterialMipBias, Attrs);
+			}
+			else if (Method.Equals(TEXT("SampleGrad"), ESearchCase::CaseSensitive))
+			{
+				if (!CheckArgCount(3)) { return {}; }
+				return Em.TextureSampleGrad(Texture, Args[0], Args[1], Args[2], bAddViewMaterialMipBias, Attrs);
+			}
+			else if (Method.Equals(TEXT("Gather"), ESearchCase::CaseSensitive))
+			{
+				if (!CheckArgCount(1)) { return {}; }
+				return Em.TextureGather(Texture, Args[0], MIR::ETextureReadMode::GatherRed, Attrs);
+			}
+
+			Errorf(TEXT("'%.*s' is not a sampling method (expected Sample, SampleLevel, SampleBias, SampleGrad or Gather)."), Method.Len(), Method.GetData());
+			return {};
+		}
+
 		// Tries to parse an identifier as a local variable.
 		// Returns the local value if found, or null if not found.
 		FValueRef TryParseLocal(FStringView Ident)
@@ -777,6 +1001,41 @@ private:
 				return Local->Value;
 			}
 			return {};
+		}
+
+		// Tries to parse an identifier as a builtin (e.g. GameTime, BlackBody(x)); zero-arg builtins need no parens.
+		FValueRef TryParseBuiltin(FStringView Ident)
+		{
+			const FBuiltinDesc* Desc = GetBuiltins().Find(Ident);
+			if (!Desc)
+			{
+				return {};
+			}
+
+			// Parse the argument list if present. A builtin with no '(' is treated as a zero-argument call.
+			TArray<FValueRef, TInlineAllocator<4>> Args;
+			if (Accept('('))
+			{
+				EE_CHECK();
+				if (!Peek(')'))
+				{
+					do
+					{
+						Args.Add(ParseExpression().Value);
+						EE_CHECK();
+					} while (Accept(','));
+				}
+				Consume(')');
+				EE_CHECK();
+			}
+
+			if (Args.Num() < Desc->MinArgs || Args.Num() > Desc->MaxArgs)
+			{
+				Errorf(TEXT("'%.*s' expects %d..%d argument(s), got %d."), Ident.Len(), Ident.GetData(), Desc->MinArgs, Desc->MaxArgs, Args.Num());
+				return {};
+			}
+
+			return Desc->Emit(Em, Args);
 		}
 
 		// Tries to parse an identifier as an external code declaration from the MaterialExternalCodeRegistry.
@@ -869,8 +1128,12 @@ private:
 			if (DeclaredType != EMaterialExpressionEvaluateType::Unknown)
 			{
 				EMaterialValueType ValueType = MaterialExpressionEvaluateTypeToValueType(DeclaredType);
-				Value = Em.Cast(Value, MIR::FType::FromMaterialValueType(ValueType));
-				EE_CHECK();
+				// Texture pin types are opaque objects; the input already carries its concrete type, so don't cast.
+				if (!(ValueType & MCT_Texture))
+				{
+					Value = Em.Cast(Value, MIR::FType::FromMaterialValueType(ValueType));
+					EE_CHECK();
+				}
 			}
 
 			return Value;
@@ -1063,8 +1326,12 @@ private:
 					if (DeclaredType != EMaterialExpressionEvaluateType::Unknown)
 					{
 						EMaterialValueType ValueType = MaterialExpressionEvaluateTypeToValueType(DeclaredType);
-						Expr.Value = Em.Cast(Expr.Value, MIR::FType::FromMaterialValueType(ValueType));
-						EE_CHECK();
+						// Texture pin types are opaque objects; the input already carries its concrete type, so don't cast.
+						if (!(ValueType & MCT_Texture))
+						{
+							Expr.Value = Em.Cast(Expr.Value, MIR::FType::FromMaterialValueType(ValueType));
+							EE_CHECK();
+						}
 					}
 					break;
 				}
@@ -1129,6 +1396,15 @@ private:
 					else if (FValueRef BuiltinCall = TryParseBuiltinCall(Ident))
 					{
 						Expr.Value = BuiltinCall;
+						break;
+					}
+
+					EE_CHECK();
+
+					// Try a builtin (e.g. GameTime, BlackBody(x)); tried regardless of a following '(' since zero-arg builtins need none.
+					if (FValueRef BuiltinValue = TryParseBuiltin(Ident))
+					{
+						Expr.Value = BuiltinValue;
 						break;
 					}
 
@@ -1216,6 +1492,15 @@ private:
 
 					Expr.Value = Em.Subscript(Expr.Value, AttrIndex);
 					Expr.AggregateAttribIndex = AttrIndex;
+				}
+				else if (Expr.Value && (Expr.Value->Type.IsTexture() || Expr.Value->Type.IsMeshPaintVirtualTexture()))
+				{
+					// Texture sampling method call (e.g. tex.Sample(uv)); continue the loop to allow chaining like .Sample(uv).rgb.
+					Expr.Value = ParseTextureSample(Expr.Value);
+					Expr.LhsKind = ELhsKind::None;
+					Expr.AggregateAttribIndex = INDEX_NONE;
+					EE_CHECK();
+					continue;
 				}
 				else
 				{
@@ -1305,6 +1590,7 @@ private:
 				case TK_int:                Type = MIR::FType::MakeIntVector(LookaheadArity); break;
 				case TK_float:              Type = MIR::FType::MakeFloatVector(LookaheadArity); break;
 				case TK_FMaterialAttributes: Type = MIR::FType::MakeAggregate(MaterialAttributesAggregate::Get()); break;
+				case TK_ObjectType:         Type = LookaheadType; break;
 				default:
 					SyntaxError();
 					return {};
@@ -1750,6 +2036,15 @@ private:
 									PushRune();
 								} while (PeekIdentifierRune(false));
 							}
+							// If this identifier names an opaque object type (e.g. Texture2D), reclassify it.
+							if (LookaheadId == TK_Identifier)
+							{
+								if (const MIR::FType* ObjectType = GetObjectTypeNames().Find(LookaheadStr))
+								{
+									LookaheadId = TK_ObjectType;
+									LookaheadType = *ObjectType;
+								}
+							}
 							return;
 				}
 			}
@@ -1863,6 +2158,9 @@ private:
 
 		// Arity suffix for type tokens (e.g., 3 for float3).
 		int32 LookaheadArity;
+
+		// Resolved object type for a TK_ObjectType token (e.g. Texture2D).
+		MIR::FType LookaheadType;
 
 		union
 		{

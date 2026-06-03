@@ -12,6 +12,7 @@
 #include "Materials/MaterialExpressionReroute.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialExternalCodeRegistry.h"
 #include "Engine/TextureCollection.h"
 #include "SceneTypes.h"
 
@@ -667,6 +668,119 @@ MIR::FValueRef EmitPixelNormalWS(MIR::FEmitter& Em)
 {
 	static const MIR::FExternInlineDeclaration Decl{ .Type =MIR::FType::MakeFloatVector(3), .CodeHLSL = TEXT("Parameters.WorldNormal"), .GraphProperties = MIR::EGraphProperties::ReadsPixelNormal };
 	return Em.Extern<MIR::FExternFromInlineDecl>(&Decl);
+}
+
+MIR::FValueRef EmitViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty Property, bool bInvProperty)
+{
+	check(Property < MEVP_MAX);
+
+	struct FViewPropertyExtern
+	{
+		const FMaterialExposedViewPropertyMeta* PropertyMeta;
+		bool bInvProperty;
+
+		MIR::FExternInfo GetInfo() const
+		{
+			return {
+				.Name = TEXT("ViewProperty"),
+				.Type = MIR::FType::FromMaterialValueType(PropertyMeta->Type),
+				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+			};
+		}
+
+		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
+		{
+			Printer << (bInvProperty ? PropertyMeta->InvPropertyCode : PropertyMeta->PropertyCode);
+		}
+
+		void CopyTo(FViewPropertyExtern& Other) const
+		{
+			Other.PropertyMeta = PropertyMeta;
+			Other.bInvProperty = bInvProperty;
+		}
+	};
+
+	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(Property);
+	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
+
+	MIR::FValueRef Result = Em.Extern<FViewPropertyExtern>({ &PropertyMeta, bInvProperty && bHasCustomInverseCode });
+
+	// CastToNonLWCIfDisabled
+	TOptional<MIR::FPrimitive> PrimitiveType = MIR::FType::FromMaterialValueType(PropertyMeta.Type).AsPrimitive();
+	if (PrimitiveType && PrimitiveType->IsDouble() && !UE::MaterialTranslatorUtils::IsLWCEnabled())
+	{
+		Result = Em.CastToFloatKind(Result);
+	}
+
+	// Fall back to compute the property's inverse from PropertyCode, if no custom inverse.
+	if (bInvProperty && !bHasCustomInverseCode)
+	{
+		Result = Em.Divide(Em.ConstantFloat(1.0f), Result);
+	}
+
+	return Result;
+}
+
+MIR::FValueRef EmitGameTime(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+}
+
+MIR::FValueRef EmitRealTime(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>RealTime") });
+}
+
+MIR::FValueRef EmitUnMirrored(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("Parameters.UnMirrored") });
+}
+
+MIR::FValueRef EmitStateFrameIndexMod8(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Int1, TEXT("int(View.StateFrameIndexMod8)") });
+}
+
+MIR::FValueRef EmitGIReplaceState(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Bool1, TEXT("GetGIReplaceState()") });
+}
+
+MIR::FValueRef EmitMainDirectionalLightIlluminance(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionMainDirectionalLightIlluminance()") });
+}
+
+MIR::FValueRef EmitMainDirectionalLightDirection(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionMainDirectionalLightDirection()") });
+}
+
+MIR::FValueRef EmitDecalDDX(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("ComputeDecalDDX(Parameters)") });
+}
+
+MIR::FValueRef EmitDecalDDY(MIR::FEmitter& Em)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("ComputeDecalDDY(Parameters)") });
+}
+
+MIR::FValueRef EmitBlackBody(MIR::FEmitter& Em, MIR::FValueRef Temperature)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionBlackBody($0)") }, Em.CastToFloat(Temperature, 1));
+}
+
+MIR::FValueRef EmitFresnel(MIR::FEmitter& Em, MIR::FValueRef Normal, MIR::FValueRef Exponent, MIR::FValueRef BaseReflectFraction)
+{
+	// pow(1 - max(0, Normal-dot-CameraVector), Exponent) * (1 - BaseReflectFraction) + BaseReflectFraction
+	MIR::FValueRef N = Normal ? Em.Cast(Normal, MIR::FType::MakeFloatVector(3)) : EmitPixelNormalWS(Em);
+	MIR::FValueRef Dot = Em.Max(Em.ConstantFloat(0.f), Em.Dot(N, EmitCameraVector(Em)));
+
+	// Manually clamp the base (matches the legacy ClampedPow) so non-normalized normals stay well-defined.
+	MIR::FValueRef Base  = Em.Max(Em.Abs(Em.Subtract(Em.ConstantFloat(1.f), Dot)), Em.ConstantFloat(UE_KINDA_SMALL_NUMBER));
+	MIR::FValueRef Scale = Em.Multiply(Em.Pow(Base, Exponent), Em.Subtract(Em.ConstantFloat(1.f), BaseReflectFraction));
+	return Em.Add(Scale, BaseReflectFraction);
 }
 
 MIR::FValueRef EmitVertexNormal(MIR::FEmitter& Em)

@@ -452,6 +452,9 @@ public:
 	// If the value is missing, or is not a constant boolean it reports an error and returns false.
 	UE_API bool ToConstantBool(FValueRef Value);
 
+	// Casts the value to a constant integer scalar; reports an error and returns 0 if it isn't one.
+	UE_API TInteger ToConstantInt(FValueRef Value);
+
 	/*-------------------------------- Output management -------------------------------*/
 	
 	// Flows given `Value` out of the expression output with given `OutputIndex`.
