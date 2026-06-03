@@ -1346,7 +1346,7 @@ TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, BaseExternalExtenders)
 	);
 	
-	return RootExtender;
+	return FExtender::Combine({ BaseExternalExtenders, RootExtender });
 }
 
 TSharedPtr<FExtender> SCurveEditorPanel::CombineEditorExtensions() const
