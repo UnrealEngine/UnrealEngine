@@ -69,6 +69,11 @@ private:
 
 SSettingsEditor::~SSettingsEditor()
 {
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(KeybindInputProcessor);
+	}
+
 	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
 	Model->OnSelectionChanged().RemoveAll(this);
 	if (ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor")))
@@ -235,7 +240,6 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 					.OnTextCommitted(this, &SSettingsEditor::OnSearchTextCommitted)
 					.OnAssetSearchBoxSuggestionFilter(this, &SSettingsEditor::OnAssetSearchSuggestionFilter)
 					.OnAssetSearchBoxSuggestionChosen(this, &SSettingsEditor::OnAssetSearchSuggestionChosen)
-					.OnKeyDownHandler(this, &SSettingsEditor::OnSearchKeyDownHandler)
 					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SettingsEditorSearchBox")))
 				]
 				+ SHorizontalBox::Slot()
@@ -358,6 +362,8 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 			}
 		)
 	);
+	
+	KeybindInputProcessor = MakeShared<FKeybindInputProcessor>(FKeybindInputProcessor::FOnKeyDownHandler::CreateSP(this, &SSettingsEditor::OnSearchKeyDownHandler));
 }
 
 /* FNotifyHook interface
@@ -993,11 +999,12 @@ void SSettingsEditor::ToggleSearchFilterAction(FString InFilter)
 		static const FText KeybindKey = NSLOCTEXT("InputBindingEditor", "SearchKeyKeybind", "KeyBind:");
 		if (SearchKey == KeybindKey.ToString())
 		{
-			bAutoDetectKeybind = true;
+			bAutoDetectKeybind = FSlateApplication::Get().RegisterInputPreProcessor(KeybindInputProcessor, EInputPreProcessorType::Overlay);
 		}
 	}
 	else
 	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(KeybindInputProcessor);
 		bAutoDetectKeybind = false;
 		SearchKey.Reset();
 	}
@@ -1091,9 +1098,9 @@ void SSettingsEditor::OnSectionSelectionChanged(TSharedPtr<ISettingsSection> InS
 	Model->SelectSection(InSection);
 }
 
-FReply SSettingsEditor::OnSearchKeyDownHandler(const FGeometry& InGeometry, const FKeyEvent& InEvent)
+bool SSettingsEditor::OnSearchKeyDownHandler(const FKeyEvent& InEvent)
 {
-	if (bAutoDetectKeybind)
+	if (bAutoDetectKeybind && SearchBox && SearchBox->HasKeyboardFocus())
 	{
 		const FInputChord InputChord(InEvent.GetKey(), InEvent.IsShiftDown(), InEvent.IsControlDown(), InEvent.IsAltDown(), InEvent.IsCommandDown());
 
@@ -1118,10 +1125,11 @@ FReply SSettingsEditor::OnSearchKeyDownHandler(const FGeometry& InGeometry, cons
 		// Perform a strict search here
 		constexpr bool bStrictSearch = true;
 		SetSearchFilter(InputChord.GetInputText(), bStrictSearch);
-		return FReply::Handled();
+
+		return true;
 	}
 
-	return FReply::Unhandled();
+	return false;
 }
 
 void SSettingsEditor::OnSearchTermsChanged(FName InContainerName, const FString& InKey)
@@ -1150,6 +1158,17 @@ void SSettingsEditor::UpdateToolbarMenu()
 		const TSharedRef<SWidget> MenuWidget = ToolMenus->GenerateWidget(SettingsEditorToolbarName, FToolMenuContext(MenuContext));
 		MenuToolbarBox->SetContent(MenuWidget);
 	}
+}
+
+bool SSettingsEditor::FKeybindInputProcessor::HandleKeyDownEvent(FSlateApplication& InSlateApp, const FKeyEvent& InKeyEvent)
+{
+	if (FSlateApplication::IsInitialized() && OnKeyDown.IsBound())
+	{
+		return OnKeyDown.Execute(InKeyEvent);
+	}
+	
+	// Do not intercept any events
+	return false;
 }
 
 bool SSettingsEditor::HandleSettingsViewEnabled() const

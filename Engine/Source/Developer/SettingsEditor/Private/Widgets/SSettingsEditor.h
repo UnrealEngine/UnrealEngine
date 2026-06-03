@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Framework/SlateDelegates.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "ISettingsCategory.h"
 #include "ISettingsContainer.h"
 #include "ISettingsEditorModel.h"
@@ -128,7 +130,7 @@ private:
 	FText GetSearchFilterTooltip(const ISettingsEditorModule* InSettingsEditorModule, FString InKey) const;
 
 	void OnSectionSelectionChanged(TSharedPtr<ISettingsSection> InSection);
-	FReply OnSearchKeyDownHandler(const FGeometry& InGeometry, const FKeyEvent& InEvent);
+	bool OnSearchKeyDownHandler(const FKeyEvent& InEvent);
 	void OnSearchTermsChanged(FName InContainerName, const FString& InKey);
 
 	void UpdateToolbarMenu();
@@ -180,4 +182,28 @@ private:
 	/** Sidebar (category tree) and sidebar panel (details view) */
 	TSharedPtr<SSidebar> Sidebar;
 	TSharedPtr<SWidget> SidebarPanel;
+	
+	/**
+	 * Used to listen to key events for the auto-detection keybind search feature.
+	 * This is needed due to some inputs being intercepted by other input processor like FAIAssistantInputProcessor...
+	 */
+	class FKeybindInputProcessor : public IInputProcessor
+	{
+	public:
+		using FOnKeyDownHandler = TDelegate<bool(const FKeyEvent&)>;
+
+		explicit FKeybindInputProcessor(const FOnKeyDownHandler& InOnKeyDown)
+			: OnKeyDown(InOnKeyDown)
+		{}
+		
+		//~ Begin IInputProcessor
+		virtual void Tick(const float InDeltaTime, FSlateApplication& InSlateApp, TSharedRef<ICursor> InCursor) override {}
+		virtual bool HandleKeyDownEvent(FSlateApplication& InSlateApp, const FKeyEvent& InKeyEvent) override;
+		//~ End IInputProcessor
+		
+	private:
+		FOnKeyDownHandler OnKeyDown;
+	};
+	
+	TSharedPtr<FKeybindInputProcessor> KeybindInputProcessor;
 };
