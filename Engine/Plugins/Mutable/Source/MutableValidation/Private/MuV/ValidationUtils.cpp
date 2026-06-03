@@ -17,8 +17,9 @@
 #include "MuCOE/CompilationOptions.h"
 #include "MuCOE/CustomizableObjectBenchmarkingUtils.h"
 #include "MuR/Model.h"
+#include "RHICommandList.h"
+#include "RenderingThread.h"
 #include "Serialization/MemoryWriter.h"
-#include "UObject/ObjectPtr.h"
 
 void PrepareAssetRegistry()
 {
@@ -59,6 +60,9 @@ void Wait(const double ToWaitSeconds)
 		// Tick the engine
 		CommandletHelpers::TickEngine();
 
+		// Drain the rendering thread / RHI backlog each tick instead of letting it pile up until engine shutdown.
+		FlushPendingRenderingResources();
+
 		// Stop if exit was requested
 		if (IsEngineExitRequested())
 		{
@@ -67,6 +71,17 @@ void Wait(const double ToWaitSeconds)
 	}
 
 	UE_LOGF(LogMutable,Display, "Resuming test execution.");
+}
+
+
+void FlushPendingRenderingResources()
+{
+	ENQUEUE_RENDER_COMMAND(MutableValidation_EndFrame)(
+		[](FRHICommandListImmediate& RHICmdList)
+		{
+			RHICmdList.EndFrame();
+		});
+	FlushRenderingCommands();
 }
 
 
@@ -287,6 +302,10 @@ bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, con
 			{
 				bInstanceFailedUpdate = true;
 			}
+
+			// Reclaim the resources of the instances released by the GC above before generating the next one, so they
+			// do not accumulate across the update loop.
+			FlushPendingRenderingResources();
 		}
 	}
 	const double InstancesUpdateEndSeconds = FPlatformTime::Seconds();

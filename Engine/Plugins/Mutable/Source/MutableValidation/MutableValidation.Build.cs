@@ -15,10 +15,11 @@ namespace UnrealBuildTool.Rules
 
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
-					"Settings", 
-					"Engine", 
+					"Settings",
+					"Engine",
 					"MutableRuntime",
-					"RHI"
+					"RHI",
+					"RenderCore"
 				});
 			
 			PrivateDependencyModuleNames.AddRange(

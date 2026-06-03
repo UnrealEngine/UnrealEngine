@@ -50,6 +50,15 @@ void Wait(const double ToWaitSeconds);
 
 
 /**
+ * Ends the current RHI frame and flushes the rendering thread.
+ *
+ * The commandlet drives the engine through CommandletHelpers::TickEngine() with no UWorld, so TickEngine never runs
+ * its rendering path and therefore never calls the RHICmdList.EndFrame() method.
+ */
+void FlushPendingRenderingResources();
+
+
+/**
  * Logs some configuration data related to how mutable will compile and then generate instances. We do this so we can later
  * Isolate tests using different configurations.
  * @note Add new logs each time you add a way to change the configuration of the test from the .xml testing file

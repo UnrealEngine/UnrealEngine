@@ -3,6 +3,7 @@
 #include "CustomizableObjectInstanceUpdateUtility.h"
 
 #include "Commandlets/Commandlet.h"
+#include "ValidationUtils.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "Engine/TextureStreamingTypes.h"
@@ -44,6 +45,9 @@ bool FCustomizableObjectInstanceUpdateUtility::UpdateInstance(UCustomizableObjec
 		
 		// Tick the engine
 		CommandletHelpers::TickEngine();
+
+		// Drain the rendering thread / RHI backlog each tick instead of letting it pile up until engine shutdown.
+		FlushPendingRenderingResources();
 
 		// Debug
 		// LowLevelMemoryTracker.UpdateStatsPerFrame();
