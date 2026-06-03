@@ -6,6 +6,7 @@ using UnrealBuildTool;
 using System.IO;
 using UnrealBuildBase;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 
 public class Catch2 : ModuleRules
 {
@@ -142,7 +143,10 @@ public class Catch2 : ModuleRules
 		}
 		string RelativeLibPath = Path.Combine(RelativeBaseLibPath, ConfigString, LibName);
 
-		PublicAdditionalLibraries.Add(Path.Combine(Catch2Root, Version, "lib", RelativeLibPath));
+		string LibPath = Path.Combine(Catch2Root, Version, "lib", RelativeLibPath);
+		Logger.LogInformation("Using Catch2 library: {LibPath}", LibPath);
+
+		PublicAdditionalLibraries.Add(LibPath);
 		PublicSystemIncludePaths.Add(Path.Combine(Unreal.EngineDirectory.FullName, "Source", "ThirdParty", "Catch2", Version, "src"));
 	}
 }
