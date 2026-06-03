@@ -10,6 +10,14 @@
 
 #define UE_API TOOLWIDGETS_API
 
+class SPositiveActionButton;
+
+template <>
+struct TWidgetTypeTraits<SPositiveActionButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A Button that is used to call out/highlight a positive option (Add, Save etc). It can also be used to open a menu.
 */
 class SPositiveActionButton

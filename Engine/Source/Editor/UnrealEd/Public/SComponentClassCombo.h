@@ -188,6 +188,14 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 
+class SComponentClassCombo;
+
+template <>
+struct TWidgetTypeTraits<SComponentClassCombo>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SComponentClassCombo : public SCompoundWidget
 {
 public:

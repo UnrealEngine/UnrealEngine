@@ -184,6 +184,14 @@ protected:
 /////////////////////////////////////////////////////
 // SSubobjectEditorDragDropTree
 
+class SSubobjectEditorDragDropTree;
+
+template <>
+struct TWidgetTypeTraits<SSubobjectEditorDragDropTree>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Implements the specific node type and add drag/drop functionality */
 class SSubobjectEditorDragDropTree : public STreeView<FSubobjectEditorTreeNodePtrType>
 {
@@ -253,6 +261,14 @@ private:
 
 /////////////////////////////////////////////////////
 // SSubobject_RowWidget
+
+class SSubobject_RowWidget;
+
+template <>
+struct TWidgetTypeTraits<SSubobject_RowWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
 * A row widget that represents a single subobject within the tree. 
@@ -399,6 +415,12 @@ private:
 
 /////////////////////////////////////////////////////
 // SSubobjectEditor
+
+template <>
+struct TWidgetTypeTraits<SSubobjectEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
 * The base class viewer for subobject editing in Slate. This displays

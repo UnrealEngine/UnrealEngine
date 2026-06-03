@@ -15,6 +15,14 @@ class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
 
+class SGridPanel;
+
+template <>
+struct TWidgetTypeTraits<SGridPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGridPanel : public SPanel
 {
 	SLATE_DECLARE_WIDGET_API(SGridPanel, SPanel, SLATE_API)

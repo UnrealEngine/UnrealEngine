@@ -8,6 +8,14 @@
 
 class IClassViewerFilter;
 
+class SSubobjectBlueprintEditor;
+
+template <>
+struct TWidgetTypeTraits<SSubobjectBlueprintEditor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
 * This is the editor for subobjects within the blueprint editor that
 */

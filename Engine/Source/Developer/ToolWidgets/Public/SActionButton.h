@@ -19,6 +19,14 @@ public:
 	virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) = 0;
 };
 
+class SActionButton;
+
+template <>
+struct TWidgetTypeTraits<SActionButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A Button that is used to call out/highlight an option. It can also be used to open a menu. */
 class SActionButton
 	: public SCompoundWidget
