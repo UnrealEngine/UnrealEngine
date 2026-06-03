@@ -13,6 +13,7 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
+#include "UAF/Attributes/EngineAttributes.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
 
@@ -395,17 +396,13 @@ namespace UE::UAF::Editor
 				]
 		];
 
-		RepopulateListData();
+		RequestRepopulateListData();
 		BindCommands();
 	}
 
 	void SLabelCollection::Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime)
 	{
-		if (bListDirty)
-		{
-			RepopulateListData();
-			bListDirty = false;
-		}
+		RepopulateListDataIfNeeded();
 	}
 	
 	FReply SLabelCollection::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -453,7 +450,7 @@ namespace UE::UAF::Editor
 
 	void SLabelCollection::ListView_OnItemScrolledIntoView(FListItemPtr InItem, const TSharedPtr<ITableRow>& InWidget)
 	{
-		if (ItemToRename)
+		if (InItem == ItemToRename)
 		{
 			ItemToRename->OnRequestRename.ExecuteIfBound();
 			ItemToRename = nullptr;
@@ -470,7 +467,6 @@ namespace UE::UAF::Editor
 		SearchText = FText();
 		
 		const FScopedTransaction Transaction(LOCTEXT("AddLabel", "Set Label"));
-		LabelCollection->Modify();
 
 		const FText DefaultLabelFormat = LOCTEXT("DefaultLabel", "NewLabel_{0}");
 
@@ -482,10 +478,12 @@ namespace UE::UAF::Editor
 			LabelName = FName(FText::Format(DefaultLabelFormat, Suffix).ToString());
 		}
 
-		const bool bSuccess = LabelCollection->AddLabel(LabelName, FFloatAnimationAttribute::StaticStruct());
+		// Call to AddLabel causes OnLabelsChanged to be fired which requests list data repopulate
+		const bool bSuccess = LabelCollection->AddLabel(LabelName, FBoneTransformAnimationAttribute::StaticStruct());
 		check(bSuccess);
 
-		RepopulateListData();
+		// Immediately repopulate instead of waiting on next Tick so we can access new FListItemPtr
+		RepopulateListDataIfNeeded();
 
 		const FListItemPtr* const LabelItem = ListItems.FindByPredicate([LabelName](const FListItemPtr& InItem)
 		{
@@ -515,17 +513,19 @@ namespace UE::UAF::Editor
 		if (!SelectedItems.IsEmpty())
 		{
 			const FScopedTransaction Transaction(LOCTEXT("RemoveLabel", "Remove Label"));
-			LabelCollection->Modify();
 
 			const bool bSuccess = LabelCollection->RemoveLabel(SelectedItems[0]->Label.LabelGuid);
 			check(bSuccess);
-		
-			RepopulateListData();
 		}
 	}
 
-	void SLabelCollection::RepopulateListData()
+	void SLabelCollection::RepopulateListDataIfNeeded()
 	{
+		if (!bListDirty)
+		{
+			return;
+		}
+	
 		ListItems.Reset();
 
 		for (const FUAFLabel& Label : LabelCollection->GetLabels())
@@ -542,6 +542,13 @@ namespace UE::UAF::Editor
 		ApplySearchFilter();
 
 		ListView->RebuildList();
+		
+		bListDirty = false;
+	}
+	
+	void SLabelCollection::RequestRepopulateListData()
+	{
+		bListDirty = true;
 	}
 
 	void SLabelCollection::BindCommands()
@@ -562,6 +569,8 @@ namespace UE::UAF::Editor
 	{
 		if (InLabel.FindName() != NewLabel)
 		{
+			const FScopedTransaction Transaction(LOCTEXT("RenameLabel", "Rename Label"));
+			
 			const bool bSuccess = LabelCollection->RenameLabel(InLabel.LabelGuid, NewLabel);
 			check(bSuccess);
 		}
@@ -574,6 +583,8 @@ namespace UE::UAF::Editor
 
 	void SLabelCollection::HandleChangeLabelType(const FUAFLabelReference InLabel, const UScriptStruct* NewType)
 	{
+		const FScopedTransaction Transaction(LOCTEXT("SetLabelType", "Set Label Type"));
+	
 		LabelCollection->SetLabelType(InLabel.LabelGuid, NewType);
 	}
 	

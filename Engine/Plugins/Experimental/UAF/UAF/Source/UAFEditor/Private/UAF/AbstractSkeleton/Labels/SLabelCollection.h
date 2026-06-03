@@ -64,7 +64,9 @@ namespace UE::UAF::Editor
 
 		void HandleRemoveLabel();
 
-		void RepopulateListData();
+		void RepopulateListDataIfNeeded();
+		
+		void RequestRepopulateListData();
 
 		void BindCommands();
 
@@ -77,7 +79,7 @@ namespace UE::UAF::Editor
 		void ApplySearchFilter();
 
 		void HandleLabelsChanged();
-
+		
 	private:
 		TWeakObjectPtr<UAbstractSkeletonLabelCollection> LabelCollection;
 
