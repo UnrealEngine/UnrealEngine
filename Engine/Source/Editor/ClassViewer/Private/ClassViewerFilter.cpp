@@ -692,7 +692,12 @@ bool FClassViewerFilter::IsUnloadedClassAllowed(const FClassViewerInitialization
 		FAssetData BlueprintAssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(UnloadedAssetPath), bOnlyIncludeOnDiskAssets);
 		if (!BlueprintAssetData.IsValid())
 		{
-			FString BlueprintAssetPath = GeneratedClassPathString.LeftChop(2); // Chop off _C
+			// Strip _C from the asset name and reconstruct as FTopLevelAssetPath to avoid
+			// allocating and re-parsing the full path string.
+			TStringBuilder<256> AssetNameBuilder;
+			UnloadedAssetPath.GetAssetName().AppendString(AssetNameBuilder);
+			AssetNameBuilder.RemoveSuffix(2); // chop _C
+			const FTopLevelAssetPath BlueprintAssetPath(UnloadedAssetPath.GetPackageName(), FName(AssetNameBuilder));
 			BlueprintAssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(BlueprintAssetPath), bOnlyIncludeOnDiskAssets);
 		}
 
