@@ -96,7 +96,7 @@ namespace Lumen
 	bool IsSurfaceCacheUpdateFrameFrozen();
 
 	// Software ray tracing
-	bool IsSoftwareRayTracingSupported();
+	bool IsSoftwareRayTracingSupported(EShaderPlatform ShaderPlatform);
 	bool UseMeshSDFTracing(const FEngineShowFlags& EngineShowFlags);
 	bool UseGlobalSDFTracing(const FEngineShowFlags& EngineShowFlags);
 	bool UseGlobalSDFSimpleCoverageBasedExpand();

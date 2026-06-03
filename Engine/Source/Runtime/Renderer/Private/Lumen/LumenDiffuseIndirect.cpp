@@ -296,7 +296,7 @@ bool ShouldRenderLumenDiffuseGI(const FScene* Scene, const FSceneView& View, boo
 		&& View.Family->EngineShowFlags.LumenGlobalIllumination
 		&& !View.Family->EngineShowFlags.PathTracing
 		&& !View.Family->EngineShowFlags.RayTracingDebug
-		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) || Lumen::IsSoftwareRayTracingSupported());
+		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracedScreenProbeGather(*View.Family) || Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 }
 
 bool ShouldRenderLumenDirectLighting(const FScene* Scene, const FSceneView& View)

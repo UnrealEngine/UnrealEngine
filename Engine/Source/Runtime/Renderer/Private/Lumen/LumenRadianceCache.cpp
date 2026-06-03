@@ -2234,7 +2234,7 @@ void UpdateRadianceCaches(
 				PassParameters->RadianceCacheParameters = RadianceCacheParameters;
 				PassParameters->IndirectArgs = GenerateProbeTraceTilesIndirectArgs[RadianceCacheIndex];
 
-				const bool bOffsetUsingGBuffer = RadianceCacheState.ProbeOffsetMode == 1 || !Lumen::IsSoftwareRayTracingSupported();
+				const bool bOffsetUsingGBuffer = RadianceCacheState.ProbeOffsetMode == 1 || !Lumen::IsSoftwareRayTracingSupported(View.GetShaderPlatform());
 				FComputeProbeWorldOffsetsCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FComputeProbeWorldOffsetsCS::FOffsetUsingGBuffer>(bOffsetUsingGBuffer);
 				auto ComputeShader = View.ShaderMap->GetShader<FComputeProbeWorldOffsetsCS>(PermutationVector);

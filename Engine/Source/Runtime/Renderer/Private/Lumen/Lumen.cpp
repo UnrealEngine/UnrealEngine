@@ -242,9 +242,9 @@ bool ShouldRenderLumenForViewFamily(const FScene* Scene, const FSceneViewFamily&
 		&& DoesPlatformSupportLumenGI(Scene->GetShaderPlatform(), bSkipProjectCheck);
 }
 
-bool Lumen::IsSoftwareRayTracingSupported()
+bool Lumen::IsSoftwareRayTracingSupported(EShaderPlatform ShaderPlatform)
 {
-	return DoesProjectSupportDistanceFields();
+	return DoesProjectSupportDistanceFields() && ShouldCompileDistanceFieldShaders(ShaderPlatform);
 }
 
 bool Lumen::IsLumenFeatureAllowedForView(const FScene* Scene, const FSceneView& View, bool bSkipTracingDataCheck, bool bSkipProjectCheck)
@@ -256,12 +256,12 @@ bool Lumen::IsLumenFeatureAllowedForView(const FScene* Scene, const FSceneView& 
 		&& !View.bIsPlanarReflection
 		&& !View.bIsReflectionCapture
 		&& View.State
-		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || IsSoftwareRayTracingSupported());
+		&& (bSkipTracingDataCheck || Lumen::UseHardwareRayTracing(*View.Family) || IsSoftwareRayTracingSupported(View.GetShaderPlatform()));
 }
 
 bool Lumen::UseGlobalSDFObjectGrid(const FSceneViewFamily& ViewFamily)
 {
-	if (!Lumen::IsSoftwareRayTracingSupported())
+	if (!Lumen::IsSoftwareRayTracingSupported(ViewFamily.GetShaderPlatform()))
 	{
 		return false;
 	}
