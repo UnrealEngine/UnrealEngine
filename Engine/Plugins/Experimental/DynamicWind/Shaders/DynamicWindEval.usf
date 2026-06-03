@@ -589,7 +589,7 @@ FWindTorque AccumulateExternalTorque(
 			 CosY * WindDirection.x + SinY * WindDirection.y,
 			-SinY * WindDirection.x + CosY * WindDirection.y,
 			WindDirection.z);
-		const float3 GlobalWindVel = GlobalWindDir_Local * (WindSpeed * WindAmplitude);
+		const float3 GlobalWindVel = GlobalWindDir_Local * WindSpeed;
 		const float GlobalSeed = float(DirectionalityIndex) * 7.391f;
 		const FWindTorque T = ComputeWindFieldTorque(
 			BoneData, BoneForwardCurrent,
@@ -845,7 +845,7 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		// Underdamped, per-bone authored damping. Vortex shedding never folds in here — it drives
 		// the always-on flutter mode below.
 		const FOscillatorParams SwayParams = MakeSwayOscillator(BoneData, bUseHardBendClamp);
-		IntegrateOscillator(BendDir, BendVel, Torque.Drag, SwayParams, DeltaTime);
+		IntegrateOscillator(BendDir, BendVel, Torque.Drag * WindAmplitude, SwayParams, DeltaTime);
 
 		// Mode H — high-frequency flutter: always-on, critically damped, driven by vortex-shedding lift.
 		// Frequency and amplitude ramp Start→End with the direction-agnostic total incident energy across
@@ -854,7 +854,7 @@ void IntegrateCS(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_GroupInd
 		const float EquivalentSpeed    = sqrt(max(2.0f * Torque.DynamicPressure / 1.225f, 0.0f));
 		const float WindRampT          = saturate((EquivalentSpeed - FlutterWindRampStart) / max(FlutterWindRampEnd - FlutterWindRampStart, 1e-3f));
 		const float WindFrequencyScale = FlutterFrequencyScaleStart * exp2(WindRampT * LogFlutterFrequencyRange);
-		const float WindAmplitudeScale = lerp(FlutterAmplitudeScaleStart, FlutterAmplitudeScaleEnd, WindRampT);
+		const float WindAmplitudeScale = lerp(FlutterAmplitudeScaleStart, FlutterAmplitudeScaleEnd, WindRampT) * WindAmplitude;
 
 		// One shedding frequency + one band-phase sample per bone (continuous as the frequency ramps).
 		const float NaturalGroup = BoneData.NaturalFreqHz * GroupFlutterFrequency;
