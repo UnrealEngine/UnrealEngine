@@ -102,7 +102,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 				// had partial read in the previous iteration, combining the two buffers together to form a complete object
 				using IMemoryOwner<byte> tempMemory = MemoryPool<byte>.Shared.Rent(bufferSize);
 
-				int remainingRoomInBuffer = bytesRemaining - amountOfMemorySaved;
+				int remainingRoomInBuffer = Math.Min(bytesRemaining, bufferSize - amountOfMemorySaved);
 				savedMem[..amountOfMemorySaved].CopyTo(tempMemory.Memory);
 				mem[0..remainingRoomInBuffer].CopyTo(tempMemory.Memory[amountOfMemorySaved..]);
 				int usedInTempMemory = amountOfMemorySaved + remainingRoomInBuffer;
@@ -110,12 +110,18 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 				MemoryReader reader = new MemoryReader(tempMemory.Memory[..usedInTempMemory]);
 				DataStorePartitionKey key = new DataStorePartitionKey(reader.ReadFixedLengthBytes(20));
 				int length = reader.ReadInt32();
+				int payloadSize = 20 + 4 + length;
+				Debug.Assert(payloadSize <= FilesystemDataStoreTableLog.MaxObjectSize);
+
+				if (length > reader.RemainingMemory.Length)
+				{
+					// fewer bytes left then what the encoded payload length is, indicates the file was not flushed correctly or that we haven't read it all
+					throw new Exception($"Payload size was {length} but only had {reader.RemainingMemory.Length} in stream");
+				}
+
 				byte[] b = reader.ReadFixedLengthBytes(length).ToArray();
 
-				int fieldSize = 20 + 4 + length;
-				Debug.Assert(fieldSize <= FilesystemDataStoreTableLog.MaxObjectSize);
-
-				int bytesFromNewMemory = fieldSize - amountOfMemorySaved;
+				int bytesFromNewMemory = payloadSize - amountOfMemorySaved;
 				objects.Enqueue((key, b));
 
 				mem = mem[bytesFromNewMemory..];

@@ -54,6 +54,9 @@
     <None Update="CompactBinaryStreams\0000000009d835e72da725effe4de182.bulk">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Update="CompactBinaryStreams\000000000a30937ce6483368488fd255.bulk">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="CompactBinaryStreams\099e084634d3abc85446fce4.bulk">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
