@@ -252,6 +252,26 @@ void FClassPropertyBinding::Load(FClassProperty& Dst, FStructLoadView Src, ECust
 	check(!Members.HasMore());
 }
 
+FInterfacePropertyBinding::FInterfacePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
+{
+	Spec.Super = GUE.Properties.Property;
+	Spec.Members[M::InterfaceClass] = GUE.Structs.ObjectPtr;
+}
+
+void FInterfacePropertyBinding::Save(FMemberBuilder& Dst, const FInterfaceProperty& Src, const FInterfaceProperty* Default, const FSaveContext& Ctx) const
+{
+	SaveSuperDelta(Dst, &Src, FBaseline(Default), GUE.Properties.Property, Ctx);
+	Dst.AddStruct(MemberIds[M::InterfaceClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.InterfaceClass, GUE.Structs.ObjectPtr, Ctx));
+}
+
+void FInterfacePropertyBinding::Load(FInterfaceProperty& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader Members(Src);
+	TryLoadSuper(&Dst, Members);
+	LoadStruct(&Dst.InterfaceClass, Members.GrabStruct());
+	check(!Members.HasMore());
+}
+
 FObjectPropertyBaseBinding::FObjectPropertyBaseBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;

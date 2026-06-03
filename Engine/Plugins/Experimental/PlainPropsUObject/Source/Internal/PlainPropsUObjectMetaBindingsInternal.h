@@ -258,6 +258,16 @@ struct FClassPropertyBinding : ICustomBinding
 	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
 };
 
+struct FInterfacePropertyBinding : ICustomBinding
+{
+	UE_CUSTOM_BIND_MEMBERS(FInterfaceProperty, InterfaceClass);
+	FInterfacePropertyBinding(TPropertySpecifier<NumMembers>& Spec);
+
+	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
+	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool	Diff(const Type& A, const Type& B, const FBindContext& Ctx) { return &A != &B; }
+};
+
 struct FObjectPropertyBaseBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FObjectPropertyBase, PropertyClass);
