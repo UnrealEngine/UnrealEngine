@@ -1315,6 +1315,7 @@ namespace UE::Mutable::Private
         {
             ADDRESS Mesh;
             ADDRESS Projector;
+            uint8 LayoutIndex;
         };
 
         struct MeshApplyPoseArgs

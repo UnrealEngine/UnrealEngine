@@ -2740,7 +2740,7 @@ namespace UE::Mutable::Private
 						TManagedPtr<FMesh> Result = CreateMesh();
 
 						bool bOutSuccess = false;
-						MeshProject(Result.Get(), Mesh.Get(), Projector, bOutSuccess);
+						MeshProject(Result.Get(), Mesh.Get(), Projector, Args.LayoutIndex, bOutSuccess);
 						if (!bOutSuccess)
 						{
 							StoreMesh(Item, Mesh);

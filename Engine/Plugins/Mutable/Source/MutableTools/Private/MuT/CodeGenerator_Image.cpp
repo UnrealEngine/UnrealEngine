@@ -1407,6 +1407,7 @@ namespace UE::Mutable::Private
         }
 
 		ProjectOp->Projector = projectorResult.op;
+		ProjectOp->LayoutIndex = Node->Layout;
 
 		int32 LayoutBlockIndex = -1;
 		if (Options.LayoutToApply)
@@ -1460,60 +1461,20 @@ namespace UE::Mutable::Private
 				return;
 			}
 
-
-            if (projectorResult.type == EProjectorType::Wrapping)
-            {
-                // For wrapping projector we need the entire mesh. The actual project operation
-                // will remove the faces that are not in the layout block we are generating.
-                Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-                cop->Type = EOpType::ME_CONSTANT;
-				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
-				TManagedPtr<FMesh> FormatMeshResult = MakeManaged<FMesh>();
-				CreateMeshOptimisedForWrappingProjection(FormatMeshResult.Get(), Node->Layout);
-
-                cop->SetValue(FormatMeshResult);
-
-                Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
-				FormatOp->Flags = 
-					FOperation::MeshFormatArgs::Vertex | 
-					FOperation::MeshFormatArgs::Index  | 
-					FOperation::MeshFormatArgs::ResetBufferIndices;
-
-				FormatOp->Format = cop;
-				FormatOp->Source = CurrentMeshToProjectOp;
-				CurrentMeshToProjectOp = FormatOp;
-            }
-            else
+			// For wrapping projectors we need the entire mesh (the projection itself removes the faces that are
+			// not in the layout block being generated), so the layout block is only extracted for the planar and
+			// cylindrical projectors.
+            if (projectorResult.type != EProjectorType::Wrapping &&
+				GeneratedLayoutBlockId != FLayoutBlock::InvalidBlockId)
             {
                 // Extract the mesh layout block
-                if (GeneratedLayoutBlockId!= FLayoutBlock::InvalidBlockId)
-                {
-                    Ptr<ASTOpMeshExtractLayoutBlocks> eop = new ASTOpMeshExtractLayoutBlocks();
-                    eop->Source = CurrentMeshToProjectOp;
-                    eop->LayoutIndex = Node->Layout;
+                Ptr<ASTOpMeshExtractLayoutBlocks> eop = new ASTOpMeshExtractLayoutBlocks();
+                eop->Source = CurrentMeshToProjectOp;
+                eop->LayoutIndex = Node->Layout;
 
-                    eop->Blocks.Add(GeneratedLayoutBlockId);
+                eop->Blocks.Add(GeneratedLayoutBlockId);
 
-					CurrentMeshToProjectOp = eop;
-                }
-
-                // Reformat the mesh to a more efficient format for this operation
-                Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
-                cop->Type = EOpType::ME_CONSTANT;
-				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
-
-				TManagedPtr<FMesh> FormatMeshResult = MakeManaged<FMesh>();
-                CreateMeshOptimisedForProjection(FormatMeshResult.Get(), Node->Layout);
-
-                cop->SetValue(FormatMeshResult);
-
-                Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
-				FormatOp->Flags = FOperation::MeshFormatArgs::Vertex
-					| FOperation::MeshFormatArgs::Index
-					| FOperation::MeshFormatArgs::ResetBufferIndices;
-				FormatOp->Format = cop;
-				FormatOp->Source = CurrentMeshToProjectOp;
-				CurrentMeshToProjectOp = FormatOp;
+				CurrentMeshToProjectOp = eop;
             }
 
 			ProjectOp->Mesh = CurrentMeshToProjectOp;
