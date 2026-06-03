@@ -29,6 +29,8 @@ struct SNonThrottledSpinBox : SSpinBox<T>
 
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override
 	{
+		// Discard any open session before capturing the current time.
+		KeyEditor->EndEditing();
 		KeyEditor->BeginEditing(KeyEditor->GetCurrentTime());
 		return SSpinBox<T>::OnFocusReceived(MyGeometry, InFocusEvent);
 	}
@@ -158,17 +160,39 @@ private:
 
 	void OnValueCommitted(NumericType Value, ETextCommit::Type CommitInfo)
 	{
-		if (CommitInfo == ETextCommit::OnEnter || CommitInfo == ETextCommit::OnUserMovedFocus
+		const bool bIsFocusLossCommit = (CommitInfo == ETextCommit::OnUserMovedFocus
 #if !UE_BUILD_SHIPPING
 			|| CommitInfo == ETextCommit::Default
 #endif // !UE_BUILD_SHIPPING
-			)
+			);
+
+		if (CommitInfo == ETextCommit::OnEnter || bIsFocusLossCommit)
 		{
-			const FScopedTransaction Transaction( LOCTEXT("SetNumericKey", "Set Key Value") );
-			KeyEditor->SetValueWithNotify(Value, EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
+			// A focus-loss commit re-applies whatever the spin box currently displays; skip it
+			// when that already matches the current value so it doesn't overwrite the edited keys.
+			const bool bIsRedundantFocusLossCommit = bIsFocusLossCommit && ValuesAreEquivalent(Value, KeyEditor->GetCurrentValue());
+			if (!bIsRedundantFocusLossCommit)
+			{
+				const FScopedTransaction Transaction( LOCTEXT("SetNumericKey", "Set Key Value") );
+				KeyEditor->SetValueWithNotify(Value, EMovieSceneDataChangeType::TrackValueChangedRefreshImmediately);
+			}
 		}
 
-		KeyEditor->EndEditing();
+		// Enter keeps keyboard focus, so end the session only when focus actually leaves.
+		if (CommitInfo != ETextCommit::OnEnter)
+		{
+			KeyEditor->EndEditing();
+		}
+	}
+
+	bool ValuesAreEquivalent(NumericType A, NumericType B) const
+	{
+		// Compare in display space to avoid false mismatches from text formatting precision.
+		if (TSharedPtr<INumericTypeInterface<NumericType>> Interface = KeyEditor->GetNumericTypeInterface())
+		{
+			return Interface->ToString(A) == Interface->ToString(B);
+		}
+		return A == B;
 	}
 
 private:
