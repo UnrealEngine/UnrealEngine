@@ -37,7 +37,7 @@ def get_data_without_chunks(request, bytes_number, repeat_at):
 @api_view(['GET'])
 @gzip_page
 def get_data_gzip(request, bytes_number, repeat_at):
-    assert request.headers.get('Accept-Encoding') == 'gzip'
+    assert 'gzip' in request.headers.get('Accept-Encoding', '')
     return HttpResponse(generate_data(bytes_number, repeat_at))
 
 @api_view(['GET'])

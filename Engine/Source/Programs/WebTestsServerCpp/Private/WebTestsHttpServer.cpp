@@ -147,6 +147,14 @@ static bool HandleGetDataGzip(const FHttpServerRequest& Request, const FHttpResu
 	FCompression::CompressMemory(NAME_Gzip, Compressed.GetData(), CompressedSize, RawData.GetData(), (int64)RawData.Num());
 	Compressed.SetNum((int32)CompressedSize);
 
+	// Verify client advertises gzip support via Accept-Encoding header
+	const TArray<FString>* AcceptEncodingValues = Request.Headers.Find(TEXT("Accept-Encoding"));
+	if (!AcceptEncodingValues || !AcceptEncodingValues->ContainsByPredicate([](const FString& V){ return V.Contains(TEXT("gzip")); }))
+	{
+		OnComplete(FHttpServerResponse::Error(EHttpServerResponseCodes::BadRequest));
+		return true;
+	}
+
 	LogRequest(Request, 200);
 	TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(MoveTemp(Compressed), TEXT("application/octet-stream"));
 	Response->Code = EHttpServerResponseCodes::Ok;

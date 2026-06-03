@@ -485,7 +485,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process request with gzip s
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetVerb(TEXT("GET"));
 	HttpRequest->SetURL(FString::Format(TEXT("{0}/get_data_gzip/{1}/{2}/"), { *UrlHttpTests(), DataLength, RepeatAt }));
-	HttpRequest->SetHeader(TEXT("Accept-Encoding"), TEXT("gzip"));
+	// Accept-Encoding: gzip is now added by default on all platforms
 	HttpRequest->OnProcessRequestComplete().BindLambda([DataLength, RepeatAt](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
