@@ -453,7 +453,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 private:
-	/** Flag to make sure the custom property list has been initialized */
+	/** Flag to make sure the custom property list has been initialized (if the native property init fast path is not disabled) */
 	uint8 bCustomPropertyListForPostConstructionInitialized:1;
 
 #if WITH_EDITORONLY_DATA
@@ -463,6 +463,10 @@ private:
 	UPROPERTY()
 	uint8 bIsInternalClass:1;
 #endif
+
+	/** Flag to indicate whether the post-construct native property init fast path should not be used at construction time */
+	UPROPERTY()
+	uint8 bIsNativePropertyInitFastPathDisabled:1;
 	
 public:
 	/** Array of objects containing information for dynamically binding delegates to functions in this blueprint */

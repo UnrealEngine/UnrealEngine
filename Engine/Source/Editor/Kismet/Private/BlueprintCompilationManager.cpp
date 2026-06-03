@@ -556,6 +556,7 @@ struct FCompilerData
 		InternalOptions.bSkipFiBSearchMetaUpdate = (UserOptions & EBlueprintCompileOptions::SkipFiBSearchMetaUpdate) != EBlueprintCompileOptions::None;
 		InternalOptions.bUseDeltaSerializationDuringReinstancing = (UserOptions & EBlueprintCompileOptions::UseDeltaSerializationDuringReinstancing) != EBlueprintCompileOptions::None;
 		InternalOptions.bSkipNewVariableDefaultsDetection = (UserOptions & EBlueprintCompileOptions::SkipNewVariableDefaultsDetection) != EBlueprintCompileOptions::None;
+		InternalOptions.bDisableNativePropertyInitFastPath = (UserOptions & EBlueprintCompileOptions::DisableNativePropertyInitFastPath) != EBlueprintCompileOptions::None;
 		InternalOptions.CompileType = bBytecodeOnly ? EKismetCompileType::BytecodeOnly : EKismetCompileType::Full;
 
 		Compiler = FKismetCompilerContext::GetCompilerForBP(BP, *ActiveResultsLog, InternalOptions);
@@ -579,6 +580,7 @@ struct FCompilerData
 	bool ShouldUpdateBlueprintSearchMetadata() const { return JobType == ECompilationManagerJobType::Normal && !InternalOptions.bSkipFiBSearchMetaUpdate; }
 	bool UseDeltaSerializationDuringReinstancing() const { return InternalOptions.bUseDeltaSerializationDuringReinstancing; }
 	bool ShouldSkipNewVariableDefaultsDetection() const { return InternalOptions.bSkipNewVariableDefaultsDetection; }
+	bool ShouldDisableNativePropertyInitFastPath() const { return InternalOptions.bDisableNativePropertyInitFastPath; }
 	
 	UBlueprint* BP;
 	FCompilerResultsLog* ActiveResultsLog;
@@ -1531,6 +1533,18 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 			else if(CompilerData.Compiler.IsValid() && BP->GeneratedClass)
 			{
 				CompilerData.Compiler->SetNewClass( CastChecked<UBlueprintGeneratedClass>(BP->GeneratedClass) );
+			}
+		}
+
+		// Handle BPs that choose to opt out of the native property init fast path at construction time.
+		for (FCompilerData& CompilerData : CurrentlyCompilingBPs)
+		{
+			if (CompilerData.JobType == ECompilationManagerJobType::Normal)
+			{
+				if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(CompilerData.BP->GeneratedClass))
+				{
+					BPGC->bIsNativePropertyInitFastPathDisabled = CompilerData.ShouldDisableNativePropertyInitFastPath();
+				}
 			}
 		}
 

@@ -127,31 +127,34 @@ struct FKismetCompilerOptions
 {
 public:
 	/** The compile type to perform (full compile, skeleton pass only, etc) */
-	EKismetCompileType::Type	CompileType;
+	EKismetCompileType::Type CompileType = EKismetCompileType::Full;
 
 	/** Whether or not to save intermediate build products (temporary graphs and expanded macros) for debugging */
-	bool bSaveIntermediateProducts;
+	bool bSaveIntermediateProducts = false;
 
 	/** Whether to regenerate the skeleton first, when compiling on load we don't need to regenerate the skeleton. */
-	bool bRegenerateSkelton;
+	bool bRegenerateSkelton = true;
 
 	/** Whether or not this compile is for a duplicated blueprint */
-	bool bIsDuplicationInstigated;
+	bool bIsDuplicationInstigated = false;
 
 	/** Whether or not to reinstance and stub if the blueprint fails to compile */
-	bool bReinstanceAndStubOnFailure;
+	bool bReinstanceAndStubOnFailure = true;
 
 	/** Whether or not to skip class default object validation */
-	bool bSkipDefaultObjectValidation;
+	bool bSkipDefaultObjectValidation = false;
 
 	/** Whether or not to update Find-in-Blueprint search metadata */
-	bool bSkipFiBSearchMetaUpdate;
+	bool bSkipFiBSearchMetaUpdate = false;
 
 	/** Whether or not to use Delta Serialization when copying unrelated objects */
-	bool bUseDeltaSerializationDuringReinstancing;
+	bool bUseDeltaSerializationDuringReinstancing = false;
 
 	/** Whether or not to skip new variable defaults detection */
-	bool bSkipNewVariableDefaultsDetection;
+	bool bSkipNewVariableDefaultsDetection = false;
+
+	/** Whether or not to disable the fast path for initializing native properties when constructing instances of this type */
+	bool bDisableNativePropertyInitFastPath = false;
 
 	TSharedPtr<FString> OutHeaderSourceCode;
 	TSharedPtr<FString> OutCppSourceCode;
@@ -161,17 +164,6 @@ public:
 		return (CompileType == EKismetCompileType::Full) 
 			|| (CompileType == EKismetCompileType::BytecodeOnly);
 	}
-
-	FKismetCompilerOptions()
-		: CompileType(EKismetCompileType::Full)
-		, bSaveIntermediateProducts(false)
-		, bRegenerateSkelton(true)
-		, bIsDuplicationInstigated(false)
-		, bReinstanceAndStubOnFailure(true)
-		, bSkipDefaultObjectValidation(false)
-		, bSkipFiBSearchMetaUpdate(false)
-	{
-	};
 };
 
 /** One metadata entry for a variable */

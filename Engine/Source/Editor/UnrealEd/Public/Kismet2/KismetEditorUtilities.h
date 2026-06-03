@@ -60,6 +60,8 @@ enum class EBlueprintCompileOptions
 	SkipNewVariableDefaultsDetection = 0x800,
 	/** Directs reinstancing to find and replace external references to the regenerated CDO during reference replacement - in general, this is not needed */
 	IncludeCDOInReferenceReplacement = 0x1000,
+	/** Disables the native property init fast path when constructing instances of this class, and skips custom property list generation at compile/load time */
+	DisableNativePropertyInitFastPath = 0x2000,
 };
 
 ENUM_CLASS_FLAGS(EBlueprintCompileOptions)
