@@ -181,7 +181,7 @@ namespace AndroidStackWalkHelpers
 #if HAS_LIBUNWIND
 // code based on unw_backtrace using signal context for the walk, note that this code was originally intended to walk the current stack.
 // Since it walks a signal context it includes the first frame.
-static int backtrace_signal(void* sigcontext, void **buffer, int size)
+static int backtrace_signal(void* sigcontext, uint64* buffer, int size)
 {
 	unw_cursor_t cursor;
 	unw_word_t ip;
@@ -203,7 +203,7 @@ static int backtrace_signal(void* sigcontext, void **buffer, int size)
 		{
 			return n;
 		}
-		buffer[n++] = (void *)(uintptr_t)ip;
+		buffer[n++] = (uint64)ip;
 	} while (unw_step(&cursor) > 0);
 
 	return n;
@@ -211,6 +211,28 @@ static int backtrace_signal(void* sigcontext, void **buffer, int size)
 #endif
 
 extern int32 unwind_backtrace_signal(void* sigcontext, uint64* Backtrace, int32 MaxDepth);
+
+// Returns the installed override, or this arch's built-in signal-context walker when none has
+// been set (nullptr on arches without one). No init ordering required: the default is resolved here.
+FSignalBacktraceFn FAndroidPlatformStackWalk::GetSignalBacktrace()
+{
+	if (const FSignalBacktraceFn Fn = SignalBacktrace.load(std::memory_order_relaxed))
+	{
+		return Fn;
+	}
+#if HAS_LIBUNWIND
+	return &backtrace_signal;
+#elif PLATFORM_ANDROID_ARM
+	return &unwind_backtrace_signal;
+#else
+	return nullptr;
+#endif
+}
+
+void FAndroidPlatformStackWalk::SetSignalBacktrace(FSignalBacktraceFn Fn)
+{
+	SignalBacktrace.store(Fn, std::memory_order_relaxed);
+}
 
 uint32 FAndroidPlatformStackWalk::CaptureStackBackTrace(uint64* BackTrace, uint32 MaxDepth, void* Context)
 {
@@ -242,9 +264,9 @@ uint32 FAndroidPlatformStackWalk::CaptureStackBackTrace(uint64* BackTrace, uint3
 	{
 		// Android signal handlers always catch signals before user handlers and passes it down to user later
 		// _Unwind_Backtrace does not use signal context and will produce wrong callstack in this case
-		// We use code from libcorkscrew to unwind backtrace using actual signal context
-		// Code taken from https://android.googlesource.com/platform/system/core/+/jb-dev/libcorkscrew/arch-arm/backtrace-arm.c
-		return unwind_backtrace_signal(Context, BackTrace, MaxDepth);
+		// Walk the actual signal context (default routes to libcorkscrew's unwind_backtrace_signal).
+		const FSignalBacktraceFn Fn = GetSignalBacktrace();
+		return Fn(Context, BackTrace, MaxDepth);
 	}
 	else
 	{
@@ -255,8 +277,9 @@ uint32 FAndroidPlatformStackWalk::CaptureStackBackTrace(uint64* BackTrace, uint3
 	{
 		// Android signal handlers always catch signals before user handlers and passes it down to user later
 		// unw_backtrace does not use signal context and will produce wrong callstack in this case
-		// We use code from libunwind to unwind backtrace using actual signal context
-		return backtrace_signal(Context, (void**)BackTrace, MaxDepth);
+		// Walk the actual signal context (default routes to libunwind's backtrace_signal).
+		const FSignalBacktraceFn Fn = GetSignalBacktrace();
+		return Fn(Context, BackTrace, MaxDepth);
 	}
 	else
 	{
