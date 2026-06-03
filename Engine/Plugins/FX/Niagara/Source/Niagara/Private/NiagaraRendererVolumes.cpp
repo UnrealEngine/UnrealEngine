@@ -11,6 +11,7 @@
 #include "Async/Async.h"
 #include "Components/LineBatchComponent.h"
 #include "Engine/World.h"
+#include "RenderUtils.h"
 #include "SceneInterface.h"
 
 #include "SceneView.h"
@@ -142,6 +143,11 @@ bool FNiagaraRendererVolumes::IsMaterialValid(const UMaterialInterface* Material
 FNiagaraDynamicDataBase* FNiagaraRendererVolumes::GenerateDynamicData(const FNiagaraSceneProxy* Proxy, const UNiagaraRendererProperties* InProperties, const FNiagaraEmitterInstance* Emitter) const
 {
 	using namespace NiagaraRendererVolumesLocal;
+
+	if (!DoesPlatformSupportHeterogeneousVolumes(GShaderPlatformForFeatureLevel[FeatureLevel]))
+	{
+		return nullptr;
+	}
 
 	const UNiagaraVolumeRendererProperties* Properties = CastChecked<const UNiagaraVolumeRendererProperties>(InProperties);
 	if (!Properties || !IsRendererEnabled(Properties, Emitter))
