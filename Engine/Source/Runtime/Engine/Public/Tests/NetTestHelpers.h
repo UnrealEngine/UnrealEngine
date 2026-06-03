@@ -375,12 +375,12 @@ public:
 	FPreTickAll PreTickAllDelegate;
 
 	/** Delegate called before any world Ticks are executed. Useful to update global systems that are normally ticked by Engine::Tick. */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FTick, float /*DeltaSeconds*/);
-	FTick PreGlobalTickDelegate;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPreTick, float /*DeltaSeconds*/);
+	FPreTick PreGlobalTickDelegate;
 
 	/** Delegate called after all world Ticks are executed. Useful to update global systems that are normally ticked by Engine::Tick. */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FTick, float /*DeltaSeconds*/);
-	FTick PostGlobalTickDelegate;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPostTick, float /*DeltaSeconds*/);
+	FPostTick PostGlobalTickDelegate;
 
 	/** Delegate called after a client finished connecting to the server */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClientConnected, const FTestWorldInstance& Client);
