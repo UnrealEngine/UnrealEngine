@@ -25,6 +25,7 @@ namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
 namespace UE::Cook { class FCookEventContext; }
 namespace UE::Cook { enum class ECookEvent : uint32; }
 class FConfigCacheIni;
+class FConfigFile;
 class FCustomPropertyConditionState;
 class FEditPropertyChain;
 class FObjectCollectSaveOverridesContext;
@@ -1407,8 +1408,11 @@ public:
 		class FProperty* PropertyToLoad = nullptr;
 		// if this is set, we only track what sections/keys are read from the config system, without modifying the Object at all
 		TArray<UE::ConfigAccessTracking::FConfigAccessData>* AccessedValues = nullptr;
-		// if set, this values will be read from this COnfigFile instead of looking up in ConfigSystem
-		FConfigFile* OverrideFile = nullptr;
+		// If set, values will be read from this FConfigFile instead of being looked up in ConfigSystem.
+		// The `_NoThreadSafety` suffix is a warning, LoadConfig will perform no thread safety, so the caller
+		// must make sure it can not be modified during the call. The usual use case is a locally loaded FConfigFile, so
+		// it is rare that this would be an issue
+		FConfigFile* OverrideFile_NoThreadSafety = nullptr;
 	};
 
 	COREUOBJECT_API void LoadConfig(const FLoadConfigParams& Context);

@@ -141,8 +141,8 @@ public:
 		Remove,
 		// !Foo=ClearArray
 		Clear,
-		// ^Array=Empty, means that this will clear any existing entries from an array property, unlike
-		// Clear which will leave the array propperty untouched (as nothing is in GConfig for the key) 
+		// ^Array=Empty, means that this will clear any existing entries from the array property itself, unlike
+		// Clear which only removes entries from the FConfigSection, and would leave the array in memory untouched
 		InitializeToEmpty,
 		// @Array=StructKey
 		ArrayOfStructKey,
@@ -575,7 +575,7 @@ class FConfigFile : private FConfigFileMap
 {
 public:
 	using SectionType = FConfigSection;
-	
+
 	bool Dirty : 1; // = false;
 	bool NoSave : 1; // = false;
 	bool bHasPlatformName : 1; // = false;
@@ -884,7 +884,7 @@ public:
 		return false;
 	}
 
-	CORE_API int32 GetArray(const TCHAR* Section, const TCHAR* Key, TArray<FString>& Value) const;
+	CORE_API int32 GetArray(const TCHAR* Section, const TCHAR* Key, TArray<FString>& Value, bool* bOutEmptyInitialized = nullptr) const;
 
 	/* Generic versions for use with templates */
 	bool GetValue(const TCHAR* Section, const TCHAR* Key, FString& Value) const
@@ -1040,7 +1040,7 @@ public:
 #endif
 
 private:
-	/** 
+	/**
 	 * Save the source hierarchy which was loaded out to a backup file so we can check future changes in the base/default configs
 	 */
 	void SaveSourceToBackupFile();
@@ -1522,12 +1522,15 @@ public:
 		bool&				Value,
 		const FString&	Filename
 	);
+	// if bOutEmptyInitialized is passed in, it will contain whether or not property should be emptied, even when there are
+	// no entries in the array - used with the ^Foo=Empty style config command to let a config file erase any code-specified defaults
 	CORE_API int32 GetArray
 	(
 		const TCHAR*		Section,
 		const TCHAR*		Key,
 		TArray<FString>&	out_Arr,
-		const FString&	Filename
+		const FString&	Filename,
+		bool*				bOutEmptyInitialized = nullptr
 	);
 	/** Loads a "delimited" list of strings
 	 * @param Section - Section of the ini file to load from
@@ -2028,6 +2031,13 @@ private:
 	/** We only auto-initialize other platform configs in the editor to not slow down programs like ShaderCOmpileWorker */
 	static CORE_API void AsyncInitializeConfigForPlatforms();
 #endif
+
+	/**
+	 * Shared function to safely call Body with proper mutexes. Used to Wrap GetString, GetArray, etc in a common set of code
+	 * A member function because it uses friend access in FConfigFile
+	 */
+	template<typename TFunc>
+	bool QueryConfigSafely(const TCHAR* LogScopeName, const TCHAR* Section, const TCHAR* Key, const FString& Filename, TFunc&& Body);
 
 	/** Serialize a bootstrapping state into or from an archive */
 	CORE_API void SerializeStateForBootstrap_Impl(FArchive& Ar);
