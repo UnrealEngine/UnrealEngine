@@ -2370,7 +2370,7 @@ namespace Chaos
 			if (bEnableNetworkPredictionDebug)
 			{
 				UE_LOGF(LogChaos, Log, "	-> Trying to Rewind Frame = %d | At Time = %f | Num Steps = %d | Resim Step = %d | Last Step = %d | Manager Size = %d", CurrentFrame,  MTime, NumResimSteps, ResimStep, LastStep, MarshallingManager.GetNumHistory_Internal());
-				for(auto& Handle : GetParticles().GetNonDisabledDynamicView())
+				for(Chaos::FTransientPBDRigidParticleHandle& Handle : GetParticles().GetNonDisabledDynamicView())
 				{
 					if(!Handle.IsSleeping())
 					{
@@ -2532,13 +2532,39 @@ namespace Chaos
 										GetEvolution()->ResetCollisions();
 									}
 
+									// On rewind, update the spacial acceleration after
+									if (bFirst)
+									{
+										SCOPED_NAMED_EVENT(ChaosRewindAndResim_ComputeSpacialAcceleration, FColor::Red);
+										const FReal BoundsExpansion = GetEvolution()->GetCollisionConstraints().GetDetectorSettings().BoundsExpansion;
+										auto ReseedForResim = [this, BoundsExpansion](Chaos::FTransientPBDRigidParticleHandle& Particle)
+											{
+												// Refresh particle bounds and mark dirty
+												if (Particle.HasCollision())
+												{
+													Particle.UpdateWorldSpaceState(FRigidTransform3(Particle.GetX(), Particle.GetR()), FVec3(BoundsExpansion));
+													GetEvolution()->DirtyParticle(Particle);
+												}
+											};
+										for (Chaos::FTransientPBDRigidParticleHandle& Particle : GetParticles().GetNonDisabledDynamicView())
+										{
+											ReseedForResim(Particle);
+										}
+										for (Chaos::FTransientPBDRigidParticleHandle& Particle : GetParticles().GetActiveMovingKinematicParticlesView())
+										{
+											ReseedForResim(Particle);
+										}
+										GetEvolution()->ComputeIntermediateSpatialAcceleration();
+									}
+
+
 									GetEvolution()->SetReset(bFirst);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 									if (bEnableNetworkPredictionDebug)
 									{
 										UE_LOGF(LogChaos, Log, "		-> Re-simulating Frame = %d (x%d dt)", TargetStep, ActualMultiplier);
-										for (auto& Handle : GetParticles().GetNonDisabledDynamicView())
+										for (Chaos::FTransientPBDRigidParticleHandle& Handle : GetParticles().GetNonDisabledDynamicView())
 										{
 											if (GetEvolution()->GetIslandManager().GetParticleIsland(Handle.Handle()))
 											{
