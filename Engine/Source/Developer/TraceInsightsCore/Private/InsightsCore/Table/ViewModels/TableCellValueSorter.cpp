@@ -124,6 +124,151 @@ FSorterByName::FSorterByName(TSharedRef<FTableColumn> InColumnRef)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FSorterByName::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
+{
+	if (bUseLocaleCorrectCollation)
+	{
+		SortUsingLocaleCorrectCollation(NodesToSort, SortMode);
+	}
+	else
+	{
+		SortFast(NodesToSort, SortMode);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FSorterByName::SortUsingLocaleCorrectCollation(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
+{
+	// Note: This implementation is faster than using the compare delegates.
+	//       It caches the display name once per node (avoiding repeated virtual GetDisplayName() calls)
+	//       and reuses a single ICU collator via FText::FSortPredicate, instead of constructing a new
+	//       collator on every comparison as FText::CompareTo() does.
+
+	const int32 NumElements = NodesToSort.Num();
+
+	struct FSortElement
+	{
+		const FBaseTreeNodePtr NodePtr;
+		FText DisplayName;
+	};
+	TArray<FSortElement> ElementsToSort;
+
+	// Cache the display name for each node.
+	ElementsToSort.Reset(NumElements);
+	for (const FBaseTreeNodePtr& NodePtr : NodesToSort)
+	{
+		if (ShouldCancelSort())
+		{
+			return;
+		}
+		ElementsToSort.Add({ NodePtr, NodePtr->GetDisplayName() });
+	}
+	ensure(ElementsToSort.Num() == NumElements);
+
+	const FText::FSortPredicate SortPredicate;
+
+	if (SortMode == ESortMode::Ascending)
+	{
+		ElementsToSort.Sort([&SortPredicate, this](const FSortElement& A, const FSortElement& B) -> bool
+		{
+			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
+
+			// Sort by name (ascending).
+			return SortPredicate(A.DisplayName, B.DisplayName);
+		});
+	}
+	else // if (SortMode == ESortMode::Descending)
+	{
+		ElementsToSort.Sort([&SortPredicate, this](const FSortElement& A, const FSortElement& B) -> bool
+		{
+			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
+
+			// Sort by name (descending).
+			return SortPredicate(B.DisplayName, A.DisplayName);
+		});
+	}
+
+	for (int32 Index = 0; Index < NumElements; ++Index)
+	{
+		NodesToSort[Index] = ElementsToSort[Index].NodePtr;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FSorterByName::SortFast(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
+{
+	// Note: Fast path (used when locale-correct collation is disabled).
+	//       Caches the display name once per node (avoiding repeated virtual GetDisplayName() calls),
+	//       then compares with ordinal, case-insensitive FString::Compare(ESearchCase::IgnoreCase).
+	//       No ICU collation is performed, so it is much cheaper per comparison than the locale path.
+	//       Trade-off: ordering is ordinal and culture-independent (e.g. accented characters sort
+	//       after 'z') rather than locale-aware. See SortUsingLocaleCorrectCollation() for the
+	//       culture-aware alternative.
+
+	const int32 NumElements = NodesToSort.Num();
+
+	struct FSortElement
+	{
+		const FBaseTreeNodePtr NodePtr;
+		FString DisplayName;
+	};
+	TArray<FSortElement> ElementsToSort;
+
+	// Cache the display name for each node.
+	ElementsToSort.Reset(NumElements);
+	for (const FBaseTreeNodePtr& NodePtr : NodesToSort)
+	{
+		if (ShouldCancelSort())
+		{
+			return;
+		}
+		ElementsToSort.Add({ NodePtr, NodePtr->GetDisplayName().ToString() });
+	}
+	ensure(ElementsToSort.Num() == NumElements);
+
+	if (SortMode == ESortMode::Ascending)
+	{
+		ElementsToSort.Sort([this](const FSortElement& A, const FSortElement& B) -> bool
+		{
+			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
+
+			const int32 Compare = A.DisplayName.Compare(B.DisplayName, ESearchCase::IgnoreCase);
+			if (Compare == 0)
+			{
+				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+			}
+
+			// Sort by name (ascending).
+			return Compare < 0;
+		});
+	}
+	else // if (SortMode == ESortMode::Descending)
+	{
+		ElementsToSort.Sort([this](const FSortElement& A, const FSortElement& B) -> bool
+		{
+			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
+
+			const int32 Compare = A.DisplayName.Compare(B.DisplayName, ESearchCase::IgnoreCase);
+			if (Compare == 0)
+			{
+				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+			}
+
+			// Sort by name (descending).
+			return Compare > 0;
+		});
+	}
+
+	for (int32 Index = 0; Index < NumElements; ++Index)
+	{
+		NodesToSort[Index] = ElementsToSort[Index].NodePtr;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // FSorterByTypeName
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -238,7 +383,7 @@ FSorterByInt64Value::FSorterByInt64Value(TSharedRef<FTableColumn> InColumnRef)
 
 void FSorterByInt64Value::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
 {
-	// Note: This implementation is faster than using delegates.
+	// Note: This implementation is faster than using the compare delegates.
 	//       It caches the values before sorting, in this way it minimizes the calls to Column.GetValue().
 
 	const FTableColumn& Column = *ColumnRef;
@@ -322,7 +467,7 @@ FSorterByFloatValue::FSorterByFloatValue(TSharedRef<FTableColumn> InColumnRef)
 
 void FSorterByFloatValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
 {
-	// Note: This implementation is faster than using delegates.
+	// Note: This implementation is faster than using the compare delegates.
 	//       It caches the values before sorting, in this way it minimizes the calls to Column.GetValue().
 
 	const FTableColumn& Column = *ColumnRef;
@@ -357,15 +502,18 @@ void FSorterByFloatValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode 
 		{
 			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
 
-			if (A.Value == B.Value)
+			// Sort by value (ascending).
+			if (A.Value < B.Value)
 			{
-				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+				return true;
 			}
-			else
+			if (B.Value < A.Value)
 			{
-				// Sort by value (ascending).
-				return A.Value < B.Value;
+				return false;
 			}
+
+			// equal, or a NaN is involved → deterministic fallback
+			INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
 		});
 	}
 	else // if (SortMode == ESortMode::Descending)
@@ -374,15 +522,18 @@ void FSorterByFloatValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode 
 		{
 			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
 
-			if (A.Value == B.Value)
+			// Sort by value (descending).
+			if (B.Value < A.Value)
 			{
-				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+				return true;
 			}
-			else
+			if (A.Value < B.Value)
 			{
-				// Sort by value (descending).
-				return B.Value < A.Value;
+				return false;
 			}
+
+			// equal, or a NaN is involved → deterministic fallback
+			INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
 		});
 	}
 
@@ -406,7 +557,7 @@ FSorterByDoubleValue::FSorterByDoubleValue(TSharedRef<FTableColumn> InColumnRef)
 
 void FSorterByDoubleValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
 {
-	// Note: This implementation is faster than using delegates.
+	// Note: This implementation is faster than using the compare delegates.
 	//       It caches the values before sorting, in this way it minimizes the calls to Column.GetValue().
 
 	const FTableColumn& Column = *ColumnRef;
@@ -441,15 +592,18 @@ void FSorterByDoubleValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode
 		{
 			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
 
-			if (A.Value == B.Value)
+			// Sort by value (ascending).
+			if (A.Value < B.Value)
 			{
-				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+				return true;
 			}
-			else
+			if (B.Value < A.Value)
 			{
-				// Sort by value (ascending).
-				return A.Value < B.Value;
+				return false;
 			}
+
+			// equal, or a NaN is involved → deterministic fallback
+			INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
 		});
 	}
 	else // if (SortMode == ESortMode::Descending)
@@ -458,15 +612,18 @@ void FSorterByDoubleValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode
 		{
 			INSIGHTS_DEFAULT_PRESORTING_NODES(A.NodePtr, B.NodePtr)
 
-			if (A.Value == B.Value)
+			// Sort by value (descending).
+			if (B.Value < A.Value)
 			{
-				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+				return true;
 			}
-			else
+			if (A.Value < B.Value)
 			{
-				// Sort by value (descending).
-				return B.Value < A.Value;
+				return false;
 			}
+
+			// equal, or a NaN is involved → deterministic fallback
+			INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
 		});
 	}
 
@@ -495,14 +652,18 @@ FSorterByCStringValue::FSorterByCStringValue(TSharedRef<FTableColumn> InColumnRe
 		const TCHAR* ValueA = OptionalValueA.IsSet() ? OptionalValueA.GetValue().CString : nullptr;
 		const TCHAR* ValueB = OptionalValueB.IsSet() ? OptionalValueB.GetValue().CString : nullptr;
 
-		// If any value is nullptr
-		if (!ValueA || !ValueB)
+		if (ValueA == ValueB)
 		{
-			if (!ValueA && !ValueB)
-			{
-				INSIGHTS_DEFAULT_SORTING_NODES(A, B)
-			}
-			return ValueA < ValueB;
+			INSIGHTS_DEFAULT_SORTING_NODES(A, B)
+		}
+
+		if (!ValueA)
+		{
+			return true;
+		}
+		if (!ValueB)
+		{
+			return false;
 		}
 
 		const int32 Compare = FCString::Stricmp(ValueA, ValueB);
@@ -527,14 +688,18 @@ FSorterByCStringValue::FSorterByCStringValue(TSharedRef<FTableColumn> InColumnRe
 		const TCHAR* ValueA = OptionalValueA.IsSet() ? OptionalValueA.GetValue().CString : nullptr;
 		const TCHAR* ValueB = OptionalValueB.IsSet() ? OptionalValueB.GetValue().CString : nullptr;
 
-		// If any value is nullptr
-		if (!ValueA || !ValueB)
+		if (ValueA == ValueB)
 		{
-			if (!ValueA && !ValueB)
-			{
-				INSIGHTS_DEFAULT_SORTING_NODES(A, B)
-			}
-			return ValueA > ValueB;
+			INSIGHTS_DEFAULT_SORTING_NODES(A, B)
+		}
+
+		if (!ValueA)
+		{
+			return false;
+		}
+		if (!ValueB)
+		{
+			return true;
 		}
 
 		const int32 Compare = FCString::Stricmp(ValueA, ValueB);
@@ -564,7 +729,7 @@ FSorterByTextValue::FSorterByTextValue(TSharedRef<FTableColumn> InColumnRef)
 
 void FSorterByTextValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
 {
-	// Note: This implementation is faster than using delegates.
+	// Note: This implementation is faster than using the compare delegates.
 	//       It caches the values before sorting, in this way it minimizes the calls to Column.GetValue().
 
 	const FTableColumn& Column = *ColumnRef;
@@ -614,7 +779,6 @@ void FSorterByTextValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode S
 			{
 				return true;
 			}
-
 			if (!B.ValueId.IsValidId())
 			{
 				return false;
@@ -623,8 +787,14 @@ void FSorterByTextValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode S
 			const FString& ValueA = UniqueValues[A.ValueId];
 			const FString& ValueB = UniqueValues[B.ValueId];
 
+			const int32 Compare = ValueA.Compare(ValueB, ESearchCase::IgnoreCase);
+			if (Compare == 0)
+			{
+				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+			}
+
 			// Sort by value (ascending).
-			return ValueA.Compare(ValueB, ESearchCase::IgnoreCase) <= 0;
+			return Compare < 0;
 		});
 	}
 	else // if (SortMode == ESortMode::Descending)
@@ -640,19 +810,24 @@ void FSorterByTextValue::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode S
 
 			if (!A.ValueId.IsValidId())
 			{
-				return true;
+				return false;
 			}
-
 			if (!B.ValueId.IsValidId())
 			{
-				return false;
+				return true;
 			}
 
 			const FString& ValueA = UniqueValues[A.ValueId];
 			const FString& ValueB = UniqueValues[B.ValueId];
 
+			const int32 Compare = ValueA.Compare(ValueB, ESearchCase::IgnoreCase);
+			if (Compare == 0)
+			{
+				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+			}
+
 			// Sort by value (descending).
-			return ValueA.Compare(ValueB, ESearchCase::IgnoreCase) >= 0;
+			return Compare > 0;
 		});
 	}
 
@@ -676,7 +851,7 @@ FSorterByTextValueWithId::FSorterByTextValueWithId(TSharedRef<FTableColumn> InCo
 
 void FSorterByTextValueWithId::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const
 {
-	// Note: This implementation is faster than using delegates.
+	// Note: This implementation is faster than using the compare delegates.
 	//       It caches the values before sorting, in this way it minimizes the calls to Column.GetValue().
 
 	const FTableColumn& Column = *ColumnRef;
@@ -738,7 +913,6 @@ void FSorterByTextValueWithId::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESort
 			{
 				return true;
 			}
-
 			if (B.ValueIndex < 0)
 			{
 				return false;
@@ -747,8 +921,14 @@ void FSorterByTextValueWithId::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESort
 			const FString& ValueA = UniqueValues[A.ValueIndex];
 			const FString& ValueB = UniqueValues[B.ValueIndex];
 
+			const int32 Compare = ValueA.Compare(ValueB, ESearchCase::IgnoreCase);
+			if (Compare == 0)
+			{
+				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+			}
+
 			// Sort by value (ascending).
-			return ValueA.Compare(ValueB, ESearchCase::IgnoreCase) <= 0;
+			return Compare < 0;
 		});
 	}
 	else // if (SortMode == ESortMode::Descending)
@@ -764,19 +944,24 @@ void FSorterByTextValueWithId::Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESort
 
 			if (A.ValueIndex < 0)
 			{
-				return true;
+				return false;
 			}
-
 			if (B.ValueIndex < 0)
 			{
-				return false;
+				return true;
 			}
 
 			const FString& ValueA = UniqueValues[A.ValueIndex];
 			const FString& ValueB = UniqueValues[B.ValueIndex];
 
+			const int32 Compare = ValueA.Compare(ValueB, ESearchCase::IgnoreCase);
+			if (Compare == 0)
+			{
+				INSIGHTS_DEFAULT_SORTING_NODES(A.NodePtr, B.NodePtr)
+			}
+
 			// Sort by value (descending).
-			return ValueA.Compare(ValueB, ESearchCase::IgnoreCase) >= 0;
+			return Compare > 0;
 		});
 	}
 

@@ -110,6 +110,17 @@ class FSorterByName : public FTableCellValueSorter
 {
 public:
 	UE_API FSorterByName(TSharedRef<FTableColumn> InColumnRef);
+
+	UE_API virtual void Sort(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const override;
+
+	void SetLocaleCorrectCollation(bool bOnOff) { bUseLocaleCorrectCollation = bOnOff; }
+	bool IsLocaleCorrectCollationEnabled() const { return bUseLocaleCorrectCollation; }
+
+private:
+	void SortUsingLocaleCorrectCollation(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const;
+	void SortFast(TArray<FBaseTreeNodePtr>& NodesToSort, ESortMode SortMode) const;
+
+	bool bUseLocaleCorrectCollation = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
