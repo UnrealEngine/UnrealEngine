@@ -496,7 +496,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 
 	const bool bHasMeshSpaceLayer = Layers.ContainsByPredicate([](const FAnimSequenceTransformProviderLayer& Layer) { return Layer.bMeshSpaceRotation; });
 	const int32 MaxBonesPerGroup = bHasMeshSpaceLayer ? SKINNING_MAX_BONES_PER_GROUP_MESHSPACE : SKINNING_MAX_BONES_PER_GROUP;
-	const int32 MinLODLevel = ExtensionProxy->GetMeshObject() ? ExtensionProxy->GetMeshObject()->MinLODLevel : 0;
+	const int32 MinLODLevel = ExtensionProxy->GetMeshObject() ? ExtensionProxy->GetMeshObject()->GetMinLOD() : 0;
 	for (int32 LODIndex = MinLODLevel; LODIndex < RenderData->LODRenderData.Num(); ++LODIndex)
 	{
 		if (RenderData->LODRenderData[LODIndex].RequiredBones.Num() > MaxBonesPerGroup)

@@ -151,7 +151,7 @@ void FSkinningSceneExtensionProxy::GetSocketBoneIndices(const USkinnedAsset* InS
 void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 {
 	check(BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap);
-	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(bHasUnifiedBoneMap ? MeshObject->MinLODLevel : LODIndex);
+	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(bHasUnifiedBoneMap ? MeshObject->GetMinLOD() : LODIndex);
 	check(!Sections.IsEmpty());
 
 	MaxBoneTransformCount = 0;

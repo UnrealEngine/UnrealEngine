@@ -574,7 +574,7 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 	ProxyUserData->bIsNaniteMesh = bIsNaniteMesh;
 
 	const int32 NumLODs = bIsNaniteMesh ? 1 : MeshRenderData->LODRenderData.Num();
-	const int32 MinLODIndex = bIsNaniteMesh ? 0 : (int32)MeshObject->MinLODLevel;
+	const int32 MinLODIndex = bIsNaniteMesh ? 0 : MeshObject->GetMinLOD();
 	ProxyUserData->MinLODLevel = MinLODIndex;
 
 	ProxyUserData->LODs.SetNum(NumLODs);

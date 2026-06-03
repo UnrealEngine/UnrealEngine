@@ -69,6 +69,13 @@ static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesAnimationBounds(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesEnableTick(
+	TEXT("r.InstancedSkinnedMeshes.EnableTick"),
+	0,
+	TEXT("When non-zero, UInstancedSkinnedMeshComponent ticks via the base class tick path."),
+	ECVF_Default
+);
+
 static FSkeletalMeshObject* CreateInstancedSkeletalMeshObjectFunction(void* UserData, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	return FInstancedSkinnedMeshSceneProxyDesc::CreateMeshObject(FInstancedSkinnedMeshSceneProxyDesc(Cast<UInstancedSkinnedMeshComponent>(InComponent)), InRenderData, InFeatureLevel);
@@ -292,6 +299,12 @@ void UInstancedSkinnedMeshComponent::OnRegister()
 	{
 		InstanceDataManager.Reset(InstanceData.Num());
 		InstanceDataManager.ClearChangeTracking();
+	}
+
+	// ISKM has no per-frame game-thread work. r.InstancedSkinnedMeshes.EnableTick 1 to restore.
+	if (CVarInstancedSkinnedMeshesEnableTick.GetValueOnGameThread() == 0)
+	{
+		PrimaryComponentTick.SetTickFunctionEnable(false);
 	}
 
 	OnRegistered.Broadcast(this);

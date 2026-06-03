@@ -62,7 +62,12 @@ public:
 
 	virtual int32 GetLOD() const override
 	{
-		return DynamicData ? DynamicData->LODIndex : 0;
+		// Instancing skips the game thread round trip and uses the render thread data directly.
+		if (SkeletalMeshRenderData)
+		{
+			return FMath::Max3<int32>(WorkingMinDesiredLODLevel, MinLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
+		}
+		return MinLODLevel;
 	}
 
 	virtual bool HaveValidDynamicData() const override

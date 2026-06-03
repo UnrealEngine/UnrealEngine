@@ -15,6 +15,7 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "MeshUVChannelInfo.h"
 #include "SkeletalMeshTypes.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderMath.h"
 #include "Async/Mutex.h"
 #include "Matrix3x4.h"
@@ -276,6 +277,17 @@ public:
 
 	/** Get the LOD to render this mesh at. */
 	virtual int32 GetLOD() const = 0;
+
+	/** Lowest LOD this MeshObject can currently draw, clamped to the streamer's resident floor. */
+	int32 GetMinLOD() const
+	{
+		if (SkeletalMeshRenderData)
+		{
+			return FMath::Max<int32>(MinLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
+		}
+		return MinLODLevel;
+	}
+
 	/** 
 	 * Enable blend weight rendering in the editor
 	 * @param bEnabled - turn on or off the rendering mode
