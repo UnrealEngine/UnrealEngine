@@ -657,6 +657,12 @@ void MetaHumanCreatorBodyAPI::DumpState(const State& State, trio::BoundedIOStrea
     m->ptr.DumpState(*State.m->ptr, Stream);
 }
 
+void MetaHumanCreatorBodyAPI::CompareStates(const State& A, const State& B,
+                                            const char* labelA, const char* labelB) const
+{
+    m->ptr.CompareStates(*A.m->ptr, *B.m->ptr, labelA, labelB);
+}
+
 bool MetaHumanCreatorBodyAPI::RestoreState(trio::BoundedIOStream* Stream, std::shared_ptr<MetaHumanCreatorBodyAPI::State> OutState) const
 {
     try

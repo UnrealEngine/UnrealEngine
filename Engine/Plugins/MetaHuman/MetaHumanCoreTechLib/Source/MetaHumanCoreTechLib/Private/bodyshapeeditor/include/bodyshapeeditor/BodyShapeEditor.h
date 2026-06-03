@@ -154,6 +154,13 @@ public:
     std::shared_ptr<State> RestoreState(trio::BoundedIOStream* InputStream);
     void DumpState(const State& State, trio::BoundedIOStream* OutputStream);
 
+    //! Log a per-field diff between two states. Useful for understanding why
+    //! the result of a blend / restore / solve doesn't match a reference.
+    //! Only fields that actually differ are printed; matrices are summarised
+    //! with shape + max|Δ| + ‖Δ‖₂ + nonzero entry count.
+    void CompareStates(const State& a, const State& b,
+                       const char* labelA = "A", const char* labelB = "B") const;
+
     void Solve(State& State, float priorWeight = 1.0f, const int iterations = 2) const;
 
     struct FitToTargetOptions {

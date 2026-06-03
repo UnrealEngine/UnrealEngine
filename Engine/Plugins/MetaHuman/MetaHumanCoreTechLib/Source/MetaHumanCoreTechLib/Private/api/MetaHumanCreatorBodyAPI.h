@@ -90,6 +90,11 @@ public:
     TITAN_API void DumpState(const State& State, trio::BoundedIOStream* Stream) const;
     TITAN_API bool RestoreState(trio::BoundedIOStream* Stream, std::shared_ptr<State> OutState) const;
 
+    //! Log a per-field diff between two body states. Useful for understanding
+    //! blend / restore mismatches.
+    TITAN_API void CompareStates(const State& A, const State& B,
+                                 const char* labelA = "A", const char* labelB = "B") const;
+
     //! Add Legacy body - dna needs to contine the combined body/face model
     TITAN_API void AddLegacyBody(const dna::Reader* LegacyBody, const av::StringView& LegacyBodyName);
 

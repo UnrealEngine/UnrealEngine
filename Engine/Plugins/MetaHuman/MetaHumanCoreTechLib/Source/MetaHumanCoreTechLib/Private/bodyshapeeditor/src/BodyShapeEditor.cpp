@@ -5677,6 +5677,208 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
     return state;
 }
 
+void BodyShapeEditor::CompareStates(const State& a, const State& b,
+                                    const char* labelA, const char* labelB) const
+{
+    LOG_INFO("CompareStates: '{}' vs '{}'", labelA, labelB);
+
+    auto scalarF = [&](const char* name, float va, float vb)
+    {
+        if (va != vb) LOG_INFO("  {}: {} != {} (Δ={})", name, va, vb, vb - va);
+    };
+    auto scalarB = [&](const char* name, bool va, bool vb)
+    {
+        if (va != vb) LOG_INFO("  {}: {} != {}", name, va, vb);
+    };
+    auto scalarS = [&](const char* name, const std::string& va, const std::string& vb)
+    {
+        if (va != vb) LOG_INFO("  {}: '{}' != '{}'", name, va, vb);
+    };
+
+    // Scalars / flags
+    scalarS("ModelVersion",        a.m->ModelVersion,       b.m->ModelVersion);
+    scalarF("VertexDeltaScale",    a.m->VertexDeltaScale,   b.m->VertexDeltaScale);
+    scalarF("ScaleFactor",         a.m->ScaleFactor,        b.m->ScaleFactor);
+    scalarF("faceBlend",           a.m->faceBlend,          b.m->faceBlend);
+    scalarF("seamBlend",           a.m->seamBlend,          b.m->seamBlend);
+    scalarB("FloorOffsetApplied",  a.m->FloorOffsetApplied, b.m->FloorOffsetApplied);
+    scalarB("EvaluatePose",        a.m->EvaluatePose,       b.m->EvaluatePose);
+
+    // Generic matrix diff helper: shape mismatch / max|Δ| / ‖Δ‖₂ / nonzero count.
+    auto matrixDiff = [&](const char* name,
+                          const Eigen::Ref<const Eigen::MatrixXf>& A,
+                          const Eigen::Ref<const Eigen::MatrixXf>& B)
+    {
+        if (A.rows() != B.rows() || A.cols() != B.cols())
+        {
+            LOG_INFO("  {}: shape mismatch ({}x{} vs {}x{})",
+                     name, (int)A.rows(), (int)A.cols(), (int)B.rows(), (int)B.cols());
+            return;
+        }
+        if (A.size() == 0) return;
+        const Eigen::MatrixXf D = A - B;
+        const float maxAbs = D.cwiseAbs().maxCoeff();
+        if (maxAbs < 1e-7f) return;
+        const float l2 = D.norm();
+        const int nonzero = (int)(D.array() != 0).count();
+        LOG_INFO("  {}: shape {}x{} — max|Δ|={}, ‖Δ‖₂={}, nonzero={}",
+                 name, (int)A.rows(), (int)A.cols(), maxAbs, l2, nonzero);
+    };
+
+    matrixDiff("GuiControls",   a.m->GuiControls,   b.m->GuiControls);
+    matrixDiff("VertexDeltas",  a.m->VertexDeltas,  b.m->VertexDeltas);
+    matrixDiff("BodySeamDelta", a.m->BodySeamDelta, b.m->BodySeamDelta);
+
+    // RawControls — full per-name diff sorted by |Δ| descending. The summary
+    // is one line, then one line per differing control with its name and
+    // before/after values. Catches "blend only touches a subset of controls"
+    // cases — pose_driver / pose_rigid stems will dominate here.
+    {
+        const Eigen::VectorXf& av = a.m->RawControls;
+        const Eigen::VectorXf& bv = b.m->RawControls;
+        if (av.size() != bv.size())
+        {
+            LOG_INFO("  RawControls: shape mismatch ({} vs {})", (int)av.size(), (int)bv.size());
+        }
+        else
+        {
+            const auto& rawNames = m->poseLogic->RawControlNames();
+            std::vector<std::tuple<float, int, float, float>> diffs;  // (|Δ|, idx, va, vb)
+            for (int i = 0; i < (int)av.size(); ++i)
+            {
+                const float d = bv[i] - av[i];
+                if (std::fabs(d) > 1e-7f)
+                    diffs.emplace_back(std::fabs(d), i, av[i], bv[i]);
+            }
+            if (!diffs.empty())
+            {
+                std::sort(diffs.begin(), diffs.end(),
+                          [](const auto& x, const auto& y) { return std::get<0>(x) > std::get<0>(y); });
+                LOG_INFO("  RawControls: {} of {} differ (sorted by |Δ| descending):",
+                         diffs.size(), (int)av.size());
+                for (const auto& [absD, idx, va, vb] : diffs)
+                {
+                    const std::string& name = (idx < (int)rawNames.size()) ? rawNames[idx] : std::string("<oob>");
+                    LOG_INFO("    {} [idx={}]: {} -> {} (Δ={})", name, idx, va, vb, vb - va);
+                }
+            }
+        }
+    }
+
+    // Build the set of "core" joints — those in any region's regionToJoints
+    // list. Corrective / twist / bulge joints aren't in any region and get
+    // re-derived by the rig logic anyway, so they're filtered out below.
+    std::set<int> coreJoints;
+    for (const auto& [_region, jointList] : m->regionToJoints)
+        coreJoints.insert(jointList.begin(), jointList.end());
+
+    // JointDeltas — restricted to core joints, full per-joint diff sorted by
+    // ‖Δ‖ descending.
+    {
+        const Eigen::Matrix3Xf& aj = a.m->JointDeltas;
+        const Eigen::Matrix3Xf& bj = b.m->JointDeltas;
+        if (aj.cols() != bj.cols())
+        {
+            LOG_INFO("  JointDeltas (core): col count mismatch ({} vs {})", (int)aj.cols(), (int)bj.cols());
+        }
+        else
+        {
+            const auto& jointNames = m->rigGeometry->GetJointNames();
+            std::vector<std::tuple<float, int, Eigen::Vector3f, Eigen::Vector3f>> diffs;
+            for (int ji : coreJoints)
+            {
+                if (ji >= (int)aj.cols() || ji >= (int)bj.cols()) continue;
+                const Eigen::Vector3f va = aj.col(ji);
+                const Eigen::Vector3f vb = bj.col(ji);
+                const float n = (vb - va).norm();
+                if (n > 1e-6f) diffs.emplace_back(n, ji, va, vb);
+            }
+            if (!diffs.empty())
+            {
+                std::sort(diffs.begin(), diffs.end(),
+                          [](const auto& x, const auto& y) { return std::get<0>(x) > std::get<0>(y); });
+                LOG_INFO("  JointDeltas (core joints only): {} of {} differ (sorted by ‖Δ‖ descending):",
+                         diffs.size(), coreJoints.size());
+                for (const auto& [n, ji, va, vb] : diffs)
+                {
+                    const std::string& name = (ji < (int)jointNames.size()) ? jointNames[ji] : std::string("<oob>");
+                    LOG_INFO("    {} [idx={}]: ({}, {}, {}) -> ({}, {}, {}) (‖Δ‖={})",
+                             name, ji, va.x(), va.y(), va.z(), vb.x(), vb.y(), vb.z(), n);
+                }
+            }
+        }
+    }
+
+    // Joint matrices: per-joint trans/linear deltas restricted to core joints.
+    auto jointMatricesDiff = [&](const char* name,
+                                 const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& A,
+                                 const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& B)
+    {
+        if (A.size() != B.size())
+        {
+            LOG_INFO("  {} (core): count mismatch ({} vs {})", name, A.size(), B.size());
+            return;
+        }
+        if (A.empty()) return;
+        float maxT = 0.0f, maxL = 0.0f;
+        int   nDiff = 0;
+        for (int ji : coreJoints)
+        {
+            if (ji >= (int)A.size()) continue;
+            const float tDiff = (A[ji].translation() - B[ji].translation()).norm();
+            const float lDiff = (A[ji].linear()      - B[ji].linear()).norm();
+            if (tDiff > 1e-6f || lDiff > 1e-6f) ++nDiff;
+            if (tDiff > maxT) maxT = tDiff;
+            if (lDiff > maxL) maxL = lDiff;
+        }
+        if (nDiff > 0)
+        {
+            LOG_INFO("  {} (core joints only): {} of {} differ — max ‖Δtrans‖={}, max ‖Δlinear‖={}",
+                     name, nDiff, coreJoints.size(), maxT, maxL);
+        }
+    };
+    jointMatricesDiff("JointBindMatrices", a.m->JointBindMatrices, b.m->JointBindMatrices);
+    jointMatricesDiff("WorldMatrices",     a.m->WorldMatrices,     b.m->WorldMatrices);
+
+    // faceState — compare via SerializeToVector (same surface the blend uses).
+    {
+        const bool hasA = a.m->faceState.has_value();
+        const bool hasB = b.m->faceState.has_value();
+        if (hasA != hasB)
+        {
+            LOG_INFO("  faceState: presence differs (A={}, B={})", hasA, hasB);
+        }
+        else if (hasA && hasB)
+        {
+            const Eigen::VectorXf vA = a.m->faceState->SerializeToVector();
+            const Eigen::VectorXf vB = b.m->faceState->SerializeToVector();
+            if (vA.size() != vB.size())
+            {
+                LOG_INFO("  faceState (serialized): size differs ({} vs {})", vA.size(), vB.size());
+            }
+            else
+            {
+                const Eigen::VectorXf d = vA - vB;
+                const float maxAbs = d.cwiseAbs().maxCoeff();
+                if (maxAbs > 1e-7f)
+                {
+                    LOG_INFO("  faceState (serialized): size={} — max|Δ|={}, ‖Δ‖₂={}",
+                             vA.size(), maxAbs, d.norm());
+                }
+            }
+        }
+    }
+
+    // LockedControlIndices: size + element-wise.
+    if (a.m->LockedControlIndices != b.m->LockedControlIndices)
+    {
+        LOG_INFO("  LockedControlIndices: differ (A.size={}, B.size={})",
+                 a.m->LockedControlIndices.size(), b.m->LockedControlIndices.size());
+    }
+
+    LOG_INFO("CompareStates: done");
+}
+
 void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* OutputStream)
 {
     MHCBinaryOutputArchive archive { OutputStream };
