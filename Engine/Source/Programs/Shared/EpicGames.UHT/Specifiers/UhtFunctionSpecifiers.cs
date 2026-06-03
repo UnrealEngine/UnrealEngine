@@ -439,6 +439,14 @@ namespace EpicGames.UHT.Parsers
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseRTFMAlwaysOpen;
 				}
+				else if (key.Equals("read_only", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseReadOnly;
+				}
+				else if (key.Equals("no_effect", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseNoEffect;
+				}
 				else if (key.Equals("extension_method", StringComparison.OrdinalIgnoreCase))
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseExtensionMethod;

@@ -152,6 +152,16 @@ namespace EpicGames.UHT.Types
 		/// True if the function is an extension method
 		/// </summary>
 		VerseExtensionMethod = 1 << 24,
+
+		/// <summary>
+		/// True if the function doesn't write
+		/// </summary>
+		VerseReadOnly = 1 << 25,
+
+		/// <summary>
+		/// True if the function has no effect
+		/// </summary>
+		VerseNoEffect = 1 << 26,
 	}
 
 	/// <summary>

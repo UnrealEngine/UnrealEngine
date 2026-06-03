@@ -2063,10 +2063,20 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isExtensionMethod = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod);
 			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
 			bool isAlwaysOpen = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseRTFMAlwaysOpen);
+			bool isReadOnly = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseReadOnly);
+			bool isNoEffect = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoEffect);
 
 			// V_MARSHALLING_...
 			{
 				builder.Append("\tV_MARSHALLING_PARAM_BEGIN\r\n");
+				if (!isNoEffect)
+				{
+					builder.Append("\tV_REQUIRE_CONCRETE_EFFECT_TOKEN\r\n");
+				}
+				if (!isReadOnly)
+				{
+					builder.Append("\tV_BUMP_NATIVE_WRITE_EPOCH\r\n");
+				}
 				if (isVerseVM || !isCoroutine)
 				{
 					ReadOnlySpan<UhtType> arguments = function.ParameterProperties.Span;
