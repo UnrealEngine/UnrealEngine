@@ -408,6 +408,13 @@ void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputVal
 
 void FModuleInputValue::Merge(const FModuleInputValue& From)
 {
+	if (!bHasValue)
+	{
+		Set(From);
+		bHasValue = true;
+		return;
+	}
+
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
@@ -434,6 +441,13 @@ void FModuleInputValue::Merge(const FModuleInputValue& From)
 
 void FModuleInputValue::Combine(const FModuleInputValue& With)
 {
+	if (!bHasValue)
+	{
+		Set(With);
+		bHasValue = true;
+		return;
+	}
+
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
@@ -465,8 +479,10 @@ void FModuleInputValue::Average(const FModuleInputValue& With)
 	if (!bHasValue)
 	{
 		Set(With);
+		bHasValue = true;
 		return;
 	}
+
 	switch (GetValueType())
 	{
 	case EModuleInputValueType::MBoolean:
