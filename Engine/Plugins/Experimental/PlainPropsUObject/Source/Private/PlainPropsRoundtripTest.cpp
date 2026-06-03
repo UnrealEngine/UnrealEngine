@@ -394,6 +394,8 @@ private:
 
 #if PP_WITH_ENGINE_HOOKS
 
+bool ShouldUseHooks(FArchive&);
+
 class FPersistentBatchLoader
 	: public FBatchLoader
 {
@@ -1187,7 +1189,7 @@ struct FPlainPropsLinkerSandbox
 
 	static const FObjectExport* LoadInternal(UObject* Object, FArchive& Ar)
 	{
-		if (!Ar.IsLoading() || !Ar.IsPersistent() || Ar.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
+		if (!ShouldUseHooks(Ar))
 		{
 			return nullptr;
 		}

@@ -175,6 +175,16 @@ void FSerializeHooks::OnEnd()
 static FCriticalSection					GHooksMapLock;
 static TMap<UPTRINT, FSerializeHooks*>	GHooksMap;
 
+bool ShouldUseHooks(FArchive& Archive)
+{
+	if (!Archive.IsLoading() || !Archive.IsPersistent() || Archive.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 static bool SerializePropertiesOverride(UPTRINT Key, FArchive* Archive, uint8* Ptr)
 {
 	FScopeLock Lock(&GHooksMapLock);
@@ -198,6 +208,11 @@ static bool SerializePropertiesOverride(UPTRINT Key, FArchive* Archive, uint8* P
 	// begin
 	if (Archive != nullptr)
 	{
+		if (!ShouldUseHooks(Archive ? *Archive : *(FLinkerLoad*)Key))
+		{
+			return false;
+		}
+
 		FSerializeHooks*& Lookup = GHooksMap.FindOrAdd(Key, nullptr);	
 		check(Lookup == nullptr);
 
