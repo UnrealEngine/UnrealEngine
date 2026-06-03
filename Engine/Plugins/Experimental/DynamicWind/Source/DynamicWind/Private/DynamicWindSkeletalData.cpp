@@ -118,10 +118,12 @@ static TAutoConsoleVariable<float> CVarDefaultTrunkInertiaScale(
 	TEXT("Default trunk modal inertia scale."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
-static TAutoConsoleVariable<float> CVarDefaultSheddingFrequencyScale(
-	TEXT("DynamicWind.Default.SheddingFrequencyScale"), 0.075f,
-	TEXT("Default multiplier on Strouhal-derived vortex shedding frequency. 1.0 = real cylinder. ")
-	TEXT("Lower values slow the lateral flutter without affecting wind-speed scaling."),
+static TAutoConsoleVariable<float> CVarDefaultFlutterFrequency(
+	TEXT("DynamicWind.Default.Flutter.Frequency"), 1.0f,
+	TEXT("Default flutter frequency as a MULTIPLE of each bone's natural frequency, used when a ")
+	TEXT("simulation group doesn't override FlutterFrequency. The always-on flutter oscillator resonates ")
+	TEXT("at natural × this (climbing further with the wind-frequency ramp); shedding drives it there. ")
+	TEXT(">1 = fast shimmer above sway, <1 = slower, =1 = sway rate."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarDefaultHardBendClamp(
@@ -260,13 +262,15 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 
 	Out.InertiaScale = bIsTrunk ? CVarDefaultTrunkInertiaScale.GetValueOnAnyThread() : CVarDefaultBranchInertiaScale.GetValueOnAnyThread();
 
-	Out.SheddingFrequencyScale = (Group && Group->bOverrideSheddingFrequencyScale)
-		? Group->SheddingFrequencyScale
-		: CVarDefaultSheddingFrequencyScale.GetValueOnAnyThread();
+	Out.FlutterFrequency = (Group && Group->bOverrideFlutterFrequency)
+		? Group->FlutterFrequency
+		: CVarDefaultFlutterFrequency.GetValueOnAnyThread();
 
 	Out.bUseHardBendClamp = (Group && Group->bOverrideUseHardBendClamp)
 		? Group->bUseHardBendClamp
 		: (CVarDefaultHardBendClamp.GetValueOnAnyThread() != 0);
+
+	Out.WindResponseScale = Group ? Group->WindResponseScale : 1.0f;
 
 	return Out;
 }

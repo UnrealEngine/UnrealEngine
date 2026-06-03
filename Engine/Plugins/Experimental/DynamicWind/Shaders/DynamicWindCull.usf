@@ -10,6 +10,7 @@
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/WaveOpUtil.ush"
 #include "/Engine/Private/SceneCulling/SceneCulling.ush"
+#include "/Engine/Private/ViewData.ush"
 #include "/Plugin/DynamicWind/DynamicWindUtils.ush"
 
 StructuredBuffer<uint>                              AssetIndexByPrimitive;  // uint16 AssetIndex (or 0xFFFF) packed 2 per uint32
@@ -118,6 +119,34 @@ void InstanceCullMain(uint3 GroupId : SV_GroupID, uint GroupThreadIndex : SV_Gro
 	{
 		return;
 	}
+
+#if DYNAMIC_WIND_USE_DEFORMING_HINT
+	// Demotion hint: for Nanite instances, if no view marked this instance as deforming
+	// this frame (offscreen, or below AnimationMinScreenSize), skip the cull emit and let
+	// Sweep's grace period demote the slot to the cardinal slice. Cardinal sim continues
+	// globally so re-promotion seeds from a coherent, continuously-integrated source.
+	//
+	// Gate on Nanite-only: NaniteSkinningUpdateViewData is currently the sole writer to
+	// DeformingInstanceViewMask, so non-Nanite skinned content reads as "not deforming"
+	// and would mass-demote on first hit if we tested it unconditionally.
+	if (InstanceData.NaniteRuntimeResourceID != 0xFFFFFFFFu)
+	{
+		const uint NumPrimaryViews = GetViewData().NumSceneRendererPrimaryViews;
+		bool bAnyViewAnimating = false;
+		for (uint ViewIndex = 0u; ViewIndex < NumPrimaryViews; ++ViewIndex)
+		{
+			if (IsInstanceDeforming(InstanceId, (int)ViewIndex))
+			{
+				bAnyViewAnimating = true;
+				break;
+			}
+		}
+		if (!bAnyViewAnimating)
+		{
+			return;
+		}
+	}
+#endif
 
 	// Broad-phase: world-space bounding sphere; OBB test only runs on survivors.
 	const FDFVector3 InstanceCenterDF = DFMultiplyAffine(InstanceData.LocalBoundsCenter, InstanceData.LocalToWorld);

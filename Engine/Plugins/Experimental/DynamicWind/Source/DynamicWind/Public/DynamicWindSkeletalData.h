@@ -125,19 +125,19 @@ struct FDynamicWindSimulationGroupData
 
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data")
 	bool bUseDualInfluence = false;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "!bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float Influence = 0.0f;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float MinInfluence = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float MaxInfluence = 0.0f;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(EditCondition = "bUseDualInfluence", ClampMin=0.0f, ClampMax=1.0f))
 	float ShiftTop = 0.0f;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Skeletal Data", meta=(DisplayName = "Is Trunk?"))
 	bool bIsTrunkGroup = false;
 
@@ -204,12 +204,14 @@ struct FDynamicWindSimulationGroupData
 	float LengthFrequencyVariation = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
-	bool bOverrideSheddingFrequencyScale = false;
+	bool bOverrideFlutterFrequency = false;
 
-	/** Multiplier on Strouhal-derived vortex shedding frequency. 1.0 matches a real cylinder;
-	 *  values <1 slow the lateral flutter without changing wind-speed scaling. */
-	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideSheddingFrequencyScale", ClampMin="0.0", ClampMax="0.5", UIMin="0.0", UIMax="0.2", Delta="0.005"))
-	float SheddingFrequencyScale = 0.075f;
+	/** Vortex-shedding flutter frequency for this group, as a multiple of each bone's natural
+	 *  frequency. The flutter oscillator resonates at natural × this value (scaled further by
+     *  the wind-frequency ramp); the shedding force drives it there. >1 gives fast shimmer above
+     *  the slow sway, <1 is slower. Different foliage types can shimmer at different rates. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideFlutterFrequency", ClampMin="0.0", ClampMax="12.0", UIMin="1.0", UIMax="8.0", Delta="0.1"))
+	float FlutterFrequency = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(InlineEditConditionToggle))
 	bool bOverrideUseHardBendClamp = false;
@@ -219,6 +221,10 @@ struct FDynamicWindSimulationGroupData
 	 *  bend and transient overshoots past MaxBendAngle are possible. */
 	UPROPERTY(EditAnywhere, Category = "Physics", meta=(EditCondition="bOverrideUseHardBendClamp"))
 	bool bUseHardBendClamp = true;
+
+	/** Overall wind-response multiplier for this group. Scales the force directly. */
+	UPROPERTY(EditAnywhere, Category = "Physics", meta=(ClampMin="0.0", UIMin="0.1", UIMax="4.0"))
+	float WindResponseScale = 1.0f;
 };
 
 /**
@@ -234,7 +240,8 @@ struct FDynamicWindBonePhysicsParameters
 	float MaxBend = 0.4f;
 	float LengthFrequencyVariation = 0.0f;
 	float InertiaScale = 1.0f;
-	float SheddingFrequencyScale = 0.075f;
+	float FlutterFrequency = 1.0f;
+	float WindResponseScale = 1.0f;
 	bool  bUseHardBendClamp = true;
 };
 

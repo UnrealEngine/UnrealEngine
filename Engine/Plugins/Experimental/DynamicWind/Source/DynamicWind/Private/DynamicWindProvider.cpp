@@ -21,6 +21,7 @@
 #include "ScenePrivate.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "SceneRendering.h"
+#include "SceneUniformBuffer.h"
 #include "RendererPrivateUtils.h"
 #include "SkeletalMeshTypes.h"
 #include "SkeletalRenderPublic.h"
@@ -70,7 +71,7 @@ namespace
 			float DampingRatio = 0.0f;
 			float MaxBendRad = 0.0f;
 			float SheddingCoefficient = 0.0f;
-			float SheddingFrequencyScale = 0.0f;
+			float FlutterFrequency = 0.0f;
 			const FDynamicWindMeshBoneData* MeshBone = nullptr;
 		};
 
@@ -100,7 +101,7 @@ namespace
 			BoneObj->SetNumberField(TEXT("damping_ratio"),            R.DampingRatio);
 			BoneObj->SetNumberField(TEXT("max_bend_rad"),             R.MaxBendRad);
 			BoneObj->SetNumberField(TEXT("shedding_coefficient"),     R.SheddingCoefficient);
-			BoneObj->SetNumberField(TEXT("shedding_frequency_scale"), R.SheddingFrequencyScale);
+			BoneObj->SetNumberField(TEXT("flutter_frequency_mult"),   R.FlutterFrequency);
 
 			if (R.MeshBone != nullptr)
 			{
@@ -207,13 +208,6 @@ TAutoConsoleVariable<float> CVarDynamicWindOverrideRateOfChange(
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
-TAutoConsoleVariable<bool> CVarDynamicWindUseSine(
-	TEXT("DynamicWind.UseSine"),
-	false,
-	TEXT("Forces dynamic wind to use a basic sine function to transform the bones."),
-	ECVF_RenderThreadSafe | ECVF_Default
-);
-
 TAutoConsoleVariable<bool> CVarDynamicWindPreferAsyncCompute(
 	TEXT("DynamicWind.PreferAsyncCompute"),
 	false,
@@ -226,6 +220,14 @@ TAutoConsoleVariable<int32> CVarDynamicWindMode(
 	1,
 	TEXT("0 = parametric (legacy stylized cardinal animation, no force-based simulation)\n")
 	TEXT("1 = force-based wind (drag + integrator, supports per-instance forces)"),
+	ECVF_RenderThreadSafe | ECVF_Default
+);
+
+TAutoConsoleVariable<int32> CVarDynamicWindCullUseDeformingHint(
+	TEXT("DynamicWind.Cull.UseDeformingHint"),
+	1,
+	TEXT("If non-zero, skip culling/simulating Nanite instances no view is animating this frame "
+	     "(demotes their slot to the shared cardinal slice). Nanite-only."),
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
@@ -263,28 +265,29 @@ TAutoConsoleVariable<float> CVarDynamicWindTrackGracePeriod(
 	TEXT("pop-on-demote (low values) vs slot pool pressure (high values)."),
 	ECVF_Default);
 
-TAutoConsoleVariable<float> CVarDynamicWindMinSheddingHz(
-	TEXT("DynamicWind.MinSheddingHz"),
-	0.5f,
-	TEXT("Lower clamp on Strouhal vortex shedding frequency (Hz). Prevents very large diameters ")
-	TEXT("or low wind speeds from producing sub-second oscillations that look like static drift."),
+TAutoConsoleVariable<int32> CVarDynamicWindFlutterDebugIsolate(
+	TEXT("DynamicWind.Flutter.DebugIsolate"),
+	0,
+	TEXT("Debug visualization: 0 = normal (sway + flutter composed), 1 = flutter mode only ")
+	TEXT("(suppress sway), 2 = sway mode only (suppress flutter). Use 1 to isolate and verify ")
+	TEXT("the flutter oscillator in isolation."),
 	ECVF_Default);
 
-TAutoConsoleVariable<float> CVarDynamicWindMaxSheddingHz(
-	TEXT("DynamicWind.MaxSheddingHz"),
-	12.0f,
-	TEXT("Hard ceiling on Strouhal vortex shedding frequency (Hz). Above this the integrator ")
-	TEXT("can't visually resolve oscillation at 30/60 fps simulation rates; values near the cap alias or buzz."),
-	ECVF_Default);
-
-static TAutoConsoleVariable<float> CVarDynamicWindSheddingScale(
-	TEXT("DynamicWind.SheddingScale"),
-	1.0f,
-	TEXT("Global multiplier applied to per-bone SheddingCoefficient at upload time. Lets designers ")
-	TEXT("tune lateral oscillation strength interactively without re-baking mesh data. Changes invalidate ")
-	TEXT("render state and re-derive bone data on next frame."),
-	GDynamicWindPhysicsCVarChanged,
-	ECVF_RenderThreadSafe | ECVF_Default);
+template <typename TParams>
+static void SetDynamicWindSheddingFlutterParams(TParams* PassParameters, const FDynamicWindParameters& WindParameters, FRDGBufferSRVRef ShedBandPhaseSRV, float ShedBandFmin, float ShedBandFmax)
+{
+	PassParameters->FlutterWindRampStart        = WindParameters.FlutterWindRampStart;
+	PassParameters->FlutterWindRampEnd          = WindParameters.FlutterWindRampEnd;
+	PassParameters->FlutterFrequencyScaleStart  = WindParameters.FlutterFrequencyScaleStart;
+	PassParameters->FlutterFrequencyScaleEnd    = WindParameters.FlutterFrequencyScaleEnd;
+	PassParameters->LogFlutterFrequencyRange = FMath::Log2(FMath::Max(WindParameters.FlutterFrequencyScaleEnd, 1e-4f) / FMath::Max(WindParameters.FlutterFrequencyScaleStart, 1e-4f));
+	PassParameters->FlutterAmplitudeScaleStart  = WindParameters.FlutterAmplitudeScaleStart;
+	PassParameters->FlutterAmplitudeScaleEnd    = WindParameters.FlutterAmplitudeScaleEnd;
+	PassParameters->FlutterDebugIsolate         = uint32(FMath::Clamp(CVarDynamicWindFlutterDebugIsolate.GetValueOnAnyThread(), 0, 2));
+	PassParameters->ShedBandPhaseBuffer         = ShedBandPhaseSRV;
+	PassParameters->ShedBandFmin                = ShedBandFmin;
+	PassParameters->ShedBandFmax                = ShedBandFmax;
+}
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarDynamicWindLogBoneDerivation(
@@ -352,6 +355,9 @@ private:
 	DECLARE_GLOBAL_SHADER(FDynamicWindConcatenateScatterCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindConcatenateScatterCS, FGlobalShader);
 
+	class FForceModeDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_FORCE_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim>;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		return DynamicWindShouldCompilePermutation(Parameters);
@@ -370,11 +376,19 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, LeafBonePathBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindIntegrateOutput>, LocalRotationBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindBendState>, BendStateBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, ShedBandPhaseBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindWorldState>, WorldStateBufferUAV)
 		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
-		SHADER_PARAMETER(uint32, WindMode)
-		SHADER_PARAMETER(float, MinSheddingHz)
-		SHADER_PARAMETER(float, MaxSheddingHz)
+		SHADER_PARAMETER(float, FlutterWindRampStart)
+		SHADER_PARAMETER(float, FlutterWindRampEnd)
+		SHADER_PARAMETER(float, FlutterFrequencyScaleStart)
+		SHADER_PARAMETER(float, FlutterFrequencyScaleEnd)
+		SHADER_PARAMETER(float, LogFlutterFrequencyRange)
+		SHADER_PARAMETER(float, FlutterAmplitudeScaleStart)
+		SHADER_PARAMETER(float, FlutterAmplitudeScaleEnd)
+		SHADER_PARAMETER(uint32, FlutterDebugIsolate)
+		SHADER_PARAMETER(float, ShedBandFmin)
+		SHADER_PARAMETER(float, ShedBandFmax)
 		SHADER_PARAMETER(float, DeltaTime)
 		SHADER_PARAMETER(uint32, bIsFirstFrameAfterClear)
 		SHADER_PARAMETER(uint32, TrackHeaderBaseIndex)
@@ -394,8 +408,8 @@ private:
 	DECLARE_GLOBAL_SHADER(FDynamicWindIntegrateCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindIntegrateCS, FGlobalShader);
 
-	class FUseSinFunctionDim : SHADER_PERMUTATION_BOOL("USE_SIN_WIND");
-	using FPermutationDomain = TShaderPermutationDomain<FUseSinFunctionDim>;
+	class FForceModeDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_FORCE_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -423,15 +437,23 @@ private:
 		SHADER_PARAMETER(float, DeltaTime)
 		SHADER_PARAMETER(float, WindSpeed)
 		SHADER_PARAMETER(float, WindAmplitude)
-		SHADER_PARAMETER(float, MinSheddingHz)
-		SHADER_PARAMETER(float, MaxSheddingHz)
+		SHADER_PARAMETER(float, FlutterWindRampStart)
+		SHADER_PARAMETER(float, FlutterWindRampEnd)
+		SHADER_PARAMETER(float, FlutterFrequencyScaleStart)
+		SHADER_PARAMETER(float, FlutterFrequencyScaleEnd)
+		SHADER_PARAMETER(float, LogFlutterFrequencyRange)
+		SHADER_PARAMETER(float, FlutterAmplitudeScaleStart)
+		SHADER_PARAMETER(float, FlutterAmplitudeScaleEnd)
+		SHADER_PARAMETER(uint32, FlutterDebugIsolate)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, ShedBandPhaseBuffer)
+		SHADER_PARAMETER(float, ShedBandFmin)
+		SHADER_PARAMETER(float, ShedBandFmax)
 		SHADER_PARAMETER(FVector3f, WindDirection)
 		SHADER_PARAMETER(FVector4f, Debug)
 		SHADER_PARAMETER(uint32, bIsFirstFrameAfterClear)
 		SHADER_PARAMETER(uint32, TrackHeaderBaseIndex)
 		SHADER_PARAMETER(uint32, NumBones)
 		RDG_BUFFER_ACCESS(IndirectArgsBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER(uint32, WindMode)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -870,7 +892,6 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 	// FDynamicWindBonePhysicsParameters in ResolveBonePhysicsParameters.
 	const float TrunkDragCoefficient   = CVarDynamicWindTrunkDragCoefficient.GetValueOnAnyThread();
 	const float BranchDragCoefficient  = CVarDynamicWindBranchDragCoefficient.GetValueOnAnyThread();
-	const float SheddingScale          = CVarDynamicWindSheddingScale.GetValueOnAnyThread();
 
 	const float SkeletonHeight         = SkeletonEntry.Data.SkeletonHeight;
 
@@ -986,6 +1007,10 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		// Convert to coefficient c = 2·ζ·√(k·I).
 		Damping = 2.0f * Damping * FMath::Sqrt(FMath::Max(Stiffness * Inertia, 1.0e-8f));
 
+		// Per-group overall wind-response multiplier. Scales DragArea, which feeds both the
+		// drag (sway) and shedding-lift (flutter) forces, so sway and flutter scale together.
+		DragArea *= Params.WindResponseScale;
+
 		FDynamicWindBoneData& Out = BoneData[BoneIndex];
 		Out = FDynamicWindBoneData{};
 		Out.BindPosePosition = BindPosePosition;
@@ -993,13 +1018,14 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		Out.Damping    = Damping;
 		Out.InvInertia = InvInertia;
 		Out.DragArea   = DragArea;
+		Out.NaturalFreqHz = FMath::Sqrt(FMath::Max(Stiffness * InvInertia, 1.0e-8f)) / (2.0f * UE_PI);
 		SetBoneBindPoseRotation(Out, BindPoseRotation);
 		SetBoneInfluence(Out, Data->GetBoneInfluence(int32(BoneIndex)));
 		SetBoneDragCoeff(Out, DragCoeff);
 		SetBoneMaxBendAngle(Out, MaxBend);
-		SetBoneSheddingCoefficient(Out, MeshBone.SheddingCoefficient * SheddingScale);
+		SetBoneSheddingCoefficient(Out, MeshBone.SheddingCoefficient);
 		SetBoneChainLength(Out, Data->GetBoneChainLength(int32(BoneIndex)));
-		SetBoneSheddingFrequencyScale(Out, Params.SheddingFrequencyScale);
+		SetBoneFlutterFrequency(Out, Params.FlutterFrequency);
 		SetBoneCenterOfPressureOffset(Out, CenterOfPressureOffset);
 		SetBoneParentIndex(Out, PackedParent);
 		SetBoneIsTrunkBone(Out, bIsTrunkBone ? 1u : 0u);
@@ -1029,8 +1055,8 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 				? (Damping / (2.0f * FMath::Sqrt(FMath::Max(Stiffness * Record.InertiaKgM2, 1.0e-8f))))
 				: 0.0f;
 			Record.MaxBendRad             = MaxBend;
-			Record.SheddingCoefficient    = MeshBone.SheddingCoefficient * SheddingScale;
-			Record.SheddingFrequencyScale = Params.SheddingFrequencyScale;
+			Record.SheddingCoefficient    = MeshBone.SheddingCoefficient;
+			Record.FlutterFrequency = Params.FlutterFrequency;
 			Record.MeshBone               = &MeshBone;
 
 			BoneJsonArray.Add(MakeShared<FJsonValueObject>(BoneJsonDump::BuildBoneObject(Record)));
@@ -1313,11 +1339,15 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FDynamicWindInstanceCullCS);
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindInstanceCullCS, FGlobalShader);
 
+	class FUseDeformingHintDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_USE_DEFORMING_HINT");
+	using FPermutationDomain = TShaderPermutationDomain<FUseDeformingHintDim>;
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return DynamicWindShouldCompilePermutation(Parameters); }
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUScene)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AssetIndexByPrimitive)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVector4f>, CullSpheres)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ChunkWorkQueueSRV)
@@ -1565,21 +1595,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				FComputeShaderUtils::GetGroupCountWrapped(MaxActiveInstances, FDynamicWindFreeListInitCS::ThreadGroupSize));
 		}
 		State.PendingSeeds.Reset();
-	}
-
-	{
-		const uint32 NumHashEntries = uint32(HashTableRDG->Desc.NumElements);
-
-		FDynamicWindHashClearCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindHashClearCS::FParameters>();
-		PassParameters->HashTableBuffer = GraphBuilder.CreateUAV(HashTableRDG);
-		PassParameters->NumHashEntries  = NumHashEntries;
-
-		TShaderMapRef<FDynamicWindHashClearCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-		FComputeShaderUtils::AddPass(GraphBuilder,
-			RDG_EVENT_NAME("DynamicWind.HashClear"),
-			ComputePassFlags,
-			ComputeShader, PassParameters,
-			FComputeShaderUtils::GetGroupCountWrapped(NumHashEntries, FDynamicWindHashClearCS::ThreadGroupSize));
 	}
 
 	{
@@ -1831,13 +1846,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(FDynamicWindVisibleInstance), FMath::Max(1u, MaxVisibleInstances)),
 			TEXT("DynamicWind.VisibleInstances"));
 
-		ForceBufferRDG = Forces.Num() > 0
-			? CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Forces"), MakeConstArrayView(Forces.GetData(), Forces.Num()), ERDGInitialDataFlags::NoCopy)
-			: CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Forces"), TArray<UE::HLSL::FDynamicWindForce>());
-
-		PushCapsuleBufferRDG = PushCapsules.Num() > 0
-			? CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.PushCapsules"), MakeConstArrayView(PushCapsules.GetData(), PushCapsules.Num()), ERDGInitialDataFlags::NoCopy)
-			: CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.PushCapsules"), TArray<UE::HLSL::FDynamicWindPushCapsule>());
+		ForceBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.Forces"), Forces, ERDGInitialDataFlags::NoCopy);
+		PushCapsuleBufferRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.PushCapsules"), PushCapsules, ERDGInitialDataFlags::NoCopy);
 
 		PerSlotForcesRDG = GraphBuilder.CreateBuffer(
 			FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindForce), MaxPerSlotForcesTotal),
@@ -1976,6 +1986,22 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	// PHASE 8 — Pipeline dispatches
 	// ============================================================
 
+	if (NumTracks > 0 || bRunCullAndReconcile)
+	{
+		const uint32 NumHashEntries = uint32(HashTableRDG->Desc.NumElements);
+
+		FDynamicWindHashClearCS::FParameters* HashClearParams = GraphBuilder.AllocParameters<FDynamicWindHashClearCS::FParameters>();
+		HashClearParams->HashTableBuffer = GraphBuilder.CreateUAV(HashTableRDG);
+		HashClearParams->NumHashEntries  = NumHashEntries;
+
+		TShaderMapRef<FDynamicWindHashClearCS> HashClearShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+		FComputeShaderUtils::AddPass(GraphBuilder,
+			RDG_EVENT_NAME("DynamicWind.HashClear"),
+			ComputePassFlags,
+			HashClearShader, HashClearParams,
+			FComputeShaderUtils::GetGroupCountWrapped(NumHashEntries, FDynamicWindHashClearCS::ThreadGroupSize));
+	}
+
 	if (NumTracks > 0)
 	{
 		FDynamicWindSweepCS::FParameters* SweepPassParameters = GraphBuilder.AllocParameters<FDynamicWindSweepCS::FParameters>();
@@ -2046,6 +2072,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			FDynamicWindInstanceCullCS::FParameters* InstancePassParameters = GraphBuilder.AllocParameters<FDynamicWindInstanceCullCS::FParameters>();
 			InstancePassParameters->InstanceHierarchyParameters = InstanceHierarchyParameters;
 			InstancePassParameters->GPUScene                  = Scene.GPUScene.GetShaderParameters(GraphBuilder);
+			InstancePassParameters->Scene                     = SceneRenderer->GetSceneUniforms().GetBuffer(GraphBuilder);
 			InstancePassParameters->AssetIndexByPrimitive     = GraphBuilder.CreateSRV(AssetIndexByPrimitiveRDG);
 			InstancePassParameters->AssetIndexByPrimitiveSize = AssetIndexByPrimitiveSize;
 			InstancePassParameters->CullSpheres               = GraphBuilder.CreateSRV(CullSpheresRDG);
@@ -2056,9 +2083,14 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			InstancePassParameters->NumCullSpheres            = NumCullSpheres;
 			InstancePassParameters->MaxVisibleInstances       = MaxVisibleInstances;
 
-			TShaderMapRef<FDynamicWindInstanceCullCS> InstanceCullShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			const bool bUseDeformingHint = CVarDynamicWindCullUseDeformingHint.GetValueOnRenderThread() != 0;
+
+			FDynamicWindInstanceCullCS::FPermutationDomain InstanceCullPermutation;
+			InstanceCullPermutation.Set<FDynamicWindInstanceCullCS::FUseDeformingHintDim>(bUseDeformingHint);
+
+			TShaderMapRef<FDynamicWindInstanceCullCS> InstanceCullShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), InstanceCullPermutation);
 			FComputeShaderUtils::AddPass(GraphBuilder,
-				RDG_EVENT_NAME("DynamicWind.InstanceCull"),
+				RDG_EVENT_NAME("DynamicWind.InstanceCull%s", bUseDeformingHint ? TEXT(" [DeformingHint]") : TEXT("")),
 				ComputePassFlags,
 				InstanceCullShader, InstancePassParameters,
 				ChunkIndirectArgsRDG, 0);
@@ -2122,6 +2154,26 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		FRDGBufferSRVRef LeafPathBufferSRV = GraphBuilder.CreateSRV(LeafPathBufferRDG);
 		FRDGTextureSRVRef WindTextureSRV   = GraphBuilder.CreateSRV(WindTextureRef);
 
+		// Advance the global vortex-shedding phase bank (log-spaced fixed-frequency accumulators) and
+		// upload it for this frame. Bones crossfade bracketing bands so shedding phase stays continuous
+		// as their frequency ramps — no per-bone phase state.
+		const float ShedBandFmin = FMath::Max(WindParameters.MinFlutterFrequency, 0.01f);
+		const float ShedBandFmax = FMath::Max(WindParameters.MaxFlutterFrequency, ShedBandFmin * 1.0001f);
+		{
+			const float ShedBandLogRatio = FMath::Loge(ShedBandFmax / ShedBandFmin);
+			for (int32 BandIdx = 0; BandIdx < DYNAMIC_WIND_NUM_SHED_BANDS; ++BandIdx)
+			{
+				const float BandT  = float(BandIdx) / float(DYNAMIC_WIND_NUM_SHED_BANDS - 1);
+				const float BandHz = ShedBandFmin * FMath::Exp(ShedBandLogRatio * BandT);
+				State.ShedBandPhase[BandIdx] = FMath::Frac(State.ShedBandPhase[BandIdx] + BandHz * DeltaSeconds);
+			}
+		}
+
+		FRDGBufferRef ShedBandPhaseRDG = CreateStructuredBuffer(GraphBuilder, TEXT("DynamicWind.ShedBandPhase"),
+			MakeConstArrayView(State.ShedBandPhase), ERDGInitialDataFlags::NoCopy);
+
+		const FRDGBufferSRVRef ShedBandPhaseSRV = GraphBuilder.CreateSRV(ShedBandPhaseRDG);
+
 		RDG_EVENT_SCOPE(GraphBuilder, "DynamicWind.Cardinal");
 
 		{
@@ -2140,15 +2192,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->DeltaTime              = DeltaSeconds;
 			PassParameters->WindSpeed              = WindSpeed;
 			PassParameters->WindAmplitude          = WindAmplitude;
-			PassParameters->MinSheddingHz          = CVarDynamicWindMinSheddingHz.GetValueOnAnyThread();
-			PassParameters->MaxSheddingHz          = CVarDynamicWindMaxSheddingHz.GetValueOnAnyThread();
+			SetDynamicWindSheddingFlutterParams(PassParameters, WindParameters, ShedBandPhaseSRV, ShedBandFmin, ShedBandFmax);
 			PassParameters->WindDirection          = FVector3f(WindParameters.WindDirection);
 			PassParameters->Debug                  = WindParameters.DebugModulation;
-			PassParameters->WindMode               = uint32(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1));
 			PassParameters->IndirectArgsBuffer     = IndirectArgsRDG;
 
 			FDynamicWindIntegrateCS::FPermutationDomain PermutationVectorCS;
-			PermutationVectorCS.Set<FDynamicWindIntegrateCS::FUseSinFunctionDim>(CVarDynamicWindUseSine.GetValueOnAnyThread());
+			PermutationVectorCS.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
 			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVectorCS);
 
 			GraphBuilder.AddPass(
@@ -2184,13 +2234,13 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->BendStateBufferSRV     = GraphBuilder.CreateSRV(BendStateBufferRDG);
 			PassParameters->WorldStateBufferUAV    = GraphBuilder.CreateUAV(WorldStateBufferRDG);
 			PassParameters->TransformBuffer        = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
-			PassParameters->WindMode               = uint32(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1));
-			PassParameters->MinSheddingHz          = CVarDynamicWindMinSheddingHz.GetValueOnAnyThread();
-			PassParameters->MaxSheddingHz          = CVarDynamicWindMaxSheddingHz.GetValueOnAnyThread();
+			SetDynamicWindSheddingFlutterParams(PassParameters, WindParameters, ShedBandPhaseSRV, ShedBandFmin, ShedBandFmax);
 			PassParameters->DeltaTime              = DeltaSeconds;
 			PassParameters->IndirectArgsBuffer     = IndirectArgsRDG;
 
-			TShaderMapRef<FDynamicWindConcatenateScatterCS> EvalShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+			FDynamicWindConcatenateScatterCS::FPermutationDomain EvalPermutation;
+			EvalPermutation.Set<FDynamicWindConcatenateScatterCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
+			TShaderMapRef<FDynamicWindConcatenateScatterCS> EvalShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), EvalPermutation);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("DynamicWind.ConcatenateScatter [Groups: %d]", DispatchGroups.Num()),

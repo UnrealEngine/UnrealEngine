@@ -185,6 +185,8 @@ private:
 		 *  can queue after the AssetStateEntry is gone. */
 		TArray<TPair<uint32, uint32>> PendingSlotClears;
 
+		float ShedBandPhase[DYNAMIC_WIND_NUM_SHED_BANDS] = {};
+
 		TSet<const FInstancedSkinningSceneExtensionProxy*> Primitives;
 	};
 	FState State;

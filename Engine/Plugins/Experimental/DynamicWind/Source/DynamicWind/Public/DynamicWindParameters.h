@@ -28,6 +28,40 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
 	float WindAmplitude = 1.0f;
 
+	/** Lower bound of the flutter frequency band, in Hz. Bottom of the log-spaced
+	 *  phase-bank range and the per-bone shedding-frequency clamp floor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind", meta = (ClampMin = "0.01"))
+	float MinFlutterFrequency = 0.5f;
+
+	/** Upper bound of the flutter frequency band, in Hz. Ceiling of the phase-bank
+	 *  range and per-bone shedding clamp. Above ~half the sim rate, flutter aliases/buzzes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind", meta = (ClampMin = "0.01"))
+	float MaxFlutterFrequency = 12.0f;
+
+	/** Wind speed (m/s) where the flutter wind-ramp begins (below this, flutter uses the Start scales). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	float FlutterWindRampStart = 0.0f;
+
+	/** Wind speed (m/s) where the flutter wind-ramp reaches its End scales. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	float FlutterWindRampEnd = 20.0f;
+
+	/** Flutter frequency multiplier (x natural x per-group FlutterFrequency) at/below WindRampStart. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	float FlutterFrequencyScaleStart = 0.5f;
+
+	/** Flutter frequency multiplier at/above WindRampEnd. >1 speeds flutter up in strong wind. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	float FlutterFrequencyScaleEnd = 1.0f;
+
+	/** Flutter amplitude (intensity) multiplier at/below WindRampStart. The main flutter intensity knob. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	float FlutterAmplitudeScaleStart = 1.0f;
+
+	/** Flutter amplitude multiplier at/above WindRampEnd. Set > Start to intensify flutter in strong wind. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Flutter", meta = (ClampMin = "0.0"))
+	float FlutterAmplitudeScaleEnd = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
 	TObjectPtr<UTexture> WindTexture = nullptr;
 

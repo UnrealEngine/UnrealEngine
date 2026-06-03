@@ -6,6 +6,12 @@
 
 #define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8
 
+// Number of global vortex-shedding phase bands. Each band is a fixed-frequency, phase-continuous
+// accumulator; a bone crossfades the two bands bracketing its (velocity-ramped) shedding frequency,
+// giving glitch-free phase under frequency ramps without per-bone phase state. Log-spaced over
+// [ShedBandFmin, ShedBandFmax] (from FDynamicWindParameters Min/MaxFlutterFrequency).
+#define DYNAMIC_WIND_NUM_SHED_BANDS 64
+
 // Per-slot caps for force/capsule ranges packed into FDynamicWindTrackSlot::PackedRanges:
 // 12-bit offset (max 4095) and 4-bit count (max 15) for each kind.
 #define DYNAMIC_WIND_MAX_RANGE_OFFSET 0xFFFu
@@ -54,7 +60,7 @@ struct FDynamicWindBoneData
 	float  Damping;
 	float  InvInertia;
 	float  DragArea;
-	uint   _Pad;
+	float  NaturalFreqHz;
 };
 
 struct FDynamicWindForce
@@ -79,10 +85,28 @@ struct FDynamicWindPushCapsule
 	float  _Pad2;
 };
 
+#ifndef DYNAMIC_WIND_BEND_STATE_FP32
+#define DYNAMIC_WIND_BEND_STATE_FP32 0   // 1 = full float3 bend state (debug/precision); 0 = packed fp16
+#endif
+
+#if DYNAMIC_WIND_BEND_STATE_FP32
+	#define DYNAMIC_WIND_BEND_VEC3        float3
+	#define DYNAMIC_WIND_PACK_BEND3(V)    (V)
+	#define DYNAMIC_WIND_UNPACK_BEND3(P)  (P)
+#else
+	#define DYNAMIC_WIND_BEND_VEC3        uint2
+	#define DYNAMIC_WIND_PACK_BEND3(V)    PackHalf3(V)
+	#define DYNAMIC_WIND_UNPACK_BEND3(P)  UnpackHalf3(P)
+#endif
+
 struct FDynamicWindBendState
 {
-	uint2 PackedBendDir;
-	uint2 PackedBendVel;
+	// Mode L — sway. Mode H — flutter; composed additively at output. Storage precision selected
+	// by DYNAMIC_WIND_BEND_STATE_FP32 (fp16 packed default, fp32 opt-in for precision/NaN debug).
+	DYNAMIC_WIND_BEND_VEC3 PackedBendDir;
+	DYNAMIC_WIND_BEND_VEC3 PackedBendVel;
+	DYNAMIC_WIND_BEND_VEC3 PackedBendDirH;
+	DYNAMIC_WIND_BEND_VEC3 PackedBendVelH;
 };
 
 struct FDynamicWindWorldState
@@ -294,7 +318,7 @@ inline void SetBoneDragCoeff(FDynamicWindBoneData& B, float DragCoeff) { B.Packe
 inline void SetBoneMaxBendAngle(FDynamicWindBoneData& B, float MaxBendAngle) { B.PackedAuthored2 = (B.PackedAuthored2 & 0xFFFF0000u) | FFloat16(MaxBendAngle).Encoded; }
 inline void SetBoneSheddingCoefficient(FDynamicWindBoneData& B, float Shedding) { B.PackedAuthored2 = (B.PackedAuthored2 & 0x0000FFFFu) | (uint32(FFloat16(Shedding).Encoded) << 16); }
 inline void SetBoneChainLength(FDynamicWindBoneData& B, float ChainLength) { B.PackedAuthored3 = (B.PackedAuthored3 & 0xFFFF0000u) | FFloat16(ChainLength).Encoded; }
-inline void SetBoneSheddingFrequencyScale(FDynamicWindBoneData& B, float Scale) { B.PackedAuthored3 = (B.PackedAuthored3 & 0x0000FFFFu) | (uint32(FFloat16(Scale).Encoded) << 16); }
+inline void SetBoneFlutterFrequency(FDynamicWindBoneData& B, float Mult) { B.PackedAuthored3 = (B.PackedAuthored3 & 0x0000FFFFu) | (uint32(FFloat16(Mult).Encoded) << 16); }
 
 inline void SetBoneBindPoseRotation(FDynamicWindBoneData& B, FVector4f Q)
 {
@@ -367,7 +391,7 @@ float GetBoneDragCoeff(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthore
 float GetBoneMaxBendAngle(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored2 & 0xFFFFu); }
 float GetBoneSheddingCoefficient(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored2 >> 16); }
 float GetBoneChainLength(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored3 & 0xFFFFu); }
-float GetBoneSheddingFrequencyScale(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored3 >> 16); }
+float GetBoneFlutterFrequency(FDynamicWindBoneData B) { return f16tof32(B.PackedAuthored3 >> 16); }
 
 // State buffer pack/unpack helpers ===========================================================
 
