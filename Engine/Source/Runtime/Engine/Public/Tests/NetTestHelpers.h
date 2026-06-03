@@ -304,7 +304,10 @@ struct FTestWorlds
 	/** Ticks all server & client worlds NumTick times synchronously. */
 	ENGINE_API void TickAll(int32 NumTicks=1);
 
+	/** Tick the global systems and only the server world */
 	ENGINE_API void TickServer();
+
+	/** Tick the global systems and only the client worlds */
 	ENGINE_API void TickClients();
 
 	/** Tick the world and drop all outgoing packets */
@@ -371,9 +374,13 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FPreTickAll);
 	FPreTickAll PreTickAllDelegate;
 
-	/** Delegate called before a top-level Tick is executed. Used to tick global systems that are normally ticked by the Engine::Tick. */
-	DECLARE_MULTICAST_DELEGATE(FTick);
-	FTick GlobalTickDelegate;
+	/** Delegate called before any world Ticks are executed. Useful to update global systems that are normally ticked by Engine::Tick. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FTick, float /*DeltaSeconds*/);
+	FTick PreGlobalTickDelegate;
+
+	/** Delegate called after all world Ticks are executed. Useful to update global systems that are normally ticked by Engine::Tick. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FTick, float /*DeltaSeconds*/);
+	FTick PostGlobalTickDelegate;
 
 	/** Delegate called after a client finished connecting to the server */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClientConnected, const FTestWorldInstance& Client);
@@ -387,8 +394,14 @@ public:
 
 private: 
 
-	void InternalTickServer();
-	void InternalTickClients();
+	ENGINE_API void InternalTickAll(float DeltaTime);
+
+	void InternalPreGlobalTick(float DeltaTime);
+	void InternalPostGlobalTick(float DeltaTime);
+
+	void InternalTickServer(float DeltaTime);
+	void InternalTickClients(float DeltaTime);
+	void InternalTickClient(FTestWorldInstance& Client, float DeltaTime);
 
 private:
 
@@ -418,13 +431,8 @@ inline bool FTestWorlds::TickAllUntil(const PredicateT& Predicate, float DeltaSe
 		
 	while (!bPredicateResult && TickCount < MaxTicks)
 	{
-		GlobalTickDelegate.Broadcast();	
+		InternalTickAll(DeltaSeconds);
 
-		Server.Tick(DeltaSeconds);
-		for (FTestWorldInstance& Client : Clients)
-		{
-			Client.Tick(DeltaSeconds);
-		}
 		TickCount++;
 		GFrameCounter++;
 		bPredicateResult = Predicate();
@@ -443,10 +451,8 @@ inline bool FTestWorlds::TickUntil(const PredicateT& Predicate, int32 MaxTicks)
 
 	while (!bPredicateResult && TickCount < MaxTicks)
 	{
-		GlobalTickDelegate.Broadcast();
+		InternalTickAll(TickDeltaSeconds);
 
-		TickServer();
-		TickClients();
 		TickCount++;
 		GFrameCounter++;
 		bPredicateResult = Predicate();
