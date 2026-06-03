@@ -217,11 +217,11 @@ int32 UASDCompileCoordinatorCommandlet::Main(const FString& Params)
 		const FASDCompileJobItem& Job = JobList.Jobs[Index];
 
 		FTaskCommandData Data;
-		Data.OutputFileName    = Job.OutputPath;
 
-		// Pre-create + register the output dir. UBA needs a known parent dir to virtualize the
-		// agent's CreateFileW under it; without this we hit "Failed to create output file(s)"
-		// (HRESULT 0x887A0033) on Wine. Registration also requires the dir to exist on disk first.
+		// Leave output file name empty because that's used for SCW and does magic byte check at the beginning
+		//Data.OutputFileName    = Job.OutputPath;
+
+		// Pre-create + register the output dir
 		const FString OutputDir = FPaths::GetPath(Job.OutputPath);
 		IFileManager::Get().MakeDirectory(*OutputDir, /*Tree=*/true);
 		Data.AdditionalOutputFolders.Add(OutputDir);
@@ -265,9 +265,6 @@ int32 UASDCompileCoordinatorCommandlet::Main(const FString& Params)
 
 	UE_LOG(LogASDCompileCoordinator, Display, TEXT("Dispatched %d jobs. Waiting for completion..."), JobList.Jobs.Num());
 
-	// Note: UBA logs a "size is not correct / job will retry locally" warning per task because
-	// ASDTool doesn't speak the SCW main-output protocol. Output is materialized via
-	// AdditionalOutputFolders and the retry is a no-op; existence-on-disk is the source of truth.
 	int32 NumSucceeded = 0;
 	int32 NumFailed = 0;
 	for (int32 Index = 0; Index < Futures.Num(); ++Index)
