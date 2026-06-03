@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SettingsSection.h"
+
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigContext.h"
@@ -9,6 +10,71 @@
 #include "UObject/Reload.h"
 #include "UObject/UnrealType.h"
 
+#if WITH_EDITOR
+
+#include "Misc/NamePermissionList.h"
+#include "PropertyEditorModule.h"
+
+namespace UE::Settings::Private
+{
+	/** Checks whether settings object has any edit/visible property */
+	bool ShouldShowSettingsObject(const UObject* InSettingsObject)
+	{
+		if (!InSettingsObject)
+		{
+			return false;
+		}
+		
+		// Show settings object class that have a specific metadata applied
+		const UClass* Class = InSettingsObject->GetClass();
+		if (Class->GetOuterUPackage() && Class->HasMetaData("ForceShowSettings"))
+		{
+			return true;
+		}
+		
+		// Show settings object class that have a customization applied (like UEditorKeyboardShortcutSettings)
+		if (const FPropertyEditorModule* PropertyEditor = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			if (PropertyEditor->GetClassNameToDetailLayoutNameMap().Contains(Class->GetFName()))
+			{
+				return true;
+			}
+		}
+		
+		// Show settings object class that have at least one editor exposed property (visible or editable)
+		for (const FProperty* Property : TFieldRange<FProperty>(InSettingsObject->GetClass()))
+		{
+			if (Property->HasAnyPropertyFlags(EPropertyFlags::CPF_Edit | EPropertyFlags::CPF_EditConst))
+			{
+				return true;
+			}
+		}
+		
+		return false;
+	}
+	
+	/** Process whether a section should be visible or not */
+	void HandleSectionVisibility(FSettingsSection& InSection)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSettingsSection::HandleSectionVisibility);
+
+		const UObject* SettingsObject = InSection.GetSettingsObject().Get();
+		const TSharedPtr<ISettingsCategory> Category = InSection.GetCategory().Pin();
+		
+		if (Category && SettingsObject)
+		{
+			if (UE::Settings::Private::ShouldShowSettingsObject(SettingsObject))
+			{
+				Category->GetSectionVisibilityPermissionList()->RemoveDenyListItem(TEXT("SettingsEditor"), InSection.GetName());
+			}
+			else
+			{
+				Category->GetSectionVisibilityPermissionList()->AddDenyListItem(TEXT("SettingsEditor"), InSection.GetName());
+			}
+		}
+	}
+}
+#endif
 
 /* FSettingsSection structors
  *****************************************************************************/
@@ -19,7 +85,11 @@ FSettingsSection::FSettingsSection( const ISettingsCategoryRef& InCategory, cons
 	, DisplayName(InDisplayName)
 	, Name(InName)
 	, SettingsObject(InSettingsObject)
-{ }
+{
+#if WITH_EDITOR
+	UE::Settings::Private::HandleSectionVisibility(*this);
+#endif
+}
 
 
 FSettingsSection::FSettingsSection( const ISettingsCategoryRef& InCategory, const FName& InName, const FText& InDisplayName, const FText& InDescription, const TSharedRef<SWidget>& InCustomWidget )
@@ -34,6 +104,9 @@ FSettingsSection::FSettingsSection( const ISettingsCategoryRef& InCategory, cons
 void FSettingsSection::ReinstancingComplete(IReload* Reload)
 {
 	SettingsObject = Reload->GetReinstancedCDO(SettingsObject.Get(true));
+#if WITH_EDITOR
+	UE::Settings::Private::HandleSectionVisibility(*this);
+#endif
 }
 #endif
 

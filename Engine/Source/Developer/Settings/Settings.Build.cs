@@ -18,6 +18,11 @@ public class Settings : ModuleRules
 				"CoreUObject",
 			});
 
+		if (Target.Type == TargetRules.TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.Add("PropertyEditor");
+		}
+
 		PrecompileForTargets = PrecompileTargetsType.Any;
 	}
 }
