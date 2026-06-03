@@ -2403,8 +2403,17 @@ static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionT
 		TexCoords = MaterialToMIR::EmitTexCoord(Em, Expr->ConstCoordinate);
 	}
 
-	// Determine if automatic view mip bias should be used, by trying to acquire its input as a static boolean.
-	const bool bAutomaticViewMipBias = Em.ToConstantBool(Em.InputDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias));
+	// Named parameter nodes ignore the pin and use the property (legacy parity); base nodes read the pin.
+	bool bAutomaticViewMipBias;
+	if (const UMaterialExpressionTextureSampleParameter* Param = Cast<UMaterialExpressionTextureSampleParameter>(Expr);
+		Param && Param->GetParameterName().IsValid() && !Param->GetParameterName().IsNone())
+	{
+		bAutomaticViewMipBias = Expr->AutomaticViewMipBias;
+	}
+	else
+	{
+		bAutomaticViewMipBias = Em.ToConstantBool(Em.InputDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias));
+	}
 
 	FValueRef TextureRead = BuildTextureSample(Em, Expr, Texture, TextureType, TexCoords, bAutomaticViewMipBias);
 
