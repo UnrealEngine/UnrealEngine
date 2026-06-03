@@ -5,12 +5,12 @@ TPS
   <!-- Software Name and Version  -->
 <!-- Software Name: Microsoft GameInput
     Download Link: https://www.nuget.org/packages/Microsoft.GameInput/
-    Version: 3.1.26100.6879
+    Version: 3.4.218
     Notes: 
         -->
 <Location>Engine\Plugins\Runtime\GameInput</Location>
 <Function>This is the redistrubateble version of Microsoft's Game Input API, allowing us to process racing wheels, flight sticks, and instruments right out of the box in Unreal Engine. </Function>
-<Eula>https://www.nuget.org/packages/Microsoft.GameInput/3.1.26100.6879/License</Eula>
+<Eula>https://www.nuget.org/packages/Microsoft.GameInput/3.4.218/License</Eula>
   <RedistributeTo>
 <EndUserGroup></EndUserGroup>
     <EndUserGroup>P4</EndUserGroup>
