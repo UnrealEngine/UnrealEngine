@@ -1493,6 +1493,12 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.WindowsSdkVersion = Target.WindowsPlatform.Environment.WindowsSdkVersion.ToString();
 
 				ValidateToolchainVersion(Target);
+
+				VersionNumber headerUnitsVersion = new (14, 51, 36246);
+				if (Target.bUseHeaderUnitsForPch && Target.WindowsPlatform.Environment.CompilerVersion < headerUnitsVersion)
+				{
+					throw new BuildException("Compiler version {0} too old to enable header units. Need version {1} or newer", Target.WindowsPlatform.Environment.CompilerVersion, headerUnitsVersion);
+				}
 			}
 
 			if (Target.StaticAllocator == StaticAllocatorType.None)
