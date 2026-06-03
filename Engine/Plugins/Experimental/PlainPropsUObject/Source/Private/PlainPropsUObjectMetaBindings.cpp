@@ -1184,7 +1184,6 @@ public:
 		// Skip the used/reused super member
 		check(Visitor.HasSuper());
 		(void)Visitor.GrabMember();
-		check(Visitor.HasMore());
 
 		// Grab all struct members
 		while (Visitor.HasMore())
