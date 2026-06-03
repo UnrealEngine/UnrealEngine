@@ -9,29 +9,16 @@
 #include "RemapPoseData.h"
 #include "AnimNextStats.h"
 #include "Retargeter/IKRetargetProcessor.h"
+#include "RigUnit_UAFIKRetargeter_v2.h"
 
 #include "RigUnit_UAFIKRetargeter.generated.h"
 
-DECLARE_CYCLE_STAT_EXTERN(TEXT("UAF RigUnit: IK Retargeter Total"), STAT_AnimNext_RigUnit_IKRetargeter, STATGROUP_AnimNext, IKRIGUAF_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("UAF RigUnit: IK Retargeter v1 Total"), STAT_AnimNext_RigUnit_IKRetargeter, STATGROUP_AnimNext, IKRIGUAF_API);
 
-USTRUCT(BlueprintType)
-struct FIKRetargetWorkData
-{
-	GENERATED_BODY()
- 
-	// the runtime processor used to run the retarget and generate new poses
-	FIKRetargetProcessor Processor;
+// FIKRetargetWorkData is defined in RigUnit_UAFIKRetargeter_v2.h and shared by both v1 and v2.
 
-	// scratch space for adapting the LOD'd pose to the full input pose
-	TArray<FTransform> SourceMeshPoseLocal;
-	TArray<FTransform> SourceMeshPoseGlobal;
-
-	// reusable profile to pass to the retargeter (merged with input profile)
-	FRetargetProfile Profile;
-};
-
-// IK Retargeting UAF Graph node.
-USTRUCT(MinimalAPI, meta=(DisplayName="IK Retargeter", Category="Animation Graph", NodeColor="1, 0, 1", Keywords="Retarget, IK"))
+// DEPRECATED IK Retargeter (v1): legacy LOD-pose retargeter with an explicit target ref pose.
+USTRUCT(MinimalAPI, meta=(Hidden, DisplayName="IK Retargeter (Deprecated)", Category="Animation Graph", NodeColor="1, 0, 1", Keywords="Retarget, IK"))
 struct FRigUnit_UAFIKRetargeter : public FRigUnit_AnimNextBase
 {
 	GENERATED_BODY()
