@@ -590,7 +590,8 @@ public:
 	int32 FindShaderIndex(const FShaderHash& InHash) const;
 
 #if WITH_EDITORONLY_DATA
-	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
+
+	void AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
 	void UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, const FString& DebugInfo);
 
 	UE_DEPRECATED(5.8, "Shader compiler warnings are no longer stored with shadermap data, and so cannot be logged via this API; please force a recompile of any shaders you wish to see warnings for.")
@@ -599,13 +600,25 @@ public:
 
 	RENDERCORE_API void ToString(FStringBuilderBase& OutString) const;
 
+	/** Returns a ResourceIndex value for a Shader based on its hash. */
+	RENDERCORE_API int32 AssignShaderResourceIndex(const FShaderHash& InHash);
+
 	/** A hash describing the total contents of *this. Constructed from the contents of ShaderHashes during Finalize. */
 	FShaderHash ResourceHash;
+
+	/** Hashes of all shaders, added during compilation. */
 	TArray<FShaderHash> ShaderHashes;
 
+	/** Code resources for all shaders. */
 	TArray<FShaderCodeResource> ShaderCodeResources;
+
+#if WITH_EDITOR
+	/** Transient shaders hashes array sorted based on shader layout order in ShaderMap. Gets built during ShaderMap Finalize. */
+	TArray<FShaderHash> SortedShaderHashes;
+#endif
+
 #if WITH_EDITORONLY_DATA
-	// Optional array of editor-only data indexed in the same order as ShaderEntries (sorted by the shader hash)
+	// Optional array of editor-only data indexed in the same order as ShaderEntries
 	// Empty in the cases where the editor-only data is not serialized.
 	TArray<FShaderEditorOnlyDataEntry> ShaderEditorOnlyDataEntries;
 
@@ -614,6 +627,14 @@ private:
 	// This is to prevent non-determinism issues.
 	void ValidateShaderStatisticsEditorOnlyData(int32 Index, const TArray<FGenericShaderStat>& ShaderStatistics);
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	/** Reorders Shader Data to match the order present in SortedShaderHashes. */
+	void SortShaderData();
+#endif
+
+	/** Computes ResourceHash. */
+	void UpdateHash();
 };
 	
 class FShaderMapResource_InlineCode : public FShaderMapResource
@@ -881,7 +902,9 @@ public:
 	UE_DEPRECATED(5.9, "Sort Key is no longer stored on FShader. Please use TShaderRef for getting the Sort Key.")
 	uint32 GetSortKey() const { return 0; }
 
-	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
+	UE_DEPRECATED(5.9, "Finalize requires mutable Code Resource.")
+	void Finalize(const FShaderMapResourceCode* Code) { Finalize(const_cast<FShaderMapResourceCode*>(Code)); }
+	RENDERCORE_API void Finalize(FShaderMapResourceCode* Code);
 
 	// Accessors.
 	inline FShaderType* GetType(const FShaderMapPointerTable& InPointerTable) const { return Type.Get(InPointerTable.ShaderTypes); }
@@ -2303,7 +2326,9 @@ public:
 
 	RENDERCORE_API void Validate(const FShaderPipelineType* InPipelineType) const;
 
-	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
+	UE_DEPRECATED(5.9, "Finalize requires mutable Code Resource.")
+	void Finalize(const FShaderMapResourceCode* Code) { Finalize(const_cast<FShaderMapResourceCode*>(Code)); }
+	RENDERCORE_API void Finalize(FShaderMapResourceCode* Code);
 
 	enum EFilter
 	{
@@ -2520,7 +2545,15 @@ public:
 
 	RENDERCORE_API uint32 GetMaxNumInstructionsForShader(const FShaderMapBase& InShaderMap, FShaderType* ShaderType) const;
 
-	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
+	UE_DEPRECATED(5.9, "Finalize requires mutable Code Resource.")
+	void Finalize(const FShaderMapResourceCode* Code) { Finalize(const_cast<FShaderMapResourceCode*>(Code)); }
+	RENDERCORE_API void Finalize(FShaderMapResourceCode* Code);
+
+	/** Sorts the shader map's internal Shaders/ShaderTypes/ShaderPermutations arrays by type name and permutation ID for deterministic ordering. */
+	RENDERCORE_API void SortShaders();
+
+	/** Iterates all shaders and shader pipelines in the map, calling Finalize on each to assign their ResourceIndex. */
+	RENDERCORE_API void FinalizeShaders(FShaderMapResourceCode* Code);
 
 	template <typename THashBuilder>
 	void UpdateHash(THashBuilder& Hasher) const
@@ -2551,6 +2584,7 @@ protected:
 	LAYOUT_FIELD(TMemoryImageArray<TMemoryImagePtr<FShaderPipeline>>, ShaderPipelines);
 	/** The ShaderPlatform Name this shader map was compiled with */
 	LAYOUT_FIELD(FMemoryImageName, ShaderPlatformName);
+	LAYOUT_FIELD_EDITORONLY(bool, bSorted)
 };
 
 class FShaderMapBase

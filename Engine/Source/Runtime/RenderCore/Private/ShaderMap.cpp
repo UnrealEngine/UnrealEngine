@@ -517,7 +517,11 @@ static uint16 MakeShaderHash(const FHashedName& TypeName, int32 PermutationId)
 }
 
 FShaderMapContent::FShaderMapContent(EShaderPlatform InPlatform)
-	: ShaderHash(128u), ShaderPlatformName(FDataDrivenShaderPlatformInfo::GetName(InPlatform))
+	: ShaderHash(128u)
+	, ShaderPlatformName(FDataDrivenShaderPlatformInfo::GetName(InPlatform))
+#if WITH_EDITORONLY_DATA
+	, bSorted(false)
+#endif // WITH_EDITORONLY_DATA
 {}
 
 FShaderMapContent::~FShaderMapContent()
@@ -975,20 +979,17 @@ struct FSortedShaderEntry
 	}
 };
 
-void FShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
+void FShaderMapContent::Finalize(FShaderMapResourceCode* Code)
 {
 	check(Code);
 
-	for (FShader* Shader : Shaders)
-	{
-		Shader->Finalize(Code);
-	}
+	// Finalize should be called after sorting, so shaders are sorted when their ResourceIndex is assigned
+	SortShaders();
+	FinalizeShaders(Code);
+}
 
-	for (FShaderPipeline* Pipeline : ShaderPipelines)
-	{
-		Pipeline->Finalize(Code);
-	}
-
+void FShaderMapContent::SortShaders() 
+{
 	// Sort the shaders by type/permutation, so they are consistently ordered
 	TArray<FSortedShaderEntry> SortedEntries;
 	SortedEntries.Empty(Shaders.Num());
@@ -1022,6 +1023,29 @@ void FShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
 
 	Shaders = MoveTemp(NewShaders);
 	ShaderHash = MoveTemp(NewShaderHash);
+
+#if WITH_EDITORONLY_DATA
+	bSorted = true;
+#endif
+}
+
+
+void FShaderMapContent::FinalizeShaders(FShaderMapResourceCode* Code)
+{
+	check(Code);
+#if WITH_EDITORONLY_DATA
+	checkf(bSorted, TEXT("Finalize called on unsorted ShaderMap content. This can lead to invalid ResourceIndex values."));
+#endif
+
+	for (FShader* Shader : Shaders)
+	{
+		Shader->Finalize(Code);
+	}
+
+	for (FShaderPipeline* Pipeline : ShaderPipelines)
+	{
+		Pipeline->Finalize(Code);
+	}
 }
 
 void FShaderMapContent::Empty()
