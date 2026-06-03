@@ -4,10 +4,58 @@
 
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "TedsAssetDataHelper.h"
+#include "Widgets/AssetDataWidgetConstructorBase.h"
 
 #include "AssetDataDiskSizeWidget.generated.h"
 
-class UScriptStruct;
+USTRUCT()
+struct FDiskSizeWidgetConstructorBase : public FAssetDataWidgetConstructorBase
+{
+	GENERATED_BODY()
+
+public:
+	TEDSASSETDATA_API FDiskSizeWidgetConstructorBase();
+	explicit FDiskSizeWidgetConstructorBase(const UScriptStruct* InTypeInfo);
+	~FDiskSizeWidgetConstructorBase() override = default;
+
+	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+USTRUCT()
+struct FDiskSizeTooltipWidgetConstructor : public FDiskSizeWidgetConstructorBase
+{
+	GENERATED_BODY()
+
+public:
+	TEDSASSETDATA_API FDiskSizeTooltipWidgetConstructor();
+	~FDiskSizeTooltipWidgetConstructor() override = default;
+
+	virtual FName GetStyleName() const override;
+
+protected:
+	TEDSASSETDATA_API virtual TSharedRef<SWidget> MakeBody(
+		const FText& Label, 
+		const TAttribute<FText>& Value, 
+		UE::Editor::DataStorage::ICoreProvider* DataStorage, 
+		UE::Editor::DataStorage::RowHandle WidgetRow) const override;
+};
+
+// General-purpose column-row variant for FDiskSizeColumn (label suppressed).
+USTRUCT()
+struct FDiskSizeWidgetConstructor : public FDiskSizeWidgetConstructorBase
+{
+	GENERATED_BODY()
+
+public:
+	TEDSASSETDATA_API FDiskSizeWidgetConstructor();
+	~FDiskSizeWidgetConstructor() override = default;
+};
 
 UCLASS()
 class UDiskSizeWidgetFactory : public UEditorDataStorageFactory
@@ -17,24 +65,6 @@ class UDiskSizeWidgetFactory : public UEditorDataStorageFactory
 public:
 	~UDiskSizeWidgetFactory() override = default;
 
-	TEDSASSETDATA_API void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	TEDSASSETDATA_API virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
-};
-
-// Widget to show disk size in bytes
-USTRUCT()
-struct FDiskSizeWidgetConstructor : public FSimpleWidgetConstructor
-{
-	GENERATED_BODY()
-
-public:
-	TEDSASSETDATA_API FDiskSizeWidgetConstructor();
-	~FDiskSizeWidgetConstructor() override = default;
-
-	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
-		UE::Editor::DataStorage::ICoreProvider* DataStorage,
-		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-		UE::Editor::DataStorage::RowHandle TargetRow,
-		UE::Editor::DataStorage::RowHandle WidgetRow,
-		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };

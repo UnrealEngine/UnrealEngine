@@ -7,6 +7,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Internationalization/Text.h"
 #include "UObject/ObjectMacros.h"
+#include "TedsAssetDataHelper.h"
+#include "Widgets/AssetDataWidgetConstructorBase.h"
 
 #include "AssetNameWidget.generated.h"
 
@@ -36,6 +38,51 @@ namespace UE::Editor::DataStorage
 	};
 }
 
+USTRUCT()
+struct FAssetNameWidgetConstructorBase : public FAssetDataWidgetConstructorBase
+{
+	GENERATED_BODY()
+
+public:
+	TEDSASSETDATA_API FAssetNameWidgetConstructorBase();
+	explicit FAssetNameWidgetConstructorBase(const UScriptStruct* InTypeInfo);
+	~FAssetNameWidgetConstructorBase() override = default;
+
+	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+USTRUCT()
+struct FAssetNameTooltipWidgetConstructor : public FAssetNameWidgetConstructorBase
+{
+	GENERATED_BODY()
+
+public:
+	TEDSASSETDATA_API FAssetNameTooltipWidgetConstructor();
+	~FAssetNameTooltipWidgetConstructor() override = default;
+
+	virtual FName GetStyleName() const override;
+};
+
+USTRUCT()
+struct FAssetNameWidgetConstructor : public FAssetNameWidgetConstructorBase
+{
+	GENERATED_BODY()
+
+public:
+	TEDSASSETDATA_API FAssetNameWidgetConstructor();
+	~FAssetNameWidgetConstructor() override = default;
+
+	TEDSASSETDATA_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
 UCLASS()
 class UAssetNameWidgetFactory : public UEditorDataStorageFactory
 {
@@ -46,26 +93,4 @@ public:
 
 	TEDSASSETDATA_API virtual void RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::IUiProvider& DataStorageUi) const override;
-};
-
-// Label for assets in TEDS
-USTRUCT()
-struct FAssetNameWidgetConstructor : public FSimpleWidgetConstructor
-{
-	GENERATED_BODY()
-
-public:
-	TEDSASSETDATA_API FAssetNameWidgetConstructor();
-
-	TEDSASSETDATA_API virtual TSharedPtr<SWidget> CreateWidget(
-		UE::Editor::DataStorage::ICoreProvider* DataStorage,
-		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-		UE::Editor::DataStorage::RowHandle TargetRow,
-		UE::Editor::DataStorage::RowHandle WidgetRow, 
-		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-
-	virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
-		UE::Editor::DataStorage::ICoreProvider* DataStorage,
-		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
-		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
