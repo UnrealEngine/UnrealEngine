@@ -190,7 +190,7 @@ dotnet_diagnostic.IDE2003.severity = warning
 # csharp_style_allow_blank_line_after_colon_in_constructor_initializer_experimental
 dotnet_diagnostic.IDE2004.severity = warning
 
-dotnet_style_require_accessibility_modifiers = omit_if_default
+dotnet_style_require_accessibility_modifiers = never
 
 # CSharp code style settings:
 [*.cs]
