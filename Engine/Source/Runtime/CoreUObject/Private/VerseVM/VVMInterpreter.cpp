@@ -4445,10 +4445,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Lt(Context, LeftRational, RightRational))
 			{
 				return false;
@@ -4478,10 +4478,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Lte(Context, LeftRational, RightRational))
 			{
 				return false;
@@ -4511,10 +4511,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Gt(Context, LeftRational, RightRational))
 			{
 				return false;
@@ -4544,10 +4544,10 @@ class AUTORTFM_DISABLE FInterpreter
 				return false;
 			}
 		}
-		else if (Lhs.IsCellOfType<VRational>() && Rhs.IsCellOfType<VRational>())
+		else if (Lhs.IsCellOfType<VRational>() || Rhs.IsCellOfType<VRational>())
 		{
-			VRational& LeftRational = Lhs.StaticCast<VRational>();
-			VRational& RightRational = Rhs.StaticCast<VRational>();
+			VRational& LeftRational = PrepareRationalSourceHelper(Lhs);
+			VRational& RightRational = PrepareRationalSourceHelper(Rhs);
 			if (!VRational::Gte(Context, LeftRational, RightRational))
 			{
 				return false;

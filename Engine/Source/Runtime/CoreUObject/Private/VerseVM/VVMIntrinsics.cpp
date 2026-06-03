@@ -100,6 +100,10 @@ FNativeCallResult VIntrinsics::CeilImpl(FRunningContext Context, VValue Self, VN
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
+	if (Arguments[0].IsInt())
+	{
+		V_RETURN(Arguments[0]);
+	}
 	VRational& Argument = Arguments[0].StaticCast<VRational>();
 	V_RETURN(Argument.Ceil(Context));
 }
@@ -108,6 +112,10 @@ FNativeCallResult VIntrinsics::FloorImpl(FRunningContext Context, VValue Self, V
 {
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
+	if (Arguments[0].IsInt())
+	{
+		V_RETURN(Arguments[0]);
+	}
 	VRational& Argument = Arguments[0].StaticCast<VRational>();
 	V_RETURN(Argument.Floor(Context));
 }
