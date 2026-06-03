@@ -33,6 +33,11 @@ enum class EMediaAudioSampleFormat
 	Int32
 };
 
+enum class EMediaAudioSampleOutputProtection
+{
+	None,
+	Silence
+};
 
 /**
  * Interface for media audio samples.
@@ -113,6 +118,15 @@ public:
 	 * @see GetTime
 	 */
 	virtual TOptional<FTimecode> GetTimecode() const { return TOptional<FTimecode>(); }
+
+
+	/**
+	 * Get the intended output protection.
+	 */
+	virtual EMediaAudioSampleOutputProtection GetOutputProtection() const
+	{
+		return EMediaAudioSampleOutputProtection::None;
+	}
 
 public:
 

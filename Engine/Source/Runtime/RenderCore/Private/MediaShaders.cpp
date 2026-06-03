@@ -1167,3 +1167,69 @@ void FVYUConvertPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters
 	TUniformBufferRef<FVYUConvertUB> Data = TUniformBufferRef<FVYUConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
 	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FVYUConvertUB>(), Data);
 }
+
+
+/* FOutputProtectionSynthesisPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FOutputProtectionSynthesisUB, )
+SHADER_PARAMETER(FLinearColor, FillColor)
+SHADER_PARAMETER(uint32, FillMode)
+SHADER_PARAMETER(uint32, OutputWidth)
+SHADER_PARAMETER(uint32, OutputHeight)
+SHADER_PARAMETER(uint32, SrgbToLinear)
+//SHADER_PARAMETER(FMatrix44f, ColorTransform)
+//SHADER_PARAMETER(FMatrix44f, CSTransform)
+//SHADER_PARAMETER(uint32, EOTF)
+//SHADER_PARAMETER(uint32, ToneMapMethod)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FOutputProtectionSynthesisUB, "OutputProtectionSynthesisUB");
+IMPLEMENT_SHADER_TYPE(, FOutputProtectionSynthesisPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("OutputProtectionSynthesisPS"), SF_Pixel);
+
+
+void FOutputProtectionSynthesisPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FIntPoint& OutputDimensions, const FLinearColor& InColor, uint32 InFillMode, bool SrgbToLinear)
+{
+	FOutputProtectionSynthesisUB UB;
+	{
+		UB.FillColor = InColor;
+		UB.FillMode = InFillMode;
+		UB.OutputWidth = OutputDimensions.X;
+		UB.OutputHeight = OutputDimensions.Y;
+		UB.SrgbToLinear = SrgbToLinear;
+	}
+
+	TUniformBufferRef<FOutputProtectionSynthesisUB> Data = TUniformBufferRef<FOutputProtectionSynthesisUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FOutputProtectionSynthesisUB>(), Data);
+}
+
+
+/* FOutputProtectionMosaicPS shader
+ *****************************************************************************/
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FOutputProtectionMosaicUB, )
+SHADER_PARAMETER_TEXTURE(Texture2D, Texture)
+SHADER_PARAMETER_SAMPLER(SamplerState, SamplerP)
+SHADER_PARAMETER(uint32, BlockSize)
+SHADER_PARAMETER(uint32, OutputWidth)
+SHADER_PARAMETER(uint32, OutputHeight)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FOutputProtectionMosaicUB, "OutputProtectionMosaicUB");
+IMPLEMENT_SHADER_TYPE(, FOutputProtectionMosaicPS, TEXT("/Engine/Private/MediaShaders.usf"), TEXT("OutputProtectionMosaicPS"), SF_Pixel);
+
+
+void FOutputProtectionMosaicPS::SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> SrcTexture, const FIntPoint& OutputDimensions, uint32 InBlockSize)
+{
+	FOutputProtectionMosaicUB UB;
+	{
+		UB.SamplerP = TStaticSamplerState<SF_Point>::GetRHI();
+		UB.Texture = SrcTexture;
+		UB.BlockSize = InBlockSize;
+		UB.OutputWidth = OutputDimensions.X;
+		UB.OutputHeight = OutputDimensions.Y;
+	}
+
+	TUniformBufferRef<FOutputProtectionMosaicUB> Data = TUniformBufferRef<FOutputProtectionMosaicUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
+	SetUniformBufferParameter(BatchedParameters, GetUniformBufferParameter<FOutputProtectionMosaicUB>(), Data);
+}

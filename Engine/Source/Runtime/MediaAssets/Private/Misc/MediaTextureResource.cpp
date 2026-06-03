@@ -240,7 +240,7 @@ namespace MediaTextureResourceHelpers
 
 		case EMediaTextureSampleFormat::CharNV12:
 		case EMediaTextureSampleFormat::CharNV21:
-			return PF_G8; // note: right now this case will be encountered only if CPU-side data in NV12/21 format is in sample -> in this case we cannot create a true NV12 texture OR the platforms view it as U8s anyway 
+			return PF_G8; // note: right now this case will be encountered only if CPU-side data in NV12/21 format is in sample -> in this case we cannot create a true NV12 texture OR the platforms view it as U8s anyway
 
 		case EMediaTextureSampleFormat::FloatRGB:
 			return PF_FloatRGB;
@@ -274,7 +274,7 @@ namespace MediaTextureResourceHelpers
 			return PF_A32B32G32R32F;
 
 		case EMediaTextureSampleFormat::P010:
-			return PF_G16; // note: right now this case will be encountered only if CPU-side data in NV12/21 format is in sample -> in this case we cannot create a true P010 texture OR the platforms view it as U16s anyway 
+			return PF_G16; // note: right now this case will be encountered only if CPU-side data in NV12/21 format is in sample -> in this case we cannot create a true P010 texture OR the platforms view it as U16s anyway
 
 		case EMediaTextureSampleFormat::P010_RGB1010102:
 			return PF_A2B10G10R10;
@@ -355,7 +355,7 @@ namespace MediaTextureResourceHelpers
 		{
 			return MipStride;
 		}
-		
+
 		// Calculate the smallest stride for this format (for 1 pixel).
 		const EPixelFormat PixelFormat = GetPixelFormat(InSample);
 		const FPixelFormatInfo& PixelFormatInfo = GPixelFormats[PixelFormat];
@@ -363,7 +363,7 @@ namespace MediaTextureResourceHelpers
 	}
 
 	/**
-	 * Updates the destination RHI texture from the sample's memory buffers. 
+	 * Updates the destination RHI texture from the sample's memory buffers.
 	 */
 	void UpdateTextureFromSample(
 		FRHICommandListImmediate& InRhiCmdList,
@@ -402,7 +402,7 @@ namespace MediaTextureResourceHelpers
 	}
 
 	bool RequiresUAVTexture(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample, uint8 NumMips)
-	{	
+	{
 		//UAV output is needed if mips are required and uses CS to generate
 		//or if sample converter asks for it
 		const IMediaTextureSampleConverter* Converter = Sample->GetMediaTextureSampleConverter();
@@ -461,7 +461,7 @@ FMediaTextureResource::FMediaTextureResource(UMediaTexture& InOwner, FIntPoint& 
 		!FAndroidMisc::ShouldUseVulkan() &&
 #endif
 		!Owner.NewStyleOutput && GSupportsImageExternal;
-	
+
 	if (OverrideColorSpaceType != UE::Color::EColorSpace::None)
 	{
 		OverrideColorSpace.Reset(new UE::Color::FColorSpace(OverrideColorSpaceType));
@@ -569,6 +569,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 			const uint8 TargetNumMips = UE::MediaTexture::Private::CalcGeneratedNumMips(*Sample, bEnableGenMips);
 
 			bool ConvertOrCopyNeeded = false;
+			bool bWasConvertedToTarget = false;
 
 			if (Sample->GetOutputDim().GetMin() <= 0)
 			{
@@ -631,6 +632,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 						else
 						{
 							UpdateTextureReference(RHICmdList, OutTexture);
+							bWasConvertedToTarget = true;
 							if (Converter->GetConverterInfoFlags() & IMediaTextureSampleConverter::ConverterInfoFlags_PreprocessOnly)
 							{
 								// ...followed by the built in conversion code as needed...
@@ -677,9 +679,21 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 					}
 				}
 
+				// If necessary, create a protected or obfuscated texture if externally set output protections are in place.
+				EMediaTextureOutputProtection OutputProtectionLevel = Sample->GetOutputProtection();
+				if (OutputProtectionLevel != EMediaTextureOutputProtection::None)
+				{
+					FTextureRHIRef TextureRef = bWasConvertedToTarget && RenderTargetTextureRHI ? RenderTargetTextureRHI : IntermediateTarget ? IntermediateTarget : RenderTargetTextureRHI;
+					CreateProtectedOutput(RHICmdList, TextureRef.GetReference(), OutputProtectionLevel);
+				}
+				else
+				{
+					ProtectedTarget.SafeRelease();
+				}
+
 				if (IMediaTextureSampleColorConverter* Converter = Sample->GetMediaTextureSampleColorConverter())
 				{
-					FTextureRHIRef TextureRef = IntermediateTarget ? IntermediateTarget : RenderTargetTextureRHI;
+					FTextureRHIRef TextureRef = ProtectedTarget ? ProtectedTarget : IntermediateTarget ? IntermediateTarget : RenderTargetTextureRHI;
 
 					if (bRecreateOutputTarget && TextureRef)
 					{
@@ -711,6 +725,10 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 					{
 						UpdateTextureReference(RHICmdList, OutputTarget);
 					}
+				}
+				else if (ProtectedTarget)
+				{
+					OutputTarget = ProtectedTarget;
 				}
 				else if (IntermediateTarget)
 				{
@@ -803,7 +821,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 			FExternalTextureRegistry::Get().UnregisterExternalTexture(Params.PreviousGuid);
 		}
 	}
-	
+
 	// Update usable Guid for the RenderThread
 	Owner.SetRenderedExternalTextureGuid(Params.CurrentGuid);
 }
@@ -868,7 +886,7 @@ void FMediaTextureResource::InitRHI(FRHICommandListBase& RHICmdListBase)
 	FRHICommandListImmediate& RHICmdList = RHICmdListBase.GetAsImmediate();
 
 	SetupSampler();
-	
+
 	// Note: set up default texture, or we can get sampler bind errors on render
 	// we can't leave here without having a valid bindable resource for some RHIs.
 
@@ -897,6 +915,7 @@ void FMediaTextureResource::ReleaseRHI()
 	InputTarget.SafeRelease();
 	IntermediateTarget.SafeRelease();
 	OutputTarget.SafeRelease();
+	ProtectedTarget.SafeRelease();
 	RenderTargetTextureRHI.SafeRelease();
 	TextureRHI.SafeRelease();
 
@@ -963,7 +982,7 @@ bool FMediaTextureResource::RequiresConversion(const FTextureRHIRef& SampleTextu
 	{
 		//
 		// New Style
-		// 
+		//
 
 		// If we have no mips in the sample, but want to have some in the output, we use the conversion pass
 		// to setup level 0 and have a suitable output texture
@@ -989,7 +1008,7 @@ bool FMediaTextureResource::RequiresConversion(const FTextureRHIRef& SampleTextu
 		(Format != PF_A16B16G16R16) &&
 		(Format != PF_FloatRGBA));
 }
- 
+
 
 bool FMediaTextureResource::RequiresConversion(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample, uint8 InTargetNumMips) const
 {
@@ -997,7 +1016,7 @@ bool FMediaTextureResource::RequiresConversion(const TSharedPtr<IMediaTextureSam
 	{
 		//
 		// New Style
-		// 
+		//
 
 		FRHITexture *Texture = Sample->GetTexture();
 
@@ -1148,7 +1167,7 @@ void FMediaTextureResource::ConvertSample(FRHICommandListImmediate& RHICmdList, 
 void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> Sample, FMatrix44f& ColorSpaceMtx)
 {
 	const UE::Color::FColorSpace& DestinationCS = OverrideColorSpace.IsValid() ? *OverrideColorSpace : UE::Color::FColorSpace::GetWorking();
-	
+
 	if (Sample->GetMediaTextureSampleColorConverter() || Sample->GetSourceColorSpace().Equals(DestinationCS))
 	{
 		ColorSpaceMtx = FMatrix44f::Identity;
@@ -1158,7 +1177,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		// Apply the color space transformation from source to destination.
 		ColorSpaceMtx = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(Sample->GetSourceColorSpace(), DestinationCS, Sample->GetChromaticAdapationMethod()));
 	}
-	
+
 	const float NormalizationFactor = Sample->GetHDRNitsNormalizationFactor();
 	if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
 	{
@@ -1223,7 +1242,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 					auto YUVMtx = Sample->GetSampleToRGBMatrix();
 					FMatrix44f ColorSpaceMtx;
 					GetColorSpaceConversionMatrixForSample(Sample, ColorSpaceMtx);
-					
+
 					if (InputTexture->GetFormat() == PF_NV12)
 					{
 						TShaderMapRef<FNV12ConvertPS> ConvertShader(ShaderMap);
@@ -1288,7 +1307,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 					}
 				}
 				break;
- 
+
 				// Various YCbCr 422 formats
 				case EMediaTextureSampleFormat::CharYUY2:		// Y0CbY1Cr
 				case EMediaTextureSampleFormat::CharYVYU:		// Y0CrY1Cb
@@ -1416,7 +1435,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 				case EMediaTextureSampleFormat::DXT5:
 				{
 					// Note: the shader used here will pass-through alpha data
-					
+
 					// Inverse EOTF?
 					UE::Color::EEncoding Encoding;
 					if ((uint32)InputTexture->GetFlags() & (uint32)TexCreate_SRGB)
@@ -1510,6 +1529,86 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 	}
 
 	Cleared = false;
+}
+
+
+ void FMediaTextureResource::CreateProtectedOutput(FRHICommandListImmediate& RHICmdList, FRHITexture* InputTexture, EMediaTextureOutputProtection InMode)
+ {
+	if (!InputTexture)
+	{
+		return;
+	}
+
+	if (!ProtectedTarget.IsValid() || (ProtectedTarget->GetSizeXY() != InputTexture->GetSizeXY()) || (ProtectedTarget->GetFormat() != InputTexture->GetFormat()))
+	{
+		const static FLazyName ClassName(TEXT("FMediaTextureResource"));
+		const FRHITextureDesc& IntermediateTextureDesc = InputTexture->GetDesc();
+		const FRHITextureCreateDesc Desc =
+			FRHITextureCreateDesc::Create2D(TEXT("MediaTextureProtection"),
+				IntermediateTextureDesc.GetSize().X,
+				IntermediateTextureDesc.GetSize().Y,
+				IntermediateTextureDesc.Format)
+			.SetNumMips(IntermediateTextureDesc.NumMips)
+			.SetClearValue(IntermediateTextureDesc.ClearValue)
+			.SetClassName(ClassName)
+			.SetOwnerName(GetOwnerName())
+			.SetFlags(IntermediateTextureDesc.Flags | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource);
+
+		ProtectedTarget = RHICmdList.CreateTexture(Desc);
+		ProtectedTarget->SetName(TEXT("MediaTextureObscuredOutput"));
+		ProtectedTarget->SetOwnerName(GetOwnerName());
+	}
+
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "FMediaTextureResource_Protection");
+
+	FBufferRHIRef VertexBuffer = CreateTempMediaVertexBuffer(RHICmdList);
+
+	FGraphicsPipelineStateInitializer GraphicsPSOInit;
+	FRHITexture* RenderTarget = ProtectedTarget;
+	RHICmdList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::Unknown, ERHIAccess::RTV));
+
+	FIntPoint OutputDim(RenderTarget->GetSizeXYZ().X, RenderTarget->GetSizeXYZ().Y);
+	FRHIRenderPassInfo RPInfo(RenderTarget, ERenderTargetActions::DontLoad_Store);
+	RHICmdList.BeginRenderPass(RPInfo, TEXT("ProtectMedia"));
+	{
+		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+		RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
+
+		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+		GraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_RGBA, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
+		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
+
+		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
+		auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
+
+		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+
+		if (InMode == EMediaTextureOutputProtection::Mosaic)
+		{
+			TShaderMapRef<FOutputProtectionMosaicPS> ConvertShader(ShaderMap);
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+			SetShaderParametersLegacyPS(RHICmdList, ConvertShader, InputTexture, OutputDim, 64);
+		}
+		else
+		{
+			TShaderMapRef<FOutputProtectionSynthesisPS> ConvertShader(ShaderMap);
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ConvertShader.GetPixelShader();
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+			FLinearColor Black { 0.0f, 0.0f, 0.0f, 1.0f };
+			SetShaderParametersLegacyPS(RHICmdList, ConvertShader, OutputDim, Black, InMode == EMediaTextureOutputProtection::ColorBars ? 1 : 0, false);
+		}
+
+		RHICmdList.SetStreamSource(0, VertexBuffer, 0);
+		RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+	}
+	RHICmdList.EndRenderPass();
+	RHICmdList.Transition(FRHITransitionInfo(RenderTarget, ERHIAccess::RTV, ERHIAccess::SRVGraphics));
+	UpdateTextureReference(RHICmdList, ProtectedTarget);
 }
 
 
@@ -1628,7 +1727,7 @@ void FMediaTextureResource::CopyFromExternalTexture(FRHICommandListImmediate& RH
 
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 			RHICmdList.SetViewport(0, 0, 0.0f, (float)OutputDim.X, (float)OutputDim.Y, 1.0f);
-			
+
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 			GraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_RGBA, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
@@ -1669,10 +1768,15 @@ void FMediaTextureResource::UpdateResourceSize()
 	{
 		ResourceSize += CalcTextureSize(InputTarget->GetSizeX(), InputTarget->GetSizeY(), InputTarget->GetFormat(), 1);
 	}
-	
+
 	if (IntermediateTarget.IsValid() && IntermediateTarget != OutputTarget)
 	{
 		ResourceSize += CalcTextureSize(IntermediateTarget->GetSizeX(), IntermediateTarget->GetSizeY(), IntermediateTarget->GetFormat(), 1);
+	}
+
+	if (ProtectedTarget.IsValid() && ProtectedTarget != OutputTarget)
+	{
+		ResourceSize += CalcTextureSize(ProtectedTarget->GetSizeX(), ProtectedTarget->GetSizeY(), ProtectedTarget->GetFormat(), 1);
 	}
 
 	if (OutputTarget.IsValid())
@@ -1749,7 +1853,7 @@ void FMediaTextureResource::CreateIntermediateRenderTarget(FRHICommandListImmedi
 		Cleared = false;
 		bRecreateOutputTarget = true;
 	}
-	
+
 	if (RenderTargetTextureRHI != IntermediateTarget)
 	{
 		UpdateTextureReference(RHICmdList, IntermediateTarget);

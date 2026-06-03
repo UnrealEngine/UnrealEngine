@@ -173,6 +173,14 @@ enum class EMediaOrientation
 	CW270
 };
 
+enum class EMediaTextureOutputProtection
+{
+	None,
+	FullyBlack,
+	ColorBars,
+	Mosaic
+};
+
 namespace MediaTextureSample
 {
 	/* UE's historical reference white level for mapping scene-referred colors to nits (see TonemapCommon.ush). */
@@ -405,7 +413,7 @@ public:
 	{
 		return false;
 	}
-	
+
 	/**
 	 * Get the ScaleRotation (2x2 matrix) for the sample.
 	 *
@@ -579,6 +587,15 @@ public:
 	virtual MediaShaders::EToneMapMethod GetToneMapMethod() const
 	{
 		return MediaShaders::EToneMapMethod::None;
+	}
+
+	/**
+	 * Get the intended output protection, which is used in the format conversion
+	 * to produce an obscured texture.
+	 */
+	virtual EMediaTextureOutputProtection GetOutputProtection() const
+	{
+		return EMediaTextureOutputProtection::None;
 	}
 
 	/**

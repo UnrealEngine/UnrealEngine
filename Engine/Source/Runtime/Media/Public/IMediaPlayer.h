@@ -26,6 +26,26 @@ class IMediaMetadataItem;
 struct FGuid;
 struct FMediaPlayerOptions;
 
+enum class EMediaTrackType;
+
+
+/**
+ * Levels to obscure media player output by when output protection has been enabled.
+ * This affects the data before it is sent out.
+ */
+enum class EMediaObscureOutputLevel
+{
+	/** Obscure nothing. */
+	Off,
+	/** Blur the output (if supported, otherwise same as Full). */
+	Blur,
+	/** Replace the output with static (if supported, otherwise same as Full). */
+	Static,
+	/** Fully replace the output with nothing (ie. black for video, silence for audio). */
+	Full
+};
+
+
 /**
  * Interface for media players.
  *
@@ -340,6 +360,7 @@ public:
 		PlayerUsesInternalFlushOnSeek,	//!< The player implements an internal flush logic on seeks and Mediaframework will not issue an explicit Flush() call to it on seeks
 		IsTrackSwitchSeamless,			//!< If track switching is seamless then a flush of sinks is not necessary.
 		PlayerSelectsDefaultTracks,		//!< Whether or not the player selects suitable track defaults.
+		SupportsObscuringOutput,		//!< Whether or not the player can set output protection/obstruction flags on the samples it produces.
 	};
 	
 	virtual bool GetPlayerFeatureFlag(EFeatureFlag /*flag*/) const
@@ -373,6 +394,16 @@ public:
 		// Override in child class if needed. Default assumes resources carry over (to a large degree) and are created per instance only
 		// (as a simplified model for older players)
 		return 0;
+	}
+
+	virtual bool SetOutputProtectionLevel(EMediaTrackType InTrackType, EMediaObscureOutputLevel InLevel)
+	{
+		return false;
+	}
+
+	virtual EMediaObscureOutputLevel GetOutputProtectionLevel(EMediaTrackType InTrackType) const
+	{
+		return EMediaObscureOutputLevel::Off;
 	}
 
 #if WITH_EDITOR

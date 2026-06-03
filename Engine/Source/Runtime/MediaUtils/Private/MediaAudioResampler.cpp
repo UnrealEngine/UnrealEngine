@@ -522,85 +522,92 @@ bool FMediaAudioResampler::SetInput(const TSharedPtr<IMediaAudioSample, ESPMode:
 	// initialize input
 	const uint32 NumSamples = NumFrames * NumChannels;
 
-	if (Sample->GetFormat() == EMediaAudioSampleFormat::Float)
+	if (Sample->GetOutputProtection() == EMediaAudioSampleOutputProtection::None)
 	{
-		if (NumChannels == OutputChannels)
+		if (Sample->GetFormat() == EMediaAudioSampleFormat::Float)
 		{
-			// copy straight over
-			Input.Append((float*)Buffer, NumSamples);
+			if (NumChannels == OutputChannels)
+			{
+				// copy straight over
+				Input.Append((float*)Buffer, NumSamples);
+			}
+			else
+			{
+				// down-mix channels
+				Input.AddUninitialized(NumFrames * OutputChannels);
+
+				if (!MediaAudioResampler::Downmix((float*)Buffer, NumChannels, NumFrames, Input.GetData(), OutputChannels))
+				{
+					Input.Reset();
+				}
+			}
 		}
 		else
 		{
-			// down-mix channels
-			Input.AddUninitialized(NumFrames * OutputChannels);
+			// convert samples to float
+			TArray<float> FloatSamples;
 
-			if (!MediaAudioResampler::Downmix((float*)Buffer, NumChannels, NumFrames, Input.GetData(), OutputChannels))
+			FloatSamples.AddUninitialized(NumSamples);
+
+			float* FloatData = FloatSamples.GetData();
+			const float* FloatDataEnd = FloatData + NumSamples;
+
+			switch (Sample->GetFormat())
 			{
-				Input.Reset();
+			case EMediaAudioSampleFormat::Double:
+				while (FloatData < FloatDataEnd)
+				{
+					*FloatData++ = (float)*(const double*)Buffer;
+					Buffer += sizeof(double);
+				}
+				break;
+
+			case EMediaAudioSampleFormat::Int16:
+			{
+				Audio::ArrayPcm16ToFloat(MakeArrayView((const int16*)Buffer, NumSamples), MakeArrayView(FloatData, NumSamples));
+				break;
+			}
+
+			case EMediaAudioSampleFormat::Int32:
+				while (FloatData < FloatDataEnd)
+				{
+					*FloatData++ = (float)*(const int32*)Buffer / 2147483648.0f;
+					Buffer += sizeof(int32);
+				}
+				break;
+
+			case EMediaAudioSampleFormat::Int8:
+				while (FloatData < FloatDataEnd)
+				{
+					*FloatData++ = (float)*(const int8*)Buffer / 128.0f;
+					Buffer += sizeof(int8);
+				}
+				break;
+
+			default:
+				return false; // unsupported sample format
+			}
+
+			if (NumChannels == OutputChannels)
+			{
+				// copy straight over
+				Input.Append(FloatSamples);
+			}
+			else
+			{
+				// down-mix channels
+				Input.AddDefaulted(NumFrames * OutputChannels);
+
+				if (!MediaAudioResampler::Downmix(FloatSamples.GetData(), NumChannels, NumFrames, Input.GetData(), OutputChannels))
+				{
+					Input.Reset();
+				}
 			}
 		}
 	}
 	else
 	{
-		// convert samples to float
-		TArray<float> FloatSamples;
-
-		FloatSamples.AddUninitialized(NumSamples);
-
-		float* FloatData = FloatSamples.GetData();
-		const float* FloatDataEnd = FloatData + NumSamples;
-
-		switch (Sample->GetFormat())
-		{
-		case EMediaAudioSampleFormat::Double:
-			while (FloatData < FloatDataEnd)
-			{
-				*FloatData++ = (float)*(const double*)Buffer;
-				Buffer += sizeof(double);
-			}
-			break;
-
-		case EMediaAudioSampleFormat::Int16:
-		{
-			Audio::ArrayPcm16ToFloat(MakeArrayView((const int16*)Buffer, NumSamples), MakeArrayView(FloatData, NumSamples));
-			break;
-		}
-
-		case EMediaAudioSampleFormat::Int32:
-			while (FloatData < FloatDataEnd)
-			{
-				*FloatData++ = (float)*(const int32*)Buffer / 2147483648.0f;
-				Buffer += sizeof(int32);
-			}
-			break;
-
-		case EMediaAudioSampleFormat::Int8:
-			while (FloatData < FloatDataEnd)
-			{
-				*FloatData++ = (float)*(const int8*)Buffer / 128.0f;
-				Buffer += sizeof(int8);
-			}
-			break;
-
-		default:
-			return false; // unsupported sample format
-		}
-
-		if (NumChannels == OutputChannels)
-		{
-			// copy straight over
-			Input.Append(FloatSamples);
-		}
-		else
-		{
-			// down-mix channels
-			Input.AddDefaulted(NumFrames * OutputChannels);
-
-			if (!MediaAudioResampler::Downmix(FloatSamples.GetData(), NumChannels, NumFrames, Input.GetData(), OutputChannels))
-			{
-				Input.Reset();
-			}
-		}
+		Input.AddZeroed(NumFrames * OutputChannels);
 	}
 
 	// recalculate frame index

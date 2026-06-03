@@ -28,6 +28,7 @@ struct FPriorSamples;
 
 enum class EMediaTextureSinkFormat;
 enum class EMediaTextureSinkMode;
+enum class EMediaTextureOutputProtection;
 
 namespace UE::MediaTexture::Private
 {
@@ -36,7 +37,7 @@ namespace UE::MediaTexture::Private
 
 	/**
 	 * @brief Calculates the target number of generated mips for a given sample.
-	 * 
+	 *
 	 * @param InSample Decoded sample.
 	 * @param bInEnableGenMips Indicate if mip generation is enabled.
 	 * @return Expected number of generated mips.
@@ -63,7 +64,7 @@ class FMediaTextureResource
 {
 public:
 
-	/** 
+	/**
 	 * Creates and initializes a new instance.
 	 *
 	 * @param InOwner The Movie texture object to create a resource for (must not be nullptr).
@@ -77,7 +78,7 @@ public:
 	MEDIAASSETS_API FMediaTextureResource(UMediaTexture& InOwner, FIntPoint& InOwnerDim, SIZE_T& InOwnerSize, FLinearColor InClearColor, FGuid InTextureGuid, bool bEnableGenMips, uint8 InNumMips, UE::Color::EColorSpace OverrideColorSpaceType);
 
 	/** Virtual destructor. */
-	virtual ~FMediaTextureResource() = default; 
+	virtual ~FMediaTextureResource() = default;
 
 public:
 
@@ -145,7 +146,7 @@ public:
 
 	/** Render the texture using the cached FRenderParams. Call from render thread only. */
 	void JustInTimeRender();
-	
+
 public:
 
 	//~ FRenderTarget interface
@@ -184,6 +185,8 @@ protected:
 
 	void ConvertTextureToOutput(FRHICommandListImmediate& RHICmdList, FRHITexture* InputTexture, const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample);
 
+	void CreateProtectedOutput(FRHICommandListImmediate& RHICmdList, FRHITexture* InputTexture, EMediaTextureOutputProtection InMode);
+
 	/**
 	 * Render the given texture sample by using it as or copying it to the render target.
 	 *
@@ -209,7 +212,7 @@ protected:
 	 * Create/update intermediate render target as needed. If no color conversion is needed, the RT will be used as the output.
 	 */
 	void CreateIntermediateRenderTarget(FRHICommandListImmediate& RHICmdList, const FIntPoint & InDim, EPixelFormat InPixelFormat, bool bInSRGB, const FLinearColor & InClearColor, uint8 InNumMips, bool bNeedsUAVSupport);
-	
+
 	/**
 	 * Caches next available sample from queue in MediaTexture owner to keep single consumer access
 	 *
@@ -248,6 +251,9 @@ private:
 
 	/** Holds the intermediate render target if the texture samples don't provide one, or final render target when not using a texture sample color converter. */
 	TRefCountPtr<FRHITexture> IntermediateTarget;
+
+	/** Holds a protected/obscured texture after conversion prior to final color conversion.  */
+	TRefCountPtr<FRHITexture> ProtectedTarget;
 
 	/** Output render target where the texture sample color converter writes. */
 	TRefCountPtr<FRHITexture> OutputTarget;

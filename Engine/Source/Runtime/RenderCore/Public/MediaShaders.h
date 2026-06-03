@@ -519,11 +519,11 @@ public:
 	{ }
 
 
-	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, 
-		const FIntPoint& OutputDimensions, 
-		const FMatrix44f& ColorTransform, 
-		UE::Color::EEncoding Encoding, 
-		const FMatrix44f& CSTransform, 
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture,
+		const FIntPoint& OutputDimensions,
+		const FMatrix44f& ColorTransform,
+		UE::Color::EEncoding Encoding,
+		const FMatrix44f& CSTransform,
 		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
 };
 
@@ -547,10 +547,10 @@ public:
 
 
 	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> YTexture, TRefCountPtr<FRHITexture> UTexture, TRefCountPtr<FRHITexture> VTexture, TRefCountPtr<FRHITexture> ATexture, float AScaleFactor,
-		const FIntPoint& OutputDimensions, 
-		const FMatrix44f& ColorTransform, 
-		UE::Color::EEncoding Encoding, 
-		const FMatrix44f& CSTransform, 
+		const FIntPoint& OutputDimensions,
+		const FMatrix44f& ColorTransform,
+		UE::Color::EEncoding Encoding,
+		const FMatrix44f& CSTransform,
 		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
 };
 
@@ -831,4 +831,40 @@ public:
 		MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None,
 		const FLinearColor& UVRotation = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f),
 		const FLinearColor& UVRotOffset = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+};
+
+/**
+ * Pixel shader to create a color image.
+ */
+class FOutputProtectionSynthesisPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FOutputProtectionSynthesisPS, Global, RENDERCORE_API);
+
+public:
+	FOutputProtectionSynthesisPS() { }
+
+	FOutputProtectionSynthesisPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FIntPoint& OutputDimensions, const FLinearColor& InColor, uint32 InFillMode, bool SrgbToLinear);
+};
+
+/**
+ * Pixel shader to obscure an image.
+ */
+class FOutputProtectionMosaicPS
+	: public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FOutputProtectionMosaicPS, Global, RENDERCORE_API);
+
+public:
+	FOutputProtectionMosaicPS() { }
+
+	FOutputProtectionMosaicPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> SrcTexture, const FIntPoint& OutputDimensions, uint32 InBlockSize);
 };

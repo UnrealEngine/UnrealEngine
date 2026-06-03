@@ -749,3 +749,75 @@ void SwizzleRgbPS(
 }
 
 
+// shader to set a solid color or create color bars
+void OutputProtectionSynthesisPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float4 RGB;
+	switch(OutputProtectionSynthesisUB.FillMode)
+	{
+		default:
+		{
+			RGB = OutputProtectionSynthesisUB.FillColor;
+			break;
+		}
+		case 1:
+		{
+			if (InUV.x < 1.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 180.0f/255.0f, 180.0f/255.0f);
+			}
+			else if (InUV.x < 2.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 180.0f/255.0f, 16.0f/255.0f);
+			}
+			else if (InUV.x < 3.0f/7.0f)
+			{
+				RGB.xyz = float3(16.0f/255.0f, 180.0f/255.0f, 180.0f/255.0f);
+			}
+			else if (InUV.x < 4.0f/7.0f)
+			{
+				RGB.xyz = float3(16.0f/255.0f, 180.0f/255.0f, 16.0f/255.0f);
+			}
+			else if (InUV.x < 5.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 16.0f/255.0f, 180.0f/255.0f);
+			}
+			else if (InUV.x < 6.0f/7.0f)
+			{
+				RGB.xyz = float3(180.0f/255.0f, 16.0f/255.0f, 16.0f/255.0f);
+			}
+			else if (InUV.x < 7.0f/7.0f)
+			{
+				RGB.xyz = float3(16.0f/255.0f, 16.0f/255.0f, 180.0f/255.0f);
+			}
+			else
+			{
+				RGB.xyz = float3(0.0f, 0.0f, 0.0f);
+			}
+			break;
+		}
+	}
+	OutColor.xyz = (OutputProtectionSynthesisUB.SrgbToLinear == 1) ? sRGBToLinear(RGB.xyz) : RGB.xyz;
+	OutColor.w = OutputProtectionSynthesisUB.FillColor.w;
+}
+
+
+// shader to create a mosaic image
+void OutputProtectionMosaicPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 BlockSize = float2(OutputProtectionMosaicUB.BlockSize, OutputProtectionMosaicUB.BlockSize);
+	float2 BlockSizeHalf = float2(OutputProtectionMosaicUB.BlockSize / 2, OutputProtectionMosaicUB.BlockSize / 2);
+	float2 Resolution = float2(OutputProtectionMosaicUB.OutputWidth, OutputProtectionMosaicUB.OutputHeight);
+	float2 BlockUV = (floor(InUV * Resolution / BlockSize) * BlockSize + BlockSizeHalf) / Resolution;
+
+	float4 RGB = OutputProtectionMosaicUB.Texture.Sample(OutputProtectionMosaicUB.SamplerP, BlockUV);
+
+	OutColor.xyz = RGB.xyz;
+	OutColor.w = 1.0f;
+}
