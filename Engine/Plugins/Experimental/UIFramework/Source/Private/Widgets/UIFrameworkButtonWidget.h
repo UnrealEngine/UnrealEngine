@@ -20,6 +20,7 @@ DECLARE_DELEGATE_RetVal(
 
 class UInputAction;
 class UPlayerController;
+class UWidget;
 
 UCLASS(MinimalAPI)
 class UUIFrameworkButtonWidget : public UButton
@@ -116,11 +117,14 @@ class FUIFTouchInputPreProcessor
 {
 public:
 	FUIFTouchInputPreProcessor();
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+	virtual ~FUIFTouchInputPreProcessor() override;
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override;
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
 	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override;
 
 	FTrackedTouchEnded& OnTrackedTouchEnded() { return OnTrackedTouchEndedDelegate; }
 	void SetTargetWidget(TWeakPtr<SWidget> InWidget);
+	void SetOwningWidget(const UWidget* InWidget);
 
 	void StartTrackingTouch();
 	void StopTrackingTouch();
@@ -129,10 +133,16 @@ private:
 
 	bool IsInputHittingWidget(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent);
 
+	void SetTouchClaim(int32 PointerIndex, bool bClaimed) const;
+	void ReleaseAllTouchClaims();
 
 	FTrackedTouchEnded OnTrackedTouchEndedDelegate;
 
 	TWeakPtr<SWidget> TargetWidget;
+
+	TWeakObjectPtr<const UWidget> OwningWidget;
+
+	TArray<int32> TouchClaimedPointerIndices;
 
 	TArray<FSoftObjectPath> WidgetClassesToIgnore;
 };

@@ -9,6 +9,7 @@
 namespace UE::UIFramework::Private
 {
 	static TSubclassOf<UUIFrameworkPresenter> Director;
+	static FUIFrameworkOnTouchClaimChanged OnTouchClaimChanged;
 }
 
 // UIFrameworkWidget has 
@@ -158,6 +159,11 @@ void FUIFrameworkModule::SetPresenterClass(TSubclassOf<UUIFrameworkPresenter> In
 TSubclassOf<UUIFrameworkPresenter> FUIFrameworkModule::GetPresenterClass()
 {
 	return UE::UIFramework::Private::Director.Get() ? UE::UIFramework::Private::Director : TSubclassOf<UUIFrameworkPresenter>(UUIFrameworkGameViewportPresenter::StaticClass());
+}
+
+FUIFrameworkOnTouchClaimChanged& FUIFrameworkModule::OnTouchClaimChanged()
+{
+	return UE::UIFramework::Private::OnTouchClaimChanged;
 }
 
 IMPLEMENT_MODULE(FUIFrameworkModule, UIFramework)

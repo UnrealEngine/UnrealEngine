@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
 
 #define UE_API UIFRAMEWORK_API
@@ -12,6 +13,8 @@ template <class TClass> class TSubclassOf;
 class UUIFrameworkPlayerComponent;
 class UUIFrameworkPresenter;
 class UUIFrameworkWidget;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FUIFrameworkOnTouchClaimChanged, int32 /*PointerIndex*/, bool /*bClaimed*/);
 
 /**
  * 
@@ -35,6 +38,9 @@ public:
 	//~ this should be a project setting
 	static UE_API void SetPresenterClass(TSubclassOf<UUIFrameworkPresenter> Director);
 	static UE_API TSubclassOf<UUIFrameworkPresenter> GetPresenterClass();
+
+	/** Fires when a touch starts/ends inside a triggering-action button */
+	static UE_API FUIFrameworkOnTouchClaimChanged& OnTouchClaimChanged();
 
 private:
 	static void AuthorityDetachWidgetFromParentInternal(UUIFrameworkWidget* Child, bool bTemporary);

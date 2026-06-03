@@ -10,10 +10,12 @@
 #include "CommonUITypes.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
+#include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "EnhancedPlayerInput.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/SlateUser.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "Input/CommonUIActionRouterBase.h"
@@ -21,6 +23,7 @@
 #include "InputTriggers.h"
 #include "Slate/SObjectWidget.h"
 #include "TimerManager.h"
+#include "UIFModule.h"
 #include "UIFWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
@@ -85,6 +88,7 @@ TSharedRef<SWidget> UUIFrameworkButtonWidget::RebuildWidget()
 	{
 		TouchInputPreProcessor = MakeShared<FUIFTouchInputPreProcessor>();
 		TouchInputPreProcessor->SetTargetWidget(MyButton.ToWeakPtr());
+		TouchInputPreProcessor->SetOwningWidget(this);
 		TouchInputPreProcessor->OnTrackedTouchEnded().BindUObject(this, &UUIFrameworkButtonWidget::HandleTouch);
 		TouchInputPreProcessor->StartTrackingTouch();
 	}
@@ -295,6 +299,7 @@ void UUIFrameworkButtonWidget::SetTriggeringEnhancedInputAction(UInputAction* In
 				{
 					TouchInputPreProcessor = MakeShared<FUIFTouchInputPreProcessor>();
 					TouchInputPreProcessor->SetTargetWidget(MyButton.ToWeakPtr());
+					TouchInputPreProcessor->SetOwningWidget(this);
 					TouchInputPreProcessor->OnTrackedTouchEnded().BindUObject(this, &UUIFrameworkButtonWidget::HandleTouch);
 					TouchInputPreProcessor->StartTrackingTouch();
 				}
@@ -469,8 +474,76 @@ FUIFTouchInputPreProcessor::FUIFTouchInputPreProcessor()
 		TEXT("/Game/Athena/HUD/Bacchus/WBP_TouchMoveStickCanvas.WBP_TouchMoveStickCanvas_C")));
 }
 
+FUIFTouchInputPreProcessor::~FUIFTouchInputPreProcessor()
+{
+	ReleaseAllTouchClaims();
+}
+
+void FUIFTouchInputPreProcessor::Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor)
+{
+	if (TouchClaimedPointerIndices.IsEmpty())
+	{
+		return;
+	}
+
+	// Safety net: Don't keep a claim if Slate doesn't have it
+	const UWidget* Owner = OwningWidget.Get();
+	const APlayerController* PlayerController = Owner ? Owner->GetOwningPlayer() : nullptr;
+	const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
+	TSharedPtr<const FSlateUser> SlateUser = LocalPlayer ? LocalPlayer->GetSlateUser() : nullptr;
+
+	for (int32 Index = TouchClaimedPointerIndices.Num() - 1; Index >= 0; --Index)
+	{
+		const int32 PointerIndex = TouchClaimedPointerIndices[Index];
+
+		// Considered stale unless we can confirm it still present in Slate
+		bool bStale = true;
+		if (SlateUser.IsValid())
+		{
+			const FVector2f PointerPosition = SlateUser->GetPointerPosition(PointerIndex);
+			bStale = PointerPosition == FVector2f::ZeroVector;
+		}
+
+		if (bStale)
+		{
+			SetTouchClaim(PointerIndex, false);
+			TouchClaimedPointerIndices.RemoveAt(Index);
+		}
+	}
+}
+
+bool FUIFTouchInputPreProcessor::HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
+{
+	// Observe-only: never consumes the event and never mutates the hit-test grid
+	if (!CVarUIFrameworkButtonInputActionTouchBehavior.GetValueOnGameThread() || !MouseEvent.IsTouchEvent())
+	{
+		return false;
+	}
+
+	const TSharedPtr<SWidget> PinnedTargetWidget = TargetWidget.Pin();
+	if (!PinnedTargetWidget.IsValid())
+	{
+		return false;
+	}
+
+	const int32 PointerIndex = MouseEvent.GetPointerIndex();
+	if (!TouchClaimedPointerIndices.Contains(PointerIndex) && PinnedTargetWidget->GetTickSpaceGeometry().IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+	{
+		TouchClaimedPointerIndices.Add(PointerIndex);
+		SetTouchClaim(PointerIndex, true);
+	}
+
+	return false;
+}
+
 bool FUIFTouchInputPreProcessor::HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
 {
+	const int32 PointerIndex = MouseEvent.GetPointerIndex();
+	if (TouchClaimedPointerIndices.Remove(PointerIndex) > 0)
+	{
+		SetTouchClaim(PointerIndex, false);
+	}
+
 	if (!TargetWidget.IsValid())
 	{
 		return false;
@@ -489,6 +562,11 @@ void FUIFTouchInputPreProcessor::SetTargetWidget(TWeakPtr<SWidget> InWidget)
 	TargetWidget = InWidget;
 }
 
+void FUIFTouchInputPreProcessor::SetOwningWidget(const UWidget* InWidget)
+{
+	OwningWidget = InWidget;
+}
+
 void FUIFTouchInputPreProcessor::StartTrackingTouch()
 {
 	FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
@@ -496,7 +574,30 @@ void FUIFTouchInputPreProcessor::StartTrackingTouch()
 
 void FUIFTouchInputPreProcessor::StopTrackingTouch()
 {
+	// Make sure we aren't keeping a hold on pointer index
+	ReleaseAllTouchClaims();
+
 	FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+}
+
+void FUIFTouchInputPreProcessor::SetTouchClaim(int32 PointerIndex, bool bClaimed) const
+{
+	FUIFrameworkModule::OnTouchClaimChanged().Broadcast(PointerIndex, bClaimed);
+}
+
+void FUIFTouchInputPreProcessor::ReleaseAllTouchClaims()
+{
+	if (TouchClaimedPointerIndices.IsEmpty())
+	{
+		return;
+	}
+
+	for (int32 PointerIndex : TouchClaimedPointerIndices)
+	{
+		SetTouchClaim(PointerIndex, false);
+	}
+
+	TouchClaimedPointerIndices.Reset();
 }
 
 bool FUIFTouchInputPreProcessor::IsInputHittingWidget(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent)
