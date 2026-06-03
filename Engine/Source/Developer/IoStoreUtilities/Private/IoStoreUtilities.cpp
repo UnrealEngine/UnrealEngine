@@ -1942,32 +1942,6 @@ TArray<TUniquePtr<FIoStoreReader>> CreatePatchSourceReaders(const TArray<FString
 	return Readers;
 }
 
-/**
- * Derives the EContainerChunkType for a target file directly from its FIoChunkId
- */
-static EContainerChunkType ContainerChunkTypeFromChunkId(const FIoChunkId& ChunkId)
-{
-	const bool bOptionalSegment = (GetIoChunkIndex(ChunkId) == 1);
-
-	switch (ChunkId.GetChunkType())
-	{
-	case EIoChunkType::ExportBundleData:
-		return bOptionalSegment ? EContainerChunkType::OptionalSegmentPackageData
-								: EContainerChunkType::PackageData;
-	case EIoChunkType::BulkData:
-		return bOptionalSegment ? EContainerChunkType::OptionalSegmentBulkData
-								: EContainerChunkType::BulkData;
-	case EIoChunkType::OptionalBulkData:
-		return EContainerChunkType::OptionalBulkData;
-	case EIoChunkType::MemoryMappedBulkData:
-		return EContainerChunkType::MemoryMappedBulkData;
-	case EIoChunkType::ShaderCodeLibrary:
-		return EContainerChunkType::ShaderCodeLibrary;
-	default:
-		return EContainerChunkType::Invalid;
-	}
-}
-
 static void InitializeContainerTargetsAndPackages(
 	const FIoStoreArguments& Arguments,
 	TArray<FCookedPackage*>& Packages,
@@ -2260,7 +2234,7 @@ static void InitializeContainerTargetsAndPackages(
 			// Derive the container chunk type from the chunk id itself rather than the
 			// file extension — the id already encodes both the EIoChunkType and the
 			// optional-segment marker (see ContainerChunkTypeFromChunkId).
-			OutTargetFile.ChunkType = ContainerChunkTypeFromChunkId(ChunkInfo->ChunkId);
+			OutTargetFile.ChunkType = GetContainerChunkTypeFromChunkId(ChunkInfo->ChunkId);
 			if (OutTargetFile.ChunkType == EContainerChunkType::Invalid)
 			{
 				const FStringView Extension = GetFullExtension(ChunkInfo->RelativeFileName);
@@ -2314,7 +2288,7 @@ static void InitializeContainerTargetsAndPackages(
 				return false;
 			}
 
-			OutTargetFile.ChunkType = ContainerChunkTypeFromChunkId(SourceFile.ChunkId);
+			OutTargetFile.ChunkType = GetContainerChunkTypeFromChunkId(SourceFile.ChunkId);
 			if (OutTargetFile.ChunkType == EContainerChunkType::Invalid)
 			{
 				OutTargetFile.ChunkType = EContainerChunkType::BulkData;
