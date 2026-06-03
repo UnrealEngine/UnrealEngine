@@ -496,6 +496,20 @@ void FAndroidCrashContext::GetPortableCallStack(const uint64* StackFrames, int32
 	{
 		const uint64 StackFrame = StackFrames[Idx];
 
+		// A SafeReadFailSentinel aware walker can write this sentinel address when it encounters an invalid address.
+		// The following entry holds the rejected address. This collapses both into one frame.
+		if (StackFrame == FPlatformStackWalk::SafeReadFailSentinel)
+		{
+			uint64 FaultAddr = 0;
+			if (Idx + 1 < NumStackFrames)
+			{
+				FaultAddr = StackFrames[Idx + 1];
+				++Idx;
+			}
+			OutCallStack.Add(FCrashStackFrame(TEXT("SafeReadFailure"), 0, FaultAddr));
+			continue;
+		}
+
 		// Try to find the module containing this stack frame
 		const FStackWalkModuleInfo* FoundModule = nullptr;
 

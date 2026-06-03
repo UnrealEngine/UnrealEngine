@@ -49,6 +49,10 @@ struct FAndroidPlatformStackWalk : public FGenericPlatformStackWalk
 	static CORE_API FSignalBacktraceFn GetSignalBacktrace();
 	static CORE_API void SetSignalBacktrace(FSignalBacktraceFn Fn);
 
+	// Reserved marker the walker may write into a backtrace buffer when it aborts on
+	// an address it cannot safely read. the following entry, when present, is that address.
+	static constexpr uint64 SafeReadFailSentinel = 0xDEAD5AFE5AFE5AFEull;
+
 private:
 	// Override installed via SetSignalBacktrace; null means "use this arch's built-in
 	// walker", which GetSignalBacktrace resolves. Inline so there is no out-of-line definition.
