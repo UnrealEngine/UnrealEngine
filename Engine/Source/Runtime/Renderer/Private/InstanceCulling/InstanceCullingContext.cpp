@@ -1644,7 +1644,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 	const bool bOrderPreservationEnabled = IsInstanceOrderPreservationEnabled();
 	const uint32 MaxInstanceBatchSize = bUsesUniformBufferView ? (PLATFORM_MAX_UNIFORM_BUFFER_RANGE / BATCHED_INSTANCE_DATA_STRIDE) : MAX_uint32;
 	
-	// Used to detect when we change from direct to indirect and break auto instancing there. This is a workaround for the fact that we need an indirect draw to support GPU culling and when MDCs are identical they could batch together otherwise.
+	// Used to detect when we change between direct and indirect draws and break auto instancing there. This is a workaround for the fact that we need an indirect draw to support GPU culling and when MDCs are identical they could batch together otherwise.
 	// In the future we should rework the below to instead decide the draw command at the end, but this is complicated by the mobile GPU scene batching.
 	// Note: initial value is arbitrary because we will never use the result during the first iteration as CurrentStateBucketId is initialized to -1
 	bool bPrevUseIndirectDraw = false;
@@ -1671,14 +1671,14 @@ void FInstanceCullingContext::SetupDrawCommands(
 		const bool bCompactIdenticalCommands = bInCompactIdenticalCommands && !(bUseIndirectDraw && bPreserveInstanceOrder) 
 			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxInstanceBatchSize && !bUseIndirectDraw) : true);
 
-		const bool bChangedFromDirectToIndirect = !bPrevUseIndirectDraw && bUseIndirectDraw;
+		const bool bChangedDrawMode = bPrevUseIndirectDraw != bUseIndirectDraw;
 		bPrevUseIndirectDraw = bUseIndirectDraw;
 
 		bool bMeshDrawCommandMatch = VisibleMeshDrawCommand.StateBucketId == CurrentStateBucketId
 									&& VisibleMeshDrawCommand.CullingPayloadFlags == CurrentCullingPayloadFlags
 									&& VisibleMeshDrawCommand.CullingPayload.PackedData == CurrentCullingPayload.PackedData;
 
-		if (bCompactIdenticalCommands && CurrentStateBucketId != -1 && bMeshDrawCommandMatch && !bChangedFromDirectToIndirect)
+		if (bCompactIdenticalCommands && CurrentStateBucketId != -1 && bMeshDrawCommandMatch && !bChangedDrawMode)
 		{
 			// Drop since previous covers for this
 
