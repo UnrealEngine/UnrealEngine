@@ -9,9 +9,8 @@
 #include "PhysicsCoreTypes.h"
 #include "ChaosLog.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "Async/RWSharedMutexAdapters.h"
-#include "Async/TransactionallySafeRecursiveMutex.h"
 #include "Async/ParallelFor.h"
+#include "Async/RWSharedMutexAdapters.h"
 #include <atomic>
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM.h"
@@ -730,7 +729,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 	/**
 	 * A recursive readwrite lock that uses FRwLock internally (this uses an efficient platform specific implementation)
 	 */
-	class FPhysicsRwLock
+	class AUTORTFM_DISABLE FPhysicsRwLock
 	{
 		struct FRwLockInfo
 		{
@@ -751,10 +750,19 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 	public:
 
-		FPhysicsRwLock()
+		// We need to construct this in the open because of the TLS allocation not being
+		// transactionally safe, so we manually register an OnAbort to destruct it. This
+		// lock when used in transactions will always be allocated on the heap that's why
+		// this is safe to run the destructor this way to undo the construction.
+		AUTORTFM_OPEN FPhysicsRwLock()
 		{
 			TlsSlot = FPlatformTLS::AllocTlsSlot();
 			check(FPlatformTLS::IsValidTlsSlot(TlsSlot));
+
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([Lock = this]
+			{
+				Lock->~FPhysicsRwLock();
+			});
 		}
 
 		~FPhysicsRwLock()
@@ -782,6 +790,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 			TRACE_CHAOS_ACQUIRE_LOCK()
 		}
+
 		void WriteLock()
 		{
 			TRACE_CHAOS_BEGIN_LOCK(Chaos::Insights::ELockEventType::RWLockWriteLock)
@@ -806,6 +815,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 			TRACE_CHAOS_ACQUIRE_LOCK()
 		}
+
 		void ReadUnlock()
 		{
 			FRwLockInfo ThreadInfo(FPlatformTLS::GetTlsValue(TlsSlot));
@@ -823,6 +833,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 			TRACE_CHAOS_END_LOCK()
 		}
+
 		void WriteUnlock()
 		{
 			FRwLockInfo ThreadInfo(FPlatformTLS::GetTlsValue(TlsSlot));
@@ -838,6 +849,77 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			FPhysicsThreadContext::Get().DecGameThreadContext();
 #endif
 			TRACE_CHAOS_END_LOCK()
+		}
+
+		// Our transactionally-safe locks need access to try read/write lock to prevent
+		// deadlock, but since not all of the `CHAOS_SCENE_LOCK_TYPE` variants support
+		// try-locking we mark these protected since we don't want people to develop
+		// code-paths that rely on try-locking when only *one* of the chaos scene locks
+		// supports this path.
+	protected:
+		bool TryReadLock()
+		{
+			TRACE_CHAOS_BEGIN_LOCK(Chaos::Insights::ELockEventType::RWLockReadLock)
+
+			FRwLockInfo ThreadInfo(FPlatformTLS::GetTlsValue(TlsSlot));
+
+			// We either already hold the lock, or we can acquire it without blocking.
+			const bool bLocked = (ThreadInfo.ThreadReadDepth > 0)
+				|| (ThreadInfo.ThreadWriteDepth > 0)
+				|| RwLock.TryReadLock();
+
+			if (bLocked)
+			{
+				ThreadInfo.ThreadReadDepth++;
+				FPlatformTLS::SetTlsValue(TlsSlot, ThreadInfo.GetTlsSlotValue());
+#if PHYSICS_THREAD_CONTEXT
+				// Read lock means we can access game thread data, so set the right context
+				FPhysicsThreadContext::Get().IncGameThreadContext();
+#endif
+				TRACE_CHAOS_ACQUIRE_LOCK()
+			}
+			else
+			{
+				TRACE_CHAOS_END_LOCK()
+			}
+
+			return bLocked;
+		}
+
+		bool TryWriteLock()
+		{
+			TRACE_CHAOS_BEGIN_LOCK(Chaos::Insights::ELockEventType::RWLockWriteLock)
+
+			FRwLockInfo ThreadInfo(FPlatformTLS::GetTlsValue(TlsSlot));
+
+#if CHAOS_SCENE_LOCK_CHECKS
+			if (ThreadInfo.ThreadReadDepth > 0)
+			{
+				UE_LOGF(LogChaos, Warning, "Attempt to upgrade a read lock to a write lock. This is not supported. Writes will be unsafe")
+			}
+#endif
+
+			// We either already hold the lock, or we can acquire it without blocking.
+			const bool bLocked = (ThreadInfo.ThreadReadDepth > 0)
+				|| (ThreadInfo.ThreadWriteDepth > 0)
+				|| RwLock.TryWriteLock();
+
+			if (bLocked)
+			{
+				ThreadInfo.ThreadWriteDepth++;
+				FPlatformTLS::SetTlsValue(TlsSlot, ThreadInfo.GetTlsSlotValue());
+#if PHYSICS_THREAD_CONTEXT
+				// Write lock means we can access game thread data, so set the right context
+				FPhysicsThreadContext::Get().IncGameThreadContext();
+#endif
+				TRACE_CHAOS_ACQUIRE_LOCK()
+			}
+			else
+			{
+				TRACE_CHAOS_END_LOCK()
+			}
+
+			return bLocked;
 		}
 
 	private:
@@ -969,32 +1051,11 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 
 #if UE_AUTORTFM
-	// A wrapper struct that constructs in the open. The physics locks above will construct
-	// platform native things which aren't safe to do in the closed, and our common
-	// `UE::TTransactionallySafeMutex` assumes that we can construct the underlying lock
-	// objects in the closed. So to get around this we have a wrapper that registers an
-	// on-abort to destruct the item. Since our transactionally safe locks are always in a
-	// heap allocation this is generally safe to do.
-	struct FPhysOpenConstructedLock : public FPhysSceneLockNonTransactional
-	{
-		AUTORTFM_OPEN FPhysOpenConstructedLock()
-		{
-			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([Lock = this]
-			{
-				Lock->~FPhysOpenConstructedLock();
-			});
-		}
-
-		AUTORTFM_DISABLE ~FPhysOpenConstructedLock() = default;
-
-		UE_NONCOPYABLE(FPhysOpenConstructedLock)
-	};
-
 	// Our transactionally safe locks support shared-locking rather than a RW interface - but
 	// given that both these paradigms are effectively the same we use adapters to convert the
 	// physics RW locks into shared locks, and then another adapter to convert the entire
 	// transactionally safe physics mutex type back to the RW interface.
-	using FPhysSceneLockTransactionallySafe = UE::TRWToSharedMutexAdapter<UE::TTransactionallySafeMutex<UE::TSharedToRWMutexAdapter<FPhysOpenConstructedLock>>>;
+	using FPhysSceneLockTransactionallySafe = UE::TRWToSharedMutexAdapter<UE::TTransactionallySafeMutex<UE::TSharedToRWMutexAdapter<FPhysicsRwLock>>>;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	// With remote object support, we wrap the underlying FPhysSceneLockTransactionallySafe
@@ -1008,6 +1069,8 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		void (*ReadUnlock)(FPhysSceneLockRemoteObject*) = nullptr;
 		void (*WriteLock)(FPhysSceneLockRemoteObject*) = nullptr;
 		void (*WriteUnlock)(FPhysSceneLockRemoteObject*) = nullptr;
+		bool (*TryReadLock)(FPhysSceneLockRemoteObject*) = nullptr;
+		bool (*TryWriteLock)(FPhysSceneLockRemoteObject*) = nullptr;
 	};
 
 	CHAOS_API extern FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
@@ -1044,6 +1107,22 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 				GPhysSceneLockRemoteObjectCallbacks.WriteUnlock(this);
 			else
 				UnderlyingLock.WriteUnlock();
+		}
+
+		bool TryReadLock()
+		{
+			if (GPhysSceneLockRemoteObjectCallbacks.TryReadLock)
+				return GPhysSceneLockRemoteObjectCallbacks.TryReadLock(this);
+			else
+				return UnderlyingLock.TryReadLock();
+		}
+
+		bool TryWriteLock()
+		{
+			if (GPhysSceneLockRemoteObjectCallbacks.TryWriteLock)
+				return GPhysSceneLockRemoteObjectCallbacks.TryWriteLock(this);
+			else
+				return UnderlyingLock.TryWriteLock();
 		}
 
 		FPhysSceneLockTransactionallySafe UnderlyingLock;

@@ -10,6 +10,17 @@
 namespace UE::Private::TransactionallySafeMutexPool
 {
 
+// The number of times our transactionally safe mutices will call `Yield` below before
+// aborting and retrying the entire transaction nest. We want this number to be small
+// enough that when we've already effectively deadlocked the system we abandon the
+// transaction nest, unlock the locks, and let the other threads continue, but large
+// enough that we don't just immediately pay the high cost of retrying transactions.
+constexpr unsigned SpinLimit = 29;
+
+// Yield the process. We expose this here to prevent circular dependencies when trying
+// to include "HAL/PlatformProcess.h" into the transactionally safe mutex headers.
+UE_API void Yield();
+
 // The size of an object in the allocator pool is 16 bytes. This value is chosen to match
 // `sizeof(FTransactionallySafeRecursiveMutex::FState)`. The other transactionally-safe
 // mutexes have state objects which also fit into 16 bytes or less.
