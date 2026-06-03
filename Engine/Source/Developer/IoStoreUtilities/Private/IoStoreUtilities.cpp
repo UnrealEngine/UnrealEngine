@@ -7,6 +7,7 @@
 
 #include "IoStoreLooseFiles.h"
 #include "Algo/BinarySearch.h"
+#include "Algo/RemoveIf.h"
 #include "Algo/TopologicalSort.h"
 #include "Async/AsyncWork.h"
 #include "CookedPackageStore.h"
@@ -2218,6 +2219,7 @@ static void InitializeContainerTargetsAndPackages(
 		OutTargetFile.BulkDataSegments		= SourceFile.BulkDataSegments;
 		// Read BulkDataCookedIndex from the chunk id itself
 		OutTargetFile.BulkDataCookedIndex	= FBulkDataCookedIndex(static_cast<FBulkDataCookedIndex::ValueType>(GetBulkDataChunkGroup(SourceFile.ChunkId)));
+		OutTargetFile.ChunkType				= GetContainerChunkTypeFromChunkId(SourceFile.ChunkId);
 
 		if (const FCookedPackageStore::FChunkInfo* ChunkInfo = PackageStore.GetChunkInfoFromChunkId(SourceFile.ChunkId))
 		{
@@ -2305,6 +2307,20 @@ static void InitializeContainerTargetsAndPackages(
 				}
 
 				OutTargetFile.SourceSize += Segment.Size;
+				if (OutTargetFile.Package == nullptr)
+				{
+					OutTargetFile.Package = &FindOrAddPackage(Arguments, SegmentChunkInfo->PackageName, Packages, PackageNameMap, PackageIdMap);
+					if (const FPackageStoreEntryResource* PackageStoreEntry = PackageStore.GetPackageStoreEntry(OutTargetFile.Package->GlobalPackageId))
+					{
+						OutTargetFile.Package->PackageStoreEntry = *PackageStoreEntry;
+					}
+				}
+				else if (OutTargetFile.Package->PackageName != SegmentChunkInfo->PackageName)
+				{
+					UE_LOGF(LogIoStore, Error, "Trying to assemble bulk data segments from different packages, '%ls' <-> '%ls'",
+						*OutTargetFile.Package->PackageName.ToString(), *SegmentChunkInfo->PackageName.ToString());
+					return false;
+				}
 			}
 
 			return true;
@@ -2776,10 +2792,9 @@ void LogContainerPackageInfo(const TArray<FContainerTargetSpec*>& ContainerTarge
 class FIoStoreWriteRequestManager
 {
 public:
-	FIoStoreWriteRequestManager(FPackageStoreOptimizer& InPackageStoreOptimizer, FCookedPackageStore* InPackageStore, bool bInIsUsingChunkAssigner)
+	FIoStoreWriteRequestManager(FPackageStoreOptimizer& InPackageStoreOptimizer, FCookedPackageStore* InPackageStore)
 		: PackageStoreOptimizer(InPackageStoreOptimizer)
 		, PackageStore(InPackageStore)
-		, bIsUsingChunkAssigner(bInIsUsingChunkAssigner)
 	{
 		InitiatorThread = Async(EAsyncExecution::Thread, [this]() { InitiatorThreadFunc(); });
 		RetirerThread = Async(EAsyncExecution::Thread, [this]() { RetirerThreadFunc(); });
@@ -2817,11 +2832,6 @@ public:
 		}
 		else if (PackageStore->HasZenStoreClient())
 		{
-			if (bIsUsingChunkAssigner)
-			{
-				return new FChunkAssignerWriteRequest(*this, InTargetFile);
-			}
-
 			return new FZenWriteRequest(*this, InTargetFile);
 		}
 		else
@@ -3003,42 +3013,11 @@ private:
 		virtual void LoadSourceBufferAsync() override
 		{
 			Manager.ZenSourceReads[(int8)TargetFile.ChunkId.GetChunkType()].IncrementExchange();
-			UE::Tasks::FTask ReadTask = Manager.PackageStore->ReadChunkAsync(
-				TargetFile.ChunkId,
-				[this](TIoStatusOr<FIoBuffer> Status)
-				{
-					const bool bSuccess = Status.IsOk();
-					if (bSuccess)
-					{
-						SourceBuffer = Status.ConsumeValueOrDie();
-						Manager.ZenSourceBytes[(int8)TargetFile.ChunkId.GetChunkType()] += SourceBuffer.DataSize();
-					}
-					OnSourceBufferLoaded(bSuccess, /*bTriggerCompletionEvent*/ false);
-				});
-			CompletionEvent.GetValue().AddPrerequisites(ReadTask);
-			CompletionEvent.GetValue().Trigger();
-		}
 
-		virtual const TCHAR* DebugNameOfRepository() const override
-		{
-			return TEXT("ZenServer");
-		}
-	};
-
-	class FChunkAssignerWriteRequest
-		: public FWriteContainerTargetFileRequest
-	{
-	public:
-		FChunkAssignerWriteRequest(FIoStoreWriteRequestManager& InManager,const FContainerTargetFile& InTargetFile)
-			: FWriteContainerTargetFileRequest(InManager, InTargetFile) {}
-
-		virtual void LoadSourceBufferAsync() override
-		{
-			Manager.ZenSourceReads[(int8)TargetFile.ChunkId.GetChunkType()].IncrementExchange();
-
+			UE::Tasks::FTask Task;
 			if (TargetFile.BulkDataSegments.IsEmpty() == false)
 			{
-				UE::Tasks::FTask ReadTask = UE::Tasks::Launch(TEXT("ReadChunkAsync"), [this]
+				Task = UE::Tasks::Launch(TEXT("ReadChunkAsync"), [this]
 				{
 					TMap<FIoChunkId, FIoBuffer> ChunksById;
 					uint64						ChunkSize = 0;
@@ -3074,45 +3053,63 @@ private:
 							Dst.CopyFrom(Src->GetView().Mid(Segment.Offset, Segment.Size));
 							Dst += Segment.Size;
 						}
+						Manager.ZenSourceBytes[(int8)TargetFile.ChunkId.GetChunkType()] += SourceBuffer.DataSize();
 					}
 
 					OnSourceBufferLoaded(bSuccess, /*bTriggerCompletionEvent*/ false);
 				});
-
-				CompletionEvent.GetValue().AddPrerequisites(ReadTask);
-				CompletionEvent.GetValue().Trigger();
 			}
 			else
 			{
-				const bool bSuccess = true;
-				SourceBuffer = Manager.PackageStore->ReadChunk(TargetFile.ChunkId).ConsumeValueOrDie();
-				if (TargetFile.BulkDataMap.IsEmpty() == false)
-				{
-					FZenPackageHeader	PackageHeader = FZenPackageHeader::MakeView(SourceBuffer.GetView());
-					FBulkDataMapEntry*	DstEntry = const_cast<FBulkDataMapEntry*>(PackageHeader.BulkDataMap.GetData());
-					const int32			Num = PackageHeader.BulkDataMap.Num();
-					int32				SrcIdx = 0;
-
-					for (int32 Idx = 0; Idx < Num; Idx++)
+				Task = Manager.PackageStore->ReadChunkAsync(
+					TargetFile.ChunkId,
+					[this](TIoStatusOr<FIoBuffer> Status)
 					{
-						const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(DstEntry->Flags);
-						if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile))
+						const bool bSuccess = Status.IsOk();
+						if (bSuccess)
 						{
-							const FBulkDataMapEntry& SrcEntry = TargetFile.BulkDataMap[SrcIdx++];
-							*DstEntry = SrcEntry;
-						}
-						++DstEntry;
-					}
+							SourceBuffer = Status.ConsumeValueOrDie();
+							Manager.ZenSourceBytes[(int8)TargetFile.ChunkId.GetChunkType()] += SourceBuffer.DataSize();
 
-					check(SrcIdx == TargetFile.BulkDataMap.Num());
-				}
-				OnSourceBufferLoaded(bSuccess, /*bTriggerCompletionEvent*/ true);
+							// Check whether to patch the bulk data lookup table
+							if (TargetFile.BulkDataMap.IsEmpty() == false)
+							{
+								FZenPackageHeader	PackageHeader = FZenPackageHeader::MakeView(SourceBuffer.GetView());
+								FBulkDataMapEntry*	DstEntry = const_cast<FBulkDataMapEntry*>(PackageHeader.BulkDataMap.GetData());
+								const int32			Num = PackageHeader.BulkDataMap.Num();
+								int32				SrcIdx = 0;
+
+								for (int32 Idx = 0; Idx < Num; Idx++)
+								{
+									// Inline bulk data cannot be rearranged
+									const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(DstEntry->Flags);
+									if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile))
+									{
+										const FBulkDataMapEntry& SrcEntry = TargetFile.BulkDataMap[SrcIdx++];
+
+										// TODO: Fix the flags in the chunk assigner
+										const uint32 Flags	= DstEntry->Flags;
+										*DstEntry			= SrcEntry;
+										DstEntry->Flags		= Flags;
+									}
+									++DstEntry;
+								}
+
+								check(SrcIdx == TargetFile.BulkDataMap.Num());
+							}
+						}
+
+						OnSourceBufferLoaded(bSuccess, /*bTriggerCompletionEvent*/ false);
+					});
 			}
+
+			CompletionEvent.GetValue().AddPrerequisites(Task);
+			CompletionEvent.GetValue().Trigger();
 		}
 
 		virtual const TCHAR* DebugNameOfRepository() const override
 		{
-			return TEXT("ChunkAssignerWriter");
+			return TEXT("ZenServer");
 		}
 	};
 
@@ -3325,7 +3322,6 @@ private:
 	TAtomic<int32> NumConcurrentSourceReads { 0 };
 	FEventRef MemoryAvailableEvent;
 	FEventRef SourceReadCompletedEvent;
-	bool bIsUsingChunkAssigner;
 
 public:
 	TAtomic<uint64> ZenSourceReads[(int8)EIoChunkType::MAX] { 0 };
@@ -5567,7 +5563,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	ShaderLibraryProcessor.ProcessShaderLibraries(Arguments, ContainerTargets, ShaderLibraryOutput, GlobalIoStoreWriter.Get());
 	FShaderAssociationInfo& ShaderAssocInfo = ShaderLibraryOutput.AssocInfo;
 
-	FIoStoreWriteRequestManager WriteRequestManager(PackageStoreOptimizer, Arguments.PackageStore.Get(), Arguments.bIsUsingChunkAssignment);
+	FIoStoreWriteRequestManager WriteRequestManager(PackageStoreOptimizer, Arguments.PackageStore.Get());
 
 	TMap<FIoContainerId, FDetectDuplicatesStats> PerWriterDedupStats;
 
@@ -10089,6 +10085,12 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 			UE_LOGF(LogIoStore, Error, "Failed to read command list file '%ls'.", *CommandListFile);
 			return false;
 		}
+
+		// Temporary fix, UAT should not produce empty input files to UnrealPak
+		Commands.SetNum(Algo::RemoveIf(Commands, [](const FString& Command)
+		{
+			return Command.IsEmpty();
+		}));
 
 		Arguments.Containers.Reserve(Commands.Num());
 		for (const FString& Command : Commands)
