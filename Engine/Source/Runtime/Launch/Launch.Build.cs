@@ -32,6 +32,10 @@ public class Launch : ModuleRules
 				"ProfileVisualizer",
 		});
 
+		PublicDependencyModuleNames.AddRange(new string[] {
+				"BuildSettings",
+		});
+
 		PrivateDependencyModuleNames.AddRange(new string[] {
 				"Core",
 				"CoreUObject",

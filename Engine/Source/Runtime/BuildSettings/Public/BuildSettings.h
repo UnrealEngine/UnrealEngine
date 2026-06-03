@@ -45,6 +45,20 @@ namespace BuildSettings
 	BUILDSETTINGS_API const TCHAR* GetEngineVersionString();
 
 	/**
+	* The current BuildSettingsVersion.
+	* 
+	* @return The BuildSettingsVersion as an int for this target.
+	*/
+	BUILDSETTINGS_API int GetCurrentBuildSettingsVersion();
+
+	/**
+	* The latest BuildSettingsVersion.
+	* 
+	* @return The latest BuildSettingsVersion that is supported as an int.
+	*/
+	BUILDSETTINGS_API int GetLatestBuildSettingsVersion();
+
+	/**
 	 * The Perforce changelist being compiled. Use this value advisedly; it does not take into account out-of-order commits to engine release branches over 
 	 * development branches, licensee versions, or whether the engine version has been locked to maintain compatibility with a previous engine release. Prefer
 	 * BUILD_VERSION where a unique, product-specific identifier is required, or FEngineVersion::CompatibleWith() where relational comparisons between two 

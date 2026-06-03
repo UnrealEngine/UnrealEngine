@@ -123,6 +123,12 @@ namespace UnrealBuildTool
 	public enum BuildSettingsVersion
 #pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
+
+		/// <summary>
+		/// Unused
+		/// </summary>
+		None,
+
 		/// <summary>
 		/// Legacy default build settings for 4.23 and earlier.
 		/// </summary>
@@ -176,8 +182,6 @@ namespace UnrealBuildTool
 		/// * ModuleRules.bForceIncludeTestsFolder = false
 		/// </summary>
 		V8,
-
-		// *** When adding new entries here, be sure to update GameProjectUtils::GetDefaultBuildSettingsVersion() to ensure that new projects are created correctly. ***
 
 		/// <summary>
 		/// Always use the defaults for the current engine version. Note that this may cause compatibility issues when upgrading.
