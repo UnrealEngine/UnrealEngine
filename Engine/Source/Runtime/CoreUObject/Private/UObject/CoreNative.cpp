@@ -214,6 +214,27 @@ UObject* FObjectInstancingGraph::GetDestinationObject(UObject* SourceObject)
 	return SourceToDestinationMap.FindRef(SourceObject);
 }
 
+bool FObjectInstancingGraph::IsMappingIdentical(const FObjectInstancingGraph& Other) const
+{
+	checkf(SourceToDestinationMap.Num() == DestinationToSourceMap.Num(), TEXT("Assuming the 2 maps count is equal"));
+
+	if (SourceToDestinationMap.Num() != Other.SourceToDestinationMap.Num() ||
+		DestinationToSourceMap.Num() != Other.DestinationToSourceMap.Num() )
+	{
+		return false;
+	}
+
+	for (const auto& Pair : SourceToDestinationMap)
+	{
+		if (Other.DestinationToSourceMap.FindRef(Pair.Value) != Pair.Key)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject, UObject* CurrentValue, UObject* CurrentObject, EInstancePropertyValueFlags Flags )
 {
 	checkSlow(SourceSubobject);
@@ -566,21 +587,70 @@ void FObjectInstancingGraph::PrepopulateWithInstance(TNotNull<UObject*> ObjectIn
 {
 	checkf(!HasDestinationRoot(), TEXT("Expecting destination root to NOT be set before calling method"));
 
-	SourceToDestinationMap.Add(InArchetype, ObjectInstance);
-	DestinationToSourceMap.Add(ObjectInstance, InArchetype);
+	if (UObject** ExistingInstance = SourceToDestinationMap.Find(InArchetype))
+	{
+		ensureMsgf(ObjectInstance == *ExistingInstance, TEXT("An instance:%s(0x%p) already exist for the specified archetype:%s(0x%p), unable to add new instance %s(0x%p)"),
+			*GetNameSafe(*ExistingInstance), *ExistingInstance,
+			*GetNameSafe(InArchetype), NotNullGet(InArchetype),
+			*GetNameSafe(ObjectInstance), NotNullGet(ObjectInstance));
+	}
+	else
+	{
+		SourceToDestinationMap.Add(InArchetype, ObjectInstance);
+		DestinationToSourceMap.Add(ObjectInstance, InArchetype);
+	}
 }
 
-void FObjectInstancingGraph::RemoveInstanceFromPrepopulate(TNotNull<UObject*> ObjectInstance)
+void FObjectInstancingGraph::ResetForReuse(TNotNull<UObject*> OldObjectInstance, TArray<UObject*>& GarbageArchetypeInstances)
 {
-	checkf(!HasDestinationRoot(), TEXT("Expecting destination root to NOT be set before calling method"));
+	// Reset all member so this graph can be reused
+	SourceRoot = nullptr;
+	DestinationRoot = nullptr;
+	InstancingOptions = EObjectInstancingGraphOptions::None;
+	bCreatingArchetype = false;
+	bLoadingObject = false;
+	// SourceToDestinationMap skipped for reuse
+	// DestinationToSourceMap skipped for reuse
+	SubobjectInstantiationExclusionList.Reset();
 
-	UObject** FoundArchetype = DestinationToSourceMap.Find(ObjectInstance);
-
-	if (FoundArchetype)
+	auto RemoveInstanceFromMaps = [this](TNotNull<UObject*> ObjectInstanceToRemove)
 	{
-		check(*FoundArchetype);
-		SourceToDestinationMap.Remove(*FoundArchetype);
-		DestinationToSourceMap.Remove(ObjectInstance);
+		UObject** FoundArchetype = DestinationToSourceMap.Find(ObjectInstanceToRemove);
+
+		if (FoundArchetype)
+		{
+			check(*FoundArchetype);
+			SourceToDestinationMap.Remove(*FoundArchetype);
+			DestinationToSourceMap.Remove(ObjectInstanceToRemove);
+		}
+	};
+
+	auto RemoveInstancesAndSubobjectFromMap = [this, RemoveInstanceFromMaps](TNotNull<UObject*> ObjectInstanceToRemove)
+	{
+		// Remove the old instance and its subobject from the map
+		RemoveInstanceFromMaps(ObjectInstanceToRemove);
+		ForEachObjectWithOuter(ObjectInstanceToRemove, [&RemoveInstanceFromMaps](UObject* OldSubObject)
+		{
+			RemoveInstanceFromMaps(OldSubObject);
+		}, EGetObjectsFlags::IncludeNestedObjects);
+	};
+
+	RemoveInstancesAndSubobjectFromMap(OldObjectInstance);
+
+	// Build a list of instances with a garbage archetype
+	for (TMap<class UObject*, class UObject*>::TIterator It(SourceToDestinationMap); It; ++It)
+	{
+		if (It.Key()->HasAnyFlags(RF_MirroredGarbage))
+		{
+			GarbageArchetypeInstances.Add(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+
+	// Remove those garbage archetypes
+	for (UObject* InstanceToRemove : GarbageArchetypeInstances)
+	{
+		RemoveInstancesAndSubobjectFromMap(InstanceToRemove);
 	}
 }
 

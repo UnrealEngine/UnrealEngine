@@ -64,6 +64,7 @@ DECLARE_CYCLE_STAT(TEXT("Update Bytecode References"), EKismetReinstancerStats_U
 DECLARE_CYCLE_STAT(TEXT("Recompile Child Classes"), EKismetReinstancerStats_RecompileChildClasses, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Replace Classes Without Reinstancing"), EKismetReinstancerStats_ReplaceClassNoReinsancing, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Reinstance Objects"), EKismetCompilerStats_ReinstanceObjects, STATGROUP_KismetCompiler);
+DECLARE_CYCLE_STAT(TEXT("Prepopulate Arch Inst Graph"), EKismetReinstancerStats_PrepopulateArchetypeInstancingGraph, STATGROUP_KismetReinstancer);
 
 bool GUseLegacyAnimInstanceReinstancingBehavior = false;
 static FAutoConsoleVariableRef CVarUseLegacyAnimInstanceReinstancingBehavior(
@@ -79,14 +80,14 @@ static FAutoConsoleVariableRef CVarUseLegacyRootComponentPreservation(
 	TEXT("Use the legacy re-instancing behavior to preserve root components, ignoring data in previous instances")
 );
 
-bool GUseReinstancingGraphCache = true;
+int GUseReinstancingGraphCache = 1;
 static FAutoConsoleVariableRef CVarUseReinstancingGraphCache(
 	TEXT("bp.UseReinstancingGraphCache"),
 	GUseReinstancingGraphCache,
-	TEXT("Use a subobject graph cache to improve performance of reinstancing")
+	TEXT("Use a subobject graph cache to improve performance of reinstancing 0=Disabled 1=Enabled 2=Compare")
 );
 
-bool GUseArchetypePrepopulation = false;
+bool GUseArchetypePrepopulation = true;
 static FAutoConsoleVariableRef CVarUseArchetypePrepopulation(
 	TEXT("bp.UseArchetypePrepopulation"),
 	GUseArchetypePrepopulation,
@@ -2382,10 +2383,10 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(const FReinstancingState&
 		checkf(DestinationOuter != nullptr, TEXT("Attempting to reinstance OldObject (%s) with a NULL DestinationOuter."), *GetFullNameSafe(OldObject));
 
 		FObjectInstancingGraph PrePopulatedInstancingGraph;
-		const bool bUsePrePopulatedInstancingGraph = PrePopulateInstancingGraphForArchetype(State.GraphCache, PrePopulatedInstancingGraph, OldObject, NewArchetype, &State.OldToNewInstanceMap);
+		FObjectInstancingGraph* InstancingGraph = PrePopulateInstancingGraphForArchetype(State.GraphCache, PrePopulatedInstancingGraph, OldObject, NewArchetype, &State.OldToNewInstanceMap);
 		
 		FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
-		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, bUsePrePopulatedInstancingGraph ? &PrePopulatedInstancingGraph : nullptr, OldExternalPackage);
+		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, InstancingGraph, OldExternalPackage);
 	}
 
 	check(NewUObject != nullptr);
@@ -2849,12 +2850,38 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 				for (int32 OldObjIndex = 0; OldObjIndex < ObjectsToReplace.Num(); ++OldObjIndex)
 				{
 					UObject* OldObject = ObjectsToReplace[OldObjIndex];
+					const bool bIsValid = IsValid(OldObject);
 
 					// Skipping any default sub object that outer is going to be replaced
 					// This isn't needed for the actor loop as the only outer for actor is a level
-					if ((OldObject->IsDefaultSubobject() || OldObject->HasAnyFlags(RF_DefaultSubObject)) && InOldToNewClassMap.Contains(OldObject->GetOuter()->GetClass()))
+					if (bIsValid)
 					{
-						continue;
+					    if (!FOverridableManager::Get().IsEnabled(OldObject))
+					    {
+						    if ((OldObject->IsDefaultSubobject() || OldObject->HasAnyFlags(RF_DefaultSubObject)) && InOldToNewClassMap.Contains(OldObject->GetOuter()->GetClass()))
+						    {
+							    continue;
+						    }
+					    }
+					    else
+					    {
+						    // Check if the object is subobject of a class that was or will be reinstantiated
+						    UObject* RootOfInstantiation = OldObject;
+						    bool bIsSubobjectOfAClassBeingReinstantiated = false;
+						    while (RootOfInstantiation && (!RootOfInstantiation->GetArchetype()->HasAnyFlags(RF_ClassDefaultObject) || RootOfInstantiation->HasAnyFlags(RF_DefaultSubObject)))
+						    {
+							    RootOfInstantiation = RootOfInstantiation->GetOuter();
+							    if (RootOfInstantiation && InOldToNewClassMap.Contains(RootOfInstantiation->GetClass()))
+							    {
+								    bIsSubobjectOfAClassBeingReinstantiated = true;
+								    break;
+							    }
+						    }
+						    if (bIsSubobjectOfAClassBeingReinstantiated)
+						    {
+							    continue;
+						    }
+					    }
 					}
 
 					// with IDOs, it's possible for a loose subobject to become non-loose again which the above condition would've missed.
@@ -2873,7 +2900,6 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 					}
 
 					AActor* OldActor = Cast<AActor>(OldObject);
-					bool bIsValid = IsValid(OldObject);
 
 					// Skip archetype instances, EXCEPT for component templates and child actor templates
 					const bool bIsChildActorTemplate = OldActor && OldActor->GetOuter()->IsA<UChildActorComponent>();
@@ -3403,11 +3429,11 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation(
 	}
 }
 
-bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<UObject*, FObjectInstancingGraph>& GraphCache, FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
+FObjectInstancingGraph* FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<UObject*, FObjectInstancingGraph>& GraphCache, FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap)
 {
 	if(!GUseArchetypePrepopulation)
 	{
-		return false;
+		return nullptr;
 	}
 
 	checkf(!InstancingGraph.HasDestinationRoot(), TEXT("Can only pre-populate an empty InstancingGraph"));
@@ -3415,96 +3441,49 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 	// Only needed for objects that are using OS for now
 	if (!FOverridableManager::Get().IsEnabled(OldInstance))
 	{
-		return false;
+		return nullptr;
 	}
+
+	BP_SCOPED_COMPILER_EVENT_STAT(EKismetReinstancerStats_PrepopulateArchetypeInstancingGraph);
 
 	// Find the root of the instantiation
 	UObject* InstancingGraphRoot = OldInstance;
-	do
+	while (InstancingGraphRoot && !InstancingGraphRoot->GetArchetype()->HasAnyFlags(RF_ClassDefaultObject))
 	{
 		if (UObject** NewInstancingGraphRoot = OldToNewInstanceMap ? OldToNewInstanceMap->Find(InstancingGraphRoot) : nullptr)
 		{
 			InstancingGraphRoot = *NewInstancingGraphRoot;
 		}
 		InstancingGraphRoot = InstancingGraphRoot->GetOuter();
-	} while (InstancingGraphRoot && !InstancingGraphRoot->GetArchetype()->HasAnyFlags(RF_ClassDefaultObject));
+	};
 
 	// Sanitization of the found instancing root
 	if (!InstancingGraphRoot || Cast<UPackage>(InstancingGraphRoot) != nullptr)
 	{
 		UE_LOGF(LogClass, Warning, "Object %ls was created from an archetype we could not find the root of the instancing graph.", *GetPathNameSafe(OldInstance));
-		return false;
+		return nullptr;
 	}
 
-	if (GUseReinstancingGraphCache)
+	auto GatherMatchingSubObjects = [OldToNewInstanceMap](FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, TNotNull<UObject*> CurrentInstance, TNotNull<UObject*> Template, auto GatherMatchingSubObjectsRecurse) -> void
 	{
-		// Look for an existing graph
-		FObjectInstancingGraph* SourceGraph = GraphCache.Find(InstancingGraphRoot);
+		InstancingGraph.PrepopulateWithInstance(CurrentInstance, Template);
 
-		if (!SourceGraph)
-		{
-			SourceGraph = &GraphCache.Add(InstancingGraphRoot);
-		
-			// Compute the graph for a specific top level object
-			auto GatherMatchingSubObjects = [SourceGraph, InstancingGraphRoot, OldToNewInstanceMap](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
-			{
-				SourceGraph->PrepopulateWithInstance(Instance, Template);
-
-				ForEachObjectWithOuter(Instance, [Template, InstancingGraphRoot, GatherMatchingSubObjectsRecurse, OldToNewInstanceMap](UObject* SubObject)
-				{
-					// Just handle subobjects that are created from archetype, skip the others
-					UObject* SubObjectArchetype = SubObject->GetArchetype();
-					if (SubObjectArchetype->HasAnyFlags(RF_ClassDefaultObject))
-					{
-						return;
-					}
-
-					// Sanitization of the archetype
-					if (SubObjectArchetype->GetOuter() != Template)
-					{
-						// Handle the fact that subobject will be re-instantiated later by pointing its archetype to the new one.
-						if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
-						{
-							SubObjectArchetype = *NewSubObjectArchetype;
-						}
-						else
-						{
-							UE_LOGF(LogClass, Warning, "Missmatched while trying to rebuild instancing graph for '%ls', expecting the outer of archetype %ls to be %ls but was %ls", 
-								*GetPathNameSafe(InstancingGraphRoot), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
-							return;
-						}
-					}
-
-					GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
-
-				}, EGetObjectsFlags::None);
-			};
-
-			GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects);
-		}
-
-		// Copy from existing graph
-		InstancingGraph = *SourceGraph;
-
-		// Remove this instance and subobjects from graph to make sure they get properly reinstanced
-		InstancingGraph.RemoveInstanceFromPrepopulate(OldInstance);
-
-		ForEachObjectWithOuter(OldInstance, [&InstancingGraph](UObject* SubObject)
-		{
-			InstancingGraph.RemoveInstanceFromPrepopulate(SubObject);
-		}, EGetObjectsFlags::IncludeNestedObjects);
-	}
-	else
-	{
-		// Old path without caching between calls, remove after verification
-		auto GatherMatchingSubObjects = [&InstancingGraph, OldInstance, OldToNewInstanceMap](UObject* Instance, UObject* Template, auto GatherMatchingSubObjectsRecurse) -> void
-		{
-			InstancingGraph.PrepopulateWithInstance(Instance, Template);
-
-			ForEachObjectWithOuter(Instance, [OldInstance, Template, GatherMatchingSubObjectsRecurse, OldToNewInstanceMap](UObject* SubObject)
+		ForEachObjectWithOuter(CurrentInstance, [&InstancingGraph, OldInstance, Template, GatherMatchingSubObjectsRecurse, OldToNewInstanceMap](UObject* SubObject)
 			{
 				// Skip the object that is about to be re-instantiated
 				if (SubObject == OldInstance)
+				{
+					return;
+				}
+
+				// Handle the fact that subobject could have been re-instantiated already but reference was not replaced
+				if (UObject** NewSubObject = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObject) : nullptr)
+				{
+					SubObject = *NewSubObject;
+				}
+
+				// Let's not add invalid elements into the graph
+				if (!IsValid(SubObject))
 				{
 					return;
 				}
@@ -3516,31 +3495,82 @@ bool FBlueprintCompileReinstancer::PrePopulateInstancingGraphForArchetype(TMap<U
 					return;
 				}
 
+				// Handle the fact that archetype could have been re-instantiated already
+				if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
+				{
+					SubObjectArchetype = *NewSubObjectArchetype;
+				}
+
+				// Let's not add invalid elements into the graph
+				if (!IsValid(SubObjectArchetype))
+				{
+					return;
+				}
+
 				// Sanitization of the archetype
 				if (SubObjectArchetype->GetOuter() != Template)
 				{
-					// Handle the fact that subobject will be re-instantiated later by pointing its archetype to the new one.
-					if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
-					{
-						SubObjectArchetype = *NewSubObjectArchetype;
-					}
-					else
-					{
-						UE_LOGF(LogClass, VeryVerbose, "Missmatched while trying to rebuild instancing graph for '%ls', expecting the outer of archetype %ls to be %ls but was %ls", 
-							*GetPathNameSafe(OldInstance), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
-						return;
-					}
+					UE_LOGF(LogClass, VeryVerbose, "Missmatched while trying to rebuild instancing graph for '%ls', expecting the outer of archetype %ls to be %ls but was %ls",
+						*GetPathNameSafe(OldInstance), *GetPathNameSafe(SubObjectArchetype), *GetPathNameSafe(Template), *GetPathNameSafe(SubObjectArchetype->GetOuter()));
+					return;
 				}
 
-				GatherMatchingSubObjectsRecurse(SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
+				GatherMatchingSubObjectsRecurse(InstancingGraph, OldInstance, SubObject, SubObjectArchetype, GatherMatchingSubObjectsRecurse);
 
 			}, EGetObjectsFlags::None);
-		};
+	};
 
-		GatherMatchingSubObjects(InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects );
+	// Using prepopulated cache of instancing graph
+	FObjectInstancingGraph* ReturnGraph = nullptr;
+	if (GUseReinstancingGraphCache != 0)
+	{
+		// Look for an existing graph
+		ReturnGraph = GraphCache.Find(InstancingGraphRoot);
+
+		if (!ReturnGraph)
+		{
+			ReturnGraph = &GraphCache.Add(InstancingGraphRoot);
+			GatherMatchingSubObjects(*ReturnGraph, OldInstance, InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects);
+		}
+		else
+		{
+			TArray<UObject*> GarbageSubObjects;
+			ReturnGraph->ResetForReuse(OldInstance, GarbageSubObjects);
+
+			// Update all instances that had their archetype replaced.
+			for (UObject* SubObjectToUpdate : GarbageSubObjects)
+			{
+				UObject* SubObjectArchetype = SubObjectToUpdate->GetArchetype();
+				if (UObject** NewSubObjectArchetype = OldToNewInstanceMap ? OldToNewInstanceMap->Find(SubObjectArchetype) : nullptr)
+				{
+					SubObjectArchetype = *NewSubObjectArchetype;
+				}
+
+				GatherMatchingSubObjects(*ReturnGraph, OldInstance, SubObjectToUpdate, SubObjectArchetype, GatherMatchingSubObjects);
+			}
+		}
+	}
+	
+	// Creation from scratch of instancing graph
+	if (GUseReinstancingGraphCache != 1)
+	{
+		GatherMatchingSubObjects(InstancingGraph, OldInstance, InstancingGraphRoot, InstancingGraphRoot->GetArchetype(), GatherMatchingSubObjects );
+		if (GUseReinstancingGraphCache == 0)
+		{
+			ReturnGraph = &InstancingGraph;
+		}
 	}
 
-	return true;
+	// Comparison of instancing graph
+	if (GUseReinstancingGraphCache == 2)
+	{
+		if (!ensureMsgf(ReturnGraph->IsMappingIdentical(InstancingGraph), TEXT("Found differences in the cache graph and the computed graph, returning the computed version")))
+		{
+			return &InstancingGraph;
+		}
+	}
+
+	return ReturnGraph;
 }
 
 void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(

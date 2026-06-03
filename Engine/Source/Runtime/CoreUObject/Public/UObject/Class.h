@@ -5189,9 +5189,11 @@ public:
 	COREUOBJECT_API void PrepopulateWithInstance(TNotNull<UObject*> ObjectInstance, TNotNull<UObject*> InArchetype);
 
 	/**
-	 * Removes an object instance from the prepopulated graph, if it exists
+	 * Resets the graph to get it ready for using with OldObjectInstance, it will remove that instances and all its sub-instances of the graph.
+	 * @param OldObjectInstance to start reusing for
+	 * @param GarbageArchetypeInstances removed invalid entries
 	 */
-	COREUOBJECT_API void RemoveInstanceFromPrepopulate(TNotNull<UObject*> ObjectInstance);
+	COREUOBJECT_API void ResetForReuse(TNotNull<UObject*> OldObjectInstance, TArray<UObject*>& GarbageArchetypeInstances);
 
 	/**
 	 * Retrieves a list of objects that have the specified Outer
@@ -5200,6 +5202,13 @@ public:
 	 * @param	out_Components	receives the list of objects contained by SearchOuter
 	 */
 	COREUOBJECT_API void RetrieveObjectInstances( class UObject* SearchOuter, TArray<class UObject*>& out_Objects );
+
+	/**
+	 * Compares the Source to Dest mapping table to another specified graph
+	 * @param Other graph to compare against
+	 * @return false if they differ
+	 */
+	COREUOBJECT_API bool IsMappingIdentical(const FObjectInstancingGraph& Other) const;
 
 	/**
 	 * Allows looping over instances that were created during this instancing.
