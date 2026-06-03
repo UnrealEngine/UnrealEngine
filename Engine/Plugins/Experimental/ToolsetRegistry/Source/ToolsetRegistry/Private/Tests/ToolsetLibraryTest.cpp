@@ -1505,8 +1505,8 @@ BEGIN_DEFINE_SPEC(
 		}
 	}
 
-	// Begin/end a single transaction that flips TestObject->VisibleProperty
-	// from false to true, committing it to the global undo stack.
+	// Begin/end a single transaction that toggles TestObject->VisibleProperty,
+	// committing it to the global undo stack.
 	void RecordToggleTransaction()
 	{
 		GEditor->BeginTransaction(
@@ -1517,7 +1517,7 @@ BEGIN_DEFINE_SPEC(
 				"Toggle VisibleProperty"),
 			TestObject);
 		TestObject->Modify();
-		TestObject->VisibleProperty = true;
+		TestObject->VisibleProperty = !TestObject->VisibleProperty;
 		GEditor->EndTransaction();
 	}
 
