@@ -1084,6 +1084,7 @@ bool FDataTableImporterJSON::ReadStructEntry(const TSharedRef<FJsonValue>& InPar
 			const FString KeyError = DataTableUtils::AssignStringToPropertyDirect(*PropertyValuePair.Key, MapHelper.GetKeyProperty(), MapKeyData);
 			if (KeyError.Len() > 0)
 			{
+				MapHelper.Rehash();
 				MapHelper.RemoveAt(NewEntryIndex);
 				ImportProblems.Add(FString::Printf(TEXT("Problem assigning key '%s' to property '%s' on row '%s' : %s"), *PropertyValuePair.Key, *InColumnName, *InRowName.ToString(), *KeyError));
 				return false;
@@ -1091,6 +1092,7 @@ bool FDataTableImporterJSON::ReadStructEntry(const TSharedRef<FJsonValue>& InPar
 
 			if (!ReadContainerEntry(PropertyValuePair.Value.ToSharedRef(), InRowName, InColumnName, NewEntryIndex, MapHelper.GetValueProperty(), MapValueData))
 			{
+				MapHelper.Rehash();
 				MapHelper.RemoveAt(NewEntryIndex);
 				return false;
 			}
