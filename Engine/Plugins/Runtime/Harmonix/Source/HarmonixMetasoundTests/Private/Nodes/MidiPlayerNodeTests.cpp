@@ -286,6 +286,10 @@ namespace HarmonixMetasoundTests::MidiPlayerNode
 		FMidiPlayerCreateNodeTest,
 		"Harmonix.Metasound.Nodes.MidiPlayerNode.CreateNode",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiPlayerCreateNodeTest,
+		"Harmonix.Metasound.Nodes.MidiPlayerNode.CreateNode",
+		"[MustPass]")
 		bool FMidiPlayerCreateNodeTest::RunTest(const FString&)
 	{
 		// Build the graph.
@@ -319,6 +323,10 @@ namespace HarmonixMetasoundTests::MidiPlayerNode
 		FMidiPlayerBasicTest,
 		"Harmonix.Metasound.Nodes.MidiPlayerNode.BasicTest",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiPlayerBasicTest,
+		"Harmonix.Metasound.Nodes.MidiPlayerNode.BasicTest",
+		"[MustPass]")
 		bool FMidiPlayerBasicTest::RunTest(const FString&)
 	{
 		FBasicMidiPlayerNodeTest::FParameters Params;
@@ -328,8 +336,12 @@ namespace HarmonixMetasoundTests::MidiPlayerNode
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FMidiPlayerExternallyClocked,
-		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked",
+		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.NoLooping",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiPlayerExternallyClocked,
+		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.NoLooping",
+		"[MustPass]")
 		bool FMidiPlayerExternallyClocked::RunTest(const FString&)
 	{
 		FBasicMidiPlayerNodeTest::FParameters Params;
@@ -342,6 +354,10 @@ namespace HarmonixMetasoundTests::MidiPlayerNode
 		FMidiPlayerExternallyClockedLoopingMetronome,
 		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.LoopingMetronome",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiPlayerExternallyClockedLoopingMetronome,
+		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.LoopingMetronome",
+		"[MustPass]")
 		bool FMidiPlayerExternallyClockedLoopingMetronome::RunTest(const FString&)
 	{
 		FBasicMidiPlayerNodeTest::FParameters Params;
@@ -356,6 +372,10 @@ namespace HarmonixMetasoundTests::MidiPlayerNode
 		FMidiPlayerExternallyClockedLoopingMidiPlayer,
 		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.LoopingMidiPlayer",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiPlayerExternallyClockedLoopingMidiPlayer,
+		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.LoopingMidiPlayer",
+		"[MustPass]")
 		bool FMidiPlayerExternallyClockedLoopingMidiPlayer::RunTest(const FString&)
 	{
 		FBasicMidiPlayerNodeTest::FParameters Params;
@@ -371,6 +391,10 @@ namespace HarmonixMetasoundTests::MidiPlayerNode
 		FMidiPlayerExternallyClockedBothLooping,
 		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.BothLooping",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiPlayerExternallyClockedBothLooping,
+		"Harmonix.Metasound.Nodes.MidiPlayerNode.ExternallyClocked.BothLooping",
+		"[MustPass]")
 		bool FMidiPlayerExternallyClockedBothLooping::RunTest(const FString&)
 	{
 		FBasicMidiPlayerNodeTest::FParameters Params;

@@ -56,6 +56,10 @@ namespace HarmonixMetasound::MidiStream::Tests
 		FMidiStreamCopyTest,
 		"Harmonix.Metasound.DataTypes.MidiStream.Copy",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiStreamCopyTest,
+		"Harmonix.Metasound.DataTypes.MidiStream.Copy",
+		"[MustPass]")
 	bool FMidiStreamCopyTest::RunTest(const FString&)
 	{
 		Metasound::FOperatorSettings OperatorSettings{ 48000, 100 };
@@ -186,8 +190,12 @@ namespace HarmonixMetasound::MidiStream::Tests
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FMidiStreamMergeTest,
-		"Harmonix.Metasound.DataTypes.MidiStream.Merge",
+		"Harmonix.Metasound.DataTypes.MidiStream.Merge.Basic",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiStreamMergeTest,
+		"Harmonix.Metasound.DataTypes.MidiStream.Merge.Basic",
+		"[MustPass]")
 	bool FMidiStreamMergeTest::RunTest(const FString&)
 	{
 		Metasound::FOperatorSettings OperatorSettings{ 48000, 100 };
@@ -268,6 +276,10 @@ namespace HarmonixMetasound::MidiStream::Tests
 	FMidiStreamMergeClockTest,
 	"Harmonix.Metasound.DataTypes.MidiStream.Merge.ClockIsSet",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiStreamMergeClockTest,
+		"Harmonix.Metasound.DataTypes.MidiStream.Merge.ClockIsSet",
+		"[MustPass]")
 	bool FMidiStreamMergeClockTest::RunTest(const FString&)
 	{
 		// Make sure merging streams results in the correct clock being set on the output stream

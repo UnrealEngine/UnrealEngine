@@ -18,6 +18,10 @@ namespace HarmonixMetasoundTests::MetasoundGeneratorOutput
 	FMetasoundGeneratorOutputMidiClockTest,
 	"Harmonix.Metasound.Generator.Outputs.MidiClock",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetasoundGeneratorOutputMidiClockTest,
+		"Harmonix.Metasound.Generator.Outputs.MidiClock",
+		"[MustPass]")
 	bool FMetasoundGeneratorOutputMidiClockTest::RunTest(const FString&)
 	{
 		// Build a graph with a metronome node

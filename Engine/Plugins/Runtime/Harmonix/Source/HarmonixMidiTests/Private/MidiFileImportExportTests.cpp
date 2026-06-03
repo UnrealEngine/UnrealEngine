@@ -109,6 +109,10 @@ namespace HarmonixMidiTests::ImportExportTests
 		FTestMidiFileImportExport,
 		"Harmonix.Midi.MidiFile.ImportExport",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestMidiFileImportExport,
+		"Harmonix.Midi.MidiFile.ImportExport",
+		"[MustPass]")
 		bool FTestMidiFileImportExport::RunTest(const FString&)
 	{
 		//input test values for creating a midi file
@@ -147,6 +151,10 @@ namespace HarmonixMidiTests::ImportExportTests
 		FTestMidiFileMalformed,
 		"Harmonix.Midi.MidiFile.MalformedDataHandling",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestMidiFileMalformed,
+		"Harmonix.Midi.MidiFile.MalformedDataHandling",
+		"[MustPass]")
 		bool FTestMidiFileMalformed::RunTest(const FString&)
 	{
 		//input test values for creating a midi file

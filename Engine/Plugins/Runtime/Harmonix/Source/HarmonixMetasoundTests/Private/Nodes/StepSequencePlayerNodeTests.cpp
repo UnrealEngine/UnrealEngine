@@ -15,6 +15,10 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		FStepSequencePlayerNoStuckNotesOnTransposeTest,
 		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.NoStuckNotesOnTranspose",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FStepSequencePlayerNoStuckNotesOnTransposeTest,
+		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.NoStuckNotesOnTranspose",
+		"[MustPass]")
 		bool FStepSequencePlayerNoStuckNotesOnTransposeTest::RunTest(const FString&)
 	{
 		using namespace HarmonixMetasound::Nodes::StepSequencePlayer;
@@ -117,6 +121,10 @@ namespace HarmonixMetasoundTests::StepSequencePlayerNode
 		FStepSequencePlayerEnabledAndLooping,
 		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.StepSequencePlayerEnabledAndLooping",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FStepSequencePlayerEnabledAndLooping,
+		"Harmonix.Metasound.Nodes.StepSequencePlayerNode.StepSequencePlayerEnabledAndLooping",
+		"[MustPass]")
 		bool FStepSequencePlayerEnabledAndLooping::RunTest(const FString&)
 	{
 		using namespace HarmonixMetasound::Nodes::StepSequencePlayer;

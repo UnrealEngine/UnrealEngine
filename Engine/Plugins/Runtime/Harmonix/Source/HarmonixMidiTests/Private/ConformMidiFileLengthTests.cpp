@@ -197,6 +197,10 @@ namespace HarmonixMidiTests::ConformMidiFileLength
 		FTestConformMidiFileLength,
 		"Harmonix.Midi.ConformMidiFileLength",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FTestConformMidiFileLength,
+		"Harmonix.Midi.ConformMidiFileLength",
+		"[MustPass]")
 		bool FTestConformMidiFileLength::RunTest(const FString&)
 	{
 		//input test values for creating a midi file

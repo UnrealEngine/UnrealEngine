@@ -34,6 +34,10 @@ namespace HarmonixMetasoundTests::MidiClockUpdateSubsystem
 	FMidiClockUpdateSubsystemBasicTest,
 	"Harmonix.Metasound.Subsystems.MidiClockUpdateSubsystem.Basic",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMidiClockUpdateSubsystemBasicTest,
+		"Harmonix.Metasound.Subsystems.MidiClockUpdateSubsystem.Basic",
+		"[MustPass]")
 	bool FMidiClockUpdateSubsystemBasicTest::RunTest(const FString&)
 	{
 		using namespace HarmonixMetasound;
