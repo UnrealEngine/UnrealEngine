@@ -151,7 +151,7 @@ public:
 	* @param InBinding The binding (actor or component binding) to find or create the Control Rig track
 	* @return returns Return the found or created track
 	*/
-	UE_DEPRECATED(6.0, "Use FindOrCreateControlRigTrackFromReference that takes an FControlRigAssetStrongReference, so the BP-independent Control Rig path is handled correctly.")
+	UE_DEPRECATED(5.8, "Use FindOrCreateControlRigTrackFromReference that takes an FControlRigAssetStrongReference instead.")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (DeprecatedFunction, DeprecationMessage = "Use FindOrCreateControlRigTrackFromReference that takes an FControlRigAssetStrongReference."))
 	static UE_API UMovieSceneTrack* FindOrCreateControlRigTrack(UWorld* World, ULevelSequence* LevelSequence, const UClass* ControlRigClass, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig = false);
 
@@ -306,7 +306,7 @@ public:
 	* @param bResetControls If true will reset all controls to initial value on every frame
 	* @return returns True if successful, False otherwise
 	*/
-	UE_DEPRECATED(6.0, "Use BakeToControlRigFromReference that takes an FControlRigAssetStrongReference, so the BP-independent Control Rig path is handled correctly.")
+	UE_DEPRECATED(5.8, "Use BakeToControlRigFromReference that takes an FControlRigAssetStrongReference instead.")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (DeprecatedFunction, DeprecationMessage = "Use BakeToControlRigFromReference that takes an FControlRigAssetStrongReference."))
 	static UE_API bool BakeToControlRig(UWorld* World, ULevelSequence* LevelSequence, UClass* ControlRigClass, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
 			const FMovieSceneBindingProxy& Binding, bool bResetControls = true);
