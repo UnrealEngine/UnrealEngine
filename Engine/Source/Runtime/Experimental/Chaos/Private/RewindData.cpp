@@ -2147,15 +2147,20 @@ void FRewindData::RemovePreResimState(Chaos::FGeometryParticleHandle* GeometryPa
 template<>
 void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const FFrameAndPhase FrameAndPhase)
 {
-	// Suppress error accumulation if an explicit teleport landed within the rewind history window
+	// Clear any accumulated error if an explicit teleport landed within the rewind history window.
 	if (FDirtyParticleInfo* Info = FindDirtyObj(Obj))
 	{
 		if (IsFrameWithinRewindHistory(Info->TeleportLocalFrame))
 		{
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogChaos, Verbose, TEXT("[TeleportSeq] AccumulateErrorIfNecessary: skipping, TeleportLocalFrame=%d CurFrame=%d FramesSaved=%d"),
+			UE_LOG(LogChaos, Verbose, TEXT("[TeleportSeq] AccumulateErrorIfNecessary: skipping + flushing render-interp error, TeleportLocalFrame=%d CurFrame=%d FramesSaved=%d"),
 				Info->TeleportLocalFrame, CurFrame, FramesSaved);
 #endif
+
+			// Register an error and mark for reset to clear any cached error on the consumer side (PhysicsProxy::PullFromPhysicsState)
+			FDirtyParticleErrorInfo& ErrorInfo = DirtyParticleErrors.FindOrAdd(&Obj, FDirtyParticleErrorInfo(Obj));
+			ErrorInfo.MarkForReset();
+
 			Info->TeleportLocalFrame = INDEX_NONE;
 			return;
 		}
@@ -2176,18 +2181,8 @@ void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const
 	// Check if error is large enough to hide behind render interpolation
 	if (!ErrorX.IsNearlyZero(0.1) || !ErrorR.IsIdentity(0.02))
 	{
-		// Find or add FDirtyParticleErrorInfo for the particle that has an error
-		FDirtyParticleErrorInfo& ErrorInfo = [&]() ->FDirtyParticleErrorInfo&
-			{
-				if (FDirtyParticleErrorInfo* Found = DirtyParticleErrors.Find(&Obj))
-				{
-					return *Found;
-				}
-
-				return DirtyParticleErrors.Add(&Obj, FDirtyParticleErrorInfo(Obj));
-			}();
-
-		// Cache error for particle 
+		// Find or add FDirtyParticleErrorInfo and cache the error for the particle
+		FDirtyParticleErrorInfo& ErrorInfo = DirtyParticleErrors.FindOrAdd(&Obj, FDirtyParticleErrorInfo(Obj));
 		ErrorInfo.AccumulateError(ErrorX, ErrorR);
 	}
 }
@@ -2224,6 +2219,7 @@ void FRewindData::BufferPhysicsResults(TMap<const IPhysicsProxyBase*, struct FDi
 		FDirtyRigidParticleReplicationErrorData ErrorData;
 		ErrorData.ErrorX = ErrorInfo.GetErrorX();
 		ErrorData.ErrorR = ErrorInfo.GetErrorR();
+		ErrorData.bResetError = ErrorInfo.WasMarkedForReset();
 
 		if (const IPhysicsProxyBase* PhysicsProxy = static_cast<const IPhysicsProxyBase*>(ErrorInfo.GetObjectPtr()->PhysicsProxy()))
 		{

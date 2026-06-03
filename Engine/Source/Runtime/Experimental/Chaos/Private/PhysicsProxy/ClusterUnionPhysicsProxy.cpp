@@ -631,33 +631,41 @@ namespace Chaos
 			InterpData = GetOrCreateErrorInterpolationData<FProxyInterpolationError>();
 			check(InterpData);
 
-			const FReal ErrorDistanceSqr = Error->ErrorX.SizeSquared();
-			FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
-			FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
-			FReal MaxErrorDesyncTime = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
-			if (FErrorInterpolationSettings* ErrorSettings = InterpData->GetErrorInterpolationSettings())
+			// Explicit-teleport flush: clear accumulated render-interp error so the visual pose snaps with physics
+			if (Error->bResetError)
 			{
-				ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
-				MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
-				MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
+				InterpData->ResetError();
 			}
-			MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
-
-			auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
-				{
-					if (MaxErrorDesyncTime <= 0.0)
-					{
-						return false;
-					}
-					return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
-				};
-
-			// Accumulate error if within interpolation limits
-			if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Particle_External->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
+			else
 			{
-				const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+				const FReal ErrorDistanceSqr = Error->ErrorX.SizeSquared();
+				FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
+				FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
+				FReal MaxErrorDesyncTime = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
+				if (FErrorInterpolationSettings* ErrorSettings = InterpData->GetErrorInterpolationSettings())
+				{
+					ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
+					MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
+					MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
+				}
+				MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
 
-				InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+				auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
+					{
+						if (MaxErrorDesyncTime <= 0.0)
+						{
+							return false;
+						}
+						return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
+					};
+
+				// Accumulate error if within interpolation limits
+				if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Particle_External->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
+				{
+					const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+
+					InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+				}
 			}
 		}
 		const bool bHasInterpolationData = InterpData != nullptr;

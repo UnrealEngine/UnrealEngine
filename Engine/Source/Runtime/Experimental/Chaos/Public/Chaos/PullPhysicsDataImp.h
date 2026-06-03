@@ -62,6 +62,9 @@ struct FDirtyRigidParticleReplicationErrorData : public TBasePullData<FSinglePar
 {
 	FVec3 ErrorX;
 	FQuat ErrorR;
+
+	// When true, ErrorX/ErrorR are not meaningful and the consumer should instead clear any already cached ErrorX/R
+	bool bResetError = false;
 };
 
 struct FDirtyGeometryCollectionData : public TBasePullData<FGeometryCollectionPhysicsProxy, FProxyTimestampBase>

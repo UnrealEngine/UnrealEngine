@@ -294,6 +294,9 @@ public:
 	/** Add X and R error onto current error to correct through interpolation */
 	virtual void AccumulateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) { }
 
+	/** Clear any accumulated render-interpolation error */
+	virtual void ResetError() { }
+
 	/** Tick current error data and decay error */
 	virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) { return false; }
 
@@ -366,6 +369,8 @@ protected:
 	}
 
 public:
+	virtual void ResetError() override { Reset(); }
+
 	/** Get or create FErrorInterpolationSettings to stores custom settings for render interpolation error corrections */
 	FErrorInterpolationSettings& GetOrCreateErrorInterpolationSettings()
 	{
@@ -442,6 +447,14 @@ struct FProxyInterpolationErrorVelocity : FProxyInterpolationError
 	}
 
 protected:
+	virtual void Reset() override
+	{
+		Super::Reset();
+		ErrorVelocitySmoothingV = Chaos::FVec3::Zero();
+		ErrorVelocitySmoothingX = Chaos::FVec3::Zero();
+		ErrorVelocitySmoothingXPrev = Chaos::FVec3::Zero();
+		ErrorVelocitySmoothingCount = 0;
+	}
 	virtual void StepErrorVelocitySmoothingData(const Chaos::FReal AsyncFixedTimeStep)
 	{
 		// Step the error velocity smoothing position forward along the previous velocity to have a new position to base smoothing on each tick

@@ -343,37 +343,44 @@ bool FSingleParticlePhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyRigidP
 				InterpData = GetOrCreateErrorInterpolationData<FProxyInterpolationError>();
 			}
 			check(InterpData);
-			
 
-			const FReal ErrorDistanceSqr = Error->ErrorX.SizeSquared();
-			FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
-			FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
-			FReal MaxErrorDesyncTime = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
-			if (FErrorInterpolationSettings * ErrorSettings = InterpData->GetErrorInterpolationSettings())
+			// Explicit-teleport flush: clear accumulated render-interp error so the visual pose snaps with physics
+			if (Error->bResetError)
 			{
-				ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
-				MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
-				MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
+				InterpData->ResetError();
 			}
-			MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
-
-			auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
+			else
 			{
-				if (MaxErrorDesyncTime <= 0.0)
+				const FReal ErrorDistanceSqr = Error->ErrorX.SizeSquared();
+				FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
+				FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
+				FReal MaxErrorDesyncTime = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionDesyncTimeBeforeSnapping;
+				if (FErrorInterpolationSettings * ErrorSettings = InterpData->GetErrorInterpolationSettings())
 				{
-					return false;
+					ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
+					MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
+					MaxErrorDesyncTime = ErrorSettings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
 				}
-				return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
-			};
+				MaxErrorCorrection = MaxErrorCorrection * MaxErrorCorrection; // Square the value
 
-			// Accumulate error if within interpolation limits
-			if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Rigid->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
-			{
-				const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-				InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+				auto VelocitySnapLimitHelper = [ErrorDistanceSqr, MaxErrorDesyncTime](const FVec3& Velocity) -> const bool
+				{
+					if (MaxErrorDesyncTime <= 0.0)
+					{
+						return false;
+					}
+					return ErrorDistanceSqr < (Velocity * MaxErrorDesyncTime).SizeSquared();
+				};
 
-				const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-				InterpData->SetVelocitySmoothing(Rigid->V(), Rigid->X(), RenderInterpErrorVelocitySmoothingDurationTicks);
+				// Accumulate error if within interpolation limits
+				if (ErrorDistanceSqr < MaxErrorCorrection || VelocitySnapLimitHelper(Rigid->V()) || VelocitySnapLimitHelper(PullData.V) || (NextPullData && VelocitySnapLimitHelper(NextPullData->V)))
+				{
+					const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+					InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+
+					const int32 RenderInterpErrorVelocitySmoothingDurationTicks = FMath::FloorToInt32(RenderInterpolationCVars::RenderInterpErrorVelocitySmoothingDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+					InterpData->SetVelocitySmoothing(Rigid->V(), Rigid->X(), RenderInterpErrorVelocitySmoothingDurationTicks);
+				}
 			}
 		}
 		const bool bHasInterpolationData = InterpData != nullptr;

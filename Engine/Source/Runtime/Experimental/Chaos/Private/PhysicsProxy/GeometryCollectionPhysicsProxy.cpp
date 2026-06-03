@@ -4756,19 +4756,27 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 		InterpData = GetOrCreateErrorInterpolationData<FProxyInterpolationError>();
 		check(InterpData);
 
-		Chaos::FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
-		Chaos::FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
-		if (FErrorInterpolationSettings* ErrorSettings = InterpData->GetErrorInterpolationSettings())
+		// Explicit-teleport flush: clear accumulated render-interp error so the visual pose snaps with physics
+		if (Error->bResetError)
 		{
-			MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
-			ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
+			InterpData->ResetError();
 		}
-
-		// Accumulate error if within interpolation limits
-		if (Error->ErrorX.SizeSquared() < (MaxErrorCorrection * MaxErrorCorrection))
+		else
 		{
-			const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
-			InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+			Chaos::FReal MaxErrorCorrection = RenderInterpolationCVars::RenderInterpMaximumErrorCorrectionBeforeSnapping;
+			Chaos::FReal ErrorCorrectionDuration = RenderInterpolationCVars::RenderInterpErrorCorrectionDuration;
+			if (FErrorInterpolationSettings* ErrorSettings = InterpData->GetErrorInterpolationSettings())
+			{
+				MaxErrorCorrection = ErrorSettings->MaximumErrorCorrectionBeforeSnapping;
+				ErrorCorrectionDuration = ErrorSettings->ErrorCorrectionDuration;
+			}
+
+			// Accumulate error if within interpolation limits
+			if (Error->ErrorX.SizeSquared() < (MaxErrorCorrection * MaxErrorCorrection))
+			{
+				const int32 RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
+				InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+			}
 		}
 	}
 	const bool bHasInterpolationData = InterpData != nullptr;

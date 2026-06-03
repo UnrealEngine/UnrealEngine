@@ -1690,6 +1690,18 @@ public:
 		}
 	}
 
+	TVal& FindOrAdd(const TKey Key, TVal&& Val)
+	{
+		if (int32* ExistingIdx = KeyToIdx.Find(Key))
+		{
+			return DenseVals[*ExistingIdx];
+		}
+
+		const int32 Idx = DenseVals.Emplace(MoveTemp(Val));
+		KeyToIdx.Add(Key, Idx);
+		return DenseVals[Idx];
+	}
+
 	const TVal& FindChecked(const TKey Key) const
 	{
 		const int32 Idx = KeyToIdx.FindChecked(Key);
@@ -2183,6 +2195,7 @@ private:
 		FGeometryParticleHandle* HandlePtr;
 		FVec3 ErrorX = { 0,0,0 };
 		FQuat ErrorR = FQuat::Identity;
+		bool bResetError = false;
 
 	public:
 		FDirtyParticleErrorInfo(FGeometryParticleHandle& InHandle) : HandlePtr(&InHandle)
@@ -2194,9 +2207,13 @@ private:
 			ErrorR *= NewErrorR;
 		}
 
+		// Reset any accumulated error for this particle
+		void MarkForReset() { bResetError = true; }
+
 		FGeometryParticleHandle* GetObjectPtr() const { return HandlePtr; }
 		FVec3 GetErrorX() const { return ErrorX; }
 		FQuat GetErrorR() const { return ErrorR; }
+		bool WasMarkedForReset() const { return bResetError; }
 	};
 
 	template <typename TDirtyObjs, typename TObj>
