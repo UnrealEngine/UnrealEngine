@@ -506,6 +506,41 @@ public:
 	static UE_API FVector2D GetNodeSize(const UEdGraphNode* Node);
 
 	/**
+	 * Sets the rendered size (width, height) of a node. NodeWidth/NodeHeight are
+	 * access-protected UPROPERTYs, so this is the supported way to resize from script.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API void SetNodeSize(UEdGraphNode* Node, FVector2D Size);
+
+	/**
+	 * Returns the comment text on a node's comment bubble.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API FString GetNodeComment(const UEdGraphNode* Node);
+
+	/**
+	 * Sets the comment text on a node's comment bubble.
+	 * Immediately makes the bubble visible when a non-empty comment is set.
+	 * Pass an empty string to clear the comment.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API void SetNodeComment(UEdGraphNode* Node, const FString& Comment);
+
+	/**
+	 * Returns whether the node's comment bubble is pinned (always visible).
+	 * When unpinned, the bubble is only visible on hover in the graph editor.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API bool IsNodeCommentPinned(const UEdGraphNode* Node);
+
+	/**
+	 * Sets whether the node's comment bubble is pinned (always visible) or unpinned
+	 * (visible on hover only).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API void SetNodeCommentPinned(UEdGraphNode* Node, bool bPinned);
+
+	/**
 	 * Creates a blueprint based on a specific parent, honoring registered custom blueprint types
 	 *
 	 * @param AssetPath				The full path that the asset should be created with
@@ -695,16 +730,18 @@ public:
 	static FBlueprintGraphPin FindDataInputPin(const UK2Node* Node);
 	
 	/**
-	 * Sets this node's visual position in the graph
+	 * Sets this node's visual position in the graph. Works for any node, including
+	 * comment nodes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static void SetNodePos(UK2Node* Node, FIntPoint pos);
-	
+	static void SetNodePos(UEdGraphNode* Node, FIntPoint pos);
+
 	/**
-	 * Returns this node's visual position in the graph
+	 * Returns this node's visual position in the graph. Works for any node, including
+	 * comment nodes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
-	static FIntPoint GetNodePos(const UK2Node* Node);
+	static FIntPoint GetNodePos(const UEdGraphNode* Node);
 	
 	/**
 	 * Returns this node's title, as used when the node is displayed in a list

@@ -1791,13 +1791,13 @@ void UBlueprintEditorLibrary::SetBlueprintVariableCategory(UBlueprint* Blueprint
 
 FString UBlueprintEditorLibrary::GetCommentText(const UEdGraphNode_Comment* CommentNode)
 {
-	if (!CommentNode) { return FString(); }
+	if (!::IsValid(CommentNode)) { return FString(); }
 	return CommentNode->NodeComment;
 }
 
 void UBlueprintEditorLibrary::SetCommentText(UEdGraphNode_Comment* CommentNode, const FString& NewText)
 {
-	if (!CommentNode) { return; }
+	if (!::IsValid(CommentNode)) { return; }
 	CommentNode->Modify();
 	CommentNode->NodeComment = NewText;
 	if (UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(CommentNode))
@@ -1808,13 +1808,13 @@ void UBlueprintEditorLibrary::SetCommentText(UEdGraphNode_Comment* CommentNode, 
 
 FLinearColor UBlueprintEditorLibrary::GetCommentColor(const UEdGraphNode_Comment* CommentNode)
 {
-	if (!CommentNode) { return FLinearColor::White; }
+	if (!::IsValid(CommentNode)) { return FLinearColor::White; }
 	return CommentNode->CommentColor;
 }
 
 void UBlueprintEditorLibrary::SetCommentColor(UEdGraphNode_Comment* CommentNode, FLinearColor Color)
 {
-	if (!CommentNode) { return; }
+	if (!::IsValid(CommentNode)) { return; }
 	CommentNode->Modify();
 	CommentNode->CommentColor = Color;
 	if (UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(CommentNode))
@@ -1826,7 +1826,7 @@ void UBlueprintEditorLibrary::SetCommentColor(UEdGraphNode_Comment* CommentNode,
 TArray<UK2Node*> UBlueprintEditorLibrary::GetNodesInComment(const UEdGraphNode_Comment* CommentNode)
 {
 	TArray<UK2Node*> Result;
-	if (!CommentNode) { return Result; }
+	if (!::IsValid(CommentNode)) { return Result; }
 	for (UObject* Obj : CommentNode->GetNodesUnderComment())
 	{
 		if (UK2Node* K2Node = Cast<UK2Node>(Obj)) { Result.Add(K2Node); }
@@ -1836,10 +1836,58 @@ TArray<UK2Node*> UBlueprintEditorLibrary::GetNodesInComment(const UEdGraphNode_C
 
 FVector2D UBlueprintEditorLibrary::GetNodeSize(const UEdGraphNode* Node)
 {
-	if (!Node) { return FVector2D::ZeroVector; }
+	if (!::IsValid(Node)) { return FVector2D::ZeroVector; }
 	const float W = Node->NodeWidth  > 0 ? Node->NodeWidth  : UEdGraphSchema_K2::EstimateNodeWidth(Node);
 	const float H = Node->NodeHeight > 0 ? Node->NodeHeight : UEdGraphSchema_K2::EstimateNodeHeight(const_cast<UEdGraphNode*>(Node));
 	return FVector2D(W, H);
+}
+
+void UBlueprintEditorLibrary::SetNodeSize(UEdGraphNode* Node, FVector2D Size)
+{
+	if (!::IsValid(Node)) { return; }
+	Node->Modify();
+	Node->NodeWidth  = static_cast<int32>(Size.X);
+	Node->NodeHeight = static_cast<int32>(Size.Y);
+	if (UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(Node))
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+	}
+}
+
+FString UBlueprintEditorLibrary::GetNodeComment(const UEdGraphNode* Node)
+{
+	if (!::IsValid(Node)) { return FString(); }
+	return Node->NodeComment;
+}
+
+void UBlueprintEditorLibrary::SetNodeComment(UEdGraphNode* Node, const FString& Comment)
+{
+	if (!::IsValid(Node)) { return; }
+	Node->Modify();
+	Node->NodeComment = Comment;
+	Node->SetMakeCommentBubbleVisible(!Comment.IsEmpty());
+	if (UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(Node))
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+	}
+}
+
+bool UBlueprintEditorLibrary::IsNodeCommentPinned(const UEdGraphNode* Node)
+{
+	if (!::IsValid(Node)) { return false; }
+	return Node->bCommentBubblePinned;
+}
+
+void UBlueprintEditorLibrary::SetNodeCommentPinned(UEdGraphNode* Node, bool bPinned)
+{
+	if (!::IsValid(Node)) { return; }
+	Node->Modify();
+	Node->bCommentBubblePinned = bPinned;
+	Node->bCommentBubbleVisible = bPinned;
+	if (UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(Node))
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+	}
 }
 
 bool UBlueprintEditorLibrary::Generic_AddMemberVariableWithValue(UBlueprint* Blueprint, FName MemberName, const uint8* DefaultValuePtr, const FProperty* DefaultValueProp)
@@ -2651,7 +2699,7 @@ FBlueprintGraphPin UBlueprintEditorLibrary::FindDataInputPin(const UK2Node* Node
 	return UBlueprintGraphPinLibrary::FromNativePin(Result);
 }
 
-void UBlueprintEditorLibrary::SetNodePos(UK2Node* Node, FIntPoint Pos)
+void UBlueprintEditorLibrary::SetNodePos(UEdGraphNode* Node, FIntPoint Pos)
 {
 	if(!::IsValid(Node))
 	{
@@ -2664,7 +2712,7 @@ void UBlueprintEditorLibrary::SetNodePos(UK2Node* Node, FIntPoint Pos)
 	Node->NodePosY = Pos.Y;
 }
 
-FIntPoint UBlueprintEditorLibrary::GetNodePos(const UK2Node* Node)
+FIntPoint UBlueprintEditorLibrary::GetNodePos(const UEdGraphNode* Node)
 {
 	if(!::IsValid(Node))
 	{
