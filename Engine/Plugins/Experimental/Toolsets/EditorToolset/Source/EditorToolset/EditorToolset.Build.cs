@@ -19,6 +19,9 @@ public class EditorToolset : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"AssetTools",
+				"BlueprintEditorLibrary",
+				"BlueprintGraph",
 				"CollectionManager",
 				"ContentBrowser",
 				"ContentBrowserData",

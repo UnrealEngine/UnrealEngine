@@ -6,6 +6,8 @@
 #include "EditorAppToolset.h"
 #include "LogsToolset.h"
 #include "SourceControlToolset.h"
+#include "UserDefinedEnumToolset.h"
+#include "UserDefinedStructToolset.h"
 
 #define LOCTEXT_NAMESPACE "FEditorToolsetModule"
 
@@ -16,10 +18,14 @@ class FEditorToolsetModule : public IModuleInterface
 		UToolsetRegistry::RegisterToolsetClass(UEditorAppToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(ULogsToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(USourceControlToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UUserDefinedStructToolset::StaticClass());
 	}
 
 	void ShutdownModule()
 	{
+		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedStructToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UUserDefinedEnumToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(USourceControlToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(ULogsToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UEditorAppToolset::StaticClass());
