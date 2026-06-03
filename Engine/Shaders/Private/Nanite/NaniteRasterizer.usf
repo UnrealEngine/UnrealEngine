@@ -324,7 +324,7 @@ float3 GetGroupVert(uint Index)
 #endif
 
 #if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
-groupshared float4x4 GroupLocalToTranslatedWorld;
+groupshared float4x3 GroupLocalToTranslatedWorld;
 groupshared float4x4 GroupTranslatedWorldToClip;
 groupshared float3x3 GroupFirstPersonTransform;
 groupshared float2   GroupViewportScale;
@@ -426,7 +426,72 @@ FCachedVertex LoadVertexFromLDS( uint VertexIndex )
 	return Result;
 }
 
-void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex ) 
+// bEvaluateWPO is a template param so the WPO branch is hoisted out of the per-vertex loop.
+template<bool bEvaluateWPO>
+void TransformClusterVertsToGroupShared(uint GroupThreadIndex, inout FMaterialShader MaterialShader, FRaster Raster)
+{
+	const FPrimitiveSceneData	PrimitiveData		= MaterialShader.PrimitiveData;
+	const FInstanceSceneData	InstanceData		= MaterialShader.InstanceData;
+	const FInstanceDynamicData	InstanceDynamicData	= MaterialShader.InstanceDynamicData;
+	const FNaniteView			NaniteView			= MaterialShader.NaniteView;
+	const FCluster				Cluster				= MaterialShader.Cluster;
+	const FVisibleCluster		VisibleCluster		= MaterialShader.VisibleCluster;
+
+#if NANITE_PLATFORM_RASTER_STAGE_UNIFORMS_TO_LDS
+	#define LOCAL_TO_TRANSLATED_WORLD GroupLocalToTranslatedWorld
+	#define LOCAL_TO_TRANSLATED_WORLD_4X4 float4x4(float4(GroupLocalToTranslatedWorld[0], 0.0f), float4(GroupLocalToTranslatedWorld[1], 0.0f), float4(GroupLocalToTranslatedWorld[2], 0.0f), float4(GroupLocalToTranslatedWorld[3], 1.0f))
+	#define TRANSLATED_WORLD_TO_CLIP  GroupTranslatedWorldToClip
+	#define FIRST_PERSON_TRANSFORM    GroupFirstPersonTransform
+	#define VIEWPORT_SCALE            GroupViewportScale
+	#define VIEWPORT_BIAS             GroupViewportBias
+#else
+	#define LOCAL_TO_TRANSLATED_WORLD InstanceDynamicData.LocalToTranslatedWorld
+	#define LOCAL_TO_TRANSLATED_WORLD_4X4 InstanceDynamicData.LocalToTranslatedWorld
+	#define TRANSLATED_WORLD_TO_CLIP  NaniteView.TranslatedWorldToClip
+	#define FIRST_PERSON_TRANSFORM    NaniteView.FirstPersonTransform
+	#define VIEWPORT_SCALE            Raster.ViewportScale
+	#define VIEWPORT_BIAS             Raster.ViewportBias
+#endif
+
+	NANITE_PLATFORM_RASTER_VERT_LOOP_HINT
+	for( uint i = 0; i < VERTEX_CACHE_SIZE; i += THREADGROUP_SIZE )
+	{
+		const uint VertIndex = GroupThreadIndex + i;
+
+		BRANCH
+		if (VertIndex >= Cluster.NumVerts)
+			break;
+
+		// Transform vertex and store in group shared memory.
+		FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
+	#if MATERIAL_SHADER_HAS_DISPLACEMENT
+		MaterialShader.ApplyFallbackDisplacement(InputVert);
+	#endif
+
+		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), LOCAL_TO_TRANSLATED_WORLD ).xyz;
+	#if NANITE_VERTEX_PROGRAMMABLE
+		MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD_4X4);
+		if (bEvaluateWPO)
+		{
+			PointTranslatedWorld += MaterialShader.EvaluateWorldPositionOffset();
+		}
+	#endif
+		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
+
+		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), TRANSLATED_WORLD_TO_CLIP );
+
+		SetGroupVert( VertIndex, CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, PointClip ).xyz );
+	}
+
+	#undef LOCAL_TO_TRANSLATED_WORLD
+	#undef LOCAL_TO_TRANSLATED_WORLD_4X4
+	#undef TRANSLATED_WORLD_TO_CLIP
+	#undef FIRST_PERSON_TRANSFORM
+	#undef VIEWPORT_SCALE
+	#undef VIEWPORT_BIAS
+}
+
+void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 {
 	const FClusterRef ClusterRef = FetchClusterRef<false>(GroupIndex);
 	FTriRange TriRange = ClusterRef.TriRange;
@@ -755,7 +820,7 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	// reloads them from LDS each iteration rather than holding them in long-lived per-thread GPRs.
 	if (GroupThreadIndex == 0)
 	{
-		GroupLocalToTranslatedWorld = InstanceDynamicData.LocalToTranslatedWorld;
+		GroupLocalToTranslatedWorld = (float4x3)InstanceDynamicData.LocalToTranslatedWorld;
 		GroupTranslatedWorldToClip  = NaniteView.TranslatedWorldToClip;
 		GroupFirstPersonTransform   = NaniteView.FirstPersonTransform;
 		GroupViewportScale          = Raster.ViewportScale;
@@ -764,58 +829,19 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	}
 	GroupMemoryBarrierWithGroupSync();
 
-	#define LOCAL_TO_TRANSLATED_WORLD GroupLocalToTranslatedWorld
-	#define TRANSLATED_WORLD_TO_CLIP  GroupTranslatedWorldToClip
-	#define FIRST_PERSON_TRANSFORM    GroupFirstPersonTransform
-	#define VIEWPORT_SCALE            GroupViewportScale
-	#define VIEWPORT_BIAS             GroupViewportBias
 	#define SCISSOR_RECT              GroupScissorRect
 #else
-	#define LOCAL_TO_TRANSLATED_WORLD InstanceDynamicData.LocalToTranslatedWorld
-	#define TRANSLATED_WORLD_TO_CLIP  NaniteView.TranslatedWorldToClip
-	#define FIRST_PERSON_TRANSFORM    NaniteView.FirstPersonTransform
-	#define VIEWPORT_SCALE            Raster.ViewportScale
-	#define VIEWPORT_BIAS             Raster.ViewportBias
 	#define SCISSOR_RECT              Raster.ScissorRect
 #endif
 
-	NANITE_PLATFORM_RASTER_VERT_LOOP_HINT
-	for( uint i = 0; i < VERTEX_CACHE_SIZE; i += THREADGROUP_SIZE )
+	BRANCH
+	if (bEvaluateWPO)
 	{
-		const uint VertIndex = GroupThreadIndex + i;
-
-		BRANCH
-		if (VertIndex >= Cluster.NumVerts)
-			break;
-
-		// Transform vertex and store in group shared memory.
-		FNanitePostDeformVertex InputVert = FetchAndDeformLocalNaniteVertex(PrimitiveData, InstanceData, GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId), Cluster, VisibleCluster, VertIndex, NANITE_NUM_TEXCOORDS_TO_DECODE);
-	#if MATERIAL_SHADER_HAS_DISPLACEMENT
-		MaterialShader.ApplyFallbackDisplacement(InputVert);
-	#endif
-
-		float3 PointTranslatedWorld = mul( float4( InputVert.Position, 1 ), LOCAL_TO_TRANSLATED_WORLD ).xyz;
-	#if NANITE_VERTEX_PROGRAMMABLE
-		// Intentionally written out like this so InitVertexParameter is optimized together with WPO / FPS logic
-		BRANCH
-		if (bEvaluateWPO)
-		{
-			MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD);
-			PointTranslatedWorld += MaterialShader.EvaluateWorldPositionOffset();
-			MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
-		}
-		else
-		{
-			MaterialShader.InitVertexParameters(InputVert, LOCAL_TO_TRANSLATED_WORLD);
-			MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
-		}
-	#else
-		MaterialShader.ApplyFirstPersonTransform(PointTranslatedWorld, FIRST_PERSON_TRANSFORM);
-	#endif
-
-		const float4 PointClip = mul( float4( PointTranslatedWorld, 1 ), TRANSLATED_WORLD_TO_CLIP );
-
-		SetGroupVert( VertIndex, CalculateSubpixelCoordinates( VIEWPORT_SCALE, VIEWPORT_BIAS, PointClip ).xyz );
+		TransformClusterVertsToGroupShared<true>(GroupThreadIndex, MaterialShader, Raster);
+	}
+	else
+	{
+		TransformClusterVertsToGroupShared<false>(GroupThreadIndex, MaterialShader, Raster);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -824,6 +850,11 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 	for( uint j = 0; j < NANITE_MAX_CLUSTER_TRIANGLES; j += THREADGROUP_SIZE )
 	{
 		const uint ThreadIndex = GroupThreadIndex + j;
+
+		BRANCH
+		if (ThreadIndex >= TriRange.Num)
+			break;
+
 		const uint TriIndex = ThreadIndex + TriRange.Start;
 
 		uint3 VertIndexes = DecodeTriangleIndices(Cluster, TriIndex);
@@ -834,10 +865,6 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		Verts[0] = float4( GetGroupVert( VertIndexes.x ), 1 );
 		Verts[1] = float4( GetGroupVert( VertIndexes.y ), 1 );
 		Verts[2] = float4( GetGroupVert( VertIndexes.z ), 1 );
-
-		BRANCH
-		if (ThreadIndex >= TriRange.Num)
-			break;
 
 		FRasterTri Tri = SetupTriangle< NANITE_SUBPIXEL_SAMPLES, !NANITE_TWO_SIDED >( SCISSOR_RECT, Verts );
 		
@@ -872,11 +899,6 @@ void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex )
 		}
 	}
 
-	#undef LOCAL_TO_TRANSLATED_WORLD
-	#undef TRANSLATED_WORLD_TO_CLIP
-	#undef FIRST_PERSON_TRANSFORM
-	#undef VIEWPORT_SCALE
-	#undef VIEWPORT_BIAS
 	#undef SCISSOR_RECT
 
 #endif
