@@ -442,6 +442,11 @@ UInterchangeFactoryBaseNode* AttemptAcquireAssetForSkeletonDependencyUid(const U
 	const FString SkeletonDependencyUid,
 	FString& OutAssetFactoryNodeUid)
 {
+	if (!TranslatedAssetNode)
+	{
+		return nullptr;
+	}
+
 	UInterchangeFactoryBaseNode* OutAssetFactoryNode = nullptr;
 
 	OutAssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID() + UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonDependencyUid));
@@ -480,7 +485,7 @@ void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& 
 	{
 		//Note: these scenarios impose a possible issue where children of these skipped Actors we would still want to create.
 
-		FString AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID());
+		FString AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshBaseNode->GetUniqueID());
 		UInterchangeFactoryBaseNode* AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
 		if (!AssetFactoryNode)
 		{
@@ -495,7 +500,7 @@ void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& 
 			}
 			else if (TranslatedAssetNode->IsA<const UInterchangeGeometryCacheNode>())
 			{
-				AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TEXT("GeometryCache_") + TranslatedAssetNode->GetUniqueID());
+				AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TEXT("GeometryCache_") + MeshBaseNode->GetUniqueID());
 				AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
 				if (!AssetFactoryNode)
 				{
