@@ -1554,8 +1554,7 @@ namespace UnrealBuildTool
 
 			if (bMergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 			{
-				// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-				CommandArguments += " /EXTRACTEXPORTS";
+				CommandArguments += $" {MergeModulesAdditionalOptions}";
 				FileItem SymFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, Path.GetFileName(SourceFile.AbsolutePath) + ".exi"));
 				CompileAction.ProducedItems.Add(SymFile);
 			}

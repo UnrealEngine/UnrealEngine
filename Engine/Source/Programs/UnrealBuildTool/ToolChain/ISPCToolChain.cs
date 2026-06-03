@@ -24,6 +24,7 @@ namespace UnrealBuildTool
 		protected bool bMergeModules = false;
 		protected bool bAllowUbaCompression = false;
 		protected ReadOnlyTargetRules? TargetRules = null;
+		protected static string MergeModulesAdditionalOptions = "/EXTRACTEXPORTS3";
 
 		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> Lines)
@@ -900,7 +901,7 @@ namespace UnrealBuildTool
 				if (!bByteCodeOutput && bMergeModules)
 				{
 					// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-					AdditionalArguments = " /EXTRACTEXPORTS";
+					AdditionalArguments = $" {MergeModulesAdditionalOptions}";
 					CompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".exi")));
 
 					foreach (FileItem file in CompiledISPCObjFiles)
@@ -945,7 +946,7 @@ namespace UnrealBuildTool
 							if (bMergeModules)
 							{
 								// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-								AdditionalArguments = " /EXTRACTEXPORTS";
+								AdditionalArguments = $" {MergeModulesAdditionalOptions}";
 								PostCompileAction.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileNameWithoutExtension + ".exi")));
 							}
 

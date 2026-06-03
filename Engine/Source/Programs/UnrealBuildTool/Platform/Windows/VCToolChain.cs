@@ -2539,8 +2539,7 @@ namespace UnrealBuildTool
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
 				if (Target.bMergeModules)
 				{
-					// EXTRACTEXPORTS can only be interpreted by UBA.. so this action won't build outside uba
-					CompileAction.Arguments.Add("/EXTRACTEXPORTS");
+					CompileAction.Arguments.Add(MergeModulesAdditionalOptions);
 					FileItem SymFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, FileName + ".exi"));
 					CompileAction.AdditionalProducedItems.Add(SymFile);
 				}
@@ -3246,6 +3245,11 @@ namespace UnrealBuildTool
 
 		public override FileItem[] LinkImportLibrary(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
 		{
+			if (Target.bMergeModules) // export action in merged modules writes import lib too
+			{
+				return [];
+			}
+
 			if (LinkEnvironment.bIsCrossReferenced)
 			{
 				// Windows Resource files can be excluded from import libraries

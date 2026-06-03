@@ -3582,7 +3582,14 @@ namespace UnrealBuildTool
 				string Ext = TargetToolChain.GetExtraLinkFileExtension();
 				FileReference outputFile = FileReference.Combine(IntermediateDirectory, $"{Name}.exports.{Ext}");
 
-				IEnumerable<string> arguments =
+				// When merging modules, this pass also writes the import lib directly (via /L), replacing the separate
+				// lib.exe import-library step (skipped in VCToolChain.LinkImportLibrary). Matches the path the rest of
+				// the build expects for the binary's import library: <IntermediateDirectory>/<Name>.lib.
+				FileReference? importLib = (Rules.bMergeModules && binaryType == UEBuildBinaryType.DynamicLinkLibrary)
+					? FileReference.Combine(IntermediateDirectory, $"{Name}.lib")
+					: null;
+
+				List<string> arguments =
 				[
 					.. toStripExis.Select(path => $"/S:{Normalize(path.Location)}"),
 					.. otherExis.Select(path => $"/D:{Normalize(path.Location)}"),
@@ -3591,6 +3598,10 @@ namespace UnrealBuildTool
 					$"/M:{Name}",
 					..TargetToolChain.GetExtraLinkFileAdditionalSymbols(binaryType).Select(symbol=> $"/E:{symbol}"),
 				];
+				if (importLib != null)
+				{
+					arguments.Add($"/L:{Normalize(importLib)}");
+				}
 
 				MakefileBuilder.CreateIntermediateTextFile(exportsRsp, arguments);
 
@@ -3599,6 +3610,10 @@ namespace UnrealBuildTool
 				exportsAction.PrerequisiteItems.UnionWith(allExis);
 				exportsAction.PrerequisiteItems.Add(exportsRsp);
 				exportsAction.ProducedItems.Add(FileItem.GetItemByFileReference(outputFile));
+				if (importLib != null)
+				{
+					exportsAction.ProducedItems.Add(FileItem.GetItemByFileReference(importLib));
+				}
 				exportsAction.CommandPath = commandPath;
 				exportsAction.CommandArguments = $"@\"{Normalize(exportsRsp.Location)}\"";
 				exportsAction.CommandDescription = "GenerateExports";
