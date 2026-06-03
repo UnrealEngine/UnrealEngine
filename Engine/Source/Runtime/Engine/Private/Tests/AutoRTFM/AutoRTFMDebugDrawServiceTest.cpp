@@ -24,12 +24,12 @@ bool FAutoRTFMDebugDrawServiceTest::RunTest(const FString & Parameters)
 
 	//ENGINE_API FCanvas(const FGameTime& Time, ERHIFeatureLevel::Type InFeatureLevel, float InDPIScale = 1.0f);
 
-	struct FMyRenderTarget final : public FRenderTarget
+	struct AUTORTFM_ENABLE FMyRenderTarget final : public FRenderTarget
 	{
 		FIntPoint GetSizeXY() const override { return FIntPoint(128); }
 	} RenderTarget;
 
-	struct FMyHitProxyConsumer final : public FHitProxyConsumer
+	struct AUTORTFM_ENABLE FMyHitProxyConsumer final : public FHitProxyConsumer
 	{
 		void AddHitProxy(HHitProxy*) override {}
 	} HitProxyConsumer;

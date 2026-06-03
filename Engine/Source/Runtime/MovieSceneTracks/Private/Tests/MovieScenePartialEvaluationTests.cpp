@@ -73,7 +73,8 @@ bool FMovieScenePartialEvaluationTest::RunTest(const FString& Parameters)
 
 	TGuardValue<FEntityManager*> DebugVizGuard(GEntityManagerForDebuggingVisualizers, &Linker->EntityManager);
 
-	struct FLocalPlayer : IMovieScenePlayer
+	// AUTORTFM_ENABLE FLocalPlayer because IMovieScenePlayer is AutoRTFM-enabled.
+	struct AUTORTFM_ENABLE FLocalPlayer : IMovieScenePlayer
 	{
 		FMovieSceneRootEvaluationTemplateInstance Template;
 		virtual FMovieSceneRootEvaluationTemplateInstance& GetEvaluationTemplate() override { return Template; }

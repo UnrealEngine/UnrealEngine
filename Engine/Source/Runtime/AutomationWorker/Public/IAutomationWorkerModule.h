@@ -77,7 +77,7 @@ public:
 	/**
 	 * Ticks the automation worker module.
 	 */
-	virtual void Tick( ) = 0;
+	AUTORTFM_DISABLE virtual void Tick( ) = 0;
 	/**
 	 * Start a test
 	 * @param	InTestToRun			Name of the test that should be run

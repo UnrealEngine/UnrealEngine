@@ -25,7 +25,7 @@ public:
 	}
 
 	// Gives simple means to break immediately when tests fail
-	virtual void AddError(const FString& InError, int32 StackOffset) override
+	AUTORTFM_OPEN virtual void AddError(const FString& InError, int32 StackOffset) override
 	{
 		FAutomationTestBase::AddError(InError, StackOffset);
 	}

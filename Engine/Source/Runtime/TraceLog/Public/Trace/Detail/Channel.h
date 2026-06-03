@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Trace/Config.h"
 #include "Trace/Trace.h"
 
@@ -29,7 +30,7 @@ typedef bool ChannelIterCallback(const FChannelInfo& OutChannelInfo, void*);
 	events to be emitted during static initialization. In fact all events during
 	this phase are always emitted.
 */
-class FChannel
+class AUTORTFM_OVERRIDE_MAY_DISABLE FChannel
 {
 public:
 	struct Iter
