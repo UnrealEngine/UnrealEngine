@@ -104,6 +104,11 @@ public:
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		if (!GRHISupportsRWTextureBuffers)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FBitonicUseWaveOps>() && !UseWaveOps(GMaxRHIShaderPlatform))
 		{
@@ -176,6 +181,16 @@ public:
 		SetBitonicSortShaderCompilerEnvironment(Parameters, OutEnvironment);
 	}
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		if (!GRHISupportsRWTextureBuffers)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
+		return EShaderPermutationPrecacheRequest::Precached;
+	}
+
 	FBitonicSortGlobalMergeCS() = default;
 
 	explicit FBitonicSortGlobalMergeCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
@@ -239,6 +254,11 @@ public:
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		if (!GRHISupportsRWTextureBuffers)
+		{
+			return EShaderPermutationPrecacheRequest::NotUsed;
+		}
+
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FBitonicUseWaveOps>() && !UseWaveOps(GMaxRHIShaderPlatform))
 		{

@@ -74,6 +74,11 @@ FAutoConsoleVariableRef CVarGPUSortBitonicAutoThresholdLog2(
 
 EGPUSortAlgorithm GetPreferredGPUSortAlgorithm(int32 Count)
 {
+	if (!GRHISupportsRWTextureBuffers)
+	{
+		return EGPUSortAlgorithm::Radix;
+	}
+
 	switch (static_cast<EGPUSortAlgorithm>(GGPUSortAlgorithm))
 	{
 	case EGPUSortAlgorithm::Bitonic: return EGPUSortAlgorithm::Bitonic;
