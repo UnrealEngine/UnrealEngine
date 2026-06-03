@@ -843,6 +843,12 @@ bool URigVMRuntimeAsset::InitializeInstance(URigVMHost* InInstance)
 		InInstance->DrawContainer = DrawContainer;
 		InInstance->VMRuntimeSettings = RuntimeSettings;
 
+		// UpdateVMSettings() pushes VMRuntimeSettings into the execute context (needed at runtime too) and, under WITH_EDITOR, installs
+		// the LogFunction. Without it the editor context's RuntimeSettings.LogFunction stays uninstalled, so
+		// FRigVMExecuteContext::Log() falls through to a plain UE_LOG and Print/Report messages never become
+		// per-node notes in the editor. UpdateVMSettings() already guards the editor-only work internally.
+		InInstance->UpdateVMSettings();
+
 		// Register only after the instance is fully initialized so concurrent
 		// readers of ArchetypeInstances never observe a partially-bound host.
 		ArchetypeInstances.AddUnique(InInstance);
