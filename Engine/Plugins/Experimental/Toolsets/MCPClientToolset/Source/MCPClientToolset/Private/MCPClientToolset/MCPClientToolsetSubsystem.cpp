@@ -8,6 +8,12 @@
 #include "Subsystems/SubsystemCollection.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
+bool UMCPClientToolsetSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	// MCP-client connections for editor tooling; not used in commandlets.
+	return !IsRunningCommandlet() && Super::ShouldCreateSubsystem(Outer);
+}
+
 void UMCPClientToolsetSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
