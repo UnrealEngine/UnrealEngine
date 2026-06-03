@@ -1843,7 +1843,7 @@ void FEOSVoiceChatUser::OnBlockParticipant(const EOS_RTC_BlockParticipantCallbac
 	const FString ChannelName = UTF8_TO_TCHAR(CallbackInfo->RoomName);
 	const FString PlayerName = LexToString(CallbackInfo->ParticipantId);
 
-	if (CallbackInfo->ResultCode == EOS_EResult::EOS_Success)
+	if (CallbackInfo->ResultCode == EOS_EResult::EOS_Success || CallbackInfo->ResultCode == EOS_EResult::EOS_NoChange)
 	{
 		EOSVOICECHATUSER_LOG(Log, TEXT("OnBlockUser ChannelName=[%s] PlayerName=[%s] Block=[%s] Success"), *ChannelName, *PlayerName, *LexToString(CallbackInfo->bBlocked));
 	}
