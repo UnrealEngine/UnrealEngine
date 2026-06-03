@@ -16,7 +16,7 @@ public class DataStoreSettings
 	/// <summary>
 	/// Lifetime of value cache, needs to be long enough to cover all pending writes thus should be at least the polling frequency of the DataStoreTableLogService
 	/// </summary>
-	public double PendingValueTTLSeconds { get; set; } = 60 * 15.0;
+	public double PendingValueTTLSeconds { get; set; } = 60 * 60.0; // 60 minutes
 }
 
 public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)
