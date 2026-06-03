@@ -1072,6 +1072,8 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 		CSV_CUSTOM_STAT(RayTracingGeometry, RequestedSizeMB, TotalResidentSize / 1024.0f / 1024.0f, ECsvCustomStatOp::Set);
 	}
 
+	ProcessCompletedStreamingRequests(RHICmdList);
+
 	{
 		TSet<RayTracing::FGeometryHandle> CurrentPendingStreamingRequests;
 		Swap(CurrentPendingStreamingRequests, PendingRequiredStreamingRequests);
@@ -1085,8 +1087,6 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			}
 		}
 	}
-
-	ProcessCompletedStreamingRequests(RHICmdList);
 
 	SET_DWORD_STAT(STAT_RayTracingStreaming_PendingRequests, PendingRequiredStreamingRequests.Num() + NumPendingRBRStreamingRequests);
 	SET_DWORD_STAT(STAT_RayTracingStreaming_InflightRequests, NumStreamingRequests);
