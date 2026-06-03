@@ -256,11 +256,9 @@ bool FNiagaraScalabilityManager::EvaluateCullState(FComponentIterationContext& C
 
 		const FNiagaraScalabilitySystemData& SysData = GetSystemData(ComponentIndex);
 
-#if DEBUG_SCALABILITY_STATE
 		CompState.bCulledByInstanceCount = false;
 		CompState.bCulledByDistance = false;
 		CompState.bCulledByVisibility = false;
-#endif
 		WorldMan->CalculateScalabilityState(System, Scalability, EffectType, Component, false, Context.WorstGlobalBudgetUse, CompState);
 
 		// components that are not dirty and are culled can be safely skipped because we don't care about their
@@ -719,8 +717,6 @@ void FNiagaraScalabilityManager::InvalidateCachedSystemData()
 	bRefreshCachedSystemData = true;
 }
 
-#if DEBUG_SCALABILITY_STATE
-
 void FNiagaraScalabilityManager::Dump()
 {
 	FString DetailString;
@@ -784,8 +780,6 @@ void FNiagaraScalabilityManager::Dump()
 	UE_LOGF(LogNiagara, Display, "| Details |");
 	UE_LOGF(LogNiagara, Display, "-------------------------------------------------------------------------------\n%ls", *DetailString);
 }
-
-#endif
 
 #if WITH_PARTICLE_PERF_CSV_STATS
 

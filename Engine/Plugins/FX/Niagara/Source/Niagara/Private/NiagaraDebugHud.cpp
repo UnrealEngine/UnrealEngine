@@ -3313,7 +3313,6 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 								if (WorldManager->GetScalabilityState(NiagaraComponent, ScalabilityState))
 								{
 									StringBuilder.Appendf(TEXT("- Significance(%.2f)"), ScalabilityState.Significance);
-#if DEBUG_SCALABILITY_STATE
 									if (ScalabilityState.bCulledByDistance)
 									{
 										StringBuilder.Append(TEXT(" DistanceCulled"));
@@ -3330,7 +3329,6 @@ void FNiagaraDebugHud::DrawComponents(FNiagaraWorldManager* WorldManager, UCanva
 									{
 										StringBuilder.Append(TEXT(" GlobalBudgetCulled"));
 									}
-#endif
 									StringBuilder.Append(TEXT("\n"));
 								}
 								else

@@ -220,9 +220,7 @@ public:
 
 	/*inline*/ void SortedSignificanceCull(UNiagaraEffectType* EffectType, UNiagaraComponent* Component, const FNiagaraSystemScalabilitySettings& ScalabilitySettings, float Significance, int32& EffectTypeInstCount, uint16& SystemInstCount, FNiagaraScalabilityState& OutState);
 
-#if DEBUG_SCALABILITY_STATE
 	void DumpScalabilityState();
-#endif
 
 	void DestroyCullProxy(UNiagaraSystem* System);
 	class UNiagaraCullProxyComponent* GetCullProxy(UNiagaraComponent* Component);

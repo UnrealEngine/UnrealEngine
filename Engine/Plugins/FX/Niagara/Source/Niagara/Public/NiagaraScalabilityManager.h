@@ -80,9 +80,7 @@ struct FNiagaraScalabilityManager
 
 	int32 NumRegisteredComponents()const { return ManagedComponents.Num(); }
 
-#if DEBUG_SCALABILITY_STATE
 	void Dump();
-#endif
 
 #if WITH_PARTICLE_PERF_CSV_STATS
 	void CSVProfilerUpdate(FCsvProfiler* CSVProfiler);

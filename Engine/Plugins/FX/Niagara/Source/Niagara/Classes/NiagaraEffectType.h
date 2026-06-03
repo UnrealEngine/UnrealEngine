@@ -14,8 +14,6 @@
 
 #include "NiagaraEffectType.generated.h"
 
-#define DEBUG_SCALABILITY_STATE (!UE_BUILD_SHIPPING)
-
 #define WITH_PER_FXTYPE_PARTICLE_PERF_STATS (WITH_PER_SYSTEM_PARTICLE_PERF_STATS && WITH_PARTICLE_PERF_CSV_STATS && !UE_BUILD_SHIPPING)
 
 /** Controls what action is taken by a Niagara system that fails it's cull checks. */
