@@ -302,6 +302,20 @@ int32 UDumpAssetCommandlet::Main(const FString& Params)
 		FinalJson = UE::DumpAsset::InjectPackageFileBlock(FinalJson, PackageFileJson);
 	}
 
+	// -stdout: emit the JSON through the engine log pipeline instead of writing
+	// a .json file, breaking up per line to overcome internal buffer limits for large outputs
+	if (FParse::Param(Cmd, TEXT("stdout")))
+	{
+		const FString WholeJson(FUtf8StringView((const UTF8CHAR*)FinalJson.GetCharArray().GetData(), FinalJson.Len()));
+		TArray<FString> Lines;
+		WholeJson.ParseIntoArrayLines(Lines, /*CullEmpty*/ false);
+		for (const FString& Line : Lines)
+		{
+			UE_LOG(LogDumpAssetCommandlet, Display, TEXT("%s"), *Line);
+		}
+		return 0;
+	}
+
 	FString OutPath;
 	if (!FParse::Value(Cmd, TEXT("Out="), OutPath))
 	{

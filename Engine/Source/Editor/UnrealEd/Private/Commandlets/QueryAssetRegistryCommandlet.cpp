@@ -192,6 +192,19 @@ int32 UQueryAssetRegistryCommandlet::Main(const FString& Params)
 	Writer->WriteObjectEnd();
 	Writer->Close();
 
+	// -stdout: emit the JSON through the engine log pipeline instead of writing
+	// a .json file, breaking up per line to overcome internal buffer limits for large outputs
+	if (FParse::Param(Cmd, TEXT("stdout")))
+	{
+		TArray<FString> Lines;
+		JsonText.ParseIntoArrayLines(Lines, /*CullEmpty*/ false);
+		for (const FString& Line : Lines)
+		{
+			UE_LOG(LogQueryAssetRegistryCommandlet, Display, TEXT("%s"), *Line);
+		}
+		return 0;
+	}
+
 	FString OutPath;
 	if (!FParse::Value(Cmd, TEXT("Out="), OutPath))
 	{
