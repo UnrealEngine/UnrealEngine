@@ -28,7 +28,13 @@
 		},
 		{
 			"Name": "GameInputWindows",
-			"Enabled": true
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"Win64"
+			],
+			"TargetDenyList": [
+				"Server"
+			]
 		}
 	]
 }
