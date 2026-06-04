@@ -688,6 +688,7 @@ protected:
 private:
 
 	FDelegateHandle OnObjectTransactedHandle;
+	FDelegateHandle OnViewportSettingChangedHandle;
 
 	mutable TMap<TWeakObjectPtr<const USplineComponent>, FPDICache> PDICache;
 	void DirtyPDICache(const USplineComponent* SplineComp);

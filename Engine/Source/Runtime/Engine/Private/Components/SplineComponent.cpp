@@ -20,10 +20,12 @@
 #include "LocalVertexFactory.h"
 #include "SceneInterface.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "DynamicMeshBuilder.h"
 #include "StaticMeshResources.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SplineComponent)
 
@@ -149,6 +151,34 @@ bool ShouldUseSplineCurvesStatic()
 	return GUseSplineCurves || FSpline::GetDefaultImplementation() != UE::Spline::ESplineType::Tangent;
 }
 
+#if WITH_EDITOR
+static void MarkAllSplineComponentsRenderStateDirty()
+{
+	for (TObjectIterator<USplineComponent> It; It; ++It)
+	{
+		if (IsValid(*It) && It->IsRegistered())
+		{
+			It->MarkRenderStateDirty();
+		}
+	}
+}
+
+/** Spline line thickness is baked into the mesh proxy at build time, so rebuild all spline proxies when that editor preference changes. */
+static void EnsureViewportSettingChangedHookRegistered()
+{
+	static FDelegateHandle Handle;
+	if (!Handle.IsValid())
+	{
+		Handle = GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddLambda([](FName PropertyName)
+		{
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, SplineLineThicknessAdjustment) || PropertyName.IsNone())
+			{
+				MarkAllSplineComponentsRenderStateDirty();
+			}
+		});
+	}
+}
+#endif
 }
 
 USplineMetadata::USplineMetadata(const FObjectInitializer& ObjectInitializer)
@@ -3452,8 +3482,17 @@ FVector USplineComponent::GetVectorPropertyAtSplinePoint(int32 Index, FName Prop
 #if UE_ENABLE_DEBUG_DRAWING
 void USplineComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
-	if (LineMaterial) { OutMaterials.Add(LineMaterial.Get()); }
-	if (PointMaterial) { OutMaterials.Add(PointMaterial.Get()); }
+	// Report the runtime pointers (the line one is a MID) so they match what FSplineMeshSceneProxy renders with; fall back to the base materials before they finish loading.
+	
+	if (UMaterialInterface* LineMat = LineMaterialLifetimePtr ? LineMaterialLifetimePtr.Get() : LineMaterial.Get())
+	{
+		OutMaterials.Add(LineMat);
+	}
+
+	if (UMaterialInterface* PointMat = PointMaterialLifetimePtr ? PointMaterialLifetimePtr.Get() : PointMaterial.Get())
+	{
+		OutMaterials.Add(PointMat);
+	}
 }
 
 FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
@@ -3698,7 +3737,9 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 					// lines by default.
 					float SegmentLineThickness = 1.4f;
 #if WITH_EDITOR
-					SegmentLineThickness += GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+					// adj 0 -> 1.4 screen-space default (mirrors PDI 0-thickness); nonzero adj -> world thickness directly.
+					const float ThicknessAdjustment = GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+					SegmentLineThickness = (ThicknessAdjustment == 0.0f) ? 1.4f : ThicknessAdjustment;
 #endif
 					
 					// For constant interpolation - don't draw ticks - just draw dotted line.
@@ -3908,13 +3949,18 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 		return Super::CreateSceneProxy();
 	}
 
+#if WITH_EDITOR
+	UE::SplineComponent::EnsureViewportSettingChangedHookRegistered();
+#endif
+
 	if (!LineMaterialLifetimePtr && LineMaterialLoadID == INDEX_NONE)
 	{
 		LineMaterialLoadID = LineMaterial.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateWeakLambda(this, [this](const FSoftObjectPath&, UObject* LoadedObject) -> void
 		{
 			if (UMaterialInterface* LoadedMaterial = Cast<UMaterialInterface>(LoadedObject))
 			{
-				LineMaterialLifetimePtr = LoadedMaterial;
+				// Wrap in a MID so CreateSceneProxy can toggle the material's ScreenSpace param per build.
+				LineMaterialLifetimePtr = UMaterialInstanceDynamic::Create(LoadedMaterial, this);
 				MarkRenderStateDirty();
 			}
 
@@ -3935,13 +3981,21 @@ FPrimitiveSceneProxy* USplineComponent::CreateSceneProxy()
 			// We do not revert PointMaterialLoadID to INDEX_NONE to prevent multiple async load attempts
 		}));
 	}
-	
+
 	if (!LineMaterialLifetimePtr || !PointMaterialLifetimePtr)
 	{
 		return new FSplinePDISceneProxy(this);
 	}
 	else
 	{
+#if WITH_EDITOR
+		// At exactly 0 thickness adjustment, draw the line in screen space to mirror the legacy PDI 0-thickness behaviour; any nonzero adjustment uses world space.
+		if (UMaterialInstanceDynamic* LineMID = Cast<UMaterialInstanceDynamic>(LineMaterialLifetimePtr))
+		{
+			const float ThicknessAdjustment = GetDefault<ULevelEditorViewportSettings>()->SplineLineThicknessAdjustment;
+			LineMID->SetScalarParameterValue(TEXT("ScreenSpace"), (ThicknessAdjustment == 0.0f) ? 1.0f : 0.0f);
+		}
+#endif
 		return new FSplineMeshSceneProxy(this);
 	}
 }

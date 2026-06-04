@@ -436,6 +436,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			PDICache.Empty();
 		}
 	});
+
+	// Viewport-settings changes (e.g. spline line thickness) feed cached PDI geometry at build time; dirty every cached spline so the new value rebuilds on the next draw.
+	OnViewportSettingChangedHandle = GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddLambda([this](FName /*PropertyName*/)
+	{
+		for (TPair<TWeakObjectPtr<const USplineComponent>, FPDICache>& Entry : PDICache)
+		{
+			Entry.Value.bDirty = true;
+		}
+	});
 }
 
 void FSplineComponentVisualizer::OnRegister()
@@ -683,6 +692,9 @@ FSplineComponentVisualizer::~FSplineComponentVisualizer()
 {
 	FCoreUObjectDelegates::OnObjectTransacted.Remove(OnObjectTransactedHandle);
 	OnObjectTransactedHandle.Reset();
+
+	GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().Remove(OnViewportSettingChangedHandle);
+	OnViewportSettingChangedHandle.Reset();
 
 	IModularFeatures::Get().UnregisterModularFeature(ISplineDetailsProvider::GetModularFeatureName(), this);
 	FSplineComponentVisualizerCommands::Unregister();
