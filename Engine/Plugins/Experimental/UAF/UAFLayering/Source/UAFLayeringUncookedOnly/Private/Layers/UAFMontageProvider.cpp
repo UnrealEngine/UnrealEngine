@@ -49,6 +49,13 @@ URigVMPin* FUAFMontageProvider::CreateLayerContentTrait(UE::UAF::Layering::FLaye
 	return MontageTraitStackResult;
 }
 
+bool FUAFMontageProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
+{
+	LayerCreationContext.CompileSettings.ReportError(
+			"Montage content providers are not supported in an anim node based context. Consider changing the generation mode on the layer stack to Trait Only.");
+	return false;
+}
+
 TSharedRef<SWidget> FUAFMontageProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
 {
 	return SNew(SHorizontalBox)

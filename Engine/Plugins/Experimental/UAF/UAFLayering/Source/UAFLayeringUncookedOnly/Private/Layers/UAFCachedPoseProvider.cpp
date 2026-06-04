@@ -12,6 +12,13 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
 
+URigVMPin* FUAFCachedPoseProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
+{
+	LayerCreationContext.CompileSettings.ReportError(
+		"Cache Pose content providers are not supported in a trait based context. Consider changing the generation mode on the layer stack to AnimNodeOnly.");
+	return nullptr;
+}
+
 bool FUAFCachedPoseProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeCreationContext& LayerCreationContext, UE::UAF::FUAFAnimNodeDescEx& OutAnimNodeData)
 {
 	TInstancedStruct<UE::UAF::FUAFPushCachedPoseNodeDesc> CachedPoseAnimNodeDesc = TInstancedStruct<UE::UAF::FUAFPushCachedPoseNodeDesc>::Make();

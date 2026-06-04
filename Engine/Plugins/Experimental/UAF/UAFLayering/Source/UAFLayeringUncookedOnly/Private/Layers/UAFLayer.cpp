@@ -23,21 +23,12 @@ UUAFLayer::UUAFLayer()
 URigVMPin* UUAFLayer::CreateLayerGraphContentTraits(UE::UAF::Layering::FLayerTraitCreationContext& LayerCreationContext)
 {
 	LayerCreationContext.Layer = this;
-
-	// A cache-only layer with no cache names configured has no way to consume its own output,
-	// so the source pose would be left dangling on the eval stack.
-	if (IsCacheOnly() && !RequiresCachedPoseModifier() && !RequiresAdditiveCachedPoseModifier())
-	{
-		LayerCreationContext.CompileSettings.ReportWarningf(
-			TEXT("Layer '%s' is set to Cache Only but no cached pose names are configured — the layer's output will not be captured."),
-			*LayerName.ToString());
-	}
-
+	
 	// Create layer content traits
 	URigVMPin* ContentOutputPin = LayerContentProvider.IsValid() ? LayerContentProvider.GetMutable().CreateLayerContentTrait(LayerCreationContext) : nullptr;
 	if (ContentOutputPin == nullptr)
 	{
-		LayerCreationContext.CompileSettings.ReportError(TEXT("Layer content traits could not be created successfully!"));
+		LayerCreationContext.CompileSettings.ReportErrorf(TEXT("Layer content traits for Layer [%s] could not be created."), *LayerName.ToString());
 		return nullptr;
 	}
 	
@@ -65,7 +56,8 @@ bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAn
 		const bool bContentCreated = LayerContentProvider.GetMutable().CreateLayerContentAnimNodeDesc(LayerCreationContext, OutAnimNodeData);
 		if (bContentCreated)
 		{
-			if (RequiresCachedPoseModifier())
+			const bool bRequiresCachedPoseModifier = RequiresCachedPoseModifier();
+			if (bRequiresCachedPoseModifier)
 			{
 				UE::UAF::FUAFCachePoseNodeDesc Desc;
 				Desc.CachedPoseName = LayerCachedPoseName;
@@ -73,7 +65,8 @@ bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAn
 				OutAnimNodeData.AddModifier(TInstancedStruct<UE::UAF::FUAFCachePoseNodeDesc>::Make(Desc));
 			}
 
-			if (RequiresAdditiveCachedPoseModifier())
+			const bool bRequiresAdditiveCachedPoseModifier = RequiresAdditiveCachedPoseModifier();
+			if (bRequiresAdditiveCachedPoseModifier)
 			{
 				UE::UAF::FUAFMakeAndCacheAdditivePoseNodeDesc Desc;
 				Desc.AdditiveCachedPoseName = AdditiveLayerCachedPoseName;
@@ -81,6 +74,14 @@ bool UUAFLayer::CreateLayerContentAnimNodeDesc(const UE::UAF::Layering::FLayerAn
 				Desc.bCreateMeshSpaceAdditive = bCreateMeshSpaceAdditive;
 				Desc.bKeepSourceOnStack = !IsCacheOnly();
 				OutAnimNodeData.AddModifier(TInstancedStruct<UE::UAF::FUAFMakeAndCacheAdditivePoseNodeDesc>::Make(Desc));
+			}
+			
+			// If we have a Cache Only layer we expect to cache its output as it is otherwise simply not ever used
+			if (IsCacheOnly() && !bRequiresCachedPoseModifier && !bRequiresAdditiveCachedPoseModifier)
+			{
+				LayerCreationContext.CompileSettings.ReportWarningf(
+					TEXT("Layer [%s] is set to Cache Only but no cached pose names are configured. The layer's output will not be captured."),
+					*LayerName.ToString());
 			}
 		}
 		return bContentCreated;
