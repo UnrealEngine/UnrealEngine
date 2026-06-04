@@ -1507,8 +1507,28 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 
 	if (GeneratedBy)
 	{
-		FRigVMPropertyBag& MutableVariables = const_cast<URigVMHost*>(this)->Variables;
+		URigVMHost* MutableThis = const_cast<URigVMHost*>(this);
+		FRigVMPropertyBag& MutableVariables = MutableThis->Variables;
 		ExternalVariables = GeneratedBy->GetExternalVariables();
+		
+		if (MutableVariables.Num() != ExternalVariables.Num())
+		{
+			GeneratedBy->InitializeVariables(MutableThis);
+			ExternalVariables = GeneratedBy->GetExternalVariables();
+		}
+		else
+		{
+			for (int32 VariableIndex = 0; VariableIndex < MutableVariables.Num(); VariableIndex++)
+			{
+				if (!MutableVariables.GetProperty(VariableIndex)->SameType(ExternalVariables[VariableIndex].GetProperty()))
+				{
+					GeneratedBy->InitializeVariables(MutableThis);
+					ExternalVariables = GeneratedBy->GetExternalVariables();
+					break;
+				}
+			}
+		}
+		
 		for (FRigVMExternalVariable& Variable : ExternalVariables)
 		{
 			Variable.SetMemory(MutableVariables.GetDataByName<uint8>(Variable.GetName()));
