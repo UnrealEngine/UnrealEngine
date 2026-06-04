@@ -728,9 +728,9 @@ int32 SortGPUBuffers(FRHICommandList& RHICmdList, FGPUSortBuffers SortBuffers, i
 
 			UnsetShaderParametersLegacyCS(RHICmdList, ClearOffsetsCS);
 
-			//make UAV safe for readback
 			RHICmdList.Transition({
 				FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[BufferIndex], ERHIAccess::Unknown, ERHIAccess::SRVCompute),
+				FRHITransitionInfo(SortBuffers.RemoteValueUAVs[BufferIndex], ERHIAccess::Unknown, ERHIAccess::SRVCompute),
 				FRHITransitionInfo(GSortOffsetBuffers.BufferUAVs[0], ERHIAccess::Unknown, ERHIAccess::UAVCompute)
 			});
 
@@ -961,9 +961,9 @@ int32 SortGPUBuffersIndirect(FRHICommandList& RHICmdList, FGPUSortBuffers SortBu
 
 			UnsetShaderParametersLegacyCS(RHICmdList, ClearOffsetsCS);
 
-			//make UAV safe for readback
 			RHICmdList.Transition({
 				FRHITransitionInfo(SortBuffers.RemoteKeyUAVs[BufferIndex], ERHIAccess::Unknown, ERHIAccess::SRVCompute),
+				FRHITransitionInfo(SortBuffers.RemoteValueUAVs[BufferIndex], ERHIAccess::Unknown, ERHIAccess::SRVCompute),
 				FRHITransitionInfo(GSortOffsetBuffers.BufferUAVs[0], ERHIAccess::Unknown, ERHIAccess::UAVCompute)
 			});
 
@@ -1181,17 +1181,12 @@ static bool RunGPUSortTest(FRHICommandListImmediate& RHICmdList, int32 TestSize,
 
 	if (bIndirect)
 	{
-		// The indirect path reads the element count from a GPU SRV rather than a CPU-side
-		// value. Upload the count to a single-element typed Buffer<uint> - matching the
-		// ElementCount SRV that FRadixSortIndirectArgsCS reads at [0] - and sort from that.
-		// The per-pass FRadixSortParameters/indirect-args buffers are engine-owned
-		// (GRadixSortIndirectGlobals) and built internally, so the test supplies only the count.
 		const uint32 CountValue = (uint32)TestSize;
 		const FRHIBufferCreateDesc CountCreateDesc =
 			FRHIBufferCreateDesc::CreateVertex(TEXT("GPUSortTestCountBuffer"), sizeof(uint32))
 			.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
 			.SetInitActionInitializer()
-			.DetermineInitialState();
+			.SetInitialState(ERHIAccess::SRVCompute);
 
 		FRHIBufferInitializer CountInitializer = RHICmdList.CreateBufferInitializer(CountCreateDesc);
 		CountInitializer.WriteData(&CountValue, sizeof(uint32));
