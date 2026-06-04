@@ -2409,7 +2409,7 @@ void FMaterialShaderMap::LoadForRemoteRecompile(FArchive& Ar, EShaderPlatform Sh
 	}
 }
 
-void FMaterialShaderMapContent::Finalize(FShaderMapResourceCode* Code)
+void FMaterialShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
 {
 	FShaderHashBuilder Hasher;
 	FShaderMapContent::Finalize(Code);
@@ -3811,7 +3811,7 @@ FMaterialShaderMap* FMaterialShaderMap::AcquireFinalizedClone()
 	checkSlow(IsInGameThread());
 
 	const FMaterialShaderMapContent* LocalContent = GetContent();
-	FShaderMapResourceCode* LocalCode = GetResourceCode();
+	const FShaderMapResourceCode* LocalCode = GetResourceCode();
 
 	checkf(LocalContent, TEXT("Can't clone shader map %s"), GetFriendlyName());
 	checkf(LocalCode, TEXT("Can't clone shader map %s"), GetFriendlyName());

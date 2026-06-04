@@ -205,10 +205,6 @@ FShaderMapResourceCode::FShaderMapResourceCode(const FShaderMapResourceCode& Oth
 	ShaderHashes = Other.ShaderHashes;
 	ShaderCodeResources = Other.ShaderCodeResources;
 
-#if WITH_EDITOR
-	SortedShaderHashes = Other.SortedShaderHashes;
-#endif
-
 #if WITH_EDITORONLY_DATA
 	ShaderEditorOnlyDataEntries = Other.ShaderEditorOnlyDataEntries;
 #endif // WITH_EDITORONLY_DATA
@@ -223,10 +219,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FShaderMapResourceCode::Finalize()
 {
-#if WITH_EDITOR
-	SortShaderData();
-#endif
-	UpdateHash();
+	uint64 Combined = 0;
+	for (const FShaderHash& Hash : ShaderHashes)
+	{
+		Combined += Hash.Hash;
+	}
+	ResourceHash.Hash = Combined;
 	ApplyResourceStats(*this);
 }
 
@@ -243,22 +241,7 @@ uint32 FShaderMapResourceCode::GetSizeBytes() const
 
 int32 FShaderMapResourceCode::FindShaderIndex(const FShaderHash& InHash) const
 {
-#if WITH_EDITOR
-	checkf(SortedShaderHashes.Num() == 0, TEXT("FindShaderIndex() must not be called while shader resource indices are being assigned (call after Finalize)."));
-#endif
-	return ShaderHashes.Find(InHash);
-}
-
-int32 FShaderMapResourceCode::AssignShaderResourceIndex(const FShaderHash& InHash)
-{
-#if WITH_EDITOR
-	const int32 Idx = SortedShaderHashes.AddUnique(InHash);
-	return Idx;
-#else
-	checkNoEntry();
-	return 0;
-#endif
-
+	return Algo::BinarySearch(ShaderHashes, InHash);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -297,6 +280,7 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 	const FShaderHash& InHash = Output.OutputHash;
 	FString DebugName = Key.ToString();
 	uint64 ShaderTypeHash = Key.ShaderType->GetHashedName().GetHash();
+	const int32 Index = Algo::LowerBound(ShaderHashes, InHash);
 	const FShaderCodeResource& CodeResource = Output.GetFinalizedCodeResource();
 
 #if WITH_EDITORONLY_DATA
@@ -304,15 +288,16 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 	ShaderStatsSorted.StableSort();
 #endif
 
-	const int32 Index = ShaderHashes.Find(InHash);
-	if (Index == INDEX_NONE)
+	if (Index >= ShaderHashes.Num() || ShaderHashes[Index] != InHash)
 	{
-		ShaderHashes.Add(InHash);
+		ShaderHashes.Insert(InHash, Index);
+
 #if WITH_EDITORONLY_DATA
 		// Output.Errors contains warnings in the case any exist (no errors since if there were the job would have failed)
-		AddEditorOnlyData(DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles(), MoveTemp(ShaderStatsSorted), DebugInfo);
+		AddEditorOnlyData(Index, DebugName, ShaderTypeHash, CodeResource.GetSymbolFiles(), MoveTemp(ShaderStatsSorted), DebugInfo);
 #endif
-		ShaderCodeResources.Add(CodeResource);
+
+		ShaderCodeResources.Insert(CodeResource, Index);
 	}
 #if WITH_EDITORONLY_DATA
 	else
@@ -327,15 +312,15 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 }
 
 #if WITH_EDITORONLY_DATA
-void FShaderMapResourceCode::AddEditorOnlyData(const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
+void FShaderMapResourceCode::AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo)
 {
-	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.AddDefaulted_GetRef();
+	FShaderEditorOnlyDataEntry& Entry = ShaderEditorOnlyDataEntries.InsertDefaulted_GetRef(Index);
 
 	// This should be a newly created shader entry.
 	check(Entry.ShaderStatistics.Num() == 0);
 	Entry.ShaderStatistics = MoveTemp(ShaderStatistics);
 
-	UpdateEditorOnlyData(ShaderEditorOnlyDataEntries.Num() - 1, DebugName, ShaderTypeHash, InSymbolFiles, DebugInfo);
+	UpdateEditorOnlyData(Index, DebugName, ShaderTypeHash, InSymbolFiles, DebugInfo);
 }
 
 void FShaderMapResourceCode::UpdateEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, TConstArrayView<FShaderSymbolFile> InSymbolFiles, const FString& DebugInfo)
@@ -390,63 +375,8 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 		}
 	}
 }
+
 #endif // WITH_EDITORONLY_DATA
-
-#if WITH_EDITOR
-void FShaderMapResourceCode::SortShaderData()
-{
-	if (SortedShaderHashes.Num() == 0)
-	{
-		return;
-	}
-
-	check(ShaderHashes.Num() == SortedShaderHashes.Num());
-
-	// Sort everything based on SortedShaderHashes
-	TArray<FShaderCodeResource> SortedCodeResources;
-	SortedCodeResources.Reserve(ShaderCodeResources.Num());
-#if WITH_EDITORONLY_DATA
-	TArray<FShaderMapResourceCode::FShaderEditorOnlyDataEntry> SortedShaderEditorOnlyDataEntries;
-	SortedShaderEditorOnlyDataEntries.Reserve(ShaderEditorOnlyDataEntries.Num());
-#endif
-
-	// Build index lookup
-	TMap<FShaderHash, int32, TInlineSetAllocator<64>> HashToIndex;
-	HashToIndex.Reserve(ShaderHashes.Num());
-	for (int32 i = 0; i < ShaderHashes.Num(); ++i)
-	{
-		HashToIndex.Add(ShaderHashes[i], i);
-	}
-
-	for (const FShaderHash& Hash : SortedShaderHashes)
-	{
-		const int32* Idx = HashToIndex.Find(Hash);
-		check(Idx);
-
-		SortedCodeResources.Add(ShaderCodeResources[*Idx]);
-#if WITH_EDITORONLY_DATA
-		SortedShaderEditorOnlyDataEntries.Add(ShaderEditorOnlyDataEntries[*Idx]);
-#endif
-	}
-
-	ShaderHashes = MoveTemp(SortedShaderHashes);
-	ShaderCodeResources = MoveTemp(SortedCodeResources);
-#if WITH_EDITORONLY_DATA
-	ShaderEditorOnlyDataEntries = MoveTemp(SortedShaderEditorOnlyDataEntries);
-#endif
-}
-#endif
-
-void FShaderMapResourceCode::UpdateHash()
-{
-	uint64 Combined = 0;
-	for (const FShaderHash& Hash : ShaderHashes)
-	{
-		Combined += Hash.Hash;
-	}
-
-	ResourceHash.Hash = Combined;
-}
 
 void FShaderMapResourceCode::ToString(FStringBuilderBase& OutString) const
 {

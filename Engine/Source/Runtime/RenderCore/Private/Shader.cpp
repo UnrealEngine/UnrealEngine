@@ -815,10 +815,10 @@ FShader::~FShader()
 {
 }
 
-void FShader::Finalize(FShaderMapResourceCode* Code)
+void FShader::Finalize(const FShaderMapResourceCode* Code)
 {
 	const FShaderHash& Hash = GetOutputHash();
-	const int32 NewResourceIndex = Code->AssignShaderResourceIndex(Hash);
+	const int32 NewResourceIndex = Code->FindShaderIndex(Hash);
 	checkf(NewResourceIndex != INDEX_NONE, TEXT("Missing shader code %s"), *Hash.ToString());
 	ResourceIndex = NewResourceIndex;
 }
@@ -1420,7 +1420,7 @@ void FShaderPipeline::Validate(const FShaderPipelineType* InPipelineType) const
 	}
 }
 
-void FShaderPipeline::Finalize(FShaderMapResourceCode* Code)
+void FShaderPipeline::Finalize(const FShaderMapResourceCode* Code)
 {
 	for (uint32 i = 0u; i < SF_NumGraphicsFrequencies; ++i)
 	{
