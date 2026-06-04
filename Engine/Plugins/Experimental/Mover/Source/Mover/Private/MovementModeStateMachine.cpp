@@ -32,10 +32,18 @@ UMovementModeStateMachine::UMovementModeStateMachine(const FObjectInitializer& O
 
 void UMovementModeStateMachine::BeginDestroy()
 {
-	QueuedModeTransition = nullptr;
-	Simulation = nullptr;
+	Uninit();
 
 	Super::BeginDestroy();
+}
+
+void UMovementModeStateMachine::Uninit()
+{
+	ClearAllMovementModes(/*bUninitializing?*/true);
+	ClearAllGlobalTransitions();
+
+	QueuedModeTransition = nullptr;
+	Simulation = nullptr;
 }
 
 void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
@@ -74,9 +82,9 @@ void UMovementModeStateMachine::UnregisterMovementMode(FName ModeName)
 	}
 }
 
-void UMovementModeStateMachine::ClearAllMovementModes()
+void UMovementModeStateMachine::ClearAllMovementModes(bool bUninitializing)
 {
-	if (Modes.Contains(CurrentModeName))
+	if (!bUninitializing && Modes.Contains(CurrentModeName))
 	{
 		if (TObjectPtr<UBaseMovementMode> CurrentMode = Modes[CurrentModeName])
 		{
@@ -103,7 +111,10 @@ void UMovementModeStateMachine::ClearAllMovementModes()
 
 	Modes.Empty();
 	
-	ConstructDefaultModes();	// Note that we're resetting to our defaults so we keep the null movement mode
+	if (!bUninitializing)
+	{
+		ConstructDefaultModes();	// Note that we're resetting to our defaults so we keep the null movement mode
+	}
 }
 
 void UMovementModeStateMachine::SetDefaultMode(FName NewDefaultModeName)

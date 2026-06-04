@@ -51,8 +51,7 @@ void UKinematicActorSimulation::Uninit()
 {
 	if (ModeFSM)
 	{
-		ModeFSM->ClearAllMovementModes();
-		ModeFSM->ClearAllGlobalTransitions();
+		ModeFSM->Uninit();
 	}
 
 	MoverComp = nullptr;
