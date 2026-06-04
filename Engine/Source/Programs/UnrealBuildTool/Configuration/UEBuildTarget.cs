@@ -3585,7 +3585,7 @@ namespace UnrealBuildTool
 				// When merging modules, this pass also writes the import lib directly (via /L), replacing the separate
 				// lib.exe import-library step (skipped in VCToolChain.LinkImportLibrary). Matches the path the rest of
 				// the build expects for the binary's import library: <IntermediateDirectory>/<Name>.lib.
-				FileReference? importLib = (Rules.bMergeModules && binaryType == UEBuildBinaryType.DynamicLinkLibrary)
+				FileReference? importLib = (Rules.bMergeModules && binaryType == UEBuildBinaryType.DynamicLinkLibrary && Platform == UnrealTargetPlatform.Win64)
 					? FileReference.Combine(IntermediateDirectory, $"{Name}.lib")
 					: null;
 
