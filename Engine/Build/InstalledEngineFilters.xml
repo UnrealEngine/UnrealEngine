@@ -344,9 +344,9 @@
 		<!-- UnrealTraceServer is the tool that records Unreal Insights trace files -->
 		Engine/Binaries/Win64/UnrealTraceServer.exe
 		
-		<!-- zenserver is the tool for Unreal Zen Storage services like Local DDC and optionally cooked output storage -->
-		Engine/Binaries/Win64/zenserver.exe
-		Engine/Binaries/Win64/zen.exe
+		<!-- zenserver is the tool for Unreal Zen Storage services like Local DDC and cooked output storage -->
+		Engine/Binaries/Win64/zenserver.*
+		Engine/Binaries/Win64/zen.*
 		Engine/Binaries/Win64/crashpad_handler.exe
 
 		<!-- Precompiled Win64 UBA -->
