@@ -78,6 +78,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	}
 	
 	FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
+	ValueBundle->ForceMutable();
 	TBoundValueMap<FTransformAnimationAttribute>* Map = ValueBundle->GetMutable().GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey);
 	checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output value bundle"));
 

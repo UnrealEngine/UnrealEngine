@@ -80,6 +80,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 
 	const USkeleton* Skeleton = AnimOpEvaluationContext.GetSkeleton();
 	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+	InputRef->ForceMutable();
 	FPoseValueBundle& ValueBundle = InputRef->GetMutable();
 
 	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();

@@ -10,6 +10,7 @@ namespace UE::UAF
 		, BoundMaps(Other.BoundMaps)
 		, UnboundMaps(Other.UnboundMaps)
 		, ValueSpace(Other.ValueSpace)
+		, ReallocFun(Other.ReallocFun)
 	{
 	}
 
