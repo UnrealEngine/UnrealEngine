@@ -545,6 +545,9 @@ static void InitNaniteBuildInputAsCurves(Nanite::IBuilderModule::FInputMeshData&
 					}
 					++GuideIndex;
 				}
+
+				// Ensure NumPointsPerCurve is a power of two, as shader code assume shift/mask operations in place of div/modulo operations
+				check(FMath::IsPowerOfTwo(OutGuideData.NumPointsPerCurve));
 			}
 
 			// Find closest guide for each curve

@@ -954,6 +954,18 @@ float3 DecodePosition(uint VertIndex, FCluster Cluster)
 #endif
 }
 
+uint GetCurvePointIndex(uint VertIndex, FCluster Cluster)
+{
+	// Cluster.NumPointsPerCurve is pow2
+	return VertIndex & uint(Cluster.NumPointsPerCurve-1u);
+}
+
+uint GetCurveIndex(uint VertIndex, FCluster Cluster)
+{
+	// Cluster.NumPointsPerCurve is pow2
+	return VertIndex >> firstbithigh(Cluster.NumPointsPerCurve);
+}
+
 FNaniteView UnpackNaniteView(FPackedNaniteView PackedView)
 {
 	const float3 ViewOriginHigh =

@@ -190,6 +190,10 @@ static void PackCluster(FPackedCluster& OutCluster, const FCluster& InCluster, c
 	if (InCluster.IsCurve())
 	{
 		const uint32 NumPointsPerCurve = InCluster.NumCurves ? InCluster.Verts.Num() / InCluster.NumCurves : 0u;
+
+		// Ensure NumPointsPerCurve is a power of two, as shader code assume shift/mask operations in place of div/modulo operations
+		check(FMath::IsPowerOfTwo(NumPointsPerCurve));
+
 		OutCluster.SetNumCurves(InCluster.NumCurves);
 		OutCluster.SetNumPointsPerCurve(NumPointsPerCurve);
 		OutCluster.SetHasCurveRadius(bHasCurveRadius);

@@ -2224,7 +2224,6 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 	const uint4 ViewRect = uint4(0, 0, NaniteView.ViewSizeAndInvSize.xy);
 	#endif
 
-	const uint NumPointPerCurve = Cluster.NumVerts / Cluster.NumCurves;
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 	const FInstanceViewData InstanceViewData = GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 
@@ -2288,12 +2287,12 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 	const uint AdaptiveCurveCount = uint(TransitionFactor * (Cluster.NumCurves - Cluster.CurveFadingIndex));
 	const uint VisibleCurveCount  = Cluster.CurveFadingIndex + AdaptiveCurveCount;
 
-	const uint NumPoints = Cluster.NumCurves * NumPointPerCurve;
+	const uint NumPoints = Cluster.NumCurves * Cluster.NumPointsPerCurve;
 	const uint LoopCount = DivideAndRoundUp(NumPoints, ThreadGroupSize);
 	for (uint LoopIt = 0; LoopIt < LoopCount; ++LoopIt)
 	{
 		const uint PointIt = GroupThreadIndex + LoopIt * ThreadGroupSize;// AoS
-		const uint CurveIt = PointIt / NumPointPerCurve;
+		const uint CurveIt = GetCurveIndex(PointIt, Cluster);
 
 		// Cull the curve if it is faded
 		const bool bCull = CurveIt >= VisibleCurveCount;
@@ -2349,7 +2348,6 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 
 		// Rasterize segments
 		{
-
 			// When using triangle based geometry, use adjacent lane data for fetching clip position.
 			FTransformedCurvePoint TransformedCurvePoint1 = WaveReadAdjacentLane(TransformedCurvePoint0);
 
@@ -2357,8 +2355,8 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 			// * 1 thread == 1 segments
 			// * Wave work is unbalanced and write are scattered
 			// * Large segment won't be displayed correctly due to max number DDA steps
-			const uint LocalPointIt = (PointIt % NumPointPerCurve);
-			if (CurveIt < Cluster.NumCurves && LocalPointIt < NumPointPerCurve-1)
+			const uint LocalPointIt = GetCurvePointIndex(PointIt, Cluster);
+			if (CurveIt < Cluster.NumCurves && LocalPointIt < Cluster.NumPointsPerCurve-1)
 			{
 				{
 					// Rasterize subdivided segments
@@ -2367,7 +2365,7 @@ void RasterizeClusterCurves(uint GroupID, uint GroupThreadIndex, uint ThreadGrou
 						#if VIRTUAL_TEXTURE_TARGET
 						vTranslation = Raster.vTranslation.xy;
 						#endif
-						const uint SourceVertIndex = min(CurveIt*NumPointPerCurve + LocalPointIt, NANITE_MAX_CLUSTER_TRIANGLES /*127u*/);
+						const uint SourceVertIndex = min(CurveIt*Cluster.NumPointsPerCurve + LocalPointIt, NANITE_MAX_CLUSTER_TRIANGLES /*127u*/);
 						const uint SourcePixelValue = PackVisPixelX(ClusterRef.VisibleIndex, SourceVertIndex);
 						#if NANITE_MATERIAL_INCLUDES
 							#if !USE_SEGMENT_TRIANGLE
