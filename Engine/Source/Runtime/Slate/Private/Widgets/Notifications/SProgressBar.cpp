@@ -42,7 +42,7 @@ void SProgressBar::Construct( const FArguments& InArgs )
 	bNeedsMarqueeTimerUpdate = true;
 	MarqueeOffset = 0.0f;
 
-	Style = InArgs._Style;
+	Style = *InArgs._Style;
 
 	SetPercent(InArgs._Percent);
 	BarFillType = InArgs._BarFillType;
@@ -67,15 +67,16 @@ void SProgressBar::SetPercent(TAttribute< TOptional<float> > InPercent)
 
 void SProgressBar::SetStyle(const FProgressBarStyle* InStyle)
 {
-	Style = InStyle;
-
-	if (Style == nullptr)
+	if (InStyle)
 	{
-		FArguments Defaults;
-		Style = Defaults._Style;
+		Style = *InStyle;
 	}
-
-	check(Style);
+	else
+	{
+		// Fall back to the default style supplied by FArguments (AppStyle "ProgressBar").
+		FArguments Defaults;
+		Style = *Defaults._Style;
+	}
 
 	UpdateMarqueeActiveTimer();
 	Invalidate(EInvalidateWidget::Layout);
@@ -138,17 +139,17 @@ void SProgressBar::SetMarqueeImage(const FSlateBrush* InMarqueeImage)
 
 const FSlateBrush* SProgressBar::GetBackgroundImage() const
 {
-	return BackgroundImage ? BackgroundImage : &Style->BackgroundImage;
+	return BackgroundImage ? BackgroundImage : &Style.BackgroundImage;
 }
 
 const FSlateBrush* SProgressBar::GetFillImage() const
 {
-	return FillImage ? FillImage : &Style->FillImage;
+	return FillImage ? FillImage : &Style.FillImage;
 }
 
 const FSlateBrush* SProgressBar::GetMarqueeImage() const
 {
-	return MarqueeImage ? MarqueeImage : &Style->MarqueeImage;
+	return MarqueeImage ? MarqueeImage : &Style.MarqueeImage;
 }
 
 // Returns false if the clipping zone area is zero in which case we should skip drawing
@@ -224,7 +225,7 @@ int32 SProgressBar::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGe
 		float MarqueeAnimOffsetY = 0.0f;
 		float MarqueeImageSizeY = 0.0f;
 
-		if (Style->EnableFillAnimation)
+		if (Style.EnableFillAnimation)
 		{
 			MarqueeAnimOffsetX = CurrentFillImage->ImageSize.X * MarqueeOffset;
 			MarqueeImageSizeX = CurrentFillImage->ImageSize.X;
@@ -522,7 +523,7 @@ FVector2D SProgressBar::ComputeDesiredSize( float ) const
 
 void SProgressBar::UpdateMarqueeActiveTimer()
 {
-	if (!Percent.Get().IsSet() || Style->EnableFillAnimation)
+	if (!Percent.Get().IsSet() || Style.EnableFillAnimation)
 	{
 		// If percent is not set or fill animation is enabled then set the timer
 		if (!ActiveTimerHandle.IsValid())
