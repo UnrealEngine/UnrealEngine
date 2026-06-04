@@ -1436,6 +1436,14 @@ public:
 	UPROPERTY(Category = "Character Movement (General Settings)", EditAnywhere, BlueprintReadWrite)
 	bool bBasedMovementIgnorePhysicsBase = false;
 
+	/**
+	 * If true, UpdateBasedMovement ignores collision with the MovementBase and every actor attached to its attachment root,
+	 * regardless of whether the base is simulating physics. Use this for kinematic platforms (e.g. moved by SetActorLocation)
+	 * that carry attached child actors. Without it, movement on platforms composed of multiple actors may have errors.
+	 */
+	UPROPERTY(Category = "Character Movement (General Settings)", EditAnywhere, BlueprintReadWrite)
+	bool bBasedMovementIgnoreAttachedActors = false;
+
 	/** Property to set if characters should stay based on objects attachment root instead of the traced object */
 	UPROPERTY(Category = "Character Movement (General Settings)", EditAnywhere, BlueprintReadWrite)
 	bool bBaseOnAttachmentRoot = false;

@@ -2651,9 +2651,11 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 		}
 		else
 		{
-			// Set MovementBase's root actor as ignored when moving the character primitive component, 
-			// only perform if bDeferUpdateBasedMovement is true since this means the MovementBase is simulating physics
-			const bool bIgnoreBaseActor = bDeferUpdateBasedMovement && bBasedMovementIgnorePhysicsBase;
+			// Set MovementBase's root actor (and everything attached to it) as ignored when moving the character primitive component.
+			// bBasedMovementIgnorePhysicsBase only takes effect when the base is simulating physics (bDeferUpdateBasedMovement);
+			// bIgnoreBaseAttachedActors generalizes the same behavior to kinematic bases (e.g. SetActorLocation-driven platforms)
+			// so that child actors attached to the base do not collide with the character during based movement.
+			const bool bIgnoreBaseActor = (bDeferUpdateBasedMovement && bBasedMovementIgnorePhysicsBase) || bBasedMovementIgnoreAttachedActors;
 			AActor* MovementBaseRootActor = nullptr;
 			if (bIgnoreBaseActor)
 			{
@@ -2669,7 +2671,7 @@ void UCharacterMovementComponent::UpdateBasedMovement(float DeltaSeconds)
 					}
 				}
 				UpdatedPrimitive->IgnoreActorWhenMoving(MovementBaseRootActor, true);
-				MoveComponentFlags |= MOVECOMP_CheckBlockingRootActorInIgnoreList; // Hit actors during MoveUpdatedComponent will have their root actor compared with the ignored actors array 
+				MoveComponentFlags |= MOVECOMP_CheckBlockingRootActorInIgnoreList; // Hit actors during MoveUpdatedComponent will have their root actor compared with the ignored actors array
 			}
 
 			// hack - transforms between local and world space introducing slight error FIXMESTEVE - discuss with engine team: just skip the transforms if no rotation?
