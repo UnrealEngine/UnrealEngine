@@ -41,6 +41,22 @@ public abstract class CustomStagingHandler
 	/// </summary>
 	public virtual void GetFilesToArchive(ProjectParams Params, DeploymentContext SC ) { }
 
+	/// <summary>
+	/// Hook to augment the platform metadata dictionary staged during BuildCookRun.
+	/// </summary>
+	public virtual void OnEmitPlatformMetadata(IDictionary<string, object> Metadata, ProjectParams Params, DeploymentContext SC) { }
+
+	/// <summary>
+	/// If any active handler returns true, BuildCookRun skips the default per-DLC staging step
+	/// (Platform.GetFilesToStageForDLC).
+	/// </summary>
+	public virtual bool ShouldSkipDefaultDLCStaging(ProjectParams Params, DeploymentContext SC) => false;
+
+	/// <summary>
+	/// If any active handler returns true, BuildCookRun skips the default packaging step
+	/// (Platform.Package).
+	/// </summary>
+	public virtual bool ShouldSkipDefaultPackaging(ProjectParams Params, DeploymentContext SC) => false;
 
 	/// <summary>
 	/// Hook for deploying a package we have created
@@ -82,18 +98,22 @@ public abstract class CustomStagingHandler
 			}
 		}
 
-		// collect all handlers that are valid for the current project
+		// collect all handlers that are valid for the current project. Instances are cached per type
+		// so reflection cost is paid once across multiple call sites in a single BuildCookRun.
 		List<CustomStagingHandler> AvailableHandlers = [];
 		foreach (Type HandlerType in HandlerRegistry)
 		{
-			CustomStagingHandler Handler;
-			try
+			if (!HandlerInstanceCache.TryGetValue(HandlerType, out CustomStagingHandler Handler))
 			{
-				Handler = (CustomStagingHandler)Activator.CreateInstance(HandlerType);
-			}
-			catch (Exception)
-			{
-				continue;
+				try
+				{
+					Handler = (CustomStagingHandler)Activator.CreateInstance(HandlerType);
+				}
+				catch (Exception)
+				{
+					Handler = null;
+				}
+				HandlerInstanceCache[HandlerType] = Handler;
 			}
 
 			if (Handler != null && Handler.TryInitialize(Params, SC))
@@ -106,6 +126,7 @@ public abstract class CustomStagingHandler
 	}
 
 	private static List<Type> HandlerRegistry = null;
+	private static readonly Dictionary<Type, CustomStagingHandler> HandlerInstanceCache = new();
 
 	#endregion
 }
