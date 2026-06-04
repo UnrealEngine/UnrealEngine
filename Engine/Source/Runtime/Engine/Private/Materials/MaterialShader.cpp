@@ -31,6 +31,7 @@
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Materials/Material.h"
 #include "HLSLMaterialTranslator.h"
+#include "MaterialTranslator.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "PSOPrecacheValidation.h"
@@ -314,6 +315,11 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 		}
 		FShaderCompileUtilities::AppendGBufferDDCKey(Platform, KeyGen);
 		FHLSLMaterialTranslator::AppendVersion(KeyGen, Platform);
+
+		if (ShaderMapId.bUsingNewHLSLGenerator)
+		{
+			AppendMaterialIRTranslationVersion(KeyGen);
+		}
 	}
 }
 

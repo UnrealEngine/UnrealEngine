@@ -19,6 +19,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/ShaderKeyGenerator.h"
 
 #endif
 
@@ -420,6 +421,13 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 #endif
 
 	return true;
+}
+
+void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
+{
+	KeyGen.AppendDebugText(TEXT("_MIRVer_"));
+	KeyGen.Append(GMaterialIRTranslationDDCVersion);
+	KeyGen.AppendSeparator();
 }
 
 #endif // WITH_EDITOR

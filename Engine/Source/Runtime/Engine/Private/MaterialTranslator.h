@@ -14,6 +14,7 @@ class UMaterialExpression;
 class FMaterialCompilationOutput;
 struct FMaterialInsights;
 class FMaterialShaderMapId;
+class FShaderKeyGenerator;
 struct FSharedShaderCompilerEnvironment;
 struct FStaticParameterSet;
 namespace MIR { class FModule; }
@@ -55,5 +56,9 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 // Params.ShaderMapId->bUsingNewHLSLGenerator. Returns true on success.
 // Populates OutCompilationOutput and OutMaterialEnvironment (including the generated Material.ush).
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
+
+// Appends the material IR translation version to the shader key generation so that changing the MIR version triggerrs
+// shader recompilation.
+void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen);
 
 #endif // WITH_EDITOR
