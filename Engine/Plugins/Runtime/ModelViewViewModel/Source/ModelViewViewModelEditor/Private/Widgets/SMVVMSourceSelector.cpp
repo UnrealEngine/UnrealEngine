@@ -248,6 +248,12 @@ void SBindingContextSelector::Refresh()
 				ViewModelSources.Add(FBindingSource::CreateForViewModel(WidgetBlueprint.Get(), ViewModel));
 			}
 		}
+
+		TArray<FMVVMBlueprintViewModelContext> InheritedViewModels = EditorSubsystem->GetInheritedViewModels(WidgetBlueprint.Get());
+		for (const FMVVMBlueprintViewModelContext& ViewModel : InheritedViewModels)
+		{
+			ViewModelSources.Add(FBindingSource::CreateForViewModel(WidgetBlueprint.Get(), ViewModel));
+		}
 	}
 
 	if (WidgetHierarchy.IsValid())

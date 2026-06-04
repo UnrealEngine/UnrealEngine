@@ -35,11 +35,14 @@ FMVVMBindingName FBindingSource::ToBindingName(const UWidgetBlueprint* WidgetBlu
 		return FMVVMBindingName(WidgetBlueprint->GetFName());
 
 	case EMVVMBlueprintFieldPathSource::ViewModel:
-		if (UMVVMBlueprintView* View = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetView(WidgetBlueprint))
 		{
-			if (const FMVVMBlueprintViewModelContext* ViewModel = View->FindViewModel(ViewModelId))
+			UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+			if (UMVVMBlueprintView* View = Subsystem->GetViewInHierarchy(WidgetBlueprint, ViewModelId))
 			{
-				return FMVVMBindingName(ViewModel->GetViewModelName());
+				if (const FMVVMBlueprintViewModelContext* ViewModel = View->FindViewModel(ViewModelId))
+				{
+					return FMVVMBindingName(ViewModel->GetViewModelName());
+				}
 			}
 		}
 		return FMVVMBindingName();
@@ -138,7 +141,7 @@ FBindingSource FBindingSource::CreateForViewModel(const UWidgetBlueprint* Widget
 	Source.ViewModelId = ViewModelId;
 
 	UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
-	if (UMVVMBlueprintView* View = Subsystem->GetView(WidgetBlueprint))
+	if (UMVVMBlueprintView* View = Subsystem->GetViewInHierarchy(WidgetBlueprint, Source.ViewModelId))
 	{
 		if (const FMVVMBlueprintViewModelContext* ViewModel = View->FindViewModel(Source.ViewModelId))
 		{
@@ -163,6 +166,22 @@ FBindingSource FBindingSource::CreateForViewModel(const UWidgetBlueprint* Widget
 			Source.ViewModelId = ViewModel->GetViewModelId();
 			Source.DisplayName = ViewModel->GetDisplayName();
 			Source.Class = ViewModel->GetViewModelClass();
+		}
+	}
+
+	if (Source.Source != EMVVMBlueprintFieldPathSource::ViewModel)
+	{
+		TArray<FMVVMBlueprintViewModelContext> InheritedViewModels = Subsystem->GetInheritedViewModels(WidgetBlueprint);
+		for (const FMVVMBlueprintViewModelContext& ViewModel : InheritedViewModels)
+		{
+			if (ViewModel.GetViewModelName() == ViewModelName)
+			{
+				Source.Source = EMVVMBlueprintFieldPathSource::ViewModel;
+				Source.ViewModelId = ViewModel.GetViewModelId();
+				Source.DisplayName = ViewModel.GetDisplayName();
+				Source.Class = ViewModel.GetViewModelClass();
+				break;
+			}
 		}
 	}
 

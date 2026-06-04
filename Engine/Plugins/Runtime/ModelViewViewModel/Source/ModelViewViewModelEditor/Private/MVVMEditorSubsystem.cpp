@@ -1781,9 +1781,33 @@ TArray<UE::MVVM::FBindingSource> UMVVMEditorSubsystem::GetAllViewModels(const UW
 		{
 			Sources.Add(UE::MVVM::FBindingSource::CreateForViewModel(WidgetBlueprint, ViewModelContext));
 		}
+
+		TArray<FMVVMBlueprintViewModelContext> InheritedViewModels = View->GetInheritedViewModels();
+		for (const FMVVMBlueprintViewModelContext& ViewModelContext : InheritedViewModels)
+		{
+			Sources.Add(UE::MVVM::FBindingSource::CreateForViewModel(WidgetBlueprint, ViewModelContext));
+		}
 	}
 
 	return Sources;
+}
+
+UMVVMBlueprintView* UMVVMEditorSubsystem::GetViewInHierarchy(const UWidgetBlueprint* WidgetBlueprint, FGuid ViewModelId) const
+{
+	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
+	{
+		return View->GetOwnerViewInHierarchy(ViewModelId);
+	}
+	return nullptr;
+}
+
+TArray<FMVVMBlueprintViewModelContext> UMVVMEditorSubsystem::GetInheritedViewModels(const UWidgetBlueprint* WidgetBlueprint) const
+{
+	if (UMVVMBlueprintView* View = GetView(WidgetBlueprint))
+	{
+		return View->GetInheritedViewModels();
+	}
+	return TArray<FMVVMBlueprintViewModelContext>();
 }
 
 TArray<FMVVMAvailableBinding> UMVVMEditorSubsystem::GetChildViewModels(TSubclassOf<UObject> Class, TSubclassOf<UObject> Accessor)

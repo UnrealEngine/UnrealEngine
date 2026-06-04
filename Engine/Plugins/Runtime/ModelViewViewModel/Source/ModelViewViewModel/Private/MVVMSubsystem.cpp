@@ -3,9 +3,11 @@
 #include "MVVMSubsystem.h"
 
 #include "Bindings/MVVMBindingHelper.h"
+#include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Templates/ValueOrError.h"
 #include "View/MVVMView.h"
+#include "View/MVVMViewClass.h"
 #include "Types/MVVMAvailableBinding.h"
 #include "Kismet/KismetMathLibrary.h"
 
@@ -91,6 +93,35 @@ UMVVMView* UMVVMSubsystem::K2_GetViewFromUserWidget(const UUserWidget* UserWidge
 UMVVMView* UMVVMSubsystem::GetViewFromUserWidget(const UUserWidget* UserWidget)
 {
 	return UserWidget ? UserWidget->GetExtension<UMVVMView>() : nullptr;
+}
+
+
+bool UMVVMSubsystem::SetViewModelByNameOnAllViews(UUserWidget* UserWidget, FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel)
+{
+	if (!UserWidget || ViewModelName.IsNone())
+	{
+		return false;
+	}
+
+	TArray<UUserWidgetExtension*> AllViews = UserWidget->GetExtensions(UMVVMView::StaticClass());
+	bool bAnySet = false;
+	for (UUserWidgetExtension* Extension : AllViews)
+	{
+		UMVVMView* View = CastChecked<UMVVMView>(Extension);
+		if (View->GetViewClass())
+		{
+			const int32 SourceIndex = View->GetViewClass()->GetSources().IndexOfByPredicate(
+				[ViewModelName](const FMVVMViewClass_Source& Other)
+				{
+					return Other.GetName() == ViewModelName;
+				});
+			if (SourceIndex != INDEX_NONE)
+			{
+				bAnySet |= View->SetViewModel(ViewModelName, ViewModel);
+			}
+		}
+	}
+	return bAnySet;
 }
 
 

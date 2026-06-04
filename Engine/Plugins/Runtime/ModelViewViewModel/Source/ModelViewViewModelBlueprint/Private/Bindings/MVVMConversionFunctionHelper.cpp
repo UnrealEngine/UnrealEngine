@@ -276,7 +276,7 @@ namespace NamedNodes
 				if (bSkipResolve)
 				{
 					// if the generated class hasn't yet been generated we can blindly forge ahead and try to figure out if it's a widget or a viewmodel
-					if (const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView->FindViewModel(Member.GetMemberName()))
+					if (const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView->FindViewModelInHierarchy(Member.GetMemberName()))
 					{
 						ResultPath.SetViewModelId(ViewModel->GetViewModelId());
 					}
@@ -297,7 +297,7 @@ namespace NamedNodes
 						}
 						else if (Property->PropertyClass->ImplementsInterface(UNotifyFieldValueChanged::StaticClass()))
 						{
-							if (const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView->FindViewModel(Property->GetFName()))
+							if (const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView->FindViewModelInHierarchy(Property->GetFName()))
 							{
 								ResultPath.SetViewModelId(ViewModel->GetViewModelId());
 							}
@@ -453,9 +453,9 @@ namespace NamedNodes
 				case EMVVMBlueprintFieldPathSource::ViewModel:
 				{
 					UMVVMBlueprintView* View = Private::GetView(Blueprint);
-					const FMVVMBlueprintViewModelContext* Context = View ? View->FindViewModel(PropertyPath.GetViewModelId()) : nullptr;
+					const FMVVMBlueprintViewModelContext* Context = View ? View->FindViewModelInHierarchy(PropertyPath.GetViewModelId()) : nullptr;
 					RootProperty = Context ? Blueprint->SkeletonGeneratedClass->FindPropertyByName(Context->GetViewModelName()) : nullptr;
-					ensureAlwaysMsgf(RootProperty, TEXT("Could not find root property %s in blueprint %s"), *Context->GetViewModelName().ToString(), *GetNameSafe(Blueprint));
+					ensureAlwaysMsgf(RootProperty, TEXT("Could not find root property %s in blueprint %s"), Context ? *Context->GetViewModelName().ToString() : TEXT("<unknown>"), *GetNameSafe(Blueprint));
 					break;
 				}
 				case EMVVMBlueprintFieldPathSource::Widget:

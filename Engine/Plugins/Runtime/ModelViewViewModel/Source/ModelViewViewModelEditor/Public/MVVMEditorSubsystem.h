@@ -4,6 +4,7 @@
 
 #include "EditorSubsystem.h"
 #include "MVVMBlueprintPin.h"
+#include "MVVMBlueprintViewModelContext.h"
 #include "Types/MVVMConversionFunctionValue.h"
 #include "UObject/Package.h"
 
@@ -164,6 +165,9 @@ public:
 
 	UE_API TArray<UE::MVVM::FBindingSource> GetBindableWidgets(const UWidgetBlueprint* WidgetBlueprint) const;
 	UE_API TArray<UE::MVVM::FBindingSource> GetAllViewModels(const UWidgetBlueprint* WidgetBlueprint) const;
+
+	UE_API UMVVMBlueprintView* GetViewInHierarchy(const UWidgetBlueprint* WidgetBlueprint, FGuid ViewModelId) const;
+	UE_API TArray<FMVVMBlueprintViewModelContext> GetInheritedViewModels(const UWidgetBlueprint* WidgetBlueprint) const;
 
 	UE_API FGuid GetFirstBindingThatUsesViewModel(const UWidgetBlueprint* WidgetBlueprint, FGuid ViewModelId) const;
 	static UE_API FString GetDefaultViewModelName(const UClass* ViewModelClass);

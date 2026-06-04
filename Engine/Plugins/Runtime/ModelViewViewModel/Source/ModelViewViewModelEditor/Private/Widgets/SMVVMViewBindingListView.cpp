@@ -514,15 +514,26 @@ void SBindingsList::Refresh()
 					GroupName = ViewModelContext->GetViewModelName();
 					GroupViewModelId = ViewModelContext->GetViewModelId();
 				}
+				else if (UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+				{
+					if (UMVVMBlueprintView* ParentView = EditorSubsystem->GetViewInHierarchy(WidgetBlueprint, Binding.DestinationPath.GetViewModelId()))
+					{
+						if (const FMVVMBlueprintViewModelContext* ParentViewModelContext = ParentView->FindViewModel(Binding.DestinationPath.GetViewModelId()))
+						{
+							GroupName = ParentViewModelContext->GetViewModelName();
+							GroupViewModelId = ParentViewModelContext->GetViewModelId();
+						}
+					}
+				}
 				break;
 			}
 
-			// Find the group entry
-			FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
-			TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
+		// Find the group entry
+		FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
+		TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
 
-			// Create/Find the child entry
-			TSharedPtr<FBindingEntry> BindingEntry;
+		// Create/Find the child entry
+		TSharedPtr<FBindingEntry> BindingEntry;
 			FGuid BindingId = Binding.BindingId;
 			{
 				if (PreviousGroupEntry)
@@ -618,15 +629,26 @@ void SBindingsList::Refresh()
 					GroupName = ViewModelContext->GetViewModelName();
 					GroupViewModelId = ViewModelContext->GetViewModelId();
 				}
+				else if (UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+				{
+					if (UMVVMBlueprintView* ParentView = EditorSubsystem->GetViewInHierarchy(WidgetBlueprint, Event->GetEventPath().GetViewModelId()))
+					{
+						if (const FMVVMBlueprintViewModelContext* ParentViewModelContext = ParentView->FindViewModel(Event->GetEventPath().GetViewModelId()))
+						{
+							GroupName = ParentViewModelContext->GetViewModelName();
+							GroupViewModelId = ParentViewModelContext->GetViewModelId();
+						}
+					}
+				}
 				break;
 			}
 
-			// Find the group entry
-			FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
-			TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
+		// Find the group entry
+		FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
+		TSharedPtr<FBindingEntry> GroupEntry = FindGroupEntry(PreviousGroupEntry, GroupName, GroupViewModelId);
 
-			// Create/Find the child entry
-			TSharedPtr<FBindingEntry> EventEntry;
+		// Create/Find the child entry
+		TSharedPtr<FBindingEntry> EventEntry;
 			{
 				if (PreviousGroupEntry)
 				{

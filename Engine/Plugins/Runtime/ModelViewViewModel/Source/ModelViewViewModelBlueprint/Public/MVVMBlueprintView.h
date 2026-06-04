@@ -96,6 +96,11 @@ public:
 	UE_API const FMVVMBlueprintViewModelContext* FindViewModel(FGuid ViewModelId) const;
 	UE_API const FMVVMBlueprintViewModelContext* FindViewModel(FName ViewModelName) const;
 
+	UE_API const FMVVMBlueprintViewModelContext* FindViewModelInHierarchy(FGuid ViewModelId) const;
+	UE_API const FMVVMBlueprintViewModelContext* FindViewModelInHierarchy(FName ViewModelName) const;
+	UE_API TArray<FMVVMBlueprintViewModelContext> GetInheritedViewModels() const;
+	UE_API UMVVMBlueprintView* GetOwnerViewInHierarchy(FGuid ViewModelId);
+
 	UE_API void AddViewModel(const FMVVMBlueprintViewModelContext& NewContext);
 	UE_API bool RemoveViewModel(FGuid ViewModelId);
 	UE_API int32 RemoveViewModels(const TArrayView<FGuid> ViewModelIds);

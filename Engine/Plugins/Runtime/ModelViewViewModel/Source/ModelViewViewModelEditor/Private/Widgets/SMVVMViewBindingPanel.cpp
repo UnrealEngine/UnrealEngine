@@ -1207,6 +1207,20 @@ EVisibility SBindingsPanel::GetViewModelMessageVisibility() const
 			return EVisibility::Collapsed;
 		}
 	}
+
+	if (TSharedPtr<FWidgetBlueprintEditor> BlueprintEditor = WeakBlueprintEditor.Pin())
+	{
+		UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();
+		if (WidgetBlueprint)
+		{
+			UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+			if (EditorSubsystem && EditorSubsystem->GetInheritedViewModels(WidgetBlueprint).Num() > 0)
+			{
+				return EVisibility::Collapsed;
+			}
+		}
+	}
+
 	return EVisibility::Visible;
 }
 
@@ -1215,10 +1229,25 @@ EVisibility SBindingsPanel::GetBindingMessageVisibility() const
 	if (UMVVMWidgetBlueprintExtension_View* MVVMExtensionPtr = MVVMExtension.Get())
 	{
 		if (MVVMExtensionPtr->GetBlueprintView() != nullptr &&
-			MVVMExtensionPtr->GetBlueprintView()->GetViewModels().Num() > 0 &&
 			!MVVMExtensionPtr->GetBlueprintView()->HasAnyTypeOfBinding())
 		{
-			return EVisibility::Visible;
+			if (MVVMExtensionPtr->GetBlueprintView()->GetViewModels().Num() > 0)
+			{
+				return EVisibility::Visible;
+			}
+
+			if (TSharedPtr<FWidgetBlueprintEditor> BlueprintEditor = WeakBlueprintEditor.Pin())
+			{
+				UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();
+				if (WidgetBlueprint)
+				{
+					UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+					if (EditorSubsystem && EditorSubsystem->GetInheritedViewModels(WidgetBlueprint).Num() > 0)
+					{
+						return EVisibility::Visible;
+					}
+				}
+			}
 		}
 	}
 	return EVisibility::Collapsed;

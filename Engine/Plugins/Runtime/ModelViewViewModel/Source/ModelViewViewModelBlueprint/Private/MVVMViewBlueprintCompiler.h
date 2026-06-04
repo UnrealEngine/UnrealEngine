@@ -148,6 +148,7 @@ private:
 		FName Name;
 		EType Type;
 		bool bIsOptional = false;
+		bool bIsInherited = false;
 	};
 	TArray<TSharedRef<FCompilerBindingSource>> NeededBindingSources;
 
@@ -195,6 +196,7 @@ private:
 
 		TSharedPtr<FCompilerSourceViewModelDynamicCreatorContext> DynamicContext;
 		FCompiledBindingLibraryCompiler::FFieldPathHandle ReadPropertyPathHandle;
+		bool bIsInherited = false;
 	};
 	TArray<FCompilerViewModelCreatorContext> ViewModelCreatorContexts;
 

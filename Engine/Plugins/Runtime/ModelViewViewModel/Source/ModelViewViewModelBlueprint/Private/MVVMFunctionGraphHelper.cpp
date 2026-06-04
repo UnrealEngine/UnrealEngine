@@ -6,11 +6,13 @@
 #include "K2Node_CallFunction.h"
 #include "K2Node_DynamicCast.h"
 #include "K2Node_FunctionEntry.h"
+#include "K2Node_Self.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "KismetCompiler.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
+#include "MVVMSubsystem.h"
 #include "View/MVVMView.h"
 #include "MVVMViewModelBase.h"
 
@@ -158,12 +160,14 @@ bool GenerateViewModelSetter(FKismetCompilerContext& InContext, UEdGraph* InFunc
 	}
 
 	bool bResult = true;
-	UK2Node_CallFunction* CallSetViewModelNode = InContext.SpawnIntermediateNode<UK2Node_CallFunction>(FunctionEntry, InFunctionGraph);
-	{
-		CallSetViewModelNode->FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UMVVMView, SetViewModel), UMVVMView::StaticClass());
-		CallSetViewModelNode->AllocateDefaultPins();
 
-		UEdGraphPin* NamePin = CallSetViewModelNode->FindPin(TEXT("ViewModelName"), EGPD_Input);
+	UK2Node_CallFunction* CallSetOnAllViewsNode = InContext.SpawnIntermediateNode<UK2Node_CallFunction>(FunctionEntry, InFunctionGraph);
+	{
+		CallSetOnAllViewsNode->FunctionReference.SetExternalMember(
+			GET_FUNCTION_NAME_CHECKED(UMVVMSubsystem, SetViewModelByNameOnAllViews), UMVVMSubsystem::StaticClass());
+		CallSetOnAllViewsNode->AllocateDefaultPins();
+
+		UEdGraphPin* NamePin = CallSetOnAllViewsNode->FindPin(TEXT("ViewModelName"), EGPD_Input);
 		bResult = bResult && NamePin != nullptr;
 		if (ensure(NamePin))
 		{
@@ -171,44 +175,38 @@ bool GenerateViewModelSetter(FKismetCompilerContext& InContext, UEdGraph* InFunc
 			Schema->TrySetDefaultValue(*NamePin, InViewModelName.ToString(), bMarkAsModified);
 		}
 	}
-	UK2Node_CallFunction* CallGetExtensionlNode = InContext.SpawnIntermediateNode<UK2Node_CallFunction>(FunctionEntry, InFunctionGraph);
-	{
-		CallGetExtensionlNode->FunctionReference.SetSelfMember(TEXT("GetExtension"));
-		CallGetExtensionlNode->AllocateDefaultPins();
 
-		UEdGraphPin* ExtensionTypePin = CallGetExtensionlNode->FindPin(TEXT("ExtensionType"), EGPD_Input);
-		bResult = bResult && ExtensionTypePin != nullptr;
-		if (ensure(ExtensionTypePin))
-		{
-			bool bMarkAsModified = false;
-			Schema->TrySetDefaultObject(*ExtensionTypePin, UMVVMView::StaticClass(), bMarkAsModified);
-		}
+	UK2Node_Self* SelfNode = InContext.SpawnIntermediateNode<UK2Node_Self>(FunctionEntry, InFunctionGraph);
+	{
+		SelfNode->AllocateDefaultPins();
 	}
-	// Entry -> SetViewModel
+
+	// Entry -> SetViewModelByNameOnAllViews (exec + ViewModel)
 	{
 		UEdGraphPin* ThenPin = FunctionEntry->FindPin(UEdGraphSchema_K2::PN_Then, EGPD_Output);
 		UEdGraphPin* EntryViewModelPin = FunctionEntry->FindPin(TEXT("ViewModel"), EGPD_Output);
-		UEdGraphPin* ExecPin = CallSetViewModelNode->FindPin(UEdGraphSchema_K2::PN_Execute, EGPD_Input);
-		UEdGraphPin* SetViewModelPin = CallSetViewModelNode->FindPin(TEXT("ViewModel"), EGPD_Input);
+		UEdGraphPin* ExecPin = CallSetOnAllViewsNode->FindPin(UEdGraphSchema_K2::PN_Execute, EGPD_Input);
+		UEdGraphPin* ViewModelPin = CallSetOnAllViewsNode->FindPin(TEXT("ViewModel"), EGPD_Input);
 		if (ensure(ThenPin && ExecPin))
 		{
 			ensure(Schema->TryCreateConnection(ThenPin, ExecPin));
 		}
-		if (ensure(EntryViewModelPin && SetViewModelPin))
+		if (ensure(EntryViewModelPin && ViewModelPin))
 		{
-			ensure(Schema->TryCreateConnection(EntryViewModelPin, SetViewModelPin));
+			ensure(Schema->TryCreateConnection(EntryViewModelPin, ViewModelPin));
 		}
-		bResult = bResult && ThenPin && ExecPin && EntryViewModelPin && SetViewModelPin;
+		bResult = bResult && ThenPin && ExecPin && EntryViewModelPin && ViewModelPin;
 	}
-	// GetExtension -> SetViewModel
+
+	// Self -> SetViewModelByNameOnAllViews (UserWidget)
 	{
-		UEdGraphPin* ResultPin = CallGetExtensionlNode->FindPin(UEdGraphSchema_K2::PN_ReturnValue, EGPD_Output);
-		UEdGraphPin* ObjectPin = CallSetViewModelNode->FindPin(UEdGraphSchema_K2::PN_Self, EGPD_Input);
-		if (ensure(ResultPin && ObjectPin))
+		UEdGraphPin* SelfPin = SelfNode->FindPin(UEdGraphSchema_K2::PN_Self, EGPD_Output);
+		UEdGraphPin* UserWidgetPin = CallSetOnAllViewsNode->FindPin(TEXT("UserWidget"), EGPD_Input);
+		if (ensure(SelfPin && UserWidgetPin))
 		{
-			ensure(Schema->TryCreateConnection(ResultPin, ObjectPin));
+			ensure(Schema->TryCreateConnection(SelfPin, UserWidgetPin));
 		}
-		bResult = bResult && ResultPin && ObjectPin;
+		bResult = bResult && SelfPin && UserWidgetPin;
 	}
 
 	return bResult;

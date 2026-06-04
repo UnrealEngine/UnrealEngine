@@ -17,6 +17,7 @@ struct FMVVMAvailableBinding;
 struct FMVVMBindingName;
 template <typename ValueType, typename ErrorType> class TValueOrError;
 
+class INotifyFieldValueChanged;
 class UMVVMView;
 class UMVVMViewModelBase;
 class UUserWidget;
@@ -42,6 +43,10 @@ public:
 	UE_API UMVVMView* K2_GetViewFromUserWidget(const UUserWidget* UserWidget) const;
 
 	static UE_API UMVVMView* GetViewFromUserWidget(const UUserWidget* UserWidget);
+
+	/** Set the viewmodel on ALL views attached to the widget that have a source with the given name. */
+	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
+	static UE_API bool SetViewModelByNameOnAllViews(UUserWidget* UserWidget, FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel);
 
 	UFUNCTION(BlueprintCallable, Category = "Viewmodel")
 	UE_API bool DoesWidgetTreeContainedWidget(const UWidgetTree* WidgetTree, const UWidget* ViewWidget) const;

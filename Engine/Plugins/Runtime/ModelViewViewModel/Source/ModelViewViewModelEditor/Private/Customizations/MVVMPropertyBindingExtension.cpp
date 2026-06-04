@@ -220,12 +220,12 @@ void FMVVMPropertyBindingExtension::ExtendBindingsMenu(FMenuBuilder& MenuBuilder
 
 	bool bHasValidViewModel = false;
 
-	for (const FMVVMBlueprintViewModelContext& ViewModel : MVVMBlueprintView->GetViewModels())
+	auto AddViewModelSubMenu = [&MenuBuilder, Widget, WidgetPropertyHandle, Schema,
+		&CreatePropertyWidget, &CreateBinding, &bHasValidViewModel](const FMVVMBlueprintViewModelContext& ViewModel)
 	{
 		if (ViewModel.GetViewModelClass() == nullptr)
 		{
-			// invalid viewmodel, possibly just created by the user but not filled in, skip it for now
-			continue;
+			return;
 		}
 
 		if (!bHasValidViewModel)
@@ -233,6 +233,7 @@ void FMVVMPropertyBindingExtension::ExtendBindingsMenu(FMenuBuilder& MenuBuilder
 			MenuBuilder.BeginSection("ViewModels", LOCTEXT("ViewModels", "View Models"));
 			bHasValidViewModel = true;
 		}
+
 		MenuBuilder.AddSubMenu(ViewModel.GetDisplayName(), ViewModel.GetDisplayName(),
 			FNewMenuDelegate::CreateLambda([ViewModel, Widget, WidgetPropertyHandle, Schema, CreatePropertyWidget, CreateBinding](FMenuBuilder& MenuBuilder)
 				{
@@ -306,6 +307,18 @@ void FMVVMPropertyBindingExtension::ExtendBindingsMenu(FMenuBuilder& MenuBuilder
 						);
 					}
 				}));
+	};
+
+	for (const FMVVMBlueprintViewModelContext& ViewModel : MVVMBlueprintView->GetViewModels())
+	{
+		AddViewModelSubMenu(ViewModel);
+	}
+
+	UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	TArray<FMVVMBlueprintViewModelContext> InheritedViewModels = Subsystem->GetInheritedViewModels(WidgetBlueprint);
+	for (const FMVVMBlueprintViewModelContext& ViewModel : InheritedViewModels)
+	{
+		AddViewModelSubMenu(ViewModel);
 	}
 
 	if (bHasValidViewModel)
@@ -560,6 +573,11 @@ bool FMVVMPropertyBindingExtension::CanExtend(const UWidgetBlueprint* WidgetBlue
 		{
 			return true;
 		}
+	}
+
+	if (GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetInheritedViewModels(WidgetBlueprint).Num() > 0)
+	{
+		return true;
 	}
 
 	return false;

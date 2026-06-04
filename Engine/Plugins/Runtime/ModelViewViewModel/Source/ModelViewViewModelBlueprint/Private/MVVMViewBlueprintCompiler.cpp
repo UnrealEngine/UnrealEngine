@@ -107,7 +107,7 @@ FString PropertyPathToString(const UClass* InSelfContext, const UMVVMBlueprintVi
 		Result << PropertyPath.GetWidgetName();
 		break;
 	case EMVVMBlueprintFieldPathSource::ViewModel:
-		if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(PropertyPath.GetViewModelId()))
+		if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(PropertyPath.GetViewModelId()))
 		{
 			Result << SourceViewModelContext->GetViewModelName();
 		}
@@ -999,6 +999,60 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 		}
 	}
 
+	for (const FMVVMBlueprintViewModelContext& ViewModelContext : BlueprintView->GetInheritedViewModels())
+	{
+		if (!ViewModelContext.GetViewModelId().IsValid() || ViewModelGuids.Contains(ViewModelContext.GetViewModelId()))
+		{
+			continue;
+		}
+
+		if (ViewModelContext.GetViewModelClass() == nullptr || !ViewModelContext.IsValid())
+		{
+			continue;
+		}
+
+		ViewModelGuids.Add(ViewModelContext.GetViewModelId());
+
+		FName PropertyName = ViewModelContext.GetViewModelName();
+
+		TSharedRef<FCompilerBindingSource> SourceContext = MakeShared<FCompilerBindingSource>();
+		SourceContext->AuthoritativeClass = ViewModelContext.GetViewModelClass();
+		SourceContext->Name = PropertyName;
+		SourceContext->Type = FCompilerBindingSource::EType::ViewModel;
+		SourceContext->bIsOptional = ViewModelContext.bOptional;
+
+		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Context)
+		{
+			SourceContext->bIsOptional = true;
+		}
+		else if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::CreateInstance)
+		{
+			SourceContext->bIsOptional = false;
+		}
+
+		SourceContext->bIsInherited = true;
+		NeededBindingSources.Add(SourceContext);
+
+		{
+			FCompilerUserWidgetProperty& SourceVariable = NeededUserWidgetProperties.AddDefaulted_GetRef();
+			SourceVariable.AuthoritativeClass = ViewModelContext.GetViewModelClass();
+			SourceVariable.Name = PropertyName;
+			SourceVariable.DisplayName = ViewModelContext.GetDisplayName();
+			SourceVariable.CategoryName = TEXT("Viewmodel");
+			SourceVariable.Guid = ViewModelContext.GetViewModelId();
+			SourceVariable.CreationType = FCompilerUserWidgetProperty::ECreationType::None;
+			SourceVariable.bPrivate = true;
+			SourceVariable.bReadOnly = true;
+		}
+
+		{
+			FCompilerViewModelCreatorContext& CreatorContext = ViewModelCreatorContexts.AddDefaulted_GetRef();
+			CreatorContext.ViewModelContext = ViewModelContext;
+			CreatorContext.Source = SourceContext;
+			CreatorContext.bIsInherited = true;
+		}
+	}
+
 	TSet<FName> WidgetSourcesCreated;
 	TSet<FName> WidgetUserPropertyCreated;
 	bool bSelfBindingSourceCreated = NeededBindingSources.ContainsByPredicate([](const TSharedRef<FCompilerBindingSource>& Other)
@@ -1049,7 +1103,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 						FieldPathSource = EMVVMBlueprintFieldPathSource::Widget;
 						PropertyPathWidgetName = RawFieldName;
 					}
-					else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModel(RawFieldName))
+					else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModelInHierarchy(RawFieldName))
 					{
 						FieldPathSource = EMVVMBlueprintFieldPathSource::ViewModel;
 						PropertyPathViewModelId = SourceViewModelContext->GetViewModelId();
@@ -1131,7 +1185,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 		}
 		case EMVVMBlueprintFieldPathSource::ViewModel:
 		{
-			const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModel(PropertyPathViewModelId);
+			const FMVVMBlueprintViewModelContext* SourceViewModelContext = Self->BlueprintView->FindViewModelInHierarchy(PropertyPathViewModelId);
 			if (SourceViewModelContext == nullptr)
 			{
 				return MakeError(FText::Format(LOCTEXT("BindingViewModelNotFound", "Could not find viewmodel with GUID {0}."), GetViewModelIdText(PropertyPathViewModelId)));
@@ -2534,6 +2588,11 @@ void FMVVMViewBlueprintCompiler::PreCompileViewModelCreatorContexts(UWidgetBluep
 {
 	for (FCompilerViewModelCreatorContext& SourceCreatorContext : ViewModelCreatorContexts)
 	{
+		if (SourceCreatorContext.bIsInherited)
+		{
+			continue;
+		}
+
 		const FMVVMBlueprintViewModelContext& ViewModelContext = SourceCreatorContext.ViewModelContext;
 		checkf(ViewModelContext.GetViewModelClass(), TEXT("The viewmodel class is invalid. It was checked in CreateSourceList"));
 
@@ -2761,6 +2820,26 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 
 	for (FCompilerViewModelCreatorContext& SourceCreatorContext : ViewModelCreatorContexts)
 	{
+		if (SourceCreatorContext.bIsInherited)
+		{
+			const FMVVMBlueprintViewModelContext& ViewModelContext = SourceCreatorContext.ViewModelContext;
+			FMVVMViewClass_Source CompiledSourceCreator;
+			CompiledSourceCreator.ExpectedSourceType = ViewModelContext.GetViewModelClass();
+			CompiledSourceCreator.PropertyName = ViewModelContext.GetViewModelName();
+			CompiledSourceCreator.Flags = (uint16)FMVVMViewClass_Source::EFlags::IsUserWidgetProperty
+				| (uint16)FMVVMViewClass_Source::EFlags::SetUserWidgetProperty
+				| (uint16)FMVVMViewClass_Source::EFlags::IsOptional
+				| (uint16)FMVVMViewClass_Source::EFlags::CanBeSet
+				| (uint16)FMVVMViewClass_Source::EFlags::IsViewModel;
+
+			FSortData SortData;
+			SortData.Source = SourceCreatorContext.Source.ToSharedRef();
+			SortDatas.Add(CompiledSourceCreator.GetName(), SortData);
+
+			UnsortedSourceCreators.Add(MoveTemp(CompiledSourceCreator));
+			continue;
+		}
+
 		const FMVVMBlueprintViewModelContext& ViewModelContext = SourceCreatorContext.ViewModelContext;
 		FMVVMViewClass_Source CompiledSourceCreator;
 
@@ -3659,7 +3738,7 @@ void FMVVMViewBlueprintCompiler::PreCompileEvents(UWidgetBlueprintGeneratedClass
 		}
 		case EMVVMBlueprintFieldPathSource::ViewModel:
 		{
-			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(EventPtr->GetEventPath().GetViewModelId());
+			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(EventPtr->GetEventPath().GetViewModelId());
 			check(SourceViewModelContext);
 			FName ViewModelName = SourceViewModelContext->GetViewModelName();
 			SourceName = ViewModelName;
@@ -3800,7 +3879,7 @@ void FMVVMViewBlueprintCompiler::PreCompileConditions(UWidgetBlueprintGeneratedC
 		}
 		case EMVVMBlueprintFieldPathSource::ViewModel:
 		{
-			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(ConditionPtr->GetConditionPath().GetViewModelId());
+			const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(ConditionPtr->GetConditionPath().GetViewModelId());
 			check(SourceViewModelContext);
 			FName ViewModelName = SourceViewModelContext->GetViewModelName();
 			SourceName = ViewModelName;
@@ -4256,7 +4335,7 @@ TValueOrError<FMVVMViewBlueprintCompiler::FGetFieldsResult, FText> FMVVMViewBlue
 				DestinationWidgetName = FieldName;
 				PropertyPathFields.RemoveAt(0);
 			}
-			else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModel(FieldName))
+			else if (const FMVVMBlueprintViewModelContext* SourceViewModelContext = BlueprintView->FindViewModelInHierarchy(FieldName))
 			{
 				FieldPathSource = EMVVMBlueprintFieldPathSource::ViewModel;
 				ViewModelId = SourceViewModelContext->GetViewModelId();

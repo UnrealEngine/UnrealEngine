@@ -372,6 +372,43 @@ void SMVVMViewModelPanel::FillViewModel()
 			}
 		}
 
+		if (TSharedPtr<FWidgetBlueprintEditor> InheritedEditor = WeakBlueprintEditor.Pin())
+		{
+			if (UWidgetBlueprint* InheritedWidgetBP = InheritedEditor->GetWidgetBlueprintObj())
+			{
+				UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+				if (EditorSubsystem)
+				{
+					TArray<FMVVMBlueprintViewModelContext> InheritedViewModels = EditorSubsystem->GetInheritedViewModels(InheritedWidgetBP);
+					for (const FMVVMBlueprintViewModelContext& InheritedVM : InheritedViewModels)
+					{
+						UE::PropertyViewer::SPropertyViewer::FHandle Handle;
+
+						if (Widget)
+						{
+							if (WidgetView)
+							{
+								if (UObject* Object = WidgetView->GetViewModel(InheritedVM.GetViewModelName()).GetObject())
+								{
+									Handle = ViewModelTreeView->AddInstance(Object);
+								}
+							}
+						}
+
+						if (!Handle.IsValid())
+						{
+							Handle = ViewModelTreeView->AddContainer(InheritedVM.GetViewModelClass());
+						}
+
+						if (Handle.IsValid())
+						{
+							PropertyViewerHandles.Add(Handle, InheritedVM.GetViewModelId());
+						}
+					}
+				}
+			}
+		}
+
 		// Only add widget values when in editable mode.
 		if (Widget && PropertyVisibility == UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Editable)
 		{
@@ -641,83 +678,113 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 			}
 		}
 
+		const FMVVMBlueprintViewModelContext* ViewModelContext = nullptr;
+		bool bIsInherited = false;
+
 		if (UMVVMBlueprintView* View = WeakBlueprintView.Get())
 		{
-			if (const FMVVMBlueprintViewModelContext* ViewModelContext = View->FindViewModel(VMGuid))
-			{
-				if (ViewModelContext->GetViewModelClass())
-				{
-					bool bReadOnly = true;
+			ViewModelContext = View->FindViewModel(VMGuid);
+		}
 
-					if (WidgetBlueprint)
+		if (!ViewModelContext && WidgetBlueprint)
+		{
+			UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+			if (EditorSubsystem)
+			{
+				if (UMVVMBlueprintView* ParentView = EditorSubsystem->GetViewInHierarchy(WidgetBlueprint, VMGuid))
+				{
+					ViewModelContext = ParentView->FindViewModel(VMGuid);
+					bIsInherited = true;
+				}
+			}
+		}
+
+		if (ViewModelContext)
+		{
+			if (ViewModelContext->GetViewModelClass())
+			{
+				bool bReadOnly = true;
+
+				if (WidgetBlueprint)
+				{
+					if (UUserWidget* Widget = Cast<UUserWidget>(WidgetBlueprint->GetObjectBeingDebugged()))
 					{
-						if (UUserWidget* Widget = Cast<UUserWidget>(WidgetBlueprint->GetObjectBeingDebugged()))
+						if (UMVVMView* WidgetView = UMVVMSubsystem::GetViewFromUserWidget(Widget))
 						{
-							if (UMVVMView* WidgetView = UMVVMSubsystem::GetViewFromUserWidget(Widget))
+							if (WidgetView->GetViewModel(ViewModelContext->GetViewModelName()).GetObject())
 							{
-								if (WidgetView->GetViewModel(ViewModelContext->GetViewModelName()).GetObject())
-								{
-									bReadOnly = false;
-								}
+								bReadOnly = false;
 							}
 						}
 					}
-
-					TSharedRef<SInlineEditableTextBlock> EditableTextBlock = SNew(SInlineEditableTextBlock)
-						.Text(ViewModelContext->GetDisplayName())
-						.IsReadOnly_Lambda([this, VMGuid]() { return !HandleCanRename(VMGuid); })
-						.OnVerifyTextChanged(this, &SMVVMViewModelPanel::HandleVerifyNameTextChanged, VMGuid)
-						.OnTextCommitted(this, &SMVVMViewModelPanel::HandleNameTextCommited, VMGuid);
-					EditableTextBlocks.Add(VMGuid, EditableTextBlock);
-
-					TSharedRef<SHorizontalBox> Widget = SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.HAlign(HAlign_Right)
-						.VAlign(VAlign_Center)
-						[
-							SNew(UE::PropertyViewer::SFieldIcon, ViewModelContext->GetViewModelClass())
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(4.0f)
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						[
-							EditableTextBlock
-						];
-
-					if (bReadOnly)
-					{
-						Widget->AddSlot()
-							.AutoWidth()
-							.HAlign(HAlign_Left)
-							.VAlign(VAlign_Center)
-							[
-								SNew(STextBlock)
-								.Text(LOCTEXT("ReadOnly", "[Read Only]"))
-							];
-					}
-
-					return Widget;
 				}
-				else
+
+				TSharedRef<SInlineEditableTextBlock> EditableTextBlock = SNew(SInlineEditableTextBlock)
+					.Text(ViewModelContext->GetDisplayName())
+					.IsReadOnly_Lambda([this, VMGuid, bIsInherited]() { return bIsInherited || !HandleCanRename(VMGuid); })
+					.OnVerifyTextChanged(this, &SMVVMViewModelPanel::HandleVerifyNameTextChanged, VMGuid)
+					.OnTextCommitted(this, &SMVVMViewModelPanel::HandleNameTextCommited, VMGuid);
+				EditableTextBlocks.Add(VMGuid, EditableTextBlock);
+
+				TSharedRef<SHorizontalBox> Widget = SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						SNew(UE::PropertyViewer::SFieldIcon, ViewModelContext->GetViewModelClass())
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(4.0f)
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						EditableTextBlock
+					];
+
+				if (bIsInherited)
 				{
-					return SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
+					Widget->AddSlot()
 						.AutoWidth()
-						.HAlign(HAlign_Right)
+						.HAlign(HAlign_Left)
 						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("Icons.ErrorWithColor"))
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(4.0f)
 						[
 							SNew(STextBlock)
-							.Text(ViewModelContext->GetDisplayName())
+							.Text(LOCTEXT("Inherited", "[Inherited]"))
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 						];
 				}
+				else if (bReadOnly)
+				{
+					Widget->AddSlot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("ReadOnly", "[Read Only]"))
+						];
+				}
+
+				return Widget;
+			}
+			else
+			{
+				return SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.ErrorWithColor"))
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(4.0f)
+					[
+						SNew(STextBlock)
+						.Text(ViewModelContext->GetDisplayName())
+					];
 			}
 		}
 	}
@@ -985,21 +1052,37 @@ void SMVVMViewModelPanel::HandleSelectionChanged(UE::PropertyViewer::SPropertyVi
 			{
 				SelectedViewModelGuid = *VMGuidPtr;
 
-				if (UMVVMBlueprintView* BlueprintView = WeakBlueprintView.Get())
-				{
-					if (FMVVMBlueprintViewModelContext* ViewModelContext = BlueprintView->FindViewModel(SelectedViewModelGuid))
-					{
-						ModelContextWrapper->Wrapper = *ViewModelContext;
-						ModelContextWrapper->ViewModelId = SelectedViewModelGuid;
-						ModelContextWrapper->BlueprintView = WeakBlueprintView;
-						
-						BlueprintEditor->CleanSelection();
+				UMVVMBlueprintView* ResolvedView = WeakBlueprintView.Get();
+				FMVVMBlueprintViewModelContext* ViewModelContext = ResolvedView ? ResolvedView->FindViewModel(SelectedViewModelGuid) : nullptr;
 
-						TSet<UObject*> Selections;
-						Selections.Add(ModelContextWrapper.Get());
-						BlueprintEditor->SelectObjects(Selections);
-						bSet = true;
+				if (!ViewModelContext)
+				{
+					if (UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj())
+					{
+						UMVVMEditorSubsystem* EditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+						if (EditorSubsystem)
+						{
+							if (UMVVMBlueprintView* ParentView = EditorSubsystem->GetViewInHierarchy(WidgetBlueprint, SelectedViewModelGuid))
+							{
+								ResolvedView = ParentView;
+								ViewModelContext = ParentView->FindViewModel(SelectedViewModelGuid);
+							}
+						}
 					}
+				}
+
+				if (ViewModelContext)
+				{
+					ModelContextWrapper->Wrapper = *ViewModelContext;
+					ModelContextWrapper->ViewModelId = SelectedViewModelGuid;
+					ModelContextWrapper->BlueprintView = ResolvedView;
+					
+					BlueprintEditor->CleanSelection();
+
+					TSet<UObject*> Selections;
+					Selections.Add(ModelContextWrapper.Get());
+					BlueprintEditor->SelectObjects(Selections);
+					bSet = true;
 				}
 			}
 		}

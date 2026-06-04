@@ -371,13 +371,7 @@ void UMVVMWidgetBlueprintExtension_View::HandleFinishCompilingClass(UWidgetBluep
 			// Does it have any bindings
 			if (ViewExtension->GetBindings().Num() > 0 || ViewExtension->GetEvents().Num() > 0 || ViewExtension->GetConditions().Num() > 0 || (GetBlueprintView()->GetViewModels().Num() > 0 && ViewExtension->IsCreatedWithoutBindings()))
 			{
-				// Test if parent also has a view
-				if (Class->GetExtension<UMVVMViewClass>(true))
-				{
-					CurrentCompilerContext->GetCompilerContext().MessageLog.Warning(*LOCTEXT("MoreThanOneViewWarning", "There is more than one view. This can happen when inheriting from a widget blueprint that also contains a view. Please be aware that the parent view model is not available to the child widget.").ToString());
-				}
-
-				// If we are not allowed to add the view class
+			// If we are not allowed to add the view class
 				if (UE::MVVM::Private::GAllowViewClass)
 				{
 					CurrentCompilerContext->AddExtension(Class, ViewExtension);
