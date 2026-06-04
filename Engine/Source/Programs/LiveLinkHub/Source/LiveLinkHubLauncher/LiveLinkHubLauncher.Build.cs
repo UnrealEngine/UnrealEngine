@@ -25,6 +25,7 @@ public class LiveLinkHubLauncher : ModuleRules
 			new string[] {
 				"ApplicationCore",
 				"AssetRegistry",
+				"BuildSettings",
 				"Core",
 				"CoreUObject",
 				"DesktopPlatform",
