@@ -122,8 +122,13 @@ private:
 
 			if (RegisteredContainer->RefCount++ == 0)
 			{
-				ActorDescContainer = NewObject<UActorDescContainer>(Owner, ContainerType::StaticClass(), NAME_None, RF_Transient);
-				RegisteredContainer->Container = ActorDescContainer;
+				{
+					FGCScopeGuard ScopeGuard;
+					ActorDescContainer = NewObject<UActorDescContainer>(Owner, ContainerType::StaticClass(), NAME_None, RF_Transient);
+					RegisteredContainer->Container = ActorDescContainer;
+					// The object is discoverable by the GC. AddReferencedObjects will take care of it. Clear the async flag now to avoid leaks.
+					ActorDescContainer->ClearInternalFlags(EInternalObjectFlags::Async);
+				}
 							
 				// This will potentially invalidate RegisteredContainer due to RegisteredContainers reallocation
 				ActorDescContainer->Initialize(InitParams);
