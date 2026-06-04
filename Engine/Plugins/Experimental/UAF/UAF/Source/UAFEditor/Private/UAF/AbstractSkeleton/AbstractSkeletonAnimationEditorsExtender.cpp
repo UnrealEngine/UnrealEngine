@@ -58,7 +58,8 @@ bool UAnimationEditorsAssetFamilyExtension_SetBinding::IsAssetCompatible(const F
 	{
 		if (TObjectPtr<const USkeleton> SkeletonAsset = AssetFamilyInterface.GetAssetOfType<USkeleton>())
 		{
-			return Result.GetValue() == FSoftObjectPath(SkeletonAsset).ToString();
+			const FAssetData SkeletonAssetData = FAssetData(SkeletonAsset.Get(), true);
+			return Result.GetValue() == SkeletonAssetData.GetExportTextName();
 		}
 	}
 
@@ -134,7 +135,8 @@ bool UAnimationEditorsAssetFamilyExtension_LabelBinding::IsAssetCompatible(const
 	{
 		if (TObjectPtr<const USkeleton> SkeletonAsset = AssetFamilyInterface.GetAssetOfType<USkeleton>())
 		{
-			return Result.GetValue() == FSoftObjectPath(SkeletonAsset).ToString();
+			const FAssetData SkeletonAssetData = FAssetData(SkeletonAsset.Get(), true);
+			return Result.GetValue() == SkeletonAssetData.GetExportTextName();
 		}
 	}
 

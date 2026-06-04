@@ -32,6 +32,12 @@
 
 #define LOCTEXT_NAMESPACE "SAssetFamilyShortcutBar"
 
+static bool bAlwaysShowAllAnimationEditorFamilyButtons = false;
+static FAutoConsoleVariableRef CVarAlwaysShowAllAnimationEditorFamilyButtons(
+   TEXT("a.AlwaysShowAllAnimationEditorFamilyButtons"),
+   bAlwaysShowAllAnimationEditorFamilyButtons,
+   TEXT("Determines whether all the asset family buttons in the animation editor are always shown or only shown when assets exist for that type."));
+
 namespace AssetShortcutConstants
 {
 	const int32 ThumbnailSize = 40;
@@ -46,9 +52,10 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<class IAssetFamily>& InAssetFamily, const FAssetData& InAssetData, const TSharedRef<FAssetThumbnailPool>& InThumbnailPool)
+	void Construct(const FArguments& InArgs, const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TSharedRef<class IAssetFamily>& InAssetFamily, const FAssetData& InAssetData, const TSharedRef<FAssetThumbnailPool>& InThumbnailPool, UClass* InAssetClass)
 	{
 		AssetData = InAssetData;
+		AssetClass = InAssetClass;
 		AssetFamily = InAssetFamily;
 		HostingApp = InHostingApp;
 		ThumbnailPoolPtr = InThumbnailPool;
@@ -67,7 +74,7 @@ public:
 		AssetThumbnailSmall = MakeShareable(new FAssetThumbnail(InAssetData, AssetShortcutConstants::ThumbnailSizeSmall, AssetShortcutConstants::ThumbnailSizeSmall, InThumbnailPool));
 
 		TArray<FAssetData> Assets;
-		InAssetFamily->FindAssetsOfType(InAssetData.GetClass(), Assets);
+		InAssetFamily->FindAssetsOfType(AssetClass, Assets);
 		bMultipleAssetsExist = Assets.Num() > 1;
 		AssetDirtyBrush = FAppStyle::Get().GetBrush("Icons.DirtyBadge");
 
@@ -129,6 +136,7 @@ public:
 				.IsChecked(this, &SAssetShortcut::GetCheckState)
 				.Visibility(this, &SAssetShortcut::GetComboButtonVisibility)
 				.ToolTipText(this, &SAssetShortcut::GetButtonTooltip)
+				.IsEnabled(this, &SAssetShortcut::GetComboButtonEnabled)
 				.Padding(0.0f)
 				[
 					SNew(SOverlay)
@@ -225,12 +233,12 @@ public:
 
 	FText GetAssetText() const
 	{
-		return AssetFamily->GetAssetTypeDisplayName(AssetData.GetClass());
+		return AssetFamily->GetAssetTypeDisplayName(AssetClass);
 	}
 
-	const FSlateBrush* GetAssetIcon() const 
+	const FSlateBrush* GetAssetIcon() const
 	{
-		return AssetFamily->GetAssetTypeDisplayIcon(AssetData.GetClass());	
+		return AssetFamily->GetAssetTypeDisplayIcon(AssetClass);
 	}
 
 	FSlateColor GetAssetTint() const
@@ -239,7 +247,7 @@ public:
 		{
 			return FSlateColor::UseForeground();
 		}
-		return AssetFamily->GetAssetTypeDisplayTint(AssetData.GetClass());
+		return AssetFamily->GetAssetTypeDisplayTint(AssetClass);
 	}
 
 	ECheckBoxState GetCheckState() const
@@ -348,23 +356,44 @@ public:
 
 	EVisibility GetSoloButtonVisibility() const
 	{
+		if (bAlwaysShowAllAnimationEditorFamilyButtons)
+		{
+			return EVisibility::Collapsed;
+		}
 		return AssetData.IsValid() && !bMultipleAssetsExist ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	EVisibility GetComboButtonVisibility() const
 	{
+		if (bAlwaysShowAllAnimationEditorFamilyButtons)
+		{
+			return EVisibility::Visible;
+		}
 		return AssetData.IsValid() && bMultipleAssetsExist ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	
+	bool GetComboButtonEnabled() const
+	{
+		if (bAlwaysShowAllAnimationEditorFamilyButtons)
+		{
+			return AssetData.IsValid();
+		}
+		return true;
 	}
 
 	EVisibility GetComboVisibility() const
 	{
+		if (bAlwaysShowAllAnimationEditorFamilyButtons)
+		{
+			return EVisibility::Visible;
+		}
 		return bMultipleAssetsExist && AssetData.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
 	void HandleFilesLoaded()
 	{
 		TArray<FAssetData> Assets;
-		AssetFamily->FindAssetsOfType(AssetData.GetClass(), Assets);
+		AssetFamily->FindAssetsOfType(AssetClass, Assets);
 		bMultipleAssetsExist = Assets.Num() > 1;
 	}
 
@@ -373,7 +402,7 @@ public:
 		if (AssetFamily->IsAssetCompatible(InAssetData))
 		{
 			TArray<FAssetData> Assets;
-			AssetFamily->FindAssetsOfType(AssetData.GetClass(), Assets);
+			AssetFamily->FindAssetsOfType(AssetClass, Assets);
 			bMultipleAssetsExist = Assets.Num() > 1;
 		}
 	}
@@ -399,7 +428,7 @@ public:
 			if (AssetFamily->IsAssetCompatible(InAssetData))
 			{
 				TArray<FAssetData> Assets;
-				AssetFamily->FindAssetsOfType(AssetData.GetClass(), Assets);
+				AssetFamily->FindAssetsOfType(AssetClass, Assets);
 				bMultipleAssetsExist = Assets.Num() > 1;
 			}
 		}
@@ -463,7 +492,7 @@ public:
 			// switch to new asset if needed
 			if (!bAssetBeingEdited)
 			{
-				FAssetData NewAssetData = AssetFamily->FindAssetOfType(AssetData.GetClass());
+				FAssetData NewAssetData = AssetFamily->FindAssetOfType(AssetClass);
 				if (NewAssetData != AssetData)
 				{
 					AssetData = NewAssetData;
@@ -509,6 +538,9 @@ public:
 private:
 	/** The current asset data for this widget */
 	FAssetData AssetData;
+
+	/** The asset type class this shortcut represents */
+	UClass* AssetClass = nullptr;
 
 	/** Cache the package of the object for checking dirty state */
 	TWeakObjectPtr<UPackage> AssetPackage;
@@ -579,7 +611,7 @@ void SAssetFamilyShortcutBar::BuildShortcuts()
 			.BorderImage(FAppStyle::GetBrush("NoBorder"))
 			.Padding(FMargin(0.0f, 4.0f, 16.0f, 4.0f))
 			[
-				SNew(SAssetShortcut, WeakHostingApp.Pin().ToSharedRef(), AssetFamily.ToSharedRef(), AssetData, ThumbnailPool.ToSharedRef())
+				SNew(SAssetShortcut, WeakHostingApp.Pin().ToSharedRef(), AssetFamily.ToSharedRef(), AssetData, ThumbnailPool.ToSharedRef(), Class)
 				.Visibility_Lambda([Class]()
 				{
 					IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
