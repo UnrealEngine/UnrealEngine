@@ -64,6 +64,9 @@ namespace EpicGames.UHT.Parsers
 		{
 			IUhtTokenReader tokenReader = parentScope.TokenReader;
 
+			// Skip any attributes
+			tokenReader.OptionalAttributes(true);
+
 			// Get the optional API macro
 			tokenReader.TryOptionalAPIMacro(out UhtToken _);
 
