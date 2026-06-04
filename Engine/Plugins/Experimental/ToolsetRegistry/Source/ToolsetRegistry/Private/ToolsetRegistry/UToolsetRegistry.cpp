@@ -10,7 +10,9 @@
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/ToolsetManifestBaker.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 
@@ -32,16 +34,20 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		ToolsetRegistrySubsystem.HasValue())
 	{
 		using UE::ToolsetRegistry::FFunctionLibraryToolset;
-		TSharedPtr<FFunctionLibraryToolset> Toolset =
-			MakeShared<FFunctionLibraryToolset>(InToolsetClass);
+		using UE::ToolsetRegistry::BakeEntryForToolsetClass;
 
-		FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
-		if (!Toolset->HasValidTools())
+		FToolsetManifestEntry Entry = BakeEntryForToolsetClass(InToolsetClass);
+		const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+
+		if (Entry.Tools.IsEmpty())
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
 				   "Unable to register Toolset %ls: invalid tool list", *ToolsetName);
 			return;
 		}
+
+		TSharedPtr<FFunctionLibraryToolset> Toolset =
+			MakeShared<FFunctionLibraryToolset>(MoveTemp(Entry));
 
 		if (ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterToolset(Toolset))
 		{
@@ -155,9 +161,9 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 		return FString();
 	}
 
-	TUniquePtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
-		MakeUnique<UE::ToolsetRegistry::FFunctionLibraryToolset>(InToolsetClass);
-	return Toolset ? Toolset->GetJsonSchema() : FString();
+	const FToolsetManifestEntry Entry =
+		UE::ToolsetRegistry::BakeEntryForToolsetClass(InToolsetClass);
+	return Entry.JsonSchema;
 }
 
 FString UToolsetRegistry::GetAllToolsetJsonSchemas()

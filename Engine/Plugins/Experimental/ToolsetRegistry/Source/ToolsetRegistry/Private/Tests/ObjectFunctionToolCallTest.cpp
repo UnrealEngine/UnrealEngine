@@ -8,6 +8,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+#include "Tests/ToolCallTestHelpers.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "Tests/ToolCallAsyncResultTest.h"
 #include "Tests/UntilFutureCommand.h"
@@ -15,6 +16,7 @@
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -55,8 +57,10 @@ namespace UE::ToolsetRegistry
 			FAutomationTestBase& Test, TObjectPtr<UObject> InstanceObject,
 			const FString& FunctionName)
 		{
-			auto ToolCall =
-				FObjectFunctionToolCall::Create(InstanceObject.Get(), *FunctionName);
+			FToolsetToolManifestEntry ToolEntry =
+				TestHelpers::BakeToolEntry(InstanceObject->GetClass(), FName(*FunctionName));
+			auto ToolCall = FObjectFunctionToolCall::Create(
+				InstanceObject.Get(), *FunctionName, ToolEntry);
 			Test.TestTrue(
 				FString::Printf(
 					TEXT("Construct object function tool call for function %s of %s"),

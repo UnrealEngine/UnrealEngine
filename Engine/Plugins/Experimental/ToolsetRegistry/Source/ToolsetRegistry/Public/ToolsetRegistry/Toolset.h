@@ -7,11 +7,17 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/NameTypes.h"
 
 #define UE_API TOOLSETREGISTRY_API
 
+struct FToolsetManifestEntry;
+class UFunction;
+
 namespace UE::ToolsetRegistry
 {
+	bool IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
+
 	/// Base class for toolsets.
 	class FToolset
 	{
@@ -71,6 +77,13 @@ namespace UE::ToolsetRegistry
 
 		/// Get the JSON schema for all tools in the toolset.
 		virtual FString GetJsonSchemaInternal() const = 0;
+
+		/// Returns the baked manifest entry for this toolset, or null if the toolset isn't manifest-driven.
+		/// Only accessible to the runtime null-check helper; callers outside the registry should not
+		/// reach in directly.
+		virtual const FToolsetManifestEntry* GetManifestEntry() const { return nullptr; }
+
+		friend bool UE::ToolsetRegistry::IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
 
 	private:
 		/// Whether this toolset has been explicitly enabled or disabled via SetEnabled().

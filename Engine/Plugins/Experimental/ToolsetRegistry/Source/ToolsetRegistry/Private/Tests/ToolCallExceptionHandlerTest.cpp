@@ -213,7 +213,10 @@ void FToolCallExceptionHandlerSpec::Define()
 			UFunction* Function = TestObject->GetClass()->FindFunctionByName(TEXT("TestEmptyError"));
 			if (!TestNotNull(TEXT("Function exists"), Function)) return;
 
-			auto ToolCall = MakeShared<FObjectFunctionToolCall>(TestObject, Function);
+			FToolsetToolManifestEntry ToolEntry =
+				TestHelpers::BakeToolEntry(TestObject->GetClass(), Function->GetFName());
+			auto ToolCall = MakeShared<FObjectFunctionToolCall>(
+				TestObject, Function, MoveTemp(ToolEntry));
 			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler =
 				MakeShared<FToolCallExceptionHandler>();
 

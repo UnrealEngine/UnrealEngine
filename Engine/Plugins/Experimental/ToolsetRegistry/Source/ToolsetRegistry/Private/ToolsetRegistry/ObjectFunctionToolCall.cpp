@@ -69,13 +69,11 @@ namespace UE::ToolsetRegistry
 		}
 
 		void MaybeSetWorldContextPropertyInFrameMemory(const UFunction* Function,
-			uint8* FrameMemory)
+			uint8* FrameMemory, FName BakedWorldContextParamName)
 		{
-			const FName WorldContextKey(TEXT("WorldContext"));
-			const FName WorldContextParamName =
-				Function->HasMetaData(WorldContextKey) ?
-				FName(*Function->GetMetaData(WorldContextKey)) :
-				FName(TEXT("WorldContextObject"));
+			const FName WorldContextParamName = BakedWorldContextParamName.IsNone()
+				? FName(TEXT("WorldContextObject"))
+				: BakedWorldContextParamName;
 
 			if (FProperty* WorldContextProperty =
 				Function->FindPropertyByName(WorldContextParamName))
@@ -287,13 +285,21 @@ namespace UE::ToolsetRegistry
 	}
 
 	FObjectFunctionToolCall::FObjectFunctionToolCall(
-		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction) :
+		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction,
+		const FToolsetToolManifestEntry& InToolEntry) :
 		InstanceObject(InInstanceObject),
 		Function(InFunction),
-		FunctionName(InFunction->GetName())
+		FunctionName(InFunction->GetName()),
+		WorldContextParamName(InToolEntry.WorldContextParamName)
 	{
-		FunctionSchemaJsonObject = ToolsetJson::StructToJsonSchema(InFunction);
-		check(FunctionSchemaJsonObject);
+		if (!InToolEntry.JsonSchema.IsEmpty())
+		{
+			FunctionSchemaJsonObject = JsonStringToJsonObject(InToolEntry.JsonSchema);
+		}
+		if (!FunctionSchemaJsonObject)
+		{
+			FunctionSchemaJsonObject = MakeShared<FJsonObject>();
+		}
 	}
 
 	const UFunction* FObjectFunctionToolCall::GetFunction() const
@@ -303,18 +309,21 @@ namespace UE::ToolsetRegistry
 	}
 
 	TSharedPtr<FObjectFunctionToolCall> FObjectFunctionToolCall::Create(
-		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction)
+		TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction,
+		const FToolsetToolManifestEntry& InToolEntry)
 	{
-		return MakeShared<FObjectFunctionToolCall>(InInstanceObject, InFunction);
+		return MakeShared<FObjectFunctionToolCall>(
+			InInstanceObject, InFunction, InToolEntry);
 	}
 
 	TSharedPtr<FObjectFunctionToolCall> FObjectFunctionToolCall::Create(
-		TNotNull<UObject*> InInstanceObject, const FName& InFunctionName)
+		TNotNull<UObject*> InInstanceObject, const FName& InFunctionName,
+		const FToolsetToolManifestEntry& InToolEntry)
 	{
 		check(!InFunctionName.IsNone());
 		UFunction* Function = InInstanceObject->GetClass()->FindFunctionByName(InFunctionName);
 		check(Function);
-		return Create(InInstanceObject, Function);
+		return Create(InInstanceObject, Function, InToolEntry);
 	}
 
 	TFuture<FJsonValueOrError> FObjectFunctionToolCall::Execute(
@@ -414,7 +423,7 @@ namespace UE::ToolsetRegistry
 
 		// In case this is a Blueprint function that has a world context object parameter,
 		// give that parameter (in the frame memory) the World.
-		MaybeSetWorldContextPropertyInFrameMemory(LiveFunction, FrameMemory);
+		MaybeSetWorldContextPropertyInFrameMemory(LiveFunction, FrameMemory, WorldContextParamName);
 
 		// If the function has out parameters, fill the stack frame's out parameter info with the
 		// info for those params.

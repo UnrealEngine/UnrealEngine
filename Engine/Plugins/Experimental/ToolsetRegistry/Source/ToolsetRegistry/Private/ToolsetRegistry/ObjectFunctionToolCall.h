@@ -12,6 +12,7 @@
 
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
 //
 // UE::ToolsetRegistry::FObjectFunctionToolCall
@@ -25,7 +26,8 @@ namespace UE::ToolsetRegistry
 	public:
 		// Use Create() instead of constructing directly.
 		FObjectFunctionToolCall(
-			TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction);
+			TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction,
+			const FToolsetToolManifestEntry& InToolEntry);
 
 		/**
 		 * Function input params.
@@ -37,19 +39,23 @@ namespace UE::ToolsetRegistry
 		 * Create with a UFunction on a UObject instance. 
 		* @param InInstanceObject UObject containing the function.
 		 * @param InFunction UFunction contained in the UObject.
+		 * @param InToolEntry Baked metadata for this tool (schema, world-context, defaults).
 		 */
 		static TSharedPtr<FObjectFunctionToolCall> Create(
-			TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction);
-		
+			TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction,
+			const FToolsetToolManifestEntry& InToolEntry);
+
 		/**
 		 * Create with a UFunction on a UObject instance, but using the UObject's UClass 
 		 * where the function can be found by name.
 		 * @param InInstanceObject UObject containing the function.
 		 * @param InFunctionName UFunction name contained in the UObject.
+		 * @param InToolEntry Baked metadata for this tool (schema, world-context, defaults).
 		 * @return A function call object.
 		 */
 		static TSharedPtr<FObjectFunctionToolCall> Create(
-			TNotNull<UObject*> InInstanceObject, const FName& InFunctionName);
+			TNotNull<UObject*> InInstanceObject, const FName& InFunctionName,
+			const FToolsetToolManifestEntry& InToolEntry);
 		
 		/**
 		 * Given a JSON containing input parameters for a tool call, execute the function with those 
@@ -87,6 +93,10 @@ namespace UE::ToolsetRegistry
 
 		// Cached so error messages still work after the UFunction has been destroyed.
 		FString FunctionName;
+
+		// NAME_None when the tool has no world-context param; see
+		// MaybeSetWorldContextPropertyInFrameMemory for the fallback convention.
+		FName WorldContextParamName;
 
 		TSharedPtr<FJsonObject> FunctionSchemaJsonObject;
 	};

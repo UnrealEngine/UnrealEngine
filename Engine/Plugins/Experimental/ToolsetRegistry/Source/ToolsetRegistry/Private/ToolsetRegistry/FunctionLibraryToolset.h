@@ -13,17 +13,20 @@
 
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
 namespace UE::ToolsetRegistry
 {
 	class FObjectFunctionToolCall;
 
-	// Wraps a UToolsetDefinition for use as a Toolset.
+	// FToolset implementation driven by a baked FToolsetManifestEntry. The entry supplies
+	// description, JSON schema, and per-param metadata; the wrapped UToolsetDefinition
+	// subclass is resolved from Entry.ToolsetClass only to look up UFunctions for dispatch.
 	class FFunctionLibraryToolset : public FToolset
 	{
 	public:
 
-		explicit FFunctionLibraryToolset(TSubclassOf<UToolsetDefinition> LibraryClass);
+		explicit FFunctionLibraryToolset(FToolsetManifestEntry&& InEntry);
 
 		//~ Begin FToolset API
 		// Returns the name of the toolset
@@ -36,21 +39,13 @@ namespace UE::ToolsetRegistry
 		virtual FString GetToolsetVersion() const override;
 		//~End FToolset API
 
-		// Returns the description of the toolset from the class's metadata.
+		// Returns the description of the toolset from the baked entry.
 		virtual FString GetToolsetDescription() const override
 		{
-			const TStrongObjectPtr<UClass> Pinned = ToolsetClass.Pin();
-			if (Pinned)
-			{
-				return Pinned->GetToolTipText().ToString();
-			}
-			return FString();
+			return Entry.Description;
 		}
 
 		TArray<FString> GetToolNames() const;
-
-		// Whether the toolset has a valid set of tools.
-		bool HasValidTools() const;
 
 		// Get qualified name for toolset class.
 		static FString GetToolsetClassName(const UClass* InClass);
@@ -62,10 +57,22 @@ namespace UE::ToolsetRegistry
 			const FString& ToolName, const FString& JsonInput) override;
 
 		// Returns the JSON schema for the toolset
-		virtual FString GetJsonSchemaInternal() const override;
+		virtual FString GetJsonSchemaInternal() const override
+		{
+			return Entry.JsonSchema;
+		}
+
+		virtual const FToolsetManifestEntry* GetManifestEntry() const override
+		{
+			return &Entry;
+		}
 
 	private:
-		// The wrapped toolset function library
+		// Baked metadata for this toolset. Drives description, schema, and per-tool atoms.
+		FToolsetManifestEntry Entry;
+
+		// Resolved from Entry.ToolsetClass at construction. Pin'd via TWeakObjectPtr so we
+		// notice when live-coding reloads the class out from under us.
 		TWeakObjectPtr<UClass> ToolsetClass;
 
 		// Cached toolset name to allow unregistering even when the wrapped toolset class is no longer
@@ -75,10 +82,8 @@ namespace UE::ToolsetRegistry
 		// Map of valid tool names to tool call objects.
 		TMap<FString, TSharedPtr<FObjectFunctionToolCall>> Tools;
 
-		// Generate schema from reflection data.
-		TSharedPtr<FJsonObject> GenerateSchema() const;
-
-		// Generate Tools list.
+		// Build the Tools map from Entry.Tools, resolving each FName key to a UFunction* via
+		// the toolset class.
 		void GenerateToolCallObjects();
 	};
 }

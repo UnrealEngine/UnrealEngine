@@ -283,20 +283,6 @@ bool FFunctionLibraryToolsetTestRegisterNullClass::RunTest(const FString& Unused
 	return true;
 }
 
-// Test the function library toolset with null toolset class input fails properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestConstructWithNullClass,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ConstructWithNullClass",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestConstructWithNullClass::RunTest(
-	const FString& UnusedParameters)
-{
-	UE::ToolsetRegistry::FFunctionLibraryToolset Toolset(nullptr);
-	TestFalse("Invalid function library toolset with null class", Toolset.HasValidTools());
-	return true;
-}
-
 // Test that toolset can unregister and re-register itself properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FFunctionLibraryToolsetTestRegisterUnregisterToolset,

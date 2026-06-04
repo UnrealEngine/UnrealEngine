@@ -21,10 +21,7 @@ public class ToolsetRegistry : ModuleRules
 			);
 
 
-		PrivateIncludePaths.AddRange(
-			new string[] {
-			}
-			);
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private"));
 
 
 		PublicDependencyModuleNames.AddRange(
@@ -49,6 +46,7 @@ public class ToolsetRegistry : ModuleRules
 				"JsonUtilities",
 				"JsonUtilitiesEditor",
 				"Kismet",
+				"Projects",
 				"PythonScriptPlugin",
 				"UnrealEd",
 				"FileSandboxCore",

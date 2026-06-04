@@ -11,24 +11,23 @@
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
-#include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry
 {
 
-	FFunctionLibraryToolset::FFunctionLibraryToolset(TSubclassOf<UToolsetDefinition> LibraryClass) :
-		ToolsetClass(LibraryClass)
+	FFunctionLibraryToolset::FFunctionLibraryToolset(FToolsetManifestEntry&& InEntry) :
+		Entry(MoveTemp(InEntry))
 	{
+		UClass* ResolvedClass = Entry.ToolsetClass.TryLoadClass<UToolsetDefinition>();
+		checkf(ResolvedClass,
+			TEXT("FFunctionLibraryToolset: could not resolve UToolsetDefinition class %ls "
+				 "from the baked manifest entry. The manifest does not match the running code; "
+				 "re-bake via ToolsetRegistry.BakeManifest (editor) or the bake commandlet (cook)."),
+			*Entry.ToolsetClass.ToString());
+		ToolsetClass = ResolvedClass;
+		ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ResolvedClass);
 		GenerateToolCallObjects();
-		ToolsetName = ToolsetClass.Pin()
-			? FFunctionLibraryToolset::GetToolsetClassName(LibraryClass) : FString();
-	}
-
-	FString FFunctionLibraryToolset::GetJsonSchemaInternal() const
-	{
-		TSharedPtr<FJsonObject> Schema = GenerateSchema();
-		return UE::ToolsetRegistry::Internal::JsonToString(Schema.ToSharedRef());
 	}
 
 	FString FFunctionLibraryToolset::GetToolsetVersion() const
@@ -49,56 +48,9 @@ namespace UE::ToolsetRegistry
 		return ToolsetInterface->GetToolsetVersion();
 	}
 
-	TSharedPtr<FJsonObject> FFunctionLibraryToolset::GenerateSchema() const
-	{
-		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
-		check(Schema);
-		Schema->SetStringField(FString(TEXT("name")), GetToolsetName());
-		Schema->SetStringField(FString(TEXT("version")), GetToolsetVersion());
-		Schema->SetStringField(FString(TEXT("description")), GetToolsetDescription());
-
-		TArray<TSharedPtr<FJsonValue>> ToolsArray;
-		for (TMap<FString, TSharedPtr<FObjectFunctionToolCall>>::TConstIterator
-			ToolsIter = Tools.CreateConstIterator(); ToolsIter; ++ToolsIter)
-		{
-			if (const FObjectFunctionToolCall* const ToolCall = ToolsIter.Value().Get())
-			{
-				const UFunction* const Function = ToolCall->GetFunction();
-				if (!Function)
-				{
-					UE_LOG(LogToolsetRegistry, Verbose,
-						TEXT("Skipping schema for '%s' in toolset '%s': UFunction no longer valid."),
-						*ToolsIter.Key(), *ToolsetName);
-					continue;
-				}
-
-				const TSharedPtr<FJsonObject> ToolEntry =
-					UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Function);
-
-				// Modify tool name from "ClassName.FunctionName" to "ToolsetName.FunctionName".
-				const FString ToolName = ToolEntry->GetStringField(TEXT("name"));
-				int32 LastDotIndex;
-				// Assert if there is no dot, that would mean schema generation has failed catastrophically.
-				if (ensure(ToolName.FindLastChar('.', LastDotIndex)))
-				{
-					const FString FunctionName = ToolName.RightChop(LastDotIndex + 1);
-					const FString NewToolName = GetToolsetName() + TEXT(".") + FunctionName;
-					ToolEntry->SetStringField(TEXT("name"), *NewToolName);
-				}
-
-				ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
-			}
-		}
-		Schema->SetArrayField(FString(TEXT("tools")), ToolsArray);
-		return Schema;
-	}
-
 	void FFunctionLibraryToolset::GenerateToolCallObjects()
 	{
-		if (!Tools.IsEmpty())
-		{
-			Tools.Empty();
-		}
+		Tools.Empty();
 
 		TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
 		if (!Toolset)
@@ -106,28 +58,26 @@ namespace UE::ToolsetRegistry
 			return;
 		}
 
-		for (TFieldIterator<UFunction> FuncIt(Toolset.Get(), EFieldIterationFlags::None); FuncIt; ++FuncIt)
+		UObject* CDO = Toolset->GetDefaultObject();
+		check(CDO);
+
+		for (const TPair<FName, FToolsetToolManifestEntry>& Pair : Entry.Tools)
 		{
-			TObjectPtr<UFunction> Function = *FuncIt;
-			if (Function)
+			UFunction* Function = Toolset->FindFunctionByName(Pair.Key);
+			if (!Function)
 			{
-				const TValueOrError<bool, FString> IsCallableOrError = UToolsetDefinition::IsFunctionAICallable(Function);
-				if (IsCallableOrError.HasValue())
-				{
-					if (IsCallableOrError.GetValue())
-					{
-						Tools.Add(
-							Function->GetName(),
-							FObjectFunctionToolCall::Create(
-								TNotNull<UObject*>(Toolset.Get()), TNotNull<UFunction*>(Function)));
-					}
-				}
-				else
-				{
-					UE_LOG(LogToolsetRegistry, Error, TEXT("UFunction '%ls' %ls and will not be added as a Tool."),
-						*Function->GetPathName(), IsCallableOrError.HasError() ? *IsCallableOrError.GetError() : TEXT("has an unknown error"));
-				}
+				UE_LOG(LogToolsetRegistry, Warning,
+					TEXT("Baked manifest references UFunction '%ls' on toolset '%ls' but the class does not have it. Skipping."),
+					*Pair.Key.ToString(), *ToolsetName);
+				continue;
 			}
+
+			Tools.Add(
+				Function->GetName(),
+				FObjectFunctionToolCall::Create(
+					TNotNull<UObject*>(CDO),
+					TNotNull<UFunction*>(Function),
+					Pair.Value));
 		}
 	}
 
@@ -201,11 +151,6 @@ namespace UE::ToolsetRegistry
 		TArray<FString> ToolNames;
 		Tools.GenerateKeyArray(ToolNames);
 		return ToolNames;
-	}
-
-	bool FFunctionLibraryToolset::HasValidTools() const
-	{
-		return !Tools.IsEmpty();
 	}
 
 	/*static*/ FString FFunctionLibraryToolset::GetToolsetClassName(const UClass* InClass)

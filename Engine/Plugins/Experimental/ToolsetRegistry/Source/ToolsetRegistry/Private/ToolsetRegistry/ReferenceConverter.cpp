@@ -15,6 +15,7 @@
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
 namespace
 {
@@ -272,21 +273,11 @@ namespace UE::ToolsetRegistry
 
 			if (!OptionalProperty)
 			{
-				if (const UFunction* OwningFunction = Cast<const UFunction>(Property->Owner.ToUObject()))
+				if (const UFunction* OwningFunction = Cast<UFunction>(Property->Owner.ToUObject());
+					OwningFunction && !IsBakedParamNullable(OwningFunction, Property->GetFName()))
 				{
-					bool HasNullDefault = false;
-					FString MetadataKey = FString::Printf(TEXT("CPP_Default_%s"), *GetPropertyDisplayName(Property));
-					if (OwningFunction->HasMetaData(*MetadataKey))
-					{
-						FString DefaultValue = OwningFunction->GetMetaData(*MetadataKey);
-						HasNullDefault = StringMeansNull(DefaultValue);  // Reuse existing helper
-					}
-
-					if (!HasNullDefault)
-					{
-						return RejectWith(FString::Printf(TEXT("%s is not valid value for property '%s'"),
-							*RefPath, *GetPropertyDisplayName(Property)));
-					}
+					return RejectWith(FString::Printf(TEXT("%s is not valid value for property '%s'"),
+						*RefPath, *GetPropertyDisplayName(Property)));
 				}
 			}
 		}
