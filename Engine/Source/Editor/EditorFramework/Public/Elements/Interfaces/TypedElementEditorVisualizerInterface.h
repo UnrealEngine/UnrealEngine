@@ -16,9 +16,9 @@ class UTypedElementEditorVisualizerInterface : public UInterface
 	GENERATED_BODY()
 };
 
-UE_EXPERIMENTAL(5.8, "ITypedElementEditorVisualizerInterface is currently used to bridge non-actor "
+class UE_EXPERIMENTAL(5.8, "ITypedElementEditorVisualizerInterface is currently used to bridge non-actor "
 	"elements to actor component visualizers, but it may be removed as another visualizer system comes online.")
-class ITypedElementEditorVisualizerInterface
+	ITypedElementEditorVisualizerInterface
 {
 	GENERATED_BODY()
 

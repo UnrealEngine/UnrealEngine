@@ -46,8 +46,7 @@ namespace UE::Chaos::ClothAsset
 	 * TODO: multi-LOD -- only clothing LOD 0 is imported. Legacy assets with multiple LODs lose all
 	 * but LOD 0 on conversion. The new asset's Dataflow graph has no multi-LOD authoring yet either.
 	 */
-	UE_EXPERIMENTAL(5.8, "This converter is experimental. Use at your own risk!")
-	class FLegacyClothingConverter
+	class UE_EXPERIMENTAL(5.8, "This converter is experimental. Use at your own risk!") FLegacyClothingConverter
 	{
 	public:
 		/**

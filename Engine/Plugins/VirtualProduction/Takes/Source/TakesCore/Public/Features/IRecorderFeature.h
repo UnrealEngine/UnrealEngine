@@ -17,8 +17,7 @@ namespace UE::RecordFeatures
  * This is highly experimental and subject to change or removal without notice or warning.
  * This is for internal use only.
  */
-UE_EXPERIMENTAL(5.8, "This is an experimental class and should only be used internally. Subject to change or removal.")
-class IRecorderFeature : public IModularFeature
+class UE_EXPERIMENTAL(5.8, "This is an experimental class and should only be used internally. Subject to change or removal.") IRecorderFeature : public IModularFeature
 {
 public:
 	virtual ~IRecorderFeature() = default;

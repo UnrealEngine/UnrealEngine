@@ -149,8 +149,7 @@ protected:
 	TSet<TWeakObjectPtr<const UScriptStruct>> ExcludedColumns;
 };
 	
-UE_EXPERIMENTAL(5.8, "This struct is a temporary bridge for expansion state introp until we have persistent expansion state in TEDS")
-struct FTedsOutlinerExpansionStateBridge
+struct UE_EXPERIMENTAL(5.8, "This struct is a temporary bridge for expansion state introp until we have persistent expansion state in TEDS") FTedsOutlinerExpansionStateBridge
 {
 	TFunction<bool(RowHandle)> GetExpansionState;
 	TFunction<void(RowHandle, bool)> SetExpansionState;

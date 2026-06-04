@@ -10,8 +10,7 @@
 class UInteractiveToolsContext;
 
 /** Describes a tool type to be registered into a UInteractiveToolManager. */
-UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
-struct FTool
+struct UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future") FTool
 {
 	/** ITF Tool Identifier (ToolManager tool type id) */
 	FString Name;
@@ -32,8 +31,7 @@ struct FTool
  * All per-context state (registered tool ids, acquired features, behavior sets, etc.) is owned by
  * UToolGroupManager in FEnabledToolGroupState.
  */
-UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
-class FToolGroup
+class UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future") FToolGroup
 {
 public:
 	/** A shared, reference-counted feature installed into a UInteractiveToolsContext. */

@@ -15,8 +15,7 @@ namespace UE::RecordFeatures
  * This is highly experimental and subject to change or removal without notice or warning.
  * This is for internal use only.
  */
-UE_EXPERIMENTAL(5.8, "This is an experimental class and should only be used internally. Subject to change or removal.")
-class FRecordingFeatures
+class UE_EXPERIMENTAL(5.8, "This is an experimental class and should only be used internally. Subject to change or removal.") FRecordingFeatures
 {
 public:
 	/** Gets if the Recorder Feature is available. */

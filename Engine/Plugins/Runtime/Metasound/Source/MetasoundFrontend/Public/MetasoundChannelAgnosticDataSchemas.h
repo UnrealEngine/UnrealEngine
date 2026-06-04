@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -35,9 +35,8 @@ namespace Metasound
 }
 
 USTRUCT()
-struct FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -60,9 +59,8 @@ struct FCatDataTypeSchema
 };
 
 USTRUCT()
-struct FCatSoundfieldDataSchema : public FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatSoundfieldDataSchema : public FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -70,9 +68,8 @@ struct FCatSoundfieldDataSchema : public FCatDataTypeSchema
 };
 
 USTRUCT()
-struct FCatDiscreteChannel
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatDiscreteChannel
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -89,17 +86,15 @@ struct FCatDiscreteChannel
 };
 
 UENUM()
-UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
-enum class ECatDiscreteOrderPolicy : uint32
+enum class UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") ECatDiscreteOrderPolicy : uint32
 {
 	ChannelEnum,					// Format uses the order of the AudioMixerChannel (which is the same as WavFormatEx) 
 	Explicit,						// If explicit, use the Order[] array here to define it. 
 };
 
 USTRUCT()
-struct FCatDiscreteDataSchema : public FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatDiscreteDataSchema : public FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 
 	UPROPERTY()
@@ -113,8 +108,7 @@ struct FCatDiscreteDataSchema : public FCatDataTypeSchema
 };
 
 USTRUCT()
-struct FCatCompositeDataSchema : public FCatDataTypeSchema
+struct UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental") FCatCompositeDataSchema : public FCatDataTypeSchema
 {
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")	
 	GENERATED_BODY()
 };

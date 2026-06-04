@@ -6,8 +6,7 @@
 
 namespace Audio
 {
-	UE_EXPERIMENTAL(5.8, "AudioMixer Generator Source API is experimental and likely to change.")
-	class IAudioMixerGeneratorSource
+	class UE_EXPERIMENTAL(5.8, "AudioMixer Generator Source API is experimental and likely to change.") IAudioMixerGeneratorSource
 	{
 	public:
 		virtual ~IAudioMixerGeneratorSource() = default;
