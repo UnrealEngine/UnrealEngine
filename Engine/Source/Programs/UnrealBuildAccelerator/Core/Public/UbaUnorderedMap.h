@@ -378,6 +378,45 @@ namespace uba
 			size_type ts = m_size;      m_size = o.m_size;               o.m_size = ts;
 		}
 
+		void merge_move(UnorderedMap& o)
+		{
+			if (&o == this || !o.m_buckets)
+				return;
+			size_type combined = m_size + o.m_size;
+			if (combined > m_bucketCount)
+				reserve(combined);
+			Node* rejects = nullptr;
+			size_type rejectCount = 0;
+			for (size_type i = 0; i < o.m_bucketCount; ++i)
+			{
+				Node* n = o.m_buckets[i];
+				o.m_buckets[i] = nullptr;
+				while (n)
+				{
+					Node* nx = n->next;
+					size_type b = bucket_of(n->kv.first);
+					Node* e = m_buckets[b];
+					for (; e; e = e->next)
+						if (KeyEqual{}(e->kv.first, n->kv.first)) break;
+					if (e)
+					{
+						n->next = rejects;
+						rejects = n;
+						++rejectCount;
+					}
+					else
+					{
+						n->next = m_buckets[b];
+						m_buckets[b] = n;
+						++m_size;
+					}
+					n = nx;
+				}
+			}
+			o.m_buckets[0] = rejects;
+			o.m_size = rejectCount;
+		}
+
 	private:
 		template<typename It>
 		It first_iter() const
@@ -683,6 +722,45 @@ namespace uba
 			Node** tb = m_buckets;        m_buckets = o.m_buckets;         o.m_buckets = tb;
 			size_type tc = m_bucketCount; m_bucketCount = o.m_bucketCount; o.m_bucketCount = tc;
 			size_type ts = m_size;        m_size = o.m_size;               o.m_size = ts;
+		}
+
+		void merge_move(UnorderedSet& o)
+		{
+			if (&o == this || !o.m_buckets)
+				return;
+			size_type combined = m_size + o.m_size;
+			if (combined > m_bucketCount)
+				reserve(combined);
+			Node* rejects = nullptr;
+			size_type rejectCount = 0;
+			for (size_type i = 0; i < o.m_bucketCount; ++i)
+			{
+				Node* n = o.m_buckets[i];
+				o.m_buckets[i] = nullptr;
+				while (n)
+				{
+					Node* nx = n->next;
+					size_type b = bucket_of(n->key);
+					Node* e = m_buckets[b];
+					for (; e; e = e->next)
+						if (KeyEqual{}(e->key, n->key)) break;
+					if (e)
+					{
+						n->next = rejects;
+						rejects = n;
+						++rejectCount;
+					}
+					else
+					{
+						n->next = m_buckets[b];
+						m_buckets[b] = n;
+						++m_size;
+					}
+					n = nx;
+				}
+			}
+			o.m_buckets[0] = rejects;
+			o.m_size = rejectCount;
 		}
 
 	private:
