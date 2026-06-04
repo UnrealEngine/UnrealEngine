@@ -389,6 +389,8 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 
 void FDownlinkBandwidthManager::Tick()
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_DownlinkBandwidthManager_Tick);
+
 	// Called as a background poll to see if redistribution is needed
 	DistributeBandwidth();
 
