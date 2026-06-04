@@ -195,9 +195,9 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 			OutResult.Item = INDEX_NONE;
 			OutResult.BoneName = NAME_None;
 
-			// if we have a geometry component let's extract the index of the active piece we have a hit for
 			if (const IPhysicsProxyBase* ActorProxy = Actor.GetProxy())
 			{
+				// If this is a geometry collection, extract info about the piece we hit.
 				if (ActorProxy->GetType() == EPhysicsProxyType::GeometryCollectionType)
 				{
 					const FGeometryCollectionPhysicsProxy* ConcreteProxy = static_cast<const FGeometryCollectionPhysicsProxy*>(ActorProxy);
@@ -205,6 +205,12 @@ static void SetHitResultFromShapeAndFaceIndex(const FPhysicsShape& Shape,  const
 					OutResult.Item = ItemIndex.GetItemIndex();
 					OutResult.BoneName = ConcreteProxy->GetTransformName_External(ItemIndex);
 					OutResult.PhysicsObject = PossibleOwner->GetPhysicsObjectById(OutResult.Item);
+				}
+				else if (ActorProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
+				{
+					// TODO: The cluster union needs to be recursed into. This is handled currently for GT only in SceneQuery.cpp, but should be generalized later.
+					const Chaos::FClusterUnionPhysicsProxy* ConcreteProxy = static_cast<const Chaos::FClusterUnionPhysicsProxy*>(ActorProxy);
+					OutResult.PhysicsObject = ConcreteProxy->GetPhysicsObjectHandle();
 				}
 			}
 		}
@@ -714,15 +720,6 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 		const FPhysicsActorHandle& PhysicsActor = BodyInst->GetActorReferenceWithWelding();
 		OutOverlap.PhysicsObject = PhysicsActor ? PhysicsActor->GetPhysicsObject() : nullptr;
 
-		if (OutOverlap.PhysicsObject != nullptr)
-		{
-			OutOverlap.PhysicsObjectOwner = OutOverlap.Component;
-			if (FChaosUserEntityAppend* ChaosUserEntityAppend = FChaosUserData::Get<FChaosUserEntityAppend>(Actor.UserData()))
-			{
-				OutOverlap.PhysicsObjectOwner = ChaosUserEntityAppend->GetOwnerObject();
-			}
-		}
-
 		// Set ItemIndex
 		int32 ItemIndex = INDEX_NONE;
 		// To avoid migrations, we always set the body index and we defer bMultiBodyOverlap to the getter
@@ -736,6 +733,11 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 		}
 #endif
 		OutOverlap.SetItemIndex(ItemIndex);
+	}
+	else if (Chaos::FPhysicsObject* PhysObject = GetPhysicsObjectFromUserData(Actor))
+	{
+		OutOverlap.PhysicsObject = PhysObject;
+		OutOverlap.SetItemIndex(Chaos::FPhysicsObjectInterface::GetId(PhysObject));
 	}
 	else
 	{
@@ -751,14 +753,21 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 			OutOverlap.Component = PossibleOwner;
 			OutOverlap.SetItemIndex(INDEX_NONE);
 
-			// If this is a geometry collection, we can do more to extract the properly ItemIndex.
 			if (const IPhysicsProxyBase* ActorProxy = Actor.GetProxy())
 			{
+				// If this is a geometry collection, extract info about the piece we hit.
 				if (ActorProxy->GetType() == EPhysicsProxyType::GeometryCollectionType)
 				{
 					const FGeometryCollectionPhysicsProxy* ConcreteProxy = static_cast<const FGeometryCollectionPhysicsProxy*>(ActorProxy);
 					const FGeometryCollectionItemIndex ItemIndex = ConcreteProxy->GetItemIndexFromGTParticle_External(Actor.CastToRigidParticle());
 					OutOverlap.SetItemIndex(ItemIndex.GetItemIndex());
+					OutOverlap.PhysicsObject = PossibleOwner->GetPhysicsObjectById(OutOverlap.GetItemIndexInternal());
+				}
+				else if (ActorProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
+				{
+					// TODO: The cluster union needs to be recursed into. This is handled currently for GT only in SceneQuery.cpp, but should be generalized later.
+					const Chaos::FClusterUnionPhysicsProxy* ConcreteProxy = static_cast<const Chaos::FClusterUnionPhysicsProxy*>(ActorProxy);
+					OutOverlap.PhysicsObject = ConcreteProxy->GetPhysicsObjectHandle();
 				}
 			}
 
@@ -766,6 +775,16 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 		else
 		{
 			ensureMsgf(false, TEXT("ConvertQueryOverlap called with bad payload type"));
+		}
+	}
+
+	// Update the owner now that we know the PhysicsObject and Component hit (Mirrors SetHitResultFromShapeAndFaceIndex).
+	if (OutOverlap.PhysicsObject != nullptr)
+	{
+		OutOverlap.PhysicsObjectOwner = OutOverlap.Component;
+		if (FChaosUserEntityAppend* ChaosUserEntityAppend = FChaosUserData::Get<FChaosUserEntityAppend>(Actor.UserData()))
+		{
+			OutOverlap.PhysicsObjectOwner = ChaosUserEntityAppend->GetOwnerObject();
 		}
 	}
 }

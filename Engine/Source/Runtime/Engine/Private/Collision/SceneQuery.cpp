@@ -588,6 +588,7 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 
 			// This block is only necessary on the game thread when dealing with cluster unions.
 			// TODO: Is there a way to get this to generalize better to the PT as well? Right now it depends on GT functions on the cluster union component.
+			// TODO: The PT will only return the root right now and not recurse. This can be implemented for the PT using the ClusterUnionManager.
 			if constexpr (Traits::IsExternalData())
 			{
 				auto DoClusterUnionTrace = [&GeomInputs, &Start, &End, TraceChannel, &Params, &ResponseParams, &ObjectParams](const FHitResult& OriginalHit, auto& NewHit)
@@ -1170,6 +1171,7 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 
 					// This block is only necessary on the game thread when dealing with cluster unions.
 					// TODO: Is there a way to get this to generalize better to the PT as well? Right now it depends on GT functions on the cluster union component.
+					// TODO: The PT will only return the root right now and not recurse. This can be implemented for the PT using the ClusterUnionManager.
 					if constexpr (std::is_base_of_v<ChaosInterface::FActorShape, OverlapHitType>)
 					{
 						auto DoClusterUnionOverlap = [&GeomPose, &Geom, TraceChannel, &Params, &ResponseParams, &ObjectParams](const FOverlapResult& OriginalOverlap, TArray<FOverlapResult>& NewOverlaps)
