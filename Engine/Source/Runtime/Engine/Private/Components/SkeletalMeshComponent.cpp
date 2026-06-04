@@ -2304,6 +2304,10 @@ void USkeletalMeshComponent::ComputeValidMeshPoseTransforms(TArray<FBoneIndexTyp
 		return;
 	}
 #endif
+	if (SkeletalMesh->GetAlwaysAnimateHiddenBones())
+	{
+		return;
+	}
 
 	const TArray<uint8>& EditableBoneVisibilityStates = SkeletalMeshComponent->GetEditableBoneVisibilityStates();
 	if (SkeletalMeshComponent->ShouldUpdateBoneVisibility() && EditableBoneVisibilityStates.Num() > 0)

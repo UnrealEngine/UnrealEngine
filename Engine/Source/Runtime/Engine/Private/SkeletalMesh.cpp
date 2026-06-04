@@ -440,6 +440,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bSupportRayTracing = true;
 	RayTracingMinLOD = 0;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	bAlwaysAnimateHiddenBones = false;
 }
 
 USkeletalMesh::USkeletalMesh(FVTableHelper& Helper)

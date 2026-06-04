@@ -134,6 +134,7 @@ enum class ESkeletalMeshAsyncProperties : uint64
 	OverlayMaterial = 1llu << 57,
 	OverlayMaterialMaxDrawDistance = 1llu << 58,
 	TargetMeshDeformers = 1llu << 59,
+	AlwaysAnimateHiddenBones = 1llu << 60,
 	All = MAX_uint64
 };
 
@@ -1436,6 +1437,27 @@ public:
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetEnablePerPolyCollision() or USkeletalMesh::SetEnablePerPolyCollision().")
 	UPROPERTY(EditAnywhere, Category = Physics)
 	uint8 bEnablePerPolyCollision : 1;
+
+private:
+	
+	/** When true, hidden bones are always animated (see USkinnedMeshComponent::HideBone). Does not unhide bones
+	*  on the render time. Does not support live-edit during PIE. */
+	UPROPERTY(EditAnywhere, Category = Animation)
+	uint8 bAlwaysAnimateHiddenBones : 1;
+
+public:
+
+	bool GetAlwaysAnimateHiddenBones() const
+	{
+		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AlwaysAnimateHiddenBones, ESkinnedAssetAsyncPropertyLockType::ReadOnly);
+		return bAlwaysAnimateHiddenBones != 0;
+	}
+
+	void SetAlwaysAnimateHiddenBones(bool bInAlwaysAnimateHiddenBones)
+	{
+		WaitUntilAsyncPropertyReleased(ESkeletalMeshAsyncProperties::AlwaysAnimateHiddenBones);
+		bAlwaysAnimateHiddenBones = bInAlwaysAnimateHiddenBones;
+	}
 
 	static FName GetEnablePerPolyCollisionMemberName()
 	{
