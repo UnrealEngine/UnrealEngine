@@ -82,7 +82,7 @@ PACKAGE_SCOPE:
 	EPurchaseValidationMethod GetPurchaseValidationMethod(XStoreProductKind ProductKind) const;
 
 private:
-	typedef TFunction<void(const FString& /*ErrorCode*/)> TCallDelegateOnError;
+	typedef TFunction<void(const FString& /*ErrorMessage*/, const FString& /*ErrorCode*/)> TCallDelegateOnError;
 	bool GetGDKUserInfoOrCallDelegateOnError(FUniqueNetIdGDKRef OutGDKUserId, FGDKUserHandle& OutGDKUser, FGDKContextHandle& OutUserGDKContext, const TCallDelegateOnError& CallDelegateOnError);
 	TOptional<FUniqueOfferId> GetStoreGDKOfferIdOrCallDelegateOnError(const FPurchaseCheckoutRequest& CheckoutRequest, const TCallDelegateOnError& CallDelegateOnError);
 

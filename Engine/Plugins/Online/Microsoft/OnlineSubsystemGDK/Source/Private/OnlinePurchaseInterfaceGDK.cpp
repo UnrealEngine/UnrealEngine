@@ -116,9 +116,9 @@ bool FOnlinePurchaseGDK::IsAllowedToPurchase(const FUniqueNetId& UserId, FOnline
 void FOnlinePurchaseGDK::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseCheckoutComplete& Delegate)
 {
 	// Lambda to wrap calling our delegate with an error and logging the message
-	auto CallDelegateError = [this, &Delegate](const FString& ErrorMessage, EOnlineErrorResult Result = EOnlineErrorResult::Unknown)
+	auto CallDelegateError = [this, &Delegate](const FString& ErrorMessage, const FString& ErrorCode, EOnlineErrorResult Result = EOnlineErrorResult::FailExtended)
 	{
-		GDKSubsystem->ExecuteNextTick([Delegate, ErrorMessage, Result]
+		GDKSubsystem->ExecuteNextTick([Delegate, ErrorMessage, ErrorCode, Result]
 		{
 			UE_LOG_ONLINE_PURCHASE(Error, TEXT("%s"), *ErrorMessage);
 
@@ -126,13 +126,13 @@ void FOnlinePurchaseGDK::Checkout(const FUniqueNetId& UserId, const FPurchaseChe
 			PurchaseReceipt->TransactionState = EPurchaseTransactionState::Failed;
 
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FOnlinePurchaseGDK_Checkout_Delegate);
-			Delegate.ExecuteIfBound(FOnlineError(Result), PurchaseReceipt);
+			Delegate.ExecuteIfBound(ONLINE_ERROR(Result, ErrorCode), PurchaseReceipt);
 		});
 	};
 
 	if (bIsCurrentlyInCheckout)
 	{
-		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout failed, another purchase already in progress."));
+		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout failed, another purchase already in progress."), TEXT("checkout_pending"));
 		return;
 	}
 
@@ -147,7 +147,7 @@ void FOnlinePurchaseGDK::Checkout(const FUniqueNetId& UserId, const FPurchaseChe
 
 	if (GDKSubsystem->GetStoreGDK()->BlockMismatchedStoreUser(GDKUser))
 	{
-		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout There is mismatch between the local user and the store user."), EOnlineErrorResult::MismatchedUser);
+		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout There is mismatch between the local user and the store user."), TEXT("mismatched_user"), EOnlineErrorResult::MismatchedUser);
 		return;
 	}
 
@@ -165,20 +165,20 @@ void FOnlinePurchaseGDK::Checkout(const FUniqueNetId& UserId, const FPurchaseChe
 void FOnlinePurchaseGDK::Checkout(const FUniqueNetId& UserId, const FPurchaseCheckoutRequest& CheckoutRequest, const FOnPurchaseReceiptlessCheckoutComplete& Delegate)
 {
 	// Lambda to wrap calling our delegate with an error and logging the message
-	auto CallDelegateError = [this, &Delegate](const FString& ErrorMessage, EOnlineErrorResult Result = EOnlineErrorResult::Unknown)
+	auto CallDelegateError = [this, &Delegate](const FString& ErrorMessage, const FString& ErrorCode, EOnlineErrorResult Result = EOnlineErrorResult::FailExtended)
 	{
-		GDKSubsystem->ExecuteNextTick([Delegate, ErrorMessage, Result]
+		GDKSubsystem->ExecuteNextTick([Delegate, ErrorMessage, ErrorCode, Result]
 			{
 				UE_LOG_ONLINE_PURCHASE(Error, TEXT("%s"), *ErrorMessage);
 
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_FOnlinePurchaseGDK_Checkout_Delegate);
-				Delegate.ExecuteIfBound(FOnlineError(Result));
+				Delegate.ExecuteIfBound(ONLINE_ERROR(Result, ErrorCode));
 			});
 	};
 
 	if (bIsCurrentlyInCheckout)
 	{
-		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout failed, another purchase already in progress."));
+		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout failed, another purchase already in progress."), TEXT("checkout_pending"));
 		return;
 	}
 
@@ -193,7 +193,7 @@ void FOnlinePurchaseGDK::Checkout(const FUniqueNetId& UserId, const FPurchaseChe
 
 	if (GDKSubsystem->GetStoreGDK()->BlockMismatchedStoreUser(GDKUser))
 	{
-		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout There is mismatch between the local user and the store user."), EOnlineErrorResult::MismatchedUser);
+		CallDelegateError(TEXT("FOnlinePurchaseGDK::Checkout There is mismatch between the local user and the store user."), TEXT("mismatched_user"), EOnlineErrorResult::MismatchedUser);
 		return;
 	}
 
@@ -213,14 +213,14 @@ bool FOnlinePurchaseGDK::GetGDKUserInfoOrCallDelegateOnError(FUniqueNetIdGDKRef 
 	OutGDKUser = GDKSubsystem->GetIdentityGDK()->GetUserForUniqueNetId(*GDKUserId);
 	if (!OutGDKUser)
 	{
-		CallDelegateOnError(FString::Printf(TEXT("FOnlinePurchaseGDK::Checkout failed due to unknown user %s."), *(GDKUserId.Get().ToDebugString())));
+		CallDelegateOnError(FString::Printf(TEXT("FOnlinePurchaseGDK::Checkout failed due to unknown user %s."), *(GDKUserId.Get().ToDebugString())), TEXT("unknown_user"));
 		return false;
 	}
 
 	OutUserGDKContext = GDKSubsystem->GetGDKContext(OutGDKUser);
 	if (!OutUserGDKContext)
 	{
-		CallDelegateOnError(FString::Printf(TEXT("FOnlinePurchaseGDK::Checkout failed due to missing context for user %s."), *(GDKUserId.Get().ToDebugString())));
+		CallDelegateOnError(FString::Printf(TEXT("FOnlinePurchaseGDK::Checkout failed due to missing context for user %s."), *(GDKUserId.Get().ToDebugString())), TEXT("missing_context"));
 		return false;
 	}
 
@@ -232,12 +232,12 @@ TOptional<FUniqueOfferId> FOnlinePurchaseGDK::GetStoreGDKOfferIdOrCallDelegateOn
 	TOptional<FUniqueOfferId> StoreGDKOfferId;
 	if (CheckoutRequest.PurchaseOffers.Num() == 0)
 	{
-		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, there were no entries passed to purchase"));
+		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, there were no entries passed to purchase"), TEXT("no_offers"));
 		return StoreGDKOfferId;
 	}
 	if (CheckoutRequest.PurchaseOffers.Num() != 1)
 	{
-		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, there were more than one entry passed to purchase. GDK currently only supports one."));
+		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, there were more than one entry passed to purchase. GDK currently only supports one."), TEXT("multiple_offers"));
 		return StoreGDKOfferId;
 	}
 	check(CheckoutRequest.PurchaseOffers.IsValidIndex(0));
@@ -245,20 +245,20 @@ TOptional<FUniqueOfferId> FOnlinePurchaseGDK::GetStoreGDKOfferIdOrCallDelegateOn
 
 	if (Entry.Quantity != 1)
 	{
-		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, purchase quantity not set to one. GDK currently only supports one."));
+		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, purchase quantity not set to one. GDK currently only supports one."), TEXT("bad_quantity"));
 		return StoreGDKOfferId;
 	}
 
 	if (Entry.OfferId.IsEmpty())
 	{
-		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, OfferId is blank."));
+		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, OfferId is blank."), TEXT("blank_offer_id"));
 		return StoreGDKOfferId;
 	}
 
 	TSharedPtr<FOnlineStoreOfferGDK> GDKOffer = StaticCastSharedPtr<FOnlineStoreOfferGDK>(GDKSubsystem->GetStoreGDK()->GetOffer(Entry.OfferId));
 	if (!GDKOffer.IsValid())
 	{
-		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, Could not find corresponding offer."));
+		CallDelegateOnError(TEXT("FOnlinePurchaseGDK::Checkout failed, Could not find corresponding offer."), TEXT("offer_not_found"));
 		return StoreGDKOfferId;
 	}
 
