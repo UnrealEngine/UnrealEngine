@@ -484,6 +484,14 @@ TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval(
 	TEXT("Interval for any dynamic-only cascade to call RenderDepth if reuse is on."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseFarInterval(
+	TEXT("r.Shadow.CSMShadowDepthReuse.FarInterval"),
+	-1,
+	TEXT("Override for far cascades interval to call RenderDepth if reuse is on. Only affects the static/combined far pass. A dynamic-only far pass still uses DynamicInterval\n")
+	TEXT("-1: Inherit r.Shadow.CSMShadowDepthReuse.Interval (default - far cascades behave exactly as before)\n")
+	TEXT(">=1: Use this interval to set and override the value set by via r.Shadow.CSMShadowDepthReuse.Interval\n"),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask(
 	TEXT("r.Shadow.CSMShadowDepthReuse.DynamicCascadeMask"),
 	0,
@@ -3797,9 +3805,24 @@ bool FProjectedShadowInfo::ShouldCSMRenderDepthThisFrame(
 		return false;
 	}
 
-	const uint32 Interval = static_cast<uint32>(FMath::Max<int32>(bIsDynamicOnly
-		? CVarCSMShadowDepthReuseDynamicInterval.GetValueOnRenderThread()
-		: CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread(), 1));
+	// Select the re-render interval for this cascade. There are 3 possible cases:
+	//   - When depth reuse is on and r.Shadow.CSMShadowDepthReuse.SeparateDynamic is set, dynamic passes (both CSM and Far cascades) will use DynamicInterval
+	//   - When r.Shadow.CSMShadowDepthReuse.FarInterval is set, far-shadow static/combined cascades will use FarInterval when it is set to >=0
+	//   - Every other case will use the shared near Interval
+	int32 IntervalValue;
+	if (bIsDynamicOnly)
+	{
+		IntervalValue = CVarCSMShadowDepthReuseDynamicInterval.GetValueOnRenderThread();
+	}
+	else if (CascadeSettings.bFarShadowCascade && CVarCSMShadowDepthReuseFarInterval.GetValueOnRenderThread() >= 0)
+	{
+		IntervalValue = CVarCSMShadowDepthReuseFarInterval.GetValueOnRenderThread();
+	}
+	else
+	{
+		IntervalValue = CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread();
+	}
+	const uint32 Interval = static_cast<uint32>(FMath::Max<int32>(IntervalValue, 1));
 
 	uint32 CurrentFrame = Scene->GetFrameNumberRenderThread();
 	uint32 PreviousFrame = CSMDepthReuse->PreviousRenderDepthFrameNumber;

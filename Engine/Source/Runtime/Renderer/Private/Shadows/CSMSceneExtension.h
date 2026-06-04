@@ -20,6 +20,7 @@ extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseSeparateDynamic;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicCascadeMask;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseInterval;
 extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseDynamicInterval;
+extern TAutoConsoleVariable<int32> CVarCSMShadowDepthReuseFarInterval;
 
 /**
  * Cached shadow map data for whole-scene shadows (CSM, point, spot).
