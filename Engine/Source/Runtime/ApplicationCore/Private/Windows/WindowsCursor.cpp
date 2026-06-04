@@ -11,7 +11,6 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
-#include "Tasks/Pipe.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <Ole2.h>
@@ -283,9 +282,12 @@ void FWindowsCursor::Show( bool bShow )
 	}
 }
 
-static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
+static TOptional<RECT> ClipBounds;
+static double ClipBoundsSetTime;
+static bool bClipBoundsSafetyTick;
+static void HandleDynamicClip()
 {
-	if (InClipBounds.IsSet())
+	if (ClipBounds.IsSet())
 	{
 		static const DWORD ProcessId = GetCurrentProcessId();
 		const HWND hWnd = GetForegroundWindow();
@@ -295,13 +297,13 @@ static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
 			RECT WindowRect;
 			if (GetWindowRect(hWnd, &WindowRect))
 			{
-				const RECT& ClipRect = InClipBounds.GetValue();
+				const RECT& ClipRect = ClipBounds.GetValue();
 				const bool bAllowClip =
 					(FMath::Max(WindowRect.left, ClipRect.left) < FMath::Min(WindowRect.right, ClipRect.right)) &&
 					(FMath::Max(WindowRect.top, ClipRect.top) < FMath::Min(WindowRect.bottom, ClipRect.bottom));
 				if (bAllowClip)
 				{
-					::ClipCursor(&InClipBounds.GetValue());
+					::ClipCursor(&ClipBounds.GetValue());
 				}
 			}
 		}
@@ -312,21 +314,18 @@ static void HandleDynamicClipTask(const TOptional<RECT>& InClipBounds)
 	}
 }
 
-static TOptional<RECT> ClipBounds;
-static UE::Tasks::FPipe ClipPipe{ UE_SOURCE_LOCATION };
-static void HandleDynamicClip()
-{
-	ClipPipe.Launch(
-		UE_SOURCE_LOCATION,
-		[InClipBounds = ClipBounds] { HandleDynamicClipTask(InClipBounds); },
-		UE::Tasks::ETaskPriority::BackgroundLow);
-}
-
 void FWindowsCursor::Tick()
 {
 	if (CVarDynamicLockToggle.GetValueOnGameThread() && ClipBounds.IsSet())
 	{
-		HandleDynamicClip();
+		// Windows can undo ClipCursor while window events are flying around.
+		// Use time-based hack to reinforce for now.
+		if (bClipBoundsSafetyTick ||
+			((FPlatformTime::Seconds() - ClipBoundsSetTime) < 2.))
+		{
+			HandleDynamicClip();
+			bClipBoundsSafetyTick = false;
+		}
 	}
 }
 
@@ -337,6 +336,8 @@ void FWindowsCursor::Lock( const RECT* const Bounds )
 		if (Bounds)
 		{
 			ClipBounds.Emplace(*Bounds);
+			ClipBoundsSetTime = FPlatformTime::Seconds();
+			bClipBoundsSafetyTick = true;
 		}
 		else
 		{
