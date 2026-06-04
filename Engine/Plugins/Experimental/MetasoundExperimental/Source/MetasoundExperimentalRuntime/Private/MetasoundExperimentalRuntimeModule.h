@@ -2,18 +2,14 @@
 
 #pragma once
 
-#include "Containers/Array.h"
 #include "Modules/ModuleInterface.h"
 
 
 class FMetasoundExperimentalRuntimeModule : public IModuleInterface
-{ 
+{
 public:
 	//~ Begin IModuleInterface API
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface API
-
-private:
-	TArray<FName> RegisteredDataSchemas;
 };

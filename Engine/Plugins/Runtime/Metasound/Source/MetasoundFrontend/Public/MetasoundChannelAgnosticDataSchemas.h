@@ -11,8 +11,20 @@ namespace Metasound
 	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
 	METASOUNDFRONTEND_API TArray<FName> LoadChannelAgnosticDataSchemas(const FString& InContentPath);
 	
-	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")		
+	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
 	METASOUNDFRONTEND_API void UnloadChannelAgnosticDataSchemas(const TArray<FName>&);
+
+	// Idempotently loads the channel-agnostic data schemas (from the MetasoundExperimental
+	// plugin content) exactly once. Safe to call from both the experimental module startup and
+	// the lazy default-format path (EnsureDefaultTypesRegistered). The JSON schemas are the
+	// single source of truth for the concrete CAT formats, so loading once avoids the
+	// order-dependent double-registration that otherwise trips the channel-type asserts.
+	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API void EnsureChannelAgnosticDataSchemasLoaded();
+
+	// Unloads any schemas previously loaded by EnsureChannelAgnosticDataSchemasLoaded().
+	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")
+	METASOUNDFRONTEND_API void UnloadAllChannelAgnosticDataSchemas();
 
 	// Put these here for now.
 	UE_EXPERIMENTAL(5.8, "Channel Angostic Types are Experimental")

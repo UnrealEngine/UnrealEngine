@@ -141,6 +141,16 @@ namespace Audio
 		const FChannelTypeFamily* GetDefaultChild() const { return DefaultChild; }
 
 		/**
+		 * If this type is its parent's default child, clear the parent's DefaultChild back-pointer
+		 * (so the parent can accept a new default child later). Called by the registry when this
+		 * type is unregistered — otherwise the parent keeps a dangling DefaultChild and a later
+		 * re-registration of a default child trips the FChannelTypeFamily ctor's
+		 * check(DefaultChild == nullptr). Const because it mutates the parent, not this.
+		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API void DetachFromParentDefault() const;
+
+		/**
 		 * Num of channels  
 		 * @return >= 0
 		 */

@@ -915,6 +915,69 @@ namespace Metasound
 		}
 	}
 
+	namespace ChannelAgnosticDataSchemasPrivate
+	{
+		static bool bSchemasLoaded = false;
+		static TArray<FName> LoadedSchemas;
+
+		// If non-empty, overrides the directory the CAT JSON schemas are loaded from. Point this
+		// at a nonexistent path to simulate the schema content not deploying (which exercises the
+		// hardcoded default-format failsafe in EnsureDefaultTypesRegistered). Used by tests and as
+		// a repro/diagnostic aid for the undeployed-data case.
+		static FString GSchemaContentPathOverride;
+		static FAutoConsoleVariableRef CVarSchemaContentPathOverride(
+			TEXT("au.metasound.cat.SchemaContentPathOverride"),
+			GSchemaContentPathOverride,
+			TEXT("If non-empty, overrides the directory the Channel Agnostic Type (CAT) JSON schemas are loaded from. Point at a nonexistent path to simulate schemas not deploying and exercise the hardcoded default-format failsafe."),
+			ECVF_Default);
+
+		static FString GetExperimentalPluginContentPath()
+		{
+			if (!GSchemaContentPathOverride.IsEmpty())
+			{
+				return GSchemaContentPathOverride;
+			}
+
+			if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MetasoundExperimental")); Plugin.IsValid())
+			{
+				return Plugin->GetContentDir();
+			}
+
+			// Some targets don't appear to return the plugin, so fall back to this.
+			return FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Runtime/Experimental/MetasoundExperimental/Content"));
+		}
+	}
+
+	void EnsureChannelAgnosticDataSchemasLoaded()
+	{
+		using namespace ChannelAgnosticDataSchemasPrivate;
+
+		// The JSON data schemas are the single source of truth for the concrete CAT formats
+		// (Cat:Mono, Cat:Mono1Dot0, ...). They can be reached from two places: the experimental
+		// module's StartupModule, and the lazy default-format path (EnsureDefaultTypesRegistered,
+		// which the localization gather hits early because it force-loads all plugins). Load them
+		// exactly once so neither ordering double-registers the types (which would trip the
+		// channel-type DefaultChild / bitmask asserts). The flag is set before loading so any
+		// re-entrant call is a no-op.
+		if (!bSchemasLoaded)
+		{
+			bSchemasLoaded = true;
+			LoadedSchemas = LoadChannelAgnosticDataSchemas(GetExperimentalPluginContentPath());
+		}
+	}
+
+	void UnloadAllChannelAgnosticDataSchemas()
+	{
+		using namespace ChannelAgnosticDataSchemasPrivate;
+
+		if (bSchemasLoaded)
+		{
+			UnloadChannelAgnosticDataSchemas(LoadedSchemas);
+			LoadedSchemas.Reset();
+			bSchemasLoaded = false;
+		}
+	}
+
 	// Put these here for now.
 	FName AddNamespaceToName(const FName InDatatype, const FName InNamespace)
 	{
