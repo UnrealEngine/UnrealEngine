@@ -35,7 +35,7 @@ namespace UE::UAF
 
 	void FUAFSimpleTransitionNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		SCOPED_NAMED_EVENT(AnimNode_Update_UAFBasocTransitionNode, FColor::Blue);
+		SCOPED_NAMED_EVENT(AnimNode_Update_UAFSimpleTransitionNode, FColor::Blue);
 
 		FUAFTimedTransitionNode::PreUpdate(Context);
 		
