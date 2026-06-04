@@ -335,7 +335,7 @@ namespace uba
 								success = false;
 								return;
 							}
-							acc.l.insert(symbolFile.imports.begin(), symbolFile.imports.end());
+							acc.l.merge_move(symbolFile.imports);
 						}, TCV("ObjFilesDeps"));
 				}, 1, TC("ObjFilesDepsAll"));
 
@@ -383,9 +383,9 @@ namespace uba
 						success = false;
 						return;
 					}
-					acc.li.insert(symbolFile.imports.begin(), symbolFile.imports.end());
-					acc.le.insert(symbolFile.exports.begin(), symbolFile.exports.end());
-					acc.lx.insert(symbolFile.explicitExports.begin(), symbolFile.explicitExports.end());
+					acc.li.merge_move(symbolFile.imports);
+					acc.le.merge_move(symbolFile.exports);
+					acc.lx.merge_move(symbolFile.explicitExports);
 				}, TCV("ObjFilesToStrip"));
 
 			// THIS IS REALLY IMPORTANT. We rely on work state dtors to have all maps being properly populated.
