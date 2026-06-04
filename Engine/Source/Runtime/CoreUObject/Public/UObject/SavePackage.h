@@ -12,6 +12,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/Optional.h"
 #include "Misc/OutputDeviceError.h"
 #include "ObjectMacros.h"
@@ -87,7 +88,7 @@ struct FSavePackageArgs
 	 */
 	FDateTime FinalTimeStamp;
 	/** Receives error/warning messages sent by the Save, to log and respond to their severity level. */
-	FOutputDevice* Error = GError;
+	FOutputDevice* Error = GWarn;
 	/** Structure to hold longer-lifetime parameters that apply to multiple saves */
 	FSavePackageContext* SavePackageContext = nullptr;
 
