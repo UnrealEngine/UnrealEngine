@@ -4,6 +4,7 @@
 #include "UbaEnvironment.h"
 #include "UbaFile.h"
 #include "UbaImportLibWriter.h"
+#include "UbaImportStubWriterElf.h"
 #include "UbaMap.h"
 #include "UbaPathUtils.h"
 #include "UbaVersion.h"
@@ -246,9 +247,14 @@ namespace uba
 				{
 					return PrintHelp(TC(""));
 				}
-				else if (objFile.empty() && name[0] != '-' && name[0] != '/')
+				else if (name[0] != '-' && (!IsWindows || name[0] != '/')) // positional input (POSIX abs paths begin with '/')
 				{
-					objFile = name.data;
+					if (writeImpLib)
+						objFilesForImpLib.push_back(name.data);
+					else if (objFile.empty())
+						objFile = name.data;
+					else
+						objFilesForImpLib.push_back(name.data);
 					return 0;
 				}
 				else
@@ -388,18 +394,18 @@ namespace uba
 					return -1;
 			//logger.Info(TC("Reduced export count from %llu to %llu"), totalExportCount.load(), totalKeptExportCount.size());
 
-			#if PLATFORM_WINDOWS
 			// If /L was given, write the import lib straight from the computed export set in this same pass —
-			// no intermediate obj round-trip, no separate lib.exe step. Export set matches exports.obj's .drectve:
+			// no intermediate obj round-trip. Export set matches exports.obj's .drectve:
 			// (allExternalImports ∩ allExports) ∪ explicit /EXPORT: ∪ ThisIsAnUnrealEngineModule. Names for the
 			// intersection come from the import side (exports may carry only a hash); explicit names are verbatim.
+			// Windows target -> COFF import lib (Windows host only). ELF target (Linux/Android) -> stub .so.
 			if (!exportsImpLibFile.empty())
 			{
 				UnorderedExports libExports;
-				auto addExport = [&](const char* name, u32 len, u8 isData)
+				auto addExport = [&](const char* name, u32 len, u8 isData, u64 size)
 					{
 						StringKey key = ToStringKeyRaw(name, len);
-						libExports.try_emplace(key, ExportInfo{ std::string(name, len), isData, 0 });
+						libExports.try_emplace(key, ExportInfo{ std::string(name, len), isData, 0, size });
 					};
 
 				for (auto& imp : allExternalImports)
@@ -410,32 +416,18 @@ namespace uba
 					auto findIt = allExports.find(ToStringKeyRaw(name, len));
 					if (findIt == allExports.end())
 						continue;
-					addExport(name, len, findIt->second.isData);
+					addExport(name, len, findIt->second.isData, findIt->second.size);
 				}
 
 				const char* unrealMarker = "ThisIsAnUnrealEngineModule";
 				if (allExports.find(ToStringKeyRaw(unrealMarker, u32(strlen(unrealMarker)))) != allExports.end())
-					addExport(unrealMarker, u32(strlen(unrealMarker)), 0);
+					addExport(unrealMarker, u32(strlen(unrealMarker)), 0, 0);
 
 				// Explicit exports — exported regardless of whether any dependent imports them (addExport dedups).
 				for (auto& kv : allExplicitExports)
-					addExport(kv.second.symbol.c_str(), u32(kv.second.symbol.size()), kv.second.isData);
+					addExport(kv.second.symbol.c_str(), u32(kv.second.symbol.size()), kv.second.isData, kv.second.size);
 
-				// Assign index by sorted name. The set above is gathered from unordered containers (and under
-				// ParallelFor), so insertion order varies run-to-run; ImportLibWriter orders its offset table by
-				// index, so without this the lib would have an identical symbol set but non-deterministic bytes.
-				{
-					Vector<UnorderedExports::value_type*> ordered;
-					ordered.reserve(libExports.size());
-					for (auto& kv : libExports)
-						ordered.push_back(&kv);
-					std::sort(ordered.begin(), ordered.end(), [](const UnorderedExports::value_type* a, const UnorderedExports::value_type* b) { return a->second.symbol < b->second.symbol; });
-					u32 i = 0;
-					for (auto* kv : ordered)
-						kv->second.index = i++;
-				}
-
-				// Lib name drives the DLL name baked into the import lib. Use /M; fall back to the output filename.
+				// Lib name drives the DLL name / SONAME baked into the import lib. Use /M; fall back to the output filename.
 				StringBuffer<> libNameBuf;
 				if (!moduleName.empty())
 					libNameBuf.Append(moduleName);
@@ -444,12 +436,44 @@ namespace uba
 				char libNameNarrow[256];
 				libNameBuf.Parse(libNameNarrow, sizeof(libNameNarrow));
 
-				ImportLibWriter writer;
-				if (!writer.Write(logger, libExports, libNameNarrow, exportsImpLibFile.c_str()))
-					return -1;
-				//logger.Info(TC("Wrote import lib %s (%u exports)"), exportsImpLibFile.c_str(), (u32)libExports.size());
+				bool targetIsElf = platform.find(TC("Linux")) != TString::npos || platform.find(TC("Android")) != TString::npos;
+				if (targetIsElf)
+				{
+					// soname must equal the real .so's filename (the /L output basename), so dependents' DT_NEEDED
+					// names the real library — not /M (which is the bare module name, no lib prefix / .so suffix).
+					StringBuffer<> sonameBuf;
+					sonameBuf.AppendFileName(exportsImpLibFile.c_str());
+					char sonameNarrow[256];
+					sonameBuf.Parse(sonameNarrow, sizeof(sonameNarrow));
+					u16 machine = (platform.find(TC("Arm64")) != TString::npos || platform.find(TC("arm64")) != TString::npos) ? ElfMachine_Aarch64 : ElfMachine_X86_64;
+					if (!ImportStubWriterElf::Write(logger, libExports, sonameNarrow, machine, exportsImpLibFile.c_str()))
+						return -1;
+				}
+				else
+				{
+					#if PLATFORM_WINDOWS
+					// Assign index by sorted name. The set above is gathered from unordered containers (and under
+					// ParallelFor), so insertion order varies run-to-run; ImportLibWriter orders its offset table by
+					// index, so without this the lib would have an identical symbol set but non-deterministic bytes.
+					{
+						Vector<UnorderedExports::value_type*> ordered;
+						ordered.reserve(libExports.size());
+						for (auto& kv : libExports)
+							ordered.push_back(&kv);
+						std::sort(ordered.begin(), ordered.end(), [](const UnorderedExports::value_type* a, const UnorderedExports::value_type* b) { return a->second.symbol < b->second.symbol; });
+						u32 i = 0;
+						for (auto* kv : ordered)
+							kv->second.index = i++;
+					}
+
+					ImportLibWriter writer;
+					if (!writer.Write(logger, libExports, libNameNarrow, exportsImpLibFile.c_str()))
+						return -1;
+					#else
+					return PrintHelp(TC("COFF import lib (/L for a Windows target) requires a Windows host"));
+					#endif
+				}
 			}
-			#endif
 		}
 		else if (writeImpLib)
 		{
@@ -486,7 +510,28 @@ namespace uba
 			if (impLibName.empty() && objFiles.size() == 1)
 				impLibName = objFiles[0]->GetLibName();
 
-			writer.Write(logger, objFiles, impLibName.c_str(), impLibFile.c_str());
+			bool targetIsElf = platform.find(TC("Linux")) != TString::npos || platform.find(TC("Android")) != TString::npos;
+			if (targetIsElf)
+			{
+				UnorderedExports merged;
+				for (ObjectFile* o : objFiles)
+					if (o)
+						for (auto& kv : o->GetExports())
+							merged.try_emplace(kv.first, kv.second);
+				if (impLibName.empty()) // SONAME: fall back to the output filename
+				{
+					StringBuffer<> n;
+					n.AppendFileName(impLibFile.c_str());
+					char buf[256];
+					n.Parse(buf, sizeof(buf));
+					impLibName = buf;
+				}
+				u16 machine = (platform.find(TC("Arm64")) != TString::npos || platform.find(TC("arm64")) != TString::npos) ? ElfMachine_Aarch64 : ElfMachine_X86_64;
+				if (!ImportStubWriterElf::Write(logger, merged, impLibName.c_str(), machine, impLibFile.c_str()))
+					return -1;
+			}
+			else
+				writer.Write(logger, objFiles, impLibName.c_str(), impLibFile.c_str());
 		}
 		else
 		{

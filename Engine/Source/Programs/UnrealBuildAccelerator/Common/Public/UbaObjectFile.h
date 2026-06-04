@@ -20,7 +20,7 @@ namespace uba
 	using AllInternalImports = UnorderedSymbols;
 	using ExtraExports = Vector<std::string>;
 
-	struct ExportInfo { std::string symbol; u8 isData = 0; u32 index = 0; };
+	struct ExportInfo { std::string symbol; u8 isData = 0; u32 index = 0; u64 size = 0; };
 	using UnorderedExports = UnorderedMap<StringKey, ExportInfo>;
 
 	using AllExports = UnorderedExports;
