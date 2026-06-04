@@ -388,6 +388,11 @@ namespace UnrealBuildTool
 			return [];
 		}
 
+		public virtual string GetMergedModulesImportLibName(string moduleName)
+		{
+			return String.Empty;
+		}
+
 		/// <summary>
 		/// Runs the provided tool and argument. Returns the output, using a rexex capture if one is provided
 		/// </summary>
