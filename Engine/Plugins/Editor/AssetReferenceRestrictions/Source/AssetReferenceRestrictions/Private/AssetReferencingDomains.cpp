@@ -155,6 +155,8 @@ FDomainDatabase::~FDomainDatabase()
 	PluginManager.OnNewPluginCreated().RemoveAll(this);
 	PluginManager.OnNewPluginMounted().RemoveAll(this);
 	PluginManager.OnPluginEdited().RemoveAll(this);
+	FPackageName::OnMountPointMounted().RemoveAll(this);
+	FPackageName::OnMountPointDismounted().RemoveAll(this);
 }
 
 void FDomainDatabase::RebuildFromScratch()
@@ -279,6 +281,20 @@ void FDomainDatabase::RebuildFromScratch()
 		NeverCookDomain->DomainRootPaths = DomainRootPaths.Array();
 	}
 
+	// Add the automation domain for tests if the associated mount point is present.
+	// (see UAutomationUtilsBlueprintLibrary::AddAutomationMountPoint() as its usage).
+	{
+		static const TCHAR AutomationMountPoint[] = TEXT("/Automation/");
+		if (FPackageName::MountPointExists(AutomationMountPoint))
+		{
+			TSharedPtr<FDomainData> Domain = FindOrAddDomainByName(TEXT("AutomationDomain"));
+			Domain->UserFacingDomainName = LOCTEXT("AutomationDomain", "Test Automation Content (typically temporary)");
+			Domain->bCanBeSeenByEverything = true;
+			Domain->bCanSeeEverything = true;
+			Domain->DomainRootPaths.AddUnique(AutomationMountPoint);
+		}
+	}
+
 	// Rebuild the path map
 	PathMap = MakeShared<FDomainPathNode>(nullptr, FString{});
 	for (const auto& KVP : DomainNameMap)
@@ -325,7 +341,8 @@ void FDomainDatabase::Init()
 	PluginManager.OnNewPluginCreated().AddRaw(this, &FDomainDatabase::OnPluginCreatedOrMounted);
 	PluginManager.OnNewPluginMounted().AddRaw(this, &FDomainDatabase::OnPluginCreatedOrMounted);
 	PluginManager.OnPluginEdited().AddRaw(this, &FDomainDatabase::OnPluginCreatedOrMounted);
-	
+	FPackageName::OnMountPointMounted().AddRaw(this, &FDomainDatabase::OnMountPointMounted);
+	FPackageName::OnMountPointDismounted().AddRaw(this, &FDomainDatabase::OnMountPointDismounted);
 }
 
 void FDomainDatabase::MarkDirty()
@@ -587,6 +604,16 @@ void FDomainDatabase::AddDomainVisibilityList(TSharedPtr<FDomainData> Domain, co
 			Domain->DomainsVisibleFromHere.Add(FindOrAddDomainByName(OtherDomainName));
 		}
 	}
+}
+
+void FDomainDatabase::OnMountPointMounted(const TRefCountPtr<UE::PackageName::IMountPoint>&)
+{
+	MarkDirty();
+}
+
+void FDomainDatabase::OnMountPointDismounted(const TRefCountPtr<UE::PackageName::IMountPoint>&)
+{
+	MarkDirty();
 }
 
 #undef LOCTEXT_NAMESPACE

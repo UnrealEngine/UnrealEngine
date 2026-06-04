@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Internationalization/Text.h"
+#include "Misc/MountPoint.h"
+#include "Templates/RefCounting.h"
 
 #define UE_API ASSETREFERENCERESTRICTIONS_API
 
@@ -87,6 +89,10 @@ private:
 	UE_API void BuildUnrestrictedDomainFromPlugin(TSharedRef<IPlugin> Plugin);
 
 	UE_API void AddDomainVisibilityList(TSharedPtr<FDomainData> Domain, const TArray<FString>& VisibilityList);
+
+	UE_API void OnMountPointMounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
+	UE_API void OnMountPointDismounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
+
 private:
 	// Map from domain name to 
 	TMap<FString, TSharedPtr<FDomainData>> DomainNameMap;
