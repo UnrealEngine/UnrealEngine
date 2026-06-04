@@ -25,19 +25,7 @@ void FUAFRigVMAssetEditorDataCustomization::CustomizeDetails(IDetailLayoutBuilde
 	{
 		return;
 	}
-
-	static const FName SharedVariableReferencesCategoryName(TEXT("SharedVariableReferences"));
-
-	TArray<FName> CategoryNames;
-	DetailBuilder.GetCategoryNames(CategoryNames);
-	for (const FName& CategoryName : CategoryNames)
-	{
-		if (CategoryName != SharedVariableReferencesCategoryName)
-		{
-			DetailBuilder.HideCategory(CategoryName);
-		}
-	}
-
+	
 	TArray<UUAFRigVMAssetEditorData*> EditorDatas;
 	for (const TWeakObjectPtr<UObject>& WeakObject : ObjectsBeingCustomized)
 	{
@@ -56,6 +44,7 @@ void FUAFRigVMAssetEditorDataCustomization::CustomizeDetails(IDetailLayoutBuilde
 		WeakEditorData = EditorDatas[0];
 	}
 
+	static const FName SharedVariableReferencesCategoryName(TEXT("SharedVariableReferences"));
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(SharedVariableReferencesCategoryName,	LOCTEXT("SharedVariableReferencesCategory", "Shared Variable References"),ECategoryPriority::Important);
 	FSharedVariablesEntryCustomization::BuildSharedVariableReferencesCategory(Category, EditorDatas, {}, WeakLayoutBuilder);
 }
