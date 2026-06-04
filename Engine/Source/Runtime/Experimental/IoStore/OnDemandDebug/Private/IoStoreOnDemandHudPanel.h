@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
 #include "IO/IoStoreOnDemand.h"
 
@@ -23,13 +24,40 @@ private:
 	/** UDebugDrawService callback. Invoked during the viewport draw, when the debug canvas is valid. */
 	void OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController);
 
+	/** This frame's data rate values produced by UpdateThroughputHistory: live readings for the numeric label plus the derived scale and scroll phase for the graph. */
+	struct FThroughputReadout
+	{
+		/** Newest live throughput sample, KiB/s. Shown in the numeric label. */
+		uint32 CurrentThroughputKiBps = 0;
+
+		/** Current rate limit cap, KiB/s. Shown in the numeric label. A non-positive value means uncapped. */
+		int32 CurrentCapKiBps = 0;
+
+		/** Retained-history peak rounded up to a "nice" Y-axis maximum. */
+		uint32 NicePeak = 0;
+
+		/** Elapsed seconds since the last pushed sample, in [0, 1), driving the smooth horizontal scroll. */
+		float Phase = 0.0f;
+
+		/** Slot capacity the graph is laid out for (iax.HudDataRateSampleCount). */
+		int32 MaxSamples = 0;
+	};
+
+	/** Samples the HTTP throughput, advances the once-per-second history ring buffer, and returns this frame's readout. */
+	FThroughputReadout UpdateThroughputHistory(double Now);
+
 	FDelegateHandle DebugDrawDelegateHandle;
 
-	FOnDemandHttpStats HttpStats;
-	uint32 ThroughputSamples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
-	uint32 PreviousThroughputSamples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
-	int32 RateLimitSamples[FOnDemandHttpStats::SAMPLE_COUNT] = {};
-	uint32 PeakThroughputKiBps = 0;
+	/**
+	 * Stabilized throughput samples, newest first. Once per second the value that has settled out of the newest API
+	 * slot is pushed onto the front. The buffer is capped at iax.HudDataRateSampleCount; when full, the oldest
+	 * sample is dropped off the back.
+	 */
+	TArray<uint32> ThroughputHistory;
+
+	/** HTTP rate limit cap recorded for each entry in ThroughputHistory, kept in lockstep. A non-positive value means uncapped. */
+	TArray<int32> RateLimitHistory;
+
 	double LastThroughputPollTime = 0.0;
 };
 
