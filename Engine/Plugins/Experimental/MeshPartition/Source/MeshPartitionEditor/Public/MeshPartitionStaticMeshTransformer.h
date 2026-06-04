@@ -242,6 +242,18 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && NaniteFallbackTarget == ENaniteFallbackTarget::RelativeError", ClampMin = "0.0"))
 	float NaniteFallbackRelativeError = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite"))
+	bool bEnableRayTracingProxy = false;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && bEnableRayTracingProxy"))
+	ENaniteFallbackTarget RayTracingFallbackTarget = ENaniteFallbackTarget::Auto;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && bEnableRayTracingProxy"))
+	float RayTracingFallbackPercentTriangles = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Nanite", meta = (EditCondition = "bUseNanite && bEnableRayTracingProxy"))
+	float RayTracingFallbackRelativeError = 2.f;
 };
 
 } // namespace UE::MeshPartition

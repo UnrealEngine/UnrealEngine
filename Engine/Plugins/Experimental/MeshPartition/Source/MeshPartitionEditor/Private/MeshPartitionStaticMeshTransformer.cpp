@@ -198,6 +198,11 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 	InDependencies += NaniteFallbackTarget;
 	InDependencies += NaniteFallbackPercentTriangles;
 	InDependencies += NaniteFallbackRelativeError;
+
+	InDependencies += bEnableRayTracingProxy;
+	InDependencies += RayTracingFallbackTarget;
+	InDependencies += RayTracingFallbackRelativeError;
+	InDependencies += RayTracingFallbackPercentTriangles;
 }
 
 TArray<UStaticMesh*> FStaticMeshTransformer::CreateStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext) const
@@ -538,6 +543,11 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 			Params.NaniteFallbackTarget = NaniteFallbackTarget;
 			Params.NaniteFallbackPercentTriangles = NaniteFallbackPercentTriangles;
 			Params.NaniteFallbackRelativeError = NaniteFallbackRelativeError;
+
+			Params.bEnableRayTracingProxy = bEnableRayTracingProxy;
+			Params.RayTracingFallbackTarget = RayTracingFallbackTarget;
+			Params.RayTracingFallbackRelativeError = RayTracingFallbackRelativeError;
+			Params.RayTracingFallbackPercentTriangles = RayTracingFallbackPercentTriangles;
 
 			FStaticMeshDescriptor Descriptor;
 			Descriptor.CollisionProfileName = CollisionProfile.Name;
