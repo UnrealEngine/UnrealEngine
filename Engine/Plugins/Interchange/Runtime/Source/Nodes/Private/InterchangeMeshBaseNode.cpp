@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InterchangeMeshBaseNode.h"
+#include "InterchangeBoneNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeMeshBaseNode)
 
@@ -43,7 +44,25 @@ FName UInterchangeMeshBaseNode::GetIconName() const
 	return FName(*MeshIconName);
 }
 
+FString UInterchangeMeshBaseNode::GetSkeletonRootBoneUid(const UInterchangeBaseNodeContainer* BaseNodeContainer) const
+{
+	if (!BaseNodeContainer)
+	{
+		return TEXT("");
+	}
 
+	FString SkeletonDependencyUid;
+	if (GetSkeletonDependencyUid(SkeletonDependencyUid) && !SkeletonDependencyUid.IsEmpty())
+	{
+		FString SkeletonRootBoneUid = UInterchangeBoneNode::GetSkeletonRootBoneUid(BaseNodeContainer, SkeletonDependencyUid);
+		if (!SkeletonRootBoneUid.IsEmpty()) 
+		{
+			return SkeletonRootBoneUid;
+		}
+	}
+
+	return TEXT("");
+}
 
 bool UInterchangeMeshBaseNode::GetSkeletonDependencyUid(FString& AttributeValue) const
 {

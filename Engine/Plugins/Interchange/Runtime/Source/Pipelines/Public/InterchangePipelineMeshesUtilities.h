@@ -99,6 +99,7 @@ struct FInterchangeMeshGeometry
 		, bHasAssemblyPartDependencies(false)
 		, AssemblyPartDependenciesArray()
 		, AllUnderlyingMeshNodeUidsArray()
+		, SkeletonRootBoneUid()
 	{
 	}
 
@@ -140,9 +141,8 @@ struct FInterchangeMeshGeometry
 	EInterchangeMeshSkinCompositionType GetMeshSkinCompositionType() const { return MeshSkinComposition; }
 	bool HasMorphTargetDependencies() const { return bHasMorphTargetDependencies; };
 	bool HasAssemblyPartDependencies() const { return bHasAssemblyPartDependencies; };
-	void GetAssemblyPartDependencies(TArray<FString>& AssemblyPartDependencies) const { AssemblyPartDependencies = AssemblyPartDependenciesArray; };
-	
-	FString GetSkeletonRootUid(const UInterchangeBaseNodeContainer& BaseNodeContainer, const TArray<FString>& SkeletonRootNodeUids) const;
+	void GetAssemblyPartDependencies(TArray<FString>& AssemblyPartDependencies) const { AssemblyPartDependencies = AssemblyPartDependenciesArray; }
+	FString GetSkeletonRootBoneUid() const { return SkeletonRootBoneUid; }
 
 private:
 
@@ -153,6 +153,7 @@ private:
 	bool bHasAssemblyPartDependencies;
 	TArray<FString> AssemblyPartDependenciesArray;
 	TArray<FString> AllUnderlyingMeshNodeUidsArray;
+	FString SkeletonRootBoneUid;
 };
 
 /*

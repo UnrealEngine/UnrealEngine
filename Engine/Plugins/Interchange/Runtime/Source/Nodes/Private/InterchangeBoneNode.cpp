@@ -122,3 +122,31 @@ bool UInterchangeBoneNode::GetGlobalMatrixForT0Rebinding(FMatrix& AttributeValue
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(GlobalMatrixForT0Rebinding, FMatrix);
 }
+
+FString UInterchangeBoneNode::GetSkeletonRootBoneUid(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& BoneNodeUid)
+{
+	if (!BaseNodeContainer || BoneNodeUid.IsEmpty())
+	{
+		return FString();
+	}
+
+	// Walk up while the parent is still a bone; the topmost UInterchangeBoneNode is the skeleton root.
+	FString RootBoneUid = BoneNodeUid;
+	TSet<FString> VisitedUids;
+	const UInterchangeBaseNode* Node = BaseNodeContainer->GetNode(RootBoneUid);
+	while (Node && !VisitedUids.Contains(RootBoneUid))
+	{
+		VisitedUids.Add(RootBoneUid);
+
+		const UInterchangeBaseNode* ParentNode = BaseNodeContainer->GetNode(Node->GetParentUid());
+		if (!ParentNode || !ParentNode->IsA(UInterchangeBoneNode::StaticClass()))
+		{
+			break;
+		}
+
+		RootBoneUid = ParentNode->GetUniqueID();
+		Node = ParentNode;
+	}
+
+	return RootBoneUid;
+}

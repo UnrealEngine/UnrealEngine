@@ -90,7 +90,7 @@ public:
 	* Sets the LODContainer's SkeletonDependencyUid based on the mesh LOD's Skeleton Dependencies. 
 	* Warns if there is a mismatch. In case of mismatch, defaults to static (non-skinned).
 	*/
-	UE_API void SetSkeletonDependencyUidFromContent(UInterchangeBaseNodeContainer* NodeContainer);
+	UE_API void SetSkeletonDependencyUidFromContent(const UInterchangeBaseNodeContainer* NodeContainer);
 
 	/**********************************
 	* Virtual functions overrides Begin

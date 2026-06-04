@@ -113,6 +113,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Bone")
 	UE_API bool GetGlobalMatrixForT0Rebinding(FMatrix& AttributeValue) const;
 
+	/** Gets the Skeleton's Root Bone Uid from the provided Bone Uid*/
+	UE_API static FString GetSkeletonRootBoneUid(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& BoneNodeUid);
 
 private:
 	//Scene node Local bind pose transforms

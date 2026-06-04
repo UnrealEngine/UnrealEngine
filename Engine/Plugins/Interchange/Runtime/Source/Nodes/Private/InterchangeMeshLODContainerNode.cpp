@@ -220,7 +220,7 @@ FString UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(const FString&
 	return MeshLODContainerPrefix + OriginalUid;
 }
 
-void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(UInterchangeBaseNodeContainer* NodeContainer)
+void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(const UInterchangeBaseNodeContainer* NodeContainer)
 {
 	if (!NodeContainer)
 	{
@@ -230,8 +230,7 @@ void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(UInte
 	FString MeshLODContainerDisplayLabel = GetDisplayLabel();
 
 	FString SkeletonDependencyUidCandidate = TEXT("");
-	FString MeshLODContainerSkeletonDependencyUID = TEXT("");;
-	GetSkeletonDependencyUid(MeshLODContainerSkeletonDependencyUID);
+	FString MeshLODContainerSkeletonRootBoneUID = GetSkeletonRootBoneUid(NodeContainer);
 
 	TSet<FString> ReferencedMeshUIDs;
 	GetAllReferencedMeshUids(ReferencedMeshUIDs);
@@ -245,12 +244,12 @@ void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(UInte
 		{
 			continue;
 		}
-		FString MeshSkeletonDependencyUid;
-		if (MeshNode->GetSkeletonDependencyUid(MeshSkeletonDependencyUid))
+		FString MeshSkeletonRootBoneUid = MeshNode->GetSkeletonRootBoneUid(NodeContainer);
+		if (!MeshSkeletonRootBoneUid.IsEmpty())
 		{
-			if (!MeshLODContainerSkeletonDependencyUID.IsEmpty())
+			if (!MeshLODContainerSkeletonRootBoneUID.IsEmpty())
 			{
-				if (!MeshSkeletonDependencyUid.Equals(MeshLODContainerSkeletonDependencyUID))
+				if (!MeshSkeletonRootBoneUid.Equals(MeshLODContainerSkeletonRootBoneUID))
 				{
 					bFoundMisMatch = true;
 
@@ -263,11 +262,11 @@ void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(UInte
 			{
 				if (SkeletonDependencyUidCandidate.IsEmpty())
 				{
-					SkeletonDependencyUidCandidate = MeshSkeletonDependencyUid;
+					SkeletonDependencyUidCandidate = MeshSkeletonRootBoneUid;
 				}
 				else
 				{
-					if (!SkeletonDependencyUidCandidate.Equals(MeshSkeletonDependencyUid))
+					if (!SkeletonDependencyUidCandidate.Equals(MeshSkeletonRootBoneUid))
 					{
 						bFoundMisMatch = true;
 
@@ -279,7 +278,7 @@ void UInterchangeMeshLODContainerNode::SetSkeletonDependencyUidFromContent(UInte
 		}
 	}
 
-	if (MeshLODContainerSkeletonDependencyUID.IsEmpty() && 
+	if (MeshLODContainerSkeletonRootBoneUID.IsEmpty() &&
 		!SkeletonDependencyUidCandidate.IsEmpty() &&
 		!bFoundMisMatch)
 	{

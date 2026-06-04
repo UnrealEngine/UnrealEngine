@@ -167,6 +167,7 @@ void FInterchangeMeshGeometry::SetupMeshGeometry(const UInterchangeBaseNodeConta
 	bHasMorphTargetDependencies = MeshBaseNode->HasMorphTargetDependencies(&BaseNodeContainer);
 	bHasAssemblyPartDependencies = MeshBaseNode->HasAssemblyPartDependencies(&BaseNodeContainer);
 	AssemblyPartDependenciesArray = MeshBaseNode->GetAssemblyPartDependencies(&BaseNodeContainer);
+	SkeletonRootBoneUid = MeshBaseNode->GetSkeletonRootBoneUid(&BaseNodeContainer);
 }
 
 bool FInterchangeMeshInstance::DoNotInstantiateInLevel() const
@@ -180,28 +181,6 @@ bool FInterchangeMeshInstance::DoNotInstantiateInLevel() const
 		}
 	}
 	return false;
-}
-
-FString FInterchangeMeshGeometry::GetSkeletonRootUid(const UInterchangeBaseNodeContainer& BaseNodeContainer, const TArray<FString>& SkeletonRootNodeUids) const
-{
-	//We are not caching this as results depend on input.
-
-	FString JointNodeUid;
-	MeshBaseNode->GetSkeletonDependencyUid(JointNodeUid);
-	while (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()) && !SkeletonRootNodeUids.Contains(JointNodeUid))
-	{
-		const UInterchangeBaseNode* JointNode = BaseNodeContainer.GetNode(JointNodeUid);
-		if (ensureMsgf(JointNode, TEXT("Node set as SkeletonDependency must exist in the container!")))
-		{
-			JointNodeUid = JointNode->GetParentUid();
-		}
-		else
-		{
-			break;
-		}
-	}
-
-	return JointNodeUid;
 }
 
 bool FInterchangePipelineMeshesUtilitiesContext::IsStaticMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer)
@@ -962,7 +941,7 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 	//Find all translated scene node we need for this pipeline
 	bool bHasSockets = false;
 	BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>(
-		[&PipelineMeshesUtilities, &BaseNodeContainer, &SkeletonRootNodeUids, &bHasSockets, &ProcessMeshNode](const FString& NodeUid, const UInterchangeSceneNode* SceneNode)
+		[&PipelineMeshesUtilities, &BaseNodeContainer, &bHasSockets, &ProcessMeshNode](const FString& NodeUid, const UInterchangeSceneNode* SceneNode)
 		{
 			FString AssetInstanceUid;
 			if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
@@ -1057,10 +1036,10 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 			continue;
 		}
 		//Find the root joint for this MeshGeometry
-		FString JointNodeUid = MeshGeometry.GetSkeletonRootUid(*BaseNodeContainer, SkeletonRootNodeUids);
-		if (SkeletonRootNodeUids.Contains(JointNodeUid))
+		FString SkeletonRootBoneUid = MeshGeometry.GetSkeletonRootBoneUid();
+		if (SkeletonRootNodeUids.Contains(SkeletonRootBoneUid))
 		{
-			PipelineMeshesUtilities->SkeletonRootUidPerMeshUid.Add(MeshGeometry.MeshBaseNode->GetUniqueID(), JointNodeUid);
+			PipelineMeshesUtilities->SkeletonRootUidPerMeshUid.Add(MeshGeometry.MeshBaseNode->GetUniqueID(), SkeletonRootBoneUid);
 		}
 	}
 

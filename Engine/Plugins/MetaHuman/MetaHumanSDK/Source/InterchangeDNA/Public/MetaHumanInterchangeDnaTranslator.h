@@ -116,10 +116,6 @@ private:
 	/** Returns a string containing joint hierarchy as expected by the Interchange system */
 	UE_API FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
 
-	/** Returns the number of Parents for the given JointIndex */
-	UE_API uint32 GetJointHierarchyParentCount(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;
-
-
 	/** Add the hard-coded joints that are missing in the DNA file but is expected by the import */
 	UE_API FString AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform, const FDNAConfig& DNAConfig) const;
 

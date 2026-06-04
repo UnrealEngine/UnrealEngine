@@ -52,12 +52,15 @@ public:
 	 */
 	UE_API virtual FName GetIconName() const override;
 
+	/** Get the skeleton dependency's RootBone UID. Returns empty string if SkeletonDependencyUid is not set. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
+	UE_API FString GetSkeletonRootBoneUid(const UInterchangeBaseNodeContainer* BaseNodeContainer) const;
 
-	/** Get the skeleton dependency UID. Returns false if not set. */
+	/** Get the skeleton dependency UID (an arbitrary Bone's UID on the desired Skeleton). Returns false if not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool GetSkeletonDependencyUid(FString& AttributeValue) const;
 
-	/** Set the skeleton dependency UID. */
+	/** Set the skeleton dependency UID (an arbitrary Bone's UID on the desired Skeleton). */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool SetSkeletonDependencyUid(const FString& AttributeValue);
 

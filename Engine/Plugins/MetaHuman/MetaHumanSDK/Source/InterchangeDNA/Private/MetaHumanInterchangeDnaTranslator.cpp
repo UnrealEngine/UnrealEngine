@@ -323,28 +323,17 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			const int32 MeshVertexCount = DNAReader->GetVertexPositionCount(MeshIndex);
 			if (MeshVertexCount > 0)
 			{
-				uint32 SkeletonParentCount = UINT32_MAX;
-				int32 SkeletonJointIndex = INDEX_NONE;
-
 				for (int32 VertexIndex = 0; VertexIndex < MeshVertexCount; VertexIndex++)
 				{
 					TArrayView<const uint16> SkinJointIndices = DNAReader->GetSkinWeightsJointIndices(MeshIndex, VertexIndex);
 
-					for (int32 JointIndex : SkinJointIndices)
+					if (SkinJointIndices.Num())
 					{
-						uint32 CurrentJointParentCount = GetJointHierarchyParentCount(DNAReader, JointIndex);
-						if (SkeletonParentCount > CurrentJointParentCount)
-						{
-							SkeletonParentCount = CurrentJointParentCount;
-							SkeletonJointIndex = JointIndex;
-						}
-					}
-				}
+						FString JointUid = GetJointHierarchyName(DNAReader, SkinJointIndices[0]);
+						MeshNode->SetSkeletonDependencyUid(JointUid);
 
-				if (SkeletonJointIndex != INDEX_NONE)
-				{
-					FString JointUid = GetJointHierarchyName(DNAReader, SkeletonJointIndex);
-					MeshNode->SetSkeletonDependencyUid(JointUid);
+						break;
+					}
 				}
 			}
 
@@ -522,27 +511,6 @@ FString UMetaHumanInterchangeDnaTranslator::GetJointHierarchyName(TSharedPtr<IDN
 		}
 	}
 	return UniqueID;
-}
-
-uint32 UMetaHumanInterchangeDnaTranslator::GetJointHierarchyParentCount(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const
-{
-	TArray<FString> UniqueIDTokens;
-	int32 ParentIndex = JointIndex;
-	do
-	{
-		UniqueIDTokens.Add(InDNAReader->GetJointName(ParentIndex));
-		JointIndex = ParentIndex;
-		ParentIndex = InDNAReader->GetJointParentIndex(ParentIndex);
-
-	} while (ParentIndex != JointIndex);
-
-	// Add missing joints (in reverse order, root being the last token added)
-	for (auto it = UE::MetaHuman::DNAMissingJoints.rbegin(); it != UE::MetaHuman::DNAMissingJoints.rend(); ++it)
-	{
-		UniqueIDTokens.Add(*it);
-	}
-	uint32 ParentCount = UniqueIDTokens.Num() ? (UniqueIDTokens.Num() - 1) : 0;
-	return ParentCount;
 }
 
 FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBaseNodeContainer& NodeContainer, const FString& InLastNodeId, FTransform& OutCombinedTransform, const FDNAConfig& DNAConfig) const
