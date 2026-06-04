@@ -1525,14 +1525,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		const FDeferredAndroidMessage& DeferredMessage = DeferredMessages[MessageIndex];
 		const TCHAR Char = DeferredMessage.KeyEventData.modifier & AMETA_SHIFT_ON ? CharMapShift[DeferredMessage.KeyEventData.keyId] : CharMap[DeferredMessage.KeyEventData.keyId];
+		const bool bModKey = DeferredMessage.KeyEventData.modifier & (AMETA_CTRL_ON | AMETA_ALT_ON | AMETA_META_ON);  // Windows / Command key
 		
 		switch (DeferredMessage.messageType)
 		{
 
 			case MessageType_KeyDown:
-
 				MessageHandler->OnKeyDown(DeferredMessage.KeyEventData.keyId, Char, DeferredMessage.KeyEventData.isRepeat);
-				MessageHandler->OnKeyChar(Char,  DeferredMessage.KeyEventData.isRepeat);
+				if (!bModKey)
+				{
+					MessageHandler->OnKeyChar(Char, DeferredMessage.KeyEventData.isRepeat);
+				}
 				break;
 
 			case MessageType_KeyUp:
