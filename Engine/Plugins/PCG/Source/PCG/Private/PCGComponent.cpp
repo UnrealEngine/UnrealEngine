@@ -833,12 +833,10 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 	StopGenerationInProgress();
 #endif
 
-#if PCG_PROFILING_ENABLED
 	if (Subsystem)
 	{
 		Subsystem->OnPCGSourceGenerationDone(IsValidChecked(this) ? this : nullptr, EPCGGenerationStatus::Completed);
 	}
-#endif
 
 #if WITH_EDITOR
 	LocalChangedBounds = FBox(EForceInit::ForceInit);
@@ -964,9 +962,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	CurrentGenerationTask = InvalidPCGTaskId;
 	CurrentCleanupTask = InvalidPCGTaskId; // this is needed to support cancellation
 
-#if PCG_PROFILING_ENABLED
 	UPCGSubsystem* Subsystem = GetSubsystem();
-#endif
 
 #if WITH_EDITOR
 	CurrentRefreshTask = InvalidPCGTaskId;
@@ -985,12 +981,10 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 	// Notify Delegate next
 	OnPCGGraphCancelledDelegate.Broadcast(this);
 
-#if PCG_PROFILING_ENABLED
 	if (Subsystem)
 	{
 		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 	}
-#endif
 
 	PCGComponent::BroadcastDynamicDelegate(OnPCGGraphCancelledExternal, this);
 }

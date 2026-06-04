@@ -248,12 +248,10 @@ void UPCGRuntimeGenExecutionSource::OnGraphExecutionAborted(bool bQuiet, bool bC
 		ContainerHelper.CleanupUnusedManagedResources();
 	}
 
-#if PCG_PROFILING_ENABLED
 	if (IPCGBaseSubsystem* Subsystem = GetExecutionState().GetSubsystem())
 	{
 		Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 	}
-#endif // PCG_PROFILING_ENABLED
 }
 
 bool UPCGRuntimeGenExecutionSource::IsGenerating() const
@@ -295,12 +293,10 @@ FPCGTaskId UPCGRuntimeGenExecutionSource::Generate(const IPCGGraphExecutionState
 				This->bGenerated = true;
 				This->GenerationTaskId = InvalidPCGTaskId;
 
-#if PCG_PROFILING_ENABLED
 				if (IPCGBaseSubsystem* Subsystem = This->GetExecutionState().GetSubsystem())
 				{
 					Subsystem->OnPCGSourceGenerationDone(This, EPCGGenerationStatus::Completed);
 				}
-#endif // PCG_PROFILING_ENABLED
 
 				return true;
 			};

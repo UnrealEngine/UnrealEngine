@@ -58,12 +58,10 @@ UPCGGraphInstance* FPCGDefaultExecutionState::GetGraphInstance() const
 void FPCGDefaultExecutionState::OnGraphExecutionAborted(bool bQuiet, bool bCleanupUnusedResources)
 {
 	Source->CurrentGenerationTask = InvalidPCGTaskId;
-#if PCG_PROFILING_ENABLED
 	if (IPCGBaseSubsystem* Subsystem = GetSubsystem())
 	{
 		Subsystem->OnPCGSourceGenerationDone(Source, EPCGGenerationStatus::Aborted);
 	}
-#endif
 }
 
 void FPCGDefaultExecutionState::Cancel()
@@ -215,13 +213,11 @@ void UPCGDefaultExecutionSource::Generate()
 					This->State->OnPostProcess(InContext->InputData);
 
 					This->CurrentGenerationTask = InvalidPCGTaskId;
-#if PCG_PROFILING_ENABLED
 					if (WeakSubsystem.IsValid())
 					{
 						WeakSubsystem->OnPCGSourceGenerationDone(This, EPCGGenerationStatus::Completed);
 					}
-#endif // PCG_PROFILING_ENABLED
-					
+
 					return true;
 				},
 				/*InExecutionSource=*/this,
@@ -233,12 +229,10 @@ void UPCGDefaultExecutionSource::Generate()
 			
 			CurrentGenerationTask = Subsystem->ScheduleGeneric(Params);
 		}
-#if PCG_PROFILING_ENABLED
 		else
 		{
 			Subsystem->OnPCGSourceGenerationDone(this, EPCGGenerationStatus::Aborted);
 		}
-#endif // PCG_PROFILING_ENABLED
 	}
 }
 

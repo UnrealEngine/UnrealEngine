@@ -284,18 +284,20 @@ uint32 IPCGBaseSubsystem::GetGraphCacheEntryCount(IPCGElement* InElement) const
 }
 #endif // WITH_EDITOR
 
-#if PCG_PROFILING_ENABLED
 void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus)
 {
+	check(IsInGameThread());
+
+#if PCG_PROFILING_ENABLED
 	if (PCGProfilingLog::IsEnabled())
 	{
 		PCGProfilingLog::LogProfilingData(InExecutionSource, InStatus);
 	}
+#endif // PCG_PROFILING_ENABLED
 
-#if WITH_EDITOR
-	check(IsInGameThread());
 	OnPCGSourceGenerationDoneDelegate.Broadcast(this, InExecutionSource, InStatus);
 
+#if WITH_EDITOR
 	UPCGDefaultExecutionSource* ExecutionSource = Cast<UPCGDefaultExecutionSource>(InExecutionSource);
 	if (!ExecutionSource)
 	{
@@ -327,7 +329,6 @@ void IPCGBaseSubsystem::OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InEx
 	}
 #endif // WITH_EDITOR
 }
-#endif // PCG_PROFILING_ENABLED
 
 #if WITH_EDITOR
 void IPCGBaseSubsystem::SetDisableClearResults(bool bInDisableClearResults)

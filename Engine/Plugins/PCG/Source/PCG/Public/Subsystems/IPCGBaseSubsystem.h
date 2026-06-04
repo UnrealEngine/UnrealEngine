@@ -29,8 +29,9 @@ struct FPCGDataCollection;
 struct FPCGScheduleGenericParams;
 struct FPCGStack;
 
-#if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGSourceGenerationDone, IPCGBaseSubsystem*, IPCGGraphExecutionSource*, EPCGGenerationStatus);
+
+#if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_OneParam(FPCGOnPCGSourceUnregistered, IPCGGraphExecutionSource*);
 #endif // WITH_EDITOR
 
@@ -145,10 +146,11 @@ public:
 		return InMakeEntry();
 	}
 
-#if PCG_PROFILING_ENABLED
 public:
+	/** Notifies that a graph execution source finished (or aborted) generation. */
 	PCG_API virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus);
-#endif // PCG_PROFILING_ENABLED
+
+	FPCGOnPCGSourceGenerationDone& GetOnPCGSourceGenerationDone() { return OnPCGSourceGenerationDoneDelegate; }
 
 #if WITH_EDITOR
 public:
@@ -167,7 +169,6 @@ public:
 	/** Returns how many times InElement is present in the cache. */
 	PCG_API uint32 GetGraphCacheEntryCount(IPCGElement* InElement) const;
 
-	FPCGOnPCGSourceGenerationDone& GetOnPCGSourceGenerationDone() { return OnPCGSourceGenerationDoneDelegate; }
 	FPCGOnPCGSourceUnregistered& GetOnPCGSourceUnregistered() { return OnPCGSourceUnregisteredDelegate; }
 
 	/** Creates an execution source from the params and optionally tracks its lifetime and generation. Note this call is NOT THREADSAFE and as such this should be called only from the game thread. */
@@ -221,6 +222,9 @@ protected:
 
 	TSharedPtr<FPCGGraphExecutor> GraphExecutor;
 
+	/** Broadcast when a graph execution source finishes (or aborts) generation. */
+	FPCGOnPCGSourceGenerationDone OnPCGSourceGenerationDoneDelegate;
+
 #if WITH_EDITOR
 	PCG_API void SetDisableClearResults(bool bInDisableClearResults);
 
@@ -234,7 +238,6 @@ protected:
 
 	TArray<FGraphExecution> GraphExecutions;
 
-	FPCGOnPCGSourceGenerationDone OnPCGSourceGenerationDoneDelegate;
 	FPCGOnPCGSourceUnregistered OnPCGSourceUnregisteredDelegate;
 #endif // WITH_EDITOR
 };

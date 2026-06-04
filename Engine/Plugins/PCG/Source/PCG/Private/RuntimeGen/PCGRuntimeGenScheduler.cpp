@@ -284,6 +284,11 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 	FNetworkReplayDelegates::OnPreScrub.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrub);
 	FNetworkReplayDelegates::OnReplayScrubComplete.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrubComplete);
 
+	if (Subsystem)
+	{
+		Subsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGRuntimeGenScheduler::OnSourceGenerationDone);
+	}
+
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 	CVarRefreshSink = MakeUnique<FAutoConsoleVariableSink>(FConsoleCommandDelegate::CreateRaw(this, &FPCGRuntimeGenScheduler::OnCVarSinkFired));
 #endif // WITH_EDITOR || !UE_BUILD_SHIPPING
@@ -337,6 +342,21 @@ FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 	FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
 	FNetworkReplayDelegates::OnPreScrub.RemoveAll(this);
 	FNetworkReplayDelegates::OnReplayScrubComplete.RemoveAll(this);
+
+	if (Subsystem)
+	{
+		Subsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
+	}
+}
+
+void FPCGRuntimeGenScheduler::OnSourceGenerationDone(IPCGBaseSubsystem* /*InSubsystem*/, IPCGGraphExecutionSource* InSource, EPCGGenerationStatus /*InStatus*/)
+{
+	// An execution source finishing generation can leave partitions out of range (generation completing after the camera stopped).
+	// Arm a cleanup scan so the ChangeDetector can scan these.
+	if (InSource && InSource->GetExecutionState().IsManagedByRuntimeGenSystem())
+	{
+		bCleanupScanRequired = true;
+	}
 }
 
 void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDeltaTime, double InEndTime)

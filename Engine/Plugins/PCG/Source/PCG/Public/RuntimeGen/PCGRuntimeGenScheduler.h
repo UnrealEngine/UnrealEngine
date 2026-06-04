@@ -19,6 +19,7 @@ class FPCGTrackingManager;
 class FAutoConsoleVariableSink;
 #endif
 class FPCGGenSourceManager;
+class IPCGBaseSubsystem;
 class IPCGGenSourceBase;
 class ULevel;
 class ULevelStreaming;
@@ -233,6 +234,9 @@ private:
 
 	/** Called after network replay scrub completes. Resumes ticking so sources can re-register naturally. */
 	void OnNetworkReplayScrubComplete(UWorld* InWorld);
+
+	/** Called when any graph execution source finishes generation. */
+	void OnSourceGenerationDone(IPCGBaseSubsystem* InSubsystem, IPCGGraphExecutionSource* InSource, EPCGGenerationStatus InStatus);
 
 	/** Cleanup a local execution source along with its partition actor if it exists. */
 	void CleanupLocalSource(APCGPartitionActor* InPartitionActor, IPCGGraphExecutionSource* InLocalSource);
