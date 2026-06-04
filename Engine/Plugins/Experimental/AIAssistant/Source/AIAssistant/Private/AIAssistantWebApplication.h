@@ -51,7 +51,10 @@ namespace UE::AIAssistant
 			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
 			const FString& DevOptionsRawJson = FString());
 
-		virtual ~FWebApplication() = default;
+		virtual ~FWebApplication();
+
+		// Fires once when this WebApplication is being destroyed.
+		FSimpleMulticastDelegate OnShutdown;
 
 		// Disable move and delete.
 		FWebApplication(const FWebApplication&) = delete;

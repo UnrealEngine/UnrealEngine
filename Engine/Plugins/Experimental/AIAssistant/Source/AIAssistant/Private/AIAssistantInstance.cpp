@@ -1,0 +1,580 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AIAssistantInstance.h"
+#include "AIAssistantInstanceState.h"
+
+#include "Async/Future.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Optional.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/StrongObjectPtr.h"
+
+#include "AIAssistant.h"
+#include "AIAssistantConversationId.h"
+#include "AIAssistantTextMessage.h"
+#include "AIAssistantTypes.h"
+#include "AIAssistantSubsystem.h"
+#include "AIAssistantWebApplication.h"
+#include "AIAssistantWebBrowser.h"
+
+#include "ToolsetRegistry/DelegateHandle.h"
+
+namespace UE::AIAssistant
+{
+	static const FString AIAssistantUnavailableMessage = TEXT("AI Assistant is not available");
+	static const FString AIAssistantShutDownMessage =
+		TEXT("AI Assistant shut down before the operation completed");
+
+	static void WithAvailableWebApplication(
+		TFunction<void(TSharedRef<FWebApplication>)>&& UsingWebApplication,
+		TFunction<void(const FString&)>&& OnUnavailable)
+	{
+		UAIAssistantSubsystem::GetAIAssistantModule().EnsureAssistantPanelOpen();
+		TSharedPtr<SAIAssistantWebBrowser> WebBrowser =
+			UAIAssistantSubsystem::GetAIAssistantWebBrowserWidget();
+		if (!WebBrowser)
+		{
+			OnUnavailable(AIAssistantUnavailableMessage);
+			return;
+		}
+		const bool bCalled = WebBrowser->WithWebApplication(
+			[&UsingWebApplication](TSharedRef<FWebApplication> WebApplication)
+			{
+				UsingWebApplication(MoveTemp(WebApplication));
+			},
+			/*bCheckUsingWebApplicationIsCalled=*/false);
+		if (!bCalled)
+		{
+			OnUnavailable(AIAssistantUnavailableMessage);
+		}
+	}
+
+	// Unset means no agent text has arrived after the last user message; callers
+	// should wait for the next EAIAssistantConversationUpdateType::Complete event.
+	// Also Unset for a degenerate conversation with no user message at all; callers
+	// rely on FAIAssistantInstanceState::HandleWebApplicationShutdown as the cancellation
+	// channel for that case.
+	static TOptional<FString> ExtractLatestAgentText(const FConversation& Conversation)
+	{
+		int32 LastUserIdx = -1;
+		for (int32 Idx = Conversation.Messages.Num() - 1; Idx >= 0; --Idx)
+		{
+			if (Conversation.Messages[Idx].MessageRole == EMessageRole::User)
+			{
+				LastUserIdx = Idx;
+				break;
+			}
+		}
+		if (LastUserIdx == -1)
+		{
+			return {};
+		}
+		for (int32 Idx = Conversation.Messages.Num() - 1; Idx > LastUserIdx; --Idx)
+		{
+			const FMessage& Message = Conversation.Messages[Idx];
+			if (Message.MessageRole != EMessageRole::Agent)
+			{
+				continue;
+			}
+			for (const FMessageContent& Content : Message.MessageContent)
+			{
+				if (Content.ContentType != EMessageContentType::Text)
+				{
+					continue;
+				}
+				if (const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>())
+				{
+					return Text->Text;
+				}
+			}
+		}
+		return {};
+	}
+}
+
+namespace
+{
+	using UE::AIAssistant::FConversationId;
+	using UE::AIAssistant::FConversation;
+	using UE::AIAssistant::FConversationUpdateEvent;
+	using UE::AIAssistant::FAIAssistantInstanceState;
+	using UE::AIAssistant::FWebApplication;
+	using UE::AIAssistant::CreateUserMessage;
+	using UE::AIAssistant::FAddMessageToConversationOptions;
+	using UE::AIAssistant::MakeConversationId;
+
+	TStrongObjectPtr<UToolCallAsyncResultString> FutureToAsyncResult(
+		TFuture<TValueOrError<FString, FString>> Future)
+	{
+		TStrongObjectPtr<UToolCallAsyncResultString> Result(
+			NewObject<UToolCallAsyncResultString>());
+		MoveTemp(Future).Next(
+			[StrongResult = Result](TValueOrError<FString, FString> AsyncResult) mutable
+			{
+				if (AsyncResult.HasError())
+				{
+					StrongResult->SetError(AsyncResult.StealError());
+				}
+				else
+				{
+					StrongResult->SetValue(AsyncResult.StealValue());
+				}
+			});
+		return Result;
+	}
+
+	// Build a UToolCallAsyncResultString that has already failed with `Error`.
+	TStrongObjectPtr<UToolCallAsyncResultString> MakeImmediateErrorResult(FString Error)
+	{
+		TStrongObjectPtr<UToolCallAsyncResultString> Result(
+			NewObject<UToolCallAsyncResultString>());
+		Result->SetError(MoveTemp(Error));
+		return Result;
+	}
+
+	FAddMessageToConversationOptions BuildUserSendOptions(
+		const FString& InConversationId,
+		const FString& Message,
+		const FString& HiddenContext)
+	{
+		FAddMessageToConversationOptions Options = CreateUserMessage(Message, HiddenContext);
+		if (InConversationId.IsEmpty())
+		{
+			Options.NewConversation = true;
+		}
+		else
+		{
+			Options.ConversationId = MakeConversationId(InConversationId);
+		}
+		return Options;
+	}
+
+}
+
+namespace UE::AIAssistant
+{
+	// State machine that drives SendTextMessageAndGetReply.
+	//
+	// Owned by FAIAssistantInstanceState::InFlightSessions while in flight. Receives
+	// conversation events via HandleUpdate (called from FAIAssistantInstanceState's
+	// multicast forwarding lambda) and resolves its promise when the agent
+	// text reply arrives, when generation is stopped, or when the owning
+	// FAIAssistantInstanceState is destroyed (via CancelWithShutdown).
+	class FSendAndReplySession : public TSharedFromThis<FSendAndReplySession>
+	{
+	public:
+		explicit FSendAndReplySession(TWeakPtr<FAIAssistantInstanceState> InState)
+			: State(MoveTemp(InState))
+		{
+		}
+
+		TFuture<TValueOrError<FString, FString>> GetFuture()
+		{
+			return Promise.GetFuture();
+		}
+
+		void Start(
+			FWebApplication& InWebApplication,
+			const FString& InConversationId,
+			const FString& Message,
+			const FString& HiddenContext)
+		{
+			if (!InConversationId.IsEmpty())
+			{
+				BoundConversationId = MakeConversationId(InConversationId);
+			}
+			InWebApplication.AddUserMessageToConversation(
+				BuildUserSendOptions(InConversationId, Message, HiddenContext)).Next(
+					[WeakThis = AsWeak()](TValueOrError<FConversationId, FString> Result)
+					{
+						TSharedPtr<FSendAndReplySession> This = WeakThis.Pin();
+						if (!This) return;
+						This->OnSendResolved(MoveTemp(Result));
+					});
+		}
+
+		void HandleUpdate(FWebApplication& InWebApplication, const FConversationUpdateEvent& Event)
+		{
+			if (bCompleted) return;
+			// Wait until we know which conversation we're bound to. The send
+			// future resolves to that ID; until then there's nothing to filter on.
+			if (!BoundConversationId.IsSet() ||
+				BoundConversationId->Id != Event.ConversationId.Id)
+			{
+				return;
+			}
+			switch (Event.UpdateType)
+			{
+			case EAIAssistantConversationUpdateType::Complete:
+				HandleGenerationComplete(InWebApplication);
+				break;
+			case EAIAssistantConversationUpdateType::Stopped:
+				ResolveWithError(
+					FString(TEXT("AI Assistant generation stopped before reply")));
+				break;
+			default:
+				break;
+			}
+		}
+
+		void CancelWithShutdown()
+		{
+			ResolveWithError(AIAssistantShutDownMessage);
+		}
+
+	private:
+		void OnSendResolved(TValueOrError<FConversationId, FString> Result)
+		{
+			if (bCompleted) return;
+			if (Result.HasError())
+			{
+				ResolveWithError(Result.StealError());
+				return;
+			}
+			BoundConversationId = Result.StealValue();
+		}
+
+		void HandleGenerationComplete(FWebApplication& InWebApplication)
+		{
+			InWebApplication.GetConversation(BoundConversationId).Next(
+				[WeakThis = AsWeak()](TValueOrError<FConversation, FString> Result)
+				{
+					TSharedPtr<FSendAndReplySession> This = WeakThis.Pin();
+					if (!This) return;
+					This->OnConversationFetched(MoveTemp(Result));
+				});
+		}
+
+		void OnConversationFetched(TValueOrError<FConversation, FString> Result)
+		{
+			if (bCompleted) return;
+			if (Result.HasError())
+			{
+				ResolveWithError(Result.StealError());
+				return;
+			}
+			const FConversation& Conversation = Result.GetValue();
+			check(BoundConversationId.IsSet());
+			check(!Conversation.Descriptor.ConversationId.IsSet() ||
+				Conversation.Descriptor.ConversationId.GetValue().Id == BoundConversationId->Id);
+			TOptional<FString> AgentText = ExtractLatestAgentText(Conversation);
+			if (!AgentText.IsSet())
+			{
+				// Tool-call round or generation still in progress; wait for the next event.
+				return;
+			}
+			ResolveWithValue(MoveTemp(*AgentText));
+		}
+
+		void ResolveWith(TValueOrError<FString, FString> Result)
+		{
+			if (bCompleted) return;
+			bCompleted = true;
+			Promise.SetValue(MoveTemp(Result));
+			if (TSharedPtr<FAIAssistantInstanceState> Pinned = State.Pin())
+			{
+				Pinned->OnSessionFinished(*this);
+			}
+		}
+
+		void ResolveWithValue(FString AgentText)
+		{
+			ResolveWith(MakeValue(MoveTemp(AgentText)));
+		}
+
+		void ResolveWithError(FString Error)
+		{
+			ResolveWith(MakeError(MoveTemp(Error)));
+		}
+
+		TWeakPtr<FAIAssistantInstanceState> State;
+		TPromise<TValueOrError<FString, FString>> Promise;
+		TOptional<FConversationId> BoundConversationId;
+		bool bCompleted = false;
+	};
+
+	FAIAssistantInstanceState::FAIAssistantInstanceState(UAIAssistantInstance* InOwner)
+		: Owner(InOwner)
+	{
+	}
+
+	void FAIAssistantInstanceState::Subscribe(FWebApplication& InWebApplication)
+	{
+		CurrentWebApplication = InWebApplication.AsWeak();
+		InWebApplication.OnConversationUpdated.AddLambda(
+			[WeakThis = AsWeak()](FWebApplication& WebApplication, const FConversationUpdateEvent& Event)
+			{
+				if (TSharedPtr<FAIAssistantInstanceState> Pinned = WeakThis.Pin())
+				{
+					Pinned->OnConversationUpdated(WebApplication, Event);
+				}
+			});
+	}
+
+	FAIAssistantInstanceState::~FAIAssistantInstanceState()
+	{
+		HandleWebApplicationShutdown();
+	}
+
+	void FAIAssistantInstanceState::HandleWebApplicationShutdown()
+	{
+		// Move out before draining so that ResolveWithError -> OnSessionFinished ->
+		// InFlightSessions.RemoveAll is a no-op and does not mutate the range we're
+		// iterating.
+		TArray<TSharedRef<FSendAndReplySession>> Sessions = MoveTemp(InFlightSessions);
+		for (const TSharedRef<FSendAndReplySession>& Session : Sessions)
+		{
+			Session->CancelWithShutdown();
+		}
+	}
+
+	void FAIAssistantInstanceState::SetOwner(UAIAssistantInstance* InOwner)
+	{
+		Owner = InOwner;
+	}
+
+	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::SendTextMessage(
+		const FString& InConversationId,
+		const FString& Message,
+		const FString& HiddenContext)
+	{
+		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
+		if (!WebApplication)
+		{
+			return MakeImmediateErrorResult(AIAssistantUnavailableMessage);
+		}
+		TFuture<TValueOrError<FConversationId, FString>> Future =
+			WebApplication->AddUserMessageToConversation(
+				BuildUserSendOptions(InConversationId, Message, HiddenContext));
+		return FutureToAsyncResult(MoveTemp(Future).Next(
+			[](TValueOrError<FConversationId, FString> Result) -> TValueOrError<FString, FString>
+			{
+				if (Result.HasError())
+				{
+					return MakeError(Result.StealError());
+				}
+				return MakeValue(Result.StealValue().Id);
+			}));
+	}
+
+	TStrongObjectPtr<UToolCallAsyncResultString>
+	FAIAssistantInstanceState::SendTextMessageAndGetReply(
+		const FString& InConversationId,
+		const FString& Message,
+		const FString& HiddenContext)
+	{
+		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
+		if (!WebApplication)
+		{
+			return MakeImmediateErrorResult(AIAssistantUnavailableMessage);
+		}
+		TSharedRef<FSendAndReplySession> Session =
+			MakeShared<FSendAndReplySession>(AsWeak());
+		TFuture<TValueOrError<FString, FString>> Future = Session->GetFuture();
+		InFlightSessions.Add(Session);
+		Session->Start(*WebApplication, InConversationId, Message, HiddenContext);
+		return FutureToAsyncResult(MoveTemp(Future));
+	}
+
+	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::GetConversationJson(
+		const FString& InConversationId)
+	{
+		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
+		if (!WebApplication)
+		{
+			return MakeImmediateErrorResult(AIAssistantUnavailableMessage);
+		}
+		TOptional<FConversationId> Id = InConversationId.IsEmpty()
+			? TOptional<FConversationId>{}
+			: TOptional<FConversationId>(MakeConversationId(InConversationId));
+		TFuture<TValueOrError<FConversation, FString>> Future = WebApplication->GetConversation(Id);
+		return FutureToAsyncResult(MoveTemp(Future).Next(
+			[](TValueOrError<FConversation, FString> Result) -> TValueOrError<FString, FString>
+			{
+				if (Result.HasError())
+				{
+					return MakeError(Result.StealError());
+				}
+				return MakeValue(Result.StealValue().ToJson(false));
+			}));
+	}
+
+	void FAIAssistantInstanceState::OnConversationUpdated(
+		FWebApplication& InWebApplication, const FConversationUpdateEvent& Event)
+	{
+		TArray<TSharedRef<FSendAndReplySession>> Snapshot = InFlightSessions;
+		for (const TSharedRef<FSendAndReplySession>& Session : Snapshot)
+		{
+			Session->HandleUpdate(InWebApplication, Event);
+		}
+		UAIAssistantInstance* Target = Owner.Get();
+		if (Target)
+		{
+			Target->OnConversationUpdated.Broadcast(
+				Event.ConversationId.Id, Event.UpdateType);
+		}
+	}
+
+	void FAIAssistantInstanceState::OnSessionFinished(FSendAndReplySession& Session)
+	{
+		InFlightSessions.RemoveAll(
+			[&Session](const TSharedRef<FSendAndReplySession>& InSession)
+			{
+				return &InSession.Get() == &Session;
+			});
+	}
+}
+
+namespace
+{
+	TStrongObjectPtr<UAIAssistantInstance>& GetInstanceSingleton()
+	{
+		static TStrongObjectPtr<UAIAssistantInstance> InstanceSingleton;
+		return InstanceSingleton;
+	}
+}
+
+void UAIAssistantInstance::Bind(FSimpleMulticastDelegate& UnbindDelegate)
+{
+	check(!State.IsValid());
+	State = MakeShared<FAIAssistantInstanceState>(this);
+	OnPreExitSubscription = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+		UnbindDelegate,
+		UnbindDelegate.AddUObject(this, &UAIAssistantInstance::Unbind));
+}
+
+void UAIAssistantInstance::Unbind()
+{
+	WebApplicationShutdownSubscription.Reset();
+	if (State)
+	{
+		State->HandleWebApplicationShutdown();
+		State.Reset();
+	}
+	BoundWebApplication.Reset();
+	OnPreExitSubscription.Reset();
+}
+
+void UAIAssistantInstance::BindToWebApplication(TSharedRef<FWebApplication> NewWebApplication)
+{
+	check(State.IsValid());
+	if (BoundWebApplication.Pin() == NewWebApplication)
+	{
+		return;
+	}
+	WebApplicationShutdownSubscription.Reset();
+	State->HandleWebApplicationShutdown();
+	State->Subscribe(*NewWebApplication);
+	WebApplicationShutdownSubscription = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+		NewWebApplication->OnShutdown,
+		NewWebApplication->OnShutdown.AddUObject(
+			this, &UAIAssistantInstance::HandleBoundWebApplicationShutdown));
+	BoundWebApplication = NewWebApplication;
+}
+
+void UAIAssistantInstance::HandleBoundWebApplicationShutdown()
+{
+	WebApplicationShutdownSubscription.Reset();
+	if (State)
+	{
+		State->HandleWebApplicationShutdown();
+	}
+	BoundWebApplication.Reset();
+}
+
+FAIAssistantInstanceState& UAIAssistantInstance::GetState() const
+{
+	check(State.IsValid());
+	return *State;
+}
+
+void UAIAssistantInstance::BeginDestroy()
+{
+	Unbind();
+	Super::BeginDestroy();
+}
+
+UAIAssistantInstance* UAIAssistantInstance::EnsureSingleton()
+{
+	TStrongObjectPtr<UAIAssistantInstance>& InstanceSingleton = GetInstanceSingleton();
+	if (InstanceSingleton.IsValid())
+	{
+		return InstanceSingleton.Get();
+	}
+	InstanceSingleton.Reset(NewObject<UAIAssistantInstance>());
+	// Bind registers Unbind against FCoreDelegates::OnPreExit via AddUObject.
+	// Once Unbind has drained the instance's own state, this second
+	// subscription releases the static GC root so the UObject can be collected
+	// before the engine's UObject system tears down.
+	InstanceSingleton->Bind();
+	FCoreDelegates::OnPreExit.AddLambda([]
+	{
+		GetInstanceSingleton().Reset();
+	});
+	return InstanceSingleton.Get();
+}
+
+UToolCallAsyncResultString* UAIAssistantInstance::WithActiveState(
+	TFunctionRef<TStrongObjectPtr<UToolCallAsyncResultString>(
+		FAIAssistantInstanceState&)> UsingActiveState)
+{
+	UAIAssistantInstance* InstanceSingleton = EnsureSingleton();
+	TStrongObjectPtr<UToolCallAsyncResultString> Result;
+	UE::AIAssistant::WithAvailableWebApplication(
+		[InstanceSingleton, &Result, &UsingActiveState](TSharedRef<FWebApplication> WebApplication)
+		{
+			InstanceSingleton->BindToWebApplication(WebApplication);
+			Result = UsingActiveState(InstanceSingleton->GetState());
+		},
+		[&Result](const FString& Error)
+		{
+			Result = MakeImmediateErrorResult(Error);
+		});
+	return Result.Get();
+}
+
+UAIAssistantInstance* UAIAssistantInstance::Get()
+{
+	UAIAssistantInstance* InstanceSingleton = EnsureSingleton();
+	// Best-effort: bind to the active WebApplication if the panel is up. If
+	// it isn't, the next conversation-driving call will bind via WithActiveState;
+	// the singleton itself is valid either way.
+	UE::AIAssistant::WithAvailableWebApplication(
+		[InstanceSingleton](TSharedRef<FWebApplication> WebApplication)
+		{
+			InstanceSingleton->BindToWebApplication(WebApplication);
+		},
+		[](const FString&) { /* panel unavailable; binding deferred */ });
+	return InstanceSingleton;
+}
+
+UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessage(
+	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
+{
+	return WithActiveState(
+		[&InConversationId, &Message, &HiddenContext](FAIAssistantInstanceState& State)
+		{
+			return State.SendTextMessage(InConversationId, Message, HiddenContext);
+		});
+}
+
+UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessageAndGetReply(
+	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
+{
+	return WithActiveState(
+		[&InConversationId, &Message, &HiddenContext](FAIAssistantInstanceState& State)
+		{
+			return State.SendTextMessageAndGetReply(InConversationId, Message, HiddenContext);
+		});
+}
+
+UToolCallAsyncResultString* UAIAssistantInstance::GetConversationJson(
+	const FString& InConversationId)
+{
+	return WithActiveState(
+		[&InConversationId](FAIAssistantInstanceState& State)
+		{
+			return State.GetConversationJson(InConversationId);
+		});
+}

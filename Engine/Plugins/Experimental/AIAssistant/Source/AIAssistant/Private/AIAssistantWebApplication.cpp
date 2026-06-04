@@ -47,6 +47,11 @@ namespace UE::AIAssistant
 	{
 	}
 
+	FWebApplication::~FWebApplication()
+	{
+		OnShutdown.Broadcast();
+	}
+
 	void FWebApplication::CreateConversation()
 	{
 		(void)WithWebApi(
