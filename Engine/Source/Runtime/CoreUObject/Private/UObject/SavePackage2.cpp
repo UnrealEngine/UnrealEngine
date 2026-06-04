@@ -182,8 +182,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				FFormatNamedArguments Arguments;
 				Arguments.Add(TEXT("Name"), FText::FromString(FilenameStr));
 				FText ErrorText = FText::Format(NSLOCTEXT("SavePackage2", "AssetSaveNotInPackage", "The Asset '{Name}' being saved is not in the provided package."), Arguments);
-				ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
-				SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), Verbosity, TEXT("%s"), *ErrorText.ToString());
+				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
 			}
 			return ESavePackageResult::Error;
 		}
@@ -218,7 +217,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				}
 				if (SaveContext.IsGenerateSaveError() && SaveContext.GetError())
 				{
-					SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
+					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
 				}
 				else
 				{
@@ -244,7 +243,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 					? NSLOCTEXT("SavePackage2", "MapSaveNotAllowed", "Map '{Name}' is not allowed to save (see log for reason)")
 					: NSLOCTEXT("SavePackage2", "AssetSaveNotAllowed", "Asset '{Name}' is not allowed to save (see log for reason)");
 				FText ErrorText = FText::Format(FormatText, Arguments);
-				SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
+				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
 			}
 			return ESavePackageResult::Error;
 		}
@@ -262,8 +261,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				? NSLOCTEXT("SavePackage2", "CannotSaveMapPartiallyLoaded", "Map '{Name}' cannot be saved as it has only been partially loaded")
 				: NSLOCTEXT("SavePackage2", "CannotSaveAssetPartiallyLoaded", "Asset '{Name}' cannot be saved as it has only been partially loaded");
 			FText ErrorText = FText::Format(FormatText, Arguments);
-			ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
-			SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), Verbosity, TEXT("%s"), *ErrorText.ToString());
+			SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorText.ToString());
 		}
 		return ESavePackageResult::Error;
 	}
@@ -287,15 +285,11 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				FFormatNamedArguments Arguments;
 				Arguments.Add(TEXT("FileName"), FText::FromString(BaseFilename));
 				Arguments.Add(TEXT("MaxLength"), FText::AsNumber(MaxFilenameLength));
-				SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Warning, TEXT("%s"),
-					*FText::Format(NSLOCTEXT("Core", "Error_FilenameIsTooLongForCooking", "Filename '{FileName}' is too long; this may interfere with cooking for consoles. Unreal filenames should be no longer than {MaxLength} characters."),
-						Arguments).ToString());
+				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "Error_FilenameIsTooLongForCooking", "Filename '{FileName}' is too long; this may interfere with cooking for consoles. Unreal filenames should be no longer than {MaxLength} characters."), Arguments).ToString());
 			}
 			else
 			{
-				UE_LOGF(LogSavePackage, Warning, "%ls",
-					*FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"),
-					BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
+				UE_LOGF(LogSavePackage, Warning, "%ls", *FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"), BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
 			}
 		}
 	}
@@ -660,8 +654,7 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 
 			if (SaveContext.IsGenerateSaveError())
 			{
-				ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
-				SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), Verbosity, TEXT("%s"), *ErrorMessage);
+				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
 			}
 			else
 			{
@@ -709,8 +702,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 				*Asset->GetName(), *SaveContext.GetPackage()->GetName());
 			if (SaveContext.IsGenerateSaveError())
 			{
-				ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
-				SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), Verbosity, TEXT("%s"), *ErrorMessage);
+				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
 			}
 			else
 			{
@@ -745,9 +737,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 
 			if (SaveContext.IsGenerateSaveError())
 			{
-				SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Warning, TEXT("%s"),
-					*FText::Format(NSLOCTEXT("Core", "SavePackageNoMap", "Attempting to save a map asset '{0}' that does not contain a map object"),
-						FText::FromString(SaveContext.GetFilename())).ToString());
+				SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "SavePackageNoMap", "Attempting to save a map asset '{0}' that does not contain a map object"), FText::FromString(SaveContext.GetFilename())).ToString());
 			}
 			return ESavePackageResult::Error;
 		}
@@ -787,14 +777,10 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 				{
 					check(PlaceholderExport);
 					UObject* Outer = PlaceholderExport->GetOuter();
-					FString ErrorMessage = FString::Printf(TEXT("Saving illegal placeholder object in package '%s'. Object Name '%s', Class '%s', Outer '%s', Outer Class '%s', Full Path '%s'. You might have unresolved classes or compilation failures to fix."),
-						*SaveContext.GetPackage()->GetName(), *PlaceholderExport->GetName(), *PlaceholderExport->GetClass()->GetName(),
-						Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"),
-						*PlaceholderExport->GetFullName());
+					FString ErrorMessage = FString::Printf(TEXT("Saving illegal placeholder object in package '%s'. Object Name '%s', Class '%s', Outer '%s', Outer Class '%s', Full Path '%s'. You might have unresolved classes or compilation failures to fix."), *SaveContext.GetPackage()->GetName(), *PlaceholderExport->GetName(), *PlaceholderExport->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"), *PlaceholderExport->GetFullName());
 					if (SaveContext.IsGenerateSaveError())
 					{
-						ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
-						SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), Verbosity, TEXT("%s"), *ErrorMessage);
+						SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
 					}
 					else
 					{
@@ -917,8 +903,7 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 		UE_LOGF(LogSavePackage, Warning, "%ls", *CulpritDiagnostics);
 		if (SaveContext.IsGenerateSaveError())
 		{
-			ELogVerbosity::Type Verbosity = SaveContext.IsCooking() ? ELogVerbosity::Error : ELogVerbosity::Warning;
-			SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), Verbosity, TEXT("%s"), *ErrorMessage);
+			SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
 		}
 		else
 		{
@@ -1208,7 +1193,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorText.ToString());
 				if (SaveContext.IsGenerateSaveError())
 				{
-					SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Error, TEXT("%s"), *ErrorText.ToString());
+					SaveContext.GetError()->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorText.ToString());
 				}
 				return ESavePackageResult::Error;
 			}
@@ -3509,7 +3494,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				{
 					UE_LOGF(LogSavePackage, Error, "%ls",
 						*FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
-					SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Warning, TEXT("%s"),
+					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"),
 						*FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"),
 							FText::FromString(FString(SaveContext.GetFilename()))).ToString());
 				}
@@ -3554,9 +3539,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				if (SaveContext.IsGenerateSaveError())
 				{
 					UE_LOGF(LogSavePackage, Error, "%ls", *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
-					SaveContext.GetError()->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Warning, TEXT("%s"),
-						*FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"),
-							FText::FromString(FString(SaveContext.GetFilename()))).ToString());
+					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"), FText::FromString(FString(SaveContext.GetFilename()))).ToString());
 				}
 				else
 				{

@@ -13,14 +13,13 @@
 #include "UObject/Class.h"
 #include "Templates/Casts.h"
 #include "UObject/LazyObjectPtr.h"
-#include "HAL/PlatformStackWalk.h"
-#include "Internationalization/TextPackageNamespaceUtil.h"
-#include "UObject/ObjectSaveContext.h"
-#include "UObject/SavePackage.h"
-#include "UObject/SavePackage/SaveContext.h"
 #include "UObject/SoftObjectPtr.h"
-#include "UObject/UnrealType.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
+#include "UObject/SavePackage/SaveContext.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/UnrealType.h"
+#include "HAL/PlatformStackWalk.h"
 #if WITH_EDITORONLY_DATA
 #include "IO/IoDispatcher.h"
 #include "Serialization/DerivedData.h"
@@ -331,7 +330,7 @@ FArchive& FLinkerSave::operator<<( FName& InName )
 		ensureMsgf(false, TEXT("%s"), *ErrorMessage);
 		if (LogOutput)
 		{
-			LogOutput->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
+			LogOutput->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 		}
 	}
 
@@ -348,7 +347,7 @@ FArchive& FLinkerSave::operator<<( FName& InName )
 			ensureMsgf(false, TEXT("%s"), *ErrorMessage);
 			if (LogOutput)
 			{
-				LogOutput->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
+				LogOutput->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 			}
 		}
 	}
@@ -416,7 +415,7 @@ FArchive& FLinkerSave::operator<<(FSoftObjectPath& SoftObjectPath)
 			ensureMsgf(false, TEXT("%s"), *ErrorMessage);
 			if (LogOutput)
 			{
-				LogOutput->CategorizedLogf(LogSavePackage.GetCategoryName(), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
+				LogOutput->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 			}
 		}
 		return *this << Save;
