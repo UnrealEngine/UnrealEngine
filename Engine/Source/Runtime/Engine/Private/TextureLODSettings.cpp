@@ -52,6 +52,14 @@ FAutoConsoleVariableRef CVarTextureGroupQualityLevel(
 	ECVF_Default
 );
 
+bool TextureQualitySettingsAffectEditor = false;
+FAutoConsoleVariableRef CVarTextureQualitySettingsAffectEditor(
+	TEXT("r.TextureQualitySettingsAffectEditor"),
+	TextureQualitySettingsAffectEditor,
+	TEXT("Enable the Texture Quality settings from the game menus to affect texture quality in PIE/Editor. (default=false)"),
+	ECVF_Default
+);
+
 void FTextureLODGroup::SetupGroup()
 {
 	// editor would never want to use smaller mips based on memory (could affect cooking, etc!)
@@ -296,7 +304,7 @@ int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 Min
 	//	MinLODSize prevents LODBias from making the largest mip smaller than the given value. Does *not*
 	//	affect the size of the smallest mip. Almost never used.
 	int32 MaxLODSize = LODGroupInfo.MaxLODSize;
-	if (!GIsEditor)
+	if (!GIsEditor || TextureQualitySettingsAffectEditor)
 	{
 		// Non-streamable textures effectively bake in the bias once created and don't respond to changes, which means we can't apply bias that can change at runtime
 		if (bCurrentlyStreamableTexture && !bVirtualTexture && TextureGroupQualityLevel >= 0 && TextureGroupQualityLevel < 4)
