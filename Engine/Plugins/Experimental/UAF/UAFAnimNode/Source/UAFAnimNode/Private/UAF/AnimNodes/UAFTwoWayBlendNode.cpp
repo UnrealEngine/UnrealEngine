@@ -36,8 +36,11 @@ namespace UE::UAF
 				{
 				if (IUAFAnimNodeTimeline* Timeline = NewChild->FindInterface<IUAFAnimNodeTimeline>())
 				{
-					// when syncing phase, initialize child timelines to match the current phase.
-					Timeline->SetTimelineInitParams({EUAFAnimNodeTimelineInitType::Phase, TimelineState.CurrentPhase});
+					if (TimelineState.CurrentPhase.IsValid())
+					{
+						// when syncing phase, initialize child timelines to match the current phase.
+						Timeline->SetTimelineInitParams({EUAFAnimNodeTimelineInitType::Phase, TimelineState.CurrentPhase.GetValue()});
+					}
 				}
 			}
 			return NewChild;
@@ -129,13 +132,12 @@ namespace UE::UAF
 				if (bFirstChildActive && bSecondChildActive)
 				{
 					ComputePhaseVelocity(Context.GetDeltaTime());						
-					TimelineState.CurrentPhase += TimelineState.PhaseVelocity * Context.GetDeltaTime();
-					if (TimelineState.CurrentPhase < 0)
+					
+					if (TimelineState.AdvancePhase(Context.GetDeltaTime()))
 					{
-						TimelineState.CurrentPhase += 1;
+						Context.SetTargetPhase(TimelineState.CurrentPhase.GetValue());
+						bPushedTargetPhase = true;
 					}
-					Context.SetTargetPhase(TimelineState.CurrentPhase);
-					bPushedTargetPhase = true;
 				}
 			}
 		}
@@ -206,7 +208,7 @@ namespace UE::UAF
 		}
 	}
 	
-	float FUAFTwoWayBlendNode::ComputePhaseVelocity(float DeltaTime)
+	FPhaseValue FUAFTwoWayBlendNode::ComputePhaseVelocity(float DeltaTime)
 	{
 		// phase sync:
 		// Here we recursively blend timeline state through the tree, including predicted phase velocity based on the passed in DeltaTime
@@ -220,9 +222,9 @@ namespace UE::UAF
 		if (TimelineA && TimelineB)
 		{
 			// we have two active children, blend up phase data from our children
-			float PhaseVelocityA = TimelineA->ComputePhaseVelocity(DeltaTime);
-			float PhaseVelocityB = TimelineB->ComputePhaseVelocity(DeltaTime);
-			TimelineState.PhaseVelocity = FMath::Lerp(PhaseVelocityA, PhaseVelocityB, AlphaValue);
+			FPhaseValue PhaseVelocityA = TimelineA->ComputePhaseVelocity(DeltaTime);
+			FPhaseValue PhaseVelocityB = TimelineB->ComputePhaseVelocity(DeltaTime);
+			TimelineState.PhaseVelocity = FPhaseValue::Lerp(PhaseVelocityA, PhaseVelocityB, AlphaValue);
 		}
 		else if (TimelineA)
 		{

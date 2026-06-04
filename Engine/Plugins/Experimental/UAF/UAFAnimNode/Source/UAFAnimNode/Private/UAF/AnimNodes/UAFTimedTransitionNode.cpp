@@ -36,9 +36,12 @@ namespace UE::UAF
 					
 					if (IUAFAnimNodeTimeline* TargetTimeline = InTarget->FindInterface<IUAFAnimNodeTimeline>())
 					{
-						// ensure the target animation starts phase synced with the source
-						FUAFAnimNodeTimelineInitParams InitParams = { EUAFAnimNodeTimelineInitType::Phase, SourceTimelineState.CurrentPhase };
-						TargetTimeline->SetTimelineInitParams(InitParams);
+						if (SourceTimelineState.CurrentPhase.IsValid())
+						{
+							// ensure the target animation starts phase synced with the source
+							FUAFAnimNodeTimelineInitParams InitParams = { EUAFAnimNodeTimelineInitType::Phase, SourceTimelineState.CurrentPhase.GetValue() };
+							TargetTimeline->SetTimelineInitParams(InitParams);
+						}
 					}
 
 					if (PhaseSync == EUAFTimedTransitionPhaseSync::Continuous)
@@ -152,9 +155,11 @@ namespace UE::UAF
 					if (!Context.GetTargetPhase(TargetPhase)) //  if TargetPhase is already set, a parent node is driving sync, and we don't have to
 					{
 						ComputePhaseVelocity(Context.GetDeltaTime());						
-						TimelineState.CurrentPhase += TimelineState.PhaseVelocity * Context.GetDeltaTime();
-						Context.SetTargetPhase(TimelineState.CurrentPhase);
-						bPushedTargetPhase = true;
+						if (TimelineState.AdvancePhase(Context.GetDeltaTime()))
+						{
+							Context.SetTargetPhase(TimelineState.CurrentPhase.GetValue());
+							bPushedTargetPhase = true;
+						}
 					}
 				}
 
@@ -261,7 +266,7 @@ namespace UE::UAF
 		}	
 	}
 	
-	float FUAFTimedTransitionNode::ComputePhaseVelocity(float DeltaTime)
+	FPhaseValue FUAFTimedTransitionNode::ComputePhaseVelocity(float DeltaTime)
 	{
 		IUAFAnimNodeTimeline* TimelineA;
 		IUAFAnimNodeTimeline* TimelineB;
@@ -270,10 +275,10 @@ namespace UE::UAF
 		if (TimelineA && TimelineB)
 		{
 			// we have two active children, blend up phase data from our children
-			float PhaseVelocityA = TimelineA->ComputePhaseVelocity(DeltaTime);
-			float PhaseVelocityB = TimelineB->ComputePhaseVelocity(DeltaTime);
+			FPhaseValue PhaseVelocityA = TimelineA->ComputePhaseVelocity(DeltaTime);
+			FPhaseValue PhaseVelocityB = TimelineB->ComputePhaseVelocity(DeltaTime);
 			float AlphaValue = TimeRemaining / Duration; // todo: make this an overridable virtual function so it can be a proper curve
-			TimelineState.PhaseVelocity = FMath::Lerp(PhaseVelocityA, PhaseVelocityB, AlphaValue);
+			TimelineState.PhaseVelocity = FPhaseValue::Lerp(PhaseVelocityA, PhaseVelocityB, AlphaValue);
 		}
 		else if (TimelineA)
 		{

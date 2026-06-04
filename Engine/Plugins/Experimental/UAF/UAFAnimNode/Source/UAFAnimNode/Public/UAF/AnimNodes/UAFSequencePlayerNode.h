@@ -64,7 +64,7 @@ namespace UE::UAF
 #endif
 		
 		// IUAFAnimNodeTimeline
-		UE_API virtual float ComputePhaseVelocity(float DeltaTime) override;
+		UE_API virtual FPhaseValue ComputePhaseVelocity(float DeltaTime) override;
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
 		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
 		
@@ -76,8 +76,8 @@ namespace UE::UAF
 		FUAFPhaseTrackCache SyncCache;
 		
 		FUAFDecompressAnimSequenceAnimOp DecompressAnimOp;
-		float CurrentPhase = 0.0f;
-		float PhaseVelocity = 1.0f;
+		FPhaseValue CurrentPhase;
+		FPhaseValue PhaseVelocity;
 	};
 }
 

@@ -12,12 +12,43 @@ namespace UE::UAF
 			Timeline->GetTimelineState(TimelineState);
 			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "CurrentTime", TimelineState.CurrentTime);
 			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "Duration", TimelineState.Duration);
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "CurrentPhase", TimelineState.CurrentPhase);
-			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "PhaseVelocity", TimelineState.PhaseVelocity);
+			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "CurrentPhase", TimelineState.CurrentPhase.IsValid() ? TimelineState.CurrentPhase.GetValue() : std::numeric_limits<float>::infinity());
+			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "PhaseVelocity", TimelineState.PhaseVelocity.IsValid() ? TimelineState.PhaseVelocity.GetValue() : std::numeric_limits<float>::infinity());
 			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "IsLooping", TimelineState.bIsLooping);
 			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "HasLooped", TimelineState.bHasLooped);
 			UAF_TRACE_ANIMNODE_VALUE(Context, Node, "HasFinished", TimelineState.bHasFinished);
 		}
+	}
+	
+	FPhaseValue FPhaseValue::Lerp(FPhaseValue PhaseValueA, FPhaseValue PhaseValueB, float AlphaValue)
+	{
+		if (PhaseValueA.IsValid() && PhaseValueB.IsValid())
+		{
+			return FPhaseValue(FMath::Lerp(PhaseValueA.GetValue(), PhaseValueB.GetValue(), AlphaValue));				
+		}
+		else if (PhaseValueA.IsValid())
+		{
+			return PhaseValueA;
+		}
+		else
+		{
+			return PhaseValueB;
+		}
+	}
+	
+	bool FUAFAnimNodeTimelineState::AdvancePhase(float DeltaTime)
+	{
+		if (CurrentPhase.IsValid() && PhaseVelocity.IsValid())
+		{
+			CurrentPhase.SetValue(CurrentPhase.GetValue() + PhaseVelocity.GetValue() * DeltaTime);
+			if (CurrentPhase.GetValue() < 0)
+			{
+				// for negative Phase Velocities, wrap around to 1.0 if Phase goes below 0
+				CurrentPhase.SetValue( CurrentPhase.GetValue() + 1);
+			}
+			return true;
+		}
+		return false;
 	}
 	
 	void FUAFAnimNodeTimelineState::Combine(const FUAFAnimNodeTimelineState& TimelineStateA, const FUAFAnimNodeTimelineState& TimelineStateB, float AlphaValue,
@@ -28,7 +59,7 @@ namespace UE::UAF
 		OutTimelineState.bHasFinished = TimelineStateA.bHasFinished || TimelineStateB.bHasFinished;
 		
 		// Linear blend of Phase Velocity
-		OutTimelineState.PhaseVelocity = FMath::Lerp(TimelineStateA.PhaseVelocity, TimelineStateB.PhaseVelocity, AlphaValue);
+		OutTimelineState.PhaseVelocity = FPhaseValue::Lerp(TimelineStateA.PhaseVelocity, TimelineStateB.PhaseVelocity, AlphaValue);
 		
 		// This should also be blended, however it needs to do a more complex blend involving only the fractional part
 		// so for now assuming children are in phase sync in which case it doesn't matter which one we copy

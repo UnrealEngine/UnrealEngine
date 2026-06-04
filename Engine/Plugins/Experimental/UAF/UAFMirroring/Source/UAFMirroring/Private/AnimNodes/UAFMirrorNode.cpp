@@ -84,7 +84,7 @@ namespace UE::UAF
 		OutTimelineState = TimelineState;
 	}
 
-	float FUAFMirrorNode::ComputePhaseVelocity(float DeltaTime)
+	FPhaseValue FUAFMirrorNode::ComputePhaseVelocity(float DeltaTime)
 	{
 		if (FUAFAnimNode* Child = GetChild())
 		{
@@ -95,8 +95,7 @@ namespace UE::UAF
 			}
 		}
 		
-		// todo: failure case (eg return "no phase")
-		return 1.0;
+		return FPhaseValue();
 	}	
 	
 	void FUAFMirrorNode::SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams)
@@ -160,10 +159,15 @@ namespace UE::UAF
 				
 				if (Data->bShouldMirrorPhase && MirrorAnimOp.GetShouldMirror())
 				{
-					TimelineState.CurrentPhase = TimelineState.CurrentPhase - Data->MirroredPhaseOffset;
-					if (TimelineState.CurrentPhase < 0.0f)
+					if (TimelineState.CurrentPhase.IsValid())
 					{
-						TimelineState.CurrentPhase ++;
+						float OffsetPhase = TimelineState.CurrentPhase.GetValue() - Data->MirroredPhaseOffset;
+						
+						if (OffsetPhase < 0.0f)
+						{
+							OffsetPhase ++;
+						}
+						TimelineState.CurrentPhase.SetValue(OffsetPhase);
 					}
 				}
 			}

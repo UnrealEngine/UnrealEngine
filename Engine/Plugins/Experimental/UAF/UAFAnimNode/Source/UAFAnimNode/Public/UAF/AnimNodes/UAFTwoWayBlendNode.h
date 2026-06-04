@@ -62,7 +62,7 @@ namespace UE::UAF
 		//IUAFAnimNodeTimeline implementation
 				
 		// Update current state
-		UE_API virtual float ComputePhaseVelocity(float DeltaTime) override;
+		UE_API virtual FPhaseValue ComputePhaseVelocity(float DeltaTime) override;
 		
 		// Get current state
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;

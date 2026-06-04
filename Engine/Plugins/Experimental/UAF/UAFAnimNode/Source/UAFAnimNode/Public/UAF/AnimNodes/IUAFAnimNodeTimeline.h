@@ -28,6 +28,43 @@ namespace UE::UAF
 		float Offset = 0;
 	};
 	
+	struct FPhaseValue
+	{
+	public:
+		FPhaseValue() = default;
+		FPhaseValue(float InValue) :
+			Value(InValue),
+			bIsValid(true)
+		{
+		}
+		
+		float GetValue() const
+		{
+			if (ensure(bIsValid))
+			{
+				return Value;
+			}
+			return 0.0f;
+		}
+		
+		void SetValue(float NewValue)
+		{
+			Value = NewValue;
+			bIsValid = true;
+		}
+		
+		bool IsValid() const
+		{
+			return bIsValid;
+		}
+
+		UAFANIMNODE_API	static FPhaseValue Lerp(FPhaseValue PhaseValueA, FPhaseValue PhaseValueB, float AlphaValue);
+
+	private:
+		float Value = 0.f; 
+		bool bIsValid = false;
+	};
+	
 	struct FUAFAnimNodeTimelineState
 	{
 		// todo: all these properties should be private with public getter/setters to enable property deprecation in future
@@ -41,11 +78,10 @@ namespace UE::UAF
 		// Current Phase in Cycles
 		// One unit of phase is one logical loop cycle of animation - where a fractional part of a cycle is expected to roughly match that same ration through another cycle.
 		//     For example, Phase = 0.3 matches Phase = 2.3 for synchronization purposes
-		// todo: Representation for "No Phase" and Labeled phase types
-		float CurrentPhase = 0;
+		FPhaseValue CurrentPhase;
 		
 		// Rate of change of Phase / Second around the current time in this timeline
-		float PhaseVelocity = 0;
+		FPhaseValue PhaseVelocity;
 		
 		bool bIsLooping = false;
 		bool bHasLooped = false;
@@ -54,6 +90,9 @@ namespace UE::UAF
 		// Combine two Timeline States using a float AlphaValue (0-1)
 		// float values will be blended based on AlphaValue, bools will be combined with OR 
 		UAFANIMNODE_API static void Combine(const FUAFAnimNodeTimelineState& TimelineStateA, const FUAFAnimNodeTimelineState& TimelineStateB, float AlphaValue, FUAFAnimNodeTimelineState& OutTimelineState);
+		
+		// Update CurrentPhase using PhaseVelocity and DeltaTime
+		UAFANIMNODE_API bool AdvancePhase(float DeltaTime);
 	};
 
 	struct IUAFAnimNodeTimeline
@@ -64,7 +103,7 @@ namespace UE::UAF
 		virtual ~IUAFAnimNodeTimeline() = default;
 		
 		// Update current state
-		virtual float ComputePhaseVelocity(float DeltaTime) { return 1.0f; }
+		virtual FPhaseValue ComputePhaseVelocity(float DeltaTime) { return FPhaseValue(); }
 		
 		// Get current state
 		virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const = 0;

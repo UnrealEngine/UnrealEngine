@@ -136,10 +136,14 @@ namespace UE::UAF
 				// Sync to target Phase for animations with no sync markers
 				TargetPhase = FMath::Fractional(TargetPhase);
 				float TickToPhase = TargetPhase;
-				if (TickToPhase - CurrentPhase < 0)
+				
+				if (CurrentPhase.IsValid())
 				{
-					// todo: support negative playback rates correctly
-					TickToPhase += 1.0f;
+					if (TickToPhase - CurrentPhase.GetValue() < 0)
+					{
+						// todo: support negative playback rates correctly
+						TickToPhase += 1.0f;
+					}
 				}
 		
 				DeltaTime = (TickToPhase * DecompressAnimOp.GetDuration()) - DecompressAnimOp.GetCurrentTime();
@@ -221,7 +225,7 @@ namespace UE::UAF
 		OutTimelineState.PhaseVelocity = PhaseVelocity;
 	}
 	
-	float FUAFSequencePlayerNode::ComputePhaseVelocity(float DeltaTime)
+	FPhaseValue FUAFSequencePlayerNode::ComputePhaseVelocity(float DeltaTime)
 	{
 		if (SyncData)
 		{
@@ -259,8 +263,9 @@ namespace UE::UAF
 			if (SyncData)
 			{
 				const FUAFPhaseTrack& SyncTrack = SyncData->PhaseTracks[0]; // todo: select phase track based on something from the context
-				CurrentPhase = InitParams.Offset;
-				float StartTime = SyncTrack.FindNextTimeForPhase(CurrentPhase, false, SyncCache);
+				float StartPhase = InitParams.Offset;	
+				float StartTime = SyncTrack.FindNextTimeForPhase(StartPhase, false, SyncCache);
+				CurrentPhase = StartPhase;
 				DecompressAnimOp.SetCurrentTime(StartTime);
 			}
 			else

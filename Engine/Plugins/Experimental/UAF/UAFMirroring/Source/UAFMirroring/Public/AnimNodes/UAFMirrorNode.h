@@ -84,7 +84,7 @@ namespace UE::UAF
 
 		// IUAFAnimNodeTimeline impl
 		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
-		UE_API virtual float ComputePhaseVelocity(float DeltaTime) override;
+		UE_API virtual FPhaseValue ComputePhaseVelocity(float DeltaTime) override;
 		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
 		
 #if UAF_TRACE_ENABLED
