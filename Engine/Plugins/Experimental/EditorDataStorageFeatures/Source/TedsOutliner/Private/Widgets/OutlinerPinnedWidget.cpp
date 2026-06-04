@@ -3,7 +3,10 @@
 #include "Widgets/OutlinerPinnedWidget.h"
 
 #include "HierarchyViewerIntefaces.h"
+#include "ILevelEditor.h"
 #include "ISceneOutliner.h"
+#include "LevelEditor.h"
+#include "SSceneOutliner.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
 #include "TedsTableViewerUtils.h"
@@ -17,6 +20,7 @@
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -24,9 +28,93 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Widgets/SBoxPanel.h"
 
+#include "Containers/Ticker.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerPinnedWidget)
 
 #define LOCTEXT_NAMESPACE "OutlinerPinnedWidget"
+
+namespace UE::Editor::Outliner::Private
+{
+	// Max time to wait to attempt selecting an actor counterpart
+	static constexpr float PendingActorSelectTimeoutSeconds = 2.0f;
+
+	// Resolves any pending desc rows to their loaded actor row, selects that actor row in both the outliner and the typed-element selection
+	// set, and drops the row from pending. Stops once the list drains or the timeout elapses
+	static void SchedulePendingActorSelections(TArray<RowHandle> PendingSelections, TWeakObjectPtr<UTypedElementSelectionSet> WeakSelectionSet,
+		TWeakPtr<SSceneOutliner> WeakOutliner)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (PendingSelections.IsEmpty())
+		{
+			return;
+		}
+
+		TSharedRef<float> ElapsedSeconds = MakeShared<float>(0.0f);
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[PendingSelections = MoveTemp(PendingSelections), WeakSelectionSet, WeakOutliner, ElapsedSeconds](float DeltaTime) mutable -> bool
+			{
+				*ElapsedSeconds += DeltaTime;
+
+				ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+				ICompatibilityProvider* CompatibilityProvider = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+				if (!DataStorage || !CompatibilityProvider)
+				{
+					return false;
+				}
+
+				const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+					.SetAllowHidden(true)
+					.SetAllowGroups(false)
+					.SetWarnIfLocked(false)
+					.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::None);
+
+				UTypedElementSelectionSet* SelectionSet = WeakSelectionSet.Get();
+				TSharedPtr<SSceneOutliner> Outliner = WeakOutliner.Pin();
+				if (!SelectionSet || !Outliner.IsValid())
+				{
+					return false;
+				}
+					
+				for (int32 Index = PendingSelections.Num() - 1; Index >= 0; --Index)
+				{
+					if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(PendingSelections[Index]))
+					{
+						// Not loaded yet, keep waiting until either it shows up or we time out
+						if (AActor* LoadedActor = HandleColumn->Handle.GetActor())
+						{
+							// Actor exists in the world but TEDS hasn't registered its row yet, keep waiting
+							const RowHandle ActorRow = CompatibilityProvider->FindRowWithCompatibleObject(LoadedActor);
+							if (ActorRow != InvalidRowHandle)
+							{
+								if (const Compatibility::FTypedElementColumn* ElementHandleColumn = DataStorage->GetColumn<Compatibility::FTypedElementColumn>(ActorRow))
+								{
+									if (FTypedElementHandle Handle = ElementHandleColumn->Handle)
+									{
+										SelectionSet->SelectElement(Handle, SelectionOptions);
+									}
+								}
+								if (FSceneOutlinerTreeItemPtr Item = Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), ActorRow))
+								{
+									Outliner->AddToSelection({ Item });
+								}
+								PendingSelections.RemoveAt(Index);
+							}
+						}
+					}
+					else
+					{
+						PendingSelections.RemoveAt(Index);
+					}
+				}
+
+				return !PendingSelections.IsEmpty() && *ElapsedSeconds < PendingActorSelectTimeoutSeconds;
+			}),
+			/*InDelay=*/ 0.05f);
+	}
+} // namespace UE::Editor::Outliner::Private
 
 //
 // Factory
@@ -131,21 +219,132 @@ void STedsPinnedWidget::Construct(const FArguments&, const RowHandle& InTargetRo
 
 FReply STedsPinnedWidget::HandleClick()
 {
+	using namespace UE::Editor::DataStorage;
+
 	const bool bNewPinnedState = !bIsPinnedAttr.Get();
 
 	TArray<RowHandle> SelectedRows;
 	GetSelectedRows(SelectedRows);
 
+	TArray<RowHandle> RowsToToggle;
 	if (SelectedRows.Contains(TargetRow))
 	{
-		for (const RowHandle Row : SelectedRows)
-		{
-			SetIsPinned(Row, bNewPinnedState);
-		}
+		RowsToToggle = MoveTemp(SelectedRows);
 	}
 	else
 	{
-		SetIsPinned(TargetRow, bNewPinnedState);
+		RowsToToggle.Add(TargetRow);
+	}
+	
+	TArray<RowHandle> ChangedRows;
+	ChangedRows.Reserve(RowsToToggle.Num());
+	for (const RowHandle Row : RowsToToggle)
+	{
+		if (SetIsPinned(Row, bNewPinnedState))
+		{
+			ChangedRows.Add(Row);
+		}
+	}
+
+	ICoreProvider* DataStorage = GetDataStorage();
+	UTypedElementSelectionSet* Set = GetSelectionSet();
+	if (DataStorage && Set)
+	{
+		if (const FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow))
+		{
+			const TSharedPtr<ISceneOutliner> OutlinerPtr = OutlinerColumn->Outliner.Pin();
+			if (const TSharedPtr<SSceneOutliner> SceneOutlinerPtr = StaticCastSharedPtr<SSceneOutliner>(OutlinerPtr); SceneOutlinerPtr.IsValid())
+			{
+				ICompatibilityProvider* CompatibilityProvider = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+				const TSharedRef<ISceneOutliner> OutlinerRef = OutlinerPtr.ToSharedRef();
+				const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+					.SetAllowHidden(true)
+					.SetAllowGroups(false)
+					.SetWarnIfLocked(false)
+					.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::None);
+
+				TArray<FSceneOutlinerTreeItemPtr> ItemsToDeselect;
+				TArray<FSceneOutlinerTreeItemPtr> ItemsToSelect;
+				TArray<RowHandle> PendingActorSelections;
+				ItemsToDeselect.Reserve(ChangedRows.Num());
+				ItemsToSelect.Reserve(ChangedRows.Num());
+				PendingActorSelections.Reserve(ChangedRows.Num());
+
+				auto DeselectRow = [&](RowHandle InRow)
+					{
+						if (FSceneOutlinerTreeItemPtr Item = UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(DataStorage, OutlinerRef, InRow))
+						{
+							ItemsToDeselect.Add(MoveTemp(Item));
+						}
+						if (const Compatibility::FTypedElementColumn* RowElement = DataStorage->GetColumn<Compatibility::FTypedElementColumn>(InRow))
+						{
+							Set->DeselectElement(RowElement->Handle, SelectionOptions);
+						}
+					};
+
+				// Unpin
+				if (!bNewPinnedState)
+				{
+					for (const RowHandle Row : ChangedRows)
+					{
+						DeselectRow(Row);
+					}
+				}
+				// Pin, if it is an unloaded actor, find the loaded actor and schedule a ticker to select its actor counterpart
+				else if (CompatibilityProvider)
+				{
+					for (const RowHandle Row : ChangedRows)
+					{
+						RowHandle LoadedActorRow = Row;
+						if (const FWorldPartitionHandleColumn* HandleColumn = DataStorage->GetColumn<FWorldPartitionHandleColumn>(Row))
+						{
+							AActor* LoadedActor = HandleColumn->Handle.GetActor();
+							if (!LoadedActor)
+		{
+								// Desc not loaded yet,drop it from the selection and queue the loaded actor counterpart
+								DeselectRow(Row);
+								PendingActorSelections.Add(Row);
+								continue;
+							}
+							if (const RowHandle ResolvedRow = CompatibilityProvider->FindRowWithCompatibleObject(LoadedActor);
+								ResolvedRow != InvalidRowHandle)
+							{
+								LoadedActorRow = ResolvedRow;
+		}
+	}
+
+						// If the loaded actor lives on a different row than the one we toggled, drop the original desc row from the selection first
+						if (LoadedActorRow != Row)
+						{
+							DeselectRow(Row);
+						}
+
+						// Select Loaded Actor Row
+						if (FSceneOutlinerTreeItemPtr Item = UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(DataStorage, OutlinerRef, LoadedActorRow))
+						{
+							ItemsToSelect.Add(MoveTemp(Item));
+						}
+						if (const Compatibility::FTypedElementColumn* RowElement = DataStorage->GetColumn<Compatibility::FTypedElementColumn>(LoadedActorRow))
+						{
+							Set->SelectElement(RowElement->Handle, SelectionOptions);
+						}
+					}
+				}
+
+				if (!ItemsToDeselect.IsEmpty())
+				{
+					SceneOutlinerPtr->RemoveFromSelection(ItemsToDeselect);
+				}
+				if (!ItemsToSelect.IsEmpty())
+				{
+					SceneOutlinerPtr->AddToSelection(ItemsToSelect);
+				}
+				if (!PendingActorSelections.IsEmpty())
+	{
+					UE::Editor::Outliner::Private::SchedulePendingActorSelections(MoveTemp(PendingActorSelections), Set, SceneOutlinerPtr.ToWeakPtr());
+				}
+			}
+		}
 	}
 
 	return FReply::Handled();
@@ -175,50 +374,49 @@ FSlateColor STedsPinnedWidget::GetForegroundColor() const
 	return IsHovered() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground();
 }
 
-void STedsPinnedWidget::SetIsPinned(RowHandle InRow, bool bPinned)
+bool STedsPinnedWidget::SetIsPinned(RowHandle InRow, bool bPinned)
 {
 	using namespace UE::Editor::DataStorage;
 
 	ICoreProvider* DataStorage = GetDataStorage();
 	if (!DataStorage)
 	{
-		return;
+		return false;
 	}
 
 	const RowHandle ParentRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
 
-	if (FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(ParentRow))
+	if (const FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(ParentRow))
 	{
-		if (TSharedPtr<IHierarchyViewerDataInterface> DataInterface = DataColumn->HierarchyData.Pin())
+		if (const TSharedPtr<IHierarchyViewerDataInterface> DataInterface = DataColumn->HierarchyData.Pin())
 		{
-			SetPinned_Recursive(*DataStorage, InRow, DataInterface, bPinned);
-			return;
+			return SetPinned_Recursive(*DataStorage, InRow, DataInterface, bPinned);
 		}
 	}
 
 	if (TSharedPtr<ISceneOutlinerTreeItem> RowTreeItem = GetTreeItem(InRow))
 	{
-		SetPinned_Recursive(*DataStorage, RowTreeItem, bPinned);
+		return SetPinned_Recursive(*DataStorage, RowTreeItem, bPinned);
 	}
-	else
-	{
-		CommitPinnedState(*DataStorage, InRow, bPinned);
-	}
+	return CommitPinnedState(*DataStorage, InRow, bPinned);
 }
 
-void STedsPinnedWidget::CommitPinnedState(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bPinned)
+bool STedsPinnedWidget::CommitPinnedState(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row, bool bPinned)
 {
+	bool bChanged = false;
 	if (UE::Editor::DataStorage::FWorldPartitionPinnedColumn* PinnedColumn = DataStorage.GetColumn<UE::Editor::DataStorage::FWorldPartitionPinnedColumn>(Row))
 	{
-		if (PinnedColumn->bIsPinned != bPinned)
+		if(PinnedColumn->bIsPinned != bPinned)
 		{
 			PinnedColumn->bIsPinned = bPinned;
+			bChanged = true;
 		}
 	}
 	DataStorage.AddColumn<FTypedElementSyncBackToWorldTag>(Row);
+	return bChanged;
 }
 
-void STedsPinnedWidget::SetPinned_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
+bool STedsPinnedWidget::SetPinned_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
 	TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bPinned)
 {
 	using namespace UE::Editor::DataStorage;
@@ -230,34 +428,38 @@ void STedsPinnedWidget::SetPinned_Recursive(UE::Editor::DataStorage::ICoreProvid
 			Rows.Add(Target);
 		});
 
+	bool bPinnedChanged = false;
 	for (RowHandle ChildRow : Rows.GetRows())
 	{
-		CommitPinnedState(DataStorage, ChildRow, bPinned);
+		bPinnedChanged |= CommitPinnedState(DataStorage, ChildRow, bPinned);
 	}
+	return bPinnedChanged;
 }
 
-void STedsPinnedWidget::SetPinned_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bPinned)
+bool STedsPinnedWidget::SetPinned_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bPinned)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::Outliner;
 
 	if (!TreeItem.IsValid())
 	{
-		return;
+		return false;
 	}
 
+	bool bPinnedChanged = false;
 	if (FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
 	{
-		CommitPinnedState(DataStorage, TedsItem->GetRowHandle(), bPinned);
+		bPinnedChanged |= CommitPinnedState(DataStorage, TedsItem->GetRowHandle(), bPinned);
 	}
 
 	for (const auto& ChildTreeItemPtr : TreeItem->GetChildren())
 	{
 		if (TSharedPtr<ISceneOutlinerTreeItem> ChildTreeItem = ChildTreeItemPtr.Pin())
 		{
-			SetPinned_Recursive(DataStorage, ChildTreeItem, bPinned);
+			bPinnedChanged |= SetPinned_Recursive(DataStorage, ChildTreeItem, bPinned);
 		}
 	}
+	return bPinnedChanged;
 }
 
 FSceneOutlinerTreeItemPtr STedsPinnedWidget::GetTreeItem(RowHandle InRow) const
@@ -313,6 +515,34 @@ void STedsPinnedWidget::GetSelectedRows(TArray<RowHandle>& OutSelectedRows) cons
 				}));
 		}
 	}
+}
+
+FName STedsPinnedWidget::GetSelectionSetName() const
+{
+	if (UE::Editor::DataStorage::ICoreProvider* DataStorage = GetDataStorage())
+	{
+		if (const FTypedElementSelectionColumn* SelectionColumn = DataStorage->GetColumn<FTypedElementSelectionColumn>(TargetRow))
+		{
+			return SelectionColumn->SelectionSet;
+		}
+	}
+	return NAME_None;
+}
+
+UTypedElementSelectionSet* STedsPinnedWidget::GetSelectionSet() const
+{
+	if (const FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		if (const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin())  
+		{
+			UTypedElementSelectionSet* Set = LevelEditor->GetMutableElementSelectionSet();       
+			if (Set && Set->GetNameForTedsIntegration() == GetSelectionSetName())
+			{
+				return Set;
+			}
+		}
+	}
+	return nullptr;
 }
 
 UE::Editor::DataStorage::ICoreProvider* STedsPinnedWidget::GetDataStorage()
