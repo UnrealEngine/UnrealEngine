@@ -131,7 +131,8 @@ bool UUAFBlendMaskFactory::ConfigureProperties()
 
 		TSharedRef<SWidget> Picker = ContentBrowserModule.Get().CreateAssetPicker(Config);
 
-		TSharedRef<SWindow> PickerWindow = SNew(SWindow)
+		TSharedPtr<SWindow> PickerWindow;
+		PickerWindow = SAssignNew(PickerWindow, SWindow)
 			.Title(LOCTEXT("SelectSetCollectionAsset", "Select Set Collection Asset"))
 			.ClientSize(FVector2D(800, 500))
 			.SupportsMaximize(false)
@@ -181,7 +182,7 @@ bool UUAFBlendMaskFactory::ConfigureProperties()
 				]
 			];
 
-		FSlateApplication::Get().AddModalWindow(PickerWindow, nullptr);
+		FSlateApplication::Get().AddModalWindow(PickerWindow.ToSharedRef(), nullptr);
 
 		if (bConfirmed)
 		{
