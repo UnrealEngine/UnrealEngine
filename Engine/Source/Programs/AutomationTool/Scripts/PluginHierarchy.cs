@@ -107,6 +107,26 @@ namespace AutomationScripts
 			return new PluginHierarchy(descriptors, pluginFiles);
 		}
 
+		/// <summary>
+		/// Build a hierarchy directly from a plugin-name → <c>.uplugin</c>
+		/// <see cref="FileReference"/> map, bypassing the on-disk scan in
+		/// <see cref="ReadFromProject"/>. Only <see cref="AllPluginNames"/> and
+		/// <see cref="TryGetPluginFile"/> are exercised by the mount-point allow-list
+		/// gather (<c>IndividualAssetDownloadGather.GatherProjectMountPoints</c>), so the
+		/// per-plugin <see cref="PluginDescriptor"/> values are not needed and are left
+		/// absent.
+		/// </summary>
+		internal static PluginHierarchy CreateForTesting(IReadOnlyDictionary<string, FileReference> pluginFiles)
+		{
+			var descriptors = new Dictionary<string, PluginDescriptor>(StringComparer.OrdinalIgnoreCase);
+			foreach (string name in pluginFiles.Keys)
+			{
+				// Value intentionally absent — never dereferenced on the mount-point path.
+				descriptors[name] = null!;
+			}
+			return new PluginHierarchy(descriptors, pluginFiles);
+		}
+
 		// ---- Scanning ----
 
 		private static void ScanPluginDirectory(
