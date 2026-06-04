@@ -325,18 +325,19 @@ namespace uba
 				}
 			};
 
-			workManager.ParallelFor(workerCount, objFilesDependencies, [&, acc = ExtAcc{ allExternalImports, cs }](const WorkContext&, auto& it) mutable
+			workManager.AddWork([&](const WorkContext&)
 				{
-					SymbolFile symbolFile;
-					if (!symbolFile.ParseFile(logger, (*it).c_str()))
-					{
-						success = false;
-						return;
-					}
-					acc.l.insert(symbolFile.imports.begin(), symbolFile.imports.end());
-				}, TCV("ObjFilesDeps"));
-			if (!success)
-				return -1;
+					workManager.ParallelFor(workerCount, objFilesDependencies, [&, acc = ExtAcc{ allExternalImports, cs }](const WorkContext&, auto& it) mutable
+						{
+							SymbolFile symbolFile;
+							if (!symbolFile.ParseFile(logger, (*it).c_str()))
+							{
+								success = false;
+								return;
+							}
+							acc.l.insert(symbolFile.imports.begin(), symbolFile.imports.end());
+						}, TCV("ObjFilesDeps"));
+				}, 1, TC("ObjFilesDepsAll"));
 
 			AllInternalImports& allInternalImports = *new AllInternalImports(512*1024); // Imports that the obj files has. Note these could be existing in the obj files and then we might need to create loopbacks
 			AllExports& allExports = *new AllExports(12*1024*1024); // Exports from all the obj files.
@@ -386,6 +387,11 @@ namespace uba
 					acc.le.insert(symbolFile.exports.begin(), symbolFile.exports.end());
 					acc.lx.insert(symbolFile.explicitExports.begin(), symbolFile.explicitExports.end());
 				}, TCV("ObjFilesToStrip"));
+
+			// THIS IS REALLY IMPORTANT. We rely on work state dtors to have all maps being properly populated.
+			// .. and not waiting here could cause maps to be populated post being used
+			workManager.FlushWork();
+
 			if (!success)
 				return -1;
 
@@ -469,6 +475,7 @@ namespace uba
 					ImportLibWriter writer;
 					if (!writer.Write(logger, libExports, libNameNarrow, exportsImpLibFile.c_str()))
 						return -1;
+					logger.Debug(TC("Wrote import lib %s (%u exports)"), exportsImpLibFile.c_str(), (u32)libExports.size());
 					#else
 					return PrintHelp(TC("COFF import lib (/L for a Windows target) requires a Windows host"));
 					#endif
