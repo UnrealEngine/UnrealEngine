@@ -249,6 +249,9 @@ private:
 	/** Count the number of tree items in the specified hierarchy*/
 	int32 CountTreeItems(FClassViewerNode* Node);
 
+	/** Walks RootTreeItems and populates DuplicateClassNames with any display name that appears more than once. */
+	void UpdateDuplicateClassNames();
+
 	/** Handle the settings for ClassViewer changing.*/
 	void HandleSettingChanged(FName PropertyName);
 
@@ -311,6 +314,9 @@ private:
 
 	/** Number of classes that passed the filter*/
 	int NumClasses;
+
+	/** Display names that appear more than once in the current view, used to show package paths for disambiguation. */
+	TSet<FString> DuplicateClassNames;
 
 	/** Custom filter options for the View Options menu */
 	TArray<TSharedRef<FClassViewerFilterOption>> CustomClassFilterOptions;

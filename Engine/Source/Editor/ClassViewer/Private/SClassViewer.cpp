@@ -1915,6 +1915,13 @@ TSharedRef< ITableRow > SClassViewer::OnGenerateRowForClassViewer( TSharedPtr<FC
 	// If the item passed the filter, it may be from a match with hidden class name strings, update the search box text to retain highlighting of valid matching text
 	FText SearchBoxTextForHighlight = SearchBox->GetText();
 	TSharedPtr<FString> ClassNameDisplay = Item->GetClassName(InitOptions.NameTypeToDisplay);
+
+	// If this display name is shared by multiple classes, append the package path to distinguish them.
+	if (!Item->ClassPath.IsNull() && DuplicateClassNames.Contains(*ClassNameDisplay))
+	{
+		ClassNameDisplay = MakeShared<FString>(*ClassNameDisplay + TEXT(" (") + Item->ClassPath.GetPackageName().ToString() + TEXT(")"));
+	}
+
 	if (!SearchBoxTextForHighlight.IsEmpty() && (ClassNameDisplay->Find(*SearchBoxTextForHighlight.ToString()) == INDEX_NONE))
 	{
 		SearchBoxTextForHighlight = FText::FromString(UObjectBase::RemoveClassPrefix(*SearchBoxTextForHighlight.ToString()));
@@ -2375,6 +2382,50 @@ void SClassViewer::SetExpansionStatesInTree( TSharedPtr<FClassViewerNode> InItem
 	}
 }
 
+void SClassViewer::UpdateDuplicateClassNames()
+{
+	// Keep all name TSharedPtrs alive for the function so FStringViews into them remain valid.
+	// For ClassName/DisplayName modes this just increments the node's existing ref-count.
+	// For Dynamic mode GetClassName allocates a fresh FString per call, so without this the
+	// views stored in SeenNames would dangle once the loop-body TSharedPtr goes out of scope.
+	TArray<TSharedPtr<FString>> NamePtrs;
+	NamePtrs.Reserve(NumClasses);
+
+	TSet<FStringView> SeenNames;
+	SeenNames.Reserve(NumClasses);
+	DuplicateClassNames.Empty();
+
+	TArray<FClassViewerNode*> Stack;
+	Stack.Reserve(NumClasses);
+
+	for (const TSharedPtr<FClassViewerNode>& RootItem : RootTreeItems)
+	{
+		if (!RootItem.IsValid())
+		{
+			continue;
+		}
+		Stack.Add(RootItem.Get());
+		while (Stack.Num() > 0)
+		{
+			FClassViewerNode* Node = Stack.Pop(EAllowShrinking::No);
+			const FStringView NameView = *NamePtrs.Add_GetRef(Node->GetClassName(InitOptions.NameTypeToDisplay));
+			bool bAlreadySeen = false;
+			SeenNames.Add(NameView, &bAlreadySeen);
+			if (bAlreadySeen)
+			{
+				DuplicateClassNames.Add(FString(NameView));
+			}
+			for (const TSharedPtr<FClassViewerNode>& Child : Node->GetChildrenList())
+			{
+				if (Child.IsValid())
+				{
+					Stack.Add(Child.Get());
+				}
+			}
+		}
+	}
+}
+
 int32 SClassViewer::CountTreeItems(FClassViewerNode* Node)
 {
 	if (Node == nullptr)
@@ -2516,6 +2567,7 @@ void SClassViewer::Populate()
 		{
 			NumClasses += CountTreeItems(RootTreeItems[i].Get());
 		}
+		UpdateDuplicateClassNames();
 
 		// Now that new items are in the tree, we need to request a refresh.
 		ClassTree->RequestTreeRefresh();
@@ -2599,6 +2651,7 @@ void SClassViewer::Populate()
 		{
 			NumClasses += CountTreeItems(RootTreeItems[i].Get());
 		}
+		UpdateDuplicateClassNames();
 
 		// Now that new items are in the list, we need to request a refresh.
 		ClassList->RequestListRefresh();
