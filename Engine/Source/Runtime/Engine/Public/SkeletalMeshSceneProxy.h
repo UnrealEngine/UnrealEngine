@@ -202,7 +202,6 @@ protected:
 	uint8 bIsCPUSkinned : 1;
 	uint8 bCanHighlightSelectedSections : 1;
 	uint8 bRenderStatic:1;
-	uint8 bMobileGPUScene:1;
 #if RHI_RAYTRACING
 	uint8 bHasRayTracingRepresentation : 1;
 	uint8 bRayTraceStatic : 1;
