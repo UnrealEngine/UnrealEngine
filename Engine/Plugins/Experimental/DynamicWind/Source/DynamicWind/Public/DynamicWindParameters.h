@@ -14,16 +14,10 @@ struct FDynamicWindParameters
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
-	FVector SimulationCenter = FVector::Zero();
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
-	float SimulationExtents = 1.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
 	FVector WindDirection = FVector::ForwardVector;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
-	float WindSpeed = 15.0f;
+	float WindSpeed = 5.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind")
 	float WindAmplitude = 1.0f;
