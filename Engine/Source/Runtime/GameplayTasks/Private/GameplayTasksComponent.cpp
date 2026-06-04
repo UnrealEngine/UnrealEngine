@@ -69,7 +69,7 @@ void UGameplayTasksComponent::ReadyForReplication()
 	{
 		for (UGameplayTask* SimulatedTask : SimulatedTasks)
 		{
-			if (SimulatedTask)
+			if (IsValid(SimulatedTask))
 			{
 				AddReplicatedSubObject(SimulatedTask, COND_SkipOwner);
 			}
