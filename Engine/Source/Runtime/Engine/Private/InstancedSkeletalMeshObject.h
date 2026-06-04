@@ -62,12 +62,14 @@ public:
 
 	virtual int32 GetLOD() const override
 	{
-		// Instancing skips the game thread round trip and uses the render thread data directly.
-		if (SkeletalMeshRenderData)
+		// GPU instance LOD path: all per-LOD vertex factories are live, render thread derives the LOD.
+		// Otherwise only the LOD picked by UpdateLODStatus has its vertex factory built — we must
+		// return that index or the renderer dereferences a null VF and crashes.
+		if (bUseGpuLodSelection && SkeletalMeshRenderData)
 		{
 			return FMath::Max3<int32>(WorkingMinDesiredLODLevel, MinLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
 		}
-		return MinLODLevel;
+		return DynamicData ? DynamicData->LODIndex : 0;
 	}
 
 	virtual bool HaveValidDynamicData() const override

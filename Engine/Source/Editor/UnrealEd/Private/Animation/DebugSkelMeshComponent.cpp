@@ -750,7 +750,7 @@ bool UDebugSkelMeshComponent::ShouldCPUSkin() const
 	return 	GetCPUSkinningEnabled() || bDrawBoneInfluences || bDrawNormals || bDrawTangents || bDrawBinormals || bDrawMorphTargetVerts;
 }
 
-bool UDebugSkelMeshComponent::ShouldNaniteSkin()
+bool UDebugSkelMeshComponent::ShouldNaniteSkin() const
 {
 	return !IsDisplayingNaniteFallback() && USkinnedMeshComponent::ShouldNaniteSkin();
 }

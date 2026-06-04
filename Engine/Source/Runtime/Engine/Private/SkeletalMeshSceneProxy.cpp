@@ -11,6 +11,7 @@
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialRenderProxy.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "RayTracingInstance.h"
@@ -833,6 +834,10 @@ void FSkeletalMeshSceneProxy::GetStaticMeshBatch(
 	OutMeshBatch.DepthPriorityGroup = PrimitiveDPG;
 	OutMeshBatch.VertexFactory = VertexFactory;
 	OutMeshBatch.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
+	{
+		const FMaterial& Material = OutMeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(GetScene().GetFeatureLevel());
+		OutMeshBatch.bDitheredLODTransition = bRenderStatic && Material.IsDitheredLODTransition();
+	}
 	OutMeshBatch.ReverseCulling = IsLocalToWorldDeterminantNegative();
 	OutMeshBatch.CastShadow = SectionElementInfo.bEnableShadowCasting;
 #if RHI_RAYTRACING

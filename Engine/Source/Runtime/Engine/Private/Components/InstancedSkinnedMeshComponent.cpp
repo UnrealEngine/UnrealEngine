@@ -301,13 +301,73 @@ void UInstancedSkinnedMeshComponent::OnRegister()
 		InstanceDataManager.ClearChangeTracking();
 	}
 
-	// ISKM has no per-frame game-thread work. r.InstancedSkinnedMeshes.EnableTick 1 to restore.
-	if (CVarInstancedSkinnedMeshesEnableTick.GetValueOnGameThread() == 0)
-	{
-		PrimaryComponentTick.SetTickFunctionEnable(false);
-	}
+	RefreshTickFunctionEnable();
 
 	OnRegistered.Broadcast(this);
+}
+
+void UInstancedSkinnedMeshComponent::Activate(bool bReset)
+{
+	// Super::Activate() unconditionally force-enables the primary component tick (via
+	// SetComponentTickEnabled(true)). That runs after OnRegister() during AActor::InitializeComponents
+	// and clobbers the conditional gate RefreshTickFunctionEnable() applied at registration time.
+	// Re-apply the gate so GPU-LOD-selection ISKMs don't pay for a dead game-thread tick, while the
+	// !bUseGpuLodSelection path (which must push DynamicData->LODIndex) keeps ticking.
+	Super::Activate(bReset);
+
+	RefreshTickFunctionEnable();
+}
+
+void UInstancedSkinnedMeshComponent::RegisterComponentTickFunctions(bool bRegister)
+{
+	Super::RegisterComponentTickFunctions(bRegister);
+
+	// SetupActorComponentTickFunction derives the initial enabled state from
+	// (bStartWithTickEnabled || IsTickFunctionEnabled()) and registers the tick accordingly,
+	// which bypasses our CanDisableTick() gate (bStartWithTickEnabled is true on these components).
+	// Re-apply the gate now that the tick function is actually registered, so SetComponentTickEnabled
+	// takes the real RemoveTickFunction path instead of just flipping the pending TickState flag.
+	if (bRegister)
+	{
+		RefreshTickFunctionEnable();
+	}
+}
+
+void UInstancedSkinnedMeshComponent::RefreshTickFunctionEnable()
+{
+	// Disable the tick when the render-thread GetLOD override on FInstancedSkeletalMeshObject
+	// is in effect (i.e. all per-LOD vertex factories are built so UpdateLODStatus is dead work).
+	// Mirrors the proxy-side bUseGpuLodSelection gate.
+	// r.InstancedSkinnedMeshes.EnableTick 1 forces the legacy tick path for debugging.
+	const bool bForceTickEnabled = CVarInstancedSkinnedMeshesEnableTick.GetValueOnGameThread() != 0;
+	const bool bShouldTick = bForceTickEnabled || !CanDisableTick();
+	SetComponentTickEnabled(bShouldTick);
+}
+
+bool UInstancedSkinnedMeshComponent::CanDisableTick() const
+{
+	// Nanite handles its own cluster streaming; MeshObject->GetLOD's value is unused for rendering.
+	if (ShouldNaniteSkin())
+	{
+		return true;
+	}
+
+	const FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
+	if (!RenderData || RenderData->LODRenderData.Num() <= 1)
+	{
+		// Single LOD: nothing to track.
+		return true;
+	}
+
+	if (!bUseGpuLodSelection)
+	{
+		// Component opted out — only one LOD's vertex factory is built; tick must push DynamicData->LODIndex.
+		return false;
+	}
+
+	// Effective bUseGpuLodSelection on the proxy/MeshObject requires bRenderStatic or a unified bone map.
+	// Without one of those, the GPU skin path falls back to a single-LOD vertex factory.
+	return bRenderStatic || RenderData->HasUnifiedBoneMap();
 }
 
 void UInstancedSkinnedMeshComponent::OnUnregister()
@@ -984,6 +1044,10 @@ void UInstancedSkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterCompo
 	// Bone attachment data is populated on the proxy at CreateSceneProxy() time.
 	// Clear dirty state since the proxy has a fresh full copy.
 	ResetBoneAttachmentDirtyState();
+
+	// Inputs to CanDisableTick (asset, bRenderStatic, bUseGpuLodSelection, unified bone map availability)
+	// may have changed since OnRegister via MarkRenderStateDirty -> recreate. Re-evaluate.
+	RefreshTickFunctionEnable();
 }
 
 void UInstancedSkinnedMeshComponent::DestroyRenderState_Concurrent()

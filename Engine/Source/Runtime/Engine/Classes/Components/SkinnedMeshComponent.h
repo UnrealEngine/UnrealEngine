@@ -1445,7 +1445,7 @@ public:
 	static ENGINE_API bool ShouldRenderNaniteSkinnedMeshes();
 
 	/** Function returns whether Nanite should be used to render and skin this mesh. */
-	ENGINE_API virtual bool ShouldNaniteSkin();
+	ENGINE_API virtual bool ShouldNaniteSkin() const;
 
 	/**
 	 * Function returns whether or not CPU skinning should be applied

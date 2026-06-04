@@ -2055,7 +2055,7 @@ bool USkinnedMeshComponent::IsMaterialSlotNameValid(FName MaterialSlotName) cons
 	return GetMaterialIndex(MaterialSlotName) >= 0;
 }
 
-bool USkinnedMeshComponent::ShouldNaniteSkin()
+bool USkinnedMeshComponent::ShouldNaniteSkin() const
 {
 	return FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this);
 }

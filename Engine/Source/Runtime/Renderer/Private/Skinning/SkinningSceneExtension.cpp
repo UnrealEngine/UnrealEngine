@@ -1245,18 +1245,6 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				}
 			}
 
-			const auto GetFirstUpdateLOD = [] (const FHeaderData& HeaderData)
-			{
-				// We only need to pull the LOD on first update if the skeletal mesh updater failed to send a mesh object update event
-				// alongside the primitive AddToScene request. Technically it should always have an update queued but this relies on the high
-				// level code managing mesh object updates and scene attachment to be ordered perfectly and enforcing this is impossible.
-				// Instead, we allow for attachment without a mesh update event and instead pull the current LOD on the mesh object if no
-				// update event was provided. That way, if the mesh object was updated and then the AttachToScene call occurs later, it pulls
-				// the correct LOD and doesn't crash.
-
-				return HeaderData.IsFirstUpdate() ? HeaderData.MeshObject->GetLOD() : INDEX_NONE;
-			};
-
 			// Update all unbatched instanced meshes that didn't otherwise receive an LOD update. These don't receive update events
 			// from the skeletal mesh updater in the same fashion, so they are manually ticked. Only do this once per frame as we might
 			// received multiple back-to-back scene updates from the high level.
@@ -1269,7 +1257,14 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 					if (HeaderData.UpdateCounter != SceneData->UpdateCounter)
 					{
 						const bool bFlipTransformSlots = true;
-						UpdateLambda(HeaderData, PrimitiveIndex, GetFirstUpdateLOD(HeaderData), bFlipTransformSlots);
+
+						// Instanced proxies on the GPU-instance-LOD path have their component tick disabled, so they
+						// never receive LOD update events from the skeletal mesh updater - the proxy LOD would otherwise
+						// freeze at its first-update value. Pull the current LOD straight off the mesh object instead.
+						// GetLOD() is render-thread-derived under bUseGpuLodSelection, and Proxy->SetLOD() no-ops when the
+						// LOD is unchanged (and is allocation-free under unified bone maps), so this only does work on an
+						// actual LOD transition. On first update this also seeds a valid LOD so GetLOD() readers don't assert.
+						UpdateLambda(HeaderData, PrimitiveIndex, HeaderData.MeshObject->GetLOD(), bFlipTransformSlots);
 					}
 				}
 
@@ -1308,7 +1303,11 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 					if (HeaderData.UpdateCounter != SceneData->UpdateCounter)
 					{
 						const bool bFlipTransformSlots = false;
-						UpdateLambda(HeaderData, PrimitiveIndex, GetFirstUpdateLOD(HeaderData), bFlipTransformSlots);
+
+						// Pull the current LOD from the mesh object. Only primitives that received no updater event
+						// this frame reach here (the UpdateCounter check skips the rest), and SetLOD no-ops when the
+						// LOD is unchanged, so this is cheap. On first update it also seeds a valid LOD.
+						UpdateLambda(HeaderData, PrimitiveIndex, HeaderData.MeshObject->GetLOD(), bFlipTransformSlots);
 					}
 				}
 			}

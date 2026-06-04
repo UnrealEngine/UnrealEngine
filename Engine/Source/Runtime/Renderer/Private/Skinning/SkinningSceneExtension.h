@@ -145,11 +145,6 @@ private:
 		uint8  bIsNanite : 1                     = false;
 		uint8  CurrentTransformSlot : 1          = 0;
 
-		bool IsFirstUpdate() const
-		{
-			return UpdateCounter == 0;
-		}
-
 		FSkinningAssetBatchKey GetBatchKey() const
 		{
 			return BatchKey;

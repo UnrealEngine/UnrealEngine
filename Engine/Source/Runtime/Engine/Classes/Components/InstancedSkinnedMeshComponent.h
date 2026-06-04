@@ -166,6 +166,8 @@ public:
 	//~ Begin UActorComponent Interface
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
+	virtual void Activate(bool bReset = false) override;
+	virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	virtual void SendRenderInstanceData_Concurrent() override;
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual bool IsHLODRelevant() const override;
@@ -177,6 +179,21 @@ public:
 
 	virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	//~ End UActorComponent Interface
+
+	/**
+	 * True when the proxy's GPU-instance-LOD path will be active, meaning per-LOD vertex factories
+	 * are all built and FInstancedSkeletalMeshObject::GetLOD derives the rendered LOD on the render
+	 * thread. In that mode the legacy game-thread UpdateLODStatus -> DynamicData->LODIndex chain
+	 * is dead work and the primary component tick can be disabled.
+	 *
+	 * Mirrors the gate in FInstancedSkeletalMeshObject's constructor:
+	 *   NumLODs > 1 && bUseGpuLodSelection && (bRenderStatic || HasUnifiedBoneMap)
+	 * Plus the Nanite and single-LOD shortcuts.
+	 */
+	ENGINE_API bool CanDisableTick() const;
+
+	/** Recomputes whether the primary component tick should be enabled, honouring CanDisableTick + the EnableTick CVar. */
+	ENGINE_API void RefreshTickFunctionEnable();
 
 	//~ Begin USceneComponent Interface
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
