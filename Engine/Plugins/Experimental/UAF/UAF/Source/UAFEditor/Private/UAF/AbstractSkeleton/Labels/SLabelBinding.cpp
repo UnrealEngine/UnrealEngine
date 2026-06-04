@@ -86,6 +86,15 @@ namespace UE::UAF::Editor
 			RepopulateTreeData();
 			bTreeDirty = false;
 		}
+
+		if (const TSharedPtr<FDragDropOperation> DragOp = FSlateApplication::Get().GetDragDroppingContent(); DragOp.IsValid() && DragOp->IsOfType<FAttributeDragDropOp>())
+		{
+			ActiveDragAttributeType = StaticCastSharedPtr<FAttributeDragDropOp>(DragOp)->AttributeType;
+		}
+		else
+		{
+			ActiveDragAttributeType = nullptr;
+		}
 	}
 	
 	FReply SLabelBinding::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -452,9 +461,20 @@ namespace UE::UAF::Editor
 			.OnDragEnter_Lambda([this](const FDragDropEvent& DragDropEvent)
 			{
 				const TSharedPtr<FAttributeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAttributeDragDropOp>();
-				if (DragDropOp.IsValid() && DragDropOp->AttributeType == Binding.Label.FindType())
+				if (DragDropOp.IsValid())
 				{
-					DragDropOp->SetHoveredLabel(Binding.Label.FindName());
+					if (DragDropOp->AttributeType == Binding.Label.FindType())
+					{
+						DragDropOp->SetDropActionDescription({
+							.Icon = FAppStyle::GetBrush("Icons.Link"),
+							.Description = FText::Format(LOCTEXT("BindAttributeToLabel", "Bind {0} to {1}"), FText::FromName(DragDropOp->AttributeName), FText::FromName(Binding.Label.FindName())) });
+					}
+					else
+					{
+						DragDropOp->SetDropActionDescription({
+							.Icon = FAppStyle::GetBrush("Icons.ErrorWithColor"),
+							.Description = FText::Format(LOCTEXT("LabelAttributeTypeMismatch", "Attribute type {0} cannot bind to {1} label type"), FText::FromString(DragDropOp->AttributeType->GetName()), FText::FromString(Binding.Label.FindType()->GetName())) });
+					}
 				}
 			})
 			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
@@ -462,7 +482,7 @@ namespace UE::UAF::Editor
 				const TSharedPtr<FAttributeDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAttributeDragDropOp>();
 				if (DragDropOp.IsValid())
 				{
-					DragDropOp->SetHoveredLabel(NAME_None);
+					DragDropOp->ClearDropActionDescription();
 				}
 			})
 			.OnCanAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FTreeItemPtr TargetTreeItem) -> TOptional<EItemDropZone>
@@ -485,6 +505,7 @@ namespace UE::UAF::Editor
 					{
 						const FScopedTransaction Transaction(LOCTEXT("BindAttributeToLabel", "Bind Attribute to Label"));
 
+						DragDropOp->LabelBinding->UnbindAttribute(Binding.Label);
 						const bool bSuccess = DragDropOp->LabelBinding->BindAttribute(Binding.Label, DragDropOp->AttributeName);
 						check(bSuccess);
 
@@ -496,54 +517,68 @@ namespace UE::UAF::Editor
 			.ShowWires(true)
 			.Style(FAppStyle::Get(), "TableView.AlternatingRow")
 			[
-				SNew(SHorizontalBox)
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+				.Padding(0.0f)
+				.BorderBackgroundColor_Lambda([InLabelBindingWidget, this]()
+				{
+					const TSharedPtr<SLabelBinding> LabelBindingWidget = InLabelBindingWidget.Pin();
+					if (LabelBindingWidget.IsValid() && LabelBindingWidget->ActiveDragAttributeType == Binding.Label.FindType())
+					{
+						return FLinearColor(0.0f, 0.4f, 1.0f, 0.3f);
+					}
+					return FLinearColor::Transparent;
+				})
+				[
+					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.FillWidth(0.5)
 					[
 						SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.Padding(FMargin(4.0f))
-							[
-								SNew(SImage)
-									.ColorAndOpacity(Binding.AttributeName == NAME_None ? FSlateColor::UseForeground() : FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
-									.Image(FAppStyle::Get().GetBrush("Icons.Tag"))
-							]
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.Padding(FMargin(4.0f))
-							[
-								SNew(STextBlock)
-									.Text(FText::FromName(Binding.Label.FindName()))
-							]
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.Padding(FMargin(4.0f))
-							[
-								SNew(STextBlock)
-									.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-									.Text(LabelType ? FText::FromString(LabelType->GetName()) : FText::FromName(NAME_None))
-							]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(FMargin(4.0f))
+						[
+							SNew(SImage)
+							.ColorAndOpacity(Binding.AttributeName == NAME_None ? FSlateColor::UseForeground() : FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
+							.Image(FAppStyle::Get().GetBrush("Icons.Tag"))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(FMargin(4.0f))
+						[
+							SNew(STextBlock)
+							.Text(FText::FromName(Binding.Label.FindName()))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(FMargin(4.0f))
+						[
+							SNew(STextBlock)
+							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+							.Text(LabelType ? FText::FromString(LabelType->GetName()) : FText::FromName(NAME_None))
+						]
 					]
 					+ SHorizontalBox::Slot()
 					.FillWidth(0.5)
 					[
 						SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.Padding(FMargin(4.0f))
-							[
-								SNew(SImage)
-									.ColorAndOpacity(Binding.AttributeName == NAME_None ? FSlateColor::UseSubduedForeground() : FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
-									.Image(Binding.AttributeName.IsNone() ?  FAppStyle::Get().GetBrush("Icons.Unlink") : FAppStyle::Get().GetBrush("Icons.Link"))
-							]
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.Padding(FMargin(4.0f))
-							[
-								Widget.ToSharedRef()
-							]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(FMargin(4.0f))
+						[
+							SNew(SImage)
+							.ColorAndOpacity(Binding.AttributeName == NAME_None ? FSlateColor::UseSubduedForeground() : FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
+							.Image(Binding.AttributeName.IsNone() ?  FAppStyle::Get().GetBrush("Icons.Unlink") : FAppStyle::Get().GetBrush("Icons.Link"))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(FMargin(4.0f))
+						[
+							Widget.ToSharedRef()
+						]
 					]
+				]
 			];
 	}
 

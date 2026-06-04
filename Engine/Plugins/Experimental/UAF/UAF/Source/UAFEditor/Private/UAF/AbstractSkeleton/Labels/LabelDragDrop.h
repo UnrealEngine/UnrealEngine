@@ -5,6 +5,9 @@
 #include "CoreMinimal.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
+#include "UAFStyle.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 namespace UE::UAF::Editor
 {
@@ -26,14 +29,77 @@ namespace UE::UAF::Editor
 		TSharedPtr<SWidget> GetDefaultDecorator() const override
 		{
 			return SNew(SBorder)
-				.Visibility(EVisibility::Visible)
-				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			.Padding(FMargin(8.0f, 4.0f))
+			[
+				SNew(SWidgetSwitcher)
+				.WidgetIndex_Lambda([this]()
+				{
+					return DropActionDescription.IsSet() ? 1 : 0;
+				})
+				+ SWidgetSwitcher::Slot()
 				[
-					SNew(STextBlock)
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(FMargin(2.0f))
+					[
+						SNew(SImage)
+						.Image(FUAFStyle::Get().GetBrush("AbstractSkeleton.Label"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(FMargin(2.0f))
+					[
+						SNew(STextBlock)
 						.Text(FText::FromName(Label.FindName()))
-				];
+					]
+				]
+				+ SWidgetSwitcher::Slot()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(FMargin(2.0f))
+					[
+						SNew(SImage)
+						.Image_Lambda([this]()
+						{
+							return DropActionDescription->Icon;
+						})
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(FMargin(2.0f))
+					[
+						SNew(SRichTextBlock)
+						.DecoratorStyleSet(&FAppStyle::Get())
+						.Text_Lambda([this]()
+						{
+							return DropActionDescription.IsSet() ? DropActionDescription->Description : FText::GetEmpty();
+						})
+					]
+				]
+			];
+		}
+		
+		struct FDropActionDescription
+		{
+			const FSlateBrush* Icon = nullptr;
+			FText Description;
+		};
+
+		void SetDropActionDescription(FDropActionDescription InDropActionDescription)
+		{
+			DropActionDescription = InDropActionDescription;
+		}
+
+		void ClearDropActionDescription()
+		{
+			DropActionDescription.Reset();
 		}
 
 		FUAFLabelReference Label;
+		TOptional<FDropActionDescription> DropActionDescription;
 	};
 }

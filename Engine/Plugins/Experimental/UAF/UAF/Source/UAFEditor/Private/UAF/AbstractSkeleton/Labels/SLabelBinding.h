@@ -118,5 +118,7 @@ namespace UE::UAF::Editor
 		bool bRepopulating = false;
 
 		bool bTreeDirty = false;
+
+		const UScriptStruct* ActiveDragAttributeType = nullptr;
 	};
 }

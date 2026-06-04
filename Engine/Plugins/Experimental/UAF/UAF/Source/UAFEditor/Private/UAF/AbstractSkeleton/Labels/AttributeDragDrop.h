@@ -6,6 +6,7 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "Widgets/Text/SRichTextBlock.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 class UAbstractSkeletonLabelBinding;
 
@@ -33,9 +34,15 @@ namespace UE::UAF::Editor
 		TSharedPtr<SWidget> GetDefaultDecorator() const override
 		{
 			return SNew(SBorder)
-				.Visibility(EVisibility::Visible)
-				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-				.Padding(FMargin(8.0f, 4.0f))
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			.Padding(FMargin(8.0f, 4.0f))
+			[
+				SNew(SWidgetSwitcher)
+				.WidgetIndex_Lambda([this]()
+				{
+					return DropActionDescription.IsSet() ? 1 : 0;
+				})
+				+ SWidgetSwitcher::Slot()
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -43,63 +50,64 @@ namespace UE::UAF::Editor
 					.Padding(FMargin(2.0f))
 					[
 						SNew(SImage)
-							.Visibility_Lambda([this]()
-								{
-									return (AttributeType != FBoneTransformAnimationAttribute::StaticStruct() || HoveredLabel != NAME_None) ? EVisibility::Collapsed : EVisibility::Visible;
-								})
-							.Image(FAppStyle::Get().GetBrush("SkeletonTree.Bone"))
+						.Image(FAppStyle::Get().GetBrush(AttributeType == FBoneTransformAnimationAttribute::StaticStruct() ? "SkeletonTree.Bone" : "AnimGraph.Attribute.Attributes.Icon"))
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.Padding(FMargin(2.0f))
 					[
 						SNew(STextBlock)
-							.Visibility_Lambda([this]()
-								{
-									return HoveredLabel != NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
-								})
-							.Text(FText::FromName(AttributeName))
+						.Text(FText::FromName(AttributeName))
 					]
+				]
+				+ SWidgetSwitcher::Slot()
+				[
+					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.Padding(FMargin(2.0f))
 					[
 						SNew(SImage)
-							.Visibility_Lambda([this]()
-								{
-									return HoveredLabel == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
-								})
-							.Image(FAppStyle::Get().GetBrush("Icons.Link"))
-							.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
+						.Image_Lambda([this]()
+						{
+							return DropActionDescription->Icon;
+						})
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					.Padding(FMargin(2.0f))
 					[
 						SNew(SRichTextBlock)
-							.DecoratorStyleSet(&FAppStyle::Get())
-							.Visibility_Lambda([this]()
-								{
-									return HoveredLabel == NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
-								})
-							.Text_Lambda([this]()
-								{
-									return FText::Format(LOCTEXT("BindBoneToLabelTooltip", "Bind <RichTextBlock.Bold>{0}</> to <RichTextBlock.Bold>{1}</>"), FText::FromName(AttributeName), FText::FromName(HoveredLabel));
-								})
+						.DecoratorStyleSet(&FAppStyle::Get())
+						.Text_Lambda([this]()
+						{
+							return DropActionDescription.IsSet() ? DropActionDescription->Description : FText::GetEmpty();
+						})
 					]
-					
-				];
+				]
+			];
 		}
 
-		void SetHoveredLabel(const FName InLabel)
+		struct FDropActionDescription
 		{
-			HoveredLabel = InLabel;
+			const FSlateBrush* Icon = nullptr;
+			FText Description;
+		};
+
+		void SetDropActionDescription(FDropActionDescription InDropActionDescription)
+		{
+			DropActionDescription = InDropActionDescription;
+		}
+
+		void ClearDropActionDescription()
+		{
+			DropActionDescription.Reset();
 		}
 
 		TWeakObjectPtr<UAbstractSkeletonLabelBinding> LabelBinding;
 		FName AttributeName;
-		const UScriptStruct* AttributeType;
-		FName HoveredLabel;
+		const UScriptStruct* AttributeType = nullptr;
+		TOptional<FDropActionDescription> DropActionDescription;
 	};
 }
 

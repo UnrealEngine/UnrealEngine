@@ -131,21 +131,48 @@ namespace UE::UAF::Editor
 			.ShowWires(true)
 			.Style(FAppStyle::Get(), "TableView.AlternatingRow")
 			.OnDragDetected_Lambda([this, InItem](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+			{
+				if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 				{
-					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-					{
-						const TSharedRef<FAttributeDragDropOp> DragDropOp = FAttributeDragDropOp::New(LabelBinding, InItem->BoneName, FBoneTransformAnimationAttribute::StaticStruct());
-						return FReply::Handled().BeginDragDrop(DragDropOp);
-					}
+					const TSharedRef<FAttributeDragDropOp> DragDropOp = FAttributeDragDropOp::New(LabelBinding, InItem->BoneName, FBoneTransformAnimationAttribute::StaticStruct());
+					return FReply::Handled().BeginDragDrop(DragDropOp);
+				}
 
-					return FReply::Unhandled();
-				})
+				return FReply::Unhandled();
+			})
+			.OnDragEnter_Lambda([this, InItem](const FDragDropEvent& DragDropEvent)
+			{
+				const TSharedPtr<FLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelDragDropOp>();
+				if (DragDropOp.IsValid())
+				{
+					if (DragDropOp->Label.FindType() == FBoneTransformAnimationAttribute::StaticStruct())
+					{
+						DragDropOp->SetDropActionDescription({
+							.Icon = FAppStyle::GetBrush("Icons.Link"),
+							.Description = FText::Format(LOCTEXT("BindAttributeToLabel", "Bind {0} to {1}"), FText::FromName(InItem->BoneName), FText::FromName(DragDropOp->Label.FindName())) });
+					}
+					else
+					{
+						DragDropOp->SetDropActionDescription({
+							.Icon = FAppStyle::GetBrush("Icons.ErrorWithColor"),
+							.Description = FText::Format(LOCTEXT("LabelAttributeTypeMismatch", "Attribute type {0} cannot bind to {1} label type"), FText::FromString(FBoneTransformAnimationAttribute::StaticStruct()->GetName()), FText::FromString(DragDropOp->Label.FindType()->GetName())) });
+					}
+				}
+			})
+			.OnDragLeave_Lambda([this](const FDragDropEvent& DragDropEvent)
+			{
+				const TSharedPtr<FLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelDragDropOp>();
+				if (DragDropOp.IsValid())
+				{
+					DragDropOp->ClearDropActionDescription();
+				}
+			})
 			.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FTreeItem> TargetTreeItem) -> TOptional<EItemDropZone>
 				{
 					TOptional<EItemDropZone> ReturnedDropZone;
 
 					const TSharedPtr<FLabelDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FLabelDragDropOp>();
-					if (DragDropOp.IsValid())
+					if (DragDropOp.IsValid() && DragDropOp->Label.FindType() == FBoneTransformAnimationAttribute::StaticStruct())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
 					}
@@ -160,6 +187,7 @@ namespace UE::UAF::Editor
 					{
 						const FScopedTransaction Transaction(LOCTEXT("BindBoneToLabel", "Bind Bone to Label"));
 
+						LabelBinding->UnbindAttribute(DragDropOp->Label);
 						const bool bSuccess = LabelBinding->BindAttribute(DragDropOp->Label, TargetTreeItem->BoneName);
 						check(bSuccess);
 
