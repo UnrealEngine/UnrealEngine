@@ -75,17 +75,31 @@ public class LoggerSummaryExporter(ILogger logger, int maxDepth, LogLevel logLev
 
 		Dictionary<Activity, List<Activity>> parentToChildren = [];
 		List<Activity> roots = [];
+		// There's a possibility that Print gets called due to shutdown before all spans have been exported, so fix up the data here.
+		HashSet<Activity> allActivities = [];
 
 		foreach (Activity activity in _activities)
 		{
-			parentToChildren[activity] = [];
-			if (activity.Parent is null)
+			Activity? currentActivity = activity;
+			while (currentActivity is not null)
 			{
-				roots.Add(activity);
+				if (!allActivities.Add(currentActivity))
+				{
+					break;
+				}
+
+				parentToChildren[currentActivity] = [];
+				if (currentActivity.Parent is null)
+				{
+					roots.Add(currentActivity);
+					break;
+				}
+
+				currentActivity = currentActivity.Parent;
 			}
 		}
 
-		foreach (Activity activity in _activities)
+		foreach (Activity activity in allActivities)
 		{
 			if (activity.Parent is not null)
 			{
