@@ -31,7 +31,7 @@ TAutoConsoleVariable<int> CVarControlRigDynamicsComponentTransformSourceOverride
 	TEXT("Overrides the per-asset FRigDynamicsSimulationSpaceMotion.ComponentTransformSource for all dynamics solvers.\n")
 	TEXT("-1 = no override, each asset uses its own setting.\n")
 	TEXT("0 = live read during evaluate (ideal when the game makes movement a prerequisite of animation).\n")
-	TEXT("1 = the transform snapshotted at the start of the frame (consistent, about one frame of lag, dodges the read-vs-write race).\n")
+	TEXT("1 = the transform snapshotted at the start of the frame (consistent, safe and avoids the read-vs-write race, but a guaranteed single frame of lag).\n")
 	TEXT("2 = the live read while it keeps advancing (fresh, no lag), with prediction filling the frames where it does not change (the read-vs-write race or a source stall)."));
 
 //======================================================================================================================

@@ -351,7 +351,7 @@ struct FRigDynamicsSimulationSpaceMotion
 	// dodges the read-vs-write race on the component transform. Can be globally overridden by the
 	// ControlRig.Dynamics.ComponentTransformSourceOverride CVar.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
-	ERigDynamicsComponentTransformSource ComponentTransformSource = ERigDynamicsComponentTransformSource::PredictOnStall;
+	ERigDynamicsComponentTransformSource ComponentTransformSource = ERigDynamicsComponentTransformSource::StartOfFrameSnapshot;
 
 	// The space in which LinearMotionScale, AngularMotionScale, MaxLinearVelocity, and
 	// MaxLinearAcceleration are interpreted. World preserves legacy behaviour.
