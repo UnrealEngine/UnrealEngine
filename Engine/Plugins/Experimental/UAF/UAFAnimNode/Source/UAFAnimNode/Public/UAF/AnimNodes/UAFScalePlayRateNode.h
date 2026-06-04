@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "BindableValue/UAFBindableTypes.h"
 
 #include "UAFScalePlayRateNode.generated.h"
@@ -27,7 +28,7 @@ namespace UE::UAF
 	};
 
 	// Anim node instance for scaling the play rate of a child
-	struct FUAFScalePlayRateNode : public FUAFModifierAnimNode
+	struct FUAFScalePlayRateNode : public FUAFModifierAnimNode, public IUAFAnimNodeTimeline
 	{
 		UE_API FUAFScalePlayRateNode(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateNodeDesc& InData);
 
@@ -38,6 +39,12 @@ namespace UE::UAF
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
+		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
+		
+		// IUAFAnimNodeTimeline impl
+		UE_API virtual void GetTimelineState(FUAFAnimNodeTimelineState& OutTimelineState) const override;
+		UE_API virtual FPhaseValue ComputePhaseVelocity(float DeltaTime) override;
+		UE_API virtual void SetTimelineInitParams(const FUAFAnimNodeTimelineInitParams& InitParams) override;
 
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
@@ -45,6 +52,12 @@ namespace UE::UAF
 #endif
 	private:
 		FBindableFloat PlayRateMultiplier = 1.0f;
+		
+		float Multiplier = 1.0f;
+		FUAFAnimNodeTimelineState TimelineState;
+		
+		float RestoreTargetPhase = 0;
+		bool bSetTargetPhase = false;
 	};
 }
 
