@@ -680,6 +680,7 @@ UStateTreeState& UStateTreeState::AddChildState(const FName ChildName, const ESt
 	ChildState->Name = ChildName;
 	ChildState->Parent = this;
 	ChildState->Type = StateType;
+	ChildState->ColorRef = ColorRef;
 	Children.Add(ChildState);
 	return *ChildState;
 }

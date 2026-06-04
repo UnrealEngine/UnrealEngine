@@ -1672,7 +1672,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 
 	const FScopedTransaction Transaction(LOCTEXT("AddStateTransaction", "Add State"));
 
-	UStateTreeState* NewState = NewObject<UStateTreeState>(TreeData, FName(), RF_Transactional);
+	UStateTreeState* NewState = nullptr;
 	UStateTreeState* ParentState = nullptr;
 
 	if (AfterState == nullptr)
@@ -1681,7 +1681,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 		if (TreeData->SubTrees.IsEmpty())
 		{
 			TreeData->Modify();
-			TreeData->SubTrees.Add(NewState);
+			NewState = &TreeData->AddRootState();
 		}
 		else
 		{
@@ -1689,8 +1689,7 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 			if (ensureMsgf(RootState, TEXT("%s: Root state is empty."), *GetNameSafe(TreeData->GetOuter())))
 			{
 				RootState->Modify();
-				RootState->Children.Add(NewState);
-				NewState->Parent = RootState;
+				NewState = &RootState->AddChildState(FName());
 				ParentState = RootState;
 			}
 		}
@@ -1701,32 +1700,30 @@ void FStateTreeViewModel::AddState(UStateTreeState* AfterState)
 		if (ParentState != nullptr)
 		{
 			ParentState->Modify();
+			const int32 TargetIndex = ParentState->Children.Find(AfterState);
+			NewState = &ParentState->AddChildState(FName());
+			if (ensure(TargetIndex != INDEX_NONE)) // Failed to find specified target while adding a new state.
+			{
+				ParentState->K2_MoveChildState(NewState, TargetIndex + 1);
+			}
 		}
 		else
 		{
 			TreeData->Modify();
-		}
-
-		TArray<TObjectPtr<UStateTreeState>>& ParentArray = ParentState ? ParentState->Children : TreeData->SubTrees;
-
-		const int32 TargetIndex = ParentArray.Find(AfterState);
-		if (TargetIndex != INDEX_NONE)
-		{
-			// Insert After
-			ParentArray.Insert(NewState, TargetIndex + 1);
-			NewState->Parent = ParentState;
-		}
-		else
-		{
-			// Fallback, should never happen.
-			ensureMsgf(false, TEXT("%s: Failed to find specified target state %s on state %s while adding new state."), *GetNameSafe(TreeData->GetOuter()), *GetNameSafe(AfterState), *GetNameSafe(ParentState));
-			ParentArray.Add(NewState);
-			NewState->Parent = ParentState;
+			const int32 TargetIndex = TreeData->SubTrees.Find(AfterState);
+			NewState = &TreeData->AddSubTree(FName());
+			if (ensure(TargetIndex != INDEX_NONE)) // Failed to find specified target while adding a new state.
+			{
+				TreeData->K2_MoveSubTree(NewState, TargetIndex + 1);
+			}
 		}
 	}
 
-	OnStateAdded.Broadcast(ParentState, NewState);
-	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	if (NewState)
+	{
+		OnStateAdded.Broadcast(ParentState, NewState);
+		UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
+	}
 }
 
 void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
@@ -1738,15 +1735,11 @@ void FStateTreeViewModel::AddChildState(UStateTreeState* ParentState)
 	}
 
 	const FScopedTransaction Transaction(LOCTEXT("AddChildStateTransaction", "Add Child State"));
-
-	UStateTreeState* NewState = NewObject<UStateTreeState>(ParentState, FName(), RF_Transactional);
-
 	ParentState->Modify();
-	
-	ParentState->Children.Add(NewState);
-	NewState->Parent = ParentState;
 
-	OnStateAdded.Broadcast(ParentState, NewState);
+	UStateTreeState& NewState = ParentState->AddChildState(FName());
+
+	OnStateAdded.Broadcast(ParentState, &NewState);
 	UStateTreeEditingSubsystem::MarkAsModified(TreeData->GetTypedOuter<UStateTree>());
 }
 
