@@ -295,6 +295,7 @@ FGeneratedKey::FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, 
 	FunctionAddress = InFunctionAddress;
 	Pin = &InPin;
 	LOD = Node.IsAffectedByLOD() ? GenerationContext.CurrentLOD : 0;
+	FromLOD = Node.IsAffectedByLOD() ? GenerationContext.FromLOD : 0;
 
 	if (bUseMaterialBreakStack)
 	{
@@ -327,6 +328,7 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 	uint32 Hash = GetTypeHash(Key.FunctionAddress);
 	Hash = HashCombine(Hash, GetTypeHash(Key.Pin));
 	Hash = HashCombine(Hash, GetTypeHash(Key.LOD));
+	Hash = HashCombine(Hash, GetTypeHash(Key.FromLOD));
 	Hash = HashCombine(Hash, GetTypeHash(Key.Flags));
 	//Hash = HashCombine(Hash, GetTypeHash(Key.LayoutFlags)); // Does not support array
 	//Hash = HashCombine(Hash, GetTypeHash(Key.MeshMorphStack)); // Does not support array
