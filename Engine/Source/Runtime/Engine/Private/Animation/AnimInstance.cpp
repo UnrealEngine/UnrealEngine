@@ -457,7 +457,26 @@ void UAnimInstance::UninitializeAnimation()
 		GetProxyOnGameThread<FAnimInstanceProxy>().Uninitialize(this);
 	}
 
-	StopAllMontages(0.f);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Keep migration teardown gameplay-silent: firing montage stop events here mutates an actor that
+	// has already migrated, so the writes are lost. Queue them, then drop them; they re-fire on the destination.
+	if (FUObjectMigrationContext::GetCurrentMigrationContext() != nullptr)
+	{
+		const bool bPreviousQueueMontageEvents = bQueueMontageEvents;
+		bQueueMontageEvents = true;
+		StopAllMontages(0.f);
+		bQueueMontageEvents = bPreviousQueueMontageEvents;
+
+		QueuedMontageBlendingOutEvents.Reset();
+		QueuedMontageBlendedInEvents.Reset();
+		QueuedMontageSectionChangedEvents.Reset();
+		QueuedMontageEndedEvents.Reset();
+	}
+	else
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+	{
+		StopAllMontages(0.f);
+	}
 
 	if (MontageInstances.Num() > 0)
 	{
