@@ -1742,6 +1742,7 @@ void FAndroidInputInterface::UnregisterSurface(FInputDeviceId DeviceId)
 	FreeSurfaceInputDeviceIds.Add(DeviceId);
 }
 
+
 int32 FAndroidInputInterface::FindControllerId(int32 DeviceId)
 {
 	if (!bAllowControllers)
