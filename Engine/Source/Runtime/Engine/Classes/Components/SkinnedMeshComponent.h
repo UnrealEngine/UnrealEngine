@@ -47,6 +47,8 @@ struct FExternalMorphSet;
 struct FExternalMorphWeightData;
 struct FSkinWeightProfileStack;
 struct FMeshDescription;
+struct FSkinnedMeshComponentDescriptor;
+struct FSoftSkinnedMeshComponentDescriptor;
 
 namespace Nanite
 {
@@ -303,6 +305,9 @@ private:
 
 protected:
 	ENGINE_API void NotifyIfSkinnedAssetChanged();
+
+	friend struct FSkinnedMeshComponentDescriptor;
+	friend struct FSoftSkinnedMeshComponentDescriptor;
 
 public:
 	ENGINE_API USkinnedMeshComponent(FVTableHelper& Helper);

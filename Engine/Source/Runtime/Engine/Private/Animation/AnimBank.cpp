@@ -1909,6 +1909,7 @@ void FSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCompone
 {
 	Super::InitComponent(Component);
 	Component->SetSkinnedAsset(SkinnedAsset);
+	Component->NotifyIfSkinnedAssetChanged();
 	Component->SetTransformProvider(TransformProvider);
 }
 
@@ -1983,6 +1984,7 @@ void FSoftSkinnedMeshComponentDescriptor::InitComponent(UInstancedSkinnedMeshCom
 	Super::InitComponent(Component);
 
 	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
+	Component->NotifyIfSkinnedAssetChanged();
 	Component->SetTransformProvider(TransformProvider.LoadSynchronous());
 }
 
