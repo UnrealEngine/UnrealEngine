@@ -6083,16 +6083,13 @@ namespace AutomationScripts
 			List<CreatePakParams> PakInputs = new List<CreatePakParams>();
 			foreach (ChunkDefinition Chunk in ChunkDefinitions)
 			{
-				if (Chunk.ResponseFile.Count > 0)
-				{
-					string EncryptionKeyToUse = Params.SkipEncryption ? "" : Chunk.EncryptionKeyGuid;
-					PakInputs.Add(new CreatePakParams(Chunk.ChunkName,
-						Chunk.ResponseFile.ToDictionary(entry => entry.Key, entry => entry.Value),
-						Chunk.bCompressed,
-						Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression,
-						Chunk.bFromOplog,
-						Chunk.bIsEarlyPak));
-				}
+				string EncryptionKeyToUse = Params.SkipEncryption ? "" : Chunk.EncryptionKeyGuid;
+				PakInputs.Add(new CreatePakParams(Chunk.ChunkName,
+					Chunk.ResponseFile.ToDictionary(entry => entry.Key, entry => entry.Value),
+					Chunk.bCompressed,
+					Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression,
+					Chunk.bFromOplog,
+					Chunk.bIsEarlyPak));
 			}
 
 			CreatePaks(Params, SC, PakInputs, PakCryptoSettings);
