@@ -203,7 +203,7 @@ private:
 		uint32 BucketIndex;
 	};
 
-	uint32 LastSafeFrameNumber = INDEX_NONE;
+	uint32 LastSafeFrameNumber = uint32(INDEX_NONE);
 	UE::FMutex CS;
 	bool bLocked = false;
 

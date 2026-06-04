@@ -50,6 +50,9 @@ class TChunkedArray;
 template <typename T, uint32 TargetBytesPerChunk, typename AllocatorType>
 void* operator new(size_t Size, TChunkedArray<T, TargetBytesPerChunk, AllocatorType>& ChunkedArray);
 
+template <typename T, uint32 TargetBytesPerChunk, typename AllocatorType>
+void operator delete(void* Ptr, TChunkedArray<T, TargetBytesPerChunk, AllocatorType>& ChunkedArray);
+
 /** An array that uses multiple allocations to avoid allocation failure due to fragmentation. */
 template<typename InElementType, uint32 TargetBytesPerChunk = 16384, typename AllocatorType = FDefaultAllocator >
 class TChunkedArray
@@ -386,4 +389,10 @@ void* operator new( size_t Size, TChunkedArray<T,TargetBytesPerChunk, AllocatorT
 	check(Size == sizeof(T));
 	const int32 Index = ChunkedArray.Add(1);
 	return &ChunkedArray(Index);
+}
+
+template <typename T,uint32 TargetBytesPerChunk, typename AllocatorType>
+void operator delete( void* Ptr, TChunkedArray<T,TargetBytesPerChunk, AllocatorType>& ChunkedArray )
+{
+	// No-op: storage is owned by the array. Present only to satisfy the matching-deallocation requirement.
 }

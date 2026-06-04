@@ -33,7 +33,7 @@ namespace atomic_queue {
 	using std::uint64_t;
 	using std::uint8_t;
 
-	static inline void spin_loop_pause() noexcept {
+	inline void spin_loop_pause() noexcept {
 #if PLATFORM_USE_SSE2_FOR_THREAD_YIELD
 		_mm_pause();
 #elif PLATFORM_CPU_ARM_FAMILY

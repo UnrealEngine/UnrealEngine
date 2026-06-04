@@ -11,6 +11,7 @@
 
 class UNiagaraSystem;
 class ITargetPlatform;
+struct FShaderCompilerError;
 
 using FNiagaraCompilationTaskHandle = int32;
 

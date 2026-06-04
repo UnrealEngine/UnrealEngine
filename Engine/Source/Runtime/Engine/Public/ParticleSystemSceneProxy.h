@@ -9,6 +9,7 @@
 
 class FColoredMaterialRenderProxy;
 class FParticleDynamicData;
+class UParticleSystem;
 class UParticleSystemComponent;
 struct FDynamicEmitterDataBase;
 

@@ -1016,7 +1016,7 @@ namespace MeshMedialAxisSamplingLocals
 						continue;
 					}
 
-					if (!EdgeQ.IsEmpty() && EdgeQ.HeapTop().Error < EdgeInfo.Error)
+					if (!EdgeQ.IsEmpty() && (EdgeQ.HeapTop().Error) < EdgeInfo.Error) // Parenthesis is to work around compiler bug
 					{
 						// after updating error, there's a cheaper edge on top of heap --
 						// need just re-insert this one and continue to pick up the smaller edge instead

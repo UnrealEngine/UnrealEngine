@@ -435,7 +435,7 @@ TFieldType* FMemberReference::ResolveMemberImpl(UClass* SelfScope, TFieldTypeCla
 				// Check the target scope first
 				if (TFieldType* TargetField = FindUFieldOrFProperty<TFieldType>(TargetScope, MemberName, EFieldIterationFlags::IncludeAll))
 				{
-					if (FProperty* TargetProperty = FFieldVariant(TargetField).Get<FProperty>();
+					if (FProperty* TargetProperty = FFieldVariant(TargetField).template Get<FProperty>();
 						TargetProperty && TargetProperty->HasAllPropertyFlags(CPF_Deprecated))
 					{
 						// If this property is deprecated, check to see if the sparse data has a property that 
@@ -498,7 +498,7 @@ TFieldType* FMemberReference::ResolveMemberImpl(UClass* SelfScope, TFieldTypeCla
 		}
 	}
 	// Check to see if the member has been deprecated
-	if (FProperty* Property = FFieldVariant(ReturnField).Get<FProperty>())
+	if (FProperty* Property = FFieldVariant(ReturnField).template Get<FProperty>())
 	{
 #if WITH_EDITORONLY_DATA
 		// Initially this originated from python bindings, but this is useful to check for blueprints too, so that they can be upgraded.

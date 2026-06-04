@@ -1695,7 +1695,7 @@ public:
 
 namespace UE::Core::Private::CompactSetAllocatorHelpers
 {
-	static constexpr uint8 KeyStorageMultiplier = UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE ? 2 : 1;
+	inline constexpr uint8 KeyStorageMultiplier = UE_ENABLE_COMPACTHASHTABLE_KEYSTORAGE ? 2 : 1;
 
 	template <uint32 NumInlineElements, int32 ElementSize>
 	constexpr int32 CalculateRequiredBytes()

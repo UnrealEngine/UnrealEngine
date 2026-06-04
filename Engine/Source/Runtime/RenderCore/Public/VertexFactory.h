@@ -38,6 +38,7 @@ class FCbFieldView;
 class FCbWriter;
 class FMaterial;
 class FMeshDrawSingleShaderBindings;
+class FMeshMaterialShader;
 class FPrimitiveSceneProxy;
 struct FVertexFactoryShaderPermutationParameters;
 

@@ -192,7 +192,7 @@ public:
 	[[nodiscard]] static TAttribute< ObjectType > Create(SourceType* InUserObject, const FName& InFunctionName)
 	{
 		TAttribute< ObjectType > Attrib;
-		Attrib.BindUFunction<SourceType>(InUserObject, InFunctionName);
+		Attrib.template BindUFunction<SourceType>(InUserObject, InFunctionName);
 		return Attrib;
 	}
 

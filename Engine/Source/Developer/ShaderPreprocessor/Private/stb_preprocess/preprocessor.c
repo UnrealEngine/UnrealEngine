@@ -1732,7 +1732,7 @@ static const char* scan_to_directive(const char* p, int* p_line_number)
 	__m128i k_directive_needle_negated = _mm_setr_epi8(
 		0    + 1, '\"' - 1,		// null         to double quote
 		'#'  + 1, '\'' - 1,		// hash         to single quote
-		'\'' + 1, (char)255,	// single quote to rest of characters -- cast to char to avoid compiler sign warning, but intrinsic uses UBYTE, so code is correct
+		'\'' + 1, 0xff,	// single quote to rest of characters -- cast to char to avoid compiler sign warning, but intrinsic uses UBYTE, so code is correct
 		0,0,0,0,0,0,0,0,0,0);
 
 	__m128i k_newlines = _mm_set1_epi8('\n');
@@ -3578,7 +3578,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 			int an;
 			size_t off;
 
-			off = arraddnindex(tmp, md->expansion[i].text_length);
+			off = arraddnindex(tmp, (int)md->expansion[i].text_length);
 			// copy macro-expansion text
 			memcpy(tmp + off, md->expansion[i].text, md->expansion[i].text_length);
 
@@ -3650,7 +3650,7 @@ static void maybe_expand_macro(parse_state* cs, struct macro_definition* pending
 		}
 
 		{
-			size_t off = arraddnindex(tmp, md->expansion[i].text_length);
+			size_t off = arraddnindex(tmp, (int)md->expansion[i].text_length);
 			memcpy(tmp + off, md->expansion[i].text, md->expansion[i].text_length);
 		}
 
@@ -4357,7 +4357,7 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 
 			if (result_code != CE_RESULT_ok)
 			{
-				char* err_msg;
+				char* err_msg = "";
 				int ce_result;
 				switch (result_code)
 				{

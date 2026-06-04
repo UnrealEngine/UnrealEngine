@@ -7,6 +7,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "ControlPointMeshComponent.generated.h"
 
+class UHLODLayer;
+
 UCLASS(MinimalAPI)
 class UControlPointMeshComponent : public UStaticMeshComponent
 {

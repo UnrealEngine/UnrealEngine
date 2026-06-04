@@ -9,13 +9,13 @@
 #include "MaterialCacheAttribute.generated.h"
 
 /** Max number of runtime layers (i.e., render targets and VT layers) */
-static constexpr uint32 MaterialCacheMaxRuntimeLayers    = VIRTUALTEXTURE_SPACE_MAXLAYERS;
+inline constexpr uint32 MaterialCacheMaxRuntimeLayers    = VIRTUALTEXTURE_SPACE_MAXLAYERS;
 
 /** Max number of written tags for a given primitive */
-static constexpr uint32 MaterialCacheMaxTagsPerPrimitive = 4u;
+inline constexpr uint32 MaterialCacheMaxTagsPerPrimitive = 4u;
 
 /** Debug toggles */
-static constexpr bool MaterialCacheDebugUseIdentities = true;
+inline constexpr bool MaterialCacheDebugUseIdentities = true;
 
 /** Attributes which each material cache texture may store */
 UENUM(BlueprintType)
@@ -61,7 +61,7 @@ enum class EMaterialCacheAttributeIdentity : uint8
 };
 
 /** All default attributes */
-static EMaterialCacheAttribute DefaultMaterialCacheAttributes[] = {
+inline EMaterialCacheAttribute DefaultMaterialCacheAttributes[] = {
 	EMaterialCacheAttribute::BaseColor,
 	EMaterialCacheAttribute::Roughness,
 	EMaterialCacheAttribute::Normal,
@@ -70,7 +70,7 @@ static EMaterialCacheAttribute DefaultMaterialCacheAttributes[] = {
 	EMaterialCacheAttribute::Opacity
 };
 
-static bool IsMaterialAttribute(EMaterialCacheAttribute Attribute)
+inline bool IsMaterialAttribute(EMaterialCacheAttribute Attribute)
 {
 	switch (Attribute)
 	{
@@ -135,7 +135,7 @@ struct FMaterialCacheTagLayout
 };
 
 /** Test an identity against an attribute set */
-static bool MaterialCacheAttributeIdentityTest(TArray<EMaterialCacheAttribute>& Attributes, const TConstArrayView<EMaterialCacheAttribute>& IdentityAttributes)
+inline bool MaterialCacheAttributeIdentityTest(TArray<EMaterialCacheAttribute>& Attributes, const TConstArrayView<EMaterialCacheAttribute>& IdentityAttributes)
 {
 	// Check if the current attribute set contains all identity attributes
 	for (EMaterialCacheAttribute IdentityAttribute : IdentityAttributes)
@@ -157,7 +157,7 @@ static bool MaterialCacheAttributeIdentityTest(TArray<EMaterialCacheAttribute>& 
 	return true;
 }
 
-static uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Attribute, bool bIsStore)
+inline uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Attribute, bool bIsStore)
 {
 	switch (Attribute)
 	{
@@ -191,7 +191,7 @@ static uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Att
 	return 0;
 }
 
-static uint8 GetMaterialCacheLayerAttributeSwizzleOffset(const FMaterialCacheLayer& Layer, EMaterialCacheAttribute Attribute, bool bIsStore)
+inline uint8 GetMaterialCacheLayerAttributeSwizzleOffset(const FMaterialCacheLayer& Layer, EMaterialCacheAttribute Attribute, bool bIsStore)
 {
 	uint8 Offset = 0;
 
@@ -209,7 +209,7 @@ static uint8 GetMaterialCacheLayerAttributeSwizzleOffset(const FMaterialCacheLay
 	return 0;
 }
 
-static EMaterialValueType GetMaterialCacheAttributeValueType(EMaterialCacheAttribute Attribute)
+inline EMaterialValueType GetMaterialCacheAttributeValueType(EMaterialCacheAttribute Attribute)
 {
 	switch (Attribute)
 	{
@@ -241,7 +241,7 @@ static EMaterialValueType GetMaterialCacheAttributeValueType(EMaterialCacheAttri
 	return MCT_Unknown;
 }
 
-static FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attribute)
+inline FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attribute)
 {
 	switch (Attribute)
 	{
@@ -273,7 +273,7 @@ static FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attri
 	return TEXT("");
 }
 
-static FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
+inline FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
 {
 	switch (Layer.Identity)
 	{
@@ -350,7 +350,7 @@ struct FMaterialCachePackInfo
 
 /** Try to pack all attributes down to a set of runtime layers */
 template<typename A>
-static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
+void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
 {
 	/** First, try to find the set of identities that we can optimally represent */
 
@@ -499,14 +499,14 @@ static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& At
 }
 
 template<typename A>
-static void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
+void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, const FMaterialCachePackInfo& Info, TArray<FMaterialCacheLayer, A>& Out)
 {
 	TArray<EMaterialCacheAttribute> AttributesCopy(Attributes);
 	PackMaterialCacheAttributeLayers(AttributesCopy, Info, Out);
 }
 
 template<typename A>
-static void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, TArray<FMaterialCacheLayer, A>& Out)
+void PackMaterialCacheAttributeLayers(const TArrayView<EMaterialCacheAttribute>& Attributes, TArray<FMaterialCacheLayer, A>& Out)
 {
 	TArray<EMaterialCacheAttribute> AttributesCopy(Attributes);
 	PackMaterialCacheAttributeLayers(AttributesCopy, FMaterialCachePackInfo {}, Out);

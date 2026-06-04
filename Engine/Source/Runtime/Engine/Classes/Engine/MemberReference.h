@@ -364,7 +364,7 @@ public:
 		bool bInitialScopeMustBeOwnerOfFieldForParentScopeRedirect = false)
 	{
 		return FFieldVariant(FindRemappedField(TFieldType::StaticClass(), InitialScope, InitialName,
-			bInitialScopeMustBeOwnerOfFieldForParentScopeRedirect)).Get<TFieldType>();
+			bInitialScopeMustBeOwnerOfFieldForParentScopeRedirect)).template Get<TFieldType>();
 	}
 
 #if WITH_EDITOR

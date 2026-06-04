@@ -10,20 +10,20 @@
 namespace UE::Editor::DataStorage
 {
 	using TableHandle = uint64;
-	static constexpr TableHandle InvalidTableHandle = TNumericLimits<TableHandle>::Max();
+	inline constexpr TableHandle InvalidTableHandle = TNumericLimits<TableHandle>::Max();
 
 	using RowHandle = uint64;
-	static constexpr RowHandle InvalidRowHandle = 0;
+	inline constexpr RowHandle InvalidRowHandle = 0;
 
 	using QueryHandle = uint64;
-	static constexpr QueryHandle InvalidQueryHandle = 0;
+	inline constexpr QueryHandle InvalidQueryHandle = 0;
 
 	/**
 	 * Handle to a registered relation type.
 	 * Relation types define how two rows can be connected (e.g., SubclassOf, ImplementsInterface).
 	 */
 	using RelationTypeHandle = uint64;
-	static constexpr RelationTypeHandle InvalidRelationTypeHandle = TNumericLimits<RelationTypeHandle>::Max();
+	inline constexpr RelationTypeHandle InvalidRelationTypeHandle = TNumericLimits<RelationTypeHandle>::Max();
 
 	struct FHierarchyHandle
 	{

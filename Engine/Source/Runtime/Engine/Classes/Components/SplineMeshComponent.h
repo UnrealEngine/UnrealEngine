@@ -12,6 +12,7 @@
 #include "SplineMeshComponent.generated.h"
 
 class FPrimitiveSceneProxy;
+class UHLODLayer;
 class ULightComponent;
 struct FNavigableGeometryExport;
 class UBodySetup;

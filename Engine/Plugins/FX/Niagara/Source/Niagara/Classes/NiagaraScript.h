@@ -29,6 +29,7 @@ class FNiagaraCompileRequestDataBase;
 class FNiagaraCompileRequestDuplicateDataBase;
 class UNiagaraConvertInPlaceUtilityBase;
 class UHierarchyRoot;
+struct FShaderCompilerError;
 
 #define NIAGARA_INVALID_MEMORY (0xBA)
 
