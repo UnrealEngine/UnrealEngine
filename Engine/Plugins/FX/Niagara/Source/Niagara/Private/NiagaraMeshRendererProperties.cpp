@@ -11,6 +11,9 @@
 #include "NiagaraGPUSortInfo.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemImpl.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystemInstanceController.h"
+#include "RenderingThread.h"
 
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -135,7 +138,7 @@ namespace NiagaraMeshRendererPropertiesInternal
 		{
 			FMeshChangedHandlers& Handlers = GOnMeshChangesObjects.Add(StaticMesh);
 			Handlers.OnMeshChanged = StaticMesh->GetOnMeshChanged().AddLambda([StaticMesh]() { UNiagaraMeshRendererProperties::OnMeshChanged(StaticMesh); });
-			Handlers.OnPreMeshBuild = StaticMesh->OnPreMeshBuild().AddLambda([](UStaticMesh* StaticMesh) { UNiagaraMeshRendererProperties::OnMeshChanged(StaticMesh); });
+			Handlers.OnPreMeshBuild = StaticMesh->OnPreMeshBuild().AddLambda([](UStaticMesh* StaticMesh) { UNiagaraMeshRendererProperties::OnPreMeshBuild(StaticMesh); });
 			Handlers.OnPostMeshBuild = StaticMesh->OnPostMeshBuild().AddLambda([](UObject* StaticMesh) { UNiagaraMeshRendererProperties::OnMeshChanged(StaticMesh); });
 		}
 	}
@@ -157,6 +160,35 @@ namespace NiagaraMeshRendererPropertiesInternal
 				}
 			}
 			GOnMeshChangesObjects.Empty();
+		}
+	}
+
+	// Enumerates every mesh renderer affected by a change to MeshObject and invokes Func(Properties, System, bHasDirectReference).
+	// bHasDirectReference distinguishes a literal Mesh == MeshObject hit from a parameter / external binding, which may resolve to any mesh.
+	template <typename FuncType>
+	void ForEachRendererAffectedByMesh(UObject* MeshObject, FuncType Func)
+	{
+		for (TObjectIterator<UNiagaraMeshRendererProperties> It; It; ++It)
+		{
+			UNiagaraMeshRendererProperties* Properties = *It;
+			UNiagaraSystem* System = ::IsValid(Properties) ? Properties->GetTypedOuter<UNiagaraSystem>() : nullptr;
+			if (::IsValid(System) == false)
+			{
+				continue;
+			}
+
+			bool bHasExternalBinding = Properties->MeshesBinding.ResolvedParameter.IsValid();
+			bool bHasDirectReference = false;
+			for (const FNiagaraMeshRendererMeshProperties& Mesh : Properties->Meshes)
+			{
+				bHasDirectReference |= Mesh.Mesh == MeshObject;
+				bHasExternalBinding |= Mesh.MeshParameterBinding.ResolvedParameter.IsValid();
+			}
+
+			if (bHasDirectReference || bHasExternalBinding)
+			{
+				Func(Properties, System, bHasDirectReference);
+			}
 		}
 	}
 #endif
@@ -840,39 +872,85 @@ void UNiagaraMeshRendererProperties::OnMeshChanged(UObject* MeshObject)
 	FNiagaraSystemUpdateContext ReregisterContext;
 
 	TSet<FObjectKey> AddedSystems;
-	for (TObjectIterator<UNiagaraMeshRendererProperties> It; It; ++It)
+	NiagaraMeshRendererPropertiesInternal::ForEachRendererAffectedByMesh(MeshObject,
+		[&AddedSystems, &ReregisterContext](UNiagaraMeshRendererProperties* Properties, UNiagaraSystem* System, bool bHasDirectReference)
+		{
+			if (!AddedSystems.Contains(System))
+			{
+				AddedSystems.Add(System);
+				ReregisterContext.Add(System, true);
+			}
+
+			// Only direct references need the MICs / material usage refreshed
+			if (bHasDirectReference)
+			{
+				Properties->CheckMaterialUsage();
+				Properties->UpdateMICs();
+			}
+		}
+	);
+}
+
+void UNiagaraMeshRendererProperties::OnPreMeshBuild(UObject* MeshObject)
+{
+	// A static-mesh rebuild/reimport is about to swap & free the FStaticMeshRenderData that our
+	// render proxies borrow via FNiagaraRenderableStaticMesh. 
+	// Unlike UStaticMeshComponent, a UNiagaraComponent is NOT enumerated by FStaticMeshComponentRecreateRenderStateContext, 
+	// so nothing else tears our proxy down first. 
+	// Mirror that bracket: destroy the render state of every affected component and flush the render thread BEFORE the data is freed.
+	// The render state is recreated afterwards by OnMeshChanged.
+
+	static bool GRecursionGuard = false;
+	if (GRecursionGuard)
 	{
-		UNiagaraMeshRendererProperties* Properties = *It;
-		UNiagaraSystem* System = ::IsValid(Properties) ? Properties->GetTypedOuter<UNiagaraSystem>() : nullptr;
-		if (::IsValid(System) == false)
-		{
-			continue;
-		}
+		return;
+	}
 
-		// Work out if we need add this system, and if we need to update the MICs / material usage
-		bool bHasExternalBinding = Properties->MeshesBinding.ResolvedParameter.IsValid();
-		bool bHasReference = false;
-		for (const FNiagaraMeshRendererMeshProperties& Mesh : Properties->Meshes)
-		{
-			bHasReference |= Mesh.Mesh == MeshObject;
-			bHasExternalBinding |= Mesh.MeshParameterBinding.ResolvedParameter.IsValid();
-		}
-		if (!bHasReference && !bHasExternalBinding)
-		{
-			continue;
-		}
+	TGuardValue<bool> RecursionGuardValue(GRecursionGuard, true);
 
-		if (!AddedSystems.Contains(System))
+	TSet<UNiagaraSystem*> AffectedSystems;
+	NiagaraMeshRendererPropertiesInternal::ForEachRendererAffectedByMesh(MeshObject,
+		[&AffectedSystems](UNiagaraMeshRendererProperties*, UNiagaraSystem* System, bool)
 		{
-			AddedSystems.Add(System);
-			ReregisterContext.Add(System, true);
+			AffectedSystems.Add(System);
 		}
+	);
 
-		if (bHasReference)
+	if (AffectedSystems.Num() == 0)
+	{
+		return;
+	}
+
+	// Destroy the render state of every component running those systems, removing the borrowing proxies.
+	bool bDestroyedAny = false;
+	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+	{
+		UNiagaraComponent* Component = *It;
+		if (::IsValid(Component) && AffectedSystems.Contains(Component->GetAsset()) && Component->IsRenderStateCreated())
 		{
-			Properties->CheckMaterialUsage();
-			Properties->UpdateMICs();
+			if (FNiagaraSystemInstanceControllerPtr SystemInstanceController = Component->GetSystemInstanceController())
+			{
+				SystemInstanceController->WaitForConcurrentTickAndFinalize();
+				if (!::IsValid(Component))
+				{
+					continue;
+				}
+			}
+
+			if (!Component->IsRenderStateCreated())
+			{
+				continue;
+			}
+			
+			UPrimitiveComponent* PrimitiveComponent = static_cast<UPrimitiveComponent*>(Component);
+            PrimitiveComponent->DestroyRenderState_Concurrent();
+			bDestroyedAny = true;
 		}
+	}
+	
+	if (bDestroyedAny)
+	{
+		FlushRenderingCommands();
 	}
 }
 

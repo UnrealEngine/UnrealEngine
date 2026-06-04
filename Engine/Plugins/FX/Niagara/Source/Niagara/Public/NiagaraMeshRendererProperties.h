@@ -172,6 +172,8 @@ public:
 	NIAGARA_API void OnMeshChanged();
 	// Internal API call for handling mesh changes (reimport / modification / etc)
 	NIAGARA_API static void OnMeshChanged(UObject* MeshObject);
+	// Internal API call for tearing down render state before the mesh's render data is released (reimport / modification / etc)
+	NIAGARA_API static void OnPreMeshBuild(UObject* MeshObject);
 	// Internal API to remove all of the mesh changed handlers
 	NIAGARA_API static void RemoveMeshChangedHandlers();
 #endif
