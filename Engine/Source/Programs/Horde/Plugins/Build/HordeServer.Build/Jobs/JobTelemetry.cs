@@ -760,6 +760,52 @@ namespace HordeServer.Jobs
 		}
 
 		/// <summary>
+		/// Create method used to construct a JobStepRef telemetry event from a job, the provided batch, and step. This will take a new outcome and state to use in the telemetry emission.
+		/// </summary>
+		/// <param name="job">The job to use in constructing the telemetry event.</param>
+		/// <param name="batch">The job batch to use in constructing the telemetry event.</param>
+		/// <param name="step">The job step to use in constructing the telemetry event.</param>
+		/// <param name="newOutcome">The job step ref telemetry event's step outcome.</param>
+		/// <param name="newStepState">The job step ref telemetry event's step state.</param>
+		/// <returns>The JobStepRefTelemetry event, null if unable to construct due to invalid parameters.</returns>
+		/// <remarks>Should only be used until full state replication is completed in UE-357021.</remarks>
+		public static JobStepRefTelemetry? ConstructJobStepRefTelemetryFromJob(IJob? job, IJobStepBatch batch, IJobStep step, JobStepOutcome newOutcome, JobStepState newStepState)
+		{
+			if(job == null)
+			{
+				return null;
+			}
+
+			JobStepRefId jobStepRefId = new JobStepRefId(job.Id, batch.Id, step.Id);
+			float waitTime = (float)(batch.GetWaitTime() ?? TimeSpan.Zero).TotalSeconds;
+			float initTime = (float)(batch.GetInitTime() ?? TimeSpan.Zero).TotalSeconds;
+
+			JobStepRefTelemetry telemetry = new JobStepRefTelemetry(
+				jobStepRefId.ToString(),
+				job.Id.ToString(),
+				batch.Id.ToString(),
+				step.Id.ToString(),
+				batch.AgentId,
+				initTime,
+				waitTime,
+				job.CommitId?.Name ?? "0",
+				step.FinishTimeUtc,
+				job.Name,
+				job.CreateTimeUtc,
+				step.Name,
+				newStepState,
+				newOutcome,
+				batch.PoolId,
+				step.StartTimeUtc,
+				job.StreamId,
+				job.TemplateId,
+				job.UpdateIssues,
+				(step.FinishTimeUtc != null && step.StartTimeUtc != null) ? (double)(step.FinishTimeUtc.Value - step.StartTimeUtc.Value).TotalSeconds : null);
+
+			return telemetry;
+		}
+
+		/// <summary>
 		/// Create method used to construct a JobStepRef telemetry event from a job, the provided batch index, and step index. This will take a new outcome and state to use in the telemetry emission.
 		/// </summary>
 		/// <param name="job">The job to use in constructing the telemetry event.</param>
@@ -789,33 +835,8 @@ namespace HordeServer.Jobs
 			}
 
 			IJobStep step = batch.Steps[stepIdx];
-			JobStepRefId jobStepRefId = new JobStepRefId(job.Id, batch.Id, step.Id);
-			float waitTime = (float)(batch.GetWaitTime() ?? TimeSpan.Zero).TotalSeconds;
-			float initTime = (float)(batch.GetInitTime() ?? TimeSpan.Zero).TotalSeconds;
 
-			JobStepRefTelemetry telemetry = new JobStepRefTelemetry(
-				jobStepRefId.ToString(),
-				job.Id.ToString(),
-				batch.Id.ToString(),
-				step.Id.ToString(),
-				batch.AgentId,
-				initTime,
-				waitTime,
-				job.CommitId?.Name ?? "0",
-				step.FinishTimeUtc,
-				job.Name,
-				job.CreateTimeUtc,
-				step.Name,
-				newStepState,
-				newOutcome,
-				batch.PoolId,
-				step.StartTimeUtc,
-				job.StreamId,
-				job.TemplateId,
-				job.UpdateIssues,
-				(step.FinishTimeUtc != null && step.StartTimeUtc != null) ? (double)(step.FinishTimeUtc.Value - step.StartTimeUtc.Value).TotalSeconds : null);
-
-			return telemetry;
+			return ConstructJobStepRefTelemetryFromJob(job, batch, step, newOutcome, newStepState);
 		}
 	}
 

@@ -109,6 +109,16 @@ namespace HordeServer.Jobs
 		/// <returns>The previous job, or null.</returns>
 		Task<IJobStepRef?> GetNextStepForNodeAsync(StreamId streamId, TemplateId templateId, string nodeName, CommitIdWithOrder commitId, JobStepOutcome? outcome = null, bool? updateIssues = null);
 
+		/// <summary>
+		/// Emits a JobStepRef telemetry event without writing a JobStepRef document.
+		/// The emission is gated on the stream's TelemetryStoreId being configured; otherwise it is a no-op.
+		/// Intended for narrow cases (e.g. preflight steps, skipped steps) where the underlying step
+		/// is not persisted to the JobStepRefs collection but downstream observability is still required.
+		/// </summary>
+		/// <param name="streamId">The stream the telemetry is associated with.</param>
+		/// <param name="telemetry">The telemetry event to emit.</param>
+		void WriteTelemetryEvent(StreamId streamId, JobStepRefTelemetry telemetry);
+
 	}
 
 	static class JobStepRefCollectionExtensions
@@ -164,6 +174,26 @@ namespace HordeServer.Jobs
 				}
 
 				await jobStepRefs.InsertOrReplaceAsync(new JobStepRefId(job.Id, batch.Id, step.Id), job.Name, nodeName, job.StreamId, job.TemplateId, job.CommitId, step.LogId, batch.PoolId, batch.AgentId, step.State, outcome, job.UpdateIssues, lastSuccess, lastWarning, waitTime, initTime, job.CreateTimeUtc, step.StartTimeUtc ?? DateTime.UtcNow, step.FinishTimeUtc, step.Metadata?.ToList(), logger);
+			}
+			else
+			{
+				// [TEMPORARY][START] Narrow emission of preflight step telemetry, paralleling the skipped-step emission in JobCollection.cs:2753. No JobStepRef Mongo doc is written; only the State.JobStepRef telemetry event.
+				// Note: preflight rows are not currently distinguishable from non-preflight rows in the warehouse - but instead are viable from joinging to JobCreatedTelemetry
+				try
+				{
+					
+					JobStepOutcome outcome = step.IsPending() ? JobStepOutcome.Unspecified : step.Outcome;
+					JobStepRefTelemetry? telemetry = JobStepRefTelemetry.ConstructJobStepRefTelemetryFromJob(job, batch, step, outcome, step.State);
+					if (telemetry != null)
+					{
+						jobStepRefs.WriteTelemetryEvent(job.StreamId, telemetry);
+					}
+				}
+				catch (Exception ex)
+				{
+					logger?.LogError(ex, "Unable to create preflight job step ref telemetry for job {JobId}.", job.Id);
+				}
+				// [TEMPORARY][END]
 			}
 		}
 	}

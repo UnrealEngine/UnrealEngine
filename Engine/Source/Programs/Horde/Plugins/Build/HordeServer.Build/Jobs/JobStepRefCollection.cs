@@ -219,6 +219,15 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
+		public void WriteTelemetryEvent(StreamId streamId, JobStepRefTelemetry telemetry)
+		{
+			if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
+			{
+				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, telemetry);
+			}
+		}
+
+		/// <inheritdoc/>
 		public async Task<IJobStepRef?> UpdateAsync(JobId jobId, JobStepBatchId batchId, JobStepId stepId, List<int>? issueIds)
 		{
 			UpdateDefinitionBuilder<JobStepRef> updateBuilder = Builders<JobStepRef>.Update;
