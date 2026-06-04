@@ -4869,12 +4869,42 @@ void FMaterial::GetPreshaderStats(uint32& TotalParameters, uint32& TotalOps) con
 bool FMaterial::WritesEveryPixel(bool bShadowPass) const
 {
 	const bool bVFTypeSupportsNullPixelShader = !IsUsedWithInstancedStaticMeshes();
-	return WritesEveryPixel(bShadowPass, bVFTypeSupportsNullPixelShader, false);
+	return WritesEveryPixel(bShadowPass, bVFTypeSupportsNullPixelShader, ComputeOpacityMaskIsOpaque());
 }
 
 bool FMaterial::WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader) const
 {
-	return WritesEveryPixel(bShadowPass, bVFTypeSupportsNullPixelShader, false);
+	return WritesEveryPixel(bShadowPass, bVFTypeSupportsNullPixelShader, ComputeOpacityMaskIsOpaque());
+}
+
+bool FMaterial::ComputeOpacityMaskIsOpaque() const
+{
+	static const int32 bUseShaderCompilationParameters = CVarMaterialUseShaderCompilationParameters.GetValueOnAnyThread();
+	if (bUseShaderCompilationParameters)
+	{
+		const FMaterialShaderMap* ShaderMap = (IsInGameThread() || IsInParallelGameThread())
+			? GetGameThreadShaderMap()
+			: GetRenderingThreadShaderMap();
+		if (ShaderMap != nullptr)
+		{
+			const FMaterialCompilationOutput& CompOutput = ShaderMap->GetCompilationOutput();
+			return ComputeOpacityMaskIsOpaque(CompOutput);
+		}
+	}
+
+	return false;
+}
+
+bool FMaterial::ComputeOpacityMaskIsOpaque(const FMaterialCompilationOutput& CompOutput) const
+{
+	// Mirror the cook-time logic in InitializeShaderLayoutParamsFromCompOutput. The translator records the
+	// "is the OpacityMask effectively opaque" decision in the FMaterialCompilationOutput, which is serialized
+	// in the shader map. Reading it back here keeps runtime decisions aligned with what the cook compiled.	
+	const bool bUsesOpacityMaskOrDiscard = CompOutput.bUsesOpacityMask
+		|| CompOutput.bUsesCustomHLSLPixelDiscard
+		|| (ShouldCastDynamicShadows() && CompOutput.bUsesOpacity);
+
+	return !bUsesOpacityMaskOrDiscard;
 }
 
 bool FMaterial::WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader, bool bOpacityMaskIsOpaque) const
@@ -6116,9 +6146,10 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const
 	// Consider whether opacity mask is actually used when calculating WritesEveryPixel().
 	// Treat the case where a custom HLSL expression is discarding pixels as equivalent to the use of opacity mask here.
 	const bool bVFTypeSupportsNullPixelShader = !InMaterial->IsUsedWithInstancedStaticMeshes();
-	const bool bUsesOpacityMaskOrDiscard = InCompilationOutput.bUsesOpacityMask || InCompilationOutput.bUsesCustomHLSLPixelDiscard || (bShouldCastDynamicShadows && InCompilationOutput.bUsesOpacity);
-	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, !bUsesOpacityMaskOrDiscard);
-	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, !bUsesOpacityMaskOrDiscard);
+	const bool bOpacityMaskIsOpaque = InMaterial->ComputeOpacityMaskIsOpaque(InCompilationOutput);
+
+	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, bOpacityMaskIsOpaque);
+	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, bOpacityMaskIsOpaque);
 }
 
 FCompilationShaderParameters::FCompilationShaderParameters(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput)

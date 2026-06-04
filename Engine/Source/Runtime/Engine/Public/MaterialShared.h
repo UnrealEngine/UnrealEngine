@@ -2915,6 +2915,13 @@ public:
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass = false) const;
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader) const;
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader, bool bOpacityMaskIsOpaque) const;
+	/** Returns true if this material's BlendMode==Masked is effectively a no-op (constant opacity, no
+    *  custom-HLSL discard, no shadow-pass opacity dependency), based on the cached FMaterialCompilationOutput.
+    *  Mirrors the cook-time check in InitializeShaderLayoutParamsFromCompOutput; used by the runtime
+    *  WritesEveryPixel overloads to stay aligned with that decision.
+    *  Gated on r.Material.UseShaderCompilationParameters; returns false if the shader map isn't ready. */
+	ENGINE_API bool ComputeOpacityMaskIsOpaque(const FMaterialCompilationOutput& CompOutput) const;
+	ENGINE_API bool ComputeOpacityMaskIsOpaque() const;
 
 	/** call during shader compilation jobs setup to fill additional settings that may be required by classes who inherit from this */
 	UE_DEPRECATED(5.7, "Call SetupExtraCompilationSettings without EShaderPlatform as its now cached inside the FMaterial")
