@@ -233,7 +233,36 @@ static const uint16 RHIDeviceAnalyticsOpenGLSchemaVersion = 1;
 	M(C, Compressed_GL_COMPRESSED_RGBA8_ETC2_EAC,                    0x9278, 1454) \
 	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC,             0x9279, 1455) \
 	M(C, Compressed_GL_COMPRESSED_SRGB_ALPHA_PVRTC_2BPPV2_IMG,       0x93F0, 1456) \
-	M(C, Compressed_GL_COMPRESSED_SRGB_ALPHA_PVRTC_4BPPV2_IMG,       0x93F1, 1457)
+	M(C, Compressed_GL_COMPRESSED_SRGB_ALPHA_PVRTC_4BPPV2_IMG,       0x93F1, 1457) \
+	M(C, Compressed_GL_ETC1_RGB8_OES,                                0x8D64, 1458) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_4x4_KHR,                 0x93B0, 1459) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_5x4_KHR,                 0x93B1, 1460) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_5x5_KHR,                 0x93B2, 1461) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_6x5_KHR,                 0x93B3, 1462) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_6x6_KHR,                 0x93B4, 1463) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_8x5_KHR,                 0x93B5, 1464) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_8x6_KHR,                 0x93B6, 1465) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_8x8_KHR,                 0x93B7, 1466) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_10x5_KHR,                0x93B8, 1467) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_10x6_KHR,                0x93B9, 1468) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_10x8_KHR,                0x93BA, 1469) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_10x10_KHR,               0x93BB, 1470) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_12x10_KHR,               0x93BC, 1471) \
+	M(C, Compressed_GL_COMPRESSED_RGBA_ASTC_12x12_KHR,               0x93BD, 1472) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR,         0x93D0, 1473) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_5x4_KHR,         0x93D1, 1474) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_5x5_KHR,         0x93D2, 1475) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_6x5_KHR,         0x93D3, 1476) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR,         0x93D4, 1477) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x5_KHR,         0x93D5, 1478) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x6_KHR,         0x93D6, 1479) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR,         0x93D7, 1480) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x5_KHR,        0x93D8, 1481) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x6_KHR,        0x93D9, 1482) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x8_KHR,        0x93DA, 1483) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR,       0x93DB, 1484) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x10_KHR,       0x93DC, 1485) \
+	M(C, Compressed_GL_COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR,       0x93DD, 1486)
 
 #define GL_DEVICE_ANALYTICS_KEYS_FMT_CAPS(M, C) \
 	M(C, FmtCaps_Tex2D_GL_COMPRESSED_RED,                                  0x0DE1, 0x8225, 2000) \
@@ -1742,7 +1771,14 @@ static const uint16 RHIDeviceAnalyticsOpenGLSchemaVersion = 1;
 	M(C, Ext_, SUN_vertex,                                      3859) \
 	M(C, Ext_, VIV_shader_binary,                               3860) \
 	M(C, Ext_, WIN_phong_shading,                               3861) \
-	M(C, Ext_, WIN_specular_fog,                                3862)
+	M(C, Ext_, WIN_specular_fog,                                3862) \
+	M(C, Ext_, EXT_compressed_ETC1_RGB8_sub_texture,            3863) \
+	M(C, Ext_, EXT_fragment_shading_rate_attachment,            3864) \
+	M(C, Ext_, EXT_fragment_shading_rate_primitive,             3865) \
+	M(C, Ext_, IMG_texture_format_BGRA8888,                     3866) \
+	M(C, Ext_, IMG_texture_npot,                                3867) \
+	M(C, Ext_, OES_EGL_sync,                                    3868) \
+	M(C, Ext_, OES_depth_texture_cube_map,                      3869)
 
 #define GL_DEVICE_ANALYTICS_KEYS_SPV_EXT(M, C) \
 	M(C, SpvExt_, ALTERA_arbitrary_precision_fixed_point,        5000) \

@@ -2,6 +2,7 @@
 
 #include "OpenGLDeviceAnalytics.h"
 #include "OpenGLDrv.h"
+#include "OpenGLDrvPrivate.h"
 #include "RenderingThread.h"
 #include "Hash/Fnv.h"
 
@@ -197,19 +198,11 @@ static bool MapKnownCompressedFormat(const uint32 FormatEnum, EKey& OutKey)
 
 static void DumpExtensions(FRHIDeviceAnalytics& Out)
 {
-	GLint NumExtensions = 0;
-	glGetIntegerv(GL_NUM_EXTENSIONS, &NumExtensions);
-	if (glGetError() != 0)
+	auto AddExtension = [&Out](const ANSICHAR* S)
 	{
-		return;
-	}
-
-	for (GLint i = 0; i < NumExtensions; ++i)
-	{
-		const ANSICHAR* S = FOpenGL::GetStringIndexed(GL_EXTENSIONS, static_cast<GLuint>(i));
-		if (glGetError() != 0 || !S)
+		if (!S || *S == '\0')
 		{
-			continue;
+			return;
 		}
 
 		EKey Key;
@@ -222,6 +215,58 @@ static void DumpExtensions(FRHIDeviceAnalytics& Out)
 			TStringBuilder<128> KeyStr;
 			KeyStr << TEXT("ext.") << StringCast<TCHAR>(S).Get();
 			Out.Add(KeyStr.ToView(), 1);
+		}
+	};
+
+	if (FOpenGL::SupportsIndexedExtensions())
+	{
+		GLint NumExtensions = 0;
+		glGetIntegerv(GL_NUM_EXTENSIONS, &NumExtensions);
+		if (glGetError() != 0)
+		{
+			return;
+		}
+
+		for (GLint i = 0; i < NumExtensions; ++i)
+		{
+			const ANSICHAR* S = FOpenGL::GetStringIndexed(GL_EXTENSIONS, static_cast<GLuint>(i));
+			if (glGetError() != 0 || !S)
+			{
+				continue;
+			}
+
+			AddExtension(S);
+		}
+	}
+	else
+	{
+		const ANSICHAR* AllExtensions = reinterpret_cast<const ANSICHAR*>(glGetString(GL_EXTENSIONS));
+		if (glGetError() != 0 || AllExtensions == nullptr)
+		{
+			return;
+		}
+
+		TAnsiStringBuilder<128> Token;
+		for (const ANSICHAR* Cursor = AllExtensions; ; ++Cursor)
+		{
+			const ANSICHAR Ch = *Cursor;
+			if (Ch == ' ' || Ch == '\0')
+			{
+				if (Token.Len() > 0)
+				{
+					AddExtension(Token.ToString());
+					Token.Reset();
+				}
+
+				if (Ch == '\0')
+				{
+					break;
+				}
+			}
+			else
+			{
+				Token.AppendChar(Ch);
+			}
 		}
 	}
 }
@@ -261,6 +306,12 @@ static void DumpCompressedFormats(FRHIDeviceAnalytics& Out)
 
 static void DumpSpirvExtensions(FRHIDeviceAnalytics& Out)
 {
+	// SPIR-V extensions can only be enumerated via the indexed accessor (glGetStringi)
+	if (!FOpenGL::SupportsIndexedExtensions())
+	{
+		return;
+	}
+
 	GLint NumSpirvExt = 0;
 	glGetIntegerv(0x9554 /*GL_NUM_SPIR_V_EXTENSIONS*/, &NumSpirvExt);
 	if (glGetError() != 0)
@@ -323,17 +374,19 @@ static void PopulateOpenGLDeviceAnalytics_GLThread(FRHIDeviceAnalytics& Out)
 
 void FOpenGLDynamicRHI::RHIGetDeviceAnalytics(FRHIDeviceAnalytics& OutDeviceAnalytics) const
 {
-	if (IsInRenderingThread() || IsInRHIThread())
+	if (PlatformOpenGLThreadHasRenderingContext())
 	{
 		RHI::DeviceAnalytics::PopulateOpenGLDeviceAnalytics_GLThread(OutDeviceAnalytics);
+		return;
 	}
-	else
+
+	ENQUEUE_RENDER_COMMAND(GetOpenGLDeviceAnalytics)([&OutDeviceAnalytics](FRHICommandListImmediate& RHICmdList)
 	{
-		ENQUEUE_RENDER_COMMAND(GetOpenGLDeviceAnalytics)(
-			[&OutDeviceAnalytics](FRHICommandListImmediate&)
+			RHICmdList.EnqueueLambda([&OutDeviceAnalytics](FRHICommandListImmediate&)
 			{
-				RHI::DeviceAnalytics::PopulateOpenGLDeviceAnalytics_GLThread(OutDeviceAnalytics);
+					RHI::DeviceAnalytics::PopulateOpenGLDeviceAnalytics_GLThread(OutDeviceAnalytics);
 			});
-		FlushRenderingCommands();
-	}
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+	});
+	FlushRenderingCommands();
 }
