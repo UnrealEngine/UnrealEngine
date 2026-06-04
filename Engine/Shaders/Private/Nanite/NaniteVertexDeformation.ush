@@ -10,6 +10,7 @@
 #include "NaniteSceneCommon.ush"
 #include "NaniteVertexFetch.ush"
 #include "../Matrices.ush"
+#include "../CurveSkinning/CurveSkinningSceneDataDecode.ush"
 
 #define NANITE_VOXEL_FAST_INVERSE	0	// TODO: Assumes orthonormal. Not generally safe
 
@@ -144,6 +145,17 @@ FNanitePostDeformVertex DeformLocalNaniteVertex(FPrimitiveSceneData PrimitiveDat
 
 		Output.Position = SkinnedPosition;
 		Output.PrevPosition = PrevSkinnedPosition;
+	}
+	#endif
+
+// For now uses NANITE_CURVES (considering all curves have skinning) instead of USE_CURVE_SKINNING as USE_CURVE_SKINNING is not defined for the rasterization pass yet
+#if NANITE_CURVES
+	if (Cluster.bCurve && Cluster.CurveSkinningIndex != 0xFFFF)
+	{
+		FCurveSkinningHeader SkinHeader = LoadCurveSkinningHeader(InstanceData.PrimitiveId);
+		const uint LocalPointIndex = GetCurvePointIndex(Input.VertIndex, Cluster); // Point index relative to the curve
+		Output.Position = SkinCurvePoint(SkinHeader, Cluster.CurveSkinningIndex, Input.Position, LocalPointIndex, Cluster.NumPointsPerCurve, false /*bPrevious*/);
+		Output.PrevPosition = SkinCurvePoint(SkinHeader, Cluster.CurveSkinningIndex, Input.Position, LocalPointIndex, Cluster.NumPointsPerCurve, true /*bPrevious*/);
 	}
 #endif
 
@@ -485,6 +497,51 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 				}
 			}
 		}
+	}
+#endif
+
+#if USE_CURVE_SKINNING
+	BRANCH
+	if (Cluster.bCurve && Cluster.bCurveSkinning)
+	{
+		PrevPostDeformPos = 0.0f;
+
+		const FCurveSkinningHeader SkinningHeader = LoadCurveSkinningHeader(InstanceData.PrimitiveId);
+
+		const uint3 SegmentIDs = DecodeSegmentIndices(Cluster, TriIndex);
+
+		// Point index relative to the cluster
+		const uint GlobalPointIndex0 = SegmentIDs.x;
+		const uint GlobalPointIndex1 = SegmentIDs.y;
+
+		// Point index relative to the curve
+		const uint PointIndex0 = GetCurvePointIndex(GlobalPointIndex0, Cluster);
+		const uint PointIndex1 = GetCurvePointIndex(GlobalPointIndex1, Cluster);
+
+		const float3 PointLocal0 = DecodePosition(GlobalPointIndex0, Cluster);
+		const float3 PointLocal1 = DecodePosition(GlobalPointIndex1, Cluster);
+
+		const float3 CurrPointLocal0 = SkinCurvePoint(SkinningHeader, Cluster.CurveSkinningIndex, PointLocal0, PointIndex0, Cluster.NumPointsPerCurve, false/*bPrevious*/);
+		const float3 CurrPointLocal1 = SkinCurvePoint(SkinningHeader, Cluster.CurveSkinningIndex, PointLocal1, PointIndex1, Cluster.NumPointsPerCurve, false/*bPrevious*/);
+
+		const float3 PrevPointLocal0 = SkinCurvePoint(SkinningHeader, Cluster.CurveSkinningIndex, PointLocal0, PointIndex0, Cluster.NumPointsPerCurve, true /*bPrevious*/);
+		const float3 PrevPointLocal1 = SkinCurvePoint(SkinningHeader, Cluster.CurveSkinningIndex, PointLocal1, PointIndex1, Cluster.NumPointsPerCurve, true /*bPrevious*/);
+
+		float3 PointWorld0 = mul(float4(CurrPointLocal0, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		float3 PointWorld1 = mul(float4(CurrPointLocal1, 1), InstanceDynamicData.LocalToTranslatedWorld).xyz;
+		if ((PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON) != 0)
+		{
+			PointWorld0 = mul(PointWorld0, NaniteView.FirstPersonTransform);
+			PointWorld1 = mul(PointWorld1, NaniteView.FirstPersonTransform);
+		}
+
+		const float4 PointClip0 = mul(float4(PointWorld0, 1), NaniteView.TranslatedWorldToClip);
+		const float4 PointClip1 = mul(float4(PointWorld1, 1), NaniteView.TranslatedWorldToClip);
+
+		// Calculate perspective correct barycentric coordinates with screen derivatives
+		const float2 PixelClip = (SvPosition.xy - NaniteView.ViewRect.xy) * NaniteView.ViewSizeAndInvSize.zw * float2(2, -2) + float2(-1, 1);
+		const FBarycentrics Barycentrics = CalculateSegmentBarycentrics(PixelClip, PointClip0, PointClip1, NaniteView.ViewSizeAndInvSize.zw);
+		PrevPostDeformPos = PrevPointLocal0 * Barycentrics.Value.x + PrevPointLocal1 * Barycentrics.Value.y;
 	}
 #endif
 	
