@@ -2,7 +2,14 @@
 
 #include "Widgets/OutlinerPinnedWidget.h"
 
+#include "HierarchyViewerIntefaces.h"
+#include "ISceneOutliner.h"
+#include "TedsOutlinerHelpers.h"
+#include "TedsOutlinerItem.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "ActorDesc/TedsActorDescColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Columns/SlateHeaderColumns.h"
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
@@ -13,6 +20,7 @@
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -57,7 +65,7 @@ TSharedPtr<SWidget> FOutlinerPinnedWidgetConstructor::CreateWidget(UE::Editor::D
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
-			SNew(STedsPinnedWidget, TargetRow)
+			SNew(STedsPinnedWidget, TargetRow, WidgetRow)
 				.ToolTipText(LOCTEXT("SceneOutlinerPinnedToggleTooltip",
 					"Toggles Force Load: Keep the selected items loaded in the editor even when they don't overlap a loaded World Partition region."))
 		];
@@ -93,11 +101,12 @@ TSharedPtr<SWidget> FOutlinerPinnedHeaderConstructor::CreateWidget(UE::Editor::D
 // STedsPinnedWidget
 //
 
-void STedsPinnedWidget::Construct(const FArguments&, const RowHandle& InTargetRow)
+void STedsPinnedWidget::Construct(const FArguments&, const RowHandle& InTargetRow, const RowHandle& InWidgetRow)
 {
 	using namespace UE::Editor::DataStorage;
 
 	TargetRow = InTargetRow;
+	WidgetRow = InWidgetRow;
 
 	static const FName NAME_PinnedBrush = TEXT("Icons.Pinned");
 	static const FName NAME_UnpinnedBrush = TEXT("Icons.Unpinned");
@@ -170,7 +179,28 @@ void STedsPinnedWidget::SetIsPinned(RowHandle InRow, bool bPinned)
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (ICoreProvider* DataStorage = GetDataStorage())
+	ICoreProvider* DataStorage = GetDataStorage();
+	if (!DataStorage)
+	{
+		return;
+	}
+
+	const RowHandle ParentRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+
+	if (FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(ParentRow))
+	{
+		if (TSharedPtr<IHierarchyViewerDataInterface> DataInterface = DataColumn->HierarchyData.Pin())
+		{
+			SetPinned_Recursive(*DataStorage, InRow, DataInterface, bPinned);
+			return;
+		}
+	}
+
+	if (TSharedPtr<ISceneOutlinerTreeItem> RowTreeItem = GetTreeItem(InRow))
+	{
+		SetPinned_Recursive(*DataStorage, RowTreeItem, bPinned);
+	}
+	else
 	{
 		CommitPinnedState(*DataStorage, InRow, bPinned);
 	}
@@ -180,9 +210,79 @@ void STedsPinnedWidget::CommitPinnedState(UE::Editor::DataStorage::ICoreProvider
 {
 	if (UE::Editor::DataStorage::FWorldPartitionPinnedColumn* PinnedColumn = DataStorage.GetColumn<UE::Editor::DataStorage::FWorldPartitionPinnedColumn>(Row))
 	{
-		PinnedColumn->bIsPinned = bPinned;
+		if (PinnedColumn->bIsPinned != bPinned)
+		{
+			PinnedColumn->bIsPinned = bPinned;
+		}
 	}
 	DataStorage.AddColumn<FTypedElementSyncBackToWorldTag>(Row);
+}
+
+void STedsPinnedWidget::SetPinned_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, RowHandle Row,
+	TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bPinned)
+{
+	using namespace UE::Editor::DataStorage;
+
+	FRowHandleArray Rows;
+	HierarchyData->WalkDepthFirst(DataStorage, Row,
+		[&Rows](const ICoreProvider&, RowHandle, RowHandle Target)
+		{
+			Rows.Add(Target);
+		});
+
+	for (RowHandle ChildRow : Rows.GetRows())
+	{
+		CommitPinnedState(DataStorage, ChildRow, bPinned);
+	}
+}
+
+void STedsPinnedWidget::SetPinned_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bPinned)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+
+	if (!TreeItem.IsValid())
+	{
+		return;
+	}
+
+	if (FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
+	{
+		CommitPinnedState(DataStorage, TedsItem->GetRowHandle(), bPinned);
+	}
+
+	for (const auto& ChildTreeItemPtr : TreeItem->GetChildren())
+	{
+		if (TSharedPtr<ISceneOutlinerTreeItem> ChildTreeItem = ChildTreeItemPtr.Pin())
+		{
+			SetPinned_Recursive(DataStorage, ChildTreeItem, bPinned);
+		}
+	}
+}
+
+FSceneOutlinerTreeItemPtr STedsPinnedWidget::GetTreeItem(RowHandle InRow) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	ICoreProvider* DataStorage = GetDataStorage();
+	if (!DataStorage)
+	{
+		return nullptr;
+	}
+
+	const FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow);
+	if (!OutlinerColumn)
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.IsValid() ? OutlinerColumn->Outliner.Pin() : nullptr;
+	if (!Outliner.IsValid())
+	{
+		return nullptr;
+	}
+
+	return UE::Editor::Outliner::Helpers::GetTreeItemFromRowHandle(DataStorage, Outliner.ToSharedRef(), InRow);
 }
 
 void STedsPinnedWidget::GetSelectedRows(TArray<RowHandle>& OutSelectedRows) const

@@ -24,58 +24,6 @@
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartition.h"
 
-namespace UE::Editor::DataStorage::LevelInstance::Private
-{
-	static void PropagateSyncToLIDescendants(ICoreProvider& Storage, FHierarchyHandle Hierarchy, RowHandle Row, bool bHide)
-	{
-		Storage.IterateChildren(Hierarchy, Row,
-			[&Storage, Hierarchy, bHide](const ICoreProvider&, RowHandle Child) -> bool
-			{
-				if (bHide)
-				{
-					if (Storage.HasColumns<FLevelInstanceTag>(Child))
-					{
-						// Avoid adding the Hide tag here as it will cause a loop with the observer
-						Storage.AddColumn<FPendingActorDescSyncTag>(Child);
-						return true;
-					}
-					Storage.AddColumn<FHideRowFromUITag>(Child);
-				}
-				else
-				{
-					Storage.AddColumn<FPendingActorDescSyncTag>(Child);
-					// Skip going over the children of this row if it is an LI as that will be handled by the Sync
-					if (Storage.HasColumns<FLevelInstanceTag>(Child))
-					{
-						return true;
-					}
-				}
-
-				PropagateSyncToLIDescendants(Storage, Hierarchy, Child, bHide);
-				return true;
-			});
-	}
-
-	struct FPropagateLevelInstanceSyncCommand
-	{
-		void operator()() const
-		{
-			if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
-			{
-				const FHierarchyHandle Hierarchy = Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
-				if (!Storage->IsValidHierarchyHandle(Hierarchy))
-				{
-					return;
-				}
-				PropagateSyncToLIDescendants(*Storage, Hierarchy, Row, bHide);
-			}
-		}
-
-		RowHandle Row = InvalidRowHandle;
-		bool bHide = false;
-	};
-}
-
 void UTedsLevelInstanceFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& InDataStorage)
 {
 	if (ILevelInstanceEditorModule* EditorModule = FModuleManager::GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor"))
@@ -245,47 +193,5 @@ void UTedsLevelInstanceFactory::RegisterQueries(UE::Editor::DataStorage::ICorePr
 			})
 		.Where()
 			.All<FFolderTag, FTypedElementSyncFromWorldTag>()
-		.Compile());
-	
-	InDataStorage.RegisterQuery(
-		Select(
-			TEXT("Propagate hidden state to Level Instance children on add"),
-			FObserver::OnAdd<FHideRowFromUITag>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				Context.PushCommand(LevelInstance::Private::FPropagateLevelInstanceSyncCommand
-				{
-					.Row = Row,
-					.bHide = true
-				});
-			})
-		.Where(TColumn<FLevelInstanceTag>() && TColumn<FActorDescTag>())
-		.Compile());
-
-	InDataStorage.RegisterQuery(
-		Select(
-			TEXT("Propagate show state to Level Instance children on add"),
-			FObserver::OnRemove<FHideRowFromUITag>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				Context.PushCommand(LevelInstance::Private::FPropagateLevelInstanceSyncCommand
-				{
-					.Row = Row,
-					.bHide = false
-				});
-			})
-		.Where(TColumn<FLevelInstanceTag>() && TColumn<FActorDescTag>())
-		.Compile());
-	
-	InDataStorage.RegisterQuery(
-		Select(
-			TEXT("Re-stamp sync tag for deferred Level Instance children"),
-			FProcessor(EQueryTickPhase::PrePhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				Context.AddColumns<FTypedElementSyncFromWorldTag>(Row);
-			})
-		.Where(TColumn<FPendingActorDescSyncTag>())
 		.Compile());
 }
