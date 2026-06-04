@@ -173,6 +173,7 @@ public:
 	const UEdGraphPin* Pin;
 	
 	int32 LOD;
+	int32 FromLOD;
 
 	/** Flag used to generate this mesh. Bit mask of EMutableMeshConversionFlags */
 	EMutableMeshConversionFlags Flags = EMutableMeshConversionFlags::None;
@@ -738,6 +739,7 @@ struct FMutableGraphGenerationContext
 			TSoftObjectPtr<const UStreamableRenderAsset> Mesh;
 			int32 LOD = 0; // Mesh Data LOD (i.e., LOD where we are getting the vertices from)
 			int32 CurrentLOD = 0; // Derived data LOD (i.e., LOD where we are generating the non-Core Data like morphs)
+			int32 FromLOD = 0; // Connected data LOD
 			int32 MaterialIndex = 0;
 
 			/** Flag used to generate this mesh. Bit mask of EMutableMeshConversionFlags */
@@ -753,18 +755,7 @@ struct FMutableGraphGenerationContext
 			FName AnimBPSlotName;
 			TSoftClassPtr<UAnimInstance> AnimInstance;
 
-			bool operator==( const FKey& OtherKey ) const
-			{
-				return Mesh == OtherKey.Mesh &&
-					LOD == OtherKey.LOD && 
-					CurrentLOD == OtherKey.CurrentLOD &&
-					MaterialIndex == OtherKey.MaterialIndex &&
-					Flags == OtherKey.Flags &&
-					GameplayTags == OtherKey.GameplayTags &&
-					AnimBPSlotName == OtherKey.AnimBPSlotName &&
-					AnimInstance == OtherKey.AnimInstance &&
-					SkeletalMeshNode == OtherKey.SkeletalMeshNode;
-			}
+			bool operator==(const FKey& OtherKey) const = default;
 		};
 
 		FKey Key;

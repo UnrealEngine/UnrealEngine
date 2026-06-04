@@ -1043,6 +1043,8 @@ namespace UE::Mutable::Private
 		bIsSkeletalMeshEntryPoint = false;
 
 		Generate_Generic(InNode->Base.get());
+		Generate_Generic(InNode->BaseShape.get());
+		Generate_Generic(InNode->TargetShape.get());
 
 		bIsSkeletalMeshEntryPoint = bOldIsSkeletalMeshEntryPoint;
 
