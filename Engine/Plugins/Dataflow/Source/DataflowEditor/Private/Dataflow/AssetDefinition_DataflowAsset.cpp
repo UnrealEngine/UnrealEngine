@@ -500,7 +500,50 @@ namespace UE::DataflowAssetDefinitionHelpers
 		}
 		return false;
 	}
+	
+	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	static void ExecuteRemoveDataflow(const TArray<FAssetData> Assets)
+	{
+		for (const FAssetData& AssetData: Assets)
+		{
+			if (UObject* AssetBase = AssetData.GetAsset())
+			{
+				if (IInterface_AssetUserData* UserDataInterface = Cast<IInterface_AssetUserData>(AssetBase))
+				{
+					if (UserDataInterface->HasAssetUserDataOfClass(UDataflowAttachment::StaticClass()))
+					{
+						const FScopedTransaction Transaction(LOCTEXT("RemoveDataflowFromAsset", "Remove Dataflow From Asset"));
+						AssetBase->Modify();
+						UserDataInterface->RemoveUserDataOfClass(UDataflowAttachment::StaticClass());
+						
+						if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+						{
+							TArray<IAssetEditorInstance*> EditorInstances = AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(AssetBase);
+							for (IAssetEditorInstance* EditorInstance : EditorInstances)
+							{
+								EditorInstance->CloseWindow(EAssetEditorCloseReason::CloseAllEditorsForAsset);
+							}
+							AssetEditorSubsystem->OnAssetEditorRequestClose().Broadcast(AssetBase, EAssetEditorCloseReason::CloseAllEditorsForAsset);
+						}
+					}
+				}
+			}
+		}
+	}
+	
+	static bool CanExecuteRemoveDataflow(const TArray<FAssetData> Assets)
+	{
+		if (Assets.Num() == 1)
+		{
+			if (IInterface_AssetUserData* UserDataInterface = Cast<IInterface_AssetUserData>(Assets[0].GetAsset()))
+			{
+				return UserDataInterface->HasAssetUserDataOfClass(UDataflowAttachment::StaticClass());				
+			}
+		}
+		return false;
+	}
+	
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	static void ExecuteCreateDerivedAsset(const TArray<FAssetData> Assets)
@@ -617,7 +660,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 					MenuBuilder.AddMenuEntry(Params);
 				}
 
-				// Re-evaluate dataflow Dataflow
+				// Re-evaluate Dataflow
 				{
 					FMenuEntryParams Params;
 					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteReEvaluateDataflow, Assets);
@@ -635,6 +678,18 @@ namespace UE::DataflowAssetDefinitionHelpers
 					Params.DirectActions.IsActionVisibleDelegate = FCanExecuteAction::CreateStatic(&CanOpenDataflowEditor, Assets);
 					Params.LabelOverride = LOCTEXT("OpenDataflowEditor_Label", "Edit in Dataflow Editor");
 					Params.ToolTipOverride = LOCTEXT("OpenDataflowEditor_Tooltip", "Open the dataflow editor to edit the corresponding Dataflow graph");
+					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
+					MenuBuilder.AddMenuEntry(Params);
+				}
+				
+				// Remove Dataflow
+				{
+					FMenuEntryParams Params;
+					Params.DirectActions.ExecuteAction = FExecuteAction::CreateStatic(&ExecuteRemoveDataflow, Assets);
+					Params.DirectActions.CanExecuteAction = FCanExecuteAction::CreateStatic(&CanExecuteRemoveDataflow, Assets);
+					Params.DirectActions.IsActionVisibleDelegate = FIsActionButtonVisible::CreateStatic(&CanExecuteRemoveDataflow, Assets);
+					Params.LabelOverride = LOCTEXT("RemoveDataflow_Label", "Remove Dataflow");
+					Params.ToolTipOverride = LOCTEXT("RemoveDataflow_Tooltip", "Removes the embedded or Dataflow graph reference for this asset.");
 					Params.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x");
 					MenuBuilder.AddMenuEntry(Params);
 				}
