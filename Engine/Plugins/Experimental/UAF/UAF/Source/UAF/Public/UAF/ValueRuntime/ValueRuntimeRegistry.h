@@ -44,6 +44,12 @@ namespace UE::UAF
 		template<class TransformerSpecializationType>
 		bool RegisterValueTransformer();
 
+		// Returns the supported bound value map types
+		UE_API TArray<const UScriptStruct*> GetBoundValueMapTypes() const;
+		
+		// Returns the supported unbound value map types
+		UE_API TArray<const UScriptStruct*> GetUnboundValueMapTypes() const;
+
 	private:
 		UE_API FValueRuntimeRegistry();
 		UE_API void RegisterBoundValueMapInitializer(UScriptStruct* ValueType, BoundValueMapConstructorFun Initializer);

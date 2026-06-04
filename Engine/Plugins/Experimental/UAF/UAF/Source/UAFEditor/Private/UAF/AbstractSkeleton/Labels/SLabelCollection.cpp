@@ -14,6 +14,7 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/AbstractSkeleton/SAttributeTypeComboBox.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Views/SListView.h"
 
@@ -306,13 +307,13 @@ namespace UE::UAF::Editor
 				.VAlign(VAlign_Center)
 				.Padding(2, 2)
 				[
-					SNew(SStructPropertyEntryBox)
-					.AllowNone(false)
-					.SelectedStruct_Lambda([this]()
+					SNew(SAttributeTypeComboBox)
+					.IncludeFlags(EIncludeValueMapTypesFlag::Bound)
+					.SelectedType_Lambda([this]()
 					{
 						return Item->Label.FindType();
 					})
-					.OnSetStruct_Lambda([this](const UScriptStruct* InNewAttributeType)
+					.OnTypeSelected_Lambda([this](const UScriptStruct* InNewAttributeType)
 					{
 						Item->OnTypeChanged.ExecuteIfBound(Item->Label, InNewAttributeType);
 					})

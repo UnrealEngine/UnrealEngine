@@ -143,4 +143,32 @@ namespace UE::UAF
 
 		return true;
 	}
+
+	TArray<const UScriptStruct*> FValueRuntimeRegistry::GetBoundValueMapTypes() const
+	{
+		TArray<const UScriptStruct*> BoundTypes;
+		BoundTypes.Reserve(BoundValueMapInitializers.Num());
+		
+		FReadScopeLock Lock(BoundValueMapInitializerLock);
+		for (const TTuple<UScriptStruct*, BoundValueMapConstructorFun>& BoundInitializer : BoundValueMapInitializers)
+		{
+			BoundTypes.Add(BoundInitializer.Key);
+		}
+		
+		return BoundTypes;
+	}
+
+	TArray<const UScriptStruct*> FValueRuntimeRegistry::GetUnboundValueMapTypes() const
+	{
+		TArray<const UScriptStruct*> UnboundTypes;
+		UnboundTypes.Reserve(UnboundValueMapInitializers.Num());
+		
+		FReadScopeLock Lock(UnboundValueMapInitializerLock);
+		for (const TTuple<UScriptStruct*, UnboundValueMapConstructorFun>& UnboundInitializer : UnboundValueMapInitializers)
+		{
+			UnboundTypes.Add(UnboundInitializer.Key);
+		}
+		
+		return UnboundTypes;
+	}
 }
