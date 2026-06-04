@@ -43,7 +43,12 @@ void UMassCrowdServerRepresentationTrait::BuildTemplate(FMassEntityTemplateBuild
 	check(RepresentationSubsystem || BuildContext.IsInspectingData());
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
+	if (RepresentationSubsystem)
+	{
+		// RepresentationSubsystem can legitimately be null in data-inspection mode (the investigation
+		// world has no subsystems). SetRepresentationSubsystem takes a TNotNull, so only set it when valid.
+		SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
+	}
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
 	BuildContext.AddSharedFragment(SubsystemFragment);
 
