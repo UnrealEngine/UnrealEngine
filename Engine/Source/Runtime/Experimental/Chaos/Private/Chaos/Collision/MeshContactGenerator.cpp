@@ -22,6 +22,10 @@ namespace Chaos::CVars
 
 	bool bMeshContactGeneratorTreatBoundaryEdgeAsFace = true;
 	FAutoConsoleVariableRef CVarChaosMeshContactGeneratorTreatBoundaryEdgeAsFace(TEXT("p.Chaos.MeshContactGenerator.TreatBoundaryEdgeAsFace"), bMeshContactGeneratorTreatBoundaryEdgeAsFace, TEXT("Treat boundary edge collisions as face collisions"));
+
+	bool bMeshContactGeneratorGuaranteeEdgeContactClassification = true;
+	FAutoConsoleVariableRef CVarChaosMeshContactGeneratorGuaranteeEdgeContactClassification(TEXT("p.Chaos.MeshContactGenerator.GuaranteeEdgeContactClassification"),
+		bMeshContactGeneratorGuaranteeEdgeContactClassification, TEXT("Guarantee classifying contacts with edges as edge contacts. Can prevent spurious sideways contact normals on smooth mesh surfaces."));
 }
 
 namespace Chaos::Private
@@ -83,11 +87,27 @@ namespace Chaos::Private
 			// See if we have a vertex or edge contact
 			// @todo(chaos): we should be able to produce this as output from the manifold creator
 			int32 LocalVertexID0, LocalVertexID1;
-			GetTriangleEdgeVerticesAtPosition(
-				ContactPoint.ShapeContactPoints[1],
-				Triangle.GetVertex(0), Triangle.GetVertex(1), Triangle.GetVertex(2),
-				LocalVertexID0, LocalVertexID1,
-				Settings.BarycentricTolerance);
+			if (Chaos::CVars::bMeshContactGeneratorGuaranteeEdgeContactClassification &&
+				ContactPoint.LocalTriangleEdgeIndex != INDEX_NONE)
+			{
+				check(ContactPoint.ContactType == EContactPointType::EdgeEdge);
+
+				// Edge/edge contact: Enforce treatment of this contact as edge contact (see FTriangleContactPointData::IsEdge()),
+				// based on the result of the low-level intersection function it was created in (e.g., ConvexTriangleManifoldFromContact()).
+				// This prevents misclassification of contacts with internal edges of the triangle mesh (see GetTriangleEdgeVerticesAtPosition() below),
+				// which can result in such contacts being skipped during the subsequent contact normal correction (see MeshContactGenerator::FixContactNormal()),
+				// manifesting in undesired sideways collisions with internal triangle mesh edges.
+				LocalVertexID0 = ContactPoint.LocalTriangleEdgeIndex;
+				LocalVertexID1 = (ContactPoint.LocalTriangleEdgeIndex + 1) % 3;
+			}
+			else
+			{
+				GetTriangleEdgeVerticesAtPosition(
+					ContactPoint.ShapeContactPoints[1],
+					Triangle.GetVertex(0), Triangle.GetVertex(1), Triangle.GetVertex(2),
+					LocalVertexID0, LocalVertexID1,
+					Settings.BarycentricTolerance);
+			}
 
 			const int32 VertexID0 = (LocalVertexID0 != INDEX_NONE) ? Triangle.GetVertexIndex(LocalVertexID0) : INDEX_NONE;
 			const int32 VertexID1 = (LocalVertexID1 != INDEX_NONE) ? Triangle.GetVertexIndex(LocalVertexID1) : INDEX_NONE;
@@ -291,7 +311,7 @@ namespace Chaos::Private
 
 		const FReal ContactDotNormal = ContactPointData.GetContactNormalDotTriangleNormal();
 
-		// If we have an edge or vertex contact, make sure that the normal is in a valiid range, based
+		// If we have an edge or vertex contact, make sure that the normal is in a valid range, based
 		// on the triangles that share that edge or vertex.
 		if (ContactPointData.IsEdge())
 		{
@@ -302,12 +322,14 @@ namespace Chaos::Private
 				const FTriangleExt& OtherTriangle = Triangles[OtherLocalTriangleIndex];
 				const FVec3& OtherTriangleNormal = OtherTriangle.GetNormal();
 
-				const FReal MinContactDotNormal = FRealSingle(FVec3::DotProduct(OtherTriangleNormal, TriangleNormal));
-				if (ContactDotNormal < MinContactDotNormal)
+				const FReal DotTriangleNormals = FVec3::DotProduct(OtherTriangleNormal, TriangleNormal);
+				const FReal OtherContactDotNormal = FVec3::DotProduct(OtherTriangleNormal, ContactPoint.ShapeContactNormal);
+				const FReal MinContactDotTriangleNormal = FMath::Min(ContactDotNormal, OtherContactDotNormal);
+				if (MinContactDotTriangleNormal < DotTriangleNormals)
 				{
 					// We are outside the valid normal range for this edge
 					// If our normal was very far away from a valid normal, drop the contact
-					if (MinContactDotNormal - ContactDotNormal > Settings.EdgeNormalDotRejectTolerance)
+					if (DotTriangleNormals - MinContactDotTriangleNormal > Settings.EdgeNormalDotRejectTolerance)
 					{
 						ContactPointData.SetDisabled();
 						return;
@@ -316,7 +338,6 @@ namespace Chaos::Private
 					// Convert the edge collision to a face collision on one of the faces, selected to get the smallest depth
 					FVec3 CorrectedContactNormal;
 					int32 CorrectedTriangleIndex;
-					const FReal OtherContactDotNormal = FVec3::DotProduct(ContactPoint.ShapeContactNormal, OtherTriangleNormal);
 					if (ContactDotNormal >= OtherContactDotNormal)
 					{
 						CorrectedContactNormal = (ContactDotNormal > -SMALL_NUMBER) ? TriangleNormal : -TriangleNormal;
@@ -339,7 +360,7 @@ namespace Chaos::Private
 			else if (CVars::bMeshContactGeneratorTreatBoundaryEdgeAsFace)
 			{
 				// This is a boundary edge, so remap the contact to a face contact.
-				// @todo(chaos): ideally we would have information about edge sharing between adjancent meshes, in which case
+				// @todo(chaos): ideally we would have information about edge sharing between adjacent meshes, in which case
 				// we could perform normal correction in all cases.
 				ContactPoint.ShapeContactNormal = TriangleNormal;
 				ContactPoint.ShapeContactPoints[0] = ContactPoint.ShapeContactPoints[1] + ContactPoint.Phi * TriangleNormal;
@@ -350,8 +371,8 @@ namespace Chaos::Private
 			// We have a vertex collision. Ensure that the contact normal is in a valid range for the vertex based on the
 			// triangles that share the vertex (there can be arbitarily many of these).
 
-			// NOTE: the code in the cvar fixes an issue which would leave invalid normals on spikey meshes,
-			// but we're very close to a release, so adding option to rollback if this version is flased
+			// NOTE: the code in the cvar fixes an issue which would leave invalid normals on spiky meshes,
+			// but we're very close to a release, so adding option to rollback if this version is flawed
 			if (CVars::bMeshContactGeneratorFixContactNormalFixEnabled)
 			{
 				const int32 VertexIndexA = ContactPointData.GetVertexID();
@@ -669,7 +690,7 @@ namespace Chaos::Private
 	void FMeshContactGenerator::SortContactsForSolverConvergence()
 	{
 		// Sort TriangleContactPoints in solver preferred order, but ignore TriangleContactPointDatas
-		// NOTE: This should only be called at the end of the pruning proxess when we no longer care 
+		// NOTE: This should only be called at the end of the pruning process when we no longer care 
 		// about TriangleContactPointDatas.
 		if (Contacts.Num() > 1)
 		{
@@ -677,7 +698,7 @@ namespace Chaos::Private
 			// mass are solved first. This produces better solver results for low iterations because, if we were to 
 			// solve the distant points first, we would get extra rotation applied. 
 			//
-			// E.g., consider a box landing on an inclined plane with 5 contact points biassed toward one side. 
+			// E.g., consider a box landing on an inclined plane with 5 contact points biased toward one side. 
 			//
 			// -------------------
 			// |                 |

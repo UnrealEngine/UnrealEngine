@@ -313,7 +313,7 @@ namespace Chaos
 	};
 
 	/**
-	 * @brief Extended data used when processing contactpoints on a triangle mesh.
+	 * @brief Extended data used when processing contact points on a triangle mesh.
 	 * Adds information about which triangle we hit (in the local array of FoOntactTriangles)
 	 * as well as which mesh edge or vertex we hit if appropriate (used for pruning).
 	*/

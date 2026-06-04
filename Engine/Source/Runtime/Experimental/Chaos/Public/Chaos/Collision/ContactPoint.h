@@ -9,7 +9,7 @@ namespace Chaos
 	 * @brief Used in FContactPoint to indicate whether the contact is vertex-plane, edge-edge, etc
 	 * 
 	 * @note the order here is the order of preference in the solver. I.e., we like to solve Plane contacts before edge contacts before vertex contacts.
-	 * This is most impotant for collisions against triangle meshes (or any concave shape) where the second shape is always the triangle, and so a PlaneVertex collision 
+	 * This is most important for collisions against triangle meshes (or any concave shape) where the second shape is always the triangle, and so a PlaneVertex collision 
 	 * counts as a vertex collision.
 	*/
 	enum class EContactPointType : int8
@@ -58,10 +58,14 @@ namespace Chaos
 		// Whether this is a vertex-plane contact, edge-edge contact etc.
 		EContactPointType ContactType;
 
+		// Local triangle edge index (in {0,1,2}). Only valid for Trimesh contacts with EdgeEdge ContactType.
+		int8 LocalTriangleEdgeIndex;
+
 		TContactPoint()
 			: Phi(InvalidPhi<FRealType>())
 			, FaceIndex(INDEX_NONE)
 			, ContactType(EContactPointType::Unknown)
+			, LocalTriangleEdgeIndex(INDEX_NONE)
 		{
 		}
 
@@ -72,6 +76,7 @@ namespace Chaos
 			, Phi(FRealType(Other.Phi))
 			, FaceIndex(Other.FaceIndex)
 			, ContactType(Other.ContactType)
+			, LocalTriangleEdgeIndex(Other.LocalTriangleEdgeIndex)
 		{
 		}
 
