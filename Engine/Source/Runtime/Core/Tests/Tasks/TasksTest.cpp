@@ -2284,6 +2284,45 @@ namespace UE { namespace TasksTests
 		CHECK(Pipe.IsIdle());
 	}
 
+	TEST_CASE_NAMED(FTasksPipePushRaceStress, "System::Core::Tasks::Pipe::PushRaceStress", "[ApplicationContextMask][EngineFilter]")
+	{
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return;
+		}
+
+		FPipe Pipe{ UE_SOURCE_LOCATION };
+
+		auto Task = UE::Tasks::Launch(
+			UE_SOURCE_LOCATION,
+			[&Pipe]()
+			{
+				for (int i = 0; i < 200; ++i)
+				{
+					// One shared external prereq for multiple pipe tasks: triggering it drops all tasks' last prereq
+					// at once so they race together into the pipe-push branch (BackgroundLow matches the live hit).
+					FTaskEvent Trigger{ UE_SOURCE_LOCATION };
+
+					Pipe.Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(Trigger), ETaskPriority::BackgroundLow);
+					Pipe.Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(Trigger), ETaskPriority::BackgroundLow);
+					Pipe.Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(Trigger), ETaskPriority::BackgroundLow);
+					Pipe.Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(Trigger), ETaskPriority::BackgroundLow);
+					Pipe.Launch(UE_SOURCE_LOCATION, [] {}, Prerequisites(Trigger), ETaskPriority::BackgroundLow);
+
+					Trigger.Trigger();
+					// Intentionally do NOT Wait(): let the tasks tear down on workers so a completion can land inside
+					// the loser's push window - the exact conditions that surfaced the UAF.
+				}
+			}
+		);
+
+		// Avoid waiting here to avoid retraction and let the task run outside the game thread.
+		while (!Task.IsCompleted())
+		{
+			FPlatformProcess::SleepNoStats(1.0f);
+		}
+		CHECK(Pipe.WaitUntilEmpty());
+	}
 }}
 
 #endif // WITH_TESTS

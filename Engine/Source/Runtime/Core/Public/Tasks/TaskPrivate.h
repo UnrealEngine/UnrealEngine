@@ -593,14 +593,36 @@ public:
 						bool bFirstPipingAttempt = LocalNumLocks == 1;
 						if (bFirstPipingAttempt)
 						{
+							// TryPushIntoPipe registers `this` as a subsequent of the returned prev task, which opens a window for another thread to complete that prev
+							// task, drop `this`'s NumLocks to 0, schedule, execute and free `this` -- all before we return from this branch. Holding a temporary reference
+							// across the danger window prevents the storage from being recycled while we still need to touch `this`.
+							AddRef();
+
 							FTaskBase* PrevPipedTask = TryPushIntoPipe();
 							if (PrevPipedTask != nullptr) // the pipe is blocked
 							{
 								// the prev task in pipe's chain becomes this task's prerequisite, to enabled piped task retraction.
 								// its ref count already accounted for this ref. the ref will be released when the prereq is not needed anymore
 								Prerequisites.Push(PrevPipedTask);
+								
+								// Avoid a possible leak if we just pushed the prerequisite after the task had already been executed
+								if (Subsequents.IsClosed())
+								{
+									ReleasePrerequisites();
+								}
+
+								// TryUnlock candidate fix: matches AddRef above. May delete `this`.
+								Release();
+
+								// Use-after-free territory, do not touch any of the task's properties here.
 								return false;
 							}
+
+							// TryUnlock candidate fix: non-blocked path. We did not get registered as a subsequent of any prior task,
+							// so no other thread has a reason to drop our NumLocks to 0. Release the bracketing ref now (still safe
+							// because the task's self-ref is held until Close), then proceed with the normal dispatch which expects
+							// `this` to remain accessible.
+							Release();
 
 							NumLocks.store(0, std::memory_order_release); // release pipe's lock
 						}
