@@ -14,6 +14,8 @@ FRegisteredAssetDependencyGatherer::FOnAssetDependencyGathererRegistered FRegist
 FRegisteredAssetDependencyGatherer::FRegisteredAssetDependencyGatherer()
 	: GlobalListLink(this)
 {
+	// Don't reorder the broadcast before LinkHead. The rebuild re-derives every gatherer by iterating
+	// this global list, so being linked first makes the advisory dirty flag the broadcast sets benign.
 	GlobalListLink.LinkHead(GetRegisteredList());
 	OnAssetDependencyGathererRegistered.Broadcast();
 }

@@ -1695,8 +1695,11 @@ void UAssetRegistryImpl::OnFEngineLoopInitCompleteSearchAllAssets()
 void UAssetRegistryImpl::OnAssetDependencyGathererRegistered()
 {
 	LLM_SCOPE(ELLMTag::AssetRegistry);
-	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-	GuardedData.OnAssetDependencyGathererRegistered();
+	// Don't take the interface lock here. This runs from a gatherer's static-init ctor under the loader
+	// lock (glibc-specific in dlopen, so Linux-specific); taking the interface write lock deadlocks against the background gather thread, which
+	// holds the interface lock and needs the same loader lock for first-touch thread_local init. The handler
+	// only sets the atomic advisory dirty flag, which needs no lock.
+	GuardedData.MarkRegisteredDependencyGathererClassesDirty();
 }
 #endif
 

@@ -352,8 +352,13 @@ public:
 	/** Set the directories watched by PackageName. Removes previous list, call with empty array to clear. */
 	void SetDirectoriesWatchedByPackage(FName PackageName, TConstArrayView<FString> Directories);
 
-	/** Called when new gatherer is registered. Requires subsequent call to RebuildAssetDependencyGathererMapIfNeeded */
-	void OnAssetDependencyGathererRegistered() { bRegisteredDependencyGathererClassesDirty = true; }
+	/**
+	 * Marks the gatherer map dirty; RebuildAssetDependencyGathererMapIfNeeded rebuilds it on the next tick.
+	 * Intentionally a lock-free atomic store - do NOT add logic here that needs the interface lock: this runs
+	 * from a gatherer's static-init ctor under the loader lock, where taking the interface lock could deadlock.
+	 * See UAssetRegistryImpl::OnAssetDependencyGathererRegistered.
+	 */
+	void MarkRegisteredDependencyGathererClassesDirty() { bRegisteredDependencyGathererClassesDirty = true; }
 
 	void ApplyObjectRedirectsToGatheredAssetDatas();
 #endif
@@ -731,7 +736,8 @@ private:
 	/** A map of per asset class dependency gatherer called in LoadCalculatedDependencies */
 	TMultiMap<FTopLevelAssetPath, UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer*> RegisteredDependencyGathererClasses;
 	mutable FRWLock RegisteredDependencyGathererClassesLock;
-	bool bRegisteredDependencyGathererClassesDirty;
+	// Atomic so it can be set from a gatherer's static-init ctor without holding the interface lock (see OnAssetDependencyGathererRegistered).
+	std::atomic<bool> bRegisteredDependencyGathererClassesDirty{false};
 
 	bool bGatherNeedsApplyObjectRedirects = false;
 #endif
