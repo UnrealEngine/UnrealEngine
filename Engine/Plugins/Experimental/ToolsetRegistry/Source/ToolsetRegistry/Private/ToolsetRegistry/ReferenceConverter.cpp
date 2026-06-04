@@ -201,7 +201,12 @@ namespace UE::ToolsetRegistry
 			}
 			else
 			{
-				return nullptr;
+				// Emit explicit JSON null so the engine's
+				// FJsonObjectConverter does not interpret nullptr as
+				// "callback didn't handle this property" and fall back to
+				// FObjectProperty::ExportTextItem, which would produce the
+				// literal string "None" for null UObject references.
+				return MakeShared<FJsonValueNull>();
 			}
 		}
 		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))

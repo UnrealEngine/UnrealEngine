@@ -94,6 +94,23 @@ void FToolsetReferenceConverterSpec::Define()
 		TestEqual("RefCheck", TestIn.TestObject, TestOut.TestObject);
 	});
 
+	It("Serializes a null UObject* property as JSON null", [this]()
+	{
+		// Without this, a null UObject reference falls through to
+		// FObjectProperty::ExportTextItem and serializes as the literal
+		// string "None", which is then indistinguishable from a UObject
+		// whose path actually happens to be "None".
+		FReferenceConverterTest TestIn;
+		TestIn.TestObject = nullptr;
+
+		UStruct* Struct = FReferenceConverterTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestObject");
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObject);
+		if (!TestTrue("OutJson valid", OutJson.IsValid())) return;
+		TestEqual("OutJson type is null", OutJson->Type, EJson::Null);
+	});
+
 	It("Ensures refs can be set from all forms of null", [this]()
 	{
 		FReferenceConverterTest Test;
