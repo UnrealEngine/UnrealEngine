@@ -535,3 +535,18 @@ void UNiagaraSystemEditorData::SetUseOrbitMode(bool bInUseOrbitMode)
 {
 	AssetViewportSettings.bUseOrbitMode = bInUseOrbitMode;
 }
+
+const FNiagaraSystemBlueprintPreviewSettings& UNiagaraSystemEditorData::GetBlueprintPreviewSettings() const
+{
+	return BlueprintPreviewSettings;
+}
+
+FNiagaraSystemBlueprintPreviewSettings& UNiagaraSystemEditorData::GetMutableBlueprintPreviewSettings()
+{
+	return BlueprintPreviewSettings;
+}
+
+void UNiagaraSystemEditorData::SetBlueprintPreviewSettings(const FNiagaraSystemBlueprintPreviewSettings& InSettings)
+{
+	BlueprintPreviewSettings = InSettings;
+}

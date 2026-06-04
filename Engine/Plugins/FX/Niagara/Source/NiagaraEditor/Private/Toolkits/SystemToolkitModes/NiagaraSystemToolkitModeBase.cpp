@@ -49,6 +49,7 @@
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
 #include "ViewModels/HierarchyEditor/NiagaraUserParametersHierarchyViewModel.h"
 #include "Widgets/SNiagaraHierarchyAssignment.h"
+#include "Widgets/SNiagaraBlueprintPreviewTab.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemToolkitModeBase"
 
@@ -76,6 +77,7 @@ const FName FNiagaraSystemToolkitModeBase::UserParametersTabID(TEXT("NiagaraSyst
 const FName FNiagaraSystemToolkitModeBase::UserParametersHierarchyTabID(TEXT("NiagaraSystemEditor_UserParametersHierarchy"));
 const FName FNiagaraSystemToolkitModeBase::EmitterSummaryViewEditorTabID(TEXT("NiagaraSystemEditor_SummaryViewHierarchyEditor"));
 const FName FNiagaraSystemToolkitModeBase::ScratchPadHierarchyEditorTabID(TEXT("NiagaraSystemEditor_ScratchPadHierarchyEditor"));
+const FName FNiagaraSystemToolkitModeBase::BlueprintPreviewTabID(TEXT("NiagaraSystemEditor_BlueprintPreview"));
 
 FNiagaraSystemToolkitModeBase::FNiagaraSystemToolkitModeBase(FName InModeName, TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FApplicationMode(InModeName), SystemToolkit(InSystemToolkit), SwitcherIdx(0)
 {
@@ -341,6 +343,11 @@ void FNiagaraSystemToolkitModeBase::RegisterTabFactories(TSharedPtr<FTabManager>
 		.SetDisplayName(LOCTEXT("ScratchPadHierarchyEditor", "Edit Scratch Pad Hierarchy"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "Tab.UserParameterHierarchy"));
+
+	InTabManager->RegisterTabSpawner(BlueprintPreviewTabID, FOnSpawnTab::CreateSP(this, &FNiagaraSystemToolkitModeBase::SpawnTab_BlueprintPreview))
+		.SetDisplayName(LOCTEXT("BlueprintPreview", "Blueprint Preview"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Blueprint"));
 
 	TSharedPtr<FNiagaraSystemToolkit> SystemToolkitPinned = SystemToolkit.Pin();
 	if (SystemToolkitPinned.IsValid())
@@ -685,6 +692,22 @@ FText FNiagaraSystemToolkitModeBase::GetObjectSelectionSubHeaderText() const
 EVisibility FNiagaraSystemToolkitModeBase::GetObjectSelectionNoSelectionTextVisibility() const
 {
 	return ObjectSelection->GetSelectedObjects().Num() == 0 ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TSharedRef<SDockTab> FNiagaraSystemToolkitModeBase::SpawnTab_BlueprintPreview(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId().TabType == BlueprintPreviewTabID);
+
+	TSharedPtr<FNiagaraSystemToolkit> Toolkit = SystemToolkit.Pin();
+	UNiagaraSystem* System = Toolkit.IsValid() ? Toolkit->GetSystem() : nullptr;
+
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+		.Label(LOCTEXT("BlueprintPreviewTabLabel", "Blueprint Preview"))
+		[
+			SNew(SNiagaraBlueprintPreviewTab, System)
+		];
+
+	return SpawnedTab;
 }
 
 TSharedRef<SDockTab> FNiagaraSystemToolkitModeBase::SpawnTab_SelectedEmitterGraph(const FSpawnTabArgs& Args)

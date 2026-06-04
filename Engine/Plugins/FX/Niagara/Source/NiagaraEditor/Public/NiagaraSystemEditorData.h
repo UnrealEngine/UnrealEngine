@@ -6,12 +6,14 @@
 #include "NiagaraEditorDataBase.h"
 #include "NiagaraEditorData.h"
 #include "DataHierarchyViewModelBase.h"
+#include "StructUtils/PropertyBag.h"
 
 #include "NiagaraSystemEditorData.generated.h"
 
 class UNiagaraStackEditorData;
 class UNiagaraSystem;
 class UEdGraph;
+class AActor;
 
 /** Editor only folder data for emitters in a system. */
 UCLASS()
@@ -62,6 +64,38 @@ public:
 
 	UPROPERTY()
 	bool bUseOrbitMode = true;
+};
+
+/** Per-asset settings for the "Preview as Blueprint" mode of the Niagara System editor. */
+USTRUCT()
+struct FNiagaraSystemBlueprintPreviewSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TSoftClassPtr<AActor> PreviewBlueprintClass;
+
+	UPROPERTY()
+	int32 MaxScrubIterationsPerUpdate = 600;
+
+	UPROPERTY()
+	bool bEnableBlueprintPreview = false;
+
+	UPROPERTY()
+	bool bAutoInjectSystem = true;
+
+	UPROPERTY()
+	bool bOverrideNiagaraSystemReferences = true;
+
+	UPROPERTY()
+	bool bOverrideNiagaraComponentAssets = true;
+
+	UPROPERTY()
+	bool bShowAdvancedProperties = false;
+
+	UPROPERTY()
+	FInstancedPropertyBag UserOverrides;
 };
 
 /** Editor only data for systems. */
@@ -133,6 +167,10 @@ public:
 	NIAGARAEDITOR_API const FNiagaraPerAssetViewportSettings& GetAssetViewportSettings() const;
 	NIAGARAEDITOR_API void SetAssetViewportSettings(FNiagaraPerAssetViewportSettings InSettings);
 	NIAGARAEDITOR_API void SetUseOrbitMode(bool bInUseOrbitMode);
+
+	NIAGARAEDITOR_API const FNiagaraSystemBlueprintPreviewSettings& GetBlueprintPreviewSettings() const;
+	NIAGARAEDITOR_API FNiagaraSystemBlueprintPreviewSettings& GetMutableBlueprintPreviewSettings();
+	NIAGARAEDITOR_API void SetBlueprintPreviewSettings(const FNiagaraSystemBlueprintPreviewSettings& InSettings);
 	
 	bool GetViewportManualFocusDistanceEnabled() const { return bViewportManualFocusDistanceEnabled; }
 	void SetViewportManualFocusDistanceEnabled(bool bEnabled) { bViewportManualFocusDistanceEnabled = bEnabled; }
@@ -178,7 +216,10 @@ private:
 
 	UPROPERTY()
 	FNiagaraPerAssetViewportSettings AssetViewportSettings;
-	
+
+	UPROPERTY()
+	FNiagaraSystemBlueprintPreviewSettings BlueprintPreviewSettings;
+
 	UPROPERTY()
 	bool bSystemIsPlaceholder;
 
