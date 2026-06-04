@@ -3566,8 +3566,10 @@ namespace UnrealBuildTool
 			HashSet<FileItem> allObjects = new(Binaries.SelectMany(x => x.InputObjects));
 			SortedSet<FileItem> allExis = new(allObjects.Select(x => FileItem.GetItemByFileReference(x.Location.ChangeExtension(".exi"))), FileItem.SortByPath);
 
-			void CreateGenerateExportsAction(string Name, UEBuildBinaryType binaryType, IEnumerable< FileItem> toStrip, DirectoryReference IntermediateDirectory)
+			void CreateGenerateExportsAction(FileReference output, UEBuildBinaryType binaryType, IEnumerable< FileItem> toStrip, DirectoryReference IntermediateDirectory)
 			{
+				string Name = output.GetFileNameWithoutExtension();
+
 				SortedSet<FileItem> toStripExis = new(toStrip.Select(x => FileItem.GetItemByFileReference(x.Location.ChangeExtension(".exi"))), FileItem.SortByPath);
 				SortedSet<FileItem> otherExis = new(allExis, FileItem.SortByPath);
 				otherExis.ExceptWith(toStripExis);
@@ -3578,8 +3580,7 @@ namespace UnrealBuildTool
 				string Ext = TargetToolChain.GetExtraLinkFileExtension();
 				FileReference outputFile = FileReference.Combine(IntermediateDirectory, $"{Name}.exports.{Ext}");
 
-				string importLibName = TargetToolChain.GetMergedModulesImportLibName(Name);
-				FileReference ? importLib = !String.IsNullOrEmpty(importLibName) ? FileReference.Combine(IntermediateDirectory, importLibName) : null;
+				FileReference? importLib = TargetToolChain.GetMergedModulesImportLibPath(IntermediateDirectory, output);
 
 				List<string> arguments =
 				[
@@ -3592,6 +3593,7 @@ namespace UnrealBuildTool
 				];
 				if (importLib != null)
 				{
+					DirectoryReference.CreateDirectory(importLib.Directory);
 					arguments.Add($"/L:{Normalize(importLib)}");
 				}
 
@@ -3621,7 +3623,7 @@ namespace UnrealBuildTool
 
 			foreach (UEBuildBinary Binary in Binaries.Where(x => x.bStripUnusedExports))
 			{
-				CreateGenerateExportsAction(Binary.OutputFilePaths.First().GetFileNameWithoutExtension(), Binary.Type, Binary.InputObjects, Binary.IntermediateDirectory);
+				CreateGenerateExportsAction(Binary.OutputFilePaths.First(), Binary.Type, Binary.InputObjects, Binary.IntermediateDirectory);
 			}
 		}
 

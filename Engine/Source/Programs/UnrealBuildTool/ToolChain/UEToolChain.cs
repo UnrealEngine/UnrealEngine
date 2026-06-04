@@ -388,9 +388,14 @@ namespace UnrealBuildTool
 			return [];
 		}
 
-		public virtual string GetMergedModulesImportLibName(string moduleName)
+		/// <summary>
+		/// The import library a merged-modules exports pass should write (via UbaObjTool /L) for the given binary
+		/// output, or null if the platform doesn't use a separate import library. Windows: a COFF .lib; Linux: the
+		/// import-stub .so (same location as the single-pass stubs).
+		/// </summary>
+		public virtual FileReference? GetMergedModulesImportLibPath(DirectoryReference intermediateDirectory, FileReference output)
 		{
-			return String.Empty;
+			return null;
 		}
 
 		/// <summary>

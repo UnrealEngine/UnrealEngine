@@ -4037,9 +4037,9 @@ namespace UnrealBuildTool
 			return "obj";
 		}
 
-		public override string GetMergedModulesImportLibName(string moduleName)
+		public override FileReference? GetMergedModulesImportLibPath(DirectoryReference intermediateDirectory, FileReference output)
 		{
-			return $"{moduleName}.lib";
+			return FileReference.Combine(intermediateDirectory, $"{output.GetFileNameWithoutExtension()}.lib");
 		}
 
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
