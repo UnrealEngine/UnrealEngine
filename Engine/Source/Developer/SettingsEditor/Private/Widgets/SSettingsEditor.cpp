@@ -831,7 +831,7 @@ void SSettingsEditor::OnAssetSearchSuggestionFilter(const FText& InText, TArray<
 	const FName SelectedSectionName = GetSelectedSectionName();
 	for (const TPair<FString, ISettingsEditorModule::FSearchTerm>& SearchTerm : *SearchTerms)
 	{
-		if (!SearchTerm.Value.PassesSectionFilter(SelectedSectionName))
+		if (!SearchTerm.Value.bShowSuggestions || !SearchTerm.Value.PassesSectionFilter(SelectedSectionName))
 		{
 			continue;
 		}

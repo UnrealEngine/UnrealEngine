@@ -58,7 +58,7 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 	InDetailLayoutBuilder.GetObjectsBeingCustomized(SettingsObjects);
 
 	static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
-	static const FText SearchKeyCVar = LOCTEXT("SearchKeyCVar", "CVar:");
+	static const FText SearchKeyCVar = ISettingsEditorModule::FSearchTerm::SearchKeyCVar;
 	static const FTextFormat TokenDelimiter = INVTEXT("\"{0}\""); // Use for strict search instead of partial...
 
 	ISettingsEditorModule::FSearchTerm* CVarSearchTerm = nullptr;
