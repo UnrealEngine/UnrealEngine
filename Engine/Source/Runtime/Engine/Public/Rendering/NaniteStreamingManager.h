@@ -19,6 +19,7 @@ namespace UE
 }
 
 class FRDGBuilder;
+class FRingBufferAllocator;
 
 namespace Nanite
 {
@@ -333,7 +334,7 @@ private:
 
 	TArray<FPendingPage>				PendingPages;
 	TArray<uint8>						PendingPageStagingMemory;
-	TPimplPtr<class FRingBufferAllocator>	PendingPageStagingAllocator;
+	TPimplPtr<FRingBufferAllocator>		PendingPageStagingAllocator;
 	
 	TPimplPtr<class FStreamingPageUploader>	PageUploader;
 	TPimplPtr<class FReadbackManager>	ReadbackManager;

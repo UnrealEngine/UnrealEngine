@@ -14,6 +14,7 @@
 class FPrimitiveSceneProxy;
 class UStaticMesh;
 class FRayTracingStreamableAsset;
+class FRingBufferAllocator;
 
 class FRayTracingGeometryManager : public IRayTracingGeometryManager
 {
@@ -138,8 +139,8 @@ private:
 		uint32 GeometrySize = 0;
 
 		bool bBuffersOnly = false;
-
 		bool bCancelled = false;
+		bool bUsedStagingPool = false;
 
 		bool IsValid() const { return !GeometryHandle.IsNull() || bCancelled; }
 
@@ -158,6 +159,7 @@ private:
 		{
 			GeometryHandle = {};
 			bCancelled = false;
+			bUsedStagingPool = false;
 
 			checkf(!Request.IsPending(), TEXT("Can't cancel ray tracing geometry streaming request that is still in-flight."));
 			Request.Reset();
@@ -232,6 +234,9 @@ private:
 	TSet<RayTracing::FGeometryHandle> PendingRequiredStreamingRequests;
 
 	int32 NumPendingRBRStreamingRequests = 0;
+
+	TArray<uint8> StreamingStagingMemory;
+	TPimplPtr<FRingBufferAllocator> StreamingStagingAllocator;
 
 	TArray<FStreamingRequest> StreamingRequests;
 	int32 NumStreamingRequests = 0;

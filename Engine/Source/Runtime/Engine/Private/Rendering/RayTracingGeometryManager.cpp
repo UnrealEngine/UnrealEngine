@@ -16,6 +16,8 @@
 
 #include "Math/UnitConversion.h"
 
+#include "RingBufferAllocator.h"
+
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 
@@ -80,6 +82,15 @@ static FAutoConsoleVariableRef CVarRayTracingStreamingMaxInflightDataSizeMB(
 	GRayTracingStreamingMaxInflightDataSizeMB,
 	TEXT("Maximum amount of memory (in MB) used for inflight streaming requests."),
 	ECVF_RenderThreadSafe
+);
+
+static int32 GRayTracingStreamingStagingPoolSizeMB = 8;
+static FAutoConsoleVariableRef CVarRayTracingStreamingStagingPoolSizeMB(
+	TEXT("r.RayTracing.Streaming.StagingPoolSizeMB"),
+	GRayTracingStreamingStagingPoolSizeMB,
+	TEXT("Size (in MB) of the preallocated staging pool backing inflight streaming requests.\n")
+	TEXT("Requests that don't fit in the pool fall back to temporary allocations."),
+	ECVF_ReadOnly
 );
 
 static int32 GRayTracingResidentGeometryMemoryPoolSizeInMB = 400;
@@ -442,6 +453,11 @@ void FReferenceBasedResidencyState::Update()
 FRayTracingGeometryManager::FRayTracingGeometryManager()
 {
 	StreamingRequests.SetNum(GRayTracingStreamingMaxPendingRequests);
+
+	const int32 StagingPoolSizeMB = FMath::Max(1, GRayTracingStreamingStagingPoolSizeMB);
+	const int64 StagingPoolSize = FUnitConversion::Convert(StagingPoolSizeMB, EUnit::Megabytes, EUnit::Bytes);
+	StreamingStagingMemory.SetNumUninitialized(StagingPoolSize);
+	StreamingStagingAllocator = MakePimpl<FRingBufferAllocator>((uint32)StreamingStagingMemory.Num());
 
 	ReferenceBasedResidencyState = MakePimpl<FReferenceBasedResidencyState>();
 
@@ -1608,7 +1624,19 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		StreamingRequest.GeometryHandle = GeometryHandle;
 		StreamingRequest.GeometrySize = RegisteredGeometry.Size;
 		StreamingRequest.bBuffersOnly = !bStreamBVH;
-		StreamingRequest.RequestBuffer = FIoBuffer(StreamableDataSize); // TODO: Use FIoBuffer::Wrap with preallocated memory
+
+		uint32 StagingOffset = 0;
+		if (StreamingStagingAllocator->TryAllocate(StreamableDataSize, StagingOffset))
+		{
+			StreamingRequest.RequestBuffer = FIoBuffer(FIoBuffer::Wrap, StreamingStagingMemory.GetData() + StagingOffset, StreamableDataSize);
+			StreamingRequest.bUsedStagingPool = true;
+		}
+		else
+		{
+			// fallback to temporary allocation if pool is currently full
+			StreamingRequest.RequestBuffer = FIoBuffer(StreamableDataSize);
+			StreamingRequest.bUsedStagingPool = false;
+		}
 
 		EAsyncIOPriorityAndFlags Priority = RegisteredGeometry.bAlwaysResident ? AIOP_Normal : AIOP_Low;
 
@@ -1650,6 +1678,11 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 
 			if (PendingRequest.bCancelled)
 			{
+				if (PendingRequest.bUsedStagingPool)
+				{
+					StreamingStagingAllocator->Free(PendingRequest.RequestBuffer.GetSize());
+				}
+
 				PendingRequest.Reset();
 				continue;
 			}
@@ -1694,6 +1727,11 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 						RegisteredGeometry.StreamableAsset->ReleaseBuffersForStreaming(Batcher);
 					}
 				}
+			}
+
+			if (PendingRequest.bUsedStagingPool)
+			{
+				StreamingStagingAllocator->Free(PendingRequest.RequestBuffer.GetSize());
 			}
 
 			PendingRequest.Reset();
