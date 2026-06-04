@@ -1147,6 +1147,17 @@ void FSlateApplication::SetPlatformCursorVisibility(bool bNewVisibility)
 
 FWidgetPath FSlateApplication::LocateWindowUnderMouse( UE::Slate::FDeprecateVector2DParameter ScreenspaceMouseCoordinate, const TArray< TSharedRef< SWindow > >& Windows, bool bIgnoreEnabledStatus, int32 UserIndex)
 {
+#if PLATFORM_MAC
+	// On Mac, bringing a menu popup to the front goes through `MainThreadCall(orderFrontAndMakeMain:, UnrealShowEventMode)`,
+	// which defers the window-key transition off the input thread. Until that drains, `PlatformApplication->GetWindowUnderCursor()`
+	// can still report the parent window even when the popup is under the cursor. Consult `FMenuStack` first so synthetic
+	// mouse events route into the popup.
+	if (TSharedPtr<SWindow> MenuPopup = MenuStack.FindMenuWindowUnderCursor(ScreenspaceMouseCoordinate))
+	{
+		return LocateWidgetInWindow(ScreenspaceMouseCoordinate, MenuPopup.ToSharedRef(), bIgnoreEnabledStatus, UserIndex);
+	}
+#endif
+
 	// First, give the OS a chance to tell us which window to use, in case a child window is not guaranteed to stay on top of its parent window
 	TSharedPtr<FGenericWindow> NativeWindowUnderMouse = PlatformApplication->GetWindowUnderCursor();
 	if (NativeWindowUnderMouse.IsValid())

@@ -213,6 +213,11 @@ public:
 	 */
 	bool HasOpenSubMenus(TSharedPtr<IMenu> InMenu) const;
 
+	/**
+	 * @return	The topmost open menu window that geometrically contains the cursor, or an invalid ptr if none does.
+	 */
+	TSharedPtr<SWindow> FindMenuWindowUnderCursor(FVector2f ScreenspaceMouseCoordinate) const;
+
 	/** Delegate called when a menu is dismissed and destroyed */
 	FOnMenuDestroyed& OnMenuDestroyedEvent() { return MenuDestroyedEvent; }
 

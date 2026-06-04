@@ -942,6 +942,25 @@ bool FMenuStack::HasOpenSubMenus(TSharedPtr<IMenu> InMenu) const
 	return StackIndex != INDEX_NONE && StackIndex < Stack.Num() - 1;
 }
 
+TSharedPtr<SWindow> FMenuStack::FindMenuWindowUnderCursor(FVector2f ScreenspaceMouseCoordinate) const
+{
+	for (int32 StackIndex = Stack.Num() - 1; StackIndex >= 0; --StackIndex)
+	{
+		const TSharedPtr<FMenuBase>& Menu = Stack[StackIndex];
+		if (!Menu.IsValid())
+		{
+			continue;
+		}
+		const TSharedPtr<SWindow> OwnedWindow = Menu->GetOwnedWindow();
+		if (OwnedWindow.IsValid() && OwnedWindow->IsVisible() && !OwnedWindow->IsWindowMinimized()
+			&& OwnedWindow->IsScreenspaceMouseWithin(ScreenspaceMouseCoordinate))
+		{
+			return OwnedWindow;
+		}
+	}
+	return nullptr;
+}
+
 TSharedPtr<SWindow> FMenuStack::GetHostWindow() const
 {
 	return HostWindow;
