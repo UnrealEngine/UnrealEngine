@@ -447,7 +447,7 @@ namespace uba
 				ImportLibWriter writer;
 				if (!writer.Write(logger, libExports, libNameNarrow, exportsImpLibFile.c_str()))
 					return -1;
-				logger.Info(TC("Wrote import lib %s (%u exports)"), exportsImpLibFile.c_str(), (u32)libExports.size());
+				//logger.Info(TC("Wrote import lib %s (%u exports)"), exportsImpLibFile.c_str(), (u32)libExports.size());
 			}
 			#endif
 		}
