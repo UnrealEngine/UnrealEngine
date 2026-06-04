@@ -40,6 +40,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNaniteSelectionOutlineParameters, )
 
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, VisBuffer64)
 
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, SceneVisBuffer64)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FVisibleCluster>, SceneVisibleClustersSWHW)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, SceneDepthTexture)
+	SHADER_PARAMETER(FVector2f, SceneOutputToInputScale)
+	SHADER_PARAMETER(FVector2f, SceneOutputToInputBias)
+	SHADER_PARAMETER(FVector2f, SceneDepthOutputToInputScale)
+	SHADER_PARAMETER(FVector2f, SceneDepthOutputToInputBias)
+
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, MaterialHitProxyTable)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, EditorSelectedHitProxyIds)
 	SHADER_PARAMETER(uint32, NumEditorSelectedHitProxyIds)
@@ -75,6 +83,7 @@ class FEmitHitProxyIdPS : public FNaniteGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FEmitHitProxyIdPS, "/Engine/Private/Nanite/NaniteExportGBuffer.usf", "EmitHitProxyIdPS", SF_Pixel);
 
+// Selection-outline pass. ONLY_SELECTED restricts to selected instances.
 class FEmitEditorSelectionDepthPS : public FNaniteGlobalShader
 {
 public:
@@ -83,9 +92,8 @@ public:
 
 	using FParameters = FNaniteSelectionOutlineParameters;
 
-	class FEmitOverlayDim : SHADER_PERMUTATION_BOOL("EMIT_OVERLAY");
 	class FOnlySelectedDim : SHADER_PERMUTATION_BOOL("ONLY_SELECTED");
-	using FPermutationDomain = TShaderPermutationDomain<FEmitOverlayDim, FOnlySelectedDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FOnlySelectedDim>;
 	
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -94,8 +102,94 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FEmitEditorSelectionDepthPS, "/Engine/Private/Nanite/NaniteExportGBuffer.usf", "EmitEditorSelectionDepthPS", SF_Pixel);
 
+// Overlay-color pass
+class FEmitEditorOverlayColorPS : public FNaniteGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FEmitEditorOverlayColorPS);
+	SHADER_USE_PARAMETER_STRUCT(FEmitEditorOverlayColorPS, FNaniteGlobalShader);
+
+	using FParameters = FNaniteSelectionOutlineParameters;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FEmitEditorOverlayColorPS, "/Engine/Private/Nanite/NaniteExportGBuffer.usf", "EmitEditorOverlayColorPS", SF_Pixel);
+
+// Shader that seeds the editor depth buffer with Nanite scene depth.
+// This ensures non-Nanite editor selection draws are depth-tested against Nanite geometry.
+class FEmitEditorNaniteSceneDepthPS : public FNaniteGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FEmitEditorNaniteSceneDepthPS);
+	SHADER_USE_PARAMETER_STRUCT(FEmitEditorNaniteSceneDepthPS, FNaniteGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UlongType>, NaniteSceneVisBuffer)
+		SHADER_PARAMETER(FVector2f, NaniteSceneToOutputScale)
+		SHADER_PARAMETER(FVector2f, NaniteSceneToOutputBias)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FEmitEditorNaniteSceneDepthPS, "/Engine/Private/Nanite/NaniteExportGBuffer.usf", "EmitEditorNaniteSceneDepthPS", SF_Pixel);
+
+
 namespace Nanite
 {
+
+void EmitEditorNaniteSceneDepth(
+	FRDGBuilder& GraphBuilder,
+	FRDGTextureRef EditorDepthTarget,
+	FScene& Scene,
+	const FViewInfo& SceneView,
+	const FViewInfo& EditorView,
+	const FRasterResults& NaniteRasterResults
+)
+{
+#if WITH_EDITOR
+	if (!NaniteRasterResults.VisBuffer64)
+	{
+		return;
+	}
+
+	auto* PassParameters = GraphBuilder.AllocParameters<FEmitEditorNaniteSceneDepthPS::FParameters>();
+
+	PassParameters->NaniteSceneVisBuffer = NaniteRasterResults.VisBuffer64;
+
+	// Transform from editor output coordinates to scene VisBuffer coordinates
+	const FScreenTransform SceneTransform =
+		FScreenTransform::ChangeRectFromTo(EditorView.ViewRect, SceneView.ViewRect);
+	PassParameters->NaniteSceneToOutputScale = SceneTransform.Scale;
+	PassParameters->NaniteSceneToOutputBias  = SceneTransform.Bias;
+
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+		EditorDepthTarget,
+		ERenderTargetLoadAction::EClear,
+		ERenderTargetLoadAction::ENoAction,
+		FExclusiveDepthStencil::DepthWrite_StencilNop);
+
+	auto PixelShader = SceneView.ShaderMap->GetShader<FEmitEditorNaniteSceneDepthPS>();
+
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		SceneView.ShaderMap,
+		RDG_EVENT_NAME("EmitEditorNaniteSceneDepth"),
+		PixelShader,
+		PassParameters,
+		EditorView.ViewRect,
+		TStaticBlendState<CW_NONE>::GetRHI(),
+		TStaticRasterizerState<>::GetRHI(),
+		TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI()
+	);
+#endif
+}
 
 void DrawHitProxies(
 	FRDGBuilder& GraphBuilder,
@@ -270,7 +364,7 @@ static void GetEditorSelectionVisBuffer(
 static void AddEditorSelectionDepthPass(
 	FRDGBuilder& GraphBuilder,
 	FRDGTextureRef DepthTarget,
-	FRDGTextureRef OverlayTarget,
+	bool bSelectionOutline,
 	FScene& Scene,
 	const FViewInfo& SceneView,
 	const FViewInfo& EditorView,
@@ -278,7 +372,9 @@ static void AddEditorSelectionDepthPass(
 	const FRasterResults& NaniteRasterResults,
 	const FEditorSceneExtension::FInstanceDrawList& DrawList,
 	TArrayView<const uint32> HitProxyIds,
-	int32 StencilRefValue
+	int32 StencilRefValue,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect& SceneDepthViewRect
 )
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -304,17 +400,33 @@ static void AddEditorSelectionDepthPass(
 	PassParameters->ViewRect				= FInt32Vector4(EditorView.ViewRect.Min.X, EditorView.ViewRect.Min.Y, EditorView.ViewRect.Max.X, EditorView.ViewRect.Max.Y);
 	PassParameters->ClusterPageData			= Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
 	PassParameters->HierarchyBuffer			= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+	PassParameters->SceneVisBuffer64		= NaniteRasterResults.VisBuffer64;
+	PassParameters->SceneVisibleClustersSWHW= GraphBuilder.CreateSRV(NaniteRasterResults.VisibleClustersSWHW);
+	PassParameters->SceneDepthTexture		= SceneDepthTexture;
 	PassParameters->MaterialHitProxyTable	= GraphBuilder.CreateSRV(MaterialsExtension.CreateHitProxyIDBuffer(GraphBuilder));
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 		DepthTarget,
 		ERenderTargetLoadAction::ELoad,
 		ERenderTargetLoadAction::ELoad,
 		FExclusiveDepthStencil::DepthWrite_StencilWrite);
+
+	const FScreenTransform SceneOutputToInputTransform =
+		FScreenTransform::ChangeRectFromTo(EditorView.ViewRect, SceneView.ViewRect);
+	PassParameters->SceneOutputToInputScale = SceneOutputToInputTransform.Scale;
+	PassParameters->SceneOutputToInputBias = SceneOutputToInputTransform.Bias;
+
+	const FScreenTransform DepthOutputToInputTransform = FScreenTransform::ChangeRectFromTo(EditorView.ViewRect, SceneDepthViewRect);
+	PassParameters->SceneDepthOutputToInputScale = DepthOutputToInputTransform.Scale;
+	PassParameters->SceneDepthOutputToInputBias = DepthOutputToInputTransform.Bias;
 	
-	auto AddPass = [&GraphBuilder, &SceneView, &EditorView](FNaniteSelectionOutlineParameters* PassParameters, int32 StencilValue, bool bEmitOverlay = false, bool bOnlySelected = false)
+	auto AddPass = [&GraphBuilder, &SceneView, &EditorView](
+		FNaniteSelectionOutlineParameters* PassParameters,
+		int32 StencilValue,
+		bool bOnlySelected,
+		FRHIDepthStencilState* DepthStencilState,
+		FRHIBlendState* BlendState)
 	{
 		FEmitEditorSelectionDepthPS::FPermutationDomain PermutationVectorPS;
-		PermutationVectorPS.Set<FEmitEditorSelectionDepthPS::FEmitOverlayDim>(bEmitOverlay);
 		PermutationVectorPS.Set<FEmitEditorSelectionDepthPS::FOnlySelectedDim>(bOnlySelected);
 		
 		auto PixelShader = SceneView.ShaderMap->GetShader<FEmitEditorSelectionDepthPS>(PermutationVectorPS);
@@ -326,30 +438,101 @@ static void AddEditorSelectionDepthPass(
 			PixelShader,
 			PassParameters,
 			EditorView.ViewRect,
-			TStaticBlendState<>::GetRHI(),
+			BlendState,
 			TStaticRasterizerState<>::GetRHI(),
-			TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI(),
+			DepthStencilState,
 			StencilValue
 		);
 	};
 
-	if (OverlayTarget)
+	FRHIDepthStencilState* const OutlineDepthStencilState =
+		TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI();
+	FRHIDepthStencilState* const DefaultDepthStencilState =
+		TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace>::GetRHI();
+
+	FRHIBlendState* const OpaqueBlendState = TStaticBlendState<>::GetRHI();
+
+	if (bSelectionOutline)
 	{
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(OverlayTarget, ERenderTargetLoadAction::ELoad);
 		PassParameters->EditorSelectedHitProxyIds = GetEditorSelectedHitProxyIdsSRV(GraphBuilder, HitProxyIds);
 		PassParameters->NumEditorSelectedHitProxyIds = HitProxyIds.Num();
-		// Copy pass parameters to avoid running Nanite pipeline again
-		auto PassParameters2 = GraphBuilder.AllocParameters<FNaniteSelectionOutlineParameters>();
-		*PassParameters2 = *PassParameters;
-		const bool bEmitOverlay = true;
-		const bool bOnlySelected = true;
-		AddPass(PassParameters, EEditorSelectionStencilValues::NotSelected, bEmitOverlay);
-		AddPass(PassParameters2, StencilRefValue, bEmitOverlay, bOnlySelected);
+
+		// Two passes for correct inter-object borders: NotSelected for all outline prims, then the
+		// selection's stencil value for the selected subset.
+		auto* OutlineParams = GraphBuilder.AllocParameters<FNaniteSelectionOutlineParameters>();
+		*OutlineParams = *PassParameters;
+
+		auto* OutlineParamsSelected = GraphBuilder.AllocParameters<FNaniteSelectionOutlineParameters>();
+		*OutlineParamsSelected = *OutlineParams;
+
+		AddPass(OutlineParams, EEditorSelectionStencilValues::NotSelected, /*bOnlySelected*/ false, OutlineDepthStencilState, OpaqueBlendState);
+		AddPass(OutlineParamsSelected, StencilRefValue, /*bOnlySelected*/ true, OutlineDepthStencilState, OpaqueBlendState);
 	}
 	else
 	{
-		AddPass(PassParameters, StencilRefValue);
+		AddPass(PassParameters, StencilRefValue, /*bOnlySelected*/ false, DefaultDepthStencilState, OpaqueBlendState);
 	}
+}
+
+// Renders editor overlay color for Nanite primitives that have an overlay color.
+static void AddEditorOverlayColorPass(
+	FRDGBuilder& GraphBuilder,
+	FRDGTextureRef OverlayTarget,
+	FScene& Scene,
+	const FViewInfo& SceneView,
+	const FViewInfo& EditorView,
+	FSceneUniformBuffer& SceneUniformBuffer,
+	const FRasterResults& NaniteRasterResults,
+	const FEditorSceneExtension::FInstanceDrawList& OverlayDrawList,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect& SceneDepthViewRect
+)
+{
+	LLM_SCOPE_BYTAG(Nanite);
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteEditor, "NaniteEditorOverlay");
+
+	auto& MaterialsExtension = Scene.GetExtension<Nanite::FMaterialsSceneExtension>();
+	auto PassParameters = GraphBuilder.AllocParameters<FNaniteSelectionOutlineParameters>();
+
+	GetEditorSelectionVisBuffer(
+		GraphBuilder, Scene, SceneView, EditorView, SceneUniformBuffer, NaniteRasterResults, OverlayDrawList, *PassParameters);
+
+	PassParameters->View					= EditorView.ViewUniformBuffer;
+	PassParameters->Scene					= SceneView.GetSceneUniforms().GetBuffer(GraphBuilder);
+	PassParameters->MaxVisibleClusters		= Nanite::FGlobalResources::GetMaxVisibleClusters();
+	PassParameters->PageConstants			= NaniteRasterResults.PageConstants;
+	PassParameters->ViewRect				= FInt32Vector4(EditorView.ViewRect.Min.X, EditorView.ViewRect.Min.Y, EditorView.ViewRect.Max.X, EditorView.ViewRect.Max.Y);
+	PassParameters->ClusterPageData			= Nanite::GStreamingManager.GetClusterPageDataSRV(GraphBuilder);
+	PassParameters->HierarchyBuffer			= Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+	PassParameters->SceneVisBuffer64		= NaniteRasterResults.VisBuffer64;
+	PassParameters->SceneVisibleClustersSWHW= GraphBuilder.CreateSRV(NaniteRasterResults.VisibleClustersSWHW);
+	PassParameters->SceneDepthTexture		= SceneDepthTexture;
+	PassParameters->MaterialHitProxyTable	= GraphBuilder.CreateSRV(MaterialsExtension.CreateHitProxyIDBuffer(GraphBuilder));
+
+	const FScreenTransform SceneOutputToInputTransform =
+		FScreenTransform::ChangeRectFromTo(EditorView.ViewRect, SceneView.ViewRect);
+	PassParameters->SceneOutputToInputScale = SceneOutputToInputTransform.Scale;
+	PassParameters->SceneOutputToInputBias = SceneOutputToInputTransform.Bias;
+
+	const FScreenTransform DepthOutputToInputTransform = FScreenTransform::ChangeRectFromTo(EditorView.ViewRect, SceneDepthViewRect);
+	PassParameters->SceneDepthOutputToInputScale = DepthOutputToInputTransform.Scale;
+	PassParameters->SceneDepthOutputToInputBias = DepthOutputToInputTransform.Bias;
+
+	// Color target only, no depth/stencil.
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(OverlayTarget, ERenderTargetLoadAction::ELoad);
+
+	auto PixelShader = SceneView.ShaderMap->GetShader<FEmitEditorOverlayColorPS>();
+
+	FPixelShaderUtils::AddFullscreenPass(
+		GraphBuilder,
+		SceneView.ShaderMap,
+		RDG_EVENT_NAME("EditorOverlayColor"),
+		PixelShader,
+		PassParameters,
+		EditorView.ViewRect,
+		TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha>::GetRHI(),
+		TStaticRasterizerState<>::GetRHI(),
+		TStaticDepthStencilState<false, CF_Always>::GetRHI());
 }
 
 void DrawEditorSelection(
@@ -360,7 +543,9 @@ void DrawEditorSelection(
 	const FViewInfo& SceneView,
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
-	const FRasterResults* NaniteRasterResults
+	const FRasterResults* NaniteRasterResults,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect SceneDepthViewRect
 )
 {
 	if (NaniteRasterResults == nullptr)
@@ -391,7 +576,7 @@ void DrawEditorSelection(
 			AddEditorSelectionDepthPass(
 				GraphBuilder,
 				DepthTarget,
-				OverlayTarget,
+				/*bSelectionOutline*/ true,
 				Scene,
 				SceneView,
 				EditorView,
@@ -399,9 +584,28 @@ void DrawEditorSelection(
 				*NaniteRasterResults,
 				SelectionGroup.DrawList,
 				SelectionGroup.HitProxyIds,
-				StencilValue
+				StencilValue,
+				SceneDepthTexture,
+				SceneDepthViewRect
 			);
 		}
+	}
+
+	// Overlay color pass
+	const FEditorSceneExtension::FInstanceDrawList& OverlayDrawList = EditorExtension->GetOverlayDrawList();
+	if (OverlayTarget && !OverlayDrawList.IsEmpty())
+	{
+		AddEditorOverlayColorPass(
+			GraphBuilder,
+			OverlayTarget,
+			Scene,
+			SceneView,
+			EditorView,
+			SceneUniformBuffer,
+			*NaniteRasterResults,
+			OverlayDrawList,
+			SceneDepthTexture,
+			SceneDepthViewRect);
 	}
 }
 
@@ -412,7 +616,9 @@ void DrawEditorVisualizeLevelInstance(
 	const FViewInfo& SceneView,
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
-	const FRasterResults* NaniteRasterResults
+	const FRasterResults* NaniteRasterResults,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect SceneDepthViewRect
 )
 {
 	if (NaniteRasterResults == nullptr)
@@ -436,7 +642,7 @@ void DrawEditorVisualizeLevelInstance(
 	AddEditorSelectionDepthPass(
 		GraphBuilder,
 		DepthTarget,
-		nullptr,
+		/*bSelectionOutline*/ false,
 		Scene,
 		SceneView,
 		EditorView,
@@ -444,7 +650,9 @@ void DrawEditorVisualizeLevelInstance(
 		*NaniteRasterResults,
 		DrawList,
 		TConstArrayView<uint32>(),
-		EEditorSelectionStencilValues::VisualizeLevelInstances
+		EEditorSelectionStencilValues::VisualizeLevelInstances,
+		SceneDepthTexture,
+		SceneDepthViewRect
 	);
 }
 
@@ -477,6 +685,12 @@ const FEditorSceneExtension::FInstanceDrawList& FEditorSceneExtension::GetVisual
 	return VisualizeLevelInstancesDrawList;
 }
 
+const FEditorSceneExtension::FInstanceDrawList& FEditorSceneExtension::GetOverlayDrawList() const
+{
+	SyncOnDrawLists();
+	return OverlayDrawList;
+}
+
 void FEditorSceneExtension::SyncOnDrawLists() const
 {
 	TaskHandles[BuildDrawListsTask].Wait();
@@ -502,6 +716,7 @@ namespace EditorSceneExtensionImpl
 	struct FBuildContext
 	{
 		FEditorSceneExtension::FInstanceDrawList VisualizeLevelInstancesDrawList;
+		FEditorSceneExtension::FInstanceDrawList OverlayDrawList;
 		FEditorSceneExtension::FSelectionGroup   SelectionGroups[NumSelectionGroups];
 	};
 
@@ -518,9 +733,11 @@ namespace EditorSceneExtensionImpl
 		const bool bIsSelected = NaniteProxy->IsSelected();
 		const bool bWantsEditorEffects = NaniteProxy->WantsEditorEffects();
 		const bool bEditingLevelInstanceChild = NaniteProxy->IsEditingLevelInstanceChild();
+		const bool bHasOverlay = NaniteProxy->GetOverlayColor().A != 0;
+		const bool bWantsOutline = bIsSelected || (bWantsEditorEffects && !bHasOverlay);
 
 		// Early out for proxies that don't contribute to any editor draw list.		
-		if (!bIsSelected && !bWantsEditorEffects && !bEditingLevelInstanceChild)
+		if (!bWantsOutline && !bHasOverlay && !bEditingLevelInstanceChild)
 		{
 			return;
 		}
@@ -528,8 +745,19 @@ namespace EditorSceneExtensionImpl
 		const int32 MaxInstances = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
 		const int32 InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
 
+		// Overlay color 
+		if (bHasOverlay)
+		{
+			FEditorSceneExtension::FInstanceDrawList& OverlayList = Context.OverlayDrawList;
+			OverlayList.Reserve(OverlayList.Num() + MaxInstances);
+			for (int32 Idx = 0; Idx < MaxInstances; ++Idx)
+			{
+				OverlayList.Add(Nanite::FInstanceDraw{ uint32(InstanceSceneDataOffset + Idx), 0u });
+			}
+		}
+
 		// Selection outline.
-		if (bIsSelected || bWantsEditorEffects)
+		if (bWantsOutline)
 		{
 			const bool bParentOnlySelected = bIsSelected
 				&& bHasSelectedComponents
@@ -656,6 +884,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 
 			// Reset the draw lists and hit proxy ids, we'll fill them from merged contexts below.
 			SceneData->VisualizeLevelInstancesDrawList.Reset();
+			SceneData->OverlayDrawList.Reset();
 			for (uint32 Index = 0; Index < uint32(ESelectionGroup::Num); ++Index)
 			{
 				SceneData->SelectionGroups[Index].DrawList.Reset();
@@ -704,9 +933,11 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 			int32 TotalSelectionDraws[NumSelectionGroups] = {};
 			int32 TotalHitProxyIds[NumSelectionGroups] = {};
 			int32 TotalVisualizeLevelInstanceDraws = 0;
+			int32 TotalOverlayDraws = 0;
 			for (const FBuildContext& Context : Contexts)
 			{
 				TotalVisualizeLevelInstanceDraws += Context.VisualizeLevelInstancesDrawList.Num();
+				TotalOverlayDraws += Context.OverlayDrawList.Num();
 				for (uint32 Index = 0; Index < NumSelectionGroups; ++Index)
 				{
 					TotalSelectionDraws[Index] += Context.SelectionGroups[Index].DrawList.Num();
@@ -714,6 +945,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 				}
 			}
 			SceneData->VisualizeLevelInstancesDrawList.Reserve(TotalVisualizeLevelInstanceDraws);
+			SceneData->OverlayDrawList.Reserve(TotalOverlayDraws);
 			for (uint32 Index = 0; Index < NumSelectionGroups; ++Index)
 			{
 				SceneData->SelectionGroups[Index].DrawList.Reserve(TotalSelectionDraws[Index]);
@@ -722,6 +954,7 @@ void FEditorSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder,
 			for (FBuildContext& Context : Contexts)
 			{
 				SceneData->VisualizeLevelInstancesDrawList.Append(MoveTemp(Context.VisualizeLevelInstancesDrawList));
+				SceneData->OverlayDrawList.Append(MoveTemp(Context.OverlayDrawList));
 				for (uint32 Index = 0; Index < NumSelectionGroups; ++Index)
 				{
 					SceneData->SelectionGroups[Index].DrawList.Append(MoveTemp(Context.SelectionGroups[Index].DrawList));

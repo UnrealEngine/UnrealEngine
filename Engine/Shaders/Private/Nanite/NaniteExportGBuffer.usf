@@ -307,21 +307,44 @@ void EmitHitProxyIdPS(
 #endif // USE_EDITOR_SHADERS
 }
 
+// Writes Nanite scene depth into the editor depth buffer so that subsequent
+// non-Nanite editor selection draws are properly depth-tested against Nanite geometry.
+Texture2D<UlongType> NaniteSceneVisBuffer;
+float2 NaniteSceneToOutputScale;
+float2 NaniteSceneToOutputBias;
+
+void EmitEditorNaniteSceneDepthPS(
+	float4 SvPosition : SV_Position,
+	out float OutDepth : SV_Depth
+)
+{
+	uint2 ScenePixelPos = (uint2)(SvPosition.xy * NaniteSceneToOutputScale + NaniteSceneToOutputBias);
+
+	UlongType VisPixel = NaniteSceneVisBuffer.Load(int3(ScenePixelPos, 0));
+
+	uint DepthInt = 0;
+	uint VisibleClusterIndex = 0;
+	uint TriIndex = 0;
+	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
+
+	if (VisibleClusterIndex == 0xFFFFFFFF)
+	{
+		discard;
+	}
+
+	OutDepth = asfloat(DepthInt);
+}
+
 float2 OutputToInputScale;
 float2 OutputToInputBias;
 
-// This shader is used to output depth (and stencil) for both editor selection outlines and visualize level instances.
-// Additionally, it is used to output editor overlay colors.
+// This shader is used to output depth for both editor selection outlines and visualize level instances.
+// ONLY_SELECTED restricts output to selected instances.
 void EmitEditorSelectionDepthPS(
-	float4 SvPosition  : SV_Position
-#if EMIT_OVERLAY
-	, out float4 OutOverlay : SV_Target0
-#endif
-	, out float OutDepth : SV_Depth
-)
+	float4 SvPosition : SV_Position,
+	out float OutDepth : SV_Depth)
 {
 	uint DepthInt = 0;
-	float4 OverlayColor = 0;
 	bool bValidExport = false;
 
 #if USE_EDITOR_SHADERS
@@ -334,30 +357,139 @@ void EmitEditorSelectionDepthPS(
 
 	bValidExport = IsPixelInRect(PixelPos, ViewRect) && VisibleClusterIndex != 0xFFFFFFFF;
 
+#if ONLY_SELECTED
 	if (bValidExport)
 	{
 		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
 		const FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
-#if ONLY_SELECTED
-		const bool bIsSelected = IsInstanceSelected(InstanceData, VisibleCluster, TriIndex);
-		if (!bIsSelected)
+		if (!IsInstanceSelected(InstanceData, VisibleCluster, TriIndex))
 		{
 			discard;
 		}
-#endif // ONLY_SELECTED
-#if EMIT_OVERLAY
-		OverlayColor = LoadNaniteMaterialOverlayColor(InstanceData.PrimitiveId);
-#endif // EMIT_OVERLAY
 	}
-	
+#endif // ONLY_SELECTED
 #endif // USE_EDITOR_SHADERS
 
-#if EMIT_OVERLAY
-	OutOverlay = OverlayColor;
-#endif
 	OutDepth = asfloat(DepthInt);
 	if (!bValidExport)
 	{
 		discard;
 	}
+}
+
+// Scene Nanite VisBuffer + transforms, used by EmitEditorOverlayColorPS to occlude overlay color
+// against the real scene (PrimitiveId match + scene depth). Unused by EmitEditorSelectionDepthPS.
+Texture2D<UlongType> SceneVisBuffer64;
+ByteAddressBuffer SceneVisibleClustersSWHW;
+float2 SceneOutputToInputScale;
+float2 SceneOutputToInputBias;
+float2 SceneDepthOutputToInputScale;
+float2 SceneDepthOutputToInputBias;
+
+// Overlay-color pass. Writes editor overlay color only (no depth/stencil). Per-pixel occlusion is
+// resolved against the scene Nanite VisBuffer (PrimitiveId match) + scene depth
+void EmitEditorOverlayColorPS(
+	float4 SvPosition : SV_Position,
+	out float4 OutOverlay : SV_Target0)
+{
+	float4 OverlayColor = 0;
+	bool bValidExport = false;
+	bool bOccluded = false;
+
+#if USE_EDITOR_SHADERS
+	uint2 PixelPos = (uint2)(SvPosition.xy * OutputToInputScale + OutputToInputBias);
+	UlongType VisPixel = VisBuffer64[PixelPos];
+
+	uint DepthInt = 0;
+	uint VisibleClusterIndex = 0;
+	uint TriIndex = 0;
+	UnpackVisPixel(VisPixel, DepthInt, VisibleClusterIndex, TriIndex);
+
+	bValidExport = IsPixelInRect(PixelPos, ViewRect) && VisibleClusterIndex != 0xFFFFFFFF;
+
+	if (bValidExport)
+	{
+		FVisibleCluster VisibleCluster = GetVisibleCluster(VisibleClusterIndex);
+		const FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(VisibleCluster);
+
+		uint2 ScenePixelPos = (uint2)(SvPosition.xy * SceneOutputToInputScale + SceneOutputToInputBias);
+		int2 DepthPixelPos = (int2)(SvPosition.xy * SceneDepthOutputToInputScale + SceneDepthOutputToInputBias);
+		uint EditorPrimitiveId = InstanceData.PrimitiveId;
+
+		bool bEditorPrimitiveVisible = false;
+		bool bEditorPrimitiveVisibleForOverlay = false;
+
+		UNROLL
+		for (int dy = -1; dy <= 1; ++dy)
+		{
+			UNROLL
+			for (int dx = -1; dx <= 1; ++dx)
+			{
+				UlongType SampleSceneVisPixel = SceneVisBuffer64.Load(int3(ScenePixelPos + int2(dx, dy), 0));
+				uint SampleSceneDepthInt = 0;
+				uint SampleSceneVisibleClusterIndex = 0;
+				uint SampleSceneTriIndex = 0;
+				UnpackVisPixel(SampleSceneVisPixel, SampleSceneDepthInt, SampleSceneVisibleClusterIndex, SampleSceneTriIndex);
+
+				if (SampleSceneVisibleClusterIndex != 0xFFFFFFFF)
+				{
+					FVisibleCluster SampleCluster = GetVisibleCluster(SceneVisibleClustersSWHW, SampleSceneVisibleClusterIndex);
+					const FInstanceSceneData SampleInstance = GetInstanceSceneDataUnchecked(SampleCluster);
+
+					if (SampleInstance.PrimitiveId == EditorPrimitiveId)
+					{
+						float SampleSceneDepth = SceneDepthTexture.Load(int3(DepthPixelPos, 0)).r;
+						float SampleNaniteDepth = asfloat(SampleSceneDepthInt);
+
+						// In reversed-Z: scene closer = higher value, positive diff = non-Nanite occluder.
+						// Tolerance filters out sub-pixel precision noise from same-primitive depth mismatch.
+						float DepthDiff = SampleSceneDepth - SampleNaniteDepth;
+						const float DepthTolerance = 0.0001f;
+						bool bIsNaniteSampleVisible = DepthDiff <= DepthTolerance;
+
+						bEditorPrimitiveVisible = true;
+						bEditorPrimitiveVisibleForOverlay = bEditorPrimitiveVisibleForOverlay || bIsNaniteSampleVisible;
+					}
+				}
+			}
+		}
+
+		if (bEditorPrimitiveVisible)
+		{
+			if (!bEditorPrimitiveVisibleForOverlay)
+			{
+				// Nanite is behind non-Nanite geometry: discard so the non-Nanite overlay color is preserved.
+				discard;
+			}
+			OverlayColor = LoadNaniteMaterialOverlayColor(EditorPrimitiveId);
+		}
+		else
+		{
+			// Scene shows no matching Nanite here (e.g. occluded by non-Nanite): compare depths.
+			float SceneDepth = SceneDepthTexture.Load(int3(DepthPixelPos, 0)).r;
+			float EditorDepth = asfloat(DepthInt);
+
+			if (SceneDepth > EditorDepth)
+			{
+				// Non-Nanite closer -> overlay occluded.
+				bOccluded = true;
+			}
+			else
+			{
+				OverlayColor = LoadNaniteMaterialOverlayColor(EditorPrimitiveId);
+			}
+		}
+	}
+#endif // USE_EDITOR_SHADERS
+
+	if (!bValidExport)
+	{
+		discard;
+	}
+	if (bOccluded)
+	{
+		discard;
+	}
+
+	OutOverlay = OverlayColor;
 }

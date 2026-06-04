@@ -145,7 +145,7 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 
 		if (bNaniteEnabled)
 		{
-			Nanite::DrawEditorVisualizeLevelInstance(GraphBuilder, DepthStencilTexture, *Scene, View, *EditorView, SceneUniformBuffer, NaniteRasterResults);
+			Nanite::DrawEditorVisualizeLevelInstance(GraphBuilder, DepthStencilTexture, *Scene, View, *EditorView, SceneUniformBuffer, NaniteRasterResults, Inputs.SceneDepth.Texture, Inputs.SceneDepth.ViewRect);
 		}
 	}
 

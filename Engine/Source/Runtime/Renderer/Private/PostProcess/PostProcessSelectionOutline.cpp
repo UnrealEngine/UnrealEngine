@@ -122,6 +122,33 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FSelectionOutlinePS, "/Engine/Private/PostProcessSelectionOutline.usf", "MainPS", SF_Pixel);
+
+// Erases the (non-Nanite) editor overlay color where the overlaid editor primitive is occluded by
+// Nanite scene geometry.
+class FSelectionOverlayOcclusionPS : public FCompositePrimitiveShaderBase
+{
+public:
+	DECLARE_GLOBAL_SHADER(FSelectionOverlayOcclusionPS);
+	SHADER_USE_PARAMETER_STRUCT(FSelectionOverlayOcclusionPS, FCompositePrimitiveShaderBase);
+	using FPermutationDomain = FCompositePrimitiveShaderBase::FPermutationDomain;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EditorPrimitivesDepth)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, OverlayOcclusionNaniteDepth)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+		return FCompositePrimitiveShaderBase::ShouldCompilePermutation(PermutationVector, Parameters.Platform);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FSelectionOverlayOcclusionPS, "/Engine/Private/PostProcessSelectionOutline.usf", "OverlayOcclusionPS", SF_Pixel);
 } //! namespace
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSelectionOutlinePassParameters, )
@@ -155,6 +182,16 @@ FScreenPassTexture AddSelectionOutlinePass(
 	// Patch uniform buffers with updated state for rendering the outline mesh draw commands.
 	const bool bIsInstancedStereoView = View.bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyePass(View.StereoPass);
 	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, bIsInstancedStereoView ? View.ViewRect : Inputs.SceneColor.ViewRect, NumSamples);
+	
+	// Temporally upscale scene depth to stabilize edges under TSR jitter.
+	FScreenPassTexture StableSceneDepth = Inputs.SceneDepth;
+	FVector2f SceneDepthJitter = FVector2f(View.TemporalJitterPixels);
+	if (IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
+	{
+		TemporalUpscaleDepthPass(GraphBuilder, *EditorView, Inputs.SceneColor,
+			StableSceneDepth, SceneDepthJitter);
+	}
+	
 	FRDGTextureMSAA OverlayColorTexture;
 
 	// Generate custom depth / stencil for outline shapes.
@@ -199,14 +236,60 @@ FScreenPassTexture AddSelectionOutlinePass(
 				DepthStencilTexture = GraphBuilder.CreateTexture(DepthStencilDesc, TEXT("Editor.SelectionOutline"));
 			}
 
+			// Separate depth buffer holding Nanite scene depth, used ONLY to occlude the non-Nanite overlay color below.
+			FRDGTextureRef OverlayOcclusionNaniteDepth = nullptr;
+			if (bNaniteEnabled)
 			{
-				auto* PassParameters = GraphBuilder.AllocParameters<FSelectionOutlinePassParameters>();
+				FRDGTextureDesc OcclusionDepthDesc = Inputs.SceneColor.Texture->Desc;
+				OcclusionDepthDesc.Reset();
+				OcclusionDepthDesc.Format = PF_DepthStencil;
+				OcclusionDepthDesc.ClearValue = FClearValueBinding(0.f, 0);
+				OcclusionDepthDesc.Flags = TexCreate_DepthStencilTargetable | TexCreate_ShaderResource;
+				OcclusionDepthDesc.NumSamples = 1;
+				OcclusionDepthDesc.Extent = DepthStencilViewport.Extent;
+				OcclusionDepthDesc.AliasableFormats.Add(PF_X24_G8);
+				OverlayOcclusionNaniteDepth = GraphBuilder.CreateTexture(OcclusionDepthDesc, TEXT("Editor.OverlayOcclusionNaniteDepth"));
+			}
 
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(OverlayColorTexture.Target, OverlayColorTexture.Resolve, ERenderTargetLoadAction::EClear);
-				PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+			// Clear editor depth + overlay color
+			{
+				auto* ClearParameters = GraphBuilder.AllocParameters<FSelectionOutlinePassParameters>();
+
+				ClearParameters->RenderTargets[0] = FRenderTargetBinding(OverlayColorTexture.Target, OverlayColorTexture.Resolve, ERenderTargetLoadAction::EClear);
+				ClearParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 					DepthStencilTexture,
 					ERenderTargetLoadAction::EClear,
 					ERenderTargetLoadAction::EClear,
+					FExclusiveDepthStencil::DepthWrite_StencilWrite);
+
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("EditorSelectionClear"),
+					ClearParameters,
+					ERDGPassFlags::Raster,
+					[](FRDGAsyncTask, FRHICommandList&) { /* clear only */ });
+			}
+
+			// Seed Nanite scene depth into a separate occlusion buffer 
+			if (bNaniteEnabled)
+			{
+				Nanite::EmitEditorNaniteSceneDepth(
+					GraphBuilder,
+					OverlayOcclusionNaniteDepth,
+					*Scene,
+					View,
+					*EditorView,
+					*NaniteRasterResults);
+			}
+
+			// Draw non-Nanite editor selection.
+			{
+				auto* PassParameters = GraphBuilder.AllocParameters<FSelectionOutlinePassParameters>();
+
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(OverlayColorTexture.Target, OverlayColorTexture.Resolve, ERenderTargetLoadAction::ELoad);
+				PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
+					DepthStencilTexture,
+					ERenderTargetLoadAction::ELoad,
+					ERenderTargetLoadAction::ELoad,
 					FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
 				const float ViewportScale = (float)Inputs.SceneColor.ViewRect.Width() / (float)View.ViewRect.Width(); // Outline selection can be before or after the primary upscale
@@ -221,7 +304,6 @@ FScreenPassTexture AddSelectionOutlinePass(
 					Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 				}
 
-				// Pass always added due to Clear load action.
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("EditorSelectionDepth"),
 					PassParameters,
@@ -244,6 +326,27 @@ FScreenPassTexture AddSelectionOutlinePass(
 					}
 				});
 			}
+
+			// Occlude the non-Nanite editor overlay color against Nanite scene geometry
+			if (bNaniteEnabled && OverlayOcclusionNaniteDepth)
+			{
+				FSelectionOverlayOcclusionPS::FParameters* OcclusionParameters = GraphBuilder.AllocParameters<FSelectionOverlayOcclusionPS::FParameters>();
+				OcclusionParameters->RenderTargets[0] = FRenderTargetBinding(OverlayColorTexture.Target, OverlayColorTexture.Resolve, ERenderTargetLoadAction::ELoad);
+				OcclusionParameters->EditorPrimitivesDepth = DepthStencilTexture;
+				OcclusionParameters->OverlayOcclusionNaniteDepth = OverlayOcclusionNaniteDepth;
+
+				FSelectionOverlayOcclusionPS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FSelectionOverlayOcclusionPS::FSampleCountDimension>(NumSamples);
+				TShaderMapRef<FSelectionOverlayOcclusionPS> PixelShader(View.ShaderMap, PermutationVector);
+
+				FPixelShaderUtils::AddFullscreenPass(
+					GraphBuilder,
+					View.ShaderMap,
+					RDG_EVENT_NAME("EditorOverlayOcclusion"),
+					PixelShader,
+					OcclusionParameters,
+					DepthStencilViewport.Rect);
+			}
 		}
 
 		// If the depth stencil is double-wide, retarget the view rect to the appropriate side for remaining steps.
@@ -257,7 +360,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 		if (bNaniteEnabled)
 		{
 			// Update editor view to true target view rect
-			Nanite::DrawEditorSelection(GraphBuilder, DepthStencilTexture, OverlayColorTexture.Target, *Scene, View, *EditorView, SceneUniformBuffer, NaniteRasterResults);
+			Nanite::DrawEditorSelection(GraphBuilder, DepthStencilTexture, OverlayColorTexture.Target, *Scene, View, *EditorView, SceneUniformBuffer, NaniteRasterResults, StableSceneDepth.Texture, StableSceneDepth.ViewRect);
 		}
 
 		// Render HairStrands outlines
@@ -335,7 +438,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->Color = GetScreenPassTextureViewportParameters(ColorViewport);
-		PassParameters->Depth = GetScreenPassTextureViewportParameters(DepthViewport);
+		PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(StableSceneDepth));
 
 		PassParameters->UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 		PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -347,7 +450,7 @@ FScreenPassTexture AddSelectionOutlinePass(
 		PassParameters->ColorTexture = Inputs.SceneColor.Texture;
 		PassParameters->ColorSampler = PointClampSampler;
 
-		PassParameters->DepthTexture = Inputs.SceneDepth.Texture;
+		PassParameters->DepthTexture = StableSceneDepth.Texture;
 		PassParameters->DepthSampler = PointClampSampler;
 
 		PassParameters->EditorPrimitivesDepth = DepthStencilTexture;

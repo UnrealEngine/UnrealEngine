@@ -269,7 +269,23 @@ void MainPS(
 	FPixelInfo CenterPixelInfo = GetPixelInfo(ColorPixelPos, 0, SecondaryViewportOffset, 0, DeviceZPlane, DeviceZMinMax);
 
 	float4 OverlayColor = Texture2DSample(OverlayLookupTexture, OverlayLookupSampler, DistortedColorUV);
-	OutColor = Texture2DSample(ColorTexture, ColorSampler, DistortedColorUV); 
+	OutColor = Texture2DSample(ColorTexture, ColorSampler, DistortedColorUV);
+
+	// Dilate overlay color to mitigate TSR artefacts
+	if (OverlayColor.a == 0)
+	{
+		// No overlay at center: check the 4 immediate neighbors
+		float4 N0 = OverlayLookupTexture.Load(int3(ColorPixelPos + int2( 1,  0), 0));
+		float4 N1 = OverlayLookupTexture.Load(int3(ColorPixelPos + int2(-1,  0), 0));
+		float4 N2 = OverlayLookupTexture.Load(int3(ColorPixelPos + int2( 0,  1), 0));
+		float4 N3 = OverlayLookupTexture.Load(int3(ColorPixelPos + int2( 0, -1), 0));
+		
+		// Pick the first non-transparent neighbor
+		if      (N0.a > 0) OverlayColor = N0;
+		else if (N1.a > 0) OverlayColor = N1;
+		else if (N2.a > 0) OverlayColor = N2;
+		else if (N3.a > 0) OverlayColor = N3;
+	}
 	
 	float4 SelectionEffect = 0;
 	const int ScoutSum = dot(saturate(StencilScout), 1);
@@ -313,10 +329,8 @@ void MainPS(
 #else
 		OutColor.rgb = sRGBToLinear(OutColor.rgb);
 #endif
-		const uint2 uHalfResPixelPos = uint2(ColorPixelPos)>>1;
-		float PatternMask = ((uHalfResPixelPos.x + uHalfResPixelPos.y) % 2) * 0.6f;
-		float VisibleMask = lerp(PatternMask, 1.0f, CenterPixelInfo.fVisible);
-		OutColor.rgb = lerp(OutColor.rgb, OverlayColor.rgb, OverlayColor.a * VisibleMask);
+		
+		OutColor.rgb = lerp(OutColor.rgb, OverlayColor.rgb, OverlayColor.a);
 		OutColor.rgb = lerp(OutColor.rgb, SelectionEffect.rgb, SelectionEffect.a);
 
 #if SELECTION_OUTLINE_HDR
@@ -334,4 +348,39 @@ void MainPS(
 		OutColor.rgb = LinearToSrgbBranchless(OutColor.rgb);
 #endif
 	}
+}
+
+
+// Overlay-color occlusion (non-Nanite).
+// Erases the editor overlay color at pixels where the overlaid editor primitive is occluded by
+// Nanite scene geometry.
+Texture2D<float> OverlayOcclusionNaniteDepth;
+
+void OverlayOcclusionPS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	int2 PixelPos = int2(SvPosition.xy);
+
+#if MSAA_SAMPLE_COUNT > 1
+	float EditorDeviceZ = EditorPrimitivesDepth.Load(PixelPos, 0).r;
+#else
+	float EditorDeviceZ = EditorPrimitivesDepth.Load(int3(PixelPos, 0)).r;
+#endif
+
+	float NaniteDeviceZ = OverlayOcclusionNaniteDepth.Load(int3(PixelPos, 0)).r;
+
+	// EditorDeviceZ == 0 means no editor primitive at this pixel (cleared far plane).
+	// The overlay primitive is occluded when Nanite scene geometry is strictly nearer than it.
+	const float Bias = 1e-6;
+	bool bOccluded = (EditorDeviceZ > 0.0f) && (NaniteDeviceZ > EditorDeviceZ + Bias);
+
+	if (!bOccluded)
+	{
+		// Keep whatever overlay color is already there.
+		discard;
+	}
+
+	// Erase the overlay color where occluded (alpha 0 -> compositing shows no overlay here).
+	OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
 }

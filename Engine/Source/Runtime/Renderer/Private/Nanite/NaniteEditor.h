@@ -35,7 +35,9 @@ void DrawEditorSelection(
 	const FViewInfo& SceneView,
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
-	const FRasterResults* NaniteRasterResults
+	const FRasterResults* NaniteRasterResults,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect SceneDepthViewRect
 );
 
 void DrawEditorVisualizeLevelInstance(
@@ -45,7 +47,18 @@ void DrawEditorVisualizeLevelInstance(
 	const FViewInfo& SceneView,
 	const FViewInfo& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
-	const FRasterResults* NaniteRasterResults
+	const FRasterResults* NaniteRasterResults,
+	FRDGTextureRef SceneDepthTexture,
+	const FIntRect SceneDepthViewRect
+);
+
+void EmitEditorNaniteSceneDepth(
+	FRDGBuilder& GraphBuilder,
+	FRDGTextureRef EditorDepthTarget,
+	FScene& Scene,
+	const FViewInfo& SceneView,
+	const FViewInfo& EditorView,
+	const FRasterResults& NaniteRasterResults
 );
 
 /** Scene extension holding the Nanite editor draw lists for selection outline and level-instance visualization. */
@@ -102,6 +115,9 @@ public:
 	/** Returns the draw list used for the "visualize level instance" overlay. Syncs on the build task first. */
 	const FInstanceDrawList& GetVisualizeLevelInstancesDrawList() const;
 
+	/** Returns the draw list used to render overlay color in an independent pass */
+	const FInstanceDrawList& GetOverlayDrawList() const;
+
 	/** Syncs on the build task; call before reading any data directly. */
 	void SyncOnDrawLists() const;
 
@@ -115,6 +131,7 @@ private:
 
 	TSet<FPersistentPrimitiveIndex> RelevantPrimitives;
 	FInstanceDrawList VisualizeLevelInstancesDrawList;
+	FInstanceDrawList OverlayDrawList;
 	FSelectionGroup   SelectionGroups[uint32(ESelectionGroup::Num)];
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	bool bEnabled = false;
