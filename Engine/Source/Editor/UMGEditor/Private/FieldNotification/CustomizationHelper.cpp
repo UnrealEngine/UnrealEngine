@@ -11,6 +11,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Components/Widget.h"
 #include "WidgetBlueprint.h"
 
 
@@ -20,6 +21,8 @@ namespace UE::FieldNotification
 {
 
 const FName FCustomizationHelper::MetaData_FieldNotify = "FieldNotify";
+const FName FCustomizationHelper::MetaData_BindWidget = "BindWidget";
+const FName FCustomizationHelper::MetaData_BindWidgetOptional = "BindWidgetOptional";
 
 
 
@@ -39,7 +42,7 @@ void FCustomizationHelper::CustomizeVariableDetails(IDetailLayoutBuilder& Detail
 			{
 				PropertiesBeingCustomized.Emplace(PropertyBeingCustomized);
 
-				const FText ToolTip = LOCTEXT("FieldNotifyToolTip", "Generate a field entry for the Field Notification system.");
+				const FText FieldNotifyToolTip = LOCTEXT("FieldNotifyToolTip", "Generate a field entry for the Field Notification system.");
 				DetailLayout.EditCategory("Variable")
 					.AddCustomRow(LOCTEXT("FieldNotify", "Field Notify"))
 					.NameContent()
@@ -47,15 +50,54 @@ void FCustomizationHelper::CustomizeVariableDetails(IDetailLayoutBuilder& Detail
 						SNew(STextBlock)
 						.Font(DetailLayout.GetDetailFont())
 						.Text(LOCTEXT("FieldNotify", "Field Notify"))
-						.ToolTipText(ToolTip)
+						.ToolTipText(FieldNotifyToolTip)
 					]
 					.ValueContent()
 					[
 						SNew(SCheckBox)
 						.IsChecked_Raw(this, &FCustomizationHelper::IsPropertyFieldNotifyChecked)
 						.OnCheckStateChanged_Raw(this, &FCustomizationHelper::HandlePropertyFieldNotifyCheckStateChanged)
-						.ToolTipText(ToolTip)
+						.ToolTipText(FieldNotifyToolTip)
 					];
+
+				if (IsPropertyWidgetType())
+				{
+					const FText BindWidgetToolTip = LOCTEXT("BindWidgetToolTip", "Require child blueprints to provide a widget with this name in their layout.");
+					DetailLayout.EditCategory("Variable")
+						.AddCustomRow(LOCTEXT("BindWidget", "Bind Widget"))
+						.NameContent()
+						[
+							SNew(STextBlock)
+							.Font(DetailLayout.GetDetailFont())
+							.Text(LOCTEXT("BindWidget", "Bind Widget"))
+							.ToolTipText(BindWidgetToolTip)
+						]
+						.ValueContent()
+						[
+							SNew(SCheckBox)
+							.IsChecked_Raw(this, &FCustomizationHelper::IsPropertyBindWidgetChecked)
+							.OnCheckStateChanged_Raw(this, &FCustomizationHelper::HandlePropertyBindWidgetCheckStateChanged)
+							.ToolTipText(BindWidgetToolTip)
+						];
+
+					const FText BindWidgetOptionalToolTip = LOCTEXT("BindWidgetOptionalToolTip", "Allow child blueprints to optionally provide a widget with this name in their layout.");
+					DetailLayout.EditCategory("Variable")
+						.AddCustomRow(LOCTEXT("BindWidgetOptional", "Bind Widget (Optional)"))
+						.NameContent()
+						[
+							SNew(STextBlock)
+							.Font(DetailLayout.GetDetailFont())
+							.Text(LOCTEXT("BindWidgetOptional", "Bind Widget (Optional)"))
+							.ToolTipText(BindWidgetOptionalToolTip)
+						]
+						.ValueContent()
+						[
+							SNew(SCheckBox)
+							.IsChecked_Raw(this, &FCustomizationHelper::IsPropertyBindWidgetOptionalChecked)
+							.OnCheckStateChanged_Raw(this, &FCustomizationHelper::HandlePropertyBindWidgetOptionalCheckStateChanged)
+							.ToolTipText(BindWidgetOptionalToolTip)
+						];
+				}
 			}
 		}
 	}
@@ -190,6 +232,122 @@ void FCustomizationHelper::HandleFunctionFieldNotifyCheckStateChanged(ECheckBoxS
 				else
 				{
 					Function->MetaData.RemoveMetaData(MetaData_FieldNotify);
+				}
+			}
+		}
+	}
+}
+
+
+bool FCustomizationHelper::IsPropertyWidgetType() const
+{
+	for (const TWeakFieldPtr<FProperty>& WeakProperty : PropertiesBeingCustomized)
+	{
+		if (const FProperty* Property = WeakProperty.Get())
+		{
+			if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+			{
+				if (ObjectProperty->PropertyClass && ObjectProperty->PropertyClass->IsChildOf(UWidget::StaticClass()))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+
+ECheckBoxState FCustomizationHelper::IsPropertyBindWidgetChecked() const
+{
+	TOptional<ECheckBoxState> ResultState;
+	for (const TWeakFieldPtr<FProperty>& WeakProperty : PropertiesBeingCustomized)
+	{
+		if (const FProperty* Property = WeakProperty.Get())
+		{
+			bool bHasBindWidget = Property->HasMetaData(MetaData_BindWidget);
+			bool bHasBindWidgetOptional = Property->HasMetaData(MetaData_BindWidgetOptional);
+			ECheckBoxState State = (bHasBindWidget && !bHasBindWidgetOptional) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			if (ResultState.IsSet() && ResultState.GetValue() != State)
+			{
+				return ECheckBoxState::Undetermined;
+			}
+			ResultState = State;
+		}
+		else
+		{
+			return ECheckBoxState::Undetermined;
+		}
+	}
+	return ResultState.IsSet() ? ResultState.GetValue() : ECheckBoxState::Undetermined;
+}
+
+
+void FCustomizationHelper::HandlePropertyBindWidgetCheckStateChanged(ECheckBoxState CheckBoxState)
+{
+	SetBindWidgetMetaData(MetaData_BindWidget, CheckBoxState == ECheckBoxState::Checked);
+}
+
+
+ECheckBoxState FCustomizationHelper::IsPropertyBindWidgetOptionalChecked() const
+{
+	TOptional<ECheckBoxState> ResultState;
+	for (const TWeakFieldPtr<FProperty>& WeakProperty : PropertiesBeingCustomized)
+	{
+		if (const FProperty* Property = WeakProperty.Get())
+		{
+			ECheckBoxState State = Property->HasMetaData(MetaData_BindWidgetOptional) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			if (ResultState.IsSet() && ResultState.GetValue() != State)
+			{
+				return ECheckBoxState::Undetermined;
+			}
+			ResultState = State;
+		}
+		else
+		{
+			return ECheckBoxState::Undetermined;
+		}
+	}
+	return ResultState.IsSet() ? ResultState.GetValue() : ECheckBoxState::Undetermined;
+}
+
+
+void FCustomizationHelper::HandlePropertyBindWidgetOptionalCheckStateChanged(ECheckBoxState CheckBoxState)
+{
+	SetBindWidgetMetaData(MetaData_BindWidgetOptional, CheckBoxState == ECheckBoxState::Checked);
+}
+
+
+void FCustomizationHelper::SetBindWidgetMetaData(const FName& MetaDataKey, bool bEnable)
+{
+	UWidgetBlueprint* WidgetBlueprintPtr = Blueprint.Get();
+	if (!WidgetBlueprintPtr)
+	{
+		return;
+	}
+
+	const FName OtherKey = (MetaDataKey == MetaData_BindWidget) ? MetaData_BindWidgetOptional : MetaData_BindWidget;
+
+	for (TWeakFieldPtr<FProperty>& WeakProperty : PropertiesBeingCustomized)
+	{
+		if (FProperty* Property = WeakProperty.Get())
+		{
+			for (FBPVariableDescription& VariableDescription : WidgetBlueprintPtr->NewVariables)
+			{
+				if (VariableDescription.VarName == Property->GetFName())
+				{
+					if (bEnable)
+					{
+						Property->SetMetaData(MetaDataKey, TEXT(""));
+						VariableDescription.SetMetaData(MetaDataKey, FString());
+						Property->RemoveMetaData(OtherKey);
+						VariableDescription.RemoveMetaData(OtherKey);
+					}
+					else
+					{
+						Property->RemoveMetaData(MetaDataKey);
+						VariableDescription.RemoveMetaData(MetaDataKey);
+					}
 				}
 			}
 		}

@@ -1444,9 +1444,9 @@ void SBlueprintPaletteItem::Construct(const FArguments& InArgs, FCreateWidgetFor
 								SNew(SImage)
 									.Image(FAppStyle::Get().GetBrush("MainFrame.AddCodeToProject"))
 									.IsEnabled(!bIsOptional) // make grey to differentiate between optional and required
-									.ToolTipText(bIsOptional
-										? LOCTEXT("CppBindWidgetOptionalTooltip", "Widget marked with BindWidgetOptional in native.")
-										: LOCTEXT("CppBindWidgetTooltip", "Widget marked with BindWidget in native."))
+								.ToolTipText(bIsOptional
+									? LOCTEXT("CppBindWidgetOptionalTooltip", "Widget marked with BindWidgetOptional.")
+									: LOCTEXT("CppBindWidgetTooltip", "Widget marked with BindWidget."))
 							];
 					}
 				}

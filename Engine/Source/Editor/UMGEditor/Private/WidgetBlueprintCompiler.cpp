@@ -1250,98 +1250,103 @@ void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 		}
 	}
 
-	if (bIsSkeletonOnly || WidgetBP->SkeletonGeneratedClass != Class)
+	// Only validate BindWidget/BindWidgetAnim if this blueprint has a widget tree.
+	// Layoutless base blueprints defer validation to their concrete children.
+	if (WidgetBP->GetAllSourceWidgets().Num() > 0)
 	{
-		bool bCanCallPreConstruct = true;
-
-		// Check that all BindWidget properties are present and of the appropriate type
-		for (TFObjectPropertyBase<UWidget*>* WidgetProperty : TFieldRange<TFObjectPropertyBase<UWidget*>>(ParentClass))
+		if (bIsSkeletonOnly || WidgetBP->SkeletonGeneratedClass != Class)
 		{
-			bool bIsOptional = false;
+			bool bCanCallPreConstruct = true;
 
-			if (FWidgetBlueprintEditorUtils::IsBindWidgetProperty(WidgetProperty, bIsOptional))
+			// Check that all BindWidget properties are present and of the appropriate type
+			for (TFObjectPropertyBase<UWidget*>* WidgetProperty : TFieldRange<TFObjectPropertyBase<UWidget*>>(ParentClass))
 			{
-				const FText OptionalBindingAvailableNote = LOCTEXT("OptionalWidgetNotBound", "An optional widget binding \"{0}\" of type @@ is available.");
-				const FText RequiredWidgetNotBoundError = LOCTEXT("RequiredWidgetNotBound", "A required widget binding \"{0}\" of type @@ was not found.");
-				const FText IncorrectWidgetTypeError = LOCTEXT("IncorrectWidgetTypes", "The widget @@ is of type @@, but the bind widget property is of type @@.");
+				bool bIsOptional = false;
 
-				UWidget* const* Widget = WidgetToMemberVariableMap.FindKey(WidgetProperty);
+				if (FWidgetBlueprintEditorUtils::IsBindWidgetProperty(WidgetProperty, bIsOptional))
+				{
+					const FText OptionalBindingAvailableNote = LOCTEXT("OptionalWidgetNotBound", "An optional widget binding \"{0}\" of type @@ is available.");
+					const FText RequiredWidgetNotBoundError = LOCTEXT("RequiredWidgetNotBound", "A required widget binding \"{0}\" of type @@ was not found.");
+					const FText IncorrectWidgetTypeError = LOCTEXT("IncorrectWidgetTypes", "The widget @@ is of type @@, but the bind widget property is of type @@.");
 
-				// If at first we don't find the binding, search the parent binding map
-				if (!Widget)
-				{
-					Widget = ParentWidgetToBindWidgetMap.FindKey(WidgetProperty);
-				}
+					UWidget* const* Widget = WidgetToMemberVariableMap.FindKey(WidgetProperty);
 
-				if (!Widget)
-				{
-					if (bIsOptional)
+					// If at first we don't find the binding, search the parent binding map
+					if (!Widget)
 					{
-						MessageLog.Note(*FText::Format(OptionalBindingAvailableNote, FText::FromName(WidgetProperty->GetFName())).ToString(), WidgetProperty->PropertyClass);
+						Widget = ParentWidgetToBindWidgetMap.FindKey(WidgetProperty);
 					}
-					else if (Blueprint->bIsNewlyCreated)
+
+					if (!Widget)
 					{
-						MessageLog.Warning(*FText::Format(RequiredWidgetNotBoundError, FText::FromName(WidgetProperty->GetFName())).ToString(), WidgetProperty->PropertyClass);
-						bCanCallPreConstruct = false;
+						if (bIsOptional)
+						{
+							MessageLog.Note(*FText::Format(OptionalBindingAvailableNote, FText::FromName(WidgetProperty->GetFName())).ToString(), WidgetProperty->PropertyClass);
+						}
+						else if (Blueprint->bIsNewlyCreated)
+						{
+							MessageLog.Warning(*FText::Format(RequiredWidgetNotBoundError, FText::FromName(WidgetProperty->GetFName())).ToString(), WidgetProperty->PropertyClass);
+							bCanCallPreConstruct = false;
+						}
+						else
+						{
+							MessageLog.Error(*FText::Format(RequiredWidgetNotBoundError, FText::FromName(WidgetProperty->GetFName())).ToString(), WidgetProperty->PropertyClass);
+							bCanCallPreConstruct = false;
+						}
 					}
-					else
+					else if (!(*Widget)->IsA(WidgetProperty->PropertyClass))
 					{
-						MessageLog.Error(*FText::Format(RequiredWidgetNotBoundError, FText::FromName(WidgetProperty->GetFName())).ToString(), WidgetProperty->PropertyClass);
-						bCanCallPreConstruct = false;
-					}
-				}
-				else if (!(*Widget)->IsA(WidgetProperty->PropertyClass))
-				{
-					if (Blueprint->bIsNewlyCreated)
-					{
-						MessageLog.Warning(*IncorrectWidgetTypeError.ToString(), *Widget, (*Widget)->GetClass(), WidgetProperty->PropertyClass);
-						bCanCallPreConstruct = false;
-					}
-					else
-					{
-						MessageLog.Error(*IncorrectWidgetTypeError.ToString(), *Widget, (*Widget)->GetClass(), WidgetProperty->PropertyClass);
-						bCanCallPreConstruct = false;
+						if (Blueprint->bIsNewlyCreated)
+						{
+							MessageLog.Warning(*IncorrectWidgetTypeError.ToString(), *Widget, (*Widget)->GetClass(), WidgetProperty->PropertyClass);
+							bCanCallPreConstruct = false;
+						}
+						else
+						{
+							MessageLog.Error(*IncorrectWidgetTypeError.ToString(), *Widget, (*Widget)->GetClass(), WidgetProperty->PropertyClass);
+							bCanCallPreConstruct = false;
+						}
 					}
 				}
 			}
-		}
 
-		if (UWidgetBlueprintGeneratedClass* BPGC = Cast<UWidgetBlueprintGeneratedClass>(WidgetBP->GeneratedClass))
-		{
-			BPGC->bCanCallPreConstruct = bCanCallPreConstruct;
-		}
-
-		// Check that all BindWidgetAnim properties are present
-		for (TFObjectPropertyBase<UWidgetAnimation*>* WidgetAnimProperty : TFieldRange<TFObjectPropertyBase<UWidgetAnimation*>>(ParentClass))
-		{
-			bool bIsOptional = false;
-
-			if (FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(WidgetAnimProperty, bIsOptional))
+			if (UWidgetBlueprintGeneratedClass* BPGC = Cast<UWidgetBlueprintGeneratedClass>(WidgetBP->GeneratedClass))
 			{
-				const FText OptionalBindingAvailableNote = LOCTEXT("OptionalWidgetAnimNotBound", "An optional widget animation binding @@ is available.");
-				const FText RequiredWidgetAnimNotBoundError = LOCTEXT("RequiredWidgetAnimNotBound", "A required widget animation binding @@ was not found.");
+				BPGC->bCanCallPreConstruct = bCanCallPreConstruct;
+			}
 
-				UWidgetAnimation* const* WidgetAnim = WidgetAnimToMemberVariableMap.FindKey(WidgetAnimProperty);
-				if (!WidgetAnim)
-				{
-					if (bIsOptional)
-					{
-						MessageLog.Note(*OptionalBindingAvailableNote.ToString(), WidgetAnimProperty);
-					}
-					else if (Blueprint->bIsNewlyCreated)
-					{
-						MessageLog.Warning(*RequiredWidgetAnimNotBoundError.ToString(), WidgetAnimProperty);
-					}
-					else
-					{
-						MessageLog.Error(*RequiredWidgetAnimNotBoundError.ToString(), WidgetAnimProperty);
-					}
-				}
+			// Check that all BindWidgetAnim properties are present
+			for (TFObjectPropertyBase<UWidgetAnimation*>* WidgetAnimProperty : TFieldRange<TFObjectPropertyBase<UWidgetAnimation*>>(ParentClass))
+			{
+				bool bIsOptional = false;
 
-				if (!WidgetAnimProperty->HasAnyPropertyFlags(CPF_Transient))
+				if (FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(WidgetAnimProperty, bIsOptional))
 				{
-					const FText BindWidgetAnimTransientError = LOCTEXT("BindWidgetAnimTransient", "The property @@ uses BindWidgetAnim, but isn't Transient!");
-					MessageLog.Error(*BindWidgetAnimTransientError.ToString(), WidgetAnimProperty);
+					const FText OptionalBindingAvailableNote = LOCTEXT("OptionalWidgetAnimNotBound", "An optional widget animation binding @@ is available.");
+					const FText RequiredWidgetAnimNotBoundError = LOCTEXT("RequiredWidgetAnimNotBound", "A required widget animation binding @@ was not found.");
+
+					UWidgetAnimation* const* WidgetAnim = WidgetAnimToMemberVariableMap.FindKey(WidgetAnimProperty);
+					if (!WidgetAnim)
+					{
+						if (bIsOptional)
+						{
+							MessageLog.Note(*OptionalBindingAvailableNote.ToString(), WidgetAnimProperty);
+						}
+						else if (Blueprint->bIsNewlyCreated)
+						{
+							MessageLog.Warning(*RequiredWidgetAnimNotBoundError.ToString(), WidgetAnimProperty);
+						}
+						else
+						{
+							MessageLog.Error(*RequiredWidgetAnimNotBoundError.ToString(), WidgetAnimProperty);
+						}
+					}
+
+					if (!WidgetAnimProperty->HasAnyPropertyFlags(CPF_Transient))
+					{
+						const FText BindWidgetAnimTransientError = LOCTEXT("BindWidgetAnimTransient", "The property @@ uses BindWidgetAnim, but isn't Transient!");
+						MessageLog.Error(*BindWidgetAnimTransientError.ToString(), WidgetAnimProperty);
+					}
 				}
 			}
 		}

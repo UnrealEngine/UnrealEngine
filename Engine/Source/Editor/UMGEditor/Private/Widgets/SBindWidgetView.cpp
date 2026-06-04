@@ -97,6 +97,7 @@ public:
 			{
 				return SNew(STextBlock)
 					.Text(FText::FromName(EntryPtr->Property->GetFName()))
+					.Font(FAppStyle::Get().GetFontStyle(EntryPtr->bIsBound ? "SmallFontBold" : "SmallFont"))
 					.ToolTipText(this, &SBindWidgetListRow::HandleGetTooltip);
 					
 			}
@@ -373,50 +374,77 @@ TArray<FBindWidgetListEntryPtr> BuildSourceDataList(TSharedPtr<FWidgetBlueprintE
 	TArray<UWidget*> AllWidgets = GetAllSourceWidgets(WidgetBlueprint);
 	TArray<UWidgetAnimation*> AllWidgetAnimations = GetAllSourceWidgetAnimations(WidgetBlueprint);
 
-	for (FObjectProperty* WidgetProperty : TFieldRange<FObjectProperty>(WidgetBlueprint->ParentClass, EFieldIterationFlags::IncludeSuper))
+	TSet<FName> ProcessedPropertyNames;
+
+	auto ProcessBindWidgetProperties = [&](UClass* ClassToScan, EFieldIterationFlags IterationFlags)
 	{
-		if (WidgetProperty->PropertyClass->IsChildOf(UWidget::StaticClass()))
+		if (!ClassToScan)
 		{
-			bool bIsOptional = false;
-			if (FWidgetBlueprintEditorUtils::IsBindWidgetProperty(WidgetProperty, bIsOptional))
+			return;
+		}
+
+		for (FObjectProperty* WidgetProperty : TFieldRange<FObjectProperty>(ClassToScan, IterationFlags))
+		{
+			if (ProcessedPropertyNames.Contains(WidgetProperty->GetFName()))
 			{
-				TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
-				Ref->Property = WidgetProperty;
-				Ref->bIsOptional = bIsOptional;
-				Ref->EntryType = FBindWidgetListEntry::EEntryType::Binding;
-				Ref->BindingType = FBindWidgetListEntry::EBindingType::Widget;
+				continue;
+			}
 
-				int32 FoundIndex = AllWidgets.IndexOfByPredicate([WidgetProperty](UWidget* Widget){ return Widget->GetFName() == WidgetProperty->GetFName();});
-				Ref->bIsBound = FoundIndex != INDEX_NONE;
-				if (Ref->bIsBound)
+			if (WidgetProperty->PropertyClass->IsChildOf(UWidget::StaticClass()))
+			{
+				bool bIsOptional = false;
+				if (FWidgetBlueprintEditorUtils::IsBindWidgetProperty(WidgetProperty, bIsOptional))
 				{
-					Ref->bIsCorrectClass = AllWidgets[FoundIndex]->IsA(WidgetProperty->PropertyClass);
-				}
+					ProcessedPropertyNames.Add(WidgetProperty->GetFName());
 
-				Result.Add(Ref);
+					TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
+					Ref->Property = WidgetProperty;
+					Ref->bIsOptional = bIsOptional;
+					Ref->EntryType = FBindWidgetListEntry::EEntryType::Binding;
+					Ref->BindingType = FBindWidgetListEntry::EBindingType::Widget;
+
+					int32 FoundIndex = AllWidgets.IndexOfByPredicate([WidgetProperty](UWidget* Widget){ return Widget->GetFName() == WidgetProperty->GetFName();});
+					Ref->bIsBound = FoundIndex != INDEX_NONE;
+					if (Ref->bIsBound)
+					{
+						Ref->bIsCorrectClass = AllWidgets[FoundIndex]->IsA(WidgetProperty->PropertyClass);
+					}
+
+					Result.Add(Ref);
+				}
+			}
+			else if (WidgetProperty->PropertyClass->IsChildOf(UWidgetAnimation::StaticClass()))
+			{
+				bool bIsOptional = false;
+				if (FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(WidgetProperty, bIsOptional))
+				{
+					ProcessedPropertyNames.Add(WidgetProperty->GetFName());
+
+					TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
+					Ref->Property = WidgetProperty;
+					Ref->bIsOptional = bIsOptional;
+					Ref->EntryType = FBindWidgetListEntry::EEntryType::Binding;
+					Ref->BindingType = FBindWidgetListEntry::EBindingType::Animation;
+
+					int32 FoundIndex = AllWidgetAnimations.IndexOfByPredicate([WidgetProperty](UWidgetAnimation* Widget) { return Widget->GetFName() == WidgetProperty->GetFName(); });
+					Ref->bIsBound = FoundIndex != INDEX_NONE;
+					if (Ref->bIsBound)
+					{
+						Ref->bIsCorrectClass = AllWidgetAnimations[FoundIndex]->IsA(WidgetProperty->PropertyClass);
+					}
+
+					Result.Add(Ref);
+				}
 			}
 		}
-		else if (WidgetProperty->PropertyClass->IsChildOf(UWidgetAnimation::StaticClass()))
-		{
-			bool bIsOptional = false;
-			if (FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(WidgetProperty, bIsOptional))
-			{
-				TSharedRef<FBindWidgetListEntry> Ref = MakeShared<FBindWidgetListEntry>();
-				Ref->Property = WidgetProperty;
-				Ref->bIsOptional = bIsOptional;
-				Ref->EntryType = FBindWidgetListEntry::EEntryType::Binding;
-				Ref->BindingType = FBindWidgetListEntry::EBindingType::Animation;
+	};
 
-				int32 FoundIndex = AllWidgetAnimations.IndexOfByPredicate([WidgetProperty](UWidgetAnimation* Widget) { return Widget->GetFName() == WidgetProperty->GetFName(); });
-				Ref->bIsBound = FoundIndex != INDEX_NONE;
-				if (Ref->bIsBound)
-				{
-					Ref->bIsCorrectClass = AllWidgetAnimations[FoundIndex]->IsA(WidgetProperty->PropertyClass);
-				}
+	ProcessBindWidgetProperties(WidgetBlueprint->ParentClass, EFieldIterationFlags::IncludeSuper);
 
-				Result.Add(Ref);
-			}
-		}
+	UClass* SkeletonClass = WidgetBlueprint->SkeletonGeneratedClass;
+	if (SkeletonClass)
+	{
+		ProcessBindWidgetProperties(SkeletonClass, EFieldIterationFlags::None);
 	}
 
 	return Result;
