@@ -205,7 +205,7 @@ namespace UnrealBuildTool
 			string RequiredFile;
 			if (ParseSubValue(PlatformConfiguration, "RequiredFile=", out RequiredFile))
 			{
-				RequiredFile = FileReference.Combine(Unreal.RootDirectory, RequiredFile).ToString();
+				RequiredFile = FileReference.Combine(Unreal.RootDirectory, RequiredFile).ToNormalizedPath();
 			}
 
 			string ProjectTypeName;
