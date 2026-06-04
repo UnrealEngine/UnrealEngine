@@ -4,10 +4,6 @@
 
 // HEADER_UNIT_SKIP - Not included directly
 
-#if !PLATFORM_WINDOWS
-#error PLATFORM_WINDOWS not defined
-#endif
-
 //
 // If LLVM Clang is used, we require at minimum v18 to compile
 //

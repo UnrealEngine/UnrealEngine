@@ -1389,16 +1389,14 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.bUseHeaderUnitsForPch)
 			{
-				Arguments.Add("/wd4324"); // 'struct_name' : structure was padded due to __declspec(align())
-				Arguments.Add("/wd4201"); // nonstandard extension used: nameless struct/union
-				Arguments.Add("/wd4275"); // non - DLL-interface class 'class_1' used as base for DLL-interface class 'class_2'
-				Arguments.Add("/wd4251"); // 'type' : class 'type1' needs to have dll-interface to be used by clients of class 'type2'
-				Arguments.Add("/wd4702"); // unreachable code
-				Arguments.Add("/wd4180"); // qualifier applied to function type has no meaning; ignored
-				Arguments.Add("/wd4996"); // deprecation
-				Arguments.Add("/wd4200"); // nonstandard extension used: zero - sized array in struct/union
-				Arguments.Add("/wd4714"); // marked as __forceinline not inlined
-				Arguments.Add("/wd5321"); // nonstandard extension used: encoding '\xE5' as a multi-byte utf-8 character
+				// Header units don't inherit the engine-wide warning policy: under /exportHeader and
+				// /headerUnit (import), the #pragma warning(disable/error) state from WindowsPlatformCompilerSetup.h
+				// (pulled in textually via the PCH include chain) does not govern the exported unit body, nor the
+				// importing TU where template instantiations actually emit. Force-include the policy textually so it
+				// applies to every header-unit compile - both the .ifc export and every consumer that imports it.
+				FileItem HeaderUnitSetupFile = FileItem.GetItemByFileReference(
+					FileReference.Combine(Unreal.EngineDirectory, "Source", "Runtime", "Core", "Public", "Windows", "WindowsPlatformCompilerSetup.h"));
+				AddForceIncludeFile(Arguments, HeaderUnitSetupFile, CompileEnvironment.RootPaths);
 			}
 
 			// Disable C4702: unreachable code when use inlining is disabled
