@@ -130,6 +130,30 @@ enum class ERigDynamicsSimulationSpace : uint8
 };
 
 //======================================================================================================================
+// Selects which owning-component world transform drives the simulation space. Lets different characters
+// use different strategies for dodging the game-thread write versus worker-thread read race on the
+// component transform. The numeric values are referenced by the ComponentTransformSourceOverride CVar.
+UENUM()
+enum class ERigDynamicsComponentTransformSource : uint8
+{
+	/**
+	* Live read of the owning component transform during evaluation. Ideal when the game makes movement
+	* a prerequisite of animation evaluation, so the read always sees the up-to-date transform.
+	*/
+	Live = 0,
+	/**
+	* The transform snapshotted at the start of the frame, before any movement. Consistent and dodges
+	* the read-vs-write race, at the cost of about one frame of lag.
+	*/
+	StartOfFrameSnapshot = 1,
+	/**
+	* The live read while it keeps advancing (fresh, no lag), with a short prediction filling the frames
+	* where it does not change (the read-vs-write race or a source stall).
+	*/
+	PredictOnStall = 2,
+};
+
+//======================================================================================================================
 // Configuration/settings for the dynamics solver
 USTRUCT(BlueprintType)
 struct FRigDynamicsSolverSettings
@@ -322,6 +346,12 @@ USTRUCT(BlueprintType)
 struct FRigDynamicsSimulationSpaceMotion
 {
 	GENERATED_BODY()
+
+	// Which owning-component world transform feeds the simulation space. Lets each character pick how it
+	// dodges the read-vs-write race on the component transform. Can be globally overridden by the
+	// ControlRig.Dynamics.ComponentTransformSourceOverride CVar.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
+	ERigDynamicsComponentTransformSource ComponentTransformSource = ERigDynamicsComponentTransformSource::PredictOnStall;
 
 	// The space in which LinearMotionScale, AngularMotionScale, MaxLinearVelocity, and
 	// MaxLinearAcceleration are interpreted. World preserves legacy behaviour.

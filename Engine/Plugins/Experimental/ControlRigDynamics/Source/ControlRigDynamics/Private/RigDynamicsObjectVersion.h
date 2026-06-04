@@ -44,6 +44,7 @@ struct FRigDynamicsObjectVersion
 		EvaluationIntervalReset,
 		AccelerationModeAndDamping,
 		MotionScalingAndPerAxisClamps,
+		ComponentTransformSource,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

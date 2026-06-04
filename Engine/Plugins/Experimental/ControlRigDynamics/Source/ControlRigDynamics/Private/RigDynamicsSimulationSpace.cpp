@@ -132,10 +132,14 @@ void FRigDynamicsSimulationSpaceState::Update(
 {
 	if (InDeltaTime > 0.0f)
 	{
+		// Velocity and acceleration are measured from the last frame that advanced time
+		// (SimulationSpaceForVelocityTM), not from SimulationSpaceTM. The two differ only after a run
+		// of zero-delta frames (animation skipped while the actor kept moving), in which case this
+		// measures the motion across the whole gap rather than swallowing it as a zero-velocity jump.
 		FVector NewLinearVelocity = UE::PhysicsControl::CalculateLinearVelocity(
-			SimulationSpaceTM.GetTranslation(), InSimulationSpaceTM.GetTranslation(), InDeltaTime);
+			SimulationSpaceForVelocityTM.GetTranslation(), InSimulationSpaceTM.GetTranslation(), InDeltaTime);
 		FVector NewAngularVelocity = UE::PhysicsControl::CalculateAngularVelocity(
-			SimulationSpaceTM.GetRotation(), InSimulationSpaceTM.GetRotation(), InDeltaTime);
+			SimulationSpaceForVelocityTM.GetRotation(), InSimulationSpaceTM.GetRotation(), InDeltaTime);
 
 		FVector NewLinearAcceleration = FVector::ZeroVector;
 		FVector NewAngularAcceleration = FVector::ZeroVector;
@@ -146,7 +150,7 @@ void FRigDynamicsSimulationSpaceState::Update(
 		}
 
 		const bool bTeleport = IsSimulationSpaceTeleport(
-			TeleportDetection, SimulationSpaceTM, InSimulationSpaceTM, NewLinearAcceleration, NewAngularAcceleration);
+			TeleportDetection, SimulationSpaceForVelocityTM, InSimulationSpaceTM, NewLinearAcceleration, NewAngularAcceleration);
 		bTeleportDetectedInLastUpdate = bTeleport;
 
 		if (bTeleport)
@@ -171,13 +175,21 @@ void FRigDynamicsSimulationSpaceState::Update(
 		}
 
 		PrevPrevSimulationSpaceTM = PrevSimulationSpaceTM;
-		PrevSimulationSpaceTM = SimulationSpaceTM;
+		PrevSimulationSpaceTM = SimulationSpaceForVelocityTM;
 
 		PrevDeltaTime = DeltaTime;
 		DeltaTime = InDeltaTime;
+
+		// Advance the velocity reference only on frames that advanced time. A following zero-delta
+		// frame then leaves it untouched, so the next time-advancing frame measures motion across the
+		// whole gap.
+		SimulationSpaceForVelocityTM = InSimulationSpaceTM;
 	}
 
-	// If delta time is zero just update the transform and don't worry too much about velocities being off.
+	// Always track the latest pose so the coordinate conversions stay correct, even on a zero-delta
+	// frame. This matters for World and SpaceBone simulation spaces, where a stale ComponentTM would
+	// lag the bodies behind the mesh. Velocity is handled separately above via
+	// SimulationSpaceForVelocityTM.
 	SimulationSpaceTM = InSimulationSpaceTM;
 	ComponentTM = InComponentTM;
 	RecomputeCompositeTransforms();
@@ -189,6 +201,7 @@ void FRigDynamicsSimulationSpaceState::Reset(
 {
 	*this = FRigDynamicsSimulationSpaceState();
 	SimulationSpaceTM = InSimulationSpaceTM;
+	SimulationSpaceForVelocityTM = InSimulationSpaceTM;
 	ComponentTM = InComponentTM;
 	RecomputeCompositeTransforms();
 }

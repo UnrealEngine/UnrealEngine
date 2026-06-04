@@ -11,6 +11,11 @@
 
 #include "Curves/RichCurve.h"
 
+#include "Async/Async.h"
+#include "Components/SceneComponent.h"
+#include "CoreGlobals.h"
+#include "Misc/CoreDelegates.h"
+
 DEFINE_LOG_CATEGORY(LogRigDynamics);
 
 TAutoConsoleVariable<float> CVarControlRigDynamicsMaxTimeStepOverride(
@@ -20,6 +25,32 @@ TAutoConsoleVariable<float> CVarControlRigDynamicsMaxTimeStepOverride(
 TAutoConsoleVariable<int> CVarControlRigDynamicsMaxNumStepsOverride(
 	TEXT("ControlRig.Dynamics.MaxNumStepsOverride"), -1,
 	TEXT("-1 disables the override, so the max number of steps authored in the simulation settings will be used. A +ve value is used to specify the maximum number of timesteps."));
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsComponentTransformSourceOverride(
+	TEXT("ControlRig.Dynamics.ComponentTransformSourceOverride"), -1,
+	TEXT("Overrides the per-asset FRigDynamicsSimulationSpaceMotion.ComponentTransformSource for all dynamics solvers.\n")
+	TEXT("-1 = no override, each asset uses its own setting.\n")
+	TEXT("0 = live read during evaluate (ideal when the game makes movement a prerequisite of animation).\n")
+	TEXT("1 = the transform snapshotted at the start of the frame (consistent, about one frame of lag, dodges the read-vs-write race).\n")
+	TEXT("2 = the live read while it keeps advancing (fresh, no lag), with prediction filling the frames where it does not change (the read-vs-write race or a source stall)."));
+
+//======================================================================================================================
+// Start-of-frame snapshot of the owning component world transform, used by the StartOfFrameSnapshot
+// ComponentTransformSource mode. Populated on the game thread from an FCoreDelegates::OnBeginFrame
+// handler (before any movement that frame), read on the worker thread during evaluate. That mode
+// returns RawTM (the genuine start-of-frame value, which lags the live value by one frame but is
+// consistent and dodges the read-vs-write race).
+struct FRigDynamicsBeginFrameSnapshot
+{
+	// The component we snapshot. Weak so the handler self-detaches if it is destroyed.
+	TWeakObjectPtr<const USceneComponent> Component;
+
+	// Most recent raw read of the component world transform, taken at the start of the frame.
+	FTransform RawTM        = FTransform::Identity;
+	uint64     CurrentFrame = 0;
+
+	bool bValid = false; // RawTM has been populated at least once
+};
 
 //======================================================================================================================
 FRigDynamicsSolver::FRigDynamicsSolver(const FName InOwnerName) : OwnerName(InOwnerName)
@@ -98,7 +129,9 @@ void FRigDynamicsSolver::Instantiate(
 	// Build a simulation space state with just the transforms set (DeltaTime=0 skips velocity
 	// calculation). This is needed for coordinate conversions during instantiation.
 	FRigDynamicsSimulationSpaceState SpaceState;
-	UpdateSimulationSpaceStateTransforms(ExecuteContext, Hierarchy, SolverComponent, 0.0f, SpaceState);
+	UpdateSimulationSpaceStateTransforms(
+		GetSourceComponentTransform(ExecuteContext, SolverComponent.SpaceMotion.ComponentTransformSource),
+		Hierarchy, SolverComponent, 0.0f, SpaceState);
 
 	ParticleTargetTMs.Reset();
 	ParticleOwnerComponents.Reset();
@@ -1151,7 +1184,7 @@ static FTransform ResolveSimulationSpaceTM(
 
 //======================================================================================================================
 void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
-	const FRigVMExecuteContext&        ExecuteContext,
+	const FTransform&                  InComponentTM,
 	const URigHierarchy&               Hierarchy,
 	const FRigDynamicsSolverComponent& SolverComponent,
 	const float                        DeltaTime,
@@ -1160,7 +1193,7 @@ void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 {
 	const FRigDynamicsSolverSettings& SolverSettings = SolverComponent.Settings;
 
-	FTransform ComponentTM = ExecuteContext.GetToWorldSpaceTransform();
+	FTransform ComponentTM = InComponentTM;
 
 	const FTransform SimulationSpaceTM = ResolveSimulationSpaceTM(
 		Hierarchy, SolverSettings.ReferenceBone, ComponentTM, SolverSettings.SimulationSpace);
@@ -1176,17 +1209,214 @@ void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 }
 
 //======================================================================================================================
+void FRigDynamicsSolver::EnsureBeginFrameSnapshotRegistered(const USceneComponent* OwningComponent)
+{
+	if (bBeginFrameSnapshotRegistered)
+	{
+		return;
+	}
+
+	if (OwningComponent == nullptr)
+	{
+		// No owning component yet - try again on a later step.
+		return;
+	}
+
+	bBeginFrameSnapshotRegistered = true;
+
+	BeginFrameSnapshot = MakeShared<FRigDynamicsBeginFrameSnapshot>();
+	BeginFrameSnapshot->Component = OwningComponent;
+
+	// FCoreDelegates are not safe to register off the game thread, and StepSimulation runs on a
+	// worker. Marshal the registration to the game thread. The handler captures a weak reference to
+	// the snapshot and a shared copy of its own handle, so it self-removes once the solver (and the
+	// snapshot it owns) has been destroyed.
+	TWeakPtr<FRigDynamicsBeginFrameSnapshot> WeakSnapshot = BeginFrameSnapshot;
+
+	AsyncTask(ENamedThreads::GameThread, [WeakSnapshot]()
+	{
+		TSharedRef<FDelegateHandle> HandlePtr = MakeShared<FDelegateHandle>();
+		*HandlePtr = FCoreDelegates::OnBeginFrame.AddLambda([WeakSnapshot, HandlePtr]()
+		{
+			TSharedPtr<FRigDynamicsBeginFrameSnapshot> Snapshot = WeakSnapshot.Pin();
+			if (!Snapshot.IsValid())
+			{
+				// The solver is gone - detach this handler.
+				FCoreDelegates::OnBeginFrame.Remove(*HandlePtr);
+				return;
+			}
+
+			const USceneComponent* Comp = Snapshot->Component.Get();
+			if (Comp == nullptr)
+			{
+				// Component temporarily (or permanently) unavailable - keep the last sample and wait.
+				return;
+			}
+
+			// This runs at the top of the engine frame, before any movement, so the value is race-free
+			// with respect to the worker-thread evaluate that reads it later this frame.
+			Snapshot->RawTM        = Comp->GetComponentToWorld();
+			Snapshot->CurrentFrame = GFrameCounter;
+			Snapshot->bValid       = true;
+		});
+	});
+}
+
+//======================================================================================================================
+ERigDynamicsComponentTransformSource FRigDynamicsSolver::GetResolvedComponentTransformSourceMode(
+	const ERigDynamicsComponentTransformSource AssetSource)
+{
+	// The CVar overrides the per-asset setting when set to 0 or above. -1 (the default) defers to the asset.
+	const int32 Override = CVarControlRigDynamicsComponentTransformSourceOverride.GetValueOnAnyThread();
+	if (Override < 0)
+	{
+		return AssetSource;
+	}
+
+	// Clamp a stray CVar value into the valid enum range (anything past the last entry maps to the
+	// highest mode) so the result is always a meaningful enum the callers can switch/compare on.
+	const int32 Clamped = FMath::Clamp(
+		Override,
+		static_cast<int32>(ERigDynamicsComponentTransformSource::Live),
+		static_cast<int32>(ERigDynamicsComponentTransformSource::PredictOnStall));
+	return static_cast<ERigDynamicsComponentTransformSource>(Clamped);
+}
+
+//======================================================================================================================
+FTransform FRigDynamicsSolver::GetSourceComponentTransform(
+	const FRigVMExecuteContext& ExecuteContext, const ERigDynamicsComponentTransformSource AssetSource)
+{
+	const ERigDynamicsComponentTransformSource Mode = GetResolvedComponentTransformSourceMode(AssetSource);
+
+	// The live read taken during evaluate (the value the execute context picked up via
+	// SetOwningComponent). This is the fresh value when the write has already landed this frame.
+	const FTransform LiveTM = ExecuteContext.GetToWorldSpaceTransform();
+
+	// Live uses the live read. Ideal when the game makes movement a prerequisite of animation evaluation.
+	if (Mode == ERigDynamicsComponentTransformSource::Live)
+	{
+		return LiveTM;
+	}
+
+	// StartOfFrameSnapshot returns the start-of-frame snapshot, used as-is. Consistent, dodges the
+	// read-vs-write race, at the cost of up to one frame of lag. Falls back to the live read until the
+	// snapshot has populated.
+	if (Mode == ERigDynamicsComponentTransformSource::StartOfFrameSnapshot)
+	{
+		return (BeginFrameSnapshot.IsValid() && BeginFrameSnapshot->bValid) ? BeginFrameSnapshot->RawTM : LiveTM;
+	}
+
+	// PredictOnStall compares this frame's live read against the previous one. The decision and the
+	// prediction use only solver-side state on the worker thread, so there is no game-thread/worker race
+	// to misalign the comparison (the failure mode the start-of-frame snapshot suffered from).
+	//
+	// All the PredictOnStall state advances exactly once per frame. GetSourceComponentTransform can be
+	// called more than once in a step (e.g. once for the step and once inside Instantiate), so repeat
+	// calls in the same frame return the cached result rather than advancing the machine again.
+	FPredictOnStallData& State = PredictOnStall;
+
+	const uint64 Frame = GFrameCounter;
+	if (Frame == State.LastUpdateFrame)
+	{
+		return State.CachedResult;
+	}
+
+	const double DeltaTime = ExecuteContext.GetDeltaTime();
+
+	FTransform ResultTM = LiveTM;
+
+	if (!State.bHasPrevLive || DeltaTime <= 1.0e-6)
+	{
+		// First evaluate, or no time advanced this frame - pass the live value through and seed state.
+		State.HeldLinearVel    = FVector::ZeroVector;
+		State.HeldRotDelta     = FQuat::Identity;
+		State.HeldRotDeltaTime = DeltaTime;
+		State.bStallPredicted  = false;
+	}
+	else
+	{
+		const bool bAdvanced =
+			!LiveTM.GetLocation().Equals(State.PrevLiveTM.GetLocation(), 1.0e-3) ||
+			!LiveTM.GetRotation().Equals(State.PrevLiveTM.GetRotation(), 1.0e-5);
+
+		if (bAdvanced)
+		{
+			// Refresh the held velocity only on a clean advance (the previous frame was not predicted
+			// through), so a catch-up frame's inflated delta never becomes the prediction velocity.
+			if (!State.bStallPredicted)
+			{
+				State.HeldLinearVel = (LiveTM.GetLocation() - State.PrevLiveTM.GetLocation()) / DeltaTime;
+				State.HeldRotDelta = (LiveTM.GetRotation() * State.PrevLiveTM.GetRotation().Inverse()).GetNormalized();
+				State.HeldRotDeltaTime = DeltaTime;
+			}
+			State.bStallPredicted = false;
+			// ResultTM stays the fresh live value (no lag).
+		}
+		else
+		{
+			// The live read did not advance this frame - the read-vs-write race, or a source stall.
+			// Dead-reckon forward from the last fed transform for a single frame, then accept the live
+			// (resting) value so a genuine stop does not drift (one frame covers the common single-frame
+			// race or stall while bounding the overshoot at a genuine stop).
+			if (!State.bStallPredicted)
+			{
+				State.bStallPredicted = true;
+
+				const FVector PredictedLocation = State.LastFedTM.GetLocation() + State.HeldLinearVel * DeltaTime;
+
+				FQuat PredictedRot = State.LastFedTM.GetRotation();
+				if (State.HeldRotDeltaTime > 1.0e-6)
+				{
+					const FQuat ScaledDelta = FQuat::Slerp(
+						FQuat::Identity, State.HeldRotDelta,
+						static_cast<float>(DeltaTime / State.HeldRotDeltaTime)).GetNormalized();
+					PredictedRot = (ScaledDelta * State.LastFedTM.GetRotation()).GetNormalized();
+				}
+
+				ResultTM = FTransform(PredictedRot, PredictedLocation, LiveTM.GetScale3D());
+			}
+			// otherwise the prediction budget is exhausted - ResultTM stays the live (resting) value.
+		}
+	}
+
+	State.PrevLiveTM      = LiveTM;
+	State.bHasPrevLive    = true;
+	State.LastFedTM       = ResultTM;
+	State.LastUpdateFrame = Frame;
+	State.CachedResult    = ResultTM;
+
+	return ResultTM;
+}
+
+//======================================================================================================================
 void FRigDynamicsSolver::StepSimulation(
 	const FRigVMExecuteContext&        ExecuteContext,
 	URigHierarchy&                     Hierarchy,
 	const FRigDynamicsSolverComponent& SolverComponent,
-	const AActor*                      OwningActorPtr,
 	const float                        DeltaTimeOverride,
 	const float                        SimulationSpaceDeltaTimeOverride,
 	const float                        Alpha,
 	const bool                         bTrackVelocitiesDuringPassThrough)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamics_StepSimulation);
+
+	// Only the StartOfFrameSnapshot mode reads the begin-frame snapshot, so register the game-thread
+	// handler only when that mode is actually in effect (per-asset setting or CVar override). The Live
+	// and PredictOnStall modes never touch the snapshot, so they pay nothing. Registration is lazy and
+	// one-shot: if the CVar later selects StartOfFrameSnapshot we pick it up on a subsequent step; we
+	// don't bother unregistering if the mode is later changed away from it. The component comes
+	// from the execute context (the same source as the live read), not from
+	// ControlRig->GetOwningSceneComponent(), which is not populated on the anim-node evaluate path.
+	if (GetResolvedComponentTransformSourceMode(SolverComponent.SpaceMotion.ComponentTransformSource)
+		== ERigDynamicsComponentTransformSource::StartOfFrameSnapshot)
+	{
+		EnsureBeginFrameSnapshotRegistered(ExecuteContext.GetOwningComponent());
+	}
+
+	// Resolve the owning-component transform once, per ComponentTransformSource, and feed it to every
+	// simulation-space update this step so they stay consistent within the frame.
+	const FTransform SourceComponentTM =
+		GetSourceComponentTransform(ExecuteContext, SolverComponent.SpaceMotion.ComponentTransformSource);
 
 	float DeltaTime = ExecuteContext.GetDeltaTime();
 	if (DeltaTimeOverride > 0.0f)
@@ -1229,7 +1459,7 @@ void FRigDynamicsSolver::StepSimulation(
 					Instantiate(ExecuteContext, Hierarchy, SolverComponent);
 				}
 				UpdateSimulationSpaceStateTransforms(
-					ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
+					SourceComponentTM, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
 				const FTransform ComponentToWorldTM = ExecuteContext.GetToWorldSpaceTransform();
 				const FTransform ScaleAndClampingSpaceTM = ResolveSimulationSpaceTM(
 					Hierarchy, SolverComponent.Settings.ReferenceBone, ComponentToWorldTM,
@@ -1295,13 +1525,13 @@ void FRigDynamicsSolver::StepSimulation(
 		// Reset the simulation space state (zeroes stale velocities/accelerations) and snap all
 		// particles to the current animation pose with zero velocity.
 		UpdateSimulationSpaceStateTransforms(
-			ExecuteContext, Hierarchy, SolverComponent, 0.0f, SimulationSpaceState, /*bReset=*/true);
+			SourceComponentTM, Hierarchy, SolverComponent, 0.0f, SimulationSpaceState, true);
 		ResetPoseFromAnimation(Hierarchy);
 		bNeedToResetPose = false;
 	}
 
 	UpdateSimulationSpaceStateTransforms(
-		ExecuteContext, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
+		SourceComponentTM, Hierarchy, SolverComponent, SimulationSpaceDeltaTime, SimulationSpaceState);
 
 	const FTransform ComponentToWorldTM = ExecuteContext.GetToWorldSpaceTransform();
 	const FTransform ScaleAndClampingSpaceTM = ResolveSimulationSpaceTM(

@@ -17,6 +17,9 @@ struct FRigVMExecuteContext;
 struct FRigVMDrawInterface;
 struct FRichCurve;
 class URigHierarchy;
+class USceneComponent;
+struct FRigDynamicsBeginFrameSnapshot;
+enum class ERigDynamicsComponentTransformSource : uint8;
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 DECLARE_LOG_CATEGORY_EXTERN(LogRigDynamics, Warning, Warning);
@@ -83,7 +86,6 @@ public:
 		const FRigVMExecuteContext&        ExecuteContext,
 		URigHierarchy&                     Hierarchy,
 		const FRigDynamicsSolverComponent& SolverComponent,
-		const AActor*                      OwningActorPtr,
 		const float                        DeltaTimeOverride,
 		const float                        SimulationSpaceDeltaTimeOverride,
 		const float                        Alpha,
@@ -233,17 +235,60 @@ private:
 	// the state is fully reset (zeroing velocities/accelerations) - used after teleports or when
 	// resuming from a pass-through that wasn't tracking.
 	static void UpdateSimulationSpaceStateTransforms(
-		const FRigVMExecuteContext&          ExecuteContext,
+		const FTransform&                    InComponentTM,
 		const URigHierarchy&                 Hierarchy,
 		const FRigDynamicsSolverComponent&   SolverComponent,
 		float                                DeltaTime,
 		FRigDynamicsSimulationSpaceState&    OutState,
 		bool                                 bReset = false);
 
+	// Resolves the effective ComponentTransformSource: the ComponentTransformSourceOverride CVar when it
+	// is set (>= 0), otherwise the per-asset AssetSource. A stray CVar value outside the enum range is
+	// clamped into it, so callers can compare the result against the enum directly.
+	static ERigDynamicsComponentTransformSource GetResolvedComponentTransformSourceMode(
+		ERigDynamicsComponentTransformSource AssetSource);
+
+	// Lazily registers a game-thread FCoreDelegates::OnBeginFrame handler that snapshots the owning
+	// component's world transform at the start of each frame (before any movement that frame), for the
+	// StartOfFrameSnapshot ComponentTransformSource mode - the only mode that reads the snapshot.
+	void EnsureBeginFrameSnapshotRegistered(const USceneComponent* OwningComponent);
+
+	// Returns the owning-component world transform to feed the simulation space. AssetSource is the
+	// per-asset ComponentTransformSource (Live / StartOfFrameSnapshot / PredictOnStall), overridable by
+	// the ComponentTransformSourceOverride CVar. Not const because the PredictOnStall mode advances a
+	// small per-frame state machine (see PredictOnStall).
+	FTransform GetSourceComponentTransform(
+		const FRigVMExecuteContext& ExecuteContext, ERigDynamicsComponentTransformSource AssetSource);
+
 private:
 
 	// A name that identifies what owns us - just used for debugging/logging
 	FName OwnerName;
+
+	// Start-of-frame snapshot of the owning component world transform, used by the StartOfFrameSnapshot
+	// ComponentTransformSource mode. Populated on the game thread from an OnBeginFrame handler, read on
+	// the worker during evaluate. Held shared so the game-thread handler can keep it alive via a weak ref.
+	TSharedPtr<FRigDynamicsBeginFrameSnapshot> BeginFrameSnapshot;
+	bool bBeginFrameSnapshotRegistered = false;
+
+	// Worker-thread state backing the PredictOnStall ComponentTransformSource mode. This frame's live
+	// read is compared against the previous frame's: a clean advance feeds the fresh value through (no
+	// lag), while a stalled read (the read-vs-write race, or a source stall) is dead-reckoned forward
+	// for a single frame from the held velocity. All fields advance together once per frame, guarded by
+	// LastUpdateFrame.
+	struct FPredictOnStallData
+	{
+		FTransform PrevLiveTM       = FTransform::Identity; // last live read consumed
+		FTransform LastFedTM        = FTransform::Identity; // last transform returned (prediction base)
+		FVector    HeldLinearVel    = FVector::ZeroVector;  // world units/sec, from the last clean advance
+		FQuat      HeldRotDelta     = FQuat::Identity;      // per-sample rotation change, last clean advance
+		double     HeldRotDeltaTime = 0.0;                  // game-time the rotation delta spans
+		bool       bStallPredicted  = false;                // the current stall run already used its one prediction
+		bool       bHasPrevLive     = false;
+		uint64     LastUpdateFrame  = TNumericLimits<uint64>::Max();
+		FTransform CachedResult     = FTransform::Identity; // result for the current frame (repeat calls)
+	};
+	FPredictOnStallData PredictOnStall;
 
 	// Instantiation can be explicit, or triggered automatically on the StepSimulation call - track
 	// whether it is needed.

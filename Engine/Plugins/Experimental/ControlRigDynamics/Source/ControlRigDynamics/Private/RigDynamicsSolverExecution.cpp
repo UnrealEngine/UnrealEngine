@@ -267,12 +267,9 @@ FRigUnit_StepDynamicsSolver_Execute()
 
 			if (FRigDynamicsSolver* Solver = SolverComponent->GetDynamicsSolver())
 			{
-				const USceneComponent* OwningSceneComponent = ControlRig->GetOwningSceneComponent();
-				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
-
 				Solver->StepSimulation(
-					ExecuteContext, Hierarchy, *SolverComponent, OwningActorPtr,
-					DeltaTimeOverride, SimulationSpaceDeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
+					ExecuteContext, Hierarchy, *SolverComponent, DeltaTimeOverride,
+					SimulationSpaceDeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
 
 				if (Alpha > 0.0f
 					&& CVarControlRigDynamicsAllowVisualization.GetValueOnAnyThread() != 0

@@ -15,9 +15,13 @@
 struct FRigDynamicsSimulationSpaceState
 {
 public:
-	// If DeltaTime > 0 then this does a full update, calculating new velocities etc. If DeltaTime
-	// <= 0 then this just updates the current position and orientation - no changes to velocity etc.
-	// TeleportDetection is used to detect discontinuous simulation-space movement; when one is
+	// If DeltaTime > 0 this does a full update, calculating new velocities and accelerations from the
+	// motion since the last time-advancing frame and detecting teleports. If DeltaTime <= 0 (for
+	// example a frame where the animation update was skipped but the actor still moved) the position
+	// and orientation are still updated so coordinate conversions stay correct, but the velocity
+	// reference (SimulationSpaceForVelocityTM) is left untouched so the next time-advancing frame
+	// measures motion across the whole gap instead of swallowing it as a zero-velocity jump.
+	// TeleportDetection is used to detect discontinuous simulation-space movement. When one is
 	// detected the newly-computed velocities/accelerations are zeroed and UpdatesSinceReset is
 	// reset so the following frame's acceleration is also suppressed via bAccelerationsValid.
 	void Update(
@@ -106,6 +110,13 @@ private:
 
 	// The world-space simulation space TM
 	FTransform SimulationSpaceTM;
+
+	// The simulation-space TM captured at the last frame that advanced time (DeltaTime > 0). Velocity
+	// and teleport detection are measured from this rather than from SimulationSpaceTM, so a zero-delta
+	// frame (animation skipped while the actor kept moving) does not reset the velocity baseline. It
+	// equals SimulationSpaceTM except right after a run of zero-delta frames.
+	FTransform SimulationSpaceForVelocityTM;
+
 	FTransform PrevSimulationSpaceTM;
 	FTransform PrevPrevSimulationSpaceTM;
 

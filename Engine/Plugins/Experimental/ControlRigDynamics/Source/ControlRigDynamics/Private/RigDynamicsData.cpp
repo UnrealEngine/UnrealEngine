@@ -157,6 +157,11 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsInertialForceSettings& Data)
 //======================================================================================================================
 FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceMotion& Data)
 {
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ComponentTransformSource)
+	{
+		Ar << Data.ComponentTransformSource;
+	}
+
 	const bool bNewLayout =
 		Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::MotionScalingAndPerAxisClamps;
 
