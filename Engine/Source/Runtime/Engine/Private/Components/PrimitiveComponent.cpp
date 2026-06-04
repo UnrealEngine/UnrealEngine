@@ -2236,6 +2236,15 @@ void UPrimitiveComponent::SetCastHiddenShadow(bool NewCastHiddenShadow)
 	}
 }
 
+void UPrimitiveComponent::SetCastFarShadow(bool bNewCastFarShadow)
+{
+	if (bNewCastFarShadow != bCastFarShadow)
+	{
+		bCastFarShadow = bNewCastFarShadow;
+		MarkRenderStateDirty();
+	}
+}
+
 void UPrimitiveComponent::SetCastInsetShadow(bool bInCastInsetShadow)
 {
 	if(bInCastInsetShadow != bCastInsetShadow)

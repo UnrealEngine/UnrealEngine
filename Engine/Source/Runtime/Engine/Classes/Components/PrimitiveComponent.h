@@ -1972,6 +1972,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetCastHiddenShadow(bool NewCastHiddenShadow);
 
+	/** Changes the value of bCastFarShadow. */
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetCastFarShadow(bool bNewCastFarShadow);
+
 	/** Changes the value of CastInsetShadow. */
 	UFUNCTION(BlueprintCallable, Category="Rendering")
 	ENGINE_API void SetCastInsetShadow(UPARAM(DisplayName="CastInsetShadow") bool bInCastInsetShadow);
