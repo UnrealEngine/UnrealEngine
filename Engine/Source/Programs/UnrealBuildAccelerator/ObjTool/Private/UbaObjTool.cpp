@@ -321,7 +321,7 @@ namespace uba
 				~ExtAcc()
 				{
 					SCOPED_CRITICAL_SECTION(cs, _);
-					g.insert(l.begin(), l.end());
+					g.merge_move(l);
 				}
 			};
 
@@ -365,12 +365,12 @@ namespace uba
 				{
 					{
 						SCOPED_CRITICAL_SECTION(cs, _);
-						ge.insert(le.begin(), le.end());
+						ge.merge_move(le);
 					}
 					{
 						SCOPED_CRITICAL_SECTION(cs2, _);
-						gi.insert(li.begin(), li.end());
-						gx.insert(lx.begin(), lx.end());
+						gi.merge_move(li);
+						gx.merge_move(lx);
 					}
 				}
 			};
@@ -487,7 +487,7 @@ namespace uba
 			StringBuffer<> currentDir;
 			GetCurrentDirectoryW(currentDir);
 			currentDir.EnsureEndsWithSlash();
-			ImportLibWriter writer;
+
 			if (objFilesForImpLib.empty() && !objFile.empty())
 				objFilesForImpLib.push_back(objFile);
 
@@ -520,11 +520,14 @@ namespace uba
 			bool targetIsElf = platform.find(TC("Linux")) != TString::npos || platform.find(TC("Android")) != TString::npos;
 			if (targetIsElf)
 			{
+				// Stub must match the real .so's dynamic symbol table: only default-visible symbols are auto-exported,
+				// so skip hidden ones (they aren't in the real lib's dynsym unless promoted, which doesn't apply here).
 				UnorderedExports merged;
 				for (ObjectFile* o : objFiles)
 					if (o)
 						for (auto& kv : o->GetExports())
-							merged.try_emplace(kv.first, kv.second);
+							if (!kv.second.isHidden)
+								merged.try_emplace(kv.first, kv.second);
 				if (impLibName.empty()) // SONAME: fall back to the output filename
 				{
 					StringBuffer<> n;
@@ -538,7 +541,10 @@ namespace uba
 					return -1;
 			}
 			else
+			{
+				ImportLibWriter writer;
 				writer.Write(logger, objFiles, impLibName.c_str(), impLibFile.c_str());
+			}
 		}
 		else
 		{

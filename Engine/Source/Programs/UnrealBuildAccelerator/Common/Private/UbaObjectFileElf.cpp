@@ -162,31 +162,30 @@ namespace uba
 					u32 symbolBinding = ELF64_ST_BIND(symbol.st_info);
 					u32 symbolVisibility = ELF64_ST_VISIBILITY(symbol.st_other);
 
-					// A hidden/internal global is not placed in the linked .so's dynamic symbol table, so it must not
-					// appear as an export (otherwise a generated import stub would over-export vs the real library).
-					bool isExportable = symbolVisibility == STV_DEFAULT || symbolVisibility == STV_PROTECTED;
+					// Keep hidden/internal globals as exports too, tagged isHidden. Visible symbols are auto-exported;
+					// hidden ones are candidates that downstream logic (the merge strip pass) promotes to exported only
+					// when a dependent imports them. Dropping hidden here would empty the .exi for hidden-by-default
+					// platforms (e.g. Sony), breaking export promotion.
+					bool isHidden = !(symbolVisibility == STV_DEFAULT || symbolVisibility == STV_PROTECTED);
 
 					if (symbolBinding == STB_GLOBAL)
 					{
 						if (symbolType != STT_NOTYPE)
 						{
-							if (isExportable)
-							{
-								std::string tmp = symbolName;
-								StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-								m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size});
-							}
+							std::string tmp = symbolName;
+							StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
+							m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size, u8(isHidden)});
 						}
 						else
 							m_imports.emplace(symbolName);
 					}
 					else if (symbolBinding == STB_WEAK)
 					{
-						if (symbolType != STT_NOTYPE && isExportable)
+						if (symbolType != STT_NOTYPE)
 						{
 							std::string tmp = symbolName;
 							StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-							m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size});
+							m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size, u8(isHidden)});
 						}
 					}
 					else if (symbolBinding == STB_LOCAL)
@@ -195,7 +194,7 @@ namespace uba
 							continue;
 						std::string tmp = symbolName;
 						StringKey key = ToStringKeyRaw(tmp.data(), tmp.size());
-						m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size});
+						m_exports.emplace(key, ExportInfo{std::move(tmp), u8(symbolType == STT_OBJECT), 0, symbol.st_size, u8(isHidden)});
 					}
 				}
 			}
