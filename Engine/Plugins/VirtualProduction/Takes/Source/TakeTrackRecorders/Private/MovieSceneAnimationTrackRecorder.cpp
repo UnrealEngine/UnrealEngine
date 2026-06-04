@@ -376,6 +376,16 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 			{
 				// We capture world space transforms for actors if they're attached, but we're not recording the attachment parent
 				bRecordInWorldSpace = !OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachParent->GetOwner());
+
+				// When the attach parent IS being recorded, the parent's recording owns all world-space
+				// movement and this mesh's pose belongs entirely in the bone track. Stripping the root
+				// bone here would eat any anim BP root-bone contribution (e.g. an idle pose that rotates
+				// the root). bRemoveRootAnimation is only meaningful paired with world-space recording;
+				// keep them flipped together.
+				if (!bRecordInWorldSpace)
+				{
+					bRootWasRemoved = false;
+				}
 			}
 
 			FFrameRate SampleRate = MovieScene->GetDisplayRate();
