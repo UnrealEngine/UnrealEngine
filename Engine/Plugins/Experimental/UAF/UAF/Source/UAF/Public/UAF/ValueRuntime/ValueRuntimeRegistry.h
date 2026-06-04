@@ -88,7 +88,7 @@ namespace UE::UAF
 			{
 				typename TBoundValueMap<ValueType>::FConstructArgs TypedArgs(Args.TypedSet, Args.ValueType, Args.ReallocFun);
 
-				return MakeBoundValueMap<ValueType>(Args);
+				return MakeBoundValueMap<ValueType>(TypedArgs);
 			});
 	}
 

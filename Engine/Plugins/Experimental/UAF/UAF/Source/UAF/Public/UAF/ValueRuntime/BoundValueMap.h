@@ -156,6 +156,12 @@ namespace UE::UAF
 		// Value accessors by index
 		[[nodiscard]] const InValueType& operator[](FAttributeSetIndex Index) const;
 
+		// Typed equivalent for FBoundValueMap::SetValue
+		void SetValue(FAttributeSetIndex Index, const InValueType& Value);
+
+		// Typed equivalent for FBoundValueMap::GetValue
+		[[nodiscard]] InValueType GetValue(FAttributeSetIndex Index) const;
+
 		// Returns a pointer to the contiguous values held within
 		[[nodiscard]] InValueType* GetData();
 
@@ -163,20 +169,9 @@ namespace UE::UAF
 		[[nodiscard]] const InValueType* GetData() const;
 
 		// Returns the total size required for an instance of a map of this type
-		[[nodiscard]] static int32 CalculateAllocationSize(int32 NumAttributes);
+		template<class ConstructArgsType>
+		[[nodiscard]] static int32 CalculateAllocationSize(const ConstructArgsType& Args, int32 NumValues);
 
-		// Typed equivalent for FBoundValueMap::SetValue
-		void SetValue(FAttributeSetIndex Index, const InValueType& Value)
-		{
-			FBoundValueMap::SetValue<InValueType>(Index, Value);
-		}
-
-		// Typed equivalent for FBoundValueMap::GetValue
-		[[nodiscard]] InValueType GetValue(FAttributeSetIndex Index) const
-		{
-			return FBoundValueMap::GetValue<InValueType>(Index);
-		}
-		
 	protected:
 		// Constructs a map
 		TBoundValueMap(const FConstructArgs& Args, int32 AllocatedSize);
@@ -189,14 +184,14 @@ namespace UE::UAF
 		virtual void SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr) override;
 		virtual void GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const override;
 
-		template<class T>
-		friend TBoundValueMap<T>* MakeBoundValueMap(const typename TBoundValueMap<T>::FConstructArgs& Args);
+		template<class ValueType, class ConstructArgsType>
+		friend TBoundValueMap<ValueType>* MakeBoundValueMap(const ConstructArgsType& Args);
 	};
 
 	// Allocates and constructs a new bound value map for the specified value type
 	// Bound value maps and their values are contiguous in memory
-	template<class ValueType>
-	TBoundValueMap<ValueType>* MakeBoundValueMap(const typename TBoundValueMap<ValueType>::FConstructArgs& Args);
+	template<class ValueType, class ConstructArgsType>
+	TBoundValueMap<ValueType>* MakeBoundValueMap(const ConstructArgsType& Args);
 
 	// Releases and destroys the specified bound value map
 	void ReleaseBoundValueMap(FBoundValueMap* Map);
@@ -260,7 +255,7 @@ namespace UE::UAF
 	{
 		const int32 NumAttributes = Args.TypedSet->Num();
 
-		check(InAllocatedSize == TBoundValueMap<InValueType>::CalculateAllocationSize(NumAttributes));
+		check(InAllocatedSize == TBoundValueMap<InValueType>::CalculateAllocationSize(Args, NumAttributes));
 
 		if (NumAttributes != 0)
 		{
@@ -365,6 +360,20 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
+	inline void TBoundValueMap<InValueType>::SetValue(FAttributeSetIndex Index, const InValueType& Value)
+	{
+		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
+		GetData()[Index.GetInt()] = Value;
+	}
+
+	template<class InValueType>
+	inline InValueType TBoundValueMap<InValueType>::GetValue(FAttributeSetIndex Index) const
+	{
+		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
+		return GetData()[Index.GetInt()];
+	}
+
+	template<class InValueType>
 	inline InValueType* TBoundValueMap<InValueType>::GetData()
 	{
 		return reinterpret_cast<InValueType*>(ValuesPtr);
@@ -409,17 +418,20 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline int32 TBoundValueMap<InValueType>::CalculateAllocationSize(int32 NumAttributes)
+	template<class ConstructArgsType>
+	inline int32 TBoundValueMap<InValueType>::CalculateAllocationSize(const ConstructArgsType& Args, int32 NumValues)
 	{
-		return Align(sizeof(TBoundValueMap<InValueType>), alignof(InValueType)) + sizeof(InValueType) * NumAttributes;
+		return Align(sizeof(TBoundValueMap<InValueType>), alignof(InValueType)) + sizeof(InValueType) * NumValues;
 	}
 
-	template<class ValueType>
-	inline TBoundValueMap<ValueType>* MakeBoundValueMap(const typename TBoundValueMap<ValueType>::FConstructArgs& Args)
+	template<class ValueType, class ConstructArgsType>
+	inline TBoundValueMap<ValueType>* MakeBoundValueMap(const ConstructArgsType& Args)
 	{
+		static_assert(std::is_base_of_v<FBoundValueMap::FDefaultConstructArgs, ConstructArgsType>, "Construction arguments must derive from FBoundValueMap::FDefaultConstructArgs.");
+
 		// We allocate the map and its values in a contiguous buffer part of a single allocation
 		// As such, the map struct ends up being a small header
-		const int32 AllocationSize = TBoundValueMap<ValueType>::CalculateAllocationSize(Args.TypedSet->Num());
+		const int32 AllocationSize = TBoundValueMap<ValueType>::CalculateAllocationSize(Args, Args.TypedSet->Num());
 
 		// Allocate our single buffer
 		uint8* Ptr = (*Args.ReallocFun)(nullptr, 0, AllocationSize);
