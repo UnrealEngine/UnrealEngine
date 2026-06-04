@@ -17,7 +17,7 @@ static FAutoConsoleVariableRef CVarStreamableJITAsyncLoadingInitialBatchingFacto
 	ECVF_Default
 );
 
-void FStreamableAsyncLoader::AddAsyncLoadRequest(const FPackagePath& InPackagePath, FStreamableAsyncLoaderRequestQueuedDelegate&& InRequestQueuedDelegate, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority)
+int32 FStreamableAsyncLoader::AddAsyncLoadRequest(const FPackagePath& InPackagePath, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority)
 {
 	int32 RequestID = LoadPackageAsync(InPackagePath,
 		NAME_None /* PackageNameToCreate */,
@@ -25,8 +25,11 @@ void FStreamableAsyncLoader::AddAsyncLoadRequest(const FPackagePath& InPackagePa
 		PKG_None /* InPackageFlags */,
 		INDEX_NONE /* InPIEInstanceID */,
 		InPriority /* InPackagePriority */);
-	InRequestQueuedDelegate.ExecuteIfBound(RequestID);
 	UE_LOGF(LogStreamableAsyncLoading, Verbose, "FStreamableAsyncLoader queued async load request [Package:%ls] [Priority: %d] [RequestID]:%d", *InPackagePath.GetDebugName(), InPriority, RequestID);
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+	FStreamableManagerProfiling::OnStreamableQueuedForAsyncLoad();
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+	return RequestID;
 }
 
 void FStreamableAsyncLoader::StartAsyncLoadRequests()
@@ -56,14 +59,15 @@ FStreamableJustInTimeAsyncLoader::~FStreamableJustInTimeAsyncLoader()
 #endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
 }
 
-void FStreamableJustInTimeAsyncLoader::AddAsyncLoadRequest(const FPackagePath& InPackagePath, FStreamableAsyncLoaderRequestQueuedDelegate&& InRequestQueuedDelegate, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority)
+int32 FStreamableJustInTimeAsyncLoader::AddAsyncLoadRequest(const FPackagePath& InPackagePath, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority)
 {
 	// This is expected to be called on the game thread when setting up the async loader with requests.
 	check(IsInGameThread());
 	
 	// InPriority is ignored here and queried from the handle when queueing requests.
-	AsyncLoadRequests.Enqueue(InPackagePath, MoveTemp(InRequestQueuedDelegate), MoveTemp(InCompletionDelegate));
+	AsyncLoadRequests.Enqueue(InPackagePath, MoveTemp(InCompletionDelegate));
 	TotalRemainingRequests.fetch_add(1, std::memory_order_relaxed);
+	return INDEX_NONE;
 }
 
 void FStreamableJustInTimeAsyncLoader::StartAsyncLoadRequests()
@@ -185,9 +189,12 @@ void FStreamableJustInTimeAsyncLoader::KickLoadingRequest(const FStreamableJITAs
 		.PackagePriority = LoadPriority // Queue using updated priorities.
 	};
 	int32 RequestID = LoadPackageAsync(AsyncLoadRequest.PackagePath, MoveTemp(LoadPackageAsyncOptionalParams));
-	AsyncLoadRequest.RequestQueuedDelegate.ExecuteIfBound(RequestID);
 	UE_LOGF(LogStreamableAsyncLoading, Verbose, "FStreamableJustInTimeAsyncLoader queued async load request [Package:%ls] [Priority: %d] [RequestID]:%d", *AsyncLoadRequest.PackagePath.GetDebugName(), LoadPriority, RequestID);
 	TotalRemainingRequests.fetch_sub(1, std::memory_order_relaxed);
+
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+	FStreamableManagerProfiling::OnStreamableQueuedForAsyncLoad();
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
 }
 
 void FStreamableJustInTimeAsyncLoader::UpdateHandleState()

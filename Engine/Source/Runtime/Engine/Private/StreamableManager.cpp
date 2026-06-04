@@ -1526,13 +1526,8 @@ struct FStreamable
 	/** Handles waiting for this to load. Handles may be duplicated with redirectors. */
 	TArray< TSharedRef< FStreamableHandle> > LoadingHandles;
 
-#if UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
-	/** Id for async load request with async loading system */
-	std::atomic<int32> RequestId = INDEX_NONE;
-#else
 	/** Id for async load request with async loading system */
 	int32 RequestId = INDEX_NONE;
-#endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 
 	/** If this object is currently being loaded */
 	bool bAsyncLoadRequestOutstanding = false;
@@ -1901,27 +1896,8 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 						}
 					});
 
-				const bool bIsUsingJITLoader = Handle->IsUsingJustInTimeAsyncLoader();
-				FStreamableAsyncLoaderRequestQueuedDelegate RequestQueuedDelegate = FStreamableAsyncLoaderRequestQueuedDelegate::CreateLambda(
-					[bIsUsingJITLoader, Existing](int32 InRequestID)
-					{
-#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
-						FStreamableManagerProfiling::OnStreamableQueuedForAsyncLoad();
-#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
-						// Avoid accessing FStreamble's on the ALT if using JIT async loader. Could lead to a race condition between GT and ALT.
-						// RequestIDs are not populated for JIT async loaders. When flushing a streamable handle that is JIT async loaded:
-						// 1. Completed requests will succeed FindInMemory and not re-queue async load requests
-						// 2. In-flight requests will be re-queued and flushed.
-						// (See FStreamableManager::CancelJITLoadsRecursively)
-						if (!bIsUsingJITLoader)
-						{
-							Existing->RequestId = InRequestID;
-						}
-					});
-
-				AsyncLoader->AddAsyncLoadRequest(
+				Existing->RequestId = AsyncLoader->AddAsyncLoadRequest(
 					PackagePath,
-					MoveTemp(RequestQueuedDelegate),
 					MoveTemp(LoadPackageAsyncDelegate),
 					Handle->GetPriority()
 				);

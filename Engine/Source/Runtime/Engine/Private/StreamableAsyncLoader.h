@@ -7,8 +7,6 @@
 #include "Containers/SpscQueue.h"
 #include "UObject/UObjectGlobals.h"
 
-using FStreamableAsyncLoaderRequestQueuedDelegate = TTSDelegate<void(int32)>;
-
 struct FStreamableHandle;
 
 /**
@@ -23,11 +21,10 @@ public:
 	/**
 	* Adds a package for load to the existing queue. The package request may be started or queued until the call to `StartAsyncLoadRequests`.
 	* @param	InPackagePath				The package to be loaded.
-	* @param	InRequestQueuedDelegate		Called when each request is queued. Called on either the game thread or the async loading thread with the request ID for the pushed request.
 	* @param	InCompletionDelegate		Completion callback to be called per when the package is fully loaded. Called on the game thread.
 	* @param	InPriority					Priority of the request
 	*/
-	virtual void AddAsyncLoadRequest(const FPackagePath& InPackagePath, FStreamableAsyncLoaderRequestQueuedDelegate&& InRequestQueuedDelegate, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority) = 0;
+	virtual int32 AddAsyncLoadRequest(const FPackagePath& InPackagePath, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority) = 0;
 	
 	/**
 	* Starts async load requests if not started earlier.
@@ -42,7 +39,7 @@ class FStreamableAsyncLoader final : public IStreamableAsyncLoader
 {
 public:
 	// Begin IStreamableAsyncLoader interface.
-	void AddAsyncLoadRequest(const FPackagePath& InPackagePath, FStreamableAsyncLoaderRequestQueuedDelegate&& InRequestQueuedDelegate, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority) override;
+	int32 AddAsyncLoadRequest(const FPackagePath& InPackagePath, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority) override;
 	void StartAsyncLoadRequests() override;
 	// End IStreamableAsyncLoader interface.
 };
@@ -58,7 +55,7 @@ public:
 	~FStreamableJustInTimeAsyncLoader() override;
 
 	// Begin IStreamableAsyncLoader interface.
-	void AddAsyncLoadRequest(const FPackagePath& InPackagePath, FStreamableAsyncLoaderRequestQueuedDelegate&& InRequestQueuedDelegate, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority) override;
+	int32 AddAsyncLoadRequest(const FPackagePath& InPackagePath, FLoadPackageAsyncDelegate&& InCompletionDelegate, TAsyncLoadPriority InPriority) override;
 	void StartAsyncLoadRequests() override;
 	// End IStreamableAsyncLoader interface.
 
@@ -66,7 +63,6 @@ private:
 	struct FStreamableJITAsyncLoadRequest
 	{
 		FPackagePath PackagePath;
-		FStreamableAsyncLoaderRequestQueuedDelegate RequestQueuedDelegate;
 		FLoadPackageAsyncDelegate CompletionDelegate;
 	};
 	using FStreamableJITAsyncLoadRequests = TSpscQueue<FStreamableJITAsyncLoadRequest>;
