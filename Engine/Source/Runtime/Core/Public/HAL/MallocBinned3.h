@@ -285,7 +285,7 @@ public:
 	// +1 enables PoolIndexToBinSize(~0u / -1) dummy access that helps avoid PoolIndex == 0 branching in Realloc(),
 	// see ((!PoolIndex) | (NewSize > PoolIndexToBinSize(static_cast<uint32>(PoolIndex - 1)))
 	static uint16 SmallBinSizesShifted[UE_MB3_SMALL_POOL_COUNT + 1];
-	static FMallocBinned3* MallocBinned3;
+	static CORE_API FMallocBinned3* MallocBinned3;
 
 	static uint8* Binned3BaseVMPtr;
 	FPlatformMemory::FPlatformVirtualMemoryBlock Binned3BaseVMBlock;

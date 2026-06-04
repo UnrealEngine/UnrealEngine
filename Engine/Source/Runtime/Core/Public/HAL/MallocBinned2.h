@@ -339,7 +339,7 @@ public:
 	virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
 	
 	static uint16 SmallBinSizes[UE_MB2_SMALL_POOL_COUNT];
-	static FMallocBinned2* MallocBinned2;
+	static CORE_API FMallocBinned2* MallocBinned2;
 	// Mapping of sizes to small table indices
 	static uint8 MemSizeToPoolIndex[1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_BIN_SIZE_SHIFT)];
 
