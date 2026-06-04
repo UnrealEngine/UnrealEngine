@@ -106,10 +106,10 @@ static FAutoConsoleVariableRef CVarD3D12RayTracingGPUValidation(
 // If the static_assert fires the assumptions it is predicated on have been
 // violated and the code should be revisited
 #if WITH_MGPU
-#define FOREACH_GPU(Condition, Function) for (uint32 GPUIndex = 0; Condition; ++GPUIndex) Function
+#define FOREACH_GPU(Condition) for (uint32 GPUIndex = 0; Condition; ++GPUIndex)
 #else
 static_assert(MAX_NUM_GPUS == 1 && GNumExplicitGPUsForRendering == 1);
-#define FOREACH_GPU(Condition, Function) { constexpr uint32 GPUIndex = 0; Function }
+#define FOREACH_GPU(Condition) if constexpr (constexpr uint32 GPUIndex = 0; true)
 #endif
 
 // Ray tracing stat counters
@@ -151,6 +151,46 @@ DECLARE_CYCLE_STAT(TEXT("DispatchRays"), STAT_D3D12DispatchRays, STATGROUP_D3D12
 DECLARE_CYCLE_STAT(TEXT("ClusterOperation"), STAT_D3D12ClusterOperation, STATGROUP_D3D12RayTracing);
 
 static ERayTracingAccelerationStructureFlags GetRayTracingAccelerationStructureBuildFlags(const FRayTracingGeometryInitializer& Initializer);
+
+static FORCEINLINE void IncrementBLASMemoryStats(uint64 Size, bool bDynamic)
+{
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, Size);
+	if (bDynamic)
+	{
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, Size);
+	}
+	else
+	{
+		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, Size);
+	}
+}
+
+static FORCEINLINE void DecrementBLASMemoryStats(uint64 Size, bool bDynamic)
+{
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, Size);
+	if (bDynamic)
+	{
+		DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, Size);
+	}
+	else
+	{
+		DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, Size);
+	}
+}
+
+static FORCEINLINE void IncrementTLASMemoryStats(uint64 Size)
+{
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, Size);
+}
+
+static FORCEINLINE void DecrementTLASMemoryStats(uint64 Size)
+{
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, Size);
+	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, Size);
+}
 
 #if WITH_NVAPI
 DEFINE_ENUM_FLAG_OPERATORS(NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS_EX);
@@ -3857,24 +3897,15 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	}
 
 	// Allocate acceleration structure buffer
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 
 		PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(Adapter, GPUIndex, SizeInfo.ResultSize, ERayTracingBufferType::AccelerationStructure, DebugName);
 		PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
 
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		if (Initializer.bAllowUpdate)
-		{
-			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		}
-		else
-		{
-			INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		}
-	});
+		IncrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), Initializer.bAllowUpdate);
+	}
 
 	switch (Initializer.GeometryType)
 	{
@@ -3894,7 +3925,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 		RHICmdList.EnqueueLambda([this, SrcResourceLoc = MoveTemp(SrcResourceLoc), bForRendering](FRHICommandListBase& ExecutingCmdList)
 		{
-			FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+			FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 			{
 				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 				FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
@@ -3916,7 +3947,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 					RegisterAsRenameListener(GPUIndex);
 					SetupHitGroupSystemParameters(GPUIndex);
 				}
-			});
+			}
 
 			SetDirty(FRHIGPUMask::All(), false);
 		});
@@ -3926,26 +3957,26 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	else
 	{
 		// Offline data already registered via FD3D12RHICommandInitializeRayTracingGeometry
-		FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+		FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 		{
 			RegisterAsRenameListener(GPUIndex);
-		});
+		}
 	}
 }
 
 void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 {
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		::Swap(PerGPUData[GPUIndex].AccelerationStructureBuffer, Other.PerGPUData[GPUIndex].AccelerationStructureBuffer);
 		::Swap(PerGPUData[GPUIndex].bIsAccelerationStructureDirty, Other.PerGPUData[GPUIndex].bIsAccelerationStructureDirty);
-	});
+	}
 	::Swap(AccelerationStructureCompactedSize, Other.AccelerationStructureCompactedSize);
 
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		UnregisterAsRenameListener(GPUIndex);
-	});
+	}
 
 	Initializer = Other.Initializer;
 
@@ -3953,11 +3984,11 @@ void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
 
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		RegisterAsRenameListener(GPUIndex);
 		SetupHitGroupSystemParameters(GPUIndex);
-	});
+	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 	++ResourceGeneration;
@@ -3969,7 +4000,7 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 	UnregisterD3D12RayTracingGeometry(this);
 
 	// Remove compaction request if still pending
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 		if (PerGPUState.bHasPendingCompactionRequests)
@@ -3980,34 +4011,23 @@ void FD3D12RayTracingGeometry::ReleaseUnderlyingResource()
 			check(bRequestFound);
 			PerGPUState.bHasPendingCompactionRequests = false;
 		}
-	});
+	}
 
 	// Unregister as dependent resource on vertex and index buffers & clear the SRVs
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 		PerGPUState.HitGroupSystemIndexBufferSRV.Reset();
 		PerGPUState.HitGroupSystemSegmentVertexBufferSRVs.Empty();
 
 		UnregisterAsRenameListener(GPUIndex);
-	});
+	}
 
 	for (FPerGPUState& GPUState : PerGPUData)
 	{
 		if (GPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
-
-			ERayTracingAccelerationStructureFlags BuildFlags = GetRayTracingAccelerationStructureBuildFlags(Initializer);
-			if (EnumHasAllFlags(BuildFlags, ERayTracingAccelerationStructureFlags::AllowUpdate))
-			{
-				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingDynamicBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			}
-			else
-			{
-				DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			}
+			DecrementBLASMemoryStats(GPUState.AccelerationStructureBuffer->GetSize(), Initializer.bAllowUpdate);
 		}
 	}
 
@@ -4629,9 +4649,7 @@ void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext
 		return;
 	}
 
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	DecrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), /*bDynamic=*/ false);
 
 	UnregisterD3D12RayTracingGeometry(this);
 
@@ -4641,9 +4659,7 @@ void FD3D12RayTracingGeometry::CompactAccelerationStructure(FD3D12CommandContext
 	PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(CommandContext.GetParentAdapter(), InGPUIndex, InSizeAfterCompaction, ERayTracingBufferType::AccelerationStructure, DebugName);
 	PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
 
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	INC_MEMORY_STAT_BY(STAT_D3D12RayTracingStaticBLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+	IncrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), /*bDynamic=*/ false);
 
 	CommandContext.UpdateResidency(OldAccelerationStructure->GetResource());
 	CommandContext.UpdateResidency(PerGPUState.AccelerationStructureBuffer->GetResource());
@@ -4689,8 +4705,7 @@ void FD3D12RayTracingScene::ReleaseBuffer()
 	{
 		if (GPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, GPUState.AccelerationStructureBuffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, GPUState.AccelerationStructureBuffer->GetSize());
+			DecrementTLASMemoryStats(GPUState.AccelerationStructureBuffer->GetSize());
 		}
 
 		GPUState.AccelerationStructureBuffer = nullptr;
@@ -4701,21 +4716,19 @@ void FD3D12RayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOffs
 {
 	check(SizeInfo.ResultSize + InBufferOffset <= InBuffer->GetSize());
 
-	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num(),
+	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 
 		if (PerGPUState.AccelerationStructureBuffer)
 		{
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-			DEC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
+			DecrementTLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize());
 		}
 
 		PerGPUState.AccelerationStructureBuffer = FD3D12CommandContext::RetrieveObject<FD3D12Buffer>(InBuffer, GPUIndex);
 
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingUsedVideoMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-		INC_MEMORY_STAT_BY(STAT_D3D12RayTracingTLASMemory, PerGPUState.AccelerationStructureBuffer->GetSize());
-	});
+		IncrementTLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize());
+	}
 
 	BufferOffset = InBufferOffset;
 }
@@ -5230,7 +5243,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 #endif
 			{
 				// We need to keep D3D12_RAYTRACING_GEOMETRY_DESCs that are used in D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC alive.
-			const uint32 NumGeometryDescs = Geometry->GetInitializer().Segments.Num();
+				const uint32 NumGeometryDescs = Geometry->GetInitializer().Segments.Num();
 				D3D12_RAYTRACING_GEOMETRY_DESC* LocalGeometryDescsMemory = (D3D12_RAYTRACING_GEOMETRY_DESC*)FMemStack::Get().Alloc(NumGeometryDescs * sizeof(D3D12_RAYTRACING_GEOMETRY_DESC), alignof(D3D12_RAYTRACING_GEOMETRY_DESC));
 				TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> LocalGeometryDescs = MakeArrayView(LocalGeometryDescsMemory, NumGeometryDescs);
 
@@ -6940,5 +6953,7 @@ void FD3D12CommandContext::RHIExecuteMultiIndirectClusterOperation(const FRayTra
 	checkNoEntry();
 #endif // WITH_NVAPI
 }
+
+#undef FOREACH_GPU
 
 #endif // D3D12_RHI_RAYTRACING
