@@ -9,7 +9,6 @@ using System.Reflection;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using static UnrealBuildTool.DataDrivenPlatformInfo;
 
 namespace UnrealBuildTool
@@ -327,19 +326,19 @@ namespace UnrealBuildTool
 		private static void RegisterPlatforms(bool bIncludeNonInstalledPlatforms, bool bHostPlatformOnly, string[] ArgumentsForPerPlatform, bool bArgumentsAreForUBT, ILogger Logger)
 		{
 			// Initialize the installed platform info
-			using (GlobalTracer.Instance.BuildSpan("Initializing InstalledPlatformInfo").StartActive())
+			using (UbtTracer.StartActiveSpan("Initializing InstalledPlatformInfo"))
 			{
 				InstalledPlatformInfo.Initialize();
 			}
 
-			using (GlobalTracer.Instance.BuildSpan("Initializing PerPlatformSDKs").StartActive())
+			using (UbtTracer.StartActiveSpan("Initializing PerPlatformSDKs"))
 			{
 				InitializePerPlatformSDKs(ArgumentsForPerPlatform, bArgumentsAreForUBT, Logger);
 			}
 
 			// Find and register all tool chains and build platforms that are present
 			Type[] AllTypes;
-			using (GlobalTracer.Instance.BuildSpan("Querying types").StartActive())
+			using (UbtTracer.StartActiveSpan("Querying types"))
 			{
 				AllTypes = Assembly.GetExecutingAssembly().GetTypes();
 			}
@@ -352,7 +351,7 @@ namespace UnrealBuildTool
 					if (CheckType.IsSubclassOf(typeof(UEBuildPlatformFactory)))
 					{
 						Logger.LogDebug("    Registering build platform: {Platform}", CheckType.ToString());
-						using (GlobalTracer.Instance.BuildSpan(CheckType.Name).StartActive())
+						using (UbtTracer.StartActiveSpan(CheckType.Name))
 						{
 							UEBuildPlatformFactory TempInst = (UEBuildPlatformFactory)Activator.CreateInstance(CheckType)!;
 

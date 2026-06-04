@@ -7,8 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using static UnrealBuildTool.DataDrivenPlatformInfo;
 
@@ -68,10 +67,7 @@ namespace UnrealBuildTool
 
 		public void Clean(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ILogger Logger)
 		{
-			using ScopedTimer CleanTimer = new ScopedTimer("CleanMode.Clean()", Logger);
-			using IScope Scope = GlobalTracer.Instance.BuildSpan("CleanMode.Clean()").StartActive();
-
-			using ITimelineEvent _ = Timeline.ScopeEvent("Cleaning");
+			using TelemetrySpan Scope = UbtTracer.StartActiveSpan("CleanMode.Clean()");
 
 			if (TargetDescriptors.Count == 0)
 			{
@@ -94,7 +90,7 @@ namespace UnrealBuildTool
 			HashSet<FileReference> FilesToDelete = new HashSet<FileReference>();
 			HashSet<DirectoryReference> DirectoriesToDelete = new HashSet<DirectoryReference>();
 
-			using (ScopedTimer GatherTimer = new ScopedTimer("Find paths to clean", Logger))
+			using (UbtTracer.StartActiveSpan("Find paths to clean"))
 			{
 				for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
 				{
@@ -231,7 +227,7 @@ namespace UnrealBuildTool
 			}
 
 			// Ensure no overlap between directories
-			using (ScopedTimer Timer = new ScopedTimer("Ensure no directory overlap", Logger))
+			using (UbtTracer.StartActiveSpan("Ensure no directory overlap"))
 			{
 				HashSet<DirectoryReference> SubdirectoriesToDelete = new(DirectoriesToDelete.Count);
 				foreach (DirectoryReference Directory in DirectoriesToDelete)
@@ -250,7 +246,7 @@ namespace UnrealBuildTool
 			}
 
 			// Remove any files that are contained within one of the directories
-			using (ScopedTimer Time = new ScopedTimer("Ensure no file overlap", Logger))
+			using (UbtTracer.StartActiveSpan("Ensure no file overlap"))
 			{
 				FilesToDelete.RemoveWhere(File =>
 				{
@@ -270,10 +266,10 @@ namespace UnrealBuildTool
 
 			Task DeleteDirectories = Task.Run(() =>
 			{
-				using ScopedTimer Timer = new ScopedTimer($"Delete {DirectoriesToDelete.Count} directories", Logger);
+				using TelemetrySpan DeleteDirectoriesSpan = UbtTracer.StartActiveSpan($"Delete {DirectoriesToDelete.Count} directories");
 				Parallel.ForEach(DirectoriesToDelete, DirectoryToDelete =>
 				{
-					using ScopedTimer Timer = new ScopedTimer($"Delete directory '{DirectoryToDelete}'", Logger, bIncreaseIndent: false);
+					using TelemetrySpan DeleteDirectorySpan = UbtTracer.StartActiveSpan($"Delete directory '{DirectoryToDelete}'");
 
 					if (DirectoryReference.Exists(DirectoryToDelete))
 					{
@@ -298,7 +294,7 @@ namespace UnrealBuildTool
 
 			Task DeleteFiles = Task.Run(() =>
 			{
-				using ScopedTimer Timer = new ScopedTimer($"Delete {FilesToDelete.Count} files", Logger);
+				using TelemetrySpan Timer = UbtTracer.StartActiveSpan($"Delete {FilesToDelete.Count} files");
 				Parallel.ForEach(FilesToDelete, FileToDelete =>
 				{
 					if (FileReference.Exists(FileToDelete))

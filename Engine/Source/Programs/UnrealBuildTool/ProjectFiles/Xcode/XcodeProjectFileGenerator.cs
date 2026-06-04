@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -530,7 +531,7 @@ namespace UnrealBuildTool
 
 		protected override void AddAdditionalNativeTargetInformation(PlatformProjectGeneratorCollection PlatformProjectGenerators, List<(ProjectFile, ProjectTarget)> Targets, ILogger Logger)
 		{
-			using ITimelineEvent Timer = Timeline.ScopeEvent("Adding additional Xcode project info", Logger);
+			using TelemetrySpan Timer = UbtTracer.StartActiveSpan("Adding additional Xcode project info");
 			DateTime MainStart = DateTime.UtcNow;
 
 			ParallelOptions Options = new ParallelOptions
@@ -631,7 +632,6 @@ namespace UnrealBuildTool
 					Logger.LogDebug("GettingNativeInfo [{Project} / {Platform}] {TimeMs}ms", TargetProjectFile.ProjectFilePath.GetFileNameWithoutAnyExtensions(), Platform, (DateTime.UtcNow - Start).TotalMilliseconds);
 				}
 			});
-			Timer.Finish();
 		}
 	}
 }

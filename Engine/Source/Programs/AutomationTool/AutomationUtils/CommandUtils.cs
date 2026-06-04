@@ -19,6 +19,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Serialization;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
@@ -121,6 +122,8 @@ namespace AutomationTool
 		/// Access to scoped services which are created per command
 		/// </summary>
 		public static IServiceScope ServiceScope { get; set; } = null!;
+
+		public static Tracer GlobalTracer => ServiceProvider.GetService<Tracer>();
 
 		/// <summary>
 		/// Global activity source for UAT. Can be used to add trace data and additional context to logs.

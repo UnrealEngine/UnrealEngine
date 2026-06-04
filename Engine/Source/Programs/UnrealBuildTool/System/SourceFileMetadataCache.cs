@@ -10,7 +10,6 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -167,7 +166,7 @@ namespace UnrealBuildTool
 
 			if (FileReference.Exists(Location))
 			{
-				using (GlobalTracer.Instance.BuildSpan("Reading source file metadata cache").StartActive())
+				using (UbtTracer.StartActiveSpan("Reading source file metadata cache"))
 				{
 					Read();
 				}

@@ -11,7 +11,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -248,7 +247,7 @@ namespace UnrealBuildTool
 							TargetDescriptors[0].IntermediateEnvironment = UnrealIntermediateEnvironment.Query;
 
 							UEBuildTarget CurrentTarget;
-							using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Create()").StartActive())
+							using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 							{
 								bool bUsePrecompiled = false;
 
@@ -345,7 +344,7 @@ namespace UnrealBuildTool
 			try
 			{
 				UEBuildTarget CurrentTarget;
-				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Create()").StartActive())
+				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
 					bool bUsePrecompiled = false;
 
@@ -527,7 +526,7 @@ namespace UnrealBuildTool
 			try
 			{
 				UEBuildTarget CurrentTarget;
-				using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.Create()").StartActive())
+				using (UbtTracer.StartActiveSpan("UEBuildTarget.Create()"))
 				{
 					bool bUsePrecompiled = false;
 

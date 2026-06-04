@@ -14,6 +14,7 @@ using System.Xml.Serialization;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -1095,7 +1096,7 @@ namespace UnrealBuildTool
 		{
 			foreach (FileReference ScriptFile in ScriptFiles)
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent(ScriptFile.GetFileName());
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan(ScriptFile.GetFileName());
 
 				ProcessStartInfo StartInfo = new ProcessStartInfo();
 				StartInfo.FileName = BuildHostPlatform.Current.Shell.FullName;
@@ -1118,7 +1119,7 @@ namespace UnrealBuildTool
 
 			if (ScriptFiles.Length > 0)
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("ResetCachedInfo");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("ResetCachedInfo");
 
 				// We have to invalidate all cached file info after running the scripts, because we don't know what may have changed.
 				DirectoryItem.ResetAllCachedInfo_SLOW();

@@ -14,7 +14,6 @@ using System.IdentityModel.Tokens.Jwt;
 using Org.BouncyCastle.Crypto.Parameters;
 using System.Security.Cryptography;
 using Microsoft.IdentityModel.Tokens;
-using OpenTracing.Tag;
 using EpicGames.Horde.Storage;
 using Google.Protobuf.WellKnownTypes;
 using System.Net.Http;

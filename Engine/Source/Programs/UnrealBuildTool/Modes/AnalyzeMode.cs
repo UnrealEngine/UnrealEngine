@@ -9,7 +9,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
+using OpenTelemetry.Trace;
 using UnrealBuildTool.DependencyGraphs;
 
 using static UnrealBuildTool.DependencyGraphs.DependencyGraphAlgorithms;
@@ -45,7 +45,7 @@ namespace UnrealBuildTool.Modes
 				Dictionary<FileReference, string> fileToCommand = [];
 				foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 				{
-					using ITimelineEvent scope = Timeline.ScopeEvent($"Analyze Target {targetDescriptor.Name} {targetDescriptor.Platform} {targetDescriptor.Configuration}");
+					using TelemetrySpan scope = UbtTracer.StartActiveSpan($"Analyze Target {targetDescriptor.Name} {targetDescriptor.Platform} {targetDescriptor.Configuration}");
 					await AnalyzeTarget(targetDescriptor, buildConfiguration, logger);
 				}
 			}
@@ -56,7 +56,7 @@ namespace UnrealBuildTool.Modes
 		private static async Task AnalyzeTarget(TargetDescriptor targetDescriptor, BuildConfiguration buildConfiguration, ILogger logger)
 		{
 			UEBuildTarget target;
-			using (Timeline.ScopeEvent("Create Target"))
+			using (UbtTracer.StartActiveSpan("Create Target"))
 			{
 				// Create a makefile for the target
 				target = UEBuildTarget.Create(targetDescriptor, buildConfiguration, logger);
@@ -73,7 +73,7 @@ namespace UnrealBuildTool.Modes
 
 			List<KeyValuePair<FileReference, BuildProductType>> analyzeProducts = await WriteInfoAsync(target, moduleGraph.Nodes, pluginGraph.Nodes, externalModules, logger);
 
-			using (Timeline.ScopeEvent("Generate Manifests"))
+			using (UbtTracer.StartActiveSpan("Generate Manifests"))
 			{
 				foreach (FileReference manifestFileName in target.Rules.ManifestFileNames)
 				{
@@ -87,14 +87,14 @@ namespace UnrealBuildTool.Modes
 			DependencyGraph<UEBuildPlugin, PluginDependencyGraphNode> pluginGraph,
 			ILogger logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("Analyze Modules");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Analyze Modules");
 			logger.LogInformation("Analyzing modules...");
 
 			PartialDependencyGraph<UEBuildModule, ModuleDependencyGraphNode> moduleGraph = ModuleDependencyGraphNode.GetPartialDependencyGraph();
 
 			TextDependencyGraphNode targetNode = new("target");
 
-			using (Timeline.ScopeEvent("Analyze Launch Module Chains"))
+			using (UbtTracer.StartActiveSpan("Analyze Launch Module Chains"))
 			{
 				if (target.Rules.LaunchModuleName is not null)
 				{
@@ -103,7 +103,7 @@ namespace UnrealBuildTool.Modes
 				}
 			}
 
-			using (Timeline.ScopeEvent("Analyze Extra Module Chains"))
+			using (UbtTracer.StartActiveSpan("Analyze Extra Module Chains"))
 			{
 				IEnumerable<UEBuildModule> extraModules = target.Rules.ExtraModuleNames
 					.Select(target.GetModuleByName)
@@ -112,7 +112,7 @@ namespace UnrealBuildTool.Modes
 					FillDirectInwardRefsAsync(module, targetNode, moduleGraph, logger));
 			}
 
-			using (Timeline.ScopeEvent("Analyze Plugin Module Chains"))
+			using (UbtTracer.StartActiveSpan("Analyze Plugin Module Chains"))
 			{
 				// Also enable all the plugin modules
 				await Parallel.ForEachAsync(target.BuildPlugins!, async (plugin, cancellationToken) =>
@@ -128,7 +128,7 @@ namespace UnrealBuildTool.Modes
 				});
 			}
 
-			using (Timeline.ScopeEvent("Analyze AllModules Chains"))
+			using (UbtTracer.StartActiveSpan("Analyze AllModules Chains"))
 			{
 				if (target.Rules.bBuildAllModules)
 				{
@@ -162,7 +162,7 @@ namespace UnrealBuildTool.Modes
 				}
 			}
 
-			using (Timeline.ScopeEvent("Finalize Module Dependency Graph"))
+			using (UbtTracer.StartActiveSpan("Finalize Module Dependency Graph"))
 			{
 				DependencyGraph<UEBuildModule, ModuleDependencyGraphNode> dependencyGraph = await FinalizePartialDependencyGraphAsync(moduleGraph);
 				dependencyGraph = dependencyGraph with
@@ -177,12 +177,12 @@ namespace UnrealBuildTool.Modes
 			UEBuildTarget target,
 			ILogger logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("Analyze Plugins");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Analyze Plugins");
 			logger.LogInformation("Analyzing plugins...");
 
 			PartialDependencyGraph<UEBuildPlugin, PluginDependencyGraphNode> pluginGraph = PluginDependencyGraphNode.GetPartialDependencyGraph();
 
-			using (Timeline.ScopeEvent("Analyze Plugin Chains"))
+			using (UbtTracer.StartActiveSpan("Analyze Plugin Chains"))
 			{
 				await Parallel.ForEachAsync(target.BuildPlugins!, async (plugin, cancellationToken) =>
 				{
@@ -204,7 +204,7 @@ namespace UnrealBuildTool.Modes
 				});
 			}
 
-			using (Timeline.ScopeEvent("Finalize Plugin Dependency Graph"))
+			using (UbtTracer.StartActiveSpan("Finalize Plugin Dependency Graph"))
 			{
 				DependencyGraph<UEBuildPlugin, PluginDependencyGraphNode> dependencyGraph = await FinalizePartialDependencyGraphAsync(pluginGraph);
 				dependencyGraph = dependencyGraph with
@@ -232,7 +232,7 @@ namespace UnrealBuildTool.Modes
 
 		private static void EstimateObjectFiles(ImmutableArray<ModuleDependencyGraphNode> moduleNodes)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("Estimate Object Files");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Estimate Object Files");
 
 			// Estimate the size of object files for each module
 			foreach (ModuleDependencyGraphNode sourceModuleNode in moduleNodes)
@@ -254,7 +254,7 @@ namespace UnrealBuildTool.Modes
 
 		private static void FindMissingModules(UEBuildTarget target, IDictionary<UEBuildModule, ModuleDependencyGraphNode> moduleToNode, ILogger logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("Find Missing Modules");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Find Missing Modules");
 
 			HashSet<UEBuildModule> missingModules = [];
 			foreach (UEBuildBinary binary in target.Binaries)
@@ -293,7 +293,7 @@ namespace UnrealBuildTool.Modes
 			ImmutableArray<ModuleDependencyGraphNode> moduleNodes,
 			ILogger logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("Analyze External Modules");
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Analyze External Modules");
 
 			Dictionary<string, string> variables = target.GetTargetVariables(null);
 			ImmutableArray<ModuleDependencyGraphNode> externalModules = [.. moduleNodes
@@ -352,13 +352,13 @@ namespace UnrealBuildTool.Modes
 			ImmutableArray<ModuleDependencyGraphNode> externalModules,
 			ILogger logger)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("Write Info");
+			using TelemetrySpan writeInfoSpan = UbtTracer.StartActiveSpan("Write Info");
 			List<Task> tasks = [];
 			ConcurrentBag<KeyValuePair<FileReference, BuildProductType>> analyzeProducts = [];
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Module Dependency Graph");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Module Dependency Graph");
 				FileReference moduleDependencyGraphFile = target.ReceiptFileName.ChangeExtension(".Module.Dependencies.gexf");
 				logger.LogInformation("Writing module dependency graph to {DependencyGraphFile}", moduleDependencyGraphFile);
 				WriteDependencyGraph(target, moduleNodes, MakeModuleNode, moduleDependencyGraphFile);
@@ -367,7 +367,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Module Shortest Path Graph");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Module Shortest Path Graph");
 				FileReference moduleShortestPathGraphFile = target.ReceiptFileName.ChangeExtension(".Module.ShortestPath.gexf");
 				logger.LogInformation("Writing module shortest-path graph to {ShortestPathGraphFile}", moduleShortestPathGraphFile);
 				WriteShortestPathGraph(target, moduleNodes, moduleShortestPathGraphFile);
@@ -376,7 +376,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Plugin Dependency Graph");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Plugin Dependency Graph");
 				FileReference pluginDependencyGraphFile = target.ReceiptFileName.ChangeExtension(".Plugin.Dependencies.gexf");
 				logger.LogInformation("Writing plugin dependency graph to {DependencyGraphFile}", pluginDependencyGraphFile);
 				WriteDependencyGraph(target, pluginNodes, MakePluginNode, pluginDependencyGraphFile);
@@ -385,7 +385,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Plugin Shortest Path Graph");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Plugin Shortest Path Graph");
 				FileReference pluginShortestPathGraphFile = target.ReceiptFileName.ChangeExtension(".Plugin.ShortestPath.gexf");
 				logger.LogInformation("Writing plugin shortest-path graph to {ShortestPathGraphFile}", pluginShortestPathGraphFile);
 				WriteShortestPathGraph(target, pluginNodes, pluginShortestPathGraphFile);
@@ -394,7 +394,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Module Text Output");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Module Text Output");
 				FileReference textFile = target.ReceiptFileName.ChangeExtension(".Module.txt");
 				logger.LogInformation("Writing module information to {TextFile}", textFile);
 				WriteModuleInformationTxt(target, moduleNodes, textFile);
@@ -403,7 +403,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Module CSV Output");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Module CSV Output");
 				FileReference csvFile = target.ReceiptFileName.ChangeExtension(".Module.csv");
 				logger.LogInformation("Writing module information to {CsvFile}", csvFile);
 				WriteModuleInformationCsv(moduleNodes, csvFile);
@@ -412,7 +412,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Plugin Text Output");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Plugin Text Output");
 				FileReference textFile = target.ReceiptFileName.ChangeExtension(".Plugin.txt");
 				logger.LogInformation("Writing plugin information to {TextFile}", textFile);
 				WritePluginInformationTxt(target, pluginNodes, textFile);
@@ -421,7 +421,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write Plugin CSV Output");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write Plugin CSV Output");
 				FileReference csvFile = target.ReceiptFileName.ChangeExtension(".Plugin.csv");
 				logger.LogInformation("Writing plugin information to {CsvFile}", csvFile);
 				WritePluginInformationCsv(pluginNodes, csvFile);
@@ -430,7 +430,7 @@ namespace UnrealBuildTool.Modes
 
 			tasks.Add(Task.Run(() =>
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("Write External CSV Output");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("Write External CSV Output");
 				// Write all the external module dependencies as a CSV file.
 				FileReference externalCsvFile = target.ReceiptFileName.ChangeExtension(".External.csv");
 				logger.LogInformation("Writing external dependencies information to {CsvFile}", externalCsvFile);

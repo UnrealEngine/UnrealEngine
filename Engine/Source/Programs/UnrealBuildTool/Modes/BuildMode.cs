@@ -9,7 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool.Executors;
 
@@ -143,7 +143,7 @@ namespace UnrealBuildTool
 			// now that we know the available platforms, we can delete other platforms' junk. if we're only building specific modules from the editor, don't touch anything else (it may be in use).
 			if (!bIgnoreJunk && !Unreal.IsEngineInstalled())
 			{
-				using (GlobalTracer.Instance.BuildSpan("DeleteJunk()").StartActive())
+				using (UbtTracer.StartActiveSpan("DeleteJunk()"))
 				{
 					JunkDeleter.DeleteJunk(Logger);
 				}
@@ -165,10 +165,8 @@ namespace UnrealBuildTool
 				List<TargetDescriptor> TargetDescriptors;
 
 				// Parse all the target descriptors
-				using (GlobalTracer.Instance.BuildSpan("TargetDescriptor.ParseCommandLine()").StartActive())
+				using (UbtTracer.StartActiveSpan("TargetDescriptor.ParseCommandLine()"))
 				{
-					using ITimelineEvent _ = Timeline.ScopeEvent("ParseCommandLine");
-
 					TargetDescriptors = TargetDescriptor.ParseCommandLine(Arguments, BuildConfiguration, Logger);
 
 					// Handle BuildConfiguration arguments nested inside -Target= args
@@ -277,7 +275,7 @@ namespace UnrealBuildTool
 				await Task.WhenAll(tasks.ToArray());
 
 				// Save all the caches
-				using (Timeline.ScopeEvent("Saving caches"))
+				using (UbtTracer.StartActiveSpan("Saving caches"))
 				{
 					fileHashCache.SaveAll(Logger);
 					SourceFileMetadataCache.SaveAll();
@@ -445,9 +443,9 @@ namespace UnrealBuildTool
 					cppDependencyCache.Mount(Targets[TargetIdx].Descriptor, Makefiles[TargetIdx].TargetType, Logger);
 				}
 
-				using ITimelineEvent ActionGraphTimer = Timeline.ScopeEvent($"Preparing ActionGraph");
+				using TelemetrySpan ActionGraphTimer = UbtTracer.StartActiveSpan($"Preparing ActionGraph");
 				// Make sure that none of the actions conflict with any other (producing output files differently, etc...)
-				using (GlobalTracer.Instance.BuildSpan("ActionGraph.CheckForConflicts").StartActive())
+				using (UbtTracer.StartActiveSpan("ActionGraph.CheckForConflicts"))
 				{
 					// TODO: Skipping conflicts for WriteMetadata is a hack to maintain parity with the BuildGraph executor which allowed
 					// exporting mulitple conflicing WriteMetadata actions.
@@ -457,7 +455,7 @@ namespace UnrealBuildTool
 				}
 
 				// Check we don't exceed the nominal max path length
-				using (GlobalTracer.Instance.BuildSpan("ActionGraph.CheckPathLengths").StartActive())
+				using (UbtTracer.StartActiveSpan("ActionGraph.CheckPathLengths"))
 				{
 					ActionGraph.CheckPathLengths(BuildConfiguration, Targets.Select(T => T.Makefile).SelectMany(x => x.Actions), Logger);
 				}
@@ -531,7 +529,7 @@ namespace UnrealBuildTool
 				ActionHistory History = new ActionHistory();
 				for (int TargetIdx = 0; TargetIdx < TargetDescriptors.Count; TargetIdx++)
 				{
-					using (GlobalTracer.Instance.BuildSpan("Reading action history").StartActive())
+					using (UbtTracer.StartActiveSpan("Reading action history"))
 					{
 						TargetDescriptor TargetDescriptor = TargetDescriptors[TargetIdx];
 						if (TargetDescriptor.ProjectFile != null)
@@ -739,15 +737,15 @@ namespace UnrealBuildTool
 
 				// Save all the action histories now that files have been removed. We have to do this after deleting produced items to ensure that any
 				// items created during the build don't have the wrong command line.
+				using (UbtTracer.StartActiveSpan($"SaveActionHistory"))
 				{
-					using ITimelineEvent __ = Timeline.ScopeEvent($"SaveActionHistory");
 					History.Save();
 				}
 
 				// Create directories for the outdated produced items.
 				ActionGraph.CreateDirectoriesForProducedItems(MergedActionsToExecute);
 
-				ActionGraphTimer.Finish();
+				ActionGraphTimer.End();
 
 				// Execute the actions
 				if ((Options & BuildOptions.XGEExport) != 0)
@@ -755,9 +753,8 @@ namespace UnrealBuildTool
 					OutputToolchainInfo(TargetDescriptors, Makefiles, Logger);
 
 					// Just export to an XML file
-					using (GlobalTracer.Instance.BuildSpan("XGE.ExportActions()").StartActive())
+					using (UbtTracer.StartActiveSpan("XGE.ExportActions()"))
 					{
-						using ITimelineEvent XGETimer = Timeline.ScopeEvent("XGEExport");
 						XGE.ExportActions(MergedActionsToExecute, Logger);
 					}
 				}
@@ -766,9 +763,8 @@ namespace UnrealBuildTool
 					OutputToolchainInfo(TargetDescriptors, Makefiles, Logger);
 
 					// Write actions to an output file
-					using (GlobalTracer.Instance.BuildSpan("ActionGraph.WriteActions").StartActive())
+					using (UbtTracer.StartActiveSpan("ActionGraph.WriteActions"))
 					{
-						using ITimelineEvent WriteActionsTimer = Timeline.ScopeEvent("Writing actions");
 						ActionGraph.ExportJson(MergedActionsToExecute, WriteOutdatedActionsFile);
 						Logger.LogInformation("Exported build actions to {WriteOutdatedActionsFile}", WriteOutdatedActionsFile);
 					}
@@ -789,7 +785,7 @@ namespace UnrealBuildTool
 					}
 
 					//using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
-					using (GlobalTracer.Instance.BuildSpan("ActionGraph.ExecuteActions()").StartActive())
+					using (UbtTracer.StartActiveSpan("ActionGraph.ExecuteActions()"))
 					{
 						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, executor);
 					}
@@ -817,7 +813,7 @@ namespace UnrealBuildTool
 					}
 
 					// Run the deployment steps
-					using ITimelineEvent DeployTimer = Timeline.ScopeEvent("Deploying targets");
+					using TelemetrySpan DeployTimer = UbtTracer.StartActiveSpan("Deploying targets");
 					foreach (TargetMakefile Makefile in Makefiles)
 					{
 						// Receipt file may not exist when compiling specific files
@@ -833,7 +829,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				using ITimelineEvent MetadataTimer = Timeline.ScopeEvent("Writing Target Metadata");
+				using TelemetrySpan MetadataTimer = UbtTracer.StartActiveSpan("Writing Target Metadata");
 				foreach (TargetMakefile Makefile in Makefiles)
 				{
 					FileReference TargetInfoFile = FileReference.Combine(Makefile.ProjectIntermediateDirectory, "TargetMetadata.json");
@@ -1200,7 +1196,7 @@ namespace UnrealBuildTool
 
 				UEBuildTarget.BuildContext?[] buildContexts = new UEBuildTarget.BuildContext?[descriptorCount];
 				TargetMakefile?[] makefiles = new TargetMakefile?[descriptorCount];
-				ITimelineEvent?[] targetTimelines = new ITimelineEvent?[descriptorCount];
+				TelemetrySpan?[] targetTimelines = new TelemetrySpan?[descriptorCount];
 
 				// Will be populated with prebuild targets if there are any
 				List<TargetDescriptor> newDescriptors = [];
@@ -1298,7 +1294,7 @@ namespace UnrealBuildTool
 									}
 								}
 
-								targetTimelines[index] = Timeline.ScopeEvent($"{descriptor.Name} {descriptor.Platform} {descriptor.Configuration}");
+								targetTimelines[index] = UbtTracer.StartActiveSpan($"{descriptor.Name} {descriptor.Platform} {descriptor.Configuration}");
 
 								List<UEBuildTarget.GenerateHeaderFunc> generatedHeaderFuncs = [];
 
@@ -1417,7 +1413,7 @@ namespace UnrealBuildTool
 
 										Task saveTask = Task.Run(() =>
 										{
-											using ITimelineEvent _ = Timeline.ScopeEvent($"SavingMakefile");
+											using TelemetrySpan _ = UbtTracer.StartActiveSpan("SavingMakefile");
 											makefile.Save(makefileLocation!);
 										});
 
@@ -1452,7 +1448,7 @@ namespace UnrealBuildTool
 									}
 								}
 
-								targetTimelines[index]?.Finish();
+								targetTimelines[index]?.Dispose();
 							}, helperCount);
 
 							lastContextsForCodeGen = contextsForCodeGen;
@@ -1615,7 +1611,7 @@ namespace UnrealBuildTool
 			// set to true to have this code create some files in expected locations to report 
 			bool bTestDumpDetection = false;
 
-			using OpenTracing.IScope Scope = GlobalTracer.Instance.BuildSpan("Processing crash dump files").StartActive();
+			using TelemetrySpan Scope = UbtTracer.StartActiveSpan("Processing crash dump files");
 
 			DateTime UBTStartTime = Process.GetCurrentProcess().StartTime;
 

@@ -70,15 +70,15 @@ namespace UnrealBuildTool
 			{
 				_initTask.Wait();
 
+				using (UbtTracer.StartActiveSpan("DisconnectCache"))
 				{
-					using ITimelineEvent a2 = Timeline.ScopeEvent("DisconnectCache");
 					DisposeCacheClients();
 				}
 
 				_session?.Dispose();
 
+				using (UbtTracer.StartActiveSpan("SaveCasTable"))
 				{
-					using ITimelineEvent a4 = Timeline.ScopeEvent("SaveCasTable");
 					_storageServer?.Dispose();
 				}
 

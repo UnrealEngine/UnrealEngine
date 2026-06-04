@@ -9,6 +9,7 @@ using System.Linq;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -152,7 +153,7 @@ namespace UnrealBuildTool
 					return true;
 				}
 
-				using ITimelineEvent _ = Timeline.ScopeEvent("GitWait");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("GitWait");
 
 				if (BackgroundProcess.WaitForExit(500) == false)
 				{

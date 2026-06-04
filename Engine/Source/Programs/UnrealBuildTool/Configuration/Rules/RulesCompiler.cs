@@ -8,7 +8,7 @@ using System.Linq;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -79,7 +79,7 @@ namespace UnrealBuildTool
 						List<PluginInfo> EnginePlugins = [];
 						List<PluginInfo> MarketplacePlugins = [];
 						{
-							using ITimelineEvent ite = Timeline.ScopeEvent("EngineRulesPlugins");
+							using TelemetrySpan span = UbtTracer.StartActiveSpan("EngineRulesPlugins");
 							DirectoryReference MarketplaceDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Plugins", "Marketplace");
 							foreach (PluginInfo PluginInfo in Plugins.ReadEnginePlugins(Unreal.EngineDirectory))
 							{
@@ -131,7 +131,7 @@ namespace UnrealBuildTool
 
 			// We want to prefetch the directories in one call to make it go as wide as possible against filesystem
 			{
-				using ITimelineEvent fdt = Timeline.ScopeEvent("EngineRulesFetchDirs");
+				using TelemetrySpan fdt = UbtTracer.StartActiveSpan("EngineRulesFetchDirs");
 
 				List<DirectoryReference> populateDirs = [];
 				foreach (PluginInfo info in Plugins)
@@ -154,7 +154,7 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryReference RootDirectory in RootDirectories)
 			{
-				using (GlobalTracer.Instance.BuildSpan("Finding engine modules").StartActive())
+				using (UbtTracer.StartActiveSpan("Finding engine modules"))
 				{
 					void AddEngineModuleRulesWithContext(DirectoryReference BaseDirectory, string SubDirectoryName, ModuleRulesContext BaseModuleContext, UHTModuleType? DefaultUHTModuleType, Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext)
 					{
@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 			}
 
 			// Add all the plugin modules too (don't need to loop over RootDirectories since the plugins come in already found
-			using (GlobalTracer.Instance.BuildSpan("Finding plugin modules").StartActive())
+			using (UbtTracer.StartActiveSpan("Finding plugin modules"))
 			{
 				ModuleRulesContext PluginsModuleContext = new ModuleRulesContext(PluginsScope, RootDirectories[0]);
 				PluginsModuleContext.bCanHotReload = true;
@@ -192,13 +192,13 @@ namespace UnrealBuildTool
 			}
 
 			// Create the assembly
-			using ITimelineEvent erat = Timeline.ScopeEvent("EngineRulesAssembly");
+			using TelemetrySpan erat = UbtTracer.StartActiveSpan("EngineRulesAssembly");
 			DirectoryReference AssemblyDir = RootDirectories[0];
 			FileReference EngineAssemblyFileName = FileReference.Combine(AssemblyDir, "Intermediate", "Build", "BuildRules", AssemblyPrefix + "Rules" + FrameworkAssemblyExtension);
 			RulesAssembly EngineAssembly = new RulesAssembly(Scope, RootDirectories, Plugins, ModuleFileToContext, new List<FileReference>(), EngineAssemblyFileName, bContainsEngineModules: true, DefaultBuildSettings: DefaultEngineBuildSettingsVersion, bReadOnly: bReadOnly, bSkipCompile: bSkipCompile, bForceCompile: bForceCompile, Parent: Parent, Logger: Logger);
-			erat.Finish();
+			erat.End();
 
-			using ITimelineEvent prat = Timeline.ScopeEvent("ProgramRulesAssembly");
+			using TelemetrySpan prat = UbtTracer.StartActiveSpan("ProgramRulesAssembly");
 			Dictionary<FileReference, ModuleRulesContext> ProgramModuleFiles = new Dictionary<FileReference, ModuleRulesContext>();
 			foreach (DirectoryReference RootDirectory in RootDirectories)
 			{
@@ -209,13 +209,13 @@ namespace UnrealBuildTool
 				ModuleRulesContext ProgramsModuleContext = new ModuleRulesContext(ProgramsScope, RootDirectory);
 				ProgramsModuleContext.DefaultUHTModuleType = UHTModuleType.Program;
 
-				using (GlobalTracer.Instance.BuildSpan("Finding program modules").StartActive())
+				using (UbtTracer.StartActiveSpan("Finding program modules"))
 				{
 					// Find all the rules files
 					AddModuleRulesWithContext(ProgramsDirectory, ProgramsModuleContext, ProgramModuleFiles);
 				}
 
-				using (GlobalTracer.Instance.BuildSpan("Finding program targets").StartActive())
+				using (UbtTracer.StartActiveSpan("Finding program targets"))
 				{
 					ProgramTargetFiles.AddRange(Rules.Get([SourceDirectory], Rules.RulesFileType.Target));
 				}
@@ -261,7 +261,7 @@ namespace UnrealBuildTool
 
 			// Add all the plugin modules too (don't need to loop over RootDirectories since the plugins come in already found
 			Dictionary<FileReference, ModuleRulesContext> ModuleFileToContext = new Dictionary<FileReference, ModuleRulesContext>();
-			using (GlobalTracer.Instance.BuildSpan("Finding marketplace plugin modules").StartActive())
+			using (UbtTracer.StartActiveSpan("Finding marketplace plugin modules"))
 			{
 				ModuleRulesContext PluginsModuleContext = new ModuleRulesContext(MarketplaceScope, Unreal.EngineDirectory);
 				FindModuleRulesForPlugins(Plugins, PluginsModuleContext, ModuleFileToContext);
@@ -301,7 +301,7 @@ namespace UnrealBuildTool
 				// Create the parent assembly
 				RulesAssembly Parent = CreateEngineRulesAssembly(bUsePrecompiled, bSkipCompile, bForceCompile, Logger);
 
-				using ITimelineEvent ite = Timeline.ScopeEvent("ProjectRulesAssembly");
+				using TelemetrySpan ite = UbtTracer.StartActiveSpan("ProjectRulesAssembly");
 
 				DirectoryReference MainProjectDirectory = ProjectFileName.Directory;
 				//DirectoryReference MainProjectSourceDirectory = DirectoryReference.Combine(MainProjectDirectory, "Source");

@@ -19,7 +19,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 using UnrealBuildTool.DependencyGraphs;
 
@@ -1349,11 +1348,11 @@ namespace UnrealBuildTool
 
 			// Generate a build target from this rules module
 			UEBuildTarget Target;
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget constructor").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget constructor"))
 			{
 				Target = new UEBuildTarget(Descriptor, new ReadOnlyTargetRules(RulesObject), RulesAssembly);
 			}
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup()").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget.PreBuildSetup()"))
 			{
 				Target.PreBuildSetup(Logger);
 			}
@@ -1370,15 +1369,14 @@ namespace UnrealBuildTool
 			}
 
 			RulesAssembly RulesAssembly;
-			using (GlobalTracer.Instance.BuildSpan("RulesCompiler.CreateTargetRulesAssembly()").StartActive())
+			using (UbtTracer.StartActiveSpan("RulesCompiler.CreateTargetRulesAssembly()"))
 			{
 				RulesAssembly = RulesCompiler.CreateTargetRulesAssembly(Descriptor.ProjectFile, Descriptor.Name, bSkipRulesCompile, bForceRulesCompile, bUsePrecompiled, Descriptor.ForeignPlugin, Descriptor.bBuildPluginAsLocal, Logger);
 			}
 
 			TargetRules RulesObject;
-			using (GlobalTracer.Instance.BuildSpan("RulesAssembly.CreateTargetRules()").StartActive())
+			using (UbtTracer.StartActiveSpan("RulesAssembly.CreateTargetRules()"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("CreateTargetRules");
 				RulesObject = RulesAssembly.CreateTargetRules(Descriptor.Name, Descriptor.Platform, Descriptor.Configuration, Descriptor.Architectures, Descriptor.ProjectFile, Descriptor.AdditionalArguments, Logger, Descriptor.IsTestsTarget, IntermediateEnvironment: IntermediateEnvironment);
 			}
 			if ((ProjectFileGenerator.bGenerateProjectFiles == false) && !RulesObject.GetSupportedPlatforms().Contains(Descriptor.Platform))
@@ -2849,10 +2847,8 @@ namespace UnrealBuildTool
 			UEBuildModule.CacheDependenciesForStableTopologicalSort(ModulesToGenerateHeadersFor);
 
 			// Prepare cached data for UHT header generation
-			using (GlobalTracer.Instance.BuildSpan("UHTExecution.SetupUObjectModules()").StartActive())
+			using (UbtTracer.StartActiveSpan("UHTExecution.SetupUObjectModules()"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("UHTModules");
-
 				UHTExecution.SetupUObjectModules(
 					ModulesToGenerateHeadersFor,
 					Rules.Platform,
@@ -2886,8 +2882,8 @@ namespace UnrealBuildTool
 			Makefile.UHTTargetSettings.EnableInputCacheWrite = bEnabledUHTInputCache;
 
 #if __VPROJECT_AVAILABLE__
+			using (UbtTracer.StartActiveSpan("VNIModules"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("VNIModules");
 				VNIExecution.SetupVNIModules(ModulesToGenerateHeadersFor, out Makefile.VNIModules);
 
 				// Copy Verse BPVM usage flag
@@ -3150,7 +3146,7 @@ namespace UnrealBuildTool
 
 			// Build the target's binaries.
 			DirectoryReference ExeDir = GetExecutableDir();
-			using (GlobalTracer.Instance.BuildSpan("UEBuildBinary.Build()").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildBinary.Build()"))
 			{
 				Parallel2.ForEach(Binaries, Binary =>
 				{
@@ -3166,7 +3162,7 @@ namespace UnrealBuildTool
 			}
 
 			// Cache inline gen cpp data
-			using (GlobalTracer.Instance.BuildSpan("CacheInlineGenCppData").StartActive())
+			using (UbtTracer.StartActiveSpan("CacheInlineGenCppData"))
 			{
 				// We don't want to run this in parallel since the tasks most likely is choked on writing response files
 				foreach (TargetMakefileSourceFileInfo[] Values in Makefile.DirectoryToSourceFiles.Values)
@@ -3525,8 +3521,8 @@ namespace UnrealBuildTool
 			Task.WaitAll(writeMetadataTasks.ToArray());
 
 			// Wait for makefile tasks to finish (tasks writing files to disk etc)
+			using (UbtTracer.StartActiveSpan("WaitOnWrites"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("WaitOnWrites");
 				MakefileBuilder.WaitOnWriteTasks();
 			}
 
@@ -4649,14 +4645,14 @@ namespace UnrealBuildTool
 			bool anyValidationErrors = false;
 
 			// Allow each platform to run any needed validation on the plugins.
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup().ValidatePlugins").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget.PreBuildSetup().ValidatePlugins"))
 			{
 				anyValidationErrors |= ValidatePlugins(Logger);
 			}
 
 			// Allow each platform to run any needed validation on the module.
 			// ie: iOS/macOS do a static library version build check for unsupported clang version builds.
-			using (GlobalTracer.Instance.BuildSpan("UEBuildTarget.PreBuildSetup().ValidateModules").StartActive())
+			using (UbtTracer.StartActiveSpan("UEBuildTarget.PreBuildSetup().ValidateModules"))
 			{
 				anyValidationErrors |= ValidateModules(Logger);
 			}

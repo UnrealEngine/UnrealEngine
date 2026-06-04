@@ -5,8 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 
 namespace AutomationTool.Tasks
 {
@@ -104,10 +103,10 @@ namespace AutomationTool.Tasks
 			}
 
 			// ExecuteAsync the cooker
-			using (IScope scope = GlobalTracer.Instance.BuildSpan("Cook").StartActive())
+			using (TelemetrySpan scope = CommandUtils.GlobalTracer.StartActiveSpan("Cook"))
 			{
-				scope.Span.SetTag("project", projectFile == null ? "UE4" : projectFile.GetFileNameWithoutExtension());
-				scope.Span.SetTag("platform", _parameters.Platform);
+				scope.SetAttribute("project", projectFile == null ? "UE4" : projectFile.GetFileNameWithoutExtension());
+				scope.SetAttribute("platform", _parameters.Platform);
 				string[] maps = (_parameters.Maps == null) ? null : _parameters.Maps.Split(new char[] { '+' });
 				string arguments = (_parameters.Versioned ? "" : "-Unversioned ") + _parameters.Arguments;
 				string editorExe = (System.String.IsNullOrWhiteSpace(_parameters.EditorExe) ? ProjectUtils.GetEditorForProject(projectFile).FullName : _parameters.EditorExe);

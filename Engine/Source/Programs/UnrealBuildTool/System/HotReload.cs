@@ -10,7 +10,6 @@ using System.Text.Json;
 using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -376,7 +375,7 @@ namespace UnrealBuildTool
 					throw new BuildException("Unknown editor filename for this platform");
 				}
 
-				using (GlobalTracer.Instance.BuildSpan("Finding editor processes for hot-reload").StartActive())
+				using (UbtTracer.StartActiveSpan("Finding editor processes for hot-reload"))
 				{
 					DirectoryReference EditorRunsDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "EditorRuns");
 					if (!DirectoryReference.Exists(EditorRunsDir))

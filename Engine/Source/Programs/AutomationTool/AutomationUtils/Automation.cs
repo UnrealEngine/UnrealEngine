@@ -2,28 +2,27 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using System.IO;
-using System.Reflection;
 using System.Diagnostics;
 using UnrealBuildTool;
 using EpicGames.Core;
 using EpicGames.Horde;
-using OpenTracing.Util;
 using UnrealBuildBase;
 using System.Threading.Tasks;
 using AutomationUtils;
 using EpicGames.LogMatchers;
+using EpicGames.OpenTelemetry.Exporters;
 using EpicGames.ProjectStore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
-
+using OpenTelemetry;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using static AutomationTool.CommandUtils;
 
 namespace AutomationTool
 {
-
-    public static partial class Automation
+	public static partial class Automation
 	{
 		static ILogger Logger => Log.Logger;
 
@@ -53,10 +52,10 @@ namespace AutomationTool
 			Trace.Close();
 		}
 		
-		static partial void PreExecute(ParsedCommandLine automationToolCommandLine);
+		static partial void PreExecute(ParsedCommandLine automationToolCommandLine, Tracer tracer);
 
 		/// <summary>
-		/// Main method.
+		/// Main method. Accessed via reflection from AutomationTool's Program.cs.
 		/// </summary>
 		/// <param name="AutomationToolCommandLine">Command line</param>
 		/// <param name="ScriptModuleAssemblies"></param>
@@ -91,7 +90,16 @@ namespace AutomationTool
 
 				// Get the path to the telemetry file, if present
 				string TelemetryFile = GlobalCommandLine.TelemetryPath;
-				JsonTracer Tracer = JsonTracer.TryRegisterAsGlobalTracer();
+
+				using TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
+					.AddSource("AutomationTool")
+					.ConfigureResource(resource =>
+						resource.AddService(
+							serviceName: "AutomationTool",
+							serviceVersion: "1.0.0"))
+					.TryAddJsonExporter()
+					.Build();
+				Tracer Tracer = tracerProvider.GetTracer("AutomationTool");
 
 				// should we kill processes on exit
 				ShouldKillProcesses = !GlobalCommandLine.NoKill;
@@ -141,7 +149,7 @@ namespace AutomationTool
 				}
 
 				// Compile scripts.
-				using (GlobalTracer.Instance.BuildSpan("ScriptLoad").StartActive())
+				using (Tracer.StartActiveSpan("ScriptLoad"))
 				{
 					ScriptManager.LoadScriptAssemblies(ScriptModuleAssemblies, Logger);
 				}
@@ -163,19 +171,19 @@ namespace AutomationTool
 				if (CommandUtils.P4Enabled)
 				{
 					Logger.LogDebug("Setting up Perforce environment.");
-					using (GlobalTracer.Instance.BuildSpan("InitP4").StartActive())
+					using (Tracer.StartActiveSpan("InitP4"))
 					{
 						CommandUtils.InitP4Environment();
 						CommandUtils.InitDefaultP4Connection();
 					}
 				}
-				
-				PreExecute(AutomationToolCommandLine);
+
+				PreExecute(AutomationToolCommandLine, Tracer);
 
 				try
 				{
 					// Find and execute commands.
-					ExitCode Result = await ExecuteAsync(AutomationToolCommandLine.CommandsToExecute, ScriptManager.Commands);
+					ExitCode Result = await ExecuteAsync(AutomationToolCommandLine.CommandsToExecute, ScriptManager.Commands, Tracer);
 					if (TelemetryFile != null)
 					{
 						Directory.CreateDirectory(Path.GetDirectoryName(TelemetryFile));
@@ -188,11 +196,8 @@ namespace AutomationTool
 				{
 					// Flush any timing data
 					TraceSpan.Flush();
-					
-					if (Tracer != null)
-					{
-						Tracer.Flush();
-					}
+
+					tracerProvider.ForceFlush();
 				}
 			}
 			catch (AutomationException Ex)
@@ -265,11 +270,12 @@ namespace AutomationTool
 		/// </summary>
 		/// <param name="CommandsToExecute"></param>
 		/// <param name="Commands"></param>
-		public static async Task<ExitCode> ExecuteAsync(List<CommandInfo> CommandsToExecute, Dictionary<string, Type> Commands)
+		public static async Task<ExitCode> ExecuteAsync(List<CommandInfo> CommandsToExecute, Dictionary<string, Type> Commands, Tracer Tracer)
 		{
 			ServiceCollection serviceCollection = new ServiceCollection();
 			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
 			serviceCollection.AddHorde(options => options.AllowAuthPrompt = !CommandUtils.IsBuildMachine);
+			serviceCollection.AddSingleton(Tracer);
 
 			serviceCollection.AddScoped<BuildCommandContainer>();
 			serviceCollection.AddCloudStorage((CloudStorageOptions options) =>

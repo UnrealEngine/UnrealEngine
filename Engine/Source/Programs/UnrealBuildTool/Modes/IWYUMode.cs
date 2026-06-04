@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.ObjectPool;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 // IWYUMode is a mode that can be used to clean up includes in source code. It uses the clang based tool include-what-you-use (IWYU) to figure out what is needed in each .h/.cpp file
@@ -443,7 +444,7 @@ namespace UnrealBuildTool
 			Dictionary<string, UEBuildModule> NameToModule = [];
 			List<string> systemPaths = [];
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("CreatingTargets");
+				using TelemetrySpan _ = UbtTracer.StartActiveSpan("CreatingTargets");
 				// Create target to be able to traverse all existing modules
 				Logger.LogInformation("Creating BuildTarget for {Target}...", TargetName);
 				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptors[0], BuildConfiguration, Logger);
@@ -693,7 +694,7 @@ namespace UnrealBuildTool
 
 				// First parse all iwyu files and add main entry to lookup (that is the last entry in each file)
 				Logger.LogInformation("Parsing {IWYUFileCount} .iwyu files...", TocContent.Count);
-				using ITimelineEvent parsingIwyu = Timeline.ScopeEvent("ParsingIwyu");
+				using TelemetrySpan parsingIwyu = UbtTracer.StartActiveSpan("ParsingIwyu");
 				Parallel2.ForEach(TocContent, (IWYUFilePath) =>
 				{
 					string? JsonContent = File.ReadAllText(IWYUFilePath);
@@ -744,7 +745,7 @@ namespace UnrealBuildTool
 						return;
 					}
 				});
-				parsingIwyu.Finish();
+				parsingIwyu.End();
 
 				ConcurrentBag<(IWYUInfo mainInfo, List<IWYUInfo> generatedHeaders)> generatedHeadersToFixup = new();
 
@@ -1044,7 +1045,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation("Found {IWYUEntryCount} IWYU entries...", Infos.Count);
 
 			Logger.LogInformation($"Resolving Includes...");
-			using ITimelineEvent resolvingIncludes = Timeline.ScopeEvent("ResolvingIncludes");
+			using TelemetrySpan resolvingIncludes = UbtTracer.StartActiveSpan("ResolvingIncludes");
 
 			ConcurrentDictionary<IWYUInfo, IWYUInfo> IncludedInsideDecl = new();
 			Dictionary<string, IWYUInfo> SkippedHeaders = new();
@@ -1186,9 +1187,9 @@ namespace UnrealBuildTool
 					Infos.TryGetValue(include.Full, out include.Resolved);
 				}
 			});
-			resolvingIncludes.Finish();
+			resolvingIncludes.End();
 
-			using ITimelineEvent parsingSkipped = Timeline.ScopeEvent("ParsingSkippedHeaders");
+			using TelemetrySpan parsingSkipped = UbtTracer.StartActiveSpan("ParsingSkippedHeaders");
 			int InfosCount = Infos.Count;
 			Logger.LogInformation($"Parsing included headers not supporting being compiled...");
 			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule);
@@ -1203,10 +1204,10 @@ namespace UnrealBuildTool
 				Info.Includes.Clear();
 				Info.ForwardDeclarations.Clear();
 			}
-			parsingSkipped.Finish();
+			parsingSkipped.End();
 
 			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
-			using ITimelineEvent generateTransitive = Timeline.ScopeEvent("GenerateTransitiveIncludeLists");
+			using TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists");
 			ObjectPool<StringBuilder> stacks = ObjectPool.Create<StringBuilder>();
 			Parallel2.ForEach(Infos.Values, Info =>
 			{
@@ -1216,7 +1217,7 @@ namespace UnrealBuildTool
 				CalculateTransitive(Info, Info, stack, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
 				stacks.Return(stack);
 			});
-			generateTransitive.Finish();
+			generateTransitive.End();
 
 			// If we have built .gen.cpp it means that it is not inlined in another cpp file
 			// And we need to promote the includes needed to the header since we can never modify the .gen.cpp file
@@ -1328,7 +1329,7 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(ExportMetadataPath))
 			{
-				using ITimelineEvent exportEvent = Timeline.ScopeEvent("ExportMetadata");
+				using TelemetrySpan exportEvent = UbtTracer.StartActiveSpan("ExportMetadata");
 				ExportMetadata(ExportMetadataPath, Infos, NameToModule, systemPaths, TargetDescriptors[0], HeaderDeprecationTag);
 				Logger.LogInformation("Exported IWYU metadata to {Path}", ExportMetadataPath);
 
@@ -1341,12 +1342,12 @@ namespace UnrealBuildTool
 
 			if (bCompare)
 			{
-				using ITimelineEvent compareFiles = Timeline.ScopeEvent("CompareFiles");
+				using TelemetrySpan compareFiles = UbtTracer.StartActiveSpan("CompareFiles");
 				return CompareFiles(Infos, ValidPaths, PathToModule, NameToModule, Logger);
 			}
 			else
 			{
-				using ITimelineEvent updateFiles = Timeline.ScopeEvent("UpdateFiles");
+				using TelemetrySpan updateFiles = UbtTracer.StartActiveSpan("UpdateFiles");
 				return UpdateFiles(Infos, ValidPaths, Logger);
 			}
 		}

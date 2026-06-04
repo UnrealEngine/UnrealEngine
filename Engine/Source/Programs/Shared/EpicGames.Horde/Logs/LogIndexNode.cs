@@ -9,8 +9,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
-using OpenTracing;
-using OpenTracing.Util;
 
 namespace EpicGames.Horde.Logs
 {
@@ -88,8 +86,6 @@ namespace EpicGames.Horde.Logs
 		/// <returns>New log index with the given blocks appended</returns>
 		public async ValueTask<LogIndexNode> AppendAsync(IBlobWriter writer, IReadOnlyList<LogChunkNode> appendPlainTextChunks, CancellationToken cancellationToken)
 		{
-			using IScope scope = GlobalTracer.Instance.BuildSpan("LogIndex.Append").StartActive();
-
 			// Create the new blocks array
 			LogChunkRef[] newChunks = new LogChunkRef[_plainTextChunkRefs.Length + appendPlainTextChunks.Count];
 			for (int idx = 0; idx < _plainTextChunkRefs.Length; idx++)

@@ -11,9 +11,11 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using EpicGames.Core;
+using EpicGames.OpenTelemetry.Exporters;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -200,11 +202,6 @@ namespace UnrealBuildTool
 				Console.CancelKeyPress += CancelKeyPressAsync;
 			}
 
-			JsonTracer? Tracer = JsonTracer.TryRegisterAsGlobalTracer();
-			// Start the UBT OTel scope as the outermost span, as early as possible.
-			// We'll have to manually dispose this as it doesn't fit nicely into the try/catch block below.
-			IScope ubtScope = GlobalTracer.Instance.BuildSpan("UnrealBuildTool").StartActive();
-
 			// If command line contains -Session it is a recursive action and we don't want to report this trace to the default trace channel
 			string? traceChannel = null;
 			string? traceName = null;
@@ -229,19 +226,30 @@ namespace UnrealBuildTool
 				traceFile = traceFileRef.FullName;
 			}
 
-			// Attach timeline to uba trace
 			using EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.CreateLogger(Logger, true);
-			using EpicGames.UBA.ITrace ubaTrace = EpicGames.UBA.ITrace.Create(traceName, traceFile, true, traceChannel);
-			using TimelineEventScope ubaTimelineEventScope = new((name) => ubaTrace.TaskBegin(name, ""), (id) => ubaTrace.TaskEnd(id));
+			EpicGames.UBA.ITrace ubaTrace = EpicGames.UBA.ITrace.Create(traceName, traceFile, true, traceChannel);
+
+			LoggerSummaryExporter loggerSummaryExporter = new(Logger, 4);
+			OpenTelemetrySupportInternal.UbtTracerProvider = Sdk.CreateTracerProviderBuilder()
+				.AddSource("UnrealBuildTool")
+				.ConfigureResource(resource =>
+					resource.AddService(
+						serviceName: "UnrealBuildTool",
+						serviceVersion: "1.0.0"))
+				.AddProcessor(sp => new UbaTraceProcessor(ubaTrace))
+				.TryAddJsonExporter()
+				.AddProcessor(sp => new SimpleActivityExportProcessor(loggerSummaryExporter))
+				.Build();
+
+			// Start the UBT OTel scope as the outermost span, as early as possible.
+			// We'll have to manually dispose this as it doesn't fit nicely into the try/catch block below.
+			TelemetrySpan ubtScope = UbtTracer.StartActiveSpan("UnrealBuildTool");
 
 			bool bShowTimeline = false;
 
 			try
 			{
-				// Start capturing performance info
-				Timeline.Start();
-				using ITimelineEvent MainScope = Timeline.ScopeEvent("Main");
-
+				using TelemetrySpan MainScope = UbtTracer.StartActiveSpan("Main");
 				ArgumentsArray = ArgumentsArray.Concat(GetExtraArgsFromEnvVar()).ToArray();
 
 				// Parse the command line arguments
@@ -325,8 +333,7 @@ namespace UnrealBuildTool
 				// Read the XML configuration files
 				if ((ModeOptions & ToolModeOptions.XmlConfig) != 0)
 				{
-					using (Timeline.ScopeEvent("Apply XmlConfig"))
-					using (GlobalTracer.Instance.BuildSpan("XmlConfig.ReadConfigFiles()").StartActive())
+					using (UbtTracer.StartActiveSpan("XmlConfig.ReadConfigFiles()"))
 					{
 						FileReference? XmlConfigCache = Arguments.GetFileReferenceOrDefault("-XmlConfigCache=", null);
 						Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFile, false);
@@ -344,7 +351,7 @@ namespace UnrealBuildTool
 				// Start prefetching the contents of the engine folder
 				if ((ModeOptions & ToolModeOptions.StartPrefetchingEngine) != 0)
 				{
-					using (GlobalTracer.Instance.BuildSpan("FileMetadataPrefetch.QueueEngineDirectory()").StartActive())
+					using (UbtTracer.StartActiveSpan("FileMetadataPrefetch.QueueEngineDirectory()"))
 					{
 						FileMetadataPrefetch.QueueEngineDirectory();
 					}
@@ -360,7 +367,7 @@ namespace UnrealBuildTool
 					SessionIdentifier = Options.TelemetrySession;
 				}
 
-				using (Timeline.ScopeEvent("AddTelemetry"))
+				using (UbtTracer.StartActiveSpan("AddTelemetry"))
 				{
 					TelemetryService.Get().AddTelemetryConfigProviders(Options.TelemetryProviders.Concat(Options.CmdTelemetryProviders));
 					TelemetryService.Get().AddEndpointsFromConfig(Logger);
@@ -436,33 +443,33 @@ namespace UnrealBuildTool
 				// Acquire a lock for this branch
 				if ((ModeOptions & ToolModeOptions.SingleInstance) != 0 && !Options.NoMutex)
 				{
-					using (GlobalTracer.Instance.BuildSpan("SingleInstanceMutex.Acquire()").StartActive())
+					using (UbtTracer.StartActiveSpan("SingleInstanceMutex.Acquire()"))
 					{
 						string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
 						Mutex = Options.WaitMutex ? SingleInstanceMutex.Acquire(MutexName) : GlobalSingleInstanceMutex.AcquireNowOrThrow(MutexName);
 					}
 				}
 
-				using (Timeline.ScopeEvent("RegisterPlatforms"))
+				using (UbtTracer.StartActiveSpan("RegisterPlatforms"))
 				{
 					// Register all the build platforms
 					if ((ModeOptions & ToolModeOptions.BuildPlatforms) != 0)
 					{
-						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+						using (UbtTracer.StartActiveSpan("UEBuildPlatform.RegisterPlatforms()"))
 						{
 							UEBuildPlatform.RegisterPlatforms(false, false, ModeDescriptor.ModeType, ArgumentsArray, Logger);
 						}
 					}
 					if ((ModeOptions & ToolModeOptions.BuildPlatformsHostOnly) != 0)
 					{
-						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+						using (UbtTracer.StartActiveSpan("UEBuildPlatform.RegisterPlatforms()"))
 						{
 							UEBuildPlatform.RegisterPlatforms(false, true, ModeDescriptor.ModeType, ArgumentsArray, Logger);
 						}
 					}
 					if ((ModeOptions & ToolModeOptions.BuildPlatformsForValidation) != 0)
 					{
-						using (GlobalTracer.Instance.BuildSpan("UEBuildPlatform.RegisterPlatforms()").StartActive())
+						using (UbtTracer.StartActiveSpan("UEBuildPlatform.RegisterPlatforms()"))
 						{
 							UEBuildPlatform.RegisterPlatforms(true, false, ModeDescriptor.ModeType, ArgumentsArray, Logger);
 						}
@@ -473,7 +480,7 @@ namespace UnrealBuildTool
 				IToolMode Mode = (IToolMode)Activator.CreateInstance(ModeDescriptor.ModeType)!;
 
 				// Execute the mode
-				MainScope.Finish();
+				MainScope.End();
 				//using ITimelineEvent ExecuteScope = Timeline.ScopeEvent(ModeType.Name);
 				int Result = Mode.ExecuteAsync(Arguments, Logger).GetAwaiter().GetResult();
 				ApplicationResult = (CompilationResult)Result;
@@ -489,7 +496,7 @@ namespace UnrealBuildTool
 			finally
 			{
 				// Cancel the prefetcher
-				using (GlobalTracer.Instance.BuildSpan("FileMetadataPrefetch.Stop()").StartActive())
+				using (UbtTracer.StartActiveSpan("FileMetadataPrefetch.Stop()"))
 				{
 					try
 					{
@@ -504,7 +511,7 @@ namespace UnrealBuildTool
 				// Useful when investigating why UBT takes time.
 				//DirectoryItem.WriteDebugFileWithAllEnumeratedFiles(@"c:\temp\AllFiles.txt");
 
-				using (Timeline.ScopeEvent("TelemetryService.FlushEvents"))
+				using (UbtTracer.StartActiveSpan("TelemetryService.FlushEvents"))
 				{
 					if (!IsRecursive)
 					{
@@ -516,16 +523,11 @@ namespace UnrealBuildTool
 
 				Utils.LogWriteFileIfChangedActivity(Logger);
 
-				// Stop listening to timeline events since Print adds an open <Root> event
-				ubaTimelineEventScope.Dispose();
-
 				// Print out all the performance info
-				Timeline.Stop();
 				bool bShowExecutionTime = ModeOptions.HasFlag(ToolModeOptions.ShowExecutionTime);
 				LogLevel ExecutionLogLevel = bShowExecutionTime ? LogLevel.Information : LogLevel.Debug;
 				LogLevel TimelineLogLevel = bShowExecutionTime && bShowTimeline && ApplicationResult == CompilationResult.Succeeded ? LogLevel.Information : LogLevel.Debug;
-
-				Timeline.Print(TimeSpan.FromMilliseconds(100.0), TimeSpan.FromMilliseconds(200.0), /*MaxDepth*/ 4, TimelineLogLevel, Logger);
+				loggerSummaryExporter.LogLevel = TimelineLogLevel;
 
 				Logger.Log(ExecutionLogLevel, "");
 				if (ApplicationResult == CompilationResult.Succeeded)
@@ -536,16 +538,18 @@ namespace UnrealBuildTool
 				{
 					Logger.Log(ExecutionLogLevel, "Result: Failed ({ApplicationResult})", ApplicationResult);
 				}
-				Logger.Log(ExecutionLogLevel, "Total execution time: {Time:0.00} seconds", Timeline.Elapsed.TotalSeconds);
+
+				TimeSpan ProcessTime = DateTime.UtcNow - Process.GetCurrentProcess().StartTime;
+				Logger.Log(ExecutionLogLevel, "Total execution time: {Time:0.00} seconds", ProcessTime);
+
+				// Write any trace logs
+				ubtScope.Dispose();
+				OpenTelemetrySupportInternal.UbtTracerProvider.Dispose();
 
 				Log.DisableThreaded();
 
 				// Make sure we flush the logs however we exit
 				Trace.Close();
-
-				// Write any trace logs
-				ubtScope.Dispose();
-				Tracer?.Flush();
 
 				// Delete the ubt run file
 				if (RunFile != null)

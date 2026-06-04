@@ -3,19 +3,15 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.IO;
-using System.Xml;
 using System.Diagnostics;
-using UnrealBuildTool;
-using EpicGames.Core;
 using System.Linq;
-using System.Reflection;
-using OpenTracing;
-using OpenTracing.Util;
+using EpicGames.Core;
 using UnrealBuildBase;
+using UnrealBuildTool;
 
 using CommandLine = UnrealBuildBase.CommandLine;
 using Microsoft.Extensions.Logging;
-
+using OpenTelemetry.Trace;
 using static AutomationTool.CommandUtils;
 
 namespace AutomationTool
@@ -111,11 +107,11 @@ namespace AutomationTool
 			AddArgs += " " + InAddArgs;
 
 			PrepareUBT();
-			using (IScope Scope = GlobalTracer.Instance.BuildSpan("Compile").StartActive())
+			using (TelemetrySpan Scope = GlobalTracer.StartActiveSpan("Compile"))
 			{
-				Scope.Span.SetTag("target", TargetName);
-				Scope.Span.SetTag("platform", Platform.ToString());
-				Scope.Span.SetTag("config", Config.ToString());
+				Scope.SetAttribute("target", TargetName);
+				Scope.SetAttribute("platform", Platform.ToString());
+				Scope.SetAttribute("config", Config.ToString());
 				CommandUtils.RunUBT(CommandUtils.CmdEnv, UnrealBuildToolDll: UnrealBuildToolDll, Project: UprojectPath, Target: TargetName, Platform: Platform, Config: Config, AdditionalArgs: "-Clean -NoHotReload" + AddArgs);
 			}
         }

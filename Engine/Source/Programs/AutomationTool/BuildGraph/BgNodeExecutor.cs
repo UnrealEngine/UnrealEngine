@@ -11,8 +11,7 @@ using EpicGames.BuildGraph;
 using EpicGames.BuildGraph.Expressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool;
 
@@ -366,7 +365,7 @@ namespace AutomationTool
 			HashSet<FileReference> buildProducts = tagNameToFileSet[Node.DefaultOutput.TagName];
 			for (int idx = 0; idx < _boundTasks.Count; idx++)
 			{
-				using (IScope scope = GlobalTracer.Instance.BuildSpan("Task").WithTag("resource", _boundTasks[idx].GetTraceName()).StartActive())
+				using (TelemetrySpan scope = CommandUtils.GlobalTracer.StartActiveSpan("Task").SetAttribute("resource", _boundTasks[idx].GetTraceName()))
 				{
 					ITaskExecutor? executor = _boundTasks[idx].GetExecutor();
 					if (executor == null)
@@ -374,7 +373,7 @@ namespace AutomationTool
 						// ExecuteAsync this task directly
 						try
 						{
-							_boundTasks[idx].GetTraceMetadata(scope.Span, "");
+							_boundTasks[idx].GetTraceMetadata(scope, "");
 							await _boundTasks[idx].ExecuteAsync(job, buildProducts, tagNameToFileSet);
 						}
 						catch (Exception ex)
@@ -392,14 +391,14 @@ namespace AutomationTool
 					}
 					else
 					{
-						_boundTasks[idx].GetTraceMetadata(scope.Span, "1.");
+						_boundTasks[idx].GetTraceMetadata(scope, "1.");
 
 						// The task has a custom executor, which may be able to execute several tasks simultaneously. Try to add the following tasks.
 						int firstIdx = idx;
 						while (idx + 1 < Node.Tasks.Count && executor.Add(_boundTasks[idx + 1]))
 						{
 							idx++;
-							_boundTasks[idx].GetTraceMetadata(scope.Span, String.Format("{0}.", 1 + idx - firstIdx));
+							_boundTasks[idx].GetTraceMetadata(scope, String.Format("{0}.", 1 + idx - firstIdx));
 						}
 						try
 						{

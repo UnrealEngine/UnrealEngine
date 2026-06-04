@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 
 namespace EpicGames.Core
@@ -1528,7 +1529,6 @@ namespace EpicGames.Core
 				if (File.Exists(hookExe))
 				{
 					Logger.LogDebug("Running {Hook} hook {HookExe}", hook, hookExe);
-					using ITimelineEvent _ = Timeline.ScopeEvent("RunAutoSDKHooks");
 
 					// run it
 					using Process hookProcess = new();

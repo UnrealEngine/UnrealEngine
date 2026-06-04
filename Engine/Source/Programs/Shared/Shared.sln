@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
-VisualStudioVersion = 18.3.11505.172 d18.3
+VisualStudioVersion = 18.3.11505.172
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.AspNet", "EpicGames.AspNet\EpicGames.AspNet.csproj", "{4D3225F5-9A8D-4EDF-BD13-4C1CFD20D977}"
 EndProject
@@ -87,6 +87,10 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Analytics.Telemetry", "EpicGames.Analytics.Telemetry\EpicGames.Analytics.Telemetry.csproj", "{60CAC387-B388-0830-4AD5-73558E82C396}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Analytics.PerformanceTrends", "EpicGames.Analytics.PerformanceTrends\EpicGames.Analytics.PerformanceTrends.csproj", "{A52723BE-DC8B-F81D-C885-9050ED34B862}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.OpenTelemetry.Exporters", "EpicGames.OpenTelemetry.Exporters\EpicGames.OpenTelemetry.Exporters.csproj", "{830EA537-8157-A2F4-C224-AE5490822304}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.OpenTelemetry.Exporters.Tests", "EpicGames.OpenTelemetry.Exporters.Tests\EpicGames.OpenTelemetry.Exporters.Tests.csproj", "{BEF3D433-C053-4A20-40AC-FA62F7F87791}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -392,6 +396,22 @@ Global
 		{A52723BE-DC8B-F81D-C885-9050ED34B862}.Development|Any CPU.Build.0 = Development|Any CPU
 		{A52723BE-DC8B-F81D-C885-9050ED34B862}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A52723BE-DC8B-F81D-C885-9050ED34B862}.Release|Any CPU.Build.0 = Release|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Development|Any CPU.Build.0 = Development|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{830EA537-8157-A2F4-C224-AE5490822304}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Development|Any CPU.Build.0 = Development|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -409,6 +429,7 @@ Global
 		{D19D3943-51AF-450D-8DB6-BAD04C3EC8EC} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
 		{6ADB5F8B-19CE-C693-97F8-D7A0EE0B1C3A} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
 		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
+		{BEF3D433-C053-4A20-40AC-FA62F7F87791} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {D6D0110A-C4EC-4375-AD59-CC4252529B9C}

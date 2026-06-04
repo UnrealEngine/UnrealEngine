@@ -6,7 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using OpenTracing;
+using OpenTelemetry.Trace;
 using UnrealBuildTool;
 
 namespace AutomationTool.Tasks
@@ -334,17 +334,17 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		/// <param name="span">The span to add metadata to</param>
 		/// <param name="prefix">Prefix for all metadata keys</param>
-		public override void GetTraceMetadata(ISpan span, string prefix)
+		public override void GetTraceMetadata(TelemetrySpan span, string prefix)
 		{
 			base.GetTraceMetadata(span, prefix);
 
-			span.SetTag(prefix + "target.name", Parameters.Target);
-			span.SetTag(prefix + "target.config", Parameters.Configuration.ToString());
-			span.SetTag(prefix + "target.platform", Parameters.Platform.ToString());
+			span.SetAttribute(prefix + "target.name", Parameters.Target);
+			span.SetAttribute(prefix + "target.config", Parameters.Configuration.ToString());
+			span.SetAttribute(prefix + "target.platform", Parameters.Platform.ToString());
 
 			if (Parameters.Project != null)
 			{
-				span.SetTag(prefix + "target.project", Parameters.Project);
+				span.SetAttribute(prefix + "target.project", Parameters.Project);
 			}
 		}
 

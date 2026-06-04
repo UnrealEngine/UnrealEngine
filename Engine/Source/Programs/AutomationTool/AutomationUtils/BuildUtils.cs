@@ -1,14 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 using System;
-using System.Collections.Generic;
-using System.Text;
 using System.IO;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 
 namespace AutomationTool
 {
-
 	public partial class CommandUtils
 	{
 		/// <summary>
@@ -58,11 +55,12 @@ namespace AutomationTool
 				throw new AutomationException("Unable to find msbuild.exe at: \"{0}\"", Env.FrameworkMsbuildPath);
 			}
 			string CmdLine = String.Format("\"{0}\" /m /t:Build /p:Configuration=\"{1}\" /p:Platform=\"{2}\" /verbosity:minimal /nologo", SolutionFile, BuildConfig, BuildPlatform);
-			using (IScope Scope = GlobalTracer.Instance.BuildSpan("Compile").StartActive())
+			
+			using (TelemetrySpan Scope = GlobalTracer.StartActiveSpan("Compile"))
 			{
-				Scope.Span.SetTag("solution", Path.GetFileName(SolutionFile));
-				Scope.Span.SetTag("platform", "WinC#");
-				Scope.Span.SetTag("config", BuildConfig);
+				Scope.SetAttribute("solution", Path.GetFileName(SolutionFile));
+				Scope.SetAttribute("platform", "WinC#");
+				Scope.SetAttribute("config", BuildConfig);
 				RunAndLog(Env, Env.FrameworkMsbuildPath, CmdLine, LogName);
 			}
 		}

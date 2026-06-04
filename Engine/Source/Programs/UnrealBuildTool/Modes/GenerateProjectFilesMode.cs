@@ -8,7 +8,7 @@ using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
+using OpenTelemetry.Trace;
 
 namespace UnrealBuildTool
 {
@@ -260,7 +260,7 @@ namespace UnrealBuildTool
 			bool bGenerateSuccess = true;
 			foreach (KeyValuePair<ProjectFileFormat, ProjectFileGenerator> Pair in Generators)
 			{
-				using ITimelineEvent ExecuteScope = Timeline.ScopeEvent($"Generating {Pair.Key} project files");
+				using TelemetrySpan ExecuteScope = UbtTracer.StartActiveSpan($"Generating {Pair.Key} project files");
 				Logger.LogInformation("");
 				Logger.LogInformation("Generating {ProjectFormat} project files:", Pair.Key);
 

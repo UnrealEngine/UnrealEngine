@@ -10,7 +10,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
-using OpenTracing.Util;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -695,7 +694,7 @@ namespace UnrealBuildTool
 		public static TargetMakefile? Load(FileReference MakefilePath, FileReference? ProjectFile, UnrealTargetPlatform Platform, string[] Arguments, ILogger Logger, out string? ReasonNotLoaded)
 		{
 			FileInfo MakefileInfo;
-			using (GlobalTracer.Instance.BuildSpan("Checking dependent timestamps").StartActive())
+			using (UbtTracer.StartActiveSpan("Checking dependent timestamps"))
 			{
 				// Check the directory timestamp on the project files directory.  If the user has generated project files more recently than the makefile, then we need to consider the file to be out of date
 				MakefileInfo = new FileInfo(MakefilePath.FullName);
@@ -769,9 +768,8 @@ namespace UnrealBuildTool
 			});
 
 			TargetMakefile Makefile;
-			using (GlobalTracer.Instance.BuildSpan("Loading makefile").StartActive())
+			using (UbtTracer.StartActiveSpan("Loading makefile"))
 			{
-				using ITimelineEvent _ = Timeline.ScopeEvent("LoadMakefile");
 				try
 				{
 					using (BinaryArchiveReader Reader = new BinaryArchiveReader(MakefilePath))
@@ -804,7 +802,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			using (GlobalTracer.Instance.BuildSpan("Checking makefile validity").StartActive())
+			using (UbtTracer.StartActiveSpan("Checking makefile validity"))
 			{
 				// Check if the arguments are different
 				if (!Enumerable.SequenceEqual(Makefile.AdditionalArguments!, Arguments))
@@ -851,9 +849,8 @@ namespace UnrealBuildTool
 				}
 
 				// Check to see if the number of plugins changed
+				using (UbtTracer.StartActiveSpan("FindPlugins"))
 				{
-					using ITimelineEvent _ = Timeline.ScopeEvent("FindPlugins");
-
 					FileReference[] Plugins = EnumPluginsTask.Result;
 
 					if ((Plugins != null) != (Makefile.UbtPlugins != null) ||
@@ -901,9 +898,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the makefile is valid, false otherwise</returns>
 		public static bool IsValidForSourceFiles(TargetMakefile Makefile, FileReference? ProjectFile, UnrealTargetPlatform Platform, ISourceFileWorkingSet WorkingSet, ILogger Logger, out string? ReasonNotLoaded)
 		{
-			using ITimelineEvent _ = Timeline.ScopeEvent("MakefileValid");
-
-			using (GlobalTracer.Instance.BuildSpan("TargetMakefile.IsValidForSourceFiles()").StartActive())
+			using (UbtTracer.StartActiveSpan("TargetMakefile.IsValidForSourceFiles()"))
 			{
 				// Get the list of excluded folder names for this platform
 				IReadOnlySet<string> ExcludedFolderNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();

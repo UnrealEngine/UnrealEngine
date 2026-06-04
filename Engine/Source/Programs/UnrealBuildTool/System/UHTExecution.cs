@@ -17,8 +17,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
-using OpenTracing;
-using OpenTracing.Util;
+using OpenTelemetry.Trace;
 using UnrealBuildBase;
 using UnrealBuildTool.Modes;
 
@@ -1362,7 +1361,7 @@ namespace UnrealBuildTool
 				}
 				using (ProgressWriter Progress = new("Generating code...", false, Logger))
 				{
-					using ITimelineEvent uhtManifestScope = Timeline.ScopeEvent("UHTManifest");
+					using TelemetrySpan uhtManifestScope = UbtTracer.StartActiveSpan("UHTManifest");
 
 					string RootLocalPath = Unreal.RootDirectory.FullName;
 
@@ -1480,20 +1479,16 @@ namespace UnrealBuildTool
 							CmdLine.AppendArgument(Arg);
 						}
 
-						uhtManifestScope.Finish();
+						uhtManifestScope.End();
 
 						Logger.LogDebug("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
 
-						using ITimelineEvent uhtExecute = Timeline.ScopeEvent("UHT");
-
 						// Run UHT
-						IScope Timer = GlobalTracer.Instance.BuildSpan("Executing UnrealHeaderTool").StartActive();
+						TelemetrySpan Timer = UbtTracer.StartActiveSpan("Executing UnrealHeaderTool");
 						UnrealHeaderToolMode UHTTool = new();
 
 						CompilationResult UHTResult = (CompilationResult)UHTTool.ExecuteAsync(Arguments, Logger).Result;
-						Timer.Span.Finish();
-
-						uhtExecute.Dispose();
+						Timer.End();
 
 						if (UHTResult != CompilationResult.Succeeded)
 						{
@@ -1528,7 +1523,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						uhtManifestScope.Finish();
+						uhtManifestScope.End();
 
 						Logger.LogDebug("Generated code is up to date.");
 					}
@@ -1548,9 +1543,8 @@ namespace UnrealBuildTool
 			{
 				if (runTimestamp)
 				{
-					using (GlobalTracer.Instance.BuildSpan("UHTExecution.UpdateTimestamps()").StartActive())
+					using (UbtTracer.StartActiveSpan("UHTExecution.UpdateTimestamps()"))
 					{
-						using ITimelineEvent uhtExecute = Timeline.ScopeEvent("UHTTimestamps");
 						timestampsFile.Update(Makefile.UObjectModules);
 						timestampsFile.Save();
 					}
@@ -1569,7 +1563,7 @@ namespace UnrealBuildTool
 		/// <param name="Makefile"></param>
 		public static void WaitForExecution(Task executionTask, TargetMakefile Makefile)
 		{
-			using ITimelineEvent uhtManifestScope = Timeline.ScopeEvent("UHTWait");
+			using TelemetrySpan uhtManifestScope = UbtTracer.StartActiveSpan("UHTWait");
 			executionTask.Wait();
 			ResetCachedHeaderInfo(Makefile.UObjectModules);
 		}
