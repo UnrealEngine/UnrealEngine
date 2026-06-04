@@ -15,7 +15,8 @@
 #include "Components/CapsuleComponent.h"
 #include "ComponentAssetBroker.h"
 #include "EngineUtils.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXCommon.h"
+#include "FXSystemComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Modules/ModuleManager.h"
@@ -83,9 +84,9 @@ namespace
 		USceneComponent* SceneComponent = NewObject<USceneComponent>(Mesh->GetOwner() ? (UObject*)Mesh->GetOwner() : (UObject*)Mesh, ComponentClass, NAME_None, RF_Transient);
 		FComponentAssetBrokerage::AssignAssetToComponent(SceneComponent, Asset);
 
-		if (UParticleSystemComponent* PSysComp = Cast<UParticleSystemComponent>(SceneComponent))
+		if (FCascadeTypeLookup::IsParticleSystemComponent(SceneComponent))
 		{
-			PSysComp->SetTickGroup(TG_PostUpdateWork);
+			CastChecked<UFXSystemComponent>(SceneComponent)->SetTickGroup(TG_PostUpdateWork);
 		}
 
 		SceneComponent->SetupAttachment(Mesh, AttachedTo);

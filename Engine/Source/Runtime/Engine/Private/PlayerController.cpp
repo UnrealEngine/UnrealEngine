@@ -62,7 +62,6 @@
 #include "Engine/NetworkObjectList.h"
 #include "GameFramework/GameSession.h"
 #include "GameMapsSettings.h"
-#include "Particles/EmitterCameraLensEffectBase.h"
 #include "LevelUtils.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "PBDRigidsSolver.h"
@@ -4923,14 +4922,6 @@ void APlayerController::ClientStopCameraShakesFromSource(class UCameraShakeSourc
 }
 
 void APlayerController::ClientSpawnGenericCameraLensEffect_Implementation(TSubclassOf<class AActor> LensEffectEmitterClass)
-{
-	if (PlayerCameraManager != NULL)
-	{
-		PlayerCameraManager->AddGenericCameraLensEffect(*LensEffectEmitterClass);
-	}
-}
-
-void APlayerController::ClientSpawnCameraLensEffect_Implementation( TSubclassOf<AEmitterCameraLensEffectBase> LensEffectEmitterClass )
 {
 	if (PlayerCameraManager != NULL)
 	{

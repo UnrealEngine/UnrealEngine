@@ -87,28 +87,6 @@ protected:
 	virtual bool ShouldClampOrbitZoom() const { return true; }
 };
 
-class FParticleSystemThumbnailScene : public FThumbnailPreviewScene
-{
-public:
-	/** Constructor/Destructor */
-	UNREALED_API FParticleSystemThumbnailScene();
-	UNREALED_API virtual ~FParticleSystemThumbnailScene();
-
-	/** Sets the particle system to use in the next CreateView() */
-	UNREALED_API void SetParticleSystem(class UParticleSystem* ParticleSystem);
-
-protected:
-	// FThumbnailPreviewScene implementation
-	UNREALED_API virtual void GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const override;
-
-protected:
-	/** The particle system component used to display all particle system thumbnails */
-	class UParticleSystemComponent* PartComponent;
-
-	/** The FXSystem used to render all thumbnail particle systems */
-	TSharedPtr<class FFXSystemInterface> ThumbnailFXSystem;
-};
-
 class FMaterialThumbnailScene : public FThumbnailPreviewScene
 {
 public:	

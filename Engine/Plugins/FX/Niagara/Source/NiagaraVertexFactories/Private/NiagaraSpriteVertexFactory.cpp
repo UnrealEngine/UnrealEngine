@@ -2,7 +2,7 @@
 
 #include "NiagaraSpriteVertexFactory.h"
 #include "NiagaraCutoutVertexBuffer.h"
-#include "ParticleResources.h"
+#include "ParticleSharedResources.h"
 #include "ShaderParameterUtils.h"
 #include "MeshDrawShaderBindings.h"
 #include "MeshMaterialShader.h"

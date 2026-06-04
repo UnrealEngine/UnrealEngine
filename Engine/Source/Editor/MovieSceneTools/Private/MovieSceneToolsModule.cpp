@@ -45,8 +45,6 @@
 #include "TrackEditors/SubTrackEditor.h"
 #include "TrackEditors/AudioTrackEditor.h"
 #include "TrackEditors/SkeletalAnimationTrackEditor.h"
-#include "TrackEditors/ParticleTrackEditor.h"
-#include "TrackEditors/ParticleParameterTrackEditor.h"
 #include "TrackEditors/AttachTrackEditor.h"
 #include "TrackEditors/EventTrackEditor.h"
 #include "TrackEditors/PathTrackEditor.h"
@@ -234,8 +232,6 @@ void FMovieSceneToolsModule::StartupModule()
 		AttachTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &F3DAttachTrackEditor::CreateTrackEditor ) );
 		AudioTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FAudioTrackEditor::CreateTrackEditor ) );
 		EventTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FEventTrackEditor::CreateTrackEditor ) );
-		ParticleTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FParticleTrackEditor::CreateTrackEditor ) );
-		ParticleParameterTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FParticleParameterTrackEditor::CreateTrackEditor ) );
 		PathTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &F3DPathTrackEditor::CreateTrackEditor ) );
 		CameraCutTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FCameraCutTrackEditor::CreateTrackEditor ) );
 		CinematicShotTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor( FOnCreateTrackEditor::CreateStatic( &FCinematicShotTrackEditor::CreateTrackEditor ) );
@@ -425,8 +421,6 @@ void FMovieSceneToolsModule::ShutdownModule()
 	SequencerModule.UnRegisterTrackEditor( AttachTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( AudioTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( EventTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( ParticleTrackCreateEditorHandle );
-	SequencerModule.UnRegisterTrackEditor( ParticleParameterTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( PathTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( CameraCutTrackCreateEditorHandle );
 	SequencerModule.UnRegisterTrackEditor( CinematicShotTrackCreateEditorHandle );

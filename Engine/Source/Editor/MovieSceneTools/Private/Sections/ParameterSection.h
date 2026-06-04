@@ -29,11 +29,11 @@ public:
 public:
 
 	//~ ISequencerSection interface
-	virtual FReply OnKeyDoubleClicked(const TArray<FKeyHandle>& KeyHandles) override;
-	virtual bool RequestDeleteCategory(const TArray<FName>& CategoryNamePath) override;
-	virtual bool RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath) override;
+	MOVIESCENETOOLS_API virtual FReply OnKeyDoubleClicked(const TArray<FKeyHandle>& KeyHandles) override;
+	MOVIESCENETOOLS_API virtual bool RequestDeleteCategory(const TArray<FName>& CategoryNamePath) override;
+	MOVIESCENETOOLS_API virtual bool RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath) override;
 
-	virtual TSharedPtr<UE::Sequencer::FCategoryModel> ConstructCategoryModel(FName InCategoryName, const FText& InDisplayText, TArrayView<const FChannelData> Channels) const;
+	MOVIESCENETOOLS_API virtual TSharedPtr<UE::Sequencer::FCategoryModel> ConstructCategoryModel(FName InCategoryName, const FText& InDisplayText, TArrayView<const FChannelData> Channels) const;
 
 private:
 

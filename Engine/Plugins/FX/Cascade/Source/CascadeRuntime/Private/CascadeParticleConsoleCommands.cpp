@@ -1,22 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/StaticMesh.h"
+#include "FXSystemAsset.h"
+#include "FXSystemComponent.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
 #include "Misc/OutputDevice.h"
 #include "ParticleEmitterInstances.h"
 #include "ParticleHelper.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModule.h"
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
+#include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 #include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
+#include "Serialization/ArchiveCountMem.h"
 #include "UnrealEngine.h"
 #include "UObject/UObjectIterator.h"
 
-extern ENGINE_API bool GbEnableGameThreadLODCalculation;
-extern ENGINE_API bool GTrackParticleRenderingStats;
-extern ENGINE_API float GTimeBetweenParticleRenderStatCaptures;
-extern ENGINE_API float GMinParticleDrawTimeToTrack;
+extern CASCADERUNTIME_API bool GbEnableGameThreadLODCalculation;
+extern CASCADERUNTIME_API bool GTrackParticleRenderingStats;
+extern CASCADERUNTIME_API float GTimeBetweenParticleRenderStatCaptures;
+extern CASCADERUNTIME_API float GMinParticleDrawTimeToTrack;
 
 #if STATS
 static FAutoConsoleCommandWithOutputDevice GDumpParticleMemCommand(
@@ -343,3 +351,316 @@ static FAutoConsoleCommandWithArgsAndOutputDevice GTrackParticleRenderingStatsCo
 			Ar.Logf(TEXT("Disabled particle render stat tracking."));
 		}
 	}));
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithOutputDevice GCountDisabledParticleItemsCommand(
+	TEXT("CountDisabledParticleItems"),
+	TEXT("Counts disabled emitters, LOD levels, and modules across all loaded particle systems."),
+	FConsoleCommandWithOutputDeviceDelegate::CreateStatic([](FOutputDevice& Ar)
+	{
+		int32 ParticleSystemCount = 0;
+		int32 EmitterCount = 0;
+		int32 DisabledEmitterCount = 0;
+		int32 CookedOutEmitterCount = 0;
+		int32 LODLevelCount = 0;
+		int32 DisabledLODLevelCount = 0;
+		int32 ModuleCount = 0;
+		int32 DisabledModuleCount = 0;
+		TMap<FString, int32> ModuleMap;
+		for (TObjectIterator<UParticleSystem> It; It; ++It)
+		{
+			ParticleSystemCount++;
+
+			TArray<UParticleModule*> ProcessedModules;
+			TArray<UParticleModule*> DisabledModules;
+
+			UParticleSystem* PSys = *It;
+			for (int32 EmitterIdx = 0; EmitterIdx < PSys->Emitters.Num(); EmitterIdx++)
+			{
+				UParticleEmitter* Emitter = PSys->Emitters[EmitterIdx];
+				if (Emitter != nullptr)
+				{
+					bool bDisabledEmitter = true;
+					EmitterCount++;
+					if (Emitter->bCookedOut == true)
+					{
+						CookedOutEmitterCount++;
+					}
+					for (int32 LODIdx = 0; LODIdx < Emitter->LODLevels.Num(); LODIdx++)
+					{
+						UParticleLODLevel* LODLevel = Emitter->LODLevels[LODIdx];
+						if (LODLevel != nullptr)
+						{
+							LODLevelCount++;
+							if (LODLevel->bEnabled == false)
+							{
+								DisabledLODLevelCount++;
+							}
+							else
+							{
+								bDisabledEmitter = false;
+							}
+							for (int32 ModuleIdx = -3; ModuleIdx < LODLevel->Modules.Num(); ModuleIdx++)
+							{
+								UParticleModule* Module = nullptr;
+								switch (ModuleIdx)
+								{
+								case -3:	Module = LODLevel->RequiredModule;		break;
+								case -2:	Module = LODLevel->SpawnModule;			break;
+								case -1:	Module = LODLevel->TypeDataModule;		break;
+								default:	Module = LODLevel->Modules[ModuleIdx];	break;
+								}
+
+								int32 DummyIdx;
+								if ((Module != nullptr) && (ProcessedModules.Find(Module, DummyIdx) == false))
+								{
+									ModuleCount++;
+									ProcessedModules.AddUnique(Module);
+									if (Module->bEnabled == false)
+									{
+										check(DisabledModules.Find(Module, DummyIdx) == false);
+										DisabledModules.AddUnique(Module);
+										DisabledModuleCount++;
+									}
+
+									FString ModuleName = Module->GetClass()->GetName();
+									int32* ModuleCounter = ModuleMap.Find(ModuleName);
+									if (ModuleCounter == nullptr)
+									{
+										int32 TempInt = 0;
+										ModuleMap.Add(ModuleName, TempInt);
+										ModuleCounter = ModuleMap.Find(ModuleName);
+									}
+									check(ModuleCounter != nullptr);
+									*ModuleCounter = (*ModuleCounter + 1);
+								}
+							}
+						}
+					}
+
+					if (bDisabledEmitter)
+					{
+						DisabledEmitterCount++;
+					}
+				}
+			}
+		}
+
+		UE_LOGF(LogEngine, Log, "%5d particle systems w/ %7d emitters (%5d disabled or %5.3f%% - %4d cookedout)",
+			ParticleSystemCount, EmitterCount, DisabledEmitterCount, (float)DisabledEmitterCount / (float)EmitterCount, CookedOutEmitterCount);
+		UE_LOGF(LogEngine, Log, "\t%8d lodlevels (%5d disabled or %5.3f%%)",
+			LODLevelCount, DisabledLODLevelCount, (float)DisabledLODLevelCount / (float)LODLevelCount);
+		UE_LOGF(LogEngine, Log, "\t\t%10d modules (%5d disabled or %5.3f%%)",
+			ModuleCount, DisabledModuleCount, (float)DisabledModuleCount / (float)ModuleCount);
+		for (TMap<FString, int32>::TIterator MapIt(ModuleMap); MapIt; ++MapIt)
+		{
+			FString ModuleName = MapIt.Key();
+			int32 ModuleCounter = MapIt.Value();
+
+			UE_LOGF(LogEngine, Log, "\t\t\t%4d....%ls", ModuleCounter, *ModuleName);
+		}
+	}));
+
+namespace CascadeParticleConsoleCommands_Private
+{
+	struct FSortedParticleSet
+	{
+		FString Name;
+		int32 Size;
+		int32 PSysSize;
+		int32 ModuleSize;
+		int32 ComponentSize;
+		int32 ComponentCount;
+		FResourceSizeEx ComponentResourceSize;
+		FResourceSizeEx ComponentTrueResourceSize;
+
+		FSortedParticleSet(const FString& InName, int32 InSize, int32 InPSysSize, int32 InModuleSize,
+			int32 InComponentSize, int32 InComponentCount, FResourceSizeEx InComponentResourceSize, FResourceSizeEx InComponentTrueResourceSize)
+			: Name(InName)
+			, Size(InSize)
+			, PSysSize(InPSysSize)
+			, ModuleSize(InModuleSize)
+			, ComponentSize(InComponentSize)
+			, ComponentCount(InComponentCount)
+			, ComponentResourceSize(InComponentResourceSize)
+			, ComponentTrueResourceSize(InComponentTrueResourceSize)
+		{}
+
+		FSortedParticleSet(const FString& InName)
+			: Name(InName)
+			, Size(0)
+			, PSysSize(0)
+			, ModuleSize(0)
+			, ComponentSize(0)
+			, ComponentCount(0)
+			, ComponentResourceSize(EResourceSizeMode::EstimatedTotal)
+			, ComponentTrueResourceSize(EResourceSizeMode::Exclusive)
+		{}
+
+		const FSortedParticleSet& operator+=(const FSortedParticleSet& InOther)
+		{
+			Size += InOther.Size;
+			PSysSize += InOther.PSysSize;
+			ModuleSize += InOther.ModuleSize;
+			ComponentSize += InOther.ComponentSize;
+			ComponentCount += InOther.ComponentCount;
+			ComponentResourceSize += InOther.ComponentResourceSize;
+			ComponentTrueResourceSize += InOther.ComponentTrueResourceSize;
+			return *this;
+		}
+
+		void Dump(FOutputDevice& InArchive)
+		{
+			InArchive.Logf(TEXT("%10d,%s,%d,%d,%d,%d,%d,%d"),
+				Size, *Name, PSysSize, ModuleSize, ComponentSize,
+				ComponentCount, ComponentResourceSize.GetTotalMemoryBytes(), ComponentTrueResourceSize.GetTotalMemoryBytes());
+		}
+	};
+
+	struct FCompareFSortedParticleSet
+	{
+		bool bAlphaSort;
+		FCompareFSortedParticleSet(bool InAlphaSort)
+			: bAlphaSort(InAlphaSort)
+		{}
+		FORCEINLINE bool operator()(const FSortedParticleSet& A, const FSortedParticleSet& B) const
+		{
+			if (bAlphaSort || A.Size == B.Size)
+			{
+				return A.Name < B.Name;
+			}
+
+			return B.Size < A.Size;
+		}
+	};
+}
+
+static FAutoConsoleCommandWithArgsAndOutputDevice GListParticleSystemsCommand(
+	TEXT("LISTPARTICLESYSTEMS"),
+	TEXT("Lists all loaded particle systems with memory usage. Optional args: ALPHASORT, DUMPMESH."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateStatic([](const TArray<FString>& Args, FOutputDevice& Ar)
+	{
+		using CascadeParticleConsoleCommands_Private::FSortedParticleSet;
+		using CascadeParticleConsoleCommands_Private::FCompareFSortedParticleSet;
+
+		const bool bAlphaSort = Args.ContainsByPredicate([](const FString& S) { return S.Equals(TEXT("ALPHASORT"), ESearchCase::IgnoreCase); });
+		const bool bDumpMesh = Args.ContainsByPredicate([](const FString& S) { return S.Equals(TEXT("DUMPMESH"), ESearchCase::IgnoreCase); });
+
+		TArray<FSortedParticleSet> SortedSets;
+		TMap<UObject*, int32> SortMap;
+
+		FString Description;
+		for (TObjectIterator<UFXSystemAsset> SystemIt; SystemIt; ++SystemIt)
+		{
+			UFXSystemAsset* Tree = *SystemIt;
+			Description = FString::Printf(TEXT("%s"), *Tree->GetPathName());
+
+			int32 RootSize = 0;
+			if (Tree->IsA<UParticleSystem>())
+			{
+				RootSize = FArchiveCountMem(Tree).GetMax();
+			}
+			else
+			{
+				FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::EstimatedTotal);
+				Tree->GetResourceSizeEx(ResSize);
+				RootSize = ResSize.GetTotalMemoryBytes();
+			}
+
+			SortedSets.Add(FSortedParticleSet(Description, RootSize, RootSize, 0, 0, 0, FResourceSizeEx(EResourceSizeMode::EstimatedTotal), FResourceSizeEx(EResourceSizeMode::Exclusive)));
+			SortMap.Add(Tree, SortedSets.Num() - 1);
+		}
+
+		for (TObjectIterator<UParticleModule> It; It; ++It)
+		{
+			UParticleModule* Module = *It;
+			int32* pIndex = SortMap.Find(Module->GetOuter());
+
+			if (pIndex && SortedSets.IsValidIndex(*pIndex))
+			{
+				FSortedParticleSet& Set = SortedSets[*pIndex];
+				FArchiveCountMem ModuleCount(Module);
+				Set.ModuleSize += ModuleCount.GetMax();
+				Set.Size += ModuleCount.GetMax();
+			}
+		}
+
+		for (TObjectIterator<UFXSystemComponent> It; It; ++It)
+		{
+			UFXSystemComponent* Comp = *It;
+			int32* pIndex = SortMap.Find(Comp->GetFXSystemAsset());
+
+			if (pIndex && SortedSets.IsValidIndex(*pIndex))
+			{
+				FSortedParticleSet& Set = SortedSets[*pIndex];
+				FArchiveCountMem ComponentCount(Comp);
+				Set.ComponentSize += ComponentCount.GetMax();
+
+				FResourceSizeEx CompResSize = FResourceSizeEx(EResourceSizeMode::EstimatedTotal);
+				Comp->GetResourceSizeEx(CompResSize);
+
+				Set.ComponentResourceSize += CompResSize;
+				Comp->GetResourceSizeEx(Set.ComponentTrueResourceSize);
+
+				Set.Size += ComponentCount.GetMax();
+				Set.Size += CompResSize.GetTotalMemoryBytes();
+				Set.ComponentCount++;
+
+				if (UParticleSystemComponent* PSC = Cast<UParticleSystemComponent>(Comp))
+				{
+					UParticleSystem* Tree = PSC->Template;
+					if (bDumpMesh && Tree != nullptr)
+					{
+						for (int32 EmitterIdx = 0; (EmitterIdx < Tree->Emitters.Num()); EmitterIdx++)
+						{
+							if (UParticleEmitter* Emitter = Tree->Emitters[EmitterIdx])
+							{
+								if (Emitter->LODLevels.Num() > 0)
+								{
+									if (UParticleLODLevel* LODLevel = Emitter->LODLevels[0])
+									{
+										if (LODLevel->RequiredModule->bUseLocalSpace == true)
+										{
+											UParticleModuleTypeDataMesh* MeshTD = Cast<UParticleModuleTypeDataMesh>(LODLevel->TypeDataModule);
+											if (MeshTD != nullptr)
+											{
+												int32 InstCount = 0;
+												if (EmitterIdx < PSC->EmitterInstances.Num())
+												{
+													FParticleEmitterInstance* Inst = PSC->EmitterInstances[EmitterIdx];
+													if (Inst != nullptr)
+													{
+														InstCount = Inst->ActiveParticles;
+													}
+
+													UE_LOGF(LogEngine, Warning, "---> PSys w/ mesh emitters: %2d %4d %ls %ls ", EmitterIdx, InstCount,
+														PSC->SceneProxy ? TEXT("Y") : TEXT("N"),
+														*(Tree->GetPathName()));
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		SortedSets.Sort(FCompareFSortedParticleSet(bAlphaSort));
+
+		Ar.Logf(TEXT("ParticleSystems:"));
+		Ar.Logf(TEXT("Size,Name,PSysSize,ModuleSize,ComponentSize,ComponentCount,CompResSize,CompTrueResSize"));
+		FSortedParticleSet TotalSet(TEXT("Total"));
+		int32 TotalSize = 0;
+		for (int32 i = 0; i < SortedSets.Num(); i++)
+		{
+			FSortedParticleSet& SetInfo = SortedSets[i];
+			TotalSize += SetInfo.Size;
+			TotalSet += SetInfo;
+			SetInfo.Dump(Ar);
+		}
+		TotalSet.Dump(Ar);
+	}));
+#endif // !UE_BUILD_SHIPPING

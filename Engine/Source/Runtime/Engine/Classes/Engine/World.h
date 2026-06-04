@@ -1210,10 +1210,6 @@ public:
 	/** Sets the demo net driver for this world. */
 	void SetDemoNetDriver(UDemoNetDriver* const InDemoNetDriver) { DemoNetDriver = InDemoNetDriver; }
 
-	/** Particle event manager **/
-	UPROPERTY()
-	TObjectPtr<class AParticleEventManager>				MyParticleEventManager;
-
 private:
 	/** DefaultPhysicsVolume used for whole game **/
 	UPROPERTY(Transient)

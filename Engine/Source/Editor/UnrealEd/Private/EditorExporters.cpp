@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Animation/Skeleton.h"
 #include "Audio.h"
+#include "FXCommon.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -84,7 +85,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/LightComponent.h"
-#include "Particles/Emitter.h"
 #include "Engine/Brush.h"
 #include "Components/BrushComponent.h"
 #include "Exporters/ActorExporterT3D.h"
@@ -1814,7 +1814,11 @@ bool IsSomethingToExport(ULevel* InLevel, bool bSelectedOnly, TArray<FString>& O
 			{
 				return true;
 			}
-			else if(Actor->IsA(ALandscapeProxy::StaticClass()) || Actor->IsA(AEmitter::StaticClass()))
+			else if (Actor->IsA(ALandscapeProxy::StaticClass()))
+			{
+				return true;
+			}
+			else if (FCascadeTypeLookup::IsEmitter(Actor))
 			{
 				return true;
 			}

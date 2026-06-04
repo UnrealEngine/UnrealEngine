@@ -7,6 +7,9 @@
 
 #include "FXCommon.generated.h"
 
+class FPrimitiveDrawInterface;
+class FSceneView;
+
 /**
  * Engine-side delegates that FX implementations (Cascade, etc.) hook to receive engine events
  * without forcing the Engine module to depend on those plugins.
@@ -16,6 +19,36 @@ struct FEngineFXDelegates
 	/** Broadcast each tick (under STAT macro) so FX systems can refresh particle memory stats. */
 	DECLARE_MULTICAST_DELEGATE(FOnUpdateParticleMemoryStats);
 	static ENGINE_API FOnUpdateParticleMemoryStats OnUpdateParticleMemoryStats;
+
+	/** Editor-only: broadcast from level editor draw so FX systems can draw debug helpers (bDrawParticleHelpers). */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDrawFXSystemHelpers, const FSceneView*, FPrimitiveDrawInterface*);
+	static ENGINE_API FOnDrawFXSystemHelpers OnDrawFXSystemHelpers;
+};
+
+enum class EModuleChangeReason;
+
+/**
+ * Engine-side soft lookups for Cascade-only UClasses
+ */
+struct FCascadeTypeLookup
+{
+	static ENGINE_API UClass* GetParticleSystemClass();
+	static ENGINE_API UClass* GetParticleSystemComponentClass();
+	static ENGINE_API UClass* GetParticleModuleClass();
+	static ENGINE_API UClass* GetEmitterClass();
+	static ENGINE_API UClass* GetParticleEventManagerClass();
+
+	static ENGINE_API bool IsParticleSystem(const UObject* Object);
+	static ENGINE_API bool IsParticleSystemComponent(const UObject* Object);
+	static ENGINE_API bool IsParticleModule(const UObject* Object);
+	static ENGINE_API bool IsEmitter(const UObject* Object);
+	static ENGINE_API bool IsParticleEventManager(const UObject* Object);
+
+private:
+	static void InvalidateCache();
+
+	static void OnModulesChanged(FName ModuleName, EModuleChangeReason Reason);
+	friend struct FCascadeTypeLookupRegistration;
 };
 
 UENUM()

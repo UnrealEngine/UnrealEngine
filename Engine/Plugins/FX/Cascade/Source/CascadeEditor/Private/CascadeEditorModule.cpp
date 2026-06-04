@@ -3,19 +3,35 @@
 #include "CascadeEditorModule.h"
 
 #include "CascadeEditor.h"
+#include "CascadeEditorSettings.h"
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "EngineUtils.h"
+#include "Features/IModularFeatures.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
+#include "ISequencerModule.h"
 #include "Modules/ModuleManager.h"
 #include "ParticleHelper.h"
 #include "ParticleModuleDetails.h"
 #include "ParticleSysParamStructCustomization.h"
+#include "Particles/Emitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "ParticleSystemComponentBroker.h"
 #include "ParticleSystemComponentDetails.h"
 #include "PropertyEditorModule.h"
+#include "ScopedTransaction.h"
+#include "Selection.h"
+#include "Sequencer/MovieSceneParticleTrackRecorder.h"
+#include "Sequencer/MovieSceneParticleTrackSectionRecorder.h"
+#include "Sequencer/ParticleParameterTrackEditor.h"
+#include "Sequencer/ParticleTrackEditor.h"
+#include "ThumbnailRendering/ParticleSystemThumbnailRenderer.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
+#include "UObject/UObjectIterator.h"
 
 class IToolkitHost;
 
@@ -45,17 +61,151 @@ public:
 		FComponentAssetBrokerage::RegisterBroker(ParticleSystemComponentBroker, UParticleSystemComponent::StaticClass(), true, true);
 
 		RegisterParticleModuleCustomizations();
+
+		if (GEditor)
+		{
+			ExecParticleInvokedHandle = GEditor->OnExecParticleInvoked().AddRaw(this, &FCascadeEditorModule::OnExecParticleInvoked);
+			SelectMatchingEmittersHandle = GEditor->OnSelectMatchingEmittersRequested().AddRaw(this, &FCascadeEditorModule::OnSelectMatchingEmittersRequested);
+			GEditor->GetActorFocusBoundsExtent.BindRaw(this, &FCascadeEditorModule::GetActorFocusBoundsExtent);
+		}
+
+		UThumbnailManager::Get().RegisterCustomRenderer(UParticleSystem::StaticClass(), UParticleSystemThumbnailRenderer::StaticClass());
+
+		// Register Sequencer track/section recorders previously hosted in TakeTrackRecorders and SequenceRecorderSections.
+		IModularFeatures::Get().RegisterModularFeature(TEXT("MovieSceneTrackRecorderFactory"), &MovieSceneParticleTrackRecorderFactory);
+		IModularFeatures::Get().RegisterModularFeature(TEXT("MovieSceneSectionRecorderFactory"), &MovieSceneParticleTrackSectionRecorderFactory);
+
+		// Register Sequencer track editors previously hosted in MovieSceneTools.
+		if (FModuleManager::Get().IsModuleLoaded("Sequencer"))
+		{
+			ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+			ParticleTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FParticleTrackEditor::CreateTrackEditor));
+			ParticleParameterTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FParticleParameterTrackEditor::CreateTrackEditor));
+		}
 	}
 
 	/** Called before the module is unloaded, right before the module object is destroyed. */
 	virtual void ShutdownModule() override
 	{
+		if (UObjectInitialized())
+		{
+			if (UThumbnailManager* ThumbnailManager = UThumbnailManager::TryGet())
+			{
+				ThumbnailManager->UnregisterCustomRenderer(UParticleSystem::StaticClass());
+			}
+		}
+
+		if (GEditor)
+		{
+			GEditor->OnExecParticleInvoked().Remove(ExecParticleInvokedHandle);
+			GEditor->OnSelectMatchingEmittersRequested().Remove(SelectMatchingEmittersHandle);
+			GEditor->GetActorFocusBoundsExtent.Unbind();
+		}
+
+		if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+		{
+			SequencerModule->UnRegisterTrackEditor(ParticleTrackEditorHandle);
+			SequencerModule->UnRegisterTrackEditor(ParticleParameterTrackEditorHandle);
+		}
+
+		IModularFeatures::Get().UnregisterModularFeature(TEXT("MovieSceneSectionRecorderFactory"), &MovieSceneParticleTrackSectionRecorderFactory);
+		IModularFeatures::Get().UnregisterModularFeature(TEXT("MovieSceneTrackRecorderFactory"), &MovieSceneParticleTrackRecorderFactory);
+
 		UnregisterParticleModuleCustomizations();
 
 		FComponentAssetBrokerage::UnregisterBroker(ParticleSystemComponentBroker);
 
 		MenuExtensibilityManager.Reset();
 		ToolBarExtensibilityManager.Reset();
+	}
+
+	/** Handles PARTICLE RESET [SELECTED|ALL] exec commands broadcast from UEditorEngine::Exec_Particle. */
+	void OnExecParticleInvoked(const TCHAR* Str)
+	{
+		if (FParse::Command(&Str, TEXT("RESET")))
+		{
+			if (FParse::Command(&Str, TEXT("SELECTED")))
+			{
+				for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+				{
+					if (AEmitter* Emitter = Cast<AEmitter>(*It))
+					{
+						Emitter->ResetInLevel();
+					}
+				}
+			}
+			else if (FParse::Command(&Str, TEXT("ALL")))
+			{
+				for (TObjectIterator<AEmitter> It; It; ++It)
+				{
+					It->ResetInLevel();
+				}
+			}
+		}
+	}
+
+	/** Supplies a custom focus-bounds extent for AEmitter actors so the editor camera doesn't zoom in too close. */
+	bool GetActorFocusBoundsExtent(const AActor* Actor, FVector& OutExtent) const
+	{
+		if (!Cast<const AEmitter>(Actor))
+		{
+			return false;
+		}
+
+		const UCascadeEditorSettings* Settings = GetDefault<UCascadeEditorSettings>();
+		if (!Settings || !Settings->bCustomCameraAlignEmitter)
+		{
+			return false;
+		}
+
+		const float D = Settings->CustomCameraAlignEmitterDistance;
+		OutExtent = FVector(D, D, D);
+		return true;
+	}
+
+	/** Handles ACTOR SELECT MATCHINGEMITTER broadcast from UUnrealEdEngine. */
+	void OnSelectMatchingEmittersRequested()
+	{
+		if (!GEditor)
+		{
+			return;
+		}
+
+		TArray<UParticleSystem*> SelectedParticleSystemTemplates;
+		TArray<UWorld*> SelectedWorlds;
+
+		for (FSelectionIterator SelectedIterator(GEditor->GetSelectedActorIterator()); SelectedIterator; ++SelectedIterator)
+		{
+			AEmitter* Emitter = Cast<AEmitter>(*SelectedIterator);
+			if (Emitter && Emitter->GetParticleSystemComponent() && Emitter->GetParticleSystemComponent()->Template)
+			{
+				SelectedParticleSystemTemplates.AddUnique(Emitter->GetParticleSystemComponent()->Template);
+				SelectedWorlds.AddUnique(Emitter->GetWorld());
+			}
+		}
+
+		if (SelectedWorlds.Num() != 1)
+		{
+			return;
+		}
+
+		USelection* SelectedActors = GEditor->GetSelectedActors();
+		SelectedActors->BeginBatchSelectOperation();
+		SelectedActors->Modify();
+
+		for (TActorIterator<AEmitter> ActorIterator(SelectedWorlds[0]); ActorIterator; ++ActorIterator)
+		{
+			AEmitter* ActorAsEmitter = *ActorIterator;
+			if (!ActorAsEmitter->IsHiddenEd()
+				&& ActorAsEmitter->GetParticleSystemComponent()
+				&& SelectedParticleSystemTemplates.Contains(ActorAsEmitter->GetParticleSystemComponent()->Template))
+			{
+				GEditor->SelectActor(ActorAsEmitter, true, false);
+			}
+		}
+
+		SelectedActors->EndBatchSelectOperation();
+		GEditor->NoteSelectionChange();
 	}
 
 	void RegisterParticleModuleCustomizations()
@@ -159,6 +309,15 @@ private:
 
 	TArray<FName> RegisteredParticleModuleClassNames;
 	TArray<FName> RegisteredParticlePropertyTypeNames;
+
+	FDelegateHandle ExecParticleInvokedHandle;
+	FDelegateHandle SelectMatchingEmittersHandle;
+
+	FDelegateHandle ParticleTrackEditorHandle;
+	FDelegateHandle ParticleParameterTrackEditorHandle;
+
+	FMovieSceneParticleTrackRecorderFactory MovieSceneParticleTrackRecorderFactory;
+	FMovieSceneParticleTrackSectionRecorderFactory MovieSceneParticleTrackSectionRecorderFactory;
 };
 
 IMPLEMENT_MODULE(FCascadeEditorModule, CascadeEditor);

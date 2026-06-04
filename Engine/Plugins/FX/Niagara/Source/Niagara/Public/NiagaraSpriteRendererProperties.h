@@ -6,7 +6,7 @@
 #include "NiagaraCommon.h"
 #include "NiagaraGPUSortInfo.h"
 #include "NiagaraRendererProperties.h"
-#include "Particles/SubUVAnimation.h"
+#include "SubUVDerivedData.h"
 #include "NiagaraSpriteRendererProperties.generated.h"
 
 class UMaterialInstanceConstant;

@@ -14,9 +14,19 @@
 	"CanContainContent" : true,
 	"IsBetaVersion" : false,
 	"Installed" : false,
-	"Plugins": [],
+	"Plugins": [
+		{
+			"Name": "Takes",
+			"Enabled": true
+		}
+	],
 	"Modules" :
 	[
+		{
+			"Name": "CascadeVertexFactories",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
+		},
 		{
 			"Name": "CascadeRuntime",
 			"Type": "Runtime",
@@ -27,5 +37,5 @@
 			"Type" : "Editor",
 			"LoadingPhase" : "Default"
 		}
-	] 
+	]
 }

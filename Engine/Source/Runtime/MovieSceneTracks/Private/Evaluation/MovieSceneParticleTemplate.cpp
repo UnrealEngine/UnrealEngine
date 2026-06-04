@@ -2,8 +2,9 @@
 
 #include "Evaluation/MovieSceneParticleTemplate.h"
 #include "Sections/MovieSceneParticleSection.h"
-#include "Particles/Emitter.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXCommon.h"
+#include "FXSystemComponent.h"
+#include "GameFramework/Actor.h"
 #include "Evaluation/MovieSceneEvaluation.h"
 #include "MovieSceneTimeHelpers.h"
 #include "IMovieScenePlayer.h"
@@ -15,14 +16,22 @@ DECLARE_CYCLE_STAT(TEXT("Particle Track Token Execute"), MovieSceneEval_Particle
 
 static UFXSystemComponent* GetFXSystemComponentFromObject(UObject* Object)
 {
-	if (AEmitter* Emitter = Cast<AEmitter>(Object))
+	// MovieSceneParticleTrack is Cascade-specific: narrow to UParticleSystemComponent so a Niagara
+	// component on the same actor doesn't get driven instead.
+	UClass* CascadePSCClass = FCascadeTypeLookup::GetParticleSystemComponentClass();
+	if (CascadePSCClass == nullptr)
 	{
-		return Emitter->GetParticleSystemComponent();
+		return nullptr;
 	}
-	else
+	if (Object && Object->IsA(CascadePSCClass))
 	{
 		return Cast<UFXSystemComponent>(Object);
 	}
+	if (AActor* Actor = Cast<AActor>(Object))
+	{
+		return Cast<UFXSystemComponent>(Actor->FindComponentByClass(CascadePSCClass));
+	}
+	return nullptr;
 }
 
 /** A movie scene pre-animated token that stores a pre-animated active state */
@@ -32,17 +41,10 @@ struct FActivePreAnimatedToken : IMovieScenePreAnimatedToken
 	{
 		bCurrentlyActive = false;
 
-		if (AEmitter* Emitter = Cast<AEmitter>(&InObject))
+		UFXSystemComponent* FXSystemComponent = GetFXSystemComponentFromObject(&InObject);
+		if (FXSystemComponent != nullptr)
 		{
-			bCurrentlyActive = Emitter->bCurrentlyActive;
-		}
-		else
-		{
-			UFXSystemComponent* FXSystemComponent = GetFXSystemComponentFromObject(&InObject);
-			if (FXSystemComponent != nullptr)
-			{
-				bCurrentlyActive = FXSystemComponent->IsActive();
-			}
+			bCurrentlyActive = FXSystemComponent->IsActive();
 		}
 	}
 

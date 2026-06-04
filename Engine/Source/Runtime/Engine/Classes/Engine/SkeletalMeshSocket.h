@@ -80,7 +80,7 @@ public:
 	 *
 	 *	@return	bool			true if successful, false if not
 	 */
-	bool GetSocketMatrixWithOffset(FMatrix& OutMatrix, class USkeletalMeshComponent* SkelComp, const FVector& InOffset, const FRotator& InRotation) const;
+	ENGINE_API bool GetSocketMatrixWithOffset(FMatrix& OutMatrix, class USkeletalMeshComponent* SkelComp, const FVector& InOffset, const FRotator& InRotation) const;
 
 	/** 
 	 *	Utility that returns the current position of this socket with an offset. Returns false if socket was not valid (bone not found etc)

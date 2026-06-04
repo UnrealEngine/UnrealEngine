@@ -11,7 +11,6 @@
 #include "Materials/MaterialFunctionInstance.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
-#include "Particles/SubUVAnimation.h"
 
 #include "Editor.h"
 #include "Widgets/Text/STextBlock.h"

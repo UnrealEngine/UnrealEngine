@@ -23,6 +23,7 @@ public class CascadeEditor : ModuleRules
 				"ContentBrowser",
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
                 "InputCore",
 				"Engine",
 				"Slate",
@@ -35,9 +36,19 @@ public class CascadeEditor : ModuleRules
 				"PropertyEditor",
 				"RHI",
 				"RenderCore",
-				"PhysicsCore"
+				"PhysicsCore",
+				"MovieScene",
+				"MovieSceneTracks",
+				"MovieSceneTools",
+				"Sequencer",
+				"SequencerCore",
+				"SequenceRecorder",
+				"SequenceRecorderSections",
+				"TakeTrackRecorders"
 			}
 		);
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Editor/MovieSceneTools/Private"));
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {

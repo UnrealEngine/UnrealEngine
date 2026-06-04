@@ -5,12 +5,12 @@
 =============================================================================*/
 
 #include "Distributions.h"
+#include "FXCommon.h"
 #include "Math/InterpCurve.h"
 #include "UObject/UnrealType.h"
 #include "Distributions/Distribution.h"
 #include "Distributions/DistributionFloat.h"
 #include "Distributions/DistributionVector.h"
-#include "Particles/ParticleModule.h"
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionFloatUniform.h"
 #include "Distributions/DistributionVectorConstant.h"
@@ -45,6 +45,14 @@ static_assert((LOOKUP_TABLE_MAX_SAMPLES & (LOOKUP_TABLE_MAX_SAMPLES - 1)) == 0, 
 
 // Log category for distributions.
 DEFINE_LOG_CATEGORY_STATIC(LogDistributions,Warning,Warning);
+
+namespace UE::Distributions::Private
+{
+	static bool IsOuterAParticleModuleOrSoundNode(const UObject* Outer)
+	{
+		return FCascadeTypeLookup::IsParticleModule(Outer) || (Outer != nullptr && Outer->IsA(USoundNode::StaticClass()));
+	}
+}
 
 UDistribution::UDistribution(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -1713,7 +1721,7 @@ UDistributionFloatConstant::UDistributionFloatConstant(const FObjectInitializer&
 void UDistributionFloatConstant::PostInitProperties()
 {
 	Super::PostInitProperties();	
-	if (HasAnyFlags(RF_NeedLoad) && (GetOuter()->IsA(UParticleModule::StaticClass()) || GetOuter()->IsA(USoundNode::StaticClass())))
+	if (HasAnyFlags(RF_NeedLoad) && UE::Distributions::Private::IsOuterAParticleModuleOrSoundNode(GetOuter()))
 	{
 		// Set to a bogus value for distributions created before VER_UE4_MOVE_DISTRIBUITONS_TO_POSTINITPROPS
 		// to be able to restore to the previous default value.
@@ -2006,7 +2014,7 @@ UDistributionFloatUniform::UDistributionFloatUniform(const FObjectInitializer& O
 void UDistributionFloatUniform::PostInitProperties()
 {
 	Super::PostInitProperties();
-	if (HasAnyFlags(RF_NeedLoad) && (GetOuter()->IsA(UParticleModule::StaticClass()) || GetOuter()->IsA(USoundNode::StaticClass())))
+	if (HasAnyFlags(RF_NeedLoad) && UE::Distributions::Private::IsOuterAParticleModuleOrSoundNode(GetOuter()))
 	{
 		// Set to a bogus value for distributions created before VER_UE4_MOVE_DISTRIBUITONS_TO_POSTINITPROPS
 		// to be able to restore to the previous default value.
@@ -2475,7 +2483,7 @@ UDistributionVectorConstant::UDistributionVectorConstant(const FObjectInitialize
 void UDistributionVectorConstant::PostInitProperties()
 {
 	Super::PostInitProperties();
-	if (HasAnyFlags(RF_NeedLoad) && (GetOuter()->IsA(UParticleModule::StaticClass()) || GetOuter()->IsA(USoundNode::StaticClass())))
+	if (HasAnyFlags(RF_NeedLoad) && UE::Distributions::Private::IsOuterAParticleModuleOrSoundNode(GetOuter()))
 	{
 		// Set to a bogus value for distributions created before VER_UE4_MOVE_DISTRIBUITONS_TO_POSTINITPROPS
 		// to be able to restore to the previous default value.
@@ -3094,7 +3102,7 @@ UDistributionVectorUniform::UDistributionVectorUniform(const FObjectInitializer&
 void UDistributionVectorUniform::PostInitProperties()
 {
 	Super::PostInitProperties();
-	if (HasAnyFlags(RF_NeedLoad) && (GetOuter()->IsA(UParticleModule::StaticClass()) || GetOuter()->IsA(USoundNode::StaticClass())))
+	if (HasAnyFlags(RF_NeedLoad) && UE::Distributions::Private::IsOuterAParticleModuleOrSoundNode(GetOuter()))
 	{
 		// Set to a bogus value for distributions created before VER_UE4_MOVE_DISTRIBUITONS_TO_POSTINITPROPS
 		// to be able to restore to the previous default value.

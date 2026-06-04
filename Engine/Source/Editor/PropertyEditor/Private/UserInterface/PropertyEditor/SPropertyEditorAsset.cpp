@@ -18,7 +18,6 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Particles/ParticleSystem.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorAsset.h"
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "PropertyEditorHelpers.h"

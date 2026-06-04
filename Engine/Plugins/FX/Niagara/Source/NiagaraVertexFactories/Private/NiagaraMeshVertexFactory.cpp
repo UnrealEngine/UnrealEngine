@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraMeshVertexFactory.h"
-#include "ParticleResources.h"
 #include "ShaderParameterUtils.h"
 #include "MaterialDomain.h"
 #include "MeshDrawShaderBindings.h"

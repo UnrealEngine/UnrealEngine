@@ -3739,8 +3739,9 @@ static void RegisterNativeRedirects40(TArray<FCoreRedirect>& Redirects)
 	FCoreRedirect& EMaxConcurrentResolutionRule = ENUM_REDIRECT("EMaxConcurrentResolutionRule", "/Script/Engine.EMaxConcurrentResolutionRule");
 	EMaxConcurrentResolutionRule.ValueChanges.Add(TEXT("EMaxConcurrentResolutionRule::StopFarthest"), TEXT("EMaxConcurrentResolutionRule::StopFarthestThenPreventNew"));
 
-	FCoreRedirect& EParticleEventType = ENUM_REDIRECT("EParticleEventType", "/Script/Engine.EParticleEventType");
-	EParticleEventType.ValueChanges.Add(TEXT("EPET_Kismet"), TEXT("EPET_Blueprint"));
+	// EParticleEventType moved to /Script/CascadeRuntime; the EPET_Kismet -> EPET_Blueprint value
+	// migration + the namespace rename are both expressed in Engine/Plugins/FX/Cascade/Config/DefaultCascade.ini
+	// to avoid double-registering /Script/Engine.EParticleEventType here.
 
 	FCoreRedirect& ETranslucencyLightingMode = ENUM_REDIRECT("ETranslucencyLightingMode", "/Script/Engine.ETranslucencyLightingMode");
 	ETranslucencyLightingMode.ValueChanges.Add(TEXT("TLM_PerPixel"), TEXT("TLM_VolumetricDirectional"));
@@ -3753,7 +3754,7 @@ static void RegisterNativeRedirects46(TArray<FCoreRedirect>& Redirects)
 
 	CLASS_REDIRECT("K2Node_CastToInterface", "/Script/BlueprintGraph.K2Node_DynamicCast");
 	CLASS_REDIRECT("K2Node_MathExpression", "/Script/BlueprintGraph.K2Node_MathExpression");
-	CLASS_REDIRECT("EmitterSpawnable", "/Script/Engine.Emitter");
+	CLASS_REDIRECT("EmitterSpawnable", "/Script/CascadeRuntime.Emitter");
 	CLASS_REDIRECT("SlateWidgetStyleAsset", "/Script/SlateCore.SlateWidgetStyleAsset");
 	CLASS_REDIRECT("SlateWidgetStyleContainerBase", "/Script/SlateCore.SlateWidgetStyleContainerBase");
 	CLASS_REDIRECT("SmartNavLinkComponent", "/Script/NavigationSystem.NavLinkCustomComponent");

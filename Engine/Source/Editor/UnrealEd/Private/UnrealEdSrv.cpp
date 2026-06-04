@@ -2283,7 +2283,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 			BuilderBrushPolys = new TArray<FPoly>( NewBuilderBrushPolys );
 			NewBuilderBrushPolys.Empty();
 
-			// If any splitting occured, we need to generate a cap polygon to cover the hole.
+			// If any splitting occurred, we need to generate a cap polygon to cover the hole.
 
 			if( bNeedCapPoly )
 			{
@@ -2675,7 +2675,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 		else if( FParse::Command(&Str,TEXT("MATCHINGEMITTER")) )
 		{
 			const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SelectMatchingEmitter", "Select Matching Emitters") );
-			edactSelectMatchingEmitter();
+			OnSelectMatchingEmittersRequested().Broadcast();
 			return true;
 		}
 		else if (FParse::Command(&Str, TEXT("RELEVANTLIGHTS")))	// ACTOR SELECT RELEVANTLIGHTS

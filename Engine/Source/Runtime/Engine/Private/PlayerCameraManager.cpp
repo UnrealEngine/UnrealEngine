@@ -11,7 +11,6 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "AudioDevice.h"
-#include "Particles/EmitterCameraLensEffectBase.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraModifier_CameraShake.h"
 #include "Camera/CameraModularFeature.h"

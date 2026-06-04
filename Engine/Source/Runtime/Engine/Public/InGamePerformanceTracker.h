@@ -169,8 +169,8 @@ enum class EInGamePerfTrackerThreads : uint8
 class FInGameScopedCycleCounter : public FInGameCycleCounter
 {
 public:
-	FInGameScopedCycleCounter(class UWorld* InWorld, EInGamePerfTrackers Tracker, EInGamePerfTrackerThreads TrackerThread, bool bEnabled);
-	~FInGameScopedCycleCounter();
+	ENGINE_API FInGameScopedCycleCounter(class UWorld* InWorld, EInGamePerfTrackers Tracker, EInGamePerfTrackerThreads TrackerThread, bool bEnabled);
+	ENGINE_API ~FInGameScopedCycleCounter();
 };
 
 

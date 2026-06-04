@@ -16,7 +16,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Sound/DialogueTypes.h"
 #include "GameplayStaticsTypes.h"
-#include "Particles/WorldPSCPool.h"
+#include "FXCommon.h"
 #include "GameplayStatics.generated.h"
 
 class ASceneCapture2D;

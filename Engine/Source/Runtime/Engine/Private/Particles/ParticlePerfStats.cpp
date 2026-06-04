@@ -12,16 +12,12 @@ CSV_DEFINE_CATEGORY_MODULE(ENGINE_API, Particles, false);
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "HAL/FileManager.h"
-#include "Particles/ParticleSystem.h"
+#include "FXSystemAsset.h"
+#include "FXSystemComponent.h"
 #include "UObject/UObjectIterator.h"
-#include "Particles/ParticleSystem.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
 #include "Misc/Paths.h"
-#include "Misc/Paths.h"
-#include "CanvasTypes.h"
-#include "Engine/Font.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Serialization/ArchiveCountMem.h"
 
 DECLARE_STATS_GROUP(TEXT("ParticleStats"), STATGROUP_ParticleStats, STATCAT_Advanced);

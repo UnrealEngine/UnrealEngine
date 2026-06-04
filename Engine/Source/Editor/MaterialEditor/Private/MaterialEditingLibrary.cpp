@@ -27,7 +27,6 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "MaterialStatsCommon.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "EditorSupportDelegates.h"
 #include "Misc/RuntimeErrors.h"
 #include "SceneTypes.h"
@@ -1003,10 +1002,7 @@ void UMaterialEditingLibrary::RecompileMaterialInternal(const TArray<UMaterial*>
 				Material->MarkPackageDirty();
 
 				// Force particle components to update their view relevance.
-				for (TObjectIterator<UParticleSystemComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-				{
-					It->bIsViewRelevanceDirty = true;
-				}
+				FEditorSupportDelegates::OnFXSystemRefreshNeeded.Broadcast();
 
 				// Update parameter names on any child material instances
 				for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)

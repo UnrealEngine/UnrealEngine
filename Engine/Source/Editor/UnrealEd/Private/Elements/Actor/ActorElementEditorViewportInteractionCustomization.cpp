@@ -11,7 +11,6 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "Engine/DocumentationActor.h"
-#include "Particles/Emitter.h"
 #include "Elements/Interfaces/TypedElementHierarchyInterface.h"
 #include "Toolkits/IToolkitHost.h"
 
@@ -277,14 +276,10 @@ bool FActorElementEditorViewportInteractionCustomization::GetFocusBounds( const 
 	// Create a bounding volume of all of the sub-elements
 	FBox BoundingBox(ForceInit);
 
-	const bool bActorIsEmitter = (Cast<AEmitter>(Actor) != nullptr);
-
-	if (bActorIsEmitter && GEditor && GEditor->bCustomCameraAlignEmitter)
+	FVector FocusExtentOverride;
+	if (GEditor && GEditor->GetActorFocusBoundsExtent.IsBound() && GEditor->GetActorFocusBoundsExtent.Execute(Actor, FocusExtentOverride))
 	{
-		const float CustomCameraAlignEmitterDistance = GEditor->CustomCameraAlignEmitterDistance;
-		const FVector DefaultExtent(CustomCameraAlignEmitterDistance, CustomCameraAlignEmitterDistance,
-		                            CustomCameraAlignEmitterDistance);
-		const FBox DefaultSizeBox(Actor->GetActorLocation() - DefaultExtent, Actor->GetActorLocation() + DefaultExtent);
+		const FBox DefaultSizeBox(Actor->GetActorLocation() - FocusExtentOverride, Actor->GetActorLocation() + FocusExtentOverride);
 		BoundingBox += DefaultSizeBox;
 	}
 	else if (USceneComponent* RootComponent = Actor->GetRootComponent())

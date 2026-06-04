@@ -4,7 +4,6 @@
 #include "Filters/SequencerTrackFilterBase.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Misc/IFilter.h"
-#include "Particles/ParticleSystem.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
 
@@ -123,7 +122,7 @@ FText FSequencerTrackFilter_Particle::GetDisplayName() const
 
 FSlateIcon FSequencerTrackFilter_Particle::GetIcon() const
 {
-	return FSlateIconFinder::FindIconForClass(UParticleSystem::StaticClass());
+	return FSlateIconFinder::FindIconForClass(UMovieSceneParticleTrack::StaticClass());
 }
 
 FText FSequencerTrackFilter_Particle::GetDefaultToolTipText() const

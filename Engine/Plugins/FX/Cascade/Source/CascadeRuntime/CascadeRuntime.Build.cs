@@ -13,6 +13,12 @@ public class CascadeRuntime : ModuleRules
 		//	}
 		//);
 
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"CascadeVertexFactories",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AppFramework",
@@ -20,6 +26,8 @@ public class CascadeRuntime : ModuleRules
 				"CoreUObject",
 				"InputCore",
 				"Engine",
+				"MovieScene",
+				"MovieSceneTracks",
 				"StateStream",
 				//"Slate",
 				//"SlateCore",
@@ -29,10 +37,21 @@ public class CascadeRuntime : ModuleRules
 				//"UnrealEd",
 				//"ToolMenus",
 				"RHI",
-				//"RenderCore",
-				//"PhysicsCore"
+				"RenderCore",
+				"Renderer",
+				"PhysicsCore"
 			}
 		);
+
+		// DerivedDataCache usage in ParticleModulesBase.cpp and SubUVAnimation.cpp is wrapped in
+		// WITH_EDITORONLY_DATA, and DerivedDataCache isn't supported on console platforms (PS4 etc.) —
+		// keep this dep editor-only so the consoles don't try to compile DDC into their UnrealGame builds.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("DerivedDataCache");
+		}
+
+		PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/MovieSceneTracks/Private"));
 
 		//DynamicallyLoadedModuleNames.AddRange(
 		//	new string[] {

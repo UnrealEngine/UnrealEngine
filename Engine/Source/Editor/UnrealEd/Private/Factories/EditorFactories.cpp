@@ -98,7 +98,6 @@
 #include "Factories/ModelFactory.h"
 #include "Factories/ObjectLibraryFactory.h"
 #include "Factories/PackageFactory.h"
-#include "Factories/ParticleSystemFactoryNew.h"
 #include "Factories/PhysicalMaterialFactoryNew.h"
 #include "Factories/PhysicalMaterialMaskFactory.h"
 #include "Factories/PolysFactory.h"
@@ -130,7 +129,6 @@
 #include "Factories/FbxStaticMeshImportData.h"
 #include "Factories/FbxImportUI.h"
 #include "Editor/GroupActor.h"
-#include "Particles/ParticleSystem.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureLightProfile.h"
 #include "SoundCueGraph/SoundCueGraphNode.h"
@@ -254,8 +252,6 @@
 #include "Haptics/HapticFeedbackEffect_SoundWave.h"
 #include "DataTableEditorUtils.h"
 #include "KismetCompilerModule.h"
-#include "Factories/SubUVAnimationFactory.h"
-#include "Particles/SubUVAnimation.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Factories/CanvasRenderTarget2DFactoryNew.h"
 #include "ImageUtils.h"
@@ -2203,50 +2199,6 @@ UObject* UModelFactory::FactoryCreateText
 	EditorFactoriesInternal::GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, Model );
 
 	return Model;
-}
-
-/*------------------------------------------------------------------------------
-	UParticleSystemFactoryNew.
-------------------------------------------------------------------------------*/
-UParticleSystemFactoryNew::UParticleSystemFactoryNew(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-
-	SupportedClass = UParticleSystem::StaticClass();
-	bCreateNew = true;
-	bEditAfterNew = true;
-}
-
-UObject* UParticleSystemFactoryNew::FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn)
-{
-	return NewObject<UObject>(InParent, Class, Name, Flags);
-}
-
-USubUVAnimationFactory::USubUVAnimationFactory(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	bCreateNew = true;
-	bEditAfterNew = true;
-	SupportedClass = USubUVAnimation::StaticClass();
-}
-
-UObject* USubUVAnimationFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
-{
-	USubUVAnimation* NewAsset = NewObject<USubUVAnimation>(InParent, Class, Name, Flags | RF_Transactional);
-
-	if ( InitialTexture != nullptr )
-	{
-		//@todo - auto-detect SubImages_Horizontal and SubImages_Vertical from texture contents
-		NewAsset->SubUVTexture = InitialTexture;
-		NewAsset->PostEditChange();
-	}
-
-	return NewAsset;
-}
-
-uint32 USubUVAnimationFactory::GetMenuCategories() const
-{
-	return EAssetTypeCategories::Misc;
 }
 
 /*------------------------------------------------------------------------------

@@ -12,7 +12,7 @@
 #include "Factories/VectorFieldStaticFactory.h"
 #include "Factories/ReimportVectorFieldStaticFactory.h"
 #include "EditorFramework/AssetImportData.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXSystemComponent.h"
 #include "Components/VectorFieldComponent.h"
 #include "Exporters/VectorFieldExporter.h"
 #include "Editor.h"
@@ -217,9 +217,9 @@ UObject* UVectorFieldStaticFactory::FactoryCreateBinary(
 		ExistingVectorField->ReleaseResource();
 	}
 
-	// Vector field and particle system components need to be reregistered to update vector field instances.
+	// Vector field and FX system components need to be reregistered to update vector field instances.
 	TComponentReregisterContext<UVectorFieldComponent> ReregisterVectorFieldComponents;
-	TComponentReregisterContext<UParticleSystemComponent> ReregisterParticleComponents;
+	TComponentReregisterContext<UFXSystemComponent> ReregisterParticleComponents;
 
 	if ( IsFluidGridAscii( Type ) )
 	{

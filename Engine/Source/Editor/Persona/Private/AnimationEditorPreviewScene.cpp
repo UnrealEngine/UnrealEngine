@@ -29,7 +29,8 @@
 #include "GameFramework/WorldSettings.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
-#include "Particles/ParticleSystemComponent.h"
+#include "FXCommon.h"
+#include "FXSystemComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Preferences/PersonaOptions.h"
 #include "Styling/AppStyle.h"
@@ -553,10 +554,10 @@ bool FAnimationEditorPreviewScene::AttachObjectToPreviewComponent( UObject* Obje
 
 		FComponentAssetBrokerage::AssignAssetToComponent(SceneComponent, Object);
 
-		if(UParticleSystemComponent* NewPSysComp = Cast<UParticleSystemComponent>(SceneComponent))
+		if(FCascadeTypeLookup::IsParticleSystemComponent(SceneComponent))
 		{
 			//maybe this should happen in FComponentAssetBrokerage::AssignAssetToComponent?
-			NewPSysComp->SetTickGroup(TG_PostUpdateWork);
+			CastChecked<UFXSystemComponent>(SceneComponent)->SetTickGroup(TG_PostUpdateWork);
 		}
 
 		//set up preview component for undo

@@ -10,7 +10,6 @@
 #include "CollectionManagerModule.h"
 #include "CommandletSourceControlUtils.h"
 #include "Commandlets/LandscapeGrassTypeCommandlet.h"
-#include "Commandlets/ListMaterialsUsedWithMeshEmittersCommandlet.h"
 #include "Commandlets/ListStaticMeshesImportedFromSpeedTreesCommandlet.h"
 #include "Commandlets/ResavePackagesCommandlet.h"
 #include "Commandlets/StaticMeshMinLodCommandlet.h"
@@ -43,8 +42,6 @@
 #include "Modules/ModuleManager.h"
 #include "PackageHelperFunctions.h"
 #include "PackageTools.h"
-#include "Particles/ParticleEmitter.h"
-#include "Particles/ParticleSystem.h"
 #include "PlatformInfo.h"
 #include "Serialization/BulkDataRegistry.h"
 #include "SourceControlHelpers.h"
@@ -72,10 +69,6 @@ DEFINE_LOG_CATEGORY(LogContentCommandlet);
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "IDirectoryWatcher.h"
 #include "DirectoryWatcherModule.h"
-#include "Particles/Material/ParticleModuleMeshMaterial.h"
-#include "Particles/ParticleLODLevel.h"
-#include "Particles/ParticleModuleRequired.h"
-#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
 #include "Engine/LevelStreaming.h"
 #include "EditorBuildUtils.h"
 #include "ExternalPackageHelper.h"
@@ -3476,159 +3469,6 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 		}
 	}
 
-	return 0;
-}
-
-/* ==========================================================================================================
-	UListMaterialsUsedWithMeshEmittersCommandlet
-========================================================================================================== */
-
-UListMaterialsUsedWithMeshEmittersCommandlet::UListMaterialsUsedWithMeshEmittersCommandlet(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
-void UListMaterialsUsedWithMeshEmittersCommandlet::ProcessParticleSystem( UParticleSystem* ParticleSystem , TArray<FString> &OutMaterials)
-{
-	for (int32 EmitterIndex = 0; EmitterIndex < ParticleSystem->Emitters.Num(); EmitterIndex++)
-	{
-		UParticleEmitter *Emitter = ParticleSystem->Emitters[EmitterIndex];
-		if (Emitter && Emitter->LODLevels.Num() > 0)
-		{
-			UParticleLODLevel* LODLevel = Emitter->LODLevels[0];
-			// Only process mesh emitters
-			if (LODLevel && 
-				LODLevel->TypeDataModule && 
-				LODLevel->TypeDataModule->IsA( UParticleModuleTypeDataMesh::StaticClass())) // The type data module is mesh type data
-			{
-
-				// Attempt to find MeshMaterial module on emitter.
-				UParticleModuleTypeDataMesh* MeshTypeData = Cast<UParticleModuleTypeDataMesh>(LODLevel->TypeDataModule);
-				bool bFoundMaterials = false;
-				for( int32 ModuleIdx = 0; ModuleIdx < LODLevel->Modules.Num(); ++ModuleIdx )
-				{
-					if(LODLevel->Modules[ModuleIdx]->IsA(UParticleModuleMeshMaterial::StaticClass()))
-					{
-						UParticleModuleMeshMaterial* MaterialModule = Cast<UParticleModuleMeshMaterial>( LODLevel->Modules[ ModuleIdx ] );
-						for(int32 MatIdx = 0; MatIdx < MaterialModule->MeshMaterials.Num(); MatIdx++ )
-						{
-							if(MaterialModule->MeshMaterials[MatIdx])
-							{
-								bFoundMaterials = true;
-								if(!MaterialModule->MeshMaterials[MatIdx]->GetUsageByFlag(MATUSAGE_MeshParticles))
-								{
-									OutMaterials.AddUnique(MaterialModule->MeshMaterials[MatIdx]->GetPathName());
-								}
-							}
-						}
-					}
-				}
-
-				// Check override material only if we've not found materials on a MeshMaterial module within the emitter
-				if(!bFoundMaterials && MeshTypeData->bOverrideMaterial)
-				{
-					UMaterialInterface* OverrideMaterial = LODLevel->RequiredModule->Material;
-					if(OverrideMaterial && !OverrideMaterial->GetUsageByFlag(MATUSAGE_MeshParticles))
-					{
-						OutMaterials.AddUnique(OverrideMaterial->GetPathName());
-					}
-				}
-
-				// Find materials on the static mesh
-				else if (!bFoundMaterials)
-				{
-					if (MeshTypeData->Mesh)
-					{
-						for (int32 MaterialIdx = 0; MaterialIdx < MeshTypeData->Mesh->GetStaticMaterials().Num(); MaterialIdx++)
-						{
-							if(UMaterialInterface* Mat = MeshTypeData->Mesh->GetStaticMaterials()[MaterialIdx].MaterialInterface)
-							{
-								if(!Mat->GetUsageByFlag(MATUSAGE_MeshParticles))
-								{
-									OutMaterials.AddUnique(Mat->GetPathName());
-								}
-							}							
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-int32 UListMaterialsUsedWithMeshEmittersCommandlet::Main( const FString& Params )
-{
-
-	TArray<FString> FilesInPath;
-	FEditorFileUtils::FindAllPackageFiles(FilesInPath);
-
-	if( FilesInPath.Num() == 0 )
-	{
-		UE_LOGF(LogContentCommandlet, Warning,"No packages found");
-		return 1;
-	}
-
-	TArray<FString> MaterialList;
-	int32 GCIndex = 0;
-	int32 TotalPackagesChecked = 0;
-
-	// Load the asset registry module
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-	// Update Registry Module
-	UE_LOGF(LogContentCommandlet, Display, "Searching Asset Registry for particle systems");
-	AssetRegistryModule.Get().SearchAllAssets(true);
-
-	// Retrieve list of all assets, used to find unreferenced ones.
-	TArray<FAssetData> AssetList;
-	AssetRegistryModule.Get().GetAssetsByClass(UParticleSystem::StaticClass()->GetClassPathName(), AssetList, true);
-
-	for(int32 AssetIdx = 0; AssetIdx < AssetList.Num(); ++AssetIdx )
-	{
-		const FString Filename = AssetList[AssetIdx].GetObjectPathString();
-
-		UE_LOGF(LogContentCommandlet, Display, "Processing particle system (%i/%i):  %ls ", AssetIdx, AssetList.Num(), *Filename );
-
-		UPackage* Package = LoadPackage( NULL, *Filename, LOAD_Quiet );
-		if ( Package == NULL )
-		{
-			UE_LOGF(LogContentCommandlet, Error, "Error loading %ls!", *Filename );
-			continue;
-		}
-
-		TotalPackagesChecked++;
-		for (TObjectIterator<UParticleSystem> It; It; ++It )
-		{
-			UParticleSystem* ParticleSys = *It;
-			if (ParticleSys->IsIn(Package) && !ParticleSys->IsTemplate())
-			{
-				// For any mesh emitters we append to MaterialList any materials that are referenced and don't have bUsedWithMeshParticles set.
-				ProcessParticleSystem(ParticleSys, MaterialList);
-			}
-		}
-
-		// Collect garbage every 10 packages instead of every package makes the commandlet run much faster
-		if( (++GCIndex % 10) == 0 )
-		{
-			CollectGarbage(RF_NoFlags);
-		}
-	}
-
-	if(MaterialList.Num() > 0)
-	{
-		// Now, dump out the list of materials that require updating.
-		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
-		UE_LOGF(LogContentCommandlet, Display, "The following materials require bUsedWithMeshParticles to be enabled:");
-		for(int32 Index = 0; Index < MaterialList.Num(); ++Index)
-		{
-			UE_LOGF(LogContentCommandlet, Error, "%ls", *MaterialList[Index] );
-		}
-		UE_LOGF(LogContentCommandlet, Display, "-------------------------------------------------------------------");
-	}
-	else
-	{
-		UE_LOGF(LogContentCommandlet, Display, "No materials require updating!");
-	}
 	return 0;
 }
 

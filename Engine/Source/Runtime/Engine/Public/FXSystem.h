@@ -119,6 +119,7 @@ inline bool RHISupportsGPUParticles()
 class FFXSystemInterface;
 class FGPUSortManager;
 DECLARE_DELEGATE_RetVal_ThreeParams(FFXSystemInterface*, FCreateCustomFXSystemDelegate, ERHIFeatureLevel::Type, EShaderPlatform, FGPUSortManager*);
+DECLARE_DELEGATE_RetVal_ThreeParams(FFXSystemInterface*, FCreateDefaultFXSystemDelegate, ERHIFeatureLevel::Type, EShaderPlatform, FGPUSortManager*);
 
 /*-----------------------------------------------------------------------------
 	The interface to the FX system runtime.
@@ -161,6 +162,17 @@ public:
 	 * Unregister a custom FX system implementation.
 	 */
 	ENGINE_API static void UnregisterCustomFXSystem(const FName& InterfaceName);
+
+	/**
+	 * Register the default FX system implementation (Cascade). Without a default registered,
+	 * Create() returns a Set containing only the registered custom FX systems.
+	 */
+	ENGINE_API static void RegisterDefaultFXSystem(const FCreateDefaultFXSystemDelegate& InCreateDelegate);
+
+	/**
+	 * Unregister the default FX system implementation.
+	 */
+	ENGINE_API static void UnregisterDefaultFXSystem();
 
 	/**
 	 * Return the interface bound to the given name.
@@ -320,6 +332,7 @@ private:
 	FScene* Scene = nullptr;
 
 	static TMap<FName, FCreateCustomFXSystemDelegate> CreateCustomFXDelegates;
+	static FCreateDefaultFXSystemDelegate DefaultFXSystemDelegate;
 };
 
 /*-----------------------------------------------------------------------------

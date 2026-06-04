@@ -12,12 +12,10 @@
 #include "Animation/AnimBlueprint.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/DirectionalLightComponent.h"
 #include "UnrealEdGlobals.h"
-#include "FXSystem.h"
 #include "ContentStreaming.h"
 #include "Materials/Material.h"
 #include "MaterialShared.h"
@@ -194,94 +192,6 @@ float FThumbnailPreviewScene::GetFOV() const
 	// Default FOV value
 	return 30.0f;
 }
-
-/*
-***************************************************************
-  FParticleSystemThumbnailScene
-***************************************************************
-*/
-
-FParticleSystemThumbnailScene::FParticleSystemThumbnailScene()
-	: FThumbnailPreviewScene()
-{
-	bForceAllUsedMipsResident = false;
-	PartComponent = NULL;
-
-	ThumbnailFXSystem = FFXSystemInterface::Create(GetScene()->GetFeatureLevel(), GetScene());
-	GetScene()->SetFXSystem( ThumbnailFXSystem.Get());
-}
-
-FParticleSystemThumbnailScene::~FParticleSystemThumbnailScene()
-{
-	FFXSystemInterface::MarkPendingKill( ThumbnailFXSystem.Get() );
-}
-
-void FParticleSystemThumbnailScene::SetParticleSystem(UParticleSystem* ParticleSystem)
-{
-	bool bNewComponent = false;
-
-	// If no preview component currently existing - create it now and warm it up.
-	if ( ParticleSystem && !ParticleSystem->PreviewComponent)
-	{
-		ParticleSystem->PreviewComponent = NewObject<UParticleSystemComponent>();
-		ParticleSystem->PreviewComponent->Template = ParticleSystem;
-
-		ParticleSystem->PreviewComponent->SetComponentToWorld(FTransform::Identity);
-
-		bNewComponent = true;
-	}
-
-	if ( ParticleSystem == NULL || PartComponent != ParticleSystem->PreviewComponent )
-	{
-		if ( PartComponent != NULL )
-		{
-			PartComponent->ResetParticles(/*bEmptyInstances=*/ true);
-			FPreviewScene::RemoveComponent(PartComponent);
-		}
-
-		if ( ParticleSystem != NULL )
-		{
-			PartComponent = ParticleSystem->PreviewComponent;
-			check(PartComponent);
-
-			// Add Particle component to this scene.
-			FPreviewScene::AddComponent(PartComponent,FTransform::Identity);
-
-			PartComponent->InitializeSystem();
-			PartComponent->ActivateSystem();
-
-			// If its new - tick it so its at the warmup time.
-			//		if (bNewComponent && (PartComponent->WarmupTime == 0.0f))
-			if (PartComponent->WarmupTime == 0.0f)
-			{
-				ParticleSystem->PreviewComponent->ResetBurstLists();
-
-				float WarmupElapsed = 0.f;
-				float WarmupTimestep = 0.02f;
-				while(WarmupElapsed < ParticleSystem->ThumbnailWarmup)
-				{
-					ParticleSystem->PreviewComponent->TickComponent(WarmupTimestep, LEVELTICK_All, NULL);
-					WarmupElapsed += WarmupTimestep;
-					ThumbnailFXSystem->Tick(ParticleSystem->PreviewComponent->GetWorld(), WarmupTimestep);
-				}
-			}
-		}
-	}
-}
-
-void FParticleSystemThumbnailScene::GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const
-{
-	check(PartComponent);
-	check(PartComponent->Template);
-
-	UParticleSystem* ParticleSystem = PartComponent->Template;
-
-	OutOrigin = FVector::ZeroVector;
-	OutOrbitPitch = -11.25f;
-	OutOrbitYaw = -157.5f;
-	OutOrbitZoom = ParticleSystem->ThumbnailDistance;
-}
-
 
 /*
 ***************************************************************

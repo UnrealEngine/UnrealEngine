@@ -23,7 +23,6 @@
 #include "Sound/SoundAttenuation.h"
 #include "Animation/AnimMontage.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Particles/ParticleSystem.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/Material.h"
 #include "Sound/SoundClass.h"
@@ -70,7 +69,6 @@
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
 #include "Factories/MaterialParameterCollectionFactoryNew.h"
 #include "Factories/ObjectLibraryFactory.h"
-#include "Factories/ParticleSystemFactoryNew.h"
 #include "Factories/PhysicalMaterialFactoryNew.h"
 #include "Factories/ReverbEffectFactory.h"
 #include "Factories/SlateBrushAssetFactory.h"
@@ -603,8 +601,7 @@ bool FAssetEditorTest::RunTest(const FString& Parameters)
 	//Queue creating the different kinds of assets
 	ASSET_TEST_CREATE(UBlueprint, UBlueprintFactory, BP, FactoryInst->ParentClass = AActor::StaticClass();)
 	ASSET_TEST_CREATE(UMaterial, UMaterialFactoryNew, MAT, )
-	ASSET_TEST_CREATE(UParticleSystem, UParticleSystemFactoryNew, PS, )
-	
+
 	if (FirstSkeleton)
 	{
 		ASSET_TEST_CREATE(UAimOffsetBlendSpace, UAimOffsetBlendSpaceFactoryNew, AO, FactoryInst->TargetSkeleton = FirstSkeleton;)

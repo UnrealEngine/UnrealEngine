@@ -90,4 +90,4 @@ enum EGPUSortTest
  * Test that GPU sorting works.
  * @param TestToRun - The test to run.
  */
-void TestGPUSort(EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel);
+ENGINE_API void TestGPUSort(EGPUSortTest TestToRun, ERHIFeatureLevel::Type FeatureLevel);

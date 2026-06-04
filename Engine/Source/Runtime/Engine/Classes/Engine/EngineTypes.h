@@ -2138,9 +2138,9 @@ struct FFractureEffect
 {
 	GENERATED_BODY()
 
-	/** Particle system effect to play at fracture location. */
+	/** FX system asset to play at fracture location. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=FractureEffect)
-	TObjectPtr<class UParticleSystem> ParticleSystem;
+	TObjectPtr<class UFXSystemAsset> ParticleSystem;
 
 	/** Sound cue to play at fracture location. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=FractureEffect)

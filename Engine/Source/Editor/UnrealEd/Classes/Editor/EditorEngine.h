@@ -610,14 +610,6 @@ public:
 	UPROPERTY()
 	uint32 bShowPreviewMesh:1;
 
-	/** If "Camera Align" emitter handling uses a custom zoom or not */
-	UPROPERTY(config)
-	uint32 bCustomCameraAlignEmitter:1;
-
-	/** The distance to place the camera from an emitter actor when custom zooming is enabled */
-	UPROPERTY(config)
-	float CustomCameraAlignEmitterDistance;
-
 	/** If true, then draw sockets when socket snapping is enabled in 'g' mode */
 	UPROPERTY(config)
 	uint32 bDrawSocketsInGMode:1;
@@ -842,6 +834,17 @@ public:
 	/** Called when the editor has been asked to perform an exec command on particle systems. */
 	DECLARE_EVENT_OneParam(UEditorEngine, FExecParticleInvoked, const TCHAR*);
 	FExecParticleInvoked& OnExecParticleInvoked() { return ExecParticleInvokedEvent; }
+
+	/** Called when the editor has been asked to select all actors matching the selected emitters' particle templates. */
+	DECLARE_EVENT(UEditorEngine, FSelectMatchingEmittersRequested);
+	FSelectMatchingEmittersRequested& OnSelectMatchingEmittersRequested() { return SelectMatchingEmittersRequestedEvent; }
+
+	/**
+	 * Optional override allowing actor types (e.g. AEmitter via Cascade) to supply a custom focus-bounds extent
+	 * when the editor camera frames the actor. Return true and fill OutExtent to substitute. Single-bound.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FGetActorFocusBoundsExtent, const AActor*, FVector& /*OutExtent*/);
+	FGetActorFocusBoundsExtent GetActorFocusBoundsExtent;
 
 	/** Called to allow selection of unloaded actors */
 	DECLARE_EVENT_OneParam(UEditorEngine, FSelectUnloadedActorsEvent, const TArray<FGuid>&);
@@ -2942,7 +2945,10 @@ private:
 	FHLODActorRemovedFromClusterEvent HLODActorRemovedFromClusterEvent;
 
 	/** Broadcasts after an Exec event on particles has been invoked.*/
-	FExecParticleInvoked ExecParticleInvokedEvent; 
+	FExecParticleInvoked ExecParticleInvokedEvent;
+
+	/** Broadcasts when the editor has been asked to select all actors matching the selected emitters' particle templates. */
+	FSelectMatchingEmittersRequested SelectMatchingEmittersRequestedEvent;
 
 	/** Broadcasts to allow selection of unloaded actors */
 	FSelectUnloadedActorsEvent SelectUnloadedActorsEvent;

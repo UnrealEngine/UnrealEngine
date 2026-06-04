@@ -2,6 +2,7 @@
 
 
 #include "LevelEditorViewport.h"
+#include "FXCommon.h"
 #include "Animation/Skeleton.h"
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
@@ -5111,8 +5112,7 @@ void FLevelEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDrawInter
 	{
 		if (View->Family->EngineShowFlags.Game)
 		{
-			extern ENGINE_API void DrawParticleSystemHelpers(const FSceneView* View,FPrimitiveDrawInterface* PDI);
-			DrawParticleSystemHelpers(View, PDI);
+			FEngineFXDelegates::OnDrawFXSystemHelpers.Broadcast(View, PDI);
 		}
 	}
 

@@ -253,7 +253,7 @@ class FFloatDistribution
 {
 public:
 	/** Default constructor. */
-	FFloatDistribution();
+	ENGINE_API FFloatDistribution();
 
 	/**
 	 * Samples a value from the distribution.
@@ -322,7 +322,7 @@ class FVectorDistribution
 {
 public:
 	/** Default constructor. */
-	FVectorDistribution();
+	ENGINE_API FVectorDistribution();
 
 	/**
 	 * Samples a value from the distribution.
@@ -413,7 +413,7 @@ class FVector4Distribution
 {
 public:
 	/** Default constructor. */
-	FVector4Distribution();
+	ENGINE_API FVector4Distribution();
 
 	/**
 	 * Samples a value from the distribution.
@@ -523,14 +523,14 @@ public:
 	 * @param OutDistribution - The distribution to build.
 	 * @param X - The source distribution.
 	 */
-	static void BuildFloat( class FFloatDistribution& OutDistribution, const class FComposableFloatDistribution& X );
+	static ENGINE_API void BuildFloat( class FFloatDistribution& OutDistribution, const class FComposableFloatDistribution& X );
 
 	/**
 	 * Constructs a type-safe vector distribution.
 	 * @param OutDistribution - The distribution to build.
 	 * @param XYZ - The source distribution.
 	 */
-	static void BuildVector( class FVectorDistribution& OutDistribution, const class FComposableVectorDistribution& XYZ );
+	static ENGINE_API void BuildVector( class FVectorDistribution& OutDistribution, const class FComposableVectorDistribution& XYZ );
 
 	/**
 	 * Constructs a type-safe 4-vector distribution.
@@ -538,7 +538,7 @@ public:
 	 * @param XYZ - The source distribution for the X, Y, and Z components.
 	 * @param W - The source distribution for the W component.
 	 */
-	static void BuildVector4( class FVector4Distribution& OutDistribution, const class FComposableVectorDistribution& XYZ, const class FComposableFloatDistribution& W );
+	static ENGINE_API void BuildVector4( class FVector4Distribution& OutDistribution, const class FComposableVectorDistribution& XYZ, const class FComposableFloatDistribution& W );
 
 	/**
 	 * Constructs a type-safe 4-vector distribution.
@@ -547,7 +547,7 @@ public:
 	 * @param Z - The source distribution for the Z component.
 	 * @param W - The source distribution for the W component.
 	 */
-	static void BuildVector4( 
+	static ENGINE_API void BuildVector4(
 		class FVector4Distribution& OutDistribution,
 		const class FComposableVectorDistribution& XY,
 		const class FComposableFloatDistribution& Z,
@@ -561,7 +561,7 @@ public:
 	 * @param Z - The source distribution for the Z component.
 	 * @param W - The source distribution for the W component.
 	 */
-	static void BuildVector4(
+	static ENGINE_API void BuildVector4(
 		class FVector4Distribution& OutDistribution,
 		const class FComposableFloatDistribution& X,
 		const class FComposableFloatDistribution& Y,
@@ -574,7 +574,7 @@ public:
 	 * @param OutScale - Scale to apply to quantized samples.
 	 * @param OutBias - Bias to apply to quantized samples.
 	 */
-	static void QuantizeVector4(
+	static ENGINE_API void QuantizeVector4(
 		TArray<FColor>& OutQuantizedSamples,
 		FVector4& OutScale,
 		FVector4& OutBias,
@@ -611,7 +611,7 @@ class FComposableFloatDistribution : public FComposableDistribution
 {
 public:
 	/** Default constructor. */
-	FComposableFloatDistribution();
+	ENGINE_API FComposableFloatDistribution();
 
 	/** Copy constructor. */
 	FComposableFloatDistribution( const FComposableFloatDistribution& Other )
@@ -634,12 +634,12 @@ public:
 	/**
 	 * Initializes this distribution with a constant value.
 	 */
-	void InitializeWithConstant( float Value );
+	ENGINE_API void InitializeWithConstant( float Value );
 
 	/**
 	 * Scales each sample in the distribution by a constant.
 	 */
-	void ScaleByConstant( float Scale );
+	ENGINE_API void ScaleByConstant( float Scale );
 
 	/**
 	 * Scale each sample in the distribution by the corresponding sample in another distribution.
@@ -649,24 +649,24 @@ public:
 	/**
 	 * Adds each sample in the distribution to the corresponding sample in another distribution.
 	 */
-	void AddDistribution( const class UDistributionFloat* FloatDistribution );
+	ENGINE_API void AddDistribution( const class UDistributionFloat* FloatDistribution );
 
 	/**
 	 * Normalizes each value to [0,1] and return a scale and bias to reconstruct the original values.
 	 */
-	void Normalize( float* OutScale, float* OutBias );
+	ENGINE_API void Normalize( float* OutScale, float* OutBias );
 
 	/**
 	 * Resamples the distribution to include only information from [MinIn,MaxIn].
 	 */
-	void Resample( float MinIn, float MaxIn );
+	ENGINE_API void Resample( float MinIn, float MaxIn );
 };
 
 class FComposableVectorDistribution : public FComposableDistribution
 {
 public:
 	/** Default constructor. */
-	FComposableVectorDistribution();
+	ENGINE_API FComposableVectorDistribution();
 
 	/** Copy constructor. */
 	FComposableVectorDistribution( const FComposableVectorDistribution& Other )
@@ -684,27 +684,27 @@ public:
 	/**
 	 * Initializes this distribution from that specified.
 	 */
-	void Initialize( const class UDistributionVector* VectorDistribution );
+	ENGINE_API void Initialize( const class UDistributionVector* VectorDistribution );
 
 	/**
 	 * Initializes this distribution with a constant value.
 	 */
-	void InitializeWithConstant( const FVector& Value );
+	ENGINE_API void InitializeWithConstant( const FVector& Value );
 
 	/**
 	 * Scales each sample in the distribution by a constant.
 	 */
-	void ScaleByConstant( float Scale );
+	ENGINE_API void ScaleByConstant( float Scale );
 
 	/**
 	 * Scales each sample in the distribution by a constant vector.
 	 */
-	void ScaleByConstantVector( const FVector& Scale );
+	ENGINE_API void ScaleByConstantVector( const FVector& Scale );
 
 	/**
 	 * Adds a constant vector to each sample in the distribution.
 	 */
-	void AddConstantVector( const FVector& Value );
+	ENGINE_API void AddConstantVector( const FVector& Value );
 
 	/**
 	 * Scale each sample in the distribution by the corresponding sample in another distribution.
@@ -714,21 +714,21 @@ public:
 	/**
 	 * Scale each sample in the distribution by the corresponding sample in another distribution.
 	 */
-	void ScaleByVectorDistribution( const class UDistributionVector* VectorDistribution );
+	ENGINE_API void ScaleByVectorDistribution( const class UDistributionVector* VectorDistribution );
 
 	/**
 	 * Adds each sample in the distribution to the corresponding sample in another distribution.
 	 */
-	void AddDistribution( const class UDistributionVector* VectorDistribution );
+	ENGINE_API void AddDistribution( const class UDistributionVector* VectorDistribution );
 
 	/**
 	 * Splats the specified channel to all channels in the distribution.
 	 */
-	void Splat( int32 ChannelIndex );
+	ENGINE_API void Splat( int32 ChannelIndex );
 
 	/**
 	 * Resamples the distribution to include only information from [MinIn,MaxIn].
 	 */
-	void Resample( float MinIn, float MaxIn );
+	ENGINE_API void Resample( float MinIn, float MaxIn );
 };
 //#endif // #if WITH_EDITORONLY_DATA

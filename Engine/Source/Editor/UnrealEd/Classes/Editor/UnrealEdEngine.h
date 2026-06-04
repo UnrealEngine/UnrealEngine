@@ -387,11 +387,6 @@ public:
 	UNREALED_API virtual void edactSelectMatchingMaterial();
 
 	/**
-	 * Select all emitter actors that have the same particle system template assigned to them as the selected ones.
-	 */
-	UNREALED_API virtual void edactSelectMatchingEmitter();
-
-	/**
 	 * Select the relevant lights for all selected actors
 	 *
 	 * @param	InWorld					World context

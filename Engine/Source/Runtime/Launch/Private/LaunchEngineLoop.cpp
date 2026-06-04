@@ -189,7 +189,6 @@
 	#include "Engine/Texture2D.h"
 	#include "Internationalization/StringTable.h"
 	#include "SceneUtils.h"
-	#include "ParticleHelper.h"
 	#include "PhysicsPublic.h"
 	#include "PlatformFeatures.h"
 	#include "DeviceProfiles/DeviceProfileManager.h"

@@ -2,6 +2,7 @@
 
 #include "AssetSelection.h"
 #include "Engine/Level.h"
+#include "FXCommon.h"
 #include "Model.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/UnrealType.h"
@@ -15,7 +16,6 @@
 #include "Engine/Brush.h"
 #include "Editor/GroupActor.h"
 #include "Animation/SkeletalMeshActor.h"
-#include "Particles/Emitter.h"
 #include "Engine/Light.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/DecalComponent.h"
@@ -297,7 +297,7 @@ namespace AssetSelectionUtils
 						ActorInfo.bHavePawn = true;
 					}
 
-					if( CurrentActor->IsA( AEmitter::StaticClass() ) )
+					if (FCascadeTypeLookup::IsEmitter(CurrentActor))
 					{
 						ActorInfo.bHaveEmitter = true;
 					}

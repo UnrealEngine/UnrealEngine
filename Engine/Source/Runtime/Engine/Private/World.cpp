@@ -961,7 +961,6 @@ void UWorld::Serialize( FArchive& Ar )
 
 		Ar << PhysicsField;
 
-		Ar << MyParticleEventManager;
 		Ar << GameState;
 		Ar << AuthorityGameMode;
 		Ar << NetworkManager;
@@ -1033,7 +1032,6 @@ void UWorld::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 			Collector.AddReferencedObject(LineBatcher, This);
 		}
 		Collector.AddReferencedObject( This->PhysicsField, This);
-		Collector.AddReferencedObject( This->MyParticleEventManager, This );
 		Collector.AddReferencedObject( This->GameState, This );
 		Collector.AddReferencedObject( This->AuthorityGameMode, This );
 		Collector.AddReferencedObject( This->NetworkManager, This );
@@ -4159,7 +4157,7 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 	// except if LevelStreaming.AllowIncrementalRemovalWhilePendingVisibility is true.
 	const bool bIsCandidateForRemoval = ULevelStreaming::AllowIncrementalRemovalWhilePendingVisibility() ? true : !bAllowIncrementalRemoval;
 	
-	// To be removed from the world a world must be visible and not pending being made visible (this may be redundent, but for safety)
+	// To be removed from the world a world must be visible and not pending being made visible (this may be redundant, but for safety)
 	if ( (!HasAnyLevelMakingVisible() || (bIsCandidateForRemoval && !IsLevelMakingVisible(Level))) && (Level->bIsVisible || Level->bIsBeingRemoved) )
 	{
 		double StartTime = FPlatformTime::Seconds();

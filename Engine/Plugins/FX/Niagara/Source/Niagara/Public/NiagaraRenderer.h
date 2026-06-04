@@ -12,7 +12,6 @@ NiagaraRenderer.h: Base class for Niagara render modules
 #include "UniformBuffer.h"
 #include "Materials/Material.h"
 #include "PrimitiveViewRelevance.h"
-#include "ParticleHelper.h"
 #include "NiagaraRendererProperties.h"
 #include "RenderingThread.h"
 #include "NiagaraCutoutVertexBuffer.h"
@@ -26,6 +25,9 @@ class FNiagaraGPURendererCount;
 class FNiagaraSystemInstanceController;
 class FRayTracingInstanceCollector;
 struct FRayTracingInstance;
+class FMeshElementCollector;
+class FSceneViewFamily;
+class FSimpleLightArray;
 
 /** Struct used to pass dynamic data from game thread to render thread */
 struct FNiagaraDynamicDataBase

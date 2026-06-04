@@ -7,6 +7,7 @@
 #include "AvaMaskUtilities.h"
 #include "Components/BillboardComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "FXSystemComponent.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -25,7 +26,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
 #include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Text3DComponent.h"
 

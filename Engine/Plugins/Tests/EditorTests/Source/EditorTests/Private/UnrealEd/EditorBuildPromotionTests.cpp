@@ -998,9 +998,6 @@ namespace BuildPromotionTestHelper
 		UMaterial* SCTestMat;
 		FString ChosenMaterialColor;
 
-		/** Particle System loaded from Automation Settings for Blueprint Pass */
-		UParticleSystem* LoadedParticleSystem;
-
 		/** Helper for opening, modifying, and placing assets */
 		FOpenAssetHelper* OpenAssetHelper;
 

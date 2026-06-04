@@ -142,8 +142,6 @@ private:
 	FDelegateHandle AttachTrackCreateEditorHandle;
 	FDelegateHandle AudioTrackCreateEditorHandle;
 	FDelegateHandle EventTrackCreateEditorHandle;
-	FDelegateHandle ParticleTrackCreateEditorHandle;
-	FDelegateHandle ParticleParameterTrackCreateEditorHandle;
 	FDelegateHandle PathTrackCreateEditorHandle;
 	FDelegateHandle CameraCutTrackCreateEditorHandle;
 	FDelegateHandle CinematicShotTrackCreateEditorHandle;

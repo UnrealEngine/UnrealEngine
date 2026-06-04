@@ -55,6 +55,8 @@ FEditorSupportDelegates::FOnWindowsMessage FEditorSupportDelegates::PostWindowsM
 /** Sent after the usages flags on a material have changed*/
 FEditorSupportDelegates::FOnMaterialUsageFlagsChanged FEditorSupportDelegates::MaterialUsageFlagsChanged;
 FEditorSupportDelegates::FOnNumericParameterDefaultChanged FEditorSupportDelegates::NumericParameterDefaultChanged;
+/** Sent when an editor-time material edit may have invalidated cached FX-system view relevance (Cascade listens to refresh PSCs). */
+FSimpleMulticastDelegate FEditorSupportDelegates::OnFXSystemRefreshNeeded;
 
 #endif // WITH_EDITOR
 

@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "EngineDefines.h"
+#include "FXCommon.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Guid.h"
 #include "Misc/ConfigCacheIni.h"
@@ -34,7 +35,6 @@
 #include "Engine/Brush.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
-#include "Particles/Emitter.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/Light.h"
@@ -534,7 +534,7 @@ void FFbxExporter::ExportLevelMesh(ULevel* InLevel, bool bExportLevelGeometry, T
 			// All brushes should be included within the world geometry exported above.
 			ExportBrush((ABrush*)Actor, NULL, 0, NodeNameAdapter);
 		}
-		else if (Actor->IsA(AEmitter::StaticClass()))
+		else if (FCascadeTypeLookup::IsEmitter(Actor))
 		{
 			ExportActor(Actor, false, NodeNameAdapter, bSaveAnimSeq); // Just export the placement of the particle emitter.
 		}

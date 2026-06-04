@@ -17,5 +17,14 @@ public:
 private:
 	FDelegateHandle KillParticlesHandle;
 	FDelegateHandle UpdateParticleMemoryStatsHandle;
+	FDelegateHandle PostEngineInitHandle;
+	FDelegateHandle EnginePreExitHandle;
+	FDelegateHandle WorldInitializedActorsHandle;
+#if WITH_EDITOR
+	FDelegateHandle FXSystemRefreshNeededHandle;
+	FDelegateHandle DrawFXSystemHelpersHandle;
+#endif
+	bool bRegisteredDefaultFXSystem = false;
+	bool bBoundCacheParticleParametersDelegate = false;
 };
 

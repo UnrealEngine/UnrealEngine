@@ -27,7 +27,6 @@
 #include "Factories/LevelFactory.h"
 #include "Editor/GroupActor.h"
 #include "Animation/SkeletalMeshActor.h"
-#include "Particles/Emitter.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/PropertyPortFlags.h"
@@ -54,7 +53,6 @@
 #include "LevelEditorViewport.h"
 #include "Layers/LayersSubsystem.h"
 #include "ActorEditorUtils.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "UnrealExporter.h"
 #include "LevelEditor.h"
 #include "Engine/LODActor.h"
@@ -3016,56 +3014,6 @@ void UUnrealEdEngine::edactSelectMatchingMaterial()
 	SelectedActors->EndBatchSelectOperation();
 	NoteSelectionChange();
 }
-
-
-void UUnrealEdEngine::edactSelectMatchingEmitter()
-{
-	TArray<UParticleSystem*> SelectedParticleSystemTemplates;
-
-	TArray<UWorld*> SelectedWorlds;
-	// Check all of the currently selected actors to find the relevant particle system templates to use to match
-	for ( FSelectionIterator SelectedIterator( GetSelectedActorIterator() ) ; SelectedIterator ; ++SelectedIterator )
-	{
-		AActor* Actor = static_cast<AActor*>( *SelectedIterator );
-		checkSlow( Actor->IsA(AActor::StaticClass()) );
-
-		AEmitter* Emitter = Cast<AEmitter>( Actor );
-		
-		if ( Emitter && Emitter->GetParticleSystemComponent() && Emitter->GetParticleSystemComponent()->Template )
-		{
-			SelectedParticleSystemTemplates.AddUnique( Emitter->GetParticleSystemComponent()->Template );
-			SelectedWorlds.AddUnique( Actor->GetWorld() );
-		}
-	}
-
-	if( SelectedWorlds.Num() == 0 )
-	{
-		UE_LOGF(LogEditorActor, Log, "No worlds found in edactSelectMatchingEmitter" );
-		return;
-	}
-	// Make sure we have only 1 valid world 
-	check( SelectedWorlds.Num() == 1 );
-
-	USelection* SelectedActors = GetSelectedActors();
-	SelectedActors->BeginBatchSelectOperation();
-	SelectedActors->Modify();
-	// Iterate over all of the non-hidden actors, selecting those who have a particle system template that matches one from the previously-found list
-	for( TActorIterator<AEmitter> ActorIterator(SelectedWorlds[0]); ActorIterator; ++ActorIterator )
-	{
-		AEmitter* ActorAsEmitter = *ActorIterator;
-		if ( !ActorAsEmitter->IsHiddenEd() )
-		{
-			if ( ActorAsEmitter->GetParticleSystemComponent() && SelectedParticleSystemTemplates.Contains( ActorAsEmitter->GetParticleSystemComponent()->Template ) )
-			{
-				SelectActor( ActorAsEmitter, true, false );
-			}
-		}
-	}
-
-	SelectedActors->EndBatchSelectOperation();
-	NoteSelectionChange();
-}
-
 
 
 void UUnrealEdEngine::edactSelectRelevantLights( UWorld* InWorld )

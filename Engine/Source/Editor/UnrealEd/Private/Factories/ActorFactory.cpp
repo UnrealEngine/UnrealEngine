@@ -65,7 +65,7 @@ ActorFactory.cpp:
 #include "AssetRegistry/AssetData.h"
 #include "Editor/EditorEngine.h"
 #include "Animation/AnimBlueprint.h"
-#include "Particles/ParticleSystem.h"
+#include "VectorField/VectorField.h"
 #include "Engine/Texture2D.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "GameFramework/Character.h"
@@ -117,7 +117,6 @@ ActorFactory.cpp:
 #include "Engine/TextRenderActor.h"
 
 #include "Components/SkeletalMeshComponent.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Components/AudioComponent.h"
 #include "Components/BrushComponent.h"

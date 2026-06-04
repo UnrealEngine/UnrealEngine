@@ -71,9 +71,7 @@
 #include "Animation/SkeletalMeshActor.h"
 #include "Editor/TransBuffer.h"
 #include "Components/ShapeComponent.h"
-#include "Particles/Emitter.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Particles/ParticleSystemComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Sound/SoundWave.h"
 #include "GameFramework/Volume.h"
@@ -4974,12 +4972,10 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*>& Actors, co
 				RootActor->EditorGetUnderlyingActors(AlignActors);
 				for (AActor* AlignActor : AlignActors)
 				{
-					const bool bActorIsEmitter = (Cast<AEmitter>(AlignActor) != NULL);
-
-					if (bActorIsEmitter && bCustomCameraAlignEmitter)
+					FVector FocusExtentOverride;
+					if (GetActorFocusBoundsExtent.IsBound() && GetActorFocusBoundsExtent.Execute(AlignActor, FocusExtentOverride))
 					{
-						const FVector DefaultExtent(CustomCameraAlignEmitterDistance, CustomCameraAlignEmitterDistance, CustomCameraAlignEmitterDistance);
-						const FBox DefaultSizeBox(AlignActor->GetActorLocation() - DefaultExtent, AlignActor->GetActorLocation() + DefaultExtent);
+						const FBox DefaultSizeBox(AlignActor->GetActorLocation() - FocusExtentOverride, AlignActor->GetActorLocation() + FocusExtentOverride);
 						BoundingBox += DefaultSizeBox;
 					}
 					else if (USceneComponent* RootComponent = AlignActor->GetRootComponent())
@@ -5589,46 +5585,14 @@ void UEditorEngine::BroadcastPostUndoRedo(const FTransactionContext& UndoContext
 
 bool UEditorEngine::Exec_Particle(const TCHAR* Str, FOutputDevice& Ar)
 {
-	bool bHandled = false;
 	UE_LOGF(LogEditorServer, Log, "Exec Particle!");
 
-	// Store off the input string here, as it is adjusted by subsequent parsing commands...
-	const TCHAR* InputStr = Str;
-	if (FParse::Command(&Str,TEXT("RESET")))
-	{
-		TArray<AEmitter*> EmittersToReset;
-		if (FParse::Command(&Str,TEXT("SELECTED")))
-		{
-			// Reset any selected emitters in the level
-			for (FSelectionIterator It(GetSelectedActorIterator()) ; It ; ++It)
-			{
-				AActor* Actor = static_cast<AActor*>( *It );
-				checkSlow(Actor->IsA(AActor::StaticClass()));
-
-				AEmitter* Emitter = Cast<AEmitter>(Actor);
-				if (Emitter)
-				{
-					Emitter->ResetInLevel();
-				}
-			}
-		}
-		else if (FParse::Command(&Str,TEXT("ALL")))
-		{
-			// Reset ALL emitters in the level
-			for (TObjectIterator<AEmitter> It;It;++It)
-			{
-				AEmitter* Emitter = *It;
-				Emitter->ResetInLevel();
-			}
-		}
-	}
-
-	// Invoke any downstream handlers (like the Niagara editor plugin)
+	// Dispatch to downstream handlers (Cascade, Niagara, etc.) — the engine itself owns no particle command logic.
 	if (ExecParticleInvokedEvent.IsBound())
 	{
-		ExecParticleInvokedEvent.Broadcast(InputStr);
+		ExecParticleInvokedEvent.Broadcast(Str);
 	}
-	return bHandled;
+	return false;
 }
 
 

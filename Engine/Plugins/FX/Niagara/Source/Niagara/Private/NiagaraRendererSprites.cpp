@@ -17,7 +17,7 @@
 #include "NiagaraSortingGPU.h"
 #include "NiagaraStats.h"
 #include "NiagaraSystemInstance.h"
-#include "ParticleResources.h"
+#include "ParticleSharedResources.h"
 #include "RayTracingInstance.h"
 #include "RenderGraphBuilder.h"
 

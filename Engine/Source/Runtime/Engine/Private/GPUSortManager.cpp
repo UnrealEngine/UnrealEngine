@@ -981,3 +981,80 @@ void FGPUSortManager::ReleaseSortBuffers()
 
 	SortBuffersPool.Empty();
 }
+
+/*------------------------------------------------------------------------------
+	Buffers used to hold sorting results.
+------------------------------------------------------------------------------*/
+
+void FParticleSortBuffers::InitRHI(FRHICommandListBase& RHICmdList)
+{
+	for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
+	{
+		{
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("PartialSortKeyBuffer"), BufferSize)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+				.DetermineInitialState();
+
+			KeyBuffers[BufferIndex] = RHICmdList.CreateBuffer(CreateDesc);
+			KeyBufferSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
+				KeyBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+			KeyBufferUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+				KeyBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+		}
+
+		{
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::CreateVertex<uint32>(TEXT("PartialSortVertexBuffer"), BufferSize)
+				.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess)
+				.DetermineInitialState();
+
+			VertexBuffers[BufferIndex] = RHICmdList.CreateBuffer(CreateDesc);
+			VertexBufferSortSRVs[BufferIndex] = RHICmdList.CreateShaderResourceView(
+				VertexBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferSRV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+			VertexBufferSortUAVs[BufferIndex] = RHICmdList.CreateUnorderedAccessView(
+				VertexBuffers[BufferIndex],
+				FRHIViewDesc::CreateBufferUAV()
+					.SetType(FRHIViewDesc::EBufferType::Typed)
+					.SetFormat(PF_R32_UINT));
+		}
+	}
+}
+
+void FParticleSortBuffers::ReleaseRHI()
+{
+	for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
+	{
+		KeyBufferUAVs[BufferIndex].SafeRelease();
+		KeyBufferSRVs[BufferIndex].SafeRelease();
+		KeyBuffers[BufferIndex].SafeRelease();
+
+		VertexBufferSortUAVs[BufferIndex].SafeRelease();
+		VertexBufferSortSRVs[BufferIndex].SafeRelease();
+		VertexBuffers[BufferIndex].SafeRelease();
+	}
+}
+
+FGPUSortBuffers FParticleSortBuffers::GetSortBuffers()
+{
+	FGPUSortBuffers SortBuffers;
+
+	for (int32 BufferIndex = 0; BufferIndex < 2; ++BufferIndex)
+	{
+		SortBuffers.RemoteKeySRVs[BufferIndex] = KeyBufferSRVs[BufferIndex];
+		SortBuffers.RemoteKeyUAVs[BufferIndex] = KeyBufferUAVs[BufferIndex];
+		SortBuffers.RemoteValueSRVs[BufferIndex] = VertexBufferSortSRVs[BufferIndex];
+		SortBuffers.RemoteValueUAVs[BufferIndex] = VertexBufferSortUAVs[BufferIndex];
+	}
+
+	return SortBuffers;
+}
