@@ -81,6 +81,12 @@ static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = EReturnFromOpenM
 template <typename T>
 static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T*> = EReturnFromOpenMode::CopyConstructInClosed;
 
+// Specialization of ReturnFromOpenModeFor for enum types.
+// Evaluates to EReturnFromOpenMode::CopyConstructInClosed.
+template <typename T>
+requires(std::is_enum_v<T>)
+static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = EReturnFromOpenMode::CopyConstructInClosed;
+
 #endif  // UE_AUTORTFM
 
 }

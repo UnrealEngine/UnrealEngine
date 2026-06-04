@@ -1400,3 +1400,21 @@ TEST_CASE("Open.OpenBehavior.PushOnAbortHandler")
         REQUIRE(Value == 55);
     }
 }
+
+enum ECStyleEnum { A, B };
+enum class EBoolEnum : bool { A, B };
+enum class E8BitEnum : uint8_t { A, B };
+enum class E16BitEnum : uint16_t { A, B };
+enum class E32BitEnum : uint32_t { A, B };
+enum class E64BitEnum : uint64_t { A, B };
+
+TEMPLATE_TEST_CASE("Open.Enums", "", ECStyleEnum, EBoolEnum, E8BitEnum, E16BitEnum, E32BitEnum, E64BitEnum)
+{
+	using EnumType = TestType;
+
+	AutoRTFM::Testing::Commit([]
+	{
+		const EnumType Enum = AutoRTFM::Open([] { return EnumType::A; });
+		REQUIRE(Enum != EnumType::B);
+	});
+}
