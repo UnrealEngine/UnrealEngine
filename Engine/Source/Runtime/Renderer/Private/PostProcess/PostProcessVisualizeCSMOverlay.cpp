@@ -48,6 +48,7 @@ class FVisualizeCSMOverlayPS : public FGlobalShader
 		SHADER_PARAMETER(FScreenTransform, PassSvPositionToViewportUV)
 		SHADER_PARAMETER(FScreenTransform, ViewportUVToDepthUV)
 		SHADER_PARAMETER(FVector4f, CascadeAlphaFractions)
+		SHADER_PARAMETER(FVector4f, FarCascadeAlphaFractions)
 		SHADER_PARAMETER(FVector3f, FrozenTranslatedViewOrigin)
 		SHADER_PARAMETER(FVector3f, FrozenViewForward)
 		SHADER_PARAMETER(FVector4f, FrozenSplitFarValues)
@@ -71,6 +72,7 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 
 	FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
 	FVector4f CascadeAlphaFractions(1.0f, 1.0f, 1.0f, 1.0f);
+	FVector4f FarCascadeAlphaFractions(1.0f, 1.0f, 1.0f, 1.0f);
 
 	struct FCSMFrozenCascadeEntry
 	{
@@ -86,6 +88,9 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 	if (Scene && CVarCSMShadowDepthReuse.GetValueOnRenderThread())
 	{
 		const int32 StaticInterval = FMath::Max(1, CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread());
+		// Far cascades fade on the interval the renderer actually uses for their static pass: FarInterval when set (>=0), otherwise the near Interval
+		const int32 FarIntervalCVar = CVarCSMShadowDepthReuseFarInterval.GetValueOnRenderThread();
+		const int32 FarInterval = FMath::Max(1, FarIntervalCVar >= 0 ? FarIntervalCVar : CVarCSMShadowDepthReuseInterval.GetValueOnRenderThread());
 		const uint32 CurrentFrame = Scene->GetFrameNumberRenderThread();
 
 		const FCSMSceneExtension& CSMExt = Scene->GetExtension<FCSMSceneExtension>();
@@ -192,6 +197,15 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 						FrozenFarCascadeEntries[FarIdx].ViewForward                      = DepthReuse.FrozenViewForward;
 						FrozenFarCascadeEntries[FarIdx].PreShadowTranslation             = DepthReuse.PreShadowTranslation;
 						FrozenFarCascadeEntries[FarIdx].TranslatedWorldToClipInnerMatrix = DepthReuse.TranslatedWorldToClipInnerMatrix;
+
+						if (FarInterval > 1)
+						{
+							// Alpha fade: 1.0 = just rendered, 0.0 = about to re-render (i.e stale)
+							const uint32 FrameAge        = CurrentFrame - DepthReuse.PreviousRenderDepthFrameNumber;
+							const uint32 FramesUsed      = FrameAge % (uint32)FarInterval;
+							const uint32 FramesRemaining = (uint32)FarInterval - FramesUsed;
+							FarCascadeAlphaFractions[FarIdx] = float(FramesRemaining - 1) / float(FarInterval - 1);
+						}
 					}
 				}
 			}
@@ -266,6 +280,7 @@ void RenderVisualizeCSMOverlay( FRDGBuilder& GraphBuilder, TArrayView<FViewInfo>
 			FScreenTransform::ETextureBasis::ViewportUV,
 			FScreenTransform::ETextureBasis::TextureUV);
 		PassParameters->CascadeAlphaFractions      = CascadeAlphaFractions;
+		PassParameters->FarCascadeAlphaFractions   = FarCascadeAlphaFractions;
 		PassParameters->FrozenTranslatedViewOrigin = FrozenTranslatedViewOrigin;
 		PassParameters->FrozenViewForward          = FrozenViewFwd;
 		PassParameters->FrozenSplitFarValues       = FrozenSplitFarValues;

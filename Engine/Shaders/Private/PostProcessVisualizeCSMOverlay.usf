@@ -10,6 +10,7 @@ SamplerState SceneDepthSampler;
 FScreenTransform PassSvPositionToViewportUV;
 FScreenTransform ViewportUVToDepthUV;
 float4 CascadeAlphaFractions;
+float4 FarCascadeAlphaFractions;
 float3 FrozenTranslatedViewOrigin; // 0 = if no frozen data
 float3 FrozenViewForward;          
 float4 FrozenSplitFarValues;       // xyzw per-CSM-cascade frozen split far in frozen camera space; 0 = cascade not frozen
@@ -142,7 +143,9 @@ void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 		}
 	}
 
-	float AlphaFraction = (CascadeIndex < 4u) ? CascadeAlphaFractions[CascadeIndex] : 1.0;
+	float AlphaFraction = (CascadeIndex < 4u) ? CascadeAlphaFractions[CascadeIndex]
+						: (CascadeIndex < 8u) ? FarCascadeAlphaFractions[CascadeIndex - 4u]
+						: 1.0;
 	OutColor = CascadeColors[CascadeIndex];
 	OutColor.a *= AlphaFraction;
 	if (CascadeIndex == 8u)
