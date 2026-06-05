@@ -4,6 +4,7 @@
 #if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
 #include "DefaultInstallBundleManagerPrivate.h"
 
+#include "InstallBundleManagerError.h"
 #include "InstallBundleManagerUtil.h"
 #include "InstallBundleManagerInterface.h"
 

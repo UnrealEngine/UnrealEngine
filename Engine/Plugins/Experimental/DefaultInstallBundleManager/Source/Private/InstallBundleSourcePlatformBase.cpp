@@ -2,9 +2,9 @@
 
 #include "InstallBundleSourcePlatformBase.h"
 
-
 #if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE || WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
 #include "DefaultInstallBundleManagerPrivate.h"
+#include "InstallBundleManagerError.h"
 #include "InstallBundleManagerUtil.h"
 
 #include "Misc/ConfigCacheIni.h"
