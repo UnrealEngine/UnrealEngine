@@ -38,6 +38,22 @@ UTargetingSelectionTask_AOE::UTargetingSelectionTask_AOE(const FObjectInitialize
 	bUseRelativeOffset = false;
 }
 
+void UTargetingSelectionTask_AOE::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Migrate the legacy FVector HalfExtent to the per-axis FScalableFloats so the values can be hotfixed.
+	if (!HalfExtent_DEPRECATED.IsZero())
+	{
+		HalfExtentX.SetValue(HalfExtent_DEPRECATED.X);
+		HalfExtentY.SetValue(HalfExtent_DEPRECATED.Y);
+		HalfExtentZ.SetValue(HalfExtent_DEPRECATED.Z);
+		HalfExtent_DEPRECATED = FVector::ZeroVector;
+	}
+#endif // WITH_EDITORONLY_DATA
+}
+
 void UTargetingSelectionTask_AOE::Execute(const FTargetingRequestHandle& TargetingHandle) const
 {
 	Super::Execute(TargetingHandle);
@@ -167,7 +183,9 @@ void UTargetingSelectionTask_AOE::SetShapeType(ETargetingAOEShape InShapeType)
 
 void UTargetingSelectionTask_AOE::SetHalfExtent(FVector InHalfExtent)
 {
-	HalfExtent = InHalfExtent;
+	HalfExtentX.SetValue(InHalfExtent.X);
+	HalfExtentY.SetValue(InHalfExtent.Y);
+	HalfExtentZ.SetValue(InHalfExtent.Z);
 }
 
 void UTargetingSelectionTask_AOE::SetRadius(FScalableFloat InRadius)
@@ -256,7 +274,8 @@ void UTargetingSelectionTask_AOE::ProcessOverlapResults(const FTargetingRequestH
 			// cylinders use box overlaps, so a radius check is necessary to constrain it to the bounds of a cylinder
 			if (ShapeType == ETargetingAOEShape::Cylinder)
 			{
-				const float RadiusSquared = (HalfExtent.X * HalfExtent.X);
+				const float CylinderRadius = HalfExtentX.GetValue();
+				const float RadiusSquared = (CylinderRadius * CylinderRadius);
 				const float DistanceSquared = FVector::DistSquared2D(OverlapResult.GetActor()->GetActorLocation(), SourceLocation);
 				if (DistanceSquared > RadiusSquared)
 				{
@@ -351,10 +370,10 @@ FCollisionShape UTargetingSelectionTask_AOE::GetCollisionShape() const
 	switch (ShapeType)
 	{
 	case ETargetingAOEShape::Box:
-		return FCollisionShape::MakeBox(HalfExtent);
+		return FCollisionShape::MakeBox(FVector(HalfExtentX.GetValue(), HalfExtentY.GetValue(), HalfExtentZ.GetValue()));
 
 	case ETargetingAOEShape::Cylinder:
-		return FCollisionShape::MakeBox(HalfExtent);
+		return FCollisionShape::MakeBox(FVector(HalfExtentX.GetValue(), HalfExtentX.GetValue(), HalfExtentZ.GetValue()));
 
 	case ETargetingAOEShape::Sphere:
 		return FCollisionShape::MakeSphere(Radius.GetValue());
@@ -429,9 +448,17 @@ bool UTargetingSelectionTask_AOE::CanEditChange(const FProperty* InProperty) con
 			return (CollisionObjectTypes.Num() <= 0);
 		}
 
-		if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtent))
+		// X and Z apply to both Box and Cylinder (for Cylinder, X is the radius and Z is the height).
+		if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtentX) ||
+			InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtentZ))
 		{
 			return (ShapeType == ETargetingAOEShape::Box || ShapeType == ETargetingAOEShape::Cylinder);
+		}
+
+		// Y is only meaningful for Box - for Cylinder it is kept in sync with X (the radius), so don't allow editing it.
+		if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtentY))
+		{
+			return (ShapeType == ETargetingAOEShape::Box);
 		}
 
 		if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, Radius))
@@ -457,13 +484,14 @@ void UTargetingSelectionTask_AOE::PostEditChangeProperty(struct FPropertyChanged
 {
 	if (PropertyChangedEvent.MemberProperty)
 	{
-		if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtent) ||
+		if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtentX) ||
+			PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, HalfExtentY) ||
 			PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UTargetingSelectionTask_AOE, ShapeType))
 		{
 			// If using Cylinder make sure the X and Y match so that we don't get incorrect Overlaps when Y < X
 			if (ShapeType == ETargetingAOEShape::Cylinder)
 			{
-				HalfExtent.Y = HalfExtent.X;
+				HalfExtentY = HalfExtentX;
 			}
 		}
 	}

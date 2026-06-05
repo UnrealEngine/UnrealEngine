@@ -53,6 +53,8 @@ class UTargetingSelectionTask_AOE : public UTargetingTask
 public:
 	UE_API UTargetingSelectionTask_AOE(const FObjectInitializer& ObjectInitializer);
 
+	UE_API virtual void PostLoad() override;
+
 	/** Evaluation function called by derived classes to process the targeting request */
 	UE_API virtual void Execute(const FTargetingRequestHandle& TargetingHandle) const override;
 
@@ -147,11 +149,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Data")
 	uint8 bTraceComplex : 1 = false;
 
-	/** The half extent to use for box and cylinder
-	 *	For Cylinder the X component will be the radius and Z will be its height
-	 */
-	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Box and Cylinder")
-	FVector HalfExtent = FVector::ZeroVector;
+#if WITH_EDITORONLY_DATA
+	/** DEPRECATED - use HalfExtentX/HalfExtentY/HalfExtentZ instead. Kept for migration in PostLoad. */
+	UPROPERTY()
+	FVector HalfExtent_DEPRECATED = FVector::ZeroVector;
+#endif // WITH_EDITORONLY_DATA
+
+	/** The half extent X to use for box and cylinder. For Cylinder this is the radius. */
+	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Box and Cylinder | HalfExtent")
+	FScalableFloat HalfExtentX = 0.0f;
+
+	/** The half extent Y to use for box and cylinder. For Cylinder this is kept in sync with the radius (X). */
+	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Box and Cylinder | HalfExtent")
+	FScalableFloat HalfExtentY = 0.0f;
+
+	/** The half extent Z to use for box and cylinder. For Cylinder this is its height. */
+	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Box and Cylinder | HalfExtent")
+	FScalableFloat HalfExtentZ = 0.0f;
 
 	/** The radius to use for sphere and capsule overlaps */
 	UPROPERTY(EditAnywhere, Category = "Target AOE Selection | Sphere and Capsule")
