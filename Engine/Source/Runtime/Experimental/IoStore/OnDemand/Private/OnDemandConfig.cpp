@@ -544,6 +544,32 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		{
 			OutConfig.EagerDefragBlockCount = EagerDefragBlockCount;
 		}
+
+		const uint32 ChunkCreationTimeUnitSeconds = [ConfigPrefix, CommandLine]() -> uint32
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.ChunkCreationTimeUnitSeconds="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.ChunkCreationTimeUnitSeconds"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				uint32 Count = 0;
+				LexFromString(Count, ParamValue);
+				return Count;
+			}
+			else if (int32 Count; GConfig->GetInt(TEXT("OnDemandInstall"), *ConfigKey, Count, GEngineIni))
+			{
+				if (Count > 0)
+				{
+					return static_cast<uint32>(Count);
+				}
+			}
+			return 0u;
+		}();
+
+		if (ChunkCreationTimeUnitSeconds > 0)
+		{
+			OutConfig.ChunkCreationTimeUnitSeconds = ChunkCreationTimeUnitSeconds;
+		}
 	};
 
 	// Always make the general CAS

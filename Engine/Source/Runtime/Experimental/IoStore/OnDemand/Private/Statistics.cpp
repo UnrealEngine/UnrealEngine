@@ -2217,7 +2217,12 @@ void FOnDemandInstallCacheStats::OnDefrag(
 	SendImmediateAnalytic(MoveTemp(Event));
 }
 
-void FOnDemandInstallCacheStats::OnBlockDeleted(EOnDemandInstallCasType CasType, int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag)
+void FOnDemandInstallCacheStats::OnBlockDeleted(
+	EOnDemandInstallCasType CasType, 
+	int64 LastAccessTicks, 
+	int64 LastModificationTicks, 
+	TConstArrayView<int64> RemovedChunkCreationTicks,
+	bool bFromDefrag)
 {
 	const FDateTime Now = FDateTime::UtcNow();
 	const FDateTime BlockAccess(LastAccessTicks);

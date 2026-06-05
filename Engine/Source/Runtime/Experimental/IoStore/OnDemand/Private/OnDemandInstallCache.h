@@ -79,6 +79,10 @@ struct FOnDemandInstallCasConfig
 	uint64	MaxBlockSize = 32 << 20;
 	double	LastAccessGranularitySeconds = 60 * 60;
 	uint32	EagerDefragBlockCount = 0;
+	// Seconds per count for individual iochunk timestamps. Counters are stored as int16, so
+	// smaller values will lead to a smaller addressable timespan. Set to 0 to disable
+	// iochunk timestamp tracking.
+	uint32	ChunkCreationTimeUnitSeconds = 0;
 };
 
 struct FOnDemandInstallCacheConfig

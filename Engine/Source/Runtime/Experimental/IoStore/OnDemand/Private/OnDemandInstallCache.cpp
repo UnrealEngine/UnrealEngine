@@ -30,6 +30,7 @@
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/Zip.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "String/ParseTokens.h"
@@ -165,6 +166,20 @@ namespace CVars
 		return false;
 #endif
 	}
+
+	static TAutoConsoleVariable<bool> CVar_ChunkCreationTimeTrackingEnabled(
+		TEXT("iostore.ChunkCreationTimeTrackingEnabled"),
+		false,
+		TEXT("If disabled, disables tracking and removes existing sidecar files at startup. Read once at startup."),
+		ECVF_SaveForNextBoot
+	);
+
+	// Captured once at first call.
+	static bool ChunkCreationTimeTrackingEnabled()
+	{
+		static const bool Value = CVar_ChunkCreationTimeTrackingEnabled.GetValueOnAnyThread();
+		return Value;
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -177,6 +192,48 @@ double ToKiB(uint64 Value)
 double ToMiB(uint64 Value)
 {
 	return double(Value) / 1024.0 / 1024.0;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Encode (ChunkCreationTicks - BlockCreationTicks) into a signed int16 measured
+// in TicksPerUnit increments. Saturates at INT16_MIN/INT16_MAX rather than
+// overflowing.
+static int16 EncodeChunkCreationDelta(int64 ChunkCreationTicks, int64 BlockCreationTicks, int64 TicksPerUnit)
+{
+	if (TicksPerUnit <= 0)
+	{
+		return 0;
+	}
+
+	const int64 DeltaTicks = ChunkCreationTicks - BlockCreationTicks;
+	// Bias toward zero on division so positive and negative deltas clamp
+	// symmetrically (truncation toward zero is the default for signed integer
+	// division in C++, which is what we want).
+	const int64 Units = DeltaTicks / TicksPerUnit;
+	const int64 UnitsMax = std::numeric_limits<int16>::max();
+	const int64 UnitsMin = std::numeric_limits<int16>::min() + 1; // Reserve std::numeric_limits<int16>::min() for invalid timestamps
+
+	if (Units > UnitsMax)
+	{
+		return UnitsMax;
+	}
+	if (Units < UnitsMin)
+	{
+		return UnitsMin;
+	}
+	return static_cast<int16>(Units);
+}
+
+static constexpr const int16 InvalidChunkCreationDelta = std::numeric_limits<int16>::min();
+
+static int64 DecodeChunkCreationDelta(int16 Units, int64 BlockCreationTicks, int64 TicksPerUnit)
+{
+	if (TicksPerUnit <= 0)
+	{
+		return 0;
+	}
+
+	return BlockCreationTicks + int64(Units) * TicksPerUnit;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -281,7 +338,7 @@ struct FCasLocation
 
 	friend FArchive& operator<<(FArchive& Ar, FCasLocation& Loc)
 	{
-		Ar << Loc.BlockId; 
+		Ar << Loc.BlockId;
 		Ar << Loc.BlockOffset;
 		return Ar;
 	}
@@ -295,19 +352,33 @@ struct FCasLocation
 const FCasLocation FCasLocation::Invalid = FCasLocation();
 
 ///////////////////////////////////////////////////////////////////////////////
+struct FCasMetadata
+{
+	bool IsValid() const { return RelativeCreationTime != InvalidChunkCreationDelta; }
+
+	friend FArchive& operator<<(FArchive& Ar, FCasMetadata& Metadata)
+	{
+		Ar << Metadata.RelativeCreationTime;
+		return Ar;
+	}
+
+	int16 RelativeCreationTime = InvalidChunkCreationDelta;
+};
+
+///////////////////////////////////////////////////////////////////////////////
 struct FCasBlockInfo
 {
 	uint64	FileSize = 0;
 	int64	LastAccess = 0;
-	int64	LastModification = 0;
+	int64	CreationTime = 0;
 	uint64	RefSize = 0;
 
 	bool operator==(const FCasBlockInfo& Other) const
 	{
 		return
-			FileSize == Other.FileSize && 
-			LastAccess == Other.LastAccess && 
-			LastModification == Other.LastModification &&
+			FileSize == Other.FileSize &&
+			LastAccess == Other.LastAccess &&
+			CreationTime == Other.CreationTime &&
 			RefSize == Other.RefSize;
 	}
 };
@@ -338,6 +409,7 @@ struct FCasJournal
 		Initial,
 
 		FixSwitchBuild,
+		AddMetadata,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -393,7 +465,7 @@ struct FCasJournal
 		{
 			EType					Type = EType::ChunkLocation;
 			EOnDemandInstallCasType	CasType = EOnDemandInstallCasType::General;
-			ANSICHAR				Pad[2] = { 0 };
+			FCasMetadata			CasMetadata;
 			FCasLocation			CasLocation;
 			FCasAddr				CasAddr;
 		};
@@ -441,11 +513,10 @@ struct FCasJournal
 
 	struct FTransaction
 	{
-		void			ChunkLocation(const FCasLocation& Location, const FCasAddr& Addr);
-		void			BlockCreated(FCasBlockId BlockId);
-		void			BlockDeleted(FCasBlockId BlockId);
+		void			ChunkLocation(const FCasLocation& Location, const FCasAddr& Addr, FCasMetadata Metadata);
+		void			BlockCreated(FCasBlockId BlockId, int64 UtcTicks);
+		void			BlockDeleted(FCasBlockId BlockId, int64 UtcTicks);
 		void			BlockAccess(FCasBlockId BlockId, int64 UtcTicks);
-		void			BlockModification(FCasBlockId BlockId, int64 UtcTicks);
 		void			CriticalError(FCasJournal::EErrorCode ErrorCode);
 
 		FString					JournalFile;
@@ -579,6 +650,17 @@ FResult FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handler)
 	if (FileHandle->Read(reinterpret_cast<uint8*>(Entries.GetData()), FEntry::Size() * EntryCount) == false)
 	{
 		return MakeJournalError(ECasErrorCode::ReplayJournalFailed, EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to read journal entries in '%s'"), *JournalFile));
+	}
+
+	if (Header.Version < EVersion::AddMetadata)
+	{
+		for (FEntry& Entry : Entries)
+		{
+			if (Entry.Type() == FEntry::EType::ChunkLocation)
+			{
+				Entry.ChunkLocation.CasMetadata = FCasMetadata{};
+			}
+		}
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Replaying %" INT64_FMT " CAS journal entries of total %.2lf KiB from '%s'"),
@@ -794,35 +876,36 @@ FResult FCasJournal::Commit(FTransaction&& Transaction)
 	return Commit(MoveTemp(Transaction), ByteCount, OpCount);
 }
 
-void FCasJournal::FTransaction::ChunkLocation(const FCasLocation& Location, const FCasAddr& Addr)
+void FCasJournal::FTransaction::ChunkLocation(const FCasLocation& Location, const FCasAddr& Addr, FCasMetadata Metadata)
 {
 	new(&Entries.AddDefaulted_GetRef().ChunkLocation) FEntry::FChunkLocation
 	{
 		.CasType = CasType,
+		.CasMetadata = Metadata,
 		.CasLocation = Location,
 		.CasAddr = Addr
 	};
 }
 
-void FCasJournal::FTransaction::BlockCreated(FCasBlockId BlockId)
+void FCasJournal::FTransaction::BlockCreated(FCasBlockId BlockId, int64 UtcTicks)
 {
 	new(&Entries.AddDefaulted_GetRef().BlockOperation) FEntry::FBlockOperation
 	{
 		.Type = FEntry::EType::BlockCreated,
 		.CasType = CasType,
 		.BlockId = BlockId,
-		.UtcTicks = FDateTime::UtcNow().GetTicks()
+		.UtcTicks = UtcTicks
 	};
 }
 
-void FCasJournal::FTransaction::BlockDeleted(FCasBlockId BlockId)
+void FCasJournal::FTransaction::BlockDeleted(FCasBlockId BlockId, int64 UtcTicks)
 {
 	new(&Entries.AddDefaulted_GetRef().BlockOperation) FEntry::FBlockOperation
 	{
 		.Type = FEntry::EType::BlockDeleted,
 		.CasType = CasType,
 		.BlockId = BlockId,
-		.UtcTicks = FDateTime::UtcNow().GetTicks()
+		.UtcTicks = UtcTicks
 	};
 }
 
@@ -831,17 +914,6 @@ void FCasJournal::FTransaction::BlockAccess(FCasBlockId BlockId, int64 UtcTicks)
 	new(&Entries.AddDefaulted_GetRef().BlockOperation) FEntry::FBlockOperation
 	{
 		.Type = FEntry::EType::BlockAccess,
-		.CasType = CasType,
-		.BlockId = BlockId,
-		.UtcTicks = UtcTicks
-	};
-}
-
-void FCasJournal::FTransaction::BlockModification(FCasBlockId BlockId, int64 UtcTicks)
-{
-	new(&Entries.AddDefaulted_GetRef().BlockOperation) FEntry::FBlockOperation
-	{
-		.Type = FEntry::EType::BlockModification,
 		.CasType = CasType,
 		.BlockId = BlockId,
 		.UtcTicks = UtcTicks
@@ -870,6 +942,7 @@ struct FCasSnapshot
 		FixSwitchBuild,
 		FixLostSnapshots,
 		AddCasType,
+		AddMetadata,
 
 		LatestPlusOne,
 		Latest = LatestPlusOne - 1
@@ -910,7 +983,7 @@ struct FCasSnapshot
 
 			if (Ar.CustomVer(FCasSnapshot::CustomVersionGuid) >= static_cast<int32>(EVersion::AddModificationTime))
 			{
-				Ar << Block.ModTime;
+				Ar << Block.CreationTime;
 			}
 
 			return Ar;
@@ -918,10 +991,11 @@ struct FCasSnapshot
 
 		FCasBlockId BlockId;
 		int64		LastAccess = 0;
-		int64		ModTime = 0;
+		int64		CreationTime = 0; // Formerly ModTime, CreationTime going forward
 	};
 
 	using FChunkLocation = TPair<FCasAddr, FCasLocation>;
+	using FChunkMetadata = TPair<FCasAddr, FCasMetadata>;
 
 	struct FCasState
 	{
@@ -929,6 +1003,12 @@ struct FCasSnapshot
 		{
 			Ar << InCasState.Blocks;
 			Ar << InCasState.ChunkLocations;
+
+			if (Ar.CustomVer(FCasSnapshot::CustomVersionGuid) >= static_cast<int32>(EVersion::AddMetadata))
+			{
+				Ar << InCasState.ChunkMetadata;
+			}
+
 			Ar << InCasState.CurrentBlockId;
 
 			if (Ar.CustomVer(FCasSnapshot::CustomVersionGuid) >= static_cast<int32>(EVersion::AddCasType))
@@ -951,6 +1031,7 @@ struct FCasSnapshot
 
 		TArray<FBlock>						Blocks;
 		TArray<FChunkLocation>				ChunkLocations;
+		TArray<FChunkMetadata>				ChunkMetadata;
 		FCasBlockId							CurrentBlockId;
 		EOnDemandInstallCasType				CasType{ EOnDemandInstallCasType::None };
 	};
@@ -1011,7 +1092,7 @@ struct FCasBlockState
 	uint32 Size = 0;
 	uint32 HandleCount = 0;
 	int64 LastAccessUtcTicks = 0;
-	int64 LastModificationUtcTicks = 0;
+	int64 CreationUtcTicks = 0;
 	TVariant<FWeakAsyncFileHandle, FWeakMappedFileHandle> WeakHandle; // TODO: Possibly make two flavors of FCasBlockState to avoid TVariant overhead
 	TOptional<FSharedEventRef> PendingDefragEvent;	// Currently only used for MMap CAS
 };
@@ -1022,6 +1103,7 @@ struct FCas
 	static constexpr int64		DirtyTimestampMask = std::numeric_limits<int64>::lowest(); // sign bit
 
 	using FLookup				= TMap<FCasAddr, FCasLocation>;
+	using FMetadataLookup		= TMap<FCasAddr, FCasMetadata>; // TODO: Reduce overhead by having two flavors of FLookup instead of a second map for Metadata
 	using FReadHandles			= TMap<FCasBlockId, FWeakAsyncFileHandle>;
 	using FLastAccess			= TMap<FCasBlockId, int64>;
 	using FBlockStates			= TMap<FCasBlockId, FCasBlockState>;
@@ -1044,9 +1126,10 @@ struct FCas
 	FResult						Configure(const FOnDemandInstallCasConfig& Config);
 	FResult						Initialize(FStringView Directory, bool bDeleteExisting = false);
 	FCasLocation				FindChunk(const FCasAddr& ChunkAddr, const UE::FDeferLock* SkipLock = nullptr) const;
-	FCasBlockId					CreateBlock();
+	FCasLocation				FindChunk(const FCasAddr& ChunkAddr, FCasMetadata& OutChunkMetadata, const UE::FDeferLock* SkipLock = nullptr) const;
+	FCasBlockId					CreateBlock(int64 UtcTicks);
 	bool						ContainsBlock(FCasBlockId BlockId) const;
-	FResult						DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&)> OutAddrs);
+	FResult						DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&, FCasMetadata)> OutAddrs);
 	FString						GetBlockFilename(FCasBlockId BlockId) const;
 	TResult<FSharedFileHandle>	OpenRead(FCasBlockId BlockId, bool bAllowReadFromMMapCas = false);
 	TResult<FSharedAsyncFileHandle>	OpenAsyncRead(FCasBlockId BlockId);
@@ -1061,18 +1144,14 @@ struct FCas
 		return TrackAccessIf(Type, BlockId, FDateTime::UtcNow().GetTicks(), bDirty, SkipLock);
 	};
 	bool						UnlockedTrackAccessIf(ECasTrackAccessType Type, uint32 BlockIdHash, FCasBlockId BlockId, int64 UtcTicks, bool bDirty);
-	bool						TrackModificationIf(ECasTrackModificationType Type, FCasBlockId BlockId, int64 UtcTicks);
-	bool						TrackModificationIf(ECasTrackModificationType Type, FCasBlockId BlockId)
-	{
-		return TrackModificationIf(Type, BlockId, FDateTime::UtcNow().GetTicks());
-	};
-	bool						UnlockedTrackModificationIf(ECasTrackModificationType Type, uint32 BlockIdHash, FCasBlockId BlockId, int64 UtcTicks);
 	void						UpdateBlock(
 									FCasBlockId BlockId, 
 									uint32 BytesWritten, 
 									TConstArrayView<FCasAddr> ChunkAddrs,
 									TConstArrayView<int64> ChunkOffsets,
-									TFunctionRef<void(const FCasAddr&, const FCasLocation&)> OutAddrs);
+									TConstArrayView<FCasMetadata> ChunkMetadata,
+									TFunctionRef<void(const FCasAddr&, const FCasLocation&, FCasMetadata)> OutAddrs);
+	int64						GetBlockCreationUtcTicks(FCasBlockId BlockId) const;
 	uint64						GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const;
 	uint64						GetTotalBlockSize() const;
 	FBlockFileSizes				FindAllBlockFiles() const;
@@ -1103,14 +1182,19 @@ struct FCas
 
 	EOnDemandInstallCasType		GetType() const { return CasType; }
 
+	bool						IsChunkCreationTimeEnabled() const { return ChunkCreationTimeTicksPerUnit > 0; }
+	int64						GetChunkCreationTimeTicksPerUnit() const { return ChunkCreationTimeTicksPerUnit; }
+
 private:
 	FString					RootDirectory;
 public: // TODO: FIXME: encapsulate these members
 	FLookup					Lookup;
 private:
+	FMetadataLookup			MetadataLookup;
 	FBlockStates			BlockIds;
 	FEventRef				BlockReadsDoneEvent;
 	int64					LastAccessGranularityTicks = 0;
+	int64					ChunkCreationTimeTicksPerUnit = 0;
 	uint32					MinBlockSize = 32 << 19;
 	uint32					MaxBlockSize = 32 << 20;
 	EOnDemandInstallCasType	CasType{ EOnDemandInstallCasType::None };
@@ -1159,12 +1243,14 @@ bool FCasSnapshot::FFooter::IsValid() const
 TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCasSnapshot&& BaseSnapshot)
 {
 	TOptional<FCas::FLookup>				CasLookupByType[EOnDemandInstallCasType::Count];
+	TOptional<FCas::FMetadataLookup>		CasMetadataLookupByType[EOnDemandInstallCasType::Count];
 	TOptional<TMap<FCasBlockId, FBlock>>	BlockMapByType[EOnDemandInstallCasType::Count];
 	TOptional<FCasBlockId>					CurrentBlockIdByType[EOnDemandInstallCasType::Count];
 
 	for (FCasState& BaseState : BaseSnapshot.CasState)
 	{
 		FCas::FLookup&				CasLookup = CasLookupByType[BaseState.CasType].Emplace();
+		FCas::FMetadataLookup&		CasMetadataLookup = CasMetadataLookupByType[BaseState.CasType].Emplace();
 		TMap<FCasBlockId, FBlock>&	BlockMap = BlockMapByType[BaseState.CasType].Emplace();
 		FCasBlockId&				CurrentBlockId = CurrentBlockIdByType[BaseState.CasType].Emplace();
 
@@ -1172,6 +1258,12 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 		for (TPair<FCasAddr, FCasLocation>& Kv : BaseState.ChunkLocations)
 		{
 			CasLookup.Add(MoveTemp(Kv));
+		}
+
+		CasMetadataLookup.Reserve(BaseState.ChunkMetadata.Num());
+		for (TPair<FCasAddr, FCasMetadata>& Kv : BaseState.ChunkMetadata)
+		{
+			CasMetadataLookup.Add(MoveTemp(Kv));
 		}
 
 		BlockMap.Reserve(BaseState.Blocks.Num());
@@ -1185,18 +1277,13 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 
 	FResult ReplayResult = FCasJournal::Replay(
 		JournalFile,
-		[&CasLookupByType, &BlockMapByType, &CurrentBlockIdByType](const FCasJournal::FEntry& JournalEntry) -> FResult
+		[&CasLookupByType, &CasMetadataLookupByType, &BlockMapByType, &CurrentBlockIdByType](const FCasJournal::FEntry& JournalEntry) -> FResult
 		{
-			EOnDemandInstallCasType CasType = JournalEntry.CasType();
-			FCas::FLookup&				CasLookup = CasLookupByType[CasType].IsSet() ? 
-										CasLookupByType[CasType].GetValue() : 
-										CasLookupByType[CasType].Emplace();
-			TMap<FCasBlockId, FBlock>&	BlockMap = BlockMapByType[CasType].IsSet() ? 
-										BlockMapByType[CasType].GetValue() : 
-										BlockMapByType[CasType].Emplace();
-			FCasBlockId&				CurrentBlockId = CurrentBlockIdByType[CasType].IsSet() ?
-										CurrentBlockIdByType[CasType].GetValue() : 
-										CurrentBlockIdByType[CasType].Emplace();
+			EOnDemandInstallCasType		CasType = JournalEntry.CasType();
+			FCas::FLookup&				CasLookup = CasLookupByType[CasType].GetValueOrEmplace();
+			FCas::FMetadataLookup&		CasMetadataLookup = CasMetadataLookupByType[CasType].GetValueOrEmplace();
+			TMap<FCasBlockId, FBlock>&	BlockMap = BlockMapByType[CasType].GetValueOrEmplace();
+			FCasBlockId&				CurrentBlockId = CurrentBlockIdByType[CasType].GetValueOrEmplace();
 
 			switch(JournalEntry.Type())
 			{
@@ -1207,10 +1294,17 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 				{
 					FCasLocation& Loc = CasLookup.FindOrAdd(ChunkLocation.CasAddr);
 					Loc = ChunkLocation.CasLocation;
+
+					// Preserve any existing metadata when making a snapshot, even if currently disabled
+					if (ChunkLocation.CasMetadata.IsValid())
+					{
+						CasMetadataLookup.Add(ChunkLocation.CasAddr, ChunkLocation.CasMetadata);
+					}
 				}
 				else
 				{
 					CasLookup.Remove(ChunkLocation.CasAddr);
+					CasMetadataLookup.Remove(ChunkLocation.CasAddr);
 				}
 				break;
 			}
@@ -1218,7 +1312,7 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 			{
 				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
 				CurrentBlockId = Op.BlockId;
-				BlockMap.Emplace(Op.BlockId, FBlock{ .BlockId = Op.BlockId });
+				BlockMap.Emplace(Op.BlockId, FBlock{ .BlockId = Op.BlockId, .CreationTime = Op.UtcTicks });
 				break;
 			}
 			case FCasJournal::FEntry::EType::BlockDeleted:
@@ -1247,16 +1341,8 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 			}
 			case FCasJournal::FEntry::EType::BlockModification:
 			{
-				const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-				if (FBlock* Block = BlockMap.Find(Op.BlockId))
-				{
-					Block->ModTime = Op.UtcTicks;
-				}
-				else
-				{
-					using namespace UE::IoStore::OnDemand;
-					return MakeJournalError(ECasErrorCode::ReplayJournalFailed, EIoErrorCode::FileCorrupt, TEXT("Journal BlockModification Op references an invalid block"));
-				}
+				// We no longer track block modifications and just use creation time instead.
+				// Older journals may still contain these entries.
 				break;
 			}
 			};
@@ -1281,6 +1367,11 @@ TResult<FCasSnapshot> FCasSnapshot::FromJournal(const FString& JournalFile, FCas
 		if (CasLookupByType[CasType].IsSet())
 		{
 			Snapshot.FindOrAddCasState(CasType).ChunkLocations = CasLookupByType[CasType].GetValue().Array();
+		}
+
+		if (CasMetadataLookupByType[CasType].IsSet())
+		{
+			Snapshot.FindOrAddCasState(CasType).ChunkMetadata = CasMetadataLookupByType[CasType].GetValue().Array();
 		}
 
 		if (CurrentBlockIdByType[CasType].IsSet())
@@ -1539,6 +1630,11 @@ FResult FCas::Configure(const FOnDemandInstallCasConfig& Config)
 	MinBlockSize = static_cast<uint32>(Config.MinBlockSize);
 	MaxBlockSize = static_cast<uint32>(Config.MaxBlockSize);
 
+	const bool bChunkCreationTimeEnabled = CVars::ChunkCreationTimeTrackingEnabled() && Config.ChunkCreationTimeUnitSeconds > 0;
+	ChunkCreationTimeTicksPerUnit = bChunkCreationTimeEnabled
+		? FTimespan::FromSeconds(Config.ChunkCreationTimeUnitSeconds).GetTicks()
+		: 0;
+
 	return MakeValue();
 }
 
@@ -1593,7 +1689,26 @@ FCasLocation FCas::FindChunk(const FCasAddr& ChunkAddr, const UE::FDeferLock* Sk
 	return FCasLocation{};
 }
 
-FCasBlockId FCas::CreateBlock()
+FCasLocation FCas::FindChunk(const FCasAddr& ChunkAddr, FCasMetadata& OutChunkMetadata, const UE::FDeferLock* SkipLock) const
+{
+	const uint32 TypeHash = GetTypeHash(ChunkAddr);
+	{
+		FMaybeLock Lock(this, SkipLock);
+		if (const FCasLocation* Loc = Lookup.FindByHash(TypeHash, ChunkAddr))
+		{
+			const FCasMetadata* Metadata = 
+				IsChunkCreationTimeEnabled() ? MetadataLookup.FindByHash(TypeHash, ChunkAddr) : nullptr;
+			OutChunkMetadata = Metadata ? *Metadata : FCasMetadata{};
+
+			return *Loc;
+		}
+	}
+
+	OutChunkMetadata = FCasMetadata{};
+	return FCasLocation{};
+}
+
+FCasBlockId FCas::CreateBlock(int64 UtcTicks)
 {
 	IPlatformFile&	Ipf = FPlatformFileManager::Get().GetPlatformFile();
 	FCasBlockId		Out = FCasBlockId::Invalid;
@@ -1615,7 +1730,8 @@ FCasBlockId FCas::CreateBlock()
 			continue;
 		}
 
-		BlockIds.Add(BlockId);
+		FCasBlockState& BlockState = BlockIds.Add(BlockId);
+		BlockState.CreationUtcTicks = UtcTicks;
 		Out = BlockId;
 	}
 
@@ -1629,7 +1745,7 @@ bool FCas::ContainsBlock(FCasBlockId BlockId) const
 	return BlockIds.Contains(BlockId);
 }
 
-FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&)> OutAddrs)
+FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&, FCasMetadata)> OutAddrs)
 {
 	using namespace UE::IoStore::OnDemand;
 
@@ -1696,11 +1812,16 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 	}
 
 	BlockIds.Remove(BlockId);
+
 	for (auto It = Lookup.CreateIterator(); It; ++It)
 	{
 		if (It->Value.BlockId == BlockId)
 		{
-			OutAddrs(It->Key);
+			const FCasAddr& CasAddr = It->Key;
+			const FCasMetadata* ChunkMetadata =
+				IsChunkCreationTimeEnabled() ? MetadataLookup.Find(CasAddr) : nullptr;
+
+			OutAddrs(CasAddr, ChunkMetadata ? *ChunkMetadata : FCasMetadata{});
 			It.RemoveCurrent();
 		}
 	}
@@ -2054,51 +2175,13 @@ bool FCas::UnlockedTrackAccessIf(const ECasTrackAccessType Type, const uint32 Bl
 	return false;
 }
 
-bool FCas::TrackModificationIf(ECasTrackModificationType Type, FCasBlockId BlockId, int64 UtcTicks)
-{
-	const uint32 BlockIdHash = GetTypeHash(BlockId);
-
-	UE::TUniqueLock Lock(Mutex);
-
-	return UnlockedTrackModificationIf(Type, BlockIdHash, BlockId, UtcTicks);
-}
-
-bool FCas::UnlockedTrackModificationIf(ECasTrackModificationType Type, uint32 BlockIdHash, FCasBlockId BlockId, int64 UtcTicks)
-{
-	check(BlockId.IsValid());
-
-	FCasBlockState* BlockState = BlockIds.FindByHash(BlockIdHash, BlockId);
-	if (ensure(BlockState) == false)
-	{
-		return false;
-	}
-
-	int64& FoundTicks = BlockState->LastModificationUtcTicks;
-	const int64 PrevTicks = FoundTicks;
-	
-	bool bUpdate = true;
-	switch (Type)
-	{
-	case ECasTrackModificationType::Newer:
-		bUpdate = PrevTicks < UtcTicks;
-		break;
-	}
-
-	if (bUpdate)
-	{
-		FoundTicks = UtcTicks;
-		return true;
-	}
-
-	return false;
-}
-
 void FCas::UpdateBlock(
-	FCasBlockId BlockId, 
-	uint32 BytesWritten, 
+	FCasBlockId BlockId,
+	uint32 BytesWritten,
 	TConstArrayView<FCasAddr> ChunkAddrs,
 	TConstArrayView<int64> ChunkOffsets,
-	TFunctionRef<void(const FCasAddr&, const FCasLocation&)> OutAddrs)
+	TConstArrayView<FCasMetadata> ChunkMetadatas,
+	TFunctionRef<void(const FCasAddr&, const FCasLocation&, FCasMetadata)> OutAddrs)
 {
 	check(ChunkAddrs.Num() == ChunkOffsets.Num());
 	check(BlockId.IsValid());
@@ -2109,15 +2192,29 @@ void FCas::UpdateBlock(
 
 	for (int32 Idx = 0, Count = ChunkOffsets.Num(); Idx < Count; ++Idx)
 	{
-		const FCasAddr&	ChunkAddr = ChunkAddrs[Idx];
-		const uint32	ChunkOffset = IntCastChecked<uint32>(ChunkOffsets[Idx]);
+		const FCasAddr&		ChunkAddr = ChunkAddrs[Idx];
+		const uint32		ChunkOffset = IntCastChecked<uint32>(ChunkOffsets[Idx]);
+		const FCasMetadata	ChunkMetadata = ChunkMetadatas[Idx];
 
 		FCasLocation& Loc = Lookup.FindOrAdd(ChunkAddr);
 		Loc.BlockId = BlockId;
 		Loc.BlockOffset = ChunkOffset;
 
-		OutAddrs(ChunkAddr, Loc);
+		if (IsChunkCreationTimeEnabled() && ChunkMetadata.IsValid())
+		{
+			MetadataLookup.Add(ChunkAddr, ChunkMetadata);
+		}
+
+		OutAddrs(ChunkAddr, Loc, ChunkMetadata);
 	}
+}
+
+int64 FCas::GetBlockCreationUtcTicks(FCasBlockId BlockId) const
+{
+	TUniqueLock Lock(Mutex);
+
+	const FCasBlockState& BlockState = BlockIds.FindChecked(BlockId);
+	return BlockState.CreationUtcTicks;
 }
 
 uint64 FCas::GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const
@@ -2135,13 +2232,13 @@ uint64 FCas::GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const
 			const FCasBlockId BlockId = Kv.Key;
 			const uint32 FileSize = Kv.Value.Size;
 			const int64 LastAccessUtcTicks = Kv.Value.LastAccessUtcTicks;
-			const int64 LastModification = Kv.Value.LastModificationUtcTicks;
+			const int64 CreationUtcTicks = Kv.Value.CreationUtcTicks;
 
 			OutBlockInfo.Add(BlockId, FCasBlockInfo
 			{
 				.FileSize = uint64(FileSize),
 				.LastAccess = LastAccessUtcTicks ? (LastAccessUtcTicks & ~FCas::DirtyTimestampMask) : TimestampForMissingLastAccess,
-				.LastModification = LastModification
+				.CreationTime = CreationUtcTicks
 			});
 
 			TotalSize += uint64(FileSize);
@@ -2318,8 +2415,8 @@ FResult FCas::Verify(TArray<FCasAddr>& OutRemovedChunksAddrs, TMap<FCasBlockId, 
 
 		if (const uint64* FileSize = BlockFiles.Find(BlockId))
 		{
-			VerifyTimestamp(BlockState.LastAccessUtcTicks,			BlockId, TEXT("last access"));
-			VerifyTimestamp(BlockState.LastModificationUtcTicks,	BlockId, TEXT("modification"));
+			VerifyTimestamp(BlockState.LastAccessUtcTicks,	BlockId, TEXT("last access"));
+			VerifyTimestamp(BlockState.CreationUtcTicks,	BlockId, TEXT("creation"));
 
 			if (*FileSize > GetMaxBlockSize())
 			{
@@ -2448,12 +2545,18 @@ void FCas::LoadSnapshot(FCasSnapshot::FCasState&& Snapshot)
 		Lookup.Add(MoveTemp(Kv));
 	}
 
+	MetadataLookup.Reserve(Snapshot.ChunkMetadata.Num());
+	for (TPair<FCasAddr, FCasMetadata>& Kv : Snapshot.ChunkMetadata)
+	{
+		MetadataLookup.Add(MoveTemp(Kv));
+	}
+
 	BlockIds.Reserve(Snapshot.Blocks.Num());
 	for (const FCasSnapshot::FBlock& Block : Snapshot.Blocks)
 	{
 		FCasBlockState& BlockState = BlockIds.Add(Block.BlockId);
 		BlockState.LastAccessUtcTicks = Block.LastAccess;
-		BlockState.LastModificationUtcTicks = Block.ModTime;
+		BlockState.CreationUtcTicks = Block.CreationTime;
 	}
 }
 
@@ -2469,17 +2572,23 @@ FResult FCas::ApplyJournalEntry(const FCasJournal::FEntry& JournalEntry)
 		{
 			FCasLocation& Loc = Lookup.FindOrAdd(ChunkLocation.CasAddr);
 			Loc = ChunkLocation.CasLocation;
+			if (IsChunkCreationTimeEnabled() && ChunkLocation.CasMetadata.IsValid())
+			{
+				MetadataLookup.Add(ChunkLocation.CasAddr, ChunkLocation.CasMetadata);
+			}
 		}
 		else
 		{
 			Lookup.Remove(ChunkLocation.CasAddr);
+			MetadataLookup.Remove(ChunkLocation.CasAddr);
 		}
 		break;
 	}
 	case FCasJournal::FEntry::EType::BlockCreated:
 	{
 		const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-		BlockIds.Add(Op.BlockId);
+		FCasBlockState& BlockState = BlockIds.FindOrAdd(Op.BlockId);
+		BlockState.CreationUtcTicks = Op.UtcTicks;
 		break;
 	}
 	case FCasJournal::FEntry::EType::BlockDeleted:
@@ -2502,12 +2611,8 @@ FResult FCas::ApplyJournalEntry(const FCasJournal::FEntry& JournalEntry)
 	}
 	case FCasJournal::FEntry::EType::BlockModification:
 	{
-		const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-		if (ensure(TrackModificationIf(ECasTrackModificationType::Always, Op.BlockId, Op.UtcTicks)) == false)
-		{
-			using namespace UE::IoStore::OnDemand;
-			return MakeJournalError(ECasErrorCode::ReplayJournalFailed, EIoErrorCode::FileCorrupt, TEXT("Journal BlockModification Op references an invalid block"));
-		}
+		// Noop, kept for backwards compatibility
+		break;
 	}
 	};
 
@@ -2617,24 +2722,34 @@ private:
 	{
 		static constexpr uint64 MaxPendingBytes = 4ull << 20;
 
+		void Configure(const FCas& Cas)
+		{
+			bChunkCreationTimeEnabled = Cas.IsChunkCreationTimeEnabled();
+		}
+
 		bool IsEmpty() const
 		{
 			check(Chunks.Num() == ChunkAddrs.Num());
 			return TotalSize == 0 && Chunks.IsEmpty() && ChunkAddrs.IsEmpty();
 		}
 
-		void Append(FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
+		void Append(FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 InCreationUtcTicks)
 		{
 			check(Chunks.Num() == ChunkAddrs.Num());
 			TotalSize += Chunk.GetSize();
 			ChunkAddrs.Add(ChunkAddr);
 			Chunks.Add(MoveTemp(Chunk));
+			if (bChunkCreationTimeEnabled)
+			{
+				CreationUtcTicks.Add(InCreationUtcTicks);
+			}
 		}
 
 		void Reset()
 		{
 			Chunks.Reset();
 			ChunkAddrs.Reset();
+			CreationUtcTicks.Reset();
 			TotalSize = 0;
 		}
 
@@ -2654,6 +2769,10 @@ private:
 
 			Chunks.RemoveAt(0, Count, EAllowShrinking::No);
 			ChunkAddrs.RemoveAt(0, Count, EAllowShrinking::No);
+			if (bChunkCreationTimeEnabled)
+			{
+				CreationUtcTicks.RemoveAt(0, Count, EAllowShrinking::No);
+			}
 		}
 
 		const FIoBuffer* FindChunk(const FCasAddr& ChunkAddr) const
@@ -2669,8 +2788,10 @@ private:
 
 		TArray<FIoBuffer>		Chunks;
 		TArray<FCasAddr>		ChunkAddrs;
+		TArray<int64>			CreationUtcTicks;
 		uint64					TotalSize = 0;
 		mutable FSharedMutex	SharedMutex;
+		bool bChunkCreationTimeEnabled = false;
 	};
 
 	struct FCacheState
@@ -2753,8 +2874,8 @@ private:
 	bool										ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request);
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
 	FResult										Flush(EOnDemandInstallCasType CasType);
-	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks = 0, int64 UtcModificationTicks = 0);
-	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks, int32& OutFlushedChunkCount);
+	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
+	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int32& OutFlushedChunkCount);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
@@ -2762,7 +2883,7 @@ private:
 	EOnDemandInstallCasType						GetCasType(EIoChunkType ChunkType) const;
 	FResult										PurgeInternal(EOnDemandInstallCasType CasType, uint64 BytesToInstall);
 	FResult										EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses);
-	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr);
+	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 ChunkCreationTime);
 	UE::IoStore::OnDemand::FInstallCacheErrorState MakeInstallCacheErrorState(FCacheState& CacheState, uint64 TotalCachedBytes = 0, uint64 RequestedBytes = 0, uint32 LineNo = __builtin_LINE());
 
 	FOnDemandIoStore&			IoStore;
@@ -2811,6 +2932,8 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			UE_LOGFMT(LogIoStoreOnDemand, Fatal, "Failed to configure install cache CAS {CasType}, error: {Error}", LexToString(CasConfig.Type), InitResult.GetError());
 			return;
 		}
+
+		CacheState.PendingChunks.Configure(CacheState.Cas);
 
 		UE_LOGF(LogIoStoreOnDemand, Log, "Initializing install cache CAS %ls, MaxCacheSize=%.2lf MiB, MaxJournalSize=%.2lf KiB, MaxBlockSize=%.2lf MiB, MinBlockSize=%.2lf MiB",
 			LexToString(CasConfig.Type), ToMiB(CacheState.MaxCacheSize), ToKiB(MaxJournalSize), ToMiB(CacheState.Cas.GetMaxBlockSize()), ToMiB(CacheState.Cas.GetMinBlockSize()));
@@ -3050,7 +3173,7 @@ void FOnDemandInstallCache::Shutdown()
 	for (FCacheState& CacheState : CacheStates)
 	{
 		int32 FlushedChunkCount = 0;
-		if (FResult Result = FlushPendingChunksImpl(CacheState, CacheState.PendingChunks, 0, 0, FlushedChunkCount); Result.HasError())
+		if (FResult Result = FlushPendingChunksImpl(CacheState, CacheState.PendingChunks, 0, FlushedChunkCount); Result.HasError())
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to flush pending chunks on shutdown for %ls, reason '%ls'", 
 				LexToString(CacheState.Cas.GetType()), *Result.GetError().GetErrorMessage(true).ToString());
@@ -3683,7 +3806,7 @@ void FOnDemandInstallCache::PinCachedChunks(
 FResult FOnDemandInstallCache::PutChunk(EIoChunkType ChunkType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
 {
 	const EOnDemandInstallCasType CasType = GetCasType(ChunkType);
-	return PutChunkInternal(CasType, MoveTemp(Chunk), ChunkAddr);
+	return PutChunkInternal(CasType, MoveTemp(Chunk), ChunkAddr, 0);
 }
 
 void FOnDemandInstallCache::PostPutChunk(FInstallCacheHandle& InHandle, EIoChunkType ChunkType)
@@ -3693,7 +3816,7 @@ void FOnDemandInstallCache::PostPutChunk(FInstallCacheHandle& InHandle, EIoChunk
 	Handle->bUsed[CasType] = true;
 }
 
-FResult FOnDemandInstallCache::PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
+FResult FOnDemandInstallCache::PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 InChunkCreationTime)
 {
 	FCacheState* CacheState = GetCacheState(CasType);
 	if (CacheState == nullptr)
@@ -3721,9 +3844,10 @@ FResult FOnDemandInstallCache::PutChunkInternal(EOnDemandInstallCasType CasType,
 
 	FOnDemandInstallCacheStats::OnPutChunk(CasType, Chunk.GetSize());
 
+	const int64 ChunkCreationTime = InChunkCreationTime ? InChunkCreationTime : FDateTime::UtcNow().GetTicks();
 	{
 		TUniqueLock Lock(CacheState->PendingChunks.SharedMutex);
-		CacheState->PendingChunks.Append(MoveTemp(Chunk), ChunkAddr);
+		CacheState->PendingChunks.Append(MoveTemp(Chunk), ChunkAddr, ChunkCreationTime);
 	}
 
 	return MakeValue();
@@ -4046,7 +4170,7 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 
 	BlockInfoMap.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
 	{
-		return LHS.LastModification < RHS.LastModification;
+		return LHS.CreationTime < RHS.CreationTime;
 	});
 
 	auto IsInOldBlock = [&BlockInfoMap, EagerDefragBlockCount](const FCasLocation& Loc)
@@ -4076,6 +4200,8 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 	};
 
 	TArray<FDefragChunk, TInlineAllocator<64>> DefragChunks;
+	TArray<FCasMetadata, TInlineAllocator<64>> DefragChunksMetadata;
+
 	{
 		TUniqueLock Lock(CacheState->Cas);
 
@@ -4085,7 +4211,10 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 			{
 				const int32 i = Idx.ChunkIndex();
 				const FOnDemandChunkHash& Hash = ChunkInfoList.Hash(i);
-				FCasLocation CasLoc = CacheState->Cas.FindChunk(Hash, &UE::DeferLock);
+
+				// If chunk creation time tracking is disabled, we will lose track of existing metadata on defrag.
+				FCasMetadata ChunkMetadata;
+				FCasLocation CasLoc = CacheState->Cas.FindChunk(Hash, ChunkMetadata, &UE::DeferLock);
 				if (ensure(CasLoc.IsValid()) && IsInOldBlock(CasLoc))
 				{
 					//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag found chunk %ls in block %d", *LexToString(Hash), CasLoc.BlockId.Id);
@@ -4097,6 +4226,11 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 							.CasLoc = CasLoc,
 							.DiskSize = ChunkInfoList.DiskSize(i)
 						});
+
+					if (CacheState->Cas.IsChunkCreationTimeEnabled())
+					{
+						DefragChunksMetadata.Add(ChunkMetadata);
+					}
 				}
 			}
 		}
@@ -4107,16 +4241,30 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 		return MakeValue();
 	}
 
-	DefragChunks.Sort([](const FDefragChunk& A, const FDefragChunk& B)
+	auto SortPredicate = [](const FDefragChunk& A, const FDefragChunk& B)
 	{
+		// TODO: this should sort by block creation time, not just numerical Id order
 		return 
 			(A.CasLoc.BlockId.Id < B.CasLoc.BlockId.Id) || 
 			(A.CasLoc.BlockId == B.CasLoc.BlockId && A.CasLoc.BlockOffset < B.CasLoc.BlockOffset);
-	});
+	};
+
+	if (DefragChunksMetadata.Num())
+	{
+		Algo::SortBy(
+			UE::Zip(DefragChunks, DefragChunksMetadata),
+			[](const auto&& Pair) -> const FDefragChunk& { return GetElementByIndex<0>(Pair); },
+			SortPredicate);
+	}
+	else
+	{
+		Algo::Sort(DefragChunks, SortPredicate);
+	}
 
 	FCasBlockId LastDefragBlock;
 	FSharedFileHandle FileHandle;
 	
+	TArrayView<FCasMetadata> DefragChunksMetadataView(DefragChunksMetadata);
 	for (TArrayView<FDefragChunk> DefragChunksView(DefragChunks); DefragChunksView.Num() > 0; DefragChunksView.RightChopInline(1))
 	{
 		const FDefragChunk& Chunk = DefragChunksView[0];
@@ -4197,10 +4345,31 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 			return Result;
 		}
 
-		
+		// Propogate creation time if enabled
+		int64 ChunkCreationTime = 0; // Default to invalid
+		if (DefragChunksMetadata.Num())
+		{
+			const FCasMetadata ChunkMetadata = DefragChunksMetadataView[0];
+			const FCasBlockInfo& BlockInfo = BlockInfoMap.FindChecked(Chunk.CasLoc.BlockId);
+
+			ChunkCreationTime = DecodeChunkCreationDelta(
+				ChunkMetadata.RelativeCreationTime,
+				BlockInfo.CreationTime,
+				CacheState->Cas.GetChunkCreationTimeTicksPerUnit());
+			
+			DefragChunksMetadataView.RightChopInline(1);
+		}
+
+		// There's a problem here - if the cache is highly fragmented it may not be possible to purge
+		// TODO: chunks should be sorted by block creation time and not just id. We should always pull from the oldest block first.
+		// TODO: Once a chunk is added the pending buffer, we should remove it from the CAS immediatly instead of waiting for a flush - 
+		//		 that will allow the block to be purged as soon as its no longer referenced
+		// TODO: Allow use of the defrag block scratch space, then purge down to the actual max cache size - this will guarantee that a JIT defrag won't be triggered
+		// Doing the above should also make sure there are no refs to the oldest block when purging and that PutChunkInternal wont fail
+
 		// Let the normal PutChunk path update the CAS
 		FResult Result = MakeValue();
-		FResult PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash);
+		FResult PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkCreationTime);
 		if (PutResult.HasError() && PutResult.GetError() != OnDemand::InstallerCacheFullError)
 		{
 			Result = MakeError(PutResult.StealError());
@@ -4214,10 +4383,10 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 			}
 
 			// TODO: does this need to be here? Can we move the installer code that does this into the cache and just have this code once?
-			Result = PurgeInternal(CasType, PendingSize);
+			Result = PurgeInternal(CasType, PendingSize); // This is safe because all the eager defrag chunks are pinned.
 			if (Result.HasValue())
 			{
-				PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash);
+				PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkCreationTime);
 				if (PutResult.HasError())
 				{
 					if (PutResult.GetError() == InstallerCacheFullError)
@@ -4555,7 +4724,7 @@ FResult FOnDemandInstallCache::InitialVerify()
 				FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
 				for (const FCasAddr& Addr : RemovedChunks)
 				{
-					Transaction.ChunkLocation(FCasLocation::Invalid, Addr);
+					Transaction.ChunkLocation(FCasLocation::Invalid, Addr, FCasMetadata{});
 				}
 
 				if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
@@ -4748,12 +4917,24 @@ FResult FOnDemandInstallCache::PurgeInternal(
 			continue;
 		}
 
-		FCasJournal::FTransaction	Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+		TArray<int64> RemovedChunkCreationTicks;
 
-		auto HandleChunkRemoved = [&Transaction](const FCasAddr& Addr)
-		{
-			Transaction.ChunkLocation(FCasLocation::Invalid, Addr);
-		};
+		auto HandleChunkRemoved = [
+			&Transaction,
+			&RemovedChunkCreationTicks,
+			BlockCreationTime = Info.CreationTime,
+			TicksPerUnit = CacheState.Cas.GetChunkCreationTimeTicksPerUnit()]
+			(const FCasAddr& Addr, FCasMetadata ChunkMetadata)
+			{
+				if (ChunkMetadata.IsValid())
+				{
+					RemovedChunkCreationTicks.Add(
+						DecodeChunkCreationDelta(ChunkMetadata.RelativeCreationTime, BlockCreationTime, TicksPerUnit));
+				}
+
+				Transaction.ChunkLocation(FCasLocation::Invalid, Addr, ChunkMetadata);
+			};
 
 		if (FResult Result = CacheState.Cas.DeleteBlock(BlockId, HandleChunkRemoved); Result.HasError())
 		{
@@ -4773,7 +4954,8 @@ FResult FOnDemandInstallCache::PurgeInternal(
 		}
 
 		constexpr bool bFromDefragFalse = false;
-		FOnDemandInstallCacheStats::OnBlockDeleted(CacheState.Cas.GetType(), Info.LastAccess, Info.LastModification, bFromDefragFalse);
+		FOnDemandInstallCacheStats::OnBlockDeleted(
+			CacheState.Cas.GetType(), Info.LastAccess, Info.CreationTime, RemovedChunkCreationTicks, bFromDefragFalse);
 
 		// This should be the only thread writing to CurrentBlock
 		FCasBlockId MaybeCurrentBlock = BlockId;
@@ -4782,7 +4964,7 @@ FResult FOnDemandInstallCache::PurgeInternal(
 		OutTotalPurgedBytes += Info.FileSize;
 
 		It.RemoveCurrent();
-		Transaction.BlockDeleted(BlockId);
+		Transaction.BlockDeleted(BlockId, FDateTime::UtcNow().GetTicks());
 
 		if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
 		{
@@ -4835,13 +5017,14 @@ FResult FOnDemandInstallCache::Defrag(
 	{
 		FCasBlockId BlockId;
 		int64 LastAccess = 0;
-		int64 LastModification = 0;
+		int64 CreationTime = 0;
 		TArray<FDefragBlockReferencedChunk> ReferencedChunks;
+		TArray<FCasMetadata> ReferencedChunkMetadata;
 
 		FDefragBlock(const FCasBlockId InBlockId, const FCasBlockInfo& InBlockInfo)
 			: BlockId(InBlockId)
 			, LastAccess(InBlockInfo.LastAccess)
-			, LastModification(InBlockInfo.LastModification)
+			, CreationTime(InBlockInfo.CreationTime)
 		{ }
 	};
 
@@ -5049,7 +5232,9 @@ FResult FOnDemandInstallCache::Defrag(
 				continue;
 			}
 
-			if (FCasLocation Loc = CacheState.Cas.FindChunk(Entry.Hash); Loc.IsValid())
+			// If chunk creation time tracking is disabled, we will lose track of existing metadata on defrag.
+			FCasMetadata ChunkMetadata;
+			if (FCasLocation Loc = CacheState.Cas.FindChunk(Entry.Hash, ChunkMetadata); Loc.IsValid())
 			{
 				if (FDefragBlock* DefragBlock = Algo::FindBy(BlocksToDefrag, Loc.BlockId, &FDefragBlock::BlockId))
 				{
@@ -5063,6 +5248,12 @@ FResult FOnDemandInstallCache::Defrag(
 							.BlockOffset = Loc.BlockOffset,
 							.DiskSize = Entry.GetDiskSize(),
 						});
+
+						if (CacheState.Cas.IsChunkCreationTimeEnabled())
+						{
+							DefragBlock->ReferencedChunkMetadata.Add(ChunkMetadata);
+						}
+
 						TotalRefBytes += Entry.GetDiskSize();
 					}
 				}
@@ -5079,6 +5270,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 	// Move chunks to new blocks and delete old blocks
 	FPendingChunks DefragPendingChunks;
+	DefragPendingChunks.Configure(CacheState.Cas);
 	for (FDefragBlock& DefragBlock : BlocksToDefrag)
 	{
 		if (DefragBlock.ReferencedChunks.IsEmpty() == false)
@@ -5098,10 +5290,21 @@ FResult FOnDemandInstallCache::Defrag(
 
 			FSharedFileHandle FileHandle = FileOpenResult.StealValue();
 
-			Algo::SortBy(DefragBlock.ReferencedChunks, &FDefragBlockReferencedChunk::BlockOffset);
-
-			for (const FDefragBlockReferencedChunk& ReffedChunk : DefragBlock.ReferencedChunks)
+			if (DefragBlock.ReferencedChunkMetadata.Num())
 			{
+				Algo::SortBy(
+					UE::Zip(DefragBlock.ReferencedChunks, DefragBlock.ReferencedChunkMetadata),
+					[](const auto&& Pair) { return GetElementByIndex<0>(Pair).BlockOffset; });
+			}
+			else
+			{
+				Algo::SortBy(DefragBlock.ReferencedChunks, &FDefragBlockReferencedChunk::BlockOffset);
+			}
+
+			for (int32 ChunkIdx = 0; ChunkIdx < DefragBlock.ReferencedChunks.Num(); ++ChunkIdx)
+			{
+				const FDefragBlockReferencedChunk& ReffedChunk = DefragBlock.ReferencedChunks[ChunkIdx];
+
 				FIoBuffer	Buffer(ReffedChunk.DiskSize);
 				FResult		ReadResult = MakeValue();
 
@@ -5151,7 +5354,7 @@ FResult FOnDemandInstallCache::Defrag(
 						UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
 					}
 
-					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess, DefragBlock.LastModification); Result.HasError())
+					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 					{
 						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 						return Result;
@@ -5172,7 +5375,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 				if (DefragPendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
 				{
-					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess, DefragBlock.LastModification); Result.HasError())
+					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 					{
 						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 						return Result;
@@ -5180,12 +5383,25 @@ FResult FOnDemandInstallCache::Defrag(
 					check(DefragPendingChunks.IsEmpty());
 				}
 
-				DefragPendingChunks.Append(MoveTemp(Buffer), ReffedChunk.Hash);
+				int64 ChunkCreationTime = 0; // Default to invalid
+				if (DefragBlock.ReferencedChunkMetadata.Num())
+				{
+				 	const FCasMetadata ChunkMetadata = DefragBlock.ReferencedChunkMetadata[ChunkIdx];
+					if (ChunkMetadata.IsValid())
+					{
+						ChunkCreationTime = DecodeChunkCreationDelta(
+							ChunkMetadata.RelativeCreationTime, 
+							DefragBlock.CreationTime, 
+							CacheState.Cas.GetChunkCreationTimeTicksPerUnit());
+					}
+				}
+
+				DefragPendingChunks.Append(MoveTemp(Buffer), ReffedChunk.Hash, ChunkCreationTime);
 			}
 
 			FileHandle.Reset();
 
-			if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess, DefragBlock.LastModification); Result.HasError())
+			if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 			{
 				FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 				return Result;
@@ -5194,11 +5410,23 @@ FResult FOnDemandInstallCache::Defrag(
 		}
 
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+		TArray<int64> RemovedChunkCreationTicks;
 
-		auto HandleChunkRemoved = [&Transaction](const FCasAddr& Addr)
-		{
-			Transaction.ChunkLocation(FCasLocation::Invalid, Addr);
-		};
+		auto HandleChunkRemoved = [
+			&Transaction,
+			&RemovedChunkCreationTicks,
+			BlockCreationTime = DefragBlock.CreationTime,
+			TicksPerUnit = CacheState.Cas.GetChunkCreationTimeTicksPerUnit()]
+			(const FCasAddr& Addr, FCasMetadata ChunkMetadata)
+			{
+				if (ChunkMetadata.IsValid())
+				{
+					RemovedChunkCreationTicks.Add(
+						DecodeChunkCreationDelta(ChunkMetadata.RelativeCreationTime, BlockCreationTime, TicksPerUnit));
+				}
+
+				Transaction.ChunkLocation(FCasLocation::Invalid, Addr, ChunkMetadata);
+			};
 
 		// Flushing should overwrite the lookup info for the cas addr to point at the new block.
 		// Can now remove the old block
@@ -5209,9 +5437,10 @@ FResult FOnDemandInstallCache::Defrag(
 		}
 
 		constexpr bool bFromDefragTrue = true;
-		FOnDemandInstallCacheStats::OnBlockDeleted(CacheState.Cas.GetType(), DefragBlock.LastAccess, DefragBlock.LastModification, bFromDefragTrue);
+		FOnDemandInstallCacheStats::OnBlockDeleted(
+			CacheState.Cas.GetType(), DefragBlock.LastAccess, DefragBlock.CreationTime, RemovedChunkCreationTicks, bFromDefragTrue);
 
-		Transaction.BlockDeleted(DefragBlock.BlockId);
+		Transaction.BlockDeleted(DefragBlock.BlockId, FDateTime::UtcNow().GetTicks());
 
 		if (FResult Result = FCasJournal::Commit(MoveTemp(Transaction)); Result.HasError())
 		{
@@ -5380,7 +5609,7 @@ FResult FOnDemandInstallCache::Flush(EOnDemandInstallCasType CasType)
 	return MakeValue();
 }
 
-FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks)
+FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks)
 {
 	if (Chunks.IsEmpty())
 	{
@@ -5389,10 +5618,10 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 
-	UE::Tasks::TTask<FResult> Task = CacheState.ExclusivePipe.Launch(UE_SOURCE_LOCATION, [this, &CacheState, &Chunks, UtcAccessTicks, UtcModificationTicks]
+	UE::Tasks::TTask<FResult> Task = CacheState.ExclusivePipe.Launch(UE_SOURCE_LOCATION, [this, &CacheState, &Chunks, UtcAccessTicks]
 	{
 		int32 FlushedChunkCount = 0;
-		FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, UtcModificationTicks, FlushedChunkCount);
+		FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, FlushedChunkCount);
 
 		TUniqueLock Lock(Chunks.SharedMutex);
 		if (!Result.HasError())
@@ -5415,7 +5644,7 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 #else
 
 	int32 FlushedChunkCount = 0;
-	FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, UtcModificationTicks, FlushedChunkCount);
+	FResult Result = FlushPendingChunksImpl(CacheState, Chunks, UtcAccessTicks, FlushedChunkCount);
 
 	TUniqueLock Lock(Chunks.SharedMutex);
 	if (!Result.HasError())
@@ -5432,7 +5661,7 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 }
 
-FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks, int32& OutFlushedChunkCount)
+FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int32& OutFlushedChunkCount)
 {
 	using namespace UE::IoStore::OnDemand;
 
@@ -5448,6 +5677,8 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	};
 
 	FLargeMemoryWriter Ar(FMath::Min(Chunks.TotalSize, static_cast<uint64>(CacheState.Cas.GetMaxBlockSize())));
+	TArray<int64> Offsets;
+	TArray<FCasMetadata> ChunkMetadata;
 
 	// This should be the only thread writing to CurrentBlock
 	FCasBlockId CurrentBlockId = CacheState.CurrentBlock;
@@ -5464,10 +5695,11 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 		if (CurrentBlockId.IsValid() == false)
 		{
-			CurrentBlockId = CacheState.Cas.CreateBlock();
+			const int64 Now = FDateTime::UtcNow().GetTicks();
+			CurrentBlockId = CacheState.Cas.CreateBlock(Now);
 			ensure(CurrentBlockId.IsValid());
 			CacheState.CurrentBlock = CurrentBlockId;
-			Transaction.BlockCreated(CurrentBlockId);
+			Transaction.BlockCreated(CurrentBlockId, Now);
 		}
 
 		TResult<FUniqueFileHandle> OpenWriteResult = CacheState.Cas.OpenWrite(CurrentBlockId, bAppendToBlock);
@@ -5482,9 +5714,10 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		FUniqueFileHandle CasFileHandle = OpenWriteResult.StealValue();
 		const int64 CasBlockOffset = CasFileHandle->Tell();
 		
-		TArray<int64>		Offsets;
 		const FCasAddr*		ChunkAddrBegin = &Chunks.ChunkAddrs[ChunkIdx];
+		const int64*		ChunkTimestampBegin = Chunks.CreationUtcTicks.IsEmpty() ? nullptr : &Chunks.CreationUtcTicks[ChunkIdx];
 
+		Offsets.Reset();
 		while (ChunkIdx < Chunks.Chunks.Num())
 		{
 			if (CasBlockOffset > 0 && CasBlockOffset + Ar.Tell() + Chunks.Chunks[ChunkIdx].GetSize() > CacheState.Cas.GetMaxBlockSize())
@@ -5554,24 +5787,39 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 				Transaction.BlockAccess(CurrentBlockId, Now);
 			}
 
-			if (UtcModificationTicks)
+			if (ChunkTimestampBegin)
 			{
-				if (CacheState.Cas.TrackModificationIf(ECasTrackModificationType::Newer, CurrentBlockId, UtcModificationTicks))
+				const int32 ChunkCount = ChunkAddrs.Num();
+				const int64 BlockCreationTicks = CacheState.Cas.GetBlockCreationUtcTicks(CurrentBlockId);
+				const int64 TicksPerUnit = CacheState.Cas.GetChunkCreationTimeTicksPerUnit();
+				
+				TConstArrayView<int64> ChunkTimestamps = MakeArrayView(ChunkTimestampBegin, ChunkCount);
+
+				ChunkMetadata.Reset(ChunkCount);
+				for (const int64 ChunkCreationTime : ChunkTimestamps)
 				{
-					Transaction.BlockModification(CurrentBlockId, UtcModificationTicks);
+					FCasMetadata Metadata;
+					if (ChunkCreationTime > 0)
+					{
+						Metadata.RelativeCreationTime = EncodeChunkCreationDelta(ChunkCreationTime, BlockCreationTicks, TicksPerUnit);
+					}
+					ChunkMetadata.Add(Metadata);
 				}
 			}
 			else
 			{
-				const int64 Now = FDateTime::UtcNow().GetTicks();
-				verify(CacheState.Cas.TrackModificationIf(ECasTrackModificationType::Always, CurrentBlockId, Now));
-				Transaction.BlockModification(CurrentBlockId, Now);
+				const int32 ChunkCount = ChunkAddrs.Num();
+				ChunkMetadata.Reset(ChunkCount);
+				for (int32 i = 0; i < ChunkCount; ++i)
+				{
+					ChunkMetadata.Add(FCasMetadata{});
+				}
 			}
 
-			CacheState.Cas.UpdateBlock(CurrentBlockId, IntCastChecked<uint32>(BytesToWrite), ChunkAddrs, Offsets,
-				[&Transaction](const FCasAddr& CasAddr, const FCasLocation& Loc)
+			CacheState.Cas.UpdateBlock(CurrentBlockId, IntCastChecked<uint32>(BytesToWrite), ChunkAddrs, Offsets, ChunkMetadata,
+				[&Transaction](const FCasAddr& CasAddr, const FCasLocation& Loc, FCasMetadata Metadata)
 				{
-					Transaction.ChunkLocation(Loc, CasAddr);
+					Transaction.ChunkLocation(Loc, CasAddr, Metadata);
 				}
 			);
 
@@ -5768,7 +6016,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		CHECK(Result.HasValue());
 
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
-		Transaction.BlockCreated(FCasBlockId(1));
+		Transaction.BlockCreated(FCasBlockId(1), FDateTime::UtcNow().GetTicks());
 		Result = FCasJournal::Commit(MoveTemp(Transaction));
 		CHECK(Result.HasValue());
 	}
@@ -5801,7 +6049,8 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 					.BlockId = ExpectedBlockId,
 					.BlockOffset = ExpectedBlockOffsets[Idx]
 				},
-				Addr);
+				Addr,
+				FCasMetadata{});
 		}
 
 		Result = FCasJournal::Commit(MoveTemp(Transaction));
@@ -5841,6 +6090,63 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		}
 	}
 
+	SECTION("ReplayChunkLocationsWithMetadata")
+	{
+		// Arrange — mix of valid (counter encoded as the index) and default/invalid metadata
+		// to verify both that non-default values survive the journal round-trip and that the
+		// default sentinel does as well.
+		TArray<FCasAddr>		ExpectedAddresses;
+		TArray<int16>			ExpectedDeltas;
+		const FCasBlockId		ExpectedBlockId(7);
+
+		for (int32 Idx = 1; Idx <= 16; ++Idx)
+		{
+			ExpectedAddresses.Add(CreateCasTestAddr(uint64(Idx)));
+			// Every fourth entry has invalid (default) metadata; the rest carry distinct counters.
+			ExpectedDeltas.Add((Idx % 4) == 0 ? InvalidChunkCreationDelta : static_cast<int16>(Idx));
+		}
+
+		// Act
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+		FResult Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+
+		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
+		for (int32 Idx = 0; Idx < ExpectedAddresses.Num(); ++Idx)
+		{
+			FCasMetadata Metadata;
+			Metadata.RelativeCreationTime = ExpectedDeltas[Idx];
+			Tx.ChunkLocation(
+				FCasLocation{ .BlockId = ExpectedBlockId, .BlockOffset = uint32(Idx) * 256 },
+				ExpectedAddresses[Idx],
+				Metadata);
+		}
+		Result = FCasJournal::Commit(MoveTemp(Tx));
+		CHECK(Result.HasValue());
+
+		// Assert
+		TArray<FCasJournal::FEntry::FChunkLocation> ReplayedLocs;
+		Result = FCasJournal::Replay(
+			JournalFile,
+			[&ReplayedLocs](const FCasJournal::FEntry& JournalEntry)
+			{
+				if (JournalEntry.Type() == FCasJournal::FEntry::EType::ChunkLocation)
+				{
+					ReplayedLocs.Add(JournalEntry.ChunkLocation);
+				}
+				return MakeValue();
+			});
+		CHECK(Result.HasValue());
+		REQUIRE(ReplayedLocs.Num() == ExpectedAddresses.Num());
+		for (int32 Idx = 0; Idx < ReplayedLocs.Num(); ++Idx)
+		{
+			CHECK(ReplayedLocs[Idx].CasAddr == ExpectedAddresses[Idx]);
+			CHECK(ReplayedLocs[Idx].CasMetadata.RelativeCreationTime == ExpectedDeltas[Idx]);
+			CHECK(ReplayedLocs[Idx].CasMetadata.IsValid() == (ExpectedDeltas[Idx] != InvalidChunkCreationDelta));
+		}
+	}
+
 	SECTION("ReplayBlockCreatedAndDeleted")
 	{
 		// Arrange
@@ -5854,8 +6160,9 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		CHECK(Result.HasValue());
 
 		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
-		Tx.BlockCreated(ExpectedBlockId);
-		Tx.BlockDeleted(ExpectedBlockId);
+		const int64 ExpectedTicks = FDateTime::UtcNow().GetTicks();
+		Tx.BlockCreated(ExpectedBlockId, ExpectedTicks);
+		Tx.BlockDeleted(ExpectedBlockId, ExpectedTicks);
 
 		Result = FCasJournal::Commit(MoveTemp(Tx));
 		CHECK(Result.HasValue());
@@ -5941,55 +6248,6 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 		CHECK(BlockId == ExpectedBlockId);
 		CHECK(Ticks == ExpectedTicks);
 	}
-
-	SECTION("ReplayBlockModification")
-	{
-		// Arrange
-		const FCasBlockId ExpectedBlockId(462);
-		const uint64 ExpectedTicks = FDateTime::UtcNow().GetTicks();
-
-		// Act
-		FTmpDirectoryScope _(TestBaseDir);
-		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
-
-		FResult Result = FCasJournal::Create(JournalFile);
-		CHECK(Result.HasValue());
-
-		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
-		Tx.BlockModification(ExpectedBlockId, ExpectedTicks);
-
-		Result = FCasJournal::Commit(MoveTemp(Tx));
-		CHECK(Result.HasValue());
-
-		// Assert
-		FCasBlockId BlockId;
-		uint64 Ticks = 0;
-
-		Result = FCasJournal::Replay(
-			JournalFile,
-			[&BlockId, &Ticks](const FCasJournal::FEntry& JournalEntry)
-			{
-				switch (JournalEntry.Type())
-				{
-				case FCasJournal::FEntry::EType::BlockModification:
-				{
-					const FCasJournal::FEntry::FBlockOperation& Op = JournalEntry.BlockOperation;
-					BlockId = Op.BlockId;
-					Ticks = Op.UtcTicks;
-					break;
-				}
-				default:
-					CHECK(false);
-					break;
-				};
-
-				return MakeValue();
-			});
-
-		CHECK(Result.HasValue());
-		CHECK(BlockId == ExpectedBlockId);
-		CHECK(Ticks == ExpectedTicks);
-	}
 }
 
 TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][InstallCache]")
@@ -6011,7 +6269,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			{
 				.BlockId	= FCasBlockId(Id),
 				.LastAccess = Now + Id,
-				.ModTime = Now + 10 + Id
+				.CreationTime = Now + 10 + Id
 			});
 
 			for (uint32 Idx = 1; Idx <= 10; ++Idx)
@@ -6045,7 +6303,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		{
 			CHECK(CasState.Blocks[Idx].BlockId == ExpectedCasState.Blocks[Idx].BlockId);
 			CHECK(CasState.Blocks[Idx].LastAccess == ExpectedCasState.Blocks[Idx].LastAccess);
-			CHECK(CasState.Blocks[Idx].ModTime == ExpectedCasState.Blocks[Idx].ModTime);
+			CHECK(CasState.Blocks[Idx].CreationTime == ExpectedCasState.Blocks[Idx].CreationTime);
 		}
 		CHECK(CasState.ChunkLocations.Num() == ExpectedCasState.ChunkLocations.Num());
 		for (int32 Idx = 0; Idx < CasState.ChunkLocations.Num(); ++Idx)
@@ -6054,6 +6312,52 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			CHECK(CasState.ChunkLocations[Idx].Get<1>() == ExpectedCasState.ChunkLocations[Idx].Get<1>());
 		}
 		CHECK(CasState.CurrentBlockId == ExpectedCasState.CurrentBlockId);
+	}
+
+	SECTION("SaveLoadMetadataRoundtrip")
+	{
+		// Arrange — populate the snapshot with chunk metadata for a subset of the chunks
+		// to verify the metadata array is independent from ChunkLocations and survives
+		// serialization untouched.
+		FCasSnapshot ExpectedSnapshot;
+		FCasSnapshot::FCasState& ExpectedCasState = ExpectedSnapshot.CasState.Emplace_GetRef();
+		ExpectedCasState.CasType = EOnDemandInstallCasType::General;
+
+		for (uint32 Idx = 1; Idx <= 16; ++Idx)
+		{
+			const FCasAddr CasAddr = CreateCasTestAddr(Idx);
+			const FCasLocation Loc{ .BlockId = FCasBlockId(1), .BlockOffset = Idx * 256 };
+			ExpectedCasState.ChunkLocations.Emplace(CasAddr, Loc);
+
+			// Only every other chunk gets metadata to confirm partial coverage works.
+			if ((Idx % 2) == 0)
+			{
+				FCasMetadata Metadata;
+				Metadata.RelativeCreationTime = static_cast<int16>(Idx);
+				ExpectedCasState.ChunkMetadata.Emplace(CasAddr, Metadata);
+			}
+		}
+		ExpectedCasState.CurrentBlockId = FCasBlockId(1);
+
+		// Act
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
+		TResult<int64> SaveResult = FCasSnapshot::Save(ExpectedSnapshot, SnapshotFile);
+		CHECK(SaveResult.HasValue());
+		const FCasSnapshot Snapshot = FCasSnapshot::Load(SnapshotFile).StealValue();
+
+		// Assert
+		REQUIRE(Snapshot.CasState.Num() == 1);
+		const FCasSnapshot::FCasState& CasState = Snapshot.CasState[0];
+
+		REQUIRE(CasState.ChunkMetadata.Num() == ExpectedCasState.ChunkMetadata.Num());
+		for (int32 Idx = 0; Idx < CasState.ChunkMetadata.Num(); ++Idx)
+		{
+			CHECK(CasState.ChunkMetadata[Idx].Get<0>() == ExpectedCasState.ChunkMetadata[Idx].Get<0>());
+			CHECK(CasState.ChunkMetadata[Idx].Get<1>().RelativeCreationTime
+				== ExpectedCasState.ChunkMetadata[Idx].Get<1>().RelativeCreationTime);
+			CHECK(CasState.ChunkMetadata[Idx].Get<1>().IsValid());
+		}
 	}
 
 	SECTION("CreateFromJournal")
@@ -6069,13 +6373,12 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
 
 		const int64 Now = FDateTime::UtcNow().GetTicks();
-		const int64 ExpectedModTime = Now + 2;
+		const int64 ExpectedCreationTicks = Now + 2;
 		const int64 ExpectedLastAccess = Now + 3;
 
 		// Add a block and some chunk locations
 		FCasBlockId Block1(1);
-		Tx.BlockCreated(Block1);
-		Tx.BlockModification(Block1, Now);
+		Tx.BlockCreated(Block1, Now);
 		Tx.BlockAccess(Block1, Now + 1);
 		for (int32 Idx = 1; Idx <= 10; ++Idx)
 		{
@@ -6084,19 +6387,19 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 				.BlockId		= FCasBlockId(1),
 				.BlockOffset	= 256
 			},
-			CreateCasTestAddr(uint64(Idx) << 32 | 1ull));
+			CreateCasTestAddr(uint64(Idx) << 32 | 1ull),
+			FCasMetadata{});
 		}
 
 		// Remove the block and the corresponding chunk locations
 		for (int32 Idx = 1; Idx <= 10; ++Idx)
 		{
-			Tx.ChunkLocation(FCasLocation::Invalid, CreateCasTestAddr(uint64(Idx) << 32 | 1ull));
+			Tx.ChunkLocation(FCasLocation::Invalid, CreateCasTestAddr(uint64(Idx) << 32 | 1ull), FCasMetadata{});
 		}
-		Tx.BlockDeleted(FCasBlockId(1));
+		Tx.BlockDeleted(FCasBlockId(1), Now);
 
 		// Add a second block and some chunk locations
-		Tx.BlockCreated(ExpectedCurrentBlockId);
-		Tx.BlockModification(ExpectedCurrentBlockId, ExpectedModTime);
+		Tx.BlockCreated(ExpectedCurrentBlockId, ExpectedCreationTicks);
 		Tx.BlockAccess(ExpectedCurrentBlockId, ExpectedLastAccess);
 		for (int32 Idx = 1; Idx <= 10; ++Idx)
 		{
@@ -6105,7 +6408,8 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 				.BlockId		= ExpectedCurrentBlockId,
 				.BlockOffset	= uint32(Idx) * 256
 			},
-			CreateCasTestAddr(Idx));
+			CreateCasTestAddr(Idx),
+			FCasMetadata{});
 		}
 
 		Result = FCasJournal::Commit(MoveTemp(Tx));
@@ -6122,7 +6426,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		// Assert
 		CHECK(CasState.CurrentBlockId == ExpectedCurrentBlockId);
 		CHECK(CasState.Blocks.Num() == 1);
-		CHECK(CasState.Blocks[0].ModTime == ExpectedModTime);
+		CHECK(CasState.Blocks[0].CreationTime == ExpectedCreationTicks);
 		CHECK(CasState.Blocks[0].LastAccess == ExpectedLastAccess);
 		CHECK(CasState.ChunkLocations.Num() == 10);
 		for (int32 Idx = 1; Idx < CasState.ChunkLocations.Num(); ++Idx)
@@ -6136,8 +6440,87 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			if (Loc != nullptr)
 			{
 				CHECK(Loc->Get<1>().BlockId == ExpectedCurrentBlockId);
-				CHECK(Loc->Get<1>().BlockOffset == uint32(Idx) * 256); 
+				CHECK(Loc->Get<1>().BlockOffset == uint32(Idx) * 256);
 			}
+		}
+	}
+
+	SECTION("CreateFromJournalWithMetadata")
+	{
+		// Arrange — write chunks to two blocks where every other chunk has valid metadata,
+		// then remove the first block entirely. The snapshot should:
+		//   * Carry metadata only for the chunks that had valid metadata in the surviving block.
+		//   * Drop metadata for any chunk that was removed by a subsequent Invalid ChunkLocation entry.
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+		FResult Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+
+		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
+
+		const int64 Now = FDateTime::UtcNow().GetTicks();
+		const FCasBlockId RemovedBlockId(1);
+		const FCasBlockId SurvivingBlockId(2);
+
+		// Block 1: every chunk gets valid metadata, then the whole block is removed.
+		Tx.BlockCreated(RemovedBlockId, Now);
+		for (int32 Idx = 1; Idx <= 8; ++Idx)
+		{
+			FCasMetadata Metadata;
+			Metadata.RelativeCreationTime = static_cast<int16>(100 + Idx);
+			Tx.ChunkLocation(
+				FCasLocation{ .BlockId = RemovedBlockId, .BlockOffset = uint32(Idx) * 256 },
+				CreateCasTestAddr(uint64(Idx) << 32 | 1ull),
+				Metadata);
+		}
+		// Tombstone each chunk with whatever metadata we last had — FromJournal drops the
+		// metadata when the location becomes Invalid regardless of the metadata it carries.
+		for (int32 Idx = 1; Idx <= 8; ++Idx)
+		{
+			FCasMetadata Metadata;
+			Metadata.RelativeCreationTime = static_cast<int16>(100 + Idx);
+			Tx.ChunkLocation(FCasLocation::Invalid, CreateCasTestAddr(uint64(Idx) << 32 | 1ull), Metadata);
+		}
+		Tx.BlockDeleted(RemovedBlockId, Now);
+
+		// Block 2: every other chunk gets valid metadata.
+		Tx.BlockCreated(SurvivingBlockId, Now + 1);
+		TMap<FCasAddr, int16> ExpectedDeltaByAddr;
+		for (int32 Idx = 1; Idx <= 10; ++Idx)
+		{
+			const FCasAddr CasAddr = CreateCasTestAddr(Idx);
+			FCasMetadata Metadata;
+			if ((Idx % 2) == 0)
+			{
+				Metadata.RelativeCreationTime = static_cast<int16>(Idx);
+				ExpectedDeltaByAddr.Add(CasAddr, Metadata.RelativeCreationTime);
+			}
+			Tx.ChunkLocation(
+				FCasLocation{ .BlockId = SurvivingBlockId, .BlockOffset = uint32(Idx) * 256 },
+				CasAddr,
+				Metadata);
+		}
+
+		Result = FCasJournal::Commit(MoveTemp(Tx));
+		CHECK(Result.HasValue());
+
+		// Act
+		TResult<FCasSnapshot> FromJournalResult = FCasSnapshot::FromJournal(JournalFile, FCasSnapshot());
+		CHECK(FromJournalResult.HasValue());
+		const FCasSnapshot Snapshot = FromJournalResult.StealValue();
+
+		// Assert
+		REQUIRE(Snapshot.CasState.Num() == 1);
+		const FCasSnapshot::FCasState& CasState = Snapshot.CasState[0];
+
+		// Removed-block metadata must not have leaked through.
+		REQUIRE(CasState.ChunkMetadata.Num() == ExpectedDeltaByAddr.Num());
+		for (const FCasSnapshot::FChunkMetadata& Entry : CasState.ChunkMetadata)
+		{
+			const int16* ExpectedDelta = ExpectedDeltaByAddr.Find(Entry.Get<0>());
+			REQUIRE(ExpectedDelta != nullptr);
+			CHECK(Entry.Get<1>().RelativeCreationTime == *ExpectedDelta);
+			CHECK(Entry.Get<1>().IsValid());
 		}
 	}
 
@@ -6156,7 +6539,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			{
 				.BlockId = FCasBlockId(Id),
 				.LastAccess = Now + Id,
-				.ModTime = Now + 10 + Id
+				.CreationTime = Now + 10 + Id
 			});
 
 			for (uint32 Idx = 1; Idx <= 10; ++Idx)
@@ -6186,8 +6569,8 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 
 		// Add a block and some chunk locations
 		FCasBlockId Block11(11);
-		Tx.BlockCreated(Block11);
-		Tx.BlockModification(Block11, Now + 100);
+		const int64 ExpectedBlock11CreationTicks = Now + 100;
+		Tx.BlockCreated(Block11, ExpectedBlock11CreationTicks);
 		Tx.BlockAccess(Block11, Now + 101);
 		for (uint32 Idx = 1; Idx <= 10; ++Idx)
 		{
@@ -6196,7 +6579,8 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 				.BlockId = Block11,
 				.BlockOffset = Idx * 256
 			},
-			CreateCasTestAddr(uint64(110 + Idx)));
+			CreateCasTestAddr(uint64(110 + Idx)),
+			FCasMetadata{});
 		}
 
 		Result = FCasJournal::Commit(MoveTemp(Tx));
@@ -6219,7 +6603,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		{
 			CHECK(CasState.Blocks[Idx].BlockId == ExpectedCasState.Blocks[Idx].BlockId);
 			CHECK(CasState.Blocks[Idx].LastAccess == ExpectedCasState.Blocks[Idx].LastAccess);
-			CHECK(CasState.Blocks[Idx].ModTime == ExpectedCasState.Blocks[Idx].ModTime);
+			CHECK(CasState.Blocks[Idx].CreationTime == ExpectedCasState.Blocks[Idx].CreationTime);
 		}
 		CHECK(CasState.ChunkLocations.Num() == ExpectedCasState.ChunkLocations.Num() + 10);
 		for (int32 Idx = 0; Idx < ExpectedCasState.ChunkLocations.Num(); ++Idx)
@@ -6231,7 +6615,8 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 		CHECK(CasState.CurrentBlockId == Block11);
 
 		CHECK(CasState.Blocks[10].BlockId == Block11);
-		CHECK(CasState.Blocks[10].ModTime == Now + 100);
+		// Block creation time is the explicit Tx.BlockCreated timestamp.
+		CHECK(CasState.Blocks[10].CreationTime == ExpectedBlock11CreationTicks);
 		CHECK(CasState.Blocks[10].LastAccess == Now + 101);
 
 		for (int32 Idx = 0; Idx < 10; ++Idx)
@@ -6248,6 +6633,98 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 
 			CHECK(CasState.ChunkLocations[ExpectIdx].Get<0>() == ExpectAddr);
 			CHECK(CasState.ChunkLocations[ExpectIdx].Get<1>() == ExpectLoc);
+		}
+	}
+
+	SECTION("AppendJournalWithMetadata")
+	{
+		// Arrange — seed a snapshot with existing chunk metadata, then append a journal
+		// whose chunks also carry metadata. The combined snapshot must hold both sets,
+		// and chunks that the appended journal tombstones must lose their metadata.
+		FCasSnapshot ExpectedSnapshot;
+		FCasSnapshot::FCasState& ExpectedCasState = ExpectedSnapshot.CasState.Emplace_GetRef();
+		ExpectedCasState.CasType = EOnDemandInstallCasType::General;
+
+		const int64 Now = FDateTime::UtcNow().GetTicks();
+		const FCasBlockId SeedBlockId(1);
+		ExpectedCasState.Blocks.Add(FCasSnapshot::FBlock
+		{
+			.BlockId		= SeedBlockId,
+			.LastAccess		= Now,
+			.CreationTime	= Now
+		});
+		ExpectedCasState.CurrentBlockId = SeedBlockId;
+
+		// The chunk that the appended journal will tombstone — we expect its metadata to be dropped.
+		const FCasAddr TombstonedAddr = CreateCasTestAddr(0xDEADBEEFull);
+		ExpectedCasState.ChunkLocations.Emplace(
+			TombstonedAddr,
+			FCasLocation{ .BlockId = SeedBlockId, .BlockOffset = 0 });
+		ExpectedCasState.ChunkMetadata.Emplace(TombstonedAddr, FCasMetadata{ .RelativeCreationTime = 7 });
+
+		// Surviving seed chunks — these should keep their metadata.
+		TMap<FCasAddr, int16> ExpectedDeltaByAddr;
+		for (uint32 Idx = 1; Idx <= 4; ++Idx)
+		{
+			const FCasAddr CasAddr = CreateCasTestAddr(uint64(Idx));
+			ExpectedCasState.ChunkLocations.Emplace(
+				CasAddr,
+				FCasLocation{ .BlockId = SeedBlockId, .BlockOffset = Idx * 256 });
+			const int16 Delta = static_cast<int16>(Idx);
+			ExpectedCasState.ChunkMetadata.Emplace(CasAddr, FCasMetadata{ .RelativeCreationTime = Delta });
+			ExpectedDeltaByAddr.Add(CasAddr, Delta);
+		}
+
+		FTmpDirectoryScope _(TestBaseDir);
+		const FString SnapshotFile = TestBaseDir / TEXT("test.snp");
+		const FString JournalFile = TestBaseDir / TEXT("test.jrn");
+
+		TResult<int64> SaveSnapResult = FCasSnapshot::Save(ExpectedSnapshot, SnapshotFile);
+		CHECK(SaveSnapResult.HasValue());
+
+		FResult Result = FCasJournal::Create(JournalFile);
+		CHECK(Result.HasValue());
+
+		FCasJournal::FTransaction Tx = FCasJournal::Begin(EOnDemandInstallCasType::General, JournalFile);
+
+		// Append: tombstone the marked chunk, add a new block whose chunks have fresh metadata.
+		Tx.ChunkLocation(FCasLocation::Invalid, TombstonedAddr, FCasMetadata{});
+
+		const FCasBlockId AppendedBlockId(11);
+		Tx.BlockCreated(AppendedBlockId, Now + 100);
+		Tx.BlockAccess(AppendedBlockId, Now + 101);
+		for (uint32 Idx = 1; Idx <= 4; ++Idx)
+		{
+			const FCasAddr CasAddr = CreateCasTestAddr(uint64(200 + Idx));
+			const int16 Delta = static_cast<int16>(200 + Idx);
+			Tx.ChunkLocation(
+				FCasLocation{ .BlockId = AppendedBlockId, .BlockOffset = Idx * 256 },
+				CasAddr,
+				FCasMetadata{ .RelativeCreationTime = Delta });
+			ExpectedDeltaByAddr.Add(CasAddr, Delta);
+		}
+
+		Result = FCasJournal::Commit(MoveTemp(Tx));
+		CHECK(Result.HasValue());
+
+		// Act
+		TResult<int64> AppendResult = FCasSnapshot::AppendAndResetJournal(SnapshotFile, JournalFile);
+		CHECK(AppendResult.HasValue());
+
+		const FCasSnapshot Snapshot = FCasSnapshot::Load(SnapshotFile).StealValue();
+		REQUIRE(Snapshot.CasState.Num() == 1);
+		const FCasSnapshot::FCasState& CasState = Snapshot.CasState[0];
+
+		// Assert — metadata for surviving + appended chunks is present, tombstoned entry is gone.
+		REQUIRE(CasState.ChunkMetadata.Num() == ExpectedDeltaByAddr.Num());
+		for (const FCasSnapshot::FChunkMetadata& Entry : CasState.ChunkMetadata)
+		{
+			const FCasAddr& Addr = Entry.Get<0>();
+			CHECK(Addr != TombstonedAddr);
+			const int16* ExpectedDelta = ExpectedDeltaByAddr.Find(Addr);
+			REQUIRE(ExpectedDelta != nullptr);
+			CHECK(Entry.Get<1>().RelativeCreationTime == *ExpectedDelta);
+			CHECK(Entry.Get<1>().IsValid());
 		}
 	}
 }

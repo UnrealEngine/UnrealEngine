@@ -177,7 +177,12 @@ public:
 		uint64 TotalCachedBytes,
 		uint64 BlocksToDefragFragmentedSize, 
 		uint64 BlocksToDefragTotalSize) IAS_STATISTICS_IMPL()
-	static void OnBlockDeleted(EOnDemandInstallCasType CasType, int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
+	static void OnBlockDeleted(
+		EOnDemandInstallCasType CasType, 
+		int64 LastAccessTicks, 
+		int64 LastModificationTicks,
+		TConstArrayView<int64> RemovedChunkCreationTicks,
+		bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
 		EOnDemandInstallCasType CasType,
 		uint64 MaxCacheSize,
