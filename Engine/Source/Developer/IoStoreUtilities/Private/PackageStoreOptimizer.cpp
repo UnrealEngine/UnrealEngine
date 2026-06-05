@@ -1,25 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PackageStoreOptimizer.h"
-
+#include "ProfilingDebugging/CountersTrace.h"
+#include "Serialization/BufferWriter.h"
+#include "Serialization/LargeMemoryWriter.h"
+#include "Serialization/MemoryReader.h"
+#include "UObject/NameBatchSerialization.h"
 #include "Containers/Map.h"
+#include "UObject/UObjectHash.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "UObject/Object.h"
+#include "Serialization/MemoryReader.h"
+#include "UObject/Package.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
-#include "ProfilingDebugging/CountersTrace.h"
-#include "Serialization/BufferWriter.h"
-#include "Serialization/BulkData.h"
 #include "Serialization/LargeMemoryReader.h"
-#include "Serialization/LargeMemoryWriter.h"
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryReader.h"
-#include "UObject/NameBatchSerialization.h"
-#include "UObject/Object.h"
-#include "UObject/Package.h"
-#include "UObject/UObjectHash.h"
 #include "VerseVM/VVMVerse.h"
-
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMCppClassInfo.h"
@@ -897,30 +894,19 @@ void FPackageStoreOptimizer::ProcessPreloadDependencies(const FCookedHeaderData&
 		}
 	}
 }
+
 void FPackageStoreOptimizer::ProcessDataResources(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package) const
 {
 	for (const FObjectDataResource& DataResource : CookedHeaderData.DataResources)
 	{
-		FPackageStorePackage::FBulkDataEntry& Entry = Package->BulkDataEntries.AddDefaulted_GetRef();
+		FBulkDataMapEntry& Entry = Package->BulkDataEntries.AddDefaulted_GetRef();
 		checkf(DataResource.SerialSize == DataResource.RawSize, TEXT("Compressed bulk data is not supported in cooked builds"));
 
-		Entry.Runtime.SerialOffset = DataResource.SerialOffset;
-		Entry.Runtime.DuplicateSerialOffset = DataResource.DuplicateSerialOffset;
-		Entry.Runtime.SerialSize = DataResource.SerialSize;
-		Entry.Runtime.Flags = DataResource.LegacyBulkDataFlags;
-		Entry.Runtime.CookedIndex = DataResource.CookedIndex;
-
-		if (UE::BulkDataExperimental::ShouldWriteAdditionalMetaData())
-		{
-			if (UE::BulkDataExperimental::ShouldUseClassPath())
-			{
-				Entry.MetaData.OwningClass = CookedHeaderData.ResolveExportClassPath(DataResource.OuterIndex, Package->Name);
-			}
-			else
-			{
-				Entry.MetaData.OwningClass = CookedHeaderData.ResolveExportClassName(DataResource.OuterIndex);
-			}
-		}
+		Entry.SerialOffset = DataResource.SerialOffset;
+		Entry.DuplicateSerialOffset = DataResource.DuplicateSerialOffset;
+		Entry.SerialSize = DataResource.SerialSize;
+		Entry.Flags = DataResource.LegacyBulkDataFlags;
+		Entry.CookedIndex = DataResource.CookedIndex;
 	}
 }
 
@@ -1109,9 +1095,9 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 
 	
 	FBufferWriter BulkDataMapAr(nullptr, 0, EBufferWriterFlags::AllowResize | EBufferWriterFlags::TakeOwnership);
-	for (FPackageStorePackage::FBulkDataEntry& Entry : Package->BulkDataEntries)
+	for (FBulkDataMapEntry& Entry : Package->BulkDataEntries)
 	{
-		BulkDataMapAr << Entry.Runtime;
+		BulkDataMapAr << Entry;
 	}
 	uint64 BulkDataMapSize = BulkDataMapAr.Tell();
 
@@ -1473,72 +1459,4 @@ FPackageStoreEntryResource FPackageStoreOptimizer::CreatePackageStoreEntry(const
 	Result.SoftPackageReferences.Sort();
 
 	return Result;
-}
-
-
-FString FPackageStoreOptimizer::FCookedHeaderData::ResolveImportClassPath(FPackageIndex Index) const
-{
-	check(Index.IsImport());
-
-	const FObjectImport& Import = ObjectImports[Index.ToImport()];
-
-	if (Import.OuterIndex.IsNull())
-	{
-		return Import.ObjectName.ToString();
-	}
-
-	FString OuterPath = ResolveImportClassPath(Import.OuterIndex);
-	return OuterPath + TEXT(".") + Import.ObjectName.ToString();
-}
-
-FString FPackageStoreOptimizer::FCookedHeaderData::ResolveExportObjectPath(FPackageIndex Index, FName PackageName) const
-{
-	check(Index.IsExport());
-
-	const FObjectExport& Export = ObjectExports[Index.ToExport()];
-
-	FString OuterPath;
-	if (Export.OuterIndex.IsNull())
-	{
-		OuterPath = PackageName.ToString();
-	}
-	else if (Export.OuterIndex.IsExport())
-	{
-		OuterPath = ResolveExportObjectPath(Export.OuterIndex, PackageName);
-	}
-	else
-	{
-		check(Export.OuterIndex.IsImport());
-		OuterPath = ResolveImportClassPath(Export.OuterIndex);
-	}
-
-	return OuterPath + TEXT(".") + Export.ObjectName.ToString();
-}
-
-FName FPackageStoreOptimizer::FCookedHeaderData::ResolveExportClassPath(FPackageIndex Index, FName PackageName) const
-{
-	check(Index.IsExport());
-	const FObjectExport& Owner = ObjectExports[Index.ToExport()];
-
-	if (Owner.ClassIndex.IsExport())
-	{
-		return FName(ResolveExportObjectPath(Owner.ClassIndex, PackageName));
-	}
-
-	check(Owner.ClassIndex.IsImport());
-	return FName(ResolveImportClassPath(Owner.ClassIndex));
-}
-
-FName FPackageStoreOptimizer::FCookedHeaderData::ResolveExportClassName(FPackageIndex Index) const
-{
-	check(Index.IsExport());
-	const FObjectExport& Owner = ObjectExports[Index.ToExport()];
-
-	if (Owner.ClassIndex.IsExport())
-	{
-		return ObjectExports[Owner.ClassIndex.ToExport()].ObjectName;
-	}
-
-	check(Owner.ClassIndex.IsImport());
-	return ObjectImports[Owner.ClassIndex.ToImport()].ObjectName;
 }

@@ -54,6 +54,10 @@ enum class EFileRegionType : uint8;
 	#define USE_RUNTIME_BULKDATA 0
 #endif
 
+#ifndef UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+	#define UE_ENABLE_BULKDATA_PAYLOAD_TAGGING 1
+#endif
+
 // When set to 1 attempting to reload inline data will fail with the old loader in the same way that it fails in
 // the new loader to keep the results consistent.
 #define UE_KEEP_INLINE_RELOADING_CONSISTENT 0
@@ -466,6 +470,28 @@ struct FBulkDataSerializationParams
 	/** The group to which the cooked version of the bulkdata payload should be assigned*/
 	FBulkDataCookedIndex CookedIndex;
 };
+
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
+class FBulkDataMetaDataScope
+{
+public:
+	using FMetaData = TPair<FString, FString>;
+	using FCallback = TFunction<void(TArray<FMetaData>&)>;
+
+	COREUOBJECT_API FBulkDataMetaDataScope(FArchive& Ar, FCallback&& Callback);
+	COREUOBJECT_API ~FBulkDataMetaDataScope();
+
+	COREUOBJECT_API static void GatherMetaData(TArray<FMetaData>& MetaData);
+	 
+private:
+	
+	static thread_local FCallback Callback;
+
+	bool bWasSet = false;
+};
+
+#endif // UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
 
 /**
  * @documentation @todo documentation

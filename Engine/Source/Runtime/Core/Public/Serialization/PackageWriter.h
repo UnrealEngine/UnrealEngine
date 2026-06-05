@@ -180,9 +180,25 @@ public:
 		uint16		MultiOutputIndex = 0;
 	};
 
-	/** Write bulk data for the current package
-	  */
-	virtual void WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& BulkData, const TArray<FFileRegion>& FileRegions) = 0;
+	/** Write bulk data for the current package */
+	virtual void WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& BulkData, const TArray<FFileRegion>& FileRegions) {}
+
+	/** */
+	struct FBulkDataPayloadInfo
+	{
+		using FTag = TPair<FString, FString>;
+
+		FName			OwnerClass;
+		TArray<FTag>	Tags;
+	};
+
+	/** */
+	virtual void WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo)
+	{
+		// Currently this is not abstract so it can be added without updating every package writer.
+		// If we opt to keep this functionality it should be made abstract and the derived writers
+		// will need to decide to use the info or not.
+	}
 
 	struct FAdditionalFileInfo
 	{

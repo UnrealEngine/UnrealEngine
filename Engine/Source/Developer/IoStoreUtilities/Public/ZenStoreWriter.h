@@ -124,6 +124,8 @@ public:
 
 
 	IOSTOREUTILITIES_API virtual void WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& BulkData, const TArray<FFileRegion>& FileRegions) override;
+	IOSTOREUTILITIES_API virtual void WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo) override;
+
 	IOSTOREUTILITIES_API virtual void RegisterDeterminismHelper(UObject* SourceObject,
 		const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper) override;
 
@@ -217,7 +219,10 @@ private:
 
 		FName PackageName;
 		TArray<FPackageDataEntry> PackageData;
+		/** Stores info about the IoChunk (.ubulk/.upntl/.m.ubulk) */
 		TArray<FBulkDataEntry> BulkData;
+		/** Stores info about each bulkdata payload in the Iochunks */
+		TArray<FBulkDataPayloadInfo> BulkDataPayloadInfo;
 		TArray<FFileDataEntry> FileData;
 		TRefCountPtr<FPackageHashes> PackageHashes;
 		TUniquePtr<TPromise<int>> PackageHashesCompletionPromise;

@@ -749,7 +749,7 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 		}
 	}
 
-	FObjectDataResource& DataResource = DataResourceMap.AddDefaulted_GetRef();
+	FObjectDataResource& DataResource	= DataResourceMap.AddDefaulted_GetRef();
 	DataResource.CookedIndex			= Params.CookedIndex;
 	DataResource.RawSize				= PayloadSize;
 	DataResource.SerialSize				= SerializedMeta.SizeOnDisk;
@@ -757,6 +757,28 @@ bool FLinkerSave::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 	DataResource.DuplicateSerialOffset	= SerializedMeta.DuplicateOffset;
 	DataResource.LegacyBulkDataFlags	= SerializedMeta.Flags;
 	DataResource.OuterIndex				= ObjectIndicesMap.FindRef(Params.Owner);
+
+	if (SaveContext && UE::BulkDataExperimental::ShouldWriteAdditionalMetaData())
+	{
+		IPackageWriter* PackageWriter = SaveContext->GetPackageWriter();
+		if (PackageWriter)
+		{
+			IPackageWriter::FBulkDataPayloadInfo PayloadInfo;
+
+			if (Params.Owner != nullptr)
+			{
+				PayloadInfo.OwnerClass =	UE::BulkDataExperimental::ShouldUseClassPath() ?
+												FName(Params.Owner->GetClass()->GetClassPathName().ToString()) :
+												Params.Owner->GetClass()->GetFName();
+			}
+
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+			FBulkDataMetaDataScope::GatherMetaData(PayloadInfo.Tags);
+#endif 
+
+			PackageWriter->WriteBulkDataPayloadInfo(SaveContext->GetPackage()->GetFName(), MoveTemp(PayloadInfo));
+		}
+	}
 
 #if WITH_EDITOR
 	if (bUpdatingLoadedPath)

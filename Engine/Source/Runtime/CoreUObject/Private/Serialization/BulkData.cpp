@@ -373,6 +373,39 @@ FIoOffsetAndLength FBulkMetaData::GetOffsetAndLength() const
 
 } // namespace UE::BulkData::Private
 
+#if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
+thread_local FBulkDataMetaDataScope::FCallback FBulkDataMetaDataScope::Callback;
+
+FBulkDataMetaDataScope::FBulkDataMetaDataScope(FArchive& Ar, FCallback&& InCallback)
+{
+	if (Ar.IsCooking() && !Ar.ShouldSkipBulkData())
+	{
+		checkf(!Callback.IsSet(), TEXT("Cannot have multiple FBulkDataMetaDataScope active on the same thread!"));
+
+		Callback = InCallback;
+		bWasSet = true;
+	}
+}
+
+FBulkDataMetaDataScope::~FBulkDataMetaDataScope()
+{
+	if (bWasSet)
+	{
+		Callback.Reset();
+	}
+}
+
+void FBulkDataMetaDataScope::GatherMetaData(TArray<FMetaData>& MetaData)
+{
+	if (Callback.IsSet())
+	{
+		Callback(MetaData);
+	}
+}
+
+#endif // UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
+
 /*-----------------------------------------------------------------------------
 	Memory management
 -----------------------------------------------------------------------------*/

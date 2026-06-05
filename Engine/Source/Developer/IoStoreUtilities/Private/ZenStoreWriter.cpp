@@ -358,6 +358,13 @@ void FZenStoreWriter::WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& 
 	BulkEntry.FileRegions = FileRegions;
 }
 
+void FZenStoreWriter::WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo)
+{
+	FPendingPackageState& ExistingState = GetPendingPackage(PackageName);
+
+	ExistingState.BulkDataPayloadInfo.Add(MoveTemp(PayloadInfo));
+}
+
 void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData)
 {
 	FPendingPackageState& ExistingState = GetPendingPackage(Info.PackageName);
@@ -932,16 +939,20 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 				if (UE::BulkDataExperimental::ShouldWriteInfoToOpLog() && PkgData.OptimizedPackage.IsValid())
 				{
-					const TArray<FPackageStorePackage::FBulkDataEntry>& BulkDataEntries = PkgData.OptimizedPackage->GetBulkDataEntries();
+					const TArray<FBulkDataMapEntry>& BulkDataEntries = PkgData.OptimizedPackage->GetBulkDataEntries();
 
 					if (BulkDataEntries.IsEmpty() == false)
 					{
 						// TODO: What if all payloads are inline?
 						OplogEntryDesc.BeginArray("bulkdatapayloads");
 
-						for (const FPackageStorePackage::FBulkDataEntry& Entry : BulkDataEntries)
+						check(UE::BulkDataExperimental::ShouldWriteAdditionalMetaData() == false || PackageState->BulkDataPayloadInfo.Num() == BulkDataEntries.Num());
+
+						for (int32 Index = 0; Index < BulkDataEntries.Num(); ++Index)
 						{
-							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(Entry.Runtime.Flags);
+							const FBulkDataMapEntry& Entry = BulkDataEntries[Index];
+
+							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(Entry.Flags);
 							if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile) == false)
 							{
 								continue; // Skip inline
@@ -951,18 +962,32 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 																												// but for now we know that the FPackageId is at the start of the FIoChunkId so this is
 																												// ugly but safe.
 							const EIoChunkType IoChunkType = GetIoChunkTypeFromFlags(BulkDataFlags);
-							const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId->Value(), PkgData.Info.MultiOutputIndex, Entry.Runtime.CookedIndex.GetValue(), IoChunkType);
+							const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId->Value(), PkgData.Info.MultiOutputIndex, Entry.CookedIndex.GetValue(), IoChunkType);
 
 							OplogEntryDesc.BeginObject();
 							OplogEntryDesc << "chunkid" << ToObjectId(ChunkId);
-							OplogEntryDesc << "offset" << Entry.Runtime.SerialOffset;
-							OplogEntryDesc << "duplicateoffset" << Entry.Runtime.DuplicateSerialOffset;
-							OplogEntryDesc << "size" << Entry.Runtime.SerialSize;
-							OplogEntryDesc << "flags" << Entry.Runtime.Flags;
+							OplogEntryDesc << "offset" << Entry.SerialOffset;
+							OplogEntryDesc << "duplicateoffset" << Entry.DuplicateSerialOffset;
+							OplogEntryDesc << "size" << Entry.SerialSize;
+							OplogEntryDesc << "flags" << Entry.Flags;
 
 							if (UE::BulkDataExperimental::ShouldWriteAdditionalMetaData())
 							{
-								OplogEntryDesc << "owner" << Entry.MetaData.OwningClass;
+								const IPackageWriter::FBulkDataPayloadInfo& BulkDataInfo = PackageState->BulkDataPayloadInfo[Index];
+
+								OplogEntryDesc << "owner" << BulkDataInfo.OwnerClass;
+
+								if (!BulkDataInfo.Tags.IsEmpty())
+								{
+									OplogEntryDesc.BeginArray("tags");
+
+									for (const IPackageWriter::FBulkDataPayloadInfo::FTag& Tag : BulkDataInfo.Tags)
+									{
+										OplogEntryDesc << Tag.Key << Tag.Value;
+									}
+
+									OplogEntryDesc.EndArray();
+								}
 							}
 
 							OplogEntryDesc.EndObject();
