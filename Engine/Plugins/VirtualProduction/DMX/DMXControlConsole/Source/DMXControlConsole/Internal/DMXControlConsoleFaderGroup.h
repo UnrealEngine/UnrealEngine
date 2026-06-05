@@ -58,7 +58,7 @@ public:
 	TArray<UDMXControlConsoleFaderBase*> GetAllFaders() const;
 
 	/** Sorts the array of Elements by their starting address */
-	void SortElementsByStartingAddress() const;
+	void SortElementsByStartingAddress();
 
 	/** Gets this Fader Group's index according to its Fader Group Row owner */
 	int32 GetIndex() const;

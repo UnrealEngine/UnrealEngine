@@ -6,7 +6,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTimeWarpDecoration)
 
 
-FMovieSceneSequenceTransform UMovieSceneTimeWarpDecoration::GenerateTransform() const
+FMovieSceneSequenceTransform UMovieSceneTimeWarpDecoration::GenerateTransform()
 {
 	FMovieSceneSequenceTransform CombinedTransform;
 

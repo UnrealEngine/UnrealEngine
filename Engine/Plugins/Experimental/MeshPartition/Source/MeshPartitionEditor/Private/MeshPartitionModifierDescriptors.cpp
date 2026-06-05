@@ -338,12 +338,12 @@ MeshPartition::FModifierGroup BuildModifierGroupForBase(TConstArrayView<MeshPart
 
 namespace Private
 {
-	TArray<const MeshPartition::FModifierDesc> GetBaseNeighbors(const TArray<MeshPartition::FModifierDesc>& InBaseReferences, const TArray<MeshPartition::FModifierDesc>& InBases)
+	TArray<MeshPartition::FModifierDesc> GetBaseNeighbors(const TArray<MeshPartition::FModifierDesc>& InBaseReferences, const TArray<MeshPartition::FModifierDesc>& InBases)
 	{
 		// Expand the reference bounds by an error margin to account for floating point error
 		constexpr double ErrorMargin = 1e-4;
 
-		TArray<const MeshPartition::FModifierDesc> Neighbors;
+		TArray<MeshPartition::FModifierDesc> Neighbors;
 
 		// Copy the base if it intersects at least one base reference.
 		Algo::CopyIf(InBases, Neighbors, [&InBaseReferences](const MeshPartition::FModifierDesc& Base)
@@ -1035,7 +1035,7 @@ TArray<MeshPartition::FModifierGroup> BuildModifierGroups(TConstArrayView<MeshPa
 
 		UE::MeshPartition::FModifierGroup CurrentGroup = BuildModifierGroupForBase(CurrentBase, ModifierDescriptors);
 
-		TArray<const MeshPartition::FModifierDesc> Neighbors = Private::GetBaseNeighbors(CurrentBase, BaseDescriptors);
+		TArray<MeshPartition::FModifierDesc> Neighbors = Private::GetBaseNeighbors(CurrentBase, BaseDescriptors);
 		bool IsGrowing = true;
 
 		// The base keeps growing until constraint are not satisfied or there is no neighbour to add.

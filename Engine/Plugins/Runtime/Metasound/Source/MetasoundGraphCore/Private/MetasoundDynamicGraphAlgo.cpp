@@ -98,7 +98,7 @@ namespace Metasound
 				}
 
 				// Sort the entries by ordinal. Only update table entries in the given range. 
-				SortExecutionTable(TArrayView<const EntryType>(InOutTable.GetData() + StartTableIndex, EndTableIndex - StartTableIndex));
+				SortExecutionTable(TArrayView<EntryType>(InOutTable.GetData() + StartTableIndex, EndTableIndex - StartTableIndex));
 			}
 
 			template<typename EntryType, typename FunctionType>

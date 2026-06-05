@@ -78,11 +78,11 @@ struct FNavigationOctreeController
 
 	inline void AddChild(FNavigationElementHandle Parent, const TSharedRef<const FNavigationElement>& Child);
 	inline void RemoveChild(FNavigationElementHandle Parent, const TSharedRef<const FNavigationElement>& Child);
-	inline void GetChildren(FNavigationElementHandle Parent, TArray<const TSharedRef<const FNavigationElement>>& OutChildren) const;
+	inline void GetChildren(FNavigationElementHandle Parent, TArray<TSharedRef<const FNavigationElement>>& OutChildren) const;
 
 private:
 	/** Map of all elements that are tied to indexed navigation parent */
-	TMultiMap<FNavigationElementHandle, const TSharedRef<const FNavigationElement>> OctreeParentChildNodesMap;
+	TMultiMap<FNavigationElementHandle, TSharedRef<const FNavigationElement>> OctreeParentChildNodesMap;
 };
 
 //----------------------------------------------------------------------//
@@ -160,7 +160,7 @@ void FNavigationOctreeController::RemoveChild(const FNavigationElementHandle Par
 	}
 }
 
-void FNavigationOctreeController::GetChildren(const FNavigationElementHandle Parent, TArray<const TSharedRef<const FNavigationElement>>& OutChildren) const
+void FNavigationOctreeController::GetChildren(const FNavigationElementHandle Parent, TArray<TSharedRef<const FNavigationElement>>& OutChildren) const
 {
 	OctreeParentChildNodesMap.MultiFind(Parent, OutChildren);
 }

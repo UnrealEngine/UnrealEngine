@@ -136,7 +136,7 @@ public:
 private:
 	uint32	FindAdjacentClusters( TArray< TMap< uint32, uint32 > >& OutAdjacency, TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
 	void	GroupTriangleClusters( TArrayView< const FClusterRef > LevelClusters, uint32 NumExternalEdges );
-	void	GroupVoxelClusters( TArrayView< const FClusterRef > LevelClusters );
+	void	GroupVoxelClusters( TArrayView< FClusterRef > LevelClusters );
 	void 	GroupCurveClusters(TArrayView<const FClusterRef> LevelClusters);
 
 public:	//TEMP

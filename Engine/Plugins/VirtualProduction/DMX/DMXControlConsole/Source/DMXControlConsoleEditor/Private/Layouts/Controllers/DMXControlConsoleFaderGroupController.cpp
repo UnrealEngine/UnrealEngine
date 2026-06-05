@@ -306,7 +306,7 @@ void UDMXControlConsoleFaderGroupController::DeleteElementController(UDMXControl
 	ElementControllers.Remove(ElementController);
 }
 
-void UDMXControlConsoleFaderGroupController::SortElementControllersByStartingAddress() const
+void UDMXControlConsoleFaderGroupController::SortElementControllersByStartingAddress()
 {
 	// Sort elements
 	for (UDMXControlConsoleElementController* ElementController : ElementControllers)

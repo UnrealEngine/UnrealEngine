@@ -130,7 +130,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @return whether there are no duplicates. The return value matches the results produced by AITEST macros, 
 	 * thus the seemingly reversed function's meaning
 	 */
-	bool ValidateUniqueAndValidEntities(TSharedPtr<FMassEntityManager>& EntityManager, TConstArrayView<FMassEntityHandle> ContainerToTest) const
+	bool ValidateUniqueAndValidEntities(TSharedPtr<FMassEntityManager>& EntityManager, TArrayView<FMassEntityHandle> ContainerToTest) const
 	{
 		ContainerToTest.Sort();
 		for (int32 Index = ContainerToTest.Num() - 1; Index >= 0; --Index)

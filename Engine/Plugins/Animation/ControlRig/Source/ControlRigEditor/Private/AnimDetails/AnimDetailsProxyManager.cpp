@@ -382,7 +382,7 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 				}
 			}
 
-			for (const TTuple<UControlRig*, TArray<FRigElementKey>>& ControlRigToSelectedKeysPair : ControlRigToSelectedKeysMap)
+			for (TTuple<UControlRig*, TArray<FRigElementKey>>& ControlRigToSelectedKeysPair : ControlRigToSelectedKeysMap)
 			{
 				UControlRig* ControlRig = ControlRigToSelectedKeysPair.Key;
 				URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;

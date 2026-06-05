@@ -31,7 +31,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 		RootIndex = AllocateNode();
 		WorkloadStack.Reserve(MinimumNodeCount);
 		Leaves.Reserve(MinimumLeafCount);
-		AddNewWorkload(TArrayView<const FAabbTreeLeafElement>(Elements), RootIndex, 0);
+		AddNewWorkload(TArrayView<FAabbTreeLeafElement>(Elements), RootIndex, 0);
 	}
 
 	bool FStaticAabbTreeTimeSlicer::Run()
@@ -98,7 +98,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 		return LeafIndex;
 	}
 
-	void FStaticAabbTreeTimeSlicer::AddNewWorkload(const TArrayView<const FAabbTreeLeafElement>& InElements, const int32 NodeIndex, const int32 Depth)
+	void FStaticAabbTreeTimeSlicer::AddNewWorkload(const TArrayView<FAabbTreeLeafElement>& InElements, const int32 NodeIndex, const int32 Depth)
 	{
 		FWorkload& Workload = WorkloadStack.Emplace_GetRef();
 		Workload.Elements = InElements;
@@ -120,8 +120,8 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 			RightSize = Count - SplitIndex;
 		}
 
-		TArrayView<const FAabbTreeLeafElement> LeftSlice = ParentWorkload.Elements.Slice(0, SplitIndex);
-		TArrayView<const FAabbTreeLeafElement> RightSlice = ParentWorkload.Elements.Slice(SplitIndex, RightSize);
+		TArrayView<FAabbTreeLeafElement> LeftSlice = ParentWorkload.Elements.Slice(0, SplitIndex);
+		TArrayView<FAabbTreeLeafElement> RightSlice = ParentWorkload.Elements.Slice(SplitIndex, RightSize);
 
 		const int32 NewDepth = ParentWorkload.Depth + 1;
 		const FAabbTreeNode& Node = Nodes[ParentWorkload.NodeIndex];

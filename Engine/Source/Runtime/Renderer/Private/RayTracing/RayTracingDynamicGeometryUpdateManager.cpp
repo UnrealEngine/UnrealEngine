@@ -1092,7 +1092,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer; 
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdate"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
-			[SrcResourceAccessPipelines, ResourceAccessPipelines, DispatchCommands = MakeConstArrayView(*ViewDispatchCommands.Value)](FRHICommandList& RHICmdList)
+			[SrcResourceAccessPipelines, ResourceAccessPipelines, DispatchCommands = MakeArrayView(*ViewDispatchCommands.Value)](FRHICommandList& RHICmdList)
 			{
 				DispatchUpdates(RHICmdList, DispatchCommands, SrcResourceAccessPipelines, ResourceAccessPipelines);
 			});
@@ -1138,7 +1138,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		});
 }
 
-void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& RHICmdList, TConstArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines, ERHIPipeline DstResourceAccessPipelines)
+void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& RHICmdList, TArrayView<FMeshComputeDispatchCommand> DispatchCommands, ERHIPipeline SrcResourceAccessPipelines, ERHIPipeline DstResourceAccessPipelines)
 {
 	if (DispatchCommands.Num() > 0)
 	{

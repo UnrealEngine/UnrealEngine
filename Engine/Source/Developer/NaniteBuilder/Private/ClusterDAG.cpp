@@ -883,7 +883,7 @@ void FClusterDAG::GroupCurveClusters(TArrayView<const FClusterRef> LevelClusters
 	}
 }
 
-void FClusterDAG::GroupVoxelClusters( TArrayView< const FClusterRef > LevelClusters )
+void FClusterDAG::GroupVoxelClusters( TArrayView< FClusterRef > LevelClusters )
 {
 	if( LevelClusters.IsEmpty() )
 		return;

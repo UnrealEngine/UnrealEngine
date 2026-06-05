@@ -123,7 +123,7 @@ TArray<UDMXControlConsoleFaderBase*> UDMXControlConsoleFaderGroup::GetAllFaders(
 	return AllFaders;
 }
 
-void UDMXControlConsoleFaderGroup::SortElementsByStartingAddress() const
+void UDMXControlConsoleFaderGroup::SortElementsByStartingAddress()
 {
 	// Sort elements
 	const auto SortElementsByStartingAddressLambda = [](const TScriptInterface<IDMXControlConsoleFaderGroupElement>& Item)

@@ -46,7 +46,7 @@ public:
 	void ClearCellAttributeControllers();
 
 	/** Sorts the array of Cell Attribute Controllers by the starting address of their Elements */
-	void SortCellAttributeControllersByStartingAddress() const;
+	void SortCellAttributeControllersByStartingAddress();
 
 	/** Gets the array of Cell Attribute Controllers for this Matrix Cell Controller */
 	TArray<UDMXControlConsoleCellAttributeController*> GetCellAttributeControllers() const { return CellAttributeControllers; }

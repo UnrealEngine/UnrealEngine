@@ -43,7 +43,7 @@ public:
 
 	GENERATED_BODY()
 
-	MOVIESCENE_API FMovieSceneSequenceTransform GenerateTransform() const;
+	MOVIESCENE_API FMovieSceneSequenceTransform GenerateTransform();
 
 	MOVIESCENE_API void OnCompiled();
 

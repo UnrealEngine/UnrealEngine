@@ -2152,7 +2152,7 @@ namespace UE::Geometry::MedialAxis
 		{
 			int32 Start = Range * IsIntersectingStart;
 			int32 Count = (Range ? Edges.Num() : IsIntersectingStart) - Start;;
-			TConstArrayView<FIndex2i> EdgesView(Edges.GetData() + Start, Count);
+			TArrayView<FIndex2i> EdgesView(Edges.GetData() + Start, Count);
 			if (EdgesView.IsEmpty())
 			{
 				continue;

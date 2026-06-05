@@ -613,7 +613,7 @@ constexpr inline void Swap(T& A, T& B)
 	// extents should be removed first.
 	static_assert(std::is_move_constructible_v<std::remove_all_extents_t<T>>, "Cannot swap non-movable types");
 
-	if constexpr (TUseBitwiseSwap<T>::Value)
+	if constexpr (TUseBitwiseSwap<T>::Value && !std::is_const_v<T>)
 	{
 		struct FAlignedBytes
 		{

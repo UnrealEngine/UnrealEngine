@@ -60,7 +60,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	// The return value is the size of the left split.
 	// This will swap up to MaxCount items.
 	template <typename ElementType>
-	bool PartitionElementsInPlace(TArrayView<const ElementType>& Elements, const int32 SplitAxis, const FReal SplitPosition, const int32 MaxCount, int32& Start, int32& End, int32& OutSplitIndex)
+	bool PartitionElementsInPlace(TArrayView<ElementType>& Elements, const int32 SplitAxis, const FReal SplitPosition, const int32 MaxCount, int32& Start, int32& End, int32& OutSplitIndex)
 	{
 		int32 Count = 0;
 		while (Start < End && Count < MaxCount)
@@ -92,7 +92,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	// Partitions the elements into two sets: left < split <= right.
 	// The return value is the size of the left split.
 	template <typename ElementType>
-	int32 PartitionElementsInPlace(TArrayView<const ElementType>& Elements, const int32 SplitAxis, const FReal SplitPosition)
+	int32 PartitionElementsInPlace(TArrayView<ElementType>& Elements, const int32 SplitAxis, const FReal SplitPosition)
 	{
 		int32 Start = 0;
 		int32 End = Elements.Num();
@@ -106,7 +106,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	// The return value is the size of the left split.
 	// This will swap up to MaxCount items.
 	template <typename ElementType>
-	bool PartitionElementsInPlace(TArrayView<const ElementType>& Elements, const TArrayView<int32>& BinIndices, const int32 BestSplit, const int32 MaxCount, int32& Start, int32& End, int32& OutSplitIndex)
+	bool PartitionElementsInPlace(TArrayView<ElementType>& Elements, const TArrayView<int32>& BinIndices, const int32 BestSplit, const int32 MaxCount, int32& Start, int32& End, int32& OutSplitIndex)
 	{
 		check(Elements.Num() == BinIndices.Num());
 
@@ -141,7 +141,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 	// The bin indices are not updated.
 	// The return value is the size of the left split.
 	template <typename ElementType>
-	int32 PartitionElementsInPlace(TArrayView<const ElementType>& Elements, const TArrayView<int32>& BinIndices, const int32 BestSplit)
+	int32 PartitionElementsInPlace(TArrayView<ElementType>& Elements, const TArrayView<int32>& BinIndices, const int32 BestSplit)
 	{
 		int32 Start = 0;
 		int32 End = Elements.Num();
@@ -212,7 +212,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 	// Partitions the given entries into two sets using the spatial median heuristic. The result is the size of the left partition.
 	template <typename ElementType>
-	int32 PartitionEntriesWithSpatialMedian(TArrayView<const ElementType>& Elements)
+	int32 PartitionEntriesWithSpatialMedian(TArrayView<ElementType>& Elements)
 	{
 		int32 SplitAxis;
 		FReal SplitPosition;
@@ -222,7 +222,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 	// Partitions the given entries into two sets using the median variance heuristic. The result is the size of the left partition.
 	template <typename ElementType>
-	int32 PartitionEntriesWithMedianVariance(TArrayView<const ElementType>& Elements)
+	int32 PartitionEntriesWithMedianVariance(TArrayView<ElementType>& Elements)
 	{
 		int32 SplitAxis;
 		FReal SplitPosition;
@@ -232,7 +232,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 	// Partitions the given entries into two sets using a binned surface area heuristic. The result is the size of the left partition.
 	template <typename ElementType>
-	int32 PartitionEntriesWithSurfaceArea(TArrayView<const ElementType>& Elements, const int32 BinCount, TArrayView<int32>& BinIndices)
+	int32 PartitionEntriesWithSurfaceArea(TArrayView<ElementType>& Elements, const int32 BinCount, TArrayView<int32>& BinIndices)
 	{
 		check(BinIndices.Num() == Elements.Num());
 

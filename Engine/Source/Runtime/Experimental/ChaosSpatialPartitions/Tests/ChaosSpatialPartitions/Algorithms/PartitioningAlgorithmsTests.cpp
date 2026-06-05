@@ -117,13 +117,13 @@ namespace Chaos::SpatialPartition::LowLevelTest
 		TArray<FTestObject> Objects;
 		SECTION("0 Elements")
 		{
-			TArrayView<const FTestObject> View(Objects);
+			TArrayView<FTestObject> View(Objects);
 			CHECK(0 == AabbTreeAlgorithm::PartitionElementsInPlace(View, SplitAxis, 1));
 		}
 		SECTION("1 Element")
 		{
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3::Zero(), Extents) });
-			TArrayView<const FTestObject> View(Objects);
+			TArrayView<FTestObject> View(Objects);
 
 			SECTION("SplitValue: -1")
 			{
@@ -144,7 +144,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3(-1), Extents) });
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3::Zero(), Extents) });
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3(1), Extents) });
-			TArrayView<const FTestObject> View(Objects);
+			TArrayView<FTestObject> View(Objects);
 
 			SECTION("SplitValue: -2")
 			{
@@ -172,7 +172,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3::Zero(), Extents) });
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3::Zero(), Extents) });
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3::Zero(), Extents) });
-			TArrayView<const FTestObject> View(Objects);
+			TArrayView<FTestObject> View(Objects);
 
 			SECTION("Split Value: -0.1")
 			{
@@ -205,7 +205,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 
 		SECTION("0 Elements")
 		{
-			TArrayView<const FTestObject> ObjectsView(Objects);
+			TArrayView<FTestObject> ObjectsView(Objects);
 			TArrayView<int32> BinsView(Bins);
 			CHECK(0 == AabbTreeAlgorithm::PartitionElementsInPlace(ObjectsView, BinsView, 0));
 		}
@@ -213,7 +213,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 		{
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3::Zero(), Extents) });
 			ComputeBins(Objects, 2, Bins);
-			TArrayView<const FTestObject> ObjectsView(Objects);
+			TArrayView<FTestObject> ObjectsView(Objects);
 			TArrayView<int32> BinsView(Bins);
 
 			SECTION("Split Bin Index: -1")
@@ -236,7 +236,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3::Zero(), Extents) }); // Bin: 0
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3(3.5), Extents) }); // Bin: 1
 			ComputeBins(Objects, 2, Bins);
-			TArrayView<const FTestObject> ObjectsView(Objects);
+			TArrayView<FTestObject> ObjectsView(Objects);
 			TArrayView<int32> BinsView(Bins);
 
 			// Check all bin indices, including ties. In order to verify the array, we have to check the actual objects that are swapped. 
@@ -273,7 +273,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3(1), Extents) }); // Bin: 0
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3(1.9), Extents) }); // Bin: 0
 			ComputeBins(Objects, 2, Bins);
-			TArrayView<const FTestObject> ObjectsView(Objects);
+			TArrayView<FTestObject> ObjectsView(Objects);
 			TArrayView<int32> BinsView(Bins);
 
 			SECTION("Split Bin Index: 0")
@@ -304,7 +304,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 				Spacing[Axis] = 2;
 				BuildObjectList(Objects, 3, 3, 3, Spacing);
 
-				TArrayView<const FTestObject> View(Objects);
+				TArrayView<FTestObject> View(Objects);
 				AabbTreeAlgorithm::ComputeSplitPlaneWithSpatialMedianHeuristic(View, SplitAxis, SplitPosition);
 				CHECK(SplitAxis == Axis);
 				CHECK_THAT(SplitPosition, Catch::Matchers::WithinRel(3.5f));
@@ -327,7 +327,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 					Object.Aabb = BuildAabbCenterExtents(Object.Aabb.GetCenter(), AabbSize);
 				}
 
-				TArrayView<const FTestObject> View(Objects);
+				TArrayView<FTestObject> View(Objects);
 				AabbTreeAlgorithm::ComputeSplitPlaneWithSpatialMedianHeuristic(View, SplitAxis, SplitPosition);
 				CHECK(SplitAxis == Axis);
 				CHECK_THAT(SplitPosition, Catch::Matchers::WithinRel(3.5f));
@@ -360,7 +360,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 				// (5 + -5 + 4) / 7
 				const FReal ExpectedSplitPosition = 4.0 / 7.0;
 
-				TArrayView<const FTestObject> View(Objects);
+				TArrayView<FTestObject> View(Objects);
 				AabbTreeAlgorithm::ComputeSplitPlaneWithMedianVarianceHeuristic(View, SplitAxis, SplitPosition);
 
 				CHECK(SplitAxis == Axis);
@@ -387,7 +387,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			BinIndices.SetNum(Objects.Num());
 			const TArray<bool> ExpectedOrders = { true, false, false, true, true, false };
 
-			TArrayView<const FTestObject> ObjectsView(Objects);
+			TArrayView<FTestObject> ObjectsView(Objects);
 			TArrayView<int32> BinIndicesView(BinIndices);
 			const int32 SplitIndex = AabbTreeAlgorithm::PartitionEntriesWithSurfaceArea(ObjectsView, BinCount, BinIndicesView);
 
@@ -406,7 +406,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			BinIndices.SetNum(Objects.Num());
 			const TArray<bool> ExpectedOrders = { true, false, false, false, true, false };
 
-			TArrayView<const FTestObject> ObjectsView(Objects);
+			TArrayView<FTestObject> ObjectsView(Objects);
 			TArrayView<int32> BinIndicesView(BinIndices);
 			const int32 SplitIndex = AabbTreeAlgorithm::PartitionEntriesWithSurfaceArea(ObjectsView, BinCount, BinIndicesView);
 
@@ -428,7 +428,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3(3, 1, 0), FVec3(1)), .UserData = 4 });
 			Objects.Add(FTestObject{ .Aabb = BuildAabbCenterExtents(FVec3(1, 0, 0), FVec3(1)), .UserData = 5 });
 			BinIndices.SetNum(Objects.Num());
-			TArrayView<const FTestObject> ObjectsView(Objects);
+			TArrayView<FTestObject> ObjectsView(Objects);
 			TArrayView<int32> BinIndicesView(BinIndices);
 
 			SECTION("Bin Count: 3")

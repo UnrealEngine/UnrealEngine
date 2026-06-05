@@ -168,7 +168,7 @@ void UDMXControlConsoleFixturePatchMatrixCell::SetPropertiesFromCell(const FDMXC
 	SortElementsByStartingAddress();
 }
 
-void UDMXControlConsoleFixturePatchMatrixCell::SortElementsByStartingAddress() const
+void UDMXControlConsoleFixturePatchMatrixCell::SortElementsByStartingAddress()
 {
 	const auto SortElementsByStartingAddressLambda = [](const TScriptInterface<IDMXControlConsoleFaderGroupElement>& ItemA, const TScriptInterface<IDMXControlConsoleFaderGroupElement>& ItemB)
 		{

@@ -5079,7 +5079,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 	// Move chunks to new blocks and delete old blocks
 	FPendingChunks DefragPendingChunks;
-	for (const FDefragBlock& DefragBlock : BlocksToDefrag)
+	for (FDefragBlock& DefragBlock : BlocksToDefrag)
 	{
 		if (DefragBlock.ReferencedChunks.IsEmpty() == false)
 		{

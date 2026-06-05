@@ -442,7 +442,7 @@ void AddCopySegment(TArray<FCompactionMetaDataSegment>& CopySegments,
 static FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompactUniformExpressionSet* CompactUniformExpressions,
 	const TCHAR* UniformBufferLayoutInitializerName,
 	const TCHAR* LayoutName, const TCHAR* StructTypeName, const TCHAR* ShaderVariableName,
-	const TArray<FShaderParametersMetadata::FMember>& MembersVS, uint32 StructSize, const TArray<FCompactionMetaDataSegment>& CopySegments)
+	const TArray<FShaderParametersMetadata::FMember>& MembersVS, uint32 StructSize, TArray<FCompactionMetaDataSegment>& CopySegments)
 {
 	if (CompactUniformExpressions == nullptr)
 	{

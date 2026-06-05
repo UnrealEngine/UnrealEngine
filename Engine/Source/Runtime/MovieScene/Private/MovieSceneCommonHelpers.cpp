@@ -1229,7 +1229,7 @@ bool MovieSceneHelpers::ResetSectionOrder(UMovieSceneTrack* Track, const TArray<
 
 void MovieSceneHelpers::GetPrioritySortedCustomBindingTypes(TArray<const TSubclassOf<UMovieSceneCustomBinding>>& OutCustomBindingTypes)
 {
-	OutCustomBindingTypes.Empty();
+	TArray<TSubclassOf<UMovieSceneCustomBinding>> CustomBindingTypes;
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
 		if (It->IsChildOf(UMovieSceneCustomBinding::StaticClass()) && !It->HasAnyClassFlags(CLASS_Abstract))
@@ -1245,11 +1245,17 @@ void MovieSceneHelpers::GetPrioritySortedCustomBindingTypes(TArray<const TSubcla
 			{
 				continue;
 			}
-			OutCustomBindingTypes.Add(*It);
+			CustomBindingTypes.Add(*It);
 		}
 	}// Sort by spawner priority to allow disambiguation for similar object types
-	OutCustomBindingTypes.Sort([](const TSubclassOf<UMovieSceneCustomBinding>& A, const TSubclassOf<UMovieSceneCustomBinding>& B) {
+	CustomBindingTypes.Sort([](const TSubclassOf<UMovieSceneCustomBinding>& A, const TSubclassOf<UMovieSceneCustomBinding>& B) {
 		return A && B && A->GetDefaultObject<UMovieSceneCustomBinding>()->GetCustomBindingPriority() > B->GetDefaultObject<UMovieSceneCustomBinding>()->GetCustomBindingPriority(); });
+
+	OutCustomBindingTypes.Empty();
+	for (const TSubclassOf<UMovieSceneCustomBinding>& Binding : CustomBindingTypes)
+	{
+		OutCustomBindingTypes.Emplace(Binding);
+	}
 }
 
 

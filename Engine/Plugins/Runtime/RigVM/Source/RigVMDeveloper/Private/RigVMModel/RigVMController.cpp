@@ -9139,7 +9139,7 @@ bool URigVMController::SetPinCategory(URigVMPin* InPin, const FString& InCategor
 		if(bSetupUndoRedo)
 		{
 			TArray<FString> CombinedCategories = InPin->GetNode()->PinCategories;
-			const TArray<FString> CategoriesToAdd = InPin->GetNode()->GetParentPinCategories(NewCategory, false, true);
+			TArray<FString> CategoriesToAdd = InPin->GetNode()->GetParentPinCategories(NewCategory, false, true);
 			Algo::Reverse(CategoriesToAdd);
 			for(const FString& CategoryToAdd : CategoriesToAdd)
 			{

@@ -229,7 +229,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 	// determine if all nodes are unit nodes and match their script struct
 	TArray<UScriptStruct*> UnitStructs;
 	TArray<const FRigVMDispatchFactory*> DispatchFactories;
-	TArray<const FRigVMGraphFunctionIdentifier> FunctionIdentifiers;
+	TArray<FRigVMGraphFunctionIdentifier> FunctionIdentifiers;
 	
 	const UClass* NodeClass = InNodes[0]->GetClass();
 	bool bMatchingNodes = true;

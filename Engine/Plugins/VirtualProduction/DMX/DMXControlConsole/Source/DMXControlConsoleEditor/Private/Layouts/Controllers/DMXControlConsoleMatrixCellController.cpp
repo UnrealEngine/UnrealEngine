@@ -196,7 +196,7 @@ void UDMXControlConsoleMatrixCellController::ClearCellAttributeControllers()
 	CellAttributeControllers.Reset();
 }
 
-void UDMXControlConsoleMatrixCellController::SortCellAttributeControllersByStartingAddress() const
+void UDMXControlConsoleMatrixCellController::SortCellAttributeControllersByStartingAddress()
 {
 	// Sort elements
 	for (UDMXControlConsoleCellAttributeController* CellAttributeController : CellAttributeControllers)
