@@ -28,7 +28,6 @@ namespace UE::UAF
 {
 	struct FAnimGraphBuilderContext;
 	struct FSystemBuilderContext;
-	struct FFunctionHandle;
 	struct FModuleEventTickFunction;
 	struct FVariableOverrides;
 	struct FInjectionInfo;
@@ -97,19 +96,6 @@ public:
 
 	// Get the RigVM object we host
 	const URigVM* GetRigVM() const { return RigVM; }
-
-	// Call a function handle using a property bag as arguments.
-	UE_API void CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs);
-
-	// Execute a parameterless function and copy its return value into OutReturnValue.
-	// The function must have exactly 1 arg (the return value output). Returns true on success.
-	UE_API bool ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, void* OutReturnValue, int32 ReturnValueSize);
-
-	// Get a function handle given its stable GUID
-	UE_API UE::UAF::FFunctionHandle GetFunctionHandle(const FGuid& InFunctionGuid) const;
-
-	// Get a function handle given its mangled event name (backward compat)
-	UE_API UE::UAF::FFunctionHandle GetFunctionHandle(FName InEventName) const;
 
 #if WITH_EDITOR
 	// Delegate called in editor when an asset's compilation has started (i.e. asset data that instances rely on is going to change)

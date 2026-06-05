@@ -304,14 +304,32 @@ void UUAFRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsContext Co
 		Context.AddTag(FAssetRegistryTag(UE::UAF::ExportsAnimNextAssetRegistryTag, TagValue, FAssetRegistryTag::TT_Hidden));
 	}
 
+	const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers)));
+	if (HeadersProperty)
 	{
-		FRigVMGraphFunctionHeaderArray FunctionExports;
-		UE::UAF::UncookedOnly::FUtils::GetAssetFunctions(this, FunctionExports);
+		{
+			FRigVMGraphFunctionHeaderArray FunctionExports;
+			UE::UAF::UncookedOnly::FUtils::GetAssetFunctions(this, FunctionExports);
 
-		FString TagValue;
-		const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
-		HeadersProperty->ExportText_Direct(TagValue, &(FunctionExports.Headers), &(FunctionExports.Headers), nullptr, PPF_None, nullptr);
-		Context.AddTag(FAssetRegistryTag(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, TagValue, FAssetRegistryTag::TT_Hidden));
+			if (FunctionExports.Headers.Num() > 0)
+			{
+				FString TagValue;
+				HeadersProperty->ExportText_Direct(TagValue, &(FunctionExports.Headers), &(FunctionExports.Headers), nullptr, PPF_None, nullptr);
+				Context.AddTag(FAssetRegistryTag(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, TagValue, FAssetRegistryTag::TT_Hidden));
+			}
+		}
+
+		{
+			FRigVMGraphFunctionHeaderArray FunctionExports;
+			UE::UAF::UncookedOnly::FUtils::GetAssetPrivateFunctions(this, FunctionExports);
+
+			if (FunctionExports.Headers.Num() > 0)
+			{
+				FString TagValue;
+				HeadersProperty->ExportText_Direct(TagValue, &(FunctionExports.Headers), &(FunctionExports.Headers), nullptr, PPF_None, nullptr);
+				Context.AddTag(FAssetRegistryTag(UE::UAF::AnimNextPrivateGraphFunctionsExportsRegistryTag, TagValue, FAssetRegistryTag::TT_Hidden));
+			}
+		}
 	}
 
 	{
@@ -824,8 +842,18 @@ TObjectPtr<URigVMGraph> UUAFRigVMAssetEditorData::CreateContainedGraphModel(URig
 
 void UUAFRigVMAssetEditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
 {
-	// By default gather & generate event stubs for all public functions so they can be called externally.
+	// Generate event stubs for all functions (public + private) so any can be called externally.
+	// Private functions remain hidden in the picker by default but are shown for intra-asset function references.
 	for (const FRigVMGraphFunctionData& FunctionData : GraphFunctionStore.PublicFunctions)
+	{
+		if (FunctionData.Header.IsValid())
+		{
+			FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
+			AnimNextFunctionHeader.FunctionHeader = FunctionData.Header;
+			OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
+		}
+	}
+	for (const FRigVMGraphFunctionData& FunctionData : GraphFunctionStore.PrivateFunctions)
 	{
 		if (FunctionData.Header.IsValid())
 		{
@@ -955,7 +983,8 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 		CurrentExecuteOutputPin = ExecuteInputPin ? ExecuteInputPin : CurrentExecuteOutputPin;
 
 		// Generate & link input arguments, also generate result variable node but link later
-		TArray<int32> ArgIndices;
+		TArray<uint32> ArgIndexAndDirectionValues;
+		TArray<FName> ArgNames;
 		for (const FRigVMGraphFunctionArgument& Argument : FunctionHeader.Arguments)
 		{
 			// Execution context is captured as arg pins, skip those for internal variable gen
@@ -982,11 +1011,13 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 				{
 					InSettings.ReportError(FString::Printf(TEXT("Failed to link internal variable param node to function: %s -> %s"), *Argument.Name.ToString(), *FunctionHeader.Name.ToString()));
 				}
-				
+
 				continue;
 			}
-			
-			ArgIndices.Add(VariableIndex);
+
+			// Store index and direction as uint32, API uses FArgumentIndexAndDirection as return value(s)
+			ArgIndexAndDirectionValues.Add(FArgumentIndexAndDirection(VariableIndex, bIsGetter).GetValue());
+			ArgNames.Add(Argument.Name);
 
 			if (bIsGetter)
 			{
@@ -1061,7 +1092,8 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 		FunctionData.FunctionGuid = FunctionHeader.Variant.Guid;
 		FunctionData.Name = FunctionHeader.Name;
 		FunctionData.EventName = FName(*WrapperEventName);
-		FunctionData.ArgIndices = MoveTemp(ArgIndices);
+		FunctionData.ArgumentIndexAndDirections = MoveTemp(ArgIndexAndDirectionValues);
+		FunctionData.ArgNames = MoveTemp(ArgNames);
 		Asset->FunctionData.Add(MoveTemp(FunctionData));
 	}
 

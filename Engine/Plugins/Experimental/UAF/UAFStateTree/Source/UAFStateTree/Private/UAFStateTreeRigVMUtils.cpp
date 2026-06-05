@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 
-#include "AnimNextFunctionHandle.h"
+#include "AnimNextFunctionReference.h"
 #include "AnimNextStateTreeEditorOnlyTypes.h"
 #include "AnimNextRigVMAsset.h"
 #include "Graph/AnimNextGraphContextData.h"
@@ -18,7 +18,6 @@
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "StateTreeReference.h"
-#include "Traits/CallFunction.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextSharedVariables.h"
 
@@ -29,20 +28,25 @@ namespace UE::UAF::StateTree
 
 #if WITH_EDITOR
 
-	bool FUtils::IsBindingOutDated(FUAFCallFunctionInfo& CallFunctionInfo, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters)
+	bool FUtils::IsBindingOutDated(const FAnimNextFunctionReference& InFunctionRef, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters)
 	{
 		if (!Parameters.IsValid())
 		{
 			return false;
 		}
 
-		TConstArrayView<FPropertyBagPropertyDesc> CachedDescs = Parameters.GetPropertyBagStruct()->GetPropertyDescs();
+		// Perf: walks the asset-registry public-function exports. Called from GetProgrammaticFunctionHeaders during compile — not on a per-tick path.
+		const FRigVMGraphFunctionHeader Header = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(InFunctionRef);
+		if (!Header.IsValid())
+		{
+			UE_LOGF(LogAnimation, Warning, "FUtils::IsBindingOutDated: failed to resolve function '%ls' — leaving cached binding as-is.", *InFunctionRef.GetDisplayName());
+			return false;
+		}
 
-		// Our function header might be out of date. Get latest
-		CallFunctionInfo.FunctionHeader = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(CallFunctionInfo.FunctionHeader.LibraryPointer);
+		TConstArrayView<FPropertyBagPropertyDesc> CachedDescs = Parameters.GetPropertyBagStruct()->GetPropertyDescs();
 		int32 RigVMFunctionBindableArgumentIndex = 0;
 
-		for (const FRigVMGraphFunctionArgument& Argument : CallFunctionInfo.FunctionHeader.Arguments)
+		for (const FRigVMGraphFunctionArgument& Argument : Header.Arguments)
 		{
 			const bool bIsBindable = Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output;
 			if (bIsBindable && !Argument.bIsInputVariable)
@@ -50,8 +54,20 @@ namespace UE::UAF::StateTree
 				FString CppTypeString = Argument.CPPType.ToString();
 				UObject* CppTypeObject = Argument.CPPTypeObject.Get();
 				FPropertyBagPropertyDesc PropertyDesc = FRigVMMemoryStorageStruct::GeneratePropertyBagDescriptor(FRigVMPropertyDescription(Argument.Name, CppTypeString, CppTypeObject, Argument.DefaultValue));
+				if (Argument.Direction == ERigVMPinDirection::Output)
+				{
+					// Mirror the flag transformation in RegenerateParameterPropertyBag so the comparison catches legacy bags
+					// where the cached desc lacks CPF_OutParm (output would otherwise be treated as input at dispatch).
+					PropertyDesc.PropertyFlags &= ~CPF_Edit;
+					PropertyDesc.PropertyFlags |= CPF_OutParm;
+				}
 
 				if (!CachedDescs.IsValidIndex(RigVMFunctionBindableArgumentIndex) || CachedDescs[RigVMFunctionBindableArgumentIndex] != PropertyDesc)
+				{
+					return true;
+				}
+
+				if (Argument.Direction == ERigVMPinDirection::Output && !(CachedDescs[RigVMFunctionBindableArgumentIndex].PropertyFlags & CPF_OutParm))
 				{
 					return true;
 				}
@@ -75,12 +91,20 @@ namespace UE::UAF::StateTree
 		return false;
 	}
 
-	void FUtils::RegenerateParameterPropertyBag(FUAFCallFunctionInfo& CallFunctionInfo, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters, int32& ResultIndex)
+	void FUtils::RegenerateParameterPropertyBag(const FAnimNextFunctionReference& InFunctionRef, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters, int32& ResultIndex)
 	{
+		// Perf: walks the asset-registry public-function exports. Called on function-pick / asset-reload — not per tick.
+		const FRigVMGraphFunctionHeader Header = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(InFunctionRef);
+		if (!Header.IsValid())
+		{
+			UE_LOGF(LogAnimation, Warning, "FUtils::RegenerateParameterPropertyBag: failed to resolve function '%ls' — preserving current parameter bag.", *InFunctionRef.GetDisplayName());
+			return;
+		}
+
 		// Default values may not have been captured (Ex: old content). Always propagate values in this case.
 		bool bDefaultValuesCached = DefaultValues.IsValid();
 
-		// Before we regenerate, get a list of GUIDs for changed values. We will  migrate these over current defaults
+		// Before we regenerate, get a list of GUIDs for changed values. We will migrate these over current defaults
 		TArray<FGuid, TInlineAllocator<4>> ChangedValuePropertyIDs = {};
 		ChangedValuePropertyIDs.Reserve(DefaultValues.GetNumPropertiesInBag());
 		if (bDefaultValuesCached && ensure(DefaultValues.GetNumPropertiesInBag() == Parameters.GetNumPropertiesInBag()))
@@ -107,8 +131,8 @@ namespace UE::UAF::StateTree
 
 		TArray<FPropertyBagPropertyDesc, TInlineAllocator<4>> PropertyDescs;
 		TArray<FStringView, TInlineAllocator<4>> DefaultValueStrings;
-		PropertyDescs.Reserve(CallFunctionInfo.FunctionHeader.Arguments.Num());
-		for (const FRigVMGraphFunctionArgument& Argument : CallFunctionInfo.FunctionHeader.Arguments)
+		PropertyDescs.Reserve(Header.Arguments.Num());
+		for (const FRigVMGraphFunctionArgument& Argument : Header.Arguments)
 		{
 			const bool bIsBindable = Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output;
 			if (bIsBindable && !Argument.bIsInputVariable)
@@ -119,6 +143,8 @@ namespace UE::UAF::StateTree
 				if (Argument.Direction == ERigVMPinDirection::Output)
 				{
 					PropertyDesc.PropertyFlags &= ~CPF_Edit;	// Hide the results from the UI
+					// Required for distinguishing entries when invoking function itself (needs input/output parameter split)
+					PropertyDesc.PropertyFlags |= CPF_OutParm;
 					ResultIndex = PropertyDescs.Num();
 				}
 

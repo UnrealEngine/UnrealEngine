@@ -12,6 +12,7 @@ namespace UE::UAF
 	struct FLatentPropertyHandle;
 }
 
+// Currently unused; preserved as a typed graph-instance view for future callers.
 USTRUCT()
 struct FAnimNextGraphContextData : public FUAFAssetContextData
 {

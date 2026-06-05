@@ -817,5 +817,8 @@ FORTNITE_MAIN_VERSION(MergePCGMetadataAttributeBaseAndGeneric, 267)
 // AnimSequenceTransformProviderData supports multiple layers
 FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderLayers, 268)
 
+// UAF function-reference refactor: trait, state-tree, and bindable identify functions via FAnimNextFunctionReference
+FORTNITE_MAIN_VERSION(UAFFunctionRefactor, 269)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

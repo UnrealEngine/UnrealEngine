@@ -114,6 +114,7 @@ private:
 		const FSlateBrush* ReturnTypeIcon = nullptr;
 		FSlateColor ReturnTypeColor = FLinearColor::Gray;
 		FText ReturnTypeName;
+		bool bIsPrivate = false;
 	};
 
 	struct FAssetEntry : FEntry

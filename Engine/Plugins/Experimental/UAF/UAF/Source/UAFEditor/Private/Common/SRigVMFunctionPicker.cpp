@@ -70,7 +70,9 @@ class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker
 			.Image(Entry->Icon)
 		];
 
-		// Entry name
+		// Entry name — italic for private functions to flag them as intra-asset implementation details.
+		const bool bIsPrivateFunction = Entry->Type == SRigVMFunctionPicker::EEntryType::Function
+			&& StaticCastSharedPtr<SRigVMFunctionPicker::FFunctionEntry>(Entry)->bIsPrivate;
 		RowContent->AddSlot()
 		.AutoWidth()
 		.Padding(4.0f, 2.0f)
@@ -79,6 +81,7 @@ class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker
 			SNew(STextBlock)
 			.Text(Entry->Name)
 			.HighlightText(HighlightText)
+			.Font(bIsPrivateFunction ? FCoreStyle::GetDefaultFontStyle("Italic", 10) : FCoreStyle::GetDefaultFontStyle("Regular", 10))
 		];
 
 		// GUID (debug, gated by UAF.Editor.ShowBindingGuids). Only meaningful for function entries.
@@ -337,14 +340,16 @@ void SRigVMFunctionPicker::RefreshEntries()
 		FilteredEntries.Add(NewFunctionEntry);
 	}
 
-	// Only show public functions — private functions are not compiled into FunctionData
-	// and cannot be called via CallFunction at runtime.
+	// Public functions are shown for every asset the picker considers. Private functions are only included for the binding's
+	// outer asset (FilterAssets[0]) in context-sensitive mode — they're intra-asset implementation details.
 	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
 
 	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
 	// TODO: Ideally we can filter functions by schema or execute context, but right now we dont expose the schema and function execute contexts are
 	// all FRigVMExecuteContext, rather than the 'most derived' context in the function.
 	//	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+
+	TSet<FGuid> PrivateFunctionGuids;
 
 	// Context sensitivity: remove assets not in FilterAssets
 	if (bIsContextSensitive && FilterAssets.Num() > 0)
@@ -368,6 +373,25 @@ void SRigVMFunctionPicker::RefreshEntries()
 				It.RemoveCurrent();
 			}
 		}
+
+		// Append the primary asset's private functions — only visible to intra-asset bindings.
+		if (const UUAFRigVMAsset* PrimaryAsset = FilterAssets[0].Get())
+		{
+			const FAssetData PrimaryAssetData(const_cast<UUAFRigVMAsset*>(PrimaryAsset));
+			const FString PrivateTagValue = PrimaryAssetData.GetTagValueRef<FString>(AnimNextPrivateGraphFunctionsExportsRegistryTag);
+			if (const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers))))
+			{
+				FRigVMGraphFunctionHeaderArray PrivateHeaders;
+				if (HeadersProperty->ImportText_Direct(*PrivateTagValue, &PrivateHeaders, nullptr, EPropertyPortFlags::PPF_None) != nullptr)
+				{
+					for (const FRigVMGraphFunctionHeader& Header : PrivateHeaders.Headers)
+					{
+						PrivateFunctionGuids.Add(Header.Variant.Guid);
+					}
+					FunctionExports.FindOrAdd(PrimaryAssetData).Headers.Append(MoveTemp(PrivateHeaders.Headers));
+				}
+			}
+		}
 	}
 
 	for(const TPair<FAssetData, FRigVMGraphFunctionHeaderArray>& AssetExport : FunctionExports)
@@ -376,7 +400,6 @@ void SRigVMFunctionPicker::RefreshEntries()
 		AssetEntry->Name = FText::FromName(AssetExport.Key.AssetName);
 		AssetEntry->ToolTip = FText::FromString(AssetExport.Key.GetFullName());
 		AssetEntry->Asset = AssetExport.Key;
-		Entries.Add(AssetEntry);
 
 		for(const FRigVMGraphFunctionHeader& FunctionHeader : AssetExport.Value.Headers)
 		{
@@ -387,11 +410,15 @@ void SRigVMFunctionPicker::RefreshEntries()
 
 			TSharedPtr<FFunctionEntry> FunctionEntry = MakeShared<FFunctionEntry>();
 			FunctionEntry->Name = FText::FromName(FunctionHeader.Name);
+			FunctionEntry->bIsPrivate = PrivateFunctionGuids.Contains(FunctionHeader.Variant.Guid);
+			const FText DisplayName = FunctionEntry->bIsPrivate
+				? FText::Format(LOCTEXT("FunctionEntryPrivateDisplayName", "{0} (private)"), FText::FromName(FunctionHeader.Name))
+				: FText::FromName(FunctionHeader.Name);
 			if (FunctionHeader.Description.Len() > 0)
 			{
 				FunctionEntry->ToolTip = FText::Format(
 					LOCTEXT("FunctionEntryTooltipWithDescription", "{0}\nAsset: {1}\n{2}"),
-					FText::FromName(FunctionHeader.Name),
+					DisplayName,
 					FText::FromString(AssetExport.Key.GetObjectPathString()),
 					FText::FromString(FunctionHeader.Description));
 			}
@@ -399,7 +426,7 @@ void SRigVMFunctionPicker::RefreshEntries()
 			{
 				FunctionEntry->ToolTip = FText::Format(
 					LOCTEXT("FunctionEntryTooltip", "{0}\nAsset: {1}"),
-					FText::FromName(FunctionHeader.Name),
+					DisplayName,
 					FText::FromString(AssetExport.Key.GetObjectPathString()));
 			}
 			FunctionEntry->Icon = FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
@@ -421,6 +448,12 @@ void SRigVMFunctionPicker::RefreshEntries()
 			}
 
 			AssetEntry->Functions.Add(FunctionEntry);
+		}
+
+		// Skip asset rows with no displayable functions (e.g. shared-variable assets without any function exports).
+		if (!AssetEntry->Functions.IsEmpty())
+		{
+			Entries.Add(AssetEntry);
 		}
 	}
 

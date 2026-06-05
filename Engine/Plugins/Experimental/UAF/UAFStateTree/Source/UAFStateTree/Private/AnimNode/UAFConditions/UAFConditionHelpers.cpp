@@ -91,8 +91,7 @@ FText GetBindableDisplayText(const FBindableValueBase& Bindable, EStateTreeNodeF
 	if (Binding->SourceType == EUAFBindingSourceType::Function)
 	{
 #if WITH_EDITORONLY_DATA
-		Name = Binding->SourceFunction.GetEventName().ToString();
-		Name.RemoveFromStart(TEXT("__InternalCall_"));
+		Name = Binding->SourceFunction.GetDisplayName();
 #endif
 	}
 	else

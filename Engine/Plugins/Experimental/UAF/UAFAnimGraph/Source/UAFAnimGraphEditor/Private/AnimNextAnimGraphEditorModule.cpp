@@ -22,8 +22,6 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "Graph/AnimNextGraphPanelNodeFactory.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
-#include "Traits/AnimNextCallFunctionSharedDataDetails.h"
-#include "Traits/UAFCallFunctionInfoDetails.h"
 #include "Traits/CallFunction.h"
 #include "IWorkspaceEditor.h"
 #include "Graph/AnimGraphEditorSchemaActions.h"
@@ -79,12 +77,6 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			GetMutableDefault<UAnimNextAnimGraphSettings>());
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.RegisterCustomPropertyTypeLayout(
-			FAnimNextCallFunctionSharedData::StaticStruct()->GetFName(),
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionSharedDataDetails>(); }));
-		PropertyModule.RegisterCustomPropertyTypeLayout(
-			FUAFCallFunctionInfo::StaticStruct()->GetFName(),
-			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionInfoDetails>(); }));
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 					FAnimNextAnimGraph::StaticStruct()->GetFName(),
 					FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextGraphDetails>(); }));
@@ -201,7 +193,6 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		if(FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 		{
 			FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextCallFunctionSharedData");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextAnimGraph");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFactoryParamsDetails");
 			PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextSequenceTraceInfo");

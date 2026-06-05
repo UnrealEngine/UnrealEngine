@@ -3,9 +3,11 @@
 #pragma once
 
 #include "UAFAssetInstanceComponent.h"
+#include "AnimNextFunctionReference.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Script/ScriptEventPhase.h"
 #include "Script/ScriptEventTickFunctionBindings.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "UAFScriptComponent.generated.h"
 
@@ -18,6 +20,111 @@ struct FUAFScriptComponent;
 
 namespace UE::UAF
 {
+
+// Per-arg binding for a function call. Caller owns Memory; Property selects the typed copy path, otherwise a raw size-based memcpy is used.
+struct FFunctionArg
+{
+	static FFunctionArg NamedArgument(const FName& InName, void* Memory, int32 Size) { return FFunctionArg(InName, nullptr, Memory, Size); }
+	static FFunctionArg ReturnValue(void* Memory, int32 Size) { return FFunctionArg(NAME_None, nullptr, Memory, Size); }
+
+	static FFunctionArg TypedReturnValue(const FProperty* InProperty, void* InMemory)
+	{
+		checkf(InProperty, TEXT("FFunctionArg::TypedReturnValue requires a non-null FProperty — use ReturnValue(Memory, Size) for untyped buffers."));
+		return FFunctionArg(NAME_None, InProperty, InMemory, InProperty->GetElementSize());
+	}
+
+
+	// This assumes the property bag naming matches the function argument
+	static FFunctionArg FromPropertyBagDesc(const FPropertyBagPropertyDesc& InDesc, void* Memory)
+	{
+		checkf(InDesc.CachedProperty, TEXT("Missing property ptr for description"));
+		return FFunctionArg(InDesc.CachedProperty->GetFName(), InDesc.CachedProperty, Memory, InDesc.CachedProperty->GetElementSize());
+	}
+
+	// Builds FFunctionArg views over a property bag, splitting into Inputs/Outputs by CPF_OutParm.
+	// Each Arg's Memory aliases the bag storage — valid until the bag's schema or storage changes.
+	// Returns false on a malformed bag (missing CachedProperty); on success an empty bag yields empty arrays.
+	static bool BuildFromBag(FInstancedPropertyBag& InBag, TArray<FFunctionArg, TInlineAllocator<8>>& OutInputs, TArray<FFunctionArg, TInlineAllocator<8>>& OutOutputs)
+	{
+		OutInputs.Reset();
+		OutOutputs.Reset();
+
+		const UPropertyBag* BagStruct = InBag.GetPropertyBagStruct();
+		if (BagStruct == nullptr)
+		{
+			return true;
+		}
+
+		TConstArrayView<FPropertyBagPropertyDesc> Descs = BagStruct->GetPropertyDescs();
+		void* ContainerPtr = InBag.GetMutableValue().GetMemory();
+
+		for (const FPropertyBagPropertyDesc& Desc : Descs)
+		{
+			if (!ensureMsgf(Desc.CachedProperty != nullptr, TEXT("FFunctionArg::BuildFromBag: property '%s' has no cached property."), *Desc.Name.ToString()))
+			{
+				return false;
+			}
+
+			FFunctionArg Arg = FFunctionArg::FromPropertyBagDesc(Desc, Desc.CachedProperty->ContainerPtrToValuePtr<void>(ContainerPtr));
+			((Desc.PropertyFlags & CPF_OutParm) ? OutOutputs : OutInputs).Add(Arg);
+		}
+
+		return true;
+	}
+
+	// Argument name for name-based routing. NAME_None on a single-output call selects the function's return value.
+	FName Name;
+
+	// Optional typed property for typed copy + coercion; null falls back to a raw size-based copy.
+	const FProperty* Property = nullptr;
+
+	// Caller-owned memory the dispatch reads from (Inputs) or writes to (Outputs).
+	void* Memory = nullptr;
+
+	// Raw byte size — only used when Property is null. For typed (Property != null) bindings the
+	// property's element size is authoritative.
+	int32 Size = 0;
+	
+	// TODO can reduce size of struct by union-ing size and name, needs protected variables + accessors
+protected:
+	FFunctionArg(const FName& InName, const FProperty* InProperty, void* InMemory, int32 InSize) : Name(InName), Property(InProperty), Memory(InMemory), Size(InSize)
+	{
+		checkf(InMemory, TEXT("FFunctionArg requires a non-null Memory pointer."));
+		checkf(InProperty || InSize > 0, TEXT("FFunctionArg requires either a non-null Property or a non-zero Size."));
+	}
+};
+
+// Function-call descriptor. Inputs/Outputs declare per-binding direction; construct via the static factories.
+struct FFunctionCall
+{	
+	static FFunctionCall VoidFunctionCall(const FAnimNextFunctionReference& Function)
+	{
+		return FFunctionCall(Function, {}, {});
+	}
+	
+	static FFunctionCall ReturnValueFunctionCall(const FAnimNextFunctionReference& Function, FFunctionArg& ReturnArgument)
+	{
+		return FFunctionCall(Function, {}, MakeArrayView(&ReturnArgument, 1));
+	}	
+		
+	static FFunctionCall MultiArgumentFunctionCall(const FAnimNextFunctionReference& Function, TConstArrayView<FFunctionArg> Inputs, TArrayView<FFunctionArg> Outputs)
+	{
+		return FFunctionCall(Function, Inputs, Outputs);
+	}
+
+	// The function reference to call.
+	FAnimNextFunctionReference Function;
+
+	// Input bindings — dispatch reads from each FFunctionArg::Memory before VM execution.
+	TConstArrayView<FFunctionArg> Inputs;
+
+	// Output bindings — dispatch writes to each FFunctionArg::Memory after VM execution.
+	TArrayView<FFunctionArg> Outputs;
+
+protected:
+	FFunctionCall(const FAnimNextFunctionReference& InFunction, TConstArrayView<FFunctionArg> InputArguments, TArrayView<FFunctionArg> OutputArguments) : Function(InFunction), Inputs(InputArguments), Outputs(OutputArguments) {}
+
+};
 
 // Implemented script event
 struct FScriptEvent
@@ -109,6 +216,9 @@ struct FUAFScriptComponent : public FUAFAssetInstanceComponent
 
 	// Get info about all script events that are implemented in this component
 	virtual TConstArrayView<UE::UAF::FScriptEventInfo> GetScriptEvents() PURE_VIRTUAL(FUAFScriptComponent::GetScriptEvents, return TConstArrayView<UE::UAF::FScriptEventInfo>(); )
+
+	// Call a function (with optional in and outputs) left up to derived components to implement. Expected to return true on success.
+	virtual bool CallFunction(const UE::UAF::FFunctionCall& InCall) { return false; }
 };
 
 template<>

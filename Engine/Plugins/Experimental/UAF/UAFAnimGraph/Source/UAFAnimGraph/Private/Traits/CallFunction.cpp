@@ -2,14 +2,13 @@
 
 #include "Traits/CallFunction.h"
 
+#include "AnimNextRigVMAsset.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextGraphContextData.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitCore/NodeInstance.h"
 #include "AnimNextAnimGraphStats.h"
-#include "AnimNextExecuteContext.h"
-#include "Script/UAFRigVMComponent.h"
+#include "Script/UAFScriptComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CallFunction)
 
@@ -47,8 +46,8 @@ namespace UE::UAF
 
 	void FCallFunctionTrait::CallFunctionForMatchingSite(const TTraitBinding<IUpdate>& InBinding, const FTraitUpdateState& InTraitState, EAnimNextCallFunctionCallSite InCallSite) const
 	{
-		const FSharedData& SharedData = *InBinding.GetSharedData<FSharedData>(); 
-		if(SharedData.CallSite != InCallSite || SharedData.FunctionEvent.IsNone())
+		const FSharedData& SharedData = *InBinding.GetSharedData<FSharedData>();
+		if (SharedData.CallSite != InCallSite || SharedData.FunctionReference.IsNone())
 		{
 			return;
 		}
@@ -57,15 +56,13 @@ namespace UE::UAF
 
 		FNodeInstance* ParentNodeInstance = InBinding.GetTraitPtr().GetNodeInstance();
 		FAnimNextGraphInstance& GraphInstance = ParentNodeInstance->GetOwner();
-		FUAFRigVMComponent* RigVMComponent = GraphInstance.TryGetComponent<FUAFRigVMComponent>();
-		if (RigVMComponent == nullptr)
+		FUAFScriptComponent* ScriptComponent = GraphInstance.TryGetComponent<FUAFScriptComponent>();
+		if (ScriptComponent == nullptr)
 		{
 			return;
 		}
 
-		FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent->GetExtendedExecuteContext();
-		FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
-		FAnimNextGraphContextData ContextData(GraphInstance, SharedData.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
-		RigVMComponent->CallEventByName(ContextData);
+		// Fire-and-forget: no input args, no return-value consumption
+		ScriptComponent->CallFunction(FFunctionCall::VoidFunctionCall(SharedData.FunctionReference));
 	}
 }

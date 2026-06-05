@@ -15,6 +15,7 @@
 
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
+#include "AnimNextRigVMAssetEditorData.h"
 #include "Common/SRigVMFunctionPicker.h"
 #include "Variables/SVariablePicker.h"
 #include "UncookedOnlyUtils.h"
@@ -249,56 +250,18 @@ enum class EFunctionBindingStatus { Valid, FunctionNotFound, ReturnTypeIncompati
 EFunctionBindingStatus ValidateFunctionBinding(
 	const FAnimNextFunctionReference& InFunction,
 	const FAnimNextParamType& InTargetType,
-	const UUAFRigVMAsset* InAsset,
 	FName* OutResolvedName = nullptr)
 {
-	// Collect public function headers to validate against.
-	FRigVMGraphFunctionHeaderArray AllHeaders;
-	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> PublicExports;
-	UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, PublicExports);
-
-	if (InAsset)
+	const FRigVMGraphFunctionHeader Header = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(InFunction);
+	if (!Header.IsValid())
 	{
-		// Prefer the specific asset's exports when available.
-		if (const FRigVMGraphFunctionHeaderArray* AssetPublicHeaders = PublicExports.Find(FAssetData(InAsset)))
-		{
-			AllHeaders.Headers.Append(AssetPublicHeaders->Headers);
-		}
+		return EFunctionBindingStatus::FunctionNotFound;
 	}
-	else
+	if (OutResolvedName)
 	{
-		// No asset context (e.g. chooser table) -- search all public exports.
-		for (const TPair<FAssetData, FRigVMGraphFunctionHeaderArray>& Pair : PublicExports)
-		{
-			AllHeaders.Headers.Append(Pair.Value.Headers);
-		}
+		*OutResolvedName = Header.Name;
 	}
-
-	// Match by GUID first (rename-robust), fall back to name if GUID is invalid (legacy data)
-	const FGuid& FunctionGuid = InFunction.GetFunctionGuid();
-	FString FuncName = InFunction.GetEventName().ToString();
-	FuncName.RemoveFromStart(TEXT("__InternalCall_"));
-
-	for (const FRigVMGraphFunctionHeader& Header : AllHeaders.Headers)
-	{
-		const bool bMatches = FunctionGuid.IsValid()
-			? (Header.Variant.Guid == FunctionGuid)
-			: (Header.Name == FName(*FuncName));
-
-		if (bMatches)
-		{
-			if (OutResolvedName)
-			{
-				*OutResolvedName = Header.Name;
-			}
-			if (IsFunctionCompatibleWithBindableType(Header, InTargetType))
-			{
-				return EFunctionBindingStatus::Valid;
-			}
-			return EFunctionBindingStatus::ReturnTypeIncompatible;
-		}
-	}
-	return EFunctionBindingStatus::FunctionNotFound;
+	return IsFunctionCompatibleWithBindableType(Header, InTargetType) ? EFunctionBindingStatus::Valid : EFunctionBindingStatus::ReturnTypeIncompatible;
 }
 
 } // anonymous namespace
@@ -813,7 +776,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	EFunctionBindingStatus CachedFunctionStatus = EFunctionBindingStatus::Valid;
 	FName CachedFunctionDisplayName;
 	PropertyHandle->EnumerateConstRawData(
-		[&CachedFunctionStatus, &CachedFunctionDisplayName, TargetParamType, WeakAsset = CurrentRigVMAsset](const void* RawData, const int32, const int32) -> bool
+		[&CachedFunctionStatus, &CachedFunctionDisplayName, TargetParamType](const void* RawData, const int32, const int32) -> bool
 		{
 			if (RawData == nullptr)
 			{
@@ -824,9 +787,7 @@ void FBindableValueCustomization::CustomizeHeader(
 			{
 				if (Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone())
 				{
-					CachedFunctionStatus = ValidateFunctionBinding(
-						Binding->SourceFunction, TargetParamType, Cast<UUAFRigVMAsset>(WeakAsset.Get()),
-						&CachedFunctionDisplayName);
+					CachedFunctionStatus = ValidateFunctionBinding(Binding->SourceFunction, TargetParamType, &CachedFunctionDisplayName);
 				}
 			}
 			return false;
@@ -1026,7 +987,7 @@ void FBindableValueCustomization::CustomizeHeader(
 											else
 											{
 												Name = Binding->SourceFunction.GetEventName().ToString();
-												Name.RemoveFromStart(TEXT("__InternalCall_"));
+												Name.RemoveFromStart(UE::UAF::InternalFunctionPrefix);
 											}
 
 											if (CachedFunctionStatus == EFunctionBindingStatus::FunctionNotFound)
@@ -1090,16 +1051,19 @@ void FBindableValueCustomization::CustomizeHeader(
 								return;
 							}
 
-							const UUAFRigVMAsset* Asset = WeakAsset.Get();
-							FUAFPropertyBinding NewBinding;
-							NewBinding.SourceType = EUAFBindingSourceType::Function;
-							NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
-							SetBindingDirect(Handle, NewBinding);
-									
-							// Refresh to allow the binding widget alignment to change correctly 	
-							if (PropertyUtilities.IsValid())
+							if (const UUAFRigVMAssetEditorData* EditorData = Cast<UUAFRigVMAssetEditorData>(InHeader.LibraryPointer.GetAssetData().GetAsset()))
 							{
-								PropertyUtilities->RequestForceRefresh();
+								const UUAFRigVMAsset* Asset = UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData);
+								FUAFPropertyBinding NewBinding;
+								NewBinding.SourceType = EUAFBindingSourceType::Function;
+								NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
+								SetBindingDirect(Handle, NewBinding);
+
+								// Refresh to allow the binding widget alignment to change correctly
+								if (PropertyUtilities.IsValid())
+								{
+									PropertyUtilities->RequestForceRefresh();
+								}
 							}
 						})
 					];

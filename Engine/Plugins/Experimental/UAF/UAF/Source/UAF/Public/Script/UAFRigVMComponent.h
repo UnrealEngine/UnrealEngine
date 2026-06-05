@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,8 +8,23 @@
 
 struct FAnimNextGraphInstance;
 struct FAnimNextModuleInstance;
+struct FAnimNextRigVMFunctionData;
+struct FUAFInstanceVariableContainer;
+class UUAFRigVMAsset;
 
 #define UE_API UAF_API
+
+USTRUCT()
+struct FUAFRigVMEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<URigVM> VM;
+
+	UPROPERTY(Transient)
+	FRigVMExtendedExecuteContext ExtendedExecuteContext;
+};
 
 // Asset instance component supplying work memory for RigVM execution
 USTRUCT()
@@ -24,9 +39,12 @@ struct FUAFRigVMComponent : public FUAFScriptComponent
 #if DO_CHECK
 		check(bIsInitialized);
 #endif
-		check(ExtendedExecuteContext.VMHash != 0);
-		return ExtendedExecuteContext;
+		check(InstanceAssetEntry.ExtendedExecuteContext.VMHash != 0);
+		return InstanceAssetEntry.ExtendedExecuteContext;
 	}
+
+	// Resolves the function reference, then dispatches into the resulting VM.
+	UE_API virtual bool CallFunction(const UE::UAF::FFunctionCall& InCall) override;
 
 	// FUAFScriptComponent interface
 	virtual void CallEventByName(TConstStructView<FUAFScriptContextData> InContextData) override
@@ -38,28 +56,59 @@ struct FUAFRigVMComponent : public FUAFScriptComponent
 private:
 	// Calls an event in RigVM with appropriate context setup
 	UE_API static void StaticCallEvent(TStructView<FUAFScriptComponent> InScriptComponent, TConstStructView<FUAFScriptContextData> InContextData);
-	
+
 	// FUAFAssetInstanceComponent interface
 	virtual void OnBindToInstance() override;
+
+	static bool CallFunctionOnAsset(const FAnimNextRigVMFunctionData& InFunction, UUAFRigVMAsset& InTargetAsset, FRigVMExtendedExecuteContext& InTargetContext, const UE::UAF::FFunctionCall& InCall);
+
+	// Copies an input argument into VM memory; returns false on size/type mismatch the coercion path can't resolve.
+	static bool CopyInputArgument(const UE::UAF::FFunctionArg& InputArg, const FProperty* ArgProperty, void* ArgMemory);
+	// Copies an output argument out of VM memory; handles float/double, integer-width, and enum/byte coercion. returns false on size/type mismatch the coercion path can't resolve.
+	static bool CopyOutputArgument(const UE::UAF::FFunctionArg& OutputArg, const FProperty* ArgProperty, const void* ArgMemory);
+
+	// Handles type-coercion from float<->double, (unsigned)integer-types, and enums (through it underlying storage type), returns false if coercion failed
+	static bool CopyArgumentCoerced(const FProperty* SrcProp, const void* SrcMem, int32 SrcSize, const FProperty* DstProp, void* DstMem, int32 DstSize);
+	
+	static const FAnimNextRigVMFunctionData* FindFunctionData(const UUAFRigVMAsset& Asset, const FAnimNextFunctionReference& Ref);
+
+	static void InitEntry(FUAFRigVMEntry& OutEntry, const UUAFRigVMAsset* InAsset, TConstArrayView<TSharedRef<FUAFInstanceVariableContainer>> InContainers, int32 InExpectedExternalVariableCount);
+
+	// Returned pointer remains valid across subsequent array growth (entries live on the heap behind TSharedPtr indirection).
+	FUAFRigVMEntry* GetOrCreateReferencedAssetEntry(const UObject* InReferencedAsset, const FUAFAssetInstance& InCallingInstance);
 
 	friend FAnimNextGraphInstance;
 	friend FAnimNextModuleInstance;
 
-	// Cached events 
-	TArray<UE::UAF::FScriptEventInfo> ImplementedEvents; 
+	// Cached events
+	TArray<UE::UAF::FScriptEventInfo> ImplementedEvents;
 
-	// Extended execute context instance for our asset instance, we own it
+	// VM context for the host instance's own asset
 	UPROPERTY(Transient)
-	FRigVMExtendedExecuteContext ExtendedExecuteContext;
+	FUAFRigVMEntry InstanceAssetEntry;
 
-	// VM used for execution
+	// Dispatch-only entries for cross-VM calls into referenced assets. TSharedPtr storage keeps memory stable across array resizing
+	TArray<TSharedPtr<FUAFRigVMEntry>> ReferencedAssetEntries;
+
 	UPROPERTY(Transient)
-	TObjectPtr<URigVM> VM;
+	TMap<TObjectPtr<const UObject>, int32> ReferencedAssetEntryIndexByAsset;
 
 #if DO_CHECK
 	// Flag for initialization checks
 	bool bIsInitialized = false;
 #endif
+
+public:
+	// Required to track ReferencedAssetEntries
+	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
+};
+
+template<> struct TStructOpsTypeTraits<FUAFRigVMComponent> : public TStructOpsTypeTraitsBase2<FUAFRigVMComponent>
+{
+	enum 
+	{
+		WithAddStructReferencedObjects = true 
+	};
 };
 
 #undef UE_API

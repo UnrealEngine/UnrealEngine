@@ -281,7 +281,7 @@ public:
 	{
 		if (InAsset)
 		{
-			FName EventName = FName(TEXT("__InternalCall_") + InFunctionName.ToString());
+			const FName EventName = UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName);
 			for (const FAnimNextRigVMFunctionData& Data : InAsset->FunctionData)
 			{
 				if (Data.EventName == EventName)
@@ -291,22 +291,6 @@ public:
 			}
 		}
 		return FGuid();
-	}
-
-	// Test helper: register a function in the asset's FunctionData array so it can be called
-	// via GetFunctionHandle/ExecuteParameterlessFunction. This is needed because
-	// BuildFunctionWrapperEvents only processes programmatic function headers (from traits),
-	// not user-created graph functions.
-	static void AddTestFunctionData(UUAFRigVMAsset* InAsset, FName InFunctionName, FName InEventName, TArray<int32> InArgIndices)
-	{
-		if (InAsset)
-		{
-			FAnimNextRigVMFunctionData NewData;
-			NewData.Name = InFunctionName;
-			NewData.EventName = InEventName;
-			NewData.ArgIndices = MoveTemp(InArgIndices);
-			InAsset->FunctionData.Add(MoveTemp(NewData));
-		}
 	}
 
 	UFUNCTION(BlueprintPure, Category="UAFTest", meta=(ScriptMethod))

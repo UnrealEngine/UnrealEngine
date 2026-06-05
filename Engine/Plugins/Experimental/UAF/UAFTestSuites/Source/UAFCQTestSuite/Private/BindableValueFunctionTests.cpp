@@ -84,9 +84,7 @@ FUAFPropertyBinding MakeFunctionBinding(FName InFunctionName, const UUAFRigVMAss
 {
 	FUAFPropertyBinding Binding;
 	Binding.SourceType = EUAFBindingSourceType::Function;
-	Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(
-		FName(*UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventName(InFunctionName)),
-		InAsset);
+	Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(InFunctionName), InAsset);
 	return Binding;
 }
 
@@ -248,8 +246,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				// Use a bogus event name that doesn't exist
 				FUAFPropertyBinding Binding;
 				Binding.SourceType = EUAFBindingSourceType::Function;
-				Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(
-					TEXT("__InternalCall_NonExistentFunction"), Asset);
+				Binding.SourceFunction = FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("NonExistentFunction")), Asset);
 				Field.SetBinding(MoveTemp(Binding));
 
 				// Should fall back to ConstantValue since function handle is invalid
@@ -281,8 +278,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				// Create a GUID-based binding, then corrupt the EventName to simulate rename
 				FUAFPropertyBinding Binding = MakeFunctionBindingWithGuid(TEXT("GetFloat"), Asset);
 				// Override the EventName with a stale/wrong name
-				FAnimNextFunctionReference StaleRef = FAnimNextFunctionReference::FromEventName(
-					TEXT("__InternalCall_OldName"), Asset);
+				FAnimNextFunctionReference StaleRef = FAnimNextFunctionReference::FromEventName(UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventFName(TEXT("OldName")), Asset);
 				// But keep the GUID from the original — build a reference with correct GUID + wrong EventName
 				FRigVMGraphFunctionHeader HeaderWithStaleEvent;
 				HeaderWithStaleEvent.Name = TEXT("OldName"); // wrong name

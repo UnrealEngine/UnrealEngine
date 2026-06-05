@@ -5,18 +5,18 @@
 #include "CoreMinimal.h"
 
 struct FInstancedPropertyBag;
-struct FUAFCallFunctionInfo;
+struct FAnimNextFunctionReference;
 
 namespace UE::UAF::StateTree
 {
 	struct FUtils
 	{
 #if WITH_EDITOR
-		/** True if parameters or default values no longer match the given function header. */
-		static bool IsBindingOutDated(FUAFCallFunctionInfo& CallFunctionInfo, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters);
+		/** True if parameters or default values no longer match the function signature resolved from the reference. */
+		static bool IsBindingOutDated(const FAnimNextFunctionReference& InFunctionRef, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters);
 
-		/** Repopulates parameters and default values with the given function header. */
-		static void RegenerateParameterPropertyBag(FUAFCallFunctionInfo& CallFunctionInfo, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters, int32& ResultIndex);
+		/** Repopulates parameters and default values from the function signature resolved from the reference. */
+		static void RegenerateParameterPropertyBag(const FAnimNextFunctionReference& InFunctionRef, FInstancedPropertyBag& DefaultValues, FInstancedPropertyBag& Parameters, int32& ResultIndex);
 #endif // WITH_EDITOR
 	};
 }

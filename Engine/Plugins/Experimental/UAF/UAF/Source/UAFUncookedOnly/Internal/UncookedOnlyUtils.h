@@ -30,6 +30,7 @@ struct FRigVMCompileSettings;
 struct FRigVMGraphFunctionHeaderArray;
 struct FGraphContextMenuBuilder;
 struct FRigVMFunction;
+struct FAnimNextFunctionReference;
 class UEdGraphPin;
 class UUAFSystem;
 class UUAFSystem_EditorData;
@@ -47,6 +48,7 @@ class URigVMCollapseNode;
 namespace UE::UAF
 {
 	static const FLazyName AnimNextPublicGraphFunctionsExportsRegistryTag = TEXT("AnimNextPublicGraphFunctions");
+	static const FLazyName AnimNextPrivateGraphFunctionsExportsRegistryTag = TEXT("AnimNextPrivateGraphFunctions");
 	static const FLazyName ControlRigAssetPublicGraphFunctionsExportsRegistryTag = TEXT("PublicGraphFunctions");
 }
 
@@ -168,6 +170,9 @@ struct FUtils
 	// Gets all the functions that are exported to the asset registry for the specified Tag
 	static UE_API bool GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, FRigVMGraphFunctionHeaderArray>& OutExports);
 
+	// Resolves the full FRigVMGraphFunctionHeader for a FAnimNextFunctionReference. Reads directly from the owning asset's editor data when loaded, falls back to the asset-registry public-function exports otherwise. Returns an invalid header if no match.
+	static UE_API FRigVMGraphFunctionHeader ResolveFunctionHeader(const FAnimNextFunctionReference& InReference);
+
 	// Gets the exported public functions that are used by a RigVM asset
 	static void GetAssetFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
 
@@ -194,8 +199,11 @@ struct FUtils
 	// Make a variable name that we use as a wrapper for a function param or return
 	static UE_API FString MakeFunctionWrapperVariableName(FName InFunctionName, FName InVariableName);
 
-	// Make an event name that we use as a wrapper to call RigVM functions 
+	// Make an event name that we use as a wrapper to call RigVM functions
 	static UE_API FString MakeFunctionWrapperEventName(FName InFunctionName);
+
+	// FName form of MakeFunctionWrapperEventName.
+	static UE_API FName MakeFunctionWrapperEventFName(FName InFunctionName);
 
 	// Returns all unique variable names found within provided editor data, optionally recursing into SharedVariable entries
 	static UE_API void GetVariableNames(UUAFRigVMAssetEditorData* InEditorData, TArray<FName>& OutVariableNames, bool bRecursive = true);

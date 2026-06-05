@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNextFunctionReference.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "TraitCore/Trait.h"
 #include "TraitInterfaces/IUpdate.h"
@@ -24,24 +25,22 @@ enum class EAnimNextCallFunctionCallSite : uint8
 };
 
 
-/** Struct used to help call / pick functions across UAF */
-USTRUCT(meta = (DisplayName = "UAF Function"))
-struct FUAFCallFunctionInfo 
+// Retained for PostSerialize migration only.
+USTRUCT(meta = (DisplayName = "UAF Function", Deprecated))
+struct FUAFCallFunctionInfo
 {
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(VisibleAnywhere, Category = "Call Function", meta = (PinHiddenByDefault, Hidden))
+	UPROPERTY()
 	FRigVMGraphFunctionHeader FunctionHeader;
-#endif
 
-	/** The function to call */
-	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (PinHiddenByDefault, Hidden))
+	UPROPERTY()
 	FName Function;
 
-	/** Internal event name derived from Function above */
-	UPROPERTY(VisibleAnywhere, Category = "Call Function", meta = (PinHiddenByDefault, Hidden))
+	UPROPERTY()
 	FName FunctionEvent;
+#endif
 };
 
 
@@ -51,20 +50,22 @@ struct FAnimNextCallFunctionSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
-	/** @TODO: Replace these properties with FUAFCallFunctionInfo once we determine UAF deprecation path */
-
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(VisibleAnywhere, Category = "Call Function", meta=(Hidden))
+	UPROPERTY(meta=(Hidden, DeprecatedProperty))
 	FRigVMGraphFunctionHeader FunctionHeader;
+	
+	/** The function to call */
+	UPROPERTY(meta=(Hidden, DeprecatedProperty))
+	FName Function;
+	
+	/** Internal event name derived from Function above */
+	UPROPERTY(meta=(Hidden, DeprecatedProperty))
+	FName FunctionEvent;
 #endif
 
-	/** The function to call */
-	UPROPERTY(EditAnywhere, Category = "Call Function", meta=(Hidden))
-	FName Function;
-
-	/** Internal event name derived from Function above */
-	UPROPERTY(VisibleAnywhere, Category = "Call Function", meta=(Hidden))
-	FName FunctionEvent;
+	/** Rename-robust function reference (GUID + owning asset). Runtime dispatch uses this. */
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta=(DisplayName="Function"))
+	FAnimNextFunctionReference FunctionReference;
 
 	/** The call site to use */
 	UPROPERTY(EditAnywhere, Category = "Call Function", meta=(PinHiddenByDefault))
@@ -73,6 +74,7 @@ struct FAnimNextCallFunctionSharedData : public FAnimNextTraitSharedData
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(CallSite) \
+		GeneratorMacro(FunctionReference) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextCallFunctionSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR

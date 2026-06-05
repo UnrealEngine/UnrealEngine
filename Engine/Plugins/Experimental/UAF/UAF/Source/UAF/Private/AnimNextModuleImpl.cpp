@@ -2,6 +2,7 @@
 
 #include "AnimNextModuleImpl.h"
 #include "AnimNextConfig.h"
+#include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
 #include "DataRegistry.h"
 #include "IUniversalObjectLocatorModule.h"
@@ -86,6 +87,7 @@ namespace UE::UAF
 			FUniversalObjectLocator::StaticStruct(),
 			FAnimNextFieldPath::StaticStruct(),
 			FAnimNextSoftFunctionPtr::StaticStruct(),
+			FAnimNextFunctionReference::StaticStruct(),
 			FRigVMGraphFunctionHeader::StaticStruct(),
 			TBaseStructure<FGuid>::Get(),
 			FRigVMVariant::StaticStruct(),
@@ -105,7 +107,16 @@ namespace UE::UAF
 			FBindableTransform::StaticStruct(),
 			FBindableEnum::StaticStruct(),
 			FBindableStruct::StaticStruct(),
-			FBindableObject::StaticStruct(),
+			FBindableObject::StaticStruct(),			
+			// RigVM types explicitly required for successful UAF trait Import/Export-text calls
+			FRigVMGraphFunctionIdentifier::StaticStruct(),
+			FRigVMGraphFunctionArgument::StaticStruct(),
+			FRigVMExternalVariable::StaticStruct(),
+			FRigVMTag::StaticStruct(),
+			FRigVMNodeLayout::StaticStruct(),
+			FRigVMPinCategory::StaticStruct(),
+			// Required for sub-pin parsing on FRigVMGraphFunctionIdentifier 
+			TBaseStructure<FSoftObjectPath>::Get(),
 		};
 
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);

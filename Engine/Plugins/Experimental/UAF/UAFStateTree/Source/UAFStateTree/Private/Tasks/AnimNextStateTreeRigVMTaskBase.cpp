@@ -11,6 +11,8 @@
 #include "UAFStateTreeContext.h"
 #include "AnimNextRigVMAsset.h"
 #include "Script/UAFRigVMComponent.h"
+#include "Script/UAFScriptComponent.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "AnimNextStateTreeEditorOnlyTypes.h"
@@ -88,39 +90,33 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::CallFunction(FStateTreeExec
 			return EStateTreeRunStatus::Failed;
 		}
 
-		// Need const cast as VM execution isn't const.
-		if (UUAFRigVMAsset* RigVMAsset = const_cast<UUAFRigVMAsset*>(GraphInstance->GetAsset<UUAFRigVMAsset>()))
-		{
-#if WITH_EDITOR
-			if (!InstanceData->FunctionHandle.IsValidForVM(RigVMAsset->GetRigVM()->GetVMHash()))
-#else
-			if (!InstanceData->FunctionHandle.IsValid())
-#endif
-			{
-				InstanceData->FunctionHandle = RigVMAsset->GetFunctionHandle(CallFunctionInfo.FunctionEvent);
-			}
+		FUAFRigVMComponent& RigVMComponent = GraphInstance->GetOrAddComponent<FUAFRigVMComponent>();
 
-			// See below, for now ignore index as we fire and forget on tasks
-			if (!ensure(InstanceData->FunctionHandle.IsValid() /*&& ResultIndex != INDEX_NONE*/))
+		// Lazily rebuild the cached Inputs/Outputs views when the bag's schema doesn't match the last build.
+		if (InstanceData->Parameters.GetNumPropertiesInBag() != (InstanceData->Inputs.Num() + InstanceData->Outputs.Num()))
+		{
+			if (!UE::UAF::FFunctionArg::BuildFromBag(InstanceData->Parameters, InstanceData->Inputs, InstanceData->Outputs))
 			{
 				return EStateTreeRunStatus::Failed;
 			}
-
-			FUAFRigVMComponent& RigVMComponent = GraphInstance->GetOrAddComponent<FUAFRigVMComponent>();
-			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
-			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
-
-			FUAFAssetContextData ContextData(*GraphInstance, CallFunctionInfo.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
-			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
-
-			RigVMAsset->CallFunctionHandle(InstanceData->FunctionHandle, ExtendedExecuteContext, InstanceData->Parameters);
-
-			// @TODO: For now we use a fire & forget model. But in the future we might want users to be able to bind to the result value from a function
-			// This will require a special UI customization, & standalone execute is useful for modifying existing vars. So save for later effort.	
-			//return InstanceData->Parameters.GetValueBool(InstanceData->Parameters.GetPropertyBagStruct()->GetPropertyDescs()[ResultIndex]).GetValue();
-
-			return EStateTreeRunStatus::Running;
 		}
+
+		if (InstanceData->Parameters.GetNumPropertiesInBag() != (InstanceData->Inputs.Num() + InstanceData->Outputs.Num()))
+		{
+			UE_LOGF(LogAnimation, Warning, "FAnimNextStateTreeRigVMTaskBase::CallFunction: parameter bag size (%d) does not match cached Inputs+Outputs (%d).", InstanceData->Parameters.GetNumPropertiesInBag(), InstanceData->Inputs.Num() + InstanceData->Outputs.Num());
+			return EStateTreeRunStatus::Failed;
+		}
+
+		if (!RigVMComponent.CallFunction(UE::UAF::FFunctionCall::MultiArgumentFunctionCall(FunctionReference, InstanceData->Inputs, InstanceData->Outputs)))
+		{
+			return EStateTreeRunStatus::Failed;
+		}
+
+		// @TODO: For now we use a fire & forget model. But in the future we might want users to be able to bind to the result value from a function
+		// This will require a special UI customization, & standalone execute is useful for modifying existing vars. So save for later effort.
+		//return InstanceData->Parameters.GetValueBool(InstanceData->Parameters.GetPropertyBagStruct()->GetPropertyDescs()[ResultIndex]).GetValue();
+
+		return EStateTreeRunStatus::Running;
 	}
 
 	return EStateTreeRunStatus::Failed;
@@ -129,59 +125,48 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::CallFunction(FStateTreeExec
 #if WITH_EDITOR
 FText FAnimNextStateTreeRigVMTaskBase::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
-	if (CallFunctionInfo.Function.IsValid())
+	if (!FunctionReference.IsNone())
 	{
-		return FText::Format(LOCTEXT("UAF_StateTreeTask_Desc", "Function ({0})"), FText::FromName(CallFunctionInfo.Function));
+		const FString FunctionName = FunctionReference.GetDisplayName();
+		return FText::Format(LOCTEXT("UAF_StateTreeTask_Desc", "Function ({0})"), FText::FromString(FunctionName));
 	}
 	return LOCTEXT("UAF_StateTreeTask_FunctionMissingDesc", "Function (NONE)");
 }
 
 void FAnimNextStateTreeRigVMTaskBase::PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
 {
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMTaskBase, CallFunctionInfo))
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMTaskBase, FunctionReference))
 	{
 		// Function selected has changed. Update param struct & result index.
 		if (FAnimNextStateTreeRigVMTaskInstanceData* InstanceData = InstanceDataView.GetMutablePtr<FAnimNextStateTreeRigVMTaskInstanceData>())
 		{
-			RegenerateInstanceDataFunctionParams(InstanceData);
+			UE::UAF::StateTree::FUtils::RegenerateParameterPropertyBag(FunctionReference, DefaultValues, InstanceData->Parameters, ResultIndex);
 		}
 	}
 }
 
-void FAnimNextStateTreeRigVMTaskBase::GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, UStateTreeState* State, FStateTreeDataView InstanceDataView, const FStateTreeBindableStructDesc& Desc)
+void FAnimNextStateTreeRigVMTaskBase::OnPreCompileAsset(FStateTreeDataView InstanceDataView)
 {
-	using namespace UE::UAF::UncookedOnly;
-
-	FAnimNextGetFunctionHeaderCompileContext& OutCompileContext = InProgrammaticFunctionHeaderParams.OutCompileContext;
-	
-	StateName = State->Name;
-	NodeId = Desc.ID;
-
-	// Validate that our cached instance parameters match the latest RigVM signature. Update if needed.
-	UStateTree* OwningStateTree = State->GetTypedOuter<UStateTree>();
-	if (FAnimNextStateTreeRigVMTaskInstanceData* InstanceData = InstanceDataView.GetMutablePtr<FAnimNextStateTreeRigVMTaskInstanceData>())
+	if (FInstanceDataType* InstanceData = InstanceDataView.GetMutablePtr<FInstanceDataType>())
 	{
-		if (UE::UAF::StateTree::FUtils::IsBindingOutDated(CallFunctionInfo, DefaultValues, InstanceData->Parameters))
+		if (UE::UAF::StateTree::FUtils::IsBindingOutDated(FunctionReference, DefaultValues, InstanceData->Parameters))
 		{
-			RegenerateInstanceDataFunctionParams(InstanceData);
+			UE::UAF::StateTree::FUtils::RegenerateParameterPropertyBag(FunctionReference, DefaultValues, InstanceData->Parameters, ResultIndex);
 		}
 	}
-
-	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
-	AnimNextFunctionHeader.FunctionHeader = CallFunctionInfo.FunctionHeader;
-	OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
-}
-
-void FAnimNextStateTreeRigVMTaskBase::RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData)
-{
-	UE::UAF::StateTree::FUtils::RegenerateParameterPropertyBag(CallFunctionInfo, DefaultValues, InstanceData->Parameters, ResultIndex);
 }
 
 #endif // WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
+bool FAnimNextStateTreeRigVMTaskBase::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	return false;
+}
+
 void FAnimNextStateTreeRigVMTaskBase::PostSerialize(const FArchive& Ar)
 {
-#if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Ar.IsLoading())
 	{
@@ -196,8 +181,43 @@ void FAnimNextStateTreeRigVMTaskBase::PostSerialize(const FArchive& Ar)
 			InternalEventName = {};
 		}
 	}
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFFunctionRefactor)
+	{
+		if (CallFunctionInfo.FunctionHeader.IsValid())
+		{
+			const UObject* HostAsset = CallFunctionInfo.FunctionHeader.GetFunctionHostObject().GetObject();
+			if (UUAFRigVMAsset* RigVMAsset = HostAsset ? HostAsset->GetTypedOuter<UUAFRigVMAsset>() : nullptr)
+			{
+				FAnimNextFunctionReference UpgradedFunctionReference = FAnimNextFunctionReference::FromHeader(CallFunctionInfo.FunctionHeader, RigVMAsset);
+
+				if (UpgradedFunctionReference.IsNone() && !CallFunctionInfo.FunctionEvent.IsNone())
+				{
+					// Host asset's function header didn't resolve — try the deprecated event name as a last resort.
+					UpgradedFunctionReference = FAnimNextFunctionReference::FromEventName(CallFunctionInfo.FunctionEvent, RigVMAsset);
+				}
+
+				// Retrieve header from asset-registry to handle renames
+				const FRigVMGraphFunctionHeader CurrentHeader = UE::UAF::UncookedOnly::FUtils::ResolveFunctionHeader(UpgradedFunctionReference);
+				if (CurrentHeader.IsValid())
+				{
+					FunctionReference = FAnimNextFunctionReference::FromHeader(CurrentHeader, UpgradedFunctionReference.GetObject());
+				}
+				else
+				{
+					// Either private function or not yet in AR during serialization - so keep upgraded reference instead
+					FunctionReference = UpgradedFunctionReference;
+				}
+
+				if (FunctionReference.IsNone())
+				{
+					UE_LOGF(LogAnimation, Warning, "FAnimNextStateTreeRigVMTaskBase: failed to migrate legacy function '%ls' on %ls — task will need to be rewired manually.", *CallFunctionInfo.Function.ToString(), *RigVMAsset->GetFName().ToString());
+				}
+			}
+		}
+	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITORONLY_DATA
 }
+#endif // WITH_EDITORONLY_DATA
 
 #undef LOCTEXT_NAMESPACE

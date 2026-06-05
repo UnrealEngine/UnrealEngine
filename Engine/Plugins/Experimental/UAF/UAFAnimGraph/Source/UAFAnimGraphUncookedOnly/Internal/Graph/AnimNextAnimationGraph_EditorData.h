@@ -72,6 +72,9 @@ public:
 	UE_API UAnimNextAnimationGraphEntry* AddAnimationGraph(FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 protected:
+	// UObject interface
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
 	// UUAFRigVMAssetEditorData interface
 	virtual TSubclassOf<URigVMController> GetControllerClass() const override { return UAnimNextController::StaticClass(); }
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
@@ -81,14 +84,16 @@ protected:
 	UE_API virtual void InitializeAssetUserData() override;
 	UE_API virtual void OnCompileJobStarted() override;
 	UE_API virtual void OnPreCompileAsset(FRigVMCompileSettings& InSettings) override;
-	UE_API virtual void BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const override;
 	UE_API virtual void OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext) override;
 	UE_API virtual void OnCompileJobFinished() override;
 	UE_API virtual UClass* GetRigVMEdGraphSchemaClass() const override;
 	UE_API virtual void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
-
+	UE_API virtual void HandlePackageDone() override;
 private:
 	void HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldName);
+
+	void MigrateCallFunctionTraits_FunctionRef();
+	bool bShouldMigrateCallFunctionTraits = false;
 };
 
 #undef UE_API

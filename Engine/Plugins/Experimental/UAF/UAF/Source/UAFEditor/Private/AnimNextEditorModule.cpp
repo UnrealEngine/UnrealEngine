@@ -19,6 +19,7 @@
 #include "Common/AnimNextFindTabSummoner.h"
 #include "Common/UAFBrowserTabSummoner.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "AnimNextFunctionReferenceDetails.h"
 #include "Variables/VariableCustomization.h"
 #include "Variables/SharedVariablesEntryCustomization.h"
 #include "Variables/UAFRigVMAssetEditorDataCustomization.h"
@@ -202,6 +203,10 @@ void FAnimNextEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"AnimNextVariableReference",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"AnimNextFunctionReference",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextFunctionReferenceDetails>(); }));
 
 	UAFAssetDataPropertyIdentifier = MakeShared<FUAFAssetDataPropertyIdentifier>();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
@@ -667,6 +672,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextParamType");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextFunctionReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("InstancedStruct", UAFAssetDataPropertyIdentifier);

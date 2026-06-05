@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "AnimNextFunctionHandle.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "StateTreeConditionBase.h"
@@ -33,8 +32,9 @@ struct FAnimNextStateTreeRigVMConditionInstanceData
 	UPROPERTY(EditAnywhere, Category = "Parameters", Meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag Parameters;
 
-	/** Cached function handle */
-	UE::UAF::FFunctionHandle FunctionHandle;
+	/** Cached function call parameter data */
+	TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Inputs;
+	TArray<UE::UAF::FFunctionArg, TInlineAllocator<8>> Outputs;
 };
 
 /**
@@ -63,11 +63,8 @@ public:
 	//~ End FStateTreeNodeBase Interface
 	
 #if WITH_EDITOR
-	/** Adds condition function headers to parent StateTree RigVM */
-	virtual void GetProgrammaticFunctionHeaders(FAnimNextStateTreeProgrammaticFunctionHeaderParams& InProgrammaticFunctionHeaderParams, UStateTreeState* State, FStateTreeDataView InstanceDataView, const FStateTreeBindableStructDesc& Desc);
-
-	/** Regenerates the instance data params */
-	void RegenerateInstanceDataFunctionParams(TNotNull<FInstanceDataType*> InstanceData);
+	/** Regenerates the instance data property bag if the cached schema has drifted from the resolved function signature. Invoked from UAnimNextStateTree_EditorData::OnPreCompileAsset. */
+	UE_API void OnPreCompileAsset(FStateTreeDataView InstanceDataView);
 #endif
 
 public:
@@ -82,27 +79,25 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InternalEventName is deprecated, use CallFunctionInfo.FunctionEvent"))
 	FName InternalEventName = NAME_None;
 
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CallFunctionInfo is deprecated, Use FunctionReference"))
+	FUAFCallFunctionInfo CallFunctionInfo;
+
 	/** Bag to hold defaults for function signature. Used to perform manual delta serialization for defaults as InstancedPropertyBag doesn't support that */
 	UPROPERTY()
 	FInstancedPropertyBag DefaultValues;
 #endif
 
-	/** Info needed to call a UAF function. Also has a custom function picker. */
-	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (Hidden))
-	FUAFCallFunctionInfo CallFunctionInfo;
-
-	/** Owning state name, populated during programmatic graph creation */
-	UPROPERTY()
-	FName StateName = NAME_None;
-
-	/** External node ID defined by owning state tree, populated during programmatic graph creation */
-	UPROPERTY()
-	FGuid NodeId = FGuid();
+	/** Rename-robust function reference (GUID + owning asset). Runtime dispatch + display reads this. */
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (DisplayName="Function"))
+	FAnimNextFunctionReference FunctionReference;
 
 	UPROPERTY()
 	int32 ResultIndex = INDEX_NONE;
 
+#if WITH_EDITORONLY_DATA
+	UE_API bool Serialize(FArchive& Ar);
 	UE_API void PostSerialize(const FArchive& Ar);
+#endif // WITH_EDITORONLY_DATA
 
 public:
 	TStateTreeExternalDataHandle<FUAFStateTreeContext> TraitContextHandle;
@@ -114,6 +109,7 @@ struct TStructOpsTypeTraits<FAnimNextStateTreeRigVMConditionBase> : public TStru
 {
 	enum
 	{
+		WithSerializer = true,
 		WithPostSerialize = true,
 	};
 };

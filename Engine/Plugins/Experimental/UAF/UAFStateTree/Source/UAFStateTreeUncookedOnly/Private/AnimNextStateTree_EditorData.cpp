@@ -78,82 +78,51 @@ TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UAnimNextStateTree_EditorData:
 	return Classes;
 }
 
-void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
+void UAnimNextStateTree_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
-	Super::BuildFunctionHeadersContext(InSettings, OutCompileContext);
+	Super::OnPreCompileAsset(InSettings);
 
-	if (UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this))
+	UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	if (AnimStateTree == nullptr || AnimStateTree->StateTree == nullptr)
 	{
-		// Give child nodes a chance to add compile-time only variables
-		FAnimNextStateTreeProgrammaticFunctionHeaderParams ProgrammaticFunctionHeaderParams(this, InSettings, RigVMClient, OutCompileContext);
+		return;
+	}
 
-		// Populate UID info on our nodes
-		auto MakeNodeVariables = [&](UStateTreeState& State, UStateTreeState* ParentState)
+	UStateTreeEditorData* StateTreeEditorData = Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData);
+	if (StateTreeEditorData == nullptr)
+	{
+		return;
+	}
+
+	// Refresh any cached property bag on Call-Function nodes whose function signature has changed since the node was last edited.
+	StateTreeEditorData->VisitHierarchy([](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	{
+		for (FStateTreeEditorNode& Node : State.EnterConditions)
 		{
-			for (const FStateTreeEditorNode& Node : State.EnterConditions)
+			if (FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetMutablePtr<FAnimNextStateTreeRigVMConditionBase>())
 			{
-				// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
-				if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMConditionBase>())
-				{
-					FStateTreeBindableStructDesc Desc;
-					Desc.StatePath = State.GetPath() + TEXT("/EnterConditions");
-					Desc.Struct = Condition->GetInstanceDataType();
-					Desc.Name = Node.GetName();
-					Desc.ID = Node.ID;
-					Desc.DataSource = EStateTreeBindableStructSource::Condition;
-
-					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
-				}
-			}
-
-			for (const FStateTreeTransition& Transition : State.Transitions)
-			{
-				for (const FStateTreeEditorNode& Node : Transition.Conditions)
-				{
-					// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
-					if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMConditionBase>())
-					{
-						FStateTreeBindableStructDesc Desc;
-						Desc.Struct = Condition->GetInstanceDataType();
-						Desc.Name = Node.GetName();
-						Desc.ID = Node.ID;
-						Desc.DataSource = EStateTreeBindableStructSource::Transition;
-
-						// Graph gen isn't const since we need to cache generated names in the node
-						const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
-					}
-				}
-			}
-
-			for (const FStateTreeEditorNode& Node : State.Tasks)
-			{
-				// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
-				if (const FAnimNextStateTreeRigVMTaskBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMTaskBase>())
-				{
-					FStateTreeBindableStructDesc Desc;
-					Desc.StatePath = State.GetPath() + TEXT("/Tasks");
-					Desc.Struct = Condition->GetInstanceDataType();
-					Desc.Name = Node.GetName();
-					Desc.ID = Node.ID;
-					Desc.DataSource = EStateTreeBindableStructSource::Task;
-
-					// Graph gen isn't const since we need to cache generated names in the node
-					const_cast<FAnimNextStateTreeRigVMTaskBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Node.GetInstance(), Desc);
-				}
-			}
-
-			return EStateTreeVisitor::Continue;
-		};
-
-		if (AnimStateTree->StateTree)
-		{
-			if (UStateTreeEditorData* StateTreeEditorData = Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData))
-			{
-				StateTreeEditorData->VisitHierarchy(MakeNodeVariables);
+				Condition->OnPreCompileAsset(Node.GetInstance());
 			}
 		}
-	}
+		for (FStateTreeTransition& Transition : State.Transitions)
+		{
+			for (FStateTreeEditorNode& Node : Transition.Conditions)
+			{
+				if (FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetMutablePtr<FAnimNextStateTreeRigVMConditionBase>())
+				{
+					Condition->OnPreCompileAsset(Node.GetInstance());
+				}
+			}
+		}
+		for (FStateTreeEditorNode& Node : State.Tasks)
+		{
+			if (FAnimNextStateTreeRigVMTaskBase* Task = Node.Node.GetMutablePtr<FAnimNextStateTreeRigVMTaskBase>())
+			{
+				Task->OnPreCompileAsset(Node.GetInstance());
+			}
+		}
+		return EStateTreeVisitor::Continue;
+	});
 }
 
 void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)

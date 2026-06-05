@@ -2,6 +2,7 @@
 
 #include "UncookedOnlyUtils.h"
 
+#include "AnimNextFunctionReference.h"
 #include "K2Node_CallFunction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -1345,8 +1346,7 @@ void FUtils::GetAssetFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRi
 {
 	for (const FRigVMGraphFunctionData& FunctionData : InEditorData->GraphFunctionStore.PublicFunctions)
 	{
-		// Note: By default all public functions should get added for compilation in `UUAFRigVMAssetEditorData::BuildFunctionHeadersContext`
-		if (FunctionData.CompilationData.IsValid())
+		if (FunctionData.Header.IsValid())
 		{
 			OutExports.Headers.Add(FunctionData.Header);
 		}
@@ -1367,7 +1367,11 @@ bool FUtils::GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, F
 	TArray<FAssetData> AssetData;
 	IAssetRegistry::GetChecked().GetAssetsByTags({ Tag }, AssetData);
 
-	const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
+	const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers)));
+	if (!HeadersProperty)
+	{
+		return false;
+	}
 
 	for (const FAssetData& Asset : AssetData)
 	{
@@ -1385,6 +1389,91 @@ bool FUtils::GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, F
 	}
 
 	return OutExports.Num() > 0;
+}
+
+FRigVMGraphFunctionHeader FUtils::ResolveFunctionHeader(const FAnimNextFunctionReference& InReference)
+{
+	if (InReference.IsNone())
+	{
+		return FRigVMGraphFunctionHeader();
+	}
+
+	const FGuid& TargetGuid = InReference.GetFunctionGuid();
+	const bool bHasGuid = TargetGuid.IsValid();
+
+	// Name fallback for legacy data without a GUID.
+	FName FallbackName = NAME_None;
+	if (!bHasGuid)
+	{
+#if WITH_EDITORONLY_DATA
+		FallbackName = FName(InReference.GetDisplayName());
+#else
+		return FRigVMGraphFunctionHeader();
+#endif
+	}
+
+	auto MatchHeader = [bHasGuid, &TargetGuid, FallbackName](const FRigVMGraphFunctionHeader& Header) -> bool
+	{
+		return bHasGuid ? (Header.Variant.Guid == TargetGuid) : (Header.Name == FallbackName);
+	};
+
+	// Asset-scoped lookup first when the reference carries its owning asset.
+	if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InReference.GetObject().Get()))
+	{
+		FRigVMGraphFunctionHeaderArray FunctionExports;
+
+		// Needs to be fully loaded (not the case during serialization)
+		if (!Asset->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+		{
+			const UUAFRigVMAssetEditorData* EditorData = GetEditorData<UUAFRigVMAssetEditorData>(Asset);
+			GetAssetFunctions(EditorData, FunctionExports);
+			GetAssetPrivateFunctions(EditorData, FunctionExports);
+		}
+		else
+		{
+			// Asset not fully loaded — pull both exports tags from the AR
+			const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(Asset));
+			if (const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers))))
+			{
+				auto AppendFromTag = [&AssetData, HeadersProperty, &FunctionExports](FName Tag)
+				{
+					const FString TagValue = AssetData.GetTagValueRef<FString>(Tag);
+					FRigVMGraphFunctionHeaderArray Parsed;
+					if (HeadersProperty->ImportText_Direct(*TagValue, &Parsed, nullptr, EPropertyPortFlags::PPF_None) != nullptr)
+					{
+						FunctionExports.Headers.Append(MoveTemp(Parsed.Headers));
+					}
+				};
+				AppendFromTag(AnimNextPublicGraphFunctionsExportsRegistryTag);
+				AppendFromTag(AnimNextPrivateGraphFunctionsExportsRegistryTag);
+			}
+		}
+
+		if (FRigVMGraphFunctionHeader* HeaderPtr = FunctionExports.Headers.FindByPredicate(MatchHeader))
+		{
+			return *HeaderPtr;
+		}
+
+		return FRigVMGraphFunctionHeader();
+	}
+
+	// Otherwise fetch data from AR (slow)
+	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> PublicExports;
+	GetExportedFunctionsFromAssetRegistry(AnimNextPublicGraphFunctionsExportsRegistryTag, PublicExports);
+
+	// No owning asset on the reference — walk all assets' public exports. Used for cross-context bindings (e.g. chooser tables).
+	for (const TPair<FAssetData, FRigVMGraphFunctionHeaderArray>& Pair : PublicExports)
+	{
+		for (const FRigVMGraphFunctionHeader& Header : Pair.Value.Headers)
+		{
+			if (MatchHeader(Header))
+			{
+				return Header;
+			}
+		}
+	}
+
+	return FRigVMGraphFunctionHeader();
 }
 
 static void AddParamToSet(const FAnimNextExport& InNewParam, TSet<FAnimNextExport>& OutExports)
@@ -1875,7 +1964,12 @@ FString FUtils::MakeFunctionWrapperVariableName(FName InFunctionName, FName InVa
 
 FString FUtils::MakeFunctionWrapperEventName(FName InFunctionName)
 {
-	return TEXT("__InternalCall_") + InFunctionName.ToString();
+	return UE::UAF::MakeInternalCallEventName(InFunctionName.ToString());
+}
+
+FName FUtils::MakeFunctionWrapperEventFName(FName InFunctionName)
+{
+	return FName(*UE::UAF::MakeInternalCallEventName(InFunctionName.ToString()));
 }
 
 void FUtils::GetVariableNames(UUAFRigVMAssetEditorData* InEditorData, TArray<FName>& OutVariableNames, bool bRecursive)

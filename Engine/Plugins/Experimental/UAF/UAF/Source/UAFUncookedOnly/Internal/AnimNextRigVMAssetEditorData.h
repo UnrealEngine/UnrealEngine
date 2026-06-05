@@ -65,8 +65,7 @@ namespace UE::UAF::Editor
 	class SAddVariablesDialog;
 	class FVariableProxyCustomization;
 	class FAnimNextAnimGraphEditorModule;
-	class FCallFunctionSharedDataDetails;
-	class FCallFunctionInfoDetails;
+	class FAnimNextFunctionReferenceDetails;
 	class FAssetCompilationHandler;
 	class FVariableBindingPropertyCustomization;
 	struct FFunctionsOutlinerEntryItem;
@@ -268,8 +267,7 @@ protected:
 	friend class UUAFTestBlueprintLibrary;
 	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
 	friend UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
-	friend class UE::UAF::Editor::FCallFunctionSharedDataDetails;
-	friend class UE::UAF::Editor::FCallFunctionInfoDetails;
+	friend class UE::UAF::Editor::FAnimNextFunctionReferenceDetails;
 	friend UAnimNextWorkspaceEditorMode;
 	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend UE::UAF::UncookedOnly::Compilation;
@@ -303,7 +301,7 @@ protected:
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 
 	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
-	UE_API void HandlePackageDone();
+	UE_API virtual void HandlePackageDone();
 
 	UE_API virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const;
 

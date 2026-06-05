@@ -10,8 +10,7 @@ FAnimNextFunctionReference FAnimNextFunctionReference::FromHeader(const FRigVMGr
 	FAnimNextFunctionReference Ref;
 	Ref.FunctionGuid = InHeader.Variant.Guid;
 #if WITH_EDITORONLY_DATA
-	// Note: prefix must match UE::UAF::UncookedOnly::FUtils::MakeFunctionWrapperEventName()
-	Ref.EventName = FName(TEXT("__InternalCall_") + InHeader.Name.ToString());
+	Ref.EventName = FName(UE::UAF::MakeInternalCallEventName(InHeader.Name.ToString()));
 #endif
 	Ref.Object = InAsset;
 	return Ref;

@@ -166,21 +166,37 @@ namespace UE::UAF::Private
 	}
 
 	/**
-	 * Executes a parameterless function binding and writes the return value into OutMem.
+	 * Executes a parameterless function binding, using FProperty or explicitly provided memory size, and writes the return value into OutMem.
 	 * Returns true if successful, false if the function couldn't be called.
 	 */
 	static bool ResolveFunctionBindingToMem(
 		const FUAFPropertyBinding& Binding,
+		const FProperty*           TargetProp,
 		void*                      OutMem,
 		int32                      OutMemSize,
 		FUAFAssetInstance&         Instance)
 	{
 		if (Binding.SourceFunction.IsNone())
 		{
+			UE_LOGF(LogAnimation, Warning, "ResolveFunctionBindingToMem: binding has no source function.");
+			return false;
+		}
+		
+		if (TargetProp == nullptr && OutMemSize < 0)
+		{
+			UE_LOGF(LogAnimation, Warning, "ResolveFunctionBindingToMem: expecting either valid target property or explicit memory size.");
 			return false;
 		}
 
-		return Instance.ExecuteParameterlessFunction(Binding.SourceFunction, OutMem, OutMemSize);
+		FUAFScriptComponent* ScriptComponent = Instance.TryGetComponent<FUAFScriptComponent>();
+		if (ScriptComponent == nullptr)
+		{
+			UE_LOGF(LogAnimation, Warning, "ResolveFunctionBindingToMem: instance has no script component to dispatch '%ls'.", *Binding.SourceFunction.GetDebugName());
+			return false;
+		}
+
+		FFunctionArg ReturnValueArg = TargetProp ? FFunctionArg::TypedReturnValue(TargetProp, OutMem) : FFunctionArg::ReturnValue(OutMem, OutMemSize);
+		return ScriptComponent->CallFunction(FFunctionCall::ReturnValueFunctionCall(Binding.SourceFunction, ReturnValueArg));
 	}
 
 	/**
@@ -242,9 +258,15 @@ namespace UE::UAF::Private
 				{
 					return ConstantValue;
 				}
+				const FProperty* TargetProp = nullptr;
+				if constexpr (TIsArithmetic<T>::Value)
+				{
+					static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
+					TargetProp = CachedProp;
+				}
 				// Zero-init: the function return type may be smaller than T (e.g. uint8 enum → int32).
 				T Out{};
-				if (!ResolveFunctionBindingToMem(*Binding, &Out, sizeof(T), *Instance))
+				if (!ResolveFunctionBindingToMem(*Binding, TargetProp, &Out, sizeof(T), *Instance))
 				{
 					return ConstantValue;
 				}
@@ -399,8 +421,9 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 			{
 				return ConstantValue;
 			}
+			static const FProperty* CachedProp = FBindableEnum::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableEnum, ConstantValue));
 			int32 Out = 0;
-			if (!UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, &Out, sizeof(int32), *Instance))
+			if (!UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, CachedProp, &Out, sizeof(int32), *Instance))
 			{
 				return ConstantValue;
 			}
@@ -500,7 +523,7 @@ void FBindableStruct::GetValueToMem(
 	case EUAFBindingSourceType::Function:
 		{
 			if (!ResolvedBinding.SourceFunction.IsNone() &&
-				UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, OutMem, ExpectedStruct->GetStructureSize(), *Instance))
+				UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, nullptr, OutMem, ExpectedStruct->GetStructureSize(), *Instance))
 			{
 				return;
 			}
@@ -567,9 +590,10 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 			{
 				return ConstantValue;
 			}
+			static const FProperty* CachedProp = FBindableObject::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FBindableObject, ConstantValue));
 			TObjectPtr<UObject> Out = ConstantValue;
 			UE::UAF::Private::ResolveFunctionBindingToMem(
-				*OptBinding, &Out, sizeof(TObjectPtr<UObject>), *Instance);
+				*OptBinding, CachedProp, &Out, sizeof(TObjectPtr<UObject>), *Instance);
 			return Out;
 		}
 	default:
