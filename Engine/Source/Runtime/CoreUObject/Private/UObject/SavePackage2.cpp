@@ -1793,12 +1793,14 @@ AUTORTFM_DISABLE void GetCellsWithOuter(Verse::FAllocationContext Context, FSave
 {
 	struct FSubCellVisitor : UE::SavePackageUtilities::Private::FArchiveSavePackageCollector
 	{
+		FLinkerSave* Linker;
 		TSet<Verse::VCell*>& SubCells;
 		TArray<Verse::VCell*>& SubCellStack;
 
 		FSubCellVisitor(FSaveContext& InContext, TSet<Verse::VCell*>& InSubCells, TArray<Verse::VCell*>& InSubCellStack)
 			: FArchiveSavePackageCollector(InContext.GetArchiveSavePackageData(),
 				InContext.IsFilterEditorOnly(), InContext.IsSaveUnversionedProperties(), InContext.IsCooking())
+			, Linker(InContext.GetLinker())
 			, SubCells(InSubCells)
 			, SubCellStack(InSubCellStack)
 		{
@@ -1817,7 +1819,7 @@ AUTORTFM_DISABLE void GetCellsWithOuter(Verse::FAllocationContext Context, FSave
 
 				bool bIsAlreadyInSet = false;
 				SubCells.Add(InCell, &bIsAlreadyInSet);
-				if (!bIsAlreadyInSet)
+				if (!bIsAlreadyInSet && Linker->CellIndicesMap[InCell].IsExport())
 				{
 					SubCellStack.Push(InCell);
 				}
