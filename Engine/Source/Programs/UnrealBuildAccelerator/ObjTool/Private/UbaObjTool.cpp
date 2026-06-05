@@ -54,6 +54,7 @@ namespace uba
 		logger.Info(TC("    /M:<module>              Name of module. Needed in emd files"));
 		logger.Info(TC("    /E:<symbol>              Additional symbol to be exported. To solve combination of dynlist files"));
 		logger.Info(TC("    /COMPRESS                Write '/O' file compressed"));
+		logger.Info(TC("    /ELF[:<machine>]         Force an ELF import stub (.so). Optional machine: x86_64 (default) or aarch64/arm64"));
 		logger.Info(TC(""));
 		return -1;
 	}
@@ -85,6 +86,8 @@ namespace uba
 		TString moduleName;
 		bool forceElf = false; // /ELF[:machine]: force an ELF import stub (.so) instead of a COFF import lib, regardless of target platform string
 		u16 elfMachineOverride = 0; // e_machine from /ELF:<machine> (0 = derive from platform string)
+
+		auto elfMachine = [&]() -> u16 { return elfMachineOverride ? elfMachineOverride : (platform.Contains(TC("arm64")) || platform.Contains(TC("aarch64"))) ? ElfMachine_Aarch64 : ElfMachine_X86_64; };
 
 		auto parseArg = [&](const tchar* arg, bool isRsp)
 			{
@@ -463,8 +466,7 @@ namespace uba
 					sonameBuf.AppendFileName(exportsImpLibFile.c_str());
 					char sonameNarrow[256];
 					sonameBuf.Parse(sonameNarrow, sizeof(sonameNarrow));
-					u16 machine = elfMachineOverride ? elfMachineOverride : (platform.Contains(TC("arm64")) ? ElfMachine_Aarch64 : ElfMachine_X86_64);
-					if (!ImportStubWriterElf::Write(logger, libExports, sonameNarrow, machine, exportsImpLibFile.c_str()))
+					if (!ImportStubWriterElf::Write(logger, libExports, sonameNarrow, elfMachine(), exportsImpLibFile.c_str()))
 						return -1;
 				}
 				else
@@ -548,8 +550,7 @@ namespace uba
 					n.Parse(buf, sizeof(buf));
 					impLibName = buf;
 				}
-				u16 machine = elfMachineOverride ? elfMachineOverride : (platform.Contains(TC("arm64")) ? ElfMachine_Aarch64 : ElfMachine_X86_64);
-				if (!ImportStubWriterElf::Write(logger, merged, impLibName.c_str(), machine, impLibFile.c_str()))
+				if (!ImportStubWriterElf::Write(logger, merged, impLibName.c_str(), elfMachine(), impLibFile.c_str()))
 					return -1;
 			}
 			else
