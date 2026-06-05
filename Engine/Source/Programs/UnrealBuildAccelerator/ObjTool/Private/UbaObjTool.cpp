@@ -81,8 +81,10 @@ namespace uba
 		std::string impLibName;
 		TString impLibFile;
 		TString exportsImpLibFile; // /L: optional import lib written by the exports (/S+/D) pass
-		TString platform;
+		StringBuffer<32> platform;
 		TString moduleName;
+		bool forceElf = false; // /ELF[:machine]: force an ELF import stub (.so) instead of a COFF import lib, regardless of target platform string
+		u16 elfMachineOverride = 0; // e_machine from /ELF:<machine> (0 = derive from platform string)
 
 		auto parseArg = [&](const tchar* arg, bool isRsp)
 			{
@@ -207,11 +209,17 @@ namespace uba
 						return -1;
 					exportsImpLibFile = value.data;
 				}
+				else if (name.StartsWith(TC("/ELF")))
+				{
+					forceElf = true;
+					if (value.count) // optional /ELF:<machine>
+						elfMachineOverride = (value.Contains(TC("aarch64")) || value.Contains(TC("arm64")) ) ? ElfMachine_Aarch64 : ElfMachine_X86_64;
+				}
 				else if (name.StartsWith(TC("/T")))
 				{
 					if (!checkHasValue())
 						return -1;
-					platform = value.data;
+					platform = value;
 				}
 				else if (name.StartsWith(TC("/M")))
 				{
@@ -433,6 +441,10 @@ namespace uba
 				for (auto& kv : allExplicitExports)
 					addExport(kv.second.symbol.c_str(), u32(kv.second.symbol.size()), kv.second.isData, kv.second.size);
 
+				for (auto& sym : extraExports)
+					if (!strchr(sym.c_str(), '*'))
+						addExport(sym.c_str(), u32(sym.size()), 0, 0);
+
 				// Lib name drives the DLL name / SONAME baked into the import lib. Use /M; fall back to the output filename.
 				StringBuffer<> libNameBuf;
 				if (!moduleName.empty())
@@ -442,7 +454,7 @@ namespace uba
 				char libNameNarrow[256];
 				libNameBuf.Parse(libNameNarrow, sizeof(libNameNarrow));
 
-				bool targetIsElf = platform.find(TC("Linux")) != TString::npos || platform.find(TC("Android")) != TString::npos;
+				bool targetIsElf = forceElf || platform.Contains(TC("Linux")) || platform.Contains(TC("Android"));
 				if (targetIsElf)
 				{
 					// soname must equal the real .so's filename (the /L output basename), so dependents' DT_NEEDED
@@ -451,7 +463,7 @@ namespace uba
 					sonameBuf.AppendFileName(exportsImpLibFile.c_str());
 					char sonameNarrow[256];
 					sonameBuf.Parse(sonameNarrow, sizeof(sonameNarrow));
-					u16 machine = (platform.find(TC("Arm64")) != TString::npos || platform.find(TC("arm64")) != TString::npos) ? ElfMachine_Aarch64 : ElfMachine_X86_64;
+					u16 machine = elfMachineOverride ? elfMachineOverride : (platform.Contains(TC("arm64")) ? ElfMachine_Aarch64 : ElfMachine_X86_64);
 					if (!ImportStubWriterElf::Write(logger, libExports, sonameNarrow, machine, exportsImpLibFile.c_str()))
 						return -1;
 				}
@@ -517,7 +529,7 @@ namespace uba
 			if (impLibName.empty() && objFiles.size() == 1)
 				impLibName = objFiles[0]->GetLibName();
 
-			bool targetIsElf = platform.find(TC("Linux")) != TString::npos || platform.find(TC("Android")) != TString::npos;
+			bool targetIsElf = forceElf || platform.Contains(TC("Linux")) || platform.Contains(TC("Android"));
 			if (targetIsElf)
 			{
 				// Stub must match the real .so's dynamic symbol table: only default-visible symbols are auto-exported,
@@ -536,7 +548,7 @@ namespace uba
 					n.Parse(buf, sizeof(buf));
 					impLibName = buf;
 				}
-				u16 machine = (platform.find(TC("Arm64")) != TString::npos || platform.find(TC("arm64")) != TString::npos) ? ElfMachine_Aarch64 : ElfMachine_X86_64;
+				u16 machine = elfMachineOverride ? elfMachineOverride : (platform.Contains(TC("arm64")) ? ElfMachine_Aarch64 : ElfMachine_X86_64);
 				if (!ImportStubWriterElf::Write(logger, merged, impLibName.c_str(), machine, impLibFile.c_str()))
 					return -1;
 			}
