@@ -499,8 +499,7 @@ void FD3D12PoolAllocator::AllocateResource(
 			ID3D12Heap* Heap = nullptr;
 			VERIFYD3D12RESULT(Adapter->GetD3DDevice()->CreateHeap(&HeapDesc, IID_PPV_ARGS(&Heap)));
 			TRefCountPtr<FD3D12Heap> BackingHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask(), TraceHeapId);
-			bool bTrack = false;
-			BackingHeap->SetHeap(Heap, InName, bTrack);
+			BackingHeap->SetHeap(Heap, InName, ED3D12HeapFlags::TraceMemory);
 
 			if (bShouldTrackResource)
 			{

@@ -175,6 +175,23 @@ FD3D12Resource::FD3D12Resource(FD3D12Device* ParentDevice,
 	}
 }
 
+static void TraceReservedResourceCommit(D3D12_GPU_VIRTUAL_ADDRESS Address, uint64 OldCommittedBytes, uint64 NewCommittedBytes)
+{
+#if UE_MEMORY_TRACE_ENABLED
+	if (Address != 0 && UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel))
+	{
+		if (OldCommittedBytes != 0)
+		{
+			MemoryTrace_Free(Address, EMemoryTraceRootHeap::VideoMemory);
+		}
+		if (NewCommittedBytes != 0)
+		{
+			MemoryTrace_Alloc(Address, NewCommittedBytes, GRHIGlobals.ReservedResources.TileSizeInBytes, EMemoryTraceRootHeap::VideoMemory);
+		}
+	}
+#endif
+}
+
 FD3D12Resource::~FD3D12Resource()
 {
 #if ENABLE_RESIDENCY_MANAGEMENT
@@ -202,7 +219,9 @@ FD3D12Resource::~FD3D12Resource()
 		bool bBuffer = Desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER;
 		const uint64 DecommitBytes = GRHIGlobals.ReservedResources.TileSizeInBytes * ReservedResourceData->NumCommittedTiles;
 		UE::RHICore::UpdateReservedResourceStatsOnCommit(DecommitBytes, bBuffer, false /* Decommit */);
-		
+
+		TraceReservedResourceCommit(GPUVirtualAddress, DecommitBytes, 0);
+
 		// The backing heaps are going to be released once this resource is destroyed.
 		for (const TRefCountPtr<FD3D12Heap>& BackingHeap : ReservedResourceData->BackingHeaps)
 		{
@@ -524,7 +543,8 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 				}
 
 				TRefCountPtr<FD3D12Heap> NewHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask());
-				NewHeap->SetHeap(D3DHeap, HeapNameChars, true /*bTrack*/, bForceGetGPUAddress);
+				// Backing-heap memory is traced on the owning resource, so don't trace it here (no TraceMemory).
+				NewHeap->SetHeap(D3DHeap, HeapNameChars, ED3D12HeapFlags::Track | (bForceGetGPUAddress ? ED3D12HeapFlags::ForceGetGPUAddress : ED3D12HeapFlags::None));
 				NewHeap->BeginTrackingResidency(ThisHeapSize);
 
 				TConstArrayView<FD3D12ResidencyHandle*> HeapResidencyHandles = NewHeap->GetResidencyHandles();
@@ -607,6 +627,8 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 	{
 		int64 CommitDeltaInBytes = TileSizeInBytes * FMath::Abs((int32)ReservedResourceData->NumCommittedTiles - (int32)NumPreviousCommittedTiles);
 		UE::RHICore::UpdateReservedResourceStatsOnCommit(CommitDeltaInBytes, bBuffer, ReservedResourceData->NumCommittedTiles > NumPreviousCommittedTiles);
+
+		TraceReservedResourceCommit(GPUVirtualAddress, TileSizeInBytes * NumPreviousCommittedTiles, TileSizeInBytes * ReservedResourceData->NumCommittedTiles);
 	}
 }
 
@@ -665,16 +687,16 @@ FD3D12Heap::FD3D12Heap(FD3D12Device* Parent, FRHIGPUMask VisibleNodes, HeapId In
 FD3D12Heap::~FD3D12Heap()
 {
 #if UE_MEMORY_TRACE_ENABLED
-	if (GPUVirtualAddress != 0)
+	if (EnumHasAnyFlags(HeapFlags, ED3D12HeapFlags::TraceMemory) && GPUVirtualAddress != 0)
 	{
 		MemoryTrace_UnmarkAllocAsHeap(GPUVirtualAddress, TraceHeapId);
 		MemoryTrace_Free(GPUVirtualAddress, EMemoryTraceRootHeap::VideoMemory);
 	}
-#endif	
+#endif
 
 #if TRACK_RESOURCE_ALLOCATIONS
 	FD3D12Adapter* Adapter = GetParentDevice()->GetParentAdapter();
-	if (GPUVirtualAddress != 0 && bTrack)
+	if (GPUVirtualAddress != 0 && EnumHasAnyFlags(HeapFlags, ED3D12HeapFlags::Track))
 	{
 		Adapter->ReleaseTrackedHeap(this);
 	}
@@ -700,10 +722,10 @@ void FD3D12Heap::DeferDelete()
 	FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(this);
 }
 
-void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bInTrack, bool bForceGetGPUAddress)
+void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, ED3D12HeapFlags InFlags)
 {
-	*Heap.GetInitReference() = HeapIn; 
-	bTrack = bInTrack;
+	*Heap.GetInitReference() = HeapIn;
+	HeapFlags = InFlags;
 	HeapName = InName;
 	HeapDesc = Heap->GetDesc();
 
@@ -716,8 +738,8 @@ void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bIn
 
 	// Create a buffer placed resource on the heap to extract the gpu virtual address
 	// if we are tracking all allocations
-	FD3D12Adapter* Adapter = GetParentDevice()->GetParentAdapter();	
-	if ((bForceGetGPUAddress || Adapter->IsTrackingAllAllocations())
+	FD3D12Adapter* Adapter = GetParentDevice()->GetParentAdapter();
+	if ((EnumHasAnyFlags(HeapFlags, ED3D12HeapFlags::ForceGetGPUAddress) || Adapter->IsTrackingAllAllocations())
 		&& !(HeapDesc.Flags & D3D12_HEAP_FLAG_DENY_BUFFERS)
 		&& HeapDesc.Properties.Type == D3D12_HEAP_TYPE_DEFAULT)
 	{
@@ -727,18 +749,21 @@ void FD3D12Heap::SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bIn
 		VERIFYD3D12RESULT(Adapter->GetD3DDevice()->CreatePlacedResource(Heap, 0, &BufDesc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(TempResource.GetInitReference())));
 		GPUVirtualAddress = TempResource->GetGPUVirtualAddress();
 #if UE_MEMORY_TRACE_ENABLED
-		TraceHeapId = MemoryTrace_HeapSpec(TraceParentHeapId, *(FString(InName) + TEXT(" D3D12Heap")));
-		// Calling GetResourceAllocationInfo is not trivial, only do it if memory trace is enabled
-		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel))
+		if (EnumHasAnyFlags(HeapFlags, ED3D12HeapFlags::TraceMemory))
 		{
-			const D3D12_RESOURCE_DESC ResourceDesc = TempResource->GetDesc();
-			const D3D12_RESOURCE_ALLOCATION_INFO Info = Adapter->GetD3DDevice()->GetResourceAllocationInfo(0, 1, &ResourceDesc);
-			MemoryTrace_Alloc(GPUVirtualAddress, Info.SizeInBytes, Info.Alignment, EMemoryTraceRootHeap::VideoMemory);
-			MemoryTrace_MarkAllocAsHeap(GPUVirtualAddress, TraceHeapId);
+			TraceHeapId = MemoryTrace_HeapSpec(TraceParentHeapId, *(FString(InName) + TEXT(" D3D12Heap")));
+			// Calling GetResourceAllocationInfo is not trivial, only do it if memory trace is enabled
+			if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MemAllocChannel))
+			{
+				const D3D12_RESOURCE_DESC ResourceDesc = TempResource->GetDesc();
+				const D3D12_RESOURCE_ALLOCATION_INFO Info = Adapter->GetD3DDevice()->GetResourceAllocationInfo(0, 1, &ResourceDesc);
+				MemoryTrace_Alloc(GPUVirtualAddress, Info.SizeInBytes, Info.Alignment, EMemoryTraceRootHeap::VideoMemory);
+				MemoryTrace_MarkAllocAsHeap(GPUVirtualAddress, TraceHeapId);
+			}
 		}
-#endif				
+#endif
 #if TRACK_RESOURCE_ALLOCATIONS
-		if (bTrack)
+		if (EnumHasAnyFlags(HeapFlags, ED3D12HeapFlags::Track))
 		{
 			Adapter->TrackHeapAllocation(this);
 		}

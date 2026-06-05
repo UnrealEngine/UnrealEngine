@@ -68,6 +68,16 @@ public:
 	{}
 };
 
+enum class ED3D12HeapFlags : uint8
+{
+	None               = 0,
+	Track              = 1 << 0, // include in the TRACK_RESOURCE_ALLOCATIONS resource listing
+	ForceGetGPUAddress = 1 << 1, // create a placed resource to query the heap's GPU virtual address
+	TraceMemory        = 1 << 2, // report this heap's memory to MemoryTrace as a heap
+	Default            = Track | TraceMemory,
+};
+ENUM_CLASS_FLAGS(ED3D12HeapFlags);
+
 class FD3D12Heap : public FRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
 {
 public:
@@ -75,7 +85,7 @@ public:
 	~FD3D12Heap();
 
 	inline ID3D12Heap* GetHeap() const { return Heap.GetReference(); }
-	void SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, bool bTrack = true, bool bForceGetGPUAddress = false);
+	void SetHeap(ID3D12Heap* HeapIn, const TCHAR* const InName, ED3D12HeapFlags InFlags = ED3D12HeapFlags::Default);
 
 	void BeginTrackingResidency(uint64 Size);
 	void DisallowTrackingResidency(); // Part of workaround for UE-174791 and UE-202367
@@ -106,11 +116,11 @@ private:
 
 	TRefCountPtr<ID3D12Heap> Heap;
 	FName HeapName;
-	bool bTrack = true;
+	ED3D12HeapFlags HeapFlags = ED3D12HeapFlags::Default;
 	D3D12_HEAP_DESC HeapDesc;
 	D3D12_GPU_VIRTUAL_ADDRESS GPUVirtualAddress = 0;
 	FD3D12ResidencyHandle* ResidencyHandle = nullptr; // Residency handle owned by this object
-	HeapId TraceHeapId;
+	HeapId TraceHeapId = 0;
 	HeapId TraceParentHeapId;
 	bool bIsTransient = false; // Whether this is a transient heap
 	bool bRequiresResidencyTracking = bool(ENABLE_RESIDENCY_MANAGEMENT);
@@ -420,18 +430,6 @@ public:
 #else // ENABLE_RESIDENCY_MANAGEMENT
 		return {};
 #endif // ENABLE_RESIDENCY_MANAGEMENT
-	}
-
-	template<typename TLambda>
-	FORCEINLINE_DEBUGGABLE void GetBackingHeapsGpuAddresses(TLambda&& Lambda) const
-	{
-		if (IsReservedResource())
-		{
-			for (TRefCountPtr<FD3D12Heap>& BackingHeap: ReservedResourceData->BackingHeaps)
-			{
-				Lambda(BackingHeap->GetGPUVirtualAddress(), BackingHeap->GetGPUVirtualAddress(), BackingHeap->GetHeapDesc().SizeInBytes);
-			}
-		}
 	}
 
 	struct FD3D12ResourceTypeHelper

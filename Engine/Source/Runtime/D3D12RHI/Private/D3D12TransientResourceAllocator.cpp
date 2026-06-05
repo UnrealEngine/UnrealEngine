@@ -78,7 +78,7 @@ FD3D12TransientHeap::FD3D12TransientHeap(const FInitializer& Initializer, FD3D12
 	}
 
 	Heap = new FD3D12Heap(Device, VisibleNodeMask);
-	Heap->SetHeap(D3DHeap, TEXT("TransientResourceAllocator Backing Heap"), true, true);
+	Heap->SetHeap(D3DHeap, TEXT("TransientResourceAllocator Backing Heap"), ED3D12HeapFlags::Default | ED3D12HeapFlags::ForceGetGPUAddress);
 	Heap->SetIsTransient(true);
 	Heap->BeginTrackingResidency(Desc.SizeInBytes);
 

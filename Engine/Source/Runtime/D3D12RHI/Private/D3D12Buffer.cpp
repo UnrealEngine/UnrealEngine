@@ -451,9 +451,15 @@ void FD3D12Buffer::UpdateAllocationTags() const
 
 		if (D3D12Resource->IsReservedResource())
 		{
-			D3D12Resource->GetBackingHeapsGpuAddresses(ExecuteUpdateAllocationTags);
+			const uint64 Address = D3D12Resource->GetGPUVirtualAddress();
+			const uint64 CommittedSize = D3D12Resource->GetCommittedReservedResourceSize();
+			if (Address != 0 && CommittedSize > 0)
+			{
+				ExecuteUpdateAllocationTags(Address, Address, CommittedSize);
+			}
 			// Done so that FD3D12Resource::CommitReservedResource is able to restore the proper tag with LLM_REALLOC_SCOPE
-			ExecuteUpdateAllocationTags((uint64)D3D12Resource->ReservedResourceData.Get(), (uint64)D3D12Resource->ReservedResourceData.Get(), sizeof(FD3D12Resource::FD3D12ReservedResourceData), false);
+			const uint64 ReservedResourceDataAddress = (uint64)D3D12Resource->ReservedResourceData.Get();
+			ExecuteUpdateAllocationTags(ReservedResourceDataAddress, ReservedResourceDataAddress, sizeof(FD3D12Resource::FD3D12ReservedResourceData), false);
 		}
 		else
 		{
