@@ -306,7 +306,11 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 		// Always pass false for shader creation - this function is only called during PSO precache collection.
 		// bRequired above is for FPSOPrecacheData::bRequired (PSO compilation priority) which is a separate concern.
 		// If any shaders fail to load, skip subsequent work and early out.
-		FGraphicsPipelineStateInitializer PipelineStateInitializer = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer(false);
+
+		// FORT-1109249 : temporarily forcing required == true to ensure shaders are loaded when PSO Precache tasks are created.
+		// PSO precache misses will occur if shaders are not loaded as precache tasks will be silently dropped.
+		FGraphicsPipelineStateInitializer PipelineStateInitializer = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer(/*false*/);
+
 		if (!MinimalPipelineStateInitializer.BoundShaderState.IsShaderAllLoaded())
 		{
 			return;
