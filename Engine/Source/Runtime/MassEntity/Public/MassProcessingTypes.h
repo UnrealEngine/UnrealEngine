@@ -28,6 +28,7 @@ enum class EProcessorExecutionFlags : uint8
 	Client = 1 << 2,
 	Editor = 1 << 3,
 	EditorWorld = 1 << 4,
+	NetworkedOnly = Server | Client UMETA(Hidden),
 	AllNetModes = Standalone | Server | Client UMETA(Hidden),
 	AllWorldModes = Standalone | Server | Client | EditorWorld UMETA(Hidden),
 	All = Standalone | Server | Client | Editor | EditorWorld UMETA(Hidden)
