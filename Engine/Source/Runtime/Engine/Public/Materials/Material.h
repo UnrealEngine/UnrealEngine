@@ -1067,7 +1067,7 @@ public:
 	uint8 bUseMaterialAttributes : 1;
 
 	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
-	UPROPERTY(EditAnywhere, Category = Material)
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Experimental bEnableExecWire is no longer supported."))
 	uint8 bEnableExecWire : 1;
 	
 	/** when true, the new material translator is used to translate this material, only used when bEnableNewHLSLGeneratorOverridden is set */
