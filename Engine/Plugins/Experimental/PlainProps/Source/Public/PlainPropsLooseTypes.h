@@ -46,6 +46,7 @@ inline static constexpr FInnermostType InnermostFlatEnum = { .Enum = { ._ = EInn
 inline static constexpr FInnermostType InnermostFlagEnum = { .Enum = { ._ = EInnermostKind::Enum, .FlagMode = 1 } };
 inline static constexpr FInnermostType InnermostStaticStruct = { .Struct = { ._ = EInnermostKind::Struct, .IsDynamic = 0 } };
 inline static constexpr FInnermostType InnermostDynamicStruct = { .Struct = { ._ = EInnermostKind::Struct, .IsDynamic = 1 } };
+inline static constexpr FInnermostType InnermostSuperStruct = { .Struct = { ._ = EInnermostKind::Struct, .IsSuper = 1 } };
 
 template<typename T>
 constexpr FInnermostType IllegalInnermost()

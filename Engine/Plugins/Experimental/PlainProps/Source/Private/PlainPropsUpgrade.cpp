@@ -43,7 +43,6 @@ static FUnpackedLeafType ArithmeticLeafType(EInnermostKind Arithmetic)
 	}
 }
 
-
 inline bool IsDecomposed(FInnermostType T)
 {
 	return (T.Kind == EInnermostKind::Struct && T.Struct.IsDecomposed) || (T.Kind==EInnermostKind::Enum && T.Enum.IsDecomposed);
@@ -1258,17 +1257,16 @@ FORCENOINLINE static FLooseMember UpgradeUnmatchedMember(FLooseType Type, FLoose
 
 	FStructMember In = AsStruct(Type, Value.Meta, Value.Data.Struct);
 	const FVersionUpgrades* VersionUpgrades = GetVersion(*Xform.Upgrades, In.Version);
-	FInstanceUpgrader Upgrader(Ctx, *VersionUpgrades, {In.Id, In.Version, In.Name}, nullptr);
 
 	FStructMember Out;
 	if (IsLastVersion(*Xform.Upgrades, VersionUpgrades))
 	{
+		FInstanceUpgrader Upgrader(Ctx, *Xform.Upgrades, In.Version);
 		Out = Upgrader.Upgrade(In, Xform.TargetSchema);
-		Out.Id = Xform.Upgrades->FinalId;
-		Out.Version = Xform.Upgrades->FinalVersion;
 	}
-	else
+	else // Upgrade single version
 	{
+		FInstanceUpgrader Upgrader(Ctx, *VersionUpgrades, {In.Id, In.Version, In.Name}, nullptr);
 		Out = Upgrader.Upgrade(In, nullptr);
 	}
 	return AsMember(Out);
@@ -2374,7 +2372,8 @@ FStructMember FInstanceUpgrader::Upgrade(FStructMember In, const FLooseSchema* T
 	
 	EMismatch Mismatch = EMismatch::No;
 	FLooseStruct Out = Finish(/* out */ Mismatch);
-	return { Out.Id, NoId, In.Name, Out.Version, Struct ? ELooseState::UpgradedLoose : ELooseState::Loose, Mismatch, Out.Num, { .Loose = Out.Members } };
+	ELooseState State = Struct && In.Id == Out.Id ? ELooseState::UpgradedLoose : ELooseState::Loose;
+	return { Out.Id, NoId, In.Name, Out.Version, State, Mismatch, Out.Num, { .Loose = Out.Members } };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3292,12 +3291,21 @@ FBuiltStruct* FBatchRun::FastenStruct(FLooseStruct Struct) const
 
 void FBatchRun::FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember> Members, const FParameterIndexer& Names, const FStructDeclaration& Declaration) const
 {
+	check(Members.Num() == Declaration.NumMembers);
+
 	// Fasten super
-	if (Names.Resolve(Members[0].GetName()) == NoId)
+	if (FOptionalDeclId SuperId = Declaration.Super)
 	{
-		FStructMember Super = AsStruct(Members[0]);
+		FLooseMember Super = Members[0];
 		Members.RightChopInline(1);
-		Out.AddSuperStruct(Super.Id, FastenStruct(Super));
+
+		check(Super.GetType().InnermostType == InnermostSuperStruct);
+		check(ToOptionalDeclId(Super.GetType().InnermostId) == SuperId);
+		check(Names.Resolve(Super.GetName()) == NoId);
+		if (Super)
+		{
+			Out.AddSuperStruct(SuperId.Get(), FastenStruct(AsStruct(Super)));
+		}
 	}
 
 	// Fasten named members
@@ -4215,24 +4223,11 @@ static uint64 CopyFlat(FOutParameter* Dst, TConstArrayView<FMidParam> Params, co
 	return static_cast<uint64>(It - Dst);
 }
 
-static const FOutParameter* GetFlatEnd(const FOutParameter* First, int32 Num)
-{
-	const FOutParameter* EndIt = First + Num;
-	for (FOutParameter Out : MakeArrayView(First, Num))
-	{
-		if (Out.NumInners && Out.Type.InnermostIsStruct())
-		{
-			EndIt = GetFlatEnd(EndIt, Out.NumInners);
-		}
-	}
-	return EndIt;
-}
-
 static const FOutParameter* GetOutputsEnd(const FVersionUpgrades& In)
 {
 	// Note this code relies on last slice's Idx being set to end index even if Num is 0
 	FMiniSlice LastOutputs = In.NumOps ? In.GetOps()[In.NumOps - 1].Outputs : FMiniSlice{0, 0};
-	return GetFlatEnd(In.GetOutputs() + LastOutputs.Idx, LastOutputs.Num);
+	return In.GetOutputs() + LastOutputs.Idx + LastOutputs.Num;
 }
 
 static int32 CompileRecomposition(uint16& OutJump, FEnumeratorId* Dst, TConstArrayView<FEnumeratorId> Src)
@@ -4331,7 +4326,7 @@ static void CompileOps(FVersionUpgrades& Out, const FOps& In)
 	check(OptionalInputIdx == Out.NumOptionalInputs);
 	check(RecompIdIt == reinterpret_cast<FEnumeratorId*>(RecompJumps + Out.NumRecompositions) + In.InnerEnumerators.Items.Num());
 	check(Out.GetOutputs() == AlignPtr<FOutParameter>(RecompIdIt));
-	checkSlow(Out.GetOutputs() + In.NumOutputsFlat == GetOutputsEnd(Out)); // Test GetOutputsEnd()
+	check(Out.GetOutputs() + In.NumOutputsFlat == GetOutputsEnd(Out)); // Test GetOutputsEnd()
 	
 	// Copy matches
 	FMiniSlice* NameMatchIt = Out.NameMatches;

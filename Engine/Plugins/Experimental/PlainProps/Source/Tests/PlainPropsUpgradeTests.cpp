@@ -160,9 +160,9 @@ static void CheckMismatches(TConstArrayView<FUpgradedInstance> Instances, FDebug
 			Msg << ToStr(Mismatch) << " '" << Debug.Print(Instance.Type, Name) << "' " ;
 			if (const FLooseType* Expected = Missing.Find(Name))
 			{
-				Msg << "from " << Debug.Print(*Expected) << " to ";
+				Msg << "to '" << Debug.Print(*Expected) << "' from ";
 			}
-			Msg << Debug.Print(Member.GetType());
+			Msg << "'" << Debug.Print(Member.GetType()) << "'";
 		}
 
 		UE_LOGFMT(LogPlainPropsUpgradeTests, Fatal, "Missing upgrade(s) in '{Struct}' that transforms the {Msg}", Debug.Print(Instance.Type), Msg);
@@ -232,23 +232,24 @@ public:
 	{
 		using T = std::remove_reference_t<InT>;
 		FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<T>>();
-		BindObsolete<T>(Id);
+		if (!GDeltaDeclarations.Find(Id))
+		{
+			Bind<T>();
+		}
 		Roots.Emplace(FDeclId(Id), SaveStructDelta(&Object, FBaseline(&Default), Id, {{GSchemas, GCustoms}, {Scratch}}));
+	}
+
+	// Temporarily bind obsolete type during saving
+	template<typename ObsoleteT>
+	void Bind()
+	{
+		Obsoletes.Emplace(new TTempBinding<ObsoleteT>);
 	}
 
 	TArray64<uint8>				Write() const { return FBatchWriterBase::Write(GDeltaDeclarations); }
 
 private:
 	TArray<FTempBindingPtr>		Obsoletes;
-
-	template<typename T>
-	void BindObsolete(FDualStructId Id)
-	{
-		if (!GDeltaDeclarations.Find(Id))
-		{
-			Obsoletes.Emplace(new TTempBinding<T>);
-		}
-	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
