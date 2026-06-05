@@ -128,12 +128,22 @@ namespace Chaos
 		~FSimModuleTree()
 		{
 			SimBlackboard.Reset();
-			DeleteNodesBelow(0);
+			TArray<int> RootNodes;
+			GetRootNodes(RootNodes);
+			for(int RootNode : RootNodes)
+			{
+				DeleteNodesBelow(RootNode);
+			}
 		}
 
 		void Reset()
 		{
-			DeleteNodesBelow(0);
+			TArray<int> RootNodes;
+			GetRootNodes(RootNodes);
+			for (int RootNode : RootNodes)
+			{
+				DeleteNodesBelow(RootNode);
+			}
 		}
 
 		bool IsEmpty() const { return SimulationModuleTree.IsEmpty(); }
