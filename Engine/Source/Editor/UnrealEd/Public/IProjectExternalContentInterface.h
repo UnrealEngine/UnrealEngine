@@ -33,21 +33,53 @@ public:
 	virtual TArray<FString> GetExternalContentVersePaths() const { return {}; }
 
 	/**
+	 * Result passed to FOnAddExternalContentComplete upon AddExternalContent completion.
+	 * Declared as a struct so it can be extended without changing the delegate signature.
+	 */
+	struct FAddExternalContentResult
+	{
+		/** Whether the external content was successfully added to the project */
+		bool bSuccess = false;
+
+		/** Whether the external content was already referenced by the project (no new reference was added) */
+		bool bAlreadyExists = false;
+
+		/** List of loaded plugins hosting the external content */
+		TArray<TSharedRef<IPlugin>> Plugins;
+	};
+
+	/**
+	 * Called upon AddExternalContent completion
+	 * @param Result See FAddExternalContentResult
+	 */
+	DECLARE_DELEGATE_OneParam(FOnAddExternalContentComplete, const FAddExternalContentResult& /*Result*/);
+
+	/**
+	 * Add a reference to external content to the project and asynchronously downloads/loads the external content
+	 * @param VersePath External content Verse path
+	 * @param ReferencingPlugin Plugin that should reference the external content, or unset if unspecified
+	 * @param CompleteCallback See FOnAddExternalContentComplete
+	 */
+	virtual void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin = {}, FOnAddExternalContentComplete CompleteCallback = {})
+	{
+		CompleteCallback.ExecuteIfBound(FAddExternalContentResult{});
+	}
+
+	/**
 	 * Called upon AddExternalContent completion
 	 * @param bSuccess Whether the external content was successfully added to the project
 	 * @param Plugins List of loaded plugins hosting the external content
 	 */
 	DECLARE_DELEGATE_TwoParams(FAddExternalContentComplete, bool /*bSuccess*/, const TArray<TSharedRef<IPlugin>>& /*Plugins*/);
 
-	/**
-	 * Add a reference to external content to the project and asynchronously downloads/loads the external content
-	 * @param VersePath External content Verse path
-	 * @param ReferencingPlugin Plugin that should reference the external content, or unset if unspecified
-	 * @param CompleteCallback See FAddExternalContentComplete
-	 */
-	virtual void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin = {}, FAddExternalContentComplete CompleteCallback = {})
+	UE_DEPRECATED(5.9, "Use the AddExternalContent overload whose completion delegate (FOnAddExternalContentComplete) receives an FAddExternalContentResult.")
+	virtual void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin, FAddExternalContentComplete CompleteCallback)
 	{
-		CompleteCallback.ExecuteIfBound(false, /*Plugins=*/{});
+		AddExternalContent(VersePath, ReferencingPlugin, FOnAddExternalContentComplete::CreateLambda(
+			[CompleteCallback = MoveTemp(CompleteCallback)](const FAddExternalContentResult& Result)
+			{
+				CompleteCallback.ExecuteIfBound(Result.bSuccess, Result.Plugins);
+			}));
 	}
 
 	UE_DEPRECATED(5.8, "Use the FVersePath overload.")

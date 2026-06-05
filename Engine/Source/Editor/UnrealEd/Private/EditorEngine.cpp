@@ -7183,9 +7183,9 @@ namespace
 	{
 	private:
 		bool IsEnabled() const override { return false; }
-		void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin = {}, FAddExternalContentComplete CompleteCallback = {}) override
+		void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin = {}, FOnAddExternalContentComplete CompleteCallback = {}) override
 		{
-			CompleteCallback.ExecuteIfBound(false, /*Plugins=*/{});
+			CompleteCallback.ExecuteIfBound(FAddExternalContentResult{});
 		}
 	};
 
