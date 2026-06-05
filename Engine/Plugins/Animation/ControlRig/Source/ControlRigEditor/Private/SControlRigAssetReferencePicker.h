@@ -28,6 +28,13 @@ class SControlRigAssetReferencePicker : public SCompoundWidget
 	
 	TSharedRef<ITableRow> GenerateRow(TSharedRef<FControlRigAssetSoftReference> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 	static FText GetDisplayName(const FControlRigAssetSoftReference& Source);
+
+	/**
+	 * Returns the Content Browser's current top selection as a Control Rig reference, or an invalid
+	 * reference if nothing suitable is selected. Single source of truth for the "Use Selected"
+	 * buttons on both the graph pin and the details customization.
+	 */
+	static FControlRigAssetSoftReference GetContentBrowserSelectionAsReference();
 	void OnFilterTextChanged(const FText& InFilterText);
 	void RefreshFilteredEntries();
 	

@@ -140,6 +140,13 @@ void FControlRigAssetReferenceDetails::CustomizeHeader(TSharedRef<IPropertyHandl
 			.AutoWidth()
 			.HAlign(EHorizontalAlignment::HAlign_Right)
 			[
+				PropertyCustomizationHelpers::MakeUseSelectedButton(FSimpleDelegate::CreateSP(this, &FControlRigAssetReferenceDetails::OnUseSelectedClicked))
+			]
+
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(EHorizontalAlignment::HAlign_Right)
+			[
 				PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateSP(this, &FControlRigAssetReferenceDetails::OnBrowseToAssetClicked))
 			]
 		];
@@ -168,37 +175,51 @@ TSharedRef<SWidget> FControlRigAssetReferenceDetails::MakeComboMenuContent()
 		.Filter(AssetFilter)
 		.OnSelectionChanged_Lambda([this](FControlRigAssetSoftReference InReference)
 			{
-				if (TSharedPtr<IPropertyHandle> PropertyHandle = WeakStructPropertyHandle.Pin())
-				{
-					void* StructData = nullptr;
-					const FPropertyAccess::Result Result = PropertyHandle->GetValueData(StructData);
-					if(Result == FPropertyAccess::Success)
-					{
-						PropertyHandle->NotifyPreChange();
-						
-						check(StructData);
-						if (bPropertyIsStrongReference)
-						{
-							FControlRigAssetStrongReference* Data = static_cast<FControlRigAssetStrongReference*>(StructData);
-							*Data = InReference.LoadStrongReference();
-						}
-						else
-						{
-							FControlRigAssetSoftReference* Data = static_cast<FControlRigAssetSoftReference*>(StructData);
-							*Data = InReference;
-						}
-						
-						SelectedSource = InReference;
-						PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-						PropertyHandle->NotifyFinishedChangingProperties();
-					}
-					
-					if (ComboButton.IsValid())
-					{
-						ComboButton->SetIsOpen(false);
-					}
-				}
+				ApplyReference(InReference);
 			});
+}
+
+void FControlRigAssetReferenceDetails::ApplyReference(const FControlRigAssetSoftReference& InReference)
+{
+	if (TSharedPtr<IPropertyHandle> PropertyHandle = WeakStructPropertyHandle.Pin())
+	{
+		void* StructData = nullptr;
+		const FPropertyAccess::Result Result = PropertyHandle->GetValueData(StructData);
+		if(Result == FPropertyAccess::Success)
+		{
+			PropertyHandle->NotifyPreChange();
+
+			check(StructData);
+			if (bPropertyIsStrongReference)
+			{
+				FControlRigAssetStrongReference* Data = static_cast<FControlRigAssetStrongReference*>(StructData);
+				*Data = InReference.LoadStrongReference();
+			}
+			else
+			{
+				FControlRigAssetSoftReference* Data = static_cast<FControlRigAssetSoftReference*>(StructData);
+				*Data = InReference;
+			}
+
+			SelectedSource = InReference;
+			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+			PropertyHandle->NotifyFinishedChangingProperties();
+		}
+
+		if (ComboButton.IsValid())
+		{
+			ComboButton->SetIsOpen(false);
+		}
+	}
+}
+
+void FControlRigAssetReferenceDetails::OnUseSelectedClicked()
+{
+	const FControlRigAssetSoftReference Reference = SControlRigAssetReferencePicker::GetContentBrowserSelectionAsReference();
+	if (Reference.IsValid())
+	{
+		ApplyReference(Reference);
+	}
 }
 
 void FControlRigAssetReferenceDetails::OnBrowseToAssetClicked() const

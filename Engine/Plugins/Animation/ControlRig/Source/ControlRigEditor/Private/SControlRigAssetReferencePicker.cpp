@@ -7,6 +7,8 @@
 #include "ControlRigRuntimeAsset.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/VerticalBox.h"
+#include "Editor.h"
+#include "Engine/Selection.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -111,6 +113,25 @@ FText SControlRigAssetReferencePicker::GetDisplayName(const FControlRigAssetSoft
 	FString Name = Source.GetName();
 	Name.RemoveFromEnd(TEXT("_C"));
 	return FText::FromString(Name);
+}
+
+FControlRigAssetSoftReference SControlRigAssetReferencePicker::GetContentBrowserSelectionAsReference()
+{
+	// Mirror SGraphPinObject::OnClickUse: ensure the selected assets are loaded, then take the top
+	// selected object. The FControlRigAssetSoftReference(UObject*) constructor maps each supported
+	// type (Control Rig Blueprint / generated class / runtime asset) to the correct branch and
+	// yields an invalid reference for anything else.
+	FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast();
+
+	if (USelection* Selection = GEditor ? GEditor->GetSelectedObjects() : nullptr)
+	{
+		if (UObject* SelectedObject = Selection->GetTop<UObject>())
+		{
+			return FControlRigAssetSoftReference(SelectedObject);
+		}
+	}
+
+	return FControlRigAssetSoftReference();
 }
 
 void SControlRigAssetReferencePicker::OnFilterTextChanged(const FText& InFilterText)

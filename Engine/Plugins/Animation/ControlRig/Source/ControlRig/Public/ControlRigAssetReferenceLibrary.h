@@ -16,15 +16,15 @@ class UControlRigAssetReferenceLibrary : public UBlueprintFunctionLibrary
 public:
 
 	/** True if InRef carries a class or asset (either set). */
-	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Is Valid Control Rig Reference (Strong)"))
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Is Valid Referfence"))
 	static UE_API bool IsControlRigStrongReferenceValid(const FControlRigAssetStrongReference& InRef);
 
 	/** True if InRef carries a class or asset (either set). Does not load; only checks path presence. */
-	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Is Valid Control Rig Reference (Soft)"))
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Is Valid Reference"))
 	static UE_API bool IsControlRigSoftReferenceValid(const FControlRigAssetSoftReference& InRef);
 
 	/** Resolves a soft reference into a strong reference by blocking-loading the underlying asset. */
-	UFUNCTION(BlueprintCallable, Category="Animation|ControlRig", meta=(DisplayName="Get Strong Reference From Soft Reference"))
+	UFUNCTION(BlueprintCallable, Category="Animation|ControlRig", meta=(DisplayName="Load Asset Blocking"))
 	static UE_API FControlRigAssetStrongReference GetStrongReferenceFromSoftReference(const FControlRigAssetSoftReference& InRef, bool bForceLoad = true);
 
 	/** Wraps a strong reference's loaded class or asset into a soft reference. No I/O. Registered as a BlueprintAutocast so wiring a strong-ref pin into a soft-ref input is silent. */

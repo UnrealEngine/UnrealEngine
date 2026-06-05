@@ -38,6 +38,7 @@
 #include "Kismet2/KismetDebugUtilities.h"
 #include "EdGraphUtilities.h"
 #include "Graph/ControlRigGraphPanelPinFactory.h"
+#include "SControlRigAssetReferenceGraphPin.h"
 #include <Editor/ControlRigEditorCommands.h>
 #include "ControlRigHierarchyCommands.h"
 #include "ControlRigModularRigCommands.h"
@@ -143,6 +144,9 @@ void FControlRigEditorModule::StartupModule()
 
 	EdGraphPanelPinFactory = MakeShared<FControlRigGraphPanelPinFactory>();
 	FEdGraphUtilities::RegisterVisualPinFactory(EdGraphPanelPinFactory);
+
+	ControlRigAssetReferencePinFactory = MakeShared<FControlRigAssetReferencePinFactory>();
+	FEdGraphUtilities::RegisterVisualPinFactory(ControlRigAssetReferencePinFactory);
 
 	StartupModuleCommon();
 
@@ -387,6 +391,7 @@ void FControlRigEditorModule::ShutdownModule()
 	FEditorModeRegistry::Get().UnregisterMode(FControlRigEditMode::ModeName);
 
 	FEdGraphUtilities::UnregisterVisualPinFactory(EdGraphPanelPinFactory);
+	FEdGraphUtilities::UnregisterVisualPinFactory(ControlRigAssetReferencePinFactory);
 
 	ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer");
 	if (SequencerModule)

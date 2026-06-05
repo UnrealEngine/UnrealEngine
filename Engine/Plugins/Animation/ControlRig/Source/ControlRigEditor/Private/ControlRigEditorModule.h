@@ -23,6 +23,7 @@ class FUICommandList;
 class UMovieSceneTrack;
 class FRigVMEdGraphPanelNodeFactory;
 class FControlRigGraphPanelPinFactory;
+class FControlRigAssetReferencePinFactory;
 class FPropertySection;
 class FPropertyEditorModule;
 
@@ -84,6 +85,9 @@ private:
 	TArray<int32> WorkflowHandles;
 	
 	TSharedPtr<FRigDependencyGraphPanelNodeFactory> RigDependencyGraphPanelNodeFactory;
+
+	/** K2 graph-pin factory for FControlRigAssetStrongReference / FControlRigAssetSoftReference pins. */
+	TSharedPtr<FControlRigAssetReferencePinFactory> ControlRigAssetReferencePinFactory;
 
 	/** Guids for registered functions for creating custom UObjects for space and constraint channels for scripting*/
 	FGuid SpaceCustomChannelGuid;

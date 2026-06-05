@@ -37,4 +37,8 @@ public:
 
 	TSharedRef<SWidget> MakeComboMenuContent();
 	void OnBrowseToAssetClicked() const;
+	void OnUseSelectedClicked();
+
+	/** Writes InReference into the customized property (loading it for the strong-reference case). */
+	void ApplyReference(const FControlRigAssetSoftReference& InReference);
 };

@@ -165,7 +165,9 @@ public:
 	* @param InBinding The binding (actor or component binding) to find or create the Control Rig track
 	* @return returns the found or created track
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	// AutoCreateRefTerm on InRef lets the const-reference pin accept an inline literal, so the Control Rig
+	// reference picker (SControlRigAssetReferenceGraphPin) is shown on the pin instead of being hidden.
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AutoCreateRefTerm = "InRef"))
 	static UE_API UMovieSceneTrack* FindOrCreateControlRigTrackFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig = false);
 
 	/**
@@ -324,7 +326,9 @@ public:
 	* @param bResetControls If true will reset all controls to initial value on every frame
 	* @return returns True if successful, False otherwise
 	*/
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	// AutoCreateRefTerm on InRef lets the const-reference pin accept an inline literal, so the Control Rig
+	// reference picker (SControlRigAssetReferenceGraphPin) is shown on the pin instead of being hidden.
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AutoCreateRefTerm = "InRef"))
 	static UE_API bool BakeToControlRigFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, UAnimSeqExportOption* ExportOptions, bool bReduceKeys, float Tolerance,
 			const FMovieSceneBindingProxy& Binding, bool bResetControls = true);
 
