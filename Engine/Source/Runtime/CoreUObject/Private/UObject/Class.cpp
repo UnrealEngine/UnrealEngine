@@ -59,6 +59,7 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Serialization/LoadTimeTracePrivate.h"
+#include "Serialization/SerializationHooksInternal.h"
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "Serialization/UnversionedPropertySerializationTest.h"
 #include "UObject/CoreObjectVersion.h"
@@ -6359,6 +6360,7 @@ void UClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot S
 	    // class default objects do not always have a vtable when saved
 		// so use script serialization as opposed to native serialization to
 	    // guarantee that all property data is loaded into the correct location
+		UE_SERIALIZE_INTERNAL(PROPERTIES, .Object=Object, .Archive=&UnderlyingArchive)
 	    SerializeTaggedProperties(Slot, (uint8*)Object, GetSuperClass(), (uint8*)Object->GetArchetype());
 	}
 	else if (UnderlyingArchive.GetPortFlags() != 0 )

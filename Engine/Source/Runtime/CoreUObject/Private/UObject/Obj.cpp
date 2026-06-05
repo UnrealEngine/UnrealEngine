@@ -27,6 +27,7 @@
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/Object.h"
 #include "Serialization/ArchiveUObject.h"
+#include "Serialization/SerializationHooksInternal.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectPartials.h"
@@ -113,6 +114,10 @@ namespace
 /*-----------------------------------------------------------------------------
 	Globals.
 -----------------------------------------------------------------------------*/
+
+#if defined(USE_SERIALIZE_HOOKS)
+COREUOBJECT_API bool (*GSerializeOverride)(const FSerializeOverrideContext&) = nullptr;
+#endif
 
 // Object manager internal variables.
 /** Transient package.													*/
@@ -2087,6 +2092,7 @@ void UObject::SerializeScriptProperties( FStructuredArchive::FSlot Slot ) const
 #else 
 		const bool bBreakSerializationRecursion = false;
 #endif
+		UE_SERIALIZE_INTERNAL(PROPERTIES, .Object=ThisObject, .Archive=&UnderlyingArchive)
 		ObjClass->SerializeTaggedProperties(Slot, (uint8*)ThisObject, DiffClass, (uint8*)DiffObject, bBreakSerializationRecursion ? ThisObject : nullptr);
 	}
 	else if (UnderlyingArchive.GetPortFlags() != 0 && !UnderlyingArchive.ArUseCustomPropertyList )

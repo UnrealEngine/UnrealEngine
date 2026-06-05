@@ -62,6 +62,7 @@
 #include "Serialization/Formatters/BinaryArchiveFormatter.h"
 #include "Serialization/Formatters/JsonArchiveInputFormatter.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
+#include "Serialization/SerializationHooksInternal.h"
 #include "Serialization/StructuredArchiveChildReader.h"
 #include "Serialization/UnversionedPropertySerialization.h"
 #include "Serialization/LoadTimeTracePrivate.h"
@@ -5629,6 +5630,7 @@ void FLinkerLoad::Preload( UObject* Object )
 						else
 #endif
 						{
+							UE_SERIALIZE_INTERNAL(OBJECT, .Object=Object)
 							Object->GetClass()->SerializeDefaultObject(Object, *this);
 						}
 
@@ -5682,6 +5684,7 @@ void FLinkerLoad::Preload( UObject* Object )
 							else if (bCanRunNativeSerialize)
 #endif
 							{
+								UE_SERIALIZE_INTERNAL(OBJECT, .Object=Object)
 								Object->Serialize(*this);
 							}
 						}
@@ -5759,6 +5762,8 @@ void FLinkerLoad::Preload( UObject* Object )
 				// Make sure we serialized the right amount of stuff.
 				int64 Pos = Tell();
 				int64 SizeSerialized = Pos - StartPos;
+
+				UE_SERIALIZE_INTERNAL(OBJECT)
 				if( SizeSerialized != ExpectedSerialSize )
 				{
 					if (Object->GetClass()->HasAnyClassFlags(CLASS_Deprecated))
