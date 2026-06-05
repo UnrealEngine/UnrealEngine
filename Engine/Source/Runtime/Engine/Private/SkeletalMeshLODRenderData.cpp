@@ -5,6 +5,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkeletalMesh.h"
 #include "Animation/MeshDeformerProvider.h"
 #include "Animation/MorphTarget.h"
 #include "EngineLogs.h"
@@ -685,7 +686,7 @@ uint8 FSkeletalMeshLODRenderData::GenerateClassStripFlags(FArchive& Ar, const US
 #endif
 }
 
-bool FSkeletalMeshLODRenderData::IsLODCookedOut(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, bool bIsBelowMinLOD)
+bool FSkeletalMeshLODRenderData::IsLODCookedOut(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bIsBelowMinLOD)
 {
 	check(SkinnedAsset);
 #if WITH_EDITOR
@@ -699,6 +700,16 @@ bool FSkeletalMeshLODRenderData::IsLODCookedOut(const ITargetPlatform* TargetPla
 		TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	}
 	check(TargetPlatform);
+
+	if (LODIdx == 0)
+	{
+		const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkinnedAsset);
+		if (SkeletalMesh && SkeletalMesh->IsNaniteEnabled() && DoesTargetPlatformSupportNanite(TargetPlatform))
+		{
+			// This ensures the mesh sections of LOD 0 do not get stripped, as they are needed for Nanite
+			return false;
+		}
+	}
 
 	return !SkinnedAsset->GetEnableLODStreaming(TargetPlatform);
 #else
@@ -1048,7 +1059,7 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 	}
 	else
 	{
-		bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), OwnerMesh, bIsBelowMinLOD);
+		bIsLODCookedOut = IsLODCookedOut(Ar.CookingTarget(), OwnerMesh, Idx, bIsBelowMinLOD);
 		Ar << bIsLODCookedOut;
 
 		bInlined = bIsLODCookedOut || IsLODInlined(Ar.CookingTarget(), OwnerMesh, Idx, bIsBelowMinLOD);

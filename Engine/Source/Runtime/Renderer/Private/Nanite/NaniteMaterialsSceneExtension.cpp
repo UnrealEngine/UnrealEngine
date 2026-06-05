@@ -504,10 +504,15 @@ void FMaterialsSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuild
 					
 					const int32 PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex().Index;
 					auto* NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(PrimitiveSceneInfo->Proxy);
+
+					// Error case: all Nanite meshes must have at least one material (check for errors from scene proxy creation).
+					// We handle it gracefully by enforcing one material slot in the buffer, default initialized, causing binning
+					// of *any* material index to be skipped (prevents corruption, GPU hangs/crashes)
+					const int32 NumMaterials = FMath::Max(NaniteProxy->GetMaterialMaxIndex() + 1, 1);
 					
 					FPrimitiveData NewData;
 					NewData.PrimitiveSceneInfo = PrimitiveSceneInfo;
-					NewData.NumMaterials = NaniteProxy->GetMaterialMaxIndex() + 1;
+					NewData.NumMaterials = NumMaterials;
 					NewData.bHasUVDensities = NaniteProxy->HasDynamicDisplacement() || NaniteProxy->HasVoxels();
 					SceneData->PrimitiveData.EmplaceAt(PersistentIndex, NewData);
 	
@@ -742,7 +747,6 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 	{
 		auto NaniteProxy = static_cast<const Nanite::FSceneProxyBase*>(Data.PrimitiveSceneInfo->Proxy);	
 		auto& MaterialSections = NaniteProxy->GetMaterialSections();
-		const int32 NumMaterials = NaniteProxy->GetMaterialMaxIndex() + 1;
 
 		// Sanity checks
 		check(SceneData->MaterialUploader.IsValid());
@@ -764,7 +768,7 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 			if (Data.MeshPassMask & MeshPassBit)
 			{
 				uint32 SectionIndex = 0;
-				uint64 UninitializedSlots = NumMaterials >= 64 ? ~0ull : (1ull << uint64(NumMaterials)) - 1ull;
+				uint64 UninitializedSlots = Data.NumMaterials >= 64 ? ~0ull : (1ull << uint64(Data.NumMaterials)) - 1ull;
 				for (auto& MaterialSlot : PassMaterialSlots)
 				{
 					const uint64 MaterialIndex = MaterialSections[SectionIndex].MaterialIndex;
@@ -775,11 +779,6 @@ void FMaterialsSceneExtension::FUpdater::PostCacheNaniteMaterialBins(
 
 				// Initialize any uninitialized material slots.
 				// NOTE: Getting into this loop means at least one material slot doesn't have a mesh section for it.
-				// TODO: When the root cause of this is tracked down and fixed in build, we should just assert here. We should
-				// also detect this sooner in scene proxy creation when building material sections to report the problem asset
-				// and explore adding material sections with default settings appropriate for the material so we don't have to be
-				// fault tolerant at this level
-				//check(UninitializedSlots == 0);
 				while (UninitializedSlots != 0)
 				{
 					const uint64 MaterialIndex = FMath::CountTrailingZeros64(UninitializedSlots);

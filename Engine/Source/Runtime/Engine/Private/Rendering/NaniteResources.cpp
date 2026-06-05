@@ -948,9 +948,17 @@ FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshS
 	
 	bCompatibleWithLumenCardSharing = MaterialAudit.bCompatibleWithLumenCardSharing;
 
-	MaterialSections.SetNum(MeshSections.Num());
+	const int32 NumMeshSections = MeshSections.Num();
+	if (NumMeshSections == 0)
+	{	
+		UE_LOGF(LogStaticMesh, Error,
+			"Nanite static mesh has no mesh sections in LOD0. Rendering will fail for this scene proxy (%ls).",
+			*StaticMesh->GetPathName());
+	}
 
-	for (int32 SectionIndex = 0; SectionIndex < MeshSections.Num(); ++SectionIndex)
+	MaterialSections.SetNum(NumMeshSections);
+
+	for (int32 SectionIndex = 0; SectionIndex < NumMeshSections; ++SectionIndex)
 	{
 		const FStaticMeshSection& MeshSection = MeshSections[SectionIndex];
 		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
@@ -2406,9 +2414,17 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	uint32 SectionNumTwoSidedTriangles = 0;
 	uint32 SectionNumTriangles = 0;
 
-	MaterialSections.SetNum(MeshSections.Num());
+	const int32 NumMeshSections = MeshSections.Num();
+	if (NumMeshSections == 0)
+	{	
+		UE_LOGF(LogSkinnedAsset, Error,
+			"Nanite skeletal mesh has no mesh sections in LOD0. Rendering will fail for this scene proxy (%ls).",
+			*SkinnedAsset->GetPathName());
+	}
 
-	for (int32 SectionIndex = 0; SectionIndex < MeshSections.Num(); ++SectionIndex)
+	MaterialSections.SetNum(NumMeshSections);
+
+	for (int32 SectionIndex = 0; SectionIndex < NumMeshSections; ++SectionIndex)
 	{
 		const FSkelMeshRenderSection& MeshSection = MeshSections[SectionIndex];
 		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
