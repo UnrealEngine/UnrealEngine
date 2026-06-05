@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
 #include "PlainPropsLinker.h"
@@ -30,31 +31,30 @@ bool	UseObjectOverride(UObject* Object, FArchive& Ar);
 class FSerializeHooks
 {
 public:
+	static inline std::atomic<uint32> PackageCount = 0;
+	static inline std::atomic<uint32> ObjectCount = 0;
+
 							FSerializeHooks();
+	bool					IsDone() const { return Num == ExpectNum; }	
 	void					OnBegin(FArchive& LinkerLoad);
-	bool					OnSerializeProperties(FArchive& Archive, uint8* Ptr);
+	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
 	bool					OnSerializeObject(FArchive& Archive, UObject* Object);
 	void					OnEnd();
-	FUObjectPacket			Packet;
 
 private:
 	void					SerializeImpl(FArchive& Archive, UObject* Object);
+	FUObjectPacket			Packet;
 	FLinkerPropertyBatch	Properties;
 	FLinkerPropertyBindings	Customs;
 	FBatchLoader			BatchLoader;
-
-	static inline std::atomic<uint32> PackageCount = 0;
-	static inline std::atomic<uint32> ObjectCount = 0;
+	uint32					ExpectNum = 0;
+	uint32					Num = 0;
 };
 
 FSerializeHooks::FSerializeHooks()
 : Customs(Properties, GUE.Customs)
 , BatchLoader(Customs.Overlay)
 {
-	static struct FOneTimeInit
-	{
-		FOneTimeInit() { SchemaBindAllTypes(); }
-	} OneTimeInit;
 }
 
 void FSerializeHooks::OnBegin(FArchive& Archive)
@@ -62,9 +62,11 @@ void FSerializeHooks::OnBegin(FArchive& Archive)
 	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FSerializeHooks::PackageCount
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
 
-	Packet = FUObjectPacket(ReadUObjectPacket(Archive));
-
 	auto& LinkerLoad = static_cast<FLinkerLoad&>(Archive);
+
+	FArchive* Loader = LinkerLoad.GetLoader_Unsafe();
+	Packet = FUObjectPacket(ReadUObjectPacket(*Loader));
+
 	Properties = FLinkerPropertyBatch(LinkerLoad);
 
 	FName Names[2] = {};
@@ -73,12 +75,17 @@ void FSerializeHooks::OnBegin(FArchive& Archive)
 
 	BatchLoader.~FBatchLoader();
 	new (&BatchLoader) FBatchLoader(Customs.Overlay, Packet, NameRemap);
+
+	ExpectNum = uint32(LinkerLoad.ExportMap.Num());
+	Num = 0;
 }
 
 void FSerializeHooks::SerializeImpl(FArchive& Archive, UObject* Object)
 {
 	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FSerializeHooks::ObjectCount
 	ObjectCount.fetch_add(1, std::memory_order_relaxed);
+
+	++Num;
 
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 	check(Object == SerializeContext.SerializedObject);
@@ -122,10 +129,8 @@ void FSerializeHooks::SerializeImpl(FArchive& Archive, UObject* Object)
 	BatchLoader.LoadObject(Object, ExportIndex);
 }
 
-bool FSerializeHooks::OnSerializeProperties(FArchive& Archive, uint8* Ptr)
+bool FSerializeHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
-	UObject* Object = (UObject*)Ptr;
-	
 	SerializeImpl(Archive, Object);
 
 #if WITH_EDITOR
@@ -156,6 +161,11 @@ bool FSerializeHooks::OnSerializeProperties(FArchive& Archive, uint8* Ptr)
 
 bool FSerializeHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 {
+	if (Object == nullptr)
+	{
+		return true;
+	}
+
 	if (!UseObjectOverride(Object, Archive))
 	{
 		return false;
@@ -175,6 +185,27 @@ void FSerializeHooks::OnEnd()
 static FCriticalSection					GHooksMapLock;
 static TMap<UPTRINT, FSerializeHooks*>	GHooksMap;
 
+void HooksSystemInit()
+{
+	SchemaBindAllTypes();
+
+#if 1
+	/* FDelegateHandle Handle = */ FCoreDelegates::OnGetOnScreenMessages.AddLambda(
+		[] (FCoreDelegates::FSeverityMessageMap& Out)
+		{
+			FString Line = FString::Printf(
+				TEXT("NSS: pkgs:%-7d objs:%-7d"),
+				FSerializeHooks::PackageCount.load(std::memory_order_relaxed),
+				FSerializeHooks::ObjectCount.load(std::memory_order_relaxed)
+			);
+
+			auto Info = FCoreDelegates::EOnScreenMessageSeverity::Info;
+			Out.Add(Info, FText::FromString(Line));
+		}
+	);
+#endif
+}
+
 bool ShouldUseHooks(FArchive& Archive)
 {
 	if (!Archive.IsLoading() || !Archive.IsPersistent() || Archive.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
@@ -185,72 +216,131 @@ bool ShouldUseHooks(FArchive& Archive)
 	return true;
 }
 
-static bool SerializePropertiesOverride(UPTRINT Key, FArchive* Archive, uint8* Ptr)
+static int64 FindUObjectPacket(const FLinkerLoad& Linker)
 {
+	const FPackageOffsetTable& OffsetTable = Linker.OffsetTable;
+	FPackageOffsetTable::FSpan AuxSpan = OffsetTable.Find("ness");
+	if (!AuxSpan)
+	{
+		return -1;
+	}
+
+	return AuxSpan.Offset;
+}
+
+static FSerializeHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
+{
+	FLinkerLoad& Linker = *(FLinkerLoad*)Key;
+	int64 PacketOffset = FindUObjectPacket(Linker);
+	if (PacketOffset < 0)
+	{
+		GHooksMap.Add(Key, nullptr);	
+		return nullptr;
+	}
+
+	Archive = Linker.GetLoader_Unsafe();
+
+	int64 RestorePos = Archive->Tell();
+	Archive->Seek(PacketOffset);
+
+	FSerializeHooks* Hooks = new FSerializeHooks();
+	Hooks->OnBegin(Linker);
+
+	Archive->Seek(RestorePos);
+
+	GHooksMap.Add(Key, Hooks);	
+	return Hooks;
+}
+
+static void EndHooks(UPTRINT Key, FSerializeHooks* Hooks)
+{
+	Hooks->OnEnd();
+	delete Hooks;
+	{
+		FScopeLock Lock(&GHooksMapLock);
+		GHooksMap.Remove(Key);
+	}
+}
+
+static bool SerializeProperties(const FSerializeOverrideContext& Context)
+{
+	UObject* Object = const_cast<UObject*>(Context.Object);
+	FArchive* Archive = Context.Archive;
+
+	if (!ShouldUseHooks(*Archive))
+	{
+		return false;
+	}
+
+	const FLinkerLoad* Linker = Object->GetLinker();
+	if (Linker == nullptr)
+	{
+		return false;
+	}
+
+	Archive = Linker->GetLoader_Unsafe();
+	UPTRINT Key = UPTRINT(Linker);
+	FSerializeHooks* Hooks;
+
 	FScopeLock Lock(&GHooksMapLock);
 
-	// object serialize
-	if (Ptr != nullptr)
-	{
-		FSerializeHooks** Lookup = GHooksMap.Find(Key);	
-		if (Lookup == nullptr)
-		{
-			return false;
-		}
+	FSerializeHooks** Lookup = GHooksMap.Find(Key);	
+	Hooks = (Lookup == nullptr) ? BeginHooks(Key, Archive) : *Lookup;
+	Lock.Unlock();
 
-		FSerializeHooks* Hooks = *Lookup;
-		Lock.Unlock();
-
-		check(Archive != nullptr);
-		return Hooks->OnSerializeProperties(*Archive, Ptr);
-	}
-
-	// begin
-	if (Archive != nullptr)
-	{
-		if (!ShouldUseHooks(Archive ? *Archive : *(FLinkerLoad*)Key))
-		{
-			return false;
-		}
-
-		FSerializeHooks*& Lookup = GHooksMap.FindOrAdd(Key, nullptr);	
-		check(Lookup == nullptr);
-
-		FSerializeHooks* Hooks = new FSerializeHooks();
-		Lookup = Hooks;
-		Lock.Unlock();
-
-		Hooks->OnBegin(*Archive);
-		return true;
-	}
-
-	// end
-	FSerializeHooks** Hooks = GHooksMap.Find(Key);	
 	if (Hooks == nullptr)
 	{
 		return false;
 	}
 
-	(*Hooks)->OnEnd();
-	delete *Hooks;
-	GHooksMap.Remove(Key);
-	return true;
+	static struct FOneTimeInit
+	{
+		FOneTimeInit() { HooksSystemInit(); }
+	} OneTimeInit;
+
+	check(Archive != nullptr);
+	bool bRet = Hooks->OnSerializeProperties(*Archive, Object);
+
+	if (Hooks->IsDone())
+	{
+		EndHooks(Key, Hooks);
+	}
+
+	return bRet;
 }
 
-static bool SerializeObjectOverride(UPTRINT Key, UObject* Object, FArchive& Archive)
+static bool SerializeObject(const FSerializeOverrideContext& Context)
 {
+	UObject* Object = const_cast<UObject*>(Context.Object);
+
+	if (Object == nullptr)
+	{
+		return true;
+	}
+
+	const FLinkerLoad* Linker = Object->GetLinker();
+	check(Linker != nullptr);
+	FArchive* Archive = Linker->GetLoader_Unsafe();
+
 	FScopeLock Lock(&GHooksMapLock);
 
+	UPTRINT Key = UPTRINT(Linker);
 	FSerializeHooks** Lookup = GHooksMap.Find(Key);
-	if (Lookup == nullptr)
+	FSerializeHooks* Hooks = (Lookup == nullptr) ? BeginHooks(Key, Archive) : *Lookup;
+	Lock.Unlock();
+
+	// hooks not in use?
+	if (Hooks == nullptr)
 	{
 		return false;
 	}
-
-	FSerializeHooks* Hooks = *Lookup;
-	Lock.Unlock();
 	
-	return Hooks->OnSerializeObject(Archive, Object);
+	bool bRet = Hooks->OnSerializeObject(*Archive, Object);
+	if (Hooks->IsDone())
+	{
+		EndHooks(Key, Hooks);
+	}
+	return bRet;
 }
 
 void SetSerializationHooks()
@@ -267,8 +357,15 @@ void SetSerializationHooks()
 		return;
 	}
 
-	GSerializePropertiesOverride = SerializePropertiesOverride;
-	GSerializeObjectOverride = SerializeObjectOverride;
+	GSerializeOverride = [] (const FSerializeOverrideContext& Context)
+	{
+		switch (Context.Type)
+		{
+		case FSerializeOverrideContext::EType::OBJECT:		return SerializeObject(Context);
+		case FSerializeOverrideContext::EType::PROPERTIES:	return SerializeProperties(Context);
+		default:											return false;
+		}
+	};
 #endif // WITH_EDITOR
 }
 

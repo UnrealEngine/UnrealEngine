@@ -1247,8 +1247,12 @@ struct FPlainPropsLinkerSandbox
 		return ExportPtr;
 	}
 
-	static bool LoadObject(UPTRINT, UObject* Object, FArchive& Ar)
+	static bool LoadObject(const FSerializeOverrideContext& Context)
 	{
+		UObject* Object = const_cast<UObject*>(Context.Object);
+		const FLinkerLoad* Linker = Object->GetLinker();
+		FArchive& Ar = *(Linker->GetLoader_Unsafe());
+
 		if (UseObjectOverride(Object, Ar))
 		{
 			return LoadInternal(Object, Ar) != nullptr;
@@ -1256,8 +1260,11 @@ struct FPlainPropsLinkerSandbox
 		return false;
 	}
 
-	static bool LoadProperties(UPTRINT, FArchive* Ar, uint8* Data)
+	static bool LoadProperties(const FSerializeOverrideContext& Context)
 	{
+		uint8* Data = (uint8*)(Context.Object);
+		FArchive* Ar = Context.Archive;
+
 		if (Ar == nullptr || Data == nullptr)
 		{
 			return false;
@@ -1267,7 +1274,7 @@ struct FPlainPropsLinkerSandbox
 		{
 			// We need to adjust the archive when we override property loading,
 			// and not when completely overriding custom serialize object loading.
-			check(GSerializePropertiesOverride); 
+			check(GSerializeOverride); 
 			check(ExportPtr);
 			#if WITH_EDITOR
 			const int32 Pos = Ar->Tell();
@@ -1658,15 +1665,22 @@ struct FScopeSaveTestPackage
 struct FScopeLoadTestPackage
 {
 	FScopeLoadTestPackage(bool bInPlainProps)
-		: SerializePropertiesFunc(GSerializePropertiesOverride)
-		, SerializeObjectFunc(GSerializeObjectOverride)
+		: SerializeOverrideFunc(GSerializeOverride)
 		, LoadFromPackageFileFunc(GLoadFromPackageFileOverride)
 		, bPlainProps(bInPlainProps)
 	{
 		if (bPlainProps)
 		{
-			GSerializeObjectOverride = &FPlainPropsLinkerSandbox::LoadObject;
-			GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadProperties;
+			GSerializeOverride = [] (const FSerializeOverrideContext& Context)
+			{
+				switch (Context.Type)
+				{
+				case FSerializeOverrideContext::EType::OBJECT:		return FPlainPropsLinkerSandbox::LoadObject(Context);
+				case FSerializeOverrideContext::EType::PROPERTIES:	return FPlainPropsLinkerSandbox::LoadProperties(Context);
+				default:											return false;
+				}
+			};
+
 		}
 		GLoadFromPackageFileOverride = &FPlainPropsLinkerSandbox::OpenPackageReader;
 	}
@@ -1675,14 +1689,12 @@ struct FScopeLoadTestPackage
 	{
 		if (bPlainProps)
 		{
-			GSerializePropertiesOverride = SerializePropertiesFunc;
-			GSerializeObjectOverride = SerializeObjectFunc;
+			GSerializeOverride = SerializeOverrideFunc;
 		}
 		GLoadFromPackageFileOverride = LoadFromPackageFileFunc;
 	}
 
-	bool (*SerializePropertiesFunc)(UPTRINT, FArchive*, uint8*) = nullptr;
-	bool (*SerializeObjectFunc)(UPTRINT, UObject*, FArchive&) = nullptr;
+	bool (*SerializeOverrideFunc)(const FSerializeOverrideContext&) = nullptr;
 	bool (*LoadFromPackageFileFunc)(const FPackagePath&, FArchive*&) = nullptr;
 	bool bPlainProps;
 };
