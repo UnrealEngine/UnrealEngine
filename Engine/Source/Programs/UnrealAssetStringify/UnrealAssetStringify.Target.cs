@@ -23,6 +23,11 @@ public class UnrealAssetStringifyTarget : TargetRules
 		bCompileAgainstCoreUObject = true;
 
 		bIsBuildingConsoleApplication = true;
+		// Stdout is reserved for the structured JSON that UnrealAssetStringify emits.
+		// Opting out of engine stdio output stops FFeedbackContextAnsi from mirroring
+		// log lines onto stdout; the dedicated FStderrOutput device (installed in main)
+		// surfaces all log/diagnostic output on stderr instead.
+		bAllowEngineStdioOutput = false;
 		bEnableTrace = true;
 
 		// We need full package paths.. making these explicit...

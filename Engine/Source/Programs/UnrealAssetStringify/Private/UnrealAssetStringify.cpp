@@ -5,11 +5,33 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
 
+#include "OutputDeviceStderr.h"
+
 #include "RequiredProgramMainCPPInclude.h"
+
+#if PLATFORM_WINDOWS
+#include <io.h>
+#include <fcntl.h>
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealAssetStringify, Log, All);
 
 IMPLEMENT_APPLICATION(UnrealAssetStringify, "UnrealAssetStringify");
+
+// Write the stringified JSON to stdout. stdout is reserved exclusively for this
+// structured output; all engine log/diagnostic output goes to stderr (see the
+// FStderrOutput device installed in main and bAllowEngineStdioOutput=false in
+// the .Target.cs). The std streams are put into binary mode in main, so these
+// UTF-8 bytes are emitted byte-for-byte on every platform.
+static void WriteJsonToStdout(const FUtf8String& Json)
+{
+	const TArray<UTF8CHAR>& CharArray = Json.GetCharArray();
+	if(CharArray.Num() > 1) // Num() includes the null terminator
+	{
+		fwrite(CharArray.GetData(), sizeof(UTF8CHAR), CharArray.Num() - 1, stdout);
+	}
+	fflush(stdout);
+}
 
 static void PrintUsage()
 {
@@ -224,7 +246,8 @@ int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnre
 	// output, either to console or to a file:
 	if(!InArgs.bSave)
 	{
-		UE_LOGFMT(LogUnrealAssetStringify, Display, "Asset printed by UnrealAssetStringify\n{0}", Json);
+		// Emit the JSON on stdout only; diagnostics are routed to stderr.
+		WriteJsonToStdout(Json);
 	}
 	else
 	{
@@ -311,6 +334,20 @@ FString GetIniBootstrap()
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
+
+#if PLATFORM_WINDOWS
+	// Disable the Windows CRT's text-mode newline translation on the std streams 
+	// so we can write raw UTF-8 bytes byte-for-byte (stdout must be exact JSON). 
+	// This is about stream mode, not character encoding - POSIX has no text/binary 
+	// distinction, so every other write site is a plain UTF-8 fwrite on all platforms.
+	_setmode(_fileno(stdout), _O_BINARY);
+	_setmode(_fileno(stderr), _O_BINARY);
+#endif
+
+	// Route all engine log/diagnostic output to stderr, keeping stdout clean for
+	// the JSON we emit. Added before PreInit so engine init logs are captured too.
+	GLog->AddOutputDevice(new FStderrOutput());
+
 	ON_SCOPE_EXIT
 	{ 
 		FIoDispatcher::Shutdown(); 
@@ -329,7 +366,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// silence some logs - LogEnum support could be improved,
 	// NoPreviewPlatforms is a config optimization
 	FString InitCommandLine = 
-		TEXT(" -NODEFAULTLOG -LogCmds=\"LogConfig warning, LogLinker error, LogStreaming error, LogUObjectGlobals error, LogEnum error, LogExit error\" -NoPreviewPlatforms") + 
+		TEXT(" -NODEFAULTLOG -LogCmds=\"LogConfig warning, LogLinker error, LogStreaming error, LogUObjectGlobals error, LogEnum error, LogExit error, LogTrace warning, LogCore warning\" -NoPreviewPlatforms") +
 		IniBootStrap;
 	FCommandLine::Set(*InitCommandLine);
 	FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
