@@ -45,6 +45,8 @@ static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForResourceDelete(
 
 #define VULKAN_LOG_MEMORY_UELOG 1 //in case of debugging, it is useful to be able to log directly to LowLevelPrintf, as this is easier to diff. Please do not delete this code.
 
+#define VULKAN_TRACK_DOUBLE_DELETION 0 //debugging code to make sure the same handle doesn't make it in the deferred deletion queue twice
+
 #if VULKAN_LOG_MEMORY_UELOG
 #define VULKAN_LOGMEMORY(fmt, ...) UE_LOG(LogVulkanRHI, Display, fmt, ##__VA_ARGS__)
 #else
@@ -4650,7 +4652,7 @@ void FVulkanDeferredDeletionQueue::EnqueueGenericResource(EType Type, uint64 Han
 	{
 		FScopeLock ScopeLock(&CS);
 
-#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
+#if VULKAN_TRACK_DOUBLE_DELETION
 		FEntry* ExistingEntry = Entries.FindByPredicate([&](const FEntry& InEntry)
 		{
 			return (InEntry.Handle == Entry.Handle) && (InEntry.StructureType == Entry.StructureType);
