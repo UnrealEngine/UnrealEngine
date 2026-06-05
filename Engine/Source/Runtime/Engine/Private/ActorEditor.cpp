@@ -1605,7 +1605,19 @@ void AActor::EditorReplacedActor(AActor* OldActor)
 	}
 
 	SetActorLabel(OldActor->GetActorLabel());
-	Tags = OldActor->Tags;
+	TSet<FName> SeenTags(Tags); // avoid introducing duplicate tags by seeding with current tags
+	const UObject* OldActorDefaults = OldActor->GetClass()->GetDefaultObject(false);
+	if(!OldActorDefaults || OldActor->Tags != CastChecked<AActor>(OldActorDefaults)->Tags)
+	{
+		for (const FName& Tag : OldActor->Tags)
+		{
+			if (!SeenTags.Contains(Tag))
+			{
+				Tags.Add(Tag);
+				SeenTags.Add(Tag);
+			}
+		}
+	}
 	
 	SetFolderPath(OldActor->GetFolderPath());
 	
