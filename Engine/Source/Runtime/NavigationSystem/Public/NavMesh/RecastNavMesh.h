@@ -1455,9 +1455,11 @@ public:
 
 	NAVIGATIONSYSTEM_API FColor GetAreaIDColor(uint8 AreaID) const;
 
-	/** Finds the polygons along the navigation graph that touch the specified circle. */
+	UE_DEPRECATED(5.9, "Use the FindPolysAroundCircleReal instead.")
 	NAVIGATIONSYSTEM_API bool FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FSharedConstNavQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<float>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
-	
+	/** Finds the polygons along the navigation graph that touch the specified circle. */
+	NAVIGATIONSYSTEM_API bool FindPolysAroundCircleReal(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FSharedConstNavQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
+
 	/** Returns nearest navmesh polygon to Loc, or INVALID_NAVNODEREF if Loc is not on the navmesh. */
 	NAVIGATIONSYSTEM_API NavNodeRef FindNearestPoly(FVector const& Loc, FVector const& Extent, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const;
 
@@ -1529,7 +1531,7 @@ public:
 	 *		it measured distance between middles of portal edges, do you might want to 
 	 *		add an extra margin to PathingDistance */
 	NAVIGATIONSYSTEM_API bool GetPolysWithinPathingDistance(FVector const& StartLoc, const FVector::FReal PathingDistance, TArray<NavNodeRef>& FoundPolys,
-		FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr, FRecastDebugPathfindingData* DebugData = nullptr) const;
+		FSharedConstNavQueryFilter Filter = nullptr, const UObject* Querier = nullptr, FRecastDebugPathfindingData* DebugData = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr) const;
 
 	/** Filters nav polys in PolyRefs with Filter */
 	NAVIGATIONSYSTEM_API bool FilterPolys(TArray<NavNodeRef>& PolyRefs, const FRecastQueryFilter* Filter, const UObject* Querier = NULL) const;

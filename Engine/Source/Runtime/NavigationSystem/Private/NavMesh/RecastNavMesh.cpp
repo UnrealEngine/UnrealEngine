@@ -2848,9 +2848,21 @@ bool ARecastNavMesh::DoesNodeContainLocation(NavNodeRef NodeRef, const FVector& 
 	return bResult; 
 }
 
+// deprecated
 bool ARecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FSharedConstNavQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys, TArray<NavNodeRef>* OutPolysParent, TArray<float>* OutPolysCost, int32* OutPolysCount) const
 {
-	return RecastNavMeshImpl ? RecastNavMeshImpl->FindPolysAroundCircle(CenterPos, CenterNodeRef, Radius, GetRightFilterRef(Filter), QueryOwner, OutPolys, OutPolysParent, OutPolysCost, OutPolysCount) : false;
+	TArray<FVector::FReal> Costs;
+	const bool bResult = FindPolysAroundCircleReal(CenterPos, CenterNodeRef, Radius, Filter, QueryOwner, OutPolys, OutPolysParent, OutPolysCost ? &Costs : nullptr, OutPolysCount);
+	if (OutPolysCost)
+	{
+		*OutPolysCost = UE::LWC::ConvertArrayTypeClampMax<float>(Costs);
+	}
+	return bResult;
+}
+
+bool ARecastNavMesh::FindPolysAroundCircleReal(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FSharedConstNavQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys, TArray<NavNodeRef>* OutPolysParent, TArray<FVector::FReal>* OutPolysCost, int32* OutPolysCount) const
+{
+	return RecastNavMeshImpl ? RecastNavMeshImpl->FindPolysAroundCircleReal(CenterPos, CenterNodeRef, Radius, GetRightFilterRef(Filter), QueryOwner, OutPolys, OutPolysParent, OutPolysCost, OutPolysCount) : false;
 }
 
 NavNodeRef ARecastNavMesh::FindNearestPoly(FVector const& Loc, FVector const& Extent, FSharedConstNavQueryFilter Filter, const UObject* QueryOwner) const
@@ -3197,9 +3209,9 @@ bool ARecastNavMesh::GetClusterBounds(NavNodeRef ClusterRef, FBox& OutBounds) co
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 
 bool ARecastNavMesh::GetPolysWithinPathingDistance(FVector const& StartLoc, const FVector::FReal PathingDistance, TArray<NavNodeRef>& FoundPolys,
-	FSharedConstNavQueryFilter Filter, const UObject* QueryOwner, FRecastDebugPathfindingData* DebugData) const
+	FSharedConstNavQueryFilter Filter, const UObject* QueryOwner, FRecastDebugPathfindingData* DebugData, TArray<NavNodeRef>* OutPolysParent /*= nullptr*/, TArray<FVector::FReal>* OutPolysCost /*= nullptr*/) const
 {
-	return RecastNavMeshImpl && RecastNavMeshImpl->GetPolysWithinPathingDistance(StartLoc, PathingDistance, GetRightFilterRef(Filter), QueryOwner, FoundPolys, DebugData);
+	return RecastNavMeshImpl && RecastNavMeshImpl->GetPolysWithinPathingDistance(StartLoc, PathingDistance, GetRightFilterRef(Filter), QueryOwner, FoundPolys, DebugData, OutPolysParent, OutPolysCost);
 }
 
 // Deprecated

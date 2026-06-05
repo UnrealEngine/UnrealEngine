@@ -120,8 +120,10 @@ public:
 	/** Returns nearest navmesh polygon to Loc, or INVALID_NAVNODEREF if Loc is not on the navmesh. */
 	NAVIGATIONSYSTEM_API NavNodeRef FindNearestPoly(FVector const& Loc, FVector const& Extent, const FNavigationQueryFilter& Filter, const UObject* Owner) const;
 
+	UE_DEPRECATED(5.9, "Use the FindPolysAroundCircleReal instead.")
+	NAVIGATIONSYSTEM_API bool FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<float>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
 	/** Finds the polygons along the navigation graph that touch the specified circle. Return true if found any. */
-	NAVIGATIONSYSTEM_API bool FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* Owner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<float>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
+	NAVIGATIONSYSTEM_API bool FindPolysAroundCircleReal(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys = nullptr, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr, int32* OutPolysCount = nullptr) const;
 
 	/** Retrieves all polys within given pathing distance from StartLocation.
 	 *	@NOTE query is not using string-pulled path distance (for performance reasons),
@@ -129,7 +131,7 @@ public:
 	 *		add an extra margin to PathingDistance */
 	NAVIGATIONSYSTEM_API bool GetPolysWithinPathingDistance(FVector const& StartLoc, const FVector::FReal PathingDistance,
 		const FNavigationQueryFilter& Filter, const UObject* Owner,
-		TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* DebugData) const;
+		TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* DebugData, TArray<NavNodeRef>* OutPolysParent = nullptr, TArray<FVector::FReal>* OutPolysCost = nullptr) const;
 
 	//@todo document
 	NAVIGATIONSYSTEM_API void GetEdgesForPathCorridor(const TArray<NavNodeRef>* PathCorridor, TArray<FNavigationPortalEdge>* PathCorridorEdges) const;

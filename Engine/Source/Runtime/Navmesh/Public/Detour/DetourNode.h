@@ -55,6 +55,9 @@ public:
 	void clear();
 	dtNode* getNode(dtPolyRef id);
 	dtNode* findNode(dtPolyRef id);
+	//@UE BEGIN
+	NAVMESH_API const dtNode* findNode(dtPolyRef id) const;
+	//@UE END
 
 	inline unsigned int getNodeIdx(const dtNode* node) const
 	{

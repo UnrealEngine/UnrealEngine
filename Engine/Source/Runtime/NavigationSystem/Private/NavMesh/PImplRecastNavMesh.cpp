@@ -2130,7 +2130,54 @@ NavNodeRef FPImplRecastNavMesh::FindNearestPoly(FVector const& Loc, FVector cons
 	return INVALID_NAVNODEREF;
 }
 
-bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* Owner, TArray<NavNodeRef>* OutPolys, TArray<NavNodeRef>* OutPolysParent, TArray<float>* OutPolysCost, int* OutPolysCount) const
+namespace UE::NavMesh::Private
+{
+	void ExtractParentAndCostFromNodePool(const dtNodePool* NodePool, const TArray<NavNodeRef>& Polys, TArray<NavNodeRef>* OutPolysParent, TArray<FVector::FReal>* OutPolysCost)
+	{
+		check(NodePool);
+		const int32 PolysNum = Polys.Num();
+
+		if (OutPolysParent)
+		{
+			OutPolysParent->Reset(PolysNum);
+			OutPolysParent->AddUninitialized(PolysNum);
+		}
+		if (OutPolysCost)
+		{
+			OutPolysCost->Reset(PolysNum);
+			OutPolysCost->AddUninitialized(PolysNum);
+		}
+
+		for (int32 Idx = 0; Idx < PolysNum; Idx++)
+		{
+			const NavNodeRef PolyRef = Polys[Idx];
+			const dtNode* Node = NodePool->findNode(PolyRef);
+			if (OutPolysParent)
+			{
+				const dtNode* ParentNode = Node ? NodePool->getNodeAtIdx(Node->pidx) : nullptr;
+				(*OutPolysParent)[Idx] = ParentNode ? ParentNode->id : INVALID_NAVNODEREF;
+			}
+			if (OutPolysCost)
+			{
+				(*OutPolysCost)[Idx] = Node ? Node->total : 0;
+			}
+		}
+	}
+}
+
+// deprecated 
+bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys, TArray<NavNodeRef>* OutPolysParent, TArray<float>* OutPolysCost, int32* OutPolysCount) const
+{
+	TArray<FVector::FReal> Costs;
+	const bool bResult = FindPolysAroundCircleReal(CenterPos, CenterNodeRef, Radius, Filter, QueryOwner, OutPolys, OutPolysParent, OutPolysCost ? &Costs : nullptr, OutPolysCount);
+	if (OutPolysCost)
+	{
+		*OutPolysCost = UE::LWC::ConvertArrayTypeClampMax<float>(Costs);
+	}
+	return bResult;
+}
+
+bool FPImplRecastNavMesh::FindPolysAroundCircleReal(const FVector& CenterPos, const NavNodeRef CenterNodeRef, const FVector::FReal Radius, const FNavigationQueryFilter& Filter, const UObject* QueryOwner, TArray<NavNodeRef>* OutPolys /*= nullptr*/, TArray<NavNodeRef>* OutPolysParent/*= nullptr*/, TArray<FVector::FReal>* OutPolysCost /*= nullptr*/, int32* OutPolysCount /*= nullptr*/) const
 {
 	// sanity check
 	if (DetourNavMesh == NULL || NavMeshOwner == NULL || CenterNodeRef == INVALID_NAVNODEREF)
@@ -2138,45 +2185,52 @@ bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const 
 		return false;
 	}
 
-	TArray<FVector::FReal> PolysCost;
-
 	// limit max number of polys found by that function
 	// if you need more, please scan manually using ARecastNavMesh::GetPolyNeighbors for A*/Dijkstra loop
 	const int32 MaxSearchLimit = 4096;
 	const int32 MaxSearchNodes = Filter.GetMaxSearchNodes();
 	ensureMsgf(MaxSearchNodes > 0 && MaxSearchNodes <= MaxSearchLimit, TEXT("MaxSearchNodes:%d is not within range: 0..%d"), MaxSearchNodes, MaxSearchLimit);
 
-	FRecastSpeciaLinkFilter LinkFilter(FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMeshOwner->GetWorld()), Owner);
+	FRecastSpeciaLinkFilter LinkFilter(FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMeshOwner->GetWorld()), QueryOwner);
 	INITIALIZE_NAVQUERY(NavQuery, Filter.GetMaxSearchNodes(), LinkFilter);
 
 	const dtQueryFilter* QueryFilter = ((const FRecastQueryFilter*)(Filter.GetImplementation()))->GetAsDetourQueryFilter();
 	if (ensure(QueryFilter))
 	{
+		TArray<NavNodeRef> Polys;
+		TArray<NavNodeRef>* PolysPtr = nullptr;
 		if (OutPolys)
 		{
-			OutPolys->Reset();
-			OutPolys->AddUninitialized(MaxSearchNodes);
+			PolysPtr = OutPolys;
 		}
-
-		if (OutPolysParent)
+		else if (OutPolysParent || OutPolysCost)
 		{
-			OutPolysParent->Reset();
-			OutPolysParent->AddUninitialized(MaxSearchNodes);
+			// if the user wants the polys parent or cost, we need to get the poly refs in order to retrieve the info from the node pool
+			PolysPtr = &Polys;
 		}
 
-		if (OutPolysCost)
+		if (PolysPtr)
 		{
-			PolysCost.Reset();
-			PolysCost.AddUninitialized(MaxSearchNodes);
+			PolysPtr->Reset();
+			PolysPtr->AddUninitialized(MaxSearchNodes);
 		}
 
+		int32 NumPolys = 0;
 		FVector::FReal RecastLoc[3];
 		Unr2RecastVector(CenterPos, RecastLoc);
-		const dtStatus Status = NavQuery.findPolysAroundCircle(CenterNodeRef, RecastLoc, Radius, QueryFilter, OutPolys ? OutPolys->GetData() : nullptr, OutPolysParent ? OutPolysParent->GetData() : nullptr, OutPolysCost ? PolysCost.GetData() : nullptr, OutPolysCount, MaxSearchNodes);
+		const dtStatus Status = NavQuery.findPolysAroundCircle(CenterNodeRef, RecastLoc, Radius, QueryFilter, PolysPtr ? PolysPtr->GetData() : nullptr, nullptr, nullptr, &NumPolys, MaxSearchNodes);
 
-		if (OutPolysCost)
+		if (PolysPtr)
 		{
-			*OutPolysCost = UE::LWC::ConvertArrayTypeClampMax<float>(PolysCost);
+			PolysPtr->RemoveAt(NumPolys, PolysPtr->Num() - NumPolys);
+			if (OutPolysParent || OutPolysCost)
+			{
+				UE::NavMesh::Private::ExtractParentAndCostFromNodePool(NavQuery.getNodePool(), *PolysPtr, OutPolysParent, OutPolysCost);
+			}
+		}
+		if (OutPolysCount)
+		{
+			*OutPolysCount = NumPolys;
 		}
 
 		if (dtStatusSucceed(Status))
@@ -2190,7 +2244,7 @@ bool FPImplRecastNavMesh::FindPolysAroundCircle(const FVector& CenterPos, const 
 
 bool FPImplRecastNavMesh::GetPolysWithinPathingDistance(FVector const& StartLoc, const FVector::FReal PathingDistance,
 	const FNavigationQueryFilter& Filter, const UObject* Owner,
-	TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* OutDebugData) const
+	TArray<NavNodeRef>& FoundPolys, FRecastDebugPathfindingData* OutDebugData, TArray<NavNodeRef>* OutPolysParent /*= nullptr*/, TArray<FVector::FReal>* OutPolysCost /*= nullptr*/) const
 {
 	ensure(PathingDistance > 0. && "PathingDistance <= 0 doesn't make sense");
 	
@@ -2232,6 +2286,11 @@ bool FPImplRecastNavMesh::GetPolysWithinPathingDistance(FVector const& StartLoc,
 
 	NavQuery.findPolysInPathDistance(StartPolyID, RecastStartPos, PathingDistance, QueryFilter, FoundPolys.GetData(), &NumPolys, MaxSearchNodes);
 	FoundPolys.RemoveAt(NumPolys, FoundPolys.Num() - NumPolys);
+
+	if (OutPolysParent || OutPolysCost)
+	{
+		UE::NavMesh::Private::ExtractParentAndCostFromNodePool(NavQuery.getNodePool(), FoundPolys, OutPolysParent, OutPolysCost);
+	}
 
 	if (OutDebugData)
 	{

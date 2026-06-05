@@ -104,6 +104,21 @@ dtNode* dtNodePool::findNode(dtPolyRef id)
 	return 0;
 }
 
+//@UE BEGIN
+const dtNode* dtNodePool::findNode(dtPolyRef id) const
+{
+	unsigned int bucket = dtHashRef(id) & (m_hashSize-1);
+	dtNodeIndex i = m_first[bucket];
+	while (i != DT_NULL_IDX)
+	{
+		if (m_nodes[i].id == id)
+			return &m_nodes[i];
+		i = m_next[i];
+	}
+	return 0;
+}
+//@UE END
+
 dtNode* dtNodePool::getNode(dtPolyRef id)
 {
 	unsigned int bucket = dtHashRef(id) & (m_hashSize-1);
