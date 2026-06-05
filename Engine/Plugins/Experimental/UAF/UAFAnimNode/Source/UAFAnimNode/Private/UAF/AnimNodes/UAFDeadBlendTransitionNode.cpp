@@ -72,7 +72,7 @@ namespace UE::UAF
 		FUAFTimedTransitionNode::PreUpdate(Context);
 
 		const float TargetWeight = DeadBlendTransitionNode::Private::bShowExtrapolations ? 0.0f : 
-			!IsComplete() ? 1.0f - TimeRemaining / Duration : 1.0f;
+			Duration > 0.0f && !IsComplete() ? 1.0f - TimeRemaining / Duration : 1.0f;
 
 		if (UpdateStage == 0)
 		{

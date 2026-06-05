@@ -73,10 +73,10 @@ namespace UE::UAF
 	 * 
 	 * It expects the pose stack to be as follows:
 	 * 
-	 *	Top	0: CurrTarget
-	 *		1: PrevTarget
-	 *		2: CurrSource
-	 *		3: PrevSource
+	 *	Top 0: CurrTarget
+	 *	    1: PrevTarget
+	 *	    2: CurrSource
+	 *	    3: PrevSource
 	 * 
 	 */
 	USTRUCT()

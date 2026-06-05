@@ -21,6 +21,8 @@ namespace UE::UAF
 	 * FUAFSimpleTransitionDesc
 	 *
 	 * Shared data for a simple blend transition.
+	 * 
+	 * Represents a simple cross-fade blend between a source and target.
 	 */
 	USTRUCT(DisplayName = "Simple Transition")
 	struct FUAFSimpleTransitionDesc : public FUAFTransitionDesc

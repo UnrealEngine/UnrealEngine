@@ -69,6 +69,9 @@ namespace UE::UAF
 		static constexpr int32 SourceChildIndex = 0;
 		static constexpr int32 TargetChildIndex = 1;
 
+		UE_API float GetSourceWeight() const;
+		UE_API float GetTargetWeight() const;
+
 		float Duration = 0.1f;
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 		EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None;

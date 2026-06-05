@@ -41,10 +41,7 @@ namespace UE::UAF
 		
 		if (!IsComplete())
 		{
-			const float SourceWeight = TimeRemaining / Duration;
-			const float TargetWeight = 1.0f - SourceWeight;
-			
-			BlendAnimOp.SetInterpolationAlpha(TargetWeight);
+			BlendAnimOp.SetInterpolationAlpha(GetTargetWeight());
 		}
 	}
 

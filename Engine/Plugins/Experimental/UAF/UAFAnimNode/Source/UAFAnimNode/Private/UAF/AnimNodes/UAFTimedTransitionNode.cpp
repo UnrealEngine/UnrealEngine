@@ -146,8 +146,7 @@ namespace UE::UAF
 					bNestedTransitionComplete = false;
 				}
 
-				const float SourceWeight = TimeRemaining / Duration;
-				const float TargetWeight = 1.0f - SourceWeight;
+				const float TargetWeight = GetTargetWeight();
 				
 				if (PhaseSync == EUAFTimedTransitionPhaseSync::Continuous && TargetWeight < 1.0f)
 				{
@@ -234,9 +233,9 @@ namespace UE::UAF
 			
 				FUAFAnimNodeTimelineState TimelineStateB;
 				TimelineB->GetTimelineState(TimelineStateB);
-			
-				float AlphaValue = TimeRemaining / Duration; // todo: make this an overridable virtual function so it can be a proper curve
-				FUAFAnimNodeTimelineState::Combine(TimelineStateA, TimelineStateB, AlphaValue, TimelineState);			
+				
+				float AlphaValue = GetTargetWeight(); // todo: make this an overridable virtual function so it can be a proper curve
+				FUAFAnimNodeTimelineState::Combine(TimelineStateA, TimelineStateB, AlphaValue, TimelineState);
 			}
 			else if (TimelineA)
 			{
@@ -277,7 +276,7 @@ namespace UE::UAF
 			// we have two active children, blend up phase data from our children
 			FPhaseValue PhaseVelocityA = TimelineA->ComputePhaseVelocity(DeltaTime);
 			FPhaseValue PhaseVelocityB = TimelineB->ComputePhaseVelocity(DeltaTime);
-			float AlphaValue = TimeRemaining / Duration; // todo: make this an overridable virtual function so it can be a proper curve
+			float AlphaValue = GetTargetWeight(); // todo: make this an overridable virtual function so it can be a proper curve
 			TimelineState.PhaseVelocity = FPhaseValue::Lerp(PhaseVelocityA, PhaseVelocityB, AlphaValue);
 		}
 		else if (TimelineA)
@@ -297,6 +296,15 @@ namespace UE::UAF
 		OutTimelineState = TimelineState;
 	}
 
+	float FUAFTimedTransitionNode::GetSourceWeight() const
+	{
+		return Duration > 0.0f && !IsComplete() ? TimeRemaining / Duration : 0.0f;
+	}
+
+	float FUAFTimedTransitionNode::GetTargetWeight() const
+	{
+		return Duration > 0.0f && !IsComplete() ? 1.0f - TimeRemaining / Duration : 1.0f;
+	}
 
 #if UAF_TRACE_ENABLED
 	FString FUAFTimedTransitionNode::GetDebugName() const

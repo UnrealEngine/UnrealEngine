@@ -10,6 +10,7 @@
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
 #include "UAF/ValueRuntime/Transformers/Sanitize.h"
 #include "UAF/ValueRuntime/Transformers/Extrapolate.h"
+#include "UAF/ValueRuntime/Transformers/Inertialize.h"
 
 namespace UE::UAF
 {
@@ -88,5 +89,11 @@ namespace UE::UAF
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_TransformAttribute>();
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_VectorAttribute>();
 		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FExtrapolateTowards_QuaternionAttribute>();
+
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_FloatAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_TransformAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_VectorAttribute>();
+		RuntimeRegistry.RegisterValueTransformer<Transformers::Private::FInertialize_QuaternionAttribute>();
 	}
 }

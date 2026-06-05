@@ -14,6 +14,13 @@ class UUAFBlendProfile;
 
 namespace UE::UAF
 {
+	/**
+	 * FUAFBlendProfileTransitionDesc
+	 *
+	 * Shared data for a blend profile transition.
+	 *
+	 * Represents a simple cross-fade blend between a source and target input where the blend times can be adjusted on a per-bone basis.
+	 */
 	USTRUCT(DisplayName = "Blend Profile Transition")
 	struct FUAFBlendProfileTransitionDesc : public FUAFSimpleTransitionDesc
 	{

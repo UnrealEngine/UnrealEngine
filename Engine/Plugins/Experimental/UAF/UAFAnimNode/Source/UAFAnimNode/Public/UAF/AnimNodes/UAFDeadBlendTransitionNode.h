@@ -25,6 +25,13 @@ namespace UE::UAF
 	 * FUAFDeadBlendTransitionDesc
 	 *
 	 * Shared data for a dead blend transition.
+	 * 
+	 * Dead blend transitions are a more performant kind of cross-fade blend where the source branch is no longer evaluated after the first two frames and 
+	 * instead extrapolated forward in time from two recorded pose snapshots. This extrapolation uses a smart algorithm to try and only extrapolate when 
+	 * moving toward the target pose.
+	 * 
+	 * In general Dead Blends can be used as a more performant version of cross-fade blends, but may occasionally cause the pose to violate joint limits 
+	 * in particular when the blend is long. Dead blends therefore work best for short blends and less dynamic motions.
 	 */
 	USTRUCT(DisplayName = "Dead Blend Transition")
 	struct FUAFDeadBlendTransitionDesc : public FUAFTransitionDesc
