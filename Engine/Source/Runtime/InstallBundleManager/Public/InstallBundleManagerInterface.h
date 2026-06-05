@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "InstallBundleTypes.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 #include "Internationalization/Text.h"
 #include "Logging/LogMacros.h"
 #include "Logging/LogVerbosity.h"
@@ -62,7 +63,7 @@ struct FInstallBundleRequestResultInfo
 struct FInstallBundleReleaseRequestResultInfo
 {
 	FName BundleName;
-	EInstallBundleReleaseResult Result = EInstallBundleReleaseResult::OK; 
+	EInstallBundleReleaseResult Result = EInstallBundleReleaseResult::OK;
 };
 
 struct FInstallBundleRequestInfo
@@ -102,9 +103,10 @@ struct FInstallBundleChunkDownloadInfo
 };
 
 using FInstallBundleSourceOrCache = TUnion<FInstallBundleSourceType, FName>;
+using FUnifiedErrorOrVoid = TValueOrError<void, UE::UnifiedError::FError>;
 
-DECLARE_DELEGATE_RetVal_OneParam(EInstallBundleManagerInitErrorHandlerResult, FInstallBundleManagerInitErrorHandler, EInstallBundleManagerInitResult);
-DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleManagerInitCompleteMultiDelegate, EInstallBundleManagerInitResult);
+DECLARE_DELEGATE_RetVal_OneParam(EInstallBundleManagerInitErrorHandlerResult, FInstallBundleManagerInitErrorHandler, UE::UnifiedError::FError);
+DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleManagerInitCompleteMultiDelegate, FUnifiedErrorOrVoid);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleChunkDownloadMetricsMultiDelegate, FInstallBundleChunkDownloadInfo);
 DECLARE_MULTICAST_DELEGATE_OneParam(FInstallBundleCompleteMultiDelegate, FInstallBundleRequestResultInfo);
@@ -139,7 +141,7 @@ public:
 
 	virtual ~IInstallBundleManager() = default;
 
-	virtual void Initialize() {}
+	virtual TValueOrError<void, UE::UnifiedError::FError> Initialize() { return MakeValue(); }
 
 	virtual bool HasBundleSource(FInstallBundleSourceType SourceType) const = 0;
 

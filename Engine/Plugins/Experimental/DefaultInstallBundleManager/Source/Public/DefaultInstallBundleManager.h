@@ -510,13 +510,13 @@ public:
 
 	UE_API virtual ~FDefaultInstallBundleManager();
 
-	UE_API virtual void Initialize() override;
+	UE_API virtual TValueOrError<void, UE::UnifiedError::FError> Initialize() override;
 
 	//Tick
 protected:
 	UE_API bool Tick(float dt);
 
-	UE_API EInstallBundleManagerInitErrorHandlerResult HandleAsyncInitError(EInstallBundleManagerInitResult InitResultError);
+	UE_API EInstallBundleManagerInitErrorHandlerResult HandleAsyncInitError(const UE::UnifiedError::FError& InitResultError);
 
 	UE_API void TickInit();
 
@@ -736,8 +736,8 @@ protected:
 
 	// Initialization state machine
 protected:
-	UE_API EInstallBundleManagerInitResult Init_DefaultBundleSources();
-	UE_API EInstallBundleManagerInitResult Init_TryCreateBundleSources(TArray<FInstallBundleSourceType> SourcesToCreate, TArray<TSharedPtr<IInstallBundleSource>>* OutNewSources = nullptr);
+	UE_API TValueOrError<void, UE::UnifiedError::FError> Init_DefaultBundleSources();
+	UE_API TValueOrError<void, UE::UnifiedError::FError> Init_TryCreateBundleSources(TArray<FInstallBundleSourceType> SourcesToCreate, TArray<TSharedPtr<IInstallBundleSource>>* OutNewSources = nullptr);
 
 	UE_API FInstallBundleSourceType FindFallbackSource(FInstallBundleSourceType SourceType);
 	UE_API void AsyncInit_InitBundleSources();
@@ -784,7 +784,7 @@ protected:
 
 	// Init
 	EInstallBundleManagerInitState InitState = EInstallBundleManagerInitState::NotInitialized;
-	EInstallBundleManagerInitResult InitResult = EInstallBundleManagerInitResult::OK;
+	TOptional<UE::UnifiedError::FError> InitError;
 	TArray<FInstallBundleManagerInitErrorHandler> InitErrorHandlerStack;
 	TArray<TSharedPtr<IInstallBundleSource>> BundleSourcesToDelete;
 	EAsyncInitStep InitStep = EAsyncInitStep::None;

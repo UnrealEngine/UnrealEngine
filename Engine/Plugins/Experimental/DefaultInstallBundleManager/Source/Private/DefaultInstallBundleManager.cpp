@@ -3,6 +3,7 @@
 #include "DefaultInstallBundleManager.h"
 
 #include "DefaultInstallBundleManagerPrivate.h"
+#include "InstallBundleManagerError.h"
 #include "InstallBundleSourceInterface.h"
 #include "InstallBundleManagerModule.h"
 
@@ -259,31 +260,40 @@ FDefaultInstallBundleManager::~FDefaultInstallBundleManager()
 	IInstallBundleManager::InstallBundleChunkDownloadMetricsDelegate.RemoveAll(this);
 }
 
-void FDefaultInstallBundleManager::Initialize()
+TValueOrError<void, UE::UnifiedError::FError> FDefaultInstallBundleManager::Initialize()
 {
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FDefaultInstallBundleManager::Tick));
 	ReportingHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FDefaultInstallBundleManager::TickReporting), 2.0f);
 
 	InitErrorHandlerStack.Push(FInstallBundleManagerInitErrorHandler::CreateLambda(
-		[](EInstallBundleManagerInitResult Error)
+		[](UE::UnifiedError::FError)
 		{
 			// Default Handler, Just keep retrying
 			return EInstallBundleManagerInitErrorHandlerResult::Retry;
 		}
 	));
 
-	if (InitResult == EInstallBundleManagerInitResult::OK)
-		InitResult = Init_DefaultBundleSources();
-
-	if (InitResult != EInstallBundleManagerInitResult::OK)
+	if (!InitError.IsSet())
 	{
-		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Unrecoverable Initialization Failure - %s"), LexToString(InitResult));
+		TValueOrError<void, UE::UnifiedError::FError> InitResult = Init_DefaultBundleSources();
+		if (InitResult.HasError())
+		{
+			InitError = InitResult.GetError();
+		}
+	}
+
+	if (InitError.IsSet())
+	{
+		LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Unrecoverable Initialization Failure - %s"), *InitError->CreateErrorMessage().ToString());
 		bUnrecoverableInitError = true;
+		return MakeError(InitError.GetValue());
 	}
 	else
 	{
 		IInstallBundleManager::InstallBundleChunkDownloadMetricsDelegate.AddSP(this, &FDefaultInstallBundleManager::OnChunkDownloadMetrics);
 	}
+
+	return MakeValue();
 }
 
 bool FDefaultInstallBundleManager::Tick(float dt)
@@ -323,9 +333,9 @@ bool FDefaultInstallBundleManager::Tick(float dt)
 	return true;
 }
 
-EInstallBundleManagerInitErrorHandlerResult FDefaultInstallBundleManager::HandleAsyncInitError(EInstallBundleManagerInitResult InitResultError)
+EInstallBundleManagerInitErrorHandlerResult FDefaultInstallBundleManager::HandleAsyncInitError(const UE::UnifiedError::FError& InitResultError)
 {
-	check(InitResultError != EInstallBundleManagerInitResult::OK);
+	check(InitResultError.IsValid());
 	check(InitErrorHandlerStack.Num() > 0);
 
 	EInstallBundleManagerInitErrorHandlerResult RetResult = EInstallBundleManagerInitErrorHandlerResult::Retry;
@@ -360,9 +370,19 @@ void FDefaultInstallBundleManager::TickInit()
 
 	auto HandleInitStopped = [this]()
 	{
-		LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - %s"), LexToString(InitResult));
-		InitState = EInstallBundleManagerInitState::Failed;
-		InitCompleteDelegate.Broadcast(InitResult);
+		if (InitError.IsSet())
+		{
+			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - %s"), *InitError->CreateErrorMessage().ToString());
+			InitState = EInstallBundleManagerInitState::Failed;
+			InitCompleteDelegate.Broadcast(MakeError(InitError.GetValue()));
+		}
+		// Don't expect this case to happen but handling in case something regresses and InitError isn't set correclty
+		else
+		{
+			LOG_INSTALL_BUNDLE_MAN(Error, TEXT("Initialization Failed - Unknown Error, InitError not set on InstallBundleManager before stopped."));
+			InitState = EInstallBundleManagerInitState::Failed;
+			InitCompleteDelegate.Broadcast(MakeError(UE::InstallBundleManager::InitUnknownUnrecoverableError()));
+		}
 	};
 
 	auto GetConfigInitRetryTimeSecondsMin = []() -> double
@@ -392,7 +412,7 @@ void FDefaultInstallBundleManager::TickInit()
 			break;
 		}
 
-		if (InitResult != EInstallBundleManagerInitResult::OK)
+		if (InitError.IsSet())
 		{
 			if (LastInitStep != InitStep)
 			{
@@ -415,7 +435,7 @@ void FDefaultInstallBundleManager::TickInit()
 			}
 
 			// call error handler before allowing the retry
-			const EInstallBundleManagerInitErrorHandlerResult HandlerResult = HandleAsyncInitError(InitResult);
+			const EInstallBundleManagerInitErrorHandlerResult HandlerResult = HandleAsyncInitError(InitError.GetValue());
 
 			if (InitRetryTimeDeltaSeconds <= 0)
 			{
@@ -431,7 +451,7 @@ void FDefaultInstallBundleManager::TickInit()
 
 			if (InitStep != EAsyncInitStep::None) // Don't spam this for unrecoverable errors
 			{
-				LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Retrying initialization after %s - waited %f seconds"), LexToString(InitResult), InitRetryTimeDeltaSeconds);
+				LOG_INSTALL_BUNDLE_MAN(Warning, TEXT("Retrying initialization after %hs - waited %f seconds"), InitError->GetErrorCodeString().GetData(), InitRetryTimeDeltaSeconds);
 			}
 
 			const double ConfigInitRetryTimeSecondsMin = GetConfigInitRetryTimeSecondsMin();
@@ -452,7 +472,7 @@ void FDefaultInstallBundleManager::TickInit()
 			}
 		}
 
-		if (InitResult == EInstallBundleManagerInitResult::OK)
+		if (!InitError.IsSet())
 		{
 			LastInitRetryTimeSeconds = 0; //Reset after async op
 			LastInitStep = InitStep;
@@ -466,34 +486,34 @@ void FDefaultInstallBundleManager::TickInit()
 			LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Trying to use init state None"));
 			break;
 		case EAsyncInitStep::InitBundleSources:
-			InitResult = EInstallBundleManagerInitResult::OK;
+			InitError.Reset();
 			AsyncInit_InitBundleSources();
 			break;
 		case EAsyncInitStep::InitBundleCaches:
-			InitResult = EInstallBundleManagerInitResult::OK;
+			InitError.Reset();
 			AsyncInit_InitBundleCaches();
 			break;
 		case EAsyncInitStep::InitPersisentReportCache:
-			InitResult = EInstallBundleManagerInitResult::OK;
+			InitError.Reset();
 			AsyncInit_InitPersistentReportCache();
 			break;
 		case EAsyncInitStep::QueryBundleInfo:
-			InitResult = EInstallBundleManagerInitResult::OK;
+			InitError.Reset();
 			AsyncInit_QueryBundleInfo();
 			break;
 		case EAsyncInitStep::SetUpdateBundleInfoCallback:
-			InitResult = EInstallBundleManagerInitResult::OK;
+			InitError.Reset();
 			AsyncInit_SetUpdateBundleInfoCallback();
 			break;
 		case EAsyncInitStep::CreateAnalyticsSession:
-			InitResult = EInstallBundleManagerInitResult::OK;
+			InitError.Reset();
 			AsyncInit_CreateAnalyticsSession();
 			break;
 		case EAsyncInitStep::Finishing:
 			AsyncInit_FireInitAnlaytic(true);
 			BundleSourcesToDelete.Empty();
 			InitState = EInstallBundleManagerInitState::Succeeded;
-			InitCompleteDelegate.Broadcast(InitResult);
+			InitCompleteDelegate.Broadcast(InitError.IsSet() ? FUnifiedErrorOrVoid(MakeError(InitError.GetValue())) : FUnifiedErrorOrVoid(MakeValue()));
 			break;
 		default:
 			LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Unknown Init Step %s"), LexToString(InitStep));
@@ -501,7 +521,7 @@ void FDefaultInstallBundleManager::TickInit()
 		}
 		bIsCurrentlyInAsyncInit = false;
 
-		if (InitResult == EInstallBundleManagerInitResult::OK)
+		if (!InitError.IsSet())
 		{
 			LastInitRetryTimeSeconds = 0; //Reset after calling step function
 		}
@@ -4725,13 +4745,14 @@ TSharedPtr<IAnalyticsProviderET> FDefaultInstallBundleManager::GetAnalyticsProvi
 	return AnalyticsProvider;
 }
 
-EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_DefaultBundleSources()
+TValueOrError<void, UE::UnifiedError::FError> FDefaultInstallBundleManager::Init_DefaultBundleSources()
 {
 	TArray<FString> ConfgSources;
 	TMap<FString, FString> ConfigFallbackSources;
-	if (!InstallBundleUtil::GetConfiguredBundleSources(ConfgSources, ConfigFallbackSources))
+	TValueOrError<void, UE::UnifiedError::FError> Error = InstallBundleUtil::GetConfiguredBundleSources(ConfgSources, ConfigFallbackSources);
+	if (Error.HasError())
 	{
-		return EInstallBundleManagerInitResult::ConfigurationError;
+		return MakeError(UE::InstallBundleManager::InitConfigurationError(TEXT("Failed to Get bundle sources from config."),{Error.GetError()}));
 	}
 
 	BundleSourceFallbacks.Empty(ConfigFallbackSources.Num());
@@ -4741,8 +4762,9 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_DefaultBundle
 		FInstallBundleSourceType Value(ConfigFallback.Value);
 		if (!Key.IsValid() || !Value.IsValid())
 		{
-			ensureAlwaysMsgf(false, TEXT("Malformed entry in InstallBundleManager.FallbackBundleSources"));
-			return EInstallBundleManagerInitResult::ConfigurationError;
+			UE::UnifiedError::FError MalformedError = UE::InstallBundleManager::InitConfigurationError(TEXT("Malformed entry in InstallBundleManager.FallbackBundleSources"));
+			ensureAlwaysMsgf(false, TEXT("%s"), *MalformedError.CreateErrorMessage().ToString());
+			return MakeError(MalformedError);
 		}
 
 		BundleSourceFallbacks.Add(Key, Value);
@@ -4759,28 +4781,30 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_DefaultBundle
 		}
 		else
 		{
-			ensureAlwaysMsgf(false, TEXT("Malformed entry in InstallBundleManager.BundleSources"));
-			return EInstallBundleManagerInitResult::ConfigurationError;
+			UE::UnifiedError::FError MalformedError = UE::InstallBundleManager::InitConfigurationError(TEXT("Malformed entry in InstallBundleManager.BundleSources"));
+			ensureAlwaysMsgf(false, TEXT("%s"), *MalformedError.CreateErrorMessage().ToString());
+			return MakeError(MalformedError);
 		}
 	}
 
 	BundleSources.Empty(SourcesToCreate.Num());
-	EInstallBundleManagerInitResult Result = Init_TryCreateBundleSources(SourcesToCreate);
-	if (Result != EInstallBundleManagerInitResult::OK)
+	Error = Init_TryCreateBundleSources(SourcesToCreate);
+	if (Error.HasError())
 	{
-		return Result;
+		return Error;
 	}
 
 	if (BundleSources.Num() == 0)
 	{
-		ensureAlwaysMsgf(false, TEXT("No Bundle Sources specified"));
-		return EInstallBundleManagerInitResult::ConfigurationError;
+		UE::UnifiedError::FError NoSourcesError = UE::InstallBundleManager::InitConfigurationError(TEXT("No Bundle Sources specified"));
+		ensureAlwaysMsgf(false, TEXT("%s"), *NoSourcesError.CreateErrorMessage().ToString());
+		return MakeError(NoSourcesError);
 	}
 
-	return EInstallBundleManagerInitResult::OK;
+	return MakeValue();
 }
 
-EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBundleSources(
+TValueOrError<void, UE::UnifiedError::FError> FDefaultInstallBundleManager::Init_TryCreateBundleSources(
 	TArray<FInstallBundleSourceType> SourcesToCreate, TArray<TSharedPtr<IInstallBundleSource>>* OutNewSources /*= nullptr*/)
 {
 	for (int i = 0; i < SourcesToCreate.Num(); ++i)
@@ -4795,11 +4819,11 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 			if (Source == nullptr)
 			{
 				ensureAlwaysMsgf(false, TEXT("Failed to create bundle source %s"), LexToString(SourceType));
-				return EInstallBundleManagerInitResult::ConfigurationError;
+				return MakeError(UE::InstallBundleManager::InitFailedToInitBundleSourceError(SourceType.GetNameStr()));
 			}
 
 			FInstallBundleSourceInitInfo InitInfo = Source->Init(StatsMap, AnalyticsProvider, PersistentStats);
-			if (InitInfo.Result == EInstallBundleManagerInitResult::OK)
+			if (!InitInfo.Error.IsSet())
 			{
 				check(SourceType == Source->GetSourceType());
 				Source->SetErrorSimulationCommands(FCommandLine::Get());
@@ -4889,7 +4913,12 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 			else if (!InitInfo.bShouldUseFallbackSource)
 			{
 				ensureAlwaysMsgf(false, TEXT("Failed to init bundle source %s"), LexToString(SourceType));
-				return InitInfo.Result;
+				TArray<UE::UnifiedError::FError> ErrorList;
+				if (InitInfo.Error.IsSet())
+				{
+					ErrorList.Add(InitInfo.Error.GetValue());
+				}
+				return MakeError(UE::InstallBundleManager::InitFailedToInitBundleSourceError(SourceType.GetNameStr(), ErrorList));
 			}
 			else
 			{
@@ -4897,7 +4926,12 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 				if (FallbackSourceType == Source->GetSourceType())
 				{
 					ensureAlwaysMsgf(false, TEXT("Failed to init bundle source %s"), LexToString(SourceType));
-					return InitInfo.Result;
+					TArray<UE::UnifiedError::FError> ErrorList;
+					if (InitInfo.Error.IsSet())
+					{
+						ErrorList.Add(InitInfo.Error.GetValue());
+					}
+					return MakeError(UE::InstallBundleManager::InitFailedToInitBundleSourceError(SourceType.GetNameStr(), ErrorList));
 				}
 
 				LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Failed to init bundle source %s, falling back to %s"), LexToString(Source->GetSourceType()), LexToString(FallbackSourceType));
@@ -4912,7 +4946,7 @@ EInstallBundleManagerInitResult FDefaultInstallBundleManager::Init_TryCreateBund
 		}
 	}
 
-	return EInstallBundleManagerInitResult::OK;
+	return MakeValue();
 }
 
 void FDefaultInstallBundleManager::OnChunkDownloadMetrics(FInstallBundleChunkDownloadInfo ChunkDownloadInfo)
@@ -4988,7 +5022,7 @@ void FDefaultInstallBundleManager::AsyncInit_OnBundleSourceInitComplete(TSharedR
 {
 	const FInstallBundleSourceAsyncInitInfo& InitInfo = BundleSourceInitResults.FindChecked(Source->GetSourceType()).Emplace(MoveTemp(InInitInfo));
 
-	if (InitInfo.Result != EInstallBundleManagerInitResult::OK && InitInfo.bShouldUseFallbackSource)
+	if (InitInfo.Error.IsSet() && InitInfo.bShouldUseFallbackSource)
 	{
 		// See if we can find a fallback
 		FInstallBundleSourceType FallbackSourceType = FindFallbackSource(Source->GetSourceType());
@@ -5002,8 +5036,8 @@ void FDefaultInstallBundleManager::AsyncInit_OnBundleSourceInitComplete(TSharedR
 			BundleSourceInitResults.Remove(Source->GetSourceType());
 
 			TArray<TSharedPtr<IInstallBundleSource>> NewFallbackSources;
-			EInstallBundleManagerInitResult CreateResult = Init_TryCreateBundleSources({ FallbackSourceType }, &NewFallbackSources);
-			if (CreateResult == EInstallBundleManagerInitResult::OK)
+			TValueOrError<void, UE::UnifiedError::FError> CreateResult = Init_TryCreateBundleSources({ FallbackSourceType }, &NewFallbackSources);
+			if (!CreateResult.HasError())
 			{
 				for (const TSharedPtr<IInstallBundleSource>& NewFallbackSource : NewFallbackSources)
 				{
@@ -5014,7 +5048,8 @@ void FDefaultInstallBundleManager::AsyncInit_OnBundleSourceInitComplete(TSharedR
 			else
 			{
 				bUnrecoverableInitError = true;
-				InitResult = CreateResult;
+				// optionals have been checked at this point we can just get value
+				InitError = UE::InstallBundleManager::InitFallbackBundleSourceError({ InitInfo.Error.GetValue(), CreateResult.GetError()});
 			}
 		}
 	}
@@ -5040,32 +5075,61 @@ void FDefaultInstallBundleManager::AsyncInit_OnBundleSourceInitComplete(TSharedR
 
 		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("All bundle sources done initializing"));
 
+		bool bPerformClientPatchCheck = false;
+
 		if (bUnrecoverableInitError)
 		{
-			if (InitResult == EInstallBundleManagerInitResult::OK)
+			if (!InitError.IsSet())
 			{
-				// Make sure an error result has been set
-				InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+				// Make sure an error result has been set, 
+				InitError = UE::InstallBundleManager::InitUnknownUnrecoverableError();
 			}
 		}
 		else
 		{
+			TArray<UE::UnifiedError::FError> ErrorList;
+
+			if (InitError.IsSet())
+			{
+				int32 ErrorCode = InitError->GetErrorCode();
+				if (ErrorCode == static_cast<int32>(EInstallBundleManagerInitResult::BuildMetaDataDownloadError) ||
+					ErrorCode == static_cast<int32>(EInstallBundleManagerInitResult::RemoteBuildMetaDataNotFound))
+				{
+					bPerformClientPatchCheck = true;
+				}
+
+				ErrorList.Add(InitError.GetValue());
+			}
+
 			for (const TPair<FInstallBundleSourceType, TOptional<FInstallBundleSourceAsyncInitInfo>>& Pair : BundleSourceInitResults)
 			{
-				if (Pair.Value->Result != EInstallBundleManagerInitResult::OK)
+				if (Pair.Value.IsSet() && Pair.Value->Error.IsSet())
 				{
-					InitResult = Pair.Value->Result;
-					break;
+					int32 ErrorCode = Pair.Value->Error->GetErrorCode();
+
+					if (ErrorCode == static_cast<int32>(EInstallBundleManagerInitResult::BuildMetaDataDownloadError) ||
+						ErrorCode == static_cast<int32>(EInstallBundleManagerInitResult::RemoteBuildMetaDataNotFound))
+					{
+						bPerformClientPatchCheck = true;
+					}
+
+					ErrorList.Add(Pair.Value->Error.GetValue());
 				}
+			}
+
+			if (ErrorList.Num() > 0)
+			{
+				InitError = UE::InstallBundleManager::InitRecoverableError(ErrorList);
 			}
 		}
 
 		// Don't need these anymore
 		BundleSourceInitResults.Empty();
+		
+		// This logic before could have the init result set from the first encounted error of the build source types.
+		// Now we check the error codes of our InitResults and set bPerformClientPatchCheck if BuildMetaDataDownloadError or RemoteBuildMetaDataNotFound code found
 
-		if (bUnrecoverableInitError ||
-			(InitResult != EInstallBundleManagerInitResult::BuildMetaDataDownloadError &&
-			InitResult != EInstallBundleManagerInitResult::RemoteBuildMetaDataNotFound))
+		if (bUnrecoverableInitError || !bPerformClientPatchCheck)
 		{
 			InitStepResult = EAsyncInitStepResult::Done;
 		}
@@ -5094,7 +5158,7 @@ void FDefaultInstallBundleManager::AsyncInit_OnQueryBundleInfoComplete_HandleCli
 
 	if (Result == EPatchCheckResult::PatchRequired)
 	{
-		InitResult = EInstallBundleManagerInitResult::ClientPatchRequiredError;
+		InitError = UE::InstallBundleManager::InitClientPatchRequiredError();
 	}
 
 	InitStepResult = EAsyncInitStepResult::Done;
@@ -5132,15 +5196,15 @@ void FDefaultInstallBundleManager::AsyncInit_InitBundleCaches()
 		if (!FParse::Value(*Mapping, PropertyName, CacheName) ||
 			!FParse::Value(*Mapping, PropertySize, CacheSize))
 		{
-			ensureAlwaysMsgf(false, TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
-			InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
+			ensureAlwaysMsgf(false, TEXT("%s"), *InitError->GetErrorMessage().ToString());
 			return;
 		}
 
 		if (BundleCacheInitInfo.Contains(CacheName))
 		{
-			ensureAlwaysMsgf(false, TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
-			InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
+			ensureAlwaysMsgf(false, TEXT("%s"), *InitError->GetErrorMessage().ToString());
 			return;
 		}
 
@@ -5172,16 +5236,16 @@ void FDefaultInstallBundleManager::AsyncInit_InitBundleCaches()
 			if (!FParse::Value(*Mapping, PropertyName, CacheName) ||
 				!FParse::Value(*Mapping, PropertySize, CacheSize))
 			{
-				ensureAlwaysMsgf(false, TEXT("Malformed entry from command line %s"), *Mapping);
-				InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+				InitError = UE::InstallBundleManager::InitConfigurationError(FString::Format(TEXT("Malformed entry from command line %s"), { *Mapping }));
+				ensureAlwaysMsgf(false, TEXT("%s"), *InitError->GetErrorMessage().ToString());
 				return;
 			}
 
 			FInstallBundleCacheInitInfo* InitInfo = BundleCacheInitInfo.Find(CacheName);
 			if (InitInfo == nullptr)
 			{
-				ensureAlwaysMsgf(false, TEXT("No cache entry found for command line %s"), *Mapping);
-				InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+				InitError = UE::InstallBundleManager::InitConfigurationError(FString::Format(TEXT("No cache entry found for command line %s"), { *Mapping }));
+				ensureAlwaysMsgf(false, TEXT("%s"), *InitError->GetErrorMessage().ToString());
 				return;
 			}
 
@@ -5200,8 +5264,9 @@ void FDefaultInstallBundleManager::AsyncInit_InitBundleCaches()
 		TArray<FString> Tokens;
 		if (2 != Mapping.ParseIntoArrayWS(Tokens, TEXT(",")))
 		{
-			ensureAlwaysMsgf(false, TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
-			InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
+			ensureAlwaysMsgf(false, TEXT("%s"), *InitError->CreateErrorMessage().ToString());
+			return;
 		}
 
 		FInstallBundleSourceType Source(Tokens[0]);
@@ -5210,15 +5275,15 @@ void FDefaultInstallBundleManager::AsyncInit_InitBundleCaches()
 		FInstallBundleCacheInitInfo* InitInfo = BundleCacheInitInfo.Find(CacheName);
 		if (!Source.IsValid() || InitInfo == nullptr)
 		{
-			ensureAlwaysMsgf(false, TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
-			InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("Malformed entry in InstallBundleManager.BundleCaches"));
+			ensureAlwaysMsgf(false, TEXT("%s"), *InitError->CreateErrorMessage().ToString());
 			return;
 		}
 
 		if (UniqueSources.Contains(Source))
 		{
-			ensureAlwaysMsgf(false, TEXT("An install bundle source may only map to one bundle cache!"));
-			InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("An install bundle source may only map to one bundle cache!"));
+			ensureAlwaysMsgf(false, TEXT("%s"), *InitError->CreateErrorMessage().ToString());
 			return;
 		}
 
@@ -5400,7 +5465,7 @@ void FDefaultInstallBundleManager::AsyncInit_OnQueryBundleInfoComplete(TSharedRe
 
 	if (!bFoundInstallBundleDefinitions)
 	{
-		InitResult = EInstallBundleManagerInitResult::BuildMetaDataParsingError;
+		InitError = UE::InstallBundleManager::InitBuildMetaDataParsingError();
 	}
 
 	ensureMsgf(bFoundStartup, TEXT("Failed to find a bundle with startup content."));
@@ -5436,20 +5501,27 @@ void FDefaultInstallBundleManager::AsyncInit_CreateAnalyticsSession()
 
 void FDefaultInstallBundleManager::AsyncInit_FireInitAnlaytic(bool bCanRetry)
 {
-	LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Fire Init Analytic: %s"), LexToString(InitResult));
-
-	if (InitResult == EInstallBundleManagerInitResult::OK)
+	if (!InitError.IsSet())
 	{
+		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Fire Init Analytic: %s"), LexToString(EInstallBundleManagerInitResult::OK));
+
 		for (const TPair<FName, TSharedRef<FInstallBundleCache>>& Pair : BundleCaches)
 		{
 			InstallBundleManagerAnalytics::FireEvent_BundleManagerCacheStats(
 				AnalyticsProvider.Get(),
 				Pair.Value->GetStats(EInstallBundleCacheStatsFlags::DumpToLog));
 		}
-	}
 
-	InstallBundleManagerAnalytics::FireEvent_InitBundleManagerComplete(AnalyticsProvider.Get(),
-		bCanRetry, LexToString(InitResult));
+		InstallBundleManagerAnalytics::FireEvent_InitBundleManagerComplete(AnalyticsProvider.Get(),
+																		   bCanRetry, LexToString(EInstallBundleManagerInitResult::OK));
+	}
+	else
+	{
+		LOG_INSTALL_BUNDLE_MAN(Display, TEXT("Fire Init Analytic: %hs"), InitError->GetErrorCodeString().GetData());
+
+		InstallBundleManagerAnalytics::FireEvent_InitBundleManagerComplete(AnalyticsProvider.Get(),
+																		   bCanRetry, FString(InitError->GetErrorCodeString()));
+	}
 
 	InitStepResult = EAsyncInitStepResult::Done;
 }

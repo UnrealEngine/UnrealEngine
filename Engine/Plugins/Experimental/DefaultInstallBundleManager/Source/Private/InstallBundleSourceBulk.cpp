@@ -184,7 +184,7 @@ void FInstallBundleSourceBulk::TickInit()
 
 	while (InitState == EInstallBundleManagerInitState::NotInitialized && InitStepResult == EAsyncInitStepResult::Done)
 	{
-		if (InitResult != EInstallBundleManagerInitResult::OK)
+		if (InitError.IsSet())
 		{
 			if (LastInitStep != InitStep)
 			{
@@ -195,13 +195,13 @@ void FInstallBundleSourceBulk::TickInit()
 
 			if(bRetryInit)
 			{
-				LOG_SOURCE_BULK(Warning, TEXT("Retrying initialization after %s"), LexToString(InitResult));
-				InitResult = EInstallBundleManagerInitResult::OK;
+				LOG_SOURCE_BULK(Warning, TEXT("Retrying initialization after %s"), *InitError->CreateErrorMessage().ToString());
+				InitError.Reset();
 				bRetryInit = false;
 			}
 			else
 			{
-				LOG_SOURCE_BULK(Warning, TEXT("Initialization Failed - %s"), LexToString(InitResult));
+				LOG_SOURCE_BULK(Warning, TEXT("Initialization Failed - %s"), *InitError->CreateErrorMessage().ToString());
 				InitState = EInstallBundleManagerInitState::Failed;
 				break;
 			}
@@ -233,7 +233,7 @@ void FInstallBundleSourceBulk::TickInit()
 	if (InitState == EInstallBundleManagerInitState::Succeeded || InitState == EInstallBundleManagerInitState::Failed)
 	{
 		FInstallBundleSourceAsyncInitInfo InitInfo;
-		InitInfo.Result = InitResult;
+		InitInfo.Error = InitError;
 		InitInfo.bShouldUseFallbackSource = false;
 
 		OnInitCompleteCallback.Execute(AsShared(), MoveTemp(InitInfo));
@@ -243,9 +243,10 @@ void FInstallBundleSourceBulk::TickInit()
 
 void FInstallBundleSourceBulk::AsyncInit_FireInitAnlaytic()
 {
-	LOG_SOURCE_BULK(Display, TEXT("Fire Init Analytic: %s"), LexToString(InitResult));
+	const FString InitResultString = InitError.IsSet() ? InitError->CreateErrorMessage().ToString() : TEXT("OK");
+	LOG_SOURCE_BULK(Display, TEXT("Fire Init Analytic: %s"), *InitResultString);
 
-	InstallBundleManagerAnalytics::FireEvent_InitBundleSourceBulkComplete(AnalyticsProvider.Get(), LexToString(InitResult));
+	InstallBundleManagerAnalytics::FireEvent_InitBundleSourceBulkComplete(AnalyticsProvider.Get(), InitResultString);
 
 	InitStepResult = EAsyncInitStepResult::Done;
 }

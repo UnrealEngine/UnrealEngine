@@ -2,6 +2,7 @@
 
 #include "InstallBundleUtils.h"
 
+#include "InstallBundleManagerError.h"
 #include "InstallBundleManagerPrivate.h"
 #include "Misc/App.h"
 
@@ -106,7 +107,7 @@ namespace InstallBundleUtil
 		return Prefix;
 	}
 
-	bool GetConfiguredBundleSources(TArray<FString>& OutSources, TMap<FString, FString>& OutFallbackSources)
+	TValueOrError<void, UE::UnifiedError::FError> GetConfiguredBundleSources(TArray<FString>& OutSources, TMap<FString, FString>& OutFallbackSources)
 	{
 #ifdef INSTALL_BUNDLE_SOURCES_FALLBACK_CONFIG_SECTION
 		const TCHAR* BundleSourceFallbackSection = TEXT(INSTALL_BUNDLE_SOURCES_FALLBACK_CONFIG_SECTION);
@@ -128,7 +129,7 @@ namespace InstallBundleUtil
 				if (2 != ConfigFallback.ParseIntoArrayWS(Tokens, TEXT(",")))
 				{
 					ensureAlwaysMsgf(false, TEXT("Malformed entry in InstallBundleManager.FallbackBundleSources"));
-					return false;
+					return MakeError(UE::InstallBundleManager::InitConfigurationError(TEXT("Malformed entry in InstallBundleManager.FallbackBundleSources")));
 				}
 
 				OutFallbackSources.Add(MoveTemp(Tokens[0]), MoveTemp(Tokens[1]));
@@ -148,10 +149,9 @@ namespace InstallBundleUtil
 		}
 		else
 		{
-			return false;
+			return MakeError(UE::InstallBundleManager::InitConfigurationError(TEXT("Unable to get DefaultBundleSources in InstallBundleManager.BundleSources config section.")));
 		}
-
-		return true;
+		return MakeValue();
 	}
 
 	bool HasInstallBundleInConfig(const FString& BundleName)

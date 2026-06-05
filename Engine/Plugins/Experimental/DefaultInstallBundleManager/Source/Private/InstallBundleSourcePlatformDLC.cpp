@@ -69,9 +69,10 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformDLC::Init(TSharedRef<In
 	// that may only support DLC in certain install scenarios (e.g., running from an installed package).
 	if (!PlatformDLC->IsAvailable())
 	{
-		LOG_SOURCE_DLC(Display, TEXT("PlatformDLC is unavailable. Attempting to fallback to next bundle source."));
+		InitInfo.Error = UE::InstallBundleManager::InitConfigurationError(TEXT("PlatformDLC is unavailable. Attempting to fallback to next bundle source."));
 
-		InitInfo.Result = EInstallBundleManagerInitResult::ConfigurationError;
+		LOG_SOURCE_DLC(Display, TEXT("%s"), *InitInfo.Error->CreateErrorMessage().ToString());
+
 		InitInfo.bShouldUseFallbackSource = true;
 
 		return InitInfo;
@@ -98,7 +99,7 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 
 	struct AsyncInitContext
 	{
-		EInstallBundleManagerInitResult InitResult = EInstallBundleManagerInitResult::OK;
+		TOptional<UE::UnifiedError::FError> InitError;
 
 		TSet<FName> DLCNames;
 		TMap<FName, FBundleInfo> BundleInfoMap;
@@ -119,7 +120,7 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 		const FConfigFile* InstallBundleConfig = GConfig->FindConfigFile(GInstallBundleIni);
 		if (!InstallBundleConfig)
 		{
-			Context->InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			Context->InitError = UE::InstallBundleManager::InitConfigurationError(TEXT("No Install Bundle Config Found."));
 			return;
 		}
 
@@ -205,9 +206,9 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 		check(IsInGameThread());
 
 		FInstallBundleSourceAsyncInitInfo InitInfo;
-		InitInfo.Result = Context->InitResult;
+		InitInfo.Error = Context->InitError;
 
-		if (InitInfo.Result == EInstallBundleManagerInitResult::OK)
+		if (!InitInfo.Error.IsSet())
 		{
 			// initialization succeeded - store the initialized data
 			BundleInfoMap = MoveTemp(Context->BundleInfoMap);
@@ -234,12 +235,13 @@ void FInstallBundleSourcePlatformDLC::AsyncInit(FInstallBundleSourceInitDelegate
 		}
 		else
 		{
-			LOG_SOURCE_DLC(Error, TEXT("Initialization Failed - %s"), LexToString(InitInfo.Result));
+			LOG_SOURCE_DLC(Error, TEXT("Initialization Failed - %s"), *InitInfo.Error->CreateErrorMessage().ToString());
 			InitState = EInstallBundleManagerInitState::Failed;
 		}
 
-		LOG_SOURCE_DLC(Display, TEXT("Fire Init Analytic: %s"), LexToString(InitInfo.Result));
-		InstallBundleManagerAnalytics::FireEvent_InitBundleSourcePlatformDLCComplete(AnalyticsProvider.Get(), LexToString(InitInfo.Result));
+		const FString InitResultString = InitInfo.Error.IsSet() ? InitInfo.Error->CreateErrorMessage().ToString() : TEXT("OK");
+		LOG_SOURCE_DLC(Display, TEXT("Fire Init Analytic: %s"), *InitResultString);
+		InstallBundleManagerAnalytics::FireEvent_InitBundleSourcePlatformDLCComplete(AnalyticsProvider.Get(), InitResultString);
 
 		OnInitCompleteCallback.Execute(AsShared(), MoveTemp(InitInfo));
 	};

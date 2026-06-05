@@ -92,7 +92,7 @@ protected:
 	};
 
 	EInstallBundleManagerInitState InitState = EInstallBundleManagerInitState::NotInitialized;
-	EInstallBundleManagerInitResult InitResult = EInstallBundleManagerInitResult::OK;
+	TOptional<UE::UnifiedError::FError> InitError;
 	EAsyncInitStep InitStep = EAsyncInitStep::None;
 	EAsyncInitStep LastInitStep = EAsyncInitStep::None;
 	EAsyncInitStepResult InitStepResult = EAsyncInitStepResult::Done;

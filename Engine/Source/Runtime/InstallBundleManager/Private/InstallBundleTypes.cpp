@@ -57,7 +57,7 @@ public:
 		// Find all possible sources from config
 		TArray<FString> ConfgSources;
 		TMap<FString, FString> ConfigFallbackSources;
-		if (!InstallBundleUtil::GetConfiguredBundleSources(ConfgSources, ConfigFallbackSources))
+		if (InstallBundleUtil::GetConfiguredBundleSources(ConfgSources, ConfigFallbackSources).HasError())
 		{
 			return;
 		}
@@ -132,6 +132,11 @@ const TCHAR* LexToString(EInstallBundleManagerInitResult Result)
 		TEXT("NoInternetConnectionError"),
 		TEXT("ConfigurationError"),
 		TEXT("ClientPatchRequiredError"),
+		TEXT("FailedToCreateBundleSourceError"),
+		TEXT("FailedToInitBundleSourceError"),
+		TEXT("InitFallbackBundleSourceError"),
+		TEXT("RecoverableError"),
+		TEXT("UnknownUnrecoverableError"),
 	};
 
 	return InstallBundleUtil::TLexToString(Result, Strings);

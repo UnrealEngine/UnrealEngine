@@ -15,8 +15,10 @@
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/EnumRange.h"
+#include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "UObject/NameTypes.h"
+#include "Experimental/UnifiedError/UnifiedError.h"
 
 #if !defined(WITH_PLATFORM_INSTALL_BUNDLE_SOURCE)
 	#define WITH_PLATFORM_INSTALL_BUNDLE_SOURCE 0
@@ -98,6 +100,11 @@ enum class EInstallBundleManagerInitResult : int
 	NoInternetConnectionError,
 	ConfigurationError,
 	ClientPatchRequiredError,
+	FailedToCreateBundleSourceError,
+	FailedToInitBundleSourceError,
+	InitFallbackBundleSourceError,
+	RecoverableError,
+	UnknownUnrecoverableError,
 	Count
 };
 INSTALLBUNDLEMANAGER_API const TCHAR* LexToString(EInstallBundleManagerInitResult Result);
@@ -330,7 +337,7 @@ INSTALLBUNDLEMANAGER_API bool LexTryParseString(EInstallBundlePriority& OutMode,
 
 struct FInstallBundleSourceInitInfo
 {
-	EInstallBundleManagerInitResult Result = EInstallBundleManagerInitResult::OK;
+	TOptional<UE::UnifiedError::FError> Error;
 	bool bShouldUseFallbackSource = false;
 };
 

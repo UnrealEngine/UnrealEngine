@@ -46,9 +46,9 @@ FInstallBundleSourceInitInfo FInstallBundleSourcePlatformBase::Init(
 	if (!InstallBundleConfig)
 	{
 		InitState = EInstallBundleManagerInitState::Failed;
-		InitInfo.Result = EInstallBundleManagerInitResult::ConfigurationError;
+		InitInfo.Error = UE::InstallBundleManager::InitConfigurationError();
 
-		LOG_SOURCE_PLATFORMBASE(Error, TEXT("Initialization Failed - %s"), LexToString(InitInfo.Result));
+		LOG_SOURCE_PLATFORMBASE(Error, TEXT("Initialization Failed - %s"), *InitInfo.Error->CreateErrorMessage().ToString());
 		return InitInfo;
 	}
 
