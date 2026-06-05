@@ -722,6 +722,8 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 		protect = PAGE_READONLY;
 	else if (mapType == MemoryMapType_CopyOnWrite)
 		protect = PAGE_WRITECOPY;
+	else if (mapType == MemoryMapType_LazyCopyOnWrite)
+		protect = PAGE_READONLY; // Caller flips pages to PAGE_WRITECOPY on first write fault to avoid eager full-view commit
 
 	size = AlignUp(size, 4*1024); // This is needed for VirtualFree to align properly
 
@@ -741,7 +743,7 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 #if PLATFORM_LINUX
 	u32 protect = UBA_PROT_READ;
 	u32 mapFlags = UBA_MAP_FIXED;
-	if (mapType == MemoryMapType_CopyOnWrite)
+	if (mapType == MemoryMapType_CopyOnWrite || mapType == MemoryMapType_LazyCopyOnWrite) // POSIX MAP_PRIVATE already commits lazily on write fault
 	{
 		mapFlags |= UBA_MAP_PRIVATE;
 		protect |= UBA_PROT_WRITE;
@@ -755,7 +757,7 @@ void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType
 #else
 	u32 protect = PROT_READ;
 	u32 mapFlags = MAP_FIXED;
-	if (mapType == MemoryMapType_CopyOnWrite)
+	if (mapType == MemoryMapType_CopyOnWrite || mapType == MemoryMapType_LazyCopyOnWrite) // POSIX MAP_PRIVATE already commits lazily on write fault
 	{
 		mapFlags |= MAP_PRIVATE;
 		protect |= PROT_WRITE;

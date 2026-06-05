@@ -32,7 +32,12 @@ namespace uba
 #endif
 #endif
 
-	enum MemoryMapType { MemoryMapType_ReadOnly, MemoryMapType_ReadWrite, MemoryMapType_CopyOnWrite };
+	// LazyCopyOnWrite: like CopyOnWrite but on Windows the view is mapped read-only so it does
+	// not eagerly charge commit for the whole view. Pages are flipped to copy-on-write on the
+	// first write fault by a vectored exception handler (see RegisterLazyCowRange in the detour),
+	// so commit tracks only the pages the tool actually dirties. On POSIX it is identical to
+	// CopyOnWrite (MAP_PRIVATE already commits lazily on write fault).
+	enum MemoryMapType { MemoryMapType_ReadOnly, MemoryMapType_ReadWrite, MemoryMapType_CopyOnWrite, MemoryMapType_LazyCopyOnWrite };
 
 	FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const fmchar* name, const fmchar* hint);
 	FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u32 flProtect, u64 maxSize, const fmchar* hint);

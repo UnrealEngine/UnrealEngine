@@ -2596,6 +2596,7 @@ namespace uba
 			payload.suppressLogging = m_session.m_suppressLogging;
 			payload.isChild = m_parentProcess != nullptr;
 			payload.useCustomAllocator = allowCustomAllocator && m_startInfo.useCustomAllocator && m_startInfo.rules->AllowMiMalloc();
+			payload.allowLazyCopyOnWrite = m_session.m_allowLazyCopyOnWrite;
 			payload.reportAllExceptions = m_startInfo.reportAllExceptions || m_startInfo.rules->ReportAllExceptions();
 			payload.isRunningWine = IsRunningWine();
 			payload.readIntermediateFilesCompressed = m_session.m_readIntermediateFilesCompressed;

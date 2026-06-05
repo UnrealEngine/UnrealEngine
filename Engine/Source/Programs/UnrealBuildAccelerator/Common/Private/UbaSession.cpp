@@ -221,6 +221,7 @@ namespace uba
 		table.GetValueAsBool(logToFile, TC("LogToFile"));
 		table.GetValueAsBool(useUniqueId, TC("UseUniqueId"));
 		table.GetValueAsBool(allowCustomAllocator, TC("AllowCustomAllocator"));
+		table.GetValueAsBool(allowLazyCopyOnWrite, TC("AllowLazyCopyOnWrite"));
 		table.GetValueAsBool(launchVisualizer, TC("LaunchVisualizer"));
 		table.GetValueAsBool(allowMemoryMaps, TC("AllowMemoryMaps"));
 		table.GetValueAsBool(allowKeepFilesInMemory, TC("AllowKeepFilesInMemory"));
@@ -1362,6 +1363,7 @@ namespace uba
 		m_sessionDir.Append(PathSeparator);
 
 		m_allowCustomAllocator = info.allowCustomAllocator;
+		m_allowLazyCopyOnWrite = info.allowLazyCopyOnWrite;
 		m_allowMemoryMaps = info.allowMemoryMaps && IsWindows;
 		m_allowKeepFilesInMemory = info.allowKeepFilesInMemory && IsWindows;
 		m_allowOutputFiles = info.allowOutputFiles && IsWindows;

@@ -130,6 +130,7 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 
 bool g_isDetachedProcess;
 bool g_isRunningWine;
+bool g_useLazyCow;
 int g_uiLanguage;
 u32 g_processId;
 
@@ -490,6 +491,74 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 
 	DEBUG_LOG_TRUE(L"INTERNAL MapViewOfFileEx", L"(%ls) (size: %llu) (%ls) -> 0x%llx", info.name, numberOfBytesToMap, info.originalName, uintptr_t(info.fileMapMem));
 	return true;
+}
+
+struct LazyCowRange { u8* base; u64 size; };
+ReaderWriterLock& g_lazyCowLock = *new ReaderWriterLock();
+Vector<LazyCowRange>& g_lazyCowRanges = *new Vector<LazyCowRange>(); // sorted ascending by base
+PVOID g_lazyCowHandler = nullptr;
+
+u64 LazyCowUpperBound(uintptr_t addr)
+{
+	u64 lo = 0, hi = g_lazyCowRanges.size();
+	while (lo < hi)
+	{
+		u64 mid = lo + (hi - lo) / 2;
+		if ((uintptr_t)g_lazyCowRanges[mid].base <= addr)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+LONG CALLBACK LazyCowExceptionHandler(PEXCEPTION_POINTERS ep)
+{
+	auto* r = ep->ExceptionRecord;
+	if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r->NumberParameters < 2)
+		return EXCEPTION_CONTINUE_SEARCH;
+	if (r->ExceptionInformation[0] != 1) // 1 == write access (0 read, 8 execute)
+		return EXCEPTION_CONTINUE_SEARCH;
+	uintptr_t addr = (uintptr_t)r->ExceptionInformation[1];
+
+	{
+		SCOPED_READ_LOCK(g_lazyCowLock, lock);
+		u64 ub = LazyCowUpperBound(addr);
+		if (ub == 0)
+			return EXCEPTION_CONTINUE_SEARCH;
+		LazyCowRange& rg = g_lazyCowRanges[ub - 1]; // greatest base <= addr
+		if (addr >= (uintptr_t)rg.base + rg.size)
+			return EXCEPTION_CONTINUE_SEARCH;
+	}
+
+	void* page = (void*)(addr & ~uintptr_t(PageSize - 1));
+	DWORD oldProtect;
+	if (!VirtualProtect(page, PageSize, PAGE_WRITECOPY, &oldProtect)) // VirtualProtect is not detoured - safe to call here
+		return EXCEPTION_CONTINUE_SEARCH;
+	return EXCEPTION_CONTINUE_EXECUTION; // retry the faulting write; the kernel now copies-on-write this one page
+}
+
+void RegisterLazyCowRange(u8* base, u64 size)
+{
+	SCOPED_WRITE_LOCK(g_lazyCowLock, lock);
+	if (!g_lazyCowHandler)
+		g_lazyCowHandler = ::AddVectoredExceptionHandler(1, LazyCowExceptionHandler); // First=1: see it before cl.exe's own handlers
+	u64 ub = LazyCowUpperBound((uintptr_t)base);
+	if (ub > 0 && g_lazyCowRanges[ub - 1].base == base) // same view remapped - keep the larger size
+	{
+		if (size > g_lazyCowRanges[ub - 1].size)
+			g_lazyCowRanges[ub - 1].size = size;
+		return;
+	}
+	g_lazyCowRanges.insert(g_lazyCowRanges.begin() + ub, { base, size });
+}
+
+void UnregisterLazyCowRange(u8* base)
+{
+	SCOPED_WRITE_LOCK(g_lazyCowLock, lock);
+	u64 ub = LazyCowUpperBound((uintptr_t)base);
+	if (ub > 0 && g_lazyCowRanges[ub - 1].base == base)
+		g_lazyCowRanges.erase(g_lazyCowRanges.begin() + (ub - 1));
 }
 
 ReaderWriterLock& g_longPathNameCacheLock = *new ReaderWriterLock();
@@ -948,6 +1017,7 @@ void PreInit(const DetoursPayload& payload)
 	g_isDetachedProcess = g_rules->AllowDetach();
 	g_isRunningWine = payload.isRunningWine;
 	g_uiLanguage = payload.uiLanguage;
+	g_useLazyCow = payload.allowLazyCopyOnWrite && !g_isRunningWine;
 
 	#if UBA_DEBUG_VALIDATE
 	if (g_runningRemote)

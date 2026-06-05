@@ -2370,11 +2370,20 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 				BinaryReader reader = writer.Flush();
 				view.Init(g_sharedMemoryAllocator, dwNumberOfBytesToMap, lpBaseAddress);
 				pcs.Leave();
-				UBA_FOR_ASSERT(bool success =) view.AddRequestedMemory(g_sharedMemoryAllocator, reader, SharedMemoryMapType_CopyOnWrite, 0);
+
+				SharedMemoryMapType mapType = g_useLazyCow ? SharedMemoryMapType_LazyCopyOnWrite : SharedMemoryMapType_CopyOnWrite;
+
+				// LazyCopyOnWrite maps the pch read-only; LazyCowExceptionHandler flips pages to write-copy on first write so we don't commit the whole (huge) pch up front.
+				UBA_FOR_ASSERT(bool success =) view.AddRequestedMemory(g_sharedMemoryAllocator, reader, mapType, 0);
 				UBA_ASSERT(success);
 				SetLastError(ERROR_SUCCESS);
 				//UBA_ASSERT(!fi.trueFileMapOffset);
 				void* res = view.GetMemory();
+				if (g_useLazyCow)
+				{
+					UBA_ASSERT(dwNumberOfBytesToMap);
+					RegisterLazyCowRange((u8*)res, dwNumberOfBytesToMap);
+				}
 				DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"(INTERNAL) New FileObject for different base address %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), HandleToName(hFileMappingObject), uintptr_t(res));
 				return res;
 			}
@@ -2383,7 +2392,8 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 
 			SharedMemoryMapType type = SharedMemoryMapType_ReadOnly;
 			if (dwDesiredAccess & FILE_MAP_COPY)
-				type = SharedMemoryMapType_CopyOnWrite;
+				type = g_useLazyCow ? SharedMemoryMapType_LazyCopyOnWrite : SharedMemoryMapType_CopyOnWrite;
+				//type = SharedMemoryMapType_CopyOnWrite;
 
 
 			if (!EnsureMapped(dh, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, lpBaseAddress, type))
@@ -2399,6 +2409,14 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 				fi.memoryFile->isReported = false;
 
 			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu Size %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), u64(mem));
+
+			if (type == SharedMemoryMapType_LazyCopyOnWrite)
+			{
+				// dwNumberOfBytesToMap==0 legally means "map to end of file"; derive the real span from FileInfo.
+				u64 regSize = dwNumberOfBytesToMap ? dwNumberOfBytesToMap : (fi.fileMapMemSize > offset ? fi.fileMapMemSize - offset : 0);
+				if (regSize)
+					RegisterLazyCowRange((u8*)mem, regSize);
+			}
 
 			SCOPED_FUTEX(g_mappedFileTable.m_memLookupLock, lock);
 			auto& entry = g_mappedFileTable.m_memLookup[mem];
@@ -2451,6 +2469,8 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 				if (entry.handle)
 					Detoured_NtClose(makeDetouredHandle(entry.handle));
 				g_mappedFileTable.m_memLookup.erase(it);
+				if (g_useLazyCow)
+					UnregisterLazyCowRange((u8*)lpBaseAddress);
 			}
 			SetLastError(ERROR_SUCCESS);
 			return true;
@@ -2461,6 +2481,8 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 	{
 		if (i->GetMemory() != lpBaseAddress)
 			continue;
+		if (g_useLazyCow)
+			UnregisterLazyCowRange((u8*)lpBaseAddress);
 		g_specialViews.erase(i);
 		SetLastError(ERROR_SUCCESS);
 		return true;

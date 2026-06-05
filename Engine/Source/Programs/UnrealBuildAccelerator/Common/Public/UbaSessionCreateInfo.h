@@ -26,6 +26,7 @@ namespace uba
 		bool logToFile = false;					// Set to true to have all processes write a log file with function calls.
 		bool useUniqueId = true;				// If true, id of session will be "yymmdd_hhmmss". Otherwise "Debug"
 		bool allowCustomAllocator = true;		// Allow detouring of allocator inside processes.
+		bool allowLazyCopyOnWrite = false;		// Allow detoured process to map CoW as read-only and then make pages CoW based on need
 		bool launchVisualizer = false;			// Launch a UbaVisualizer process (this automatically enable trace)
 		bool allowMemoryMaps = true;			// Use memory maps where possible. Session creates memory maps of files that processes use
 		bool allowKeepFilesInMemory = true;		// Allow detoured process to keep output files in memory and send them to session through file mapping handle

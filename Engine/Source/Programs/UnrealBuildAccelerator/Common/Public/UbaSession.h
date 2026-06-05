@@ -258,6 +258,7 @@ namespace uba
 
 
 		bool m_allowCustomAllocator;
+		bool m_allowLazyCopyOnWrite;
 		bool m_allowMemoryMaps;
 		bool m_allowKeepFilesInMemory;
 		bool m_allowOutputFiles;
