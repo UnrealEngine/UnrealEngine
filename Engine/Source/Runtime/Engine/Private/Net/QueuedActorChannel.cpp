@@ -218,10 +218,10 @@ FPacketIdRange UQueuedActorChannel::QueueOrSendBunch(FOutBunch* Bunch, bool bMer
 	}
 
 	QueueEntry.bMerge = bMerge;
+	UpdatePartialBunchesStateFromBunch(MakeArrayView(QueueEntry.Bunches), Bunch);
+
 	if (bShouldQueue)
 	{
-		UpdatePartialBunchesStateFromBunch(MakeArrayView(QueueEntry.Bunches), Bunch);
-
 		if (ReliableBunchQueue.IsEmpty())
 		{
 			// Need to start ticking this channel to be able to send the queued bunches.
