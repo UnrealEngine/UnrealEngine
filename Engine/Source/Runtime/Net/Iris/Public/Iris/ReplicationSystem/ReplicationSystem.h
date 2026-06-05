@@ -226,7 +226,14 @@ public:
 	UE::Net::EProxyType GetProxyType() const { return ProxyType; };
 
 	/** @return Is this system configured to replicate object properties. */
-	bool AllowObjectReplication() { return bAllowObjectReplication; }
+	bool AllowObjectReplication() const { return bAllowObjectReplication; }
+
+	/** @return Is this system configured to receive replicated objects and properties. */
+	bool AllowIncomingObjectReplication() const
+	{
+		// Currently do not allow incoming object replication on server.
+		return !IsServer();
+	}
 
 	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, whether or not TObjectPtr or TWeakObjectPtr properties should be serialized as FRemoteObjectReferences */
 	IRISCORE_API bool IsUsingRemoteObjectReferences() const;

@@ -601,7 +601,15 @@ void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& C
 	uint32 BaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 	BaselineIndex = Reader.ReadBits(FDeltaCompressionBaselineManager::BaselineIndexBitCount);
 	if (BaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
-	{ 
+	{
+		// Validate baselineindex
+		if (BaselineIndex >= FDeltaCompressionBaselineManager::MaxBaselineCount)
+		{
+			UE_LOGF(LogIris, Error, "FReplicationReader::DeserializeObjectStateDelta Received out-of-range BaselineIndex %u. Bitstream corrupted.", BaselineIndex);
+			Context.SetError(GNetError_BitStreamError);
+			return;
+		}
+
 		const bool bIsNewBaseline = Reader.ReadBool();
 
 		if (Reader.IsOverflown())
@@ -623,7 +631,13 @@ void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& C
 			ObjectInfo.PrevStoredBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 		}
 
-		check(ObjectInfo.StoredBaselines[BaselineIndex]);
+		// We should have a baseline stored at the provided BaselineIndex
+		if (ObjectInfo.StoredBaselines[BaselineIndex] == nullptr)
+		{
+			UE_LOGF(LogIris, Error, "FReplicationReader::DeserializeObjectStateDelta No stored baseline at index %u for InternalIndex %u. Bitstream corrupted.", BaselineIndex, InternalIndex);
+			Context.SetError(GNetError_BitStreamError);
+			return;
+		}
 
 		UE_NET_TRACE_SCOPE(DeltaCompressed, Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 		FReplicationProtocolOperations::DeserializeWithMaskDelta(Context, Info.ChangeMaskOrPointer.GetPointer(ObjectInfo.ChangeMaskBitCount), ObjectData.ReceiveStateBuffer, ObjectInfo.StoredBaselines[BaselineIndex], ObjectData.Protocol);
@@ -634,6 +648,13 @@ void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& C
 		if (Reader.IsOverflown())
 		{
 			UE_LOGF(LogIris, Error, "FReplicationReader::DeserializeObjectStateDelta Bitstream corrupted.");
+			return;
+		}
+		// Validate NewBaselineIndex
+		if (NewBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex && NewBaselineIndex >= FDeltaCompressionBaselineManager::MaxBaselineCount)
+		{
+			UE_LOGF(LogIris, Error, "FReplicationReader::DeserializeObjectStateDelta Received out-of-range NewBaselineIndex %u. Bitstream corrupted.", NewBaselineIndex);
+			Context.SetError(GNetError_BitStreamError);
 			return;
 		}
 		OutNewBaselineIndex = NewBaselineIndex;
@@ -878,9 +899,18 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 	UE_ADD_READ_JOURNAL_ENTRY(Context, TEXT("ReadObjectBatch"));
 
+	const bool bAllowIncomingObjectReplication = Parameters.ReplicationSystem->AllowIncomingObjectReplication();
+
 	// Special handling for destruction infos
 	if (const bool bIsDestructionInfo = Reader.ReadBool())
 	{
+		if (!bAllowIncomingObjectReplication)
+		{
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObjectBatch Incoming object replication not allowed.");
+			Context.SetError(GNetError_BitStreamError);
+			return 0U;
+		}
+
 		FReplicationBridgeSerializationContext BridgeContext(Context, Parameters.ConnectionId, true);
 
 		// For destruction infos we inline the exports
@@ -913,6 +943,14 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	// If the batch has exports we must to seek to the end of the batch to read and process exports before reading/processing batch data
 	const FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
 
+	// If we do not allow incoming object replication we do not expect to see a valid handle.
+	if (!bAllowIncomingObjectReplication && IncompleteHandle.IsValid())
+	{
+		UE_LOGF(LogIris, Error, "FReplicationReader::ReadObjectBatch Incoming object replication not allowed.");
+		Context.SetError(GNetError_BitStreamError);
+		return 0U;
+	}
+
 	uint32 BatchSize = 0U;
 	// Read Batch size
 	{
@@ -944,6 +982,13 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 	TArray<FNetRefHandle, TInlineAllocator<4>> CreationDependentParents;
 	{
 		bool bHasCreationDependencyHandles = Reader.ReadBool();
+		if (bHasCreationDependencyHandles && !bAllowIncomingObjectReplication)
+		{
+			UE_LOGF(LogIris, Error, "FReplicationReader::ReadObjectBatch Incoming object replication not allowed.");
+			Context.SetError(GNetError_BitStreamError);
+			return 0U;
+		}
+	
 		while (bHasCreationDependencyHandles)
 		{
 			CreationDependentParents.Emplace(ReadNetRefHandle(Context));
@@ -1224,6 +1269,15 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		{
 			UE_LOG_REPLICATIONREADER(TEXT("DeltaCompression is enabled for Handle %s"), *IncompleteHandle.ToString());
 			NewBaselineIndex = Reader.ReadBits(FDeltaCompressionBaselineManager::BaselineIndexBitCount);
+
+			// Validate BaselineIndex
+			if (NewBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex && NewBaselineIndex >= FDeltaCompressionBaselineManager::MaxBaselineCount)
+			{
+				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Out-of-range NewBaselineIndex %u from wire. Bitstream corrupted.", NewBaselineIndex);
+				Context.SetError(GNetError_BitStreamError);
+				bHasErrors = true;
+				goto ErrorHandling;
+			}
 		}
 		
 		// We got a read error
@@ -1368,7 +1422,13 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 			}
 
 			FReplicatedObjectInfo* ObjectInfo = GetReplicatedObjectInfo(InternalIndex);
-			checkSlow(ObjectInfo);
+			if (!ObjectInfo)
+			{
+				bHasErrors = true;
+				UE_LOGF(LogIris, Error, "FReplicationReader::ReadObject Bitstream corrupted. Getting state for invalid object.");
+				Context.SetError(GNetError_BitStreamError);
+				goto ErrorHandling;
+			}
 
 			const uint32 ChangeMaskBitCount = ObjectData.Protocol->ChangeMaskBitCount;
 
@@ -2287,7 +2347,6 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferences()
 		NumHandlesPendingResolveLastUpdate = VisitedUnresolvedHandles.Num();
 	}
 }
-
 
 void FReplicationReader::UpdateUnresolvableReferenceTracking()
 {
