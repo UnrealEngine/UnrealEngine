@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreMinimal.h"
@@ -187,7 +188,7 @@ public:
 /**
  * Package store backend interface.
  */
-class IPackageStoreBackend
+class AUTORTFM_OVERRIDE_MAY_DISABLE IPackageStoreBackend
 {
 public:
 	/* Destructor. */

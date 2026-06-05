@@ -5596,7 +5596,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 			if( Class )
 			{
 				/** Helper class for only finding object references we "care" about. See operator << for details. */
-				struct FArchiveListRefs : public FArchiveUObject
+				struct AUTORTFM_ENABLE FArchiveListRefs : public FArchiveUObject
 				{
 					/** Set of objects ex and implicitly referenced by root based on criteria in << operator. */
 					TSet<UObject*> ReferencedObjects;

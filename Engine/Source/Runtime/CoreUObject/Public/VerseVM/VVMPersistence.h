@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/SharedString.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
@@ -179,6 +180,7 @@ public:
 	/**
 	 * Get the predicate used for `FitsInPlayerMap` intrinsic
 	 */
+	AUTORTFM_DISABLE_IF(WITH_VERSE_VM)
 	virtual const TPersistablePredicateVM GetPersistablePredicate() const = 0;
 
 	/**
@@ -203,7 +205,7 @@ public:
 	/**
 	 * Update a set of key-value pairs in a persistent `var` `weak_map`
 	 */
-	virtual void UpdatePersistentPairs(const FUpdatedPersistentPairVM*, const FUpdatedPersistentPairVM*) = 0;
+	AUTORTFM_OVERRIDE_MAY_DISABLE virtual void UpdatePersistentPairs(const FUpdatedPersistentPairVM*, const FUpdatedPersistentPairVM*) = 0;
 
 	/**
 	 * Event indicating when a persistent `var` is constructed (correlating directly with a call to `AddPersistentMap`)
@@ -254,7 +256,7 @@ public:
 	/**
 	 * Add key and value to a persistent `var` `weak_map` with Verse path `Path`
 	 */
-	virtual void AddPersistentPair(const FString& Path, const void* Key, VValue Value) = 0;
+	AUTORTFM_DISABLE virtual void AddPersistentPair(const FString& Path, const void* Key, VValue Value) = 0;
 #endif
 
 	/**

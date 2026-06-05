@@ -15,7 +15,13 @@
 #define LOCTEXT_NAMESPACE "Slate.Attribute"
 
 //IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateAttributeTest, "Slate.Attribute", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateAttributeTest, "Slate.Attribute", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+// EAutomationTestFlags::EnableAutoRTFM is used here because these tests contain
+// a number of inner classes that need to be AutoRTFM-enabled as they override
+// AutoRTFM-enabled virtual methods, and it's cleaner to just enable AutoRTFM
+// for the whole test than to try to annotate all of those inner classes with
+// AUTORTFM_ENABLE.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSlateAttributeTest, "Slate.Attribute", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::EnableAutoRTFM)
 
 namespace UE::Slate::Private
 {

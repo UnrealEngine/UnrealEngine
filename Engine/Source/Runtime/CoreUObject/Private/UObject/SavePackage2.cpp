@@ -2690,7 +2690,7 @@ ESavePackageResult WritePackageTextHeader(FStructuredArchive::FRecord& Structure
 AUTORTFM_DISABLE [[nodiscard]] ESavePackageResult WriteCookedExports(FArchive& ExportsArchive, FSaveContext& SaveContext)
 {
 	// Used to make any serialized offset during export serialization relative to the beginning of the export.
-	struct FExportProxyArchive
+	struct AUTORTFM_ENABLE FExportProxyArchive
 		: public FArchiveProxy
 	{
 		FExportProxyArchive(FArchive& Inner)

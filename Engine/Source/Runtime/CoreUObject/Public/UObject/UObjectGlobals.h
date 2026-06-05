@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Concepts/SameAs.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -2530,7 +2531,7 @@ public:
 };
 
 /** Used by garbage collector to collect references via virtual AddReferencedObjects calls */
-class FReferenceCollector
+class AUTORTFM_OVERRIDE_MAY_DISABLE FReferenceCollector
 {
 public:
 	COREUOBJECT_API virtual ~FReferenceCollector();

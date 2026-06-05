@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -279,7 +280,7 @@ namespace UE::SavePackageUtilities::Private
  * used to setup all the common flags. This type is an implementation detail of SavePackage (placed in this public
  * header so it can be shared with some SavePackage implementation present in the cooker) and might change without deprecation.
  */
-class FArchiveSavePackageCollector : public FArchiveUObject
+class AUTORTFM_OVERRIDE_MAY_DISABLE FArchiveSavePackageCollector : public FArchiveUObject
 {
 public:
 	/** The default constructor sets no flags and relies on subclass calling SetArchiveFlags later instead. */

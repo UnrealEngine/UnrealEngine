@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/Vector2D.h"
@@ -20,7 +21,7 @@ class SWidget;
  *
  * The test widgets (FSlateIMTestViewportWidget/FSlateIMTestWindowWidget in SlateIMManager) are examples of using this class.
  */
-class FSlateIMWidgetBase
+class AUTORTFM_OVERRIDE_MAY_DISABLE FSlateIMWidgetBase
 {
 public:
 	UE_API explicit FSlateIMWidgetBase(const FStringView& Name);
@@ -45,7 +46,7 @@ private:
 /**
  * Specialized version of FSlateIMWidgetBase that auto registers a command to toggle this widget
  */
-class FSlateIMWidgetWithCommandBase : public FSlateIMWidgetBase
+class AUTORTFM_OVERRIDE_MAY_DISABLE FSlateIMWidgetWithCommandBase : public FSlateIMWidgetBase
 {
 public:
 	UE_API FSlateIMWidgetWithCommandBase(const TCHAR* Command, const TCHAR* CommandHelp);
@@ -58,7 +59,7 @@ private:
 /**
  * Specialized version of FSlateIMWidgetBase that draws in a window and disables itself when the user closes the window
  */
-class FSlateIMWindowBase : public FSlateIMWidgetWithCommandBase
+class AUTORTFM_OVERRIDE_MAY_DISABLE FSlateIMWindowBase : public FSlateIMWidgetWithCommandBase
 {
 public:
 	FSlateIMWindowBase(FStringView WindowTitle, FVector2f WindowSize, const TCHAR* Command, const TCHAR* CommandHelp)

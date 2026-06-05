@@ -48,7 +48,7 @@ public:
 	DEVELOPERSETTINGS_API FOnSettingsChanged& OnSettingChanged();
 
 	/** UObject interface */
-	DEVELOPERSETTINGS_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	AUTORTFM_OVERRIDE_MAY_DISABLE DEVELOPERSETTINGS_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Gets a custom widget for the settings.  This is only for very custom situations. */

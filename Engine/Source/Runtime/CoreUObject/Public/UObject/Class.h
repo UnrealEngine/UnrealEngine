@@ -683,7 +683,7 @@ public:
 	COREUOBJECT_API void StaticLink(bool bRelinkExistingProperties = false);
 
 	/** Creates the field/property links and gets structure ready for use at runtime */
-	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties);
+	AUTORTFM_OVERRIDE_MAY_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties);
 
 	/**
 	 * Serializes struct properties, does not handle defaults.  See SerializeBinEx for handling defaults.

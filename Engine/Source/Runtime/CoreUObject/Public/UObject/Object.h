@@ -8,6 +8,7 @@
 
 // IWYU pragma: begin_exports
 
+#include "AutoRTFM/Defines.h"
 #include "UObject/Script.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -224,7 +225,7 @@ public:
 	 * Called after the C++ constructor and after the properties have been initialized, including those loaded from config.
 	 * This is called before any serialization, Verse construction, or other setup has occurred.
 	 */
-	COREUOBJECT_API virtual void PostInitProperties();
+	AUTORTFM_OVERRIDE_MAY_DISABLE COREUOBJECT_API virtual void PostInitProperties();
 	
 	/**
 	 * Called after properties are overwritten, including after subobjects initialization from a CDO.
@@ -344,7 +345,7 @@ public:
 	 * Do any object-specific cleanup required immediately after loading an object.
 	 * This is not called for newly-created objects, and by default will always execute on the game thread.
 	 */
-	COREUOBJECT_API virtual void PostLoad();
+	AUTORTFM_OVERRIDE_MAY_DISABLE COREUOBJECT_API virtual void PostLoad();
 
 	/**
 	 * Instances components for objects being loaded from disk, if necessary.  Ensures that component references

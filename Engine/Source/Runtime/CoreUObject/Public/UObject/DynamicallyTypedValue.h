@@ -54,7 +54,8 @@ namespace UE
 		virtual void DestroyValue(void* Data) const = 0;
 
 #if WITH_VERSE_VM
-		virtual ::Verse::VValue ToVValue(::Verse::FAllocationContext Context, const void* Data) const = 0;
+		// TODO(SOL-9481): Replace AUTORTFM_OVERRIDE_MAY_DISABLE with AUTORTFM_DISABLE and fix callers.
+		AUTORTFM_OVERRIDE_MAY_DISABLE virtual ::Verse::VValue ToVValue(::Verse::FAllocationContext Context, const void* Data) const = 0;
 #endif
 
 		virtual void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const = 0;

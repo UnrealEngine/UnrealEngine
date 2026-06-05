@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "CoreMinimal.h"
 #include "Concepts/DerivedFrom.h"
 #include "Traits/IsTriviallyRelocatable.h"
@@ -124,7 +125,7 @@ public:
  *                                 // reachability analysis
  * };
  */
-class FGCObject
+class AUTORTFM_OVERRIDE_MAY_DISABLE FGCObject
 {
 public:
 	/**

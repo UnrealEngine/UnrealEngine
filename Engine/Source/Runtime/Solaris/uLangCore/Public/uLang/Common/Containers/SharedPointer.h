@@ -28,7 +28,7 @@ class CSharedMix
 public:
 
     CSharedMix() : _RefCount(0) {}
-	UE_API virtual ~CSharedMix();
+    AUTORTFM_OVERRIDE_MAY_DISABLE UE_API virtual ~CSharedMix();
 
     CSharedMix(const CSharedMix & Other) = delete; // Do not copy
     CSharedMix & operator=(const CSharedMix & Other) = delete; // Do not assign

@@ -63,7 +63,7 @@ struct FGCInternals
 };
 
 /** Interface to allow external systems to trace additional object references, used for bridging GCs */
-class FGarbageCollectionTracer
+class AUTORTFM_DISABLE FGarbageCollectionTracer
 {
 public:
 	virtual ~FGarbageCollectionTracer() = default;

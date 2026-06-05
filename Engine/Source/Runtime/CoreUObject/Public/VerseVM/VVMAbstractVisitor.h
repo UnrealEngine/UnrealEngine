@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/ReferenceToken.h"
@@ -18,7 +19,7 @@ namespace Verse
 
 struct VNativeStruct;
 
-struct FAbstractVisitor
+struct AUTORTFM_OVERRIDE_MAY_DISABLE FAbstractVisitor
 {
 	UE_NONCOPYABLE(FAbstractVisitor);
 
