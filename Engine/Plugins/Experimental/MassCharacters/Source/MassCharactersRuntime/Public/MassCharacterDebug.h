@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "MassCommonTypes.h"
+#include "MassEntityQuery.h"
 #include "MassEntityTypes.h"
 #include "MassProcessor.h"
 
