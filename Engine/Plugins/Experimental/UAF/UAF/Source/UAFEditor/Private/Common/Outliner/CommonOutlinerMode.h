@@ -75,7 +75,10 @@ protected:
 	virtual void ReorderCategory(const FString& CategoryPath, const FString& BeforeCategoryPath, UUAFRigVMAsset* Asset) const {}
 	virtual void MoveCategoryToAsset(const FString& CategoryPath, UUAFRigVMAsset* FromAsset, UUAFRigVMAsset* ToAsset) const {}
 	
-	virtual void FindReferences(ESearchScope InSearchScope) const {}
+	virtual void ReplaceReferences(ESearchScope InSearchScope) const {}
+	virtual void FindReferences() const {}
+
+	// @TODO: Separate these two into Find/Replace since requirements for both are different (Find is a simple string search. Replace is an actual asset reference.)
 	virtual bool CanFindReferences() const { return false; }
 	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const { return false; }
 

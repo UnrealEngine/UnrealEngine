@@ -407,23 +407,31 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 
 	CommandList->MapAction(
 		FOutlinerCommands::Get().FindReferences,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences, ESearchScope::Global),
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences),
+		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences)
+	);
+
+	CommandList->MapAction(
+		FOutlinerCommands::Get().ReplaceReferencesInProject,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ReplaceReferences, ESearchScope::Global),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::IsFindReferencesVisible, ESearchScope::Global)
 	);
 
 	CommandList->MapAction(
-		FOutlinerCommands::Get().FindReferencesInWorkspace,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences, ESearchScope::Workspace),
+		FOutlinerCommands::Get().ReplaceReferencesInWorkspace,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ReplaceReferences, ESearchScope::Workspace),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
 		FIsActionChecked(),
 	FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::IsFindReferencesVisible, ESearchScope::Workspace)
 	);
 
 	CommandList->MapAction(
-		FOutlinerCommands::Get().FindReferencesInAsset,
-		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::FindReferences, ESearchScope::Asset),
+		FOutlinerCommands::Get().ReplaceReferencesInAsset,
+		FExecuteAction::CreateRaw(this, &FCommonOutlinerMode::ReplaceReferences, ESearchScope::Asset),
 		FCanExecuteAction::CreateRaw(this, &FCommonOutlinerMode::CanFindReferences),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateRaw(this, &FCommonOutlinerMode::IsFindReferencesVisible, ESearchScope::Asset)
@@ -850,16 +858,26 @@ void FCommonOutlinerMode::RegisterToolMenus()
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().ExpandEntries, MenuContext->WeakCommandList.Pin());
 					EntriesSection.AddMenuEntryWithCommandList(FOutlinerCommands::Get().CollapseEntries, MenuContext->WeakCommandList.Pin());
 					
-					EntriesSection.AddSubMenu("FindReferencesMenu", LOCTEXT("FindReferencesMenuLabel", "Find References..."), LOCTEXT("FindReferencesMenuToolTip", "Find references to selected variables by different means."),
+					// Top-level: Find References (no submenu) — opens the dedicated Find tab seeded with the
+					// selected item's name as search text.
+					EntriesSection.AddMenuEntryWithCommandList(
+						FOutlinerCommands::Get().FindReferences,
+						MenuContext->WeakCommandList.Pin(),
+						TAttribute<FText>(), TAttribute<FText>(),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Search")));
+
+					// Top-level: Replace References... (submenu) — opens the Find & Replace tab at the
+					// chosen scope, pre-populated with the selected variable as the Search reference.
+					EntriesSection.AddSubMenu("ReplaceReferencesMenu", LOCTEXT("ReplaceReferencesMenuLabel", "Replace References..."), LOCTEXT("ReplaceReferencesMenuToolTip", "Replace references to the selected variable across a chosen scope."),
 						FNewToolMenuDelegate::CreateLambda(
 							[MenuContext](UToolMenu* InSubmenu)
 								{
-									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().FindReferences, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global)));
+									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInProject, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(), UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Global)));
 
-									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().FindReferencesInWorkspace, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
+									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInWorkspace, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
 										UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Workspace)));
 
-									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().FindReferencesInAsset, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
+									InSubmenu->AddMenuEntry(NAME_None, FToolMenuEntry::InitMenuEntryWithCommandList(FOutlinerCommands::Get().ReplaceReferencesInAsset, MenuContext->WeakCommandList.Pin(), TAttribute<FText>(), TAttribute<FText>(),
 										UAnimNextAssetFindReplaceVariables::GetIconFromSearchScope(ESearchScope::Asset)));
 								}),
 								FUIAction(FExecuteAction(), FCanExecuteAction(), FGetActionCheckState(), FIsActionButtonVisible::CreateLambda([MenuContext]() -> bool

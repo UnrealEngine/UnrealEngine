@@ -149,6 +149,9 @@ public:
 	/** Focuses this widget's search box */
 	UE_API virtual void FocusForUse();
 
+	/** Pre-populate the search box with the given string and immediately run a search. */
+	UE_API void SearchForString(const FString& InString);
+
 protected:
 	typedef TSharedPtr<FFindInGraphResult> FSearchResult;
 	typedef STreeView<FSearchResult> STreeViewType;

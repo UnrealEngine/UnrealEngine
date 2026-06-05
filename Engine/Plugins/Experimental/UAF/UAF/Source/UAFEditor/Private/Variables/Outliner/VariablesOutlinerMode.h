@@ -122,9 +122,10 @@ protected:
 	virtual void Duplicate() const override;
 	virtual bool CanDuplicate() const override;
 
-	virtual void FindReferences(ESearchScope InSearchScope) const override;
+	virtual void ReplaceReferences(ESearchScope InSearchScope) const override;
 	virtual bool CanFindReferences() const override;
 	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const override;
+	virtual void FindReferences() const override;
 
 	bool IsAsset() const;
 

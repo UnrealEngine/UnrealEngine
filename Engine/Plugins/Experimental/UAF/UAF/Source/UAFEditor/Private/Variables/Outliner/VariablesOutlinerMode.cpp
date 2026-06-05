@@ -28,6 +28,8 @@
 #include "VariablesOutlinerCategoryItem.h"
 #include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
+#include "FindInAnimNextRigVMAsset.h"
+#include "IAnimNextEditorModule.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "Common/Outliner/OutlinerAssetItem.h"
 #include "Common/Outliner/OutlinerCommands.h"
@@ -1538,7 +1540,7 @@ bool FVariablesOutlinerMode::CanDuplicate() const
 	return bCanDuplicate;
 }
 
-void FVariablesOutlinerMode::FindReferences(ESearchScope InSearchScope) const
+void FVariablesOutlinerMode::ReplaceReferences(ESearchScope InSearchScope) const
 {
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num() == 1)
@@ -1583,6 +1585,46 @@ bool FVariablesOutlinerMode::CanFindReferences() const
 bool FVariablesOutlinerMode::IsFindReferencesVisible(ESearchScope InSearchScope) const
 {
 	return CanFindReferences();
+}
+
+void FVariablesOutlinerMode::FindReferences() const
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() != 1)
+	{
+		return;
+	}
+
+	FSceneOutlinerTreeItemPtr ItemToFind = Selection.SelectedItems[0].Pin();
+	if (!ItemToFind.IsValid())
+	{
+		return;
+	}
+
+	// @TODO: Move GetEntryName to FOutlinerEntryItem->GetEntryName so we can move this up to the base class.
+	const FVariablesOutlinerEntryItem* EntryItem = ItemToFind->CastTo<FVariablesOutlinerEntryItem>();
+	if (EntryItem == nullptr)
+	{
+		return;
+	}
+
+	UAnimNextVariableEntry* VariableEntry = EntryItem->WeakEntry.Get();
+	if (VariableEntry == nullptr)
+	{
+		return;
+	}
+
+	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin();
+	if (!WorkspaceEditor.IsValid())
+	{
+		return;
+	}
+
+	if (TSharedPtr<SDockTab> FindTab = WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(UAF::Editor::FindTabName)))
+	{
+		TSharedRef<SFindInAnimNextRigVMAsset> FindWidget = StaticCastSharedRef<SFindInAnimNextRigVMAsset>(FindTab->GetContent());
+		FindWidget->SearchForString(VariableEntry->GetEntryName().ToString());
+	}
 }
 
 void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator, bool bShowAddVariableEntries, bool bShowAddSharedVariableEntries)

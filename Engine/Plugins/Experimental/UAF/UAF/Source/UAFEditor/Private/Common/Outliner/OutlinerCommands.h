@@ -21,8 +21,9 @@ public:
 
 	TSharedPtr<FUICommandInfo> SaveAsset;
 	TSharedPtr<FUICommandInfo> FindReferences;
-	TSharedPtr<FUICommandInfo> FindReferencesInWorkspace;
-	TSharedPtr<FUICommandInfo> FindReferencesInAsset;
+	TSharedPtr<FUICommandInfo> ReplaceReferencesInProject;
+	TSharedPtr<FUICommandInfo> ReplaceReferencesInWorkspace;
+	TSharedPtr<FUICommandInfo> ReplaceReferencesInAsset;
 	TSharedPtr<FUICommandInfo> MakeEntryPublic;
 	TSharedPtr<FUICommandInfo> MakeEntryPrivate;
 	TSharedPtr<FUICommandInfo> OpenInNewTab;

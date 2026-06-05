@@ -248,6 +248,18 @@ void SFindInGraph::FocusForUse()
 	FSlateApplication::Get().SetKeyboardFocus(FilterTextBoxWidgetPath, EFocusCause::SetDirectly);
 }
 
+void SFindInGraph::SearchForString(const FString& InString)
+{
+	if (!SearchTextField.IsValid())
+	{
+		return;
+	}
+
+	const FText StringAsText = FText::FromString(InString);
+	SearchTextField->SetText(StringAsText);
+	InitiateSearch();
+}
+
 TSharedPtr<FFindInGraphResult> SFindInGraph::MakeSearchResult(const FFindInGraphResult::FCreateParams& InParams)
 {
 	return MakeShared<FFindInGraphResult>(InParams);
