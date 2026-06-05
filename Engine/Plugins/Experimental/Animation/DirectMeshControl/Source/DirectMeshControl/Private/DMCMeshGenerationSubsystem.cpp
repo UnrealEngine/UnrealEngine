@@ -3,6 +3,7 @@
 #include "DMCMeshGenerationSubsystem.h"
 
 #include "Editor.h"
+#include "MeshDescriptionToDynamicMesh.h"
 #include "Misc/SecureHash.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -35,11 +36,20 @@ void UDMCMeshGenerationManager::Shutdown()
 	SubSkeletalMeshes.Reset();
 }
 
-const FGroupSubMeshes& UDMCMeshGenerationManager::GetSubMeshes(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3* Mesh, const FName LayerName)
+const FGroupSubMeshes& UDMCMeshGenerationManager::GetSubMeshes(USkeletalMesh* InSkeletalMesh, const FName LayerName)
 {
-	if (!InSkeletalMesh || !Mesh)
+	static FGroupSubMeshes Dummy;
+
+	constexpr int32 LOD = 0;
+	FMeshDescription* MeshDescription = InSkeletalMesh ? InSkeletalMesh->GetMeshDescription(LOD) : nullptr;
+	if (!MeshDescription)
 	{
-		static FGroupSubMeshes Dummy;
+		return Dummy;
+	}
+
+	const TAttributesSet<FTriangleID>& TriAttribsSet = MeshDescription->TriangleAttributes();
+	if (!TriAttribsSet.template HasAttributeOfType<FName>(LayerName))
+	{
 		return Dummy;
 	}
 	
@@ -48,8 +58,17 @@ const FGroupSubMeshes& UDMCMeshGenerationManager::GetSubMeshes(USkeletalMesh* In
 	const uint32 Hash = GetDDCHash(InSkeletalMesh);
 	if (Data.Hash != Hash)
 	{
+		FDynamicMesh3 Mesh;
+		{
+			FMeshDescriptionToDynamicMesh Converter;
+			Converter.bTransformVertexColorsLinearToSRGB = false;
+			Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
+			constexpr bool bWantTangents = false;
+			Converter.Convert(MeshDescription, Mesh, bWantTangents);
+		}
+		
 		Data.Hash = Hash;
-		Data.GroupSubMeshes.Rebuild(InSkeletalMesh, Mesh, LayerName);
+		Data.GroupSubMeshes.Rebuild(InSkeletalMesh, &Mesh, LayerName);
 	}
 	else
 	{

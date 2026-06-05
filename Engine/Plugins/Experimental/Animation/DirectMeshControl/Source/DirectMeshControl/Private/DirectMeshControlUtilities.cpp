@@ -83,10 +83,11 @@ UOptimusDeformer* GetDeformer()
 	return Deformer.Get();
 }
 	
-const FGroupSubMeshes& GetSubMeshes(USkeletalMesh* InSkeletalMesh, const Geometry::FDynamicMesh3* Mesh, const FName LayerName)
+const FGroupSubMeshes& GetSubMeshes(USkeletalMesh* InSkeletalMesh, const FName LayerName)
 {
 	static const FGroupSubMeshes Dummy;
-	if (!InSkeletalMesh || !Mesh)
+	constexpr int32 LOD = 0;
+	if (!InSkeletalMesh || !InSkeletalMesh->HasMeshDescription(LOD))
 	{
 		return Dummy;
 	}
@@ -97,7 +98,7 @@ const FGroupSubMeshes& GetSubMeshes(USkeletalMesh* InSkeletalMesh, const Geometr
 		return Dummy;
 	}
 
-	return Subsystem->GenerationManager ? Subsystem->GenerationManager->GetSubMeshes(InSkeletalMesh, Mesh, LayerName) : Dummy;
+	return Subsystem->GenerationManager ? Subsystem->GenerationManager->GetSubMeshes(InSkeletalMesh, LayerName) : Dummy;
 }
 	
 }
@@ -124,10 +125,15 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 	const FTriangleReadOnlyLabelAdapter Adapter(Mesh, SelectionLayer);
 	
 	TMap<int32, TArray<int32>> PolyGroupToTri;
+	TMap<int32, FName> PolyGroupToName;
 	for (int32 TriIndex = 0; TriIndex < Mesh->TriangleCount(); TriIndex++)
 	{
 		const int32 GroupID = Adapter.GetGroup(TriIndex);
-		PolyGroupToTri.FindOrAdd(GroupID).Add(TriIndex);
+		const int32 Index = PolyGroupToTri.FindOrAdd(GroupID).Add(TriIndex);
+		if (Index == 0)
+		{
+			PolyGroupToName.Emplace(GroupID, SelectionLayer->GetValue(TriIndex));
+		}
 	}
 
 	if (PolyGroupToTri.IsEmpty())
@@ -240,6 +246,7 @@ void FGroupSubMeshes::Rebuild(USkeletalMesh* InSkeletalMesh, const FDynamicMesh3
 		}
 		SubSkeletalMesh->SetSkeleton(Skeleton);
 		
+		GroupsLabels.Add(PolyGroupToName[GroudID]);
 		const int32 Index = SubSkeletalMeshes.Add(SubSkeletalMesh);
 		GroupIdToSubMesh.Emplace(GroudID, Index);
 	}
@@ -281,6 +288,7 @@ void FGroupSubMeshes::Reset()
 	}
 	SubSkeletalMeshes.Reset();
 	GroupIdToSubMesh.Reset();
+	GroupsLabels.Reset();
 }
 
 const TArray<TObjectPtr<USkeletalMesh>>& FGroupSubMeshes::GetSubSkeletalMeshes() const
@@ -291,4 +299,9 @@ const TArray<TObjectPtr<USkeletalMesh>>& FGroupSubMeshes::GetSubSkeletalMeshes()
 const TMap<int32, int32>& FGroupSubMeshes::GetGroupIdToSubMesh() const
 {
 	return GroupIdToSubMesh;
+}
+
+const TArray<FName>& FGroupSubMeshes::GetGroupLabels() const
+{
+	return GroupsLabels;
 }

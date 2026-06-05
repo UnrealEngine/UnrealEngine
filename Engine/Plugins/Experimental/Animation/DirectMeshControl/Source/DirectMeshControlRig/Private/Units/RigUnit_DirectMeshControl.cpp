@@ -8,48 +8,15 @@
 #include "DirectMeshControlProxyWrapper.h"
 #include "DirectMeshControlUtilities.h"
 #include "IControlRigObjectBinding.h"
-#include "MeshDescriptionToDynamicMesh.h"
 #include "OptimusDeformer.h"
 #include "OptimusDeformerInstance.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Polygroups/GroupSetAdapter.h"
-#include "Polygroups/PolygroupUtil.h"
-#include "Util/ColorConstants.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_DirectMeshControl)
 
-namespace UE::DirectMeshControl::Private
-{
-
-bool GetDynamicMesh(const USkeletalMesh* InSkeletalMesh, FDynamicMesh3& OutDynaMesh)
-{
-	if (!InSkeletalMesh)
-	{
-		return false;
-	}
-	
-	constexpr int32 LOD = 0;
-	FMeshDescription* MeshDescription = InSkeletalMesh->HasMeshDescription(LOD) ? InSkeletalMesh->GetMeshDescription(LOD) : nullptr;
-	if (!MeshDescription)
-	{
-		return false;
-	}
-
-	FMeshDescriptionToDynamicMesh Converter;
-	Converter.bTransformVertexColorsLinearToSRGB = false;
-	Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
-	constexpr bool bWantTangents = true;
-	Converter.Convert(MeshDescription, OutDynaMesh, bWantTangents);
-
-	return true;
-}
-	
-}
-
 FRigUnit_SetupShapeLibraryFromLayer_Execute()
 {
-	using namespace UE::DirectMeshControl::Private;
 	using namespace UE::Geometry;
 	
 	FString ErrorMessage;
@@ -80,42 +47,33 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 	USkeletalMeshComponent* SkeletalMeshComponent = ExecuteContext.UnitContext.RequestDataSource<USkeletalMeshComponent>(UControlRig::OwnerComponent);
 	USkeletalMesh* SkeletalMesh = SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
 
-	FDynamicMesh3 DynaMesh;
-	if (!GetDynamicMesh(SkeletalMesh, DynaMesh))
+	const FGroupSubMeshes& GroupSubMeshes = UE::DMC::GetSubMeshes(SkeletalMesh, LayerName);
+	const TArray<TObjectPtr<USkeletalMesh>>& SubMeshes = GroupSubMeshes.GetSubSkeletalMeshes();	
+	if (SubMeshes.IsEmpty())
 	{
 		return;
 	}
 
-	FDynamicMeshTriangleLabelAttribute* DMCLabelAttr = FindTriangleLabelLayerByName(DynaMesh, LayerName);
-	if (!DMCLabelAttr)
-	{
-		return;
-	}
-	
-	FTriangleAttributeAdapter LabelAdapter(&DynaMesh, DMCLabelAttr);
-	{
-		TSet<FName> UniqueNames;
-		for (const int32 TriID : DynaMesh.TriangleIndicesItr())
-		{
-			UniqueNames.Add(LabelAdapter.GetValue(TriID));
-		}
-		GroupNames = UniqueNames.Array();
-	}
-
+	GroupNames = GroupSubMeshes.GetGroupLabels();
 	if (!GroupNames.IsEmpty())
 	{
 		const FSoftObjectPath SkeletalMeshPath(SkeletalMesh);
 		FString LibraryName(SkeletalMeshPath.GetSubPathUtf8String());
 		LibraryName += LayerName.ToString();
-	
-		const FGroupSubMeshes& GroupSubMeshes = UE::DMC::GetSubMeshes(SkeletalMesh, &DynaMesh, LayerName);
-		const TArray<TObjectPtr<USkeletalMesh>>& SubMeshes = GroupSubMeshes.GetSubSkeletalMeshes();
 		
 		UControlRigShapeLibrary* ShapeLibrary = [SkeletalMesh, LayerName, &SubMeshes]()
 		{
 			if (UObjectBase* Found = FindObjectWithOuter(SkeletalMesh, UControlRigShapeLibrary::StaticClass(), LayerName))
 			{
 				UControlRigShapeLibrary* ShapeLibrary = static_cast<UControlRigShapeLibrary*>(Found);
+				
+				if (!ShapeLibrary->HasAnyFlags(RF_Transient))
+				{
+					// previous assets were missing the RF_Transient flag 
+					ShapeLibrary->SetFlags(RF_Transient);
+					(void)SkeletalMesh->MarkPackageDirty();
+				}
+				
 				auto ShouldReset = [ShapeLibrary, &SubMeshes]()
 				{
 					if (ShapeLibrary->Shapes.Num() != SubMeshes.Num())
@@ -142,7 +100,7 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 				return ShapeLibrary;
 			}
 			
-			return NewObject<UControlRigShapeLibrary>(SkeletalMesh, LayerName, RF_Public | RF_Standalone);
+			return NewObject<UControlRigShapeLibrary>(SkeletalMesh, LayerName, RF_Public | RF_Standalone | RF_Transient);
 		}();
 		
 		if (ShapeLibrary)
@@ -164,8 +122,8 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 					if (ensure(SubSkeletalMesh))
 					{
 						FControlRigShapeDefinition& ShapeDefinition = ShapeLibrary->Shapes.Emplace_GetRef();
-						ShapeDefinition.ShapeName = LabelAdapter.GetValueFromGroup(GroudID);
-						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh, NAME_None, RF_Public | RF_Standalone);
+						ShapeDefinition.ShapeName = GroupNames[SubMeshIndex];
+						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh, NAME_None, RF_Public | RF_Standalone | RF_Transient);
 						ShapeDefinition.PostSetupFunction = [](AControlRigShapeActor* InShape)
 						{
 							if (USkeletalMeshComponent* DMCComponent = InShape ? Cast<USkeletalMeshComponent>(InShape->ProxyComponent.Get()) : nullptr)
