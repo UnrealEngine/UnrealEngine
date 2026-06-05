@@ -955,7 +955,6 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, bIsLocked(false)
 	, bStaticSceneOnly(false)
 	, bIsInstancedStereoEnabled(false)
-	, bIsMultiViewportEnabled(false)
 	, bIsMobileMultiViewEnabled(false)
 	, bShouldBindInstancedViewUB(false)
 	, bIsSinglePassStereo(false)
@@ -1004,11 +1003,6 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 			const bool bIsSingleViewCapture = (bIsSceneCapture || bIsReflectionCapture) && !bIsPlanarReflection;
 			bIsInstancedStereoEnabled = !bIsSingleViewCapture && Aspects.IsInstancedStereoEnabled();
 			
-			// Deprecated
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			bIsMultiViewportEnabled = !bIsSingleViewCapture && Aspects.IsInstancedMultiViewportEnabled();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
 			if (Aspects.IsMobileMultiViewEnabled())
 			{
 				bIsMobileMultiViewEnabled = !bIsSingleViewCapture && Family && Family->bRequireMultiView;
@@ -1036,12 +1030,12 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 
 	// As the world is only accessible from the game thread, bIsGameView should be explicitly
 	// set on any other thread.
-	if(IsInGameThread())
+	if (IsInGameThread())
 	{
 		bIsGameView = (Family && Family->Scene && Family->Scene->GetWorld() ) ? Family->Scene->GetWorld()->IsGameWorld() : false;
 	}
 
-	if(ViewMatrices.IsPerspectiveProjection())
+	if (ViewMatrices.IsPerspectiveProjection())
 	{
 		bUseFieldOfViewForLOD = InitOptions.bUseFieldOfViewForLOD;
 		FOV = InitOptions.FOV;

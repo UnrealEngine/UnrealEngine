@@ -51,20 +51,9 @@ public:
 	*/
 	inline bool IsMobileMultiViewEnabled() const { return bMobileMultiViewEnabled; };
 
-	/**
-	* Whether multiviewport rendering is enabled - i.e. using ViewportIndex to index into viewport.
-	* Relies on instanced stereo rendering being enabled.
-	*/
-	UE_DEPRECATED(5.8, "IsInstancedMultiViewportEnabled() now represents this since there is no other ISR path other than multi viewport, if both are still required short term set r.InstancedStereoIsMultiViewport to false")
-	[[nodiscard]] RENDERCORE_API bool IsInstancedMultiViewportEnabled() const;
-
 private:
 	bool bInstancedStereoEnabled : 1;
 	bool bMobileMultiViewEnabled : 1;
-	
-	// DEPRECATED
-	UE_DEPRECATED(5.8, "bInstancedStereoEnabled now represents this since there is no other ISR path other than multi viewport, if both are still required short term set r.InstancedStereoIsMultiViewport to false")
-	bool bInstancedMultiViewportEnabled : 1;
 
 	bool bInstancedStereoNative : 1;
 	bool bMobileMultiViewNative : 1;

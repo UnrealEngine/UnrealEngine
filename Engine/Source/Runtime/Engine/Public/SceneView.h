@@ -1741,12 +1741,6 @@ public:
 	/** DEPRECATED use IsInstancedStereo() instead. 
 	 * True if instanced stereo is enabled. */
 	bool bIsInstancedStereoEnabled;
-
-	/** DEPRECATED all instanced stereo is now what used to be called multi viewport.
-	 * use IsInstancedStereo() instead.
-	 * True if mobile multi-viewport is enabled. */
-	UE_DEPRECATED(5.9, "all instanced stereo is now what used to be called multi viewport. IsInstancedStereo() should be used")
-	bool bIsMultiViewportEnabled;
 	
 	/* True if multi-view instanced stereo rendering is enabled. */
 	bool bIsMobileMultiViewEnabled;
