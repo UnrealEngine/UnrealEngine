@@ -132,6 +132,7 @@ private:
 	void OnChooseDestinationDirectoryClicked();
 	void OnChooseTransferFilterClicked();
 	TSharedRef<SWidget> GetBuildDestinationPanel();
+	TSharedRef<SWidget> MakeDestinationEditableComboBox();
 	TSharedRef<SWidget> GetGridPanel();
 	void RefreshArtifactSelectionWidget(TSharedPtr<FBuildGroup> Item);
 	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
@@ -146,6 +147,22 @@ private:
 	FString GetUserSelectedDestination() const;
 	FString GetDefaultDestination() const;
 	FString GetEffectiveDestination() const;
+	static FString ComputeDestinationForProjectFile(EBuildType BuildType, const FString& ProjectFilename);
+
+	// Returns (value, path) pairs to present as destination presets in the editable combobox. The
+	// path is the associated project root directory in both cases (shown after the value in each row).
+	// For oplogs, value is a zenserver project id (the union of ids already on the local zenserver and
+	// the potential ids computed for the project in each known root).
+	// For non-oplogs, value is the computed download folder for the project in each known root.
+	TArray<TPair<FString, FString>> GetOplogDestinationPresets() const;
+	TArray<TPair<FString, FString>> GetNonOplogDestinationPresets() const;
+
+	// Scans the known project roots (engine installations + user-selected/fallback dictionary roots)
+	// for a .uproject matching the currently selected project and appends a preset per root:
+	// value = ComputeDestinationForProjectFile(BuildType, uproject), path = the root.
+	// Dedupes by value via SeenValues. For oplogs this yields the potential oplog
+	// project ids even when no oplog exists yet.
+	void CollectWorkspaceProjectPresets(EBuildType BuildType, TSet<FString>& SeenValues, TArray<TPair<FString, FString>>& OutPresets) const;
 
 	void SetUserSelectedAppendBuildNameToDestination(bool bAppendBuildNameToDestination);
 	void SetUserSelectedTransferFilter(const FStringView InIncludeFilter, const FStringView InExcludeFilter);

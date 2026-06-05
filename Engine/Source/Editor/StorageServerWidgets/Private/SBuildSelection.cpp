@@ -5,6 +5,7 @@
 #include "DesktopPlatformModule.h"
 #include "Dialog/DialogCommands.h"
 #include "Dialog/SCustomDialog.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
@@ -21,6 +22,7 @@
 #include "Modules/BuildVersion.h"
 #include "SBuildArtifactSelection.h"
 #include "SBuildTransferFilters.h"
+#include "SDestinationComboBox.h"
 #include "SMultiSelectComboBox.h"
 #include "String/ParseTokens.h"
 #include "Styling/StyleColors.h"
@@ -1369,6 +1371,13 @@ FString SBuildSelection::GetDefaultDestination() const
 			);
 	}
 
+	return ComputeDestinationForProjectFile(BuildType, ProjectFilename);
+}
+
+FString SBuildSelection::ComputeDestinationForProjectFile(EBuildType BuildType, const FString& ProjectFilename)
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
 	switch (BuildType)
 	{
 	case EBuildType::StagedBuild:
@@ -1391,6 +1400,153 @@ FString SBuildSelection::GetEffectiveDestination() const
 {
 	FString UserSelectedDestination = GetUserSelectedDestination();
 	return UserSelectedDestination.IsEmpty() ? GetDefaultDestination() : UserSelectedDestination;
+}
+
+TArray<TPair<FString, FString>> SBuildSelection::GetOplogDestinationPresets() const
+{
+	TArray<TPair<FString, FString>> Presets;
+
+	if (!SelectedProject.IsValid() || SelectedProject->IsEmpty())
+	{
+		return Presets;
+	}
+
+	TSharedPtr<UE::Zen::FZenServiceInstance> ServiceInstance = ZenServiceInstance.Get();
+	if (!ServiceInstance.IsValid())
+	{
+		return Presets;
+	}
+
+	const FString& SelectedGame = *SelectedProject;
+	TSet<FString> SeenValues;
+
+	// 1) Oplog project ids that already exist on the local zenserver and match the selected project.
+	TArray<UE::Zen::FZenProject> Projects;
+	if (ServiceInstance->GetProjects(Projects))
+	{
+		for (const UE::Zen::FZenProject& Project : Projects)
+		{
+			if (Project.Id.IsEmpty())
+			{
+				continue;
+			}
+
+			// "Matches the currently selected project": compare the game name derived from the
+			// project's .uproject file name to the selected project (case-insensitive).
+			const FString GameName = FPaths::GetBaseFilename(Project.ProjectFilePath);
+			if (!GameName.Equals(SelectedGame, ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+
+			bool bAlreadyAdded = false;
+			SeenValues.Add(Project.Id, &bAlreadyAdded);
+			if (bAlreadyAdded)
+			{
+				continue;
+			}
+
+			// key = zenserver project id, value = associated root dir
+			Presets.Emplace(Project.Id, Project.RootDir);
+		}
+	}
+
+	// 2) Potential oplog project ids for the selected project in the known workspaces, even when no
+	// oplog exists there yet. The id is computed with the same logic used for the default oplog name
+	// (FApp::GetZenStoreProjectIdForProject), so any project already enumerated above dedupes by id.
+	CollectWorkspaceProjectPresets(EBuildType::Oplog, SeenValues, Presets);
+
+	Presets.Sort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B)
+	{
+		return A.Key < B.Key;
+	});
+
+	return Presets;
+}
+
+TArray<TPair<FString, FString>> SBuildSelection::GetNonOplogDestinationPresets() const
+{
+	TArray<TPair<FString, FString>> Presets;
+	TSet<FString> SeenValues;
+
+	CollectWorkspaceProjectPresets(GetSelectedBuildType(), SeenValues, Presets);
+
+	Presets.Sort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B)
+	{
+		return A.Key < B.Key;
+	});
+
+	return Presets;
+}
+
+void SBuildSelection::CollectWorkspaceProjectPresets(EBuildType BuildType, TSet<FString>& SeenValues, TArray<TPair<FString, FString>>& OutPresets) const
+{
+	if (!SelectedProject.IsValid() || SelectedProject->IsEmpty())
+	{
+		return;
+	}
+
+	const FString& SelectedGame = *SelectedProject;
+
+	// Scan a project root for a .uproject matching the selected project. FUProjectDictionary
+	// maps a game short-name to its .uproject under the given root, which is exactly the lookup
+	// the widget already uses for its other project dictionaries (see GetDefaultDestination).
+	auto AddPresetForRoot = [this, BuildType, &SelectedGame, &SeenValues, &OutPresets](const FString& RootDir)
+	{
+		if (RootDir.IsEmpty())
+		{
+			return;
+		}
+
+		FUProjectDictionary Dictionary(RootDir);
+		FString UProjectPath = Dictionary.GetProjectPathForGame(*SelectedGame);
+		if (UProjectPath.IsEmpty())
+		{
+			return;
+		}
+
+		// value = computed destination for that root's project (per build type): a download
+		// folder for non-oplogs, or the (potential) oplog project id for oplogs.
+		FString Value = ComputeDestinationForProjectFile(BuildType, UProjectPath);
+		if (Value.IsEmpty())
+		{
+			return;
+		}
+
+		bool bAlreadyAdded = false;
+		SeenValues.Add(Value, &bAlreadyAdded);
+		if (bAlreadyAdded)
+		{
+			return;
+		}
+
+		OutPresets.Emplace(Value, RootDir);
+	};
+
+	// The tool's notion of "workspaces": the discovered engine installations (EnumerateEngineInstallations
+	// plus any -WorkspaceRoot), together with the user-selected and fallback dictionary roots. These are
+	// the distinct trees in which the selected project may exist. Deduped so each root is scanned once.
+	TSet<FString> Roots;
+	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
+	{
+		if (!EngineInstallation.Value.IsEmpty())
+		{
+			Roots.Add(EngineInstallation.Value);
+		}
+	}
+	if (!UserSelectedProjectDictionaryRootDir.IsEmpty())
+	{
+		Roots.Add(UserSelectedProjectDictionaryRootDir);
+	}
+	if (!FallbackProjectDictionaryRootDir.IsEmpty())
+	{
+		Roots.Add(FallbackProjectDictionaryRootDir);
+	}
+
+	for (const FString& Root : Roots)
+	{
+		AddPresetForRoot(Root);
+	}
 }
 
 void SBuildSelection::SetSelectedStream(const TSharedPtr<FString> InSelectedStream)
@@ -1764,6 +1920,31 @@ void SBuildSelection::OnChooseTransferFilterClicked()
 	}
 }
 
+TSharedRef<SWidget> SBuildSelection::MakeDestinationEditableComboBox()
+{
+	return
+	SNew(SDestinationComboBox)
+	.AutoSelectLabel(LOCTEXT("BuildSelection_DestinationAutoSelect", "Auto-selection"))
+	.HintText_Lambda([this]()
+	{
+		return FText::FromString(GetDefaultDestination());
+	})
+	.Text_Lambda([this]()
+	{
+		return FText::FromString(GetUserSelectedDestination());
+	})
+	.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
+	{
+		SetUserSelectedDestination(Text.ToString());
+	})
+	.OnGetPresets_Lambda([this]() -> FDestinationPresetArray
+	{
+		return GetSelectedBuildType() == EBuildType::Oplog
+			? GetOplogDestinationPresets()
+			: GetNonOplogDestinationPresets();
+	});
+}
+
 TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 {
 	TSharedPtr<SCheckBox> AppendBuildNameCheckbox;
@@ -1794,21 +1975,7 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 				SNew(SBox)
 				.MaxDesiredWidth(500.0f)
 				[
-					SNew(SEditableTextBox)
-					.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
-					.MinDesiredWidth(200.0f)
-					.HintText_Lambda([this]()
-					{
-						return FText::FromString(GetDefaultDestination());
-					})
-					.Text_Lambda([this]()
-					{
-						return FText::FromString(GetUserSelectedDestination());
-					})
-					.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
-					{
-						SetUserSelectedDestination(Text.ToString());
-					})
+					MakeDestinationEditableComboBox()
 				]
 			]
 
@@ -1897,21 +2064,7 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 		.FillWidth(1.0f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SEditableTextBox)
-			.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
-			.MinDesiredWidth(200.0f)
-			.HintText_Lambda([this]()
-			{
-				return FText::FromString(GetDefaultDestination());
-			})
-			.Text_Lambda([this]()
-			{
-				return FText::FromString(GetUserSelectedDestination());
-			})
-			.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
-			{
-				SetUserSelectedDestination(Text.ToString());
-			})
+			MakeDestinationEditableComboBox()
 		]
 	]
 

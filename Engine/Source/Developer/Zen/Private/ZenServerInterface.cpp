@@ -4897,4 +4897,64 @@ FZenServiceInstance::GetWorkspaceCount() const
 	return Workspaces.ZenWorkspaces.Num();
 }
 
+bool
+FZenServiceInstance::GetProjects(TArray<FZenProject>& OutProjects) const
+{
+#if WITH_EDITOR
+	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
+#else
+	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
+#endif
+
+	TFuture<TOptional<TArray<FZenProject>>> Request = Async(ThreadPool, [&Endpoint = Endpoint]() -> TOptional<TArray<FZenProject>>
+	{
+		UE::Zen::FZenHttpRequest Request(Endpoint, false, DefaultSmallOperationConnectTimeoutMS, DefaultSmallOperationTimeoutMS);
+
+		FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/prj"), nullptr, Zen::EContentType::CbObject);
+
+		if (Result != Zen::FZenHttpRequest::Result::Success || Request.GetResponseCode() != 200)
+		{
+			return {}; // unset == request failed
+		}
+
+		FMemoryReaderView Reader(Request.GetResponseBuffer());
+		// The /prj endpoint returns a top-level array of project objects (PascalCase fields).
+		FCbArray ProjectsArray = LoadCompactBinary(Reader).AsArray();
+
+		TArray<FZenProject> Projects;
+		for (FCbFieldView ProjectField : ProjectsArray)
+		{
+			FCbObjectView ProjectObject = ProjectField.AsObjectView();
+
+			FZenProject Project = {
+				.Id = FString(ProjectObject["Id"].AsString()),
+				.RootDir = FString(ProjectObject["RootDir"].AsString()),
+				.ProjectRootDir = FString(ProjectObject["ProjectRootDir"].AsString()),
+				.EngineRootDir = FString(ProjectObject["EngineRootDir"].AsString()),
+				.ProjectFilePath = FString(ProjectObject["ProjectFilePath"].AsString()),
+				.OplogCount = ProjectObject["OplogCount"].AsInt64(),
+				.Size = ProjectObject["Size"].AsInt64(),
+				.LastAccessTime = ProjectObject["LastAccessTime"].AsInt64()
+			};
+
+			if (!Project.Id.IsEmpty())
+			{
+				Projects.Add(MoveTemp(Project));
+			}
+		}
+
+		return Projects;
+	});
+
+	Request.Wait();
+
+	if (TOptional<TArray<FZenProject>> Result = Request.Get())
+	{
+		OutProjects = MoveTemp(Result.GetValue());
+		return true;
+	}
+
+	return false;
+}
+
 }
