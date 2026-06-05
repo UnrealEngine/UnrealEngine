@@ -474,6 +474,490 @@ struct FRigUnit_HierarchyGetDynamicsSolverSpaceMotion : public FRigUnit_Dynamics
 };
 
 //======================================================================================================================
+// Sets the per-axis linear velocity/acceleration scale of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Space Motion Linear Velocity Scale", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverSpaceMotionLinearMotionScale : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Per-axis multiplier on linear velocity AND linear acceleration (in ScaleAndClampingSpace),
+	// applied before clamping.
+	UPROPERTY(meta = (Input, DisplayName = "Linear Velocity Scale"))
+	FVector LinearMotionScale = FVector(1.0f, 1.0f, 1.0f);
+};
+
+//======================================================================================================================
+// Gets the per-axis linear velocity/acceleration scale of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Space Motion Linear Velocity Scale", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverSpaceMotionLinearMotionScale : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Per-axis multiplier on linear velocity AND linear acceleration (in ScaleAndClampingSpace),
+	// applied before clamping.
+	UPROPERTY(meta = (Output, DisplayName = "Linear Velocity Scale"))
+	FVector LinearMotionScale = FVector::ZeroVector;
+};
+
+//======================================================================================================================
+// Sets the angular velocity/acceleration scale of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Space Motion Angular Velocity Scale", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverSpaceMotionAngularMotionScale : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Multiplier on angular velocity AND angular acceleration (in ScaleAndClampingSpace), applied
+	// before clamping.
+	UPROPERTY(meta = (Input, DisplayName = "Angular Velocity Scale"))
+	float AngularMotionScale = 1.0f;
+};
+
+//======================================================================================================================
+// Gets the angular velocity/acceleration scale of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Space Motion Angular Velocity Scale", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverSpaceMotionAngularMotionScale : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Multiplier on angular velocity AND angular acceleration (in ScaleAndClampingSpace), applied
+	// before clamping.
+	UPROPERTY(meta = (Output, DisplayName = "Angular Velocity Scale"))
+	float AngularMotionScale = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the inertial pseudo-force settings (Coriolis / centrifugal / Euler / linear gains) of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Space Motion Inertial Forces", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverSpaceMotionInertialForces : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Inertial pseudo-force settings (Coriolis / centrifugal / Euler / linear gains).
+	UPROPERTY(meta = (Input))
+	FRigDynamicsInertialForceSettings InertialForces;
+};
+
+//======================================================================================================================
+// Gets the inertial pseudo-force settings of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Space Motion Inertial Forces", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverSpaceMotionInertialForces : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Inertial pseudo-force settings (Coriolis / centrifugal / Euler / linear gains).
+	UPROPERTY(meta = (Output))
+	FRigDynamicsInertialForceSettings InertialForces;
+};
+
+//======================================================================================================================
+// Sets the air/ether drag settings (damping multipliers, external velocity, turbulence) of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDrag : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Air/ether drag settings (damping multipliers, external velocity, turbulence).
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSimulationDragSettings Drag;
+};
+
+//======================================================================================================================
+// Gets the air/ether drag settings of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDrag : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Air/ether drag settings (damping multipliers, external velocity, turbulence).
+	UPROPERTY(meta = (Output))
+	FRigDynamicsSimulationDragSettings Drag;
+};
+
+//======================================================================================================================
+// Sets the master multiplier on the inertial pseudo-forces of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Space Motion Inertial Forces Amount", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverSpaceMotionInertialForcesAmount : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Master multiplier on all inertial pseudo-forces. 0 disables inertial-frame coupling entirely.
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	float Amount = 1.0f;
+};
+
+//======================================================================================================================
+// Gets the master multiplier on the inertial pseudo-forces of the simulation-space motion.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Space Motion Inertial Forces Amount", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverSpaceMotionInertialForcesAmount : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Master multiplier on all inertial pseudo-forces. 0 disables inertial-frame coupling entirely.
+	UPROPERTY(meta = (Output))
+	float Amount = 0.0f;
+};
+
+//======================================================================================================================
+// Sets how much of the particle damping is applied with the simulation frame's linear velocity.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag Linear Damping Multiplier", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragLinearDampingMultiplier : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// How much of the particle's damping is applied with the simulation frame's linear velocity (0..1).
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	float LinearDampingMultiplier = 1.0f;
+};
+
+//======================================================================================================================
+// Gets how much of the particle damping is applied with the simulation frame's linear velocity.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag Linear Damping Multiplier", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragLinearDampingMultiplier : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// How much of the particle's damping is applied with the simulation frame's linear velocity (0..1).
+	UPROPERTY(meta = (Output))
+	float LinearDampingMultiplier = 0.0f;
+};
+
+//======================================================================================================================
+// Sets how much of the particle damping is applied with the simulation frame's angular velocity.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag Angular Damping Multiplier", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragAngularDampingMultiplier : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// How much of the particle's damping is applied with the simulation frame's angular velocity (0..1).
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	float AngularDampingMultiplier = 1.0f;
+};
+
+//======================================================================================================================
+// Gets how much of the particle damping is applied with the simulation frame's angular velocity.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag Angular Damping Multiplier", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragAngularDampingMultiplier : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// How much of the particle's damping is applied with the simulation frame's angular velocity (0..1).
+	UPROPERTY(meta = (Output))
+	float AngularDampingMultiplier = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the extra air/ether damping added to every dynamic particle's own Damping value.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag Additional Damping", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragAdditionalDamping : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Extra air/ether damping added to every dynamic particle's own Damping value.
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
+	float AdditionalDamping = 0.0f;
+};
+
+//======================================================================================================================
+// Gets the extra air/ether damping added to every dynamic particle's own Damping value.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag Additional Damping", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragAdditionalDamping : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Extra air/ether damping added to every dynamic particle's own Damping value.
+	UPROPERTY(meta = (Output, Units = "Hertz"))
+	float AdditionalDamping = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the space in which the external linear/angular/turbulence velocities are interpreted.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag External Velocity Space", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragExternalVelocitySpace : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The space in which the external linear/angular/turbulence velocities are interpreted.
+	UPROPERTY(meta = (Input))
+	ERigDynamicsSimulationSpace ExternalVelocitySpace = ERigDynamicsSimulationSpace::World;
+};
+
+//======================================================================================================================
+// Gets the space in which the external linear/angular/turbulence velocities are interpreted.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag External Velocity Space", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragExternalVelocitySpace : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The space in which the external linear/angular/turbulence velocities are interpreted.
+	UPROPERTY(meta = (Output))
+	ERigDynamicsSimulationSpace ExternalVelocitySpace = ERigDynamicsSimulationSpace::World;
+};
+
+//======================================================================================================================
+// Sets the additional linear velocity added to the simulation-space linear velocity.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag External Linear Velocity", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragExternalLinearVelocity : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Additional linear velocity added to the simulation-space linear velocity (in ExternalVelocitySpace).
+	UPROPERTY(meta = (Input, Units = "cm/s"))
+	FVector ExternalLinearVelocity = FVector::ZeroVector;
+};
+
+//======================================================================================================================
+// Gets the additional linear velocity added to the simulation-space linear velocity.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag External Linear Velocity", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragExternalLinearVelocity : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Additional linear velocity added to the simulation-space linear velocity (in ExternalVelocitySpace).
+	UPROPERTY(meta = (Output, Units = "cm/s"))
+	FVector ExternalLinearVelocity = FVector::ZeroVector;
+};
+
+//======================================================================================================================
+// Sets the additional angular velocity added to the simulation-space angular velocity.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag External Angular Velocity", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragExternalAngularVelocity : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Additional angular velocity added to the simulation-space angular velocity (in ExternalVelocitySpace).
+	UPROPERTY(meta = (Input, Units = "deg/s"))
+	FVector ExternalAngularVelocity = FVector::ZeroVector;
+};
+
+//======================================================================================================================
+// Gets the additional angular velocity added to the simulation-space angular velocity.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag External Angular Velocity", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragExternalAngularVelocity : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Additional angular velocity added to the simulation-space angular velocity (in ExternalVelocitySpace).
+	UPROPERTY(meta = (Output, Units = "deg/s"))
+	FVector ExternalAngularVelocity = FVector::ZeroVector;
+};
+
+//======================================================================================================================
+// Sets the per-axis magnitude of Perlin turbulence added to the external linear velocity.
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag External Turbulence Velocity", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragExternalTurbulenceVelocity : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Per-axis magnitude of Perlin turbulence added to ExternalLinearVelocity (in ExternalVelocitySpace).
+	UPROPERTY(meta = (Input, Units = "cm/s"))
+	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
+};
+
+//======================================================================================================================
+// Gets the per-axis magnitude of Perlin turbulence added to the external linear velocity.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag External Turbulence Velocity", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragExternalTurbulenceVelocity : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input, DisplayName = "Solver Component Key"))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// Per-axis magnitude of Perlin turbulence added to ExternalLinearVelocity (in ExternalVelocitySpace).
+	UPROPERTY(meta = (Output, Units = "cm/s"))
+	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
+};
+
+//======================================================================================================================
 // Sets the teleport-detection thresholds of a Dynamics solver.
 USTRUCT(meta = (DisplayName = "Set Dynamics Solver Teleport Detection", Varying))
 struct FRigUnit_HierarchySetDynamicsSolverTeleportDetection : public FRigUnit_DynamicsBaseMutable
