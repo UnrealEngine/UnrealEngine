@@ -531,7 +531,7 @@ public:
 	 * to set one or more particle/emitter/system parameters directly in the stack.
 	 *
 	 * @param ModuleLocationRef Reference specifying where to add the module
-	 * @param Parameters Array of parameter entries, each with a variable (name + type) and an optional default value string
+	 * @param Parameters Array of parameter entries, each with a variable (name + type) and an optional default value
 	 * @return Topology of the newly added module, including all its inputs
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Edit")
@@ -543,7 +543,7 @@ public:
 	 * Use bIsSetParametersModule in the module topology to confirm before calling.
 	 *
 	 * @param ModuleRef Reference to the existing SetParameters module
-	 * @param Entry The parameter to add (variable name, type, and optional default value string)
+	 * @param Entry The parameter to add (variable name, type, and optional default value)
 	 * @return Updated topology of the module after the parameter is added
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Edit")

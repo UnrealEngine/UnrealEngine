@@ -54,17 +54,20 @@ void FNiagaraToolsetsModule::RegisterToolsets()
 		}
 
 		bToolsetsRegistered = true;
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Info::StaticClass());
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Component::StaticClass());
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Blueprint::StaticClass());
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_System::StaticClass());
-		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Assets::StaticClass());
 
+		// Converters must be registered before the toolset classes: RegisterToolsetClass bakes each
+		// tool's schema at registration and resolves converters then.
 		InstancedValueConverter = MakeShared<FToolsetNiagaraInstancedValueConverter>();
 		ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterConverter(InstancedValueConverter);
 
 		TypeDefConverter = MakeShared<FToolsetNiagaraTypeDefinitionConverter>();
 		ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterConverter(TypeDefConverter);
+
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Info::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Component::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Blueprint::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_System::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(UNiagaraToolset_Assets::StaticClass());
 	}
 }
 
