@@ -39,6 +39,7 @@ ACompiledSection::ACompiledSection()
 	: Parent(nullptr)
 {
 	PrimaryActorTick.bCanEverTick = false;
+	SetCanBeDamaged(false);
 
 	USceneComponent* SceneComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComponent"));
 	SceneComponent->SetMobility(EComponentMobility::Static);
