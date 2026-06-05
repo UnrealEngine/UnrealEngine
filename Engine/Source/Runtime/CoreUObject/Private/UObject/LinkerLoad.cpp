@@ -941,13 +941,11 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, 
 	}
 
 	// Serialize the package offset table
-/*
 	if (Status == LINKER_Loaded)
 	{
 		// SCOPED_LOADTIMER(LinkerLoad_SerializeOffsetTable);
 		Status = SerializePackageOffsetTable();
 	}
-*/
 
 	// Serialize the header for the package trailer
 	if (Status == LINKER_Loaded)
