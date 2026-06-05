@@ -184,6 +184,12 @@ void FVulkanDynamicRHI::InitializeSubmissionPipe()
 
 void FVulkanDynamicRHI::ShutdownSubmissionPipe()
 {
+	if (EopTask)
+	{
+		ProcessInterruptQueueUntil(EopTask);
+		EopTask = nullptr;
+	}
+
 	if (SubmissionThread)
 	{
 		delete SubmissionThread;
@@ -194,12 +200,6 @@ void FVulkanDynamicRHI::ShutdownSubmissionPipe()
 	{
 		delete InterruptThread;
 		InterruptThread = nullptr;
-	}
-
-	if (EopTask)
-	{
-		ProcessInterruptQueueUntil(EopTask);
-		EopTask = nullptr;
 	}
 
 	if (CPUTimelineSemaphore)
