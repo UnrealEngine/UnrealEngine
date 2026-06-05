@@ -845,6 +845,19 @@ static int32 ForceRawInputSimulation = false;
 static int32 EnableRawInputSimulationOverRDP = false;
 #endif
 
+constexpr uint32 WM_UE_RAWINPUT_QUIT = WM_APP;
+constexpr uint32 WM_UE_RAWINPUT_REGISTER = WM_APP + 1;
+constexpr uint32 WM_UE_RAWINPUT_UNREGISTER = WM_APP + 2;
+constexpr uint32 WM_UE_RAWINPUT_KEYBOARD = WM_APP + 3;
+
+static bool bUseRawInputKeyboardDuringHighPrecisionMouse = false;
+FAutoConsoleVariableRef CVarUseRawInputKeyboardDuringHighPrecisionMouse(
+	TEXT("WindowsApplication.UseRawInputKeyboardDuringHighPrecisionMouse"),
+	bUseRawInputKeyboardDuringHighPrecisionMouse,
+	TEXT("Use raw input for the keyboard to reduce overhead from game thread."),
+	ECVF_ReadOnly
+);
+
 static bool bEnableWindowMessageProfilerScopes = false;
 FAutoConsoleVariableRef CVarEnableWindowMessageProfilerScopes(
 	TEXT("WindowsApplication.EnableWindowMessageProfilerScopes"),
@@ -870,10 +883,6 @@ namespace UE::WindowsApplication::RawInputThread
 {
 	DECLARE_LOG_CATEGORY_EXTERN(LogWindowsRawInputThread, Display, VeryVerbose);
 	DEFINE_LOG_CATEGORY(LogWindowsRawInputThread);
-
-	constexpr uint32 WM_UE_RAWINPUT_QUIT = WM_APP;
-	constexpr uint32 WM_UE_RAWINPUT_REGISTER = WM_APP + 1;
-	constexpr uint32 WM_UE_RAWINPUT_UNREGISTER = WM_APP + 2;
 
 	class FWindowsRawInputRunnable : public FRunnable
 	{
@@ -1687,10 +1696,38 @@ void FWindowsApplication::RegisterHighPrecisionMouseMode()
 	}
 
 	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
+
+	if (bUseRawInputKeyboardDuringHighPrecisionMouse)
+	{
+		// Replace slow legacy handling with raw input
+		RAWINPUTDEVICE RawInputDevice;
+		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+		RawInputDevice.usUsage = 0x06; // HID_USAGE_GENERIC_KEYBOARD
+		RawInputDevice.dwFlags = RIDEV_NOLEGACY;
+		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
+		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+
+		// Just in case
+		UpdateAllModifierKeyStates();
+	}
 }
 
 void FWindowsApplication::UnregisterHighPrecisionMouseMode()
 {
+	if (bUseRawInputKeyboardDuringHighPrecisionMouse)
+	{
+		// Restore slow legacy handling
+		RAWINPUTDEVICE RawInputDevice;
+		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
+		RawInputDevice.usUsage = 0x06; // HID_USAGE_GENERIC_KEYBOARD
+		RawInputDevice.dwFlags = RIDEV_REMOVE;
+		RawInputDevice.hwndTarget = NULL;
+		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
+
+		// Just in case
+		UpdateAllModifierKeyStates();
+	}
+
 	if (bCachedUseWorkerThreadForRawInput)
 	{
 		UE::WindowsApplication::RawInputThread::FWindowsRawInputRunnable::Unregister();
@@ -2433,7 +2470,7 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 		}
 		break;
 
-		// Mouse Movement
+		// Keyboard and Mouse Movement
 		case WM_INPUT:
 			{
 				uint32 Size = 0;
@@ -2464,14 +2501,21 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 									// or perhaps is interacting through a virtual desktop
 									DeferMessage(CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, 0, 0, MOUSE_MOVE_ABSOLUTE);
 								}
-								return 1;
 							}
+							else
+							{
+								// Since raw input is coming in as relative it is likely a traditional mouse device
+								const int xPosRelative = Result.DeltaX;
+								const int yPosRelative = Result.DeltaY;
 
-							// Since raw input is coming in as relative it is likely a traditional mouse device
-							const int xPosRelative = Result.DeltaX;
-							const int yPosRelative = Result.DeltaY;
-
-							DeferMessage(CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, xPosRelative, yPosRelative, MOUSE_MOVE_RELATIVE);
+								DeferMessage(CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, xPosRelative, yPosRelative, MOUSE_MOVE_RELATIVE);
+							}
+							return 1;
+						}
+						else if (Raw->header.dwType == RIM_TYPEKEYBOARD)
+						{
+							const RAWKEYBOARD& Keyboard = Raw->data.keyboard;
+							DeferMessage(CurrentNativeEventWindowPtr, hwnd, WM_UE_RAWINPUT_KEYBOARD, Keyboard.MakeCode, Keyboard.VKey, 0, 0, Keyboard.Flags);
 							return 1;
 						}
 					}
@@ -3497,6 +3541,85 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return 0;
 			}
 
+		case WM_UE_RAWINPUT_KEYBOARD:
+			{
+				const USHORT Flags = IntCastChecked<USHORT>(DeferredMessage.RawInputFlags);
+				const UINT LegacyKey = IntCastChecked<UINT>(lParam);
+				int32 ActualKey = LegacyKey;
+				// For VK_NUMPAD0 through VK_NUMPAD9, the legacy key matches existing behavior
+				if (LegacyKey < VK_NUMPAD0 || LegacyKey > VK_NUMPAD9)
+				{
+					UINT ExtendedKey = IntCastChecked<UINT>(wParam);
+					if (Flags & RI_KEY_E1)
+					{
+						ExtendedKey |= 0xE100;
+					}
+					else if (Flags & RI_KEY_E0)
+					{
+						ExtendedKey |= 0xE000;
+					}
+					ActualKey = ::MapVirtualKeyW(ExtendedKey, MAPVK_VSC_TO_VK_EX);
+				}
+				const uint32 CharCode = ::MapVirtualKeyW(LegacyKey, MAPVK_VK_TO_CHAR);
+				const bool bKeyDown = !(Flags & RI_KEY_BREAK);
+				switch (ActualKey)
+				{
+				case VK_LMENU:
+					ModifierKeyState[EModifierKey::LeftAlt] = bKeyDown;
+					break;
+				case VK_RMENU:
+					ModifierKeyState[EModifierKey::RightAlt] = bKeyDown;
+					break;
+				case VK_LCONTROL:
+					ModifierKeyState[EModifierKey::LeftControl] = bKeyDown;
+					break;
+				case VK_RCONTROL:
+					ModifierKeyState[EModifierKey::RightControl] = bKeyDown;
+					break;
+				case VK_LSHIFT:
+					ModifierKeyState[EModifierKey::LeftShift] = bKeyDown;
+					break;
+				case VK_RSHIFT:
+					ModifierKeyState[EModifierKey::RightShift] = bKeyDown;
+					break;
+				case VK_CAPITAL:
+					ModifierKeyState[EModifierKey::CapsLock] = (::GetKeyState(VK_CAPITAL) & 0x0001) != 0;
+					break;
+				default:
+					// No translation needed
+					break;
+				}
+
+				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+					FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::KBMInputHardwareName);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+					if (bKeyDown)
+					{
+						MessageHandler->OnKeyDown(ActualKey, CharCode, false);
+						if (CharCode)
+						{
+							MessageHandler->OnKeyChar(IntCastChecked<TCHAR>(CharCode), false);
+						}
+					}
+					else
+					{
+						MessageHandler->OnKeyUp(ActualKey, CharCode, false);
+					}
+				}
+
+				// Close the window for Alt+F4
+				if ((ActualKey == VK_F4) &&
+					(ModifierKeyState[EModifierKey::LeftAlt] || ModifierKeyState[EModifierKey::RightAlt]) &&
+					!ModifierKeyState[EModifierKey::LeftControl] &&
+					!ModifierKeyState[EModifierKey::RightControl])
+				{
+					::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+				}
+
+				return 0;
+			}
+
 		// Mouse Movement
 		case WM_INPUT:
 			{
@@ -4055,6 +4178,7 @@ bool FWindowsApplication::IsKeyboardInputMessage( uint32 msg )
 	case WM_SYSKEYUP:
 	case WM_KEYUP:
 	case WM_SYSCOMMAND:
+	case WM_UE_RAWINPUT_KEYBOARD:
 		return true;
 	}
 	return false;
@@ -4653,7 +4777,7 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 			int32 DeltaX = CursorPoint.x - LastCursorPoint.X;
 			int32 DeltaY = CursorPoint.y - LastCursorPoint.Y;
 
-			// Always skip wrapping if no movement has occured.
+			// Always skip wrapping if no movement has occurred.
 			bool bAcceptingPreWrapDelta = DeltaX == 0 && DeltaY == 0;
 
 			if (bCanAcceptPreWrapMsg && !bAcceptingPreWrapDelta)
