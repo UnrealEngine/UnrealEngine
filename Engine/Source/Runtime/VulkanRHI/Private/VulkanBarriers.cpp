@@ -249,6 +249,12 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 			Layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 			return;
 
+		case ERHIAccess::ResolveDst:
+			// There is not more RHICopyToResolveTarget, so this is not handled as CopyDst anymore.
+			// Color resolve targets are written by the render-pass / dynamic-rendering resolve, which runs in the
+			// color attachment output stage and expects VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL 
+			// Intentionally let this go into the RTV case...
+			[[fallthrough]];
 		case ERHIAccess::RTV:
 			StageFlags = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 			AccessFlags = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
@@ -256,13 +262,6 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 			return;
 
 		case ERHIAccess::CopyDest:
-			StageFlags = VK_PIPELINE_STAGE_TRANSFER_BIT;
-			AccessFlags = VK_ACCESS_TRANSFER_WRITE_BIT;
-			Layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-			return;
-
-		case ERHIAccess::ResolveDst:
-			// Used when doing a resolve via RHICopyToResolveTarget. For us, it's the same as CopyDst.
 			StageFlags = VK_PIPELINE_STAGE_TRANSFER_BIT;
 			AccessFlags = VK_ACCESS_TRANSFER_WRITE_BIT;
 			Layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
