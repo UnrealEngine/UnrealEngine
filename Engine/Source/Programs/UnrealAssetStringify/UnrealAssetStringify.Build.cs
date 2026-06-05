@@ -15,7 +15,5 @@ public class UnrealAssetStringify : ModuleRules
 				"JsonObjectGraph"
 			}
 		);
-		
-		bEnableExceptions = true;
 	}
 }
