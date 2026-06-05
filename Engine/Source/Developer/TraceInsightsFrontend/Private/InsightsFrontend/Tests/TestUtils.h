@@ -12,12 +12,12 @@ class FAutomationTestBase;
 
 namespace UE::Insights::Automation::TestNames
 {
-	const FStringView HubTests = TEXTVIEW("UnrealInsights.Hub.");
+	const FStringView HubTests = TEXTVIEW("UnrealInsights.Frontend.");
 	const FStringView FrontendUnitTests = TEXTVIEW("UnrealInsights.Frontend.UnitTest.");
 
 	inline const FString& GetHubTestBaseName()
 	{
-		static const FString HubTestName = HubTests.GetData() + FString(TEXT("UnrealTraceServer."));
+		static const FString HubTestName = HubTests.GetData();
 		return HubTestName;
 	}
 
