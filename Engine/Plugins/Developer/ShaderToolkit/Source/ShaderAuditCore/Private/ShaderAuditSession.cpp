@@ -104,6 +104,12 @@ void FShaderAuditSession::BuildIndex()
 	TMap<FCompactFullName, int32> MatPathToIdx;
 	TMap<FShaderHash, TSet<int32>> TempShaderMats;
 
+	// Global shaders carry no material path (empty ClassNameAndObjectPath), so they
+	// would all collapse into a single node. Bucket them per shader type instead, under
+	// a synthetic "Global/<ShaderType>" path so each type becomes its own node.
+	static const FName NAME_GlobalShaderClass(TEXT("Global"));
+	TMap<FName, int32> GlobalTypeToIdx;
+
 	const int32 ChunkSize = FMath::Max(1, Num / 20); // 5% increments
 	int32 NextChunk = ChunkSize;
 
@@ -120,9 +126,20 @@ void FShaderAuditSession::BuildIndex()
 		const FStableShaderKeyAndValue& Key = StableShaderKeyAndValueArray[Idx];
 
 		// Assign or find material index
-		int32* ExistingMatIdx = MatPathToIdx.Find(Key.ClassNameAndObjectPath);
 		int32 MatIdx;
-		if (ExistingMatIdx)
+		if (Key.ShaderClass == NAME_GlobalShaderClass)
+		{
+			int32& Slot = GlobalTypeToIdx.FindOrAdd(Key.ShaderType, INDEX_NONE);
+			if (Slot == INDEX_NONE)
+			{
+				Slot = UniqueMaterials.Num();
+				FUniqueMaterial& Mat = UniqueMaterials.AddDefaulted_GetRef();
+				Mat.Path = FString::Printf(TEXT("/Global/%s"), *Key.ShaderType.ToString());
+				Mat.ClassName = TEXT("GlobalShader");
+			}
+			MatIdx = Slot;
+		}
+		else if (int32* ExistingMatIdx = MatPathToIdx.Find(Key.ClassNameAndObjectPath))
 		{
 			MatIdx = *ExistingMatIdx;
 		}
