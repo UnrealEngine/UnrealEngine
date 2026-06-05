@@ -28,8 +28,11 @@ const UStruct*	SkipEmptyBases(const UStruct* Struct);
 
 // Helpers for native UField and FProperty meta bindings
 FType			IndexStructMeta(const UStruct* Struct);
+FType			IndexStructDefaultInstance(const UStruct* Struct);
+bool			HasStructDefaultInstance(const UStruct* Struct);
 void 			BindStructMeta(FBindId Id, const UStruct* Struct);
 void			BindStructMeta(FBindId Id, FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds);
+void			BindStructDefaultInstance(const UStruct* Struct);
 
 } // namespace PlainProps::UE
 

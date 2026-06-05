@@ -430,6 +430,8 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 , Path(						Names.NameMember("Path"))
 , Owner(					Names.NameMember("Owner"))
 , Items(					Names.NameMember("Items"))
+, DefaultStructInstance(	Names.NameMember("DefaultStructInstance"))
+, ClassDefaultObject(		Names.NameMember("ClassDefaultObject"))
 {}
 
 FVerseTypenameIds::FVerseTypenameIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
@@ -531,7 +533,14 @@ FType IndexStruct(const UStruct* Struct)
 
 FType IndexStructMeta(const UStruct* Struct)
 {
+	// todo: slight risk of name collisions with real assets and a bit wasteful (duplicates the IndexStruct base name)
 	return IndexType(Struct, "_Meta");
+}
+
+FType IndexStructDefaultInstance(const UStruct* Struct)
+{
+	// todo: slight risk of name collisions with real assets and a bit wasteful (duplicates the IndexStruct base name)
+	return IndexType(Struct, "_Default");
 }
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)
@@ -4750,7 +4759,7 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 	return nullptr;
 }
 
-static bool BindStructOnly(FBindId Id, const UStruct* Struct)
+bool BindStructOnly(FBindId Id, const UStruct* Struct)
 {
 #if DO_CHECK
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
@@ -4796,7 +4805,7 @@ static bool BindStructOnly(FBindId Id, const UStruct* Struct)
 	return true;
 }
 
-static void BindStructDefaults(FBindId Id, const UStruct* Struct)
+void BindStructDefaults(FBindId Id, const UStruct* Struct)
 {
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers 
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
@@ -4830,12 +4839,24 @@ void DropStruct(FBindId Id, const UStruct* Struct)
 		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
 		GUE.Schemas.DropStruct(Id);
 		GUE.Metadatas.DropMetadata(Id);
+
+		if (!!GUE.Defaults.Find(Id))
+		{
+			GUE.Defaults.Drop(Id);
+		}
 	}
 	FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
 	if (GUE.Customs.FindStruct(MetaId))
 	{
 		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping meta schema {MetaId}", GUE.Debug.Print(MetaId));
 		GUE.Customs.DropStruct(MetaId);
+	}
+
+	FBindId DefaultInstanceId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructDefaultInstance(Struct));
+	if (GUE.Customs.FindStruct(DefaultInstanceId))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping default instance schema {DefaultInstanceId}", GUE.Debug.Print(DefaultInstanceId));
+		GUE.Customs.DropStruct(DefaultInstanceId);
 	}
 }
 

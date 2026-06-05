@@ -96,37 +96,7 @@ void FSerializeHooks::SerializeImpl(FArchive& Archive, UObject* Object)
 	const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
 	check(Export.Object == Object);
 
-	/*
-	 * ----------------------------------------------------------------------------
-	 */
-		if (UStruct* Struct = Cast<UStruct>(Object))
-		{
-			FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
-			check(GUE.Customs.FindStruct(MetaId));
-		}
-
-		// Bind dynamic classes at the time we load their CDO.
-		// This is first time the struct binding is needed,
-		// and we also know for sure that the UClass has already been linked.
-		if (Object->HasAllFlags(RF_ClassDefaultObject))
-		{
-			UClass* Class = Object->GetClass();
-			if (!Class->HasAllClassFlags(CLASS_Native))
-			{
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				bool bRebind = !!GUE.Schemas.FindStruct(Id);
-				if (bRebind)
-				{
-					UE::DropStruct(Id, Class);
-				}
-				UE::BindStruct(Id, Class);
-			}
-		}
-	/*
-	 * ----------------------------------------------------------------------------
-	 */
-
-	BatchLoader.LoadObject(Object, ExportIndex);
+	BatchLoader.Load(Object, ExportIndex);
 }
 
 bool FSerializeHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)

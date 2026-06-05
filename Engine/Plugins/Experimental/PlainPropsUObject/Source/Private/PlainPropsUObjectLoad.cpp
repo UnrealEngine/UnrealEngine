@@ -108,6 +108,16 @@ FBatchLoader::FBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, T
 	check(ObjectMap.Num() >= Objects.Num());
 	check(!Objects.IsEmpty());
 
+	// Read default instances, keyed by object index
+	verify(It.Grab<uint32>() == Magics[5]);
+	while (uint64 NumBytes = It.GrabVarIntU())
+	{
+		FByteReader InstanceIt(It.GrabSlice(NumBytes));
+		const int32 ObjectIndex = IntCastChecked<int32>(InstanceIt.Grab<uint32>());
+		const FStructSchemaId DefaultInstanceId = { InstanceIt.Grab<uint32>() };
+		DefaultInstanceViews.Add(ObjectIndex, { { DefaultInstanceId, Batch }, InstanceIt });
+	}
+
 	// Declare and bind meta schemas before creating load plans
 	BindStructMetas();
 
@@ -160,6 +170,18 @@ void FBatchLoader::ReadStableNames(FByteReader& It)
 	}
 }
 
+void FBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
+{
+	if (UStruct* Struct = Cast<UStruct>(Dst))
+	{
+		LoadMeta(Struct, ObjectIndex);
+	}
+	else
+	{
+		LoadObject(Dst, ObjectIndex);
+	}
+}
+
 void FBatchLoader::LoadObject(UObject* Dst, FStructView In)
 {
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
@@ -186,6 +208,40 @@ void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 	}
 }
 
+void FBatchLoader::LoadMeta(UStruct* Struct, int32 ObjectIndex)
+{
+	LoadObject(Struct, GetStructView(ObjectIndex));
+
+	// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
+	Struct->Link(*Struct->GetLinker(), true);
+
+	FBindId BindId = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
+	bool bRebind = !!GUE.Schemas.FindStruct(BindId);
+	if (bRebind)
+	{
+		UE::DropStruct(BindId, Struct);
+	}
+	BindStructOnly(BindId, Struct);
+	BindStructDefaultInstance(Struct);
+
+	UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} loaded dynamic struct {BindId}", bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(BindId));
+
+	LoadDefaultInstance(Struct, ObjectIndex);
+}
+
+void FBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
+{
+	const FStructView* DefaultInstanceView = GetDefaultInstanceView(ObjectIndex);
+	if (!DefaultInstanceView)
+	{
+		return;
+	}
+
+	UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+
+	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
+}
+
 void FBatchLoader::RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
 {
 	FStructView StructView = GetStructView(ObjectIndex);
@@ -202,6 +258,12 @@ FStructView FBatchLoader::GetStructView(int32 ObjectIndex) const
 
 	check(int32(Index) < Objects.Num());
 	return Objects[Index];
+}
+
+const FStructView* FBatchLoader::GetDefaultInstanceView(int32 ObjectIndex) const
+{
+	check(ObjectIndex < ObjectMap.Num());
+	return DefaultInstanceViews.Find(static_cast<int32>(ObjectMap[ObjectIndex]));
 }
 
 } // namespace PlainProps::UE

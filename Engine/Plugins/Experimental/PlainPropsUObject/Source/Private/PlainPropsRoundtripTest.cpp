@@ -47,6 +47,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/OverridableManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "StructUtils/UserDefinedStruct.h"
 
 namespace PlainProps::UE
 {
@@ -350,6 +351,11 @@ public:
 		
 		verify(It.Grab<uint32>() == Magics[4]);
 		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
+
+		// Skip the default instances section (not exercised by the in-memory test)
+		verify(It.Grab<uint32>() == Magics[5]);
+		verify(It.GrabVarIntU() == 0);
+
 		It.CheckEmpty();
 		check(!Objects.IsEmpty());
 
@@ -402,7 +408,7 @@ class FPersistentBatchLoader
 public:
 	using FBatchLoader::FBatchLoader;
 
-	void					LoadObject(UObject* Dst, int32 ObjectIndex);
+	void					Load(UObject* Dst, int32 ObjectIndex);
 	static void				PrintDebugInfo();
 
 private:
@@ -410,13 +416,13 @@ private:
 	static inline int32		NumPlansUpdated = 0;
 };
 
-void FPersistentBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
+void FPersistentBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
 {
 	FStructView In = GetStructView(ObjectIndex);
 	NumPlansUpdated += !HasLoadPlan(In.Schema.Id, *Plans);
 	++NumLoaded;
 
-	return FBatchLoader::LoadObject(Dst, ObjectIndex);
+	return FBatchLoader::Load(Dst, ObjectIndex);
 }
 
 void FPersistentBatchLoader::PrintDebugInfo()
@@ -736,7 +742,7 @@ static uint32 RoundtripText(
 
 		// Diff objects
 		check(Objects.Num() == ParsedObjects.Num());
-		check(Objects.Num() == Instances.Num());
+		check(Objects.Num() >= Instances.Num());
 		const int32 NumObjects = FMath::Min(Objects.Num(), ParsedObjects.Num());
 		TUtf8StringBuilder<256> Diffs;
 		for (int32 I = 0; I < NumObjects; ++I)
@@ -748,7 +754,14 @@ static uint32 RoundtripText(
 			{
 				PrintDiff(Diffs, BatchIds, DiffPath);
 				Diffs.Append(" in ");
-				Diffs.Append(Instances[I].PathName);
+				if (I < Instances.Num())
+				{
+					Diffs.Append(Instances[I].PathName);
+				}
+				else
+				{
+					Diffs.Append("<default instance>");
+				}
 				Diffs.Append("\n");
 				++NumDiffs;
 			}
@@ -800,6 +813,17 @@ public:
 		}
 		
 		verify(It.Grab<uint32>() == Magics[4]);
+		(void)GrabNumAndArray<uint32>(It); // object map - consume to reach the instances section
+
+		// Read default instances stored on the side, keyed by object index
+		verify(It.Grab<uint32>() == Magics[5]);
+		while (uint64 NumBytes = It.GrabVarIntU())
+		{
+			FByteReader InstanceIt(It.GrabSlice(NumBytes));
+			(void)InstanceIt.Grab<uint32>(); // object index
+			const FStructSchemaId DefaultInstanceId = { InstanceIt.Grab<uint32>() };
+			DefaultInstances.Add({ { DefaultInstanceId, Batch }, InstanceIt });
+		}
 		check(!Objects.IsEmpty());
 
 		// Create BatchIds 
@@ -845,6 +869,7 @@ public:
 
 	uint32 RoundtripTextForDiffTest(TConstArrayView<FInstance> Instances) const
 	{
+		check(DefaultInstances.IsEmpty());
 		TUtf8StringBuilder<64> Markup;
 		uint32 NumDiffs = PlainProps::UE::RoundtripText(*BatchIds, Objects, Instances, Format, MarkupFormat, Markup);
 		FStringView PackageName = (Format == ESchemaFormat::InMemoryNames) ?
@@ -857,24 +882,36 @@ public:
 
 	uint32 RoundtripTextForPackage() const
 	{
+		const TArray<FStructView> AllObjects = GetObjectsWithDefaultInstances();
 		TUtf8StringBuilder<64> Markup;
-		return PlainProps::UE::RoundtripText(*BatchIds, Objects, {}, Format, MarkupFormat, Markup);
+		return PlainProps::UE::RoundtripText(*BatchIds, AllObjects, {}, Format, MarkupFormat, Markup);
 	}
 
 	void PrintPackageToFile(FName PackageName, const FPackagePath& PackagePath, bool bUseLoadedPath = false) const
 	{
+		const TArray<FStructView> AllObjects = GetObjectsWithDefaultInstances();
 		TUtf8StringBuilder<64> Markup;
 		Markup.Reserve(2 << 10);
 		switch (MarkupFormat)
 		{
-		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, Objects); break;
-		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, Objects); break;
+		case EMarkupFormat::Yaml: PrintYamlBatch(Markup, *BatchIds, AllObjects); break;
+		case EMarkupFormat::Json: PrintJsonBatch(Markup, *BatchIds, AllObjects); break;
 		}
 		WriteTextFile(Markup.ToView(), *GetMarkupPackageFilename(PackageName, PackagePath, MarkupFormat, bUseLoadedPath));
 	}
 
 private:
+	TArray<FStructView> GetObjectsWithDefaultInstances() const
+	{
+		TArray<FStructView> AllObjects;
+		AllObjects.Reserve(Objects.Num() + DefaultInstances.Num());
+		AllObjects.Append(Objects);
+		AllObjects.Append(DefaultInstances);
+		return AllObjects;
+	}
+
 	TArray<FStructView>			Objects;
+	TArray<FStructView>			DefaultInstances;
 	TArray<FSensitiveName>		Names;
 	TUniquePtr<FBatchIds>		BatchIds;
 	ESchemaFormat				Format;
@@ -1215,34 +1252,8 @@ struct FPlainPropsLinkerSandbox
 		const FObjectExport* ExportPtr = &Export;
 		check(Export.Object == Object);
 
-		if (UStruct* Struct = Cast<UStruct>(Object))
-		{
-			FBindId MetaId = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
-			check(GUE.Customs.FindStruct(MetaId));
-		}
-
-		// Bind dynamic classes at the time we load their CDO.
-		// This is first time the struct binding is needed,
-		// and we also know for sure that the UClass has already been linked.
-		if (Object->HasAllFlags(RF_ClassDefaultObject))
-		{
-			UClass* Class = Object->GetClass();
-			if (!Class->HasAllClassFlags(CLASS_Native))
-			{
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				bool bRebind = !!GUE.Schemas.FindStruct(Id);
-				if (bRebind)
-				{
-					UE::DropStruct(Id, Class);
-				}
-				UE_LOGFMT(LogPlainPropsUObject, Log, " {Action} loaded dynamic class {BindId} for loading CDO {CDO}",
-					bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(Id), *Object->GetPathName());
-				UE::BindStruct(Id, Class);
-			}
-		}
-
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadPlainProps);
-		BatchLoader.LoadObject(Object, ExportIndex);
+		BatchLoader.Load(Object, ExportIndex);
 
 		return ExportPtr;
 	}
@@ -1789,10 +1800,10 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 	{
 		ForEachObjectWithPackage(Package, [](UObject* Object)
 		{
-			if (const UClass* Class = Cast<UClass>(Object))
+			if(const UStruct* Struct = Cast<UStruct>(Object))
 			{
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				UE::DropStruct(Id, Class);
+				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
+				UE::DropStruct(Id, Struct);
 			}
 			return true;
 		});

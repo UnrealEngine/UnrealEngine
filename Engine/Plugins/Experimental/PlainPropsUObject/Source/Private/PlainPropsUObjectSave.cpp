@@ -18,6 +18,8 @@ const UStruct* SkipEmptyBases(const UStruct*);
 bool ShouldBind(const UStruct*);
 FType IndexStruct(const UStruct*);
 FType IndexStructMeta(const UStruct*);
+FType IndexStructDefaultInstance(const UStruct*);
+bool HasStructDefaultInstance(const UStruct*);
 FBuiltStruct* SaveStructOverrides(const FOverriddenPropertySet&, FBaseline, FBindId, const FSaveContext&);
 
 template<typename ArrayType>
@@ -29,6 +31,13 @@ static void WriteNumAndArray(TArray64<uint8>& Out, const ArrayType& Items)
 
 struct FBatchSaver::FSavedObject
 {
+	FBindId			Id;
+	FBuiltStruct*	Built;
+};
+
+struct FBatchSaver::FSavedDefault
+{
+	uint32			ObjectIndex;
 	FBindId			Id;
 	FBuiltStruct*	Built;
 };
@@ -94,6 +103,23 @@ void FBatchSaver::Save(FBindId Id, const UObject* Object, const UObject* Arch)
 	SavedObjects.Emplace(Id, Built);
 }
 
+void FBatchSaver::SaveMeta(FBindId Id, const UStruct* Struct)
+{
+	const int32 ObjectIndex = SavedObjects.Num();
+	Save(Id, Struct, Struct->GetClass()->GetDefaultObject());
+	check(ObjectIndex == SavedObjects.Num() - 1);
+
+	if (HasStructDefaultInstance(Struct))
+	{
+		const FBindId DefaultId = GUE.Names.IndexBindId(IndexStructDefaultInstance(Struct));
+		if (GUE.Customs.FindStruct(DefaultId))
+		{
+			FBuiltStruct* BuiltDefault = SaveStruct(Struct, DefaultId, DeltaCtx);
+			SavedDefaults.Emplace(ObjectIndex, DefaultId, BuiltDefault);
+		}
+	}
+}
+
 void FBatchSaver::SaveObjectWithOverrides(FBindId Id, const UObject* Object, const FOverriddenPropertySet& Overriddes, const UObject* Arch)
 {
 	FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
@@ -141,6 +167,10 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	{
 		SchemaBuilders.NoteStructAndMembers(Object.Id, *Object.Built);
 	}
+	for (const FSavedDefault& Default : SavedDefaults)
+	{
+		SchemaBuilders.NoteStructAndMembers(Default.Id, *Default.Built);
+	}
 	FBuiltSchemas Schemas = SchemaBuilders.Build();
 
 	// Save schema ids on the side when using InMemoryNames
@@ -184,7 +214,22 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 
 	// Write object map that allows for empty objects/(indices) without built data
 	WriteNumAndArray(Out, ObjectMap);
-	
+
+	// Write default instances on the side, keyed by object index (only objects that have one)
+	WriteInt(Out, Magics[5]);
+	for (int32 DefaultIndex = 0; DefaultIndex < SavedDefaults.Num(); ++DefaultIndex)
+	{
+		const FSavedDefault& Default = SavedDefaults[DefaultIndex];
+		WriteInt(/* out */ Tmp, Default.ObjectIndex);
+		WriteInt(/* out */ Tmp, Writer.GetWriteId(Default.Id).Get().Idx);
+		Writer.WriteMembers(/* out */ Tmp, Default.Id, *Default.Built);
+		WriteSkippableSlice(Out, Tmp);
+		Tmp.Reset();
+	}
+
+	// Write default instance terminator
+	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
+
 	return Out;
 }
 

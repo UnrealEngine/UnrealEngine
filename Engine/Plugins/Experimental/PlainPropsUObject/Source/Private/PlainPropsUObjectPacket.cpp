@@ -45,7 +45,7 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
 			if (GUE.Customs.FindStruct(Id))
 			{
-				BatchSaver.Save(Id, Struct, Struct->GetClass()->GetDefaultObject());
+				BatchSaver.SaveMeta(Id, Struct);
 				continue;
 			}
 		}

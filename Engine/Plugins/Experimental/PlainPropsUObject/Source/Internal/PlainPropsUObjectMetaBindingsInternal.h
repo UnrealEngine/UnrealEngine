@@ -200,6 +200,8 @@ namespace PlainProps::UE
 PLAINPROPSUOBJECT_API void BindStruct(FBindId Id, const UStruct* Struct);
 PLAINPROPSUOBJECT_API void DropStruct(FBindId Id, const UStruct* Struct);
 
+bool BindStructOnly(FBindId Id, const UStruct* Struct);
+void BindStructDefaults(FBindId Id, const UStruct* Struct);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings

@@ -173,6 +173,8 @@ struct FCommonMemberIds
 	FMemberId					Path;
 	FMemberId					Owner;
 	FMemberId					Items;
+	FMemberId					DefaultStructInstance;
+	FMemberId					ClassDefaultObject;
 };
 
 struct FVerseTypenameIds
