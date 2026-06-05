@@ -161,7 +161,7 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 	{
 		RenderThreadDataPtr.Reset(new NiagaraStateless::FEmitterInstance_RT());
 		RenderThreadDataPtr->EmitterData = EmitterData;
-		RenderThreadDataPtr->WeakOwnerComponent = ParentSystemInstance ? ParentSystemInstance->GetAttachComponent() : nullptr;
+		RenderThreadDataPtr->WeakOwnerComponent = ParentSystemInstance->GetAttachComponent();
 		RenderThreadDataPtr->RandomSeed = RandomSeed;
 		RenderThreadDataPtr->Age = 0.0f;
 		RenderThreadDataPtr->DeltaTime = 0.0f;
