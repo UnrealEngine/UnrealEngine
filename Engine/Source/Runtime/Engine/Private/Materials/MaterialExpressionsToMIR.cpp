@@ -1879,7 +1879,10 @@ struct FScreenTextureExtern
 
 					if (SceneTextureId == PPI_WorldNormal)
 					{
-						ErrorUnlessFeatureLevelSupported(Context.Module, ERHIFeatureLevel::SM5, TEXT("Deferred decals require SM5 for world normal access."));
+						if (IsMobilePlatform(Platform) && !IsMobileDeferredShadingEnabled(Platform))
+						{
+							Context.Module->AddError(nullptr, TEXT("Deferred decals require deferred shading for world normal access."));
+						}
 					}
 
 					if (SceneTextureId == PPI_WorldNormal && !IsUsingDBuffers(Platform))
@@ -2020,7 +2023,11 @@ struct FScreenTextureExtern
 			case EScreenTexture::SceneDepth:
 				if (Stage == MIR::Stage_Vertex)
 				{
-					ErrorUnlessFeatureLevelSupported(Context.Module, ERHIFeatureLevel::SM5, TEXT("Reading SceneDepth from the vertex shader requires SM5."));
+					EShaderPlatform Platform = Context.Module->GetShaderPlatform();
+					if (IsMobilePlatform(Platform) && MobileAllowFramebufferFetch(Platform) && !MobileUsesFullDepthPrepass(Platform))
+					{
+						Context.Module->AddError(nullptr, TEXT("Cannot read scene depth from the vertex shader with the current Mobile configuration (full depth prepass required)."));
+					}
 				}
 				break;
 
@@ -5348,6 +5355,16 @@ void UMaterialExpressionRgbToHsv::Build(MIR::FEmitter& Em)
 	UE_MIR_CHECKPOINT(Em);
 
 	MIR::FPrimitive Primitive = *InputValue->Type.AsPrimitive();
+
+	// Allow scalar inputs in compatibility mode (treated as greyscale intensity)
+	if (Em.IsCompatibilityProfile() && Primitive.IsScalar())
+	{
+		// Hue is arbitrary, and saturation zero for a greyscale value
+		FValueRef Zero = Em.ConstantZero(MIR::EScalarKind::Float);
+		Em.Output(0, Em.Vector3(Zero, Zero, InputValue));
+		return;
+	}
+
 	if ((!Primitive.IsRowVector() && !Primitive.IsColumnVector()) || Primitive.NumComponents() < 3)
 	{
 		Em.Error(InputValue, TEXT("Expected a 3D or 4D vector."));
@@ -5980,8 +5997,26 @@ void UMaterialExpressionPerInstanceCustomData3Vector::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionPreviousFrameSwitch::Build(MIR::FEmitter& Em)
 {
-	FValueRef CurrentFrameValue = Em.Input(&CurrentFrame);
-	FValueRef PreviousFrameValue = Em.Input(&PreviousFrame);
+	FValueRef CurrentFrameValue;
+	FValueRef PreviousFrameValue;
+	if (Em.IsCompatibilityProfile())
+	{
+		// Compatibility profile: legacy silently drops unconnected nodes instead of erroring.  Because this is passed through Em.Branch
+		// below, we need to return zero instead of Poison, because the latter will eliminate connected nodes paired with unconnected, by
+		// forcing the entire Branch result to Poison.  This won't necessarily produce identical results if fed through downstream math,
+		// but works for the sample material where the error was produced, where it's connected directly to a material output.  To make
+		// this work identically, we would need to separately translate entire material outputs for each previous frame state (where a
+		// switch is present), as the legacy translator does, and adding that doesn't seem worthwhile to solve this rare error.
+		CurrentFrameValue = Em.TryInput(&CurrentFrame);
+		PreviousFrameValue = Em.TryInput(&PreviousFrame);
+		CurrentFrameValue = CurrentFrameValue ? CurrentFrameValue : Em.ConstantZero(MIR::EScalarKind::Float);
+		PreviousFrameValue = PreviousFrameValue ? PreviousFrameValue : Em.ConstantZero(MIR::EScalarKind::Float);
+	}
+	else
+	{
+		CurrentFrameValue = Em.Input(&CurrentFrame);
+		PreviousFrameValue = Em.Input(&PreviousFrame);
+	}
 	UE_MIR_CHECKPOINT(Em);
 
 	struct FPreviousFrame
