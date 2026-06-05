@@ -869,9 +869,14 @@ void SHeaderRow::RegenerateWidgets()
 		.AutoWidth()
 		.Padding( 0 )
 		[
-			SNew( SSpacer )
-			.Size( ScrollBarThickness )
+			SNew( SBorder )
+			.BorderImage( &Style->ColumnStyle.NormalBrush )
+			.Padding( 0.f )
 			.Visibility( ScrollBarVisibility )
+			[
+				SNew( SSpacer )
+				.Size( ScrollBarThickness )
+			]
 		];
 
 	// Construct widgets for all columns
