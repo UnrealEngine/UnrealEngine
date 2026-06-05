@@ -158,6 +158,16 @@ public:
 	 */
 	UE_API void SetSimplifierConstrainBoundary(const bool bInSimplifierConstrainBoundary);
 
+	/**
+	 * @return Whether newly-created cut edges where the input meshes meet are welded.
+	 */
+	bool GetWeldSharedEdges() const { return bWeldSharedEdges; }
+
+	/**
+	 * @param bInWeldSharedEdges When true, newly-created cut edges where the input meshes meet are welded.
+	 */
+	void SetWeldSharedEdges(const bool bInWeldSharedEdges) { bWeldSharedEdges = bInWeldSharedEdges; }
+
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
