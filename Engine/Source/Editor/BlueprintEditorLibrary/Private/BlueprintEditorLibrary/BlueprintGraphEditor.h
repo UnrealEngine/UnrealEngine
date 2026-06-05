@@ -265,6 +265,50 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	void SetDeprecationMessageOnFunction(FText Message);
 
+	/** Returns whether the graph's function has the FUNC_BlueprintPure flag */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsPureFunction() const;
+
+	/** Returns whether the graph's function has the FUNC_Const flag */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsConstFunction() const;
+
+	/** Returns whether the graph's function has the FUNC_Exec flag */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsExecFunction() const;
+
+	/** Returns whether the graph's function is marked thread safe */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsThreadSafeFunction() const;
+
+	/** Returns whether the graph's function is callable in the editor */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsCallInEditorFunction() const;
+
+	/** Returns whether the graph's function is unsafe during actor construction */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsUnsafeDuringActorConstructionFunction() const;
+
+	/** Returns whether the graph's function is deprecated */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsDeprecatedFunction() const;
+
+	/** Returns the graph's function deprecation message */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FText GetDeprecationMessageOnFunction() const;
+
+	/** Returns whether the graph's function has public access (neither private nor protected) */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsFunctionPublic() const;
+
+	/** Returns whether the graph's function has protected access */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsFunctionProtected() const;
+
+	/** Returns whether the graph's function has private access */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsFunctionPrivate() const;
+
 	/**
 	 * Creates a UK2Node_CallFunction in the current graph invoking the function specified by FunctionPath
 	 */

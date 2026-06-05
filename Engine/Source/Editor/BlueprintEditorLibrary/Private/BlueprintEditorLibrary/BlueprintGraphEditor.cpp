@@ -766,6 +766,71 @@ void UBlueprintGraphEditor::SetDeprecationMessageOnFunction(FText Message)
 	}
 }
 
+bool UBlueprintGraphEditor::IsPureFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_BlueprintPure) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsConstFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Const) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsExecFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Exec) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsThreadSafeFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bThreadSafe : false;
+}
+
+bool UBlueprintGraphEditor::IsCallInEditorFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bCallInEditor : false;
+}
+
+bool UBlueprintGraphEditor::IsUnsafeDuringActorConstructionFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bIsUnsafeDuringActorConstruction : false;
+}
+
+bool UBlueprintGraphEditor::IsDeprecatedFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? EntryNode->MetaData.bIsDeprecated : false;
+}
+
+FText UBlueprintGraphEditor::GetDeprecationMessageOnFunction() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? FText::FromString(EntryNode->MetaData.DeprecationMessage) : FText::GetEmpty();
+}
+
+bool UBlueprintGraphEditor::IsFunctionPrivate() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Private) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsFunctionProtected() const
+{
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	return EntryNode ? (EntryNode->GetExtraFlags() & FUNC_Protected) != 0 : false;
+}
+
+bool UBlueprintGraphEditor::IsFunctionPublic() const
+{
+	return !IsFunctionPrivate() && !IsFunctionProtected();
+}
+
 
 UK2Node_CallFunction* UBlueprintGraphEditor::AddCallFunctionNode(const FString& FunctionPath)
 {
