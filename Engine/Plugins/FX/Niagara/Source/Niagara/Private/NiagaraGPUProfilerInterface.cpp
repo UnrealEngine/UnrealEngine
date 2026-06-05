@@ -67,6 +67,13 @@ FNiagaraGpuProfileEvent::FNiagaraGpuProfileEvent(const FNiagaraComputeInstanceDa
 	StageName = CustomStageName;
 }
 
+FNiagaraGpuProfileEvent::FNiagaraGpuProfileEvent(USceneComponent* InOwnerComponent, bool bInUniqueInstance)
+{
+	bUniqueInstance = bInUniqueInstance;
+	OwnerComponent = InOwnerComponent;
+	StageName = TEXT("Stateless");
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 FNiagaraGpuProfileScope::FNiagaraGpuProfileScope(FRHICommandList& InRHICmdList, const class FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface, const FNiagaraGpuProfileEvent& Event)

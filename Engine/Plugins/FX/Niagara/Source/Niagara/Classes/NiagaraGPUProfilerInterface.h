@@ -18,6 +18,7 @@ struct FNiagaraGpuProfileEvent
 
 	NIAGARA_API explicit FNiagaraGpuProfileEvent(const FNiagaraComputeInstanceData& InstanceData, const FNiagaraSimStageData& SimStageData, const bool bFirstInstanceData);
 	NIAGARA_API explicit FNiagaraGpuProfileEvent(const FNiagaraComputeInstanceData& InstanceData, FName CustomStageName);
+	NIAGARA_API explicit FNiagaraGpuProfileEvent(class USceneComponent* InOwnerComponent, bool bInUniqueInstance);
 
 private:
 	uint32									bUniqueInstance : 1;
@@ -27,6 +28,7 @@ private:
 #else
 	explicit FNiagaraGpuProfileEvent(const FNiagaraComputeInstanceData& InstanceData, const FNiagaraSimStageData& SimStageData, const bool bFirstInstanceData) {}
 	explicit FNiagaraGpuProfileEvent(const FNiagaraComputeInstanceData& InstanceData, FName CustomStageName) {}
+	explicit FNiagaraGpuProfileEvent(class USceneComponent* InOwnerComponent, bool bInUniqueInstance) {}
 #endif
 };
 

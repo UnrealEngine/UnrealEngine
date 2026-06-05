@@ -9,6 +9,7 @@
 
 class FNiagaraStatelessComputeManager;
 class FShaderParametersMetadata;
+class USceneComponent;
 
 namespace NiagaraStateless
 {
@@ -29,6 +30,7 @@ namespace NiagaraStateless
 
 		FNiagaraStatelessComputeManager*						ComputeManager = nullptr;
 		FNiagaraStatelessEmitterDataPtr							EmitterData;
+		TWeakObjectPtr<USceneComponent>							WeakOwnerComponent;
 
 		int32													RandomSeed = 0;
 		float													Age = 0.0f;
