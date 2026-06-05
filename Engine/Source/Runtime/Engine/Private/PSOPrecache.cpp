@@ -209,7 +209,7 @@ FGlobalPSOCollectorManager::FPSOCollectorData FGlobalPSOCollectorManager::PSOCol
 int32 FGlobalPSOCollectorManager::GetIndex(const TCHAR* Name)
 {
 	#if PSO_PRECACHING_VALIDATE
-	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	if (PSOCollectorStats::IsFullPrecachingValidationEnabled() || PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
 	{
 		for (int32 Index = 0; Index < PSOCollectorCount; ++Index)
 		{

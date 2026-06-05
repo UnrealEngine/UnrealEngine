@@ -124,9 +124,13 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 	VertexFactory->GetStreams(FeatureLevel, InputStreamType, SharedMeshDrawCommand.VertexStreams);
 
 #if PSO_PRECACHING_VALIDATE
-	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	if (PSOCollectorStats::IsFullPrecachingValidationEnabled() || PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
 	{
 		PSOCollectorStats::CheckShaderOnlyStateInCache(PipelineState, MaterialResource, VertexFactory->GetType(), PrimitiveSceneProxy, PSOCollectorIndex);
+	}
+
+	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+	{
 		PSOCollectorStats::CheckMinimalPipelineStateInCache(PipelineState, MaterialResource, VertexFactory->GetType(), PrimitiveSceneProxy, PSOCollectorIndex);
 	}
 #endif // PSO_PRECACHING_VALIDATE
@@ -274,6 +278,18 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 	if (IsPSOShaderPreloadingEnabled())
 	{
 		PSOPrecacheData.ShaderPreloadData.Shaders.Append(PassShaders.GetUntypedShaders().GetValidShaders());
+#if PSO_PRECACHING_VALIDATE
+		if (PSOCollectorStats::IsShaderPreloadingFullValidationEnabled())
+		{
+			PSOCollectorStats::GetShadersOnlyPSOPrecacheStatsCollector().AddStateToCache(
+				EPSOPrecacheType::MeshPass,
+				PSOPrecacheData.ShaderPreloadData,
+				PSOCollectorStats::GetShaderPreloadHash,
+				&MaterialResource,
+				InPSOCollectorIndex,
+				VertexFactoryData.VertexFactoryType);
+		}
+#endif
 	}
 	else
 	{

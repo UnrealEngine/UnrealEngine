@@ -9,7 +9,9 @@
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
+#include "Hash/ShaderHash.h"
 #include "MaterialShared.h"
+#include "Misc/StringBuilder.h"
 
 // enable detailed tracking of all PSO request for better logging on PSO misses
 #define PSO_PRECACHING_TRACKING !WITH_EDITOR && !UE_BUILD_SHIPPING && !UE_BUILD_TEST && UE_WITH_PSO_PRECACHING
@@ -50,6 +52,34 @@ enum class EPSOPrecacheMissType : uint8
 };
 
 /**
+ * String builder used to accumulate PSO miss information before logging.
+ */
+using PSOMissStringBuilder = TStringBuilder<2048>;
+
+/**
+ * Append the common (type-agnostic) PSO precache miss header to StringBuilder, up to and including the
+ * "Shader Hashes:" label. Callers append their own shader-hash lines afterwards (the only part that
+ * depends on whether the initializer is full or minimal). Exposed so the Renderer-side shaders-only
+ * logger can reuse the same formatting without pulling Renderer types into Engine.
+ */
+extern ENGINE_API void LogGeneralPSOMissInfo(
+	const FMaterial* Material,
+	const FVertexFactoryType* VFType,
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	EPSOPrecacheType PSOPrecacheType,
+	int32 PSOCollectorIndex,
+	EPSOPrecacheMissType MissType,
+	EPSOPrecacheResult PrecacheResult,
+	PSOMissStringBuilder& StringBuilder);
+
+#if PSO_PRECACHING_TRACKING
+/**
+ * Append the list of PSOs already precached for a material. Exposed for the Renderer-side shaders-only miss logger.
+ */
+extern ENGINE_API void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, PSOMissStringBuilder& StringBuilder);
+#endif // PSO_PRECACHING_TRACKING
+
+/**
  * Log PSO miss information to give optional detailed information on what's causing the miss compared to what's already precached
  */
 extern ENGINE_API void LogPSOMissInfo(
@@ -88,6 +118,8 @@ namespace PSOCollectorStats
 	extern ENGINE_API EPSOPrecacheValidationMode GetPrecachingValidationMode();
 	extern ENGINE_API bool IsPrecachingValidationEnabled();
 	extern ENGINE_API bool IsFullPrecachingValidationEnabled();
+	extern ENGINE_API bool IsShaderPreloadingValidationEnabled();
+	extern ENGINE_API bool IsShaderPreloadingFullValidationEnabled();
 
 	/**
 	* Gets the state PSOs hash only from the grpahics PSOs - should be valid
@@ -120,7 +152,19 @@ namespace PSOCollectorStats
 	 * Create a shaders-only initializer where all state except for shaders is removed from the given initializer.
 	 */
 	extern ENGINE_API FGraphicsPipelineStateInitializer GetShadersOnlyInitializer(const FGraphicsPipelineStateInitializer& Initializer);
-	   
+
+	/**
+	 * Combine a set of cooked shader hashes into a single key (sorted + CityHash). Shared by the
+	 * FShaderPreloadData and minimal-bound-shader-state hash recipes so producer/consumer keys agree.
+	 */
+	extern ENGINE_API uint64 CombineShaderHashes(TArray<FShaderHash, TInlineAllocator<3>>& ShaderHashes);
+
+	/**
+	 * Compute a hash over the set of cooked shader output hashes (FShaderHash) carried by FShaderPreloadData.
+	 * Useful when no FRHIShader exist at preload time.
+	 */
+	extern ENGINE_API uint64 GetShaderPreloadHash(const FShaderPreloadData& PreloadData);
+
 	/**
 	 * Check if the full PSO is precached and if not output information on what state is missing
 	 */
@@ -222,13 +266,14 @@ namespace PSOCollectorStats
 		
 		bool ShouldRecordFullStats(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VFType) const
 		{
+			bool bFullValidationEnabled = IsFullPrecachingValidationEnabled() || IsShaderPreloadingFullValidationEnabled();
 			if (PrecacheType == EPSOPrecacheType::MeshPass)
 			{
-				return IsFullPrecachingValidationEnabled() && ((PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount) || VFType != nullptr);
+				return bFullValidationEnabled && ((PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FPSOCollectorCreateManager::MaxPSOCollectorCount) || VFType != nullptr);
 			}
 			else
 			{
-				return IsFullPrecachingValidationEnabled() && PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FGlobalPSOCollectorManager::MaxPSOCollectorCount;
+				return bFullValidationEnabled && PSOCollectorIndex != INDEX_NONE && PSOCollectorIndex < FGlobalPSOCollectorManager::MaxPSOCollectorCount;
 			}
 		}
 
@@ -298,7 +343,7 @@ namespace PSOCollectorStats
 		template <typename TPrecacheState>
 		bool AddStateToCache(EPSOPrecacheType PrecacheType, const TPrecacheState& PrecacheState, uint64 HashFn(const TPrecacheState&), const FMaterial* Material, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType)
 		{
-			if (!IsPrecachingValidationEnabled())
+			if (!IsTrackingEnabled())
 			{
 				return false;
 			}
@@ -335,7 +380,7 @@ namespace PSOCollectorStats
 		template <typename TPrecacheState>
 		bool CheckStateInCache(EPSOPrecacheType PrecacheType, const TPrecacheState& PrecacheState, uint64 HashFn(const TPrecacheState&), int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, EPSOPrecacheResult& InOutPrecacheResult)
 		{
-			if (!IsPrecachingValidationEnabled())
+			if (!IsTrackingEnabled())
 			{
 				InOutPrecacheResult = EPSOPrecacheResult::Unknown;
 				return false;
@@ -347,7 +392,7 @@ namespace PSOCollectorStats
 
 		bool CheckStateInCacheByHash(EPSOPrecacheType PrecacheType, const uint64 PrecacheStateHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, EPSOPrecacheResult& InOutPrecacheResult)
 		{
-			if (!IsPrecachingValidationEnabled())
+			if (!IsTrackingEnabled())
 			{
 				InOutPrecacheResult = EPSOPrecacheResult::Unknown;
 				return false;
@@ -366,6 +411,11 @@ namespace PSOCollectorStats
 		static ENGINE_API bool IsStateTracked(EPSOPrecacheType PrecacheType, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType);
 
 	private:
+
+		bool IsTrackingEnabled()
+		{
+			return IsShaderPreloadingValidationEnabled() || IsPrecachingValidationEnabled();
+		}
 
 		ENGINE_API bool UpdatePrecacheStats(EPSOPrecacheType PrecacheType, uint64 PrecacheHash, int32 PSOCollectorIndex, const FVertexFactoryType* VertexFactoryType, bool bTracked, EPSOPrecacheResult& InOutPrecacheResult);
 

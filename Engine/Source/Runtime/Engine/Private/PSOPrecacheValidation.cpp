@@ -179,6 +179,16 @@ bool PSOCollectorStats::IsFullPrecachingValidationEnabled()
 	return (GetPSOPrecacheMode() == EPSOPrecacheMode::PSO) && PipelineStateCache::IsPSOPrecachingEnabled() && GetPrecachingValidationMode() == EPSOPrecacheValidationMode::Full;
 }
 
+bool PSOCollectorStats::IsShaderPreloadingValidationEnabled()
+{
+	return (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader) && GetPrecachingValidationMode() != EPSOPrecacheValidationMode::Disabled;
+}
+
+bool PSOCollectorStats::IsShaderPreloadingFullValidationEnabled()
+{
+	return (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader) && GetPrecachingValidationMode() == EPSOPrecacheValidationMode::Full;
+}
+
 void PSOCollectorStats::FPrecacheUsageData::Empty()
 {
 	if (!StatFName.IsNone())
@@ -188,7 +198,7 @@ void PSOCollectorStats::FPrecacheUsageData::Empty()
 
 	FPlatformAtomics::InterlockedExchange(&Count, 0);
 
-	if (IsFullPrecachingValidationEnabled())
+	if (IsFullPrecachingValidationEnabled() || IsShaderPreloadingFullValidationEnabled())
 	{
 		FScopeLock Lock(&StatsLock);
 
@@ -514,6 +524,41 @@ FGraphicsPipelineStateInitializer PSOCollectorStats::GetShadersOnlyInitializer(c
 	return ShadersOnlyInitializer;
 }
 
+// Shared helper: combine a list of FShaderHashes into a single uint64 key.
+// FShaderHash is an FXxHash64 (single uint64), so we sort by raw value and CityHash the array.
+// Producer (Engine, GetShaderPreloadHash(FShaderPreloadData)) and draw-time consumer (Renderer,
+// GetShaderPreloadHash(FMinimalBoundShaderStateInput) in MeshPassProcessorPSOValidation.cpp) populate the
+// input list from different sources, so to keep the recipe order-independent we sort first. Max 3 shaders
+// -> negligible cost. (FBoundShaderStateInput is the materialized RHI form, used only for log output.)
+uint64 PSOCollectorStats::CombineShaderHashes(TArray<FShaderHash, TInlineAllocator<3>>& ShaderHashes)
+{
+	if (ShaderHashes.IsEmpty())
+	{
+		return 0;
+	}
+	ShaderHashes.Sort([](const FShaderHash& A, const FShaderHash& B)
+	{
+		return A.Hash < B.Hash;
+	});
+	return CityHash64(reinterpret_cast<const char*>(ShaderHashes.GetData()), ShaderHashes.Num() * sizeof(FShaderHash));
+}
+
+uint64 PSOCollectorStats::GetShaderPreloadHash(const FShaderPreloadData& PreloadData)
+{
+	// IMPORTANT: must use the FShaderMapResource-level hash rather than FShader::GetOutputHash(), 
+	// which just returns a default hash when WITH_EDITORONLY_DATA=0
+	TArray<FShaderHash, TInlineAllocator<3>> Hashes;
+	Hashes.Reserve(PreloadData.Shaders.Num());
+	for (const TShaderRef<FShader>& Shader : PreloadData.Shaders)
+	{
+		if (FShaderMapResource* Resource = Shader.GetResource())
+		{
+			Hashes.Add(Resource->GetShaderHash(Shader->GetResourceIndex()));
+		}
+	}
+	return CombineShaderHashes(Hashes);
+}
+
 void PSOCollectorStats::CheckFullPipelineStateInCache(
 	const FGraphicsPipelineStateInitializer& Initializer,
 	EPSOPrecacheResult PSOPrecacheResult,
@@ -709,8 +754,6 @@ void PSOCollectorStats::UpdateGlobalStats(EPSOPrecacheType PSOPrecacheType, cons
 
 //////////////////////////////////////////////////////////////////////////
 
-using PSOMissStringBuilder = TStringBuilder<2048>;
-
 static const TCHAR* GetPSOMissTypeName(EPSOPrecacheMissType Type)
 {
 	const TCHAR* ResultString = nullptr;
@@ -733,8 +776,25 @@ static void AppendCSVProfilerInfo(PSOMissStringBuilder& StringBuilder)
 	#endif
 }
 
-static void LogGeneralPSOMissInfo(
-	const FGraphicsPipelineStateInitializer& Initializer,
+static void AppendPSOMissShaderHashes(const FBoundShaderStateInput& BoundShaderState, PSOMissStringBuilder& StringBuilder)
+{
+	const auto LogShaderInfo = [&StringBuilder](const TCHAR* ShaderTypeName, FRHIShader* RHIShader)
+	{
+		if (RHIShader)
+		{
+			StringBuilder.Appendf(TEXT("\n\t\t%s:\t\t%s"), ShaderTypeName, *(RHIShader->GetHash().ToString()));
+			ConditionalBreakOnLogPSOMissInfoShader(RHIShader);
+		}
+	};
+
+	LogShaderInfo(TEXT("VertexShader"), BoundShaderState.GetVertexShader());
+	LogShaderInfo(TEXT("PixelShader"), BoundShaderState.GetPixelShader());
+	LogShaderInfo(TEXT("GeometryShader"), BoundShaderState.GetGeometryShader());
+	LogShaderInfo(TEXT("MeshShader"), BoundShaderState.GetMeshShader());
+	LogShaderInfo(TEXT("AmplificationShader"), BoundShaderState.GetAmplificationShader());
+}
+
+void LogGeneralPSOMissInfo(
 	const FMaterial* Material,
 	const FVertexFactoryType* VFType,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
@@ -762,27 +822,11 @@ static void LogGeneralPSOMissInfo(
 		StringBuilder.Appendf(TEXT("\n\tGlobalTypeName:\t\t\t%s"), FGlobalPSOCollectorManager::GetName(PSOCollectorIndex));
 	}
 	StringBuilder.Appendf(TEXT("\n\tShader Hashes:"));
-	const auto LogShaderInfo = [&](const TCHAR* ShaderTypeName, FRHIShader* RHIShader)
-		{
-			if (RHIShader)
-			{
-				StringBuilder.Appendf(TEXT("\n\t\t%s:\t\t%s"), ShaderTypeName, *(RHIShader->GetHash().ToString()));
-
-				ConditionalBreakOnLogPSOMissInfoShader(RHIShader);
-			}
-		};
-
-
-	LogShaderInfo(TEXT("VertexShader"), Initializer.BoundShaderState.GetVertexShader());
-	LogShaderInfo(TEXT("PixelShader"), Initializer.BoundShaderState.GetPixelShader());
-	LogShaderInfo(TEXT("GeometryShader"), Initializer.BoundShaderState.GetGeometryShader());
-	LogShaderInfo(TEXT("MeshShader"), Initializer.BoundShaderState.GetMeshShader());
-	LogShaderInfo(TEXT("AmplificationShader"), Initializer.BoundShaderState.GetAmplificationShader());
 }
 
 #if PSO_PRECACHING_TRACKING
 
-static void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, PSOMissStringBuilder& StringBuilder)
+void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, PSOMissStringBuilder& StringBuilder)
 {
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs = Material.GetMaterialPSOPrecacheRequestIDs();
 	if (MaterialPSOPrecacheRequestIDs.Num() > 0)
@@ -1213,7 +1257,8 @@ void LogPSOMissInfo(
 	uint64 ShadersOnlyPSOInitializerHash)
 {
 	PSOMissStringBuilder StringBuilder;
-	LogGeneralPSOMissInfo(GraphicsPSOInitializer, Material, VFType, PrimitiveSceneProxy, PSOPrecacheType, PSOCollectorIndex, MissType, Result, StringBuilder);
+	LogGeneralPSOMissInfo(Material, VFType, PrimitiveSceneProxy, PSOPrecacheType, PSOCollectorIndex, MissType, Result, StringBuilder);
+	AppendPSOMissShaderHashes(GraphicsPSOInitializer.BoundShaderState, StringBuilder);
 
 #if PSO_PRECACHING_TRACKING
 	if (Result == EPSOPrecacheResult::Untracked)

@@ -14,6 +14,7 @@
 #include "Shader.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
+#include "MeshPassProcessorPSOValidation.h"
 #include "PipelineStateCache.h"
 #include "Misc/ScopeRWLock.h"
 #include "MeshDrawCommandStatsDefines.h"
@@ -2327,37 +2328,6 @@ protected:
 	RENDERER_API bool HardwareVariableRateShadingSupportedByScene() const;
 };
 
-#if PSO_PRECACHING_VALIDATE
-
-namespace PSOCollectorStats
-{
-	/**
-	 * Create a shaders-only initializer where all state except for shaders is removed from the given initializer.
-	 */
-	RENDERER_API extern FGraphicsMinimalPipelineStateInitializer GetShadersOnlyInitializer(const FGraphicsMinimalPipelineStateInitializer& Initializer);
-
-	/**
-	 * Apply a custom mask to the given initializer removing some state.
-	 */
-	RENDERER_API extern FGraphicsMinimalPipelineStateInitializer PatchMinimalPipelineStateToCheck(const FGraphicsMinimalPipelineStateInitializer& Initializer);
-
-	/**
-	 * Compute the hash of a minimal graphics PSO initializer to be used by PSO precaching validation.
-	 */
-	RENDERER_API extern uint64 GetPSOPrecacheHash(const FGraphicsMinimalPipelineStateInitializer& Initializer);
-
-	/**
-	 * Check if ShaderOnly PSO is precached and if not log information
-	 */
-	RENDERER_API extern void CheckShaderOnlyStateInCache(const FGraphicsMinimalPipelineStateInitializer& Initializer, const FMaterial& Material, const FVertexFactoryType* VFType, const FPrimitiveSceneProxy* PrimitiveSceneProxy, int32 PSOCollectorIndex);
-
-	/**
-	 * Check if minimal graphics PSO is precached and if not log information
-	 */
-	RENDERER_API extern void CheckMinimalPipelineStateInCache(const FGraphicsMinimalPipelineStateInitializer& Initializer, const FMaterial& Material, const FVertexFactoryType* VFType, const FPrimitiveSceneProxy* PrimitiveSceneProxy, int32 PSOCollectorIndex);
-}
-
-#endif // PSO_PRECACHING_VALIDATE
 
 typedef FMeshPassProcessor* (*DeprecatedPassProcessorCreateFunction)(const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
 typedef FMeshPassProcessor* (*PassProcessorCreateFunction)(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext);
