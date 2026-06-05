@@ -2456,7 +2456,7 @@ bool FEditorBulkData::TryPayloadValidationForSaving(const FCompressedBuffer& Pay
 
 		if (LinkerSave != nullptr && LinkerSave->GetOutputDevice() != nullptr)
 		{
-			LinkerSave->GetOutputDevice()->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
+			LinkerSave->GetOutputDevice()->CategorizedLogf(UE_LOG_CATEGORY_TO_FNAME(LogSavePackage), ELogVerbosity::Error, TEXT("%s"), *ErrorMessage);
 		}
 		else
 		{
