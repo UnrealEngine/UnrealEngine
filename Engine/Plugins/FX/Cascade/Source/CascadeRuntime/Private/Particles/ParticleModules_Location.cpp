@@ -2389,7 +2389,7 @@ void UParticleModuleLocationSkelVertSurface::Spawn(const FSpawnContext& Context)
 			
 			if (bInheritVertexColor)
 			{
-				FColor UseColor;
+				FColor UseColor(ForceInitToZero);
 				if (SourceType == VERTSURFACESOURCE_Vert)
 				{
 					UseColor = SourceComponent->GetVertexColor(SourceIndex);
@@ -2790,7 +2790,7 @@ void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(cons
 				FSkinWeightVertexBuffer* SkinWeightBuffer = NewSkelMeshComp->GetSkinWeightBuffer(MinLOD);
 				FSkeletalMeshLODRenderData& LODData = SkelMeshResource->LODRenderData[MinLOD];
 				bool LODDataNumVerticesCorrect = LODData.GetNumVertices() > 0;
-				bool LODDataPositonNumVerticesCorrect = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() > 0;
+				bool LODDataPositionNumVerticesCorrect = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices() > 0;
 				bool bSkinWeightBuffer = SkinWeightBuffer != nullptr;
 				bool SkinWeightBufferNumVerticesCorrect = bSkinWeightBuffer && (SkinWeightBuffer->GetNumVertices() > 0 && SkinWeightBuffer->GetNeedsCPUAccess());
 				bool bIndexBufferValid = LODData.MultiSizeIndexContainer.IsIndexBufferValid();
@@ -2798,7 +2798,7 @@ void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(cons
 				bool bIndexBufferNumCorrect = bIndexBufferFound && (LODData.MultiSizeIndexContainer.GetIndexBuffer()->Num() > 0);
 
 				bMeshIsValid = LODDataNumVerticesCorrect &&
-					LODDataPositonNumVerticesCorrect &&
+					LODDataPositionNumVerticesCorrect &&
 					bSkinWeightBuffer &&
 					SkinWeightBufferNumVerticesCorrect &&
 					bIndexBufferValid &&
