@@ -389,6 +389,8 @@ namespace Chaos
 
 		virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy) {}
 
+		virtual void OnPostSolve(IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* ParticleHandle, float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) {}
+
 		/**
 		* The main Simulation function that is called from the physics async callback thread
 		*/

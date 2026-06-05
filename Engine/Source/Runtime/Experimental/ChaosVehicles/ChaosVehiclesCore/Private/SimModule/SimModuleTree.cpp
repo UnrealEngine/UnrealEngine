@@ -263,6 +263,16 @@ void FSimModuleTree::OnContactModification(FCollisionContactModifier& Modifier, 
 	}
 }
 
+void FSimModuleTree::PostSolve(float DeltaTime, FAllInputs& Inputs, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle)
+{
+	TArray<int> RootNodes;
+	GetRootNodes(RootNodes);
+	for (int RootIndex : RootNodes)
+	{
+		OnPostSolveInternal(DeltaTime, Inputs, RootIndex, PhysicsProxy, RootParticle);
+	}
+}
+
 void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeIndex, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle)
 {
 	if (ISimulationModuleBase* Module = AccessSimModule(NodeIndex))
@@ -395,6 +405,18 @@ void FSimModuleTree::OnContactModificationInternal(int NodeIndex, FCollisionCont
 	}
 }
 
+
+void FSimModuleTree::OnPostSolveInternal(float DeltaTime, FAllInputs& Inputs, int NodeIdx, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle)
+{
+	if (ISimulationModuleBase* Module = AccessSimModule(NodeIdx))
+	{
+		Module->OnPostSolve(PhysicsProxy, ParticleHandle, DeltaTime, Inputs, *this);
+	}
+	for (int ChildIdx : GetChildren(NodeIdx))
+	{
+		OnPostSolveInternal(DeltaTime, Inputs, ChildIdx, PhysicsProxy, ParticleHandle);
+	}
+}
 
 void FSimModuleTree::DeleteNodesBelow(int AtIndex)
 {

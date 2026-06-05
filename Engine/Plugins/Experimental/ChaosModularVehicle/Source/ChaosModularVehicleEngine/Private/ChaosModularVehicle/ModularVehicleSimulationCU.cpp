@@ -85,6 +85,17 @@ void FModularVehicleSimulation::OnContactModification(Chaos::FCollisionContactMo
 	}
 }
 
+void FModularVehicleSimulation::PostSolve(UWorld* InWorld, float DeltaSeconds, IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* InRigidHandle)
+{
+	using namespace Chaos;
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	if (SimModuleTree.IsValid())
+	{
+		SimModuleTree->PostSolve(DeltaSeconds, SimInputData, Proxy, InRigidHandle);
+	}
+}
+
 void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy)
 {
 	Chaos::EnsureIsInPhysicsThreadContext();

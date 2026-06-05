@@ -23,6 +23,7 @@ FSimModuleDebugParams GSimModuleDebugParams;
 
 DECLARE_CYCLE_STAT(TEXT("AsyncCallback:OnPreSimulate_Internal"), STAT_AsyncCallback_OnPreSimulate, STATGROUP_ChaosSimModuleManager);
 DECLARE_CYCLE_STAT(TEXT("AsyncCallback:OnContactModification_Internal"), STAT_AsyncCallback_OnContactModification, STATGROUP_ChaosSimModuleManager);
+DECLARE_CYCLE_STAT(TEXT("AsyncCallback:OnPostSolve_Internal"), STAT_AsyncCallback_OnPostSolve, STATGROUP_ChaosSimModuleManager);
 
 namespace ChaosModularVehicleCVars
 {
@@ -244,6 +245,63 @@ void FChaosSimModuleManagerAsyncCallback::OnContactModification_Internal(Chaos::
 }
 
 
+void FChaosSimModuleManagerAsyncCallback::OnPostSolve_Internal()
+{
+	using namespace Chaos;
+
+	SCOPE_CYCLE_COUNTER(STAT_AsyncCallback_OnPostSolve);
+
+	float DeltaTime = GetDeltaTime_Internal();
+	float SimTime = GetSimTime_Internal();
+
+	const FChaosSimModuleManagerAsyncInput* Input = GetConsumerInput_Internal();
+	if (Input == nullptr)
+	{
+		return;
+	}
+
+	const int32 NumVehicles = Input->VehicleInputs.Num();
+
+	UWorld* World = Input->World.Get();	//only safe to access for scene queries
+	if (World == nullptr || NumVehicles == 0)
+	{
+		//world is gone so don't bother.
+		return;
+	}
+
+	Chaos::FPhysicsSolver* PhysicsSolver = static_cast<Chaos::FPhysicsSolver*>(GetSolver());
+	if (PhysicsSolver == nullptr)
+	{
+		return;
+	}
+
+	const TArray<TUniquePtr<FModularVehicleAsyncInput>>& InputVehiclesBatch = Input->VehicleInputs;
+
+	// beware running the vehicle simulation in parallel, code must remain threadsafe
+	auto LambdaParallelUpdate = [World, DeltaTime, SimTime, &InputVehiclesBatch](int32 Idx)
+		{
+			const FModularVehicleAsyncInput& VehicleInput = *InputVehiclesBatch[Idx];
+
+			if (VehicleInput.Proxy == nullptr)
+			{
+				return;
+			}
+
+			Chaos::FPBDRigidParticleHandle* RigidHandle = ResolveRigidParticleHandle(VehicleInput.Proxy);
+			if (RigidHandle == nullptr)
+			{
+				return;
+			}
+
+			bool bWake = false;
+			VehicleInput.OnPostSolve(World, DeltaTime, SimTime, bWake, RigidHandle);
+		};
+
+	bool ForceSingleThread = !GSimModuleDebugParams.EnableMultithreading;
+	PhysicsParallelFor(InputVehiclesBatch.Num(), LambdaParallelUpdate, ForceSingleThread);
+
+}
+
 TUniquePtr<FModularVehicleAsyncOutput> FModularVehicleAsyncInput::Simulate(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(Stat_FModularVehicleAsyncInput_Simulate);
@@ -290,6 +348,22 @@ void FModularVehicleAsyncInput::OnContactModification(Chaos::FCollisionContactMo
 	if (Vehicle && Vehicle->VehicleSimulationPT)
 	{
 		Vehicle->VehicleSimulationPT->OnContactModification(Modifications, Proxy);
+	}
+}
+
+void FModularVehicleAsyncInput::OnPostSolve(UWorld* World, const float DeltaSeconds, const float TotalSeconds, bool& bWakeOut, Chaos::FPBDRigidParticleHandle* RigidHandle) const
+{
+	if (Proxy == nullptr || RigidHandle == nullptr)
+	{
+		return;
+	}
+
+	if (Vehicle)
+	{
+		if (FModularVehicleSimulation* Sim = Vehicle->VehicleSimulationPT.Get())
+		{
+			Sim->PostSolve(World, DeltaSeconds, Proxy, RigidHandle);
+		}
 	}
 }
 
