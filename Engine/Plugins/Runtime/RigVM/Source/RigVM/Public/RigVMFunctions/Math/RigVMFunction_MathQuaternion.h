@@ -509,6 +509,45 @@ struct FRigVMFunction_MathQuaternionSlerp : public FRigVMFunction_MathQuaternion
 };
 
 /**
+ * Interpolate quaternion from A to B. Scaled by angle to B, so it has a strong start speed and ease out.
+ */
+USTRUCT(meta=(DisplayName="QInterpTo", Keywords="Interpolate"))
+struct FRigVMFunction_MathQuaternionQInterpTo : public FRigVMFunction_MathQuaternionBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_MathQuaternionQInterpTo()
+	{
+		A = B = Result = FQuat::Identity;
+		DeltaTime = 0.f;
+		InterpolationSpeed = 0.f;
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The first quaternion to interpolate from
+	UPROPERTY(meta=(Input))
+	FQuat A;
+
+	// The second quaternion to interpolate to
+	UPROPERTY(meta=(Input))
+	FQuat B;
+
+	// Delta time
+	UPROPERTY(meta=(Input))
+	float DeltaTime;
+	
+	// speed with which to blend towards B
+	UPROPERTY(meta=(Input))
+	float InterpolationSpeed;
+
+	// The resulting interpolated quaternion
+	UPROPERTY(meta=(Output))
+	FQuat Result;
+};
+
+/**
  * Returns true if the value A equals B
  */
 USTRUCT(meta=(DisplayName="Equals", TemplateName="Equals", Keywords="Same,==", Deprecated="5.1"))

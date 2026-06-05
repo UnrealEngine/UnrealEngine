@@ -146,6 +146,11 @@ FRigVMFunction_MathQuaternionSlerp_Execute()
 	Result = FQuat::Slerp(A, B, T);
 }
 
+FRigVMFunction_MathQuaternionQInterpTo_Execute()
+{
+	Result = FMath::QInterpTo(A, B, DeltaTime, InterpolationSpeed);
+}
+
 FRigVMFunction_MathQuaternionEquals_Execute()
 {
 	Result = A == B;
