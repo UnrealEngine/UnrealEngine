@@ -6,6 +6,15 @@
 
 #define DYNAMIC_WIND_DIRECTIONALITY_SLICES 8
 
+// Per-group stride into the shared dispatch-indirect-args buffer used by both the Integrate
+// and ConcatenateScatter passes. Each group holds *two* indirect dispatch arg tuples (X,Y,Z):
+//   [0..2] = integrate.X/Y/Z
+//   [3]    = padding (reserved for 128-byte alignment)
+//   [4..6] = scatter.X/Y/Z
+//   [7]    = padding (reserved for 128-byte alignment)
+#define DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS         8u
+#define DYNAMIC_WIND_INDIRECT_ARGS_SCATTER_OFFSET_UINTS 4u
+
 // Number of global vortex-shedding phase bands. Each band is a fixed-frequency, phase-continuous
 // accumulator; a bone crossfades the two bands bracketing its (velocity-ramped) shedding frequency,
 // giving glitch-free phase under frequency ramps without per-bone phase state. Log-spaced over

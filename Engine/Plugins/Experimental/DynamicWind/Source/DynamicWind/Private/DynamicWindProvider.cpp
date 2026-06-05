@@ -1788,18 +1788,20 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	// Baseline dispatch args: 8 cardinal slices per group. EmitTrackHeaders raises X via InterlockedMax.
 	TArray<uint32, SceneRenderingAllocator>& InitialIndirectArgs = *GraphBuilder.AllocObject<TArray<uint32, SceneRenderingAllocator>>();
-	InitialIndirectArgs.SetNumZeroed(FMath::Max(NumGroups * 6u, 6u));
+	InitialIndirectArgs.SetNumZeroed(FMath::Max(NumGroups * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS, DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS));
 	for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
 	{
 		const FDispatchGroup& Group = DispatchGroups[GroupIndex];
-		const uint32 BoneChunks = FMath::DivideAndRoundUp(Group.NumBones,     FDynamicWindIntegrateCS::BonesPerGroup);
-		const uint32 LeafChunks = FMath::DivideAndRoundUp(Group.NumLeafBones, FDynamicWindConcatenateScatterCS::BonesPerGroup);
-		InitialIndirectArgs[GroupIndex*6 + 0] = DYNAMIC_WIND_DIRECTIONALITY_SLICES; // integrate.X
-		InitialIndirectArgs[GroupIndex*6 + 1] = BoneChunks;
-		InitialIndirectArgs[GroupIndex*6 + 2] = 1;
-		InitialIndirectArgs[GroupIndex*6 + 3] = DYNAMIC_WIND_DIRECTIONALITY_SLICES; // scatter.X
-		InitialIndirectArgs[GroupIndex*6 + 4] = LeafChunks;
-		InitialIndirectArgs[GroupIndex*6 + 5] = 1;
+		const uint32 BoneChunks  = FMath::DivideAndRoundUp(Group.NumBones,     FDynamicWindIntegrateCS::BonesPerGroup);
+		const uint32 LeafChunks  = FMath::DivideAndRoundUp(Group.NumLeafBones, FDynamicWindConcatenateScatterCS::BonesPerGroup);
+		const uint32 GroupBase   = GroupIndex * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS;
+		const uint32 ScatterBase = GroupBase + DYNAMIC_WIND_INDIRECT_ARGS_SCATTER_OFFSET_UINTS;
+		InitialIndirectArgs[GroupBase   + 0] = DYNAMIC_WIND_DIRECTIONALITY_SLICES; // integrate.X
+		InitialIndirectArgs[GroupBase   + 1] = BoneChunks;
+		InitialIndirectArgs[GroupBase   + 2] = 1;
+		InitialIndirectArgs[ScatterBase + 0] = DYNAMIC_WIND_DIRECTIONALITY_SLICES; // scatter.X
+		InitialIndirectArgs[ScatterBase + 1] = LeafChunks;
+		InitialIndirectArgs[ScatterBase + 2] = 1;
 	}
 
 	// ============================================================
@@ -1900,7 +1902,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	FRDGBufferUAVRef LiveSlotCountsUAV = GraphBuilder.CreateUAV(LiveSlotCountsRDG);
 	AddClearUAVPass(GraphBuilder, LiveSlotCountsUAV, 0u, ComputePassFlags);
 
-	FRDGBufferRef IndirectArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4u, FMath::Max(NumGroups * 6u, 6u)), TEXT("DynamicWind.IndirectArgs"));
+	FRDGBufferRef IndirectArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4u, FMath::Max(NumGroups * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS, DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS)), TEXT("DynamicWind.IndirectArgs"));
 	GraphBuilder.QueueBufferUpload(IndirectArgsRDG, InitialIndirectArgs.GetData(), InitialIndirectArgs.Num() * sizeof(uint32), ERDGInitialDataFlags::NoCopy);
 
 	const FRDGBufferDesc LocalRotationDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FDynamicWindIntegrateOutput), FMath::Max(LocalRotationCount, 1u));
@@ -2218,7 +2220,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 						FComputeShaderUtils::DispatchIndirect(RHICmdList, IntegrateShader, *PassParameters,
 							IndirectArgsRDG->GetIndirectRHICallBuffer(),
-							uint32(GroupIndex) * 6u * sizeof(uint32));
+							uint32(GroupIndex) * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS * sizeof(uint32));
 					}
 					RHICmdList.EndUAVOverlap();
 				});
@@ -2259,7 +2261,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 						FComputeShaderUtils::DispatchIndirect(RHICmdList, EvalShader, *PassParameters,
 							IndirectArgsRDG->GetIndirectRHICallBuffer(),
-							uint32(GroupIndex) * 6u * sizeof(uint32) + 3u * sizeof(uint32));
+							(uint32(GroupIndex) * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS + DYNAMIC_WIND_INDIRECT_ARGS_SCATTER_OFFSET_UINTS) * sizeof(uint32));
 					}
 					RHICmdList.EndUAVOverlap();
 				});

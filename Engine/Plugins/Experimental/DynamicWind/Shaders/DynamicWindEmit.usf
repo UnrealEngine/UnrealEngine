@@ -100,8 +100,10 @@ void EmitTrackHeadersMain(uint3 DispatchThreadId : SV_DispatchThreadID)
 	OutIntegrateHeaders[HeaderIndex] = Integrate;
 
 	const uint NewSlotCount = DYNAMIC_WIND_DIRECTIONALITY_SLICES + LocalIdx + 1u;
-	InterlockedMax(IndirectArgs[GroupIndex * 6u + 0u], NewSlotCount);  // integrate.X
-	InterlockedMax(IndirectArgs[GroupIndex * 6u + 3u], NewSlotCount);  // scatter.X
+	// Stride/offset live in DynamicWindCommon.h and are sized so each 12-byte indirect arg
+	// tuple stays inside a single 128-byte chunk (D3D12 ExecuteIndirect requirement).
+	InterlockedMax(IndirectArgs[GroupIndex * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS + 0u],                                                NewSlotCount);  // integrate.X
+	InterlockedMax(IndirectArgs[GroupIndex * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS + DYNAMIC_WIND_INDIRECT_ARGS_SCATTER_OFFSET_UINTS], NewSlotCount);  // scatter.X
 
 	if (bNeedsSeed)
 	{
