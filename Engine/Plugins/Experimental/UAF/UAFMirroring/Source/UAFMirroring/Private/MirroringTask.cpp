@@ -20,12 +20,6 @@ void FAnimNextEvaluationMirroringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FAnimNextEvaluationMirroringTask_Execute);
 
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		return;
-	}
-
 	if (!Setup.MirrorDataTable)
 	{
 		return;

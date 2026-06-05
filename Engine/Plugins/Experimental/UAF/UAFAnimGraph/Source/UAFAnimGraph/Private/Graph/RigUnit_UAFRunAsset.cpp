@@ -15,7 +15,6 @@
 #include "Injection/AnimNextModuleInjectionComponent.h"
 #include "Graph/UAFAnimGraphTrace.h"
 #include "Factory/AnimGraphFactory.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
 #include "Graph/UAFSystemOutputComponent.h"
 
@@ -123,20 +122,6 @@ FRigUnit_UAFRunAsset_Execute()
 	UpdateGraph(UpdateGraphContext);
 
 	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
-
-	if (UseAbstractSkeletonRuntime())
-	{
-    	USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-    	check(SkeletalMesh);
-
-		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-		check(Skeleton);
-		
-		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
-
-		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
-	}
 
 	EvaluateGraph(EvaluateGraphContext, GraphPose);
 

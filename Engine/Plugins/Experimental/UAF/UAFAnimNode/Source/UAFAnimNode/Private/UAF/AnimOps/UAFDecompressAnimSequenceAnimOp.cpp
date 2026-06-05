@@ -4,7 +4,7 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimRootMotionProvider.h"
-#include "EvaluationVM/EvaluationVM.h"	// for FEvaluationTaskContext
+#include "EvaluationVM/EvaluationTaskContext.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"

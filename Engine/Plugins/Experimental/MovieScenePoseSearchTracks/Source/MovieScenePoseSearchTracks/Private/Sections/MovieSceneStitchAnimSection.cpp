@@ -59,16 +59,6 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::UAF::FEvaluationVM& VM) co
 	using namespace UE::PoseSearch;
 	using namespace UE::Anim;
 
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		FValueBundleStack Collection(VM.GetActiveNamedSet());
-		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
-
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-		return;
-	}
-
 	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
 	// We rely on the pose history having been stored first.

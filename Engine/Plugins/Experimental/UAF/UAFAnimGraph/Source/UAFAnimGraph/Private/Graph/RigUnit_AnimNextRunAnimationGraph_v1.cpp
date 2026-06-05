@@ -100,24 +100,6 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 	
 	FEvaluateGraphContext EvaluateGraphContext(InstanceRef.Get(), RefPose, DesiredLOD);
 
-	if (UseAbstractSkeletonRuntime())
-	{
-		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
-    		
-    	USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-    	check(SkeletalMesh);
-    	
-		// By default, use the everything set
-		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-		check(Skeleton)
-		
-		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
-		FName SetName;
-
-		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, SetName);
-	}
-
 	EvaluateGraph(EvaluateGraphContext, Result);
 
 	// We might have appended new input/output events, append them

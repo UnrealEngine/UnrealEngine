@@ -14,18 +14,8 @@
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 
-#include "UAF/Attributes/EngineAttributes.h"
-#include "UAF/ValueRuntime/InteropUtils.h"
-#include "UAF/ValueRuntime/PoseValueBundle.h"
-
 namespace UE::UAF
 {
-	namespace Private
-	{
-		static bool GUseAbstractSkeletonRuntime = false;
-		FAutoConsoleVariableRef CVar_UseAbstractSkeletonRuntime(TEXT("UAF.UseAbstractSkeletonRuntime"), GUseAbstractSkeletonRuntime, TEXT("Whether or not to use the abstract skeleton runtime"));
-	}
-
 	FEvaluateTraversalContext::FEvaluateTraversalContext(FEvaluationProgram& InEvaluationProgram)
 		: EvaluationProgram(InEvaluationProgram)
 	{
@@ -261,34 +251,12 @@ namespace UE::UAF
 			FName SetName = EvaluateGraphContext.GetSkeletonSetName();
 			USkeletalMesh* SkeletalMesh = EvaluateGraphContext.GetSkeletalMesh();
 
-			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, Binding, SkeletalMesh, SetName, GraphLODLevel);
+			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, GraphLODLevel);
 			bool bHasValidOutput = false;
 
 			if (!EvaluationProgram.IsEmpty())
 			{
 				EvaluationProgram.Execute(EvaluationVM);
-
-				TUniquePtr<FValueBundle> Collection;
-				if (Private::GUseAbstractSkeletonRuntime && EvaluationVM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
-				{
-					const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
-					if (!Collection->IsEmpty())
-					{
-						ConvertBones(FPoseValueBundle::From(*Collection), OutputPose.LODPose);
-						ConvertCurves(FPoseValueBundle::From(*Collection), OutputPose.Curves);
-						ConvertAttributes(FPoseValueBundle::From(*Collection), OutputPose.Attributes);
-					}
-					else
-					{
-						// Nothing was produced, populate with bind pose
-						FKeyframeState ReferenceKeyframe = EvaluationVM.MakeReferenceKeyframe(false);
-						OutputPose.LODPose.CopyFrom(ReferenceKeyframe.Pose);
-						OutputPose.Curves.CopyFrom(ReferenceKeyframe.Curves);
-						OutputPose.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
-					}
-
-					bHasValidOutput = true;
-				}
 
 				TUniquePtr<FKeyframeState> EvaluatedKeyframe;
 				if (!bHasValidOutput && EvaluationVM.PopValue(KEYFRAME_STACK_NAME, EvaluatedKeyframe))
@@ -309,10 +277,5 @@ namespace UE::UAF
 				OutputPose.Attributes.CopyFrom(ReferenceKeyframe.Attributes);
 			}
 		}
-	}
-
-	bool UseAbstractSkeletonRuntime()
-	{
-		return Private::GUseAbstractSkeletonRuntime;
 	}
 }

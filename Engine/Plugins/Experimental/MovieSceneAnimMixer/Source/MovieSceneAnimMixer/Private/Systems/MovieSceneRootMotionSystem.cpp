@@ -314,12 +314,6 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 		*CaptureAnimSpaceRoot = FTransform::Identity;
 	}
 
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		return;
-	}
-
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
 	{
 		return;
@@ -415,12 +409,6 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
-
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		return;
-	}
 
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
@@ -606,11 +594,6 @@ void FAnimNextBakeRootAttributeToBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 
-	if (VM.GetActiveNamedSet())
-	{
-		return;
-	}
-
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		return;
@@ -654,11 +637,6 @@ void FAnimNextResetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
-	if (VM.GetActiveNamedSet())
-	{
-		return;
-	}
-
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		return;
@@ -688,11 +666,6 @@ void FAnimNextExtractRootMotionTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
-
-	if (VM.GetActiveNamedSet())
-	{
-		return;
-	}
 
 	if (!EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones | EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
 	{

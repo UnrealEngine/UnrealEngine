@@ -425,16 +425,6 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		FValueBundleStack Collection(VM.GetActiveNamedSet());
-		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
-
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-		return;
-	}
-
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 	if (const UAnimSequence* AnimSequencePtr = AnimationData.AnimSequence.Get())
 	{

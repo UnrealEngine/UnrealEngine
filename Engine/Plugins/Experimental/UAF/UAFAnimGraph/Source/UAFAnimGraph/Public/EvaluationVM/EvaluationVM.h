@@ -7,15 +7,10 @@
 #include "ConstExprUID.h"
 #include "Animation/AnimCurveFilter.h"
 #include "EvaluationVM/EvaluationFlags.h"
-#include "EvaluationVM/EvaluationTaskContext.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "Hash/Fnv.h"
 #include "ReferencePose.h"
 #include "Misc/Crc.h"
-#include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
-#include "UAF/ValueRuntime/Transformers/Transformer.h"
-#include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
 #define UE_API UAFANIMGRAPH_API
 
@@ -152,10 +147,6 @@ namespace UE::UAF
 	struct FEvaluationVM
 	{
 		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, int32 InCurrentLOD);
-		UE_API FEvaluationVM(EEvaluationFlags EvaluationFlags, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
-
-		// REMOVE ME: Exclusively for testing that before/after yields the same results
-		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& IReferencePose, const UAbstractSkeletonSetBinding* SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 InCurrentLOD);
 
 		// Allow move
 		FEvaluationVM(FEvaluationVM&&) = default;
@@ -197,29 +188,8 @@ namespace UE::UAF
 		// Returns an uninitialized keyframe with memory pre-allocated
 		[[nodiscard]] UE_API FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
 
-		// Returns the evaluation context that controls what state we produce
-		[[nodiscard]] UE_API const FEvaluationTaskContext& GetActiveEvaluationContext() const;
-
-		// Returns the named set we are currently evaluating with
-		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetActiveNamedSet() const;
-
-		// Pushes a new binding and named set to evaluate with
-		// Returns true if we succeeded and the set exists in the specified binding, false otherwise
-		[[nodiscard]] UE_API bool PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName);
-
-		// Pushes a new named set to evaluate with
-		// Returns true if we succeeded and the set exists in the currently active binding, false otherwise
-		[[nodiscard]] UE_API bool PushEvaluationContext(FName SetName);
-
-		// Pops the current active named set
-		// Returns whether or not we succeeded (we need to retain at least one named set)
-		UE_API bool PopEvaluationContext();
-
 		// Returns the current LOD
 		[[nodiscard]] int32 GetCurrentLOD() const { return CurrentLOD; }
-
-		// Returns the value transformer map
-		[[nodiscard]] UE_API const FValueTransformerMapPtr& GetTransformerMap() const;
 
 	private:
 		// Disallow copy
@@ -240,12 +210,6 @@ namespace UE::UAF
 
 		// Reference pose
 		const FReferencePose* ReferencePose = nullptr;
-
-		// The internal context that controls what state we are producing
-		TArray<FEvaluationTaskContext> EvaluationContextStack;
-
-		// Shared map of value transformers
-		FValueTransformerMapPtr ValueTransformerMap;
 
 		// Current LOD we are evaluating at
 		int32 CurrentLOD = 0;
@@ -340,10 +304,6 @@ namespace UE::UAF
 	// A stack of FKeyframeState instances used when sampling sequences and blending their results
 	extern UAFANIMGRAPH_API const FEvaluationVMStackName KEYFRAME_STACK_NAME;
 	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FKeyframeState>)
-
-	// A stack of FValueBundle instances used when sampling sequences and blending their results
-	extern UAFANIMGRAPH_API const FEvaluationVMStackName ATTRIBUTE_STACK_NAME;
-	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FValueBundle>)
 }
 
 #undef UE_API

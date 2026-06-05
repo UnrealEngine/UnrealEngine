@@ -9,7 +9,6 @@
 namespace UE::UAF
 {
 	const FEvaluationVMStackName KEYFRAME_STACK_NAME = FName(TEXT("KeyframeStack"));
-	const FEvaluationVMStackName ATTRIBUTE_STACK_NAME = FName(TEXT("AttributeStack"));
 
 	FEvaluationVMStack::~FEvaluationVMStack()
 	{
@@ -34,45 +33,16 @@ namespace UE::UAF
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
-		// Push an invalid context
-		EvaluationContextStack.Push(FEvaluationTaskContext());
-	}
-
-	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName, int32 InCurrentLOD)
-		: ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
-		, CurrentLOD(InCurrentLOD)
-		, EvaluationFlags(InEvaluationFlags)
-	{
-		EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSkeletalMesh, InSetName));
-	}
-
-	// REMOVE ME: Exclusively for testing that before/after yields the same results
-	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, const USkeletalMesh* InSkeletalMesh, FName InSetName, int32 InCurrentLOD)
-		: ReferencePose(&InReferencePose)
-		, ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
-		, CurrentLOD(InCurrentLOD)
-		, EvaluationFlags(InEvaluationFlags)
-	{
-		if (InSetBinding != nullptr)
-		{
-			EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSkeletalMesh, InSetName));
-		}
-		else
-		{
-			// Push an invalid context
-			EvaluationContextStack.Push(FEvaluationTaskContext());
-		}
 	}
 
 	bool FEvaluationVM::IsValid() const
 	{
-		return ReferencePose != nullptr || EvaluationContextStack.Last().IsValid();
+		return ReferencePose != nullptr;
 	}
 
 	void FEvaluationVM::Shrink()
 	{
 		InternalStacks.Shrink();
-		EvaluationContextStack.Shrink();
 	}
 
 	FKeyframeState FEvaluationVM::MakeReferenceKeyframe(bool bAdditiveKeyframe) const
@@ -117,60 +87,6 @@ namespace UE::UAF
 		}
 
 		return Keyframe;
-	}
-
-	const FEvaluationTaskContext& FEvaluationVM::GetActiveEvaluationContext() const
-	{
-		return EvaluationContextStack.Last();
-	}
-
-	const FAttributeNamedSetPtr& FEvaluationVM::GetActiveNamedSet() const
-	{
-		return EvaluationContextStack.Last().GetNamedSet();
-	}
-
-	bool FEvaluationVM::PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName)
-	{
-		FEvaluationTaskContext NewContext(SetBinding, SkeletalMesh, SetName);
-		if (NewContext.IsValid())
-		{
-			EvaluationContextStack.Push(MoveTemp(NewContext));
-			return true;
-		}
-
-		// New evaluation context isn't valid
-		return false;
-	}
-
-	bool FEvaluationVM::PushEvaluationContext(FName SetName)
-	{
-		// Copy the currently active context
-		FEvaluationTaskContext NewContext = EvaluationContextStack.Last();
-		if (NewContext.SetNamedSet(SetName))
-		{
-			EvaluationContextStack.Push(MoveTemp(NewContext));
-			return true;
-		}
-
-		// Failed to find the named set in our currently active binding
-		return false;
-	}
-
-	bool FEvaluationVM::PopEvaluationContext()
-	{
-		if (EvaluationContextStack.Num() > 1)
-		{
-			EvaluationContextStack.Pop(EAllowShrinking::No);
-			return true;
-		}
-
-		// Cannot pop an entry from an empty stack or the last entry
-		return false;
-	}
-
-	const FValueTransformerMapPtr& FEvaluationVM::GetTransformerMap() const
-	{
-		return ValueTransformerMap;
 	}
 
 	FEvaluationVMStack& FEvaluationVM::GetOrCreateStack(const FEvaluationVMStackName& StackName, uint32 TypeID)

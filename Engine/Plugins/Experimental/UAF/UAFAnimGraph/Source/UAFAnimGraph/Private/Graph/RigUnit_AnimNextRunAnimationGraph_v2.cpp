@@ -140,21 +140,6 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
 
-	if (UseAbstractSkeletonRuntime())
-	{
-		FUAFSystemOutputComponent& OutputPoseComponent = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
-		
-		USkeletalMesh* SkeletalMesh = OutputPoseComponent.GetSkeletalMesh();
-		
-		USkeleton* Skeleton = const_cast<USkeleton*>(RefPose.GetSkeletonAsset());
-		check(Skeleton);
-		
-		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
-
-		EvaluateGraphContext.SetSkeletonSet(Binding, SkeletalMesh, AttributeSet);
-	}
-
 	EvaluateGraph(EvaluateGraphContext, Result);
 
 	TRACE_UAF_MODULE(ModuleInstance);
