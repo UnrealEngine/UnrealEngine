@@ -243,6 +243,9 @@ void FControlFlow::ExecuteFlow()
 
 void FControlFlow::Reset()
 {
+	// Don't reset SubFlowStack_ForDebugging here since if we're in a flow it'll lead to a crash.
+	ensureMsgf(SubFlowStack_ForDebugging.IsEmpty(), TEXT("Control flow being reset while it's currently processing node logic. Did you can FindOrCreate with reset true? If so make sure that the flow is completely finished starting a new one."));
+
 	if (CurrentNode.IsValid())
 	{
 		//Flow is already active. perhaps fire an interrupted delegate?
@@ -251,7 +254,6 @@ void FControlFlow::Reset()
 	CurrentNode.Reset();
 	CurrentlyRunningTask.Reset();
 	FlowQueue.Reset();
-	SubFlowStack_ForDebugging.Reset();
 	UnnamedNodeCounter = 0;
 	UnnamedBranchCounter = 0;
 }
