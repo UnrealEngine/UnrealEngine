@@ -847,6 +847,15 @@ protected:
 		FStateTreeSharedEvent Event;
 	};
 
+	/** Additional information, if needed, for a selection frame. */
+	struct FSelectionAdditionalFrameInfo
+	{
+		/** The ID of the selected frame */
+		UE::StateTree::FActiveFrameID FrameID;
+		/** If added from a new root frame, this is the ID of the other root frame. */
+		UE::StateTree::FActiveFrameID PreviousRootFrameID;
+	};
+
 	/** Describes a result of States Selection. */
 	struct FSelectStateResult : public UE::StateTree::ExecutionContext::ITemporaryStorage
 	{
@@ -864,6 +873,12 @@ protected:
 		 * The active state list is empty and will be filled during EnterState()
 		 */
 		TArray<FStateTreeExecutionFrame, TInlineAllocator<2>> TemporaryFrames;
+
+		/**
+		 * Frame can have new info that need to be applied after the transition is accepted.
+		 * For example, if the frame is a new root, the current active frames will need to be cleared and the new root frame will need to be created.
+		 */
+		TArray<FSelectionAdditionalFrameInfo, TInlineAllocator<1>> AdditionalFrameInfos;
 
 		/** Events used during the state selection. */
 		TArray<FSelectionEventWithID, TInlineAllocator<2>> SelectionEvents;
@@ -884,6 +899,9 @@ protected:
 					return Frame.FrameID == FrameID;
 				});
 		}
+
+		/** @return whether the frame was created with MakeAndAddTemporaryFrameWithNewRoot. */
+		UE_API bool IsGlobalCarryOverFrame(UE::StateTree::FActiveFrameID FrameID) const;
 
 		//~ITemporaryStorage
 		virtual FFrameAndParent GetExecutionFrame(UE::StateTree::FActiveFrameID ID) override;
@@ -994,7 +1012,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * Re-planned tree is from the transition target up to the leaf state. States that are parent to the transition target state
 	 * and still active after the transition will remain intact.
 	 */
-	UE_API void ExitState(const TSharedPtr<const FSelectStateResult>& SelectStateResult, const FStateTreeTransitionResult& Transition);
+	UE_API void ExitState(const TSharedPtr<FSelectStateResult>& SelectStateResult, const FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Removes all delegate listeners.

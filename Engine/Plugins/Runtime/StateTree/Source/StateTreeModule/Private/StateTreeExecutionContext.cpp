@@ -1009,12 +1009,22 @@ FStateTreeExecutionFrame& FStateTreeExecutionContext::FSelectStateResult::MakeAn
 	// new frame could be a subtree, but it's always standalone.
 	ExecFrame.StateParameterDataHandle = ExecFrame.StateTree->GetStateFromHandle(ExecFrame.RootState)->ParameterDataHandle;
 	ExecFrame.StateParameterDataFrameID = ExecFrame.FrameID;
-	
-	// Don't stop globals.
-	ExecFrame.bHaveEntered = OtherFrame.bHaveEntered;
-	OtherFrame.bHaveEntered = false;
+
+	// When the frame changes root, we want the globals to stay the same (they don't exit/enter).
+	//We can't change the owner of the global right now because the transition can fail.
+	//Keep track of the previous root frame and change the owner in ExitState if the transition succeeds.
+	AdditionalFrameInfos.Add(FSelectionAdditionalFrameInfo{ .FrameID = ExecFrame.FrameID, .PreviousRootFrameID = OtherFrame.FrameID });
 
 	return ExecFrame;
+}
+
+bool FStateTreeExecutionContext::FSelectStateResult::IsGlobalCarryOverFrame(const UE::StateTree::FActiveFrameID FrameID) const
+{
+	const FSelectionAdditionalFrameInfo* FoundInfo = AdditionalFrameInfos.FindByPredicate([FrameID](const FSelectionAdditionalFrameInfo& Other)
+		{
+			return Other.FrameID == FrameID;
+		});
+	return FoundInfo && FoundInfo->PreviousRootFrameID.IsValid();
 }
 
 FStateTreeExecutionContext::FSelectStateResult::FFrameAndParent FStateTreeExecutionContext::FSelectStateResult::GetExecutionFrame(UE::StateTree::FActiveFrameID ID)
@@ -2494,7 +2504,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 
 				if (CurrentFrame == nullptr)
 				{
-					CurrentFrame = Args->FindTemporaryFrame(SelectedState.GetFrameID());
+					CurrentFrame = Args->FindTemporaryFrame(CurrentFrameID);
 				}
 				check(CurrentFrame);
 				CurrentStateTree = CurrentFrame->StateTree;
@@ -2520,7 +2530,8 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 					TemporaryInstanceStructs.AddDefaulted(CurrentStateTree->NumGlobalInstanceData);
 
 					// Global Evals
-					for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
+					const int32 EvaluatorsEnd = CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum;
+					for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < EvaluatorsEnd; ++EvalIndex)
 					{
 						const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
 						const FConstStructView EvalInstanceData = CurrentStateTree->DefaultInstanceData.GetStruct(Eval.InstanceTemplateIndex.Get());
@@ -2530,7 +2541,8 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 					}
 
 					// Global tasks
-					for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum); TaskIndex++)
+					const int32 GlobalTasksEnd = CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum;
+					for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < GlobalTasksEnd; ++TaskIndex)
 					{
 						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
 						const FConstStructView TaskInstanceData = CurrentStateTree->DefaultInstanceData.GetStruct(Task.InstanceTemplateIndex.Get());
@@ -2539,7 +2551,10 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 						TemporaryInstanceStructs[TaskInstanceDataIndex] = TemporaryToBeMovedLater;
 					}
 
-					if (bIsFrameCommon)
+					//We iterate over all frames, including the unchanged, sustained, and new frames.
+					//The global tasks/evaluators instance data is common if the frame is the same or if we are in the same asset but with a new root.
+					const bool bIsNewRoot = CurrentFrame->bHaveEntered && Args->IsGlobalCarryOverFrame(CurrentFrameID);
+					if (bIsFrameCommon || bIsNewRoot)
 					{
 						NumCommonInstanceData = InstanceStructs.Num();
 					}
@@ -3992,16 +4007,17 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 {
 }
 
-void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateResult>& Args, const FStateTreeTransitionResult& Transition)
+void FStateTreeExecutionContext::ExitState(const TSharedPtr<FSelectStateResult>& Args, const FStateTreeTransitionResult& Transition)
 {
 	// 1. Copy all bindings on all active nodes.
-	// 2. Call ExitState on all active global tasks, global evaluators, state tasks and state condition that are affected by the transition.
+	// 2. Update frame data that might have change during transition. We do not want to apply those changes during the selection in case the selection fails.
+	// 3. Call ExitState on all active global tasks, global evaluators, state tasks and state condition that are affected by the transition.
 	//  If the frame/state is before the target
 	//    then it is not affected.
 	//  Else
 	//    Excluding the target, if the active state is not in the new selection, then call ExitState with EStateTreeStateChangeType::Changed.
 	//    Including the target, if the active state is in the new selection then call ExitState with EStateTreeStateChangeType::Sustained.
-	// 3. If the state/frame is not in the new selection, clean up memory, delegate...
+	// 4. If the state/frame is not in the new selection, clean up memory, delegate...
 	//  If the owning frame receive an ExitState, then frame globals will also receive an ExitState.
 	//  It will be sustained if the owning frame is sustained.
 
@@ -4017,6 +4033,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 		return;
 	}
 
+	// Copy bindings
 	CopyAllBindingsOnActiveInstances(ECopyBindings::ExitState);
 
 	STATETREE_LOG(Log, TEXT("Exit state '%s' (%d)"), *DebugGetStatePath(Exec.ActiveFrames), Exec.StateChangeCount);
@@ -4059,6 +4076,33 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 			}
 		};
 
+	// Update the bHaveEntered
+	if (Args)
+	{
+		for (const FSelectionAdditionalFrameInfo& FrameInfo : Args->AdditionalFrameInfos)
+		{
+			// Is it selected (valid frame).
+			if (FrameInfo.PreviousRootFrameID.IsValid() && ArgsSelectedFrames.Contains(FrameInfo.FrameID))
+			{
+				FStateTreeExecutionFrame* NewRootFrame = Args->TemporaryFrames.FindByPredicate([FrameID = FrameInfo.FrameID](const FStateTreeExecutionFrame& Frame)
+					{
+						return Frame.FrameID == FrameID;
+					});
+				FStateTreeExecutionFrame* PreviousRootFrame = Exec.FindActiveFrame(FrameInfo.PreviousRootFrameID);
+				// The previous frame should exist, otherwise how did we get the new frame?
+				if (ensure(NewRootFrame) && ensure(PreviousRootFrame))
+				{
+					// Confirming the contract that only GlobalFrame can be here.
+					ensure(NewRootFrame->bIsGlobalFrame);
+					ensure(PreviousRootFrame->bIsGlobalFrame);
+					NewRootFrame->bHaveEntered = PreviousRootFrame->bHaveEntered;
+					PreviousRootFrame->bHaveEntered = false;
+				}
+			}
+		}
+	}
+
+	// Call StateExit on node
 	int32 FrameIndex = Exec.ActiveFrames.Num() - 1;
 	for (; bContinue && FrameIndex >= 0; --FrameIndex)
 	{
@@ -4169,7 +4213,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 			UE_STATETREE_DEBUG_STATE_EVENT(this, CurrentHandle, EStateTreeTraceEventType::OnExited);
 		}
 
-		// The previous frame is not in the new
+		// The previous frame is not in the new selected frame list.
 		ExitPreviousFrame(FrameIndex, bContinue);
 	}
 }

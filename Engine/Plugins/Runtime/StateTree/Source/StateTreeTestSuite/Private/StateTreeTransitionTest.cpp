@@ -3079,6 +3079,217 @@ struct FStateTreeTest_TransitionToRequiredEventState : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionToRequiredEventState, "System.StateTree.Transition.RequiredEvent");
 
+// Test that the instance data remains valid before the root frame and that the globals are initialized only once.
+struct FStateTreeTest_TransitionWithEvaluatorReuse : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Create tree structure (no root):
+		// A
+		//   A1
+		// B
+		//   B1
+		UStateTreeState& StateA = EditorData.AddSubTree("A");
+		UStateTreeState& StateA1 = StateA.AddChildState("A1");
+		UStateTreeState& StateB = EditorData.AddSubTree("B");
+		UStateTreeState& StateB1 = StateB.AddChildState("B1");
+
+		// Add custom evaluator with initial data
+		TStateTreeEditorNode<FTestEval_Custom>& Evaluator = EditorData.AddEvaluator<FTestEval_Custom>("Evaluator");
+		Evaluator.GetInstanceData().IntA = 42;
+
+		// Track callback invocations
+		int32 TreeStartCount = 0;
+		int32 TreeStopCount = 0;
+		int32 TreeTickCount = 0;
+
+		// Register callbacks
+		Evaluator.GetNode().CustomEnterStateFunc = [&TreeStartCount](FStateTreeExecutionContext& Context, const FTestEval_Custom* Eval)
+		{
+			++TreeStartCount;
+
+			FTestStateTreeExecutionContext& TestContext = static_cast<FTestStateTreeExecutionContext&>(Context);
+			TestContext.Log.Log(Eval->Name, TEXT("TreeStart"));
+		};
+
+		Evaluator.GetNode().CustomExitStateFunc = [&TreeStopCount](FStateTreeExecutionContext& Context, const FTestEval_Custom* Eval)
+		{
+			++TreeStopCount;
+
+			FTestStateTreeExecutionContext& TestContext = static_cast<FTestStateTreeExecutionContext&>(Context);
+			TestContext.Log.Log(Eval->Name, TEXT("TreeStop"));
+		};
+
+		Evaluator.GetNode().CustomTickFunc = [&TreeTickCount](FStateTreeExecutionContext& Context, const FTestEval_Custom* Eval)
+		{
+			++TreeTickCount;
+			// Update the evaluator value on tick
+			Context.GetInstanceData(*Eval).IntA += 1;
+
+			FTestStateTreeExecutionContext& TestContext = static_cast<FTestStateTreeExecutionContext&>(Context);
+			TestContext.Log.Log(Eval->Name, TEXT("Tick"));
+		};
+
+		// State A1: task with evaluator binding
+		TStateTreeEditorNode<FTestTask_PrintValue>& TaskA1 = StateA1.AddTask<FTestTask_PrintValue>("TaskA1");
+		TaskA1.GetInstanceData().TickRunStatus = EStateTreeRunStatus::Succeeded;
+		EditorData.AddPropertyBinding(Evaluator, "IntA", TaskA1, "Value");
+		// Transition from A1 to B1 when A1 completes
+		StateA1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &StateB1);
+
+		// State B1: task with evaluator binding (verify evaluator still works)
+		TStateTreeEditorNode<FTestTask_PrintValue>& TaskB1 = StateB1.AddTask<FTestTask_PrintValue>("TaskB1");
+		EditorData.AddPropertyBinding(Evaluator, "IntA", TaskB1, "Value");
+
+		// Compile
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bCompiled = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should compile", bCompiled);
+
+		// Execute
+		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+		// Start execution - TaskA1 enters with evaluator value 43
+		Status = Exec.Start();
+		AITEST_TRUE(TEXT("Should be in active state"), Exec.ExpectInActiveStates("A", "A1"));
+		AITEST_TRUE("TaskA1 should enter with value 43", Exec.Expect(TaskA1.GetName(), TEXT("EnterState43")));
+		AITEST_TRUE("TreeStart should be called once", TreeStartCount == 1);
+		AITEST_TRUE("TreeStop should not be called", TreeStopCount == 0);
+		AITEST_TRUE("TreeTick should be ticked once", TreeTickCount == 1);
+		Exec.LogClear();
+
+		// Tick - TaskA1 completes and transitions to TaskB1
+		// TreeTick increments IntA to 44, TaskB1 should enter with value 44
+		Status = Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("Should be in active state"), Exec.ExpectInActiveStates("B", "B1"));
+		AITEST_TRUE("TreeStart should be called once", TreeStartCount == 1);
+		AITEST_TRUE("TreeStop should not be called", TreeStopCount == 0);
+		AITEST_TRUE("TreeTick should be called twice", TreeTickCount == 2);
+		FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect(Evaluator.GetName(), TEXT("Tick"));
+		AITEST_TRUE(TEXT("Evaluator should tick"), LogOrder);
+		LogOrder = LogOrder.Then(TaskA1.GetName(), TEXT("Tick44"));
+		AITEST_TRUE(TEXT("TaskA1 should tick"), LogOrder);
+		LogOrder = LogOrder.Then(TaskA1.GetName(), TEXT("ExitState44"));
+		AITEST_TRUE(TEXT("TaskA1 should exit"), LogOrder);
+		// The global nodes kept the same instance data
+		LogOrder = LogOrder.Then(TaskB1.GetName(), TEXT("EnterState44"));
+		AITEST_TRUE(TEXT("TaskB1 should enter with updated evaluator"), LogOrder);
+		Exec.LogClear();
+
+		// Stop execution
+		Exec.Stop();
+		AITEST_TRUE("TreeStop should be called exactly once", TreeStopCount == 1);
+		Exec.LogClear();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionWithEvaluatorReuse, "System.StateTree.Transition.EvaluatorReuse");
+
+// Tests that global evaluator TreeStart/TreeStop counts are correct when a root-to-root transition
+// is attempted but rejected because the target state's enter condition fails.
+// The global evaluator must not be corrupted by the speculative root frame swap.
+struct FStateTreeTest_TransitionWithEvaluatorReuseFailedTransition : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Create tree structure (no root):
+		// A
+		//   A1  (OnTick -> GotoState B1, always rejected. OnTick -> GotoState A2)
+		//   A2
+		// B
+		//   B1  (enter condition: always fails)
+		UStateTreeState& StateA = EditorData.AddSubTree("A");
+		UStateTreeState& StateA1 = StateA.AddChildState("A1");
+		UStateTreeState& StateA2 = StateA.AddChildState("A2");
+		UStateTreeState& StateB = EditorData.AddSubTree("B");
+		UStateTreeState& StateB1 = StateB.AddChildState("B1");
+
+		// Add custom evaluator
+		TStateTreeEditorNode<FTestEval_Custom>& Evaluator = EditorData.AddEvaluator<FTestEval_Custom>("Evaluator");
+
+		// B1 enter condition: bLeft (false) == bRight (true) → always false
+		TStateTreeEditorNode<FStateTreeCompareBoolCondition>& FailCond = StateB1.AddEnterCondition<FStateTreeCompareBoolCondition>();
+		FailCond.GetInstanceData().bRight = true;
+		EditorData.AddPropertyBinding(Evaluator, TEXT("bBoolA"), FailCond, TEXT("bLeft"));
+
+		int32 TreeStartCount = 0;
+		int32 TreeStopCount = 0;
+
+		Evaluator.GetNode().CustomEnterStateFunc = [&TreeStartCount](FStateTreeExecutionContext& Context, const FTestEval_Custom* Eval)
+		{
+			++TreeStartCount;
+		};
+
+		Evaluator.GetNode().CustomExitStateFunc = [&TreeStopCount](FStateTreeExecutionContext& Context, const FTestEval_Custom* Eval)
+		{
+			++TreeStopCount;
+		};
+
+		// A1: long-running task with an OnTick transition to B1 (rejected every tick)
+		TStateTreeEditorNode<FTestTask_Stand>& TaskA1 = StateA1.AddTask<FTestTask_Stand>("TaskA1");
+		TaskA1.GetNode().TicksToCompletion = 100;
+
+		// A2: long-running task with an OnTick transition to B1 (rejected every tick)
+		TStateTreeEditorNode<FTestTask_Stand>& TaskA2 = StateA2.AddTask<FTestTask_Stand>("TaskA2");
+		TaskA2.GetNode().TicksToCompletion = 100;
+
+		StateA1.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateB1);
+		StateA1.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateA2);
+
+		// B1: placeholder task (never entered)
+		StateB1.AddTask<FTestTask_Stand>("TaskB1");
+
+		// Compile
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bCompiled = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should compile", bCompiled);
+
+		// Execute
+		EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+		// Start — evaluator entered once
+		Status = Exec.Start();
+		AITEST_TRUE(TEXT("Should be in A/A1"), Exec.ExpectInActiveStates("A", "A1"));
+		AITEST_TRUE("TreeStart should be called once on Start", TreeStartCount == 1);
+		AITEST_TRUE("TreeStop should not be called on Start", TreeStopCount == 0);
+		Exec.LogClear();
+
+		// Tick — OnTick fires, tries root-to-root transition to B1, B1 condition fails,
+		// transition is abandoned. Global frame must not be corrupted.
+		Status = Exec.Tick(0.1f);
+		AITEST_EQUAL(TEXT("Status should be Running"), Status, EStateTreeRunStatus::Running);
+		AITEST_TRUE(TEXT("Should remain in A/A2 after failed transition"), Exec.ExpectInActiveStates("A", "A2"));
+		AITEST_TRUE("TreeStart should still be called exactly once after failed transition", TreeStartCount == 1);
+		AITEST_TRUE("TreeStop should not be called after failed transition", TreeStopCount == 0);
+		Exec.LogClear();
+
+		// Stop — evaluator exits exactly once
+		Exec.Stop();
+		AITEST_TRUE("TreeStop should be called exactly once after Stop", TreeStopCount == 1);
+		AITEST_TRUE("TreeStart should still be called exactly once after Stop", TreeStartCount == 1);
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TransitionWithEvaluatorReuseFailedTransition, "System.StateTree.Transition.EvaluatorReuseFailedTransition");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP
