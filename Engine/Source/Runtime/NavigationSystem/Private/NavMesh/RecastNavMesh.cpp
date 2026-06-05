@@ -32,6 +32,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
+#include "WorldPartition/HLOD/HLODActor.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "Misc/TransactionObjectEvent.h"
@@ -883,8 +884,32 @@ void ARecastNavMesh::LoadBeforeGeneratorRebuild()
 				UWorldPartition* WorldPartition = World->GetWorldPartition();
 				check(WorldPartition);
 				
+				// Implements a custom nav loader shape which includes all RuntimeRelevant actors (besides HLOD).
+				// The default FLoaderAdapterShape will filter out all actors which are not `EditorRelevant`. This
+				// can create some situations where actors which only load at runtime may load in and not have had
+				// any navmesh built for them.
+				class FNavLoaderAdapterShape : public FLoaderAdapterShape
+				{
+				public:
+					FNavLoaderAdapterShape(UWorld* InWorld, const FBox& InBoundingBox, const FString& InLabel)
+						: FLoaderAdapterShape(InWorld, InBoundingBox, InLabel)
+					{
+						bIncludeSpatiallyLoadedActors = true;
+						bIncludeNonSpatiallyLoadedActors = true; // by default, non spatially loaded actors are not considered by ILoaderAdapterSpatial.
+					}
+
+				protected:
+					virtual bool PassActorDescFilter(const FWorldPartitionHandle& Actor) const override
+					{ 
+						// Load all runtime relevant actors, but exclude HLOD actors as they are never nav relevant.
+						const UClass* ActorNativeClass = Actor->GetActorNativeClass();
+						const bool bIsHLOD = ActorNativeClass ? ActorNativeClass->IsChildOf(AWorldPartitionHLOD::StaticClass()) : false;
+						return !bIsHLOD && Actor->IsRuntimeRelevant();
+					}
+				};
+				
 				const FBox Bounds = NavSys->GetNavigableWorldBounds();
-				UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = WorldPartition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(World, Bounds, TEXT("Navigable World"));
+				UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = WorldPartition->CreateEditorLoaderAdapter<FNavLoaderAdapterShape>(World, Bounds, TEXT("Navigable World"));
 				EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(false);
 				EditorLoaderAdapter->GetLoaderAdapter()->Load();
 
