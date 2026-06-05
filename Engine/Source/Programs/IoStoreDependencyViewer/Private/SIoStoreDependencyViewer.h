@@ -15,6 +15,7 @@ class ITableRow;
 class STableViewBase;
 class STextBlock;
 class SSearchBox;
+class SCheckBox;
 class SDependencyGraphPanel;
 class FContainerLoadingProgress;
 template <typename OptionType> class SComboBox;
@@ -151,6 +152,9 @@ private:
 	TSharedPtr<STextBlock> AssetInfoText;
 	TSharedPtr<SDependencyGraphPanel> GraphPanel;
 	TSharedPtr<SSearchBox> SearchBox;
+	// Opt-in toggle so a query like "BR" doesn't accidentally pick up every
+	// asset tagged BR_CORE when the user actually meant the filename.
+	TSharedPtr<SCheckBox> SearchIncludeTagsCheckBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> GraphViewModeComboBox;
 	TArray<TSharedPtr<FString>> GraphViewModeOptions;
 
@@ -172,6 +176,7 @@ private:
 	// Search state
 	FString CurrentSearchText;
 	int32 SearchMode = 0; // 0=Name, 1=ChunkId, 2=Tags
+	bool bSearchIncludeTags = false;
 
 	// Graph view mode
 	enum class EGraphViewMode

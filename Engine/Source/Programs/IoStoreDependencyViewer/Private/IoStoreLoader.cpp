@@ -606,7 +606,11 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 			return UE::Tasks::Launch(TEXT("LoadContainer"), [this, TocFile, DirectoryPath, &AdaptersLock, &Callbacks, EncryptionKeys, &ErrorCount, &WarningCount, &ErrorCountLock]()
 			{
 				IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+				// ContainerName stays bare for PartCache directory names and log lines.
+				// DisplayContainerName carries the source extension so the GUI / JSON /
+				// clipboard can distinguish ".utoc" vs ".uondemandtoc" containers.
 				FString ContainerName = FPaths::GetBaseFilename(TocFile);
+				FString DisplayContainerName = ContainerName + TEXT(".utoc");
 
 				auto ReportError = [&Callbacks, &ContainerName, &ErrorCount, &ErrorCountLock](const FString& ErrorMsg)
 				{
@@ -756,11 +760,11 @@ bool FIoStoreLoader::LoadAllContainersWithProgress(const FString& DirectoryPath,
 				TArray<TSharedPtr<FIoStoreAssetInfo>> LocalAssets;
 				LocalAssets.Reserve(ChunkCount);
 
-				Adapter->EnumerateChunks([&LocalAssets, &ContainerName](FIoStoreTocChunkInfo&& ChunkInfo)
+				Adapter->EnumerateChunks([&LocalAssets, &DisplayContainerName](FIoStoreTocChunkInfo&& ChunkInfo)
 				{
 					TSharedPtr<FIoStoreAssetInfo> Asset = MakeShared<FIoStoreAssetInfo>();
 					Asset->ChunkId = ChunkInfo.Id;
-					Asset->ContainerName = ContainerName;
+					Asset->ContainerName = DisplayContainerName;
 					Asset->Size = ChunkInfo.Size;
 					Asset->CompressedSize = ChunkInfo.CompressedSize;
 					Asset->bIsCompressed = ChunkInfo.bIsCompressed;
@@ -1293,6 +1297,9 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	FString ContainerName = FString(ContainerView.Header.ContainerName());
+	// Display name carries the source extension so the GUI / JSON / clipboard can
+	// tell .uondemandtoc containers apart from .utoc ones with the same base name.
+	const FString DisplayContainerName = ContainerName + TEXT(".uondemandtoc");
 
 	if (ContainerView.ChunkIds.Num() != ContainerView.ChunkEntries.Num())
 	{
@@ -1316,7 +1323,7 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 
 		TSharedPtr<FIoStoreAssetInfo> Asset = MakeShared<FIoStoreAssetInfo>();
 		Asset->ChunkId = ChunkId;
-		Asset->ContainerName = ContainerName;
+		Asset->ContainerName = DisplayContainerName;
 		Asset->Size = ChunkEntry.RawSize;
 		Asset->CompressedSize = ChunkEntry.EncodedSize;
 		Asset->bIsCompressed = (ChunkEntry.RawSize != ChunkEntry.EncodedSize);
@@ -1338,6 +1345,37 @@ void FIoStoreLoader::ProcessOnDemandContainerView(const ContainerViewT& Containe
 		}
 
 		LocalAssets.Add(MoveTemp(Asset));
+	}
+
+	// TagSets carry container-local tags (e.g. "BR_CORE", "STW") whose Offset/Count
+	// slice into TagSetIndices, where each value is a package index into LocalAssets.
+	// Resolve once here while we still hold the per-container view; the Tags field
+	// flows out through the existing JSON export and search.
+	const uint32 NumTagSetIndices = (uint32)ContainerView.TagSetIndices.Num();
+	for (const auto& TagSet : ContainerView.TagSets)
+	{
+		FUtf8StringView TagView = ContainerView.Header.GetString(TagSet.Tag);
+		if (TagView.IsEmpty())
+		{
+			continue;
+		}
+		// Bounds check before any uint32 add to avoid an Offset+Count wrap producing a
+		// false-pass EndIdx <= Num. Data is engine-generated and effectively trusted,
+		// but cheap defense against future malformed TOCs.
+		if (TagSet.Offset > NumTagSetIndices || TagSet.Count > NumTagSetIndices - TagSet.Offset)
+		{
+			continue;
+		}
+		FString TagString(TagView);
+		const uint32 EndIdx = TagSet.Offset + TagSet.Count;
+		for (uint32 i = TagSet.Offset; i < EndIdx; ++i)
+		{
+			const uint32 PkgIdx = ContainerView.TagSetIndices[i];
+			if (PkgIdx < (uint32)LocalAssets.Num())
+			{
+				LocalAssets[PkgIdx]->Tags.Add(TagString);
+			}
+		}
 	}
 
 	{

@@ -35,11 +35,12 @@ SDependencyGraphPanel::~SDependencyGraphPanel()
 	RootNode.Reset();
 	SelectedNode.Reset();
 	HoveredNode.Reset();
-	PackageIdToAsset.Empty();
+	PackageIdToAssetPtr = nullptr;
+	PackageIdToReferencersPtr = nullptr;
 }
 
 void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset,
-	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>& InPackageIdToAsset,
+	const TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>* InPackageIdToAsset,
 	int32 DepthLimit,
 	int32 ReferencerDepthLimit)
 {
@@ -55,7 +56,7 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	NodeReachableFromMatched.Empty();
 	NodeCanReachSelected.Empty();
 	ReverseEdges.Empty();
-	PackageIdToAsset = InPackageIdToAsset;
+	PackageIdToAssetPtr = InPackageIdToAsset;
 
 	// Store depth limits for copy functions
 	CurrentDependencyDepth = DepthLimit;
@@ -89,12 +90,12 @@ void SDependencyGraphPanel::RebuildGraph(TSharedPtr<FIoStoreAssetInfo> RootAsset
 	float DependencyY = 0;
 	CreateDependencyNodes(RootNode, RootAsset, 0, DepthLimit, CreatedNodes, DependencyX, DependencyY, true);
 
-	// Build referencer tree (to the left) if depth > 0
-	if (ReferencerDepthLimit > 0)
+	// Build referencer tree (to the left) if depth > 0 and a referencer map is bound
+	if (ReferencerDepthLimit > 0 && PackageIdToReferencersPtr)
 	{
 		float ReferencerX = -HorizontalSpacing;
 		float ReferencerY = 0;
-		CreateReferencerNodes(RootNode, RootAsset, 0, ReferencerDepthLimit, CreatedNodes, PackageIdToReferencers, ReferencerX, ReferencerY, true);
+		CreateReferencerNodes(RootNode, RootAsset, 0, ReferencerDepthLimit, CreatedNodes, *PackageIdToReferencersPtr, ReferencerX, ReferencerY, true);
 	}
 
 	// Center the root node among all its children (both dependencies and referencers)
@@ -140,7 +141,7 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 	// Process hard dependencies
 	for (const FAssetDependency& Dependency : ParentAsset->HardDependencies)
 	{
-		TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dependency.PackageId);
+		const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(Dependency.PackageId);
 		if (!DepAssetPtr || !DepAssetPtr->IsValid())
 		{
 			continue;
@@ -181,7 +182,7 @@ void SDependencyGraphPanel::CreateDependencyNodes(TSharedPtr<FGraphNode> ParentN
 	// Process soft dependencies
 	for (const FAssetDependency& Dependency : ParentAsset->SoftDependencies)
 	{
-		TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dependency.PackageId);
+		const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(Dependency.PackageId);
 		if (!DepAssetPtr || !DepAssetPtr->IsValid())
 		{
 			continue;
@@ -250,7 +251,7 @@ void SDependencyGraphPanel::CreateReferencerNodes(TSharedPtr<FGraphNode> ChildNo
 	// Process all referencers
 	for (const FAssetDependency& Referencer : *Referencers)
 	{
-		TSharedPtr<FIoStoreAssetInfo>* RefAssetPtr = PackageIdToAsset.Find(Referencer.PackageId);
+		const TSharedPtr<FIoStoreAssetInfo>* RefAssetPtr = LookupAsset(Referencer.PackageId);
 		if (!RefAssetPtr || !RefAssetPtr->IsValid())
 		{
 			continue;
@@ -591,7 +592,7 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 			// Count hard dependencies
 			for (const FAssetDependency& Dep : SourceAsset->HardDependencies)
 			{
-				TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = LookupAsset(Dep.PackageId);
 				if (TargetAssetPtr && TargetAssetPtr->IsValid())
 				{
 					const FString& TargetContainer = (*TargetAssetPtr)->ContainerName;
@@ -605,7 +606,7 @@ void SDependencyGraphPanel::RebuildGraphContainers(const TArray<TSharedPtr<FIoSt
 			// Count soft dependencies
 			for (const FAssetDependency& Dep : SourceAsset->SoftDependencies)
 			{
-				TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* TargetAssetPtr = LookupAsset(Dep.PackageId);
 				if (TargetAssetPtr && TargetAssetPtr->IsValid())
 				{
 					const FString& TargetContainer = (*TargetAssetPtr)->ContainerName;
@@ -1242,7 +1243,9 @@ void SDependencyGraphPanel::OnMouseCaptureLost(const FCaptureLostEvent& CaptureL
 	bIsPanning = false;
 	bRMBPotentialPan = false;
 	bRMBDragged = false;
-	RightClickedNode.Reset();
+	// Do NOT reset RightClickedNode here — pushing the RMB context menu popup IS what
+	// triggers this capture-lost callback, so clearing the click target would always
+	// fire BEFORE the user could click "Copy Asset", making that entry a no-op.
 }
 
 TSharedPtr<FGraphNode> SDependencyGraphPanel::FindNodeAtPosition(const FVector2D& ScreenPosition, const FGeometry& MyGeometry) const
@@ -2005,7 +2008,7 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 			for (const FAssetDependency& HardDep : Asset->HardDependencies)
 			{
 				// Try to find the dependency asset to get its chunk ID
-				TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(HardDep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(HardDep.PackageId);
 				if (DepAssetPtr && DepAssetPtr->IsValid())
 				{
 					FString DepChunkIdStr;
@@ -2029,7 +2032,7 @@ void SDependencyGraphPanel::CopyNodeAssetToClipboard()
 			for (const FAssetDependency& SoftDep : Asset->SoftDependencies)
 			{
 				// Try to find the dependency asset to get its chunk ID
-				TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(SoftDep.PackageId);
+				const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = LookupAsset(SoftDep.PackageId);
 				if (DepAssetPtr && DepAssetPtr->IsValid())
 				{
 					FString DepChunkIdStr;

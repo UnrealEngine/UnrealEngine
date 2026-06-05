@@ -9,6 +9,7 @@
 #include "SCloudDownloadDialog.h"
 #include "Containers/Ticker.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -27,6 +28,7 @@
 #include "Misc/CommandLine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "SLogWindow.h"
 #include "Styling/AppStyle.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/Paths.h"
@@ -348,6 +350,24 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 						.HintText(LOCTEXT("SearchHint", "Search by name, chunk ID, or package ID..."))
 						.OnTextChanged(this, &SIoStoreDependencyViewer::OnSearchTextChanged)
 					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(6.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SAssignNew(SearchIncludeTagsCheckBox, SCheckBox)
+						.IsChecked(ECheckBoxState::Unchecked)
+						.ToolTipText(LOCTEXT("SearchTagsTooltip",
+							"When enabled, the search box also matches asset tag strings."))
+						.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+						{
+							bSearchIncludeTags = (NewState == ECheckBoxState::Checked);
+							UpdateAssetList();
+						})
+						[
+							SNew(STextBlock).Text(LOCTEXT("SearchTagsLabel", "Match tags"))
+						]
+					]
 				]
 				+ SVerticalBox::Slot()
 				.FillHeight(1.0f)
@@ -660,7 +680,7 @@ SIoStoreDependencyViewer::~SIoStoreDependencyViewer()
 	}
 	if (GraphPanel.IsValid())
 	{
-		GraphPanel->RebuildGraph(nullptr, TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>(), 0);
+		GraphPanel->RebuildGraph(nullptr, nullptr, 0);
 	}
 
 	// Drop the loader — its destructor waits for any in-flight task
@@ -678,6 +698,7 @@ SIoStoreDependencyViewer::~SIoStoreDependencyViewer()
 	HardDependenciesListView.Reset();
 	SoftDependenciesListView.Reset();
 	SearchBox.Reset();
+	SearchIncludeTagsCheckBox.Reset();
 	GraphPanel.Reset();
 }
 
@@ -1024,7 +1045,7 @@ void SIoStoreDependencyViewer::ClearAllData()
 	}
 	if (GraphPanel.IsValid())
 	{
-		GraphPanel->RebuildGraph(nullptr, TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>(), 0);
+		GraphPanel->RebuildGraph(nullptr, nullptr, 0);
 	}
 }
 
@@ -1054,6 +1075,22 @@ void SIoStoreDependencyViewer::UpdateAssetList()
 	}
 	else
 	{
+		// ChunkId / PackageId search compares against their hex stringification,
+		// which would heap-allocate per asset (millions of FStrings per keystroke
+		// on large builds). Skip those two branches when the query can't possibly
+		// match a hex string. Decided once per call.
+		const bool bSearchTextIsHex = [&]()
+		{
+			for (TCHAR C : CurrentSearchText)
+			{
+				if (!FChar::IsHexDigit(C))
+				{
+					return false;
+				}
+			}
+			return true;
+		}();
+
 		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
 		{
 			bool bMatches = false;
@@ -1066,11 +1103,11 @@ void SIoStoreDependencyViewer::UpdateAssetList()
 			{
 				bMatches = true;
 			}
-			else if (LexToString(Asset->ChunkId).Contains(CurrentSearchText))
+			else if (bSearchTextIsHex && LexToString(Asset->ChunkId).Contains(CurrentSearchText))
 			{
 				bMatches = true;
 			}
-			else if (Asset->PackageId.IsValid() && LexToString(Asset->PackageId).Contains(CurrentSearchText))
+			else if (bSearchTextIsHex && Asset->PackageId.IsValid() && LexToString(Asset->PackageId).Contains(CurrentSearchText))
 			{
 				bMatches = true;
 			}
@@ -1078,7 +1115,7 @@ void SIoStoreDependencyViewer::UpdateAssetList()
 			{
 				bMatches = true;
 			}
-			else
+			else if (bSearchIncludeTags)
 			{
 				for (const FString& AssetTag : Asset->Tags)
 				{
@@ -1174,6 +1211,13 @@ void SIoStoreDependencyViewer::UpdateAssetInfoPanel(TSharedPtr<FIoStoreAssetInfo
 		ReferencersCount
 	);
 
+	if (AssetInfo->Tags.Num() > 0)
+	{
+		InfoString += FString::Printf(TEXT("\nTags (%d): %s"),
+			AssetInfo->Tags.Num(),
+			*FString::Join(AssetInfo->Tags, TEXT(", ")));
+	}
+
 	AssetInfoText->SetText(FText::FromString(InfoString));
 
 	CurrentHardDependencies.Empty();
@@ -1228,18 +1272,23 @@ void SIoStoreDependencyViewer::BuildDependencyGraph(TSharedPtr<FIoStoreAssetInfo
 		if (RootAsset.IsValid())
 		{
 			FScopeLock Lock(&Loader->GetDataLock());
-			GraphPanel->SetReferencerMap(Loader->GetPackageIdToReferencers());
-			GraphPanel->RebuildGraph(RootAsset, Loader->GetPackageIdToAsset(), CurrentTreeDepth, CurrentReferencerDepth);
+			GraphPanel->SetReferencerMap(&Loader->GetPackageIdToReferencers());
+			GraphPanel->RebuildGraph(RootAsset, &Loader->GetPackageIdToAsset(), CurrentTreeDepth, CurrentReferencerDepth);
 		}
 		break;
 
 	case EGraphViewMode::AllAssets:
-		GraphPanel->RebuildGraphAllAssets(FilteredAssets, CurrentSelectedAsset);
+		{
+			FScopeLock Lock(&Loader->GetDataLock());
+			GraphPanel->SetPackageIdToAssetMap(&Loader->GetPackageIdToAsset());
+			GraphPanel->RebuildGraphAllAssets(FilteredAssets, CurrentSelectedAsset);
+		}
 		break;
 
 	case EGraphViewMode::ContainerDependencies:
 		{
 			FScopeLock Lock(&Loader->GetDataLock());
+			GraphPanel->SetPackageIdToAssetMap(&Loader->GetPackageIdToAsset());
 			GraphPanel->RebuildGraphContainers(Loader->GetAllAssets());
 		}
 		break;
@@ -1286,6 +1335,15 @@ void SIoStoreDependencyViewer::MakeFileMenu(FMenuBuilder& MenuBuilder)
 		LOCTEXT("ClearTooltip", "Discard the currently-loaded build and free its file handles"),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateLambda([this]() { OnClearClicked(); })));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowLog", "Show Log..."),
+		LOCTEXT("ShowLogTooltip", "Open a window showing this session's engine log (useful for diagnosing failed downloads)"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]()
+		{
+			SLogWindow::ShowWindow(FSlateApplication::Get().FindWidgetWindow(AsShared()));
+		})));
 	MenuBuilder.EndSection();
 
 	// Export section
@@ -1534,10 +1592,17 @@ void SIoStoreDependencyViewer::CopySoftDepsToClipboard()
 
 TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForAssetList(TSharedPtr<FIoStoreAssetInfo> AssetInfo, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	FString SizeStr = FString::Printf(
-		TEXT("%.2f MB excl | %.2f MB incl"),
+	FString Subtitle = FString::Printf(
+		TEXT("%s | %.2f MB excl | %.2f MB incl"),
+		*AssetInfo->ContainerName,
 		AssetInfo->Size / (1024.0 * 1024.0),
 		AssetInfo->InclusiveSize / (1024.0 * 1024.0));
+	if (AssetInfo->Tags.Num() > 0)
+	{
+		Subtitle += FString::Printf(TEXT(" | %d tag%s"),
+			AssetInfo->Tags.Num(),
+			AssetInfo->Tags.Num() == 1 ? TEXT("") : TEXT("s"));
+	}
 
 	return SNew(STableRow<TSharedPtr<FIoStoreAssetInfo>>, OwnerTable)
 		[
@@ -1553,7 +1618,7 @@ TSharedRef<ITableRow> SIoStoreDependencyViewer::OnGenerateRowForAssetList(TShare
 			.AutoHeight()
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(FString::Printf(TEXT("%s | %s"), *AssetInfo->ContainerName, *SizeStr)))
+				.Text(FText::FromString(Subtitle))
 				.Font(FAppStyle::GetFontStyle("SmallFont"))
 				.ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f))
 			]
@@ -1592,7 +1657,7 @@ void SIoStoreDependencyViewer::OnAssetListSelectionChanged(TSharedPtr<FIoStoreAs
 		UpdateAssetInfoPanel(nullptr);
 		if (GraphPanel.IsValid())
 		{
-			GraphPanel->RebuildGraph(nullptr, TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>(), 0);
+			GraphPanel->RebuildGraph(nullptr, nullptr, 0);
 		}
 	}
 }

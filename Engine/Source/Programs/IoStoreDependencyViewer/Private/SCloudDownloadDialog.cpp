@@ -22,6 +22,7 @@
 #include "PartialDownloadPlatformFile.h"
 #include "IoStoreConfigHelpers.h"
 #include "IoStoreZenQuery.h"
+#include "SLogWindow.h"
 #include "Internationalization/Regex.h"
 
 void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindow> InParentWindow)
@@ -636,8 +637,16 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		UE_LOGF(LogTemp, Error, "Download failed: %ls", *ErrorMessage);
 		if (!bCancelRequested && StatusTextBlock.IsValid())
 		{
-			StatusTextBlock->SetText(FText::FromString(TEXT("Error: Download failed")));
+			// Show the real reason inline instead of a generic "Download failed" stub —
+			// ErrorMessage now carries zen.exe's summary line and any error/FAIL lines
+			// it emitted (see IoStoreZenQuery::DownloadBuild).
+			StatusTextBlock->SetText(FText::FromString(FString::Printf(TEXT("Error: %s"), *ErrorMessage)));
 			StatusTextBlock->SetColorAndOpacity(FLinearColor::Red);
+
+			// Pop the log window so the user has the full zen.exe transcript at hand
+			// without going hunting in the Saved/Logs folder. Filtered to errors and
+			// warnings by default — they can clear that filter to see everything.
+			SLogWindow::ShowWindow(ParentWindow.Pin(), /*bErrorsOnly*/ true);
 		}
 		return false;
 	}

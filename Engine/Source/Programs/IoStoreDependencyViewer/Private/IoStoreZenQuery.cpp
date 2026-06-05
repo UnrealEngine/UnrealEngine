@@ -494,9 +494,49 @@ bool DownloadBuild(const FString& ZenExePath, const FString& OidcExePath, const 
 
 	UE_LOGF(LogTemp, Display, "zen.exe download completed with exit code: %d", ExitCode);
 
+	// Extract the most-informative line(s) from zen.exe output to surface in user-facing errors.
+	// Useful signals tend to be "Downloaded X" (final summary) and any "error:" / "FAIL" lines.
+	auto ExtractZenSignal = [&Result]() -> FString
+	{
+		TArray<FString> Lines;
+		Result.ParseIntoArrayLines(Lines, /*bCullEmpty*/ true);
+		FString DownloadedLine;
+		TArray<FString> ErrorLines;
+		for (const FString& Line : Lines)
+		{
+			if (Line.StartsWith(TEXT("Downloaded ")) && Line.Contains(TEXT("bits/s")))
+			{
+				DownloadedLine = Line.TrimStartAndEnd();
+			}
+			else if (Line.Contains(TEXT("error:"), ESearchCase::IgnoreCase)
+				  || Line.Contains(TEXT("FAIL"), ESearchCase::CaseSensitive)
+				  || Line.StartsWith(TEXT("Error")))
+			{
+				ErrorLines.Add(Line.TrimStartAndEnd());
+			}
+		}
+		FString Out;
+		if (!DownloadedLine.IsEmpty()) Out = DownloadedLine;
+		if (ErrorLines.Num() > 0)
+		{
+			// Keep the message bounded — first 3 error lines is usually enough context.
+			const int32 KeepCount = FMath::Min(3, ErrorLines.Num());
+			for (int32 i = 0; i < KeepCount; ++i)
+			{
+				if (!Out.IsEmpty()) Out += TEXT("\n");
+				Out += ErrorLines[i];
+			}
+		}
+		return Out;
+	};
+
 	if (ExitCode != 0)
 	{
-		OutError = FString::Printf(TEXT("Download failed. Exit code: %d"), ExitCode);
+		const FString ZenSignal = ExtractZenSignal();
+		OutError = FString::Printf(TEXT("zen.exe exited with code %d.%s%s"),
+			ExitCode,
+			ZenSignal.IsEmpty() ? TEXT("") : TEXT("\n"),
+			*ZenSignal);
 		UE_LOGF(LogTemp, Error, "%ls", *OutError);
 		UE_LOGF(LogTemp, Error, "zen.exe output (last 1000 chars): %ls", *Result.Right(1000));
 		return false;
@@ -511,10 +551,19 @@ bool DownloadBuild(const FString& ZenExePath, const FString& OidcExePath, const 
 		DownloadedUtocFiles.Num(), DownloadedOnDemandFiles.Num());
 	if (DownloadedUtocFiles.Num() == 0 && DownloadedOnDemandFiles.Num() == 0)
 	{
-		OutError = FString::Printf(TEXT("No .utoc or .uondemandtoc files found after download. Check logs for details."));
+		// Common cause: zen succeeded but matched zero files for the wildcard, usually
+		// because the build has no TOCs at all (e.g. a non-IoStore build) or the platform
+		// folder we're looking in is empty. Include the zen summary so the user can see
+		// "Downloaded 0B" rather than guessing.
+		const FString ZenSignal = ExtractZenSignal();
+		OutError = FString::Printf(
+			TEXT("No .utoc or .uondemandtoc files found after download.\n")
+			TEXT("Directory: %s\n")
+			TEXT("Wildcard:  %s%s%s"),
+			*LocalPath, *Wildcard,
+			ZenSignal.IsEmpty() ? TEXT("") : TEXT("\nzen.exe: "),
+			*ZenSignal);
 		UE_LOGF(LogTemp, Error, "%ls", *OutError);
-		UE_LOGF(LogTemp, Error, "Download directory: %ls", *LocalPath);
-		UE_LOGF(LogTemp, Error, "Wildcard used: %ls", *Wildcard);
 		return false;
 	}
 
