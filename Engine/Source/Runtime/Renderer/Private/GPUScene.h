@@ -370,6 +370,9 @@ private:
 	// set to true if the requested (cvar) tile size is >0, otherwise the tile size is re-derived from the instance count
 	bool bUseTiledInstanceDataLayout = true;
 
+	// One-way latch that allows allocating GPU Scene as a reserved resource (when it is large enough)
+	bool bAllowReservedResources = false;
+
 	// log2(TileSize) in number of instances, thus the tile-size in memory is #float4s per instance * tilesize
 	int32 InstanceDataTileSizeLog2 = -1;
 
