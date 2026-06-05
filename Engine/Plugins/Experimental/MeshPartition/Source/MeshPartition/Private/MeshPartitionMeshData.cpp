@@ -648,7 +648,7 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 	}
 	OutDynamicMesh.EndUnsafeTrianglesInsert();
 
-	if (NumDuplicatedVertices > 0 || NumUninsertableTriangles > 0)
+	if (NumUninsertableTriangles > 0)
 	{
 		UE_LOGF(LogMegaMesh, Warning,
 			"FMeshData::ConvertToDynamicMesh: duplicated %d vertex/vertices to resolve non-manifold triangles; %d of %d source triangles still could not be represented (degenerate or duplicate) and were skipped.",
