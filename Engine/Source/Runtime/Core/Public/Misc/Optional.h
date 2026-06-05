@@ -303,6 +303,26 @@ public:
 		return *Result;
 	}
 
+	/**
+	 * Returns a reference to the contained value, emplacing one from the supplied arguments if the optional is unset.
+	 */
+	template <typename... ArgsType>
+		requires (std::is_constructible_v<OptionalType, ArgsType...>)
+	OptionalType& GetValueOrEmplace(ArgsType&&... Args) &
+	{
+		if (!IsSet())
+		{
+			return Emplace(Forward<ArgsType>(Args)...);
+		}
+		return this->TypedValue;
+	}
+	template <typename... ArgsType>
+		requires (std::is_constructible_v<OptionalType, ArgsType...>)
+	UE_FORCEINLINE_HINT OptionalType&& GetValueOrEmplace(ArgsType&&... Args) &&
+	{
+		return MoveTempIfPossible(GetValueOrEmplace(Forward<ArgsType>(Args)...));
+	}
+
 	[[nodiscard]] friend constexpr bool operator==(const TOptional& Lhs, const TOptional& Rhs)
 	{
 		bool bIsLhsSet = Lhs.IsSet();
