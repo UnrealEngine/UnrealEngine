@@ -553,14 +553,14 @@ FClothEditorSimulationVisualization::FClothEditorSimulationVisualization()
 }
 
 
-void FClothEditorSimulationVisualization::ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, FEditorViewportClient& ViewportClient, const TFunction<UChaosClothComponent*()>& GetClothComponentFunc)
+void FClothEditorSimulationVisualization::ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, const TFunction<UChaosClothComponent*()>& GetClothComponentFunc)
 {
 	MenuBuilder.BeginSection(TEXT("ChaosSimulation_Visualizations"), LOCTEXT("ClothVisualizationSection", "Chaos Cloth Visualization"));
 	{
 		for (uint32 OptionIndex = 0; OptionIndex < Private::FVisualizationOption::Count; ++OptionIndex)
 		{
 			// Handler for visualization entry being clicked
-			const FExecuteAction ExecuteAction = FExecuteAction::CreateLambda([this, OptionIndex, ViewportClientPtr = &ViewportClient, GetClothComponentFunc]()
+			const FExecuteAction ExecuteAction = FExecuteAction::CreateLambda([this, OptionIndex, GetClothComponentFunc]()
 			{
 				Flags[OptionIndex] = !Flags[OptionIndex];
 
@@ -581,11 +581,7 @@ void FClothEditorSimulationVisualization::ExtendViewportShowMenu(FMenuBuilder& M
 					}
 
 					// refresh the view
-					if (ViewportClientPtr)
-					{
-						ViewportClientPtr->Invalidate();
-					}
-
+					OnInvalidateViewport.ExecuteIfBound();
 				}
 			});
 
@@ -610,7 +606,15 @@ void FClothEditorSimulationVisualization::ExtendViewportShowMenu(FMenuBuilder& M
 {
 	TWeakPtr<FChaosClothAssetEditor3DViewportClient> ViewportClientWeakPtr(ViewportClient);
 
-	ExtendViewportShowMenu(MenuBuilder, ViewportClient.Get(), [ViewportClientWeakPtr]() -> UChaosClothComponent*
+	OnInvalidateViewport = FSimpleDelegate::CreateLambda([ViewportClientWeakPtr]()
+	{
+		if (TSharedPtr<FChaosClothAssetEditor3DViewportClient> ViewportClient = ViewportClientWeakPtr.Pin())
+		{
+			ViewportClient->Invalidate();
+		}
+	});
+
+	ExtendViewportShowMenu(MenuBuilder, [ViewportClientWeakPtr]() -> UChaosClothComponent*
 	{
 		if (TSharedPtr<FChaosClothAssetEditor3DViewportClient> ViewportClient = ViewportClientWeakPtr.Pin())
 		{
@@ -626,7 +630,15 @@ void FClothEditorSimulationVisualization::ExtendViewportShowMenu(FMenuBuilder& M
 {
 	TWeakPtr<FDataflowSimulationViewportClient> ViewportClientWeakPtr(ViewportClient);
 
-	ExtendViewportShowMenu(MenuBuilder, ViewportClient.Get(), [ViewportClientWeakPtr]() -> UChaosClothComponent*
+	OnInvalidateViewport = FSimpleDelegate::CreateLambda([ViewportClientWeakPtr]()
+	{
+		if (TSharedPtr<FDataflowSimulationViewportClient> ViewportClient = ViewportClientWeakPtr.Pin())
+		{
+			ViewportClient->Invalidate();
+		}
+	});
+
+	ExtendViewportShowMenu(MenuBuilder, [ViewportClientWeakPtr]() -> UChaosClothComponent*
 	{
 		if (TSharedPtr<FDataflowSimulationViewportClient> ViewportClient = ViewportClientWeakPtr.Pin())
 		{
@@ -652,9 +664,10 @@ void FClothEditorSimulationVisualization::ExtendViewportShowMenuNameSelector(FMe
 	SelectionData.Selector =
 		SNew(STextComboBox)
 		.OptionsSource(&SelectionData.Names)
-		.OnSelectionChanged(STextComboBox::FOnTextSelectionChanged::CreateLambda([&SelectionData](TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
+		.OnSelectionChanged(STextComboBox::FOnTextSelectionChanged::CreateLambda([this, &SelectionData](TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo)
 			{
 				SelectionData.CurrentlySelectedName = Selection;
+				OnInvalidateViewport.ExecuteIfBound();
 			}))
 		.InitiallySelectedItem(SelectionData.CurrentlySelectedName);
 
@@ -668,7 +681,11 @@ void FClothEditorSimulationVisualization::ExtendViewportShowMenuSpinBox(FMenuBui
 	TSharedRef<SWidget> SpinBox =
 		SNew(SSpinBox<T>)
 		.Value(Value)
-		.OnValueChanged_Lambda([&Value](T NewValue) { Value = NewValue; })
+		.OnValueChanged_Lambda([this, &Value](T NewValue) 
+			{ 
+				Value = NewValue; 
+				OnInvalidateViewport.ExecuteIfBound();
+			})
 		.MinValue(MinValue)
 		.MaxValue(MaxValue)
 		.MinSliderValue(MinSliderValue)

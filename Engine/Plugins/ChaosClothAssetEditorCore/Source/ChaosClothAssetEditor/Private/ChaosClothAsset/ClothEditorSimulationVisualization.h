@@ -2,6 +2,7 @@
 
 #pragma once
 #include "Containers/BitArray.h"
+#include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 
 class FMenuBuilder;
@@ -75,7 +76,7 @@ private:
 	};
 
 
-	void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, FEditorViewportClient& ViewportClient, const TFunction<UChaosClothComponent*()>& GetClothComponentFunc);
+	void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, const TFunction<UChaosClothComponent*()>& GetClothComponentFunc);
 
 	/** Return whether or not - given the current enabled options - the simulation should be disabled. */
 	bool ShouldDisableSimulation() const;
@@ -86,6 +87,8 @@ private:
 	void ExtendViewportShowMenuNameSelector(FMenuBuilder& MenuBuilder, FNameSelectionData& SelectionData, const FText& ToolTipText);
 
 private:
+	/** Invalidates the owning viewport when a visualization selection changes. Bound in ExtendViewportShowMenu. */
+	FSimpleDelegate OnInvalidateViewport;
 	/** Flags used to store the checked status for the visualization options. */
 	TBitArray<> Flags;
 	FNameSelectionData WeightMapSelection;
