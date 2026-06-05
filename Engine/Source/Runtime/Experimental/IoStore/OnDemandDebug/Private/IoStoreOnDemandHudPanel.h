@@ -1,15 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
 
 #include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Templates/UniquePtr.h"
 
 class UCanvas;
 class APlayerController;
 
 namespace UE::IoStore
 {
+
+class FPersistentCVarSettings;
 
 class FIoStoreOnDemandHudPanel
 {
@@ -44,6 +48,9 @@ private:
 	FThroughputReadout UpdateThroughputHistory(double Now);
 
 	FDelegateHandle DebugDrawDelegateHandle;
+
+	/** Persists the hud's customization cvars across sessions and provides the iax.HudResetToDefault command. */
+	TUniquePtr<FPersistentCVarSettings> HudSettings;
 
 	/**
 	 * Stabilized throughput samples, newest first. Once per second the value that has settled out of the newest API

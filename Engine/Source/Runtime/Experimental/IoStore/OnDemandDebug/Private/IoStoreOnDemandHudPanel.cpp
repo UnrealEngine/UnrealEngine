@@ -10,6 +10,7 @@
 #include "Engine/GameViewportClient.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "PersistentCVarSettings.h"
 
 namespace UE::IoStore
 {
@@ -76,6 +77,23 @@ static FAutoConsoleVariableRef CVar_IaxHudHoverOpacityScale(
 	GIaxHudHoverOpacityScale,
 	TEXT("Opacity of the whole IAX debug hud as a percentage while the mouse is over it, so it stops obscuring the UI behind it. 100 = normal opacity, 0 = fully hidden."),
 	ECVF_Default);
+
+/**
+ * The hud customization cvars persisted across sessions, managed by the panel's FPersistentCVarSettings. The
+ * names double as the keys written to its config section. The top-level iax.ShowDebugHud visibility toggle is
+ * deliberately absent, so a debug hud left on does not silently reappear next session.
+ */
+static const TCHAR* const GHudPersistentCVarNames[] =
+{
+	TEXT("iax.HudPos"),
+	TEXT("iax.HudOpacity"),
+	TEXT("iax.HudShowDataRate"),
+	TEXT("iax.HudShowDataRateCap"),
+	TEXT("iax.HudShowDataRateValues"),
+	TEXT("iax.HudDataRateSampleCount"),
+	TEXT("iax.HudScale"),
+	TEXT("iax.HudHoverOpacityScale"),
+};
 
 /** Returns Color with its alpha multiplied by OpacityScale. Used to fade the whole HUD uniformly while the mouse is over it. */
 static FLinearColor WithScaledAlpha(FLinearColor Color, float OpacityScale)
@@ -457,6 +475,12 @@ static void DrawStatLines(
 FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 {
 	LastThroughputPollTime = FPlatformTime::Seconds();
+
+	HudSettings = MakeUnique<FPersistentCVarSettings>(
+		TEXT("IoStoreOnDemand.DebugHud"),
+		GHudPersistentCVarNames,
+		TEXT("iax.HudResetToDefault"),
+		TEXT("Clear the saved IAX debug hud settings and restore the built-in defaults."));
 
 	// Render through the debug draw service. The service invokes the callback during the viewport
 	// draw, when the viewport debug canvas is valid, so there is no viewport binding to miss and no
