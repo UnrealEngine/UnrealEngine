@@ -43,7 +43,7 @@ static TAutoConsoleVariable<int32> CVarLumenIrradianceFieldNumProbesToTraceBudge
 	TEXT("r.Lumen.IrradianceFieldGather.NumProbesToTraceBudget"),
 	100,
 	TEXT("Number of radiance cache probes that can be updated per frame."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldGridResolution = 64;
@@ -58,8 +58,8 @@ int32 GLumenIrradianceFieldProbeResolution = 16;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.ProbeResolution"),
 	GLumenIrradianceFieldProbeResolution,
-	TEXT("Resolution of the probe's 2d radiance layout.  The number of rays traced for the probe will be ProbeResolution ^ 2"),
-	ECVF_RenderThreadSafe
+	TEXT("Resolution of the probe's 2d radiance layout.  The number of rays traced for the probe will be ProbeResolution ^ 2. This must match occlusion probe resolution currently."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldProbeIrradianceResolution = 6;
@@ -67,22 +67,22 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeIrradianceResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.IrradianceProbeResolution"),
 	GLumenIrradianceFieldProbeIrradianceResolution,
 	TEXT("Resolution of the probe's 2d irradiance layout."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldProbeOcclusionResolution = 16;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeOcclusionResolution(
 	TEXT("r.Lumen.IrradianceFieldGather.OcclusionProbeResolution"),
 	GLumenIrradianceFieldProbeOcclusionResolution,
-	TEXT("Resolution of the probe's 2d occlusion layout."),
-	ECVF_RenderThreadSafe
+	TEXT("Resolution of the probe's 2d occlusion layout. This must match radiance probe resolution currently."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarLumenIrradianceFieldNumMipmaps(
 	TEXT("r.Lumen.IrradianceFieldGather.NumMipmaps"),
 	3,
 	TEXT("Number of radiance cache mipmaps."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldProbeAtlasResolutionInProbes = 128;
@@ -90,7 +90,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldProbeAtlasResolutionInProbes(
 	TEXT("r.Lumen.IrradianceFieldGather.ProbeAtlasResolutionInProbes"),
 	GLumenIrradianceFieldProbeAtlasResolutionInProbes,
 	TEXT("Number of probes along one dimension of the probe atlas cache texture.  This controls the memory usage of the cache.  Overflow currently results in incorrect rendering."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 float GLumenIrradianceFieldProbeOcclusionBias = .8f;
@@ -122,7 +122,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldInterpolateDownsampleFactor(
 	TEXT("r.Lumen.IrradianceFieldGather.InterpolateDownsampleFactor"),
 	GLumenIrradianceFieldInterpolateDownsampleFactor,
 	TEXT("Downsample factor for Irradiance Field interpolation and shading."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldAdaptivePlacement = 0;
@@ -130,7 +130,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldAdaptivePlacement(
 	TEXT("r.Lumen.IrradianceFieldGather.AdaptivePlacement"),
 	GLumenIrradianceFieldAdaptivePlacement,
 	TEXT("Whether to place new probes where interpolation fails due to occlusion."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldAdaptivePlacementInterpolationFeedbackTileSize = 8;
@@ -138,7 +138,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldAdaptivePlacementInterpolationFe
 	TEXT("r.Lumen.IrradianceFieldGather.AdaptivePlacement.InterpolationFeedbackTileSize"),
 	GLumenIrradianceFieldAdaptivePlacementInterpolationFeedbackTileSize,
 	TEXT("One pixel in every screen tile will process interpolation failures for adaptive probe placement."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 float GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular = .8f;
@@ -146,7 +146,7 @@ FAutoConsoleVariableRef CVarLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecu
 	TEXT("r.Lumen.IrradianceFieldGather.MaxRoughnessToEvaluateRoughSpecular"),
 	GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular,
 	TEXT("Maximum material roughness to evaluate rough specular for. Pixels with roughness larger than this will reuse diffuse GI as their specular GI."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 int32 GLumenIrradianceFieldMarkProbesDownsampleFactor = 2;
