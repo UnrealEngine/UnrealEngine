@@ -1332,7 +1332,7 @@ namespace uba
 			if (!msg.Send(reader))
 			{
 				if (!bucket.sendCorrupted.exchange(true))
-					m_logger.Warning(TC("Disabling cache stores for bucket %u this session: path table send failed (error %u; server scratch table may be out of sync)"), bucket.id, msg.GetError());
+					m_logger.Debug(TC("Disabling cache stores for bucket %u this session: path table send failed (error %u; server scratch table may be out of sync)"), bucket.id, msg.GetError());
 				return false;
 			}
 
@@ -1368,7 +1368,7 @@ namespace uba
 			if (!msg.Send(reader))
 			{
 				if (!bucket.sendCorrupted.exchange(true))
-					m_logger.Warning(TC("Disabling cache stores for bucket %u this session: cas key table send failed (error %u; server scratch table may be out of sync)"), bucket.id, msg.GetError());
+					m_logger.Debug(TC("Disabling cache stores for bucket %u this session: cas key table send failed (error %u; server scratch table may be out of sync)"), bucket.id, msg.GetError());
 				return false;
 			}
 
