@@ -31,6 +31,7 @@
 #include "Stats/StatsHierarchical.h"
 #include "String/ParseTokens.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectHash.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/StringOutputDevice.h"
 
@@ -4651,6 +4652,43 @@ void IRigVMEditorAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMColl
 						bFunctionGraphExists = true;
 						break;
 					}
+				}
+			}
+
+			// If not tracked in the transient FunctionGraphs array (which is wiped on
+			// load and cleared during rebuilds), reuse an orphaned-but-valid instance already parented
+			// to this asset instead of spawning a duplicate. Duplicate function EdGraph instances
+			// desynced the editor's graph tab / SGraphPanel subscription from the instance that live
+			// edits actually mutate, so a node added after reopen never got a widget. Persistent
+			// UBlueprint-backed rigs don't hit this (their FunctionGraphs are serialized); this restores
+			// the same single-stable-instance behaviour for Blueprint-independent rigs.
+			if (!bFunctionGraphExists)
+			{
+				URigVMEdGraph* ReusedGraph = nullptr;
+				ForEachObjectWithOuter(GetObject(),
+					[&ReusedGraph, &ContainedGraph](UObject* InObject)
+					{
+						if (ReusedGraph != nullptr)
+						{
+							return;
+						}
+						if (URigVMEdGraph* RigFunctionGraph = Cast<URigVMEdGraph>(InObject))
+						{
+							if (RigFunctionGraph->bIsFunctionDefinition
+								&& IsValid(RigFunctionGraph)
+								&& RigFunctionGraph->ModelNodePath == ContainedGraph->GetNodePath())
+							{
+								ReusedGraph = RigFunctionGraph;
+							}
+						}
+					});
+
+				if (ReusedGraph != nullptr)
+				{
+					bFunctionGraphExists = true;
+					GetFunctionGraphs().AddUnique(ReusedGraph);
+					ReusedGraph->InitializeFromAsset(GetObject());
+					GetOrCreateController(ContainedGraph)->ResendAllNotifications();
 				}
 			}
 
