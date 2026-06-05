@@ -1156,6 +1156,19 @@ void FOutputLogTextLayoutMarshaller::ClearMessages()
 	MakeDirty();
 }
 
+void FOutputLogTextLayoutMarshaller::TrimFront(const int32 Count)
+{
+	const int32 ClampedCount = FMath::Clamp(Count, 0, Messages.Num());
+	if (ClampedCount == 0)
+	{
+		return;
+	}
+	Messages.RemoveAt(0, ClampedCount, EAllowShrinking::No);
+	NextPendingMessageIndex = FMath::Max(0, NextPendingMessageIndex - ClampedCount);
+	bNumMessagesCacheDirty = true;
+	MakeDirty();
+}
+
 void FOutputLogTextLayoutMarshaller::CountMessages()
 {
 	// Do not re-count if not dirty

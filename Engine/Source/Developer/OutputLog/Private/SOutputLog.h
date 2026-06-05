@@ -581,6 +581,7 @@ public:
 	bool AppendPendingMessage(const TCHAR* InText, const ELogVerbosity::Type InVerbosity, const FName& InCategory);
 	bool SubmitPendingMessages();
 	void ClearMessages();
+	void TrimFront(const int32 Count);
 
 	void CountMessages();
 
