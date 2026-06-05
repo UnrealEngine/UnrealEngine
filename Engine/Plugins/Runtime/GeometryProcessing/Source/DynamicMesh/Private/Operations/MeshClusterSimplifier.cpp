@@ -354,8 +354,7 @@ namespace UE::MeshClusterSimplifyLocals
 	static void PreserveCollapsedClusters(const MeshType& InMesh, const MeshConnType& InMeshConnectivity,
 		TArray<bool>& ClusterInOutput,
 		TArray<int32>& Source, TArray<float>& SourceDist, const FSimplifyOptions& SimplifyOptions,
-		const TArray<EElemTag>& EdgeTags, const TArray<EElemTag>& VertexTags, TArray<float>& TargetLengths, float MinTargetLength,
-		const FVertexBuckets& VertexIDBuckets)
+		const TArray<EElemTag>& EdgeTags, const TArray<EElemTag>& VertexTags, TArray<float>& TargetLengths, float MinTargetLength)
 	{
 		for (int32 PassIdx = 0; PassIdx < SimplifyOptions.MaxPreserveCollapsedClusterPasses; ++PassIdx)
 		{
@@ -426,8 +425,7 @@ namespace UE::MeshClusterSimplifyLocals
 		TArray<bool>& ClusterInOutput,
 		bool& bOutResultHasDuplicateVertices,
 		const InMeshType& InMesh, const InMeshConnType& InMeshConnectivity, TArray<int32>& Source, TArray<float>& SourceDist, const FSimplifyOptions& SimplifyOptions,
-		const TArray<EElemTag>& EdgeTags, TArray<EElemTag>& VertexTags, const TArray<float>& TargetLengths, float MinTargetLength,
-		FVertexBuckets& ProcessBuckets)
+		const TArray<EElemTag>& EdgeTags, TArray<EElemTag>& VertexTags, const TArray<float>& TargetLengths, float MinTargetLength)
 	{
 		TArray<int32> ToResVID;
 
@@ -525,8 +523,10 @@ namespace UE::MeshClusterSimplifyLocals
 				{
 					VertexTags[VID] = EElemTag::Fixed;
 				}
-				ProcessBuckets[0] = MoveTemp(SourceVIDToFix);
-				ClusterVerticesByRegionGrowth(InMesh, InMeshConnectivity, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength, ProcessBuckets);
+				// Seed a fresh recluster pass from just the newly-fixed vertices (all other buckets empty)
+				FVertexBuckets ReclusterBuckets;
+				ReclusterBuckets[0] = MoveTemp(SourceVIDToFix);
+				ClusterVerticesByRegionGrowth(InMesh, InMeshConnectivity, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength, ReclusterBuckets);
 				FindClustersInOutput(InMesh, Source, ClusterInOutput);
 				continue;
 			}
@@ -534,6 +534,174 @@ namespace UE::MeshClusterSimplifyLocals
 			// Accept the result mesh triangulation
 			break;
 		}
+	}
+
+	// Intermediate state of setup and clustering stages of the simplifier
+	struct FClusteredState
+	{
+		TArray<EElemTag>  EdgeTags;
+		TArray<EElemTag>  VertexTags;
+		TArray<float>     TargetLengths;
+		float             MinTargetLength = FMathf::MaxReal;
+		TArray<int32>     Source;
+		TArray<float>     SourceDist;
+		TArray<bool>      ClusterInOutput;
+	};
+
+	// Run initial steps of the cluster simplifier -- tagging, cluster growth, and optional fix-up for collapsed clusters
+	template<typename MeshType, typename MeshConnType, typename TagEdgeFnType, typename IsSeamIntersectionVertexFnType>
+	void RunSetupAndClusterGrowth(
+		const MeshType& InMesh, const MeshConnType& InMeshConnectivity,
+		TagEdgeFnType&& TagEdgeFromAttributes, IsSeamIntersectionVertexFnType&& IsSeamIntersectionVertex,
+		const FSimplifyOptions& SimplifyOptions, FClusteredState& OutState)
+	{
+		// Step 1: tag edges/vertices with their constraint level
+		TagVerticesAndEdges(InMesh, InMeshConnectivity,
+			TagEdgeFromAttributes, IsSeamIntersectionVertex,
+			SimplifyOptions, OutState.EdgeTags, OutState.VertexTags);
+
+		OutState.TargetLengths = InitTargetLengths(InMesh, OutState.MinTargetLength, SimplifyOptions);
+
+		// Step 2: bucket vertices by constraint tag, then grow clusters via region growth
+		FVertexBuckets ProcessBuckets;
+		for (int32 VID = 0, MaxVID = InMesh.MaxVertexID(); VID < MaxVID; ++VID)
+		{
+			if (InMesh.IsVertex(VID))
+			{
+				ProcessBuckets[(int32)OutState.VertexTags[VID]].Add(VID);
+			}
+		}
+
+		OutState.Source.Init(INDEX_NONE, InMesh.MaxVertexID());
+		OutState.SourceDist.Init(FMathf::MaxReal, InMesh.MaxVertexID());
+
+		ClusterVerticesByRegionGrowth(InMesh, InMeshConnectivity, OutState.Source, OutState.SourceDist,
+			SimplifyOptions, OutState.EdgeTags, OutState.VertexTags, OutState.TargetLengths, OutState.MinTargetLength,
+			ProcessBuckets);
+
+		// Step 2.5: determine which clusters are in the output, and optionally reduce target lengths to preserve missing clusters
+		FindClustersInOutput(InMesh, OutState.Source, OutState.ClusterInOutput);
+		PreserveCollapsedClusters(InMesh, InMeshConnectivity, OutState.ClusterInOutput,
+			OutState.Source, OutState.SourceDist, SimplifyOptions,
+			OutState.EdgeTags, OutState.VertexTags, OutState.TargetLengths, OutState.MinTargetLength);
+	}
+
+	// Computes FDynamicMesh3 edge constraints for polygroup / material / UV / normal / tangent / color seam attributes
+	static EElemTag GetDynamicMeshEdgeConstraintLevel(
+		const FDynamicMesh3& InMesh, const FSimplifyOptions& SimplifyOptions, int32 EID, EElemTag UseTag)
+	{
+		if (IsMoreConstrained(SimplifyOptions.PreserveEdges.PolyGroup, UseTag) && InMesh.IsGroupBoundaryEdge(EID))
+		{
+			UseTag = SimplifyOptions.PreserveEdges.PolyGroup;
+		}
+
+		const FDynamicMeshAttributeSet* InAttribs = InMesh.Attributes();
+		if (InAttribs)
+		{
+			if (IsMoreConstrained(SimplifyOptions.PreserveEdges.Material, UseTag) && InAttribs->IsMaterialBoundaryEdge(EID))
+			{
+				UseTag = SimplifyOptions.PreserveEdges.Material;
+			}
+
+			if (IsMoreConstrained(SimplifyOptions.PreserveEdges.UVSeam, UseTag))
+			{
+				for (int32 UVLayer = 0; UVLayer < InAttribs->NumUVLayers(); ++UVLayer)
+				{
+					if (InAttribs->GetUVLayer(UVLayer)->IsSeamEdge(EID))
+					{
+						UseTag = SimplifyOptions.PreserveEdges.UVSeam;
+						break;
+					}
+				}
+			}
+			if (IsMoreConstrained(SimplifyOptions.PreserveEdges.TangentSeam, UseTag))
+			{
+				for (int32 NormalLayer = 1; NormalLayer < InAttribs->NumNormalLayers(); ++NormalLayer)
+				{
+					if (InAttribs->GetNormalLayer(NormalLayer)->IsSeamEdge(EID))
+					{
+						UseTag = SimplifyOptions.PreserveEdges.TangentSeam;
+						break;
+					}
+				}
+			}
+			if (IsMoreConstrained(SimplifyOptions.PreserveEdges.NormalSeam, UseTag))
+			{
+				if (const FDynamicMeshNormalOverlay* Normals = InAttribs->PrimaryNormals())
+				{
+					if (Normals->IsSeamEdge(EID))
+					{
+						UseTag = SimplifyOptions.PreserveEdges.NormalSeam;
+					}
+				}
+			}
+			if (IsMoreConstrained(SimplifyOptions.PreserveEdges.ColorSeam, UseTag))
+			{
+				if (const FDynamicMeshColorOverlay* Colors = InAttribs->PrimaryColors())
+				{
+					if (Colors->IsSeamEdge(EID))
+					{
+						UseTag = SimplifyOptions.PreserveEdges.ColorSeam;
+					}
+				}
+			}
+		}
+
+		return UseTag;
+	}
+
+	// @return true at vertices where preserved seam types meet (these must be kept 'Fixed')
+	static bool IsDynamicMeshSeamIntersectionVertex(
+		const FDynamicMesh3& InMesh, const FSimplifyOptions& SimplifyOptions, int32 VID)
+	{
+		const FDynamicMeshAttributeSet* InAttribs = InMesh.Attributes();
+		if (!InAttribs)
+		{
+			return false;
+		}
+
+		if (SimplifyOptions.PreserveEdges.UVSeam == EElemTag::Constrained)
+		{
+			for (int32 Layer = 0; Layer < InAttribs->NumUVLayers(); ++Layer)
+			{
+				if (InAttribs->GetUVLayer(Layer)->IsSeamIntersectionVertex(VID))
+				{
+					return true;
+				}
+			}
+		}
+		if (SimplifyOptions.PreserveEdges.NormalSeam == EElemTag::Constrained)
+		{
+			if (const FDynamicMeshNormalOverlay* Normals = InAttribs->PrimaryNormals())
+			{
+				if (Normals->IsSeamIntersectionVertex(VID))
+				{
+					return true;
+				}
+			}
+		}
+		if (SimplifyOptions.PreserveEdges.TangentSeam == EElemTag::Constrained)
+		{
+			for (int32 Layer = 1; Layer < InAttribs->NumNormalLayers(); ++Layer)
+			{
+				if (InAttribs->GetNormalLayer(Layer)->IsSeamIntersectionVertex(VID))
+				{
+					return true;
+				}
+			}
+		}
+		if (SimplifyOptions.PreserveEdges.ColorSeam == EElemTag::Constrained)
+		{
+			if (const FDynamicMeshColorOverlay* Colors = InAttribs->PrimaryColors())
+			{
+				if (Colors->IsSeamIntersectionVertex(VID))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 }
 
@@ -562,158 +730,16 @@ bool Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& ResultMesh, const FSim
 	// TODO: optionally also compute some vertex curvature feature & sort by it, to favor capturing less flat parts of the input shape?
 
 	///
-	/// Step 1, Data Prep: Translate all mesh constraint options to simple per-edge and per-vertex tags, so we know what to try to especially preserve in the result
+	/// Step 1 & 2:
+	///  - Data Prep: Translate all mesh constraint options to simple per-edge and per-vertex tags, so we know what to try to especially preserve in the result
+	///  - Clustering: Grow vertex clusters out to the target edge length size
 	///
 	
-	auto GetEdgeConstraintLevelFromAttributes =
-		[InAttribs, &InMesh, &SimplifyOptions]
-		(int32 EID, EElemTag UseTag) -> EElemTag
-		{
-			if (IsMoreConstrained(SimplifyOptions.PreserveEdges.PolyGroup, UseTag) && InMesh.IsGroupBoundaryEdge(EID))
-			{
-				UseTag = SimplifyOptions.PreserveEdges.PolyGroup;
-			}
-
-			if (InAttribs)
-			{
-				if (IsMoreConstrained(SimplifyOptions.PreserveEdges.Material, UseTag) && InAttribs->IsMaterialBoundaryEdge(EID))
-				{
-					UseTag = SimplifyOptions.PreserveEdges.Material;
-				}
-
-				if (IsMoreConstrained(SimplifyOptions.PreserveEdges.UVSeam, UseTag))
-				{
-					for (int32 UVLayer = 0; UVLayer < InAttribs->NumUVLayers(); ++UVLayer)
-					{
-						if (InAttribs->GetUVLayer(UVLayer)->IsSeamEdge(EID))
-						{
-							UseTag = SimplifyOptions.PreserveEdges.UVSeam;
-							break;
-						}
-					}
-				}
-				if (IsMoreConstrained(SimplifyOptions.PreserveEdges.TangentSeam, UseTag))
-				{
-					for (int32 NormalLayer = 1; NormalLayer < InAttribs->NumNormalLayers(); ++NormalLayer)
-					{
-						if (InAttribs->GetNormalLayer(NormalLayer)->IsSeamEdge(EID))
-						{
-							UseTag = SimplifyOptions.PreserveEdges.TangentSeam;
-							break;
-						}
-					}
-				}
-				if (IsMoreConstrained(SimplifyOptions.PreserveEdges.NormalSeam, UseTag))
-				{
-					if (const FDynamicMeshNormalOverlay* Normals = InAttribs->PrimaryNormals())
-					{
-						if (Normals->IsSeamEdge(EID))
-						{
-							UseTag = SimplifyOptions.PreserveEdges.NormalSeam;
-						}
-					}
-				}
-				if (IsMoreConstrained(SimplifyOptions.PreserveEdges.ColorSeam, UseTag))
-				{
-					if (const FDynamicMeshColorOverlay* Colors = InAttribs->PrimaryColors())
-					{
-						if (Colors->IsSeamEdge(EID))
-						{
-							UseTag = SimplifyOptions.PreserveEdges.ColorSeam;
-						}
-					}
-				}
-			}
-
-			return UseTag;
-		};
-	auto IsSeamIntersectionVertex =
-		[&InAttribs, &SimplifyOptions]
-		(int32 VID) -> bool
-		{
-			if (!InAttribs)
-			{
-				return false;
-			}
-
-			if (SimplifyOptions.PreserveEdges.UVSeam == EElemTag::Constrained)
-			{
-				for (int32 Layer = 0; Layer < InAttribs->NumUVLayers(); ++Layer)
-				{
-					if (InAttribs->GetUVLayer(Layer)->IsSeamIntersectionVertex(VID))
-					{
-						return true;
-					}
-				}
-			}
-			if (SimplifyOptions.PreserveEdges.NormalSeam == EElemTag::Constrained)
-			{
-				if (const FDynamicMeshNormalOverlay* Normals = InAttribs->PrimaryNormals())
-				{
-					if (Normals->IsSeamIntersectionVertex(VID))
-					{
-						return true;
-					}
-				}
-			}
-			if (SimplifyOptions.PreserveEdges.TangentSeam == EElemTag::Constrained)
-			{
-				for (int32 Layer = 1; Layer < InAttribs->NumNormalLayers(); ++Layer)
-				{
-					if (InAttribs->GetNormalLayer(Layer)->IsSeamIntersectionVertex(VID))
-					{
-						return true;
-					}
-				}
-			}
-			if (SimplifyOptions.PreserveEdges.ColorSeam == EElemTag::Constrained)
-			{
-				if (const FDynamicMeshColorOverlay* Colors = InAttribs->PrimaryColors())
-				{
-					if (Colors->IsSeamIntersectionVertex(VID))
-					{
-						return true;
-					}
-				}
-			}
-
-			return false;
-		};
-	
-	TArray<EElemTag> EdgeTags, VertexTags;
-	TagVerticesAndEdges(InMesh, InMesh, 
-		GetEdgeConstraintLevelFromAttributes, IsSeamIntersectionVertex,
-		SimplifyOptions, EdgeTags, VertexTags);
-
-	float MinTargetLength;
-	TArray<float> TargetLengths = InitTargetLengths(InMesh, MinTargetLength, SimplifyOptions);
-
-	///
-	/// Step 2. Clustering: Grow vertex clusters out to the target edge length size
-	///
-	
-	// Buckets of vertices to process -- vertices that are processed sooner are more likely to be directly included in the output
-	FVertexBuckets ProcessBuckets;
-	for (int32 VID : InMesh.VertexIndicesItr())
-	{
-		ProcessBuckets[(int32)VertexTags[VID]].Add(VID);
-	}
-
-	TArray<float> SourceDist;
-	TArray<int32> Source;
-	Source.Init(INDEX_NONE, InMesh.MaxVertexID());
-	SourceDist.Init(FMathf::MaxReal, InMesh.MaxVertexID());
-
-	ClusterVerticesByRegionGrowth(InMesh, InMesh, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength, ProcessBuckets);
-	for (int32 Idx = 0; Idx < ProcessBuckets.Num(); ++Idx)
-	{
-		ProcessBuckets[Idx].Empty();
-	}
-	
-	/// Step 2.5: Determine which clusters are in the output, and optionally try reduce target lengths to preserve missing clusters
-	TArray<bool> ClusterInOutput;
-	FindClustersInOutput(InMesh, Source, ClusterInOutput);
-	PreserveCollapsedClusters(InMesh, InMesh, ClusterInOutput, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength, ProcessBuckets);
+	FClusteredState State;
+	RunSetupAndClusterGrowth(InMesh, InMesh,
+		[&InMesh, &SimplifyOptions](int32 EID, EElemTag UseTag) { return GetDynamicMeshEdgeConstraintLevel(InMesh, SimplifyOptions, EID, UseTag); },
+		[&InMesh, &SimplifyOptions](int32 VID) { return IsDynamicMeshSeamIntersectionVertex(InMesh, SimplifyOptions, VID); },
+		SimplifyOptions, State);
 
 	///
 	/// Step 3: Copy the cluster connectivity out to our ResultMesh
@@ -721,9 +747,8 @@ bool Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& ResultMesh, const FSim
 
 	TArray<int32> FromResVID, ResultToSourceTri;
 	bool bResultHasDuplicateVertices = false;
-	BuildSimplifiedMeshFromClusters<FDynamicMesh3, FDynamicMesh3, FDynamicMesh3>(ResultMesh, FromResVID, ResultToSourceTri, ClusterInOutput, bResultHasDuplicateVertices,
-		InMesh, InMesh, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength,
-		ProcessBuckets);
+	BuildSimplifiedMeshFromClusters<FDynamicMesh3, FDynamicMesh3, FDynamicMesh3>(ResultMesh, FromResVID, ResultToSourceTri, State.ClusterInOutput, bResultHasDuplicateVertices,
+		InMesh, InMesh, State.Source, State.SourceDist, SimplifyOptions, State.EdgeTags, State.VertexTags, State.TargetLengths, State.MinTargetLength);
 
 	///
 	/// Step 4: After accepting the final ResultMesh triangulation, copy the input mesh's attributes (UVs, materials, etc) over as well
@@ -755,8 +780,7 @@ bool Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& ResultMesh, const FSim
 				SourceTriWedgeSubIndices.SetNumUninitialized(ResultMesh.MaxTriangleID() * 3);
 				ParallelFor(ResultMesh.MaxTriangleID(), 
 					[&ResultMesh, &ResultWedgeSourceTris, &SourceTriWedgeSubIndices,
-					bPreserveAnySeams, &FromResVID, &ResultToSourceTri, &Source,
-					&VertexTags, &EdgeTags, &InMesh]
+					bPreserveAnySeams, &FromResVID, &ResultToSourceTri, &State, &InMesh]
 					(int32 ResultTID)
 					{
 						TArray<int32> TriQ;
@@ -770,7 +794,7 @@ bool Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& ResultMesh, const FSim
 
 							// we're on a seam vertex, do a local search (w/out crossing seam edges) to from the init triangle to the source vertex
 							// to try to find the best tri to use as a wedge reference
-							if (VertexTags[SourceVID] != EElemTag::Free && bPreserveAnySeams)
+							if (State.VertexTags[SourceVID] != EElemTag::Free && bPreserveAnySeams)
 							{
 								TriQ.Reset();
 								LocalSeenTris.Reset();
@@ -797,7 +821,7 @@ bool Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& ResultMesh, const FSim
 									}
 
 									// check we're still on a valid triangle that has a vert tagged w/ our source VID
-									FIndex3i SourceTri(Source[Tri.A], Source[Tri.B], Source[Tri.C]);
+									FIndex3i SourceTri(State.Source[Tri.A], State.Source[Tri.B], State.Source[Tri.C]);
 									if (!SourceTri.Contains(SourceVID))
 									{
 										continue;
@@ -806,7 +830,7 @@ bool Simplify(const FDynamicMesh3& InMesh, FDynamicMesh3& ResultMesh, const FSim
 									for (int32 EdgeSubIdx = 0; EdgeSubIdx < 3; ++EdgeSubIdx)
 									{
 										int32 WalkSourceEID = TriEdges[EdgeSubIdx];
-										if (EdgeTags[WalkSourceEID] == EElemTag::Free)
+										if (State.EdgeTags[WalkSourceEID] == EElemTag::Free)
 										{
 											FIndex2i EdgeT = InMesh.GetEdgeT(WalkSourceEID);
 											int32 WalkTID = EdgeT.A == SearchTID ? EdgeT.B : EdgeT.A;
@@ -971,7 +995,9 @@ bool Simplify(const FTriangleMeshAdapterd& InMesh, FResultMeshAdapter& OutSimpli
 
 
 	///
-	/// Step 1, Data Prep: Translate all mesh constraint options to simple per-edge and per-vertex tags, so we know what to try to especially preserve in the result
+	/// Step 1 & 2:
+	///  - Data Prep: Translate all mesh constraint options to simple per-edge and per-vertex tags, so we know what to try to especially preserve in the result
+	///  - Clustering: Grow vertex clusters out to the target edge length size
 	///
 	
 	using FMeshConnectivity = TTriangleMeshAdapterEdgeConnectivity<TTriangleMeshAdapter<double>>;
@@ -986,44 +1012,10 @@ bool Simplify(const FTriangleMeshAdapterd& InMesh, FResultMeshAdapter& OutSimpli
 			return false;
 		};
 
-	TArray<EElemTag> EdgeTags, VertexTags;
-	TagVerticesAndEdges(InMesh, MeshConnectivity,
+	FClusteredState State;
+	RunSetupAndClusterGrowth(InMesh, MeshConnectivity,
 		TagEdgeFromAttributes, IsSeamIntersectionVertex,
-		SimplifyOptions, EdgeTags, VertexTags);
-
-	float MinTargetLength;
-	TArray<float> TargetLengths = InitTargetLengths(InMesh, MinTargetLength, SimplifyOptions);
-
-	///
-	/// Step 2. Clustering: Grow vertex clusters out to the target edge length size
-	///
-
-	// Buckets of vertices to process -- vertices that are processed sooner are more likely to be directly included in the output
-	FVertexBuckets ProcessBuckets;
-	for (int32 VID = 0, MaxVID = InMesh.MaxVertexID(); VID < MaxVID; ++VID)
-	{
-		if (InMesh.IsVertex(VID))
-		{
-			ProcessBuckets[(int32)VertexTags[VID]].Add(VID);
-		}
-	}
-
-	TArray<float> SourceDist;
-	TArray<int32> Source;
-	Source.Init(INDEX_NONE, InMesh.MaxVertexID());
-	SourceDist.Init(FMathf::MaxReal, InMesh.MaxVertexID());
-
-	ClusterVerticesByRegionGrowth(InMesh, MeshConnectivity, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength, ProcessBuckets);
-	for (int32 Idx = 0; Idx < ProcessBuckets.Num(); ++Idx)
-	{
-		ProcessBuckets[Idx].Empty();
-	}
-
-
-	/// Step 2.5: Optionally look for clusters that didn't make it into triangles
-	TArray<bool> ClusterInOutput;
-	FindClustersInOutput(InMesh, Source, ClusterInOutput);
-	PreserveCollapsedClusters(InMesh, MeshConnectivity, ClusterInOutput, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength, ProcessBuckets);
+		SimplifyOptions, State);
 
 	///
 	/// Step 3: Copy the cluster connectivity out to our ResultMesh
@@ -1031,10 +1023,9 @@ bool Simplify(const FTriangleMeshAdapterd& InMesh, FResultMeshAdapter& OutSimpli
 
 	TArray<int32> FromResVID, ResultToSourceTri;
 	bool bResultHasDuplicateVertices = false;
-	BuildSimplifiedMeshFromClusters<TTriangleMeshAdapter<double>, FMeshConnectivity, FResultMeshAdapter>(OutSimplifiedMesh, FromResVID, ResultToSourceTri, ClusterInOutput,
+	BuildSimplifiedMeshFromClusters<TTriangleMeshAdapter<double>, FMeshConnectivity, FResultMeshAdapter>(OutSimplifiedMesh, FromResVID, ResultToSourceTri, State.ClusterInOutput,
 		bResultHasDuplicateVertices,
-		InMesh, MeshConnectivity, Source, SourceDist, SimplifyOptions, EdgeTags, VertexTags, TargetLengths, MinTargetLength,
-		ProcessBuckets);
+		InMesh, MeshConnectivity, State.Source, State.SourceDist, SimplifyOptions, State.EdgeTags, State.VertexTags, State.TargetLengths, State.MinTargetLength);
 
 	//
 	// Step 4: Transfer attributes out to the result mesh
