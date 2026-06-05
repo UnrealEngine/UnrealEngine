@@ -275,6 +275,40 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	return Out;
 }
 
+void UDynamicWindSkeletalData::Serialize(FArchive& Ar)
+{
+#if WITH_EDITOR
+	if (const ITargetPlatform* CookTarget = (Ar.IsCooking() && Ar.IsSaving()) ? Ar.CookingTarget() : nullptr)
+	{
+		// MeshBoneData is the runtime-facing field, but during cook the authoritative per-platform baked
+		// array lives in MeshBoneDataByPlatformKeyHash (cook bakes never alias the live field -- see the
+		// bForCook path in BeginCacheDerivedData). Stage the target platform's array into the field so that
+		// BOTH the reference-harvesting pass and the save pass serialize the identical, finalized data.
+		const FIoHash KeyHash = CreateDerivedDataKeyHash(CookTarget);
+
+		TArray<FDynamicWindMeshBoneData> PreviewMeshBoneData = MoveTemp(MeshBoneData);
+		if (const TUniquePtr<TArray<FDynamicWindMeshBoneData>>* Found = MeshBoneDataByPlatformKeyHash.Find(KeyHash))
+		{
+			MeshBoneData = **Found;
+		}
+		else
+		{
+			ensureMsgf(KeyHash.IsZero(),
+				TEXT("DynamicWind: no baked MeshBoneData cached for '%s' when cooking '%s'; cooking empty bone data."),
+				*GetPathName(), *CookTarget->PlatformName());
+			MeshBoneData.Reset();
+		}
+
+		Super::Serialize(Ar);
+
+		MeshBoneData = MoveTemp(PreviewMeshBoneData);
+		return;
+	}
+#endif
+
+	Super::Serialize(Ar);
+}
+
 void UDynamicWindSkeletalData::RecalculateSkeletalDataHash()
 {
 	TMemoryHasher<FXxHash64Builder, FXxHash64> Ar;
@@ -346,13 +380,20 @@ void UDynamicWindSkeletalData::RegenerateMeshBoneDataIfNeeded()
 		return;
 	}
 
-	BeginCacheDerivedData(RunningPlatform);
+	BeginCacheDerivedData(RunningPlatform, /*bForCook*/ false);
 }
 
 void UDynamicWindSkeletalData::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
-	BeginCacheDerivedData(TargetPlatform);
+
+	// Drain any in-flight running-platform preview bake (the only writer of the live MeshBoneData field)
+	// on the game thread, where the compiling manager also touches the task maps. This guarantees that by
+	// the time the cook save's Serialize() swaps MeshBoneData, no worker thread is writing it -- and keeps
+	// task-map mutation off the (potentially worker-thread) save path.
+	EndCacheDerivedData(MeshBoneDataKeyHash);
+
+	BeginCacheDerivedData(TargetPlatform, /*bForCook*/ true);
 }
 
 bool UDynamicWindSkeletalData::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
@@ -361,6 +402,17 @@ bool UDynamicWindSkeletalData::IsCachedCookedPlatformDataLoaded(const ITargetPla
 	if (KeyHash.IsZero())
 	{
 		return true;
+	}
+
+	// If neither a finished bake nor an in-flight task exists for this platform, (re)start it. The initial
+	// BeginCacheForCookedPlatformData may have bailed because the outer mesh's build wasn't ready yet (cook
+	// requests register no listener). The cooker polls this function until it returns true, so we re-attempt
+	// the bake here. Reporting false until the bake actually lands also closes the previous premature-"loaded"
+	// hole (no task => PollCacheDerivedData returns true) that let the save serialize empty MeshBoneData.
+	if (!MeshBoneDataByPlatformKeyHash.Contains(KeyHash) && !CacheTasksByKeyHash.Contains(KeyHash))
+	{
+		BeginCacheDerivedData(TargetPlatform, /*bForCook*/ true);
+		return false;
 	}
 
 	if (PollCacheDerivedData(KeyHash))
@@ -399,7 +451,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x83C6071C, 0x4F2D89AE, 0x5C19F380, 0xA76DC214);
+	FGuid AnalyzerVersion(0x9B2E4471, 0x6D5A12C0, 0x3F88E9A7, 0xC014B6D3);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
@@ -425,7 +477,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	return Writer.Finalize();
 }
 
-FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
+FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform, bool bForCook)
 {
 	USkeletalMesh* OuterMesh = Cast<USkeletalMesh>(GetOuter());
 	if (!OuterMesh)
@@ -438,7 +490,12 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	// listener will re-call us once the mesh build finishes.
 	if (!OuterMesh->HasCachedNaniteAssemblyReferences() || OuterMesh->IsCompiling())
 	{
-		if (!OnPostMeshCachedHandle.IsValid())
+		// Interactive/PIE preview requests register a one-shot listener to re-run themselves once the mesh
+		// finishes building -- there is no external poll loop driving them. Cook requests deliberately do
+		// NOT register a listener: the cooker re-drives them through IsCachedCookedPlatformDataLoaded() until
+		// the bake lands, and the preview listener would only regenerate the running platform anyway, never
+		// the cook target's per-platform map entry.
+		if (!bForCook && !OnPostMeshCachedHandle.IsValid())
 		{
 			TWeakObjectPtr<UDynamicWindSkeletalData> WeakSelf(this);
 			TWeakObjectPtr<USkeletalMesh> WeakOuter(OuterMesh);
@@ -473,13 +530,17 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 		return KeyHash;
 	}
 
-	const bool bRunningPlatform = TargetPlatform->IsRunningPlatform();
-	if (bRunningPlatform && MeshBoneDataKeyHash == KeyHash && MeshBoneData.Num() > 0)
+	// Cook bakes always go into the per-platform map, even when cooking the running platform: the
+	// MeshBoneData UPROPERTY is the editor/PIE preview field and must never be the async write target
+	// during a cook save (that aliasing is what let reference-harvesting and save observe different data).
+	// Serialize() installs the correct per-platform array from the map at cook time.
+	const bool bUsePreviewField = TargetPlatform->IsRunningPlatform() && !bForCook;
+	if (bUsePreviewField && MeshBoneDataKeyHash == KeyHash && MeshBoneData.Num() > 0)
 	{
 		return KeyHash;
 	}
 
-	if (!bRunningPlatform && MeshBoneDataByPlatformKeyHash.Contains(KeyHash))
+	if (!bUsePreviewField && MeshBoneDataByPlatformKeyHash.Contains(KeyHash))
 	{
 		return KeyHash;
 	}
@@ -490,7 +551,7 @@ FIoHash UDynamicWindSkeletalData::BeginCacheDerivedData(const ITargetPlatform* T
 	}
 
 	TArray<FDynamicWindMeshBoneData>* TargetData = nullptr;
-	if (bRunningPlatform)
+	if (bUsePreviewField)
 	{
 		MeshBoneDataKeyHash = KeyHash;
 		MeshBoneData.Reset();

@@ -348,6 +348,7 @@ public:
 	FDynamicWindBonePhysicsParameters ResolveBonePhysicsParameters(int32 BoneIndex, float TaperRatio) const;
 	
 public:
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 	virtual void BeginDestroy() override;
 
@@ -359,7 +360,7 @@ public:
 
 	void RegenerateMeshBoneDataIfNeeded();
 	FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform) const;
-	FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
+	FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform, bool bForCook);
 	bool PollCacheDerivedData(const FIoHash& KeyHash) const;
 	bool PollCacheDerivedData() const;
 	void EndCacheDerivedData(const FIoHash& KeyHash);
