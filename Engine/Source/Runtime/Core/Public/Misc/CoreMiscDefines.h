@@ -183,12 +183,15 @@ enum EPerElement {PerElement};
 #if defined (__INTELLISENSE__)
 
 	#define UE_DEPRECATED(Version, Message)
+	#define UE_DEPRECATED_OVERRIDE(Version, Message)
 	#define UE_INTERNAL
-	#define PRAGMA_DISABLE_INTERNAL_WARNINGS 
-	#define PRAGMA_ENABLE_INTERNAL_WARNINGS 
+	#define UE_INTERNAL_OVERRIDE
+	#define PRAGMA_DISABLE_INTERNAL_WARNINGS
+	#define PRAGMA_ENABLE_INTERNAL_WARNINGS
 	#define UE_EXPERIMENTAL(Version, Message)
-	#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
-	#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS 
+	#define UE_EXPERIMENTAL_OVERRIDE(Version, Message)
+	#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #else // defined (__INTELLISENSE__)
 	
@@ -295,6 +298,7 @@ enum EPerElement {PerElement};
  * @param Message A message containing upgrade notes.
  */
 	#define UE_DEPRECATED(Version, Message) [[deprecated(Message " - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")]]
+	#define UE_DEPRECATED_OVERRIDE(Version, Message) PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING UE_DEPRECATED(Version, Message)
 
 /**
  * An alternative use of the deprecation feature is to note an API breaking change that could cause data loss or similar, so we use this when 
@@ -333,14 +337,17 @@ enum EPerElement {PerElement};
  * Please refer to UE_DEPRECATED for how to use the macro. 
  */
 	#if UE_VALIDATE_INTERNAL_API 
-		#define UE_INTERNAL [[deprecated("This API is internal to the engine. As such, there is no guarantee that it won't change or be removed in future releases. Please use at your own risk.")]]
+		#define UE_INTERNAL PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING [[deprecated("This API is internal to the engine. As such, there is no guarantee that it won't change or be removed in future releases. Please use at your own risk.")]]
 		#define PRAGMA_DISABLE_INTERNAL_WARNINGS PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		#define PRAGMA_ENABLE_INTERNAL_WARNINGS PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	#else // UE_VALIDATE_INTERNAL_API 
+	#else // UE_VALIDATE_INTERNAL_API
 		#define UE_INTERNAL
-		#define PRAGMA_DISABLE_INTERNAL_WARNINGS 
-		#define PRAGMA_ENABLE_INTERNAL_WARNINGS 
-	#endif // !UE_VALIDATE_INTERNAL_API 
+		#define PRAGMA_DISABLE_INTERNAL_WARNINGS
+		#define PRAGMA_ENABLE_INTERNAL_WARNINGS
+	#endif // !UE_VALIDATE_INTERNAL_API
+
+	/** Use on the line directly above an override of an engine-internal virtual: suppresses the C4996 the override declaration itself triggers while keeping the internal marking. */
+	#define UE_INTERNAL_OVERRIDE UE_INTERNAL
 
 /**
  * Macro for marking up experimental code, functions and types from non-experimental modules. This informs the users that there is no guarantee that the API won't change or be removed in 
@@ -358,12 +365,15 @@ enum EPerElement {PerElement};
  */
 	#if UE_VALIDATE_EXPERIMENTAL_API
 		#define UE_EXPERIMENTAL(Version, Message)  [[deprecated(Message " - This API is experimental. As such, there is no guarantee that it won't change or be removed in future releases. Please use at your own risk.")]]
+		/** Use on the line directly above an override of an experimental virtual: suppresses the C4996 the override declaration itself triggers while keeping the experimental marking. */
+		#define UE_EXPERIMENTAL_OVERRIDE(Version, Message) PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING UE_EXPERIMENTAL(Version, Message)
 		#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	#else // UE_VALIDATE_EXPERIMENTAL_API
 		#define UE_EXPERIMENTAL(Version, Message)
-		#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
-		#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS 
+		#define UE_EXPERIMENTAL_OVERRIDE(Version, Message)
+		#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	#endif // !UE_VALIDATE_EXPERIMENTAL_API
 
 #endif // !defined(__INTELLISENSE__)

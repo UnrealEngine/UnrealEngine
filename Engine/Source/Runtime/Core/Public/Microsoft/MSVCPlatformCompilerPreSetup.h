@@ -40,6 +40,11 @@
 			__pragma (warning(pop))
 	#endif // PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	#ifndef PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
+		#define PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING \
+			__pragma (warning(suppress: 4996)) /* suppress a single deprecated-declaration warning on the next line */
+	#endif // PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
+
 	#ifndef PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING
 		#define PRAGMA_DISABLE_BUFFER_OVERRUN_WARNING \
 			__pragma (warning(push)) \
