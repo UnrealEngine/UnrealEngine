@@ -5612,7 +5612,9 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	TArray<FCustomHLSLSceneTextureRef> ScannedSceneTextureRefs;
 	FString FixedCode = UE::MaterialTranslatorUtils::CustomExpressionSceneTextureInputFixup(this, *Code, SceneTextureInfo, ScannedSceneTextureRefs);
 
-	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() + ScannedSceneTextureRefs.Num() };
+	// Sized to hold an argument for every input-only parameter (expression inputs + synthetic scene-texture refs)
+	// plus every input-output parameter (additional outputs, declared "inout" and passed a zero argument below).
+	MIR::TTemporaryArray<MIR::FValueRef> InputArgs { Inputs.Num() + ScannedSceneTextureRefs.Num() + AdditionalOutputs.Num() };
 
 	// Prepare a description of the user-defined HLSL function for the emitter.
 	MIR::FFunctionHLSLDesc FuncDesc;
@@ -5688,7 +5690,9 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 
 	UE_MIR_CHECKPOINT(Em);
 
-	// Turn each expression additional output into a output-only parameter.
+	// Turn each expression additional output into an input-output parameter.  Declaring output parameters "inout"
+	// and zero initializing their value lets custom HLSL code optionally leave some outputs unset without producing
+	// uninitialized values, which will fail DXC validation.
 	for (FCustomOutput const& AdditionalOutput : AdditionalOutputs)
 	{
 		// Ignore output parameters with "None" name.
@@ -5697,11 +5701,19 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 			continue;
 		}
 
-		if (!FuncDesc.PushOutputOnlyParameter(AdditionalOutput.OutputName, CustomMaterialOutputTypeToMIR(AdditionalOutput.OutputType)))
+		const MIR::FType OutputParamType = CustomMaterialOutputTypeToMIR(AdditionalOutput.OutputType);
+
+		// The argument slot for this input-output parameter (the input-only parameters precede it).
+		const uint32 ArgIndex = FuncDesc.NumInputOnlyParams + FuncDesc.NumInputOutputParams;
+
+		if (!FuncDesc.PushInputOutputParameter(AdditionalOutput.OutputName, OutputParamType))
 		{
 			Em.Errorf(TEXT("Too many input/output pins. Custom expressions can have at most %d combined."), MIR::MaxNumFunctionParameters);
 			return;
 		}
+
+		// Zero initialize the incoming argument value.
+		InputArgs[ArgIndex] = Em.ConstantDefault(OutputParamType);
 	}
 
 	// Generate the array of additional defines
@@ -5743,7 +5755,9 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	
 	UE_MIR_CHECKPOINT(Em); // To guarantee a function was succesfully emitted.
 
-	FValueRef Call = Em.Call(Func, { InputArgs.GetData(), (int32)FuncDesc.NumInputOnlyParams });
+	// Pass arguments for every input parameter: the input-only parameters followed by the input-output parameters
+	// (the latter carrying the zero-initialized incoming values prepared above).
+	FValueRef Call = Em.Call(Func, { InputArgs.GetData(), (int32)Func->NumInputAndOutputParams });
 
 	// Output the call return value through the first output pin
 	Em.Output(0, Call);
