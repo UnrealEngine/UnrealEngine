@@ -159,11 +159,18 @@ public:
 	{
 		bSerializeNestedObjects = bInSerializeNestedObjects;
 	}
+
+	void SetAllowLoadingObjects(bool bInAllowLoadingObjects)
+	{
+		bAllowLoadingObjects = bInAllowLoadingObjects;
+	}
+
 protected:
 	virtual void OnObjectSerialized(const FSoftObjectPath& Obj) {}
 
 private:
 	bool bSerializeNestedObjects = false;
+	bool bAllowLoadingObjects = true;
 	UObject* CurrentOuter = nullptr;
 	FConcertSyncWorldRemapper WorldRemapper;
 	FConcertSyncEncounteredMissingObject EncounteredMissingObjectDelegate;
