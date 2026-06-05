@@ -11,6 +11,9 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/SMultiLineEditableText.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Text/HLSLSyntaxHighlighterMarshaller.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "MaterialEditorActions.h"
@@ -1046,9 +1049,54 @@ static FText GenerateLineNoTextForCodeView(const FString& InSourceCode)
 	return FText::FromString(MoveTemp(LineNumberStr));
 }
 
-TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunction<FText(void)>&& InShaderCodeCallback, TFunction<FReply(void)>&& InCopyCodeCallback, TAttribute<EVisibility> InVisibilityAttribute)
+// A read-only HLSL code panel with an inline Find bar (Ctrl+F to open, F3 / Shift+F3 to step matches, Esc to close).
+class SShaderCodeView : public SCompoundWidget
 {
-	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
+public:
+	SLATE_BEGIN_ARGS(SShaderCodeView) {}
+		SLATE_ARGUMENT(FText, Label)
+		SLATE_ARGUMENT(TSharedPtr<FHLSLSyntaxHighlighterMarshaller>, SyntaxHighlighter)
+		SLATE_ATTRIBUTE(EVisibility, PanelVisibility)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, TFunction<FText(void)> InShaderCodeCallback, TFunction<FReply(void)> InCopyCodeCallback);
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+private:
+	// Reveals the Find bar and focuses it, seeding it with any single-line selection in the code.
+	void OpenFindBar();
+	// Hides the Find bar, clears search highlighting and returns focus to the code.
+	void CloseFindBar();
+	// Steps to the next (or previous) match for the current Find text and scrolls it into view.
+	void StepSearch(bool bReverse);
+	// Scrolls the outer scroll box so the line containing the cursor is brought into view.
+	void ScrollCursorIntoView();
+
+	void OnSearchTextChanged(const FText& InText);
+	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
+	void OnSearchButtonClicked(SSearchBox::SearchDirection InDirection);
+	FReply OnFindBoxKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
+	FReply OnCloseFindClicked();
+	EActiveTimerReturnType FocusFindBox(double InCurrentTime, float InDeltaTime);
+
+	EVisibility GetFindBarVisibility() const;
+	TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
+
+	TSharedPtr<SMultiLineEditableText> CodeText;
+	TSharedPtr<SSearchBox> FindBox;
+	TSharedPtr<SScrollBox> CodeScrollBox;
+	bool bFindBarVisible = false;
+};
+
+void SShaderCodeView::Construct(const FArguments& InArgs, TFunction<FText(void)> InShaderCodeCallback, TFunction<FReply(void)> InCopyCodeCallback)
+{
+	TSharedPtr<FHLSLSyntaxHighlighterMarshaller> Marshaller = InArgs._SyntaxHighlighter;
+	const FText Label = InArgs._Label;
+
+	ChildSlot
+	[
+		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
@@ -1077,7 +1125,7 @@ TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunc
 						.HAlign(HAlign_Center)
 						[
 							SNew(STextBlock)
-								.Text(TextLabel)
+								.Text(Label)
 						]
 				]
 				// Separator
@@ -1087,10 +1135,42 @@ TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunc
 					SNew(SSeparator)
 				]
 		]
+		// Find bar
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(2.0f, 2.0f)
+		[
+			SNew(SHorizontalBox)
+				.Visibility(this, &SShaderCodeView::GetFindBarVisibility)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SAssignNew(FindBox, SSearchBox)
+						.HintText(LOCTEXT("FindHintText", "Find"))
+						.ToolTipText(LOCTEXT("FindToolTipText", "Find in code (Ctrl+F). Press F3 / Shift+F3 to step through matches."))
+						.OnTextChanged(this, &SShaderCodeView::OnSearchTextChanged)
+						.OnTextCommitted(this, &SShaderCodeView::OnSearchTextCommitted)
+						.OnSearch(this, &SShaderCodeView::OnSearchButtonClicked)
+						.OnKeyDownHandler(this, &SShaderCodeView::OnFindBoxKeyDown)
+						.SearchResultData(this, &SShaderCodeView::GetSearchResultData)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("FindCloseButton", "Close"))
+						.ToolTipText(LOCTEXT("FindCloseToolTip", "Close the find bar (Esc)."))
+						.ContentPadding(3)
+						.OnClicked(this, &SShaderCodeView::OnCloseFindClicked)
+				]
+		]
 		+ SVerticalBox::Slot()
 		.FillHeight(1)
 		[
-			SNew(SScrollBox)
+			SAssignNew(CodeScrollBox, SScrollBox)
 				+ SScrollBox::Slot().Padding(5)
 				[
 					SNew(SSplitter)
@@ -1109,18 +1189,199 @@ TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunc
 						]
 						+ SSplitter::Slot()
 						[
-							SNew(SMultiLineEditableText)
+							SAssignNew(CodeText, SMultiLineEditableText)
 								.Text_Lambda([InShaderCodeCallback]() { return InShaderCodeCallback(); })
 								.TextStyle(FAppStyle::Get(), "MessageLog")
 								.IsReadOnly(true)
-								.Marshaller(SyntaxHighlighter)
+								.Marshaller(Marshaller)
 						]
 				]
-		];
+		]
+	];
 
-	Box->SetVisibility(InVisibilityAttribute);
+	SetVisibility(InArgs._PanelVisibility);
+}
 
-	return Box;
+FReply SShaderCodeView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+
+	if (Key == EKeys::F && InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown())
+	{
+		OpenFindBar();
+		return FReply::Handled();
+	}
+
+	if (Key == EKeys::Escape && bFindBarVisible)
+	{
+		CloseFindBar();
+		return FReply::Handled();
+	}
+
+	if (Key == EKeys::F3 && !InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown())
+	{
+		StepSearch(InKeyEvent.IsShiftDown());
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+void SShaderCodeView::OpenFindBar()
+{
+	bFindBarVisible = true;
+
+	if (CodeText.IsValid() && FindBox.IsValid())
+	{
+		const FText SelectedText = CodeText->GetSelectedText();
+		if (!SelectedText.IsEmpty() && !SelectedText.ToString().Contains(TEXT("\n")))
+		{
+			FindBox->SetText(SelectedText);
+		}
+	}
+
+	RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SShaderCodeView::FocusFindBox));
+}
+
+void SShaderCodeView::CloseFindBar()
+{
+	bFindBarVisible = false;
+
+	if (!CodeText.IsValid())
+	{
+		return;
+	}
+
+	CodeText->BeginSearch(FText::GetEmpty());
+	FSlateApplication::Get().SetKeyboardFocus(CodeText, EFocusCause::SetDirectly);
+}
+
+void SShaderCodeView::StepSearch(bool bReverse)
+{
+	if (!CodeText.IsValid() || !FindBox.IsValid())
+	{
+		return;
+	}
+
+	const FText SearchText = FindBox->GetText();
+	if (SearchText.IsEmpty())
+	{
+		return;
+	}
+
+	if (CodeText->GetSearchText().EqualTo(SearchText))
+	{
+		CodeText->AdvanceSearch(bReverse);
+	}
+	else
+	{
+		CodeText->BeginSearch(SearchText, ESearchCase::IgnoreCase, bReverse);
+	}
+
+	ScrollCursorIntoView();
+}
+
+void SShaderCodeView::ScrollCursorIntoView()
+{
+	if (!CodeText.IsValid() || !CodeScrollBox.IsValid())
+	{
+		return;
+	}
+
+	const int32 LineCount = static_cast<const SMultiLineEditableText*>(CodeText.Get())->GetTextLineCount();
+	if (LineCount <= 1)
+	{
+		return;
+	}
+
+	const int32 CursorLine = CodeText->GetCursorLocation().GetLineIndex();
+	const float Fraction = static_cast<float>(CursorLine) / static_cast<float>(LineCount - 1);
+	CodeScrollBox->SetScrollOffset(Fraction * CodeScrollBox->GetScrollOffsetOfEnd());
+}
+
+void SShaderCodeView::OnSearchTextChanged(const FText& InText)
+{
+	if (!CodeText.IsValid())
+	{
+		return;
+	}
+
+	CodeText->BeginSearch(InText);
+	ScrollCursorIntoView();
+}
+
+void SShaderCodeView::OnSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType)
+{
+	if (InCommitType == ETextCommit::OnEnter)
+	{
+		StepSearch(false);
+	}
+}
+
+void SShaderCodeView::OnSearchButtonClicked(SSearchBox::SearchDirection InDirection)
+{
+	StepSearch(InDirection == SSearchBox::Previous);
+}
+
+FReply SShaderCodeView::OnFindBoxKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+
+	if (Key == EKeys::F3 && !InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown())
+	{
+		StepSearch(InKeyEvent.IsShiftDown());
+		return FReply::Handled();
+	}
+
+	if (Key == EKeys::Escape)
+	{
+		CloseFindBar();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SShaderCodeView::OnCloseFindClicked()
+{
+	CloseFindBar();
+	return FReply::Handled();
+}
+
+EActiveTimerReturnType SShaderCodeView::FocusFindBox(double InCurrentTime, float InDeltaTime)
+{
+	if (FindBox.IsValid())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(FindBox, EFocusCause::SetDirectly);
+	}
+
+	return EActiveTimerReturnType::Stop;
+}
+
+EVisibility SShaderCodeView::GetFindBarVisibility() const
+{
+	return bFindBarVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TOptional<SSearchBox::FSearchResultData> SShaderCodeView::GetSearchResultData() const
+{
+	if (!CodeText.IsValid() || !FindBox.IsValid() || FindBox->GetText().IsEmpty())
+	{
+		return TOptional<SSearchBox::FSearchResultData>();
+	}
+
+	SSearchBox::FSearchResultData ResultData;
+	ResultData.NumSearchResults = CodeText->GetNumSearchResults();
+	ResultData.CurrentSearchResultIndex = CodeText->GetSearchResultIndex();
+	return ResultData;
+}
+
+TSharedRef<SWidget> FMaterialStats::BuildShaderCodeWidget(FText TextLabel, TFunction<FText(void)>&& InShaderCodeCallback, TFunction<FReply(void)>&& InCopyCodeCallback, TAttribute<EVisibility> InVisibilityAttribute)
+{
+	return SNew(SShaderCodeView, MoveTemp(InShaderCodeCallback), MoveTemp(InCopyCodeCallback))
+		.Label(TextLabel)
+		.SyntaxHighlighter(SyntaxHighlighter)
+		.PanelVisibility(InVisibilityAttribute);
 }
 
 TSharedRef<class SDockTab> FMaterialStats::SpawnTab_HLSLCode(const class FSpawnTabArgs& Args)
