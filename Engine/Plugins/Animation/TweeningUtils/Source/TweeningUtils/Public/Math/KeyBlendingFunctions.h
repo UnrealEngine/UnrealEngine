@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Math/MathFwd.h"
+#include "Misc/Optional.h"
 #include "Templates/FunctionFwd.h"
 
 /**
@@ -67,8 +68,52 @@ TWEENINGUTILS_API double Blend_Relative(double InBlendValue,
  * Blend values of -1 or 1 gradually interpolate keys to the height of the BeforeBlendRange or AfterBlendRange, respectively, using a smooth S curve.
  * @return The new Y value that the current key should have.
  */
-TWEENINGUTILS_API double Blend_Ease(double InBlendValue, 
+TWEENINGUTILS_API double Blend_Ease(double InBlendValue,
 	const FVector2d& InBeforeBlendRange, const FVector2d& InCurrent, const FVector2d& InAfterBlendRange
+	);
+
+/**
+ * S-curve (ease-in, ease-out) position blend: reshapes the blended keys so their values follow a smooth path from
+ * the first key to the last key of the selection.
+ *
+ * For a key at normalized X position Ratio in [0,1], the ideal value is Lerp(First.Y, Last.Y, Shape(Ratio)), where
+ * Shape() is the easing curve selected by Tweening.EasyEase.CurveMode (default: a smooth S-curve - slow at both ends,
+ * fast in the middle). The blend magnitude controls how far each key is pulled toward that ideal:
+ *   - |InBlendValue| == 0: no change.
+ *   - |InBlendValue| == 1: keys snap fully onto the curve between the endpoints.
+ * The slider's sign picks the curve direction:
+ *   - InBlendValue > 0: ease-in/ease-out (S-curve) - slow at both ends, fast in the middle.
+ *   - InBlendValue < 0: the inverse "anti-ease" - fast at both ends, slow in the middle.
+ *
+ * Curve shape is selected by Tweening.EasyEase.CurveMode (0 = Linear, 1 = Ease-in-out S-curve [default],
+ * 2 = Ease-in, 3 = Ease-out); steepness is driven by Tweening.EasyEase.SCurveSlope.
+ *
+ * @return The new Y value that the current key should have.
+ */
+TWEENINGUTILS_API double Blend_EasyEase(double InBlendValue,
+	const FVector2d& InFirstInBlendRange, const FVector2d& InCurrent, const FVector2d& InLastInBlendRange
+	);
+
+/**
+ * Blends each key's Y onto the line defined by the slope of the two keys on one side of the contiguous range.
+ *
+ * Slope is computed from raw key positions (no stored tangents): slope = (Y_b - Y_a) / (X_b - X_a).
+ *  - InBlendValue > 0: target Y = LeftLine(InCurrent.X), where LeftLine passes through InPrev with slope from (InPrevPrev, InPrev).
+ *  - InBlendValue < 0: target Y = RightLine(InCurrent.X), where RightLine passes through InNext with slope from (InNext, InNextNext).
+ *  - InBlendValue == 0: no change.
+ * If one side has fewer than two reference keys (TOptional unset, or X-tie), the algorithm falls back to using the opposite
+ * side's line for both signs. If neither side has two keys, returns InCurrent.Y unchanged.
+ *
+ * The "no keys selected" workflow inserts a key at the scrub time and treats it as a single-key contiguous range.
+ * Because the line is evaluated at InCurrent.X regardless of whether that X is inside or outside the source-side key range,
+ * the function naturally extrapolates past existing keys (e.g. with keys at (5,50)-(10,100), a new key at X=15 lands at Y=150).
+ *
+ * @return The new Y value that the current key should have.
+ */
+TWEENINGUTILS_API double Blend_BlendToTrajectory(double InBlendValue,
+	const FVector2d& InCurrent,
+	const TOptional<FVector2d>& InPrevPrev, const TOptional<FVector2d>& InPrev,
+	const TOptional<FVector2d>& InNext, const TOptional<FVector2d>& InNextNext
 	);
 
 /**
@@ -108,5 +153,47 @@ TWEENINGUTILS_API double Blend_OffsetTime(
 	const FVector2d& InBeforeBlendRange, const FVector2d& InAfterBlendRange,
 	const TFunctionRef<double(double X)>& InEvaluate,
 	bool bAllowExtrapolation = false
+	);
+
+/**
+ * "Offset" blends share the shape NewY = InCurrent.Y + InBlendValue * OffsetFunction(InFrameNumber): the current key's
+ * value is displaced by an offset that depends only on the key's (display) frame number, scaled by the blend value.
+ * Blend_ToNoise and Blend_ToWave only differ in the OffsetFunction (Perlin noise vs. a sinusoid).
+ */
+
+/**
+ * Offsets the current key's Y by Perlin noise sampled at the key's frame number.
+ *
+ * Result = InCurrent.Y + InBlendValue * InAmplitude * PerlinNoise1D(InFrameNumber * InFrequency + InSeedOffset).
+ * FMath::PerlinNoise1D returns a value in ~[-1, 1] and is 0 at integer inputs, so callers should pass a non-integer
+ * InSeedOffset (re-rolled per drag) both to vary the pattern between drags and to keep samples off the integer lattice.
+ *
+ * @param InBlendValue  Blend value in [-1, 1] scaling the noise. 0 = no change.
+ * @param InCurrent     The current key being blended (only its Y is used as the base value).
+ * @param InFrameNumber The current key's time expressed as a (display) frame number.
+ * @param InFrequency   Multiplier on InFrameNumber controlling how quickly the noise varies between frames.
+ * @param InAmplitude   Maximum offset (at |InBlendValue| == 1 and noise == 1).
+ * @param InSeedOffset  Per-drag random offset into the noise field.
+ * @return The new Y value that the current key should have.
+ */
+TWEENINGUTILS_API double Blend_ToNoise(double InBlendValue, const FVector2d& InCurrent,
+	double InFrameNumber, double InFrequency, double InAmplitude, double InSeedOffset
+	);
+
+/**
+ * Offsets the current key's Y along a sinusoid sampled at the key's frame number.
+ *
+ * Result = InCurrent.Y + InBlendValue * InAmplitude * sin(2*PI * InFrameNumber / InPeriodFrames + InFrequencyOffset).
+ *
+ * @param InBlendValue       Blend value in [-1, 1] scaling the wave. 0 = no change.
+ * @param InCurrent          The current key being blended (only its Y is used as the base value).
+ * @param InFrameNumber      The current key's time expressed as a (display) frame number.
+ * @param InPeriodFrames     The wave period in frames (e.g. 0.25s converted to frames). No change if <= 0.
+ * @param InFrequencyOffset  Phase offset added to the sine argument, in radians.
+ * @param InAmplitude        Maximum offset (at |InBlendValue| == 1 and sine == 1).
+ * @return The new Y value that the current key should have.
+ */
+TWEENINGUTILS_API double Blend_ToWave(double InBlendValue, const FVector2d& InCurrent,
+	double InFrameNumber, double InPeriodFrames, double InFrequencyOffset, double InAmplitude
 	);
 }

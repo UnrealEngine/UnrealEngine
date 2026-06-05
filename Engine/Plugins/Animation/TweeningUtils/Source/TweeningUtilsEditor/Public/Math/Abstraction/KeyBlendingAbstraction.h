@@ -31,6 +31,18 @@ enum class EBlendFunction : uint8
 	// Complex blends
 	TimeOffset,
 
+	// Anchors both ends and re-positions blended keys onto an ease-in/ease-out S-curve.
+	EasyEase,
+
+	// Blends keys onto the line defined by the slope of the two keys before (+) or after (-) the contiguous range.
+	BlendToTrajectory,
+
+	// Offsets each blended key by Perlin noise sampled at the key's frame number (a fresh random seed each drag).
+	BlendToNoise,
+
+	// Offsets each blended key along a sinusoid sampled at the key's frame number.
+	BlendToWave,
+
 	// Steps for adding a new function:
 	// 1. Add the function to KeyBlendingFunctions.h (consider splitting implementation to KeyBlendingFunctions_[YourFunc].cpp).
 	// 2. Extend this enum

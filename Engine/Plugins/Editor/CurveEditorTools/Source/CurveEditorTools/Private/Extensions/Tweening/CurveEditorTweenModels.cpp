@@ -3,6 +3,7 @@
 #include "CurveEditorTweenModels.h"
 
 #include "ContextAwareTweeningModel.h"
+#include "Math/Models/CurveKeyOffsetTweenModel.h"
 #include "Math/Models/CurveTimeOffsetTweenModel.h"
 #include "Math/Models/EditorTweenModel.h"
 
@@ -25,12 +26,13 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
 	};
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "You probably want to add the new tween function here.");
-	
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 11, "You probably want to add the new tween function here.");
+
 	// Could use TweeningUtilsEditor::ForEachCurveTweenable, but the functions are supposed to be listed in this specific order.
 	AddCurveTweenable.template operator()<EBlendFunction::BlendNeighbor>();
 	AddCurveTweenable.template operator()<EBlendFunction::PushPull>();
 	AddCurveTweenable.template operator()<EBlendFunction::BlendEase>();
+	AddCurveTweenable.template operator()<EBlendFunction::EasyEase>();
 	AddCurveTweenable.template operator()<EBlendFunction::BlendRelative>();
 	Result.Emplace(
 		MakeUnique<TEditorTweenModel<FCurveTimeOffsetTweenModel>>(
@@ -42,6 +44,23 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 	);
 	AddCurveTweenable.template operator()<EBlendFunction::SmoothRough>();
 	AddCurveTweenable.template operator()<EBlendFunction::ControlsToTween>();
+	AddCurveTweenable.template operator()<EBlendFunction::BlendToTrajectory>();
+	Result.Emplace(
+		MakeUnique<TEditorTweenModel<FCurveNoiseTweenModel>>(
+			InCurveEditor,		// TTransactionalTweenModelProxy
+			InCurveEditor,		// TTangentFlatteningTweenProxy
+			InCurveEditor		// FCurveNoiseTweenModel
+			),
+		FTweenModelDisplayInfo(EBlendFunction::BlendToNoise)
+	);
+	Result.Emplace(
+		MakeUnique<TEditorTweenModel<FCurveWaveTweenModel>>(
+			InCurveEditor,		// TTransactionalTweenModelProxy
+			InCurveEditor,		// TTangentFlatteningTweenProxy
+			InCurveEditor		// FCurveWaveTweenModel
+			),
+		FTweenModelDisplayInfo(EBlendFunction::BlendToWave)
+	);
 
 	return Result;
 }

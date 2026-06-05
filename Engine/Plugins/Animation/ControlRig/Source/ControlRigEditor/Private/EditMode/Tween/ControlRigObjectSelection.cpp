@@ -18,14 +18,16 @@ namespace UE::ControlRigEditor
 bool FControlRigObjectSelection::Setup(const TWeakPtr<ISequencer>& InSequencer, const TWeakPtr<FControlRigEditMode>& InEditMode)
 {
 	ChannelsArray.Reset();
+	ExtrapolationChannelsArray.Reset();
 	const TArray<UControlRig*> ControlRigs = GetControlRigs(InEditMode);
 	return Setup(ControlRigs, InSequencer);
 }
-	
+
 bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedControlRigs, const TWeakPtr<ISequencer>& InSequencer)
 {
 	using namespace UE::AIE;
 	ChannelsArray.Reset();
+	ExtrapolationChannelsArray.Reset();
 	if (InSequencer.IsValid() == false)
 	{
 		return false;
@@ -108,6 +110,7 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 					
 						int32 BoundIndex = 0;
 						int32 NumValidChannels = 0;
+						int32 NumExtrapChannels = 0;
 						ObjectChannels.KeyBounds.SetNum(NumChannels);
 						for (int32 ChannelIdx = pChannelIndex->ChannelIndex; ChannelIdx < (pChannelIndex->ChannelIndex + NumChannels); ++ChannelIdx)
 						{
@@ -118,11 +121,19 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 							{
 								++NumValidChannels;
 							}
+							if (ObjectChannels.KeyBounds[BoundIndex].bExtrapolatable)
+							{
+								++NumExtrapChannels;
+							}
 							++BoundIndex;
 						}
 						if (NumValidChannels > 0)
 						{
 							ChannelsArray.Add(ObjectChannels);
+						}
+						if (NumExtrapChannels > 0)
+						{
+							ExtrapolationChannelsArray.Add(ObjectChannels);
 						}
 					}
 				}
@@ -162,6 +173,7 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 
 							ObjectChannels.KeyBounds.SetNum(NumFloatChannels + NumDoubleChannels);
 							int32 NumValidChannels = 0;
+							int32 NumExtrapChannels = 0;
 							for (int32 ChannelIdx = 0;ChannelIdx < NumFloatChannels; ++ChannelIdx)
 							{
 								FMovieSceneFloatChannel* FloatChannel = FloatChannels[ChannelIdx];
@@ -170,6 +182,10 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 								if (ObjectChannels.KeyBounds[ChannelIdx].bValid)
 								{
 									++NumValidChannels;
+								}
+								if (ObjectChannels.KeyBounds[ChannelIdx].bExtrapolatable)
+								{
+									++NumExtrapChannels;
 								}
 							}
 							for (int32 ChannelIdx = 0; ChannelIdx < NumDoubleChannels; ++ChannelIdx)
@@ -181,10 +197,18 @@ bool FControlRigObjectSelection::Setup(const TArray<UControlRig*>& SelectedContr
 								{
 									++NumValidChannels;
 								}
+								if (ObjectChannels.KeyBounds[ChannelIdx].bExtrapolatable)
+								{
+									++NumExtrapChannels;
+								}
 							}
 							if (NumValidChannels > 0)
 							{
 								ChannelsArray.Add(ObjectChannels);
+							}
+							if (NumExtrapChannels > 0)
+							{
+								ExtrapolationChannelsArray.Add(ObjectChannels);
 							}
 						}
 					}
@@ -229,6 +253,8 @@ void FControlRigObjectSelection::SetupChannel(FFrameNumber CurrentFrame, TArray<
 	KeyBounds.CurrentFrame = CurrentFrame;
 	KeyBounds.PreviousIndex = INDEX_NONE;
 	KeyBounds.NextIndex = INDEX_NONE;
+	KeyBounds.PrevPrevIndex = INDEX_NONE;
+	KeyBounds.NextNextIndex = INDEX_NONE;
 	KeyTimes.SetNum(0);
 	Handles.SetNum(0);
 	if (FloatChannel)
@@ -291,8 +317,46 @@ void FControlRigObjectSelection::SetupChannel(FFrameNumber CurrentFrame, TArray<
 			}
 		}
 	}
+	// Populate PrevPrev / NextNext for trajectory-style blends. Optional; absent indices stay INDEX_NONE.
+	if (KeyBounds.PreviousIndex != INDEX_NONE && KeyTimes.IsValidIndex(KeyBounds.PreviousIndex - 1))
+	{
+		const int32 PrevPrev = KeyBounds.PreviousIndex - 1;
+		KeyBounds.PrevPrevIndex = PrevPrev;
+		KeyBounds.PrevPrevFrame = KeyTimes[PrevPrev];
+		if (FloatChannel)
+		{
+			TArrayView<const FMovieSceneFloatValue> FloatValues = FloatChannel->GetValues();
+			KeyBounds.PrevPrevValue = FloatValues[PrevPrev].Value;
+		}
+		else if (DoubleChannel)
+		{
+			TArrayView<const FMovieSceneDoubleValue> DoubleValues = DoubleChannel->GetValues();
+			KeyBounds.PrevPrevValue = DoubleValues[PrevPrev].Value;
+		}
+	}
+	if (KeyBounds.NextIndex != INDEX_NONE && KeyTimes.IsValidIndex(KeyBounds.NextIndex + 1))
+	{
+		const int32 NextNext = KeyBounds.NextIndex + 1;
+		KeyBounds.NextNextIndex = NextNext;
+		KeyBounds.NextNextFrame = KeyTimes[NextNext];
+		if (FloatChannel)
+		{
+			TArrayView<const FMovieSceneFloatValue> FloatValues = FloatChannel->GetValues();
+			KeyBounds.NextNextValue = FloatValues[NextNext].Value;
+		}
+		else if (DoubleChannel)
+		{
+			TArrayView<const FMovieSceneDoubleValue> DoubleValues = DoubleChannel->GetValues();
+			KeyBounds.NextNextValue = DoubleValues[NextNext].Value;
+		}
+	}
 	KeyBounds.bValid = (KeyBounds.PreviousIndex != INDEX_NONE && KeyBounds.NextIndex != INDEX_NONE
 		&& KeyBounds.PreviousIndex != KeyBounds.NextIndex) ? true : false;
+
+	// Extrapolation: scrub outside the keyed range, but at least 2 keys on one side give us a slope.
+	const bool bPastEnd = (KeyBounds.PrevPrevIndex != INDEX_NONE && KeyBounds.PreviousIndex != INDEX_NONE && KeyBounds.NextIndex == INDEX_NONE);
+	const bool bBeforeStart = (KeyBounds.NextIndex != INDEX_NONE && KeyBounds.NextNextIndex != INDEX_NONE && KeyBounds.PreviousIndex == INDEX_NONE);
+	KeyBounds.bExtrapolatable = !KeyBounds.bValid && (bPastEnd || bBeforeStart);
 }
 
 TArray<UControlRig*> FControlRigObjectSelection::GetControlRigs(const TWeakPtr<FControlRigEditMode>& InEditMode)

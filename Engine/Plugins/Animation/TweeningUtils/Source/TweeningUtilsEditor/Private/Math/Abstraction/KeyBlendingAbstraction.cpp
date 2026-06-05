@@ -60,7 +60,7 @@ struct FStaticBlendFunctionData
 
 static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 {
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "Extend this array");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 11, "Extend this array");
 	constexpr int32 Num = static_cast<int32>(EBlendFunction::Num);
 	static FStaticBlendFunctionData Data[Num] =
 	{
@@ -112,6 +112,34 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			LOCTEXT("TimeOffset.Abbreviation", "TO"),
 			LOCTEXT("TimeOffset.Description", "Shifts the curve to the left / right by changing the keys' Y values and maintaining frame position."),
 			TEXT("TimeOffset")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::EasyEase, FTweeningUtilsCommands::Get().SetTweenEasyEase,
+			LOCTEXT("EasyEase.Label", "Easy Ease"),
+			LOCTEXT("EasyEase.Abbreviation", "EE"),
+			LOCTEXT("EasyEase.Description", "Re-positions blended keys onto an ease-in/ease-out S-curve between the previous and next keys, speeding up in the middle."),
+			TEXT("EasyEase")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToTrajectory, FTweeningUtilsCommands::Get().SetTweenBlendToTrajectory,
+			LOCTEXT("BlendToTrajectory.Label", "Blend To Trajectory"),
+			LOCTEXT("BlendToTrajectory.Abbreviation", "BT"),
+			LOCTEXT("BlendToTrajectory.Description", "Blends keys onto the trajectory line through the two keys before (+) or after (-) the selection."),
+			TEXT("BlendToTrajectory")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToNoise, FTweeningUtilsCommands::Get().SetTweenBlendToNoise,
+			LOCTEXT("BlendToNoise.Label", "Blend To Noise"),
+			LOCTEXT("BlendToNoise.Abbreviation", "BNO"),
+			LOCTEXT("BlendToNoise.Description", "Offsets the selected keys by Perlin noise sampled at each key's frame number, with a fresh random seed each drag."),
+			TEXT("BlendToNoise")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToWave, FTweeningUtilsCommands::Get().SetTweenBlendToWave,
+			LOCTEXT("BlendToWave.Label", "Blend To Wave"),
+			LOCTEXT("BlendToWave.Abbreviation", "BW"),
+			LOCTEXT("BlendToWave.Description", "Offsets the selected keys along a sinusoid sampled at each key's frame number."),
+			TEXT("BlendToWave")
 		)
 	};
 
