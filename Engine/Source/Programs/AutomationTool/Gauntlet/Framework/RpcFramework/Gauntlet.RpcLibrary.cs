@@ -557,7 +557,7 @@ namespace Gauntlet
 
 			if (DateTime.UtcNow >= TimeoutEnd)
 			{
-				string NamesMissing = string.Join(", ", InTargets.Where(Target => !Target.HasSentMessage).Select(Target => Target.TargetName));
+				string NamesMissing = string.Join(", ", InTargets.Where(Target => !Target.IsDeferStart && !Target.HasSentMessage).Select(Target => Target.TargetName));
 				string ErrorMsg = $"Hang detected waiting for targets to send requested '{MessageCategory}' message. {TotalMatches} targets reported ready within {TimeoutInSeconds}sec.";
 				if (NamesMissing.Length > 0)
 				{
