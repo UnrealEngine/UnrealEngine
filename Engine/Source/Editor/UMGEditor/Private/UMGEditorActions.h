@@ -35,6 +35,7 @@ public:
 	TSharedPtr< FUICommandInfo > SetImageAsThumbnail;
 	TSharedPtr< FUICommandInfo > ClearCustomThumbnail;
 	TSharedPtr< FUICommandInfo > OpenAnimDrawer;
+	TSharedPtr< FUICommandInfo > ToggleDesignerGraphMode;
 
 	TSharedPtr< FUICommandInfo > DismissOnCompile_ErrorsAndWarnings;
 	TSharedPtr< FUICommandInfo > DismissOnCompile_Errors;

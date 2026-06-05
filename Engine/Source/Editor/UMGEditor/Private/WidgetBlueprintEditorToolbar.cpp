@@ -13,6 +13,7 @@
 #include "Widgets/SToolTip.h"
 #include "IDocumentation.h"
 #include "BlueprintEditor.h"
+#include "Framework/Commands/InputBindingManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
 #include "BlueprintEditorContext.h"
@@ -88,12 +89,19 @@ void FWidgetBlueprintEditorToolbar::FillWidgetBlueprintEditorModesToolbar(FToolB
 		// Left side padding
 		BlueprintEditorPtr->AddToolbarWidget(SNew(SSpacer).Size(FVector2D(4.0f, 1.0f)));
 
+		
+		TSharedPtr<FUICommandInfo> ToggleDesignerGraphMode = FInputBindingManager::Get().FindCommandInContext(TEXT("UMGEditor"), TEXT("ToggleDesignerGraphMode"));
+		const FText PrimaryToggleText = ToggleDesignerGraphMode->GetActiveChord(EMultipleKeyBindingIndex::Primary).Get().GetInputText();
+		
+		const FText DesignerButtonTooltip = FText::FormatNamed(LOCTEXT("DesignerModeButtonTooltip", "Switch to Blueprint Designer Mode. Toggle with {ToggleInputChord}"),
+			TEXT("ToggleInputChord"), PrimaryToggleText);
+
 		BlueprintEditorPtr->AddToolbarWidget(
 			SNew(SModeWidget, FWidgetBlueprintApplicationModes::GetLocalizedMode(FWidgetBlueprintApplicationModes::DesignerMode), FWidgetBlueprintApplicationModes::DesignerMode)
 			.OnGetActiveMode(GetActiveMode)
 			.OnSetActiveMode(SetActiveMode)
 			.ToolTip(IDocumentation::Get()->CreateToolTip(
-				LOCTEXT("DesignerModeButtonTooltip", "Switch to Blueprint Designer Mode"),
+				DesignerButtonTooltip,
 				nullptr,
 				TEXT("Shared/Editors/BlueprintEditor"),
 				TEXT("DesignerMode")))
@@ -103,13 +111,16 @@ void FWidgetBlueprintEditorToolbar::FillWidgetBlueprintEditorModesToolbar(FToolB
 
 		BlueprintEditorPtr->AddToolbarWidget(SNew(SSpacer).Size(FVector2D(10.0f, 1.0f)));
 
+		const FText GraphButtonTooltip = FText::FormatNamed(LOCTEXT("GraphModeButtonTooltip", "Switch to Graph Editing Mode. Toggle with {ToggleInputChord}"),
+			TEXT("ToggleInputChord"), PrimaryToggleText);
+
 		BlueprintEditorPtr->AddToolbarWidget(
 			SNew(SModeWidget, FWidgetBlueprintApplicationModes::GetLocalizedMode(FWidgetBlueprintApplicationModes::GraphMode), FWidgetBlueprintApplicationModes::GraphMode)
 			.OnGetActiveMode(GetActiveMode)
 			.OnSetActiveMode(SetActiveMode)
 			.CanBeSelected(BlueprintEditorPtr.Get(), &FBlueprintEditor::IsEditingSingleBlueprint)
 			.ToolTip(IDocumentation::Get()->CreateToolTip(
-				LOCTEXT("GraphModeButtonTooltip", "Switch to Graph Editing Mode"),
+				GraphButtonTooltip,
 				nullptr,
 				TEXT("Shared/Editors/BlueprintEditor"),
 				TEXT("GraphMode")))

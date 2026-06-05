@@ -391,6 +391,10 @@ void FWidgetBlueprintEditor::BindToolkitCommands()
 		FExecuteAction::CreateSP(this, &FWidgetBlueprintEditor::ToggleAnimDrawer)
 	);
 
+	GetToolkitCommands()->MapAction(FUMGEditorCommands::Get().ToggleDesignerGraphMode,
+		FExecuteAction::CreateSP(this, &FWidgetBlueprintEditor::ToggleDesignerGraphMode)
+	);
+
 	auto MapCreateOnCompileAction = [&](const TSharedPtr<FUICommandInfo>& InUICommand, EDisplayOnCompile InCreateOnCompile)
 	{
 		ToolkitCommands->MapAction(
@@ -1470,6 +1474,18 @@ TSharedPtr<SWidget> FWidgetBlueprintEditor::GetExternalEditorWidget(FName ID)
 void FWidgetBlueprintEditor::ToggleAnimDrawer()
 {
 	GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->TryToggleDrawer(FAnimationTabSummoner::WidgetAnimSequencerDrawerID);
+}
+
+void FWidgetBlueprintEditor::ToggleDesignerGraphMode()
+{
+	if (GetCurrentMode() == FWidgetBlueprintApplicationModes::DesignerMode)
+	{
+		SetCurrentMode(FWidgetBlueprintApplicationModes::GraphMode);
+	}
+	else
+	{
+		SetCurrentMode(FWidgetBlueprintApplicationModes::DesignerMode);
+	}
 }
 
 void FWidgetBlueprintEditor::NotifyWidgetAnimListChanged()

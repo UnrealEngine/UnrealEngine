@@ -212,6 +212,9 @@ public:
 	/** Toggles Anim Drawer, only used for keyboard shortcut */
 	UE_API void ToggleAnimDrawer();
 
+	/** Toggles between Designer and Graph mode */
+	UE_API void ToggleDesignerGraphMode();
+
 	/** Callback for when widget animation list has been updated */
 	UE_API void NotifyWidgetAnimListChanged();
 
