@@ -1250,7 +1250,13 @@ struct FPlainPropsLinkerSandbox
 	static bool LoadObject(const FSerializeOverrideContext& Context)
 	{
 		UObject* Object = const_cast<UObject*>(Context.Object);
+		if (Object == nullptr)
+		{
+			return true;
+		}
+
 		const FLinkerLoad* Linker = Object->GetLinker();
+		check(Linker != nullptr);
 		FArchive& Ar = *(Linker->GetLoader_Unsafe());
 
 		if (UseObjectOverride(Object, Ar))
