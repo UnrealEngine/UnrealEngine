@@ -32,7 +32,7 @@ private:
 	bool bStripUnusedSimWeightMaps = true;
 
 	/** Extra sim weight maps to keep when stripping unused weight maps. */
-	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DataflowInput, EditCondition = "bStripUnusedSimWeightMaps"))
+	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DisplayName = "Sim Weight Maps To Keep", DataflowInput, EditCondition = "bStripUnusedSimWeightMaps"))
 	TArray<FString> ExtraSimWeightMaps;
 
 	/** Strip all unused sim and render sets from the asset. This reduces the asset size, but the sets will be unavailable in blueprints, for debug display, or in downstream cloth assets which import this one. */
@@ -40,7 +40,7 @@ private:
 	bool bStripUnusedSets = true;
 
 	/** Extra sets to keep when stripping unused sets. */
-	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DataflowInput, EditCondition = "bStripUnusedSets"))
+	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DisplayName = "Sets To Keep", DataflowInput, EditCondition = "bStripUnusedSets"))
 	TArray<FString> ExtraSets;
 
 	/** Strip all unused sim face integer maps from the asset. This reduces the asset size, but the maps will be unavailable in blueprints, for debug display, or in downstream cloth assets which import this one. */
@@ -48,7 +48,7 @@ private:
 	bool bStripUnusedSimFaceIntMaps = true;
 
 	/** Extra maps to keep when stripping unused face integer maps. */
-	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DataflowInput, EditCondition = "bStripUnusedSimFaceIntMaps"))
+	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DisplayName = "Sim Face Int Maps To Keep", DataflowInput, EditCondition = "bStripUnusedSimFaceIntMaps"))
 	TArray<FString> ExtraSimFaceIntMaps;
 
 	/** Strip all unused render vertex weight maps from the asset. This reduces the uncooked asset size, but the maps will be unavailable in downstream assets which import this one. 
@@ -57,7 +57,7 @@ private:
 	bool bStripUnusedRenderWeightMaps = true;
 
 	/** Extra render weight maps to keep when stripping unused weight maps. */
-	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DataflowInput, EditCondition = "bStripUnusedRenderWeightMaps"))
+	UPROPERTY(EditAnywhere, Category = "Strip User Attributes", Meta = (DisplayName = "Render Weight Maps To Keep", DataflowInput, EditCondition = "bStripUnusedRenderWeightMaps"))
 	TArray<FString> ExtraRenderWeightMaps;
 
 	/** Tell the cloth asset to transfer all user attributes from the cloth collection to the internal simulation model rather than skipping unreferenced sets and face int maps. 
