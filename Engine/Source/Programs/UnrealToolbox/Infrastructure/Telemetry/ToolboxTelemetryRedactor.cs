@@ -117,7 +117,11 @@ namespace UnrealToolbox
 			}
 
 			string trimmedValue = value.Trim();
-			if (trimmedValue.Length > 128 || trimmedValue.Contains("://", StringComparison.Ordinal) || trimmedValue.Contains('\\') || trimmedValue.Contains('/') || trimmedValue.Contains('@'))
+			if (trimmedValue.Length > 128
+				|| trimmedValue.Contains("://", StringComparison.Ordinal)
+				|| trimmedValue.Contains('\\', StringComparison.Ordinal)
+				|| trimmedValue.Contains('/', StringComparison.Ordinal)
+				|| trimmedValue.Contains('@', StringComparison.Ordinal))
 			{
 				return false;
 			}
