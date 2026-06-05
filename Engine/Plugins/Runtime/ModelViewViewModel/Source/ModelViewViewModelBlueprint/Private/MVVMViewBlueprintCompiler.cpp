@@ -2855,7 +2855,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		bool bExposeInstanceInEditor = false;
 		bool bGlobalViewModelCollectionUpdate = false;
 		bool bAlwaysExecuteBindingsOnSetSource =  GetDefault<UMVVMDeveloperProjectSettings>()->bForceExecuteBindingsOnSetSource;
-		bool bParentContextReference = false;
+		bool bContextReference = false;
 
 		if (ViewModelContext.CreationType == EMVVMBlueprintViewModelContextCreationType::Manual)
 		{
@@ -2939,7 +2939,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		{
 			ensure(bCanBeSet == false);
 			ensure(bIsOptional == true);
-			bParentContextReference = true;
+			bContextReference = true;
 		}
 		else
 		{
@@ -2981,7 +2981,7 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 		CompiledSourceCreator.Flags |= bExposeInstanceInEditor ? (uint16)FMVVMViewClass_Source::EFlags::IsViewModelInstanceExposed : 0;
 		CompiledSourceCreator.Flags |= bGlobalViewModelCollectionUpdate ? (uint16)FMVVMViewClass_Source::EFlags::GlobalViewModelCollectionUpdate : 0;
 		CompiledSourceCreator.Flags |= bAlwaysExecuteBindingsOnSetSource ? (uint16)FMVVMViewClass_Source::EFlags::AlwaysExecuteBindingsOnSetSource : 0;
-		CompiledSourceCreator.Flags |= bParentContextReference ? (uint16)FMVVMViewClass_Source::EFlags::ParentContextReference : 0;
+		CompiledSourceCreator.Flags |= bContextReference ? (uint16)FMVVMViewClass_Source::EFlags::ContextReference : 0;
 
 		{
 			FSortData SortData;

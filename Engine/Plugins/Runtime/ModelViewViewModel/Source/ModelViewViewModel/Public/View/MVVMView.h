@@ -204,8 +204,8 @@ private:
 	UE_API void UninitializeSource(FMVVMView_SourceKey SourceKey);
 	UE_API bool SetSourceInternal(FMVVMViewClass_SourceKey SourceKey, TScriptInterface<INotifyFieldValueChanged> ViewModel, bool bForDynamicSource);
 
-	void InitializeSourceParentBinding(FMVVMView_SourceKey SourceKey);
-	void UninitializeSourceParentBinding(FMVVMView_SourceKey SourceKey);
+	void InitializeContextSourceBinding(FMVVMView_SourceKey SourceKey);
+	void UninitializeContextSourceBinding(FMVVMView_SourceKey SourceKey);
 
 	//~ Bindings
 	UE_API void InitializeSourceBindings(FMVVMView_SourceKey SourceKey, bool bRunAllBindings);

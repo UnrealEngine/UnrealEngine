@@ -112,28 +112,28 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 			Log.Error(FText::Format(LOCTEXT("CreateInstanceCreateInstance", "The source '{0}' could not be created. The class is not loaded."), FText::FromName(PropertyName)));
 		}
 	}
-	else if (IsParentContextReference())
+	else if (IsContextReference())
 	{
 		UE::MVVM::FMessageLog Log(InUserWidget);
 
 		if (ExpectedSourceType.Get() != nullptr)
 		{
-			const FParentSourceInfo ParentInfo = GetParentSupplyingSourceClass(InUserWidget);
-			if (ParentInfo.ParentView)
+			const FContextSourceInfo ContextSourceInfo = GetContextSourceInfo(InUserWidget);
+			if (ContextSourceInfo.View)
 			{
-				Result = ParentInfo.Source;
+				Result = ContextSourceInfo.Source;
 
-				Log.Info(FText::Format(LOCTEXT("CreateInstanceContextParentFound", "The source '{0}' was found on view from parent widget '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ParentInfo.ParentUserWidget))));
+				Log.Info(FText::Format(LOCTEXT("CreateInstanceContextUserWidgetFound", "The source '{0}' was found on view from user widget '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ContextSourceInfo.UserWidget))));
 			}
-			else if (ParentInfo.Source)
+			else if (ContextSourceInfo.Source)
 			{
-				Result = ParentInfo.Source;
+				Result = ContextSourceInfo.Source;
 
-				Log.Info(FText::Format(LOCTEXT("CreateInstanceContextDataFound", "The source '{0}' was found on context data from widget '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ParentInfo.ParentUserWidget))));
+				Log.Info(FText::Format(LOCTEXT("CreateInstanceContextDataFound", "The source '{0}' was found on context data from widget '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ContextSourceInfo.UserWidget))));
 			}
 			else
 			{
-				Log.Error(FText::Format(LOCTEXT("CreateInstanceContextParentMissing", "The source '{0}' could not be created. No parent widget found that provides an instance of '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ExpectedSourceType))));
+				Log.Error(FText::Format(LOCTEXT("CreateInstanceContextUserWidgetMissing", "The source '{0}' could not be created. No user widget found that provides an instance of '{1}'"), FText::FromName(PropertyName), FText::FromString(GetNameSafe(ExpectedSourceType))));
 			}		
 		}
 		else if (!bOptional)
@@ -211,46 +211,68 @@ TScriptInterface<INotifyFieldValueChanged> FMVVMViewClass_Source::GetGlobalColle
 	return FoundViewModelInstance ? TScriptInterface<INotifyFieldValueChanged>(FoundViewModelInstance) : TScriptInterface<INotifyFieldValueChanged>();
 }
 
-FMVVMViewClass_Source::FParentSourceInfo FMVVMViewClass_Source::GetParentSupplyingSourceClass(UUserWidget* UserWidget) const
+FMVVMViewClass_Source::FContextSourceInfo FMVVMViewClass_Source::GetContextSourceInfo(UUserWidget* UserWidget) const
 {
-	// Find an existing instance from a parent source and/or bind to when that paren't source changes
-	for (UUserWidget* ContextWidget = UserWidget; ContextWidget; ContextWidget = ContextWidget->GetTypedOuter<UUserWidget>())
+	TSet<const UUserWidget*, DefaultKeyFuncs<const UUserWidget*>, TInlineSetAllocator<64>> WidgetsToSearch;
+	WidgetsToSearch.Add(UserWidget);
+
+	for (int32 Index = 0; Index < WidgetsToSearch.Num(); ++Index)
 	{
+		const UUserWidget* ContextWidget = WidgetsToSearch[FSetElementId::FromInteger(Index)];
+
+		if (!ensure(ContextWidget))
+		{
+			continue;
+		}
+
+		// Add outers to the search list first (depth first search)
+		for (const UUserWidget* OuterWidget = ContextWidget->GetTypedOuter<UUserWidget>(); OuterWidget; OuterWidget = OuterWidget->GetTypedOuter<UUserWidget>())
+		{
+			WidgetsToSearch.Add(OuterWidget);
+		}
+
+		// Check if there's a data extension that would provide this binding
 		if (const UContextDataWidgetExtension* ContextDataExtension = ContextWidget->GetExtension<UContextDataWidgetExtension>())
 		{
 			if (UObject* ContextData = ContextDataExtension->FindData(ExpectedSourceType))
 			{
-				FParentSourceInfo Result;
-				Result.ParentUserWidget = ContextWidget;
+				FContextSourceInfo Result;
+				Result.UserWidget = const_cast<UUserWidget*>(ContextWidget);
 				Result.Source = ContextData;
 				return Result;
 			}
+
+			if (const UUserWidget* ExtensionContextWidget = ContextDataExtension->GetContextWidget())
+			{
+				WidgetsToSearch.Add(ExtensionContextWidget);
+			}
 		}
 
-		if (ContextWidget != UserWidget)
+		// For any widget other than the originator of this call, also check the vm bindings
+		if (Index > 0)
 		{
-			if (const UMVVMView* ParentView = UMVVMSubsystem::GetViewFromUserWidget(ContextWidget); ParentView && ParentView->GetViewClass())
+			if (const UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(ContextWidget); View && View->GetViewClass())
 			{
-				const int32 FoundIndex = ParentView->GetViewClass()->GetSources().IndexOfByPredicate([this](const FMVVMViewClass_Source& Other)
+				const int32 FoundIndex = View->GetViewClass()->GetSources().IndexOfByPredicate([this](const FMVVMViewClass_Source& Other)
 					{
 						return Other.IsViewModel() && Other.GetSourceClass()->IsChildOf(ExpectedSourceType) &&
 							(GetName().IsNone() ? Other.GetName().IsNone() : GetName() == Other.GetName());
 					});
 
-				if (ParentView->GetSources().IsValidIndex(FoundIndex))
+				if (View->GetSources().IsValidIndex(FoundIndex))
 				{
-					FParentSourceInfo Result;
-					Result.ParentView = ParentView;
-					Result.ParentSourceKey = FoundIndex;
-					Result.ParentUserWidget = ContextWidget;
-					Result.Source = ParentView->GetSource(Result.ParentSourceKey).Source;
+					FContextSourceInfo Result;
+					Result.View = View;
+					Result.SourceKey = FoundIndex;
+					Result.UserWidget = const_cast<UUserWidget*>(ContextWidget);
+					Result.Source = View->GetSource(Result.SourceKey).Source;
 					return Result;
 				}
 			}
 		}
 	}
 
-	return FParentSourceInfo();
+	return FContextSourceInfo();
 }
 
 #if UE_WITH_MVVM_DEBUGGING

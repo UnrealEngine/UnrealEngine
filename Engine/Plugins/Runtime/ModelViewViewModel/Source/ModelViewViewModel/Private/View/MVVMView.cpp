@@ -190,7 +190,7 @@ void UMVVMView::InitializeSources()
 			InitializeSourceBindings(FMVVMView_SourceKey(Index), false);
 		}
 
-		InitializeSourceParentBinding(FMVVMView_SourceKey(Index));
+		InitializeContextSourceBinding(FMVVMView_SourceKey(Index));
 	}
 
 	if (GeneratedViewClass->DoesInitializeBindingsOnConstruct())
@@ -252,7 +252,7 @@ void UMVVMView::UninitializeSources()
 	for (int32 Index = 0; Index < NumberOfSources; ++Index)
 	{
 		UninitializeSource(FMVVMView_SourceKey(Index));
-		UninitializeSourceParentBinding(FMVVMView_SourceKey(Index));
+		UninitializeContextSourceBinding(FMVVMView_SourceKey(Index));
 	}
 }
 
@@ -307,7 +307,7 @@ void UMVVMView::InitializeSourceInternal(UObject* NewSource, FMVVMViewClass_Sour
 
 	ViewSource.Source = NewSource;
 
-	// See comment in UMVVMView::InitializeSourceParentBinding for why we do this
+	// See comment in UMVVMView::InitializeContextSourceBinding for why we do this
 	GetUserWidget()->BroadcastFieldValueChanged(UE::FieldNotification::FFieldId(ClassSource.GetName(), 0));
 }
 
@@ -346,55 +346,55 @@ void UMVVMView::UninitializeSource(FMVVMView_SourceKey SourceKey)
 	}
 }
 
-void UMVVMView::InitializeSourceParentBinding(FMVVMView_SourceKey SourceKey)
+void UMVVMView::InitializeContextSourceBinding(FMVVMView_SourceKey ThisSourceKey)
 {
-	FMVVMView_Source& ViewSource = Sources[SourceKey.GetIndex()];
-	const FMVVMViewClass_Source& ClassSource = GeneratedViewClass->GetSource(ViewSource.ClassKey);
+	FMVVMView_Source& ThisViewSource = Sources[ThisSourceKey.GetIndex()];
+	const FMVVMViewClass_Source& ThisClassSource = GeneratedViewClass->GetSource(ThisViewSource.ClassKey);
 
-	if (ClassSource.IsParentContextReference())
+	if (ThisClassSource.IsContextReference())
 	{
-		FMVVMViewClass_Source::FParentSourceInfo ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
-		if (ParentInfo.ParentView && ParentInfo.ParentUserWidget)
+		FMVVMViewClass_Source::FContextSourceInfo ContextSourceInfo = ThisClassSource.GetContextSourceInfo(GetUserWidget());
+		if (ContextSourceInfo.View && ContextSourceInfo.UserWidget)
 		{
-			const FMVVMView_SourceKey ParentSourceKey = ParentInfo.ParentSourceKey;
-			const FMVVMViewClass_Source& ParentClassSource = ParentInfo.ParentView->GetViewClass()->GetSource(ParentInfo.ParentSourceKey.GetIndex());
+			const FMVVMView_SourceKey ContextSourceKey = ContextSourceInfo.SourceKey;
+			const FMVVMViewClass_Source& ContextClassSource = ContextSourceInfo.View->GetViewClass()->GetSource(ContextSourceInfo.SourceKey.GetIndex());
 
-			TWeakObjectPtr<const UMVVMView> WeakView = ParentInfo.ParentView;
-			UE::FieldNotification::FFieldMulticastDelegate::FDelegate Delegate = UE::FieldNotification::FFieldMulticastDelegate::FDelegate::CreateWeakLambda(this, [this, SourceKey, ParentSourceKey, WeakView](UObject*, UE::FieldNotification::FFieldId)
+			TWeakObjectPtr<const UMVVMView> WeakView = ContextSourceInfo.View;
+			UE::FieldNotification::FFieldMulticastDelegate::FDelegate Delegate = UE::FieldNotification::FFieldMulticastDelegate::FDelegate::CreateWeakLambda(this, [this, ThisSourceKey, ContextSourceKey, WeakView](UObject*, UE::FieldNotification::FFieldId)
 				{
-					if (const UMVVMView* ParentView = WeakView.Get())
+					if (const UMVVMView* ContextSView = WeakView.Get())
 					{
-						SetSourceInternal(FMVVMViewClass_SourceKey(SourceKey.GetIndex()), ParentView->GetSource(ParentSourceKey).Source, true);
+						SetSourceInternal(FMVVMViewClass_SourceKey(ThisSourceKey.GetIndex()), ContextSView->GetSource(ContextSourceKey).Source, true);
 					}
 				});
 
-			ParentInfo.ParentUserWidget->GetFieldNotificationDescriptor();
+			ContextSourceInfo.UserWidget->GetFieldNotificationDescriptor();
 
-			// This is a big of a hack. The VM variable is not marked as field notify and we don't want it to be, but we also don't want to add bespoke
+			// This is a bit of a hack. The VM variable is not marked as field notify and we don't want it to be, but we also don't want to add bespoke
 			// notification logic. We always know that there will be at least one field notify in a user widget (UWidget has a few) and field notifies
 			// use the index to enable callbacks then the names to filter them. Adding this will enable all calbacks bound to index 0 (which may be multiple)
 			// and get called for any callbacks that share the name, regardless of index. If there happens to be a duplicate name in the delegates, then
 			// it likely just means that some callbacks are firing off more than they should, i.e. being notified of a change when there wasn't any,
 			// so there should be very low risk to this.
 			//
-			// If any of this changes make sure to also update UMVVMView::InitializeSourceInternal and UMVVMView::UninitializeSourceParentBinding
-			ParentInfo.ParentUserWidget->AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId(ParentClassSource.GetName(), 0), MoveTemp(Delegate));
+			// If any of this changes make sure to also update UMVVMView::InitializeSourceInternal and UMVVMView::UninitializeContextSourceBinding
+			ContextSourceInfo.UserWidget->AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId(ThisClassSource.GetName(), 0), MoveTemp(Delegate));
 		}
 	}
 }
 
-void UMVVMView::UninitializeSourceParentBinding(FMVVMView_SourceKey SourceKey)
+void UMVVMView::UninitializeContextSourceBinding(FMVVMView_SourceKey SourceKey)
 {
 	FMVVMView_Source& ViewSource = Sources[SourceKey.GetIndex()];
 	const FMVVMViewClass_Source& ClassSource = GeneratedViewClass->GetSource(ViewSource.ClassKey);
 
-	if (ClassSource.IsParentContextReference())
+	if (ClassSource.IsContextReference())
 	{
-		// See comment in UMVVMView::InitializeSourceParentBinding for why we do this
-		FMVVMViewClass_Source::FParentSourceInfo ParentInfo = ClassSource.GetParentSupplyingSourceClass(GetUserWidget());
-		if (ParentInfo.ParentView && ParentInfo.ParentUserWidget)
+		// See comment in UMVVMView::InitializeContextSourceBinding for why we do this
+		FMVVMViewClass_Source::FContextSourceInfo ContextSourceInfo = ClassSource.GetContextSourceInfo(GetUserWidget());
+		if (ContextSourceInfo.View && ContextSourceInfo.UserWidget)
 		{
-			ParentInfo.ParentUserWidget->RemoveAllFieldValueChangedDelegates(this);
+			ContextSourceInfo.UserWidget->RemoveAllFieldValueChangedDelegates(this);
 		}
 	}
 }
