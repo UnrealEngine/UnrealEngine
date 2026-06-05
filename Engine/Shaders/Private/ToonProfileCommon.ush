@@ -248,8 +248,9 @@ float3 SubstrateToonQuantize(
 			return InSpecularLighting;
 		}
 
-		float3 SpecularLighting = log(max(0.001, InSpecularLighting));
-		float3 SpecularLightingHSV = LinearRGB_2_HSV(SpecularLighting);
+		float3 SpecularLightingHSV = LinearRGB_2_HSV(InSpecularLighting);
+
+		SpecularLightingHSV.z = log(max(0.000001, SpecularLightingHSV.z));
 
 		SpecularLightingHSV.z *= RampScale;
 
@@ -260,9 +261,9 @@ float3 SubstrateToonQuantize(
 
 		SpecularLightingHSV.z *= (1.0f / RampScale);
 
-		SpecularLighting = HSV_2_LinearRGB(SpecularLightingHSV);
-		SpecularLighting = exp(SpecularLighting);
-		return SpecularLighting;
+		SpecularLightingHSV.z = exp(SpecularLightingHSV.z);
+
+		return HSV_2_LinearRGB(SpecularLightingHSV);
 	}
 	return InSpecularLighting;
 }
