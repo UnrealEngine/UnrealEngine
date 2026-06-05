@@ -5443,6 +5443,7 @@ namespace AutomationScripts
 				bStageLoose = false;
 				bFromOplog = false;
 				bIsEarlyPak = false;
+				bExcludeFromPaks = false;
 			}
 
 			// Name of pak file without extension, ie pakchunk0
@@ -5476,6 +5477,10 @@ namespace AutomationScripts
 
 			// True when this is the early startup pak.
 			public bool bIsEarlyPak;
+
+			// True when at least one file assigned to this chunk was excluded by a bExcludeFromPaks pak rule.
+			// Used to suppress empty-pak creation for non-oplog chunks whose files were all rule-excluded.
+			public bool bExcludeFromPaks;
 		}
 
 		private static void AddChunkDefinition(ConcurrentDictionary<string, ChunkDefinition> ChunkSet, ChunkDefinition OriginalChunk, string ModifiedChunkName)
@@ -5582,6 +5587,7 @@ namespace AutomationScripts
 					{
 						Manifest = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase),
 						bFromOplog = true,
+						bOnDemand = chunk.IsOnDemand
 					};
 
 					if (!string.IsNullOrEmpty(chunk.EncryptionKeyGuid))
@@ -5797,6 +5803,7 @@ namespace AutomationScripts
 						Chunk.bStageLoose = Rule.bStageLoose;
 						Chunk.bCompressed = !Rule.bStageLoose;
 						Chunk.EncryptionKeyGuid = bIsEncryptionKeyValid ? Rule.EncryptionKeyGuid : null;
+						Chunk.bExcludeFromPaks = Rule.bExcludeFromPaks;
 						ChunkDefinitions.Add(Chunk);
 					}
 				}
@@ -6083,6 +6090,12 @@ namespace AutomationScripts
 			List<CreatePakParams> PakInputs = new List<CreatePakParams>();
 			foreach (ChunkDefinition Chunk in ChunkDefinitions)
 			{
+				// Skip empty non-oplog chunks whose files were excluded by a bExcludeFromPaks pak rule.
+				if (Chunk.ResponseFile.Count == 0 && !Chunk.bFromOplog && Chunk.bExcludeFromPaks)
+				{
+					continue;
+				}
+
 				string EncryptionKeyToUse = Params.SkipEncryption ? "" : Chunk.EncryptionKeyGuid;
 				PakInputs.Add(new CreatePakParams(Chunk.ChunkName,
 					Chunk.ResponseFile.ToDictionary(entry => entry.Key, entry => entry.Value),

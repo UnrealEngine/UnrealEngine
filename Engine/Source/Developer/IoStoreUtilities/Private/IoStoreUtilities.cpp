@@ -10630,6 +10630,7 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 
 			FContainerSourceSpec& ContainerSpec		= Arguments.Containers[ContainerIndex];
 			ContainerSpec.bUseChunkAssignment		= true;
+			ContainerSpec.bOnDemand					= ContainerChunk.bOnDemand;
 			ContainerSpec.ContainerChunkId			= ContainerChunk.ContainerChunkId;
 			if (ContainerSpec.EncryptionKeyOverrideGuid.IsEmpty() && !ContainerChunk.EncryptionKeyGuid.IsEmpty())
 			{
