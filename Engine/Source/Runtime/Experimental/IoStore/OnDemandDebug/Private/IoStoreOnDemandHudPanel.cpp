@@ -8,7 +8,6 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
-#include "GlobalRenderResources.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 
@@ -113,47 +112,7 @@ static void DrawTranslucentBox(UCanvas* Canvas, FVector2D Min, FVector2D Size, f
 	DrawTranslucentLine(Canvas, FVector2D(Max.X, Min.Y), FVector2D(Max.X, Max.Y), Thickness, Color);
 }
 
-/**
- * Draws a translucent line of arbitrary orientation as a quad (two triangles), so diagonal lines honor alpha.
- * DrawTranslucentLine uses an axis-aligned tile and so only works for horizontal/vertical lines; this handles the
- * diagonal segments of the line chart. Like the tile path, it exists because FCanvasLineItem ignores color alpha.
- */
-static void DrawTranslucentLineQuad(UCanvas* Canvas, FVector2D Start, FVector2D End, float Thickness, const FLinearColor& Color)
-{
-	const FVector2D Direction = (End - Start).GetSafeNormal();
-	const FVector2D HalfWidth = FVector2D(-Direction.Y, Direction.X) * (Thickness * 0.5f);
-
-	const FVector2D StartLeft = Start - HalfWidth;
-	const FVector2D StartRight = Start + HalfWidth;
-	const FVector2D EndRight = End + HalfWidth;
-	const FVector2D EndLeft = End - HalfWidth;
-
-	FCanvasTriangleItem Quad(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
-	Quad.BlendMode = SE_BLEND_Translucent;
-	Quad.TriangleList.Reset();
-
-	FCanvasUVTri T1;
-	T1.V0_Pos = StartLeft; T1.V0_Color = Color; T1.V0_UV = FVector2D::ZeroVector;
-	T1.V1_Pos = StartRight; T1.V1_Color = Color; T1.V1_UV = FVector2D::ZeroVector;
-	T1.V2_Pos = EndRight; T1.V2_Color = Color; T1.V2_UV = FVector2D::ZeroVector;
-	Quad.TriangleList.Add(T1);
-
-	FCanvasUVTri T2;
-	T2.V0_Pos = StartLeft; T2.V0_Color = Color; T2.V0_UV = FVector2D::ZeroVector;
-	T2.V1_Pos = EndRight; T2.V1_Color = Color; T2.V1_UV = FVector2D::ZeroVector;
-	T2.V2_Pos = EndLeft; T2.V2_Color = Color; T2.V2_UV = FVector2D::ZeroVector;
-	Quad.TriangleList.Add(T2);
-
-	Canvas->DrawItem(Quad);
-}
-
 static constexpr int32 NumHorizontalGridLines = 3;
-
-enum class EGraphChartType : uint8
-{
-	Line,
-	Bars,
-};
 
 struct FGraphData
 {
@@ -170,164 +129,11 @@ struct FGraphData
 	int32 MaxSamples = 0;
 
 	uint32 PeakValue = 0;
-	float Phase = 0.0f;
 	float BackgroundAlpha = 0.0f;
-	EGraphChartType ChartType = EGraphChartType::Bars;
 
 	/** Multiplied into every color's alpha so the whole graph fades with the rest of the HUD on hover. */
 	float OpacityScale = 1.0f;
 };
-
-/** One screen-space segment of the line chart. */
-struct FGraphLineSegment
-{
-	FVector2D P0;
-	FVector2D P1;
-};
-
-/**
- * Builds the line-chart segments newest (right) to oldest (left): a flat hold segment from the right edge to the
- * newest scrolling point, then one segment per sample pair, clipped to the left edge. Phase shifts every point left
- * continuously within each 1-second window so the line scrolls smoothly. Assumes GraphData.Samples is non-empty.
- */
-static void BuildGraphLineSegments(
-	const FGraphData& GraphData,
-	FVector2D Origin,
-	FVector2D Size,
-	TArray<FGraphLineSegment, TInlineAllocator<64>>& OutSegments)
-{
-	const int32 NumSamples = GraphData.Samples.Num();
-	const double RightEdge = Origin.X + Size.X;
-	const float MaxSample = float(FMath::Max(GraphData.PeakValue, 1u));
-
-	// Slots are laid out for the full history capacity so the time axis stays fixed and the plot fills in from the right.
-	const int32 NumSlots = FMath::Max(GraphData.MaxSamples, 2);
-	const double SlotWidth = Size.X / (NumSlots - 1);
-
-	auto GetX = [&](int32 Index) -> double
-	{
-		return RightEdge - (float(Index) + GraphData.Phase) * SlotWidth;
-	};
-	auto GetY = [&](int32 Index) -> double
-	{
-		return Origin.Y + Size.Y * (1.0 - double(GraphData.Samples[Index]) / MaxSample);
-	};
-
-	// Hold segment: flat line from right edge to the newest (scrolling) sample point, clamped to the left edge.
-	const double HoldX = FMath::Max(GetX(0), Origin.X);
-	OutSegments.Add({ FVector2D(RightEdge, GetY(0)), FVector2D(HoldX, GetY(0)) });
-
-	// Sample-to-sample segments, newer (right) to older (left).
-	for (int32 SegIndex = 0; SegIndex < NumSamples - 1; SegIndex++)
-	{
-		FVector2D P0(GetX(SegIndex), GetY(SegIndex));
-		FVector2D P1(GetX(SegIndex + 1), GetY(SegIndex + 1));
-
-		if (P0.X < Origin.X && P1.X < Origin.X)
-		{
-			continue;
-		}
-
-		if (P1.X < Origin.X)
-		{
-			const double T = (Origin.X - P0.X) / (P1.X - P0.X);
-			P1 = FMath::Lerp(P0, P1, T);
-		}
-		OutSegments.Add({ P0, P1 });
-	}
-}
-
-/** Draws the gradient fill below the line segments: opaque teal at the curve, transparent at the baseline. */
-static void DrawGraphLineFill(
-	UCanvas* Canvas,
-	FVector2D Origin,
-	FVector2D Size,
-	TConstArrayView<FGraphLineSegment> Segments,
-	float OpacityScale)
-{
-	const double Bottom = Origin.Y + Size.Y;
-	const FLinearColor TopColor = WithScaledAlpha(FLinearColor(0.2f, 0.8f, 0.8f, 0.18f), OpacityScale);
-	const FLinearColor BotColor = WithScaledAlpha(FLinearColor(0.2f, 0.8f, 0.8f, 0.00f), OpacityScale);
-
-	FCanvasTriangleItem FillItem(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, GWhiteTexture);
-	FillItem.BlendMode = SE_BLEND_Translucent;
-	FillItem.TriangleList.Reset();
-
-	for (const FGraphLineSegment& Seg : Segments)
-	{
-		const FVector2D BotR(Seg.P0.X, Bottom);
-		const FVector2D BotL(Seg.P1.X, Bottom);
-
-		FCanvasUVTri T1;
-		T1.V0_Pos = Seg.P1; T1.V0_Color = TopColor; T1.V0_UV = FVector2D::ZeroVector;
-		T1.V1_Pos = Seg.P0; T1.V1_Color = TopColor; T1.V1_UV = FVector2D::ZeroVector;
-		T1.V2_Pos = BotR; T1.V2_Color = BotColor; T1.V2_UV = FVector2D::ZeroVector;
-		FillItem.TriangleList.Add(T1);
-
-		FCanvasUVTri T2;
-		T2.V0_Pos = Seg.P1; T2.V0_Color = TopColor; T2.V0_UV = FVector2D::ZeroVector;
-		T2.V1_Pos = BotR; T2.V1_Color = BotColor; T2.V1_UV = FVector2D::ZeroVector;
-		T2.V2_Pos = BotL; T2.V2_Color = BotColor; T2.V2_UV = FVector2D::ZeroVector;
-		FillItem.TriangleList.Add(T2);
-	}
-
-	Canvas->DrawItem(FillItem);
-}
-
-/** Draws the line itself over the segments: a soft outer glow pass, then a bright inner core pass. */
-static void DrawGraphLineStroke(
-	UCanvas* Canvas,
-	TConstArrayView<FGraphLineSegment> Segments,
-	float OpacityScale)
-{
-	for (const FGraphLineSegment& Seg : Segments)
-	{
-		DrawTranslucentLineQuad(Canvas, Seg.P0, Seg.P1, 2.0f, WithScaledAlpha(FLinearColor(0.2f, 0.8f, 0.8f, 0.25f), OpacityScale));
-		DrawTranslucentLineQuad(Canvas, Seg.P0, Seg.P1, 1.0f, WithScaledAlpha(FLinearColor(0.5f, 1.0f, 1.0f, 1.0f), OpacityScale));
-	}
-}
-
-/** Renders a line-style sample plot: the vertical grid, the gradient fill, then the glow and bright core line passes. Phase scrolls the line continuously left to keep motion smooth between sample updates. */
-static void DrawGraphLine(
-	UCanvas* Canvas,
-	FVector2D Origin,
-	FVector2D Size,
-	const FGraphData& GraphData)
-{
-	if (GraphData.Samples.Num() == 0)
-	{
-		return;
-	}
-
-	const double RightEdge = Origin.X + Size.X;
-	const double Bottom = Origin.Y + Size.Y;
-
-	// Slots are laid out for the full history capacity so the time axis stays fixed and the plot fills in from the right.
-	const int32 NumSlots = FMath::Max(GraphData.MaxSamples, 2);
-	const double SlotWidth = Size.X / (NumSlots - 1);
-
-	const FLinearColor GridColor = WithScaledAlpha(FLinearColor(0.25f, 0.25f, 0.25f, 0.4f), GraphData.OpacityScale);
-
-	// Vertical grid: fixed 1-second intervals, stationary on screen.
-	for (int32 GridIndex = 1; GridIndex < NumSlots; GridIndex++)
-	{
-		const double GridX = Origin.X + GridIndex * SlotWidth;
-		if (GridX >= RightEdge)
-		{
-			continue;
-		}
-
-		DrawTranslucentLine(Canvas, FVector2D(GridX, Origin.Y), FVector2D(GridX, Bottom), 1.0f, GridColor);
-	}
-
-	// Build line segments (hold + sample-to-sample) for the fill and line passes.
-	// The inline storage covers the common history sizes; a large iax.HudDataRateSampleCount spills to the heap.
-	TArray<FGraphLineSegment, TInlineAllocator<64>> Segments;
-	BuildGraphLineSegments(GraphData, Origin, Size, Segments);
-
-	DrawGraphLineFill(Canvas, Origin, Size, Segments, GraphData.OpacityScale);
-	DrawGraphLineStroke(Canvas, Segments, GraphData.OpacityScale);
-}
 
 /**
  * Returns the whole-pixel X of the slot boundary at SlotFromLeft (0 = the plot's left edge, NumSlots = its right edge).
@@ -339,7 +145,7 @@ static double SnapSlotEdgeX(double GraphLeft, double GraphWidth, int32 NumSlots,
 	return FMath::RoundToDouble(GraphLeft + double(SlotFromLeft) * GraphWidth / double(NumSlots));
 }
 
-/** Renders an evenly-spaced bar chart, one bar per sample. Phase is ignored — bars sit in fixed slots so each value reads as a discrete time block. Slot boundaries snap to whole pixels (see SnapSlotEdgeX) so the gaps stay uniform at any sample count. */
+/** Renders an evenly-spaced bar chart, one bar per sample. Bars sit in fixed slots so each value reads as a discrete time block. Slot boundaries snap to whole pixels (see SnapSlotEdgeX) so the gaps stay uniform at any sample count. */
 static void DrawGraphBars(
 	UCanvas* Canvas,
 	FVector2D Origin,
@@ -525,7 +331,7 @@ static void DrawGraphScaleLabels(
 	}
 }
 
-/** Renders the shared graph chrome (background, border, horizontal grid) then dispatches to the per-type renderer specified by GraphData.ChartType. */
+/** Renders the shared graph chrome (background, border, horizontal grid), the bar chart, then the rate limit overlay. */
 static void DrawGraph(
 	UCanvas* Canvas,
 	FVector2D Origin,
@@ -552,15 +358,7 @@ static void DrawGraph(
 		DrawTranslucentLine(Canvas, FVector2D(Origin.X, GridY), FVector2D(RightEdge, GridY), 1.0f, GridColor);
 	}
 
-	switch (GraphData.ChartType)
-	{
-		case EGraphChartType::Line:
-			DrawGraphLine(Canvas, Origin, Size, GraphData);
-			break;
-		case EGraphChartType::Bars:
-			DrawGraphBars(Canvas, Origin, Size, GraphData);
-			break;
-	}
+	DrawGraphBars(Canvas, Origin, Size, GraphData);
 
 	if (GIaxHudShowDataRateCap)
 	{
@@ -574,7 +372,6 @@ static FGraphData BuildDataRateGraphData(
 	TConstArrayView<int32> RateLimitSamples,
 	int32 MaxSamples,
 	uint32 PeakValue,
-	float Phase,
 	float BackgroundAlpha,
 	float OpacityScale)
 {
@@ -583,9 +380,7 @@ static FGraphData BuildDataRateGraphData(
 	GraphData.RateLimitSamples = RateLimitSamples;
 	GraphData.MaxSamples = MaxSamples;
 	GraphData.PeakValue = PeakValue;
-	GraphData.Phase = Phase;
 	GraphData.BackgroundAlpha = BackgroundAlpha;
-	GraphData.ChartType = EGraphChartType::Bars;
 	GraphData.OpacityScale = OpacityScale;
 	return GraphData;
 }
@@ -706,9 +501,9 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 	// Push one stabilized sample per second on a wall-clock timer, matching the API's one-second sample buckets.
 	// We deliberately do not react to the API snapshot changing: that snapshot is refreshed by the HTTP event
 	// loop on its own I/O-driven schedule, so pushing on change made the graph stall then jump several
-	// samples at once. A steady one-second cadence keeps the scroll smooth, keeps the graph animating when
-	// downloads have stopped, and lets Phase interpolate cleanly between samples. The history grows up to
-	// MaxSamples; once full the oldest sample is dropped off the back, like a ring buffer.
+	// samples at once. A steady one-second cadence keeps the bars advancing at a uniform rate and keeps the
+	// graph animating when downloads have stopped. The history grows up to MaxSamples; once full the oldest
+	// sample is dropped off the back, like a ring buffer.
 	const double SampleIntervalSeconds = 1.0;
 	if ((Now - LastThroughputPollTime) >= SampleIntervalSeconds)
 	{
@@ -746,11 +541,6 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 
 	// Round the peak up to a nicer scale so the Y-axis labels read as round numbers.
 	Readout.NicePeak = RoundUpToNiceScale(PeakThroughputKiBps);
-
-	// Phase is elapsed seconds since the last pushed sample, within [0, 1) given the one-second push cadence. It
-	// offsets every data point continuously to the left each frame, so the graph scrolls smoothly rather than
-	// jumping a whole slot on each push.
-	Readout.Phase = float(Now - LastThroughputPollTime);
 	Readout.MaxSamples = MaxSamples;
 	return Readout;
 }
@@ -866,7 +656,7 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 		const float GraphBackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f) * HoverScale;
 		const FGraphData GraphData = BuildDataRateGraphData(
-			ThroughputHistory, RateLimitHistory, Readout.MaxSamples, Readout.NicePeak, Readout.Phase, GraphBackgroundAlpha, HoverScale);
+			ThroughputHistory, RateLimitHistory, Readout.MaxSamples, Readout.NicePeak, GraphBackgroundAlpha, HoverScale);
 		DrawGraph(Canvas, GraphOrigin, GraphSize, GraphData);
 
 		if (GIaxHudShowDataRateValues)

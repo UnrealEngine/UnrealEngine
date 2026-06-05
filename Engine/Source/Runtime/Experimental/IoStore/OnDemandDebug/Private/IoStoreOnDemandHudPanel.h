@@ -36,9 +36,6 @@ private:
 		/** Retained-history peak rounded up to a "nice" Y-axis maximum. */
 		uint32 NicePeak = 0;
 
-		/** Elapsed seconds since the last pushed sample, in [0, 1), driving the smooth horizontal scroll. */
-		float Phase = 0.0f;
-
 		/** Slot capacity the graph is laid out for (iax.HudDataRateSampleCount). */
 		int32 MaxSamples = 0;
 	};
