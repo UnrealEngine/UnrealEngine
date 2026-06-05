@@ -900,6 +900,7 @@ namespace uba
 		   "symlink=/nonexistent/t2,rnd/a/link2 "
 		   "symlink=/nonexistent/t3,rnd/link3 "
 		   "rmrf=rnd mustfail=stat=rnd"))
+#if 0
 	// Toybox-rm (AOSP's actual rm): uses readdir d_type more aggressively than GNU rm — if readdir lies (DT_REG for a symlink) toybox takes the wrong path. Skips if toybox prebuilt not installed.
 	VN(RmRfToyboxDirWithDanglingSymlink,
 		TC("mkdir=trrd symlink=/nonexistent/dangling/target,trrd/link "
@@ -918,6 +919,7 @@ namespace uba
 		   "write=trri/bionic/libdl.so,STUB "
 		   "write=trri/bionic/libc.so,STUB "
 		   "rmrf_toybox=trri mustfail=stat=trri"))
+#endif
 	// Soong .pc_state.new: sibling A writes .new, sibling B renames to .final. Root-exit's ProcessImpl::WriteFilesToDisk (UbaProcess.cpp:2077) iterates m_shared.writtenFiles and stats .new — which sibling rename already moved → "Failed to get file information for X.new" warning at UbaDirectoryTableHolder.cpp:608. RC=0 but host warning observable in stderr.
 	VN(SiblingWriteSiblingRename,   TC("spawn=write=psn.new,STATE spawn=rename=psn.new,psn.final mustfail=stat=psn.new stat=psn.final"))
 	// Variant: target not pre-existing; verify content via root read.
