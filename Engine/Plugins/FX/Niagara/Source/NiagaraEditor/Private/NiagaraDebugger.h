@@ -103,6 +103,12 @@ protected:
 	/** Callback from session manager when the selected instance is changed. */
 	void SessionManager_OnInstanceSelectionChanged(const TSharedPtr<ISessionInstanceInfo>& Instance, bool Selected);
 
+	/** Callback from session manager when the list of sessions changes. Used to connect to the local instance once it's discovered. */
+	void SessionManager_OnSessionsUpdated();
+
+	/** Selects the local engine instance by default if nothing else is selected. */
+	void SelectLocalInstanceByDefault();
+
 	/** Removes any active or pending connection to the given client and sends a message informing the client. */
 	void CloseConnection(FGuid SessionId, FGuid InstanceId);
 
@@ -129,6 +135,9 @@ protected:
 	FNiagaraSimpleClientInfo SimpleClientInfo;
 
 	bool bTriggerOutlinerCaptureOnKeyPress = false;
+
+	/** Whether we may still auto-select the local instance. */
+	bool bCanSelectLocalInstanceByDefault = true;
 };
 
 template<typename TAction>

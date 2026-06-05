@@ -8,6 +8,10 @@
 #include "NiagaraDebuggerCommon.h"
 #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 #include "ISessionServicesModule.h"
+#include "ISessionManager.h"
+#include "ISessionInfo.h"
+#include "ISessionInstanceInfo.h"
+#include "Misc/App.h"
 #endif
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
@@ -31,6 +35,7 @@ FNiagaraDebugger::~FNiagaraDebugger()
 	{
 		SessionManager->OnSelectedSessionChanged().RemoveAll(this);
 		SessionManager->OnInstanceSelectionChanged().RemoveAll(this);
+		SessionManager->OnSessionsUpdated().RemoveAll(this);
 	}
 #endif
 
@@ -55,6 +60,9 @@ void FNiagaraDebugger::Init()
 	{
 		SessionManager->OnSelectedSessionChanged().AddSP(this, &FNiagaraDebugger::SessionManager_OnSessionSelectionChanged);
 		SessionManager->OnInstanceSelectionChanged().AddSP(this, &FNiagaraDebugger::SessionManager_OnInstanceSelectionChanged);
+		SessionManager->OnSessionsUpdated().AddSP(this, &FNiagaraDebugger::SessionManager_OnSessionsUpdated);
+
+		SelectLocalInstanceByDefault();
 	}
 #endif
 
@@ -345,6 +353,40 @@ void FNiagaraDebugger::SessionManager_OnInstanceSelectionChanged(const TSharedPt
 			CloseConnection(Instance->GetOwnerSession()->GetSessionId(), Instance->GetInstanceId());
 		}
 	}
+#endif
+}
+
+void FNiagaraDebugger::SessionManager_OnSessionsUpdated()
+{
+#if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
+	SelectLocalInstanceByDefault();
+#endif
+}
+
+void FNiagaraDebugger::SelectLocalInstanceByDefault()
+{
+#if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
+	if (!SessionManager.IsValid() || !bCanSelectLocalInstanceByDefault)
+	{
+		return;
+	}
+
+	if (SessionManager->GetSelectedInstances().Num() > 0)
+	{
+		bCanSelectLocalInstanceByDefault = false;
+		return;
+	}
+
+	TSharedPtr<ISessionInstanceInfo> LocalInstance = SessionManager->GetInstance(FApp::GetInstanceId());
+	if (!LocalInstance.IsValid())
+	{
+		return;
+	}
+
+	bCanSelectLocalInstanceByDefault = false;
+	UE_LOGF(LogNiagaraDebugger, Log, "No session instance selected. Defaulting to the local instance. | Instance: %ls (%ls).", *LocalInstance->GetInstanceId().ToString(), *LocalInstance->GetInstanceName());
+	SessionManager->SelectSession(LocalInstance->GetOwnerSession());
+	SessionManager->SetInstanceSelected(LocalInstance.ToSharedRef(), true);
 #endif
 }
 
