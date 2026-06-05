@@ -738,6 +738,41 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 			// These subtests do not support transactional retries.
 			AUTORTFM_SCOPED_DISABLE_RETRY();
 
+			SECTION("Contender Parks Transaction")
+			{
+				MutexType Mutex;
+				std::atomic_uint Orderer = 0;
+
+				std::thread Contender([&] AUTORTFM_OPEN
+				{
+					REQUIRE(0 == Orderer);
+					Mutex.Lock();
+					Orderer += 1; // unblock main thread
+					while (1 == Orderer) {} // wait on main thread
+					std::this_thread::sleep_for(std::chrono::milliseconds(100));
+					Mutex.Unlock();
+				});
+
+				while (0 == Orderer) {} // wait on contender
+
+				AutoRTFM::Testing::Commit([&]
+				{
+					if constexpr (bSupportsIsLocked)
+					{
+						REQUIRE(Mutex.IsLocked());
+					}
+					AutoRTFM::Open([&] { Orderer += 1; }); // unblock contender
+					Mutex.Lock();
+				});
+
+				if constexpr (bSupportsIsLocked)
+				{
+					REQUIRE(Mutex.IsLocked());
+				}
+				Mutex.Unlock();
+				Contender.join();
+			}
+
 			SECTION("Transaction Parks Contender")
 			{
 				MutexType Mutex;
@@ -1439,37 +1474,6 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	if constexpr (bIsShared)
 	{
-		SECTION("Commit(Lock, Unlock, TryLockShared)")
-		{
-			MutexType Mutex;
-
-			AutoRTFM::Testing::Commit([&]
-			{
-				RequireNotLocked(Mutex);
-				RequireNotSharedLocked(Mutex);
-
-				{
-					UE::TScopeLock Lock(Mutex);
-					RequireLocked(Mutex);
-				}
-
-				// This one is logically odd in that we've locked and unlocked above, but
-				// since we hold the lock for the duration of the transaction we will fail
-				// all subsequent TryLock/TryLockShared after a successful lock.
-				UE::Core::Private::FSharedRecursiveMutexLink Link;
-				REQUIRE(!TryLockShared(Mutex, Link));
-				RequireLocked(Mutex);
-			});
-
-			RequireNotLocked(Mutex);
-			RequireNotSharedLocked(Mutex);
-		}
-	}
-
-	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
-
-	if constexpr (bIsShared)
-	{
 		SECTION("Abort(Lock, TryLockShared)")
 		{
 			MutexType Mutex;
@@ -1662,48 +1666,6 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 	}
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
-
-	SECTION("Lock Held By Another Thread")
-	{
-		// This test explicitly fires a retry and asserts that it is handled correctly.
-		AUTORTFM_SCOPED_DISABLE_RETRY();
-
-		MutexType Mutex;
-		std::atomic<int> Orderer = 0;
-
-		std::thread Async([&]
-		{
-			REQUIRE(Orderer == 0);
-			{
-				UE::TScopeLock _(Mutex);
-				Orderer++;
-				while (Orderer != 2) {}
-			}
-			Orderer++;
-		});
-
-		// Wait until we know Async grabbed the lock.
-		while (Orderer != 1) {}
-
-		AutoRTFM::Testing::Commit([&]
-		{
-			AutoRTFM::OnRetry([&]
-			{
-				REQUIRE(Orderer == 1);
-
-				// On retry kick the other thread so it releases the lock.
-				Orderer++;
-
-				// Then wait for it to have released the lock before we actually retry.
-				while (Orderer != 3) {}
-			});
-
-			// This will fail the first time because the lock is held, and we'll retry.
-			UE::TScopeLock _(Mutex);
-		});
-
-		Async.join();
-	}
 }
 
 TEMPLATE_TEST_CASE("MutexTests.Benchmarks", "", 

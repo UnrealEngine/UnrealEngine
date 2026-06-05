@@ -6,10 +6,8 @@
 #include "AutoRTFM.h"
 
 #if UE_AUTORTFM
-#include "CoreGlobals.h"
 #include "Async/TransactionallySafeMutexPool.h"
 #include "Misc/AssertionMacros.h"
-#include "Misc/GeneratedTypeName.h"
 #endif
 
 namespace UE
@@ -169,7 +167,7 @@ private:
 		}
 
 		// Attempt to lock the underlying mutex.
-		if (!State->MutexTryLock<FState::ETrySpin::No>())
+		if (!State->MutexTryLock())
 		{
 			return false;
 		}
@@ -204,29 +202,8 @@ private:
 		}
 
 		// First time the mutex has been locked during the transaction.
-		if (UNLIKELY(!State->MutexTryLock<FState::ETrySpin::Yes>()))
-		{
-			// Undo our transactional lock bump.
-			State->TransactionalLockCount--;
-
-			// TODO: Assuming the lock isn't somehow on the stack (check for that!) we might
-			// be able to add an `OnRetry` that takes the lock transactionally here, so that
-			// the next time we hit the lock we've already got it before the transaction
-			// began?
-
-			AutoRTFM::OnRetry([]
-			{
-				UE_LOGF(LogCore, Display, "`%ls` is locked which is causing Verse to abort and retry to prevent deadlocks.", GetGeneratedTypeName<FTransactionallySafeMutex>());
-			});
-
-			// And retry the entire transaction nest to prevent deadlocks. Deadlocks could
-			// occur if we had taken *any* transactional locks previously successfully before
-			// we tried to take this one. To avoid that if we hit a lock that is locked we
-			// always have to bail and retry.
-			AutoRTFM::CascadingRetryTransaction();
-		}
-
 		// Mark the transactionally locked flag and register on-commit and on-abort handlers.
+		State->MutexLock();
 		SetTransactionallyLockedAndRegisterHandlers();
 		return true;
 	}
@@ -312,30 +289,9 @@ private:
 		{
 			Mutex.Lock();
 		}
-
-		enum class ETrySpin : bool
-		{
-			Yes = true,
-			No = false,
-		};
 		
-		template<ETrySpin TrySpin>
 		AUTORTFM_OPEN bool MutexTryLock()
 		{
-			if (ETrySpin::Yes == TrySpin)
-			{
-				const unsigned SpinLimit = UE::Private::TransactionallySafeMutexPool::SpinLimit;
-				for (unsigned SpinCount = 0; SpinCount < SpinLimit; SpinCount++)
-				{
-					if (Mutex.TryLock())
-					{
-						return true;
-					}
-
-					UE::Private::TransactionallySafeMutexPool::Yield();
-				}
-			}
-
 			return Mutex.TryLock();
 		}
 
