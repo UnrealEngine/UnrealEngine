@@ -86,16 +86,18 @@ struct FScopedExecuteContextData
 
 	explicit FScopedExecuteContextData(FAnimNextExecuteContext& InContext, TConstStructView<FUAFScriptContextData> InContextData)
 		: Context(InContext)
+		, PreviousContextData(InContext.ContextData)
 	{
 		Context.SetContextData(InContextData);
 	}
 
 	~FScopedExecuteContextData()
 	{
-		Context.SetContextData(TStructView<FUAFScriptContextData>());
+		Context.SetContextData(PreviousContextData);
 	}
 
 	FAnimNextExecuteContext& Context;
+	TConstStructView<FUAFScriptContextData> PreviousContextData;
 };
 
 }
