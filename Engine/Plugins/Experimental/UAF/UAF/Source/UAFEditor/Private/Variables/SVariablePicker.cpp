@@ -35,6 +35,11 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 	FieldIterator->bAllowStructExpansion = Args.bAllowStructExpansion || bAutoExpand;
 	FieldExpander.bAllowStructExpansion  = Args.bAllowStructExpansion || bAutoExpand;
 
+	// Only request the post-slot when GUIDs are actually shown. Binding it forces SPropertyViewer into a
+	// multi-column row layout, where the (otherwise empty) post-widget column claims ~57% of every row and
+	// clamps the variable names. When unbound, rows use a single full-width column for the name.
+	const bool bShowBindingGuids = CVarShowBindingGuids.GetValueOnGameThread();
+
 	ChildSlot
 	[
 		SNew(SBox)
@@ -49,7 +54,7 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 				SAssignNew(PropertyViewer, UE::PropertyViewer::SPropertyViewer)
 				.OnSelectionChanged(this, &SVariablePicker::HandleFieldPicked)
 				.OnGenerateContainer(this, &SVariablePicker::HandleGenerateContainer)
-				.OnGetPostSlot(this, &SVariablePicker::HandleGenerateFieldPostSlot)
+				.OnGetPostSlot(bShowBindingGuids ? UE::PropertyViewer::SPropertyViewer::FGetFieldWidget::CreateSP(this, &SVariablePicker::HandleGenerateFieldPostSlot) : UE::PropertyViewer::SPropertyViewer::FGetFieldWidget())
 				.FieldIterator(FieldIterator.Get())
 				.FieldExpander(&FieldExpander)
 				.bShowSearchBox(true)
