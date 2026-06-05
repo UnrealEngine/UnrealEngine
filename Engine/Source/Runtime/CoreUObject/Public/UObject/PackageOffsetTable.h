@@ -7,6 +7,8 @@
 
 class FArchive;
 
+#define UE_API COREUOBJECT_API
+
 ////////////////////////////////////////////////////////////////////////////////
 class FPackageOffsetTable
 {
@@ -16,7 +18,7 @@ public:
 
 					FPackageOffsetTable();
 					~FPackageOffsetTable();
-	FSpan			Find(FFourCc FourCc) const;
+	UE_API FSpan	Find(FFourCc FourCc) const;
 	bool			Read(FArchive& Archive);
 
 protected:
@@ -31,7 +33,7 @@ protected:
 struct FPackageOffsetTable::FFourCc
 {
 	enum { CcNum = 4 };
-					FFourCc(const char (&FourCc)[CcNum + 1]);
+	UE_API			FFourCc(const char (&FourCc)[CcNum + 1]);
 	char			Value[CcNum];
 };
 
@@ -42,3 +44,5 @@ struct FPackageOffsetTable::FSpan
 	int64			Offset = -1;
 	int64			Size = 0;
 };
+
+#undef UE_API
