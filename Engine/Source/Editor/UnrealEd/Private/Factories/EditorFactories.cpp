@@ -1376,6 +1376,10 @@ UObject* ULevelFactory::LevelFactoryCreateText
 	}
 
 	bool bIsMoveToStreamingLevel = (FCString::Stricmp(Type, TEXT("move")) == 0);
+
+	TMap<AActor*, FObjectInstancingGraph> ActorInstanceGraphs;
+	ActorInstanceGraphs.Reserve(NewActorMap.Num());
+
 	// Pass 1a: Create all sub-objects across every pasted actor so cross-actor sub-object references
 	// resolve via the shared ExistingToNewMap in Pass 1b.
 	{
@@ -1477,13 +1481,14 @@ UObject* ULevelFactory::LevelFactoryCreateText
 			else
 			{
 				EditorUtilities::FMultiStepsImportObjectParams CreateParams;
-				CreateParams.DestData       = (uint8*)Actor;
-				CreateParams.SourceText     = PropText;
-				CreateParams.ObjectStruct   = Actor->GetClass();
-				CreateParams.SubobjectRoot  = Actor;
-				CreateParams.SubobjectOuter = Actor;
-				CreateParams.Warn           = Warn;
-				CreateParams.ObjectRemapper = &ExistingToNewMap;
+				CreateParams.DestData        = (uint8*)Actor;
+				CreateParams.SourceText      = PropText;
+				CreateParams.ObjectStruct    = Actor->GetClass();
+				CreateParams.SubobjectRoot   = Actor;
+				CreateParams.SubobjectOuter  = Actor;
+				CreateParams.Warn            = Warn;
+				CreateParams.ObjectRemapper  = &ExistingToNewMap;
+				CreateParams.InInstanceGraph = &ActorInstanceGraphs.Add(Actor);
 
 				if (!EditorUtilities::ImportCreateObjectsStep(CreateParams))
 				{
@@ -1525,6 +1530,7 @@ UObject* ULevelFactory::LevelFactoryCreateText
 			PropParams.SubobjectOuter        = Actor;
 			PropParams.Warn                  = Warn;
 			PropParams.ObjectRemapper        = &ExistingToNewMap;
+			PropParams.InInstanceGraph       = ActorInstanceGraphs.Find(Actor);
 			PropParams.bShouldCallEditChange = true;
 			if (!EditorUtilities::ImportObjectsPropertiesStep(PropParams))
 			{

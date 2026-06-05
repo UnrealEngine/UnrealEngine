@@ -212,6 +212,10 @@ TArray<FTypedElementHandle> FActorElementEditorPasteImporter::GetImportedElement
 void FActorElementEditorPasteImporter::PostImportProcess()
 {
 	TMap<FSoftObjectPath, UObject*> InExportedPathToObjectCreated;
+
+	TMap<AActor*, FObjectInstancingGraph> ActorInstanceGraphs;
+	ActorInstanceGraphs.Reserve(ImportedActors.Num());
+
 	// CreateObjects
 	{
 		UWorld* World = Context.World;
@@ -319,6 +323,7 @@ void FActorElementEditorPasteImporter::PostImportProcess()
 				Params.SubobjectOuter = ImportedActor.ActorPtr;
 				Params.Warn = GWarn;
 				Params.ObjectRemapper = &InExportedPathToObjectCreated;
+				Params.InInstanceGraph = &ActorInstanceGraphs.Add(ImportedActor.ActorPtr);
 
 				if (!EditorUtilities::ImportCreateObjectsStep(Params))
 				{
@@ -352,6 +357,7 @@ void FActorElementEditorPasteImporter::PostImportProcess()
 			Params.Warn = GWarn;
 			// This won't change the map
 			Params.ObjectRemapper = (&InExportedPathToObjectCreated);
+			Params.InInstanceGraph = ActorInstanceGraphs.Find(ImportedActor.ActorPtr);
 			Params.bShouldCallEditChange = true;
 
 			if (!EditorUtilities::ImportObjectsPropertiesStep(Params))
