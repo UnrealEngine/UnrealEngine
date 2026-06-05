@@ -1175,10 +1175,6 @@ void FNiagaraEditorModule::OnPreExit()
 	INiagaraDataInterfaceNodeActionProvider::Unregister<UNiagaraDataInterfaceDataChannelWrite>();
 	INiagaraDataInterfaceNodeActionProvider::Unregister<UNiagaraDataInterfaceDataChannelRead>();
 
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-	AssetRegistry.OnFilesLoaded().Remove(AssetRegistryOnLoadCompleteHandle);
-
 	TempPackage->RemoveFromRoot();
 	TempPackage = nullptr;
 }
@@ -1954,10 +1950,6 @@ void FNiagaraEditorModule::OnPostEngineInit()
 	Debugger->Init();
 	SNiagaraDebugger::RegisterTabSpawner();
 #endif
-
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-	AssetRegistryOnLoadCompleteHandle = AssetRegistry.OnFilesLoaded().AddRaw(this, &FNiagaraEditorModule::OnAssetRegistryLoadComplete);
 }
 
 void FNiagaraEditorModule::OnDeviceProfileManagerUpdated()
@@ -2723,33 +2715,6 @@ void FNiagaraEditorModule::RegisterDefaultStackObjectCustomizations()
 {
 	StackObjectCustomizationRegistry.RegisterStackObjectCustomization(*UNiagaraStatelessModule_DynamicMaterialParameters::StaticClass(),
 		FNiagaraStackObjectCustomizationRegistry::FOnGetStackObjectCustomizationInstance::CreateStatic(&FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::MakeInstance));
-}
-
-void FNiagaraEditorModule::OnAssetRegistryLoadComplete()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FNiagaraEditorModule::OnAssetRegistryLoadComplete);
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
-
-	AssetRegistry.OnFilesLoaded().Remove(AssetRegistryOnLoadCompleteHandle);
-
-	check(AssetRegistry.IsLoadingAssets() == false);
-	// NDC is only for when running in the Editor with UI
-	if (!IsRunningCookCommandlet())
-	{
-		IAssetTools& AssetTools = IAssetTools::Get();
-
-		//Ensure All Data Channel Assets are loaded and available for use in editor.
-		TArray<FAssetData> AllDataChannels;
-		AssetRegistry.GetAssetsByClass(UNiagaraDataChannelAsset::StaticClass()->GetClassPathName(), AllDataChannels);
-		for (const FAssetData& DataChannelAsset : AllDataChannels)
-		{
-			if (AssetTools.IsAssetVisible(DataChannelAsset, true))
-			{
-				DataChannelAsset.GetAsset();
-			}
-		}
-	}
 }
 
 void FNiagaraEditorModule::OnAssetsPreDelete(const TArray<UObject*>& Objects)

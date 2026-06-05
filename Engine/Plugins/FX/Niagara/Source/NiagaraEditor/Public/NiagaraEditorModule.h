@@ -190,7 +190,7 @@ public:
 	NIAGARAEDITOR_API static FNiagaraEditorModule& Get();
 
 	NIAGARAEDITOR_API FNiagaraRecentAndFavoritesManager* GetRecentsManager();
-	
+
 	/** Start the compilation of the specified script. */
 	virtual int32 CompileScript(const FNiagaraCompileRequestDataBase* InCompileRequest, const FNiagaraCompileRequestDuplicateDataBase* InCompileRequestDuplicate, const FNiagaraCompileOptions& InCompileOptions);
 	virtual TSharedPtr<FNiagaraVMExecutableData> GetCompilationResult(int32 JobID, bool bWait, FNiagaraScriptCompileMetrics& ScriptMetrics);
@@ -461,8 +461,6 @@ private:
 
 	void RegisterDefaultStackObjectCustomizations();
 
-	void OnAssetRegistryLoadComplete();
-	
 	void OnAssetsPreDelete(const TArray<UObject*>& Objects);
 
 	void OnModulesChanged(FName Module, EModuleChangeReason Reason);
@@ -524,8 +522,6 @@ private:
 	FDelegateHandle PreviewPlatformChangedHandle;
 	FDelegateHandle PreviewFeatureLevelChangedHandle;
 
-	FDelegateHandle AssetRegistryOnLoadCompleteHandle;
-	
 	FDelegateHandle OnAssetsPreDeleteHandle;
 
 	FDelegateHandle DefaultTrackHandle;

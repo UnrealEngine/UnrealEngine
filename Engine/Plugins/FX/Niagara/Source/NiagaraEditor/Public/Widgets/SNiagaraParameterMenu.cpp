@@ -37,6 +37,7 @@
 
 
 #include "NiagaraDataChannel.h"
+#include "NiagaraDataChannelEditorUtilities.h"
 
 #define LOCTEXT_NAMESPACE "SNiagaraParameterMenu"
 namespace UE::Private
@@ -969,7 +970,7 @@ void SNiagaraFunctionSpecifierNDCVariablesMenu::CollectAllActions(FGraphActionLi
 {
 	FNiagaraMenuActionCollector Collector;
 
-	UNiagaraDataChannel::ForEachDataChannel([&](UNiagaraDataChannel* DataChannel)
+	UE::Niagara::DataChannelEditorUtilities::ForEachDataChannel([&](UNiagaraDataChannel* DataChannel)
 	{
 		const UNiagaraDataChannelAsset* NDCAsset = DataChannel->GetAsset();
 		if(NDCAsset)

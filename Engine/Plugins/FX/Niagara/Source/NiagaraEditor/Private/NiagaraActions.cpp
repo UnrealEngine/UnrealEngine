@@ -27,6 +27,8 @@
 #include "Widgets/SToolTip.h"
 
 #include "NiagaraDataChannel.h"
+#include "NiagaraDataChannelAsset.h"
+#include "NiagaraDataChannelEditorUtilities.h"
 #include "Config/NiagaraFavoriteActionsConfig.h"
 #include "Engine/DataTable.h"
 
@@ -786,14 +788,13 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::GetNodeContextMen
 	{
 		FToolMenuSection& SubSection = InNewToolMenu->AddSection("InitForDataChannelSection", InitForDataChannelSectionText);
 
-		auto InitForDataChannelSection = [&SubSection, WeakNode](UNiagaraDataChannel* DataChannel)
+		auto InitForDataChannelSection = [&SubSection, WeakNode](const FAssetData& NDCAssetData)
 		{
-			check(DataChannel);
-
-			TWeakObjectPtr<UNiagaraDataChannel> WeakChannel = DataChannel;
-			auto CreateDataChannelActionEntry = [WeakChannel, WeakNode]()
+			const FSoftObjectPath NDCPath = NDCAssetData.GetSoftObjectPath();
+			auto CreateDataChannelActionEntry = [NDCPath, WeakNode]()
 			{
-				UNiagaraDataChannel* Channel = WeakChannel.Get();
+				UNiagaraDataChannelAsset* NDCAsset = Cast<UNiagaraDataChannelAsset>(NDCPath.TryLoad());
+				UNiagaraDataChannel* Channel = NDCAsset ? NDCAsset->Get() : nullptr;
 				UNiagaraNodeFunctionCall* Node = const_cast<UNiagaraNodeFunctionCall*>(WeakNode.Get());
 				if (Channel && Node)
 				{
@@ -813,13 +814,13 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::GetNodeContextMen
 			};
 			SubSection.AddMenuEntry(
 				NAME_None,
-				FText::FromString(DataChannel->GetAsset()->GetName()),
-				FText::FromString(DataChannel->GetAsset()->GetName()),
+				FText::FromName(NDCAssetData.AssetName),
+				FText::FromName(NDCAssetData.AssetName),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
 				FUIAction(FExecuteAction::CreateLambda(CreateDataChannelActionEntry), FCanExecuteAction()));
 		};
 
-		UNiagaraDataChannel::ForEachDataChannel(InitForDataChannelSection);
+		UE::Niagara::DataChannelEditorUtilities::ForEachDataChannelAsset(InitForDataChannelSection);
 	};
 
 	Section.AddSubMenu("InitForDataChannelMenu", InitForDataChannelMenuText, InitForDataChannelMenuTooltipText,	FNewToolMenuDelegate::CreateLambda(CreateNodeContextMenu));
@@ -862,7 +863,7 @@ bool FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::CollectAddPinActi
 			Collector.AddAction(Action, 3);
 		}
 	};
-	UNiagaraDataChannel::ForEachDataChannel(GatherAddPinsForChannel);
+	UE::Niagara::DataChannelEditorUtilities::ForEachDataChannel(GatherAddPinsForChannel);
 	return true;
 }
 
@@ -905,14 +906,13 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::AddDataChannelIni
 	TWeakObjectPtr<const UNiagaraNodeFunctionCall> WeakNode = FuncNode;
 
 	FToolMenuSection& MenuSection = ToolMenu->AddSection("DataChannelWrite", NiagaraActionsLocal::InitForDataChannelHeaderText);
-	auto InitForDataChannelSection = [&MenuSection, WeakNode](UNiagaraDataChannel* DataChannel)
+	auto InitForDataChannelSection = [&MenuSection, WeakNode](const FAssetData& NDCAssetData)
 	{
-		check(DataChannel);
-
-		TWeakObjectPtr<UNiagaraDataChannel> WeakChannel = DataChannel;
-		auto CreateDataChannelActionEntry = [WeakChannel, WeakNode]()
+		const FSoftObjectPath NDCPath = NDCAssetData.GetSoftObjectPath();
+		auto CreateDataChannelActionEntry = [NDCPath, WeakNode]()
 		{
-			UNiagaraDataChannel* Channel = WeakChannel.Get();
+			UNiagaraDataChannelAsset* NDCAsset = Cast<UNiagaraDataChannelAsset>(NDCPath.TryLoad());
+			UNiagaraDataChannel* Channel = NDCAsset ? NDCAsset->Get() : nullptr;
 			UNiagaraNodeFunctionCall* Node = const_cast<UNiagaraNodeFunctionCall*>(WeakNode.Get());
 
 			if (Channel && Node)
@@ -932,11 +932,11 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite::AddDataChannelIni
 			}
 		};
 
-		MenuSection.AddMenuEntry(NAME_None, FText::FromString(DataChannel->GetAsset()->GetName()), FText::FromString(DataChannel->GetAsset()->GetName()), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+		MenuSection.AddMenuEntry(NAME_None, FText::FromName(NDCAssetData.AssetName), FText::FromName(NDCAssetData.AssetName), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
 			FUIAction(FExecuteAction::CreateLambda(CreateDataChannelActionEntry), FCanExecuteAction()));
 	};
 
-	UNiagaraDataChannel::ForEachDataChannel(InitForDataChannelSection);
+	UE::Niagara::DataChannelEditorUtilities::ForEachDataChannelAsset(InitForDataChannelSection);
 }
 
 
@@ -1041,7 +1041,7 @@ bool FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::CollectAddPinActio
 			Collector.AddAction(Action, 3);
 		}
 	};
-	UNiagaraDataChannel::ForEachDataChannel(GatherAddPinsForChannel);
+	UE::Niagara::DataChannelEditorUtilities::ForEachDataChannel(GatherAddPinsForChannel);
 	return true;
 }
 
@@ -1058,14 +1058,13 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::AddDataChannelInit
 	TWeakObjectPtr<const UNiagaraNodeFunctionCall> WeakNode = FuncNode;
 
 	FToolMenuSection& MenuSection = ToolMenu->AddSection("DataChannelRead", NiagaraActionsLocal::InitForDataChannelHeaderText);
-	auto InitForDataChannelSection = [&MenuSection, WeakNode](UNiagaraDataChannel* DataChannel)
+	auto InitForDataChannelSection = [&MenuSection, WeakNode](const FAssetData& NDCAssetData)
 	{
-		check(DataChannel);
-
-		TWeakObjectPtr<UNiagaraDataChannel> WeakChannel = DataChannel;
-		auto CreateDataChannelActionEntry = [WeakChannel, WeakNode]()
+		const FSoftObjectPath NDCPath = NDCAssetData.GetSoftObjectPath();
+		auto CreateDataChannelActionEntry = [NDCPath, WeakNode]()
 		{
-			UNiagaraDataChannel* Channel = WeakChannel.Get();
+			UNiagaraDataChannelAsset* NDCAsset = Cast<UNiagaraDataChannelAsset>(NDCPath.TryLoad());
+			UNiagaraDataChannel* Channel = NDCAsset ? NDCAsset->Get() : nullptr;
 			UNiagaraNodeFunctionCall* Node = const_cast<UNiagaraNodeFunctionCall*>(WeakNode.Get());
 
 			if (Channel && Node)
@@ -1085,11 +1084,11 @@ void FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::AddDataChannelInit
 			}
 		};
 
-		MenuSection.AddMenuEntry(NAME_None, FText::FromString(DataChannel->GetAsset()->GetName()), FText::FromString(DataChannel->GetAsset()->GetName()), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
+		MenuSection.AddMenuEntry(NAME_None, FText::FromName(NDCAssetData.AssetName), FText::FromName(NDCAssetData.AssetName), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Import"),
 			FUIAction(FExecuteAction::CreateLambda(CreateDataChannelActionEntry), FCanExecuteAction()));
 	};
 
-	UNiagaraDataChannel::ForEachDataChannel(InitForDataChannelSection);
+	UE::Niagara::DataChannelEditorUtilities::ForEachDataChannelAsset(InitForDataChannelSection);
 }
 
 TSharedPtr<SWidget> FNiagaraDataInterfaceNodeActionProvider_DataChannelRead::GetCustomFunctionSpecifierWidgetImpl(UNiagaraNodeFunctionCall* FunctionCallNode) const
