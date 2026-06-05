@@ -151,13 +151,13 @@ half4 SampleBloomDown(float2 SceneUV, float ArrayIndex)
 	return SampleMultiViewTexture(BloomDownSourceTexture, BloomDownSourceSampler, SceneUV.xy, ArrayIndex);
 }
 
-half4 SampleBloomUpA(float2 SceneUV, float ArrayIndex)
+// Sampling BloomUpA/B requires float return type to avoid precision issues leading to artifacts
+// e.g. blue tint all over the view when looking partially at the sky.
+float4 SampleBloomUpA(float2 SceneUV, float ArrayIndex)
 {
 	return SampleMultiViewTexture(BloomUpSourceATexture, BloomUpSourceASampler, SceneUV.xy, ArrayIndex);
 }
 
-// Sampling BloomUpB requires float return type to avoid precision issues leading to artifacts
-// e.g. blue tint all over the view when looking partially at the sky.
 float4 SampleBloomUpB(float2 SceneUV, float ArrayIndex)
 {
 	return SampleMultiViewTexture(BloomUpSourceBTexture, BloomUpSourceBSampler, SceneUV.xy, ArrayIndex);
@@ -614,23 +614,23 @@ void BloomUpPS_Mobile(
 	const float2 OffsetB5 = Circle(Start, 7.0, 5.0) * ScaleB * TextureBSizeAndInvSize.zw;
 	const float2 OffsetB6 = Circle(Start, 7.0, 6.0) * ScaleB * TextureBSizeAndInvSize.zw;
 
-	const half3 A0 = SampleBloomUpA(clamp(BaseUV_A + OffsetA0, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A1 = SampleBloomUpA(clamp(BaseUV_A + OffsetA1, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A2 = SampleBloomUpA(clamp(BaseUV_A + OffsetA2, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A3 = SampleBloomUpA(clamp(BaseUV_A + OffsetA3, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A4 = SampleBloomUpA(clamp(BaseUV_A + OffsetA4, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A5 = SampleBloomUpA(clamp(BaseUV_A + OffsetA5, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A6 = SampleBloomUpA(clamp(BaseUV_A + OffsetA6, UVMinA, UVMaxA), EyeIndex).rgb;
-	const half3 A7 = SampleBloomUpA(clamp(BaseUV_A,            UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A0 = SampleBloomUpA(clamp(BaseUV_A + OffsetA0, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A1 = SampleBloomUpA(clamp(BaseUV_A + OffsetA1, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A2 = SampleBloomUpA(clamp(BaseUV_A + OffsetA2, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A3 = SampleBloomUpA(clamp(BaseUV_A + OffsetA3, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A4 = SampleBloomUpA(clamp(BaseUV_A + OffsetA4, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A5 = SampleBloomUpA(clamp(BaseUV_A + OffsetA5, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A6 = SampleBloomUpA(clamp(BaseUV_A + OffsetA6, UVMinA, UVMaxA), EyeIndex).rgb;
+	const float3 A7 = SampleBloomUpA(clamp(BaseUV_A,            UVMinA, UVMaxA), EyeIndex).rgb;
 
-	const half3 B0 = SampleBloomUpB(clamp(BaseUV_B,            UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B1 = SampleBloomUpB(clamp(BaseUV_B + OffsetB0, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B2 = SampleBloomUpB(clamp(BaseUV_B + OffsetB1, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B3 = SampleBloomUpB(clamp(BaseUV_B + OffsetB2, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B4 = SampleBloomUpB(clamp(BaseUV_B + OffsetB3, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B5 = SampleBloomUpB(clamp(BaseUV_B + OffsetB4, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B6 = SampleBloomUpB(clamp(BaseUV_B + OffsetB5, UVMinB, UVMaxB), EyeIndex).rgb;
-	const half3 B7 = SampleBloomUpB(clamp(BaseUV_B + OffsetB6, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B0 = SampleBloomUpB(clamp(BaseUV_B,            UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B1 = SampleBloomUpB(clamp(BaseUV_B + OffsetB0, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B2 = SampleBloomUpB(clamp(BaseUV_B + OffsetB1, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B3 = SampleBloomUpB(clamp(BaseUV_B + OffsetB2, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B4 = SampleBloomUpB(clamp(BaseUV_B + OffsetB3, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B5 = SampleBloomUpB(clamp(BaseUV_B + OffsetB4, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B6 = SampleBloomUpB(clamp(BaseUV_B + OffsetB5, UVMinB, UVMaxB), EyeIndex).rgb;
+	const float3 B7 = SampleBloomUpB(clamp(BaseUV_B + OffsetB6, UVMinB, UVMaxB), EyeIndex).rgb;
 
 	// A is the same size source.
 	const half3 WA = BloomTintA.rgb;
