@@ -10,6 +10,7 @@
 #include "EditorWorldUtils.h"
 
 class UFactory;
+class UNavigationSystemV1;
 
 #if WITH_AUTOMATION_TESTS
 #include "Editor.h"
@@ -26,6 +27,20 @@ public:
 	* @return - The UWorld for the new map
 	*/
 	static UNREALED_API UWorld* CreateNewMap();
+
+	/**
+	* Decides whether FWaitForEditorNavMeshBuildCommand should keep waiting for the editor
+	* navmesh build to finish. Returns true only while a build is actually in progress or
+	* guaranteed to run: a build is in progress, or dirty areas are queued AND auto-update
+	* is enabled (so those dirty areas will actually be consumed). Returns false for a null
+	* nav system, or when dirty areas are queued but auto-update is disabled (e.g. a project
+	* that drives navigation via middleware), where the dirty areas would otherwise sit
+	* queued forever and the wait would needlessly block until it timed out.
+	*
+	* @param NavigationSys	The editor world's navigation system, or null if there is none.
+	* @return				True if the command should keep waiting; false if it can complete now.
+	*/
+	static UNREALED_API bool ShouldWaitForEditorNavMeshBuild(UNavigationSystemV1* NavigationSys);
 
 	/**
 	* Creates an editor world based on a specified template type or path.
@@ -293,7 +308,7 @@ DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND(UNREALED_API, FWaitForEditorNavMeshBui
  * or the world stalls during initialization, the test is marked as failed via AddError() and the
  * command terminates. All failure paths are guarded by PIEStartTimeoutSeconds.
  */
-class UNREALED_API FStartPIEForAutomationCommand : public IAutomationLatentCommand
+class FStartPIEForAutomationCommand : public IAutomationLatentCommand
 {
 public:
 	FStartPIEForAutomationCommand(FRequestPlaySessionParams InRequestParams);

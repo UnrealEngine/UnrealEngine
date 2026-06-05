@@ -17,6 +17,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
 #include "NavigationSystem.h"
+#include "AI/Navigation/NavigationDirtyArea.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/WorldSettings.h"
@@ -1160,17 +1161,36 @@ bool FWaitForEditorNavMeshBuildCommand::Update()
 		if (Context.WorldType == EWorldType::Editor && Context.World())
 		{
 			UNavigationSystemV1* NavigationSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Context.World());
-			if (NavigationSys)
-			{
-				// Returns true immediately if nav is already clean — zero cost for maps where the navmesh
-				// is pre-built or where the test doesn't care about navigation.
-				return !NavigationSys->IsNavigationBuildInProgress() && !NavigationSys->HasDirtyAreasQueued();
-			}
-			break;
+			// Returns true (done) immediately if nav is already clean, or if dirty areas are
+			// queued but will never be consumed (auto-update disabled). Zero cost for maps
+			// where the navmesh is pre-built or where the test doesn't care about navigation.
+			return !FAutomationEditorCommonUtils::ShouldWaitForEditorNavMeshBuild(NavigationSys);
 		}
 	}
 
-	return true; // No editor world or no nav system — returns immediately on first tick, zero cost for maps that don't use navigation.
+	return true; // No editor world. Returns immediately on first tick.
+}
+
+bool FAutomationEditorCommonUtils::ShouldWaitForEditorNavMeshBuild(UNavigationSystemV1* NavigationSys)
+{
+	if (NavigationSys == nullptr)
+	{
+		// No nav system at all (e.g. a map that doesn't use navigation). Nothing to wait for.
+		return false;
+	}
+
+	if (NavigationSys->IsNavigationBuildInProgress())
+	{
+		// A build is actively running. Wait for it to finish.
+		return true;
+	}
+
+	// Only wait on queued dirty areas if auto-update is enabled. Those areas are only ever
+	// consumed by the editor's automatic rebuild. If auto-update is off (e.g. a project that
+	// drives navigation via middleware, or has disabled seamless rebuilding) the dirty areas
+	// would otherwise sit queued forever and the wait would needlessly block until it timed
+	// out, even though no UE navmesh build is ever going to run.
+	return NavigationSys->HasDirtyAreasQueued() && NavigationSys->GetIsAutoUpdateEnabled();
 }
 
 FStartPIEForAutomationCommand::FStartPIEForAutomationCommand(FRequestPlaySessionParams InRequestParams)
@@ -1532,6 +1552,92 @@ void FLatentCommandOrderingPIESpec::Define()
 			TestNotNull(TEXT("PIE world should exist before It body executes — latent command ordering is broken if this fails."), PIEWorld);
 		});
 	});
+}
+
+// Regression test for FAutomationEditorCommonUtils::ShouldWaitForEditorNavMeshBuild.
+//
+// A project that drives navigation via middleware may have a UE RecastNavMesh
+// actor + Navigation Volume placed but never trigger a UE navmesh build. In that case,
+// HasDirtyAreasQueued() can be true indefinitely while IsNavigationBuildInProgress() is false.
+// Without the auto-update guard, FWaitForEditorNavMeshBuildCommand would block until timeout.
+// With the guard, it returns true (done) immediately when auto-update is off.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FShouldWaitForEditorNavMeshBuildTest,
+	"TestFramework.Navigation.ShouldWaitForEditorNavMeshBuild",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FShouldWaitForEditorNavMeshBuildTest::RunTest(const FString& Parameters)
+{
+	// Case 1: null nav system. Should not wait (no nav, nothing to do).
+	TestFalse(
+		TEXT("ShouldWaitForEditorNavMeshBuild(nullptr) must return false. No nav system means nothing to wait for."),
+		FAutomationEditorCommonUtils::ShouldWaitForEditorNavMeshBuild(nullptr));
+
+	// Cases 2, 3, and 4 require a real nav system. Create a minimal transient editor world.
+	TUniquePtr<FScopedEditorWorld> ScopedWorld = FAutomationEditorCommonUtils::CreateScopedEditorWorld(
+		TEXT("Basic"), UWorld::InitializationValues(), EWorldType::Editor);
+
+	if (!TestNotNull(TEXT("ScopedEditorWorld must be created for nav system tests."), ScopedWorld.Get()))
+	{
+		return false;
+	}
+
+	UWorld* World = ScopedWorld->GetWorld();
+	if (!TestNotNull(TEXT("World must be valid."), World))
+	{
+		return false;
+	}
+
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (NavSys == nullptr)
+	{
+		// The Basic template may not have a nav system. Skip rather than fail. The
+		// important case (nullptr) is already covered above.
+		AddInfo(TEXT("No UNavigationSystemV1 found in test world. Skipping auto-update cases."));
+		return true;
+	}
+
+	const bool bWasAutoUpdateEnabled = NavSys->GetIsAutoUpdateEnabled();
+
+	// Case 2: clean nav system, auto-update enabled, no build in progress, no dirty areas.
+	// Nothing to wait for.
+	UNavigationSystemV1::SetNavigationAutoUpdateEnabled(true, NavSys);
+	TestFalse(
+		TEXT("ShouldWaitForEditorNavMeshBuild must return false for a clean nav system with no build in progress and no dirty areas queued."),
+		FAutomationEditorCommonUtils::ShouldWaitForEditorNavMeshBuild(NavSys));
+
+	// Force a dirty area so the auto-update guard is actually exercised by Cases 3 and 4.
+	// Without queued dirty areas, HasDirtyAreasQueued() short-circuits to false and the
+	// guard is never evaluated, so the remaining cases would pass even if the fix were absent.
+	NavSys->AddDirtyArea(FBox::BuildAABB(FVector::ZeroVector, FVector(1e6f)), ENavigationDirtyFlag::All, TEXT("ShouldWaitForEditorNavMeshBuildTest"));
+
+	if (!TestTrue(TEXT("AddDirtyArea must result in queued dirty areas for the guard to be testable."), NavSys->HasDirtyAreasQueued()))
+	{
+		UNavigationSystemV1::SetNavigationAutoUpdateEnabled(bWasAutoUpdateEnabled, NavSys);
+		return false;
+	}
+
+	// Case 3: dirty areas queued, auto-update DISABLED.
+	// This is the core middleware scenario: dirty areas are queued but no UE build will
+	// ever consume them. Must NOT wait. This case fails if the auto-update guard is removed.
+	UNavigationSystemV1::SetNavigationAutoUpdateEnabled(false, NavSys);
+	TestFalse(
+		TEXT("ShouldWaitForEditorNavMeshBuild must return false when dirty areas are queued but auto-update is disabled (the dirty areas will never be consumed)."),
+		FAutomationEditorCommonUtils::ShouldWaitForEditorNavMeshBuild(NavSys));
+
+	// Case 4: dirty areas queued, auto-update ENABLED.
+	// A normal UE-navigation project: the queued dirty areas will be consumed by the
+	// automatic rebuild, so the command must wait.
+	UNavigationSystemV1::SetNavigationAutoUpdateEnabled(true, NavSys);
+	TestTrue(
+		TEXT("ShouldWaitForEditorNavMeshBuild must return true when dirty areas are queued and auto-update is enabled (the build will run and must be waited for)."),
+		FAutomationEditorCommonUtils::ShouldWaitForEditorNavMeshBuild(NavSys));
+
+	// Restore original auto-update state to avoid corrupting sibling tests.
+	// SetNavigationAutoUpdateEnabled is process-global.
+	UNavigationSystemV1::SetNavigationAutoUpdateEnabled(bWasAutoUpdateEnabled, NavSys);
+
+	return true;
 }
 
 #endif
