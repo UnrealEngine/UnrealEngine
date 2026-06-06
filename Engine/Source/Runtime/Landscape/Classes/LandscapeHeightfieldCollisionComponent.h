@@ -10,7 +10,7 @@
 #include "AI/Navigation/NavigationTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Serialization/BulkData.h"
-#include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #include "LandscapeHeightfieldCollisionComponent.generated.h"
 
@@ -179,7 +179,7 @@ public:
 	int32 HeightfieldRowsCount;
 	int32 HeightfieldColumnsCount;
 
-	mutable FRWLock CachedHeightFieldSamplesLock;
+	mutable FTransactionallySafeRWLock CachedHeightFieldSamplesLock;
 	FNavHeightfieldSamples CachedHeightFieldSamples;
 
 	enum ECollisionQuadFlags : uint8

@@ -289,7 +289,7 @@ void ULandscapeHeightfieldCollisionComponent::OnUnregister()
 	HeightfieldGuid = FGuid();
 
 	{
-		FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+		UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 		CachedHeightFieldSamples.Empty();
 	}
 
@@ -1606,7 +1606,7 @@ void ULandscapeHeightfieldCollisionComponent::BeginDestroy()
 		HeightfieldGuid = FGuid();
 
 		{
-			FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+			UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 			CachedHeightFieldSamples.Empty();
 		}
 	}
@@ -1633,7 +1633,7 @@ bool ULandscapeHeightfieldCollisionComponent::RecreateCollision()
 		HeightfieldGuid = FGuid();
 
 		{
-			FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+			UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 			CachedHeightFieldSamples.Empty();
 		}
 
@@ -1911,7 +1911,7 @@ bool ULandscapeHeightfieldCollisionComponent::DoCustomNavigableGeometryExport(FN
 
 void ULandscapeHeightfieldCollisionComponent::GatherGeometrySlice(FNavigableGeometryExport& GeomExport, const FBox& SliceBox) const
 {
-	FReadScopeLock Lock(CachedHeightFieldSamplesLock);
+	UE::TReadScopeLock Lock(CachedHeightFieldSamplesLock);
 	
 	// note that this function can get called off game thread
 	if (CachedHeightFieldSamples.IsEmpty() == false)
@@ -1931,7 +1931,7 @@ ENavDataGatheringMode ULandscapeHeightfieldCollisionComponent::GetGeometryGather
 
 void ULandscapeHeightfieldCollisionComponent::PrepareGeometryExportSync()
 {
-	FWriteScopeLock Lock(CachedHeightFieldSamplesLock);
+	UE::TWriteScopeLock Lock(CachedHeightFieldSamplesLock);
 	
 	if(IsValidRef(HeightfieldRef) && HeightfieldRef->HeightfieldGeometry.GetReference() && CachedHeightFieldSamples.IsEmpty())
 	{
@@ -2630,7 +2630,7 @@ void ULandscapeHeightfieldCollisionComponent::GetResourceSizeEx(FResourceSizeEx&
 	}
 
 	{
-		FReadScopeLock Lock(CachedHeightFieldSamplesLock);
+		UE::TReadScopeLock Lock(CachedHeightFieldSamplesLock);
 		CachedHeightFieldSamples.GetResourceSizeEx(CumulativeResourceSize);
 	}
 }
