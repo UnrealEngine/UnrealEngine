@@ -2950,20 +2950,7 @@ void FStaticMeshRenderData::AllocateLODResources(int32 NumLODs)
 
 void FStaticMeshRenderData::InitializeRayTracingRepresentationFromRenderingLODs()
 {
-	const bool bProxyOwnsRayTracingGeometry = IsRayTracingEnableOnDemandSupported();
-
 	const int32 NumLODs = LODResources.Num();
-
-	if (!bProxyOwnsRayTracingGeometry)
-	{
-		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-		{
-			FStaticMeshLODResources& LODModel = LODResources[LODIndex];
-
-			checkf(LODModel.RayTracingGeometry == nullptr, TEXT("LODModel.RayTracingGeometry expected to be null. Was the static mesh ray tracing representation already initialized?"));
-			LODModel.RayTracingGeometry = new FRayTracingGeometry();
-		}
-	}
 
 	checkf(RayTracingProxy == nullptr, TEXT("RayTracingProxy expected to be null. Was the static mesh ray tracing representation already initialized?"));
 	RayTracingProxy = new FStaticMeshRayTracingProxy();
@@ -2979,7 +2966,7 @@ void FStaticMeshRenderData::InitializeRayTracingRepresentationFromRenderingLODs(
 
 		FStaticMeshRayTracingProxyLOD* RayTracingLOD = new FStaticMeshRayTracingProxyLOD;
 
-		RayTracingLOD->bOwnsRayTracingGeometry = bProxyOwnsRayTracingGeometry;
+		RayTracingLOD->bOwnsRayTracingGeometry = true;
 		RayTracingLOD->RayTracingGeometry = RayTracingLOD->bOwnsRayTracingGeometry ? new FRayTracingGeometry() : LODModel.RayTracingGeometry;
 
 		RayTracingLOD->Sections = &LODModel.Sections;
@@ -3914,10 +3901,8 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	{
 		KeySuffix += TEXT("RT1");
 
-		if (IsRayTracingEnableOnDemandSupported())
-		{
-			KeySuffix += TEXT("_RBR");
-		}
+		// Ray tracing on-demand is always supported (reference-based residency).
+		KeySuffix += TEXT("_RBR");
 		
 		if (CVarStaticMeshRayTracingProxies.GetValueOnAnyThread() && (Mesh->GetRayTracingProxySettings().bEnabled || ShouldGenerateRayTracingProxiesByDefault()))
 		{

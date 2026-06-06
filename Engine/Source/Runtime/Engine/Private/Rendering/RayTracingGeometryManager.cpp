@@ -37,7 +37,7 @@ static TAutoConsoleVariable<int32> CVarRayTracingEnable(
 	TEXT("r.RayTracing.Enable"),
 	1,
 	TEXT("Whether ray tracing is enabled at runtime.\n")
-	TEXT("If r.RayTracing.EnableOnDemand is enabled, ray tracing can be toggled on/off at runtime. Otherwise this is only checked during initialization."),
+	TEXT("Ray tracing can be toggled on/off at runtime when ray tracing is enabled for the project (requires r.RayTracing=1)."),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{
 			FGlobalComponentRecreateRenderStateContext Context;

@@ -25,9 +25,9 @@ enum class ERenderResourceState : uint8
 
 enum class ERayTracingMode : uint8
 {
-	Disabled,	
+	Disabled,
 	Enabled,
-	Dynamic
+	Dynamic UE_DEPRECATED(5.9, "Ray Tracing on-demand is always supported so ERayTracingMode::Dynamic is effectively the same as ERayTracingMode::Enabled")
 };
 
 /**

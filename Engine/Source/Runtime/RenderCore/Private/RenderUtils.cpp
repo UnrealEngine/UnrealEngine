@@ -45,16 +45,6 @@ FAutoConsoleVariableRef CVarAllowTranslucencyShadowsInProject(
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
-static int32 GRayTracingEnableOnDemand = 1;
-static FAutoConsoleVariableRef CVarRayTracingEnableOnDemand(
-	TEXT("r.RayTracing.EnableOnDemand"),
-	GRayTracingEnableOnDemand,
-	TEXT("Controls whether ray tracing features can be toggled on demand at runtime without restarting the game.\n")
-	TEXT("Requires r.RayTracing=1. Has a small performance and memory overhead.\n")
-	TEXT(" 0: off\n")
-	TEXT(" 1: on"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
 static bool GRayTracingProxiesProjectEnabled = false;
 static FAutoConsoleVariableRef CVarRayTracingProxiesProjectEnabled(
 	TEXT("r.RayTracing.RayTracingProxies.ProjectEnabled"),
@@ -995,45 +985,24 @@ RENDERCORE_API void RenderUtilsInit()
 		switch (Mode)
 		{
 		case ERayTracingMode::Enabled:
-			return TEXT("enabled");
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case ERayTracingMode::Dynamic:
-			return TEXT("enabled (dynamic)");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			return TEXT("enabled");
 		}
 		return TEXT("disabled");
 	};
 
-	if (RayTracingCVar && RayTracingCVar->GetInt())
+	const ERayTracingMode DesiredRayTracingMode = RayTracingCVar && RayTracingCVar->GetInt() ? ERayTracingMode::Enabled : ERayTracingMode::Disabled;
+
+	if (DesiredRayTracingMode >= ERayTracingMode::Enabled)
 	{
-		const int32 RayTracingInt = RayTracingCVar->GetInt();
-
-		ERayTracingMode DesiredRayTracingMode = ERayTracingMode::Disabled;
-		if (RayTracingInt != 0)
-		{
-			if (GRayTracingEnableOnDemand == 1)
-			{
-				DesiredRayTracingMode = ERayTracingMode::Dynamic;
-			}
-			else
-			{
-				// if not using EnableOnDemand, check r.Raytracing.Enable during initialization (changing the cvar at runtime will have no effect)
-				static const auto RayTracingEnableCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Raytracing.Enable"));
-
-				if (RayTracingEnableCVar && RayTracingEnableCVar->GetValueOnAnyThread() != 0)
-				{
-					DesiredRayTracingMode = ERayTracingMode::Enabled;
-				}
-			}
-		}
-
 		const bool bRayTracingAllowedOnCurrentPlatform = (GRayTracingPlatformMask[(int)GMaxRHIShaderPlatform]);
 		if (GRHISupportsRayTracing && bRayTracingAllowedOnCurrentPlatform)
 		{
 			GRayTracingMode = DesiredRayTracingMode;
 
-			UE_LOGF(LogRendererCore, Log, "Ray tracing is %ls. Reason: r.RayTracing=%d and r.RayTracing.EnableOnDemand=%d.",
-				GetRayTracingModeName(GRayTracingMode),
-				RayTracingInt,
-				GRayTracingEnableOnDemand);
+			UE_LOGF(LogRendererCore, Log, "Ray tracing is %ls.", GetRayTracingModeName(GRayTracingMode));
 
 			// Sanity check: skin cache is *required* for ray tracing.
 			// It can be dynamically enabled only when its shaders have been compiled.
@@ -1892,12 +1861,8 @@ bool ShouldCompileRayTracingCallableShadersForProject(EShaderPlatform ShaderPlat
 
 bool IsRayTracingEnabled()
 {
-	bool bRayTracingEnabled = true;
 	static const auto RayTracingEnableCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Raytracing.Enable"));
-	if (GRayTracingMode == ERayTracingMode::Dynamic && RayTracingEnableCVar)
-	{
-		bRayTracingEnabled = RayTracingEnableCVar->GetValueOnAnyThread() != 0;
-	}
+	const bool bRayTracingEnabled = RayTracingEnableCVar && RayTracingEnableCVar->GetValueOnAnyThread() != 0;
 
 	return IsRayTracingAllowed() && bRayTracingEnabled;
 }
@@ -1934,11 +1899,6 @@ bool IsRayTracingUsingReferenceBasedResidency()
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.RayTracing.UseReferenceBasedResidency"));
 
 	return CVar && CVar->GetValueOnAnyThread();
-}
-
-bool IsRayTracingEnableOnDemandSupported()
-{
-	return GRayTracingEnableOnDemand != 0;
 }
 
 bool UseSplineMeshSceneResources(const FStaticShaderPlatform Platform)

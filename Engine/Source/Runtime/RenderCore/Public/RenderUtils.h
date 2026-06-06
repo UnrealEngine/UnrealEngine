@@ -623,8 +623,11 @@ extern RENDERCORE_API ERayTracingMode GetRayTracingMode();
 // In which case the runtime should track which ray tracing geometries are referenced in the TLAS
 RENDERCORE_API bool IsRayTracingUsingReferenceBasedResidency();
 
-// Returns 'true' when ray tracing can be toggled on/off at runtime.
-RENDERCORE_API bool IsRayTracingEnableOnDemandSupported();
+UE_DEPRECATED(5.9, "Ray tracing on-demand is always supported. Remove the call (it always returns true).")
+inline bool IsRayTracingEnableOnDemandSupported()
+{
+	return true;
+}
 
 RENDERCORE_API bool ShouldGenerateRayTracingProxiesByDefault();
 
