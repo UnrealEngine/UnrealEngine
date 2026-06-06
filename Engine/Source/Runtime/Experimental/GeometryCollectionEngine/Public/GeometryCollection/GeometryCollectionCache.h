@@ -37,7 +37,7 @@ public:
 
 	/** UObject Interface */
 	GEOMETRYCOLLECTIONENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	GEOMETRYCOLLECTIONENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	/** End UObject Interface */
 

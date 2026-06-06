@@ -31,7 +31,7 @@ public:
 	UE_API virtual void MarkTransientOnLoad() override;
 #endif
 
-	UE_DEPRECATED(5.8, "This has been replaced with MoveResource.")
+	UE_DEPRECATED_OVERRIDE(5.8, "This has been replaced with MoveResource.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override { ensure(0); return false; }
 	//~End UPCGManagedResource interface
 

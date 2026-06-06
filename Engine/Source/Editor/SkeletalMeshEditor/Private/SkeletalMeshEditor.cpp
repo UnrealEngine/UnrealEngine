@@ -794,7 +794,9 @@ void FSkeletalMeshEditor::FillApplyClothingAssetMenu(FMenuBuilder& MenuBuilder, 
 
 					if (const UClothingAssetCommon* const AssetCommon = Cast<UClothingAssetCommon>(Asset))
 					{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						const int32 NumClothLods = AssetCommon->GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						for (int32 ClothLodIndex = 0; ClothLodIndex < NumClothLods; ++ClothLodIndex)
 						{
 							Action.ExecuteAction = FExecuteAction::CreateSP(this, &FSkeletalMeshEditor::OnApplyClothingAssetClicked, Asset, InLodIndex, InSectionIndex, ClothLodIndex);

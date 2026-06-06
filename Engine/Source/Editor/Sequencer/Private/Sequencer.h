@@ -908,7 +908,9 @@ public:
 	// IMovieScenePlayer interface
 
 	virtual void NotifyBindingsChanged() override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 	virtual void SetViewportSettings(const TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Viewport settings management has moved to FViewportSettingsPlaybackCapability")
 	virtual void GetViewportSettings(TMap<FViewportClient*, EMovieSceneViewportParams>& ViewportParamsMap) const override;
 	DLLEXPORT virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
 	virtual void SetPlaybackStatus(EMovieScenePlayerStatus::Type InPlaybackStatus) override;

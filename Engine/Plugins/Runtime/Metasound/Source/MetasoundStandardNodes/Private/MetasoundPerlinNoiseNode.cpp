@@ -149,6 +149,7 @@ namespace Metasound
 			TThisType::ResetOutputWriteRef(OutputNormalized);
 		}
 		
+		UE_DEPRECATED_OVERRIDE(5.3, "Bind(FVertexInterfaceData&) has been replaced by BindInputs(FInputVertexInterfaceDAta&) and BindOutputs(FOutputVertexInterfaceData&)")
 		void Bind(FVertexInterfaceData& InVertexData) const override
 		{
 

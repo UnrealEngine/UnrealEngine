@@ -165,13 +165,13 @@ public:
 	 */
 	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) override;
 	
-	UE_DEPRECATED(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
 	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) override
 	{
 		UnbindFromSkeletalMesh(InSkelMesh, INDEX_NONE, INDEX_NONE);
 	}
 
-	UE_DEPRECATED(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
 	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) override
 	{
 		UnbindFromSkeletalMesh(InSkelMesh, InMeshLodIndex, INDEX_NONE);
@@ -204,6 +204,7 @@ public:
 	 * When we transition between LODs we skin the incoming mesh to the outgoing mesh
 	 * in exactly the same way the render mesh is skinned to create a smooth swap
 	 */
+	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetCommon::BuildLodTransitionData() instead.")
 	UE_API void BuildLodTransitionData();
 
 	//~ Begin UObject interface
@@ -229,9 +230,11 @@ public:
 	UE_API void CalculateReferenceBoneIndex();
 
 	/** Returns \c true if \p InLodIndex is a valid LOD id (index into \c ClothLodData). */
+	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetCommon::IsValidLod() instead.")
 	UE_API virtual bool IsValidLod(int32 InLodIndex) const override;
 
 	/** Returns the number of valid LOD's (length of the \c ClothLodData array). */
+	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetCommon::GetNumLods() instead.")
 	UE_API virtual int32 GetNumLods() const override;
 
 #if WITH_EDITORONLY_DATA
@@ -239,6 +242,7 @@ public:
 	 * Called on the clothing asset when the base data (physical mesh, config etc.)
 	 * has changed, so any intermediate generated data can be regenerated.
 	 */
+	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetCommon::InvalidateAllCachedData() instead.")
 	virtual void InvalidateAllCachedData() override { InvalidateFlaggedCachedData(EClothingCachedDataFlagsCommon::All); }
 
 	/**
@@ -250,6 +254,7 @@ public:
 
 #if WITH_EDITOR
 	/** Add a new LOD class instance. */
+	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetCommon::AddNewLod() instead.")
 	UE_API virtual int32 AddNewLod() override;
 
 	/** Remove the last clothing LOD (and unbind it). */

@@ -41,7 +41,7 @@ public:
 	virtual ~FHlslNiagaraCompiler() = default;
 
 	//Begin INiagaraCompiler Interface
-	UE_DEPRECATED(5.4, "Please update to supply the GroupName directly as this will be removed in a future version.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Please update to supply the GroupName directly as this will be removed in a future version.")
 	NIAGARAEDITOR_API virtual int32 CompileScript(const class FNiagaraCompileRequestData* InCompileRequest, const FNiagaraCompileOptions& InOptions, const FNiagaraTranslateResults& InTranslateResults, FNiagaraTranslatorOutput* TranslatorOutput, FString& TranslatedHLSL) override;
 
 	NIAGARAEDITOR_API virtual int32 CompileScript(const FStringView GroupName, const FNiagaraCompileOptions& InOptions, const FNiagaraTranslateResults& InTranslateResults, const FNiagaraTranslatorOutput& TranslatorOutput, const FString& TranslatedHLSL) override;

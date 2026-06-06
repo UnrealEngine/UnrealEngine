@@ -167,7 +167,7 @@ public:
 	//~ End FRemoteControlEntity interface
 	
 	//~ Begin FRemoteControlField interface
-	UE_DEPRECATED(5.6, "SupportsMasking is deprecated. Use per-protocol-binding masking instead.")
+	UE_DEPRECATED_OVERRIDE(5.6, "SupportsMasking is deprecated. Use per-protocol-binding masking instead.")
 	virtual bool SupportsMasking() const override;
 	//~ End FRemoteControlField interface
 

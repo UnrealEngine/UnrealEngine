@@ -193,7 +193,7 @@ public:
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
 
-	UE_DEPRECATED(5.8, "Use MoveResource instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use MoveResource instead.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor) override;
 	//~End UPCGManagedResource interface
 
@@ -237,7 +237,7 @@ public:
 	UE_API virtual void ChangeTransientState(EPCGEditorDirtyMode NewEditingMode) override;
 #endif
 
-	UE_DEPRECATED(5.8, "Implement or use MoveResource instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Implement or use MoveResource instead.")
 	UE_API virtual bool MoveResourceToNewActor(AActor* NewActor, const AActor* ExpectedPreviousOwner) override;
 	//~End UPCGManagedResource interface
 

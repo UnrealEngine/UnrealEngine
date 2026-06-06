@@ -2624,7 +2624,7 @@ public:
 
 	ENGINE_API virtual bool IsPostLoadThreadSafe() const override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual FString GetDesc() override;
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
@@ -3028,13 +3028,13 @@ public:
 	/*
 	 * Returns whole array of LODInfo non-const. USkinnedAsset interface.
 	 */
-	UE_DEPRECATED(5.5, "Use GetLODInfo and GetLODNum instead.")
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetLODInfo and GetLODNum instead.")
 	ENGINE_API virtual TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() override;
 
 	/*
 	 * Returns whole array of LODInfo const. USkinnedAsset interface.
 	 */
-	UE_DEPRECATED(5.5, "Use GetLODInfo and GetLODNum instead.")
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetLODInfo and GetLODNum instead.")
 	ENGINE_API virtual const TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() const override;
 
 	/* 

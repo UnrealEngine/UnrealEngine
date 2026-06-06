@@ -252,7 +252,9 @@ void ASpectatorBeaconClient::OnFailure()
 {
 	ClearTimers(true);
 	RequestType = ESpectatorClientRequestType::NonePending;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Super::OnFailure();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /// @cond DOXYGEN_WARNINGS

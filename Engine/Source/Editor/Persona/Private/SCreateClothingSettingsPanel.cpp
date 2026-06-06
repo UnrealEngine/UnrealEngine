@@ -210,7 +210,9 @@ TSharedRef<SWidget> FClothCreateSettingsCustomization::OnGetTargetLodMenu()
 	{
 		if(const UClothingAssetCommon* const ClothingAsset = Cast<const UClothingAssetCommon>(ParamsStruct->TargetAsset.Get()))
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 NumLodEntries = ClothingAsset->GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			for(int32 LodEntryIndex = 0; LodEntryIndex < NumLodEntries + 1; ++LodEntryIndex)
 			{
 				FText EntryText;

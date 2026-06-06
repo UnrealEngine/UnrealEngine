@@ -93,10 +93,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	UE_API FClothingSimulationCommon();
+	UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 	UE_API virtual ~FClothingSimulationCommon();
 
 protected:
 	/** Fills in the base data for a clothing simulation */
+	UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 	UE_API virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
 
 protected:

@@ -12,5 +12,6 @@ class  UNiagaraConvertInPlaceEmitterAndSystemState : public UNiagaraConvertInPla
 {
 	GENERATED_BODY()
 public:
+	UE_DEPRECATED_OVERRIDE(5.7, "Please implement ConvertInputs() instead and override UsesLegacyConversion().")
 	NIAGARAEDITOR_API virtual bool Convert(UNiagaraScript* InOldScript, UNiagaraClipboardContent* InOldClipboardContent, UNiagaraScript* InNewScript, UNiagaraStackScriptHierarchyRoot* InHierarchyRoot, UNiagaraClipboardContent* InNewClipboardContent, UNiagaraNodeFunctionCall* InCallingNode, FText& OutMessage) override;
 };

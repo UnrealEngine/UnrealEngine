@@ -151,6 +151,7 @@ namespace Metasound
 			InOutVertexData.BindReadVertex(METASOUND_GET_PARAM_NAME(OutputTrigger), OutputTrigger);
 		}
 
+		UE_DEPRECATED_OVERRIDE(5.3, "GetInputs() has been replaced by BindInputs(FInputVertexInterfaceData&).")
 		virtual FDataReferenceCollection GetInputs() const override
 		{
 			// This should never be called. Bind(...) is called instead. This method
@@ -159,6 +160,7 @@ namespace Metasound
 			return {};
 		}
 
+		UE_DEPRECATED_OVERRIDE(5.3, "GetOutputs() has been replaced by BindOutputs(FOutputVertexInterfaceData&)")
 		virtual FDataReferenceCollection GetOutputs() const override
 		{
 			// This should never be called. Bind(...) is called instead. This method

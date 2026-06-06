@@ -410,9 +410,9 @@ public:
 	void RegisterLandscapeEdMode(ILandscapeEdModeInterface* InLandscapeEdMode) { LandscapeEdMode = InLandscapeEdMode; }
 	void UnregisterLandscapeEdMode() { LandscapeEdMode = nullptr; }
 	bool HasLandscapeEdMode() const { return LandscapeEdMode != nullptr; }
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
+	UE_DEPRECATED_OVERRIDE(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual bool HasLayersContent() const override;
-	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
+	UE_DEPRECATED_OVERRIDE(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual void UpdateCachedHasLayersContent(bool bInCheckComponentDataIntegrity) override;
 	LANDSCAPE_API void RequestSplineLayerUpdate();
 	LANDSCAPE_API void RequestLayersInitialization(bool bInRequestContentUpdate = true, bool bInForceLayerResourceReset = true);

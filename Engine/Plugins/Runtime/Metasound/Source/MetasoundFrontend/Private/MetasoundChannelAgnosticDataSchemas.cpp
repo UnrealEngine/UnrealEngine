@@ -415,6 +415,7 @@ namespace Metasound
 
 			virtual ~FDataDrivenEntry() override = default;
 		
+			UE_DEPRECATED_OVERRIDE(5.6, "Cloning is not required for IDataTypeRegistryEntries")
 			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const override
 			{
 				// The outer reference is cloned, this type is non-copyable.

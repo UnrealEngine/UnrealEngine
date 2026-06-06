@@ -533,7 +533,9 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 		{
 			LodDeprecated->ConditionalPostLoad();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 Idx = AddNewLod();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			LodDeprecated->MigrateTo(LodData[Idx]);
 		}
 	}
@@ -915,7 +917,9 @@ void UClothingAssetCommon::ApplyParameterMasks(bool bUpdateFixedVertData, bool b
 
 void UClothingAssetCommon::BuildLodTransitionData()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 NumLods = GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	for(int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
 	{
 		const bool bHasPrevLod = LodIndex > 0;
@@ -1165,7 +1169,9 @@ void UClothingAssetCommon::PostLoad()
 		{
 			LodDeprecated->ConditionalPostLoad();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 Idx = AddNewLod();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			LodDeprecated->MigrateTo(LodData[Idx]);
 		}
 	}
@@ -1373,7 +1379,9 @@ void UClothingAssetCommon::PostLoad()
 	if (PhysicsObjectVersion < FPhysicsObjectVersion::ChaosClothFixLODTransitionMaps ||
 		FortniteMainBranchObjectVersion < FFortniteMainBranchObjectVersion::ChaosClothFixLODTransitionMaps)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		BuildLodTransitionData();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif  // #if WITH_EDITORONLY_DATA
 }
@@ -1574,7 +1582,9 @@ void UClothingAssetCommon::PostUpdateAllAssets()
 	// Invalidate cached data if the configs have changed
 	if (bInvalidateCachedData)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InvalidateAllCachedData();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 }

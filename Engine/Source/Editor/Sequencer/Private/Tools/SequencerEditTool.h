@@ -55,16 +55,19 @@ public:
 		return FReply::Unhandled();
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.8, "OnMouseCaptureLost has been deprecated. Please override OnMouseCaptureLost from ISequencerInputHandler instead.")
 	virtual void OnMouseCaptureLost() override
 	{
 		// do nothing
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.8, "OnMouseEnter has been deprecated. Please override OnMouseEnter from ISequencerInputHandler instead.")
 	virtual void OnMouseEnter(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		// do nothing
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.8, "OnMouseLeave has been deprecated. Please override OnMouseLeave from ISequencerInputHandler instead.")
 	virtual void OnMouseLeave(SWidget& OwnerWidget, const FPointerEvent& MouseEvent) override
 	{
 		// do nothing
@@ -75,6 +78,7 @@ public:
 		return LayerId;
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.8, "OnCursorQuery has been deprecated. Please override OnCursorQuery from ISequencerInputHandler instead.")
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override
 	{
 		return FCursorReply::Unhandled();

@@ -44,6 +44,7 @@ public:
 	UE_API void GetShaderHash(FString& InOutKey) const override;
 	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UE_API void GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const override;
+	UE_DEPRECATED_OVERRIDE(5.6, "Use the no-argument version together with UComputeDataProvider::Initialize()")
 	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 

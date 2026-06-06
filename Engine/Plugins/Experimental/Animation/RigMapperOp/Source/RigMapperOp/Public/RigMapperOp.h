@@ -161,6 +161,7 @@ public:
 		return &Settings;
 	};
 
+	UE_DEPRECATED_OVERRIDE(5.7, "SetSettings(const FIKRetargetOpSettingsBase*) is deprecated. Use GetSettings()->CopySettingsAtRuntime(const FIKRetargetOpSettingsBase*) instead")
 	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override
 	{
 		Settings = *reinterpret_cast<const FIKRetargetRigMapperOpSettings*>(InSettings);
@@ -249,6 +250,7 @@ public:
 		return &Settings;
 	};
 
+	UE_DEPRECATED_OVERRIDE(5.7, "SetSettings(const FIKRetargetOpSettingsBase*) is deprecated. Use GetSettings()->CopySettingsAtRuntime(const FIKRetargetOpSettingsBase*) instead")
 	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override
 	{
 		Settings = *reinterpret_cast<const FIKRetargetRigMapperUserDataOpSettings*>(InSettings);

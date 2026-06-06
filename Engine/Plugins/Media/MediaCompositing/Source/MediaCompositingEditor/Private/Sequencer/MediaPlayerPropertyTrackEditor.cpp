@@ -34,6 +34,7 @@ struct FMediaPlayerPropertySection : FSequencerSection
 		return FMargin(8.0f, 15.0f);
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call GetSectionHeight(const FViewDensityInfo& ViewDensity) instead.")
 	virtual float GetSectionHeight() const override
 	{
 		const float InnerHeight = FAppStyle::GetFontStyle("NormalFont").Size + 8.f;

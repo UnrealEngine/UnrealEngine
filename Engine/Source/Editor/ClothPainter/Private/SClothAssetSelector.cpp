@@ -94,6 +94,7 @@ FPointWeightMap* FClothingMaskListItem::GetMask()
 {
 	if(UClothingAssetCommon* Asset = ClothingAsset.Get())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if(Asset->IsValidLod(LodIndex))
 		{
 			FClothLODDataCommon& LodData = Asset->LodData[LodIndex];
@@ -102,6 +103,7 @@ FPointWeightMap* FClothingMaskListItem::GetMask()
 				return &LodData.PointWeightMaps[MaskIndex];
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return nullptr;
@@ -110,7 +112,9 @@ FPointWeightMap* FClothingMaskListItem::GetMask()
 FClothPhysicalMeshData* FClothingMaskListItem::GetMeshData()
 {
 	UClothingAssetCommon* Asset = ClothingAsset.Get();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return Asset && Asset->IsValidLod(LodIndex) ? &Asset->LodData[LodIndex].PhysicalMeshData : nullptr;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 USkeletalMesh* FClothingMaskListItem::GetOwningMesh()
@@ -235,7 +239,9 @@ public:
 		if(Item.IsValid() && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 		{
 			const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get());  // Only the UClothingAssetCommon type have LODs
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 LastLodIndex = Asset ? Asset->GetNumLods() - 1 : INDEX_NONE;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			const FClothingAssetListCommands& Commands = FClothingAssetListCommands::Get();
 			FMenuBuilder Builder(true, UICommandList);
@@ -345,7 +351,9 @@ private:
 		{
 			if (UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))  // Only the UClothingAssetCommon type have LODs
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				return Asset->GetNumLods() > 1;  // Can't delete LOD0
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 		return false;
@@ -357,7 +365,9 @@ private:
 		{
 			if (UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))  // Only the UClothingAssetCommon type have LODs
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (ensure(Asset->GetNumLods() > 1))  // Can't delete LOD0
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(Asset->GetOuter()))
 					{
@@ -385,7 +395,9 @@ private:
 
 		if(UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const int32 NumLods = Asset->GetNumLods();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			for(int32 CurrIndex = 0; CurrIndex < NumLods - 1; ++CurrIndex)
 			{
@@ -439,10 +451,12 @@ private:
 
 		if(const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(Item->ClothingAsset.Get()))
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if(Asset->GetNumLods() > 1)
 			{
 				return true;
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return false;
@@ -1149,7 +1163,9 @@ void SClothAssetSelector::Construct(const FArguments& InArgs, USkeletalMesh* InM
 TOptional<float> SClothAssetSelector::GetCurrentKernelRadius() const
 {
 	const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Asset && Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		return LodData.SkinningKernelRadius;
@@ -1160,7 +1176,9 @@ TOptional<float> SClothAssetSelector::GetCurrentKernelRadius() const
 void SClothAssetSelector::OnCurrentKernelRadiusChanged(float InValue)
 {
 	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Asset && Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		LodData.SkinningKernelRadius = InValue;
@@ -1170,7 +1188,9 @@ void SClothAssetSelector::OnCurrentKernelRadiusChanged(float InValue)
 void SClothAssetSelector::OnCurrentKernelRadiusCommitted(float InValue, ETextCommit::Type CommitType)
 {
 	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Asset && Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		LodData.SkinningKernelRadius = InValue;
@@ -1192,7 +1212,9 @@ bool SClothAssetSelector::CurrentKernelRadiusIsEnabled() const
 ECheckBoxState SClothAssetSelector::GetCurrentUseMultipleInfluences() const
 {
 	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Asset && Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		return LodData.bUseMultipleInfluences ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -1209,7 +1231,9 @@ void SClothAssetSelector::OnCurrentUseMultipleInfluencesChanged(ECheckBoxState I
 	}
 
 	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Asset && Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		LodData.bUseMultipleInfluences = (InValue == ECheckBoxState::Checked);
@@ -1227,7 +1251,9 @@ void SClothAssetSelector::OnCurrentUseMultipleInfluencesChanged(ECheckBoxState I
 ECheckBoxState SClothAssetSelector::GetCurrentSmoothTransition() const
 {
 	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Asset && Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		return LodData.bSmoothTransition ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -1245,7 +1271,9 @@ void SClothAssetSelector::OnCurrentSmoothTransitionChanged(ECheckBoxState InValu
 	}
 
 	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Asset &&Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		LodData.bSmoothTransition = (InValue == ECheckBoxState::Checked);
@@ -1262,7 +1290,9 @@ void SClothAssetSelector::OnCurrentSmoothTransitionChanged(ECheckBoxState InValu
 bool SClothAssetSelector::IsValidClothLodSelected() const
 {
 	const UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return (Asset && Asset->IsValidLod(SelectedLod));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TWeakObjectPtr<UClothingAssetBase> SClothAssetSelector::GetSelectedAsset() const
@@ -1411,7 +1441,9 @@ TSharedRef<SWidget> SClothAssetSelector::OnGetLodMenu()
 
 	if(const UClothingAssetCommon* const CurrAsset = Cast<UClothingAssetCommon>(SelectedAsset.Get()))
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NumLods = CurrAsset->GetNumLods();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if(NumLods == 0)
@@ -1590,7 +1622,9 @@ void SClothAssetSelector::RefreshAssetList()
 	constexpr bool bRefreshMasks = false;  // Will be done in RefreshMaskList() running afterwards
 	if (const UClothingAssetCommon* const ClothingAssetCommon = Cast<UClothingAssetCommon>(CurrSelectedAsset))  // Only the UClothingAssetCommon type assets have LODs
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SetSelectedLod(FMath::Min(SelectedLod, ClothingAssetCommon->GetNumLods() - 1), bRefreshMasks);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -1620,7 +1654,9 @@ void SClothAssetSelector::RefreshMaskList()
 	MaskListItems.Empty();
 
 	UClothingAssetCommon* const Asset = Cast<UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if(Asset && Asset->IsValidLod(SelectedLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		const FClothLODDataCommon& LodData = Asset->LodData[SelectedLod];
 		const int32 NumMasks = LodData.PointWeightMaps.Num();
@@ -1693,7 +1729,9 @@ void SClothAssetSelector::SetSelectedAsset(TWeakObjectPtr<UClothingAssetBase> In
 	RefreshMaskList();
 
 	const UClothingAssetCommon* const NewAsset = Cast<const UClothingAssetCommon>(SelectedAsset.Get());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if(NewAsset && NewAsset->GetNumLods() > 0)
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		SetSelectedLod(0);
 

@@ -31,6 +31,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	public:
 		FClothingSimulation();
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual ~FClothingSimulation() override;
 
 		friend FSkeletalMeshCacheAdapter;
@@ -43,18 +44,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual IClothingSimulationContext* CreateContext() override;
 		virtual void DestroyContext(IClothingSimulationContext* InContext) override { delete InContext; }
 
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 SimDataIndex) override;
 		virtual void EndCreateActor() override;
 		virtual void DestroyActors() override;
 
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual bool ShouldSimulateLOD(int32 OwnerLODIndex) const override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void Simulate_AnyThread(const IClothingSimulationContext* InContext) override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void ForceClothNextUpdateTeleportAndReset_AnyThread() override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void HardResetSimulation(const IClothingSimulationContext* InContext) override
 		{
 			RefreshClothConfig(InContext);
 		}
+		UE_DEPRECATED_OVERRIDE(5.7, "Use IClothingSimulationInterface instead.")
 		virtual void AppendSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* InOwnerComponent, const USkinnedMeshComponent* InOverrideComponent) const override;
 
 		// Return bounds in local space (or in world space if InOwnerComponent is null).

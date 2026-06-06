@@ -24,7 +24,7 @@ public:
 	ENGINE_API virtual FString LowLevelDescribe() override;
 	ENGINE_API virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
 	
-	UE_DEPRECATED(5.6, "Replaced with a version that doesn't have a saturate option.")
+	UE_DEPRECATED_OVERRIDE(5.6, "Replaced with a version that doesn't have a saturate option.")
 	ENGINE_API virtual int32 IsNetReady(bool bSaturate) override;
 
 	virtual bool IsNetReady() const override

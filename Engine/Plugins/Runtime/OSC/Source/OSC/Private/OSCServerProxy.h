@@ -19,6 +19,7 @@ namespace UE::OSC
 		virtual ~FServerProxy();
 
 		// Begin IServerProxy interface
+		UE_DEPRECATED_OVERRIDE(5.5, "AllowList is now managed as IPv4Endpoints. Use API that works with endpoint struct directly")
 		virtual void AddClientToAllowList(const FString& InIPAddress) override;
 		virtual void AddClientEndpointToAllowList(const FIPv4Endpoint& InIPv4Endpoint) override;
 
@@ -30,10 +31,10 @@ namespace UE::OSC
 		virtual const FIPv4Endpoint& GetIPEndpoint() const override;
 		virtual bool GetMulticastLoopback() const override;
 
-		UE_DEPRECATED(5.5, "Use GetIPEndpoint instead")
+		UE_DEPRECATED_OVERRIDE(5.5, "Use GetIPEndpoint instead")
 		virtual FString GetIpAddress() const override;
 
-		UE_DEPRECATED(5.5, "Use GetIPEndpoint instead")
+		UE_DEPRECATED_OVERRIDE(5.5, "Use GetIPEndpoint instead")
 		virtual int32 GetPort() const override;
 
 		virtual bool IsActive() const override;
@@ -45,6 +46,7 @@ namespace UE::OSC
 		virtual void SetOnDispatchPacket(TSharedPtr<FOnDispatchPacket> OnDispatch) override;
 		virtual void Stop() override;
 
+		UE_DEPRECATED_OVERRIDE(5.5, "AllowList is now managed as IPv4Endpoints. Use API that works with endpoint struct directly")
 		virtual void RemoveClientFromAllowList(const FString& InIPAddress) override;
 		virtual void RemoveClientEndpointFromAllowList(const FIPv4Endpoint& InIPv4Endpoint) override;
 

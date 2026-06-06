@@ -121,7 +121,7 @@ public:
 		return MObject.GetReference();
 	}
 
-	UE_DEPRECATED(5.6, "Use GetRadiusf instead")
+	UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 	virtual FReal GetRadius() const override
 	{
 		return MObject->GetRadiusf();
@@ -611,6 +611,7 @@ public:
 		return MObject->GetNestedType();
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 	virtual FReal GetRadius() const override
 	{
 		return (MObject->GetRadiusf() > 0.0f) ? Margin : 0.0f;

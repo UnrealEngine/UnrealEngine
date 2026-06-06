@@ -130,7 +130,7 @@ public:
 	ENGINE_API void SetSourceFiles(TArray<FAssetImportInfo::FSourceFile>&& SourceFiles);
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	virtual void AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) {}
 	/** If your asset import data flavor need to add some asset registry tag, override this function. */
 	virtual void AppendAssetRegistryTags(FAssetRegistryTagsContext Context) {}

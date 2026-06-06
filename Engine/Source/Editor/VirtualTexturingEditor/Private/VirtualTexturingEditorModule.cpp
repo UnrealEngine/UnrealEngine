@@ -32,10 +32,10 @@ public:
 	//~ End IModuleInterface Interface.
 
 	//~ Begin IVirtualTexturingEditorModule Interface.
-	UE_DEPRECATED(5.6, "Use the version that takes a EShadingPath (previously was : EShadingPath::Deferred)")
+	UE_DEPRECATED_OVERRIDE(5.6, "Use the version that takes a EShadingPath (previously was : EShadingPath::Deferred)")
 	virtual bool HasStreamedMips(URuntimeVirtualTextureComponent* InComponent) const override;
 	virtual bool HasStreamedMips(EShadingPath ShadingPath, URuntimeVirtualTextureComponent* InComponent) const override;
-	UE_DEPRECATED(5.6, "Use the version that takes a EShadingPath (previously was : EShadingPath::Deferred)")
+	UE_DEPRECATED_OVERRIDE(5.6, "Use the version that takes a EShadingPath (previously was : EShadingPath::Deferred)")
 	virtual bool BuildStreamedMips(URuntimeVirtualTextureComponent* InComponent) const override;
 	virtual bool BuildStreamedMips(EShadingPath ShadingPath, URuntimeVirtualTextureComponent* InComponent) const override;
 	virtual FBuildAllStreamedMipsResult BuildAllStreamedMips(const FBuildAllStreamedMipsParams& InParams) const override;

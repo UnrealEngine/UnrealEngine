@@ -299,10 +299,12 @@ void FSequencerFilterBar::BindCommands()
 
 	if (!FilterAreaConfigId.IsNone())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CommandList->MapAction(TrackFilterCommands.ToggleFilterBarVisibility,
 			FExecuteAction::CreateSP(this, &FSequencerFilterBar::ToggleFilterBarVisibilityCommand),
 			FCanExecuteAction::CreateLambda([]{ return true; }),
 			FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarVisible));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	CommandList->MapAction(TrackFilterCommands.ResetFilters,

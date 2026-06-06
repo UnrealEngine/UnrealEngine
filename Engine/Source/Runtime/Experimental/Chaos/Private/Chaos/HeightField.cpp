@@ -2025,7 +2025,9 @@ namespace Chaos
 				}
 				else if constexpr (std::is_same<QueryGeomType, TImplicitObjectScaled < Chaos::FSphere>>::value)
 				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					Radius = FRealSingle(QueryGeom.GetRadius());
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					const FVec3f X1f = QueryGeom.GetUnscaledObject()->GetCenterf() * QueryGeom.GetScale();
 					X1 = VectorLoadFloat3(&X1f.X);
 				}

@@ -367,6 +367,7 @@ public:
 	virtual ULandscapeLayerInfoObject* GetSelectedLandscapeLayerInfo() const override;
 
 	// Deprecated
+	UE_DEPRECATED_OVERRIDE(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	virtual void OnCanHaveLayersContentChanged() final {};
 
 	/** FGCObject interface */

@@ -178,10 +178,12 @@ public:
 	{
 		return RefBasesInvMatrix;
 	}
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetLODInfo and GetLODNum instead.")
 	virtual TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() override
 	{
 		return LODInfo;
 	}
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetLODInfo and GetLODNum instead.")
 	virtual const TArray<FSkeletalMeshLODInfo>& GetLODInfoArray() const override
 	{
 		return LODInfo;

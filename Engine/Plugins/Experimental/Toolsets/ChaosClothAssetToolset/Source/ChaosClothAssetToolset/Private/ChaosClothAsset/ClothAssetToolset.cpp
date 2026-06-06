@@ -161,7 +161,9 @@ TArray<FClothingAssetInfo> UChaosClothAssetToolset::ListClothingAssets(const FSt
 			if (const UClothingAssetCommon* AssetCommon = Cast<UClothingAssetCommon>(Asset))
 			{
 				Info.bRequiresMatchingLodIndex = false;
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Info.NumClothingLods = AssetCommon->GetNumLods();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}

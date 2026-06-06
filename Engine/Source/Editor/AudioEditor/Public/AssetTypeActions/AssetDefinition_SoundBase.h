@@ -46,6 +46,7 @@ public:
 	UE_API virtual FLinearColor GetAssetColor() const override;
 	UE_API virtual TSoftClassPtr<UObject> GetAssetClass() const override;
 	UE_API virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Please use the new GetThumbnailActionOverlay function")
 	UE_API virtual TSharedPtr<SWidget> GetThumbnailOverlay(const FAssetData& InAssetData) const override;
 	UE_API virtual bool GetThumbnailActionOverlay(const FAssetData& InAssetData, FAssetActionThumbnailOverlayInfo& OutActionOverlayInfo) const override;
 	UE_API virtual EAssetCommandResult ActivateAssets(const FAssetActivateArgs& ActivateArgs) const override;

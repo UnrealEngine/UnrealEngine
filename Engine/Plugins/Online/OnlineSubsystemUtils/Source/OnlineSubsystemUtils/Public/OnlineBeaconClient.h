@@ -67,6 +67,7 @@ class AOnlineBeaconClient : public AOnlineBeacon
 	//~ End FNetworkNotify Interface
 
 	//~ Begin OnlineBeacon Interface
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated - Move to OnFailure(FBeaconFailureContext).")
 	UE_API virtual void OnFailure() override;
 	UE_API virtual void DestroyBeacon() override;
 	//~ End OnlineBeacon Interface

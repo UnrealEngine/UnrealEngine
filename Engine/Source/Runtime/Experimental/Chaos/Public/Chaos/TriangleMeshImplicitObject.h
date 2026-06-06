@@ -634,6 +634,7 @@ private:
 		FTriangleMeshImplicitObject(FTriangleMeshImplicitObject&& Other) = delete;
 		CHAOS_API virtual ~FTriangleMeshImplicitObject();
 
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
 		{
 			return 0.0f;

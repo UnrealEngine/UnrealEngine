@@ -50,7 +50,7 @@ public:
 		return GetSettings()->PhysicsPrediction.bEnablePhysicsPrediction;
 	}
 
-	UE_DEPRECATED(5.5, "GetResimulationErrorThreshold has been renamed, please use GetResimulationErrorPositionThreshold.")
+	UE_DEPRECATED_OVERRIDE(5.5, "GetResimulationErrorThreshold has been renamed, please use GetResimulationErrorPositionThreshold.")
 	virtual float GetResimulationErrorThreshold() const override
 	{
 		return GetResimulationErrorPositionThreshold();

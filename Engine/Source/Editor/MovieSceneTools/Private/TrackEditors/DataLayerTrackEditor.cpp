@@ -47,6 +47,7 @@ struct FDataLayerSection
 	{
 		return InPainter.PaintSectionBackground();
 	}
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call GetSectionHeight(const FViewDensityInfo& ViewDensity) instead.")
 	virtual float GetSectionHeight() const override
 	{
 		return 30.f;

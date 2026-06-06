@@ -417,7 +417,7 @@ public:
 	inline bool HasFixedTickDelta() const { return bFixedTickDelta; }
 	inline float GetFixedTickDeltaTime()const { return FixedTickDeltaTime; }
 	NIAGARA_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	NIAGARA_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	inline bool NeedsDeterminism() const { return bDeterminism; }

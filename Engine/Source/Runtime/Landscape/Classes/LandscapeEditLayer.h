@@ -460,6 +460,7 @@ public:
 	virtual bool SupportsBeingCollapsedAway() const override { return false; } // this is a procedural and therefore cannot be collapsed 
 	virtual FString GetDefaultName() const override { return TEXT("Splines"); }
 #if WITH_EDITOR
+	UE_INTERNAL_OVERRIDE
 	virtual ELandscapeBlendMode GetBlendMode() const override { return ELandscapeBlendMode::LSBM_AlphaBlend; };
 	bool SupportsAlphaForTargetType(ELandscapeToolTargetType InType) const override { return false; };
 	virtual float GetAlphaForTargetType(ELandscapeToolTargetType InType) const override { return 1.0f; };

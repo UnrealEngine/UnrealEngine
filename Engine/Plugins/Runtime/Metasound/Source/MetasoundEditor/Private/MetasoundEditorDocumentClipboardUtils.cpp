@@ -339,7 +339,9 @@ namespace Metasound::Editor
 					{
 						if (const FMetasoundFrontendNode* NewNode = DocBuilder.AddGraphVariableNode(FrontendVariable->Name, FrontendClass.Metadata.GetType()))
 						{
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							VariableNode->SetNodeID(NewNode->GetID());
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							VariableNode->CacheBreadcrumb(); // Cached again here to ensure node class is up-to-date on the copied node.
 						}
 						else

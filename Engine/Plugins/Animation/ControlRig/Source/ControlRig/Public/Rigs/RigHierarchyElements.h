@@ -563,9 +563,9 @@ public:
 	TMap<FRigElementKey, int32> IndexLookup;
 #endif // WITH_EDITORONLY_DATA
 
-	UE_DEPRECATED(5.9, "Use URigHierarchy::IsElementDirtyForPropagation instead.")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use URigHierarchy::IsElementDirtyForPropagation instead.")
 	UE_API virtual bool IsElementDirty(const FRigHierarchyStorage& InStorage, ERigTransformType::Type InTransformType) const override;
-	UE_DEPRECATED(5.9, "Use URigHierarchy::MarkElementDirtyForPropagation instead.")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use URigHierarchy::MarkElementDirtyForPropagation instead.")
 	UE_API virtual void MarkElementDirty(FRigHierarchyStorage& InStorage, ERigTransformType::Type InTransformType) override;
 };
 
@@ -786,9 +786,9 @@ public:
 	UE_DEPRECATED(5.9, "Use FRigBaseElement::GetType() to query the element type as ERigElementType.")
 	static UE_API const EElementIndex ElementTypeIndex;
 
-	UE_DEPRECATED(5.9, "Use URigHierarchy::IsElementDirtyForPropagation instead.")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use URigHierarchy::IsElementDirtyForPropagation instead.")
 	UE_API virtual bool IsElementDirty(const FRigHierarchyStorage& InStorage, ERigTransformType::Type InTransformType) const override;
-	UE_DEPRECATED(5.9, "Use URigHierarchy::MarkElementDirtyForPropagation instead.")
+	UE_DEPRECATED_OVERRIDE(5.9, "Use URigHierarchy::MarkElementDirtyForPropagation instead.")
 	UE_API virtual void MarkElementDirty(FRigHierarchyStorage& InStorage, ERigTransformType::Type InTransformType) override;
 
 #if WITH_EDITORONLY_DATA

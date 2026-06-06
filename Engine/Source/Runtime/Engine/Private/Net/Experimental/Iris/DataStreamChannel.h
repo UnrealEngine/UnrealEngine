@@ -50,6 +50,7 @@ private:
 	ENGINE_API virtual FString Describe() override;
 
 	/** We do not want to append orphaned exportbunches from other channels */
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetAdditionalRequiredBunches")
 	ENGINE_API virtual void AppendExportBunches(TArray<FOutBunch *>& OutExportBunches) override;
 	virtual TArray<FOutBunch*> GetAdditionalRequiredBunches(const FOutBunch& OutgoingBunch, EChannelGetAdditionalRequiredBunchesFlags Flags) override;
 

@@ -52,6 +52,7 @@ class UMaterialExpressionPhysicalMaterialOutput : public UMaterialExpressionCust
 
 	//~ Begin UMaterialExpression Interface
 	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	UE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	UE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	UE_API virtual FName GetInputName(int32 InputIndex) const override;

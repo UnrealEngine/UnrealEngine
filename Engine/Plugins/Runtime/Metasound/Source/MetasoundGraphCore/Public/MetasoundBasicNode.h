@@ -37,6 +37,7 @@ namespace Metasound
 			UE_API virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
 
 			/** Return the configuration for this node. */
+			UE_EXPERIMENTAL_OVERRIDE(5.6, "Node operator data is still under development")
 			UE_API virtual TSharedPtr<const IOperatorData> GetOperatorData() const override;
 
 		private:

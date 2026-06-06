@@ -48,6 +48,7 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 
 	//~ Begin UMaterialExpression Interface
 	LANDSCAPE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	LANDSCAPE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	LANDSCAPE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	LANDSCAPE_API virtual FName GetInputName(int32 InputIndex) const override;

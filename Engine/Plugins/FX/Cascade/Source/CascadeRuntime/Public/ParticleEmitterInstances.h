@@ -962,7 +962,7 @@ struct FParticleMeshEmitterInstance : public FParticleEmitterInstance
 	 * @param OutMaterialRelevance - Pointer to where material relevance flags will be stored.
 	 * @param LODLevel - The LOD level for which to compute material relevance flags.
 	 */
-	UE_DEPRECATED(5.7, "Please use GatherMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
+	UE_DEPRECATED_OVERRIDE(5.7, "Please use GatherMaterialRelevance with EShaderPlatform argument and not ERHIFeatureLevel::Type")
 	CASCADERUNTIME_API virtual void GatherMaterialRelevance(FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, ERHIFeatureLevel::Type InFeatureLevel) const override;
 	CASCADERUNTIME_API virtual void GatherMaterialRelevance(FMaterialRelevance* OutMaterialRelevance, const UParticleLODLevel* LODLevel, EShaderPlatform InShaderPlatform) const override;
 

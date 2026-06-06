@@ -30,6 +30,7 @@ public:
 		return FLinearColor(FColor(237, 100, 36));
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.5, "Please use the new GetThumbnailActionOverlay function")
 	virtual TSharedPtr<SWidget> GetThumbnailOverlay(const FAssetData& AssetData) const override;
 };
 

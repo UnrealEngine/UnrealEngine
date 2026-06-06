@@ -201,6 +201,7 @@ public:
 
 public:
 	//~ Begin UObjectBaseUtility interface
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
 	COREUOBJECT_API virtual UE::Core::FVersePath GetVersePath() const override;
 	//~ End UObjectBaseUtility interface
 
@@ -233,7 +234,8 @@ public:
 	AUTORTFM_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
-	UE_INTERNAL COREUOBJECT_API virtual EStructPropertyLinkFlags GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const override;
+	UE_INTERNAL_OVERRIDE
+	COREUOBJECT_API virtual EStructPropertyLinkFlags GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const override;
 	//~ End UStruct interface
 
 	//~ Begin UClass interface
@@ -245,6 +247,7 @@ public:
 		return false;
 	}
 #if WITH_EDITORONLY_DATA
+	UE_INTERNAL_OVERRIDE
 	COREUOBJECT_API virtual bool CanCreateInstanceDataObject() const override;
 	COREUOBJECT_API virtual void SerializeDefaultObject(UObject* Object, FStructuredArchive::FSlot Slot) override;
 #endif

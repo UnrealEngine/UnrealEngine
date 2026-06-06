@@ -101,6 +101,7 @@ namespace Chaos
 			return Chaos::FImplicitObjectPtr(new TBox<T, d>(AABB.Min() * Scale, AABB.Max() * Scale, Margin * Scale.Min()));
 		}
 
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
 		{
 			return 0.0f;

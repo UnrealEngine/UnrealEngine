@@ -77,6 +77,7 @@ namespace UE::Audio::Insights
 		// Insights::ITimingViewExtender interface
 		virtual void OnBeginSession(UE::Insights::Timing::ITimingViewSession& InSession) override;
 		virtual void OnEndSession(UE::Insights::Timing::ITimingViewSession& InSession) override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use newer Tick overload taking TimingViewExtenderTickParams. Be advised that one can be called with a null AnalysisSession.")
 		virtual void Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 
 		void OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker);

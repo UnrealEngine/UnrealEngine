@@ -93,9 +93,9 @@ private:
 	
 public:
 	//~ Begin UDMXPixelMappingOutputComponent implementation
-	UE_DEPRECATED(5.3, "No longer in use. Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
+	UE_DEPRECATED_OVERRIDE(5.3, "No longer in use. Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual void QueueDownsample() override;
-	UE_DEPRECATED(5.3, "No longer in use. Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
+	UE_DEPRECATED_OVERRIDE(5.3, "No longer in use. Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual int32 GetDownsamplePixelIndex() const override { return DownsamplePixelIndex; }
 	//~ End UDMXPixelMappingOutputComponent implementation
 	

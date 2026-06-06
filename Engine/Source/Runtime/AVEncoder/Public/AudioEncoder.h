@@ -30,7 +30,9 @@ namespace AVEncoder
 	class UE_DEPRECATED(5.4, "AVEncoder has been deprecated. Please use the AVCodecs plugin family instead.") FAudioEncoder
 	{
 	public:
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		virtual ~FAudioEncoder() {}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual const TCHAR* GetName() const = 0;
 		virtual const TCHAR* GetType() const = 0;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS

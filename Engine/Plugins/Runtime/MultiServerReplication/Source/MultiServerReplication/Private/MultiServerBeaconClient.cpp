@@ -128,7 +128,9 @@ void AMultiServerBeaconClient::ClientPeerConnected_Implementation(const FString&
 
 void AMultiServerBeaconClient::OnFailure()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Super::OnFailure();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool AMultiServerBeaconClient::InitBase()

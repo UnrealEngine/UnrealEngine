@@ -1386,10 +1386,12 @@ int32 UMaterialExpressionLandscapeGrassOutput::Compile(class FMaterialCompiler* 
 void UMaterialExpressionLandscapeGrassOutput::Build(MIR::FEmitter& Em)
 {
 	TArray<MIR::FValueRef> GrassWeightRefs;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	for (FExpressionInput* GrassInput : GetInputsView())
 	{
 		GrassWeightRefs.Add(Em.InputDefault(GrassInput, Em.ConstantZero(MIR::EScalarKind::Float)));
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Em.SetCustomOutputs(TEXTVIEW("GrassWeight"), GrassWeightRefs, MIR::EMaterialOutputFrequency::PerPixel);
 }
 

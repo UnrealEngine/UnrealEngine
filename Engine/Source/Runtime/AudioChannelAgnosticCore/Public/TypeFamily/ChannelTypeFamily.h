@@ -255,7 +255,7 @@ namespace Audio
 		AUDIOCHANNELAGNOSTICCORE_API FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
 			const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
 
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API virtual ~FDiscreteChannelTypeFamily() override;
 		
 		/**
@@ -304,8 +304,8 @@ namespace Audio
 		 * Get the function used for translating/transcoding between this and the "To" type.
 		 * @param InToType The Type we are transcoding into.
 		 * @return The Function Object. (this will be not be set if a function wasn't returned)
-		 */	
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		 */
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		AUDIOCHANNELAGNOSTICCORE_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
 
 		/**
@@ -323,7 +323,7 @@ namespace Audio
 			return Ids;
 		}
 
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
 		{
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -331,12 +331,10 @@ namespace Audio
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 
-		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		UE_EXPERIMENTAL_OVERRIDE(5.8, "AudioChannelAgnosticCore is experimental and in flux")
 		virtual const IPanner* GetPanner(const FGetPannerParams& InParams ={}) const override
 		{
-			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			return Panner.Get();	
-			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			return Panner.Get();
 		}
 
 	protected:

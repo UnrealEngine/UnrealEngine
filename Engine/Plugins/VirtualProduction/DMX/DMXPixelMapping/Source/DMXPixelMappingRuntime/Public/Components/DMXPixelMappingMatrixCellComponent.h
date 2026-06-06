@@ -50,7 +50,9 @@ public:
 
 	//~ Begin UDMXPixelMappingOutputComponent implementation	
 	virtual bool IsOverParent() const override;
+	UE_DEPRECATED_OVERRIDE(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual int32 GetDownsamplePixelIndex() const override { return DownsamplePixelIndex; }
+	UE_DEPRECATED_OVERRIDE(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual void QueueDownsample() override;
 	//~ End UDMXPixelMappingOutputComponent implementation
 

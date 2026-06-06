@@ -585,7 +585,9 @@ void FClothPainter::SetPropertyValue(int32 VertexIndex, const float Value)
 void FClothPainter::OnAssetSelectionChanged(UClothingAssetCommon* InNewSelectedAsset, int32 InAssetLod, int32 InMaskIndex)
 {
 	TSharedPtr<FClothMeshPaintAdapter> ClothAdapter = StaticCastSharedPtr<FClothMeshPaintAdapter>(Adapter);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if(ClothAdapter.IsValid() && InNewSelectedAsset && InNewSelectedAsset->IsValidLod(InAssetLod))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Validate the incoming parameters, to make sure we only set a selection if we're going
 		// to get a valid paintable surface

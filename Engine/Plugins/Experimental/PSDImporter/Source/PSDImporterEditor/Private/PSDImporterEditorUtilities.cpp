@@ -182,7 +182,9 @@ namespace UE::PSDImporterEditor
 		FExpressionInput* GeometryMaskOpacityInput = nullptr;
 		int32 GeometryMaskOpacityOutputIndex = INDEX_NONE;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (FExpressionInput* Input : GeometryMaskExpression->GetInputsView())
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (Input->InputName == OpacityPinName)
 			{

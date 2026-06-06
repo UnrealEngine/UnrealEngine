@@ -3562,17 +3562,17 @@ public:
 	virtual void HandleVCellReference(Verse::VCell* InCell, const UObject* InReferencingObject, const FProperty* InReferencingProperty) override;
 #endif
 
-	virtual void AddStableReference(UObject** Object) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReference(UObject** Object) override
 	{
 		Dispatcher.QueueReference(Dispatcher.Context.GetReferencingObject(), *Object, EMemberlessId::Collector, MayKill());
 	}
 	
-	virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
 	{
 		Dispatcher.QueueArray(Dispatcher.Context.GetReferencingObject(), *Objects, EMemberlessId::Collector, MayKill());
 	}
 
-	virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
 	{
 		Dispatcher.QueueSet(Dispatcher.Context.GetReferencingObject(), *Objects, EMemberlessId::Collector, MayKill());
 	}
@@ -3793,12 +3793,12 @@ public:
 	}
 #endif
 
-	virtual void AddStableReference(UObject** Object) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReference(UObject** Object) override
 	{
 		HandleObjectReference(*Object, Context.GetReferencingObject(), nullptr);
 	}
 	
-	virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{
@@ -3806,7 +3806,7 @@ public:
 		}
 	}
 
-	virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{

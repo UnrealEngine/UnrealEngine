@@ -179,7 +179,7 @@ public:
 	 * The skeletal mesh thumbnail can have an overlay if the last reimport was geometry only. This thumbnail overlay feature uses the metadata to find out if the last import was geometry only.
 	 */
 	INTERCHANGEFACTORYNODES_API virtual void AppendAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	INTERCHANGEFACTORYNODES_API virtual void AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	INTERCHANGEFACTORYNODES_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;

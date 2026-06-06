@@ -19,7 +19,7 @@ struct FAnimNode_ControlRig_ExternalSource : public FAnimNode_ControlRigBase
 
 	UE_API void SetControlRig(UControlRig* InControlRig);
 	UE_API virtual UControlRig* GetControlRig() const override;
-	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use GetControlRigAssetReference instead")
 	UE_API virtual TSubclassOf<UControlRig> GetControlRigClass() const override;
 	UE_API virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override;
 	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;

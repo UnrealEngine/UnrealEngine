@@ -6807,7 +6807,9 @@ void FPersonaMeshDetails::UpdateClothingEntries()
 		{
 			if (UClothingAssetCommon* const ClothingAssetCommon = Cast<UClothingAssetCommon>(ClothingAsset))
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const int32 NumAssetLods = ClothingAssetCommon->GetNumLods();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				for (int32 AssetLodIndex = 0; AssetLodIndex < NumAssetLods; ++AssetLodIndex)
 				{
 					TSharedPtr<FClothingEntry> NewEntry = MakeShared<FClothingEntry>();

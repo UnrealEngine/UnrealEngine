@@ -396,7 +396,9 @@ void APartyBeaconClient::OnFailure()
 {
 	ClearTimers(true);
 	RequestType = EClientRequestType::NonePending;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Super::OnFailure();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 /// @cond DOXYGEN_WARNINGS

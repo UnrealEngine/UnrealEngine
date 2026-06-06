@@ -28,6 +28,7 @@ public:
 //~ Begin AOnlineBeaconClient interface
 	virtual void DestroyBeacon() override;
 	virtual void OnConnected() override;
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated - Move to OnFailure(FBeaconFailureContext).")
 	virtual void OnFailure() override;
 //~ End AOnlineBeaconClient interface
 

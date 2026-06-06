@@ -13,7 +13,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 public:
 	
 	FViewportInteractionModule();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FViewportInteractionModule();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// FModuleInterface overrides
 	virtual void StartupModule() override;

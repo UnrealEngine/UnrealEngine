@@ -322,6 +322,7 @@ protected:
 
 	virtual FLinearColor GetNodeTitleTextColor() const override;
 	virtual const FSlateBrush* GetNodeTitleIconBrush() const override;
+	UE_DEPRECATED_OVERRIDE(5.4, "Now set directly on implementing nodes")
 	virtual void SetNodeID(FGuid InNodeID) override;
 
 	// Friended to enable mutation of Frontend NodeID & direct breadcrumb access
@@ -422,6 +423,7 @@ protected:
 
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual const FSlateBrush* GetNodeTitleIconBrush() const override;
+	UE_DEPRECATED_OVERRIDE(5.4, "Now set directly on implementing nodes")
 	virtual void SetNodeID(FGuid InNodeID) override;
 
 	// Friended to enable mutation of Frontend NodeID & direct breadcrumb access

@@ -25,6 +25,7 @@ namespace UE::ConcertClientSharedSlate
 		
 		//~ Begin IPropertySourceModel Interface
 		virtual ConcertSharedSlate::FSourceDisplayInfo GetDisplayInfo() const override;
+		UE_DEPRECATED_OVERRIDE(5.5, "No longer in use")
 		virtual uint32 GetNumSelectableItems() const override { return NumProperties; }
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		virtual void EnumerateSelectableItems(TFunctionRef<EBreakBehavior(const ConcertSharedSlate::FSelectablePropertyInfo& SelectableOption)> Delegate) const override;

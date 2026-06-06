@@ -63,6 +63,7 @@ namespace UE::PixelStreaming2Servers
 		virtual bool IsTickableWhenPaused() const { return true; }
 		virtual bool IsTickableInEditor() const { return true; }
 		virtual void Tick(float DeltaTime) override;
+		UE_DEPRECATED_OVERRIDE(5.5, "Use IsTickable for conditional ticks and SetTickableTickType to change the tick type after initial registration")
 		virtual bool IsAllowedToTick() const { return true; }
 		TStatId		 GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FWebSocketServerWrapper, STATGROUP_Tickables); }
 		/* End FTickableGameObject */

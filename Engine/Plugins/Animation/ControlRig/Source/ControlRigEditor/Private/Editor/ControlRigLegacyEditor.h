@@ -35,6 +35,7 @@ public:
 	virtual bool IsControlRigLegacyEditor() const override { return true; };
 	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const override { return IControlRigLegacyEditor::GetRigVMAssetInterface(); }
 	UControlRigBlueprint* GetControlRigBlueprint() { return Cast<UControlRigBlueprint>(GetRigVMAssetInterface().GetObject()); }
+	UE_DEPRECATED_OVERRIDE(5.7, "Use GetControlRigAssetInterface instead.")
 	UControlRigBlueprint* GetControlRigBlueprint() const { return Cast<UControlRigBlueprint>(GetRigVMAssetInterface().GetObject()); }
 	virtual URigVMHost* GetRigVMHost() const { return FRigVMEditorBase::GetRigVMHost(); }
 	virtual bool IsEditorInitialized() const override { return bRigVMEditorInitialized; }

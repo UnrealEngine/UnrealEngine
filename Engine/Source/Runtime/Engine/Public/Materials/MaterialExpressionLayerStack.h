@@ -53,6 +53,7 @@ class UMaterialExpressionLayerStack : public UMaterialExpressionMaterialAttribut
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
 	virtual FExpressionInput* GetInput(int32 InputIndex) override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	//~ End UMaterialExpression Interface

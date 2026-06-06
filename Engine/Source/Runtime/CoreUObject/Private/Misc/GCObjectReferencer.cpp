@@ -193,12 +193,12 @@ class FInitialReferenceCollector final : public FReferenceCollector
 {
 	TArray<UObject**>& Result;
 
-	virtual void AddStableReference(UObject** Object) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReference(UObject** Object) override
 	{
 		Result.Add(Object);
 	}
 
-	virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceArray(TArray<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{
@@ -206,7 +206,7 @@ class FInitialReferenceCollector final : public FReferenceCollector
 		}
 	}
 
-	virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void AddStableReferenceSet(TSet<UObject*>* Objects) override
 	{
 		for (UObject*& Object : *Objects)
 		{

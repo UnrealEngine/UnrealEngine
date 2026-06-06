@@ -53,11 +53,14 @@ public:
 	//~ End UDMXPixelMappingOutputComponent implementation
 
 public:
+	UE_DEPRECATED_OVERRIDE(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual void QueueDownsample() override;
 	//~ End UDMXPixelMappingOutputComponent implementation
 
 	//~ Begin UDMXPixelMappingOutputDMXComponent implementation
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void RenderWithInputAndSendDMX() override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//~ End UDMXPixelMappingOutputDMXComponent implementation
 
 	/** Check if a Component can be moved under another one (used for copy/move/duplicate) */

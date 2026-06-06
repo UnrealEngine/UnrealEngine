@@ -33,6 +33,7 @@ namespace Audio
 		virtual bool CloseAudioStream() override;
 		virtual bool StartAudioStream() override;
 		virtual bool StopAudioStream() override;
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use new version MoveAudioStreamToNewAudioDevice which takes no parameters.")
 		virtual bool MoveAudioStreamToNewAudioDevice(const FString& InNewDeviceId) override;
 		virtual void ResumePlaybackOnNewDevice() override;
 		virtual FAudioPlatformDeviceInfo GetPlatformDeviceInfo() const override;

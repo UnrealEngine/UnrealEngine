@@ -218,7 +218,9 @@ void FClothMeshPaintAdapter::SetSelectedClothingAsset(const FGuid& InAssetGuid, 
 			{
 				if(ConcreteAsset->GetAssetGuid() == InAssetGuid)
 				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					if(ConcreteAsset->IsValidLod(InAssetLod))
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						const FClothLODDataCommon& LodData = ConcreteAsset->LodData[InAssetLod];
 

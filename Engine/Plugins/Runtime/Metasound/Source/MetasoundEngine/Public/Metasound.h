@@ -178,7 +178,7 @@ public:
 	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() const override;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.8, "This is deprecated behavior and will become UE_INTERNAL API in a future release for back compat.")
+	UE_DEPRECATED_OVERRIDE(5.8, "This is deprecated behavior and will become UE_INTERNAL API in a future release for back compat.")
 	UE_API virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) override;
 #endif // WITH_EDITORONLY_DATA
 

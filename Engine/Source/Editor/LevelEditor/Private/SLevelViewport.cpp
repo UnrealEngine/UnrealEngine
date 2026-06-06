@@ -1543,7 +1543,9 @@ void SLevelViewport::OnApplyMaterialToViewportTarget()
 		{
 			// Drop the object, but ensure we're only affecting the target actor, not whatever may be in the current selection
 			TArray< AActor* > TemporaryActors;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			LevelViewportClient->DropObjectsAtCoordinates(CachedOnDropLocalMousePos.X,CachedOnDropLocalMousePos.Y, DroppedObjects, TemporaryActors, true);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }

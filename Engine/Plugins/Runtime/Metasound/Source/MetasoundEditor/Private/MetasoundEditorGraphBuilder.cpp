@@ -1926,7 +1926,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							const FGuid& InitialID = Node->GetNodeID();
 							if (NodeHandle->GetID() != Output->NodeID)
 							{
+								PRAGMA_DISABLE_DEPRECATION_WARNINGS
 								Node->SetNodeID(Output->NodeID);
+								PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								UE_LOGF(LogMetasoundEditor, Verbose, "Editor Output Node '%ls' interface versioned", *Node->GetDisplayName().ToString());
 
 								bEditorGraphModified = true;

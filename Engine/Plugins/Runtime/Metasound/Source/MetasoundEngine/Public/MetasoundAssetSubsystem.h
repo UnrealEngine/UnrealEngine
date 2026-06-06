@@ -108,9 +108,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-		UE_DEPRECATED(5.8,
-			"This is a deprecated feature, and exists to port old soft object references to hard references. "
-			"This will become UE_INTERNAL API in a future release.")
+		UE_DEPRECATED_OVERRIDE(5.8, "This is a deprecated feature, and exists to port old soft object references to hard references. This will become UE_INTERNAL API in a future release.")
 		UE_API virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths = nullptr) override;
 #endif // WITH_EDITORONLY_DATA
 

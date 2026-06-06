@@ -124,7 +124,7 @@ public:
 	/* IInterchangeTextureLightProfilePayloadInterface End */
 
 	/* IInterchangeStaticMeshPayloadInterface Begin */
-	UE_DEPRECATED(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
+	UE_DEPRECATED_OVERRIDE(5.6, "Deprecated. Use GetMeshPayloadData(const FInterchangeMeshPayLoadKey&) instead.")
 	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const FTransform& MeshGlobalTransform) const override
 	{
 		using namespace UE::Interchange;

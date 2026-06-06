@@ -355,7 +355,7 @@ public:
 
 	ENGINE_API virtual ~FSoundCueParameterTransmitter();
 
-	UE_DEPRECATED(5.6, "Use AddReferencedObjects(...) instead")
+	UE_DEPRECATED_OVERRIDE(5.6, "Use AddReferencedObjects(...) instead")
 	ENGINE_API TArray<const TObjectPtr<UObject>*> GetReferencedObjects() const override;
 
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;

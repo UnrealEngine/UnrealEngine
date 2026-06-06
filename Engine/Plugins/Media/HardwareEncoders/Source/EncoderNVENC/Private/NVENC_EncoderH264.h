@@ -20,12 +20,16 @@ namespace AVEncoder
 	{
 
 	public:
-		virtual ~FVideoEncoderNVENC_H264() override; 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		virtual ~FVideoEncoderNVENC_H264() override;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bool Setup(TSharedRef<FVideoEncoderInput> InputFrameFactory, const FLayerConfig& InitConfig) override;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		void Shutdown() override;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Query whether or not encoder is supported and available
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -78,7 +82,9 @@ namespace AVEncoder
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FNVENCLayer(uint32 layerIdx, FLayerConfig const& config, FVideoEncoderNVENC_H264& encoder);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			~FNVENCLayer();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			bool Setup();
 			bool CreateSession();
 			bool CreateInitialConfig();

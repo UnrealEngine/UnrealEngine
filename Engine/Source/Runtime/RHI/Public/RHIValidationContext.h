@@ -681,7 +681,7 @@ public:
 		RHIContext->RHIResummarizeHTile(DepthTexture);
 	}
 
-	virtual void* RHIGetNativeCommandBuffer() override final
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual void* RHIGetNativeCommandBuffer() override final
 	{
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return RHIContext->RHIGetNativeCommandBuffer();

@@ -29,7 +29,7 @@ public:
 
 	virtual UControlRig* GetControlRig() const override { return ControlRig; }
 	
-	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use GetControlRigAssetReference instead")
 	virtual TSubclassOf<UControlRig> GetControlRigClass() const override { return ControlRigAssetReference.GetBlueprintClass(); }
 	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override { return ControlRigAssetReference; }
 

@@ -125,6 +125,7 @@ public:
 
 	virtual void OnBeginSession(Timing::ITimingViewSession& InSession) override;
 	virtual void OnEndSession(Timing::ITimingViewSession& InSession) override;
+	UE_DEPRECATED_OVERRIDE(5.7, "Use newer Tick overload taking TimingViewExtenderTickParams. Be advised that one can be called with a null AnalysisSession.")
 	virtual void Tick(Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 	virtual void ExtendOtherTracksFilterMenu(Timing::ITimingViewSession& InSession, FMenuBuilder& InOutMenuBuilder) override;
 

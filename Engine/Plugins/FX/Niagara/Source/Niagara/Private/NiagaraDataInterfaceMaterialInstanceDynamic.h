@@ -31,6 +31,7 @@ public:
 	virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
 	virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
 	virtual bool Equals(const UNiagaraDataInterface* Other) const override;
+	UE_DEPRECATED_OVERRIDE(5.4, "GetFunctions() should be renamed GetFunctionsInternal() and guarded with WITH_EDITORONLY_DATA.")
 	virtual void GetFunctions(TArray< FNiagaraFunctionSignature >& OutFunctions) override;
 	virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc) override;
 	virtual bool HasPreSimulateTick() const override { return true; }

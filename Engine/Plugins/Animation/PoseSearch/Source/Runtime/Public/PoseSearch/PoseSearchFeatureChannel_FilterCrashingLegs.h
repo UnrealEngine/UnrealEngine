@@ -76,7 +76,9 @@ public:
 
 	// @todo: reimplement this using the new FPoseSearchFilter
 	// IPoseSearchFilter interface
+	UE_DEPRECATED_OVERRIDE(5.8, "Use FPoseSearchFilter::GetRequiredDataSize instead")
 	UE_API virtual bool IsFilterActive() const override;
+	UE_DEPRECATED_OVERRIDE(5.8, "Use FPoseSearchFilter::IsFilterValid instead")
 	UE_API virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata) const override;
 };
 

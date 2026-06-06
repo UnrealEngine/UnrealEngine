@@ -70,7 +70,9 @@ bool FControlRigLegacyEditor::IsSectionVisible(NodeSectionID::Type InSectionID) 
 		return false;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if(const UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if(IsModularRig())
 		{
@@ -101,7 +103,9 @@ bool FControlRigLegacyEditor::NewDocument_IsVisibleForType(FBlueprintEditor::ECr
 		return false;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if(const UControlRigBlueprint* RigBlueprint = GetControlRigBlueprint())
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if(IsModularRig())
 		{

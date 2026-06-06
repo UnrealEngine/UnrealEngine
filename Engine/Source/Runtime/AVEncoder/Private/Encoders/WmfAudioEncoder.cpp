@@ -24,7 +24,9 @@ public:
 	};
 
 	FWmfAudioEncoder(ECodecType CodecType);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	~FWmfAudioEncoder() override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const TCHAR* GetName() const override;
 	const TCHAR* GetType() const override;

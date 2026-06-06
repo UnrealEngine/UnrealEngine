@@ -68,6 +68,7 @@ namespace UE::IoStoreInsights
 	public:
 		virtual void OnBeginSession(Insights::Timing::ITimingViewSession& InSession) override;
 		virtual void OnEndSession(Insights::Timing::ITimingViewSession& InSession) override;
+		UE_DEPRECATED_OVERRIDE(5.7, "Use newer Tick overload taking TimingViewExtenderTickParams. Be advised that one can be called with a null AnalysisSession.")
 		virtual void Tick(Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 		virtual void ExtendOtherTracksFilterMenu(Insights::Timing::ITimingViewSession& InSession, FMenuBuilder& InMenuBuilder) override;
 

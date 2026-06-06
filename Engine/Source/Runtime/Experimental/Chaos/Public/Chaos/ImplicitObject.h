@@ -207,7 +207,7 @@ public:
 	UE_DEPRECATED(5.6, "Please use GetRadiusf instead.")
 	virtual FReal GetRadius() const { return 0.0; }
 	virtual FRealSingle GetRadiusf() const { return 0.0f; }
-	 UE_DEPRECATED(5.6, "Please use GetMarginf instead.")
+	UE_DEPRECATED(5.6, "Please use GetMarginf instead.")
 	virtual FReal GetMargin() const { return Margin; }
 	virtual FRealSingle GetMarginf() const { return Margin; }
 	

@@ -55,7 +55,7 @@ public:
 	/** Returns a delegate broadcasted when the DMX Library changed */
 	FSimpleMulticastDelegate& GetOnDMXLibraryChanged() { return OnDMXLibraryChangedDelegate; }
 
-	UE_DEPRECATED(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
+	UE_DEPRECATED_OVERRIDE(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual void QueueDownsample() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fixture List")

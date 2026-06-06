@@ -198,7 +198,7 @@ public:
 	UE_API virtual void PostEditUndo() override;
 
 	UE_API void AddAssetTags(FAssetRegistryTagsContext Context) const;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	UE_API void AddAssetTags(TArray<FAssetRegistryTag>& OutTags) const;
 	UE_API void OnFieldRenamed(UClass* FieldOwnerClass, FName OldObjectName, FName NewObjectName);
 #endif

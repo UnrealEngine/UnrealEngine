@@ -16,6 +16,7 @@ namespace AVEncoder
 	{
 	public:
 		FWmfAudioEncoderFactory();
+		UE_DEPRECATED_OVERRIDE(5.4, "AVEncoder has been deprecated. Please use the AVCodecs plugin family instead.")
 		~FWmfAudioEncoderFactory() override;
 		const TCHAR* GetName() const override;
 		TArray<FString> GetSupportedCodecs() const override;

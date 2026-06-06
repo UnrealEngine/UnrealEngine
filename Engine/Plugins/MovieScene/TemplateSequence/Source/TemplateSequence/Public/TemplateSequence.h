@@ -32,6 +32,7 @@ public:
 	//~ UMovieSceneSequence interface
 	UE_API virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override;
 	UE_API virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override;
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call the FResolveParams overload")
 	UE_API virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
 	UE_API virtual UMovieScene* GetMovieScene() const override;
 	UE_API virtual UObject* GetParentObject(UObject* Object) const override;
@@ -45,7 +46,7 @@ public:
 	UE_API virtual UObject* MakeSpawnableTemplateFromInstance(UObject& InSourceObject, FName ObjectName) override;
 
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 #if WITH_EDITOR

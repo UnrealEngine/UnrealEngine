@@ -72,8 +72,8 @@ namespace AVEncoder
 
 #if PLATFORM_WINDOWS
 		// Generic Windows/XBox Wmf encoder
-		static FWmfAudioEncoderFactory WmfAudioEncoderFactory;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		static FWmfAudioEncoderFactory WmfAudioEncoderFactory;
 		FAudioEncoderFactory::RegisterFactory(WmfAudioEncoderFactory);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif

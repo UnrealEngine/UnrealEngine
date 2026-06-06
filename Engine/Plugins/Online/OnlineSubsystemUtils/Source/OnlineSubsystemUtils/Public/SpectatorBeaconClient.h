@@ -93,6 +93,7 @@ class ASpectatorBeaconClient : public AOnlineBeaconClient
 
 	//~ Begin AOnlineBeaconClient Interface
 	UE_API virtual void OnConnected() override;
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated - Move to OnFailure(FBeaconFailureContext).")
 	UE_API virtual void OnFailure() override;
 	//~ End AOnlineBeaconClient Interface
 

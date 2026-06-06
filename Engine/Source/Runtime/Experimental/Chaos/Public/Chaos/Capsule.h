@@ -73,7 +73,7 @@ namespace Chaos
 			return FCapsule(X1, X2, Radius);
 		}
 
-		UE_DEPRECATED(5.6, "Please Use GetRadiusf instead.")
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
 		{
 			return static_cast<FReal>(Margin);

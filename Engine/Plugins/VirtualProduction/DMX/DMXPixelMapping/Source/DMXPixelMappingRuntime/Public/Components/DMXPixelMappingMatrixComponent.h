@@ -85,7 +85,7 @@ public:
 	/** Handles changes in size or in matrix */
 	void HandleMatrixChanged();
 
-	UE_DEPRECATED(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
+	UE_DEPRECATED_OVERRIDE(5.3, "Please use UDMXPixelMappingPixelMapRenderer to render the pixel map")
 	virtual void QueueDownsample() override;
 
 protected:

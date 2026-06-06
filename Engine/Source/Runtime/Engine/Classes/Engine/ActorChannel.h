@@ -202,7 +202,7 @@ public:
 	ENGINE_API virtual void NotifyActorChannelOpen(AActor* InActor, FInBunch& InBunch);
 
 	/** Append any export bunches */
-	UE_DEPRECATED(5.5, "Use GetAdditionalRequiredBunches")
+	UE_DEPRECATED_OVERRIDE(5.5, "Use GetAdditionalRequiredBunches")
 	ENGINE_API virtual void AppendExportBunches( TArray< FOutBunch* >& OutExportBunches ) override;
 
 	/** Returns any additional bunches (such as exports) needed by the passed-in OutgoingBunch */

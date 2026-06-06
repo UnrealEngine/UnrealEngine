@@ -43,6 +43,7 @@ protected:
 	virtual bool CanReferenceTexture() const override { return true; }
 	virtual UObject* GetReferencedTexture() const override;
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Use EMaterialValueType GetOutputValueType(...) instead")
 	virtual uint32 GetOutputType(int32 OutputIndex) override
 	{
 		return MCT_Texture2DArray;
@@ -65,6 +66,7 @@ protected:
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Use EMaterialValueType GetOutputValueType(...) instead")
 	virtual uint32 GetOutputType(int32 OutputIndex) override
 	{
 		return MCT_Float2;

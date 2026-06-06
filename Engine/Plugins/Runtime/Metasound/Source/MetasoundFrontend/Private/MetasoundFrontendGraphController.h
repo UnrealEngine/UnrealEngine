@@ -88,7 +88,7 @@ namespace Metasound
 			virtual FVariableHandle FindVariableContainingNode(const FGuid& InNodeID) override;
 			virtual FConstVariableHandle FindVariableContainingNode(const FGuid& InNodeID) const override;
 
-			UE_DEPRECATED(5.8, "Use the MetaSound Builder API")
+			UE_DEPRECATED_OVERRIDE(5.8, "Use the MetaSound Builder API")
 			virtual bool RemoveVariable(const FGuid& InVariableID) override;
 
 			virtual TArray<FVariableHandle> GetVariables() override;

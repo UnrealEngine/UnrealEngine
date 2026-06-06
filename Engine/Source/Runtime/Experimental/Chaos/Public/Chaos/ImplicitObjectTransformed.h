@@ -171,12 +171,14 @@ public:
 		return MObject.GetReference();
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Please use GetMarginf instead.")
 	virtual FReal GetMargin() const override
 	{
 		// If the inner shape is quadratic, we have no margin
 		return (MObject->GetRadiusf() > 0.0f) ? 0.0f : Margin;
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 	virtual FReal GetRadius() const override
 	{
 		// If the inner shape is quadratic, so are we

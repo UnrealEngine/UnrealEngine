@@ -408,7 +408,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 		return false;
 	}
 
-	UE_DEPRECATED(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
+	UE_DEPRECATED_OVERRIDE(5.6, "Deprecated, use the NetSerialize call with parameter that takes a function DataSetupFunction, pass in nullptr to opt out of implementing a function.")
 	virtual void NetSerialize(FArchive& Ar, UPackageMap* InPackageMap) override
 	{
 		NetSerialize(Ar, InPackageMap, [](void* Data, const int32 DataIndex) {});
@@ -2070,7 +2070,7 @@ struct FNetworkPhysicsData : public FNetworkPhysicsPayload
 	}
 
 	// Base API Wrapper
-	UE_DEPRECATED(5.7, "Temporary virtual function for backwards compatibility with FNetworkPhysicsData. Use the InterpolateData function that passes the LerpAlpha instead")
+	UE_DEPRECATED_OVERRIDE(5.7, "Temporary virtual function for backwards compatibility with FNetworkPhysicsData. Use the InterpolateData function that passes the LerpAlpha instead")
 	void DoInterpolateData(const FNetworkPhysicsPayload& MinData, const FNetworkPhysicsPayload& MaxData) override { this->InterpolateData(static_cast<const FNetworkPhysicsData&>(MinData), static_cast<const FNetworkPhysicsData&>(MaxData)); }
 	void MergeData(const FNetworkPhysicsPayload& FromData) override { this->MergeData(static_cast<const FNetworkPhysicsData&>(FromData)); }
 	bool CompareData(const FNetworkPhysicsPayload& PredictedData) const override { return const_cast<FNetworkPhysicsData*>(this)->CompareData(static_cast<const FNetworkPhysicsData&>(PredictedData)); }

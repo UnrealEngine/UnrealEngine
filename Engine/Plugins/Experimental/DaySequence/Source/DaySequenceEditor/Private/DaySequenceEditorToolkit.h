@@ -139,6 +139,7 @@ public:
 	virtual FText GetTabSuffix() const override;
 
 	//~ IAssetEditorInstance interface
+	UE_DEPRECATED_OVERRIDE(5.4, "Use the override that takes in an UObject instead")
 	virtual bool IncludeAssetInRestoreOpenAssetsPrompt() const override { return false; }
 
 protected:

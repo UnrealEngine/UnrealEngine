@@ -22,6 +22,7 @@ public:
 		return nullptr;  // TODO: Implement create from skeletal mesh
 	}
 
+	UE_DEPRECATED_OVERRIDE(5.7, "Use UClothingAssetFactory::CreateFromSourceAsset() instead.")
 	virtual UClothingAssetBase* CreateFromExistingCloth(USkeletalMesh* /*TargetMesh*/, USkeletalMesh* /*SourceMesh*/, UClothingAssetBase* /*SourceAsset*/) override
 	{
 		return nullptr;  // TODO: Implement create from another clothing data

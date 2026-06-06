@@ -43,6 +43,7 @@ public:
 		// Get our stamp information from the pre-stroke mesh
 		return ESculptBrushOpTargetType::TargetMesh;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
@@ -110,6 +111,7 @@ public:
 	{
 		return ESculptBrushOpTargetType::TargetMesh;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
@@ -213,6 +215,7 @@ public:
 	{
 		return true;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;
@@ -384,6 +387,7 @@ public:
 	{
 		return ESculptBrushOpTargetType::TargetMesh;
 	}
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated in favor of SupportsStrokeType to provide more fine grained description of what strokes brushes support.")
 	virtual bool SupportsVariableSpacing() const override
 	{
 		return true;

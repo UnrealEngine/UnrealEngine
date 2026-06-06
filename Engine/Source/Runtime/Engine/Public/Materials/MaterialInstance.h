@@ -1059,7 +1059,7 @@ public:
 	ENGINE_API virtual uint32 NumToonProfile_Internal() const override;
 	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const override;
 	ENGINE_API virtual const FDefaultToonProfileEntry* GetToonProfileEntry_Internal(uint32 Index) const override;
-	UE_DEPRECATED(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Deprecated, using toon profile parameters instead of a single override on instance.")
 	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const override;
 
 	ENGINE_API virtual bool CastsRayTracedShadows() const override;

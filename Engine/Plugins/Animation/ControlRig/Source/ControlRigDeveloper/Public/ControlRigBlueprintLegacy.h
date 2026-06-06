@@ -80,7 +80,7 @@ public:
 	virtual UClass* GetRigVMGeneratedClassPrototype() const override { return UControlRigBlueprintGeneratedClass::StaticClass(); }
 	
 #if WITH_EDITOR
-	UE_DEPRECATED(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Use TArray<FString> GeneratePythonCommands() instead.")
 	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return TArray<FString>(); }
 	virtual TArray<FString> GeneratePythonCommands() override { return IControlRigEditorAssetInterface::GeneratePythonCommands(); }
 	CONTROLRIGDEVELOPER_API virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
@@ -125,12 +125,12 @@ public:
 	CONTROLRIGDEVELOPER_API static bool CopyBlueprintToAsset(UControlRigBlueprint* InBlueprint, UControlRigRuntimeAsset* InAsset);
 
 #endif	// #if WITH_EDITOR
-
-	UE_DEPRECATED(5.8, "Use GetControlRigAssetReference instead")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UFUNCTION(BlueprintCallable, Category = "VM", meta = (DeprecatedFunction, DeprecationMessage = "Use GetControlRigAssetReference instead"))
 	CONTROLRIGDEVELOPER_API virtual UClass* GetControlRigClass() const override;
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	UControlRig* CreateControlRig() { return IControlRigEditorAssetInterface::CreateControlRig(); }

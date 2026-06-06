@@ -277,7 +277,7 @@ public:
 
 	static UE_API FRigVMEditorBase* GetFromAssetEditorInstance(IAssetEditorInstance* Instance);
 	// returns the blueprint being edited
-	UE_DEPRECATED(5.7, "Please use GetRigVMAsset")
+	UE_DEPRECATED_OVERRIDE(5.7, "Please use GetRigVMAsset")
 	UE_API virtual URigVMBlueprint* GetRigVMBlueprint() const override;
 	UE_API virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const override;
 	

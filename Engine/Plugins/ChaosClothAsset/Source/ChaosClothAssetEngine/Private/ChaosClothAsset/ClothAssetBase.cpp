@@ -809,7 +809,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			*TargetPlatform->IniPlatformName()));
 
 	// LODInfo build GUIDs
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TArray<FSkeletalMeshLODInfo>& LODInfos = GetLODInfoArray();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
 	{
 		check(LODInfos.IsValidIndex(LODIndex));

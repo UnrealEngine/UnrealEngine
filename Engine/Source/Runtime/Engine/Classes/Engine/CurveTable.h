@@ -103,7 +103,7 @@ public:
 	//~ End  UObject Interface
 
 	//~ Begin FCurveOwnerInterface Interface.
-	UE_DEPRECATED(5.6, "Use version taking a TAdderReserverRef")
+	UE_DEPRECATED_OVERRIDE(5.6, "Use version taking a TAdderReserverRef")
 	virtual TArray<FRichCurveEditInfoConst> GetCurves() const override;
 	virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> Curves) const override;
 	virtual TArray<FRichCurveEditInfo> GetCurves() override;

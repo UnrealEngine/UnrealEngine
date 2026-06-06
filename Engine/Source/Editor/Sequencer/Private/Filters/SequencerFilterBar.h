@@ -339,6 +339,7 @@ private:
 	 */
 	FName FilterAreaConfigId;
 
+	UE_DEPRECATED_OVERRIDE(5.8, "This function was removed")
 	bool IsFilterBarVisible() const;
 	void ToggleFilterBarVisibilityCommand();
 	

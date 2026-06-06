@@ -57,7 +57,7 @@ public:
 	virtual FPCGSourceDataContainer* GetSourceDataContainer() override;
 	virtual const FPCGSourceDataContainer* GetSourceDataContainer() const override;
 
-	UE_DEPRECATED(5.8, "Call/Implement Generate instead.")
+	UE_DEPRECATED_OVERRIDE(5.8, "Call/Implement Generate instead.")
 	virtual FPCGTaskId GenerateLocalGetTaskId(EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized) override;
 
 	virtual FPCGTaskId Cleanup(const FCleanupParams& InCleanupParams = {}) override;

@@ -80,6 +80,7 @@ public:
 	virtual void UpdateMessageSpec(uint64 LogPoint, uint64 InCategoryPointer, const TCHAR* InFormatString, const TCHAR* InFile, int32 InLine, ELogVerbosity::Type InVerbosity) override;
 	virtual void UpdateMessageSpec(uint64 LogPoint) override;
 
+	UE_DEPRECATED_OVERRIDE(5.8, "Use AppendMessage(uint64, double, TArrayView<const uint8>) instead.")
 	virtual void AppendMessage(uint64 LogPoint, double Time, const uint8* FormatArgs) override;
 	virtual void AppendMessage(uint64 LogPoint, double Time, TArrayView<const uint8> FormatArgsView) override;
 	virtual void AppendMessage(uint64 LogPoint, double Time, const TCHAR* StoredText) override;

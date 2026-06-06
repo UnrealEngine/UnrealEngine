@@ -23,6 +23,7 @@ class AOnlineBeaconUnitTestClient : public AOnlineBeaconClient
 	//~ End AOnlineBeaconClient Interface
 
 	//~ Begin OnlineBeacon Interface
+	UE_DEPRECATED_OVERRIDE(5.7, "Deprecated - Move to OnFailure(FBeaconFailureContext).")
 	virtual void OnFailure() override;
 	//~ End OnlineBeacon Interface
 

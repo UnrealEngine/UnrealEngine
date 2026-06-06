@@ -970,7 +970,9 @@ namespace UnFbx
 
 				if (ImportedMF_PhongToMetalRoughness)
 				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					TArrayView<FExpressionInput*> InputsView = ImportedMF_PhongToMetalRoughness->GetInputsView();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					for (FExpressionInput* Input : InputsView)
 					{

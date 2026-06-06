@@ -86,6 +86,7 @@ public:
 		return &Settings;
 	};
 
+	UE_DEPRECATED_OVERRIDE(5.7, "SetSettings(const FIKRetargetOpSettingsBase*) is deprecated. Use GetSettings()->CopySettingsAtRuntime(const FIKRetargetOpSettingsBase*) instead")
 	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override
 	{
 		Settings = *reinterpret_cast<const FIKRetargetCurveRemapOpSettings*>(InSettings);

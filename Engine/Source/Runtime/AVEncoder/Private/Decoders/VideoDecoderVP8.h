@@ -23,6 +23,7 @@ public:
 	virtual void Shutdown() = 0;
 
 protected:
+	UE_DEPRECATED_OVERRIDE(5.4, "AVEncoder has been deprecated. Please use the AVCodecs plugin family instead.")
 	virtual ~FVideoDecoderVP8() = default;
 };
 

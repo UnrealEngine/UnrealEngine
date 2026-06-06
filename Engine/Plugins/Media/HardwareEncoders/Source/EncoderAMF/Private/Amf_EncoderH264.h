@@ -29,7 +29,9 @@ namespace AVEncoder
     PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
     public:
+        PRAGMA_DISABLE_DEPRECATION_WARNINGS
         virtual ~FVideoEncoderAmf_H264() override;
+        PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
         // query whether or not encoder is supported and available
         PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -44,7 +46,9 @@ namespace AVEncoder
 		void Encode(const TSharedPtr<FVideoEncoderInputFrame> frame, FEncodeOptions const& options) override;
         PRAGMA_ENABLE_DEPRECATION_WARNINGS
         void Flush();
+        PRAGMA_DISABLE_DEPRECATION_WARNINGS
         void Shutdown() override;
+        PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
     protected:
         PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -71,7 +75,9 @@ namespace AVEncoder
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FAMFLayer(uint32 layerIdx, FLayerConfig const& config, FVideoEncoderAmf_H264& encoder);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			~FAMFLayer();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			bool Setup();
 			bool CreateSession();

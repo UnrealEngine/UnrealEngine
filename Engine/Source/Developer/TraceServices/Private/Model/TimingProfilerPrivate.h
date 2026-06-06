@@ -41,6 +41,7 @@ public:
 
 	// Timers
 
+	UE_DEPRECATED_OVERRIDE(5.8, "Use GetTimerReader() instead")
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const override;
 	virtual const ITimingProfilerTimerReader& GetTimerReader() const override { return *this; }
 

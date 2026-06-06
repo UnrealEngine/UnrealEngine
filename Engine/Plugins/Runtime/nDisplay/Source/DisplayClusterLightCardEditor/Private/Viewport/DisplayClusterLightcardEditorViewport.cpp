@@ -896,7 +896,9 @@ void SDisplayClusterLightCardEditorViewport::OnDragEnter(const FGeometry& MyGeom
 			TArray<AActor*> TemporaryActors;
 
 			const bool bIsPreview = true;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			ViewportClient->DropObjectsAtCoordinates(MousePos.X, MousePos.Y, DroppedObjects, TemporaryActors, false, bIsPreview, false, nullptr);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			return;
 		}
@@ -939,7 +941,9 @@ FReply SDisplayClusterLightCardEditorViewport::OnDrop(const FGeometry& MyGeometr
 			const bool bSelectActor = true;
 
 			const FScopedTransaction Transaction(LOCTEXT("CreateLightCardFromTemplate", "Create Light Card from Template"));
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			ViewportClient->DropObjectsAtCoordinates(MousePos.X, MousePos.Y, DroppedObjects, TemporaryActors, false, false, bSelectActor, nullptr);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			return FReply::Handled();
 		}

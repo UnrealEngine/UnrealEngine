@@ -70,7 +70,7 @@ namespace Chaos
 			return ImplicitObjectType::Sphere; 
 		}
 
-		UE_DEPRECATED(5.6, "Use GetRadiusf instead.")
+		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
 		{
 			return Margin;

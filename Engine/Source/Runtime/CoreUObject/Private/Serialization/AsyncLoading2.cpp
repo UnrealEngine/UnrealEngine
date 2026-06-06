@@ -5090,7 +5090,7 @@ public:
 
 	virtual void ShutdownLoading() override;
 
-	virtual bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING virtual bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
 	{
 		return true;
 	}

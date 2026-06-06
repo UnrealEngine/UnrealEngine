@@ -2180,7 +2180,7 @@ protected:
 public:
 	ENGINE_API virtual void TickPose(float DeltaTime, bool bNeedsValidRootMotion) override;
 	ENGINE_API virtual void UpdateFollowerComponent() override;
-	UE_DEPRECATED(5.1, "This method has been deprecated. Please use UpdateFollowerComponent instead.")
+	UE_DEPRECATED_OVERRIDE(5.1, "This method has been deprecated. Please use UpdateFollowerComponent instead.")
 	virtual void UpdateSlaveComponent() override { UpdateFollowerComponent(); };
 	ENGINE_API virtual bool ShouldUpdateTransform(bool bLODHasChanged) const override;
 	ENGINE_API virtual bool ShouldTickPose() const override;
@@ -2189,6 +2189,7 @@ public:
 	ENGINE_API virtual void HideBone( int32 BoneIndex, EPhysBodyOp PhysBodyOption ) override;
 	ENGINE_API virtual void UnHideBone( int32 BoneIndex ) override;
 	ENGINE_API virtual void SetPhysicsAsset(class UPhysicsAsset* NewPhysicsAsset,bool bForceReInit = false) override;
+	PRAGMA_SUPPRESS_NEXT_DEPRECATION_WARNING
 	ENGINE_API virtual void SetSkeletalMesh(class USkeletalMesh* NewMesh, bool bReinitPose = true) override;  // SetSkeletalMesh may remain and become a UFUNCTION but lose its virtual after it is removed from the SkinnedMeshComponent API
 
 	/**

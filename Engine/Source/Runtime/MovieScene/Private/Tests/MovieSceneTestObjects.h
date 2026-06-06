@@ -78,6 +78,7 @@ public:
 	//~ UMovieSceneSequence interface
 	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override {}
 	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override { return false; }
+	UE_DEPRECATED_OVERRIDE(5.4, "Please call the FResolveParams overload")
 	virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override {}
 	virtual UObject* GetParentObject(UObject* Object) const override { return nullptr; }
 	virtual void UnbindPossessableObjects(const FGuid& ObjectId) override {}

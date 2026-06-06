@@ -20,6 +20,7 @@ public:
 	{
 		return FAssetSupportResponse::NotSupported();
 	}
+	UE_DEPRECATED_OVERRIDE(5.5, "Please use the new GetThumbnailActionOverlay function")
 	ENGINEASSETDEFINITIONS_API virtual TSharedPtr<class SWidget> GetThumbnailOverlay(const FAssetData& AssetData) const override;
 	// UAssetDefinition End
 
