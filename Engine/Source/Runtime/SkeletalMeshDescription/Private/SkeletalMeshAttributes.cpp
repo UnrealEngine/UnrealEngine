@@ -162,6 +162,66 @@ bool FSkeletalMeshAttributes::UnregisterSkinWeightAttribute(const FName InProfil
 	return true;
 }
 
+bool FSkeletalMeshAttributes::RenameSkinWeightAttribute(const FName InOldProfileName, const FName InNewProfileName)
+{
+	if (!IsValidSkinWeightProfileName(InOldProfileName) || !IsValidSkinWeightProfileName(InNewProfileName))
+	{
+		return false;
+	}
+
+	if (InOldProfileName == InNewProfileName)
+	{
+		return true;
+	}
+
+	const FName OldAttributeName = CreateSkinWeightAttributeName(InOldProfileName);
+	const FName NewAttributeName = CreateSkinWeightAttributeName(InNewProfileName);
+	if (!ensure(OldAttributeName.IsValid() && NewAttributeName.IsValid()))
+	{
+		return false;
+	}
+
+	if (!MeshDescription.VertexAttributes().HasAttribute(OldAttributeName))
+	{
+		return false;
+	}
+
+	if (MeshDescription.VertexAttributes().HasAttribute(NewAttributeName))
+	{
+		return false;
+	}
+
+	if (!MeshDescription.VertexAttributes().RegisterAttribute<int32[]>(NewAttributeName, 1, 0, EMeshAttributeFlags::None).IsValid())
+	{
+		return false;
+	}
+
+	const FSkinWeightsVertexAttributesRef OldRef = MeshDescription.VertexAttributes().GetAttributesRef<TArrayAttribute<int32>>(OldAttributeName);
+	FSkinWeightsVertexAttributesRef NewRef = MeshDescription.VertexAttributes().GetAttributesRef<TArrayAttribute<int32>>(NewAttributeName);
+
+	TArray<UE::AnimationCore::FBoneWeight, TInlineAllocator<UE::AnimationCore::MaxInlineBoneWeightCount>> VertexWeights;
+	for (const FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+	{
+		const FVertexBoneWeights& BoneWeights = OldRef.Get(VertexID);
+		const int32 NumWeights = BoneWeights.Num();
+		if (NumWeights > VertexWeights.Num())
+		{
+			VertexWeights.SetNum(NumWeights);
+		}
+
+		int32 Index = 0;
+		for (const UE::AnimationCore::FBoneWeight& Weight : BoneWeights)
+		{
+			VertexWeights[Index++] = Weight;
+		}
+
+		NewRef.SetRaw(VertexID, TArrayView<UE::AnimationCore::FBoneWeight>(VertexWeights.GetData(), NumWeights));
+	}
+
+	MeshDescription.VertexAttributes().UnregisterAttribute(OldAttributeName);
+	return true;
+}
+
 FSkinWeightsVertexAttributesRef FSkeletalMeshAttributes::GetVertexSkinWeights(const FName InProfileName)
 {
 	return MeshDescription.VertexAttributes().GetAttributesRef<TArrayAttribute<int32>>(CreateSkinWeightAttributeName(InProfileName));

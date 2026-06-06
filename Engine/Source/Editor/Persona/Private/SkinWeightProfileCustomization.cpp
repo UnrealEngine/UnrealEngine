@@ -21,6 +21,7 @@
 #include "ComponentReregisterContext.h"
 #include "SkeletalMeshTypes.h"
 #include "SkinWeightProfileHelpers.h"
+#include "SkinWeightProfileDetailsEditLock.h"
 #include "ScopedTransaction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SComboButton.h"
@@ -88,6 +89,7 @@ void FSkinWeightProfileCustomization::CustomizeHeader(TSharedRef<IPropertyHandle
 			.VAlign(EVerticalAlignment::VAlign_Bottom)
 			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 			.ToolTipText(LOCTEXT("SkinWeightProfileReimportTooltip", "Reimport a Skin Weight Profile (LOD)"))
+			.IsEnabled(this, &FSkinWeightProfileCustomization::CanEditProfile)
 			.ContentPadding(4.0f)
 			.ForegroundColor(FSlateColor::UseForeground())
 			.HasDownArrow(false)
@@ -107,6 +109,7 @@ void FSkinWeightProfileCustomization::CustomizeHeader(TSharedRef<IPropertyHandle
 			.VAlign(EVerticalAlignment::VAlign_Bottom)
 			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 			.ToolTipText(LOCTEXT("SkinWeightProfileRemoveTooltip", "Remove a Skin Weight Profile (LOD)"))
+			.IsEnabled(this, &FSkinWeightProfileCustomization::CanEditProfile)
 			.ContentPadding(4.0f)
 			.ForegroundColor(FSlateColor::UseForeground())
 			.HasDownArrow(false)
@@ -160,6 +163,7 @@ void FSkinWeightProfileCustomization::CustomizeChildren(TSharedRef<IPropertyHand
 					.OnTextChanged(this, &FSkinWeightProfileCustomization::OnProfileNameChanged)
 					.OnTextCommitted(this, &FSkinWeightProfileCustomization::OnProfileNameCommitted)
 					.Font(CustomizationUtils.GetRegularFont())
+					.IsEnabled(this, &FSkinWeightProfileCustomization::CanEditProfile)
 				];
 			}
 			// Customize the DefaultProfile property to make sure only one profile is marked as the default loaded one
@@ -167,9 +171,12 @@ void FSkinWeightProfileCustomization::CustomizeChildren(TSharedRef<IPropertyHand
 			{
 				IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildProperty.ToSharedRef());
 
-				TAttribute<bool> Attribute;
-				Attribute.BindRaw(this, &FSkinWeightProfileCustomization::CheckAnyOtherProfileMarkedAsDefault);
-				Row.IsEnabled(Attribute);
+				Row.IsEnabled(TAttribute<bool>::CreateLambda([WeakThis = AsWeak(), this]()
+					{
+						return WeakThis.IsValid() ?
+							CanEditProfile() && CheckAnyOtherProfileMarkedAsDefault() :
+							false;
+					}));
 			}
 			// Customize the DefaultProfileFromLODIndex property so it can only be set if the current profile is set as the default one
 			else if (ChildProperty->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FSkinWeightProfileInfo, DefaultProfileFromLODIndex))
@@ -182,9 +189,12 @@ void FSkinWeightProfileCustomization::CustomizeChildren(TSharedRef<IPropertyHand
 
 				IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildProperty.ToSharedRef());
 
-				TAttribute<bool> Attribute;
-				Attribute.BindRaw(this, &FSkinWeightProfileCustomization::IsProfileMarkedAsDefault);
-				Row.IsEnabled(Attribute);
+				Row.IsEnabled(TAttribute<bool>::CreateLambda([WeakThis = AsWeak(), this]()
+					{
+						return WeakThis.IsValid() ?
+							CanEditProfile() && IsProfileMarkedAsDefault() :
+							false;
+					}));
 			}
 			// Customize the per-lod stored source file paths, first so it's read only and uses the LOD index as the label and secondly to add a button allowing the user to reimport the LOD with a different file
 			else if (ChildProperty->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(FSkinWeightProfileInfo, PerLODSourceFiles))
@@ -237,6 +247,7 @@ void FSkinWeightProfileCustomization::CustomizeChildren(TSharedRef<IPropertyHand
 											SNew(SButton)
 											.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 											.ToolTipText(LOCTEXT("SkinWeightProfileSourceFileTooltip", "Choose a different source import file"))
+											.IsEnabled(this, &FSkinWeightProfileCustomization::CanEditProfile)
 											.OnClicked_Lambda([this, LODIndex = Pair.Key]()->FReply
 											{
 												if (USkeletalMesh* Mesh = WeakSkeletalMesh.Get())
@@ -269,42 +280,20 @@ void FSkinWeightProfileCustomization::CustomizeChildren(TSharedRef<IPropertyHand
 			else
 			{
 				IDetailPropertyRow& Row = ChildBuilder.AddProperty(ChildProperty.ToSharedRef());
+				Row.IsEnabled(TAttribute<bool>::CreateSP(this, &FSkinWeightProfileCustomization::CanEditProfile));
 			}
 		}
 	}
-}
-
-void FSkinWeightProfileCustomization::RenameProfile()
-{
-	if (USkeletalMesh* SkeletalMesh = WeakSkeletalMesh.Get())
-	{
-		FName NewName = NAME_None;
-		NameProperty->GetValue(NewName);
-
-		// Make sure the profile isn't in use anywhere 
-		FSkinWeightProfileHelpers::ClearSkinWeightProfileInstanceOverrides(SkeletalMesh, LastKnownProfileName);
-
-		FSkinnedMeshComponentRecreateRenderStateContext ReregisterContext(SkeletalMesh);
-
-		// Remove the profile entry on a per-lod basis
-		for (FSkeletalMeshLODModel& LODModel : SkeletalMesh->GetImportedModel()->LODModels)
-		{
-			FImportedSkinWeightProfileData ProfileData;
-			if (LODModel.SkinWeightProfiles.RemoveAndCopyValue(LastKnownProfileName, ProfileData))
-			{
-				LODModel.SkinWeightProfiles.Add(NewName, ProfileData);
-			}
-		}
-		SkeletalMesh->PostEditChange();
-	}
-
-	// Refresh the restricted set of names
-	UpdateNameRestriction();
 }
 
 FText FSkinWeightProfileCustomization::OnGetProfileName() const
 {
 	return FText::FromName(LastKnownProfileName);
+}
+
+bool FSkinWeightProfileCustomization::CanEditProfile() const
+{
+	return !FSkinWeightProfileDetailsEditLock::IsLocked(WeakSkeletalMesh.Get());
 }
 
 void FSkinWeightProfileCustomization::OnProfileNameChanged(const FText& InNewText)
@@ -324,12 +313,24 @@ void FSkinWeightProfileCustomization::OnProfileNameCommitted(const FText& InNewT
 {
 	if (IsProfileNameValid(InNewText.ToString()) && InTextCommit != ETextCommit::OnCleared)
 	{
-		const FScopedTransaction Transaction(LOCTEXT("RenameProfile", "Rename Profile"));
-		WeakSkeletalMesh->Modify();
-		if (NameProperty->SetValue(FName(*InNewText.ToString())) == FPropertyAccess::Success)
+		if (USkeletalMesh* SkeletalMesh = WeakSkeletalMesh.Get())
 		{
-			RenameProfile();
-			LastKnownProfileName = FName(*InNewText.ToString());
+			const FName NewName(*InNewText.ToString());
+
+			// RenameSkinWeightProfile updates only the asset's stored profile data, not live components that override to it. 
+			// Resetting them clears the active profile stack and rebuilds each component's skin weight buffer from the base mesh.
+			FSkinWeightProfileHelpers::ClearSkinWeightProfileInstanceOverrides(SkeletalMesh, LastKnownProfileName);
+
+			const FName OldName = LastKnownProfileName;
+			constexpr bool bInRebuildRenderMesh = true;
+			if (SkeletalMesh->RenameSkinWeightProfile(OldName, NewName, bInRebuildRenderMesh))
+			{
+				LastKnownProfileName = NewName;
+				if (PropertyUtilities.IsValid())
+				{
+					PropertyUtilities->ForceRefresh();
+				}
+			}
 		}
 	}
 

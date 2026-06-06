@@ -6799,6 +6799,120 @@ bool USkeletalMesh::RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileNam
 	return bSkinWeightProfileRemovedFromMesh;
 }
 
+
+bool USkeletalMesh::RenameSkinWeightProfile(FName InOldName, FName InNewName, bool bInRebuildRenderMesh)
+{
+	if (!FSkeletalMeshAttributes::IsValidSkinWeightProfileName(InOldName) ||
+		!FSkeletalMeshAttributes::IsValidSkinWeightProfileName(InNewName))
+	{
+		return false;
+	}
+
+	if (InOldName == InNewName)
+	{
+		return true;
+	}
+
+	{
+		const TArray<FSkinWeightProfileInfo>& Profiles = GetSkinWeightProfiles();
+		const bool bHasOldName = Profiles.ContainsByPredicate(
+			[InOldName](const FSkinWeightProfileInfo& P) { return P.Name == InOldName; });
+		const bool bHasNewName = Profiles.ContainsByPredicate(
+			[InNewName](const FSkinWeightProfileInfo& P) { return P.Name == InNewName; });
+		if (!bHasOldName || bHasNewName)
+		{
+			return false;
+		}
+	}
+
+	// Stop before mutating if any LOD already has the new profile, which would half-rename the asset.
+	{
+		const int32 NumSourceModels = GetNumSourceModels();
+		for (int32 LODIndex = 0; LODIndex < NumSourceModels; ++LODIndex)
+		{
+			if (!HasMeshDescription(LODIndex))
+			{
+				continue;
+			}
+			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
+			if (!MeshDescription)
+			{
+				continue;
+			}
+			FSkeletalMeshAttributes Attributes(*MeshDescription);
+			const TArray<FName> ProfileNames = Attributes.GetSkinWeightProfileNames(/*bInUserDefinedOnly=*/true);
+			if (ProfileNames.Contains(InOldName) && ProfileNames.Contains(InNewName))
+			{
+				return false;
+			}
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RenameSkinWeightProfile", "Rename Skin Weight Profile"));
+	Modify();
+
+	{
+		const FSkinnedMeshComponentRecreateRenderStateContext RecreateContext(this);
+
+		for (FSkinWeightProfileInfo& ProfileInfo : GetSkinWeightProfiles())
+		{
+			if (ProfileInfo.Name == InOldName)
+			{
+				ProfileInfo.Name = InNewName;
+			}
+		}
+
+		for (FSkeletalMeshLODModel& LODModel : GetImportedModel()->LODModels)
+		{
+			FImportedSkinWeightProfileData ProfileData;
+			if (LODModel.SkinWeightProfiles.RemoveAndCopyValue(InOldName, ProfileData))
+			{
+				LODModel.SkinWeightProfiles.Add(InNewName, ProfileData);
+			}
+		}
+
+		FCommitMeshDescriptionParams CommitParams;
+		{
+			CommitParams.bUpdateMorphTargets = false;
+			CommitParams.bUpdateVertexAttributes = false;
+			CommitParams.bUpdateVertexColors = false;
+			CommitParams.bUpdateSkinWeightProfiles = true;
+		}
+
+		const int32 NumSourceModels = GetNumSourceModels();
+		for (int32 LODIndex = 0; LODIndex < NumSourceModels; ++LODIndex)
+		{
+			if (!HasMeshDescription(LODIndex))
+			{
+				continue;
+			}
+			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
+			if (!MeshDescription)
+			{
+				continue;
+			}
+			FSkeletalMeshAttributes Attributes(*MeshDescription);
+			if (!Attributes.GetSkinWeightProfileNames(/*bInUserDefinedOnly=*/true).Contains(InOldName))
+			{
+				continue;
+			}
+			ModifyMeshDescription(LODIndex);
+			if (Attributes.RenameSkinWeightAttribute(InOldName, InNewName))
+			{
+				CommitMeshDescription(LODIndex, CommitParams);
+			}
+		}
+	}
+
+	if (bInRebuildRenderMesh)
+	{
+		PostEditChange();
+		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });
+	}
+
+	return true;
+}
+
 #endif
 
 

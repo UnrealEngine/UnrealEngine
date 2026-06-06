@@ -3,6 +3,7 @@
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 
 #include "Algo/AllOf.h"
+#include "Algo/Sort.h"
 #include "AssetViewerSettings.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -13,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "SkeletalDebugRendering.h"
 #include "AnimationRuntime.h"
@@ -71,7 +73,7 @@
 #include "Misc/MessageDialog.h"
 #include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "SkeletalMesh/SkinWeightsPaintToolPropertiesCustomVersion.h"
-
+#include "SkinWeightProfileDetailsEditLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightsPaintTool)
 
@@ -751,6 +753,41 @@ TArray<FName> GetLODs(UToolTarget* InTarget)
     return LODs;
 }
 
+/** Reorder profile names to match the order shown in Persona's Skin Weights detail panel */
+void ReorderProfilesToAssetOrder(UToolTarget* InTarget, TArray<FName>& InOutProfiles)
+{
+	const ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(InTarget);
+	if (!SkeletalMeshBackedTarget)
+	{
+		return;
+	}
+
+	const USkeletalMesh* SkeletalMesh = SkeletalMeshBackedTarget->GetSkeletalMesh();
+	if (!SkeletalMesh)
+	{
+		return;
+	}
+
+	const TArray<FSkinWeightProfileInfo>& AssetProfiles = SkeletalMesh->GetSkinWeightProfiles();
+
+	const auto ProjectToAssetOrder = [&AssetProfiles](const FName ProfileName)
+	{
+		if (ProfileName == FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName)
+		{
+			return -1;
+		}
+
+		const int32 AssetIndex = AssetProfiles.IndexOfByPredicate(
+			[ProfileName](const FSkinWeightProfileInfo& Profile)
+			{
+				return Profile.Name == ProfileName;
+			});
+		return AssetIndex == INDEX_NONE ? std::numeric_limits<int32>::max() : AssetIndex;
+	};
+
+	Algo::SortBy(InOutProfiles, ProjectToAssetOrder);
+}
+
 TArray<FName> GetProfilesFromToolTarget(UToolTarget* InTarget, const FName InLOD)
 {
 	if (InTarget)
@@ -781,8 +818,10 @@ TArray<FName> GetProfilesFromToolTarget(UToolTarget* InTarget, const FName InLOD
 			if (MeshDescription)
 			{
 				const FSkeletalMeshConstAttributes MeshAttribs(*MeshDescription);
-				return MeshAttribs.GetSkinWeightProfileNames();
-			}	
+				TArray<FName> Profiles = MeshAttribs.GetSkinWeightProfileNames();
+				ReorderProfilesToAssetOrder(InTarget, Profiles);
+				return Profiles;
+			}
 		}
 		else if (IDynamicMeshProvider* DynamicMeshProvider = Cast<IDynamicMeshProvider>(InTarget))
 		{
@@ -2357,6 +2396,14 @@ void USkinWeightsPaintTool::Setup()
 		}
 		WeightToolProperties->PropertySetCacheIdentifier = MoveTemp(AssetPath);
 	}
+
+	// Lock skin weight profile editing in the details panel while this tool is active, so the user
+	// can't mutate the asset's profiles out from under the tool's working copy.
+	if (const ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(Target))
+	{
+		SkinWeightProfileDetailsEditLock = MakePimpl<FSkinWeightProfileDetailsEditLock>(SkeletalMeshBackedTarget->GetSkeletalMesh());
+	}
+
 	WeightToolProperties->RestoreProperties(this, WeightToolProperties->PropertySetCacheIdentifier);
 	WeightToolProperties->WeightTool = this;
 	WeightToolProperties->bSpecifyRadius = true;
@@ -3720,7 +3767,10 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	}
 	
 	SkeletonTreeNotifierBindScope.Reset();
-	
+
+	// Release the details-panel profile edit lock now the tool is no longer active.
+	SkinWeightProfileDetailsEditLock.Reset();
+
 	if (ensure(WeightToolProperties))
 	{
 		WeightToolProperties->LinearColorRamp.OnColorCurveChangedDelegate.RemoveAll(this);

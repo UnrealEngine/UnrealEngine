@@ -290,6 +290,19 @@ public:
 	/// Returns \c false if the attribute wasn't registered or if \c InProfileName is empty.
 	SKELETALMESHDESCRIPTION_API bool UnregisterSkinWeightAttribute(const FName InProfileName);
 
+	/// Rename an existing user-defined skin weight profile, preserving per-vertex bone weights.
+	/// Returns \c false (without mutation) if either name is invalid, the old name is not
+	/// registered, or the new name is already registered.
+	///
+	/// Low-level primitive: touches this mesh description only. Asset-level callers should
+	/// use USkeletalMesh::RenameSkinWeightProfile, which also updates the per-asset and
+	/// per-LOD profile stores.
+	///
+	/// The renamed profile moves to the end of the vertex attribute enumeration order. Any
+	/// FSkinWeightsVertexAttributesRef held to the old name across the call dangles.
+	/// Not thread-safe.
+	SKELETALMESHDESCRIPTION_API bool RenameSkinWeightAttribute(const FName InOldProfileName, const FName InNewProfileName);
+
 	/// Returns the skin weight profile given by its name. NAME_None corresponds to the default profile.
 	SKELETALMESHDESCRIPTION_API FSkinWeightsVertexAttributesRef GetVertexSkinWeights(const FName InProfileName = NAME_None);
 

@@ -42,6 +42,7 @@ class USkeletonModifier;
 class USkinWeightsPaintTool;
 class SButton;
 class SReferenceSkeletonTree;
+class FSkinWeightProfileDetailsEditLock;
 class FSkeletalMeshNotifierBindScope;
 enum class ESkinWeightsPaintToolPropertiesCustomVersion : uint32;
 
@@ -1166,6 +1167,9 @@ protected:
 	};
 	
 	FName GetValidNewProfileName(const FName& InProposedName) const;
+
+	/** Lock that prevents editing of the source mesh while this tool is active */
+	TPimplPtr<FSkinWeightProfileDetailsEditLock> SkinWeightProfileDetailsEditLock;
 };
 
 #undef UE_API

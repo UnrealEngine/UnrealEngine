@@ -3119,6 +3119,22 @@ public:
 	{
 		return RemoveSkinWeightProfiles({InProfileName}, bInRebuildRenderMesh);
 	}
+
+	/** Rename a skin weight profile across this asset's stores: the top-level
+	 *  SkinWeightProfiles array, each LOD's built-model map, and each LOD's
+	 *  MeshDescription vertex attribute. Component instances currently using the
+	 *  old name are not updated by this call. Callers that care must handle them.
+	 *
+	 *  @param InOldName             An existing user-defined profile name.
+	 *  @param InNewName             New name. Must not already be in use.
+	 *  @param bInRebuildRenderMesh  Trigger PostEditChange and finish compilation on
+	 *                               success. Needed for the change to be visible in
+	 *                               the running editor.
+	 *  @return false on invalid names, missing InOldName, or already in use InNewName.
+	 *
+	 *  Not thread-safe. Game-thread only.
+	 */
+	ENGINE_API bool RenameSkinWeightProfile(FName InOldName, FName InNewName, bool bInRebuildRenderMesh = false);
 #endif
 
 	int32 GetNumSkinWeightProfiles() const 

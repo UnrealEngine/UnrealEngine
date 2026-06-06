@@ -63,6 +63,7 @@
 #include "IEditableSkeleton.h"
 #include "IMeshReductionManagerModule.h"
 #include "SkinWeightProfileHelpers.h"
+#include "SkinWeightProfileDetailsEditLock.h"
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "IPropertyUtilities.h"
 #include "LODInfoUILayout.h"
@@ -3348,15 +3349,15 @@ void FPersonaMeshDetails::CustomizeSkinWeightProfiles(IDetailLayoutBuilder& Deta
 	TSharedRef<IPropertyHandle> SkinWeightProfilesProperty = DetailLayout.GetProperty(FName("SkinWeightProfiles"), USkeletalMesh::StaticClass());
 	DetailLayout.EditCategory("SkinWeights", LOCTEXT("SkinWeightsCategory", "Skin Weights"));
 
-	IDetailPropertyRow& Row = DetailLayout.AddPropertyToCategory(SkinWeightProfilesProperty);	
+	IDetailPropertyRow& Row = DetailLayout.AddPropertyToCategory(SkinWeightProfilesProperty);
 	Row.CustomWidget(true)
 	.NameContent()
 	[
 		SkinWeightProfilesProperty->CreatePropertyNameWidget()
-	]	
+	]
 	.ValueContent()
-	[		
-		SNew(SHorizontalBox)		
+	[
+		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
@@ -3383,7 +3384,12 @@ void FPersonaMeshDetails::CustomizeSkinWeightProfiles(IDetailLayoutBuilder& Deta
 			.OnGetMenuContent(this, &FPersonaMeshDetails::CreateSkinWeightProfileMenuContent)
 			.ToolTipText(LOCTEXT("ImportSkinWeightButtonToolTip", "Import a new Skin Weight Profile"))
 		]
-	];	
+	];
+
+	Row.IsEnabled(TAttribute<bool>::CreateLambda([WeakMesh = SkeletalMeshPtr]()
+	{
+		return !FSkinWeightProfileDetailsEditLock::IsLocked(WeakMesh.Get());
+	}));
 }
 
 TSharedRef<SWidget> FPersonaMeshDetails::CreateSkinWeightProfileMenuContent()
