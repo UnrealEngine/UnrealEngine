@@ -412,11 +412,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			}
 		};
 
-	auto RemoveEmptyExtension = [](TNotNull<UStateTreeEditorData*> EditorData)
-		{
-			EditorData->Extensions.Remove(TObjectPtr<UStateTreeEditorDataExtension>());
-		};
-
 	FixEditorData(InStateTree);
 	if (InStateTree->EditorData)
 	{
@@ -453,7 +448,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		ValidateLinkedStates(EditorData);
 		UpdateLinkedStateParameters(EditorData);
 		UpdateTransactionalFlags(EditorData);
-		RemoveEmptyExtension(EditorData);
 
 		// Notify the module, schema, and extension.
 		{
@@ -473,7 +467,6 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				}
 			}
 		}
-		RemoveEmptyExtension(EditorData);
 	}
 }
 
