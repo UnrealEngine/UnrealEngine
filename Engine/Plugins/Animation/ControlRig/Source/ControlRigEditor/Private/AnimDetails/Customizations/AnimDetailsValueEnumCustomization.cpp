@@ -4,6 +4,7 @@
 
 #include "AnimDetails/AnimDetailsProxyManager.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyEnum.h"
+#include "AnimDetails/Widgets/SAnimDetailsPropertySelectionBorder.h"
 #include "DetailWidgetRow.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
@@ -18,7 +19,11 @@ namespace UE::ControlRigEditor
 
 	void FAnimDetailsValueEnumCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 	{
-		if (IsStructPropertyHiddenByFilter(InStructPropertyHandle))
+		FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+		UAnimDetailsProxyManager* ProxyManager = EditMode ? EditMode->GetAnimDetailsProxyManager() : nullptr;
+
+		if (!ProxyManager ||
+			IsStructPropertyHiddenByFilter(InStructPropertyHandle))
 		{
 			InStructPropertyHandle->MarkHiddenByCustomization();
 			return;
@@ -38,9 +43,13 @@ namespace UE::ControlRigEditor
 
 		HeaderRow
 			.NameContent()
-			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
 			[
-				MakePropertyNameWidget(InStructPropertyHandle)
+				SNew(SAnimDetailsPropertySelectionBorder, *ProxyManager, EnumIndexPropertyHandle.ToSharedRef())
+				[					
+					MakePropertyNameWidget(InStructPropertyHandle)
+				]
 			]
 			.ValueContent()
 			.VAlign(VAlign_Center)
@@ -91,9 +100,29 @@ namespace UE::ControlRigEditor
 		const UAnimDetailsProxyBase* OuterProxy = OuterObjects.IsEmpty() ? nullptr : Cast<UAnimDetailsProxyBase>(OuterObjects[0]);
 		if (OuterProxy)
 		{
+			const FText PropertyDisplayText = [OuterProxy, &InStructPropertyHandle]()
+				{
+					const UControlRig* ControlRig = OuterProxy->GetControlRig();
+					const URigHierarchy* Hierarchy = ControlRig ? ControlRig->GetHierarchy() : nullptr;
+					const FRigControlElement* ControlElement = OuterProxy->GetControlElement();
+					if (ControlRig && Hierarchy && ControlElement)
+					{
+						// For control rig controls, show the show the short element name
+						constexpr EElementNameDisplayMode NameDisplayMode = EElementNameDisplayMode::ForceShort;
+						return Hierarchy->GetDisplayNameForUI(ControlElement, NameDisplayMode);
+					}
+					else if (const UMovieSceneTrack* Track = OuterProxy->GetSequencerItem().GetMovieSceneTrack())
+					{
+						// For sequencer bindings, show the track name
+						return Track->GetDisplayName();
+					}
+
+					return InStructPropertyHandle->GetPropertyDisplayName();
+				}();
+
 			return
 				SNew(STextBlock)
-				.Text(InStructPropertyHandle->GetPropertyDisplayName())
+				.Text(PropertyDisplayText)
 				.Font(FAppStyle::Get().GetFontStyle("PropertyWindow.NormalFont"));
 		}
 		else

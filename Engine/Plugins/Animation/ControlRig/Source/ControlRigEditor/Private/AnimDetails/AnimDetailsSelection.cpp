@@ -50,7 +50,7 @@ namespace UE::ControlRigEditor::SelectionUtils
 				}
 				if (ControlElementSettings.ControlType == ERigControlType::Integer)
 				{
-					return FString(TEXT("Integer"));
+					return ControlElementSettings.ControlEnum ? FString(TEXT("EnumIndex")) : FString(TEXT("Integer"));
 				}
 			}
 		}
