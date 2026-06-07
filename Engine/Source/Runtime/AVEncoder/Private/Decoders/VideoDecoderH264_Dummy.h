@@ -34,6 +34,7 @@ public:
 
 private:
 	FVideoDecoderH264_Dummy();
+	UE_DEPRECATED_OVERRIDE(5.4, "AVEncoder has been deprecated. Please use the AVCodecs plugin family instead.")
 	virtual ~FVideoDecoderH264_Dummy();
 	uint8_t YOffset = 0;
 	bool bIsInitialized = false;

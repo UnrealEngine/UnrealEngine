@@ -164,14 +164,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FVideoDecoderH264_Dummy::Shutdown()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (bIsInitialized)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ReleaseDecoderAllocationInterface();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bIsInitialized = false;
 	}
 	delete this;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 
