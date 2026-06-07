@@ -16,6 +16,7 @@ namespace UnrealToolbox
 		public const string ToolInstallCompleted = "Toolbox.ToolInstallCompleted";
 		public const string ToolUpdateCompleted = "Toolbox.ToolUpdateCompleted";
 		public const string ToolLaunchHandoffCompleted = "Toolbox.ToolLaunchHandoffCompleted";
+		public const string ToolExtensionActionCompleted = "Toolbox.ToolExtensionActionCompleted";
 		public const string SelfUpdateStageCompleted = "Toolbox.SelfUpdateStageCompleted";
 		public const string DiagnosticsBundleCreated = "Toolbox.DiagnosticsBundleCreated";
 	}
@@ -50,8 +51,9 @@ namespace UnrealToolbox
 	{
 		Msi,
 		Command,
-		Manual,
+		DownloadOnly,
 		Local,
+		Unknown,
 	}
 
 	enum ToolboxTelemetryLaunchKind
@@ -60,6 +62,31 @@ namespace UnrealToolbox
 		Executable,
 		Url,
 		Manual,
+	}
+
+	enum ToolboxTelemetryExtensionKind
+	{
+		StatusProvider,
+		UrlHandler,
+		SettingsPage,
+		ContextMenu,
+		BackgroundService,
+		Unknown,
+	}
+
+	enum ToolboxTelemetryExtensionHostKind
+	{
+		InProcess,
+		OutOfProcess,
+		External,
+		Unknown,
+	}
+
+	enum ToolboxTelemetryExtensionAction
+	{
+		Refresh,
+		HandleUrl,
+		Unknown,
 	}
 
 	enum ToolboxTelemetrySelfUpdateStage
