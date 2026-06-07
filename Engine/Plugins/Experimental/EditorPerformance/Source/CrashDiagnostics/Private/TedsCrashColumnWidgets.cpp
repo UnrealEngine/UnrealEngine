@@ -85,19 +85,27 @@ TSharedPtr<SWidget> FEditorCrashTimeWidgetConstructor::CreateWidget(
 	}
 
 	TSharedPtr<SWidget> Widget;
-	TAttribute<FText> TextAttribute = Binder.BindData(&FEditorCrashTimeColumn::TimeOfCrashString);
+	TAttribute<FText> TextAttribute = Binder.BindData(&FEditorCrashTimeColumn::TimeOfCrash, [](const FDateTime& UtcTime)
+	{
+		return FText::Format(LOCTEXT("CrashTimeWithUtc", "{0} (UTC: {1})"),
+			FText::AsDateTime(UtcTime),
+			FText::AsDateTime(UtcTime, EDateTimeStyle::Default, EDateTimeStyle::Default, FText::GetInvariantTimeZone()));
+	});
+	FText ToolTipText = LOCTEXT("CrashTimeTooltip", "Time of crash was recorded in UTC and is displayed as per this computer's timezone.");
 
 	const bool* bUseEditableText = Arguments.FindForColumnOrGeneric<FEditorCrashTimeColumn>("bUseEditableText").TryGetExact<bool>();
 	if (bUseEditableText && (*bUseEditableText))
 	{
 		Widget = SNew(SEditableText)
 			.IsReadOnly(true)
-			.Text(MoveTemp(TextAttribute));
+			.Text(MoveTemp(TextAttribute))
+			.ToolTipText(MoveTemp(ToolTipText));
 	}
 	else
 	{
 		Widget = SNew(STextBlock)
-			.Text(MoveTemp(TextAttribute));
+			.Text(MoveTemp(TextAttribute))
+			.ToolTipText(MoveTemp(ToolTipText));
 	}
 
 	return SNew(SHorizontalBox)
@@ -157,7 +165,7 @@ TSharedPtr<SWidget> FEditorCrashTimeTableRowWidgetConstructor::CreateWidget(UE::
 					InTimeOfCrash
 				);
 			}))
-			.ToolTipText(Binder.BindText(&FEditorCrashGUIDColumn::CrashGUID))
+			.ToolTipText(LOCTEXT("CrashTimeRowTooltip", "Time of crash is shown in your local timezone. The crash was originally recorded in UTC."))
 		];
 }
 

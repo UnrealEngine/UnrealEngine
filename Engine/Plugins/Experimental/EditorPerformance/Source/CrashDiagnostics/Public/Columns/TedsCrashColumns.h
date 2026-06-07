@@ -41,9 +41,11 @@ struct FEditorCrashTimeColumn : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
+	/** Time of the crash in UTC. */
 	UPROPERTY()
 	FDateTime TimeOfCrash;
 
+	/** Local-time text rendering of TimeOfCrash, used by compact widgets and the Searchable filter. */
 	UPROPERTY(meta = (Searchable))
 	FText TimeOfCrashString;
 };

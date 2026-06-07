@@ -18,8 +18,6 @@ namespace UE::Editor::DataStorage
 	class STedsSearchBox;
 }
 
-#define UE_API CRASHDIAGNOSTICS_API
-
 namespace UE::Editor::CrashDiagnostics
 {
 	class SEditorCrashesPanel : public SCompoundWidget
@@ -30,7 +28,7 @@ namespace UE::Editor::CrashDiagnostics
 		SLATE_BEGIN_ARGS(SEditorCrashesPanel) {}
 		SLATE_END_ARGS()
 
-		UE_API void Construct(const FArguments& InArgs);
+		void Construct(const FArguments& InArgs);
 
 	private:
 		TSharedRef<SWidget> CreateTableWidget();
@@ -52,5 +50,3 @@ namespace UE::Editor::CrashDiagnostics
 		TSharedPtr<FActiveTimerHandle> NewCrashTimer;
 	};
 }
-
-#undef UE_API
