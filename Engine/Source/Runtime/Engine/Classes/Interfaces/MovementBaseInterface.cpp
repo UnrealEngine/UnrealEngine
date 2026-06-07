@@ -2,10 +2,23 @@
 
 #include "MovementBaseInterface.h"
 
+#include "HAL/IConsoleManager.h"
 #include "IPhysicsComponent.h"
 #include "Engine/HitResult.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCharacterMovementBase, Log, All);
+
+namespace MovementBaseInterfaceCVars
+{
+	static bool bValidateBodyInstanceOwnerObject = true;
+	static FAutoConsoleVariableRef CVarValidateBodyInstanceOwnerObject(
+		TEXT("p.MovementBase.ValidateBodyInstanceOwnerObject"),
+		bValidateBodyInstanceOwnerObject,
+		TEXT("If true, FMovementBaseInterfaceData::IsValid() also verifies the UObject backing the body instance owner ")
+		TEXT("has not been destroyed (guards against dangling IPhysicsBodyInstanceOwner, e.g. a GC'd verse::rigid_body). ")
+		TEXT("Set to 0 to disable and restore legacy behavior."),
+		ECVF_Default);
+}
 
 FMovementBaseInterfaceData::FMovementBaseInterfaceData()
 	: PhysicsObjectOwner(nullptr)
@@ -18,11 +31,13 @@ FMovementBaseInterfaceData::FMovementBaseInterfaceData(const FMovementBaseInterf
 	if (OtherMovementBaseData)
 	{
 		BodyInstanceOwner = OtherMovementBaseData->BodyInstanceOwner;
+		BodyInstanceOwnerObject = OtherMovementBaseData->BodyInstanceOwnerObject;
 		PhysicsObjectOwner = OtherMovementBaseData->PhysicsObjectOwner;
 	}
 	else
 	{
 		BodyInstanceOwner = nullptr;
+		BodyInstanceOwnerObject = nullptr;
 		PhysicsObjectOwner = nullptr;
 	}
 }
@@ -35,6 +50,7 @@ FMovementBaseInterfaceData::FMovementBaseInterfaceData(TObjectPtr<UObject> Physi
 FMovementBaseInterfaceData::FMovementBaseInterfaceData(TObjectPtr<UObject> PhysicsObjectOwner, IPhysicsBodyInstanceOwner* PhysicsBodyInstanceOwner)
 	: PhysicsObjectOwner(PhysicsObjectOwner)
 	, BodyInstanceOwner(PhysicsBodyInstanceOwner)
+	, BodyInstanceOwnerObject(PhysicsBodyInstanceOwner ? PhysicsBodyInstanceOwner->GetSourceObject() : nullptr)
 {
 }
 
@@ -50,19 +66,26 @@ bool FMovementBaseInterfaceData::operator!=(const FMovementBaseInterfaceData& Ot
 
 bool FMovementBaseInterfaceData::IsValid() const
 {
-	return PhysicsObjectOwner.IsValid() && BodyInstanceOwner != nullptr;
+	const bool bBodyInstanceOwnerObjectValid =
+		!MovementBaseInterfaceCVars::bValidateBodyInstanceOwnerObject
+		|| BodyInstanceOwnerObject.IsExplicitlyNull()
+		|| BodyInstanceOwnerObject.IsValid();
+
+	return PhysicsObjectOwner.IsValid() && BodyInstanceOwner != nullptr && bBodyInstanceOwnerObjectValid;
 }
 
 void FMovementBaseInterfaceData::Clear()
 {
 	PhysicsObjectOwner = nullptr;
 	BodyInstanceOwner = nullptr;
+	BodyInstanceOwnerObject = nullptr;
 }
 
 void FMovementBaseInterfaceData::Set(TObjectPtr<UObject> NewPhysicsObjectOwner, const IPhysicsBodyInstanceOwner* NewPhysicsBodyInstanceOwner)
 {
 	PhysicsObjectOwner = NewPhysicsObjectOwner;
 	BodyInstanceOwner = NewPhysicsBodyInstanceOwner;
+	BodyInstanceOwnerObject = NewPhysicsBodyInstanceOwner ? NewPhysicsBodyInstanceOwner->GetSourceObject() : nullptr;
 }
 
 void FMovementBaseInterfaceData::Set(TObjectPtr<UObject> NewPhysicsObjectOwner)
@@ -90,11 +113,12 @@ void FMovementBaseInterfaceData::Set(TObjectPtr<UObject> NewPhysicsObjectOwner)
 	
 	PhysicsObjectOwner = NewPhysicsObjectOwner;
 	BodyInstanceOwner = NewBodyInstanceOwner;
+	BodyInstanceOwnerObject = NewBodyInstanceOwner ? NewBodyInstanceOwner->GetSourceObject() : nullptr;
 }
 
 const IPhysicsBodyInstanceOwner* FMovementBaseInterfaceData::GetBodyInstanceOwner() const
 {
-	return PhysicsObjectOwner.IsValid() ? BodyInstanceOwner : nullptr;
+	return IsValid() ? BodyInstanceOwner : nullptr;
 }
 
 UObject* FMovementBaseInterfaceData::GetMovementBaseObject() const

@@ -20,7 +20,12 @@ struct FMovementBaseInterfaceData
 protected:
 	// IPhysicsBodyInstanceOwner reference that implements movement base functionality 
 	const IPhysicsBodyInstanceOwner* BodyInstanceOwner;
-	
+
+	// UObject backing BodyInstanceOwner (via GetSourceObject()), used to detect destruction of the body
+	// instance owner when it is a distinct UObject from PhysicsObjectOwner (e.g. verse::rigid_body owned
+	// by a mesh_component). Not a UPROPERTY: re-derived locally from PhysicsObjectOwner, never replicated.
+	TWeakObjectPtr<UObject> BodyInstanceOwnerObject;
+
 public:
 	UE_API FMovementBaseInterfaceData();
 	UE_API FMovementBaseInterfaceData(const FMovementBaseInterfaceData* OtherMovementBaseData);
