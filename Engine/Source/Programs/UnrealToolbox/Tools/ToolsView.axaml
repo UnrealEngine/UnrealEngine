@@ -196,7 +196,10 @@
 
 								<!-- Avatar -->
 								<Border Classes="Avatar" Grid.Column="0" Background="{Binding AvatarBackground}" VerticalAlignment="Center" Margin="4 4 12 4">
-									<TextBlock Text="{Binding Initials}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
+									<Panel ClipToBounds="True">
+										<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
+										<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
+									</Panel>
 								</Border>
 
 								<!-- Name and description -->
@@ -216,7 +219,7 @@
 								</StackPanel>
 
 								<!-- Run button -->
-								<Button Grid.Column="3" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run">
+								<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run">
 									<ui:SymbolIcon Symbol="Play" FontSize="16"/>
 								</Button>
 

@@ -5,7 +5,9 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using EpicGames.Core;
 
 namespace UnrealToolbox
 {
@@ -100,6 +102,7 @@ namespace UnrealToolbox
 
 		readonly IToolCatalogItem _item;
 		readonly IToolCatalog _catalog;
+		string? _iconImagePath;
 
 		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog)
 		{
@@ -112,6 +115,12 @@ namespace UnrealToolbox
 		public void Dispose()
 		{
 			_item.OnItemChanged -= UpdateFromModel;
+			Bitmap? oldIconImage = IconImage;
+			IconImage = null;
+			ShowIcon = false;
+			ShowInitialsAvatar = true;
+			_iconImagePath = null;
+			oldIconImage?.Dispose();
 		}
 
 		[ObservableProperty]
@@ -179,6 +188,15 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		SolidColorBrush _avatarBackground = s_avatarPalette[0];
+
+		[ObservableProperty]
+		Bitmap? _iconImage;
+
+		[ObservableProperty]
+		bool _showIcon;
+
+		[ObservableProperty]
+		bool _showInitialsAvatar = true;
 
 		[ObservableProperty]
 		string _statusText = String.Empty;
@@ -326,6 +344,7 @@ namespace UnrealToolbox
 
 			Initials = ComputeInitials(Name);
 			AvatarBackground = ComputeAvatarColor(Name);
+			UpdateIconImage(_item.Current);
 
 			IsStatusBadgeClickable = false;
 			ShowSecondaryBadge = false;
@@ -481,6 +500,54 @@ namespace UnrealToolbox
 			}
 
 			return version;
+		}
+
+		void UpdateIconImage(CurrentToolDeploymentInfo? current)
+		{
+			string? iconPath = ResolveIconPath(current);
+			if (String.Equals(iconPath, _iconImagePath, StringComparison.OrdinalIgnoreCase))
+			{
+				ShowIcon = IconImage != null;
+				ShowInitialsAvatar = IconImage == null;
+				return;
+			}
+
+			_iconImagePath = iconPath;
+
+			Bitmap? oldIconImage = IconImage;
+			IconImage = null;
+			oldIconImage?.Dispose();
+
+			if (iconPath != null)
+			{
+				try
+				{
+					IconImage = new Bitmap(iconPath);
+				}
+				catch
+				{
+					IconImage = null;
+				}
+			}
+
+			ShowIcon = IconImage != null;
+			ShowInitialsAvatar = IconImage == null;
+		}
+
+		static string? ResolveIconPath(CurrentToolDeploymentInfo? current)
+		{
+			if (current == null || String.IsNullOrWhiteSpace(current.Config.Icon) || Path.IsPathRooted(current.Config.Icon))
+			{
+				return null;
+			}
+
+			FileReference iconFile = FileReference.Combine(current.Dir, current.Config.Icon);
+			if (!iconFile.IsUnderDirectory(current.Dir) || !FileReference.Exists(iconFile))
+			{
+				return null;
+			}
+
+			return iconFile.FullName;
 		}
 
 		static string ComputeInitials(string name)

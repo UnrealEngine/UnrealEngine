@@ -30,6 +30,11 @@ namespace UnrealToolbox
 		public bool Hidden { get; set; } = false;
 
 		/// <summary>
+		/// Relative path to an image displayed for this tool in the catalog UI.
+		/// </summary>
+		public string? Icon { get; set; }
+
+		/// <summary>
 		/// Command to run when installing
 		/// </summary>
 		public ToolCommand? InstallCommand { get; set; }
