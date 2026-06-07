@@ -812,7 +812,10 @@ void FStaticTerrainLayerWeightParameter::Append(FShaderKeyGenerator& KeyGen) con
 	KeyGen.Append(WeightmapIndex);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FStaticParameterSet::FStaticParameterSet(const FStaticParameterSet& InValue) = default;
+FStaticParameterSet::~FStaticParameterSet() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FStaticParameterSet& FStaticParameterSet::operator=(const FStaticParameterSet& InValue)
 {

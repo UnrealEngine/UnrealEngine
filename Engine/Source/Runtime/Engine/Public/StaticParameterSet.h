@@ -477,6 +477,7 @@ struct FStaticParameterSet : public FStaticParameterSetRuntimeData
 	FStaticParameterSet() = default;
 	ENGINE_API FStaticParameterSet(const FStaticParameterSet& InValue);
 	FStaticParameterSet(const FStaticParameterSetRuntimeData&) = delete;
+	ENGINE_API ~FStaticParameterSet();
 
 	ENGINE_API FStaticParameterSet& operator=(const FStaticParameterSet& InValue);
 	FStaticParameterSet& operator=(const FStaticParameterSetRuntimeData& InValue) = delete;

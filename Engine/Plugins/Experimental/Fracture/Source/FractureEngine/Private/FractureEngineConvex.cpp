@@ -331,7 +331,9 @@ namespace UE::FractureEngine::Convex
 			{
 				NewConvexVerts.Add((::Chaos::FVec3f)Mesh.GetVertex(VIdx));
 			}
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			*OutConvexHull = ::Chaos::FConvex(NewConvexVerts, InConvexHull->GetMargin(), ::Chaos::FConvexBuilder::EBuildMethod::Default);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (Settings.SimplifyMethod == EConvexHullSimplifyMethod::AngleTolerance)
 		{
@@ -451,7 +453,9 @@ namespace UE::FractureEngine::Convex
 				}
 			}
 
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			*OutConvexHull = ::Chaos::FConvex(NewConvexVerts, InConvexHull->GetMargin(), ::Chaos::FConvexBuilder::EBuildMethod::Default);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		return true;

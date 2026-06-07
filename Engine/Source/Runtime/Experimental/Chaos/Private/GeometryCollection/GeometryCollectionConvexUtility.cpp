@@ -3664,7 +3664,9 @@ namespace UE::GeometryCollectionConvexUtility
 			}
 		}
 		FilterHullPoints(HullPolygons.Vertices, SimplificationDistanceThreshold);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		*ResultHull = Chaos::FConvex(HullPolygons.Vertices, UpdateHull->GetMargin());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	bool CHAOS_API GetExistingConvexHullsInSharedSpace(const FManagedArrayCollection* Collection, FConvexHulls& OutConvexHulls, bool bLeafOnly)

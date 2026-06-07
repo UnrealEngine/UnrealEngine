@@ -2039,8 +2039,10 @@ namespace Chaos
 			Direction = TVec3<T>(1, 0, 0);
 		}
 		int32 UnusedVertexIndex = INDEX_NONE;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const TVec3<T> SupportA = A.SupportCore(Direction, A.GetMargin(), nullptr, UnusedVertexIndex);
 		const TVec3<T> SupportB = B.SupportCore(-Direction, B.GetMargin(), nullptr, UnusedVertexIndex);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return SupportA - SupportB;
 	}
 

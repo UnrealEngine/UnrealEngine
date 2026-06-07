@@ -210,7 +210,8 @@ private:
 #endif
 
 	//~ Begin UDataLayerInstance Interface
-	FName GetDataLayerFName() const { return !DeprecatedDataLayerFName.IsNone() ? DeprecatedDataLayerFName : GetFName(); }
+	UE_DEPRECATED_OVERRIDE(5.8, "Use GetFName instead")
+	virtual FName GetDataLayerFName() const override { return !DeprecatedDataLayerFName.IsNone() ? DeprecatedDataLayerFName : GetFName(); }
 	virtual EDataLayerType GetType() const override { return DataLayerType; }
 	virtual bool IsRuntime() const override { return DataLayerType == EDataLayerType::Runtime; }
 	virtual FColor GetDebugColor() const override { return DebugColor; }

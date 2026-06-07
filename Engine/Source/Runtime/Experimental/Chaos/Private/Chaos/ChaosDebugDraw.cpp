@@ -680,7 +680,9 @@ namespace Chaos
 		{
 			if (Shape->HasStructureData())
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const FReal Margin = InMargin + Shape->GetMargin();
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				for (int32 PlaneIndex = 0; PlaneIndex < Shape->GetFaces().Num(); ++PlaneIndex)
 				{
@@ -1101,7 +1103,9 @@ namespace Chaos
 			{
 				const FConvex* Convex = Implicit->template GetObject<FConvex>();
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const FReal NetMargin = bChaosDebugDebugDrawCoreShapes ? Margin + Convex->GetMargin() : 0.0f;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				DrawShapesConvexImpl(Particle, ShapeTransform, Convex, NetMargin, ShapeColor, Duration, Settings);
 
 				// Generate the exact marging-reduced convex for comparison with the runtime approximation
