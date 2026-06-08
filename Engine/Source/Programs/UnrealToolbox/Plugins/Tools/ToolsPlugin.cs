@@ -17,7 +17,7 @@ namespace UnrealToolbox.Plugins.Tools
 
 		public override string Name => "Tools";
 
-		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Library };
+		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.Library };
 
 		public IToolCatalog ToolCatalog => _toolCatalog;
 

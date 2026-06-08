@@ -9,13 +9,13 @@
 		Width="1000"
 		Height="600"
 		WindowStartupLocation="CenterScreen" 
-		ExtendClientAreaChromeHints="NoChrome"
+		ExtendClientAreaToDecorationsHint="False"
 		Title="Settings"
 		Icon="/Resources/StatusNormal.ico">
 
 	<Panel>
-		<ui:NavigationView x:Name="_navView" OpenPaneLength="260" IsSettingsVisible="False" PaneDisplayMode="Left" PaneTitle="Unreal Toolbox" BorderBrush="Transparent">
-		</ui:NavigationView>
+		<ui:FANavigationView x:Name="_navView" OpenPaneLength="260" IsSettingsVisible="False" PaneDisplayMode="Left" PaneTitle="Unreal Toolbox" BorderBrush="Transparent">
+		</ui:FANavigationView>
 	</Panel>
 
 </Window>

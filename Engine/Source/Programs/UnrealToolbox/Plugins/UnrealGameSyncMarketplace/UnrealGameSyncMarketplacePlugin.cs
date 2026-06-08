@@ -11,7 +11,7 @@ namespace UnrealToolbox.Plugins.UnrealGameSyncMarketplace
 
 		public override string Name => "UnrealGameSync Marketplace";
 
-		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Shop };
+		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.Shop };
 
 		public UnrealGameSyncMarketplacePlugin(global::UnrealToolbox.UnrealGameSyncMarketplace marketplace)
 		{

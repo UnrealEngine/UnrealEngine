@@ -41,22 +41,22 @@ namespace UnrealToolbox
 		{
 			if (_serviceProvider != null)
 			{
-				object? selectedItemContent = (_navView.SelectedItem as NavigationViewItem)?.Content;
+				object? selectedItemContent = (_navView.SelectedItem as FANavigationViewItem)?.Content;
 
 				_typeToPlugin.Clear();
 
 				_navView.MenuItems.Clear();
 
 				// Tools is pinned above General; other plugin entries follow.
-				NavigationViewItem? toolsItem = null;
-				List<NavigationViewItem> otherPluginItems = new List<NavigationViewItem>();
+				FANavigationViewItem? toolsItem = null;
+				List<FANavigationViewItem> otherPluginItems = new List<FANavigationViewItem>();
 
 				foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 				{
 					if (plugin.HasSettingsPage())
 					{
 						string typeName = plugin.GetType().FullName!;
-						NavigationViewItem item = new NavigationViewItem() { Content = plugin.Name, IconSource = plugin.Icon, Tag = typeName };
+						FANavigationViewItem item = new FANavigationViewItem() { Content = plugin.Name, IconSource = plugin.Icon, Tag = typeName };
 						_typeToPlugin.Add(typeName, plugin);
 
 						// We may want to introduce a priority for IToolboxPlugin that affects
@@ -77,19 +77,19 @@ namespace UnrealToolbox
 					_navView.MenuItems.Add(toolsItem);
 				}
 
-				_navView.MenuItems.Add(new NavigationViewItem() { Content = "General", IconSource = new SymbolIconSource() { Symbol = Symbol.Settings }, Tag = typeof(GeneralSettingsPage).FullName });
+				_navView.MenuItems.Add(new FANavigationViewItem() { Content = "General", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Settings }, Tag = typeof(GeneralSettingsPage).FullName });
 
-				foreach (NavigationViewItem item in otherPluginItems)
+				foreach (FANavigationViewItem item in otherPluginItems)
 				{
 					_navView.MenuItems.Add(item);
 				}
 
 				_navView.FooterMenuItems.Clear();
-				_navView.FooterMenuItems.Add(new NavigationViewItem() { Content = "About", IconSource = new SymbolIconSource() { Symbol = Symbol.Help } });
+				_navView.FooterMenuItems.Add(new FANavigationViewItem() { Content = "About", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Help } });
 
 				_navView.SelectedItem =
-					_navView.MenuItems.FirstOrDefault(x => Object.Equals((x as NavigationViewItem)?.Content, selectedItemContent))
-					?? _navView.FooterMenuItems.FirstOrDefault(x => Object.Equals((x as NavigationViewItem)?.Content, selectedItemContent))
+					_navView.MenuItems.FirstOrDefault(x => Object.Equals((x as FANavigationViewItem)?.Content, selectedItemContent))
+					?? _navView.FooterMenuItems.FirstOrDefault(x => Object.Equals((x as FANavigationViewItem)?.Content, selectedItemContent))
 					?? _navView.MenuItems[0];
 
 				NavView_UpdateContent();
@@ -112,7 +112,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		private void NavView_SelectionChanged(object? sender, NavigationViewSelectionChangedEventArgs e)
+		private void NavView_SelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
 		{
 			if (sender == _navView)
 			{
@@ -122,7 +122,7 @@ namespace UnrealToolbox
 
 		private void NavView_UpdateContent()
 		{
-			if (_navView.SelectedItem is NavigationViewItem nvi)
+			if (_navView.SelectedItem is FANavigationViewItem nvi)
 			{
 				SettingsContext context = new SettingsContext(this, _serviceProvider!);
 
@@ -134,7 +134,7 @@ namespace UnrealToolbox
 				}
 				else if (nvi == _navView.FooterMenuItems.FirstOrDefault())
 				{
-					_aboutPage ??= new AboutPage();
+					_aboutPage ??= new AboutPage(context);
 					_navView.Content = _aboutPage;
 				}
 				else

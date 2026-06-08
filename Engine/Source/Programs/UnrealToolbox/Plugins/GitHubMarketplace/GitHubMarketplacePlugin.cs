@@ -15,7 +15,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 
 		public override string Name => "GitHub Marketplaces";
 
-		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Globe };
+		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.Globe };
 
 		public GitHubMarketplacePlugin(GitHubToolMarketplace marketplace, GitHubTokenStore tokenStore, GitHubMarketplaceDeploySettings deploySettings)
 		{

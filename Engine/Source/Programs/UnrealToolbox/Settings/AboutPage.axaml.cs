@@ -8,6 +8,11 @@ namespace UnrealToolbox
 	partial class AboutPage : UserControl
 	{
 		public AboutPage()
+			: this(SettingsContext.Default)
+		{
+		}
+
+		public AboutPage(SettingsContext _)
 		{
 			InitializeComponent();
 

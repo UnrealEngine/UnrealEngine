@@ -143,7 +143,7 @@
 
 		<!-- Search box and view toggle -->
 		<Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0 12 0 0">
-			<TextBox x:Name="_searchBox" Grid.Column="0" Watermark="Search tools..." Text="{Binding SearchText}"/>
+			<TextBox x:Name="_searchBox" Grid.Column="0" PlaceholderText="Search tools..." Text="{Binding SearchText}"/>
 			<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="8 0 0 0" VerticalAlignment="Center">
 				<Button Padding="6 4" ToolTip.Tip="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
 					<TextBlock Text="&#x2261;" FontSize="16" FontWeight="Bold"/>
@@ -220,11 +220,11 @@
 
 								<!-- Run button -->
 								<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run">
-									<ui:SymbolIcon Symbol="Play" FontSize="16"/>
+									<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
 								</Button>
 
 								<!-- Progress ring -->
-								<ui:ProgressRing Grid.Column="4" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
+								<ui:FAProgressRing Grid.Column="4" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
 
 								<!-- Overflow menu -->
 								<Button Grid.Column="5" VerticalAlignment="Center" Margin="4 0 0 0" Padding="8 4" Content="&#x22EF;">
@@ -287,7 +287,7 @@
 								<Border Classes="ToolTile" ClipToBounds="True">
 									<Panel>
 										<!-- Run watermark -->
-										<ui:SymbolIcon Symbol="Play" FontSize="88" Opacity="0.12" Foreground="{DynamicResource AccentFillColorDefaultBrush}" IsVisible="{Binding ShowRun}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+										<ui:FASymbolIcon Symbol="Play" FontSize="88" Opacity="0.12" Foreground="{DynamicResource AccentFillColorDefaultBrush}" IsVisible="{Binding ShowRun}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
 										<!-- Source line (full-height, left edge) -->
 										<Border Width="2" HorizontalAlignment="Left" VerticalAlignment="Stretch" Background="{Binding SourceBrush}" IsVisible="{Binding ShowSource}" IsHitTestVisible="False" Margin="-8 -8 0 -8"/>
 										<!-- Source label (top-left) -->

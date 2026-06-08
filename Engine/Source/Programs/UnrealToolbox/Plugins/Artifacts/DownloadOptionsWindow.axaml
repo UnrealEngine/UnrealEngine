@@ -24,7 +24,7 @@
 		<Border Classes="Card">
 			<StackPanel Spacing="5" Margin="0">
 				<Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto">
-					<ui:ProgressRing Width="16" Height="16" IsVisible="{Binding ShowUrlSpinner}" VerticalAlignment="Center" Grid.Row="0" Grid.Column="0" Margin="0 0 8 0"/>
+					<ui:FAProgressRing Width="16" Height="16" IsVisible="{Binding ShowUrlSpinner}" VerticalAlignment="Center" Grid.Row="0" Grid.Column="0" Margin="0 0 8 0"/>
 					<SelectableTextBlock Text="{Binding InputText}" VerticalAlignment="Center" Grid.Column="1"/>
 					<Button Content="Browse..." Margin="16 0 0 0" Width="120" Grid.Column="2" Command="{Binding SelectInputFileAsync}" IsVisible="{Binding ShowBrowse}"/>
 				</Grid>
@@ -61,7 +61,8 @@
 					<Button Margin="16 0 0 0" Grid.Column="1" Command="{Binding SelectOutputDirAsync}" Width="120">Browse...</Button>
 				</Grid>
 				<CheckBox IsChecked="{Binding AppendBuildName}" Content="Append build name"/>
-				<CheckBox IsChecked="{Binding PatchExistingData}" Content="Reuse existing data for patching"/>
+				<CheckBox IsChecked="{Binding PatchExistingData}" Content="Create or update patchable artifact folder"/>
+				<TextBlock Text="Only use with an empty folder or an existing patchable artifact folder." Theme="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"/>
 			</StackPanel>
 		</Border>
 

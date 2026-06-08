@@ -41,7 +41,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 
 		public override string Name => "Horde Agent";
 
-		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.People };
+		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.People };
 
 		public bool IsEnabled { get; private set; }
 

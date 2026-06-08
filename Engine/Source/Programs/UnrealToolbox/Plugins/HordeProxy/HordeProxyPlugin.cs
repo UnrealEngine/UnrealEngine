@@ -31,7 +31,7 @@ namespace UnrealToolbox.Plugins.HordeProxy
 
 		public string Status => _status;
 
-		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Filter };
+		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.Filter };
 
 		public HordeProxyPlugin(IHordeClientProvider hordeClientProvider)
 		{

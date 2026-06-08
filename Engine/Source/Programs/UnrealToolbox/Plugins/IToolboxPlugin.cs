@@ -35,7 +35,7 @@ namespace UnrealToolbox
 		/// <summary>
 		/// Icon to show on the settings page
 		/// </summary>
-		IconSource Icon { get; }
+		FAIconSource Icon { get; }
 
 		/// <summary>
 		/// Url protocol handlers that this plugin supports
@@ -83,8 +83,8 @@ namespace UnrealToolbox
 		public abstract string Name { get; }
 
 		/// <inheritdoc/>
-		public virtual IconSource Icon
-			=> new SymbolIconSource() { Symbol = Symbol.Help };
+		public virtual FAIconSource Icon
+			=> new FASymbolIconSource() { Symbol = FASymbol.Help };
 
 		/// <inheritdoc/>
 		public virtual IReadOnlyList<string> UrlProtocols

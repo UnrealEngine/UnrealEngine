@@ -64,7 +64,7 @@
 									Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0 0 8 0"/>
 
 								<!-- Progress ring -->
-								<ui:ProgressRing Grid.Column="2" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
+								<ui:FAProgressRing Grid.Column="2" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
 
 								<!-- Migrate button -->
 								<Button Grid.Column="3" Command="{Binding Migrate}" IsEnabled="{Binding CanMigrate}" VerticalAlignment="Center" Margin="8 0 0 0">Migrate</Button>

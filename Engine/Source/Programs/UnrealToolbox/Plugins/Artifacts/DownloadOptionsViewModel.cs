@@ -280,7 +280,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 			urlTextBox.SelectionStart = text.Length;
 			urlTextBox.SelectionEnd = text.Length;
 
-			ContentDialog dialog = new ContentDialog()
+			FAContentDialog dialog = new FAContentDialog()
 			{
 				Title = "Open URL",
 				Content = urlTextBox,
@@ -288,8 +288,8 @@ namespace UnrealToolbox.Plugins.Artifacts
 				CloseButtonText = "Cancel"
 			};
 
-			ContentDialogResult result = await dialog.ShowAsync(_window);
-			if (result == ContentDialogResult.None || urlTextBox.Text == null)
+			FAContentDialogResult result = await dialog.ShowAsync(_window);
+			if (result == FAContentDialogResult.None || urlTextBox.Text == null)
 			{
 				return false;
 			}
