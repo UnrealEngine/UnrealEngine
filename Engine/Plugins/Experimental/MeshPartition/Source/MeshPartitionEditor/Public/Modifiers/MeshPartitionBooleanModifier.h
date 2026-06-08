@@ -168,6 +168,26 @@ public:
 	 */
 	void SetWeldSharedEdges(const bool bInWeldSharedEdges) { bWeldSharedEdges = bInWeldSharedEdges; }
 
+	/**
+	 * @return The CSG operation applied between the tool mesh and the target mesh.
+	 */
+	MeshPartition::EBooleanOperation GetBooleanOp() const { return BooleanOp; }
+
+	/**
+	 * @param InBooleanOp The CSG operation to apply between the tool mesh and the target mesh.
+	 */
+	void SetBooleanOp(const MeshPartition::EBooleanOperation InBooleanOp) { BooleanOp = InBooleanOp; }
+
+	/**
+	 * @return The fast-winding-number threshold used to classify the inside of the tool mesh.
+	 */
+	double GetToolWindingThreshold() const { return ToolWindingThreshold; }
+
+	/**
+	 * @param InToolWindingThreshold The fast-winding-number threshold used to classify the inside of the tool mesh.
+	 */
+	void SetToolWindingThreshold(const double InToolWindingThreshold) { ToolWindingThreshold = InToolWindingThreshold; }
+
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
