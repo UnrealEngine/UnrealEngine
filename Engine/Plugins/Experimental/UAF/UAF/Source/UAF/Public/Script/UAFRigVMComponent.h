@@ -97,18 +97,6 @@ private:
 	// Flag for initialization checks
 	bool bIsInitialized = false;
 #endif
-
-public:
-	// Required to track ReferencedAssetEntries
-	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector) const;
-};
-
-template<> struct TStructOpsTypeTraits<FUAFRigVMComponent> : public TStructOpsTypeTraitsBase2<FUAFRigVMComponent>
-{
-	enum 
-	{
-		WithAddStructReferencedObjects = true 
-	};
 };
 
 #undef UE_API

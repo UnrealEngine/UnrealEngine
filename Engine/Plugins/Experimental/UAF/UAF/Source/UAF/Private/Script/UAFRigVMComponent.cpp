@@ -453,17 +453,6 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 	return RawPtr;
 }
 
-void FUAFRigVMComponent::AddStructReferencedObjects(FReferenceCollector& Collector) const
-{
-	for (const TSharedPtr<FUAFRigVMEntry>& Entry : ReferencedAssetEntries)
-	{
-		if (Entry.IsValid())
-		{
-			Collector.AddPropertyReferences(FUAFRigVMEntry::StaticStruct(), Entry.Get());
-		}
-	}
-}
-
 void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScriptComponent, TConstStructView<FUAFScriptContextData> InContextData)
 {
 	FUAFRigVMComponent& This = InScriptComponent.Get<FUAFRigVMComponent>();
