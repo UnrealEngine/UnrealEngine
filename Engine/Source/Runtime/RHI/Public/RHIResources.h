@@ -3516,6 +3516,9 @@ public:
 	// Offset in bytes from the base address of the index buffer.
 	uint32 IndexBufferOffset = 0;
 
+	// Stride in bytes of the index buffer (2 for 16-bit indices, 4 for 32-bit).
+	uint32 IndexBufferStride = 0;
+
 	ERayTracingGeometryType GeometryType = RTGT_Triangles;
 
 	// Total number of primitives in all segments of the geometry. Only used for validation.
@@ -3542,6 +3545,24 @@ public:
 	FDebugName DebugName;
 	// Store the path name of the owner object for resource tracking. FMemoryImageName allows a conversion to/from FName.
 	FName OwnerName;
+
+	uint32 GetIndexBufferStride() const
+	{
+		if (IndexBufferStride != 0)
+		{
+			return IndexBufferStride;
+		}
+
+		if (IndexBuffer)
+		{
+			ensureMsgf(false, 
+				TEXT("FRayTracingGeometryInitializer::IndexBufferStride not set; falling back to IndexBuffer->GetStride(). ")
+				TEXT("Set IndexBufferStride when building the initializer to avoid a data race with index buffer streaming."));
+			return IndexBuffer->GetStride();
+		}
+
+		return 0;
+	}
 };
 
 #if DO_CHECK
@@ -3551,6 +3572,7 @@ inline bool operator==(const FRayTracingGeometryInitializer& LHS, const FRayTrac
 
 	if (LHS.IndexBuffer != RHS.IndexBuffer
 		|| LHS.IndexBufferOffset != RHS.IndexBufferOffset
+		|| LHS.IndexBufferStride != RHS.IndexBufferStride
 		|| LHS.GeometryType != RHS.GeometryType
 		|| LHS.TotalPrimitiveCount != RHS.TotalPrimitiveCount)
 	{
@@ -3771,7 +3793,22 @@ public:
 	{ 
 		return Initializer.Segments.Num(); 
 	}
+
 protected:
+
+	void ValidateIndexBufferStride() const
+	{
+#if DO_CHECK
+		if (Initializer.IndexBuffer && Initializer.IndexBufferStride != 0)
+		{
+			ensureMsgf(Initializer.IndexBufferStride == Initializer.IndexBuffer->GetStride(),
+				TEXT("FRayTracingGeometryInitializer::IndexBufferStride (%u) does not match the live index buffer ")
+				TEXT("stride (%u) at build time - the captured stride is stale or was set incorrectly by the producer."),
+				Initializer.IndexBufferStride, Initializer.IndexBuffer->GetStride());
+		}
+#endif
+	}
+
 	FRayTracingGeometryInitializer Initializer = {};
 };
 
