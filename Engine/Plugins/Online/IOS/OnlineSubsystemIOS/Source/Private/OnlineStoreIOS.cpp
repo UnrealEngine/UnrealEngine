@@ -221,7 +221,9 @@ TSharedPtr<FOnlineStoreOffer> ConvertProductToStoreOffer(SKProduct* Product)
 	
 	NewProductInfo->Title = FText::FromString([Product localizedTitle]);
 	NewProductInfo->Description = FText::FromString([Product localizedDescription]);
-	//NewProductInfo->LongDescription = FText::FromString([Product localizedDescription]);
+	// Apple's SKProduct exposes only a single description (localizedDescription); mirror it into LongDescription
+	// so consumers that read LongDescription get the same value as on platforms that populate both.
+	NewProductInfo->LongDescription = NewProductInfo->Description;
 	NewProductInfo->CurrencyCode = [Product.priceLocale objectForKey : NSLocaleCurrencyCode];
 	
 	// Convert the backend stated price into its base units
