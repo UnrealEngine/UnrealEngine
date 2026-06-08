@@ -1479,6 +1479,12 @@ namespace UnrealBuildTool
 				RulesObject.bUseSharedPCHs = false;
 			}
 
+			// Force shared PCHs off with delegate lifetime, as this is tricky to find out otherwise
+			if (RulesObject.bCheckDelegateLifetime)
+			{
+				RulesObject.bUseSharedPCHs = false;
+			}
+
 			// Don't link if we're just preprocessing
 			if (RulesObject.bPreprocessOnly)
 			{
@@ -5047,13 +5053,6 @@ namespace UnrealBuildTool
 					// Is it using no PCH?
 					if (Module.Rules.PCHUsage == ModuleRules.PCHUsageMode.NoPCHs)
 					{
-						return;
-					}
-
-					// With delegate lifetime checks, we need the ability to rely on the module name, which we can't with shared PCHs.
-					if (Target.bCheckDelegateLifetime && Module.Binary != null && Module.Binary.Type == UEBuildBinaryType.DynamicLinkLibrary)
-					{
-						Logger.LogDebug("Will skip PCH for module '{Module}'", Module.Name);
 						return;
 					}
 
