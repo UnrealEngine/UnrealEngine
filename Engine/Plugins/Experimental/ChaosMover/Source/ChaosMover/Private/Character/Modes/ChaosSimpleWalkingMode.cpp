@@ -186,7 +186,7 @@ void UChaosSimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartDat
 {
 	InOutVelocity = DesiredVelocity;
 
-	const FQuat ToFacing = CurrentFacing.Inverse() * DesiredFacing;
+	const FQuat ToFacing = (CurrentFacing.Inverse() * DesiredFacing).GetShortestArcWith(FQuat::Identity);
 	InOutAngularVelocityDegrees = DeltaSeconds > 0.0f ? FMath::RadiansToDegrees(ToFacing.ToRotationVector() / DeltaSeconds) : FVector::ZeroVector;
 }
 

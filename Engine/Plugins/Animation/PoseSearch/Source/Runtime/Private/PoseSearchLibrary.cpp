@@ -760,7 +760,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				
 				const FTransform SimDelta = CurrRoot.GetRelativeTransform(PrevRoot);
 				TraceState.SimLinearVelocity += SimDelta.GetTranslation().Size() / (DeltaTime * NumRoles);
-				TraceState.SimAngularVelocity += FMath::RadiansToDegrees(SimDelta.GetRotation().GetAngle()) / (DeltaTime * NumRoles);
+				TraceState.SimAngularVelocity += FMath::RadiansToDegrees(SimDelta.GetRotation().GetShortestArcWith(FQuat::Identity).GetAngle()) / (DeltaTime * NumRoles);
 			}
 		}
 		
@@ -780,13 +780,13 @@ void UPoseSearchLibrary::TraceMotionMatching(
 				const FTransform CurrRoot = Sampler.ExtractRootTransform(AssetTime + TimeStep);
 				const FTransform RootMotionTransformDelta = PrevRoot.GetRelativeTransform(CurrRoot);
 				TraceState.AnimLinearVelocity = RootMotionTransformDelta.GetTranslation().Size() / DeltaTime;
-				TraceState.AnimAngularVelocity = FMath::RadiansToDegrees(RootMotionTransformDelta.GetRotation().GetAngle()) / DeltaTime;
+				TraceState.AnimAngularVelocity = FMath::RadiansToDegrees(RootMotionTransformDelta.GetRotation().GetShortestArcWith(FQuat::Identity).GetAngle()) / DeltaTime;
 
 				// Need another root motion extraction for non-playrate version in case acceleration isn't the same.
 				const FTransform CurrRootNoTimescale = Sampler.ExtractRootTransform(AssetTime + DeltaTime);
 				const FTransform RootMotionTransformDeltaNoTimescale = PrevRoot.GetRelativeTransform(CurrRootNoTimescale);
 				TraceState.AnimLinearVelocityNoTimescale = RootMotionTransformDeltaNoTimescale.GetTranslation().Size() / DeltaTime;
-				TraceState.AnimAngularVelocityNoTimescale = FMath::RadiansToDegrees(RootMotionTransformDeltaNoTimescale.GetRotation().GetAngle()) / DeltaTime;
+				TraceState.AnimAngularVelocityNoTimescale = FMath::RadiansToDegrees(RootMotionTransformDeltaNoTimescale.GetRotation().GetShortestArcWith(FQuat::Identity).GetAngle()) / DeltaTime;
 			}
 		}
 		TraceState.Playrate = WantedPlayRate;
