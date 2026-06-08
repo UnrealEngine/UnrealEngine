@@ -1465,12 +1465,22 @@ public:
 	//        body modifiers within that set will be modified. Standard body modifier sets will
 	//        include "All" and things like "ArmLeft", depending on how body modifiers have been
 	//        created. If unset or invalid, no mask will be applied.
+	// @param bApplyConstraintProfile If true, then the constraint profile named by ConstraintProfile
+	//        is applied to the physics asset constraints of the affected bodies (when being used with 
+	//        a skeletal mesh). The constraints affected are those of the bodies selected by 
+	//        BodyModifierSetMask (an empty mask means all bodies). If false, no constraint profile 
+	//        is applied (and ConstraintProfile is ignored).
+	// @param ConstraintProfile The name of the constraint profile (as defined in the physics asset)
+	//        to apply when bApplyConstraintProfile is true. If the profile name is empty, invalid, or
+	//        missing on a given constraint, that constraint is set to its default profile.
 	// @return true if successful, and false if the profile cannot be found.
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
 	UE_API bool InvokeControlProfile(
-		const FName ProfileName, 
+		const FName ProfileName,
 		const FName ControlSetMask = TEXT(""),
-		const FName BodyModifierSetMask = TEXT(""));
+		const FName BodyModifierSetMask = TEXT(""),
+		const bool  bApplyConstraintProfile = false,
+		const FName ConstraintProfile = TEXT(""));
 
 	// Adds a Control to a Set. This will add a new set if necessary. For example, you might
 	// make a set of Controls called "ParentSpace_Feet" by calling this twice, passing in the left and right
@@ -1865,9 +1875,24 @@ protected:
 	//        include "All" and things like "ArmLeft", depending on how body modifiers have been
 	//        created. If unset or invalid, no mask will be applied.
 	UE_API void ApplyControlAndModifierUpdates(
-		const FPhysicsControlControlAndModifierUpdates& ControlAndModifierUpdates, 
+		const FPhysicsControlControlAndModifierUpdates& ControlAndModifierUpdates,
 		const FName                                     ControlSetMask = TEXT(""),
 		const FName                                     BodyModifierSetMask = TEXT(""));
+
+	// Applies a physics asset constraint profile to the constraints of the body modifiers selected by
+	// BodyModifierSetMask, but only for body modifiers whose component is a skeletal mesh.
+	//
+	// @param ConstraintProfile The name of the constraint profile (as defined in the physics asset)
+	//        to apply. If the profile name is empty, invalid, or missing on a given constraint, that
+	//        constraint is set to its default profile.
+	// @param BodyModifierSetMask The optional name of a body modifier set to use as a mask, so only
+	//        the constraints of body modifiers within that set are affected. Standard body modifier
+	//        sets will include "All" and things like "ArmLeft", depending on how body modifiers have
+	//        been created. If unset or invalid, all body modifiers are affected.
+	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
+	UE_API void ApplyConstraintProfileToBodyModifiers(
+		const FName ConstraintProfile,
+		const FName BodyModifierSetMask = TEXT(""));
 
 protected:
 
