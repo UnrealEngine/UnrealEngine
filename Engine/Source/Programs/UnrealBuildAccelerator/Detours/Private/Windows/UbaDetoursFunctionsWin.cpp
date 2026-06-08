@@ -557,8 +557,6 @@ LONG CALLBACK LazyCowExceptionHandler(PEXCEPTION_POINTERS ep)
 void RegisterLazyCowRange(u8* base, u64 size)
 {
 	SCOPED_WRITE_LOCK(g_lazyCowLock, lock);
-	if (!g_lazyCowHandler)
-		g_lazyCowHandler = ::AddVectoredExceptionHandler(1, LazyCowExceptionHandler); // First=1: see it before cl.exe's own handlers
 	u64 ub = LazyCowUpperBound((uintptr_t)base);
 	if (ub > 0 && g_lazyCowRanges[ub - 1].base == base) // same view remapped - keep the larger size
 	{
@@ -1351,6 +1349,9 @@ void Init(const DetoursPayload& payload, u64 startTime)
 			UBA_ASSERT(res);(void)res;
 		}
 	}
+
+	if (g_useLazyCow)
+		g_lazyCowHandler = True_AddVectoredExceptionHandler(1, LazyCowExceptionHandler);
 
 	g_sharedMemoryAllocator = g_sharedMemoryFileMappingBackend.DuplicateFromHost(sharedMemoryAllocatorHandle, "SharedMem");
 	UBA_ASSERT(g_sharedMemoryAllocator.IsValid());

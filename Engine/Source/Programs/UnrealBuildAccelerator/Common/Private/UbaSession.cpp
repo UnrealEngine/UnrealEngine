@@ -3698,7 +3698,7 @@ namespace uba
 		if (process.IsCancelled())
 			return false;
 		if (!GetOrCreateMemoryMapFromFile(out, fileNameKey, fileName.data, false, alignment, TC("Remap"), &process, canBeFreed))
-			return m_logger.Error(TC("Failed to remap %s"), fileName.data);
+			return m_logger.Warning(TC("Failed to remap %s"), fileName.data);
 		return true;
 	}
 
