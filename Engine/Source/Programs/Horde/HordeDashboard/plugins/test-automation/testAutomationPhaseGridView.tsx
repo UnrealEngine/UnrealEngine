@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultButton, TooltipHost, Icon, ITag, TagPicker, IPickerItemProps, List, IPage, IDetailsHeaderProps, IRenderFunction, Sticky, StickyPositionType, IColumn, DetailsList, SelectionMode, DetailsListLayoutMode, ScrollablePane, ScrollToMode } from "@fluentui/react";
+import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultButton, TooltipHost, Icon, ITag, TagPicker, IPickerItemProps, List, IPage, IDetailsHeaderProps, IRenderFunction, Sticky, StickyPositionType, IColumn, DetailsList, SelectionMode, DetailsListLayoutMode, ScrollablePane, ScrollToMode, HoverCardType, HoverCard, DirectionalHint } from "@fluentui/react";
 import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestSessionDetails, MetadataRef, PhaseSessionResult } from "./testData";
@@ -8,6 +8,8 @@ import dashboard from "horde/backend/Dashboard";
 import { CheckListOption, CheckListOptionSmall, getPhaseSessionStatusColor, ICheckListOption, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, PhaseValues, StreamSelector, styles, tagColors, testViewIcons, TestViewType, userNavData } from "./testAutomationCommon";
 import { getEventStyling } from "./testAutomationEvents";
 import { MetaSelectorContext, PhaseStatusGroup, MetadataItem } from "./phaseGrid";
+import { TestIssueDisplayNameSimple, TestIssueStatus, TestIssueSummarySimple, TestIssuesModal, testIssueColor } from "./testAutomationIssue";
+import { testIssueHandler } from "./testIssue";
 
 type PhaseNavInfo = { key: string, testId: string };
 
@@ -60,6 +62,7 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                     const errorDays = errorsCaught?.get(m.meta.id) ?? 0;
                     const title = `${status ? status.outcome : 'N/A'}${!!m.name ? ` - ${m.name}` : ''}`;
                     const iconSizeFactor = Math.min(errorDays/context.daysQueried, 1);
+                    const knownIssue = status?.errorFingerprint? testIssueHandler.getAllIssuesByPhaseId(group.phase.id).find(i => i.errorFingerprints.includes(status.errorFingerprint!)) : undefined;
                     return <Stack key={`meta-${m.meta.id}`}
                                 className={`${getMetaCellClassName(m.meta.id)} ${getPhaseCellClassName(group.phase.key)}`}
                                 style={{ height: '100%', paddingLeft: 4, paddingRight: 4, width: metaWidth, position: 'relative' }}
@@ -67,12 +70,29 @@ const PhaseStatusWidget: React.FC<{ group: PhaseStatusGroup, context: MetaSelect
                                 title={title}
                                 onClick={() => onClick(group.phase.key, m)}
                                 >                                    
+                                    { !!knownIssue &&
+                                        <HoverCard
+                                            plainCardProps={{
+                                                onRenderPlainCard: (issue) =>
+                                                    <Stack tokens={{childrenGap: 5}} style={{paddingRight: 10}} horizontal>
+                                                        <Stack style={{minWidth: 45}}><TestIssueStatus issue={issue}/></Stack>
+                                                        <TestIssueDisplayNameSimple issue={issue}/>
+                                                        <TestIssueSummarySimple issue={issue}/>
+                                                    </Stack>,
+                                                renderData: knownIssue,
+                                                directionalHint: DirectionalHint.topLeftEdge,
+                                                calloutProps: { isBeakVisible: false }
+                                            }}
+                                            type={HoverCardType.plain} cardOpenDelay={150} sticky={false} styles={{host: {width: '100%'}}}
+                                        ><div style={{ height: 30, width: metaWidth, position: 'absolute', top: -4, left: -4, zIndex: 100 }}/></HoverCard>
+                                    }
                                     { !!status && <FontIcon style={{ fontSize: 12 * (iconSizeFactor + 1), color: iconColor }} iconName="Square" /> }
+                                    { !!status && !!knownIssue && <FontIcon style={{ fontSize: 8, color: testIssueColor(), position: 'absolute', bottom: 25, left: 0 }} iconName="StatusCircleOuter" /> }
                                     { !!status && !!status.errorFingerprint && errorDays > 0 &&
                                         <Text style={{ fontSize: 8, color: 'white', position: 'absolute', cursor: 'pointer', userSelect: "none" }}>{errorDays >= context.daysQueried ? `${context.daysQueried}+` : errorDays}</Text>
                                     }
                                     { !!status && !!status.errorFingerprint &&
-                                        <Text style={{ fontSize: 9, color: iconColor, position: 'absolute', bottom: 2, right: 1, cursor: 'pointer', userSelect: "none", fontWeight: 800 }}>#{status.errorFingerprint.substring(0,2)}</Text>
+                                        <Text style={{ fontSize: 9, color: iconColor, position: 'absolute', bottom: 2, right: 1, cursor: 'pointer', userSelect: "none", fontWeight: 800 }}>!{status.errorFingerprint.substring(0,2)}</Text>
                                     }
                                     { !status && <div style={{ minHeight: 12, minWidth: 12 }}/> }
                             </Stack>
@@ -134,10 +154,12 @@ const onRenderSuggestionsItem = (item: ITag) => {
 const onRenderItem = (props: IPickerItemProps<ITag>) => {
     const item = props.item;
     const isTag = item.name.startsWith("#");
+    const isFingerprint = item.name.startsWith("!");
+    const itemColor = isTag? tagColors.getTagColor(getTextFromTag(item)) : isFingerprint? testIssueColor(): styles.defaultFilter.backgroundColor
     return <Stack key={`picker_item_${item.name}`} horizontal verticalAlign="center" verticalFill={true} style={{ marginRight: 2 }}>
                 <TooltipHost content={item.name} delay={0} closeDelay={500}>
                     <FontIcon
-                        style={{ fontSize: 13, padding: 4, paddingTop: 5, cursor: 'pointer', backgroundColor: isTag? tagColors.getTagColor(getTextFromTag(item)) : styles.defaultFilter.backgroundColor, borderRadius: 3, color: 'white'}}
+                        style={{ fontSize: 13, padding: 4, paddingTop: 5, cursor: 'pointer', backgroundColor: itemColor, borderRadius: 3, color: 'white'}}
                         iconName="Filter"
                         title="Remove"
                         onClick={props.onRemoveItem} />
@@ -528,6 +550,8 @@ const getPhaseColumn = (context: MetaSelectorContext, handler: TestDataHandler, 
 }
 
 export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHandler, onDismiss: () => void }> = observer(({ testId, handler, onDismiss }) => {
+    const openTestIssues = !!handler.getSearchParam('issues');
+
     const listBoundaryRef = useRef<HTMLDivElement | null>(null);
     const listRef = useRef<List>();
     const contextRef = useRef<MetaSelectorContext | undefined>(undefined);
@@ -614,44 +638,45 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
         if (!!testStatus && !handler.phaseQueryLoading)
         {
             handler.queryTestPhases(testStatus).then(() => {
-                const testDataRequests = testStatus.getMetadataLastSessions().map(([_, session]) => {
-                    return handler.queryTestData(session.testDataId!);
-                }).filter(request => !!request);
-                if (testDataRequests && testDataRequests.length > 0) {
-                    handler.setTestDataQueryLoading(true);
-                    const tagRefMap = new Map(test!.tagRefs?.values().toArray().map(t => [t.name, t]));
-                    Promise.all(testDataRequests).then((responses) => {
-                        const sessionDetails = (responses.filter(response => !!response) as TestSessionDetails[]);
-                        // reorg data by unique phase and keep order
-                        const seen = new Map<string, PhaseStatusGroup>();
-                        const phaseGroups: PhaseStatusGroup[] = [];
-                        sessionDetails.forEach(session => {
-                            if (!session.meta) return;
-                            const metaItem = metaSelectorContext.metas.find(m => m.meta === session.meta);
-                            if (!metaItem) return;
-                            session.phases.forEach(phase => {
-                                const phaseRef = test!.phases?.get(phase.key);
-                                if (!phaseRef) return;
-                                phase.phaseRef = phaseRef;
-                                // update tags
-                                const tags = phase.tags?.map(t => tagRefMap.get(t)).filter(t => !!t);
-                                if (tags) phaseRef.updateTags(tags);
-                                // populate phase group
-                                let group = seen.get(phaseRef.key);
-                                if (!group) {
-                                    group = new PhaseStatusGroup(phaseRef);
-                                    seen.set(phaseRef.key, group);
-                                    phaseGroups.push(group);
-                                };
-                                group.addMetadata(metaItem, phase);
+                testIssueHandler.query([testStatus.test]).then(() => {
+                    const testDataRequests = testStatus.getMetadataLastSessions().map(([_, session]) => {
+                        return handler.queryTestData(session.testDataId!, true);
+                    }).filter(request => !!request);
+                    if (testDataRequests && testDataRequests.length > 0) {
+                        const tagRefMap = new Map(test!.tagRefs?.values().toArray().map(t => [t.name, t]));
+                        Promise.all(testDataRequests).then((responses) => {
+                            const sessionDetails = (responses.filter(response => !!response) as TestSessionDetails[]);
+                            // reorg data by unique phase and keep order
+                            const seen = new Map<string, PhaseStatusGroup>();
+                            const phaseGroups: PhaseStatusGroup[] = [];
+                            sessionDetails.forEach(session => {
+                                if (!session.meta) return;
+                                const metaItem = metaSelectorContext.metas.find(m => m.meta === session.meta);
+                                if (!metaItem) return;
+                                session.phases.forEach(phase => {
+                                    const phaseRef = test!.phases?.get(phase.key);
+                                    if (!phaseRef) return;
+                                    phase.phaseRef = phaseRef;
+                                    // update tags
+                                    const tags = phase.tags?.map(t => tagRefMap.get(t)).filter(t => !!t);
+                                    if (tags) phaseRef.updateTags(tags);
+                                    // populate phase group
+                                    let group = seen.get(phaseRef.key);
+                                    if (!group) {
+                                        group = new PhaseStatusGroup(phaseRef);
+                                        seen.set(phaseRef.key, group);
+                                        phaseGroups.push(group);
+                                    };
+                                    group.addMetadata(metaItem, phase);
+                                });
                             });
+                            metaSelectorContext.setPhaseGroups(phaseGroups);
+                            metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, phaseGroups) as PhaseStatusGroup[]);
+                            handler.setTestDataQueryLoading(false);
                         });
-                        metaSelectorContext.setPhaseGroups(phaseGroups);
-                        metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, phaseGroups) as PhaseStatusGroup[]);
-                        handler.setTestDataQueryLoading(false);
-                    });
-                }
+                    }
                 });
+            });
         }
     }, [testStatus, metaSelectorContext, handler])
 
@@ -738,6 +763,8 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
     const interruptedEnabled = !!metaSelectorContext.interruptedCursor?.length;
     const warningEnabled = !!metaSelectorContext.warningCursor?.length;
 
+    const knownIssueCount = testIssueHandler.getAllIssuesByTestId(testId).length;
+
     const localListStyles = useMemo(() => {
         const styles = structuredClone(listStyles);
         styles.root.selectors = {
@@ -766,6 +793,17 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                 }
                 {!handler.queryLoading && !handler.phaseQueryLoading && !handler.testDataQueryLoading &&
                     <Stack grow style={{height: '100%'}}>
+                        {openTestIssues && !!testStatus && 
+                            <TestIssuesModal
+                                handler={handler}
+                                status={testStatus}
+                                onDismiss={() => handler.removeSearchParam('issues', true)}
+                                onFilterChange={() => {
+                                    metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);
+                                    phaseFiltersContext.forceRefesh();
+                                }}
+                            />
+                        }
                         <Stack horizontal verticalAlign="start" tokens={{childrenGap: 10}}>
                             <Stack style={{ paddingLeft: 8, minWidth: 550 }} tokens={{childrenGap: 5}}>
                                 <Text style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', cursor: "default" }}>{test?.name ?? testId}{!!metaSelectorContext.commonMetaString && ` - ${metaSelectorContext.commonMetaString}`}</Text>
@@ -852,6 +890,26 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                                 </Stack>
                             }
 
+                            {(failureEnabled || interruptedEnabled) &&
+                                <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
+                                    <Stack horizontal verticalAlign='center' style={{}}>
+                                        <TooltipHost content='Open test issue tracker'>
+                                            <IconButton
+                                                key={`ts-${knownIssueCount}`}
+                                                className={eventStyles.defaultButton}
+                                                style={{ fontSize: 19, height: 28, width: 'auto', borderRadius: 4, color: failureButtonTextColor, backgroundColor: testIssueColor() }}
+                                                iconProps={{iconName: 'Bug'}}
+                                                onClick={() => { handler.setSearchParam('issues', '1') }}
+                                            >
+                                                {!!knownIssueCount &&
+                                                    <Text style={{fontSize: 12, fontWeight: 800, color: 'inherit'}}>{knownIssueCount}</Text>
+                                                }
+                                            </IconButton>
+                                        </TooltipHost>
+                                    </Stack>
+                                </Stack>
+                            }
+
                             {warningEnabled &&
                                 <Stack horizontal verticalAlign='center' style={{ height: '100%' }}>
                                     <Stack horizontal verticalAlign='center' style={{position: 'relative'}}>
@@ -900,8 +958,13 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                             <Stack verticalAlign='center' style={{ height: '100%' }}>
                                 <TooltipHost content='Filter phases by name and tag'>
                                     <PhaseGroupFilter
+                                        key={`f-${phaseFiltersContext.refresh}`}
                                         groups={metaSelectorContext.phaseGroups}
-                                        selected={[...phaseFiltersContext.getFilteredNames(testId), ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? []]}
+                                        selected={[
+                                            ...phaseFiltersContext.getFilteredNames(testId),
+                                            ...phaseFiltersContext.getFilteredTags(testId)?.map(t => `#${t}`) ?? [],
+                                            ...phaseFiltersContext.getFilteredFingerprints(testId)?.map(f => `!${f}`) ?? []
+                                        ]}
                                         onChange={(items => {
                                             phaseFiltersContext.setFilteredNames(testId, items);
                                             metaSelectorContext.setFilteredPhases(phaseFiltersContext.filterTestPhases(testId, metaSelectorContext.phaseGroups) as PhaseStatusGroup[]);

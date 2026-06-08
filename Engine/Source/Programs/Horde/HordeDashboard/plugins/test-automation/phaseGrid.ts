@@ -47,8 +47,8 @@ export class PhaseStatusGroup implements IPhaseFilter {
         return this.metadata.entries().filter(([metaItem,]) => metaItem.visible).some(([,status]) => status.outcome === TestPhaseOutcome.Success && status.hasWarning);
     }
 
-    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[]): boolean {
-        return this.metadata.entries().filter(([metaItem,]) => metaItem.visible).some(([,status]) => status.isMatch(names, outcomes, tags));
+    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[], errorFingerprints?: string[]): boolean {
+        return this.metadata.entries().filter(([metaItem,]) => metaItem.visible).some(([,status]) => status.isMatch(names, outcomes, tags, errorFingerprints));
     }
 
     getMetadataWithOutcome(outcome: TestPhaseOutcome): MetadataRef[] {

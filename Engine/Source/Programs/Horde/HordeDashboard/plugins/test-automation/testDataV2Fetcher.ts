@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestAuditsV2, getTestDataV2, GetTestMetadataResponse, GetTestNameResponse, getTestNamesV2, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, getTestRecipesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, PhaseSessionDetailsResponse, postTestAuditV2, TestAuditPost, TestAuditResponse, TestData, TestOutcome, TestRecipeResponse, TestSessionDetailsResponse } from "./api";
+import { getJobStepTestDataV2, GetPhaseResponse, getStreamTestsV2, getTestAuditsV2, getTestDataV2, getTestIssues, GetTestIssuesResponse, GetTestMetadataResponse, GetTestNameResponse, getTestNamesV2, getTestPhaseOutcomesCrossStream, GetTestPhaseSessionResponse, getTestPhaseSessionsV2, getTestPhasesV2, getTestRecipesV2, GetTestSessionResponse, getTestSessionsV2, GetTestTagResponse, JobStepTestDataItem, patchTestIssueLink, PatchTestIssueRequest, patchTestIssueUnlink, PhaseSessionDetailsResponse, postTestAuditV2, TestAuditPost, TestAuditResponse, TestData, TestOutcome, TestRecipeResponse, TestSessionDetailsResponse } from "./api";
 import { TestStreamRef, TestStatus, TestSessionResult, TestNameRef, MetadataRef, TestTagRef, PhaseSessionResult, TestPhaseRef, TestMetaStatus, TestSessionDetails, TestPhaseStatus, DeviceRef, TestVersionFetcher, TestRecipeRef, TestAudit, TestAuditRecords } from "./testData"
+import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from "./testIssue"
 import { EventEntry } from "./testEventsModel";
+import { action, makeObservable, observable, when } from "mobx";
 
 const minuteInWeek = 10080;
+const millisecondsInMinute = 60000;
+const version = 2;
 
 class TestPhaseStatusV2 extends TestPhaseStatus {
 
@@ -13,14 +17,28 @@ class TestPhaseStatusV2 extends TestPhaseStatus {
         this._eventStreamPath = phase.eventStreamPath;
         this.hasWarning = phase.hasWarning;
         this.errorFingerprint = phase.errorFingerprint;
+        makeObservable(this);
     }
 
     async fetchEventStream(): Promise<EventEntry[] | undefined> {
         if (!this._eventStreamPath) return;
-        return await this.artifacts?.fetch(this._eventStreamPath);
+        await when(() => !this._fetchingEventStream);
+        this.setFetchingEventStream(true);
+        try {
+            return await this.artifacts?.fetch(this._eventStreamPath);
+        } finally {
+            this.setFetchingEventStream(false);
+        }
     }
 
     private _eventStreamPath?: string;
+
+    @observable
+    private _fetchingEventStream: boolean = false;
+    @action
+    private setFetchingEventStream(state: boolean) {
+        this._fetchingEventStream = state;
+    }
 
 }
 
@@ -57,8 +75,181 @@ class TestAuditRecordsV2 extends TestAuditRecords {
 
 }
 
+class TestIssueProxyV2 extends TestIssueProxy {
+    get version() { return version }
+
+    indexToStorage(storage?: ITestIssueData) {
+        if (!!storage) {
+            this._storage = storage;
+        }
+        if (!!this._storage && !!this._item.id) {
+            this._storage.testIssues.set(this._item.id, this);
+            this._item.phases?.forEach(phase => {
+                this._storage?.testIssuesByTestId.get(phase.testId).add(this._item!.id!);
+                this._storage?.testIssuesByPhaseId.get(phase.phaseId).add(this._item!.id!);
+            });
+        }
+    }
+
+    async post(newEntry?: TestIssue): Promise<boolean> {
+
+        // if no new Entry is specified, handle the instance as the new entry
+        if (!newEntry) {
+            if (!!this._item.id) {
+                // an id was already set. This is not expected for a new entry
+                console.error("Unexpected test issue with an id for a new entry.");
+                return false;
+            }
+
+            const request = TestIssueProxyV2.toPatchRequest(this._item);
+            if (!request) {
+                console.error("Invalid Test Issue item.");
+                return false
+            }
+
+            try {
+                const response = await patchTestIssueLink(request, this._item.id);
+                this._item.id = response.issueId;
+            } catch(reason) {
+                console.debug(`Failed to post test issue: ${reason}`);
+                return false;
+            }
+
+            // handle indexing
+            if (!!this._item.id) {
+                this.indexToStorage();
+                return true;
+            }
+
+            console.debug("Failed to post test issue for unknown reason");
+            return false;
+        }
+
+        // use diff
+        const changes = this.diffPatch(newEntry);
+
+        try {
+            if (!!changes.link) {
+                const response = await patchTestIssueLink(changes.link, this._item.id);
+                newEntry.id = response.issueId;
+
+                // handle indexing
+                if (!!newEntry.id) {
+                    this._storage?.testIssues.set(newEntry.id, this);
+                    changes.link.phases?.forEach(phase => {
+                        this._storage?.testIssuesByTestId.get(phase.testId).add(newEntry!.id!);
+                        this._storage?.testIssuesByPhaseId.get(phase.phaseId).add(newEntry!.id!);
+                    });
+                }
+            }
+            if (!!changes.unlink && !!this._item.id) {
+                const response = await patchTestIssueUnlink(changes.unlink, this._item.id)
+                if (!response.issueId) {
+                    // issue deleted on the DB, create a new transient TestIssue instance localy
+                    this._storage?.testIssues.delete(this._item.id); // handle unindexing
+                    newEntry = new TestIssue(this._item.errorFingerprints);
+                }
+
+                // handle unindexing
+                if (!!this._item.id) {
+                    const touchedTestIds = new Set<string>();
+                    changes.unlink.phases?.forEach(phase => {
+                        touchedTestIds.add(phase.testId);
+                        this._storage?.testIssuesByPhaseId.get(phase.phaseId).delete(this._item!.id!);
+                    });
+                    touchedTestIds.difference(new Set(newEntry.phases?.map(p => p.testId)))
+                        .forEach(testId => {
+                            this._storage?.testIssuesByTestId.get(testId).delete(this._item!.id!);
+                        });
+                }
+            }
+        } catch(reason) {
+            console.debug(`Failed to post test issue changes: ${reason}`);
+            return false;
+        }
+
+        this._item = newEntry;
+
+        return true;
+    }
+
+    diffPatch(newEntry: TestIssue): {link?: PatchTestIssueRequest, unlink?: PatchTestIssueRequest} {
+        const toLink = this._item.clone();
+        const toUnLink = this._item.clone();
+        const oldEntry = this._item;
+
+        if (newEntry.summary === oldEntry.summary) {
+            toLink.summary = undefined;
+            toUnLink.summary = undefined;
+        } else if (!newEntry.summary) {
+            toLink.summary = undefined;
+        } else {
+            toLink.summary = newEntry.summary;
+            toUnLink.summary = undefined;
+        }
+
+        if (newEntry.notes === oldEntry.notes) {
+            toLink.notes = undefined;
+            toUnLink.notes = undefined;
+        } else if (!newEntry.notes) {
+            toLink.notes = undefined;
+        } else {
+            toLink.notes = newEntry.notes;
+            toUnLink.notes = undefined;
+        }
+
+        if (newEntry.externalIssueKey === oldEntry.externalIssueKey) {
+            toLink.externalIssueKey = undefined;
+            toUnLink.externalIssueKey = undefined;
+        } else if (!newEntry.externalIssueKey) {
+            toLink.externalIssueKey = undefined;
+        } else {
+            toLink.externalIssueKey = newEntry.externalIssueKey;
+            toUnLink.externalIssueKey = undefined;
+        }
+
+        const oldFingerprints = new Set(oldEntry.errorFingerprints);
+        const newFingerprints = new Set(newEntry.errorFingerprints);
+        toLink.errorFingerprints = Array.from(newFingerprints.difference(oldFingerprints));
+        toUnLink.errorFingerprints = Array.from(oldFingerprints.difference(newFingerprints));
+
+        const oldJobIssueIds = new Set(oldEntry.jobIssueIds);
+        const newJobIssueIds = new Set(newEntry.jobIssueIds);
+        toLink.jobIssueIds = Array.from(newJobIssueIds.difference(oldJobIssueIds));
+        toUnLink.jobIssueIds = Array.from(oldJobIssueIds.difference(newJobIssueIds));
+
+        const oldPhases = new Set(oldEntry.phases?.map(p => p.phaseId));
+        const newPhases = new Set(newEntry.phases?.map(p => p.phaseId));
+        toLink.phases = Array.from(newPhases.difference(oldPhases), pid => newEntry.phases!.find(p => p.phaseId === pid)!);
+        toUnLink.phases = Array.from(oldPhases.difference(newPhases), pid => oldEntry.phases!.find(p => p.phaseId === pid)!);
+
+        return {link: TestIssueProxyV2.toPatchRequest(toLink), unlink: TestIssueProxyV2.toPatchRequest(toUnLink)};
+    }
+
+    static toPatchRequest(item: TestIssue): PatchTestIssueRequest | undefined {
+        if (!item.summary
+            && !item.notes
+            && !item.externalIssueKey
+            && !item.errorFingerprints.length
+            && !item.jobIssueIds?.length
+            && !item.phases?.length) {
+                // nothing to patch
+                return undefined;
+        }
+        return {
+            errorFingerprints: item.errorFingerprints,
+            summary: item.summary,
+            notes: item.notes,
+            externalIssueKey: item.externalIssueKey,
+            jobIssueIds: item.jobIssueIds,
+            phases: item.phases
+        }
+    }
+
+}
+
 export class TestDataV2 implements TestVersionFetcher {
-    get version() { return 2 }
+    get version() { return version }
 
     async fetchStreamsInfo(testStreams: Map<string, TestStreamRef>) {
 
@@ -92,7 +283,7 @@ export class TestDataV2 implements TestVersionFetcher {
         const tags: Map<string, TestTagRef> = new Map(streamRef.tags.filter((t) => t.version >= this.version).map((t) => [t.id, t]));
         const meta: Map<string, MetadataRef> = new Map(streamRef.meta.filter((m) => m.version >= this.version).map((m) => [m.id, m]));
 
-        const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000));
+        const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute));
         const maxQueryDate = new Date();
 
         if (tests.size) {
@@ -152,7 +343,7 @@ export class TestDataV2 implements TestVersionFetcher {
         });
 
         if (phaseIdToPhaseRefMap.size > 0) {
-            const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000));
+            const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute));
             const maxQueryDate = new Date();
     
             const phaseIds = Array.from(phaseIdToPhaseRefMap.keys());
@@ -186,7 +377,7 @@ export class TestDataV2 implements TestVersionFetcher {
     async fetchTestPhases(status: TestMetaStatus, phaseKeys?: string[]) {
         const missingPhaseKeys = phaseKeys?.filter(p => !status.test.phases?.get(p));
         if (!phaseKeys || missingPhaseKeys!.length > 0) {
-            const responses = await getTestPhasesV2([status.test.id]); /** TODO: filter by phaseKeys seems to be not working */
+            const responses = await getTestPhasesV2([status.test.id]);
             if (!status.test.phases) {
                 status.test.phases = new Map();
             }
@@ -233,7 +424,7 @@ export class TestDataV2 implements TestVersionFetcher {
             });
 
             const testsAudited = new Set<string>();
-            const minQueryDate = weeks? new Date(new Date().valueOf() - (minuteInWeek * weeks * 60000)) : undefined;
+            const minQueryDate = weeks? new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute)) : undefined;
             // send the query
             const responses = await getTestAuditsV2(testRefs.map(t => t.id), minQueryDate?.toISOString());
             responses.forEach((audit) => {
@@ -264,6 +455,54 @@ export class TestDataV2 implements TestVersionFetcher {
 
     }
 
+    async fetchTestIssues(storage: ITestIssueData, weeks: number, testRefs?: TestNameRef[], phaseRefs?: TestPhaseRef[], fingerprints?: string[]) {
+
+        if (!testRefs?.length && !phaseRefs?.length && !fingerprints?.length) {
+            return;
+        }
+
+        const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute));
+
+        const responses = await getTestIssues(minQueryDate.toISOString(), testRefs?.map(t => t.id), phaseRefs?.map(p => p.id), fingerprints);
+        responses.forEach(issueData => {
+            const issue = new TestIssueProxyV2(this.createTestIssueInternal(issueData));
+            issue.indexToStorage(storage);
+        });
+
+    }
+
+    async postNewTestIssue(storage: ITestIssueData, issue: TestIssue) {
+        if (!!issue.id) {
+            console.error(`Test issue is not new, an id was already set: ${issue.id}`);
+            return undefined;
+        }
+
+        issue.startDate = new Date();
+        const item = new TestIssueProxyV2(issue, storage);
+        if (!await item.post())
+        {
+            return undefined;
+        }
+
+        return item;
+    }
+
+    async fetchPhaseLatestOutcomes(streamId: string, phase: TestPhaseRef, weeks: number) {
+
+        const minQueryDate = new Date(new Date().valueOf() - (minuteInWeek * weeks * millisecondsInMinute))
+
+        const response = await getTestPhaseOutcomesCrossStream(streamId, phase.id, minQueryDate.toISOString());
+
+        return response
+            .filter(item => streamId === item.streamId && item.phaseId === phase.id && this.metadataRefMap.has(item.metaId))
+            .map(item => {
+                const output = new TestPhaseOutcomeChain(streamId, phase, this.metadataRefMap.get(item.metaId)!);
+                item.chain?.forEach(chain => output.addEntry(chain.streamId, chain.outcome, chain.errorFingerprint, chain.commitId));
+                return output;
+            });
+    }
+
+    
     private testNameRefMap: Map<string, TestNameRef> = new Map();
     private metadataRefMap: Map<string, MetadataRef> = new Map();
     private testTagRefMap: Map<string, TestTagRef> = new Map();
@@ -306,7 +545,7 @@ export class TestDataV2 implements TestVersionFetcher {
     }
 
     private createPhaseRef(item: GetPhaseResponse): TestPhaseRef {
-        return new TestPhaseRef(item.id, item.key, item. name, this.version);
+        return new TestPhaseRef(item.id, item.key, item.name, this.version);
     }
 
     private createRecipeRef(item: TestRecipeResponse): TestRecipeRef {
@@ -315,7 +554,7 @@ export class TestDataV2 implements TestVersionFetcher {
         if (!recipe) {
             recipe = new TestRecipeRef(item.id, item.streamId, item.jobTemplateId, item.jobStep, item.nodeClass, item.version, item.timeoutMinutes, this.version);
             recipe.workflowId = item.workflowId;
-            recipe.params = recipe.params;
+            recipe.params = item.params? new Map(Object.entries(item.params)) : undefined;
             this.testRecipeRefMap.set(globalKey, recipe);
         }
 
@@ -415,6 +654,17 @@ export class TestDataV2 implements TestVersionFetcher {
         result.tags = phase.tags;
 
         return result;
+    }
+
+    private createTestIssueInternal(issue: GetTestIssuesResponse) {
+        const result = new TestIssue(issue.errorFingerprints, issue.id, new Date(issue.startDate));
+        result.summary = issue.summary;
+        result.notes = issue.notes;
+        result.externalIssueKey = issue.externalIssueKey;
+        result.jobIssueIds = issue.jobIssueIds;
+        result.phases = issue.phases;
+
+        return result
     }
 }
 

@@ -123,19 +123,20 @@ const getStyles = () => {
    return styles;
 }
 
+let _statusColors: Map<StatusColor, string> | undefined;
 export const getStatusColors = (): Map<StatusColor, string> => {
-
-    const dashboardStatusColors = dashboard.getStatusColors();
-
-    const colors = new Map<StatusColor, string>([
-        [StatusColor.Success, dashboardStatusColors.get(StatusColor.Success)!],
-        [StatusColor.Warnings, dashboardStatusColors.get(StatusColor.Warnings)!],
-        [StatusColor.Failure, dashboardStatusColors.get(StatusColor.Failure)!],
-        [StatusColor.Skipped,  dashboard.darktheme ? "#c5c4c3ff" : "#a1a1a1ff"],
-        [StatusColor.Unspecified, dashboardStatusColors.get(StatusColor.User1)!]
-    ]);
-
-    return colors;
+    _statusColors = _statusColors ?? (() => {
+        const dashboardStatusColors = dashboard.getStatusColors();
+        return new Map<StatusColor, string>([
+                [StatusColor.Success, dashboardStatusColors.get(StatusColor.Success)!],
+                [StatusColor.Warnings, dashboardStatusColors.get(StatusColor.Warnings)!],
+                [StatusColor.Failure, dashboardStatusColors.get(StatusColor.Failure)!],
+                [StatusColor.Skipped,  dashboard.darktheme ? "#c5c4c3ff" : "#a1a1a1ff"],
+                [StatusColor.Unspecified, dashboardStatusColors.get(StatusColor.User1)!],
+                [StatusColor.Waiting, dashboardStatusColors.get(StatusColor.Waiting)!]
+            ]);
+    })();
+    return _statusColors;
 }
 
 export const statusTexts = new Map<string, string>([
@@ -347,28 +348,26 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
     const unspecifiedFactor = Math.ceil(phasesUnspecifiedCount / totalCount * 100) / 100;
     const skippedFactor = Math.ceil(phasesSkippedCount / totalCount * 100) / 100;
 
-    const statusColors = getStatusColors();
-
     const stack: StatusBarStack[] = [
         {
             value: unspecifiedFactor * 100,
             title: statusTexts.get(TestOutcome.Unspecified),
-            color: statusColors.get(StatusColor.Unspecified)!
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Interrupted)!
         },
         {
             value: skippedFactor * 100,
             title: statusTexts.get(TestOutcome.Skipped),
-            color: statusColors.get(StatusColor.Skipped)!
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Skipped)!
         },
         {
             value: failedFactor * 100,
             title: statusTexts.get(TestOutcome.Failure),
-            color: statusColors.get(StatusColor.Failure)!
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Failed)!
         },
         {
             value: (1 - (failedFactor + unspecifiedFactor + skippedFactor)) * 100,
             title: statusTexts.get(TestOutcome.Success),
-            color: statusColors.get(StatusColor.Success)!
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Success)!
         }
     ];
 
@@ -395,13 +394,12 @@ export const PhaseValues = (phases: TestPhaseStatus[], style?: any): JSX.Element
         }
     });
 
-    const statusColors = getStatusColors();
     const border = `1px solid ${dashboard.darktheme ? "#ffffff3f" : "#0000003f"}`;
     const background = dashboard.darktheme ? "#ffffff0f" : "#0000000f";
     return <Stack horizontal style={style} tokens={{childrenGap: 3}}>
-                <Text style={{color: statusColors.get(StatusColor.Unspecified), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Unspecified)}>{statusTexts.get(TestOutcome.Unspecified)?.at(0)}: {phasesUnspecifiedCount}</Text>
-                <Text style={{color: statusColors.get(StatusColor.Failure), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Failure)}>{statusTexts.get(TestOutcome.Failure)?.at(0)}: {phasesFailedCount}</Text>
-                <Text style={{color: statusColors.get(StatusColor.Skipped), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Skipped)}>{statusTexts.get(TestOutcome.Skipped)?.at(0)}: {phasesSkippedCount}</Text>
+                <Text style={{color: getPhaseOutcomeColor(TestPhaseOutcome.Interrupted), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Unspecified)}>{statusTexts.get(TestOutcome.Unspecified)?.at(0)}: {phasesUnspecifiedCount}</Text>
+                <Text style={{color: getPhaseOutcomeColor(TestPhaseOutcome.Failed), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Failure)}>{statusTexts.get(TestOutcome.Failure)?.at(0)}: {phasesFailedCount}</Text>
+                <Text style={{color: getPhaseOutcomeColor(TestPhaseOutcome.Skipped), whiteSpace: 'nowrap', border: border, borderRadius: '5px', padding: '0px 4px', background: background}} title={statusTexts.get(TestOutcome.Skipped)}>{statusTexts.get(TestOutcome.Skipped)?.at(0)}: {phasesSkippedCount}</Text>
             </Stack>
 }
 
@@ -415,21 +413,8 @@ export const SessionValues = (session: TestSessionResult, style?: any): JSX.Elem
 }
 
 export const getPhaseSessionStatusColor = (phase: PhaseSessionResult | TestPhaseStatus) => {
-    const statusColors = getStatusColors();
-    let color = statusColors.get(StatusColor.Unspecified)!
-    switch(phase.outcome) {
-        case TestPhaseOutcome.Skipped:
-            color = statusColors.get(StatusColor.Skipped)!
-            break;
-        case TestPhaseOutcome.Failed:
-            color = statusColors.get(StatusColor.Failure)!
-            break;
-        case TestPhaseOutcome.Success:
-            color = statusColors.get(phase.hasWarning? StatusColor.Warnings : StatusColor.Success)!
-            break;
-    }
-
-    return color;
+    const outcome = phase.outcome === TestPhaseOutcome.Success && phase.hasWarning? TestPhaseOutcome.Warning : phase.outcome;
+    return getPhaseOutcomeColor(outcome);
 }
 
 export const getTestSessionStatusColor = (test: TestSessionResult | TestSessionDetails) => {
@@ -555,44 +540,67 @@ export type ICheckListOption = IContextualMenuItem & {
     color?: string,
 }
 
-export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
+export const getPhaseOutcomeColor = (outcome: TestPhaseOutcome) => {
     const statusColors = getStatusColors();
+    let color = statusColors.get(StatusColor.Waiting)!;
+    switch(outcome) {
+        case TestPhaseOutcome.Skipped:
+            color = statusColors.get(StatusColor.Skipped)!;
+            break;
+        case TestPhaseOutcome.Failed:
+            color = statusColors.get(StatusColor.Failure)!;
+            break;
+        case TestPhaseOutcome.Success:
+            color = statusColors.get(StatusColor.Success)!;
+            break;
+        case TestPhaseOutcome.Warning:
+            color = statusColors.get(StatusColor.Warnings)!;
+            break;
+        case TestPhaseOutcome.Interrupted:
+            color = statusColors.get(StatusColor.Unspecified)!;
+            break;
+    }
+
+    return color;
+}
+
+export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
     return [
         {
             key: TestPhaseOutcome.Interrupted,
             text: statusTexts.get(TestOutcome.Unspecified),
             checked: true,
-            color: statusColors.get(StatusColor.Unspecified)
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Interrupted)
         },
         {
             key: TestPhaseOutcome.Failed,
             text: statusTexts.get(TestOutcome.Failure),
             checked: true,
-            color: statusColors.get(StatusColor.Failure)
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Failed)
         },
         {
             key: TestPhaseOutcome.Success,
             text: statusTexts.get(TestOutcome.Success),
             checked: true,
-            color: statusColors.get(StatusColor.Success)
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Success)
         },
         {
             key: TestPhaseOutcome.Warning,
             text: statusTexts.get(TestPhaseOutcome.Warning),
             checked: true,
-            color: statusColors.get(StatusColor.Warnings)
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Warning)
         },
         {
             key: TestPhaseOutcome.Skipped,
             text: statusTexts.get(TestOutcome.Skipped),
             checked: true,
-            color: statusColors.get(StatusColor.Skipped)
+            color: getPhaseOutcomeColor(TestPhaseOutcome.Skipped)
         },
     ]
 }
 
 export interface IPhaseFilter {
-    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[]): boolean;
+    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[], errorFingerprints?: string[]): boolean;
 }
 
 class PhaseFiltersContext {
@@ -600,6 +608,7 @@ class PhaseFiltersContext {
         this._outcomeOptions = getPhaseOutcomeOptions();
         this._names = new Map();
         this._tags = new Map();
+        this._fingerprints = new Map();
     }
 
     get outcomeOptions() {
@@ -610,7 +619,8 @@ class PhaseFiltersContext {
         const outcomes = this.getFilteredOutcomes();
         const names = this.getFilteredNames(testId);
         const tags = this.getFilteredTags(testId);
-        return phases.filter(phase => phase.isMatch(names, outcomes, tags));
+        const fingerprints = this.getFilteredFingerprints(testId);
+        return phases.filter(phase => phase.isMatch(names, outcomes, tags, fingerprints));
     }
 
     getFilteredOutcomes() {
@@ -645,12 +655,14 @@ class PhaseFiltersContext {
     }
 
     setFilteredNames(testId: string, names: string[]) {
-        const filteredNames = names.filter(i => !i.startsWith("#"));
+        const filteredNames = names.filter(i => !i.startsWith("#") && !i.startsWith("!"));
         this._names.set(testId, filteredNames.map(n => n.toLowerCase()));
         if (filteredNames.length !== names.length) {
             this.setFilteredTags(testId, names.filter(i => i.startsWith("#")).map(i => i.substring(1).toLowerCase()));
+            this.setFilteredFingerprints(testId, names.filter(i => i.startsWith("!")).map(i => i.substring(1)));
         } else {
             this.setFilteredTags(testId, []);
+            this.setFilteredFingerprints(testId, []);
         }
     }
 
@@ -666,9 +678,26 @@ class PhaseFiltersContext {
         }
     }
 
+    getFilteredFingerprints(testId: string) {
+        return this._fingerprints.get(testId);
+    }
+
+    setFilteredFingerprints(testId: string, fingerprints: string[]) {
+        if (fingerprints.length === 0) {
+            this._fingerprints.delete(testId);
+        } else {
+            this._fingerprints.set(testId, fingerprints);
+        }
+    }
+
+    forceRefesh() { this._refreshed++ }
+    get refresh() { return this._refreshed }
+
     private _outcomeOptions: ICheckListOption[];
     private _names: Map<string, string[]>;
     private _tags: Map<string, string[]>;
+    private _fingerprints: Map<string, string[]>;
+    private _refreshed: number = 0;
 }
 export const phaseFiltersContext = new PhaseFiltersContext();
 
@@ -1066,20 +1095,26 @@ export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: str
             />
 });
 
-export const EditableTextField: React.FC<{ label: string, onChange: (value: string | undefined) => void, text?: string, placeholder?: string, multiline?: boolean, style?: any, loaded?: boolean }> = ({ label, text, onChange, placeholder, multiline, style, loaded }) => {
+export const EditableTextField: React.FC<{ label?: string, onChange: (value: string | undefined) => void, text?: string, placeholder?: string, multiline?: boolean, style?: any, loaded?: boolean, disableMarkdown?: boolean }> = ({ label, text, onChange, placeholder, multiline, style, loaded, disableMarkdown }) => {
 
     const [enableEditing, setEnableEditing] = useState<boolean>(false); 
 
     const styles = getStyles();
+    const textHasMultilines = useMemo(() => (text??"").indexOf('\n') > 0, [text]);
 
     return <Stack className={styles.editable} horizontal tokens={{childrenGap: 6}} style={style} grow>
-                <Stack horizontal tokens={{childrenGap: 6}} grow verticalAlign="start">
-                    <Label>{label}: </Label>
+                <Stack horizontal tokens={{childrenGap: 6}} grow verticalAlign="start" style={{overflow: 'hidden'}}>
+                    {!!label && <Label>{label}: </Label>}
                     {!enableEditing &&
-                        <Stack style={{cursor: 'pointer', padding: 5}} grow verticalFill
+                        <Stack style={{cursor: 'text', padding: 5, overflow: 'hidden'}} grow verticalFill
                             onClick={() => {setEnableEditing(true)}}
                         >
-                            {!!text && <Markdown styles={{ subComponentStyles: { paragraph: { root: { marginTop: 0 } } } }}>{text}</Markdown>}
+                            {!!text &&
+                                <>
+                                    {!disableMarkdown && <Markdown styles={{ subComponentStyles: { paragraph: { root: { marginTop: 0 } } } }}>{text}</Markdown>}
+                                    {disableMarkdown && <Text style={{overflow: 'hidden', textOverflow: 'ellipsis'}}>{text}</Text>}
+                                </>
+                            }
                             {!text && <Text className={styles.placeholder}>{placeholder}</Text>}
                         </Stack>}
                     {enableEditing &&
@@ -1089,7 +1124,7 @@ export const EditableTextField: React.FC<{ label: string, onChange: (value: stri
                             onNotifyValidationResult={(_, value) => { if (!value) { value = undefined; } if (value !== text) { onChange(value); } setEnableEditing(false); }}
                             validateOnFocusOut
                             validateOnLoad={false}
-                            multiline={multiline}
+                            multiline={multiline || textHasMultilines}
                             borderless
                             autoAdjustHeight
                             styles={{root: {width: '100%'}}}

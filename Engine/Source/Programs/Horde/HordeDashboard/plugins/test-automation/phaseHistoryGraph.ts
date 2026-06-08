@@ -179,7 +179,7 @@ export class PhaseHistoryGraph {
                                 .attr("y", 18)
                                 .attr("x", 3)
                                 .attr("fill", band.color)
-                                .text(`#${band.fingerprint.substring(0,2)}`);
+                                .text(`!${band.fingerprint.substring(0,2)}`);
                         }),
                     update => update.each((band, i, nodes) => {
                         const bandNode = d3.select(nodes[i]);
@@ -312,7 +312,7 @@ export class PhaseHistoryGraph {
             }
             desc += `${closest.outcome}${items.length > 1? `::${index + 1}` : ''}`
             if (!!closest.errorFingerprint) {
-                desc += ` #${closest.errorFingerprint}`;
+                desc += ` !${closest.errorFingerprint}`;
             }
             desc += `<br/>`;
             desc += `on Commit ${closest.commitId} <br/>`;

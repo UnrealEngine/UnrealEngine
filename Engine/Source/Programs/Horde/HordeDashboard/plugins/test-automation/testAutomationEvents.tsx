@@ -85,7 +85,7 @@ export const getEventStyling = () => {
         },
         defaultButton: {
             borderStyle: 'solid', borderWidth: 1,
-            color: dashboard.darktheme ? "#909398" : "#616E85 !important",
+            color: dashboard.darktheme ? "#909398" : "#616E85",
             backgroundColor: dashboard.darktheme ? "#1F2223" : "#f3f2f1",
             borderColor: dashboard.darktheme ? "#4D4C4B" : "#6D6C6B",
             selectors: {

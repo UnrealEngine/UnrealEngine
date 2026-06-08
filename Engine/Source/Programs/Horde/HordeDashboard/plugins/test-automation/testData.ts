@@ -8,6 +8,7 @@ import backend from 'horde/backend';
 import { GetArtifactResponse } from 'horde/backend/Api';
 import { EventEntry } from './testEventsModel';
 import { IPhaseFilter } from './testAutomationCommon';
+import { ITestIssueData, TestIssue, TestIssueProxy, TestPhaseOutcomeChain } from './testIssue';
 
 export const defaultQueryWeeks = 2;
 const filterRefreshMS = 200;
@@ -52,6 +53,15 @@ export interface TestVersionFetcher {
 
     /// fetch test audits associated with a list of tests
     fetchTestAudit(testRefs: TestNameRef[], auditMap: Map<TestNameRef, TestAuditRecords>, weeks?: number): Promise<void>;
+
+    /// fetch test issues associated with a list of tests or phases
+    fetchTestIssues(storage: ITestIssueData, weeks: number, testRefs?: TestNameRef[], phaseRefs?: TestPhaseRef[], fingerprints?: string[]): Promise<void>;
+
+    /// post a new test issue
+    postNewTestIssue(storage: ITestIssueData, issue: TestIssue): Promise<TestIssueProxy | undefined>;
+
+    /// fetch phase latest outcomes
+    fetchPhaseLatestOutcomes(streamId: string, phase: TestPhaseRef, weeks: number): Promise<TestPhaseOutcomeChain[]>;
 
 }
 
@@ -331,12 +341,13 @@ export abstract class TestPhaseStatus implements IPhaseFilter {
         this.session = phaseSessions?.find(s => s.sessionId === this.testSession!.id);
     }
 
-    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[]) {
+    isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[], errorFingerprints?: string[]) {
         if (!!outcomes && !outcomes.has(this.outcome)
             && (!outcomes.has(TestPhaseOutcome.Warning) || this.outcome !== TestPhaseOutcome.Success || !this.hasWarning)) /** allow filtering of success but with warning */
                 return false;
         const lowerTags = this.tags?.map(t => t.toLowerCase());
         if (!!tags && (!lowerTags || !lowerTags.some((t) => tags.includes(t)))) return false;
+        if (!!errorFingerprints && (!this.errorFingerprint || !errorFingerprints.some((f) => this.errorFingerprint === f))) return false;
         if (names.length === 0) return true;
 
         const lowerName = this.name.toLowerCase();
@@ -1507,6 +1518,12 @@ export class TestDataHandler {
         return testStreamRef!.getMatchingTags(lowerTags).keys().toArray().sort((a, b) => a.name.localeCompare(b.name));
     }
 
+    getStreamsWithTest(test: TestNameRef): StreamId[] {
+        return this.testStreams.entries()
+                    .filter(([, testStream]) => testStream.tests.some(t => t === test))
+                    .map(([streamId, ]) => streamId).toArray();
+    }
+
     private queueHistoryReplace() {
         this.nextHistoryReplace = true;
     }
@@ -1653,9 +1670,9 @@ export class TestDataHandler {
         }
     }
 
-    async queryTestData(testDataId: string): Promise<TestSessionDetails | undefined> {
+    async queryTestData(testDataId: string, isInBatch?: boolean): Promise<TestSessionDetails | undefined> {
         if (this.testTestData.has(testDataId)) {
-            this.setTestDataQueryLoading(false);
+            if (!isInBatch) this.setTestDataQueryLoading(false);
             return this.testTestData.get(testDataId);
         }
 
@@ -1680,7 +1697,7 @@ export class TestDataHandler {
             }
         }
 
-        if (this.loaded) {
+        if (this.loaded && !isInBatch) {
             this.setTestDataQueryLoading(false);
         }
 
