@@ -1629,7 +1629,7 @@ public:
 		return NumPipelines;
 	}
 
-	void Finalize(const FShaderMapResourceCode* Code);
+	void Finalize(FShaderMapResourceCode* Code);
 
 private:
 	struct FProjectMeshShaderMapToKey

@@ -746,17 +746,8 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 
 	// PreloadEntries are recreated in deterministic order during Finalize, so we do not need to sort them.
 
-	// Sort each ShaderMap's internal data
-	TArrayView<uint32> ShaderIndicesView = TArrayView<uint32>(ShaderIndices);
-	for (FShaderMapEntry& Entry : ShaderMapEntries)
-	{
-		if (Entry.NumShaders > 0)
-		{
-			TArrayView<uint32> Indices = ShaderIndicesView.Mid(Entry.ShaderIndicesOffset, Entry.NumShaders);
-			Algo::Sort(Indices);
-		}
-		// PreloadIndices are recreated during Finalize, so we do not need to sort them.
-	}
+	// Indices positions of a ShaderMap inside ShaderIndices should not be modified, as FShader::ResourceIndex depends on it.
+	// PreloadIndices are recreated during Finalize, so we do not need to sort them.
 
 	// Find the SortOrder of ShaderMaps
 	TArray<uint32> ShaderMapSortOrder;
@@ -770,6 +761,7 @@ void FSerializedShaderArchive::SortByHashes(TArray<FSharedBuffer>& InOutShaderCo
 			return ShaderMapHashes[AIndex] < ShaderMapHashes[BIndex];
 		});
 
+	TArrayView<uint32> ShaderIndicesView = TArrayView<uint32>(ShaderIndices);
 	// Shuffle ShaderMaps into the new order
 	TArrayType<FShaderMapEntry> NewShaderMapEntries;
 	TArrayType<FShaderHash> NewShaderMapHashes;
