@@ -314,11 +314,8 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 			const FSceneView* View = Views[ViewIndex];
 
-			if (RenderData->RayTracingProxy->bUsingRenderingLODs)
-			{
-				// we use same LOD for all views
-				RayTracingMinLOD = FMath::Min(RayTracingMinLOD, GetLOD(View));
-			}
+			// we use same LOD for all views
+			RayTracingMinLOD = FMath::Min(RayTracingMinLOD, GetLOD(View));
 		}
 
 		// when using rendering LODs also need to limit based on currently loaded LOD
@@ -427,7 +424,7 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		VertexBuffer = nullptr;
 	}
 
-	if (bNeedsUpdate && RenderData->LODVertexFactories[LODIndex].VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
+	if (bNeedsUpdate && (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].SplineVertexFactory->GetType()->SupportsRayTracingDynamicGeometry())
 	{
 		const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
 
