@@ -21,7 +21,7 @@ WIN_ERROR_TEST_CASE("Checking the error category of default Windows Error")
 	CHECK(AbortError.GetCategory() == ExpectedCategory);
 	CHECK(AbortError.GetValue() == ExpectedValue); 
 	CHECK(AbortError.GetErrorCode() == Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue));
-	CHECK(AbortError.GetErrorId() == FString::Printf(TEXT("%" UINT64_FMT ".%" UINT64_FMT ".%" UINT64_FMT), ExpectedSystem, ExpectedCategory, ExpectedValue));
+	CHECK(AbortError.GetErrorId() == Errors::ErrorCode::ToString(Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue)));
 	CHECK(AbortError == Errors::FromHRESULT(E_ABORT));
 	CHECK(AbortError == Errors::ErrorCodeFromHRESULT(E_ABORT));
 }
@@ -40,7 +40,7 @@ WIN_ERROR_TEST_CASE("Checking a Windows inner with a Windows outer")
 	CHECK(ADError.GetCategory() == ExpectedCategory);
 	CHECK(ADError.GetValue() == ExpectedValue);
 	CHECK(ADError.GetErrorCode() == Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue));
-	CHECK(ADError.GetErrorId() == FString::Printf(TEXT("%" UINT64_FMT ".%" UINT64_FMT ".%" UINT64_FMT "-%" UINT64_FMT ".%" UINT64_FMT ".%" UINT64_FMT), ExpectedSystem, ExpectedCategory, ExpectedValue, ExpectedSystem, ExpectedCategory, ExpectedValue2));
+	CHECK(ADError.GetErrorId() == Errors::ErrorCode::ToString(Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue)) + TEXT("-") + Errors::ErrorCode::ToString(Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue2)));
 	CHECK(ADError == Errors::FromHRESULT(E_ACCESSDENIED));
 	CHECK(ADError == Errors::FromHRESULT(E_FAIL));
 	CHECK(ADError == Errors::ErrorCodeFromHRESULT(E_ACCESSDENIED));
@@ -63,8 +63,8 @@ WIN_ERROR_TEST_CASE("Checking a Windows inner with a generic outer")
 	CHECK(ThisError.GetInner()->GetCategory() == ExpectedCategory);
 	CHECK(ThisError.GetInner()->GetValue() == ExpectedValue);
 	CHECK(ThisError.GetInner()->GetErrorCode() == Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue));
-	CHECK(ThisError.GetInner()->GetErrorId() == FString::Printf(TEXT("%" UINT64_FMT ".%" UINT64_FMT ".%" UINT64_FMT), ExpectedSystem, ExpectedCategory, ExpectedValue));
-	CHECK(ThisError.GetErrorId() == FString::Printf(TEXT("%" UINT64_FMT ".%" UINT64_FMT ".%" UINT64_FMT "-%" UINT64_FMT ".%" UINT64_FMT ".%" UINT64_FMT), OuterExpectedSystem, OuterExpectedCategory, OuterExpectedValue, ExpectedSystem, ExpectedCategory, ExpectedValue));
+	CHECK(ThisError.GetInner()->GetErrorId() == Errors::ErrorCode::ToString(Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue)));
+	CHECK(ThisError.GetErrorId() == Errors::ErrorCode::ToString(Errors::ErrorCode::Create(OuterExpectedSystem, OuterExpectedCategory, OuterExpectedValue)) + TEXT("-") + Errors::ErrorCode::ToString(Errors::ErrorCode::Create(ExpectedSystem, ExpectedCategory, ExpectedValue)));
 	CHECK(ThisError == Errors::FromHRESULT(E_INVALIDARG));
 	CHECK(ThisError == Errors::ErrorCodeFromHRESULT(E_INVALIDARG));
 }
