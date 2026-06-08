@@ -35,6 +35,22 @@ namespace uba
 				syms.push_back(&kv.second);
 		std::sort(syms.begin(), syms.end(), [](const ExportInfo* a, const ExportInfo* b) { return a->symbol < b->symbol; });
 
+		// Give each data export its own slot in .data so copy relocations stay independent.
+		// Functions can share one address (resolved via PLT, never copy-relocated).
+		Vector<u64> dataRelAddr(syms.size(), 0);
+		u64 dataSpan = 0;
+		for (u64 i = 0; i != syms.size(); ++i)
+		{
+			if (!syms[i]->isData)
+				continue;
+			dataSpan = (dataSpan + 15) & ~15ull;
+			dataRelAddr[i] = dataSpan;
+			dataSpan += syms[i]->size ? syms[i]->size : 1;
+		}
+		dataSpan = (dataSpan + 15) & ~15ull;
+		if (!dataSpan)
+			dataSpan = 16;
+
 		u64 nsym = syms.size() + 1; // +1 for the null symbol at index 0
 
 		// .dynstr: [0][soName\0][sym0\0][sym1\0]...
@@ -82,6 +98,7 @@ namespace uba
 		// replaces it at runtime via matching DT_SONAME). They only need to be ALLOC so ld treats exports as defined.
 		u64 textAddr = (total + 15) & ~15ull;
 		u64 dataAddr = textAddr + 16;
+		u64 dataEnd = dataAddr + dataSpan;
 		u16 textNdx = 5, dataNdx = 6;
 
 		Vector<u8> buf(total, 0);
@@ -97,7 +114,7 @@ namespace uba
 
 		// RWX: .data must sit in a writable segment or ld refuses copy relocations for exported data symbols
 		// ("cannot create a copy relocation for symbol ..."). The stub is never loaded at runtime, so RWX is harmless.
-		Elf64ProgramHeader pl = {}; pl.p_type = 1 /*PT_LOAD*/; pl.p_flags = 7 /*R+W+X*/; pl.p_filesz = total; pl.p_memsz = dataAddr + 16; pl.p_align = 0x1000;
+		Elf64ProgramHeader pl = {}; pl.p_type = 1 /*PT_LOAD*/; pl.p_flags = 7 /*R+W+X*/; pl.p_filesz = total; pl.p_memsz = dataEnd; pl.p_align = 0x1000;
 		Elf64ProgramHeader pd = {}; pd.p_type = 2 /*PT_DYNAMIC*/; pd.p_flags = 6 /*R+W*/; pd.p_offset = dynOff; pd.p_vaddr = dynOff; pd.p_filesz = dynSz; pd.p_memsz = dynSz; pd.p_align = 8;
 		put(phOff, &pl, sizeof(pl)); put(phOff + sizeof(pl), &pd, sizeof(pd));
 
@@ -112,7 +129,7 @@ namespace uba
 			s.st_name = nameOff[i + 1];
 			s.st_info = u8((STB_GLOBAL << 4) | (syms[i]->isData ? STT_OBJECT : STT_FUNC));
 			s.st_shndx = syms[i]->isData ? dataNdx : textNdx;
-			s.st_value = syms[i]->isData ? dataAddr : textAddr;
+			s.st_value = syms[i]->isData ? (dataAddr + dataRelAddr[i]) : textAddr;
 			s.st_size = syms[i]->size;     // preserved for data copy-relocs
 		}
 		put(symOff, os.data(), symSz);
@@ -126,7 +143,7 @@ namespace uba
 		shs[3] = { n_dstr, SHT_STRTAB, 2, strOff, strOff, strSz, 0, 0, 1, 0 };
 		shs[4] = { n_dyn, SHT_DYNAMIC, 3 /*ALLOC+WRITE*/, dynOff, dynOff, dynSz, 3 /*link .dynstr*/, 0, 8, sizeof(Elf64Dyn) };
 		shs[5] = { n_text, SHT_PROGBITS, 2 | 4 /*ALLOC+EXECINSTR*/, textAddr, total, 0, 0, 0, 16, 0 };
-		shs[6] = { n_data, SHT_PROGBITS, 2 | 1 /*ALLOC+WRITE*/, dataAddr, total, 0, 0, 0, 16, 0 };
+		shs[6] = { n_data, SHT_PROGBITS, 2 | 1 /*ALLOC+WRITE*/, dataAddr, total, dataSpan, 0, 0, 16, 0 };
 		shs[7] = { n_shstr, SHT_STRTAB, 0, 0, shstrOff, sizeof(shstr), 0, 0, 1, 0 };
 		put(shdrsOff, shs, sizeof(shs));
 
