@@ -342,14 +342,6 @@ struct [[nodiscard]] TConstStructView : FConstStructView
 
 	template<typename T = BaseStructT>
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
-	explicit TConstStructView(TNotNull<const UScriptStruct*> InScriptStruct, const uint8* InStructMemory = nullptr)
-		: FConstStructView(InScriptStruct, InStructMemory)
-	{
-		checkf(InScriptStruct->IsChildOf(TBaseStructure<T>::Get()), TEXT("Struct type must be a child of T!"));
-	}
-
-	template<typename T = BaseStructT>
-		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	TConstStructView(const TInstancedStruct<T>& InstancedStruct)
 		: FConstStructView(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMemory())
 	{
