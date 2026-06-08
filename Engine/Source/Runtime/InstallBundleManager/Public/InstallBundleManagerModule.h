@@ -75,7 +75,7 @@ public:
 			InstallBundleManager = MakeShared<InstallBundleManagerModuleImpl>();
 			LastInstallBundleManager = InstallBundleManager;
 
-			InstallBundleManager->Initialize();
+			InstallBundleManager->Initialize(); //-V530
 		}
 	}
 };
