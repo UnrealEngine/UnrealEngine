@@ -1905,6 +1905,13 @@ namespace UE::Audio::Insights
 		const FSignalFlowTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData();
 		if (DeviceData == nullptr)
 		{
+			if (GraphWidgetContents.IsValid())
+			{
+				GraphWidgetContents->ResetGraph();
+			}
+
+			FilteredEntries.Reset();
+			FilteredGraphNodes.Reset();
 			return;
 		}
 
