@@ -1140,13 +1140,6 @@ static bool IsTargetFileGlobalShaderLibrary(const FContainerTargetFile& TargetFi
 	return FPathViews::GetCleanFilename(TargetFile.NormalizedSourcePath).StartsWith(TEXT("ShaderArchive-Global-"));
 }
 
-// Returns true if the specified target file must not be moved during chunk re-assignment.
-// This applies to the global Global shader library. If needed, further conditions can be added here to also include Chunk0 for instance.
-static bool IsTargetFileExcludedFromChunkReassignment(const FContainerTargetFile& TargetFile)
-{
-	return IsTargetFileGlobalShaderLibrary(TargetFile);
-}
-
 // Generate shader chunk name from pakchunk.
 // This needs to match the shader library name that will be loaded through IoStore when pakchunks are mounted at runtime.
 // Format is "ShaderArchive-<PROJECT>_Chunk<ID>-<SHADERFORMAT>-<SHADERPLATFORM>", e.g. "ShaderArchive_Lyra_Chunk0-SF_VULKAN_SM6-VULKAN_SM6".
