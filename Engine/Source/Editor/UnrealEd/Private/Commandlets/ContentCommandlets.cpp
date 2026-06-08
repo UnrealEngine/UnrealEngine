@@ -126,7 +126,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 	Verbosity = VERY_VERBOSE;
 
 	TArray<FString> Unused;
-	bool bExplicitPackages = false;
+	bool bExplicitPackages = !PackageNames.IsEmpty();
 
 	// Check to see if we have an explicit list of packages
 	for( int32 SwitchIdx = 0; SwitchIdx < Switches.Num(); SwitchIdx++ )
