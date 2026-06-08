@@ -330,29 +330,7 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 	{
 		UE_CLOGF( bShouldBuildHLOD, LogContentCommandlet, Display, "No maps found to save when building HLODs, checking Project Settings for Directory or Asset Path(s)" );
 
-		uint8 PackageFilter = NORMALIZE_DefaultFlags;
-		if ( Switches.Contains(TEXT("SKIPMAPS")) )
-		{
-			PackageFilter |= NORMALIZE_ExcludeMapPackages;
-		}
-		else if ( Switches.Contains(TEXT("MAPSONLY")) )
-		{
-			PackageFilter |= NORMALIZE_ExcludeContentPackages;
-		}
-
-		if (Switches.Contains(TEXT("PROJECTONLY")))
-		{
-			PackageFilter |= NORMALIZE_ExcludeEnginePackages;
-		}
-
-		if ( Switches.Contains(TEXT("SkipDeveloperFolders")) || Switches.Contains(TEXT("NODEV")) )
-		{
-			PackageFilter |= NORMALIZE_ExcludeDeveloperPackages;
-		}
-		else if ( Switches.Contains(TEXT("OnlyDeveloperFolders")) )
-		{
-			PackageFilter |= NORMALIZE_ExcludeNonDeveloperPackages;
-		}
+		uint8 PackageFilter = BuildPackageFilterFlags();
 
 		const FString AssetSearch = TEXT("*") + FPackageName::GetAssetPackageExtension();
 		const FString MapSearch = TEXT("*") + FPackageName::GetMapPackageExtension();
@@ -620,6 +598,36 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 	}
 
 	return 0;
+}
+
+uint8 UResavePackagesCommandlet::BuildPackageFilterFlags() const
+{
+	uint8 PackageFilter = NORMALIZE_DefaultFlags;
+
+	if ( Switches.Contains(TEXT("SKIPMAPS")) )
+	{
+		PackageFilter |= NORMALIZE_ExcludeMapPackages;
+	}
+	else if ( Switches.Contains(TEXT("MAPSONLY")) )
+	{
+		PackageFilter |= NORMALIZE_ExcludeContentPackages;
+	}
+
+	if (Switches.Contains(TEXT("PROJECTONLY")))
+	{
+		PackageFilter |= NORMALIZE_ExcludeEnginePackages;
+	}
+
+	if ( Switches.Contains(TEXT("SkipDeveloperFolders")) || Switches.Contains(TEXT("NODEV")) )
+	{
+		PackageFilter |= NORMALIZE_ExcludeDeveloperPackages;
+	}
+	else if ( Switches.Contains(TEXT("OnlyDeveloperFolders")) )
+	{
+		PackageFilter |= NORMALIZE_ExcludeNonDeveloperPackages;
+	}
+
+	return PackageFilter;
 }
 
 void UResavePackagesCommandlet::ParseSourceControlOptions(const TArray<FString>& Tokens)

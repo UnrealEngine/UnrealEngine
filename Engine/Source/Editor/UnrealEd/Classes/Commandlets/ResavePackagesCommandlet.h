@@ -182,6 +182,8 @@ protected:
 	 */
 	UNREALED_API virtual int32 InitializeResaveParameters( const TArray<FString>& Tokens, TArray<FString>& MapPathNames );
 
+	UNREALED_API uint8 BuildPackageFilterFlags() const;
+
 	UNREALED_API void ParseSourceControlOptions(const TArray<FString>& Tokens);
 
 	UNREALED_API void OnAddResaveOnDemandPackage(FName SystemName, FName PackageName);
