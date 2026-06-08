@@ -32,6 +32,7 @@
 
 #include "nvHLSLExtnsInternal.h"
 
+#ifndef __spirv__
 //----------------------------------------------------------------------------//
 //------------------------- Warp Shuffle Functions ---------------------------//
 //----------------------------------------------------------------------------//
@@ -161,13 +162,39 @@ int NvGetLaneId()
     g_NvidiaExt[index].opcode   =  NV_EXTN_OP_GET_LANE_ID;
     return g_NvidiaExt.IncrementCounter();
 }
+#endif
 
 // returns value of special register - specify subopcode from any of NV_SPECIALOP_* specified in nvShaderExtnEnums.h - other opcodes undefined behavior
+#ifdef __spirv__
+// https://github.khronos.org/SPIRV-Registry/extensions/KHR/SPV_KHR_shader_clock.html
+// https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html#_scope_id
+[[vk::ext_capability(5055)]]
+[[vk::ext_extension("SPV_KHR_shader_clock")]]
+[[vk::ext_instruction(/* OpReadClockKHR */ 5056)]]
+uint2 ReadClock(uint scope);
+
+uint NvGetSpecial(uint subOpCode)
+{
+	switch (subOpCode) {
+	case NV_SPECIALOP_GLOBAL_TIMER_LO:
+		return ReadClock(1).x;		// scope 1 == current device
+
+	case NV_SPECIALOP_GLOBAL_TIMER_HI:
+		return ReadClock(1).y;
+
+	//case NV_SPECIALOP_THREADLTMASK:
+	//case NV_SPECIALOP_FOOTPRINT_SINGLELOD_PRED:
+	}
+	return 0;
+}
+#else
 uint NvGetSpecial(uint subOpCode)
 {
     return __NvGetSpecial(subOpCode);
 }
+#endif
 
+#ifndef __spirv__
 //----------------------------------------------------------------------------//
 //----------------------------- FP16 Atmoic Functions-------------------------//
 //----------------------------------------------------------------------------//
@@ -2575,4 +2602,5 @@ do { \
     TraceRay(AccelerationStructure, 0, 0, 0, 0, _handle, (RayDesc)0, Payload); \
 } while(0)
 
+#endif
 #endif

@@ -20,6 +20,10 @@
 #	include "/Engine/Public/NvidiaExtensionsCommon.ush"
 #endif
 
+#if OVERRIDE_RAYTRACINGHITGROUPCOMMON_USH
+#	include "/Platform/Private/RayTracingHitGroupCommon.ush"
+#endif
+
 uint3 LoadIndices16Bit(ByteAddressBuffer SourceBuffer, uint OffsetInBytes)
 {
 	uint3 Result;

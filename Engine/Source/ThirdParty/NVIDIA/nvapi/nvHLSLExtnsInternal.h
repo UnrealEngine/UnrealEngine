@@ -29,6 +29,7 @@
 
 #include "nvShaderExtnEnums.h"
 
+#ifndef __spirv__
 struct NvShaderExtnStruct
 {
     uint   opcode;                  // opcode
@@ -952,4 +953,5 @@ void __NvRtCommitNonOpaqueBuiltinPrimitiveHit(uint rqFlags)
     uint handle = g_NvidiaExt.IncrementCounter();
 }
 
+#endif
 #endif
