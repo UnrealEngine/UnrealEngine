@@ -176,7 +176,11 @@ float VerseHangThreshold()
 		// bump the hang threshold as we are running every transaction nest at least *twice*.
 		if (AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry)
 		{
+			// New VM has the opposite problem - running too long can cause it to OOM,
+			// because the GC cannot yet terminate during a transaction: SOL-9553
+#if WITH_VERSE_BPVM
 			HangThreshold = VeryLargeHangThreshold;
+#endif
 		}
 #endif
 	}

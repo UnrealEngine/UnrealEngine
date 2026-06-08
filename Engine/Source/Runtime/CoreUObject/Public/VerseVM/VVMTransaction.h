@@ -309,8 +309,20 @@ struct AUTORTFM_DISABLE FTrail
 		if (Parent)
 		{
 			Parent->Log.Append(Context, Log);
+			Log.Empty();
 		}
-		Log.Empty();
+		else
+		{
+			// With no parent trail, wait for EnterVM's transaction to complete.
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+				FAllocationContext Context = FAllocationContextPromise{};
+				Log.Backtrack(Context);
+				Log.Empty();
+			});
+			AutoRTFM::OnCommit<AutoRTFM::EOpenBehavior::SameAsClosed>([this] {
+				Log.Empty();
+			});
+		}
 	}
 
 	void LogBeforeWrite(FAllocationContext Context, VPlaceholder::EMode& Mode)
