@@ -137,7 +137,8 @@ bool FLayeredMove_AnimRootMotionConsumer::GenerateMove(const FMoverTickStartData
 	if (DeltaSeconds > UE_KINDA_SMALL_NUMBER)
 	{
 		OutProposedMove.LinearVelocity = WorldSpaceRootMotion.GetTranslation() / DeltaSeconds;
-		OutProposedMove.AngularVelocityDegrees = FMath::RadiansToDegrees(WorldSpaceRootMotion.GetRotation().ToRotationVector() / DeltaSeconds);
+		const FQuat ShortestArcRootRotation = WorldSpaceRootMotion.GetRotation().GetShortestArcWith(FQuat::Identity);
+		OutProposedMove.AngularVelocityDegrees = FMath::RadiansToDegrees(ShortestArcRootRotation.ToRotationVector() / DeltaSeconds);
 	}
 
 #if !UE_BUILD_SHIPPING
