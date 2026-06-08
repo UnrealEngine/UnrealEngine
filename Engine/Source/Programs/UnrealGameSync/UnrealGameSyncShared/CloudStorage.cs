@@ -329,7 +329,7 @@ namespace UnrealGameSync
 			IOidcTokenInfo tokenInfo;
 			try
 			{
-				tokenInfo = await _tokenManager!.GetAccessToken(_providerName!, CancellationToken.None);
+				tokenInfo = await _tokenManager!.GetAccessToken(_providerName!, cancellationToken: CancellationToken.None);
 			}
 			catch (NotLoggedInException)
 			{
