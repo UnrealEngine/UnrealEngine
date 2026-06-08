@@ -90,6 +90,8 @@ public:
 protected:
 	DEFAULTINSTALLBUNDLEMANAGER_API virtual bool QueryPersistentBundleInfo(FInstallBundleSourcePersistentBundleInfo& SourceBundleInfo) const override;
 
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual bool ShouldProcessBundle(const FConfigFile& Config, const FString& Section) const override;
+
 	DEFAULTINSTALLBUNDLEMANAGER_API void OnNamedChunkInstall(const FNamedChunkCompleteCallbackParam& Param);
 
 	DEFAULTINSTALLBUNDLEMANAGER_API FName GetNamedChunkForBundle(FName BundleName) const;

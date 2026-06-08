@@ -416,6 +416,12 @@ bool FInstallBundleSourcePlatformChunkInstall::QueryPersistentBundleInfo(FInstal
 }
 
 
+bool FInstallBundleSourcePlatformChunkInstall::ShouldProcessBundle(const FConfigFile& Config, const FString& Section) const
+{
+	return InstallBundleUtil::IsPlatformInstallBundlePredicate(Config, Section);
+}
+
+
 void FInstallBundleSourcePlatformChunkInstall::GetContentState(TArrayView<const FName> BundleNames, EInstallBundleGetContentStateFlags Flags, FInstallBundleGetContentStateDelegate Callback)
 {
 	CSV_SCOPED_TIMING_STAT(InstallBundleManager, FInstallBundleSourcePlatformChunkInstall_GetContentState);

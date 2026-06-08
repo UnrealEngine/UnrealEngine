@@ -60,6 +60,9 @@ namespace InstallBundleUtil
 	// Returns true if this bundle should be included in a platform package
 	INSTALLBUNDLEMANAGER_API bool IsPlatformInstallBundlePredicate(const FConfigFile& InstallBundleConfig, const FString& Section);
 
+	// Returns true if this bundle should be included in a platform DLC package
+	INSTALLBUNDLEMANAGER_API bool IsPlatformDLCInstallBundlePredicate(const FConfigFile& InstallBundleConfig, const FString& Section);
+
 	// Returns an ordered regex list used to map files to bundles
 	// SectionPredicate can be used to exclude non-relavent bundles from the list
 	INSTALLBUNDLEMANAGER_API TArray<TPair<FString, TArray<FRegexPattern>>> LoadBundleRegexFromConfig(

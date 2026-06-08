@@ -45,6 +45,7 @@ public:
 
 protected:
 	virtual bool QueryPersistentBundleInfo(FInstallBundleSourcePersistentBundleInfo& SourceBundleInfo) const = 0;
+	virtual bool ShouldProcessBundle(const FConfigFile& Config, const FString& Section) const = 0;
 
 	template<typename T>
 	inline void StatsBegin(const InstallBundleUtil::FContentRequestStatsKey& Key, T State)

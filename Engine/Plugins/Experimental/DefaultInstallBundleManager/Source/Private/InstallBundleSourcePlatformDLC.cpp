@@ -288,6 +288,12 @@ bool FInstallBundleSourcePlatformDLC::QueryPersistentBundleInfo(FInstallBundleSo
 }
 
 
+bool FInstallBundleSourcePlatformDLC::ShouldProcessBundle(const FConfigFile& Config, const FString& Section) const
+{
+	return InstallBundleUtil::IsPlatformDLCInstallBundlePredicate(Config, Section);
+}
+
+
 void FInstallBundleSourcePlatformDLC::GetContentState(TArrayView<const FName> BundleNames, EInstallBundleGetContentStateFlags Flags, FInstallBundleGetContentStateDelegate Callback)
 {
 	CSV_SCOPED_TIMING_STAT(InstallBundleManager, FInstallBundleSourcePlatformDLC_GetContentState);

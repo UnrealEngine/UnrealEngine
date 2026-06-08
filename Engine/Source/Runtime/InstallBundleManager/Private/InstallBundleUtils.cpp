@@ -200,6 +200,14 @@ namespace InstallBundleUtil
 		return true;
 	}
 
+	bool IsPlatformDLCInstallBundlePredicate(const FConfigFile& InstallBundleConfig, const FString& Section)
+	{
+		FString PlatformDLCName;
+		InstallBundleConfig.GetString(*Section, TEXT("PlatformDLCName"), PlatformDLCName);
+
+		return !PlatformDLCName.IsEmpty();
+	}
+
 	TArray<TPair<FString, TArray<FRegexPattern>>> LoadBundleRegexFromConfig(
 		const FConfigFile& InstallBundleConfig, 
 		TFunctionRef<bool(const FConfigFile& InstallBundleConfig, const FString& Section)> SectionPredicate /*= AllInstallBundlePredicate*/)

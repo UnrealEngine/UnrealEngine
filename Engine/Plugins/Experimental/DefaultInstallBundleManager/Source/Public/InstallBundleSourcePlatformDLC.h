@@ -93,6 +93,8 @@ public:
 protected:
 	DEFAULTINSTALLBUNDLEMANAGER_API virtual bool QueryPersistentBundleInfo(FInstallBundleSourcePersistentBundleInfo& SourceBundleInfo) const override;
 
+	DEFAULTINSTALLBUNDLEMANAGER_API virtual bool ShouldProcessBundle(const FConfigFile& Config, const FString& Section) const override;
+
 	DEFAULTINSTALLBUNDLEMANAGER_API void OnDLCNotification(FName DLCName, IPlatformDLC::ENotification Notification, bool bSuccess);
 
 	DEFAULTINSTALLBUNDLEMANAGER_API TArray<FString> GetContentPathsForDLC( FName DLCName, FName BundleName );
