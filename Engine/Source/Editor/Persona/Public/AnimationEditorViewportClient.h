@@ -19,6 +19,7 @@
 #define UE_API PERSONA_API
 
 class FCanvas;
+class SDockTab;
 class UPersonaOptions;
 class USkeletalMeshSocket;
 struct FCompactHeapPose;
@@ -318,6 +319,27 @@ private:
 	 */
 	void UpdateAudioListener() const;
 
+	/** Applies this Animation Editor's persisted attenuation preference to the non-game-world flag on its preview world's audio device. */
+	void ApplyAudioAttenuationSetting();
+
+	/** Restores the global (UAudioEditorSettings) non-game-world attenuation baseline on this preview world's audio device. */
+	void RestoreGlobalAudioAttenuationSetting();
+
+	/** Tab-manager activation hook (active-tab change and tab foregrounding); both routes re-evaluate which editor owns the attenuation flag. */
+	void HandleActiveTabChanged(TSharedPtr<SDockTab> NewlyActivated, TSharedPtr<SDockTab> PreviouslyActivated);
+
+	/** Host-window activation hook, covering the case where the editor is brought forward by its title bar rather than by a tab. */
+	void HandleHostWindowActivated();
+
+	/** Host-window deactivation hook: when the editor's window loses focus to another window, release the global attenuation flag (no tab or activation event fires for this client otherwise). */
+	void HandleHostWindowDeactivated();
+
+	/** Applies this editor's preference when it is the foreground editor (its major tab is the active major tab of the active top-level window) and restores the baseline otherwise. bHostWindowActivating short-circuits the active-window test for the window-activation path, where Slate has not yet published the newly active window. */
+	void RefreshAudioAttenuationForActiveState(bool bHostWindowActivating);
+
+	/** Keeps HostWindowActivatedHandle bound to whichever window currently hosts OwnerTab, since tearing the editor into a new window changes the title bar we must watch. */
+	void UpdateHostWindowSubscription(const TSharedPtr<SDockTab>& OwnerTab);
+
 public:
 
 	/** persona config options **/
@@ -338,6 +360,21 @@ private:
 
 	/** Weak pointer back to asset editor we are embedded in */
 	TWeakPtr<class FAssetEditorToolkit> AssetEditorToolkitPtr;
+
+	/** Subscription to global tab foregrounding, which catches this editor's host tab (major tabs never raise active-tab changes). */
+	FDelegateHandle TabForegroundedHandle;
+
+	/** The window currently hosting this editor, tracked so window activation (e.g. a title-bar click) is followed and re-subscribed when the editor moves windows. */
+	TWeakPtr<class SWindow> SubscribedHostWindow;
+
+	/** Subscription to SubscribedHostWindow's activation event. */
+	FDelegateHandle HostWindowActivatedHandle;
+
+	/** Subscription to SubscribedHostWindow's deactivation event. */
+	FDelegateHandle HostWindowDeactivatedHandle;
+
+	/** True while this client currently owns the global non-game-world attenuation flag, guarding restore against stomping another editor. */
+	bool bHasAppliedAudioAttenuation = false;
 
 	// Current widget mode
 	UE::Widget::EWidgetMode WidgetMode;

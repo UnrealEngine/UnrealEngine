@@ -215,6 +215,12 @@ void UPersonaOptions::SetMuteAudio( bool bInMuteAudio )
 	SaveConfig();
 }
 
+void UPersonaOptions::SetUseAudioAttenuation( bool bInUseAudioAttenuation )
+{
+	bUseAudioAttenuation = bInUseAudioAttenuation;
+	SaveConfig();
+}
+
 void UPersonaOptions::SetViewFOV( FName InContext, float InViewFOV, int32 InViewportIndex )
 {
 	check(InViewportIndex >= 0 && InViewportIndex < 4);

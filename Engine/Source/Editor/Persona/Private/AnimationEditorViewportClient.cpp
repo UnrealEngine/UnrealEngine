@@ -33,6 +33,10 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "SAnimationEditorViewport.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SWindow.h"
 #include "AssetViewerSettings.h"
 #include "IPersonaEditorModeManager.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -250,17 +254,26 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	if(World)
 	{
 		World->bAllowAudioPlayback = !ConfigOption->bMuteAudio;
-
-		UAudioEditorSettings* AudioConfigOption = GetMutableDefault<UAudioEditorSettings>();
-		check(AudioConfigOption);
-		AudioConfigOption->SetUseAudioAttenuation(true);
 	}
-	
+
 	SetAudioFocus();
 }
 
 FAnimationViewportClient::~FAnimationViewportClient()
 {
+	// Stop following editor activation, then make sure closing this editor never leaves the global
+	// attenuation flag stuck on its value.
+	if (TabForegroundedHandle.IsValid())
+	{
+		FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(TabForegroundedHandle);
+	}
+	if (const TSharedPtr<SWindow> HostWindow = SubscribedHostWindow.Pin())
+	{
+		HostWindow->GetOnWindowActivatedEvent().Remove(HostWindowActivatedHandle);
+		HostWindow->GetOnWindowDeactivatedEvent().Remove(HostWindowDeactivatedHandle);
+	}
+	RestoreGlobalAudioAttenuationSetting();
+
 	CameraController = CachedDefaultCameraController;
 
 	// Unregistering the callbacks is mandatory, else we get random crashes
@@ -315,6 +328,12 @@ void FAnimationViewportClient::Initialize()
         }));
 	}
 
+	// Scope the attenuation preference to this editor by following a foreground event to catch the case where the user switches editors by their top-level tab or any interal tab.
+	TabForegroundedHandle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(FOnActiveTabChanged::FDelegate::CreateSP(this, &FAnimationViewportClient::HandleActiveTabChanged));
+
+	// If this editor is already the active tab, the activation event fired before we subscribed, so call HandleActiveTabChanged() now.
+	HandleActiveTabChanged(FGlobalTabmanager::Get()->GetActiveTab(), nullptr);
+
 	// Setup bones to draw on initialise
 	UpdateBonesToDraw();
 }
@@ -354,16 +373,143 @@ bool FAnimationViewportClient::IsAudioMuted() const
 
 void FAnimationViewportClient::OnToggleUseAudioAttenuation()
 {
-	UAudioEditorSettings* AudioConfigOption = GetMutableDefault<UAudioEditorSettings>();
-	check(AudioConfigOption);
-	AudioConfigOption->SetUseAudioAttenuation(!AudioConfigOption->IsUsingAudioAttenuation());
+	check(ConfigOption);
+	ConfigOption->SetUseAudioAttenuation(!ConfigOption->bUseAudioAttenuation);
+
+	// The editor is active when its own menu is used, so reflect the change on the device immediately.
+	ApplyAudioAttenuationSetting();
 }
 
 bool FAnimationViewportClient::IsUsingAudioAttenuation() const
 {
-	const UAudioEditorSettings* AudioConfigOption = GetDefault<UAudioEditorSettings>();
-	check(AudioConfigOption);
-	return AudioConfigOption->IsUsingAudioAttenuation();
+	check(ConfigOption);
+	return ConfigOption->bUseAudioAttenuation;
+}
+
+void FAnimationViewportClient::HandleActiveTabChanged(TSharedPtr<SDockTab> NewlyActivated, TSharedPtr<SDockTab> PreviouslyActivated)
+{
+	RefreshAudioAttenuationForActiveState(/*bHostWindowActivating*/ false);
+}
+
+void FAnimationViewportClient::HandleHostWindowActivated()
+{
+	// This fires only when our host window is being activated, so the window is active by definition even though FSlateApplication has not published it yet.
+	RefreshAudioAttenuationForActiveState(/*bHostWindowActivating*/ true);
+}
+
+void FAnimationViewportClient::HandleHostWindowDeactivated()
+{
+	// Losing the window to another one is the only path that raises no tab or activation event for this client,
+	// so release the flag directly. The old window is deactivated before activating the new one, so any
+	// editor in the newly focused window re-applies its own preference right after this.
+	RestoreGlobalAudioAttenuationSetting();
+}
+
+void FAnimationViewportClient::RefreshAudioAttenuationForActiveState(bool bHostWindowActivating)
+{
+	if (const TSharedPtr<FAssetEditorToolkit> Toolkit = AssetEditorToolkitPtr.Pin())
+	{
+		if (const TSharedPtr<FTabManager> MyTabManager = Toolkit->GetTabManager())
+		{
+			// The editor's host (major) tab is the anchor for every activation path: clicking a child tab, foregrounding
+			// the major tab, or activating the window all resolve to "is this editor's host tab the one in front?".
+			const TSharedPtr<SDockTab> OwnerTab = MyTabManager->GetOwnerTab();
+
+			// Follow whichever window hosts the editor now, since the title bar we must watch moves with it.
+			UpdateHostWindowSubscription(OwnerTab);
+
+			// The host window must be the active one. The window-activation path knows its window is becoming active before Slate publishes it, 
+			// so it passes bHostWindowActivating; other paths compare against the active top-level window.
+			const TSharedPtr<SWindow> HostWindow = SubscribedHostWindow.Pin();
+			const bool bHostWindowActive = HostWindow.IsValid() && (bHostWindowActivating || HostWindow == FSlateApplication::Get().GetActiveTopLevelWindow());
+
+			// Within the host window, this editor must be the one on display. A window can host several asset editors as major tabs, 
+			// so compare against the window's foreground major tab rather than just asking whether our tab is foreground in its own stack.
+			bool bIsForegroundEditor = false;
+			if (bHostWindowActive && OwnerTab.IsValid())
+			{
+				const FGlobalTabmanager::FWindowMajorTabsInfo MajorTabsInfo = FGlobalTabmanager::Get()->GetDockableWindowMajorTabsInfo(HostWindow.ToSharedRef());
+
+				bIsForegroundEditor = MajorTabsInfo.ActiveTab == OwnerTab;
+			}
+
+			if (bIsForegroundEditor)
+			{
+				ApplyAudioAttenuationSetting();
+
+				return;
+			}
+		}
+	}
+	
+	RestoreGlobalAudioAttenuationSetting();
+}
+
+void FAnimationViewportClient::UpdateHostWindowSubscription(const TSharedPtr<SDockTab>& OwnerTab)
+{
+	const TSharedPtr<SWindow> HostWindow = OwnerTab.IsValid()
+		? FSlateApplication::Get().FindWidgetWindow(OwnerTab.ToSharedRef())
+		: nullptr;
+
+	if (HostWindow == SubscribedHostWindow.Pin())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<SWindow> PreviousWindow = SubscribedHostWindow.Pin())
+	{
+		PreviousWindow->GetOnWindowActivatedEvent().Remove(HostWindowActivatedHandle);
+		PreviousWindow->GetOnWindowDeactivatedEvent().Remove(HostWindowDeactivatedHandle);
+	}
+
+	HostWindowActivatedHandle.Reset();
+	HostWindowDeactivatedHandle.Reset();
+	SubscribedHostWindow = HostWindow;
+
+	if (SubscribedHostWindow.IsValid())
+	{
+		HostWindowActivatedHandle = HostWindow->GetOnWindowActivatedEvent().AddSP(
+			this, &FAnimationViewportClient::HandleHostWindowActivated);
+		HostWindowDeactivatedHandle = HostWindow->GetOnWindowDeactivatedEvent().AddSP(
+			this, &FAnimationViewportClient::HandleHostWindowDeactivated);
+	}
+}
+
+void FAnimationViewportClient::ApplyAudioAttenuationSetting()
+{
+	check(PreviewScene);
+
+	if (UWorld* World = PreviewScene->GetWorld())
+	{
+		if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())
+		{
+			check(ConfigOption);
+			AudioDevice->SetUseAttenuationForNonGameWorlds(ConfigOption->bUseAudioAttenuation);
+			bHasAppliedAudioAttenuation = true;
+		}
+	}
+}
+
+void FAnimationViewportClient::RestoreGlobalAudioAttenuationSetting()
+{
+	check(PreviewScene);
+
+	if (!bHasAppliedAudioAttenuation)
+	{
+		return;
+	}
+
+	if (UWorld* World = PreviewScene->GetWorld())
+	{
+		if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())
+		{
+			const UAudioEditorSettings* DefaultAudioConfigOption = GetDefault<UAudioEditorSettings>();
+			check(DefaultAudioConfigOption);
+			AudioDevice->SetUseAttenuationForNonGameWorlds(DefaultAudioConfigOption->IsUsingAudioAttenuation());
+		}
+	}
+
+	bHasAppliedAudioAttenuation = false;
 }
 
 void FAnimationViewportClient::ToggleRotateCameraToFollowBone()
@@ -1686,14 +1832,16 @@ bool FAnimationViewportClient::InputAxis(const FInputKeyEventArgs& EventArgs)
 void FAnimationViewportClient::ReceivedFocus(FViewport* InViewport)
 {
 	FEditorViewportClient::ReceivedFocus(InViewport);
-	
+
 	UpdateAudioListener();
+
 	SetAudioFocus();
 }
 
 void FAnimationViewportClient::LostFocus(FViewport* InViewport)
 {
 	ClearAudioFocus();
+
 	FEditorViewportClient::LostFocus(InViewport);
 }
 
