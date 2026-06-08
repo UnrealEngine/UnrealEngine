@@ -5,7 +5,6 @@
 #include "JsonDomBuilder.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectWrapper.h"
-#include "Misc/Optional.h"
 #include "StructUtils/StructView.h"
 
 #include "ModelContextProtocolToolResults.generated.h"
@@ -58,11 +57,12 @@ struct FModelContextProtocolToolResult : public FJsonObjectWrapper
 	/**
 	 * Transient analytics annotation: when a tool dispatches to another tool (e.g. `call_tool`
 	 * resolving an inner toolset tool), it sets this to the resolved fully-qualified name so the
-	 * server can emit a second `ToolCall` analytics event for the inner target. Unset means no
-	 * inner dispatch occurred and only the outer tool's event is recorded. Not reflected,
+	 * server can emit a second `ToolCall` analytics event for the inner target. Empty means no
+	 * inner dispatch occurred and only the outer tool's event is recorded; the MCP spec guarantees
+	 * tool names are non-empty, so the empty string is an unambiguous sentinel. Not reflected,
 	 * not serialized, not replicated.
 	 */
-	TOptional<FString> ResolvedInnerToolName;
+	FString ResolvedInnerToolName;
 };
 
 namespace UE::ModelContextProtocol

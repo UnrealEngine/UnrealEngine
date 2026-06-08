@@ -878,10 +878,10 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		// name onto the result so per-tool analytics stay visible even when every invocation is
 		// routed through a single meta-dispatcher. The outer tool's event above remains queryable
 		// for total dispatcher volume.
-		if (Result.ResolvedInnerToolName.IsSet())
+		if (!Result.ResolvedInnerToolName.IsEmpty())
 		{
 			UE::ModelContextProtocol::Analytics::RecordToolCallEvent(
-				SessionId, Result.ResolvedInnerToolName.GetValue(), ToolCallDuration, bSuccess);
+				SessionId, Result.ResolvedInnerToolName, ToolCallDuration, bSuccess);
 		}
 
 		FString PrettyResultJson;
