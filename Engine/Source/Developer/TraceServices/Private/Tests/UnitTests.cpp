@@ -1,15 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "CoreMinimal.h"
+
+#include "CoreTypes.h"
 #include "Common/PagedArray.h"
 #include "Misc/AutomationTest.h"
+
 #include "TraceServices/Containers/SlabAllocator.h"
 
 namespace UE::Insights::Automation
 {
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPagedArrayFilteringTest, "UnrealInsights.UnitTests.Trace.Analysis.PagedArrayFiltering", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+FString GetUnitTestBaseName()
+{
+	return FString(TEXT("UnrealInsights.UnitTest.TraceServices."));
+}
 
-	bool operator!=(const FInt32Interval& lhs, const FInt32Interval& rhs)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPagedArrayFilteringTest, GetUnitTestBaseName() + TEXT("PagedArrayFiltering"), EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+
+bool operator!=(const FInt32Interval& lhs, const FInt32Interval& rhs)
 {
 	return lhs.Min != rhs.Min || lhs.Max != rhs.Max;
 }
@@ -82,5 +89,6 @@ bool FPagedArrayFilteringTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Overlaps for interval inside to after element-range"), Result, { 5,6 });
 
 	return !HasAnyErrors();
-	}
-}// namespace UE::Insights::Automation
+}
+
+} // namespace UE::Insights::Automation
