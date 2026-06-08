@@ -5490,32 +5490,18 @@ void USkinWeightsPaintTool::SelectAffected() const
 	const bool bIsControlDown = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetModifierKeys().IsControlDown() : false;
 	if (bIsShiftDown)
 	{
-		// ADD to selection
+		// Add to selection
 		Selection.SelectedCornerIDs.Append(CurrentSelection.SelectedCornerIDs);
 		Selection.SelectedCornerIDs.Append(AffectedVertices);
 	}
 	else if (bIsControlDown)
 	{		
-		// REMOVE from selection if all affected vertices are contained in the current selection
-		// ADD to the selection otherwise
-		const bool bRemoveFromSelection = Algo::AllOf(AffectedVertices, [&CurrentSelection](const int32 VertexIndex)
-			{
-				return CurrentSelection.SelectedCornerIDs.Contains(VertexIndex);
-			});
-
-		if (bRemoveFromSelection)
-		{
-			Selection.SelectedCornerIDs = CurrentSelection.SelectedCornerIDs.Difference(AffectedVertices);
-		}
-		else
-		{
-			Selection.SelectedCornerIDs.Append(CurrentSelection.SelectedCornerIDs);
-			Selection.SelectedCornerIDs.Append(AffectedVertices);
-		}
+		// Remove from selection
+		Selection.SelectedCornerIDs = CurrentSelection.SelectedCornerIDs.Difference(AffectedVertices);
 	}
 	else
 	{
-		// REPLACE selection
+		// Replace selection
 		Selection.SelectedCornerIDs = MoveTemp(AffectedVertices);
 	}
 	
