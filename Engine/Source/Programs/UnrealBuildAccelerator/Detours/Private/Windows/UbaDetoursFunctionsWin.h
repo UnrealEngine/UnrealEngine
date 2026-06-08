@@ -115,6 +115,7 @@
 	DETOURED_FUNCTION(WriteConsoleW) \
 	DETOURED_FUNCTION(ReadConsoleW) \
 	DETOURED_FUNCTION(VirtualAlloc) \
+	DETOURED_FUNCTION(AddVectoredExceptionHandler) \
 	DETOURED_FUNCTION(PathSearchAndQualifyW) \
 	DETOURED_FUNCTIONS_KERNELBASE_DEBUG \
 
@@ -274,7 +275,6 @@
 	DETOURED_FUNCTION(SetConsoleTitleW) \
 	DETOURED_FUNCTION(CreateConsoleScreenBuffer) \
 	DETOURED_FUNCTION(OpenProcess) \
-	DETOURED_FUNCTION(AddVectoredExceptionHandler) \
 	DETOURED_FUNCTION(RemoveVectoredExceptionHandler) \
 	DETOURED_FUNCTION(RaiseFailFastException) \
 	DETOURED_FUNCTION(SetErrorMode) \

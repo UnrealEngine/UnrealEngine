@@ -633,6 +633,12 @@ LPVOID Detoured_VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocation
 	return nullptr;
 }
 
+PVOID Detoured_AddVectoredExceptionHandler(ULONG First, PVECTORED_EXCEPTION_HANDLER Handler)
+{
+	DEBUG_LOG_TRUE(L"AddVectoredExceptionHandler", L"");
+	return True_AddVectoredExceptionHandler(0, Handler); // Must make sure it ends up after the lazy-cow exception handler
+}
+
 BOOL Detoured_PathSearchAndQualifyW(LPCWSTR pszPath, LPWSTR pszBuf, UINT cchBuf)
 {
 	FixPath2(pszPath, TStrlen(pszPath), g_virtualWorkingDir.data, g_virtualWorkingDir.count, pszBuf, cchBuf, nullptr);
@@ -4655,12 +4661,6 @@ HANDLE Detoured_OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dw
 	HANDLE h = True_OpenProcess(dwDesiredAccess, bInheritHandle, dwProcessId);
 	DEBUG_LOG_TRUE(L"OpenProcess", L"%u -> %llu", dwProcessId, u64(h));
 	return h;
-}
-
-PVOID Detoured_AddVectoredExceptionHandler(ULONG First, PVECTORED_EXCEPTION_HANDLER Handler)
-{
-	DEBUG_LOG_TRUE(L"AddVectoredExceptionHandler", L"");
-	return True_AddVectoredExceptionHandler(First, Handler);
 }
 
 ULONG Detoured_RemoveVectoredExceptionHandler(PVOID Handle)
