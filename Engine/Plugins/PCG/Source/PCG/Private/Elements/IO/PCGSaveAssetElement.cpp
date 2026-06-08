@@ -91,7 +91,18 @@ bool FPCGSaveDataAssetElement::ExecuteInternal(FPCGContext* Context) const
 		// Accept data if its pin matches any of the actual input pins
 		if (InputPins.FindByPredicate([&TaggedData](const FPCGPinProperties& Pin) { return TaggedData.Pin == Pin.Label; }))
 		{
-			Exporter->Data.TaggedData.Add(TaggedData);
+			// It is important that we check that the data is transient, otherwise it could have come from the outside.
+			// If it is not transient, we need to duplicate it.
+			if (TaggedData.Data->GetOuter() != GetTransientPackage())
+			{
+				FPCGTaggedData Copy = TaggedData;
+				Copy.Data = TaggedData.Data->DuplicateData(Context);
+				Exporter->Data.TaggedData.Add(Copy);
+			}
+			else
+			{
+				Exporter->Data.TaggedData.Add(TaggedData);
+			}
 		}
 	}
 
