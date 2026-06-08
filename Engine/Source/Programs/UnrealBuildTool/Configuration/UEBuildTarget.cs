@@ -4693,6 +4693,95 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Base name (without extension) of the script written next to the makefile for pre-clean steps
+		/// </summary>
+		public const string PreCleanScriptPrefix = "PreClean";
+
+		/// <summary>
+		/// Base name (without extension) of the script written next to the makefile for post-clean steps
+		/// </summary>
+		public const string PostCleanScriptPrefix = "PostClean";
+
+		/// <summary>
+		/// Writes a script for the pre-clean steps next to the target's makefile, so a clean can run it without loading the makefile.
+		/// </summary>
+		public void CreatePreCleanScript()
+		{
+			List<Tuple<string[], UEBuildPlugin?>> PreCleanCommandBatches = [];
+			if (ProjectDescriptor?.PreCleanSteps != null)
+			{
+				AddCustomBuildSteps(ProjectDescriptor.PreCleanSteps, null, PreCleanCommandBatches);
+			}
+			if (Rules.PreCleanSteps.Count > 0)
+			{
+				PreCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PreCleanSteps.ToArray(), null));
+			}
+			foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PreCleanSteps != null))
+			{
+				AddCustomBuildSteps(BuildPlugin.Descriptor.PreCleanSteps!, BuildPlugin, PreCleanCommandBatches);
+			}
+			WriteCleanScript(PreCleanScriptPrefix, PreCleanCommandBatches);
+		}
+
+		/// <summary>
+		/// Writes a script for the post-clean steps next to the target's makefile, so a clean can run it without loading the makefile.
+		/// </summary>
+		public void CreatePostCleanScript()
+		{
+			List<Tuple<string[], UEBuildPlugin?>> PostCleanCommandBatches = [];
+			if (ProjectDescriptor?.PostCleanSteps != null)
+			{
+				AddCustomBuildSteps(ProjectDescriptor.PostCleanSteps, null, PostCleanCommandBatches);
+			}
+			if (Rules.PostCleanSteps.Count > 0)
+			{
+				PostCleanCommandBatches.Add(new Tuple<string[], UEBuildPlugin?>(Rules.PostCleanSteps.ToArray(), null));
+			}
+			foreach (UEBuildPlugin BuildPlugin in BuildPlugins!.Where(x => x.Descriptor.PostCleanSteps != null))
+			{
+				AddCustomBuildSteps(BuildPlugin.Descriptor.PostCleanSteps!, BuildPlugin, PostCleanCommandBatches);
+			}
+			WriteCleanScript(PostCleanScriptPrefix, PostCleanCommandBatches);
+		}
+
+		/// <summary>
+		/// Writes a single combined script next to the target's makefile from the given command batches, expanding all variables.
+		/// Any existing script with this prefix is removed when there are no commands, so a clean never runs an out-of-date script.
+		/// </summary>
+		private void WriteCleanScript(string FilePrefix, List<Tuple<string[], UEBuildPlugin?>> CommandBatches)
+		{
+			DirectoryReference Directory = TargetMakefile.GetLocation(ProjectFile, TargetName, Platform, Architectures, Configuration, IntermediateEnvironment).Directory;
+			string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
+			FileReference ScriptFile = FileReference.Combine(Directory, $"{FilePrefix}{ScriptExtension}");
+
+			List<string> Commands = [];
+			foreach (Tuple<string[], UEBuildPlugin?> CommandBatch in CommandBatches)
+			{
+				Dictionary<string, string> Variables = GetTargetVariables(CommandBatch.Item2);
+				foreach (string Command in CommandBatch.Item1)
+				{
+					Commands.Add(Utils.ExpandVariables(Command, Variables));
+				}
+			}
+
+			if (Commands.Count == 0)
+			{
+				FileReference.Delete(ScriptFile);
+				return;
+			}
+
+			List<string> Contents = [];
+			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+			{
+				Contents.Add("@echo off");
+			}
+			Contents.AddRange(Commands);
+
+			DirectoryReference.CreateDirectory(ScriptFile.Directory);
+			File.WriteAllLines(ScriptFile.FullName, Contents);
+		}
+
+		/// <summary>
 		/// Creates scripts for executing the pre-build scripts
 		/// </summary>
 		public FileReference[] CreatePreBuildScripts()

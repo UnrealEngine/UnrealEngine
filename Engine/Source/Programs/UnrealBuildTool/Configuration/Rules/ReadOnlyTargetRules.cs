@@ -593,8 +593,11 @@ namespace UnrealBuildTool
 
 		public bool bOverrideBuildEnvironment => Inner.bOverrideBuildEnvironment;
 
-		public IReadOnlyList<TargetInfo> PreBuildTargets => Inner.PreBuildTargets;
+		public IReadOnlyList<string> PreCleanSteps => Inner.PreCleanSteps;
 
+		public IReadOnlyList<string> PostCleanSteps => Inner.PostCleanSteps;
+
+		public IReadOnlyList<TargetInfo> PreBuildTargets => Inner.PreBuildTargets;
 		public IReadOnlyList<string> PreBuildSteps => Inner.PreBuildSteps;
 
 		public IReadOnlyList<string> PostBuildSteps => Inner.PostBuildSteps;

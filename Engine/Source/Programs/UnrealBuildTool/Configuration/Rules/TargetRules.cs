@@ -2975,6 +2975,20 @@ namespace UnrealBuildTool
 		public List<TargetInfo> PreBuildTargets { get; } = [];
 
 		/// <summary>
+		/// Specifies a list of steps which should be executed before this target is cleaned, in the context of the host platform's shell.
+		/// The following variables will be expanded before execution:
+		/// $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
+		/// </summary>
+		public List<string> PreCleanSteps { get; } = [];
+
+		/// <summary>
+		/// Specifies a list of steps which should be executed after this target is cleaned, in the context of the host platform's shell.
+		/// The following variables will be expanded before execution:
+		/// $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
+		/// </summary>
+		public List<string> PostCleanSteps { get; } = [];
+
+		/// <summary>
 		/// Specifies a list of steps which should be executed before this target is built, in the context of the host platform's shell.
 		/// The following variables will be expanded before execution:
 		/// $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).

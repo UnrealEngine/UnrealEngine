@@ -90,6 +90,10 @@ namespace UnrealBuildTool
 			HashSet<FileReference> FilesToDelete = new HashSet<FileReference>();
 			HashSet<DirectoryReference> DirectoriesToDelete = new HashSet<DirectoryReference>();
 
+			List<FileReference> PreCleanScripts = [];
+			List<FileReference> PostCleanScripts = [];
+			HashSet<DirectoryReference> MakefileDirectories = [];
+
 			using (UbtTracer.StartActiveSpan("Find paths to clean"))
 			{
 				for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
@@ -174,8 +178,23 @@ namespace UnrealBuildTool
 					}
 
 					// Add all the makefiles and caches to be deleted
-					FilesToDelete.Add(TargetMakefile.GetLocation(Target.ProjectFile, Target.Name, Target.Platform, Target.Architectures, Target.Configuration, IntermediateEnvironment));
+					FileReference MakefileLocation = TargetMakefile.GetLocation(Target.ProjectFile, Target.Name, Target.Platform, Target.Architectures, Target.Configuration, IntermediateEnvironment);
+					FilesToDelete.Add(MakefileLocation);
 					FilesToDelete.UnionWith(SourceFileMetadataCache.GetFilesToClean(Target.ProjectFile));
+					MakefileDirectories.Add(MakefileLocation.Directory);
+
+					// Find any clean scripts the last build wrote next to the makefile
+					string ScriptExtension = (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64) ? ".bat" : ".sh";
+					FileReference PreCleanScript = FileReference.Combine(MakefileLocation.Directory, $"{UEBuildTarget.PreCleanScriptPrefix}{ScriptExtension}");
+					FileReference PostCleanScript = FileReference.Combine(MakefileLocation.Directory, $"{UEBuildTarget.PostCleanScriptPrefix}{ScriptExtension}");
+					if (FileReference.Exists(PreCleanScript))
+					{
+						PreCleanScripts.Add(PreCleanScript);
+					}
+					if (FileReference.Exists(PostCleanScript))
+					{
+						PostCleanScripts.Add(PostCleanScript);
+					}
 
 					// Add all the intermediate folders to be deleted
 					foreach (DirectoryReference BaseDir in BaseDirs)
@@ -224,6 +243,14 @@ namespace UnrealBuildTool
 					FilesToDelete.UnionWith(AdditionalFilesToDelete);
 					DirectoriesToDelete.UnionWith(AdditionalDirectoriesToDelete);
 				}
+			}
+
+			RunCleanScript(PreCleanScripts, bDryRun, Logger);
+
+			// Defer deleting the makefile directories until the post-clean scripts have run, since the scripts live there
+			if (!bDryRun)
+			{
+				DirectoriesToDelete.ExceptWith(MakefileDirectories);
 			}
 
 			// Ensure no overlap between directories
@@ -321,9 +348,17 @@ namespace UnrealBuildTool
 			DeleteDirectories.Wait();
 			DeleteFiles.Wait();
 
+			RunCleanScript(PostCleanScripts, bDryRun, Logger);
+
 			if (bDryRun)
 			{
 				return;
+			}
+
+			// Delete the makefile directories
+			foreach (DirectoryReference MakefileDirectory in MakefileDirectories.Where(DirectoryReference.Exists))
+			{
+				FileUtils.ForceDeleteDirectory(MakefileDirectory);
 			}
 
 			// Also clean all the remote targets
@@ -336,6 +371,27 @@ namespace UnrealBuildTool
 					RemoteMac.Clean(TargetDescriptor, Logger);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Runs the given clean scripts in the host platform's shell. On a dry run, lists the commands each script would run instead.
+		/// </summary>
+		private static void RunCleanScript(List<FileReference> Scripts, bool bDryRun, ILogger Logger)
+		{
+			if (bDryRun)
+			{
+				foreach (FileReference Script in Scripts)
+				{
+					Logger.LogInformation("    Running {Script}:", Script);
+					foreach (string Command in File.ReadAllLines(Script.FullName))
+					{
+						Logger.LogInformation("        {Command}", Command);
+					}
+				}
+				return;
+			}
+
+			Utils.ExecuteCustomBuildSteps([.. Scripts], Logger);
 		}
 	}
 }

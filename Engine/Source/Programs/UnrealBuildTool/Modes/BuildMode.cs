@@ -1328,6 +1328,10 @@ namespace UnrealBuildTool
 
 										makefile.PreBuildScripts = PreBuildScripts;
 
+										// Write the clean scripts next to the makefile so a clean can run them without loading the makefile
+										buildTarget.CreatePreCleanScript();
+										buildTarget.CreatePostCleanScript();
+
 										makefile.MemoryPerActionGB = buildTarget.Rules.MemoryPerActionGB;
 
 										// Save the additional command line arguments
