@@ -104,6 +104,15 @@ static FDualStructId MakeParametricId(FDualStructId Id, TConstArrayView<FInnerPr
 	return FDualStructId(GUE.Names.IndexStruct(GUE.Names.MakeParametricType(Type, Params)));
 }
 
+static FInnerPropertyId MakeInnerProperty(FType InnerType)
+{
+	const FConcreteTypenameId ConcreteName = InnerType.Name.IsParametric() 
+		? GUE.Names.Resolve(InnerType.Name.AsParametric()).Name.Get()
+		: InnerType.Name.AsConcrete();
+
+	return { GUE.Names.ResolveName(ConcreteName.Id).ToName(), FDualStructId(GUE.Names.IndexStruct(InnerType)) };
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
@@ -810,6 +819,7 @@ static bool IsNativeOrTransientStruct(const UStruct* Struct)
 struct FFieldBindings
 {
 	FDualStructId Bind(const FField* Property);
+	void BindFromSchema(FDualStructId Id);
 
 private:
 	FDualStructId BindEnum(FInnerPropertyId Underlying);
@@ -974,6 +984,53 @@ FDualStructId FFieldBindings::Bind(const FField* Property)
 		}
 	}
 	return GetPrimitivePropertyBindId(Property);
+}
+
+void FFieldBindings::BindFromSchema(FDualStructId Id)
+{
+	if (GUE.Customs.FindStruct(Id))
+	{
+		return;
+	}
+
+	const FType Type = GUE.Names.Resolve(Id);
+	check(Type.Name.IsParametric());
+
+	const FParametricTypeView ParametricType = GUE.Names.Resolve(Type.Name.AsParametric());
+	check(ParametricType.Name);
+	const TConstArrayView<FType> ParameterTypes(ParametricType.GetParameters());
+
+	const FDualStructId ContainerId(GUE.Names.IndexStruct({ Type.Scope, FTypenameId(ParametricType.Name.Get()) }));
+	if (ContainerId == GUE.Properties.ArrayProperty)
+	{
+		check(ParameterTypes.Num() == 1);
+		
+		// FParametricTypeView::Parameters is invalidated by later MakeParametricType (Index) calls,
+		// so copy the parameter type out before binding anything.
+		const FType ParameterType = ParameterTypes[0];
+		BindFromSchema(FDualStructId(GUE.Names.IndexStruct(ParameterType))); // Array properties can be nested
+		BindArray(MakeInnerProperty(ParameterType));
+	}
+	else if (ContainerId == GUE.Properties.SetProperty)
+	{
+		check(ParameterTypes.Num() == 1);
+		BindSet(MakeInnerProperty(ParameterTypes[0]));
+	}
+	else if (ContainerId == GUE.Properties.MapProperty)
+	{
+		check(ParameterTypes.Num() == 2);
+		BindMap(MakeInnerProperty(ParameterTypes[0]), MakeInnerProperty(ParameterTypes[1]));
+	}
+	else if (ContainerId == GUE.Properties.OptionalProperty)
+	{
+		check(ParameterTypes.Num() == 1);
+		BindOptional(MakeInnerProperty(ParameterTypes[0]));
+	}
+	else if (ContainerId == GUE.Properties.EnumProperty)
+	{
+		check(ParameterTypes.Num() == 1);
+		BindEnum(MakeInnerProperty(ParameterTypes[0]));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1218,8 +1275,9 @@ private:
 class FSchemaFieldBinder
 {
 public:
-	explicit FSchemaFieldBinder(FBindId InOwner)
-	: Owner(InOwner)
+	explicit FSchemaFieldBinder(FBindId InOwner, FFieldBindings& InCachedBindings = GCachedBindings)
+	: CachedBindings(InCachedBindings)
+	, Owner(InOwner)
 	{
 	}
 
@@ -1246,6 +1304,7 @@ public:
 			checkf(MemberStruct, TEXT("Dynamic struct member in %s"), *GUE.Debug.Print(Owner));
 
 			FDualStructId Id(RuntimeIds[MemberStruct.Id.Get().Idx]);
+			CachedBindings.BindFromSchema(Id);
 			Members.Emplace(Id);
 			Specs.Emplace(Id);
 			Names.Emplace(Name);
@@ -1263,6 +1322,7 @@ private:
 		return PlainProps::Declare({LowerCast(Owner), Super, 0, EMemberPresence::AllowSparse, Names, {Specs}});
 	}
 
+	FFieldBindings&									CachedBindings;
 	const FBindId									Owner;
 
 	TArray<FMemberId, TInlineAllocator<64>>			Names;
