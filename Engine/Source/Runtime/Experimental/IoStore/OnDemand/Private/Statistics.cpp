@@ -2246,16 +2246,65 @@ void FOnDemandInstallCacheStats::OnBlockDeleted(
 		BlockModAge = Now - BlockModification;
 	}
 
-	SendImmediateAnalytic(FOnDemandImmediateAnalytic
+	struct FAgeBucket
 	{
-		TEXT("IadCacheBlockDeleted"),
-		MakeAnalyticsEventAttributeArray(
-			TEXT("BlockAgeMinutes"), BlockAccessAge.GetTotalMinutes(),
-			TEXT("BlockModAgeMinutes"), BlockModAge.GetTotalMinutes(),
-			TEXT("FromDefrag"), bFromDefrag,
-			TEXT("CasType"), LexToString(CasType)
-		)
-	});
+		FTimespan Max = FTimespan::MaxValue();
+		int32 Count = 0;
+
+		FString GetNameString() const
+		{
+			if (Max < FTimespan::MaxValue())
+			{
+				return TEXT("ChunkAge") + Max.ToString(TEXT("%dd_%hh_%mm"));
+			}
+
+			return TEXT("ChunkAgeMax");
+		}
+	};
+
+	// Days, Hours, Minutes, Seconds
+	FAgeBucket Buckets[] = {
+		FAgeBucket{.Max{ 0, 0, 10, 0}},
+		FAgeBucket{.Max{ 0, 1,  0, 0}},
+		FAgeBucket{.Max{ 0, 8,  0, 0}},
+		FAgeBucket{.Max{ 1, 0,  0, 0}},
+		FAgeBucket{.Max{ 7, 0,  0, 0}},
+		FAgeBucket{.Max{14, 0,  0, 0}},
+		FAgeBucket{.Max{21, 0,  0, 0}},
+		FAgeBucket{.Max{28, 0,  0, 0}},
+		FAgeBucket{.Max{35, 0,  0, 0}},
+		FAgeBucket{}
+	};
+
+	for (const int64 Ticks : RemovedChunkCreationTicks)
+	{
+		const FTimespan Age = Now - FDateTime(Ticks);
+		for (FAgeBucket& Bucket : Buckets)
+		{
+			if (Age < Bucket.Max)
+			{
+				++Bucket.Count;
+				break;
+			}
+		}
+	}
+
+	FOnDemandImmediateAnalytic Event{ TEXT("IadCacheBlockDeleted") };
+
+	Event.AnalyticsArray.Reserve(4 + UE_ARRAY_COUNT(Buckets));
+	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray,
+		TEXT("BlockAgeMinutes"), BlockAccessAge.GetTotalMinutes(),
+		TEXT("BlockModAgeMinutes"), BlockModAge.GetTotalMinutes(),
+		TEXT("FromDefrag"), bFromDefrag,
+		TEXT("CasType"), LexToString(CasType)
+	);
+
+	for (const FAgeBucket& Bucket : Buckets)
+	{
+		Event.AnalyticsArray.Emplace(Bucket.GetNameString(), Bucket.Count);
+	}
+
+	SendImmediateAnalytic(MoveTemp(Event));
 }
 
 void FOnDemandInstallCacheStats::OnCacheUsage(
