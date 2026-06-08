@@ -946,13 +946,11 @@ void FMetaHumanCharacterViewportClient::SetShortcuts(const TArray<TPair<FText, F
 void FMetaHumanCharacterViewportClient::ShowFaceBonesOnCharacter(const bool InDrawFaceBones)
 {
 	bDrawFaceBones = InDrawFaceBones;
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::ShowBodyBonesOnCharacter(const bool InDrawBodyBones)
 {
 	bDrawBodyBones = InDrawBodyBones;
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshComponent* MetaHumanSkeletalMeshComponent, bool bIsFaceComponent, FPrimitiveDrawInterface* PDI)
@@ -1049,37 +1047,31 @@ void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshCompon
 void FMetaHumanCharacterViewportClient::ShowFaceNormalsOnCharacter(const bool InShowFaceNormals)
 {
 	WeakCharacterActor.Get()->SetShowNormalsOnFace(InShowFaceNormals);
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::ShowBodyNormalsOnCharacter(const bool InShowBodyNormals)
 {
 	WeakCharacterActor.Get()->SetShowNormalsOnBody(InShowBodyNormals);
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::ShowFaceTangentsOnCharacter(const bool InShowFaceTangents)
 {
 	WeakCharacterActor.Get()->SetShowTangentsOnFace(InShowFaceTangents);
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::ShowBodyTangentsOnCharacter(const bool InShowBodyTangents)
 {
 	WeakCharacterActor.Get()->SetShowTangentsOnBody(InShowBodyTangents);
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::ShowFaceBinormalsOnCharacter(const bool InShowFaceBinormals)
 {
 	WeakCharacterActor.Get()->SetShowBinormalsOnFace(InShowFaceBinormals);
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::ShowBodyBinormalsOnCharacter(const bool InShowBodyBinormals)
 {
 	WeakCharacterActor.Get()->SetShowBinormalsOnBody(InShowBodyBinormals);
-	Invalidate();
 }
 
 void FMetaHumanCharacterViewportClient::SetSelectedPoint(const FVector& InPoint)
