@@ -228,7 +228,7 @@ void TraceRadianceCacheProbeTexel(
 		float2 ProbeUV = (ProbeTexelCoord + ProbeTexelCenter) / float(TraceResolution);
 		float3 WorldConeDirection = EquiAreaSphericalMapping(ProbeUV);
 
-		// Evenly distributing the sphere solid angle among all cones instead of based on Octahedron distortion
+		// Evenly distributing the sphere solid angle among all cones
 		float ConeHalfAngle = acosFast(1.0f - 1.0f / (float)(TraceResolution * TraceResolution));
 
 		FRayDesc Ray;
@@ -299,7 +299,7 @@ void TraceRadianceCacheProbeTexel(
 		{
 			FConeTraceResult TraceResult = (FConeTraceResult)0;
 			TraceResult.Transparency = 1;
-			ApplySkylightToTraceResult(Ray.Direction, TraceResult);
+			ApplySkylightToTraceResult(Ray.Direction, TraceResolution, TraceResult);
 			Result.Radiance = TraceResult.Lighting;
 		}
 

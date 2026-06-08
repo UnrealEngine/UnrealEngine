@@ -6,6 +6,13 @@
 #include "SystemTextures.h"
 #include "TextureFallbacksRDG.h"
 
+static TAutoConsoleVariable<float> CVarLumenSkylightPrefilterMipBias(
+	TEXT("r.Lumen.SkylightPrefilterMipBias"),
+	16.0f,
+	TEXT("Mip bias applied to skylight lookup. 0 = use the mip that matches the probe being traced, 1 = sample skylight at 2x higher resolution than probe being traced. Currently only used by World Radiance Cache. Skylight prefiltering is disabled by default to prevent leaking indoors."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenSkylightLeakingRoughness(
 	TEXT("r.Lumen.SkylightLeaking.Roughness"),
 	0.3f,
@@ -57,6 +64,7 @@ void GetLumenCardTracingParameters(
 	TracingParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 	
 	TracingParameters.DiffuseColorBoost = 1.0f / FMath::Max(View.FinalPostProcessSettings.LumenDiffuseColorBoost, 1.0f);
+	TracingParameters.SkylightPrefilterMipBias = FMath::Clamp<float>(CVarLumenSkylightPrefilterMipBias.GetValueOnRenderThread(), 0.0f, 16.0f);
 	TracingParameters.SkylightLeakingColor = FMath::Max(View.FinalPostProcessSettings.LumenSkylightLeaking, 0.0f) * FVector3f(View.FinalPostProcessSettings.LumenSkylightLeakingTint);
 	TracingParameters.ReflectionSkylightLeakingAverageAlbedo = FMath::Max(CVarLumenSkylightLeakingReflectionAverageAlbedo.GetValueOnRenderThread(), 0.0f);
 	TracingParameters.SkylightLeakingRoughness = CVarLumenSkylightLeakingRoughness.GetValueOnRenderThread();

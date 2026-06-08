@@ -781,7 +781,7 @@ float MinSampleRadius;
 float MaxMeshSDFTraceDistance;
 float CachedLightingPreExposure;
 
-FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput)
+FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput, float TraceResolution)
 {
 	FConeTraceResult TraceResult;
 	TraceResult = (FConeTraceResult)0;
@@ -793,7 +793,7 @@ FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput)
 	TraceInput.bExpandSurfaceUsingRayTimeInsteadOfMaxDistance = false;
 
 	ConeTraceLumenSceneVoxels(TraceInput, TraceResult);
-	ApplySkylightToTraceResult(TraceInput.ConeDirection, TraceResult);
+	ApplySkylightToTraceResult(TraceInput.ConeDirection, TraceResolution, TraceResult);
 
 	if (CalculateIrradiance > 0)
 	{
@@ -878,7 +878,7 @@ void TraceFromProbesCS(
 
 			TraceInput.VoxelTraceStartDistance = CalculateVoxelTraceStartDistance(FinalMinTraceDistance, FinalMaxTraceDistance, MaxMeshSDFTraceDistance, bContinueCardTracing);
 
-			FConeTraceResult TraceResult = TraceForProbeTexel(TraceInput);
+			FConeTraceResult TraceResult = TraceForProbeTexel(TraceInput, TraceResolution);
 
 			#define DEBUG_VISUALIZE_SAMPLING_RESOLUTION 0
 			#if DEBUG_VISUALIZE_SAMPLING_RESOLUTION

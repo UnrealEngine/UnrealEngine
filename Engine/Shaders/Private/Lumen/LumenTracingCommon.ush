@@ -47,18 +47,24 @@ float3 EvaluateSkyRadiance(float3 Direction)
 	return SkyRadiance;
 }
 
-void ApplySkylightToTraceResult(float3 ConeDirection, inout FConeTraceResult TraceResult)
-{ 
+float SkylightPrefilterMipBias;
+
+void ApplySkylightToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, inout FConeTraceResult TraceResult)
+{
 #if ENABLE_DYNAMIC_SKY_LIGHT
 	if (ReflectionStruct.SkyLightParameters.y > 0)
 	{
-		float SkyAverageBrightness = 1.0f;
-		float TanConeAngle = 0.0f;
-		float Roughness = TanConeAngleToRoughness(TanConeAngle);
-
-		TraceResult.Lighting += GetSkyLightReflection(ConeDirection, Roughness, SkyAverageBrightness) * TraceResult.Transparency;
+		float PrefilterLevelFrom1x1 = log2(max(PrefilterCubemapResolution, 0.00001f));
+		float CubemapMaxMip = ReflectionStruct.SkyLightParameters.x;
+		float MipLevel = clamp(CubemapMaxMip - SkylightPrefilterMipBias - PrefilterLevelFrom1x1, 0.0f, CubemapMaxMip);
+		TraceResult.Lighting += TextureCubeSampleLevel(ReflectionStruct.SkyLightCubemap, SharedSkyLightCubemapSampler, ConeDirection, MipLevel).rgb * View.SkyLightColor.rgb * TraceResult.Transparency;
 	}
 #endif
+}
+
+void ApplySkylightToTraceResult(float3 ConeDirection, inout FConeTraceResult TraceResult)
+{ 
+	ApplySkylightToTraceResult(ConeDirection, 4096.0f, TraceResult);
 }
 
 float3 SkylightLeakingColor;
