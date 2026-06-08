@@ -67,6 +67,11 @@ public:
 
 	COREUOBJECT_API static void Deinitialize();
 
+	static bool IsInitialized()
+	{
+		return bIsInitialized;
+	}
+
 	// Space for objects that are fast to GC: they have no destructors and do not require census. Ideally most
 	// objects we allocate dynamically are fast.
 	COREUOBJECT_API static FSubspace* FastSpace;

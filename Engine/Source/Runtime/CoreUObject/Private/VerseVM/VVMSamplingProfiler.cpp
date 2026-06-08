@@ -155,6 +155,17 @@ void FSamplingProfiler::Start()
 
 uint32 FSamplingProfiler::Run()
 {
+	// The Verse channel can be enabled before the VM heap exists (e.g. an early Insights connection),
+	// which would start this thread before FContextImpl can allocate.
+	while (!FHeap::IsInitialized())
+	{
+		if (bStopRequested)
+		{
+			return 0;
+		}
+		FPlatformProcess::Sleep(1.0f / 1000.0f);
+	}
+
 	FIOContext::Create([this](FIOContext Context) {
 		bIsRunning = true;
 		while (true)
