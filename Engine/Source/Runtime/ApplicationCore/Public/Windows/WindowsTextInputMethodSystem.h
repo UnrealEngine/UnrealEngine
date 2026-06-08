@@ -83,6 +83,7 @@ public:
 	virtual void ActivateContext(const TSharedRef<ITextInputMethodContext>& Context) override;
 	virtual void DeactivateContext(const TSharedRef<ITextInputMethodContext>& Context) override;
 	virtual bool IsActiveContext(const TSharedRef<ITextInputMethodContext>& Context) const override;
+	virtual bool HasActiveContext() const override;
 
 private:
 

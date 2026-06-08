@@ -935,6 +935,11 @@ bool FWindowsTextInputMethodSystem::IsActiveContext(const TSharedRef<ITextInputM
 	return ActiveContext == Context;
 }
 
+bool FWindowsTextInputMethodSystem::HasActiveContext() const
+{
+	return ActiveContext.IsValid();
+}
+
 void FWindowsTextInputMethodSystem::OnIMEActivationStateChanged(const bool bIsEnabled)
 {
 	SCOPE_CYCLE_COUNTER(STAT_IMEWindowsOnIMEActivationStateChanged);

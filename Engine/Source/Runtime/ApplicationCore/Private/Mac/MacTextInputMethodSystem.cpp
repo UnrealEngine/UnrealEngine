@@ -264,4 +264,10 @@ bool FMacTextInputMethodSystem::IsActiveContext(const TSharedRef<ITextInputMetho
 	}
 	return false;
 }
+
+bool FMacTextInputMethodSystem::HasActiveContext() const
+{
+	// TODO: Implement. It's called from CanAutoSave every frame, so the implementation will need to be performant.
+	return false;
+}
 // ITextInputMethodSystem Interface End

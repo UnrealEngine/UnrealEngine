@@ -40,6 +40,7 @@
 #include "AssetCompilingManager.h"
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
+#include "GenericPlatform/ITextInputMethodSystem.h"
 
 namespace PackageAutoSaver
 {
@@ -1252,6 +1253,9 @@ bool FPackageAutoSaver::CanAutoSave(const bool bForceAutoSave) const
 	const bool bIsVREditorActive = IVREditorModule::Get().IsVREditorEnabled();	// @todo vreditor: Eventually we should support this while in VR (modal VR progress, with sufficient early warning)
 	const bool bIsInterchangeActive = UInterchangeManager::GetInterchangeManager().IsInterchangeActive();
 
+	const ITextInputMethodSystem* TextInputMethodSystem = FSlateApplication::Get().GetTextInputMethodSystem();
+	const bool bIsEditingText = TextInputMethodSystem ? TextInputMethodSystem->HasActiveContext() : false;
+
 	bool bIsSequencerPlaying = false;
 	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
 	{
@@ -1277,6 +1281,7 @@ bool FPackageAutoSaver::CanAutoSave(const bool bForceAutoSave) const
 		&& !bIsVREditorActive
 		&& !bIsSequencerPlaying
 		&& !bIsInterchangeActive
+		&& !bIsEditingText
 		&& bActiveModesAllowAutoSave;
 }
 

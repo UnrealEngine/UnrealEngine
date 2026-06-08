@@ -216,4 +216,9 @@ public:
 	 * @return	True if the context is active, false otherwise
 	 */
 	virtual bool IsActiveContext(const TSharedRef<ITextInputMethodContext>& Context) const = 0;
+
+	/**
+	 * Test to see whether there is an active context
+	 */
+	virtual bool HasActiveContext() const = 0;
 };
