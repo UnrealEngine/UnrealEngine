@@ -10,6 +10,7 @@
 #include "Widgets/SWidget.h"
 
 class FSpawnTabArgs;
+class FTabManager;
 class SDockTab;
 
 #define UE_API AUDIOINSIGHTS_API
@@ -37,6 +38,15 @@ namespace UE::Audio::Insights
 		virtual FName GetName() const = 0;
 		virtual FSlateIcon GetIcon() const = 0;
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) = 0;
+
+		// Stores the tab manager that owns this view's tab; injected at tab-spawner registration time.
+		virtual void SetOwningTabManager(const TSharedPtr<FTabManager>& InTabManager) { OwningTabManager = InTabManager; }
+
+		// Opens this view's tab if not docked, flashes it if docked but hidden, does nothing if already visible.
+		UE_API void DrawAttentionToTab();
+
+	protected:
+		TWeakPtr<FTabManager> OwningTabManager;
 	};
 
 	class FTraceDashboardViewFactoryBase : public IDashboardViewFactory

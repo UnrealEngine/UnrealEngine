@@ -37,6 +37,7 @@ namespace UE::Audio::Insights
 		FDelegateHandle OnUpdatePlotSelection;
 
 		FDelegateHandle OnProcessPlotData;
+		FDelegateHandle OnUserActivatedPlot;
 	};
 } // namespace UE::Audio::Insights
 

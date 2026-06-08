@@ -629,6 +629,8 @@ namespace UE::Audio::Insights
 			const FName& FactoryName = KVP.Key;
 			const TSharedPtr<IDashboardViewFactory>& Factory = KVP.Value;
 
+			Factory->SetOwningTabManager(DashboardTabManager);
+
 			DashboardTabManager->RegisterTabSpawner(FactoryName, FOnSpawnTab::CreateLambda([this, Factory](const FSpawnTabArgs& Args)
 			{
 				TSharedRef<SDockTab> DockTab = SNew(SDockTab)

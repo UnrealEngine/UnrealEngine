@@ -28,6 +28,10 @@ namespace UE::Audio::Insights
 
 		DECLARE_DELEGATE_ThreeParams(FOnUpdateAudioMeterInfo, const uint32 /*EntryId*/, const TSharedRef<FAudioMeterInfo>& /*AudioMeterInfo*/, const FText& /*Name*/);
 		UE_API inline static FOnUpdateAudioMeterInfo OnUpdateAudioMeterInfo;
+
+		// Fired only when the user enables a meter (after OnAddAudioMeter), never on trace lifecycle adds. Used to draw attention to the Audio Meters tab.
+		DECLARE_DELEGATE(FOnUserEnabledAudioMeter);
+		UE_API inline static FOnUserEnabledAudioMeter OnUserEnabledAudioMeter;
 	};
 } // namespace UE::Audio::Insights
 

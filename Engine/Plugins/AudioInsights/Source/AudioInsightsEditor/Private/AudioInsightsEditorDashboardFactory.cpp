@@ -1678,6 +1678,9 @@ namespace UE::Audio::Insights
 		{
 			const FName& FactoryName = KVP.Key;
 			const TSharedPtr<IDashboardViewFactory> Factory = KVP.Value;
+
+			Factory->SetOwningTabManager(DashboardTabManager);
+
 			DashboardTabManager->RegisterTabSpawner(FactoryName, FOnSpawnTab::CreateLambda([this, FactoryWeak = Factory.ToWeakPtr()](const FSpawnTabArgs& Args)
 			{
 				const TSharedPtr<IDashboardViewFactory> FactoryShared = FactoryWeak.Pin();

@@ -1,8 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/DashboardViewFactory.h"
 
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
+
 namespace UE::Audio::Insights
 {
+	void IDashboardViewFactory::DrawAttentionToTab()
+	{
+		const TSharedPtr<FTabManager> TabManager = OwningTabManager.Pin();
+		if (!TabManager.IsValid())
+		{
+			return;
+		}
+
+		const TSharedPtr<SDockTab> LiveTab = TabManager->FindExistingLiveTab(GetName());
+		if (!LiveTab.IsValid())
+		{
+			// Not docked anywhere: open it (this also brings it to the foreground of its stack).
+			TabManager->TryInvokeTab(GetName());
+		}
+		else if (!LiveTab->IsForeground())
+		{
+			// Docked but hidden behind another tab in its stack: flash to indicate an update.
+			LiveTab->FlashTab();
+		}
+	}
+
 	FTraceDashboardViewFactoryBase::FTraceDashboardViewFactoryBase()
 	{
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("TraceDashboardViewFactoryBase"), 0.0f, [this](float DeltaTime)

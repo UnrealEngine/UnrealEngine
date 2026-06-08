@@ -339,6 +339,7 @@ namespace UE::Audio::Insights
 		{
 			CheckedAudioBuses.Emplace(InAudioBusDashboardEntry.AudioBusId);
 			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InAudioBusDashboardEntry.AudioBusId, InAudioBusDashboardEntry.AudioMeterInfo, InAudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor, NAME_None);
+			FAudioMeterProvider::OnUserEnabledAudioMeter.ExecuteIfBound();
 		}
 		else
 		{

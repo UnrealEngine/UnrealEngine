@@ -3264,6 +3264,11 @@ namespace UE::Audio::Insights
 		}
 
 		BroadcastPlotUpdate();
+
+		if (bShowPlot)
+		{
+			OnUserActivatedPlot.Broadcast();
+		}
 	}
 
 	void FSoundDashboardViewFactory::SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)

@@ -15,6 +15,7 @@ namespace UE::Audio::Insights
 		FAudioMeterProvider::OnAddAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter);
 		FAudioMeterProvider::OnRemoveAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnRemoveAudioMeter);
 		FAudioMeterProvider::OnUpdateAudioMeterInfo.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::HandleOnUpdateAudioMeterInfo);
+		FAudioMeterProvider::OnUserEnabledAudioMeter.BindRaw(this, &FAudioMetersPanelDashboardViewFactory::DrawAttentionToTab);
 	}
 
 	FAudioMetersPanelDashboardViewFactory::~FAudioMetersPanelDashboardViewFactory()
@@ -22,6 +23,7 @@ namespace UE::Audio::Insights
 		FAudioMeterProvider::OnAddAudioMeter.Unbind();
 		FAudioMeterProvider::OnRemoveAudioMeter.Unbind();
 		FAudioMeterProvider::OnUpdateAudioMeterInfo.Unbind();
+		FAudioMeterProvider::OnUserEnabledAudioMeter.Unbind();
 	}
 
 	FName FAudioMetersPanelDashboardViewFactory::GetName() const

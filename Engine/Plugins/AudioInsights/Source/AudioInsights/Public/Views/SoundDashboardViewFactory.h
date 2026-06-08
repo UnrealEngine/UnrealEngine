@@ -123,6 +123,10 @@ namespace UE::Audio::Insights
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdatePlotSelection, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*SelectedEntries*/);
 		FOnUpdatePlotSelection OnUpdatePlotSelection;
 
+		// Fired only when the user activates a plot, never on filter-driven or streaming updates. Used to draw attention to the Plots tab.
+		DECLARE_MULTICAST_DELEGATE(FOnUserActivatedPlot);
+		FOnUserActivatedPlot OnUserActivatedPlot;
+
 	private:
 		UE_API void BindCommands();
 

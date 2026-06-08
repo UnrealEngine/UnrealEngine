@@ -426,6 +426,7 @@ namespace UE::Audio::Insights
 		{
 			CheckedSubmixes.Emplace(InSubmixDashboardEntry.SubmixId);
 			FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(InSubmixDashboardEntry.SubmixId, InSubmixDashboardEntry.AudioMeterInfo, InSubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor, FSoftObjectPath(InSubmixDashboardEntry.Name).GetAssetFName());
+			FAudioMeterProvider::OnUserEnabledAudioMeter.ExecuteIfBound();
 		}
 		else
 		{
