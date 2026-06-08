@@ -581,7 +581,11 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 				}
 				else
 				{
-					UE_LOGF(LogCore, Warning, "[%ls]: Couldn't find PerObjectConfig class %ls for %ls, config changes won't be reloaded.", *Pair.Key.ToString(), *ClassName, *ObjectName);
+					static TArray<FString> FakeClassesToSkip = { "DeviceProfileFragment" };
+					if (!FakeClassesToSkip.Contains(ClassName))
+					{
+						UE_LOGF(LogCore, Warning, "[%ls]: Couldn't find PerObjectConfig class %ls for %ls, config changes won't be reloaded.", *Pair.Key.ToString(), *ClassName, *ObjectName);
+					}
 				}
 			}
 			// Standard INI section case
