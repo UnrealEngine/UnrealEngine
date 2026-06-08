@@ -10,35 +10,48 @@
 
 #include "Insights/IUnrealInsightsModule.h"
 
+#define UE_API TRACEINSIGHTS_API
+
 DECLARE_LOG_CATEGORY_EXTERN(InsightsTestRunner, Log, All);
+
+namespace UE::Insights
+{
 
 class FInsightsTestRunner : public TSharedFromThis<FInsightsTestRunner>, public IInsightsComponent
 {
+private:
+	enum class ETestsState
+	{
+		NotStarted,
+		Running,
+		Finished,
+	};
+
 public:
-	TRACEINSIGHTS_API virtual ~FInsightsTestRunner();
+	UE_API virtual ~FInsightsTestRunner();
 
-	TRACEINSIGHTS_API void ScheduleCommand(const FString& InCmd);
+	UE_API virtual void Initialize(IUnrealInsightsModule& InsightsModule) override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void RegisterMajorTabs(IUnrealInsightsModule& InsightsModule) override;
+	UE_API virtual void UnregisterMajorTabs() override;
 
-	TRACEINSIGHTS_API virtual void Initialize(IUnrealInsightsModule& InsightsModule) override;
-	TRACEINSIGHTS_API virtual void Shutdown() override;
-	TRACEINSIGHTS_API virtual void RegisterMajorTabs(IUnrealInsightsModule& InsightsModule) override;
-	TRACEINSIGHTS_API virtual void UnregisterMajorTabs() override;
+	static UE_API TSharedPtr<FInsightsTestRunner> CreateInstance();
+	static UE_API TSharedPtr<FInsightsTestRunner> Get();
 
-	static TRACEINSIGHTS_API TSharedPtr<FInsightsTestRunner> CreateInstance();
-	static TRACEINSIGHTS_API TSharedPtr<FInsightsTestRunner> Get();
-
-	TRACEINSIGHTS_API bool Tick(float DeltaTime);
+	UE_API bool Tick(float DeltaTime);
 
 	void SetAutoQuit(bool InAutoQuit) { bAutoQuit = InAutoQuit; }
 	bool GetAutoQuit() const { return bAutoQuit; }
 
 	void SetInitAutomationModules(bool InInitAutomationModules) { bInitAutomationModules = InInitAutomationModules; }
 	bool GetInitAutomationModules() const { return bInitAutomationModules; }
-	TRACEINSIGHTS_API void RunTests();
+
+	UE_API void ScheduleCommand(const FString& InCmd);
+	UE_API void RunTests();
 
 private:
-	TRACEINSIGHTS_API TSharedRef<SDockTab> SpawnAutomationWindowTab(const FSpawnTabArgs& Args);
-	TRACEINSIGHTS_API void OnSessionAnalysisCompleted();
+	UE_API TSharedRef<SDockTab> SpawnAutomationWindowTab(const FSpawnTabArgs& Args);
+	UE_API void OnSessionAnalysisCompleted();
 
 private:
 	/** The delegate to be invoked when this manager ticks. */
@@ -53,12 +66,15 @@ private:
 
 	bool bAutoQuit = false;
 	bool bInitAutomationModules = false;
-	bool bIsRunningTests = false;
-	bool bIsAnalysisComplete = false;
+	ETestsState RunningTestsState = ETestsState::NotStarted;
 
-	static TRACEINSIGHTS_API const TCHAR* AutoQuitMsgOnComplete;
+	static UE_API const TCHAR* AutoQuitMsgOnComplete;
 
-	static TRACEINSIGHTS_API TSharedPtr<FInsightsTestRunner> Instance;
+	static UE_API TSharedPtr<FInsightsTestRunner> Instance;
 };
+
+} // namespace UE::Insights
+
+#undef UE_API
 
 #endif //UE_BUILD_SHIPPING && !WITH_EDITOR

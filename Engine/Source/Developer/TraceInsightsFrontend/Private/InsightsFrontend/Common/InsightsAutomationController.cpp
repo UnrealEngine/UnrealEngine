@@ -33,27 +33,9 @@ const TCHAR* FInsightsAutomationController::AutoQuitMsgOnComplete = TEXT("Applic
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsAutomationController::RunTests(const FString& InCmd)
+FInsightsAutomationController::~FInsightsAutomationController()
 {
-#if INSIGHTS_ENABLE_AUTOMATION
-	FString ActualCmd = InCmd.Replace(TEXT("\""), TEXT(""));
-	if (!ActualCmd.StartsWith(TEXT("Automation RunTests")))
-	{
-		UE_LOGF(InsightsAutomationController, Warning, "[FInsightsAutomationController] Command %ls does not start with Automation RunTests. Command will be ignored.", *InCmd);
-		return;
-	}
-
-	IAutomationControllerModule& AutomationControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>(TEXT("AutomationController"));
-	IAutomationControllerManagerRef AutomationControllerManager = AutomationControllerModule.GetAutomationController();
-
-	AutomationControllerManager->OnTestsComplete().AddLambda([this]()
-		{
-			RunningTestsState = ETestsState::Finished;
-		});
-
-	RunningTestsState = ETestsState::Running;
-	StaticExec(NULL, *ActualCmd);
-#endif
+	Shutdown();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -78,17 +60,46 @@ void FInsightsAutomationController::Initialize()
 	FModuleManager::Get().LoadModule("AutomationWorker");
 
 	// Register tick functions.
+	// Pump the automation controller/worker every frame (delay 0). In standalone Insights there is no
+	// engine loop ticking the worker, so this ticker is the only pump - a non-zero delay paces every
+	// automation test to that interval (a 1s delay made each test take ~1s).
 	OnTick = FTickerDelegate::CreateSP(this, &FInsightsAutomationController::Tick);
-	OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, 1.0f);
+	OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, 0.0f);
 #endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FInsightsAutomationController::~FInsightsAutomationController()
+void FInsightsAutomationController::Shutdown()
 {
 #if INSIGHTS_ENABLE_AUTOMATION
 	FTSTicker::RemoveTicker(OnTickHandle);
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FInsightsAutomationController::RunTests(const FString& InCmd)
+{
+#if INSIGHTS_ENABLE_AUTOMATION
+	FString ActualCmd = InCmd.Replace(TEXT("\""), TEXT(""));
+	if (!ActualCmd.StartsWith(TEXT("Automation RunTests")))
+	{
+		UE_LOGF(InsightsAutomationController, Warning, "[FInsightsAutomationController] Command %ls does not start with Automation RunTests. Command will be ignored.", *InCmd);
+		return;
+	}
+
+	IAutomationControllerModule& AutomationControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>(TEXT("AutomationController"));
+	IAutomationControllerManagerRef AutomationControllerManager = AutomationControllerModule.GetAutomationController();
+
+	AutomationControllerManager->OnTestsComplete().AddLambda(
+		[this]()
+		{
+			RunningTestsState = ETestsState::Finished;
+		});
+
+	RunningTestsState = ETestsState::Running;
+	StaticExec(NULL, *ActualCmd);
 #endif
 }
 
@@ -107,8 +118,8 @@ bool FInsightsAutomationController::Tick(float DeltaTime)
 
 	AutomationControllerModule.Tick();
 	AutomationWorkerModule.Tick();
-
 #endif
+
 	return true;
 }
 

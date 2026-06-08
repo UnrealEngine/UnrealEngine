@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "InsightsFrontend/ITraceInsightsFrontendModule.h"
-
 #include "CoreMinimal.h"
 #include "Logging/LogMacros.h"
 #include "Containers/Ticker.h"
+
+#include "InsightsFrontend/ITraceInsightsFrontendModule.h"
 
 #define UE_API TRACEINSIGHTSFRONTEND_API
 
@@ -17,6 +17,7 @@ namespace UE::Insights
 
 class FInsightsAutomationController : public TSharedFromThis<FInsightsAutomationController>
 {
+private:
 	enum class ETestsState
 	{
 		NotStarted,
@@ -28,6 +29,7 @@ public:
 	UE_API virtual ~FInsightsAutomationController();
 
 	UE_API virtual void Initialize();
+	UE_API virtual void Shutdown();
 
 	UE_API bool Tick(float DeltaTime);
 
@@ -42,8 +44,6 @@ private:
 
 	/** Handle to the registered OnTick. */
 	FTSTicker::FDelegateHandle OnTickHandle;
-
-	FString CommandToExecute;
 
 	bool bAutoQuit = false;
 	ETestsState RunningTestsState = ETestsState::NotStarted;

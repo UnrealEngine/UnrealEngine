@@ -26,9 +26,12 @@
 
 DEFINE_LOG_CATEGORY(InsightsTestRunner);
 
-#define LOCTEXT_NAMESPACE "InsightsTestRunner"
+#define LOCTEXT_NAMESPACE "UE::Insights::FInsightsTestRunner"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::Insights
+{
 
 TSharedPtr<FInsightsTestRunner> FInsightsTestRunner::Instance;
 
@@ -36,16 +39,8 @@ const TCHAR* FInsightsTestRunner::AutoQuitMsgOnComplete = TEXT("Application is c
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsTestRunner::ScheduleCommand(const FString& InCmd)
+FInsightsTestRunner::~FInsightsTestRunner()
 {
-	FString ActualCmd = InCmd.Replace(TEXT("\""), TEXT(""));
-	if (!ActualCmd.StartsWith(TEXT("Automation RunTests")))
-	{
-		UE_LOGF(InsightsTestRunner, Warning, "[InsightsTestRunner] Command %ls does not start with Automation RunTests. Command will be ignored.", *InCmd);
-		return;
-	}
-
-	CommandToExecute = ActualCmd;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -71,12 +66,14 @@ void FInsightsTestRunner::Initialize(IUnrealInsightsModule& InsightsModule)
 		FModuleManager::Get().LoadModule("AutomationWorker");
 	}
 
-	using namespace UE::Insights;
 	SessionAnalysisCompletedHandle = FInsightsManager::Get()->GetSessionAnalysisCompletedEvent().AddSP(this, &FInsightsTestRunner::OnSessionAnalysisCompleted);
 
 	// Register tick functions.
+	// Pump the automation controller/worker every frame (delay 0). In standalone Insights there is no
+	// engine loop ticking the worker, so this ticker is the only pump - a non-zero delay paces every
+	// automation test to that interval (a 1s delay made each test take ~1s).
 	OnTick = FTickerDelegate::CreateSP(this, &FInsightsTestRunner::Tick);
-	OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, 1.0f);
+	OnTickHandle = FTSTicker::GetCoreTicker().AddTicker(OnTick, 0.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -84,14 +81,14 @@ void FInsightsTestRunner::Initialize(IUnrealInsightsModule& InsightsModule)
 void FInsightsTestRunner::Shutdown()
 {
 	FTSTicker::RemoveTicker(OnTickHandle);
+
+	FInsightsManager::Get()->GetSessionAnalysisCompletedEvent().Remove(SessionAnalysisCompletedHandle);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FInsightsTestRunner::RegisterMajorTabs(IUnrealInsightsModule& InsightsModule)
 {
-	using namespace UE::Insights;
-
 	if (bInitAutomationModules)
 	{
 		const FInsightsMajorTabConfig& AutomationConfig = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::AutomationWindowTabId);
@@ -114,7 +111,6 @@ void FInsightsTestRunner::RegisterMajorTabs(IUnrealInsightsModule& InsightsModul
 
 void FInsightsTestRunner::UnregisterMajorTabs()
 {
-	using namespace UE::Insights;
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsManagerTabs::AutomationWindowTabId);
 }
 
@@ -142,6 +138,20 @@ TSharedPtr<FInsightsTestRunner> FInsightsTestRunner::Get()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FInsightsTestRunner::ScheduleCommand(const FString& InCmd)
+{
+	FString ActualCmd = InCmd.Replace(TEXT("\""), TEXT(""));
+	if (!ActualCmd.StartsWith(TEXT("Automation RunTests")))
+	{
+		UE_LOGF(InsightsTestRunner, Warning, "[InsightsTestRunner] Command %ls does not start with Automation RunTests. Command will be ignored.", *InCmd);
+		return;
+	}
+
+	CommandToExecute = ActualCmd;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FInsightsTestRunner::RunTests()
 {
 	if (CommandToExecute.IsEmpty())
@@ -152,32 +162,23 @@ void FInsightsTestRunner::RunTests()
 	IAutomationControllerModule& AutomationControllerModule = FModuleManager::LoadModuleChecked<IAutomationControllerModule>(TEXT("AutomationController"));
 	IAutomationControllerManagerRef AutomationControllerManager = AutomationControllerModule.GetAutomationController();
 
-	bool& bIsRunningTestsLocal = bIsRunningTests;
-	AutomationControllerManager->OnTestsComplete().AddLambda([&bIsRunningTestsLocal]()
+	AutomationControllerManager->OnTestsComplete().AddLambda(
+		[this]()
 		{
-			bIsRunningTestsLocal = false;
+			RunningTestsState = ETestsState::Finished;
 		});
 
-	bIsRunningTests = true;
+	RunningTestsState = ETestsState::Running;
 	StaticExec(NULL, *CommandToExecute);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FInsightsTestRunner::~FInsightsTestRunner()
-{
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FInsightsTestRunner::OnSessionAnalysisCompleted()
 {
-	RunTests();
-
-	bIsAnalysisComplete = true;
-
-	using namespace UE::Insights;
 	FInsightsManager::Get()->GetSessionAnalysisCompletedEvent().Remove(SessionAnalysisCompletedHandle);
+
+	RunTests();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -221,7 +222,7 @@ TSharedRef<SDockTab> FInsightsTestRunner::SpawnAutomationWindowTab(const FSpawnT
 
 bool FInsightsTestRunner::Tick(float DeltaTime)
 {
-	if (bAutoQuit && bIsAnalysisComplete && !bIsRunningTests)
+	if (bAutoQuit && RunningTestsState == ETestsState::Finished)
 	{
 		RequestEngineExit(AutoQuitMsgOnComplete);
 	}
@@ -237,6 +238,8 @@ bool FInsightsTestRunner::Tick(float DeltaTime)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+} // namespace UE::Insights
+
 #undef LOCTEXT_NAMESPACE
 
-#endif //UE_BUILD_SHIPPING && !WITH_EDITOR
+#endif // !UE_BUILD_SHIPPING && !WITH_EDITOR
