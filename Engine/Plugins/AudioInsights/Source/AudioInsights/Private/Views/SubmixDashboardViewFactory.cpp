@@ -149,7 +149,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SubmixDashboard_ClearMutesAndSolosText", "Clear All Mutes/Solos"), "SmallButtonText")
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SubmixDashboard_ClearMutesAndSolosText", "Clear All Submix Mutes/Solos"), "SmallButtonText")
 				];
 		}
 #endif // WITH_EDITOR && ENABLE_AUDIO_DEBUG
@@ -384,7 +384,7 @@ namespace UE::Audio::Insights
 
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
 			SAssignNew(DashboardWidget, SVerticalBox)
-			// Clear All Mutes/Solos
+			// Clear All Submix Mutes/Solos
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.HAlign(HAlign_Left)

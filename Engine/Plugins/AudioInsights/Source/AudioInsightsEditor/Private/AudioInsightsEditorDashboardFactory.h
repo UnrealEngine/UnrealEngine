@@ -64,6 +64,10 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> CreateEditorPreferencesButtonWidget();
 
+#if ENABLE_AUDIO_DEBUG
+		TSharedRef<SWidget> CreateToolbarClearMuteSoloButton();
+#endif // ENABLE_AUDIO_DEBUG
+
 		void SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId);
 		void InitDelegates();
 		TSharedRef<FTabManager::FLayout> GetDefaultTabLayout();

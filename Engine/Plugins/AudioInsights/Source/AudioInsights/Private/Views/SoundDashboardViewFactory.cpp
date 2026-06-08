@@ -891,14 +891,14 @@ namespace UE::Audio::Insights
 					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Solo", "SmallButtonText", SoloColorFunc, SoloTextFunc)
 				]
 			]
-			// Clear Mutes/Solos button
+			// Clear All Sound Mutes/Solos button
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(8.0f, 6.0f)
 			[
 				SNew(SButton)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-				.ToolTipText(LOCTEXT("SoundsDashboard_ClearMutesAndSolosTooltipText", "Clears all assigned mute/solo states."))
+				.ToolTipText(LOCTEXT("SoundsDashboard_ClearMutesAndSolosTooltipText", "Clears all assigned sound mute/solo states."))
 				.OnClicked_Lambda([this]()
 				{
 					ClearMutesAndSolos();
@@ -908,7 +908,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					FSlateStyle::Get().FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
+					FSlateStyle::Get().FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Sound Mutes/Solos"), "SmallButtonText")
 				]
 			];
 	}

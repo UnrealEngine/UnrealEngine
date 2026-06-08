@@ -2,6 +2,7 @@
 #include "AudioInsightsEditorDashboardFactory.h"
 
 #include "Async/Async.h"
+#include "Audio/AudioDebug.h"
 #include "Audio/AudioTraceUtil.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
@@ -90,6 +91,11 @@ namespace UE::Audio::Insights
 		static const FText EnableTracesDescriptionText = LOCTEXT("AudioDashboardEditor_EnableTracesButton_TooltipText", "Enables the Audio, Audio Mixer and Bookmark trace channels. Audio Insights will not function without these channels enabled.");
 		static const FText NoTracesEnabledWarningText = LOCTEXT("AudioDashboardEditor_NoTracesEnabledWarning_Text", "Audio Insights requires the Audio, Audio Mixer and Bookmark trace channels to be enabled to function.");
 		static const FText EnableThemNowText = LOCTEXT("AudioDashboardEditor_EnableNow_Text", "Enable them now?");
+
+#if ENABLE_AUDIO_DEBUG
+		static const FText ClearMutesAndSolosText        = LOCTEXT("AudioDashboardEditor_ClearMutesAndSolos_Text", "Clear All Mutes/Solos");
+		static const FText ClearMutesAndSolosTooltipText = LOCTEXT("AudioDashboardEditor_ClearMutesAndSolos_TooltipText", "Clears all assigned mute/solo states.");
+#endif // ENABLE_AUDIO_DEBUG
 
 		void ShowNotification(const FText& InText, const FText& InSubText)
 		{
@@ -660,6 +666,31 @@ namespace UE::Audio::Insights
 		return MenuBarBuilder.MakeWidget();
 	}
 
+#if ENABLE_AUDIO_DEBUG
+	TSharedRef<SWidget> FEditorDashboardFactory::CreateToolbarClearMuteSoloButton()
+	{
+		using namespace EditorDashboardFactoryPrivate;
+
+		const FSlateStyle& AudioInsightsStyle = FSlateStyle::Get();
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(ClearMutesAndSolosTooltipText)
+			.OnClicked_Lambda([this]()
+			{
+				if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
+				{
+					AudioDeviceManager->GetDebugger().ClearMutesAndSolos();
+				}
+
+				return FReply::Handled();
+			})
+			[
+				AudioInsightsStyle.CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", ClearMutesAndSolosText, "SmallButtonText")
+			];
+	}
+#endif // ENABLE_AUDIO_DEBUG
+
 	TSharedRef<SWidget> FEditorDashboardFactory::MakeMainToolbarWidget()
 	{
 		using namespace EditorDashboardFactoryPrivate;
@@ -822,7 +853,7 @@ namespace UE::Audio::Insights
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Center)
 					.AutoWidth()
-					.Padding(20.0f, 0.0f, 18.0f, 0.0f)
+					.Padding(8.0f, 0.0f, 8.0f, 0.0f)
 					[
 						SNew(SButton)
 						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
@@ -872,6 +903,48 @@ namespace UE::Audio::Insights
 							]
 						]
 					]
+
+#if ENABLE_AUDIO_DEBUG
+					// Separator
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SBox)
+						.HeightOverride(38.0f)
+						[
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+							.Thickness(2.0f)
+						]
+					]
+					// Clear all mutes/solos button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+					[
+						CreateToolbarClearMuteSoloButton()
+					]
+					// Separator
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SBox)
+						.HeightOverride(38.0f)
+						[
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+							.Thickness(2.0f)
+						]
+					]
+#endif // ENABLE_AUDIO_DEBUG
 
 					// World filter label
 					+ SHorizontalBox::Slot()
