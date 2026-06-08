@@ -643,11 +643,11 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 			check(PackageData->IsInStateProperty(EPackageStateProperty::Saving) || !PackageData->HasReferencedObjects());
 		});
 #endif
-	if (SavingPackageData)
+	for (UE::Cook::FPackageData* PackageData : SavingPackageData)
 	{
-		check(SavingPackageData->GetPackage());
-		GCKeepObjects.Add(SavingPackageData->GetPackage());
-		GCKeepPackageDatas.Add(SavingPackageData);
+		check(PackageData->GetPackage());
+		GCKeepObjects.Add(PackageData->GetPackage());
+		GCKeepPackageDatas.Add(PackageData);
 	}
 
 	// Notify every FGenerationHelper of the garbage collect
@@ -838,7 +838,10 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 	TSet<UObject*> SaveQueueObjectsThatStillExist;
 
 	// If garbage collection deleted a UPackage WHILE WE WERE SAVING IT, then we have problems.
-	check(!SavingPackageData || SavingPackageData->GetPackage() != nullptr);
+	for (UE::Cook::FPackageData* PackageData : SavingPackageData)
+	{
+		check(PackageData->GetPackage() != nullptr);
+	}
 
 	// If there was a GarbageCollect after we already started calling BeginCacheCookedPlatformData, then we
 	// have a list of the WeakObjectPtr to all objects in the package (FPackageData::CachedObjejectsInOuter)

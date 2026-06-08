@@ -34,11 +34,12 @@ namespace UE::Cook
 /** Local parameters and helper functions used by SaveCookedPackage */
 class FSaveCookedPackageContext
 {
-private: // Used only by UCookOnTheFlyServer, which has private access
-
+public:
 	FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTFS, UE::Cook::FPackageData& InPackageData,
 		TArrayView<const ITargetPlatform*> InPlatformsForPackage, UE::Cook::FTickStackData& StackData,
 		EReachability InCommitType);
+
+private:
 
 	// Hooks used by friends
 	void SetupPackage();

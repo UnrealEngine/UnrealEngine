@@ -424,7 +424,7 @@ private:
 	TUniquePtr<UE::Cook::FCookSandbox> SandboxFile;
 	FString SandboxFileOutputDirectory;
 	TUniquePtr<FAsyncIODelete> AsyncIODelete; // Helper for deleting the old cook directory asynchronously
-	bool bIsSavingPackage = false; // used to stop recursive mark package dirty functions
+
 	/**
 	 * Set to true during CookOnTheFly if a plugin is calling RequestPackage and we should therefore not make
 	 * assumptions about when platforms are done cooking
@@ -1446,6 +1446,8 @@ private:
 	EPackageWriterResult SavePackageBeginCacheForCookedPlatformData(FName PackageName,
 		const ITargetPlatform* TargetPlatform, TConstArrayView<UObject*> SaveableObjects, uint32 SaveFlags);
 
+	UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> SaveCookedPackageAsync(TSharedPtr<UE::Cook::FSaveCookedPackageContext> Context);
+
 	/** Cook (save) a package and process the results */
 	void SaveCookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
 	void CommitUncookedPackage(UE::Cook::FSaveCookedPackageContext& Context);
@@ -1707,8 +1709,8 @@ private:
 	TArray<UObject*> SoftGCPackageToObjectListBuffer;
 	/** Packages that were expected to be freed by the last Soft GC and we expect not to load again. */
 	TSet<FName> ExpectedFreedPackageNames;
-
-	UE::Cook::FPackageData* SavingPackageData = nullptr;
+	/** The set of package data currently being saved and not in the queue. Used by GC. */
+	TSet<UE::Cook::FPackageData*> SavingPackageData;
 	/** Helper struct for running cooking in diagnostic modes */
 	TUniquePtr<FDiffModeCookServerUtils> DiffModeHelper;
 

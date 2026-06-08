@@ -21,6 +21,7 @@
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "Containers/DirectoryTree.h"
 #include "Containers/RingBuffer.h"
+#include "Containers/StripedSet.h"
 #include "Cooker/CookActivePackage.h"
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
@@ -167,6 +168,7 @@
 #include "UObject/LinkerLoadImportBehavior.h"
 #include "UObject/MetaData.h"
 #include "UObject/ObjectSaveContext.h"
+#include "Tasks/TickingPipe.h"
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/SavePackage.h"
@@ -260,6 +262,12 @@ static FAutoConsoleVariableRef CookAllByDefaultCVar(
 	TEXT("Cook.CookAllByDefault"),
 	bCookAllByDefault,
 	TEXT("When FilesInPath is empty. Cook all packages by default."));
+
+static bool bAllowMultithreadedSave = false;
+static FAutoConsoleVariableRef AllowMultithreadedSaveCVar(
+	TEXT("Cook.AllowMultithreadedSave"),
+	bAllowMultithreadedSave,
+	TEXT("When enabled, some part of the save will be multithreaded."));
 
 }
 
@@ -509,7 +517,6 @@ UCookOnTheFlyServer::UCookOnTheFlyServer(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer),
 	CurrentCookMode(ECookMode::CookOnTheFly),
 	CookFlags(ECookInitializationFlags::None),
-	bIsSavingPackage(false),
 	AssetRegistry(nullptr)
 {
 }
@@ -525,9 +532,6 @@ UCookOnTheFlyServer::~UCookOnTheFlyServer()
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 	GetTargetPlatformManager()->GetOnTargetPlatformsInvalidatedDelegate().RemoveAll(this);
-#if WITH_ADDITIONAL_CRASH_CONTEXTS
-	FGenericCrashContext::OnAdditionalCrashContextDelegate().RemoveAll(this);
-#endif
 
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
@@ -5029,23 +5033,125 @@ void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 
 	}
 }
 
+// Some objects might be created during multithreaded save and we need to
+// remove the async flag when we're done otherwise they would leak for the duration
+// of the whole cook. By using this method, we make sure that we're robust against
+// any new regression that would be causing a leak otherwise.
+// We might want to report these as warnings/errors in the future so they get fixed.
+struct FSaveAsyncFlagRemoverScope : public FUObjectArray::FUObjectCreateListener
+{
+	TStripedSet<8, const UObjectBase*> NewObjects;
+
+	FSaveAsyncFlagRemoverScope()
+	{
+		GUObjectArray.AddUObjectCreateListener(this);
+	}
+	
+	~FSaveAsyncFlagRemoverScope()
+	{
+		GUObjectArray.RemoveUObjectCreateListener(this);
+
+		NewObjects.ForEach([](const UObjectBase* ObjectBase)
+		{
+			UObject* Object = const_cast<UObject*>(static_cast<const UObject*>(ObjectBase));
+			if (Object->HasAnyInternalFlags(EInternalObjectFlags::Async))
+			{
+				UE_LOGF(LogCook, Log, "Removing async flag after saving on %ls", *Object->GetFullName());
+				Object->ClearInternalFlags(EInternalObjectFlags::Async);
+			}
+		});
+	}
+
+	virtual void NotifyUObjectCreated(const class UObjectBase* Object, int32 Index) override
+	{
+		if (UE::IsSavingPackage())
+		{
+			NewObjects.Add(Object);
+		}
+	}
+
+	virtual void OnUObjectArrayShutdown() override {};
+};
+
 void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength,
 	int32& OutNumPushed, bool& bOutBusy, int32& OutNumAsyncWorkRetired)
 {
 	using namespace UE::Cook;
+	
+	FSaveAsyncFlagRemoverScope SaveAsyncFlagRemoverScope;
+	TArray<UE::Tasks::TTask<TSharedPtr<FSaveCookedPackageContext>>> SaveTasks;
+
 	OutNumPushed = 0;
 	OutNumAsyncWorkRetired = 0;
 	bOutBusy = false;
+	
+	// save as many packages as we can during our time slice
+	FPackageDataQueue& SaveQueue = PackageDatas->GetSaveQueue();
+
+	auto FinishPackage =
+		[this, &SaveQueue, &OutNumPushed](FSaveCookedPackageContext& Context)
+		{
+			FPackageData& PackageData = Context.PackageData;
+
+			if (Context.bHasTimeOut)
+			{
+				// Timeouts can occur because of new objects created during the save, so we need to update our object cache,
+				// so we call ReleaseCookedPlatformData and ClearObjectCache to clear it and recache on next attempt.
+				check(PackageData.GetState() == EPackageState::SaveActive);
+				// TODO: ReleaseCookedPlatformData is not valid for resetting the objectcache for a generator or generated
+				// package; we need to add a function to handle it on the GenerationHelper
+				check(!PackageData.GetGenerationHelper() && !PackageData.GetParentGenerationHelper());
+				ReleaseCookedPlatformData(PackageData, EStateChangeReason::RecreateObjectCache, EPackageState::SaveActive);
+				PackageData.ClearObjectCache();
+				if (PackageData.GetUrgency() > EUrgency::Normal)
+				{
+					SaveQueue.AddFront(&PackageData);
+				}
+				else
+				{
+					SaveQueue.Add(&PackageData);
+				}
+				return;
+			}
+
+			ReleaseCookedPlatformData(PackageData,
+				!Context.bHasRetryErrorCode ? EStateChangeReason::Completed : EStateChangeReason::DoneForNow,
+				EPackageState::Idle);
+			PromoteToSaveComplete(PackageData, ESendFlags::QueueAdd);
+
+			// The package was retired out of the save queue. Timed-out packages return early above and are
+			// re-queued instead, so they must not count as forward progress for save-busy detection.
+			++OutNumPushed;
+
+			// Plot a graph point in LLM as each package finishes its save, so per-package memory costs
+			// (e.g. the spike from saving a world) are visible rather than being averaged into a single
+			// per-Pump sample.
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			FLowLevelMemTracker::Get().UpdateStatsPerFrame();
+#endif
+		};
 
 	UE_SCOPED_HIERARCHICAL_COOKTIMER(SavingPackages);
 	check(IsInGameThread());
 	ON_SCOPE_EXIT
 	{
+		// Drain the engine-wide async-save pipe until every launched save task is done.
+		UE::Tasks::FTickingPipe& AsyncSavePipe = UPackage::GetAsyncSavePipe();
+		for (auto& Task : SaveTasks)
+		{
+			while (!Task.IsCompleted())
+			{
+				if (AsyncSavePipe.PumpUntilIdle() == 0)
+				{
+					FPlatformProcess::SleepNoStats(0.0f);
+				}
+			}
+			FinishPackage(*Task.GetResult());
+		}
+
 		PumpHasExceededMaxMemory(StackData.ResultFlags);
 	};
 
-	// save as many packages as we can during our time slice
-	FPackageDataQueue& SaveQueue = PackageDatas->GetSaveQueue();
 	const uint32 OriginalPackagesToSaveCount = SaveQueue.Num();
 	uint32 HandledCount = 0;
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> PlatformsForPackage;
@@ -5271,37 +5377,18 @@ void UCookOnTheFlyServer::PumpRuntimeSaves(UE::Cook::FTickStackData& StackData, 
 			}
 		}
 
-		FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime);
-		SaveCookedPackage(Context);
-		if (Context.bHasTimeOut)
+		if (UE::Cook::bAllowMultithreadedSave)
 		{
-			// Timeouts can occur because of new objects created during the save, so we need to update our object cache,
-			// so we call ReleaseCookedPlatformData and ClearObjectCache to clear it and recache on next attempt.
-			check(PackageData.GetState() == EPackageState::SaveActive);
-			// TODO: ReleaseCookedPlatformData is not valid for resetting the objectcache for a generator or generated
-			// package; we need to add a function to handle it on the GenerationHelper
-			check(!PackageData.GetGenerationHelper() && !PackageData.GetParentGenerationHelper());
-			ReleaseCookedPlatformData(PackageData, EStateChangeReason::RecreateObjectCache, EPackageState::SaveActive);
-			PackageData.ClearObjectCache();
-			if (PackageData.GetUrgency() > EUrgency::Normal)
-			{
-				SaveQueue.AddFront(&PackageData);
-			}
-			else
-			{
-				SaveQueue.Add(&PackageData);
-			}
-			continue;
+			SaveTasks.Add(
+				SaveCookedPackageAsync(MakeShared<FSaveCookedPackageContext>(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime))
+				);
 		}
-
-		ReleaseCookedPlatformData(PackageData,
-			!Context.bHasRetryErrorCode ? EStateChangeReason::Completed : EStateChangeReason::DoneForNow,
-			EPackageState::Idle);
-		PromoteToSaveComplete(PackageData, ESendFlags::QueueAdd);
-		++OutNumPushed;
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-		FLowLevelMemTracker::Get().UpdateStatsPerFrame();
-#endif
+		else
+		{
+			FSaveCookedPackageContext Context(*this, PackageData, PlatformsForPackage, StackData, EReachability::Runtime);
+			SaveCookedPackage(Context);
+			FinishPackage(Context);
+		}
 	}
 }
 
@@ -5728,7 +5815,7 @@ void UCookOnTheFlyServer::MarkPackageDirtyForCooker(UPackage* Package, bool bAll
 		return;
 	}
 
-	if (bIsSavingPackage)
+	if (UE::IsSavingPackage())
 	{
 		return;
 	}
@@ -6430,10 +6517,10 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	// and that value is high enough to get multithreaded async loading using all cores.
 	if (IsAsyncLoadingMultithreaded())
 	{
-		DesiredLoadQueueLength = 256;
+		DesiredLoadQueueLength = 128;
 		LoadBatchSize = DesiredLoadQueueLength;
-		RequestBatchSize = DesiredLoadQueueLength;
-		MaxPreloadAllocated = DesiredLoadQueueLength;
+		RequestBatchSize = DesiredLoadQueueLength * 2;
+		MaxPreloadAllocated = DesiredLoadQueueLength * 2;
 	}
 	else
 	{

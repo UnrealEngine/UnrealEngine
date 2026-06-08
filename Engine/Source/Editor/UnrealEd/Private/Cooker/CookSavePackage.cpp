@@ -44,6 +44,7 @@
 #include "Logging/LogMacros.h"
 #include "Serialization/ArchiveCookData.h"
 #include "TargetDomain/TargetDomainUtils.h"
+#include "Async/InheritedGuardValue.h"
 #include "Templates/GuardValueAccessors.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
@@ -51,6 +52,8 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/ObjectSaveOverride.h"
+#include "Tasks/TickingPipe.h"
+#include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
@@ -68,6 +71,248 @@ UE_TRACE_EVENT_END()
 
 LLM_DEFINE_TAG(Cooker_SavePackage);
 
+struct FTaskTime
+{
+	std::atomic<uint64> GameThreadTime = 0;
+	std::atomic<uint64> WorkerThreadTime = 0;
+
+	static uint64 GetTime() { return FPlatformTime::Cycles64(); }
+
+	static void SumTime(const uint64& Start, FTaskTime& Time)
+	{
+		if (IsInGameThread())
+		{
+			Time.GameThreadTime.fetch_add(FPlatformTime::Cycles64() - Start, std::memory_order_relaxed);
+		}
+		else
+		{
+			Time.WorkerThreadTime.fetch_add(FPlatformTime::Cycles64() - Start, std::memory_order_relaxed);
+		}
+	}
+};
+
+// This function decompose the synchroneous SaveCookedPackage into tasks so it's easier to compose and multithread.
+UE::Tasks::TTask<TSharedPtr<UE::Cook::FSaveCookedPackageContext>> UCookOnTheFlyServer::SaveCookedPackageAsync(TSharedPtr<UE::Cook::FSaveCookedPackageContext> Context)
+{
+	using namespace UE::Cook;
+
+	UE_INHERITED_SCOPED_HIERARCHICAL_CUSTOM_COOKTIMER_AND_DURATION(SaveCookedPackage, DetailedCookStats::TickCookOnTheSideSaveCookedPackageTimeSec)
+		UE_ADD_CUSTOM_COOKTIMER_META(SaveCookedPackage, PackageName, *WriteToString<256>(Context->PackageData.GetFileName()));
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UCookOnTheFlyServer::SaveCookedPackageAsync);
+
+	UPackage* Package = Context->Package;
+	uint32 OriginalPackageFlags = Package->GetPackageFlags();
+	
+	// SavePackage can CollectGarbage, so we need to store the currently-unqueued PackageData in a separate variable that we register for garbage collection
+	SavingPackageData.Add(&Context->PackageData);
+
+	Context->SetupPackage();
+
+	// This stateful extension will gather the time spent on the whole task chain.
+	UE::FInheritedContextExtension TaskTimingExtension = UE::MakeStatefulInheritedContextExtension<&FTaskTime::GetTime, &FTaskTime::SumTime, FTaskTime>();
+
+	// Activate the extension
+	UE::FInheritedContextExtensionScope ActivateTiming(TaskTimingExtension);
+	
+	// The OutputCookingWarnings will be passed on the whole task chain using InheritedGuardValue functionality
+	TInheritedGuardValueAccessors<&GetOutputCookingWarnings, &SetOutputCookingWarnings> ScopedOutputCookerWarnings(IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings));
+	
+	// For legacy reasons, GIsCookerLoadingPackage needs to be set during save. Some classes use it to conditionally
+	// execute cook operations in both save and load
+	// 
+	// GIsCookerLoadingPackage doesn't make sense in an async world. Make sure we're inside a cook commandlet since all code paths 
+	// looking at GIsCookerLoadingPackage also look at IsRunningCookCommandlet(), giving us the same behavior.
+	check(IsRunningCookCommandlet());
+
+	TArray<UE::Tasks::FTask> SavePlatformTasks;
+	for (int32 PlatformIndex = 0; PlatformIndex < Context->PlatformsForPackage.Num(); ++PlatformIndex)
+	{
+		// Launch on the async save pipe since we need this to run on the game thread with other save tasks.
+		UE::Tasks::FTask SavePlatformTask =
+			UPackage::GetAsyncSavePipe().Launch(
+				TEXT("SavePlatformTask"),
+				[this, OriginalPackageFlags, Context, PlatformIndex]()
+				{
+					check(IsInGameThread());
+					TRACE_CPUPROFILER_EVENT_SCOPE(SavePlatformTask);
+
+					const ITargetPlatform* TargetPlatform = Context->PlatformsForPackage[PlatformIndex];
+					Context->SetupPlatform(TargetPlatform, PlatformIndex);
+					if (Context->bPlatformSetupSuccessful)
+					{
+						UE_SCOPED_HIERARCHICAL_COOKTIMER(GEditorSavePackage);
+						UE_TRACK_REFERENCING_PLATFORM_SCOPED(TargetPlatform);
+
+						struct FMultiPassContext
+						{
+							FMultiPassContext(const ITargetPlatform& InTargetPlatform, FArchiveCookContext& InCookContext)
+								: CookData(InTargetPlatform, InCookContext)
+							{
+							}
+
+							FArchiveCookData CookData;
+							FSavePackageResultStruct AuthoritativeResult = ESavePackageResult::Error;
+							bool bIsFirstPass = true;
+							TFunction<void(TSharedRef<FMultiPassContext> MultiPassContext, FSavePackageResultStruct&& SavePackageResult)> EndSave;
+							TMap<UObject*, FObjectSaveOverride> SaveOverrides;
+						};
+						
+						auto MultiPassContext = MakeShared<FMultiPassContext>(*TargetPlatform, *Context->ArchiveCookContext);
+
+						FSavePackageArgs SaveArgs;
+						SaveArgs.TopLevelFlags = Context->FlagsToCook;
+						SaveArgs.bForceByteSwapping = Context->bEndianSwap;
+						SaveArgs.bWarnOfLongFilename = false;
+						SaveArgs.SaveFlags = Context->SaveFlags;
+						SaveArgs.ArchiveCookData = &MultiPassContext->CookData;
+						SaveArgs.bSlowTask = false;
+						SaveArgs.SavePackageContext = Context->SavePackageContext;
+						SaveArgs.InOutSaveOverrides = &MultiPassContext->SaveOverrides;
+
+						Context->PackageWriter->UpdateSaveArguments(SaveArgs);
+
+						// This scope is inherited and will follow the whole task chain.
+						UE::Cook::FScopedCookActivePackage ScopedActivePackage(Context->PackageData.GetPackageName(), NAME_None);
+						if (bSkipSave)
+						{
+							Context->SavePackageResult = ESavePackageResult::Success;
+							++this->StatSavedPackageCount;
+							Context->FinishPlatform();
+						}
+						else
+						{
+							auto ScheduleSave =
+								[this, Context, SaveArgs](TSharedRef<FMultiPassContext> MultiPassContext)
+								{
+									// This is captured automatically and propagated to the whole task chain by FInheritedContext
+									LLM_SCOPE_BYTAG(Cooker_SavePackage);
+
+									auto SaveTask = GEditor->SaveAsync(Context->Package, Context->World, *Context->PlatFilename, SaveArgs);
+
+									// Launch on the async save pipe since we need this to run on the game thread with other save tasks.
+									auto EndSaveTask =
+										UPackage::GetAsyncSavePipe().Launch(
+											TEXT("EndSave"),
+											[MultiPassContext, SaveTask]() mutable
+											{
+												MultiPassContext->EndSave(MultiPassContext, MoveTemp(SaveTask.GetResult()));
+											},
+											SaveTask,
+											LowLevelTasks::ETaskPriority::Normal
+										);
+
+									// Make sure this task cannot trigger subsequents before the save is done
+									UE::Tasks::AddNested(EndSaveTask);
+								};
+
+							MultiPassContext->EndSave =
+								[this, Context, SaveArgs, ScheduleSave](TSharedRef<FMultiPassContext> MultiPassContext, FSavePackageResultStruct&& SavePackageResult) mutable
+								{
+									check(IsInGameThread());
+
+									TRACE_CPUPROFILER_EVENT_SCOPE(EndSave);
+
+									Context->SavePackageResult = MoveTemp(SavePackageResult);
+
+									const bool bIsAnotherSaveNeeded = Context->PackageWriter->IsAnotherSaveNeeded(Context->SavePackageResult, SaveArgs);
+									if (MultiPassContext->bIsFirstPass)
+									{
+										MultiPassContext->AuthoritativeResult = MoveTemp(Context->SavePackageResult);
+										MultiPassContext->bIsFirstPass = false;
+									}
+
+									if (bIsAnotherSaveNeeded)
+									{
+										// We must not try a second save of a package while the first save is still in flight.
+										// The optimal solution is to wait for ONLY the package that needs a second save, but we don't
+										// have the bookkeeping data to do that, so we have to wait for all async package writes to complete.
+										UPackage::WaitForAsyncFileWrites();
+
+										// Add an additional save task
+										ScheduleSave(MultiPassContext);
+										return;
+									}
+
+									Context->SavePackageResult = MoveTemp(MultiPassContext->AuthoritativeResult);
+
+									// If package was actually saved check with asset manager to make sure it wasn't excluded for being a
+									// development or never cook package. But skip sending the warnings from this check if it was editor-only.
+									if (Context->SavePackageResult == ESavePackageResult::Success)
+									{
+										UE_SCOPED_HIERARCHICAL_COOKTIMER(VerifyCanCookPackage);
+										if (!UAssetManager::Get().VerifyCanCookPackage(this, Context->Package->GetFName()))
+										{
+											Context->SavePackageResult = ESavePackageResult::Error;
+										}
+									}
+
+									++this->StatSavedPackageCount;
+
+									Context->FinishPlatform();
+								};
+
+							ScheduleSave(MultiPassContext);
+						}
+					}
+					else
+					{
+						Context->FinishPlatform();
+					}
+				},
+				SavePlatformTasks, // Avoid having multiple platform saved at the same time by using the other tasks as prerequisites
+				LowLevelTasks::ETaskPriority::Normal
+			);
+
+		SavePlatformTasks.Add(SavePlatformTask);
+	}
+
+	// Launch on the async save pipe since we need this to run on the game thread with other save tasks.
+	auto FinishTask =
+		UPackage::GetAsyncSavePipe().Launch(
+			TEXT("FinishPackage"),
+			[this, Context, OriginalPackageFlags]()
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FinishPackage);
+
+				Context->Package->SetPackageFlagsTo(OriginalPackageFlags);
+				Context->FinishPackage();
+
+				SavingPackageData.Remove(&Context->PackageData);
+
+				return Context;
+			},
+			SavePlatformTasks,
+			LowLevelTasks::ETaskPriority::Normal
+		);
+
+	// Schedule a final task after the finish to output the total package save duration since we need to wait for the inherited context
+	// to end for the total time to be summed up in the finishpackage task. We mark this one inline so it executes right after
+	// finish task without scheduling anything.
+	UE::Tasks::Launch(
+		TEXT("OutputTime"),
+		[Context, TaskTimingExtension]()
+		{
+			FTaskTime& TaskTime = TaskTimingExtension.GetState<FTaskTime>();
+			
+			double SaveDurationSeconds = FPlatformTime::ToSeconds64(TaskTime.GameThreadTime.load() + TaskTime.WorkerThreadTime.load());
+			constexpr double SavePackageMinDurationLogTimeSeconds = 600.;
+			if (SaveDurationSeconds >= SavePackageMinDurationLogTimeSeconds)
+			{
+				UE_LOGF(LogCook, Display, "SavePackagePerformance: Package %ls took %.02fs to save on game-thread, %.02fs on workers.",
+					*WriteToString<256>(Context->Package->GetFName()), 
+					FPlatformTime::ToSeconds64(TaskTime.GameThreadTime.load()), 
+					FPlatformTime::ToSeconds64(TaskTime.WorkerThreadTime.load()));
+			}
+		},
+		FinishTask,
+		LowLevelTasks::ETaskPriority::Normal,
+		UE::Tasks::EExtendedTaskPriority::Inline
+	);
+
+	return FinishTask;
+}
+
 void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext& Context)
 {
 	using namespace UE::Cook;
@@ -76,9 +321,14 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 		UE_ADD_CUSTOM_COOKTIMER_META(SaveCookedPackage, PackageName, *WriteToString<256>(Context.PackageData.GetFileName()));
 	double SaveStartTime = FPlatformTime::Seconds();
 
+	// SavePackage can CollectGarbage, so we need to store the currently-unqueued PackageData in a separate variable that we register for garbage collection
+	SavingPackageData.Add(&Context.PackageData);
+
 	UPackage* Package = Context.Package;
-	FOnScopeExit ScopedPackageFlags([Package, OriginalPackageFlags = Package->GetPackageFlags()]()
+	FOnScopeExit ScopedPackageFlags([this, Package, PackageData = &Context.PackageData, OriginalPackageFlags = Package->GetPackageFlags()]()
 		{
+			SavingPackageData.Remove(PackageData);
+
 			Package->SetPackageFlagsTo(OriginalPackageFlags);
 		});
 
@@ -86,10 +336,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 
 	TInheritedGuardValueAccessors<GetOutputCookingWarnings, SetOutputCookingWarnings>
 		ScopedOutputCookerWarnings(IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings));
-	// SavePackage can CollectGarbage, so we need to store the currently-unqueued PackageData in a separate variable
-	// that we register for garbage collection
-	TGuardValue<UE::Cook::FPackageData*> ScopedSavingPackageData(SavingPackageData, &Context.PackageData);
-	TGuardValue<bool> ScopedIsSavingPackage(bIsSavingPackage, true);
+
 	// For legacy reasons we set UE::GetIsCookerLoadingPackage() to return true during save. Some classes use it
 	// to conditionally execute cook operations in both save and load.
 	TGuardValueAccessors<bool> ScopedIsCookerLoadingPackage(UE::GetIsCookerLoadingPackage, UE::SetIsCookerLoadingPackage, true);
