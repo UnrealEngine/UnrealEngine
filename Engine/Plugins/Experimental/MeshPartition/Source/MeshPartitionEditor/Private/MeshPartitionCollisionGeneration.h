@@ -50,6 +50,18 @@ namespace UE::MeshPartition::Collision
 		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (Units = "cm", EditCondition = "SimplifyMethod==ECollisionSimplificationMethod::QEM"))
 		float ErrorTolerance = 10.f;
 
+		// Whether to override ErrorTolerance for edges fully below WorldZThreshold with a constant (unscaled) ErrorToleranceBelowWorldZ value
+		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (EditCondition = "SimplifyMethod==ECollisionSimplificationMethod::QEM"))
+		bool bOverrideErrorToleranceBelowWorldZ = false;
+
+		// World-space Z (height) below which ErrorToleranceBelowWorldZ replaces ErrorTolerance
+		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (Units = "cm", EditCondition = "SimplifyMethod==ECollisionSimplificationMethod::QEM && bOverrideErrorToleranceBelowWorldZ"))
+		float WorldZThreshold = 0.f;
+
+		// Override geometric error tolerance applied below WorldZThreshold. Note ScaleAccuracyViaNormal settings do not apply to this overridden value.
+		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (Units = "cm", ClampMin = 0, EditCondition = "SimplifyMethod==ECollisionSimplificationMethod::QEM && bOverrideErrorToleranceBelowWorldZ"))
+		float ErrorToleranceBelowWorldZ = 50.f;
+
 		// If positive, set a target edge length
 		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (Units = "cm"))
 		float EdgeLength = -1.f;
@@ -95,6 +107,9 @@ namespace UE::MeshPartition::Collision
 
 		/** Turn off ActiveEdgePrecompute (This makes cooking faster, but will slow contact generation) */
 		bool bDisableActiveEdgePrecompute = true;
+
+		/** Local-to-world transform of the collision mesh, used to evaluate world-Z-based simplification settings. */
+		FTransform LocalToWorld = FTransform::Identity;
 	};
 
 	void ConvertMeshToCollisionData(const FMeshData& Mesh, FMeshPartitionCollisionData& CollisionData, const FMeshToCollisionSettings& Settings);

@@ -31,7 +31,7 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 	};
 
 	template<typename SimplificationType>
-	void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const UE::MeshPartition::Collision::FCollisionSimplificationSettings& SimplifySettings)
+	void SimplifyDynamicMesh(UE::Geometry::FDynamicMesh3& EditMesh, const UE::MeshPartition::Collision::FCollisionSimplificationSettings& SimplifySettings, const FTransform& LocalToWorld)
 	{
 		using namespace UE::Geometry;
 
@@ -129,11 +129,33 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 			};
 		}
 
+		TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> GeometricErrorScaleF = CustomScaleF;
+		// Optionally swap the error tolerance to a fixed override value when below a world-space Z height
+		if (bUsingGeometricTolerance && SimplifySettings.bOverrideErrorToleranceBelowWorldZ
+			&& SimplifySettings.ErrorTolerance > 0 && SimplifySettings.ErrorToleranceBelowWorldZ > 0)
+		{
+			// CustomGeometricErrorScaleF scales measured error, so below Z effective tolerance = ErrorTolerance / OverrideScale = ErrorToleranceBelowWorldZ
+			const double OverrideScale = (double)SimplifySettings.ErrorTolerance / (double)SimplifySettings.ErrorToleranceBelowWorldZ;
+			GeometricErrorScaleF = [&CustomScaleF, &LocalToWorld, OverrideScale,
+				WorldZThreshold = (double)SimplifySettings.WorldZThreshold]
+				(const FDynamicMesh3& Mesh, int32 VA, int32 VB) -> double
+				{
+					const double WorldZA = LocalToWorld.TransformPosition(Mesh.GetVertex(VA)).Z;
+					const double WorldZB = LocalToWorld.TransformPosition(Mesh.GetVertex(VB)).Z;
+					if (WorldZA < WorldZThreshold && WorldZB < WorldZThreshold)
+					{
+						return OverrideScale;
+					}
+					// if either vertex is above threshold, use the standard scaling instead
+					return CustomScaleF ? CustomScaleF(Mesh, VA, VB) : 1.0;
+				};
+		}
+
 		if (bUsingGeometricTolerance)
 		{
 			Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
 			Simplifier.GeometricErrorTolerance = SimplifySettings.ErrorTolerance;
-			Simplifier.CustomGeometricErrorScaleF = CustomScaleF;
+			Simplifier.CustomGeometricErrorScaleF = GeometricErrorScaleF;
 		}
 
 		if (SimplifySettings.EdgeLength > 0)
@@ -561,13 +583,16 @@ namespace UE::MeshPartition::Collision
 			Dependencies += SimplifyMethod;
 			Dependencies += EdgeLength;
 			Dependencies += ErrorTolerance;
+			Dependencies += bOverrideErrorToleranceBelowWorldZ;
+			Dependencies += WorldZThreshold;
+			Dependencies += ErrorToleranceBelowWorldZ;
 			Dependencies += bScaleAccuracyViaNormal;
 			Dependencies += LocalAccuracyScale;
 			Dependencies += ScaleToMinNormalAngle;
 			Dependencies += ScaleFromMaxNormalAngle;
 			Dependencies += ScaleAccuracyNormalDirection;
 			// Version key to allow experimentation w/ the underlying methods, to be bumped with algorithm changes
-			static FGuid SimplificationVersionKey(TEXT("8db69a3d-d5b7-4beb-a3e1-c0c69cd630f4"));
+			static FGuid SimplificationVersionKey(TEXT("eca20698-b25e-4e08-8e93-887db53263fd"));
 			Dependencies += SimplificationVersionKey;
 		}
 	}
@@ -613,7 +638,7 @@ namespace UE::MeshPartition::Collision
 			
 			FQEMSimplifyMeshOptions Options;
 			// Fully qualified to disambiguate from UE::MeshPartition::SimplifyDynamicMesh, also visible here.
-			UE::MeshPartitionCollisionGenerationLocals::SimplifyDynamicMesh<FQEMSimplification>(DMesh, Settings.SimplificationSettings);
+			UE::MeshPartitionCollisionGenerationLocals::SimplifyDynamicMesh<FQEMSimplification>(DMesh, Settings.SimplificationSettings, Settings.LocalToWorld);
 			DynamicMeshToCollisionMeshData(DMesh, MeshCollisionData, true);
 
 			Timer.Stop();
