@@ -167,6 +167,16 @@ class UMaterialGraph : public UEdGraph
 	UPROPERTY()
 	TObjectPtr<UMaterialExpression>			SubgraphExpression;
 
+	/**
+	 * Secondary insights source for wire coloring: the active node/output preview material
+	 * (FMaterialEditor::ExpressionPreviewMaterial). Supplies pin/wire colors for subgraphs that the main material's
+	 * compile doesn't reach -- e.g. a material function body, or a branch not connected to the root node. Its
+	 * insights reference the same editor expression pointers, so they resolve to this graph's nodes. Transient,
+	 * editor-only; null when nothing is being previewed.
+	 */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<class UMaterial>			PreviewInsightMaterial;
+
 	/** List of Material Inputs (not set up for Material Functions) */
 	TArray<FMaterialInputInfo> MaterialInputs;
 

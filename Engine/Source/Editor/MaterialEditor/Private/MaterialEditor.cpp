@@ -6037,7 +6037,13 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 		
 		// Set Preview Material to the material we're working on
 		SetPreviewMaterial(Material);
-		
+
+		// No longer previewing a subgraph, so the graph's wire coloring should come from the main material only.
+		if (Material && Material->MaterialGraph)
+		{
+			Material->MaterialGraph->PreviewInsightMaterial = nullptr;
+		}
+
 		// Recompile the preview material to get changes that might have been made during previewing
 		UpdatePreviewMaterial();
 	}
@@ -6087,6 +6093,13 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 
 		// The preview window should now show the expression preview material
 		SetPreviewMaterial( ExpressionPreviewMaterial );
+
+		// Let the editor graph pull wire-coloring insights from the preview material's compile, so subgraphs the main
+		// material doesn't reach (a material function body, or a branch not wired to the root) still get colored.
+		if (Material && Material->MaterialGraph)
+		{
+			Material->MaterialGraph->PreviewInsightMaterial = ExpressionPreviewMaterial;
+		}
 
 		// Set the preview expression
 		PreviewExpression = NewPreviewExpression;
