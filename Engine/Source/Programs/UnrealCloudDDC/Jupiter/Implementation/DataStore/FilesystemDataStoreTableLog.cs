@@ -490,14 +490,17 @@ internal class FilesystemTableWriter : IDisposable
 		return _currentLogWriter;
 	}
 
-	public void Insert(DataStorePartitionKey key, byte[] data)
+	public void Insert(DataStorePartitionKey key, byte[] data, bool forceFlush = true)
 	{
 		FileStream logWriter = GetLogFileStream();
 
 		WriteObjectEntry(logWriter, key, data);
 		// TODO: It is slow to flush on every insert but if we do not there is risk of data loss...
 #pragma warning disable CA1849
-		logWriter.Flush();
+		if (forceFlush)
+		{
+			logWriter.Flush();
+		}
 #pragma warning restore CA1849
 		//IndexEntry index = new IndexEntry(key, (uint)data.Length, offset);
 

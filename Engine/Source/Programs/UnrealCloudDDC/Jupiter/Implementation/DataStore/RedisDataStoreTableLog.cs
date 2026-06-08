@@ -179,7 +179,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 					DataStorePartitionKey key = new DataStorePartitionKey((byte[])v.Name!);
 					byte[] data = v.Value!;
-					tempTableLog.Insert(key, data);
+					tempTableLog.Insert(key, data, forceFlush: false);
 
 					tableItemFound = true;
 				}
