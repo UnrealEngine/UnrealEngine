@@ -272,7 +272,9 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 							*NavMesh.GetName(), Header->x, Header->y, Header->layer, DetourNavMesh->getMaxTiles(), __FUNCTION__);
 					}
 
-					// The pre-existing tile at this coord/layer was already removed - reconcile cache against current dtNavMesh state.
+					// addTile failed (pool full): this layer was not processed. Reconcile to live dtNavMesh state under the
+					// "Built == processed" contract - Built if other layers exist at the coord, else NotBuilt so it retries
+					// once pool headroom returns.
 					const bool bHasAnyLayer = DetourNavMesh->getTileCountAt(Header->x, Header->y) > 0;
 					NavMesh.SetTileBuildState(FIntPoint(Header->x, Header->y), bHasAnyLayer ? ENavMeshTileBuildState::Built : ENavMeshTileBuildState::NotBuilt);
 
@@ -301,6 +303,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 				// so the tile is preserved when no invoker covers it (bPreserveTilesOutsideInvokerRadius).
 				NavMesh.RegisterExistingTile(FIntPoint(TileData.X, TileData.Y));
 
+				// Pre-built tile is now attached/processed.
 				NavMesh.SetTileBuildState(FIntPoint(TileData.X, TileData.Y), ENavMeshTileBuildState::Built);
 
 				if (bKeepCopyOfData == false)
@@ -476,6 +479,9 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 		{
 			NavMesh.UnregisterExistingTile(Coord);
 
+			// Detaching a data chunk un-processes the coord (a chunk tile is a pre-built tile). Remaining layers mean
+			// the coord is still processed (Built); zero layers means fully un-processed (NotBuilt), free for coverage
+			// to refill.
 			const bool bHasAnyLayer = DetourNavMesh->getTileCountAt(Coord.X, Coord.Y) > 0;
 			NavMesh.SetTileBuildState(Coord, bHasAnyLayer ? ENavMeshTileBuildState::Built : ENavMeshTileBuildState::NotBuilt);
 		}

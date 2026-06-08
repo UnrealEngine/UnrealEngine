@@ -588,6 +588,14 @@ public:
 
 	inline bool IsActiveTilesGenerationEnabled() const { return bGenerateNavigationOnlyAroundNavigationInvokers; }
 
+	/** Sets invoker-only generation. Intended for setup (per-world config override) and test tooling; toggling at
+	 *  runtime requires a navigation rebuild to take effect. */
+	void SetGenerateNavigationOnlyAroundNavigationInvokers(bool bNewValue) { bGenerateNavigationOnlyAroundNavigationInvokers = bNewValue; }
+
+	/** Experimental: hybrid preserve-tiles mode (see ShouldPreserveExistingTiles). Setup/test-tooling only; changing it
+	 *  at runtime needs a navigation rebuild to take effect (the rebuild also resumes background coverage). */
+	void SetPreserveTilesOutsideInvokerRadius(bool bNewValue) { bPreserveTilesOutsideInvokerRadius = bNewValue; }
+
 	/** Experimental: when true, tiles outside all invoker radii are preserved in the navmesh instead of removed. */
 	bool ShouldPreserveExistingTiles() const
 	{

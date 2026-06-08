@@ -10,6 +10,16 @@ class UNavigationSystemBase;
 class UWorld;
 
 
+/** Per-world override for a navigation generation flag. UseProjectSetting keeps the project/CDO default;
+ *  ForceEnabled / ForceDisabled set the flag for this world only. */
+UENUM()
+enum class ENavConfigOverride : uint8
+{
+	UseProjectSetting,
+	ForceEnabled,
+	ForceDisabled,
+};
+
 UCLASS(config = Engine, defaultconfig, EditInlineNew, DisplayName = "Generic Navigation System Config", collapseCategories, MinimalAPI)
 class UNavigationSystemConfig : public UObject
 {
@@ -30,6 +40,19 @@ public:
 	 * as the default one */
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	FName DefaultAgentName;
+
+	/** Per-world override for UNavigationSystemV1::bGenerateNavigationOnlyAroundNavigationInvokers, letting a single
+	 *  map opt into invoker-only generation without changing the project-wide setting. */
+	UPROPERTY(EditAnywhere, Category = Navigation)
+	ENavConfigOverride InvokerGenerationModeOverride = ENavConfigOverride::UseProjectSetting;
+
+	/** Per-world override for UNavigationSystemV1::bPreserveTilesOutsideInvokerRadius (hybrid invoker mode). */
+	UPROPERTY(EditAnywhere, Category = Navigation)
+	ENavConfigOverride PreserveTilesOutsideInvokerRadiusOverride = ENavConfigOverride::UseProjectSetting;
+
+	/** Per-world override for ARecastNavMesh::bEnableProgressiveBuild on this world's navmesh data (background coverage). */
+	UPROPERTY(EditAnywhere, Category = Navigation)
+	ENavConfigOverride ProgressiveBuildOverride = ENavConfigOverride::UseProjectSetting;
 
 protected:
 	/** If true it means the navigation system settings are overridden from another source (like a NavConfigOverrideActor) */

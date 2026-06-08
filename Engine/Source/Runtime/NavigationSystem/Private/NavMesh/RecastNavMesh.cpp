@@ -4,6 +4,8 @@
 #include "Misc/Paths.h"
 #include "EngineGlobals.h"
 #include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
+#include "AI/NavigationSystemConfig.h"
 #include "NavigationSystem.h"
 #include "Engine/Engine.h"
 #include "Distance/DistSegment2AxisAlignedBox2.h"
@@ -695,9 +697,10 @@ void ARecastNavMesh::SetTileBuildState(const FIntPoint& Coord, ENavMeshTileBuild
 {
 	check(IsInGameThread());
 
-	if (!ensureMsgf(State == ENavMeshTileBuildState::NotBuilt || State == ENavMeshTileBuildState::Built,
-		TEXT("%hs: only NotBuilt/Built are storable; got %d."), __FUNCTION__, static_cast<int32>(State)))
+	if (State != ENavMeshTileBuildState::NotBuilt && State != ENavMeshTileBuildState::Built)
 	{
+		UE_LOGF(LogNavigation, Warning, "%hs: only NotBuilt/Built are storable; got %d. Ignoring.",
+			__FUNCTION__, static_cast<int32>(State));
 		return;
 	}
 
@@ -707,10 +710,124 @@ void ARecastNavMesh::SetTileBuildState(const FIntPoint& Coord, ENavMeshTileBuild
 	}
 
 	const int32 Index = TileGridExtent.ToIndex(Coord);
-	if (Index != INDEX_NONE)
+	if (Index == INDEX_NONE)
 	{
-		TileStateGrid[Index] = static_cast<uint8>(State);
+		return;
 	}
+
+	// Write the grid FIRST: the NotBuilt re-evaluation below checks neighbors' Built-adjacency, which includes Coord
+	// itself, so the new state must already be visible.
+	TileStateGrid[Index] = static_cast<uint8>(State);
+
+	UE_LOGF(LogNavigation, Verbose, "%ls: tile (%d,%d) build state -> %ls.",
+		*GetName(), Coord.X, Coord.Y, State == ENavMeshTileBuildState::Built ? TEXT("Built") : TEXT("NotBuilt"));
+
+	// Frontier maintenance runs only while background coverage is active: invoker mode + bPreserveTilesOutsideInvokerRadius,
+	// folded into the generator's ShouldPreserveExistingTiles(). When inactive the grid above is still maintained.
+	FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
+	if (MyGenerator == nullptr || !MyGenerator->ShouldPreserveExistingTiles())
+	{
+		return;
+	}
+
+	const FIntPoint Neighbors[4] =
+	{
+		FIntPoint(Coord.X + 1, Coord.Y),
+		FIntPoint(Coord.X - 1, Coord.Y),
+		FIntPoint(Coord.X, Coord.Y + 1),
+		FIntPoint(Coord.X, Coord.Y - 1),
+	};
+
+	if (State == ENavMeshTileBuildState::Built)
+	{
+		// Coord is now Built: it leaves the frontier, and each NotBuilt neighbor joins it (now adjacent to Built).
+		RemoveFromCoverageFrontier(Coord, TEXT("became Built"));
+
+		for (const FIntPoint& Neighbor : Neighbors)
+		{
+			if (GetTileBuildState(Neighbor) == ENavMeshTileBuildState::NotBuilt)
+			{
+				AddToCoverageFrontier(Neighbor, TEXT("neighbor of new Built"));
+			}
+		}
+	}
+	else // NotBuilt
+	{
+		// Coord reverted to NotBuilt: it belongs in the frontier iff it still touches a Built tile.
+		if (HasBuiltNeighbor(Coord))
+		{
+			AddToCoverageFrontier(Coord, TEXT("NotBuilt with Built neighbor"));
+		}
+		else
+		{
+			RemoveFromCoverageFrontier(Coord, TEXT("NotBuilt, no Built neighbor"));
+		}
+
+		// Coord just stopped being Built. A NotBuilt neighbor that was in the frontier only because of Coord may now have
+		// no Built tile next to it, so drop those - the frontier should only hold tiles next to a Built tile.
+		for (const FIntPoint& Neighbor : Neighbors)
+		{
+			if (GetTileBuildState(Neighbor) == ENavMeshTileBuildState::NotBuilt && !HasBuiltNeighbor(Neighbor))
+			{
+				RemoveFromCoverageFrontier(Neighbor, TEXT("orphaned by NotBuilt transition"));
+			}
+		}
+	}
+}
+
+bool ARecastNavMesh::HasBuiltNeighbor(const FIntPoint& Coord) const
+{
+	check(IsInGameThread());
+	return GetTileBuildState(FIntPoint(Coord.X + 1, Coord.Y)) == ENavMeshTileBuildState::Built
+		|| GetTileBuildState(FIntPoint(Coord.X - 1, Coord.Y)) == ENavMeshTileBuildState::Built
+		|| GetTileBuildState(FIntPoint(Coord.X, Coord.Y + 1)) == ENavMeshTileBuildState::Built
+		|| GetTileBuildState(FIntPoint(Coord.X, Coord.Y - 1)) == ENavMeshTileBuildState::Built;
+}
+
+void ARecastNavMesh::AddToCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason)
+{
+	check(IsInGameThread());
+	bool bWasAlreadyPresent = false;
+	CoverageFrontier.Add(Coord, &bWasAlreadyPresent);
+	if (!bWasAlreadyPresent)
+	{
+		// New set member: add one entry to the end of the queue, keeping tiles in the order they were added. Already-present
+		// coords keep their existing entry, so the set and queue stay in step - one queue entry per coord, no duplicates.
+		CoverageFrontierQueue.Add(Coord);
+		UE_LOGF(LogNavigation, VeryVerbose, "%ls: CoverageFrontier += (%d,%d) [%ls] -> %d entries.",
+			*GetName(), Coord.X, Coord.Y, Reason, CoverageFrontier.Num());
+	}
+}
+
+void ARecastNavMesh::RemoveFromCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason)
+{
+	check(IsInGameThread());
+	// Set-only: the matching queue entry is left behind as a dead slot, skipped on pop and removed later by compaction.
+	if (CoverageFrontier.Remove(Coord) > 0)
+	{
+		UE_LOGF(LogNavigation, VeryVerbose, "%ls: CoverageFrontier -= (%d,%d) [%ls] -> %d entries.",
+			*GetName(), Coord.X, Coord.Y, Reason, CoverageFrontier.Num());
+	}
+}
+
+void ARecastNavMesh::CompactCoverageFrontierQueue()
+{
+	check(IsInGameThread());
+
+	// Keep only tiles still in the frontier, in order, dropping read entries and dead slots. Live duplicates are not
+	// collapsed but are harmless and bounded (injection removes the coord from the set, so extra slots die on pop).
+	int32 WriteIndex = 0;
+	for (int32 ReadAt = CoverageFrontierQueueReadIndex; ReadAt < CoverageFrontierQueue.Num(); ++ReadAt)
+	{
+		const FIntPoint Coord = CoverageFrontierQueue[ReadAt];
+		if (CoverageFrontier.Contains(Coord))
+		{
+			CoverageFrontierQueue[WriteIndex++] = Coord;
+		}
+	}
+
+	CoverageFrontierQueue.SetNum(WriteIndex, EAllowShrinking::No);
+	CoverageFrontierQueueReadIndex = 0;
 }
 
 void ARecastNavMesh::UpdateTileStateGridExtent(const FNavMeshTileGridExtent& NewExtent)
@@ -721,6 +838,15 @@ void ARecastNavMesh::UpdateTileStateGridExtent(const FNavMeshTileGridExtent& New
 	{
 		return;
 	}
+
+	// Extent is changing: the old frontier coords are stale. Clear it here (covers both the over-limit bail-out and the
+	// normal reallocation below); the generator's sliced initial frontier scan re-seeds it from the new grid's boundary.
+	UE_CLOGF(CoverageFrontier.Num() > 0, LogNavigation, Log,
+		"%ls: CoverageFrontier cleared (%d entries) - grid extent changing from %dx%d to %dx%d.",
+		*GetName(), CoverageFrontier.Num(), TileGridExtent.Width, TileGridExtent.Height, NewExtent.Width, NewExtent.Height);
+	CoverageFrontier.Reset();
+	CoverageFrontierQueue.Reset();
+	CoverageFrontierQueueReadIndex = 0;
 
 	const int32 RequestedNum = NewExtent.Num();
 	if (RequestedNum > FNavMeshTileGridExtent::MaxAllowedNum)
@@ -742,8 +868,8 @@ void ARecastNavMesh::UpdateTileStateGridExtent(const FNavMeshTileGridExtent& New
 	// Back-fill from the live dtNavMesh - the single source of truth. Handles the load path
 	// (FPImplRecastNavMesh::Serialize adds tiles before the extent exists, so write-through
 	// no-ops there) and any prior cached state we couldn't preserve across an extent change.
-	// Walks the tile pool (O(MaxTiles)) rather than every coord in the extent (O(W*H)) so the
-	// cost stays bounded by tile-pool size regardless of world size.
+	// Walks the tile pool (one entry per existing tile) rather than every coord in the extent, so the cost stays
+	// bounded by tile-pool size regardless of world size.
 	const dtNavMesh* const DetourMesh = GetRecastMesh();
 	if (DetourMesh == nullptr)
 	{
@@ -783,8 +909,14 @@ void ARecastNavMesh::ResetTileStateGrid()
 
 void ARecastNavMesh::ResetTileStateGridInternal()
 {
+	UE_CLOGF(CoverageFrontier.Num() > 0, LogNavigation, Log,
+		"%ls: CoverageFrontier cleared (%d entries) - tile state grid reset (dtNavMesh released).", *GetName(), CoverageFrontier.Num());
+
 	TileGridExtent = FNavMeshTileGridExtent();
 	TileStateGrid.Reset();
+	CoverageFrontier.Reset();
+	CoverageFrontierQueue.Reset();
+	CoverageFrontierQueueReadIndex = 0;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -799,7 +931,8 @@ void ARecastNavMesh::ValidateTileStateGrid(FOutputDevice& Out) const
 		return;
 	}
 
-	// Pass 1: every coord inside the extent must agree with dtNavMesh.
+	// Pass 1: any coord with geometry must be cached Built. Built means "processed", not "has geometry", so a
+	// processed-but-empty tile is legitimately Built with no layers; only missing geometry is a real cache bug.
 	int32 InExtentMismatches = 0;
 	for (int32 Y = 0; Y < TileGridExtent.Height; ++Y)
 	{
@@ -809,12 +942,10 @@ void ARecastNavMesh::ValidateTileStateGrid(FOutputDevice& Out) const
 			const ENavMeshTileBuildState Cached = static_cast<ENavMeshTileBuildState>(TileStateGrid[TileGridExtent.ToIndex(Coord)]);
 			const bool bCachedBuilt = (Cached == ENavMeshTileBuildState::Built);
 			const bool bActuallyBuilt = DetourMesh->getTileCountAt(Coord.X, Coord.Y) > 0;
-			if (bCachedBuilt != bActuallyBuilt)
+			if (bActuallyBuilt && !bCachedBuilt)
 			{
-				Out.Logf(ELogVerbosity::Warning, TEXT("[%s] %hs: tile (%d,%d) mismatch - cached=%hs, actual=%hs."),
-					*GetName(), __FUNCTION__, Coord.X, Coord.Y,
-					bCachedBuilt ? "Built" : "NotBuilt",
-					bActuallyBuilt ? "Built" : "NotBuilt");
+				Out.Logf(ELogVerbosity::Warning, TEXT("[%s] %hs: tile (%d,%d) has geometry but cache is NotBuilt."),
+					*GetName(), __FUNCTION__, Coord.X, Coord.Y);
 				++InExtentMismatches;
 			}
 		}
@@ -4777,6 +4908,26 @@ void ARecastNavMesh::ConditionalConstructGenerator()
 
 	UWorld* World = GetWorld();
 	check(World);
+
+	// Per-world progressive-build override from the navigation system config, applied before the generator inits
+	// (its Init reads bEnableProgressiveBuild). Lets a map enable background coverage without project-global config.
+	if (const AWorldSettings* WorldSettings = World->GetWorldSettings())
+	{
+		if (const UNavigationSystemConfig* NavConfig = WorldSettings->GetNavigationSystemConfig())
+		{
+			if (NavConfig->ProgressiveBuildOverride != ENavConfigOverride::UseProjectSetting)
+			{
+				const bool bOverridden = (NavConfig->ProgressiveBuildOverride == ENavConfigOverride::ForceEnabled);
+
+				UE_CLOGF(bEnableProgressiveBuild != bOverridden, LogNavigation, Log,
+					"%ls: bEnableProgressiveBuild overridden to %ls by per-world NavigationSystemConfig.",
+					*GetName(), bOverridden ? TEXT("true") : TEXT("false"));
+
+				bEnableProgressiveBuild = bOverridden;
+			}
+		}
+	}
+
 	const bool bRequiresGenerator = SupportsRuntimeGeneration() || !World->IsGameWorld();
 	if (bRequiresGenerator)
 	{
@@ -5009,7 +5160,7 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 				continue;
 			}
 
-			const FVector InvokerRelativeLocation = (NavmeshOrigin - Invoker.Location);
+			const FVector InvokerRelativeLocation = ToNavMeshRelativeLocation(NavmeshOrigin, Invoker.Location);
 			const  FVector::FReal TileCenterDistanceToRemoveSq = FMath::Square(TileDim * UE_SQRT_2 / 2 + Invoker.RadiusMax);
 			const  FVector::FReal TileCenterDistanceToAddSq = FMath::Square(TileDim * UE_SQRT_2 / 2 + Invoker.RadiusMin);
 
@@ -5031,7 +5182,7 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 			{
 				for (int32 Y = MinTileY; Y <= MaxTileY; ++Y)
 				{
-					const FVector::FReal DistanceSq = (InvokerRelativeLocation - FVector(X * TileDim + TileDim / 2, Y * TileDim + TileDim / 2, 0.f)).SizeSquared2D();
+					const FVector::FReal DistanceSq = TileCenterToRelativeLocationDistanceSquared(InvokerRelativeLocation, X, Y, TileDim);
 					if (DistanceSq < TileCenterDistanceToRemoveSq)
 					{
 						TilesInMaxDistance.FindOrAdd(FIntPoint(X, Y));

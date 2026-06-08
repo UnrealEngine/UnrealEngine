@@ -864,7 +864,8 @@ public:
 
 	NAVIGATIONSYSTEM_API FBox GrowBoundingBox(const FBox& BBox, bool bIncludeAgentHeight) const;
 	
-	/** Returns if the provided Octree Element should generate geometry on the provided NavDataConfig. Can be used to extend the logic to decide what geometry is generated on what Navmesh */
+	/** Returns if the provided Octree Element should generate geometry on the provided NavDataConfig.
+	 *  Can be used to extend the logic to decide what geometry is generated on what Navmesh. */
 	NAVIGATIONSYSTEM_API virtual bool ShouldGenerateGeometryForOctreeElement(const FNavigationOctreeElement& Element, const FNavDataConfig& NavDataConfig) const;
 	
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && ENABLE_VISUAL_LOG
@@ -915,6 +916,24 @@ protected:
 	// Rebuilds DestNavMesh's TileGridExtent from TotalNavBounds
 	NAVIGATIONSYSTEM_API void UpdateNavMeshTileStateGridExtent();
 
+	/** Background coverage scan: drains DestNavMesh->CoverageFrontier in FIFO order, injecting
+	 *  NotBuilt-adjacent-to-Built tiles as low-priority builds so the built region expands outward as a clean ring.
+	 *  Game-thread only. */
+	NAVIGATIONSYSTEM_API void RunCoverageScan();
+
+	/** Advances the one-time sliced cold-start frontier scan by up to MaxCoverageInitialScanTilesPerTick tiles, seeding the
+	 *  frontier from an already-built navmesh. Sets bInitialFrontierScanComplete once the whole extent is walked. */
+	NAVIGATIONSYSTEM_API void RunInitialFrontierScanSlice();
+
+	/** Clears the coverage scan run state (the inactive-until-reset flag, the initial-scan cursor, and the one-time log
+	 *  gates). Called when the grid extent changes; a fresh generator gets the same initial state from the constructor. */
+	NAVIGATIONSYSTEM_API void ResetCoverageScanState();
+
+	/** Marks a progressive-build tile that finished with no geometry as Built ("Built == processed") so background
+	 *  coverage expands past it instead of re-injecting it, clears its transient build priority, and drops it from the
+	 *  preserved set when it ended empty. No-op unless bEnableProgressiveBuild. Game-thread only. */
+	NAVIGATIONSYSTEM_API void MarkProgressiveTileProcessed(const FIntPoint& Coord);
+
 	// Sorts pending build tiles by proximity to player, so tiles closer to player will get generated first
 	NAVIGATIONSYSTEM_API virtual void SortPendingBuildTiles();
 
@@ -937,7 +956,8 @@ protected:
 		const UObject& SourceObject,
 		const FNavDataConfig& NavDataConfig) const final;
 
-	/** Returns if the provided FNavigationElement that requested a navmesh dirtying should dirty this Navmesh. Useful to avoid tiles regeneration from elements that are excluded from the provided NavDataConfig */
+	/** Returns if the provided FNavigationElement that requested a navmesh dirtying should dirty this Navmesh.
+	 *  Useful to avoid tiles regeneration from elements that are excluded from the provided NavDataConfig. */
 	NAVIGATIONSYSTEM_API virtual bool ShouldDirtyTilesRequestedByElement(
 		const UNavigationSystemV1& NavSys,
 		const FNavigationOctree& NavOctreeInstance,
@@ -1138,11 +1158,27 @@ protected:
 	 *	like when navmesh size changes */
 	uint32 Version;
 
+	/** Default is seed-proximity; Init() switches to SortByTilePriority on progressive-build navmeshes (coverage needs it). */
 	ENavigationSortPendingTilesMethod SortPendingTilesMethod = ENavigationSortPendingTilesMethod::SortWithSeedLocations;
 
 	/** Experimental: Sparse per-tile build priority used by SortByTilePriority. Game-thread only.
 	 *  See SetTileBuildPriority / GetTileBuildPriority / ClearTileBuildPriority. */
 	TMap<FIntPoint, float> TileBuildPriorityMap;
+
+	/** Background coverage scan: linear cursor into the grid extent for the sliced cold-start initial frontier scan. */
+	int32 InitialFrontierScanCursor;
+
+	/** Background coverage scan: set once the cold-start frontier scan has walked the whole grid extent.
+	 *  Reset on generator recreation and grid extent change (see ResetCoverageScanState). */
+	uint32 bInitialFrontierScanComplete : 1;
+
+	/** Background coverage scan: set true when progressive build is on but preserve is
+	 *  off, so coverage stays inactive without per-tick logging. Stays set until ResetCoverageScanState clears it on a
+	 *  grid-extent change; a fresh generator starts cleared via the constructor. */
+	uint32 bCoverageScanInactiveUntilReset : 1;
+
+	/** Background coverage scan: gates the one-time "expansion started" log so it fires once per session/extent. */
+	uint32 bCoverageExpansionLogged : 1;
 
 	/** Grouping all the member variables used by the time slicing code together for neatness */
 	struct FSyncTimeSlicedData

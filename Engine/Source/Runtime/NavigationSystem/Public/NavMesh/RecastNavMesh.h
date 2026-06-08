@@ -573,8 +573,8 @@ struct FNavMeshResolutionParam
 /** Per-tile build state tracked by ARecastNavMesh::TileStateGrid. */
 enum class ENavMeshTileBuildState : uint8
 {
-	NotBuilt = 0,
-	Built = 1,
+	NotBuilt = 0,		// Tile has not been processed, or was un-processed (e.g. a data chunk detached)
+	Built = 1,			// Tile has been processed - may legitimately have zero geometry ("Built == processed")
 	Disabled = 2,		// Progressive-build feature is disabled
 	OutOfExtent = 3,	// Coord is outside the tracked grid extent
 	// @todo More states will be added in the future
@@ -770,6 +770,27 @@ class ARecastNavMesh : public ANavigationData
 	 *  Default false. */
 	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
 	uint32 bEnableProgressiveBuild:1;
+
+	/** Experimental background coverage scan: max coverage tile injections per tick (0 disables injection). Active only when
+	 *  bEnableProgressiveBuild is on together with invoker mode and bPreserveTilesOutsideInvokerRadius. Default 16. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="1024"))
+	int32 MaxCoverageTilesPerTick = 16;
+
+	/** Experimental background coverage scan: cold-start initial frontier-scan slice size, in tiles examined per tick (0 disables the
+	 *  cold-start scan). Only the one-time initial scan reads this; the steady-state drain is capped by
+	 *  MaxCoverageTilesPerTick. Default 256. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="65536"))
+	int32 MaxCoverageInitialScanTilesPerTick = 256;
+
+	/** Experimental background coverage scan: while at least this many tiles are already pending build, coverage skips
+	 *  injecting (0 stops it). Higher values also raise per-tick ReAddTiles rebuild/sort cost. Default 64. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0", ClampMax="65536"))
+	int32 CoveragePendingBacklogLimit = 64;
+
+	/** Experimental background coverage scan: max tile-pool usage fraction for coverage. While pool usage is at/above this fraction,
+	 *  coverage is skipped each tick, reserving the remainder for invoker-driven essential builds. Default 0.9 (reserve top 10%). */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay, meta=(ClampMin="0.0", ClampMax="1.0"))
+	float CoveragePoolMaxUsageFraction = 0.9f;
 
 	/**
 	 * Note that we are not using _DEPRECATED on the following deprecated properties
@@ -1371,6 +1392,36 @@ private:
 	 *  See ReleaseDetourNavMesh for the audited list of callers. */
 	void ResetTileStateGridInternal();
 
+	/** True if any of Coord's 4-connected neighbors is Built.
+	 *  Game-thread only. */
+	bool HasBuiltNeighbor(const FIntPoint& Coord) const;
+
+	/** Add or remove a coord to/from CoverageFrontier. Add also appends to CoverageFrontierQueue on a genuinely-new
+	 *  insertion, keeping the tiles in the order they were added so the drain reads them in that order. */
+	void AddToCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason);
+	void RemoveFromCoverageFrontier(const FIntPoint& Coord, const TCHAR* Reason);
+
+	/** Rebuild CoverageFrontierQueue with only the tiles still in the frontier (in order), dropping read entries and
+	 *  gaps from removed tiles, so it can't grow past the live frontier size. Game-thread only. */
+	void CompactCoverageFrontierQueue();
+
+	/** Invoker/seed positions are measured in a navmesh-relative frame as (NavMeshOrigin - WorldLocation). */
+	static FVector ToNavMeshRelativeLocation(const FVector& NavMeshOrigin, const FVector& WorldLocation)
+	{
+		return NavMeshOrigin - WorldLocation;
+	}
+
+	/** Squared 2D distance from tile (TileX,TileY)'s center to a navmesh-relative location (see ToNavMeshRelativeLocation).
+	 *  TileSizeInWorldUnits is Config.GetTileSizeUU(). */
+	static FVector::FReal TileCenterToRelativeLocationDistanceSquared(
+		const FVector& NavMeshRelativeLocation, int32 TileX, int32 TileY, FVector::FReal TileSizeInWorldUnits)
+	{
+		const FVector TileCenter(static_cast<FVector::FReal>(TileX) * TileSizeInWorldUnits + TileSizeInWorldUnits / 2,
+			static_cast<FVector::FReal>(TileY) * TileSizeInWorldUnits + TileSizeInWorldUnits / 2, 0.);
+
+		return (NavMeshRelativeLocation - TileCenter).SizeSquared2D();
+	}
+
 public:
 
 #if !UE_BUILD_SHIPPING
@@ -1735,6 +1786,16 @@ private:
 	/** Dense per-tile build-state cache (one ENavMeshTileBuildState per tile in TileGridExtent).
 	 *  Tracks whether dtNavMesh::getTileCountAt(X,Y) > 0 for coords inside TileGridExtent. Game-thread only. */
 	TArray<uint8> TileStateGrid;
+
+	/** Background coverage scan frontier: NotBuilt tiles next to a Built tile, waiting to be built. This set is the source
+	 *  of truth for which tiles are in the frontier (CoverageFrontierQueue just holds their order); maintained at the
+	 *  SetTileBuildState chokepoint and drained by RunCoverageScan. Game-thread only; cleared with the grid; not saved. */
+	TSet<FIntPoint> CoverageFrontier;
+
+	/** Frontier tiles in insertion order: the drain pops from the front, so the built area expands as a ring with no
+	 *  per-tick sort. May hold dead/duplicate slots (harmless - injection clears set membership); CompactCoverageFrontierQueue reclaims them. */
+	TArray<FIntPoint> CoverageFrontierQueue;
+	int32 CoverageFrontierQueueReadIndex = 0;
 
 #if RECAST_ASYNC_REBUILDING
 	/** batch query counter */

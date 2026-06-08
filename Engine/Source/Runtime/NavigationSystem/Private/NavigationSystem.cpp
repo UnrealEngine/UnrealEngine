@@ -6465,6 +6465,18 @@ void UNavigationSystemV1::Configure(const UNavigationSystemConfig& Config)
 	}
 	SetSupportedAgentsMask(Config.SupportedAgentsMask);
 
+	// Per-world invoker/preserve overrides (UNavigationSystemConfig), applied on every config path before nav data is
+	// created. ProgressiveBuildOverride is applied later, at navmesh generator construction.
+	if (Config.InvokerGenerationModeOverride != ENavConfigOverride::UseProjectSetting)
+	{
+		SetGenerateNavigationOnlyAroundNavigationInvokers(Config.InvokerGenerationModeOverride == ENavConfigOverride::ForceEnabled);
+	}
+
+	if (Config.PreserveTilesOutsideInvokerRadiusOverride != ENavConfigOverride::UseProjectSetting)
+	{
+		SetPreserveTilesOutsideInvokerRadius(Config.PreserveTilesOutsideInvokerRadiusOverride == ENavConfigOverride::ForceEnabled);
+	}
+
 	if (DefaultAgentName == NAME_None)
 	{
 		if (SupportedAgents.Num() == 1)

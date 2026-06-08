@@ -3157,7 +3157,11 @@ bool FPImplRecastNavMesh::GetDebugGeometryForTile(FRecastDebugGeometry& OutGeome
 		: 0;
 
 	const FRecastNavMeshGenerator* Generator = static_cast<const FRecastNavMeshGenerator*>(NavMeshOwner->GetGenerator());
-	const bool bIsGenerationRestrictedToActiveTiles = Generator && Generator->IsBuildingRestrictedToActiveTiles() && !NavMeshOwner->GetActiveTileSet().IsEmpty();
+
+	// Restrict the draw to the active set only under invoker restriction. In preserve mode the coverage/preserved tiles
+	// live in ExistingTileSet, not ActiveTileSet, so don't restrict there - draw the whole built navmesh.
+	const bool bRestrictDrawToActiveTiles = Generator && Generator->IsBuildingRestrictedToActiveTiles()
+		&& !NavMeshOwner->GetActiveTileSet().IsEmpty() && !Generator->ShouldPreserveExistingTiles();
 
 	auto ComputeSizeToReserve = [](dtMeshTile const* const Tile, int32& OutNumVertsToReserve, int32& OutNumIndicesToReserve)
 	{
@@ -3190,7 +3194,8 @@ bool FPImplRecastNavMesh::GetDebugGeometryForTile(FRecastDebugGeometry& OutGeome
 		if (Tile != nullptr && Tile->header != nullptr)
 		{
 			const FIntPoint TileCoord = FIntPoint(Tile->header->x, Tile->header->y);
-			if (!bIsGenerationRestrictedToActiveTiles || Generator->IsInActiveSet(TileCoord))
+
+			if (!bRestrictDrawToActiveTiles || Generator->IsInActiveSet(TileCoord))
 			{
 				ComputeSizeToReserve(Tile, NumVertsToReserve, NumIndicesToReserve);
 
@@ -3201,7 +3206,7 @@ bool FPImplRecastNavMesh::GetDebugGeometryForTile(FRecastDebugGeometry& OutGeome
 			}
 		}
 	}
-	else if (bIsGenerationRestrictedToActiveTiles)
+	else if (bRestrictDrawToActiveTiles)
 	{
 		TArray<const dtMeshTile*> Tiles;
 		const TSet<FIntPoint>& ActiveTiles = NavMeshOwner->GetActiveTileSet();
