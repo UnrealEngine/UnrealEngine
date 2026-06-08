@@ -1365,7 +1365,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	u8* overlayTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(overlayFilesHandle, "OverlayTable"), OverlayTableMaxSize, 0, false, "OverlayTable");
 	if (directoryTableSnapshotHandle.IsValid())
 	{
-		u8* directoryTableSnapshotMem = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(directoryTableSnapshotHandle, "FileTable"), directoryTableSnapshotSize, 0, MemoryMapType_CopyOnWrite, (void*)directoryTableSnapshotAddress, "FileTable");
+		MemoryMapType mapType = g_useLazyCow ? MemoryMapType_LazyCopyOnWrite : MemoryMapType_CopyOnWrite;
+		u8* directoryTableSnapshotMem = FileMapping_MapFromHost2(FileMapping_DuplicateFromHost(directoryTableSnapshotHandle, "FileTable"), directoryTableSnapshotSize, 0, mapType, (void*)directoryTableSnapshotAddress, "FileTable");
 
 		RPC_MESSAGE(SnapshotDuplicated, init)
 		writer.Flush();
@@ -1373,6 +1374,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 		if (u64(directoryTableSnapshotMem) == directoryTableSnapshotAddress)
 		{
+			if (g_useLazyCow)
+				RegisterLazyCowRange(directoryTableSnapshotMem, directoryTableSnapshotSize);
 			g_directoryTable = (DirectoryTable*)directoryTableSnapshotMem;
 			g_directoryTable->m_memory = directoryTableMem;
 			g_directoryTable->ParseDirectoryTable({directoryTableSize.main, 0});
