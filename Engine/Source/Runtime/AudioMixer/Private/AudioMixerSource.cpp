@@ -1723,7 +1723,7 @@ namespace Audio
 		FActiveSound* ActiveSound = WaveInstance->ActiveSound;
 		check(ActiveSound);
 
-		if (ActiveSound->bModulationRoutingUpdated)
+		if (WaveInstance->HasModulationRoutingUpdate())
 		{
 			if (WaveInstance->WaveData)
 			{
@@ -1734,9 +1734,8 @@ namespace Audio
 			{
 				MixerSourceVoice->SetModulationRouting(ActiveSound->ModulationRouting);
 			}
+			WaveInstance->SetHasModulationRoutingUpdate(false);
 		}
-
-		ActiveSound->bModulationRoutingUpdated = false;
 
 		// Query a modulation value for the active sound to use during concurrency evaluation
 		const float SourceModVolume = MixerSourceVoice->GetVolumeModulationValue();

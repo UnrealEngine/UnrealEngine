@@ -562,6 +562,7 @@ public:
 	uint8 bIsFirstAttenuationUpdate : 1;
 	uint8 bStartedWithinNonBinauralRadius : 1;
 
+	UE_DEPRECATED(5.9, "Use the per FWaveInstance bool bHasModulationRoutingUpdate instead.")
 	uint8 bModulationRoutingUpdated : 1;
 
 	/** If this is true the active sound uses the overridden struct of the sound not the attenuation settings asset. */

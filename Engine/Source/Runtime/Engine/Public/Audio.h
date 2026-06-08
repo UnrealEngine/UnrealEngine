@@ -280,6 +280,9 @@ private:
 	/** Whether to use spatialization */
 	uint32 bUseSpatialization:1;
 
+	/** Whether there's a pending modulation routing update (from the owning active sound). */
+	uint32 bHasModulationRoutingUpdate:1;
+
 public:
 	/** Whether or not to enable the low pass filter */
 	uint32 bEnableLowPassFilter:1;
@@ -513,6 +516,12 @@ public:
 
 	/** Retrieves the relative render cost of wave instance. */
 	float GetRelativeRenderCost() const { return RelativeRenderCost; }
+
+	/** Set whether the wave instance's modulation routing should be updated on next update. */
+	void SetHasModulationRoutingUpdate(const bool bInHasModulationRoutingUpdate) { bHasModulationRoutingUpdate = bInHasModulationRoutingUpdate; }
+
+	/** Whether the wave instance's modulation routing should be updated on next update. */
+	bool HasModulationRoutingUpdate() const { return bHasModulationRoutingUpdate; }
 
 	ENGINE_API float GetEffectiveModulationValue(const EModulationDestination InDestination) const;
 

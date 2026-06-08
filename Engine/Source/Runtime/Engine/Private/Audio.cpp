@@ -1059,6 +1059,7 @@ FWaveInstance::FWaveInstance(const UPTRINT InWaveInstanceHash, FActiveSound& InA
 	, bIsFinished(false)
 	, bAlreadyNotifiedHook(false)
 	, bUseSpatialization(false)
+	, bHasModulationRoutingUpdate(false)
 	, bEnableLowPassFilter(false)
 	, bEnableHighPassFilter(false)
 	, bIsOccluded(false)
