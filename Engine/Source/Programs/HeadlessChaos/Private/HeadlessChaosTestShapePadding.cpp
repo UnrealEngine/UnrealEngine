@@ -190,8 +190,8 @@ namespace ChaosTest {
 		const FReal Tolerance = 2.0f * KINDA_SMALL_NUMBER;
 
 		// Should have a margin
-		EXPECT_NEAR(ConvexImplicit0->GetMargin(), Margin0, Tolerance);
-		EXPECT_NEAR(ConvexImplicit1->GetMargin(), Margin1, Tolerance);
+		EXPECT_NEAR(ConvexImplicit0->GetMarginf(), Margin0, Tolerance);
+		EXPECT_NEAR(ConvexImplicit1->GetMarginf(), Margin1, Tolerance);
 
 		// Bounds should include margin
 		const FAABB3 BoxBounds0 = ConvexImplicit0->BoundingBox();
