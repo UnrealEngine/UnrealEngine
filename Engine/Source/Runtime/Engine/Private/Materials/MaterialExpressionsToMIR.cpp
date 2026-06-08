@@ -306,8 +306,9 @@ static FValueRef MaterialExpressionExternalCodeBase_EmitExtern(MIR::FEmitter& Em
 {
 	CheckExternalCodeIdentifierIsValid(InExpression, InExternalCodeIdentifierIndex);
 
+	// Read of leaf extern value -- mark as passthrough to allow scoping of precision markup via FPrecisionCast, to avoid affecting all instances of the value.
 	const FName ExternalCodeIdentifier = InExpression.ExternalCodeIdentifiers[InExternalCodeIdentifierIndex];
-	return Em.Extern<MIR::FExternFromMaterialDecl>({ ExternalCodeIdentifier }, InArguments...);
+	return Em.Extern<MIR::FExternFromMaterialDecl>({ ExternalCodeIdentifier }, InArguments...).AsPassthrough();
 }
 
 template <typename... TArguments>
@@ -317,7 +318,24 @@ static void BuildMaterialExpressionExternalCodeBase(MIR::FEmitter& Em, UMaterial
 	// If the external code expression has only one identifier, evaluate it and flow its result to all expression outputs.
 	if (InExpression.ExternalCodeIdentifiers.Num() == 1)
 	{
-		Em.OutputsWithComponentMask(MaterialExpressionExternalCodeBase_EmitExtern(Em, InExpression, 0, InArguments...));
+		FValueRef ExternValue = MaterialExpressionExternalCodeBase_EmitExtern(Em, InExpression, 0, InArguments...);
+
+		// The "else" case below calls Em.Output, which handles precision markup, but OutputsWithComponentMask does not.  It never calls
+		// Em.Output(int32,FValueRef), and instead directly calls the lower level Em.Output(const FExpressionOutput*, FValueRef).
+		// Handle precision here.
+		const MIR::EPrecisionFlags PrecisionMarkup =
+			(InExpression.Precision == EMaterialExpressionPrecision::Full) ? MIR::EPrecisionFlags::FullRequested :
+			(InExpression.Precision == EMaterialExpressionPrecision::Half) ? MIR::EPrecisionFlags::HalfRequested :
+			MIR::EPrecisionFlags::None;
+
+		if (PrecisionMarkup != MIR::EPrecisionFlags::None)
+		{
+			// We don't want to add precision markup to the canonical version of the external code value, otherwise a single reference
+			// with precision markup affects all instances.  Use a precision cast to avoid this.
+			ExternValue = Em.PrecisionCast(ExternValue, PrecisionMarkup);
+		}
+
+		Em.OutputsWithComponentMask(ExternValue);
 	}
 	else 
 	{
@@ -647,9 +665,39 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
+static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision)
+{
+	static_assert((uint8)EMaterialExpressionPrecision::Default == 0 && (uint8)EMaterialExpressionPrecision::Full == 1 && (uint8)EMaterialExpressionPrecision::Half == 2);
+
+	static const MIR::EPrecisionFlags PrecisionLookup[3] =
+	{
+		MIR::EPrecisionFlags::None,				// EMaterialExpressionPrecision::Default
+		MIR::EPrecisionFlags::FullRequested,	// EMaterialExpressionPrecision::Full
+		MIR::EPrecisionFlags::HalfRequested		// EMaterialExpressionPrecision::Half
+	};
+
+	check((uint8)Precision < 3);
+	return  PrecisionLookup[(uint8)Precision];
+}
+
 void UMaterialExpressionFunctionOutput::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, Em.Input(&A));
+	MIR::FValueRef Value = Em.Input(&A);
+
+	// Precision markup for a function's output is authored on the MaterialFunctionCall node in the parent material.
+	// Pull the precision flags markup from there, and add a precision cast if present, so precision changes will only
+	// affect the given instance of the material function output, and not all usages.
+	MIR::EPrecisionFlags CallPrecision = MIR::EPrecisionFlags::None;
+	if (UMaterialExpression* CallExpr = Em.GetSubgraphExpression())
+	{
+		CallPrecision = GetPrecisionFlags(CallExpr->Precision);
+	}
+	if (CallPrecision != MIR::EPrecisionFlags::None && !Value->IsConstant() && !Value->HasFlags(MIR::EValueFlags::Uniform))
+	{
+		Value = Em.PrecisionCast(Value, CallPrecision);
+	}
+
+	Em.Output(0, Value);
 }
 
 void UMaterialExpressionConstant::Build(MIR::FEmitter& Em)
@@ -2286,21 +2334,6 @@ struct FTextureStreamingMarkup
 		return Em.StageSwitch(TextureRead->Type, /*Vertex*/ TextureRead, /*Pixel*/ Wrapped, /*Compute*/ TextureRead);
 	}
 };
-
-static MIR::EPrecisionFlags GetPrecisionFlags(EMaterialExpressionPrecision Precision)
-{
-	static_assert((uint8)EMaterialExpressionPrecision::Default == 0 && (uint8)EMaterialExpressionPrecision::Full == 1 && (uint8)EMaterialExpressionPrecision::Half == 2);
-
-	static const MIR::EPrecisionFlags PrecisionLookup[3] =
-	{
-		MIR::EPrecisionFlags::None,				// EMaterialExpressionPrecision::Default
-		MIR::EPrecisionFlags::FullRequested,	// EMaterialExpressionPrecision::Full
-		MIR::EPrecisionFlags::HalfRequested		// EMaterialExpressionPrecision::Half
-	};
-
-	check((uint8)Precision < 3);
-	return  PrecisionLookup[(uint8)Precision];
-}
 
 static FValueRef BuildTextureSample(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture, EMaterialValueType TextureType, FValueRef TexCoords, bool bAutomaticViewMipBias)
 {
@@ -4025,7 +4058,21 @@ void UMaterialExpressionNamedRerouteUsage::Build(MIR::FEmitter& Em)
 		Em.Error(TEXT("Named reroute expression does not have a valid declaration."));
 		return;
 	}
-	Em.Output(0, Em.TryInput(&Declaration->Input));
+
+	MIR::FValueRef Value = Em.TryInput(&Declaration->Input);
+
+	// Named reroute can have precision defined on either the Declaration or the Usage.  If set on both,
+	// the Usage takes precedence.  The "Output" call below will handle precision on the Usage if present,
+	// so we only need to consider precision on the Declaration (when Usage precision isn't set).
+	if (Value.IsValid() && (Precision == EMaterialExpressionPrecision::Default) && (Declaration->Precision != EMaterialExpressionPrecision::Default))
+	{
+		const MIR::EPrecisionFlags PrecisionMarkup =
+			Declaration->Precision == EMaterialExpressionPrecision::Full ? MIR::EPrecisionFlags::FullRequested : MIR::EPrecisionFlags::HalfRequested;
+
+		Value = Em.PrecisionCast(Value, PrecisionMarkup);
+	}
+
+	Em.Output(0, Value);
 }
 
 void UMaterialExpressionClamp::Build(MIR::FEmitter& Em)

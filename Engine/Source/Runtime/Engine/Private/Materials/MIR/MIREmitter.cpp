@@ -619,6 +619,10 @@ FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 		// error state to current expression's outputs.
 		State = EState::Error;
 	}
+	else
+	{
+		Ref.bPassthrough = true;
+	}
 	return Ref;
 }
 
@@ -947,11 +951,14 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 			// reference.  The wrap's MarkupFlags participates in dedup, so a future fold with different markup
 			// produces a separate wrap.  Don't generate these casts for Preshaders (Uniform), as Preshaders don't
 			// support the precision cast node, and adding one would prevent downstream math from evaluating as a Preshader.
-			if (Value.bResultOfFold && !Value->IsConstant() && !Value->HasFlags(EValueFlags::Uniform))
+			if (Value.bPassthrough && !Value->IsConstant() && !Value->HasFlags(EValueFlags::Uniform))
 			{
 				Value = PrecisionCast(Value, PrecisionMarkup);
 			}
-			Value->PrecisionFlags |= PrecisionMarkup;
+			else
+			{
+				Value->PrecisionFlags |= PrecisionMarkup;
+			}
 		}
 
 		Output(Expression->GetOutput(OutputIndex), Value);
@@ -2430,15 +2437,15 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 // original operator.
 static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator Op, FValueRef A, FValueRef B, FValueRef C, FType ResultType)
 {
-	// Folded operators that return one of their inputs verbatim need to set bResultOfFold.  Setting this here makes this happen
+	// Folded operators that return one of their inputs verbatim need to set bPassthrough.  Setting this here makes this happen
 	// automatically on any return of A, B, or C, but otherwise has no effect.  This flag tells the Output function that expression
 	// level precision markup needs to be applied to an FPrecisionCast wrapper value, rather than the value itself.  Without the
 	// tag, explicit precision markup would leak onto the underlying value, affecting every other use of the value.  A common
 	// example of this is the TextureCoordinate expression, where a built in multiply by <UTiling,VTiling> is applied.  Tiling
 	// defaults to 1, and thus usually folds, and this logic prevents the raw TexCoord from being affected.
-	A.bResultOfFold = true;
-	B.bResultOfFold = true;
-	C.bResultOfFold = true;
+	A.bPassthrough = true;
+	B.bPassthrough = true;
+	C.bPassthrough = true;
 
 	switch (Op)
 	{
@@ -4046,6 +4053,7 @@ FValueRef FEmitter::PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFl
 	FPrecisionCast Prototype = MakePrototype<FPrecisionCast>(Value->Type);
 	Prototype.Arg = Value;
 	Prototype.MarkupFlags = MarkupFlags;
+	Prototype.PrecisionFlags = MarkupFlags;
 
 	// Inherit Uniform.  Currently this shouldn't be reached, because PrecisionCast is suppressed for Uniforms due to lack of
 	// support in preshaders, but if we support such casts in the preshader in the future, this code prepares for that case.
