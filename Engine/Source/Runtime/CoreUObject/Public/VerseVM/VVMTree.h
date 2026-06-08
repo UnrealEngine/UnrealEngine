@@ -65,30 +65,6 @@ struct TIntrusiveTree
 		Detach<EWriteMode::Transactional>(::MoveTemp(Context));
 	}
 
-	// Visit each element of the subtree rooted at `this`.
-	// This visits nodes in pre-order: parents are visited before children.
-	template <typename FunctionType>
-	void ForEachInPreOrder(FunctionType&& Function)
-	{
-		if (LIKELY(!LastChild.Get()))
-		{
-			Function(*This());
-			return;
-		}
-
-		TArray<DerivedType*> ToVisit;
-		ToVisit.Push(This());
-		while (ToVisit.Num())
-		{
-			DerivedType* Derived = ToVisit.Pop();
-			Function(*Derived);
-			for (DerivedType* Child = Derived->LastChild.Get(); Child; Child = Child->Prev.Get())
-			{
-				ToVisit.Push(Child);
-			}
-		}
-	}
-
 	DerivedType* This()
 	{
 		return static_cast<DerivedType*>(this);

@@ -83,45 +83,65 @@ struct AUTORTFM_DISABLE VFailureContext : VCell
 	template <FTransaction::EAbortMode AbortMode = FTransaction::EAbortMode::Default>
 	void Fail(FAccessContext Context)
 	{
-		// You can't have two sibling transactions that have started. The successor child
-		// transaction can only begin after the predecessor child finishes.
+		// Failure contexts form a tree, but only a single path can have active transactions.
 		// For example, in this Verse code:
 		// if (<ParentTransaction>):
 		//     if (<Child1>): ...
 		//     if (<Child2>): ...
-		// Child2 can only start after Child1 commits or aborts. Therefore, the list of active
-		// transactions forms a linked list, not a tree (even though we need to track the
-		// tree of failure contexts).
+		// Child2 can only start after Child1 commits or aborts.
 		//
-		// And because of how transactions work, we need to Abort beginning at the innermost
-		// transaction and moving upwards towards the parent. Since we're just talking about
-		// a linked list here, we count the number of started transactions and just abort the
-		// Context's CurrentTransaction that many times.
-		//
-		// (If for some reason we found that we needed to call Abort on the entire failure context
-		// tree, and needed to maintain that children needed to be aborted before parents, we could
-		// just do a post order traversal to achieve that.)
-		uint32 NumActiveTransactions = 0;
-		TArray<FTrail*, TInlineAllocator<4>> PreOrder;
-		ForEachInPreOrder([&](VFailureContext& FailureContext) {
-			PreOrder.Push(&FailureContext.Trail);
+		// Transactions and trails should both be rolled back child-to-parent.
+		ForEachInPostOrder([Context](VFailureContext& FailureContext) {
 			if (FailureContext.Transaction.IsActive())
 			{
-				++NumActiveTransactions;
+				FailureContext.Transaction.Abort<AbortMode>(Context);
 			}
+			FailureContext.Trail.Log.Backtrack(Context);
+			FailureContext.Trail.Log.Empty();
 			FailureContext.bFailed = true;
 		});
+	}
 
-		for (uint32 I = 0; I < NumActiveTransactions; ++I)
+	// Visit each element of the subtree rooted at `this` in postorder.
+	// Children are visited before parents, and siblings from right to left.
+	template <typename FunctionType>
+	void ForEachInPostOrder(FunctionType&& Function)
+	{
+		// Fast path for leaf failure contexts. Also simplifies the slow path below in several ways.
+		if (LIKELY(!LastChild.Get()))
 		{
-			Context.CurrentTransaction()->Abort<AbortMode>(Context);
+			Function(*this);
+			return;
 		}
 
-		// Backtrack for all children before their parent.
-		for (FTrail* T : ReverseIterate(PreOrder))
+		VFailureContext* FailureContext = this;
+		while (true)
 		{
-			T->Log.Backtrack(Context);
-			T->Log.Empty();
+			// Walk down the right edge of the tree until we find a leaf.
+			while (FailureContext->LastChild)
+			{
+				FailureContext = FailureContext->LastChild.Get();
+			}
+
+			while (true)
+			{
+				Function(*FailureContext);
+
+				if (FailureContext == this)
+				{
+					return;
+				}
+
+				// Walk across siblings until we find the left edge.
+				if (FailureContext->Prev)
+				{
+					FailureContext = FailureContext->Prev.Get();
+					break;
+				}
+
+				// Walk up the left edge of the tree until we find a left sibling.
+				FailureContext = FailureContext->Parent.Get();
+			}
 		}
 	}
 
