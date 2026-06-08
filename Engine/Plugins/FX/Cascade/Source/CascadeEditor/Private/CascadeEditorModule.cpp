@@ -93,6 +93,7 @@ public:
 			{
 				ThumbnailManager->UnregisterCustomRenderer(UParticleSystem::StaticClass());
 			}
+			FComponentAssetBrokerage::UnregisterBroker(ParticleSystemComponentBroker);
 		}
 
 		if (GEditor)
@@ -112,8 +113,6 @@ public:
 		IModularFeatures::Get().UnregisterModularFeature(TEXT("MovieSceneTrackRecorderFactory"), &MovieSceneParticleTrackRecorderFactory);
 
 		UnregisterParticleModuleCustomizations();
-
-		FComponentAssetBrokerage::UnregisterBroker(ParticleSystemComponentBroker);
 
 		MenuExtensibilityManager.Reset();
 		ToolBarExtensibilityManager.Reset();
