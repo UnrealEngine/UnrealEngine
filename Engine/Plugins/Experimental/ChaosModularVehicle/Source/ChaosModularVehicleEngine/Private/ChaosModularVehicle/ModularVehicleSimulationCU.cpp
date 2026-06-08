@@ -71,7 +71,7 @@ void FModularVehicleSimulation::Simulate(UWorld* InWorld, float DeltaSeconds, co
 		}
 	}
 
-	SimulateModuleTree(InWorld, DeltaSeconds, InputData, OutputData, Proxy);
+	SimulateModuleTree(InWorld, DeltaSeconds, InputData, OutputData, Proxy, InRigidHandle);
 }
 
 void FModularVehicleSimulation::OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy)
@@ -96,9 +96,12 @@ void FModularVehicleSimulation::PostSolve(UWorld* InWorld, float DeltaSeconds, I
 	}
 }
 
-void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy)
+void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* InRigidHandle)
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
+
+	// Use pre-resolved handle
+	RootParticle = InRigidHandle;
 
 	if (Proxy && SimModuleTree.IsValid())
 	{

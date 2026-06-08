@@ -139,38 +139,38 @@ void UModularVehicleBaseComponent::ProduceInput(int32 PhysicsStep, int32 NumStep
 	if (AsyncInput)
 	{
 		if (IPhysicsProxyBase* Proxy = GetPhysicsProxy())
-	{
-		AsyncInput->SetVehicle(this);
-		AsyncInput->bIsLocallyControlled = IsLocallyControlled();
-		CurAsyncInput = AsyncInput;
-		AsyncInput->Proxy = Proxy;
-		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;
-
-		AsyncInput->PhysicsInputs.CurrentTimeDilation = 1.0f;
-		if (GetWorld())
 		{
-			if (AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings())
+			AsyncInput->SetVehicle(this);
+			AsyncInput->bIsLocallyControlled = IsLocallyControlled();
+			CurAsyncInput = AsyncInput;
+			AsyncInput->Proxy = Proxy;
+			AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;
+
+			AsyncInput->PhysicsInputs.CurrentTimeDilation = 1.0f;
+			if (GetWorld())
 			{
-				AsyncInput->PhysicsInputs.CurrentTimeDilation = FMath::Max(WorldSettings->GetEffectiveTimeDilation(), SMALL_NUMBER);
+				if (AWorldSettings* WorldSettings = GetWorld()->GetWorldSettings())
+				{
+					AsyncInput->PhysicsInputs.CurrentTimeDilation = FMath::Max(WorldSettings->GetEffectiveTimeDilation(), SMALL_NUMBER);
+				}
 			}
+
+			// All control inputs
+			AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.Container = InputsContainer;
+
+			FCollisionQueryParams TraceParams(NAME_None, FCollisionQueryParams::GetUnknownStatId(), false, nullptr);
+			TraceParams.bReturnPhysicalMaterial = true;	// we need this to get the surface friction coefficient
+			TraceParams.AddIgnoredActors(ActorsToIgnore);
+			TraceParams.bTraceComplex = bSuspensionTraceComplex;
+			AsyncInput->PhysicsInputs.CollisionChannel = SuspensionCollisionChannel;
+			AsyncInput->PhysicsInputs.TraceParams = TraceParams;
+			AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
+			AsyncInput->PhysicsInputs.TraceType = TraceType;
+
+			// game state container
+			AsyncInput->PhysicsInputs.StateInputs.StateInputContainer = StateInputContainer;
 		}
-
-		// All control inputs
-		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.Container = InputsContainer;
-
-		FCollisionQueryParams TraceParams(NAME_None, FCollisionQueryParams::GetUnknownStatId(), false, nullptr);
-		TraceParams.bReturnPhysicalMaterial = true;	// we need this to get the surface friction coefficient
-		TraceParams.AddIgnoredActors(ActorsToIgnore);
-		TraceParams.bTraceComplex = bSuspensionTraceComplex;
-		AsyncInput->PhysicsInputs.CollisionChannel = SuspensionCollisionChannel;
-		AsyncInput->PhysicsInputs.TraceParams = TraceParams;
-		AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
-		AsyncInput->PhysicsInputs.TraceType = TraceType;
-
-		// game state container
-		AsyncInput->PhysicsInputs.StateInputs.StateInputContainer = StateInputContainer;
 	}
-}
 }
 
 void UModularVehicleBaseComponent::OnCreatePhysicsState()
@@ -1096,8 +1096,8 @@ void UModularVehicleBaseComponent::SetCurrentAsyncDataInternal(FChaosSimModuleMa
 	}
 }
 
-IPhysicsProxyBase* UModularVehicleBaseComponent::GetPhysicsProxy() const 
-{ 
+IPhysicsProxyBase* UModularVehicleBaseComponent::GetPhysicsProxy() const
+{
 	// ClusterUnion path always resolve fresh. GetPhysicsProxy() on the component is a direct
 	// field read, so there is no performance case for caching this.
 	if (ClusterUnionComponent)
