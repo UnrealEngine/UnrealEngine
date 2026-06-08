@@ -301,7 +301,7 @@ public:
 	/** Perform operations after pumping messages. */
 	void PostPumpMessages();
 
-	struct RawMouseInputResult
+	struct FRawMouseInputResult
 	{
 		bool bIsAbsoluteInput;
 		bool bSimulateRelativeMovement;
@@ -310,7 +310,7 @@ public:
 	};
 
 	/** Process raw mouse input. */
-	void ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseInputResult& OutResult);
+	void ProcessRawMouseInput(const RAWMOUSE& Mouse, FRawMouseInputResult& OutResult);
 
 	/** Process raw mouse inputs gathered from a helper thread/window. */
 	void ProcessWorkerInputs();
@@ -530,6 +530,7 @@ private:
 
 	bool bUsingHighPrecisionMouseInput;
 	bool bCachedUseWorkerThreadForRawInput;
+	bool bCachedUseRawInputKeyboardDuringHighPrecisionMouse;
 	HWND HighPrecisionMouseInputWindowHandle;
 	HWND CaptureWindowHandle;
 

@@ -854,8 +854,7 @@ static bool bUseRawInputKeyboardDuringHighPrecisionMouse = false;
 FAutoConsoleVariableRef CVarUseRawInputKeyboardDuringHighPrecisionMouse(
 	TEXT("WindowsApplication.UseRawInputKeyboardDuringHighPrecisionMouse"),
 	bUseRawInputKeyboardDuringHighPrecisionMouse,
-	TEXT("Use raw input for the keyboard to reduce overhead from game thread."),
-	ECVF_ReadOnly
+	TEXT("Use raw input for the keyboard to reduce overhead from game thread.")
 );
 
 static bool bEnableWindowMessageProfilerScopes = false;
@@ -1019,9 +1018,7 @@ namespace UE::WindowsApplication::RawInputThread
 			check(GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT);
 			// THe documentation says DefWindowProc is needed for RIM_INPUT cleanup
 			// The OS may be forgiving but don't rely on that
-			DefWindowProc(hWnd, Msg, wParam, lParam);
-			// Ignore DefWindowProc return value since the documentation says to return 0 if the application handles the message
-			return 0;
+			break;
 		case WM_UE_RAWINPUT_QUIT:
 			PostQuitMessage(0);
 			return 0;
@@ -1209,6 +1206,7 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	, bMinimized( false )
 	, bUsingHighPrecisionMouseInput( false )
 	, bCachedUseWorkerThreadForRawInput( false )
+	, bCachedUseRawInputKeyboardDuringHighPrecisionMouse( false )
 	, HighPrecisionMouseInputWindowHandle( NULL )
 	, bIsMouseAttached( false )
 	, bForceActivateByMouse( false )
@@ -1695,37 +1693,30 @@ void FWindowsApplication::RegisterHighPrecisionMouseMode()
 		UE_LOGF(LogWindowsDesktop, Verbose, "Registering game thread for raw input: %d", bRegistered);
 	}
 
-	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
-
 	if (bUseRawInputKeyboardDuringHighPrecisionMouse)
 	{
-		// Replace slow legacy handling with raw input
 		RAWINPUTDEVICE RawInputDevice;
 		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
 		RawInputDevice.usUsage = 0x06; // HID_USAGE_GENERIC_KEYBOARD
 		RawInputDevice.dwFlags = RIDEV_NOLEGACY;
 		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
 		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-
-		// Just in case
-		UpdateAllModifierKeyStates();
 	}
+
+	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
+	bCachedUseRawInputKeyboardDuringHighPrecisionMouse = bUseRawInputKeyboardDuringHighPrecisionMouse;
 }
 
 void FWindowsApplication::UnregisterHighPrecisionMouseMode()
 {
-	if (bUseRawInputKeyboardDuringHighPrecisionMouse)
+	if (bCachedUseRawInputKeyboardDuringHighPrecisionMouse)
 	{
-		// Restore slow legacy handling
 		RAWINPUTDEVICE RawInputDevice;
 		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
 		RawInputDevice.usUsage = 0x06; // HID_USAGE_GENERIC_KEYBOARD
 		RawInputDevice.dwFlags = RIDEV_REMOVE;
 		RawInputDevice.hwndTarget = NULL;
 		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-
-		// Just in case
-		UpdateAllModifierKeyStates();
 	}
 
 	if (bCachedUseWorkerThreadForRawInput)
@@ -2484,7 +2475,7 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 						if (Raw->header.dwType == RIM_TYPEMOUSE)
 						{
-							RawMouseInputResult Result;
+							FRawMouseInputResult Result;
 							ProcessRawMouseInput(Raw->data.mouse, Result);
 							if (Result.bIsAbsoluteInput)
 							{
@@ -2510,13 +2501,11 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 								DeferMessage(CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, xPosRelative, yPosRelative, MOUSE_MOVE_RELATIVE);
 							}
-							return 1;
 						}
 						else if (Raw->header.dwType == RIM_TYPEKEYBOARD)
 						{
 							const RAWKEYBOARD& Keyboard = Raw->data.keyboard;
 							DeferMessage(CurrentNativeEventWindowPtr, hwnd, WM_UE_RAWINPUT_KEYBOARD, Keyboard.MakeCode, Keyboard.VKey, 0, 0, Keyboard.Flags);
-							return 1;
 						}
 					}
 				}
@@ -4312,7 +4301,7 @@ void FWindowsApplication::PumpMessages( const float TimeDelta )
 	while(PeekMessage(&Message, NULL, 0, 0, PM_REMOVE))
 	{ 
 		TranslateMessage(&Message);
-		DispatchMessage(&Message); 
+		DispatchMessage(&Message);
 	}
 
 	PostPumpMessages();
@@ -4333,8 +4322,11 @@ void FWindowsApplication::ProcessDeferredEvents( const float TimeDelta )
 			ProcessDeferredMessage( DeferredMessage );
 		}
 
-		CheckForShiftUpEvents(VK_LSHIFT);
-		CheckForShiftUpEvents(VK_RSHIFT);
+		if (!bUsingHighPrecisionMouseInput || !bCachedUseRawInputKeyboardDuringHighPrecisionMouse)
+		{
+			CheckForShiftUpEvents(VK_LSHIFT);
+			CheckForShiftUpEvents(VK_RSHIFT);
+		}
 	}
 
 	// Process drag/drop operations
@@ -4742,7 +4734,7 @@ void FWindowsApplication::PostPumpMessages()
 	WindowsApplication->ProcessWorkerInputs();
 }
 
-void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseInputResult& OutResult)
+void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, FRawMouseInputResult& OutResult)
 {
 	OutResult.bIsAbsoluteInput = (Mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == MOUSE_MOVE_ABSOLUTE;
 	if (OutResult.bIsAbsoluteInput)
@@ -4893,7 +4885,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		RAWMOUSE Mouse;
 		UE::WindowsApplication::RawInputThread::FWindowsRawInputRunnable::PopMouseInput(Mouse);
-		RawMouseInputResult Result;
+		FRawMouseInputResult Result;
 		ProcessRawMouseInput(Mouse, Result);
 
 		if (Result.bIsAbsoluteInput)
