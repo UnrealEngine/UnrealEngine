@@ -55,14 +55,35 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnAddExternalContentComplete, const FAddExternalContentResult& /*Result*/);
 
 	/**
+	 * Called periodically while AddExternalContent downloads/loads the external content.
+	 * Set bOutShouldCancel to true to cancel the request.
+	 * @param Message Localized progress message
+	 * @param Progress Progress ratio in the [0, 1] range
+	 * @param bOutShouldCancel Set to true to cancel this AddExternalContent request
+	 */
+	DECLARE_DELEGATE_ThreeParams(FOnAddExternalContentProgress, const FText& /*Message*/, float /*Progress*/, bool& /*bOutShouldCancel*/);
+
+	/** Input parameters for AddExternalContent (declared as a struct so it can be extended without changing the signature) */
+	struct FAddExternalContentParams
+	{
+		/** Plugin that should reference the external content, or unset if unspecified */
+		TSharedPtr<IPlugin> ReferencingPlugin;
+
+		/** Called upon completion; see FOnAddExternalContentComplete */
+		FOnAddExternalContentComplete OnComplete;
+
+		/** Called periodically while downloading/loading; see FOnAddExternalContentProgress (can cancel the request) */
+		FOnAddExternalContentProgress OnProgress;
+	};
+
+	/**
 	 * Add a reference to external content to the project and asynchronously downloads/loads the external content
 	 * @param VersePath External content Verse path
-	 * @param ReferencingPlugin Plugin that should reference the external content, or unset if unspecified
-	 * @param CompleteCallback See FOnAddExternalContentComplete
+	 * @param Params See FAddExternalContentParams
 	 */
-	virtual void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin = {}, FOnAddExternalContentComplete CompleteCallback = {})
+	virtual void AddExternalContent(const UE::Core::FVersePath& VersePath, FAddExternalContentParams Params = {})
 	{
-		CompleteCallback.ExecuteIfBound(FAddExternalContentResult{});
+		Params.OnComplete.ExecuteIfBound(FAddExternalContentResult{});
 	}
 
 	/**
@@ -72,17 +93,7 @@ public:
 	 */
 	DECLARE_DELEGATE_TwoParams(FAddExternalContentComplete, bool /*bSuccess*/, const TArray<TSharedRef<IPlugin>>& /*Plugins*/);
 
-	UE_DEPRECATED(5.9, "Use the AddExternalContent overload whose completion delegate (FOnAddExternalContentComplete) receives an FAddExternalContentResult.")
-	virtual void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin, FAddExternalContentComplete CompleteCallback)
-	{
-		AddExternalContent(VersePath, ReferencingPlugin, FOnAddExternalContentComplete::CreateLambda(
-			[CompleteCallback = MoveTemp(CompleteCallback)](const FAddExternalContentResult& Result)
-			{
-				CompleteCallback.ExecuteIfBound(Result.bSuccess, Result.Plugins);
-			}));
-	}
-
-	UE_DEPRECATED(5.8, "Use the FVersePath overload.")
+	UE_DEPRECATED(5.8, "Use the FVersePath AddExternalContent overload that takes an FAddExternalContentParams.")
 	virtual void AddExternalContent(const FString& VersePath, FAddExternalContentComplete CompleteCallback = FAddExternalContentComplete())
 	{
 		CompleteCallback.ExecuteIfBound(false, /*Plugins=*/{});
