@@ -448,6 +448,78 @@ namespace HordeServer.Streams
 				}
 			}
 
+			// Evaluate agent type conditions and overrides based on stream tags
+			List<string> agentTypesToRemove = new();
+			foreach ((string agentTypeName, AgentConfig agentConfig) in AgentTypes)
+			{
+				if (agentConfig.Condition != null)
+				{
+					bool isValid = agentConfig.Condition.Evaluate(name =>
+					{
+						if (scheduleConditionPropertyLookup.TryGetValue(name, out string? enabled))
+						{
+							return [enabled];
+						}
+						throw new ConditionException($"Unknown property '{name}' in agent type condition for '{agentTypeName}'");
+					});
+					if (!isValid)
+					{
+						logger?.LogInformation("Agent type {AgentType} is disabled given the condition '{Condition}'", agentTypeName, agentConfig.Condition);
+						agentTypesToRemove.Add(agentTypeName);
+						continue;
+					}
+				}
+
+				if (agentConfig.Overrides != null)
+				{
+					foreach (AgentConfigOverride configOverride in agentConfig.Overrides)
+					{
+						if (configOverride.Condition != null)
+						{
+							bool matches = configOverride.Condition.Evaluate(name =>
+							{
+								if (scheduleConditionPropertyLookup.TryGetValue(name, out string? enabled))
+								{
+									return [enabled];
+								}
+								throw new ConditionException($"Unknown property '{name}' in agent type override condition for '{agentTypeName}'");
+							});
+							if (!matches)
+							{
+								continue;
+							}
+						}
+
+						// Apply the first matching override
+						if (configOverride.Pool != default)
+						{
+							agentConfig.Pool = configOverride.Pool;
+						}
+						if (configOverride.Workspace != null)
+						{
+							agentConfig.Workspace = configOverride.Workspace;
+						}
+						if (configOverride.TempStorageDir != null)
+						{
+							agentConfig.TempStorageDir = configOverride.TempStorageDir;
+						}
+						if (configOverride.Environment != null)
+						{
+							agentConfig.Environment ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+							foreach ((string key, string value) in configOverride.Environment)
+							{
+								agentConfig.Environment[key] = value;
+							}
+						}
+						break;
+					}
+				}
+			}
+			foreach (string agentTypeName in agentTypesToRemove)
+			{
+				AgentTypes.Remove(agentTypeName);
+			}
+
 			if (Environment != null && Environment.Count > 0)
 			{
 				foreach (AgentConfig agentConfig in AgentTypes.Values)
@@ -763,6 +835,18 @@ namespace HordeServer.Streams
 		public List<TokenConfig>? Tokens { get; set; }
 
 		/// <summary>
+		/// Stream-tag condition for this agent type to be valid. If the condition evaluates to false
+		/// against the stream's tags, the agent type is removed during config load.
+		/// </summary>
+		public Condition? Condition { get; set; }
+
+		/// <summary>
+		/// List of conditional overrides for this agent type, evaluated against stream tags.
+		/// The first matching override is applied.
+		/// </summary>
+		public List<AgentConfigOverride>? Overrides { get; set; }
+
+		/// <summary>
 		/// Creates an API response object from this stream
 		/// </summary>
 		/// <returns>The response object</returns>
@@ -779,6 +863,37 @@ namespace HordeServer.Streams
 			}
 			return response;
 		}
+	}
+
+	/// <summary>
+	/// Configuration override for an agent type, applied when a stream-tag condition matches
+	/// </summary>
+	public class AgentConfigOverride
+	{
+		/// <summary>
+		/// Stream-tag condition for this override to apply
+		/// </summary>
+		public Condition? Condition { get; set; }
+
+		/// <summary>
+		/// Override pool value
+		/// </summary>
+		public PoolId Pool { get; set; }
+
+		/// <summary>
+		/// Override workspace value
+		/// </summary>
+		public string? Workspace { get; set; }
+
+		/// <summary>
+		/// Override temp storage dir
+		/// </summary>
+		public string? TempStorageDir { get; set; }
+
+		/// <summary>
+		/// Override environment variables (merged with base)
+		/// </summary>
+		public Dictionary<string, string>? Environment { get; set; }
 	}
 
 	/// <summary>
