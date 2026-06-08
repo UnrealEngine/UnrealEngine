@@ -28,13 +28,13 @@ void	SchemaBindAllTypes();
 bool	UseObjectOverride(UObject* Object, FArchive& Ar);
 
 ////////////////////////////////////////////////////////////////////////////////
-class FSerializeHooks
+class FLoadingHooks
 {
 public:
 	static inline std::atomic<uint32> PackageCount = 0;
 	static inline std::atomic<uint32> ObjectCount = 0;
 
-							FSerializeHooks();
+							FLoadingHooks();
 	bool					IsDone() const { return Num == ExpectNum; }	
 	void					OnBegin(FArchive& LinkerLoad);
 	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
@@ -51,15 +51,15 @@ private:
 	uint32					Num = 0;
 };
 
-FSerializeHooks::FSerializeHooks()
+FLoadingHooks::FLoadingHooks()
 : Customs(Properties, GUE.Customs)
 , BatchLoader(Customs.Overlay)
 {
 }
 
-void FSerializeHooks::OnBegin(FArchive& Archive)
+void FLoadingHooks::OnBegin(FArchive& Archive)
 {
-	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FSerializeHooks::PackageCount
+	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FLoadingHooks::PackageCount
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
 
 	auto& LinkerLoad = static_cast<FLinkerLoad&>(Archive);
@@ -80,9 +80,9 @@ void FSerializeHooks::OnBegin(FArchive& Archive)
 	Num = 0;
 }
 
-void FSerializeHooks::SerializeImpl(FArchive& Archive, UObject* Object)
+void FLoadingHooks::SerializeImpl(FArchive& Archive, UObject* Object)
 {
-	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FSerializeHooks::ObjectCount
+	// {,,UnrealEditor-PlainPropsUObject.dll}PlainProps::UE::FLoadingHooks::ObjectCount
 	ObjectCount.fetch_add(1, std::memory_order_relaxed);
 
 	++Num;
@@ -99,7 +99,7 @@ void FSerializeHooks::SerializeImpl(FArchive& Archive, UObject* Object)
 	BatchLoader.Load(Object, ExportIndex);
 }
 
-bool FSerializeHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
+bool FLoadingHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 {
 	SerializeImpl(Archive, Object);
 
@@ -129,7 +129,7 @@ bool FSerializeHooks::OnSerializeProperties(FArchive& Archive, UObject* Object)
 	return true;
 }
 
-bool FSerializeHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
+bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 {
 	if (Object == nullptr)
 	{
@@ -145,7 +145,7 @@ bool FSerializeHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 	return true;
 }
 
-void FSerializeHooks::OnEnd()
+void FLoadingHooks::OnEnd()
 {
 }
 
@@ -153,7 +153,7 @@ void FSerializeHooks::OnEnd()
 
 ////////////////////////////////////////////////////////////////////////////////
 static FCriticalSection					GHooksMapLock;
-static TMap<UPTRINT, FSerializeHooks*>	GHooksMap;
+static TMap<UPTRINT, FLoadingHooks*>	GHooksMap;
 
 void HooksSystemInit()
 {
@@ -165,8 +165,8 @@ void HooksSystemInit()
 		{
 			FString Line = FString::Printf(
 				TEXT("NSS: pkgs:%-7d objs:%-7d"),
-				FSerializeHooks::PackageCount.load(std::memory_order_relaxed),
-				FSerializeHooks::ObjectCount.load(std::memory_order_relaxed)
+				FLoadingHooks::PackageCount.load(std::memory_order_relaxed),
+				FLoadingHooks::ObjectCount.load(std::memory_order_relaxed)
 			);
 
 			auto Info = FCoreDelegates::EOnScreenMessageSeverity::Info;
@@ -198,7 +198,7 @@ static int64 FindUObjectPacket(const FLinkerLoad& Linker)
 	return AuxSpan.Offset;
 }
 
-static FSerializeHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
+static FLoadingHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
 {
 	FLinkerLoad& Linker = *(FLinkerLoad*)Key;
 	int64 PacketOffset = FindUObjectPacket(Linker);
@@ -213,7 +213,7 @@ static FSerializeHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
 	int64 RestorePos = Archive->Tell();
 	Archive->Seek(PacketOffset);
 
-	FSerializeHooks* Hooks = new FSerializeHooks();
+	FLoadingHooks* Hooks = new FLoadingHooks();
 	Hooks->OnBegin(Linker);
 
 	Archive->Seek(RestorePos);
@@ -222,7 +222,7 @@ static FSerializeHooks* BeginHooks(UPTRINT Key, FArchive* Archive)
 	return Hooks;
 }
 
-static void EndHooks(UPTRINT Key, FSerializeHooks* Hooks)
+static void EndHooks(UPTRINT Key, FLoadingHooks* Hooks)
 {
 	Hooks->OnEnd();
 	delete Hooks;
@@ -250,11 +250,11 @@ static bool SerializeProperties(const FSerializeOverrideContext& Context)
 
 	Archive = Linker->GetLoader_Unsafe();
 	UPTRINT Key = UPTRINT(Linker);
-	FSerializeHooks* Hooks;
+	FLoadingHooks* Hooks;
 
 	FScopeLock Lock(&GHooksMapLock);
 
-	FSerializeHooks** Lookup = GHooksMap.Find(Key);	
+	FLoadingHooks** Lookup = GHooksMap.Find(Key);	
 	Hooks = (Lookup == nullptr) ? BeginHooks(Key, Archive) : *Lookup;
 	Lock.Unlock();
 
@@ -295,8 +295,8 @@ static bool SerializeObject(const FSerializeOverrideContext& Context)
 	FScopeLock Lock(&GHooksMapLock);
 
 	UPTRINT Key = UPTRINT(Linker);
-	FSerializeHooks** Lookup = GHooksMap.Find(Key);
-	FSerializeHooks* Hooks = (Lookup == nullptr) ? BeginHooks(Key, Archive) : *Lookup;
+	FLoadingHooks** Lookup = GHooksMap.Find(Key);
+	FLoadingHooks* Hooks = (Lookup == nullptr) ? BeginHooks(Key, Archive) : *Lookup;
 	Lock.Unlock();
 
 	// hooks not in use?
