@@ -48,10 +48,10 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 		async Task AddMarketplaceAsync()
 		{
 			TextBox nameTextBox = new TextBox();
-			nameTextBox.PlaceholderText = "e.g. Internal Tools";
+			nameTextBox.Watermark = "e.g. Internal Tools";
 
 			TextBox serverUrlTextBox = new TextBox();
-			serverUrlTextBox.PlaceholderText = "Leave empty for github.com";
+			serverUrlTextBox.Watermark = "Leave empty for github.com";
 			string defaultServerUrl = _plugin?.DeploySettings.DefaultServerUrl ?? String.Empty;
 			if (!String.IsNullOrEmpty(defaultServerUrl))
 			{
@@ -59,7 +59,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			}
 
 			TextBox indexRepoTextBox = new TextBox();
-			indexRepoTextBox.PlaceholderText = "e.g. myorg/tool-index";
+			indexRepoTextBox.Watermark = "e.g. myorg/tool-index";
 
 			StackPanel panel = new StackPanel();
 			panel.Spacing = 10;
@@ -70,7 +70,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			panel.Children.Add(new TextBlock() { Text = "Index Repository (owner/repo)" });
 			panel.Children.Add(indexRepoTextBox);
 
-			FAContentDialog dialog = new FAContentDialog()
+			ContentDialog dialog = new ContentDialog()
 			{
 				Title = "Add GitHub Marketplace",
 				Content = panel,
@@ -78,8 +78,8 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				CloseButtonText = "Cancel"
 			};
 
-			FAContentDialogResult result = await dialog.ShowAsync(_context.SettingsWindow);
-			if (result == FAContentDialogResult.None)
+			ContentDialogResult result = await dialog.ShowAsync(_context.SettingsWindow);
+			if (result == ContentDialogResult.None)
 			{
 				return;
 			}
@@ -100,19 +100,19 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				Orientation = Avalonia.Layout.Orientation.Horizontal,
 				Spacing = 12
 			};
-			progressContent.Children.Add(new FAProgressRing { Width = 24, Height = 24 });
+			progressContent.Children.Add(new ProgressRing { Width = 24, Height = 24 });
 			progressContent.Children.Add(new TextBlock
 			{
 				Text = "Checking access...",
 				VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
 			});
 
-			FAContentDialog progressDialog = new FAContentDialog()
+			ContentDialog progressDialog = new ContentDialog()
 			{
 				Title = "Connecting to GitHub",
 				Content = progressContent
 			};
-			Task<FAContentDialogResult> progressTask = progressDialog.ShowAsync(_context.SettingsWindow);
+			Task<ContentDialogResult> progressTask = progressDialog.ShowAsync(_context.SettingsWindow);
 
 			string? accessError;
 			try
@@ -133,7 +133,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			}
 			if (accessError != null)
 			{
-				FAContentDialog errorDialog = new FAContentDialog()
+				ContentDialog errorDialog = new ContentDialog()
 				{
 					Title = "Access Check Failed",
 					Content = accessError,
@@ -141,8 +141,8 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 					CloseButtonText = "Cancel"
 				};
 
-				FAContentDialogResult errorResult = await errorDialog.ShowAsync(_context.SettingsWindow);
-				if (errorResult == FAContentDialogResult.None)
+				ContentDialogResult errorResult = await errorDialog.ShowAsync(_context.SettingsWindow);
+				if (errorResult == ContentDialogResult.None)
 				{
 					return;
 				}
@@ -168,7 +168,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 
 			TextBox serverUrlTextBox = new TextBox();
 			serverUrlTextBox.Text = entryVm.ServerUrl;
-			serverUrlTextBox.PlaceholderText = "Leave empty for github.com";
+			serverUrlTextBox.Watermark = "Leave empty for github.com";
 
 			TextBox indexRepoTextBox = new TextBox();
 			indexRepoTextBox.Text = entryVm.IndexRepo;
@@ -182,7 +182,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			panel.Children.Add(new TextBlock() { Text = "Index Repository (owner/repo)" });
 			panel.Children.Add(indexRepoTextBox);
 
-			FAContentDialog dialog = new FAContentDialog()
+			ContentDialog dialog = new ContentDialog()
 			{
 				Title = "Edit GitHub Marketplace",
 				Content = panel,
@@ -190,8 +190,8 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				CloseButtonText = "Cancel"
 			};
 
-			FAContentDialogResult result = await dialog.ShowAsync(_context.SettingsWindow);
-			if (result == FAContentDialogResult.None)
+			ContentDialogResult result = await dialog.ShowAsync(_context.SettingsWindow);
+			if (result == ContentDialogResult.None)
 			{
 				return;
 			}
@@ -336,7 +336,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			}
 
 			TextBox tokenTextBox = new TextBox();
-			tokenTextBox.PlaceholderText = "ghp_...";
+			tokenTextBox.Watermark = "ghp_...";
 			tokenTextBox.PasswordChar = '\u2022';
 
 			StackPanel panel = new StackPanel();
@@ -344,7 +344,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			panel.Children.Add(new TextBlock() { Text = "Enter a GitHub Personal Access Token (PAT) for this marketplace.", TextWrapping = Avalonia.Media.TextWrapping.Wrap });
 			panel.Children.Add(tokenTextBox);
 
-			FAContentDialog dialog = new FAContentDialog()
+			ContentDialog dialog = new ContentDialog()
 			{
 				Title = "Enter Token",
 				Content = panel,
@@ -352,8 +352,8 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 				CloseButtonText = "Cancel"
 			};
 
-			FAContentDialogResult result = await dialog.ShowAsync(_parent.Context.SettingsWindow);
-			if (result == FAContentDialogResult.None)
+			ContentDialogResult result = await dialog.ShowAsync(_parent.Context.SettingsWindow);
+			if (result == ContentDialogResult.None)
 			{
 				return;
 			}
@@ -371,7 +371,7 @@ namespace UnrealToolbox.Plugins.GitHubMarketplace
 			string? validationError = ValidateTokenShape(token);
 			if (validationError != null)
 			{
-				FAContentDialog invalidDialog = new FAContentDialog()
+				ContentDialog invalidDialog = new ContentDialog()
 				{
 					Title = "Invalid Token",
 					Content = validationError,

@@ -21,25 +21,13 @@ namespace UnrealToolbox
 
 		public static List<DirectoryReference> LocalToolDirs { get; } = new List<DirectoryReference>();
 
-		static DirectoryReference? s_dataDir;
-		static DirectoryReference? s_dataDirOverride;
+		public static DirectoryReference DataDir { get; } = GetDataDir();
 
-		public static DirectoryReference DataDir => s_dataDir ??= s_dataDirOverride ?? GetDataDir();
-
-		public static FileReference LogFile => FileReference.Combine(DataDir, "Log.txt");
+		public static FileReference LogFile { get; } = FileReference.Combine(DataDir, "Log.txt");
 
 		[STAThread]
 		public static int Main(string[] args)
 		{
-			foreach (string arg in args)
-			{
-				const string DataDirArgument = "-DataDir=";
-				if (arg.StartsWith(DataDirArgument, StringComparison.OrdinalIgnoreCase))
-				{
-					s_dataDirOverride = new DirectoryReference(arg.Substring(DataDirArgument.Length));
-				}
-			}
-
 			if (!args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)))
 			{
 				Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);

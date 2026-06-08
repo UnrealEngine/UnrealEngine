@@ -233,7 +233,7 @@ namespace UnrealToolbox
 			serverUrlTextBox.SelectionStart = serverUrl.Length;
 			serverUrlTextBox.SelectionEnd = serverUrl.Length;
 
-			FAContentDialog dialog = new FAContentDialog()
+			ContentDialog dialog = new ContentDialog()
 			{
 				Title = "Connect to Server",
 				Content = serverUrlTextBox,
@@ -241,8 +241,8 @@ namespace UnrealToolbox
 				CloseButtonText = "Cancel"
 			};
 
-			FAContentDialogResult result = await dialog.ShowAsync(_context.SettingsWindow);
-			if (result == FAContentDialogResult.None)
+			ContentDialogResult result = await dialog.ShowAsync(_context.SettingsWindow);
+			if (result == ContentDialogResult.None)
 			{
 				return;
 			}

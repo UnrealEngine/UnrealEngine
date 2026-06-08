@@ -18,7 +18,7 @@
                 <StackPanel Spacing="6">
                     <TextBlock FontWeight="SemiBold" Text="Application Core"/>
                     <TextBlock Classes="DocBody" Text="Program.cs — Entry point, single-instance lock, install/uninstall commands, platform-specific shortcuts"/>
-                    <TextBlock Classes="DocBody" Text="App.axaml / App.axaml.cs, Avalonia application setup, theme resources, update listener threads"/>
+                    <TextBlock Classes="DocBody" Text="App.axaml / App.axaml.cs — Avalonia application setup, FluentAvalonia theme, update listener threads"/>
                     <TextBlock Classes="DocBody" Text="MainWindow.axaml / MainWindow.axaml.cs — NavigationView shell, page routing and caching"/>
                     <TextBlock Classes="DocBody" Text="UpdateDialog.axaml / UpdateDialog.axaml.cs — Modal dialog shown during the update handshake"/>
                 </StackPanel>

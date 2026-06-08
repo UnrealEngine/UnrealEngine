@@ -9,13 +9,13 @@
         Icon="/Resources/utbea.ico">
 
     <Panel>
-        <ui:FANavigationView x:Name="_navView"
+        <ui:NavigationView x:Name="_navView"
                            OpenPaneLength="260"
                            IsSettingsVisible="False"
                            PaneDisplayMode="Left"
                            PaneTitle="Developer Guide"
                            BorderBrush="Transparent">
-        </ui:FANavigationView>
+        </ui:NavigationView>
     </Panel>
 
 </Window>
