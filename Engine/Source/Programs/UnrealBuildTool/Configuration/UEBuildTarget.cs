@@ -4772,7 +4772,10 @@ namespace UnrealBuildTool
 
 			if (Commands.Count == 0)
 			{
-				FileReference.Delete(ScriptFile);
+				if (FileReference.Exists(ScriptFile))
+				{
+					FileReference.Delete(ScriptFile);
+				}
 				return;
 			}
 
