@@ -285,6 +285,7 @@ const FRigVMFunction* FRigVMExtendedExecuteContext::FindDispatchFunction(const F
 		{
 			Function = FRigVMRegistry::Get().FindFunction(*InDispatchFunctionName.ToString());
 		}
+		ensure(Function && Function->FunctionPtr != nullptr);
 		DispatchFunctionMap.Add(InDispatchFunctionName, Function);
 		return Function;
 	}

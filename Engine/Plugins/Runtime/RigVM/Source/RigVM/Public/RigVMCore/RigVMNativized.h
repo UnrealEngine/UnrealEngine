@@ -36,6 +36,10 @@ class FArchive;
 class UObject;
 struct FRigVMInstructionArray;
 
+/** Macro providing TArray forwarding API for generated array wrapper structs.
+ *  UHT reflection requires each nativized array type to be a distinct USTRUCT,
+ *  so this macro injects the standard TArray interface (operator[], Num, iterators, etc.)
+ *  into those wrapper structs so they behave like TArray to callers. */
 #define RIGVMNATIVIZED_ARRAYTYPE_BODY(NativeType) \
 operator TArray<NativeType>&() { return Array; } \
 operator const TArray<NativeType>&() const { return Array; } \
@@ -56,6 +60,8 @@ TArray<NativeType>::RangedForIteratorType      end()         { return Array.end(
 TArray<NativeType>::RangedForConstIteratorType end() const   { return Array.end();   } \
 const NativeType* GetData() const { return Array.GetData(); }
 
+/** Wraps an extended execute context and its public context pair.
+ *  Used by per-asset nativized code as the execution context for callable bodies. */
 struct FRigVMNativizedContext
 {
 	UE_API FRigVMNativizedContext(FRigVMExtendedExecuteContext& InExecuteContext, FRigVMExecuteContext& InPublicContext);
@@ -63,6 +69,10 @@ struct FRigVMNativizedContext
 	FRigVMExecuteContext& PublicContextBase;
 };
 
+/** Wraps a lazy value for nativized code with three constructor forms:
+ *  (a) Non-lazy eager value — the value is already computed.
+ *  (b) Lazy with branch index — defers block execution until the value is read.
+ *  (c) Lazy without branch index — convenience wrapper for (b) with INDEX_NONE. */
 template<typename ComputedType>
 class TRigVMNativizedLazyValue : public TRigVMLazyValue<ComputedType>
 {
@@ -107,6 +117,32 @@ private:
 	FRigVMMemoryHandle NativizedMemoryHandle;
 };
 
+/**
+ * Base struct for nativized callable memory.
+ *
+ * Generated _Work and _Literal structs inherit from this to provide a virtual interface
+ * for dependency collection. At runtime, code that manages memory (the
+ * nativized asset, the VM, or the host) can check if a struct is a subclass
+ * of this base and call GetUserDefinedDependencies to collect UObject
+ * references for GC tracing.
+ *
+ * Usage:
+ *   if (WorkStruct->IsChildOf(FRigVMNativizedMemoryStruct::StaticStruct()))
+ *   {
+ *       static_cast<FRigVMNativizedMemoryStruct*>(MemoryPtr)->GetUserDefinedDependencies(OutDeps);
+ *   }
+ */
+USTRUCT()
+struct FRigVMNativizedMemoryStruct
+{
+	GENERATED_BODY()
+
+	virtual ~FRigVMNativizedMemoryStruct() {}
+
+	/** Collects UObject references held by this work memory for GC tracing. */
+	virtual void GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const {}
+};
+
 UCLASS(MinimalAPI, BlueprintType, Abstract)
 class URigVMNativized : public URigVM
 {
@@ -131,8 +167,6 @@ public:
 	UE_API virtual ERigVMExecuteResult ExecuteVM(FRigVMExtendedExecuteContext& Context, const FName& InEntryName = NAME_None) override;
 	virtual int32 AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMethodName) override { return INDEX_NONE; }
 	virtual FString GetRigVMFunctionName(int32 InFunctionIndex) const override { return FString(); }
-	UE_API virtual FRigVMMemoryStorageStruct* GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType) override;
-	UE_API virtual const FRigVMMemoryStorageStruct* GetMemoryByType(const FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType) const override;
 	virtual void ClearMemory(FRigVMExtendedExecuteContext& Context) override { return; }
 	UE_API virtual const FRigVMInstructionArray& GetInstructions() override;
 	UE_API virtual const FRigVMByteCode& GetByteCode() const override;
@@ -177,17 +211,23 @@ public:
 		return true;
 	}
 
+	UE_DEPRECATED(5.3, "Please, use SetInstructionIndex with Context param")
+	virtual void SetInstructionIndex(uint16 InInstructionIndex) {}
+
 	UE_API virtual URigVM* GetSourceVM() const;
 #if WITH_EDITOR
 	UE_API void SetSourceVM(URigVM* InSourceVM);
 #endif
 
+	/** Allocates and stores per-context external variable storage as a shared pointer
+	 *  on the extended execute context. Must be called before GetNativizedVariables. */
 	template<typename T>
 	T* SetupNativizedVariables(FRigVMExtendedExecuteContext& Context)
 	{
 		Context.NativizedVMVariables = MakeShared<T>();
 		return (T*)Context.NativizedVMVariables.Get();
 	}
+	/** Retrieves the per-context variable storage. Asserts that SetupNativizedVariables was called first. */
 	template<typename T>
 	T* GetNativizedVariables(FRigVMExtendedExecuteContext& Context)
 	{
@@ -211,12 +251,12 @@ protected:
 		return Context.GetPublicData<ExecuteContextType>();
 	}
 
-	UE_API const FRigVMFunction* FindDispatchFunction(const FString& InIdentifier) const;
-
 #if WITH_EDITOR
 	mutable TWeakObjectPtr<URigVM> WeakSourceVM;
 #endif
 
+	/** Silent error sink used during ImportText for struct constant initialization in nativized code.
+	 *  Counts errors but does not log them. */
 	class FErrorPipe : public FOutputDevice
 	{
 	public:
@@ -235,6 +275,7 @@ protected:
 		}
 	};
 
+	// Thin forwarders to the execution context, called by generated nativized code.
 	void BeginLoopSlice(FRigVMNativizedContext& Context, int32 InCount, int32 InRelativeIndex = 0)
 	{
 		Context.ExecuteContext.BeginLoopSlice(InCount, InRelativeIndex);
@@ -288,6 +329,8 @@ protected:
 		return EmptyElement;
 	}
 
+	/** Copies between TArray types whose element types are unrelated in the C++ type system
+	 *  but layout-compatible (e.g. generated wrapper array to/from raw array). */
 	template<typename A, typename B>
 	static void CopyUnrelatedArrays(TArray<A>& Target, const TArray<B>& Source)
 	{
@@ -299,6 +342,7 @@ protected:
 		}
 	}
 
+	/** Signals that execution reached an exit node, incrementing NumExecutions on the public data context. */
 	void BroadcastExecutionReachedExit(FRigVMExtendedExecuteContext& Context)
 	{
 		if(Context.EntriesBeingExecuted.Num() == 1)
@@ -311,6 +355,9 @@ protected:
 		Context.GetPublicDataSafe<>().NumExecutions++;
 	}
 
+	/** Looks up an external variable by name using a lazily built name-to-index map.
+	 *  Returns a reference to the variable's memory cast to T. If the variable is not
+	 *  found or has an unexpected type, a static default T is returned as a safety fallback. */
 	template<typename T>
 	T& GetExternalVariableRef(const FName& InExternalVariableName, const FName& InExpectedType, const TArray<FRigVMExternalVariable>& InExternalVariables, TMap<FName,int32>& InLookup) const
 	{
@@ -323,7 +370,7 @@ protected:
 		}
 
 		const int32* Index = InLookup.Find(InExternalVariableName);
-		if (InExternalVariables.IsValidIndex(*Index))
+		if (Index && InExternalVariables.IsValidIndex(*Index))
 		{
 			const FRigVMExternalVariable& ExternalVariable = InExternalVariables[*Index];
 			if(ExternalVariable.GetExtendedCPPType() == InExpectedType)
@@ -346,6 +393,73 @@ public:
 		InTarget = InSource;
 	}
 
+	// GC tracing helpers for nativized work memory. Generated code calls these
+	// per-property; template overloads handle the type dispatch automatically.
+	template<typename T>
+	static void TraceObjectReference(FReferenceCollector& Collector, T& Value)
+	{
+		// Non-object types: no-op.
+	}
+
+	template<typename T>
+	static void TraceObjectReference(FReferenceCollector& Collector, TObjectPtr<T>& Value)
+	{
+		Collector.AddReferencedObject(Value);
+	}
+
+	template<typename T>
+	static void TraceObjectReference(FReferenceCollector& Collector, T*& Value)
+	{
+		Collector.AddReferencedObject(Value);
+	}
+
+	template<typename T>
+	static void TraceObjectReference(FReferenceCollector& Collector, TSoftObjectPtr<T>& Value)
+	{
+		Collector.AddReferencedObject(Value);
+	}
+
+	template<typename T>
+	static void TraceObjectReference(FReferenceCollector& Collector, TArray<T>& Value)
+	{
+		for (auto& Elem : Value) { TraceObjectReference(Collector, Elem); }
+	}
+
+	// Dependency collection helpers for GetUserDefinedDependencies.
+	// Same dispatch pattern as TraceObjectReference but collects into TArray.
+	template<typename T>
+	static void CollectObjectReference(TArray<const UObject*>& OutDependencies, const T& Value)
+	{
+		// Non-object types: no-op.
+	}
+
+	template<typename T>
+	static void CollectObjectReference(TArray<const UObject*>& OutDependencies, const TObjectPtr<T>& Value)
+	{
+		if (Value) { OutDependencies.AddUnique(Value.Get()); }
+	}
+
+	template<typename T>
+	static void CollectObjectReference(TArray<const UObject*>& OutDependencies, T* const& Value)
+	{
+		if (Value) { OutDependencies.AddUnique(Value); }
+	}
+
+	template<typename T>
+	static void CollectObjectReference(TArray<const UObject*>& OutDependencies, const TSoftObjectPtr<T>& Value)
+	{
+		if (const UObject* Obj = Value.Get()) { OutDependencies.AddUnique(Obj); }
+	}
+
+	template<typename T>
+	static void CollectObjectReference(TArray<const UObject*>& OutDependencies, const TArray<T>& Value)
+	{
+		for (const auto& Elem : Value) { CollectObjectReference(OutDependencies, Elem); }
+	}
+
+	/** Returns a reference to the element at the current slice index, auto-growing the
+	 *  array with default values if it is smaller than the current slice index.
+	 *  This side-effect is by design for slice-based work memory. */
 	template<typename ArrayType>
 	static typename ArrayType::ElementType& GetOperandSlice(FRigVMNativizedContext& Context, ArrayType& InOutArray, const typename ArrayType::ElementType* InDefaultValue = nullptr)
 	{
@@ -462,6 +576,9 @@ public:
 
 protected:
 
+	/** Error pipe associated with a named owner, implementing Serialize for property import.
+	 *  Used for default value parsing in nativized struct constants. Similar to FErrorPipe
+	 *  but tracks the owning context for diagnostics. */
 	class FDefaultValueImportErrorPipe : public FOutputDevice
 	{
 	public:
@@ -479,6 +596,9 @@ protected:
 		UE_API virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 	};
 
+	/** Scoped guard for callstack management in nativized code, constructed at per-asset callsites.
+	 *  Destructor has two paths: (a) callable path — pops callstack and ends callable slice,
+	 *  (b) non-callable path (InCallable==nullptr) — only unwinds remaining slices as safety cleanup. */
 	struct FRigVMNativizedCallstackGuard
 	{
 	public:
@@ -542,6 +662,8 @@ protected:
 		bool bIsCallable;
 	};
 
+	/** Base implementations that always return false. Generated nativized subclasses
+	 *  override these to provide asset-specific default values for their properties. */
 	template <typename T,
 			  typename TEnableIf<!TIsArray<T>::Value, int>::Type = 0>
 	bool ImportDefaultValue(T& OutValue, const FProperty* Property, const FString& InBuffer)
@@ -591,6 +713,9 @@ inline void URigVMNativized::Copy(const TArray<float>& InSource, TArray<double>&
 	}
 }
 
+/** Provides mutable reference access to a specific column of an FMatrix,
+ *  exposing X/Y/Z/W components. Used by generated nativized code for
+ *  property path access to matrix plane members. */
 struct FPlaneRef
 {
 public:

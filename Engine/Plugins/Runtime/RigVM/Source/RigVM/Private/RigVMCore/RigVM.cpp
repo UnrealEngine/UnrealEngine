@@ -164,6 +164,8 @@ void URigVM::Save(FArchive& Ar)
 	// The Save function has to be in sync with CopyDataForSerialization
 	Ar << CachedVMHash;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CachedVMHash"));
+	Ar << CachedCanonicalVMHash;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CachedCanonicalVMHash"));
 
 	Ar << ExternalPropertyPathDescriptions;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("ExternalPropertyPathDescriptions"));
@@ -317,6 +319,15 @@ void URigVM::Load(FArchive& Ar)
 	{
 		Ar << CachedVMHash;
 	}
+	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::NativizedFunctionAsCallables)
+	{
+		Ar << CachedCanonicalVMHash;
+	}
+	else
+	{
+		CachedCanonicalVMHash = CachedVMHash;
+	}
+
 	Ar << ExternalPropertyPathDescriptions;
 	Ar << FunctionNamesStorage;
 	Ar << ByteCodeStorage;
@@ -401,6 +412,7 @@ void URigVM::CopyDataForSerialization(URigVM* InVM)
 	Reset_Internal();
 
 	CachedVMHash = InVM->CachedVMHash;
+	CachedCanonicalVMHash = InVM->CachedCanonicalVMHash;
 	ExternalPropertyPathDescriptions = InVM->ExternalPropertyPathDescriptions;
 	FunctionNamesStorage = InVM->FunctionNamesStorage;
 	ByteCodeStorage = InVM->ByteCodeStorage;
@@ -545,6 +557,16 @@ void URigVM::SetVMHash(uint32 InVMHash)
 uint32 URigVM::GetVMHash() const
 {
 	return CachedVMHash;
+}
+
+uint32 URigVM::GetCanonicalVMHash() const
+{
+	return CachedCanonicalVMHash != 0 ? CachedCanonicalVMHash : CachedVMHash;
+}
+
+void URigVM::SetCanonicalVMHash(uint32 InHash)
+{
+	CachedCanonicalVMHash = InHash;
 }
 
 uint32 URigVM::ComputeVMHash() const
@@ -769,7 +791,7 @@ const URigVMHost* URigVM::GetHostCDO() const
 void URigVM::Reset_Internal()
 {
 	CachedVMHash = 0;
-	CachedNativizedVMHash.Reset();
+	CachedCanonicalVMHash = 0;
 	FunctionNamesStorage.Reset();
 	FunctionsStorage.Reset();
 	FactoriesStorage.Reset();

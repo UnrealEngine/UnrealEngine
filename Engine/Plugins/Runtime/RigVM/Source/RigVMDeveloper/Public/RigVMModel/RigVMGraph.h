@@ -161,9 +161,9 @@ public:
 
 	// Returns the schema class used by this graph
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
-	TSubclassOf<URigVMSchema> GetSchemaClass() const { return SchemaClass; }
+	UE_API TSubclassOf<URigVMSchema> GetSchemaClass() const;
 
-	// Sets the schema class on the graph
+	// Sets the schema class on the graph`
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API void SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass);
 

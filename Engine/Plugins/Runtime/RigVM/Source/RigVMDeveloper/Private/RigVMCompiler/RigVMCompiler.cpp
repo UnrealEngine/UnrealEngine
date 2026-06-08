@@ -15,11 +15,13 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "RigVMModel/RigVMClient.h"
+#include "RigVMHost.h"
 #include "RigVMFunctions/RigVMDispatch_Array.h"
 #include "RigVMFunctions/Execution/RigVMFunction_BreakLoop.h" // FRigVMFunction_BreakFromLoop — used for Break node detection in TraverseCallExtern
 #include "RigVMFunctions/Execution/RigVMFunction_ContinueLoop.h" // FRigVMFunction_ContinueLoop — used for Continue node detection in TraverseCallExtern
 #include "Algo/Sort.h"
 #include "String/Join.h"
+#include "RigVMCompiler/RigVMCodeConverter.h"
 #include "RigVMDeveloperTypeUtils.h"
 
 #if WITH_EDITOR
@@ -777,7 +779,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 						IndexStrings.Remove(FString());
 						CustomDescription = *Description;
 						CustomDescription.DefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(IndexStrings, TEXT(",")));
-						FString NewName = FString::Printf(TEXT("Hash%lu_%s"), InHash, *CustomDescription.Name.ToString().RightChop(FunctionLibraryPrefix.Len()));
+						FString NewName = FString::Printf(TEXT("Hash%u_%s"), InHash, *CustomDescription.Name.ToString().RightChop(FunctionLibraryPrefix.Len()));
 						FRigVMPropertyDescription::SanitizeName(NewName);
 						CustomDescription.Name = *NewName;
 
@@ -822,7 +824,7 @@ bool FRigVMCompilerWorkData::AddPropertiesForFunction(
 					const bool bIsTrait = ScriptStruct && ScriptStruct->IsChildOf(FRigVMTrait::StaticStruct());
 					if (NewName.StartsWith(FunctionLibraryPrefix) || bIsExecuteState || bIsTrait)
 					{
-						NewName = FString::Printf(TEXT("Hash%lu_%s"), InHash, *NewName.RightChop(FunctionLibraryPrefix.Len()));
+						NewName = FString::Printf(TEXT("Hash%u_%s"), InHash, *NewName.RightChop(FunctionLibraryPrefix.Len()));
 						FRigVMPropertyDescription::SanitizeName(NewName);
 					}
 
@@ -1109,6 +1111,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	WorkData.Settings = InSettings;
 	WorkData.Graphs = InGraphs;
 	WorkData.FunctionCompilationData = OutFunctionCompilationData;
+	WorkData.bAllowNativization = bPendingNativization;
 
 	FRigVMCompileSettings& Settings = WorkData.Settings;
 	
@@ -1313,9 +1316,14 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								}
 								else
 								{
-									static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
-									Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
-									bEncounteredGraphError = true;
+									// If a nativized function is registered for this hash, the missing
+									// instructions are expected — the compiler will substitute CallExtern.
+									if (!FRigVMRegistry::Get().FindFunctionByCallableHash(CompilationData->Hash))
+									{
+										static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
+										Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
+										bEncounteredGraphError = true;
+									}
 								}
 							}
 							if (bSuccessfullCompilation || CompilationData->IsValid())
@@ -1325,9 +1333,14 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							}
 							else
 							{
-								static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
-								Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
-								bEncounteredGraphError = true;
+								// If a nativized function is registered for this hash, the missing
+								// instructions are expected — the compiler will substitute CallExtern.
+								if (!FRigVMRegistry::Get().FindFunctionByCallableHash(CompilationData->Hash))
+								{
+									static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
+									Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
+									bEncounteredGraphError = true;
+								}
 							}
 						}
 						else
@@ -2178,7 +2191,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				}
 				
 				FRigVMCallableArgument CallableArgument;
-				CallableArgument.Name = FunctionArgument.Name;
+				CallableArgument.Name = FRigVMPropertyDescription::SanitizeName(FunctionArgument.Name);
 				CallableArgument.TypeString = FunctionArgument.CPPType.ToString();
 
 				// look for the argument in the function's operands
@@ -2706,8 +2719,47 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	// make sure all functions are known and resolved now.
 	WorkData.VM->ResolveFunctionsIfRequired();
 	
+	// This block only runs for top-level compilation, not during function
+	// compilation. CurrentlyCompilingFunctionNode is set by CompileFunction
+	// via TGuardValue, ensuring function compilation never triggers pass 2
+	// and always produces canonical bytecode with stable hashes.
 	if (!CurrentlyCompilingFunctionNode)
 	{
+		// After pass 1: if we found any nativizable callables and haven't
+		// already done pass 2, recompile with substitution enabled.
+		// This block is skipped during function compilation because
+		// CurrentlyCompilingFunctionNode is non-null, guaranteeing that
+		// function compilation data never contains nativized CallExtern ops.
+		if (!WorkData.NativizableCallables.IsEmpty() && !WorkData.bAllowNativization)
+		{
+			UE_LOG(LogRigVM, Display, TEXT("Found %d nativizable callable(s). Recompiling with nativization enabled (pass 2)."),
+				WorkData.NativizableCallables.Num());
+
+			// Store the canonical hash (from pass 1, no nativization) before
+			// resetting. This is used for nativized asset lookup.
+			const uint32 CanonicalHash = WorkData.VM->ComputeVMHash();
+
+			// Reset the VM and recompile with nativization allowed.
+			OutVM->Reset(OutVMContext);
+
+			// bPendingNativization is a compiler member flag that carries over
+			// to the recursive Compile call, setting bAllowNativization = true
+			// on the new WorkData. This triggers actual substitution in
+			// TraverseInlineFunction for the collected nativizable callables.
+			bPendingNativization = true;
+			const bool bResult = Compile(InSettings, InGraphs, InController, OutVM, OutVMContext,
+				InExternalVariables, OutOperands, InAST, OutFunctionCompilationData);
+			bPendingNativization = false;
+
+			// Restore the canonical hash on the VM so nativized asset lookup
+			// can match against the un-nativized compilation state.
+			if (bResult)
+			{
+				OutVM->SetCanonicalVMHash(CanonicalHash);
+			}
+			return bResult;
+		}
+
 		CompileTimer.Stop();
 
 		WorkData.VM->SetVMHash(WorkData.VM->ComputeVMHash());
@@ -4274,6 +4326,224 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 	return true;
 }
 
+/**
+ * Emits a CallExtern (Execute) op for a nativized callable function.
+ *
+ * When the registry contains a native FRigVMFunction registered against a
+ * callable's content hash, this method substitutes the normal InvokeCallable /
+ * inline bytecode path with a direct native function call. The emitted bytecode
+ * is identical to what TraverseCallExtern produces for a regular RigUnit.
+ *
+ * Operands are built by matching the nativized function's argument names to
+ * the inline expression's child pin names — the same mapping that
+ * TraverseCallableFunction uses for InvokeCallable operands.
+ *
+ * @param InExpr      The inline function expression from the AST.
+ * @param InFunction  The nativized FRigVMFunction (with valid FunctionPtr).
+ * @param WorkData    Compiler work data containing memory layout and bytecode.
+ * @return true on success; false if a child traversal or operand lookup fails.
+ */
+bool URigVMCompiler::TraverseNativizedCallableFunction(const FRigVMInlineFunctionExprAST* InExpr, const FRigVMFunction* InFunction, FRigVMCompilerWorkData& WorkData)
+{
+	check(InFunction && InFunction->IsValid());
+
+	const FRigVMCallstack Callstack = InExpr->GetProxy().GetCallstack();
+
+	if (WorkData.CompilerPhase == ERigVMCompilerPhase_SetupMemory)
+	{
+		// Traverse children to allocate registers for pins on the inline function.
+		if (!TraverseChildren(InExpr, WorkData))
+		{
+			return false;
+		}
+
+		// Allocate work memory for nativized function arguments that don't have
+		// matching pins on the inline function (e.g. the hidden Work member).
+		const TArray<FRigVMFunctionArgument>& Arguments = InFunction->GetArguments();
+		for (const FRigVMFunctionArgument& Argument : Arguments)
+		{
+			// Skip arguments that have a matching expression on the inline function.
+			if (InExpr->FindExprWithPinName(Argument.Name))
+			{
+				continue;
+			}
+			
+			// Also try sanitized name match.
+			bool bFoundSanitized = false;
+			for (int32 ChildIndex = 0; ChildIndex < InExpr->NumChildren(); ChildIndex++)
+			{
+				const FName PinName = InExpr->GetPinNameForChildIndex(ChildIndex);
+				if (FRigVMCodeConverter::SanitizeName(PinName.ToString()) == Argument.Name)
+				{
+					bFoundSanitized = true;
+					break;
+				}
+			}
+			if (bFoundSanitized)
+			{
+				continue;
+			}
+
+			// This argument has no pin on the inline function — allocate work memory for it.
+			// Find the property on the nativized struct to get the correct type info.
+			if (!InFunction->Struct)
+			{
+				continue;
+			}
+			const FProperty* ArgProperty = InFunction->Struct->FindPropertyByName(FName(Argument.Name));
+			if (!ArgProperty)
+			{
+				continue;
+			}
+
+			const uint32 CallPathHash = GetTypeHash(Callstack.GetCallPath());                                                                                                
+			FString RegisterName = FString::Printf(TEXT("Nativized_%s_%s_%u"),
+				*InFunction->GetName(), Argument.Name, CallPathHash);
+			FRigVMPropertyDescription::SanitizeName(RegisterName);
+
+			FString ExtendedType;
+			const FString CPPType = ArgProperty->GetCPPType(&ExtendedType) + ExtendedType;
+			const FString ArrayCPPType = RigVMTypeUtils::ArrayTypeFromBaseType(CPPType);
+			UObject* CPPTypeObject = nullptr;
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(ArgProperty))
+			{
+				CPPTypeObject = StructProperty->Struct;
+			}
+
+			const FRigVMOperand Operand = WorkData.FindOrAddProperty(ERigVMMemoryType::Work, *RegisterName, ArrayCPPType, CPPTypeObject, FString(), true);
+			WorkData.PinPathToOperand->FindOrAdd(RegisterName) = Operand;
+		}
+	}
+	else
+	{
+		// BuildInstructions phase: traverse children, build operands, emit CallExtern.
+		if (!TraverseChildren(InExpr, WorkData))
+		{
+			return false;
+		}
+
+		// Build operands by iterating function arguments and finding the
+		// matching child expression by name — same pattern as TraverseCallExtern.
+		const TArray<FRigVMFunctionArgument>& Arguments = InFunction->GetArguments();
+		TArray<FRigVMOperand> Operands;
+
+#if WITH_EDITOR
+		TArray<FRigVMOperand> InputOperands, OutputOperands;
+#endif
+
+		for (const FRigVMFunctionArgument& Argument : Arguments)
+		{
+			const FRigVMExprAST* ChildExpr = InExpr->FindExprWithPinName(Argument.Name);
+			if (!ChildExpr)
+			{
+				// Argument name may have been sanitized (e.g. "Backwards?" -> "Backwards").
+				// Fall back to matching by sanitized pin name.
+				for (int32 ChildIndex = 0; ChildIndex < InExpr->NumChildren(); ChildIndex++)
+				{
+					const FName PinName = InExpr->GetPinNameForChildIndex(ChildIndex);
+					if (FRigVMCodeConverter::SanitizeName(PinName.ToString()) == Argument.Name)
+					{
+						ChildExpr = InExpr->ChildAt(ChildIndex);
+						break;
+					}
+				}
+			}
+			if (!ChildExpr)
+			{
+				// Argument has no matching pin — look up the work register allocated
+				// during SetupMemory (e.g. for the hidden Work member).
+				const uint32 CallPathHash = GetTypeHash(Callstack.GetCallPath());
+				FString RegisterName = FString::Printf(TEXT("Nativized_%s_%s_%u"),
+					*InFunction->GetName(), Argument.Name, CallPathHash);
+				FRigVMPropertyDescription::SanitizeName(RegisterName);
+				const FRigVMOperand* AllocatedOperand = WorkData.PinPathToOperand->Find(*RegisterName);
+				if (AllocatedOperand)
+				{
+					Operands.Add(*AllocatedOperand);
+#if WITH_EDITOR
+					if (Argument.Direction == ERigVMFunctionArgumentDirection::Input)
+					{
+						InputOperands.Add(*AllocatedOperand);
+					}
+					if (Argument.Direction == ERigVMFunctionArgumentDirection::Output)
+					{
+						OutputOperands.Add(*AllocatedOperand);
+					}
+#endif
+					continue;
+				}
+
+				UE_LOG(LogRigVM, Warning,
+					TEXT("TraverseNativizedCallableFunction: cannot find expression or allocated register for argument '%s' on nativized function '%s'. Falling back to inline path."),
+					Argument.Name, *InFunction->GetName());
+				return false;
+			}
+
+			const FRigVMVarExprAST* SourceVarExpr = nullptr;
+			if (ChildExpr->GetType() == FRigVMExprAST::EType::CachedValue)
+			{
+				SourceVarExpr = GetSourceVarExpr(ChildExpr->To<FRigVMCachedValueExprAST>()->GetVarExpr());
+			}
+			else if (ChildExpr->IsA(FRigVMExprAST::EType::Var))
+			{
+				SourceVarExpr = GetSourceVarExpr(ChildExpr->To<FRigVMVarExprAST>());
+			}
+			else
+			{
+				return false;
+			}
+
+			if (!WorkData.ExprToOperand.Contains(SourceVarExpr))
+			{
+				// Expression not mapped to an operand (e.g. execute context on
+				// inline functions). Fall back to the inline path.
+				UE_LOG(LogRigVM, Warning,
+					TEXT("TraverseNativizedCallableFunction: argument '%s' expression not in ExprToOperand for nativized function '%s'. Falling back to inline path."),
+					Argument.Name, *InFunction->GetName());
+				return false;
+			}
+
+			Operands.Add(WorkData.ExprToOperand.FindChecked(SourceVarExpr));
+
+#if WITH_EDITOR
+			if (Argument.Direction == ERigVMFunctionArgumentDirection::Input)
+			{
+				InputOperands.Add(Operands.Last());
+			}
+			if (Argument.Direction == ERigVMFunctionArgumentDirection::Output)
+			{
+				OutputOperands.Add(Operands.Last());
+			}
+#endif
+		}
+
+		// Register the nativized function in the VM's function table and emit Execute.
+		const int32 FunctionIndex = WorkData.VM->AddRigVMFunction(InFunction->GetName());
+		check(FunctionIndex != INDEX_NONE);
+
+		const int32 CallExternByteIndex = WorkData.VM->GetByteCode().AddExecuteOp(
+			FunctionIndex, Operands, /*StartPredicateIndex=*/ INDEX_NONE, /*PredicateCount=*/ 0);
+		const int32 CallExternInstructionIndex = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
+
+#if WITH_EDITOR
+		const FRigVMInstruction CallExternInstruction(
+			ERigVMOpCode::Execute, CallExternInstructionIndex, CallExternByteIndex);
+		WorkData.VM->GetByteCode().SetOperandsForInstruction(
+			CallExternInstruction,
+			FRigVMOperandArray(InputOperands.GetData(), InputOperands.Num()),
+			FRigVMOperandArray(OutputOperands.GetData(), OutputOperands.Num()));
+#endif
+
+		if (WorkData.Settings.SetupNodeInstructionIndex)
+		{
+			WorkData.VM->GetByteCode().SetSubject(
+				CallExternInstructionIndex, Callstack.GetCallPath(), Callstack.GetStack());
+		}
+	}
+
+	return true;
+}
+
 bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* InExpr, FRigVMCompilerWorkData& WorkData)
 {
 	URigVMNode* Node = InExpr->GetNode();
@@ -4289,6 +4559,110 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 	if (!CompiledFunctions.Contains(FunctionHash))
 	{
 		return true;
+	}
+
+	// ---------------------------------------------------------------------------------
+	// Nativized callable substitution (two-pass design).
+	//
+	// Compilation uses two passes to ensure function compilation data always
+	// contains canonical bytecode (no nativized CallExtern substitutions):
+	//
+	// Pass 1 (bAllowNativization == false):
+	//   All functions are compiled canonically. For each callable whose hash
+	//   matches a registered nativized function, we collect it in
+	//   WorkData.NativizableCallables but do NOT substitute. This preserves
+	//   canonical hashes for all function compilation data.
+	//   Cost: one hash lookup per callable — negligible.
+	//
+	// Pass 2 (bAllowNativization == true):
+	//   Only runs if pass 1 found any nativizable callables. The top-level
+	//   bytecode is recompiled with substitution enabled. CallExtern ops
+	//   replace InvokeCallable for matched functions. Inner callables covered
+	//   by an outer nativized function are not individually substituted.
+	//
+	// Function compilation (CompileFunction) always runs with
+	// bAllowNativization == false because:
+	//   1. CompileFunction calls Compile() internally.
+	//   2. bPendingNativization (which sets bAllowNativization) is only set
+	//      between pass 1 and pass 2 of a top-level Compile.
+	//   3. The pass 2 trigger is guarded by !CurrentlyCompilingFunctionNode,
+	//      which is set during CompileFunction (via TGuardValue).
+	// This guarantees function compilation data never contains nativized
+	// substitutions, so function hashes are always canonical and stable.
+	// ---------------------------------------------------------------------------------
+	if(CVarRigVMEnableNativizedVMs->GetInt() > 0)
+	{
+		// Lazily register nativized callables on first compilation attempt.
+		// Scans all registered functions for NativizedCallableHash USTRUCT metadata.
+		// NOTE: This is process-global and never resets. Modules loaded after the first
+		// compilation will not have their nativized callables registered. This is acceptable
+		// because nativized modules are expected to be loaded at startup before any rig
+		// compilation occurs.
+		static bool bNativizedCallablesRegistered = false;
+		if (!bNativizedCallablesRegistered)
+		{
+			FRigVMRegistry::Get().RegisterNativizedCallables();
+			bNativizedCallablesRegistered = true;
+		}
+
+		const uint32 CallableHash = CompiledFunctions.FindChecked(FunctionHash).CompilationData->Hash;
+		if (const FRigVMFunction* NativizedFn = FRigVMRegistry::Get().FindFunctionByCallableHash(CallableHash))
+		{
+			if (WorkData.bAllowNativization)
+			{
+				// Pass 2. The SetupMemory and BuildInstructions phases MUST agree on
+				// whether this callsite is nativized: the nativized SetupMemory branch
+				// never calls AddPropertiesForFunction, so OperandMapPerFunction has no
+				// entry for this callsite. If BuildInstructions then fell back to inline
+				// lowering, its FindChecked(UniqueHashForReferenceNode) would crash.
+				//
+				// We therefore drive both phases from a single decision recorded in
+				// SetupMemory (WorkData.NativizedCallsites):
+				//   - SetupMemory: attempt substitution. On success, record the callsite.
+				//     On failure, fall through to inline (which re-runs AddPropertiesForFunction,
+				//     so the callsite stays fully on the inline path — consistent and safe).
+				//   - BuildInstructions: only attempt substitution if SetupMemory recorded
+				//     this callsite. If it was recorded but substitution now fails, that is a
+				//     hard error — falling back to inline here would crash on the missing
+				//     OperandMapPerFunction entry.
+				const uint32 NativizedCallsiteHash = GetTypeHash(FunctionReferenceNode->GetPathName());
+
+				if (WorkData.CompilerPhase == ERigVMCompilerPhase_SetupMemory)
+				{
+					if (TraverseNativizedCallableFunction(InExpr, NativizedFn, WorkData))
+					{
+						WorkData.NativizedCallsites.Add(NativizedCallsiteHash);
+						return true;
+					}
+					// Substitution not possible — leave the callsite off NativizedCallsites
+					// and fall through to the normal inline path in both phases.
+				}
+				else if (WorkData.NativizedCallsites.Contains(NativizedCallsiteHash))
+				{
+					// BuildInstructions for a callsite SetupMemory committed to nativizing.
+					if (TraverseNativizedCallableFunction(InExpr, NativizedFn, WorkData))
+					{
+						return true;
+					}
+
+					// SetupMemory nativized this callsite (so AddPropertiesForFunction was
+					// skipped) but BuildInstructions could not — there is no valid inline
+					// path to fall back to. Fail the compile rather than crash in FindChecked.
+					UE_LOGF(LogRigVMDeveloper, Error,
+						"Nativized callable substitution for function '%ls' succeeded during memory setup but failed during instruction build; cannot fall back to inlining. In package %ls.",
+						*FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePath(),
+						*GetPackage()->GetPathName());
+					return false;
+				}
+				// Not a nativized callsite (SetupMemory chose inline) — fall through to inline.
+			}
+			else
+			{
+				// Pass 1: record that this callable can be nativized, but don't
+				// substitute — we need canonical bytecode for stable hashes.
+				WorkData.NativizableCallables.Add(CallableHash, NativizedFn);
+			}
+		}
 	}
 
 	// if we are considering callables, and we've seen this function before, let's take a shortcut.
@@ -4707,8 +5081,9 @@ bool URigVMCompiler::TraverseCallableFunction(const FRigVMInlineFunctionExprAST*
 			
 			const FName PinName = InExpr->GetPinNameForChildIndex(ChildIndex);
 			check(!PinName.IsNone());
+			const FName SanitizedName = FRigVMPropertyDescription::SanitizeName(PinName);
 
-			const int32 ArgumentIndex = Callable->GetArgumentIndex(PinName);
+			const int32 ArgumentIndex = Callable->GetArgumentIndex(SanitizedName);
 			if (!Callable->Arguments.IsValidIndex(ArgumentIndex))
 			{
 				// Mirror of the callable-conversion skip above: an auto-promoted input-
@@ -4815,11 +5190,11 @@ bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompile
 					FString RegisterNameString;
 					if (VariableNode->IsLocalVariable())
 					{
-						RegisterNameString = FString::Printf(TEXT("LocalVariableDefault::%s|%s|%lu::Const"), *VariableNode->GetGraph()->GetGraphName(), *VariableName.ToString(), (unsigned long)DefaultValueHash);
+						RegisterNameString = FString::Printf(TEXT("LocalVariableDefault::%s|%s|%u::Const"), *VariableNode->GetGraph()->GetGraphName(), *VariableName.ToString(), DefaultValueHash);
 					}
 					else
 					{
-						RegisterNameString = FString::Printf(TEXT("VariableDefault::%s|%lu::Const"), *VariableName.ToString(), (unsigned long)DefaultValueHash);
+						RegisterNameString = FString::Printf(TEXT("VariableDefault::%s|%u::Const"), *VariableName.ToString(), DefaultValueHash);
 					}
 					const FName RegisterName = FRigVMPropertyDescription::SanitizeName(*RegisterNameString, false);
 

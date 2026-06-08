@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "RigVMCore/RigVMNativized.h"
 #include "RigVMTypeUtils.h"
 #include "RigVMModule.h"
 #include "Misc/Guid.h"
@@ -66,8 +67,28 @@ void FRigVMMemoryStorageStruct::AddStructReferencedObjects(FReferenceCollector& 
 	Super::AddStructReferencedObjects(Collector);
 }
 
+/** Collects UObject dependencies from this memory storage. For nativized memory structs
+ *  (inheriting FRigVMNativizedMemoryStruct), delegates to the virtual GetUserDefinedDependencies
+ *  which uses code-generated CollectObjectReference calls. For non-nativized structs,
+ *  walks UPROPERTY reflection via ForEachObjectDependency. */
 void FRigVMMemoryStorageStruct::GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const
 {
+	// Nativized memory structs (generated Work/Literal) override GetUserDefinedDependencies
+	// with code-generated dependency collection that uses CollectObjectReference templates.
+	// This avoids needing UPROPERTY on nativized properties while still tracing UObject refs.
+	if (const UStruct* Struct = GetStruct())
+	{
+		if (Struct->IsChildOf(FRigVMNativizedMemoryStruct::StaticStruct()))
+		{
+			if (const FRigVMNativizedMemoryStruct* NativizedMemory = static_cast<const FRigVMNativizedMemoryStruct*>(GetContainerPtr()))
+			{
+				NativizedMemory->GetUserDefinedDependencies(OutDependencies);
+				return;
+			}
+		}
+	}
+
+	// Non-nativized path: walk UPROPERTY reflection to find UObject references.
 	ForEachObjectDependency([&OutDependencies](const UObject* Dependency)
 	{
 		OutDependencies.AddUnique(Dependency);
@@ -96,57 +117,113 @@ void FRigVMMemoryStorageStruct::ForEachObjectDependency(const TFunction<void(con
 	const TArray<const FProperty*>& Properties = GetProperties();
 	for (const FProperty* Property : Properties)
 	{
-		const FProperty* PropertyToVisit = Property;
-		while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PropertyToVisit))
+		const void* PropertyMemory = Property->ContainerPtrToValuePtr<void*>(Value.GetMemory());
+		ForEachObjectDependency(Property, PropertyMemory, InCallBack);
+	}
+}
+
+void FRigVMMemoryStorageStruct::ForEachObjectDependency(const FProperty* InProperty, const void* InPropertyMemory,
+	const TFunction<void(const UObject*)>& InCallBack) const
+{
+	const FProperty* PropertyToVisit = InProperty;
+	while (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(PropertyToVisit))
+	{
+		PropertyToVisit = ArrayProperty->Inner;
+	}
+	
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyToVisit))
+	{
+		if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(StructProperty->Struct))
 		{
-			PropertyToVisit = ArrayProperty->Inner;
+			InCallBack(UserDefinedStruct);
 		}
-		if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyToVisit))
+
+		if (PropertyToVisit == InProperty)
 		{
-			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(StructProperty->Struct))
+			if (StructProperty->Struct)
 			{
-				InCallBack(UserDefinedStruct);
-			}
-		}
-		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(PropertyToVisit))
-		{
-			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(EnumProperty->GetEnum()))
-			{
-				InCallBack(UserDefinedEnum);
-			}
-		}
-		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(PropertyToVisit))
-		{
-			if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(ByteProperty->Enum))
-			{
-				InCallBack(UserDefinedEnum);
-			}
-		}
-		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyToVisit))
-		{
-			// if we are a root property - just get the value
-			if (PropertyToVisit == Property)
-			{
-				const UObject* Dependency = ObjectProperty->GetObjectPropertyValue_InContainer(Value.GetMemory());
-				if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
+				// Nativized memory structs (e.g. FRigUnit_<Name>_Work) inherit from
+				// FRigVMNativizedMemoryStruct and implement GetUserDefinedDependencies
+				// with code-generated collection. This handles the case where a nativized
+				// _Work struct is embedded as a member of another struct (e.g. as a
+				// UPROPERTY(Hidden) on a RigUnit placed in a graph), so the reflection
+				// walk reaches it and delegates to the virtual for proper GC tracing.
+				if (StructProperty->Struct->IsChildOf(FRigVMNativizedMemoryStruct::StaticStruct()))
 				{
-					InCallBack(Dependency);
-				}
-			}
-			else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property)) // if we are within an array property
-			{
-				if (const FObjectProperty* InnerObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner))
-				{
-					FScriptArrayHelper_InContainer ArrayHelper(ArrayProperty, Value.GetMemory());
-					for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ElementIndex++)
+					if (const FRigVMNativizedMemoryStruct* NativizedMemory = static_cast<const FRigVMNativizedMemoryStruct*>(InPropertyMemory))
 					{
-						UObject* Dependency = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(ElementIndex));
-						if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
+						TArray<const UObject*> OutDependencies;
+						NativizedMemory->GetUserDefinedDependencies(OutDependencies);
+						for (const UObject* Dependency : OutDependencies)
 						{
 							InCallBack(Dependency);
 						}
 					}
 				}
+				else
+				{
+					// Standard path: recurse into struct members via reflection.
+					for (TFieldIterator<FProperty> MemberIt(StructProperty->Struct); MemberIt; ++MemberIt)
+					{
+						const FProperty* MemberProperty = CastField<FProperty>(*MemberIt);
+						if (!MemberProperty)
+						{
+							continue;
+						}
+						const void* MemberMemory = MemberProperty->ContainerPtrToValuePtr<void*>(InPropertyMemory);
+						ForEachObjectDependency(MemberProperty, MemberMemory, InCallBack);
+					}
+				}
+			}
+		}
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(PropertyToVisit))
+	{
+		if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(EnumProperty->GetEnum()))
+		{
+			InCallBack(UserDefinedEnum);
+		}
+	}
+	else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(PropertyToVisit))
+	{
+		if (const UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(ByteProperty->Enum))
+		{
+			InCallBack(UserDefinedEnum);
+		}
+	}
+	else if (PropertyToVisit == InProperty) // this is false for arrays
+	{
+		// if we are a root property - just get the value
+		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyToVisit))
+		{
+			const UObject* Dependency = ObjectProperty->GetObjectPtrPropertyValue(InPropertyMemory);
+			if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
+			{
+				InCallBack(Dependency);
+			}
+		}
+	}
+	else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty)) // if we are within an array property
+	{
+		if (const FObjectProperty* InnerObjectProperty = CastField<FObjectProperty>(ArrayProperty->Inner))
+		{
+			FScriptArrayHelper ArrayHelper(ArrayProperty, InPropertyMemory);
+			for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ElementIndex++)
+			{
+				UObject* Dependency = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetRawPtr(ElementIndex));
+				if (Dependency && FInternalUObjectBaseUtilityIsValidFlagsChecker::CheckObjectValidBasedOnItsFlags(Dependency))
+				{
+					InCallBack(Dependency);
+				}
+			}
+		}
+		else if (const FStructProperty* InnerStructProperty = CastField<FStructProperty>(ArrayProperty->Inner))
+		{
+			FScriptArrayHelper ArrayHelper(ArrayProperty, InPropertyMemory);
+			for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ElementIndex++)
+			{
+				const void* ElementMemory = ArrayHelper.GetRawPtr(ElementIndex);
+				ForEachObjectDependency(InnerStructProperty, ElementMemory, InCallBack);
 			}
 		}
 	}

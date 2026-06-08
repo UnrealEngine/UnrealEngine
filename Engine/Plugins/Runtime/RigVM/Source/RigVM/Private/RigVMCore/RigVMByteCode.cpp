@@ -536,6 +536,7 @@ void FRigVMByteCode::Save(FArchive& Ar)
 
 	Ar << PublicContextAssetPath;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PublicContextAssetPath"));
+
 }
 
 void FRigVMByteCode::Load(FArchive& Ar)
@@ -782,6 +783,7 @@ void FRigVMByteCode::Load(FArchive& Ar)
 		PublicContextAssetPath = FTopLevelAssetPath(PublicContextPathName);
 		bHasPublicContextAssetPath = true;
 	}
+
 }
 
 void FRigVMByteCode::Reset()

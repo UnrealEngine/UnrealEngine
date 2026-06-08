@@ -28,10 +28,15 @@
 #define LOCTEXT_NAMESPACE "RigVMHost"
 
 // CVar to disable all rigvm execution 
-static TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExecutionAll"), 0, TEXT("if nonzero we disable all execution of rigvms."));
+TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExecutionAll"), 0, TEXT("if nonzero we disable all execution of rigvms."));
 
-// CVar to enable swapping to nativized vms 
-static TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("if nonzero we enable swapping to nativized VMs."));
+// Controls the nativization level:
+//   0: Disabled — no nativization.
+//   1: Nativized functions only — the compiler substitutes CallExtern for
+//      registered nativized callables, but the rig itself runs as bytecode VM.
+//   2: Fully enabled — additionally swaps the entire VM to a nativized asset
+//      when one is available.
+TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("Controls nativization level: 0=disabled, 1=nativized functions only, 2=fully enabled (swap to nativized VM)."));
 
 URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -1153,7 +1158,9 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	// GetNativizedClass can be pretty costly, let's try to skip this if it is not absolutely necessary
 	if(InNativizedClass == nullptr && bNativizedVMEnabled)
 	{
-		const uint32 Hash = VM->GetVMHash(); 
+		// Use the canonical hash (from pass 1, without nativized substitutions)
+		// to match against nativized assets registered with their generation-time hash.
+		const uint32 Hash = VM->GetCanonicalVMHash();
 		if (LastNativizedVMHash.Get(0) == Hash && WeakNativizedVMClass.IsSet())
 		{
 			InNativizedClass = WeakNativizedVMClass.GetValue().Get();
@@ -1227,9 +1234,9 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 bool URigVMHost::AreNativizedVMsEnabled() const
 {
 #if WITH_EDITOR
-	return bEnableNativizedVMs && (CVarRigVMEnableNativizedVMs->GetInt() != 0);
+	return bEnableNativizedVMs && (CVarRigVMEnableNativizedVMs->GetInt() > 1);
 #else
-	return CVarRigVMEnableNativizedVMs->GetInt() != 0;
+	return CVarRigVMEnableNativizedVMs->GetInt() > 1;
 #endif
 }
 
@@ -1245,7 +1252,7 @@ bool URigVMHost::CanSwapVMToNativized() const
 		return true;
 	}
 
-	const uint32 Hash = VM->GetVMHash();
+	const uint32 Hash = VM->GetCanonicalVMHash();
 	if (LastNativizedVMHash.Get(0) != Hash || !WeakNativizedVMClass.IsSet())
 	{
 		LastNativizedVMHash = Hash;

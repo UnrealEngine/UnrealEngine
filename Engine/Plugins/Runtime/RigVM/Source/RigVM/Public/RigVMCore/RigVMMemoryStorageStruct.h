@@ -425,6 +425,7 @@ protected:
 	static UE_API const TArray<FRigVMPropertyPath> EmptyPropertyPaths;
 
 	void ForEachObjectDependency(const TFunction<void(const UObject*)>& InCallBack) const;
+	void ForEachObjectDependency(const FProperty* InProperty, const void* InPropertyMemory, const TFunction<void(const UObject*)>& InCallBack) const;
 
 	UE_API void RefreshLinkedProperties();
 

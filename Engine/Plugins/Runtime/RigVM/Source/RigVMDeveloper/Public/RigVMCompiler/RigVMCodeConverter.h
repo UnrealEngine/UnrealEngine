@@ -16,6 +16,7 @@ struct FRigVMCodeConversionSettings
 	FRigVMCodeConversionSettings()
 	: TargetModule(TEXT("Test"))
 	, bWriteFiles(false)
+	, bExtractCallables(true)
 	{
 	}
 
@@ -30,6 +31,18 @@ struct FRigVMCodeConversionSettings
 
 	/** If true, generated files are written to disk automatically. */
 	bool bWriteFiles;
+
+	/** Defaults to true. When true, shared callable function files are emitted during nativization.
+	 *  Set to false to suppress shared function extraction and preserve the InvokeCallable bytecode
+	 *  path (e.g. for debuggable per-instruction stepping). */
+	bool bExtractCallables;
+
+	/**
+	 * Per-callable module placement overrides.
+	 * Maps a callable's ShortName (or hash-suffixed name) to a target module string.
+	 * When a callable is not present in this map, TargetModule is used as the fallback.
+	 */
+	TMap<FString, FString> FunctionModuleOverrides;
 };
 
 /**
@@ -41,7 +54,7 @@ struct FRigVMCodeConversionSettings
  *
  * ## Conversion Pipeline
  *
- * 1. **Construction**: Parses the VM's bytecode in a 14-step process:
+ * 1. **Construction**: Parses the VM's bytecode in a multi-step process:
  *    - External variables, memory layouts (literal/work)
  *    - Property paths, callables, blocks, entries
  *    - Instructions with operand resolution
@@ -343,6 +356,7 @@ private:
 
 	friend struct FRigVMCodeGenerator;
 	friend class FRigVMCodeEnvironment;
+	friend class URigVMCompiler;
 };
 
 #undef UE_API

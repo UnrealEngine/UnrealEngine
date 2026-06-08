@@ -28,6 +28,7 @@ FRigVMCodeEnvironment::FRigVMCodeEnvironment(const FString& InTemplateFolder, FR
 	add_callback("count_key", 2, &FRigVMCodeEnvironment::count_key);
 
 	add_callback("cpp_get_default_for_native_type", 1, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_get_default_for_native_type(Renderer, Arguments); });
+	add_callback("str_replace", 3, &FRigVMCodeEnvironment::str_replace);
 	add_callback("cpp_get_initialize_code_for_property", 6, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_get_initialize_code_for_property(Renderer, Arguments); });
 	add_callback("cpp_get_block_to_run_operand", 1, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_get_block_to_run_operand(Renderer, Arguments); });
 	add_callback("cpp_is_default_value", 2, [this](inja::Renderer* Renderer, inja::Arguments& Arguments) { return cpp_is_default_value(Renderer, Arguments); });
@@ -124,6 +125,19 @@ inja::json FRigVMCodeEnvironment::format_number(inja::Renderer* InRenderer, inja
 		Result = FormatWithSnprintf(InArguments[1]->get<float>());
 	}
 	return ToJson(Result);
+}
+
+inja::json FRigVMCodeEnvironment::str_replace(inja::Renderer* InRenderer, inja::Arguments& InArguments)
+{
+	if (!InArguments[0]->is_string()) { InRenderer->throw_renderer_error("str_replace: Argument 0 is not a string."); }
+	if (!InArguments[1]->is_string()) { InRenderer->throw_renderer_error("str_replace: Argument 1 is not a string."); }
+	if (!InArguments[2]->is_string()) { InRenderer->throw_renderer_error("str_replace: Argument 2 is not a string."); }
+
+	FString Source = FromJson(*InArguments[0]);
+	const FString From = FromJson(*InArguments[1]);
+	const FString To = FromJson(*InArguments[2]);
+	Source.ReplaceInline(*From, *To);
+	return ToJson(Source);
 }
 
 inja::json FRigVMCodeEnvironment::tabs(inja::Renderer* InRenderer, inja::Arguments& InArguments)

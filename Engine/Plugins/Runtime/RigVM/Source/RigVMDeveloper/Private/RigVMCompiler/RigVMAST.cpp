@@ -891,6 +891,24 @@ const FRigVMExprAST* FRigVMNodeExprAST::FindExprWithPinName(const FName& InPinNa
 				return ChildAt(PinIndex);
 			}
 		}
+		const URigVMSchema* Schema = CurrentNode->GetGraph()->GetSchema();
+		for (const URigVMPin* Pin : CurrentNode->GetPins())
+		{
+			const FName PinName = *Schema->GetSanitizedPinName(Pin->GetName());
+			if (PinName == Pin->GetFName())
+			{
+				continue;
+			}
+			if (PinName != InPinName)
+			{
+				continue;
+			}
+			const int32 PinIndex = Pin->GetPinIndex();
+			if(PinIndex <= NumChildren())
+			{
+				return ChildAt(PinIndex);
+			}
+		}
 	}
 	return nullptr;
 }
@@ -1463,6 +1481,7 @@ FRigVMExprAST* FRigVMParserAST::CreateExpressionForNode(const FRigVMASTProxy& In
 TArray<FRigVMExprAST*> FRigVMParserAST::TraversePins(const FRigVMASTProxy& InNodeProxy, FRigVMExprAST* InParentExpr)
 {
 	URigVMNode* Node = InNodeProxy.GetSubjectChecked<URigVMNode>();
+	const URigVMSchema* Schema = Node->GetGraph()->GetSchema();
 	TArray<FRigVMExprAST*> PinExpressions;
 
 	TArray<URigVMPin*> Pins;
@@ -1531,15 +1550,16 @@ TArray<FRigVMExprAST*> FRigVMParserAST::TraversePins(const FRigVMASTProxy& InNod
 
 		if (InParentExpr && !Pin->IsRootPin())
 		{
-			const FString PinName = FRigVMBranchInfo::GetFixedArrayLabel(Pin->GetParentPin()->GetName(), Pin->GetName());
+			const FString PinName = Schema->GetSanitizedPinName(FRigVMBranchInfo::GetFixedArrayLabel(Pin->GetParentPin()->GetName(), Pin->GetName()));
 			const int32 ChildIndex = InParentExpr->Children.Find(PinExpressions.Last());
 			InParentExpr->PinNameToChildIndex.FindOrAdd(*PinName) = ChildIndex;
 		}
 
 		if(InParentExpr)
 		{
+			const FString PinName = Schema->GetSanitizedPinName(Pin->GetName());
 			const int32 ChildIndex = InParentExpr->Children.Find(PinExpressions.Last());
-			InParentExpr->PinNameToChildIndex.FindOrAdd(Pin->GetFName()) = ChildIndex;
+			InParentExpr->PinNameToChildIndex.FindOrAdd(*PinName) = ChildIndex;
 		}
 	}
 

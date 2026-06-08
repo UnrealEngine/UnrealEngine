@@ -1319,6 +1319,85 @@ void FRigVMRegistry_NoLock::Reset_NoLock()
 	Factories.Reset();
 	FactoryNameToFactory.Reset();
 	FactoryStructToFactory.Reset();
+
+	// Clear nativized callable lookup so stale entries don't persist across editor sessions
+	NativizedCallableHashToFunctionIndex.Reset();
+}
+
+void FRigVMRegistry_NoLock::RegisterNativizedCallable_NoLock(uint32 InCallableHash, int32 InFunctionIndex)
+{
+	if (const int32* ExistingIndex = NativizedCallableHashToFunctionIndex.Find(InCallableHash))
+	{
+		// Same hash, same function — harmless duplicate registration, nothing to do
+		if (*ExistingIndex == InFunctionIndex)
+		{
+			return;
+		}
+
+		// Same hash, different function — conflict; warn but don't overwrite
+		UE_LOG(LogRigVM, Warning,
+			TEXT("RegisterNativizedCallable: callable hash 0x%08X is already mapped to function index %d; "
+				 "ignoring conflicting registration for function index %d."),
+			InCallableHash, *ExistingIndex, InFunctionIndex);
+		return;
+	}
+
+	NativizedCallableHashToFunctionIndex.Add(InCallableHash, InFunctionIndex);
+}
+
+const FRigVMFunction* FRigVMRegistry_NoLock::FindFunctionByCallableHash_NoLock(uint32 InCallableHash) const
+{
+	if (const int32* FunctionIndex = NativizedCallableHashToFunctionIndex.Find(InCallableHash))
+	{
+		if (Functions.IsValidIndex(*FunctionIndex))
+		{
+			return &Functions[*FunctionIndex];
+		}
+	}
+	return nullptr;
+}
+
+int32 FRigVMRegistry_NoLock::RegisterNativizedCallables_NoLock()
+{
+#if WITH_EDITOR
+	static const FName NativizedCallableHashMeta(TEXT("NativizedCallableHash"));
+	int32 Count = 0;
+
+	for (int32 FunctionIndex = 0; FunctionIndex < Functions.Num(); ++FunctionIndex)
+	{
+		const FRigVMFunction& Function = Functions[FunctionIndex];
+		if (Function.Struct == nullptr)
+		{
+			continue;
+		}
+
+		// Check for NativizedCallableHash metadata on the USTRUCT.
+		// GetMetaData returns an empty FString if the key is not present,
+		// so IsEmpty() safely indicates absence.
+		const FString& HashStr = Function.Struct->GetMetaData(NativizedCallableHashMeta);
+		if (HashStr.IsEmpty())
+		{
+			continue;
+		}
+
+		const uint32 CallableHash = static_cast<uint32>(FCString::Strtoui64(*HashStr, nullptr, 10));
+		if (CallableHash == 0)
+		{
+			continue;
+		}
+
+		RegisterNativizedCallable_NoLock(CallableHash, FunctionIndex);
+		++Count;
+
+		UE_LOG(LogRigVM, Display,
+			TEXT("RegisterNativizedCallables: '%s' hash 0x%08X -> function index %d"),
+			*Function.Name, CallableHash, FunctionIndex);
+	}
+
+	return Count;
+#else
+	return 0;
+#endif
 }
 
 TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplateArgumentType& InType, bool bForce)

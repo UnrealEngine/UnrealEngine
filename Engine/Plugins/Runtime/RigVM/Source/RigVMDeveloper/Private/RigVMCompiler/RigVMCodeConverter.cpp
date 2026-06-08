@@ -5,6 +5,7 @@
 #include "IGameplayProvider.h"
 #include "RigVMCompiler/RigVMCodeEnvironment.h"
 #include "RigVMDeveloperModule.h"
+#include "RigVMObjectVersion.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Widgets/SRigVMExecutionStackView.h"
@@ -481,11 +482,162 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 	}
 	SlowTask.EnterProgressFrame(1.f, NSLOCTEXT("RigVMCodeConverter", "ParseCallables", "Parsing Callables..."));
 	{
-		inja::json JsonCallables = inja::json::array();
-		for (int32 CallableIndex = 0; CallableIndex < ByteCode->NumCallables(); CallableIndex++)
+		const int32 NumCallables = ByteCode->NumCallables();
+
+		// ------------------------------------------------------------------
+		// Pre-pass 1: Collect ShortName and FunctionHash per callable, and
+		// build the set of inner (invoked) callable indices for each callable.
+		// ------------------------------------------------------------------
+		TArray<FString> ShortNames;          // sanitized short name per callable index
+		TArray<uint32>  Hashes;              // FunctionHash per callable index
+		TArray<TArray<int32>> InnerCallables; // indices of callables invoked by each callable
+
+		ShortNames.SetNum(NumCallables);
+		Hashes.SetNum(NumCallables);
+		InnerCallables.SetNum(NumCallables);
+
+		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
 		{
 			const FRigVMCallableInfo* Callable = ByteCode->GetCallable(CallableIndex);
-			JsonCallables.push_back(ToJson(Callable));
+			Hashes[CallableIndex] = Callable->FunctionHash;
+
+			// Derive the short name the same way ToJson does (strip package prefix).
+			FString ShortName = Callable->Name.ToString();
+			FString FunctionName;
+			if (ShortName.Split(TEXT(":"), nullptr, &FunctionName, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+			{
+				ShortName = FunctionName;
+			}
+			ShortNames[CallableIndex] = SanitizeName(ShortName);
+
+			// Scan instructions within this callable's range for callable ops
+			// (InvokeCallable) to determine which other callables it invokes.
+			for (int32 InstIdx = Callable->FirstInstruction; InstIdx <= Callable->LastInstruction; InstIdx++)
+			{
+				if (Instructions[InstIdx].OpCode == ERigVMOpCode::InvokeCallable)
+				{
+					const FRigVMInvokeCallableOp& Op = ByteCode->GetOpAt<FRigVMInvokeCallableOp>(Instructions[InstIdx]);
+					const FRigVMCallableInfo* InvokedCallable = ByteCode->GetCallable(Op.CallableIndex);
+					InnerCallables[CallableIndex].AddUnique(InvokedCallable->Index);
+				}
+			}
+		}
+
+		// ------------------------------------------------------------------
+		// Pre-pass 2: Build UniqueShortName — if multiple callables share
+		// the same base ShortName but have different FunctionHash values,
+		// disambiguate by appending _<HashHex8> (spec req 1).
+		// ------------------------------------------------------------------
+		// Map: base ShortName -> set of distinct hashes that use it
+		TMap<FString, TSet<uint32>> ShortNameToHashes;
+		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+		{
+			ShortNameToHashes.FindOrAdd(ShortNames[CallableIndex]).Add(Hashes[CallableIndex]);
+		}
+
+		TArray<FString> UniqueShortNames;
+		UniqueShortNames.SetNum(NumCallables);
+		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+		{
+			const TSet<uint32>& HashSet = ShortNameToHashes[ShortNames[CallableIndex]];
+			if (HashSet.Num() > 1)
+			{
+				// Collision: suffix with first 8 hex digits of the hash.
+				UniqueShortNames[CallableIndex] = FString::Printf(TEXT("%s_%08x"),
+					*ShortNames[CallableIndex], Hashes[CallableIndex]);
+			}
+			else
+			{
+				UniqueShortNames[CallableIndex] = ShortNames[CallableIndex];
+			}
+		}
+
+		// ------------------------------------------------------------------
+		// Pre-pass 3: Determine IsExtracted for each callable (spec req 7).
+		// A callable may only be extracted if bExtractCallables is true AND
+		// every callable it invokes (recursively) is also extracted.
+		// We do a bottom-up pass: mark non-extractable any callable whose
+		// inner callable is not extracted, then propagate upward.
+		// ------------------------------------------------------------------
+		TArray<bool> IsExtracted;
+		IsExtracted.Init(Settings.bExtractCallables, NumCallables);
+
+		if (Settings.bExtractCallables)
+		{
+			// Seed: callables with FunctionHash == 0 are invalid/uncompiled and
+			// cannot be extracted. Downstream tasks may add additional seeds
+			// (e.g., callables that reference external state or are explicitly
+			// excluded by the user).
+			for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+			{
+				if (Hashes[CallableIndex] == 0)
+				{
+					IsExtracted[CallableIndex] = false;
+				}
+			}
+
+			// Iterative fixed-point: propagate non-extractable status upward
+			// through the invoke graph until no more changes occur.
+			bool bChanged = true;
+			while (bChanged)
+			{
+				bChanged = false;
+				for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+				{
+					if (!IsExtracted[CallableIndex])
+					{
+						continue;
+					}
+					for (const int32 InnerIndex : InnerCallables[CallableIndex])
+					{
+						if (!IsExtracted[InnerIndex])
+						{
+							IsExtracted[CallableIndex] = false;
+							UE_LOG(LogRigVMDeveloper, Warning,
+								TEXT("Callable '%s' cannot be extracted: inner callable '%s' (index %d) is not extracted."),
+								*UniqueShortNames[CallableIndex],
+								*UniqueShortNames[InnerIndex],
+								InnerIndex);
+							bChanged = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		// ------------------------------------------------------------------
+		// Emit callable JSON objects with the six new extraction metadata fields.
+		// ------------------------------------------------------------------
+		const int32 RigVMObjectVersion = static_cast<int32>(FRigVMObjectVersion::LatestVersion);
+
+		inja::json JsonCallables = inja::json::array();
+		for (int32 CallableIndex = 0; CallableIndex < NumCallables; CallableIndex++)
+		{
+			const FRigVMCallableInfo* Callable = ByteCode->GetCallable(CallableIndex);
+			inja::json JsonCallable = ToJson(Callable);
+
+			// 1. IsExtracted (bool) — whether this callable qualifies for nativization
+			JsonCallable["IsExtracted"] = IsExtracted[CallableIndex];
+
+			// 2. HashHex8 (FString) — first 8 lowercase hex digits of FunctionHash
+			const FString HashHex8 = FString::Printf(TEXT("%08x"), Hashes[CallableIndex]);
+			JsonCallable["HashHex8"] = ToJson(HashHex8);
+
+			// 3. UniqueShortName (FString) — collision-safe short name
+			JsonCallable["UniqueShortName"] = ToJson(UniqueShortNames[CallableIndex]);
+
+			// 4. TargetModule (FString) — per-callable module override or fallback
+			const FString* ModuleOverride = Settings.FunctionModuleOverrides.Find(UniqueShortNames[CallableIndex]);
+			JsonCallable["TargetModule"] = ToJson(ModuleOverride ? *ModuleOverride : Settings.TargetModule);
+
+			// 5. LiteralsNamespace (FString) — namespace for literal constants
+			JsonCallable["LiteralsNamespace"] = ToJson(UniqueShortNames[CallableIndex] + TEXT("_Literals"));
+
+			// 6. RigVMObjectVersion (int32) — current schema version at generation time
+			JsonCallable["RigVMObjectVersion"] = RigVMObjectVersion;
+
+			JsonCallables.push_back(JsonCallable);
 		}
 		Json["Callables"] = JsonCallables;
 	}

@@ -1817,6 +1817,7 @@ private:
 	UPROPERTY()
 	FTopLevelAssetPath PublicContextAssetPath;
 
+private:
 	UE_API const FRigVMBranchInfo* GetBranchInfo(const FRigVMBranchInfoKey& InBranchInfoKey) const;
 	mutable TMap<FRigVMBranchInfoKey, const FRigVMBranchInfo*> BranchInfoLookup;
 

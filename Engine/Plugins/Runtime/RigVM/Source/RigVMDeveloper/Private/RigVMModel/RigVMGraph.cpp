@@ -484,7 +484,16 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputVariables() const
 
 URigVMSchema* URigVMGraph::GetSchema() const
 {
-	return SchemaClass ? SchemaClass->GetDefaultObject<URigVMSchema>() : nullptr;
+return GetSchemaClass()->GetDefaultObject<URigVMSchema>();
+}
+
+TSubclassOf<URigVMSchema> URigVMGraph::GetSchemaClass() const
+{
+	if (SchemaClass)
+	{
+		return SchemaClass;
+	}
+	return URigVMSchema::StaticClass();
 }
 
 void URigVMGraph::SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass)

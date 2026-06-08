@@ -63,16 +63,6 @@ ERigVMExecuteResult URigVMNativized::ExecuteVM(FRigVMExtendedExecuteContext& Con
 	return ERigVMExecuteResult::Failed;
 }
 
-FRigVMMemoryStorageStruct* URigVMNativized::GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType)
-{
-	return Super::GetMemoryByType(Context, InMemoryType);
-}
-
-const FRigVMMemoryStorageStruct* URigVMNativized::GetMemoryByType(const FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType) const
-{
-	return Super::GetMemoryByType(Context, InMemoryType);
-}
-
 const FRigVMInstructionArray& URigVMNativized::GetInstructions()
 {
 	if(URigVM* SourceVM = GetSourceVM())
@@ -117,15 +107,6 @@ const TArray<const FRigVMDispatchFactory*>& URigVMNativized::GetFactories() cons
 		return SourceVM->GetFactories();
 	}
 	return Super::GetFactories();
-}
-
-const FRigVMFunction* URigVMNativized::FindDispatchFunction(const FString& InIdentifier) const
-{
-	if (LocalizedRegistry.IsValid())
-	{
-		return LocalizedRegistry->FindFunction_NoLock(*InIdentifier);
-	}
-	return FRigVMRegistry::Get().FindFunction(*InIdentifier);
 }
 
 URigVM* URigVMNativized::GetSourceVM() const

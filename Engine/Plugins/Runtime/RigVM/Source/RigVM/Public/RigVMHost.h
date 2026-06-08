@@ -42,6 +42,9 @@ struct FRigVMUserDefinedTypesInfo
 	TSet<TObjectPtr<UObject>> TypesInUse;
 };
 
+extern UE_API TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll;
+extern UE_API TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs;
+
 UCLASS(Abstract, editinlinenew, MinimalAPI)
 class URigVMHost : public UObject, public IInterface_AssetUserData
 {

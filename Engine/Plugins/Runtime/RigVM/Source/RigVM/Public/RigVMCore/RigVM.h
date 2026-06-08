@@ -186,6 +186,15 @@ public:
 	// returns the cached VM hash
 	RIGVM_API virtual uint32 GetVMHash() const;
 
+	// Returns the canonical VM hash — the hash of the VM as compiled without
+	// nativized substitutions. Used for matching against nativized assets.
+	// If no nativization occurred, this equals GetVMHash().
+	RIGVM_API uint32 GetCanonicalVMHash() const;
+	/** Called by the compiler after pass 1 (canonical compilation) and before pass 2
+	 *  (nativized recompilation). Must not be called after pass 2 — the canonical hash
+	 *  is immutable once set. */
+	RIGVM_API void SetCanonicalVMHash(uint32 InHash);
+
 	// Generates a unique hash to compare VMs
 	RIGVM_API virtual uint32 ComputeVMHash() const;
 	RIGVM_API virtual uint32 ComputeVMHash(const TArray<FRigVMExternalVariableDef>& InExternalVariables) const;
@@ -1042,7 +1051,15 @@ private:
 	UPROPERTY()
 	uint32 CachedVMHash = 0;
 
-	mutable TOptional<uint32> CachedNativizedVMHash;
+	// The hash of the VM as compiled without nativized substitutions (pass 1).
+	// Used to match against nativized assets. If no nativization occurred,
+	// this equals CachedVMHash.
+	// Set by the compiler's two-pass compilation: pass 1 compiles without
+	// nativized substitutions to produce canonical bytecode; pass 2 recompiles
+	// with substitutions. See URigVMCompiler::Compile and
+	// FRigVMCompilerWorkData::bAllowNativization.
+	UPROPERTY()
+	uint32 CachedCanonicalVMHash = 0;
 
 	mutable TArray<FName> EntryNames;
 

@@ -144,6 +144,8 @@ enum ERigVMCompilerPhase : uint8
 	ERigVMCompilerPhase_BuildInstructions,
 };
 
+/** Transient state for a single compilation pass. Contains memory layout, operand mappings,
+ *  phase tracking, and nativization state. A new instance is created for each Compile() call. */
 struct FRigVMCompilerWorkData
 {
 public:
@@ -175,6 +177,8 @@ public:
 	FRigVMASTProxyTargetsMap ProxyTargets;
 	TMap<URigVMNode*, TArray<FRigVMBranchInfo>> BranchInfos;
 
+	/** Key for deduplicating memory registers across function reference boundaries.
+	 *  Identifies a register by its source object, memory type, and index. */
 	struct FFunctionRegisterData
 	{
 		uint32 ObjectId;;
@@ -193,6 +197,35 @@ public:
 		}
 	};
 	TMap<FFunctionRegisterData, FRigVMOperand> FunctionRegisterToOperand; 
+
+	// Controls whether nativized callable substitution is active.
+	// false (default / pass 1): compilation produces canonical bytecode. Nativizable
+	//   callables are collected in NativizableCallables but not substituted. This
+	//   ensures function compilation data always has canonical hashes.
+	// true (pass 2): the compiler substitutes matching callables with CallExtern ops
+	//   pointing to the nativized StaticExecute.
+	// During function compilation (CompileFunction), this is always false because
+	// bPendingNativization on the compiler is only set between pass 1 and pass 2
+	// of a top-level Compile, and the pass 2 trigger is guarded by
+	// !CurrentlyCompilingFunctionNode.
+	bool bAllowNativization = false;
+
+	// Callable hashes that have matching nativized functions, collected during pass 1.
+	// Maps callable hash → nativized FRigVMFunction pointer.
+	// After pass 1, if non-empty, triggers a pass 2 recompile with bAllowNativization
+	// set to true. If empty, no recompile is needed — zero overhead.
+	TMap<uint32, const FRigVMFunction*> NativizableCallables;
+
+	// Function-reference callsites (keyed by UniqueHashForReferenceNode, i.e.
+	// GetTypeHash of the reference node's path name) that were nativized during the
+	// SetupMemory phase of pass 2. TraverseInlineFunction records a callsite here when
+	// TraverseNativizedCallableFunction succeeds in SetupMemory, and consults it in
+	// BuildInstructions to keep the two phases consistent: the nativized SetupMemory
+	// branch never calls AddPropertiesForFunction, so OperandMapPerFunction has no entry
+	// for this callsite and the inline fallback's FindChecked would crash. A callsite in
+	// this set must therefore be nativized in BuildInstructions too — never fall back to
+	// inline lowering for it.
+	TSet<uint32> NativizedCallsites;
 
 	TArray<URigVMPin*> WatchedPins;
 	
@@ -377,6 +410,9 @@ public:
 
 	UE_API bool CompileFunction(const FRigVMCompileSettings& InSettings, const URigVMLibraryNode* InLibraryNode, URigVMController* InController, const TArray<FRigVMExternalVariable>& InExternalVariables, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext);
 
+	/** Compiles a single callable's bytecode into the VM, as opposed to CompileFunction
+	 *  (which compiles a full function graph via a temporary VM) and Compile (which
+	 *  compiles the entire rig). */
 	UE_API bool CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const FRigVMCallableInfo* InCallable, const FRigVMGraphFunctionHeader& InHeader, const FRigVMFunctionCompilationData* InFunctionCompilationData, const URigVMFunctionReferenceNode* InFunctionReferenceNode = nullptr);
 
 	FRigVMCompiler_GetFunctionCompilationData GetFunctionCompilationData;
@@ -404,6 +440,13 @@ private:
 	const URigVMLibraryNode* CurrentlyCompilingFunctionNode = nullptr;
 	TSet<const URigVMLibraryNode*> FunctionCompilationStack;
 
+	// Compiler-level flag set between pass 1 and pass 2 of a top-level Compile.
+	// When true, the recursive Compile call initializes WorkData.bAllowNativization
+	// to true, enabling actual CallExtern substitution for nativized callables.
+	// This flag is never true during CompileFunction because CompileFunction
+	// does not trigger pass 2 (guarded by CurrentlyCompilingFunctionNode).
+	bool bPendingNativization = false;
+
 	UE_API TArray<URigVMPin*> GetLinkedPins(URigVMPin* InPin, bool bInputs = true, bool bOutputs = true, bool bRecursive = true);
 	UE_API int32 GetElementSizeFromCPPType(const FString& InCPPType, UScriptStruct* InScriptStruct);
 
@@ -415,7 +458,18 @@ private:
 	UE_API bool TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseInlineFunction(const FRigVMInlineFunctionExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	/** Emits an InvokeCallable op for a pre-compiled callable function.
+	 *  @param InCallableHash Content hash used for callable deduplication. */
 	UE_API bool TraverseCallableFunction(const FRigVMInlineFunctionExprAST* InExpr, const uint32 InCallableHash, FRigVMCompilerWorkData& WorkData);
+
+	/** Emits a CallExtern op for a nativized callable function, substituting the
+	 *  InvokeCallable bytecode with a direct native function call.
+	 *  @param InExpr       The inline function expression from the AST.
+	 *  @param InFunction   The nativized FRigVMFunction found in the registry by callable hash.
+	 *  @param WorkData     Compiler work data (memory layout, bytecode, etc.).
+	 *  @return true if the CallExtern was successfully emitted. */
+	UE_API bool TraverseNativizedCallableFunction(const FRigVMInlineFunctionExprAST* InExpr, const FRigVMFunction* InFunction, FRigVMCompilerWorkData& WorkData);
+
 	UE_API bool TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseVar(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseLiteral(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);

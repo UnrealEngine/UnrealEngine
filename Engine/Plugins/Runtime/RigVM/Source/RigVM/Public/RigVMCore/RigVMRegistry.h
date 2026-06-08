@@ -365,6 +365,30 @@ public:
 	UE_API virtual uint32 GetHashForEnum_NoLock(const UEnum* InEnum, bool bCheckTypeIndex = true) const;
 	UE_API virtual uint32 GetHashForProperty_NoLock(const FProperty* InProperty) const;
 
+	/**
+	 * Registers a nativized callable by mapping a callable hash to an existing function index.
+	 * This allows the compiler to substitute a nativized StaticExecute for interpreted execution.
+	 * Re-registering the same hash with the same function index is a no-op;
+	 * re-registering with a different function index logs a warning (conflict).
+	 * @param InCallableHash  The hash identifying the callable (from FunctionHash).
+	 * @param InFunctionIndex Index into the Functions array for the nativized function.
+	 */
+	UE_API void RegisterNativizedCallable_NoLock(uint32 InCallableHash, int32 InFunctionIndex);
+
+	/**
+	 * Looks up a nativized function by callable hash.
+	 * @param InCallableHash  The hash identifying the callable.
+	 * @return Pointer to the FRigVMFunction if found, or nullptr on miss.
+	 */
+	UE_API const FRigVMFunction* FindFunctionByCallableHash_NoLock(uint32 InCallableHash) const;
+
+	/**
+	 * Scans all registered functions for USTRUCT meta "NativizedCallableHash"
+	 * and populates NativizedCallableHashToFunctionIndex for each match.
+	 * @return Number of nativized callables registered.
+	 */
+	UE_API int32 RegisterNativizedCallables_NoLock();
+
 	UE_API virtual void RebuildRegistry_NoLock(); 
 
 	static inline const FLazyName TemplateNameMetaName = FLazyName(TEXT("TemplateName"));
@@ -480,6 +504,14 @@ protected:
 	// recreated lazily by RefreshFunctionsAndDispatches_NoLock, which in turn re-registers permutation
 	// functions via the PreviousFunctionNameToIndex slot-reuse path.
 	TMap<FName, UScriptStruct*> DormantFactoryStructs;
+
+	// Maps a nativized callable hash (uint32) to a function index in Functions.
+	// Used by the compiler to look up nativized functions by hash and substitute
+	// StaticExecute for interpreted execution.
+	// Invariant: this map is only populated on the global registry instance
+	// (FRigVMRegistry::Get()), never on localized registry clones. The compiler
+	// always uses the global registry for nativized callable lookups.
+	TMap<uint32, int32> NativizedCallableHashToFunctionIndex;
 
 	// lookup all the predicate functions of this struct
 	TMap<FName, TArray<FRigVMFunction>> StructNameToPredicates;
@@ -1152,6 +1184,36 @@ public:
 	{
 		const FConditionalReadScopeLock _(*this);
 		return Super::GetHashForProperty_NoLock(InProperty);
+	}
+
+	/**
+	 * Registers a nativized callable hash to function index mapping (write-locked).
+	 * @see FRigVMRegistry_NoLock::RegisterNativizedCallable_NoLock
+	 */
+	void RegisterNativizedCallable(uint32 InCallableHash, int32 InFunctionIndex)
+	{
+		FConditionalWriteScopeLock _(*this);
+		Super::RegisterNativizedCallable_NoLock(InCallableHash, InFunctionIndex);
+	}
+
+	/**
+	 * Looks up a nativized function by callable hash (read-locked).
+	 * @see FRigVMRegistry_NoLock::FindFunctionByCallableHash_NoLock
+	 */
+	const FRigVMFunction* FindFunctionByCallableHash(uint32 InCallableHash) const
+	{
+		FConditionalReadScopeLock _(*this);
+		return Super::FindFunctionByCallableHash_NoLock(InCallableHash);
+	}
+
+	/**
+	 * Scans all registered functions for nativized callable metadata (write-locked).
+	 * @see FRigVMRegistry_NoLock::RegisterNativizedCallables_NoLock
+	 */
+	int32 RegisterNativizedCallables()
+	{
+		FConditionalWriteScopeLock _(*this);
+		return Super::RegisterNativizedCallables_NoLock();
 	}
 
 	void RebuildRegistry()
