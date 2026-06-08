@@ -791,6 +791,7 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 
 		FVulkanBuffer* Buffer = nullptr;
 		FVulkanTexture* Texture = nullptr;
+		FVulkanTexture* ReadbackTexture = nullptr;
 		FRHITransitionInfo::EType UnderlyingType = Info.Type;
 		uint32 UsageFlags = 0;
 
@@ -801,6 +802,7 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 			Texture = ResourceCast(Info.Texture);
 			if (Texture->GetCpuReadbackBuffer())
 			{
+				ReadbackTexture = Texture;
 				Texture = nullptr;
 			}
 			break;
@@ -884,7 +886,7 @@ void ConvertTransitionToBarriers(FVulkanCommandListContext& Context, const FVulk
 		}
 
 		// If we're not transitioning across pipes and we don't need to perform layout transitions, we can express memory dependencies through a global memory barrier.
-		if ((Data.SrcPipelines == Data.DstPipelines) && (Texture == nullptr || (SrcLayout == DstLayout)) && GVulkanUseMemoryBarrierOpt)
+		if ((Data.SrcPipelines == Data.DstPipelines) && (Texture == nullptr || (SrcLayout == DstLayout)) && (ReadbackTexture || GVulkanUseMemoryBarrierOpt))
 		{
 			if (OutBarriers.MemoryBarriers.Num() == 0)
 			{
