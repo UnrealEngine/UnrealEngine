@@ -538,6 +538,14 @@ FText FWorldConditionQueryDefinition::GetDescription() const
 			Builder.AppendChar('(');
 		}
 
+		// Inversion. The evaluator applies bInvert to the condition's result, so the description must show it too,
+		// otherwise an inverted condition reads as its own opposite.
+		if (Condition.ShouldInvertResult())
+		{
+			Builder.Append(LOCTEXT("NotOperator", "NOT").ToString());
+			Builder.AppendChar(' ');
+		}
+
 		// Item desc
 		FText ConditionDesc = Condition.GetDescription();
 		Builder.AppendChar('[');
