@@ -2384,7 +2384,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 					UBA_ASSERT(dwNumberOfBytesToMap);
 					RegisterLazyCowRange((u8*)res, dwNumberOfBytesToMap);
 				}
-				DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"(INTERNAL) New FileObject for different base address %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), HandleToName(hFileMappingObject), uintptr_t(res));
+				DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"(INTERNAL) New FileObject for different base address %llu Size %llu CoW (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), uintptr_t(res));
 				return res;
 			}
 			else if (!fi.fileMapMem)
@@ -2408,7 +2408,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			if (fi.memoryFile && (dwDesiredAccess & FILE_MAP_WRITE)) // We assume changes will happen
 				fi.memoryFile->isReported = false;
 
-			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu Size %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), u64(mem));
+			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu Size %llu %s (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, (type == SharedMemoryMapType_ReadOnly ? L"ReadOnly" : L"CoW"), HandleToName(hFileMappingObject), u64(mem));
 
 			if (type == SharedMemoryMapType_LazyCopyOnWrite)
 			{
@@ -2434,9 +2434,16 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 		trueMappingObject = dh.trueHandle;
 	}
 
+	bool useLazyCow = g_useLazyCow && dwNumberOfBytesToMap != 0 && dwFileOffsetHigh == 0 && dwFileOffsetLow == 0 && (dwDesiredAccess & FILE_MAP_COPY) != 0;
+	if (useLazyCow)
+		dwDesiredAccess = FILE_MAP_READ;
+
 	TimerScope ts(g_kernelStats.mapViewOfFile);
 	void* res = True_MapViewOfFileEx(trueMappingObject, dwDesiredAccess, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, lpBaseAddress);
-	DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"%llu (size %llu) (%ls) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), uintptr_t(res));
+	DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"%llu (size %llu)%s (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, ((dwDesiredAccess & FILE_MAP_COPY) ? L" CoW" : L""), HandleToName(hFileMappingObject), uintptr_t(res));
+
+	if (useLazyCow)
+		RegisterLazyCowRange((u8*)res, dwNumberOfBytesToMap);
 
 	return res;
 }
@@ -2458,6 +2465,9 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 {
 	DETOURED_CALL(UnmapViewOfFileEx);
 
+	if (g_useLazyCow)
+		UnregisterLazyCowRange((u8*)lpBaseAddress);
+
 	{
 		SCOPED_FUTEX(g_mappedFileTable.m_memLookupLock, lock);
 		auto it = g_mappedFileTable.m_memLookup.find(lpBaseAddress);
@@ -2469,8 +2479,6 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 				if (entry.handle)
 					Detoured_NtClose(makeDetouredHandle(entry.handle));
 				g_mappedFileTable.m_memLookup.erase(it);
-				if (g_useLazyCow)
-					UnregisterLazyCowRange((u8*)lpBaseAddress);
 			}
 			SetLastError(ERROR_SUCCESS);
 			return true;
@@ -2481,8 +2489,6 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 	{
 		if (i->GetMemory() != lpBaseAddress)
 			continue;
-		if (g_useLazyCow)
-			UnregisterLazyCowRange((u8*)lpBaseAddress);
 		g_specialViews.erase(i);
 		SetLastError(ERROR_SUCCESS);
 		return true;

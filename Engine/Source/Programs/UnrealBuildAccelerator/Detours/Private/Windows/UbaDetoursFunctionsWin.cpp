@@ -59,6 +59,8 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #include <detours/detours.h>
 #include <stdio.h>
 
+#define UBA_LOG_COW_STATS 0
+
 #if UBA_USE_MIMALLOC
 extern "C" bool _mi_prim_random_buf(void* buf, size_t buf_len);
 #endif
@@ -489,11 +491,19 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 	info.fileMapMem = view.DetachMemory() + (offset - alignedOffsetStart);
 	info.fileMapMemSize = info.size;
 
-	DEBUG_LOG_TRUE(L"INTERNAL MapViewOfFileEx", L"(%ls) (size: %llu) (%ls) -> 0x%llx", info.name, numberOfBytesToMap, info.originalName, uintptr_t(info.fileMapMem));
+	DEBUG_LOG_TRUE(L"INTERNAL MapViewOfFileEx", L"(%ls) (size: %llu) %s (%ls) -> 0x%llx", info.name, numberOfBytesToMap, (type == SharedMemoryMapType_ReadOnly ? L"ReadOnly" : L"CoW"), info.originalName, uintptr_t(info.fileMapMem));
 	return true;
 }
 
-struct LazyCowRange { u8* base; u64 size; };
+struct LazyCowRange
+{
+	u8* base;
+	u64 size;
+
+	#if UBA_LOG_COW_STATS
+	u64 cowSize;
+	#endif
+};
 ReaderWriterLock& g_lazyCowLock = *new ReaderWriterLock();
 Vector<LazyCowRange>& g_lazyCowRanges = *new Vector<LazyCowRange>(); // sorted ascending by base
 PVOID g_lazyCowHandler = nullptr;
@@ -519,21 +529,27 @@ LONG CALLBACK LazyCowExceptionHandler(PEXCEPTION_POINTERS ep)
 		return EXCEPTION_CONTINUE_SEARCH;
 	if (r->ExceptionInformation[0] != 1) // 1 == write access (0 read, 8 execute)
 		return EXCEPTION_CONTINUE_SEARCH;
-	uintptr_t addr = (uintptr_t)r->ExceptionInformation[1];
+	u64 addr = (u64)r->ExceptionInformation[1];
 
-	{
-		SCOPED_READ_LOCK(g_lazyCowLock, lock);
-		u64 ub = LazyCowUpperBound(addr);
-		if (ub == 0)
-			return EXCEPTION_CONTINUE_SEARCH;
-		LazyCowRange& rg = g_lazyCowRanges[ub - 1]; // greatest base <= addr
-		if (addr >= (uintptr_t)rg.base + rg.size)
-			return EXCEPTION_CONTINUE_SEARCH;
-	}
+	SCOPED_READ_LOCK(g_lazyCowLock, lock);
+	u64 ub = LazyCowUpperBound(addr);
+	if (ub == 0)
+		return EXCEPTION_CONTINUE_SEARCH;
+	LazyCowRange& rg = g_lazyCowRanges[ub - 1]; // greatest base <= addr
+	u64 end = (u64)rg.base + rg.size;
+	if (addr >= end)
+		return EXCEPTION_CONTINUE_SEARCH;
 
-	void* page = (void*)(addr & ~uintptr_t(PageSize - 1));
+	#if UBA_LOG_COW_STATS
+	rg.cowSize += PageSize;
+	#endif
+
+	lock.Leave();
+
+	u64 page = addr & ~u64(PageSize - 1);
+	u64 size = Min(PageSize, end - page);
 	DWORD oldProtect;
-	if (!VirtualProtect(page, PageSize, PAGE_WRITECOPY, &oldProtect)) // VirtualProtect is not detoured - safe to call here
+	if (!VirtualProtect((void*)page, size, PAGE_WRITECOPY, &oldProtect)) // VirtualProtect is not detoured - safe to call here
 		return EXCEPTION_CONTINUE_SEARCH;
 	return EXCEPTION_CONTINUE_EXECUTION; // retry the faulting write; the kernel now copies-on-write this one page
 }
@@ -557,8 +573,15 @@ void UnregisterLazyCowRange(u8* base)
 {
 	SCOPED_WRITE_LOCK(g_lazyCowLock, lock);
 	u64 ub = LazyCowUpperBound((uintptr_t)base);
-	if (ub > 0 && g_lazyCowRanges[ub - 1].base == base)
-		g_lazyCowRanges.erase(g_lazyCowRanges.begin() + (ub - 1));
+	if (ub <= 0 || g_lazyCowRanges[ub - 1].base != base)
+		return;
+
+	#if UBA_LOG_COW_STATS
+	auto& t = g_lazyCowRanges[ub - 1];
+	DEBUG_LOG(L"COW %llu/%llu", t.cowSize, t.size);
+	#endif
+
+	g_lazyCowRanges.erase(g_lazyCowRanges.begin() + (ub - 1));
 }
 
 ReaderWriterLock& g_longPathNameCacheLock = *new ReaderWriterLock();
@@ -576,6 +599,11 @@ void Rpc_AllocFailed(const wchar_t* allocType, u32 error)
 
 void CloseCaches()
 {
+	#if UBA_LOG_COW_STATS
+	for (auto& t : g_lazyCowRanges)
+		DEBUG_LOG(L"COW %llu/%llu", t.cowSize, t.size);
+	#endif
+
 	for (auto& it : g_mappedFileTable.m_lookup)
 	{
 		FileInfo& info = it.second;

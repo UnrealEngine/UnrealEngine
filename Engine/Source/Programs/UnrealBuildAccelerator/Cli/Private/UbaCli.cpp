@@ -1390,6 +1390,7 @@ namespace uba
 			info.traceChildProcesses = traceChildProcesses;
 			info.launchVisualizer = launchVisualizer;
 			info.allowCustomAllocator = !disableCustomAllocator;
+			info.allowLazyCopyOnWrite = true;
 			//info.shouldWriteToDisk = shouldWriteToDisk;
 			info.rootDir = g_rootDir.data;
 			//info.traceName = TC("UbaCli.uba");
