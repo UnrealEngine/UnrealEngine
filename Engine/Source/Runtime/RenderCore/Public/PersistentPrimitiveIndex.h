@@ -17,6 +17,11 @@ struct FPersistentPrimitiveIndex
 		return Index == B.Index;
 	}
 
+	FORCEINLINE int32 GetIndex() const
+	{
+		return Index;
+	}
+
 	friend uint32 GetTypeHash(FPersistentPrimitiveIndex PersistentPrimitiveIndex)
 	{
 		return GetTypeHash(PersistentPrimitiveIndex.Index);

@@ -112,6 +112,7 @@
 #include "SceneViewState.h"
 #include "RayTracing/RaytracingOptions.h"
 #include "RenderTargetPool.h"
+#include "ScenePrimitiveDataRenderer.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -1129,6 +1130,8 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 :	FSceneInterface(InFeatureLevel)
 ,	World(InWorld)
 ,	FXSystem(nullptr)
+,	PrimitiveDataImpl(MakePimpl<FScenePrimitiveDataRenderer>())
+,	PrimitiveData(*PrimitiveDataImpl.Get())
 ,	bCachedShouldRenderSkylightInBasePass(false)
 ,	bCachedSkyLightRealTimeCapture(false)
 ,	bScenesPrimitivesNeedStaticMeshElementUpdate(false)
@@ -1176,6 +1179,9 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	SceneFrameNumberRenderThread(0)
 ,	bForceNoPrecomputedLighting(InWorld->GetWorldSettings()->bForceNoPrecomputedLighting)
 {
+	// Populate the FSceneInterface exposed FScenePrimitiveDataEngine pointer to allow access outside the Renderer 
+	InitializeScenePrimitiveDataEngineImpl(&PrimitiveData);
+
 	FMemory::Memzero(MobileDirectionalLights);
 	FMemory::Memzero(AtmosphereLights);
 	FMemory::Memzero(MobileSkyLightRealTimeCaptureIrradianceEnvironmentMap);

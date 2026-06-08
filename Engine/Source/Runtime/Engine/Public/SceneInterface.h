@@ -821,14 +821,18 @@ public:
 	virtual bool AddCustomRenderPass(const FSceneViewFamily* ViewFamily, const FCustomRenderPassRendererInput& CustomRenderPassInput) { return false; }
 
 	/**
-	 * Read-only access to the "Engine" Scene primitive data. Not virtual to enable inlining of data access.
+	 * Read-only access to the "Engine" Scene primitive data to allow backwards compatible reading of primitive data in modules other than Renderer.
 	 */
-	const FScenePrimitiveDataEngine& GetPrimitiveData() const { check(PrimitiveSceneDataImpl); return *PrimitiveSceneDataImpl; }
+	const FScenePrimitiveDataEngine& GetPrimitiveData() const { check(ScenePrimitiveDataEngineImpl); return *ScenePrimitiveDataEngineImpl; }
+
 protected:
+	/**
+	 * Note: the InScenePrimitiveDataEngineImpl must have a lifetime that is >= that of the scene interface (intended use is a derived member in e.g., FScene).
+	 */
+	ENGINE_API void InitializeScenePrimitiveDataEngineImpl(const FScenePrimitiveDataEngine* InScenePrimitiveDataEngineImpl);
+
 	virtual ~FSceneInterface() = default;
 
-	// Abstract implementation, internal to the renderer 
-	const FScenePrimitiveDataEngine* PrimitiveSceneDataImpl = nullptr;
 	/** This scene's feature level */
 	ERHIFeatureLevel::Type FeatureLevel;
 
@@ -836,4 +840,8 @@ protected:
 	EShaderPlatform ShaderPlatform;
 
 	friend class FSceneViewStateReference;
+
+private:
+	// Abstract implementation, internal to the renderer 
+	const FScenePrimitiveDataEngine* ScenePrimitiveDataEngineImpl = nullptr;
 };

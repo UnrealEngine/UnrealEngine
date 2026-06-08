@@ -383,6 +383,8 @@ void FDependencyManager::ProcessDependencies(
 	const TArray<FParameter>& WriteDeps,
 	bool bIsRunningAsync)
 {
+	check(IsInRenderingThread());
+
 	ResourceEvents.Reserve(ResourceEvents.Num() + ReadDeps.Num() + WriteDeps.Num());
 
 	auto AddPrereq = [&](UE::Tasks::FTask Task, int32 ResourceId, EAccessFlags Flags)
@@ -404,7 +406,7 @@ void FDependencyManager::ProcessDependencies(
 
 			const FResourceEvent& LastWriteEvent = ResourceEvents[State.LastWriteEventId];
 			check(!LastWriteEvent.bReadEvent);
-			AddPrereq(Tasks[LastWriteEvent.TaskId], Parameter.ResourceId, Parameter.EAccessFlags);
+			AddPrereq(Tasks[LastWriteEvent.TaskId], Parameter.ResourceId, Parameter.AccessFlags);
 		}
 	}
 
@@ -421,7 +423,7 @@ void FDependencyManager::ProcessDependencies(
 			{
 				const FResourceEvent& Event = ResourceEvents[EventId];
 				check(Event.bReadEvent);
-				AddPrereq(Tasks[Event.TaskId], Parameter.ResourceId, Parameter.EAccessFlags);
+				AddPrereq(Tasks[Event.TaskId], Parameter.ResourceId, Parameter.AccessFlags);
 				EventId = Event.PreviousEventId;
 			}
 		}
@@ -431,32 +433,48 @@ void FDependencyManager::ProcessDependencies(
 
 			const FResourceEvent& LastWriteEvent = ResourceEvents[State.LastWriteEventId];
 			check(!LastWriteEvent.bReadEvent);
-			AddPrereq(Tasks[LastWriteEvent.TaskId], Parameter.ResourceId, Parameter.EAccessFlags);
+			AddPrereq(Tasks[LastWriteEvent.TaskId], Parameter.ResourceId, Parameter.AccessFlags);
 		}
 	}
+
+	auto AppendReadEvent = [&](int32 ResourceId)
+	{
+		FResourceState& State = ResourceHeadState[ResourceId];
+		int32 NewEventId = ResourceEvents.Add(FResourceEvent{TaskId, State.LastReadEventId, true});
+		State.LastReadEventId = NewEventId;
+		State.WaitState = bIsRunningAsync ? EWaitState::Read : EWaitState::None;
+
+	};
 
 	// Append new events (after gathering, so a task doesn't depend on itself).
 	for (FParameter Parameter : ReadDeps)
 	{
-		FResourceState& State = ResourceHeadState[Parameter.ResourceId];
 		ChildDepCtx.EnabledReaders[Parameter.ResourceId] = true;
-		int32 NewEventId = ResourceEvents.Add(FResourceEvent{TaskId, State.LastReadEventId, true});
-		State.LastReadEventId = NewEventId;
-		State.WaitState = bIsRunningAsync ? EWaitState::Read : EWaitState::None;
+		AppendReadEvent(Parameter.ResourceId);
 	}
 
 	for (FParameter Parameter : WriteDeps)
 	{
 		ChildDepCtx.EnabledWriters[Parameter.ResourceId] = true;
-		FResourceState& State = ResourceHeadState[Parameter.ResourceId];
-		int32 NewEventId = ResourceEvents.Add(FResourceEvent{TaskId, State.LastWriteEventId, false});
-		State.LastWriteEventId = NewEventId;
-		State.WaitState = bIsRunningAsync ? EWaitState::Write : EWaitState::None;
+
+		// Add as a read event (to make it _not_ a barrier to subsequent reads)
+		if (EnumHasAnyFlags(Parameter.AccessFlags, EAccessFlags::RecordAsReadEvent))
+		{
+			AppendReadEvent(Parameter.ResourceId);
+		}
+		else
+		{
+			FResourceState& State = ResourceHeadState[Parameter.ResourceId];
+			int32 NewEventId = ResourceEvents.Add(FResourceEvent{TaskId, State.LastWriteEventId, false});
+			State.LastWriteEventId = NewEventId;
+			State.WaitState = bIsRunningAsync ? EWaitState::Write : EWaitState::None;
+		}
 	}
 }
 
 void FDependencyManager::OnTaskLaunched(const UE::Tasks::FTask& Task)
 {
+	check(IsInRenderingThread());
 	Tasks.Emplace(Task);
 	ActiveTaskCount += 1;
 }

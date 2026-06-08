@@ -36,7 +36,7 @@ class FDependencyManager;
 enum class EProcessingStage
 {
 	// outside, there is no copy-on-write and all reads and writes trivially go to the backing storage.
-	// Dirty tracking is active but since CoW is not writes will trigger a warning if CoW is enabled for the given array.
+	// Dirty tracking is active but since CoW is not, writes will trigger a warning if CoW is enabled for the given array.
 	None,
 	// In the PreUpdate stage the scene has not yet been modified, but, deleted items have been marked as such.
 	PreUpdate,
@@ -105,7 +105,7 @@ public:
 		}
 		~FWriteScope()
 		{
-			Context.EndReadAccess(ResourceId);
+			Context.EndWriteAccess(ResourceId);
 		}
 
 		FBaseAccessContext& Context;
@@ -687,10 +687,7 @@ public:
 protected:
 	void LockAllocationsInternal(const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask)
 	{
-		// TODO: change the bLocked into a stage?
-		check(!bLocked);
 		check(CurrentProcessingStage == EProcessingStage::Update);
-		bLocked = true;
 		IdAllocator.Consolidate();
 
 		int32 NumSlots = IdAllocator.GetMaxAllocatedIdChunked();
@@ -904,8 +901,9 @@ public:
 		Array.EndWrite(DebugIdCached);
 	}
 
+	SCENE_DATA_FORCEINLINE bool IsValidId(FId Id) const { return Array.IsValidId(Id); }
 
-	bool IsValidId(FId Id) const { return Array.IsValidId(Id); }
+	SCENE_DATA_FORCEINLINE bool Contains(FId Id) const { return Array.Contains(Id); }
 
 	/**
 	 * Note: Access through write view marks the element dirty.
@@ -1355,17 +1353,6 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	SCENE_DATA_FORCEINLINE TDataArrayReadView<TDataArrayImpl> GetReadView() const { return GetReadView(DataManager.ResolveAccessContext()); }
 
 	/** 
-	 * Returns the (pre-CoW-write) value. For more details on synchronization see operator[] above.
-	 */
-	SCENE_DATA_FORCEINLINE const DataType& GetPreviousValue(FId Id) const
-	{
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
-		FBaseAccessContext::FReadScope Scope(DataManager.ResolveAccessContext(), GetRegistrationId(), FBaseAccessContext::ESyncMode::ValidateOnly);
-#endif
-		return GetPrevReadReferenceInternal(Id, EProcessingStage::None);
-	}
-
-	/** 
 	 * Get write view (marks elements dirty on access). This is the preferred method for accessing data.
 	 * Validated and (on RenderThread) synchronized access.
 	 */
@@ -1603,9 +1590,10 @@ template <typename ManagerType> class TDependencyManager;
 enum class EAccessFlags : uint32
 {
 	// ExternalRead = 1u << 0,
-	Dependency	 = 1u << 1,
-	Default		 = Dependency,
-	None		 = 0u,
+	Dependency			= 1u << 1,
+	Default				= Dependency,
+	None				= 0u,
+	RecordAsReadEvent	= 1u << 2,
 	// TODO: can implement later, trigger wait when the resource is accessed (requires thread safety, for sub-tasks that share context) 
 	// WaitOnRead	 = 0u, // Absence of "Dependency"
 };
@@ -1729,7 +1717,7 @@ public:
 	struct FParameter
 	{
 		int32 ResourceId = INDEX_NONE;
-		EAccessFlags EAccessFlags = EAccessFlags::Default;
+		EAccessFlags AccessFlags = EAccessFlags::Default;
 	};
 
 
@@ -1820,7 +1808,7 @@ public:
 		using FBaseAccessContext::FBaseAccessContext;
 	};
 
-	FAccessContext RootContext{*this};
+	mutable FAccessContext RootContext{*this};
 };
 
 
@@ -1844,6 +1832,10 @@ public:
 	// Sparse array: only a subset of IDs carry data; elements are constructed lazily on first write.
 	template <typename DataType>
 	using TDataArraySparse = SceneData::TDataArray<DataType, SceneData::EMapping::Sparse, FDataManager>;
+	template <typename DataType>
+	using TReadViewSparse = TDataArrayReadView<TDataArrayImpl<DataType, TSparseStorage<DataType>, TDataManager>>;
+	template <typename DataType>
+	using TReadViewDirect = TDataArrayReadView<TDataArrayImpl<DataType, TDenseStorage<DataType>, TDataManager>>;
 
 	using FDepManager    = TDependencyManager<TDataManager>;
 	using FAccessContext = typename FDepManager::FAccessContext;
@@ -1894,33 +1886,20 @@ public:
 	void EndUpdate()
 	{
 		check(CurrentProcessingStage == EProcessingStage::Update);
-		CommitAllCoWWrites();
-		CurrentProcessingStage = EProcessingStage::None;
-		OnProcessingStageChanged();
-	}
-
-
-	/**
-	 */
-	void CommitAllCoWWrites(FAccessContext& AccessContext)
-	{
-		for (FBaseDataArray* Array : DataArrays)
-		{
-			FBaseAccessContext::FWriteScope Scope(AccessContext, Array->GetRegistrationId());
-			Array->CommitCoWWrites();
-		}
-		DirtyState.Reset();
-	}
-
-	/** 
-	 */
-	void CommitAllCoWWrites()
-	{
-		// Add a write dep for all arrays.
-		auto Params = MakeParameters().Write(*this);
+		
+		// Add a write dep for all arrays, this protectes both the CoW data and the dirty state
+		// For the CoW data - we don't need a full write barrier we just need a barrier vs the preceeding tasks that are possibly using it, but we don't need subsequent tasks to see this as a write (because they are not allowed to use CoW data, it is disabled in EProcessingStage::None)
+		// For the dirty state - it is the same no subsequently launched work may _read_ the dirty state, and thus would need to add a write barrier to access it.
+		auto Params = MakeParameters().Write(*this, EAccessFlags::RecordAsReadEvent | EAccessFlags::Dependency);
 		AddProcessingTask(Params, [this]()
 		{
-			CommitAllCoWWrites(ResolveAccessContext());
+			FAccessContext& AccessContext = ResolveAccessContext();
+			for (FBaseDataArray* Array : DataArrays)
+			{
+				FBaseAccessContext::FWriteScope Scope(AccessContext, Array->GetRegistrationId());
+				Array->CommitCoWWrites();
+			}
+			DirtyState.Reset();
 		});
 		CurrentProcessingStage = EProcessingStage::None;
 		OnProcessingStageChanged();
@@ -1963,7 +1942,6 @@ public:
 
 	struct FFilter
 	{
-
 		// TODO: negation, more complex epressions??? Count generalize to predicate, but no way to optimize that (well, can be done but difficult for users to reason about perhaps)
 
 		FFilter& Any(const TBaseDataArray<FDataManager>& Array)
@@ -1981,6 +1959,9 @@ public:
 
 		FFilter& Dirty(const TBaseDataArray<FDataManager>& Array)
 		{
+			// Only valid in the update stage
+			check(Array.DataManager.ResolveAccessContext().ProcessingStage == EProcessingStage::Update);
+
 			const auto& DirtyMasks = Array.DataManager.DirtyState.DirtyMasks;
 			if (!DirtyMasks.IsEmpty() && !DirtyMasks[Array.GetRegistrationId()].IsEmpty())
 			{
@@ -2092,15 +2073,18 @@ public:
 
 			if (Filter.IsIncludeAdded() && !SceneData.DirtyState.AddedMask.IsEmpty())
 			{
+				check(SceneData.ResolveAccessContext().ProcessingStage == EProcessingStage::Update);
 				AddTrackedToAny(SceneData.DirtyState.AddedMask);
 			}
 			if (Filter.IsIncludeDeleted() && !SceneData.DirtyState.DeletedMask.IsEmpty())
 			{
+				check(SceneData.ResolveAccessContext().ProcessingStage == EProcessingStage::PreUpdate);
 				AddTrackedToAny(SceneData.DirtyState.DeletedMask);
 			}
 			check(!(Filter.IsOnlyDeleted() && Filter.IsIncludeDeleted()));
 			if (Filter.IsOnlyDeleted() && !SceneData.DirtyState.DeletedMask.IsEmpty())
 			{
+				check(SceneData.ResolveAccessContext().ProcessingStage == EProcessingStage::PreUpdate);
 				All.Add(&SceneData.DirtyState.DeletedMask.Bits);
 				AllSummaries.Add(&SceneData.DirtyState.DeletedMask.ChunkSummary);
 			}
@@ -2340,10 +2324,13 @@ public:
 	};
 	FDirtyState DirtyState;
 
-	void UnlockAllocations(FAccessContext& AccessContext)
+	void UnlockAllocations()
 	{
 		check(bLocked);
 		bLocked = false;
+
+		FAccessContext& AccessContext = ResolveAccessContext();
+
 		const uint16 DebugId = SceneData::GetEffectiveDebugId();
 		for (FBaseDataArray* Array : DataArrays)
 		{
@@ -2352,8 +2339,13 @@ public:
 		}
 	}
 
-	void LockAllocations(FAccessContext& AccessContext)
+	void LockAllocations()
 	{
+		// TODO: change the bLocked into a stage?
+		check(!bLocked);
+		bLocked = true;
+
+		FAccessContext& AccessContext = ResolveAccessContext();
 		const uint16 DebugId = SceneData::GetEffectiveDebugId();
 		for (FBaseDataArray* Array : DataArrays)
 		{
@@ -2367,7 +2359,7 @@ public:
 	FAccessContext& GetRootAccessContext() { return DepManager.RootContext; }
 	FDepManager& GetDepManager() { return DepManager; }
 
-	SCENE_DATA_FORCEINLINE FAccessContext& ResolveAccessContext()
+	SCENE_DATA_FORCEINLINE FAccessContext& ResolveAccessContext() const
 	{
 		if (const SceneData::FExternalAccessContextContainer* Contexts = SceneData::GetExternalAccessContextsRef())
 		{

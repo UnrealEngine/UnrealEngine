@@ -14,10 +14,15 @@ struct FPrimitiveSceneDataTraits
 };
 
 /**
+ * Alias for the specialized type, for declaring data arrays linked to this manager.
+ */
+using FScenePrimitiveData = SceneData::TDataManager<FPrimitiveSceneDataTraits>;
+
+/**
  * Scene data manager for any data that needs to be accessible at Engine module scope. The intention is to solve backwards compatibility for components and features implemented inside the Engine module.
  * By default data should go into the Renderer private module or into a scene extension.
  */
-class FScenePrimitiveDataEngine : public SceneData::TDataManager<FPrimitiveSceneDataTraits>
+class FScenePrimitiveDataEngine : public FScenePrimitiveData
 {
 public:
 	FScenePrimitiveDataEngine()

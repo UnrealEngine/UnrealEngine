@@ -37,3 +37,10 @@ EShadingPath FSceneInterface::GetShadingPath(ERHIFeatureLevel::Type InFeatureLev
 {
 	return GetFeatureLevelShadingPath(InFeatureLevel);
 }
+
+void FSceneInterface::InitializeScenePrimitiveDataEngineImpl(const FScenePrimitiveDataEngine* InScenePrimitiveDataEngineImpl)
+{
+	check(ScenePrimitiveDataEngineImpl == nullptr);
+	check(InScenePrimitiveDataEngineImpl != nullptr);
+	ScenePrimitiveDataEngineImpl = InScenePrimitiveDataEngineImpl;
+}
