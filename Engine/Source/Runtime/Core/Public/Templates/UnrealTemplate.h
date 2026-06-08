@@ -613,7 +613,11 @@ constexpr inline void Swap(T& A, T& B)
 	// extents should be removed first.
 	static_assert(std::is_move_constructible_v<std::remove_all_extents_t<T>>, "Cannot swap non-movable types");
 
-	if constexpr (TUseBitwiseSwap<T>::Value && !std::is_const_v<T>)
+	// Added after 5.8 to report the unsafe calls as a warning rather than an error.
+	// Add `requires (!UE::CConst<T>)` to Swap when removing this warning.
+	UE_STATIC_ASSERT_WARN(!std::is_const_v<T>, "Attempting to use Swap on const arguments. This will be an error in a future release.");
+
+	if constexpr (TUseBitwiseSwap<T>::Value)
 	{
 		struct FAlignedBytes
 		{
