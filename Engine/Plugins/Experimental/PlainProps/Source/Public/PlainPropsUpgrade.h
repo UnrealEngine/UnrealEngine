@@ -529,12 +529,19 @@ public:
 	TInRange<FInEnumerator>								Enumerators(uint16 NumNamed) const		{ return Range<FInEnumerator>(NumNamed); }
 	TInRange<FInEnumeratorCopy>							EnumeratorCopies(uint16 NumNamed) const	{ return Range<FInEnumeratorCopy>(NumNamed); }
 	TInRange<FInFlags>									EnumsFlags(uint16 NumNamed) const		{ return Range<FInFlags>(NumNamed); }
-
+	
 	TOptional<bool>										OptBool() const							{ return AsOpt<bool>(); }
+	TOptional<int8>										OptS8() const							{ return AsOpt<int8>(); }
+	TOptional<uint8>									OptU8() const							{ return AsOpt<uint8>(); }
+	TOptional<int16>									OptS16() const							{ return AsOpt<int16>(); }
+	TOptional<uint16>									OptU16() const							{ return AsOpt<uint16>(); }
 	TOptional<int32>									OptS32() const							{ return AsOpt<int32>(); }
 	TOptional<uint32>									OptU32() const							{ return AsOpt<uint32>(); }
+	TOptional<int64>									OptS64() const							{ return AsOpt<int64>(); }
 	TOptional<uint64>									OptU64() const							{ return AsOpt<uint64>(); }
 	TOptional<float>									OptF32() const							{ return AsOpt<float>(); }
+	TOptional<double>									OptF64() const							{ return AsOpt<double>(); }
+	TOptional<char8_t>									OptC8() const							{ return AsOpt<char8_t>(); }
 	PLAINPROPS_API FInStruct							OptStruct() const;
 	PLAINPROPS_API FInMembers							OptStructMembers() const;
 

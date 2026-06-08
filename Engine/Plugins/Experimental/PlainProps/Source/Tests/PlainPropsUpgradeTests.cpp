@@ -157,12 +157,15 @@ static void CheckMismatches(TConstArrayView<FUpgradedInstance> Instances, FDebug
 				Msg << ",\n  the ";
 			}
 			
-			Msg << ToStr(Mismatch) << " '" << Debug.Print(Instance.Type, Name) << "' " ;
+			Msg << ToStr(Mismatch) << " '" << Debug.Print(Instance.Type, Name);
 			if (const FLooseType* Expected = Missing.Find(Name))
 			{
-				Msg << "to '" << Debug.Print(*Expected) << "' from ";
+				Msg << "' from '" << Debug.Print(Member.GetType()) << "' to '" << Debug.Print(*Expected) << "'";
 			}
-			Msg << "'" << Debug.Print(Member.GetType()) << "'";
+			else
+			{
+				Msg << "' (" << Debug.Print(Member.GetType()) << ")";
+			}
 		}
 
 		UE_LOGFMT(LogPlainPropsUpgradeTests, Fatal, "Missing upgrade(s) in '{Struct}' that transforms the {Msg}", Debug.Print(Instance.Type), Msg);
@@ -1133,10 +1136,215 @@ void Record(TChroniclesOf<FExtractB> Out)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+struct FBools
+{
+	bool A;
+	bool B;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FBools, void, A, B);
+
+struct FBits
+{
+	uint32 Bits;
+	bool operator==(const FBits&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FBits, void, Bits);
+
+void Record(TChroniclesOf<FBits> Out)
+{
+	FChronicler Bools(Out, "PlainProps::Upgrade::Test", "FBools");
+	Bools.In<R0>([](IOps& Out)
+	{
+		// Must flush after FInjectA's injection of C and D
+		Out.Add({~"A"_Bool, ~"B"_Bool, ~"C"_Bool, ~"D"_Bool}, {"Bits"_U32}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			uint32 A{In[0].OptBool().Get(false)};
+			uint32 B{In[1].OptBool().Get(false)};
+			uint32 C{In[2].OptBool().Get(false)};
+			uint32 D{In[3].OptBool().Get(false)};
+			Out[/*Bits*/0].U32() = (A << 3) | (B << 2) | (C << 1 ) | D;
+		});
+	});
+	Bools.Rename<R0>({"PlainProps::Upgrade::Test", "FBits"});
+}
+
+struct FInjectA
+{
+	FBools Inner;	// Renamed into FBits
+	bool C;			// Injected into AB
+	bool D;			// Injected into AB
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FInjectA, void, Inner, C, D); 
+
+struct FInjectB
+{
+	FBits Inner;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FInjectB, void, Inner); 
+
+void Record(TChroniclesOf<FInjectB> Out)
+{
+	FChronicler FInjectA(Out, "PlainProps::Upgrade::Test", "FInjectA");
+	FInjectA.In<R0>([](IOps& Out)
+	{
+		// Must flush before FBools fusing ABCD into Bits
+		FMemberList CD = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FBools"}, ~"C"_Bool, ~"D"_Bool);
+		Out.Add({~"C"_Bool, ~"D"_Bool}, {"Inner"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			FOutMembers Bools = Out[0].StructMembers();
+			Bools[/*C*/0].Bool() = In[/*C*/0].OptBool();
+			Bools[/*D*/1].Bool() = In[/*D*/1].OptBool();
+		});
+	});
+	FInjectA.Rename<R0>({"PlainProps::Upgrade::Test", "FInjectB"});
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FOrderInner1
+{
+	bool A;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrderInner1, void, A);
+
+struct FOrderInner2
+{
+	uint8 ABCD;
+	bool operator==(const FOrderInner2&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrderInner2, void, ABCD);
+
+void Record(TChroniclesOf<FOrderInner2> Out)
+{
+	FChronicler OrderInner1(Out, "PlainProps::Upgrade::Test", "FOrderInner1");
+	OrderInner1.In<R0>([](IOps& Out)
+	{
+		// Shouldn't flush this op before the outer op that injects B 
+		Out.Add({~"A"_Bool, ~"B"_Bool}, {"AB"_U8}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			uint8 A{In[0].OptBool().Get(false)};
+			uint8 B{In[1].OptBool().Get(false)};
+			Out[/*AB*/0].U8() = (A << 1) | B;
+		});
+
+		// This should run last for FOrder1::X, who gets CD injected
+		Out.Add({~"AB"_U8, ~"CD"_U8}, {"ABCD"_U8}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			uint8 AB{In[0].OptU8().Get(0)};
+			uint8 CD{In[1].OptU8().Get(0)};
+			Out[/*ABCD*/0].U8() = (AB << 2) | CD;
+		});
+	});
+	OrderInner1.Rename<R0>({"PlainProps::Upgrade::Test", "FOrderInner2"});
+}
+
+struct FOrder1
+{
+	FOrderInner1 X, Y;
+	bool XB, YB;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrder1, void, X, Y, XB, YB); 
+
+struct FOrder2
+{
+	FOrderInner2 X, Y;
+	bool operator==(const FOrder2&) const = default;
+};
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FOrder2, void, X, Y); 
+
+void Record(TChroniclesOf<FOrder2> Out)
+{
+	FChronicler FOrder1(Out, "PlainProps::Upgrade::Test", "FOrder1");
+	FOrder1.In<R0>([](IOps& Out)
+	{
+		FMemberList B = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FOrderInner1"}, "B"_Bool);
+		// NEVER parameter guarantees these two op are blocked
+		// They should be the first two flushed
+		Out.Add({~"YB"_Bool, ~"NEVER"_Bool}, {"Y"_Struct(B)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*Y*/0].StructMembers()[/*B*/0].Bool() = In[/*YB*/0].OptBool().GetValue();
+		});
+		Out.Add({~"XB"_Bool, ~"NEVER"_Bool}, {"X"_Struct(B)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*X*/0].StructMembers()[/*B*/0].Bool() = In[/*XB*/0].OptBool().GetValue();
+		});
+		
+		// This should run after Y's A,B -> AB
+		FMemberList AB = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FOrderInner1"}, "AB"_U8);
+		FMemberList CD = Out.ListSomeMembers(FTypename{"PlainProps::Upgrade::Test", "FOrderInner1"}, "CD"_U8);
+		Out.Add({"X"_Struct(AB)}, {"Y"_Struct(CD)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/*X*/0].StructMembers()[/*CD*/0].U8() = In[/*Y*/0].StructMembers()[/*AB*/0].U8();
+		});
+	});
+	FOrder1.Rename<R0>({"PlainProps::Upgrade::Test", "FOrder2"});
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainProps][SmokeFilter]")
 {
 	FFixture Fixture;
+	
+	SECTION("Inject")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FBits> FBits(*History);
+		TScopedStructUpgradeBinding<FInjectB> InjectB(*History);
+		
+		// TODO: Move down
+		//Run(*History,
+		//	[](FBatchSaver& Batch)
+		//	{
+		//		//Batch.Bind<FBools>();
+		//		//Batch.Save(FInjectA{{true, false}, true, false});
 
+		//		for (bool A : {false, true})
+		//			for (bool B : {false, true})
+		//				for (bool C : {false, true})
+		//					for (bool D : {false, true})
+		//						Batch.Save(FInjectA{{A,B},C,D});
+		//	}, 
+		//	[](FBatchLoader& Batch)
+		//	{
+		//		FInjectB Actual = Batch.Load<FInjectB>(0);
+		//		CHECK(Actual.Inner.Bits == 14);
+
+		//		for (uint8 I = 0; I < 16; ++I)
+		//		{
+		//			FInjectB Actual = Batch.Load<FInjectB>(I);
+		//			CHECK(Actual.ABC.Bits == I);
+		//		}
+		//	});
+
+	}
+
+	SECTION("Order")
+	{
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FOrderInner2> OrderInner2(*History);
+		TScopedStructUpgradeBinding<FOrder2> Order2(*History);
+
+		// TODO: Move down
+		//Run(*History,
+		//	[](FBatchSaver& Batch)
+		//	{
+		//		Batch.Bind<FOrderInner1>();
+		//		for (bool XA : {false, true})
+		//			for (bool XB : {false, true})
+		//				for (bool YA : {false, true})
+		//					for (bool YB : {false, true})
+		//						Batch.Save(FOrder1{{XA},{YA},XB,YB});
+		//	}, 
+		//	[](FBatchLoader& Batch)
+		//	{
+		//		for (uint8 I = 0; I < 16; ++I)
+		//		{
+		//			FOrder2 Actual = Batch.Load<FOrder2>(I);
+		//			CHECK(Actual == FOrder2{ .X = {I}, .Y = {0} });
+		//		}
+		//	});
+	}
 
 	SECTION("Enums")
 	{
@@ -1232,10 +1440,6 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 				CHECK(B1 == FExtractB{.AoS = {{}, {}, {}}});
 				CHECK(B2 == FExtractB{});
 			});
-	}
-
-	SECTION("Injection")
-	{
 	}
 
 	SECTION("Mismatches")
