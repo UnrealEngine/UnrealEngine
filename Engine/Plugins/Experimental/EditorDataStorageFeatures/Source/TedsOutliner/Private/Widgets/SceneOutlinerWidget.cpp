@@ -198,6 +198,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 
 	GetOnItemDoubleClick(Params);
 	GetOnCanPopulate(Params);
+	GetOnGetSceneOutlinerMenuContext(Params);
 	GetInitializeOptionsMenuExtender(Params, DataStorage);
 	GetExpansionStateBridge(Params);
 	GetAdditionalObserverQueries(Params);
@@ -773,6 +774,61 @@ void FTedsSceneOutlinerWidgetConstructor::GetOnCanPopulate(UE::Editor::Outliner:
 		}
 		return true;
 	});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnGetSceneOutlinerMenuContext(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::Outliner;
+	
+	OutlinerParams.OnGetSceneOutlinerMenuContext = FOnGetSceneOutlinerMenuContext::CreateLambda(
+		[](SSceneOutliner* SceneOutliner, ICoreProvider* Storage, RowHandle OutlinerRow)
+		{
+			USceneOutlinerMenuContext* SceneOutlinerMenuContext = NewObject<USceneOutlinerMenuContext>();
+			SceneOutlinerMenuContext->SceneOutliner = StaticCastSharedRef<SSceneOutliner>(SceneOutliner->AsShared());
+			SceneOutlinerMenuContext->bShowParentTree = SceneOutliner->GetSharedData().bShowParentTree;
+
+			const TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetTree().GetSelectedItems();
+			SceneOutlinerMenuContext->NumSelectedItems = SelectedItems.Num();
+		
+			if (Storage)
+			{
+				for (const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+				{
+					const FTedsOutlinerTreeItem* TedsItem = Item.IsValid() ? Item->CastTo<FTedsOutlinerTreeItem>() : nullptr;
+					if (!TedsItem)
+					{
+						continue;
+					}
+
+					const RowHandle Row = TedsItem->GetRowHandle();
+					if (Row == InvalidRowHandle)
+					{
+						continue;
+					}
+
+					if (Storage->HasColumns<FFolderTag>(Row))
+					{
+						++SceneOutlinerMenuContext->NumSelectedFolders;
+					}
+					if (Storage->HasColumns<FWorldTag>(Row))
+					{
+						++SceneOutlinerMenuContext->NumWorldsSelected;
+					}
+				}
+
+				// Resolve the world this outliner represents from the outliner row, mirroring GetRootObject().
+				if (const FTypedElementWorldColumn* WorldColumn = Storage->GetColumn<FTypedElementWorldColumn>(OutlinerRow))
+				{
+					if (const UWorld* World = WorldColumn->World.Get())
+					{
+						SceneOutlinerMenuContext->bRepresentingGameWorld = World->IsGameWorld();
+						SceneOutlinerMenuContext->bRepresentingPartitionedWorld = World->IsPartitionedWorld();
+					}
+				}
+			}
+			return SceneOutlinerMenuContext;
+		});
 }
 
 void FTedsSceneOutlinerWidgetConstructor::GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage)

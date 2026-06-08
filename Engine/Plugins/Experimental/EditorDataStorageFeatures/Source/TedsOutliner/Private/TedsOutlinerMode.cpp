@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "EditorActorFolders.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -25,6 +26,7 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "LevelEditorViewport.h"
 #include "SceneOutlinerFilters.h"
+#include "SceneOutlinerMenuContext.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsActorTableNames.h"
 #include "TedsOutlinerModeSettings.h"
@@ -129,6 +131,7 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	}
 	OnInitializeViewMenuExtender = InParams.OnInitializeViewMenuExtender;
 	OnExtendOptionsMenu = InParams.OnExtendOptionsMenu;
+	OnGetSceneOutlinerMenuContext = InParams.OnGetSceneOutlinerMenuContext;
 	OnItemDoubleClickDelegate = InParams.OnItemDoubleClick;
 	OnCanPopulateDelegate = InParams.OnCanPopulate;
 	OnCustomAddToToolbarDelegate = InParams.OnCustomAddToToolbar;
@@ -523,6 +526,15 @@ TSharedPtr<SWidget> FTedsOutlinerMode::CreateContextMenu()
 	
 	FToolMenuContext MenuContext;
 	MenuContext.AddObject(TedsOutlinerMenuContext);
+
+	if (OnGetSceneOutlinerMenuContext.IsBound())
+	{
+		if (USceneOutlinerMenuContext* SceneOutlinerMenuContext = OnGetSceneOutlinerMenuContext.Execute(
+			SceneOutliner, TedsOutlinerImpl->GetStorage(), TedsOutlinerImpl->GetOutlinerRowHandle()))
+		{
+			MenuContext.AddObject(SceneOutlinerMenuContext);
+		}
+	}
 
 	// Allow the ModifyContextMenu callback to modify the context and menu name
 	FName MutableMenuName = Private::ContextMenuName;

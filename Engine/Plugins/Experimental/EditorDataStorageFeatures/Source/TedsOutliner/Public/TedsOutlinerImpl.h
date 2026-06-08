@@ -5,6 +5,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ISceneOutlinerHierarchy.h"
 #include "ISceneOutlinerMode.h"
+#include "SceneOutlinerMenuContext.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
@@ -53,6 +54,7 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_OneParam(FOnExtendViewMenu, TSharedPtr<FExtender>);
 	DECLARE_DELEGATE_RetVal_ThreeParams(FReply, FOnOutlinerItemDoubleClick, ICoreProvider*, DataStorage::RowHandle /* Outliner */, DataStorage::RowHandle /* Item */);
 	DECLARE_DELEGATE_OneParam(FOnExtendOptionsMenu, FMenuBuilder&);
+	DECLARE_DELEGATE_RetVal_ThreeParams(USceneOutlinerMenuContext*, FOnGetSceneOutlinerMenuContext, SSceneOutliner*, ICoreProvider*, DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnCanPopulate, ICoreProvider*, DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_TwoParams(FOnCustomAddToToolbar, TSharedPtr<SHorizontalBox> /* Toolbar */, DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_FourParams(FOnCustomAddToBanner, TSharedPtr<SVerticalBox> /* Banner */, DataStorage::ICoreProvider*, DataStorage::IUiProvider*,
@@ -185,6 +187,9 @@ struct FTedsOutlinerParams
 
 	// Delegate called before the default double-click behavior. Return true if handled.
 	FOnOutlinerItemDoubleClick OnItemDoubleClick;
+
+	// Delegate called to create a SceneOutlinerMenuContext that can be used in Mode::CreateContextMenu
+	FOnGetSceneOutlinerMenuContext OnGetSceneOutlinerMenuContext;
 	
 	// Expansion state bridge (temporary)
 	FTedsOutlinerExpansionStateBridge ExpansionStateBridge;

@@ -120,6 +120,8 @@ protected:
 	FOnExtendViewMenu OnInitializeViewMenuExtender;
 	// Delegate for injecting entries into the "Options" section of the View Menu
 	FOnExtendOptionsMenu OnExtendOptionsMenu;
+	// Delegate for getting the SceneOutlinerMenuContext for the Outliner to allow hooks to accept this ContextMenu
+	FOnGetSceneOutlinerMenuContext OnGetSceneOutlinerMenuContext;
 	// Delegate called before the default double-click behavior. Return true if handled.
 	FOnOutlinerItemDoubleClick OnItemDoubleClickDelegate;
 	// Delegate called in CanPopulate if there is logic needed to disable populating (i.e during PIE)

@@ -98,6 +98,8 @@ public:
 	TEDSOUTLINER_API virtual void GetOnItemDoubleClick(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate called during Tick for whether the Outliner should Populate */
 	TEDSOUTLINER_API virtual void GetOnCanPopulate(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
+	/** Binds the delegate called in the Mode to create a SceneOutlinerMenuContext hooked into the CreateContextMenu */
+	TEDSOUTLINER_API virtual void GetOnGetSceneOutlinerMenuContext(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Binds the delegate that injects entries into the "Options" section of the View Menu */
 	TEDSOUTLINER_API virtual void GetInitializeOptionsMenuExtender(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams, UE::Editor::DataStorage::ICoreProvider* DataStorage);
 	/** Binds the delegate called on item expansion state change */
