@@ -26,6 +26,8 @@
 #include "Slate/SObjectWidget.h"
 #include "TimerManager.h"
 #include "Widgets/SViewport.h"
+#include "CommonUIEditorSettings.h"
+#include "ICommonUIModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonUIActionRouterBase)
 
@@ -547,18 +549,38 @@ TSharedRef<FCommonAnalogCursor> UCommonUIActionRouterBase::MakeAnalogCursor() co
 ERouteUIInputResult UCommonUIActionRouterBase::ProcessInput(FKey Key, EInputEvent InputEvent) const
 {
 #if WITH_EDITOR
-	// In PIE, check if the user is attempting to press the StopPlaySession command chord.
+	// In PIE, let configured editor commands pass through so the editor still receives them
+	// even when CommonUI is the active input system. bPassthroughStopPlaySession controls the
+	// legacy PlayWorld.StopPlaySession behavior; EditorPassthroughCommands allows projects to
+	// add additional bindings.
 	if (GIsPlayInEditorWorld && InputEvent == IE_Pressed)
 	{
-		// @TODO: This could be more generic to be a list of command in commands to allow to be ignored by the UI action router.
-		TSharedPtr<FUICommandInfo> StopCommand = FInputBindingManager::Get().FindCommandInContext("PlayWorld", "StopPlaySession");
-		if (ensure(StopCommand))
-		{
-			const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-			const FInputChord CheckChord( Key, EModifierKey::FromBools(ModifierKeys.IsControlDown(), ModifierKeys.IsAltDown(), ModifierKeys.IsShiftDown(), ModifierKeys.IsCommandDown()) );
+		const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+		const FInputChord CheckChord( Key, EModifierKey::FromBools(ModifierKeys.IsControlDown(), ModifierKeys.IsAltDown(), ModifierKeys.IsShiftDown(), ModifierKeys.IsCommandDown()) );
 
-			// If the stop command matches the incoming key chord, let it execute.
-			if (StopCommand->HasActiveChord(CheckChord))
+		const UCommonUIEditorSettings& Settings = ICommonUIModule::GetEditorSettings();
+		FInputBindingManager& BindingManager = FInputBindingManager::Get();
+		for (const FCommonUIEditorPassthroughCommand& Passthrough : Settings.GetEditorPassthroughCommands())
+		{
+			if (Passthrough.BindingContext.IsNone() || Passthrough.CommandName.IsNone())
+			{
+				continue;
+			}
+
+			TSharedPtr<FUICommandInfo> Command = BindingManager.FindCommandInContext(Passthrough.BindingContext, Passthrough.CommandName);
+			if (ensureMsgf(Command.IsValid(), TEXT("CommonUIEditorSettings: Could not find editor command '%s.%s' configured in EditorPassthroughCommands"), *Passthrough.BindingContext.ToString(), *Passthrough.CommandName.ToString()))
+			{
+				if (Command->HasActiveChord(CheckChord))
+				{
+					return ERouteUIInputResult::Unhandled;
+				}
+			}
+		}
+
+		if (Settings.GetPassthroughStopPlaySession())
+		{
+			TSharedPtr<FUICommandInfo> StopPlayCommand = BindingManager.FindCommandInContext(TEXT("PlayWorld"), TEXT("StopPlaySession"));
+			if (ensureMsgf(StopPlayCommand.IsValid(), TEXT("CommonUIEditorSettings: Could not find editor command 'PlayWorld.StopPlaySession'")) && StopPlayCommand->HasActiveChord(CheckChord))
 			{
 				return ERouteUIInputResult::Unhandled;
 			}

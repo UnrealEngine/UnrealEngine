@@ -72,4 +72,14 @@ const TSubclassOf<UCommonBorderStyle>& UCommonUIEditorSettings::GetTemplateBorde
 
 	return TemplateBorderStyleClass;
 }
+
+const TArray<FCommonUIEditorPassthroughCommand>& UCommonUIEditorSettings::GetEditorPassthroughCommands() const
+{
+	return EditorPassthroughCommands;
+}
+
+bool UCommonUIEditorSettings::GetPassthroughStopPlaySession() const
+{
+	return bPassthroughStopPlaySession;
+}
 #endif
