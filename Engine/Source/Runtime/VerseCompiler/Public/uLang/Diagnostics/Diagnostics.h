@@ -28,6 +28,8 @@ enum class EBuildEvent
     ClassDefinition,
     TopLevelDefinition,
     UseOfExperimentalDefinition,
+    UseOfDeprecatedDefinition,
+    UseOfDiscontinuedDefinition,
     MissingEntitlement,
     PhaseStarted,
     PhaseCompleted,
@@ -59,7 +61,7 @@ struct SBuildEventInfo
 
     ~SBuildEventInfo()
     {
-        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::MissingEntitlement>)
+        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::UseOfDeprecatedDefinition, EBuildEvent::UseOfDiscontinuedDefinition, EBuildEvent::MissingEntitlement>)
         {
             String.~CUTF8String();
         }
@@ -86,6 +88,8 @@ struct SBuildStatistics
     uint32_t NumClasses = 0;
     uint32_t NumTopLevelDefinitions = 0;
     TArray<CUTF8String> UsesOfExperimentalDefinitions;
+    TArray<CUTF8String> UsesOfDeprecatedDefinitions;
+    TArray<CUTF8String> UsesOfDiscontinuedDefinitions;
     TArray<CUTF8String> MissingEntitlements;
 };
 
@@ -109,6 +113,8 @@ public:
     bool                            IsGlitchWithId(uintptr_t VstIdentifier) const { return _Glitches.ContainsByPredicate([VstIdentifier](const SGlitch* Glitch) -> bool { return Glitch->_Locus._VstIdentifier == VstIdentifier; }); }
 
     bool HasUseOfExperimentalDefinition() const { return !_Statistics.UsesOfExperimentalDefinitions.IsEmpty(); }
+    bool HasUseOfDeprecatedDefinition() const { return !_Statistics.UsesOfDeprecatedDefinitions.IsEmpty(); }
+    bool HasUseOfDiscontinuedDefinition() const { return !_Statistics.UsesOfDiscontinuedDefinitions.IsEmpty(); }
     const SBuildStatistics& GetStatistics() const
     {
         return _Statistics;
@@ -178,6 +184,18 @@ public:
         }
         _Statistics.UsesOfExperimentalDefinitions.Append(Other._Statistics.UsesOfExperimentalDefinitions);
 
+        for (CUTF8String UseOfDeprecatedDefinition : Other._Statistics.UsesOfDeprecatedDefinitions)
+        {
+            _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfDeprecatedDefinition, Move(UseOfDeprecatedDefinition)});
+        }
+        _Statistics.UsesOfDeprecatedDefinitions.Append(Other._Statistics.UsesOfDeprecatedDefinitions);
+
+        for (CUTF8String UseOfDiscontinuedDefinition : Other._Statistics.UsesOfDiscontinuedDefinitions)
+        {
+            _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfDiscontinuedDefinition, Move(UseOfDiscontinuedDefinition)});
+        }
+        _Statistics.UsesOfDiscontinuedDefinitions.Append(Other._Statistics.UsesOfDiscontinuedDefinitions);
+
         for (const CUTF8String& MissingEntitlement : Other._Statistics.MissingEntitlements)
         {
             _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingEntitlement, MissingEntitlement});
@@ -219,6 +237,18 @@ public:
     {
         _Statistics.UsesOfExperimentalDefinitions.Emplace(UseOfExperimentalDefinition);
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, Move(UseOfExperimentalDefinition)});
+    }
+
+    void AppendUseOfDeprecatedDefinition(CUTF8String UseOfDeprecatedDefinition)
+    {
+        _Statistics.UsesOfDeprecatedDefinitions.Emplace(UseOfDeprecatedDefinition);
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfDeprecatedDefinition, Move(UseOfDeprecatedDefinition)});
+    }
+
+    void AppendUseOfDiscontinuedDefinition(CUTF8String UseOfDiscontinuedDefinition)
+    {
+        _Statistics.UsesOfDiscontinuedDefinitions.Emplace(UseOfDiscontinuedDefinition);
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfDiscontinuedDefinition, Move(UseOfDiscontinuedDefinition)});
     }
 
     void AppendMissingEntitlement(CUTF8String MissingEntitlement)

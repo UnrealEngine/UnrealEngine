@@ -6,12 +6,11 @@
 #include "uLang/Common/Text/Symbol.h"
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/Expression.h"
+#include "uLang/Semantics/IntegerLiteralParser.h"
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Syntax/VstNode.h"
-
-#include <errno.h>
 
 namespace uLang
 {
@@ -29,23 +28,20 @@ TOptional<uint64_t> GetIntegerDefinitionValue(const CExprNumber& NumberExpr)
         return IntValue;
     }
     const Verse::Vst::Node* VstNode = NumberExpr.GetMappedVstNode();
-    if (!VstNode)
+    if (!VstNode || !VstNode->IsA<Verse::Vst::IntLiteral>())
     {
         return {};
     }
-    if (!VstNode->IsA<Verse::Vst::IntLiteral>())
-    {
-        return {};
-    }
+    // Source-text fallback for the IntValue==0 case. Shares the Verse-literal parsing rules
+    // with SemanticAnalyzer's AnalyzeNumberLiteral so the value here matches what the analyzer
+    // would produce for the same literal. See ParseIntegerLiteralSourceText for details.
     const CUTF8String& String = VstNode->As<Verse::Vst::IntLiteral>().GetSourceText();
-    char* Last = nullptr;
-    errno = 0;
-    auto Result = ::strtoull(String.AsCString(), &Last, 0);
-    if (Result == ULLONG_MAX && errno == ERANGE)
+    const SParsedIntegerLiteral Parsed = ParseIntegerLiteralSourceText(String.AsCString(), /*bUseLegacyOctal=*/false);
+    if (Parsed.bOverflowed)
     {
         return {};
     }
-    return static_cast<uint64_t>(Result);
+    return Parsed.Magnitude;
 }
 
 TOptional<uint64_t> GetIntegerDefinitionValue(const CExprDefinition& ExprDefinition, const CSemanticProgram& SemanticProgram)

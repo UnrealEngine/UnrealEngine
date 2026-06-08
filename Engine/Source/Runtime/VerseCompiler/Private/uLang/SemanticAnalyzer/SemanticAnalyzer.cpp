@@ -21,6 +21,8 @@
 #include "uLang/Semantics/AccessibilityScope.h"
 #include "uLang/Semantics/Attributable.h"
 #include "uLang/Semantics/AvailableAttributeUtils.h"
+#include "uLang/Semantics/DeprecatedAttributeUtils.h"
+#include "uLang/Semantics/IntegerLiteralParser.h"
 #include "uLang/Semantics/CaptureControlScope.h"
 #include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/MemberOrigin.h"
@@ -11191,46 +11193,19 @@ private:
         else
         {
             const CUTF8String& String = VstNode->As<Vst::IntLiteral>().GetSourceText();
-            char* StringEnd = nullptr;
 
-            // Explicitly specify the base; otherwise strtoull will infer that a leading zero means octal.
-            int Base = 10;
-            if (String.ByteLen() >= 2 && String[0] == '0' && String[1] == Cases<'x', 'X'>)
+            // If the number is prefixed with a negative sign, then bIsNegative is passed into
+            // this function and the only thing we parse here is the magnitude.
+            const bool bUseLegacyOctal = _Context._Package->_EffectiveVerseVersion < Verse::Version::NoOctalLiterals;
+            const SParsedIntegerLiteral Parsed = ParseIntegerLiteralSourceText(String.AsCString(), bUseLegacyOctal);
+
+            if (Parsed.bLegacyOctalUsed)
             {
-                Base = 16;
+                AppendGlitch(NumLiteralAst, EDiagnostic::WarnSemantic_DeprecatedOctalLiteral);
             }
 
-            // If the number is prefixed with a negative sign, then bIsNegative is passed into 
-            // this function and the only thing we parse here is the magnitude, so we use the 
-            // unsigned conversion function and figure out if the number is in range later.
-            const unsigned long long CorrectValueMagnitude = ::strtoull(String.AsCString(), &StringEnd, Base);
-
-            unsigned long long ValueMagnitude;
-            if (_Context._Package->_EffectiveVerseVersion >= Verse::Version::NoOctalLiterals)
-            {
-                ValueMagnitude = CorrectValueMagnitude;
-            }
-            else
-            {
-                // In previous versions, we passed Base=0 to strtoull, which caused it to interpret leading zeroes as octal.
-                // Reproduce that legacy behavior here, and warn if updating the language version will break it.
-                errno = 0;
-                const unsigned long long PossiblyOctalValueMagnitude = ::strtoull(String.AsCString(), &StringEnd, 0);
-                if (PossiblyOctalValueMagnitude != CorrectValueMagnitude)
-                {
-                    AppendGlitch(NumLiteralAst, EDiagnostic::WarnSemantic_DeprecatedOctalLiteral);
-                }
-
-                ValueMagnitude = PossiblyOctalValueMagnitude;
-            }
-
-            bool bIsInRange = true;
-
-            // if the magnitude is out of range, strtoull returns ULLONG_MAX and sets errno to ERANGE
-            if ((ValueMagnitude == ULLONG_MAX) && (errno == ERANGE))
-            {
-                bIsInRange = false;
-            }
+            const unsigned long long ValueMagnitude = Parsed.Magnitude;
+            bool bIsInRange = !Parsed.bOverflowed;
 
             // we don't allow negative magnitudes beyond what is valid
             if (bIsNegative)
@@ -11823,110 +11798,6 @@ private:
         return {};
     }
 
-    // Read the optional DiscontinuedAtFNVersion off an `@deprecated{DiscontinuedAtFNVersion := X}` attribute.
-    // Returns empty when the field isn't set or the attribute is malformed (which earlier passes will already
-    // have flagged via ErrSemantic_IncompatibleArgument). When set, uses from a project at or above this
-    // version are upgraded from the deprecation warning to a hard compile error.
-    TOptional<uint64_t> GetDeprecatedAttributeDiscontinuedAtFNVersion(const CAttributable& Attributable) const
-    {
-        const CClass* DeprecatedClass = _Program->_deprecatedClass;
-        if (!DeprecatedClass)
-        {
-            return {};
-        }
-
-        TOptional<SAttribute> DeprecatedAttr = Attributable.FindAttribute(DeprecatedClass, *_Program);
-        if (!DeprecatedAttr.IsSet())
-        {
-            return {};
-        }
-
-        const CExprArchetypeInstantiation* ArchInst = AsNullable<CExprArchetypeInstantiation>(DeprecatedAttr->_Expression);
-        if (!ArchInst)
-        {
-            return {};
-        }
-
-        auto ExtractVersion = [this](const CExpressionBase& Expr) -> TOptional<uint64_t>
-        {
-            const CExprDefinition* Def = AsNullable<CExprDefinition>(&Expr);
-            if (!Def)
-            {
-                return {};
-            }
-
-            CSymbol ArgName;
-            if (TSPtr<CExprIdentifierData> IdData = AsNullable<CExprIdentifierData>(Def->Element()))
-            {
-                ArgName = IdData->GetName();
-            }
-            else if (TSPtr<CExprIdentifierUnresolved> IdUnresolved = AsNullable<CExprIdentifierUnresolved>(Def->Element()))
-            {
-                ArgName = IdUnresolved->_Symbol;
-            }
-            if (ArgName != _Program->_IntrinsicSymbols._DiscontinuedAtFNVersion)
-            {
-                return {};
-            }
-
-            const CExpressionBase* Value = Def->Value().Get();
-            if (!Value)
-            {
-                return {};
-            }
-            if (const CExprInvokeType* InvokeType = AsNullable<CExprInvokeType>(Value))
-            {
-                Value = InvokeType->_Argument.Get();
-            }
-            if (const CExprNumber* NumberExpr = AsNullable<CExprNumber>(Value))
-            {
-                if (NumberExpr->IsFloat())
-                {
-                    return {};
-                }
-                // GetIntValue() can return 0 in cases where the literal hasn't been fully resolved
-                // (e.g. during deferred attribute analysis). Fall back to parsing the source text,
-                // matching the pattern used by GetAvailableAttributeVersion in AvailableAttributeUtils.cpp.
-                Integer IntValue = NumberExpr->GetIntValue();
-                if (IntValue != 0)
-                {
-                    return static_cast<uint64_t>(IntValue);
-                }
-                const Vst::Node* ValueVstNode = NumberExpr->GetMappedVstNode();
-                if (!ValueVstNode || !ValueVstNode->IsA<Vst::IntLiteral>())
-                {
-                    return {};
-                }
-                const CUTF8String& SourceText = ValueVstNode->As<Vst::IntLiteral>().GetSourceText();
-                char* Last = nullptr;
-                errno = 0;
-                const unsigned long long ParsedValue = ::strtoull(SourceText.AsCString(), &Last, 0);
-                if (ParsedValue == ULLONG_MAX && errno == ERANGE)
-                {
-                    return {};
-                }
-                return static_cast<uint64_t>(ParsedValue);
-            }
-            return {};
-        };
-
-        for (const TSRef<CExpressionBase>& Argument : ArchInst->Arguments())
-        {
-            if (TOptional<uint64_t> Result = ExtractVersion(*Argument))
-            {
-                return Result;
-            }
-        }
-        for (const TSRef<CExpressionBase>& Expr : ArchInst->_BodyAst.Exprs())
-        {
-            if (TOptional<uint64_t> Result = ExtractVersion(*Expr))
-            {
-                return Result;
-            }
-        }
-        return {};
-    }
-
     void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode, const CDefinition* OverridingDefinition = nullptr)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode, OverridingDefinition]
@@ -11957,7 +11828,7 @@ private:
                 if (bIsDeprecated && !bAllowDeprecated)
                 {
                     TOptional<CUTF8String> DeprecatedMessage = GetDeprecatedAttributeMessage(DefinitionAccessibilityRoot.GetAttributes());
-                    TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DefinitionAccessibilityRoot.GetAttributes());
+                    TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(DefinitionAccessibilityRoot.GetAttributes(), *_Program);
                     const uint32_t UploadedAtFNVersion = _Context._Package->_UploadedAtFNVersion;
                     // When DiscontinuedAtFNVersion is set and the project's pinned version is at or past
                     // the cutoff, escalate the deprecation warning to a hard compile error - which then
@@ -12054,7 +11925,7 @@ private:
         // forced to provide migration guidance alongside the publish-blocking enforcement.
         if (Definition.IsDeprecated())
         {
-            const TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(Definition.GetAttributes());
+            const TOptional<uint64_t> DiscontinuedAtFNVersion = GetDeprecatedAttributeDiscontinuedAtFNVersion(Definition.GetAttributes(), *_Program);
             if (DiscontinuedAtFNVersion.IsSet())
             {
                 const TOptional<CUTF8String> Message = GetDeprecatedAttributeMessage(Definition.GetAttributes());
