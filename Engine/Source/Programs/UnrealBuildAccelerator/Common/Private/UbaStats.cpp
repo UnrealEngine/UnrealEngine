@@ -163,7 +163,7 @@ namespace uba
 	{
 		if (!timer.count)
 			return;
-		logger.Info(TC("  %c") PERCENT_HS TC("%s %8u %9s"), ToUpper(name[0]), name+1, EmptyCharArray + strlen(name)+1, timer.count.load(), TimeToText(timer.time, false, frequency).str);
+		logger.Info(TC("  %c") PERCENT_HS TC("%s%8u %9s"), ToUpper(name[0]), name+1, EmptyCharArray + strlen(name)+1, timer.count.load(), TimeToText(timer.time, false, frequency).str);
 	}
 
 	void LogStat(Logger& logger, const char* name, const ExtendedTimer& timer, u64 frequency)
@@ -175,7 +175,7 @@ namespace uba
 	{
 		if (!timer.count)
 			return;
-		logger.Info(TC("  %c") PERCENT_HS TC("%s %8u %9s"), ToUpper(name[0]), name+1, EmptyCharArray + strlen(name)+1, timer.count.load(), TimeToText(timer.time, false, frequency).str);
+		logger.Info(TC("  %c") PERCENT_HS TC("%s%8u %9s"), ToUpper(name[0]), name+1, EmptyCharArray + strlen(name)+1, timer.count.load(), TimeToText(timer.time, false, frequency).str);
 		if (timer.bytes)
 			logger.Info(TC("     Bytes                    %9s"), BytesToText(timer.bytes).str);
 	}
