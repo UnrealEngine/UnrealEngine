@@ -1010,7 +1010,7 @@ void FAnimNode_Inertialization::InitFrom(
 				RootTranslationVelocityDiffDirection = (FVector3f)RootTranslationVelocityDiff / RootTranslationVelocityDiffMagnitude;
 			}
 
-			const FVector RootRotationVelocityDiff = (Prev1.RootMotionDelta.GetRotation().ToRotationVector() / Prev1.DeltaTime) - (CurrRootMotionDelta.GetRotation().ToRotationVector() / DeltaTime);
+			const FVector RootRotationVelocityDiff = (Prev1.RootMotionDelta.GetRotation().GetShortestArcWith(FQuat::Identity).ToRotationVector() / Prev1.DeltaTime) - (CurrRootMotionDelta.GetRotation().GetShortestArcWith(FQuat::Identity).ToRotationVector() / DeltaTime);
 			RootRotationVelocityDiffMagnitude = RootRotationVelocityDiff.Size();
 			if (RootRotationVelocityDiffMagnitude > UE_KINDA_SMALL_NUMBER)
 			{
