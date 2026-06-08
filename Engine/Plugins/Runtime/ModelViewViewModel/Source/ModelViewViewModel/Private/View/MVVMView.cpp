@@ -135,7 +135,11 @@ void UMVVMView::Destruct()
 	}
 #endif
 
-	check(bConstructed == true);
+	if (!bConstructed)
+	{
+		return;
+	}
+
 	bConstructed = false;
 
 #if UE_WITH_MVVM_DEBUGGING
