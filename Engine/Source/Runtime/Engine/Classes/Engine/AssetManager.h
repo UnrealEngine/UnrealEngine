@@ -136,21 +136,22 @@ public:
 
 	// BUILDING ASSET DIRECTORY
 
-	/** 
+	/**
 	 * Scans a list of paths and reads asset data for all primary assets of a specific type.
 	 * If done in the editor it will load the data off disk, in cooked games it will load out of the asset registry cache
 	 *
 	 * @param PrimaryAssetType	Type of asset to look for. If the scanned asset matches GetPrimaryAssetType with this it will be added to directory
 	 * @param Paths				List of file system paths to scan
-	 * @param BaseClass			Base class of all loaded assets, if the scanned asset isn't a child of this class it will be skipped
-	 * @param bHasBlueprintClasses	If true, the assets are blueprints that subclass BaseClass. If false they are base UObject assets
-	 * @param bIsEditorOnly		If true, assets will only be scanned in editor builds, and will not be stored into the asset registry
+	 * @param InputInfo			Optional type info; if non-null its fields are used to register the type if not already known, and to validate existing registrations.
+	 *							If null, the type must already be registered or the call exits without scanning and returns 0.
 	 * @param bForceSynchronousScan If true will scan the disk synchronously, otherwise will wait for asset registry scan to complete
 	 * @return					Number of primary assets found
 	 */
-	ENGINE_API virtual int32 ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly = false, bool bForceSynchronousScan = true);
+	ENGINE_API virtual int32 ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths, const FPrimaryAssetTypeInfo* InputInfo = nullptr, bool bForceSynchronousScan = true);
 
-	/** Single path wrapper */
+	UE_DEPRECATED(6.0, "Use ScanPathsForPrimaryAssets taking const FPrimaryAssetTypeInfo* instead")
+	ENGINE_API virtual int32 ScanPathsForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const TArray<FString>& Paths, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly = false, bool bForceSynchronousScan = true);
+	UE_DEPRECATED(6.0, "Call ScanPathsForPrimaryAssets with { Path } and InputInfo instead.")
 	ENGINE_API virtual int32 ScanPathForPrimaryAssets(FPrimaryAssetType PrimaryAssetType, const FString& Path, UClass* BaseClass, bool bHasBlueprintClasses, bool bIsEditorOnly = false, bool bForceSynchronousScan = true);
 
 	/** Call before many calls to ScanPaths to improve load performance. Match each call with PopBulkScanning(). */

@@ -161,6 +161,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = AssetType)
 	bool bIsEditorOnly;
 
+	/**
+	 * If true instances of this type will be loaded during cooker startup and some editor operations, so that they
+	 * can execute virtual UPrimaryAssetLabel::UpdateAssetBundleData dynamically rather than using the saved values
+	 * from the last time the asset was saved. Setting this to true should be avoided whenever possible, especially
+	 * for heavy-weight assets, because it costs memory and time in the cook. This field is forced to true for
+	 * UAssetManager::PrimaryAssetLabelType; PrimaryAssetLabels are always loaded for chunking no matter what value
+	 * is present in their FPrimaryAssetTypeInfo setting.
+	 */
+	UPROPERTY(EditAnywhere, Category = AssetType)
+	bool bNeedsLoadForCooking;
+
+	/** True if this is an asset created at runtime that has no on disk representation. Cannot be set in config */
+	UPROPERTY(Transient)
+	bool bIsDynamicAsset;
+
 private:
 	// Use accessors below to modify config data
 
@@ -181,19 +196,31 @@ public:
 	UPROPERTY(Transient)
 	TArray<FString> AssetScanPaths;
 
-	/** True if this is an asset created at runtime that has no on disk representation. Cannot be set in config */
-	UPROPERTY(Transient)
-	bool bIsDynamicAsset;
-
 	/** Number of tracked assets of that type */
 	UPROPERTY(Transient)
 	int32 NumberOfAssets;
 
-	FPrimaryAssetTypeInfo() : AssetBaseClass(UObject::StaticClass()), AssetBaseClassLoaded(UObject::StaticClass()), bHasBlueprintClasses(false), bIsEditorOnly(false),  bIsDynamicAsset(false), NumberOfAssets(0) {}
+	FPrimaryAssetTypeInfo()
+		: AssetBaseClass(UObject::StaticClass())
+		, AssetBaseClassLoaded(UObject::StaticClass())
+		, bHasBlueprintClasses(false)
+		, bIsEditorOnly(false)
+		, bNeedsLoadForCooking(false)
+		, bIsDynamicAsset(false)
+		, NumberOfAssets(0)
+	{
+	}
 
 	/** Initializes a runtime version of the struct */
 	FPrimaryAssetTypeInfo(FName InPrimaryAssetType, UClass* InAssetBaseClass, bool bInHasBlueprintClasses, bool bInIsEditorOnly)
-		: PrimaryAssetType(InPrimaryAssetType), AssetBaseClass(InAssetBaseClass), AssetBaseClassLoaded(InAssetBaseClass), bHasBlueprintClasses(bInHasBlueprintClasses), bIsEditorOnly(bInIsEditorOnly), bIsDynamicAsset(false), NumberOfAssets(0)
+		: PrimaryAssetType(InPrimaryAssetType)
+		, AssetBaseClass(InAssetBaseClass)
+		, AssetBaseClassLoaded(InAssetBaseClass)
+		, bHasBlueprintClasses(bInHasBlueprintClasses)
+		, bIsEditorOnly(bInIsEditorOnly)
+		, bNeedsLoadForCooking(false)
+		, bIsDynamicAsset(false)
+		, NumberOfAssets(0)
 	{
 	}
 
@@ -203,9 +230,10 @@ public:
 		, AssetBaseClassLoaded(InAssetBaseClass)
 		, bHasBlueprintClasses(bInHasBlueprintClasses)
 		, bIsEditorOnly(bInIsEditorOnly)
+		, bNeedsLoadForCooking(false)
+		, bIsDynamicAsset(false)
 		, Directories(MoveTemp(InDirectories))
 		, SpecificAssets(MoveTemp(InSpecificAssets))
-		, bIsDynamicAsset(false)
 		, NumberOfAssets(0)
 	{
 	}
@@ -260,7 +288,7 @@ public:
 	/** Returns true if it is safe to modify config data as it has not been turned into runtime data yet */
 	ENGINE_API bool CanModifyConfigData() const;
 
-	/** Fills out transient variables based on parsed ones. Sets status bools saying rather data is valid, and rather it had to synchronously load the base class */
+	/** Fills out transient variables based on parsed ones. Sets status bools saying whether data is valid, and whether it had to synchronously load the base class */
 	ENGINE_API void FillRuntimeData(bool& bIsValid, bool& bBaseClassWasLoaded);
 };
 
