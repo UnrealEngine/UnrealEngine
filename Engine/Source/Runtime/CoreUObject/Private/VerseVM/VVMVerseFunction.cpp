@@ -27,15 +27,36 @@ void UVerseFunction::Serialize(FArchive& Ar)
 {
 	using namespace UE::CoreUObject::Private;
 
+	// Capture the UHT native state of the function before reading the flags.
+	// We do this to catch the unlikely (and probably won't happen) case of
+	// a UHT native function being loaded into a freshly allocated instance.
+	bool bWasUHTNative = IsUHTNative();
 	Ar << VerseFunctionFlags;
 
+	// Loading of UHT native functions is a bit tricky.  Unlike with UVerseClass, we check
+	// that the owner is UHT native and not the function itself.  The owning UVerseClass can
+	// contain both UHT native and verse compiler generated functions.
 	if (IsUHTNativeLoad(this, Ar))
 	{
 		FirstPropertyToInit = nullptr;
 		ScriptAndPropertyObjectReferences.Empty();
 		Script.Empty();
-		FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
-		Super::Serialize(Ar);
+
+		// If the function isn't UHT native, then first make sure the properties are reset
+		// before loading the function normally.
+		if (!bWasUHTNative)
+		{
+			DestroyChildPropertiesAndResetPropertyLinks();
+			Super::Serialize(Ar);
+		}
+
+		// Otherwise if the function is UHT native, then we do the specialized serialization
+		// for cooked UHT native types.
+		else
+		{
+			FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
+			Super::Serialize(Ar);
+		}
 	}
 	else
 	{
