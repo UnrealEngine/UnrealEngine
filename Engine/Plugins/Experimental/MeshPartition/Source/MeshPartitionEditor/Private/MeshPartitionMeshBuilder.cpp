@@ -484,7 +484,7 @@ namespace UE::MeshPartition::BuildHelpers
 			Hasher.Update(Name.GetData(), Name.Len() * sizeof(TCHAR));
 		};
 
-		static FGuid VersionKey(TEXT("1bd4c1d9-f8c3-4b96-92ee-80763cb396f3"));
+		static FGuid VersionKey(TEXT("52aea7b1-901b-44d2-9d43-0cd39983c561"));
 		UpdateHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.
@@ -647,15 +647,14 @@ namespace UE::MeshPartition::BuildHelpers
 							return;
 						}
 
-						FVector3d VertexA;
-						FVector3d VertexB;
-						FVector3d VertexC;
+						const Geometry::FIndex3i Triangle = InMesh.GetTriangle(TriangleID);
+						FBox TriangleBounds(ForceInit);
+						for (int TriIndex = 0; TriIndex < 3; ++TriIndex)
+						{
+							TriangleBounds += InMesh.GetVertex(Triangle[TriIndex]);
+						}
 
-						InMesh.GetTriVertices(TriangleID, VertexA, VertexB, VertexC);
-
-						FVector3d Centroid = (VertexA + VertexB + VertexC) / 3.0;
-
-						if (SectionBox.Contains(Centroid))
+						if (SectionBox.Intersects(TriangleBounds))
 						{
 							MarkTriangle(TriangleID);
 						}
