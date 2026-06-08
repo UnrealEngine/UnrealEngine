@@ -13,7 +13,6 @@ using AutomationTool;
 using UnrealBuildTool;
 using static AutomationTool.CommandUtils;
 using System.Threading;
-using System.Threading.Tasks;
 
 /** IOS General Notes:
  *
@@ -152,10 +151,8 @@ namespace Gauntlet
 
 		public AppiumContainer AppiumContainer { get; private set; } = null;
 
-		private List<string> LockdownPlistPaths = new();
-
-		private readonly IMegazordService MegazordService =
-			InterfaceHelpers.FindImplementations<IMegazordService>(true).FirstOrDefault();
+		private static readonly IIOSDeviceFarmProvider DeviceFarmProvider =
+			InterfaceHelpers.FindImplementations<IIOSDeviceFarmProvider>(true)?.FirstOrDefault();
 
 		public TargetDeviceIOS(string InName, string InCachePath = null)
 		{
@@ -225,7 +222,7 @@ namespace Gauntlet
 			if (string.IsNullOrEmpty(IPAddress) && UseDeviceCtl)
 			{
 				Log.Info("Attempting to query device {0} for WiFi IP address...", UUID);
-				IPAddress = QueryDeviceIPAddress(UUID);
+				IPAddress = DeviceFarmProvider?.QueryIPAddress(UUID);
 				if (!string.IsNullOrEmpty(IPAddress))
 				{
 					Log.Info("Found WiFi IP address for device {0}: {1}", UUID, IPAddress);
@@ -285,7 +282,7 @@ namespace Gauntlet
 					AppiumContainer.Dispose();
 				}
 
-				CleanupLockdownPairRecord();
+				DeviceFarmProvider?.CleanUpHostPairing(UUID);
 
 				DisposedValue = true;
 			}
@@ -308,7 +305,7 @@ namespace Gauntlet
 					return true; // already connected
 				}
 
-				WriteLockdownPairRecord();
+				DeviceFarmProvider?.SetUpHostPairing(UUID);
 
 				IProcessResult ConnectResult = ExecuteDevicectlCommand("manage pair");
 				ConnectResult.WaitForExit();
@@ -1190,7 +1187,7 @@ namespace Gauntlet
 			return CopyCommand;
 		}
 
-		private static IProcessResult ExecuteDeploymentCommand(string Executable, string CommandLine, int WaitTime = 60, bool WarnOnTimeout = true, string WorkingDir = null, ERunOptions AdditionalOptions = ERunOptions.None, bool bQuiet = false)
+		public static IProcessResult ExecuteDeploymentCommand(string Executable, string CommandLine, int WaitTime = 60, bool WarnOnTimeout = true, string WorkingDir = null, ERunOptions AdditionalOptions = ERunOptions.None, bool bQuiet = false)
 		{
 			if (!AdditionalOptions.HasFlag(ERunOptions.UseShellExecute) && !File.Exists(Executable))
 			{
@@ -1507,166 +1504,6 @@ namespace Gauntlet
 			}
 
 			return bIsConnected;
-		}
-
-		private void WriteLockdownPairRecord()
-		{
-			try
-			{
-				if (MegazordService is null)
-				{
-					Log.Verbose("IMegazordService implementation not available, skipping lockdown plist setup");
-					return;
-				}
-
-				Task<string> LockdownTask = MegazordService.GetDeviceLockdownKeyAsync(UUID);
-				LockdownTask.Wait();
-				string LockdownKey = LockdownTask.Result;
-
-				if (string.IsNullOrEmpty(LockdownKey))
-				{
-					Log.Verbose("No lockdown key available from Megazord for device {0}, skipping lockdown plist setup", UUID);
-					return;
-				}
-
-				const string LockdownDir = "/var/db/lockdown";
-				const string LockdownOwner = "_usbmuxd";
-				const string LockdownGroup = "_usbmuxd";
-
-				// Decode base64 lockdown key and write device pair record
-				byte[] PlistBytes = Convert.FromBase64String(LockdownKey);
-				string TempPlistPath = Path.GetTempFileName();
-				string LockdownPlistPath = $"{LockdownDir}/{UUID}.plist";
-
-				try
-				{
-					File.WriteAllBytes(TempPlistPath, PlistBytes);
-					Log.Info("Writing lockdown pair record to {0}...", LockdownPlistPath);
-
-					IProcessResult CopyResult = ExecuteDeploymentCommand("/usr/bin/sudo", $"cp \"{TempPlistPath}\" \"{LockdownPlistPath}\"");
-					if (CopyResult.ExitCode != 0)
-					{
-						Log.Warning("Failed to write lockdown plist (exit code {0}): {1}", CopyResult.ExitCode, CopyResult.Output);
-						return;
-					}
-
-					ExecuteDeploymentCommand("/usr/bin/sudo", $"chown {LockdownOwner}:{LockdownGroup} \"{LockdownPlistPath}\"");
-					ExecuteDeploymentCommand("/usr/bin/sudo", $"chmod 0644 \"{LockdownPlistPath}\"");
-
-					LockdownPlistPaths.Add(LockdownPlistPath);
-					Log.Info("Lockdown pair record written for device {0}", UUID);
-				}
-				finally
-				{
-					File.Delete(TempPlistPath);
-				}
-
-				// Fetch SystemConfiguration plist from Megazord and write it (always, not just when missing)
-				Task<string> SystemConfigTask = MegazordService.GetDeviceSystemConfigAsync(UUID);
-				SystemConfigTask.Wait();
-				string SystemConfigKey = SystemConfigTask.Result;
-
-				if (string.IsNullOrEmpty(SystemConfigKey))
-				{
-					Log.Verbose("No system_config available from Megazord for device {0}, skipping SystemConfiguration.plist setup", UUID);
-				}
-				else
-				{
-					byte[] SystemConfigBytes = Convert.FromBase64String(SystemConfigKey);
-					string SystemConfigPath = $"{LockdownDir}/SystemConfiguration.plist";
-					string TempSysConfigPath = Path.GetTempFileName();
-					try
-					{
-						File.WriteAllBytes(TempSysConfigPath, SystemConfigBytes);
-						Log.Info("Writing SystemConfiguration.plist to {0}...", SystemConfigPath);
-
-						IProcessResult SysConfigCopyResult = ExecuteDeploymentCommand("/usr/bin/sudo", $"cp \"{TempSysConfigPath}\" \"{SystemConfigPath}\"");
-						if (SysConfigCopyResult.ExitCode == 0)
-						{
-							ExecuteDeploymentCommand("/usr/bin/sudo", $"chown {LockdownOwner}:{LockdownGroup} \"{SystemConfigPath}\"");
-							ExecuteDeploymentCommand("/usr/bin/sudo", $"chmod 0644 \"{SystemConfigPath}\"");
-							LockdownPlistPaths.Add(SystemConfigPath);
-							Log.Info("SystemConfiguration.plist written for device {0}", UUID);
-						}
-						else
-						{
-							Log.Warning("Failed to write SystemConfiguration.plist (exit code {0}): {1}", SysConfigCopyResult.ExitCode, SysConfigCopyResult.Output);
-						}
-					}
-					finally
-					{
-						File.Delete(TempSysConfigPath);
-					}
-				}
-
-				// Restart usbmuxd so it picks up the new pair record
-				Log.Info("Restarting usbmuxd to load lockdown pair record for device {0}...", UUID);
-				ExecuteDeploymentCommand("/usr/bin/sudo", "launchctl kickstart -k system/com.apple.usbmuxd");
-			}
-			catch (AggregateException Ex)
-			{
-				Log.Warning("Failed to write lockdown pair record for {0}: {1}", UUID, Ex.InnerException?.Message ?? Ex.Message);
-			}
-			catch (Exception Ex)
-			{
-				Log.Warning("Failed to write lockdown pair record for {0}: {1}", UUID, Ex.Message);
-			}
-		}
-
-		private void CleanupLockdownPairRecord()
-		{
-			if (LockdownPlistPaths.Count == 0)
-			{
-				return;
-			}
-
-			Log.Info("Cleaning up lockdown plist file(s) for device {0}...", UUID);
-
-			foreach (string PlistPath in LockdownPlistPaths)
-			{
-				IProcessResult RemoveResult = ExecuteDeploymentCommand("/usr/bin/sudo", $"rm -f \"{PlistPath}\"");
-				if (RemoveResult.ExitCode != 0)
-				{
-					Log.Verbose("Failed to remove lockdown plist {0}: {1}", PlistPath, RemoveResult.Output);
-				}
-				else
-				{
-					Log.Verbose("Removed lockdown plist: {0}", PlistPath);
-				}
-			}
-
-			LockdownPlistPaths.Clear();
-		}
-
-		/// <summary>
-		/// Query the IP address of an iOS device from Megazord API using its UUID
-		/// </summary>
-		/// <param name="DeviceUUID">The device UUID/serial number</param>
-		/// <returns>IP address string if found, null otherwise</returns>
-		private string QueryDeviceIPAddress(string DeviceUUID)
-		{
-			try
-			{
-				if (MegazordService is null)
-				{
-					Log.Verbose("IMegazordService implementation not available, cannot query device IP address");
-					return null;
-				}
-
-				Task<string> IpAddressTask = MegazordService.GetDeviceIPAddressAsync(DeviceUUID);
-				IpAddressTask.Wait();
-				return IpAddressTask.Result;
-			}
-			catch (AggregateException Ex)
-			{
-				Log.Verbose("Failed to query Megazord for device IP address: {0}", Ex.InnerException?.Message ?? Ex.Message);
-				return null;
-			}
-			catch (Exception Ex)
-			{
-				Log.Verbose("Failed to query Megazord for device IP address: {0}", Ex.Message);
-				return null;
-			}
 		}
 
 		// DEPRECATED

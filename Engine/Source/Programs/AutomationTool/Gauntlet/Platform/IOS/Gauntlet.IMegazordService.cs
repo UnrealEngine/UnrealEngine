@@ -7,6 +7,34 @@ using System.Threading.Tasks;
 namespace Gauntlet
 {
 	/// <summary>
+	/// Snapshot of an iOS device's battery state returned by Megazord. All values are last-known
+	/// readings recorded by the device farm; freshness depends on the Megazord update cadence.
+	/// </summary>
+	public class IOSDeviceBatteryInfo
+	{
+		/// <summary>Battery cycle count (lifetime number of full charge cycles).</summary>
+		public int CycleCount { get; set; }
+
+		/// <summary>Battery design capacity in mAh.</summary>
+		public int DesignCapacityMah { get; set; }
+
+		/// <summary>True if the device is connected to an external power source.</summary>
+		public bool ExternalConnected { get; set; }
+
+		/// <summary>True if the battery is reported as fully charged.</summary>
+		public bool FullyCharged { get; set; }
+
+		/// <summary>True if the battery is currently charging.</summary>
+		public bool IsCharging { get; set; }
+
+		/// <summary>Battery level as a percentage (0-100).</summary>
+		public int LevelPercent { get; set; }
+
+		/// <summary>Battery temperature in Celsius.</summary>
+		public int TemperatureCelsius { get; set; }
+	}
+
+	/// <summary>
 	/// iOS-specific portion of the <see cref="IMegazordService"/> contract.
 	/// </summary>
 	public partial interface IMegazordService
@@ -25,5 +53,12 @@ namespace Gauntlet
 		/// </summary>
 		/// <param name="Serial">iOS device UDID</param>
 		Task<string?> GetDeviceSystemConfigAsync(string Serial);
+
+		/// <summary>
+		/// Get the latest known battery state for an iOS device (cycle count, level, charging status,
+		/// battery temperature, etc.). Returns null if the device is not found or the call fails.
+		/// </summary>
+		/// <param name="Serial">iOS device UDID</param>
+		Task<IOSDeviceBatteryInfo?> GetDeviceBatteryInfoAsync(string Serial);
 	}
 }
