@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Online/LobbiesCommonTypes.h"
+#include "Online/OnlineServicesEOSGSTypes.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
 #include EOS_PLATFORM_BASE_FILE_NAME
@@ -40,6 +41,8 @@ public:
 	FLobbyBucketIdEOS() = default;
 	FLobbyBucketIdEOS(const FString& ProductName, int32 ProductVersion);
 
+	explicit FLobbyBucketIdEOS(const FString& CustomBucketId);
+
 	FLobbyBucketIdEOS(const FLobbyBucketIdEOS&) = default;
 	FLobbyBucketIdEOS(FLobbyBucketIdEOS&&) = default;
 	FLobbyBucketIdEOS& operator=(const FLobbyBucketIdEOS&) = default;
@@ -47,7 +50,18 @@ public:
 
 	bool operator==(const FLobbyBucketIdEOS& Other) const
 	{
-		return ProductName == Other.ProductName && ProductVersion == Other.ProductVersion;
+		if (IsCustom() && Other.IsCustom())
+		{
+			return CustomBucketIdString == Other.CustomBucketIdString;
+		}
+		else if (!IsCustom() && !Other.IsCustom())
+		{
+			return ProductName == Other.ProductName && ProductVersion == Other.ProductVersion;
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	bool operator!=(const FLobbyBucketIdEOS& Other) const
@@ -57,11 +71,17 @@ public:
 
 	const FString& GetProductName() const { return ProductName; }
 	int32 GetProductVersion() const { return ProductVersion; }
-	bool IsValid() const { return !ProductName.IsEmpty(); }
+	const FString& GetCustomString() const { return CustomBucketIdString; }
+	bool IsValid() const { return !ProductName.IsEmpty() || !CustomBucketIdString.IsEmpty(); }
+	bool IsCustom() const { return !CustomBucketIdString.IsEmpty(); }
 
 private:
+	// ProductName is not set if a CustomBucketId is used
 	FString ProductName;
-	int32 ProductVersion;
+	// ProductVersion is not set if a CustomBucketId is used
+	int32 ProductVersion = 0;
+	// The game can provide its own BucketId instead of using the default ProductName|Version
+	FString CustomBucketIdString;
 };
 
 FString ToLogString(const FLobbyBucketIdEOS& BucketId);

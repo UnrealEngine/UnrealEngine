@@ -24,6 +24,51 @@ namespace UE::Online {
 
 static const int32 MaxAttributeSize = 1000;
 
+// Peek/validate only (no warn, no removal): true and OutBucket set when the attribute is a non-empty String custom BucketId.
+static bool TryGetValidCustomBucketString(const FSchemaVariant* Variant, FString& OutBucket)
+{
+	if (Variant && Variant->GetType() == ESchemaAttributeType::String && !Variant->GetString().IsEmpty())
+	{
+		OutBucket = Variant->GetString();
+		return true;
+	}
+	return false;
+}
+
+// Extracts the optional custom BucketId from the public attribute map, removing it so it bypasses schema validation. Returns true for a valid String; warns once when present but invalid.
+static bool ExtractCustomBucketId(TMap<FSchemaAttributeId, FSchemaVariant>& InOutAttributes, FSchemaVariant& OutBucketId)
+{
+	const FSchemaVariant* CustomBucketIdVariant = InOutAttributes.Find(EOSGS_BUCKET_ID_ATTRIBUTE_KEY);
+	if (!CustomBucketIdVariant)
+	{
+		return false;
+	}
+
+	FString BucketString;
+	const bool bIsValid = TryGetValidCustomBucketString(CustomBucketIdVariant, BucketString);
+	if (bIsValid)
+	{
+		OutBucketId = *CustomBucketIdVariant;
+	}
+	else
+	{
+		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbiesEOSGS] EOSGS_BUCKET_ID_ATTRIBUTE_KEY must be a non-empty string; ignoring custom BucketId."));
+	}
+
+	InOutAttributes.Remove(EOSGS_BUCKET_ID_ATTRIBUTE_KEY);
+	return bIsValid;
+}
+
+// Reinjects the schema-exempt custom BucketId after schema validation; it is mapped to EOS_LobbyModification_SetBucketId in the receive path.
+static void ReinjectCustomBucketId(TMap<FSchemaServiceAttributeId, FSchemaServiceAttributeData>& InOutServiceAttributes, const FSchemaVariant& BucketId)
+{
+	FSchemaServiceAttributeData CustomBucketIdAttributeData;
+	CustomBucketIdAttributeData.Id = EOSGS_BUCKET_ID_ATTRIBUTE_KEY;
+	CustomBucketIdAttributeData.Value = BucketId;
+	CustomBucketIdAttributeData.Flags = ESchemaServiceAttributeFlags::Public;
+	InOutServiceAttributes.Add(EOSGS_BUCKET_ID_ATTRIBUTE_KEY, MoveTemp(CustomBucketIdAttributeData));
+}
+
 FLobbiesEOSGS::FLobbiesEOSGS(FOnlineServicesEpicCommon& InServices)
 	: FLobbiesCommon(InServices)
 {
@@ -129,7 +174,7 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesEOSGS::CreateLobby(FCreateLobby::Para
 		TOnlineResult<FGetPresenceLobby> GetPresenceLobbyResult = GetPresenceLobby({ Params.LocalAccountId });
 		if (GetPresenceLobbyResult.IsOk())
 		{
-			UE_LOGF(LogTemp, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnlineServices, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
 			Op->SetError(Errors::InvalidState());
 			return Op->GetHandle();
 		}
@@ -140,10 +185,19 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesEOSGS::CreateLobby(FCreateLobby::Para
 	Op->Then([this, LobbyIdOverrideStr](TOnlineAsyncOp<FCreateLobby>& InAsyncOp, TPromise<const EOS_Lobby_CreateLobbyCallbackInfo*>&& Promise)
 	{
 		const FCreateLobby::Params& Params = InAsyncOp.GetParams();
-		const FLobbyBucketIdTranslator<ELobbyTranslationType::ToService> BucketTanslator(LobbyPrerequisites->BucketId);
 
 		// The lobby will be created as invitation only.
 		// Once all local members are joined and the lobby attributes have been set the privacy setting will be moved to the user setting.
+
+		// Use the developer-provided custom BucketId when valid; fall back to the default. An invalid value is warned once by ExtractCustomBucketId below.
+		FLobbyBucketIdEOS BucketId = LobbyPrerequisites->BucketId;
+		FString CustomBucketString;
+		if (TryGetValidCustomBucketString(Params.Attributes.Find(EOSGS_BUCKET_ID_ATTRIBUTE_KEY), CustomBucketString))
+		{
+			BucketId = FLobbyBucketIdEOS(CustomBucketString);
+		}
+		const FLobbyBucketIdTranslator<ELobbyTranslationType::ToService> BucketTranslator(BucketId);
+		UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbiesEOSGS::CreateLobby] Using BucketId: %s"), *ToLogString(BucketId));
 
 		EOS_Lobby_CreateLobbyOptions CreateLobbyOptions = {};
 		CreateLobbyOptions.ApiVersion = 10;
@@ -154,7 +208,7 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesEOSGS::CreateLobby(FCreateLobby::Para
 		CreateLobbyOptions.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_INVITEONLY;
 		CreateLobbyOptions.bPresenceEnabled = Params.bPresenceEnabled;
 		CreateLobbyOptions.bAllowInvites = true; // todo: handle
-		CreateLobbyOptions.BucketId = BucketTanslator.GetBucketIdEOS();
+		CreateLobbyOptions.BucketId = BucketTranslator.GetBucketIdEOS();
 		CreateLobbyOptions.bDisableHostMigration = false; // todo: handle
 		CreateLobbyOptions.bEnableRTCRoom = false; // todo: handle
 		CreateLobbyOptions.bEnableJoinById = false; // todo: handle
@@ -239,13 +293,25 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesEOSGS::CreateLobby(FCreateLobby::Para
 		const FCreateLobby::Params& Params = InAsyncOp.GetParams();
 		const TSharedRef<FLobbyDataEOS>& LobbyData = GetOpDataChecked<TSharedRef<FLobbyDataEOS>>(InAsyncOp, UE_ONLINE_LOBBY_EOS_KEY_NAME_LOBBY_DATA);
 
+		// Extract the custom BucketId before schema validation; it is schema-exempt and reinjected post-validation.
+		TOptional<FSchemaVariant> CustomBucketId;
+		TMap<FSchemaAttributeId, FSchemaVariant> FilteredAttributes = Params.Attributes;
+		{
+			FSchemaVariant ExtractedBucketId;
+			if (ExtractCustomBucketId(FilteredAttributes, ExtractedBucketId))
+			{
+				CustomBucketId.Emplace(MoveTemp(ExtractedBucketId));
+			}
+		}
+
 		FLobbyClientDataPrepareClientChanges::Params PrepareParams;
 		PrepareParams.LocalAccountId = Params.LocalAccountId;
-		PrepareParams.ClientChanges.Attributes = { Params.Attributes, {} };
+		PrepareParams.ClientChanges.Attributes = { FilteredAttributes, {} };
 		PrepareParams.ClientChanges.MemberAttributes = { Params.UserAttributes, {} };
 		PrepareParams.ClientChanges.JoinPolicy = Params.JoinPolicy;
 		PrepareParams.ClientChanges.LobbySchema = Params.SchemaId;
 		PrepareParams.ClientChanges.LocalName = Params.LocalName;
+
 		TOnlineResult<FLobbyClientDataPrepareClientChanges> PrepareResult = LobbyData->GetLobbyClientData()->PrepareClientChanges(MoveTemp(PrepareParams));
 		if (PrepareResult.IsError())
 		{
@@ -253,6 +319,12 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesEOSGS::CreateLobby(FCreateLobby::Para
 				*ToLogString(Params.LocalAccountId), *LobbyData->GetLobbyIdString(), *PrepareResult.GetErrorValue().GetLogString());
 			InAsyncOp.SetError(MoveTemp(PrepareResult.GetErrorValue()));
 			return MakeFulfilledPromise<TDefaultErrorResult<FLobbiesModifyLobbyDataImpl>>(FLobbiesModifyLobbyDataImpl::Result{}).GetFuture();
+		}
+
+		// BucketId is already applied via EOS_Lobby_CreateLobbyOptions at creation; reinjecting causes a harmless redundant SetBucketId in the data update (shared path with ModifyLobbyAttributes).
+		if (CustomBucketId.IsSet())
+		{
+			ReinjectCustomBucketId(PrepareResult.GetOkValue().ServiceChanges.UpdatedAttributes, CustomBucketId.GetValue());
 		}
 
 		FLobbiesModifyLobbyDataImpl::Params ModifyLobbyDataParams;
@@ -381,7 +453,7 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesEOSGS::JoinLobby(FJoinLobby::Params&& I
 		{
 			if (Result.IsError())
 			{
-				UE_LOGF(LogTemp, Warning, "[FLobbiesEOSGS::JoinLobby] LeaveLobbyImpl Failed: User[%ls], Lobby[%ls], Result[%ls]",
+				UE_LOGF(LogOnlineServices, Warning, "[FLobbiesEOSGS::JoinLobby] LeaveLobbyImpl Failed: User[%ls], Lobby[%ls], Result[%ls]",
 					*ToLogString(LocalAccountId), *LobbyData->GetLobbyIdString(), *Result.GetErrorValue().GetLogString());
 			}
 
@@ -416,7 +488,7 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesEOSGS::JoinLobby(FJoinLobby::Params&& I
 		TOnlineResult<FGetPresenceLobby> GetPresenceLobbyResult = GetPresenceLobby({ Params.LocalAccountId });
 		if (GetPresenceLobbyResult.IsOk())
 		{
-			UE_LOGF(LogTemp, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnlineServices, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
 			Op->SetError(Errors::InvalidState());
 			return Op->GetHandle();
 		}
@@ -500,7 +572,7 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesEOSGS::JoinLobby(FJoinLobby::Params&& I
 			FLobbyDetailsEOS::CreateFromLobbyId(LobbyPrerequisites.ToSharedRef(), Params.LocalAccountId, LobbyIdString);
 		if (Result.IsError())
 		{
-			UE_LOGF(LogTemp, Warning, "[FLobbiesEOSGS::JoinLobby] FLobbyDetailsEOS::CreateFromLobbyId Failed: User[%ls], Lobby[%ls], Result[%ls]",
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbiesEOSGS::JoinLobby] FLobbyDetailsEOS::CreateFromLobbyId Failed: User[%ls], Lobby[%ls], Result[%ls]",
 				*ToLogString(Params.LocalAccountId), *LobbyIdString, *Result.GetErrorValue().GetLogString());
 			return LeaveLobbyDuringJoin(InAsyncOp, Params.LocalAccountId, LobbyData, MoveTemp(Result.GetErrorValue()));
 		}
@@ -525,7 +597,7 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesEOSGS::JoinLobby(FJoinLobby::Params&& I
 
 		if (Result.IsError())
 		{
-			UE_LOGF(LogTemp, Warning, "[FLobbiesEOSGS::JoinLobby] FLobbyDataRegistryEOS::FindOrCreateFromLobbyDetails Failed: User[%ls], Lobby[%ls], Result[%ls]",
+			UE_LOGF(LogOnlineServices, Warning, "[FLobbiesEOSGS::JoinLobby] FLobbyDataRegistryEOS::FindOrCreateFromLobbyDetails Failed: User[%ls], Lobby[%ls], Result[%ls]",
 				*ToLogString(Params.LocalAccountId), *LobbyData->GetLobbyIdString(), *Result.GetErrorValue().GetLogString());
 			return LeaveLobbyDuringJoin(InAsyncOp, Params.LocalAccountId, LobbyData, MoveTemp(Result.GetErrorValue()));
 		}
@@ -784,7 +856,7 @@ TOnlineAsyncOpHandle<FDeclineLobbyInvitation> FLobbiesEOSGS::DeclineLobbyInvitat
 	TSharedPtr<FLobbyDataEOS> LobbyData = LobbyDataRegistry->Find(Params.LobbyId);
 	if (!LobbyData)
 	{
-		UE_LOGF(LogTemp, Warning, "[FLobbiesEOSGS::JoinLobby] Failed: Unable to find lobby data. LobbyId[%ls]", *ToLogString(Params.LobbyId));
+		UE_LOGF(LogOnlineServices, Warning, "[FLobbiesEOSGS::DeclineLobbyInvitation] Failed: Unable to find lobby data. LobbyId[%ls]", *ToLogString(Params.LobbyId));
 		Op->SetError(Errors::InvalidParams());
 		return Op->GetHandle();
 	}
@@ -1110,9 +1182,26 @@ TOnlineAsyncOpHandle<FModifyLobbyAttributes> FLobbiesEOSGS::ModifyLobbyAttribute
 		const FModifyLobbyAttributes::Params& Params = InAsyncOp.GetParams();
 		const TSharedRef<FLobbyDataEOS>& LobbyData = GetOpDataChecked<TSharedRef<FLobbyDataEOS>>(InAsyncOp, UE_ONLINE_LOBBY_EOS_KEY_NAME_LOBBY_DATA);
 
+		// Extract the custom BucketId before schema validation; it is schema-exempt and reinjected post-validation.
+		TOptional<FSchemaVariant> CustomBucketId;
+		TMap<FSchemaAttributeId, FSchemaVariant> FilteredUpdatedAttributes = Params.UpdatedAttributes;
+		TSet<FSchemaAttributeId> FilteredRemovedAttributes = Params.RemovedAttributes;
+		{
+			FSchemaVariant ExtractedBucketId;
+			if (ExtractCustomBucketId(FilteredUpdatedAttributes, ExtractedBucketId))
+			{
+				CustomBucketId.Emplace(MoveTemp(ExtractedBucketId));
+			}
+		}
+
+		if (FilteredRemovedAttributes.Remove(EOSGS_BUCKET_ID_ATTRIBUTE_KEY) > 0)
+		{
+			UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbiesEOSGS::ModifyLobbyAttributes] BucketId removal is not supported; ignoring."));
+		}
+
 		FLobbyClientDataPrepareClientChanges::Params PrepareParams;
 		PrepareParams.LocalAccountId = Params.LocalAccountId;
-		PrepareParams.ClientChanges.Attributes = { Params.UpdatedAttributes, Params.RemovedAttributes };
+		PrepareParams.ClientChanges.Attributes = { FilteredUpdatedAttributes, FilteredRemovedAttributes };
 		TOnlineResult<FLobbyClientDataPrepareClientChanges> PrepareResult = LobbyData->GetLobbyClientData()->PrepareClientChanges(MoveTemp(PrepareParams));
 		if (PrepareResult.IsError())
 		{
@@ -1120,6 +1209,11 @@ TOnlineAsyncOpHandle<FModifyLobbyAttributes> FLobbiesEOSGS::ModifyLobbyAttribute
 				*ToLogString(Params.LocalAccountId), *LobbyData->GetLobbyIdString(), *PrepareResult.GetErrorValue().GetLogString());
 			InAsyncOp.SetError(MoveTemp(PrepareResult.GetErrorValue()));
 			return MakeFulfilledPromise<TDefaultErrorResult<FLobbiesModifyLobbyDataImpl>>(FLobbiesModifyLobbyDataImpl::Result{}).GetFuture();
+		}
+
+		if (CustomBucketId.IsSet())
+		{
+			ReinjectCustomBucketId(PrepareResult.GetOkValue().ServiceChanges.UpdatedAttributes, CustomBucketId.GetValue());
 		}
 
 		FLobbiesModifyLobbyDataImpl::Params ModifyLobbyDataParams;

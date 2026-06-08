@@ -42,12 +42,25 @@ EOS_EComparisonOp TranslateSearchComparison(ESchemaAttributeComparisonOp Op)
 
 FString ToLogString(const FLobbyBucketIdEOS& BucketId)
 {
-	return FString::Printf(TEXT("%s:%d"), *BucketId.GetProductName(), BucketId.GetProductVersion());
+	if (BucketId.IsCustom())
+	{
+		return FString::Printf(TEXT("%s"), *BucketId.GetCustomString());
+	}
+	else
+	{
+		return FString::Printf(TEXT("%s:%d"), *BucketId.GetProductName(), BucketId.GetProductVersion());
+	}
 }
 
 FLobbyBucketIdEOS::FLobbyBucketIdEOS(const FString& InProductName, int32 InProductVersion)
 	: ProductName(InProductName.Replace(UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR, TEXT("_")))
 	, ProductVersion(InProductVersion)
+{
+}
+
+FLobbyBucketIdEOS::FLobbyBucketIdEOS(const FString& CustomBucketId)
+	// Strip the separator so a custom value cannot be misparsed as ProductName|Version on the receive path.
+	: CustomBucketIdString(CustomBucketId.Replace(UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR, TEXT("_")))
 {
 }
 
@@ -126,7 +139,9 @@ FLobbyAttributeTranslator<ELobbyTranslationType::FromService>::FLobbyAttributeTr
 }
 
 FLobbyBucketIdTranslator<ELobbyTranslationType::ToService>::FLobbyBucketIdTranslator(const FLobbyBucketIdEOS& BucketId)
-	: BucketConverterStorage(*FString::Printf(TEXT("%s%s%d"), *BucketId.GetProductName(), UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR, BucketId.GetProductVersion()))
+	: BucketConverterStorage(BucketId.IsCustom()
+	? *BucketId.GetCustomString()
+	: *FString::Printf(TEXT("%s%s%d"), *BucketId.GetProductName(), UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR, BucketId.GetProductVersion()))
 {
 }
 
@@ -135,13 +150,25 @@ FLobbyBucketIdTranslator<ELobbyTranslationType::FromService>::FLobbyBucketIdTran
 	FUTF8ToTCHAR BucketConverterStorage(BucketIdEOS);
 	FString BucketString(BucketConverterStorage.Get());
 
-	constexpr int32 ExpectedPartsNum = 2;
 	TArray<FString> Parts;
-	if (BucketString.ParseIntoArray(Parts, UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR) == ExpectedPartsNum)
+	// Keep empty tokens so the part count reflects the true separator count (degenerate default forms must not be misread as custom).
+	const int32 NumParts = BucketString.ParseIntoArray(Parts, UE_ONLINE_LOBBIES_BUCKET_ID_EOS_SEPARATOR, false);
+	if (NumParts == 2)
 	{
+		// Default form: ProductName|BuildId.
 		int32 BuildId = 0;
 		::LexFromString(BuildId, *Parts[1]);
 		BucketId = FLobbyBucketIdEOS(Parts[0], BuildId);
+	}
+	else if (NumParts == 1)
+	{
+		// Custom BucketId set by the game.
+		BucketId = FLobbyBucketIdEOS(BucketString);
+	}
+	else
+	{
+		// Unexpected separator count (malformed or mismatched-client bucket); leave BucketId invalid.
+		UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyBucketIdTranslator::FromService] Malformed BucketId, leaving invalid: %s"), *BucketString);
 	}
 }
 
@@ -300,7 +327,17 @@ FLobbyDetailsEOS::~FLobbyDetailsEOS()
 
 bool FLobbyDetailsEOS::IsBucketCompatible() const
 {
-	return LobbyDetailsInfo->GetBucketId() == Prerequisites->BucketId;
+	const FLobbyBucketIdEOS& BucketId = LobbyDetailsInfo->GetBucketId();
+	// A custom bucket replaces the default ProductName|BuildId gate, so it is always join-compatible
+	if (BucketId.IsCustom())
+	{
+		UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbyDetailsEOS::IsBucketCompatible] Succeeded: BucketId[%s]"), *ToLogString(BucketId));
+		return true;
+	}
+	else
+	{
+		return BucketId == Prerequisites->BucketId;
+	}
 }
 
 TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::GetLobbySnapshot(bool bCopyMemberData) const
@@ -520,9 +557,45 @@ TFuture<EOS_EResult> FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges(FAcc
 		}
 	}
 
+	// Set BucketId if provided.
+	const FSchemaServiceAttributeData* BucketIdAttribute = ServiceChanges.UpdatedAttributes.Find(EOSGS_BUCKET_ID_ATTRIBUTE_KEY);
+	if (BucketIdAttribute)
+	{
+		if (BucketIdAttribute->Value.VariantType == ESchemaAttributeType::String)
+		{
+			const FString BucketIdString = BucketIdAttribute->Value.GetString();
+			FLobbyBucketIdEOS BucketId(BucketIdString);
+			const FLobbyBucketIdTranslator<ELobbyTranslationType::ToService> BucketTranslator(BucketId);
+
+			EOS_LobbyModification_SetBucketIdOptions Options = {};
+			Options.ApiVersion = 1;
+			UE_EOS_CHECK_API_MISMATCH(EOS_LOBBYMODIFICATION_SETBUCKETID_API_LATEST, 1);
+			Options.BucketId = BucketTranslator.GetBucketIdEOS();
+
+			EOSResult = EOS_LobbyModification_SetBucketId(LobbyModificationHandle, &Options);
+
+			if (EOSResult != EOS_EResult::EOS_Success)
+			{
+				UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOS_LobbyModification_SetBucketId Failed: BucketId[%s], Lobby[%s], Result[%s]")
+					, *BucketIdString, UTF8_TO_TCHAR(GetInfo()->GetLobbyIdEOS()), *LexToString(EOSResult));
+
+				return MakeFulfilledPromise<EOS_EResult>(EOSResult).GetFuture();
+			}
+		}
+		else
+		{
+			UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbyDetailsEOS::ApplyLobbyDataUpdateFromLocalChanges] EOSGS_BUCKET_ID_ATTRIBUTE_KEY must be a string."));
+		}
+	}
+
 	// Add attributes.
 	for (const TPair<FSchemaAttributeId, FSchemaServiceAttributeData>& UpdatedAttribute : ServiceChanges.UpdatedAttributes)
 	{
+		// Skip BucketId as it's set above.
+		if (UpdatedAttribute.Key == EOSGS_BUCKET_ID_ATTRIBUTE_KEY)
+		{
+			continue;
+		}
 		const FLobbyAttributeTranslator<ELobbyTranslationType::ToService> AttributeTranslator(UpdatedAttribute.Value);
 
 		EOS_LobbyModification_AddAttributeOptions AddAttributeOptions = {};
@@ -1017,9 +1090,32 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbySearchEOS>>> FLobbySearchEO
 	}
 	else // Search using parameters.
 	{
+		// A title can override the discovery bucket per-search via the bucket-id filter; fall back to the default ProductName|BuildId otherwise.
+		FLobbyBucketIdEOS SearchBucketId = Prerequisites->BucketId;
+		for (const FFindLobbySearchFilter& Filter : Params.Filters)
+		{
+			if (Filter.AttributeName == EOSGS_BUCKET_ID_ATTRIBUTE_KEY)
+			{
+				if (Filter.ComparisonValue.GetType() == ESchemaAttributeType::String && !Filter.ComparisonValue.GetString().IsEmpty())
+				{
+					// EOS BucketId search is always exact-match; any non-Equals comparison on the bucket filter is ignored.
+					if (Filter.ComparisonOp != ESchemaAttributeComparisonOp::Equals)
+					{
+						UE_LOG(LogOnlineServices, Verbose, TEXT("[FLobbySearchEOS::Create] BucketId search is exact-match only; ignoring non-Equals ComparisonOp."));
+					}
+					SearchBucketId = FLobbyBucketIdEOS(Filter.ComparisonValue.GetString());
+				}
+				else
+				{
+					UE_LOG(LogOnlineServices, Warning, TEXT("[FLobbySearchEOS::Create] EOSGS_BUCKET_ID_ATTRIBUTE_KEY filter must be a non-empty string; using default BucketId."));
+				}
+				break;
+			}
+		}
+
 		// Bucket id.
 		{
-			const FLobbyBucketIdTranslator<ELobbyTranslationType::ToService> BucketTranslator(Prerequisites->BucketId);
+			const FLobbyBucketIdTranslator<ELobbyTranslationType::ToService> BucketTranslator(SearchBucketId);
 
 			EOS_Lobby_AttributeData AttributeData;
 			AttributeData.ApiVersion = 1;
@@ -1047,6 +1143,12 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbySearchEOS>>> FLobbySearchEO
 		FSchemaCategoryInstance SchemaCategoryInstance(FSchemaId(), LobbyBaseSchemaId, LobbySchemaCategoryId, Prerequisites->SchemaRegistry);
 		for (const FFindLobbySearchFilter& Filter : Params.Filters)
 		{
+			// The bucket-id filter is applied as the search bucket above, not as a schema attribute.
+			if (Filter.AttributeName == EOSGS_BUCKET_ID_ATTRIBUTE_KEY)
+			{
+				continue;
+			}
+
 			FSchemaServiceAttributeId SchemaServiceAttributeId;
 			ESchemaServiceAttributeFlags SchemaServiceAttributeFlags = ESchemaServiceAttributeFlags::None;
 			if (!SchemaCategoryInstance.VerifyBaseAttributeData(Filter.AttributeName, Filter.ComparisonValue, SchemaServiceAttributeId, SchemaServiceAttributeFlags))

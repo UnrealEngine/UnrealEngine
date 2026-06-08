@@ -634,6 +634,18 @@ void UCommonSessionSubsystem::CreateOnlineSessionInternalOSSv2(ULocalPlayer* Loc
 		CreateParams.Attributes.Emplace(SETTING_SESSION_TEMPLATE_NAME, FString(TEXT("GameSession")));
 		CreateParams.Attributes.Emplace(SETTING_ONLINESUBSYSTEM_VERSION, true);
 
+		// Forward the configured custom BucketId to the EOSGS lobby implementation via the bucket-id attribute key.
+		if (bUseCustomBucketId && CustomBucketId.IsEmpty())
+		{
+			UE_LOG(LogCommonSession, Warning, TEXT("[CreateOnlineSessionInternalOSSv2] bUseCustomBucketId is set but CustomBucketId is empty; using the default BucketId."));
+		}
+		else if (bUseCustomBucketId)
+		{
+			// Hardcoded key (not the OnlineServicesEOSGS constant) keeps this sample free of an EOS-module dependency; a getter on the lobby interface would remove the literal.
+			CreateParams.Attributes.Emplace(FName(TEXT("EOSGS_BUCKET_ID_ATTRIBUTE_KEY")), CustomBucketId);
+			UE_LOG(LogCommonSession, Log, TEXT("[CreateOnlineSessionInternalOSSv2] Using custom BucketId: %s"), *CustomBucketId);
+		}
+
 		CreateParams.UserAttributes.Emplace(SETTING_GAMEMODE, FString(TEXT("GameSession")));
 
 		// TODO: Add splitscreen players
@@ -823,6 +835,21 @@ void UCommonSessionSubsystem::FindSessionsInternalOSSv2(ULocalPlayer* LocalPlaye
 
 	FFindLobbies::Params FindLobbyParams = StaticCastSharedPtr<FCommonOnlineSearchSettingsOSSv2>(SearchSettings)->FindLobbyParams;
 	FindLobbyParams.LocalAccountId = LocalPlayer->GetPreferredUniqueNetId().GetV2();
+
+	// Restrict the search to lobbies advertising the configured custom BucketId.
+	if (bUseCustomBucketId && CustomBucketId.IsEmpty())
+	{
+		UE_LOG(LogCommonSession, Warning, TEXT("[FindSessionsInternalOSSv2] bUseCustomBucketId is set but CustomBucketId is empty; not filtering by BucketId."));
+	}
+	else if (bUseCustomBucketId)
+	{
+		FindLobbyParams.Filters.Emplace(FFindLobbySearchFilter{
+			FName(TEXT("EOSGS_BUCKET_ID_ATTRIBUTE_KEY")),
+			ESchemaAttributeComparisonOp::Equals,
+			CustomBucketId
+		});
+		UE_LOG(LogCommonSession, Log, TEXT("[FindSessionsInternalOSSv2] Filtering by custom BucketId: %s"), *CustomBucketId);
+	}
 
 	Lobbies->FindLobbies(MoveTemp(FindLobbyParams)).OnComplete(this, [this, LocalSearchSettings = SearchSettings](const TOnlineResult<FFindLobbies>& FindResult)
 	{

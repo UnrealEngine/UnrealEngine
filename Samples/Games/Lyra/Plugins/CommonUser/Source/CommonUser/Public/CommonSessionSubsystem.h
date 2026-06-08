@@ -353,7 +353,15 @@ public:
 	UPROPERTY(Config)
 	bool bUseLobbiesVoiceChatDefault = false;
 
-	/** Enables reservation beacon flow prior to server travel when creating or joining a game session */ 
+	/** Enables routing a developer-specified BucketId through OnlineServices V2 lobby Create and Find calls. Lets a title match lobbies across builds that share the same custom BucketId rather than the default ProductName|BuildId. */
+	UPROPERTY(Config)
+	bool bUseCustomBucketId = false;
+
+	/** The custom BucketId value used by Create and Find when bUseCustomBucketId is true. */
+	UPROPERTY(Config)
+	FString CustomBucketId;
+
+	/** Enables reservation beacon flow prior to server travel when creating or joining a game session */
 	UPROPERTY(Config)
 	bool bUseBeacons = true;
 
