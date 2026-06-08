@@ -1805,10 +1805,23 @@ FMeshDrawCommandSortKey CalculateMeshStaticSortKey(const TShaderRef<FMeshMateria
 	return SortKey;
 }
 
-FMeshPassProcessor::FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext) 
+static const FScene* ResolveSceneFromViewIfNull(const FScene* InScene, const FSceneView* InViewIfDynamicMeshCommand)
+{
+	if (InScene == nullptr && InViewIfDynamicMeshCommand != nullptr && InViewIfDynamicMeshCommand->Family != nullptr)
+	{
+		if (const FSceneInterface* SceneInterface = InViewIfDynamicMeshCommand->Family->Scene)
+		{
+			return SceneInterface->GetRenderScene();
+		}
+	}
+
+	return InScene;
+}
+
+FMeshPassProcessor::FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 	: IPSOCollector(FPassProcessorManager::GetPSOCollectorIndex(GetFeatureLevelShadingPath(InFeatureLevel), InMeshPassType))
 	, MeshPassType(InMeshPassType)
-	, Scene(InScene)
+	, Scene(ResolveSceneFromViewIfNull(InScene, InViewIfDynamicMeshCommand))
 	, FeatureLevel(InFeatureLevel)
 	, ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand)
 	, DrawListContext(InDrawListContext)
@@ -1818,7 +1831,7 @@ FMeshPassProcessor::FMeshPassProcessor(EMeshPass::Type InMeshPassType, const FSc
 FMeshPassProcessor::FMeshPassProcessor(const TCHAR* InMeshPassName, const FScene* InScene, ERHIFeatureLevel::Type InFeatureLevel, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 	: IPSOCollector(FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(InFeatureLevel), InMeshPassName))
 	, MeshPassType(EMeshPass::Num)
-	, Scene(InScene)
+	, Scene(ResolveSceneFromViewIfNull(InScene, InViewIfDynamicMeshCommand))
 	, FeatureLevel(InFeatureLevel)
 	, ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand)
 	, DrawListContext(InDrawListContext)
