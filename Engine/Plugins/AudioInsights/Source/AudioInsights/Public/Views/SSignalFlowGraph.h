@@ -122,8 +122,23 @@ namespace UE::Audio::Insights
 									const FVector2D& CursorPosInViewport,
 									const float SendLevel,
 									const int32 SendLabelIndex,
-									const bool bIsSourceBusConnection,
+									const bool bIsBackwardsConnection,
 									const bool bHighlightPathModeActive) const;
+
+		// Paints a set of "linked" (backwards-facing) connections from SenderNode to each node in LinkedKeys at a fixed unity send level.
+		// Used for source bus, bus patch output, and submix-to-bus connections; SendLabelIndexOffset stacks each category's labels after the previous ones.
+		int32 PaintLinkedConnections(const FGeometry& AllottedGeometry,
+									 FSlateWindowElementList& OutDrawElements,
+									 int32 LayerId,
+									 const TSharedPtr<FSignalFlowDashboardEntry>& SenderEntry,
+									 const SSignalFlowGraphNode& SenderNode,
+									 const TArray<FSignalFlowEntryKey>& LinkedKeys,
+									 const int32 SendLabelIndexOffset,
+									 const bool bIsBackwardsConnection,
+									 const FBox2D& LocalBoundsBox,
+									 const FVector2D& ViewportPosInGraph,
+									 const FVector2D& CursorPosInViewport,
+									 const bool bHighlightPathModeActive) const;
 
 		int32 AnimateWire(const FGeometry& AllottedGeometry,
 							FSlateWindowElementList& OutDrawElements,
@@ -133,7 +148,7 @@ namespace UE::Audio::Insights
 							const FVector2D& ConnectionStartPos,
 							const FVector2D& ConnectionEndPos,
 							const float SendLevel,
-							const bool bIsSourceBusConnection,
+							const bool bIsBackwardsConnection,
 							const bool bIsSendLabelHovered = false) const;
 
 		void CollectAmplitudeConnectionPoints(const float Amplitude,

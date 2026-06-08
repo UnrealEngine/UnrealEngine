@@ -24,9 +24,9 @@ namespace UE::Audio::Insights
 		float NormalizedToNodePadding(const float NormalizedValue);
 		float NodePaddingToNormalized(const float PixelPadding);
 		FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType);
-		FLinearColor GetConnectionColor(const ESignalFlowEntryType ReceiverEntryType, const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection, const bool bIsSendLabelHovered = false);
-		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor);
-		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor);
+		FLinearColor GetConnectionColor(const ESignalFlowEntryType ReceiverEntryType, const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsBackwardsConnection, const bool bIsSendLabelHovered = false);
+		FVector2d GetSplineStartDirection(const FVector2D& StartPos, const FVector2D& EndPos, const EOrientation Orientation, const bool bIsBackwardsConnection, const float ZoomScaleFactor);
+		FVector2d GetSplineEndDirection(const FVector2D& StartPos, const FVector2D& EndPos, const EOrientation Orientation, const bool bIsBackwardsConnection, const float ZoomScaleFactor);
 		TOptional<float> GetNodeDetailParamValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType);
 		TOptional<FString> GetNodeDetailParamStringValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType);
 		FSlateColor GetNodeDetailParamColor(const ESignalFlowNodeDetailParam ParamType);
@@ -40,6 +40,7 @@ namespace UE::Audio::Insights
 
 		constexpr float SplineRadiusFlowingForwards = 80.0f;
 		constexpr float SplineRadiusFlowingBackwards = 600.0f;
+		constexpr float SplineBackwardsCollinearBowMagnitude = 300.0f;
 		constexpr float SplineThicknessScalarMin = 0.5f;
 		constexpr float SplineThicknessDefault = 4.0f;
 		constexpr float SplineAnimatedWireThickness = 4.0f;

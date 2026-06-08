@@ -402,60 +402,47 @@ namespace UE::Audio::Insights
 			const TSharedPtr<FSignalFlowDashboardEntry> Entry = (*InputNode)->GetEntry();
 
 			// Draw any source bus connections first (flowing backwards through the graph)
-			for (int32 SourceBusIndex = 0; SourceBusIndex < Node->FilteredLinkedSoundSources.Num(); ++SourceBusIndex)
-			{
-				const FSignalFlowEntryKey& LinkedSourceKey = Node->FilteredLinkedSoundSources[SourceBusIndex];
-				const TSharedPtr<SSignalFlowGraphNode>* LinkedSourceNode = NodeWidgets.Find(LinkedSourceKey);
-
-				if (LinkedSourceNode && LinkedSourceNode->IsValid())
-				{
-					constexpr float SendLevel = 1.0f;
-					const int32 SendLabelIndex = SourceBusIndex + Node->FilteredOutputs.Num();
-					constexpr bool bIsSourceBusConnection = true;
-
-					LayerId = PaintConnectionToNode(AllottedGeometry,
-													OutDrawElements,
-													LayerId,
-													Entry,
-													**InputNode,
-													**LinkedSourceNode,
-													LocalBoundsBox,
-													ViewportPosInGraph,
-													CursorPosInViewport,
-													SendLevel,
-													SendLabelIndex,
-													bIsSourceBusConnection,
-													bHighlightPathModeActive);
-				}
-			}
+			LayerId = PaintLinkedConnections(AllottedGeometry,
+											 OutDrawElements,
+											 LayerId,
+											 Entry,
+											 **InputNode,
+											 Node->FilteredLinkedSoundSources,
+											 Node->FilteredOutputs.Num(),
+											 /*bIsBackwardsConnection*/ true,
+											 LocalBoundsBox,
+											 ViewportPosInGraph,
+											 CursorPosInViewport,
+											 bHighlightPathModeActive);
 
 			// Draw any bus patch output connections
-			for (int32 BusPatchOutputIndex = 0; BusPatchOutputIndex < Node->FilteredLinkedBusPatchOutputs.Num(); ++BusPatchOutputIndex)
-			{
-				const FSignalFlowEntryKey& BusPatchOutputKey = Node->FilteredLinkedBusPatchOutputs[BusPatchOutputIndex];
-				const TSharedPtr<SSignalFlowGraphNode>* BusPatchOutputNode = NodeWidgets.Find(BusPatchOutputKey);
+			const bool bIsBusConnection = Entry.IsValid() && Entry->EntryType == ESignalFlowEntryType::AudioBus;
+			LayerId = PaintLinkedConnections(AllottedGeometry,
+											 OutDrawElements,
+											 LayerId,
+											 Entry,
+											 **InputNode,
+											 Node->FilteredLinkedBusPatchOutputs,
+											 Node->FilteredOutputs.Num() + Node->FilteredLinkedSoundSources.Num(),
+											 bIsBusConnection,
+											 LocalBoundsBox,
+											 ViewportPosInGraph,
+											 CursorPosInViewport,
+											 bHighlightPathModeActive);
 
-				if (BusPatchOutputNode && BusPatchOutputNode->IsValid())
-				{
-					constexpr float SendLevel = 1.0f;
-					const int32 SendLabelIndex = BusPatchOutputIndex + Node->FilteredOutputs.Num() + Node->FilteredLinkedSoundSources.Num();
-					const bool bIsBusConnection = Entry.IsValid() && Entry->EntryType == ESignalFlowEntryType::AudioBus;
-
-					LayerId = PaintConnectionToNode(AllottedGeometry,
-													OutDrawElements,
-													LayerId,
-													Entry,
-													**InputNode,
-													**BusPatchOutputNode,
-													LocalBoundsBox,
-													ViewportPosInGraph,
-													CursorPosInViewport,
-													SendLevel,
-													SendLabelIndex,
-													bIsBusConnection,
-													bHighlightPathModeActive);
-				}
-			}
+			// Draw any submix-to-bus connections (a submix sending its output backwards into a bus)
+			LayerId = PaintLinkedConnections(AllottedGeometry,
+											 OutDrawElements,
+											 LayerId,
+											 Entry,
+											 **InputNode,
+											 Node->FilteredLinkedSubmixToBusReceivers,
+											 Node->FilteredOutputs.Num() + Node->FilteredLinkedSoundSources.Num() + Node->FilteredLinkedBusPatchOutputs.Num(),
+											 /*bIsBackwardsConnection*/ true,
+											 LocalBoundsBox,
+											 ViewportPosInGraph,
+											 CursorPosInViewport,
+											 bHighlightPathModeActive);
 
 			// Now draw any output connections (flowing forwards through the graph)
 			for (int32 OutputIndex = 0; OutputIndex < Node->FilteredOutputs.Num(); ++OutputIndex)
@@ -468,7 +455,7 @@ namespace UE::Audio::Insights
 					FSignalFlowOutputData* OutputData = Entry.IsValid() ? Entry->Outputs.Find(OutputNode->GetNodeEntryKey()) : nullptr;
 					const float SendLevel = OutputData && OutputData->SendLevel.IsSet() ? OutputData->SendLevel.GetValue() : 1.0f;
 
-					constexpr bool bIsSourceBusConnection = false;
+					constexpr bool bIsBackwardsConnection = false;
 
 					LayerId = PaintConnectionToNode(AllottedGeometry,
 													OutDrawElements,
@@ -481,9 +468,48 @@ namespace UE::Audio::Insights
 													CursorPosInViewport,
 													SendLevel,
 													OutputIndex,
-													bIsSourceBusConnection,
+													bIsBackwardsConnection,
 													bHighlightPathModeActive);
 				}
+			}
+		}
+
+		return LayerId;
+	}
+
+	int32 SSignalFlowGraph::PaintLinkedConnections(const FGeometry& AllottedGeometry,
+												   FSlateWindowElementList& OutDrawElements,
+												   int32 LayerId,
+												   const TSharedPtr<FSignalFlowDashboardEntry>& SenderEntry,
+												   const SSignalFlowGraphNode& SenderNode,
+												   const TArray<FSignalFlowEntryKey>& LinkedKeys,
+												   const int32 SendLabelIndexOffset,
+												   const bool bIsBackwardsConnection,
+												   const FBox2D& LocalBoundsBox,
+												   const FVector2D& ViewportPosInGraph,
+												   const FVector2D& CursorPosInViewport,
+												   const bool bHighlightPathModeActive) const
+	{
+		constexpr float SendLevel = 1.0f;
+
+		for (int32 LinkedIndex = 0; LinkedIndex < LinkedKeys.Num(); ++LinkedIndex)
+		{
+			const TSharedPtr<SSignalFlowGraphNode>* LinkedNode = NodeWidgets.Find(LinkedKeys[LinkedIndex]);
+			if (LinkedNode && LinkedNode->IsValid())
+			{
+				LayerId = PaintConnectionToNode(AllottedGeometry,
+												OutDrawElements,
+												LayerId,
+												SenderEntry,
+												SenderNode,
+												**LinkedNode,
+												LocalBoundsBox,
+												ViewportPosInGraph,
+												CursorPosInViewport,
+												SendLevel,
+												SendLabelIndexOffset + LinkedIndex,
+												bIsBackwardsConnection,
+												bHighlightPathModeActive);
 			}
 		}
 
@@ -501,7 +527,7 @@ namespace UE::Audio::Insights
 												  const FVector2D& CursorPosInViewport,
 												  const float SendLevel,
 												  const int32 SendLabelIndex,
-												  const bool bIsSourceBusConnection,
+												  const bool bIsBackwardsConnection,
 												  const bool bHighlightPathModeActive) const
 	{
 		using namespace SSignalFlowGraphStyle;
@@ -525,13 +551,13 @@ namespace UE::Audio::Insights
 
 		if ((bConnectionIsOnHighlightedPath || bIsSendLabelHovered) && AnimateWires.Get() && SenderEntry.IsValid() && SenderEntry->Amplitude.IsSet() && !SenderEntry->IsEntryAmplitudeWindowSilent())
 		{
-			LayerId = AnimateWire(AllottedGeometry, OutDrawElements, LayerId, SenderEntry, ReceiverNode.GetNodeEntryKey().EntryType, SendPos, ReceiverPos, SendLevel, bIsSourceBusConnection, bIsSendLabelHovered);
+			LayerId = AnimateWire(AllottedGeometry, OutDrawElements, LayerId, SenderEntry, ReceiverNode.GetNodeEntryKey().EntryType, SendPos, ReceiverPos, SendLevel, bIsBackwardsConnection, bIsSendLabelHovered);
 		}
 		else
 		{
 			const float ThicknessMultiplier = bIsSendLabelHovered ? HoveredWireThicknessMultiplier : 1.0f;
 			const float ScaledSplineThickness = FMath::Max(SplineThicknessDefault * ZoomScaleFactor * ThicknessMultiplier, SplineThicknessMin);
-			FLinearColor ConnectionColor = GetConnectionColor(ReceiverNode.GetNodeEntryKey().EntryType, 0.0f, WireSplineAmplitudePowerFactor, bIsSourceBusConnection, bIsSendLabelHovered);
+			FLinearColor ConnectionColor = GetConnectionColor(ReceiverNode.GetNodeEntryKey().EntryType, 0.0f, WireSplineAmplitudePowerFactor, bIsBackwardsConnection, bIsSendLabelHovered);
 
 			if (!bConnectionIsOnHighlightedPath && !bIsSendLabelHovered)
 			{
@@ -543,9 +569,9 @@ namespace UE::Audio::Insights
 				++LayerId,
 				AllottedGeometry.ToPaintGeometry(),
 				SendPos,
-				GetSplineStartDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor),
+				GetSplineStartDirection(SendPos, ReceiverPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor),
 				ReceiverPos,
-				GetSplineEndDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor),
+				GetSplineEndDirection(SendPos, ReceiverPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor),
 				ScaledSplineThickness,
 				ESlateDrawEffect::NoPixelSnapping,
 				ConnectionColor
@@ -563,7 +589,7 @@ namespace UE::Audio::Insights
 										const FVector2D& ConnectionStartPos,
 										const FVector2D& ConnectionEndPos,
 										const float SendLevel,
-										const bool bIsSourceBusConnection,
+										const bool bIsBackwardsConnection,
 										const bool bIsSendLabelHovered) const
 	{
 		using namespace SSignalFlowGraphStyle;
@@ -577,7 +603,7 @@ namespace UE::Audio::Insights
 
 		// Use the straight line distance between the two points as an approximation of how long the spline length will be
 		const float DistanceBetweenConnections = FVector2D::Distance(ConnectionStartPos, ConnectionEndPos);
-		const float PointsPerUnit = bIsSourceBusConnection ? BackwardSplineAnimPointsPerUnit : SplineAnimPointsPerUnit;
+		const float PointsPerUnit = bIsBackwardsConnection ? BackwardSplineAnimPointsPerUnit : SplineAnimPointsPerUnit;
 		const int32 NumPoints = (DistanceBetweenConnections * PointsPerUnit);
 		if (NumPoints <= 0)
 		{
@@ -597,8 +623,8 @@ namespace UE::Audio::Insights
 		int32 ReadIndex = Entry->AmplitudeDataRange.GetPreviousIndex(AmpWriteIndex);
 		uint32 AmpReadingCount = 0u;
 
-		const FVector2D StartDirection = GetSplineStartDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor);
-		const FVector2D EndDirection = GetSplineEndDirection(Orientation, bIsSourceBusConnection, ZoomScaleFactor);
+		const FVector2D StartDirection = GetSplineStartDirection(ConnectionStartPos, ConnectionEndPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor);
+		const FVector2D EndDirection = GetSplineEndDirection(ConnectionStartPos, ConnectionEndPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor);
 		FVector2D LastPointPos = ConnectionStartPos;
 
 		float InterpolationAmount = 0.0f;
@@ -632,7 +658,7 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		const FLinearColor ConnectionColor(GetConnectionColor(ReceiverEntryType, Entry->Amplitude.GetValue(), WireSplineAmplitudePowerFactor, bIsSourceBusConnection, bIsSendLabelHovered));
+		const FLinearColor ConnectionColor(GetConnectionColor(ReceiverEntryType, Entry->Amplitude.GetValue(), WireSplineAmplitudePowerFactor, bIsBackwardsConnection, bIsSendLabelHovered));
 		const float AnimatedThickness = SplineAnimatedWireThickness * ZoomScaleFactor * ThicknessMultiplier;
 
 		FSlateDrawElement::MakeLines(OutDrawElements,
@@ -809,8 +835,8 @@ namespace UE::Audio::Insights
 				continue;
 			}
 
-			// Build the set of receiver keys in the same order as OnPaintConnections expects:
-			// FilteredOutputs first, then LinkedSoundSources, then BusPatchOutputs
+			// Build the set of receiver keys, covering every connection category OnPaintConnections draws:
+			// FilteredOutputs, LinkedSoundSources, BusPatchOutputs, and SubmixToBusReceivers
 			TSet<FSignalFlowEntryKey> ReceiverKeys;
 
 			for (const FSignalFlowEntryKey& OutputKey : Node->FilteredOutputs)
@@ -830,6 +856,11 @@ namespace UE::Audio::Insights
 			for (const FSignalFlowEntryKey& BusPatchOutputKey : Node->FilteredLinkedBusPatchOutputs)
 			{
 				ReceiverKeys.Add(BusPatchOutputKey);
+			}
+
+			for (const FSignalFlowEntryKey& SubmixToBusReceiverKey : Node->FilteredLinkedSubmixToBusReceivers)
+			{
+				ReceiverKeys.Add(SubmixToBusReceiverKey);
 			}
 
 			NodeWidget->SetSendLabelWidgets(ReceiverKeys);
@@ -899,6 +930,25 @@ namespace UE::Audio::Insights
 					if (SourceNode && SourceNode->IsValid())
 					{
 						(*SourceNode)->RemoveSendLabelWidget(Key);
+					}
+				}
+
+				// Clean up submix-to-bus connections (a removed bus leaves a stale send label on each submix that fed it)
+				for (const FSignalFlowEntryKey& SubmixSenderKey : RemovedEntry->LinkedSubmixToBusSenders)
+				{
+					TSharedPtr<SSignalFlowGraphNode>* SubmixNode = NodeWidgets.Find(SubmixSenderKey);
+					if (SubmixNode && SubmixNode->IsValid())
+					{
+						(*SubmixNode)->RemoveSendLabelWidget(Key);
+					}
+				}
+
+				for (const FSignalFlowEntryKey& SubmixToBusReceiverKey : RemovedEntry->LinkedSubmixToBusReceivers)
+				{
+					TSharedPtr<SSignalFlowGraphNode>* BusNode = NodeWidgets.Find(SubmixToBusReceiverKey);
+					if (BusNode && BusNode->IsValid())
+					{
+						(*BusNode)->RemoveSendLabelWidget(Key);
 					}
 				}
 			}
@@ -1108,7 +1158,8 @@ namespace UE::Audio::Insights
 				TSet<FSignalFlowEntryKey> ActiveOutputKeys;
 				ActiveOutputKeys.Reserve(Node->FilteredOutputs.Num()
 										+ Node->FilteredLinkedSoundSources.Num()
-										+ Node->FilteredLinkedBusPatchOutputs.Num());
+										+ Node->FilteredLinkedBusPatchOutputs.Num()
+										+ Node->FilteredLinkedSubmixToBusReceivers.Num());
 
 				for (const FSignalFlowEntryKey& NodeOutputKey : Node->FilteredOutputs)
 				{
@@ -1127,6 +1178,11 @@ namespace UE::Audio::Insights
 				for (const FSignalFlowEntryKey& BusPatchOutputKey : Node->FilteredLinkedBusPatchOutputs)
 				{
 					ActiveOutputKeys.Add(BusPatchOutputKey);
+				}
+
+				for (const FSignalFlowEntryKey& SubmixToBusReceiverKey : Node->FilteredLinkedSubmixToBusReceivers)
+				{
+					ActiveOutputKeys.Add(SubmixToBusReceiverKey);
 				}
 
 				(*NodeWidget)->SetSendLabelWidgets(ActiveOutputKeys);

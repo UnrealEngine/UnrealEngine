@@ -11,6 +11,7 @@ namespace UE::Audio::Insights
 		const FName SoundWaveToBusSend = "SoundToBusSend";
 		const FName SoundWaveToSubmixSend = "SoundToSubmixSend";
 		const FName SubmixToSubmixSend = "SubmixToSubmixSend";
+		const FName SubmixToBusSend = "SubmixToBusSend";
 		const FName BusPatchWriterConnected = "BusPatchWriterConnected";
 		const FName BusPatchReaderConnected = "BusPatchReaderConnected";
 	};
@@ -131,6 +132,11 @@ namespace UE::Audio::Insights
 	FCacheWriteHandler FSoundToSubmixSendMessage::GetCacheWriteHandler() const
 	{
 		return FSignalFlowMessagePrivate::MakeSendWriteHandler("SoundToSubmixSend");
+	}
+
+	FCacheWriteHandler FSubmixToBusSendMessage::GetCacheWriteHandler() const
+	{
+		return FSignalFlowMessagePrivate::MakeSendWriteHandler("SubmixToBusSend");
 	}
 
 	FCacheWriteHandler FSubmixToSubmixSendMessage::GetCacheWriteHandler() const

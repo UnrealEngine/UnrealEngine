@@ -193,6 +193,14 @@ UE_TRACE_EVENT_BEGIN(Audio, SubmixToSubmixSend)
 	UE_TRACE_EVENT_FIELD(bool, IsFinalStage)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, SubmixToBusSend)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, SenderID)
+	UE_TRACE_EVENT_FIELD(uint32[], ReceiverIDs)
+	UE_TRACE_EVENT_FIELD(float[], SendLevels)
+UE_TRACE_EVENT_END()
+
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 // Link to "Audio" profiling category
@@ -822,14 +830,42 @@ namespace Audio
 					<< SubmixToSubmixSend.IsFinalStage(bIsFinalStage);
 			};
 
-			Submixes.Iterate([&TraceSubmixToSubmixSendMessage](const FSubmixMap::FPair& SubmixPair)
+			auto TraceSubmixToBusSendMessage = [this](const FMixerSubmixPtr& InSubmix)
+			{
+				if (!InSubmix.IsValid() || InSubmix->AudioBuses.IsEmpty())
+				{
+					return;
+				}
+
+				TArray<uint32, TInlineAllocator<8>> ReceiverIDs;
+				ReceiverIDs.Reserve(InSubmix->AudioBuses.Num());
+				for (const auto& [BusKey, PatchInput] : InSubmix->AudioBuses)
+				{
+					ReceiverIDs.Add(BusKey.ObjectId);
+				}
+
+				TArray<float, TInlineAllocator<8>> SendLevels;
+				constexpr float SendLevel = 1.0f;
+				SendLevels.Init(SendLevel, ReceiverIDs.Num());
+
+				UE_TRACE_LOG(Audio, SubmixToBusSend, AudioMixerChannel)
+					<< SubmixToBusSend.DeviceId(DeviceID)
+					<< SubmixToBusSend.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixToBusSend.SenderID(GetTypeHash(InSubmix->GetPathName()))
+					<< SubmixToBusSend.ReceiverIDs(ReceiverIDs.GetData(), ReceiverIDs.Num())
+					<< SubmixToBusSend.SendLevels(SendLevels.GetData(), SendLevels.Num());
+			};
+
+			Submixes.Iterate([&TraceSubmixToSubmixSendMessage, &TraceSubmixToBusSendMessage](const FSubmixMap::FPair& SubmixPair)
 			{
 				TraceSubmixToSubmixSendMessage(SubmixPair.Value);
+				TraceSubmixToBusSendMessage(SubmixPair.Value);
 			});
 
 			for (const FMixerSubmixPtr& RequiredSubmixInstance : RequiredSubmixInstances)
 			{
 				TraceSubmixToSubmixSendMessage(RequiredSubmixInstance);
+				TraceSubmixToBusSendMessage(RequiredSubmixInstance);
 			}
 		}
 	}

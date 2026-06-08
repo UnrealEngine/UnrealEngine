@@ -14,6 +14,29 @@ namespace UE::Audio::Insights
 {
 	namespace SSignalFlowGraphStyle
 	{
+		namespace SSignalFlowGraphStylePrivate
+		{
+			// A backwards connection draws its Hermite spline with both tangents pointing along the flow axis. When its endpoints
+			// are aligned (or shallow) on the cross axis the spline collapses onto a single line and reads as a forward connection.
+			// In that case we give the start and end tangents opposing cross-axis components so the spline always bows into a
+			// single, clearly-backwards arc. Returns the cross-axis tangent magnitude to apply (0 when no bow is needed).
+			float GetBackwardsCrossAxisBow(const FVector2D& StartPos, const FVector2D& EndPos, const EOrientation Orientation, const bool bIsBackwardsConnection, const float ZoomScaleFactor)
+			{
+				if (!bIsBackwardsConnection)
+				{
+					return 0.0f;
+				}
+
+				const FVector2D Delta = EndPos - StartPos;
+				const float FlowAxisDelta  = (Orientation == EOrientation::Orient_Horizontal) ? FMath::Abs(Delta.X) : FMath::Abs(Delta.Y);
+				const float CrossAxisDelta = (Orientation == EOrientation::Orient_Horizontal) ? FMath::Abs(Delta.Y) : FMath::Abs(Delta.X);
+
+				// Only bow shallow connections: a steep backwards connection already reads as distinct from a forward one.
+				const bool bWouldReadAsStraight = CrossAxisDelta < FlowAxisDelta;
+				return bWouldReadAsStraight ? (SplineBackwardsCollinearBowMagnitude * ZoomScaleFactor) : 0.0f;
+			}
+		}
+
 		const FSlateRoundedBoxBrush& GetNodeRoundedBoxBrush()
 		{
 			static const FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::White, NodeRoundedBrushRadius);
@@ -63,7 +86,7 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		FLinearColor GetConnectionColor(const ESignalFlowEntryType ReceiverEntryType, const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsSourceBusConnection, const bool bIsSendLabelHovered)
+		FLinearColor GetConnectionColor(const ESignalFlowEntryType ReceiverEntryType, const float AmplitudeValue, const float WireSplineAmplitudePowerFactor, const bool bIsBackwardsConnection, const bool bIsSendLabelHovered)
 		{
 			if (bIsSendLabelHovered)
 			{
@@ -72,7 +95,7 @@ namespace UE::Audio::Insights
 
 			const float ScaledAmplitude = FMath::Pow(AmplitudeValue, WireSplineAmplitudePowerFactor);
 
-			if (bIsSourceBusConnection)
+			if (bIsBackwardsConnection)
 			{
 				constexpr float MaxAlpha = 0.5f;
 				return FLinearColor::LerpUsingHSV(FStyleColors::White25.GetSpecifiedColor(), GetNodeAccentColor(ReceiverEntryType).GetSpecifiedColor().CopyWithNewOpacity(MaxAlpha), ScaledAmplitude);
@@ -81,16 +104,23 @@ namespace UE::Audio::Insights
 			return FLinearColor::LerpUsingHSV(FStyleColors::Hover.GetSpecifiedColor(), FStyleColors::AccentWhite.GetSpecifiedColor(), ScaledAmplitude);
 		}
 
-		FVector2d GetSplineStartDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor)
+		FVector2d GetSplineStartDirection(const FVector2D& StartPos, const FVector2D& EndPos, const EOrientation Orientation, const bool bIsBackwardsConnection, const float ZoomScaleFactor)
 		{
-			const float SplineRadius = (bIsSourceBusConnection ? SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards) * ZoomScaleFactor;
-			return Orientation == EOrientation::Orient_Horizontal ? FVector2d{ SplineRadius, 0.0f } : FVector2d{ 0.0f, SplineRadius };
+			using namespace SSignalFlowGraphStylePrivate;
+
+			const float SplineRadius = (bIsBackwardsConnection ? SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards) * ZoomScaleFactor;
+			const float CrossAxisBow = GetBackwardsCrossAxisBow(StartPos, EndPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor);
+			return Orientation == EOrientation::Orient_Horizontal ? FVector2d{ SplineRadius, CrossAxisBow } : FVector2d{ CrossAxisBow, SplineRadius };
 		}
 
-		FVector2d GetSplineEndDirection(const EOrientation Orientation, const bool bIsSourceBusConnection, const float ZoomScaleFactor)
+		FVector2d GetSplineEndDirection(const FVector2D& StartPos, const FVector2D& EndPos, const EOrientation Orientation, const bool bIsBackwardsConnection, const float ZoomScaleFactor)
 		{
-			const float SplineRadius = (bIsSourceBusConnection ? SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards) * ZoomScaleFactor;
-			return Orientation == EOrientation::Orient_Horizontal ? FVector2d{ SplineRadius, 0.0f } : FVector2d{ 0.0f, SplineRadius };
+			using namespace SSignalFlowGraphStylePrivate;
+
+			const float SplineRadius = (bIsBackwardsConnection ? SplineRadiusFlowingBackwards : SplineRadiusFlowingForwards) * ZoomScaleFactor;
+			// Opposite sign to the start tangent's bow so the two combine into a single arc rather than an S-shape.
+			const float CrossAxisBow = GetBackwardsCrossAxisBow(StartPos, EndPos, Orientation, bIsBackwardsConnection, ZoomScaleFactor);
+			return Orientation == EOrientation::Orient_Horizontal ? FVector2d{ SplineRadius, -CrossAxisBow } : FVector2d{ -CrossAxisBow, SplineRadius };
 		}
 
 		TOptional<float> GetNodeDetailParamValue(const TSharedPtr<FSignalFlowDashboardEntry>& Entry, const ESignalFlowNodeDetailParam ParamType)

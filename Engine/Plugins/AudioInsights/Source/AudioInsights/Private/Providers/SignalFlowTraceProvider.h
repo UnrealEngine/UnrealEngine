@@ -50,8 +50,11 @@ namespace UE::Audio::Insights
 		void ProcessStopMessage(const ::Audio::FDeviceId DeviceID, const double MsgTimestamp, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, TSet<FSignalFlowEntryKey>& OutRemovedKeys);
 
 		void ProcessOutputSendMessage(TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const FSignalFlowEntryKey& OutputEntryKey, const float SendLevel);
+
+		void ProcessLinkedSendMessage(const FSignalFlowSendMessageBase& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const ESignalFlowEntryType ReceiverEntryType, TSet<FSignalFlowEntryKey> FSignalFlowDashboardEntry::* OutputSet, TSet<FSignalFlowEntryKey> FSignalFlowDashboardEntry::* InputSet);
 		void ProcessBusPatchWriterMessage(const FBusPatchWriterConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry);
 		void ProcessBusPatchReaderMessage(const FBusPatchReaderConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry);
+		void ProcessSubmixToBusMessage(const FSubmixToBusSendMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry);
 		void ProcessMultiChannelEnvelopeMessage(TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const TArray<float>& EnvelopeValues);
 
 		void LinkInput(const FSignalFlowDashboardEntry& Entry, const FSignalFlowEntryKey& OutputKey, const ::Audio::FDeviceId DeviceID);

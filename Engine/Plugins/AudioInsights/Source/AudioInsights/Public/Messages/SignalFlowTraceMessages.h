@@ -18,6 +18,7 @@ namespace UE::Audio::Insights
 		extern const FName SoundWaveToBusSend;
 		extern const FName SoundWaveToSubmixSend;
 		extern const FName SubmixToSubmixSend;
+		extern const FName SubmixToBusSend;
 		extern const FName BusPatchWriterConnected;
 		extern const FName BusPatchReaderConnected;
 	};
@@ -99,6 +100,19 @@ namespace UE::Audio::Insights
 		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
+	struct FSubmixToBusSendMessage : public FSignalFlowSendMessageBase
+	{
+		FSubmixToBusSendMessage() = default;
+		FSubmixToBusSendMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSignalFlowSendMessageBase(InContext)
+		{
+		}
+
+		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::Submix, SenderID }); }
+		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SubmixToBusSend; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
+	};
+
 	struct FSubmixToSubmixSendMessage : public FSignalFlowMessageBase
 	{
 		FSubmixToSubmixSendMessage() = default;
@@ -133,6 +147,7 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FBusPatchReaderConnectedMessage> BusPatchReaderConnectedMessages;
 		TAnalyzerMessageQueue<FSoundToSubmixSendMessage> SoundToSubmixSendMessages;
 		TAnalyzerMessageQueue<FSubmixToSubmixSendMessage> SubmixToSubmixSendMessages;
+		TAnalyzerMessageQueue<FSubmixToBusSendMessage> SubmixToBusSendMessages;
 
 		TAnalyzerMessageQueue<FSoundEnvelopeMessage> SoundEnvelopeMessages;
 		TAnalyzerMessageQueue<FSoundVolumeMessage> SoundVolumeMessages;
@@ -193,6 +208,9 @@ namespace UE::Audio::Insights
 
 		TSet<FSignalFlowEntryKey> LinkedBusPatchInputs;   // Entries that send bus patch connections to this entry
 		TSet<FSignalFlowEntryKey> LinkedBusPatchOutputs;   // Entries that this entry sends bus patch connections to
+
+		TSet<FSignalFlowEntryKey> LinkedSubmixToBusReceivers;   // Buses that this submix sends its output into (the receivers)
+		TSet<FSignalFlowEntryKey> LinkedSubmixToBusSenders;     // Submixes that send their output into this bus (the senders)
 
 		TCircularBuffer<float> AmplitudeDataRange;
 		int32 AmplitudeWriteIndex = 0;
