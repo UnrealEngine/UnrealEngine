@@ -1634,6 +1634,7 @@ void FStaticMeshLODResources::SetupRayTracingGeometryInitializer(FRayTracingGeom
 	Initializer.DebugName = DebugName;
 	Initializer.OwnerName = OwnerName;
 	Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = IndexBuffer.Is32Bit() ? 4 : 2;
 	Initializer.TotalPrimitiveCount = 0; // This is calculated below based on static mesh section data
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.bFastBuild = false;
@@ -1739,6 +1740,7 @@ void FStaticMeshRayTracingProxyLOD::SetupRayTracingGeometryInitializer(FRayTraci
 	Initializer.DebugName = DebugName;
 	Initializer.OwnerName = OwnerName;
 	Initializer.IndexBuffer = IndexBuffer->IndexBufferRHI;
+	Initializer.IndexBufferStride = IndexBuffer->Is32Bit() ? 4 : 2;
 	Initializer.TotalPrimitiveCount = 0; // This is calculated below based on static mesh section data
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.bFastBuild = false;

@@ -1496,6 +1496,7 @@ static void BuildHairAccelerationStructure_Strands(
 	{
 		Initializer.IndexBuffer = IndexBuffer;
 		Initializer.IndexBufferOffset = 0;
+		Initializer.IndexBufferStride = IndexBuffer->GetStride();
 		Initializer.GeometryType = RTGT_LinearSweptSpheres;
 		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 2;
 	}
@@ -1508,6 +1509,7 @@ static void BuildHairAccelerationStructure_Strands(
 	{
 		Initializer.IndexBuffer = IndexBuffer;
 		Initializer.IndexBufferOffset = 0;
+		Initializer.IndexBufferStride = IndexBuffer->GetStride();
 		Initializer.GeometryType = RTGT_Triangles;
 		Initializer.TotalPrimitiveCount = RayTracingIndexCount / 3;
 	}
@@ -1568,6 +1570,7 @@ static void BuildHairAccelerationStructure_Cards(FRHICommandList& RHICmdList,
 	Initializer.OwnerName = OwnerName;
 #endif
 	Initializer.IndexBuffer = RestResource->RestIndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = RestResource->RestIndexBuffer.IndexBufferRHI->GetStride();
 	Initializer.IndexBufferOffset = 0;
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.TotalPrimitiveCount = RestResource->GetPrimitiveCount();
@@ -1612,6 +1615,7 @@ static void BuildHairAccelerationStructure_Meshes(FRHICommandList& RHICmdList,
 	Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 #endif
 	Initializer.IndexBuffer = RestResource->IndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = RestResource->IndexBuffer.IndexBufferRHI->GetStride();
 	Initializer.IndexBufferOffset = 0;
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.TotalPrimitiveCount = RestResource->GetPrimitiveCount();

@@ -1297,6 +1297,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 		if (bRequireRecreatingRayTracingGeometry)
 		{
 			FBufferRHIRef IndexBufferRHI = LODModel.MultiSizeIndexContainer.GetIndexBuffer()->IndexBufferRHI;
+			uint32 IndexBufferStride = LODModel.MultiSizeIndexContainer.GetDataTypeSize();
 			uint32 VertexBufferNumVertices = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 			uint32 VertexBufferStride = LODModel.StaticVertexBuffers.PositionVertexBuffer.GetStride();
 
@@ -1317,6 +1318,7 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 
 			Initializer.OwnerName = MeshObject->GetAssetPathName(LODIndex);
 			Initializer.IndexBuffer = IndexBufferRHI;
+			Initializer.IndexBufferStride = IndexBufferStride;
 			Initializer.GeometryType = RTGT_Triangles;
 			Initializer.bFastBuild = true;
 			Initializer.bAllowUpdate = true;

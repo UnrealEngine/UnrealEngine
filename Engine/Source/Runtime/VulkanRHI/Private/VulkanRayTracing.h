@@ -198,6 +198,7 @@ public:
 
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;
+	using FRHIRayTracingGeometry::ValidateIndexBufferStride;
 	
 	void RemoveCompactionRequest();
 	void CompactAccelerationStructure(FVulkanCommandBuffer& CmdBuffer, uint64 InSizeAfterCompaction);

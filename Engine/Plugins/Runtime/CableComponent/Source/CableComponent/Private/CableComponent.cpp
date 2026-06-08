@@ -611,6 +611,7 @@ public:
 		static int32 DebugNumber = 0;
 		Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 		Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+		Initializer.IndexBufferStride = IndexBuffer.IndexBufferRHI->GetStride();
 		Initializer.TotalPrimitiveCount = IndexBuffer.NumIndices / 3;
 		Initializer.GeometryType = RTGT_Triangles;
 		Initializer.bFastBuild = true;

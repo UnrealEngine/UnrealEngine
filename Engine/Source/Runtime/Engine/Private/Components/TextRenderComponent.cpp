@@ -1171,6 +1171,7 @@ void FTextRenderSceneProxy::UpdateRayTracingGeometry_RenderingThread(FRHICommand
 	FRayTracingGeometryInitializer Initializer;
 	Initializer.DebugName = FDebugName(DebugName, DebugNumber++);
 	Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = sizeof(uint32); // FDynamicMeshIndexBuffer32
 	Initializer.TotalPrimitiveCount = IndexBuffer.Indices.Num() / 3;
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.bFastBuild = true;

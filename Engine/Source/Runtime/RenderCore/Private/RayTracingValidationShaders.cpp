@@ -30,7 +30,7 @@ void FRayTracingValidateGeometryBuildParamsCS::Dispatch(FRHICommandList& RHICmdL
 		return;
 	}
 
-	const uint32 IndexStride = Initializer.IndexBuffer->GetStride();
+	const uint32 IndexStride = Initializer.GetIndexBufferStride();
 
 	const FRawBufferShaderResourceViewInitializer IBViewInitializer(Initializer.IndexBuffer);
 	FShaderResourceViewRHIRef IndexBufferSRV = RHICmdList.CreateShaderResourceView(IBViewInitializer.Buffer, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(IBViewInitializer.Buffer));

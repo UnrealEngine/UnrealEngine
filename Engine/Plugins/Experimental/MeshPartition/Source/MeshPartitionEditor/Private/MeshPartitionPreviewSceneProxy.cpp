@@ -276,6 +276,7 @@ void FMegaMeshCustomPreviewSceneProxy::InitRayTracingGeometry(FRHICommandListBas
 
 	FRayTracingGeometryInitializer Initializer;
 	Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+	Initializer.IndexBufferStride = IndexBuffer.IndexBufferRHI->GetStride();
 	Initializer.TotalPrimitiveCount = IndexBuffer.Indices.Num() / 3;
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.bFastBuild = true;

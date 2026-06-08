@@ -819,6 +819,7 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 						Initializer.bAllowUpdate = false;
 						Initializer.TotalPrimitiveCount = 0;
 						Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
+						Initializer.IndexBufferStride = MeshResource.IndexBuffer.Is32Bit() ? 4 : 2;
 
 						{
 							const FGeometryCollectionMeshElement& Section = MeshDescription.SubSections[SectionIndex];

@@ -687,6 +687,7 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 					{
 						FRayTracingGeometryInitializer NewRayTracingGeometryInitializer = RayTracingGeometryInitializer;
 						NewRayTracingGeometryInitializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
+						NewRayTracingGeometryInitializer.IndexBufferStride = Section->IndexBuffer.IndexBufferRHI->GetStride();
 						NewRayTracingGeometryInitializer.TotalPrimitiveCount = TotalPrimitiveCount;
 						NewRayTracingGeometryInitializer.Segments = MoveTemp(Segments);
 
@@ -1434,6 +1435,7 @@ void FGeometryCacheSceneProxy::InitRayTracing(FRHICommandListBase& RHICmdList)
 			if (Initializer.TotalPrimitiveCount > 0)
 			{
 				Initializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
+				Initializer.IndexBufferStride = Section->IndexBuffer.IndexBufferRHI->GetStride();
 			}
 
 			Section->RayTracingGeometry.SetInitializer(Initializer);

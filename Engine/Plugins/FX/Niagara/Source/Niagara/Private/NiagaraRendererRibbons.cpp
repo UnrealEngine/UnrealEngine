@@ -1249,6 +1249,7 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 		RayTracingGeometry.Initializer.IndexBuffer = RenderingViewResources->IndexBuffer->IndexBufferRHI;
 		RayTracingGeometry.Initializer.IndexBufferOffset = RenderingViewResources->IndexBuffer->FirstIndex * RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
+		RayTracingGeometry.Initializer.IndexBufferStride = RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	RayTracingInstance.MaterialsView = CollectorMeshBatches;

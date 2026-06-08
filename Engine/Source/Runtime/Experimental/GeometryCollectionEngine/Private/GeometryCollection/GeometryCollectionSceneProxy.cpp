@@ -537,6 +537,7 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 			Initializer.bAllowUpdate = false;
 			Initializer.TotalPrimitiveCount = 0;
 			Initializer.IndexBuffer = MeshResource.IndexBuffer.IndexBufferRHI;
+			Initializer.IndexBufferStride = MeshResource.IndexBuffer.Is32Bit() ? 4 : 2;
 
 			RayTracingGeometry.SetInitializer(Initializer);
 

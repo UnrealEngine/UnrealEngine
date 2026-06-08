@@ -3425,7 +3425,7 @@ static bool GeometryUsesLinearSweptSpheres(const FRayTracingGeometryInitializer&
 	return Initializer.GeometryType == RTGT_LinearSweptSpheres;
 }
 
-static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitializer& Initializer, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> Output)
+static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitializer& Initializer, TArrayView<D3D12_RAYTRACING_GEOMETRY_DESC> Output, bool bForSizing = false)
 {
 	check(Output.Num() == Initializer.Segments.Num());
 	check(!GeometryUsesLinearSweptSpheres(Initializer));
@@ -3462,8 +3462,10 @@ static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitialize
 
 			if (Initializer.IndexBuffer)
 			{
-				uint32 IndexStride = Initializer.IndexBuffer->GetStride();
-				check(Initializer.IndexBuffer->GetSize() >=
+				uint32 IndexStride = Initializer.GetIndexBufferStride();
+				// Only validate against the live index buffer during an actual build (RHI thread, buffers resident).
+				// During the sizing pass the index buffer may be a streaming placeholder and not yet valid.
+				check(bForSizing || Initializer.IndexBuffer->GetSize() >=
 					  (Segment.FirstPrimitive + Segment.NumPrimitives) * FD3D12RayTracingGeometry::IndicesPerTriangle * IndexStride + Initializer.IndexBufferOffset);
 
 				// In some cases the geometry is created with 16 bit index buffer, but it's 32 bit at build time.
@@ -3503,7 +3505,7 @@ static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitialize
 		ComputedPrimitiveCountForValidation);
 }
 #if WITH_NVAPI
-static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitializer& Initializer, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> Output)
+static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitializer& Initializer, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> Output, bool bForSizing = false)
 {
 	check(GeometryUsesLinearSweptSpheres(Initializer)); // This function is only for LSS primitives, otherwise use main D3D path
 	check(Output.Num() == Initializer.Segments.Num());
@@ -3533,8 +3535,10 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 
 			checkf(Segment.VertexBufferStride >= sizeof(FVector4f), TEXT("LSS vertex buffer must contain at least float4 that defines control point."));
 
-			uint32 IndexStride = Initializer.IndexBuffer->GetStride();
-			check(Initializer.IndexBuffer->GetSize() >=
+			uint32 IndexStride = Initializer.GetIndexBufferStride();
+			// Only validate against the live index buffer during an actual build (RHI thread, buffers resident).
+			// During the sizing pass the index buffer may be a streaming placeholder and not yet valid.
+			check(bForSizing || Initializer.IndexBuffer->GetSize() >=
 				(Segment.FirstPrimitive + Segment.NumPrimitives) * FD3D12RayTracingGeometry::IndicesPerLinearSweptSphere * IndexStride + Initializer.IndexBufferOffset);
 
 			Desc.lss = {};
@@ -3595,13 +3599,13 @@ FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingGeometry
 	if (GeometryUsesLinearSweptSpheres(Initializer))
 	{
 		GeometryDescsEx.SetNumUninitialized(Initializer.Segments.Num());
-		TranslateRayTracingGeometryDescsEx(Initializer, GeometryDescsEx);
+		TranslateRayTracingGeometryDescsEx(Initializer, GeometryDescsEx, /*bForSizing*/ true);
 	}
 	else
 #endif
 	{
 		GeometryDescs.SetNumUninitialized(Initializer.Segments.Num());
-		TranslateRayTracingGeometryDescs(Initializer, GeometryDescs);
+		TranslateRayTracingGeometryDescs(Initializer, GeometryDescs, /*bForSizing*/ true);
 	}
 
 	PrebuildDescInputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
@@ -3808,7 +3812,7 @@ FString GetGeometryInitializerDebugString(const FRayTracingGeometryInitializer& 
 	Result << " NumPrims=" << Initializer.TotalPrimitiveCount;
 	if (Initializer.IndexBuffer)
 	{
-		Result << " IndexStride=" << Initializer.IndexBuffer->GetStride();
+		Result << " IndexStride=" << Initializer.GetIndexBufferStride();
 	}
 	else
 	{
@@ -4106,7 +4110,7 @@ bool FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 		SRVDesc.Format = DXGI_FORMAT_R32_TYPELESS;
 		SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 		SRVDesc.Buffer.FirstElement = (Initializer.IndexBufferOffset + IndexBuffer->ResourceLocation.GetOffsetFromBaseOfResource()) >> 2u;
-		SRVDesc.Buffer.NumElements = FMath::Max((uint32)1, ((MaxPrimitiveCount * PerPrimitiveIndexCount * IndexBuffer->GetStride()) + 3) >> 2u);
+		SRVDesc.Buffer.NumElements = FMath::Max((uint32)1, ((MaxPrimitiveCount * PerPrimitiveIndexCount * Initializer.GetIndexBufferStride()) + 3) >> 2u);
 		SRVDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
 		SRVDesc.Buffer.StructureByteStride = 0;
 
@@ -4345,8 +4349,9 @@ void FD3D12RayTracingGeometry::SetupHitGroupSystemParameters(uint32 InGPUIndex)
 		HitGroupSystemParametersForThisGPU.Reset(Initializer.Segments.Num());
 
 		FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference(), InGPUIndex);
-		const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
+		const uint32 IndexStride = IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
 		const uint32 LocalIndicesPerPrimitive = Initializer.GeometryType == RTGT_LinearSweptSpheres ? IndicesPerLinearSweptSphere : IndicesPerTriangle;
+
 		for (int32 SegmentIndex = 0; SegmentIndex < Initializer.Segments.Num(); ++SegmentIndex)
 		{
 			const FRayTracingGeometrySegment& Segment = Initializer.Segments[SegmentIndex];
@@ -4391,11 +4396,11 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 
 	if (Initializer.IndexBuffer)
 	{
-		checkf(Initializer.IndexBuffer->GetStride() == 2 || Initializer.IndexBuffer->GetStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
+		checkf(Initializer.GetIndexBufferStride() == 2 || Initializer.GetIndexBufferStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
 	}
 
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	const uint32 IndexStride = Initializer.IndexBuffer ? Initializer.IndexBuffer->GetStride() : 0;
+	const uint32 IndexStride = Initializer.IndexBuffer ? Initializer.GetIndexBufferStride() : 0;
 	const bool bIsUpdate = BuildMode == EAccelerationStructureBuildMode::Update;
 
 	// Make sure we have the right amount of space reserved
@@ -4403,6 +4408,9 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 	checkf(BuffersValid(GPUIndex), TEXT("Index & vertex buffers should be valid (not streamed out) when building the acceleration structure '%s' (owner '%s')"),
 		DebugName.IsNone() ? TEXT("UNKNOWN") : *DebugName.ToString(),
 		OwnerName.IsNone() ? TEXT("UNKNOWN") : *OwnerName.ToString());
+
+	// Buffers are resident at build time, so the captured stride must match the live buffer.
+	ValidateIndexBufferStride();
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 		
@@ -4524,11 +4532,11 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 	check(GeometryUsesLinearSweptSpheres(GetInitializer()));
 	if (Initializer.IndexBuffer)
 	{
-		checkf(Initializer.IndexBuffer->GetStride() == 2 || Initializer.IndexBuffer->GetStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
+		checkf(Initializer.GetIndexBufferStride() == 2 || Initializer.GetIndexBufferStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
 	}
 
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	const uint32 IndexStride = Initializer.IndexBuffer ? Initializer.IndexBuffer->GetStride() : 0;
+	const uint32 IndexStride = Initializer.GetIndexBufferStride();
 	const bool bIsUpdate = BuildMode == EAccelerationStructureBuildMode::Update;
 
 	// Make sure we've reserved the right amount of space
@@ -4536,6 +4544,9 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 	checkf(BuffersValid(GPUIndex), TEXT("Index & vertex buffers should be valid (not streamed out) when building the acceleration structure '%s' (owner '%s')"),
 		DebugName.IsNone() ? TEXT("UNKNOWN") : *DebugName.ToString(),
 		OwnerName.IsNone() ? TEXT("UNKNOWN") : *OwnerName.ToString());
+
+	// Buffers are resident at build time, so the captured stride must match the live buffer.
+	ValidateIndexBufferStride();
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
 		

@@ -1044,6 +1044,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 						{
 							FRayTracingGeometryInitializer GeometryInitializer;
 							GeometryInitializer.IndexBuffer = Landscape.SharedBuffers->ZeroOffsetIndexBuffers[0]->IndexBufferRHI;
+							GeometryInitializer.IndexBufferStride = Landscape.SharedBuffers->ZeroOffsetIndexBuffers[0]->IndexBufferRHI->GetStride();
 							GeometryInitializer.TotalPrimitiveCount = NumPrimitives;
 							GeometryInitializer.GeometryType = RTGT_Triangles;
 							GeometryInitializer.bFastBuild = false;

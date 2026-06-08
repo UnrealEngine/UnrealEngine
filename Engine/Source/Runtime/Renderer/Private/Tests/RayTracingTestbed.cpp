@@ -157,6 +157,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 	FRayTracingGeometryInitializer GeometryInitializer;
 	GeometryInitializer.DebugName = FName("DebugTriangle");
 	GeometryInitializer.IndexBuffer = IndexBuffer;
+	GeometryInitializer.IndexBufferStride = sizeof(uint16);
 	GeometryInitializer.GeometryType = RTGT_Triangles;
 	GeometryInitializer.bFastBuild = false;
 	FRayTracingGeometrySegment Segment;

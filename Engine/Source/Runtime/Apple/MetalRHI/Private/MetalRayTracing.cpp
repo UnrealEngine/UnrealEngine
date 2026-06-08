@@ -1837,7 +1837,7 @@ static void FillPrimitiveAccelerationStructureDesc(FMetalDevice& Device, MTL::Pr
 				GeometryDescriptor->setIndexType(IndexBuffer->GetIndexType());
 				GeometryDescriptor->setIndexBuffer(IndexBufferRes ? IndexBufferRes->GetMTLBuffer() : nullptr);
 				
-				const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
+				const uint32 IndexStride = Initializer.GetIndexBufferStride();
 				uint32 IndexBufferOffset = Initializer.IndexBufferOffset + IndexStride * Segment.FirstPrimitive * FMetalRayTracingGeometry::IndicesPerPrimitive;
 				GeometryDescriptor->setIndexBufferOffset(IndexBufferRes ? IndexBufferRes->GetOffset() + IndexBufferOffset : 0);
 			}
@@ -1942,15 +1942,7 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHIC
 	bHasPendingCompactionRequests(false),
 	Device(InDevice)
 {
-	uint32 IndexBufferStride = 0;
-
-	if (Initializer.IndexBuffer)
-	{
-		// In case index buffer in initializer is not yet in valid state during streaming we assume the geometry is using UINT32 format.
-		IndexBufferStride = Initializer.IndexBuffer->GetSize() > 0
-			? Initializer.IndexBuffer->GetStride()
-			: 4;
-	}
+	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
 	checkf(!Initializer.IndexBuffer || (IndexBufferStride == 2 || IndexBufferStride == 4), TEXT("Index buffer must be 16 or 32 bit if in use."));
 
 	RebuildDescriptors();
@@ -2328,7 +2320,7 @@ void FMetalRayTracingGeometry::SetupHitGroupSystemParameters()
 	HitGroupSystemParameters.Reset(Initializer.Segments.Num());
 
 	FMetalRHIBuffer* IndexBuffer = ResourceCast(Initializer.IndexBuffer.GetReference());
-	const uint32 IndexStride = IndexBuffer ? IndexBuffer->GetStride() : 0;
+	const uint32 IndexStride = Initializer.GetIndexBufferStride();
 	
 	if(IndexBuffer)
 	{
@@ -2634,6 +2626,9 @@ void FMetalRHICommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRa
 	{
 		FMetalRayTracingGeometry* const Geometry = ResourceCast(P.Geometry.GetReference());
 		const bool bIsUpdate = P.BuildMode == EAccelerationStructureBuildMode::Update;
+
+		// Buffers are resident at build time, so the captured stride must match the live buffer.
+		Geometry->ValidateIndexBufferStride();
 
 		Geometry->RebuildDescriptors();
 		Geometry->SizeInfo = CalcRayTracingGeometrySize(Device, Geometry->AccelerationStructureDescriptor);

@@ -3214,6 +3214,7 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 							PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 							SectionRayTracingState.Geometry.Initializer.IndexBuffer = BatchElement.IndexBuffer->IndexBufferRHI;
+							SectionRayTracingState.Geometry.Initializer.IndexBufferStride = BatchElement.IndexBuffer->IndexBufferRHI->GetStride();
 							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							// Recreate the dynamic vertex buffer if the LOD changed - different primitive count

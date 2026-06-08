@@ -94,6 +94,7 @@ namespace
 				FRayTracingGeometryInitializer Initializer;
 				Initializer.DebugName = GetOwnerName();
 				Initializer.IndexBuffer = IndexBuffer.IndexBufferRHI;
+				Initializer.IndexBufferStride = IndexBuffer.IndexBufferRHI->GetStride();
 				Initializer.TotalPrimitiveCount = IndexBuffer.Indices.Num() / 3;
 				Initializer.GeometryType = RTGT_Triangles;
 				Initializer.bFastBuild = true;

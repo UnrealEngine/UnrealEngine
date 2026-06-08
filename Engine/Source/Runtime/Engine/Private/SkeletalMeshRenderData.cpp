@@ -903,6 +903,7 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 	{
 		FPositionVertexBuffer* PositionVertexBufferPtr = &LODData.StaticVertexBuffers.PositionVertexBuffer;
 		FRawStaticIndexBuffer16or32Interface* IndexBufferPtr = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+		const uint32 IndexBufferStride = LODData.MultiSizeIndexContainer.GetDataTypeSize();
 
 		uint32 TrianglesCount = 0;
 		for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); SectionIndex++)
@@ -913,7 +914,7 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 
 		TArray<FSkelMeshRenderSection>* RenderSections = &LODData.RenderSections;
 		ENQUEUE_RENDER_COMMAND(InitSkeletalRenderStaticRayTracingGeometry)(UE::RenderCommandPipe::SkeletalMesh,
-			[PositionVertexBufferPtr, IndexBufferPtr, TrianglesCount, RenderSections,
+			[PositionVertexBufferPtr, IndexBufferPtr, IndexBufferStride, TrianglesCount, RenderSections,
 			LODIndex = LODIndex,
 			SkelMeshRenderData = this,
 			&RayTracingGeometry = LODData.StaticRayTracingGeometry,
@@ -922,6 +923,7 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 			{
 				FRayTracingGeometryInitializer Initializer;
 				Initializer.IndexBuffer = IndexBufferPtr->IndexBufferRHI;
+				Initializer.IndexBufferStride = IndexBufferStride;
 				Initializer.TotalPrimitiveCount = TrianglesCount;
 				Initializer.GeometryType = RTGT_Triangles;
 				Initializer.bFastBuild = false;

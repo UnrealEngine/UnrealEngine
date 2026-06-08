@@ -910,6 +910,7 @@ void FWaterMeshSceneProxy::SetupRayTracingInstances(FRHICommandListBase& RHICmdL
 		FRayTracingGeometryInitializer Initializer;
 		static const FName DebugName("FWaterMeshSceneProxy");		
 		Initializer.IndexBuffer = WaterVertexFactories[DensityIndex]->IndexBuffer->IndexBufferRHI;
+		Initializer.IndexBufferStride = WaterVertexFactories[DensityIndex]->IndexBuffer->IndexBufferRHI->GetStride();
 		Initializer.GeometryType = RTGT_Triangles;
 		Initializer.bFastBuild = true;
 		Initializer.bAllowUpdate = true;

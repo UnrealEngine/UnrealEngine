@@ -44,6 +44,7 @@ public:
 
 	using FRHIRayTracingGeometry::Initializer;
 	using FRHIRayTracingGeometry::SizeInfo;
+	using FRHIRayTracingGeometry::ValidateIndexBufferStride;
 
 	MTL::PrimitiveAccelerationStructureDescriptor* AccelerationStructureDescriptor = nullptr;
 

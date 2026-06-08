@@ -159,6 +159,7 @@ void FLidarPointCloudRayTracingGeometry::Initialize(int32 NumPoints)
 
 	FRayTracingGeometryInitializer NewInitializer;
 	NewInitializer.IndexBuffer = GLidarPointCloudIndexBuffer.IndexBufferRHI;
+	NewInitializer.IndexBufferStride = GLidarPointCloudIndexBuffer.IndexBufferRHI->GetStride();
 	NewInitializer.TotalPrimitiveCount = NumPrimitives;
 	NewInitializer.GeometryType = RTGT_Triangles;
 	NewInitializer.bFastBuild = true;

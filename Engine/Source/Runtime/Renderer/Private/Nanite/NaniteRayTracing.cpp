@@ -2058,6 +2058,7 @@ namespace Nanite
 					Initializer.bAllowCompaction = false;
 
 					Initializer.IndexBuffer = IndexBuffer->GetRHI();
+					Initializer.IndexBufferStride = sizeof(uint32);
 					Initializer.IndexBufferOffset = IndexBufferOffset * sizeof(uint32);
 
 					Initializer.TotalPrimitiveCount = 0;
