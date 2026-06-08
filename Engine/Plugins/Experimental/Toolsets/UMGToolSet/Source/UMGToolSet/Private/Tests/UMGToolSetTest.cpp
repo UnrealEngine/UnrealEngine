@@ -2307,6 +2307,7 @@ void FUMGToolSetTest_CompileErrors::Define()
 			TSubclassOf<UUserWidget>(TestParent));
 		TestNotNull(TEXT("BP created"), BP);
 		if (!BP) return;
+		UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
 
 		// Compile should fail because mandatory BindWidget properties aren't satisfied
 		bool bResult = UUMGToolSet::CompileWidgetBlueprint(BP);
@@ -2331,6 +2332,8 @@ void FUMGToolSetTest_CompileErrors::Define()
 			UMGToolSetTest::TestMountPoint, BPName,
 			TSubclassOf<UUserWidget>(TestParent));
 		if (!BP) return;
+
+		UUMGToolSet::AddWidget(BP, UVerticalBox::StaticClass(), TEXT("VBox"), nullptr);
 
 		bool bResult = UUMGToolSet::CompileWidgetBlueprint(BP);
 		TestFalse(TEXT("Compile fails"), bResult);
