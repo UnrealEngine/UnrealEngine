@@ -737,6 +737,10 @@ TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand&
 		}
 	}
 
+	// Keep shelved files sorted by depot path to match the invariant established in FChangelistData::Parse,
+	// so callers (e.g. the shelf-vs-local compare in FModelInterface) can rely on a consistent order.
+	Algo::StableSortBy(NewShelvedFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+
 	return NewShelvedFiles;
 }
 

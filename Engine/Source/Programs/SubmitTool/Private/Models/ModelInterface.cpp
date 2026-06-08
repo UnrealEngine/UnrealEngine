@@ -760,9 +760,8 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				}
 				else
 				{
-					// Sort and compare open vs. shelved files
-					Algo::StableSortBy(LocalFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
-					Algo::StableSortBy(ShelvedFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+					// Both lists are already sorted by depot path at their source (FChangelistData::Parse and
+					// FChangelistService::ParseShelvedFilesFromP4), so we can compare positionally without re-sorting.
 					bShelfDiffers = !Algo::Compare(LocalFiles, ShelvedFiles,
 						[](const FSCFileRef& A, const FSCFileRef& B)
 						{
