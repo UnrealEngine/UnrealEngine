@@ -50,6 +50,8 @@
 
 extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse;
+extern TAutoConsoleVariable<bool> CVarHttpReturnResponseOnError;
+extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToReturnResponseOnError;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect;
 extern TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly;
@@ -667,14 +669,49 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request connect timeout", 
 	HttpRequest->SetURL(UrlToTestMethods());
 	HttpRequest->SetVerb(TEXT("GET"));
 
-	const double StartTime = FPlatformTime::Seconds();
+	bool bExpectNullResponse = true;
 
-	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime, ExpectedTimeoutDuration](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+	const bool bPrevReturnResponseOnError = CVarHttpReturnResponseOnError->GetBool();
+	OnExitCallback.AddLambda([bPrevReturnResponseOnError]() {
+		CVarHttpReturnResponseOnError->Set(bPrevReturnResponseOnError);
+	});
+
+	SECTION("Global CVar Disabled")
+	{
+		CVarHttpReturnResponseOnError->Set(false);
+	}
+
+	SECTION("URL pattern CVar")
+	{
+		CVarHttpReturnResponseOnError->Set(false);
+		CVarHttpUrlPatternsToReturnResponseOnError->Set(*UrlDomain());
+		bExpectNullResponse = false;
+		OnExitCallback.AddLambda([]() {
+			CVarHttpUrlPatternsToReturnResponseOnError->Set(TEXT(""));
+		});
+	}
+
+	SECTION("Global CVar")
+	{
+		CVarHttpReturnResponseOnError->Set(true);
+		bExpectNullResponse = false;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime, ExpectedTimeoutDuration, bExpectNullResponse](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(!bSucceeded);
-		CHECK(HttpResponse == nullptr);
 		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ConnectionError);
-		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		if (bExpectNullResponse)
+		{
+			CHECK(HttpResponse == nullptr);
+		}
+		else
+		{
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 0);
+		}
+		const double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
 		CHECK(FMath::IsNearlyEqual(DurationInSeconds, ExpectedTimeoutDuration, UE_HTTP_CONNECTION_TIMEOUT_MAX_DEVIATION));
 	});
 	HttpRequest->ProcessRequest();
@@ -2461,15 +2498,50 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during 
 		Request->CancelRequest();
 	});
 
+	bool bExpectNullResponse = true;
+
+	const bool bPrevReturnResponseOnError = CVarHttpReturnResponseOnError->GetBool();
+	OnExitCallback.AddLambda([bPrevReturnResponseOnError]() {
+		CVarHttpReturnResponseOnError->Set(bPrevReturnResponseOnError);
+	});
+
+	SECTION("Global CVar Disabled")
+	{
+		CVarHttpReturnResponseOnError->Set(false);
+	}
+
+	SECTION("URL pattern CVar")
+	{
+		CVarHttpReturnResponseOnError->Set(false);
+		CVarHttpUrlPatternsToReturnResponseOnError->Set(TEXT("mock_status"));
+		bExpectNullResponse = false;
+		OnExitCallback.AddLambda([]() {
+			CVarHttpUrlPatternsToReturnResponseOnError->Set(TEXT(""));
+		});
+	}
+
+	SECTION("Global CVar")
+	{
+		CVarHttpReturnResponseOnError->Set(true);
+		bExpectNullResponse = false;
+	}
+
 	const double StartTime = FPlatformTime::Seconds();
-	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime, bExpectNullResponse](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::Cancelled);
 		CHECK(!bSucceeded);
-		CHECK(HttpResponse == nullptr);
-
+		if (bExpectNullResponse)
+		{
+			CHECK(HttpResponse == nullptr);
+		}
+		else
+		{
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 0);
+		}
 		// Will not wait for 2s(RetryAfter) if canceled during WillRetry delegate
-		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		const double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
 		CHECK(FMath::IsNearlyEqual(DurationInSeconds, 0.0, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
 	});
 
@@ -2508,16 +2580,50 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Request can be canceled during 
 	});
 
 	uint32 CancelAfter = 2;
+	bool bExpectNullResponse = true;
+
+	const bool bPrevReturnResponseOnError = CVarHttpReturnResponseOnError->GetBool();
+	OnExitCallback.AddLambda([bPrevReturnResponseOnError]() {
+		CVarHttpReturnResponseOnError->Set(bPrevReturnResponseOnError);
+	});
+
+	SECTION("Global CVar Disabled")
+	{
+		CVarHttpReturnResponseOnError->Set(false);
+	}
+
+	SECTION("URL pattern CVar")
+	{
+		CVarHttpReturnResponseOnError->Set(false);
+		CVarHttpUrlPatternsToReturnResponseOnError->Set(TEXT("mock_status"));
+		bExpectNullResponse = false;
+		OnExitCallback.AddLambda([]() {
+			CVarHttpUrlPatternsToReturnResponseOnError->Set(TEXT(""));
+		});
+	}
+
+	SECTION("Global CVar")
+	{
+		CVarHttpReturnResponseOnError->Set(true);
+		bExpectNullResponse = false;
+	}
 
 	const double StartTime = FPlatformTime::Seconds();
-	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime, CancelAfter](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+	HttpRequest->OnProcessRequestComplete().BindLambda([StartTime, CancelAfter, bExpectNullResponse](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
 		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::Cancelled);
 		CHECK(!bSucceeded);
-		CHECK(HttpResponse == nullptr);
-
+		if (bExpectNullResponse)
+		{
+			CHECK(HttpResponse == nullptr);
+		}
+		else
+		{
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 0);
+		}
 		// Will not wait for total 4s(RetryAfter) if canceled during back off
-		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		const double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
 		CHECK(FMath::IsNearlyEqual(DurationInSeconds, CancelAfter, HTTP_TIME_DIFF_TOLERANCE_OF_REQUEST));
 	});
 

@@ -371,6 +371,7 @@ protected:
 	HTTP_API void UpdateUrlPatternsToInspect(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar);
+	HTTP_API void UpdateUrlPatternsToReturnResponseOnError(IConsoleVariable* CVar);
 
 protected:
 	/** List of Http requests that are actively being processed */
@@ -512,6 +513,7 @@ PACKAGE_SCOPE:
 
 	HTTP_API bool ShouldInspect(FStringView Url) const;
 	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
+	HTTP_API bool ShouldReturnResponseOnError(FStringView Url) const;
 
 	HTTP_API TOptional<FMockResponse> GetMockResponse(FStringView Url, FStringView Verb) const;
 
@@ -528,4 +530,7 @@ PACKAGE_SCOPE:
 protected:
 	TArray<TPair<FUrlToMatch, FMockResponse>> UrlPatternsToMockResponse;
 	mutable FCriticalSection UrlPatternsToMockResponseCriticalSection;
+
+	TArray<FString> UrlPatternsToReturnResponseOnError;
+	mutable FCriticalSection UrlPatternsToReturnResponseOnErrorCriticalSection;
 };

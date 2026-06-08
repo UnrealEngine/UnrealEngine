@@ -267,6 +267,8 @@ public:
 	TSharedPtr<FMockRetryManager> HttpRetryManager;
 };
 
+DECLARE_MULTICAST_DELEGATE(FHttpTestOnExitDelegate);
+
 class FWaitUntilCompleteHttpFixture : public FHttpModuleTestFixture
 {
 public:
@@ -283,6 +285,8 @@ public:
 		WaitUntilAllHttpRequestsComplete();
 
 		CHECK(ExpectingExtraCallbacks == 0);
+
+		OnExitCallback.Broadcast();
 
 		HttpModule->GetHttpManager().OnRequestAdded().Remove(AddedHandle);
 		HttpModule->GetHttpManager().OnRequestCompleted().Remove(CompletedHandle);
@@ -330,4 +334,5 @@ public:
 	uint32 ExpectingExtraCallbacks = 0;
 	FDelegateHandle AddedHandle;
 	FDelegateHandle CompletedHandle;
+	FHttpTestOnExitDelegate OnExitCallback;
 };

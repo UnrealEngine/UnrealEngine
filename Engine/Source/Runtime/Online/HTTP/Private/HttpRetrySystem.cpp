@@ -331,6 +331,12 @@ void FHttpRetrySystem::FRequest::HttpOnProcessRequestComplete(FHttpRequestPtr In
 		bResultSucceeded = bLastSucceeded;
 	}
 
+	if (!ResultResponse && !bResultSucceeded && FHttpModule::Get().GetHttpManager().ShouldReturnResponseOnError(HttpRequest->GetURL()))
+	{
+		StaticCastSharedRef<FHttpRequestCommon>(HttpRequest)->BuildErrorResponse();
+		ResultResponse = HttpRequest->GetResponse();
+	}
+
 	LLM_SCOPE_BYTAG(HTTP);
 	OnProcessRequestComplete().ExecuteIfBound(SelfPtr, ResultResponse, bResultSucceeded);
 

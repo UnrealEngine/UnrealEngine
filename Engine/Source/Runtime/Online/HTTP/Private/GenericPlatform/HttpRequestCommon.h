@@ -71,6 +71,8 @@ public:
 	HTTP_API void SetStatus(EHttpRequestStatus::Type InCompletionStatus);
 	HTTP_API void SetFailureReason(EHttpFailureReason InFailureReason);
 
+	HTTP_API void BuildErrorResponse();
+
 protected:
 	/**
 	 * Check if this request is valid or allowed, before actually process the request

@@ -169,6 +169,15 @@ void FHttpRequestCommon::InitResponse()
 	}
 }
 
+void FHttpRequestCommon::BuildErrorResponse()
+{
+	InitResponse();
+	ResponseCommon->SetResponseCode(EHttpResponseCodes::Unknown);
+	ResponseCommon->SetRequestStatus(EHttpRequestStatus::Failed);
+	ResponseCommon->SetRequestFailureReason(FailureReason);
+	ResponseCommon->bIsReady = true;
+}
+
 void FHttpRequestCommon::PopulateUserAgentHeader()
 {
 	if (GetHeader(TEXT("User-Agent")).IsEmpty())
@@ -879,6 +888,11 @@ void FHttpRequestCommon::OnFinishRequest(bool bSucceeded)
 	else
 	{
 		HandleRequestFailed();
+
+		if (!ResponseCommon && FHttpModule::Get().GetHttpManager().ShouldReturnResponseOnError(GetURL()))
+		{
+			BuildErrorResponse();
+		}
 	}
 
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), ResponseCommon, bSucceeded);
