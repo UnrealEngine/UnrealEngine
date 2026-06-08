@@ -5,7 +5,9 @@
 // IWYU pragma: begin_exports
 
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"  // jira SOL-6812: Remove this.
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "HAL/CriticalSection.h"
+#endif
 #include "Misc/MTAccessDetector.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"

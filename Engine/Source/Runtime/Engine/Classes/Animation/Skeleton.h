@@ -17,7 +17,9 @@
 #include "Animation/PreviewAssetAttachComponent.h"
 #include "Animation/SmartName.h"
 #include "Engine/AssetUserData.h"
-#include "HAL/CriticalSection.h"  // jira SOL-6812: Remove this (duplicate include).
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "HAL/CriticalSection.h"
+#endif
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
 #include "Delegates/DelegateCombinations.h"

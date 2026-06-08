@@ -6,7 +6,6 @@
 #include "Delegates/Delegate.h"
 #include "Features/IModularFeature.h"
 #include "Features/IModularFeatures.h"
-#include "HAL/CriticalSection.h"  // jira SOL-6812: Remove this.
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/NameTypes.h"
 
