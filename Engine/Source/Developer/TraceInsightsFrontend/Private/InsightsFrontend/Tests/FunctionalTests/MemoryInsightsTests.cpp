@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Misc/AutomationTest.h"
-
-#if WITH_AUTOMATION_TESTS
-
 #include "AutomationDriverCommon.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Widgets/SWindow.h"
 
@@ -27,12 +24,15 @@ DECLARE_LOG_CATEGORY_EXTERN(MemoryInsightsTests, Log, All);
 namespace UE::Insights::Automation
 {
 
-BEGIN_DEFINE_SPEC(FAutomationDriverUnrealInsightsHubMemoryInsightsTest, TestNames::GetFrontendTestBaseName() + TEXT("MemoryInsights"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
-	FAutomationDriverPtr Driver;
-	TSharedPtr<SWindow> AutomationWindow;
-END_DEFINE_SPEC(FAutomationDriverUnrealInsightsHubMemoryInsightsTest)
 
-void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
+
+#if WITH_AUTOMATION_TESTS
+
+BEGIN_DEFINE_SPEC(FAutomationDriverUnrealInsightsHubMemoryInsightsTest, TestNames::GetHubTestBaseName() + TEXT("MemoryInsights"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+	FAutomationDriverPtr Driver;
+TSharedPtr<SWindow> AutomationWindow;
+END_DEFINE_SPEC(FAutomationDriverUnrealInsightsHubMemoryInsightsTest)
+	void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
 {
 	BeforeEach([this]()
 		{
@@ -158,6 +158,5 @@ void FAutomationDriverUnrealInsightsHubMemoryInsightsTest::Define()
 		});
 }
 
-} //namespace UE::Insights::Automation
-
 #endif // WITH_AUTOMATION_TESTS
+} //namespace UE::Insights::Automation
