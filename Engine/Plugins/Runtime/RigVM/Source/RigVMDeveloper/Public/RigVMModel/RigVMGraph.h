@@ -163,7 +163,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API TSubclassOf<URigVMSchema> GetSchemaClass() const;
 
-	// Sets the schema class on the graph`
+	// Sets the schema class on the graph
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API void SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass);
 

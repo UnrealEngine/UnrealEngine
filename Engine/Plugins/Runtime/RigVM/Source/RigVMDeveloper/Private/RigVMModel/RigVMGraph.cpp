@@ -484,16 +484,21 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputVariables() const
 
 URigVMSchema* URigVMGraph::GetSchema() const
 {
-return GetSchemaClass()->GetDefaultObject<URigVMSchema>();
+	// Fall back to the base schema only for the purpose of dereferencing here.
+	// GetSchemaClass() intentionally preserves a nullptr SchemaClass so that callers
+	// (e.g. FRigVMClient::AddModel/CreateController) can detect an unset schema and
+	// substitute the client's DefaultSchemaClass instead of the restrictive base schema.
+	TSubclassOf<URigVMSchema> ResolvedClass = SchemaClass;
+	if (!SchemaClass)
+	{
+		ResolvedClass = URigVMSchema::StaticClass();
+	}
+	return ResolvedClass->GetDefaultObject<URigVMSchema>();
 }
 
 TSubclassOf<URigVMSchema> URigVMGraph::GetSchemaClass() const
 {
-	if (SchemaClass)
-	{
-		return SchemaClass;
-	}
-	return URigVMSchema::StaticClass();
+	return SchemaClass;
 }
 
 void URigVMGraph::SetSchemaClass(TSubclassOf<URigVMSchema> InSchemaClass)
