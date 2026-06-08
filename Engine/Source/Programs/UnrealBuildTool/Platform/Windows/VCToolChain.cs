@@ -3576,6 +3576,14 @@ namespace UnrealBuildTool
 				PrerequisiteItems.Add(ResponseFile);
 			}
 
+			if (bMergeModules && LinkEnvironment.bIsBuildingDLL)
+			{
+				// Merged module links are extremely heavy. We risk running out of memory if we don't run these link actions serially.
+				// This is an inelegant workaround, but it's simple. Weight is defined in relation to CPU, so we set it to the max
+				// number of cores, even if MSVC links use relatively little CPU.
+				LinkAction.Weight = SystemUtils.GetLogicalProcessorCount();
+			}
+
 			LinkAction.RootPaths = LinkEnvironment.RootPaths;
 			string ReadableArch = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
 			LinkAction.CommandDescription += $"Link [{ReadableArch}]";
