@@ -40,7 +40,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "Templates/UniquePtr.h"
 #include "TextureResource.h"
-
+#include "MaterialCachedData.h"
 
 #include "IMaterialBakingModule.h"
 #include "MaterialBakingStructures.h"
@@ -788,6 +788,26 @@ public:
 	virtual bool CheckInValidStateForCompilation(class FMaterialCompiler* Compiler) const override
 	{
 		return Material && Material->CheckInValidStateForCompilation(Compiler);
+	}
+
+	virtual bool HasFirstPersonOutput() const override
+	{
+		return GetCachedExpressionData().bHasFirstPersonOutput;
+	}
+
+	virtual bool HasDisplacementConnected() const override
+	{
+		return GetCachedExpressionData().IsPropertyConnected(MP_Displacement);
+	}
+
+	virtual bool HasPixelDepthOffsetConnected() const override
+	{
+		return GetCachedExpressionData().IsPropertyConnected(MP_PixelDepthOffset);
+	}
+
+	virtual bool HasVertexPositionOffsetConnected() const override
+	{
+		return GetCachedExpressionData().IsPropertyConnected(MP_WorldPositionOffset);
 	}
 
 private:

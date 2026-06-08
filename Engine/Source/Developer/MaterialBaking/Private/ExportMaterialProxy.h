@@ -23,6 +23,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
+#include "MaterialCachedData.h"
 
 #include "RenderUtils.h"
 
@@ -638,6 +639,26 @@ public:
 	virtual bool CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const override
 	{
 		return Material && Material->CheckInValidStateForCompilation(Compiler);
+	}
+
+	virtual bool HasFirstPersonOutput() const override
+	{
+		return GetCachedExpressionData().bHasFirstPersonOutput;
+	}
+
+	virtual bool HasDisplacementConnected() const override
+	{
+		return GetCachedExpressionData().IsPropertyConnected(MP_Displacement);
+	}
+
+	virtual bool HasPixelDepthOffsetConnected() const override
+	{ 
+		return GetCachedExpressionData().IsPropertyConnected(MP_PixelDepthOffset); 
+	}
+
+	virtual bool HasVertexPositionOffsetConnected() const override
+	{ 
+		return GetCachedExpressionData().IsPropertyConnected(MP_WorldPositionOffset);
 	}
 
 private:
