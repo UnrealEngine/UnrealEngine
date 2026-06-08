@@ -25,7 +25,6 @@ public class OnlineSubsystemGDK : ModuleRules
 				"CoreUObject",
 				"Voice",
 				"GDKNetDriver",
-				"HTTP",
 			});
 		}
 
@@ -36,6 +35,7 @@ public class OnlineSubsystemGDK : ModuleRules
 				"ApplicationCore",
 				"Sockets",
 				"Json",
+				"HTTP",
 			}
 		);
 
