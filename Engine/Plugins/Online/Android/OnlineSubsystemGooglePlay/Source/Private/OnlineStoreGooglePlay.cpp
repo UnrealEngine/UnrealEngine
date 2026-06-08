@@ -203,6 +203,9 @@ void JNICALL UE::Jni::FGooglePlayStoreHelper::NativeQueryComplete(JNIEnv* jenv, 
 			NewProductInfo.Title = FText::FromString(Title);
 
 			NewProductInfo.Description = FText::FromString(FJavaHelper::FStringFromLocalRef(jenv, (jstring)jenv->GetObjectArrayElement(Descriptions, Idx)));
+			// Google Play exposes only a single description field via ProductDetails.getDescription(); mirror it into
+			// LongDescription so consumers that read LongDescription get the same value as on platforms that populate both.
+			NewProductInfo.LongDescription = NewProductInfo.Description;
 			NewProductInfo.PriceText = FText::FromString(FJavaHelper::FStringFromLocalRef(jenv, (jstring)jenv->GetObjectArrayElement(Prices, Idx)));
 			NewProductInfo.CurrencyCode = FJavaHelper::FStringFromLocalRef(jenv, (jstring)jenv->GetObjectArrayElement(CurrencyCodes, Idx));
 
