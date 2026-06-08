@@ -1515,7 +1515,7 @@ namespace HordeServer.Jobs.TestData
 				return BadRequest("Bad phase id");
 			}
 
-			List<StreamId> chain = await GetCrossStreamsAsync(streamId) ?? [streamId];
+			List<StreamId> chain = GetCrossStreams(streamId) ?? [streamId];
 
 			IReadOnlyList<ITestPhaseSession> sessions = await _testDataService.FindTestPhaseSessionsV2Async(chain.ToArray(), [phaseId], minCreateTime?.UtcDateTime, cancellationToken: cancellationToken);
 			List<ITestPhaseSession> sessionsByMeta = sessions.GroupBy(s => new { s.StreamId, s.Metadata }).Select(s => s.First()!).ToList();
@@ -1540,7 +1540,7 @@ namespace HordeServer.Jobs.TestData
 				}).ToList();
 		}
 
-		private async Task<List<StreamId>?> GetCrossStreamsAsync(StreamId streamId)
+		private List<StreamId>? GetCrossStreams(StreamId streamId)
 		{
 			try
 			{
