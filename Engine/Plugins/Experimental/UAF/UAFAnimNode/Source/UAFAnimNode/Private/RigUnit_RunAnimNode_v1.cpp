@@ -42,17 +42,23 @@ FRigUnit_RunAnimNode_v1_Execute()
 
 	if (!ReferencePose.ReferencePose.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Ref Pose is invalid]")); 
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Ref Pose is invalid."));
 		return;
 	}
 	
 	if (!AnimNode.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected]")); 
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected."));
 		return;
 	}
 
 	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
+
+	if (!RefPose.IsValid())
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Reference Pose is not valid."));
+		return;
+	}
 
 	int32 DesiredLOD = LOD;
 	if (DesiredLOD == -1)

@@ -33,12 +33,19 @@ FRigUnit_UAFRunAsset_Execute()
 	FDataHandle RefPoseDataHandle = OutputPoseComponent.GetRefPose().ReferencePose;
 	if (!RefPoseDataHandle.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Ref Pose is invalid. [Asset: %s] [HostGraph: %s]"), 
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Ref Pose is invalid. [Asset: %s] [HostGraph: %s]"),
 			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
 	const UE::UAF::FReferencePose& RefPose = RefPoseDataHandle.GetRef<UE::UAF::FReferencePose>();
+
+	if (!RefPose.IsValid())
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Reference Pose is not valid. [Asset: %s] [HostGraph: %s]"),
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
+		return;
+	}
 
 	const int32 DesiredLOD = RefPose.GetSourceLODLevel();
 	FAnimNextGraphLODPose GraphPose;

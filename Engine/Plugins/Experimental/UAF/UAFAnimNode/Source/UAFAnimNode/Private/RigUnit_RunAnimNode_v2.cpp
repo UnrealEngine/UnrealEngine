@@ -43,7 +43,7 @@ FRigUnit_RunAnimNode_v2_Execute()
 	
 	if (!AnimNode.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected]")); 
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected."));
 		return;
 	}
 
@@ -51,11 +51,17 @@ FRigUnit_RunAnimNode_v2_Execute()
 	FDataHandle RefPoseDataHandle = OutputComponent.GetRefPose().ReferencePose;
 	if (!RefPoseDataHandle.IsValid())
 	{
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run anim node - Ref Pose is invalid."));
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Ref Pose is invalid."));
 		return;
 	}
 
 	const UE::UAF::FReferencePose& RefPose = RefPoseDataHandle.GetRef<UE::UAF::FReferencePose>();
+
+	if (!RefPose.IsValid())
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - Reference Pose is not valid."));
+		return;
+	}
 
 	const int32 DesiredLOD = RefPose.GetSourceLODLevel();
 
