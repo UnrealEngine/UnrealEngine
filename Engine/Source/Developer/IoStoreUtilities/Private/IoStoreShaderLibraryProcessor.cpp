@@ -59,6 +59,35 @@ static TAutoConsoleVariable<float> CVarShaderLibraryFrozenCanonicalTableStaleRat
 
 static const TCHAR* GProjectPackagingSettingConfigSection = TEXT("/Script/UnrealEd.ProjectPackagingSettings");
 
+// Returns false if the pak's `-platform=` matches an entry under
+// [ShaderCodeLibrary.PakChunkOverride]:+IADShaderAssignmentDisabledPlatforms in GEngineIni; true otherwise.
+// A `*` entry matches every platform.
+// [ShaderCodeLibrary.PakChunkOverride]
+// +IADShaderAssignmentDisabledPlatforms=Windows
+static bool IsIADShaderAssignmentAllowed()
+{
+	FString TargetPlatformName;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("platform="), TargetPlatformName, false))
+	{
+		// No -platform= on the command line: nothing to match against, default allowed.
+		return true;
+	}
+
+	TArray<FString> DisabledPlatforms;
+	GConfig->GetArray(TEXT("ShaderCodeLibrary.PakChunkOverride"),
+		TEXT("IADShaderAssignmentDisabledPlatforms"), DisabledPlatforms, GEngineIni);
+
+	for (FString Platform : DisabledPlatforms)
+	{
+		Platform.TrimStartAndEndInline();
+		if (Platform == TEXT("*") || Platform.Equals(TargetPlatformName, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 // Returns true if the project being packaged is meant to generate chunks for the specified platform.
 // Without chunks being generated, there is nothing to re-assign shader chunks to.
 // This might even fail if attempting to re-assign shaders to a single large (> 4 GB) consecutive buffer.
@@ -86,6 +115,15 @@ static FString GetPrimaryContainerForOnDemandShaderLibTOC()
 {
 	FString PrimaryContainerName;
 	GConfig->GetString(TEXT("ShaderCodeLibrary.PakChunkOverride"), TEXT("PrimaryContainerForOnDemandShaderLibTOC"), PrimaryContainerName, GEngineIni);
+	return PrimaryContainerName;
+}
+
+// Returns the configured container name to receive shader code redirected away from IAD containers
+// Empty when not configured -- callers fall back to the chunk0 container.
+static FString GetPrimaryContainerForIADShaderCodeRedirect()
+{
+	FString PrimaryContainerName;
+	GConfig->GetString(TEXT("ShaderCodeLibrary.PakChunkOverride"), TEXT("PrimaryContainerForIADShaderCodeRedirect"), PrimaryContainerName, GEngineIni);
 	return PrimaryContainerName;
 }
 
@@ -950,9 +988,11 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		TargetFile.SourceSize = static_cast<uint64>(IoStoreLibraryAr.TotalSize());
 		TargetFile.SourceBuffer.Emplace(FIoBuffer(FIoBuffer::AssumeOwnership, IoStoreLibraryAr.ReleaseOwnership(), TargetFile.SourceSize));
 
-		// Log the shader code archive name with its ChunkId and its target filename, so we can match it with the shader library at runtime if needed.
-		UE_LOGF(LogIoStore, Display, "Save IoStoreShaderCodeArchive '%ls-%ls' with ChunkId '%ls' for target file '%ls'",
-			*LibraryNameInfo.ChunkName, *LibraryNameInfo.GetFormatAndPlatformName(), *LexToString(TargetFile.ChunkId), *TargetFile.NormalizedSourcePath);
+		// Log the shader code archive name with its ChunkId, target filename, and the container it lands in
+		UE_LOGF(LogIoStore, Display, "Save IoStoreShaderCodeArchive '%ls-%ls' with ChunkId '%ls' into container '%ls' for target file '%ls'",
+			*LibraryNameInfo.ChunkName, *LibraryNameInfo.GetFormatAndPlatformName(), *LexToString(TargetFile.ChunkId),
+			TargetFile.ContainerTarget ? *TargetFile.ContainerTarget->Name.ToString() : TEXT("<null>"),
+			*TargetFile.NormalizedSourcePath);
 	}
 
 	// Return shadermaps: own hash and array of shader group IoChunk Ids
@@ -1135,6 +1175,54 @@ static bool IsExternalChunkSuffix(FStringView ChunkIdSuffix)
 	return IsIADChunkSuffix(ChunkIdSuffix) || ChunkIdSuffix.Contains(TEXTVIEW("optional"));
 }
 
+// Returns true if the container target's pakchunk name parses to an install-on-demand suffix ("iad"/"fatiad").
+static bool IsIADContainer(const FContainerTargetSpec& ContainerTarget)
+{
+	int32 ChunkId = INDEX_NONE;
+	FString ChunkIdSuffix;
+	(void)FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
+	return ChunkIdSuffix.Contains(TEXTVIEW("iad"));
+}
+
+// Returns true if the container's name doesn't parse to a numeric "pakchunk<N>" form.
+static bool IsNonNumericPakChunkContainer(const FContainerTargetSpec& ContainerTarget)
+{
+	int32 ChunkId = INDEX_NONE;
+	FString ChunkIdSuffix;
+	return !FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
+}
+
+// Resolves a named pakchunk to its runtime chunk ID. Stub: always returns INDEX_NONE; callers treat that as
+// "name unresolved, redirect packages to the always-installed chunk0 container". 
+// TODO: pak needs to be able to resolve names <-> ids
+static int32 ResolveChunkIdFromContainerName(const FStringView& PakChunkName)
+{
+	return INDEX_NONE;
+}
+
+// Returns true if cook emitted a ShaderCodeLibrary TargetFile destined for this container. False for monolithic cooks
+static bool HasAnyShaderLibraryTargetFile(const FContainerTargetSpec& ContainerTarget)
+{
+	for (const FContainerTargetFile& TargetFile : ContainerTarget.TargetFiles)
+	{
+		if (TargetFile.ChunkType == EContainerChunkType::ShaderCodeLibrary)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Returns the parsed pakchunk ID for a container if its IAD-ness matches bOnDemandOnly, else INDEX_NONE.
+static int32 GetConditionalChunkId(const FContainerTargetSpec& InContainerTarget, bool bOnDemandOnly)
+{
+	int32 ChunkId = INDEX_NONE;
+	FString ChunkIdSuffix;
+	(void)FShaderLibraryNameInfo::ParsePakChunkId(InContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
+	const bool bIsOnDemandChunk = IsIADChunkSuffix(ChunkIdSuffix);
+	return bIsOnDemandChunk == bOnDemandOnly ? ChunkId : INDEX_NONE;
+}
+
 // Matches a configured container reference (e.g. "pakchunk1") against a real container name (e.g. "pakchunk1-WindowsClient")
 // with platform-suffix tolerance but no prefix ambiguity. Specifically:
 //   "pakchunk1"  matches "pakchunk1" and "pakchunk1-WindowsClient" but NOT "pakchunk10" / "pakchunk100" / "pakchunk1optional".
@@ -1147,6 +1235,113 @@ static bool DoesContainerNameMatchSpec(FStringView ContainerName, FStringView Sp
 		return false;
 	}
 	return ContainerName.Len() == Spec.Len() || ContainerName[Spec.Len()] == TEXT('-');
+}
+
+// Resolves the configured [ShaderCodeLibrary.PakChunkOverride]:PrimaryContainerForOnDemandShaderLibTOC name against the active container target list
+// Returns nullptr when no primary is configured or the configured name doesn't resolve.
+static FContainerTargetSpec* FindPrimaryContainerForOnDemandShaderLibTOC(TArrayView<FContainerTargetSpec*> ContainerTargets)
+{
+	const FString PrimaryContainerName = GetPrimaryContainerForOnDemandShaderLibTOC();
+	if (!PrimaryContainerName.IsEmpty())
+	{
+		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		{
+			if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), PrimaryContainerName))
+			{
+				return ContainerTarget;
+			}
+		}
+	}
+	return nullptr;
+}
+
+// Finds a non-IAD destination container for an IAD container's shader content. Order of preference:
+//   1. The configured PrimaryContainerForOnDemandShaderLibTOC, if any (pre-resolved by caller).
+//   2. A non-IAD container sharing the same chunk ID (e.g. pakchunk100 for pakchunk100iad).
+//   3. The container with chunk ID 0 (always installed).
+// Returns nullptr when none of the above exists. Shared by MoveShaderLibraryTOCsToInstalledContainers
+// (TOC move) and BuildShaderAssignmentRedirects (code redirect) so both passes pick the same destination.
+static FContainerTargetSpec* FindNonOnDemandContainerTarget(TArrayView<FContainerTargetSpec*> ContainerTargets,
+	FContainerTargetSpec* PrimaryContainerForOnDemandShaderLibTOC, int32 InChunkId)
+{
+	if (PrimaryContainerForOnDemandShaderLibTOC)
+	{
+		return PrimaryContainerForOnDemandShaderLibTOC;
+	}
+
+	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	{
+		if (GetConditionalChunkId(*ContainerTarget, false) == InChunkId)
+		{
+			return ContainerTarget;
+		}
+	}
+
+	constexpr int32 kAlwaysInstalledChunkId = 0;
+	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	{
+		if (GetConditionalChunkId(*ContainerTarget, false) == kAlwaysInstalledChunkId)
+		{
+			return ContainerTarget;
+		}
+	}
+
+	return nullptr;
+}
+
+// Finds the always-installed chunk0 container. Used as the unconditional destination for the named-pakchunk
+// safety-net redirect and as the IAD-redirect fallback when no PrimaryContainerForIADShaderCodeRedirect is configured.
+static FContainerTargetSpec* FindAlwaysInstalledContainer(TArrayView<FContainerTargetSpec*> ContainerTargets)
+{
+	constexpr int32 kAlwaysInstalledChunkId = 0;
+	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	{
+		if (GetConditionalChunkId(*ContainerTarget, false) == kAlwaysInstalledChunkId)
+		{
+			return ContainerTarget;
+		}
+	}
+	return nullptr;
+}
+
+// Resolves the destination container for packages redirected out of IAD containers when IAD shader
+// assignment is disabled. Preference order:
+//   1. [ShaderCodeLibrary.PakChunkOverride]:PrimaryContainerForIADShaderCodeRedirect
+//   2. The container with chunk ID 0
+// Returns nullptr if neither resolves.
+static FContainerTargetSpec* FindIADShaderRedirectDestination(TArrayView<FContainerTargetSpec*> ContainerTargets)
+{
+	const FString ConfiguredName = GetPrimaryContainerForIADShaderCodeRedirect();
+	if (!ConfiguredName.IsEmpty())
+	{
+		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		{
+			if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), ConfiguredName))
+			{
+				// Reject external (IAD/Optional/OnDemand) destinations: they themselves get redirected away from
+				// shader assignment, which would silently drop the shadermaps routed to them.
+				int32 ChunkId = INDEX_NONE;
+				FString ChunkIdSuffix;
+				(void)FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget->Name.ToString(), ChunkId, ChunkIdSuffix);
+				if (IsExternalChunkSuffix(ChunkIdSuffix))
+				{
+					UE_LOGF(LogIoStore, Error,
+						"Configured PrimaryContainerForIADShaderCodeRedirect '%ls' resolves to external container '%ls' (suffix '%ls'). "
+						"External containers cannot be the destination. Falling back to chunk0.",
+						*ConfiguredName, *ContainerTarget->Name.ToString(), *ChunkIdSuffix);
+					break;
+				}
+				return ContainerTarget;
+			}
+		}
+
+		// Proceed with the chunk0
+		UE_LOGF(LogIoStore, Display,
+			"Configured PrimaryContainerForIADShaderCodeRedirect '%ls' does not match any non-external container; falling back to chunk0.",
+			*ConfiguredName);
+	}
+
+	return FindAlwaysInstalledContainer(ContainerTargets);
 }
 
 // Returns true if the target file's basename (filename without directory or extension) matches the canonical proxy name
@@ -1457,6 +1652,10 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		// the resolver can drop rules whose format isn't produced (catches typos and cross-platform misconfiguration).
 		ResolveFormatTargetContainerOverrides(ContainerTargets, FormatAndPlatformNames);
 
+		// Mark containers for exclusion and route their packages to the destination so the override pipeline's
+		// remaining passes skip them. Runs after ResolveFormatTargetContainerOverrides so format-target overrides win.
+		BuildShaderAssignmentRedirects(ContainerTargets);
+
 		//@lh-todo:
 		//  We need to generate all target files for ShaderCodeLibrary chunks. The shader library headers for both IAD and non-IAD
 		//  must be put into non-IAD containers, so they are always mounted and immediately installed.
@@ -1507,6 +1706,11 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					{
 						for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
 						{
+							// Redirected containers don't get a proxy; the destination's proxy/source picks up their shaders.
+							if (ContainersRedirectedFromAssignment.Contains(ContainerTarget))
+							{
+								continue;
+							}
 							if (!HasContainerShaderLibraryFormat(*ContainerTarget, FormatAndPlatformName))
 							{
 								// Add new proxy target file for shader library, since it doesn't have one in the current container target for this format.
@@ -1556,7 +1760,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		{
 			IOSTORE_CPU_SCOPE(NormalizeMonolithicShaderLibraryNames);
 			static constexpr FStringView ChunkNameToken = TEXTVIEW("_Chunk");
-			TargetFileIterator.ForEachTargetFile([&ProjectName](FContainerTargetFile& TargetFile) -> void {
+			TargetFileIterator.ForEachTargetFile([this, &ProjectName](FContainerTargetFile& TargetFile) -> void {
 				if (IsTargetFileExcludedFromChunkReassignment(TargetFile))
 				{
 					return;
@@ -1653,6 +1857,9 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 				}
 			});
 		}
+
+		// Report what the redirect cost each destination (no-op when no redirects fired).
+		LogShaderRedirectStats();
 #else
 		UE_LOGF(LogIoStore, Warning, "Shader library chunk override is enabled, but not supported (WITH_EDITORONLY_DATA=0)");
 #endif // WITH_EDITORONLY_DATA
@@ -1730,64 +1937,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	{
 		IOSTORE_CPU_SCOPE(MoveShaderLibraryTOCsToInstalledContainers);
 
-		auto GetConditionalChunkId = [](const FContainerTargetSpec& InContainerTarget, bool bOnDemandOnly) -> int32
-			{
-				int32 ChunkId = INDEX_NONE;
-				FString ChunkIdSuffix;
-				(void)FShaderLibraryNameInfo::ParsePakChunkId(InContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
-				const bool bIsOnDemandChunk = IsIADChunkSuffix(ChunkIdSuffix);
-				return bIsOnDemandChunk == bOnDemandOnly ? ChunkId : INDEX_NONE;
-			};
-
-		// First, try to find a pakchunk that was specified as primary target for IAD shader library headers to be loaded before any of such containers are mounted
-		FContainerTargetSpec* PrimaryContainerForOnDemandShaderLibTOC = [&ContainerTargets]() ->FContainerTargetSpec*
-			{
-				const FString PrimaryContainerName = GetPrimaryContainerForOnDemandShaderLibTOC();
-				if (!PrimaryContainerName.IsEmpty())
-				{
-					// Boundary-aware match (see DoesContainerNameMatchSpec): plain Contains() would mis-resolve when one
-					// pakchunk name is a prefix of another (e.g. "pakchunk1" matching "pakchunk10").
-					for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-					{
-						if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), PrimaryContainerName))
-						{
-							return ContainerTarget;
-						}
-					}
-				}
-				return nullptr;
-			}();
-
-		auto FindNonOnDemandContainerTarget = [&ContainerTargets, &GetConditionalChunkId, PrimaryContainerForOnDemandShaderLibTOC](const FContainerTargetSpec& InContainerTarget, int32 InChunkId) -> FContainerTargetSpec*
-			{
-				// First, try to find a pakchunk that was specified as primary target for IAD shader library headers to be loaded before any of such containers are mounted
-				if (PrimaryContainerForOnDemandShaderLibTOC)
-				{
-					return PrimaryContainerForOnDemandShaderLibTOC;
-				}
-
-				// Try to find non-OnDemand container with same chunk ID (e.g. "Chunk100" for input container "Chunk100iad")
-				for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-				{
-					if (GetConditionalChunkId(*ContainerTarget, false) == InChunkId)
-					{
-						return ContainerTarget;
-					}
-				}
-
-				// Otherwise, try to find container for "Chunk0" since that is always mounted
-				constexpr int32 kAlwaysInstalledChunkId = 0;
-				for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-				{
-					if (GetConditionalChunkId(*ContainerTarget, false) == kAlwaysInstalledChunkId)
-					{
-						return ContainerTarget;
-					}
-				}
-
-				// Failed to find a suitable container
-				return nullptr;
-			};
+		FContainerTargetSpec* PrimaryContainerForOnDemandShaderLibTOC = FindPrimaryContainerForOnDemandShaderLibTOC(ContainerTargets);
 
 		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
 		{
@@ -1798,7 +1948,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 					if (Iter->ChunkType == EContainerChunkType::ShaderCodeLibrary)
 					{
 						// We found a shader code library chunk in an OnDemand container.
-						if (FContainerTargetSpec* NewContainerTarget = FindNonOnDemandContainerTarget(*ContainerTarget, ChunkId))
+						if (FContainerTargetSpec* NewContainerTarget = FindNonOnDemandContainerTarget(ContainerTargets, PrimaryContainerForOnDemandShaderLibTOC, ChunkId))
 						{
 							// Move the target file into the regular container.
 							UE_LOGF(LogIoStore, Display, "Moved ShaderCodeLibrary header '%ls' (ChunkId='%ls') out of OnDemand container '%ls' into regular container '%ls'",
@@ -1952,7 +2102,7 @@ void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TArra
 		const TCHAR* Stream = *Entry;
 		if (!FParse::Value(Stream, TEXT("Format="), Format) || !FParse::Value(Stream, TEXT("Container="), Container))
 		{
-			UE_LOGF(LogIoStore, Warning,
+			UE_LOGF(LogIoStore, Display,
 				"Malformed [ShaderCodeLibrary.PakChunkOverride] +FormatTargetContainer entry '%ls' ignored. Expected '(Format=\"...\",Container=\"...\")'.",
 				*Entry);
 			continue;
@@ -2035,6 +2185,119 @@ void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TArra
 	}
 }
 
+bool FIoStoreShaderLibraryProcessor::IsTargetFileExcludedFromChunkReassignment(const FContainerTargetFile& TargetFile) const
+{
+	if (IsTargetFileGlobalShaderLibrary(TargetFile))
+	{
+		return true;
+	}
+#if WITH_EDITORONLY_DATA
+	// Redirected containers take the non-override path; the destination picks up their shaders via
+	// AdditionalAssignmentPackages.
+	if (TargetFile.ContainerTarget != nullptr
+		&& ContainersRedirectedFromAssignment.Contains(TargetFile.ContainerTarget))
+	{
+		return true;
+	}
+#endif
+	return false;
+}
+
+void FIoStoreShaderLibraryProcessor::BuildShaderAssignmentRedirects(TArrayView<FContainerTargetSpec*> ContainerTargets)
+{
+	ContainersRedirectedFromAssignment.Empty();
+	AdditionalAssignmentPackages.Empty();
+
+	const bool bRedirectIAD = !IsIADShaderAssignmentAllowed();
+
+	// IAD redirect honors PrimaryContainerForIADShaderCodeRedirect (opt-in, with chunk0 fallback).
+	// Named-pakchunk safety net always goes to chunk0 (kicks in when pak can't resolve the container's chunk ID).
+	FContainerTargetSpec* IADDestination = bRedirectIAD ? FindIADShaderRedirectDestination(ContainerTargets) : nullptr;
+	FContainerTargetSpec* NamedDestination = FindAlwaysInstalledContainer(ContainerTargets);
+
+	if (!IADDestination && !NamedDestination)
+	{
+		// Without any destination, redirected containers fall through to normal override processing so no shadermaps are lost.
+		UE_LOGF(LogIoStore, Display,
+			"Shader assignment redirect skipped: no destination container available (configure [ShaderCodeLibrary.PakChunkOverride]:PrimaryContainerForIADShaderCodeRedirect or ensure a chunk0 container exists).");
+		return;
+	}
+
+	// Containers that are values of FormatToOverrideContainer are explicit format-target destinations and
+	// must keep their shader assignment regardless of IAD/named status -- ini-driven overrides win.
+	TSet<const FContainerTargetSpec*> FormatTargetContainers;
+	for (const TPair<FString, FContainerTargetSpec*>& Pair : FormatToOverrideContainer)
+	{
+		FormatTargetContainers.Add(Pair.Value);
+	}
+
+	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+	{
+		const bool bIsIADRedirect = bRedirectIAD && IsIADContainer(*ContainerTarget);
+
+		// Redirect non-numeric containers that lack a cook-emitted shader library. When a cook source is present,
+		// the existing override pipeline handles naming via the bAlreadyChunked normalize skip.
+		const bool bIsNamedRedirect = IsNonNumericPakChunkContainer(*ContainerTarget)
+			&& ResolveChunkIdFromContainerName(ContainerTarget->Name.ToString()) == INDEX_NONE
+			&& !HasAnyShaderLibraryTargetFile(*ContainerTarget);
+
+		if (!bIsIADRedirect && !bIsNamedRedirect)
+		{
+			// No redirect reason applies to this container, go to the next one
+			continue;
+		}
+
+		if (FormatTargetContainers.Contains(ContainerTarget))
+		{
+			UE_LOGF(LogIoStore, Display,
+				"Shader assignment redirect skipped for container '%ls': container is an explicit FormatTargetContainer override.",
+				*ContainerTarget->Name.ToString());
+			continue;
+		}
+
+		FContainerTargetSpec* Destination = bIsIADRedirect ? IADDestination : NamedDestination;
+		if (!Destination)
+		{
+			UE_LOGF(LogIoStore, Display,
+				"Shader assignment redirect skipped for container '%ls': no destination resolved for reason '%ls'.",
+				*ContainerTarget->Name.ToString(), bIsIADRedirect ? TEXT("IAD") : TEXT("non-numeric pakchunk name"));
+			continue;
+		}
+
+		ContainersRedirectedFromAssignment.Add(ContainerTarget);
+		TSet<FName>& RedirectedPackages = AdditionalAssignmentPackages.FindOrAdd(Destination);
+		for (const FCookedPackage* CookedPackage : ContainerTarget->Packages)
+		{
+			RedirectedPackages.Add(CookedPackage->PackageName);
+		}
+
+		// Merge each cook-emitted shader library into the monolithic archive so the destination's assign pass can
+		// pull its shadermaps out, then drop the TargetFiles so this container produces no shader output of its
+		// own and the TOC-move pass has nothing to relocate.
+		int32 MergedTargetFiles = 0;
+		for (auto Iter = ContainerTarget->TargetFiles.CreateIterator(); Iter; ++Iter)
+		{
+			if (Iter->ChunkType == EContainerChunkType::ShaderCodeLibrary)
+			{
+				if (!PreloadShaderArchive(*Iter))
+				{
+					UE_LOGF(LogIoStore, Warning,
+						"Failed preloading shader library '%ls' from redirected container '%ls'; its shadermaps will not reach the destination.",
+						*Iter->NormalizedSourcePath, *ContainerTarget->Name.ToString());
+				}
+				Iter.RemoveCurrent();
+				++MergedTargetFiles;
+			}
+		}
+
+		const TCHAR* Reason = bIsIADRedirect ? TEXT("IAD") : TEXT("non-numeric pakchunk name");
+		UE_LOGF(LogIoStore, Display,
+			"Shader assignment redirected: '%ls' -> '%ls' (%d packages, %d shader library target files merged into destination, reason: %ls)",
+			*ContainerTarget->Name.ToString(), *Destination->Name.ToString(),
+			ContainerTarget->Packages.Num(), MergedTargetFiles, Reason);
+	}
+}
+
 void FIoStoreShaderLibraryProcessor::BuildContainerTargetChunkDependencies(const FContainerTargetSpec* ContainerTarget)
 {
 	if (UChunkDependencyInfo* DependencyInfo = GetMutableDefault<UChunkDependencyInfo>())
@@ -2106,6 +2369,56 @@ void FIoStoreShaderLibraryProcessor::AddShaderMapsToPakChunkDebugInfo(
 		{
 			ShaderMapInfo.OldPakChunks.Add(TargetFile.ContainerTarget->Name);
 		}
+	}
+}
+
+void FIoStoreShaderLibraryProcessor::LogShaderRedirectStats() const
+{
+	if (AdditionalAssignmentPackages.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TPair<const FContainerTargetSpec*, TSet<FName>>& Pair : AdditionalAssignmentPackages)
+	{
+		const FContainerTargetSpec* DestContainer = Pair.Key;
+		const TSet<FName>& RedirectedPackages = Pair.Value;
+
+		// Set of shadermaps already referenced by the destination's own packages, so we can count
+		// only the shadermaps that the redirect actually pulled in beyond what was already there.
+		TSet<FShaderHash> OwnPackageShaderMaps;
+		for (const FCookedPackage* CookedPackage : DestContainer->Packages)
+		{
+			if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(CookedPackage->PackageName))
+			{
+				for (const FShaderHash& ShaderMapHash : AssetData->ShaderMaps)
+				{
+					OwnPackageShaderMaps.Add(ShaderMapHash);
+				}
+			}
+		}
+
+		// Walk redirected packages; count shadermaps that the destination wouldn't have included without the redirect.
+		// Note: this is an upper bound -- some absorbed shadermaps may still be deduped against chunk-dependency parents
+		// during AssignShaderArchives, so the destination's final archive may be slightly smaller than this number suggests.
+		TSet<FShaderHash> AbsorbedShaderMaps;
+		for (FName RedirectedPackageName : RedirectedPackages)
+		{
+			if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(RedirectedPackageName))
+			{
+				for (const FShaderHash& ShaderMapHash : AssetData->ShaderMaps)
+				{
+					if (!OwnPackageShaderMaps.Contains(ShaderMapHash))
+					{
+						AbsorbedShaderMaps.Add(ShaderMapHash);
+					}
+				}
+			}
+		}
+
+		UE_LOGF(LogIoStore, Display,
+			"Shader redirect: destination '%ls' absorbed up to %d shadermaps from %d redirected packages (upper bound -- chunk-dependency dedup may reduce the actual delta).",
+			*DestContainer->Name.ToString(), AbsorbedShaderMaps.Num(), RedirectedPackages.Num());
 	}
 }
 
@@ -2268,6 +2581,12 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 	for (const FCookedPackage* CookedPackage : ContainerTarget->Packages)
 	{
 		PackagesInChunk.Add(CookedPackage->PackageName);
+	}
+
+	// Pull in packages redirected here by BuildShaderAssignmentRedirects.
+	if (const TSet<FName>* RedirectedPackages = AdditionalAssignmentPackages.Find(ContainerTarget))
+	{
+		PackagesInChunk.Append(*RedirectedPackages);
 	}
 
 	// Gather all chunk dependencies to deduplicate redundant shadermap entries
