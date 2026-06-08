@@ -91,7 +91,8 @@ class UObjectBase
 		UPackage*,
 		int32,
 		FRemoteObjectId,
-		class FGCReconstructionGuard*);
+		class FGCReconstructionGuard*,
+		UObject*);
 
 protected:
 	UObjectBase() :

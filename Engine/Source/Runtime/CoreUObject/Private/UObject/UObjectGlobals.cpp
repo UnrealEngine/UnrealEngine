@@ -3438,7 +3438,8 @@ UObject* StaticAllocateObject
 	UPackage* ExternalPackage,
 	int32 SerialNumber,
 	FRemoteObjectId RemoteId,
-	FGCReconstructionGuard* GCGuard)
+	FGCReconstructionGuard* GCGuard,
+	UObject* InTemplate)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	LLM_SCOPE_BYTAG(UObject_StaticAllocateObject);
@@ -3757,6 +3758,22 @@ UObject* StaticAllocateObject
 			*InClass->GetPathName(), *GetPathNameSafe(InOuter), *InName.ToString(), OldSerialNumber, SerialNumber);
 		checkf(!OldRemoteId.IsValid() || !RemoteId.IsValid() || OldRemoteId == RemoteId, TEXT("Attempting to change a new object's (%s %s.%s) remote id (%s -> %s)"),
 			*InClass->GetPathName(), *GetPathNameSafe(InOuter), *InName.ToString(), *OldRemoteId.ToString(), *RemoteId.ToString());
+		
+		// The main purpose of propagating the RF_MigratingAsset flag is to make sure that subobjects of MigratingAssets or simply objects
+		// constructed by migrating assets when loading have a non-asset remote id assigned to them. That's why it's ok to propagate the flag
+		// only when loading (but it's mostly to avoid calling GetArchetypeFromRequiredInfo too often)
+		if (bIsAsyncLoading)
+		{
+			// The reason why we try to find the template here is that InName may not be set before calling StaticAllocateObject
+			if (!InTemplate && !(InFlags & (RF_MigratingAsset | RF_ClassDefaultObject | RF_ArchetypeObject)) && InClass->GetDefaultObject(false))
+			{
+				InTemplate = UObject::GetArchetypeFromRequiredInfo(InClass, InOuter, InName, InFlags);
+			}
+			if (InTemplate)
+			{
+				InFlags |= (InTemplate->GetFlags() & RF_MigratingAsset);
+			}
+		}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 		UE_AUTORTFM_OPEN_NO_VALIDATION
@@ -4851,7 +4868,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 
 	FGCReconstructionGuard GCGuard;
 	bool bRecycledSubobject = false;	
-	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage, SerialNumber, RemoteId, &GCGuard);
+	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage, SerialNumber, RemoteId, &GCGuard, InTemplate);
 	check(Result != nullptr);
 	// Don't call the constructor on recycled subobjects, they haven't been destroyed.
 	if (!bRecycledSubobject)
