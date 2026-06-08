@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Metadata/PCGMetadataCommon.h"
+#include "Templates/IsTObjectPtr.h"
 
 #define UE_API PCG_API
 
@@ -281,11 +282,10 @@ protected:
 /////////////////////////////////////////////////////////////////
 
 /**
-* Key around generic objects. 
-* Make sure ObjectType is not a pointer nor a reference, since we convert those to void*, it could lead to
-* very bad situations if we try to convert a T** to a void*.
+* Key around generic objects.
+* Object type can either be a T, T* or TObjectPtr<T>. T** or T&, or any const variant will be rejected.
 */
-template <typename ObjectType, typename = typename std::enable_if_t<!std::is_pointer_v<ObjectType> && !std::is_reference_v<ObjectType>>>
+template <typename ObjectType> requires ((TIsTObjectPtr_V<ObjectType> || !std::is_pointer_v<std::remove_pointer_t<ObjectType>>) && !std::is_reference_v<ObjectType>)
 class FPCGAttributeAccessorKeysGeneric : public IPCGAttributeAccessorKeys
 {
 public:
@@ -311,18 +311,48 @@ public:
 
 	virtual bool IsClassSupported(const UStruct* InClass) const override
 	{
-		return PCGAttributeAccessorKeys::IsClassSupported<ObjectType>(InClass);
+		if constexpr (TIsTObjectPtr_V<ObjectType>)
+		{
+			return PCGAttributeAccessorKeys::IsClassSupported<typename ObjectType::ElementType>(InClass);
+		}
+		else
+		{
+			return PCGAttributeAccessorKeys::IsClassSupported<std::remove_pointer_t<ObjectType>>(InClass);
+		}
+		
 	}
 
 protected:
 	virtual bool GetGenericObjectKeys(int32 InStart, TArrayView<void*> OutObjects) override
 	{
-		return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](ObjectType& Obj) -> ObjectType* { return &Obj; });
+		if constexpr (std::is_pointer_v<ObjectType>)
+		{
+			return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](ObjectType& Obj) -> ObjectType { return Obj; });
+		}
+		else if constexpr (TIsTObjectPtr_V<ObjectType>)
+		{
+			return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](ObjectType& Obj) -> UObject* { return Obj.Get(); });
+		}
+		else
+		{
+			return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](ObjectType& Obj) -> ObjectType* { return &Obj; });
+		}
 	}
 
 	virtual bool GetGenericObjectKeys(int32 InStart, TArrayView<const void*> OutObjects) const override
 	{
-		return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](const ObjectType& Obj) -> const ObjectType* { return &Obj; });
+		if constexpr (std::is_pointer_v<ObjectType>)
+		{
+			return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](const ObjectType& Obj) -> const ObjectType { return Obj; });
+		}
+		else if constexpr (TIsTObjectPtr_V<ObjectType>)
+		{
+			return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](const ObjectType& Obj) -> const UObject* { return Obj.Get(); });
+		}
+		else
+		{
+			return PCGAttributeAccessorKeys::GetKeys(Objects, InStart, OutObjects, [](const ObjectType& Obj) -> const ObjectType* { return &Obj; });
+		}
 	}
 
 	TArrayView<ObjectType> Objects;
