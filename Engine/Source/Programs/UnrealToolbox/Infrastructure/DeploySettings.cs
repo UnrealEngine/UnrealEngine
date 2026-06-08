@@ -28,6 +28,16 @@ namespace UnrealToolbox
 		public bool Enabled { get; set; } = false;
 	}
 
+	class TelemetryDeploySettings
+	{
+		public bool Enabled { get; set; } = false;
+		public string Audience { get; set; } = String.Empty;
+		public string EndpointUrl { get; set; } = String.Empty;
+		public string BuildChannel { get; set; } = String.Empty;
+		public bool DryRun { get; set; } = false;
+		public int MaxQueueLength { get; set; } = ToolboxTelemetryBuffer.DefaultMaxQueueLength;
+	}
+
 	class DeploySettings
 	{
 		public HordeAgentDeploySettings HordeAgent { get; set; } = new HordeAgentDeploySettings();
@@ -35,5 +45,6 @@ namespace UnrealToolbox
 		public HordeMarketplaceDeploySettings HordeMarketplace { get; set; } = new HordeMarketplaceDeploySettings();
 		public GitHubMarketplaceDeploySettings GitHubMarketplace { get; set; } = new GitHubMarketplaceDeploySettings();
 		public UnrealGameSyncMarketplaceDeploySettings UnrealGameSyncMarketplace { get; set; } = new UnrealGameSyncMarketplaceDeploySettings();
+		public TelemetryDeploySettings Telemetry { get; set; } = new TelemetryDeploySettings();
 	}
 }

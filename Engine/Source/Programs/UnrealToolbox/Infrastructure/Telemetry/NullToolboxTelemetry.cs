@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 namespace UnrealToolbox
 {
@@ -19,6 +19,11 @@ namespace UnrealToolbox
 		public Task FlushAsync(TimeSpan timeout, CancellationToken cancellationToken)
 		{
 			return Task.CompletedTask;
+		}
+
+		public ValueTask DisposeAsync()
+		{
+			return ValueTask.CompletedTask;
 		}
 	}
 }
