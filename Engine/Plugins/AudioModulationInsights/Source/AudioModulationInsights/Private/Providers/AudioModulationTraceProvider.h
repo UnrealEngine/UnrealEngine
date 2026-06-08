@@ -20,6 +20,7 @@ namespace AudioModulationInsights
 
 		FText GetDisplayNameAsFText() const { return FText::FromString(DisplayName); }
 
+		bool bIsAsset { false };
 		bool bIsBypassed { false };
 
 		FModulatorId ModulatorId = INDEX_NONE;

@@ -123,6 +123,11 @@ namespace AudioModulationInsights
 		ensure((!InActivateModulatorTraceMessage.ModulatorName.IsEmpty()));
 		AudioModulationEntry.Name = InActivateModulatorTraceMessage.ModulatorName;
 		AudioModulationEntry.DisplayName = UE::Audio::Insights::AudioInsightsUtils::ResolveObjectDisplayName(AudioModulationEntry.Name);
+
+		if (const UObject* const ResolvedObject = AudioModulationEntry.GetObject())
+		{
+			AudioModulationEntry.bIsAsset = ResolvedObject->IsAsset();
+		}
 	}
 
 	void FAudioModulationTraceProvider::ProcessUpdateEntry(const FUpdateModulatorTraceMessage& InUpdateModulatorTraceMessage, const TSharedPtr<FAudioModulationDashboardEntry>* const OutAudioModulationDashboardEntry)

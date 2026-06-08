@@ -163,6 +163,7 @@ namespace UE::Audio::Insights
 		virtual void DebugDraw(float InElapsed, const TArray<TSharedPtr<IDashboardDataViewEntry>>& InSelectedItems, ::Audio::FDeviceId InAudioDeviceId) const { };
 #endif // WITH_EDITOR
 
+	public:
 		struct FColumnData
 		{
 			const FText DisplayName;
@@ -179,6 +180,7 @@ namespace UE::Audio::Insights
 			const bool bShowDisplayName = true;
 		};
 
+	protected:
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
 
 		UE_API const FText& GetSearchFilterText() const;

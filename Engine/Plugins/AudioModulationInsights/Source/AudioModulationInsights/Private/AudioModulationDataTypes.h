@@ -53,6 +53,7 @@ namespace AudioModulationInsights
 		const FName ModulatorNameColumnName{"ModulatorName"};
 		const FName ModulatorTypeColumnName{"ModulatorType"};
 		const FName ModulatorValueColumnName{"ModulatorValue"};
+		const FName ModulatorAssetColumnName{"Asset"};
 		const FName ModulatorBypassedColumnName{"Bypassed"};
 	}
 
