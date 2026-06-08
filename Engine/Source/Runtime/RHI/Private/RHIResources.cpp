@@ -472,11 +472,6 @@ FRHIUniformBuffer::~FRHIUniformBuffer()
 }
 
 static bool GRHIUniformBufferContentMapEnable = false;
-static FAutoConsoleVariableRef CVarRHIUniformBufferContentMapEnable(
-	TEXT("r.RHI.UniformBufferContentMap.Enable"),
-	GRHIUniformBufferContentMapEnable,
-	TEXT("When true, a copy of each FUniformBuffer content is maintained and updated on CPU inside FRHIUniformBufferContentMap."),
-	ECVF_ReadOnly);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 namespace UE::RHI::UniformBufferContentMap
@@ -522,8 +517,31 @@ namespace UE::RHI::UniformBufferContentMap
 		}
 		return nullptr;
 	}
+
+	void Clear()
+	{
+		FScopeLock ScopeLock(&CriticalSection);
+		UniformBufferContentMap.Empty();
+	}
+}
+
+static void OnUniformBufferContentMapEnableChanged(IConsoleVariable* Variable)
+{
+	if (!Variable->GetBool())
+	{
+		UE::RHI::UniformBufferContentMap::Clear();
+	}
 }
 #endif
+
+static FAutoConsoleVariableRef CVarRHIUniformBufferContentMapEnable(
+	TEXT("r.RHI.UniformBufferContentMap.Enable"),
+	GRHIUniformBufferContentMapEnable,
+	TEXT("When true, a copy of each FUniformBuffer content is maintained and updated on CPU inside FRHIUniformBufferContentMap."),
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	FConsoleVariableDelegate::CreateStatic(&OnUniformBufferContentMapEnableChanged),
+#endif
+	ECVF_Default);
 
 void FRHIRayTracingScene::SetReferencedResources(TConstArrayView<FRHIRayTracingGeometry*> InReferencedGeometries, TConstArrayView<FRHIBuffer*> InReferencedBuffers)
 {
