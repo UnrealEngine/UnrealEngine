@@ -409,8 +409,14 @@ namespace UE::Audio::Insights
 
 		auto ProcessSoundWaveStartMessage = [this](const FSoundWaveStartMessage& Msg, const TSharedPtr<FSoundDashboardEntry>* OutActiveSoundEntry)
 		{
-			if (OutActiveSoundEntry == nullptr || !OutActiveSoundEntry->IsValid() || !FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries((*OutActiveSoundEntry)->EntryType))
+			if (OutActiveSoundEntry == nullptr || !OutActiveSoundEntry->IsValid())
 			{
+				return;
+			}
+
+			if (!FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries((*OutActiveSoundEntry)->EntryType))
+			{
+				(*OutActiveSoundEntry)->WaveInstancePlayOrder = Msg.WaveInstancePlayOrder;
 				return;
 			}
 
@@ -1059,8 +1065,14 @@ namespace UE::Audio::Insights
 			TSharedPtr<FSoundDashboardEntry> ParentSoundEntryReturn = nullptr;
 			GetActiveSoundEntryFromIDs(SoundWaveStartCachedMessage.ActiveSoundPlayOrder, ParentSoundEntryReturn);
 
-			if (ParentSoundEntryReturn == nullptr || !ParentSoundEntryReturn->IsValid() || !FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundEntryReturn->EntryType))
+			if (ParentSoundEntryReturn == nullptr || !ParentSoundEntryReturn->IsValid())
 			{
+				return;
+			}
+
+			if (!FSoundTraceProviderPrivate::EntryTypeHasSoundWaveEntries(ParentSoundEntryReturn->EntryType))
+			{
+				ParentSoundEntryReturn->WaveInstancePlayOrder = SoundWaveStartCachedMessage.WaveInstancePlayOrder;
 				return;
 			}
 
