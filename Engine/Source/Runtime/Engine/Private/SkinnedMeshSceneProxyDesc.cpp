@@ -35,6 +35,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	bForceWireframe = InComponent->bForceWireframe;
 	bCanHighlightSelectedSections = InComponent->bCanHighlightSelectedSections;
 	bRenderStatic = InComponent->bRenderStatic;
+	bRenderShadowStatic = InComponent->bRenderShadowStatic;
 	bPerBoneMotionBlur = InComponent->bPerBoneMotionBlur;
 	bCastCapsuleDirectShadow = InComponent->bCastCapsuleDirectShadow;
 	bCastCapsuleIndirectShadow = InComponent->bCastCapsuleIndirectShadow;

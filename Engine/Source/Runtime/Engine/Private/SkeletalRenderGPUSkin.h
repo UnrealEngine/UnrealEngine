@@ -388,6 +388,7 @@ public:
 	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
+	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const override;
 	virtual void UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const override;
 	virtual TArray<FTransform>* GetComponentSpaceTransforms() const override;
@@ -526,6 +527,11 @@ private:
 		bool bUsedForPassthroughVertexFactory,
 		bool bUnifiedBoneBuffer);
 
+	static FLocalVertexFactory* CreateStaticVertexFactory(
+		FRHICommandList& RHICmdList,
+		TConstArrayView<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories,
+		ERHIFeatureLevel::Type FeatureLevel);
+
 	static void UpdateRayTracingGeometry_Internal(
 		FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers,
 		FRayTracingGeometry& RayTracingGeometry, bool bAnySegmentUsesWorldPositionOffset, FSkeletalMeshObject* MeshObject);
@@ -544,6 +550,9 @@ private:
 		/** one passthrough vertex factory for each chunk */
 		TUniquePtr<FGPUSkinPassthroughVertexFactory> PassthroughVertexFactory;
 
+		/** Optional vertex factory used to render as a static mesh in shadow depths  */
+		TUniquePtr<FLocalVertexFactory> StaticVertexFactory;
+
 		uint32 NumVertices;
 
 		/**
@@ -560,7 +569,8 @@ private:
 			ERHIFeatureLevel::Type FeatureLevel,
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 			ESkeletalMeshGPUSkinTechnique GPUSkinTechnique,
-			bool bUnifiedBoneMap);
+			bool bUnifiedBoneMap,
+			bool bRenderShadowStatic);
 
 		void ReleaseVertexFactories();
 
@@ -599,7 +609,8 @@ private:
 			ERHIFeatureLevel::Type FeatureLevel,
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
 			EBoneTransformStorageMode BoneTransformStorageMode,
-			EBoneTransformAllocationMode InBoneTransformAllocationMode);
+			EBoneTransformAllocationMode InBoneTransformAllocationMode,
+			bool bRenderShadowStatic);
 
 		/** 
 		 * Release rendering resources for this LOD 

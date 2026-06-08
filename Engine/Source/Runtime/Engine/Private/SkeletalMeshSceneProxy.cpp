@@ -28,6 +28,8 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "PSOPrecacheSettings.h"
 #include "MeshComponentDebugRendering.h"
+#include "InstanceDataSceneProxy.h"
+#include "DynamicMeshBuilder.h"
 
 #if WITH_EDITOR
 #include "Components/BrushComponent.h"
@@ -126,6 +128,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	bForceWireframe(InMeshDesc.bForceWireframe)
 		,	bCanHighlightSelectedSections(InMeshDesc.bCanHighlightSelectedSections)
 		,	bRenderStatic(InMeshDesc.bRenderStatic)
+		,	bRenderShadowStatic(InMeshDesc.bRenderShadowStatic)
 #if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
 		,	bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
 #endif
@@ -630,6 +633,15 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 					FMeshBatch MeshElement;
 					GetStaticMeshBatch(LODData, LODIndex, Section, SectionIndex, SectionElementInfo, VertexFactory, PrimitiveDPG, MeshElement);
 
+					if (bRenderShadowStatic)
+					{
+						FMeshBatch ShadowMeshBatch;
+						if (GetStaticShadowMeshBatch(LODIndex, MeshElement, ShadowMeshBatch))
+						{
+							PDI->DrawMesh(ShadowMeshBatch, ScreenSize);
+						}
+					}
+
 					PDI->DrawMesh(MeshElement, ScreenSize);
 
 					UMaterialInterface* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
@@ -670,6 +682,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 	const bool bInCollisionView = UE::MeshComponentDebugRender::IsCollisionView(
 		*this, EngineShowFlags, DebugCollisionTraceFlag, DebugCollisionResponseToChannels,
 		bDebugDrawSimpleCollision, bDebugDrawComplexCollision);
+	bool bAnySectionCastStaticShadow = false;
 #else
 	constexpr bool bInCollisionView = false;
 #endif
@@ -723,6 +736,21 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 				}
 
 				GetDynamicElementsSection(Views, ViewFamily, VisibilityMap, LODData, LODIndex, SectionIndex, bSectionSelected, SectionElementInfo, bInSelectable, Collector);
+
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+				if (bRenderShadowStatic && !bAnySectionCastStaticShadow)
+				{
+					FMeshBatch MeshBatch;
+					MeshBatch.CastShadow = SectionElementInfo.bEnableShadowCasting;
+					MeshBatch.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
+					
+					FMeshBatch ShadowMeshBatch;
+					if (GetStaticShadowMeshBatch(LODIndex, MeshBatch, ShadowMeshBatch))
+					{
+						bAnySectionCastStaticShadow = true;
+					}
+				}
+#endif
 			}
 		}
 	}
@@ -777,6 +805,11 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 		if (EngineShowFlags.SkeletalMeshes)
 		{
 			RenderBounds(Collector.GetPDI(ViewIndex), EngineShowFlags, GetBounds(), IsSelected());
+		}
+
+		if (bAnySectionCastStaticShadow)
+		{
+			DebugDrawStaticShadowIndicators(ViewIndex, Collector, EngineShowFlags);
 		}
 
 		if (EngineShowFlags.Bones || bDrawDebugSkeleton)
@@ -873,6 +906,54 @@ void FSkeletalMeshSceneProxy::GetStaticMeshBatch(
 			BatchElement.MinScreenSize = MeshObject->GetScreenSize(LODIndex + 1);
 		}
 	}
+}
+
+bool FSkeletalMeshSceneProxy::GetStaticShadowMeshBatch(int32 LODIndex, FMeshBatch& BaseMeshBatch, FMeshBatch& OutMeshBatch) const
+{
+	if (!BaseMeshBatch.CastShadow)
+	{
+		return false;
+	}
+
+	const FLocalVertexFactory* VertexFactory = MeshObject->GetStaticShadowVertexFactory(LODIndex);
+	if (!VertexFactory)
+	{
+		return false;
+	}
+
+	const FMaterial& Material = BaseMeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
+
+	const bool bUseDefaultMaterial =
+		Material.WritesEveryPixel()
+		&& !Material.IsTwoSided()
+		&& !Material.IsThinSurface()
+		&& !IsTranslucentBlendMode(Material)
+		&& !Material.MaterialModifiesMeshPosition_RenderThread()
+		&& Material.GetMaterialDomain() == MD_Surface
+		&& !Material.IsSky()
+		&& !Material.GetShadingModels().HasShadingModel(MSM_SingleLayerWater);
+
+	if (!bUseDefaultMaterial && !Material.IsUsedWithStaticMesh())
+	{
+		return false;
+	}
+
+	OutMeshBatch = BaseMeshBatch;
+	OutMeshBatch.VertexFactory = VertexFactory;
+	OutMeshBatch.MaterialRenderProxy = bUseDefaultMaterial ? UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy() : OutMeshBatch.MaterialRenderProxy;
+	OutMeshBatch.DynamicMeshBoundsIndex = INDEX_NONE;
+#if RHI_RAYTRACING
+	OutMeshBatch.CastRayTracedShadow = false;
+#endif
+	OutMeshBatch.bUseForMaterial = false;
+	OutMeshBatch.bUseForDepthPass = false;
+	OutMeshBatch.bUseAsOccluder = false;
+
+	FMeshBatchElement& BatchElement = OutMeshBatch.Elements[0];
+	BatchElement.VertexFactoryUserData = VertexFactory->GetUniformBuffer();
+
+	BaseMeshBatch.CastShadow = false;
+	return true;
 }
 
 void FSkeletalMeshSceneProxy::GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, UMaterialInterface* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const
@@ -1035,6 +1116,17 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 			BatchElement.VisualizeElementIndex = SectionIndex;
 			Mesh.VisualizeLODIndex = LODIndex;
 		#endif
+
+			if (bRenderShadowStatic)
+			{
+				FMeshBatch LocalShadowMeshBatch;
+				if (GetStaticShadowMeshBatch(LODIndex, Mesh, LocalShadowMeshBatch))
+				{
+					FMeshBatch& ShadowMeshBatch = Collector.AllocateMesh();
+					ShadowMeshBatch = MoveTemp(LocalShadowMeshBatch);
+					Collector.AddMesh(ViewIndex, ShadowMeshBatch);
+				}
+			}
 
 			if (ensureMsgf(Mesh.MaterialRenderProxy, TEXT("GetDynamicElementsSection with invalid MaterialRenderProxy. Owner:%s LODIndex:%d UseMaterialIndex:%d"), *GetOwnerName().ToString(), LODIndex, SectionElementInfo.UseMaterialIndex))
 			{
@@ -1442,6 +1534,7 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 			|| EngineShowFlags.Bones
 			|| EngineShowFlags.Collision
 			|| EngineShowFlags.VisualizeGPUSkinCache
+			|| EngineShowFlags.VisualizeStaticShadowSkeletalMeshes
 			|| (IsSelected() && EngineShowFlags.VertexColors)
 			|| bForceWireframe
 			|| bHasSelectedInstances
@@ -1472,7 +1565,18 @@ FPrimitiveViewRelevance FSkeletalMeshSceneProxy::GetViewRelevance(const FSceneVi
 	Result.bUsesLightingChannels = GetLightingChannelMask() != GetDefaultLightingChannelMask();
 	Result.bTranslucentSelfShadow = bCastVolumetricTranslucentShadow;
 	
-	MaterialRelevance.SetPrimitiveViewRelevance(Result);
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	if (bRenderShadowStatic && EngineShowFlags.VisualizeStaticShadowSkeletalMeshes)
+	{
+		FMaterialRelevance LocalMaterialRelevance = MaterialRelevance;
+		LocalMaterialRelevance |= GEngine->EmissiveMeshMaterial->GetRelevance_Concurrent(GetScene().GetShaderPlatform());
+		LocalMaterialRelevance.SetPrimitiveViewRelevance(Result);
+	}
+	else
+#endif
+	{
+		MaterialRelevance.SetPrimitiveViewRelevance(Result);
+	}
 
 #if !UE_BUILD_SHIPPING
 	Result.bSeparateTranslucency |= EngineShowFlags.Constraints;
@@ -1598,6 +1702,71 @@ void FSkeletalMeshSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCol
 			{
 				SkeletalDebugRendering::DrawAxes(PDI, Transform, SDPG_Foreground);
 			}
+		}
+	}
+#endif
+}
+
+void FSkeletalMeshSceneProxy::DebugDrawStaticShadowIndicators(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const
+{
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	if (EngineShowFlags.VisualizeStaticShadowSkeletalMeshes)
+	{
+		const FLinearColor WireColor(1.0f, 0.0f, 1.0f, 1.0f);
+		const FLinearColor FaceColor(1.0f, 0.0f, 1.0f, 0.25f);
+
+		const FColoredMaterialRenderProxy* FaceMaterialRenderProxy = &Collector.AllocateOneFrameResource<FColoredMaterialRenderProxy>(GEngine->EmissiveMeshMaterial->GetRenderProxy(), FaceColor);
+		FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+
+		auto DrawTranslucentBox = [&](const FMatrix& BoxToWorld, const FBox& Box)
+		{
+			DrawWireBox(PDI, BoxToWorld, Box, WireColor, SDPG_World);
+
+			FDynamicMeshBuilder MeshBuilder(FeatureLevel);
+
+			for (int32 VertIndex = 0; VertIndex < 8; ++VertIndex)
+			{
+				FVector BoxVertex;
+				BoxVertex.X = VertIndex & 0x1 ? Box.Max.X : Box.Min.X;
+				BoxVertex.Y = VertIndex & 0x2 ? Box.Max.Y : Box.Min.Y;
+				BoxVertex.Z = VertIndex & 0x4 ? Box.Max.Z : Box.Min.Z;
+				MeshBuilder.AddVertex(FVector3f(BoxVertex), FVector2f::ZeroVector, FVector3f::XAxisVector, FVector3f::YAxisVector, FVector3f::ZAxisVector, FColor::White);
+			}
+
+			const int32 BoxIndices[6][4] =
+			{
+				{ 0, 2, 3, 1 },	// back, -z
+				{ 4, 5, 7, 6 },	// front, +z
+				{ 0, 4, 6, 2 },	// left, -x
+				{ 1, 3, 7, 5 },	// right, +x,
+				{ 0, 4, 5, 1 },	// bottom, -y
+				{ 2, 3, 7, 6 }	// top, +y
+			};
+
+			for (int32 FaceIndex = 0; FaceIndex < 6; ++FaceIndex)
+			{
+				MeshBuilder.AddTriangle(BoxIndices[FaceIndex][0], BoxIndices[FaceIndex][2], BoxIndices[FaceIndex][1]);
+				MeshBuilder.AddTriangle(BoxIndices[FaceIndex][0], BoxIndices[FaceIndex][3], BoxIndices[FaceIndex][2]);
+			}
+
+			MeshBuilder.GetMesh(BoxToWorld, FaceMaterialRenderProxy, SDPG_World, false, false, false, ViewIndex, Collector);
+		};
+
+		const FInstanceSceneDataBuffers* InstanceData = GetInstanceSceneDataBuffers();
+
+		if (InstanceData && !InstanceData->IsInstanceDataGPUOnly() && InstanceData->GetNumInstances() > 0)
+		{
+			for (int32 InstanceIndex = 0; InstanceIndex < InstanceData->GetNumInstances(); ++InstanceIndex)
+			{
+				if (InstanceData->GetInstanceVisible(InstanceIndex))
+				{
+					DrawTranslucentBox(InstanceData->GetInstanceToWorld(InstanceIndex), InstanceData->GetInstanceLocalBounds(InstanceIndex).ToBox());
+				}
+			}
+		}
+		else
+		{
+			DrawTranslucentBox(GetLocalToWorld(), GetLocalBounds().GetBox());
 		}
 	}
 #endif

@@ -64,7 +64,7 @@ void FInstancedSkeletalMeshObject::InitResources(const FSkinnedMeshSceneProxyDes
 				InitLODInfo = &InMeshDesc.LODInfo[LODIndex];
 			}
 
-			LOD.InitResources(InitLODInfo, FeatureLevel, Type, BoneTransformStorageMode);
+			LOD.InitResources(InitLODInfo, FeatureLevel, Type, BoneTransformStorageMode, InMeshDesc.bRenderShadowStatic);
 		}
 	}
 }
@@ -175,6 +175,17 @@ const FVertexFactory* FInstancedSkeletalMeshObject::GetStaticSkinVertexFactory(i
 	return GetSkinVertexFactory(nullptr, LODIndex, ChunkIdx, VFMode);
 }
 
+const FLocalVertexFactory* FInstancedSkeletalMeshObject::GetStaticShadowVertexFactory(int32 LODIndex) const
+{
+	if (Type == EType::GPUSkin)
+	{
+		const FLOD& LOD = LODs[LODIndex];
+		return LOD.bRenderShadowStatic ? &LOD.LocalVertexFactory : nullptr;
+	}
+
+	return nullptr;
+}
+
 #if RHI_RAYTRACING
 const FRayTracingGeometry* FInstancedSkeletalMeshObject::GetStaticRayTracingGeometry() const
 {
@@ -189,7 +200,7 @@ FInstancedSkeletalMeshObject::FLOD::FLOD(FSkeletalMeshRenderData* InRenderData, 
 	, LODIndex(InLOD)
 {}
 
-void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType InType, EBoneTransformStorageMode InBoneTransformStorageMode)
+void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType InType, EBoneTransformStorageMode InBoneTransformStorageMode, bool bInRenderShadowStatic)
 {
 	check(RenderData);
 	check(RenderData->LODRenderData.IsValidIndex(LODIndex));
@@ -212,6 +223,8 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 #else
 	const bool bRayTracingEnabled = false;
 #endif
+
+	bRenderShadowStatic = bInRenderShadowStatic;
 
 	ENQUEUE_RENDER_COMMAND(FInstancedSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
 		[this, &LODData, VertexBuffers, bRayTracingEnabled, InFeatureLevel, InType](FRHICommandList& RHICmdList)
@@ -266,6 +279,7 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 
 		// Initialize LocalVertexFactory for Static mode (all rendering) and for ray tracing in other modes
 		if (InType == EType::Static
+			|| (InType == EType::GPUSkin && bRenderShadowStatic)
 #if RHI_RAYTRACING
 			|| bRayTracingEnabled
 #endif

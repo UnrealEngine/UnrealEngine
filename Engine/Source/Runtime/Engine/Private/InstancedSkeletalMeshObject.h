@@ -39,6 +39,7 @@ public:
 
 	virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
+	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const override;
 
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
@@ -96,10 +97,11 @@ protected:
 		TArray<TUniquePtr<FGPUBaseSkinVertexFactory>> VertexFactories;
 		int32 LODIndex;
 		bool bStaticRayTracingGeometryInitialized = false;
+		bool bRenderShadowStatic = false;
 
 		FLOD(FSkeletalMeshRenderData* InRenderData, int32 InLOD, ERHIFeatureLevel::Type InFeatureLevel);
 
-		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType Type, EBoneTransformStorageMode InBoneTransformStorageMode);
+		void InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType Type, EBoneTransformStorageMode InBoneTransformStorageMode, bool bInRenderShadowStatic);
 		void ReleaseResources();
 
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)

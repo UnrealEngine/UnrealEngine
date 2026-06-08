@@ -956,6 +956,12 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Optimization)
 	uint8 bRenderStatic:1;
 
+	/**
+	 *	If true, render in shadow depths as static in reference pose.
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Optimization)
+	uint8 bRenderShadowStatic:1;
+
 	/** Flag that when set will ensure UpdateLODStatus will not take the LeaderPoseComponent's current LOD in consideration when determining the correct LOD level (this requires LeaderPoseComponent's LOD to always be >= determined LOD otherwise bone transforms could be missing */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = LOD)
 	uint8 bIgnoreLeaderPoseComponentLOD : 1;
@@ -2207,6 +2213,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
 	ENGINE_API void SetRenderStatic(bool bNewValue);
+
+	/**
+	 * Set whether this skinned mesh should be rendered as static mesh in a reference pose in shadow depths
+	 *
+	 * @param	whether this skinned mesh should be rendered as static in shadow depths
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
+	ENGINE_API void SetRenderShadowStatic(bool bNewValue);
 
 	/** 
 	 * Return PhysicsAsset for this SkeletalMeshComponent

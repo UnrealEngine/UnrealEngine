@@ -202,6 +202,7 @@ protected:
 	uint8 bIsCPUSkinned : 1;
 	uint8 bCanHighlightSelectedSections : 1;
 	uint8 bRenderStatic:1;
+	uint8 bRenderShadowStatic : 1;
 #if RHI_RAYTRACING
 	uint8 bHasRayTracingRepresentation : 1;
 	uint8 bRayTraceStatic : 1;
@@ -302,6 +303,8 @@ protected:
 
 	ENGINE_API void UpdateLumenCardsFromBounds();
 
+	ENGINE_API void DebugDrawStaticShadowIndicators(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const;
+
 private:
 	ENGINE_API void CreateBaseMeshBatch(const FSceneView* View, const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, const FSectionElementInfo& SectionElementInfo, FMeshBatch& Mesh, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const;
 	
@@ -314,6 +317,9 @@ private:
 		const FVertexFactory* VertexFactory,
 		ESceneDepthPriorityGroup PrimitiveDPG,
 		FMeshBatch& OutMeshBatch) const;
+
+	ENGINE_API bool GetStaticShadowMeshBatch(int32 LODIndex, FMeshBatch& BaseMeshBatch, FMeshBatch& OutMeshBatch) const;
+
 	ENGINE_API void GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, UMaterialInterface* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const;
 
 public:

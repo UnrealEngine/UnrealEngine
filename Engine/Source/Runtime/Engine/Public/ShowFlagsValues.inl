@@ -435,6 +435,8 @@ SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeCalibrationGrayscale, SFG_Developer, NSLOCTE
 SHOWFLAG_ALWAYS_ACCESSIBLE(VisualizeCalibrationCustom, SFG_Developer, NSLOCTEXT("UnrealEd", "VisualizeCalibrationCustomSF", "Visualize Calibration Custom"))
 /** Visualise information about the post processes stacked on screen */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizePostProcessStack, SFG_Visualize, NSLOCTEXT("UnrealEd", "VisualizePostProcessStackSF", "Post Process Stack"))
+/** Highlights skeletal meshes that are rendered as static meshes in shadow depths */
+SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeStaticShadowSkeletalMeshes, SFG_Developer, NSLOCTEXT("UnrealEd", "VisualizeStaticShadowSkeletalMeshesSF", "Static Shadow Skeletal Meshes"))
 
 /** Draw in the main pass the primitives that would normally only contribute to runtime virtual textures. */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VirtualTexturePrimitives, SFG_Developer, NSLOCTEXT("UnrealEd", "VirtualTexturePrimitivesSF", "Virtual Texture Primitives"))

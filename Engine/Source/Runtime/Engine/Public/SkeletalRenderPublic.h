@@ -23,6 +23,7 @@
 
 class FPrimitiveDrawInterface;
 class FVertexFactory;
+class FLocalVertexFactory;
 class UMorphTarget;
 struct FSkelMeshRenderSection;
 struct FCachedGeometry;
@@ -167,6 +168,8 @@ public:
      * Called by DrawStaticElements to cache mesh draw commands for skeletal meshes.
      */
 	virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const = 0;
+
+	virtual const FLocalVertexFactory* GetStaticShadowVertexFactory(int32 LODIndex) const { return nullptr; }
 
 	UE_DEPRECATED(5.5, "This method is no longer in use")
 	virtual const FSkinBatchVertexFactoryUserData* GetVertexFactoryUserData(const int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const { return nullptr; }

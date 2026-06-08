@@ -109,6 +109,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	uint8 bForceWireframe : 1 = false;
 	uint8 bCanHighlightSelectedSections : 1 = false;
 	uint8 bRenderStatic : 1 = false;
+	uint8 bRenderShadowStatic : 1 = false;
 	uint8 bPerBoneMotionBlur : 1 = false;
 	uint8 bCastCapsuleDirectShadow : 1 = false;
 	uint8 bCastCapsuleIndirectShadow : 1 = false;

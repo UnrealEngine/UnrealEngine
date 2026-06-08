@@ -5933,6 +5933,15 @@ void USkinnedMeshComponent::SetRenderStatic(bool bNewValue)
 	}
 }
 
+void USkinnedMeshComponent::SetRenderShadowStatic(bool bNewValue)
+{
+	if (bRenderShadowStatic != bNewValue)
+	{
+		bRenderShadowStatic = bNewValue;
+		MarkRenderStateDirty();
+	}
+}
+
 #if WITH_EDITOR
 
 bool USkinnedMeshComponent::IsCompiling() const

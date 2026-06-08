@@ -526,6 +526,7 @@ private:
 		SetVisualizeCalibrationGrayscale(false);
 		SetVisualizeCalibrationCustom(false);
 		SetVisualizePostProcessStack(false);
+		SetVisualizeStaticShadowSkeletalMeshes(false);
 		SetVirtualTexturePrimitives(false);
 		SetVisualizeInstanceOcclusionQueries(false);
 		SetVisualizeVolumetricCloudConservativeDensity(false);
