@@ -465,6 +465,9 @@ public:
 
 	/** By default, the first non-Advanced pin that supports pass-through will be selected. */
 	UE_API virtual bool DoesPinSupportPassThrough(UPCGPin* InPin) const;
+	
+	/** Return true if the output of this node can be stolen (need to be false for example if it is coming from external sources). */
+	virtual bool CanStealOutputData() const { return true; }
 
 	UE_DEPRECATED(5.7, "Use GetCurrentPinTypesID version")
 	UE_API virtual EPCGDataType GetCurrentPinTypes(const UPCGPin* InPin) const;
