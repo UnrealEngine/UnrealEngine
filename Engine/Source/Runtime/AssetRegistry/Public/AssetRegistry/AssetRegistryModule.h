@@ -17,7 +17,7 @@ class UPackage;
 
 namespace AssetRegistryConstants
 {
-	const FName ModuleName("AssetRegistry");
+	inline const FName ModuleName("AssetRegistry");
 }
 
 /**
