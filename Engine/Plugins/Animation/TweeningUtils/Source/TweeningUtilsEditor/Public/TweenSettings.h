@@ -6,7 +6,7 @@
 #include "TweenSettings.generated.h"
 
 /** Project-user settings exposing the tunable constants used by the tween tools. */
-UCLASS(config=EditorPerProjectUserSettings, MinimalAPI, meta=(DisplayName="Tweens Properties"))
+UCLASS(config=EditorPerProjectUserSettings, MinimalAPI, meta=(DisplayName="Tween Settings"))
 class UTweenSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
