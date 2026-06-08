@@ -171,9 +171,12 @@ namespace UE::UAF
 								const float MontageWeight = EvalData.BlendInfo.GetBlendedValue();
 								TotalMontageWeight += MontageWeight;
 								
+								FDeltaTimeRecord AnimSegmentDeltaTimeRecord;
+								AnimSegmentDeltaTimeRecord.Set(AnimPosition - EvalData.MontageDeltaTimeRecord.Delta, EvalData.MontageDeltaTimeRecord.Delta);
+								const bool bIsLooping = AnimSegment->LoopingCount > 1;
 								if (AnimTrack->IsAdditive())
 								{
-									InstanceData->AdditiveEvalTaskDataForSlot.Emplace(AnimPosition, AnimSegmentSequence);
+									InstanceData->AdditiveEvalTaskDataForSlot.Emplace(AnimPosition, AnimSegmentSequence, bIsLooping, AnimSegmentDeltaTimeRecord);
 									if (!InstanceData->bUsesBlendProfiles)
 									{
 										InstanceData->AdditivePoseWeights.Add(MontageWeight);
@@ -181,7 +184,7 @@ namespace UE::UAF
 								}
 								else
 								{
-									InstanceData->EvalTaskDataForSlot.Emplace(AnimPosition, AnimSegmentSequence);
+									InstanceData->EvalTaskDataForSlot.Emplace(AnimPosition, AnimSegmentSequence, bIsLooping, AnimSegmentDeltaTimeRecord);
 									TotalNonAdditiveMontageWeight += MontageWeight;
 									if (!InstanceData->bUsesBlendProfiles)
 									{
@@ -198,7 +201,7 @@ namespace UE::UAF
 									const UBlendProfile* BlendProfile = EvalData.ActiveBlendProfile;
 									InstanceData->SkeletonDataForBlendProfiles.Add(BlendProfile ? BlendProfile->GetSkeleton() : nullptr);
 
-;									for (int32 PerBoneIndex = 0; PerBoneIndex < SampleBlendData.PerBoneBlendData.Num(); ++PerBoneIndex)
+									for (int32 PerBoneIndex = 0; PerBoneIndex < SampleBlendData.PerBoneBlendData.Num(); ++PerBoneIndex)
 									{
 										// If we have a active blend profile we calculate the bone weight according to its settings
 										// Otherwise we fall back to use the pose weight as bone weight
@@ -401,7 +404,6 @@ namespace UE::UAF
 		}
 
 		// First we push all non-additive animation keyframes onto the stack
-		const float DeltaTime = InstanceData->DeltaTime;
 		for (int32 EvalTaskDataIndex = InstanceData->EvalTaskDataForSlot.Num() -1; EvalTaskDataIndex >= 0; --EvalTaskDataIndex)
 		{
 			const FMontageEvalTaskData& TaskData = InstanceData->EvalTaskDataForSlot[EvalTaskDataIndex];
@@ -409,11 +411,11 @@ namespace UE::UAF
 			{
 				FAnimNextAnimSequenceKeyframeTask Task;
 				Task.bInterpolate = true;
-				Task.bLooping = false; 
+				Task.bLooping = TaskData.bIsLooping; 
 				Task.bExtractTrajectory = true;	/*Output.AnimInstanceProxy->ShouldExtractRootMotion()*/
 				Task.AnimSequence = TaskData.WeakAnimationSequence.Get();
 				Task.SampleTime = TaskData.AnimPosition;
-				Task.DeltaTimeRecord = FDeltaTimeRecord(DeltaTime);
+				Task.DeltaTimeRecord = TaskData.DeltaTimeRecord;
 
 				Context.AppendTask(Task);
 			}
@@ -473,11 +475,11 @@ namespace UE::UAF
 					{
 						FAnimNextAnimSequenceKeyframeTask Task;
 						Task.bInterpolate = true;
-						Task.bLooping = false;
+						Task.bLooping = TaskData.bIsLooping;
 						Task.bExtractTrajectory = true;	/*Output.AnimInstanceProxy->ShouldExtractRootMotion()*/
 						Task.AnimSequence = TaskData.WeakAnimationSequence.Get();
 						Task.SampleTime = TaskData.AnimPosition;
-						Task.DeltaTimeRecord = FDeltaTimeRecord(DeltaTime);
+						Task.DeltaTimeRecord = TaskData.DeltaTimeRecord;
 
 						Context.AppendTask(Task);
 

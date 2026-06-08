@@ -62,13 +62,17 @@ namespace UE::UAF
 
 		struct FMontageEvalTaskData
 		{
-			FMontageEvalTaskData(float InAnimPosition, UAnimSequence* InAnimSequence)
-				: AnimPosition(InAnimPosition)
+			FMontageEvalTaskData(const float InAnimPosition, UAnimSequence* InAnimSequence, bool InIsLooping, const FDeltaTimeRecord& InDeltaTimeRecord)
+				: bIsLooping(InIsLooping)
+				, AnimPosition(InAnimPosition)
+				, DeltaTimeRecord(InDeltaTimeRecord)
 				, WeakAnimationSequence(InAnimSequence)
 			{
 			}
 
+			bool bIsLooping = false;
 			float AnimPosition = 0.0f;
+			FDeltaTimeRecord DeltaTimeRecord = FDeltaTimeRecord();
 			TWeakObjectPtr<UAnimSequence> WeakAnimationSequence = nullptr;
 		};
 

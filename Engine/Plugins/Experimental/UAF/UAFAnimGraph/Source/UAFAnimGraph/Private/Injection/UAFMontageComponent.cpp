@@ -72,7 +72,8 @@ void FUAFUpdateMontageTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick
 					MontageInstance->GetPlayRate(),
 					MontageInstance->GetBlendStartAlpha(),
 					MontageInstance->GetBlend(),
-					MontageInstance->GetActiveBlendProfile()
+					MontageInstance->GetActiveBlendProfile(),
+					MontageInstance->DeltaTimeRecord
 				));
 		}
 	}
