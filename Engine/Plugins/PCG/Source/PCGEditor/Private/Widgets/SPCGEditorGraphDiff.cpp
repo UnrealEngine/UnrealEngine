@@ -87,12 +87,6 @@ UPCGEditorGraph* SPCGEditorGraphDiff::CreateEditorGraphForDiff(UPCGGraph* InPCGG
 		return nullptr;
 	}
 
-	// If the editor graph already exists (e.g. the current working copy), reuse it
-	if (InPCGGraph->GetEditorGraph())
-	{
-		return InPCGGraph->GetEditorGraph();
-	}
-
 	// Create a new editor graph for this PCG graph (typical for loaded revision packages)
 	UPCGEditorGraph* EditorGraph = NewObject<UPCGEditorGraph>(InPCGGraph, UPCGEditorGraph::StaticClass(), NAME_None, RF_Transient);
 	EditorGraph->Schema = UPCGEditorGraphSchema::StaticClass();

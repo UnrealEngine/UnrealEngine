@@ -79,7 +79,17 @@ namespace UE::StructUtils
 		{
 			check(OldDesc || NewDesc);
 			FPropertyBagDiffEntry Entry{};
-			Entry.PropertyID = OldDesc ? OldDesc->ID : NewDesc->ID;
+			// To satisfy static analyzer, ternary operator was throwing a warning.
+			if (OldDesc)
+			{
+				Entry.PropertyID = OldDesc->ID;
+			}
+			else
+			{
+				check(NewDesc);
+				Entry.PropertyID = NewDesc->ID;
+			}
+
 			Entry.OldName = OldDesc ? OldDesc->Name : NAME_None;
 			Entry.NewName = NewDesc ? NewDesc->Name : NAME_None;
 			Entry.OldDesc = OldDesc;
