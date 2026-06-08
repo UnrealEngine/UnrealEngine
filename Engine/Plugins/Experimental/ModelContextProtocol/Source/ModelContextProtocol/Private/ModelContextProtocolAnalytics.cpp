@@ -59,6 +59,15 @@ namespace UE::ModelContextProtocol::Analytics
 		return ToolsetName;
 	}
 
+	FString MakeQualifiedToolName(FStringView ToolsetName, FStringView ToolName)
+	{
+		if (ToolsetName.IsEmpty())
+		{
+			return FString(ToolName);
+		}
+		return FString::Printf(TEXT("%.*s.%.*s"), ToolsetName.Len(), ToolsetName.GetData(), ToolName.Len(), ToolName.GetData());
+	}
+
 	static void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 	{
 		if (!bEnableAnalytics)

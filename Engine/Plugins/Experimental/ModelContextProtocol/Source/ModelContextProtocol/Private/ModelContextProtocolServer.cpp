@@ -874,6 +874,16 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		const bool bSuccess = UE::ModelContextProtocol::Analytics::IsToolResultSuccess(Result.JsonObject);
 		UE::ModelContextProtocol::Analytics::RecordToolCallEvent(SessionId, ToolName, ToolCallDuration, bSuccess);
 
+		// Dispatch-layer tools (e.g. `FCallTool` in tool-search mode) stamp the resolved inner tool
+		// name onto the result so per-tool analytics stay visible even when every invocation is
+		// routed through a single meta-dispatcher. The outer tool's event above remains queryable
+		// for total dispatcher volume.
+		if (Result.ResolvedInnerToolName.IsSet())
+		{
+			UE::ModelContextProtocol::Analytics::RecordToolCallEvent(
+				SessionId, Result.ResolvedInnerToolName.GetValue(), ToolCallDuration, bSuccess);
+		}
+
 		FString PrettyResultJson;
 		if (UE_LOG_ACTIVE(LogModelContextProtocol, VeryVerbose) && Result.JsonObject.IsValid()
 			&& FJsonSerializer::Serialize(Result.JsonObject.ToSharedRef(), TJsonWriterFactory<>::Create(&PrettyResultJson)))

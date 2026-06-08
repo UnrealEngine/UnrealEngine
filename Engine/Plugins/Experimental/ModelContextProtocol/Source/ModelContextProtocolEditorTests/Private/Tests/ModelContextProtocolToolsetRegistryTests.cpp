@@ -2,7 +2,9 @@
 
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolTestUtilities.h"
+#include "Mocks/MockAnalyticsProviderET.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
 #include "HttpModule.h"
@@ -34,6 +36,27 @@ static const FString CallToolToolName = UE::ModelContextProtocol::CallToolName;
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
 	bool bSavedEnableToolSearch = false;
+	TSharedPtr<FMockAnalyticsProviderET> MockAnalyticsProvider;
+	TSharedPtr<IAnalyticsProviderET> PreviousAnalyticsProvider;
+
+	int32 CountRecordedToolCallEvents(const FString& QualifiedToolName) const
+	{
+		const FString ExpectedToolNameHash = UE::ModelContextProtocol::Analytics::HashToolIdentifier(QualifiedToolName);
+		int32 Count = 0;
+		for (const FMockAnalyticsProviderET::FRecordedEvent& Event : MockAnalyticsProvider->RecordedEvents)
+		{
+			if (!Event.EventName.EndsWith(TEXT(".ToolCall")) && Event.EventName != TEXT("ToolCall"))
+			{
+				continue;
+			}
+			if (const FAnalyticsEventAttribute* Hash = MockAnalyticsProvider->FindAttribute(Event, TEXT("ToolNameHash"));
+				Hash && Hash->GetValue() == ExpectedToolNameHash)
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
 	{
@@ -894,6 +917,104 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 					CleanupSession(Done);
 				}, SessionId);
 			}));
+		});
+
+		Describe("Analytics", [this]()
+		{
+			BeforeEach([this]()
+			{
+				MockAnalyticsProvider = MakeShared<FMockAnalyticsProviderET>();
+				IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+				PreviousAnalyticsProvider = Module.GetAnalyticsProvider();
+				Module.SetAnalyticsProvider(MockAnalyticsProvider);
+			});
+
+			AfterEach([this]()
+			{
+				IModelContextProtocolModule::GetChecked().SetAnalyticsProvider(PreviousAnalyticsProvider);
+				MockAnalyticsProvider.Reset();
+				PreviousAnalyticsProvider.Reset();
+			});
+
+			LatentIt("should emit ToolCall events for both call_tool and the resolved toolset target", [this](const FDoneDelegate& Done)
+			{
+				InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+				{
+					if (SessionId.IsEmpty())
+					{
+						Done.Execute();
+						return;
+					}
+
+					TSharedRef<FJsonObject> ToolArguments = MakeShared<FJsonObject>();
+					ToolArguments->SetStringField(TEXT("Name"), TEXT("World"));
+
+					TSharedRef<FJsonObject> CallParams = MakeExecuteToolCallParams(MockToolsetName, GreetBareName, ToolArguments);
+
+					TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(30), CallParams);
+					SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+					{
+						if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+						{
+							TestEqual("Should record one ToolCall event for the outer call_tool", CountRecordedToolCallEvents(CallToolToolName), 1);
+							TestEqual("Should record one ToolCall event for the resolved inner tool", CountRecordedToolCallEvents(GreetToolName), 1);
+						}
+						CleanupSession(Done);
+					}, SessionId);
+				}));
+			});
+
+			LatentIt("should emit one ToolCall event when call_tool rejects self-dispatch", [this](const FDoneDelegate& Done)
+			{
+				InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+				{
+					if (SessionId.IsEmpty())
+					{
+						Done.Execute();
+						return;
+					}
+
+					TSharedRef<FJsonObject> CallParams = MakeExecuteToolCallParams(FString(), CallToolToolName, /*ToolArguments=*/nullptr);
+
+					TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(31), CallParams);
+					SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+					{
+						if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+						{
+							TestEqual("Should record one ToolCall event for the outer call_tool", CountRecordedToolCallEvents(CallToolToolName), 1);
+						}
+						CleanupSession(Done);
+					}, SessionId);
+				}));
+			});
+
+			LatentIt("should emit one ToolCall event when call_tool short-circuits on missing tool_name", [this](const FDoneDelegate& Done)
+			{
+				InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
+				{
+					if (SessionId.IsEmpty())
+					{
+						Done.Execute();
+						return;
+					}
+
+					TSharedRef<FJsonObject> ExecuteArgs = MakeShared<FJsonObject>();
+					TSharedRef<FJsonObject> CallParams = MakeShared<FJsonObject>();
+					CallParams->SetStringField(TEXT("name"), CallToolToolName);
+					CallParams->SetObjectField(TEXT("arguments"), ExecuteArgs);
+
+					TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(32), CallParams);
+					SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+					{
+						if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+						{
+							TestEqual("Should record one ToolCall event for the outer call_tool", CountRecordedToolCallEvents(CallToolToolName), 1);
+							TestEqual("Should record no inner ToolCall event when tool_name is missing", CountRecordedToolCallEvents(GreetToolName), 0);
+						}
+						CleanupSession(Done);
+					}, SessionId);
+				}));
+			});
 		});
 	});
 }

@@ -4,6 +4,7 @@
 
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolToolSearch.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
@@ -255,17 +256,17 @@ void FToolsetRegistryToolAdapterManager::DispatchToolCall(const FString& Toolset
 
 		UE_LOGF(LogModelContextProtocol, Log, "Dispatching toolset tool: '%ls.%ls'", *ToolsetName, *ToolName);
 
-		ToolsetRegistry->ExecuteTool(UE::ToolsetRegistry::FToolDescriptor{ToolsetName, ToolName}, ArgumentsJson).Then([OnComplete](TFuture<TValueOrError<FString, FString>> Future)
+		FString QualifiedName = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(ToolsetName, ToolName);
+		ToolsetRegistry->ExecuteTool(UE::ToolsetRegistry::FToolDescriptor{ToolsetName, ToolName}, ArgumentsJson).Then([OnComplete, QualifiedName = MoveTemp(QualifiedName)](TFuture<TValueOrError<FString, FString>> Future)
 		{
 			TValueOrError<FString, FString> Result = Future.Get();
-			if (Result.HasError())
-			{
-				OnComplete(UE::ModelContextProtocol::MakeErrorResult(Result.GetError()));
-			}
-			else
-			{
-				OnComplete(UE::ModelContextProtocol::MakeTextResult(Result.GetValue()));
-			}
+			FModelContextProtocolToolResult ToolResult = Result.HasError()
+				? UE::ModelContextProtocol::MakeErrorResult(Result.GetError())
+				: UE::ModelContextProtocol::MakeTextResult(Result.GetValue());
+			// Annotate the inner target so the server emits a second `ToolCall` event for it;
+			// without it, tool-search mode collapses every routed invocation onto the outer `call_tool` row.
+			ToolResult.ResolvedInnerToolName = QualifiedName;
+			OnComplete(ToolResult);
 		});
 		return;
 	}
@@ -294,7 +295,13 @@ void FToolsetRegistryToolAdapterManager::DispatchToolCall(const FString& Toolset
 
 	UE_LOGF(LogModelContextProtocol, Log, "Dispatching top-level tool: '%ls'", *ToolName);
 
-	Tool->RunAsync(RequestId, Arguments, OnComplete);
+	Tool->RunAsync(RequestId, Arguments,
+		[OnComplete, ResolvedName = ToolName](const FModelContextProtocolToolResult& InnerResult)
+		{
+			FModelContextProtocolToolResult ToolResult = InnerResult;
+			ToolResult.ResolvedInnerToolName = ResolvedName;
+			OnComplete(ToolResult);
+		});
 }
 
 FString FToolsetRegistryToolAdapterManager::GetToolsetCatalogText() const

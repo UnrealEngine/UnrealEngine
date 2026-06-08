@@ -256,6 +256,27 @@ void FModelContextProtocolAnalyticsTests::Define()
 		});
 	});
 
+	Describe("MakeQualifiedToolName", [this]()
+	{
+		It("should join toolset and tool with a dot when toolset is non-empty", [this]()
+		{
+			const FString Qualified = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(TEXT("MyToolset"), TEXT("MyTool"));
+			TestEqual("Qualified name should be Toolset.Tool", Qualified, TEXT("MyToolset.MyTool"));
+		});
+
+		It("should return tool name unchanged when toolset is empty", [this]()
+		{
+			const FString Qualified = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(FStringView(), TEXT("bare_tool"));
+			TestEqual("Qualified name should be bare tool name", Qualified, TEXT("bare_tool"));
+		});
+
+		It("should round-trip with ParseToolsetName for dotted names", [this]()
+		{
+			const FString Qualified = UE::ModelContextProtocol::Analytics::MakeQualifiedToolName(TEXT("ns.deep.toolset"), TEXT("Greet"));
+			TestEqual("Toolset portion should round-trip", UE::ModelContextProtocol::Analytics::ParseToolsetName(Qualified), TEXT("ns.deep.toolset"));
+		});
+	});
+
 	Describe("IsToolResultSuccess", [this]()
 	{
 		It("should return false for a null JsonObject", [this]()
