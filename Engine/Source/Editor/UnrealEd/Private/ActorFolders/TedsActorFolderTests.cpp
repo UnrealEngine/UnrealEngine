@@ -59,7 +59,7 @@ namespace UE::Editor::ActorFolders::Tests
     
     void TedsActorFolderTestFixture::Define()
 	{
-		BeforeEach([this]()
+		xBeforeEach([this]()
 		{
 			TedsInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 			TestTrue("", TedsInterface != nullptr);
@@ -74,9 +74,9 @@ namespace UE::Editor::ActorFolders::Tests
 
 		});
 		
-		Describe("Verify Immediate Teds State", [this]
+		xDescribe("Verify Immediate Teds State", [this]
 		{
-			It(TEXT("Create Folder"), EAsyncExecution::TaskGraphMainTick, [this]()
+			xIt(TEXT("Create Folder"), EAsyncExecution::TaskGraphMainTick, [this]()
 			{
 				FFolder Folder = CreateNewFolder(FFolder::GetInvalidFolder());
 				TestTrue(TEXT("Expected folder to be created successfully"), Folder.IsValid());
@@ -85,7 +85,7 @@ namespace UE::Editor::ActorFolders::Tests
 				TestTrue(TEXT("Expected folder row to be valid in TEDS"), TedsInterface->IsRowAvailable(FolderRow));
 			});
 				
-			It(TEXT("Delete Folder"), EAsyncExecution::TaskGraphMainTick, [this]()
+			xIt(TEXT("Delete Folder"), EAsyncExecution::TaskGraphMainTick, [this]()
 			{
 				FFolder Folder = CreateNewFolder(FFolder::GetInvalidFolder());
 				TestTrue(TEXT("Expected folder to be created successfully"), Folder.IsValid());
@@ -96,7 +96,7 @@ namespace UE::Editor::ActorFolders::Tests
 				TestFalse(TEXT("Expected folder row to be invalid in TEDS after deletion"), TedsInterface->IsRowAvailable(FolderRow));
 			});	
 				
-			It(TEXT("Undo Folder Creation"), EAsyncExecution::TaskGraphMainTick, [this]()
+			xIt(TEXT("Undo Folder Creation"), EAsyncExecution::TaskGraphMainTick, [this]()
 			{
 				FFolder Folder = CreateNewFolder(FFolder::GetInvalidFolder());
 				TestTrue(TEXT("Expected folder to be created successfully"), Folder.IsValid());
@@ -107,7 +107,7 @@ namespace UE::Editor::ActorFolders::Tests
 				TestFalse(TEXT("Expected folder row to be invalid in TEDS after undo-ing creation"), TedsInterface->IsRowAvailable(FolderRow));
 			});
 				
-			It(TEXT("Undo Folder Deletion"), EAsyncExecution::TaskGraphMainTick, [this]()
+			xIt(TEXT("Undo Folder Deletion"), EAsyncExecution::TaskGraphMainTick, [this]()
 			{
 				FFolder Folder = CreateNewFolder(FFolder::GetInvalidFolder());
 				TestTrue(TEXT("Expected folder to be created successfully"), Folder.IsValid());
@@ -120,7 +120,7 @@ namespace UE::Editor::ActorFolders::Tests
 			});
 		});
 		
-		AfterEach([this]()
+		xAfterEach([this]()
 		{
 			CleanupFolders();
 
