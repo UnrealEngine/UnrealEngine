@@ -18,11 +18,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\UnrealToolbox\Compatibility\FluentAvaloniaCompatibility.cs" Link="Compatibility\FluentAvaloniaCompatibility.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
-    <PackageReference Include="FluentAvaloniaUI" />
   </ItemGroup>
 
   <!-- Platform-specific Toolbox.json: copy the matching variant as Toolbox.json at publish time -->
