@@ -514,6 +514,91 @@ bool FInputSystemContextChangeDownTriggerTest::RunTest(const FString& Parameters
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemContextChangeSharedKeyNoCollateralSuppressionTest, "Input.System.ContextChange.SharedKeyNoCollateralSuppression", BasicSystemTestFlags)
+
+bool FInputSystemContextChangeSharedKeyNoCollateralSuppressionTest::RunTest(const FString& Parameters)
+{
+	// Regression test: when a key drives MORE THAN ONE action, adding a new held mapping for that key
+	// must NOT collaterally suppress an existing, preserved mapping that shares the key. Ignored state
+	// is tracked per (Key, Action), so marking the newly added mapping ignored leaves the sibling
+	// action untouched.
+	//
+	// Repro shape from Fortnite (gliding double-jump): SpaceBar -> IA_Jump (consuming, from
+	// IMC_Traversal) is held when IMC_GliderRelease adds SpaceBar -> IA_GliderRelease (non-consuming).
+	// A per-FKey ignore set suppressed IA_Jump too, dropping it to None -> Completed, which reset the
+	// jump guard and let the held key re-fire -> OnJumpPressed fired twice. The glider action is
+	// non-consuming so it coexists with the jump mapping rather than evicting it during consolidation.
+
+	const FName GliderContext(TEXT("GliderContext"));
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	// "Jump"-like action: held across the rebuild, must keep firing. A Down trigger is an unambiguous
+	// probe — if its mapping is skipped for even one tick it goes Triggered->None->Completed and dies.
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerDown>(), TestAction));
+
+	// "GliderRelease"-like action on the SAME key: non-consuming so it coexists with TestAction. We
+	// configure it in its own context (which binds its listeners and the Pressed trigger), then remove
+	// that context so the mapping is absent until we add it back while TestKey is held.
+	UInputAction* GliderAction =
+	AND(AnInputAction(Data, TestAction2, EInputActionValueType::Boolean));
+	GliderAction->bConsumeInput = false;
+	AND(AnInputContextIsAppliedToAPlayer(Data, GliderContext, 10));
+	AND(AnActionIsMappedToAKey(Data, GliderContext, TestAction2, TestKey));
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), TestAction2));
+	AND(AnInputContextIsRemovedFromAPlayer(Data, GliderContext));
+	{
+		// Force the removal to take effect now (no key held yet) so the first press sees only TestAction.
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->RequestRebuildControlMappings(Options);
+	}
+
+	// 1 - Press the key; Down fires. The glider action is not mapped yet.
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+
+	// 2 - Hold; Down keeps firing.
+	WHEN(InputIsTicked(Data));
+	THEN(HoldingKeyTriggersAction(Data, TestAction));
+
+	// 3 - Add the glider context (same key, NEW mapping) WHILE the key is held, forcing a rebuild.
+	{
+		UInputMappingContext* GliderCtx = FInputTestHelper::FindContext(Data, GliderContext);
+		FModifyContextOptions Options;
+		Options.bForceImmediately = true;
+		Data.Subsystem->AddMappingContext(GliderCtx, 10, Options);
+	}
+
+	// 4 - Tick after the rebuild (MAIN TEST):
+	//   - TestAction (preserved, held) must STILL fire Triggered, NOT be collaterally suppressed.
+	//     Without the fix the per-FKey ignore set skips it -> Down reports Completed instead of Triggered.
+	//   - TestAction2 (the newly added held mapping) must be correctly suppressed until release.
+	WHEN(InputIsTicked(Data));
+	THEN(HoldingKeyTriggersAction(Data, TestAction));
+	ANDALSO(FInputTestHelper::TestNoTrigger(Data, TestAction2));
+
+	// 5 - Release the key; clears the ignored state for the whole key.
+	WHEN(AKeyIsReleased(Data, TestKey));
+	AND(InputIsTicked(Data));
+
+	// 6 - Re-press; both actions now fire normally (the glider suppression has cleared on release).
+	WHEN(AKeyIsActuated(Data, TestKey));
+	AND(InputIsTicked(Data));
+	THEN(PressingKeyTriggersAction(Data, TestAction));
+	ANDALSO(PressingKeyTriggersAction(Data, TestAction2));
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputSystemFlushWithQueuedReleaseTest, "Input.System.FlushPressedKeys.QueuedReleaseExempt", BasicSystemTestFlags)
 
 bool FInputSystemFlushWithQueuedReleaseTest::RunTest(const FString& Parameters)

@@ -4,6 +4,7 @@
 
 #include "GameFramework/PlayerInput.h"
 #include "InputAction.h"
+#include "UObject/ObjectKey.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 
@@ -183,26 +184,37 @@ public:
 	UE_API TConstArrayView<const FEnhancedActionKeyMapping> GetEnhancedActionMappingsView() const;
 
 	/**
-	 * Returns true if the given key is currently marked as ignored. Any mapping using this key
-	 * will be skipped in PrepareInputDelegatesForEvaluation until the key is physically released
-	 * and re-pressed (which removes it from the ignored set).
+	 * Returns true if ANY mapping for the given key is currently marked as ignored.
+	 * Prefer the (Key, Action) overload when checking a specific mapping during evaluation.
 	 */
 	UE_API bool IsKeyIgnored(const FKey& Key) const;
 
 	/**
-	 * Mark a key as ignored. Mappings for this key will be skipped on subsequent evaluations
-	 * until either the key is released (InputKey IE_Released) or PrepareInputDelegatesForEvaluation
-	 * observes the key is no longer held — both clear the ignored entry.
+	 * Returns true if the given key is currently marked as ignored for the specified Action. That
+	 * specific mapping will be skipped in PrepareInputDelegatesForEvaluation until the key is
+	 * physically released and re-pressed (which removes it from the ignored set).
 	 *
-	 * This is typically driven internally by FlushPressedKeys and the mapping rebuild path; exposed
-	 * publicly so game code can suppress a specific key (for example, after a UI takeover that
-	 * should not honor whatever is currently being held).
+	 * Ignored state is tracked per (Key, Action) rather than per key so that suppressing a newly
+	 * added held mapping does not collaterally suppress an unrelated mapping that shares the key
+	 * (for example, a second action bound to the same key by a different mapping context).
 	 */
-	UE_API void AddIgnoredKey(const FKey& Key);
+	UE_API bool IsKeyIgnored(const FKey& Key, const UInputAction* Action) const;
 
 	/**
-	 * Remove the ignored marker for a key. Mappings will resume processing this key on the next
-	 * evaluation. No-op if the key was not in the ignored set.
+	 * Mark a specific (Key, Action) mapping as ignored. That mapping will be skipped on subsequent
+	 * evaluations until either the key is released (InputKey IE_Released) or
+	 * PrepareInputDelegatesForEvaluation observes the key is no longer held — both clear the entry.
+	 *
+	 * This is typically driven internally by FlushPressedKeys and the mapping rebuild path; exposed
+	 * publicly so game code can suppress a specific mapping (for example, after a UI takeover that
+	 * should not honor whatever is currently being held).
+	 */
+	UE_API void AddIgnoredKey(const FKey& Key, const UInputAction* Action);
+
+	/**
+	 * Remove the ignored marker for a key, clearing it for every action mapped to that key. Mappings
+	 * will resume processing this key on the next evaluation. No-op if the key was not in the ignored
+	 * set. Called on physical release, where every mapping of the key should resume together.
 	 *
 	 * @return true if the key was in the ignored set and was removed; false if it was not present.
 	 */
@@ -318,15 +330,19 @@ private:
 protected:
 
 	/**
-	 * Source of truth for keys that should currently be ignored by Enhanced Input. Any mapping
-	 * whose Key appears in this set is skipped during evaluation, until the key is released or
-	 * the entry is otherwise cleared. Persistent across mapping rebuilds — the ignored state of
-	 * a key is independent of which mappings happen to be registered at any given moment.
+	 * Source of truth for mappings that should currently be ignored by Enhanced Input: keyed by FKey
+	 * with the set of Actions whose mapping for that key is suppressed. A mapping is skipped during
+	 * evaluation only when its specific (Key, Action) pair is present, so suppressing a newly added
+	 * held mapping never collaterally suppresses a sibling mapping that shares the key (e.g. a second
+	 * action bound to the same key by another mapping context). Entries are cleared when the key is
+	 * released or observed no longer held. Persistent across mapping rebuilds — the ignored state is
+	 * independent of which mappings happen to be registered at any given moment.
 	 *
-	 * Access via IsKeyIgnored / AddIgnoredKey / RemoveIgnoredKey. Replaces the per-mapping
-	 * FEnhancedActionKeyMapping::bShouldBeIgnored field, which is now deprecated.
+	 * Actions are stored as FObjectKey (a GC-safe weak identity used only for set membership, never
+	 * dereferenced). Access via IsKeyIgnored / AddIgnoredKey / RemoveIgnoredKey. Replaces the
+	 * per-mapping FEnhancedActionKeyMapping::bShouldBeIgnored field, which is now deprecated.
 	 */
-	TSet<FKey> KeysWithIgnoredMappings;
+	TMap<FKey, TSet<FObjectKey>> KeysWithIgnoredMappings;
 
 private:
 	/**

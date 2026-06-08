@@ -605,9 +605,15 @@ bool UEnhancedPlayerInput::IsKeyIgnored(const FKey& Key) const
 	return KeysWithIgnoredMappings.Contains(Key);
 }
 
-void UEnhancedPlayerInput::AddIgnoredKey(const FKey& Key)
+bool UEnhancedPlayerInput::IsKeyIgnored(const FKey& Key, const UInputAction* Action) const
 {
-	KeysWithIgnoredMappings.Add(Key);
+	const TSet<FObjectKey>* IgnoredActions = KeysWithIgnoredMappings.Find(Key);
+	return IgnoredActions && IgnoredActions->Contains(FObjectKey(Action));
+}
+
+void UEnhancedPlayerInput::AddIgnoredKey(const FKey& Key, const UInputAction* Action)
+{
+	KeysWithIgnoredMappings.FindOrAdd(Key).Add(FObjectKey(Action));
 }
 
 bool UEnhancedPlayerInput::RemoveIgnoredKey(const FKey& Key)
@@ -823,7 +829,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		// If so, check if it is back up, otherwise ignore it.
 		// bWasJustFlushed bridges the one-tick gap between a flush and the next OS event
 		// restoring bDown, preventing premature clearing of the ignore state.
-		if (KeyState && KeysWithIgnoredMappings.Contains(Mapping.Key))
+		if (KeyState && IsKeyIgnored(Mapping.Key, Mapping.Action))
 		{
 			if (KeyState->bDown || KeyState->bWasJustFlushed)
 			{
@@ -831,7 +837,8 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			}
 			else
 			{
-				KeysWithIgnoredMappings.Remove(Mapping.Key);
+				// Key is physically back up; clear the ignored state for every mapping of this key.
+				RemoveIgnoredKey(Mapping.Key);
 				UE_LOGF(LogEnhancedInput, Verbose, "Key %ls is no longer ignored", *Mapping.Key.ToString());
 			}
 		}
@@ -1301,7 +1308,7 @@ void UEnhancedPlayerInput::FlushPressedKeys()
 						continue;
 					}
 
-					KeysWithIgnoredMappings.Add(Mapping.Key);
+					AddIgnoredKey(Mapping.Key, Mapping.Action);
 					UE_LOGF(LogEnhancedInput, Verbose, "Key %ls mapped to Input Action %ls will be ignored until released", *Mapping.Key.ToString(), *GetNameSafe(Mapping.Action));
 				}
 			}
