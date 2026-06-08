@@ -1193,6 +1193,7 @@ public:
 
 	void QueryStreamBufferInfo(FStreamBufferInfo& OutStreamBufferInfo, EStreamType InStreamType) override;
 
+	void SetOutputProtection(EStreamType InStreamType, EProtectionLevel InProtectionLevel) override;
 	void SuspendOrResumeDecoders(bool bSuspend, const FParamDict& InOptions) override;
 
 	void DebugPrint(void* pPlayer, void (*debugDrawPrintf)(void* pPlayer, const char *pFmt, ...));
@@ -1342,6 +1343,8 @@ private:
 				OutputHandler->SetMediaSamples(nullptr);
 				OutputHandler.Reset();
 			}
+			ProtectionLevel = EProtectionLevel::Off;
+			CurrentProtectionLevel = EProtectionLevel::Off;
 		}
 		void Flush(bool bHoldCurrentFrame)
 		{
@@ -1367,6 +1370,8 @@ private:
 			return OutputHandler.IsValid() ? OutputHandler->GetNewlyNumDroppedSamples(false) : (uint64)0;
 		}
 		TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> OutputHandler;
+		EProtectionLevel ProtectionLevel = EProtectionLevel::Off;
+		EProtectionLevel CurrentProtectionLevel = EProtectionLevel::Off;
 	};
 
 	struct FAudioOutput
@@ -1378,6 +1383,8 @@ private:
 				OutputHandler->SetMediaSamples(nullptr);
 				OutputHandler.Reset();
 			}
+			ProtectionLevel = EProtectionLevel::Off;
+			CurrentProtectionLevel = EProtectionLevel::Off;
 		}
 		void Flush()
 		{
@@ -1387,6 +1394,8 @@ private:
 			}
 		}
 		TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> OutputHandler;
+		EProtectionLevel ProtectionLevel = EProtectionLevel::Off;
+		EProtectionLevel CurrentProtectionLevel = EProtectionLevel::Off;
 	};
 
 	struct FVideoDecoder : public IAccessUnitBufferListener, public IDecoderOutputBufferListener

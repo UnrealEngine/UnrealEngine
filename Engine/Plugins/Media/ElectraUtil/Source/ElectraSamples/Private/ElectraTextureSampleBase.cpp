@@ -471,10 +471,21 @@ MediaShaders::EToneMapMethod IElectraTextureSampleBase::GetToneMapMethod() const
 	}
 }
 
+EMediaTextureOutputProtection IElectraTextureSampleBase::GetOutputProtection() const
+{ 
+	return OutputProtection; 
+}
+
 float IElectraTextureSampleBase::GetSampleDataScale() const
 {
 	return PixelDataScale;
 }
+
+void IElectraTextureSampleBase::SetOutputProtection(EMediaTextureOutputProtection InProtection)
+{
+	OutputProtection = InProtection;
+}
+
 
 void IElectraTextureSampleBase::SetYUVAPlaneDesc(TSharedPtr<FYUVASourcePlaneTextures, ESPMode::ThreadSafe> InSharedConversionTextures, const FElectraTextureSampleYUVAPlaneDesc& InYUVAPlaneDesc)
 {
@@ -734,11 +745,18 @@ bool IElectraTextureSampleBase::GetMaxLuminanceLevels(uint16& OutCLL, uint16& Ou
 MediaShaders::EToneMapMethod IElectraTextureSampleBase::GetToneMapMethod() const
 { return MediaShaders::EToneMapMethod::None; }
 
+EMediaTextureOutputProtection IElectraTextureSampleBase::GetOutputProtection() const
+{ return EMediaTextureOutputProtection::None; }
+
 float IElectraTextureSampleBase::GetSampleDataScale() const
 { return 1.0f; }
 
 void IElectraTextureSampleBase::SetYUVAPlaneDesc(TSharedPtr<FYUVASourcePlaneTextures, ESPMode::ThreadSafe> InSharedConversionTextures, const FElectraTextureSampleYUVAPlaneDesc& InYUVAPlaneDesc)
 { }
+
+void IElectraTextureSampleBase::SetOutputProtection(EMediaTextureOutputProtection InProtection)
+{ }
+
 
 #if WITH_ENGINE
 IMediaTextureSampleConverter* IElectraTextureSampleBase::GetMediaTextureSampleConverter()

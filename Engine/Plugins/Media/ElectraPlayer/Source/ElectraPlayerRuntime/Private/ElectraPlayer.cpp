@@ -872,6 +872,24 @@ void FElectraPlayer::TickInternal(FTimespan DeltaTime, FTimespan Timecode)
 	TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
 	if (Player.IsValid() && PlayerState.State != EMediaState::Error)
 	{
+		// Protection level changes?
+		if (PlayerState.bProtectionLevelChanged)
+		{
+			auto MapLevel = [](const EMediaObscureOutputLevel InLevel) -> IAdaptiveStreamingPlayer::EProtectionLevel
+			{
+				switch(InLevel)
+				{
+					default: return IAdaptiveStreamingPlayer::EProtectionLevel::Off;
+					case EMediaObscureOutputLevel::Blur: return IAdaptiveStreamingPlayer::EProtectionLevel::Blur;
+					case EMediaObscureOutputLevel::Static: return IAdaptiveStreamingPlayer::EProtectionLevel::Static;
+					case EMediaObscureOutputLevel::Full: return IAdaptiveStreamingPlayer::EProtectionLevel::Full;
+				}
+			};
+			Player->AdaptivePlayer->SetOutputProtection(Electra::EStreamType::Video, MapLevel(PlayerState.VideoProtectionLevel));
+			Player->AdaptivePlayer->SetOutputProtection(Electra::EStreamType::Audio, MapLevel(PlayerState.AudioProtectionLevel));
+			PlayerState.bProtectionLevelChanged = false;
+		}
+
 		{
 		// Handle static resource fetch requests.
 		SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_ElectraPlayer_StaticResourceRequest);
@@ -3028,6 +3046,10 @@ bool FElectraPlayer::GetPlayerFeatureFlag(EFeatureFlag InFlag) const
 		{
 			return true;
 		}
+		case EFeatureFlag::SupportsObscuringOutput:
+		{
+			return true;
+		}
 		default:
 		{
 			return IMediaPlayer::GetPlayerFeatureFlag(InFlag);
@@ -3372,6 +3394,31 @@ bool FElectraPlayer::SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange)
 	}
 	return true;
 }
+
+bool FElectraPlayer::SetOutputProtectionLevel(EMediaTrackType InTrackType, EMediaObscureOutputLevel InLevel)
+{
+	if (InTrackType == EMediaTrackType::Video)
+	{
+		PlayerState.VideoProtectionLevel = InLevel;
+		PlayerState.bProtectionLevelChanged = true;
+		return true;
+	}
+	else if (InTrackType == EMediaTrackType::Audio)
+	{
+		PlayerState.AudioProtectionLevel = InLevel;
+		PlayerState.bProtectionLevelChanged = true;
+		return true;
+	}
+	return false;
+}
+
+EMediaObscureOutputLevel FElectraPlayer::GetOutputProtectionLevel(EMediaTrackType InTrackType) const
+{
+	return InTrackType == EMediaTrackType::Video ? PlayerState.VideoProtectionLevel :
+		   InTrackType == EMediaTrackType::Audio ? PlayerState.AudioProtectionLevel :
+		   EMediaObscureOutputLevel::Off;
+}
+
 
 bool FElectraPlayer::GetAudioTrackFormat(int32 InTrackIndex, int32 InFormatIndex, FMediaAudioTrackFormat& OutFormat) const
 {

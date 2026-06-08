@@ -39,6 +39,15 @@ namespace Electra
 		virtual void StopOutput() = 0;
 		virtual void Flush() = 0;
 
+		enum class EProtectionLevel
+		{
+			Off,
+			Blur,
+			Static,
+			Full
+		};
+		virtual void SetProtectionLevel(EProtectionLevel InProtectionLevel) = 0;
+
 		enum class EBufferResult
 		{
 			Ok,
@@ -58,6 +67,7 @@ namespace Electra
 
 	protected:
 		TSharedPtr<FMediaSamples, ESPMode::ThreadSafe> CurrentMediaSamples;
+		EProtectionLevel ProtectionLevel = EProtectionLevel::Off;
 	};
 
 
@@ -78,6 +88,8 @@ namespace Electra
 		void StartOutput() override;
 		void StopOutput() override;
 		void Flush() override;
+
+		void SetProtectionLevel(EProtectionLevel InProtectionLevel) override;
 
 		FTimespan GetEnqueuedSampleDuration() override;
 		void GetEnqueuedSampleInfo(TArray<FEnqueuedSampleInfo>& OutOptionalSampleInfos) override;
@@ -146,6 +158,8 @@ namespace Electra
 		void StartOutput() override;
 		void StopOutput() override;
 		void Flush() override;
+
+		void SetProtectionLevel(EProtectionLevel InProtectionLevel) override;
 
 		FTimespan GetEnqueuedSampleDuration() override;
 		void GetEnqueuedSampleInfo(TArray<FEnqueuedSampleInfo>& OutOptionalSampleInfos) override;

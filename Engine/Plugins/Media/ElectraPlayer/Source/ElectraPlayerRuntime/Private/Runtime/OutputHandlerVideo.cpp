@@ -51,6 +51,11 @@ namespace Electra
 		bSendOutput = false;
 	}
 
+	void FOutputHandlerVideo::SetProtectionLevel(EProtectionLevel InProtectionLevel)
+	{
+		ProtectionLevel = InProtectionLevel;
+	}
+
 	void FOutputHandlerVideo::Flush()
 	{
 		// Anything not sent yet we unbind our release notification callback and just drop here.
@@ -189,6 +194,16 @@ namespace Electra
 				// to ensure the pipeline is not running dry.
 				if (!si.bIsDummy)
 				{
+					if (ProtectionLevel != EProtectionLevel::Off)
+					{
+						InTextureSampleToReturn->SetOutputProtection(ProtectionLevel == EProtectionLevel::Full ? EMediaTextureOutputProtection::FullyBlack :
+																	 ProtectionLevel == EProtectionLevel::Static ? EMediaTextureOutputProtection::ColorBars : EMediaTextureOutputProtection::Mosaic);
+					}
+					else
+					{
+						InTextureSampleToReturn->SetOutputProtection(EMediaTextureOutputProtection::None);
+					}
+
 					MediaSamples->AddVideo(InTextureSampleToReturn.ToSharedRef());
 					++NumTotalSamplesAdded;
 				}
@@ -214,6 +229,15 @@ namespace Electra
 			FPendingSample ps = PendingOutputSamples[0];
 			PendingOutputSamples.RemoveAt(0);
 			PendingOutputSamplesLock.Unlock();
+			if (ProtectionLevel != EProtectionLevel::Off)
+			{
+				ps.Sample->SetOutputProtection(ProtectionLevel == EProtectionLevel::Full ? EMediaTextureOutputProtection::FullyBlack :
+											   ProtectionLevel == EProtectionLevel::Static ? EMediaTextureOutputProtection::ColorBars : EMediaTextureOutputProtection::Mosaic);
+			}
+			else
+			{
+				ps.Sample->SetOutputProtection(EMediaTextureOutputProtection::None);
+			}
 			if (MediaSamples.IsValid() && !ps.SampleInfo.bIsDummy)
 			{
 				MediaSamples->AddVideo(ps.Sample.ToSharedRef());

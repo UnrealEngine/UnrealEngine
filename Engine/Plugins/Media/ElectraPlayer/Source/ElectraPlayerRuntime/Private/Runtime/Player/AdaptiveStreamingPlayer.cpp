@@ -1144,6 +1144,19 @@ void FAdaptiveStreamingPlayer::QueryStreamBufferInfo(FStreamBufferInfo& OutStrea
 }
 
 
+void FAdaptiveStreamingPlayer::SetOutputProtection(EStreamType InStreamType, EProtectionLevel InProtectionLevel)
+{
+	if (InStreamType == EStreamType::Video)
+	{
+		VideoOutput.ProtectionLevel = InProtectionLevel;
+	}
+	else if (InStreamType == EStreamType::Audio)
+	{
+		AudioOutput.ProtectionLevel = InProtectionLevel;
+	}
+}
+
+
 void FAdaptiveStreamingPlayer::SuspendOrResumeDecoders(bool bSuspend, const FParamDict& InOptions)
 {
 	VideoDecoder.SuspendOrResume(bSuspend, InOptions);
@@ -1856,6 +1869,24 @@ void FAdaptiveStreamingPlayer::HandlePlayStateChanges()
 	if (AudioOutput.OutputHandler)
 	{
 		AudioOutput.OutputHandler->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
+	}
+
+	// Protection changes?
+	if (VideoOutput.ProtectionLevel != VideoOutput.CurrentProtectionLevel && VideoOutput.OutputHandler)
+	{
+		VideoOutput.OutputHandler->SetProtectionLevel(VideoOutput.ProtectionLevel == EProtectionLevel::Blur ? IOutputHandlerBase::EProtectionLevel::Blur :
+													  VideoOutput.ProtectionLevel == EProtectionLevel::Static ? IOutputHandlerBase::EProtectionLevel::Static :
+													  VideoOutput.ProtectionLevel == EProtectionLevel::Full ? IOutputHandlerBase::EProtectionLevel::Full :
+													  IOutputHandlerBase::EProtectionLevel::Off);
+		VideoOutput.CurrentProtectionLevel = VideoOutput.ProtectionLevel;
+	}
+	if (AudioOutput.ProtectionLevel != AudioOutput.CurrentProtectionLevel && AudioOutput.OutputHandler)
+	{
+		AudioOutput.OutputHandler->SetProtectionLevel(AudioOutput.ProtectionLevel == EProtectionLevel::Blur ? IOutputHandlerBase::EProtectionLevel::Blur :
+													  AudioOutput.ProtectionLevel == EProtectionLevel::Static ? IOutputHandlerBase::EProtectionLevel::Static :
+													  AudioOutput.ProtectionLevel == EProtectionLevel::Full ? IOutputHandlerBase::EProtectionLevel::Full :
+													  IOutputHandlerBase::EProtectionLevel::Off);
+		AudioOutput.CurrentProtectionLevel = AudioOutput.ProtectionLevel;
 	}
 }
 

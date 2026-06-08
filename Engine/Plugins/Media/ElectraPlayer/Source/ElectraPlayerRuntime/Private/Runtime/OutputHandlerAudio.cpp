@@ -186,6 +186,11 @@ namespace Electra
 		bSendOutput = false;
 	}
 
+	void FOutputHandlerAudio::SetProtectionLevel(EProtectionLevel InProtectionLevel)
+	{
+		ProtectionLevel = InProtectionLevel;
+	}
+
 	void FOutputHandlerAudio::Flush()
 	{
 		// Anything not sent yet we unbind our release notification callback and just drop here.
@@ -334,6 +339,10 @@ namespace Electra
 				FPendingSample ps = PendingOutputSamples[0];
 				PendingOutputSamples.RemoveAt(0);
 				PendingOutputSamplesLock.Unlock();
+
+				// Set output protection type.
+				ps.Sample->SetOutputProtection(ProtectionLevel != EProtectionLevel::Off ? EMediaAudioSampleOutputProtection::Silence : EMediaAudioSampleOutputProtection::None);
+
 				if (!ps.SampleInfo.bIsDummy)
 				{
 					MediaSamples->AddAudio(ps.Sample.ToSharedRef());

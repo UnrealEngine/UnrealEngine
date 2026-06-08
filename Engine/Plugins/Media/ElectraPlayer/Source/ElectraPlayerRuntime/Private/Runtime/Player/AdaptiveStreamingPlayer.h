@@ -351,6 +351,19 @@ public:
 
 
 	//-------------------------------------------------------------------------
+	// Special functions
+	//
+	enum class EProtectionLevel
+	{
+		Off,
+		Blur,
+		Static,
+		Full
+	};
+	virtual void SetOutputProtection(EStreamType InStreamType, EProtectionLevel InProtectionLevel) = 0;
+
+
+	//-------------------------------------------------------------------------
 	// Special functions needed for application suspend & resume.
 	//
 	virtual void SuspendOrResumeDecoders(bool bSuspend, const FParamDict& InOptions) = 0;

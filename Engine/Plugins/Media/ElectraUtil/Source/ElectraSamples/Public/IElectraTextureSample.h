@@ -70,6 +70,7 @@ public:
 	UE_API TOptional<UE::Color::FColorSpace> GetDisplayMasteringColorSpace() const override;
 	UE_API bool GetMaxLuminanceLevels(uint16& OutCLL, uint16& OutFALL) const override;
 	UE_API MediaShaders::EToneMapMethod GetToneMapMethod() const override;
+	UE_API EMediaTextureOutputProtection GetOutputProtection() const override;
 
 #if WITH_ENGINE
 	UE_API IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
@@ -85,6 +86,7 @@ public:
 	UE_API TSharedPtr<const IVideoDecoderColorimetry, ESPMode::ThreadSafe> GetColorimetry() const;
 	UE_API EPixelFormat GetPixelFormat() const;
 	UE_API EElectraTextureSamplePixelEncoding GetPixelFormatEncoding() const;
+	UE_API void SetOutputProtection(EMediaTextureOutputProtection InProtection);
 
 	struct FYUVASourcePlaneTexture
 	{
@@ -124,6 +126,8 @@ protected:
 
 	EMediaOrientation Orientation = EMediaOrientation::Original;
 	double AspectRatio = 1.0;
+
+	EMediaTextureOutputProtection OutputProtection = EMediaTextureOutputProtection::None;
 
 	/** HDR information */
 	TSharedPtr<const IVideoDecoderHDRInformation, ESPMode::ThreadSafe> HDRInfo;
