@@ -63,9 +63,7 @@ namespace Metasound
 
 			UObject* GetOutermostObject();
 
-			Frontend::FConstOutputHandle GetConstReroutedOutputHandle() const;
-
-			Frontend::FConstGraphHandle GetConstGraphHandle() const;
+			FName GetReroutedOutputDataType() const;
 
 			const FGraphConnectionManager* GetConnectionManager() const;
 

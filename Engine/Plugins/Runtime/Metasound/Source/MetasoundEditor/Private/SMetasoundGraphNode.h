@@ -64,7 +64,6 @@ namespace Metasound::Editor
 
 		FLinearColor GetNodeTitleColorOverride() const;
 
-		FName GetLiteralDataType() const;
 		UMetasoundEditorGraphNode& GetMetaSoundNode() const;
 
 	public:
