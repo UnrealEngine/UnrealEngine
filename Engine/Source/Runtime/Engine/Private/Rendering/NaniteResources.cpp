@@ -440,10 +440,14 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	#endif
 		
 #if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
-		FBulkDataMetaDataScope TaggedMetaData(Ar, [](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
-			{
-				MetaData.Emplace(TEXT("Nanite"), TEXT("Enabled"));
-			});
+		FBulkDataMetaDataScope TaggedMetaData(Ar);
+		if (TaggedMetaData.IsActive())
+		{
+			TaggedMetaData.SetCallback([](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+				{
+					MetaData.Emplace(TEXT("Nanite"), TEXT("Enabled"));
+				});
+		}
 #endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
 
 		StreamablePages.Serialize(Ar, Owner, 0);

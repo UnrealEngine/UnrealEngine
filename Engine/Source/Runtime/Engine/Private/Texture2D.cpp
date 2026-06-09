@@ -152,18 +152,21 @@ void FTexture2DMipMap::Serialize(FArchive& Ar, UObject* Owner, int32 MipIdx, boo
 	if (bSerializeMipData)
 	{
 #if UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
-		FBulkDataMetaDataScope TaggedMetaData(Ar, [this, Owner, MipIdx](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
-			{
-				if (UTexture* Texture = Cast<UTexture>(Owner))
-				{
-					MetaData.Emplace(TEXT("LODGroup"), StaticEnum<TextureGroup>()->GetNameStringByValue(Texture->LODGroup.GetValue()));
-				}
+		FBulkDataMetaDataScope TaggedMetaData(Ar);
+		if (TaggedMetaData.IsActive())
+		{
+			const UTexture* Texture = Cast<UTexture>(Owner);
+			const TextureGroup LodGroup = Texture ? Texture->LODGroup.GetValue() : TEXTUREGROUP_World;
 
-				MetaData.Emplace(TEXT("MipIdx"),	LexToString(MipIdx));
-				MetaData.Emplace(TEXT("Width"),		LexToString(SizeX));
-				MetaData.Emplace(TEXT("Height"),	LexToString(SizeY));
-				MetaData.Emplace(TEXT("Depth"),		LexToString(SizeZ));
-			});
+			TaggedMetaData.SetCallback([this, MipIdx, LodGroup](TArray<FBulkDataMetaDataScope::FMetaData>& MetaData)
+				{
+					MetaData.Emplace(TEXT("LODGroup"), StaticEnum<TextureGroup>()->GetNameStringByValue(LodGroup));
+					MetaData.Emplace(TEXT("MipIdx"), LexToString(MipIdx));
+					MetaData.Emplace(TEXT("Width"), LexToString(SizeX));
+					MetaData.Emplace(TEXT("Height"), LexToString(SizeY));
+					MetaData.Emplace(TEXT("Depth"), LexToString(SizeZ));
+				});
+		}
 #endif //UE_ENABLE_BULKDATA_PAYLOAD_TAGGING
 
 #if WITH_EDITORONLY_DATA

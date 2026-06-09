@@ -479,15 +479,48 @@ public:
 	using FMetaData = TPair<FString, FString>;
 	using FCallback = TFunction<void(TArray<FMetaData>&)>;
 
-	COREUOBJECT_API FBulkDataMetaDataScope(FArchive& Ar, FCallback&& Callback);
+	COREUOBJECT_API explicit FBulkDataMetaDataScope(FArchive& Ar);
 	COREUOBJECT_API ~FBulkDataMetaDataScope();
 
+	/**
+	 * Returns true when we expect FBulkDataMetaDataScope::GatherMetaData to be called.
+	 * FBulkDataMetaDataScope::SetCallback should only be called if this is returning true.
+	 */
+	bool IsActive() const
+	{
+		return bActive;
+	}
+
+	/**
+	 * Sets the callback used to tag the bulkdata payload with metadata and should only be called
+	 * when FBulkDataMetaDataScope::IsActive() returns true. The callback capture must be small
+	 * enough to fit inside TFunction inline storage so that storing it never triggers a heap allocation.
+	 * This is enforced at compile time with a static assert.
+	 */
+	template <typename FunctorType>
+	void SetCallback(FunctorType&& InCallback)
+	{
+#if TFUNCTION_USES_INLINE_STORAGE
+		static_assert(sizeof(std::decay_t<FunctorType>) <= TFUNCTION_INLINE_SIZE - sizeof(void*),
+			"FBulkDataMetaDataScope callback capture is too large and would force TFunction to heap allocate. Reduce the lambda capture so it fits in TFunction inline storage.");
+#endif // TFUNCTION_USES_INLINE_STORAGE
+
+		RegisterCallback(FCallback(Forward<FunctorType>(InCallback)));
+	}
+
+	/**
+	 * This will be called by package serialization when it is time to gather the metadata tags
+	 * and should not be called by user code.
+	 */
 	COREUOBJECT_API static void GatherMetaData(TArray<FMetaData>& MetaData);
-	 
+
 private:
-	
+
+	COREUOBJECT_API void RegisterCallback(FCallback&& InCallback);
+
 	static thread_local FCallback Callback;
 
+	bool bActive = false;
 	bool bWasSet = false;
 };
 

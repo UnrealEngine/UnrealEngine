@@ -377,15 +377,23 @@ FIoOffsetAndLength FBulkMetaData::GetOffsetAndLength() const
 
 thread_local FBulkDataMetaDataScope::FCallback FBulkDataMetaDataScope::Callback;
 
-FBulkDataMetaDataScope::FBulkDataMetaDataScope(FArchive& Ar, FCallback&& InCallback)
+FBulkDataMetaDataScope::FBulkDataMetaDataScope(FArchive& Ar)
 {
-	if (Ar.IsCooking() && !Ar.ShouldSkipBulkData())
-	{
-		checkf(!Callback.IsSet(), TEXT("Cannot have multiple FBulkDataMetaDataScope active on the same thread!"));
+	// This scope is only considered active if ::GatherMetaData will actually be called.
+	// This requires that the archive being used for serialization is set up for 
+	// bulkdata cooking and the tagging mode is enabled.
+	bActive = Ar.IsCooking()
+		&& !Ar.ShouldSkipBulkData()
+		&& UE::BulkDataExperimental::ShouldWriteAdditionalMetaData();
+}
 
-		Callback = InCallback;
-		bWasSet = true;
-	}
+void FBulkDataMetaDataScope::RegisterCallback(FCallback&& InCallback)
+{
+	checkf(bActive, TEXT("SetCallback called on an inactive FBulkDataMetaDataScope."));
+	checkf(!Callback.IsSet(), TEXT("Cannot have multiple FBulkDataMetaDataScope active on the same thread!"));
+
+	Callback = MoveTemp(InCallback);
+	bWasSet = true;
 }
 
 FBulkDataMetaDataScope::~FBulkDataMetaDataScope()
