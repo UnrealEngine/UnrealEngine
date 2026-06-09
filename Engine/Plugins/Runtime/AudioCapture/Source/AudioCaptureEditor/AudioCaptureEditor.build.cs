@@ -23,9 +23,13 @@ public class AudioCaptureEditor : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PrivateDependencyModuleNames.Add("AudioCaptureWasapi");
-			
+
 			// RtAudio depends on DirectSound
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "DirectSound");
+		}
+		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
+		{
+			PrivateDependencyModuleNames.Add("AudioCaptureSDL");
 		}
 	}
 }

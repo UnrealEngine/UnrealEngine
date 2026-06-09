@@ -33,6 +33,11 @@ namespace UnrealBuildTool.Rules
             {
                 PrivateDependencyModuleNames.Add("AudioCaptureAndroid");
             }
+			else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
+			{
+				// AudioCaptureSDL compiles to a stub on server targets, so this is safe for all Linux types.
+				PrivateDependencyModuleNames.Add("AudioCaptureSDL");
+			}
         }
 	}
 }
