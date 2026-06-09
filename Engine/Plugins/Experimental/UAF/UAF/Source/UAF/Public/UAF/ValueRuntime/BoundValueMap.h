@@ -123,6 +123,7 @@ namespace UE::UAF
 
 		friend class FValueBundle;
 		friend class FValueRuntimeRegistry;
+		friend class FDynamicBoundValueMap;
 		friend void ReleaseBoundValueMap(FBoundValueMap* Map);
 	};
 

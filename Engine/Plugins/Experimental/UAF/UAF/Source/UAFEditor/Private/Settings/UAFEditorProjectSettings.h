@@ -27,4 +27,12 @@ public:
 	/** Plugin names to exclude from the auto-discovered project plugin list in the UAF Browser filter bar. */
 	UPROPERTY(config, EditAnywhere, DisplayName = "Excluded Browser Plugin Filters", Category = "UAF Browser Plugin Filters")
 	TArray<FName> ExcludedBrowserPluginFilters;
+
+	/** Structs added to this list will be displayed in attribute type pickers in UAF abstract skeleton system */
+	UPROPERTY(EditAnywhere, config, Category=Default)
+	TArray<TSoftObjectPtr<const UScriptStruct>> CustomBoundAttributes;
+	
+	/** Structs added to this list will be displayed in attribute type pickers in UAF abstract skeleton system */
+	UPROPERTY(EditAnywhere, config, Category=Default)
+	TArray<TSoftObjectPtr<const UScriptStruct>> CustomUnboundAttributes;
 };

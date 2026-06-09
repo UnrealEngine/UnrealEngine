@@ -3,6 +3,8 @@
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
 #include "Algo/BinarySearch.h"
+#include "UAF/ValueRuntime/DynamicBoundValueMap.h"
+#include "UAF/ValueRuntime/DynamicUnboundValueMap.h"
 
 namespace UE::UAF
 {
@@ -38,26 +40,30 @@ namespace UE::UAF
 
 	FBoundValueMap* FValueRuntimeRegistry::ConstructBoundValueMap(const FBoundValueMap::FConstructArgs& Args) const
 	{
-		FReadScopeLock Lock(BoundValueMapInitializerLock);
-		if (const BoundValueMapConstructorFun* ConstructorFun = BoundValueMapInitializers.Find(Args.ValueType))
 		{
-			return (*ConstructorFun)(Args);
+			FReadScopeLock Lock(BoundValueMapInitializerLock);
+			if (const BoundValueMapConstructorFun* ConstructorFun = BoundValueMapInitializers.Find(Args.ValueType))
+			{
+				return (*ConstructorFun)(Args);
+			}
 		}
 
 		// Value type has not been registered
-		return nullptr;
+		return MakeDynamicBoundValueMap(Args);
 	}
 
 	FUnboundValueMap* FValueRuntimeRegistry::ConstructUnboundValueMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const
 	{
-		FReadScopeLock Lock(UnboundValueMapInitializerLock);
-		if (const UnboundValueMapConstructorFun* ConstructorFun = UnboundValueMapInitializers.Find(ValueType))
 		{
-			return (*ConstructorFun)(ReallocFun);
+			FReadScopeLock Lock(UnboundValueMapInitializerLock);
+			if (const UnboundValueMapConstructorFun* ConstructorFun = UnboundValueMapInitializers.Find(ValueType))
+			{
+				return (*ConstructorFun)(ReallocFun);
+			}
 		}
 
 		// Value type has not been registered
-		return nullptr;
+		return MakeDynamicUnboundValueMap(ValueType, ReallocFun);
 	}
 
 	FValueTransformerMapPtr FValueRuntimeRegistry::GetTransformerMap() const
@@ -144,6 +150,8 @@ namespace UE::UAF
 		return true;
 	}
 
+#if WITH_EDITOR
+
 	TArray<const UScriptStruct*> FValueRuntimeRegistry::GetBoundValueMapTypes() const
 	{
 		TArray<const UScriptStruct*> BoundTypes;
@@ -171,4 +179,7 @@ namespace UE::UAF
 		
 		return UnboundTypes;
 	}
+	
+#endif // WITH_EDITOR
+
 }

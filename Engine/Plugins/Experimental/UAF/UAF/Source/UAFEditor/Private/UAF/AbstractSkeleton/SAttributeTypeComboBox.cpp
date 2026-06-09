@@ -2,6 +2,7 @@
 
 #include "UAF/AbstractSkeleton/SAttributeTypeComboBox.h"
 
+#include "AttributeTypeUtil.h"
 #include "Animation/AnimationSettings.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -20,14 +21,14 @@ namespace UE::UAF::Editor
 
 		if (EnumHasAnyFlags(InArgs._IncludeFlags, EIncludeValueMapTypesFlag::Bound))
 		{
-			for (const UScriptStruct* BoundType : FValueRuntimeRegistry::Get().GetBoundValueMapTypes())
+			for (const UScriptStruct* BoundType : Editor::GetBoundValueMapTypes())
 			{
 				AvailableTypes.AddUnique(BoundType);
 			}
 		}
 		if (EnumHasAnyFlags(InArgs._IncludeFlags, EIncludeValueMapTypesFlag::Unbound))
 		{
-			for (const UScriptStruct* UnboundType : FValueRuntimeRegistry::Get().GetUnboundValueMapTypes())
+			for (const UScriptStruct* UnboundType : Editor::GetUnboundValueMapTypes())
 			{
 				AvailableTypes.AddUnique(UnboundType);
 			}

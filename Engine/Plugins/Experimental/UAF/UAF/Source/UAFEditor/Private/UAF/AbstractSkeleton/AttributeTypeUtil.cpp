@@ -2,9 +2,12 @@
 
 #include "AttributeTypeUtil.h"
 
+
 #include "GraphEditorSettings.h"
 #include "Animation/BuiltInAttributeTypes.h"
+#include "Settings/UAFEditorProjectSettings.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Editor::GetAttributeDisplayText"
 
@@ -80,6 +83,30 @@ namespace UE::UAF::Editor
 		}
 		
 		return FLinearColor::White;
+	}
+	
+	TArray<const UScriptStruct*> GetBoundValueMapTypes()
+	{
+		TArray<const UScriptStruct*> BoundTypes = FValueRuntimeRegistry::Get().GetBoundValueMapTypes();
+				
+		for (const TSoftObjectPtr<const UScriptStruct>& CustomAttribute : GetDefault<UUAFEditorProjectSettings>()->CustomBoundAttributes)
+		{
+			BoundTypes.AddUnique(CustomAttribute.LoadSynchronous());
+		}
+		
+		return BoundTypes;
+	}
+	
+	TArray<const UScriptStruct*> GetUnboundValueMapTypes()
+	{
+		TArray<const UScriptStruct*> UnboundTypes = FValueRuntimeRegistry::Get().GetUnboundValueMapTypes();
+				
+		for (const TSoftObjectPtr<const UScriptStruct>& CustomAttribute : GetDefault<UUAFEditorProjectSettings>()->CustomUnboundAttributes)
+		{
+			UnboundTypes.AddUnique(CustomAttribute.LoadSynchronous());
+		}
+		
+		return UnboundTypes;
 	}
 }
 

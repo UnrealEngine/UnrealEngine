@@ -496,7 +496,9 @@ namespace UE::UAF
 					}
 					else
 					{
-						check(false); // Using a bound attribute without a default value being defined, accessing these attributes won't work
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To(TypedSetIt->GetType());
+						FBoundValueMap* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add(MappingKey);
+						DefaultValues->FillWithIdentity(false);
 					}
 
 					// Our set map has a reference to a typed set
