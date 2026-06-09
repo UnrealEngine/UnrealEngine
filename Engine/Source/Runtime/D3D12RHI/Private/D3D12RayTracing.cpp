@@ -3506,6 +3506,10 @@ static void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitialize
 static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitializer& Initializer, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX> Output, bool bForSizing = false)
 {
 	check(GeometryUsesLinearSweptSpheres(Initializer)); // This function is only for LSS primitives, otherwise use main D3D path
+
+	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
+	
+	checkf(Initializer.IndexBuffer, TEXT("LSS ray tracing geometry requires an index buffer."));
 	check(Output.Num() == Initializer.Segments.Num());
 
 	uint32 ComputedPrimitiveCountForValidation = 0;
@@ -3533,11 +3537,10 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 
 			checkf(Segment.VertexBufferStride >= sizeof(FVector4f), TEXT("LSS vertex buffer must contain at least float4 that defines control point."));
 
-			const uint32 IndexStride = Initializer.GetIndexBufferStride();
 			// Only validate against the live index buffer during an actual build (RHI thread, buffers resident).
 			// During the sizing pass the index buffer may be a streaming placeholder and not yet valid.
 			check(bForSizing || Initializer.IndexBuffer->GetSize() >=
-				(Segment.FirstPrimitive + Segment.NumPrimitives) * FD3D12RayTracingGeometry::IndicesPerLinearSweptSphere * IndexStride + Initializer.IndexBufferOffset);
+				(Segment.FirstPrimitive + Segment.NumPrimitives) * FD3D12RayTracingGeometry::IndicesPerLinearSweptSphere * IndexBufferStride + Initializer.IndexBufferOffset);
 
 			Desc.lss = {};
 			Desc.lss.vertexCount = Segment.MaxVertices;
@@ -3549,9 +3552,9 @@ static void TranslateRayTracingGeometryDescsEx(const FRayTracingGeometryInitiali
 			Desc.lss.vertexRadiusBuffer.StartAddress = 3 * sizeof(float);
 			Desc.lss.vertexRadiusBuffer.StrideInBytes = 4 * sizeof(float);
 			Desc.lss.vertexRadiusFormat = DXGI_FORMAT_R32_FLOAT;
-			Desc.lss.indexFormat = (IndexStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
+			Desc.lss.indexFormat = (IndexBufferStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
 			Desc.lss.indexBuffer.StartAddress = 0;
-			Desc.lss.indexBuffer.StrideInBytes = IndexStride;
+			Desc.lss.indexBuffer.StrideInBytes = IndexBufferStride;
 			Desc.lss.endcapMode = NVAPI_D3D12_RAYTRACING_LSS_ENDCAP_MODE_NONE;
 			Desc.lss.primitiveFormat = NVAPI_D3D12_RAYTRACING_LSS_PRIMITIVE_FORMAT_LIST;
 		}
@@ -3613,25 +3616,6 @@ FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingGeometry
 	PrebuildDescInputs.Flags = TranslateRayTracingAccelerationStructureFlags(BuildFlags);
 
 	FD3D12Adapter& Adapter = GetAdapter();
-
-	const DXGI_FORMAT IndexFormat = Initializer.IndexBuffer.IsValid()
-		? (Initializer.GetIndexBufferStride() == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT)
-		: DXGI_FORMAT_UNKNOWN;
-
-	for (D3D12_RAYTRACING_GEOMETRY_DESC& GeometryDesc : GeometryDescs)
-	{
-		if (GeometryDesc.Type == D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES)
-		{
-			GeometryDesc.Triangles.IndexFormat = IndexFormat;
-		}
-	}
-#if WITH_NVAPI
-	for (NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX& GeometryDescEx : GeometryDescsEx)
-	{
-		check(GeometryDescEx.type == NVAPI_D3D12_RAYTRACING_GEOMETRY_TYPE_LSS_EX);
-		GeometryDescEx.lss.indexFormat = IndexFormat;
-	}
-#endif
 
 	// Get maximum buffer sizes for all GPUs in the system
 	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
@@ -4520,13 +4504,13 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDesc(FD3D12Comman
 void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12CommandContext& CommandContext, EAccelerationStructureBuildMode BuildMode, D3D12_GPU_VIRTUAL_ADDRESS ScratchBufferAddress, NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX& OutDescEx, TArrayView<NVAPI_D3D12_RAYTRACING_GEOMETRY_DESC_EX>& OutGeometryDescsEx) const
 {
 	check(GeometryUsesLinearSweptSpheres(GetInitializer()));
-	if (Initializer.IndexBuffer)
-	{
-		checkf(Initializer.GetIndexBufferStride() == 2 || Initializer.GetIndexBufferStride() == 4, TEXT("Index buffer must be 16 or 32 bit."));
-	}
+
+	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
+
+	checkf(Initializer.IndexBuffer, TEXT("LSS ray tracing geometry requires an index buffer."));
+	checkf(IndexBufferStride == 2 || IndexBufferStride == 4, TEXT("Index buffer must be 16 or 32 bit."));
 
 	const uint32 GPUIndex = CommandContext.GetGPUIndex();
-	const uint32 IndexStride = Initializer.GetIndexBufferStride();
 	const bool bIsUpdate = BuildMode == EAccelerationStructureBuildMode::Update;
 
 	// Make sure we've reserved the right amount of space
@@ -4539,6 +4523,7 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 	ValidateIndexBufferStride();
 
 	FD3D12Buffer* IndexBuffer = CommandContext.RetrieveObject<FD3D12Buffer>(Initializer.IndexBuffer.GetReference());
+	check(IndexBuffer != nullptr);
 		
 	const TArray<FD3D12HitGroupSystemParameters>& HitGroupSystemParametersForThisGPU = PerGPUData[GPUIndex].HitGroupSystemParameters;
 	check(HitGroupSystemParametersForThisGPU.Num() == Initializer.Segments.Num());
@@ -4557,12 +4542,9 @@ void FD3D12RayTracingGeometry::CreateAccelerationStructureBuildDescEx(FD3D12Comm
 		check(Desc.type == NVAPI_D3D12_RAYTRACING_GEOMETRY_TYPE_LSS_EX);
 
 		Desc.lss.indexCount = Segment.bEnabled ? Segment.NumPrimitives * IndicesPerLinearSweptSphere : 0;
-
-		check(IndexBuffer != nullptr);
-		
-		Desc.lss.indexFormat = (IndexStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
+		Desc.lss.indexFormat = (IndexBufferStride == 4 ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
 		Desc.lss.indexBuffer.StartAddress = IndexBuffer->ResourceLocation.GetGPUVirtualAddress() + SystemParameters.RootConstants.IndexBufferOffsetInBytes;
-		Desc.lss.indexBuffer.StrideInBytes = IndexStride;
+		Desc.lss.indexBuffer.StrideInBytes = IndexBufferStride;
 		Desc.lss.vertexPositionBuffer.StartAddress = VertexBuffer->ResourceLocation.GetGPUVirtualAddress() + Segment.VertexBufferOffset;
 		Desc.lss.vertexPositionBuffer.StrideInBytes = Segment.VertexBufferStride;
 		Desc.lss.vertexRadiusBuffer.StartAddress = Desc.lss.vertexPositionBuffer.StartAddress + 3 * sizeof(float);
@@ -5182,7 +5164,7 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 	BuildDescs.Reserve(Params.Num());
 
 #if WITH_NVAPI
-	TArray<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX, TInlineAllocator<32>> BuildDescsEx;
+	TArray<NVAPI_D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC_EX, TInlineAllocator<1>> BuildDescsEx;
 	BuildDescsEx.Reserve(Params.Num());
 #endif
 
