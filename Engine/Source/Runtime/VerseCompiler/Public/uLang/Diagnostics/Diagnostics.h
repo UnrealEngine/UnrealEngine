@@ -31,6 +31,7 @@ enum class EBuildEvent
     UseOfDeprecatedDefinition,
     UseOfDiscontinuedDefinition,
     MissingEntitlement,
+    ExportedMetadata,
     PhaseStarted,
     PhaseCompleted,
 };
@@ -61,7 +62,7 @@ struct SBuildEventInfo
 
     ~SBuildEventInfo()
     {
-        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::UseOfDeprecatedDefinition, EBuildEvent::UseOfDiscontinuedDefinition, EBuildEvent::MissingEntitlement>)
+        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::UseOfDeprecatedDefinition, EBuildEvent::UseOfDiscontinuedDefinition, EBuildEvent::MissingEntitlement>, EBuildEvent::ExportedMetadata>)
         {
             String.~CUTF8String();
         }
@@ -79,6 +80,62 @@ struct SBuildEventInfo
     };
 };
 
+/// A single piece of exported metadata from a Verse definition annotated with @export_metadata.
+struct SExportedMetadata
+{
+    CUTF8String Category;
+    CUTF8String Key;
+    CUTF8String Value;
+    CUTF8String SourceFilePath; // Filesystem path of the .verse file that *referenced* the annotated definition (not the file declaring it).
+
+    bool operator==(const SExportedMetadata& Other) const
+    {
+        return Category == Other.Category && Key == Other.Key && Value == Other.Value && SourceFilePath == Other.SourceFilePath;
+    }
+
+    /// Serialize to a pipe-delimited string for real-time event broadcasting only.
+    /// The build-event channel (SBuildEventInfo's tagged union) carries only uint32 or
+    /// CUTF8String, so structured payloads must be encoded.  Fields are NOT escaped:
+    /// the producer is expected to have rejected '|' inside any user-controlled field
+    /// at semantic-analysis time (see ErrSemantic_ExportMetadataFieldContainsDelimiter).
+    /// FromEventString is the canonical inverse and is the only supported decoder --
+    /// persistent consumers should read SBuildStatistics::ExportedMetadata directly.
+    CUTF8String ToEventString() const { return CUTF8String("%s|%s|%s|%s", Category.AsCString(), Key.AsCString(), Value.AsCString(), SourceFilePath.AsCString()); }
+
+    /// Inverse of ToEventString.  Returns empty TOptional if the payload does not
+    /// contain exactly three '|' separators (would indicate format drift between
+    /// producer and consumer; if it ever fires in practice, treat as a bug).
+    static TOptional<SExportedMetadata> FromEventString(const CUTF8StringView Payload)
+    {
+        const UTF8Char* const Data = Payload.Data();
+        const int32_t Len = Payload.ByteLen();
+        int32_t Sep[3];
+        int32_t NumFound = 0;
+        for (int32_t I = 0; I < Len; ++I)
+        {
+            if (Data[I] == '|')
+            {
+                if (NumFound >= 3)
+                {
+                    // Excess separator -- producer/consumer format drift.
+                    return {};
+                }
+                Sep[NumFound++] = I;
+            }
+        }
+        if (NumFound != 3)
+        {
+            return {};
+        }
+        SExportedMetadata Result;
+        Result.Category       = CUTF8String(CUTF8StringView(Data,                Data + Sep[0]));
+        Result.Key            = CUTF8String(CUTF8StringView(Data + Sep[0] + 1,   Data + Sep[1]));
+        Result.Value          = CUTF8String(CUTF8StringView(Data + Sep[1] + 1,   Data + Sep[2]));
+        Result.SourceFilePath = CUTF8String(CUTF8StringView(Data + Sep[2] + 1,   Data + Len));
+        return Result;
+    }
+};
+
 /// Various statistics for a given build that can be used in analytics.
 struct SBuildStatistics
 {
@@ -91,6 +148,7 @@ struct SBuildStatistics
     TArray<CUTF8String> UsesOfDeprecatedDefinitions;
     TArray<CUTF8String> UsesOfDiscontinuedDefinitions;
     TArray<CUTF8String> MissingEntitlements;
+    TArray<SExportedMetadata> ExportedMetadata;
 };
 
 // Accumulated issues for full set of compilation passes
@@ -201,6 +259,15 @@ public:
             _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingEntitlement, MissingEntitlement});
         }
         _Statistics.MissingEntitlements.Append(Other._Statistics.MissingEntitlements);
+
+        for (const SExportedMetadata& Entry : Other._Statistics.ExportedMetadata)
+        {
+            if (!_Statistics.ExportedMetadata.ContainsByPredicate([&Entry](const SExportedMetadata& Existing) { return Existing == Entry; }))
+            {
+                _OnBuildStatisticEvent.Broadcast({EBuildEvent::ExportedMetadata, Entry.ToEventString()});
+                _Statistics.ExportedMetadata.Emplace(Entry);
+            }
+        }
     }
 
     void AppendPersistentWeakMap()
@@ -255,6 +322,16 @@ public:
     {
         _Statistics.MissingEntitlements.Emplace(MissingEntitlement);
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingEntitlement, Move(MissingEntitlement)});
+    }
+
+    void AppendExportedMetadata(CUTF8String Category, CUTF8String Key, CUTF8String Value, CUTF8String SourceFilePath)
+    {
+        SExportedMetadata Entry{Move(Category), Move(Key), Move(Value), Move(SourceFilePath)};
+        if (!_Statistics.ExportedMetadata.ContainsByPredicate([&Entry](const SExportedMetadata& Existing) { return Existing == Entry; }))
+        {
+            _OnBuildStatisticEvent.Broadcast({EBuildEvent::ExportedMetadata, Entry.ToEventString()});
+            _Statistics.ExportedMetadata.Emplace(Move(Entry));
+        }
     }
 
     void BeginPhase(EBuildPhase Phase)
