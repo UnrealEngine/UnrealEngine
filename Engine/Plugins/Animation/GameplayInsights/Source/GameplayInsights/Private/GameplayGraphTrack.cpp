@@ -175,7 +175,7 @@ void FGameplayGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 	const FTimingTrackViewport& Viewport = Context.GetViewport();
 	if(IsAnyOptionEnabled(ShowLabelsOption) && !Viewport.GetLayout().bIsCompactMode)
 	{
-		FDrawContext& DrawContext = Context.GetDrawContext();
+		UE::Insights::FDrawContext& DrawContext = Context.GetDrawContext();
 		const ITimingViewDrawHelper& DrawHelper = Context.GetHelper();
 
 		int32 ActiveSeriesIndex = 0;

@@ -2,9 +2,11 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
-#include "Insights/ITimingViewExtender.h"
 #include "Math/Range.h"
 #include "Misc/Optional.h"
+
+#include "Insights/ITimingViewExtender.h"
+#include "Insights/ITimingViewSession.h"
 
 #define UE_API AUDIOINSIGHTS_API
 

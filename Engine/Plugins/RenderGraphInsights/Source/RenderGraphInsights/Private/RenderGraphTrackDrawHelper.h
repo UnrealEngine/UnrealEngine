@@ -9,7 +9,10 @@
 class ITimingViewDrawHelper;
 
 struct FSlateBrush;
-struct FDrawContext;
+namespace UE::Insights
+{
+	class FDrawContext;
+}
 
 class ITimingTrackDrawContext;
 class FTimingTrackViewport;
@@ -166,7 +169,7 @@ public:
 	FRenderGraphTrackDrawHelper(const FRenderGraphTrackDrawHelper&) = delete;
 	FRenderGraphTrackDrawHelper& operator=(const FRenderGraphTrackDrawHelper&) = delete;
 
-	const FDrawContext& GetDrawContext() const { return DrawContext; }
+	const UE::Insights::FDrawContext& GetDrawContext() const { return DrawContext; }
 	const FTimingTrackViewport& GetViewport() const { return Viewport; }
 
 	void DrawEvents(const FRenderGraphTrackDrawState& DrawState, const FBaseTimingTrack& Track) const;
@@ -191,7 +194,7 @@ public:
 
 private:
 
-	const FDrawContext& DrawContext;
+	const UE::Insights::FDrawContext& DrawContext;
 	const FTimingTrackViewport& Viewport;
 	const ITimingViewDrawHelper& ParentHelper;
 

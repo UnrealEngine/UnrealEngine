@@ -732,7 +732,7 @@ void FRenderGraphTrack::Draw(const ITimingTrackDrawContext& Context) const
 
 	const FTimingTrackViewport& Viewport = Context.GetViewport();
 	const FTimingViewLayout& Layout = Viewport.GetLayout();
-	const FDrawContext& DrawContext = Context.GetDrawContext();
+	const UE::Insights::FDrawContext& DrawContext = Context.GetDrawContext();
 
 	const FLinearColor EdgeColor = DrawHelper.GetEdgeColor();
 	const float ViewportWidth = Viewport.GetWidth();

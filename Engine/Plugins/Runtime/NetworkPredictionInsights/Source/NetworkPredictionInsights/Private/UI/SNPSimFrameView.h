@@ -9,7 +9,10 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FMenuBuilder;
-struct FDrawContext;
+namespace UE::Insights
+{
+	class FDrawContext;
+}
 
 enum class ESimFrameStatus : uint8
 {
@@ -243,7 +246,7 @@ public:
 	};
 
 public:
-	explicit FSimFrameViewDrawHelper(const FDrawContext& InDrawContext, const FSimFrameViewport& InViewport);
+	explicit FSimFrameViewDrawHelper(const UE::Insights::FDrawContext& InDrawContext, const FSimFrameViewport& InViewport);
 
 	/**
 	 * Non-copyable
@@ -269,7 +272,7 @@ public:
 	*/
 
 private:
-	const FDrawContext& DrawContext;
+	const UE::Insights::FDrawContext& DrawContext;
 	const FSimFrameViewport& Viewport;
 
 	const FSlateBrush* WhiteBrush;
@@ -321,7 +324,7 @@ public:
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	virtual void DrawHorizontalAxisGrid(FDrawContext& DrawContext, const FSlateBrush* Brush, const FSlateFontInfo& Font) const;
+	virtual void DrawHorizontalAxisGrid(UE::Insights::FDrawContext& DrawContext, const FSlateBrush* Brush, const FSlateFontInfo& Font) const;
 
 	const FSimFrameViewport& GetViewport() const { return Viewport; }
 	const FVector2D& GetMousePosition() const { return MousePosition; }
