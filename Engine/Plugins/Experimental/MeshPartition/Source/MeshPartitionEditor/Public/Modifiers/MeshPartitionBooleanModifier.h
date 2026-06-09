@@ -188,6 +188,16 @@ public:
 	 */
 	void SetToolWindingThreshold(const double InToolWindingThreshold) { ToolWindingThreshold = InToolWindingThreshold; }
 
+	/**
+	 * @return The fast-winding-number threshold used to classify the inside of the target mesh.
+	 */
+	double GetTargetWindingThreshold() const { return TargetWindingThreshold; }
+
+	/**
+	 * @param InTargetWindingThreshold The fast-winding-number threshold used to classify the inside of the target mesh.
+	 */
+	void SetTargetWindingThreshold(const double InTargetWindingThreshold) { TargetWindingThreshold = InTargetWindingThreshold; }
+
 	// UObject
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
