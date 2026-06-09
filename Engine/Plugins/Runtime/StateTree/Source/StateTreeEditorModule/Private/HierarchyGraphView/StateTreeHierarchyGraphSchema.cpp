@@ -21,24 +21,27 @@ static TAutoConsoleVariable<bool> CVarStateTreeHierarchyGraphUseOrthogonalConnec
 // Returns zero if the pin's node/edge can't be determined.
 FVector2f GetTransitionPinEdgeNormal(const UEdGraphPin* Pin)
 {
-	if (const UHierarchyGraphNode_State* Node = Cast<UHierarchyGraphNode_State>(Pin ? Pin->GetOwningNode() : nullptr))
+	if (Pin)
 	{
-		const FIntPoint Location = Node->GetTransitionPinLocation(Pin->PersistentGuid, Pin->Direction);
-		if (Location.X >= Node->NodeWidth) // right edge
+		if (const UHierarchyGraphNode_State* Node = Cast<UHierarchyGraphNode_State>(Pin->GetOwningNode()))
 		{
-			return FVector2f(1.0f, 0.0f);
-		}
-		if (Location.X <= 0) // left edge
-		{
-			return FVector2f(-1.0f, 0.0f);
-		}
-		if (Location.Y <= 0) // top edge
-		{
-			return FVector2f(0.0f, -1.0f);
-		}
-		if (Location.Y >= Node->NodeHeight) // bottom edge
-		{
-			return FVector2f(0.0f, 1.0f);
+			const FIntPoint Location = Node->GetTransitionPinLocation(Pin->PersistentGuid, Pin->Direction);
+			if (Location.X >= Node->NodeWidth) // right edge
+			{
+				return FVector2f(1.0f, 0.0f);
+			}
+			if (Location.X <= 0) // left edge
+			{
+				return FVector2f(-1.0f, 0.0f);
+			}
+			if (Location.Y <= 0) // top edge
+			{
+				return FVector2f(0.0f, -1.0f);
+			}
+			if (Location.Y >= Node->NodeHeight) // bottom edge
+			{
+				return FVector2f(0.0f, 1.0f);
+			}
 		}
 	}
 	return FVector2f::ZeroVector;
