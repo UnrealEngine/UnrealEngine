@@ -438,20 +438,22 @@ public:
 		EBlueprintVariableReplication Replication);
 
 	/**
-	 * Gets the user-defined category of a Blueprint member variable. Categories are
+	 * Gets the user-defined category of a Blueprint variable. Categories are
 	 * used to group variables in the My Blueprint panel.
 	 *
 	 * @param Blueprint		The blueprint object
 	 * @param VariableName	The variable name
+	 * @param LocalScope	If provided, looks up a local variable in this function graph.
+	 *						If null, looks up a member variable.
 	 * @return				The category text. Empty if the variable was not found or
 	 *						has no explicit category override (defaults to the
 	 *						Blueprint's name in the UI).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
-	static UE_API FText GetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName);
+	static UE_API FText GetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName, UEdGraph* LocalScope = nullptr);
 
 	/**
-	 * Sets the user-defined category on a Blueprint member variable. Categories are
+	 * Sets the user-defined category on a Blueprint variable. Categories are
 	 * used to group variables in the My Blueprint panel.
 	 * Note: Will not change the category for variables defined via native classes.
 	 *
@@ -459,9 +461,36 @@ public:
 	 * @param VariableName	The variable name
 	 * @param NewCategory	The new category text. Pass empty to reset to the default
 	 *						(the Blueprint's name).
+	 * @param LocalScope	If provided, modifies a local variable in this function graph.
+	 *						If null, modifies a member variable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
-	static UE_API void SetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName, const FText& NewCategory);
+	static UE_API void SetBlueprintVariableCategory(UBlueprint* Blueprint, const FName& VariableName, const FText& NewCategory, UEdGraph* LocalScope = nullptr);
+
+	/**
+	 * Gets the tooltip text shown for a Blueprint variable in the editor.
+	 *
+	 * @param Blueprint		The blueprint object
+	 * @param VariableName	The variable name
+	 * @param LocalScope	If provided, looks up a local variable in this function graph.
+	 *						If null, looks up a member variable.
+	 * @return				The tooltip text. Empty if the variable was not found or has no tooltip set.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API FString GetBlueprintVariableTooltip(UBlueprint* Blueprint, const FName& VariableName, UEdGraph* LocalScope = nullptr);
+
+	/**
+	 * Sets the tooltip text shown for a Blueprint variable in the editor.
+	 * Note: Will not change the tooltip for variables defined via native classes.
+	 *
+	 * @param Blueprint		The blueprint object
+	 * @param VariableName	The variable name
+	 * @param NewTooltip	The new tooltip text. Pass empty to clear the tooltip.
+	 * @param LocalScope	If provided, modifies a local variable in this function graph.
+	 *						If null, modifies a member variable.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting", meta = (ScriptMethod))
+	static UE_API void SetBlueprintVariableTooltip(UBlueprint* Blueprint, const FName& VariableName, const FString& NewTooltip, UEdGraph* LocalScope = nullptr);
 
 	/**
 	 * Returns the comment text of a comment node.
