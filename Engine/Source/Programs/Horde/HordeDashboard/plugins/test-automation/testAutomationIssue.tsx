@@ -161,8 +161,7 @@ class TestIssueContext {
                         .find(([e,]) => fingerprints.indexOf(e) >= 0)?.[1]
                             .find(key => {
                                 const phase = this.phases?.get(key);
-                                if (!phase) return false;
-                                return issue.phases?.some(p => p.phaseId === phase.id)
+                                return !!phase && issue.phases?.some(p => p.phaseId === phase.id)
                             }
                         );
             return !!phaseKey;
@@ -244,8 +243,14 @@ class TestIssueContext {
                 const phaseIds = Array.from(phases);
                 return !this._knownIssues?.some(k => k.isMatch(fingerprint, phaseIds));
             }).map(([fingerprint, phases]) => {
+                const phaseIds = Array.from(phases);
+                if (!!this._unAcknowlegeIssues) {
+                    // look if previous un-acknowledge issue list does contain the fingerprint.
+                    const issue = this._unAcknowlegeIssues.find(i => i.matchFingerprint(fingerprint) && phaseIds.some(p => i.matchPhase(p)));
+                    if (!!issue) return issue;
+                }
                 const issue = new TestIssue([fingerprint]);
-                issue.phases = Array.from(phases).map(phaseId => ({ testId: this.testStatus.test.id, phaseId: phaseId }));
+                issue.phases = phaseIds.map(phaseId => ({ testId: this.testStatus.test.id, phaseId: phaseId }));
                 return issue;
             });
         this.setUpdated();
@@ -648,7 +653,7 @@ const TestIssueSummary: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                 setAltMessage(message);
             });
         }
-    }, [statusContext, statusContext.updated]);
+    }, [statusContext, statusContext.updated, issue, issue.updated, fingerprints?.join()]);
 
     return <Stack horizontal verticalAlign="start" style={{ cursor: 'default', paddingTop: 4 }}>
                 <Text style={{overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{!fingerprints? (issue.summary ?? altMessage) : (altMessage ?? issue.summary)}</Text>
@@ -656,19 +661,20 @@ const TestIssueSummary: React.FC<{ issue: TestIssueType, statusContext: TestIssu
 });
 
 const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext: TestIssueContext }> = observer(({ container, statusContext }) => {
-    const [updatedSummary, setUpdatedSummary]= useState<boolean>(false);
     const [phaseOutcomes, setPhaseOutcomes] = useState<Map<string, TestPhaseOutcomeChain[]> | undefined>();
 
     const issue = container.item;
 
     useEffect(() => {
-        if (statusContext.isKnownIssuesLoaded && !issue.summary) {
+        if (statusContext.isKnownIssuesLoaded && !issue.isProxy && issue.summary === undefined) {
             statusContext.fetchErrorSummary(issue).then((message) => {
-                issue.summary = message;
-                setUpdatedSummary(true);
+                if (message) {
+                    issue.summary = message;
+                    issue.setUpdated();
+                }
             });
         }
-    }, [statusContext, statusContext.updated]);
+    }, [statusContext, statusContext.updated, issue]);
 
     useEffect(() => {
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
@@ -709,7 +715,7 @@ const TestIssueDetails: React.FC<{ container: Flag<TestIssueType>, statusContext
                 </Stack>
                 <Stack onClick={() => container.toggle(true)} style={{ overflow: 'hidden'}} grow verticalFill>
                     <EditableTextField
-                        key={`s-${issue.updated}-${updatedSummary}`}
+                        key={`s-${issue.updated}`}
                         text={issue.summary}
                         onChange={(value) => { issue.summary = value; issue.commit(); }}
                         placeholder="add a summary"
@@ -1021,7 +1027,7 @@ const PhaseResultDetails: React.FC<{ phases: TestPhaseStatus[], issue: TestIssue
                 </Stack>
                 {!!isFingerprintVisible && <Text style={{ fontSize: 13, userSelect: 'none', fontWeight: 60, opacity: 0.4 }}>[!{selectedMeta.errorFingerprint?.slice(0, 2)}]</Text>}
                 <Text
-                    style={{ fontSize: 13, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
+                    style={{maxWidth: 'calc(100vw - 500px)', fontSize: 13, fontWeight: 800, userSelect: 'none', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
                     title={selectedMeta.name}>{selectedMeta.name}</Text>
                 {!!metaValues &&
                     <Stack horizontal grow horizontalAlign="end" style={{ overflow: 'hidden' }}><Text
