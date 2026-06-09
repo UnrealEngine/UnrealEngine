@@ -186,6 +186,10 @@ namespace UE::UAF
 			PerValueWeights = FValueBundleHeap(Evaluator.GetActiveNamedSet());
 			PerValueWeights->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 		}
+		else if (bPerValueWeightsSourceChanged)
+		{
+			PerValueWeights->Reset(Evaluator.GetActiveNamedSet());
+		}
 
 		const float GlobalEasedWeightB = FAlphaBlend::AlphaToBlendOption(GlobalLinearWeightB, BlendOption);
 		const float GlobalEasedWeightA = 1.0f - GlobalEasedWeightB;
