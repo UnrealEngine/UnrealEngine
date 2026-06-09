@@ -110,6 +110,7 @@ bool FUAFAnimOpTrack::UpdateInternal()
 		{
 			// this should not happen unless the object was garbage collected (which should not happen since it's marked as Standalone)
 			Initialize();
+			DetailsObject = DetailsObjectWeakPtr.Get();
 		}
 
 		if (InstanceId == 0)
