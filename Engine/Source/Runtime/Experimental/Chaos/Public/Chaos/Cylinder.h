@@ -160,7 +160,16 @@ namespace Chaos
 		virtual const FAABB3 BoundingBox() const override { return MLocalBoundingBox; }
 
 		UE_DEPRECATED_OVERRIDE(5.6, "Please use GetRadiusf instead.")
-		virtual FReal GetRadius() const override { return MRadius; }
+		virtual FReal GetRadius() const override
+		{
+			return MRadius;
+		}
+
+		virtual FRealSingle GetRadiusf() const override
+		{
+			return static_cast<FRealSingle>(MRadius);
+		}
+
 		FReal GetHeight() const { return MHeight; }
 		const FVec3& GetX1() const { return MPlane1.X(); }
 		const FVec3& GetX2() const { return MPlane2.X(); }
