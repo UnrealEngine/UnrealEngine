@@ -1188,6 +1188,25 @@ bool UControlRigSequencerEditorLibrary::SmartReduce(FSmartReduceParams& ReducePa
 	return false;
 }
 
+bool UControlRigSequencerEditorLibrary::BakeKeys(FFrameNumber BakeInterval, UMovieSceneSection* MovieSceneSection)
+{
+	//get level sequence if one exists...
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	if (WeakSequencer.IsValid() == false)
+	{
+		UE_LOGF(LogControlRig, Error, "Bake Keys: No open level sequence");
+		return false;
+	}
+	if (UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(MovieSceneSection))
+	{
+		TSharedPtr<ISequencer>  SequencerPtr = WeakSequencer.Pin();
+		FControlRigParameterTrackEditor::BakeKeys(SequencerPtr, BakeInterval, Section);
+		return true;
+	}
+	UE_LOGF(LogControlRig, Error, "Bake Keys: Section is not Control Rig Section");
+	return false;
+}
+
 bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSequence* AnimSequence, UAnimSeqExportOption* ExportOptions, const FMovieSceneBindingProxy& Binding, bool bCreateLink)
 {
 	//get level sequence if one exists...

@@ -118,6 +118,7 @@
 #include "Graph/ControlRigGraphSchema.h"
 #include "Misc/LevelSequencePlaybackContext.h"
 #include "Sequencer/SequencerSimpleViewExtension.h"
+#include "Toolkits/AssetEditorToolkit.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -370,10 +371,14 @@ void FControlRigEditorModule::StartupModule()
 	}
 
 	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Register();
+
+	EditModeToolbarExtensibilityManager = MakeShared<FExtensibilityManager>();
 }
 
 void FControlRigEditorModule::ShutdownModule()
 {
+	EditModeToolbarExtensibilityManager.Reset();
+
 	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Unregister();
 
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>("CurveEditor"))
@@ -1421,7 +1426,7 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 				UMovieSceneControlRigParameterSection* ParamSection = Cast<UMovieSceneControlRigParameterSection>(NewSection);
 				FBakeToControlDelegate BakeCallback = FBakeToControlDelegate::CreateLambda([this, LevelSequence,
 					AnimSequence, MovieScene, ControlRig, ParamSection,ActorTrackGuid, SkelMeshComp]
-				(bool bKeyReduce, float KeyReduceTolerance, FFrameRate BakeFrameRate, bool bResetControls)
+				(EControlRigReduceKeysType ReduceType, float KeyReduceTolerance, FFrameRate BakeFrameRate, bool bResetControls, FFrameNumber BakeInterval)
 				{
 					IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(LevelSequence, false);
 					ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
@@ -1437,7 +1442,7 @@ void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSeq
 							TOptional<TRange<FFrameNumber>> AnimFrameRamge; //use whole range there
 							const bool bOntoSelectedControls = false;
 							FControlRigParameterTrackEditor::LoadAnimationIntoSection(SequencerPtr, AnimSequence, SkelMeshComp, FFrameNumber(0),
-								bKeyReduce, SmartReduce, bResetControls, AnimFrameRamge, bOntoSelectedControls, ParamSection);
+								ReduceType, SmartReduce, BakeInterval, bResetControls, AnimFrameRamge, bOntoSelectedControls, ParamSection);
 						}
 						SequencerPtr->EmptySelection();
 						SequencerPtr->SelectSection(ParamSection);

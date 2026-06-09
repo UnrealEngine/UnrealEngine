@@ -120,6 +120,7 @@
 #include "LevelSequence.h"
 #include "ISequencerModule.h"
 #include "CurveModel.h"
+#include "CurveEditorSelection.h"
 #include "Sequencer/SLoadAnimToControlRig.h"
 #include "FrontendFilterBase.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
@@ -1266,7 +1267,7 @@ FReply SBakeToAnimAndControlRigOptionsWindow::OnResetToDefaultClick() const
 	return FReply::Handled();
 }
 
-void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection)
+void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& InSequencer, const FSmartReduceParams& InParams, UMovieSceneSection* InSection, const TOptional<TRange<FFrameNumber>>& InReduceRange)
 {
 	using namespace UE::Sequencer;
 
@@ -1274,7 +1275,15 @@ void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& 
 	{
 		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
 		constexpr bool bNeedToTestExisting = false;
-		TOptional<FKeyHandleSet> KeyHandleSet;
+
+		// When a range is supplied, restrict reduction to the keys within that range (the imported keys).
+		const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+		TOptional<double> MinSeconds, MaxSeconds;
+		if (InReduceRange.IsSet())
+		{
+			MinSeconds = TickResolution.AsSeconds(FFrameTime(InReduceRange.GetValue().GetLowerBoundValue()));
+			MaxSeconds = TickResolution.AsSeconds(FFrameTime(InReduceRange.GetValue().GetUpperBoundValue()));
+		}
 
 		FMovieSceneChannelProxy& ChannelProxy = InSection->GetChannelProxy();
 		for (const FMovieSceneChannelEntry& Entry : InSection->GetChannelProxy().GetAllEntries())
@@ -1289,6 +1298,20 @@ void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& 
 				FCreateCurveEditorModelParams CurveModelParams{ InSection, InSection, InSequencer.ToSharedRef() };
 				if (TUniquePtr<FCurveModel> CurveModel = EditorInterface->CreateCurveEditorModel_Raw(ChannelHandle, CurveModelParams))
 				{
+					// The smart reduce filter limits itself to the hull of the supplied key set; build it from the keys in range.
+					TOptional<FKeyHandleSet> KeyHandleSet;
+					if (MinSeconds.IsSet() && MaxSeconds.IsSet())
+					{
+						TArray<FKeyHandle> InRangeHandles;
+						CurveModel->GetKeys(MinSeconds.GetValue(), MaxSeconds.GetValue(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), InRangeHandles);
+						FKeyHandleSet Set;
+						for (const FKeyHandle& Handle : InRangeHandles)
+						{
+							Set.Add(Handle, ECurvePointType::Key);
+						}
+						KeyHandleSet = Set;
+					}
+
 					FKeyHandleSet OutHandleSet;
 					UCurveEditorSmartReduceFilter::SmartReduce(CurveModel.Get(), InParams, KeyHandleSet, bNeedToTestExisting, OutHandleSet);
 				}
@@ -1297,26 +1320,229 @@ void FControlRigParameterTrackEditor::SmartReduce(const TSharedPtr<ISequencer>& 
 	}
 }
 
+namespace UE::ControlRig::Private
+{
+	// Resample a single curve model at the given seconds interval, replacing the existing keys in its range.
+	// Simplified frame-interval-only version of UCurveEditorBakeFilter::ApplyFilter_Impl.
+	// When InMinSeconds/InMaxSeconds are set, only that range is baked and only if the curve has keys within it.
+	static void BakeCurveModelAtInterval(FCurveModel* Curve, double IntervalSeconds, const FFrameRate& DisplayRate, TOptional<double> InMinSeconds, TOptional<double> InMaxSeconds)
+	{
+		if (!Curve || IntervalSeconds <= 0.0)
+		{
+			return;
+		}
+
+		double MinKey = 0.0, MaxKey = 0.0;
+		if (InMinSeconds.IsSet() && InMaxSeconds.IsSet())
+		{
+			MinKey = InMinSeconds.GetValue();
+			MaxKey = InMaxSeconds.GetValue();
+
+			// Only bake channels that actually received keys in the requested range (the imported keys).
+			TArray<FKeyHandle> InRangeHandles;
+			Curve->GetKeys(MinKey, MaxKey, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), InRangeHandles);
+			if (InRangeHandles.Num() == 0)
+			{
+				return;
+			}
+		}
+		else
+		{
+			Curve->GetTimeRange(MinKey, MaxKey);
+		}
+		if (MaxKey <= MinKey)
+		{
+			return;
+		}
+
+		// Snap the range to whole display frames so baked keys land on frame boundaries.
+		MinKey = DisplayRate.AsSeconds(DisplayRate.AsFrameTime(MinKey).RoundToFrame());
+		MaxKey = DisplayRate.AsSeconds(DisplayRate.AsFrameTime(MaxKey).RoundToFrame());
+
+		const int32 NumKeysToAdd = FMath::RoundToInt((MaxKey - MinKey) / IntervalSeconds) + 1;
+
+		// Use the interpolation/tangent mode at the start of the curve for all baked keys.
+		const TPair<ERichCurveInterpMode, ERichCurveTangentMode> Modes = Curve->GetInterpolationMode(MinKey, ERichCurveInterpMode::RCIM_Cubic, ERichCurveTangentMode::RCTM_SmartAuto);
+		FKeyAttributes DefaultKeyAttribute;
+		DefaultKeyAttribute.SetInterpMode(Modes.Key);
+		DefaultKeyAttribute.SetTangentMode(Modes.Value);
+
+		TArray<FKeyPosition> NewKeyPositions;
+		TArray<FKeyAttributes> NewKeyAttributes;
+		NewKeyPositions.Reserve(NumKeysToAdd);
+		NewKeyAttributes.Reserve(NumKeysToAdd);
+
+		for (int32 KeyIndex = 0; KeyIndex < NumKeysToAdd; ++KeyIndex)
+		{
+			const double NewTime = MinKey + KeyIndex * IntervalSeconds;
+			if (NewTime > MaxKey)
+			{
+				break;
+			}
+			double NewValue = 0.0;
+			if (Curve->Evaluate(NewTime, NewValue))
+			{
+				NewKeyPositions.Add(FKeyPosition(NewTime, NewValue));
+				NewKeyAttributes.Add(DefaultKeyAttribute);
+			}
+		}
+
+		// Remove all existing keys in the range, then add the freshly baked set.
+		TArray<FKeyHandle> OldKeyHandles;
+		Curve->GetKeys(MinKey, MaxKey, TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), OldKeyHandles);
+		Curve->RemoveKeys(OldKeyHandles, 0.0);
+		Curve->AddKeys(NewKeyPositions, NewKeyAttributes);
+	}
+}
+
+void FControlRigParameterTrackEditor::BakeKeys(const TSharedPtr<ISequencer>& InSequencer, FFrameNumber BakeInterval, UMovieSceneSection* InSection, const TOptional<TRange<FFrameNumber>>& InBakeRange)
+{
+	using namespace UE::Sequencer;
+
+	if (!InSection || !InSequencer)
+	{
+		return;
+	}
+
+	const FFrameRate DisplayRate = InSequencer->GetFocusedDisplayRate();
+	const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+	const FFrameNumber SafeInterval = BakeInterval.Value > 0 ? BakeInterval : FFrameNumber(1);
+	const double IntervalSeconds = DisplayRate.AsSeconds(FFrameTime(SafeInterval));
+	if (IntervalSeconds <= 0.0)
+	{
+		return;
+	}
+
+	// When a range is supplied, only bake within it (the imported keys).
+	TOptional<double> MinSeconds, MaxSeconds;
+	if (InBakeRange.IsSet())
+	{
+		MinSeconds = TickResolution.AsSeconds(FFrameTime(InBakeRange.GetValue().GetLowerBoundValue()));
+		MaxSeconds = TickResolution.AsSeconds(FFrameTime(InBakeRange.GetValue().GetUpperBoundValue()));
+	}
+
+	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
+
+	FMovieSceneChannelProxy& ChannelProxy = InSection->GetChannelProxy();
+	for (const FMovieSceneChannelEntry& Entry : InSection->GetChannelProxy().GetAllEntries())
+	{
+		const FName ChannelTypeName = Entry.GetChannelTypeName();
+		TArrayView<FMovieSceneChannel* const> Channels = Entry.GetChannels();
+		for (int32 Index = 0; Index < Channels.Num(); ++Index)
+		{
+			FMovieSceneChannelHandle ChannelHandle = ChannelProxy.MakeHandle(ChannelTypeName, Index);
+			ISequencerChannelInterface* EditorInterface = SequencerModule.FindChannelEditorInterface(ChannelHandle.GetChannelTypeName());
+
+			FCreateCurveEditorModelParams CurveModelParams{ InSection, InSection, InSequencer.ToSharedRef() };
+			if (TUniquePtr<FCurveModel> CurveModel = EditorInterface->CreateCurveEditorModel_Raw(ChannelHandle, CurveModelParams))
+			{
+				UE::ControlRig::Private::BakeCurveModelAtInterval(CurveModel.Get(), IntervalSeconds, DisplayRate, MinSeconds, MaxSeconds);
+			}
+		}
+	}
+}
+
+void FControlRigParameterTrackEditor::GatherSectionKeyTimes(UMovieSceneSection* InSection, TSet<FFrameNumber>& OutKeyTimes)
+{
+	if (!InSection)
+	{
+		return;
+	}
+
+	for (const FMovieSceneChannelEntry& Entry : InSection->GetChannelProxy().GetAllEntries())
+	{
+		for (FMovieSceneChannel* Channel : Entry.GetChannels())
+		{
+			if (Channel)
+			{
+				TArray<FFrameNumber> Times;
+				Channel->GetKeys(TRange<FFrameNumber>::All(), &Times, nullptr);
+				OutKeyTimes.Append(Times);
+			}
+		}
+	}
+}
+
+TOptional<TRange<FFrameNumber>> FControlRigParameterTrackEditor::GetAddedKeyRange(UMovieSceneSection* InSection, const TSet<FFrameNumber>& ExcludeKeyTimes)
+{
+	if (!InSection)
+	{
+		return TOptional<TRange<FFrameNumber>>();
+	}
+
+	bool bFound = false;
+	FFrameNumber MinFrame(0), MaxFrame(0);
+
+	for (const FMovieSceneChannelEntry& Entry : InSection->GetChannelProxy().GetAllEntries())
+	{
+		for (FMovieSceneChannel* Channel : Entry.GetChannels())
+		{
+			if (!Channel)
+			{
+				continue;
+			}
+			TArray<FFrameNumber> Times;
+			Channel->GetKeys(TRange<FFrameNumber>::All(), &Times, nullptr);
+			for (const FFrameNumber& Time : Times)
+			{
+				if (ExcludeKeyTimes.Contains(Time))
+				{
+					continue;
+				}
+				if (!bFound)
+				{
+					MinFrame = MaxFrame = Time;
+					bFound = true;
+				}
+				else
+				{
+					MinFrame = FMath::Min(MinFrame, Time);
+					MaxFrame = FMath::Max(MaxFrame, Time);
+				}
+			}
+		}
+	}
+
+	if (!bFound)
+	{
+		return TOptional<TRange<FFrameNumber>>();
+	}
+	return TRange<FFrameNumber>::Inclusive(MinFrame, MaxFrame);
+}
+
 bool FControlRigParameterTrackEditor::LoadAnimationIntoSection(const TSharedPtr<ISequencer>& SequencerPtr, UAnimSequence* AnimSequence, USkeletalMeshComponent* SkelMeshComp,
-	FFrameNumber StartFrame, bool bReduceKeys, const FSmartReduceParams& ReduceParams, bool bResetControls, const TOptional<TRange<FFrameNumber>>& InAnimFrameRange, 
+	FFrameNumber StartFrame, EControlRigReduceKeysType ReduceType, const FSmartReduceParams& ReduceParams, FFrameNumber BakeInterval, bool bResetControls, const TOptional<TRange<FFrameNumber>>& InAnimFrameRange,
 	bool bOntoSelectedControls, UMovieSceneControlRigParameterSection* ParamSection)
 {
 	EMovieSceneKeyInterpolation DefaultInterpolation = SequencerPtr->GetKeyInterpolation();
 	UMovieSceneSequence* OwnerSequence = SequencerPtr->GetFocusedMovieSceneSequence();
 	UMovieScene* OwnerMovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr;
 	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData Data;
-	Data.bKeyReduce = false; //use smart reduce
+	Data.bKeyReduce = false; //use smart reduce / bake below
 	Data.Tolerance = 0.0;
 	Data.bResetControls = bResetControls;
 	Data.StartFrame = StartFrame;
 	Data.AnimFrameRange = InAnimFrameRange;
 	Data.bOntoSelectedControls = bOntoSelectedControls;
+
+	// Snapshot existing keys so we can reduce/bake only over the keys the import adds.
+	TSet<FFrameNumber> PreLoadKeyTimes;
+	GatherSectionKeyTimes(ParamSection, PreLoadKeyTimes);
+
 	if (ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, FFrameNumber(0), OwnerMovieScene, SkelMeshComp,
 		Data, DefaultInterpolation))
 	{
-		if (bReduceKeys)
+		const TOptional<TRange<FFrameNumber>> ImportedRange = GetAddedKeyRange(ParamSection, PreLoadKeyTimes);
+		switch (ReduceType)
 		{
-			SmartReduce(SequencerPtr, ReduceParams, ParamSection);
+		case EControlRigReduceKeysType::SmartReduce:
+			SmartReduce(SequencerPtr, ReduceParams, ParamSection, ImportedRange);
+			break;
+		case EControlRigReduceKeysType::Bake:
+			BakeKeys(SequencerPtr, BakeInterval, ParamSection, ImportedRange);
+			break;
+		default:
+			break;
 		}
 		return true;
 	}
@@ -1411,7 +1637,7 @@ void FControlRigParameterTrackEditor::BakeToControlRig(const FControlRigAssetStr
 					UE::ControlRig::FBakeToControlRigResult Result = UE::ControlRig::InitControlRigFromAnimSequence(
 						Sequencer, OwnerMovieScene, Track, InAssetReference,
 						BoundActor, SkelMeshComp, TempAnimSequence,
-						BakeSettings->bReduceKeys, BakeSettings->SmartReduce);
+						BakeSettings->ReduceType, BakeSettings->SmartReduce, BakeSettings->BakeInterval);
 
 					if (Result.bSuccess)
 					{
@@ -8112,7 +8338,7 @@ void FControlRigParameterSection::OnAnimationAssetSelected(const FAssetData& Ass
 							AnimLoadFrameRamge = Range;
 						}
 						if (!FControlRigParameterTrackEditor::LoadAnimationIntoSection(SequencerPtr, AnimSequence, SkelMeshComp, StartFrame,
-							LoadSettings->bReduceKeys, LoadSettings->SmartReduce, LoadSettings->bResetControls, AnimLoadFrameRamge,
+							LoadSettings->ReduceType, LoadSettings->SmartReduce, LoadSettings->BakeInterval, LoadSettings->bResetControls, AnimLoadFrameRamge,
 							LoadSettings->bOntoSelectedControls, Section))
 						{
 							Transaction.Cancel();

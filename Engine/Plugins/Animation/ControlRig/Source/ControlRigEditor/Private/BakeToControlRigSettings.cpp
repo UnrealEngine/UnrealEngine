@@ -8,9 +8,23 @@ UBakeToControlRigSettings::UBakeToControlRigSettings(const FObjectInitializer& I
 	: Super(Initializer)
 {}
 
+void UBakeToControlRigSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	// Migrate the deprecated bReduceKeys bool onto the new ReduceType enum.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (bReduceKeys && ReduceType == EControlRigReduceKeysType::None)
+	{
+		ReduceType = EControlRigReduceKeysType::SmartReduce;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 void UBakeToControlRigSettings::Reset()
 {
-	bReduceKeys = false;
+	ReduceType = EControlRigReduceKeysType::None;
 	SmartReduce.Reset();
+	BakeInterval = FFrameNumber(2);
 }
 
