@@ -107,6 +107,78 @@ void FModelContextProtocolToolHashMappingCommandletTests::Define()
 			TestEqual(TEXT("no tools"), Tools.Num(), 0);
 			TestEqual(TEXT("no toolsets"), Toolsets.Num(), 0);
 		});
+
+		It("should preserve pre-populated entries when building over an existing mapping", [this]()
+		{
+			TSortedMap<FString, FString> Tools;
+			TSortedMap<FString, FString> Toolsets;
+			Tools.Add(TEXT("legacy_tool_hash"), TEXT("Legacy.Renamed"));
+			Toolsets.Add(TEXT("legacy_toolset_hash"), TEXT("Legacy"));
+
+			const TSet<FString> Names = { TEXT("New.Tool") };
+			UModelContextProtocolToolHashMappingCommandlet::BuildHashMaps(Names, Tools, Toolsets);
+
+			TestEqual(TEXT("legacy tool retained"), Tools.FindRef(TEXT("legacy_tool_hash")), TEXT("Legacy.Renamed"));
+			TestEqual(TEXT("legacy toolset retained"), Toolsets.FindRef(TEXT("legacy_toolset_hash")), TEXT("Legacy"));
+			TestEqual(TEXT("new tool inserted"), Tools.FindRef(HashToolIdentifier(TEXT("New.Tool"))), TEXT("New.Tool"));
+			TestEqual(TEXT("new toolset inserted"), Toolsets.FindRef(HashToolIdentifier(TEXT("New"))), TEXT("New"));
+		});
+	});
+
+	Describe("ParseHashMapsFromJson", [this]()
+	{
+		It("should populate the tool and toolset maps from a previously serialized mapping", [this]()
+		{
+			const FString Json = TEXT("{\"description\":\"test\",\"toolCount\":1,\"toolsetCount\":1,\"tools\":{\"abc\":{\"fullName\":\"Foo.Bar\"}},\"toolsets\":{\"def\":{\"toolsetName\":\"Foo\"}}}");
+
+			TSortedMap<FString, FString> Tools;
+			TSortedMap<FString, FString> Toolsets;
+			const bool bOk = UModelContextProtocolToolHashMappingCommandlet::ParseHashMapsFromJson(Json, Tools, Toolsets);
+
+			TestTrue(TEXT("parse succeeds"), bOk);
+			TestEqual(TEXT("tool entry parsed"), Tools.FindRef(TEXT("abc")), TEXT("Foo.Bar"));
+			TestEqual(TEXT("toolset entry parsed"), Toolsets.FindRef(TEXT("def")), TEXT("Foo"));
+		});
+
+		It("should merge into pre-populated maps without dropping existing entries", [this]()
+		{
+			TSortedMap<FString, FString> Tools;
+			TSortedMap<FString, FString> Toolsets;
+			Tools.Add(TEXT("existing_tool_hash"), TEXT("Existing.Tool"));
+			Toolsets.Add(TEXT("existing_toolset_hash"), TEXT("Existing"));
+
+			const FString Json = TEXT("{\"tools\":{\"new_tool_hash\":{\"fullName\":\"New.Tool\"}},\"toolsets\":{\"new_toolset_hash\":{\"toolsetName\":\"New\"}}}");
+
+			const bool bOk = UModelContextProtocolToolHashMappingCommandlet::ParseHashMapsFromJson(Json, Tools, Toolsets);
+
+			TestTrue(TEXT("parse succeeds"), bOk);
+			TestEqual(TEXT("existing tool retained"), Tools.FindRef(TEXT("existing_tool_hash")), TEXT("Existing.Tool"));
+			TestEqual(TEXT("new tool added"), Tools.FindRef(TEXT("new_tool_hash")), TEXT("New.Tool"));
+			TestEqual(TEXT("existing toolset retained"), Toolsets.FindRef(TEXT("existing_toolset_hash")), TEXT("Existing"));
+			TestEqual(TEXT("new toolset added"), Toolsets.FindRef(TEXT("new_toolset_hash")), TEXT("New"));
+		});
+
+		It("should report failure on malformed JSON", [this]()
+		{
+			TSortedMap<FString, FString> Tools;
+			TSortedMap<FString, FString> Toolsets;
+
+			const bool bOk = UModelContextProtocolToolHashMappingCommandlet::ParseHashMapsFromJson(TEXT("{not valid json"), Tools, Toolsets);
+
+			TestFalse(TEXT("parse fails"), bOk);
+		});
+
+		It("should tolerate missing tools or toolsets sections", [this]()
+		{
+			TSortedMap<FString, FString> Tools;
+			TSortedMap<FString, FString> Toolsets;
+
+			const bool bOk = UModelContextProtocolToolHashMappingCommandlet::ParseHashMapsFromJson(TEXT("{\"description\":\"empty\"}"), Tools, Toolsets);
+
+			TestTrue(TEXT("parse succeeds"), bOk);
+			TestEqual(TEXT("no tools loaded"), Tools.Num(), 0);
+			TestEqual(TEXT("no toolsets loaded"), Toolsets.Num(), 0);
+		});
 	});
 }
 
