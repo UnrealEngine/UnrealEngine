@@ -395,7 +395,7 @@ FSlateInvalidationResult FSlateInvalidationRoot::PaintInvalidationRoot(const FSl
 		// Clears existing cached element lists
 		ClearAllFastPathData(!Context.bAllowFastPathUpdate);
 
-		GSlateIsOnFastUpdatePath = false;
+		TGuardValue<bool> FastPathGuard(GSlateIsOnFastUpdatePath, false);
 		bNeedsSlowPath = false;
 
 		CachedViewOffset = Context.ViewOffset;
