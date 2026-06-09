@@ -14384,6 +14384,13 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 			Entry.Implementation += IncludeStatement;
 		}
 
+		FStringView TrimmedPreamble = FStringView(Custom->Preamble).TrimStartAndEnd();
+		if (!TrimmedPreamble.IsEmpty())
+		{
+			Entry.Implementation += TrimmedPreamble;
+			Entry.Implementation += HLSL_LINE_TERMINATOR HLSL_LINE_TERMINATOR;
+		}
+
 		Entry.Implementation += FString::Printf(TEXT("%s CustomExpression%d(FMaterial%sParameters Parameters%s)\n{\n%s\n}\n"), *OutputTypeString, CustomExpressionIndex, *ParametersType, *InputParamDecl, *Code);
 		const uint64 ImplementationHash = CityHash64((char*)*Entry.Implementation, Entry.Implementation.Len() * sizeof(TCHAR));
 

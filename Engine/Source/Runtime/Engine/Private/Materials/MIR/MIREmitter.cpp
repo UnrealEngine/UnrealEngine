@@ -5512,9 +5512,12 @@ FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 {
 	check(Desc.GetNumParameters() <= MIR::MaxNumFunctionParameters);
 
+	FStringView TrimmedPreamble = Desc.Preamble.TrimStartAndEnd();
+
 	FFunctionHLSL Prototype = {};
 	SetFunctionFromDesc(Prototype, FFunctionKind::HLSL, Desc);
 	Prototype.Code = Desc.Code;
+	Prototype.Preamble = TrimmedPreamble;
 	Prototype.Defines = Desc.Defines;
 	Prototype.Includes = Desc.Includes;
 
@@ -5528,6 +5531,7 @@ FFunction* FEmitter::FunctionHLSL(const FFunctionHLSLDesc& Desc)
 	FFunctionHLSL* Function = new (FPrivate::Allocate(*this, sizeof(FFunctionHLSL), alignof(FFunctionHLSL))) FFunctionHLSL { Prototype };
 	Function->Name = Module->InternString(Function->Name);
 	Function->Code = Module->InternString(Desc.Code);
+	Function->Preamble = Module->InternString(TrimmedPreamble);
 	Function->Defines = MakeArrayCopy(*this, Desc.Defines);
 	Function->Includes = MakeArrayCopy(*this, Desc.Includes);
 

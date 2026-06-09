@@ -194,6 +194,9 @@ struct FFunctionHLSLDesc : FFunctionDesc
 {
 	// The user-specified HLSL code inside the function body.
 	FStringView Code{};
+
+	// User-specified HLSL pasted as-is before the function (after includes). Intended for helper functions.
+	FStringView Preamble{};
 };
 
 // Helper structure to simplify passing attributes to texture sampling emitter functions that share the same attributes.

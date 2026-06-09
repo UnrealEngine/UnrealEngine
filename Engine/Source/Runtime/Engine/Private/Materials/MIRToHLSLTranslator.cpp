@@ -2816,6 +2816,12 @@ static void GenerateCustomFunctionsHLSL(const MIR::FModule* Module, TMap<FString
 			Printer << TEXTVIEW("#include \"") << Include << TEXT('\"') << NewLine;
 		}
 
+		// Print the user-specified preamble (helper functions) before the function definition.
+		if (!Function->Preamble.IsEmpty())
+		{
+			Printer << Function->Preamble << NewLine << NewLine;
+		}
+
 		// Emit one overload per stage so that the correct Parameters type (FMaterialVertexParameters vs
 		// FMaterialPixelParameters) is used. When a function is called from multiple stages, HLSL overload
 		// resolution at the call site picks the right overload based on the type of 'Parameters' in scope.

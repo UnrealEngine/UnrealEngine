@@ -1313,6 +1313,9 @@ struct FFunctionHLSL : FFunction
 	// The HLSL code of the body of this function.
 	FStringView Code;
 
+	// HLSL pasted as-is before this function (after includes). Intended for helper functions.
+	FStringView Preamble;
+
 	// Array of #defines to declare in the material shader.
 	TConstArrayView<FFunctionHLSLDefine> Defines;
 

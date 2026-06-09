@@ -5672,6 +5672,7 @@ void UMaterialExpressionCustom::Build(MIR::FEmitter& Em)
 	{
 		FuncDesc.Code = Code;
 	}
+	FuncDesc.Preamble = Preamble;
 
 	// Turn each expression input into an input-only parameter.
 	for (int32 i = 0; i < Inputs.Num(); ++i)

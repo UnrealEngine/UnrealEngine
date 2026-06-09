@@ -1136,6 +1136,7 @@ bool FFunctionHLSL::Equals(const FFunctionHLSL* Other) const
 {
 	return FFunction::Equals(Other)
 		&& Code == Other->Code
+		&& Preamble == Other->Preamble
 		&& MIR::ArrayViewEquals(Defines, Other->Defines)
 		&& MIR::ArrayViewEquals(Includes, Other->Includes);
 }
@@ -1144,6 +1145,7 @@ uint32 GetTypeHash(const FFunctionHLSL& F)
 {
 	uint32 Hash = GetTypeHash(static_cast<const FFunction&>(F));
 	Hash = HashCombine(Hash, GetTypeHash(F.Code));
+	Hash = HashCombine(Hash, GetTypeHash(F.Preamble));
 	Hash = HashCombine(Hash, ArrayViewHash(F.Defines));
 	Hash = HashCombine(Hash, ArrayViewHash(F.Includes));
 	return Hash;

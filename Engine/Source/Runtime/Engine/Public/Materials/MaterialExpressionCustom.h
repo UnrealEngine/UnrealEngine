@@ -96,6 +96,10 @@ class UMaterialExpressionCustom : public UMaterialExpression
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionCustom)
 	TArray<FString> IncludeFilePaths;
 
+	/** Multiline HLSL pasted as-is before the generated custom function. Intended for small helper functions used by Code. */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionCustom, meta=(MultiLine=true))
+	FString Preamble;
+
 	/** Controls whether this expression is considered to contain a clip() or discard instruction that may conditionally discard pixels. */
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionCustom)
 	TEnumAsByte<enum ECustomMaterialClipInstruction> ContainsClipInstruction = ECustomMaterialClipInstruction::CMCI_Search;
