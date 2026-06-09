@@ -17,6 +17,7 @@ namespace UE::UAF
 }
 namespace UE::UAF::Layering
 {
+	class SLayerStack;
 	class SLayer;
 	struct FUAFDefaultLayerNodeDesc;
 }
@@ -36,7 +37,7 @@ public:
 	UUAFLayer();
 	
 	// Creates the widget to represent this layer within the layer stack 
-	virtual TSharedRef<SWidget> CreateLayerWidget();
+	virtual TSharedRef<SWidget> CreateLayerWidget(TWeakPtr<const UE::UAF::Layering::SLayerStack> WeakLayerStackWidget);
 	
 	// Responsible for creating all traits that describe this layer 
 	// Per default this will request the LayerContentProvider and LayerBlendProvider to specify the exact implementation 
@@ -58,8 +59,11 @@ public:
 	// Renames this layer 
 	void RenameLayer(const FName NewName);
 	
-	// Checks if the passed in name is a valid name for this layer 
+	// Checks if the passed in name is a valid name for this layer
 	bool IsLayerNameValid(const FName NewName) const;
+
+	// Executes OnRenameRequestedDelegate, used to trigger edit mode on the layers name widget
+	void RequestRename() const;
 	
 	EUAFLayerState GetLayerState() const;
 	void SetLayerState(const EUAFLayerState InLayerState);
@@ -104,6 +108,9 @@ protected:
 	
 	// Snapshot of LayerName captured in PreEditChange so PostEditChangeChainProperty can roll back if the new name is invalid.
 	FName PreRenameLayerName = NAME_None;
+
+	// Used to communicate back to the layer widget when a rename has been requested
+	FSimpleDelegate OnRenameRequestedDelegate;
 	
 	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct))
 	TInstancedStruct<FUAFLayerContentProviderBase> LayerContentProvider;

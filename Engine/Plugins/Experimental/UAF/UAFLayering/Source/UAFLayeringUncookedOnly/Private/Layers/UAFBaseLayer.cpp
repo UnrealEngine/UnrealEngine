@@ -21,7 +21,7 @@ UUAFBaseLayer::UUAFBaseLayer()
 	LayerBlendProvider.Reset();
 }
 
-TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget()
+TSharedRef<SWidget> UUAFBaseLayer::CreateLayerWidget(TWeakPtr<const UE::UAF::Layering::SLayerStack> WeakLayerStackWidget)
 {
 	FSinglePropertyParams DefaultPropertyArgs;
 	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Hidden;

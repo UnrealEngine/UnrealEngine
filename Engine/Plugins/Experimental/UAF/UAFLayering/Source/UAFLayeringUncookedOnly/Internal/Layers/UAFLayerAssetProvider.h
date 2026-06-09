@@ -15,7 +15,7 @@ class UUAFLayer;
 class SWidget;
 
 // Layer content provider to support any pose outputting asset 
-USTRUCT()
+USTRUCT(DisplayName="Asset Layer")
 struct FUAFLayerAssetProvider : public FUAFLayerContentProviderBase
 {
 	GENERATED_BODY()

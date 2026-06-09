@@ -13,7 +13,7 @@ class UUAFLayer;
 class SWidget;
 
 // Layer content provider to support applying cached poses
-USTRUCT(DisplayName="Apply Cached Pose Layer")
+USTRUCT(DisplayName="Cached Pose Layer")
 struct FUAFCachedPoseProvider : public FUAFLayerContentProviderBase
 {
 	GENERATED_BODY()

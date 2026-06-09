@@ -27,8 +27,9 @@ namespace UE::UAF::Layering
 void SLayer::Construct(const FArguments& InArgs)
 {
 	Layer = InArgs._Layer;
+	WeakOwnerLayerStackWidget = InArgs._WeakLayerStackWidget;
 	ensure(Layer.IsValid());
-
+	
 	FSinglePropertyParams DefaultPropertyArgs;
 	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Hidden;
 	DefaultPropertyArgs.bHideResetToDefault = true;
@@ -39,6 +40,8 @@ void SLayer::Construct(const FArguments& InArgs)
 	const TSharedPtr<ISinglePropertyView> AdditiveCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveLayerCachedPoseName), DefaultPropertyArgs);
 	const TSharedPtr<ISinglePropertyView> AdditiveBaseCachedPoseNamePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, AdditiveBaseCachedPoseName), DefaultPropertyArgs);
 	const TSharedPtr<ISinglePropertyView> CachedMeshSpacePropertyView = PropertyEditorModule.CreateSingleProperty(Layer.Get(), GET_MEMBER_NAME_CHECKED(UUAFLayer, bCreateMeshSpaceAdditive), DefaultPropertyArgs);
+	
+	Layer->OnRenameRequestedDelegate.BindSP(this, &SLayer::EnterLayerNameEditMode);
 	
 	ChildSlot
 	[
@@ -144,11 +147,14 @@ void SLayer::Construct(const FArguments& InArgs)
 								.AutoHeight()
 								.Padding(10.0f, 10.0f, 0.0f, 0.0f)
 								[
-									SNew(SInlineEditableTextBlock)
+									SAssignNew(LayerNameWidget, SInlineEditableTextBlock)
 									.OnTextCommitted(this, &SLayer::OnLayerNameCommitted)
 									.ToolTipText(LOCTEXT("LayerNameTooltip", "The name of this layer. The name has to be unique within the layer stack"))
 									.Text(this, &SLayer::GetLayerName)
 									.IsSelected(this, &SLayer::IsSelected)
+									// Setting this to 0 avoids bubbling up the double click event to the layer itself 
+									// and be consumed by its double click event handling
+									.DoubleSelectDelay(0.0f)
 									.OnVerifyTextChanged(this, &SLayer::VerifyLayerName)
 								]
 								+ SVerticalBox::Slot()
@@ -216,7 +222,7 @@ void SLayer::Construct(const FArguments& InArgs)
 							.ToolTipText(LOCTEXT("AdvancedLayerSettingsToolTip", "Advanced settings for this layer"))
 							.OnClicked_Lambda([this]() -> FReply
 								{
-									bAdvancedSettingsExpanded = !bAdvancedSettingsExpanded;
+									ToggleAdvancedSettingExpansion();
 									return FReply::Handled();
 								})
 							.Content()
@@ -404,6 +410,17 @@ void SLayer::Construct(const FArguments& InArgs)
 
 }
 
+FReply SLayer::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		ToggleAdvancedSettingExpansion();
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
 const FSlateBrush* SLayer::GetVisibilityBrushForLayer() const
 {
 	if (Layer.IsValid())
@@ -457,6 +474,23 @@ void SLayer::OnLayerNameCommitted(const FText& NewText, ETextCommit::Type Commit
 	if (Layer.IsValid())
 	{
 		Layer->RenameLayer(FName(NewText.ToString()));
+	}
+}
+
+void SLayer::EnterLayerNameEditMode() const
+{
+	if (LayerNameWidget.IsValid())
+	{
+		LayerNameWidget->EnterEditingMode();
+	}
+}
+
+void SLayer::ToggleAdvancedSettingExpansion()
+{
+	bAdvancedSettingsExpanded = !bAdvancedSettingsExpanded;
+	if (const TSharedPtr<const SLayerStack> LayerStack = WeakOwnerLayerStackWidget.Pin())
+	{
+		LayerStack->RefreshListView();
 	}
 }
 

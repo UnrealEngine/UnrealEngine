@@ -14,7 +14,7 @@ class UAFLAYERINGUNCOOKEDONLY_API UUAFBaseLayer : public UUAFLayer
 
 public:
 	UUAFBaseLayer();
-	virtual TSharedRef<SWidget> CreateLayerWidget() override;
+	virtual TSharedRef<SWidget> CreateLayerWidget(TWeakPtr<const UE::UAF::Layering::SLayerStack> WeakLayerStackWidget) override;
 };
 
 

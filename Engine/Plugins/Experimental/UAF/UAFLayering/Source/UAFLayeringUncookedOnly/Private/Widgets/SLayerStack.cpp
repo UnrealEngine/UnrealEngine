@@ -17,6 +17,15 @@
 #include "LayeringUncookedOnlyTypes.h"
 #include "ScopedTransaction.h"
 #include "Layers/UAFBaseLayer.h"
+#include "Layers/UAFLayerAssetProvider.h"
+#include "Layers/UAFLayerDefaultBlendProvider.h"
+#include "Layers/UAFLayerContentProviderBase.h"
+#include "Layers/UAFLayerBlendProviderBase.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Layout/SBox.h"
+#include "Modules/ModuleManager.h"
+#include "Framework/Application/SlateApplication.h"
+#include "StructViewerModule.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerStackWidget"
 
@@ -39,7 +48,7 @@ void SLayerStack::Construct(const FArguments& InArgs)
 	// make commands for context menu
 	CommandList = MakeShareable(new FUICommandList);
 
-	// widget content 
+	// widget content
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -192,9 +201,17 @@ void SLayerStack::Construct(const FArguments& InArgs)
 				[
 					SNew(SButton)
 					.Text(FText::FromString(TEXT("Show Graph")))
+					.Visibility_Lambda([EditorData]()
+						{
+							if (EditorData && EditorData->GetGenerationMode() == ELayerDataGenerationMode::AnimNodeOnly)
+							{
+								return EVisibility::Collapsed;
+							}
+							return EVisibility::Visible;
+						})
 					.OnClicked_Lambda([EditorData]()
 						{
-							if (EditorData->CreatedGraph.IsValid())
+							if (EditorData && EditorData->CreatedGraph.IsValid())
 							{
 								UE::UAF::UncookedOnly::FUtils::OpenProgrammaticGraphs(EditorData, {EditorData->CreatedGraph.Get()});
 							}
@@ -211,6 +228,39 @@ SLayerStack::~SLayerStack()
 {
 	LayerListView->ClearItemsSource();
 	CachedLayerPointers.Empty();
+}
+
+FReply SLayerStack::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::Delete)
+	{
+		// Removes the selected layer in the layer stack, unless it is the base layer
+		if (LayerListView.IsValid() && LayerStack.IsValid())
+		{
+			UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
+			TArray<TWeakObjectPtr<UUAFLayer>> SelectedLayers = LayerListView->GetSelectedItems();
+			
+			if (EditorData && SelectedLayers.Num() > 0 && SelectedLayers[0].IsValid())
+			{
+				UUAFLayer* SelectedLayer = SelectedLayers[0].Get();
+				if (!EditorData->IsBaseLayer(SelectedLayer))
+				{
+					EditorData->RemoveLayer(SelectedLayer);
+					return FReply::Handled();
+				}
+			}
+		}
+	}
+
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+void SLayerStack::RefreshListView() const
+{
+	if (LayerListView.IsValid())
+	{
+		LayerListView->RequestListRefresh();
+	}
 }
 
 void SLayerStack::OnListSelectionChanged(TWeakObjectPtr<UUAFLayer> SelectedItem, ESelectInfo::Type SelectInfo) const
@@ -287,10 +337,10 @@ TSharedRef<ITableRow> SLayerStack::GenerateLayerRow(TWeakObjectPtr<UUAFLayer> It
 				return FReply::Unhandled();
 			})
 		[
-			Item.IsValid() ? Item->CreateLayerWidget() : SNullWidget::NullWidget
+			Item.IsValid() ? Item->CreateLayerWidget(SharedThis(this)) : SNullWidget::NullWidget
 		];
 }
-
+	
 TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 {
 	TArray<TWeakObjectPtr<UUAFLayer>> SelectedLayers = LayerListView->GetSelectedItems();
@@ -350,17 +400,19 @@ TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 
 	MenuBuilder.BeginSection("LayerOperation", LOCTEXT("LayerOperationLabel", "Layer Operations"));
 	{
-		// TODO: to be implemented
-		//MenuBuilder.AddMenuEntry(
-		//	LOCTEXT("RenameLayerLabel", "Rename Layer"),
-		//	LOCTEXT("RenameLayerTooltip", "Renames the selected layer."),
-		//	FSlateIcon(),
-		//	FUIAction(FExecuteAction::CreateLambda([EditorData, SelectedLayers]()
-		//		{
-
-		//		})),
-		//		NAME_None,
-		//		EUserInterfaceActionType::Button);
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RenameLayerLabel", "Rename Layer"),
+			LOCTEXT("RenameLayerTooltip", "Renames the selected layer."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([SelectedLayer]()
+				{
+					if (SelectedLayer)
+					{
+						SelectedLayer->RequestRename();
+					}
+				})),
+			NAME_None,
+			EUserInterfaceActionType::Button);
 	
 		if (!bIsBaseLayer)
 		{
@@ -406,7 +458,82 @@ TSharedPtr<SWidget> SLayerStack::OnConstructContextMenu() const
 	}
 	MenuBuilder.EndSection();
 
+
+	// Context menu entry to change a layers providers.
+	MenuBuilder.BeginSection("LayerProviders", LOCTEXT("LayerProvidersLabel", "Layer Providers"));
+	
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("ContentProviderTypeLabel", "Content Type"),
+		LOCTEXT("ContentProviderTypeTooltip", "Changes the content provider type of this layer."),
+		FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder)
+		{
+			const TSharedRef<SWidget> StructViewer = CreateProviderStructViewer(FUAFLayerContentProviderBase::StaticStruct(), /*bContentProvider=*/true);
+			SubMenuBuilder.AddWidget(StructViewer, FText::GetEmpty(), /*bNoIndent=*/true);
+		}));
+
+	// The base layer does not have a blend provider
+	if (!bIsBaseLayer)
+	{
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("BlendProviderTypeLabel", "Blend Type"),
+			LOCTEXT("BlendProviderTypeTooltip", "Changes the blend provider type of this layer."),
+			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder)
+			{
+				const TSharedRef<SWidget> StructViewer = CreateProviderStructViewer(FUAFLayerBlendProviderBase::StaticStruct(), /*bContentProvider=*/false);
+				SubMenuBuilder.AddWidget(StructViewer, FText::GetEmpty(), /*bNoIndent=*/true);
+			}));
+	}
+
+	MenuBuilder.EndSection();
+
 	return MenuBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> SLayerStack::CreateProviderStructViewer(const UScriptStruct* BaseStruct, bool bContentProvider) const
+{
+	const TSharedRef<FLayerProviderStructFilter> Filter = MakeShared<FLayerProviderStructFilter>();
+	Filter->BaseStruct = BaseStruct;
+
+	FStructViewerInitializationOptions Options;
+	Options.Mode = EStructViewerMode::StructPicker;
+	Options.DisplayMode = EStructViewerDisplayMode::ListView;
+	Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
+	Options.StructFilter = Filter;
+	Options.bShowNoneOption = false;
+	Options.bAllowViewOptions = false;
+
+	const FOnStructPicked OnPicked = FOnStructPicked::CreateSP(this, &SLayerStack::OnProviderStructPicked, bContentProvider);
+	
+	return SNew(SBox)
+		.WidthOverride(280.0f)
+		.MaxDesiredHeight(400.0f)
+		[
+			FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer").CreateStructViewer(Options, OnPicked)
+		];
+}
+
+void SLayerStack::OnProviderStructPicked(const UScriptStruct* PickedStruct, bool bContentProvider) const
+{
+	if (PickedStruct && LayerListView.IsValid() && LayerStack.IsValid())
+	{
+		TArray<TWeakObjectPtr<UUAFLayer>> SelectedLayers = LayerListView->GetSelectedItems();
+		if (SelectedLayers.Num() > 0 && SelectedLayers[0].IsValid())
+		{
+			if (UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get()))
+			{
+				if (bContentProvider)
+				{
+					EditorData->SetLayerContentProviderType(SelectedLayers[0].Get(), PickedStruct);
+				}
+				else
+				{
+					EditorData->SetLayerBlendProviderType(SelectedLayers[0].Get(), PickedStruct);
+				}
+			}
+		}
+	}
+
+	FSlateApplication::Get().DismissAllMenus();
 }
 
 void SLayerStack::OnLayerLayoutChanged()

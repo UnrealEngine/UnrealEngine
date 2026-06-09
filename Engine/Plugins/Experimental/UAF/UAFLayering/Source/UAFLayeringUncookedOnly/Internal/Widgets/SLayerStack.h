@@ -4,12 +4,15 @@
 
 #include "Modules/ModuleManager.h"
 #include "IWorkspaceEditorModule.h"
+#include "StructViewerFilter.h"
 #include "UAFLayerStack_EditorData.h"
 #include "Widgets/Views/SListView.h"
 
 class UUAFLayer;
 class FUICommandList;
 class UUAFLayerStack;
+
+#define UE_API UAFLAYERINGUNCOOKEDONLY_API
 
 namespace UE::Workspace
 {
@@ -18,6 +21,26 @@ namespace UE::Workspace
 
 namespace UE::UAF::Layering
 {
+	
+// Struct-viewer filter for layer providers
+class FLayerProviderStructFilter : public IStructViewerFilter
+{
+public:
+	const UScriptStruct* BaseStruct = nullptr;
+
+	virtual bool IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>) override
+	{
+		return InStruct && BaseStruct && InStruct != BaseStruct
+			&& InStruct->IsChildOf(BaseStruct)
+			&& !InStruct->HasMetaData(TEXT("Hidden"));
+	}
+
+	virtual bool IsUnloadedStructAllowed(const FStructViewerInitializationOptions&, const FSoftObjectPath&, TSharedRef<FStructViewerFilterFuncs>) override
+	{
+		return false;
+	}
+};
+	
 class SLayerStack : public SCompoundWidget
 {
 public:
@@ -27,9 +50,12 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnSelectedLayerChanged)
 	SLATE_END_ARGS()
 	
-	UAFLAYERINGUNCOOKEDONLY_API void Construct(const FArguments& InArgs);
-	UAFLAYERINGUNCOOKEDONLY_API virtual ~SLayerStack() override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SLayerStack() override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
+	void RefreshListView() const;
+
 private:
 	TSharedRef<ITableRow> GenerateLayerRow(TWeakObjectPtr<UUAFLayer> Item, const TSharedRef<STableViewBase>& OwnerTable) const;
 	void OnListSelectionChanged(TWeakObjectPtr<UUAFLayer> SelectedItem, ESelectInfo::Type SelectInfo) const;
@@ -37,13 +63,22 @@ private:
 	void OnLayerLayoutChanged();
 	void OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> SelectedLayer) const;
 	void CacheLayersForList();
+
+	// Builds a struct viewer widget for picking a layer provider type. 
+	TSharedRef<SWidget> CreateProviderStructViewer(const UScriptStruct* BaseStruct, bool bContentProvider) const;
+	
+	// Applies a picked provider struct to the currently selected layer
+	void OnProviderStructPicked(const UScriptStruct* PickedStruct, bool bContentProvider) const;
+	
 private:
 	TSharedPtr<SListView<TWeakObjectPtr<UUAFLayer>>> LayerListView = nullptr;
 	TArray<TWeakObjectPtr<UUAFLayer>> CachedLayerPointers;
-	
+
 	TSharedPtr<FUICommandList> CommandList = nullptr;
 	TWeakObjectPtr<UUAFLayerStack> LayerStack = nullptr;
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor = nullptr;
 };
 
 }
+
+#undef UE_API

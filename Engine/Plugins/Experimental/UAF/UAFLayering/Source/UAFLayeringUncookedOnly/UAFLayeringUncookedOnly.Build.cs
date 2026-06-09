@@ -44,7 +44,8 @@ public class UAFLayeringUncookedOnly : ModuleRules
 				"EditorInteractiveToolsFramework",
 				"InteractiveToolsFramework", 
 				"UAFAnimNodeEditor",
-				// ... add private dependencies that you statically link with here ...	
+				"StructViewer",
+				// ... add private dependencies that you statically link with here ...
 			}
 		);
 		

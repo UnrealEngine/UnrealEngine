@@ -59,43 +59,43 @@ public:
 	int32 GetNumLayers(const UE::UAF::Layering::EBaseLayerInclusion IncludeBaseLayer = UE::UAF::Layering::EBaseLayerInclusion::Include) const;
 	
 	// Gets the index for the given layer, either including the base layer or excluding it
-	int32 GetIndexForLayer(const TObjectPtr<UUAFLayer> InLayer, const UE::UAF::Layering::EBaseLayerInclusion IncludeBaseLayer = UE::UAF::Layering::EBaseLayerInclusion::Include) const;
+	int32 GetIndexForLayer(const TNonNullPtr<UUAFLayer> InLayer, const UE::UAF::Layering::EBaseLayerInclusion IncludeBaseLayer = UE::UAF::Layering::EBaseLayerInclusion::Include) const;
 	
 	// Gets all layers including the base layer 
 	TArray<TObjectPtr<UUAFLayer>> GetAllLayers() const;
 	
 	// Checks if the given layer is the base layer of this layer stack
-	bool IsBaseLayer(const TObjectPtr<UUAFLayer> InLayer) const;
+	bool IsBaseLayer(const TNonNullPtr<UUAFLayer> InLayer) const;
 	
 	// Checks if the given layer is the last layer in this layer stack
-	bool IsLastLayer(const TObjectPtr<UUAFLayer> InLayer) const;
+	bool IsLastLayer(const TNonNullPtr<UUAFLayer> InLayer) const;
 	
 	// Moves the given layer to a specific index in the layer stack
 	// Does not affect the base layer of the stack 
 	// NewLayerIndex == 0 is equivalent to the first layer under the base layer
-	void MoveLayerToIndex(const TObjectPtr<UUAFLayer> LayerToMove, int32 NewLayerIndex);
+	void MoveLayerToIndex(const TNonNullPtr<UUAFLayer> LayerToMove, int32 NewLayerIndex);
 
 	// Decreases the index of the given layer within the layers array of this layer stack and moves it visually up in the stack
 	// If index == 0, this layer will be the next layer under the base layer
 	// Does not affect the base layer of the stack 
-	void MoveLayerUp(const TObjectPtr<UUAFLayer> LayerToMove);
+	void MoveLayerUp(const TNonNullPtr<UUAFLayer> LayerToMove);
 	
 	// Increases the index of the given layer within the layers array of this layer stack and moves it visually down in the stack
 	// Does not affect the base layer of the stack
-	void MoveLayerDown(const TObjectPtr<UUAFLayer> LayerToMove);
+	void MoveLayerDown(const TNonNullPtr<UUAFLayer> LayerToMove);
 	
 	// Removes the given layer from the layer stack 
-	void RemoveLayer(const TObjectPtr<UUAFLayer> LayerToDelete);
+	void RemoveLayer(const TNonNullPtr<UUAFLayer> LayerToDelete);
 	
 	// Checks if NewLayerName is a valid name for the given layer 
-	bool IsLayerNameValid(const TObjectPtr<const UUAFLayer> InLayer, const FName NewLayerName) const;
+	bool IsLayerNameValid(const TNonNullPtr<const UUAFLayer> InLayer, const FName NewLayerName) const;
 	
 	// Generates a unique name for the given layer in the current layer stack
 	// Unless the layer name is already valid, then it will return that 
-	FName GetUniqueNameForLayer(const TObjectPtr<UUAFLayer> InLayer) const;
+	FName GetUniqueNameForLayer(const TNonNullPtr<UUAFLayer> InLayer) const;
 	
 	// Set the state of the given layer
-	void SetLayerState(const TObjectPtr<UUAFLayer> Layer, EUAFLayerState LayerState);
+	void SetLayerState(const TNonNullPtr<UUAFLayer> Layer, EUAFLayerState LayerState);
 	
 	// Selects the given layer within the layer stack 
 	UE_API void SelectLayer(const TObjectPtr<UUAFLayer> Layer) const;
@@ -105,9 +105,16 @@ public:
 	
 	// Creates a new layer with a default asset and blend provider and adds it on top of the stack
 	TObjectPtr<UUAFLayer> AddDefaultAssetBasedLayer(const FAssetData& InAsset);
+	
+	// Sets the given layer's content provider to NewType (must be child of FUAFLayerContentProviderBase).
+	void SetLayerContentProviderType(const TNonNullPtr<UUAFLayer> Layer, const TNonNullPtr<const UScriptStruct> NewType);
+
+	// sets the given layer's blend provider to NewType (must be child of FUAFLayerBlendProviderBase).
+	void SetLayerBlendProviderType(const TNonNullPtr<UUAFLayer> Layer, const TNonNullPtr<const UScriptStruct> NewType);
 
 	bool ShouldCreateAnimNodeData() const;
 	bool ShouldCreateTraitData() const;
+	UE::UAF::Layering::ELayerDataGenerationMode GetGenerationMode() const;
 	
 protected:
 	// Begin UUAFAnimGraph_EditorData interface
@@ -128,7 +135,7 @@ private:
 	// Notify the layering UI to refresh its state
 	void NotifyLayerLayoutChanged() const;
 	
-	void OnLayerAdded(const TObjectPtr<UUAFLayer> NewLayer);
+	void OnLayerAdded(const TNonNullPtr<UUAFLayer> NewLayer);
 	
 	void GenerateTraitBasedGraph(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext, TNotNull<UUAFLayerStack*> LayerStack);
 	void GenerateAnimNodeData(const FRigVMCompileSettings& InSettings, TNotNull<UUAFLayerStack*> LayerStack);

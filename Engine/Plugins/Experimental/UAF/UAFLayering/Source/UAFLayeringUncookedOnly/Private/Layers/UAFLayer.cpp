@@ -250,11 +250,16 @@ void UUAFLayer::SetLayerContentProvider(const TInstancedStruct<FUAFLayerContentP
 }
 
 
-TSharedRef<SWidget> UUAFLayer::CreateLayerWidget()
+TSharedRef<SWidget> UUAFLayer::CreateLayerWidget(const TWeakPtr<const UE::UAF::Layering::SLayerStack> WeakLayerStackWidget)
 {
 	return SNew(UE::UAF::Layering::SLayer)
-		.Layer(this);
-	
+		.Layer(this)
+		.WeakLayerStackWidget(WeakLayerStackWidget);
+}
+
+void UUAFLayer::RequestRename() const
+{
+	OnRenameRequestedDelegate.ExecuteIfBound();
 }
 
 bool UUAFLayer::IsCacheOnly() const

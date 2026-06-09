@@ -191,7 +191,7 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 	{
 		// Build runtime data on trait 
 		UUAFLayerStack_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerCreationContext.LayerStack.Get());
-		const int32 LayerIndex = EditorData->GetIndexForLayer(LayerCreationContext.Layer);
+		const int32 LayerIndex = EditorData->GetIndexForLayer(LayerCreationContext.Layer.Get());
 		
 		FUAFLayerProperties LayerProperties; 
 		LayerProperties.LayerEnabled = bLayerEnabled;
