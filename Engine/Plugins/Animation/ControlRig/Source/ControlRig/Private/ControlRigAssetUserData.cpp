@@ -137,6 +137,7 @@ void UControlRigShapeLibraryLink::PostEditChangeProperty(FPropertyChangedEvent& 
 
 void UControlRigShapeLibraryLink::UpdateShapeLibraryCache() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if(ShapeLibraryCached != ShapeLibrary && !ShapeLibrary.IsNull())
 	{
 		// We need to check if the mount point exists - since the shape library link may
@@ -151,4 +152,5 @@ void UControlRigShapeLibraryLink::UpdateShapeLibraryCache() const
 			ShapeLibraryCached = LoadObject<UControlRigShapeLibrary>(nullptr, *ObjectPath, nullptr, LOAD_Quiet | LOAD_NoWarn);
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
