@@ -1712,7 +1712,10 @@ void FOcclusionFeedback::EndOcclusionScope(FRDGBuilder& GraphBuilder)
 	FRHIGPUBufferReadback* ReadbackBuffer = OcclusionBuffer.ReadbackBuffer;
 	check(ReadbackBuffer);
 	uint32 ReadbackBytes = OcclusionBuffer.BatchedPrimitives.Num() * sizeof(uint32);
-	AddEnqueueCopyPass(GraphBuilder, ReadbackBuffer, GPUFeedbackBuffer, ReadbackBytes);
+	if (ReadbackBytes > 0)
+	{
+		AddEnqueueCopyPass(GraphBuilder, ReadbackBuffer, GPUFeedbackBuffer, ReadbackBytes);
+	}
 	GPUFeedbackBuffer = nullptr;
 }
 
