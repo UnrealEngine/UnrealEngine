@@ -39,6 +39,24 @@ namespace Chaos
 	class FSingleParticlePhysicsProxy;
 }
 
+/** Cached result of a single suspension raycast, reused during resimulation.
+ *  During resim the vehicle position differs from the original frame, so we
+ *  cache the ground-plane data (hit point, normal, surface properties) and
+ *  recompute the spring length each resim frame via ray-plane intersection. */
+struct FCachedSuspensionRaycast
+{
+	bool bHasHit = false;
+	float WheelRadius = 0.f;
+
+	/** Raw ground hit position in world space (before wheel-radius offset). */
+	FVector GroundHitPosition = FVector::ZeroVector;
+	/** Ground surface normal at hit point. */
+	FVector GroundHitNormal = FVector::ZeroVector;
+
+	TEnumAsByte<EPhysicalSurface> SurfaceType = EPhysicalSurface::SurfaceType_Default;
+	float SurfaceFriction = 1.f;
+};
+
 class FModularVehicleSimulation;
 DECLARE_MULTICAST_DELEGATE_EightParams(FModularVehicleSimulationCallback, FModularVehicleSimulation*, UWorld*, float, const FModularVehicleAsyncInput&, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
 
@@ -136,7 +154,10 @@ public:
 	TArray<Chaos::FCreatedModule> NewlyCreatedModuleGuids;
 
 	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
-	
+
+	TArray<FCachedSuspensionRaycast> CachedSuspensionRaycasts;
+	bool bSuspensionRaycastCacheValid = false;
+
 	FModularVehicleSimulationCallback VehicleSimulationCallback;
 };
 

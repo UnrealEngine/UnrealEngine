@@ -29,6 +29,9 @@ FAutoConsoleVariableRef CVarModularVehicleDumpModuleTreeStructureEnabled2(TEXT("
 
 FAutoConsoleVariableRef CVarChaosModularVehiclesRaycastsEnabled(TEXT("p.ModularVehicle.SuspensionRaycastsEnabled"), GModularVehicleDebugParams.SuspensionRaycastsEnabled, TEXT("Enable/Disable Suspension Raycasts."));
 
+bool bModularVehicle_ResimRaycastCache_Enabled = false;
+FAutoConsoleVariableRef CVarModularVehicleResimRaycastCache(TEXT("p.ModularVehicle.ResimRaycastCache.Enabled"), bModularVehicle_ResimRaycastCache_Enabled, TEXT("Enable/Disable caching suspension raycasts for replay during network resimulation. When disabled, full raycasts are performed during resim frames."));
+
 #if CHAOS_DEBUG_DRAW
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowRaycasts(TEXT("p.ModularVehicle.ShowSuspensionRaycasts"), GModularVehicleDebugParams.ShowSuspensionRaycasts, TEXT("Enable/Disable Suspension Raycast Visualisation."));
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowWheelData(TEXT("p.ModularVehicle.ShowWheelData"), GModularVehicleDebugParams.ShowWheelData, TEXT("Enable/Disable Displaying Wheel Simulation Data."));
@@ -50,6 +53,8 @@ void FModularVehicleSimulation::Terminate()
 	UE_LOGF(LogModularVehicleSim, Log, "FModularVehicleSimulation::Terminate");
 
 	RootParticle = nullptr;
+	bSuspensionRaycastCacheValid = false;
+	CachedSuspensionRaycasts.Empty();
 	SimModuleTree.Reset(nullptr);
 }
 
@@ -187,6 +192,14 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 	check(Proxy);
 	Chaos::EnsureIsInPhysicsThreadContext();
 
+	bool bIsResimming = false;
+	if (Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>())
+	{
+		if (auto* Evolution = Solver->GetEvolution())
+		{
+			bIsResimming = Evolution->IsResimming();
+		}
+	}
 
 	// clear all ground interactions
 	if (SimModuleTree)
@@ -213,8 +226,102 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		FVector ClusterVelocity = RootParticle->GetV();
 		
 		const TArray<FSimModuleTree::FSimModuleNode>& ModuleArray = SimModuleTree->GetSimulationModuleTree();
-		
-		
+
+		const bool bCacheEnabled = bModularVehicle_ResimRaycastCache_Enabled && bUsingNetworkPhysicsPrediction && !InputData.bIsLocallyControlled;
+		const bool bWriteCache = bCacheEnabled && !bIsResimming;
+		const bool bUseResimCache = bCacheEnabled && bIsResimming && bSuspensionRaycastCacheValid;
+
+		if (bUseResimCache)
+		{
+			// RESIM PATH - recompute spring length from vehicle's current position
+			// against the cached ground plane. Skips all physics queries (broad-phase
+			// overlap, line trace, shape sweep) but produces correct spring compression
+			// for the vehicle's actual resim position each frame.
+			FVector Up = ClusterWorldTM.GetUnitAxis(EAxis::Z);
+
+			for (int32 NodeIdx = 0; NodeIdx < ModuleArray.Num(); ++NodeIdx)
+			{
+				const FSimModuleTree::FSimModuleNode& Node = ModuleArray[NodeIdx];
+				if (!Node.IsValid() || !Node.SimModule || !Node.SimModule->IsEnabled())
+				{
+					continue;
+				}
+				if (!Node.SimModule->IsClustered() || !Node.SimModule->IsBehaviourType(Chaos::eSimModuleTypeFlags::Raycast))
+				{
+					continue;
+				}
+				if (!CachedSuspensionRaycasts.IsValidIndex(NodeIdx))
+				{
+					continue;
+				}
+
+				const FCachedSuspensionRaycast& Cache = CachedSuspensionRaycasts[NodeIdx];
+				Chaos::FSuspensionBaseInterface* Suspension = static_cast<Chaos::FSuspensionBaseInterface*>(Node.SimModule);
+
+				float Offset = Suspension->GetMaxSpringLength();
+				FVector HitPoint = FVector::ZeroVector;
+				bool bInContact = false;
+
+				if (Cache.bHasHit && GModularVehicleDebugParams.SuspensionRaycastsEnabled)
+				{
+					// Recompute trace endpoints from vehicle's CURRENT position (cheap transform math)
+					Chaos::FSpringTrace OutTrace;
+					Suspension->GetWorldTraceEndpoints(DeltaSeconds, ClusterWorldTM, ClusterVelocity, Cache.WheelRadius, OutTrace);
+
+					FVector TraceStart = OutTrace.Start;
+					FVector TraceEnd = OutTrace.End;
+					FVector TraceDir = (TraceEnd - TraceStart).GetSafeNormal();
+
+					// Ray-plane intersection: find where the new trace hits the cached ground plane
+					float Denom = FVector::DotProduct(TraceDir, Cache.GroundHitNormal);
+					if (FMath::Abs(Denom) > SMALL_NUMBER)
+					{
+						float NewDistance = FVector::DotProduct(Cache.GroundHitPosition - TraceStart, Cache.GroundHitNormal) / Denom;
+						if (NewDistance >= 0.f && NewDistance <= (TraceEnd - TraceStart).Size())
+						{
+							Offset = NewDistance - Cache.WheelRadius;
+							bInContact = true;
+
+							// Reconstruct HitPoint the same way the normal path does
+							FVector NewWorldHitPos = TraceStart + TraceDir * NewDistance;
+							if (InputData.PhysicsInputs.TraceType == ETraceType::Spherecast)
+							{
+								HitPoint = NewWorldHitPos;
+							}
+							else
+							{
+								HitPoint = NewWorldHitPos + Up * Cache.WheelRadius;
+							}
+						}
+					}
+				}
+
+				Suspension->SetSpringLength(Offset, Cache.WheelRadius);
+
+				FSuspensionTargetPoint TargetPoint(
+					HitPoint,
+					Cache.GroundHitNormal,
+					Offset,
+					bInContact,
+					Cache.SurfaceType,
+					nullptr  // no HitProxy during resim  - pointer lifetime not guaranteed
+				);
+				Suspension->SetTargetPoint(TargetPoint);
+
+				if (bInContact && Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
+				{
+					Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Suspension->GetWheelSimTreeIndex()].SimModule);
+					if (Wheel)
+					{
+						Wheel->SetSurfaceFriction(Cache.SurfaceFriction);
+					}
+				}
+			}
+		}
+		else
+		{
+		// NORMAL PATH  - perform raycasts and cache results
+
 		//Collect all rays, find intersecting objects via aabb box of rays.
 		FBox Box;
 		Box.Init();
@@ -280,7 +387,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					if (TThreadParticle<EThreadContext::Internal>* Part = Overlap.PhysicsObject->GetParticle<EThreadContext::Internal>())
 					{
 						BlockingPhysicsObjects.Add(Overlap.PhysicsObject);
-						BlockingOverlaps.Add(Overlap);;
+						BlockingOverlaps.Add(Overlap);
 					}
 				}
 			}
@@ -319,9 +426,17 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 			void* UserData = Material.UserData;
 			return UserData ? FChaosUserData::Get<UPhysicalMaterial>(UserData) : nullptr;
 		};
-		
-		for (const FSimModuleTree::FSimModuleNode& Node : ModuleArray)
+
+		if (bWriteCache)
 		{
+			CachedSuspensionRaycasts.SetNum(ModuleArray.Num());
+			bSuspensionRaycastCacheValid = false;
+		}
+
+		bool bAnyDynamicBodyHit = false;
+		for (int32 NodeIdx = 0; NodeIdx < ModuleArray.Num(); ++NodeIdx)
+		{
+			const FSimModuleTree::FSimModuleNode& Node = ModuleArray[NodeIdx];
 			if (Node.IsValid() && Node.SimModule && Node.SimModule->IsEnabled())
 			{
 				if (Node.SimModule->IsClustered() && Node.SimModule->IsBehaviourType(Chaos::eSimModuleTypeFlags::Raycast))
@@ -592,11 +707,67 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 					);
 
 					Suspension->SetTargetPoint(TargetPoint);
+
+					// Cache ground-plane data for resim replay. We store the raw
+					// ground hit (before wheel-radius offset) so the resim path can
+					// recompute spring length from the vehicle's actual position via
+					// ray-plane intersection.
+					if (bWriteCache)
+					{
+						FCachedSuspensionRaycast& Cache = CachedSuspensionRaycasts[NodeIdx];
+						Cache.bHasHit = bHasActualHit;
+						Cache.WheelRadius = WheelRadius;
+						Cache.GroundHitPosition = HitResult.WorldPosition;
+						Cache.GroundHitNormal = HitResult.WorldNormal;
+						Cache.SurfaceType = SurfaceType;
+
+						if (bHasActualHit && Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
+						{
+							Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Suspension->GetWheelSimTreeIndex()].SimModule);
+							if (Wheel)
+							{
+								Cache.SurfaceFriction = Wheel->GetSurfaceFriction();
+							}
+						}
+						else
+						{
+							Cache.SurfaceFriction = 1.f;
+						}
+
+						// Don't cache raycasts touching dynamic bodies - they may move during resim.
+						// Note: sleeping bodies (EObjectStateType::Sleeping) are allowed through
+						// since they won't move unless woken, which is an acceptable edge case.
+						if (bHasActualHit && HitResult.Actor)
+						{
+							if (FPBDRigidParticleHandle* RigidParticle = HitResult.Actor->CastToRigidParticle())
+							{
+								if (RigidParticle->ObjectState() == EObjectStateType::Dynamic)
+								{
+									bAnyDynamicBodyHit = true;
+								}
+							}
+						}
+					}
+
 				}
 
 			}
 
 		}
+
+		if (bWriteCache)
+		{
+			if (bAnyDynamicBodyHit)
+			{
+				bSuspensionRaycastCacheValid = false;
+			}
+			else
+			{
+				bSuspensionRaycastCacheValid = true;
+			}
+		}
+
+		} // end else (normal path)
 
 	}
 }
@@ -702,6 +873,7 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 	}
 
 	NextTreeUpdatesInternal.Empty();
+
 }
 
 void FModularVehicleSimulation::GenerateReplicationStructure(FNetworkModularVehicleStates& State)
