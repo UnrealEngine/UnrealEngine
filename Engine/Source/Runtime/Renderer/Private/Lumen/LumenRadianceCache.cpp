@@ -1343,7 +1343,7 @@ FRDGTextureRef CreateRadianceProbeIndirectionTexture(FRDGBuilder& GraphBuilder, 
 	return CreateRadianceProbeIndirectionTexture(GraphBuilder, RadianceProbeIndirectionTextureSize);
 }
 
-void ClearRadianceProbeIndirectionTexture(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef RadianceProbeIndirectionTexture, ERDGPassFlags ComputePassFlags)
+void ClearRadianceProbeIndirectionTexture(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef RadianceProbeIndirectionTexture, int32 NumClipmaps, ERDGPassFlags ComputePassFlags)
 {
 	FClearProbeIndirectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearProbeIndirectionCS::FParameters>();
 	PassParameters->RWRadianceProbeIndirectionTexture = GraphBuilder.CreateUAV(RadianceProbeIndirectionTexture);
@@ -1354,7 +1354,7 @@ void ClearRadianceProbeIndirectionTexture(FRDGBuilder& GraphBuilder, const FView
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("ClearProbeIndirectionCS"),
+		RDG_EVENT_NAME("ClearProbeIndirectionCS Clipmaps=%u", NumClipmaps),
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,
@@ -1388,7 +1388,7 @@ FRDGTextureRef MarkForTranslucencyReflections(
 
 	FRDGTextureRef RadianceProbeIndirectionTexture = CreateRadianceProbeIndirectionTexture(GraphBuilder, RadianceCacheInputs);
 
-	ClearRadianceProbeIndirectionTexture(GraphBuilder, View, RadianceProbeIndirectionTexture, ERDGPassFlags::Compute);
+	ClearRadianceProbeIndirectionTexture(GraphBuilder, View, RadianceProbeIndirectionTexture, RadianceCacheInputs.NumRadianceProbeClipmaps, ERDGPassFlags::Compute);
 
 	FRDGTextureUAVRef RadianceProbeIndirectionTextureUAV = GraphBuilder.CreateUAV(RadianceProbeIndirectionTexture);
 	const FRadianceCacheMarkParameters RadianceCacheMarkParameters = GetMarkParameters(RadianceProbeIndirectionTextureUAV, RadianceCacheState, RadianceCacheInputs);
@@ -1711,7 +1711,7 @@ void UpdateRadianceCaches(
 				// TODO: Is it possible to move graphics mark passes and their clears before LumenSceneLighting without heavy code change?
 				const ERDGPassFlags ClearPassFlags = Inputs.GraphicsMarkUsedRadianceCacheProbes.IsBound() && bLumenSceneLightingAsync ? ERDGPassFlags::Compute : ComputePassFlags;
 
-				ClearRadianceProbeIndirectionTexture(GraphBuilder, Inputs.View, Outputs.RadianceCacheParameters.RadianceProbeIndirectionTexture, ClearPassFlags);
+				ClearRadianceProbeIndirectionTexture(GraphBuilder, Inputs.View, Outputs.RadianceCacheParameters.RadianceProbeIndirectionTexture, Inputs.RadianceCacheInputs.NumRadianceProbeClipmaps, ClearPassFlags);
 			}
 		}
 

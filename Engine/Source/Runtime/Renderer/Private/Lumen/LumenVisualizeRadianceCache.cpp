@@ -206,7 +206,7 @@ LumenRadianceCache::FRadianceCacheInputs GetFinalGatherRadianceCacheInputs(const
 	{
 		if (Lumen::UseIrradianceFieldGather())
 		{
-			return LumenIrradianceFieldGather::SetupRadianceCacheInputs();
+			return LumenIrradianceFieldGather::SetupRadianceCacheInputs(View);
 		}
 		else
 		{

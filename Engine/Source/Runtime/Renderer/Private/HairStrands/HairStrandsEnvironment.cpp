@@ -265,6 +265,7 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 
 		SHADER_PARAMETER(float, ProbeOcclusionBias)	
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)	
+		SHADER_PARAMETER(float, SkylightPrefilterMipBias)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
 
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -436,12 +437,13 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 			LumenPermutation = 2; 
 
 			const FRadianceCacheState& RadianceCacheState = View.ViewState->Lumen.RadianceCacheState;
-			LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs();
+			LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs(View);
 			RadianceCacheInputs.UseAdaptiveProbes = 0;
 			LumenRadianceCache::GetInterpolationParameters(View, GraphBuilder, RadianceCacheState, RadianceCacheInputs, ParametersPS->RadianceCache);
 			ParametersPS->ProbeValid = LumenRadianceCache::GetProbeValidSRV(GraphBuilder, GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeValid));
 			ParametersPS->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
 			ParametersPS->MaxRoughnessToEvaluateRoughSpecular = LumenIrradianceFieldGather::GetMaxRoughnessToEvaluateRoughSpecular();
+			ParametersPS->SkylightPrefilterMipBias = FMath::Clamp<float>(CVarLumenSkylightPrefilterMipBias.GetValueOnRenderThread(), 0.0f, 16.0f);
 		}
 		break;
 		case EHairLightingSourceType::ReflectionProbe : 
