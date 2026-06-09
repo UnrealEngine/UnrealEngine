@@ -748,6 +748,12 @@ void UChaosClothAssetBase::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& 
 
 	// This scope allows us to use any locked properties without causing stalls
 	FSkinnedAssetAsyncBuildScope AsyncBuildScope(this);
+
+	// Match Bounds to the just-produced render data, otherwise rely on the serialized bounds
+	if (Context.bHasCachedDerivedData)
+	{
+		CalculateBounds();
+	}
 #endif
 
 	if (FApp::CanEverRender())
