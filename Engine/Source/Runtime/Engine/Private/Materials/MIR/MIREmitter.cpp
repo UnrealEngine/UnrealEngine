@@ -1813,14 +1813,17 @@ static bool IsVertexStageMaterialProperty(EMaterialProperty Property)
 		|| (Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs);
 }
 
-void FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg)
+MIR::FValue* FEmitter::Private_SetMaterialOutput(EMaterialProperty Property, FValueRef Arg)
 {
 	checkf(Property != MP_CustomOutput, TEXT("This API does not support CustomOutputs, use SetCustomOutput() instead."));
 
 	const FString Name          	 	= MaterialAttributesAggregate::GetAttribute(Property)->Name.ToString();
 	const EMaterialOutputFrequency Freq = IsVertexStageMaterialProperty(Property) ? MIR::EMaterialOutputFrequency::PerVertex : MIR::EMaterialOutputFrequency::PerPixel;
 
-	CreateSetMaterialOutputs(*this, Module, Name, Property, Freq, Arg);
+	TStaticArray<FSetMaterialOutput*, 2> Instrs = CreateSetMaterialOutputs(*this, Module, Name, Property, Freq, Arg);
+
+	// Return a representative stage specific output.
+	return Instrs[0]->Arg;
 }
 
 void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputFrequency Frequency)
