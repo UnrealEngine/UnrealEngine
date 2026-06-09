@@ -67,6 +67,10 @@ public:
 	/** Returns bounding box for the whole navmesh. */
 	NAVIGATIONSYSTEM_API FBox GetNavMeshBounds() const;
 
+	/** Computes world-space bounds for a tile coord from dtNavMeshParams - no tile data required.
+	 *  XY is exact. Z is approximate: params::orig[1] to orig[1]+walkableHeight. */
+	NAVIGATIONSYSTEM_API FBox GetNavMeshTileBoundsFromCoord(int32 TileX, int32 TileY) const;
+
 	/** Retrieves XY coordinates of tile specified by position */
 	NAVIGATIONSYSTEM_API bool GetNavMeshTileXY(const FVector& Point, int32& OutX, int32& OutY) const;
 

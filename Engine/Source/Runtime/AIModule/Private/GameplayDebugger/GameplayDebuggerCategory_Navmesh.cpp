@@ -270,7 +270,8 @@ void FGameplayDebuggerCategory_Navmesh::CollectNavigationData(const UNavigationS
 			(1 << static_cast<int32>(ENavMeshDetailFlags::PolyEdges)) |
 			(1 << static_cast<int32>(ENavMeshDetailFlags::FilledPolys)) |
 			(1 << static_cast<int32>(ENavMeshDetailFlags::NavLinks)) |
-			(FGameplayDebuggerCategoryNavmeshTweakables::bDrawExcludedFlags ? (1 << static_cast<int32>(ENavMeshDetailFlags::MarkForbiddenPolys)) : 0);
+			(FGameplayDebuggerCategoryNavmeshTweakables::bDrawExcludedFlags ? (1 << static_cast<int32>(ENavMeshDetailFlags::MarkForbiddenPolys)) : 0) |
+			(RecastNavMesh->bDrawTileStateGrid ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileStateGrid)) : 0);
 
 		// Do not attempt to gather render data when TileSet is empty otherwise the whole nav mesh will be displayed
 		DataPack.bReferenceTooFarFromNavData = (TileSet.Num() == 0);

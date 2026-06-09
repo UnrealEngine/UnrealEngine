@@ -1915,6 +1915,16 @@ FBox ARecastNavMesh::GetNavMeshBounds() const
 	return Bounds;
 }
 
+FBox ARecastNavMesh::GetNavMeshTileBoundsFromCoord(const FIntPoint& Coord) const
+{
+	if (!RecastNavMeshImpl)
+	{
+		return FBox(ForceInit);
+	}
+
+	return RecastNavMeshImpl->GetNavMeshTileBoundsFromCoord(Coord.X, Coord.Y);
+}
+
 // Deprecated
 FBox ARecastNavMesh::GetNavMeshTileBounds(int32 TileIndex) const
 {

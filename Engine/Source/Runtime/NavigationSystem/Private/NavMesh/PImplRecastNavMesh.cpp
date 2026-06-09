@@ -3504,6 +3504,26 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 	return Header->vertCount + Header->detailVertCount;
 }
 
+FBox FPImplRecastNavMesh::GetNavMeshTileBoundsFromCoord(int32 TileX, int32 TileY) const
+{
+	if (!DetourNavMesh)
+	{
+		return FBox(ForceInit);
+	}
+
+	const dtNavMeshParams* Params = DetourNavMesh->getParams();
+	const FVector::FReal OrigX = static_cast<FVector::FReal>(Params->orig[0]);
+	const FVector::FReal OrigY = static_cast<FVector::FReal>(Params->orig[1]);
+	const FVector::FReal OrigZ = static_cast<FVector::FReal>(Params->orig[2]);
+	const FVector::FReal TileW = static_cast<FVector::FReal>(Params->tileWidth);
+	const FVector::FReal TileH = static_cast<FVector::FReal>(Params->tileHeight);
+	const FVector::FReal WalkH = static_cast<FVector::FReal>(Params->walkableHeight);
+
+	const FVector::FReal RcBMin[3] = { OrigX + TileX * TileW, OrigY, OrigZ + TileY * TileH };
+	const FVector::FReal RcBMax[3] = { RcBMin[0] + TileW, OrigY + WalkH, RcBMin[2] + TileH };
+	return Recast2UnrealBox(RcBMin, RcBMax);
+}
+
 FBox FPImplRecastNavMesh::GetNavMeshBounds() const
 {
 	FBox Bbox(ForceInit);

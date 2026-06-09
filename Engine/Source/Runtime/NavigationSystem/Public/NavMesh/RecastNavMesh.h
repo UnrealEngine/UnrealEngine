@@ -725,6 +725,10 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Display)
 	uint32 bDrawOnScreenInformation : 1;
 
+	/** Color every tile in TileGridExtent by its ENavMeshTileBuildState (requires bEnableProgressiveBuild). */
+	UPROPERTY(EditAnywhere, Category = Display, config, meta = (editcondition = "bEnableProgressiveBuild"))
+	uint32 bDrawTileStateGrid : 1;
+
 	/** if true, show currently rebuilding tiles differently when visualizing */
 	UPROPERTY(config)
 	uint32 bDistinctlyDrawTilesBeingBuilt:1;
@@ -1240,6 +1244,11 @@ public:
 	/** Returns bounding box for a given navmesh tile. */
 	NAVIGATIONSYSTEM_API FBox GetNavMeshTileBounds(FNavTileRef TileRef) const;
 
+	/** Returns world-space bounds for any tile coord by computing XY analytically from dtNavMeshParams
+	 *  (no tile data required - works even when no geometry has been built at that coord).
+	 *  Z range is approximate: derived from params::orig[1] + walkableHeight, not actual geometry. */
+	NAVIGATIONSYSTEM_API FBox GetNavMeshTileBoundsFromCoord(const FIntPoint& Coord) const;
+
 	/** Retrieves XY coordinates of tile specified by index */
 	UE_DEPRECATED(5.5, "Use the version of this function that takes a FNavTileRef instead.")
 	NAVIGATIONSYSTEM_API bool GetNavMeshTileXY(int32 TileIndex, int32& OutX, int32& OutY, int32& Layer) const;
@@ -1377,6 +1386,9 @@ public:
 
 	/** True when Coord is inside the current grid extent. Useful to distinguish "not in grid" from "in grid, NotBuilt". */
 	bool IsTileCoordInGrid(const FIntPoint& Coord) const { return TileGridExtent.Contains(Coord); }
+
+	/** Returns the set of NotBuilt tile coords currently queued for background coverage scan. Game-thread only. */
+	const TSet<FIntPoint>& GetCoverageFrontier() const { return CoverageFrontier; }
 
 	/** Replaces the grid extent; reallocates the grid and back-fills the build state by walking the live dtNavMesh
 	 *  (the source of truth). Game-thread only. */

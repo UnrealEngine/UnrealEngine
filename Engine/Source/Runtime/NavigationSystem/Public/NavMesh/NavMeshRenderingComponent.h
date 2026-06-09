@@ -47,7 +47,8 @@ enum class ENavMeshDetailFlags : uint8
 	TileBuildTimes,
 	TileBuildTimesHeatMap,
 	TileResolutions,
-	OnScreenInformation
+	OnScreenInformation,
+	TileStateGrid
 };
 
 // exported to API for GameplayDebugger module
@@ -75,6 +76,7 @@ struct FNavMeshSceneProxyData : public TSharedFromThis<FNavMeshSceneProxyData, E
 	TArray<FDebugRenderSceneProxy::FDebugLine> NavLinkLines;
 	TArray<FDebugRenderSceneProxy::FDebugLine> ClusterLinkLines;
 	TArray<FDebugRenderSceneProxy::FDebugLine> AuxLines;
+	TArray<FDebugRenderSceneProxy::FDebugLine> TileStateGridLines;
 	TArray<FDebugPoint> AuxPoints;
 	TArray<FDebugRenderSceneProxy::FDebugBox> AuxBoxes;
 	TArray<FDebugRenderSceneProxy::FMesh> Meshes;
