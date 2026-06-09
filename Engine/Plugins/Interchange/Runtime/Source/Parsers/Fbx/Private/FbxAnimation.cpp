@@ -583,32 +583,40 @@ namespace UE::Interchange::Private
 				Message->Text = LOCTEXT("InternalFetchCurveNodePayloadToFile_FBXCurveNull", "Cannot fetch FBX user attribute animation curve payload because the FBX anim curve node is null.");
 				return false;
 			}
+			// Each FInterchangeCurve / FInterchangeStepCurve carries its own ChannelName through the wire format, so we
+			// only set names for multi-channel properties (Vector3, Color, etc.). Scalar properties leave the channel
+			// name empty and the factory falls back to the parent curve name. A multi-channel property with only one
+			// keyed channel (e.g. Direction with only Y) still emits its FBX channel name so the factory builds
+			// "Direction_Y" rather than collapsing to "Direction".
+			const uint32 ChannelCount = FetchPayloadData.AnimCurves->GetChannelsCount();
+			const bool bEmitChannelNames = ChannelCount > 1;
 			if (FetchPayloadData.bAttributeTypeIsStepCurveAnimation)
 			{
 				//Fetch TArray<FInterchangeStepCurve> step curve, no interpolation
 				TArray<FInterchangeStepCurve> InterchangeStepCurves;
-				const uint32 ChannelCount = FetchPayloadData.AnimCurves->GetChannelsCount();
 				for (uint32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
 				{
+					const FbxString ChannelName = FetchPayloadData.AnimCurves->GetChannelName(ChannelIndex);
 					const uint32 ChannelCurveCount = FetchPayloadData.AnimCurves->GetCurveCount(ChannelIndex);
 					for (uint32 CurveIndex = 0; CurveIndex < ChannelCurveCount; ++CurveIndex)
 					{
 						if (FbxAnimCurve* CurrentAnimCurve = FetchPayloadData.AnimCurves->GetCurve(ChannelIndex, CurveIndex))
 						{
+							const int32 NumBefore = InterchangeStepCurves.Num();
 							switch (FetchPayloadData.PropertyType)
 							{
 							case EFbxType::eFbxBool:
-								ImportStepCurve<bool>(CurrentAnimCurve, FetchPayloadData.Property, InterchangeStepCurves.AddDefaulted_GetRef());
 							case EFbxType::eFbxChar:
 							case EFbxType::eFbxUChar:
 							case EFbxType::eFbxEnum:
-								ImportStepCurve<uint8>(CurrentAnimCurve, FetchPayloadData.Property, InterchangeStepCurves.AddDefaulted_GetRef());
 							case EFbxType::eFbxShort:
 							case EFbxType::eFbxUShort:
 							case EFbxType::eFbxInt:
 							case EFbxType::eFbxUInt:
 							case EFbxType::eFbxLongLong:
 							case EFbxType::eFbxULongLong:
+								// UE's typed animation attribute system has no Bool or Byte variants; promote everything to int32
+								// so the factory's IntegerKeyValues branch produces a FIntegerAnimationAttribute.
 								ImportStepCurve<int32>(CurrentAnimCurve, FetchPayloadData.Property, InterchangeStepCurves.AddDefaulted_GetRef());
 								break;
 							case EFbxType::eFbxHalfFloat:
@@ -622,6 +630,13 @@ namespace UE::Interchange::Private
 							case EFbxType::eFbxString:
 								ImportStringStepCurve(CurrentAnimCurve, FetchPayloadData.Property, InterchangeStepCurves.AddDefaulted_GetRef());
 								break;
+							}
+							if (bEmitChannelNames)
+							{
+								for (int32 Index = NumBefore; Index < InterchangeStepCurves.Num(); ++Index)
+								{
+									InterchangeStepCurves[Index].ChannelName = FString(ChannelName.Buffer());
+								}
 							}
 						}
 					}
@@ -639,15 +654,20 @@ namespace UE::Interchange::Private
 			{
 				//Fetch TArray<FInterchangeCurve> which are float curves with interpolation
 				TArray<FInterchangeCurve> InterchangeCurves;
-				const uint32 ChannelCount = FetchPayloadData.AnimCurves->GetChannelsCount();
 				for (uint32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
 				{
+					const FbxString ChannelName = FetchPayloadData.AnimCurves->GetChannelName(ChannelIndex);
 					const uint32 ChannelCurveCount = FetchPayloadData.AnimCurves->GetCurveCount(ChannelIndex);
 					for (uint32 CurveIndex = 0; CurveIndex < ChannelCurveCount; ++CurveIndex)
 					{
 						if (FbxAnimCurve* CurrentAnimCurve = FetchPayloadData.AnimCurves->GetCurve(ChannelIndex, CurveIndex))
 						{
-							ImportCurve(CurrentAnimCurve, 1.0f, InterchangeCurves.AddDefaulted_GetRef().Keys);
+							FInterchangeCurve& NewCurve = InterchangeCurves.AddDefaulted_GetRef();
+							ImportCurve(CurrentAnimCurve, 1.0f, NewCurve.Keys);
+							if (bEmitChannelNames)
+							{
+								NewCurve.ChannelName = FString(ChannelName.Buffer());
+							}
 						}
 					}
 				}

@@ -335,6 +335,7 @@ void FInterchangeCurve::ToRichCurve(FRichCurve& OutRichCurve) const
 void FInterchangeCurve::Serialize(FArchive& Ar)
 {
 	Ar << Keys;
+	Ar << ChannelName;
 }
 
 void FInterchangeStepCurve::RemoveRedundantKeys(float Threshold)
@@ -391,6 +392,7 @@ void FInterchangeStepCurve::Serialize(FArchive& Ar)
 	Ar << BooleanKeyValues;
 	Ar << IntegerKeyValues;
 	Ar << StringKeyValues;
+	Ar << ChannelName;
 }
 
 template<typename ValueType>

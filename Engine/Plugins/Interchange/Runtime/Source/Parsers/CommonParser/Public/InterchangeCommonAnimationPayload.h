@@ -37,6 +37,11 @@ namespace UE::Interchange
 		//STEP CURVE
 		TArray<FInterchangeStepCurve> StepCurves;
 
+		// Convenience copy of the per-curve channel names, populated by the reader after deserialization (each
+		// FInterchangeCurve / FInterchangeStepCurve carries its own ChannelName field over the wire). When entries are
+		// non-empty, the factory expands the parent curve name into "ParentName_ChannelName".
+		TArray<FString> ChannelNames;
+
 		//BAKED TRANSFORMS
 		/**
 		 * This payload class part is used to get a scene node bake transform payload
@@ -235,6 +240,11 @@ struct FInterchangeCurve
 	UPROPERTY()
 	TArray<FInterchangeCurveKey> Keys;
 
+	// Optional source channel name (e.g. "X", "Y", "R"). Set by translators for multi-channel properties so the factory
+	// can build a curve identifier of the form "ParentName_ChannelName". Empty for single-channel properties.
+	UPROPERTY()
+	FString ChannelName;
+
 #if WITH_ENGINE
 	/** Conversion to FRichCurve */
 	INTERCHANGECOMMONPARSER_API void ToRichCurve(FRichCurve& OutKey) const;
@@ -264,6 +274,11 @@ struct FInterchangeStepCurve
 	TOptional<TArray<uint8>> ByteKeyValues;
 	TOptional<TArray<int32>> IntegerKeyValues;
 	TOptional<TArray<FString>> StringKeyValues;
+
+	// Optional source channel name (e.g. "X", "Y", "R"). Set by translators for multi-channel properties so the factory
+	// can build a curve identifier of the form "ParentName_ChannelName". Empty for single-channel properties.
+	UPROPERTY()
+	FString ChannelName;
 
 	INTERCHANGECOMMONPARSER_API void RemoveRedundantKeys(float Threshold);
 

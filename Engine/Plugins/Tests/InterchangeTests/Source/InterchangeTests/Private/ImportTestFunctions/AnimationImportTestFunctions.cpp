@@ -166,3 +166,60 @@ FInterchangeTestFunctionResult UAnimationImportTestFunctions::CheckCurveKeyLeave
 	}
 	return Result;
 }
+
+FInterchangeTestFunctionResult UAnimationImportTestFunctions::CheckCurveContent(UAnimSequence* AnimSequence, const FString& CurveName, bool bIsStepCurve, int32 ExpectedKeyCount)
+{
+	FInterchangeTestFunctionResult Result;
+
+	const FFloatCurve* FloatCurve = nullptr;
+	for (const FFloatCurve& Curve : AnimSequence->GetCurveData().FloatCurves)
+	{
+		if (Curve.GetName() == FName(*CurveName))
+		{
+			FloatCurve = &Curve;
+			break;
+		}
+	}
+	if (FloatCurve == nullptr)
+	{
+		Result.AddError(FString::Printf(TEXT("No curve named %s was imported."), *CurveName));
+		return Result;
+	}
+
+	const TArray<FRichCurveKey>& Keys = FloatCurve->FloatCurve.GetConstRefOfKeys();
+	if (Keys.Num() != ExpectedKeyCount)
+	{
+		Result.AddError(FString::Printf(TEXT("Expected curve %s to have %d keys, imported %d."), *CurveName, ExpectedKeyCount, Keys.Num()));
+	}
+
+	// The factory marks every key of a step curve as RCIM_Constant; interpolating curves keep whatever the source provided (typically RCIM_Cubic).
+	bool bAllKeysConstant = Keys.Num() > 0;
+	for (const FRichCurveKey& Key : Keys)
+	{
+		if (Key.InterpMode != ERichCurveInterpMode::RCIM_Constant)
+		{
+			bAllKeysConstant = false;
+			break;
+		}
+	}
+	if (bAllKeysConstant != bIsStepCurve)
+	{
+		Result.AddError(FString::Printf(TEXT("Expected curve %s to be a %s, imported as %s."),
+			*CurveName,
+			bIsStepCurve ? TEXT("step curve") : TEXT("interpolating curve"),
+			bAllKeysConstant ? TEXT("step curve") : TEXT("interpolating curve")));
+	}
+
+	return Result;
+}
+
+FInterchangeTestFunctionResult UAnimationImportTestFunctions::CheckCurveCount(UAnimSequence* AnimSequence, int32 ExpectedCurveCount)
+{
+	FInterchangeTestFunctionResult Result;
+	const int32 CurveCount = AnimSequence->GetCurveData().FloatCurves.Num();
+	if (CurveCount != ExpectedCurveCount)
+	{
+		Result.AddError(FString::Printf(TEXT("Expected %d animation curves, imported %d."), ExpectedCurveCount, CurveCount));
+	}
+	return Result;
+}

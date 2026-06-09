@@ -88,6 +88,32 @@ namespace UE::Interchange::Private
 		return true;
 	}
 
+	TArray<FString> BuildPerChannelCurveNames(const FString& CurveName, int32 CurveCount, const TArray<FString>& ChannelNames)
+	{
+		TArray<FString> PerChannelNames;
+		PerChannelNames.Reserve(CurveCount);
+		for (int32 Index = 0; Index < CurveCount; ++Index)
+		{
+			const bool bHasChannelName = Index < ChannelNames.Num() && !ChannelNames[Index].IsEmpty();
+			if (bHasChannelName)
+			{
+				PerChannelNames.Add(CurveName + TEXT("_") + ChannelNames[Index]);
+			}
+			else
+			{
+				if (CurveCount == 1)
+				{
+					PerChannelNames.Add(CurveName);
+				}
+				else
+				{
+					PerChannelNames.Add(CurveName + TEXT("_") + FString::FromInt(Index));
+				}
+			}
+		}
+		return PerChannelNames;
+	}
+
 	bool InternalCreateCurve(UAnimSequence* TargetSequence
 		, TArray<FRichCurve>& Curves
 		, const TArray<FString>& CurveNames
@@ -103,7 +129,6 @@ namespace UE::Interchange::Private
 		{
 			return bResult;
 		}
-
 
 		for (int32 CurveIndex = 0; CurveIndex < Curves.Num(); ++CurveIndex)
 		{
@@ -179,7 +204,7 @@ namespace UE::Interchange::Private
 
 	bool CreateAttributeStepCurve(UAnimSequence* TargetSequence
 		, TArray<FInterchangeStepCurve>& StepCurves
-		, const FString& CurveName
+		, const TArray<FString>& CurveNames
 		, const FString& BoneName
 		, const int32 CurveFlags
 		, const bool bDoNotImportCurveWithZero
@@ -188,8 +213,7 @@ namespace UE::Interchange::Private
 		, const bool bIsMaterialCurve
 		, const bool bShouldTransact)
 	{
-		//For bone attribute we support only single curve type (structured type like vector are not allowed)
-		if (!TargetSequence || StepCurves.Num() != 1 || CurveName.IsEmpty())
+		if (!TargetSequence || StepCurves.Num() == 0 || CurveNames.Num() != StepCurves.Num())
 		{
 			return false;
 		}
@@ -244,11 +268,17 @@ namespace UE::Interchange::Private
 		RichCurves.Reserve(StepCurves.Num());
 
 		bool bResult = false;
-		for (const FInterchangeStepCurve& StepCurve : StepCurves)
+		for (int32 ChannelIdx = 0; ChannelIdx < StepCurves.Num(); ++ChannelIdx)
 		{
+			const FInterchangeStepCurve& StepCurve = StepCurves[ChannelIdx];
+			const FString& ChannelCurveName = CurveNames[ChannelIdx];
+			if (ChannelCurveName.IsEmpty())
+			{
+				continue;
+			}
 			if (StepCurve.FloatKeyValues.IsSet())
 			{
-				bResult |= UE::Anim::AddTypedCustomAttribute<FFloatAnimationAttribute, float>(FName(CurveName)
+				bResult |= UE::Anim::AddTypedCustomAttribute<FFloatAnimationAttribute, float>(FName(ChannelCurveName)
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
@@ -256,7 +286,7 @@ namespace UE::Interchange::Private
 			}
 			else if (StepCurve.IntegerKeyValues.IsSet())
 			{
-				bResult |= UE::Anim::AddTypedCustomAttribute<FIntegerAnimationAttribute, int32>(FName(CurveName)
+				bResult |= UE::Anim::AddTypedCustomAttribute<FIntegerAnimationAttribute, int32>(FName(ChannelCurveName)
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
@@ -264,7 +294,7 @@ namespace UE::Interchange::Private
 			}
 			else if (StepCurve.StringKeyValues.IsSet())
 			{
-				bResult |= UE::Anim::AddTypedCustomAttribute<FStringAnimationAttribute, FString>(FName(CurveName)
+				bResult |= UE::Anim::AddTypedCustomAttribute<FStringAnimationAttribute, FString>(FName(ChannelCurveName)
 					, FName(BoneName)
 					, TargetSequence
 					, MakeArrayView(StepCurve.KeyTimes)
@@ -280,16 +310,7 @@ namespace UE::Interchange::Private
 			if (bRichCurveConverted)
 			{
 				RichCurves.Add(RichCurve);
-				if (RichCurveNames.Num() > 0)
-				{
-					//As CurveNames are used as uids:
-					FString CurveNamePerCurve = CurveName + TEXT("_") + FString::FromInt(RichCurveNames.Num());
-					RichCurveNames.Add(CurveNamePerCurve);
-				}
-				else
-				{
-					RichCurveNames.Add(CurveName);
-				}
+				RichCurveNames.Add(ChannelCurveName);
 			}
 		}
 
@@ -449,19 +470,19 @@ namespace UE::Interchange::Private
 		return InternalCreateCurve(TargetSequence, Curves, { CurveName }, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 	}
 
-	bool CreateMaterialCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const FString& CurveName, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
+	bool CreateMaterialCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const TArray<FString>& CurveNames, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
 	{
 		constexpr bool bIsMorphTargetCurve = false;
 		constexpr bool bIsMaterialCurve = true;
-		return InternalCreateCurve(TargetSequence, Curves, { CurveName }, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
+		return InternalCreateCurve(TargetSequence, Curves, CurveNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 	}
 
-	bool CreateAttributeCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const FString& CurveName, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
+	bool CreateAttributeCurve(UAnimSequence* TargetSequence, TArray<FRichCurve>& Curves, const TArray<FString>& CurveNames, int32 CurveFlags, bool bDoNotImportCurveWithZero, bool bAddCurveMetadataToSkeleton, bool bShouldTransact)
 	{
 		//This curve don't animate morph target or material parameter.
 		constexpr bool bIsMorphTargetCurve = false;
 		constexpr bool bIsMaterialCurve = false;
-		return InternalCreateCurve(TargetSequence, Curves, { CurveName }, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
+		return InternalCreateCurve(TargetSequence, Curves, CurveNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 	}
 
 	void RetrieveAnimationPayloads(UAnimSequence* AnimSequence
@@ -908,14 +929,17 @@ namespace UE::Interchange::Private
 							}
 						}
 						OutCurvesNotFound.Remove(CurveName);
+
+						TArray<FString> PerChannelNames = BuildPerChannelCurveNames(CurveName, CurvePayloadData.Curves.Num(), CurvePayloadData.ChannelNames);
+
 						constexpr int32 CurveFlags = 0;
 						if (bMaterialDriveParameterOnCustomAttribute || IsCurveHookToMaterial(CurveName))
 						{
-							CreateMaterialCurve(AnimSequence, CurvePayloadData.Curves, CurveName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
+							CreateMaterialCurve(AnimSequence, CurvePayloadData.Curves, PerChannelNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
 						}
 						else
 						{
-							CreateAttributeCurve(AnimSequence, CurvePayloadData.Curves, CurveName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
+							CreateAttributeCurve(AnimSequence, CurvePayloadData.Curves, PerChannelNames, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bShouldTransact);
 						}
 					}
 				}
@@ -986,11 +1010,13 @@ namespace UE::Interchange::Private
 							}
 						}
 
+						TArray<FString> PerChannelNames = BuildPerChannelCurveNames(CurveName, StepCurvePayload.StepCurves.Num(), StepCurvePayload.ChannelNames);
+
 						constexpr bool bIsMorphTargetCurve = false;
 						constexpr bool bIsMaterialCurve = false;
 
 						constexpr int32 CurveFlags = 0;
-						CreateAttributeStepCurve(AnimSequence, StepCurvePayload.StepCurves, CurveName, BoneName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
+						CreateAttributeStepCurve(AnimSequence, StepCurvePayload.StepCurves, PerChannelNames, BoneName, CurveFlags, bDoNotImportCurveWithZero, bAddCurveMetadataToSkeleton, bIsMorphTargetCurve, bIsMaterialCurve, bShouldTransact);
 					};
 
 					TArray<FAnimationPayloadData> CurvePayloads = AnimSequenceTranslatorPayloadInterface->GetAnimationPayloadData(CurvePayloadQueries);

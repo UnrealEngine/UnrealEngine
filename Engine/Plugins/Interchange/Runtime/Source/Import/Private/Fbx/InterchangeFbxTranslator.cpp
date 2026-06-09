@@ -745,10 +745,12 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeFbxTranslator::GetAni
 					TArray<FInterchangeCurve> InterchangeCurves;
 					Ar << InterchangeCurves;
 					AnimationTransformPayload.Curves.AddDefaulted(InterchangeCurves.Num());
+					AnimationTransformPayload.ChannelNames.SetNum(InterchangeCurves.Num());
 					for (int32 CurveIndex = 0; CurveIndex < InterchangeCurves.Num(); ++CurveIndex)
 					{
 						const FInterchangeCurve& InterchangeCurve = InterchangeCurves[CurveIndex];
 						InterchangeCurve.ToRichCurve(AnimationTransformPayload.Curves[CurveIndex]);
+						AnimationTransformPayload.ChannelNames[CurveIndex] = InterchangeCurve.ChannelName;
 					}
 				}
 				break;
@@ -769,6 +771,11 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeFbxTranslator::GetAni
 				case EInterchangeAnimationPayLoadType::STEPCURVE:
 				{
 					Ar << AnimationTransformPayload.StepCurves;
+					AnimationTransformPayload.ChannelNames.SetNum(AnimationTransformPayload.StepCurves.Num());
+					for (int32 StepCurveIndex = 0; StepCurveIndex < AnimationTransformPayload.StepCurves.Num(); ++StepCurveIndex)
+					{
+						AnimationTransformPayload.ChannelNames[StepCurveIndex] = AnimationTransformPayload.StepCurves[StepCurveIndex].ChannelName;
+					}
 				}
 				break;
 				case EInterchangeAnimationPayLoadType::BAKED:

@@ -138,6 +138,31 @@ namespace UE::Interchange::Private
 			return TrackNodeUid;
 		}
 
+		FString GetChannelNameForUfbxProperty(ufbx_prop_type PropType, int32 ChannelIdx)
+		{
+			static const TCHAR* const XYZ[]  = { TEXT("X"), TEXT("Y"), TEXT("Z") };
+			static const TCHAR* const RGB[]  = { TEXT("R"), TEXT("G"), TEXT("B") };
+			static const TCHAR* const RGBA[] = { TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A") };
+			switch (PropType)
+			{
+			case UFBX_PROP_VECTOR:
+			case UFBX_PROP_TRANSLATION:
+			case UFBX_PROP_ROTATION:
+			case UFBX_PROP_SCALING:
+				if (ChannelIdx >= 0 && ChannelIdx < 3) { return FString(XYZ[ChannelIdx]); }
+				break;
+			case UFBX_PROP_COLOR:
+				if (ChannelIdx >= 0 && ChannelIdx < 3) { return FString(RGB[ChannelIdx]); }
+				break;
+			case UFBX_PROP_COLOR_WITH_ALPHA:
+				if (ChannelIdx >= 0 && ChannelIdx < 4) { return FString(RGBA[ChannelIdx]); }
+				break;
+			default:
+				break;
+			}
+			return FString();
+		}
+
 		template<typename T>
 		void ConvertStepCurveKeyframes(const ufbx_anim_curve& Curve, TArray<float>& OutTimes, TOptional<TArray<T>>& OutValues)
 		{
@@ -344,47 +369,56 @@ namespace UE::Interchange::Private
 
 	bool FUfbxAnimation::FetchPropertyAnimationCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeCurve>& OutCurves)
 	{
+		int32 ChannelIdx = 0;
 		for (const ufbx_anim_curve* Curve : Animation.AnimValue->curves)
 		{
 			if (Curve)
 			{
-				AnimUtils::ConvertCurve(*Curve, 1.f, OutCurves.AddDefaulted_GetRef().Keys);
+				FInterchangeCurve& NewCurve = OutCurves.AddDefaulted_GetRef();
+				AnimUtils::ConvertCurve(*Curve, 1.f, NewCurve.Keys);
+				// GetChannelNameForUfbxProperty returns empty for scalar property types (UFBX_PROP_NUMBER, etc.),
+				// so single-channel properties leave ChannelName empty and the factory falls back to the parent
+				// curve name. Multi-channel properties (UFBX_PROP_VECTOR / COLOR / ...) carry "X" / "Y" / "Z" /
+				// "R" / "G" / "B" preserved even when only one channel of the property was actually keyed.
+				NewCurve.ChannelName = AnimUtils::GetChannelNameForUfbxProperty(Animation.Prop->type, ChannelIdx);
 			}
+			++ChannelIdx;
 		}
 		return true;
 	}
 
 	bool FUfbxAnimation::FetchPropertyAnimationStepCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeStepCurve>& OutCurves)
 	{
+		int32 ChannelIdx = 0;
 		for (const ufbx_anim_curve* Curve : Animation.AnimValue->curves)
 		{
 			if (Curve)
 			{
-				
-
+				FInterchangeStepCurve* DestinationCurve = nullptr;
 				switch (Animation.Prop->type)
 				{
 				case UFBX_PROP_BOOLEAN:
-					{
-						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
-						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.BooleanKeyValues);
-					}
-					break;
 				case UFBX_PROP_INTEGER:
 					{
-						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
-						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.IntegerKeyValues);
+						// UE's typed animation attribute system has no Bool variant; promote BOOLEAN to int32 so the
+						// factory's IntegerKeyValues branch produces a FIntegerAnimationAttribute.
+						DestinationCurve = &OutCurves.AddDefaulted_GetRef();
+						AnimUtils::ConvertStepCurveKeyframes<int32>(*Curve, DestinationCurve->KeyTimes, DestinationCurve->IntegerKeyValues);
 					}
 					break;
 				case UFBX_PROP_NUMBER:
 					{
-						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
-						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.FloatKeyValues);
+						DestinationCurve = &OutCurves.AddDefaulted_GetRef();
+						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve->KeyTimes, DestinationCurve->FloatKeyValues);
 					}
 					break;
 				}
-
+				if (DestinationCurve)
+				{
+					DestinationCurve->ChannelName = AnimUtils::GetChannelNameForUfbxProperty(Animation.Prop->type, ChannelIdx);
+				}
 			}
+			++ChannelIdx;
 		}
 		return true;
 	}
