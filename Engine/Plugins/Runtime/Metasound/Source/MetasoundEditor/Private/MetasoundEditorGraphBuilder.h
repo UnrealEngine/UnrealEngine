@@ -182,6 +182,11 @@ namespace Metasound
 			// a reroute node, will recursively search for the non-rerouted output its representing.
 			static Frontend::FConstOutputHandle FindReroutedConstOutputHandleFromPin(const UEdGraphPin* InPin);
 
+			// Resolves the given output pin through any reroute nodes and returns the concrete output vertex,
+			// or nullptr if it could not be resolved. If OutNode is provided, it is set to the vertex's owning
+			// Frontend node on success and to nullptr otherwise.
+			static const FMetasoundFrontendVertex* FindReroutedOutputVertex(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin, const FMetasoundFrontendNode** OutNode = nullptr);
+
 			// Find the "concrete" input handle associated with an output pin.  If the given input pin is on
 			// a reroute node, will recursively search for all the non-rerouted input pins its representing.
 			static void FindReroutedInputPins(UEdGraphPin* InPinToCheck, TArray<UEdGraphPin*>& InOutInputPins);

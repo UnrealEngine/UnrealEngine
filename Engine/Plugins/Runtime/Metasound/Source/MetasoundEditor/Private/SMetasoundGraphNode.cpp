@@ -130,8 +130,10 @@ namespace Metasound
 		void SMetaSoundGraphNode::Construct(const FArguments& InArgs, class UEdGraphNode* InNode)
 		{
 			GraphNode = InNode;
-			Frontend::FConstNodeHandle NodeHandle = GetMetaSoundNode().GetConstNodeHandle();
-			ClassType = NodeHandle->GetClassMetadata().GetType();
+			const FMetaSoundFrontendDocumentBuilder& Builder = GetMetaSoundNode().GetBuilderChecked().GetConstBuilder();
+			const FMetasoundFrontendNode* FrontendNode = Builder.FindNode(GetMetaSoundNode().GetNodeID());
+			const FMetasoundFrontendClass* FrontendClass = FrontendNode ? Builder.FindDependency(FrontendNode->ClassID) : nullptr;
+			ClassType = FrontendClass ? FrontendClass->Metadata.GetType() : EMetasoundFrontendClassType::Invalid;
 
 			SetCursor(EMouseCursor::CardinalCross);
 			UpdateGraphNode();
@@ -746,38 +748,26 @@ namespace Metasound
 			return FReply::Handled();
 		}
 
-		FName SMetaSoundGraphNode::GetLiteralDataType() const
-		{
-			using namespace Frontend;
-
-			FName TypeName;
-
-			// Just take last type.  If more than one, all types are the same.
-			const UMetasoundEditorGraphNode& Node = GetMetaSoundNode();
-			Node.GetConstNodeHandle()->IterateConstOutputs([InTypeName = &TypeName](FConstOutputHandle OutputHandle)
-			{
-				*InTypeName = OutputHandle->GetDataType();
-			});
-
-			return TypeName;
-		}
-
 		TSharedRef<SWidget> SMetaSoundGraphNode::CreateTitleRightWidget()
 		{
 			using namespace Frontend;
 
-			const FName TypeName = GetLiteralDataType();
-			if (TypeName == Metasound::GetMetasoundDataTypeName<Metasound::FTrigger>())
+			if (UMetasoundEditorGraphMemberNode* Node = Cast<UMetasoundEditorGraphMemberNode>(&GetMetaSoundNode()))
 			{
-				if (UMetasoundEditorGraphMemberNode* Node = Cast<UMetasoundEditorGraphMemberNode>(&GetMetaSoundNode()))
+				if (UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(Node->GetMember()))
 				{
-					if (UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(Node->GetMember()))
+					if (UMetasoundEditorGraphMemberDefaultLiteral* Literal = Input->GetLiteral())
 					{
-						if (UMetasoundEditorGraphMemberDefaultLiteral* Literal = Input->GetLiteral())
+						if (const FMetasoundFrontendNode* FrontendNode = Node->GetFrontendNode())
+						if (!FrontendNode->Interface.Outputs.IsEmpty())
 						{
-							TAttribute<EVisibility> SimVisibility = GetSimulationVisibilityAttribute();
-							TAttribute<bool> SimEnablement = true;
-							return CreateTriggerSimulationWidget(*Literal, MoveTemp(SimVisibility), MoveTemp(SimEnablement));
+							const FName TypeName = FrontendNode->Interface.Outputs.Last().TypeName;
+							if (TypeName == Metasound::GetMetasoundDataTypeName<Metasound::FTrigger>())
+							{
+								TAttribute<EVisibility> SimVisibility = GetSimulationVisibilityAttribute();
+								TAttribute<bool> SimEnablement = true;
+								return CreateTriggerSimulationWidget(*Literal, MoveTemp(SimVisibility), MoveTemp(SimEnablement));
+							}
 						}
 					}
 				}
@@ -1256,8 +1246,13 @@ namespace Metasound
 			using namespace Engine;
 			using namespace Frontend;
 
-			FConstNodeHandle NodeHandle = GetMetaSoundNode().GetConstNodeHandle();
-			const FMetasoundFrontendClassStyleDisplay& StyleDisplay = NodeHandle->GetClassStyle().Display;
+			const FMetaSoundFrontendDocumentBuilder& DocBuilder = GetMetaSoundNode().GetBuilderChecked().GetConstBuilder();
+			const FMetasoundFrontendNode* FrontendNode = DocBuilder.FindNode(GetMetaSoundNode().GetNodeID());
+			const FMetasoundFrontendClass* FrontendClass = FrontendNode ? DocBuilder.FindDependency(FrontendNode->ClassID) : nullptr;
+			const FMetasoundFrontendClassStyleDisplay DefaultStyleDisplay;
+			const FMetasoundFrontendClassStyleDisplay& StyleDisplay = FrontendClass ? FrontendClass->Style.Display : DefaultStyleDisplay;
+			const int32 NumNodeInputs = FrontendNode ? FrontendNode->Interface.Inputs.Num() : 0;
+			const int32 NumNodeOutputs = FrontendNode ? FrontendNode->Interface.Outputs.Num() : 0;
 			TSharedRef<SHorizontalBox> ContentBox = SNew(SHorizontalBox);
 
 			UMetasoundEditorGraphNode& EdNode = GetMetaSoundNode();
@@ -1269,7 +1264,7 @@ namespace Metasound
 			// Gives more space for user to grab a bit easier as variables do not have any title area nor icon
 			const float GrabPadding = IsVariableMutator() ? 28.0f : 0.0f;
 
-			const EVerticalAlignment PinNodeAlignInput = (!StyleDisplay.bShowInputNames && NodeHandle->GetNumInputs() == 1) ? VAlign_Center : VAlign_Top;
+			const EVerticalAlignment PinNodeAlignInput = (!StyleDisplay.bShowInputNames && NumNodeInputs == 1) ? VAlign_Center : VAlign_Top;
 			ContentBox->AddSlot()
 			.HAlign(HAlign_Left)
 			.VAlign(PinNodeAlignInput)
@@ -1294,7 +1289,7 @@ namespace Metasound
 				];
 			}
 
-			const EVerticalAlignment PinNodeAlignOutput = (!StyleDisplay.bShowInputNames && NodeHandle->GetNumOutputs() == 1) ? VAlign_Center : VAlign_Top;
+			const EVerticalAlignment PinNodeAlignOutput = (!StyleDisplay.bShowInputNames && NumNodeOutputs == 1) ? VAlign_Center : VAlign_Top;
 			ContentBox->AddSlot()
 				.AutoWidth()
 				.HAlign(HAlign_Right)

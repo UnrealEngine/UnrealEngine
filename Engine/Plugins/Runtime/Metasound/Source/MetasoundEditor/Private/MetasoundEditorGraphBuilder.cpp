@@ -1005,6 +1005,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return IOutputController::GetInvalidHandle();
 		}
 
+		const FMetasoundFrontendVertex* FGraphBuilder::FindReroutedOutputVertex(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin, const FMetasoundFrontendNode** OutNode)
+		{
+			if (const UEdGraphPin* ReroutedOutputPin = FindReroutedOutputPin(InPin))
+			{
+				if (const FMetasoundFrontendVertex* Vertex = GetPinVertex(InBuilder, ReroutedOutputPin, OutNode))
+				{
+					return Vertex;
+				}
+			}
+
+			if (OutNode)
+			{
+				*OutNode = nullptr;
+			}
+			return nullptr;
+		}
+
 		void FGraphBuilder::FindReroutedInputPins(UEdGraphPin* InPinToCheck, TArray<UEdGraphPin*>& InOutInputPins)
 		{
 			using namespace Frontend;
