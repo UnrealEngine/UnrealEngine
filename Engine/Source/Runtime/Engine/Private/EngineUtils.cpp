@@ -430,6 +430,13 @@ TArray<FSubLevelStatus> GetSubLevelsStatus( UWorld* World, bool SortByActorCount
 			}
 		}
 
+		if (SortByActorCount)
+		{
+			LevelStatus.ActorMapToCount.ValueSort([](const FSubLevelActorDetails& A, const FSubLevelActorDetails& B) {
+				return A.Count > B.Count;
+				});
+		}
+
 		Result.Add(LevelStatus);
 	}
 
@@ -488,13 +495,13 @@ TArray<FSubLevelStatus> GetSubLevelsStatus( UWorld* World, bool SortByActorCount
 						ActorDetails.NativeClassName = NativeClassName;
 					}
 				}
-			}
 
-			if (SortByActorCount)
-			{
-				LevelStatus.ActorMapToCount.ValueSort([](const FSubLevelActorDetails& A, const FSubLevelActorDetails& B) {
-					return A.Count > B.Count;
-				});
+				if (SortByActorCount)
+				{
+					LevelStatus.ActorMapToCount.ValueSort([](const FSubLevelActorDetails& A, const FSubLevelActorDetails& B) {
+						return A.Count > B.Count;
+						});
+				}
 			}
 
 			Result.Add(LevelStatus);
