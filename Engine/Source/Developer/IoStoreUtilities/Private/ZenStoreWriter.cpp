@@ -919,6 +919,8 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 		{
 			OplogEntryDesc.BeginArray("packagedata");
 
+			int32 PayloadIndex = 0;
+
 			for (FPackageDataEntry& PkgData : PackageState->PackageData)
 			{
 				FCompressedBuffer Payload = PkgData.CompressedPayload.GetResult();
@@ -946,15 +948,12 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 						// TODO: What if all payloads are inline?
 						OplogEntryDesc.BeginArray("bulkdatapayloads");
 
-						check(UE::BulkDataExperimental::ShouldWriteAdditionalMetaData() == false || PackageState->BulkDataPayloadInfo.Num() == BulkDataEntries.Num());
-
-						for (int32 Index = 0; Index < BulkDataEntries.Num(); ++Index)
+						for (const FBulkDataMapEntry& Entry : BulkDataEntries)
 						{
-							const FBulkDataMapEntry& Entry = BulkDataEntries[Index];
-
 							const EBulkDataFlags BulkDataFlags = static_cast<EBulkDataFlags>(Entry.Flags);
 							if (FBulkData::HasFlags(BulkDataFlags, BULKDATA_PayloadAtEndOfFile) == false)
 							{
+								PayloadIndex++;
 								continue; // Skip inline
 							}
 
@@ -973,7 +972,7 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 							if (UE::BulkDataExperimental::ShouldWriteAdditionalMetaData())
 							{
-								const IPackageWriter::FBulkDataPayloadInfo& BulkDataInfo = PackageState->BulkDataPayloadInfo[Index];
+								const IPackageWriter::FBulkDataPayloadInfo& BulkDataInfo = PackageState->BulkDataPayloadInfo[PayloadIndex++];
 
 								OplogEntryDesc << "owner" << BulkDataInfo.OwnerClass;
 
@@ -1000,6 +999,8 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 				AppendFileNameAndRegionsToOplog(PkgData.Info.LooseFilePath, PkgData.FileRegions);
 				OplogEntryDesc.EndObject();
 			}
+
+			check(UE::BulkDataExperimental::ShouldWriteAdditionalMetaData() == false || PackageState->BulkDataPayloadInfo.Num() == PayloadIndex);
 
 			OplogEntryDesc.EndArray();
 		}
