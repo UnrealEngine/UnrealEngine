@@ -386,8 +386,8 @@ namespace Jupiter
 
 			MemoryCacheContentIdSettings memoryCacheSettings = provider.GetService<IOptionsMonitor<MemoryCacheContentIdSettings>>()!.CurrentValue;
 
-			// Memory cache can not be enabled when using data store or galileo as they have their own internal caching
-			bool useMemoryCache = settings.ContentIdStoreImplementation != UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore && settings.ContentIdStoreImplementation != UnrealCloudDDCSettings.ContentIdStoreImplementations.Galileo;
+			// Memory cache can not be enabled when using data store as it has its own internal caching
+			bool useMemoryCache = settings.ContentIdStoreImplementation != UnrealCloudDDCSettings.ContentIdStoreImplementations.DataStore;
 			if (useMemoryCache && memoryCacheSettings.Enabled)
 			{
 				store = ActivatorUtilities.CreateInstance<MemoryCachedContentIdStore>(provider, store);
