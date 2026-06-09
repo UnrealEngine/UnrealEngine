@@ -2,6 +2,9 @@
 
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
+#include "Delegates/IDelegateInstance.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -479,6 +482,149 @@ namespace UE::ToolsetRegistry
 
 
 		return true;
+	}
+
+	// Whether background CPU throttling is currently suppressed, i.e. whether any
+	// ShouldDisableCPUThrottlingDelegates votes to disable it. This is the override
+	// UEditorEngine::ShouldThrottleCPUUsage honors; we query it directly because
+	// ShouldThrottleCPUUsage is itself forced to false during automation (GIsAutomationTesting),
+	// which would mask the behavior under test. Requires GEditor.
+	static bool IsBackgroundCPUThrottlingSuppressed()
+	{
+		for (auto It = GEditor->ShouldDisableCPUThrottlingDelegates.CreateConstIterator(); It; ++It)
+		{
+			if (It->IsBound() && It->Execute())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Snapshot of the handles registered in the editor's throttle-disable delegate list, used to
+	// confirm a tool execution leaves the list exactly as it found it (no leak). Requires GEditor.
+	static TArray<FDelegateHandle> SnapshotThrottleDelegateHandles()
+	{
+		TArray<FDelegateHandle> Handles;
+		for (auto It = GEditor->ShouldDisableCPUThrottlingDelegates.CreateConstIterator(); It; ++It)
+		{
+			Handles.Add(It->GetHandle());
+		}
+		return Handles;
+	}
+
+	// Minimal toolset whose tool records, from inside its own execution, whether background CPU
+	// throttling is currently suppressed. Lets a test observe the effect the way a real tool would.
+	class FCPUThrottleProbeToolset : public FToolset
+	{
+	public:
+		// Set when the probe tool runs; unset until then.
+		TOptional<bool> bThrottlingSuppressedDuringExecution;
+
+		FString GetToolsetName() const override { return TEXT("CPUThrottleProbe"); }
+		FString GetToolsetVersion() const override { return TEXT("1.0"); }
+		FString GetToolsetDescription() const override
+		{
+			return TEXT("Records the CPU throttle state observed while a tool executes.");
+		}
+
+	protected:
+		TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
+			const FString& ToolName, const FString& JsonInput) override
+		{
+			bThrottlingSuppressedDuringExecution = IsBackgroundCPUThrottlingSuppressed();
+			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
+				MakeValue(FString(TEXT("{}")))).GetFuture();
+		}
+
+		FString GetJsonSchemaInternal() const override
+		{
+			return FString::Printf(
+				TEXT(R"json({"name":"%s","tools":[{"name":"%s.Probe"}]})json"),
+				*GetToolsetName(), *GetToolsetName());
+		}
+	};
+
+	BEGIN_DEFINE_SPEC(
+		FToolsetRegistryCPUThrottleSpec,
+		"AI.ToolsetRegistry.ToolsetRegistry.CPUThrottle",
+		ToolsetRegistryTest::Flags)
+	END_DEFINE_SPEC(FToolsetRegistryCPUThrottleSpec)
+
+	void FToolsetRegistryCPUThrottleSpec::Define()
+	{
+		Describe("Executing a tool through the registry", [this]()
+		{
+			It("disables background CPU throttling while the tool is executing", [this]()
+			{
+				if (!GEditor)
+				{
+					AddInfo(TEXT("Test skipped: No GEditor available."));
+					return;
+				}
+
+				FToolsetRegistry Registry;
+				TSharedPtr<FCPUThrottleProbeToolset> Probe = MakeShared<FCPUThrottleProbeToolset>();
+				Registry.RegisterToolset(Probe);
+
+				// The probe records, from inside its own execution, whether throttling is suppressed.
+				Registry.ExecuteTool(TEXT("CPUThrottleProbe.Probe"), FString())
+					.Next([](TValueOrError<FString, FString>) {})
+					.Wait();
+
+				if (TestTrue(
+					TEXT("Probe captured the throttle state"),
+					Probe->bThrottlingSuppressedDuringExecution.IsSet()))
+				{
+					TestTrue(
+						TEXT("Throttling is disabled while the tool executes"),
+						Probe->bThrottlingSuppressedDuringExecution.GetValue());
+				}
+			});
+
+			It("adds a throttle-disable delegate while the tool is in flight and removes it on "
+				"completion", [this]()
+			{
+				if (!GEditor)
+				{
+					AddInfo(TEXT("Test skipped: No GEditor available."));
+					return;
+				}
+
+				FToolsetRegistry Registry;
+				TSharedPtr<FFakeToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry.RegisterToolset(Fake);
+
+				// A tool whose completion we control, to hold it "in flight" while we observe.
+				TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise =
+					Fake->AddFakeToolCall(TEXT("Deferred"));
+
+				// Snapshot the existing delegates so we measure our own contribution as a delta. This
+				// is what proves the registry actually adds a delegate -- and it stays valid even when
+				// other overrides are already active (e.g. run over MCP, where the test-runner tool is
+				// itself in flight, so a plain "is throttling suppressed?" check would pass regardless).
+				const TArray<FDelegateHandle> Before = SnapshotThrottleDelegateHandles();
+
+				// Executing the tool must add exactly one throttle-disable delegate.
+				TFuture<TValueOrError<FString, FString>> Future =
+					Registry.ExecuteTool(TEXT("Fake.Deferred"), FString());
+				TestEqual(
+					TEXT("One throttle-disable delegate added while the tool is in flight"),
+					SnapshotThrottleDelegateHandles().Num(), Before.Num() + 1);
+
+				// Completing the tool must remove exactly that delegate, leaving the list as it was.
+				Promise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+				Future.Wait();
+				const TArray<FDelegateHandle> After = SnapshotThrottleDelegateHandles();
+				TestEqual(
+					TEXT("Throttle delegate count restored after completion"),
+					After.Num(), Before.Num());
+				for (const FDelegateHandle& Handle : Before)
+				{
+					TestTrue(TEXT("Pre-existing throttle delegate retained"), After.Contains(Handle));
+				}
+			});
+		});
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(

@@ -4,7 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/Optional.h"
 #include "Misc/Variant.h"
@@ -15,6 +17,7 @@
 #include "ToolsetRegistry/GuidConverter.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
+#include "ToolsetRegistry/RunOnMainThread.h"
 #include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
 
@@ -212,8 +215,47 @@ namespace UE::ToolsetRegistry
 				MakeError(Message)).GetFuture();
 		}
 
+		// While this tool runs, opt the editor out of "Use Less CPU when in Background" throttling
+		// so a backgrounded editor keeps ticking at full rate. Each in-flight tool adds its own
+		// opt-out delegate and removes it on completion; with no tools running the list is empty and
+		// normal throttling resumes. The user's bThrottleCPUWhenNotForeground setting is untouched.
+		FDelegateHandle ThrottleOptOutHandle;
+		if (GEditor)
+		{
+			ThrottleOptOutHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Add_GetRef(
+				UEditorEngine::FShouldDisableCPUThrottling::CreateLambda([]() { return true; }))
+				.GetHandle();
+		}
+
 		// Execute the tool.
-		return (*FoundToolsetHandler)->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
+		return (*FoundToolsetHandler)->ExecuteTool(ToolDescriptor.ToolName, JsonInput)
+			.Then([ThrottleOptOutHandle](TFuture<TValueOrError<FString, FString>> Future)
+			{
+				if (ThrottleOptOutHandle.IsValid())
+				{
+					// The delegate list is owned by the game thread; remove there so we never mutate
+					// it while ShouldThrottleCPUUsage iterates, even if this tool completed on another
+					// thread. RunOnMainThread runs inline when already on the game thread.
+					Internal::RunOnMainThread([ThrottleOptOutHandle]()
+					{
+						if (GEditor)
+						{
+							const int32 Index =
+								GEditor->ShouldDisableCPUThrottlingDelegates.IndexOfByPredicate(
+									[ThrottleOptOutHandle](
+										const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
+									{
+										return Delegate.GetHandle() == ThrottleOptOutHandle;
+									});
+							if (ensure(Index != INDEX_NONE))
+							{
+								GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAtSwap(Index);
+							}
+						}
+					});
+				}
+				return Future.Get();
+			});
 	}
 
 	void FToolsetRegistry::ForEachToolset(
