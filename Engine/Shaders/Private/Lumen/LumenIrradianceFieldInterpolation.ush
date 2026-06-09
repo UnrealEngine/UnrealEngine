@@ -361,7 +361,7 @@ void GetIrradianceFieldInterpolatedLighting(
 	else
 	{
 		OutDiffuseLighting = GetSkySHDiffuse(MaterialWorldNormal) * View.SkyLightColor.rgb;
-		OutSpecularLighting = EvaluateSkyRadiance(ReflectionVector);
+		OutSpecularLighting = EvaluateSkyRadiance(ReflectionVector, RadianceProbeResolution);
 	}
 
 	OutSpecularLighting = lerp(OutSpecularLighting, OutDiffuseLighting, DiffuseLerp);

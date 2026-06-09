@@ -29,6 +29,25 @@ float TanConeAngleToRoughness(float TanConeAngle)
 	return sqrt(saturate(TanConeAngle / (.5f * PI)));
 }
 
+float SkylightPrefilterMipBias;
+
+float3 EvaluateSkyRadiance(float3 Direction, float PrefilterCubemapResolution)
+{
+	float3 SkyRadiance = 0.0f;
+
+#if ENABLE_DYNAMIC_SKY_LIGHT
+	if (ReflectionStruct.SkyLightParameters.y > 0)
+	{
+		float PrefilterLevelFrom1x1 = log2(max(PrefilterCubemapResolution, 0.00001f));
+		float CubemapMaxMip = ReflectionStruct.SkyLightParameters.x;
+		float MipLevel = clamp(CubemapMaxMip - SkylightPrefilterMipBias - PrefilterLevelFrom1x1, 0.0f, CubemapMaxMip);
+		SkyRadiance = TextureCubeSampleLevel(ReflectionStruct.SkyLightCubemap, SharedSkyLightCubemapSampler, Direction, MipLevel).rgb * View.SkyLightColor.rgb;
+	}
+#endif
+
+	return SkyRadiance;
+}
+
 float3 EvaluateSkyRadiance(float3 Direction)
 {
 	float3 SkyRadiance = 0.0f;
@@ -47,19 +66,9 @@ float3 EvaluateSkyRadiance(float3 Direction)
 	return SkyRadiance;
 }
 
-float SkylightPrefilterMipBias;
-
 void ApplySkylightToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, inout FConeTraceResult TraceResult)
 {
-#if ENABLE_DYNAMIC_SKY_LIGHT
-	if (ReflectionStruct.SkyLightParameters.y > 0)
-	{
-		float PrefilterLevelFrom1x1 = log2(max(PrefilterCubemapResolution, 0.00001f));
-		float CubemapMaxMip = ReflectionStruct.SkyLightParameters.x;
-		float MipLevel = clamp(CubemapMaxMip - SkylightPrefilterMipBias - PrefilterLevelFrom1x1, 0.0f, CubemapMaxMip);
-		TraceResult.Lighting += TextureCubeSampleLevel(ReflectionStruct.SkyLightCubemap, SharedSkyLightCubemapSampler, ConeDirection, MipLevel).rgb * View.SkyLightColor.rgb * TraceResult.Transparency;
-	}
-#endif
+	TraceResult.Lighting += EvaluateSkyRadiance(ConeDirection, PrefilterCubemapResolution) * TraceResult.Transparency;
 }
 
 void ApplySkylightToTraceResult(float3 ConeDirection, inout FConeTraceResult TraceResult)

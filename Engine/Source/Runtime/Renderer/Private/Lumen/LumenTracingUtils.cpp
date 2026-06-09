@@ -6,7 +6,7 @@
 #include "SystemTextures.h"
 #include "TextureFallbacksRDG.h"
 
-static TAutoConsoleVariable<float> CVarLumenSkylightPrefilterMipBias(
+TAutoConsoleVariable<float> CVarLumenSkylightPrefilterMipBias(
 	TEXT("r.Lumen.SkylightPrefilterMipBias"),
 	16.0f,
 	TEXT("Mip bias applied to skylight lookup. 0 = use the mip that matches the probe being traced, 1 = sample skylight at 2x higher resolution than probe being traced. Currently only used by World Radiance Cache. Skylight prefiltering is disabled by default to prevent leaking indoors."),

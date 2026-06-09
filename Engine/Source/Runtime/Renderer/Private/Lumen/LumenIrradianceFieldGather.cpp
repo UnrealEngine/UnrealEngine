@@ -15,7 +15,11 @@
 #include "SceneViewState.h"
 #include "DeferredShadingRenderer.h"
 
-int32 GLumenIrradianceFieldNumClipmaps = 4;
+#if RHI_RAYTRACING
+#include "RayTracing/RaytracingOptions.h"
+#endif // RHI_RAYTRACING
+
+int32 GLumenIrradianceFieldNumClipmaps = 6;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldNumClipmaps(
 	TEXT("r.Lumen.IrradianceFieldGather.NumClipmaps"),
 	GLumenIrradianceFieldNumClipmaps,
@@ -164,15 +168,56 @@ namespace LumenIrradianceFieldGather
 		return FMath::Clamp(CVarLumenIrradianceFieldNumMipmaps.GetValueOnRenderThread(), 1, LumenRadianceCache::MaxMipmaps);
 	}
 
-	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs()
+	float GetSceneRadius(const FViewInfo& View, const FSceneViewFamily& ViewFamily)
+	{
+		float SceneRadius = 2000000.0f;
+		const bool bHWRT = Lumen::UseHardwareRayTracedRadianceCache(ViewFamily);
+
+		if (bHWRT)
+		{
+			#if RHI_RAYTRACING
+			// Limit to ray tracing culling radius if ray tracing is used
+			if (RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled)
+			{
+				SceneRadius = GetRayTracingCullingRadius();
+
+				if (Lumen::UseFarField(ViewFamily))
+				{
+					SceneRadius = Lumen::GetFarFieldMaxTraceDistance();
+				}
+			}
+			#endif
+		}
+		else
+		{
+			const float LastClipmapExtent = Lumen::GetGlobalDFClipmapExtent(Lumen::GetNumGlobalDFClipmaps(View) - 1);
+			SceneRadius = LastClipmapExtent;
+		}
+		
+		return SceneRadius;
+	}
+
+	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View)
 	{
 		LumenRadianceCache::FRadianceCacheInputs Parameters = LumenRadianceCache::GetDefaultRadianceCacheInputs();
 		Parameters.ReprojectionRadiusScale = 1.5f;
 		Parameters.ClipmapWorldExtent = GLumenIrradianceFieldClipmapWorldExtent;
-		Parameters.ClipmapDistributionBase = GLumenIrradianceFieldClipmapDistributionBase;
+		Parameters.ClipmapDistributionBase = FMath::Clamp<float>(GLumenIrradianceFieldClipmapDistributionBase, .1f, 10.0f);
 		Parameters.RadianceProbeClipmapResolution = FMath::Clamp(GLumenIrradianceFieldGridResolution, 1, 256);
 		Parameters.ProbeAtlasResolutionInProbes = LumenRadianceCache::GetProbeAtlasResolutionInProbes(GLumenIrradianceFieldProbeAtlasResolutionInProbes);
-		Parameters.NumRadianceProbeClipmaps = FMath::Clamp(GLumenIrradianceFieldNumClipmaps, 1, LumenRadianceCache::MaxClipmaps);
+
+		{
+			const bool bTranslucencyVolumeShareRadianceCacheWithOpaque = LumenTranslucencyVolumeRadianceCache::ShareWithOpaque();
+			// Don't cull clipmaps that will be used by the translucency volume
+			const int32 MinClipmapIndex = bTranslucencyVolumeShareRadianceCacheWithOpaque ? LumenTranslucencyVolumeRadianceCache::GetClipmapBias() : 0;
+			const int32 NumClipmapsCVar = FMath::Clamp<int32>(GLumenIrradianceFieldNumClipmaps, MinClipmapIndex + 1, LumenRadianceCache::MaxClipmaps);
+			const float SceneRadius = GetSceneRadius(View, *View.Family);
+
+			// Solve for the number of clipmaps needed to cover the scene radius, rounded up
+			float MaxClipmapFloat = FMath::Log2(SceneRadius / Parameters.ClipmapWorldExtent) / FMath::Log2(Parameters.ClipmapDistributionBase);
+			Parameters.NumRadianceProbeClipmaps = FMath::Clamp<int32>(FMath::CeilToInt(MaxClipmapFloat) + 1, MinClipmapIndex + 1, NumClipmapsCVar);
+		}
+
 		Parameters.RadianceProbeResolution = FMath::Max(GLumenIrradianceFieldProbeResolution, LumenRadianceCache::MinRadianceProbeResolution);
 		Parameters.FinalProbeResolution = GLumenIrradianceFieldProbeResolution + 2 * (1 << (GetNumMipmaps() - 1));
 		Parameters.FinalRadianceAtlasMaxMip = GetNumMipmaps() - 1;
@@ -301,6 +346,7 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MaxNumProbes)
 		SHADER_PARAMETER(float, ProbeOcclusionBias)
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)
+		SHADER_PARAMETER(float, SkylightPrefilterMipBias)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FInterpolateDownsampleFactor : SHADER_PERMUTATION_RANGE_INT("INTERPOLATE_DOWNSAMPLE_FACTOR", 1, 2);
@@ -400,7 +446,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenIrradianceFieldGather, "LumenIrradianceFieldGather");
 
-	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs();
+	const LumenRadianceCache::FRadianceCacheInputs RadianceCacheInputs = LumenIrradianceFieldGather::SetupRadianceCacheInputs(View);
 	const int32 MaxNumProbes = RadianceCacheInputs.ProbeAtlasResolutionInProbes.X * RadianceCacheInputs.ProbeAtlasResolutionInProbes.Y;
 	const int32 InterpolateDownsampleFactor = FMath::Clamp<int32>(GLumenIrradianceFieldInterpolateDownsampleFactor, 1, 2);
 	const FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, InterpolateDownsampleFactor);
@@ -621,6 +667,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		PassParameters->MaxNumProbes = MaxNumProbes;
 		PassParameters->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
 		PassParameters->MaxRoughnessToEvaluateRoughSpecular = LumenIrradianceFieldGather::GetMaxRoughnessToEvaluateRoughSpecular();
+		PassParameters->SkylightPrefilterMipBias = FMath::Clamp<float>(CVarLumenSkylightPrefilterMipBias.GetValueOnRenderThread(), 0.0f, 16.0f);
 
 		FInterpolateIrradianceProbesToPixelsCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FInterpolateDownsampleFactor>(InterpolateDownsampleFactor);

@@ -212,7 +212,7 @@ extern FLumenHZBScreenTraceParameters SetupHZBScreenTraceParameters(
 
 namespace LumenIrradianceFieldGather
 {
-	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs();
+	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs(const FViewInfo& View);
 	bool NeedsStochasticLightingDownsample();
 	float GetProbeOcclusionBias();
 	float GetMaxRoughnessToEvaluateRoughSpecular();
@@ -223,3 +223,5 @@ namespace LumenDiffuseIndirect
 	bool IsAllowed();
 	bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod DiffuseIndirectMethod);
 }
+
+extern TAutoConsoleVariable<float> CVarLumenSkylightPrefilterMipBias;
