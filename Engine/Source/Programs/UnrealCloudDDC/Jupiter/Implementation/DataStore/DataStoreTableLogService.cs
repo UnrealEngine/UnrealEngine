@@ -163,7 +163,10 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				string prefix = tuple.prefix;
 
 				HashSet<string> prefixes = processedPrefixes.GetOrAdd(keyspaceId, id => new HashSet<string>());
-				prefixes.Add(prefix);
+				lock (prefixes)
+				{
+					prefixes.Add(prefix);
+				}
 
 				// this makes sure we have all the segments of each prefix available locally, this needs to be as fast as possible as it will block startup
 				IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
