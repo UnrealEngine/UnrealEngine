@@ -43,7 +43,7 @@ struct FActiveGameplayEffectHandle : public FOwnerUniqueHandleBase
 
 	/** Get a handle that represents an Instant (non-duration) Gameplay Effect. We use this as a sentinel value for FActiveGameplayEffectHandle
 	 * returned from functions where the underlying GE has already completed execution (instantly) and thus cannot be queried further.
-	 * 
+	 *
 	 * Such a handle has the following rules:
 	 * IsValid() unintuitively returns false, as it does not represent an Active Gameplay Effect.
 	 * WasSuccessfullyApplied() returns true, as it is assumed this represents the execution of the Instant GE.
@@ -79,5 +79,9 @@ private:
 	UPROPERTY(meta=(DeprecatedProperty))
 	int32 Handle_DEPRECATED = INDEX_NONE;
 };
+
+// Enable PostScriptConstruct (resets transient HandleValue/Owner on BP-default-constructed instances).
+// Traits are not inherited from FOwnerUniqueHandleBase, so each derived handle must declare its own.
+UE_DECLARE_OWNER_UNIQUE_HANDLE_TRAITS(FActiveGameplayEffectHandle);
 
 #undef UE_API
