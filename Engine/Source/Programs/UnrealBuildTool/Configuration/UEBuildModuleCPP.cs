@@ -562,6 +562,19 @@ namespace UnrealBuildTool
 
 				PrecompiledManifest Manifest = PrecompiledManifest.Read(PrecompiledManifestLocation);
 
+				// Precompiled objects must match the current compiler type
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Manifest.Compiler != null)
+				{
+					if (Manifest.Compiler.Value.IsMSVC() != Target.WindowsPlatform.Compiler.IsMSVC())
+					{
+						throw new BuildLogEventException(
+							"Module '{Name}' was precompiled with the {ManifestCompiler} compiler but the currently selected compiler is {CurrentCompiler}. " +
+							"The precompiled objects are not binary-compatible with it and will fail to link. " +
+							"Select a compiler matching the precompiled engine, or recompile the engine from source with the current compiler.",
+							Name, WindowsPlatform.GetCompilerName(Manifest.Compiler.Value), WindowsPlatform.GetCompilerName(Target.WindowsPlatform.Compiler));
+					}
+				}
+
 				// Validate the precompiled objects were not built with a newer MSVC toolchain than the one currently selected.
 				// A newer compiler can introduce intrinsics (e.g. __std_search_1) that don't exist in older runtimes, causing LNK2019.
 				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC()
@@ -1197,10 +1210,14 @@ namespace UnrealBuildTool
 				PrecompiledManifest Manifest = new PrecompiledManifest();
 				Manifest.OutputFiles.AddRange(LinkInputFiles.Select(x => x.Location));
 
-				// Store MSVC toolchain version to detect ABI mismatches
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC())
+				// Store the compiler and MSVC toolchain version to detect ABI mismatches
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 				{
-					Manifest.ToolChainVersion = Target.WindowsPlatform.Environment?.ToolChainVersion;
+					Manifest.Compiler = Target.WindowsPlatform.Compiler;
+					if (Target.WindowsPlatform.Compiler.IsMSVC())
+					{
+						Manifest.ToolChainVersion = Target.WindowsPlatform.Environment?.ToolChainVersion;
+					}
 				}
 
 				Manifest.WriteIfModified(PrecompiledManifestLocation);

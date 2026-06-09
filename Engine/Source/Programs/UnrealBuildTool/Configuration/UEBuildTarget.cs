@@ -2342,6 +2342,11 @@ namespace UnrealBuildTool
 						if (!FileNameToModuleManifest.TryGetValue(ManifestFileName, out Manifest))
 						{
 							Manifest = new ModuleManifest("");
+							// Record the compiler for installed-engine mismatch detection.
+							if (Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
+							{
+								Manifest.Compiler = Rules.WindowsPlatform.Compiler;
+							}
 							FileNameToModuleManifest.Add(ManifestFileName, Manifest);
 						}
 
