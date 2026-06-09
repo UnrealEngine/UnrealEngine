@@ -129,6 +129,12 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 			TOptional<FUniversalObjectLocator> CommonLocator;
 			LocatorHandle->EnumerateConstRawData([&CommonLocator](const void* RawData, const int32 DataIndex, const int32 NumDatas)
 			{
+				if (RawData == nullptr)
+				{
+					CommonLocator = FUniversalObjectLocator();
+					return false;
+				}
+				
 				const FUniversalObjectLocator& Locator = *static_cast<const FUniversalObjectLocator*>(RawData);
 				if(!CommonLocator.IsSet())
 				{

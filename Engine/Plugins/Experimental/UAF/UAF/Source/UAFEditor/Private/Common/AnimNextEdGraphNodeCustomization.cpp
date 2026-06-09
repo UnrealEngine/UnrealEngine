@@ -572,6 +572,11 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 					return bIsTrait ? (NodePath + TEXT(".") + InTraitData->Name.ToString() + TEXT(".") + PinPath) : (NodePath + TEXT(".") + PinPath);
 				};
 
+				if (InRawData == nullptr)
+				{
+					return true;
+				}
+
 				const FString PinPath = PropertyPathToPinPath(PinnedPropertyHandle, PinnedTraitData, EdGraphNode.Get());
 				if ((InPropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault) != 0)
 				{
