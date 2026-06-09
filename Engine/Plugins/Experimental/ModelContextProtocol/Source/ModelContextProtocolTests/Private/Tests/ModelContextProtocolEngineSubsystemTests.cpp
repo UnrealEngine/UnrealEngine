@@ -566,8 +566,14 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
-						if (TestTrue("Should parse SSE response", JsonResponse.IsValid()))
+						// A non-progress tools/call (no _meta.progressToken) is answered with a single
+						// framed application/json response, not a text/event-stream body. This is the
+						// shape an HTTP/1.1 client can frame; the SSE path is reserved for progress calls.
+						TestTrue("Non-progress tools/call should be application/json",
+							Response->GetContentType().Contains(TEXT("application/json")));
+
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
+						if (TestTrue("Should parse response", JsonResponse.IsValid()))
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
 							if (TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))

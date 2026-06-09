@@ -280,7 +280,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -336,7 +336,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -527,7 +527,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -577,7 +577,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -626,7 +626,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -672,7 +672,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -718,7 +718,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -752,7 +752,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -787,7 +787,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -821,7 +821,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -861,7 +861,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
@@ -902,7 +902,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
+						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (JsonResponse.IsValid())
 						{
 							const TSharedPtr<FJsonObject>* ResultObject;
