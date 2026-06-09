@@ -94,8 +94,20 @@ bool DeleteAssets(TConstArrayView<FAssetData> InAssetsToDelete, const bool bShow
 	if (NumObjectsToDelete > 0)
 	{
 		// First try with regular delete objects
-		NumObjectsToDelete = ObjectTools::DeleteObjects(ObjectsToDelete, bShowConfirmation);
-		if (NumObjectsToDelete != ObjectsToDelete.Num())
+		const ObjectTools::FDeleteItemsParameters Parameters 
+		{ 
+			.ObjectsToDelete = ObjectsToDelete,
+			.bShowConfirmation = bShowConfirmation, 
+			.AllowCancelDuringDelete = ObjectTools::EAllowCancelDuringDelete::CancelNotAllowed 
+		}; 
+		const ObjectTools::FDeleteItemsResult Result = ObjectTools::DeleteItems(Parameters);
+		
+		if (Result.EarlyOutError.IsSet())
+		{
+			return false;
+		}
+		
+		if (Result.ObjectsDeleted != ObjectsToDelete.Num())
 		{
 			// If delete objects failed, then fallback to force delete
 			NumObjectsToDelete = ObjectTools::ForceDeleteObjects(ObjectsToDelete, bShowConfirmation);

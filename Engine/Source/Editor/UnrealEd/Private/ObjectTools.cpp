@@ -3089,7 +3089,7 @@ namespace ObjectTools
 	
 	FDeleteItemsResult DeleteItems(const FDeleteItemsParameters& InOptions)
 	{
-		auto DeleteObjects = [&InOptions](TArray<UObject*> ObjectsToDelete, bool& bCancelled)
+		auto DeleteObjects = [&InOptions](TArray<UObject*> ObjectsToDelete, bool& bCancelled) -> TValueOrError<int32, EDeleteError>
 		{
 			const FScopedBusyCursor BusyCursor;
 
@@ -3121,13 +3121,13 @@ namespace ObjectTools
 			if (!CanDeleteResult.Get())
 			{
 				FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
-				return 0;
+				return MakeError(EDeleteError::CannotDelete);
 			}
 
 			// Make sure packages being saved are fully loaded.
 			if( !HandleFullyLoadingPackages( ObjectsToDelete, NSLOCTEXT("UnrealEd", "Delete", "Delete") ) )
 			{
-				return 0;
+				return MakeError(EDeleteError::FailedToLoadPackages);
 			}
 
 			FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsToDelete, EDestructiveAssetActions::AssetDelete);
@@ -3136,7 +3136,7 @@ namespace ObjectTools
 			if (!PreDestructiveArgs.Result.bSuccess)
 			{
 				UE_LOGF(LogObjectTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
-				return 0;
+				return MakeError(EDeleteError::PreDestructiveAssetActionsWithArgs);
 			}
 
 			// Load the asset registry module
@@ -3148,7 +3148,7 @@ namespace ObjectTools
 				FNotificationInfo Info( NSLOCTEXT("UnrealEd", "Warning_CantDeleteRebuildingAssetRegistry", "Unable To Delete While Discovering Assets") );
 				Info.ExpireDuration = 3.0f;
 				FSlateNotificationManager::Get().AddNotification(Info);
-				return 0;
+				return MakeError(EDeleteError::AssetLoadingInProgress);
 			}
 
 			if (ContainsWorldInUse(ObjectsToDelete))
@@ -3159,7 +3159,7 @@ namespace ObjectTools
 					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
 				);
 
-				return 0;
+				return MakeError(EDeleteError::ContainsWorldInUse);
 			}
 
 			// let systems clean up any unnecessary references that they may have
@@ -3199,7 +3199,7 @@ namespace ObjectTools
 				/** Show the package dialog window as a modal window */
 				GEditor->EditorAddModalWindow( DeleteAssetsWindow );
 
-				return DeleteModel->GetDeletedObjectCount();
+				return MakeValue(DeleteModel->GetDeletedObjectCount());
 			}
 
 			bool bUserCanceled = false;
@@ -3220,7 +3220,7 @@ namespace ObjectTools
 			if ( bUserCanceled )
 			{
 				UE_LOGF(LogUObjectGlobals, Warning, "User canceled delete operation");
-				return 0;
+				return MakeError(EDeleteError::CancelledByUser);
 			}
 
 			if ( !DeleteModel->DoDelete() )
@@ -3231,13 +3231,15 @@ namespace ObjectTools
 				// when this fails?
 			}
 
-			return DeleteModel->GetDeletedObjectCount();
+			return MakeValue(DeleteModel->GetDeletedObjectCount());
 		};
 
 		bool bCancelled = false;
 		FDeleteItemsResult Result;
-		Result.ObjectsDeleted = DeleteObjects(InOptions.ObjectsToDelete, bCancelled);
-
+		const TValueOrError<int32, EDeleteError> NumDeletedOrError = DeleteObjects(InOptions.ObjectsToDelete, bCancelled);
+		Result.ObjectsDeleted = NumDeletedOrError.HasValue() ? NumDeletedOrError.GetValue() : 0;
+		Result.EarlyOutError = NumDeletedOrError.HasError() ? NumDeletedOrError.GetError() : TOptional<EDeleteError>();
+		
 		if (!bCancelled)
 		{
 			// Look for files on disk in case the folder contains things not tracked by the asset registry

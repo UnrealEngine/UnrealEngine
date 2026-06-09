@@ -252,7 +252,11 @@ FRevertResult FSandboxInstance::RevertSandbox(const FRevertArgs& InArgs)
 	{
 		// We'll trigger a proper delete of the assets in order to clean up references (e.g. user reverting creation of Blueprint placed in Level).
 		constexpr bool bShowConfirmation = false;
-		DeleteAssets(AddedFiles, bShowConfirmation);
+		if (!DeleteAssets(AddedFiles, bShowConfirmation))
+		{
+			Result.ErrorCode = ERevertErrorCode::FailedToDelete;
+			return Result;
+		}
 	}
 	
 	const bool bRevertedDeletedOrEdited = !DeletedOrEdited.IsEmpty();

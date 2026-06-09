@@ -330,10 +330,30 @@ namespace ObjectTools
 		EAllowCancelDuringDelete AllowCancelDuringDelete = EAllowCancelDuringDelete::AllowCancel;
 	};
 
+	/** Describes a reason why DeleteItems might have failed early before performing any delete operation. */
+	enum class EDeleteError : uint8
+	{
+		/** FEditorDelegates::OnAssetsCanDelete rejected the delete. */
+		CannotDelete,
+		/** HandleFullyLoadingPackages failed. */
+		FailedToLoadPackages,
+		/** FEditorDelegates::OnPreDestructiveAssetActionWithArgs rejected the delete. */
+		PreDestructiveAssetActionsWithArgs,
+		/** Cannot delete anything if we're still building the asset registry. */
+		AssetLoadingInProgress,
+		/** One of the assets contained a world that is in use. You cannot delete worlds that are in use. */
+		ContainsWorldInUse,
+		/** User cancelled the action. Only applicable if AllowCancelDuringDelete == EAllowCancelDuringDelete::AllowCancel.  */
+		CancelledByUser
+	};
+
 	struct FDeleteItemsResult
 	{
 		int32 ObjectsDeleted = 0;
 		int32 FoldersDeleted = 0;
+		
+		/** Set if the delete operation was aborted due to a failing pre-check. */
+		TOptional<EDeleteError> EarlyOutError;
 	};
 	/** 
 	 * Deletes items provided (objects, folders)
