@@ -83,6 +83,9 @@ struct FUAFChooserPlayerNodeDesc : public FUAFAnimNodeDesc
 {
 	GENERATED_BODY()
 
+	
+	// Chooser to play. Edited via the FUAFAnimNodeDescEx asset selector, which hides this property in-place
+	// (see GetAssetPropertyName).
 	UPROPERTY(EditAnywhere, Category = Properties)
 	TObjectPtr<UUAFAnimChooserTable> Chooser;
 
@@ -95,6 +98,7 @@ struct FUAFChooserPlayerNodeDesc : public FUAFAnimNodeDesc
 	TInstancedStruct<FUAFTransitionDesc> Transition;
 
 	virtual UObject* GetAsset() const override { return Chooser; }
+	virtual FName GetAssetPropertyName() const override { return GET_MEMBER_NAME_CHECKED(FUAFChooserPlayerNodeDesc, Chooser); }
 
 	UAFCHOOSER_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 	UAFCHOOSER_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId InterfaceId) override;

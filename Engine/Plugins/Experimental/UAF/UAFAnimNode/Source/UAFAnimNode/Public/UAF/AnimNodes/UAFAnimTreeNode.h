@@ -26,13 +26,16 @@ namespace UE::UAF
 
 		UE_API FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 
+		// Edited via the FUAFAnimNodeDescEx asset selector, which hides this property in-place
+		// (see GetAssetPropertyName).
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFAnimTree> AnimTree;
-		
+
 		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
 
 		// IAnimNodeDataHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;
+		UE_API virtual FName GetAssetPropertyName() const override;
 	};
 
 	class FUAFAnimTreeNode : public FUAFAnimNode

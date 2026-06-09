@@ -13,5 +13,6 @@ namespace UE::UAF
 
 		virtual ~IUAFAnimNodeDescHasAsset() = default;
 		[[nodiscard]] virtual UObject* GetAsset() const = 0;
+		[[nodiscard]] virtual FName GetAssetPropertyName() const = 0;
 	};
 }

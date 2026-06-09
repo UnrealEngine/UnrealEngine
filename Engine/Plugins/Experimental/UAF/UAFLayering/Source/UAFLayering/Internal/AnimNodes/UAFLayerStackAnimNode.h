@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 
 #include "UAFLayerStackAnimNode.generated.h"
 
@@ -44,15 +45,26 @@ namespace UE::UAF::Layering
 	
 	USTRUCT(DisplayName = "Layer Stack")
 	struct FUAFLayerStackNodeDesc : public FUAFAnimNodeDesc
+#if CPP
+		, public IUAFAnimNodeDescHasAsset
+#endif
 	{
 		GENERATED_BODY()
-		
+
 		// The layer stack this node should run
-		// To resolve any bindings to the layer stacks properties/functions correctly layer stack asset it must be added as a shared variable to the system that runs this node 
+		// To resolve any bindings to the layer stacks properties/functions correctly layer stack asset it must be added as a shared variable to the system that runs this node
+		// Edited via the FUAFAnimNodeDescEx asset selector, which hides this property in-place (see GetAssetPropertyName).
 		UPROPERTY(EditAnywhere, Category = Properties)
 		TObjectPtr<UUAFLayerStack> LayerStack = nullptr;
 
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
+
+		// FUAFAnimNodeDesc impl
+		UE_API virtual void* GetInterface(FUAFAnimNodeDescInterfaceId Id) override;
+
+		// IUAFAnimNodeDescHasAsset impl
+		UE_API virtual UObject* GetAsset() const override;
+		UE_API virtual FName GetAssetPropertyName() const override;
 	};
 	
 	struct FUAFLayerSlot

@@ -78,6 +78,7 @@ namespace UE::UAF
 
 		// IAnimNodeDataHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;
+		UE_API virtual FName GetAssetPropertyName() const override;
 
 #if WITH_EDITORONLY_DATA
 		// StructOps API

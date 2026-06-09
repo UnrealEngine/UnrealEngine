@@ -49,6 +49,39 @@ TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDat
 	return TInstancedStruct<FUAFAnimNodeDesc>();
 }
 
+TInstancedStruct<FUAFAnimNodeDesc> FUAFAnimNodeDataFactory::CreateUAFAnimNodeDescFromObjectWithSettings(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc)
+{
+	TInstancedStruct<FUAFAnimNodeDesc> FromAsset = CreateUAFAnimNodeDataFromObject(Asset);
+
+	const UScriptStruct* NewStruct = FromAsset.GetScriptStruct();
+
+	// If the asset produces a different type (or there's no prior value), there's nothing to retain
+	if (NewStruct == nullptr || !CurrentDesc.IsValid() || CurrentDesc.GetScriptStruct() != NewStruct)
+	{
+		return FromAsset;
+	}
+
+	// Copy over any non-default properties from Factory generated Desc to a copy of CurrentDesc
+	TInstancedStruct<FUAFAnimNodeDesc> Result = CurrentDesc;
+	TInstancedStruct<FUAFAnimNodeDesc> DefaultInstance;
+	DefaultInstance.InitializeAsScriptStruct(NewStruct);
+
+	uint8* ResultMemory = Result.GetMutableMemory();
+	const uint8* AssetMemory = FromAsset.GetMemory();
+	const uint8* DefaultMemory = DefaultInstance.GetMemory();
+
+	for (TFieldIterator<FProperty> PropertyIt(NewStruct); PropertyIt; ++PropertyIt)
+	{
+		const FProperty* Property = *PropertyIt;
+		if (!Property->Identical_InContainer(AssetMemory, DefaultMemory))
+		{
+			Property->CopyCompleteValue_InContainer(ResultMemory, AssetMemory);
+		}
+	}
+
+	return Result;
+}
+
 void FUAFAnimNodeDataFactory::UnregisterAsset(const FTopLevelAssetPath& InObjectClassPath)
 {
 	check(InObjectClassPath.IsValid());

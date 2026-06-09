@@ -19,13 +19,17 @@ struct FUAFAnimNodeDesc;
  * This factory links UObject class types to FUAFAnimNodeDesc types.
  *
  * Note: It is not a requirement for a FUAFAnimNodeDesc be created from a UObject. It could also be created manually
+ * todo: rename to Desc
  */
 struct FUAFAnimNodeDataFactory
 {
 public:
 
-	// Create a UAFAnimNodeData object from the supplied Object
+	// Create a UAFAnimNodeData object from the supplied Object (todo: rename to Desc)
 	static UAFANIMNODEEDITOR_API TInstancedStruct<FUAFAnimNodeDesc> CreateUAFAnimNodeDataFromObject(UObject* Object);
+	
+	// Create a UAFAnimNodeDesc from the supplied Object.  Existing settings from CurrentDesc will be copied to the new Desc if possible
+	static UAFANIMNODEEDITOR_API TInstancedStruct<FUAFAnimNodeDesc> CreateUAFAnimNodeDescFromObjectWithSettings(UObject* Asset, const TInstancedStruct<FUAFAnimNodeDesc>& CurrentDesc);
 
 	template<typename TAnimNodeDataType, typename TObjectType>
 	using TAnimNodeDataInitializer = TFunction<TAnimNodeDataType(TObjectType*)>;

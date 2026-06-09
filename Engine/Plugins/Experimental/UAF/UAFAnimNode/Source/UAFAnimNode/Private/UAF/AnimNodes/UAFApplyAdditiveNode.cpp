@@ -25,13 +25,13 @@ namespace UE::UAF
 		// Create base and additive child nodes 
 		if (Data.BaseNode.IsValid())
 		{
-			if (const FUAFAnimNodePtr BaseChild = Data.BaseNode.Get().CreateInstance(Context))
+			if (const FUAFAnimNodePtr BaseChild = Data.BaseNode.Get()->CreateInstance(Context))
 			{
 				SetChildAt(BaseChildIndex, BaseChild);
 
 				if (Data.AdditiveNode.IsValid())
 				{
-					if (const FUAFAnimNodePtr AdditiveChild = Data.AdditiveNode.Get().CreateInstance(Context))
+					if (const FUAFAnimNodePtr AdditiveChild = Data.AdditiveNode.Get()->CreateInstance(Context))
 					{
 						SetChildAt(AdditiveChildIndex, AdditiveChild);
 					

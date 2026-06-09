@@ -27,6 +27,11 @@ UObject* FUAFAnimTreeNodeDesc::GetAsset() const
 	return AnimTree;
 }
 
+FName FUAFAnimTreeNodeDesc::GetAssetPropertyName() const
+{
+	return GET_MEMBER_NAME_CHECKED(FUAFAnimTreeNodeDesc, AnimTree);
+}
+
 FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UUAFAnimTree* InAsset)
 	: FUAFAnimNode(Context)
 	, Asset(InAsset)
@@ -37,7 +42,7 @@ FUAFAnimTreeNode::FUAFAnimTreeNode(FUAFAnimGraphUpdateContext& Context, const UU
 	{
 		if (Asset->NodeDesc.IsValid())
 		{
-			AddChild(Asset->NodeDesc.Get().Get().CreateInstance(Context));
+			AddChild(Asset->NodeDesc.Get()->CreateInstance(Context));
 		}
 	}
 

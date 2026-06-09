@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimOps/UAFMakeDynamicAdditiveAnimOp.h"
 
 #include "UAFMakeDynamicAdditiveNode.generated.h"
@@ -23,11 +24,11 @@ namespace UE::UAF
 
 		// Node providing the base (reference) animation
 		UPROPERTY(EditAnywhere, Category = Properties)
-		TInstancedStruct<FUAFAnimNodeDesc> BaseNode;
+		FUAFAnimNodeDescEx BaseNode;
 
 		// Node providing the Source animation to turn into an additive
 		UPROPERTY(EditAnywhere, Category = Properties)
-		TInstancedStruct<FUAFAnimNodeDesc> SourceNode;
+		FUAFAnimNodeDescEx SourceNode;
 
 		// Whether to compute the additive delta in mesh space (rotation only).
 		UPROPERTY(EditAnywhere, Category = Properties)

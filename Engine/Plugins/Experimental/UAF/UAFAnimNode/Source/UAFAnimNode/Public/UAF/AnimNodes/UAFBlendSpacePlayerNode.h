@@ -29,7 +29,8 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
-		/** The blend space to play. */
+		/** The blend space to play. Edited via the FUAFAnimNodeDescEx asset selector, which hides this property
+		 * in-place (see GetAssetPropertyName). */
 		UPROPERTY(EditAnywhere, Category = Properties)
 		FBindableObject BlendSpace = FBindableObject(UBlendSpace::StaticClass());
 
@@ -55,6 +56,7 @@ namespace UE::UAF
 
 		// IAnimNodeDataHasAsset impl
 		UE_API virtual UObject* GetAsset() const override;
+		UE_API virtual FName GetAssetPropertyName() const override;
 	};
 
 	class FUAFBlendSpacePlayerNode : public FUAFAnimNode, public IUAFAnimNodeTimeline
