@@ -16428,6 +16428,13 @@
             Gets the configured server URL, or the default value
             </summary>
         </member>
+        <member name="M:EpicGames.Horde.HordeOptions.GetServerUrlFromEnvironmentOrDefault">
+            <summary>
+            Resolves the server URL the same way <see cref="M:EpicGames.Horde.HordeOptions.GetServerUrlOrDefault"/> would when no
+            <see cref="P:EpicGames.Horde.HordeOptions.ServerUrl"/> override has been set: the <c>UE_HORDE_URL</c> environment variable
+            first, then the per-user registry/config file. Returns null if neither is configured.
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.HordeOptions.GetServerUrlFromEnvironment">
             <summary>
             Reads the server URL from the environment
@@ -16438,6 +16445,14 @@
             Gets the default server URL for the current user
             </summary>
             <returns>Default URL</returns>
+        </member>
+        <member name="M:EpicGames.Horde.HordeOptions.IsSameServer(System.Uri,System.Uri)">
+            <summary>
+            Tests whether two URLs identify the same Horde server. Compares scheme, host (case-insensitive)
+            and port; path/query/fragment and userinfo are ignored. Different schemes (http vs https) are
+            treated as different servers to block downgrade attacks. Null on either side returns false,
+            and Unicode/Punycode host forms are not normalized to each other.
+            </summary>
         </member>
         <member name="M:EpicGames.Horde.HordeOptions.SetDefaultServerUrl(System.Uri)">
             <summary>
@@ -18835,6 +18850,11 @@
             Whether to mention people on this thread. Useful to disable for testing.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Issues.IWorkflow.AutoInviteUsers">
+            <summary>
+            Whether to automatically invite users to the channel
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Issues.IWorkflow.InviteRestrictedUsers">
             <summary>
             Uses the admin.conversations.invite API to invite users to the channel
@@ -18993,6 +19013,9 @@
             <inheritdoc/>
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.AllowMentions">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.AutoInviteUsers">
             <inheritdoc/>
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.InviteRestrictedUsers">
@@ -32153,9 +32176,33 @@
             Whether to enable the console exporter (for debugging purposes)
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableLeaseOtelExport">
+            <summary>
+            Whether to enable OTel export for lease-scoped signals on the agent (logs today; traces and metrics
+            later). Agent-process traces and metrics emitted outside a lease are unaffected.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.LeaseServiceName">
+            <summary>
+            Service name used for lease-scoped OTel signals when <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableLeaseOtelExport"/> is true.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableJobOtelExport">
+            <summary>
+            Whether to enable OTel export for the JobDriver child process. Propagated from the agent to the
+            driver; when true, the driver process retags its <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.ServiceName"/> (traces, metrics and
+            logs) to <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.JobServiceName"/>, and the dedicated step-log OTel sink is wired up.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.JobServiceName">
+            <summary>
+            Service name used by the JobDriver process (all OTel signals) when <see cref="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.EnableJobOtelExport"/>
+            is true.
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Utilities.OpenTelemetrySettings.ProtocolExporters">
             <summary>
-            Protocol exporters (key is a unique and arbitrary name) 
+            Protocol exporters (key is a unique and arbitrary name)
             </summary>
         </member>
         <member name="T:EpicGames.Horde.Utilities.OpenTelemetryProtocolExporterSettings">

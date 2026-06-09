@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.280.0";
+		private static string VersionString = "4.280.1";
 
 		public static string Get() { return VersionString; }
 	};
@@ -1167,6 +1167,20 @@ namespace PerfReportTool
 			return sampleMask;
 		}
 
+		// Utf8JsonWriter throws on NaN/Infinity. Write null (not 0, which would
+		// fabricate a real-looking value) so a non-finite stat doesn't abort the export.
+		static void WriteSanitizedNumberValue(Utf8JsonWriter writer, double value)
+		{
+			if (double.IsFinite(value))
+			{
+				writer.WriteNumberValue(value);
+			}
+			else
+			{
+				writer.WriteNullValue();
+			}
+		}
+
 		void WriteFrameJsonExport(CachedCsvFile csvFile, string outJsonFilename, SummaryTableRowData summaryRowData)
 		{
 			if (File.Exists(outJsonFilename))
@@ -1235,15 +1249,18 @@ namespace PerfReportTool
 					{
 						continue;
 					}
-					// Match SummaryTableElement.ToJsonDict: serialize as Decimal to avoid float-printing
-					// artifacts (0.1 → "0.1000000000000001"). Fall back to the raw double for NaN/Inf.
+					// Serialize as Decimal to avoid float-printing artifacts
+					// (0.1 → "0.1000000000000001"); fall back to a sanitized write when
+					// the value is out of Decimal's range or non-finite. Write the
+					// property name first so a failed conversion can't leave a dangling key.
+					writer.WritePropertyName(pair.Key);
 					try
 					{
-						writer.WriteNumber(pair.Key, new Decimal(element.numericValue));
+						writer.WriteNumberValue(new Decimal(element.numericValue));
 					}
 					catch (OverflowException)
 					{
-						writer.WriteNumber(pair.Key, element.numericValue);
+						WriteSanitizedNumberValue(writer, element.numericValue);
 					}
 				}
 				writer.WriteEndObject();
@@ -1256,7 +1273,7 @@ namespace PerfReportTool
 				writer.WriteStartObject();
 				writer.WriteString("name", ev.Name ?? "");
 				writer.WriteNumber("frame", ev.Frame);
-				if (ev.HasTimestamp())
+				if (ev.HasTimestamp() && double.IsFinite(ev.Timestamp))
 				{
 					writer.WriteNumber("timestamp", ev.Timestamp);
 				}
@@ -1282,7 +1299,7 @@ namespace PerfReportTool
 				int samplesToWrite = Math.Min(stat.samples.Count, frameCount);
 				for (int i = 0; i < samplesToWrite; i++)
 				{
-					writer.WriteNumberValue(stat.samples[i]);
+					WriteSanitizedNumberValue(writer, stat.samples[i]);
 				}
 				// Pad with zeros if this stat is shorter than the longest stat — matches WriteToCSV behavior.
 				for (int i = samplesToWrite; i < frameCount; i++)
