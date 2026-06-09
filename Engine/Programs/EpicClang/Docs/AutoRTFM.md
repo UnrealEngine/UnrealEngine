@@ -1,0 +1,1143 @@
+# AutoRTFM Compiler Design
+
+Last updated: 2026-05-11
+
+This document describes the Clang and LLVM modifications that implement AutoRTFM's
+compiler instrumentation. For a user-facing overview of AutoRTFM (open/closed code,
+committing, aborting, hazards, etc.), see
+`Engine/Source/Runtime/AutoRTFM/Documentation/README.md`.
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Compilation Model](#compilation-model)
+- [Clang Frontend Changes](#clang-frontend-changes)
+  - [Driver and Language Options](#driver-and-language-options)
+  - [Attributes](#attributes)
+  - [Compile-Time Intrinsics](#compile-time-intrinsics)
+  - [CodeGen Integration](#codegen-integration)
+  - [Mode Region Markers](#mode-region-markers)
+  - [Clangd IDE Integration](#clangd-ide-integration)
+- [LLVM IR Changes](#llvm-ir-changes)
+  - [Function Attribute](#function-attribute)
+  - [Calling Convention](#calling-convention)
+  - [Bitcode Serialization](#bitcode-serialization)
+- [LLVM Passes](#llvm-passes)
+  - [EarlyPass](#earlypass)
+  - [InstrumentationPass](#instrumentationpass)
+- [Out-of-Tree Sources](#out-of-tree-sources)
+- [Naming Conventions](#naming-conventions)
+- [Platform Differences](#platform-differences)
+- [EpicTSAN](#epictsan)
+
+---
+
+## Overview
+
+AutoRTFM compiles every function twice: an uninstrumented "open" form (normal code)
+and an instrumented "closed" form (transactional code). The closed form records all
+heap writes so they can be rolled back, redirects function pointers to their closed
+equivalents, and replaces certain operations (malloc, free, atomics) with
+transactionally-safe runtime calls.
+
+The compiler work is split across:
+
+1. **Clang frontend** -- parses attributes, propagates mode information, defines
+   preprocessor macros, *resolves modes* (including `infer` resolution via a
+   backward call-graph propagation), applies external `disable` mappings, validates that enabled functions
+   do not call disabled functions, emits the resolved `autortfm` LLVM function
+   attribute during CodeGen, and wraps non-default-mode call sites and static-local
+   initializers with `begin_mode` / `end_mode` markers via standard Clang EH
+   cleanups. Diagnostics use Clang's standard infrastructure so they carry source
+   ranges, macro stacks and template-instantiation contexts.
+2. **LLVM passes** -- an early pass (before optimization) emits sanitizer brackets
+   and stamps external disable mappings; a late instrumentation pass (after
+   optimization) clones functions, instruments memory operations, converts mode
+   markers, and wires up the runtime. Both passes read per-function modes via the
+   `autortfm` attribute stamped by the frontend and never observe `infer`.
+
+All source changes to upstream LLVM/Clang are minimal hooks that delegate to
+out-of-tree code in `Engine/Programs/EpicClang/Source/`.
+
+---
+
+## Compilation Model
+
+```
+Source Code
+    |
+    v
+[Clang Frontend]
+    |  Parses [[clang::autortfm(...)]] attributes
+    |  Sema::ActOnFinishFunctionBody → ModeTracker::RecordFunctionBody
+    |     (CFG-based call-edge harvest + open-only-block detection per function)
+    |  Sema::ActOnEndOfTranslationUnit → ModeTracker::Finalize
+    |     (whole-TU infer-resolution pass resolves infer functions; external
+    |      -autortfm-mappings disable overrides applied; validates enabled→disabled
+    |      calls and emits standard Clang diagnostics)
+    |  __autortfm_get_mode constant evaluation queries the same ModeTracker so
+    |     infer functions resolve at compile time (never returns infer)
+    |  CodeGen stamps the resolved autortfm integer attribute on each LLVM function
+    |  CodeGen wraps non-default-mode call sites with begin_mode / end_mode markers
+    |     and brackets static-local initializers with begin_mode(open) + pre/post
+    |     hooks, both via standard Clang EHScopeStack cleanups
+    |  Defines __AUTORTFM=1, __AUTORTFM_ENABLED=0|1
+    v
+[LLVM IR with resolved autortfm attributes and mode markers]
+    |
+    v
+[EarlyPass] (pipeline-start callback, before optimization)
+    |  Emit disable_sanitizer / enable_sanitizer for AutoRTFMNoSanitize functions
+    v
+[Standard LLVM Optimization Pipeline]
+    v
+[InstrumentationPass] (optimizer-last callback, after optimization)
+    |  Clone functions: open -> __RTFM.<name> (pure CC trampoline)
+    |  Instrument closed bodies: record writes, lookup function pointers
+    |  Convert begin_mode / end_mode markers to runtime calls or validate
+    |  Inject global constructor for runtime registration
+    |  Optionally run OpenSanitizerVisitor on open functions
+    v
+[Object Code with both open and closed function variants]
+```
+
+---
+
+## Clang Frontend Changes
+
+### Driver and Language Options
+
+**Flag:** `-fautortfm` / `-fno-autortfm`
+- Defined in `clang/include/clang/Driver/Options.td`.
+- Sets `LangOpts.AutoRTFM` (defined in `LangOptions.def`).
+- Forwarded to `-cc1` by `clang/lib/Driver/ToolChains/Clang.cpp`.
+
+**Flag:** `-autortfm-mappings <path>`
+- Accepts one or more external function-mapping files (see [External Mappings](#external-mappings)).
+- Stored in `LangOpts.AutoRTFMFunctionMappingFiles` (LangOpts so frontend mode
+  resolution can apply the `disable` entries directly to FunctionDecls; the same
+  paths are also consumed by `BackendUtil.cpp` to feed the LLVM-side
+  InstrumentationPass, which handles the open-to-closed function redirect entries).
+
+**Preprocessor macros** (set unconditionally in `InitPreprocessor.cpp`):
+- `__AUTORTFM=1` -- always defined when this compiler is used.
+- `__AUTORTFM_ENABLED=0|1` -- reflects whether `-fautortfm` is active.
+
+**Sanitizer:** `-fsanitize=autortfm` is defined in `Sanitizers.def` and supported on
+all toolchains. It enables the open-write sanitizer that detects conflicting writes
+between open and closed code within the same transaction. The feature test macro
+`__has_feature(autortfm_sanitizer)` is available via `Features.def`.
+
+### Attributes
+
+All attributes are defined in `clang/include/clang/Basic/Attr.td`. The primary
+attribute is `[[clang::autortfm(mode [, condition])]]`; several legacy spellings
+exist for backward compatibility.
+
+| Attribute | Applies To | Purpose |
+|-----------|-----------|---------|
+| `[[clang::autortfm(mode)]]` | Functions, records, global variables | Sets the AutoRTFM mode. Mode is a compile-time integer constant from the `autortfm_mode` enum. |
+| `[[clang::autortfm(mode, condition)]]` | Functions, records | Conditionally sets the mode when `condition` evaluates to true. Supports template-dependent conditions. |
+| `[[clang::autortfm_no_sanitize]]` | Functions, records, global variables | Suppresses the AutoRTFM sanitizer for the function body. Orthogonal to the AutoRTFM mode — combine with `[[clang::autortfm(disable)]]` or `[[clang::autortfm(open)]]` as needed. |
+| `[[clang::autortfm_implicit_mode(mode)]]` | Parameters | When a lambda is passed as this parameter, the mode is implicitly applied to the lambda's call operator. |
+| `[[clang::noautortfm]]` | Functions, statements | **Deprecated.** Equivalent to `[[clang::autortfm(disable)]]`. |
+| `[[clang::autortfm_always_open]]` | Functions | **Deprecated.** Equivalent to `[[clang::autortfm(open)]]`. |
+| `[[clang::autortfm_always_open_no_sanitize]]` | Functions | **Deprecated.** Equivalent to `[[clang::autortfm(open)]] [[clang::autortfm_no_sanitize]]`. |
+| `[[clang::autortfm_assume_safe]]` | Functions | Marks a function as safe without verification. |
+| `[[clang::autortfm_ensure_safe]]` | Functions | Marks a function that must be verified safe. |
+
+**AutoRTFM modes** (from the `autortfm_mode` enum):
+
+| Mode | Value | Meaning |
+|------|-------|---------|
+| `enable` | 0 | Default. Function gets both open and closed variants. |
+| `disable` | 1 | No closed variant. Calling from closed code is a compile error. |
+| `infer` | 2 | Mode is inferred by the EarlyPass based on callees. |
+| `open` | 3 | Closed variant is a trampoline that transitions to open, calls the function, then transitions back. |
+| `internal` | 4 | Internal runtime function. Called directly without lookup in closed code. |
+
+The no-sanitize property is orthogonal to the mode and is carried by a
+separate `[[clang::autortfm_no_sanitize]]` attribute (LLVM
+`Attribute::AutoRTFMNoSanitize`). When a function is marked no-sanitize, the
+EarlyPass emits `autortfm_disable_sanitizer()` / `autortfm_enable_sanitizer()`
+brackets around the function body. The OpenSanitizerVisitor uses these
+brackets — which survive inlining — to identify sanitizer-suspended regions
+both in the original function and in any caller into which the body is
+inlined.
+
+**Attribute handling** is implemented in `clang/AutoRTFM/AutoRTFM.cpp`:
+- `handleAutoRTFMAttr()` validates the mode integer, optional condition expression,
+  and mutual exclusivity with deprecated attributes.
+- `GetMode()` resolves the effective mode for a declaration using the following
+  priority order:
+  1. **Legacy attributes** on the function itself (`AutoRTFMAlwaysOpenAttr`,
+     `AutoRTFMAlwaysOpenNoSanitizeAttr`, `NoAutoRTFMAttr`). For function template
+     specializations, also checks the primary template. These do **not** propagate
+     to nested lambdas or local functions.
+  2. **`AutoRTFMAttr`** on the function or any enclosing declaration (class, namespace)
+     via `OuterOf()`. These **do** propagate to nested lambdas and local functions.
+  3. **Template/std heuristic**: unannotated functions in a template context (function
+     template specializations, members of class template specializations, local
+     functions inside template bodies, or `std::` namespace functions) default to
+     `infer` if the body is available, not `dllimport`, and not an `extern template`
+     declaration.
+  4. **Default**: `enable`.
+- `ApplyImplicitAutoRTFMMode()` is called from `SemaExpr.cpp` and `SemaOverload.cpp`
+  during argument gathering; it propagates `autortfm_implicit_mode` from parameter
+  declarations to inline lambda arguments.
+
+**Template instantiation** is handled in `SemaTemplateInstantiateDecl.cpp`:
+`instantiateDependentAutoRTFMAttr()` re-evaluates condition expressions in the
+instantiation context for both function and record declarations.
+
+**Lambda support:** `ParseExprCXX.cpp` allows `[[clang::autortfm]]` on lambda
+expressions without triggering the C++20 compatibility warning. `SemaLambda.cpp`
+propagates the attribute from the lambda's call operator to its static invoker
+(the function-pointer conversion target).
+
+**Redeclaration checking:** `SemaDecl.cpp` requires that if a redeclaration has
+`[[clang::autortfm]]`, the first declaration must also have it.
+
+### Compile-Time Intrinsics
+
+Two new keywords are added in `TokenKinds.def` as `UNARY_EXPR_OR_TYPE_TRAIT`:
+
+**`__autortfm_get_mode(expr)`** -- returns the `autortfm_mode` of a type or function
+as a compile-time `int`. Implemented as `UETT_AutoRTFMGetMode`. Evaluation is handled
+in `ExprConstant.cpp` via `AutoRTFM::EvaluateAutoRTFMGetMode()`.
+
+Supported operand forms:
+- `__autortfm_get_mode(MyClass)` -- mode of a record type.
+- `__autortfm_get_mode(myFunction)` -- mode of a function.
+- `__autortfm_get_mode(__autortfm_declcall(obj.method(args)))` -- resolves overloads
+  to determine the exact callee, then returns its mode.
+
+**`__autortfm_declcall(call-expr)`** -- resolves a call expression to its declaration
+without actually calling it. Only valid as the operand of `__autortfm_get_mode`.
+Using it elsewhere produces `err_autortfm_declcall_invalid_usage`. Implemented as
+`UETT_AutoRTFMDeclcall`.
+
+The `Stmt.h` bit-field for `UnaryExprOrTypeTrait::Kind` is widened from 3 to 4 bits
+to accommodate these new values.
+
+### CodeGen Integration
+
+**Mode resolution** (`clang/AutoRTFM/ModeResolution.cpp`):
+
+The frontend owns the entirety of AutoRTFM mode logic. A per-Translation-Unit
+`clang::AutoRTFM::ModeTracker` is allocated lazily on first request and torn down
+in Sema's destructor. It:
+
+- Receives every function body via `Sema::ActOnFinishFunctionBody` →
+  `RecordFunctionBody(Sema&, FunctionDecl*, Stmt*)`. The body is walked through
+  `clang::CFG` (with `AddImplicitDtors` + `AddTemporaryDtors`) and a `CallEdgeCollector`
+  to gather direct call edges, including implicit constructor calls
+  (`CXXConstructExpr`) and CFG-injected destructor edges
+  (`CFGAutomaticObjDtor` / `CFGTemporaryDtor`). Lambda call operators are NOT walked
+  here (they are recorded separately when their own definitions finish).
+- Computes per-call `Guarded` flags by:
+  - Detecting open-only basic blocks via CFG dominance from guard conditions
+    (`if (autortfm_is_closed()) ...`, `if (autortfm_is_context_status(on_track))`,
+    or wrappers annotated `[[clang::autortfm_inlined_query]]`). Polarity is tracked
+    through `!`, `==`/`!=` against boolean/integer literals, and short-circuit `||`.
+  - Recognising `UnreachableIfTrue` wrappers (annotated wrappers whose body is
+    `if (C-API-call) { noreturn(); }`) as in-block guards: code after such a call in
+    the same basic block is open-only.
+  - Pre-walking the body to record every `Stmt*` under any static-local
+    initialiser; the call-edge collector skips calls inside that set
+    entirely because the frontend wraps each static-local init body with
+    `begin_mode(open)` markers (see [Mode Region Markers](#mode-region-markers))
+    so it runs in open mode, outside the enclosing function's transactional
+    flow.
+- Resolves modes on demand. `ResolveMode(FD)` returns the final mode for a
+  FunctionDecl. The implementation routes through:
+  1. The side-table for explicitly-resolved entries (external `disable` mappings,
+     prior infer-resolution results).
+  2. `GetMode(FD)` for non-`infer` declared modes.
+  3. The infer-resolution algorithm (called lazily when the call graph is dirty)
+     for `infer` functions: an inferred function with an unguarded edge to a
+     disabled function resolves to `disable`; this propagates backward through the
+     `called-by` graph; remaining inferred functions become `enable`.
+  4. Mutually recursive infer functions: the called-by worklist resolves
+     every member of an infer-mode cycle consistently, so the on-demand
+     path never returns `infer`.
+- Applies external mapping files (`-autortfm-mappings`) lazily via
+  `ApplyExternalMappings`. The same parser
+  (`llvm/AutoRTFM/ParseExternalMappings.cpp`) is shared with the LLVM-side
+  InstrumentationPass. Functions whose mangled name matches a `disable` entry
+  are stamped to `disable` in the side table; the open-to-closed rewrite
+  mappings are still applied by the LLVM-side InstrumentationPass.
+- Validates the call graph at `Sema::ActOnEndOfTranslationUnit` (via
+  `Finalize`). For each unguarded call edge from an AutoRTFM-enabled function to
+  a disabled function, emits a primary `err_autortfm_call_disabled_from_enabled`
+  diagnostic at the call-site source location, walks the
+  `InferredDisableReason` chain to emit one
+  `note_autortfm_call_chain_via_inferred` note per intermediate inferred
+  function, and finally emits `note_autortfm_disabled_callee_declared_here` at
+  the explicit-disable root. The `-mllvm -autortfm-no-validate-disabled-calls`
+  switch suppresses the validator (the frontend looks up the LLVM-registered
+  `cl::opt` of that name at runtime, so the flag controls both layers).
+
+`__autortfm_get_mode` constant-expression evaluation (`AutoRTFM.cpp`'s
+`EvaluateAutoRTFMGetMode`) routes through `ModeTracker::ResolveMode`, so
+queries against `infer` functions return the resolved mode (`enable` or
+`disable`) at constant-eval time. This lets
+`static_assert(__autortfm_get_mode(F) != autortfm_mode_infer)` and
+`if constexpr` selection on `__autortfm_get_mode` work as expected.
+
+**CodeGen attribute hooks** in `CodeGenModule.cpp` delegate to the out-of-tree
+`AutoRTFM.cpp`:
+
+- **`SetFunctionAttributes()`** -- called for function declarations. Calls
+  `ModeTracker::ResolveMode` (via the `AutoRTFM.cpp` thin wrapper) and stamps the
+  resolved mode in the `Attribute::AutoRTFM` integer attribute on the LLVM
+  function. The stamped value is never `infer` -- the EarlyPass sees only
+  `enable` / `disable` / `open` / `internal`. Does not add `noinline` -- mode
+  region markers (see [Mode Region Markers](#mode-region-markers)) encode mode
+  boundaries into the IR so inlined code retains its mode information.
+
+- **`SetLLVMFunctionAttributesForDefinition()`** -- called for function
+  definitions. Re-evaluates the mode now that the definition is available
+  (template bodies may not have been instantiated when `SetFunctionAttributes`
+  was first called). Also handles `autortfm_assume_safe` and
+  `autortfm_ensure_safe` string attributes.
+
+**Pass registration** in `BackendUtil.cpp`:
+
+- Reads external mapping file paths from `LangOpts.AutoRTFMFunctionMappingFiles`
+  and parses them via `AutoRTFM::ParseExternalMappings()`.
+- Registers `EarlyPass` at pipeline-start.
+- Registers `InstrumentationPass` at optimizer-last.
+- Both passes receive a shared `FExternalMappings` object and the `AutoRTFM` /
+  `AutoRTFMSanitizer` language option flags.
+
+### Mode Region Markers
+
+The frontend (`clang/AutoRTFM/CodeGen.cpp`) emits `autortfm_begin_mode(i32)` /
+`autortfm_end_mode(ptr, i32)` markers around call sites and static-local
+initializers whose effective mode differs from the surrounding scope. Markers
+survive inlining and are converted to runtime calls (or stripped) later in the
+LLVM `InstrumentationPass` by `ConvertModeMarkers()`. The frontend uses
+standard Clang `EHScopeStack` cleanups so the unwind path emits `end_mode` in
+LIFO order alongside ABI-pushed cleanups (`__cxa_guard_abort`, destructors).
+
+**Call-site markers** (`BeginCallSiteMarker` / `AddMustTailBundle` /
+`EndCallSiteMarker`, called from `CGCall.cpp`'s `EmitCall`) wrap a call when
+the (caller, callee) mode matrix says a marker is needed:
+
+```text
+    callee →
+caller    |  enable  |  disable |  open     |  internal |
+↓ --------+----------+----------+-----------+-----------|
+ enable   | skip (1) | skip (2) |  emit (3) |  emit (3) |
+ disable  | skip (4) | skip (1) |  skip (5) |  emit (7) |
+ open     | skip (4) | skip (6) |  skip (1) |  emit (7) |
+ internal | skip (4) | skip (6) |  skip (5) |  skip (1) |
+```
+
+- (1) Same caller/callee mode -- marker would be a no-op.
+- (2) Compile-time error from the disabled-call validator.
+- (3) Marker required so `ClosedInstrumentationVisitor` recognises the inlined
+  body and `ConvertModeMarkers` inserts `maybe_throw` at the
+  `open -> enabled` transition.
+- (4) Non-enabled callers call the open variant -- no transition.
+- (5) `maybe_throw` is only emitted at an `open -> enabled` edge.
+- (6) Already in open mode.
+- (7) Sanitizer-only: marks the inlined internal body so
+  `OpenSanitizerVisitor` sees it as internal and doesn't emit
+  `autortfm_sanitizer_open_write` for its writes.
+
+Caller mode is resolved from `CGF.CurCodeDecl` (not `CurFuncDecl`) so a
+lambda's call operator resolves its own mode rather than its enclosing
+function's. Direct calls only: virtual / indirect call sites have no callee
+`FunctionDecl` and are left for the LLVM-side lookup wrapper. AutoRTFM C-API
+status queries (`autortfm_get_context_status`, `autortfm_is_context_status`)
+are skipped by name so the LLVM-side `PostProcessAutoRTFMCalls` constant-fold
+still applies.
+
+The IR shape of a wrapped call mirrors Clang's RAII call-to-invoke promotion:
+
+```llvm
+  ; CallInst (nounwind or exceptions disabled):
+  %h = call ptr @autortfm_begin_mode(i32 MODE)
+  call void @target(ARGS...)
+  call void @autortfm_end_mode(ptr %h, i32 MODE)
+
+  ; InvokeInst or promoted CallInst:
+  %h = call ptr @autortfm_begin_mode(i32 MODE)
+  invoke void @target(ARGS...)
+    to label %normal unwind label %callsite_cleanup
+  normal:
+    call void @autortfm_end_mode(ptr %h, i32 MODE)
+  callsite_cleanup:  ; WinEH: cleanuppad + cleanupret to original unwind
+                     ; Itanium: cloned landingpad with end_mode inserted
+    call void @autortfm_end_mode(ptr %h, i32 MODE)
+```
+
+The `i32 MODE` argument on `end_mode` prevents the optimizer from merging
+`end_mode` calls of different modes: if two `begin_mode` handles of different
+modes converged at a phi node, a single mode-less `end_mode` could otherwise
+be hoisted to the join point and collapse two distinct mode pops into one.
+
+`musttail call` + `ret` must stay adjacent, so `end_mode` cannot be placed
+between them. Pending (handle, mode) pairs are attached as an
+`"autortfm.end_modes"` operand bundle, which survives inlining:
+
+```llvm
+  musttail call void @target(ARGS...) [ "autortfm.end_modes"(ptr %h1, i32 M1, ptr %h2, i32 M2) ]
+  ret void
+```
+
+`ConvertModeMarkers` in the InstrumentationPass strips the bundle if the call
+is still musttail at conversion time, or emits explicit `end_mode` calls after
+the call if it decayed to a regular call (e.g. an `alwaysinline` parent got
+inlined and the musttail lost its tail position).
+
+When the enclosing function is `noexcept`, Clang's `EHScopeStack::pushCleanup`
+demotes EHCleanups inside the terminate scope and skips the cleanup body on
+the EH path. `EndCallSiteMarker` detects this case at push time and, after
+the call is emitted, splices a manual cleanup pad (`landingpad` + `resume`
+on Itanium, `cleanuppad` + `cleanupret` on WinEH) onto the invoke's unwind
+edge so `end_mode` still runs before terminate.
+
+**Static-local-init markers** (`BeginStaticInitMarker` / `EndStaticInitMarker`,
+called from `CGDeclCXX.cpp`'s `EmitCXXGuardedInit`) bracket each static-local
+initializer body in an enable-mode caller with:
+
+```llvm
+  %h = call ptr @autortfm_begin_mode(i32 autortfm_mode_open)
+  call void @autortfm_pre_static_local_initializer()
+  ; <static-local init body>
+  call void @autortfm_post_static_local_initializer()
+  call void @autortfm_end_mode(ptr %h, i32 autortfm_mode_open)
+```
+
+`post_hook` runs BEFORE `end_mode` because
+`autortfm_post_static_local_initializer` is `AUTORTFM_DISABLE` (only has an
+open variant): calling it after `end_mode` switches us back to closed mode
+where the lookup would miss. The guard-acquire/release calls
+(`_Init_thread_header`/`_Init_thread_footer` on Windows,
+`__cxa_guard_acquire`/`__cxa_guard_release` on Itanium) stay outside the
+bracket; the LLVM-side closed instrumentation leaves them as direct calls
+rather than redirecting to a closed clone. The same noexcept-demotion
+patch-up as call-site markers applies: `EndStaticInitMarker` rewalks the
+basic blocks emitted by the init body and splices end_mode blocks onto any
+invoke whose unwind dest doesn't already carry one.
+
+### Clangd IDE Integration
+
+Clangd is enhanced to surface AutoRTFM mode information:
+
+- **Hover** (`Hover.cpp`/`Hover.h`): Shows the AutoRTFM mode in the hover card
+  header for functions and records that have an explicit mode.
+- **Inlay hints** (`InlayHints.cpp`): Displays the mode as a designator-style hint
+  before function declarations and lambda expressions.
+
+---
+
+## LLVM IR Changes
+
+### Function Attribute
+
+`Attributes.td` defines `AutoRTFM` as an `IntAttr` (integer-valued function
+attribute) with `IntersectPreserve` merge behavior. The integer value is the
+`autortfm_mode` enum cast to `uint64_t`.
+
+`Attributes.cpp` imports `llvm/AutoRTFM/Utils.h` to convert the integer to a
+human-readable string via `autortfm_mode_to_string()`.
+
+### Calling Convention
+
+`CallingConv.h` adds `AutoRTFM_Access = 1022`, a custom calling convention used for
+AutoRTFM runtime API calls (e.g., `autortfm_lookup_function`). This convention
+preserves nearly all registers (defined in `llvm/AutoRTFM/CallingConv.td`), minimizing
+register pressure at instrumentation call sites.
+
+The X86 backend registers this convention:
+- `X86CallingConv.td` includes `llvm/AutoRTFM/CallingConv.td` from the out-of-tree sources.
+- `X86RegisterInfo.cpp` returns the `CSR_64_AutoRTFM_Access` save list / reg mask
+  for this calling convention.
+
+The `CSR_64_AutoRTFM_Access` set preserves all registers except RAX, RCX, R11, RBP,
+and XMM0-XMM5, which are used for passing arguments and return values.
+
+### Bitcode Serialization
+
+`LLVMBitCodes.h` assigns `ATTR_KIND_AUTORTFM = 500` (well-separated from upstream
+attribute codes to avoid merge conflicts). `BitcodeReader.cpp` and
+`BitcodeWriter.cpp` handle reading/writing the integer attribute value.
+
+### Other IR Changes
+
+- **`FunctionAttrs.cpp`**: Functions with `autortfm_mode_open` are excluded from
+  the function-attribute inference SCC analysis. This prevents the optimizer
+  from inferring `readonly` or similar attributes on open-mode functions, which
+  would be incorrect because their closed trampolines do write to memory
+  (recording writes).
+
+- **`CodeExtractor.cpp`**: `Attribute::AutoRTFM` and `Attribute::AutoRTFMNoSanitize`
+  are added to the list of attributes safe to propagate when extracting code
+  regions into new functions.
+
+- **`TargetLoweringObjectFileImpl.cpp`**: ELF section naming is adjusted so that
+  closed functions (`__RTFM.<name>`) are placed in the same `.text` section as their
+  open counterpart. This is required because prefix data (holding the relative
+  address between open and closed functions) must be in the same section for
+  relocations to work correctly.
+
+---
+
+## LLVM Passes
+
+Both passes are registered in `PassRegistry.def` as `MODULE_PASS`:
+- `autortfm-early` -> `AutoRTFM::EarlyPass()`
+- `autortfm-instrumentation` -> `AutoRTFM::InstrumentationPass()`
+
+### EarlyPass
+
+Runs before optimization. Implemented by `AutoRTFMEarlyPassImpl` in `Passes.cpp`.
+Reads frontend-resolved modes via the `autortfm` integer attribute and never
+observes `infer`. Mode resolution, external `disable` mapping application,
+disabled-call validation, and call-site / static-init marker emission all live
+in the Clang frontend (see [CodeGen Integration](#codegen-integration) and
+[Mode Region Markers](#mode-region-markers)).
+
+#### 1. External Mapping Registration (`RegisterExternalMappings`)
+
+Diagnoses non-inlinable open->closed mappings. As a safety net it also stamps
+`autortfm_mode_disable` on disable-mapped functions; under the standard
+`-fautortfm` flow the frontend has already applied disable via
+`ModeTracker::ApplyExternalMappings` (see [CodeGen Integration](#codegen-integration)),
+so this path matters only for opt-driven IR inputs that bypassed clang.
+
+#### 2. Sanitizer Calls (`EmitSanitizerCalls`)
+
+For functions carrying the `AutoRTFMNoSanitize` attribute, when the sanitizer is
+enabled, inserts `autortfm_disable_sanitizer() -> ptr` at the function entry and
+`autortfm_enable_sanitizer(ptr handle)` before every exit terminator. This is
+independent of mode markers -- markers handle mode tracking, direct calls handle
+sanitizer suspension.
+
+The disable/enable bracket pair survives inlining, so it remains visible at the
+correct boundaries when a no-sanitize function body is inlined into another
+function. The OpenSanitizerVisitor performs a single RPOT pre-walk
+(`PrepareBrackets()`) that maps every interior instruction to its innermost
+disable_sanitizer, records each (disable, enable) pair, and pre-marks brackets
+as "used" when their interior contains a non-no_sanitize call or an
+instrumentable store/atomic. After the visitor walk,
+`EraseUnusedBrackets()` drops any pair whose disable was never marked
+used.
+
+Exit terminators include `ret`, `resume` (Itanium unwind), `unreachable`, and
+`cleanupret` to caller (WinEH unwind).  For musttail paths, `enable_sanitizer` is
+placed before the musttail call (the sanitizer must be re-enabled before transferring
+control, unlike mode markers which defer via bundles).
+
+**Exception cleanup:** For `AutoRTFMNoSanitize` functions that can unwind (not
+marked `nounwind`), potentially-throwing call instructions are converted to
+`invoke` with a cleanup landing pad that calls `enable_sanitizer`. This ensures
+the sanitizer is re-enabled on the unwind path.
+
+- **Itanium EH** (Linux): `landingpad { ptr, i32 } cleanup` + `enable_sanitizer` +
+  `resume`.
+- **WinEH** (Windows MSVC): `cleanuppad within none []` + `enable_sanitizer` with
+  `"funclet"` bundle + `cleanupret from %pad unwind to caller`.
+
+### InstrumentationPass
+
+Runs after optimization. Implemented by `AutoRTFMInstrumentationPassImpl` in
+`Passes.cpp`. This is the core of the AutoRTFM compiler.
+
+#### 1. External Mapping Registration
+
+Processes external mapping files to register explicit open-to-closed mappings,
+self-mappings (function maps to itself), and disabled functions in the
+`InstrumentedFunctionMap`.
+
+#### 2. Function Cloning (`CloneFunctions`)
+
+For each eligible function:
+- Creates a new function with the `__RTFM.` prefix, copying all attributes,
+  personality, prefix/prologue data, and section assignment.
+- **Enabled functions**: The closed clone's body will be instrumented.
+- **Open-mode functions**: A trampoline is built that brackets the call with
+  `begin_mode` / `end_mode` markers:
+
+  ```llvm
+  __RTFM.foo:
+    %h = call ptr @autortfm_begin_mode(i32 MODE)
+    call foo(ARGS...)
+    call void @autortfm_end_mode(ptr %h, i32 MODE)
+    ret
+  ```
+
+  The trampoline is an enabled-mode function, so `ConvertModeMarkers()` converts
+  those markers to `maybe_throw()`. The open function body itself is left
+  **unmodified**.
+
+  The call-site markers the frontend places around calls to the open function
+  (see [Mode Region Markers](#mode-region-markers)) serve a separate purpose:
+  they survive inlining, so that when an open function is inlined directly
+  into a closed clone (bypassing the trampoline), `ConvertModeMarkers()` still
+  inserts `maybe_throw()` at the correct point within the closed clone.
+  Sanitizer suspension for `AutoRTFMNoSanitize` functions is handled by direct
+  `disable_sanitizer`/`enable_sanitizer` calls emitted by `EmitSanitizerCalls()`,
+  not by mode markers.
+- **Linkage mapping**: `internal`, `linkonce_odr`, `weak_odr`, and
+  `available_externally` all map to `internal` linkage for closed variants.
+  External linkage is preserved.
+
+Functions excluded from cloning:
+- Global constructors/destructors
+- Disabled, internal, or open-mode functions
+- Functions only registered via `atexit` / `__cxa_atexit`
+- Functions only passed as the lambda argument to `autortfm_open`,
+  `autortfm_open_no_sanitize`, or `autortfm_transact_then_open` (they run in
+  an open context and need no closed variant)
+- Internal/linkonce_odr functions whose only callers are themselves excluded
+  (iterative fixed-point)
+
+#### 3. Post-Processing AutoRTFM Runtime Calls (`PostProcessAutoRTFMCalls`)
+
+Simplifies runtime calls after optimization:
+
+| Runtime Call | Converted to |
+|-------------|--------------|
+| `autortfm_is_closed()` in closed code | `true` (unless inside an inlined open region — then `false`) |
+| `autortfm_is_closed()` in open code | `false` |
+| `autortfm_get_context_status()` in closed code | `autortfm_status_on_track` constant |
+| `autortfm_get_context_status()` in open code | Left as-is |
+| `autortfm_begin_mode(M)` | Stripped |
+| `autortfm_end_mode(h, M)` where IsOpen(M) and outermost open in closed context | `autortfm_maybe_throw()` |
+| `autortfm_end_mode(h, M)` otherwise | Stripped |
+| `autortfm_open(lambda)` in closed code | Left as-is (runtime transition) |
+| `autortfm_open(lambda)` in open code | Inlined: direct call to lambda |
+| `autortfm_open_no_sanitize(lambda)` in open code | Inlined: direct call to lambda |
+| `autortfm_transact_then_open(lambda)` in open code | Left as-is (runtime call) |
+| `autortfm_lookup_function(fn)` | Replaced with known closed pointer |
+
+#### 4. Closed Instrumentation (`ClosedInstrumentationVisitor`)
+
+Visits every instruction in closed function bodies. This is the core transactional
+instrumentation.
+
+**Store instructions:**
+- Skipped for stack allocas and freshly heap-allocated memory (these don't need
+  transaction logging).
+- For 1/2/4/8-byte stores: calls fast-path `autortfm_record_write_N(ptr)`.
+- For other sizes: calls generic `autortfm_record_write(ptr, size)`.
+- For masked stores (e.g. AVX `_mm_maskstore`): calls
+  `autortfm_record_masked_write(ptr, mask, num_mask_bits, value_size_bytes)`.
+- If address-space redirection is enabled: splits into conditional paths based on
+  pointer sign bit (negative = redirect to `autortfm_redirected_store`).
+
+**Load instructions:**
+- For address space 0 with redirection: conditional redirect similar to stores.
+- For non-zero address spaces: unconditional redirect to `autortfm_redirected_load`.
+
+**Memory intrinsics:**
+- `memcpy`, `memmove`, `memset` are replaced with `autortfm_memcpy`,
+  `autortfm_memmove`, `autortfm_memset` (or `_redirectable` variants).
+
+**Atomics:**
+- `AtomicCmpXchgInst` and `AtomicRMWInst` are flagged as unsupported instructions
+  (atomics are a transactional hazard).
+
+**Calls:**
+- Calls are deferred to avoid modifying the CFG during iteration.
+- Certain inline assembly is allowed (empty, `nop`, `prfm`, `mrs`).
+- Known safe functions (ASan intrinsics, AutoRTFM runtime functions) are skipped.
+- For ASan memory functions, a `record_write` is injected before the call.
+- Read-only / no-access functions are skipped.
+- All other calls are processed in the deferred-call phase.
+
+**Deferred call processing:**
+- Calls to disabled functions: skipped (validation is handled by the frontend).
+- Calls to internal-mode functions: left as direct calls.
+- Calls to open-annotated functions: not deferred -- the frontend wraps these
+  call sites with `begin_mode`/`end_mode` markers (see
+  [Mode Region Markers](#mode-region-markers)), placing them in the mode skip
+  set so `ClosedInstrumentationVisitor` never defers them. `ConvertModeMarkers()`
+  converts the markers to `maybe_throw()`.
+- Calls to AEM-mapped functions: rewired to their explicit closed variants.
+- Calls with a known closed clone in the map: rewired directly.
+- Unknown calls: a lookup mechanism is generated (see below).
+
+#### 5. Function Lookup Generation
+
+For function pointers and virtual calls, `autortfm_lookup_function()` is inserted
+inline to resolve the closed variant at runtime.
+
+For known named **non-variadic** functions without a closed variant in the current
+TU, a two-function `linkonce_odr` pair is generated that avoids call-site register
+pressure on the common (cache-hit) path via must-tail calls:
+
+```
+__RTFM.$cached_var.<name>  (global, weak ref to __RTFM.<name> or null)
+
+__RTFM.$lookup_and_call_slow.<mangled_name>(ARGS):
+  result = autortfm_lookup_function(@<name>)
+  store result -> @__RTFM.$cached_var.<name>
+  musttail call result(ARGS)
+
+__RTFM.$lookup_and_call.<mangled_name>(ARGS):
+  cached = load @__RTFM.$cached_var.<name>
+  if (unlikely cached == null):
+    musttail call __RTFM.$lookup_and_call_slow.<name>(ARGS)
+  else:
+    musttail call cached(ARGS)
+```
+
+For known named **variadic** functions (where must-tail forwarding of `...` args is
+not possible), the simpler pointer-returning wrapper is used instead:
+
+```
+__RTFM.$lookup.<mangled_name>:
+  cached = load @__RTFM.$cached_var.<name>
+  if (cached != null) return cached
+  result = autortfm_lookup_function(@<name>)
+  store result -> @__RTFM.$cached_var.<name>
+  return result
+```
+
+The global cache variable is initialized with a weak reference to `__RTFM.<name>`
+(or on Windows, uses `/alternatename` linker metadata to fall back to
+`autortfm_llvm_missing_function`).
+
+#### 6. Redundant Store Recording Elimination
+
+After instrumentation, `RemoveRedundantStoreRecordings()` uses dominator and
+post-dominator trees to eliminate `autortfm_record_write` calls that are dominated
+by another call to the same pointer with equal or greater size.
+
+#### 7. Redundant Lookup Elimination
+
+`RemoveRedundantLookupCalls()` uses dominator trees to eliminate repeated
+`autortfm_lookup_function()` calls for the same function pointer within a function.
+
+#### 8. Magic Prefix Data (`ApplyMagicConstant`)
+
+Every function gets prefix data enabling O(1) open-to-closed lookup at runtime:
+- If the function has a closed variant: stores the closed function pointer (Windows)
+  or a relative offset (Linux) with a magic constant in the upper bits.
+- If no closed variant: stores zero.
+- Disabled via `-autortfm-no-magic-prefix` for shared objects where relocations
+  aren't feasible.
+
+On Windows, the patched `IMAGE_COMDAT_SELECT_ANY` selector in
+`lld/COFF/InputFiles.cpp` (see [Platform Differences](#platform-differences))
+makes this prefix data sufficient on its own to recover every closed variant
+at runtime: when two `linkonce_odr` template instantiations with the same name
+collide, the linker keeps the one whose prefix bytes are non-zero. The Windows
+build therefore skips emitting the global open-to-closed table that the Linux
+build still relies on (see [Global Constructor Injection](#10-global-constructor-injection)).
+
+#### 9. ICF Defeat (`DefeatTheDreadedICF`)
+
+Linker Identical Code Folding (ICF) would merge functions with identical bodies,
+breaking the open-to-closed mapping (two open functions that happen to have the same
+body would share a single address, but they have different closed variants).
+
+Unique inline assembly is injected at the start of every non-instrumented function
+using a Fibonacci hash of the function name:
+- x86: `mov $hash, %eax`
+- AArch64: `movz x9, $lo` / `movk x9, $hi, lsl 16`
+
+#### 10. Global Constructor Injection
+
+A global constructor `__RTFM.$ctor` is created that:
+1. Calls `autortfm_check_abi()` with compiler version constants.
+2. **Linux only**: Calls `autortfm_register_open_to_closed_functions()` with a
+   table of all open-to-closed function pointer pairs. On Windows the
+   registration step is skipped entirely: the combination of magic prefix data
+   plus the custom `IMAGE_COMDAT_SELECT_ANY` handling in
+   `lld/COFF/InputFiles.cpp` (see [Platform Differences](#platform-differences))
+   guarantees the linker keeps the prefix-bearing COMDAT variant, so the
+   runtime can always recover the closed function via the open function's
+   prefix data, with no global fallback table needed.
+
+#### 11. Open Sanitizer (`OpenSanitizerVisitor`)
+
+When `-fsanitize=autortfm` is enabled, the open sanitizer instruments write
+operations with calls to `autortfm_sanitizer_open_write(ptr, size)`. This allows the
+runtime to detect when the same memory is written in both open and closed code within
+a single transaction (a common source of silent rollback failures).
+
+Every function is visited, including closed clones, internal-mode bodies, and
+`AutoRTFMNoSanitize` bodies. For each function, the visitor uses one analysis
+plus an in-pass bracket walker to determine which instructions need sanitizer
+instrumentation:
+
+- `ComputeInstructionModes()` finds instructions in `open` or `disable` mode
+  regions (sanitizer-relevant scope).
+- `OpenSanitizerVisitor::PrepareBrackets()` walks F in reverse post-order to
+  build a per-instruction map identifying the innermost
+  `autortfm_disable_sanitizer()` enclosing each instruction (sanitizer-suspended
+  scope), and pre-marks brackets as "used" when their interior contains a
+  non-no_sanitize call or an instrumentable store/atomic.
+
+An instruction is instrumented iff it is in the first set AND not inside any
+bracket. After the visitor walk, `EraseUnusedBrackets()` drops any
+`(disable, enable)` pair whose disable was never marked used, so the
+runtime-cost of unneeded brackets is paid only when the bracket is doing real
+sanitizer-suspension work.
+
+Mode-region scoping:
+
+- **Uninstrumented (open) function variants**: the base mode is `open`, so all
+  instructions outside any marker are instrumented. Instructions in `open` or
+  `disable` mode regions (from call-site markers or inlined code) are also
+  instrumented.
+- **Closed clones**: the base mode is `enable`, so instructions outside any
+  marker (closed code) are NOT instrumented. Only instructions inside inlined
+  `open` or `disable` mode regions (from call-site markers) are instrumented.
+
+No-sanitize bracket pairs are emitted by `EmitSanitizerCalls()` at the
+entry/exits of every `AutoRTFMNoSanitize` function. The bracket calls survive
+inlining, so when a no-sanitize function body is inlined into another
+function, the brackets remain at the inlined boundaries and naturally exclude
+the inlined code from sanitizer instrumentation.
+
+Internal-mode functions do not get bracketed. Two complementary
+mechanisms keep their writes from being instrumented:
+- Each non-inlined internal-mode function is visited with
+  `BaseMode=internal`, which is not in `TargetModes={open, disable}`, so
+  `ComputeInstructionModes()` returns no instructions for the body.
+- For inlined internal bodies, the frontend wraps every
+  non-internal -> internal call site (sanitizer-only cells `D x I` and
+  `O x I`, in addition to the always-on `E x I`) with
+  `begin_mode(internal)` / `end_mode(internal)` markers (see
+  [Mode Region Markers](#mode-region-markers)). Once the callee is
+  inlined, the markers wrap the inlined region so
+  `ComputeInstructionModes()` classifies its instructions as internal
+  mode and the visitor skips them.
+
+A nested `open` region inside an `internal` function is still
+instrumented (its effective mode is `open`, which is in `TargetModes`).
+
+The open sanitizer is simpler than the closed visitor:
+- Only instruments writes (not reads).
+- Does not replace instructions, only adds monitoring calls before them.
+- Handles stores, atomic operations, and memory intrinsics.
+- Skips stack allocas and freshly heap-allocated memory.
+
+---
+
+## Out-of-Tree Sources
+
+All substantive implementation lives under `Engine/Programs/EpicClang/`:
+
+| Path | Purpose |
+|------|---------|
+| `Source/clang/AutoRTFM/AutoRTFM.h` | Clang-side API: attribute handling, mode queries, CodeGen hooks |
+| `Source/clang/AutoRTFM/AutoRTFM.cpp` | Implementation of the above |
+| `Source/clang/AutoRTFM/CodeGen.h/.cpp` | Mode region marker emission (call-site and static-local-init brackets) |
+| `Source/clang/AutoRTFM/ModeResolution.h/.cpp` | `ModeTracker`: per-TU call-graph harvest, infer resolution, external `disable` mapping, validator |
+| `Source/llvm/AutoRTFM/Passes.h` | Pass class declarations (`EarlyPass`, `InstrumentationPass`) |
+| `Source/llvm/AutoRTFM/Passes.cpp` | Main pass implementations (~3200 lines) |
+| `Source/llvm/AutoRTFM/BasicTypes.h/.cpp` | Cached LLVM type references (`Int8`, `Ptr`, etc.) |
+| `Source/llvm/AutoRTFM/CallingConv.td` | X86 callee-saved register set for `AutoRTFM_Access` CC |
+| `Source/llvm/AutoRTFM/ClosedInstrumentationVisitor.h/.cpp` | `InstVisitor` for closed function instrumentation |
+| `Source/llvm/AutoRTFM/OpenSanitizerVisitor.h/.cpp` | `InstVisitor` for open sanitizer instrumentation |
+| `Source/llvm/AutoRTFM/ImportedFunctions.h/.cpp` | Lazy declarations of 40+ runtime API functions |
+| `Source/llvm/AutoRTFM/InstrumentedFunctionMap.h/.cpp` | Bidirectional open-to-closed function map |
+| `Source/llvm/AutoRTFM/ModeStackWalker.h` | RPOT walker that tracks the active mode-marker stack per instruction |
+| `Source/llvm/AutoRTFM/ParseExternalMappings.h/.cpp` | Parser for external function mapping files |
+| `Source/llvm/AutoRTFM/ForceFixupCall.h/.cpp` | Ensures correct calling convention/attributes on runtime calls |
+| `Source/llvm/AutoRTFM/Utils.h/.cpp` | Shared utilities: mode get/set, demangling, allocation analysis |
+| `Source/llvm/AutoRTFM/Diagnostics.h` | RAII-based diagnostic emission infrastructure |
+| `Lit/` | Compiler test suite (FileCheck-based lit tests) |
+
+The Source files are compiled into the LLVM tree via `PARTIAL_SOURCES_INTENDED`
+directives in `llvm/lib/Transforms/Instrumentation/CMakeLists.txt` and
+`clang/lib/AST/CMakeLists.txt`, with paths spelled relative to the
+`${EPIC_CLANG_DIR}` CMake variable (e.g. `${EPIC_CLANG_DIR}/Source/llvm/AutoRTFM/Passes.cpp`).
+
+---
+
+## Naming Conventions
+
+| Pattern | Example | Meaning |
+|---------|---------|---------|
+| `__RTFM.<name>` | `__RTFM._Z3foov` | Closed variant of function `foo` |
+| `__RTFM.$lookup.<name>` | `__RTFM.$lookup._Z3barv` | Lookup-and-cache wrapper for `bar` (variadic functions only; returns a function pointer) |
+| `__RTFM.$lookup_and_call.<name>` | `__RTFM.$lookup_and_call._Z3barv` | Fast lookup-and-call wrapper for non-variadic `bar`; uses a must-tail call so the cached-hit path has zero overhead |
+| `__RTFM.$lookup_and_call_slow.<name>` | `__RTFM.$lookup_and_call_slow._Z3barv` | Slow path of the above; performs the actual `autortfm_lookup_function` call, stores the result, then tail-calls it |
+| `__RTFM.$cached_var.<name>` | `__RTFM.$cached_var._Z3barv` | Global cache for looked-up closed pointer |
+| `__RTFM.$ctor` | | Per-TU global constructor |
+| `__RTFM.$abi` | | ABI version check function |
+| `$autortfm_static_init` | | Extracted static local initializer |
+| `autortfm_*` | `autortfm_record_write` | Runtime API function (implemented in the runtime) |
+| `autortfm_debug_dump_ir` | | Debug utility: dumps containing function's IR at each pipeline stage |
+
+---
+
+## Platform Differences
+
+| Concern | Windows | Linux / Other |
+|---------|---------|---------------|
+| Static local init guards | `_Init_thread_header` / `_Init_thread_footer` | `__cxa_guard_acquire` / `__cxa_guard_release` |
+| Missing function fallback | `/alternatename` linker directive | `ExternalWeakLinkage` (null check) |
+| Magic prefix data | Absolute pointer to closed function | Relative offset (PC-relative) |
+| Open-to-closed registration in `__RTFM.$ctor` | Skipped (see Comdat::Any handling below) | `autortfm_register_open_to_closed_functions` with a fallback table |
+| Comdat groups | Used for `linkonce_odr` lookup wrappers; `IMAGE_COMDAT_SELECT_ANY` is patched in `lld/COFF/InputFiles.cpp` to prefer the section whose magic prefix data is non-zero, so an instrumented TU's open function wins over a competing uninstrumented copy of the same `linkonce_odr` instantiation | Used on ELF, not on Mach-O |
+| ELF section placement | N/A | Closed functions share open function's `.text` section (for prefix data relocations) |
+
+---
+
+## Command-Line Options (LLVM Pass)
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `-autortfm-verify` | off | Runs LLVM module verification after each pass phase |
+| `-autortfm-no-magic-prefix` | off | Disables prefix data for open-to-closed lookup (for shared objects) |
+| `-autortfm-closed-static-linkage` | off | Uses static linkage for known closed functions (errors on missing) |
+| `-autortfm-error-on-unsupported` | off | Turns unsupported-instruction warnings into errors |
+| `-autortfm-enable-redirection-instrumentation` | off | Enables load/store redirection for non-zero address space pointers |
+| `-autortfm-no-validate-disabled-calls` | off | Disables compile-time validation of enabled functions calling disabled functions |
+
+---
+
+## Building the Compiler
+
+The EpicClang compiler toolchain (which hosts AutoRTFM) is built using a Go
+build script at `Engine/Programs/EpicClang/build.go`.
+
+### Prerequisites
+
+- **Go compiler** -- download from https://go.dev/doc/install
+- **`UE_SDKS_ROOT`** environment variable -- must point to the UE SDK root directory
+- **Perforce (`p4`)** -- required for deployment steps
+- **Git** -- required for fetching LLVM source
+
+The script automatically locates other tools (CMake, Ninja, Python) from the UE
+engine tree.
+
+### Basic Usage
+
+Run from anywhere within the UE project tree:
+
+```
+go run Engine/Programs/EpicClang/build.go
+```
+
+This runs the default actions: **build**, **test**, **deploy**.
+
+### Actions
+
+Actions are positional arguments that control which phases to run. If no actions are
+specified, the defaults (build, test, deploy) are used. Specify one or more to run
+only those phases.
+
+| Action | Default | Description |
+|--------|---------|-------------|
+| `clean` | no | Deletes build/install/test directories before building |
+| `genpgo` | no | Builds a PGO-instrumented compiler, compiles FortniteServer targets with it, and merges the resulting profraw files into profdata |
+| `build` | yes | Builds compiler-rt, Clang for Windows, and Clang for Linux (cross-compiled) |
+| `test` | yes | Runs the AutoRTFM lit test suite (both with and without `-autortfm-verify`) |
+| `deploy` | yes | Copies built binaries to the deployment directories and p4 reconciles them |
+
+Examples:
+```bash
+# Full rebuild from clean
+go run build.go clean build test deploy
+
+# Build only, no tests or deployment
+go run build.go build
+
+# Run tests only (assumes a previous build exists)
+go run build.go test
+
+# Deploy only (copies previously built artifacts)
+go run build.go deploy
+
+# Generate PGO profile data
+go run build.go genpgo
+```
+
+### Flags
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--verbose` | `false` | Print verbose messages (full build output instead of progress bar) |
+| `--build` | `RELEASE` | CMake build type (`RELEASE`, `DEBUG`, etc.) |
+| `--version` | `all` | Comma-separated list of LLVM versions to build (e.g., `20`, `llvm-20`). Default builds all versions. |
+| `--force-deploy` | `false` | Deploy even if the build type is not RELEASE |
+
+Examples:
+```bash
+# Debug build
+go run build.go --build DEBUG build
+
+# Verbose output
+go run build.go --verbose build
+
+# Build specific LLVM version
+go run build.go --version 20 build
+```
+
+### What the Build Does
+
+The build script performs these steps in order:
+
+1. **Sync LLVM source** -- Fetches LLVM from `github.com/llvm/llvm-project.git` at
+   the tag specified for the version (currently `llvmorg-20.1.8` for LLVM 20). The
+   source is checked out to `Engine/Intermediate/EpicClang/llvm-20/source/`. The
+   script then applies the series of patch files from `Engine/Programs/EpicClang/Patches/LLVM20/`
+   (one git format-patch file per logical change) on top of the tag. Each patch
+   corresponds to one CL; currently there are four: `0001-AutoRTFM-core.patch`,
+   `0002-AutoRTFM-clangd.patch`, `0003-Reproducible-builds.patch`, and
+   `0004-EpicTSAN.patch`. The script bidirectionally syncs between the local source
+   commits and the P4 patch files (source changes export new patches; patch file
+   changes re-apply to the source), tracking each patch's content by SHA256 hash
+   in a `source-patch-cache.json` file in the intermediate directory.
+
+2. **Sync rpmalloc** -- Fetches rpmalloc 1.4.5 from GitHub. Used as
+   `LLVM_INTEGRATED_CRT_ALLOC` for improved Windows build performance (release
+   builds only).
+
+3. **Build compiler-rt** -- Builds sanitizer runtime libraries for three
+   architectures:
+   - `x86_64-pc-windows-msvc`
+   - `x86_64-unknown-linux-gnu`
+   - `aarch64-unknown-linux-gnueabi`
+
+4. **Build Clang for Windows** -- Builds Clang, LLD, and clang-tools-extra (for
+   clangd) using a bootstrap Clang from `$UE_SDKS_ROOT`. Key CMake settings:
+   - LLVM projects: `clang;lld;clang-tools-extra`
+   - Targets: `AArch64;X86`
+   - `-DEPIC_CLANG_DIR=<path>` -- points to `Engine/Programs/EpicClang/`; the
+     patched `CMakeLists.txt` files spell out-of-tree source paths as
+     `${EPIC_CLANG_DIR}/Source/...`
+   - `-DCMAKE_PROJECT_LLVM_INCLUDE=.../InjectIncludeDirectories.cmake` -- injects
+     include paths for the out-of-tree headers
+   - Uses PGO profile data if available (`llvm20-instrumented.profdata`)
+   - Static CRT linkage (`/MT`)
+   - PDB generation enabled for release builds
+
+5. **Build Clang for Linux** -- Cross-compiles Clang and LLD for Linux using a
+   cross-compilation toolchain from the CarefullyRedist SDK. Uses the Windows build's
+   native tools (`-DLLVM_NATIVE_TOOL_DIR=...`) for tablegen.
+
+6. **Run tests** -- Executes the lit test suite in `Engine/Programs/EpicClang/Lit/` twice:
+   - Once with `-autortfm-verify` enabled (full verification)
+   - Once without verification
+
+7. **Deploy** -- Copies the built binaries to the deployment directories:
+   - Windows: `Engine/Binaries/Win64/EpicClang/<version>/`
+   - Linux: `Engine/Binaries/Linux/EpicClang/<version>/`
+
+   Deployed files include:
+   - `EpicClang-cl.exe` / `EpicClang++` (the compiler)
+   - `EpicClangd.exe` / `EpicClangd` (language server with AutoRTFM hover/inlay support)
+   - `lld-link.exe` / `ld.lld` (linker)
+   - `llvm-cov.exe`, `llvm-profdata.exe` (coverage tools, Windows only)
+   - `lib/clang/<version>/` (compiler-rt libraries and sanitizer headers)
+
+### Directory Layout
+
+```
+Engine/Intermediate/EpicClang/
+  llvm-repo/                          # Clean LLVM git checkout (fetch-only)
+  rpmalloc/                           # rpmalloc source
+  llvm-20/
+    source/                           # LLVM source with patches applied
+    compiler-rt-release/
+      build/<arch>/                   # compiler-rt build artifacts
+      install/<arch>/                 # compiler-rt install
+    clang-release/
+      build/windows/                  # Windows Clang build
+      build/linux/                    # Linux Clang build (cross-compiled)
+      install/windows/                # Windows Clang install
+      install/linux/                  # Linux Clang install
+      test/windows/                   # Test output
+
+Engine/Programs/EpicClang/
+  build.go                            # Build script
+  build.bat                           # Convenience wrapper around build.go
+  CMake/                              # CMake toolchain and include-injection files
+  Docs/                               # Compiler design docs (this file)
+  Lit/                                # Lit test suite (AutoRTFM/ and EpicTSAN/)
+  Patches/LLVM20/                     # Per-CL git format-patch files for LLVM
+    0001-AutoRTFM-core.patch
+    0002-AutoRTFM-clangd.patch
+    0003-Reproducible-builds.patch
+    0004-EpicTSAN.patch
+  ProfData/
+    llvm20-instrumented.profdata      # PGO profile data
+  Source/
+    clang/AutoRTFM/                   # Out-of-tree Clang sources
+    llvm/AutoRTFM/                    # Out-of-tree LLVM sources
+
+Engine/Binaries/Win64/EpicClang/<version>/  # Windows deployment
+Engine/Binaries/Linux/EpicClang/<version>/  # Linux deployment
+```
+
+### PGO (Profile-Guided Optimization)
+
+The build supports PGO to optimize the compiler itself:
+
+1. Run `go run build.go genpgo` to:
+   - Build a PGO-instrumented version of Clang
+   - Temporarily deploy it
+   - Compile FortniteServerVkPlay for Win64 and LinuxArm64 (Shipping) to collect
+     profiles
+   - Merge the `.profraw` files into `llvm20-instrumented.profdata`
+2. Subsequent `build` runs will automatically use the profdata if it exists.
+
+### Working on LLVM Source Changes
+
+The build script bidirectionally syncs between the local LLVM source tree
+(`Engine/Intermediate/EpicClang/llvm-20/source/`) and the patch files in
+`Engine/Programs/EpicClang/Patches/LLVM20/`. Each patch file corresponds to one
+commit on top of the upstream LLVM tag.
+
+- **Edit LLVM source directly** in the `source/` directory and commit with a
+  descriptive message. On the next build, the script detects the new commit and
+  exports it as a new numbered patch file to the P4 patch directory.
+- **Edit a patch file** (e.g., from a p4 sync). On the next build, the script
+  detects the change, resets the source to the tag, and re-applies all patches.
+- If **both** a source commit and its corresponding patch file have changed, the
+  script errors and requires manual resolution.
+- To **add a new patch**: make your changes in the source checkout, commit them,
+  then run `go run build.go` — the script exports the new commit as a patch file
+  and reconciles it.
+
+---
+
+## EpicTSAN
+
+EpicTSAN is a lightweight memory-access instrumentation pass built as part of the
+same compiler toolchain (`0004-EpicTSAN.patch`). It is separate from AutoRTFM and
+is enabled by the `-fepictsan` driver flag (independent of `-fautortfm`).
+
+**Purpose:** Inserts callbacks around every heap load, store, atomic operation, and
+function entry/exit so that a custom runtime can detect data races or other
+concurrency issues at a lower overhead than the upstream ThreadSanitizer.
+
+**Instrumented operations:**
+
+| Operation | Callback |
+| --------- | -------- |
+| Load from heap/captured pointer | `__Instrument_Load(i64 addr, i32 size)` |
+| Store to heap/captured pointer | `__Instrument_Store(i64 addr, i32 size)` |
+| Range load (memcpy/memmove source) | `__Instrument_LoadRange(i64 addr, i32 size)` |
+| Range store (memcpy/memmove/memset dest) | `__Instrument_StoreRange(i64 addr, i32 size)` |
+| VPtr load | `__Instrument_VPtr_Load(ptr)` |
+| VPtr store | `__Instrument_VPtr_Store(ptr, ptr val)` |
+| Atomic load | `__Instrument_AtomicLoad_<type>(ptr, i8 order)` |
+| Atomic store | `__Instrument_AtomicStore_<type>(ptr, <type> val, i8 order)` |
+| Atomic exchange | `__Instrument_AtomicExchange_<type>(ptr, <type> val, i8 order)` |
+| Atomic compare-exchange | `__Instrument_AtomicCompareExchange_<type>(ptr, ptr expected, <type> val, i8 succ_order, i8 fail_order)` |
+| Atomic fetch-add (and similar RMW) | `__Instrument_AtomicFetchAdd_<type>(ptr, <type> val, i8 order)` |
+| Function entry | `__Instrument_FuncEntry(ptr pc)` |
+| Function exit | `__Instrument_FuncExit()` |
+
+**Stack optimization:** loads and stores to non-captured local (stack) variables are
+not instrumented, matching the same escape-analysis heuristic used by the AutoRTFM
+closed instrumentation.
+
+**Platform:** Linux only (x86-64 and AArch64). The pass is not enabled on Windows.
+
+The EpicTSAN lit tests live alongside the AutoRTFM tests in
+`Engine/Programs/EpicClang/Lit/EpicTSAN/`.

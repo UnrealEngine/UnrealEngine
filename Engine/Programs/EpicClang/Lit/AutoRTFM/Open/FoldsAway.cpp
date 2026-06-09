@@ -1,0 +1,20 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
+
+#include "AutoRTFM.h"
+
+// CHECK-LABEL: define dso_local void @OpenFoldsAway
+// CHECK:       store i8 42
+// CHECK-NEXT:  ret void
+
+// CHECK-LABEL: define dso_local void @__RTFM.OpenFoldsAway
+// CHECK:       call preserve_mostcc ptr @"__RTFM.$lookup.autortfm_open"()
+extern "C" void OpenFoldsAway(char& X)
+{
+	AutoRTFM::Open([&]
+	{
+		X = 42;
+	});
+}

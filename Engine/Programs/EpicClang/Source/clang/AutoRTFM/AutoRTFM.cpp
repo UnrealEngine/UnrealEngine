@@ -1,0 +1,584 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AutoRTFM.h"
+#include "AutoRTFM/Constants.h"
+#include "ModeResolution.h"
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/ASTDiagnostic.h"
+#include "clang/AST/Attr.h"
+#include "clang/AST/Decl.h"
+#include "clang/AST/DeclCXX.h"
+#include "clang/AST/DeclTemplate.h"
+#include "clang/AST/Expr.h"
+#include "clang/Basic/Diagnostic.h"
+#include "clang/Basic/DiagnosticSema.h"
+#include "clang/Basic/OperatorKinds.h"
+#include "clang/Sema/ParsedAttr.h"
+#include "clang/Sema/Sema.h"
+#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/AutoRTFM/Utils.h"
+#include "llvm/IR/Function.h"
+
+#if AUTORTFM_DEBUG_UTILS_ENABLED
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#pragma clang optimize off
+#endif
+
+namespace clang::AutoRTFM {
+
+namespace {
+
+// Invokes F on D and on every enclosing declaration reachable via either
+// semantic (getDeclContext) or lexical (getLexicalDeclContext) parent chains,
+// in breadth-first order. F returns true to continue, false to stop early.
+//
+// AutoRTFM uses the union of lexical and semantic ancestry because the two
+// diverge in programmer-meaningful ways:
+//   - Hidden friend defined inline in a class template: the friend has
+//     namespace scope per the C++ standard, so its semantic parent is the
+//     namespace; but its lexical parent is the class. The user wrote the
+//     body inside the class, so the class's mode should apply.
+//   - Out-of-line member function definition (void Foo::Bar() {...}): the
+//     definition's semantic parent is Foo (the method belongs to Foo); its
+//     lexical parent is the namespace where the definition is written. The
+//     class's mode should apply.
+// Walking both ancestry chains catches both cases without breaking either.
+//
+// At each BFS level, lexical parents are visited before semantic parents.
+// This affects tie-breaking only when both parents differ and both carry a
+// relevant attribute (a rare, pathological setup): lexical wins because it
+// matches what the user wrote textually.
+template <typename Func>
+void ForEachEnclosingDecl(const Decl* D, Func F) {
+  if (!D) {
+    return;
+  }
+  llvm::SmallPtrSet<const Decl*, 8> Visited;
+  llvm::SmallVector<const Decl*, 8> Current;
+  llvm::SmallVector<const Decl*, 8> Next;
+  Current.push_back(D);
+  Visited.insert(D);
+  while (!Current.empty()) {
+    for (const Decl* Cur : Current) {
+      if (!F(Cur)) {
+        return;
+      }
+    }
+    auto Push = [&](const DeclContext* DC) {
+      if (const Decl* P = dyn_cast_if_present<Decl>(DC)) {
+        if (Visited.insert(P).second) {
+          Next.push_back(P);
+        }
+      }
+    };
+    for (const Decl* Cur : Current) {
+      if (const auto* DCDecl = dyn_cast<DeclContext>(Cur)) {
+        Push(DCDecl->getLexicalParent());
+        Push(DCDecl->getParent());
+      }
+    }
+    Current.swap(Next);
+    Next.clear();
+  }
+}
+
+// Returns true if the declaration is in the std:: namespace (or a nested
+// namespace within std::, such as std::__1:: used by libc++).
+bool IsInStdNamespace(const Decl* D) {
+  bool Found = false;
+  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
+    if (const auto* NS = dyn_cast<NamespaceDecl>(Cur)) {
+      if (NS->isStdNamespace()) {
+        Found = true;
+        return false;
+      }
+    }
+    return true;
+  });
+  return Found;
+}
+
+// Returns true if the function is a template instantiation or is defined inside
+// a template context (class template member, local struct inside a template
+// function, hidden friend defined inline in a class template, etc.). Such
+// functions may depend on template arguments for their behavior and should
+// default to infer mode.
+bool IsInTemplateContext(const FunctionDecl* FD) {
+  bool Found = false;
+  ForEachEnclosingDecl(FD, [&](const Decl* Cur) {
+    if (isa<ClassTemplateSpecializationDecl>(Cur)) {
+      Found = true;
+      return false;
+    }
+    if (const auto* EnclosingFD = dyn_cast<FunctionDecl>(Cur)) {
+      if (EnclosingFD->isFunctionTemplateSpecialization()) {
+        Found = true;
+        return false;
+      }
+    }
+    return true;
+  });
+  return Found;
+}
+
+// Returns true if the function's body will NOT be available in LLVM IR despite
+// being present in the AST. This happens for dllimport functions (body in CRT
+// DLL) and extern template declarations (body not instantiated in this TU).
+bool IsBodyUnavailableInIR(const FunctionDecl* FD) {
+  if (FD->getTemplateSpecializationKind() == TSK_ExplicitInstantiationDeclaration) {
+    return true;
+  }
+  if (FD->hasAttr<DLLImportAttr>()) {
+    return true;
+  }
+  if (const auto* MD = dyn_cast<CXXMethodDecl>(FD)) {
+    if (const auto* RD = MD->getParent()) {
+      if (RD->hasAttr<DLLImportAttr>()) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Searches for an explicit AutoRTFMAttr ([[clang::autortfm(mode)]]) on the
+// declaration or any enclosing declaration (class, namespace, etc.) via
+// ForEachEnclosingDecl. These attributes propagate to nested lambdas and
+// local functions.
+// Returns nullopt if no attribute is found. Sets the bool* to true if a
+// diagnostic error was reported (exclusive attrs, invalid condition, etc.).
+// If SourceDecl is non-null, it is set to the Decl that had the attribute.
+std::optional<autortfm_mode> GetExplicitAutoRTFMAttrMode(const Decl* D, bool* OutError,
+                                                         const Decl** SourceDecl = nullptr) {
+  ASTContext& Context = D->getASTContext();
+  DiagnosticsEngine& Diags = Context.getDiagnostics();
+
+  std::optional<autortfm_mode> Result;
+  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
+    AutoRTFMAttr* Attr = Cur->getAttr<AutoRTFMAttr>();
+    if (!Attr) {
+      return true;
+    }
+    if (const Expr* Condition = Attr->getCondition()) {
+      if (Condition->isValueDependent()) {
+        Diags.Report(Cur->getLocation(), diag::err_autortfm_invalid_condition);
+        *OutError = true;
+        return false;
+      }
+
+      bool CondResult = false;
+      if (!Condition->EvaluateAsBooleanCondition(CondResult, Context)) {
+        *OutError = true;
+        return false;
+      }
+      if (!CondResult) {
+        // Attribute condition evaluated to false. Continue walking.
+        return true;
+      }
+    }
+
+    if (SourceDecl) {
+      *SourceDecl = Cur;
+    }
+    Result = static_cast<autortfm_mode>(Attr->getMode());
+    return false;
+  });
+  return Result;
+}
+
+// Searches for an AutoRTFMNoSanitizeAttr on the declaration or any enclosing
+// declaration. Same propagation rules as GetExplicitAutoRTFMAttrMode.
+const Decl* GetExplicitAutoRTFMNoSanitizeAttrDecl(const Decl* D) {
+  const Decl* Result = nullptr;
+  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
+    if (Cur->hasAttr<AutoRTFMNoSanitizeAttr>()) {
+      Result = Cur;
+      return false;
+    }
+    return true;
+  });
+  return Result;
+}
+
+} // anonymous namespace
+
+// Returns true if D is a non-call method of a lambda closure type.
+// A closure type's implicit special members (copy/move constructor,
+// destructor, copy/move assignment, conversion-to-function-pointer) are
+// all compiler-generated plumbing whose behaviour is entirely determined
+// by the captures' corresponding members - which is exactly what `infer`
+// is for. They have no source location where the user could attach an
+// AUTORTFM attribute, so if we let them inherit the enclosing class's
+// mode via the ancestry walk they'd pick up disable from an enclosing
+// AUTORTFM_DISABLE function even when the lambda value is then copied / moved /
+// destroyed from an enable context (e.g. an AUTORTFM_IMPLICIT_ENABLE
+// Transact functor). Defaulting them to infer lets the call-graph
+// infer resolution decide based on what the synthesized body actually calls.
+//
+// The CALL operator is excluded: it's user-written code with an
+// explicit source location, the user attaches AUTORTFM_ENABLE etc.
+// there, and the normal mode-resolution rules apply.
+bool IsNonCallMethodOfLambdaClosure(const Decl* D) {
+  const auto* MD = dyn_cast<CXXMethodDecl>(D);
+  if (!MD) {
+    return false;
+  }
+  const CXXRecordDecl* Parent = MD->getParent();
+  if (!Parent || !Parent->isLambda()) {
+    return false;
+  }
+  return MD->getOverloadedOperator() != OO_Call;
+}
+
+// Determines the AutoRTFM mode for a declaration. The mode is resolved by
+// checking (in priority order):
+//
+//   1. Lambda non-call methods (implicit copy/move/destructor/conversion):
+//      default to infer - they're compiler-generated plumbing whose
+//      behaviour depends entirely on the captures, and the user has no
+//      way to annotate them.
+//
+//   2. AutoRTFMAttr on the function or any enclosing declaration (class,
+//      etc.). These DO propagate to nested lambdas/local functions.
+//
+//   3. Template/std heuristic: template instantiations and std:: functions
+//      with available bodies default to infer so their mode adapts to the
+//      types they're instantiated with. If the body has not yet been
+//      instantiated the mode cannot be determined - return false so the
+//      caller knows to defer or be conservative, rather than silently
+//      falling through to enable.
+//
+//   4. Default: enable.
+//
+bool GetMode(const Decl* D, autortfm_mode& ModeOut, const Decl** ModeSourceDecl) {
+  if (ModeSourceDecl) {
+    *ModeSourceDecl = nullptr;
+  }
+
+  // 1. Lambda implicit special members / conversion operators.
+  if (IsNonCallMethodOfLambdaClosure(D)) {
+    ModeOut = autortfm_mode_infer;
+    return true;
+  }
+
+  // 2. AutoRTFMAttr on the function or enclosing declarations.
+  bool bError = false;
+  if (auto Mode = GetExplicitAutoRTFMAttrMode(D, &bError, ModeSourceDecl)) {
+    ModeOut = *Mode;
+    return true;
+  }
+  if (bError) {
+    return false;
+  }
+
+  // 3. Template/std heuristic.
+  if (const auto* FD = dyn_cast<FunctionDecl>(D)) {
+    if (IsInStdNamespace(FD) || IsInTemplateContext(FD)) {
+      if (!FD->doesThisDeclarationHaveABody() || IsBodyUnavailableInIR(FD)) {
+        // Template/std member without a usable body in this TU. The
+        // mode will eventually default to infer (when the body is
+        // instantiated) or to enable (if the body never lands here),
+        // but we can't say which yet. Force callers to acknowledge.
+        return false;
+      }
+      ModeOut = autortfm_mode_infer;
+      return true;
+    }
+  }
+
+  // 4. Default.
+  ModeOut = autortfm_mode_enable;
+  return true;
+}
+
+void handleAutoRTFMAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (!AL.checkAtLeastNumArgs(S, 1) || !AL.checkAtMostNumArgs(S, 2)) {
+    return;
+  }
+
+  Expr* ModeExpr = AL.getArgAsExpr(0);
+  Expr::EvalResult ModeEval;
+  if (!ModeExpr->EvaluateAsInt(ModeEval, S.getASTContext())) {
+    S.Diag(AL.getLoc(), diag::err_autortfm_mode_not_constant_expr) << AL;
+    return;
+  }
+  int64_t ModeAsInt = ModeEval.Val.getInt().getExtValue();
+  if (ModeAsInt < 0 || ModeAsInt > autortfm_last_mode) {
+    S.Diag(AL.getLoc(), diag::err_autortfm_mode_invalid_value) << AL << ModeAsInt;
+    return;
+  }
+  autortfm_mode Mode = static_cast<autortfm_mode>(ModeAsInt);
+
+  Expr *Condition = nullptr;
+  if (AL.getNumArgs() > 1) {
+    Condition = AL.getArgAsExpr(1);
+    if (!Condition->isValueDependent()) {
+      QualType ConditionQT = Condition->getType();
+      if (!(ConditionQT->isBooleanType() || ConditionQT->isIntegerType())) {
+        S.Diag(AL.getLoc(), diag::err_autortfm_condition_not_bool_or_int)
+            << AL << ConditionQT.getAsString();
+        return;
+      }
+    }
+  }
+
+  // Error for repeated attributes.
+  if (const auto *A = D->getAttr<AutoRTFMAttr>()) {
+    if (A->getMode() != Mode) {
+      S.Diag(AL.getRange().getBegin(), diag::err_autortfm_repeated_different_mode)
+        << autortfm_mode_to_string(Mode)
+        << autortfm_mode_to_string(static_cast<autortfm_mode>(A->getMode()));
+    }
+    if (A->getCondition() || Condition) {
+      S.Diag(AL.getRange().getBegin(), diag::err_autortfm_repeated_with_condition)
+        << autortfm_mode_to_string(Mode);
+    }
+    return;
+  }
+
+  D->addAttr(::new (S.Context) AutoRTFMAttr(S.Context, AL, Mode, Condition));
+}
+
+void handleAutoRTFMImplicitModeAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
+  if (!AL.checkAtLeastNumArgs(S, 1) || !AL.checkAtMostNumArgs(S, 1)) {
+    return;
+  }
+
+  Expr* ModeExpr = AL.getArgAsExpr(0);
+  Expr::EvalResult ModeEval;
+  if (!ModeExpr->EvaluateAsInt(ModeEval, S.getASTContext())) {
+    S.Diag(AL.getLoc(), diag::err_autortfm_mode_not_constant_expr) << AL;
+    return;
+  }
+  int64_t ModeAsInt = ModeEval.Val.getInt().getExtValue();
+  if (ModeAsInt < 0 || ModeAsInt > autortfm_last_mode) {
+    S.Diag(AL.getLoc(), diag::err_autortfm_mode_invalid_value) << AL << ModeAsInt;
+    return;
+  }
+  autortfm_mode Mode = static_cast<autortfm_mode>(ModeAsInt);
+
+  D->addAttr(::new (S.Context) AutoRTFMImplicitModeAttr(S.Context, AL, Mode));
+}
+
+const char* ModeAttributeName(autortfm_mode Mode) {
+  switch (Mode) {
+    case autortfm_mode_enable:              return "AUTORTFM_ENABLE";
+    case autortfm_mode_disable:             return "AUTORTFM_DISABLE";
+    case autortfm_mode_infer:               return "AUTORTFM_INFER";
+    case autortfm_mode_open:                return "AUTORTFM_OPEN";
+    case autortfm_mode_internal:            return "AUTORTFM_INTERNAL";
+  }
+  return "AUTORTFM_UNKNOWN";
+}
+
+// Resolves the mode of the FunctionDecl behind `D` through the frontend
+// ModeTracker if available. Falls back to the declared mode when D is not
+// a FunctionDecl or no tracker is registered (for example, when called
+// from a tooling client that bypasses Sema). Returns false if no mode is
+// available at all.
+static bool ResolveModeForCodeGen(const Decl* D, autortfm_mode& Mode) {
+  autortfm_mode Declared{};
+  if (!GetMode(D, Declared)) {
+    return false;
+  }
+  Mode = Declared;
+  // Run the on-demand resolver so the LLVM Function carries the
+  // resolved mode (never `infer`). The LLVM-side EarlyPass relies on
+  // the frontend having stamped the resolved mode here.
+  if (Declared == autortfm_mode_infer) {
+    if (const auto* FD = llvm::dyn_cast<FunctionDecl>(D)) {
+      if (auto* Tracker = FD->getASTContext().AutoRTFMModeTracker) {
+        Mode = Tracker->ResolveMode(FD);
+      }
+    }
+  }
+  return true;
+}
+
+// Sets the AutoRTFM mode on the LLVM function based on GetMode().
+// Called for both declarations and definitions. For declarations of template
+// functions, the body may not yet be available - the mode will be re-evaluated
+// when SetLLVMFunctionAttributesForDefinition is called with the definition.
+void SetFunctionAttributes(const Decl* D, llvm::Function *F, const LangOptions &LangOpts) {
+  autortfm_mode Mode{};
+  if (!ResolveModeForCodeGen(D, Mode)) {
+    return;
+  }
+  if (Mode == autortfm_mode_infer) {
+    // Defer to SetLLVMFunctionAttributesForDefinition when only a
+    // declaration is visible - the body may not yet be recorded, so the
+    // resolver could not give a final answer. The LLVM-side EarlyPass
+    // never sees `infer` either way (the function attribute simply
+    // remains unset when no body is reachable from this TU, matching the
+    // `enable` default).
+  } else if (Mode != autortfm_mode_enable) {
+    llvm::AutoRTFM::SetMode(*F, Mode);
+  }
+  if (GetNoSanitize(D)) {
+    llvm::AutoRTFM::SetNoSanitize(*F, true);
+  }
+}
+
+void SetLLVMFunctionAttributesForDefinition(const Decl *D, llvm::Function *F) {
+  // Re-resolve now that the definition is available - the body may have
+  // been recorded since SetFunctionAttributes ran with only a declaration
+  // (e.g. for a late-instantiated template specialization).
+  autortfm_mode Mode{};
+  if (ResolveModeForCodeGen(D, Mode) &&
+      Mode != autortfm_mode_enable && Mode != autortfm_mode_infer) {
+    llvm::AutoRTFM::SetMode(*F, Mode);
+  }
+  if (GetNoSanitize(D)) {
+    llvm::AutoRTFM::SetNoSanitize(*F, true);
+  }
+}
+
+// Public version of GetExplicitAutoRTFMNoSanitizeAttrDecl as defined in the
+// AutoRTFM.h header.
+bool GetNoSanitize(const Decl* D, const Decl** NoSanitizeSourceDecl) {
+  const Decl* SourceDecl = GetExplicitAutoRTFMNoSanitizeAttrDecl(D);
+  if (NoSanitizeSourceDecl) {
+    *NoSanitizeSourceDecl = SourceDecl;
+  }
+  return SourceDecl != nullptr;
+}
+
+bool EvaluateAutoRTFMGetMode(const ASTContext& Context, const UnaryExprOrTypeTraitExpr *E, autortfm_mode& Result) {
+#define DEBUG_FAILURES 0
+#if DEBUG_FAILURES
+#define FAIL(THING) \
+  do { \
+      THING->dump(); \
+      __builtin_debugtrap(); \
+  } while(false)
+#else
+#define FAIL(THING) static_assert(true)
+#endif
+  const Decl* D = nullptr;
+  if (E->isArgumentType()) {
+    // __autortfm_get_mode(<type>)
+    QualType Ty = E->getTypeOfArgument().getCanonicalType();
+    if (const RecordDecl* Record = Ty->getAsRecordDecl()) {
+      D = Record;
+    }
+    if (!D) {
+      FAIL(Ty);
+      return false;
+    }
+  } else {
+    // __autortfm_get_mode(<expr>)
+    const Expr* Arg = E->getArgumentExpr()->IgnoreUnlessSpelledInSource();
+    if (auto* FD = dyn_cast_or_null<FunctionDecl>(Arg->getAsBuiltinConstantDeclRef(Context))) {
+      // __autortfm_get_mode(<function>)
+      D = FD;
+    } else if (auto* U = dyn_cast<UnaryExprOrTypeTraitExpr>(Arg); U && U->getKind() == UETT_AutoRTFMDeclcall) {
+      // __autortfm_get_mode(__autortfm_declcall(...))
+      auto* DeclcallArg = U->getArgumentExpr()->IgnoreUnlessSpelledInSource();
+      if (auto* Call = dyn_cast<CallExpr>(DeclcallArg)) {
+        // __autortfm_get_mode(__autortfm_declcall(<function-call>))
+        // Determine whether the resolved overload of <function-call> is AutoRTFM-disabled.
+        D = Call->getCalleeDecl();
+        while (!D) { // Chase through implicit function pointer casts
+          const Expr* Callee = Call->getCallee();
+          const Expr* CalleeNoCast = Callee->IgnoreImpCasts();
+          if (isa<CXXPseudoDestructorExpr>(CalleeNoCast)) {
+            // CXXPseudoDestructorExpr is a "pseudo-destructor is an expression that
+            // looks like a member access to a destructor of a scalar type, except
+            // that scalar types don't have destructors"
+            Result = autortfm_mode_enable;
+            return true;
+          }
+          if (Callee == CalleeNoCast) {
+            break;
+          }
+          Call = dyn_cast<CallExpr>(CalleeNoCast);
+          if (!Call) {
+            break;
+          }
+          D = Call->getCalleeDecl();
+        }
+      } else if (const auto* New = dyn_cast<CXXNewExpr>(DeclcallArg)) {
+        // __autortfm_get_mode(__autortfm_declcall(new <type>(<args>)))
+        // Determine whether the resolved overload of <type>(<args>) is AutoRTFM-disabled.
+        if (const CXXConstructExpr* Construct = New->getConstructExpr()) {
+          D = Construct->getConstructor();
+          if (!D) {
+            FAIL(Construct);
+            return false;
+          }
+        } else {
+          D = New->getType()->getPointeeCXXRecordDecl();
+          if (!D) {
+            // Not a cxx record.
+            Result = autortfm_mode_enable;
+            return true;
+          }
+        }
+      }
+
+      if (!D) {
+        FAIL(DeclcallArg);
+        Context.getDiagnostics().Report(DeclcallArg->getExprLoc(), diag::err_autortfm_declcall_invalid_expr);
+        return false;
+      }
+    }
+  }
+
+  if (!D) {
+    FAIL(D);
+    return false;
+  }
+
+  // Route function-mode queries through the frontend ModeTracker so the
+  // result reflects the resolved mode of infer functions. The tracker
+  // may not be registered (for example when -fautortfm is off, or for a
+  // tooling client that bypasses Sema), in which case fall back to GetMode
+  // directly so behaviour for explicit, non-infer modes is unchanged.
+  if (const auto* FD = dyn_cast<FunctionDecl>(D)) {
+    if (ModeTracker* Tracker = Context.AutoRTFMModeTracker) {
+      Result = Tracker->ResolveMode(FD);
+      return true;
+    }
+  }
+
+  return GetMode(D, Result);
+
+#undef DEBUG_FAILURES
+#undef FAIL
+}
+
+void ApplyImplicitAutoRTFMMode(Expr *Arg, ParmVarDecl *Param) {
+  if (!Arg || !Param) {
+    return;
+  }
+
+  if (AutoRTFMImplicitModeAttr* const Attr = Param->getAttr<AutoRTFMImplicitModeAttr>()) {
+    if (LambdaExpr* const Lambda = dyn_cast<LambdaExpr>(Arg->IgnoreUnlessSpelledInSource())) {
+      CXXMethodDecl* const LambdaFunction = Lambda->getCallOperator();
+      if (!LambdaFunction->hasAttr<AutoRTFMAttr>()) {
+        ASTContext& Context = LambdaFunction->getASTContext();
+        LambdaFunction->addAttr(AutoRTFMAttr::CreateImplicit(Context, Attr->getMode(), /* Condition */ nullptr));
+      }
+    }
+  }
+}
+
+#if AUTORTFM_DEBUG_UTILS_ENABLED
+// Debug helper to wait for the debugger to attach
+void WaitForDebugger() {
+  if (!IsDebuggerPresent()) {
+    printf("Waiting for debugger...");
+    while(!IsDebuggerPresent()) { Sleep(1000); }
+    DebugBreak();
+  }
+}
+
+static int WaitForDebuggerOnStartup = []() {
+  WaitForDebugger();
+  return 0;
+}();
+#endif  // AUTORTFM_DEBUG_UTILS_ENABLED
+
+} // clang::AutoRTFM

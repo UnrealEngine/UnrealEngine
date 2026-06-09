@@ -1,0 +1,38 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O2 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O2 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -flto=thin -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -flto=thin -o - %s | FileCheck %s %filecheck_options
+// RUN: clang-cl %windows_options -fautortfm /c -Xclang -emit-llvm /O2 /Fo%t_winO2.ll %s && FileCheck %s %filecheck_options --input-file=%t_winO2.ll
+
+// An open-mode function called through a C-style function pointer
+// reaches its body via the trampoline emitted for the &OpenImpl
+// address-take. The trampoline's begin_mode(open) / end_mode(open)
+// region wraps the inlined body, so the closed clone of the caller
+// must not record the inlined store and must not rewire the inlined
+// external call through the runtime lookup wrapper.
+
+#include "AutoRTFM.h"
+
+extern "C" void AnExternalFunction();
+
+AUTORTFM_OPEN static void OpenImpl(int* P)
+{
+	*P = 42;
+	AnExternalFunction();
+}
+
+using Fn = void (*)(int*);
+
+// CHECK-LABEL: void @__RTFM.Caller(
+// CHECK-NOT:   autortfm_record_write
+// CHECK-NOT:   __RTFM.$lookup
+// CHECK:       ret void
+extern "C" void Caller(int* P)
+{
+	Fn F = &OpenImpl;
+	F(P);
+}

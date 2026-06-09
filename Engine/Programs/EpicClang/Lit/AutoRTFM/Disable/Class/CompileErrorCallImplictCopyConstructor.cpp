@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: not clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O0 -o - %s 2>&1 | FileCheck %s %filecheck_options
+// RUN: not clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O0 -o - %s 2>&1 | FileCheck %s %filecheck_options
+
+#include "AutoRTFM/Defines.h"
+
+class NonTrivial
+{
+public:
+    NonTrivial(const NonTrivial&);
+    ~NonTrivial();
+};
+
+class AUTORTFM_DISABLE Class
+{
+    NonTrivial NonTrivialMember;
+};
+
+void ClosedFunction(const Class& O)
+{
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE + 8]]:8: error: call to AutoRTFM-disabled copy constructor 'Class' from AutoRTFM-enabled function 'ClosedFunction'
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE - 8]]:24: note: declaration of AutoRTFM-disabled copy constructor 'Class' here
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE + 6]]:8: note: to fix, either:
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE + 5]]:8: note: see Engine/Source/Runtime/AutoRTFM/Documentation/ModesAndAttributes.md for more information
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE + 5]]:1: error: call to AutoRTFM-disabled destructor '~Class' from AutoRTFM-enabled function 'ClosedFunction'
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE - 12]]:24: note: declaration of AutoRTFM-disabled destructor '~Class' here
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE + 3]]:1: note: to fix, either:
+    // CHECK: CompileErrorCallImplictCopyConstructor.cpp:[[# @LINE + 2]]:1: note: see Engine/Source/Runtime/AutoRTFM/Documentation/ModesAndAttributes.md for more information
+	Class C{O};
+}

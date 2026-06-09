@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O0 -o - %s 2>&1 | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O0 -o - %s 2>&1 | FileCheck %s %filecheck_options
+
+// A disabled call guarded by !autortfm_is_context_status(autortfm_status_on_track)
+// should not produce a validation error. autortfm_is_context_status(on_track) is
+// constant-folded to true in the closed clone, making the disabled call dead code.
+
+#include "AutoRTFM.h"
+
+extern "C" AUTORTFM_DISABLE void DisabledFunction();
+
+// CHECK: void @__RTFM.Enabled()
+extern "C" void Enabled()
+{
+	if (!autortfm_is_context_status(autortfm_status_on_track))
+	{
+		DisabledFunction();
+	}
+}

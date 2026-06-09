@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O1 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O1 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O2 -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O2 -o - %s | FileCheck %s %filecheck_options
+
+#include "AutoRTFM.h"
+
+// CHECK-LABEL: void @_Z8FunctionRc(
+// CHECK:       ret
+
+// CHECK-LABEL: void @__RTFM._Z8FunctionRc(
+// CHECK:       call void @_Z8FunctionRc
+// CHECK-NEXT:  call void @autortfm_maybe_throw()
+// CHECK-NEXT:  ret
+AUTORTFM_OPEN void Function(char& X)
+{
+	X = 42;
+}
+
+extern "C" void CallFunction(char& X)
+{
+	Function(X);
+}

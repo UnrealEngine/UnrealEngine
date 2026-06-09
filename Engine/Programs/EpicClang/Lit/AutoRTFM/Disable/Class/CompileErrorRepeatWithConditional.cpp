@@ -1,0 +1,11 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: not clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -o - %s 2>&1 | FileCheck %s %filecheck_options
+// RUN: not clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -o - %s 2>&1 | FileCheck %s %filecheck_options
+
+#include "AutoRTFM.h"
+
+// CHECK: CompileErrorRepeatWithConditional.cpp:[[# @LINE + 1]]:24: error: {{\[\[}}clang::autortfm]] attribute mode autortfm_mode_disable cannot be repeated with conditions
+class AUTORTFM_DISABLE AUTORTFM_DISABLE_IF(true) Class
+{
+};

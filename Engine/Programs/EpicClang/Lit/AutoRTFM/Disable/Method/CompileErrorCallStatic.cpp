@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// RUN: not clang++ -fautortfm -fno-exceptions %linux_x64_options -S -emit-llvm -O3 -o - %s 2>&1 | FileCheck %s %filecheck_options
+// RUN: not clang++ -fautortfm -fno-exceptions %linux_aarch64_options -S -emit-llvm -O3 -o - %s 2>&1 | FileCheck %s %filecheck_options
+
+#include "AutoRTFM/Defines.h"
+
+class Class
+{
+public:
+    AUTORTFM_DISABLE static void Static();
+};
+
+void ClosedFunction()
+{
+    // CHECK: CompileErrorCallStatic.cpp:[[# @LINE + 4]]:2: error: call to AutoRTFM-disabled function 'Static' from AutoRTFM-enabled function 'ClosedFunction'
+    // CHECK: CompileErrorCallStatic.cpp:[[# @LINE - 6]]:34: note: declaration of AutoRTFM-disabled function 'Static' here
+    // CHECK: CompileErrorCallStatic.cpp:[[# @LINE + 2]]:2: note: to fix, either:
+    // CHECK: CompileErrorCallStatic.cpp:[[# @LINE + 1]]:2: note: see Engine/Source/Runtime/AutoRTFM/Documentation/ModesAndAttributes.md for more information
+	Class::Static();
+}
