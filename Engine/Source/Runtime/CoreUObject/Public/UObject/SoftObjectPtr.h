@@ -6,12 +6,13 @@
 
 #pragma once
 
-#include "UObject/Object.h"
+#include "Concepts/EqualityComparable.h"
+#include "Misc/UEOps.h"
 #include "Templates/Casts.h"
+#include "Templates/Models.h"
+#include "UObject/Object.h"
 #include "UObject/PersistentObjectPtr.h"
 #include "UObject/SoftObjectPath.h"
-#include "Templates/Models.h"
-#include "Concepts/EqualityComparable.h"
 
 #include <type_traits>
 
@@ -366,7 +367,7 @@ public:
 		typename U
 		UE_REQUIRES(TModels_V<CEqualityComparableWith, T*, U*>)
 	>
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TSoftObjectPtr<U>& Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool UEOpEquals(const TSoftObjectPtr<U>& Rhs) const
 	{
 		return SoftObjectPtr == Rhs.SoftObjectPtr;
 	}
@@ -375,12 +376,12 @@ public:
 		typename U
 		UE_REQUIRES(TModels_V<CEqualityComparableWith, T*, U*>)
 	>
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(U* Rhs) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool UEOpEquals(U* Rhs) const
 	{
 		return SoftObjectPtr == TSoftObjectPtr<U>(Rhs).SoftObjectPtr;
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool UEOpEquals(TYPE_OF_NULLPTR) const
 	{
 		return SoftObjectPtr == nullptr;
 	}
@@ -515,60 +516,6 @@ private:
 template <typename T>
 TSoftObjectPtr(T*) -> TSoftObjectPtr<T>;
 
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-template <
-	typename LhsType,
-	typename RhsType
-	UE_REQUIRES(TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(LhsType* Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return Rhs == Lhs;
-}
-template <typename RhsType>
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(TYPE_OF_NULLPTR Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return Rhs == Lhs;
-}
-template <
-	typename LhsType,
-	typename RhsType
-	UE_REQUIRES(TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftObjectPtr<LhsType>& Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return !(Lhs == Rhs);
-}
-template <
-	typename LhsType,
-	typename RhsType
-	UE_REQUIRES(TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftObjectPtr<LhsType>& Lhs, RhsType* Rhs)
-{
-	return !(Lhs == Rhs);
-}
-template <typename LhsType>
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftObjectPtr<LhsType>& Lhs, TYPE_OF_NULLPTR Rhs)
-{
-	return !(Lhs == Rhs);
-}
-template <
-	typename LhsType,
-	typename RhsType
-	UE_REQUIRES(TModels_V<CEqualityComparableWith, LhsType*, RhsType*>)
->
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(LhsType* Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return !(Lhs == Rhs);
-}
-template <typename RhsType>
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(TYPE_OF_NULLPTR Lhs, const TSoftObjectPtr<RhsType>& Rhs)
-{
-	return !(Lhs == Rhs);
-}
-#endif
-
 /** Hash function */
 template<class T>
 [[nodiscard]] UE_FORCEINLINE_HINT uint32 GetTypeHash(const TSoftObjectPtr<T>& Ptr)
@@ -702,22 +649,10 @@ public:
 	 *
 	 * @param Other soft pointer to compare to 
 	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const TSoftClassPtr& Other) const
+	[[nodiscard]] UE_REWRITE bool UEOpEquals(const TSoftClassPtr& Other) const
 	{
 		return SoftObjectPtr == Other.SoftObjectPtr;
 	}
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-	/**  
-	 * Compare soft pointers for inequality
-	 * Caution: Two soft pointers might not be equal to each other, but they both might return nullptr
-	 *
-	 * @param Other soft pointer to compare to
-	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const TSoftClassPtr& Other) const
-	{
-		return SoftObjectPtr != Other.SoftObjectPtr;
-	}
-#endif
 
 	/**  
 	 * Dereference the soft pointer
@@ -909,20 +844,6 @@ T* TSoftObjectPtr<T>::Get() const
 {
 	return dynamic_cast<T*>(SoftObjectPtr.Get());
 }
-
-#if !PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS
-template<class TClass>
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const UClass* Lhs, const TSoftClassPtr<TClass>& Rhs)
-{
-	return Rhs == Lhs;
-}
-
-template<class TClass>
-[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const UClass* Lhs, const TSoftClassPtr<TClass>& Rhs)
-{
-	return Rhs != Lhs;
-}
-#endif
 
 /** Hash function */
 template<class TClass>
