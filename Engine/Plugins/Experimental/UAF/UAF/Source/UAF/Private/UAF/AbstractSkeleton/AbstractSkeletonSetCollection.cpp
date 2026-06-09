@@ -70,7 +70,10 @@ void UAbstractSkeletonSetCollection::PostDuplicate(bool bDuplicateForPIE)
 
 		for (FUAFSet& Set : Sets)
 		{
-			Set.ParentGuid = OldToNewGuid.FindChecked(Set.ParentGuid);
+			if (Set.ParentGuid.IsValid())
+			{
+				Set.ParentGuid = OldToNewGuid.FindChecked(Set.ParentGuid);
+			}
 		}
 	}
 #endif
